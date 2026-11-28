@@ -31,7 +31,7 @@ Item {
     Text {
         visible: !root.graphAvailable
         anchors.centerIn: parent
-        text: "Activity unavailable — no accepted audible C01 sidecar"
+        text: "Activity unavailable — activate Dynamic EQ and play PROCESSED"
         color: "#8299AA"
         font.family: "Segoe UI";font.pixelSize: 12
     }
