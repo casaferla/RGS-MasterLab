@@ -104,7 +104,7 @@ void DspChainAdapterModel::rebuild_adapters_from_authority()
                 appendLinked();
                 // Real fifth MANUAL instance only; no presentation-only fake.
                 auto adapter=std::make_unique<StreamingTruePeakPreviewModuleAdapter>(
-                    chainState_,p2PreviewController_,workflowContext_);
+                    chainState_,p2PreviewController_,workflowContext_,nullptr,productP2SlotId_,productP2Draft_);
                 connect(adapter.get(),&DspModuleAdapter::changed,
                         this,&DspChainAdapterModel::changed);
                 moduleAdapters_.push_back(std::move(adapter));
@@ -126,6 +126,15 @@ void DspChainAdapterModel::rebuild_adapters_from_authority()
     }
 
     appendLinked();
+    const bool hasP2=std::any_of(moduleAdapters_.begin(),moduleAdapters_.end(),[](const auto& a){
+        return a->type_id()==QStringLiteral("rgsml.dsp.streaming-true-peak-limiter");
+    });
+    if(productP2SlotId_&&chainState_&&chainState_->stereo_ms_instance_id()&&!hasP2) {
+        auto slot=std::make_unique<StreamingTruePeakPreviewModuleAdapter>(
+            chainState_,p2PreviewController_,workflowContext_,nullptr,productP2SlotId_,productP2Draft_);
+        connect(slot.get(),&DspModuleAdapter::changed,this,&DspChainAdapterModel::changed);
+        moduleAdapters_.push_back(std::move(slot));
+    }
 
     // Analysis-only presentation entry, never a ProcessingChain instance.
     // Opt-in keeps legacy project/standalone tests and DSP topology unchanged.
@@ -346,8 +355,16 @@ void DspChainAdapterModel::reconcile_linked_editor_rows()
     emit changed();
 }
 
+void DspChainAdapterModel::enableProductP2Slot(dsp::ModuleInstanceId id)
+{
+    productP2SlotId_=id;
+    productP2Draft_=std::make_shared<std::optional<dsp::StreamingTruePeakLimiterParameters>>();
+    rebuild_adapters_from_authority();emit changed();
+}
+
 void DspChainAdapterModel::refreshFromAuthority()
 {
+    if(productP2Draft_)productP2Draft_->reset();
     if (gainViewModel_ != nullptr) {
         gainViewModel_->refreshFromAuthority();
     }
