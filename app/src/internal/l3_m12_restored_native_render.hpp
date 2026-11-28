@@ -229,15 +229,14 @@ render_m12_native_graph_pcm_once(
             return fail("L3_M12_REPLAY_STAGE_REVISION_STALE");
         return pcm;
     };
-    auto manual=run(original,plan.manual_prefix,plan.manual_bindings);
-    if(!manual)return manual;
     std::unique_ptr<render::linked_activity::LinkedActivityRenderCapture> capture;
     if(activity_capture) {
         try {
             capture=std::make_unique<render::linked_activity::LinkedActivityRenderCapture>(
                 plan.reference_linked,
                 static_cast<std::uint32_t>(original.format().sample_rate().value()),
-                static_cast<std::uint64_t>(original.frame_count().value()));
+                static_cast<std::uint64_t>(original.frame_count().value()),
+                128U*1024U*1024U,false,&plan.manual_prefix);
         } catch(...) { /* optional observation, never fatal to PCM */ }
     }
     const auto seal=[&] {
@@ -246,6 +245,8 @@ render_m12_native_graph_pcm_once(
             *activity_capture=std::move(capture);
         }
     };
+    auto manual=run(original,plan.manual_prefix,plan.manual_bindings,capture.get());
+    if(!manual)return manual;
     auto linked=run(manual.value()->view(),plan.reference_linked,
                     plan.reference_bindings,capture.get());
     if(!linked)return linked;
