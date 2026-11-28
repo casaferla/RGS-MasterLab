@@ -265,7 +265,8 @@ struct ManualMatchTransferCapture final {
 };
 [[nodiscard]] inline core::Result<render::RenderResult>
 render_captured_manual_match_transfer(const ManualMatchTransferCapture& capture,
-    core::FrameCount maxBlock,const std::atomic<bool>* cancellation=nullptr)
+    core::FrameCount maxBlock,const std::atomic<bool>* cancellation=nullptr,
+    bool capture_activity=false)
 {
     if(!capture.product_epoch||!capture.native.exact_prior_owner||
        !capture.native.exact_prior_owner->exact_prepared_owner)
@@ -275,7 +276,7 @@ render_captured_manual_match_transfer(const ManualMatchTransferCapture& capture,
         capture.project.after,capture.project,capture.native);
     if(!checked)return core::Result<render::RenderResult>::failure(*checked.error());
     return render_manual_match_transfer_candidate(capture.native,
-        capture.project.identity,maxBlock,cancellation);
+        capture.project.identity,maxBlock,cancellation,capture_activity);
 }
 [[nodiscard]] inline core::Result<dsp_presets::ProposedManualPresetRestore>
 validate_transferred_manual_edit_overlay(
@@ -345,8 +346,8 @@ public:
         core::FrameCount maxBlock,const std::atomic<bool>* cancellation=nullptr) const
     {
         if(edited_state_)return manual_transfer_detail::render_native_graph(
-            capture_->native,*edited_state_,maxBlock,cancellation);
-        return render_captured_manual_match_transfer(*capture_,maxBlock,cancellation);
+            capture_->native,*edited_state_,maxBlock,cancellation,true);
+        return render_captured_manual_match_transfer(*capture_,maxBlock,cancellation,true);
     }
     [[nodiscard]] constexpr bool is_verified() const noexcept {return false;}
 private:
