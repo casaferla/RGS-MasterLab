@@ -61,7 +61,7 @@ public:
     [[nodiscard]] QString type_id() const override
     {return QString::fromStdString(type_);}
     [[nodiscard]] QString display_name() const override
-    {return dynamic()?QStringLiteral("Dynamic EQ"):QStringLiteral("Transient Shaper");}
+    {return p2()?QStringLiteral("Streaming TP Limiter"):dynamic()?QStringLiteral("Dynamic EQ"):QStringLiteral("Transient Shaper");}
     [[nodiscard]] QString workspace_context_label() const override {return context_;}
     [[nodiscard]] QString configuration_state() const override
     {
@@ -83,7 +83,7 @@ public:
     [[nodiscard]] bool can_redo() const noexcept override {return false;}
     [[nodiscard]] bool reset_supported() const noexcept override {return false;}
     [[nodiscard]] QString editor_content_key() const override
-    {return dynamic()?QStringLiteral("DYNAMIC_EQ"):QStringLiteral("TRANSIENT_SHAPER");}
+    {return p2()?QStringLiteral("STREAMING_TRUE_PEAK_LIMITER"):dynamic()?QStringLiteral("DYNAMIC_EQ"):QStringLiteral("TRANSIENT_SHAPER");}
     [[nodiscard]] QString live_change_policy() const override
     {return QStringLiteral("PRODUCT_REF_LINKED_READ_ONLY");}
     [[nodiscard]] GainViewModel* gain_view_model() const noexcept override {return nullptr;}
@@ -117,6 +117,7 @@ public:
     void resetToDefault() override {}
 
 private:
+    [[nodiscard]] bool p2() const noexcept {return type_=="rgsml.dsp.streaming-true-peak-limiter";}
     [[nodiscard]] bool dynamic() const noexcept {return type_=="rgsml.dsp.dynamic-eq";}
     [[nodiscard]] std::optional<LinkedEditorSnapshot> current() const
     {
