@@ -112,6 +112,7 @@ Item {
                     verticalAlignment: TextInput.AlignVCenter
                     horizontalAlignment: TextInput.AlignRight
 
+                    clip: true
                     text: control.rawText
                     font.family: "Consolas"
                     font.pixelSize: control.inputPixelSize
