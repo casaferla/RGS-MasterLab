@@ -1,6 +1,7 @@
 #include "dsp_module_adapter.hpp"
 #include "internal/manual_dynamic_eq_edit.hpp"
 #include "internal/l3_linked_editor_parameter_projection.hpp"
+#include "internal/l3_linked_activity_product_projection.hpp"
 #include <QRegularExpression>
 #include <QUuid>
 
@@ -9,6 +10,31 @@ namespace rgsml::app {
 DspModuleAdapter::DspModuleAdapter(QObject* parent)
     : QObject(parent)
 {
+}
+
+void DspModuleAdapter::bind_manual_activity(MasteringChainState* state,
+    MasteringPreviewController* preview,AuditionSourceSelector* selector,
+    PlaybackTransportViewModel* transport)
+{
+    manualActivityState_=state;
+    manualActivityPreview_=preview;
+    manualActivitySelector_=selector;
+    manualActivityTransport_=transport;
+    if(selector)connect(selector,&AuditionSourceSelector::changed,this,&DspModuleAdapter::activityChanged);
+    if(transport)connect(transport,&PlaybackTransportViewModel::linkedActivityClockChanged,this,&DspModuleAdapter::activityChanged);
+    if(preview)connect(preview,&MasteringPreviewController::changed,this,&DspModuleAdapter::activityChanged);
+}
+
+QVariantMap DspModuleAdapter::linked_activity() const
+{
+    if(!manualActivityState_||!manualActivityPreview_||!manualActivitySelector_||!manualActivityTransport_)return {};
+    const auto id=instance_id();
+    for(const auto& node:manualActivityState_->chain().instances()) {
+        if(QString::fromStdString(node.instance_id().to_string())!=id)continue;
+        return l3_automatch::project_linked_activity_qt(l3_automatch::resolve_manual_activity(
+            *manualActivityState_,node,*manualActivityPreview_,*manualActivitySelector_,*manualActivityTransport_));
+    }
+    return {};
 }
 
 bool DspModuleAdapter::linked_match_type_active(
