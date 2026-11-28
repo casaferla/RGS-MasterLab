@@ -34,6 +34,31 @@ namespace rgsml::app::l3_automatch {
         *audible.value(),snapshot.instance.instance_id());
 }
 
+// MANUAL preview has no M12 ticket. Its authority is the current exact
+// published Preview owner, chain revision, node identity and audible NEW PCM.
+[[nodiscard]] inline render::linked_activity::LinkedActivityWindow resolve_manual_activity(
+    const MasteringChainState& state,const dsp::ModuleInstance& node,
+    const MasteringPreviewController& preview,const AuditionSourceSelector& selector,
+    const PlaybackTransportViewModel& transport)
+{
+    if(QThread::currentThread()!=preview.thread()||
+       QThread::currentThread()!=selector.thread()||
+       QThread::currentThread()!=transport.thread()||
+       preview.private_m12_product_preview_ticket()||
+       preview.private_manual_transfer_preview_ticket()||
+       !node.active()||selector.active_target()!=AuditionTarget::PROCESSED)
+        return {};
+    const auto pcm=selector.processed_realization_snapshot();
+    const auto id=selector.processed_realization_id();
+    const auto rate=transport.linked_activity_source_rate();
+    const auto audible=transport.playback_snapshot();
+    if(!pcm||!id||!rate||!audible||!preview.published_preview_is_exact_owner(pcm))return {};
+    return render::linked_activity::project_linked_activity(*pcm,
+        {*id,render::linked_activity::kManualPreviewActivityIdentity,state.chain().revision(),
+         audio::FrameDomainId::SOURCE_PROCESSING_RATE,*rate,true,node.active()},
+        *audible.value(),node.instance_id());
+}
+
 [[nodiscard]] inline QVariantMap project_linked_activity_qt(
     const render::linked_activity::LinkedActivityWindow& window)
 {
