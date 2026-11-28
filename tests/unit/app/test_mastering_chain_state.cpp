@@ -67,6 +67,7 @@ class MasteringChainStateTest final : public QObject {
 
 private slots:
     void defaultTopologyAndCanonicalOrder();
+    void productP2SlotAcquisitionAndReleaseAreAtomic();
     void manualMatchDspsRequireRealFactoriesAndRetainTypedBindings();
     void manualMatchDspsNativeSixRates_data();
     void manualMatchDspsNativeSixRates();
@@ -95,6 +96,53 @@ void m18TerminalStateAuthorityCannotSelfUninstallOrCrossThread();
     void terminalPrivateWorkerStagesOnlyCurrentOwnedOutput();
     void terminalPrivateEndToEndRenderInstallAndRollback();
 };
+
+void MasteringChainStateTest::productP2SlotAcquisitionAndReleaseAreAtomic()
+{
+    auto base=ModuleRegistry::create_dsp_package_v1();QVERIFY(base);
+    auto registry=ModuleRegistry::with_streaming_true_peak_automatch(std::move(*base.value()));
+    QVERIFY(registry);
+    auto state=MasteringChainState::create_product_default(*registry.value(),
+        test_uuid("ad400000-0000-4000-8000-000000000001"),
+        test_instance_id("ad400000-0000-4000-8000-000000000002"),
+        test_instance_id("ad400000-0000-4000-8000-000000000003"),
+        test_instance_id("ad400000-0000-4000-8000-000000000004"),
+        test_instance_id("ad400000-0000-4000-8000-000000000005"));
+    QVERIFY(state);
+    const auto p2=test_instance_id("ad400000-0000-4000-8000-000000000006");
+    auto params=StreamingTruePeakLimiterParameters::create(-1.5,2.0,5);QVERIFY(params);
+    const auto before=state.value()->execution_bindings();
+    const auto revision=state.value()->chain().revision();
+    int admissions=0;
+    bool allow=false;
+    state.value()->set_private_m18_chain_mutation_admission([&](const char*){
+        ++admissions;
+        return allow?rgsml::core::Status::success():rgsml::core::Status::failure(
+            rgsml::core::Error{rgsml::core::ErrorCode::InvalidState,"test gate"});
+    });
+    QVERIFY(!state.value()->acquire_manual_p2(p2,*params.value()));
+    QVERIFY(!state.value()->streaming_p2_preview_instance_id());
+    QCOMPARE(state.value()->chain().revision(),revision);
+    allow=true;
+    QVERIFY(state.value()->acquire_manual_p2(p2,*params.value()));
+    QCOMPARE(state.value()->module_count(),std::size_t{5});
+    QVERIFY(state.value()->chain().instances().back().instance_id()==p2);
+    QVERIFY(state.value()->chain().instances().back().active());
+    QVERIFY(!state.value()->acquire_manual_p2(p2,*params.value()));
+    QCOMPARE(admissions,2);
+    allow=false;
+    QVERIFY(!state.value()->release_manual_p2());
+    QVERIFY(state.value()->streaming_p2_preview_instance_id());
+    allow=true;
+    QVERIFY(state.value()->release_manual_p2());
+    QVERIFY(!state.value()->streaming_p2_preview_instance_id());
+    QVERIFY(!state.value()->streaming_p2_preview_parameters());
+    QVERIFY(state.value()->execution_bindings()==before);
+    QCOMPARE(state.value()->chain().revision(),revision+2U);
+    QCOMPARE(admissions,4);
+    QVERIFY(state.value()->release_manual_p2());
+    QCOMPARE(admissions,4);
+}
 
 void MasteringChainStateTest::manualMatchDspsNativeSixRates_data()
 {
