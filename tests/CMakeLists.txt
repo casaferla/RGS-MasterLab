@@ -2255,6 +2255,14 @@ set_tests_properties(rgsml_live_spectrum_stress_tests PROPERTIES
 
 qt_add_executable(rgsml_dsp_module_adapter_tests
     unit/app/test_dsp_module_adapter.cpp
+    ${CMAKE_SOURCE_DIR}/app/src/audition_source_selector.cpp
+    ${CMAKE_SOURCE_DIR}/app/src/audition_source_selector.hpp
+    ${CMAKE_SOURCE_DIR}/app/src/audition_region_view_model.cpp
+    ${CMAKE_SOURCE_DIR}/app/src/audition_region_view_model.hpp
+    ${CMAKE_SOURCE_DIR}/app/src/gold_selection_view_model.cpp
+    ${CMAKE_SOURCE_DIR}/app/src/gold_selection_view_model.hpp
+    ${CMAKE_SOURCE_DIR}/app/src/playback_transport_view_model.cpp
+    ${CMAKE_SOURCE_DIR}/app/src/playback_transport_view_model.hpp
     ${CMAKE_SOURCE_DIR}/app/src/dsp_module_adapter.cpp
     ${CMAKE_SOURCE_DIR}/app/src/dsp_module_adapter.hpp
     ${CMAKE_SOURCE_DIR}/app/src/terminal_limiter_state.cpp
@@ -2312,6 +2320,7 @@ target_include_directories(rgsml_dsp_module_adapter_tests
 )
 target_link_libraries(rgsml_dsp_module_adapter_tests
     PRIVATE
+        rgsml_platform
         rgsml_project
         rgsml_render
         rgsml_dsp
