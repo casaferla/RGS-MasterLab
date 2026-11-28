@@ -76,6 +76,9 @@ public:
     void bindLinkedEditorActivity(AuditionSourceSelector* selector,PlaybackTransportViewModel* transport);
 
     void enableProductP2Slot(dsp::ModuleInstanceId id);
+    // Clear only at a successful project identity replacement, not at
+    // ordinary refresh, match adoption or undo/redo.
+    void resetProductP2DraftForProjectOpen();
     void refreshFromAuthority();
     void resetForNewSource();
 
