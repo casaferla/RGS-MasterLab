@@ -106,6 +106,13 @@ namespace rgsml::app::l3_automatch {
     const auto type=snapshot.instance.module_type_id();
     QVariantMap out{{"manualEditable",false},{"activityAuthorized",false},
         {"instanceId",QString::fromStdString(snapshot.instance.instance_id().to_string())}};
+    if(type=="rgsml.dsp.streaming-true-peak-limiter") {
+        const auto* p=std::get_if<dsp::StreamingTruePeakLimiterParameters>(&snapshot.parameters);
+        if(!p)return {};
+        out.insert("ceilingDbTp",p->ceiling_db_tp());
+        out.insert("driveDb",p->drive_db());
+        return out;
+    }
     if(type=="rgsml.dsp.transient-shaper") {
         const auto* p=std::get_if<dsp::TransientShaperParameters>(&snapshot.parameters);
         if(!p)return {};
