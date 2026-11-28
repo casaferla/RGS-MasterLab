@@ -72,6 +72,7 @@ struct AuthoritativeCostResult final {
     std::optional<TargetCost> target_evidence;
     AuthoritativeCostReason reason{
         AuthoritativeCostReason::stale_or_missing_owner};
+    std::string failure_detail{};
     [[nodiscard]] constexpr bool authorizes_product_publication()
         const noexcept{return false;}
 };
@@ -94,17 +95,28 @@ score_exact_candidate_population(const AuthoritativeCostInput& input)
     }
     if(!input.fresh_candidate_render_and_analysis_current||
        !input.hard_m11_and_independent_safety_preflight_passed)
-        return {{},{},
-            AuthoritativeCostReason::missing_actual_candidate_or_protection};
+        return {{},{},AuthoritativeCostReason::missing_actual_candidate_or_protection,"candidate freshness or independent preflight"};
     if(input.native_stereo_raw_safety_required_by_current_owner&&
        !input.native_stereo_raw_safety)
-        return {{},{},
-            AuthoritativeCostReason::missing_actual_candidate_or_protection};
-    if(input.native_stereo_raw_safety&&
-       !m11_frozen::verify_m11_native_stereo_hard_safety(
-           *input.native_stereo_raw_safety).passes_hard_gate())
-        return {{},{},
-            AuthoritativeCostReason::missing_actual_candidate_or_protection};
+        return {{},{},AuthoritativeCostReason::missing_actual_candidate_or_protection,"required stereo evidence missing"};
+    if(input.native_stereo_raw_safety) {
+        const auto safety=m11_frozen::verify_m11_native_stereo_hard_safety(*input.native_stereo_raw_safety);
+        if(!safety.passes_hard_gate()) {
+            const auto& raw=*input.native_stereo_raw_safety;
+            std::string detail="stereo safety="+std::to_string(static_cast<unsigned>(safety.reason));
+            if(safety.low_end_cutoff_ordinal) {
+                const auto i=*safety.low_end_cutoff_ordinal;
+                detail+="; cutoff="+std::to_string(i);
+                if(raw.prepared_low_end_width[i]&&raw.candidate_low_end_width[i])
+                    detail+="; width P="+std::to_string(*raw.prepared_low_end_width[i])+
+                        " C="+std::to_string(*raw.candidate_low_end_width[i]);
+                if(raw.prepared_low_end_rho[i]&&raw.candidate_low_end_rho[i])
+                    detail+="; rho P="+std::to_string(*raw.prepared_low_end_rho[i])+
+                        " C="+std::to_string(*raw.candidate_low_end_rho[i]);
+            }
+            return {{},{},AuthoritativeCostReason::missing_actual_candidate_or_protection,std::move(detail)};
+        }
+    }
     auto population=m08_frozen::build_targeted_population(
         input.amount,input.exact_pair_slots,input.m08_corrective_mask);
     if(!population.value)
@@ -114,7 +126,7 @@ score_exact_candidate_population(const AuthoritativeCostInput& input)
     if(input.independently_measured_fixed) {
         auto bound=m11_frozen::bind_native_fixed_to_candidate(
             *input.independently_measured_fixed,input.exact_pair_slots,input.amount);
-        if(!bound)return {{},{},AuthoritativeCostReason::missing_actual_candidate_or_protection};
+        if(!bound)return {{},{},AuthoritativeCostReason::missing_actual_candidate_or_protection,"Fixed/candidate population binding failed"};
         bound_k=std::move(*bound);
     }
     std::vector<m11_frozen::ProtectedComponent> required_k;
@@ -122,8 +134,7 @@ score_exact_candidate_population(const AuthoritativeCostInput& input)
     for(const auto& slot:input.exact_pair_slots)
         expected_k_size+=slot.configured.size();
     if(expected_k_size!=bound_k.size())
-        return {{},{},
-            AuthoritativeCostReason::missing_actual_candidate_or_protection};
+        return {{},{},AuthoritativeCostReason::missing_actual_candidate_or_protection,"K cardinality mismatch"};
     // Cardinality alone does not bind the protected K to the scored
     // actual candidate. Compare every canonical ordered transformed
     // P/G/C value against its authenticated M07/M08 source slot.
@@ -149,7 +160,7 @@ score_exact_candidate_population(const AuthoritativeCostInput& input)
                guard.candidate_z!=*feature.current_candidate_z)
                 return {{},{},
                     AuthoritativeCostReason::
-                        missing_actual_candidate_or_protection};
+                        missing_actual_candidate_or_protection,"K slot mismatch: "+slot.binding_id};
             required_k.push_back(guard);
         }
     }
@@ -158,9 +169,20 @@ score_exact_candidate_population(const AuthoritativeCostInput& input)
             required_k,
             input.m11_full_k_dependency_and_order_attested,
             input.hard_m11_and_independent_safety_preflight_passed);
-    if(!protected_check.is_admissible())
-        return {{},{},
-            AuthoritativeCostReason::missing_actual_candidate_or_protection};
+    if(!protected_check.is_admissible()) {
+        std::string detail="protected K="+std::to_string(static_cast<unsigned>(protected_check.reason));
+        if(protected_check.first_bad_canonical_index) {
+            const auto i=*protected_check.first_bad_canonical_index;
+            detail+="; index="+std::to_string(i);
+            if(i<required_k.size()) {
+                const auto& c=required_k[i];
+                detail+="; P="+std::to_string(c.prepared_z)+" G="+std::to_string(c.gold_z)+
+                    " F="+std::to_string(c.fixed_z)+" C="+std::to_string(c.candidate_z)+
+                    " d="+std::to_string(c.frozen_deadband);
+            }
+        }
+        return {{},{},AuthoritativeCostReason::missing_actual_candidate_or_protection,std::move(detail)};
+    }
     const auto measured=compute_frozen_target_cost(
         population.value->objective_input);
     if(!measured.valid_measured())
