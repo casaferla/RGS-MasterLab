@@ -1342,8 +1342,8 @@ void ProjectSessionViewModel::openProject(const QUrl& selectedFile)
     // A saved P2 project can be opened only in an explicitly opted-in I2
     // session. The original v1 registry never silently admits P2.
     const dsp::ModuleRegistry* restoreRegistry = &*registryRes.value();
-    if (masteringChainState_ &&
-        masteringChainState_->streaming_p2_preview_instance_id()) {
+    if (masteringChainState_ && masteringChainState_->registry_snapshot() &&
+        masteringChainState_->registry_snapshot()->has_factory("rgsml.dsp.streaming-true-peak-limiter")) {
         const auto optInRegistry = masteringChainState_->registry_snapshot();
         if (!optInRegistry ||
             !optInRegistry->has_factory("rgsml.dsp.streaming-true-peak-limiter")) {
