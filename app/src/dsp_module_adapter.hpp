@@ -574,16 +574,19 @@ class StreamingTruePeakPreviewModuleAdapter final : public DspModuleAdapter {
 public:
     StreamingTruePeakPreviewModuleAdapter(
         MasteringChainState* state, MasteringPreviewController* preview,
-        QString context, QObject* parent=nullptr)
+        QString context, QObject* parent=nullptr,
+        std::optional<dsp::ModuleInstanceId> slotId=std::nullopt,
+        std::shared_ptr<std::optional<dsp::StreamingTruePeakLimiterParameters>> draft={})
         : DspModuleAdapter(parent), state_(state), preview_(preview),
-          context_(std::move(context)) {
+          context_(std::move(context)),slotId_(std::move(slotId)),draft_(std::move(draft)) {
         if(preview_)connect(preview_, &MasteringPreviewController::changed,
                             this, &DspModuleAdapter::changed);
     }
     [[nodiscard]] QString instance_id() const override {
         return state_ && state_->streaming_p2_preview_instance_id()
             ? QString::fromStdString(
-                state_->streaming_p2_preview_instance_id()->to_string()) : QString{};
+                state_->streaming_p2_preview_instance_id()->to_string())
+            :slotId_?QString::fromStdString(slotId_->to_string()):QString{};
     }
     [[nodiscard]] QString type_id() const override {
         return QStringLiteral("rgsml.dsp.streaming-true-peak-limiter");
@@ -598,7 +601,7 @@ public:
         return defaultParams && *defaultParams.value()==*params()
             ?QStringLiteral("Default"):QStringLiteral("Manual");
     }
-    [[nodiscard]] bool bypass_supported() const noexcept override {return true;}
+    [[nodiscard]] bool bypass_supported() const noexcept override {return slot_commands_allowed();}
     [[nodiscard]] bool bypass() const noexcept override {
         if(!state_ || !state_->streaming_p2_preview_instance_id()) return true;
         const auto state=state_->is_bypassed(*state_->streaming_p2_preview_instance_id());
@@ -620,7 +623,7 @@ public:
         return QStringLiteral("STREAMING_TRUE_PEAK_LIMITER");
     }
     [[nodiscard]] QString live_change_policy() const override {
-        return QStringLiteral("RESEARCH_PREPARED_PCM_REBUILD_NO_WASAPI_CERTIFICATION");
+        return slotId_?QStringLiteral("PRODUCT_MANUAL_PCM_REBUILD"):QStringLiteral("RESEARCH_PREPARED_PCM_REBUILD_NO_WASAPI_CERTIFICATION");
     }
     [[nodiscard]] GainViewModel* gain_view_model() const noexcept override {return nullptr;}
     [[nodiscard]] EqViewModel* eq_view_model() const noexcept override {return nullptr;}
@@ -628,8 +631,8 @@ public:
     [[nodiscard]] QString family_accent() const override {return QStringLiteral("#C4774A");}
     [[nodiscard]] QString state_text() const override {
         if(!state_ || !state_->streaming_p2_preview_instance_id())
-            return QStringLiteral("Not installed");
-        if(bypass()) return QStringLiteral("Bypass · Preview");
+            return slotId_?QStringLiteral("Bypass"):QStringLiteral("Not installed");
+        if(bypass()) return slotId_?QStringLiteral("Bypass"):QStringLiteral("Bypass · Preview");
         if(!localError_.isEmpty() || preview_status()==QStringLiteral("ERROR"))
             return QStringLiteral("Error · No new audio");
         // READY proves an immutable P2 render was published, not that
@@ -674,7 +677,25 @@ public:
         commit(ceiling_db_tp(),drive_db(),value);
     }
     void setBypass(bool value) override {
-        if(!state_||!state_->streaming_p2_preview_instance_id())return;
+        if(!state_||!slot_commands_allowed())return;
+        if(slotId_) {
+            const auto actual=state_->streaming_p2_preview_instance_id();
+            if(value&&!actual)return;
+            if(!value&&actual&&!bypass())return;
+            const auto defaults=dsp::StreamingTruePeakLimiterParameters::create_default();
+            if(!defaults)return;
+            const auto chosen=params()?*params():*defaults.value();
+            const auto status=value?state_->release_manual_p2():actual
+                ?state_->set_user_bypass(*actual,false):state_->acquire_manual_p2(*slotId_,chosen);
+            if(!status)localError_=QString::fromStdString(status.error()->message());
+            else {
+                if(value&&draft_)*draft_=chosen;
+                localError_.clear();
+                if(preview_)preview_->request_preview();
+            }
+            emit changed();return;
+        }
+        if(!state_->streaming_p2_preview_instance_id())return;
         // A duplicate QML command is NOT a new DSP epoch: otherwise one
         // unchanged bypass click can start a full multi-second P2 render.
         auto current = state_->is_bypassed(
@@ -702,12 +723,16 @@ public:
         commit(-1.0,0.0,2);emit changed();
     }
 private:
+    [[nodiscard]] bool slot_commands_allowed() const noexcept {
+        return !slotId_||!preview_||(!preview_->private_m12_product_preview_ticket()&&
+            !preview_->private_manual_transfer_preview_ticket());
+    }
     [[nodiscard]] const dsp::StreamingTruePeakLimiterParameters* params() const noexcept {
         return state_&&state_->streaming_p2_preview_parameters()
-            ?&*state_->streaming_p2_preview_parameters():nullptr;
+            ?&*state_->streaming_p2_preview_parameters():draft_&&*draft_?&**draft_:nullptr;
     }
     void commit(double ceiling,double drive,int margin) {
-        if(!state_)return;
+        if(!state_||!slot_commands_allowed())return;
         auto p=dsp::StreamingTruePeakLimiterParameters::create(ceiling,drive,margin);
         if(!p) localError_=QString::fromStdString(p.error()->message());
         else {
@@ -722,6 +747,9 @@ private:
                 }
                 return;
             }
+            if(slotId_&&!state_->streaming_p2_preview_instance_id()&&draft_) {
+                *draft_=*p.value();localError_.clear();emit changed();return;
+            }
             auto status=state_->set_streaming_p2_preview_parameters(*p.value());
             if(!status) localError_=QString::fromStdString(status.error()->message());
             else {
@@ -734,6 +762,8 @@ private:
     MasteringChainState* state_{nullptr};
     MasteringPreviewController* preview_{nullptr};
     QString context_;
+    std::optional<dsp::ModuleInstanceId> slotId_;
+    std::shared_ptr<std::optional<dsp::StreamingTruePeakLimiterParameters>> draft_;
     QString localError_;
     QString ceilingValidationMessage_;
     QString driveValidationMessage_;
