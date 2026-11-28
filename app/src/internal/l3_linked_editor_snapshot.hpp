@@ -85,9 +85,11 @@ struct LinkedEditorSnapshot final {
         const auto type=node.module_type_id();
         const bool dynamic=type=="rgsml.dsp.dynamic-eq";
         const bool transient=type=="rgsml.dsp.transient-shaper";
-        if(!dynamic&&!transient)continue;
+        const bool p2=type=="rgsml.dsp.streaming-true-peak-limiter";
+        if(!dynamic&&!transient&&!p2)continue;
         if((dynamic&&!std::holds_alternative<dsp::DynamicEqParameters>(binding.parameters))||
            (transient&&!std::holds_alternative<dsp::TransientShaperParameters>(binding.parameters))||
+           (p2&&(!std::holds_alternative<dsp::StreamingTruePeakLimiterParameters>(binding.parameters)||i+1U!=nodes.size()))||
            !registry->has_factory(type))return {};
         // The transferred node is now represented by the MANUAL slot.
         // Do not present the retired linked duplicate as a second editor.
