@@ -373,7 +373,8 @@ int main(int argc, char* argv[])
                      moduleRegistry.error()->message().c_str());
         return EXIT_FAILURE;
     }
-    if (p2PreviewOptIn) {
+    // Factory capability is independent from actual manual ownership.
+    {
         moduleRegistry = rgsml::dsp::ModuleRegistry::with_streaming_true_peak_preview(
             std::move(*moduleRegistry.value()));
         if (!moduleRegistry) {
@@ -1081,6 +1082,8 @@ int main(int argc, char* argv[])
         nullptr, &stereoMsViewModel, true,
         &terminalLimiterState, &terminalLimiterViewModel,
         &terminalMonitorViewModel, &previewController};
+
+    if(!p2PreviewOptIn)dspChainAdapterModel.enableProductP2Slot(p2InstanceId);
 
     rgsml::app::DspPresetController dspPresetController{
         &masteringChainState,&previewController,&dspChainAdapterModel};
