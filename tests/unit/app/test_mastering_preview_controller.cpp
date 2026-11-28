@@ -1,5 +1,6 @@
 #include "mastering_preview_controller.hpp"
 #include "internal/l3_m12_product_preview_worker_ticket.hpp"
+#include "internal/l3_linked_editor_parameter_projection.hpp"
 
 #include <rgsml/audio/audio_buffer.hpp>
 #include <rgsml/dsp/module_registry.hpp>
@@ -1080,8 +1081,10 @@ testM12ExtendedRefRegistryPreservesProductManualOwner()
     auto withTransient=dsp::ModuleRegistry::with_transient_shaper_offline(
         std::move(*withDynamic.value()));
     QVERIFY(withTransient);
+    auto withP2=dsp::ModuleRegistry::with_streaming_true_peak_preview(*withTransient.value());
+    QVERIFY(withP2);
     auto extended=std::make_shared<const dsp::ModuleRegistry>(
-        std::move(*withTransient.value()));
+        std::move(*withP2.value()));
     QVERIFY(manualRegistry!=extended);
     auto prepared=make_transient_prepared_result(
         *core::SampleRate::create(48000).value(),4800);
@@ -1099,8 +1102,14 @@ testM12ExtendedRefRegistryPreservesProductManualOwner()
         module_id("ec000000-0000-4000-8000-000000000006"),
         id("ec000000-0000-4000-8000-000000000007"),
         "rgsml.dsp.transient-shaper",*transient.value()};
+    const auto limiter=dsp::StreamingTruePeakLimiterParameters::create(-1.5,2.0,5);
+    QVERIFY(limiter);
+    const m::ExactLinkedNode p2{
+        module_id("ec000000-0000-4000-8000-00000000000c"),
+        id("ec000000-0000-4000-8000-00000000000d"),
+        "rgsml.dsp.streaming-true-peak-limiter",*limiter.value()};
     auto linked=m::stage_exact_m12_native_ref_linked(
-        plan,state.value()->chain(),bindings,extended,{node});
+        plan,state.value()->chain(),bindings,extended,{node,p2});
     QVERIFY(linked);
     const auto manualNodes=state.value()->chain().instances();
     std::vector<dsp::ModuleInstance> originalNodes(
@@ -1141,6 +1150,13 @@ testM12ExtendedRefRegistryPreservesProductManualOwner()
         [&published]{return published;});
     controller.set_private_m12_product_preview_ticket(ownedTicket);
     QVERIFY(controller.has_private_m12_product_preview_ticket());
+    const auto editors=l3_automatch::inspect_current_linked_editors(controller,*state.value());
+    QVERIFY(editors&&editors->size()==2U);
+    QVERIFY(editors->back().instance.instance_id()==p2.allocated_instance_id);
+    const auto projected=l3_automatch::project_linked_editor_parameters(editors->back());
+    QCOMPARE(projected.value("ceilingDbTp").toDouble(),-1.5);
+    QCOMPARE(projected.value("driveDb").toDouble(),2.0);
+    QVERIFY(!projected.value("manualEditable").toBool());
     controller.request_preview();
     QTRY_COMPARE_WITH_TIMEOUT(
         controller.preview_status(),QStringLiteral("READY"),10000);
