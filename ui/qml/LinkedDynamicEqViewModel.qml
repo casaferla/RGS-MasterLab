@@ -34,10 +34,10 @@ QtObject {
     readonly property real gain: band.gain === undefined ? 0 : band.gain
     readonly property real q: band.q === undefined ? 0 : band.q
     readonly property real shelfSlope: band.shelfSlope === undefined ? 0 : band.shelfSlope
-    readonly property string frequencyText: displayText("frequency", loaded ? String(frequency) : "—")
-    readonly property string gainText: displayText("gain", loaded ? String(gain) : "—")
-    readonly property string qText: displayText("q", qApplicable ? String(q) : "—")
-    readonly property string shelfSlopeText: displayText("shelfSlope", shelfSlopeApplicable ? String(shelfSlope) : "—")
+    readonly property string frequencyText: displayText("frequency", loaded ? formatNumber("frequency", frequency) : "—")
+    readonly property string gainText: displayText("gain", loaded ? formatNumber("gain", gain) : "—")
+    readonly property string qText: displayText("q", qApplicable ? formatNumber("q", q) : "—")
+    readonly property string shelfSlopeText: displayText("shelfSlope", shelfSlopeApplicable ? formatNumber("shelfSlope", shelfSlope) : "—")
     readonly property bool gainApplicable: loaded && band.gainApplicable
     readonly property bool qApplicable: loaded && band.qApplicable
     readonly property bool shelfSlopeApplicable: loaded && band.shelfSlopeApplicable
@@ -68,7 +68,7 @@ QtObject {
     readonly property var values: band.dynamics || ({})
     readonly property var texts: {
         let t={}
-        for (let key in values) t[key]=displayText(key, String(values[key]))
+        for (let key in values) t[key]=displayText(key, formatNumber(key, values[key]))
         return t
     }
     signal changed()
@@ -88,6 +88,15 @@ QtObject {
         draftText=""
         graphDraft=null
     }
+    // Presentation precision only; never round stored native parameters.
+    function formatNumber(field, value) {
+        const n = Number(value)
+        if (!Number.isFinite(n)) return "—"
+        const digits = field === "frequency" || field === "rmsTime" || field === "release" ? 0
+            : field === "q" ? 3 : field === "shelfSlope" ? 2 : 1
+        const rounded = Number(n.toFixed(digits))
+        return (rounded === 0 ? 0 : n).toFixed(digits)
+    }
     function displayText(field, canonical) {
         return draftBandId === selectedBandId && draftField === field ? draftText : canonical
     }
@@ -106,7 +115,7 @@ QtObject {
         draftField=field
         draftText=String(text)
     }
-    function setDraftFieldValue(field, value) { setDraftFieldText(field, String(value)) }
+    function setDraftFieldValue(field, value) { setDraftFieldText(field, formatNumber(field, value)) }
     function commitDraft() {
         if (!manualEditable) return false
         if (graphDraft) return graphRelease()
