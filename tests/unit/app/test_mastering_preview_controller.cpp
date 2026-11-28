@@ -1081,7 +1081,7 @@ testM12ExtendedRefRegistryPreservesProductManualOwner()
     auto withTransient=dsp::ModuleRegistry::with_transient_shaper_offline(
         std::move(*withDynamic.value()));
     QVERIFY(withTransient);
-    auto withP2=dsp::ModuleRegistry::with_streaming_true_peak_preview(*withTransient.value());
+    auto withP2=dsp::ModuleRegistry::with_streaming_true_peak_automatch(*withTransient.value());
     QVERIFY(withP2);
     auto extended=std::make_shared<const dsp::ModuleRegistry>(
         std::move(*withP2.value()));
@@ -1110,7 +1110,7 @@ testM12ExtendedRefRegistryPreservesProductManualOwner()
         "rgsml.dsp.streaming-true-peak-limiter",*limiter.value()};
     auto linked=m::stage_exact_m12_native_ref_linked(
         plan,state.value()->chain(),bindings,extended,{node,p2});
-    QVERIFY(linked);
+    QVERIFY2(linked,linked.error()?linked.error()->message().c_str():"");
     const auto manualNodes=state.value()->chain().instances();
     std::vector<dsp::ModuleInstance> originalNodes(
         manualNodes.begin(),manualNodes.end());
