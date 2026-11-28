@@ -596,6 +596,7 @@ public:
     }
     [[nodiscard]] QString workspace_context_label() const override {return context_;}
     [[nodiscard]] QString configuration_state() const override {
+        if(slotId_)return bypass()?QStringLiteral("Bypass"):QStringLiteral("Manual");
         if(!params())return QStringLiteral("Default");
         const auto defaultParams=dsp::StreamingTruePeakLimiterParameters::create_default();
         return defaultParams && *defaultParams.value()==*params()
@@ -618,7 +619,7 @@ public:
     [[nodiscard]] bool history_supported() const noexcept override {return false;}
     [[nodiscard]] bool can_undo() const noexcept override {return false;}
     [[nodiscard]] bool can_redo() const noexcept override {return false;}
-    [[nodiscard]] bool reset_supported() const noexcept override {return true;}
+    [[nodiscard]] bool reset_supported() const noexcept override {return slot_commands_allowed();}
     [[nodiscard]] QString editor_content_key() const override {
         return QStringLiteral("STREAMING_TRUE_PEAK_LIMITER");
     }
