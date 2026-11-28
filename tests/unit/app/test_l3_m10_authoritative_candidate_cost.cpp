@@ -88,9 +88,10 @@ currentNativeStereoSafetyVetoesBeforeMeasuredM10Cost() {
     QCOMPARE(m10::score_exact_candidate_population(input).reason,
              m10::AuthoritativeCostReason::measured);
     input.native_stereo_raw_safety->candidate_low_end_width[1]=0.6;
-    QCOMPARE(m10::score_exact_candidate_population(input).reason,
-             m10::AuthoritativeCostReason::
-                 missing_actual_candidate_or_protection);
+    const auto rejected=m10::score_exact_candidate_population(input);
+    QCOMPARE(rejected.reason,m10::AuthoritativeCostReason::missing_actual_candidate_or_protection);
+    QVERIFY(rejected.failure_detail.find("stereo safety=6; cutoff=1")!=std::string::npos);
+    QVERIFY(rejected.failure_detail.find("width P=0.500000 C=0.600000")!=std::string::npos);
 }
 void M10AuthoritativeCostTest::full27SlotExactTargetAndNonzeroComplexity() {
     const auto r=m10::score_exact_candidate_population(source());
