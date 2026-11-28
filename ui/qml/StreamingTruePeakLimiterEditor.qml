@@ -14,12 +14,15 @@ Item {
     // vertical dimensions can adapt continuously without scrolling.
     readonly property real verticalSpaceFactor:
         Math.max(0, Math.min(1, (root.height - 300) / 155))
-    readonly property double ceiling: limiterModule ? limiterModule.ceilingDbTp : -1.0
-    readonly property double drive: limiterModule ? limiterModule.driveDb : 0.0
+    readonly property bool linked: !!limiterModule && limiterModule.linkedReadOnly
+    readonly property bool editable: !!limiterModule && !linked
+    readonly property var linkedValues: linked ? limiterModule.linkedParameters : ({})
+    readonly property double ceiling: linked ? Number(linkedValues.ceilingDbTp) : limiterModule ? limiterModule.ceilingDbTp : -1.0
+    readonly property double drive: linked ? Number(linkedValues.driveDb) : limiterModule ? limiterModule.driveDb : 0.0
     // Numeric drafts never render on each keystroke. Same 120x32,
     // Consolas 16, GAIN-field visual grammar as InputGainEditor.
     function commitNumeric(control, low, high, current, setter) {
-        if (!root.limiterModule) return false
+        if (!root.editable) return false
         if (!control.numericDirty) return true
         const raw = control.text.trim()
         const parsed = Number(raw.replace(",", "."))
@@ -117,7 +120,7 @@ Item {
                         compact: false // Input Gain 8px track / 18px thumb, even at 1184x688
                         from: -12; to: 0; stepSize: 0.1
                         wheelEnabled: true
-                        enabled: !!root.limiterModule
+                        enabled: root.editable
                         // M17 ceiling convention: colored extent begins at
                         // 0 dBTP (right endpoint), moves LEFT to the selected
                         // negative ceiling. Never fill from -12 to value.
@@ -129,7 +132,7 @@ Item {
                         accessibleName: "TP Limiter Ceiling slider"
                         interactionHint: "Mouse wheel: 0.1 dBTP per detent; drag and release to apply."
                         onCommitRequested: function(v) {
-                            if (root.limiterModule) root.limiterModule.setCeilingDbTp(v)
+                            if (root.editable) root.limiterModule.setCeilingDbTp(v)
                         }
                     }
                     RowLayout {
@@ -148,7 +151,7 @@ Item {
                             width: 120; height: 32; radius: 4
                             color: "#0E1F2E"
                             border.width: ceilingEntry.activeFocus ? 2 : 1
-                            border.color: root.limiterModule && root.limiterModule.ceilingValidationMessage
+                            border.color: root.editable && root.limiterModule.ceilingValidationMessage
                                 ? "#F27683" : ceilingEntry.activeFocus ? root.copper : "#2C5A78"
                             TextInput {
                                 id: ceilingEntry
@@ -175,7 +178,8 @@ Item {
                                 selectByMouse: true
                                 selectionColor: "#40C4774A"
                                 selectedTextColor: "#F5F8FC"
-                                activeFocusOnTab: true
+                                readOnly: !root.editable
+                                activeFocusOnTab: root.editable
                                 // Synchronize EXTERNAL slider/default edits
                                 // without overwriting a live numeric draft
                                 // during focus loss (commit runs on blur).
@@ -270,7 +274,7 @@ Item {
                         compact: false // Input Gain 8px track / 18px thumb
                         from: -24; to: 24; stepSize: 0.1
                         wheelEnabled: true
-                        enabled: !!root.limiterModule
+                        enabled: root.editable
                         fillFromOrigin: true
                         positionFillOrigin: 0
                         showOriginTick: true
@@ -279,7 +283,7 @@ Item {
                         accessibleName: "TP Limiter Drive slider"
                         interactionHint: "Pre-limiter gain. Mouse wheel: 0.1 dB per detent."
                         onCommitRequested: function(v) {
-                            if (root.limiterModule) root.limiterModule.setDriveDb(v)
+                            if (root.editable) root.limiterModule.setDriveDb(v)
                         }
                     }
                     RowLayout {
@@ -298,7 +302,7 @@ Item {
                             width: 120; height: 32; radius: 4
                             color: "#0E1F2E"
                             border.width: driveEntry.activeFocus ? 2 : 1
-                            border.color: root.limiterModule && root.limiterModule.driveValidationMessage
+                            border.color: root.editable && root.limiterModule.driveValidationMessage
                                 ? "#F27683" : driveEntry.activeFocus ? root.copper : "#2C5A78"
                             TextInput {
                                 id: driveEntry
@@ -325,7 +329,8 @@ Item {
                                 selectByMouse: true
                                 selectionColor: "#40C4774A"
                                 selectedTextColor: "#F5F8FC"
-                                activeFocusOnTab: true
+                                readOnly: !root.editable
+                                activeFocusOnTab: root.editable
                                 // Synchronize EXTERNAL slider/default edits
                                 // without overwriting a live numeric draft
                                 // during focus loss (commit runs on blur).
