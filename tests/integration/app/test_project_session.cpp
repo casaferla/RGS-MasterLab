@@ -380,6 +380,7 @@ private slots:
     void product_manual_match_transfer_transaction_data();
     void product_manual_match_transfer_transaction();
     void p2_fifth_module_project_roundtrip_and_atomic_rejection();
+    void product_p2_slot_session_and_project_roundtrip();
 };
 
 
@@ -9293,6 +9294,111 @@ void ProjectSessionTest::stereo_ms_four_module_project_roundtrip_and_atomic_reje
     }
 }
 
+
+void ProjectSessionTest::product_p2_slot_session_and_project_roundtrip()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const auto sourcePath=wav(dir,QStringLiteral("p2-slot-source.wav"),31);
+    QVERIFY(!sourcePath.isEmpty());
+    const auto stereoId=*dsp::ModuleInstanceId::from_uuid(
+        *core::Uuid::parse("73200000-0000-4000-8000-000000000015").value()).value();
+    const auto p2Id=*dsp::ModuleInstanceId::from_uuid(
+        *core::Uuid::parse("73200000-0000-4000-8000-000000000019").value()).value();
+    const auto activePath=dir.filePath(QStringLiteral("p2-slot-active.rgsml"));
+    const auto bypassPath=dir.filePath(QStringLiteral("p2-slot-bypass.rgsml"));
+    const auto configure=[&](Session& session) {
+        auto base=dsp::ModuleRegistry::create_dsp_package_v1();
+        if(!base)return false;
+        auto reg=dsp::ModuleRegistry::with_streaming_true_peak_automatch(std::move(*base.value()));
+        if(!reg)return false;
+        auto initial=app::MasteringChainState::create_product_default(*reg.value(),
+            session.chainId,session.gainId,session.eqId,session.compId,stereoId);
+        if(!initial)return false;
+        session.masteringChainState->adopt_chain_after_authorized_project_open(std::move(*initial.value()));
+        session.adapterModel->enableProductP2Slot(p2Id);
+        return true;
+    };
+    const auto slot=[](Session& session)->app::StreamingTruePeakPreviewModuleAdapter* {
+        app::StreamingTruePeakPreviewModuleAdapter* found=nullptr;
+        for(const auto& row:session.adapterModel->modules()) {
+            auto* item=row.value<app::DspModuleAdapter*>();
+            if(!item||item->type_id()!=QStringLiteral("rgsml.dsp.streaming-true-peak-limiter"))continue;
+            if(found)return nullptr;
+            found=qobject_cast<app::StreamingTruePeakPreviewModuleAdapter*>(item);
+            if(!found)return nullptr;
+        }
+        return found;
+    };
+    Session author;
+    QVERIFY(configure(author));
+    author.source.selectSource(QUrl::fromLocalFile(sourcePath));
+    QVERIFY(author.source.has_source());
+    auto* p=slot(author);
+    QVERIFY(p&&p->bypass());
+    QVERIFY(!author.masteringChainState->streaming_p2_preview_instance_id());
+    p->setCeilingDbTp(-4.5);
+    p->setDriveDb(7.0);
+    p->setMarginPercent(5);
+    QVERIFY(!author.masteringChainState->streaming_p2_preview_instance_id());
+    p->setBypass(false);
+    QVERIFY(!p->bypass());
+    QVERIFY(author.masteringChainState->streaming_p2_preview_instance_id());
+    const auto settings=dsp::StreamingTruePeakLimiterParameters::create(-4.5,7.0,5);
+    QVERIFY(settings);
+    QCOMPARE(author.masteringChainState->streaming_p2_preview_parameters(),std::optional{*settings.value()});
+    author.project.saveProjectAs(QUrl::fromLocalFile(activePath));
+    QVERIFY2(QFileInfo::exists(activePath),author.project.error_message().toUtf8().constData());
+    p->setBypass(true);
+    QVERIFY(p->bypass());
+    QVERIFY(!author.masteringChainState->streaming_p2_preview_instance_id());
+    QCOMPARE(p->ceiling_db_tp(),-4.5);
+    QCOMPARE(p->drive_db(),7.0);
+    QCOMPARE(p->margin_percent(),5);
+    author.adapterModel->refreshFromAuthority();
+    p=slot(author);
+    QVERIFY(p&&p->bypass());
+    QCOMPARE(p->ceiling_db_tp(),-4.5);
+    QCOMPARE(p->drive_db(),7.0);
+    QCOMPARE(p->margin_percent(),5);
+    author.project.saveProjectAs(QUrl::fromLocalFile(bypassPath));
+    QVERIFY2(QFileInfo::exists(bypassPath),author.project.error_message().toUtf8().constData());
+    const auto saved=load_project(bypassPath);
+    QVERIFY(saved);
+    QCOMPARE(saved.value()->document().chains.size(),std::size_t{1});
+    const auto& modules=saved.value()->document().chains.front().modules;
+    QCOMPARE(modules.size(),std::size_t{4});
+    for(const auto& node:modules)
+        QVERIFY(node.typeId!="rgsml.dsp.streaming-true-peak-limiter");
+    p->setBypass(false);
+    QCOMPARE(author.masteringChainState->streaming_p2_preview_parameters(),std::optional{*settings.value()});
+
+    // Active project restores the real typed module even when the receiving
+    // Product has only an empty slot. Released project restores no DSP or draft.
+    Session reopened;
+    QVERIFY(configure(reopened));
+    reopened.project.openProject(QUrl::fromLocalFile(activePath));
+    QVERIFY2(reopened.project.error_message().isEmpty(),reopened.project.error_message().toUtf8().constData());
+    QCOMPARE(reopened.masteringChainState->streaming_p2_preview_parameters(),std::optional{*settings.value()});
+    p=slot(reopened);
+    QVERIFY(p&&!p->bypass());
+    QCOMPARE(p->ceiling_db_tp(),-4.5);
+    QCOMPARE(p->drive_db(),7.0);
+    p->setBypass(true);
+    QCOMPARE(p->drive_db(),7.0);
+    reopened.project.openProject(QUrl::fromLocalFile(bypassPath));
+    QVERIFY2(reopened.project.error_message().isEmpty(),reopened.project.error_message().toUtf8().constData());
+    p=slot(reopened);
+    QVERIFY(p&&p->bypass());
+    QVERIFY(!reopened.masteringChainState->streaming_p2_preview_instance_id());
+    const auto defaults=dsp::StreamingTruePeakLimiterParameters::create_default();
+    QVERIFY(defaults);
+    QCOMPARE(p->ceiling_db_tp(),defaults.value()->ceiling_db_tp());
+    QCOMPARE(p->drive_db(),defaults.value()->drive_db());
+    QCOMPARE(p->margin_percent(),defaults.value()->margin_percent());
+    p->setBypass(false);
+    QCOMPARE(reopened.masteringChainState->streaming_p2_preview_parameters(),std::optional{*defaults.value()});
+}
 
 void ProjectSessionTest::p2_fifth_module_project_roundtrip_and_atomic_rejection()
 {
