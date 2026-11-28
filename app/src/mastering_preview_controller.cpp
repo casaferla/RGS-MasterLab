@@ -170,10 +170,15 @@ render_with_bounded_p2_prefix(
         });
         if(!captureActivity)return render::render_preview(*request.value(),registry);
         using namespace render::linked_activity;
-        auto capture=std::make_unique<LinkedActivityRenderCapture>(job.chain,
-            static_cast<std::uint32_t>(view.format().sample_rate().value()),
-            static_cast<std::uint64_t>(view.frame_count().value()),
-            128U*1024U*1024U,true);
+        std::unique_ptr<LinkedActivityRenderCapture> capture;
+        try {
+            capture=std::make_unique<LinkedActivityRenderCapture>(job.chain,
+                static_cast<std::uint32_t>(view.format().sample_rate().value()),
+                static_cast<std::uint64_t>(view.frame_count().value()),
+                128U*1024U*1024U,true);
+        } catch(...) {
+            return render::render_preview(*request.value(),registry);
+        }
         const auto observed=render::RenderRequest::create(view,view.absolute_range(),
             job.chain,job.bindings,block,std::nullopt,std::nullopt,capture.get());
         if(!observed)return core::Result<render::RenderResult>::failure(*observed.error());
