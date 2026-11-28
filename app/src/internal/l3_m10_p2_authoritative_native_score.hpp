@@ -83,7 +83,8 @@ score_complete_p2_native_fragment_set(
     if(cost.reason!=AuthoritativeCostReason::measured||
        !cost.measured||!valid_key(*cost.measured))
         return {P2NativeCostReason::m08_or_m11_safety_rejected,
-                admitted.inventory,{},{},"authoritative_cost="+std::to_string(static_cast<unsigned>(cost.reason)) };
+                admitted.inventory,{},{},"authoritative_cost="+std::to_string(static_cast<unsigned>(cost.reason))+
+                    (cost.failure_detail.empty()?std::string{}:"; "+cost.failure_detail) };
     return {P2NativeCostReason::measured,admitted.inventory,
             cost.measured,cost.target_evidence};
 }
