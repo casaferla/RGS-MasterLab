@@ -14,6 +14,7 @@
 #include <vector>
 
 namespace rgsml::render::linked_activity {
+inline constexpr char kManualPreviewActivityIdentity[]="rgsml.manual-preview-activity/1";
 
 class LinkedActivityRenderCapture final:public LinkedDspActivitySinkProvider {
     struct TransientEntry final {
@@ -34,11 +35,15 @@ public:
     // tracks and allocation failures may omit Activity but never change PCM.
     explicit LinkedActivityRenderCapture(const dsp::ProcessingChain& chain,
         std::uint32_t fs,std::uint64_t total_frames,
-        std::size_t max_bytes=128U*1024U*1024U) noexcept
+        std::size_t max_bytes=128U*1024U*1024U,
+        bool allow_manual_preview=false) noexcept
         :revision_(chain.revision()),frames_(total_frames),fs_(fs)
     {
-        if(chain.context()!=dsp::ProcessingChainContext{
+        const bool eligible=chain.context()==dsp::ProcessingChainContext{
             dsp::ProcessingStage::MASTER,dsp::ChainSegment::REF_LINKED}||
+            (allow_manual_preview&&chain.context()==dsp::ProcessingChainContext{
+                dsp::ProcessingStage::MASTER,dsp::ChainSegment::MANUAL});
+        if(!eligible||
             total_frames==0||!(fs==44100U||fs==48000U||fs==88200U||
                 fs==96000U||fs==176400U||fs==192000U))return;
         const auto step=fs/50U;
