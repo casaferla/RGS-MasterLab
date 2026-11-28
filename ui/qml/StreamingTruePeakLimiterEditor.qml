@@ -15,7 +15,7 @@ Item {
     readonly property real verticalSpaceFactor:
         Math.max(0, Math.min(1, (root.height - 300) / 155))
     readonly property bool linked: !!limiterModule && limiterModule.linkedReadOnly
-    readonly property bool editable: !!limiterModule && !linked
+    readonly property bool editable: !!limiterModule && !linked && limiterModule.bypassSupported
     readonly property var linkedValues: linked ? limiterModule.linkedParameters : ({})
     readonly property double ceiling: linked ? Number(linkedValues.ceilingDbTp) : limiterModule ? limiterModule.ceilingDbTp : -1.0
     readonly property double drive: linked ? Number(linkedValues.driveDb) : limiterModule ? limiterModule.driveDb : 0.0
