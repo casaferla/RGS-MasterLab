@@ -16,20 +16,31 @@ namespace rgsml::app::l3_automatch {
     if(QThread::currentThread()!=preview.thread()||
        QThread::currentThread()!=selector.thread()||
        QThread::currentThread()!=transport.thread()||
-       !snapshot.exact_owner||!snapshot.exact_owner->replay||
-       preview.private_m12_product_preview_ticket()!=snapshot.exact_owner||
        !preview.published_preview_matches_current_bindings()||
        selector.active_target()!=AuditionTarget::PROCESSED||
-       selector.prepared_realization_snapshot()!=snapshot.exact_owner->exact_prepared_owner)
+       selector.prepared_realization_snapshot()!=snapshot.prepared_owner())
         return {};
     const auto pcm=selector.processed_realization_snapshot();
     const auto id=selector.processed_realization_id();
     const auto rate=transport.linked_activity_source_rate();
     const auto audible=transport.playback_snapshot();
     if(!pcm||!id||!rate||!audible||!preview.published_preview_is_exact_owner(pcm))return {};
-    const auto& replay=*snapshot.exact_owner->replay;
+    std::string_view identity;
+    std::uint64_t revision{};
+    if(snapshot.provisional_owner) {
+        if(snapshot.exact_owner||preview.private_m12_product_preview_ticket()||
+           preview.private_manual_transfer_preview_ticket()!=snapshot.provisional_owner)return {};
+        identity=render::linked_activity::kTransferPreviewActivityIdentity;
+        revision=snapshot.provisional_owner->capture().native.linked_after.revision();
+    } else {
+        if(!snapshot.exact_owner||!snapshot.exact_owner->replay||
+           preview.private_m12_product_preview_ticket()!=snapshot.exact_owner)return {};
+        const auto& replay=*snapshot.exact_owner->replay;
+        identity=replay.exact_plan_checksum;
+        revision=replay.reference_linked.revision();
+    }
     return render::linked_activity::project_linked_activity(*pcm,
-        {*id,replay.exact_plan_checksum,replay.reference_linked.revision(),
+        {*id,identity,revision,
          audio::FrameDomainId::SOURCE_PROCESSING_RATE,*rate,true,snapshot.instance.active()},
         *audible.value(),snapshot.instance.instance_id());
 }
@@ -44,8 +55,6 @@ namespace rgsml::app::l3_automatch {
     if(QThread::currentThread()!=preview.thread()||
        QThread::currentThread()!=selector.thread()||
        QThread::currentThread()!=transport.thread()||
-       preview.private_m12_product_preview_ticket()||
-       preview.private_manual_transfer_preview_ticket()||
        !node.active()||selector.active_target()!=AuditionTarget::PROCESSED)
         return {};
     const auto pcm=selector.processed_realization_snapshot();
@@ -53,8 +62,21 @@ namespace rgsml::app::l3_automatch {
     const auto rate=transport.linked_activity_source_rate();
     const auto audible=transport.playback_snapshot();
     if(!pcm||!id||!rate||!audible||!preview.published_preview_is_exact_owner(pcm))return {};
+    std::string_view identity=render::linked_activity::kManualPreviewActivityIdentity;
+    auto revision=state.chain().revision();
+    if(const auto transfer=preview.private_manual_transfer_preview_ticket()) {
+        if(!preview.private_manual_transfer_owner_matches(state)||
+           !transfer->matches_prepared(selector.prepared_realization_snapshot()))return {};
+        identity=render::linked_activity::kTransferPreviewActivityIdentity;
+        revision=transfer->capture().native.linked_after.revision();
+    } else if(const auto ticket=preview.private_m12_product_preview_ticket()) {
+        if(!ticket->replay||!preview.private_m12_linked_editor_owner_matches(state)||
+           ticket->exact_prepared_owner!=selector.prepared_realization_snapshot())return {};
+        identity=ticket->replay->exact_plan_checksum;
+        revision=ticket->replay->reference_linked.revision();
+    }
     return render::linked_activity::project_linked_activity(*pcm,
-        {*id,render::linked_activity::kManualPreviewActivityIdentity,state.chain().revision(),
+        {*id,identity,revision,
          audio::FrameDomainId::SOURCE_PROCESSING_RATE,*rate,true,node.active()},
         *audible.value(),node.instance_id());
 }
