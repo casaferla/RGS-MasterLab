@@ -1582,6 +1582,7 @@ void ProjectSessionViewModel::openProject(const QUrl& selectedFile)
     }
 
     if (adapterModel_) {
+        adapterModel_->resetProductP2DraftForProjectOpen();
         adapterModel_->refreshFromAuthority();
     } else {
         if (gainViewModel_) {
