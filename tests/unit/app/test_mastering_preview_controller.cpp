@@ -6,6 +6,8 @@
 #include <rgsml/dsp/transient_shaper_parameters.hpp>
 #include <rgsml/render/render_preview.hpp>
 #include <rgsml/render/render_request.hpp>
+#include <rgsml/render/linked_activity_render_capture.hpp>
+#include <rgsml/dsp/dynamic_eq_parameters.hpp>
 
 #include <QFile>
 #include <QTemporaryDir>
@@ -101,6 +103,7 @@ class MasteringPreviewControllerTest final : public QObject {
 
 private slots:
     void testFullChainBindingsAndOrder();
+    void testManualActivityCapturesOnlyActiveCurrentPreview();
     void testStereoMsOptInProductPreview();
     void testStreamingP2PreviewSnapshotAndFailClosedRestore();
     void testStreamingP2IncrementalPrefixCacheExactnessAndInvalidation();
@@ -114,6 +117,59 @@ private slots:
     void testM12OptInTicketFencesAcceptedPCM();
     void testM12ExtendedRefRegistryPreservesProductManualOwner();
 };
+
+void MasteringPreviewControllerTest::testManualActivityCapturesOnlyActiveCurrentPreview()
+{
+    const auto uuid=[](const char* x){return *core::Uuid::parse(x).value();};
+    const auto id=[&](const char* x){return *dsp::ModuleInstanceId::from_uuid(uuid(x)).value();};
+    auto base=dsp::ModuleRegistry::create_dsp_package_v1();
+    QVERIFY(base);
+    auto dyn=dsp::ModuleRegistry::with_dynamic_eq_offline(std::move(*base.value()));
+    QVERIFY(dyn);
+    auto registry=dsp::ModuleRegistry::with_transient_shaper_offline(std::move(*dyn.value()));
+    QVERIFY(registry);
+    const auto deId=id("ad350000-0000-4000-8000-000000000014");
+    const auto tsId=id("ad350000-0000-4000-8000-000000000015");
+    auto baseline=MasteringChainState::create_default(*registry.value(),
+        uuid("ad350000-0000-4000-8000-000000000001"),
+        id("ad350000-0000-4000-8000-000000000011"),
+        id("ad350000-0000-4000-8000-000000000012"),
+        id("ad350000-0000-4000-8000-000000000013"));
+    QVERIFY(baseline);
+    auto de=dsp::DynamicEqParameters::create_default(uuid("ad350000-0000-4000-8000-000000000021"));
+    auto ts=dsp::TransientShaperParameters::create_default();
+    QVERIFY(de&&ts);
+    auto state=MasteringChainState::with_manual_match_dsps(std::move(*baseline.value()),
+        deId,*de.value(),tsId,*ts.value());
+    QVERIFY(state);
+    QVERIFY(state.value()->set_user_bypass(deId,false));
+    QVERIFY(state.value()->set_user_bypass(tsId,false));
+    auto prepared=make_transient_prepared_result(*core::SampleRate::create(44100).value(),44100);
+    std::shared_ptr<render::RenderResult> published;
+    MasteringPreviewController controller{state.value(),[prepared]{return prepared;},
+        [&published](render::RenderResult result){
+            published=std::make_shared<render::RenderResult>(std::move(result));
+            return core::Status::success();
+        }};
+    controller.set_accepted_processed_provider([&published]{return published;});
+    controller.request_preview();
+    QTRY_COMPARE_WITH_TIMEOUT(controller.preview_status(),QStringLiteral("READY"),10000);
+    QVERIFY(published&&published->linked_activity_sidecar());
+    QVERIFY(controller.published_preview_is_exact_owner(published));
+    const auto first=published;
+    const auto& evidence=*first->linked_activity_sidecar();
+    QCOMPARE(evidence.exact_plan_checksum,std::string(render::linked_activity::kManualPreviewActivityIdentity));
+    QVERIFY(evidence.capture&&evidence.capture->sealed());
+    QVERIFY(!evidence.capture->dynamic_history(deId).empty());
+    QVERIFY(!evidence.capture->transient_history(tsId).empty());
+    QVERIFY(state.value()->set_user_bypass(deId,true));
+    QVERIFY(!controller.published_preview_is_exact_owner(first));
+    controller.request_preview();
+    QTRY_COMPARE_WITH_TIMEOUT(controller.preview_status(),QStringLiteral("READY"),10000);
+    QVERIFY(published&&published!=first&&published->linked_activity_sidecar());
+    QVERIFY(published->linked_activity_sidecar()->capture->dynamic_history(deId).empty());
+    QVERIFY(!published->linked_activity_sidecar()->capture->transient_history(tsId).empty());
+}
 
 void MasteringPreviewControllerTest::testFullChainBindingsAndOrder()
 {
