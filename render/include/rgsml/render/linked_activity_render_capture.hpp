@@ -15,6 +15,7 @@
 
 namespace rgsml::render::linked_activity {
 inline constexpr char kManualPreviewActivityIdentity[]="rgsml.manual-preview-activity/1";
+inline constexpr char kTransferPreviewActivityIdentity[]="rgsml.transfer-preview-activity/1";
 
 class LinkedActivityRenderCapture final:public LinkedDspActivitySinkProvider {
     struct TransientEntry final {
@@ -36,7 +37,8 @@ public:
     explicit LinkedActivityRenderCapture(const dsp::ProcessingChain& chain,
         std::uint32_t fs,std::uint64_t total_frames,
         std::size_t max_bytes=128U*1024U*1024U,
-        bool allow_manual_preview=false) noexcept
+        bool allow_manual_preview=false,
+        const dsp::ProcessingChain* manual_prefix=nullptr) noexcept
         :revision_(chain.revision()),frames_(total_frames),fs_(fs)
     {
         const bool eligible=chain.context()==dsp::ProcessingChainContext{
@@ -51,7 +53,8 @@ public:
         if(count>60000U)return;
         const auto cap=static_cast<std::size_t>(count);
         auto remaining=std::min(max_bytes,std::size_t{128U*1024U*1024U});
-        for(const auto& node:chain.instances()) {
+        const auto add_nodes=[&](const dsp::ProcessingChain& segment) {
+        for(const auto& node:segment.instances()) {
             if(!node.active())continue;
             try {
                 if(node.module_type_id()=="rgsml.dsp.dynamic-eq") {
@@ -67,6 +70,14 @@ public:
                 }
             } catch(...) { /* optional evidence only */ }
         }
+        };
+        // One shared budget and one sealed sidecar for both exact stages.
+        add_nodes(chain);
+        if(manual_prefix&&chain.context()==dsp::ProcessingChainContext{
+            dsp::ProcessingStage::MASTER,dsp::ChainSegment::REF_LINKED}&&
+            manual_prefix->context()==dsp::ProcessingChainContext{
+            dsp::ProcessingStage::MASTER,dsp::ChainSegment::MANUAL})
+            add_nodes(*manual_prefix);
     }
     LinkedActivityRenderCapture(const LinkedActivityRenderCapture&)=delete;
     LinkedActivityRenderCapture& operator=(const LinkedActivityRenderCapture&)=delete;
