@@ -746,6 +746,11 @@ Rectangle {
         activityViewModel: root.dynamicActivity
         transientParent: root.Window.window
         visible: root.visible && root.showActivity
+        onVisibleChanged: if (visible && root.Window.window) {
+            const origin = root.mapToGlobal(0, 0)
+            activityCompanion.x = Math.round(Math.max(root.Window.window.x + 8, origin.x + root.width - activityCompanion.width - 8))
+            activityCompanion.y = Math.round(Math.max(root.Window.window.y + 36, origin.y + root.height - activityCompanion.height - 8))
+        }
         onClosing: root.showActivity = false
     }
 
@@ -756,22 +761,16 @@ Rectangle {
         bandViewModel: root.viewModel
         visible: root.visible && root.showDynamics && !!root.dynamicsControls && root.dynamicsControls.loaded
         transientParent: root.Window.window
-        // A fixed "to the right" location can put this 1050px window
-        // off a single Full HD screen. Place once using the actual current
-        // main-window screen's taskbar-aware available geometry.
-        x: 0
-        y: 0
+        // Align to the owning editor on each open, as WAV Export does.
         onVisibleChanged: {
             if (visible) {
                 const host = root.Window.window
-                const bounds = host && host.screen
-                    ? host.screen.availableGeometry : null
-                if (host && bounds && bounds.width > 0 && bounds.height > 0) {
-                    const target = dynamicCompanion.suggestedPosition(
-                        host.x, host.y, host.width, host.height,
-                        bounds.x, bounds.y, bounds.width, bounds.height)
-                    dynamicCompanion.x = target.x
-                    dynamicCompanion.y = target.y
+                if (host) {
+                    const origin = root.mapToGlobal(0, 0)
+                    const right = origin.x + root.width - 8
+                    const bottom = origin.y + root.height - 8
+                    dynamicCompanion.x = Math.round(Math.max(host.x + 8, right - dynamicCompanion.width))
+                    dynamicCompanion.y = Math.round(Math.max(host.y + 36, bottom - dynamicCompanion.height))
                 }
             } else if (root.showDynamics) {
                 root.showDynamics = false
