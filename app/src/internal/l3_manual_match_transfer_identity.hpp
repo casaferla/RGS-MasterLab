@@ -144,7 +144,8 @@ namespace manual_transfer_detail {
 [[nodiscard]] inline core::Result<render::RenderResult>
 render_native_graph(const ManualMatchTransferDraft& draft,
     const dsp_presets::ProposedManualPresetRestore& manualState,
-    core::FrameCount maxBlock,const std::atomic<bool>* cancellation)
+    core::FrameCount maxBlock,const std::atomic<bool>* cancellation,
+    bool capture_activity=false)
 {
     using R=core::Result<render::RenderResult>;
     const auto prior=draft.exact_prior_owner;
@@ -172,21 +173,26 @@ render_native_graph(const ManualMatchTransferDraft& draft,
     const m12_frozen::M12NativeExecutionGraphView graph{
         registry,*prefix.value(),std::span<const dsp::ModuleExecutionBinding>(bindings).first(prefixCount),
         draft.linked_after,draft.linked_bindings_after,terminal,terminalBindings};
-    return m12_frozen::render_m12_native_graph_pcm_once(graph,*prior->exact_prepared_owner,
-        maxBlock,nullptr,cancellation);
+    std::unique_ptr<render::linked_activity::LinkedActivityRenderCapture> activity;
+    auto result=m12_frozen::render_m12_native_graph_pcm_once(graph,*prior->exact_prepared_owner,
+        maxBlock,nullptr,cancellation,capture_activity?&activity:nullptr);
+    if(result&&activity)
+        static_cast<void>(result.value()->adopt_linked_activity(std::move(activity),
+            render::linked_activity::kTransferPreviewActivityIdentity));
+    return result;
 }
 } // namespace manual_transfer_detail
 // Render the independently reconstructed original transfer.
 [[nodiscard]] inline core::Result<render::RenderResult>
 render_manual_match_transfer_candidate(const ManualMatchTransferDraft& draft,
     const ManualMatchTransferIdentity& identity,core::FrameCount maxBlock,
-    const std::atomic<bool>* cancellation=nullptr)
+    const std::atomic<bool>* cancellation=nullptr,bool capture_activity=false)
 {
     const auto current=identify_manual_match_transfer(draft);
     if(!current||current.value()->sha256!=identity.sha256||
        current.value()->canonical_content!=identity.canonical_content)
         return core::Result<render::RenderResult>::failure(core::Error{
             core::ErrorCode::InvalidState,"MANUAL_MATCH_TRANSFER_CANDIDATE_IDENTITY_MISMATCH"});
-    return manual_transfer_detail::render_native_graph(draft,draft.manual_after,maxBlock,cancellation);
+    return manual_transfer_detail::render_native_graph(draft,draft.manual_after,maxBlock,cancellation,capture_activity);
 }
 } // namespace rgsml::app::l3_automatch
