@@ -32,7 +32,7 @@ jobs:
           $log=Join-Path $env:RUNNER_TEMP 'l3-artifact-build.log'
           cmake -S . -B build-l3-package -G 'Visual Studio 17 2022' -A x64 -DRGSML_BUILD_TESTS=ON -DRGSML_WARNINGS_AS_ERRORS=ON -DRGSML_PROVENANCE_TYPE=CI "-DRGSML_PROVENANCE_RUN_NUMBER=$env:GITHUB_RUN_NUMBER" "-DRGSML_PROVENANCE_GIT_SHA=$actual" "-DRGSML_QT_ROOT=$qt" *> $log
           if ($LASTEXITCODE -ne 0) { Get-Content $log -Tail 80; throw 'L3_ARTIFACT_CONFIGURE_FAILURE' }
-          cmake --build build-l3-package --config Release --parallel 4 --target rgsml_app rgsml_project_session_tests rgsml_l3_m12_project_carrier_tests rgsml_mastering_chain_state_tests rgsml_mastering_preview_controller_tests rgsml_dsp_module_adapter_tests *> $log
+          cmake --build build-l3-package --config Release --parallel 4 --target rgsml_app rgsml_project_session_tests rgsml_l3_m12_project_carrier_tests rgsml_mastering_chain_state_tests rgsml_mastering_preview_controller_tests rgsml_dsp_module_adapter_tests rgsml_l3_m10_authoritative_candidate_cost_tests *> $log
           if ($LASTEXITCODE -ne 0) { Get-Content $log -Tail 100; throw 'L3_ARTIFACT_PRODUCT_BUILD_FAILURE' }
       - name: Run transfer carrier and native preview unit regressions
         shell: pwsh
@@ -42,7 +42,7 @@ jobs:
           if (!(Test-Path -LiteralPath (Join-Path $env:RGSML_PLAYBACK_FIR_ROOT 'fir_manifest.json'))) { throw 'L3_UNIT_FIR_MANIFEST_MISSING' }
           $report=Join-Path $env:RUNNER_TEMP 'l3-transfer-unit-tests.txt'
           $failures=@()
-          foreach ($name in @('rgsml_l3_m12_project_carrier_tests','rgsml_mastering_chain_state_tests','rgsml_mastering_preview_controller_tests','rgsml_dsp_module_adapter_tests')) {
+          foreach ($name in @('rgsml_l3_m12_project_carrier_tests','rgsml_mastering_chain_state_tests','rgsml_mastering_preview_controller_tests','rgsml_dsp_module_adapter_tests','rgsml_l3_m10_authoritative_candidate_cost_tests')) {
             $exe=@(Get-ChildItem build-l3-package -Filter "$name.exe" -Recurse)
             if ($exe.Count -ne 1) { $failures+="${name}: executable missing or ambiguous"; continue }
             $detail=Join-Path $env:RUNNER_TEMP "l3-unit-$name.txt"
