@@ -75,6 +75,7 @@ public:
     void bindLinkedEditorPreviewController(MasteringPreviewController* preview);
     void bindLinkedEditorActivity(AuditionSourceSelector* selector,PlaybackTransportViewModel* transport);
 
+    void enableProductP2Slot(dsp::ModuleInstanceId id);
     void refreshFromAuthority();
     void resetForNewSource();
 
@@ -98,6 +99,8 @@ private:
         lastLinkedEditorOwner_;
     std::weak_ptr<const l3_automatch::ManualMatchTransferPreviewTicket> lastProvisionalEditorOwner_;
     QStringList lastLinkedEditorIds_;
+    std::optional<dsp::ModuleInstanceId> productP2SlotId_;
+    std::shared_ptr<std::optional<dsp::StreamingTruePeakLimiterParameters>> productP2Draft_;
     bool includeTruePeakAnalysis_{false};
     TerminalLimiterState* terminalLimiterState_{nullptr};
     TerminalLimiterViewModel* terminalLimiterViewModel_{nullptr};
