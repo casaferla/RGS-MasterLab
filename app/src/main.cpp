@@ -375,8 +375,9 @@ int main(int argc, char* argv[])
     }
     // Factory capability is independent from actual manual ownership.
     {
-        moduleRegistry = rgsml::dsp::ModuleRegistry::with_streaming_true_peak_preview(
-            std::move(*moduleRegistry.value()));
+        moduleRegistry = p2PreviewOptIn
+            ?rgsml::dsp::ModuleRegistry::with_streaming_true_peak_preview(std::move(*moduleRegistry.value()))
+            :rgsml::dsp::ModuleRegistry::with_streaming_true_peak_automatch(std::move(*moduleRegistry.value()));
         if (!moduleRegistry) {
             std::fprintf(stderr, "Research P2 registry opt-in refused: %s\n",
                          moduleRegistry.error()->message().c_str());
