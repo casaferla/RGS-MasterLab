@@ -752,6 +752,37 @@ Status MasteringChainState::set_transient_shaper_parameters(const TransientShape
     return Status::success();
 }
 
+Status MasteringChainState::acquire_manual_p2(ModuleInstanceId id,
+    const StreamingTruePeakLimiterParameters& parameters)
+{
+    if(streaming_p2_preview_id_||streaming_p2_preview_params_||!registry_||
+       !stereo_ms_id_||!registry_->has_factory(kStreamingP2TypeId)||id.uuid().is_nil())
+        return Status::failure(Error{ErrorCode::InvalidState,"P2_MANUAL_ACQUISITION_UNAVAILABLE"});
+    auto next=chain_;
+    const auto added=next.add(id,kStreamingP2TypeId,next.instances().size());
+    if(!added)return added;
+    if(const auto allowed=admit_m18_chain_mutation("manual_p2_acquire");!allowed)return allowed;
+    chain_=std::move(next);
+    streaming_p2_preview_id_=id;
+    streaming_p2_preview_params_=parameters;
+    return Status::success();
+}
+
+Status MasteringChainState::release_manual_p2()
+{
+    if(!streaming_p2_preview_id_&&!streaming_p2_preview_params_)return Status::success();
+    if(!streaming_p2_preview_id_||!streaming_p2_preview_params_)
+        return Status::failure(Error{ErrorCode::InvalidState,"P2_MANUAL_OWNERSHIP_INCOMPLETE"});
+    auto next=chain_;
+    const auto removed=next.remove(*streaming_p2_preview_id_);
+    if(!removed)return removed;
+    if(const auto allowed=admit_m18_chain_mutation("manual_p2_release");!allowed)return allowed;
+    chain_=std::move(next);
+    streaming_p2_preview_id_.reset();
+    streaming_p2_preview_params_.reset();
+    return Status::success();
+}
+
 Status MasteringChainState::set_streaming_p2_preview_parameters(
     const StreamingTruePeakLimiterParameters& parameters)
 {
