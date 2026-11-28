@@ -77,12 +77,14 @@ void DspChainAdapterModel::rebuild_adapters_from_authority()
             } else if (typeId == "rgsml.dsp.dynamic-eq") {
                 auto adapter=std::make_unique<ManualDynamicEqModuleAdapter>(
                     chainState_,p2PreviewController_,workflowContext_);
+                adapter->bind_manual_activity(chainState_,p2PreviewController_,linkedActivitySelector_.data(),linkedActivityTransport_.data());
                 connect(adapter.get(),&DspModuleAdapter::changed,
                         this,&DspChainAdapterModel::changed);
                 moduleAdapters_.push_back(std::move(adapter));
             } else if (typeId == "rgsml.dsp.transient-shaper") {
                 auto adapter=std::make_unique<ManualTransientShaperModuleAdapter>(
                     chainState_,p2PreviewController_,workflowContext_);
+                adapter->bind_manual_activity(chainState_,p2PreviewController_,linkedActivitySelector_.data(),linkedActivityTransport_.data());
                 connect(adapter.get(),&DspModuleAdapter::changed,
                         this,&DspChainAdapterModel::changed);
                 moduleAdapters_.push_back(std::move(adapter));
