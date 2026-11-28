@@ -167,6 +167,13 @@ jobs:
             if (!(Select-String -Path $transferReport -Pattern $pattern -Quiet)) { throw "L3_TRANSFER_RATE_MISSING=$tag" }
           }
           Copy-Item -LiteralPath $transferReport -Destination $bench.FullName
+          $p2SlotReport=Join-Path $env:RUNNER_TEMP 'l3-p2-slot-project-roundtrip.txt'
+          & (Join-Path $bench.FullName 'rgsml_project_session_tests.exe') product_p2_slot_session_and_project_roundtrip p2_fifth_module_project_roundtrip_and_atomic_rejection -o "$p2SlotReport,txt"
+          if ($LASTEXITCODE -ne 0) { Get-Content $p2SlotReport -Tail 100; throw 'L3_P2_SLOT_PROJECT_ROUNDTRIP_FAILURE' }
+          foreach ($testName in @('product_p2_slot_session_and_project_roundtrip','p2_fifth_module_project_roundtrip_and_atomic_rejection')) {
+            if (!(Select-String -Path $p2SlotReport -Pattern ('PASS\s+:.*::'+$testName) -Quiet)) { throw "L3_P2_PROJECT_ROW_MISSING=$testName" }
+          }
+          Copy-Item -LiteralPath $p2SlotReport -Destination $bench.FullName
       - name: Publish exact standalone artifact
         uses: actions/upload-artifact@v4
         with:
@@ -184,6 +191,7 @@ jobs:
             ${{ runner.temp }}/l3-artifact-cold-out.log
             ${{ runner.temp }}/l3-artifact-cold-err.log
             ${{ runner.temp }}/l3-transfer-six-rates.txt
+            ${{ runner.temp }}/l3-p2-slot-project-roundtrip.txt
             ${{ runner.temp }}/l3-transfer-unit-tests.txt
             ${{ runner.temp }}/l3-unit-*.txt
             ${{ runner.temp }}/l3-unit-*.log
