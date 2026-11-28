@@ -362,9 +362,13 @@ void DspChainAdapterModel::enableProductP2Slot(dsp::ModuleInstanceId id)
     rebuild_adapters_from_authority();emit changed();
 }
 
-void DspChainAdapterModel::refreshFromAuthority()
+void DspChainAdapterModel::resetProductP2DraftForProjectOpen()
 {
     if(productP2Draft_)productP2Draft_->reset();
+}
+
+void DspChainAdapterModel::refreshFromAuthority()
+{
     if (gainViewModel_ != nullptr) {
         gainViewModel_->refreshFromAuthority();
     }
