@@ -10,6 +10,7 @@
 #include "terminal_limiter_view_model.hpp"
 
 #include <QObject>
+#include <QPointer>
 #include <QString>
 #include <QVariantMap>
 #include <QVariantList>
@@ -19,6 +20,9 @@
 #include <utility>
 
 namespace rgsml::app {
+
+class AuditionSourceSelector;
+class PlaybackTransportViewModel;
 
 class DspModuleAdapter : public QObject {
     Q_OBJECT
@@ -88,7 +92,9 @@ public:
     [[nodiscard]] virtual bool linked_read_only() const noexcept {return false;}
     [[nodiscard]] virtual QVariantMap linked_parameters() const {return {};}
     Q_INVOKABLE virtual QVariantList linkedBandResponse(int) const {return {};}
-    [[nodiscard]] virtual QVariantMap linked_activity() const {return {};}
+    [[nodiscard]] virtual QVariantMap linked_activity() const;
+    void bind_manual_activity(MasteringChainState* state,MasteringPreviewController* preview,
+        AuditionSourceSelector* selector,PlaybackTransportViewModel* transport);
 
     Q_INVOKABLE virtual void setBypass(bool bypass) = 0;
     Q_INVOKABLE virtual void undo() = 0;
@@ -98,6 +104,11 @@ public:
 signals:
     void activityChanged();
     void changed();
+private:
+    MasteringChainState* manualActivityState_{nullptr};
+    QPointer<MasteringPreviewController> manualActivityPreview_;
+    QPointer<AuditionSourceSelector> manualActivitySelector_;
+    QPointer<PlaybackTransportViewModel> manualActivityTransport_;
 };
 
 class InputGainModuleAdapter final : public DspModuleAdapter {
