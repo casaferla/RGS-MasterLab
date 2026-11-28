@@ -8,6 +8,7 @@
 #include <rgsml/audio/audio_buffer_view.hpp>
 #include <rgsml/core/error.hpp>
 #include <rgsml/render/render_preview.hpp>
+#include <rgsml/render/linked_activity_render_capture.hpp>
 #include <QThread>
 #include <rgsml/render/render_request.hpp>
 
@@ -161,8 +162,28 @@ render_with_bounded_p2_prefix(
         view,view.absolute_range(),job.chain,job.bindings,block);
     if(!request)return core::Result<render::RenderResult>::failure(
         *request.error());
-    const auto fresh=[&]() {
-        return render::render_preview(*request.value(),registry);
+    const auto fresh=[&]() -> core::Result<render::RenderResult> {
+        const auto nodes=job.chain.instances();
+        const bool captureActivity=std::any_of(nodes.begin(),nodes.end(),[](const auto& n){
+            return n.active()&&(n.module_type_id()=="rgsml.dsp.dynamic-eq"||
+                n.module_type_id()=="rgsml.dsp.transient-shaper");
+        });
+        if(!captureActivity)return render::render_preview(*request.value(),registry);
+        using namespace render::linked_activity;
+        auto capture=std::make_unique<LinkedActivityRenderCapture>(job.chain,
+            static_cast<std::uint32_t>(view.format().sample_rate().value()),
+            static_cast<std::uint64_t>(view.frame_count().value()),
+            128U*1024U*1024U,true);
+        const auto observed=render::RenderRequest::create(view,view.absolute_range(),
+            job.chain,job.bindings,block,std::nullopt,std::nullopt,capture.get());
+        if(!observed)return core::Result<render::RenderResult>::failure(*observed.error());
+        auto result=render::render_preview(*observed.value(),registry);
+        if(result) {
+            capture->seal_after_success();
+            static_cast<void>(result.value()->adopt_linked_activity(std::move(capture),
+                kManualPreviewActivityIdentity));
+        }
+        return result;
     };
     const auto items=job.chain.instances();
     if(items.size()!=5U || job.bindings.size()!=5U
