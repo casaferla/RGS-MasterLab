@@ -9007,7 +9007,15 @@ void ProjectSessionTest::product_manual_match_transfer_transaction()
     QVERIFY(!author.project.apply_private_transferred_manual_parameter_edit(dynamic,*de.value()));
     QTRY_COMPARE_WITH_TIMEOUT(author.previewController->preview_status(),QStringLiteral("READY"),10000);
     QVERIFY(processed);
-    QVERIFY(!processed->linked_activity_sidecar()); // no borrowed accepted-plan activity receipt
+    // Provisional transfer telemetry is genuine PCM evidence, not M13
+    // certification or an accepted-plan receipt borrowed from the old graph.
+    const auto& transferredActivity=processed->linked_activity_sidecar();
+    QVERIFY(transferredActivity&&transferredActivity->capture&&transferredActivity->capture->sealed());
+    QCOMPARE(transferredActivity->exact_plan_checksum,std::string(render::linked_activity::kTransferPreviewActivityIdentity));
+    QVERIFY(!transferredActivity->capture->transient_history(transient).empty());
+    QVERIFY(transferredActivity->capture->transient_history(linkedTransient).empty());
+    QVERIFY(!transferredActivity->capture->dynamic_history(linkedDynamic).empty());
+    QVERIFY(transferredActivity->capture->dynamic_history(dynamic).empty());
     const auto savedPath=dir.filePath(QStringLiteral("transfer-after.rgsml"));
     author.project.saveProjectAs(QUrl::fromLocalFile(savedPath));
     QVERIFY2(QFileInfo::exists(savedPath),author.project.error_message().toUtf8().constData());
@@ -9042,7 +9050,13 @@ void ProjectSessionTest::product_manual_match_transfer_transaction()
     QVERIFY(!imported.project.capture_private_m13_fresh_postmaterialization_probe(0.0));
     QTRY_COMPARE_WITH_TIMEOUT(imported.previewController->preview_status(),QStringLiteral("READY"),10000);
     QVERIFY(reopenProcessed);
-    QVERIFY(!reopenProcessed->linked_activity_sidecar());
+    const auto& reopenedActivity=reopenProcessed->linked_activity_sidecar();
+    QVERIFY(reopenedActivity&&reopenedActivity->capture&&reopenedActivity->capture->sealed());
+    QCOMPARE(reopenedActivity->exact_plan_checksum,std::string(render::linked_activity::kTransferPreviewActivityIdentity));
+    QVERIFY(!reopenedActivity->capture->transient_history(transient).empty());
+    QVERIFY(reopenedActivity->capture->transient_history(linkedTransient).empty());
+    QVERIFY(!reopenedActivity->capture->dynamic_history(linkedDynamic).empty());
+    QVERIFY(reopenedActivity->capture->dynamic_history(dynamic).empty());
     const auto reopenedPath=dir.filePath(QStringLiteral("transfer-after-reopened.rgsml"));
     imported.project.saveProjectAs(QUrl::fromLocalFile(reopenedPath));
     QVERIFY2(QFileInfo::exists(reopenedPath),imported.project.error_message().toUtf8().constData());
