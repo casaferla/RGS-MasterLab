@@ -1102,7 +1102,12 @@ realDynamicEqTransientAndEqRoundtripAsOrdinaryProjectModules() {
         immutableCapture,*corruptedFineSnapshot.value()));
     const auto finePcm=editedTicket.value()->render(*maxBlock.value());
     QVERIFY(finePcm);
-    QVERIFY(!finePcm.value()->linked_activity_sidecar());
+    QVERIFY(finePcm.value()->linked_activity_sidecar());
+    const auto& fineActivity=*finePcm.value()->linked_activity_sidecar();
+    QVERIFY(fineActivity.exact_plan_checksum==render::linked_activity::kTransferPreviewActivityIdentity);
+    QVERIFY(fineActivity.capture&&fineActivity.capture->sealed());
+    QVERIFY(!fineActivity.capture->transient_history(manualTransient).empty());
+    QVERIFY(fineActivity.capture->transient_history(nodes[1].allocated_instance_id).empty());
     QVERIFY(!editedTicket.value()->render(*maxBlock.value(),&cancelledTransfer));
     // C01 also uses the same immutable overlay, including exact decimals.
     const auto dynamicProject=transfer::prepare_manual_match_transfer_project(
@@ -1130,7 +1135,12 @@ realDynamicEqTransientAndEqRoundtripAsOrdinaryProjectModules() {
         dynamicEdit.value()->staged.proposed_bindings));
     const auto dynamicPcm=dynamicEditedTicket.value()->render(*maxBlock.value());
     QVERIFY(dynamicPcm);
-    QVERIFY(!dynamicPcm.value()->linked_activity_sidecar());
+    QVERIFY(dynamicPcm.value()->linked_activity_sidecar());
+    const auto& dynamicActivity=*dynamicPcm.value()->linked_activity_sidecar();
+    QVERIFY(dynamicActivity.exact_plan_checksum==render::linked_activity::kTransferPreviewActivityIdentity);
+    QVERIFY(dynamicActivity.capture&&dynamicActivity.capture->sealed());
+    QVERIFY(!dynamicActivity.capture->dynamic_history(manualDynamic).empty());
+    QVERIFY(dynamicActivity.capture->dynamic_history(nodes[0].allocated_instance_id).empty());
     const auto dynamicRecovered=transfer::recover_transferred_manual_edit_base(dynamicEdit.value()->after);
     QVERIFY(dynamicRecovered&&dynamicProject.value()->matches_after(*dynamicRecovered.value()));
     auto forgedFinePeer=dynamicEdit.value()->after.document();
