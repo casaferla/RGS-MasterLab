@@ -169,6 +169,42 @@ void MasteringPreviewControllerTest::testManualActivityCapturesOnlyActiveCurrent
     QVERIFY(published&&published!=first&&published->linked_activity_sidecar());
     QVERIFY(published->linked_activity_sidecar()->capture->dynamic_history(deId).empty());
     QVERIFY(!published->linked_activity_sidecar()->capture->transient_history(tsId).empty());
+
+    // Mixed replay: active manual Transient Shaper plus an independently
+    // owned Dynamic EQ, with the original manual Dynamic EQ bypassed.
+    namespace m=l3_automatch::m12_frozen;
+    const auto linkedId=id("ad350000-0000-4000-8000-000000000031");
+    const m::AcceptedPlanAndOwner plan{
+        uuid("ad350000-0000-4000-8000-000000000032"),
+        uuid("ad350000-0000-4000-8000-000000000033"),
+        "mixed-plan","mixed-winner","mixed-fixed","mixed-scope",7U,
+        true,true,true,false};
+    const m::ExactLinkedNode linkedNode{
+        linkedId,uuid("ad350000-0000-4000-8000-000000000034"),
+        "rgsml.dsp.dynamic-eq",*de.value()};
+    const auto bindings=state.value()->execution_bindings();
+    auto staged=m::stage_exact_m12_native_ref_linked(plan,state.value()->chain(),
+        bindings,state.value()->registry_snapshot(),{linkedNode});
+    QVERIFY(staged);
+    const m::M12NativeExecutionGraphView graph{state.value()->registry_snapshot(),
+        state.value()->chain(),bindings,staged.value()->chain,
+        staged.value()->exact_bindings,std::nullopt,{}};
+    const auto block=*core::FrameCount::create(4096).value();
+    std::unique_ptr<render::linked_activity::LinkedActivityRenderCapture> mixed;
+    const auto observed=m::render_m12_native_graph_pcm_once(graph,*prepared,block,nullptr,nullptr,&mixed);
+    const auto cold=m::render_m12_native_graph_pcm_once(graph,*prepared,block);
+    QVERIFY(observed&&cold&&mixed&&mixed->sealed());
+    QVERIFY(mixed->dynamic_history(deId).empty());
+    QVERIFY(!mixed->dynamic_history(linkedId).empty());
+    QVERIFY(!mixed->transient_history(tsId).empty());
+    for(std::size_t ch=0;ch<observed.value()->view().format().channel_count();++ch) {
+        const auto a=observed.value()->view().channel(ch);
+        const auto b=cold.value()->view().channel(ch);
+        QVERIFY(a&&b&&a.value()->size()==b.value()->size());
+        for(std::size_t i=0;i<a.value()->size();++i)
+            QCOMPARE(std::bit_cast<std::uint64_t>((*a.value())[i]),
+                     std::bit_cast<std::uint64_t>((*b.value())[i]));
+    }
 }
 
 void MasteringPreviewControllerTest::testFullChainBindingsAndOrder()
