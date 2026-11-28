@@ -176,6 +176,10 @@ public:
     [[nodiscard]] const std::optional<dsp::ModuleInstanceId>& stereo_ms_instance_id() const noexcept;
     [[nodiscard]] const std::optional<dsp::ModuleInstanceId>& streaming_p2_preview_instance_id() const noexcept;
     [[nodiscard]] const std::optional<dsp::StreamingTruePeakLimiterParameters>& streaming_p2_preview_parameters() const noexcept;
+    // Explicit Product ownership transition; an empty slot is not a DSP.
+    [[nodiscard]] core::Status acquire_manual_p2(dsp::ModuleInstanceId id,
+        const dsp::StreamingTruePeakLimiterParameters& parameters);
+    [[nodiscard]] core::Status release_manual_p2();
     [[nodiscard]] core::Status set_streaming_p2_preview_parameters(
         const dsp::StreamingTruePeakLimiterParameters& parameters);
 
