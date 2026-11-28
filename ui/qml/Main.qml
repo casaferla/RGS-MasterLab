@@ -602,7 +602,7 @@ ApplicationWindow {
                 const message = module.editorContentKey === "INPUT_GAIN" ? vm.validationError : vm.validationMessage
                 if (message) add(key + ":validation", "VALIDATION", name + ": " + message)
             }
-            if (module.editorContentKey === "STREAMING_TRUE_PEAK_LIMITER") {
+            if (module.editorContentKey === "STREAMING_TRUE_PEAK_LIMITER" && !module.linkedReadOnly) {
                 if (module.ceilingValidationMessage)
                     add(key + ":ceiling", "VALIDATION", name + ": " + module.ceilingValidationMessage)
                 if (module.driveValidationMessage)
@@ -1928,7 +1928,7 @@ ApplicationWindow {
                             objectName: "menuTransferLinkedDsp"
                             text: "Transfer linked DSP…"
                             enabled: !!root.appAutoMatchModel && root.appAutoMatchModel.canBeginTransfer
-                                && !!root.statusDspModule && root.statusDspModule.linkedReadOnly
+                                && !!root.statusDspModule && root.statusDspModule.linkedReadOnly && root.statusDspModule.editorContentKey !== "STREAMING_TRUE_PEAK_LIMITER"
                                 && !root.monitorExclusive
                             onTriggered: {
                                 adaptiveContextWorkspace.activeContextMode = "GOLD_AUTOMATCH"
@@ -2644,7 +2644,7 @@ ApplicationWindow {
                                         Layout.preferredHeight: transferColumn.implicitHeight + 14
                                         visible: !!root.appAutoMatchModel && (root.appAutoMatchModel.transferBusy
                                             || root.appAutoMatchModel.transferReady
-                                            || (root.statusDspModule && root.statusDspModule.linkedReadOnly
+                                            || (root.statusDspModule && root.statusDspModule.linkedReadOnly && root.statusDspModule.editorContentKey !== "STREAMING_TRUE_PEAK_LIMITER"
                                                 && root.appAutoMatchModel.canBeginTransfer))
                                         color: root.surface
                                         border.color: root.border
@@ -2673,7 +2673,7 @@ ApplicationWindow {
                                                     text: "Prepare transfer"
                                                     visible: !root.appAutoMatchModel.transferBusy && !root.appAutoMatchModel.transferReady
                                                     enabled: root.appAutoMatchModel.canBeginTransfer && !!root.statusDspModule
-                                                        && root.statusDspModule.linkedReadOnly && !root.monitorExclusive
+                                                        && root.statusDspModule.linkedReadOnly && root.statusDspModule.editorContentKey !== "STREAMING_TRUE_PEAK_LIMITER" && !root.monitorExclusive
                                                     onClicked: root.appAutoMatchModel.beginTransfer(root.statusDspModule.instanceId)
                                                 }
                                                 Button {
