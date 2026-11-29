@@ -1,8 +1,10 @@
 #pragma once
-// M08 recovered §11 distance, with frozen P02-A/B/C boundaries.
+// M08 Gold-relative distance v2: same population and close boundaries;
+// robust monotonic tail replaces saturation in both P/G and C/G.
 // The accepted P/G comparison population supplies weights and coverage;
 // never substitute the M10 optimization target or candidate support.
 #include "l3_m08_frozen_targeted_population.hpp"
+#include "l3_robust_residual_loss.hpp"
 #include "l3_m08_frozen_proximity_reporting.hpp"
 #include <array>
 #include <cmath>
@@ -68,9 +70,9 @@ measure_native_gold_proximity(
             const double p_delta=*c.prepared.z-*c.reference.z;
             const double p_residual=p_delta/binding.scale;
             if(!std::isfinite(p_residual)) {a.numeric_valid=false;continue;}
-            const double p_loss=std::abs(p_residual)>=4.0?
-                16.0:p_residual*p_residual;
+            const double p_loss=robust_residual_loss(p_residual);
             a.p_loss+=weight*p_loss;
+            if(!std::isfinite(p_loss)||!std::isfinite(a.p_loss))a.numeric_valid=false;
             a.p_close=a.p_close&&std::abs(p_delta)<=binding.deadband;
             // Any eligible positive-mass component belongs to the
             // comparison population even if a consumer did not need it.
@@ -80,9 +82,9 @@ measure_native_gold_proximity(
             const double c_delta=*c.current_candidate_z-*c.reference.z;
             const double c_residual=c_delta/binding.scale;
             if(!std::isfinite(c_residual)) {a.numeric_valid=false;continue;}
-            const double c_loss=std::abs(c_residual)>=4.0?
-                16.0:c_residual*c_residual;
+            const double c_loss=robust_residual_loss(c_residual);
             a.c_loss+=weight*c_loss;
+            if(!std::isfinite(c_loss)||!std::isfinite(a.c_loss))a.numeric_valid=false;
             a.c_close=a.c_close&&std::abs(c_delta)<=binding.deadband;
         }
     }

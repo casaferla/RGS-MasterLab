@@ -35,7 +35,7 @@ private slots:
     void p02ConditionalRequestedGlobalDoesNotFabricateFull();
     void exact27M07M08M10PopulationUsesActualAmountAndEndpoint();
     void nativeGoldProximityUsesFrozenMassAndCoverage();
-    void nativeGoldProximityHandlesClampingAndAlreadyClose();
+    void nativeGoldProximityRewardsLargeProgressAndAlreadyClose();
 };
 void FrozenM08AmountTest::frozenFourDomainsAndAmountValidation() {
     auto a=m08::create_amount_config(0.5,ordered(0.8,0.4,0.1,0.0),1);
@@ -392,7 +392,7 @@ void FrozenM08AmountTest::nativeGoldProximityUsesFrozenMassAndCoverage()
     QVERIFY(!m08::measure_native_gold_proximity(
         paired,requested,true).canonical_population_current);
 }
-void FrozenM08AmountTest::nativeGoldProximityHandlesClampingAndAlreadyClose()
+void FrozenM08AmountTest::nativeGoldProximityRewardsLargeProgressAndAlreadyClose()
 {
     std::vector<m08::AuthenticatedPairSlot> paired;
     for(const auto& b:m07::kBindings) {
@@ -409,8 +409,19 @@ void FrozenM08AmountTest::nativeGoldProximityHandlesClampingAndAlreadyClose()
     const std::array<bool,4> requested{{true,false,false,false}};
     auto report=m08::measure_native_gold_proximity(paired,requested,true);
     QVERIFY(report.domains[0].proximity.comparable());
-    QCOMPARE(*report.domains[0].proximity.raw,0.0);
+    // Prepared residual 12, candidate 6: Huber losses 80 and 32.
+    // Unlike the old plateau, a large real improvement is visible.
+    QVERIFY(std::abs(*report.domains[0].proximity.raw-(1.0-std::sqrt(32.0/80.0)))<1e-12);
     QVERIFY(!report.domains[1].requested);
+    for(auto& slot:paired)
+        for(auto& c:slot.configured)c.current_candidate_z=0.5*(*c.prepared.z);
+    const auto repeated=m08::measure_native_gold_proximity(paired,requested,true);
+    QCOMPARE(*repeated.domains[0].proximity.raw,*report.domains[0].proximity.raw);
+    for(auto& slot:paired)
+        for(auto& c:slot.configured)c.current_candidate_z=2.0*(*c.prepared.z);
+    const auto worse=m08::measure_native_gold_proximity(paired,requested,true);
+    QVERIFY(worse.domains[0].proximity.comparable());
+    QVERIFY(*worse.domains[0].proximity.raw<0.0);
     for(auto& slot:paired)
         for(auto& c:slot.configured) {
             c.prepared.z=0.0;c.current_candidate_z=0.0;
