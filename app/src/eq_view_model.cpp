@@ -849,6 +849,14 @@ void EqViewModel::setDraftSlopeDbPerOct(int slope)
 
 bool EqViewModel::commitDraft()
 {
+    // Focus loss, Enter and graph release may commit a completely untouched
+    // field. Compare the full draft before parsing rounded display text.
+    if(selectedIndex_<committedBands_.size()&&
+       draftBand_==band_to_draft(committedBands_[selectedIndex_])) {
+        update_validation_state();
+        emit changed();
+        return validationField_.isEmpty();
+    }
     update_validation_state();
     if (!validationField_.isEmpty()) {
         emit changed();
@@ -900,13 +908,14 @@ bool EqViewModel::commitDraft()
         return false;
     }
 
-    const auto preState = capture_current_snapshot();
-    if (candidateBands != committedBands_) {
+    const bool changedParameters=candidateBands!=committedBands_;
+    if(changedParameters) {
+        const auto preState=capture_current_snapshot();
+        const auto status=active_chain_state().set_parametric_eq_parameters(*candidateParamsRes.value());
+        if(!status)return false;
         push_undo_snapshot(preState);
+        committedBands_=std::move(candidateBands);
     }
-
-    committedBands_ = std::move(candidateBands);
-    static_cast<void>(active_chain_state().set_parametric_eq_parameters(*candidateParamsRes.value()));
 
     // Format raw text fields canonically after valid commit
     draftBand_.frequency_text = QString::number(draftBand_.frequency_hz);
@@ -917,7 +926,7 @@ bool EqViewModel::commitDraft()
     update_response_grid();
     update_validation_state();
     emit changed();
-    request_preview();
+    if(changedParameters)request_preview();
     return true;
 }
 

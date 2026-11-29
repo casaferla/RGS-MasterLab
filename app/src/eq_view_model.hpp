@@ -96,6 +96,7 @@ public:
         QString q_text{QStringLiteral("0.707")};
         QString shelf_slope_text{QStringLiteral("1")};
         dsp::SlopeDbPerOctave slope_db_per_octave{dsp::SlopeDbPerOctave::DB_12};
+        friend bool operator==(const DraftBand&,const DraftBand&)=default;
     };
 
     explicit EqViewModel(

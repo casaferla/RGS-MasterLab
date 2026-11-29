@@ -186,8 +186,9 @@ bool GainViewModel::setGainDbText(const QString& text)
 
 void GainViewModel::setBypass(bool bypass)
 {
+    if(this->bypass()==bypass)return;
     auto& state = active_chain_state();
-    static_cast<void>(state.set_user_bypass(state.gain_instance_id(), bypass));
+    if(!state.set_user_bypass(state.gain_instance_id(), bypass))return;
 
     emit changed();
     request_preview();

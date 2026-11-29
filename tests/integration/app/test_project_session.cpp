@@ -743,6 +743,23 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         QVERIFY(session.selector.processed_realization_id()==auditionProcessedId);
     }
     qInfo("L3 search survives PREPARED / REFERENCE / PROCESSED / PREPARED with unchanged immutable owners");
+    const auto beforeNoop=fanout.current_owner_snapshot();
+    QVERIFY(beforeNoop);
+    const auto beforeNoopPreview=session.previewController->preview_generation();
+    const auto beforeNoopBindings=session.masteringChainState->execution_bindings();
+    // These are actual UI command targets (blur/Enter, graph release,
+    // selected bypass button). No parameter change may consume an epoch.
+    QVERIFY(session.eqViewModel->commitDraft());
+    session.eqViewModel->graphRelease();
+    session.gainViewModel->setBypass(session.gainViewModel->bypass());
+    const auto afterNoop=fanout.current_owner_snapshot();
+    QVERIFY(afterNoop);
+    QCOMPARE(afterNoop->epoch,beforeNoop->epoch);
+    QVERIFY(afterNoop->identity==beforeNoop->identity);
+    QCOMPARE(session.previewController->preview_generation(),beforeNoopPreview);
+    QVERIFY(session.masteringChainState->execution_bindings()==beforeNoopBindings);
+    QVERIFY(a::native_qt_search_still_current_on_owner(controllers,fanout,
+        session.selector,session.gold,*captured));
     const int searchTimeoutMs=fullTrackBenchmark?45*60*1000:180000;
     QTRY_VERIFY_WITH_TIMEOUT((action.poll(),!action.busy()),searchTimeoutMs);
     const auto* completed=action.result();
