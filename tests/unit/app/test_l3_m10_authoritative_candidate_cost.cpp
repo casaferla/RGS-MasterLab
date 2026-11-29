@@ -1,4 +1,5 @@
 #include "internal/l3_m10_authoritative_candidate_cost.hpp"
+#include <limits>
 #include "internal/l3_m11_native_fixed_assessment.hpp"
 #include <QtTest/QTest>
 #include <array>
@@ -57,6 +58,7 @@ class M10AuthoritativeCostTest final:public QObject {
     Q_OBJECT
 private slots:
     void full27SlotExactTargetAndNonzeroComplexity();
+    void robustTailRewardsProgressInEveryDomain();
     void missingSourceOrFixedCannotBeReplacedWithM21();
     void candidateRequiredDropoutRejectsInsteadOfRenormalizing();
     void noCorrectionNeedsIndependentFixedProofNotNoneTop8();
@@ -140,6 +142,36 @@ void M10AuthoritativeCostTest::protectedFailureIdentifiesEveryRejectedComponent(
     QVERIFY(r.failure_detail.find("tonal.t01[0] selector=fixture-0")!=std::string::npos);
     QVERIFY(r.failure_detail.find("tonal.t01[1] selector=fixture-1")!=std::string::npos);
     QVERIFY(r.failure_detail.find("protected violations=2")!=std::string::npos);
+}
+void M10AuthoritativeCostTest::robustTailRewardsProgressInEveryDomain() {
+    using rgsml::app::l3_automatch::robust_residual_loss;
+    QCOMPARE(robust_residual_loss(0.0),0.0);
+    QCOMPARE(robust_residual_loss(2.0),4.0);
+    QCOMPARE(robust_residual_loss(4.0),16.0);
+    QCOMPARE(robust_residual_loss(5.0),24.0);
+    QCOMPARE(robust_residual_loss(-8.0),48.0);
+    QVERIFY(robust_residual_loss(4.001)>robust_residual_loss(4.0));
+    QVERIFY(!std::isfinite(robust_residual_loss(std::numeric_limits<double>::max())));
+    std::array<m10::DomainPopulation,4> populations;
+    for(std::size_t d=0;d<4;++d) {
+        populations[d].domain=static_cast<m10::Domain>(d);
+        populations[d].requested_corrective=true;
+        populations[d].configured.push_back({1.0,true,1.0,1.0,8.0,0.0,true,false});
+    }
+    const auto baseline=m10::compute_frozen_target_cost(populations);
+    QVERIFY(baseline.valid_measured());
+    QCOMPARE(*baseline.j_target,48.0);
+    for(std::size_t d=0;d<4;++d) {
+        auto improved=populations;
+        improved[d].configured.front().candidate_z=5.0;
+        const auto measured=m10::compute_frozen_target_cost(improved);
+        QVERIFY(measured.valid_measured());
+        QCOMPARE(*measured.domain_loss[d],24.0);
+        QCOMPARE(*measured.j_target,42.0);
+    }
+    populations[3].configured.front().candidate_z=std::numeric_limits<double>::max();
+    QCOMPARE(m10::compute_frozen_target_cost(populations).status,
+             m10::TargetCostStatus::nonfinite_component);
 }
 void M10AuthoritativeCostTest::full27SlotExactTargetAndNonzeroComplexity() {
     const auto r=m10::score_exact_candidate_population(source());

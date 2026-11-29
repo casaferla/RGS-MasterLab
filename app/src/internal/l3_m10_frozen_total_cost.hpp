@@ -53,7 +53,7 @@ struct ActiveReferenceCoordinate final {
     return 0.5*static_cast<double>(active_owned_modules)/8.0+
            0.5*static_cast<double>(active_artistic_bands)/12.0;
 }
-// The artistic objective is a sum of nonnegative squared residuals.
+// The artistic objective is a weighted sum of nonnegative robust losses.
 // The exact typed R/C gives a lower bound on J before any PCM work.
 // Only a STRICTLY worse quantized bound may prune; equal J still
 // needs the full native score and frozen tie-break chain.

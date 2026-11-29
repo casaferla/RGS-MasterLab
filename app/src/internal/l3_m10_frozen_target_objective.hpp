@@ -5,6 +5,7 @@
 // Never use the provisional nine-cell M21 scalar probe as a substitute.
 // This function does NOT infer available DSP topologies, perform GR/TP
 // constraints, modify protected features or verify a materialized master.
+#include "l3_robust_residual_loss.hpp"
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -98,8 +99,8 @@ struct TargetCost final {
             if(!std::isfinite(effective))return result;
             if(feature.protected_from_correction)continue;
             residual_mass+=mass;
-            // Finite normalized residual before robust min(square,16).
-            // Saturate by magnitude>4 without overflowing large squares.
+            // Quadratic core with a monotonic robust tail; even a large
+            // remaining residual must reward real progress toward target.
             const double residual=(*feature.candidate_z-
                 *feature.optimization_target_z)/
                 feature.comparison_scale;
@@ -107,8 +108,11 @@ struct TargetCost final {
                 result.status=TargetCostStatus::nonfinite_component;
                 return result;
             }
-            const double loss=std::abs(residual)>=4.0
-                ?16.0:residual*residual;
+            const double loss=robust_residual_loss(residual);
+            if(!std::isfinite(loss)) {
+                result.status=TargetCostStatus::nonfinite_component;
+                return result;
+            }
             numerator+=mass*loss;
             if(!std::isfinite(residual_mass)||!std::isfinite(numerator))
                 return result;
