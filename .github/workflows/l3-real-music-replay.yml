@@ -1,0 +1,80 @@
+name: L3 real music replay (Recovery v2)
+on:
+  push:
+    branches:
+      - benchmark/l3-real-music-replay-48
+permissions:
+  contents: read
+jobs:
+  replay:
+    runs-on: windows-2022
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Acquire exact benchmark WAVs
+        shell: pwsh
+        run: |
+          python -m pip install --disable-pip-version-check gdown==5.2.0
+          if ($LASTEXITCODE -ne 0) { throw 'DOWNLOAD_DEPENDENCY_FAILED' }
+          $inputDir=New-Item -ItemType Directory -Force -Path (Join-Path $env:RUNNER_TEMP 'rgs-replay')
+          $source=Join-Path $inputDir.FullName 'prepared.wav'
+          $reference=Join-Path $inputDir.FullName 'reference.wav'
+          python -m gdown '1xwh6EGWoKR-8oJTEigH9H1oJqxGMN5l6' -O "$source"
+          if ($LASTEXITCODE -ne 0) { throw 'PREPARED_DOWNLOAD_FAILED: ensure link access' }
+          python -m gdown '134pyzJnIeiXYDhyQ8Um1_ludD3lpN3yZ' -O "$reference"
+          if ($LASTEXITCODE -ne 0) { throw 'REFERENCE_DOWNLOAD_FAILED: ensure link access' }
+          if ((Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash -ne '7b7c734f79c76e6e5b5559a54a37f932a898a8a9a3de3259d8ddf02f760b4f8d') { throw 'PREPARED_HASH_MISMATCH' }
+          if ((Get-FileHash -LiteralPath $reference -Algorithm SHA256).Hash -ne '59343c55dec42e08544280af2e019be66d6cf2cb4c6911b17253d1b4f4a9c5f7') { throw 'REFERENCE_HASH_MISMATCH' }
+          "RGSML_L3_BENCH_SOURCE_WAV=$source" >> $env:GITHUB_ENV
+          "RGSML_L3_BENCH_REFERENCE_WAV=$reference" >> $env:GITHUB_ENV
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Install Qt
+        shell: pwsh
+        run: |
+          python -m pip install --disable-pip-version-check "aqtinstall==3.3.0" "py7zr==1.1.0"
+          if ($LASTEXITCODE -ne 0) { throw 'QT_DEPENDENCY_FAILURE' }
+          python -m aqt install-qt windows desktop 6.8.3 win64_msvc2022_64 -m qtmultimedia
+          if ($LASTEXITCODE -ne 0) { throw 'QT_INSTALL_FAILURE' }
+      - name: Build unchanged Product engine and replay harness
+        shell: pwsh
+        run: |
+          $qt=Join-Path $env:GITHUB_WORKSPACE '6.8.3/msvc2022_64'
+          $log=Join-Path $env:RUNNER_TEMP 'replay-build.log'
+          cmake -S . -B build-l3-package -G 'Visual Studio 17 2022' -A x64 -DRGSML_BUILD_TESTS=ON -DRGSML_WARNINGS_AS_ERRORS=ON -DRGSML_PROVENANCE_TYPE=CI "-DRGSML_PROVENANCE_RUN_NUMBER=$env:GITHUB_RUN_NUMBER" "-DRGSML_PROVENANCE_GIT_SHA=$env:GITHUB_SHA" "-DRGSML_QT_ROOT=$qt" *> $log
+          if ($LASTEXITCODE -ne 0) { Get-Content $log -Tail 80; throw 'CONFIGURE_FAILED' }
+          cmake --build build-l3-package --config Release --parallel 4 --target rgsml_project_session_tests *> $log
+          if ($LASTEXITCODE -ne 0) { Get-Content $log -Tail 100; throw 'BUILD_FAILED' }
+      - name: Run native AutoMatch with actual full-track files
+        shell: pwsh
+        run: |
+          $env:PATH="$env:GITHUB_WORKSPACE/6.8.3/msvc2022_64/bin;$env:PATH"
+          $env:RGSML_PLAYBACK_FIR_ROOT=Join-Path $env:GITHUB_WORKSPACE 'build-l3-package/generated/rgsml/fir'
+          $env:RGSML_L3_E2E_RATE='44100'
+          $env:QTEST_FUNCTION_TIMEOUT='4200000'
+          $exe=@(Get-ChildItem build-l3-package -Filter rgsml_project_session_tests.exe -Recurse)
+          if ($exe.Count -ne 1) { throw 'REPLAY_EXE_NOT_UNIQUE' }
+          $report=Join-Path $env:RUNNER_TEMP 'replay-result.txt'
+          & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -o "$report,txt"
+          $code=$LASTEXITCODE
+          if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report | Write-Host }
+          if ($code -ne 0 -or !(Test-Path -LiteralPath $report)) { throw 'MUSIC_REPLAY_FAILED' }
+      - name: Retain diagnostic reports only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: music-replay-diagnostics
+          path: |
+            ${{ runner.temp }}/replay-build.log
+            ${{ runner.temp }}/replay-result.txt
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Remove local WAV copies
+        if: always()
+        shell: pwsh
+        run: |
+          $dir=Join-Path $env:RUNNER_TEMP 'rgs-replay'
+          if (Test-Path -LiteralPath $dir) { Remove-Item -LiteralPath $dir -Recurse -Force }
