@@ -30,6 +30,9 @@ struct PreservedNativeTrial final {
     ExactExecutionCacheKey key;
     AuthoritativeCostInput constraints;
     bool exact_current_typed_graph_preflight_passed{};
+    // Exact typed seed coordinate roles, in canonical inventory order.
+    // 0 artistic non-loudness, 1 Gain, 2 owned P2. Scheduling only.
+    std::vector<unsigned> coordinate_roles{};
 };
 template<class BuildTypedTrial,class ResolveOriginalTriple>
 [[nodiscard]] inline RefinementBatchResult
@@ -176,7 +179,32 @@ struct ProductQualitySeed final {
     for(const auto& s:seeds)add(s);
     return out;
 }
-// Product v3: find a feasible point before committing to expensive
+// Independently contract non-loudness coordinates, retain the authorized
+// P2 seed and choose a Gain strength from a measured loudness incumbent.
+// No payload transplant or coordinate rebasing; same immutable anchors.
+[[nodiscard]] inline std::optional<std::vector<double>> mixed_quality_seed(
+    std::span<const double> initial,std::span<const ActiveReferenceCoordinate> anchors,
+    std::span<const unsigned> roles,double gain_fraction,double artistic_fraction)
+{
+    if(initial.size()!=anchors.size()||initial.size()!=roles.size()||
+       !std::isfinite(gain_fraction)||gain_fraction<0.0||gain_fraction>1.0||
+       !std::isfinite(artistic_fraction)||artistic_fraction<0.0||artistic_fraction>1.0)
+        return {};
+    std::vector<double> u(initial.begin(),initial.end());
+    bool gain=false,p2=false,artistic=false;
+    for(std::size_t j=0;j<u.size();++j) {
+        const auto& a=anchors[j];
+        if(a.current_u!=initial[j]||!std::isfinite(initial[j])||
+           initial[j]<0.0||initial[j]>1.0||!std::isfinite(a.immutable_reference_u)||
+           a.immutable_reference_u<0.0||a.immutable_reference_u>1.0||roles[j]>2U)return {};
+        gain|=roles[j]==1U;p2|=roles[j]==2U;artistic|=roles[j]==0U;
+        const double f=roles[j]==1U?gain_fraction:roles[j]==2U?1.0:artistic_fraction;
+        if(f!=1.0)u[j]=a.immutable_reference_u+f*(initial[j]-a.immutable_reference_u);
+    }
+    if(!gain||!p2||!artistic)return {};
+    return u;
+}
+// Product v4: find a feasible point before committing to expensive
 // unconstrained seed ranking. Never treat a failed trial as an incumbent.
 // All proposals keep the immutable selected inventory and exact ticket.
 template<class BuildTypedTrial,class ResolveOriginalTriple>
@@ -332,6 +360,53 @@ template<class BuildTypedTrial,class ResolveOriginalTriple>
                     if(const auto u=at_fraction(i,fraction))probe(i,*u,true);
                 }
                 if(cancelled()||invalid()||out.total_attempted>=local_limit)break;
+            }
+            // Use the best measured pure loudness topology as a strength
+            // guide, not as evidence for a different graph. The seed bank
+            // Gain is linear about 0 dB; compare exact normalized anchors
+            // before transferring its fraction to another legal topology.
+            std::optional<std::size_t> loudness_index;
+            for(const auto& s:seeds) {
+                if(!s.gain_and_p2||s.domains!=8U||!topology_best[s.index])continue;
+                if(!loudness_index||compare_measured(topology_best[s.index]->winner,
+                    topology_best[*loudness_index]->winner)<0)loudness_index=s.index;
+            }
+            if(loudness_index&&!cancelled()&&!invalid()) {
+                const auto k=*loudness_index;
+                const auto base=values(k);
+                const auto guide=std::invoke(build_trial,ordinals[k],inventories[k],base);
+                if(guide&&guide->coordinate_roles.size()==base.size()&&
+                   guide->constraints.active_coordinates.size()==base.size()&&
+                   std::count(guide->coordinate_roles.begin(),guide->coordinate_roles.end(),1U)==1) {
+                    const auto j=static_cast<std::size_t>(std::find(guide->coordinate_roles.begin(),
+                        guide->coordinate_roles.end(),1U)-guide->coordinate_roles.begin());
+                    const auto a=guide->constraints.active_coordinates[j].immutable_reference_u;
+                    const auto delta=base[j]-a;
+                    const auto measured=topology_best[k]->coordinates[j].normalized_u;
+                    if(delta!=0.0&&std::isfinite(measured)) {
+                        const auto fraction=std::clamp((measured-a)/delta,0.0,1.0);
+                        std::size_t explored=0;
+                        for(const auto& s:seeds) {
+                            if(explored>=2U||cancelled()||invalid()||out.total_attempted>=local_limit)break;
+                            if(!s.gain_and_p2||std::popcount(s.domains&requested)<2)continue;
+                            const auto seed=values(s.index);
+                            const auto trial=std::invoke(build_trial,ordinals[s.index],inventories[s.index],seed);
+                            if(!trial||trial->coordinate_roles.size()!=seed.size()||
+                               trial->constraints.active_coordinates.size()!=seed.size()||
+                               std::count(trial->coordinate_roles.begin(),trial->coordinate_roles.end(),1U)!=1)continue;
+                            const auto g=static_cast<std::size_t>(std::find(trial->coordinate_roles.begin(),
+                                trial->coordinate_roles.end(),1U)-trial->coordinate_roles.begin());
+                            if(seed[g]!=base[j]||trial->constraints.active_coordinates[g].immutable_reference_u!=a)
+                                continue;
+                            ++explored;
+                            for(double artistic:{0.125,0.25,0.375}) {
+                                if(cancelled()||invalid()||out.total_attempted>=local_limit)break;
+                                if(const auto u=mixed_quality_seed(seed,trial->constraints.active_coordinates,
+                                    trial->coordinate_roles,fraction,artistic))probe(s.index,*u,true);
+                            }
+                        }
+                    }
+                }
             }
             std::vector<std::size_t> ranked;
             for(std::size_t i=0;i<topology_best.size();++i)

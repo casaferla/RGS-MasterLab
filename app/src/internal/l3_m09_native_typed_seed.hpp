@@ -164,6 +164,24 @@ build_native_typed_trial(
     if(!key||key->immutable_generation_and_policy.empty()||
        key->candidate_execution_content.empty()||key->canonical_current_tuple.empty()||
        key->topology_evidence_identity.empty())return std::nullopt;
+    // Use actual typed coordinate-to-instance ownership rather than
+    // parsing opaque semantic IDs or relying on module order.
+    std::vector<unsigned> roles;
+    roles.reserve(inventory.size());
+    for(const auto& c:inventory) {
+        const auto it=std::find_if(seed.coordinates.begin(),seed.coordinates.end(),[&](const auto& x){
+            return x.canonical.semantic_node_id==c.semantic_node_id&&
+                   x.canonical.stable_parameter_id==c.stable_parameter_id;
+        });
+        if(it==seed.coordinates.end())return {};
+        const auto nodes=decoded->graph.linked.instances();
+        const auto node=std::find_if(nodes.begin(),nodes.end(),[&](const auto& n){
+            return n.instance_id()==it->instance_id;
+        });
+        if(node==nodes.end())return {};
+        roles.push_back(node->module_type_id()=="rgsml.dsp.gain"?1U:
+            node->module_type_id()=="rgsml.dsp.streaming-true-peak-limiter"?2U:0U);
+    }
     auto cost=frozen_constraints;
     cost.active_coordinates=std::move(decoded->references);
     cost.active_owned_modules=complexity->modules;
@@ -171,6 +189,6 @@ build_native_typed_trial(
     cost.canonical_current_tuple=key->canonical_current_tuple;
     cost.exact_topology_evidence_identity=key->topology_evidence_identity;
     return m10_frozen::PreservedNativeTrial{
-        std::move(decoded->graph),std::move(*key),std::move(cost),true};
+        std::move(decoded->graph),std::move(*key),std::move(cost),true,std::move(roles)};
 }
 } // namespace rgsml::app::l3_automatch::m09_frozen

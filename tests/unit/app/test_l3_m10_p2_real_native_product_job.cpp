@@ -81,6 +81,7 @@ private slots:
     void nativePerformanceSeparatesAttemptsAndCacheHits();
     void nativeRecoveryContractsOnlyTowardExactAnchors();
     void qualityOrderReservesMultidomainAndSingleDomainSeeds();
+    void mixedQualityPreservesGainAndOwnedLimiterStrength();
     void productDiverseSelectionReservesSimpleRoles();
     void nativePerformanceNeedsIndependentM16ForFirstAdmissible();
     void genuineM10CandidateRunsPostLinkedP2AndNativeAnalysis();
@@ -177,6 +178,26 @@ void P2RealNativeProductTest::qualityOrderReservesMultidomainAndSingleDomainSeed
     const std::vector<m::ProductQualitySeed> loudness{{0,1U},{1,8U},{2,8U,true}};
     const std::vector<std::size_t> preferred{2};
     QVERIFY(m::product_quality_seed_order(loudness,9U,0U,1U)==preferred);
+}
+void P2RealNativeProductTest::mixedQualityPreservesGainAndOwnedLimiterStrength() {
+    namespace m=a::m10_frozen;
+    const std::array<double,5> initial{0.75,0.25,1.0,0.8,0.4};
+    const std::array<m::ActiveReferenceCoordinate,5> anchors{{
+        {0.75,0.5,1.0},{0.25,0.5,1.0},{1.0,1.0,1.0},
+        {0.8,0.5,1.0},{0.4,0.4,1.0}}};
+    const std::array<unsigned,5> roles{1,0,2,0,2};
+    const auto u=m::mixed_quality_seed(initial,anchors,roles,0.75,0.25);
+    QVERIFY(u);
+    QCOMPARE((*u)[0],0.6875);
+    QCOMPARE((*u)[1],0.4375);
+    QCOMPARE((*u)[2],1.0);
+    QVERIFY(std::abs((*u)[3]-0.575)<1e-12);
+    QCOMPARE((*u)[4],0.4);
+    auto bad=roles;bad[1]=3;
+    QVERIFY(!m::mixed_quality_seed(initial,anchors,bad,0.75,0.25));
+    QVERIFY(!m::mixed_quality_seed(initial,anchors,roles,1.1,0.25));
+    const std::array<unsigned,5> no_gain{0,0,2,0,2};
+    QVERIFY(!m::mixed_quality_seed(initial,anchors,no_gain,0.75,0.25));
 }
 void P2RealNativeProductTest::nativeRecoveryContractsOnlyTowardExactAnchors() {
     namespace m=a::m10_frozen;
