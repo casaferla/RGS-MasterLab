@@ -20,7 +20,9 @@ Rectangle {
     property var spectrumViewModel: null
     property bool showLocalValidation: true
 
-    implicitWidth: 992
+    // The host dictates the actual width; no child can widen its Loader.
+    readonly property bool compactWidth: width < 850
+    implicitWidth: 0
     implicitHeight: 612
 
     color: "transparent"
@@ -50,6 +52,7 @@ Rectangle {
 
     ColumnLayout {
         anchors.fill: parent
+        id: editorLayout
         // Never steal from the graph's 102px canonical minimum.
         // Validation errors transiently overlay its bottom 16px rather
         // than reserving a permanently empty footer.
@@ -58,9 +61,10 @@ Rectangle {
         // Unified toolbar: fixed control scale at every supported width.
         RowLayout {
             objectName: "eqTopToolbarRegion"
+            Layout.minimumWidth: 0
             Layout.fillWidth: true
             Layout.preferredHeight: 32
-            spacing: 6
+            spacing: root.compactWidth ? 3 : 6
 
             StudioToggle {
                 objectName: "bandEnabledToggle"
@@ -83,8 +87,8 @@ Rectangle {
             StudioButton {
                 objectName: "dynamicEqUndoButton"
                 text: "Undo"
-                minimumControlWidth: 64
-                contentPadding: 10
+                minimumControlWidth: root.compactWidth ? 48 : 64
+                contentPadding: root.compactWidth ? 5 : 10
                 enabled: root.manualEditable && !!root.viewModel
                          && root.viewModel.canUndo
                 onClicked: if (root.manualEditable && root.viewModel)
@@ -99,8 +103,8 @@ Rectangle {
             StudioButton {
                 objectName: "dynamicEqRedoButton"
                 text: "Redo"
-                minimumControlWidth: 64
-                contentPadding: 10
+                minimumControlWidth: root.compactWidth ? 48 : 64
+                contentPadding: root.compactWidth ? 5 : 10
                 enabled: root.manualEditable && !!root.viewModel
                          && root.viewModel.canRedo
                 onClicked: if (root.manualEditable && root.viewModel)
@@ -117,7 +121,8 @@ Rectangle {
             StudioButton {
                 objectName: "eqResetFlatButton"
                 text: "Reset Flat"
-                minimumControlWidth: 88
+                minimumControlWidth: root.compactWidth ? 72 : 88
+                contentPadding: root.compactWidth ? 6 : 16
                 enabled: root.manualEditable
                 onClicked: if (root.manualEditable) root.viewModel.resetToFlat()
                 Accessible.name: "Reset EQ to Flat"
@@ -138,9 +143,9 @@ Rectangle {
                 accentColor: "#A989F2"
                 minimumControlWidth: 72
                 // FIX-UI-001: reserve identical geometry for OFF/ON text metrics.
-                Layout.minimumWidth: 92
-                Layout.preferredWidth: 92
-                Layout.maximumWidth: 92
+                Layout.minimumWidth: root.compactWidth ? 68 : 92
+                Layout.preferredWidth: root.compactWidth ? 68 : 92
+                Layout.maximumWidth: root.compactWidth ? 68 : 92
                 visible: !!root.dynamicActivity
                 enabled: !!root.dynamicActivity
                 onClicked: root.showActivity = !root.showActivity
@@ -162,9 +167,9 @@ Rectangle {
                 accentColor: "#3A7BD5"
                 minimumControlWidth: 80
                 // FIX-UI-001: reserve identical geometry for OFF/ON text metrics.
-                Layout.minimumWidth: 100
-                Layout.preferredWidth: 100
-                Layout.maximumWidth: 100
+                Layout.minimumWidth: root.compactWidth ? 78 : 100
+                Layout.preferredWidth: root.compactWidth ? 78 : 100
+                Layout.maximumWidth: root.compactWidth ? 78 : 100
                 enabled: root.spectrumViewModel !== null && root.spectrumViewModel !== undefined
                 onClicked: {
                     if (root.spectrumViewModel) {
@@ -185,9 +190,9 @@ Rectangle {
 
             StudioButton {
                 objectName: "addBandButton"
-                text: "+ Add Band"
-                minimumControlWidth: 110
-                contentPadding: 10
+                text: root.compactWidth ? "+ Band" : "+ Add Band"
+                minimumControlWidth: root.compactWidth ? 66 : 110
+                contentPadding: root.compactWidth ? 6 : 10
                 enabled: root.viewModel !== null && root.viewModel !== undefined && root.viewModel.addAvailable
                 onClicked: if (root.viewModel) root.viewModel.addBand()
                 Accessible.name: "Add Band"
@@ -202,9 +207,9 @@ Rectangle {
 
             StudioButton {
                 objectName: "removeBandButton"
-                text: "- Remove Band"
-                minimumControlWidth: 110
-                contentPadding: 10
+                text: root.compactWidth ? "− Band" : "- Remove Band"
+                minimumControlWidth: root.compactWidth ? 66 : 110
+                contentPadding: root.compactWidth ? 6 : 10
                 enabled: root.viewModel !== null && root.viewModel !== undefined && root.viewModel.removeAvailable
                 onClicked: if (root.viewModel) root.viewModel.removeSelectedBand()
                 Accessible.name: "Remove Band"
@@ -222,6 +227,7 @@ Rectangle {
         // implicit height, with 2px vertical breathing room on each side.
         Rectangle {
             objectName: "eqBandStripRegion"
+            Layout.minimumWidth: 0
             Layout.fillWidth: true
             Layout.preferredHeight: 36
             color: "#12243F"
@@ -231,9 +237,9 @@ Rectangle {
 
             RowLayout {
                 anchors.fill: parent
-                anchors.leftMargin: 12
-                anchors.rightMargin: 12
-                spacing: 4
+                anchors.leftMargin: root.compactWidth ? 6 : 12
+                anchors.rightMargin: root.compactWidth ? 6 : 12
+                spacing: root.compactWidth ? 3 : 4
 
                 Repeater {
                     model: root.viewModel ? root.viewModel.bandCount : 0
@@ -252,8 +258,8 @@ Rectangle {
                         selected: isSelectedBand
                         tone: isSelectedBand ? "primary" : "secondary"
                         accentColor: bandHue
-                        minimumControlWidth: 90
-                        contentPadding: 8
+                        minimumControlWidth: root.compactWidth ? 72 : 90
+                        contentPadding: root.compactWidth ? 5 : 8
                         activeFocusOnTab: true
                         opacity: isEnabledBand ? 1.0 : 0.5
 
@@ -277,7 +283,7 @@ Rectangle {
                 // instance exists until L3 AutoMatch closes.
                 StudioButton {
                     objectName: "dynamicEqDynamicsWindowButton"
-                    text: root.showDynamics ? "Hide Dynamics" : "Dynamics"
+                    text: "Dynamics"
                     minimumControlWidth: 112
                     Layout.minimumWidth: 112
                     Layout.preferredWidth: 112
@@ -286,8 +292,8 @@ Rectangle {
                     selected: root.showDynamics
                     tone: root.showDynamics ? "primary" : "secondary"
                     onClicked: root.showDynamics = !root.showDynamics
-                    Accessible.name: "Show or hide Dynamic EQ controls window"
-                    ToolTip.text: "Open the separate six-parameter Dynamic EQ panel"
+                    Accessible.name: "Show or hide Dynamic EQ dynamics inspector"
+                    ToolTip.text: "Switch between filter and dynamics controls"
                     ToolTip.visible: dynamicEqDynamicsDwell.ready
                     ToolTip.delay: 0
                     StudioTooltipDwell { id: dynamicEqDynamicsDwell; anchors.fill: parent }
@@ -298,6 +304,7 @@ Rectangle {
         // Response Graph (Flexible min 200 lp)
         DynamicEqGraph {
             objectName: "parametricEqGraph"
+            Layout.minimumWidth: 0
             Layout.fillWidth: true
             Layout.fillHeight: true
             // The response graph is the vertically elastic surface. A constant low
@@ -362,7 +369,9 @@ Rectangle {
         // Selected-Band Inspector: extended down for compact slider tier,
         // retaining the existing 164px numeric fields and graph elasticity.
         Rectangle {
+            id: inspectorRegion
             objectName: "eqInspectorRegion"
+            Layout.minimumWidth: 0
             Layout.fillWidth: true
             Layout.preferredHeight: 160
             color: "#12243F"
@@ -371,6 +380,9 @@ Rectangle {
             radius: 6
 
             RowLayout {
+                id: filterInspector
+                visible: !root.showDynamics
+                enabled: visible
                 anchors.fill: parent
                 anchors.leftMargin: 8
                 anchors.rightMargin: 8
@@ -733,12 +745,22 @@ Rectangle {
                     }
                 }
             }
+
+            DynamicEqDynamicsCompanion {
+                id: dynamicCompanion
+                anchors.fill: parent
+                visible: root.showDynamics && !!root.dynamicsControls && root.dynamicsControls.loaded
+                enabled: visible
+                dynamicsViewModel: root.dynamicsControls
+                bandViewModel: root.viewModel
+                onCloseRequested: root.showDynamics = false
+            }
         }
 
 
     }
 
-    // Research-only detached companion: never covers the graph's plot,
+    // Detached activity companion: never covers the graph's plot,
     // frequency axis, Spectrum or the original Parametric EQ controls.
     // The Product host owns the editor and companion lifecycle.
     DynamicEqActivityCompanion {
@@ -754,27 +776,5 @@ Rectangle {
         onClosing: root.showActivity = false
     }
 
-    DynamicEqDynamicsCompanion {
-        id: dynamicCompanion
-        objectName: "dynamicEqDynamicsCompanion"
-        dynamicsViewModel: root.dynamicsControls
-        bandViewModel: root.viewModel
-        visible: root.visible && root.showDynamics && !!root.dynamicsControls && root.dynamicsControls.loaded
-        transientParent: root.Window.window
-        // Align to the owning editor on each open, as WAV Export does.
-        onVisibleChanged: {
-            if (visible) {
-                const host = root.Window.window
-                if (host) {
-                    const origin = root.mapToGlobal(0, 0)
-                    const right = origin.x + root.width - 8
-                    const bottom = origin.y + root.height - 8
-                    dynamicCompanion.x = Math.round(Math.max(host.x + 8, right - dynamicCompanion.width))
-                    dynamicCompanion.y = Math.round(Math.max(host.y + 36, bottom - dynamicCompanion.height))
-                }
-            } else if (root.showDynamics) {
-                root.showDynamics = false
-            }
-        }
-    }
+
 }
