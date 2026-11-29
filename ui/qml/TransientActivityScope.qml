@@ -125,7 +125,7 @@ Item {
     Canvas {
         id: plot
         anchors.fill: parent
-        anchors.topMargin: 26
+        anchors.topMargin: 22
         onWidthChanged: requestPaint()
         onHeightChanged: requestPaint()
         Connections {
@@ -142,7 +142,7 @@ Item {
             const plotW = right - left
             const laneHeight = height / 2
             const laneCenters = [height / 4, 3 * height / 4]
-            const amplitude = Math.max(0, laneHeight / 2 - 5)
+            const amplitude = Math.max(0, laneHeight / 2 - 4)
             for (let lane = 0; lane < 2; ++lane) {
                 const yc = laneCenters[lane]
                 ctx.strokeStyle = "rgba(124,156,175,0.33)"
@@ -155,7 +155,7 @@ Item {
                 ctx.textBaseline = "middle"
                 // At very short heights the extrema labels cannot be
                 // resolved vertically; retain zero and the true ±12 scale.
-                if (amplitude >= 10) {
+                if (amplitude >= 9) {
                     ctx.fillText("+12", root.scaleRight, yc - amplitude)
                     ctx.fillText("−12", root.scaleRight, yc + amplitude)
                 }
