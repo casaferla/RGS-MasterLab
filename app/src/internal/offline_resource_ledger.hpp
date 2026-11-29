@@ -7,6 +7,8 @@
 #include <cstdint>
 #include <limits>
 #include <map>
+#include <memory>
+#include <cstddef>
 #include <optional>
 
 namespace rgsml::app::offline {
@@ -21,7 +23,7 @@ public:
         bool audio_healthy{};
     };
     struct Ticket {
-        const ResourceLedger* owner{};
+        std::shared_ptr<const void> owner;
         std::uint64_t epoch{},sequence{};
     };
     enum class State { reserved,live,retiring };
@@ -56,7 +58,7 @@ public:
         const auto id=next_+1;
         entries_.emplace(id,Entry{need,State::reserved});
         next_=id;total_.ram+=need.ram;total_.commit+=need.commit;
-        return Ticket{this,epoch_,id};
+        return Ticket{identity_,epoch_,id};
     }
     [[nodiscard]] bool materialize(Ticket t,Clock::time_point now) noexcept {
         auto it=find(t);
@@ -85,6 +87,7 @@ public:
 private:
     struct Entry {Envelope need;State state;};
     using Entries=std::map<std::uint64_t,Entry>;
+    const std::shared_ptr<const void> identity_=std::make_shared<const std::uint8_t>(0);
     Entries entries_;
     Envelope total_{};
     std::uint64_t epoch_{},next_{};
@@ -104,7 +107,7 @@ private:
             now-sample_->at<=max_sample_age&&healthy(*sample_);
     }
     [[nodiscard]] Entries::iterator find(Ticket t) noexcept {
-        return t.owner==this&&t.epoch==epoch_?entries_.find(t.sequence):entries_.end();
+        return t.owner==identity_&&t.epoch==epoch_?entries_.find(t.sequence):entries_.end();
     }
     void erase(Entries::iterator it) noexcept {
         total_.ram-=it->second.need.ram;total_.commit-=it->second.need.commit;
