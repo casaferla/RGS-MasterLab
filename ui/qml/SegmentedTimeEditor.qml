@@ -56,10 +56,10 @@ Item {
              : segmentName === "hours" ? Math.max(44, 44 + Math.max(0, text.length - 2) * 8)
              : 44
         height: root.compact ? 25 : 28
-        topPadding: root.compact ? 1 : 6
-        bottomPadding: root.compact ? 1 : 6
-        leftPadding: root.compact ? 3 : 6
-        rightPadding: root.compact ? 3 : 6
+        Binding { target: segment; property: "topPadding"; value: 1; when: root.compact }
+        Binding { target: segment; property: "bottomPadding"; value: 1; when: root.compact }
+        Binding { target: segment; property: "leftPadding"; value: 3; when: root.compact }
+        Binding { target: segment; property: "rightPadding"; value: 3; when: root.compact }
         color: enabled ? "#E6EAF0" : "#6E7E8D"
         selectedTextColor: "#07131B"
         selectionColor: "#00C8FF"

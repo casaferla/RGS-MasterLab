@@ -6041,6 +6041,13 @@ void SourceMetadataPanelSmokeTest::emptyReadyErrorAndWindowLifecycle()
     QTest::qWait(50);
     QCoreApplication::processEvents();
     QCOMPARE(window->size(), QSize(compactW, compactH));
+    checkRow("controlStrip",{playPause,stop,transportTimeModule,zoomOut,continuousZoom,zoomIn,fitSource});
+    checkRow("auditionRegionControls",{segmentFields[0],segmentFields[1],segmentFields[2],segmentFields[3],
+        segmentFields[4],segmentFields[5],segmentFields[6],segmentFields[7],fitRegion,loopRegion,clearRegion});
+    auto* amWorkspace=root->findChild<QObject*>(QStringLiteral("adaptiveContextWorkspace"));
+    QVERIFY(amWorkspace);
+    QCOMPARE(amWorkspace->property("height").toInt(),236);
+    QVERIFY(capture_visual_evidence(window,QStringLiteral("gui_upper_compact_1184x688.png"),QSize{compactW,compactH}));
     // PO post-FQ80: NO vertical scrolling or hidden lower controls in
     // M15, M16, M17 and Master Audition at the 1184x688 native minimum.
     // Inspect the actual visible scenegraph, not an illustrative fixture.
