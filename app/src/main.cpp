@@ -1675,6 +1675,45 @@ int main(int argc, char* argv[])
                 }
                 editor->setProperty("showActivity",false);
             }
+            // Exercise the actual QML selection/draft surface, not just the native setter.
+            if(ok) {
+                const auto vm=[window]() -> QObject* {
+                    auto* current=window->findChild<QQuickItem*>(QStringLiteral("dynamicEqEditor"));
+                    return current?current->property("viewModel").value<QObject*>():nullptr;
+                };
+                auto* model=vm();
+                ok=model&&model->property("bandCount").toInt()==1;
+                for(int count=2;ok&&count<=3;++count) {
+                    model=vm();
+                    ok=model&&QMetaObject::invokeMethod(model,"addBand");
+                    QCoreApplication::processEvents();
+                    model=vm();
+                    ok=ok&&model&&model->property("bandCount").toInt()==count
+                        &&model->property("selectedIndex").toInt()==count-1;
+                }
+                model=vm();
+                if(ok&&model) {
+                    const auto selected=model->property("selectedBandId").toString();
+                    const auto bindings=masteringChainState.execution_bindings();
+                    const auto oldFrequency=model->property("frequency").toDouble();
+                    const auto target=oldFrequency==1600.0?1200.0:1600.0;
+                    ok=QMetaObject::invokeMethod(model,"setDraftFieldValue",
+                        Q_ARG(QVariant,QVariant(QStringLiteral("frequency"))),
+                        Q_ARG(QVariant,QVariant(target)));
+                    QCoreApplication::processEvents();
+                    model=vm();
+                    ok=ok&&model&&model->property("selectedBandId").toString()==selected
+                        &&model->property("frequency").toDouble()==target
+                        &&masteringChainState.execution_bindings()==bindings;
+                    if(model)ok=QMetaObject::invokeMethod(model,"commitDraft")&&ok;
+                    QCoreApplication::processEvents();
+                    model=vm();
+                    ok=ok&&model&&model->property("selectedBandId").toString()==selected
+                        &&model->property("frequency").toDouble()==target
+                        &&masteringChainState.execution_bindings()!=bindings;
+                }
+                std::fprintf(stdout,"MANUAL_DYNAMIC_EQ_SELECTION_DRAFT=%s\n",ok?"PASS":"FAIL");
+            }
             std::fprintf(stdout,"MANUAL_DYNAMIC_EQ_NATIVE_GUI=%s\n",ok?"PASS":"FAIL");
             if(!ok){application.exit(EXIT_FAILURE);return;}
             dspChainAdapterModel.setSelectedIndex(3);
