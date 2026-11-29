@@ -43,7 +43,7 @@ build_current_native_qt_product_policy(const NativeQtSearchCapture& capture,
     policy.independent_ceiling_db_tp=independent_ceiling_db_tp;
     policy.definitions.exact_density_floor=1e-12;
     Bytes canonical;
-    append_exact_field(canonical,"rgsml.l3.product-native-policy/1");
+    append_exact_field(canonical,"rgsml.l3.product-native-policy/2-perceptual-v1");
     append_exact_field(canonical,m07_frozen::kRegistryId);
     append_exact_field(canonical,m07_frozen::kPolicyVersion);
     append_exact_field(canonical,m08_frozen::kTargetPolicy);

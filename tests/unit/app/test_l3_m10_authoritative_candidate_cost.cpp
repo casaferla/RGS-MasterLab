@@ -111,14 +111,19 @@ currentNativeStereoSafetyVetoesBeforeMeasuredM10Cost() {
     QCOMPARE(parse(rejected.failure_detail.substr(widthStart+8,cStart-widthStart-8)),0.5);
     QCOMPARE(parse(rejected.failure_detail.substr(cStart+3,dStart-cStart-3)),0.6);
     QCOMPARE(parse(rejected.failure_detail.substr(dStart+7,rhoStart-dStart-7)),0.6-0.5);
-    // Explicitly expose a representable increment rather than hiding it
-    // behind fixed six-place formatting. The frozen gate still vetoes it.
+    // A one-ULP increment is numerical noise, not bass widening.
     input.native_stereo_raw_safety->candidate_low_end_width[1]=std::nextafter(0.5,1.0);
     const auto near=m10::score_exact_candidate_population(input);
-    QCOMPARE(near.reason,m10::AuthoritativeCostReason::missing_actual_candidate_or_protection);
-    const auto nearDelta=near.failure_detail.find(" delta=");
-    QVERIFY(nearDelta!=std::string::npos);
-    QCOMPARE(parse(near.failure_detail.substr(nearDelta+7)),std::nextafter(0.5,1.0)-0.5);
+    QCOMPARE(near.reason,m10::AuthoritativeCostReason::measured);
+    QVERIFY(near.measured);
+    // Incidental drift inside the 0.003 absolute cap passes; outside
+    // still vetoes, independently of the artistic objective.
+    input.native_stereo_raw_safety->candidate_low_end_width[1]=0.502;
+    QCOMPARE(m10::score_exact_candidate_population(input).reason,
+             m10::AuthoritativeCostReason::measured);
+    input.native_stereo_raw_safety->candidate_low_end_width[1]=0.504;
+    QCOMPARE(m10::score_exact_candidate_population(input).reason,
+             m10::AuthoritativeCostReason::missing_actual_candidate_or_protection);
 }
 void M10AuthoritativeCostTest::protectedFailureIdentifiesEveryRejectedComponent() {
     auto input=source();
