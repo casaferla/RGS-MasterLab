@@ -174,6 +174,12 @@ target_compile_definitions(rgsml_project_session_tests PRIVATE
 )
 target_link_libraries(rgsml_project_session_tests PRIVATE
     rgsml_project rgsml_render rgsml_platform rgsml_ui Qt6::Core Qt6::Test)
+# Native integration is a large template-heavy translation unit.
+# MSVC's ordinary COFF section limit is insufficient (CI #49 C1128).
+# This is a test-only object format switch, not a DSP or FP option.
+if(MSVC)
+    target_compile_options(rgsml_project_session_tests PRIVATE /bigobj)
+endif()
 rgsml_apply_project_warnings(rgsml_project_session_tests)
 add_test(NAME rgsml_project_session_tests COMMAND rgsml_project_session_tests
     -o "${CMAKE_CURRENT_BINARY_DIR}/project-session-qtest.txt,txt")
