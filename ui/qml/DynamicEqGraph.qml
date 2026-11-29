@@ -141,7 +141,7 @@ Rectangle {
                 font.family: "Consolas"
                 font.pixelSize: 10
                 visible: (parent.isEndpoint || parent.modelData < root.maxFreq)
-                    && (parent.isMajor || parent.isEndpoint || root.plotW >= 700)
+                    && (parent.isMajor || parent.isEndpoint || parent.modelData === 20 || root.plotW >= 420)
             }
         }
     }

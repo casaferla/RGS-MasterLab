@@ -132,8 +132,8 @@ Item {
             const uy = Math.sin(angle)
             ctx.save()
             ctx.beginPath()
-            const pointerInner = root.showAchieved ? 0.29 : 0.115
-            const pointerOuter = root.showAchieved ? 0.33 : 0.26
+            const pointerInner = root.showAchieved ? 0.205 : 0.115
+            const pointerOuter = root.showAchieved ? 0.285 : 0.26
             ctx.moveTo(cx + ux * size * pointerInner, cy + uy * size * pointerInner)
             ctx.lineTo(cx + ux * size * pointerOuter, cy + uy * size * pointerOuter)
             ctx.strokeStyle = root.editable ? root.accentColor : "#647987"
@@ -146,18 +146,18 @@ Item {
 
     Text {
         anchors.centerIn: parent
-        width: parent.width * 0.59
-        height: width
+        width: parent.width * 0.39
+        height: parent.height * 0.36
         visible: root.showAchieved
         horizontalAlignment: Text.AlignHCenter
         verticalAlignment: Text.AlignVCenter
         font.family: "Segoe UI"
         font.weight: Font.DemiBold
-        font.pixelSize: root.prominent ? 13 : 10
+        font.pixelSize: root.prominent ? 11 : 9
         fontSizeMode: Text.Fit
         minimumPixelSize: 6
         color: "#E6EEF0"
-        text: Number(root.achievedValue).toFixed(0) + "%"
+        text: Number(root.achievedValue).toFixed(0)
     }
     onAchievedAvailableChanged: dial.requestPaint()
     onAchievedValueChanged: dial.requestPaint()

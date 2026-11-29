@@ -2422,7 +2422,7 @@ int main(int argc, char* argv[])
                 const bool logged=manifest.write(geometry)==geometry.size();
                 const bool minimumOk=!name.startsWith(QStringLiteral("minimum-"))
                     || (win->width()==1184 && win->height()==688);
-                const bool panelOk=std::abs(panel->height()-212.0)<=1.0;
+                const bool panelOk=std::abs(panel->height()-236.0)<=1.0;
                 const bool amountLayoutOk=invokeCheck("verifyAmountLayout");
                 const auto layoutRecord=QStringLiteral("%1 amount-layout=%2\n")
                     .arg(name).arg(amountLayoutOk ? QStringLiteral("PASS") : QStringLiteral("FAIL")).toUtf8();

@@ -777,7 +777,7 @@ ApplicationWindow {
         required property bool matching
         property color primaryText: "#E6EEF0"
         property color secondaryText: "#8A97A3"
-        property int dialSize: 46
+        property int dialSize: 52
         property int boxWidth: 52
         property bool labelAbove: true
         readonly property bool live: amountControl.matching
@@ -2334,9 +2334,9 @@ ApplicationWindow {
                             id: adaptiveContextWorkspace
                             objectName: "adaptiveContextWorkspace"
                             Layout.fillWidth: true
-                            Layout.minimumHeight: 212
-                            Layout.preferredHeight: 212
-                            Layout.maximumHeight: 212
+                            Layout.minimumHeight: 236
+                            Layout.preferredHeight: 236
+                            Layout.maximumHeight: 236
                             color: root.panel
                             border.color: root.border
                             radius: 5
@@ -2441,9 +2441,9 @@ ApplicationWindow {
 
                                 RowLayout {
                                     Layout.fillWidth: true
-                                    Layout.minimumHeight: 86
-                                    Layout.preferredHeight: 86
-                                    Layout.maximumHeight: 86
+                                    Layout.minimumHeight: 94
+                                    Layout.preferredHeight: 94
+                                    Layout.maximumHeight: 94
                                     spacing: 8
                                     AmountControl {
                                         id: totalAmount
@@ -2454,7 +2454,7 @@ ApplicationWindow {
                                         knobName: "totalMatchAmountKnob"
                                         amountLabel: "Total Match"
                                         labelAbove: false
-                                        dialSize: 58
+                                        dialSize: 66
                                         boxWidth: 62
                                         Layout.preferredWidth: 68
                                         Layout.fillHeight: true
@@ -2470,14 +2470,6 @@ ApplicationWindow {
                                             font.family: "Segoe UI"
                                             font.pixelSize: 12
                                             font.weight: Font.Bold
-                                            elide: Text.ElideRight
-                                        }
-                                        Text {
-                                            Layout.fillWidth: true
-                                            text: adaptiveContextWorkspace.matching
-                                                ? "PREPARED + REF → PROCESSED" : "RAW → PREPARED · L4 MOCKUP"
-                                            color: root.textSecondary
-                                            font.pixelSize: 9
                                             elide: Text.ElideRight
                                         }
                                         StudioSegmentButton {
@@ -2502,34 +2494,7 @@ ApplicationWindow {
                                                 else prepareAdviceDialog.open()
                                             }
                                         }
-                                        Text {
-                                            objectName: "autoMatchElapsedContext"
-                                            Layout.fillWidth: true
-                                            text: adaptiveContextWorkspace.matching
-                                                ? (root.appAutoMatchModel
-                                                    ? "Details · " + root.appAutoMatchModel.statusText
-                                                        + (root.appAutoMatchModel.elapsedTimeText.length > 0
-                                                            ? " · " + root.appAutoMatchModel.elapsedTimeText : "")
-                                                    : "UNAVAILABLE")
-                                                : "RESTORE CONTROLS NOT YET ACTIVE"
-                                            color: root.textSecondary
-                                            font.pixelSize: 9
-                                            elide: Text.ElideRight
-                                            Accessible.name: "AutoMatch details and elapsed time"
-                                            TapHandler {
-                                                enabled: adaptiveContextWorkspace.matching
-                                                onTapped: {
-                                                    if (root.autoMatchSearchFailed) {
-                                                        root.toggleStatusDetails()
-                                                    } else if (autoMatchAmounts.resultsRequested) {
-                                                        autoMatchAmounts.closeResults()
-                                                    } else {
-                                                        autoMatchAmounts.resultsRequested = true
-                                                    }
-                                                }
-                                            }
-                                            HoverHandler { cursorShape: adaptiveContextWorkspace.matching ? Qt.PointingHandCursor : Qt.ArrowCursor }
-                                        }
+
                                     }
                                 }
 
