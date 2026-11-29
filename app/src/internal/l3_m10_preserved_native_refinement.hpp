@@ -414,7 +414,7 @@ template<class BuildTypedTrial,class ResolveOriginalTriple>
                         product_quality_module_mask(trial->graph)});
                 }
             }
-            const auto alternatives=product_quality_seed_order(seeds,requested,incumbent_index,6U);
+            const auto alternatives=product_quality_seed_order(seeds,requested,incumbent_index,7U);
             // Two deterministic passes at useful strengths. Preserve the
             // current feasible candidate even if every alternative fails.
             for(double fraction:std::array<double,2>{0.25,0.75}) {
