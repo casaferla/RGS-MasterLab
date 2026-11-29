@@ -210,11 +210,16 @@ Item {
                                     ceilingEntry.focus=false
                                     event.accepted=true
                                 }
-                                onActiveFocusChanged: if(!activeFocus)
-                                    root.commitNumeric(ceilingEntry,-12,0,
+                                function selectAcquiredValue() {
+                                    if (activeFocus && enabled && !readOnly) selectAll()
+                                }
+                                onActiveFocusChanged: {
+                                    if (activeFocus) Qt.callLater(selectAcquiredValue)
+                                    else root.commitNumeric(ceilingEntry,-12,0,
                                         root.ceiling,function(v) {
                                             root.limiterModule.setCeilingDbTp(v)
                                         })
+                                }
                                 Accessible.name: "Streaming TP Ceiling numeric dBTP"
                             }
                         }
@@ -361,11 +366,16 @@ Item {
                                     driveEntry.focus=false
                                     event.accepted=true
                                 }
-                                onActiveFocusChanged: if(!activeFocus)
-                                    root.commitNumeric(driveEntry,-24,24,
+                                function selectAcquiredValue() {
+                                    if (activeFocus && enabled && !readOnly) selectAll()
+                                }
+                                onActiveFocusChanged: {
+                                    if (activeFocus) Qt.callLater(selectAcquiredValue)
+                                    else root.commitNumeric(driveEntry,-24,24,
                                         root.drive,function(v) {
                                             root.limiterModule.setDriveDb(v)
                                         })
+                                }
                                 Accessible.name: "Streaming TP Drive numeric dB"
                             }
                         }

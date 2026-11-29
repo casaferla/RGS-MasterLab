@@ -344,8 +344,12 @@ Item {
                                 root.escapeToChainRequested()
                                 event.accepted = true
                             }
+                            function selectAcquiredValue() {
+                                if (activeFocus && enabled && !readOnly) selectAll()
+                            }
                             onActiveFocusChanged: {
-                                if (!activeFocus) root.commitNumericDraft()
+                                if (activeFocus) Qt.callLater(selectAcquiredValue)
+                                else root.commitNumericDraft()
                             }
 
                             Accessible.name: "Input Gain numeric text input field"

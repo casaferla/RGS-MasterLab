@@ -227,11 +227,16 @@ Item {
                                     attackEntry.focus=false
                                     event.accepted=true
                                 }
-                                onActiveFocusChanged: if(!activeFocus)
-                                    root.commitNumeric(attackEntry,-12,12,
+                                function selectAcquiredValue() {
+                                    if (activeFocus && enabled && !readOnly) selectAll()
+                                }
+                                onActiveFocusChanged: {
+                                    if (activeFocus) Qt.callLater(selectAcquiredValue)
+                                    else root.commitNumeric(attackEntry,-12,12,
                                         root.attackDb,function(v) {
                                             return root.transientModule.setAttackAmountDb(v)
                                         })
+                                }
                                 Accessible.name: "Transient Shaper Attack numeric dB"
                             }
                         }
@@ -384,11 +389,16 @@ Item {
                                     sustainEntry.focus=false
                                     event.accepted=true
                                 }
-                                onActiveFocusChanged: if(!activeFocus)
-                                    root.commitNumeric(sustainEntry,-12,12,
+                                function selectAcquiredValue() {
+                                    if (activeFocus && enabled && !readOnly) selectAll()
+                                }
+                                onActiveFocusChanged: {
+                                    if (activeFocus) Qt.callLater(selectAcquiredValue)
+                                    else root.commitNumeric(sustainEntry,-12,12,
                                         root.sustainDb,function(v) {
                                             return root.transientModule.setSustainAmountDb(v)
                                         })
+                                }
                                 Accessible.name: "Transient Shaper Sustain numeric dB"
                             }
                         }
