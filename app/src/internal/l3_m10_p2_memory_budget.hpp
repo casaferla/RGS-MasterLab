@@ -79,4 +79,16 @@ inline constexpr std::uint64_t kSingleSnapshotSafetyCeiling =
     return budget_from_available_ram(
         available_ram_bytes(),requested_maximum);
 }
+// Issued only by the serial prefix owner after its ledger reservation.
+// The job checks the granted PCM extent, without resampling the OS.
+struct OwnerReservedPrefixBudget final { std::size_t pcm_bytes{}; };
+[[nodiscard]] inline std::size_t prefix_budget(
+    std::optional<std::size_t> requested_maximum,
+    std::optional<OwnerReservedPrefixBudget> owner_grant) noexcept
+{
+    if(!owner_grant)return current_budget(requested_maximum);
+    auto permitted=std::min<std::uint64_t>(owner_grant->pcm_bytes,kSingleSnapshotSafetyCeiling);
+    if(requested_maximum)permitted=std::min<std::uint64_t>(permitted,*requested_maximum);
+    return static_cast<std::size_t>(permitted);
+}
 } // namespace rgsml::app::l3_automatch::m10_p2_memory
