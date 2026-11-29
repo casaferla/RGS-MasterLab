@@ -79,6 +79,36 @@ static_assert(std::is_same_v<
 class P2RealNativeProductTest final:public QObject {
     Q_OBJECT
 private slots:
+    void serialPrefixResourceBoundsAndLifetime() {
+        namespace mem=rgsml::app::l3_automatch::m10_p2_memory;
+        using L=rgsml::app::offline::ResourceLedger;
+        using namespace std::chrono_literals;
+        constexpr L::Bytes gib=1024ULL*1024ULL*1024ULL;
+        constexpr std::size_t pcm=64U*1024U*1024U;
+        const auto now=L::Clock::time_point{}+1s;
+        const rgsml::app::offline::MemoryHeadroom healthy{8*gib,4*gib,12*gib,6*gib};
+        const auto s=rgsml::app::offline::make_resource_sample(healthy,now,true);
+        QVERIFY(s);
+        QCOMPARE(s->reserve.ram,8*gib/100*15+(8*gib%100)*15/100);
+        QCOMPARE(s->reserve.commit,12*gib/10);
+        QVERIFY(!rgsml::app::offline::make_resource_sample({gib,2*gib,gib,gib},now,true));
+        mem::SerialPrefixResource owner;
+        auto grant=owner.acquire(pcm,healthy,now);
+        QVERIFY(grant);
+        QCOMPARE(grant->pcm_bytes,pcm);
+        QCOMPARE(owner.charged().ram,static_cast<L::Bytes>(3*pcm));
+        QCOMPARE(owner.charged().commit,static_cast<L::Bytes>(3*pcm));
+        QCOMPARE(mem::prefix_budget(std::nullopt,grant),pcm);
+        QCOMPARE(mem::prefix_budget(0U,grant),std::size_t{0});
+        QVERIFY(!owner.acquire(pcm,healthy,now+1s));
+        owner.release_after_destruction();
+        QCOMPARE(owner.charged().ram,L::Bytes{0});
+        const rgsml::app::offline::MemoryHeadroom lowCommit{8*gib,4*gib,12*gib,gib};
+        QVERIFY(!owner.acquire(pcm,lowCommit,now+1s));
+        QCOMPARE(owner.charged().commit,L::Bytes{0});
+        // Legacy and owner-admitted extent remain separate, with exact cap.
+        QCOMPARE(mem::prefix_budget(std::nullopt,mem::OwnerReservedPrefixBudget{0}),std::size_t{0});
+    }
     void offlineResourceLedgerSerialLifecycle() {
         using L=rgsml::app::offline::ResourceLedger;
         using namespace std::chrono_literals;
