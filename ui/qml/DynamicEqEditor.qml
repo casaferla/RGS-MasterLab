@@ -148,7 +148,7 @@ Rectangle {
                 Layout.maximumWidth: root.compactWidth ? 68 : 92
                 visible: !!root.dynamicActivity
                 enabled: !!root.dynamicActivity
-                onClicked: root.showActivity = !root.showActivity
+                onClicked: { root.showActivity = !root.showActivity; if (root.showActivity) root.showDynamics = false }
                 Accessible.name: "Toggle truthful dynamic EQ activity"
                 ToolTip.text: "Show observed DSP band activity when accepted render telemetry exists"
                 ToolTip.visible: (hovered) && stationaryTooltipDwell2.ready
@@ -291,7 +291,7 @@ Rectangle {
                     enabled: !!root.dynamicsControls && root.dynamicsControls.loaded
                     selected: root.showDynamics
                     tone: root.showDynamics ? "primary" : "secondary"
-                    onClicked: root.showDynamics = !root.showDynamics
+                    onClicked: { root.showDynamics = !root.showDynamics; if (root.showDynamics) root.showActivity = false }
                     Accessible.name: "Show or hide Dynamic EQ dynamics inspector"
                     ToolTip.text: "Switch between filter and dynamics controls"
                     ToolTip.visible: dynamicEqDynamicsDwell.ready
@@ -381,7 +381,7 @@ Rectangle {
 
             RowLayout {
                 id: filterInspector
-                visible: !root.showDynamics
+                visible: !root.showDynamics && !root.showActivity
                 enabled: visible
                 anchors.fill: parent
                 anchors.leftMargin: 8
@@ -749,31 +749,21 @@ Rectangle {
             DynamicEqDynamicsCompanion {
                 id: dynamicCompanion
                 anchors.fill: parent
-                visible: root.showDynamics && !!root.dynamicsControls && root.dynamicsControls.loaded
+                visible: !root.showActivity && root.showDynamics && !!root.dynamicsControls && root.dynamicsControls.loaded
                 enabled: visible
                 dynamicsViewModel: root.dynamicsControls
                 bandViewModel: root.viewModel
                 onCloseRequested: root.showDynamics = false
             }
+            DynamicEqActivityCompanion {
+                anchors.fill: parent
+                visible: root.showActivity
+                enabled: visible
+                activityViewModel: root.dynamicActivity
+            }
         }
 
 
-    }
-
-    // Detached activity companion: never covers the graph's plot,
-    // frequency axis, Spectrum or the original Parametric EQ controls.
-    // The Product host owns the editor and companion lifecycle.
-    DynamicEqActivityCompanion {
-        id: activityCompanion
-        activityViewModel: root.dynamicActivity
-        transientParent: root.Window.window
-        visible: root.visible && root.showActivity
-        onVisibleChanged: if (visible && root.Window.window) {
-            const origin = root.mapToGlobal(0, 0)
-            activityCompanion.x = Math.round(Math.max(root.Window.window.x + 8, origin.x + root.width - activityCompanion.width - 8))
-            activityCompanion.y = Math.round(Math.max(root.Window.window.y + 36, origin.y + root.height - activityCompanion.height - 8))
-        }
-        onClosing: root.showActivity = false
     }
 
 

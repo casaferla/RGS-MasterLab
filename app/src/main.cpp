@@ -1661,6 +1661,19 @@ int main(int argc, char* argv[])
                     ok=!image.isNull()&&image.save(output+QStringLiteral("/manual-dynamic-eq-dynamics.png"),"PNG");
                 }
                 editor->setProperty("showDynamics",false);
+                editor->setProperty("showActivity",true);
+                QCoreApplication::processEvents();
+                ok=ok&&inside(QStringLiteral("dynamicEqActivityCompanion"))
+                    &&inside(QStringLiteral("dynamicEqActivityHistoryGraph"))
+                    &&!inside(QStringLiteral("eqFilterGroup"))
+                    &&graph&&graph->mapToScene(QPointF(0,0))==graphBefore
+                    &&QSizeF(graph->width(),graph->height())==graphSize
+                    &&masteringChainState.execution_bindings()==before;
+                if(ok&&!output.isEmpty()) {
+                    const auto image=window->grabWindow();
+                    ok=!image.isNull()&&image.save(output+QStringLiteral("/manual-dynamic-eq-activity.png"),"PNG");
+                }
+                editor->setProperty("showActivity",false);
             }
             std::fprintf(stdout,"MANUAL_DYNAMIC_EQ_NATIVE_GUI=%s\n",ok?"PASS":"FAIL");
             if(!ok){application.exit(EXIT_FAILURE);return;}

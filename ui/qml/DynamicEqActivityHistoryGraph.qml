@@ -24,7 +24,9 @@ Item {
         anchors.rightMargin: 14
         y: 6
         text: root.activityViewModel
-            ? root.activityViewModel.stateText : "TELEMETRY UNAVAILABLE"
+            ? (root.activityViewModel.dynamicsNeutral && root.graphAvailable
+                ? "NO DYNAMIC GAIN · CHECK RANGE / RATIO"
+                : root.activityViewModel.stateText) : "TELEMETRY UNAVAILABLE"
         color: root.graphAvailable ? "#45BFAE" : "#8093A2"
         font.family: "Segoe UI";font.pixelSize: 10
     }
@@ -35,10 +37,11 @@ Item {
         color: "#8299AA"
         font.family: "Segoe UI";font.pixelSize: 12
     }
+    onGraphAvailableChanged: plot.requestPaint()
     Canvas {
         id: plot
         anchors.fill: parent
-        anchors.topMargin: 30
+        anchors.topMargin: 22
         onWidthChanged: requestPaint()
         onHeightChanged: requestPaint()
         Connections {
@@ -53,7 +56,7 @@ Item {
             const buckets=root.activityViewModel.buckets
             const audible=root.activityViewModel.audibleFrame
             const fs=root.activityViewModel.sampleRateHz
-            const left=68, right=Math.max(70,width-15)
+            const left=68, right=Math.max(70,width-100)
             const duration=Math.max(1,5*fs)
             const begin=audible-duration
             const at=frame => left+(frame-begin)*(right-left)/duration
@@ -108,7 +111,7 @@ Item {
                     ctx.fillStyle=hue;ctx.font="11px Consolas"
                     ctx.fillText((lastGain>0?"+":"")
                         +lastGain.toFixed(2)+" dB",
-                        Math.max(left,right-94),y0-laneH*0.27)
+                        right+8,y0+4)
                 }
             }
             ctx.fillStyle="#F2B632"
