@@ -382,7 +382,9 @@ struct ProductDiverseSeed final {
     for(auto i:ranked)
         if(viable[i].proxy.active_modules<=2U&&(viable[i].roles&terminal))add(i);
     for(auto i:ranked)
-        if(viable[i].roles&&!(viable[i].roles&terminal)){add(i);break;}
+        if(viable[i].proxy.active_modules>1U&&!(viable[i].roles&terminal)) {
+            const auto before=out.size();add(i);if(out.size()!=before)break;
+        }
     for(auto i:ranked)add(i);
     for(auto i:ranked) {
         if(out.size()>=m10_frozen::kCombinedConsumerCap)break;

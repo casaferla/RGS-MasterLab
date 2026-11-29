@@ -125,6 +125,7 @@ template<class BuildTypedTrial,class ResolveOriginalTriple>
 {
     RefinementBatchResult out;
     out.total_attempted=attempted_before;
+    if(env.performance)env.performance->product_recovery_v2=true;
     const auto cancelled=[&](){return cancellation&&cancellation->load(std::memory_order_acquire);};
     // Keep this diagnostic iteration bounded independently of the frozen
     // 800-attempt upper bound. At most 16 feasibility probes + 32 original

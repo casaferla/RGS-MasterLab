@@ -252,7 +252,9 @@ QString AutoMatchViewModel::review_metrics_text()const {
     if(metrics->first_admissible_ms)
         text+=QStringLiteral(" | %1 complete, %2 failed, %3 cached")
             .arg(metrics->completed).arg(metrics->failed).arg(metrics->cache_hits);
-    if(action_.result()&&action_.result()->result.performance.recovery_admitted)
+    if(action_.result()&&action_.result()->result.performance.product_recovery_v2)
+        text+=QStringLiteral("\nRecovery v2 · feasibility-first search");
+    else if(action_.result()&&action_.result()->result.performance.recovery_admitted)
         text+=QStringLiteral("\nRecovered admissible seed · bounded search");
     return text;
 }
@@ -303,6 +305,7 @@ QString AutoMatchViewModel::failure_diagnostics_text()const {
         text+=QStringLiteral("\nRefinement: not reached");
     }
     const auto& perf=worker.performance;
+    if(perf.product_recovery_v2)text+=QStringLiteral("\nSearch policy: Recovery v2 / feasibility-first");
     text+=QStringLiteral("\nCandidate evaluations: %1 admitted, %2 rejected/failed, %3 cache hits")
         .arg(perf.completed).arg(perf.failed).arg(perf.cache_hits);
     text+=QStringLiteral("\nPreflight rejected: %1 | budget refusals: %2")

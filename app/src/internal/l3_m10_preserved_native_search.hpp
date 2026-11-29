@@ -70,6 +70,7 @@ struct NativeSearchPerformance final {
     std::array<std::string,6> first_native_failure_details{};
     std::vector<std::string> native_trial_diagnostics;
     std::uint32_t recovery_attempted{},recovery_admitted{};
+    bool product_recovery_v2{};
     void observe_native_cost(const P2NativeCostResult& score,const PreservedNativeGraph* graph=nullptr) {
         const auto i=static_cast<std::size_t>(score.reason);
         if(i>=native_cost_reasons.size())return;

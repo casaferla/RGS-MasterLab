@@ -65,7 +65,7 @@ jobs:
           $exe=@(Get-ChildItem build-l3-package -Filter 'rgsml_l3_m10_p2_real_native_product_tests.exe' -Recurse)
           if ($exe.Count -ne 1) { throw 'L3_RECOVERY_TEST_EXECUTABLE_MISSING' }
           $report=Join-Path $env:RUNNER_TEMP 'l3-automatch-recovery.txt'
-          & $exe[0].FullName nativeRecoveryContractsOnlyTowardExactAnchors nativePerformanceSeparatesAttemptsAndCacheHits -o "$report,txt"
+          & $exe[0].FullName nativeRecoveryContractsOnlyTowardExactAnchors nativePerformanceSeparatesAttemptsAndCacheHits productDiverseSelectionReservesSimpleRoles nativeAutomaticGainSearchMeasuresRealOwnedPcm:recovery-v2 -o "$report,txt"
           $code=$LASTEXITCODE
           if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report | Write-Host }
           if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Totals:.* 0 failed,' -Quiet)) { throw 'L3_RECOVERY_REGRESSION_FAILED' }

@@ -80,6 +80,7 @@ class P2RealNativeProductTest final:public QObject {
 private slots:
     void nativePerformanceSeparatesAttemptsAndCacheHits();
     void nativeRecoveryContractsOnlyTowardExactAnchors();
+    void productDiverseSelectionReservesSimpleRoles();
     void nativePerformanceNeedsIndependentM16ForFirstAdmissible();
     void genuineM10CandidateRunsPostLinkedP2AndNativeAnalysis();
     void nativeAutomaticPayloadsRespectFixedTopologyAndBounds();
@@ -111,6 +112,7 @@ private slots:
     void nativeBroadbandCommonProfileAtSixRates();
     void nativeCommonAnalysisSpecUsesAllRatePairs();
     void nativeOfflineRegistryKeepsLiveManualAuthority();
+    void nativeAutomaticGainSearchMeasuresRealOwnedPcm_data();
     void nativeAutomaticGainSearchMeasuresRealOwnedPcm();
     void nativeFullPcmZeroSideIsNotAWidthFloor_data();
     void nativeFullPcmZeroSideIsNotAWidthFloor();
@@ -125,6 +127,39 @@ private slots:
     void allNativeTripleOwnersAgreeBeforeBuildingAnyFeature();
     void m16ActualSafetyRejectsExcessAndInvalidCeilings();
 };
+void P2RealNativeProductTest::productDiverseSelectionReservesSimpleRoles() {
+    namespace m=a::m09_frozen;
+    const auto make=[](std::size_t id,m::AbstractFamilyChoice f,double loss,std::uint32_t modules) {
+        m::ProxyOperands p;
+        p.exact_m05_m08_and_m10_operands_attested=true;
+        p.frozen_covered_target_loss=loss;
+        p.m10_seed_normalized_parameter_displacement=0.0;
+        p.m10_topology_complexity=0.0;
+        p.active_owned_modules=modules;
+        p.canonical_unsigned_topology_key={static_cast<std::uint8_t>(id)};
+        return m::ProductDiverseSeed{id,m::product_role_mask(f),m::make_pre_render_proxy(p)};
+    };
+    m::AbstractFamilyChoice heavy;heavy.tonal_eq_prefix=3;heavy.spectral_dynamic_eq_prefix=2;
+    heavy.stereo_side_eq_prefix=2;heavy.loudness=m::LoudnessMode::gain_with_terminal_limiter;
+    std::vector<m::ProductDiverseSeed> seeds;
+    for(std::size_t i=0;i<40U;++i)seeds.push_back(make(i,heavy,0.01+0.001*static_cast<double>(i),5));
+    m::AbstractFamilyChoice gain;gain.loudness=m::LoudnessMode::gain;
+    m::AbstractFamilyChoice eq;eq.tonal_eq_prefix=1;
+    m::AbstractFamilyChoice p2;p2.loudness=m::LoudnessMode::terminal_limiter_only;
+    seeds.push_back(make(40,gain,1.0,1));
+    seeds.push_back(make(41,eq,1.1,1));
+    seeds.push_back(make(42,p2,1.2,1));
+    seeds.push_back(make(43,{},2.0,0));
+    const auto order=m::product_diverse_seed_order(seeds);
+    QCOMPARE(order.size(),std::size_t{32});
+    QCOMPARE(order[0],std::size_t{40});
+    QCOMPARE(order[1],std::size_t{41});
+    QCOMPARE(order[2],std::size_t{42});
+    QVERIFY(std::find(order.begin(),order.end(),43U)==order.end());
+    const std::set<std::size_t> unique(order.begin(),order.end());
+    QCOMPARE(unique.size(),order.size());
+    QVERIFY(order==m::product_diverse_seed_order(seeds));
+}
 void P2RealNativeProductTest::nativeRecoveryContractsOnlyTowardExactAnchors() {
     namespace m=a::m10_frozen;
     const std::array<double,3> initial{0.75,0.25,0.4};
@@ -585,7 +620,13 @@ void P2RealNativeProductTest::nativeFullPcmZeroSideIsNotAWidthFloor() {
     (*r.value())[1000]+=1e-12;
     QVERIFY(!a::actual_full_pcm_has_exact_zero_side(pcm.value()->view()));
 }
+void P2RealNativeProductTest::nativeAutomaticGainSearchMeasuresRealOwnedPcm_data() {
+    QTest::addColumn<bool>("productV2");
+    QTest::newRow("frozen")<<false;
+    QTest::newRow("recovery-v2")<<true;
+}
 void P2RealNativeProductTest::nativeAutomaticGainSearchMeasuresRealOwnedPcm() {
+    QFETCH(bool,productV2);
     namespace m09=a::m09_frozen;
     namespace m10=a::m10_frozen;
     const auto fs=core::SampleRate::create(48000);
@@ -650,6 +691,7 @@ void P2RealNativeProductTest::nativeAutomaticGainSearchMeasuresRealOwnedPcm() {
     a::NativeAutoMatchWorkerInputs input{owners,*pair.value(),spec->prepared,"gain-real-generation",
         {0x71,0x72},"gain-real-fixed",1U,{1.0,{1.0,1.0,1.0,1.0},1U},
         {false,false,false,true},0.0,true,true,false,false,{},constraints};
+    input.product_recovery_v2=productV2;
     unsigned next=1U;
     const auto allocate=[&](){
         core::Uuid::Bytes bytes{};bytes[0]=0xd2;bytes[15]=static_cast<std::uint8_t>(next++);
@@ -705,6 +747,12 @@ void P2RealNativeProductTest::nativeAutomaticGainSearchMeasuresRealOwnedPcm() {
     std::uint32_t scored=0U;
     for(auto count:result.performance.native_cost_reasons)scored+=count;
     QCOMPARE(scored,result.performance.attempted);
+    if(productV2) {
+        QVERIFY(result.performance.product_recovery_v2);
+        QVERIFY(result.performance.attempted<=60U);
+        QVERIFY(result.performance.recovery_admitted>0U);
+        return;
+    }
 
     // The ordinary Product execution registry must now admit P2 in
     // the same real 27-slot search (no special direct-render test path).
