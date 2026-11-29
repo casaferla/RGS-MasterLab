@@ -1,12 +1,13 @@
 import QtQuick
 import QtQuick.Layouts
-// Research-only detached companion. The entire original graph stays visible.
+// Six controls fit one fixed inspector row at the Product minimum.
 Rectangle {
     id: root
     property var dynamicsViewModel: null
     readonly property bool editable: dynamicsViewModel
         && dynamicsViewModel.loaded && dynamicsViewModel.manualEditable
-    height: 112
+    readonly property int cellWidth: Math.floor((width - 14 - 5 * 5) / 6)
+    implicitHeight: 88
     radius: 5
     color: "#142B3C"
     border.color: "#27465F"
@@ -14,7 +15,7 @@ Rectangle {
     RowLayout {
         anchors.fill: parent
         anchors.margins: 7
-        spacing: 7
+        spacing: 5
         Repeater {
             model: [
                 {key:"range",label:"RANGE",unit:"dB",lo:-18,hi:18,step:0.1,log:false},
@@ -28,13 +29,16 @@ Rectangle {
                 required property var modelData
                 objectName: "dynamicEqControl_" + modelData.key
                 Layout.fillWidth: true
-                Layout.minimumWidth: 90
-                Layout.maximumWidth: 150
+                Layout.minimumWidth: root.cellWidth
+                Layout.preferredWidth: root.cellWidth
+                Layout.maximumWidth: root.cellWidth
                 enabled: root.editable
                 viewModel: root.dynamicsViewModel
                 compact: true
                 sliderCompact: true
-                compactFieldWidth: 112
+                // Reserve a gutter for the longest unit (dBFS). Keep
+                // the font and numeric precision unchanged.
+                compactFieldWidth: Math.max(56, Math.min(112, root.cellWidth - 34))
                 labelText: modelData.label
                 unitText: modelData.unit
                 fieldName: modelData.key
