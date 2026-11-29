@@ -373,9 +373,15 @@ template<class BuildTypedTrial,class ResolveOriginalTriple>
             }
             if(loudness_index&&!cancelled()&&!invalid()) {
                 const auto k=*loudness_index;
+                // Refine the strength guide before spending full renders on
+                // mixed graphs. These proposals are deduplicated later.
+                for(double f:{0.875,1.0}) {
+                    if(cancelled()||invalid()||out.total_attempted>=local_limit)break;
+                    if(const auto u=at_fraction(k,f))probe(k,*u,true);
+                }
                 const auto base=values(k);
                 const auto guide=std::invoke(build_trial,ordinals[k],inventories[k],base);
-                if(guide&&guide->coordinate_roles.size()==base.size()&&
+                if(!cancelled()&&!invalid()&&guide&&guide->coordinate_roles.size()==base.size()&&
                    guide->constraints.active_coordinates.size()==base.size()&&
                    std::count(guide->coordinate_roles.begin(),guide->coordinate_roles.end(),1U)==1) {
                     const auto j=static_cast<std::size_t>(std::find(guide->coordinate_roles.begin(),
