@@ -644,9 +644,11 @@ ApplicationWindow {
             const state = String(match.statusText)
             if (match.busy) add("automatch", "BUSY", "AutoMatch: " + state
                 + (match.elapsedTimeText ? " · " + match.elapsedTimeText : ""))
-            else if (match.canAdopt) add("automatch", "INFO", "AutoMatch: " + state)
+            else if (match.canAdopt) add("automatch", "INFO", "AutoMatch: " + state
+                + (match.elapsedTimeText ? " · " + match.elapsedTimeText : ""))
             else if (state === "APPLIED" || state === "NUMERICAL CHECK PASSED" || state === "NO CORRECTION REQUIRED")
-                add("automatch", "SUCCESS", "AutoMatch: " + state)
+                add("automatch", "SUCCESS", "AutoMatch: " + state
+                    + (match.elapsedTimeText ? " · " + match.elapsedTimeText : ""))
             else if (state === "CHECK INCOMPLETE" || state === "INPUT CHANGED")
                 add("automatch", "WARNING", "AutoMatch: " + state)
             else if (state === "SEARCH FAILED") add("automatch", "ERROR", "AutoMatch: " + state)
@@ -685,6 +687,29 @@ ApplicationWindow {
     readonly property bool autoMatchSearchFailed: autoMatchFailedSearch(root.appAutoMatchModel)
     readonly property bool autoMatchDiagnosticsAvailable: !!root.appAutoMatchModel
         && root.appAutoMatchModel.failureDiagnosticsText.length > 0
+    // Complete session history of observed notification transitions.
+    // Keep the active register separate: stale errors do not stay active.
+    property var notificationHistory: []
+    property var lastNotificationStates: ({})
+    property bool notificationHistoryMode: false
+    function recordNotificationTransitions() {
+        const next = ({})
+        const additions = []
+        for (const entry of statusMessages) {
+            // Search elapsed time is a continuously changing presentation,
+            // not a new notification every timer tick.
+            const stable = entry.kind === "BUSY" && entry.key === "automatch"
+                ? entry.message.replace(/ · [0-9:.]+$/, "") : entry.message
+            const signature = entry.kind + "|" + stable
+            next[entry.key] = signature
+            if (lastNotificationStates[entry.key] !== signature)
+                additions.push({key: entry.key, kind: entry.kind, message: entry.message,
+                    time: new Date().toLocaleTimeString()})
+        }
+        if (additions.length) notificationHistory = notificationHistory.concat(additions)
+        lastNotificationStates = next
+    }
+    onStatusMessagesChanged: recordNotificationTransitions()
     readonly property int statusMessageCount: statusMessages.length
     readonly property string statusKind: statusMessageCount ? statusMessages[0].kind : "INFO"
     // Keep the existing public ERROR severity contract for typed validation.
@@ -2138,7 +2163,7 @@ ApplicationWindow {
                     LayoutItemProxy {
                         id: standardDspEditorHostProxy
                         anchors.fill: parent
-                        visible: !root.editorDetached && !autoMatchResultsPanel.visible
+                        visible: !root.editorDetached
                         target: root.dockedEditorHost
                     }
                     // Placeholder occupies exactly the same geometry with
@@ -2146,7 +2171,7 @@ ApplicationWindow {
                     Rectangle {
                         objectName: "standardEditorDockDropZone"
                         anchors.fill: parent
-                        visible: root.editorDetached && !autoMatchResultsPanel.visible
+                        visible: root.editorDetached
                         radius: 6
                         color: "#0B1622"
                         border.width: 1
@@ -2551,11 +2576,16 @@ ApplicationWindow {
                     Rectangle {
                         id: autoMatchResultsPanel
                         objectName: "autoMatchResultsPanel"
-                        parent: root.activeDockSlot()
-                        anchors.fill: parent
-                        visible: autoMatchAmounts.resultsRequested && !root.autoMatchSearchFailed
-                            && (!root.useAdaptiveDspComposition || adaptiveContextWorkspace.matching)
-                        z: 2
+                        // Compact non-modal review card; never replaces DSP workspace.
+                        parent: Overlay.overlay
+                        x: Math.max(8, parent.width - width - 12)
+                        y: Math.max(8, parent.height - height - 30)
+                        width: Math.min(520, parent.width - 24)
+                        height: Math.min(380, parent.height - 48)
+                        visible: autoMatchAmounts.resultsRequested && !!root.appAutoMatchModel
+                            && (root.appAutoMatchModel.canAdopt || root.appAutoMatchModel.transferBusy
+                                || root.appAutoMatchModel.transferReady)
+                        z: 3
                         radius: 6
                         color: root.surface
                         border.color: root.border
@@ -2572,7 +2602,7 @@ ApplicationWindow {
                                     Layout.fillWidth: true
                                 }
                                 StudioButton {
-                                    text: "DSP editor"
+                                    text: "Close"
                                     onClicked: autoMatchAmounts.closeResults()
                                 }
                             }
@@ -2676,7 +2706,7 @@ ApplicationWindow {
                                                 wrapMode: Text.WordWrap
                                             }
                                             RowLayout {
-                                                Button {
+                                                StudioButton {
                                                     objectName: "autoMatchBeginTransfer"
                                                     text: "Prepare transfer"
                                                     visible: !root.appAutoMatchModel.transferBusy && !root.appAutoMatchModel.transferReady
@@ -2684,7 +2714,7 @@ ApplicationWindow {
                                                         && root.statusDspModule.linkedReadOnly && root.statusDspModule.editorContentKey !== "STREAMING_TRUE_PEAK_LIMITER" && !root.monitorExclusive
                                                     onClicked: root.appAutoMatchModel.beginTransfer(root.statusDspModule.instanceId)
                                                 }
-                                                Button {
+                                                StudioButton {
                                                     objectName: "autoMatchListenTransfer"
                                                     text: root.appAutoMatchModel.transferListening ? "Stop listening" : "Listen to candidate"
                                                     visible: root.appAutoMatchModel.transferReady
@@ -2693,14 +2723,14 @@ ApplicationWindow {
                                                         ? root.appAutoMatchModel.stopTransferListening()
                                                         : root.appAutoMatchModel.listenTransfer()
                                                 }
-                                                Button {
+                                                StudioButton {
                                                     objectName: "autoMatchApplyTransfer"
                                                     text: "Apply transfer"
                                                     visible: root.appAutoMatchModel.transferReady
                                                     enabled: visible && !root.appAutoMatchModel.busy && !root.monitorExclusive
                                                     onClicked: root.appAutoMatchModel.applyTransfer()
                                                 }
-                                                Button {
+                                                StudioButton {
                                                     objectName: "autoMatchDiscardTransfer"
                                                     text: "Discard"
                                                     visible: root.appAutoMatchModel.transferBusy || root.appAutoMatchModel.transferReady
@@ -2711,7 +2741,7 @@ ApplicationWindow {
                                     }
                                     RowLayout {
                                         Layout.fillWidth: true
-                                        Button {
+                                        StudioButton {
                                             objectName: "autoMatchUndoButton"
                                             ToolTip.text: "Undo the last adopted match."
                                             ToolTip.visible: autoMatchUndoButtonDwell.ready
@@ -2725,7 +2755,7 @@ ApplicationWindow {
                                                 && !root.monitorExclusive
                                             onClicked: root.appAutoMatchModel.undo()
                                         }
-                                        Button {
+                                        StudioButton {
                                             objectName: "autoMatchRedoButton"
                                             ToolTip.text: "Restore the last undone match."
                                             ToolTip.visible: autoMatchRedoButtonDwell.ready
@@ -2739,7 +2769,7 @@ ApplicationWindow {
                                                 && !root.monitorExclusive
                                             onClicked: root.appAutoMatchModel.redo()
                                         }
-                                        Button {
+                                        StudioButton {
                                             objectName: "autoMatchResumeButton"
                                             text: "Resume prior"
                                             visible: !!root.appAutoMatchModel && root.appAutoMatchModel.canResume
@@ -2754,7 +2784,7 @@ ApplicationWindow {
                                     }
                                     RowLayout {
                                         Layout.fillWidth: true
-                                        Button {
+                                        StudioButton {
                                             objectName: "autoMatchAdoptButton"
                                             ToolTip.text: "Accept the reviewed match or the indicated removal / suspension."
                                             ToolTip.visible: autoMatchAdoptButtonDwell.ready
@@ -2772,7 +2802,7 @@ ApplicationWindow {
                                                 && !root.monitorExclusive
                                             onClicked: root.appAutoMatchModel.adopt()
                                         }
-                                        Button {
+                                        StudioButton {
                                             objectName: "autoMatchCancelButton"
                                             ToolTip.text: "Cancel the search or discard the pending change and keep the current match."
                                             ToolTip.visible: autoMatchCancelButtonDwell.ready
@@ -2798,7 +2828,7 @@ ApplicationWindow {
                         id: compactDspEditorHostProxy
                         objectName: "compactBottomRight"
                         anchors.fill: parent
-                        visible: !root.editorDetached && !autoMatchResultsPanel.visible
+                        visible: !root.editorDetached
                         target: root.dockedEditorHost
                     }
                     // Placeholder occupies exactly the same geometry with
@@ -2806,7 +2836,7 @@ ApplicationWindow {
                     Rectangle {
                         objectName: "compactEditorDockDropZone"
                         anchors.fill: parent
-                        visible: root.editorDetached && !autoMatchResultsPanel.visible
+                        visible: root.editorDetached
                         radius: 6
                         color: "#0B1622"
                         border.width: 1
@@ -2903,6 +2933,24 @@ ApplicationWindow {
                     Accessible.name: "Copy AutoMatch failure diagnostics"
                 }
                 StudioButton {
+                    objectName: "autoMatchReviewAccess"
+                    text: root.appAutoMatchModel && root.appAutoMatchModel.canAdopt ? "Review match"
+                        : root.appAutoMatchModel && root.appAutoMatchModel.busy ? "Cancel match" : "Transfer"
+                    visible: !!root.appAutoMatchModel && (root.appAutoMatchModel.canAdopt
+                        || root.appAutoMatchModel.canCancel || root.appAutoMatchModel.transferBusy
+                        || root.appAutoMatchModel.transferReady)
+                    enabled: visible && !root.monitorExclusive
+                    minimumControlWidth: 82
+                    contentPadding: 4
+                    Layout.preferredHeight: 20
+                    onClicked: {
+                        if (root.appAutoMatchModel.canAdopt || root.appAutoMatchModel.transferBusy
+                            || root.appAutoMatchModel.transferReady) {
+                            autoMatchAmounts.resultsRequested = true
+                        } else if (root.appAutoMatchModel.canCancel) root.appAutoMatchModel.cancel()
+                    }
+                }
+                StudioButton {
                     objectName: "statusMessageCounter"
                     text: String(root.statusMessageCount) + (statusDetails.opened ? "  ▾" : "  ▴")
                     minimumControlWidth: 38
@@ -2914,6 +2962,19 @@ ApplicationWindow {
                     ToolTip.delay: 0
                     StudioTooltipDwell { id: counterDwell; anchors.fill: parent }
                     Accessible.name: root.statusMessageCount + " active messages"
+                }
+                StudioButton {
+                    objectName: "statusHistoryButton"
+                    text: "History"
+                    minimumControlWidth: 52
+                    contentPadding: 4
+                    Layout.preferredHeight: 20
+                    onClicked: {
+                        if (statusDetails.opened && root.notificationHistoryMode) statusDetails.close()
+                        else { root.notificationHistoryMode = true; statusDetails.open() }
+                    }
+                    ToolTip.text: "Show complete notification history for this session."
+                    Accessible.name: "Notification history"
                 }
                 Text {
                     id: statusBuildProvenanceLabel
@@ -2929,8 +2990,8 @@ ApplicationWindow {
     }
 
     function toggleStatusDetails() {
-        if (statusDetails.opened) statusDetails.close()
-        else statusDetails.open()
+        if (statusDetails.opened && !root.notificationHistoryMode) statusDetails.close()
+        else { root.notificationHistoryMode = false; statusDetails.open() }
     }
     Popup {
         id: statusDetails
@@ -2939,7 +3000,8 @@ ApplicationWindow {
         x: 0
         y: Math.max(0, parent.height - 24 - height)
         width: Math.min(parent.width, 820)
-        height: Math.min(parent.height - 24, 260, Math.max(64, 36 + root.statusMessageCount * 48))
+        height: Math.min(parent.height - 24, root.notificationHistoryMode ? 390 : 260,
+            Math.max(88, 48 + (root.notificationHistoryMode ? root.notificationHistory.length : root.statusMessageCount) * 48))
         padding: 8
         modal: false
         focus: true
@@ -2950,11 +3012,18 @@ ApplicationWindow {
             RowLayout {
                 Layout.fillWidth: true
                 Text {
-                    text: "ACTIVE STATUS MESSAGES (" + root.statusMessageCount + ")"
+                    text: root.notificationHistoryMode
+                        ? "NOTIFICATION HISTORY (" + root.notificationHistory.length + ")"
+                        : "ACTIVE STATUS MESSAGES (" + root.statusMessageCount + ")"
                     color: root.textSecondary
                     font.pixelSize: 11
                     font.bold: true
                     Layout.fillWidth: true
+                }
+                StudioButton {
+                    text: root.notificationHistoryMode ? "Active" : "History"
+                    minimumControlWidth: 52
+                    onClicked: root.notificationHistoryMode = !root.notificationHistoryMode
                 }
                 StudioButton {
                     text: "Close"
@@ -2963,8 +3032,8 @@ ApplicationWindow {
                 }
             }
             Label {
-                visible: root.statusMessageCount === 0
-                text: "No active messages."
+                visible: root.notificationHistoryMode ? root.notificationHistory.length === 0 : root.statusMessageCount === 0
+                text: root.notificationHistoryMode ? "No recorded notifications." : "No active messages."
                 color: root.textPrimary
             }
             ListView {
@@ -2972,7 +3041,7 @@ ApplicationWindow {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 clip: true
-                model: root.statusMessages
+                model: root.notificationHistoryMode ? root.notificationHistory.slice().reverse() : root.statusMessages
                 spacing: 2
                 ScrollBar.vertical: ScrollBar {}
                 delegate: Rectangle {
@@ -2993,7 +3062,7 @@ ApplicationWindow {
                         }
                         Text {
                             id: detailText
-                            text: modelData.message
+                            text: (modelData.time ? modelData.time + "  ·  " : "") + modelData.message
                             color: root.textPrimary
                             font.pixelSize: 11
                             wrapMode: Text.Wrap
