@@ -7,6 +7,8 @@ Rectangle {
     objectName: "dspEditorHost"
 
     property var adapterModel: null
+    property var dynamicBandSelection: ({})
+    property var dynamicPendingAppend: ({})
     // Main installs one Product-backed native preset controller. A
     // standalone QML preview has no file mutation affordance.
     property var presetController: typeof dspPresetController !== "undefined"
@@ -895,6 +897,7 @@ Rectangle {
                     LinkedDynamicEqViewModel {
                         id: linkedDynamicModel
                         module: root.activeModule
+                        selectionOwner: root
                     }
                     viewModel: linkedDynamicModel
                     dynamicsControls: linkedDynamicModel

@@ -28,7 +28,34 @@ QtObject {
         })
     }
     readonly property int bandCount: bandSummaries.length
-    property int selectedIndex: 0
+    property var selectionOwner: null
+    property string localSelectionId: ""
+    readonly property string instanceKey: parameters.instanceId || ""
+    readonly property string requestedBandId: selectionOwner
+        ? (selectionOwner.dynamicBandSelection[instanceKey] || "") : localSelectionId
+    readonly property int selectedIndex: {
+        const found = committedBands.findIndex(b => b.bandId === requestedBandId)
+        return found >= 0 ? found : 0
+    }
+    function rememberBand(id) {
+        if (!id || !instanceKey) return
+        if (selectionOwner) {
+            const next = Object.assign({}, selectionOwner.dynamicBandSelection)
+            next[instanceKey] = id
+            selectionOwner.dynamicBandSelection = next
+        } else localSelectionId = id
+    }
+    function finishPendingAppend() {
+        if (!selectionOwner || !instanceKey) return
+        const prior = selectionOwner.dynamicPendingAppend[instanceKey]
+        if (!prior) return
+        const added = committedBands.find(b => !prior.includes(b.bandId))
+        if (!added) return
+        rememberBand(added.bandId)
+        const next = Object.assign({}, selectionOwner.dynamicPendingAppend)
+        delete next[instanceKey]
+        selectionOwner.dynamicPendingAppend = next
+    }
     readonly property var band: bandCount > 0
         ? bandSummaries[Math.min(selectedIndex, bandCount-1)] : ({})
     readonly property bool loaded: bandCount > 0
@@ -94,13 +121,13 @@ QtObject {
     }
     signal changed()
     onSelectedBandResponsePointsChanged: changed()
-    onBandSummariesChanged: {
-        if (selectedIndex >= bandCount) selectedIndex=0
-        changed()
-    }
+    onBandSummariesChanged: changed()
+    onCommittedBandsChanged: finishPendingAppend()
+    onSelectionOwnerChanged: finishPendingAppend()
+    Component.onCompleted: finishPendingAppend()
     onModuleChanged: {
         clearLocalDraft()
-        selectedIndex=0
+        finishPendingAppend()
     }
     onManualEditableChanged: if (!manualEditable) clearLocalDraft()
     function clearLocalDraft() {
@@ -125,7 +152,7 @@ QtObject {
         if (index < 0 || index >= bandCount || index === selectedIndex) return
         if (manualEditable && draftField.length && !commitDraft()) return
         graphDraft=null
-        selectedIndex=index
+        rememberBand(committedBands[index].bandId)
     }
     function setDraftFieldText(field, text) {
         if (!manualEditable || !loaded) return
@@ -154,7 +181,23 @@ QtObject {
     function setRouting(value) { if (manualEditable && commitDraft()) module.editBandRouting(selectedBandId,value) }
     function resetToFlat() { if (manualEditable) { cancelDraft(); module.resetToDefault() } }
     function addBand() {
-        if (addAvailable && commitDraft() && module.appendBand()) selectedIndex=bandCount-1
+        if (!addAvailable || !commitDraft()) return
+        const prior = committedBands.map(b => b.bandId)
+        const key = instanceKey
+        if (selectionOwner) {
+            const pending = Object.assign({}, selectionOwner.dynamicPendingAppend)
+            pending[key] = prior
+            selectionOwner.dynamicPendingAppend = pending
+        }
+        if (module.appendBand()) {
+            const added = committedBands.find(b => !prior.includes(b.bandId))
+            if (added) rememberBand(added.bandId)
+            finishPendingAppend()
+        } else if (selectionOwner) {
+            const pending = Object.assign({}, selectionOwner.dynamicPendingAppend)
+            delete pending[key]
+            selectionOwner.dynamicPendingAppend = pending
+        }
     }
     function removeSelectedBand() {
         if (removeAvailable && commitDraft()) module.deleteBand(selectedBandId)
