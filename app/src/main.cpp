@@ -1622,8 +1622,11 @@ int main(int argc, char* argv[])
                 if(!item||!item->isVisible())return false;
                 const auto top=item->mapToScene(QPointF(0,0));
                 const auto bottom=item->mapToScene(QPointF(item->width(),item->height()));
-                return top.x()>=-1&&top.y()>=-1&&bottom.x()<=window->width()+1
-                    &&bottom.y()<=window->height()+1;
+                const auto editorTop=editor->mapToScene(QPointF(0,0));
+                const auto editorBottom=editor->mapToScene(QPointF(editor->width(),editor->height()));
+                return top.x()>=editorTop.x()-1&&top.y()>=editorTop.y()-1
+                    &&bottom.x()<=editorBottom.x()+1&&bottom.y()<=editorBottom.y()+1
+                    &&bottom.x()<=window->width()+1&&bottom.y()<=window->height()+1;
             };
             if(ok) {
                 ok=inside(QStringLiteral("parametricEqGraph"))
