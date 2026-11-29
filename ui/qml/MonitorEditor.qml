@@ -448,6 +448,12 @@ Item {
                 TextField {
                     id: seekFrame
                     objectName: "monitorSeekMasterFrame"
+                    selectByMouse: true
+                    activeFocusOnTab: true
+                    function selectAcquiredValue() {
+                        if (activeFocus && enabled && !readOnly) selectAll()
+                    }
+                    onActiveFocusChanged: if (activeFocus) Qt.callLater(selectAcquiredValue)
                     ToolTip.text: "Enter a non-negative Master frame number."
                     ToolTip.visible: monitorSeekMasterFrameDwell.ready
                     ToolTip.delay: 0

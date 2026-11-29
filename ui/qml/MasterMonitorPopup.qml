@@ -146,6 +146,12 @@ Popup {
             TextField {
                 id: seekFrame
                 objectName: "monitorSeekMasterFrame"
+                selectByMouse: true
+                activeFocusOnTab: true
+                function selectAcquiredValue() {
+                    if (activeFocus && enabled && !readOnly) selectAll()
+                }
+                onActiveFocusChanged: if (activeFocus) Qt.callLater(selectAcquiredValue)
                 function commitSeek() {
                     const raw = text.trim()
                     const n = Number(raw)
@@ -180,6 +186,12 @@ Popup {
             TextField {
                 id: loopStart
                 objectName: "monitorLoopStartFrame"
+                selectByMouse: true
+                activeFocusOnTab: true
+                function selectAcquiredValue() {
+                    if (activeFocus && enabled && !readOnly) selectAll()
+                }
+                onActiveFocusChanged: if (activeFocus) Qt.callLater(selectAcquiredValue)
                 Keys.onReturnPressed: function(event) {
                     if (loopEnd.commitLoop()) root.contentItem.forceActiveFocus(Qt.OtherFocusReason)
                     event.accepted = true
@@ -195,6 +207,12 @@ Popup {
             TextField {
                 id: loopEnd
                 objectName: "monitorLoopEndFrame"
+                selectByMouse: true
+                activeFocusOnTab: true
+                function selectAcquiredValue() {
+                    if (activeFocus && enabled && !readOnly) selectAll()
+                }
+                onActiveFocusChanged: if (activeFocus) Qt.callLater(selectAcquiredValue)
                 function commitLoop() {
                     const a = Number(loopStart.text.trim())
                     const b = Number(text.trim())

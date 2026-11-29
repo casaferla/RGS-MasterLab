@@ -89,7 +89,10 @@ Item {
         }
         Accessible.name: root.endpointName + " " + segmentName
         Accessible.description: segmentName === "fraction" ? "Decimal fraction, one through nine digits" : segmentName === "hours" ? "Hours, decimal digits with no clock limit" : segmentName + ", decimal value zero through fifty-nine"
-        onActiveFocusChanged: if (activeFocus) Qt.callLater(selectAll)
+        function selectAcquiredValue() {
+            if (activeFocus && enabled && !readOnly) selectAll()
+        }
+        onActiveFocusChanged: if (activeFocus) Qt.callLater(selectAcquiredValue)
         onEditingFinished: if (!root.committingByEnter) root.commitCandidate()
         Keys.onReturnPressed: function(event) {
             root.commitAndExit()
