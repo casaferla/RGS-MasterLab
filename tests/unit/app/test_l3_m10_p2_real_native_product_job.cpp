@@ -81,6 +81,7 @@ private slots:
     void nativePerformanceSeparatesAttemptsAndCacheHits();
     void nativeRecoveryContractsOnlyTowardExactAnchors();
     void qualityOrderReservesMultidomainAndSingleDomainSeeds();
+    void qualityOrderExploresDifferentDspFamiliesWithinSameDomain();
     void mixedQualityPreservesGainAndOwnedLimiterStrength();
     void domainStrengthPreservesAllOtherMeasuredCoordinates();
     void productDiverseSelectionReservesSimpleRoles();
@@ -179,6 +180,23 @@ void P2RealNativeProductTest::qualityOrderReservesMultidomainAndSingleDomainSeed
     const std::vector<m::ProductQualitySeed> loudness{{0,1U},{1,8U},{2,8U,true}};
     const std::vector<std::size_t> preferred{2};
     QVERIFY(m::product_quality_seed_order(loudness,9U,0U,1U)==preferred);
+}
+void P2RealNativeProductTest::qualityOrderExploresDifferentDspFamiliesWithinSameDomain() {
+    namespace m=a::m10_frozen;
+    // Two same-domain alternatives are genuinely different processors.
+    // Gain+P2 remains the loudness anchor; a compressor and a transient
+    // shaper are not aliases of spectral dynamics.
+    const std::vector<m::ProductQualitySeed> seeds{
+        {0,1U,false,1U},{1,15U,true,1U|2U|16U|64U|128U},
+        {2,7U,false,1U|2U|16U},{3,3U,false,1U|2U},
+        {4,8U,true,64U|128U},{5,2U,false,4U},{6,2U,false,8U},
+        {7,4U,false,32U},{8,15U,true,1U|4U|32U|64U|128U}};
+    const auto order=m::product_quality_seed_order(seeds,15U,0U,7U);
+    const std::vector<std::size_t> expected{1,2,3,4,8,6};
+    QVERIFY(order==expected);
+    const auto reduced=m::product_quality_seed_order(seeds,3U,0U,5U);
+    QVERIFY(std::find(reduced.begin(),reduced.end(),6U)!=reduced.end());
+    QVERIFY(std::find(reduced.begin(),reduced.end(),7U)==reduced.end());
 }
 void P2RealNativeProductTest::mixedQualityPreservesGainAndOwnedLimiterStrength() {
     namespace m=a::m10_frozen;

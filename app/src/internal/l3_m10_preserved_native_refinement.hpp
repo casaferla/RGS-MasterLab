@@ -123,6 +123,7 @@ struct ProductQualitySeed final {
     std::size_t index{};
     unsigned domains{};
     bool gain_and_p2{};
+    unsigned modules{}; // exact typed role mask, separate from domain mask
 };
 [[nodiscard]] inline unsigned product_quality_domain_mask(const PreservedNativeGraph& graph)
 {
@@ -142,6 +143,24 @@ struct ProductQualitySeed final {
     }
     return mask;
 }
+// Actual typed capability, with separate compressor/transient/dynamic
+// and SIDE EQ/imager bits. Presence is NOT proof of useful action.
+[[nodiscard]] inline unsigned product_quality_module_mask(const PreservedNativeGraph& graph)
+{
+    unsigned mask=0;
+    for(const auto& b:graph.bindings) {
+        if(const auto* eq=std::get_if<dsp::ParametricEqParameters>(&b.parameters)) {
+            for(const auto& band:eq->bands())if(band.enabled())
+                mask|=band.routing()==dsp::EqRouting::SIDE?16U:1U;
+        } else if(std::holds_alternative<dsp::DynamicEqParameters>(b.parameters))mask|=2U;
+        else if(std::holds_alternative<dsp::CompressorParameters>(b.parameters))mask|=4U;
+        else if(std::holds_alternative<dsp::TransientShaperParameters>(b.parameters))mask|=8U;
+        else if(std::holds_alternative<dsp::StereoMsParameters>(b.parameters))mask|=32U;
+        else if(std::holds_alternative<dsp::GainParameters>(b.parameters))mask|=64U;
+        else if(std::holds_alternative<dsp::StreamingTruePeakLimiterParameters>(b.parameters))mask|=128U;
+    }
+    return mask;
+}
 // Reserve broad legal combinations and individual-domain anchors, then
 // fill with distinct domain masks. Stable seed order resolves all ties.
 [[nodiscard]] inline std::vector<std::size_t> product_quality_seed_order(
@@ -150,12 +169,14 @@ struct ProductQualitySeed final {
 {
     std::vector<std::size_t> out;
     std::vector<unsigned> used_masks;
-    const auto add=[&](const ProductQualitySeed& s) {
+    unsigned represented=0;
+    for(const auto& s:seeds)if(s.index==incumbent)represented|=s.modules;
+    const auto add=[&](const ProductQualitySeed& s,bool novel_module=false) {
         const unsigned m=s.domains&requested;
         if(out.size()>=limit||!m||s.index==incumbent||
            std::find(out.begin(),out.end(),s.index)!=out.end()||
-           std::find(used_masks.begin(),used_masks.end(),m)!=used_masks.end())return;
-        out.push_back(s.index);used_masks.push_back(m);
+           (!novel_module&&std::find(used_masks.begin(),used_masks.end(),m)!=used_masks.end()))return;
+        out.push_back(s.index);used_masks.push_back(m);represented|=s.modules;
     };
     for(int width=4;width>=2;--width) {
         for(const auto& s:seeds)if(std::popcount(s.domains&requested)==width) {
@@ -168,6 +189,20 @@ struct ProductQualitySeed final {
     if(requested&8U)for(const auto& s:seeds)if(s.gain_and_p2&&(s.domains&requested)==8U) {
         const auto before=out.size();add(s);
         if(out.size()!=before)break;
+    }
+    // Reserve scarce evaluation slots for actual unrepresented artistic
+    // module families, even if their domain is already represented.
+    // Prefer a broad combination containing the module, while preserving
+    // a real loudness anchor. No new legality or availability authority.
+    for(const auto [module,domain]:std::array<std::pair<unsigned,unsigned>,3>{{{4U,2U},{8U,2U},{32U,4U}}}) {
+        if(!(requested&domain)||(represented&module)||out.size()>=limit)continue;
+        const ProductQualitySeed* best=nullptr;
+        for(const auto& s:seeds) {
+            if(!(s.modules&module)||!(s.domains&requested)||s.index==incumbent||
+               std::find(out.begin(),out.end(),s.index)!=out.end())continue;
+            if(!best||std::popcount(s.domains&requested)>std::popcount(best->domains&requested))best=&s;
+        }
+        if(best)add(*best,true);
     }
     for(unsigned bit:{8U,2U,4U,1U}) {
         if(!(requested&bit))continue;
@@ -375,7 +410,8 @@ template<class BuildTypedTrial,class ResolveOriginalTriple>
                         gain|=std::holds_alternative<dsp::GainParameters>(b.parameters);
                         p2|=std::holds_alternative<dsp::StreamingTruePeakLimiterParameters>(b.parameters);
                     }
-                    seeds.push_back({i,product_quality_domain_mask(trial->graph),gain&&p2});
+                    seeds.push_back({i,product_quality_domain_mask(trial->graph),gain&&p2,
+                        product_quality_module_mask(trial->graph)});
                 }
             }
             const auto alternatives=product_quality_seed_order(seeds,requested,incumbent_index,6U);
@@ -419,9 +455,15 @@ template<class BuildTypedTrial,class ResolveOriginalTriple>
                     if(delta!=0.0&&std::isfinite(measured)) {
                         const auto fraction=std::clamp((measured-a)/delta,0.0,1.0);
                         std::size_t explored=0;
+                        // Mixed search: first broad legal graph, then a
+                        // graph with a different actual module inventory.
+                        // Avoid spending the second slot on another EQ
+                        // prefix of the same module combination.
+                        std::vector<unsigned> mixed_module_masks;
                         for(const auto& s:seeds) {
                             if(explored>=2U||cancelled()||invalid()||out.total_attempted>=local_limit)break;
-                            if(!s.gain_and_p2||std::popcount(s.domains&requested)<2)continue;
+                            if(!s.gain_and_p2||std::popcount(s.domains&requested)<2||
+                               std::find(mixed_module_masks.begin(),mixed_module_masks.end(),s.modules)!=mixed_module_masks.end())continue;
                             const auto seed=values(s.index);
                             const auto trial=std::invoke(build_trial,ordinals[s.index],inventories[s.index],seed);
                             if(!trial||trial->coordinate_roles.size()!=seed.size()||
@@ -431,7 +473,7 @@ template<class BuildTypedTrial,class ResolveOriginalTriple>
                                 trial->coordinate_roles.end(),1U)-trial->coordinate_roles.begin());
                             if(seed[g]!=base[j]||trial->constraints.active_coordinates[g].immutable_reference_u!=a)
                                 continue;
-                            ++explored;
+                            ++explored;mixed_module_masks.push_back(s.modules);
                             for(double artistic:{0.125,0.25,0.375}) {
                                 if(cancelled()||invalid()||out.total_attempted>=local_limit)break;
                                 if(const auto u=mixed_quality_seed(seed,trial->constraints.active_coordinates,
