@@ -47,8 +47,8 @@ ApplicationWindow {
     // already complete and readable. Larger windows expand elastic content
     // continuously; width/height thresholds must not switch control density.
     readonly property bool useAdaptiveDspComposition: true
-    readonly property int sourceTransportPanelHeight: 142
-    readonly property int transportStripHeight: 46
+    readonly property int sourceTransportPanelHeight: 168
+    readonly property int transportStripHeight: 72
     readonly property int auditionRegionStripHeight: 44
     readonly property int upperStripHorizontalPadding: 12
     readonly property int auditionRegionVerticalPadding: 2
@@ -1517,7 +1517,7 @@ ApplicationWindow {
                 TransportButton {
                     id: playPauseButton
                     objectName: "playPauseButton"
-                    compact: true
+                    compact: false
                     primary: true
                     iconKind: (root.monitorExclusive
                         ? root.masterTransportPlaying : playbackTransport.isPlaying)
@@ -1536,7 +1536,7 @@ ApplicationWindow {
                 TransportButton {
                     id: stopButton
                     objectName: "stopButton"
-                    compact: true
+                    compact: false
                     iconKind: "stop"
                     enabled: root.monitorExclusive
                         ? !!root.appTerminalMonitorViewModel

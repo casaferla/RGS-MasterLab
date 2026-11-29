@@ -4704,12 +4704,12 @@ void SourceMetadataPanelSmokeTest::emptyReadyErrorAndWindowLifecycle()
     QCOMPARE(zoomIn->property("width").toInt(), 32);
     QCOMPARE(fitSource->property("width").toInt(), 32);
     QCOMPARE(continuousZoom->property("width").toInt(), 160);
-    QCOMPARE(stop->property("width").toInt(), 28);
-    QCOMPARE(stop->property("height").toInt(), 28);
-    QCOMPARE(playPause->property("width").toInt(), 36);
-    QCOMPARE(playPause->property("height").toInt(), 36);
+    QCOMPARE(stop->property("width").toInt(), 44);
+    QCOMPARE(stop->property("height").toInt(), 44);
+    QCOMPARE(playPause->property("width").toInt(), 56);
+    QCOMPARE(playPause->property("height").toInt(), 56);
     const int focusEnvelope = playPause->property("width").toInt() + playPause->property("focusHaloExtra").toInt();
-    QVERIFY2(focusEnvelope <= 46, "Play/Pause complete external focus envelope must fit compact strip");
+    QVERIFY2(focusEnvelope <= 68, "Play/Pause complete external focus envelope must fit transport strip");
     QCOMPARE(transportTimeModule->property("width").toInt(), 246);
     QCOMPARE(transportTimeModule->property("height").toInt(), 38);
     QVERIFY(fitRegion && loopRegion && clearRegion);
@@ -5928,8 +5928,8 @@ void SourceMetadataPanelSmokeTest::emptyReadyErrorAndWindowLifecycle()
     // There is no width/height density breakpoint: the upper strips keep stable
     // geometry and padding while waveform/editor surfaces absorb extra space.
     const auto verifyUpperPadding = [](const LayoutEvalMetrics& metrics) {
-        QCOMPARE(metrics.sourceHeight, 142.0);
-        QCOMPARE(metrics.controlHeight, 46.0);
+        QCOMPARE(metrics.sourceHeight, 168.0);
+        QCOMPARE(metrics.controlHeight, 72.0);
         QCOMPARE(metrics.regionHeight, 44.0);
         QCOMPARE(metrics.controlContentLeft, 12.0);
         QCOMPARE(metrics.controlContentRight, 12.0);
