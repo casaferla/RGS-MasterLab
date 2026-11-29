@@ -17,6 +17,7 @@ private slots:
     void noAggregateCompensationAndNegativeDirection();
     void missingAndNonfiniteFailsClosed();
     void extraAllowancePreservesOriginalMaskBranch();
+    void boundedArtisticMarginAndIndependentHardCap();
 };
 void M11ProtectionTest::protectedAlreadyCloseRemainsWithinDeadband() {
     const std::vector<m11::ProtectedComponent> pass{c(0,0.2,0.3,0.65,0.5)};
@@ -73,6 +74,21 @@ void M11ProtectionTest::extraAllowancePreservesOriginalMaskBranch() {
     k[0].extra_perceptual_slack=std::numeric_limits<double>::quiet_NaN();
     QCOMPARE(m11::verify_frozen_protected_no_regression(k,true,true).reason,
         m11::NoRegressionReason::invalid_numeric);
+}
+void M11ProtectionTest::boundedArtisticMarginAndIndependentHardCap() {
+    auto v=c(0,0.2,0.3,1.1,0.5);
+    v.extra_perceptual_slack=0.25;
+    v.artistic_soft_margin=0.5;
+    const auto excess=m11::protected_v1_excess(v);
+    QVERIFY(excess&&std::abs(*excess-0.15)<1e-12);
+    std::vector<m11::ProtectedComponent> k{v};
+    QVERIFY(m11::verify_frozen_protected_no_regression(k,true,true).is_admissible());
+    k[0].candidate_z=1.46;
+    QVERIFY(!m11::verify_frozen_protected_no_regression(k,true,true).is_admissible());
+    k[0]=v;k[0].artistic_soft_margin=std::numeric_limits<double>::quiet_NaN();
+    QCOMPARE(m11::verify_frozen_protected_no_regression(k,true,true).reason,
+             m11::NoRegressionReason::invalid_numeric);
+    QVERIFY(!m11::verify_frozen_protected_no_regression(k,true,false).is_admissible());
 }
 void M11ProtectionTest::missingAndNonfiniteFailsClosed() {
     const std::vector<m11::ProtectedComponent> valid{c(0,10,9,9,0.1)};

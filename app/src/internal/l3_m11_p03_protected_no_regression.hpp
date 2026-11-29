@@ -1,7 +1,8 @@
 #pragma once
 // L3-M11 P03: exact protected population with separately bound perceptual
 // allowance. Original deadband still defines the protected mask and branch.
-// No stale/partial-K shortcut or aggregate compensation.
+// A separate bounded artistic margin is scored, never a physical safety waiver.
+// No stale/partial-K shortcut or unlimited aggregate compensation.
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -24,6 +25,7 @@ struct ProtectedComponent final {
     double candidate_z{};
     double frozen_deadband{};
     double extra_perceptual_slack{}; // native policy, independent of mask
+    double artistic_soft_margin{}; // extra bounded region; zero retains V1
     friend bool operator==(const ProtectedComponent&,
                            const ProtectedComponent&)=default;
 };
@@ -43,6 +45,27 @@ struct NoRegressionResult final {
     [[nodiscard]] constexpr bool authorizes_product_publication()
         const noexcept {return false;}
 };
+// Excess over the original V1 interval. Both hard cap and artistic
+// penalty use the identical interval geometry; nonfinite is invalid.
+[[nodiscard]] inline std::optional<double> protected_v1_excess(
+    const ProtectedComponent& c) noexcept
+{
+    const double progress=c.gold_z-c.prepared_z;
+    const double distance=c.candidate_z-c.gold_z;
+    const double allowance=c.frozen_deadband+c.extra_perceptual_slack;
+    if(!std::isfinite(progress)||!std::isfinite(distance)||
+       !std::isfinite(allowance)||allowance<0.0)return {};
+    if(std::abs(progress)<=c.frozen_deadband)
+        return std::max(0.0,std::abs(distance)-allowance);
+    const double sign=progress>0.0?1.0:-1.0;
+    const double fixed_distance=c.fixed_z-c.gold_z;
+    const double floor=std::min(sign*c.fixed_z,sign*c.gold_z)-allowance;
+    const double remaining=std::abs(fixed_distance)+allowance;
+    if(!std::isfinite(fixed_distance)||!std::isfinite(floor)||!std::isfinite(remaining))return {};
+    const double excess=std::max({0.0,floor-sign*c.candidate_z,std::abs(distance)-remaining});
+    if(!std::isfinite(excess))return {};
+    return excess;
+}
 [[nodiscard]] inline NoRegressionResult
 verify_frozen_protected_no_regression(
     std::span<const ProtectedComponent> canonical_k,
@@ -65,7 +88,8 @@ verify_frozen_protected_no_regression(
            !std::isfinite(c.candidate_z)||
            !std::isfinite(c.frozen_deadband)||
            c.frozen_deadband<0.0||!std::isfinite(c.extra_perceptual_slack)||
-           c.extra_perceptual_slack<0.0)
+           c.extra_perceptual_slack<0.0||!std::isfinite(c.artistic_soft_margin)||
+           c.artistic_soft_margin<0.0)
             return {NoRegressionReason::invalid_numeric,i,
                     result.protected_count};
         if(!c.protected_by_m11_mask)continue;
@@ -96,9 +120,12 @@ verify_frozen_protected_no_regression(
             pass=sign*c.candidate_z>=directional_floor &&
                  std::abs(distance_gold)<=remaining;
         }
-        if(!pass)
-            return {NoRegressionReason::protected_component_regressed,i,
-                    result.protected_count};
+        if(!pass) {
+            const auto excess=protected_v1_excess(c);
+            if(!excess)return {NoRegressionReason::invalid_numeric,i,result.protected_count};
+            if(c.artistic_soft_margin<=0.0||*excess>c.artistic_soft_margin)
+                return {NoRegressionReason::protected_component_regressed,i,result.protected_count};
+        }
     }
     result.reason=NoRegressionReason::pass;
     return result;

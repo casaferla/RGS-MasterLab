@@ -170,6 +170,7 @@ score_exact_candidate_population(const AuthoritativeCostInput& input)
     }
     std::vector<m11_frozen::ProtectedComponent> required_k;
     std::vector<std::string> required_labels;
+    std::array<double,4> artistic_penalty_by_domain{};
     std::size_t expected_k_size=0U;
     for(const auto& slot:input.exact_pair_slots)
         expected_k_size+=slot.configured.size();
@@ -203,6 +204,14 @@ score_exact_candidate_population(const AuthoritativeCostInput& input)
                 return {{},{},
                     AuthoritativeCostReason::
                         missing_actual_candidate_or_protection,"K slot mismatch: "+slot.binding_id};
+            if(guard.protected_by_m11_mask&&guard.artistic_soft_margin>0.0) {
+                const auto excess=m11_frozen::protected_v1_excess(guard);
+                if(!excess)return {{},{},AuthoritativeCostReason::missing_actual_candidate_or_protection,"invalid artistic margin evidence"};
+                const double ratio=std::min(1.0,*excess/guard.artistic_soft_margin);
+                // Worst normalized excursion per domain: no dilution by
+                // hundreds of unaffected spectral components.
+                artistic_penalty_by_domain[d]=std::max(artistic_penalty_by_domain[d],ratio*ratio);
+            }
             required_k.push_back(guard);
             required_labels.push_back(slot.binding_id+"["+std::to_string(slot_component)+"] selector="+feature.candidate_native.selector);
         }
@@ -235,7 +244,7 @@ score_exact_candidate_population(const AuthoritativeCostInput& input)
                     const auto& c=required_k[k];
                     return required_labels[k]+" P="+std::to_string(c.prepared_z)+" G="+std::to_string(c.gold_z)+
                         " F="+std::to_string(c.fixed_z)+" C="+std::to_string(c.candidate_z)+
-                        " d="+std::to_string(c.frozen_deadband)+" extra="+std::to_string(c.extra_perceptual_slack)+" excess="+std::to_string(excess(c));
+                        " d="+std::to_string(c.frozen_deadband)+" extra="+std::to_string(c.extra_perceptual_slack)+" soft="+std::to_string(c.artistic_soft_margin)+" excess="+std::to_string(excess(c));
                 };
                 detail+="; "+describe(i);
                 // Diagnostics only: preserve every other protected violation
@@ -272,6 +281,10 @@ score_exact_candidate_population(const AuthoritativeCostInput& input)
     if(!key)
         return {{},measured,
             AuthoritativeCostReason::invalid_reference_or_complexity};
+    // Add nonnegative artistic compromise cost to J, not Jtarget or
+    // Achieved. Existing nonnegative lower bound remains conservative.
+    for(double domain:artistic_penalty_by_domain)key->total_j+=0.25*domain;
+    if(!valid_key(*key))return {{},measured,AuthoritativeCostReason::invalid_reference_or_complexity};
     key->native_prediction=std::make_shared<const NativePredictionSnapshot>(
         NativePredictionSnapshot{input.exact_pair_slots,std::move(bound_k),
                                  input.m08_reporting_requested_domains,

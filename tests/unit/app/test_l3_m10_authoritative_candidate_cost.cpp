@@ -59,6 +59,7 @@ class M10AuthoritativeCostTest final:public QObject {
 private slots:
     void full27SlotExactTargetAndNonzeroComplexity();
     void robustTailRewardsProgressInEveryDomain();
+    void boundedArtisticRegressionAddsRankingPenalty();
     void missingSourceOrFixedCannotBeReplacedWithM21();
     void candidateRequiredDropoutRejectsInsteadOfRenormalizing();
     void noCorrectionNeedsIndependentFixedProofNotNoneTop8();
@@ -172,6 +173,22 @@ void M10AuthoritativeCostTest::robustTailRewardsProgressInEveryDomain() {
     populations[3].configured.front().candidate_z=std::numeric_limits<double>::max();
     QCOMPARE(m10::compute_frozen_target_cost(populations).status,
              m10::TargetCostStatus::nonfinite_component);
+}
+void M10AuthoritativeCostTest::boundedArtisticRegressionAddsRankingPenalty() {
+    auto x=source();
+    auto& g=x.protected_full_k.front();
+    g.artistic_soft_margin=0.5;
+    g.candidate_z=11.25;
+    x.exact_pair_slots.front().configured.front().current_candidate_z=g.candidate_z;
+    const auto soft=m10::score_exact_candidate_population(x);
+    QVERIFY(soft.measured&&soft.target_evidence&&soft.target_evidence->j_target);
+    // V1 directional floor excess=.25, half of margin. Ranking penalty
+    // 0.25 * 0.5^2; original target and complexity remain separate.
+    QVERIFY(std::abs(soft.measured->total_j-*soft.target_evidence->j_target-0.0025-0.0625)<1e-12);
+    g.candidate_z=11.51;
+    x.exact_pair_slots.front().configured.front().current_candidate_z=g.candidate_z;
+    QCOMPARE(m10::score_exact_candidate_population(x).reason,
+             m10::AuthoritativeCostReason::missing_actual_candidate_or_protection);
 }
 void M10AuthoritativeCostTest::full27SlotExactTargetAndNonzeroComplexity() {
     const auto r=m10::score_exact_candidate_population(source());
