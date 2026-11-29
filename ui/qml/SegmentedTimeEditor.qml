@@ -21,7 +21,8 @@ Item {
     signal nudgeForwardRequested()
 
     implicitWidth: fields.implicitWidth
-    implicitHeight: 36
+    property bool compact: false
+    implicitHeight: compact ? 27 : 36
 
     property bool committingByEnter: false
     function commitAndExit() {
@@ -54,7 +55,11 @@ Item {
         width: segmentName === "fraction" ? 96
              : segmentName === "hours" ? Math.max(44, 44 + Math.max(0, text.length - 2) * 8)
              : 44
-        height: 28
+        height: root.compact ? 25 : 28
+        topPadding: root.compact ? 1 : 6
+        bottomPadding: root.compact ? 1 : 6
+        leftPadding: root.compact ? 3 : 6
+        rightPadding: root.compact ? 3 : 6
         color: enabled ? "#E6EAF0" : "#6E7E8D"
         selectedTextColor: "#07131B"
         selectionColor: "#00C8FF"

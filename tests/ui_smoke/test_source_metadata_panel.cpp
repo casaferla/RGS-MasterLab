@@ -4704,15 +4704,31 @@ void SourceMetadataPanelSmokeTest::emptyReadyErrorAndWindowLifecycle()
     QCOMPARE(zoomIn->property("width").toInt(), 32);
     QCOMPARE(fitSource->property("width").toInt(), 32);
     QCOMPARE(continuousZoom->property("width").toInt(), 160);
-    QCOMPARE(stop->property("width").toInt(), 44);
-    QCOMPARE(stop->property("height").toInt(), 44);
-    QCOMPARE(playPause->property("width").toInt(), 56);
-    QCOMPARE(playPause->property("height").toInt(), 56);
+    QCOMPARE(stop->property("width").toInt(), 28);
+    QCOMPARE(stop->property("height").toInt(), 28);
+    QCOMPARE(playPause->property("width").toInt(), 36);
+    QCOMPARE(playPause->property("height").toInt(), 36);
     const int focusEnvelope = playPause->property("width").toInt() + playPause->property("focusHaloExtra").toInt();
-    QVERIFY2(focusEnvelope <= 68, "Play/Pause complete external focus envelope must be <= 68 logical px");
+    QVERIFY2(focusEnvelope <= 46, "Play/Pause complete external focus envelope must fit compact strip");
     QCOMPARE(transportTimeModule->property("width").toInt(), 246);
-    QCOMPARE(transportTimeModule->property("height").toInt(), 56);
+    QCOMPARE(transportTimeModule->property("height").toInt(), 38);
     QVERIFY(fitRegion && loopRegion && clearRegion);
+    const auto checkRow=[&](const char* ancestorName,std::initializer_list<QObject*> objects) {
+        auto* ancestor=qobject_cast<QQuickItem*>(root->findChild<QObject*>(QString::fromLatin1(ancestorName)));
+        QVERIFY(ancestor);
+        double right=0.0;
+        for(auto* object:objects) {
+            auto* item=qobject_cast<QQuickItem*>(object);
+            QVERIFY(item);
+            QVERIFY2(check_item_contained_in_ancestor(item,ancestor),qPrintable(item->objectName()));
+            const auto pos=item->mapToItem(ancestor,QPointF{0,0});
+            QVERIFY2(pos.x()>=right-0.5,qPrintable(item->objectName()));
+            right=pos.x()+item->width();
+        }
+    };
+    checkRow("controlStrip",{playPause,stop,transportTimeModule,zoomOut,continuousZoom,zoomIn,fitSource});
+    checkRow("auditionRegionControls",{segmentFields[0],segmentFields[1],segmentFields[2],segmentFields[3],
+        segmentFields[4],segmentFields[5],segmentFields[6],segmentFields[7],fitRegion,loopRegion,clearRegion});
 
     const std::array menuNames{
         QStringLiteral("File"),
@@ -4901,7 +4917,7 @@ void SourceMetadataPanelSmokeTest::emptyReadyErrorAndWindowLifecycle()
     QCOMPARE(segmentFields[1]->property("width").toInt(), 44);
     QCOMPARE(segmentFields[2]->property("width").toInt(), 44);
     QCOMPARE(segmentFields[3]->property("width").toInt(), 96);
-    QCOMPARE(segmentFields[0]->property("height").toInt(), 28);
+    QCOMPARE(segmentFields[0]->property("height").toInt(), 25);
     for (const auto& separatorName : {
              QStringLiteral("auditionRegionStartHoursMinutesSeparator"),
              QStringLiteral("auditionRegionStartMinutesSecondsSeparator"),
@@ -5912,15 +5928,15 @@ void SourceMetadataPanelSmokeTest::emptyReadyErrorAndWindowLifecycle()
     // There is no width/height density breakpoint: the upper strips keep stable
     // geometry and padding while waveform/editor surfaces absorb extra space.
     const auto verifyUpperPadding = [](const LayoutEvalMetrics& metrics) {
-        QCOMPARE(metrics.sourceHeight, 196.0);
-        QCOMPARE(metrics.controlHeight, 72.0);
-        QCOMPARE(metrics.regionHeight, 72.0);
+        QCOMPARE(metrics.sourceHeight, 142.0);
+        QCOMPARE(metrics.controlHeight, 46.0);
+        QCOMPARE(metrics.regionHeight, 44.0);
         QCOMPARE(metrics.controlContentLeft, 12.0);
         QCOMPARE(metrics.controlContentRight, 12.0);
         QCOMPARE(metrics.regionContentLeft, 12.0);
         QCOMPARE(metrics.regionContentRight, 12.0);
-        QCOMPARE(metrics.regionContentTop, 6.0);
-        QCOMPARE(metrics.regionContentBottom, 6.0);
+        QCOMPARE(metrics.regionContentTop, 2.0);
+        QCOMPARE(metrics.regionContentBottom, 2.0);
     };
 
     const auto verifyContainmentMetrics = [](const LayoutEvalMetrics& metrics, const char* sizeLabel) {

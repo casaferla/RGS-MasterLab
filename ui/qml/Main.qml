@@ -47,11 +47,11 @@ ApplicationWindow {
     // already complete and readable. Larger windows expand elastic content
     // continuously; width/height thresholds must not switch control density.
     readonly property bool useAdaptiveDspComposition: true
-    readonly property int sourceTransportPanelHeight: 196
-    readonly property int transportStripHeight: 72
-    readonly property int auditionRegionStripHeight: 72
+    readonly property int sourceTransportPanelHeight: 142
+    readonly property int transportStripHeight: 46
+    readonly property int auditionRegionStripHeight: 44
     readonly property int upperStripHorizontalPadding: 12
-    readonly property int auditionRegionVerticalPadding: 6
+    readonly property int auditionRegionVerticalPadding: 2
 
     // Capture application context objects under unambiguous names before
     // passing them into components that expose same-named properties.
@@ -1451,8 +1451,8 @@ ApplicationWindow {
                 visible: root.displayedWaveform.ready && root.displayedWaveform.sourceFrameCount > 0
                 activeFocusOnTab: visible
                 enabled: !root.monitorExclusive
-                KeyNavigation.backtab: sourceOpenButton
-                KeyNavigation.tab: zoomOutButton
+                KeyNavigation.backtab: referenceOpenButton
+                KeyNavigation.tab: auditionTargetSelector.firstTarget
                 Accessible.role: Accessible.Pane
                 Accessible.name: (root.referenceWaveformActive ? "Reference" : "Source")
                     + (root.displayedWaveform.channelCount === 2
@@ -1513,7 +1513,71 @@ ApplicationWindow {
                 anchors.leftMargin: root.upperStripHorizontalPadding
                 anchors.rightMargin: root.upperStripHorizontalPadding
                 spacing: 8
-                StudioIconButton { id: zoomOutButton; objectName: "waveformZoomOutButton"; iconKind: "zoom-out"; enabled: root.displayedWaveform.canNavigate && !root.displayedWaveform.fullFit; KeyNavigation.backtab: waveformOverview; KeyNavigation.tab: zoomControl; onClicked: root.displayedWaveform.zoomOut(); Accessible.name: "Zoom out Source waveform" }
+                // Shared transport, time and waveform navigation in visual order.
+                TransportButton {
+                    id: playPauseButton
+                    objectName: "playPauseButton"
+                    compact: true
+                    primary: true
+                    iconKind: (root.monitorExclusive
+                        ? root.masterTransportPlaying : playbackTransport.isPlaying)
+                        ? "pause" : "play"
+                    enabled: root.monitorExclusive
+                        ? !!root.appTerminalMonitorViewModel
+                            && root.appTerminalMonitorViewModel.monitorControllable
+                        : (playbackTransport.canPlay || playbackTransport.canPause)
+                    KeyNavigation.backtab: auditionTargetSelector.lastTarget
+                    KeyNavigation.tab: stopButton
+                    onClicked: root.toggleCurrentTransport()
+                    Accessible.name: root.monitorExclusive
+                        ? (root.masterTransportPlaying ? "Pause Master" : "Play Master")
+                        : (playbackTransport.isPlaying ? "Pause" : "Play")
+                }
+                TransportButton {
+                    id: stopButton
+                    objectName: "stopButton"
+                    compact: true
+                    iconKind: "stop"
+                    enabled: root.monitorExclusive
+                        ? !!root.appTerminalMonitorViewModel
+                            && root.appTerminalMonitorViewModel.monitorControllable
+                        : playbackTransport.canStop
+                    KeyNavigation.backtab: playPauseButton
+                    KeyNavigation.tab: zoomOutButton
+                    onClicked: root.stopCurrentTransport()
+                    Accessible.name: root.monitorExclusive ? "Stop Master" : "Stop"
+                }
+                Rectangle {
+                    objectName: "transportTimeModule"
+                    Layout.preferredWidth: 246
+                    Layout.preferredHeight: 38
+                    color: "#050D12"
+                    border.color: root.border
+                    radius: 5
+                    RowLayout {
+                        anchors.fill: parent; anchors.leftMargin: 16; anchors.rightMargin: 16; spacing: 16
+                        ColumnLayout { spacing: 1
+                            Label { text: "CURRENT POSITION"; color: root.textSecondary; font.pixelSize: 8; font.weight: Font.DemiBold }
+                            Label { objectName: "playbackTimeLabel"; text: root.monitorExclusive
+                                    && root.appTerminalMonitorViewModel
+                                ? root.formattedMasterTime(root.appTerminalMonitorViewModel.masterPositionFrames)
+                                : playbackTransport.positionLabel
+                                color: root.textPrimary; font.family: "Consolas"; font.pixelSize: 18
+                                elide: Text.ElideRight }
+                        }
+                        Rectangle { Layout.preferredWidth: 1; Layout.fillHeight: true; Layout.topMargin: 4; Layout.bottomMargin: 4; color: root.border }
+                        ColumnLayout { spacing: 1
+                            Label { text: "TOTAL DURATION"; color: root.textSecondary; font.pixelSize: 8; font.weight: Font.DemiBold }
+                            Label { text: root.monitorExclusive
+                                    && root.appTerminalMonitorViewModel
+                                ? root.formattedMasterTime(root.appTerminalMonitorViewModel.masterDurationFrames)
+                                : playbackTransport.durationLabel
+                                color: root.textPrimary; font.family: "Consolas"; font.pixelSize: 18
+                                elide: Text.ElideRight }
+                        }
+                    }
+                }
+                StudioIconButton { id: zoomOutButton; objectName: "waveformZoomOutButton"; iconKind: "zoom-out"; enabled: root.displayedWaveform.canNavigate && !root.displayedWaveform.fullFit; KeyNavigation.backtab: stopButton; KeyNavigation.tab: zoomControl; onClicked: root.displayedWaveform.zoomOut(); Accessible.name: "Zoom out Source waveform" }
                 Slider {
                     id: zoomControl
                     objectName: "waveformZoomControl"
@@ -1530,75 +1594,8 @@ ApplicationWindow {
                     handle: Rectangle { x: zoomControl.leftPadding + zoomControl.visualPosition * (zoomControl.availableWidth - width); y: zoomControl.topPadding + zoomControl.availableHeight / 2 - height / 2; width: 14; height: 14; radius: 7; color: zoomControl.enabled ? "#DDE6F3" : "#586773"; border.color: zoomControl.activeFocus ? root.accent : "#253642"; border.width: zoomControl.activeFocus ? 2 : 1 }
                 }
                 StudioIconButton { id: zoomInButton; objectName: "waveformZoomInButton"; iconKind: "zoom-in"; enabled: root.displayedWaveform.canNavigate && root.displayedWaveform.zoomPosition < 1.0; KeyNavigation.backtab: zoomControl; KeyNavigation.tab: fitSourceButton; onClicked: root.displayedWaveform.zoomIn(); Accessible.name: "Zoom in Source waveform" }
-                StudioIconButton { id: fitSourceButton; objectName: "waveformFitSourceButton"; iconKind: "fit-source"; enabled: root.displayedWaveform.canNavigate && !root.displayedWaveform.fullFit; KeyNavigation.backtab: zoomInButton; KeyNavigation.tab: auditionTargetSelector.firstTarget; onClicked: root.displayedWaveform.fitSource(); Accessible.name: "Fit complete Source waveform" }
-                // Master-specific commands are in True Peak Limiter.
-                // The ordinary transport retains only shared Play/Pause/Stop.
+                StudioIconButton { id: fitSourceButton; objectName: "waveformFitSourceButton"; iconKind: "fit-source"; enabled: root.displayedWaveform.canNavigate && !root.displayedWaveform.fullFit; KeyNavigation.backtab: zoomInButton; KeyNavigation.tab: auditionStartEditor.firstField; onClicked: root.displayedWaveform.fitSource(); Accessible.name: "Fit complete Source waveform" }
                 Item { objectName: "controlStripElasticCenter"; Layout.fillWidth: true }
-                TransportButton {
-                    id: stopButton
-                    objectName: "stopButton"
-                    compact: false
-                    iconKind: "stop"
-                    enabled: root.monitorExclusive
-                        ? !!root.appTerminalMonitorViewModel
-                            && root.appTerminalMonitorViewModel.monitorControllable
-                        : playbackTransport.canStop
-                    KeyNavigation.backtab: auditionTargetSelector.lastTarget
-                    KeyNavigation.tab: playPauseButton
-                    onClicked: root.stopCurrentTransport()
-                    Accessible.name: root.monitorExclusive ? "Stop Master" : "Stop"
-                }
-                Item { Layout.preferredWidth: 8 }
-                TransportButton {
-                    id: playPauseButton
-                    objectName: "playPauseButton"
-                    compact: false
-                    primary: true
-                    iconKind: (root.monitorExclusive
-                        ? root.masterTransportPlaying : playbackTransport.isPlaying)
-                        ? "pause" : "play"
-                    enabled: root.monitorExclusive
-                        ? !!root.appTerminalMonitorViewModel
-                            && root.appTerminalMonitorViewModel.monitorControllable
-                        : (playbackTransport.canPlay || playbackTransport.canPause)
-                    KeyNavigation.backtab: stopButton
-                    KeyNavigation.tab: auditionStartEditor.firstField
-                    onClicked: root.toggleCurrentTransport()
-                    Accessible.name: root.monitorExclusive
-                        ? (root.masterTransportPlaying ? "Pause Master" : "Play Master")
-                        : (playbackTransport.isPlaying ? "Pause" : "Play")
-                }
-                Item { Layout.preferredWidth: 8 }
-                Rectangle {
-                    objectName: "transportTimeModule"
-                    Layout.preferredWidth: 246
-                    Layout.preferredHeight: 56
-                    color: "#050D12"
-                    border.color: root.border
-                    radius: 5
-                    RowLayout {
-                        anchors.fill: parent; anchors.leftMargin: 16; anchors.rightMargin: 16; spacing: 16
-                        ColumnLayout { spacing: 1
-                            Label { text: "CURRENT POSITION"; color: root.textSecondary; font.pixelSize: 8; font.weight: Font.DemiBold }
-                            Label { objectName: "playbackTimeLabel"; text: root.monitorExclusive
-                                    && root.appTerminalMonitorViewModel
-                                ? root.formattedMasterTime(root.appTerminalMonitorViewModel.masterPositionFrames)
-                                : playbackTransport.positionLabel
-                                color: root.textPrimary; font.family: "Consolas"; font.pixelSize: 20
-                                elide: Text.ElideRight }
-                        }
-                        Rectangle { Layout.preferredWidth: 1; Layout.fillHeight: true; Layout.topMargin: 4; Layout.bottomMargin: 4; color: root.border }
-                        ColumnLayout { spacing: 1
-                            Label { text: "TOTAL DURATION"; color: root.textSecondary; font.pixelSize: 8; font.weight: Font.DemiBold }
-                            Label { text: root.monitorExclusive
-                                    && root.appTerminalMonitorViewModel
-                                ? root.formattedMasterTime(root.appTerminalMonitorViewModel.masterDurationFrames)
-                                : playbackTransport.durationLabel
-                                color: root.textPrimary; font.family: "Consolas"; font.pixelSize: 20
-                                elide: Text.ElideRight }
-                        }
-                    }
-                }
             }
         }
 
@@ -1623,6 +1620,7 @@ ApplicationWindow {
                     spacing: 1
                     Label { text: "START"; color: root.textSecondary; font.pixelSize: 9; font.weight: Font.DemiBold }
                     SegmentedTimeEditor {
+                        compact: true
                         id: auditionStartEditor; objectName: "auditionRegionStartEditor"; objectPrefix: "auditionRegionStart"; endpointName: root.monitorExclusive ? "Master Region start" : "Audition Region start"
                         enabled: !root.monitorExclusive
                             && root.activeAuditionRegion.controlsEnabled
@@ -1632,7 +1630,7 @@ ApplicationWindow {
                         minutesText: root.monitorExclusive ? masterParts[1] : root.activeAuditionRegion.startMinutes
                         secondsText: root.monitorExclusive ? masterParts[2] : root.activeAuditionRegion.startSeconds
                         fractionText: root.monitorExclusive ? masterParts[3] : root.activeAuditionRegion.startFraction
-                        previousTabItem: playPauseButton; nextTabItem: auditionEndEditor.firstField
+                        previousTabItem: fitSourceButton; nextTabItem: auditionEndEditor.firstField
                         onCommitRequested: function(hours, minutes, seconds, fraction) {
                             if(root.monitorExclusive)root.updateSharedMasterRegion("start",hours,minutes,seconds,fraction)
                             else root.activeAuditionRegion.commitStartSegments(hours,minutes,seconds,fraction)
@@ -1647,6 +1645,7 @@ ApplicationWindow {
                     spacing: 1
                     Label { text: "END"; color: root.textSecondary; font.pixelSize: 9; font.weight: Font.DemiBold }
                     SegmentedTimeEditor {
+                        compact: true
                         id: auditionEndEditor; objectName: "auditionRegionEndEditor"; objectPrefix: "auditionRegionEnd"; endpointName: root.monitorExclusive ? "Master Region end exclusive" : "Audition Region end exclusive"
                         enabled: !root.monitorExclusive
                             && root.activeAuditionRegion.controlsEnabled
@@ -1666,7 +1665,6 @@ ApplicationWindow {
                         onNudgeForwardRequested: if(root.monitorExclusive)root.nudgeSharedMasterRegion("end",1); else root.activeAuditionRegion.nudgeEndForward()
                     }
                 }
-                Item { Layout.fillWidth: true }
                 StudioButton { id: fitRegionButton; objectName: "waveformFitRegionButton"; text: "Fit Region"; iconKind: "fit-region"; minimumControlWidth: 80; enabled: !root.monitorExclusive && root.activeAuditionRegion.controlsEnabled && root.activeAuditionRegion.hasRegion; KeyNavigation.backtab: auditionEndEditor.lastField; KeyNavigation.tab: loopRegionCheckBox; onClicked: root.displayedWaveform.fitRegion(); Accessible.name: "Fit Audition Region in waveform" }
                 Rectangle { Layout.preferredWidth: 1; Layout.preferredHeight: 20; color: root.border }
                 StudioToggle {
@@ -1698,8 +1696,9 @@ ApplicationWindow {
                     }
                     Accessible.name: root.monitorExclusive ? "Clear Master Region" : "Clear Audition Region"
                 }
+                Item { Layout.fillWidth: true }
             }
-            // The SAME 72px Region editor always remains visible. Under
+            // The compact Region editor always remains visible. Under
             // monitorExclusive it edits only the independent MASTER
             // coordinates; the SOURCE region and waveform are untouched.
         }
@@ -2051,7 +2050,7 @@ ApplicationWindow {
                 }
 
                 Item { Layout.fillWidth: true }
-                AuditionSourceSelector { id: auditionTargetSelector; enabled: true; targetSwitchHandler: function(target) { return root.requestAuditionTarget(target) }; objectName: "headerAuditionTargetSelector"; Layout.preferredWidth: implicitWidth; Layout.alignment: Qt.AlignVCenter; previousTabItem: fitSourceButton; nextTabItem: stopButton }
+                AuditionSourceSelector { id: auditionTargetSelector; enabled: true; targetSwitchHandler: function(target) { return root.requestAuditionTarget(target) }; objectName: "headerAuditionTargetSelector"; Layout.preferredWidth: implicitWidth; Layout.alignment: Qt.AlignVCenter; previousTabItem: waveformOverview; nextTabItem: playPauseButton }
             }
         }
 
@@ -2131,14 +2130,14 @@ ApplicationWindow {
                 id: standardControlStripProxy
                 target: realControlStrip
                 Layout.fillWidth: true
-                Layout.preferredHeight: 72
+                Layout.preferredHeight: root.transportStripHeight
             }
 
             LayoutItemProxy {
                 id: standardRegionPanelProxy
                 target: realRegionPanel
                 Layout.fillWidth: true
-                Layout.preferredHeight: 72
+                Layout.preferredHeight: root.auditionRegionStripHeight
             }
 
             RowLayout {
@@ -2235,7 +2234,9 @@ ApplicationWindow {
                 Layout.fillWidth: true
                 Layout.leftMargin: 12
                 Layout.rightMargin: 12
+                Layout.minimumHeight: root.sourceTransportPanelHeight
                 Layout.preferredHeight: root.sourceTransportPanelHeight
+                Layout.maximumHeight: root.sourceTransportPanelHeight
                 color: root.panel
                 border.color: root.border
                 radius: 5
@@ -2308,14 +2309,18 @@ ApplicationWindow {
                             id: compactControlStripProxy
                             target: realControlStrip
                             Layout.fillWidth: true
+                            Layout.minimumHeight: root.transportStripHeight
                             Layout.preferredHeight: root.transportStripHeight
+                            Layout.maximumHeight: root.transportStripHeight
                         }
 
                         LayoutItemProxy {
                             id: compactRegionPanelProxy
                             target: realRegionPanel
                             Layout.fillWidth: true
+                            Layout.minimumHeight: root.auditionRegionStripHeight
                             Layout.preferredHeight: root.auditionRegionStripHeight
+                            Layout.maximumHeight: root.auditionRegionStripHeight
                         }
                     }
                 }
