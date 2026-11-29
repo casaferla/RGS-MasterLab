@@ -913,6 +913,16 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
     QVERIFY(assessment.actual_27_binding_population_attested);
     QVERIFY(verification->assessment().same_run_proximity_attested);
     QVERIFY(verification->assessment().native_numerical_evidence_passed());
+    const auto& verifiedReporting=verification->verified_reporting();
+    QVERIFY(verifiedReporting.canonical_population_current);
+    const auto globalReporting=a::m08_frozen::report_requested_domains(verifiedReporting.domains);
+    QVERIFY(globalReporting.completeness==a::m08_frozen::GlobalCompleteness::complete);
+    QVERIFY(globalReporting.conditional_comparable_proximity);
+    for(std::size_t d=0;d<4;++d)if(verifiedReporting.domains[d].requested) {
+        QVERIFY(verifiedReporting.domains[d].proximity.comparable());
+        qInfo("Achieved domain %zu: %.9f%%",d,100.0*(*verifiedReporting.domains[d].proximity.raw));
+    }
+    qInfo("Achieved total: %.9f%%",100.0*(*globalReporting.conditional_comparable_proximity));
     QVERIFY(action.phase()==Action::Phase::numerical_pass);
     QVERIFY(action.diagnostic());
     const auto processed=session.selector.processed_realization_snapshot();

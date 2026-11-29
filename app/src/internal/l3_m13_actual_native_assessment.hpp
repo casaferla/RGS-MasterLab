@@ -27,8 +27,10 @@ assess_m13_actual_native_completion(
     bool exact_file_based_lra_policy_attested,
     bool independent_endpoint_and_safety_attested,
     MandatoryHardPredicate other_hard_safety,
-    bool derive_product_native_safety=false)
+    bool derive_product_native_safety=false,
+    m08_frozen::NativeProximityPopulationResult* verified_reporting=nullptr)
 {
+    if(verified_reporting)*verified_reporting={};
     const auto& replay=request.exact_materialized_preview_owner().replay;
     const bool current=replay&&accepted_winner_evidence_attested&&
         exact_product_m12_owner_still_current_after_worker&&
@@ -65,10 +67,13 @@ assess_m13_actual_native_completion(
             exact_accepted_native_owner,exact_file_based_lra_policy_attested);
         bindings=compare_m13_accepted_and_fresh_native_bindings(
             prediction.native_population,actual,true);
-        if(prediction.requested_reporting_domains)
-            proximity=compare_m13_accepted_and_fresh_native_proximity(
-                prediction.native_population,actual,*prediction.requested_reporting_domains,
-                true).conformance;
+        if(prediction.requested_reporting_domains) {
+            auto comparison=compare_m13_accepted_and_fresh_native_proximity(
+                prediction.native_population,actual,*prediction.requested_reporting_domains,true);
+            proximity=comparison.conformance;
+            if(verified_reporting&&proximity.all_required_pass())
+                *verified_reporting=std::move(comparison.verified);
+        }
         // The original Prepared and freshly measured Master own the
         // raw stereo safety, never the accepted solver's candidate rho.
         if(independent_pair.prepared.original_m19_m20.channels==2U) {

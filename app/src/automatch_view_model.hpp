@@ -6,6 +6,7 @@
 #include <QString>
 #include <QTimer>
 #include <QElapsedTimer>
+#include <QVariant>
 
 namespace rgsml::app {
 class AutoMatchViewModel final : public QObject {
@@ -30,6 +31,7 @@ class AutoMatchViewModel final : public QObject {
     Q_PROPERTY(QString failureDiagnosticsText READ failure_diagnostics_text NOTIFY changed)
     Q_PROPERTY(QString elapsedTimeText READ elapsed_time_text NOTIFY changed)
     Q_PROPERTY(QString verificationNote READ verification_note NOTIFY changed)
+    Q_PROPERTY(QVariantList achievedMatch READ achieved_match NOTIFY changed)
 public:
     using Action=l3_automatch::NativeQtProductAction;
     AutoMatchViewModel(Action::Controllers product,const Action::Fanout& fanout,
@@ -62,6 +64,7 @@ public:
     Q_INVOKABLE bool copyFailureDiagnostics()const;
     [[nodiscard]] QString elapsed_time_text()const;
     [[nodiscard]] QString verification_note()const;
+    [[nodiscard]] QVariantList achieved_match()const;
     // All values are captured once before dispatch; the ceiling is the
     // independent AutoMatch/M16 safety limit, never the WAV Export setting.
     // Product presents only the five artistic amounts. The independent

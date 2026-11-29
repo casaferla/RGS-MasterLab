@@ -34,6 +34,8 @@ class M13ActualNativeWorkerCompletion final {
 public:
     [[nodiscard]] const M13FreshProductMasterProbe& fresh()const noexcept{return fresh_;}
     [[nodiscard]] const M13ProvisionalAssessment& assessment()const noexcept{return assessment_;}
+    [[nodiscard]] const m08_frozen::NativeProximityPopulationResult& verified_reporting()const noexcept
+    {return verified_reporting_;}
     [[nodiscard]] const OfflineProductOwnerStamp& source_reference_owner()const noexcept{return owner_;}
     [[nodiscard]] constexpr bool authorizes_verified()const noexcept{return false;}
     [[nodiscard]] static core::Result<M13ActualNativeWorkerCompletion> execute(
@@ -125,6 +127,7 @@ public:
         if(cancellation&&cancellation->load(std::memory_order_acquire))
             return R::failure(core::Error{core::ErrorCode::InvalidState,
                 "L3_M13_ACTUAL_WORKER_CANCELLED_BEFORE_ASSESSMENT"});
+        m08_frozen::NativeProximityPopulationResult verified_reporting;
         auto diagnosis=assess_m13_actual_native_completion(
             input.request,*fresh.value(),*input.independent_pair,
             input.source_reference_owner,*prediction.original_definition_authority,
@@ -134,21 +137,24 @@ public:
             true,input.independent_source_reference_and_scopes_attested,
             input.file_based_lra_policy_attested,
             input.endpoint_and_independent_safety_attested,input.other_hard_safety,
-            input.derive_product_native_safety);
+            input.derive_product_native_safety,&verified_reporting);
         if(cancellation&&cancellation->load(std::memory_order_acquire))
             return R::failure(core::Error{core::ErrorCode::InvalidState,
                 "L3_M13_ACTUAL_WORKER_CANCELLED_AFTER_ASSESSMENT"});
         return R::success(M13ActualNativeWorkerCompletion{
             std::move(*fresh.value()),std::move(diagnosis),
-            std::move(input.source_reference_owner)});
+            std::move(input.source_reference_owner),std::move(verified_reporting)});
     }
 private:
     M13ActualNativeWorkerCompletion(M13FreshProductMasterProbe fresh,
-        M13ProvisionalAssessment diagnosis,OfflineProductOwnerStamp owner)
+        M13ProvisionalAssessment diagnosis,OfflineProductOwnerStamp owner,
+        m08_frozen::NativeProximityPopulationResult verified_reporting)
         :fresh_(std::move(fresh)),assessment_(std::move(diagnosis)),
-         owner_(std::move(owner)){}
+         owner_(std::move(owner)),verified_reporting_(std::move(verified_reporting)){}
+
     M13FreshProductMasterProbe fresh_;
     M13ProvisionalAssessment assessment_;
     OfflineProductOwnerStamp owner_;
+    m08_frozen::NativeProximityPopulationResult verified_reporting_;
 };
 } // namespace rgsml::app::l3_automatch::m13_frozen

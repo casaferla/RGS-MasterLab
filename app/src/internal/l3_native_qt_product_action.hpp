@@ -86,6 +86,11 @@ public:
         }
         return metrics;
     }
+    // Exact accepted Amount, not the editable next-search draft.
+    [[nodiscard]] const m08_frozen::AmountConfig* verified_amount()const noexcept {
+        return phase_==Phase::numerical_pass&&operation_&&verification_result_
+            ?&operation_->policy.amount:nullptr;
+    }
     [[nodiscard]] const Completion* verification_result()const noexcept {
         return verification_result_?&*verification_result_:nullptr;
     }
