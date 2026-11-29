@@ -1617,8 +1617,16 @@ int main(int argc, char* argv[])
             // Inspect scene bounds at the actual Product minimum, not just
             // the editor's visibility. Open the in-panel Dynamics without
             // creating a native top-level window or covering the graph.
-            const auto inside=[window,editor](const QString& name) {
-                auto* item=editor?editor->findChild<QQuickItem*>(name):nullptr;
+            std::function<QQuickItem*(QQuickItem*,const QString&)> findDynamicVisual;
+            findDynamicVisual=[&](QQuickItem* item,const QString& name)->QQuickItem* {
+                if(!item)return nullptr;
+                if(item->objectName()==name)return item;
+                for(auto* child:item->childItems())
+                    if(auto* found=findDynamicVisual(child,name))return found;
+                return nullptr;
+            };
+            const auto inside=[window,editor,&findDynamicVisual](const QString& name) {
+                auto* item=findDynamicVisual(editor,name);
                 if(!item||!item->isVisible())return false;
                 const auto top=item->mapToScene(QPointF(0,0));
                 const auto bottom=item->mapToScene(QPointF(item->width(),item->height()));
@@ -1639,6 +1647,11 @@ int main(int argc, char* argv[])
                 editor->setProperty("showDynamics",true);
                 QCoreApplication::processEvents();
                 ok=ok&&inside(QStringLiteral("dynamicEqDynamicsCompanion"))
+                    &&inside(QStringLiteral("dynamicEqControl_range"))
+                    &&inside(QStringLiteral("dynamicEqControl_threshold"))
+                    &&inside(QStringLiteral("dynamicEqControl_ratio"))
+                    &&inside(QStringLiteral("dynamicEqControl_rmsTime"))
+                    &&inside(QStringLiteral("dynamicEqControl_attack"))
                     &&inside(QStringLiteral("dynamicEqControl_release"))
                     &&graph&&graph->mapToScene(QPointF(0,0))==graphBefore
                     &&QSizeF(graph->width(),graph->height())==graphSize
