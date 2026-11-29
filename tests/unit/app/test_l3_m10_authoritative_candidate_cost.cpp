@@ -59,6 +59,7 @@ private slots:
     void candidateRequiredDropoutRejectsInsteadOfRenormalizing();
     void noCorrectionNeedsIndependentFixedProofNotNoneTop8();
     void m11HardGuardAppliesBeforeAnyNumericScore();
+    void protectedFailureIdentifiesEveryRejectedComponent();
     void independentGuardAndCandidateCannotDisagree();
     void currentNativeStereoSafetyVetoesBeforeMeasuredM10Cost();
     void independentFixedRemovesOnlyProtectedResidualMass();
@@ -92,6 +93,22 @@ currentNativeStereoSafetyVetoesBeforeMeasuredM10Cost() {
     QCOMPARE(rejected.reason,m10::AuthoritativeCostReason::missing_actual_candidate_or_protection);
     QVERIFY(rejected.failure_detail.find("stereo safety=6; cutoff=1")!=std::string::npos);
     QVERIFY(rejected.failure_detail.find("width P=0.500000 C=0.600000")!=std::string::npos);
+}
+void M10AuthoritativeCostTest::protectedFailureIdentifiesEveryRejectedComponent() {
+    auto input=source();
+    for(std::size_t i=0;i<2;++i) {
+        auto& part=input.exact_pair_slots[0].configured[i];
+        part.current_candidate_z=12.0;
+        part.candidate_native.selector="fixture-"+std::to_string(i);
+        input.protected_full_k[i].candidate_z=12.0;
+    }
+    const auto r=m10::score_exact_candidate_population(input);
+    QVERIFY(!r.measured);
+    QCOMPARE(r.reason,m10::AuthoritativeCostReason::missing_actual_candidate_or_protection);
+    QVERIFY(r.failure_detail.find("protected K=4")!=std::string::npos);
+    QVERIFY(r.failure_detail.find("tonal.t01[0] selector=fixture-0")!=std::string::npos);
+    QVERIFY(r.failure_detail.find("tonal.t01[1] selector=fixture-1")!=std::string::npos);
+    QVERIFY(r.failure_detail.find("protected violations=2")!=std::string::npos);
 }
 void M10AuthoritativeCostTest::full27SlotExactTargetAndNonzeroComplexity() {
     const auto r=m10::score_exact_candidate_population(source());

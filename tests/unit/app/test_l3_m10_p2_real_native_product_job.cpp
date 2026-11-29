@@ -79,6 +79,7 @@ class P2RealNativeProductTest final:public QObject {
     Q_OBJECT
 private slots:
     void nativePerformanceSeparatesAttemptsAndCacheHits();
+    void nativeRecoveryContractsOnlyTowardExactAnchors();
     void nativePerformanceNeedsIndependentM16ForFirstAdmissible();
     void genuineM10CandidateRunsPostLinkedP2AndNativeAnalysis();
     void nativeAutomaticPayloadsRespectFixedTopologyAndBounds();
@@ -124,6 +125,28 @@ private slots:
     void allNativeTripleOwnersAgreeBeforeBuildingAnyFeature();
     void m16ActualSafetyRejectsExcessAndInvalidCeilings();
 };
+void P2RealNativeProductTest::nativeRecoveryContractsOnlyTowardExactAnchors() {
+    namespace m=a::m10_frozen;
+    const std::array<double,3> initial{0.75,0.25,0.4};
+    const std::array<m::ActiveReferenceCoordinate,3> anchors{{
+        {0.75,0.5,1.0},{0.25,1.0,1.0},{0.4,0.4,0.25}}};
+    const auto half=m::contract_native_seed(initial,anchors,0.5);
+    QVERIFY(half);
+    QCOMPARE((*half)[0],0.625);
+    QCOMPARE((*half)[1],0.625);
+    QCOMPARE((*half)[2],0.4);
+    const auto quarter=m::contract_native_seed(initial,anchors,0.25);
+    QVERIFY(quarter);
+    QCOMPARE((*quarter)[0],0.5625);
+    QCOMPARE((*quarter)[1],0.8125);
+    QVERIFY(!m::contract_native_seed(initial,anchors,0.0));
+    QVERIFY(!m::contract_native_seed(initial,anchors,1.0));
+    auto stale=anchors;stale[0].current_u=0.5;
+    QVERIFY(!m::contract_native_seed(initial,stale,0.5));
+    auto neutral=anchors;
+    for(auto& anchor:neutral)anchor.immutable_reference_u=anchor.current_u;
+    QVERIFY(!m::contract_native_seed(initial,neutral,0.5));
+}
 void P2RealNativeProductTest::nativePerformanceSeparatesAttemptsAndCacheHits() {
     namespace m=a::m10_frozen;
     using K=m::EvaluationKind;
@@ -146,6 +169,10 @@ void P2RealNativeProductTest::nativePerformanceSeparatesAttemptsAndCacheHits() {
     perf.observe({K::attempted_failure,{}},at(9));
     QCOMPARE(perf.native_cost_reasons[2],1U);
     QVERIFY(perf.first_native_failure_details[2]=="diagnostic fixture");
+    perf.observe_native_cost({m::P2NativeCostReason::m08_or_m11_safety_rejected,{},{},{},"protected second fixture"});
+    QCOMPARE(perf.native_trial_diagnostics.size(),std::size_t{2});
+    QVERIFY(perf.native_trial_diagnostics[0].find("diagnostic fixture")!=std::string::npos);
+    QVERIFY(perf.native_trial_diagnostics[1].find("protected second fixture")!=std::string::npos);
     QCOMPARE(perf.attempted,1U);
     QCOMPARE(perf.failed,1U);
     QCOMPARE(perf.completed,0U);

@@ -6,6 +6,24 @@
 #include "l3_m10_frozen_refinement_batch.hpp"
 
 namespace rgsml::app::l3_automatch::m10_frozen {
+// Recovery changes only coordinates with a distinct immutable reference.
+[[nodiscard]] inline std::optional<std::vector<double>> contract_native_seed(
+    std::span<const double> initial,std::span<const ActiveReferenceCoordinate> anchors,double fraction)
+{
+    if(initial.size()!=anchors.size()||!std::isfinite(fraction)||fraction<=0.0||fraction>=1.0)return {};
+    std::vector<double> u(initial.begin(),initial.end());
+    bool changed=false;
+    for(std::size_t j=0;j<u.size();++j) {
+        const auto& anchor=anchors[j];
+        if(anchor.current_u!=initial[j]||!std::isfinite(initial[j])||
+           initial[j]<0.0||initial[j]>1.0||!std::isfinite(anchor.immutable_reference_u)||
+           anchor.immutable_reference_u<0.0||anchor.immutable_reference_u>1.0)return {};
+        u[j]=anchor.immutable_reference_u+fraction*(initial[j]-anchor.immutable_reference_u);
+        changed|=u[j]!=initial[j];
+    }
+    if(!changed)return {};
+    return u;
+}
 struct PreservedNativeTrial final {
     PreservedNativeGraph graph;
     ExactExecutionCacheKey key;
@@ -210,19 +228,10 @@ run_preserved_native_seed_and_refinement(
             initial.reserve(inventory.size());
             for(const auto& c:inventory)initial.push_back(c.normalized_u);
             const auto seed_trial=std::invoke(build_trial,ordinal,inventory,initial);
-            if(!seed_trial||seed_trial->constraints.active_coordinates.size()!=initial.size())continue;
-            auto u=initial;
-            bool changed=false,valid=true;
-            for(std::size_t j=0;j<u.size();++j) {
-                const auto& anchor=seed_trial->constraints.active_coordinates[j];
-                if(anchor.current_u!=initial[j]||!std::isfinite(anchor.immutable_reference_u)||
-                   anchor.immutable_reference_u<0.0||anchor.immutable_reference_u>1.0) {
-                    valid=false;break;
-                }
-                u[j]=anchor.immutable_reference_u+fraction*(initial[j]-anchor.immutable_reference_u);
-                changed|=u[j]!=initial[j];
-            }
-            if(!valid||!changed)continue;
+            if(!seed_trial)continue;
+            const auto contracted=contract_native_seed(initial,seed_trial->constraints.active_coordinates,fraction);
+            if(!contracted)continue;
+            const auto& u=*contracted;
             auto ticket=m10_exact_native_trial_ticket(ordinal,inventory,u);
             auto trial=std::invoke(build_trial,ordinal,inventory,u);
             if(!ticket||!trial)continue;

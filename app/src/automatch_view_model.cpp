@@ -252,6 +252,8 @@ QString AutoMatchViewModel::review_metrics_text()const {
     if(metrics->first_admissible_ms)
         text+=QStringLiteral(" | %1 complete, %2 failed, %3 cached")
             .arg(metrics->completed).arg(metrics->failed).arg(metrics->cache_hits);
+    if(action_.result()&&action_.result()->result.performance.recovery_admitted)
+        text+=QStringLiteral("\nRecovered admissible seed · bounded search");
     return text;
 }
 QString AutoMatchViewModel::failure_diagnostics_text()const {
