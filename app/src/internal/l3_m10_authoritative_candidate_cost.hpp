@@ -8,6 +8,10 @@
 #include "l3_m10_frozen_total_cost.hpp"
 #include "l3_m10_native_prediction_snapshot.hpp"
 #include <memory>
+#include <iomanip>
+#include <limits>
+#include <locale>
+#include <sstream>
 #include "l3_m11_p03_protected_no_regression.hpp"
 #include "l3_m11_native_fixed_population.hpp"
 #include "l3_m11_native_stereo_hard_safety.hpp"
@@ -103,16 +107,25 @@ score_exact_candidate_population(const AuthoritativeCostInput& input)
         const auto safety=m11_frozen::verify_m11_native_stereo_hard_safety(*input.native_stereo_raw_safety);
         if(!safety.passes_hard_gate()) {
             const auto& raw=*input.native_stereo_raw_safety;
+            // Round-trip precision is diagnostic only. In particular,
+            // distinguish genuine widening from a roundoff-sized delta.
+            const auto exact_number=[](double value) {
+                std::ostringstream out;
+                out.imbue(std::locale::classic());
+                out<<std::setprecision(std::numeric_limits<double>::max_digits10)<<value;
+                return out.str();
+            };
             std::string detail="stereo safety="+std::to_string(static_cast<unsigned>(safety.reason));
             if(safety.low_end_cutoff_ordinal) {
                 const auto i=*safety.low_end_cutoff_ordinal;
                 detail+="; cutoff="+std::to_string(i);
                 if(raw.prepared_low_end_width[i]&&raw.candidate_low_end_width[i])
-                    detail+="; width P="+std::to_string(*raw.prepared_low_end_width[i])+
-                        " C="+std::to_string(*raw.candidate_low_end_width[i]);
+                    detail+="; width P="+exact_number(*raw.prepared_low_end_width[i])+
+                        " C="+exact_number(*raw.candidate_low_end_width[i])+
+                        " delta="+exact_number(*raw.candidate_low_end_width[i]-*raw.prepared_low_end_width[i]);
                 if(raw.prepared_low_end_rho[i]&&raw.candidate_low_end_rho[i])
-                    detail+="; rho P="+std::to_string(*raw.prepared_low_end_rho[i])+
-                        " C="+std::to_string(*raw.candidate_low_end_rho[i]);
+                    detail+="; rho P="+exact_number(*raw.prepared_low_end_rho[i])+
+                        " C="+exact_number(*raw.candidate_low_end_rho[i]);
             }
             return {{},{},AuthoritativeCostReason::missing_actual_candidate_or_protection,std::move(detail)};
         }
