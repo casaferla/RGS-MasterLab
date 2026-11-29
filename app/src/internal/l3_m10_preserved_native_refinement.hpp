@@ -266,7 +266,14 @@ struct ProductQualitySeed final {
     if(!changed)return {};
     return out;
 }
-// Product v5: find a feasible point before committing to expensive
+// Deterministic late local search criterion, not a physical gate.
+// Only applied after two coordinate pairs have been considered.
+[[nodiscard]] inline bool product_local_marginal_plateau(double before,double after) noexcept
+{
+    if(!std::isfinite(before)||!std::isfinite(after)||before<0.0||after<0.0||after>before)return false;
+    return before-after<=0.001*std::max(1.0,before);
+}
+// Product v6: find a feasible point before committing to expensive
 // unconstrained seed ranking. Never treat a failed trial as an incumbent.
 // All proposals keep the immutable selected inventory and exact ticket.
 template<class BuildTypedTrial,class ResolveOriginalTriple>
@@ -545,8 +552,10 @@ template<class BuildTypedTrial,class ResolveOriginalTriple>
                     for(std::size_t j=0;j<inventory.size()&&coordinates.size()<3U;++j)
                         if(std::find(coordinates.begin(),coordinates.end(),j)==coordinates.end())
                             coordinates.push_back(j);
+                    unsigned consecutive_small=0;
                     for(const auto j:coordinates) {
                         if(cancelled()||invalid()||out.total_attempted>=local_limit)break;
+                        const double prior_j=topology_best[i]->winner.total_j;
                         std::vector<double> center;
                         for(const auto& coordinate:topology_best[i]->coordinates)
                             center.push_back(coordinate.normalized_u);
@@ -554,6 +563,10 @@ template<class BuildTypedTrial,class ResolveOriginalTriple>
                             auto u=center;u[j]+=sign*step;
                             if(u[j]>=0.0&&u[j]<=1.0)probe(i,u,true);
                         }
+                        if(product_local_marginal_plateau(prior_j,topology_best[i]->winner.total_j))
+                            ++consecutive_small;
+                        else consecutive_small=0;
+                        if(consecutive_small>=2U)break;
                     }
                 }
             }

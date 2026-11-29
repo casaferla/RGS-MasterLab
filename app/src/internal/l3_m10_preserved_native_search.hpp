@@ -253,6 +253,8 @@ template<class ResolveOriginalTriple>
     for(auto value:cost.amount.domains)add_bits(value);
     append_exact_field(exact->candidate_execution_content,
         std::to_string(cost.amount.independent_amount_revision));
+    append_exact_field(exact->candidate_execution_content,
+        cost.product_balanced_target_ranking?"balanced-target-ranking/1":"raw-target-ranking");
     for(bool requested:cost.m08_corrective_mask)
         exact->candidate_execution_content.push_back(requested?1U:0U);
     exact->candidate_execution_content.push_back(cost.m08_reporting_requested_domains?1U:0U);

@@ -84,6 +84,7 @@ private slots:
     void qualityOrderExploresDifferentDspFamiliesWithinSameDomain();
     void mixedQualityPreservesGainAndOwnedLimiterStrength();
     void domainStrengthPreservesAllOtherMeasuredCoordinates();
+    void lateLocalPlateauUsesMeasuredRelativeImprovement();
     void productDiverseSelectionReservesSimpleRoles();
     void nativePerformanceNeedsIndependentM16ForFirstAdmissible();
     void genuineM10CandidateRunsPostLinkedP2AndNativeAnalysis();
@@ -241,6 +242,14 @@ void P2RealNativeProductTest::domainStrengthPreservesAllOtherMeasuredCoordinates
     QVERIFY(std::abs((*stereo)[4]-0.45)<1e-12);
     QVERIFY(!m::quality_domain_strength(initial,anchors,roles,center,1,0.5));
     QVERIFY(!m::quality_domain_strength(initial,anchors,roles,center,4,1.1));
+}
+void P2RealNativeProductTest::lateLocalPlateauUsesMeasuredRelativeImprovement() {
+    namespace m=a::m10_frozen;
+    QVERIFY(m::product_local_marginal_plateau(6.0,5.995));
+    QVERIFY(!m::product_local_marginal_plateau(6.0,5.98));
+    QVERIFY(m::product_local_marginal_plateau(6.0,6.0));
+    QVERIFY(!m::product_local_marginal_plateau(6.0,6.01));
+    QVERIFY(!m::product_local_marginal_plateau(-1.0,-1.0));
 }
 void P2RealNativeProductTest::nativeRecoveryContractsOnlyTowardExactAnchors() {
     namespace m=a::m10_frozen;

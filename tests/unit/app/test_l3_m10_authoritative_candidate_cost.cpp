@@ -320,6 +320,12 @@ void M10AuthoritativeCostTest::independentFixedRemovesOnlyProtectedResidualMass(
         input.amount,input.m08_corrective_mask);
     QVERIFY(fixedLoss.valid_measured()&&winnerLoss.valid_measured());
     QCOMPARE(*winnerLoss.j_target,*measured.target_evidence->j_target);
+    input.product_balanced_target_ranking=true;
+    const auto balanced=m10::score_exact_candidate_population(input);
+    QVERIFY(balanced.measured&&balanced.target_evidence);
+    QCOMPARE(balanced.measured->target_j,measured.measured->target_j);
+    QCOMPARE(*balanced.target_evidence->j_target,*winnerLoss.j_target);
+    input.product_balanced_target_ranking=false;
     QVERIFY(*fixedLoss.j_target>*winnerLoss.j_target);
     auto foreign=input.exact_pair_slots;
     foreign[0].exact_feature_dependency="wrong-diagnostic-generation";
