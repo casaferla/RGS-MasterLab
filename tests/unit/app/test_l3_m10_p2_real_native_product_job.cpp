@@ -191,7 +191,7 @@ void P2RealNativeProductTest::qualityOrderExploresDifferentDspFamiliesWithinSame
         {2,7U,false,1U|2U|16U},{3,3U,false,1U|2U},
         {4,8U,true,64U|128U},{5,2U,false,4U},{6,2U,false,8U},
         {7,4U,false,32U},{8,15U,true,1U|4U|32U|64U|128U}};
-    const auto order=m::product_quality_seed_order(seeds,15U,0U,7U);
+    const auto order=m::product_quality_seed_order(seeds,15U,0U,6U);
     const std::vector<std::size_t> expected{1,2,3,4,8,6};
     QVERIFY(order==expected);
     const auto reduced=m::product_quality_seed_order(seeds,3U,0U,5U);

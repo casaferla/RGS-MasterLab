@@ -43,7 +43,7 @@ native_side_fit_population(const m11_frozen::NativeFixedPopulation& fixed,
            target.value->endpoint==E::mono_side_muted)continue;
         const double delta=db_per_octave*(target.value->constraint_adjusted_z.value_or(target.value->desired_z)-*p.current_candidate_z);
         if(!std::isfinite(delta))return {};
-        out.active.push_back({b.center_hz,g.protected_by_m11_mask?0.0:delta,p.paired_native_support});
+        out.active.push_back({b.center_hz,g.protected_by_m11_mask?0.0:delta,p.paired_native_support,g.protected_by_m11_mask});
         weight+=p.paired_native_support;
         if(!g.protected_by_m11_mask)out.eligible_grid[i]=delta;
     }
@@ -59,7 +59,7 @@ native_side_fit_population(const m11_frozen::NativeFixedPopulation& fixed,
     const m11_frozen::NativeFixedPopulation& fixed,
     const m08_frozen::AmountConfig& amount,const std::array<bool,4>& requested,
     std::span<const m05m06_real::T01ConfiguredBand> grid,int denominator,
-    std::span<const NativeEqAtom> dictionary,core::SampleRate rate)
+    std::span<const NativeEqAtom> dictionary,core::SampleRate rate,bool protection_aware_fit=false)
 {
     const auto population=native_side_fit_population(fixed,amount,requested,grid,denominator);
     if(!population)return {};
@@ -87,7 +87,7 @@ native_side_fit_population(const m11_frozen::NativeFixedPopulation& fixed,
     }
     const auto* binding=m07_frozen::find_binding("rgsml.reference-match.binding.stereo.s03");
     if(!binding)return {};
-    auto prefixes=fit_native_eq_prefixes(active,legal,rate,true,20.0*std::log10(2.0)*binding->deadband);
+    auto prefixes=fit_native_eq_prefixes(active,legal,rate,true,20.0*std::log10(2.0)*binding->deadband,protection_aware_fit);
     for(auto& prefix:prefixes)prefix.exact_eligible_grid=population->eligible_grid;
     return prefixes;
 }

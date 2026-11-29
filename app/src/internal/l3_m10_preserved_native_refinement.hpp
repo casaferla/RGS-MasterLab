@@ -194,7 +194,7 @@ struct ProductQualitySeed final {
     // module families, even if their domain is already represented.
     // Prefer a broad combination containing the module, while preserving
     // a real loudness anchor. No new legality or availability authority.
-    for(const auto [module,domain]:std::array<std::pair<unsigned,unsigned>,3>{{{4U,2U},{8U,2U},{32U,4U}}}) {
+    for(const auto& [module,domain]:std::array<std::pair<unsigned,unsigned>,3>{{{4U,2U},{8U,2U},{32U,4U}}}) {
         if(!(requested&domain)||(represented&module)||out.size()>=limit)continue;
         const ProductQualitySeed* best=nullptr;
         for(const auto& s:seeds) {

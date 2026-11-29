@@ -173,7 +173,7 @@ native_family_role_payload(const NativeFamilySeedBank& bank,
     if(channels<1U||channels>2U)return bank;
     bank.exact_tonal_grid.assign(tonal_grid.begin(),tonal_grid.end());
     bank.tonal=derive_native_tonal_prefixes(fixed,amount,requested,
-        tonal_grid,tonal_dictionary,rate);
+        tonal_grid,tonal_dictionary,rate,true);
     if(fixed.measured_fixed_spectral_energy&&
        fixed.measured_fixed_spectral_energy->sample_rate==static_cast<std::uint32_t>(rate.value()))
         bank.spectral=derive_native_dynamic_prefixes(fixed,amount,requested,dynamic_band_ids,channels);
@@ -186,7 +186,7 @@ native_family_role_payload(const NativeFamilySeedBank& bank,
     if(channels==2U) {
         bank.exact_side_grid.assign(side_grid.begin(),side_grid.end());
         bank.side=derive_native_side_prefixes(fixed,amount,requested,side_grid,
-            side_grid_denominator,side_dictionary,rate);
+            side_grid_denominator,side_dictionary,rate,true);
         for(std::size_t i=0;i<bank.stereo.size();++i)
             bank.stereo[i]=derive_native_stereo_seed(fixed,amount,requested,i+1U,true,exact_stereo_fixed_insertion);
     }

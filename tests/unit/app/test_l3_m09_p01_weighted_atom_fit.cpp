@@ -20,6 +20,7 @@ class M09WeightedAtomTest final:public QObject {
     Q_OBJECT
 private slots:
     void frozenUnweightedG0AndLimits();
+    void productProjectionUsesSupportWeightsAndRetainsLimits();
     void wholePopulationActualResponseWeightedFit();
     void errorStopsAndUnusableAtoms();
     void deterministicSelectionRanking();
@@ -39,6 +40,18 @@ void M09WeightedAtomTest::frozenUnweightedG0AndLimits() {
     QCOMPARE(*m09::project_atom_unweighted_g0(cells,true)
              .limited_gain_db,1.5);
     QVERIFY(!limited.authorizes_product_publication());
+}
+void M09WeightedAtomTest::productProjectionUsesSupportWeightsAndRetainsLimits() {
+    const std::array<m09::AtomProfileCell,2> cells{{{2.0,1.0,0.2},{0.0,1.0,0.8}}};
+    const auto old=m09::project_atom_unweighted_g0(cells,false);
+    const auto weighted=m09::project_atom_weighted_g0(cells,false);
+    QCOMPARE(*old.limited_gain_db,1.0);
+    QVERIFY(weighted.limited_gain_db&&std::abs(*weighted.limited_gain_db-0.4)<1e-12);
+    auto large=cells;large[0].residual_db=20.0;
+    QCOMPARE(*m09::project_atom_weighted_g0(large,false).limited_gain_db,3.0);
+    QCOMPARE(*m09::project_atom_weighted_g0(large,true).limited_gain_db,1.5);
+    auto bad=cells;bad[1].frozen_normalized_weight=0.0;
+    QVERIFY(!m09::project_atom_weighted_g0(bad,false).limited_gain_db);
 }
 void M09WeightedAtomTest::wholePopulationActualResponseWeightedFit() {
     const auto cells=example();

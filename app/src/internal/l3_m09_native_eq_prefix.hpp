@@ -14,7 +14,7 @@ struct NativeEqPrefix final {
 [[nodiscard]] inline std::vector<NativeEqPrefix> fit_native_eq_prefixes(
     std::span<const NativeEqFitCell> active,
     std::span<const NativeEqAtom> dictionary,core::SampleRate rate,
-    bool stereo_side,double deadband)
+    bool stereo_side,double deadband,bool protection_aware_fit=false)
 {
     std::vector<NativeEqPrefix> prefixes;
     if(active.empty()||dictionary.empty()||!std::isfinite(deadband)||deadband<0.0)return prefixes;
@@ -22,6 +22,19 @@ struct NativeEqPrefix final {
     for(const auto& a:dictionary)
         if(a.band_id.is_nil()||!ids.insert(a.band_id).second)return {};
     std::vector<NativeEqFitCell> residual(active.begin(),active.end());
+    if(protection_aware_fit) {
+        // Give protected zero-movement cells a stronger voice in the
+        // analytical fit before spending a full native render on it.
+        // No change to M11 mask, actual tolerances or measured weights.
+        double mass=0.0;
+        for(auto& cell:residual) {
+            if(!std::isfinite(cell.frozen_normalized_weight)||cell.frozen_normalized_weight<=0.0)return {};
+            if(cell.protected_cell)cell.frozen_normalized_weight*=4.0;
+            mass+=cell.frozen_normalized_weight;
+        }
+        if(!std::isfinite(mass)||mass<=0.0)return {};
+        for(auto& cell:residual)cell.frozen_normalized_weight/=mass;
+    }
     std::vector<NativeEqAtomFit> selected;
     std::set<core::Uuid> used;
     const std::size_t cap=stereo_side?3U:6U;
@@ -31,7 +44,7 @@ struct NativeEqPrefix final {
         std::optional<NativeEqAtomFit> best;
         for(const auto& atom:dictionary) {
             if(used.contains(atom.band_id))continue;
-            auto fit=fit_native_eq_atom(atom,residual,rate,stereo_side);
+            auto fit=fit_native_eq_atom(atom,residual,rate,stereo_side,protection_aware_fit);
             if(!fit||!usable_greedy_atom(fit->fit))continue;
             if(!best||atom_precedes_for_selection(fit->fit,best->fit))best=std::move(fit);
         }

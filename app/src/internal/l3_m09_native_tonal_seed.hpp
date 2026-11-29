@@ -39,7 +39,7 @@ native_tonal_fit_population(const m11_frozen::NativeFixedPopulation& fixed,
         const double delta=target.value->constraint_adjusted_z.value_or(target.value->desired_z)-*p.current_candidate_z;
         if(!std::isfinite(delta))return {};
         // Protected cells stay in the full fit with zero desired movement.
-        out.active.push_back({b.center_hz,g.protected_by_m11_mask?0.0:delta,p.paired_native_support});
+        out.active.push_back({b.center_hz,g.protected_by_m11_mask?0.0:delta,p.paired_native_support,g.protected_by_m11_mask});
         weight+=p.paired_native_support;
         if(!g.protected_by_m11_mask)out.eligible_grid[i]=delta;
     }
@@ -57,7 +57,7 @@ native_tonal_fit_population(const m11_frozen::NativeFixedPopulation& fixed,
     const m11_frozen::NativeFixedPopulation& fixed,
     const m08_frozen::AmountConfig& amount,const std::array<bool,4>& requested,
     std::span<const m05m06_real::T01ConfiguredBand> grid,
-    std::span<const NativeEqAtom> dictionary,core::SampleRate rate)
+    std::span<const NativeEqAtom> dictionary,core::SampleRate rate,bool protection_aware_fit=false)
 {
     const auto population=native_tonal_fit_population(fixed,amount,requested,grid);
     if(!population)return {};
@@ -88,7 +88,7 @@ native_tonal_fit_population(const m11_frozen::NativeFixedPopulation& fixed,
         const auto& smoothed=population->eligible_grid[static_cast<std::size_t>(it-grid.begin())];
         if(smoothed)cell.residual_db=*smoothed;
     }
-    auto prefixes=fit_native_eq_prefixes(active,legal,rate,false,m07_frozen::kBindings.front().deadband);
+    auto prefixes=fit_native_eq_prefixes(active,legal,rate,false,m07_frozen::kBindings.front().deadband,protection_aware_fit);
     for(auto& prefix:prefixes)prefix.exact_eligible_grid=population->eligible_grid;
     return prefixes;
 }

@@ -67,6 +67,27 @@ struct AtomProjection final {
     return {raw,bounded,raw==bounded?AtomSeedReason::ready:
                AtomSeedReason::seed_parameter_limited};
 }
+// Product seed heuristic: use the same support weights in projection
+// and ranking. Keep the historical unweighted API for frozen fixtures.
+[[nodiscard]] inline AtomProjection project_atom_weighted_g0(
+    std::span<const AtomProfileCell> cells,bool stereo_side)
+{
+    if(cells.empty())return {};
+    double numerator=0.0,denominator=0.0;
+    for(const auto& c:cells) {
+        if(!std::isfinite(c.residual_db)||!std::isfinite(c.atom_plus_one_db_response)||
+           !std::isfinite(c.frozen_normalized_weight)||c.frozen_normalized_weight<=0.0)return {};
+        numerator+=c.frozen_normalized_weight*c.residual_db*c.atom_plus_one_db_response;
+        denominator+=c.frozen_normalized_weight*c.atom_plus_one_db_response*c.atom_plus_one_db_response;
+    }
+    if(!std::isfinite(numerator)||!std::isfinite(denominator))return {};
+    if(denominator<=0.0)return {{},{},AtomSeedReason::unusable_zero_denominator};
+    const double raw=numerator/denominator;
+    if(!std::isfinite(raw))return {};
+    const double limit=stereo_side?1.5:3.0;
+    const double bounded=std::clamp(raw,-limit,limit);
+    return {raw,bounded,raw==bounded?AtomSeedReason::ready:AtomSeedReason::seed_parameter_limited};
+}
 struct AtomFitEvidence final {
     AtomFilter filter{AtomFilter::bell};
     double canonical_frequency_hz{};

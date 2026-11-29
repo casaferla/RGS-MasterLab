@@ -11,6 +11,7 @@ struct NativeEqAtom final {
 };
 struct NativeEqFitCell final {
     double frequency_hz{},residual_db{},frozen_normalized_weight{};
+    bool protected_cell{}; // seed heuristic only; not publication evidence
 };
 struct NativeEqAtomFit final {
     AtomFitResult fit;
@@ -22,7 +23,7 @@ struct NativeEqAtomFit final {
 [[nodiscard]] inline std::optional<NativeEqAtomFit>
 fit_native_eq_atom(const NativeEqAtom& atom,
     std::span<const NativeEqFitCell> exact_active_population,
-    core::SampleRate sample_rate,bool stereo_side)
+    core::SampleRate sample_rate,bool stereo_side,bool weighted_projection=false)
 {
     if(atom.band_id.is_nil()||exact_active_population.empty()||
        !std::isfinite(atom.frequency_hz)||!std::isfinite(atom.q_or_slope)||
@@ -60,7 +61,8 @@ fit_native_eq_atom(const NativeEqAtom& atom,
         cells.push_back({exact_active_population[i].residual_db,
             (*unit_response.value())[i].magnitude_db,
             exact_active_population[i].frozen_normalized_weight});
-    const auto projection=project_atom_unweighted_g0(cells,stereo_side);
+    const auto projection=weighted_projection?project_atom_weighted_g0(cells,stereo_side):
+        project_atom_unweighted_g0(cells,stereo_side);
     if(!projection.limited_gain_db)return {};
     auto bounded=make(*projection.limited_gain_db);
     if(!bounded)return {};
