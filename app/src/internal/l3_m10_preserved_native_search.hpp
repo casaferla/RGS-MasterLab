@@ -7,6 +7,7 @@
 #include "l3_m10_p2_canonical_trial_ticket.hpp"
 #include "l3_m11_native_fixed_assessment.hpp"
 #include "l3_m10_native_scope_key.hpp"
+#include "l3_serial_prefix_resource.hpp"
 #include <chrono>
 #include <array>
 
@@ -23,32 +24,65 @@ struct NativeFixedPrefixCache final {
         const M10ExactFixedPrefix* fixed{};
         const M10P2ExactPrefix* pre_p2{};
     };
+    m10_p2_memory::SerialPrefixResource resources;
     bool attempted{},owned_prefix_disabled{};
     std::optional<M10ExactFixedPrefix> prefix;
     std::optional<M10P2ExactPrefix> owned_prefix;
     std::optional<ExactCacheBytes> previous_owned_upstream;
     std::uint32_t hits{},pre_p2_hits{};
-    [[nodiscard]] Selection lookup(const M10P2RealNativeProductJob& job) {
+    ~NativeFixedPrefixCache() {
+        owned_prefix.reset();prefix.reset();resources.release_after_destruction();
+    }
+    template<class Prefix,class Create>
+    [[nodiscard]] bool create_prefix(std::optional<Prefix>& destination,
+        std::size_t pcm_bytes,Create&& create) {
+        std::optional<m10_p2_memory::OwnerReservedPrefixBudget> grant;
+#if defined(_WIN32)
+        grant=resources.acquire_current(pcm_bytes);
+        if(!grant)return false;
+#else
+        (void)pcm_bytes; // retain historical portable serial fallback
+#endif
+        try {
+            auto created=create(grant);
+            if(created) {
+                destination.emplace(std::move(*created.value()));
+                return true;
+            }
+        }catch(const std::bad_alloc&){}
+        resources.release_after_destruction();
+        return false;
+    }
+    [[nodiscard]] Selection lookup(const M10P2RealNativeProductJob& job,
+        const audio::AudioBufferView& source) {
+        const auto frames=source.frame_count().value();
+        const auto channels=source.format().channel_count();
+        if(frames<=0||channels<1U||channels>2U||
+           static_cast<std::uint64_t>(frames)>std::numeric_limits<std::size_t>::max()/
+               (static_cast<std::size_t>(channels)*sizeof(double)))return {};
+        const auto pcm_bytes=static_cast<std::size_t>(frames)*channels*sizeof(double);
         if(owned_prefix&&job.matches_exact_pre_p2_prefix(*owned_prefix)) {
             ++pre_p2_hits;return {nullptr,&*owned_prefix};
         }
-        owned_prefix.reset();
+        if(owned_prefix){owned_prefix.reset();resources.release_after_destruction();}
         const auto upstream=owned_prefix_disabled?std::nullopt:job.exact_owned_p2_upstream_content();
         const bool repeated=upstream&&previous_owned_upstream&&*upstream==*previous_owned_upstream;
         previous_owned_upstream=upstream;
         if(repeated) {
-            prefix.reset();attempted=false;
-            auto created=job.prepare_exact_pre_p2_prefix();
-            if(created) {
-                owned_prefix.emplace(std::move(*created.value()));
+            if(prefix){prefix.reset();resources.release_after_destruction();}
+            attempted=false;
+            if(create_prefix(owned_prefix,pcm_bytes,[&](auto grant){
+                return job.prepare_exact_pre_p2_prefix(std::nullopt,grant);
+            })) {
                 ++pre_p2_hits;return {nullptr,&*owned_prefix};
             }
             owned_prefix_disabled=true;
         }
         if(!attempted) {
             attempted=true;
-            auto created=job.prepare_exact_fixed_prefix();
-            if(created)prefix.emplace(std::move(*created.value()));
+            (void)create_prefix(prefix,pcm_bytes,[&](auto grant){
+                return job.prepare_exact_fixed_prefix(std::nullopt,grant);
+            });
         }
         if(!prefix||!job.matches_exact_fixed_prefix(*prefix))return {};
         ++hits;return {&*prefix,nullptr};
@@ -295,7 +329,7 @@ template<class ResolveOriginalTriple>
     const auto evaluated=evaluate_with_exact_completed_cache(env.cache,*exact,true,allow_new,[&](){
         NativeOnePassTiming timing;
         const auto start=NativeOnePassTiming::Clock::now();
-        const auto prefix=env.fixed_prefix_cache?env.fixed_prefix_cache->lookup(*job.value()):
+        const auto prefix=env.fixed_prefix_cache?env.fixed_prefix_cache->lookup(*job.value(),owners.current_prepared->view()):
             NativeFixedPrefixCache::Selection{};
         const auto prefix_us=NativeOnePassTiming::elapsed(start);
         effective_spec.serial_timing=env.performance?&timing:nullptr;
