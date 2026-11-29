@@ -6,6 +6,7 @@
 // No surrogate M21, extra render, M10/M13 or publication authority.
 #include "l3_product_offline_trial_job.hpp"
 #include <array>
+#include <chrono>
 #include <atomic>
 #include <cmath>
 #include <cstdint>
@@ -14,6 +15,15 @@
 #include <vector>
 
 namespace rgsml::app::l3_automatch {
+// Optional synchronous, caller-owned stage diagnostics. Never used for
+// admission, cache identity, ranking or cancellation. No shared writers.
+struct NativeOnePassTiming final {
+    using Clock=std::chrono::steady_clock;
+    std::int64_t render_us{},m19_m16_us{},m20_us{},p04_us{};
+    [[nodiscard]] static std::int64_t elapsed(Clock::time_point start) noexcept {
+        return std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-start).count();
+    }
+};
 struct ProductNativeOnePassSpec final {
     std::vector<m05m06_real::NativeFrameBand> spectral_bands;
     std::vector<m05m06_real::NativeFrameBand> stereo_bands;
@@ -33,6 +43,7 @@ struct ProductNativeOnePassSpec final {
     // this actual M19-gated full resource. M20 itself applies the
     // measured relative-power floor; missing bands remain missing.
     bool derive_native_common_profile_support{};
+    NativeOnePassTiming* serial_timing{};
 };
 // Resolve an omitted FFT size from the actual source rate, without
 // granting any missing Phase6 grid/grade or changing caller definitions.
@@ -130,8 +141,10 @@ measure_real_full_owned_pcm_native_once(
     if(spec.phase6_active_pcm_frames>
        static_cast<std::uint64_t>(view.frame_count().value()))
         return fail("L3_ONCE_ACTIVE_SCOPE_NOT_CURRENT");
+    const auto m19_start=NativeOnePassTiming::Clock::now();
     auto combined=analysis::measure_basic_level_and_true_peak_full_resource(
         full_resource);
+    if(spec.serial_timing)spec.serial_timing->m19_m16_us+=NativeOnePassTiming::elapsed(m19_start);
     if(!combined)return R::failure(*combined.error());
     auto& levels=combined.value()->levels;
     std::optional<analysis::NativeM19TonalGate> owned_gate;
@@ -202,9 +215,11 @@ measure_real_full_owned_pcm_native_once(
     }else if(channels!=1U)
         return fail("L3_ONCE_INVALID_AUDIO_CHANNELS");
     spec.source_support.selected_native_frame_sink=&spectral;
+    const auto m20_start=NativeOnePassTiming::Clock::now();
     auto tonal=analysis::measure_tonal_stereo_scope(
         view,view.absolute_start_frame(),view.frame_count(),
         view.timebase().frame_domain_id(),spec.source_support);
+    if(spec.serial_timing)spec.serial_timing->m20_us+=NativeOnePassTiming::elapsed(m20_start);
     if(!tonal)return R::failure(*tonal.error());
     if(cancellation&&cancellation->load(std::memory_order_acquire))
         return fail("L3_ONCE_CANCELLED_AFTER_M20");
@@ -244,9 +259,11 @@ measure_real_full_owned_pcm_native_once(
         for(const auto& b:spec.stereo_bands)
             s03.multiband.push_back({b.exact_canonical_index,{},{}});
     }
+    const auto p04_start=NativeOnePassTiming::Clock::now();
     auto p04=m05m06_real::measure_product_p04_d07_d09(
         view,static_cast<std::int64_t>(spec.phase6_active_pcm_frames),
         true,cancellation);
+    if(spec.serial_timing)spec.serial_timing->p04_us+=NativeOnePassTiming::elapsed(p04_start);
     if(p04.reason!=m05m06_real::P04ProductObservationReason::ready)
         return fail("L3_ONCE_NATIVE_P04_INVALID");
     std::optional<NativeSpectralSeedCarrier> carrier;
@@ -281,7 +298,9 @@ measure_real_product_candidate_once(
         return fail("L3_ONCE_MISSING_SOURCE_OR_GRID");
     if(cancellation&&cancellation->load(std::memory_order_acquire))
         return fail("L3_ONCE_CANCELLED_BEFORE_RENDER");
+    const auto render_start=NativeOnePassTiming::Clock::now();
     auto rendered=job.execute();
+    if(spec.serial_timing)spec.serial_timing->render_us+=NativeOnePassTiming::elapsed(render_start);
     if(!rendered)return R::failure(*rendered.error());
     if(cancellation&&cancellation->load(std::memory_order_acquire))
         return fail("L3_ONCE_CANCELLED_AFTER_RENDER");
