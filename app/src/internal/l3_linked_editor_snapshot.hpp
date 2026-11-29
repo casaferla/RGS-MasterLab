@@ -86,8 +86,10 @@ struct LinkedEditorSnapshot final {
         const bool dynamic=type=="rgsml.dsp.dynamic-eq";
         const bool transient=type=="rgsml.dsp.transient-shaper";
         const bool p2=type=="rgsml.dsp.streaming-true-peak-limiter";
-        if(!dynamic&&!transient&&!p2)continue;
-        if((dynamic&&!std::holds_alternative<dsp::DynamicEqParameters>(binding.parameters))||
+        const bool gain=type=="rgsml.dsp.gain";
+        if(!dynamic&&!transient&&!p2&&!gain)continue;
+        if((gain&&!std::holds_alternative<dsp::GainParameters>(binding.parameters))||
+           (dynamic&&!std::holds_alternative<dsp::DynamicEqParameters>(binding.parameters))||
            (transient&&!std::holds_alternative<dsp::TransientShaperParameters>(binding.parameters))||
            (p2&&(!std::holds_alternative<dsp::StreamingTruePeakLimiterParameters>(binding.parameters)||i+1U!=nodes.size()))||
            !registry->has_factory(type))return {};

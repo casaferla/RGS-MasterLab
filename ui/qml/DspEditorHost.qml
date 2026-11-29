@@ -865,7 +865,10 @@ Rectangle {
             visible: root.activeModule ? (root.activeModule.editorContentKey === "INPUT_GAIN") : false
             Layout.fillWidth: true
             Layout.fillHeight: true
-            viewModel: root.activeModule ? root.activeModule.gainViewModel : null
+            linkedModule: root.activeModule && root.activeModule.linkedReadOnly
+                && root.activeModule.editorContentKey === "INPUT_GAIN" ? root.activeModule : null
+            viewModel: root.activeModule && !root.activeModule.linkedReadOnly
+                ? root.activeModule.gainViewModel : null
             onEscapeToChainRequested: {
                 if (root.activeChainRow)
                     root.activeChainRow.forceActiveFocus()

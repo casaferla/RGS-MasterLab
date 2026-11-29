@@ -36,6 +36,7 @@ DspChainAdapterModel::DspChainAdapterModel(
 
 void DspChainAdapterModel::rebuild_adapters_from_authority()
 {
+    const bool selectedWasLinkedInstance=lastLinkedEditorIds_.contains(selectedInstanceId_);
     moduleAdapters_.clear();
 
     lastLinkedEditorOwner_.reset();
@@ -193,7 +194,7 @@ void DspChainAdapterModel::rebuild_adapters_from_authority()
 
     // Never replace a retired REF_LINKED instance with a different one
     // merely because the new plan happens to use the same DSP type.
-    const bool selectedWasLinked=selectedTypeId_==QStringLiteral("rgsml.dsp.dynamic-eq")||
+    const bool selectedWasLinked=selectedWasLinkedInstance||selectedTypeId_==QStringLiteral("rgsml.dsp.dynamic-eq")||
         selectedTypeId_==QStringLiteral("rgsml.dsp.transient-shaper")||
         selectedTypeId_==QStringLiteral("rgsml.dsp.streaming-true-peak-limiter");
     if (!selectionFound && !selectedTypeId_.isEmpty()&&!selectedWasLinked) {

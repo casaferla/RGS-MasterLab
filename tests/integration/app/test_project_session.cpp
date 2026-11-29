@@ -873,6 +873,40 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
     QVERIFY(!action.adopt());
     QVERIFY(session.previewController->has_private_m12_product_preview_ticket());
     QVERIFY(session.masteringChainState->execution_bindings()==protectedBindings);
+    // Every actual linked Gain must have its own Product adapter and exact
+    // read-only payload; never borrow the MANUAL Input Gain view model.
+    session.adapterModel->bindLinkedEditorPreviewController(session.previewController.get());
+    const auto gainEditorTicket=session.previewController->private_m12_product_preview_ticket();
+    QVERIFY(gainEditorTicket&&gainEditorTicket->replay);
+    for(const auto& binding:gainEditorTicket->replay->reference_bindings) {
+        const auto* gain=std::get_if<dsp::GainParameters>(&binding.parameters);
+        if(!gain)continue;
+        const auto linked=a::inspect_current_linked_editors(*session.previewController,*session.masteringChainState);
+        QVERIFY(linked);
+        const auto matches=std::count_if(linked->begin(),linked->end(),[&](const auto& s){
+            const auto* p=std::get_if<dsp::GainParameters>(&s.parameters);
+            return p&&s.instance.instance_id()==binding.instance_id&&p->gain_db()==gain->gain_db();});
+        QCOMPARE(matches,1);
+        const auto id=QString::fromStdString(binding.instance_id.to_string());
+        app::DspModuleAdapter* row=nullptr;
+        for(const auto& entry:session.adapterModel->modules()) {
+            auto* candidate=entry.value<app::DspModuleAdapter*>();
+            if(candidate&&candidate->instance_id()==id)row=candidate;
+        }
+        QVERIFY(row);
+        QVERIFY(row->linked_read_only());
+        QVERIFY(!row->gain_view_model());
+        QVERIFY(!row->bypass_supported()&&!row->reset_supported()&&!row->history_supported());
+        QCOMPARE(row->editor_content_key(),QStringLiteral("INPUT_GAIN"));
+        const auto projected=row->linked_parameters();
+        QVERIFY(projected.contains("gainDb"));
+        QCOMPARE(projected.value("gainDb").toDouble(),gain->gain_db());
+        const auto generation=session.previewController->preview_generation();
+        row->setBypass(true);row->undo();row->redo();row->resetToDefault();
+        QCOMPARE(row->linked_parameters(),projected);
+        QCOMPARE(session.previewController->preview_generation(),generation);
+        QVERIFY(session.masteringChainState->execution_bindings()==protectedBindings);
+    }
     QVERIFY(!QFileInfo::exists(baseline));
     QVERIFY(!a::capture_native_qt_product_session_verification_on_owner(session.project,
         session.gold,*operation.value(),*completed,wrongPlan,true,m13::MandatoryHardPredicate::passed));
