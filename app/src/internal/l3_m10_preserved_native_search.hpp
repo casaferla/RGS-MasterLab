@@ -83,7 +83,16 @@ struct NativeSearchPerformance final {
             if(graph)for(const auto& node:graph->linked.instances()) {
                 if(node.active())line+=std::string(node.module_type_id())+" ";
             }
-            if(score.measured)line+="J="+std::to_string(score.measured->total_j);
+            if(graph)for(const auto& binding:graph->bindings) {
+                if(const auto* gain=std::get_if<dsp::GainParameters>(&binding.parameters))
+                    line+="Gain_dB="+std::to_string(gain->gain_db())+" ";
+                if(const auto* limiter=std::get_if<dsp::StreamingTruePeakLimiterParameters>(&binding.parameters))
+                    line+="P2_ceiling_dBTP="+std::to_string(limiter->ceiling_db_tp())+
+                        " P2_drive_dB="+std::to_string(limiter->drive_db())+
+                        " P2_margin_pct="+std::to_string(limiter->margin_percent())+" ";
+            }
+            if(score.measured)line+="J="+std::to_string(score.measured->total_j)+
+                " Jtarget="+std::to_string(score.measured->target_j);
             if(!score.failure_detail.empty())line+=" "+score.failure_detail.substr(0,4096);
             native_trial_diagnostics.push_back(std::move(line));
         }
