@@ -649,7 +649,10 @@ ApplicationWindow {
             else if (state === "APPLIED" || state === "NUMERICAL CHECK PASSED" || state === "NO CORRECTION REQUIRED")
                 add("automatch", "SUCCESS", "AutoMatch: " + state
                     + (match.elapsedTimeText ? " · " + match.elapsedTimeText : ""))
-            else if (state === "CHECK INCOMPLETE" || state === "INPUT CHANGED")
+            else if (state === "INPUT CHANGED")
+                add("automatch", "WARNING", "AutoMatch: " + state
+                    + (match.errorText ? " — " + match.errorText : ""))
+            else if (state === "CHECK INCOMPLETE")
                 add("automatch", "WARNING", "AutoMatch: " + state)
             else if (state === "SEARCH FAILED") add("automatch", "ERROR", "AutoMatch: " + state)
         }

@@ -131,7 +131,7 @@ public:
             return false;
         error_.clear();
         if(!current(*operation_)){
-            error_="L3_PRODUCT_ACTION_STALE_CANDIDATE";
+            error_=stale_reason();
             phase_=Phase::stale;return false;
         }
         if(phase_==Phase::no_correction_prior_retained||phase_==Phase::zero_amount_prior_retained) {
@@ -198,7 +198,7 @@ public:
                    done.result.phase==NativeAutoMatchWorkerPhase::cancelled) {
                     phase_=Phase::cancelled;return;
                 }
-                if(!operation_||!current(*operation_)){phase_=Phase::stale;return;}
+                if(!operation_||!current(*operation_)){error_=stale_reason();phase_=Phase::stale;return;}
                 if(done.result.phase==NativeAutoMatchWorkerPhase::search_completed&&
                    done.result.search.status==m09_frozen::NativeProductSearchStatus::no_correction_required) {
                     if(replacing()) {
@@ -290,6 +290,7 @@ public:
         if((phase_==Phase::candidate_ready||phase_==Phase::no_correction||
             phase_==Phase::no_correction_prior_retained||phase_==Phase::zero_amount_prior_retained)&&
            operation_&&!current(*operation_)) {
+            error_=stale_reason();
             reviewed_.reset();review_diff_.reset();reviewed_project_.reset();completed_.reset();phase_=Phase::stale;
         }
         if(verification_result_) {
@@ -302,12 +303,32 @@ public:
                  currentOwner->identity!=verification_owner_->identity)&&
                 !fanout_.only_audition_switches_since(verification_owner_->epoch))||
                gold_.selection_revision()!=verification_result_->source_reference_owner().reference_selection_revision) {
+                error_=stale_reason();
                 diagnostic_.reset();verification_result_.reset();verification_owner_.reset();
                 phase_=Phase::stale;
             }
         }
     }
 private:
+    // Diagnostic only: compare the immutable capture with live owner-thread
+    // evidence. Do not infer a DSP edit merely from an epoch change.
+    [[nodiscard]] std::string stale_reason() const {
+        if(!operation_)return "PRODUCT STATE CHANGED";
+        const auto& accepted=operation_->capture.current;
+        if(selector_.prepared_realization_snapshot()!=accepted.source.prepared)
+            return "PREPARED SOURCE CHANGED";
+        if(gold_.selection_revision()!=accepted.reference.selection_revision)
+            return "REFERENCE CHANGED";
+        const auto& manual=product_.upstream.chain.chain();
+        const auto saved=accepted.frozen_manual_chain.instances();
+        const auto live=manual.instances();
+        if(manual.revision()!=accepted.frozen_manual_chain.revision()||
+           live.size()!=saved.size()||
+           !std::equal(live.begin(),live.end(),saved.begin())||
+           product_.upstream.chain.execution_bindings()!=accepted.source.manual_bindings)
+            return "DSP CHAIN MODIFIED";
+        return "PRODUCT STATE CHANGED";
+    }
     [[nodiscard]] ProjectSessionViewModel& project()const noexcept{return product_.upstream.project;}
     [[nodiscard]] bool owner()const noexcept{return QThread::currentThread()==project().thread();}
     [[nodiscard]] bool current(const NativeQtProductSession& operation)const {
