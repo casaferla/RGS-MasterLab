@@ -52,7 +52,7 @@ Rectangle {
     // Board04 plotRect specifications
     readonly property real plotX: 52
     readonly property real plotY: 10
-    readonly property real plotW: width - plotX - 12
+    readonly property real plotW: Math.max(1, width - plotX - 28)
     readonly property real plotH: height - plotY - 22
 
     function freqToX(freq) {
@@ -120,7 +120,7 @@ Rectangle {
             anchors.fill: parent
 
             Text {
-                x: parent.lineX - implicitWidth / 2
+                x: Math.max(2, Math.min(root.width - implicitWidth - 2, parent.lineX - implicitWidth / 2))
                 y: root.plotY + root.plotH + 4
                 text: {
                     if (parent.isEndpoint) {
@@ -140,7 +140,8 @@ Rectangle {
                 color: "#A1B5C9"
                 font.family: "Consolas"
                 font.pixelSize: 10
-                visible: parent.isMajor || parent.isEndpoint || root.plotW >= 700
+                visible: (parent.isEndpoint || parent.modelData < root.maxFreq)
+                    && (parent.isMajor || parent.isEndpoint || root.plotW >= 700)
             }
         }
     }
