@@ -112,6 +112,119 @@ run_preserved_native_top2(
             return event;
         },cancellation);
 }
+// Product v2: find a feasible point before committing to expensive
+// unconstrained seed ranking. Never treat a failed trial as an incumbent.
+// All proposals keep the immutable selected inventory and exact ticket.
+template<class BuildTypedTrial,class ResolveOriginalTriple>
+[[nodiscard]] inline RefinementBatchResult run_product_feasibility_search(
+    std::span<const std::size_t> ordinals,
+    std::span<const std::vector<Coordinate>> inventories,
+    std::uint32_t attempted_before,const PreservedNativeSearchEnvironment& env,
+    BuildTypedTrial&& build_trial,ResolveOriginalTriple&& resolve_original,
+    const std::atomic<bool>* cancellation)
+{
+    RefinementBatchResult out;
+    out.total_attempted=attempted_before;
+    const auto cancelled=[&](){return cancellation&&cancellation->load(std::memory_order_acquire);};
+    // Keep this diagnostic iteration bounded independently of the frozen
+    // 800-attempt upper bound. At most 16 feasibility probes + 32 original
+    // seeds if no early success, then at most 12 improvement probes.
+    const auto probe=[&](std::size_t index,const std::vector<double>& u,bool recovery) {
+        if(cancelled()||out.total_attempted>=kMaxRenderAnalyzeAttempts)return;
+        const auto ordinal=ordinals[index];
+        const auto& inventory=inventories[index];
+        auto ticket=m10_exact_native_trial_ticket(ordinal,inventory,u);
+        auto trial=std::invoke(build_trial,ordinal,inventory,u);
+        if(!ticket||!trial)return;
+        auto event=evaluate_preserved_native_cached(env,trial->graph,std::move(*ticket),
+            std::move(trial->key),std::move(trial->constraints),
+            trial->exact_current_typed_graph_preflight_passed,true,
+            [&](const M10P2FullNativeEvidence& measured){
+                return std::invoke(resolve_original,ordinal,measured);
+            },cancellation);
+        if(event.kind==EvaluationKind::attempted_complete||
+           event.kind==EvaluationKind::attempted_failure) {
+            ++out.total_attempted;
+            if(recovery&&env.performance)++env.performance->recovery_attempted;
+        }
+        if(event.kind!=EvaluationKind::attempted_complete&&
+           event.kind!=EvaluationKind::completed_cache_hit)return;
+        if(!event.measured||!event.measured->native_prediction||!valid_key(*event.measured)) {
+            out.reason=RefinementBatchReason::invalid_evaluation;
+            out.winning_refinement_index.reset();
+            return;
+        }
+        if(recovery&&env.performance)++env.performance->recovery_admitted;
+        Outcome admitted;
+        admitted.coordinates=inventory;
+        for(std::size_t j=0;j<u.size();++j)admitted.coordinates[j].normalized_u=u[j];
+        admitted.winner=std::move(*event.measured);
+        admitted.attempted_total=out.total_attempted;
+        if(out.winning_refinement_index&&
+           compare_measured(admitted.winner,out.candidate_refinements[
+                *out.winning_refinement_index].numerical.winner)>=0)return;
+        out.candidate_refinements.push_back({index,ordinal,std::move(admitted)});
+        out.winning_refinement_index=out.candidate_refinements.size()-1;
+        out.reason=RefinementBatchReason::complete;
+    };
+    const auto invalid=[&](){return out.reason==RefinementBatchReason::invalid_evaluation;};
+    const auto values=[&](std::size_t i){
+        std::vector<double> u;
+        for(const auto& c:inventories[i])u.push_back(c.normalized_u);
+        return u;
+    };
+    const auto at_fraction=[&](std::size_t i,double fraction)->std::optional<std::vector<double>> {
+        auto initial=values(i);
+        if(fraction==1.0)return initial;
+        const auto trial=std::invoke(build_trial,ordinals[i],inventories[i],initial);
+        if(!trial)return {};
+        return contract_native_seed(initial,trial->constraints.active_coordinates,fraction);
+    };
+    const auto early=std::min<std::size_t>(8U,ordinals.size());
+    for(double fraction:std::array<double,2>{0.0625,0.03125}) {
+        for(std::size_t i=0;i<early&&!out.winning_refinement_index&&!cancelled()&&!invalid();++i) {
+            if(const auto u=at_fraction(i,fraction))probe(i,*u,true);
+        }
+        if(out.winning_refinement_index||cancelled()||invalid())break;
+    }
+    // If conservative probes fail, evaluate each original ranked seed
+    // at most once, stopping on the first genuine admissible candidate.
+    for(std::size_t i=0;i<ordinals.size()&&!out.winning_refinement_index&&!cancelled()&&!invalid();++i)
+        probe(i,values(i),false);
+    if(out.winning_refinement_index&&!cancelled()&&!invalid()) {
+        const auto index=out.candidate_refinements[*out.winning_refinement_index].original_seed_trial_index;
+        // Improve along the actual seed direction. Rejected points never
+        // replace the feasible incumbent; try other fractions even if one fails.
+        for(double fraction:std::array<double,4>{0.125,0.25,0.5,1.0}) {
+            if(cancelled()||invalid())break;
+            if(const auto u=at_fraction(index,fraction)) {
+                const auto& incumbent=out.candidate_refinements[*out.winning_refinement_index].numerical.coordinates;
+                bool identical=u->size()==incumbent.size();
+                for(std::size_t j=0;j<u->size()&&identical;++j)identical=(*u)[j]==incumbent[j].normalized_u;
+                if(!identical)probe(index,*u,true);
+            }
+        }
+        // Bounded coordinate refinement around the incumbent, not the
+        // rejected original. Four coordinates, two directions each.
+        for(std::size_t j=0;j<std::min<std::size_t>(4U,inventories[index].size())&&!cancelled()&&!invalid();++j) {
+            std::vector<double> center;
+            for(const auto& c:out.candidate_refinements[*out.winning_refinement_index].numerical.coordinates)
+                center.push_back(c.normalized_u);
+            for(double sign:std::array<double,2>{-1.0,1.0}) {
+                if(cancelled()||invalid())break;
+                auto u=center;
+                u[j]+=sign*0.03125;
+                if(u[j]>=0.0&&u[j]<=1.0)probe(index,u,true);
+            }
+        }
+    }
+    if(cancelled()) {
+        out.reason=RefinementBatchReason::cancelled;
+        out.winning_refinement_index.reset();
+    } else if(out.total_attempted>=kMaxRenderAnalyzeAttempts&&out.winning_refinement_index)
+        out.reason=RefinementBatchReason::budget_exhausted;
+    return out;
+}
 // Execute the selected combined seeds using exactly the same evaluator
 // that will refine them. No unmeasured seed may enter the top-two list.
 template<class BuildTypedTrial,class ResolveOriginalTriple>
@@ -141,6 +254,9 @@ run_preserved_native_seed_and_refinement(
         if(!inventory)return result;
         sorted.push_back(std::move(*inventory));
     }
+    if(env.product_recovery_v2)
+        return run_product_feasibility_search(ordered_ordinals,sorted,attempts_before_seeds,
+            env,build_trial,resolve_original,cancellation);
     std::vector<SeedTrial> seeds;
     seeds.reserve(sorted.size());
     for(std::size_t i=0;i<sorted.size();++i) {
