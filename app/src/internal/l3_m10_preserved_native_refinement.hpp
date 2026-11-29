@@ -119,6 +119,7 @@ run_preserved_native_top2(
 struct ProductQualitySeed final {
     std::size_t index{};
     unsigned domains{};
+    bool gain_and_p2{};
 };
 [[nodiscard]] inline unsigned product_quality_domain_mask(const PreservedNativeGraph& graph)
 {
@@ -158,6 +159,12 @@ struct ProductQualitySeed final {
             const auto before=out.size();add(s);
             if(out.size()!=before)break;
         }
+    }
+    // Loudness may require a limiter to make the desired gain physically
+    // feasible. Prefer the actual Gain+P2 family over a bare Gain seed.
+    if(requested&8U)for(const auto& s:seeds)if(s.gain_and_p2&&(s.domains&requested)==8U) {
+        const auto before=out.size();add(s);
+        if(out.size()!=before)break;
     }
     for(unsigned bit:{8U,2U,4U,1U}) {
         if(!(requested&bit))continue;
@@ -274,9 +281,14 @@ template<class BuildTypedTrial,class ResolveOriginalTriple>
                 if(!identical)probe(index,*u,true);
             }
         }
-        // Bounded coordinate refinement around the incumbent, not the
-        // rejected original. Four coordinates, two directions each.
-        for(std::size_t j=0;j<std::min<std::size_t>(4U,inventories[index].size())&&!cancelled()&&!invalid();++j) {
+        // On multidomain jobs reserve evaluation capacity for competing
+        // graphs before local coordinate refinement. Single-domain jobs
+        // retain their original bounded local pass.
+        const auto first_trial=std::invoke(build_trial,ordinals[index],inventories[index],values(index));
+        const bool multi=first_trial&&std::count(first_trial->constraints.m08_corrective_mask.begin(),
+            first_trial->constraints.m08_corrective_mask.end(),true)>1;
+        const auto local_coordinates=multi?0U:4U;
+        for(std::size_t j=0;j<std::min<std::size_t>(local_coordinates,inventories[index].size())&&!cancelled()&&!invalid();++j) {
             std::vector<double> center;
             for(const auto& c:out.candidate_refinements[*out.winning_refinement_index].numerical.coordinates)
                 center.push_back(c.normalized_u);
@@ -302,8 +314,14 @@ template<class BuildTypedTrial,class ResolveOriginalTriple>
             std::vector<ProductQualitySeed> seeds;
             for(std::size_t i=0;i<ordinals.size()&&!cancelled()&&!invalid();++i) {
                 const auto trial=std::invoke(build_trial,ordinals[i],inventories[i],values(i));
-                if(trial&&trial->exact_current_typed_graph_preflight_passed)
-                    seeds.push_back({i,product_quality_domain_mask(trial->graph)});
+                if(trial&&trial->exact_current_typed_graph_preflight_passed) {
+                    bool gain=false,p2=false;
+                    for(const auto& b:trial->graph.bindings) {
+                        gain|=std::holds_alternative<dsp::GainParameters>(b.parameters);
+                        p2|=std::holds_alternative<dsp::StreamingTruePeakLimiterParameters>(b.parameters);
+                    }
+                    seeds.push_back({i,product_quality_domain_mask(trial->graph),gain&&p2});
+                }
             }
             const auto alternatives=product_quality_seed_order(seeds,requested,incumbent_index,6U);
             // Two deterministic passes at useful strengths. Preserve the
@@ -334,7 +352,18 @@ template<class BuildTypedTrial,class ResolveOriginalTriple>
                 for(const auto i:ranked) {
                     if(cancelled()||invalid()||out.total_attempted>=local_limit)break;
                     const auto& inventory=inventories[i];
-                    for(std::size_t j=0;j<std::min<std::size_t>(2U,inventory.size());++j) {
+                    // One coordinate per distinct semantic node first:
+                    // do not spend every probe on the first EQ band while
+                    // a compressor, imager or Gain is never perturbed.
+                    std::vector<std::size_t> coordinates;
+                    for(std::size_t j=0;j<inventory.size()&&coordinates.size()<3U;++j)
+                        if(std::none_of(coordinates.begin(),coordinates.end(),[&](auto k){
+                            return inventory[k].semantic_node_id==inventory[j].semantic_node_id;
+                        }))coordinates.push_back(j);
+                    for(std::size_t j=0;j<inventory.size()&&coordinates.size()<3U;++j)
+                        if(std::find(coordinates.begin(),coordinates.end(),j)==coordinates.end())
+                            coordinates.push_back(j);
+                    for(const auto j:coordinates) {
                         if(cancelled()||invalid()||out.total_attempted>=local_limit)break;
                         std::vector<double> center;
                         for(const auto& coordinate:topology_best[i]->coordinates)

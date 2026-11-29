@@ -174,6 +174,9 @@ void P2RealNativeProductTest::qualityOrderReservesMultidomainAndSingleDomainSeed
     const auto reduced=m::product_quality_seed_order(seeds,3U,0U,2U);
     const std::vector<std::size_t> reducedExpected{2,7};
     QVERIFY(reduced==reducedExpected);
+    const std::vector<m::ProductQualitySeed> loudness{{0,1U},{1,8U},{2,8U,true}};
+    const std::vector<std::size_t> preferred{2};
+    QVERIFY(m::product_quality_seed_order(loudness,9U,0U,1U)==preferred);
 }
 void P2RealNativeProductTest::nativeRecoveryContractsOnlyTowardExactAnchors() {
     namespace m=a::m10_frozen;
