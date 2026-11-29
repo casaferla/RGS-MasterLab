@@ -287,7 +287,7 @@ jobs:
           if ($first) { $first.Line >> $env:GITHUB_STEP_SUMMARY }
           if ($code -eq 0 -and $verified) {
             "Result: M12 adoption and independent M13 numerical PASS (not formal FQ)" >> $env:GITHUB_STEP_SUMMARY
-          } elseif ($outcome -and $outcome.Line -match 'admitted=0\b' -and $outcome.Line -match 'attempted=[1-9][0-9]*\b') {
+          } elseif ($outcome -and $outcome.Line -match 'worker=4 status=3 fixed=2;' -and $outcome.Line -match 'admitted=0\b' -and $outcome.Line -match 'attempted=[1-9][0-9]*\b') {
             "Result: NO ADMISSIBLE CANDIDATE — diagnostic outcome, not a successful match." >> $env:GITHUB_STEP_SUMMARY
             Write-Warning 'MUSIC_REPLAY_NO_ADMISSIBLE_CANDIDATE; inspect retained full trial diagnostics.'
           } else {
