@@ -80,6 +80,7 @@ class P2RealNativeProductTest final:public QObject {
 private slots:
     void nativePerformanceSeparatesAttemptsAndCacheHits();
     void nativeRecoveryContractsOnlyTowardExactAnchors();
+    void qualityOrderReservesMultidomainAndSingleDomainSeeds();
     void productDiverseSelectionReservesSimpleRoles();
     void nativePerformanceNeedsIndependentM16ForFirstAdmissible();
     void genuineM10CandidateRunsPostLinkedP2AndNativeAnalysis();
@@ -159,6 +160,20 @@ void P2RealNativeProductTest::productDiverseSelectionReservesSimpleRoles() {
     const std::set<std::size_t> unique(order.begin(),order.end());
     QCOMPARE(unique.size(),order.size());
     QVERIFY(order==m::product_diverse_seed_order(seeds));
+}
+void P2RealNativeProductTest::qualityOrderReservesMultidomainAndSingleDomainSeeds() {
+    namespace m=a::m10_frozen;
+    const std::vector<m::ProductQualitySeed> seeds{
+        {0,1U},{1,1U},{2,3U},{3,15U},{4,15U},{5,7U},{6,8U},
+        {7,2U},{8,4U},{9,0U}};
+    const auto selected=m::product_quality_seed_order(seeds,15U,0U,6U);
+    const std::vector<std::size_t> expected{3,5,2,6,7,8};
+    QVERIFY(selected==expected);
+    QVERIFY(selected==m::product_quality_seed_order(seeds,15U,0U,6U));
+    QVERIFY(m::product_quality_seed_order(seeds,0U,0U,6U).empty());
+    const auto reduced=m::product_quality_seed_order(seeds,3U,0U,2U);
+    const std::vector<std::size_t> reducedExpected{2,7};
+    QVERIFY(reduced==reducedExpected);
 }
 void P2RealNativeProductTest::nativeRecoveryContractsOnlyTowardExactAnchors() {
     namespace m=a::m10_frozen;

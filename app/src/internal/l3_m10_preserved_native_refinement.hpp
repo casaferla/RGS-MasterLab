@@ -4,6 +4,7 @@
 // no callback may manufacture a measured J.
 #include "l3_m10_preserved_native_search.hpp"
 #include "l3_m10_frozen_refinement_batch.hpp"
+#include <bit>
 
 namespace rgsml::app::l3_automatch::m10_frozen {
 // Recovery changes only coordinates with a distinct immutable reference.
@@ -112,7 +113,63 @@ run_preserved_native_top2(
             return event;
         },cancellation);
 }
-// Product v2: find a feasible point before committing to expensive
+// Product quality scheduling, NOT an alternative objective or authority.
+// The graph is already legally bound by M09. A mask describes capabilities,
+// not achieved quality; only full native measurements may rank incumbents.
+struct ProductQualitySeed final {
+    std::size_t index{};
+    unsigned domains{};
+};
+[[nodiscard]] inline unsigned product_quality_domain_mask(const PreservedNativeGraph& graph)
+{
+    unsigned mask=0;
+    for(const auto& b:graph.bindings) {
+        if(const auto* eq=std::get_if<dsp::ParametricEqParameters>(&b.parameters)) {
+            for(const auto& band:eq->bands()) {
+                if(!band.enabled())continue;
+                mask|=band.routing()==dsp::EqRouting::SIDE?4U:1U;
+            }
+        } else if(std::holds_alternative<dsp::DynamicEqParameters>(b.parameters)||
+                  std::holds_alternative<dsp::CompressorParameters>(b.parameters)||
+                  std::holds_alternative<dsp::TransientShaperParameters>(b.parameters))mask|=2U;
+        else if(std::holds_alternative<dsp::StereoMsParameters>(b.parameters))mask|=4U;
+        else if(std::holds_alternative<dsp::GainParameters>(b.parameters)||
+                std::holds_alternative<dsp::StreamingTruePeakLimiterParameters>(b.parameters))mask|=8U;
+    }
+    return mask;
+}
+// Reserve broad legal combinations and individual-domain anchors, then
+// fill with distinct domain masks. Stable seed order resolves all ties.
+[[nodiscard]] inline std::vector<std::size_t> product_quality_seed_order(
+    std::span<const ProductQualitySeed> seeds,unsigned requested,
+    std::size_t incumbent,std::size_t limit)
+{
+    std::vector<std::size_t> out;
+    std::vector<unsigned> used_masks;
+    const auto add=[&](const ProductQualitySeed& s) {
+        const unsigned m=s.domains&requested;
+        if(out.size()>=limit||!m||s.index==incumbent||
+           std::find(out.begin(),out.end(),s.index)!=out.end()||
+           std::find(used_masks.begin(),used_masks.end(),m)!=used_masks.end())return;
+        out.push_back(s.index);used_masks.push_back(m);
+    };
+    for(int width=4;width>=2;--width) {
+        for(const auto& s:seeds)if(std::popcount(s.domains&requested)==width) {
+            const auto before=out.size();add(s);
+            if(out.size()!=before)break;
+        }
+    }
+    for(unsigned bit:{8U,2U,4U,1U}) {
+        if(!(requested&bit))continue;
+        for(const auto& s:seeds)if((s.domains&requested)==bit) {
+            const auto before=out.size();add(s);
+            if(out.size()!=before)break;
+        }
+    }
+    for(const auto& s:seeds)add(s);
+    return out;
+}
+// Product v3: find a feasible point before committing to expensive
 // unconstrained seed ranking. Never treat a failed trial as an incumbent.
 // All proposals keep the immutable selected inventory and exact ticket.
 template<class BuildTypedTrial,class ResolveOriginalTriple>
@@ -132,8 +189,16 @@ template<class BuildTypedTrial,class ResolveOriginalTriple>
     // selected multidomain topologies once a genuine incumbent exists.
     const auto local_limit=attempted_before+std::min<std::uint32_t>(
         60U,kMaxRenderAnalyzeAttempts-attempted_before);
+    std::vector<std::optional<Outcome>> topology_best(ordinals.size());
+    // Record evaluated proposals even on rejection: avoid repeated native
+    // work at identical coordinates (failed results are not score caches).
+    std::vector<std::vector<std::vector<double>>> proposals(ordinals.size());
     const auto probe=[&](std::size_t index,const std::vector<double>& u,bool recovery) {
-        if(cancelled()||out.total_attempted>=local_limit)return;
+        if(cancelled()||out.total_attempted>=local_limit||
+           out.reason==RefinementBatchReason::invalid_evaluation)return;
+        auto& seen=proposals[index];
+        if(std::find(seen.begin(),seen.end(),u)!=seen.end())return;
+        seen.push_back(u);
         const auto ordinal=ordinals[index];
         const auto& inventory=inventories[index];
         auto ticket=m10_exact_native_trial_ticket(ordinal,inventory,u);
@@ -163,6 +228,8 @@ template<class BuildTypedTrial,class ResolveOriginalTriple>
         for(std::size_t j=0;j<u.size();++j)admitted.coordinates[j].normalized_u=u[j];
         admitted.winner=std::move(*event.measured);
         admitted.attempted_total=out.total_attempted;
+        auto& local=topology_best[index];
+        if(!local||compare_measured(admitted.winner,local->winner)<0)local=admitted;
         if(out.winning_refinement_index&&
            compare_measured(admitted.winner,out.candidate_refinements[
                 *out.winning_refinement_index].numerical.winner)>=0)return;
@@ -221,62 +288,62 @@ template<class BuildTypedTrial,class ResolveOriginalTriple>
             }
         }
     }
-    // Product quality pass: a feasible Gain is a floor, not proof that
-    // the other requested domains have no useful correction. Only use
-    // previously bound legal seeds, with a fixed eight-probe proposal cap.
-    // Keep loudness-only/mono regression and frozen legacy path unchanged.
-    if(out.winning_refinement_index&&!cancelled()&&!invalid()&&env.fixed.stereo_safety_required) {
+    // Quality First: do not spend the entire search on tiny contractions
+    // of one graph. Explore already authorized combinations across domains,
+    // then refine the two best independently measured topologies.
+    if(out.winning_refinement_index&&!cancelled()&&!invalid()) {
         const auto incumbent_index=out.candidate_refinements[*out.winning_refinement_index].original_seed_trial_index;
-        const auto incumbent_trial=std::invoke(build_trial,ordinals[incumbent_index],
+        const auto initial=std::invoke(build_trial,ordinals[incumbent_index],
             inventories[incumbent_index],values(incumbent_index));
-        if(incumbent_trial&&std::count(incumbent_trial->constraints.m08_corrective_mask.begin(),
-            incumbent_trial->constraints.m08_corrective_mask.end(),true)>1) {
-            std::vector<std::size_t> alternatives;
-            for(std::size_t i=0;i<early&&alternatives.size()<4U;++i) {
-                if(i==incumbent_index||inventories[i].empty())continue;
-                alternatives.push_back(i);
+        unsigned requested=0;
+        if(initial)for(std::size_t d=0;d<4;++d)
+            if(initial->constraints.m08_corrective_mask[d])requested|=1U<<d;
+        if(std::popcount(requested)>1) {
+            std::vector<ProductQualitySeed> seeds;
+            for(std::size_t i=0;i<ordinals.size()&&!cancelled()&&!invalid();++i) {
+                const auto trial=std::invoke(build_trial,ordinals[i],inventories[i],values(i));
+                if(trial&&trial->exact_current_typed_graph_preflight_passed)
+                    seeds.push_back({i,product_quality_domain_mask(trial->graph)});
             }
-            for(double fraction:std::array<double,2>{0.015625,0.03125}) {
+            const auto alternatives=product_quality_seed_order(seeds,requested,incumbent_index,6U);
+            // Two deterministic passes at useful strengths. Preserve the
+            // current feasible candidate even if every alternative fails.
+            for(double fraction:std::array<double,2>{0.25,0.75}) {
                 for(const auto i:alternatives) {
                     if(cancelled()||invalid()||out.total_attempted>=local_limit)break;
                     if(const auto u=at_fraction(i,fraction))probe(i,*u,true);
                 }
                 if(cancelled()||invalid()||out.total_attempted>=local_limit)break;
             }
-            // If the quality pass found a better topology, explore the
-            // interval between its conservative successful probes and
-            // the original 1/16 feasibility probe. Bound to three exact
-            // proposals; keep the measured comparator and incumbent.
-            if(!cancelled()&&!invalid()&&out.winning_refinement_index) {
-                const auto quality_index=out.candidate_refinements[
-                    *out.winning_refinement_index].original_seed_trial_index;
-                if(quality_index!=incumbent_index) {
-                    for(double fraction:std::array<double,3>{0.0390625,0.046875,0.0546875}) {
-                        if(cancelled()||invalid()||out.total_attempted>=local_limit)break;
-                        if(const auto u=at_fraction(quality_index,fraction))probe(quality_index,*u,true);
-                    }
+            std::vector<std::size_t> ranked;
+            for(std::size_t i=0;i<topology_best.size();++i)
+                if(topology_best[i])ranked.push_back(i);
+            std::stable_sort(ranked.begin(),ranked.end(),[&](auto a,auto b){
+                return compare_measured(topology_best[a]->winner,topology_best[b]->winner)<0;
+            });
+            if(ranked.size()>2U)ranked.resize(2U);
+            for(const auto i:ranked) {
+                for(double fraction:std::array<double,3>{0.5,1.0,0.875}) {
+                    if(cancelled()||invalid()||out.total_attempted>=local_limit)break;
+                    if(const auto u=at_fraction(i,fraction))probe(i,*u,true);
                 }
             }
-            // Saturated loudness objective cannot distinguish very small
-            // gains. Search a few larger legal Gain+P2 seed fractions;
-            // actual M16, M11 and full 27-slot measurement still decide.
-            if(!cancelled()&&!invalid()&&incumbent_trial->constraints.m08_corrective_mask[3]) {
-                for(std::size_t i=0;i<ordinals.size();++i) {
+            // Keep each topology's own measured center, never copy the
+            // coordinate vector of a different graph. Halve step on plateau.
+            for(double step:std::array<double,2>{0.0625,0.03125}) {
+                for(const auto i:ranked) {
                     if(cancelled()||invalid()||out.total_attempted>=local_limit)break;
-                    const auto trial=std::invoke(build_trial,ordinals[i],inventories[i],values(i));
-                    if(!trial)continue;
-                    bool gain=false,p2=false;
-                    for(const auto& node:trial->graph.linked.instances()) {
-                        if(!node.active())continue;
-                        gain|=node.module_type_id()=="rgsml.dsp.gain";
-                        p2|=node.module_type_id()=="rgsml.dsp.streaming-true-peak-limiter";
-                    }
-                    if(!gain||!p2)continue;
-                    for(double fraction:std::array<double,4>{0.125,0.25,0.5,1.0}) {
+                    const auto& inventory=inventories[i];
+                    for(std::size_t j=0;j<std::min<std::size_t>(2U,inventory.size());++j) {
                         if(cancelled()||invalid()||out.total_attempted>=local_limit)break;
-                        if(const auto u=at_fraction(i,fraction))probe(i,*u,true);
+                        std::vector<double> center;
+                        for(const auto& coordinate:topology_best[i]->coordinates)
+                            center.push_back(coordinate.normalized_u);
+                        for(double sign:{-1.0,1.0}) {
+                            auto u=center;u[j]+=sign*step;
+                            if(u[j]>=0.0&&u[j]<=1.0)probe(i,u,true);
+                        }
                     }
-                    break;
                 }
             }
         }
