@@ -148,7 +148,7 @@ Rectangle {
                 Layout.maximumWidth: root.compactWidth ? 68 : 92
                 visible: !!root.dynamicActivity
                 enabled: !!root.dynamicActivity
-                onClicked: { root.showActivity = !root.showActivity; if (root.showActivity) root.showDynamics = false }
+                onClicked: root.showActivity = !root.showActivity
                 Accessible.name: "Toggle truthful dynamic EQ activity"
                 ToolTip.text: "Show observed DSP band activity when accepted render telemetry exists"
                 ToolTip.visible: (hovered) && stationaryTooltipDwell2.ready
@@ -170,14 +170,14 @@ Rectangle {
                 Layout.minimumWidth: root.compactWidth ? 78 : 100
                 Layout.preferredWidth: root.compactWidth ? 78 : 100
                 Layout.maximumWidth: root.compactWidth ? 78 : 100
-                enabled: root.spectrumViewModel !== null && root.spectrumViewModel !== undefined
+                enabled: !root.showActivity && root.spectrumViewModel !== null && root.spectrumViewModel !== undefined
                 onClicked: {
                     if (root.spectrumViewModel) {
                         root.spectrumViewModel.toggleSpectrum()
                     }
                 }
                 Accessible.name: "Toggle Live Spectrum display"
-                ToolTip.text: "Show or hide the real-time Live Spectrum overlay"
+                ToolTip.text: root.showActivity ? "Return to the EQ graph to change Spectrum" : "Show or hide the real-time Live Spectrum overlay"
                 ToolTip.visible: (hovered) && stationaryTooltipDwell3.ready
                 ToolTip.delay: 0
                 StudioTooltipDwell {
@@ -291,7 +291,7 @@ Rectangle {
                     enabled: !!root.dynamicsControls && root.dynamicsControls.loaded
                     selected: root.showDynamics
                     tone: root.showDynamics ? "primary" : "secondary"
-                    onClicked: { root.showDynamics = !root.showDynamics; if (root.showDynamics) root.showActivity = false }
+                    onClicked: root.showDynamics = !root.showDynamics
                     Accessible.name: "Show or hide Dynamic EQ dynamics inspector"
                     ToolTip.text: "Switch between filter and dynamics controls"
                     ToolTip.visible: dynamicEqDynamicsDwell.ready
@@ -302,18 +302,29 @@ Rectangle {
         }
 
         // Response Graph (Flexible min 200 lp)
-        DynamicEqGraph {
-            objectName: "parametricEqGraph"
+        Item {
+            objectName: "dynamicEqGraphRegion"
             Layout.minimumWidth: 0
             Layout.fillWidth: true
             Layout.fillHeight: true
-            // The response graph is the vertically elastic surface. A constant low
-            // minimum avoids a vertical breakpoint and lets the layout consume exactly
-            // the height left after the fixed control tiers.
             Layout.minimumHeight: 102
-            viewModel: root.viewModel
-            spectrumViewModel: root.spectrumViewModel
-            manualEditable: root.manualEditable
+
+            DynamicEqGraph {
+                objectName: "parametricEqGraph"
+                anchors.fill: parent
+                visible: !root.showActivity
+                enabled: visible
+                viewModel: root.viewModel
+                spectrumViewModel: root.spectrumViewModel
+                manualEditable: root.manualEditable
+            }
+            DynamicEqActivityCompanion {
+                anchors.fill: parent
+                visible: root.showActivity
+                enabled: visible
+                activityViewModel: root.dynamicActivity
+                bandViewModel: root.viewModel
+            }
 
             // A validation problem becomes a nonpersistent overlay at the
             // graph's lower edge; no extra height is consumed in the root.
@@ -381,7 +392,7 @@ Rectangle {
 
             RowLayout {
                 id: filterInspector
-                visible: !root.showDynamics && !root.showActivity
+                visible: !root.showDynamics
                 enabled: visible
                 anchors.fill: parent
                 anchors.leftMargin: 8
@@ -749,17 +760,11 @@ Rectangle {
             DynamicEqDynamicsCompanion {
                 id: dynamicCompanion
                 anchors.fill: parent
-                visible: !root.showActivity && root.showDynamics && !!root.dynamicsControls && root.dynamicsControls.loaded
+                visible: root.showDynamics && !!root.dynamicsControls && root.dynamicsControls.loaded
                 enabled: visible
                 dynamicsViewModel: root.dynamicsControls
                 bandViewModel: root.viewModel
                 onCloseRequested: root.showDynamics = false
-            }
-            DynamicEqActivityCompanion {
-                anchors.fill: parent
-                visible: root.showActivity
-                enabled: visible
-                activityViewModel: root.dynamicActivity
             }
         }
 
