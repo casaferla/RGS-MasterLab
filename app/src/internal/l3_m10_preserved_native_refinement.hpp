@@ -243,6 +243,42 @@ template<class BuildTypedTrial,class ResolveOriginalTriple>
                 }
                 if(cancelled()||invalid()||out.total_attempted>=local_limit)break;
             }
+            // If the quality pass found a better topology, explore the
+            // interval between its conservative successful probes and
+            // the original 1/16 feasibility probe. Bound to three exact
+            // proposals; keep the measured comparator and incumbent.
+            if(!cancelled()&&!invalid()&&out.winning_refinement_index) {
+                const auto quality_index=out.candidate_refinements[
+                    *out.winning_refinement_index].original_seed_trial_index;
+                if(quality_index!=incumbent_index) {
+                    for(double fraction:std::array<double,3>{0.0390625,0.046875,0.0546875}) {
+                        if(cancelled()||invalid()||out.total_attempted>=local_limit)break;
+                        if(const auto u=at_fraction(quality_index,fraction))probe(quality_index,*u,true);
+                    }
+                }
+            }
+            // Saturated loudness objective cannot distinguish very small
+            // gains. Search a few larger legal Gain+P2 seed fractions;
+            // actual M16, M11 and full 27-slot measurement still decide.
+            if(!cancelled()&&!invalid()&&incumbent_trial->constraints.m08_corrective_mask[3]) {
+                for(std::size_t i=0;i<ordinals.size();++i) {
+                    if(cancelled()||invalid()||out.total_attempted>=local_limit)break;
+                    const auto trial=std::invoke(build_trial,ordinals[i],inventories[i],values(i));
+                    if(!trial)continue;
+                    bool gain=false,p2=false;
+                    for(const auto& node:trial->graph.linked.instances()) {
+                        if(!node.active())continue;
+                        gain|=node.module_type_id()=="rgsml.dsp.gain";
+                        p2|=node.module_type_id()=="rgsml.dsp.streaming-true-peak-limiter";
+                    }
+                    if(!gain||!p2)continue;
+                    for(double fraction:std::array<double,4>{0.125,0.25,0.5,1.0}) {
+                        if(cancelled()||invalid()||out.total_attempted>=local_limit)break;
+                        if(const auto u=at_fraction(i,fraction))probe(i,*u,true);
+                    }
+                    break;
+                }
+            }
         }
     }
     if(cancelled()) {
