@@ -16,6 +16,10 @@ Item {
     property string stateText: "TELEMETRY UNAVAILABLE"
     readonly property real secondsVisible: 5.0
     readonly property int maxBuckets: 4096
+    // Independent label, scale and plot columns; never draw under a label.
+    readonly property int scaleRight: 82
+    readonly property int plotLeft: 92
+    readonly property int plotRightMargin: 74
     readonly property color attackHue: "#C4774A"
     readonly property color sustainHue: "#45BFAE"
 
@@ -97,23 +101,23 @@ Item {
         font.family: "Segoe UI"; font.pixelSize: 10
     }
     Text {
-        x: 14; y: 32; text: "ATTACK"
+        x: 14; y: Math.round(plot.y + plot.height / 4 - height / 2); text: "ATTACK"
         color: root.attackHue; font.pixelSize: 10; font.bold: true
     }
     Text {
         anchors.right: parent.right; anchors.rightMargin: 14
-        y: 32
+        y: Math.round(plot.y + plot.height / 4 - height / 2)
         text: root.signedDb(root.currentAttackDb)
         color: root.attackHue; font.family: "Consolas"; font.pixelSize: 12
     }
     Text {
-        x: 14; y: Math.round(parent.height / 2) + 6
+        x: 14; y: Math.round(plot.y + 3 * plot.height / 4 - height / 2)
         text: "SUSTAIN"; color: root.sustainHue
         font.pixelSize: 10; font.bold: true
     }
     Text {
         anchors.right: parent.right; anchors.rightMargin: 14
-        y: Math.round(parent.height / 2) + 6
+        y: Math.round(plot.y + 3 * plot.height / 4 - height / 2)
         text: root.signedDb(root.currentSustainDb)
         color: root.sustainHue; font.family: "Consolas"; font.pixelSize: 12
     }
@@ -134,10 +138,11 @@ Item {
         onPaint: {
             const ctx = getContext("2d")
             ctx.reset()
-            const left = 64, right = Math.max(left + 1, width - 12)
+            const left = root.plotLeft, right = Math.max(left + 1, width - root.plotRightMargin)
             const plotW = right - left
-            const laneHeight = Math.max(12, height / 2 - 14)
-            const laneCenters = [laneHeight * 0.56, height / 2 + laneHeight * 0.65]
+            const laneHeight = height / 2
+            const laneCenters = [height / 4, 3 * height / 4]
+            const amplitude = Math.max(0, laneHeight / 2 - 5)
             for (let lane = 0; lane < 2; ++lane) {
                 const yc = laneCenters[lane]
                 ctx.strokeStyle = "rgba(124,156,175,0.33)"
@@ -146,9 +151,15 @@ Item {
                 ctx.moveTo(left, yc); ctx.lineTo(right, yc); ctx.stroke()
                 ctx.setLineDash([])
                 ctx.fillStyle = "#7895A6"; ctx.font = "9px Consolas"
-                ctx.fillText("+12", 32, yc - laneHeight * 0.32)
-                ctx.fillText("0", 48, yc + 3)
-                ctx.fillText("−12", 32, yc + laneHeight * 0.37)
+                ctx.textAlign = "right"
+                ctx.textBaseline = "middle"
+                // At very short heights the extrema labels cannot be
+                // resolved vertically; retain zero and the true ±12 scale.
+                if (amplitude >= 10) {
+                    ctx.fillText("+12", root.scaleRight, yc - amplitude)
+                    ctx.fillText("−12", root.scaleRight, yc + amplitude)
+                }
+                ctx.fillText("0", root.scaleRight, yc)
             }
             if (!root.graphAvailable) return
             const windowFrames = Math.max(1, root.sampleRateHz * root.secondsVisible)
@@ -163,7 +174,7 @@ Item {
                 const lastKey = attack ? "attackLastDb" : "sustainLastDb"
                 const hue = attack ? root.attackHue : root.sustainHue
                 const yc = laneCenters[lane]
-                const mapY = value => yc - (value / 12.0) * (laneHeight * 0.38)
+                const mapY = value => yc - (value / 12.0) * amplitude
                 ctx.strokeStyle = hue
                 ctx.fillStyle = attack ? "rgba(196,119,74,0.36)"
                                        : "rgba(69,191,174,0.34)"
