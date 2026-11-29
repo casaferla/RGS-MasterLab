@@ -8,7 +8,8 @@ Item {
     objectName: "dynamicEqDynamicsCompanion"
     property var dynamicsViewModel: null
     property var bandViewModel: null
-    readonly property color familyAccent: "#C4774A"
+    // Match the owning EQ family; slider colors remain the shared convention.
+    readonly property color familyAccent: "#4E86C6"
     readonly property string selectedBandLabel: bandViewModel
         && bandViewModel.bandCount > 0
         ? "BAND " + (bandViewModel.selectedIndex + 1)
