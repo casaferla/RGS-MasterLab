@@ -5051,8 +5051,8 @@ void SourceMetadataPanelSmokeTest::emptyReadyErrorAndWindowLifecycle()
     QCoreApplication::processEvents();
     thresholdInputItem->forceActiveFocus(Qt::TabFocusReason);
     QVERIFY2(thresholdInputItem->hasActiveFocus(), "thresholdDbfsInput must receive active focus");
-
-    QMetaObject::invokeMethod(thresholdInput, "selectAll");
+    QTRY_COMPARE(thresholdInput->property("selectedText").toString(),
+                 thresholdInput->property("text").toString());
     for (const char c : std::string_view{"-18.0"}) {
         QTest::keyClick(window, c);
     }
@@ -5459,6 +5459,8 @@ void SourceMetadataPanelSmokeTest::emptyReadyErrorAndWindowLifecycle()
     QCoreApplication::processEvents();
     gainDbInputItem->forceActiveFocus();
     QVERIFY(gainDbInputItem->hasActiveFocus());
+    QTRY_COMPARE(gainDbInput->property("selectedText").toString(),
+                 gainDbInput->property("text").toString());
     QTest::keyClick(window, Qt::Key_Escape);
     QCoreApplication::processEvents();
     QVERIFY2(dspChainRow0Item->hasActiveFocus(), "Escape key in editor host must restore focus to active chain row");
@@ -5673,8 +5675,8 @@ void SourceMetadataPanelSmokeTest::emptyReadyErrorAndWindowLifecycle()
     QCoreApplication::processEvents();
     freqInputItem->forceActiveFocus(Qt::TabFocusReason);
     QVERIFY2(freqInputItem->hasActiveFocus(), "frequencyInput must receive active focus");
-
-    QMetaObject::invokeMethod(freqInput, "selectAll");
+    QTRY_COMPARE(freqInput->property("selectedText").toString(),
+                 freqInput->property("text").toString());
     for (const char c : std::string_view{"99999"}) {
         QTest::keyClick(window, c);
     }

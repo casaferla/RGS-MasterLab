@@ -508,6 +508,18 @@ set_tests_properties(rgsml_source_selection_tests PROPERTIES
     LABELS "platform;source_resource"
 )
 
+# Isolated interaction regression, using the genuine shared QML controls.
+qt_add_executable(rgsml_numeric_focus_tests
+    ui_smoke/test_numeric_focus.cpp)
+target_link_libraries(rgsml_numeric_focus_tests PRIVATE
+    rgsml_ui rgsml_uiplugin Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Test)
+rgsml_apply_project_warnings(rgsml_numeric_focus_tests)
+add_test(NAME rgsml_numeric_focus_tests COMMAND rgsml_numeric_focus_tests)
+set_tests_properties(rgsml_numeric_focus_tests PROPERTIES
+    ENVIRONMENT_MODIFICATION
+        "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>;QML2_IMPORT_PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>/../qml"
+    LABELS "ui_smoke;numeric_focus")
+
 qt_add_executable(rgsml_source_metadata_panel_smoke
     ui_smoke/test_source_metadata_panel.cpp
     ${CMAKE_SOURCE_DIR}/app/src/prepare_memory_advice_view_model.cpp
