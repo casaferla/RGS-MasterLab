@@ -249,6 +249,10 @@ public:
     // Non-mutating eligibility; actual operations recheck under M18.
     enum class M12CurrentMatchState {none,active,suspended,stale,manual_transfer};
     [[nodiscard]] M12CurrentMatchState private_m12_match_state() const;
+    // Owner-only audition refresh after a successful M12 transition.
+    void request_private_m12_audition_refresh();
+    enum class M12AuditionPublication {not_connected,pending,ready,failed};
+    [[nodiscard]] M12AuditionPublication private_m12_audition_publication() const;
     [[nodiscard]] bool can_undo_private_m12_materialization() const;
     [[nodiscard]] bool can_redo_private_m12_materialization() const;
     [[nodiscard]] bool can_resume_private_m12_suspension() const;

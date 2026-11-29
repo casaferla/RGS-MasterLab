@@ -2804,6 +2804,24 @@ core::Status ProjectSessionViewModel::change_private_manual_match_transfer_histo
     return core::Status::success();
 }
 
+void ProjectSessionViewModel::request_private_m12_audition_refresh()
+{
+    if(QThread::currentThread()!=thread()||!previewController_||
+       !previewController_->has_processed_publisher())return;
+    previewController_->request_preview();
+}
+ProjectSessionViewModel::M12AuditionPublication
+ProjectSessionViewModel::private_m12_audition_publication() const
+{
+    using P=M12AuditionPublication;
+    if(QThread::currentThread()!=thread())return P::failed;
+    if(!previewController_||!previewController_->has_processed_publisher())return P::not_connected;
+    if(previewController_->preview_status()==QStringLiteral("RENDERING"))return P::pending;
+    if(previewController_->preview_status()==QStringLiteral("READY")&&
+       previewController_->published_preview_matches_current_bindings())return P::ready;
+    return P::failed;
+}
+
 ProjectSessionViewModel::M12CurrentMatchState ProjectSessionViewModel::private_m12_match_state() const
 {
     namespace m=l3_automatch::m12_frozen;

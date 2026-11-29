@@ -134,6 +134,7 @@ public:
             const auto applied=apply_native_qt_fixed_only_on_owner(project(),product_,fanout_,
                 selector_,gold_,*operation_,*completed_);
             if(!applied){error_=applied.error()->message();phase_=Phase::failed;return false;}
+            project().request_private_m12_audition_refresh();
             phase_=suspending?Phase::match_suspended:Phase::no_correction_cleared;return true;
         }
         if(!reviewed_||!reviewed_project_)return false;
@@ -148,6 +149,9 @@ public:
         auto receipt=apply_native_qt_product_session_on_owner(project(),product_,fanout_,
             selector_,gold_,*operation_,*completed_,*reviewed_);
         if(!receipt){error_=receipt.error()->message();phase_=Phase::failed;return false;}
+        // The project transaction installs an immutable replay ticket,
+        // not an audible realization. Dispatch only after its lease exits.
+        project().request_private_m12_audition_refresh();
         phase_=Phase::materialized;return true;
     }
     // Undo/Redo changes the exact audible state. Retire the previous
@@ -250,12 +254,21 @@ public:
             }catch(...) {error_="L3_PRODUCT_SEARCH_COMPLETION_EXCEPTION";phase_=Phase::failed;}
         }
         if(verification_.valid()&&verification_.wait_for(0ms)==std::future_status::ready) {
+            // M13 independently renders the master. Do not claim a
+            // successful Product result while audition still has old PCM.
+            using Publication=ProjectSessionViewModel::M12AuditionPublication;
+            const auto publication=project().private_m12_audition_publication();
+            if(publication==Publication::pending&&!cancel_->load(std::memory_order_acquire))return;
             try {
                 auto done=verification_.get();
                 if(cancel_->load(std::memory_order_acquire)) {
                     error_="L3_PRODUCT_VERIFICATION_CANCELLED";phase_=Phase::verification_incomplete;return;
                 }
                 if(!done){error_=done.error()->message();phase_=Phase::verification_incomplete;return;}
+                if(publication==Publication::failed) {
+                    error_="L3_PRODUCT_AUDITION_PUBLICATION_FAILED";
+                    phase_=Phase::verification_incomplete;return;
+                }
                 auto sealed=project().seal_private_m13_actual_native_completion(*done.value());
                 if(!sealed){error_=sealed.error()->message();phase_=Phase::verification_incomplete;return;}
                 // Sealing already acquired the physical M12/M18 lease.

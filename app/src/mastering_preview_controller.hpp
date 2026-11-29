@@ -130,6 +130,10 @@ public:
     [[nodiscard]] bool published_preview_matches_current_bindings() const;
     [[nodiscard]] bool published_preview_is_exact_owner(const std::shared_ptr<const render::RenderResult>& owner) const;
 
+    // Only the actual Product publisher can satisfy audition closure.
+    [[nodiscard]] bool has_processed_publisher() const noexcept
+    {return static_cast<bool>(publisher_)&&static_cast<bool>(acceptedProcessedProvider_);}
+
     Q_INVOKABLE void request_preview();
 
 signals:

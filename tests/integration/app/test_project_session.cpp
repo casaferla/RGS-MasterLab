@@ -622,6 +622,13 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
     session.previewController->set_snapshot_provider([&session]{
         return session.selector.prepared_realization_snapshot();
     });
+    // Exercise the same real Product publication callbacks as main.cpp.
+    session.previewController->set_publisher([&session](render::RenderResult result){
+        return session.selector.set_processed_realization(std::move(result));
+    });
+    session.previewController->set_accepted_processed_provider([&session]{
+        return session.selector.processed_realization_snapshot();
+    });
     // A new session must admit AutoMatch before the first SaveAs.
     // Existing saved-project M12/Undo/Redo coverage remains separate.
     const auto baseline=dir.filePath(QStringLiteral("l3-native-before.rgsml"));
@@ -908,6 +915,24 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
     QVERIFY(verification->assessment().native_numerical_evidence_passed());
     QVERIFY(action.phase()==Action::Phase::numerical_pass);
     QVERIFY(action.diagnostic());
+    const auto processed=session.selector.processed_realization_snapshot();
+    QVERIFY(processed);
+    QVERIFY(session.previewController->published_preview_is_exact_owner(processed));
+    const auto actual=processed->view();
+    const auto expectedPcm=fresh.fresh_full_master_pcm.view();
+    QCOMPARE(actual.format(),expectedPcm.format());
+    QCOMPARE(actual.frame_count(),expectedPcm.frame_count());
+    bool differentFromPrepared=false;
+    const auto prepared=session.selector.prepared_realization_snapshot();
+    QVERIFY(prepared);
+    for(std::size_t channel=0;channel<actual.format().channel_count();++channel) {
+        const auto x=actual.channel(channel),y=expectedPcm.channel(channel),z=prepared->view().channel(channel);
+        QVERIFY(x&&y&&z);
+        QVERIFY(std::equal(x.value()->begin(),x.value()->end(),y.value()->begin()));
+        differentFromPrepared|=!std::equal(x.value()->begin(),x.value()->end(),z.value()->begin());
+    }
+    QVERIFY2(differentFromPrepared,"nontrivial candidate was not published to PROCESSED");
+    qInfo("Product audition closure: published PROCESSED equals independent M13 PCM and differs from PREPARED");
     const auto beforeDisplay=fanout.current_owner_snapshot();
     QVERIFY(beforeDisplay);
     action.poll();
@@ -925,6 +950,9 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
     QVERIFY(m13::verify_m13_provisional_diagnostic_integrity(diagnostic.value()->canonical_report));
     QVERIFY(session.masteringChainState->execution_bindings()==protectedBindings);
     if(fullTrackBenchmark) {
+        QVERIFY(session.selector.switch_to(app::AuditionTarget::PROCESSED));
+        QCOMPARE(session.selector.processed_realization_snapshot(),processed);
+        qInfo("Product audition closure: PROCESSED selector preserves published PCM owner");
         qInfo("Full-track benchmark: M12 adoption and independent M13 numerical check passed; formal qualification not granted.");
         return;
     }
