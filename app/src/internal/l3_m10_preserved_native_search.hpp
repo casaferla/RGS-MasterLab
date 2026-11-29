@@ -68,12 +68,24 @@ struct NativeSearchPerformance final {
     std::uint32_t evaluator_preflight_rejections{},budget_refusals{};
     std::array<std::uint32_t,6> native_cost_reasons{};
     std::array<std::string,6> first_native_failure_details{};
-    void observe_native_cost(const P2NativeCostResult& score) {
+    std::vector<std::string> native_trial_diagnostics;
+    std::uint32_t recovery_attempted{},recovery_admitted{};
+    void observe_native_cost(const P2NativeCostResult& score,const PreservedNativeGraph* graph=nullptr) {
         const auto i=static_cast<std::size_t>(score.reason);
         if(i>=native_cost_reasons.size())return;
         ++native_cost_reasons[i];
         if(first_native_failure_details[i].empty()&&!score.failure_detail.empty())
-            first_native_failure_details[i]=score.failure_detail.substr(0,200);
+            first_native_failure_details[i]=score.failure_detail.substr(0,260);
+        if(native_trial_diagnostics.size()<kMaxRenderAnalyzeAttempts) {
+            std::string line="trial "+std::to_string(native_trial_diagnostics.size()+1)+
+                " reason="+std::to_string(i)+" graph=";
+            if(graph)for(const auto& node:graph->linked.instances()) {
+                if(node.active())line+=std::string(node.module_type_id())+" ";
+            }
+            if(score.measured)line+="J="+std::to_string(score.measured->total_j);
+            if(!score.failure_detail.empty())line+=" "+score.failure_detail.substr(0,4096);
+            native_trial_diagnostics.push_back(std::move(line));
+        }
     }
     void observe(const Evaluation& event,Clock::time_point now) noexcept {
         if((event.kind==EvaluationKind::attempted_complete||
@@ -270,7 +282,7 @@ template<class ResolveOriginalTriple>
                 if(original_definitions)return std::move(original_definitions);
                 return std::invoke(resolve,measured);
             },cancellation,prefix.fixed);
-        if(env.performance)env.performance->observe_native_cost(score);
+        if(env.performance)env.performance->observe_native_cost(score,&graph);
         return score.as_exact_cache_evidence();
     });
     if(env.performance)env.performance->observe(evaluated,NativeSearchPerformance::Clock::now());

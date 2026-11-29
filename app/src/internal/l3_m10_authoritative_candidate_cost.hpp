@@ -130,6 +130,7 @@ score_exact_candidate_population(const AuthoritativeCostInput& input)
         bound_k=std::move(*bound);
     }
     std::vector<m11_frozen::ProtectedComponent> required_k;
+    std::vector<std::string> required_labels;
     std::size_t expected_k_size=0U;
     for(const auto& slot:input.exact_pair_slots)
         expected_k_size+=slot.configured.size();
@@ -145,7 +146,9 @@ score_exact_candidate_population(const AuthoritativeCostInput& input)
     for(std::size_t i=0;i<input.exact_pair_slots.size();++i) {
         const auto& slot=input.exact_pair_slots[i];
         const auto d=static_cast<std::size_t>(m07_frozen::kBindings[i].domain);
+        std::size_t component_index=0;
         for(const auto& feature:slot.configured) {
+            const auto slot_component=component_index++;
             const auto& guard=bound_k[canonical_index++];
             auto& objective=population.value->objective_input[d].configured[domain_ordinals[d]++];
             if(input.independently_measured_fixed) {
@@ -162,6 +165,7 @@ score_exact_candidate_population(const AuthoritativeCostInput& input)
                     AuthoritativeCostReason::
                         missing_actual_candidate_or_protection,"K slot mismatch: "+slot.binding_id};
             required_k.push_back(guard);
+            required_labels.push_back(slot.binding_id+"["+std::to_string(slot_component)+"] selector="+feature.candidate_native.selector);
         }
     }
     const auto protected_check=
@@ -175,10 +179,26 @@ score_exact_candidate_population(const AuthoritativeCostInput& input)
             const auto i=*protected_check.first_bad_canonical_index;
             detail+="; index="+std::to_string(i);
             if(i<required_k.size()) {
-                const auto& c=required_k[i];
-                detail+="; P="+std::to_string(c.prepared_z)+" G="+std::to_string(c.gold_z)+
-                    " F="+std::to_string(c.fixed_z)+" C="+std::to_string(c.candidate_z)+
-                    " d="+std::to_string(c.frozen_deadband);
+                const auto describe=[&](std::size_t k) {
+                    const auto& c=required_k[k];
+                    return required_labels[k]+" P="+std::to_string(c.prepared_z)+" G="+std::to_string(c.gold_z)+
+                        " F="+std::to_string(c.fixed_z)+" C="+std::to_string(c.candidate_z)+
+                        " d="+std::to_string(c.frozen_deadband);
+                };
+                detail+="; "+describe(i);
+                // Diagnostics only: preserve every other protected violation
+                // count and a bounded list of the exact source selectors.
+                if(protected_check.reason==m11_frozen::NoRegressionReason::protected_component_regressed) {
+                    std::size_t rejected=0;
+                    for(std::size_t k=0;k<required_k.size();++k) {
+                        const auto single=m11_frozen::verify_frozen_protected_no_regression(
+                            std::span<const m11_frozen::ProtectedComponent>{&required_k[k],1},true,true);
+                        if(single.reason!=m11_frozen::NoRegressionReason::protected_component_regressed)continue;
+                        ++rejected;
+                        if(k!=i&&rejected<=12)detail+="; "+describe(k);
+                    }
+                    detail+="; protected violations="+std::to_string(rejected);
+                }
             }
         }
         return {{},{},AuthoritativeCostReason::missing_actual_candidate_or_protection,std::move(detail)};

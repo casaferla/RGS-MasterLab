@@ -59,6 +59,7 @@ public:
     [[nodiscard]] QString review_text()const;
     [[nodiscard]] QString review_metrics_text()const;
     [[nodiscard]] QString failure_diagnostics_text()const;
+    Q_INVOKABLE bool copyFailureDiagnostics()const;
     [[nodiscard]] QString elapsed_time_text()const;
     [[nodiscard]] QString verification_note()const;
     // All values are captured once before dispatch; the ceiling is the

@@ -2,6 +2,8 @@
 #include <QUuid>
 #include <QStringList>
 #include <QThread>
+#include <QGuiApplication>
+#include <QClipboard>
 #include <cmath>
 #include <algorithm>
 #include <limits>
@@ -299,7 +301,7 @@ QString AutoMatchViewModel::failure_diagnostics_text()const {
         text+=QStringLiteral("\nRefinement: not reached");
     }
     const auto& perf=worker.performance;
-    text+=QStringLiteral("\nNative renders: %1 complete, %2 failed, %3 cache hits")
+    text+=QStringLiteral("\nCandidate evaluations: %1 admitted, %2 rejected/failed, %3 cache hits")
         .arg(perf.completed).arg(perf.failed).arg(perf.cache_hits);
     text+=QStringLiteral("\nPreflight rejected: %1 | budget refusals: %2")
         .arg(perf.evaluator_preflight_rejections).arg(perf.budget_refusals);
@@ -313,6 +315,8 @@ QString AutoMatchViewModel::failure_diagnostics_text()const {
         if(!perf.first_native_failure_details[i].empty())
             text+=QStringLiteral(" (%1)").arg(QString::fromStdString(perf.first_native_failure_details[i]));
     }
+    text+=QStringLiteral("\nRecovery: %1 attempts, %2 admitted")
+        .arg(perf.recovery_attempted).arg(perf.recovery_admitted);
     const auto elapsed=completed.original_pair_ms+worker.timing.fixed_ms+
         worker.timing.seed_ms+worker.timing.search_ms;
     text+=QStringLiteral("\nMeasured phases: %1 s (original %2 / fixed %3 / seed %4 / search %5)")
@@ -322,6 +326,17 @@ QString AutoMatchViewModel::failure_diagnostics_text()const {
         .arg(static_cast<double>(worker.timing.seed_ms)/1000.0,0,'f',1)
         .arg(static_cast<double>(worker.timing.search_ms)/1000.0,0,'f',1);
     return text;
+}
+bool AutoMatchViewModel::copyFailureDiagnostics()const {
+    if(!owner()||action_.phase()!=Action::Phase::failed||!action_.result())return false;
+    auto* clipboard=QGuiApplication::clipboard();
+    if(!clipboard)return false;
+    QString report=failure_diagnostics_text();
+    report+=QStringLiteral("\nNative reason codes: 0 measured, 1 stale, 2 render/analysis, 3 authority, 4 M07, 5 M08/M11\n");
+    for(const auto& line:action_.result()->result.performance.native_trial_diagnostics)
+        report+=QString::fromStdString(line)+QLatin1Char('\n');
+    clipboard->setText(report);
+    return true;
 }
 QString AutoMatchViewModel::elapsed_time_text()const {
     if(!owner()||!search_clock_.isValid())return {};

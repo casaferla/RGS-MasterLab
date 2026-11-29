@@ -2608,6 +2608,13 @@ ApplicationWindow {
                                         font.pixelSize: 10
                                         wrapMode: Text.WordWrap
                                     }
+                                    StudioButton {
+                                        objectName: "autoMatchCopyFailureDiagnostics"
+                                        text: "Copy diagnostics"
+                                        visible: !!root.appAutoMatchModel
+                                            && root.appAutoMatchModel.failureDiagnosticsText.length > 0
+                                        onClicked: root.appAutoMatchModel.copyFailureDiagnostics()
+                                    }
                                     Text {
                                         objectName: "autoMatchReviewMetrics"
                                         Layout.fillWidth: true
