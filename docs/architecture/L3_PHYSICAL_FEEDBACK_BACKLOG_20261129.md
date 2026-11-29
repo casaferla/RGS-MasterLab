@@ -1,0 +1,21 @@
+# L3 physical feedback — open backlog, 2026-11-29 / chat 106
+
+This is a durable writer-side record, not an implementation or release qualification. Keep CI #57 immutable. No safety-gate relaxation, no Android work, no solver redesign mixed into GUI qualification. Close items only with evidence.
+
+## P0 — physical replay #55 c2104a1a
+- First attempt edited neutral Dynamic EQ bands: legitimate invalidation. Second switched audition targets: old global-epoch false invalidation; #57 contains the narrow fix and native search/review regression.
+- Third run untouched: 18:32:47 SEARCHING, 18:38:55 CANDIDATE READY, elapsed 368.6 s. First admissible 115.2 s; 25 trials, 6 complete, 19 failed, 0 cached; recovery v2 feasibility-first. Candidate add Parametric EQ only. Full-output TP -2.22 dBTP, limit 0.00; visible manual Streaming TP ceiling -1.0 is separate, bypassed.
+- Apply 18:40:21, Levels stale 18:40:32, NUMERICAL CHECK PASSED 18:40:33, Levels stale again 18:40:52. PROCESSED selected, Levels unavailable; PREPARED -15.70 LUFS, REFERENCE -8.29 LUFS. Do not infer identical PCM or actual PROCESSED LUFS from blanks. #55 linked PEQ not visible by known limitation.
+- UI Achieved rounded Total 0, Tonal 1, Dynamics -0, Stereo -0, Loudness 0; requested 80/90/85/95/90. This is not a satisfactory physical quality result despite numeric gate pass. Inspect raw per-domain/proximity reporting vs actual loss and why 19 trials failed. Compare exact fixture identities, input MANUAL state (including neutral bands from first trial), rate, ceiling and actual PCM; do not assume CI matches this desktop session. No arbitrary loosening of hard predicates. Negative zero display normalization separately; red glow deficit/needle verify against defined semantics.
+- PROCESSED stale: inspect M21 scheduling, actual accepted preview generation/PCM owner/chain revision, and rebind after M12/M13 lease; require independent real Levels readout after Apply and A/B, no stale or synthetic metrics. Distinguish transient analysis from persistent stuck state. Root cause not established.
+- Quality/runtime work remains separate: inspect per-trial rejection reasons, feasible search breadth, target loss, first admissible vs final, candidate ranking, loudness feasibility with true-peak constraint. AM-PAR A5 non-frozen preproduction remains separate; no parallel code authorization.
+
+## P1 — interface innocence and integrity
+- #57: pure audition switch continuity during search and review; physical confirmation pending. Writer f3dd5779: no-op Parametric EQ draft/Enter/blur/graph release and duplicate Input Gain bypass; CI pending.
+- Audit no-op default/reset, preset save vs load, repeated active/bypass, numeric precision and dirty focus transitions across all DSPs. True edits must still invalidate.
+- Audition Region creation/edit/clear/Loop: full-track search should survive listening-only changes. They persist in project metadata, so require narrow rebase/merge of auditionRegions and history/undo at Apply, never whitelist epochs blindly. Preserve analysisScopes/processingRegions and actual owners; test region changes during search and review, M13, save/reopen. Special M17 monitor/direct comparison transport paths separate; no global epoch relaxation.
+- Qualify transport play/pause/stop/seek, editor selection, band selection, Spectrum/Activity/Dynamics/Overall, waveform zoom/fit/pan, history, dock/undock, resize/min/max, tooltips, analysis target display. No visual action should write audio state. Save/SaveAs needs transaction-specific design; open/replace/audio-affecting changes invalidate.
+- EQ exact horizontal coordinate parity and Dynamics blue top rule only (#57), sliders unchanged; physical screenshots at min/restored/max and DPI. Six-band Dynamic EQ layout and Activity/telemetry verify.
+- REF_LINKED Parametric EQ, Compressor, Stereo/M-S actual read-only editors pending; Match Gain #56 qualified CI, physical pending. Verify linked Dynamic EQ/Transient/P2 telemetry and actual state, manual chain unchanged.
+- Achieved values/needle and proportional red glow at minimum size, notification history scroll/active toggle, no negative zero. P2 bypass persistence/project behavior pending from earlier PO feedback.
+- Preserve all pending items on Drive and writer. Do not launch extra Product CI while #57 runs. No main merge/FQ.
