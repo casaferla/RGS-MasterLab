@@ -15,6 +15,7 @@ class NumericFocusTest final : public QObject {
     Q_OBJECT
 private slots:
     void sharedNumericFocusAndReplacement();
+    void eqGraphCoordinatesAgree();
 };
 
 void NumericFocusTest::sharedNumericFocusAndReplacement()
@@ -99,6 +100,54 @@ Window {
     QTest::keyClick(window,Qt::Key_Delete);
     QTRY_VERIFY(second->property("text").toString().isEmpty());
     window->close();
+}
+
+void NumericFocusTest::eqGraphCoordinatesAgree()
+{
+    QQmlEngine engine;
+    engine.addImportPath(QLibraryInfo::path(QLibraryInfo::QmlImportsPath));
+    QQmlComponent component{&engine};
+    component.setData(R"qml(
+import QtQuick
+import Rgsml.Ui 1.0
+Item {
+    id: fixture
+    width: 680; height: 160
+    property real endpoint: 19845
+    QtObject {
+        id: model
+        property real maximumFrequencyHz: fixture.endpoint
+        property var selectedBandResponsePoints: []
+        property var combinedResponsePoints: []
+        property bool showCombinedResponse: false
+        property bool bypass: false
+        property int bandCount: 0
+        property bool responseSemantics: false
+    }
+    ParametricEqGraph { id: peq; anchors.fill: parent; viewModel: model }
+    DynamicEqGraph { id: deq; anchors.fill: parent; viewModel: model }
+    readonly property bool axesAgree: {
+        if (peq.plotX !== 52 || peq.plotW !== width - 64
+            || peq.plotX !== deq.plotX || peq.plotW !== deq.plotW
+            || peq.plotY !== deq.plotY || peq.plotH !== deq.plotH
+            || peq.maxFreq !== endpoint || deq.maxFreq !== endpoint) return false
+        for (const f of [20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, endpoint]) {
+            if (peq.freqToX(f) !== deq.freqToX(f)) return false
+        }
+        return peq.xToFreq(peq.plotX + peq.plotW) === endpoint
+            && deq.xToFreq(deq.plotX + deq.plotW) === endpoint
+    }
+}
+)qml",QUrl{QStringLiteral("qrc:/rgsml/tests/eq-axis.qml")});
+    QScopedPointer<QObject> owner{component.create()};
+    QVERIFY2(owner,qPrintable(component.errorString()));
+    for(const int width:{480,680,992,1800}) {
+        QVERIFY(owner->setProperty("width",width));
+        for(const double endpoint:{19845.0,20000.0}) {
+            QVERIFY(owner->setProperty("endpoint",endpoint));
+            QTRY_VERIFY(owner->property("axesAgree").toBool());
+        }
+    }
 }
 
 int main(int argc,char** argv)

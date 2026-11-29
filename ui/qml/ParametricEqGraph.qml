@@ -17,15 +17,15 @@ Rectangle {
     }
 
     readonly property double minFreq: 20.0
+    // A selected band's response may be absent (disabled band). The axis
+    // belongs to the source format, not to the selected filter.
     readonly property double maxFreq: {
-        if (root.viewModel !== null && root.viewModel !== undefined && root.viewModel.selectedBandResponsePoints) {
+        if (root.viewModel && root.viewModel.maximumFrequencyHz > minFreq)
+            return root.viewModel.maximumFrequencyHz
+        if (root.viewModel && root.viewModel.selectedBandResponsePoints) {
             const points = root.viewModel.selectedBandResponsePoints
-            if (points.length > 0) {
-                const lastPt = points[points.length - 1]
-                if (lastPt && lastPt.frequency > minFreq) {
-                    return lastPt.frequency
-                }
-            }
+            if (points.length > 0 && points[points.length - 1].frequency > minFreq)
+                return points[points.length - 1].frequency
         }
         return 20000.0
     }
@@ -35,7 +35,7 @@ Rectangle {
     // Board04 plotRect specifications
     readonly property real plotX: 52
     readonly property real plotY: 10
-    readonly property real plotW: width - plotX - 12
+    readonly property real plotW: Math.max(1, width - plotX - 12)
     readonly property real plotH: height - plotY - 22
 
     function freqToX(freq) {
