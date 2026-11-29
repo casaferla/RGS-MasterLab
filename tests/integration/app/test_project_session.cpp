@@ -1028,6 +1028,22 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         qInfo("Achieved domain %zu: %.9f%%",d,100.0*(*verifiedReporting.domains[d].proximity.raw));
     }
     qInfo("Achieved total: %.9f%%",100.0*(*globalReporting.conditional_comparable_proximity));
+    // Real independently measured output, not predicted solver metrics.
+    const auto logOutputLevel=[](const char* label,const analysis::BasicLevelValue& v){
+        if(v.db)qInfo("Verified PROCESSED %s: %.9f",label,*v.db);
+        else qInfo("Verified PROCESSED %s: unavailable state=%d",label,static_cast<int>(v.state));
+    };
+    logOutputLevel("integrated LUFS",fresh.fresh_m19.integrated_lufs);
+    logOutputLevel("short-term P50 LUFS",fresh.fresh_m19.short_term_3s_p50_lufs);
+    logOutputLevel("RMS dBFS",fresh.fresh_m19.full_scope_rms_dbfs);
+    logOutputLevel("crest dB",fresh.fresh_m19.sample_peak_crest_db);
+    logOutputLevel("true peak dBTP",fresh.fresh_m19.true_peak_db_tp);
+    for(std::size_t d=0;d<4;++d) {
+        const auto& dist=verifiedReporting.distances[d];
+        if(dist.baseline_to_gold_distance&&dist.candidate_to_gold_distance)
+            qInfo("Verified Gold distance domain %zu: PREPARED %.9f PROCESSED %.9f",
+                d,*dist.baseline_to_gold_distance,*dist.candidate_to_gold_distance);
+    }
     QVERIFY(action.phase()==Action::Phase::numerical_pass);
     QVERIFY(action.diagnostic());
     const auto processed=session.selector.processed_realization_snapshot();
