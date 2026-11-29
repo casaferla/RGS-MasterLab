@@ -237,6 +237,17 @@ void M10AuthoritativeCostTest::independentFixedRemovesOnlyProtectedResidualMass(
     QVERIFY(measured.target_evidence->effective_coverage[0].has_value());
     QVERIFY(std::abs(*measured.target_evidence->effective_coverage[0]-1.0)<1e-12);
     QVERIFY(measured.measured->native_prediction->protected_k.front().protected_by_m11_mask);
+    const auto fixedLoss=m10::diagnostic_native_target_loss(fixed,fixed.measured_fixed,
+        input.amount,input.m08_corrective_mask);
+    const auto winnerLoss=m10::diagnostic_native_target_loss(fixed,input.exact_pair_slots,
+        input.amount,input.m08_corrective_mask);
+    QVERIFY(fixedLoss.valid_measured()&&winnerLoss.valid_measured());
+    QCOMPARE(*winnerLoss.j_target,*measured.target_evidence->j_target);
+    QVERIFY(*fixedLoss.j_target>*winnerLoss.j_target);
+    auto foreign=input.exact_pair_slots;
+    foreign[0].exact_feature_dependency="wrong-diagnostic-generation";
+    QVERIFY(!m10::diagnostic_native_target_loss(fixed,foreign,input.amount,
+        input.m08_corrective_mask).valid_measured());
     // Actual candidate drops a protected coordinate: never improve J.
     input.exact_pair_slots[0].configured[0].current_candidate_z.reset();
     QVERIFY(!m10::score_exact_candidate_population(input).measured);
