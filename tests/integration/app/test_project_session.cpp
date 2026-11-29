@@ -729,9 +729,42 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         if(perf.first_admissible_ms)
             qInfo("First admissible: %lld ms",static_cast<long long>(*perf.first_admissible_ms));
         for(const auto& line:perf.native_trial_diagnostics)qInfo("%s",line.c_str());
-        if(r.search.winning_graph)
+        if(r.fixed) {
+            const auto reportLoss=[&](const char* label,const auto& population) {
+                const auto loss=a::m10_frozen::diagnostic_native_target_loss(*r.fixed,population,
+                    policy.amount,r.search.fixed_gate.targets.corrective);
+                if(!loss.valid_measured()) {
+                    qInfo("Objective %s unavailable: status=%d",label,static_cast<int>(loss.status));
+                    return loss;
+                }
+                qInfo("Objective %s Jtarget=%.12g",label,*loss.j_target);
+                constexpr std::array<const char*,4> names{"tonal","dynamics","stereo","loudness"};
+                for(std::size_t d=0;d<names.size();++d)
+                    if(loss.domain_loss[d])
+                        qInfo("Objective %s %s loss=%.12g",label,names[d],*loss.domain_loss[d]);
+                return loss;
+            };
+            (void)reportLoss("Fixed",r.fixed->measured_fixed);
+            if(r.search.refinement&&r.search.refinement->winning_refinement_index) {
+                const auto& winner=r.search.refinement->candidate_refinements[
+                    *r.search.refinement->winning_refinement_index].numerical.winner;
+                if(winner.native_prediction) {
+                    const auto loss=reportLoss("winner",winner.native_prediction->native_population);
+                    QVERIFY(loss.valid_measured());
+                    QVERIFY(std::abs(*loss.j_target-winner.target_j)<1e-9);
+                    if(winner.native_prediction->independent_full_m16_linear_peak)
+                        qInfo("Winning full-resource M16 linear peak=%.17g",
+                            *winner.native_prediction->independent_full_m16_linear_peak);
+                }
+            }
+        }
+        if(r.search.winning_graph) {
             for(const auto& node:r.search.winning_graph->graph.linked.instances())
                 qInfo("Winning DSP: %s",std::string(node.module_type_id()).c_str());
+            for(const auto& binding:r.search.winning_graph->graph.bindings)
+                if(const auto* gain=std::get_if<dsp::GainParameters>(&binding.parameters))
+                    qInfo("Winning Gain dB=%.12g",gain->gain_db());
+        }
     }
     QVERIFY2(action.phase()==Action::Phase::candidate_ready,action.error().c_str());
     QVERIFY(completed);

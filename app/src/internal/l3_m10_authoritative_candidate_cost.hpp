@@ -80,6 +80,32 @@ struct AuthoritativeCostResult final {
     [[nodiscard]] constexpr bool authorizes_product_publication()
         const noexcept{return false;}
 };
+// Diagnostic comparison only: evaluate the frozen target objective on
+// the independently measured Fixed or winner population using exactly
+// the same per-component M11 protection mask. No score key or safety
+// admission is created; this cannot enter selection or publication.
+[[nodiscard]] inline TargetCost diagnostic_native_target_loss(
+    const m11_frozen::NativeFixedPopulation& fixed,
+    const std::vector<m08_frozen::AuthenticatedPairSlot>& candidate,
+    const m08_frozen::AmountConfig& amount,const std::array<bool,4>& corrective)
+{
+    auto pop=m08_frozen::build_targeted_population(amount,candidate,corrective);
+    const auto bound=m11_frozen::bind_native_fixed_to_candidate(fixed,candidate,amount);
+    if(!pop.value||!bound)return {};
+    std::array<std::size_t,4> offsets{};
+    std::size_t k=0;
+    for(std::size_t i=0;i<candidate.size();++i) {
+        const auto d=static_cast<std::size_t>(m07_frozen::kBindings[i].domain);
+        for(std::size_t j=0;j<candidate[i].configured.size();++j) {
+            if(k>=bound->size()||offsets[d]>=pop.value->objective_input[d].configured.size())return {};
+            auto& objective=pop.value->objective_input[d].configured[offsets[d]++];
+            const auto& guard=(*bound)[k++];
+            if(guard.required_in_frozen_k)objective.protected_from_correction=guard.protected_by_m11_mask;
+        }
+    }
+    if(k!=bound->size())return {};
+    return compute_frozen_target_cost(pop.value->objective_input);
+}
 [[nodiscard]] inline AuthoritativeCostResult
 score_exact_candidate_population(const AuthoritativeCostInput& input)
 {
