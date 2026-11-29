@@ -4,6 +4,7 @@ import QtQuick.Controls
 Rectangle {
     id: root
     property var viewModel: null
+    property bool readOnly: false
     property var spectrumViewModel: null
 
     color: "#081824"
@@ -430,6 +431,7 @@ Rectangle {
 
             MouseArea {
                 id: handleMouse
+                enabled: !root.readOnly
                 anchors.fill: parent
                 hoverEnabled: true
 

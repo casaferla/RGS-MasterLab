@@ -879,11 +879,132 @@ Rectangle {
             showLocalValidation: !root.errorsInGlobalStatusBar
             id: parametricEqEditor
             objectName: "parametricEqEditor"
-            visible: root.activeModule ? (root.activeModule.editorContentKey === "PARAMETRIC_EQ") : false
+            visible: root.activeModule ? (root.activeModule.editorContentKey === "PARAMETRIC_EQ" && !root.activeModule.linkedReadOnly) : false
             Layout.fillWidth: true
             Layout.fillHeight: true
             viewModel: root.activeModule ? root.activeModule.eqViewModel : null
             spectrumViewModel: root.spectrumViewModel
+        }
+
+        // Exact linked EQ projection, never a MANUAL editor or editable shadow.
+        Loader {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            Layout.minimumWidth: 0
+            active: !!root.activeModule && root.activeModule.linkedReadOnly
+                && root.activeModule.editorContentKey === "PARAMETRIC_EQ"
+            visible: active
+            sourceComponent: Component {
+                ColumnLayout {
+                    id: linkedEq
+                    property var module: root.activeModule
+                    readonly property var values: module ? module.linkedParameters : ({})
+                    readonly property var bands: values.bands || []
+                    property int chosen: 0
+                    property bool overall: true
+                    onModuleChanged: chosen = 0
+                    readonly property int selected: Math.min(chosen,Math.max(0,bands.length-1))
+                    readonly property var band: bands.length ? bands[selected] : null
+                    spacing: 4
+                    QtObject {
+                        id: linkedEqGraphModel
+                        signal changed()
+                        readonly property int selectedIndex: linkedEq.selected
+                        readonly property int bandCount: linkedEq.bands.length
+                        readonly property var bandSummaries: linkedEq.bands
+                        readonly property bool bypass: linkedEq.module ? linkedEq.module.bypass : true
+                        readonly property bool showCombinedResponse: linkedEq.overall
+                        readonly property real maximumFrequencyHz: linkedEq.values.maximumFrequencyHz || 20000
+                        readonly property var selectedBandResponsePoints: {
+                            const values=linkedEq.values
+                            const index=selectedIndex
+                            return values.instanceId && linkedEq.module
+                                ? linkedEq.module.linkedBandResponse(index) : []
+                        }
+                        readonly property var combinedResponsePoints: {
+                            const values=linkedEq.values
+                            return values.instanceId && linkedEq.module
+                                ? linkedEq.module.linkedBandResponse(-1) : []
+                        }
+                        onSelectedBandResponsePointsChanged: changed()
+                        onCombinedResponsePointsChanged: changed()
+                        onShowCombinedResponseChanged: changed()
+                        onBypassChanged: changed()
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Text { text: "REF LINKED · READ ONLY"; color: "#A1B5C9"; font.bold: true }
+                        Item { Layout.fillWidth: true }
+                        StudioButton {
+                            text: "Overall"; selected: linkedEq.overall
+                            onClicked: linkedEq.overall=!linkedEq.overall
+                        }
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Repeater {
+                            model: linkedEq.bands
+                            delegate: StudioButton {
+                                required property int index
+                                required property var modelData
+                                text: (index+1)+" "+modelData.filter
+                                minimumControlWidth: 70
+                                contentPadding: 4
+                                selected: index===linkedEq.selected
+                                onClicked: linkedEq.chosen=index
+                            }
+                        }
+                        Item { Layout.fillWidth: true }
+                    }
+                    ParametricEqGraph {
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        Layout.minimumHeight: 102
+                        viewModel: linkedEqGraphModel
+                        readOnly: true
+                        visible: !!linkedEq.band
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        visible: !linkedEq.band
+                        text: "Linked EQ unavailable"
+                        color: "#A1B5C9"
+                    }
+                    Rectangle {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 88
+                        color: "#12243F"
+                        border.color: "#2C5A78"
+                        radius: 6
+                        visible: !!linkedEq.band
+                        Column {
+                            anchors.fill: parent
+                            anchors.margins: 10
+                            spacing: 8
+                            Text {
+                                color: "#A1B5C9"
+                                text: linkedEq.band ? linkedEq.band.filter+" · "+linkedEq.band.routing
+                                    +" · "+(linkedEq.band.enabled?"Enabled":"Disabled") : ""
+                            }
+                            Text {
+                                color: "#F5F8FC"
+                                font.family: "Consolas"
+                                font.pixelSize: 14
+                                text: {
+                                    const b=linkedEq.band
+                                    if(!b)return ""
+                                    let s="FREQUENCY "+Number(b.frequency).toPrecision(7)+" Hz"
+                                    if(b.gainApplicable)s+="    GAIN "+Number(b.gain).toPrecision(6)+" dB"
+                                    if(b.q!==undefined)s+="    Q "+Number(b.q).toPrecision(6)
+                                    if(b.shelfSlope!==undefined)s+="    SLOPE "+Number(b.shelfSlope).toPrecision(6)
+                                    if(b.slopeDbPerOct!==undefined)s+="    "+b.slopeDbPerOct+" dB/oct"
+                                    return s
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         Loader {

@@ -61,7 +61,7 @@ public:
     [[nodiscard]] QString type_id() const override
     {return QString::fromStdString(type_);}
     [[nodiscard]] QString display_name() const override
-    {return gain()?QStringLiteral("Match Gain"):p2()?QStringLiteral("Streaming TP Limiter"):dynamic()?QStringLiteral("Dynamic EQ"):QStringLiteral("Transient Shaper");}
+    {return eq()?QStringLiteral("Parametric EQ · Match"):gain()?QStringLiteral("Match Gain"):p2()?QStringLiteral("Streaming TP Limiter"):dynamic()?QStringLiteral("Dynamic EQ"):QStringLiteral("Transient Shaper");}
     [[nodiscard]] QString workspace_context_label() const override {return context_;}
     [[nodiscard]] QString configuration_state() const override
     {
@@ -83,14 +83,14 @@ public:
     [[nodiscard]] bool can_redo() const noexcept override {return false;}
     [[nodiscard]] bool reset_supported() const noexcept override {return false;}
     [[nodiscard]] QString editor_content_key() const override
-    {return gain()?QStringLiteral("INPUT_GAIN"):p2()?QStringLiteral("STREAMING_TRUE_PEAK_LIMITER"):dynamic()?QStringLiteral("DYNAMIC_EQ"):QStringLiteral("TRANSIENT_SHAPER");}
+    {return eq()?QStringLiteral("PARAMETRIC_EQ"):gain()?QStringLiteral("INPUT_GAIN"):p2()?QStringLiteral("STREAMING_TRUE_PEAK_LIMITER"):dynamic()?QStringLiteral("DYNAMIC_EQ"):QStringLiteral("TRANSIENT_SHAPER");}
     [[nodiscard]] QString live_change_policy() const override
     {return QStringLiteral("PRODUCT_REF_LINKED_READ_ONLY");}
     [[nodiscard]] GainViewModel* gain_view_model() const noexcept override {return nullptr;}
     [[nodiscard]] EqViewModel* eq_view_model() const noexcept override {return nullptr;}
     [[nodiscard]] CompressorViewModel* compressor_view_model() const noexcept override {return nullptr;}
     [[nodiscard]] QString family_accent() const override
-    {return gain()?QStringLiteral("#6F9FB3"):dynamic()?QStringLiteral("#4E86C6"):QStringLiteral("#C4774A");}
+    {return gain()?QStringLiteral("#6F9FB3"):(dynamic()||eq())?QStringLiteral("#4E86C6"):QStringLiteral("#C4774A");}
     [[nodiscard]] QString state_text() const override
     {
         const auto s=current();
@@ -107,7 +107,7 @@ public:
     {const auto s=current();return s?project_linked_editor_parameters(*s):QVariantMap{};}
 
     [[nodiscard]] QVariantList linkedBandResponse(int index) const override
-    {const auto s=current();return s?project_linked_dynamic_response(*s,index):QVariantList{};}
+    {const auto s=current();return s?(eq()?project_linked_parametric_response(*s,index):project_linked_dynamic_response(*s,index)):QVariantList{};}
 
     // Neither QML nor a caller holding the old adapter can mutate the
     // linked chain, bypass it, trigger a render or manufacture history.
@@ -117,6 +117,7 @@ public:
     void resetToDefault() override {}
 
 private:
+    [[nodiscard]] bool eq() const noexcept {return type_=="rgsml.dsp.parametric-eq";}
     [[nodiscard]] bool gain() const noexcept {return type_=="rgsml.dsp.gain";}
     [[nodiscard]] bool p2() const noexcept {return type_=="rgsml.dsp.streaming-true-peak-limiter";}
     [[nodiscard]] bool dynamic() const noexcept {return type_=="rgsml.dsp.dynamic-eq";}

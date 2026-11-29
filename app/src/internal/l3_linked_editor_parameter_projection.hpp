@@ -3,6 +3,8 @@
 // the research editor's vocabulary. No default values, edits or telemetry.
 #include "l3_linked_editor_snapshot.hpp"
 #include "../../../dsp/src/internal/dynamic_eq_c01_coefficients.hpp"
+#include <rgsml/dsp/parametric_eq_response.hpp>
+#include <type_traits>
 #include <cmath>
 #include <complex>
 #include <numbers>
@@ -100,12 +102,72 @@ namespace rgsml::app::l3_automatch {
     return project_dynamic_response(*p,band_index,format.sample_rate().value(),
         static_cast<std::uint32_t>(format.channel_count()));
 }
+[[nodiscard]] inline QVariantList project_linked_parametric_response(
+    const LinkedEditorSnapshot& snapshot,int index)
+{
+    const auto* p=std::get_if<dsp::ParametricEqParameters>(&snapshot.parameters);
+    const auto prepared=snapshot.prepared_owner();
+    if(!p||!prepared||index < -1||
+       (index>=0&&static_cast<std::size_t>(index)>=p->bands().size()))return {};
+    const auto fs=prepared->view().format().sample_rate();
+    const double max_hz=std::min(20000.0,0.45*static_cast<double>(fs.value()));
+    if(max_hz<=20.0)return {};
+    std::vector<double> frequencies;
+    for(int i=0;i<=256;++i)
+        frequencies.push_back(i==256?max_hz:20.0*std::pow(max_hz/20.0,i/256.0));
+    const auto response=index<0?dsp::evaluate_parametric_eq_response(*p,frequencies,fs):
+        dsp::evaluate_band_response(p->bands()[static_cast<std::size_t>(index)],frequencies,fs);
+    if(!response)return {};
+    QVariantList out;
+    for(const auto& point:*response.value())
+        out.append(QVariantMap{{"frequency",point.frequency_hz},
+            {"magnitudeDb",point.magnitude_db},{"phaseRad",point.phase_rad}});
+    return out;
+}
+[[nodiscard]] inline QVariantMap project_linked_parametric_band(const dsp::EqBandParameters& b)
+{
+    QString filter;
+    switch(b.filter_type()) {
+    case dsp::EqFilterType::BELL:filter=QStringLiteral("BELL");break;
+    case dsp::EqFilterType::NOTCH:filter=QStringLiteral("NOTCH");break;
+    case dsp::EqFilterType::LOW_SHELF:filter=QStringLiteral("LOW_SHELF");break;
+    case dsp::EqFilterType::HIGH_SHELF:filter=QStringLiteral("HIGH_SHELF");break;
+    case dsp::EqFilterType::LOW_PASS:filter=QStringLiteral("LOW_PASS");break;
+    case dsp::EqFilterType::HIGH_PASS:filter=QStringLiteral("HIGH_PASS");break;
+    }
+    QVariantMap out{{"bandId",QString::fromStdString(b.band_id().to_string())},
+        {"enabled",b.enabled()},{"filter",filter},{"routing",linked_editor_routing_name(b.routing())},
+        {"gainApplicable",false}};
+    std::visit([&](const auto& v){
+        using T=std::decay_t<decltype(v)>;
+        out.insert("frequency",v.frequency_hz);
+        if constexpr(std::is_same_v<T,dsp::BellPayload>||std::is_same_v<T,dsp::ShelfPayload>) {
+            out.insert("gain",v.gain_db);out.insert("gainApplicable",true);
+        }
+        if constexpr(std::is_same_v<T,dsp::BellPayload>||std::is_same_v<T,dsp::NotchPayload>)
+            out.insert("q",v.q);
+        if constexpr(std::is_same_v<T,dsp::ShelfPayload>)out.insert("shelfSlope",v.shelf_slope);
+        if constexpr(std::is_same_v<T,dsp::PassPayload>)out.insert("slopeDbPerOct",static_cast<int>(v.slope_db_per_octave));
+    },b.payload());
+    return out;
+}
 [[nodiscard]] inline QVariantMap project_linked_editor_parameters(
     const LinkedEditorSnapshot& snapshot)
 {
     const auto type=snapshot.instance.module_type_id();
     QVariantMap out{{"manualEditable",false},{"activityAuthorized",false},
         {"instanceId",QString::fromStdString(snapshot.instance.instance_id().to_string())}};
+    if(type=="rgsml.dsp.parametric-eq") {
+        const auto* p=std::get_if<dsp::ParametricEqParameters>(&snapshot.parameters);
+        const auto prepared=snapshot.prepared_owner();
+        if(!p||!prepared||p->bands().empty())return {};
+        QVariantList bands;
+        for(const auto& b:p->bands())bands.append(project_linked_parametric_band(b));
+        out.insert("bands",bands);
+        out.insert("maximumFrequencyHz",std::min(20000.0,0.45*static_cast<double>(
+            prepared->view().format().sample_rate().value())));
+        return out;
+    }
     if(type=="rgsml.dsp.gain") {
         const auto* p=std::get_if<dsp::GainParameters>(&snapshot.parameters);
         if(!p)return {};

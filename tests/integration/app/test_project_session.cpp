@@ -928,6 +928,28 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
     const auto gainEditorTicket=session.previewController->private_m12_product_preview_ticket();
     QVERIFY(gainEditorTicket&&gainEditorTicket->replay);
     for(const auto& binding:gainEditorTicket->replay->reference_bindings) {
+        const auto* eq=std::get_if<dsp::ParametricEqParameters>(&binding.parameters);
+        if(!eq)continue;
+        app::DspModuleAdapter* row=nullptr;
+        for(const auto& entry:session.adapterModel->modules()) {
+            auto* candidate=entry.value<app::DspModuleAdapter*>();
+            if(candidate&&candidate->instance_id()==QString::fromStdString(binding.instance_id.to_string()))row=candidate;
+        }
+        QVERIFY(row&&row->linked_read_only()&&!row->eq_view_model());
+        QCOMPARE(row->editor_content_key(),QStringLiteral("PARAMETRIC_EQ"));
+        const auto bands=row->linked_parameters().value("bands").toList();
+        QCOMPARE(bands.size(),static_cast<qsizetype>(eq->bands().size()));
+        for(qsizetype i=0;i<bands.size();++i) {
+            const auto& exact=eq->bands()[static_cast<std::size_t>(i)];
+            const auto map=bands[i].toMap();
+            QCOMPARE(map.value("bandId").toString(),QString::fromStdString(exact.band_id().to_string()));
+            QCOMPARE(map.value("frequency").toDouble(),std::visit([](const auto& p){return p.frequency_hz;},exact.payload()));
+            QCOMPARE(map.value("enabled").toBool(),exact.enabled());
+        }
+        QVERIFY(!row->linkedBandResponse(-1).empty());
+        QVERIFY(session.masteringChainState->execution_bindings()==protectedBindings);
+    }
+    for(const auto& binding:gainEditorTicket->replay->reference_bindings) {
         const auto* gain=std::get_if<dsp::GainParameters>(&binding.parameters);
         if(!gain)continue;
         const auto linked=a::inspect_current_linked_editors(*session.previewController,*session.masteringChainState);
