@@ -127,11 +127,13 @@ template<class BuildTypedTrial,class ResolveOriginalTriple>
     out.total_attempted=attempted_before;
     if(env.performance)env.performance->product_recovery_v2=true;
     const auto cancelled=[&](){return cancellation&&cancellation->load(std::memory_order_acquire);};
-    // Keep this diagnostic iteration bounded independently of the frozen
-    // 800-attempt upper bound. At most 16 feasibility probes + 32 original
-    // seeds if no early success, then at most 12 improvement probes.
+    // Bound total fresh attempts independently of the frozen global cap.
+    // Preserve the v2 feasibility path; spare capacity may explore other
+    // selected multidomain topologies once a genuine incumbent exists.
+    const auto local_limit=attempted_before+std::min<std::uint32_t>(
+        60U,kMaxRenderAnalyzeAttempts-attempted_before);
     const auto probe=[&](std::size_t index,const std::vector<double>& u,bool recovery) {
-        if(cancelled()||out.total_attempted>=kMaxRenderAnalyzeAttempts)return;
+        if(cancelled()||out.total_attempted>=local_limit)return;
         const auto ordinal=ordinals[index];
         const auto& inventory=inventories[index];
         auto ticket=m10_exact_native_trial_ticket(ordinal,inventory,u);
@@ -216,6 +218,30 @@ template<class BuildTypedTrial,class ResolveOriginalTriple>
                 auto u=center;
                 u[j]+=sign*0.03125;
                 if(u[j]>=0.0&&u[j]<=1.0)probe(index,u,true);
+            }
+        }
+    }
+    // Product quality pass: a feasible Gain is a floor, not proof that
+    // the other requested domains have no useful correction. Only use
+    // previously bound legal seeds, with a fixed eight-probe proposal cap.
+    // Keep loudness-only/mono regression and frozen legacy path unchanged.
+    if(out.winning_refinement_index&&!cancelled()&&!invalid()&&env.fixed.stereo_safety_required) {
+        const auto incumbent_index=out.candidate_refinements[*out.winning_refinement_index].original_seed_trial_index;
+        const auto incumbent_trial=std::invoke(build_trial,ordinals[incumbent_index],
+            inventories[incumbent_index],values(incumbent_index));
+        if(incumbent_trial&&std::count(incumbent_trial->constraints.m08_corrective_mask.begin(),
+            incumbent_trial->constraints.m08_corrective_mask.end(),true)>1) {
+            std::vector<std::size_t> alternatives;
+            for(std::size_t i=0;i<early&&alternatives.size()<4U;++i) {
+                if(i==incumbent_index||inventories[i].empty())continue;
+                alternatives.push_back(i);
+            }
+            for(double fraction:std::array<double,2>{0.015625,0.03125}) {
+                for(const auto i:alternatives) {
+                    if(cancelled()||invalid()||out.total_attempted>=local_limit)break;
+                    if(const auto u=at_fraction(i,fraction))probe(i,*u,true);
+                }
+                if(cancelled()||invalid()||out.total_attempted>=local_limit)break;
             }
         }
     }
