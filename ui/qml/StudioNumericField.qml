@@ -150,8 +150,15 @@ Item {
                         if (control.viewModel) control.viewModel.cancelDraft()
                     }
 
+                    // Select once on acquisition, not on every click or edit.
+                    // Deferred selection runs after the native mouse cursor placement.
+                    function selectAcquiredValue() {
+                        if (activeFocus && enabled && !readOnly) selectAll()
+                    }
                     onActiveFocusChanged: {
-                        if (!activeFocus && control.viewModel && !control.transferringCommitFocus) {
+                        if (activeFocus) {
+                            Qt.callLater(selectAcquiredValue)
+                        } else if (control.viewModel && !control.transferringCommitFocus) {
                             control.viewModel.commitDraft()
                         }
                     }
