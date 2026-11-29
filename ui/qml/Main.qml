@@ -782,6 +782,14 @@ ApplicationWindow {
         property bool labelAbove: true
         readonly property bool live: amountControl.matching
             && !!amountControl.amountStore && amountControl.amountStore.amountsEditable
+        readonly property var achievedReport: {
+            const reports = root.appAutoMatchModel ? root.appAutoMatchModel.achievedMatch : []
+            if (!matching || !amountStore || !reports || reports.length !== 5) return null
+            for (let i = 0; i < 5; ++i)
+                if (Math.abs(reports[i].requested - amountStore.amountValue(i)) > 0.00001)
+                    return null
+            return reports[amountIndex]
+        }
         implicitWidth: boxWidth
         implicitHeight: (labelAbove ? 12 : 0) + dialSize + 24 + 4
 
@@ -880,6 +888,9 @@ ApplicationWindow {
                     : "Strength of matching in the " + amountControl.amountLabel + " domain.")
                     + "\nDrag vertically or use the wheel / arrow keys in 1% steps."
                 accentColor: amountControl.hue
+                achievedAvailable: amountControl.achievedReport !== null
+                achievedValue: achievedAvailable ? amountControl.achievedReport.achieved : 0
+                effectiveTargetValue: achievedAvailable ? amountControl.achievedReport.target : value
                 value: amountControl.matching && amountControl.amountStore
                     ? amountControl.amountStore.amountValue(amountControl.amountIndex) : 0
                 editable: amountControl.live

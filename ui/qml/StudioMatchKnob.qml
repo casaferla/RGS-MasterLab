@@ -14,6 +14,16 @@ Item {
     property bool prominent: false
     property string interactionHint: ""
     property real stepSize: 0.1
+    // Verified proximity and effective requested target share the
+    // actual 0..100% reference-proximity scale. Stored Amount stays
+    // separately editable in the existing numeric field.
+    property bool achievedAvailable: false
+    property real achievedValue: 0
+    property real effectiveTargetValue: value
+    readonly property bool showAchieved: achievedAvailable &&
+        Number.isFinite(achievedValue) && Number.isFinite(effectiveTargetValue)
+    readonly property real achievedFraction: Math.max(0, Math.min(1, achievedValue / 100.0))
+    readonly property real targetFraction: Math.max(0, Math.min(1, effectiveTargetValue / 100.0))
     signal valueEdited(real nextValue)
 
     implicitWidth: prominent ? 38 : 30
@@ -72,41 +82,39 @@ Item {
             ctx.strokeStyle = "#294153"
             ctx.stroke()
 
-            // Paint only the reached fraction of the 270-degree track.
-            // Three concentric strokes provide a deterministic Canvas halo:
-            // unlike a uniform shadow, each angular segment has its own
-            // intensity, increasing towards the current pointer.
-            if (amount > 0) {
+            // Paint exact angular subintervals, with the same global
+            // intensity law on both sides of the achieved boundary.
+            // Red replaces only the shortfall, not the unrequested arc.
+            function paintInterval(from, to, color) {
+                if (to <= from) return
                 ctx.save()
                 ctx.lineCap = "butt"
-                ctx.strokeStyle = root.accentColor
-                const segments = Math.max(1, Math.ceil(48 * amount))
-                const activeSweep = sweep * amount
-                const segmentSweep = activeSweep / segments
+                ctx.strokeStyle = color
+                const segments = Math.max(1, Math.ceil(48 * (to - from)))
                 const coreWidth = Math.max(2.0, size * 0.085)
-                const widths = root.editable
+                const widths = root.editable || root.showAchieved
                     ? [Math.max(coreWidth, size * 0.18),
                        Math.max(coreWidth, size * 0.13), coreWidth]
                     : [coreWidth]
-                const weights = root.editable ? [0.13, 0.24, 1.0] : [0.23]
+                const weights = root.editable || root.showAchieved ? [0.13, 0.24, 1.0] : [0.23]
                 for (let pass = 0; pass < widths.length; ++pass) {
                     ctx.lineWidth = widths[pass]
                     for (let i = 0; i < segments; ++i) {
-                        // Fixed global angular scale: 0% angle is dark,
-                        // 100% angle is full intensity. Increasing the
-                        // amount extends this scale; it never relights the
-                        // preceding arc uniformly.
-                        const progress = segments === 1 ? 1 : i / (segments - 1)
-                        const strength = amount * progress
-                        ctx.globalAlpha = weights[pass] * strength
+                        const a = from + (to - from) * i / segments
+                        const b = from + (to - from) * (i + 1) / segments
+                        ctx.globalAlpha = weights[pass] * (a + b) / 2
                         ctx.beginPath()
-                        ctx.arc(cx, cy, r,
-                                start + i * segmentSweep,
-                                start + (i + 1) * segmentSweep, false)
+                        ctx.arc(cx, cy, r, start + sweep * a, start + sweep * b, false)
                         ctx.stroke()
                     }
                 }
                 ctx.restore()
+            }
+            if (root.showAchieved) {
+                paintInterval(0, root.achievedFraction, root.accentColor)
+                paintInterval(root.achievedFraction, root.targetFraction, "#FF4C59")
+            } else {
+                paintInterval(0, amount, root.accentColor)
             }
 
             ctx.beginPath()
@@ -124,8 +132,10 @@ Item {
             const uy = Math.sin(angle)
             ctx.save()
             ctx.beginPath()
-            ctx.moveTo(cx + ux * size * 0.115, cy + uy * size * 0.115)
-            ctx.lineTo(cx + ux * size * 0.26, cy + uy * size * 0.26)
+            const pointerInner = root.showAchieved ? 0.29 : 0.115
+            const pointerOuter = root.showAchieved ? 0.33 : 0.26
+            ctx.moveTo(cx + ux * size * pointerInner, cy + uy * size * pointerInner)
+            ctx.lineTo(cx + ux * size * pointerOuter, cy + uy * size * pointerOuter)
             ctx.strokeStyle = root.editable ? root.accentColor : "#647987"
             ctx.lineWidth = Math.max(1.6, size * 0.065)
             ctx.lineCap = "round"
@@ -134,6 +144,24 @@ Item {
         }
     }
 
+    Text {
+        anchors.centerIn: parent
+        width: parent.width * 0.59
+        height: width
+        visible: root.showAchieved
+        horizontalAlignment: Text.AlignHCenter
+        verticalAlignment: Text.AlignVCenter
+        font.family: "Segoe UI"
+        font.weight: Font.DemiBold
+        font.pixelSize: root.prominent ? 13 : 10
+        fontSizeMode: Text.Fit
+        minimumPixelSize: 6
+        color: "#E6EEF0"
+        text: Number(root.achievedValue).toFixed(0) + "%"
+    }
+    onAchievedAvailableChanged: dial.requestPaint()
+    onAchievedValueChanged: dial.requestPaint()
+    onEffectiveTargetValueChanged: dial.requestPaint()
     onValueChanged: dial.requestPaint()
     onAccentColorChanged: dial.requestPaint()
     onEditableChanged: dial.requestPaint()
@@ -143,10 +171,15 @@ Item {
     StudioTooltipDwell {
         id: knobDwell
         anchors.fill: parent
-        canShow: root.interactionHint.length > 0 && root.editable
+        canShow: root.interactionHint.length > 0 && (root.editable || root.showAchieved)
         interacting: knobMouse.pressed
     }
-    ToolTip.text: root.interactionHint
+    ToolTip.text: root.interactionHint + (root.showAchieved
+        ? "\nAchieved (independent M13): " + root.achievedValue.toFixed(2) + "%"
+          + "\nEffective requested target: " + root.effectiveTargetValue.toFixed(2) + "%"
+          + "\nStored Amount: " + root.value.toFixed(0) + "%"
+          + "\nRed arc: shortfall on the reference-proximity scale."
+        : "")
     ToolTip.visible: knobDwell.ready
     ToolTip.delay: 0
 
