@@ -289,14 +289,15 @@ public:
     // All ordinary trials share this upstream segment. Bound storage to
     // one immutable PCM snapshot; do not retain large telemetry sidecars.
     [[nodiscard]] core::Result<M10ExactFixedPrefix>
-    prepare_exact_fixed_prefix(std::optional<std::size_t> requested_maximum=std::nullopt) const {
+    prepare_exact_fixed_prefix(std::optional<std::size_t> requested_maximum=std::nullopt,
+        std::optional<m10_p2_memory::OwnerReservedPrefixBudget> owner_grant=std::nullopt) const {
         using R=core::Result<M10ExactFixedPrefix>;
         if(!prepared_||!registry_||!preserves_user_terminal())
             return R::failure(error("L3_M10_FIXED_PREFIX_OWNER_INVALID"));
         const auto view=prepared_->view();
         const auto frames=view.frame_count().value();
         const auto channels=view.format().channel_count();
-        const auto budget=m10_p2_memory::current_budget(requested_maximum);
+        const auto budget=m10_p2_memory::prefix_budget(requested_maximum,owner_grant);
         if(frames<=0||channels<1U||channels>2U||
            static_cast<std::uint64_t>(frames)>budget/(static_cast<std::uint64_t>(channels)*sizeof(double)))
             return R::failure(error("L3_M10_FIXED_PREFIX_RAM_BUDGET"));
@@ -372,7 +373,8 @@ public:
     // budget is too small: execute() takes the correct cold path.
     [[nodiscard]] core::Result<M10P2ExactPrefix>
     prepare_exact_pre_p2_prefix(
-        std::optional<std::size_t> requested_maximum=std::nullopt) const
+        std::optional<std::size_t> requested_maximum=std::nullopt,
+        std::optional<m10_p2_memory::OwnerReservedPrefixBudget> owner_grant=std::nullopt) const
     {
         using R=core::Result<M10P2ExactPrefix>;
         const bool owned=owned_p2_prefix_eligible();
@@ -382,7 +384,7 @@ public:
         const auto frames=v.frame_count().value();
         const auto channels=v.format().channel_count();
         const auto max_cache_bytes=
-            m10_p2_memory::current_budget(requested_maximum);
+            m10_p2_memory::prefix_budget(requested_maximum,owner_grant);
         if(frames<=0||channels<1U||channels>2U||max_cache_bytes==0U||
            static_cast<std::uint64_t>(frames)>
                std::numeric_limits<std::uint64_t>::max()/
