@@ -883,6 +883,7 @@ Rectangle {
 
         Loader {
             id: linkedDynamicEqLoader
+            Layout.minimumWidth: 0
             Layout.fillWidth: true
             Layout.fillHeight: true
             Layout.minimumHeight: 0
