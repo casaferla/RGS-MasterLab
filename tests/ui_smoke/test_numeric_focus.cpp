@@ -7,6 +7,7 @@
 #include <QQuickStyle>
 #include <QQuickWindow>
 #include <QScopedPointer>
+#include <QStyleHints>
 #include <QTest>
 #include <QUrl>
 
@@ -84,7 +85,9 @@ Window {
     QTRY_COMPARE(first->property("text").toString(),QStringLiteral("7"));
     QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,centre(second));
     QTRY_VERIFY(fullySelected(second));
-    // A second click within the focused field remains ordinary cursor placement.
+    // A second single click within the focused field remains ordinary cursor placement.
+    // Do not turn this into a native double click / select-word gesture.
+    QTest::qWait(QGuiApplication::styleHints()->mouseDoubleClickInterval()+50);
     QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,centre(second));
     QTRY_VERIFY(second->hasActiveFocus()&&second->property("selectedText").toString().isEmpty());
     QTest::keyClick(window,Qt::Key_Backtab,Qt::ShiftModifier);
