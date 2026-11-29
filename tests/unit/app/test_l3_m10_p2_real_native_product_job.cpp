@@ -1,3 +1,4 @@
+#include "internal/offline_resource_ledger.hpp"
 #include "internal/l3_m10_p2_real_native_product_job.hpp"
 #include "internal/l3_product_native_one_pass.hpp"
 #include "internal/l3_m05m06_owned_full_source_native_facts.hpp"
@@ -78,6 +79,69 @@ static_assert(std::is_same_v<
 class P2RealNativeProductTest final:public QObject {
     Q_OBJECT
 private slots:
+    void offlineResourceLedgerSerialLifecycle() {
+        using L=rgsml::app::offline::ResourceLedger;
+        using namespace std::chrono_literals;
+        L ledger,foreign;
+        const auto t=L::Clock::time_point{}+1s;
+        QVERIFY(ledger.begin(1));
+        QVERIFY(foreign.begin(1));
+        QVERIFY(!ledger.reserve({1,1},t));
+        QVERIFY(ledger.sample({t,{100,80},{10,10},true},t));
+        QVERIFY(foreign.sample({t,{100,80},{10,10},true},t));
+        auto first=ledger.reserve({60,40},t);
+        auto other=foreign.reserve({60,40},t);
+        QVERIFY(first&&other);
+        QVERIFY(!ledger.materialize(*other,t));
+        QVERIFY(!ledger.reserve({31,1},t));
+        QVERIFY(!ledger.reserve({1,31},t));
+        QVERIFY(!ledger.reserve({0,0},t));
+        QVERIFY(!ledger.materialize(*first,t+2s));
+        QVERIFY(ledger.sample({t+2s,{100,80},{10,10},true},t+2s));
+        QVERIFY(ledger.materialize(*first,t+2s));
+        QVERIFY(!ledger.abandon(*first));
+        QVERIFY(!ledger.release_destroyed(*first));
+        QVERIFY(ledger.retire(*first));
+        QCOMPARE(ledger.charged().ram,L::Bytes{60});
+        ledger.drain();
+        QVERIFY(!ledger.reserve({1,1},t+2s));
+        QVERIFY(!ledger.begin(2));
+        QVERIFY(ledger.release_destroyed(*first));
+        QCOMPARE(ledger.outstanding(),std::size_t{0});
+        QVERIFY(ledger.begin(2));
+        QVERIFY(ledger.sample({t+3s,{100,80},{10,10},true},t+3s));
+        auto newer=ledger.reserve({1,1},t+3s);
+        QVERIFY(newer);
+        QVERIFY(!ledger.abandon(*first));
+        QVERIFY(ledger.abandon(*newer));
+        QCOMPARE(ledger.charged().commit,L::Bytes{0});
+    }
+    void offlineResourceLedgerPressureCooldown() {
+        using L=rgsml::app::offline::ResourceLedger;
+        using namespace std::chrono_literals;
+        L ledger;
+        const auto t=L::Clock::time_point{}+1s;
+        QVERIFY(ledger.begin(1));
+        QVERIFY(ledger.sample({t,{100,100},{10,10},true},t));
+        auto ticket=ledger.reserve({40,40},t);
+        QVERIFY(ticket);
+        QVERIFY(ledger.sample({t+1s,{40,100},{10,10},true},t+1s));
+        QVERIFY(!ledger.materialize(*ticket,t+1s));
+        QVERIFY(ledger.abandon(*ticket));
+        QVERIFY(!ledger.sample({t,{100,100},{10,10},true},t+1s));
+        QVERIFY(ledger.sample({t+2s,{100,100},{10,10},true},t+2s));
+        QVERIFY(!ledger.reserve({1,1},t+2s));
+        // A discontinuity invalidates the previous healthy interval.
+        QVERIFY(ledger.sample({t+5s,{100,100},{10,10},true},t+5s));
+        for(int i=6;i<15;++i) {
+            QVERIFY(ledger.sample({t+i*1s,{100,100},{10,10},true},t+i*1s));
+            QVERIFY(!ledger.reserve({1,1},t+i*1s));
+        }
+        QVERIFY(ledger.sample({t+15s,{100,100},{10,10},true},t+15s));
+        QVERIFY(ledger.reserve({1,1},t+15s));
+        QVERIFY(ledger.sample({t+16s,{100,100},{10,10},false},t+16s));
+        QVERIFY(!ledger.reserve({1,1},t+16s));
+    }
     void nativePerformanceSeparatesAttemptsAndCacheHits();
     void nativeRecoveryContractsOnlyTowardExactAnchors();
     void qualityOrderReservesMultidomainAndSingleDomainSeeds();
