@@ -31,7 +31,7 @@ struct PreservedNativeTrial final {
     AuthoritativeCostInput constraints;
     bool exact_current_typed_graph_preflight_passed{};
     // Exact typed seed coordinate roles, in canonical inventory order.
-    // 0 artistic non-loudness, 1 Gain, 2 owned P2. Scheduling only.
+    // 0 Tonal, 1 Gain, 2 owned P2, 3 Dynamics, 4 Stereo. Scheduling only.
     std::vector<unsigned> coordinate_roles{};
 };
 template<class BuildTypedTrial,class ResolveOriginalTriple>
@@ -196,15 +196,42 @@ struct ProductQualitySeed final {
         const auto& a=anchors[j];
         if(a.current_u!=initial[j]||!std::isfinite(initial[j])||
            initial[j]<0.0||initial[j]>1.0||!std::isfinite(a.immutable_reference_u)||
-           a.immutable_reference_u<0.0||a.immutable_reference_u>1.0||roles[j]>2U)return {};
-        gain|=roles[j]==1U;p2|=roles[j]==2U;artistic|=roles[j]==0U;
+           a.immutable_reference_u<0.0||a.immutable_reference_u>1.0||roles[j]>4U)return {};
+        gain|=roles[j]==1U;p2|=roles[j]==2U;artistic|=roles[j]==0U||roles[j]==3U||roles[j]==4U;
         const double f=roles[j]==1U?gain_fraction:roles[j]==2U?1.0:artistic_fraction;
         if(f!=1.0)u[j]=a.immutable_reference_u+f*(initial[j]-a.immutable_reference_u);
     }
     if(!gain||!p2||!artistic)return {};
     return u;
 }
-// Product v4: find a feasible point before committing to expensive
+// Propose a single domain strength using its immutable seed direction.
+// Every other coordinate remains the exact measured center, including
+// previous frequency/Q refinements and the Gain/P2 pair. Only change
+// coordinates with a nonneutral seed direction; never reset neutral ones.
+[[nodiscard]] inline std::optional<std::vector<double>> quality_domain_strength(
+    std::span<const double> initial,std::span<const ActiveReferenceCoordinate> anchors,
+    std::span<const unsigned> roles,std::span<const double> center,
+    unsigned role,double fraction)
+{
+    if(initial.size()!=anchors.size()||initial.size()!=roles.size()||
+       initial.size()!=center.size()||(role!=0U&&role!=3U&&role!=4U)||
+       !std::isfinite(fraction)||fraction<0.0||fraction>1.0)return {};
+    std::vector<double> out(center.begin(),center.end());
+    bool changed=false;
+    for(std::size_t j=0;j<out.size();++j) {
+        const auto& a=anchors[j];
+        if(a.current_u!=initial[j]||!std::isfinite(initial[j])||
+           initial[j]<0.0||initial[j]>1.0||!std::isfinite(a.immutable_reference_u)||
+           a.immutable_reference_u<0.0||a.immutable_reference_u>1.0||
+           !std::isfinite(center[j])||center[j]<0.0||center[j]>1.0||roles[j]>4U)return {};
+        if(roles[j]!=role||initial[j]==a.immutable_reference_u)continue;
+        const double value=a.immutable_reference_u+fraction*(initial[j]-a.immutable_reference_u);
+        changed|=value!=out[j];out[j]=value;
+    }
+    if(!changed)return {};
+    return out;
+}
+// Product v5: find a feasible point before committing to expensive
 // unconstrained seed ranking. Never treat a failed trial as an incumbent.
 // All proposals keep the immutable selected inventory and exact ticket.
 template<class BuildTypedTrial,class ResolveOriginalTriple>
@@ -421,15 +448,45 @@ template<class BuildTypedTrial,class ResolveOriginalTriple>
                 return compare_measured(topology_best[a]->winner,topology_best[b]->winner)<0;
             });
             if(ranked.size()>2U)ranked.resize(2U);
+            bool domain_refined=false;
             for(const auto i:ranked) {
-                for(double fraction:std::array<double,3>{0.5,1.0,0.875}) {
-                    if(cancelled()||invalid()||out.total_attempted>=local_limit)break;
-                    if(const auto u=at_fraction(i,fraction))probe(i,*u,true);
+                if(cancelled()||invalid()||out.total_attempted>=local_limit)break;
+                const auto seed=values(i);
+                const auto trial=std::invoke(build_trial,ordinals[i],inventories[i],seed);
+                const bool mixed=trial&&trial->coordinate_roles.size()==seed.size()&&
+                    std::popcount(product_quality_domain_mask(trial->graph)&requested)>1&&
+                    std::find(trial->coordinate_roles.begin(),trial->coordinate_roles.end(),1U)!=trial->coordinate_roles.end()&&
+                    std::find(trial->coordinate_roles.begin(),trial->coordinate_roles.end(),2U)!=trial->coordinate_roles.end();
+                if(mixed) {
+                    // Replace the uniformly scaled probes on the best
+                    // mixed graph with independent domain strength trials.
+                    // Try a weaker and stronger correction before a second
+                    // stronger point; never replace a measured incumbent
+                    // with a rejected or worse candidate.
+                    if(domain_refined)continue;
+                    domain_refined=true;
+                    for(unsigned role:{0U,3U,4U}) {
+                        for(double strength:{0.125,0.375,0.50,0.625}) {
+                            if(cancelled()||invalid()||out.total_attempted>=local_limit)break;
+                            std::vector<double> center;
+                            for(const auto& coordinate:topology_best[i]->coordinates)
+                                center.push_back(coordinate.normalized_u);
+                            if(const auto u=quality_domain_strength(seed,trial->constraints.active_coordinates,
+                                trial->coordinate_roles,center,role,strength))probe(i,*u,true);
+                        }
+                    }
+                } else {
+                    for(double fraction:std::array<double,3>{0.5,1.0,0.875}) {
+                        if(cancelled()||invalid()||out.total_attempted>=local_limit)break;
+                        if(const auto u=at_fraction(i,fraction))probe(i,*u,true);
+                    }
                 }
             }
             // Keep each topology's own measured center, never copy the
             // coordinate vector of a different graph. Halve step on plateau.
             for(double step:std::array<double,2>{0.0625,0.03125}) {
+                // Domain-strength search replaces the second fine pass.
+                if(domain_refined&&step==0.03125)break;
                 for(const auto i:ranked) {
                     if(cancelled()||invalid()||out.total_attempted>=local_limit)break;
                     const auto& inventory=inventories[i];

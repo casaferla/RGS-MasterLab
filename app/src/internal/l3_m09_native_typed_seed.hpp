@@ -179,8 +179,26 @@ build_native_typed_trial(
             return n.instance_id()==it->instance_id;
         });
         if(node==nodes.end())return {};
-        roles.push_back(node->module_type_id()=="rgsml.dsp.gain"?1U:
-            node->module_type_id()=="rgsml.dsp.streaming-true-peak-limiter"?2U:0U);
+
+        const auto index=static_cast<std::size_t>(node-nodes.begin());
+        const auto& payload=decoded->graph.bindings[index].parameters;
+        unsigned role=0U;
+        if(std::holds_alternative<dsp::GainParameters>(payload))role=1U;
+        else if(std::holds_alternative<dsp::StreamingTruePeakLimiterParameters>(payload))role=2U;
+        else if(std::holds_alternative<dsp::DynamicEqParameters>(payload)||
+                std::holds_alternative<dsp::CompressorParameters>(payload)||
+                std::holds_alternative<dsp::TransientShaperParameters>(payload))role=3U;
+        else if(std::holds_alternative<dsp::StereoMsParameters>(payload))role=4U;
+        else if(const auto* eq=std::get_if<dsp::ParametricEqParameters>(&payload)) {
+            if(!it->band_id)return {};
+            const auto bands=eq->bands();
+            const auto band=std::find_if(bands.begin(),bands.end(),[&](const auto& b){
+                return b.band_id()==*it->band_id;
+            });
+            if(band==bands.end())return {};
+            role=band->routing()==dsp::EqRouting::SIDE?4U:0U;
+        }
+        roles.push_back(role);
     }
     auto cost=frozen_constraints;
     cost.active_coordinates=std::move(decoded->references);

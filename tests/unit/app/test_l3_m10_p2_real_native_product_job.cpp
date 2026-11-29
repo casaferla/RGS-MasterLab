@@ -82,6 +82,7 @@ private slots:
     void nativeRecoveryContractsOnlyTowardExactAnchors();
     void qualityOrderReservesMultidomainAndSingleDomainSeeds();
     void mixedQualityPreservesGainAndOwnedLimiterStrength();
+    void domainStrengthPreservesAllOtherMeasuredCoordinates();
     void productDiverseSelectionReservesSimpleRoles();
     void nativePerformanceNeedsIndependentM16ForFirstAdmissible();
     void genuineM10CandidateRunsPostLinkedP2AndNativeAnalysis();
@@ -193,11 +194,35 @@ void P2RealNativeProductTest::mixedQualityPreservesGainAndOwnedLimiterStrength()
     QCOMPARE((*u)[2],1.0);
     QVERIFY(std::abs((*u)[3]-0.575)<1e-12);
     QCOMPARE((*u)[4],0.4);
-    auto bad=roles;bad[1]=3;
+    auto bad=roles;bad[1]=5;
     QVERIFY(!m::mixed_quality_seed(initial,anchors,bad,0.75,0.25));
     QVERIFY(!m::mixed_quality_seed(initial,anchors,roles,1.1,0.25));
     const std::array<unsigned,5> no_gain{0,0,2,0,2};
     QVERIFY(!m::mixed_quality_seed(initial,anchors,no_gain,0.75,0.25));
+}
+void P2RealNativeProductTest::domainStrengthPreservesAllOtherMeasuredCoordinates() {
+    namespace m=a::m10_frozen;
+    const std::array<double,6> initial{0.75,0.25,1.0,0.8,0.4,0.6};
+    const std::array<m::ActiveReferenceCoordinate,6> anchors{{
+        {0.75,0.5,1.0},{0.25,0.5,1.0},{1.0,1.0,1.0},
+        {0.8,0.5,1.0},{0.4,0.5,1.0},{0.6,0.6,0.25}}};
+    const std::array<unsigned,6> roles{1,0,2,3,4,0};
+    const std::array<double,6> center{0.7,0.4375,0.99,0.575,0.475,0.63};
+    const auto tonal=m::quality_domain_strength(initial,anchors,roles,center,0,0.5);
+    QVERIFY(tonal);
+    QCOMPARE((*tonal)[1],0.375);
+    for(auto j:{0U,2U,3U,4U,5U})QCOMPARE((*tonal)[j],center[j]);
+    const auto dyn=m::quality_domain_strength(initial,anchors,roles,*tonal,3,0.5);
+    QVERIFY(dyn);
+    QVERIFY(std::abs((*dyn)[3]-0.65)<1e-12);
+    QCOMPARE((*dyn)[1],(*tonal)[1]);
+    const auto stereo=m::quality_domain_strength(initial,anchors,roles,*dyn,4,0.5);
+    QVERIFY(stereo);
+    QCOMPARE((*stereo)[0],center[0]);
+    QCOMPARE((*stereo)[2],center[2]);
+    QVERIFY(std::abs((*stereo)[4]-0.45)<1e-12);
+    QVERIFY(!m::quality_domain_strength(initial,anchors,roles,center,1,0.5));
+    QVERIFY(!m::quality_domain_strength(initial,anchors,roles,center,4,1.1));
 }
 void P2RealNativeProductTest::nativeRecoveryContractsOnlyTowardExactAnchors() {
     namespace m=a::m10_frozen;
