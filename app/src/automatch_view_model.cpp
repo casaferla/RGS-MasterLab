@@ -456,26 +456,32 @@ bool AutoMatchViewModel::undo() {
     if(!can_undo())return false;
     publishing_=true;
     auto& project=product_.upstream.project;
-    const auto result=project.can_undo_private_transferred_manual_edit()
-        ?project.undo_private_transferred_manual_edit()
-        :project.can_undo_private_manual_match_transfer()
-            ?project.undo_private_manual_match_transfer():project.undo_private_m12_materialization();
+    const bool transferEdit=project.can_undo_private_transferred_manual_edit();
+    const bool transfer=!transferEdit&&project.can_undo_private_manual_match_transfer();
+    const auto result=transferEdit?project.undo_private_transferred_manual_edit():
+        transfer?project.undo_private_manual_match_transfer():project.undo_private_m12_materialization();
     publishing_=false;
     if(!result)error_=QString::fromStdString(result.error()->message());
-    else {error_.clear();(void)action_.retire_after_history_transition();}
+    else {
+        if(!transferEdit&&!transfer)project.request_private_m12_audition_refresh();
+        error_.clear();(void)action_.retire_after_history_transition();
+    }
     refresh();return static_cast<bool>(result);
 }
 bool AutoMatchViewModel::redo() {
     if(!can_redo())return false;
     publishing_=true;
     auto& project=product_.upstream.project;
-    const auto result=project.can_redo_private_transferred_manual_edit()
-        ?project.redo_private_transferred_manual_edit()
-        :project.can_redo_private_manual_match_transfer()
-            ?project.redo_private_manual_match_transfer():project.redo_private_m12_materialization();
+    const bool transferEdit=project.can_redo_private_transferred_manual_edit();
+    const bool transfer=!transferEdit&&project.can_redo_private_manual_match_transfer();
+    const auto result=transferEdit?project.redo_private_transferred_manual_edit():
+        transfer?project.redo_private_manual_match_transfer():project.redo_private_m12_materialization();
     publishing_=false;
     if(!result)error_=QString::fromStdString(result.error()->message());
-    else {error_.clear();(void)action_.retire_after_history_transition();}
+    else {
+        if(!transferEdit&&!transfer)project.request_private_m12_audition_refresh();
+        error_.clear();(void)action_.retire_after_history_transition();
+    }
     refresh();return static_cast<bool>(result);
 }
 bool AutoMatchViewModel::resume() {
@@ -484,7 +490,10 @@ bool AutoMatchViewModel::resume() {
     const auto result=product_.upstream.project.resume_private_m12_suspension();
     publishing_=false;
     if(!result)error_=QString::fromStdString(result.error()->message());
-    else {error_.clear();(void)action_.retire_after_history_transition();}
+    else {
+        product_.upstream.project.request_private_m12_audition_refresh();
+        error_.clear();(void)action_.retire_after_history_transition();
+    }
     refresh();return static_cast<bool>(result);
 }
 void AutoMatchViewModel::refresh() {
