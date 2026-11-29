@@ -179,25 +179,43 @@ score_exact_candidate_population(const AuthoritativeCostInput& input)
             const auto i=*protected_check.first_bad_canonical_index;
             detail+="; index="+std::to_string(i);
             if(i<required_k.size()) {
+                // Diagnostic distance to the actual frozen admissible interval.
+                // Not an alternative gate or an optimization score.
+                const auto excess=[](const m11_frozen::ProtectedComponent& c) {
+                    const double progress=c.gold_z-c.prepared_z;
+                    if(std::abs(progress)<=c.frozen_deadband)
+                        return std::max(0.0,std::abs(c.candidate_z-c.gold_z)-c.frozen_deadband);
+                    const double sign=progress>0.0?1.0:-1.0;
+                    const double floor=std::min(sign*c.fixed_z,sign*c.gold_z)-c.frozen_deadband;
+                    const double remaining=std::abs(c.fixed_z-c.gold_z)+c.frozen_deadband;
+                    return std::max({0.0,floor-sign*c.candidate_z,
+                        std::abs(c.candidate_z-c.gold_z)-remaining});
+                };
                 const auto describe=[&](std::size_t k) {
                     const auto& c=required_k[k];
                     return required_labels[k]+" P="+std::to_string(c.prepared_z)+" G="+std::to_string(c.gold_z)+
                         " F="+std::to_string(c.fixed_z)+" C="+std::to_string(c.candidate_z)+
-                        " d="+std::to_string(c.frozen_deadband);
+                        " d="+std::to_string(c.frozen_deadband)+" excess="+std::to_string(excess(c));
                 };
                 detail+="; "+describe(i);
                 // Diagnostics only: preserve every other protected violation
                 // count and a bounded list of the exact source selectors.
                 if(protected_check.reason==m11_frozen::NoRegressionReason::protected_component_regressed) {
                     std::size_t rejected=0;
+                    double max_relative_excess=0.0;
                     for(std::size_t k=0;k<required_k.size();++k) {
                         const auto single=m11_frozen::verify_frozen_protected_no_regression(
                             std::span<const m11_frozen::ProtectedComponent>{&required_k[k],1},true,true);
                         if(single.reason!=m11_frozen::NoRegressionReason::protected_component_regressed)continue;
                         ++rejected;
+                        const auto& component=required_k[k];
+                        if(component.frozen_deadband>0.0)
+                            max_relative_excess=std::max(max_relative_excess,
+                                excess(component)/component.frozen_deadband);
                         if(k!=i&&rejected<=12)detail+="; "+describe(k);
                     }
-                    detail+="; protected violations="+std::to_string(rejected);
+                    detail+="; protected violations="+std::to_string(rejected)+
+                        "; max relative excess="+std::to_string(max_relative_excess);
                 }
             }
         }

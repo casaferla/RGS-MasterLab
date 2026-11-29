@@ -370,7 +370,7 @@ struct ProductDiverseSeed final {
     std::vector<std::uint32_t> masks;
     const auto add=[&](std::size_t i){
         const auto& v=viable[i];
-        if(out.size()>=8U||std::find(out.begin(),out.end(),v.ordinal)!=out.end()||
+        if(!v.roles||out.size()>=8U||std::find(out.begin(),out.end(),v.ordinal)!=out.end()||
            std::find(masks.begin(),masks.end(),v.roles)!=masks.end())return;
         out.push_back(v.ordinal);masks.push_back(v.roles);
     };
