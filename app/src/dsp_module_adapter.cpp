@@ -758,6 +758,27 @@ QVariantList ManualDynamicEqModuleAdapter::linkedBandResponse(int index) const {
     return l3_automatch::project_dynamic_response(*params(),index,
         format.sample_rate().value(),static_cast<std::uint32_t>(format.channel_count()));
 }
+QVariantList ManualDynamicEqModuleAdapter::draftBandResponse(const QString& id,
+    const QString& field,double value,double graphGain) const {
+    const auto audio=prepared();
+    if(!params()||!audio)return {};
+    const auto uuid=core::Uuid::parse(id.toStdString());
+    if(!uuid)return {};
+    const auto draft=field=="graph"?de::graph(*params(),*uuid.value(),value,graphGain):
+        de::numeric(*params(),*uuid.value(),field,value);
+    if(!draft)return {};
+    const auto fmt=audio->view().format();
+    if(!draft.value()->validate_for_audio(fmt.sample_rate().value(),
+        static_cast<std::uint32_t>(fmt.channel_count())))return {};
+    int index=0;
+    for(const auto& band:draft.value()->bands()) {
+        if(band.spec().band_id==*uuid.value())
+            return l3_automatch::project_dynamic_response(*draft.value(),index,
+                fmt.sample_rate().value(),static_cast<std::uint32_t>(fmt.channel_count()));
+        ++index;
+    }
+    return {};
+}
 bool ManualDynamicEqModuleAdapter::reject(const QString& field,const QString& message) {
     validationField_=field;validationMessage_=message;emit changed();return false;
 }

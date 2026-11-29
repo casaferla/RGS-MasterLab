@@ -12,10 +12,19 @@ QtObject {
     property string draftText: ""
     property var graphDraft: null
     readonly property var bandSummaries: {
-        if (!graphDraft) return committedBands
+        if (!graphDraft && !draftField.length) return committedBands
         return committedBands.map(function(b) {
-            if (b.bandId !== graphDraft.id) return b
-            return Object.assign({}, b, {frequency: graphDraft.hz, gain: graphDraft.gain})
+            if (graphDraft && b.bandId === graphDraft.id)
+                return Object.assign({}, b, {frequency: graphDraft.hz, gain: graphDraft.gain})
+            if (b.bandId !== draftBandId || !["frequency","gain","q","shelfSlope"].includes(draftField))
+                return b
+            const n = Number(draftText.replace(",", "."))
+            if (!draftText.trim().length || !Number.isFinite(n)) return b
+            const lo = draftField === "frequency" ? 20 : draftField === "gain" ? -18 : 0.1
+            const hi = draftField === "frequency" ? maximumFrequencyHz : draftField === "gain" ? 18 : draftField === "q" ? 12 : 1
+            if (n < lo || n > hi) return b
+            const patch = {}; patch[draftField] = n
+            return Object.assign({}, b, patch)
         })
     }
     readonly property int bandCount: bandSummaries.length
@@ -62,8 +71,20 @@ QtObject {
     readonly property var selectedBandResponsePoints: {
         // Depend on the exact projected snapshot, not only loaded's bool.
         const snapshot = parameters
-        return snapshot.instanceId && loaded && module
-            ? module.linkedBandResponse(selectedIndex) : []
+        if (!snapshot.instanceId || !loaded || !module) return []
+        if (manualEditable && graphDraft) {
+            const result = module.draftBandResponse(graphDraft.id, "graph", graphDraft.hz, graphDraft.gain)
+            if (result.length) return result
+        }
+        if (manualEditable && draftBandId === selectedBandId
+            && ["frequency","gain","q","shelfSlope"].includes(draftField)) {
+            const n = Number(draftText.replace(",", "."))
+            if (draftText.trim().length && Number.isFinite(n)) {
+                const result = module.draftBandResponse(draftBandId, draftField, n, 0)
+                if (result.length) return result
+            }
+        }
+        return module.linkedBandResponse(selectedIndex)
     }
     readonly property var values: band.dynamics || ({})
     readonly property var texts: {

@@ -512,6 +512,7 @@ public:
     [[nodiscard]] bool has_error() const noexcept override;
     [[nodiscard]] QVariantMap linked_parameters() const override;
     [[nodiscard]] QVariantList linkedBandResponse(int index) const override;
+    Q_INVOKABLE QVariantList draftBandResponse(const QString& id,const QString& field,double value,double graphGain) const;
     Q_INVOKABLE bool editBandNumber(const QString& id,const QString& field,double value);
     Q_INVOKABLE bool editBandText(const QString& id,const QString& field,const QString& value);
     Q_INVOKABLE bool editBandFilter(const QString& id,const QString& filter);
