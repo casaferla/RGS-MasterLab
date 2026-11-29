@@ -1,12 +1,9 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import QtQuick.Window
 
-// Detached research-only editor: the source EQ graph and Spectrum stay intact.
-// Window chrome intentionally matches the WAV Export popup's palette, edge,
-// copper top arc, title typography, and close action.
-Window {
+// In-panel inspector, using the WAV Export visual family. No native window.
+Item {
     id: root
     objectName: "dynamicEqDynamicsCompanion"
     property var dynamicsViewModel: null
@@ -17,55 +14,13 @@ Window {
         ? "BAND " + (bandViewModel.selectedIndex + 1)
           + " · " + bandViewModel.filter.replace("_", " ")
         : "NO BAND SELECTED"
-    width: 1050
-    height: 196
-    minimumWidth: 980
-    maximumWidth: 1280
-    minimumHeight: 196
-    maximumHeight: 196
-    color: "#0B1724"
-    title: "Dynamic EQ · Dynamics — RGS MasterLab"
-    flags: Qt.Tool
-
-    // Placement is computed only when opened. Thereafter this remains an
-    // independently movable tool window: dragging either window does not
-    // destroy an active numeric edit or force an unexpected second move.
-    // Screen bounds are supplied by the owning main QWindow.
-    function suggestedPosition(mx, my, mw, mh, ax, ay, aw, ah) {
-        const gap = 8
-        const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v))
-        const right = ax + aw
-        const bottom = ay + ah
-        const maxX = Math.max(ax, right - root.width)
-        const maxY = Math.max(ay, bottom - root.height)
-        const vertical = clamp(my + 60, ay, maxY)
-        if (mx + mw + gap + root.width <= right)
-            return {x: mx + mw + gap, y: vertical, edge: "right"}
-        if (mx - gap - root.width >= ax)
-            return {x: mx - gap - root.width, y: vertical, edge: "left"}
-
-        const alignedX = clamp(mx, ax, maxX)
-        if (my + mh + gap + root.height <= bottom)
-            return {x: alignedX, y: my + mh + gap, edge: "below"}
-        if (my - gap - root.height >= ay)
-            return {x: alignedX, y: my - gap - root.height, edge: "above"}
-        // At 1920x1080, a centered 1184x688 main window cannot share
-        // the horizontal axis with a 1050px companion. Adjacent edges
-        // without an 8px gap still keep the EQ graph unobstructed.
-        if (my + mh + root.height <= bottom)
-            return {x: alignedX, y: my + mh, edge: "below-touch"}
-        if (my - root.height >= ay)
-            return {x: alignedX, y: my - root.height, edge: "above-touch"}
-        // On a very small display no non-overlapping arrangement fits.
-        // Prefer an on-screen companion; it remains freely draggable.
-        return {x: alignedX, y: clamp(my, ay, maxY), edge: "clamped"}
-    }
+    signal closeRequested()
 
     Rectangle {
         id: panel
         objectName: "dynamicEqDynamicsWavFamilyPanel"
         anchors.fill: parent
-        anchors.margins: 6
+        anchors.margins: 0
         radius: 7
         color: "#101F30"
         border.color: "#27465F"
@@ -92,8 +47,8 @@ Window {
 
         ColumnLayout {
             anchors.fill: parent
-            anchors.margins: 8
-            spacing: 4
+            anchors.margins: 6
+            spacing: 3
             RowLayout {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 22
@@ -116,7 +71,7 @@ Window {
                     implicitWidth: 25
                     implicitHeight: 22
                     padding: 0
-                    onClicked: root.close()
+                    onClicked: root.closeRequested()
                     Accessible.name: "Close Dynamic EQ dynamics controls"
                     contentItem: Text {
                         text: "×"
@@ -165,7 +120,7 @@ Window {
                 objectName: "dynamicEqDynamicsStrip"
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                Layout.minimumHeight: 112
+                Layout.minimumHeight: 88
                 dynamicsViewModel: root.dynamicsViewModel
             }
         }
