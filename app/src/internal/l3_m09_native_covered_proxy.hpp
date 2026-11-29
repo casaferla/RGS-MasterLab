@@ -343,13 +343,61 @@ struct BoundNativeSelectedBatch final {
     m10_frozen::BoundLegalCombinedResult selected;
     std::vector<SelectedNativeFamilyRecipe> recipes;
 };
-// Preserve the exact deduplication and top32 ordering from M10. The
+// Product v2 diversity policy operates on exact legal, deduplicated entries.
+// Role presence distinguishes genuinely different DSP graphs rather than
+// parameter variants. A maximum of eight simple/alternative slots precedes
+// the remaining proxy-ranked slots, all subject to the same measured gates.
+struct ProductDiverseSeed final {
+    std::size_t ordinal{};
+    std::uint32_t roles{};
+    PreRenderTopologyProxy proxy;
+};
+[[nodiscard]] inline std::uint32_t product_role_mask(const AbstractFamilyChoice& family) {
+    std::uint32_t mask=0U;
+    for(auto role:ordered_abstract_roles(family))
+        mask|=1U<<static_cast<unsigned>(role);
+    return mask;
+}
+[[nodiscard]] inline std::vector<std::size_t> product_diverse_seed_order(
+    std::span<const ProductDiverseSeed> viable)
+{
+    std::vector<std::size_t> ranked(viable.size());
+    for(std::size_t i=0;i<ranked.size();++i)ranked[i]=i;
+    std::stable_sort(ranked.begin(),ranked.end(),[&](auto a,auto b){
+        return proxy_precedes(viable[a].proxy,viable[b].proxy);
+    });
+    std::vector<std::size_t> out;
+    std::vector<std::uint32_t> masks;
+    const auto add=[&](std::size_t i){
+        const auto& v=viable[i];
+        if(out.size()>=8U||std::find(out.begin(),out.end(),v.ordinal)!=out.end()||
+           std::find(masks.begin(),masks.end(),v.roles)!=masks.end())return;
+        out.push_back(v.ordinal);masks.push_back(v.roles);
+    };
+    const auto terminal=1U<<static_cast<unsigned>(IntentRole::terminal_limiter);
+    // Best available one-role options, followed by their simple
+    // terminal-protected counterparts and a best no-P2 composite.
+    for(auto i:ranked)
+        if(viable[i].roles&&viable[i].proxy.active_modules==1U&&!(viable[i].roles&terminal))add(i);
+    for(auto i:ranked)
+        if(viable[i].proxy.active_modules<=2U&&(viable[i].roles&terminal))add(i);
+    for(auto i:ranked)
+        if(viable[i].roles&&!(viable[i].roles&terminal)){add(i);break;}
+    for(auto i:ranked)add(i);
+    for(auto i:ranked) {
+        if(out.size()>=m10_frozen::kCombinedConsumerCap)break;
+        if(viable[i].roles&&std::find(out.begin(),out.end(),viable[i].ordinal)==out.end())
+            out.push_back(viable[i].ordinal);
+    }
+    return out;
+}
+// Preserve the exact deduplication and top32 ordering from M10 by default. The
 // canonical selected ordinal indexes the deduplicated stream, not the
 // original input recipe position.
 [[nodiscard]] inline std::optional<BoundNativeSelectedBatch>
 select_bound_native_family_batch(const ExactBytes& generation,
     std::span<const BoundNativeFamilyCandidate> candidates,
-    bool exact_complete_legal_combined_stream_attested)
+    bool exact_complete_legal_combined_stream_attested,bool product_diverse=false)
 {
     if(!exact_complete_legal_combined_stream_attested||generation.empty()||candidates.empty())return {};
     std::vector<m10_frozen::BoundLegalCombinedCandidate> legal;
@@ -362,6 +410,38 @@ select_bound_native_family_batch(const ExactBytes& generation,
     }
     auto selected=m10_frozen::bind_exact_legal_combined_and_select_top32(generation,legal,true);
     if(selected.status!=m10_frozen::BoundLegalStatus::selected)return {};
+    if(product_diverse) {
+        std::vector<ProductDiverseSeed> viable;
+        for(std::size_t ordinal=0;ordinal<selected.exact_descriptions.size();++ordinal) {
+            const auto& description=selected.exact_descriptions[ordinal];
+            const auto it=std::find_if(candidates.begin(),candidates.end(),[&](const auto& c){
+                return same_selected_family_identity(description,c.recipe.exact_description);
+            });
+            if(it==candidates.end())return {};
+            if(it->legal.exact_active_coordinate_count>m10_frozen::kMaxActiveCoordinates)continue;
+            if(!it->legal.pre_render_proxy.is_bound())return {};
+            const auto roles=product_role_mask(it->recipe.family);
+            if(roles)viable.push_back({ordinal,roles,it->legal.pre_render_proxy});
+        }
+        const auto order=product_diverse_seed_order(viable);
+        if(order.empty())return {};
+        for(auto& item:selected.combined_consumer.ledger) {
+            if(item.reason==m10_frozen::ConsumerReason::selected) {
+                item.reason=m10_frozen::ConsumerReason::combined_consumer_cap_excluded;
+                item.selected_but_unavailable=false;
+            }
+        }
+        selected.combined_consumer.numeric_selected_indices=order;
+        for(auto ordinal:order) {
+            auto& item=selected.combined_consumer.ledger[ordinal];
+            item.reason=m10_frozen::ConsumerReason::selected;
+            const auto& description=selected.exact_descriptions[ordinal];
+            const auto it=std::find_if(candidates.begin(),candidates.end(),[&](const auto& c){
+                return same_selected_family_identity(description,c.recipe.exact_description);
+            });
+            item.selected_but_unavailable=!it->legal.availability_currently;
+        }
+    }
     BoundNativeSelectedBatch result;
     for(const auto ordinal:selected.combined_consumer.numeric_selected_indices) {
         if(ordinal>=selected.exact_descriptions.size())return {};
@@ -399,7 +479,7 @@ select_bound_native_family_batch(const ExactBytes& generation,
     }
     if(result.fixed_gate.status!=m10_frozen::NativeFixedSearchStatus::correction_required)return result;
     const auto batch=select_bound_native_family_batch(generation,candidates,
-        exact_complete_legal_combined_stream_attested);
+        exact_complete_legal_combined_stream_attested,env.product_recovery_v2);
     if(!batch)return result;
     return run_exact_selected_native_family_search(batch->selected,batch->recipes,bank,
         revision,rate,env,amount,requested,independent_fixed_safety_scope_current,cancellation);

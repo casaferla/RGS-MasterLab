@@ -87,7 +87,8 @@ struct NativeDomainSelection final {
 template<class ResolveDomainEntry>
 [[nodiscard]] inline NativeDomainSelection select_native_domain_families(
     const DomainFamilyLists& canonical,const std::array<bool,4>& corrective,
-    ResolveDomainEntry&& resolve,const std::atomic<bool>* cancellation=nullptr)
+    ResolveDomainEntry&& resolve,const std::atomic<bool>* cancellation=nullptr,
+    bool product_diverse=false)
 {
     NativeDomainSelection out;
     const auto cancelled=[&](){return cancellation&&cancellation->load(std::memory_order_acquire);};
@@ -124,6 +125,20 @@ template<class ResolveDomainEntry>
         // Preserve canonical structural order for the Cartesian traversal,
         // separate from numeric rank order held by the consumer.
         auto indices=out.numeric[d].numeric_selected_indices;
+        // Product v2 reserves the legal NONE alternative, if available
+        // in the complete domain stream. Never fabricate a missing seed.
+        if(product_diverse&&!legal_to_original.empty()&&
+           same_abstract_family(out.ledger[d][legal_to_original.front()].family,{})&&
+           std::find(indices.begin(),indices.end(),0U)==indices.end()) {
+            const auto removed=indices.back();
+            indices.back()=0U;
+            auto& numeric=out.numeric[d];
+            numeric.ledger[removed].reason=m10_frozen::ConsumerReason::domain_consumer_cap_excluded;
+            numeric.ledger[removed].selected_but_unavailable=false;
+            numeric.ledger[0].reason=m10_frozen::ConsumerReason::selected;
+            numeric.ledger[0].selected_but_unavailable=!legal[0].available_currently;
+            numeric.numeric_selected_indices=indices;
+        }
         std::sort(indices.begin(),indices.end());
         for(auto i:indices) {
             if(i>=legal_to_original.size())return out;
@@ -270,7 +285,7 @@ template<class ResolveDomainEntry,class ResolveCombinedEntry>
     const auto families=enumerate_native_domain_families(bank,stereo);
     if(!families)return out;
     const auto selected=select_native_domain_families(*families,out.fixed_gate.targets.corrective,
-        std::forward<ResolveDomainEntry>(resolve_domain),cancellation);
+        std::forward<ResolveDomainEntry>(resolve_domain),cancellation,env.product_recovery_v2);
     if(cancellation&&cancellation->load(std::memory_order_acquire)) {
         out.status=NativeProductSearchStatus::cancelled;return out;
     }

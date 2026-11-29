@@ -130,6 +130,7 @@ struct PreservedNativeSearchEnvironment final {
     NativeFixedPrefixCache* fixed_prefix_cache{};
     NativeOwnedP2EvaluationCounts* owned_p2_counts{};
     NativeSearchPerformance* performance{};
+    bool product_recovery_v2{};
 };
 [[nodiscard]] inline std::optional<ExactExecutionCacheKey>
 bind_preserved_native_execution_key(
