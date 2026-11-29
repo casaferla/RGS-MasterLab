@@ -119,7 +119,7 @@ jobs:
           Get-Content -LiteralPath $out
           Get-Content -LiteralPath $err -Tail 80
           if ($p.ExitCode -ne 0) { throw "L3_MANUAL_MATCH_GUI_FAILURE=$($p.ExitCode)" }
-          foreach ($file in @('manual-dynamic-eq.png','manual-dynamic-eq-dynamics.png','manual-dynamic-eq-activity.png','manual-transient-shaper.png')) {
+          foreach ($file in @('manual-dynamic-eq.png','manual-dynamic-eq-dynamics.png','manual-dynamic-eq-activity.png','manual-dynamic-eq-activity-dynamics.png','manual-transient-shaper.png')) {
             if (!(Test-Path -LiteralPath (Join-Path $shots $file))) { throw "L3_MANUAL_MATCH_SCREENSHOT_MISSING=$file" }
           }
       - name: Upload actual Product screenshots

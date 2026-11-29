@@ -1663,17 +1663,39 @@ int main(int argc, char* argv[])
                 editor->setProperty("showDynamics",false);
                 editor->setProperty("showActivity",true);
                 QCoreApplication::processEvents();
+                auto* activity=findDynamicVisual(editor,QStringLiteral("dynamicEqActivityCompanion"));
                 ok=ok&&inside(QStringLiteral("dynamicEqActivityCompanion"))
                     &&inside(QStringLiteral("dynamicEqActivityHistoryGraph"))
-                    &&!inside(QStringLiteral("eqFilterGroup"))
-                    &&graph&&graph->mapToScene(QPointF(0,0))==graphBefore
-                    &&QSizeF(graph->width(),graph->height())==graphSize
+                    &&inside(QStringLiteral("dynamicEqActivityBand_0"))
+                    &&inside(QStringLiteral("eqFilterGroup"))
+                    &&!inside(QStringLiteral("parametricEqGraph"))
+                    &&!inside(QStringLiteral("dynamicEqDynamicsCompanion"))
+                    &&activity&&activity->mapToScene(QPointF(0,0))==graphBefore
+                    &&QSizeF(activity->width(),activity->height())==graphSize
                     &&masteringChainState.execution_bindings()==before;
                 if(ok&&!output.isEmpty()) {
                     const auto image=window->grabWindow();
                     ok=!image.isNull()&&image.save(output+QStringLiteral("/manual-dynamic-eq-activity.png"),"PNG");
                 }
+                editor->setProperty("showDynamics",true);
+                QCoreApplication::processEvents();
+                ok=ok&&inside(QStringLiteral("dynamicEqActivityCompanion"))
+                    &&inside(QStringLiteral("dynamicEqDynamicsCompanion"))
+                    &&inside(QStringLiteral("dynamicEqControl_range"))
+                    &&!inside(QStringLiteral("eqFilterGroup"))
+                    &&!inside(QStringLiteral("parametricEqGraph"))
+                    &&activity&&activity->mapToScene(QPointF(0,0))==graphBefore
+                    &&QSizeF(activity->width(),activity->height())==graphSize
+                    &&masteringChainState.execution_bindings()==before;
                 editor->setProperty("showActivity",false);
+                QCoreApplication::processEvents();
+                ok=ok&&inside(QStringLiteral("parametricEqGraph"))
+                    &&inside(QStringLiteral("dynamicEqDynamicsCompanion"))
+                    &&!inside(QStringLiteral("dynamicEqActivityCompanion"));
+                editor->setProperty("showDynamics",false);
+                QCoreApplication::processEvents();
+                ok=ok&&inside(QStringLiteral("parametricEqGraph"))
+                    &&inside(QStringLiteral("eqFilterGroup"));
             }
             // Exercise the actual QML selection/draft surface, not just the native setter.
             if(ok) {
@@ -1711,6 +1733,33 @@ int main(int argc, char* argv[])
                     ok=ok&&model&&model->property("selectedBandId").toString()==selected
                         &&model->property("frequency").toDouble()==target
                         &&masteringChainState.execution_bindings()!=bindings;
+                }
+                if(ok) {
+                    auto* current=window->findChild<QQuickItem*>(QStringLiteral("dynamicEqEditor"));
+                    ok=current!=nullptr;
+                    if(current) {
+                        const auto bindings=masteringChainState.execution_bindings();
+                        current->setProperty("showActivity",true);
+                        current->setProperty("showDynamics",true);
+                        QCoreApplication::processEvents();
+                        auto* marker=findDynamicVisual(current,QStringLiteral("dynamicEqActivityBand_1"));
+                        ok=ok&&marker&&marker->isVisible()
+                            &&QMetaObject::invokeMethod(marker,"clicked");
+                        QCoreApplication::processEvents();
+                        model=vm();
+                        auto* b2=findDynamicVisual(current,QStringLiteral("dynamicEqActivityBand_1"));
+                        auto* b3=findDynamicVisual(current,QStringLiteral("dynamicEqActivityBand_2"));
+                        ok=ok&&model&&model->property("selectedIndex").toInt()==1
+                            &&b2&&b2->property("selectedBand").toBool()
+                            &&b3&&!b3->property("selectedBand").toBool()
+                            &&current->property("showActivity").toBool()
+                            &&current->property("showDynamics").toBool()
+                            &&masteringChainState.execution_bindings()==bindings;
+                        if(ok&&!output.isEmpty()) {
+                            const auto image=window->grabWindow();
+                            ok=!image.isNull()&&image.save(output+QStringLiteral("/manual-dynamic-eq-activity-dynamics.png"),"PNG");
+                        }
+                    }
                 }
                 std::fprintf(stdout,"MANUAL_DYNAMIC_EQ_SELECTION_DRAFT=%s\n",ok?"PASS":"FAIL");
             }
