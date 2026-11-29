@@ -175,7 +175,99 @@ run_preserved_native_seed_and_refinement(
         }
         seeds.push_back(std::move(seed));
     }
-    return run_preserved_native_top2(
+    auto normal=run_preserved_native_top2(
         seeds,sorted,attempts_before_seeds,env,build_trial,resolve_original,cancellation);
+    // Product recovery v1: the frozen top32/top2 search stays unchanged.
+    // Only if all original seeds failed admission, try a bounded
+    // contraction toward their immutable reference coordinates.
+    // Do not reinterpret a failed score as a measured J or weaken M11.
+    if(normal.reason!=RefinementBatchReason::no_complete_seed_or_stale_source||
+       normal.total_attempted!=result.total_attempted||!env.performance||
+       env.performance->native_cost_reasons[static_cast<std::size_t>(
+           P2NativeCostReason::m08_or_m11_safety_rejected)]==0U)
+        return normal;
+    constexpr std::size_t max_recovery_topologies=4U;
+    constexpr std::array<double,3> fractions{0.5,0.25,0.125};
+    std::vector<std::size_t> recovery;
+    for(std::size_t i=0;i<seeds.size()&&recovery.size()<max_recovery_topologies;++i) {
+        if(seeds[i].kind==SeedTrialKind::attempted_failure&&!sorted[i].empty())
+            recovery.push_back(i);
+    }
+    for(double fraction:fractions) {
+        for(const auto index:recovery) {
+            if(cancellation&&cancellation->load(std::memory_order_acquire)) {
+                normal.reason=RefinementBatchReason::cancelled;
+                normal.winning_refinement_index.reset();
+                return normal;
+            }
+            if(normal.total_attempted>=kMaxRenderAnalyzeAttempts) {
+                if(normal.winning_refinement_index)normal.reason=RefinementBatchReason::budget_exhausted;
+                return normal;
+            }
+            const auto ordinal=ordered_ordinals[index];
+            const auto& inventory=sorted[index];
+            std::vector<double> initial;
+            initial.reserve(inventory.size());
+            for(const auto& c:inventory)initial.push_back(c.normalized_u);
+            const auto seed_trial=std::invoke(build_trial,ordinal,inventory,initial);
+            if(!seed_trial||seed_trial->constraints.active_coordinates.size()!=initial.size())continue;
+            auto u=initial;
+            bool changed=false,valid=true;
+            for(std::size_t j=0;j<u.size();++j) {
+                const auto& anchor=seed_trial->constraints.active_coordinates[j];
+                if(anchor.current_u!=initial[j]||!std::isfinite(anchor.immutable_reference_u)||
+                   anchor.immutable_reference_u<0.0||anchor.immutable_reference_u>1.0) {
+                    valid=false;break;
+                }
+                u[j]=anchor.immutable_reference_u+fraction*(initial[j]-anchor.immutable_reference_u);
+                changed|=u[j]!=initial[j];
+            }
+            if(!valid||!changed)continue;
+            auto ticket=m10_exact_native_trial_ticket(ordinal,inventory,u);
+            auto trial=std::invoke(build_trial,ordinal,inventory,u);
+            if(!ticket||!trial)continue;
+            auto event=evaluate_preserved_native_cached(env,trial->graph,std::move(*ticket),
+                std::move(trial->key),std::move(trial->constraints),
+                trial->exact_current_typed_graph_preflight_passed,true,
+                [&](const M10P2FullNativeEvidence& measured){
+                    return std::invoke(resolve_original,ordinal,measured);
+                },cancellation);
+            if(event.kind==EvaluationKind::attempted_complete||
+               event.kind==EvaluationKind::attempted_failure) {
+                ++normal.total_attempted;
+                ++env.performance->recovery_attempted;
+            }
+            if(event.kind!=EvaluationKind::attempted_complete&&
+               event.kind!=EvaluationKind::completed_cache_hit)continue;
+            if(!event.measured||!event.measured->native_prediction||!valid_key(*event.measured)) {
+                normal.reason=RefinementBatchReason::invalid_evaluation;
+                normal.winning_refinement_index.reset();
+                return normal;
+            }
+            ++env.performance->recovery_admitted;
+            Outcome admitted;
+            admitted.coordinates=inventory;
+            for(std::size_t j=0;j<u.size();++j)admitted.coordinates[j].normalized_u=u[j];
+            admitted.winner=std::move(*event.measured);
+            admitted.attempted_total=normal.total_attempted;
+            normal.candidate_refinements.push_back({index,ordinal,std::move(admitted)});
+            const auto k=normal.candidate_refinements.size()-1;
+            if(!normal.winning_refinement_index||
+               compare_measured(normal.candidate_refinements[k].numerical.winner,
+                   normal.candidate_refinements[*normal.winning_refinement_index].numerical.winner)<0)
+                normal.winning_refinement_index=k;
+        }
+        // First admissible contraction tier wins on actual measured J.
+        // No unbounded descent is launched from a recovered seed.
+        if(normal.winning_refinement_index) {
+            normal.reason=RefinementBatchReason::complete;
+            break;
+        }
+    }
+    if(cancellation&&cancellation->load(std::memory_order_acquire)) {
+        normal.reason=RefinementBatchReason::cancelled;
+        normal.winning_refinement_index.reset();
+    }
+    return normal;
 }
 } // namespace rgsml::app::l3_automatch::m10_frozen
