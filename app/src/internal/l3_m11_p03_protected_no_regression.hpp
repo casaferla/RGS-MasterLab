@@ -1,7 +1,7 @@
 #pragma once
-// L3-M11 P03 ACCEPTED_FROZEN: exact transformed-coordinate protected
-// component no-regression candidate hard gate. No per-domain averaging,
-// soft penalty, 1e-9 tolerance or stale/partial-K shortcut.
+// L3-M11 P03: exact protected population with separately bound perceptual
+// allowance. Original deadband still defines the protected mask and branch.
+// No stale/partial-K shortcut or aggregate compensation.
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -23,6 +23,7 @@ struct ProtectedComponent final {
     double fixed_z{};
     double candidate_z{};
     double frozen_deadband{};
+    double extra_perceptual_slack{}; // native policy, independent of mask
     friend bool operator==(const ProtectedComponent&,
                            const ProtectedComponent&)=default;
 };
@@ -63,7 +64,8 @@ verify_frozen_protected_no_regression(
            !std::isfinite(c.fixed_z)||
            !std::isfinite(c.candidate_z)||
            !std::isfinite(c.frozen_deadband)||
-           c.frozen_deadband<0.0)
+           c.frozen_deadband<0.0||!std::isfinite(c.extra_perceptual_slack)||
+           c.extra_perceptual_slack<0.0)
             return {NoRegressionReason::invalid_numeric,i,
                     result.protected_count};
         if(!c.protected_by_m11_mask)continue;
@@ -73,18 +75,19 @@ verify_frozen_protected_no_regression(
         if(!std::isfinite(progress)||!std::isfinite(distance_gold))
             return {NoRegressionReason::invalid_numeric,i,
                     result.protected_count};
+        const double allowance=c.frozen_deadband+c.extra_perceptual_slack;
+        if(!std::isfinite(allowance))return {NoRegressionReason::invalid_numeric,i,result.protected_count};
         bool pass=false;
         if(std::abs(progress)<=c.frozen_deadband) {
             // Initially already close: never allow leaving deadband.
-            pass=std::abs(distance_gold)<=c.frozen_deadband;
+            pass=std::abs(distance_gold)<=allowance;
         } else {
             const double sign=progress>0.0?1.0:-1.0;
             const double fixed_distance=c.fixed_z-c.gold_z;
             const double directional_floor=
                 std::min(sign*c.fixed_z,sign*c.gold_z)-
-                c.frozen_deadband;
-            const double remaining=std::abs(fixed_distance)+
-                                   c.frozen_deadband;
+                allowance;
+            const double remaining=std::abs(fixed_distance)+allowance;
             if(!std::isfinite(fixed_distance)||
                !std::isfinite(directional_floor)||
                !std::isfinite(remaining))

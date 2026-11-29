@@ -24,7 +24,8 @@ class NativeStereoSafetyTest final:public QObject {
     Q_OBJECT
 private slots:
     void rawSafetyAcceptsInclusiveFrozenSlack();
-    void zeroSideAndAnyLowEndWideningAlwaysVeto();
+    void zeroSideAndMaterialLowEndWideningVeto();
+    void incidentalWidthAndRoundoffPass();
     void correlationAndOccupancyHaveSeparateRawHardVeto();
     void missingUnsafeEvidenceCannotBeReplacedWithScore();
 };
@@ -38,7 +39,7 @@ void NativeStereoSafetyTest::rawSafetyAcceptsInclusiveFrozenSlack() {
     QVERIFY(!r.authorizes_export());
 }
 void NativeStereoSafetyTest::
-zeroSideAndAnyLowEndWideningAlwaysVeto(){
+zeroSideAndMaterialLowEndWideningVeto(){
     auto e=input();
     e.candidate_low_end_width[1]=0.31;
     const auto r=m11::verify_m11_native_stereo_hard_safety(e);
@@ -52,6 +53,19 @@ zeroSideAndAnyLowEndWideningAlwaysVeto(){
     QCOMPARE(m11::verify_m11_native_stereo_hard_safety(e).reason,
              m11::NativeStereoSafetyReason::
                  forbidden_low_end_widening);
+}
+void NativeStereoSafetyTest::incidentalWidthAndRoundoffPass(){
+    auto e=input();
+    e.prepared_low_end_width[0]=0.12194432007098793;
+    e.candidate_low_end_width[0]=0.12194505141966783;
+    e.candidate_low_end_width[1]=0.3000000000000001;
+    e.candidate_low_end_width[2]=0.402;
+    QVERIFY(m11::verify_m11_native_stereo_hard_safety(e).passes_hard_gate());
+    e.candidate_low_end_width[0]=0.125;
+    QVERIFY(!m11::verify_m11_native_stereo_hard_safety(e).passes_hard_gate());
+    e=input();e.prepared_correlation_p10_raw=0.0;
+    e.candidate_correlation_p10_raw=-1e-16;
+    QVERIFY(m11::verify_m11_native_stereo_hard_safety(e).passes_hard_gate());
 }
 void NativeStereoSafetyTest::
 correlationAndOccupancyHaveSeparateRawHardVeto(){

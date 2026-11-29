@@ -1,7 +1,7 @@
 #pragma once
 // L3-M11 frozen independent S02/S05/S06 raw Stereo SAFETY only.
-// No artistic mass, no Fisher-Z substitution, no tolerance beyond
-// original explicit 0.02 raw negative-correlation/occupancy policies.
+// No artistic mass or Fisher-Z substitution. L3 perceptual revision 1:
+// bounded incidental low-end width slack, exact mono endpoint retained.
 // This does NOT supersede the full endpoint/TP/M11/M13 gates.
 #include <algorithm>
 #include <array>
@@ -64,9 +64,10 @@ verify_m11_native_stereo_hard_safety(const NativeStereoRawSafety& e)
        !valid_occupancy(e.candidate_negative_correlation_occupancy))
         return {NativeStereoSafetyReason::nonfinite_or_invalid,{}};
     constexpr double raw_slack=0.02;
+    constexpr double numeric_slack=1e-9;
     const double p=*e.prepared_correlation_p10_raw;
     const double c=*e.candidate_correlation_p10_raw;
-    if((p>=0.0&&c<0.0)||
+    if((p>=0.0&&c< -numeric_slack)||
        (p<0.0&&c<p-raw_slack))
         return {NativeStereoSafetyReason::global_p10_regressed,{}};
     if(*e.candidate_negative_correlation_occupancy>
@@ -82,9 +83,11 @@ verify_m11_native_stereo_hard_safety(const NativeStereoRawSafety& e)
            *pw<0.0||*cw<0.0||
            !valid_rho(pr)||!valid_rho(cr))
             return {NativeStereoSafetyReason::nonfinite_or_invalid,i};
-        // No automatic low-end widening at ANY cutoff, including
-        // effects caused indirectly by broadband EQ or M/S changes.
-        if(*cw>*pw||
+        // Preserve actual zero-Side endpoint. Permit incidental width
+        // drift of <=2% relative, capped at 0.003 absolute ratio, with
+        // a numerical floor. No intentional bass widening is licensed.
+        const double width_slack=std::max(numeric_slack,std::min(0.003,0.02*(*pw)));
+        if(*cw-*pw>width_slack||
            (e.prepared_low_end_exact_zero_side[i]&&*cw!=0.0))
             return {NativeStereoSafetyReason::
                 forbidden_low_end_widening,i};

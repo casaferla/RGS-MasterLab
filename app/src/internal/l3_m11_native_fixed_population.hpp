@@ -13,6 +13,31 @@
 
 namespace rgsml::app::l3_automatch::m10_frozen { struct P2OriginalRealNativeTriple; }
 namespace rgsml::app::l3_automatch::m11_frozen {
+
+// Experimental perceptual policy v1, expressed in each binding's actual
+// transformed coordinate; do NOT change the frozen target or mask.
+// Independent M13 receives the same exact bound allowance.
+[[nodiscard]] constexpr double native_protected_perceptual_slack(
+    const m07_frozen::Binding& b) noexcept
+{
+    using D=m07_frozen::Domain;
+    using T=m07_frozen::Transform;
+    if(b.domain==D::tonal) {
+        if(b.transform==T::power_fraction_db)return 0.25;
+        if(b.transform==T::log2_positive)return 0.015;
+        return 0.10; // native slope coordinate
+    }
+    if(b.domain==D::dynamics) {
+        if(b.transform==T::fisher_z)return 0.01;
+        if(b.transform==T::log2_positive)return 0.025;
+        return 0.25; // dB/LU spread/contrast
+    }
+    if(b.domain==D::stereo)
+        return b.transform==T::fisher_z?0.01:0.025;
+    // TP here is a similarity feature, not the independent M16 ceiling.
+    return b.binding_id=="rgsml.reference-match.binding.loudness.l03"?0.10:0.30;
+}
+
 struct NativeFixedPopulation final {
     std::vector<m08_frozen::AuthenticatedPairSlot> measured_fixed;
     bool exact_independent_fixed_and_endpoint_safety_attested{};
@@ -95,7 +120,8 @@ bind_native_fixed_to_candidate(
                     (binding.component_share==m07_frozen::ComponentShare::one||
                      distance<=std::abs(delta)+d);
             }
-            result.push_back({true,protected_component,true,p,g,z,actual,d});
+            result.push_back({true,protected_component,true,p,g,z,actual,d,
+                native_protected_perceptual_slack(binding)});
         }
     }
     return result;

@@ -16,6 +16,7 @@ private slots:
     void fixedProgressNeedsBothDirectionalAndDistanceInequalities();
     void noAggregateCompensationAndNegativeDirection();
     void missingAndNonfiniteFailsClosed();
+    void extraAllowancePreservesOriginalMaskBranch();
 };
 void M11ProtectionTest::protectedAlreadyCloseRemainsWithinDeadband() {
     const std::vector<m11::ProtectedComponent> pass{c(0,0.2,0.3,0.65,0.5)};
@@ -56,6 +57,22 @@ void M11ProtectionTest::noAggregateCompensationAndNegativeDirection() {
              m11::NoRegressionReason::protected_component_regressed);
     QCOMPARE(*failed.first_bad_canonical_index,std::size_t{1});
     QVERIFY(!failed.authorizes_product_publication());
+}
+void M11ProtectionTest::extraAllowancePreservesOriginalMaskBranch() {
+    auto v=c(0,0.2,0.3,0.71,0.5);
+    v.extra_perceptual_slack=0.25;
+    std::vector<m11::ProtectedComponent> k{v};
+    QVERIFY(m11::verify_frozen_protected_no_regression(k,true,true).is_admissible());
+    k[0].candidate_z=0.96;
+    QVERIFY(!m11::verify_frozen_protected_no_regression(k,true,true).is_admissible());
+    k[0]=c(0,0.6,0.6,-0.14,0.5);
+    k[0].extra_perceptual_slack=0.25;
+    QVERIFY(m11::verify_frozen_protected_no_regression(k,true,true).is_admissible());
+    k[0].candidate_z=-0.16;
+    QVERIFY(!m11::verify_frozen_protected_no_regression(k,true,true).is_admissible());
+    k[0].extra_perceptual_slack=std::numeric_limits<double>::quiet_NaN();
+    QCOMPARE(m11::verify_frozen_protected_no_regression(k,true,true).reason,
+        m11::NoRegressionReason::invalid_numeric);
 }
 void M11ProtectionTest::missingAndNonfiniteFailsClosed() {
     const std::vector<m11::ProtectedComponent> valid{c(0,10,9,9,0.1)};

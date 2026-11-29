@@ -222,11 +222,12 @@ score_exact_candidate_population(const AuthoritativeCostInput& input)
                 // Not an alternative gate or an optimization score.
                 const auto excess=[](const m11_frozen::ProtectedComponent& c) {
                     const double progress=c.gold_z-c.prepared_z;
+                    const double allowance=c.frozen_deadband+c.extra_perceptual_slack;
                     if(std::abs(progress)<=c.frozen_deadband)
-                        return std::max(0.0,std::abs(c.candidate_z-c.gold_z)-c.frozen_deadband);
+                        return std::max(0.0,std::abs(c.candidate_z-c.gold_z)-allowance);
                     const double sign=progress>0.0?1.0:-1.0;
-                    const double floor=std::min(sign*c.fixed_z,sign*c.gold_z)-c.frozen_deadband;
-                    const double remaining=std::abs(c.fixed_z-c.gold_z)+c.frozen_deadband;
+                    const double floor=std::min(sign*c.fixed_z,sign*c.gold_z)-allowance;
+                    const double remaining=std::abs(c.fixed_z-c.gold_z)+allowance;
                     return std::max({0.0,floor-sign*c.candidate_z,
                         std::abs(c.candidate_z-c.gold_z)-remaining});
                 };
@@ -234,7 +235,7 @@ score_exact_candidate_population(const AuthoritativeCostInput& input)
                     const auto& c=required_k[k];
                     return required_labels[k]+" P="+std::to_string(c.prepared_z)+" G="+std::to_string(c.gold_z)+
                         " F="+std::to_string(c.fixed_z)+" C="+std::to_string(c.candidate_z)+
-                        " d="+std::to_string(c.frozen_deadband)+" excess="+std::to_string(excess(c));
+                        " d="+std::to_string(c.frozen_deadband)+" extra="+std::to_string(c.extra_perceptual_slack)+" excess="+std::to_string(excess(c));
                 };
                 detail+="; "+describe(i);
                 // Diagnostics only: preserve every other protected violation
