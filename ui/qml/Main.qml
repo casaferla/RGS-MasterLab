@@ -676,6 +676,15 @@ ApplicationWindow {
         entries.sort(function(a, b) { return a.rank - b.rank || a.order - b.order })
         return entries
     }
+    // Search failure belongs to the global status surface. It must not
+    // take ownership of the DSP editor. Review/transfer remain separate.
+    function autoMatchFailedSearch(model) {
+        return !!model && model.statusText === "SEARCH FAILED"
+            && !model.transferBusy && !model.transferReady
+    }
+    readonly property bool autoMatchSearchFailed: autoMatchFailedSearch(root.appAutoMatchModel)
+    readonly property bool autoMatchDiagnosticsAvailable: !!root.appAutoMatchModel
+        && root.appAutoMatchModel.failureDiagnosticsText.length > 0
     readonly property int statusMessageCount: statusMessages.length
     readonly property string statusKind: statusMessageCount ? statusMessages[0].kind : "INFO"
     // Keep the existing public ERROR severity contract for typed validation.
@@ -971,8 +980,9 @@ ApplicationWindow {
                 if (!commitAmount(i)) return false
             const started = match.startProduct(amountValues[0]/100, amountValues[1]/100,
                 amountValues[2]/100, amountValues[3]/100, amountValues[4]/100)
-            // Show diagnostics even if a native start request is refused.
-            resultsRequested = true
+            // Start refusal is reported in the global status register.
+            // Only an accepted operation requests the review surface.
+            resultsRequested = started === true
             return started === true
         }
     }
@@ -1924,6 +1934,26 @@ ApplicationWindow {
                                 autoMatchAmounts.startSearch()
                             }
                         }
+                        // History actions remain reachable even if a failed search
+                        // has returned the right-hand area to the DSP editor.
+                        StudioMenuItem {
+                            objectName: "menuAutoMatchUndo"
+                            text: "Undo match"
+                            enabled: !!root.appAutoMatchModel && root.appAutoMatchModel.canUndo && !root.monitorExclusive
+                            onTriggered: root.appAutoMatchModel.undo()
+                        }
+                        StudioMenuItem {
+                            objectName: "menuAutoMatchRedo"
+                            text: "Redo match"
+                            enabled: !!root.appAutoMatchModel && root.appAutoMatchModel.canRedo && !root.monitorExclusive
+                            onTriggered: root.appAutoMatchModel.redo()
+                        }
+                        StudioMenuItem {
+                            objectName: "menuAutoMatchResume"
+                            text: "Resume prior match"
+                            enabled: !!root.appAutoMatchModel && root.appAutoMatchModel.canResume && !root.monitorExclusive
+                            onTriggered: root.appAutoMatchModel.resume()
+                        }
                         StudioMenuItem {
                             objectName: "menuTransferLinkedDsp"
                             text: "Transfer linked DSP…"
@@ -2315,6 +2345,13 @@ ApplicationWindow {
                             }
                             function verifyAmountEditorContract() {
                                 if (!matching || !autoMatchAmounts.amountsEditable) return false
+                                // Exercise the same pure predicate used by the live
+                                // panel binding without manufacturing a failed DSP run.
+                                if (!root.autoMatchFailedSearch({statusText: "SEARCH FAILED", transferBusy: false, transferReady: false})
+                                    || root.autoMatchFailedSearch({statusText: "CANDIDATE READY", transferBusy: false, transferReady: false})
+                                    || root.autoMatchFailedSearch({statusText: "SEARCHING", transferBusy: false, transferReady: false})
+                                    || root.autoMatchFailedSearch({statusText: "SEARCH FAILED", transferBusy: false, transferReady: true})
+                                    || root.autoMatchFailedSearch(null)) return false
                                 const beforeValues = autoMatchAmounts.amountValues.slice()
                                 const beforeDrafts = autoMatchAmounts.amountDrafts.slice()
                                 try {
@@ -2471,8 +2508,13 @@ ApplicationWindow {
                                             TapHandler {
                                                 enabled: adaptiveContextWorkspace.matching
                                                 onTapped: {
-                                                    if (autoMatchAmounts.resultsRequested) autoMatchAmounts.closeResults()
-                                                    else autoMatchAmounts.resultsRequested = true
+                                                    if (root.autoMatchSearchFailed) {
+                                                        root.toggleStatusDetails()
+                                                    } else if (autoMatchAmounts.resultsRequested) {
+                                                        autoMatchAmounts.closeResults()
+                                                    } else {
+                                                        autoMatchAmounts.resultsRequested = true
+                                                    }
                                                 }
                                             }
                                             HoverHandler { cursorShape: adaptiveContextWorkspace.matching ? Qt.PointingHandCursor : Qt.ArrowCursor }
@@ -2535,7 +2577,8 @@ ApplicationWindow {
                         objectName: "autoMatchResultsPanel"
                         parent: root.activeDockSlot()
                         anchors.fill: parent
-                        visible: autoMatchAmounts.resultsRequested && (!root.useAdaptiveDspComposition || adaptiveContextWorkspace.matching)
+                        visible: autoMatchAmounts.resultsRequested && !root.autoMatchSearchFailed
+                            && (!root.useAdaptiveDspComposition || adaptiveContextWorkspace.matching)
                         z: 2
                         radius: 6
                         color: root.surface
@@ -2596,24 +2639,6 @@ ApplicationWindow {
                                         text: root.appAutoMatchModel ? root.appAutoMatchModel.errorText : ""
                                         color: root.error
                                         wrapMode: Text.WrapAnywhere
-                                    }
-                                    Text {
-                                        objectName: "autoMatchFailureDiagnostics"
-                                        Layout.fillWidth: true
-                                        visible: text.length > 0
-                                        text: root.appAutoMatchModel
-                                            ? root.appAutoMatchModel.failureDiagnosticsText : ""
-                                        color: root.textSecondary
-                                        font.family: "Consolas"
-                                        font.pixelSize: 10
-                                        wrapMode: Text.WordWrap
-                                    }
-                                    StudioButton {
-                                        objectName: "autoMatchCopyFailureDiagnostics"
-                                        text: "Copy diagnostics"
-                                        visible: !!root.appAutoMatchModel
-                                            && root.appAutoMatchModel.failureDiagnosticsText.length > 0
-                                        onClicked: root.appAutoMatchModel.copyFailureDiagnostics()
                                     }
                                     Text {
                                         objectName: "autoMatchReviewMetrics"
@@ -2885,6 +2910,21 @@ ApplicationWindow {
                     Accessible.name: root.statusText
                     Accessible.description: root.statusSeverity + ": " + root.statusText
                     TapHandler { onTapped: root.toggleStatusDetails() }
+                }
+                StudioButton {
+                    objectName: "autoMatchCopyFailureDiagnostics"
+                    text: "Copy diagnostics"
+                    visible: root.autoMatchDiagnosticsAvailable
+                    enabled: visible
+                    minimumControlWidth: 108
+                    contentPadding: 4
+                    Layout.preferredHeight: 20
+                    onClicked: root.appAutoMatchModel.copyFailureDiagnostics()
+                    ToolTip.text: "Copy complete AutoMatch failure diagnostics, including every recorded trial."
+                    ToolTip.visible: matchDiagnosticsDwell.ready
+                    ToolTip.delay: 0
+                    StudioTooltipDwell { id: matchDiagnosticsDwell; anchors.fill: parent }
+                    Accessible.name: "Copy AutoMatch failure diagnostics"
                 }
                 StudioButton {
                     objectName: "statusMessageCounter"
