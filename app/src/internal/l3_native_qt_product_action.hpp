@@ -289,12 +289,13 @@ public:
         }
         if(verification_result_) {
             const auto currentOwner=fanout_.current_owner_snapshot();
-            // Conservative read-only display validity. An intervening
-            // epoch change retires the displayed evidence; it never
-            // revokes a valid M17 render or touches an in-flight Export.
+            // Display continuity only across pure audition target changes.
+            // All other admitted mutations still retire the diagnostic;
+            // the physical epoch and M18 consent remain unchanged in policy.
             if(!currentOwner||!verification_owner_||
-               currentOwner->epoch!=verification_owner_->epoch||
-               currentOwner->identity!=verification_owner_->identity||
+               ((currentOwner->epoch!=verification_owner_->epoch||
+                 currentOwner->identity!=verification_owner_->identity)&&
+                !fanout_.only_audition_switches_since(verification_owner_->epoch))||
                gold_.selection_revision()!=verification_result_->source_reference_owner().reference_selection_revision) {
                 diagnostic_.reset();verification_result_.reset();verification_owner_.reset();
                 phase_=Phase::stale;

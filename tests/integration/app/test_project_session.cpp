@@ -944,6 +944,16 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
     QVERIFY(action.phase()==Action::Phase::numerical_pass);
     QVERIFY(action.diagnostic());
     QVERIFY(m13::verify_m13_provisional_diagnostic_integrity(action.diagnostic()->canonical_report));
+    if(fullTrackBenchmark) {
+        for(const auto target:{app::AuditionTarget::PROCESSED,app::AuditionTarget::PREPARED,
+                               app::AuditionTarget::GOLD,app::AuditionTarget::PROCESSED}) {
+            QVERIFY(session.selector.switch_to(target));
+            action.poll();
+            QVERIFY(action.phase()==Action::Phase::numerical_pass);
+            QCOMPARE(session.selector.processed_realization_snapshot(),processed);
+        }
+        qInfo("Product audition closure: A/B/reference switches retain M13 display and exact PCM");
+    }
     QVERIFY(!verification->authorizes_verified());
     const auto diagnostic=session.project.seal_private_m13_actual_native_completion(*verification);
     QVERIFY2(diagnostic,diagnostic?"":diagnostic.error()->message().c_str());
@@ -952,6 +962,9 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
     if(fullTrackBenchmark) {
         QVERIFY(session.selector.switch_to(app::AuditionTarget::PROCESSED));
         QCOMPARE(session.selector.processed_realization_snapshot(),processed);
+        // The explicit re-seal above advances the physical lease; use
+        // the original snapshot before this re-seal in the dedicated
+        // audition transition test below instead of asserting a false pass.
         qInfo("Product audition closure: PROCESSED selector preserves published PCM owner");
         qInfo("Full-track benchmark: M12 adoption and independent M13 numerical check passed; formal qualification not granted.");
         return;

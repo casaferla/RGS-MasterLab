@@ -23,11 +23,14 @@ class M18OwnerMutationFanout final {
         Shared(std::shared_ptr<M18ProductEpochTicketAuthority> owner,
                std::uint64_t initialEpoch,M18ProductExportIdentity initialId)
             :authority(std::move(owner)),ownerThread(std::this_thread::get_id()),
-             epoch(initialEpoch),identity(initialId){}
+             epoch(initialEpoch),identity(initialId),lastNonAuditionEpoch(initialEpoch){}
         std::shared_ptr<M18ProductEpochTicketAuthority> authority;
         const std::thread::id ownerThread;
         std::uint64_t epoch;
         M18ProductExportIdentity identity;
+        // Display-only M13 provenance: all admitted mutations except the
+        // exact audition target switch retire previous numerical evidence.
+        std::uint64_t lastNonAuditionEpoch;
         bool admitting{false};
         // Owner-thread-only generation of the most recent M17 terminal
         // verification/retention event. A parameter-only MANUAL change
@@ -102,6 +105,17 @@ public:
         return OwnerSnapshot{state->epoch,state->identity};
     }
 
+    // Numerical display continuity ONLY; never reuse M18 consent or
+    // allow a search/candidate/worker to cross the physical epoch.
+    [[nodiscard]] bool only_audition_switches_since(std::uint64_t prior) const noexcept {
+        const auto state=shared_;
+        return state&&std::this_thread::get_id()==state->ownerThread&&
+            !state->retired.load(std::memory_order_acquire)&&!state->admitting&&
+            !state->projectOpenActive.load(std::memory_order_acquire)&&
+            !state->sourceCommitActive.load(std::memory_order_acquire)&&
+            prior!=0&&prior<=state->epoch&&state->lastNonAuditionEpoch<=prior;
+    }
+
     // Product-wide activation is legal only BEFORE consent/ticket minting.
     // The immutable authority/owner thread are checked without changing
     // epoch or touching any controller. No QObjects reach the worker.
@@ -168,6 +182,7 @@ public:
         if(state->verifiedM17Epoch==state->epoch)
             state->verifiedM17Epoch=nextEpoch;
         state->epoch=nextEpoch;
+        state->lastNonAuditionEpoch=nextEpoch;
         return core::Status::success();
     }
 
@@ -214,6 +229,7 @@ public:
             state->epoch,nextEpoch,updated,false);
         if(!allowed)return allowed;
         state->epoch=nextEpoch;
+        state->lastNonAuditionEpoch=nextEpoch;
         state->identity=updated;
         state->verifiedM17Epoch=0; // A newly reconciled chain/rate needs a new render.
         return core::Status::success();
@@ -257,6 +273,7 @@ public:
         if(state->verifiedM17Epoch==state->epoch)
             state->verifiedM17Epoch=newEpoch;
         state->epoch=newEpoch;
+        state->lastNonAuditionEpoch=newEpoch;
         return state->authority->capture(verifiedCurrentIdentity);
     }
 
@@ -345,6 +362,7 @@ public:
                 &&state->verifiedM17Epoch==state->epoch;
             state->identity=nextIdentity;
             state->epoch=nextEpoch;
+            if(op!="switch_target")state->lastNonAuditionEpoch=nextEpoch;
             // M18 still validates the exact staged M17 PCM, SOURCE,
             // current manual revision, rate and ceiling before consent.
             state->verifiedM17Epoch=(op=="renderer_changed"
@@ -417,6 +435,7 @@ public:
             if(!physical)return R::failure(*physical.error());
             state->identity=nextIdentity;
             state->epoch=nextEpoch;
+            state->lastNonAuditionEpoch=nextEpoch;
             state->verifiedM17Epoch=0;
             try {
                 auto token=std::make_shared<HeldSourceCommit>(
@@ -480,6 +499,7 @@ public:
             // subsequent filesystem operation fails: no stale export
             // identity may be resurrected by a failed SaveAs.
             state->epoch=newEpoch;
+            state->lastNonAuditionEpoch=newEpoch;
             state->identity=nextIdentity;
             state->verifiedM17Epoch=0;
             try {
@@ -545,6 +565,7 @@ public:
             // An aborted/partial Project may never resurrect the previous
             // M17 export ticket or consent.
             state->epoch=nextEpoch;
+            state->lastNonAuditionEpoch=nextEpoch;
             state->identity=nextIdentity;
             state->verifiedM17Epoch=0;
             try {
