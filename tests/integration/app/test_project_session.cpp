@@ -886,12 +886,12 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         const auto matches=std::count_if(linked->begin(),linked->end(),[&](const auto& s){
             const auto* p=std::get_if<dsp::GainParameters>(&s.parameters);
             return p&&s.instance.instance_id()==binding.instance_id&&p->gain_db()==gain->gain_db();});
-        QCOMPARE(matches,1);
-        const auto id=QString::fromStdString(binding.instance_id.to_string());
+        QVERIFY(matches==1);
+        const auto linkedGainId=QString::fromStdString(binding.instance_id.to_string());
         app::DspModuleAdapter* row=nullptr;
         for(const auto& entry:session.adapterModel->modules()) {
             auto* candidate=entry.value<app::DspModuleAdapter*>();
-            if(candidate&&candidate->instance_id()==id)row=candidate;
+            if(candidate&&candidate->instance_id()==linkedGainId)row=candidate;
         }
         QVERIFY(row);
         QVERIFY(row->linked_read_only());
