@@ -51,6 +51,6 @@ capture_native_qt_search_on_owner(
     auto empty=dsp::ProcessingChain::restore(*captured.current.live_registry,
         {dsp::ProcessingStage::MASTER,dsp::ChainSegment::REF_LINKED},captured.linked_revision,{});
     return empty&&ProductQtP2NativeAdmission::still_current_on_owner(product,fanout,selector,gold,
-        captured.current,*empty.value(),{});
+        captured.current,*empty.value(),{},true);
 }
 } // namespace rgsml::app::l3_automatch

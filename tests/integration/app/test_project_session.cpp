@@ -629,6 +629,12 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
     session.previewController->set_accepted_processed_provider([&session]{
         return session.selector.processed_realization_snapshot();
     });
+    // A real pre-existing PROCESSED owner is required to exercise the
+    // user's PREPARED -> REFERENCE -> PROCESSED -> PREPARED sequence.
+    session.previewController->request_preview();
+    QTRY_VERIFY_WITH_TIMEOUT(session.project.private_m12_audition_publication()==
+        app::ProjectSessionViewModel::M12AuditionPublication::ready,180000);
+    QVERIFY(session.selector.switch_to(app::AuditionTarget::PREPARED));
     // A new session must admit AutoMatch before the first SaveAs.
     // Existing saved-project M12/Undo/Redo coverage remains separate.
     const auto baseline=dir.filePath(QStringLiteral("l3-native-before.rgsml"));
@@ -720,6 +726,23 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
     QVERIFY(!session.previewController->has_private_m12_product_preview_ticket());
     next=1U;
     QVERIFY(action.begin(*operation.value(),allocate));
+    const auto auditionPrepared=session.selector.prepared_realization_snapshot();
+    const auto auditionProcessed=session.selector.processed_realization_snapshot();
+    const auto auditionProcessedId=session.selector.processed_realization_id();
+    QVERIFY(auditionPrepared&&auditionProcessed&&auditionProcessedId);
+    for(const auto target:{app::AuditionTarget::GOLD,app::AuditionTarget::PROCESSED,
+                           app::AuditionTarget::PREPARED}) {
+        QVERIFY(session.selector.switch_to(target));
+        QVERIFY(a::native_qt_search_still_current_on_owner(controllers,fanout,
+            session.selector,session.gold,*captured));
+        action.poll();
+        QVERIFY(action.phase()==Action::Phase::searching||
+                action.phase()==Action::Phase::candidate_ready);
+        QVERIFY(session.selector.prepared_realization_snapshot()==auditionPrepared);
+        QVERIFY(session.selector.processed_realization_snapshot()==auditionProcessed);
+        QVERIFY(session.selector.processed_realization_id()==auditionProcessedId);
+    }
+    qInfo("L3 search survives PREPARED / REFERENCE / PROCESSED / PREPARED with unchanged immutable owners");
     const int searchTimeoutMs=fullTrackBenchmark?45*60*1000:180000;
     QTRY_VERIFY_WITH_TIMEOUT((action.poll(),!action.busy()),searchTimeoutMs);
     const auto* completed=action.result();
@@ -868,6 +891,15 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         session.gold,*operation.value(),*completed,plan,true,m13::MandatoryHardPredicate::passed));
     QVERIFY(action.reviewed());
     QCOMPARE(action.reviewed()->exact_plan_content_checksum,plan.exact_plan_content_checksum);
+    // Review-ready A/B also retains the original plan and physical gate.
+    for(const auto target:{app::AuditionTarget::GOLD,app::AuditionTarget::PROCESSED,
+                           app::AuditionTarget::PREPARED}) {
+        QVERIFY(session.selector.switch_to(target));
+        action.poll();
+        QVERIFY(action.phase()==Action::Phase::candidate_ready);
+        QVERIFY(action.reviewed());
+        QCOMPARE(action.reviewed()->exact_plan_content_checksum,plan.exact_plan_content_checksum);
+    }
     QVERIFY2(action.adopt(),action.error().c_str());
     QVERIFY(action.phase()==Action::Phase::materialized);
     QVERIFY(!action.adopt());

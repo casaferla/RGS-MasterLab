@@ -260,17 +260,38 @@ public:
         const GoldSelectionViewModel& gold,
         const Accepted& accepted,
         const dsp::ProcessingChain& current_ref_linked,
-        std::span<const dsp::ModuleExecutionBinding> linked_bindings)
+        std::span<const dsp::ModuleExecutionBinding> linked_bindings,
+        bool allow_fixed_search_audition_switches=false)
     {
         if(QThread::currentThread()!=product.session.thread()||
            QThread::currentThread()!=selector.thread()||
            QThread::currentThread()!=gold.thread()||
-           !Product::still_current(
-                product,fanout,selector,accepted.source)||
-           !Product::gold_still_current(
-                product,fanout,selector,gold,accepted.reference)||
-           product.upstream.chain.registry_snapshot()!=
-               accepted.live_registry)
+           product.upstream.chain.registry_snapshot()!=accepted.live_registry)
+            return false;
+        // Only the L3 Fixed-origin offline search may bridge proven pure
+        // audition switches. Retain the ORIGINAL job stamp, immutable PCM,
+        // bindings and reference revision. Rebind only the owner fields of
+        // temporary live-check copies, never the worker or M18 consent.
+        const auto live_owner=fanout.current_owner_snapshot();
+        if(!live_owner)return false;
+        if(live_owner->epoch!=accepted.source.owner.epoch&&
+           allow_fixed_search_audition_switches&&accepted.job.fixed_only()) {
+            if(accepted.reference.owner.epoch!=accepted.source.owner.epoch||
+               accepted.reference.owner.identity!=accepted.source.owner.identity||
+               !fanout.only_audition_switches_since(accepted.source.owner.epoch))
+                return false;
+            auto comparable=live_owner->identity;
+            comparable.master_generation=accepted.source.owner.identity.master_generation;
+            if(comparable!=accepted.source.owner.identity)return false;
+            auto source_check=accepted.source;
+            auto reference_check=accepted.reference;
+            source_check.owner=*live_owner;
+            reference_check.owner=*live_owner;
+            if(!Product::still_current(product,fanout,selector,source_check)||
+               !Product::gold_still_current(product,fanout,selector,gold,reference_check))
+                return false;
+        } else if(!Product::still_current(product,fanout,selector,accepted.source)||
+                  !Product::gold_still_current(product,fanout,selector,gold,accepted.reference))
             return false;
         const auto& manual=product.upstream.chain.chain();
         const auto bindings=product.upstream.chain.execution_bindings();

@@ -192,13 +192,14 @@ public:
     void poll() {
         if(!owner())return;
         using namespace std::chrono_literals;
-        // A monotonic epoch mismatch cannot become current again. Stop
-        // spending CPU on a result that the existing final gate must reject.
+        // A non-audition epoch mismatch cannot become current again.
+        // Pure audition switches are allowed only with unchanged exact
+        // owners; use the same L3 freshness gate as review and Apply.
         // Keep the action busy until its worker has actually drained.
         if(phase_==Phase::searching&&operation_&&search_.valid()) {
             const auto now=fanout_.current_owner_snapshot();
             const auto& before=operation_->capture.current.source.owner;
-            if(now&&now->epoch!=before.epoch) {
+            if(now&&now->epoch!=before.epoch&&!current(*operation_)) {
                 error_=stale_reason();
                 stale_search_cancel_=true;
                 cancel_->store(true,std::memory_order_release);

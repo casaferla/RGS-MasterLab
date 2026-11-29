@@ -121,8 +121,9 @@ public:
         return state->lastOperation.data();
     }
 
-    // Numerical display continuity ONLY; never reuse M18 consent or
-    // allow a search/candidate/worker to cross the physical epoch.
+    // Evidence of pure audition switches, never an M18 consent token.
+    // L3 may separately revalidate exact immutable search dependencies;
+    // this predicate alone never authorizes a candidate or export.
     [[nodiscard]] bool only_audition_switches_since(std::uint64_t prior) const noexcept {
         const auto state=shared_;
         return state&&std::this_thread::get_id()==state->ownerThread&&
