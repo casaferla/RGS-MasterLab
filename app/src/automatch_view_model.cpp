@@ -171,7 +171,10 @@ bool AutoMatchViewModel::owner()const{return QThread::currentThread()==thread();
 bool AutoMatchViewModel::busy()const{return owner()&&(publishing_||action_.busy()||transfer_busy());}
 bool AutoMatchViewModel::can_start()const {
     return owner()&&!busy()&&!transfer_ready()&&product_.upstream.source.has_source()&&gold_.has_gold()&&
-        selector_.prepared_available()&&product_.upstream.project.private_m12_match_state()!=
+        selector_.prepared_available()&&
+        product_.upstream.project.private_m12_audition_publication()!=
+            ProjectSessionViewModel::M12AuditionPublication::pending&&
+        product_.upstream.project.private_m12_match_state()!=
             ProjectSessionViewModel::M12CurrentMatchState::manual_transfer;
 }
 bool AutoMatchViewModel::can_adopt()const {

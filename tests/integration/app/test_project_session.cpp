@@ -1083,6 +1083,11 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
     const auto reopenedTicket=session.previewController->private_m12_product_preview_ticket();
     QVERIFY(reopenedTicket&&reopenedTicket->replay);
     QVERIFY(!session.project.undo_private_m12_materialization());
+    // Project Open schedules a real preview publication. It legitimately
+    // advances the physical M18 epoch; capture a new search only once
+    // that owner transition has completed (same gate as Product UI).
+    QTRY_VERIFY_WITH_TIMEOUT(session.project.private_m12_audition_publication()==
+        app::ProjectSessionViewModel::M12AuditionPublication::ready,180000);
     const auto priorReconciliation=fanout.current_owner_snapshot();
     QVERIFY(priorReconciliation);
     const auto thirdPlanId=uuidOf("e6000000-0000-4000-8000-000000000005");
@@ -1102,7 +1107,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
     Action reopenedAction{controllers,fanout,session.selector,session.gold};
     QVERIFY(reopenedAction.begin(*reopenedReplacement.value(),allocate));
     QTRY_VERIFY_WITH_TIMEOUT((reopenedAction.poll(),!reopenedAction.busy()),180000);
-    QVERIFY(reopenedAction.phase()==Action::Phase::candidate_ready);
+    QVERIFY2(reopenedAction.phase()==Action::Phase::candidate_ready,reopenedAction.error().c_str());
     QVERIFY(session.previewController->private_m12_product_preview_ticket()==reopenedTicket);
     QVERIFY2(reopenedAction.adopt(),reopenedAction.error().c_str());
     const auto thirdTicket=session.previewController->private_m12_product_preview_ticket();
@@ -1120,6 +1125,9 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
     QVERIFY(session.previewController->private_m12_product_preview_ticket()==thirdTicket);
     // Amount zero is a separate, measured Fixed-only operation. It
     // retains the exact stored DSPs, parameters, ownership and IDs.
+    session.project.request_private_m12_audition_refresh();
+    QTRY_VERIFY_WITH_TIMEOUT(session.project.private_m12_audition_publication()==
+        app::ProjectSessionViewModel::M12AuditionPublication::ready,180000);
     const auto zeroAmount=a::m08_frozen::AmountConfig{0.0,{1.0,1.0,1.0,1.0},2U};
     const auto zeroPlanId=uuidOf("e6000000-0000-4000-8000-000000000007");
     const auto suspension=a::begin_native_qt_product_session_on_owner(session.project,
