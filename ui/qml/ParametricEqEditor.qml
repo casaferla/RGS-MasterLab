@@ -475,7 +475,7 @@ Rectangle {
                             labelText: "GAIN"
                             unitText: "dB"
                             fieldName: "gain"
-                            rawText: root.viewModel ? root.viewModel.gainText : "0"
+                            rawText: root.viewModel ? root.viewModel.gainText : "0.0"
                             value: root.viewModel ? root.viewModel.gain : 0.0
                             viewModel: root.viewModel
                             visible: root.viewModel ? root.viewModel.gainApplicable : true

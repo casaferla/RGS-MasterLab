@@ -82,40 +82,8 @@ Rectangle {
                 Accessible.name: "Enable or disable band"
             }
 
-            // C01-only Undo/Redo live in unused elastic toolbar space.
-            // Existing Parametric EQ controls remain in their original slots.
-            StudioButton {
-                objectName: "dynamicEqUndoButton"
-                text: "Undo"
-                minimumControlWidth: root.compactWidth ? 48 : 64
-                contentPadding: root.compactWidth ? 5 : 10
-                enabled: root.manualEditable && !!root.viewModel
-                         && root.viewModel.canUndo
-                onClicked: if (root.manualEditable && root.viewModel)
-                    root.viewModel.undo()
-                Accessible.name: "Undo the last Dynamic EQ edit"
-                ToolTip.text: "Undo the last accepted manual C01 edit"
-                ToolTip.visible: dynamicEqUndoDwell.ready
-                ToolTip.delay: 0
-                StudioTooltipDwell { id: dynamicEqUndoDwell; anchors.fill: parent }
-            }
-
-            StudioButton {
-                objectName: "dynamicEqRedoButton"
-                text: "Redo"
-                minimumControlWidth: root.compactWidth ? 48 : 64
-                contentPadding: root.compactWidth ? 5 : 10
-                enabled: root.manualEditable && !!root.viewModel
-                         && root.viewModel.canRedo
-                onClicked: if (root.manualEditable && root.viewModel)
-                    root.viewModel.redo()
-                Accessible.name: "Redo the last Dynamic EQ edit"
-                ToolTip.text: "Redo the last undone manual C01 edit"
-                ToolTip.visible: dynamicEqRedoDwell.ready
-                ToolTip.delay: 0
-                StudioTooltipDwell { id: dynamicEqRedoDwell; anchors.fill: parent }
-            }
-
+            // History is provided by DspEditorHost for the entire module.
+            // The former local pair forwarded to the same module history.
             Item { Layout.fillWidth: true }
 
             StudioButton {

@@ -124,7 +124,7 @@ constexpr std::size_t kResponseGridPoints = 512;
         band.payload());
 
     draft.frequency_text = QString::number(draft.frequency_hz);
-    draft.gain_text = QString::number(draft.gain_db);
+    draft.gain_text = (std::trunc(draft.gain_db) == draft.gain_db ? QString::number(draft.gain_db, 'f', 1) : QString::number(draft.gain_db));
     draft.q_text = QString::number(draft.q);
     draft.shelf_slope_text = QString::number(draft.shelf_slope);
 
@@ -571,7 +571,7 @@ void EqViewModel::setFilter(const QString& filterStr)
     switch (draftBand_.filter_type) {
     case dsp::EqFilterType::BELL:
         draftBand_.gain_db = 0.0;
-        draftBand_.gain_text = QStringLiteral("0");
+        draftBand_.gain_text = QStringLiteral("0.0");
         draftBand_.q = 0.707;
         draftBand_.q_text = QStringLiteral("0.707");
         break;
@@ -582,7 +582,7 @@ void EqViewModel::setFilter(const QString& filterStr)
     case dsp::EqFilterType::LOW_SHELF:
     case dsp::EqFilterType::HIGH_SHELF:
         draftBand_.gain_db = 0.0;
-        draftBand_.gain_text = QStringLiteral("0");
+        draftBand_.gain_text = QStringLiteral("0.0");
         draftBand_.shelf_slope = 1.0;
         draftBand_.shelf_slope_text = QStringLiteral("1");
         break;
@@ -747,7 +747,7 @@ void EqViewModel::setDraftFrequency(double frequencyVal)
 
 void EqViewModel::setDraftGain(double gainVal)
 {
-    setDraftGainText(QString::number(gainVal));
+    setDraftGainText((std::trunc(gainVal) == gainVal ? QString::number(gainVal, 'f', 1) : QString::number(gainVal)));
 }
 
 void EqViewModel::setDraftQ(double qVal)
@@ -910,7 +910,7 @@ bool EqViewModel::commitDraft()
 
     // Format raw text fields canonically after valid commit
     draftBand_.frequency_text = QString::number(draftBand_.frequency_hz);
-    draftBand_.gain_text = QString::number(draftBand_.gain_db);
+    draftBand_.gain_text = (std::trunc(draftBand_.gain_db) == draftBand_.gain_db ? QString::number(draftBand_.gain_db, 'f', 1) : QString::number(draftBand_.gain_db));
     draftBand_.q_text = QString::number(draftBand_.q);
     draftBand_.shelf_slope_text = QString::number(draftBand_.shelf_slope);
 
@@ -935,7 +935,7 @@ void EqViewModel::graphDrag(double frequencyVal, double gainVal)
     draftBand_.frequency_text = QString::number(frequencyVal);
     if (gain_applicable()) {
         draftBand_.gain_db = gainVal;
-        draftBand_.gain_text = QString::number(gainVal);
+        draftBand_.gain_text = (std::trunc(gainVal) == gainVal ? QString::number(gainVal, 'f', 1) : QString::number(gainVal));
     }
     update_response_grid();
     update_validation_state();
@@ -1041,7 +1041,7 @@ EqViewModel::DraftBand EqViewModel::make_default_band(core::Uuid id) noexcept
         .q = 0.707,
         .shelf_slope = 1.0,
         .frequency_text = QStringLiteral("1000"),
-        .gain_text = QStringLiteral("0"),
+        .gain_text = QStringLiteral("0.0"),
         .q_text = QStringLiteral("0.707"),
         .shelf_slope_text = QStringLiteral("1"),
         .slope_db_per_octave = dsp::SlopeDbPerOctave::DB_12,
