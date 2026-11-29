@@ -102,6 +102,7 @@ public:
     {
         if(!owner()||busy()||can_adopt()||!allocate||!current(operation))return false;
         error_.clear();
+        stale_search_cancel_=false;
         try {
             auto input=std::make_shared<const NativeQtProductSession>(std::move(operation));
             auto cancel=std::make_shared<std::atomic<bool>>(false);
@@ -191,12 +192,25 @@ public:
     void poll() {
         if(!owner())return;
         using namespace std::chrono_literals;
+        // A monotonic epoch mismatch cannot become current again. Stop
+        // spending CPU on a result that the existing final gate must reject.
+        // Keep the action busy until its worker has actually drained.
+        if(phase_==Phase::searching&&operation_&&search_.valid()) {
+            const auto now=fanout_.current_owner_snapshot();
+            const auto& before=operation_->capture.current.source.owner;
+            if(now&&now->epoch!=before.epoch) {
+                error_=stale_reason();
+                stale_search_cancel_=true;
+                cancel_->store(true,std::memory_order_release);
+                phase_=Phase::cancelling;
+            }
+        }
         if(search_.valid()&&search_.wait_for(0ms)==std::future_status::ready) {
             try {
                 auto done=search_.get();
                 if(cancel_->load(std::memory_order_acquire)||
                    done.result.phase==NativeAutoMatchWorkerPhase::cancelled) {
-                    phase_=Phase::cancelled;return;
+                    phase_=stale_search_cancel_?Phase::stale:Phase::cancelled;return;
                 }
                 if(!operation_||!current(*operation_)){error_=stale_reason();phase_=Phase::stale;return;}
                 if(done.result.phase==NativeAutoMatchWorkerPhase::search_completed&&
@@ -256,7 +270,10 @@ public:
                 reviewed_project_.emplace(draft.value()->candidate_not_yet_committed);
                 completed_.emplace(std::move(done));reviewed_.emplace(std::move(*plan));
                 phase_=Phase::candidate_ready;
-            }catch(...) {error_="L3_PRODUCT_SEARCH_COMPLETION_EXCEPTION";phase_=Phase::failed;}
+            }catch(...) {
+                if(stale_search_cancel_)phase_=Phase::stale;
+                else {error_="L3_PRODUCT_SEARCH_COMPLETION_EXCEPTION";phase_=Phase::failed;}
+            }
         }
         if(verification_.valid()&&verification_.wait_for(0ms)==std::future_status::ready) {
             // M13 independently renders the master. Do not claim a
@@ -327,7 +344,19 @@ private:
            !std::equal(live.begin(),live.end(),saved.begin())||
            product_.upstream.chain.execution_bindings()!=accepted.source.manual_bindings)
             return "DSP CHAIN MODIFIED";
-        return "PRODUCT STATE CHANGED";
+        std::string reason="PRODUCT STATE CHANGED";
+        if(selector_.processed_realization_snapshot()!=accepted.source.processed||
+           selector_.processed_realization_id()!=accepted.source.processed_realization_id)
+            reason="PROCESSED PUBLICATION CHANGED";
+        const auto now=fanout_.current_owner_snapshot();
+        if(now&&now->epoch!=accepted.source.owner.epoch) {
+            const auto op=fanout_.last_admitted_operation();
+            reason+=" (epoch "+std::to_string(accepted.source.owner.epoch)+" -> "+
+                std::to_string(now->epoch);
+            if(!op.empty())reason+=", last: "+std::string(op);
+            reason+=")";
+        }
+        return reason;
     }
     [[nodiscard]] ProjectSessionViewModel& project()const noexcept{return product_.upstream.project;}
     [[nodiscard]] bool owner()const noexcept{return QThread::currentThread()==project().thread();}
@@ -340,6 +369,7 @@ private:
     const GoldSelectionViewModel& gold_;
     Phase phase_{Phase::idle};
     std::string error_;
+    bool stale_search_cancel_{false};
     std::shared_ptr<const NativeQtProductSession> operation_;
     std::shared_ptr<std::atomic<bool>> cancel_;
     std::optional<NativeQtSearchWorkerResult> completed_;

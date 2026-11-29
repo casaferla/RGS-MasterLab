@@ -642,7 +642,9 @@ ApplicationWindow {
                     "AutoMatch · " + ["Total", "Tonal", "Dynamics", "Stereo", "Loudness"][i] + ": " + problem)
             }
             const state = String(match.statusText)
-            if (match.busy) add("automatch", "BUSY", "AutoMatch: " + state
+            if (match.busy && state === "CANCELLING" && match.errorText)
+                add("automatch", "WARNING", "AutoMatch: INPUT CHANGED — " + match.errorText + " · stopping worker")
+            else if (match.busy) add("automatch", "BUSY", "AutoMatch: " + state
                 + (match.elapsedTimeText ? " · " + match.elapsedTimeText : ""))
             else if (match.canAdopt) add("automatch", "INFO", "AutoMatch: " + state
                 + (match.elapsedTimeText ? " · " + match.elapsedTimeText : ""))

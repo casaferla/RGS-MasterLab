@@ -7,6 +7,8 @@
 #include "m18_product_epoch_ticket.hpp"
 #include <rgsml/core/error.hpp>
 #include <atomic>
+#include <array>
+#include <algorithm>
 #include <cstdint>
 #include <functional>
 #include <limits>
@@ -31,6 +33,8 @@ class M18OwnerMutationFanout final {
         // Display-only M13 provenance: all admitted mutations except the
         // exact audition target switch retire previous numerical evidence.
         std::uint64_t lastNonAuditionEpoch;
+        // Bounded owner-thread diagnostic only; never part of admission.
+        std::array<char,96> lastOperation{};
         bool admitting{false};
         // Owner-thread-only generation of the most recent M17 terminal
         // verification/retention event. A parameter-only MANUAL change
@@ -43,6 +47,11 @@ class M18OwnerMutationFanout final {
         std::atomic<bool> sourceCommitActive{false};
         std::atomic<bool> retired{false};
     };
+    static void remember_operation(Shared& state,std::string_view op) noexcept {
+        state.lastOperation.fill('\0');
+        const auto size=std::min(op.size(),state.lastOperation.size()-1U);
+        std::copy_n(op.begin(),size,state.lastOperation.begin());
+    }
     // The typed token owns BOTH the exclusive physical Product lease and
     // its nested-child-mode lifetime. Destroy lease before dropping mode.
     struct HeldProjectOpen final {
@@ -103,6 +112,13 @@ public:
            ||state->retired.load(std::memory_order_acquire))
             return std::nullopt;
         return OwnerSnapshot{state->epoch,state->identity};
+    }
+
+    [[nodiscard]] std::string_view last_admitted_operation() const noexcept {
+        const auto state=shared_;
+        if(!state||std::this_thread::get_id()!=state->ownerThread||
+           state->retired.load(std::memory_order_acquire))return {};
+        return state->lastOperation.data();
     }
 
     // Numerical display continuity ONLY; never reuse M18 consent or
@@ -183,6 +199,7 @@ public:
             state->verifiedM17Epoch=nextEpoch;
         state->epoch=nextEpoch;
         state->lastNonAuditionEpoch=nextEpoch;
+        remember_operation(*state,"acknowledge_delivery");
         return core::Status::success();
     }
 
@@ -230,6 +247,7 @@ public:
         if(!allowed)return allowed;
         state->epoch=nextEpoch;
         state->lastNonAuditionEpoch=nextEpoch;
+        remember_operation(*state,"reconcile_rate_and_chain");
         state->identity=updated;
         state->verifiedM17Epoch=0; // A newly reconciled chain/rate needs a new render.
         return core::Status::success();
@@ -274,6 +292,7 @@ public:
             state->verifiedM17Epoch=newEpoch;
         state->epoch=newEpoch;
         state->lastNonAuditionEpoch=newEpoch;
+        remember_operation(*state,"export_consent");
         return state->authority->capture(verifiedCurrentIdentity);
     }
 
@@ -363,6 +382,7 @@ public:
             state->identity=nextIdentity;
             state->epoch=nextEpoch;
             if(op!="switch_target")state->lastNonAuditionEpoch=nextEpoch;
+            remember_operation(*state,op);
             // M18 still validates the exact staged M17 PCM, SOURCE,
             // current manual revision, rate and ceiling before consent.
             state->verifiedM17Epoch=(op=="renderer_changed"
@@ -436,6 +456,7 @@ public:
             state->identity=nextIdentity;
             state->epoch=nextEpoch;
             state->lastNonAuditionEpoch=nextEpoch;
+            remember_operation(*state,"source_commit_batch");
             state->verifiedM17Epoch=0;
             try {
                 auto token=std::make_shared<HeldSourceCommit>(
@@ -500,6 +521,7 @@ public:
             // identity may be resurrected by a failed SaveAs.
             state->epoch=newEpoch;
             state->lastNonAuditionEpoch=newEpoch;
+            remember_operation(*state,"project_save_batch");
             state->identity=nextIdentity;
             state->verifiedM17Epoch=0;
             try {
@@ -566,6 +588,7 @@ public:
             // M17 export ticket or consent.
             state->epoch=nextEpoch;
             state->lastNonAuditionEpoch=nextEpoch;
+            remember_operation(*state,"project_open_batch");
             state->identity=nextIdentity;
             state->verifiedM17Epoch=0;
             try {
