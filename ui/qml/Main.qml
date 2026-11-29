@@ -702,11 +702,11 @@ ApplicationWindow {
                 ? entry.message.replace(/ · [0-9:.]+$/, "") : entry.message
             const signature = entry.kind + "|" + stable
             next[entry.key] = signature
-            if (lastNotificationStates[entry.key] !== signature)
+            if (!lastNotificationStates || lastNotificationStates[entry.key] !== signature)
                 additions.push({key: entry.key, kind: entry.kind, message: entry.message,
                     time: new Date().toLocaleTimeString()})
         }
-        if (additions.length) notificationHistory = notificationHistory.concat(additions)
+        if (additions.length) notificationHistory = (notificationHistory || []).concat(additions)
         lastNotificationStates = next
     }
     onStatusMessagesChanged: recordNotificationTransitions()

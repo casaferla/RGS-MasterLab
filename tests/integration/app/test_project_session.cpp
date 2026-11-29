@@ -1167,6 +1167,9 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
     QVERIFY(!session.project.can_resume_private_m12_suspension());
     QVERIFY(session.project.redo_private_m12_materialization());
     QVERIFY(session.previewController->private_m12_product_preview_ticket()==suspendedTicket);
+    session.project.request_private_m12_audition_refresh();
+    QTRY_VERIFY_WITH_TIMEOUT(session.project.private_m12_audition_publication()==
+        app::ProjectSessionViewModel::M12AuditionPublication::ready,180000);
     const auto repeatedZeroPlan=uuidOf("e6000000-0000-4000-8000-00000000000b");
     const auto repeatedZero=a::begin_native_qt_product_session_on_owner(session.project,
         controllers,fanout,session.selector,session.gold,zeroAmount,requested,0.0,*block.value(),
