@@ -466,6 +466,8 @@ template<class BuildTypedTrial,class ResolveOriginalTriple>
                     if(domain_refined)continue;
                     domain_refined=true;
                     for(unsigned role:{0U,3U,4U}) {
+                        const unsigned bit=role==0U?1U:role==3U?2U:4U;
+                        if(!(requested&bit))continue;
                         for(double strength:{0.125,0.375,0.50,0.625}) {
                             if(cancelled()||invalid()||out.total_attempted>=local_limit)break;
                             std::vector<double> center;
