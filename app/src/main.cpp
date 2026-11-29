@@ -1614,6 +1614,38 @@ int main(int argc, char* argv[])
                 const auto image=window->grabWindow();
                 ok=!image.isNull()&&image.save(output+QStringLiteral("/manual-dynamic-eq.png"),"PNG");
             }
+            // Inspect scene bounds at the actual Product minimum, not just
+            // the editor's visibility. Open the in-panel Dynamics without
+            // creating a native top-level window or covering the graph.
+            const auto inside=[window,editor](const QString& name) {
+                auto* item=editor?editor->findChild<QQuickItem*>(name):nullptr;
+                if(!item||!item->isVisible())return false;
+                const auto top=item->mapToScene(QPointF(0,0));
+                const auto bottom=item->mapToScene(QPointF(item->width(),item->height()));
+                return top.x()>=-1&&top.y()>=-1&&bottom.x()<=window->width()+1
+                    &&bottom.y()<=window->height()+1;
+            };
+            if(ok) {
+                ok=inside(QStringLiteral("parametricEqGraph"))
+                    &&inside(QStringLiteral("dynamicEqDynamicsWindowButton"))
+                    &&inside(QStringLiteral("removeBandButton"));
+                auto* graph=editor->findChild<QQuickItem*>(QStringLiteral("parametricEqGraph"));
+                const auto graphBefore=graph?graph->mapToScene(QPointF(0,0)):QPointF{};
+                const auto graphSize=graph?QSizeF(graph->width(),graph->height()):QSizeF{};
+                const auto before=masteringChainState.execution_bindings();
+                editor->setProperty("showDynamics",true);
+                QCoreApplication::processEvents();
+                ok=ok&&inside(QStringLiteral("dynamicEqDynamicsCompanion"))
+                    &&inside(QStringLiteral("dynamicEqControl_release"))
+                    &&graph&&graph->mapToScene(QPointF(0,0))==graphBefore
+                    &&QSizeF(graph->width(),graph->height())==graphSize
+                    &&masteringChainState.execution_bindings()==before;
+                if(ok&&!output.isEmpty()) {
+                    const auto image=window->grabWindow();
+                    ok=!image.isNull()&&image.save(output+QStringLiteral("/manual-dynamic-eq-dynamics.png"),"PNG");
+                }
+                editor->setProperty("showDynamics",false);
+            }
             std::fprintf(stdout,"MANUAL_DYNAMIC_EQ_NATIVE_GUI=%s\n",ok?"PASS":"FAIL");
             if(!ok){application.exit(EXIT_FAILURE);return;}
             dspChainAdapterModel.setSelectedIndex(3);
