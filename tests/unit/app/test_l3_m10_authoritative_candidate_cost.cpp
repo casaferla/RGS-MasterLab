@@ -59,6 +59,7 @@ class M10AuthoritativeCostTest final:public QObject {
 private slots:
     void full27SlotExactTargetAndNonzeroComplexity();
     void robustTailRewardsProgressInEveryDomain();
+    void balancedRankingEqualizesRelativeDomainProgress();
     void boundedArtisticRegressionAddsRankingPenalty();
     void missingSourceOrFixedCannotBeReplacedWithM21();
     void candidateRequiredDropoutRejectsInsteadOfRenormalizing();
@@ -173,6 +174,28 @@ void M10AuthoritativeCostTest::robustTailRewardsProgressInEveryDomain() {
     populations[3].configured.front().candidate_z=std::numeric_limits<double>::max();
     QCOMPARE(m10::compute_frozen_target_cost(populations).status,
              m10::TargetCostStatus::nonfinite_component);
+}
+void M10AuthoritativeCostTest::balancedRankingEqualizesRelativeDomainProgress() {
+    m10::TargetCost fixed;
+    fixed.status=m10::TargetCostStatus::measured;
+    fixed.j_target=13.0;
+    fixed.domain_loss={4.0,8.0,16.0,24.0};
+    auto a=fixed,b=fixed;
+    a.domain_loss[0]=2.0;a.j_target=12.5;
+    b.domain_loss[3]=12.0;b.j_target=10.0;
+    const auto x=m10::balanced_native_target_loss(fixed,a);
+    const auto y=m10::balanced_native_target_loss(fixed,b);
+    QVERIFY(x&&y);
+    QCOMPARE(*x,*y);
+    QVERIFY(*x<*m10::balanced_native_target_loss(fixed,fixed));
+    auto tiny=fixed;tiny.domain_loss[0]=0.0;
+    auto over=tiny;over.domain_loss[0]=0.1;
+    QVERIFY(*m10::balanced_native_target_loss(tiny,over)>
+            *m10::balanced_native_target_loss(tiny,tiny));
+    b.domain_loss[0].reset();
+    QVERIFY(!m10::balanced_native_target_loss(fixed,b));
+    b=a;b.domain_loss[0]=std::numeric_limits<double>::infinity();
+    QVERIFY(!m10::balanced_native_target_loss(fixed,b));
 }
 void M10AuthoritativeCostTest::boundedArtisticRegressionAddsRankingPenalty() {
     auto x=source();

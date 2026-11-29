@@ -70,6 +70,7 @@ struct AuthoritativeCostInput final {
     std::optional<m11_frozen::NativeFixedPopulation> independently_measured_fixed;
     std::optional<double> native_independent_full_m16_linear_peak{};
     std::optional<double> native_independent_m11_ceiling_db_tp{};
+    bool product_balanced_target_ranking{}; // opt-in native Product policy only
 };
 struct AuthoritativeCostResult final {
     std::optional<MeasuredOrderKey> measured;
@@ -281,6 +282,21 @@ score_exact_candidate_population(const AuthoritativeCostInput& input)
     if(!key)
         return {{},measured,
             AuthoritativeCostReason::invalid_reference_or_complexity};
+    if(input.product_balanced_target_ranking) {
+        if(!input.independently_measured_fixed)
+            return {{},measured,AuthoritativeCostReason::invalid_reference_or_complexity,"balanced ranking requires independent Fixed"};
+        const auto& fixed=*input.independently_measured_fixed;
+        const auto baseline=diagnostic_native_target_loss(fixed,fixed.measured_fixed,input.amount,input.m08_corrective_mask);
+        const auto balanced=balanced_native_target_loss(baseline,measured);
+        const auto complexity=complexity_cost(input.active_owned_modules,input.enabled_artistic_bands);
+        if(!balanced||!complexity)
+            return {{},measured,AuthoritativeCostReason::invalid_reference_or_complexity,"balanced target evidence invalid"};
+        const auto displacement=normalized_reference_distance(input.active_coordinates);
+        if(!displacement)return {{},measured,AuthoritativeCostReason::invalid_reference_or_complexity};
+        // Keep raw Jtarget in the key and diagnostic evidence: tie-breaks
+        // and M13 reporting remain unchanged. Only primary ranking differs.
+        key->total_j=*balanced+0.02*(*displacement)+0.01*(*complexity);
+    }
     // Add nonnegative artistic compromise cost to J, not Jtarget or
     // Achieved. Existing nonnegative lower bound remains conservative.
     for(double domain:artistic_penalty_by_domain)key->total_j+=0.25*domain;

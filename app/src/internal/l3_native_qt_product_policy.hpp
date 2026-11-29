@@ -43,7 +43,7 @@ build_current_native_qt_product_policy(const NativeQtSearchCapture& capture,
     policy.independent_ceiling_db_tp=independent_ceiling_db_tp;
     policy.definitions.exact_density_floor=1e-12;
     Bytes canonical;
-    append_exact_field(canonical,"rgsml.l3.product-native-policy/9-role-diversity-protected-seed-fit");
+    append_exact_field(canonical,"rgsml.l3.product-native-policy/10-balanced-target-ranking");
     append_exact_field(canonical,kRobustResidualLossPolicy);
     append_exact_field(canonical,m07_frozen::kRegistryId);
     append_exact_field(canonical,m07_frozen::kPolicyVersion);
@@ -96,6 +96,7 @@ build_current_native_qt_product_policy(const NativeQtSearchCapture& capture,
     policy.constraints.fresh_candidate_render_and_analysis_current=true;
     policy.constraints.hard_m11_and_independent_safety_preflight_passed=true;
     policy.constraints.m11_full_k_dependency_and_order_attested=true;
+    policy.constraints.product_balanced_target_ranking=true;
     return policy;
 }
 } // namespace rgsml::app::l3_automatch

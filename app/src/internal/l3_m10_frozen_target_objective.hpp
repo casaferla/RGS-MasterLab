@@ -6,6 +6,7 @@
 // This function does NOT infer available DSP topologies, perform GR/TP
 // constraints, modify protected features or verify a materialized master.
 #include "l3_robust_residual_loss.hpp"
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -146,5 +147,31 @@ struct TargetCost final {
     result.j_target=j;
     result.status=TargetCostStatus::measured;
     return result;
+}
+// Product ranking only. Equalize the fractional residual in each
+// corrective domain relative to the exact same Fixed target population.
+// A floor of one squared standardized unit avoids amplifying almost-zero
+// baselines; preserve the baseline mean cost scale for existing penalties.
+[[nodiscard]] inline std::optional<double> balanced_native_target_loss(
+    const TargetCost& fixed,const TargetCost& candidate) noexcept
+{
+    if(!fixed.valid_measured()||!candidate.valid_measured()||
+       !std::isfinite(*fixed.j_target)||*fixed.j_target<0.0)return {};
+    double weighted=0.0,baseline=0.0;
+    unsigned count=0;
+    for(std::size_t d=0;d<4;++d) {
+        const auto& f=fixed.domain_loss[d];const auto& v=candidate.domain_loss[d];
+        if(f.has_value()!=v.has_value())return {};
+        if(!f)continue;
+        if(!std::isfinite(*f)||!std::isfinite(*v)||*f<0.0||*v<0.0)return {};
+        const double scale=std::max(1.0,*f);
+        weighted+=*v/scale;
+        baseline+=scale;
+        ++count;
+    }
+    if(!count||!std::isfinite(weighted)||!std::isfinite(baseline))return {};
+    const double balanced=(weighted/count)*(baseline/count);
+    if(!std::isfinite(balanced)||balanced<0.0)return {};
+    return balanced;
 }
 } // namespace rgsml::app::l3_automatch::m10_frozen
