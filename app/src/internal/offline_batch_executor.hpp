@@ -31,9 +31,9 @@ public:
         static_assert(!std::is_void_v<R>&&!std::is_reference_v<R>);
         if(std::this_thread::get_id()!=owner_||running_)
             throw std::logic_error("offline batch owner or nested dispatch");
+        if(receipt)*receipt={};
         if(jobs.empty()||jobs.size()>max_lanes)
             throw std::invalid_argument("offline batch lane count");
-        if(receipt)*receipt={};
         controls.require_not_cancelled();
         BatchReceipt observed{static_cast<std::uint32_t>(jobs.size()),0,0,0};
         struct Active final {
@@ -108,6 +108,8 @@ public:
             controls.require_not_cancelled();
             for(std::size_t i=0;i<jobs.size();++i)
                 ordered.emplace_back(std::move(*values[i]));
+            controls.require_not_cancelled();
+            if(!observed.reconciled())throw std::logic_error("offline batch receipt mismatch");
             if(receipt)*receipt=observed;
             return ordered;
         }catch(...){

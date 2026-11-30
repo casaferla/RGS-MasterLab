@@ -166,6 +166,9 @@ private slots:
         QVERIFY(!(BatchReceipt{4,4,3,1}).reconciled());
         QVERIFY(!(BatchReceipt{4,3,4,0}).reconciled());
         QVERIFY(!(BatchReceipt{4,3,2,1}).reconciled());
+        jobs.clear();
+        QVERIFY_THROWS_EXCEPTION(std::invalid_argument,(void)executor.execute_with_controls(jobs,BatchControls{},&receipt));
+        QVERIFY(!receipt.reconciled());
     }
     void offlineGuardedBatchCancellationDrainsCompanion() {
         using namespace rgsml::app::offline;
