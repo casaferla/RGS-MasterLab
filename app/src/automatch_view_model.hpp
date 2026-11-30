@@ -33,6 +33,7 @@ class AutoMatchViewModel final : public QObject {
     Q_PROPERTY(QString failureDiagnosticsText READ failure_diagnostics_text NOTIFY changed)
     Q_PROPERTY(QString elapsedTimeText READ elapsed_time_text NOTIFY changed)
     Q_PROPERTY(QString verificationNote READ verification_note NOTIFY changed)
+    Q_PROPERTY(bool canCopyVerificationDiagnostics READ can_copy_verification_diagnostics NOTIFY changed)
     Q_PROPERTY(QVariantList achievedMatch READ achieved_match NOTIFY changed)
 public:
     using Action=l3_automatch::NativeQtProductAction;
@@ -65,6 +66,8 @@ public:
     [[nodiscard]] QString review_metrics_text()const;
     [[nodiscard]] QString failure_diagnostics_text()const;
     Q_INVOKABLE bool copyFailureDiagnostics()const;
+    Q_INVOKABLE bool copyVerificationDiagnostics()const;
+    [[nodiscard]] bool can_copy_verification_diagnostics()const;
     [[nodiscard]] QString elapsed_time_text()const;
     [[nodiscard]] QString verification_note()const;
     [[nodiscard]] QVariantList achieved_match()const;
