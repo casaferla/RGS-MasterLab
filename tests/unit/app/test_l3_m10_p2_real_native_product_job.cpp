@@ -110,6 +110,30 @@ private slots:
         QVERIFY(read);
         guard.publish(false,t+202ms);
         QVERIFY(!std::async(std::launch::async,[&]{return guard.allows(t+203ms);}).get());
+        // A transport transition cannot revoke work already dispatched.
+        // Join the real companion, then refuse the next new dispatch.
+        guard.publish(true,t+300ms);
+        SerialWorker worker;
+        std::promise<void> entered,release;
+        auto enteredFuture=entered.get_future();
+        auto releaseFuture=release.get_future();
+        auto veto=std::async(std::launch::async,[&]{
+            enteredFuture.wait();
+            guard.publish(false,t+301ms);
+            release.set_value();
+        });
+        const auto joined=worker.execute_independent_pair([&]{
+            return 17;
+        },[&]{
+            entered.set_value();
+            releaseFuture.wait();
+            return 23;
+        });
+        veto.get();
+        QCOMPARE(joined.first,17);
+        QCOMPARE(joined.second,23);
+        QCOMPARE(worker.worker_calls(),1U);
+        QVERIFY(!guard.allows(t+302ms));
     }
     void qualificationAnalyzerRuntimeReusesWorkerAndRejectsPressure() {
         using namespace rgsml::app::offline;
