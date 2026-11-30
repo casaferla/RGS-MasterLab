@@ -184,6 +184,9 @@ template<class ResolveOriginalDefinitions,class AllocateBand,class ResolveAuthor
     m10_frozen::NativeFixedPrefixCache fixed_prefix_cache;
     // Windows Product policy: one synchronous dedicated worker only.
     // No simultaneous DSP jobs, no changed search or M10 attempt authority.
+    // Companion lifetime spans the whole search; primary worker joins
+    // first, then the idle companion joins on the coordinator.
+    offline::QualificationAnalyzerRuntime qualification_runtime;
     offline::SerialWorker serial_executor;
     const m10_frozen::PreservedNativeSearchEnvironment env{owners,input.originals,*out.fixed,
         input.native_spec,input.exact_generation,cache,input.independent_m11_ceiling_db_tp,
@@ -194,7 +197,8 @@ template<class ResolveOriginalDefinitions,class AllocateBand,class ResolveAuthor
 #else
         nullptr
 #endif
-        ,input.qualify_independent_analyzers
+        ,input.qualify_independent_analyzers,
+        input.qualify_independent_analyzers?&qualification_runtime:nullptr
     };
     out.search.fixed_gate=m10_frozen::assess_native_fixed_search_gate(env,input.amount,input.requested,
         input.exact_current_endpoint_safety_attested);
