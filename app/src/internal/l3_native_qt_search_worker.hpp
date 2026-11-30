@@ -17,11 +17,13 @@ struct NativeQtSearchPolicy final {
     bool exact_event_context{};
     m10_frozen::AuthoritativeCostInput constraints;
     std::optional<m09_frozen::NativeOwnedP2Seed> owned_p2{};
+    bool qualify_independent_original_pair{}; // explicit test-only opt-in, default off
 };
 struct NativeQtSearchWorkerResult final {
     std::shared_ptr<const OriginalPreparedReferenceNativeFacts> originals;
     NativeAutoMatchWorkerResult result;
     std::int64_t original_pair_ms{};
+    bool original_pair_dedicated{};
     [[nodiscard]] constexpr bool authorizes_product_publication()const noexcept{return false;}
 };
 // Worker reads only immutable capture/policy/UUID allocator. The
@@ -41,10 +43,12 @@ struct NativeQtSearchWorkerResult final {
        policy.exact_generation.empty()||policy.generation_and_policy.empty()||
        policy.accepted_dependencies.empty())return out;
     const auto pair_start=std::chrono::steady_clock::now();
+    OriginalPairQualification qualification{policy.qualify_independent_original_pair,false};
     auto pair=measure_product_qt_original_pair_native_worker(captured.current,
         captured.common_spec.prepared,captured.common_spec.reference,captured.common_spec.common,
         policy.definitions.exact_density_floor,policy.file_based_lra_policy_attested,
-        policy.file_based_lra_policy_attested,cancellation);
+        policy.file_based_lra_policy_attested,cancellation,&qualification);
+    out.original_pair_dedicated=qualification.dedicated;
     out.original_pair_ms=native_elapsed_ms(pair_start);
     if(cancelled()){out.result.phase=NativeAutoMatchWorkerPhase::cancelled;return out;}
     if(!pair){out.result.phase=NativeAutoMatchWorkerPhase::unavailable_fixed;return out;}
