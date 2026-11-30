@@ -1606,6 +1606,28 @@ ApplicationWindow {
             color: "transparent"
             border.color: root.border
             radius: 5
+            function verifyRegionLayout() {
+                const controls = [auditionStartEditor.firstField, auditionStartEditor.lastField,
+                    auditionEndEditor.firstField, auditionEndEditor.lastField,
+                    fitRegionButton, loopRegionCheckBox, clearRegionButton]
+                const reference = fitRegionButton.mapToItem(realRegionPanel, 0, 0)
+                for (const control of controls) {
+                    const p = control.mapToItem(realRegionPanel, 0, 0)
+                    if (Math.abs(p.y - reference.y) > 0.5
+                        || Math.abs(control.height - fitRegionButton.height) > 0.5
+                        || p.x < 0 || p.x + control.width > realRegionPanel.width + 0.5)
+                        return false
+                }
+                for (const pair of [[regionStartLabel, auditionStartEditor.firstField],
+                                    [regionEndLabel, auditionEndEditor.firstField]]) {
+                    const label = pair[0].mapToItem(realRegionPanel, 0, 0)
+                    const field = pair[1].mapToItem(realRegionPanel, 0, 0)
+                    if (label.x + pair[0].width > field.x
+                        || Math.abs(label.y + pair[0].height / 2 - field.y - pair[1].height / 2) > 0.5)
+                        return false
+                }
+                return true
+            }
             RowLayout {
                 objectName: "auditionRegionContent"
                 visible: true
@@ -1616,9 +1638,10 @@ ApplicationWindow {
                 anchors.topMargin: root.auditionRegionVerticalPadding
                 anchors.bottomMargin: root.auditionRegionVerticalPadding
                 spacing: 8
-                ColumnLayout {
-                    spacing: 1
-                    Label { text: "START"; color: root.textSecondary; font.pixelSize: 9; font.weight: Font.DemiBold }
+                RowLayout {
+                    Layout.alignment: Qt.AlignVCenter
+                    spacing: 6
+                    Label { id: regionStartLabel; text: "START"; color: root.textSecondary; font.pixelSize: 9; font.weight: Font.DemiBold; Layout.alignment: Qt.AlignVCenter }
                     SegmentedTimeEditor {
                         compact: true
                         id: auditionStartEditor; objectName: "auditionRegionStartEditor"; objectPrefix: "auditionRegionStart"; endpointName: root.monitorExclusive ? "Master Region start" : "Audition Region start"
@@ -1641,9 +1664,10 @@ ApplicationWindow {
                     }
                 }
                 Rectangle { Layout.preferredWidth: 1; Layout.preferredHeight: 28; color: root.border }
-                ColumnLayout {
-                    spacing: 1
-                    Label { text: "END"; color: root.textSecondary; font.pixelSize: 9; font.weight: Font.DemiBold }
+                RowLayout {
+                    Layout.alignment: Qt.AlignVCenter
+                    spacing: 6
+                    Label { id: regionEndLabel; text: "END"; color: root.textSecondary; font.pixelSize: 9; font.weight: Font.DemiBold; Layout.alignment: Qt.AlignVCenter }
                     SegmentedTimeEditor {
                         compact: true
                         id: auditionEndEditor; objectName: "auditionRegionEndEditor"; objectPrefix: "auditionRegionEnd"; endpointName: root.monitorExclusive ? "Master Region end exclusive" : "Audition Region end exclusive"

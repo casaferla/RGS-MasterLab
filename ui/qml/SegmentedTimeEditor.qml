@@ -22,7 +22,7 @@ Item {
 
     implicitWidth: fields.implicitWidth
     property bool compact: false
-    implicitHeight: compact ? 27 : 36
+    implicitHeight: compact ? 32 : 36
 
     property bool committingByEnter: false
     function commitAndExit() {
@@ -55,7 +55,7 @@ Item {
         width: segmentName === "fraction" ? 96
              : segmentName === "hours" ? Math.max(44, 44 + Math.max(0, text.length - 2) * 8)
              : 44
-        height: root.compact ? 25 : 28
+        height: root.compact ? 32 : 28
         Binding { target: segment; property: "topPadding"; value: 1; when: root.compact }
         Binding { target: segment; property: "bottomPadding"; value: 1; when: root.compact }
         Binding { target: segment; property: "leftPadding"; value: 3; when: root.compact }
