@@ -1,5 +1,6 @@
 #include "internal/offline_resource_ledger.hpp"
 #include "internal/offline_batch_executor.hpp"
+#include "internal/offline_envelope_math.hpp"
 #include "internal/offline_batch_admission.hpp"
 #include "internal/offline_lane_governor.hpp"
 #include "internal/offline_lane_policy.hpp"
@@ -86,6 +87,22 @@ static_assert(std::is_same_v<
 class P2RealNativeProductTest final:public QObject {
     Q_OBJECT
 private slots:
+    void offlineEnvelopeArithmeticIsChecked() {
+        using namespace rgsml::app::offline;
+        using L=ResourceLedger;
+        const auto pcm=pcm_envelope(8783999,2,8,2);
+        QVERIFY(pcm);
+        QCOMPARE(pcm->ram,L::Bytes{281087968});
+        QCOMPARE(pcm->ram,pcm->commit);
+        const auto total=add_envelopes(*pcm,{10,20});
+        QVERIFY(total);
+        QCOMPARE(total->commit,pcm->commit+20);
+        const auto max=(std::numeric_limits<L::Bytes>::max)();
+        QVERIFY(!pcm_envelope(max,2,8,1));
+        QVERIFY(!pcm_envelope(1,0,8,1));
+        QVERIFY(!add_envelopes({max,1},{1,0}));
+        QVERIFY(!add_envelopes({1,max},{0,1}));
+    }
     void offlineBatchAdmissionKeepsChargeUntilDestruction() {
         using namespace rgsml::app::offline;
         using L=ResourceLedger;
