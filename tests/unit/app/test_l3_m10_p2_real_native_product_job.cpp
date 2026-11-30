@@ -391,6 +391,12 @@ private slots:
         bad=b;bad.at=t;QVERIFY(!cpu_interval(a,bad));
         const auto max=(std::numeric_limits<std::uint64_t>::max)();
         QVERIFY(!cpu_interval({t,0,0,0,8},{t+1s,0,max,1,8}));
+        const auto almost=cpu_interval({t,0,0,0,8},{t+1s,max-1,max,0,8});
+        QVERIFY(almost);
+        QCOMPARE(almost->idle_basis_points,9999U);
+        const auto full=cpu_interval({t,0,0,0,8},{t+1s,max,max,0,8});
+        QVERIFY(full);
+        QCOMPARE(full->idle_basis_points,10000U);
         QVERIFY(!cpu_interval(a,{t+1s,100,200,100,8}));
     }
     void offlineProfileRequestTogglesToAuto() {

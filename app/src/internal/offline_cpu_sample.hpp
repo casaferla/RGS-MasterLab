@@ -33,9 +33,17 @@ inline constexpr auto cpu_max_interval=std::chrono::milliseconds{1500};
     if(user>(std::numeric_limits<std::uint64_t>::max)()-kernel||idle>kernel)return {};
     const auto total=kernel+user;
     if(!total)return {};
-    // Avoid integer multiplication overflow; use conservative truncation.
-    const auto fraction=static_cast<long double>(idle)/static_cast<long double>(total);
-    const auto bps=static_cast<std::uint32_t>((std::min)(10000.0L,fraction*10000.0L));
+    // Find floor(idle*10000/total) without overflowing either product
+    // or rounding a near-full interval up to 100 percent.
+    std::uint32_t low=0,high=10000;
+    const auto quotient=total/10000U,remainder=total%10000U;
+    while(low<high){
+        const auto middle=low+(high-low+1U)/2U;
+        const auto threshold=quotient*middle+(remainder*middle+9999U)/10000U;
+        if(idle>=threshold)low=middle;
+        else high=middle-1U;
+    }
+    const auto bps=low;
     return CpuObservation{after.at,after.logical_processors,bps};
 }
 [[nodiscard]] inline bool fresh_cpu_observation(const CpuObservation& s,
