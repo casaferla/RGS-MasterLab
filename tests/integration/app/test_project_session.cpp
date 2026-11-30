@@ -1188,7 +1188,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         const auto x=actual.channel(channel),y=expectedPcm.channel(channel),z=prepared->view().channel(channel);
         QVERIFY(x&&y&&z);
         QVERIFY(std::equal(x.value()->begin(),x.value()->end(),y.value()->begin()));
-        if(fullTrackBenchmark||rateQualification){
+        {
             const auto bytes=std::as_bytes(*x.value());
             processedHash.addData(QByteArrayView(reinterpret_cast<const char*>(bytes.data()),
                 static_cast<qsizetype>(bytes.size())));
@@ -1196,7 +1196,10 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         differentFromPrepared|=!std::equal(x.value()->begin(),x.value()->end(),z.value()->begin());
     }
     QVERIFY2(differentFromPrepared,"nontrivial candidate was not published to PROCESSED");
-    if(fullTrackBenchmark||rateQualification)qInfo("AM-PAR processed PCM SHA256: %s",processedHash.result().toHex().constData());
+    const auto exactDigest=QString::fromLatin1(processedHash.result().toHex());
+    QCOMPARE(session.project.private_current_linked_pcm_sha256(processed),exactDigest);
+    QVERIFY(session.project.private_current_linked_pcm_sha256(prepared).isEmpty());
+    if(fullTrackBenchmark||rateQualification)qInfo("AM-PAR processed PCM SHA256: %s",qPrintable(exactDigest));
     qInfo("Product audition closure: published PROCESSED equals independent M13 PCM and differs from PREPARED");
     const auto beforeDisplay=fanout.current_owner_snapshot();
     QVERIFY(beforeDisplay);
@@ -1273,6 +1276,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             action.poll();
             QVERIFY(action.phase()==Action::Phase::numerical_pass);
             QCOMPARE(session.selector.processed_realization_snapshot(),processed);
+            QCOMPARE(session.project.private_current_linked_pcm_sha256(processed),exactDigest);
         }
         qInfo("Product audition closure: A/B/reference switches retain M13 display and exact PCM");
     }
@@ -1333,6 +1337,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
     QVERIFY2(replaceAction.adopt(),replaceAction.error().c_str());
     // An older retained PCM owner must not be reauthenticated after replacement.
     QVERIFY(!session.project.private_m21_processed_scope_current(processed));
+    QVERIFY(session.project.private_current_linked_pcm_sha256(processed).isEmpty());
     const auto replacementTicket=session.previewController->private_m12_product_preview_ticket();
     QVERIFY(replacementTicket&&replacementTicket!=priorTicket&&replacementTicket->replay);
     QVERIFY(replacementTicket->replay->plan_id==secondPlanId);
