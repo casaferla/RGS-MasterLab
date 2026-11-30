@@ -139,6 +139,36 @@ namespace canonical=a::canonical;
 class P2RealNativeProductTest final:public QObject {
     Q_OBJECT
 private slots:
+    void canonicalCoordinatesDecodeJointCenter() {
+        const auto base=canonical_fixture();QVERIFY(base);
+        const auto gain=dsp::GainParameters::create(3.0);
+        const auto transient=dsp::TransientShaperParameters::create(1.0,-0.5);
+        QVERIFY(gain&&transient);
+        const std::array<canonical::SlotEdit,2> edits{{
+            {canonical::Slot::input_gain,base->bindings[0].instance_id,*gain.value(),false},
+            {canonical::Slot::transient,base->bindings[3].instance_id,*transient.value(),false}}};
+        const auto center=canonical::draft(*base,edits);QVERIFY(center);
+        using F=a::m09_frozen::NativeField;
+        const std::array<canonical::CoordinateRequest,2> reqs{{
+            {canonical::Slot::input_gain,edits[0].instance,F::gain_db,{},{},{}},
+            {canonical::Slot::transient,edits[1].instance,F::attack_amount_db,{},{},{}}}};
+        const auto inv=canonical::coordinate_inventory(*base,*center,reqs,48000);
+        QVERIFY(inv);
+        const std::array<double,2> u{1.0,0.0};
+        const auto candidate=canonical::decode_coordinates(*base,*center,*inv,u);
+        QVERIFY(candidate);
+        QCOMPARE(candidate->chain.revision(),center->chain.revision());
+        QCOMPARE(std::get<dsp::GainParameters>(candidate->bindings[0].parameters).gain_db(),6.0);
+        const auto& t=std::get<dsp::TransientShaperParameters>(candidate->bindings[3].parameters);
+        QCOMPARE(t.attack_amount_db(),-3.0);QCOMPARE(t.sustain_amount_db(),-0.5);
+        for(std::size_t i=0;i<7U;++i){
+            QVERIFY(candidate->chain.instances()[i]==center->chain.instances()[i]);
+            if(i!=0U&&i!=3U)QVERIFY(candidate->bindings[i]==center->bindings[i]);
+        }
+        const std::array<double,2> unchanged{inv->bindings[0].initial_u,inv->bindings[1].initial_u};
+        const auto same=canonical::decode_coordinates(*base,*center,*inv,unchanged);
+        QVERIFY(same&&same->candidate_identity==center->candidate_identity);
+    }
     void canonicalCoordinatesUseOrdinaryIds() {
         const auto base=canonical_fixture();QVERIFY(base);
         const auto gain=dsp::GainParameters::create(3.0);QVERIFY(gain);
