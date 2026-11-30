@@ -370,9 +370,7 @@ bool AutoMatchViewModel::copyFailureDiagnostics()const {
     return true;
 }
 bool AutoMatchViewModel::can_copy_verification_diagnostics()const {
-    return owner()&&action_.phase()==Action::Phase::numerical_pass&&
-        action_.verification_result()&&action_.result()&&
-        gold_.selection_revision()==action_.verification_result()->source_reference_owner().reference_selection_revision&&
+    return owner()&&action_.current_numerical_evidence()&&action_.result()&&
         !product_.upstream.project.private_current_linked_pcm_sha256(
             selector_.processed_realization_snapshot()).isEmpty();
 }
