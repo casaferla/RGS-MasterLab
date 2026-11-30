@@ -91,6 +91,32 @@ static_assert(std::is_same_v<
 class P2RealNativeProductTest final:public QObject {
     Q_OBJECT
 private slots:
+    void nativeTrialQualityClassifiesRealGainAndSideEq() {
+        namespace m09=a::m09_frozen;
+        auto base=dsp::ModuleRegistry::create_dsp_package_v1();
+        QVERIFY(base);
+        auto registry=std::make_shared<const dsp::ModuleRegistry>(std::move(*base.value()));
+        const auto gain=dsp::GainParameters::create(2.0);
+        const auto band=dsp::EqBandParameters::create(uuid("bd000000-0000-4000-8000-000000000091"),
+            true,dsp::EqFilterType::BELL,dsp::EqRouting::SIDE,dsp::BellPayload{1000.0,1.0,0.707});
+        QVERIFY(gain&&band);
+        const auto eq=dsp::ParametricEqParameters::create({*band.value()});
+        QVERIFY(eq);
+        m09::AbstractFamilyChoice family;
+        family.stereo_side_eq_prefix=1;family.loudness=m09::LoudnessMode::gain;
+        const std::vector<m09::NativeRoleSeed> roles{
+            {m09::IntentRole::stereo_side_eq,id("bd000000-0000-4000-8000-000000000092"),
+                uuid("bd000000-0000-4000-8000-000000000093"),*eq.value()},
+            {m09::IntentRole::loudness_gain,id("bd000000-0000-4000-8000-000000000094"),
+                uuid("bd000000-0000-4000-8000-000000000095"),*gain.value()}};
+        const auto graph=m09::assemble_native_artistic_role_graph(*registry,family,roles,1U);
+        QVERIFY(graph);
+        const auto mask=a::native_trial_role_mask(graph->linked,graph->bindings);
+        QVERIFY(mask[4]&&mask[6]&&!mask[0]);
+        for(const auto i:{1U,2U,3U,5U,7U})QVERIFY(!mask[i]);
+        const auto missing=a::native_trial_role_mask(graph->linked,{});
+        for(bool bit:missing)QVERIFY(!bit);
+    }
     void nativeTrialQualityKeepsRoleLossesSeparate() {
         a::NativeTrialQualityAudit audit;
         a::TrialRoleMask mask{};mask[0]=true;mask[2]=true;
