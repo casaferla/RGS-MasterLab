@@ -175,6 +175,11 @@ jobs:
           @("commit=$env:GITHUB_SHA","run=$env:GITHUB_RUN_ID","configuration=Release","qualification=NONFQ","physical_playback=NOT_RUN") |
             Set-Content (Join-Path $stage 'L3_ARTIFACT_PROVENANCE.txt') -Encoding utf8
           Copy-Item -LiteralPath 'docs/architecture/L3_WINDOWS_PHYSICAL_ACCEPTANCE_20261126.md' -Destination (Join-Path $stage 'L3_PHYSICAL_ACCEPTANCE.md')
+          Copy-Item -LiteralPath 'tools/qualification/Start-RGSMasterLab-AM-PAR-Test.cmd' -Destination $stage
+          Copy-Item -LiteralPath 'docs/architecture/L3_AM_PAR_PHYSICAL_TEST_20261130.md' -Destination (Join-Path $stage 'AM_PAR_PHYSICAL_TEST.md')
+          foreach ($relative in @('Start-RGSMasterLab-AM-PAR-Test.cmd','AM_PAR_PHYSICAL_TEST.md')) {
+            if (!(Test-Path -LiteralPath (Join-Path $stage $relative))) { throw "AM_PAR_ARTIFACT_MISSING=$relative" }
+          }
       - name: Stage independent optional local music benchmark
         shell: pwsh
         run: |
