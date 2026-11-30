@@ -518,10 +518,10 @@ template<class BuildTypedTrial,class ResolveOriginalTriple>
                 const auto k=*loudness_index;
                 // Refine the strength guide before spending full renders on
                 // mixed graphs. These proposals are deduplicated later.
-                for(double f:{0.875,1.0}) {
-                    if(cancelled()||invalid()||out.total_attempted>=local_limit)break;
-                    if(const auto u=at_fraction(k,f))probe(k,*u,true);
-                }
+                std::vector<std::vector<double>> guide_points;
+                for(double f:{0.875,1.0})
+                    if(const auto u=at_fraction(k,f))guide_points.push_back(*u);
+                probe_fixed_proposals(k,guide_points);
                 const auto base=values(k);
                 const auto guide=std::invoke(build_trial,ordinals[k],inventories[k],base);
                 if(!cancelled()&&!invalid()&&guide&&guide->coordinate_roles.size()==base.size()&&
@@ -554,11 +554,11 @@ template<class BuildTypedTrial,class ResolveOriginalTriple>
                             if(seed[g]!=base[j]||trial->constraints.active_coordinates[g].immutable_reference_u!=a)
                                 continue;
                             ++explored;mixed_module_masks.push_back(s.modules);
-                            for(double artistic:{0.125,0.25,0.375}) {
-                                if(cancelled()||invalid()||out.total_attempted>=local_limit)break;
+                            std::vector<std::vector<double>> mixed_points;
+                            for(double artistic:{0.125,0.25,0.375})
                                 if(const auto u=mixed_quality_seed(seed,trial->constraints.active_coordinates,
-                                    trial->coordinate_roles,fraction,artistic))probe(s.index,*u,true);
-                            }
+                                    trial->coordinate_roles,fraction,artistic))mixed_points.push_back(*u);
+                            probe_fixed_proposals(s.index,mixed_points);
                         }
                     }
                 }
@@ -600,10 +600,10 @@ template<class BuildTypedTrial,class ResolveOriginalTriple>
                         }
                     }
                 } else {
-                    for(double fraction:std::array<double,3>{0.5,1.0,0.875}) {
-                        if(cancelled()||invalid()||out.total_attempted>=local_limit)break;
-                        if(const auto u=at_fraction(i,fraction))probe(i,*u,true);
-                    }
+                    std::vector<std::vector<double>> strength_points;
+                    for(double fraction:std::array<double,3>{0.5,1.0,0.875})
+                        if(const auto u=at_fraction(i,fraction))strength_points.push_back(*u);
+                    probe_fixed_proposals(i,strength_points);
                 }
             }
             // Keep each topology's own measured center, never copy the
