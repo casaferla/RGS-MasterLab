@@ -52,9 +52,7 @@ void AutoMatchViewModel::refresh_offline_playback() {
     if(!owner())return;
     if(!offline_transport_){offline_playback_->publish(false);return;}
     const auto snapshot=offline_transport_->playback_snapshot();
-    offline_playback_->publish(snapshot&&
-        (snapshot.value()->state==core::PlaybackState::STOPPED||
-         snapshot.value()->state==core::PlaybackState::NO_SOURCE));
+    offline_playback_->publish(offline::transport_idle_for_concurrency(snapshot));
 }
 bool AutoMatchViewModel::transfer_busy()const{return owner()&&transfer_worker_.valid();}
 bool AutoMatchViewModel::transfer_ready()const{return owner()&&static_cast<bool>(transfer_candidate_);}
