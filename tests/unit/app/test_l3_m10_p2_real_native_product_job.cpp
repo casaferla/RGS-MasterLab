@@ -137,6 +137,23 @@ namespace canonical=a::canonical;
 class P2RealNativeProductTest final:public QObject {
     Q_OBJECT
 private slots:
+    void canonicalDraftRejectsAmbiguousEdits() {
+        const auto base=canonical_fixture();
+        QVERIFY(base);
+        const auto gain=dsp::GainParameters::create(3.0);
+        QVERIFY(gain);
+        const canonical::SlotEdit valid{canonical::Slot::input_gain,base->bindings[0].instance_id,*gain.value(),false};
+        const std::array<canonical::SlotEdit,2> repeated{valid,valid};
+        QVERIFY(!canonical::draft(*base,repeated));
+        auto invalid=valid;invalid.instance=base->bindings[1].instance_id;
+        QVERIFY(!canonical::draft(*base,std::span<const canonical::SlotEdit>{&invalid,1}));
+        invalid=valid;invalid.slot=canonical::Slot::peq;
+        QVERIFY(!canonical::draft(*base,std::span<const canonical::SlotEdit>{&invalid,1}));
+        invalid=valid;invalid.payload=base->bindings[1].parameters;
+        QVERIFY(!canonical::draft(*base,std::span<const canonical::SlotEdit>{&invalid,1}));
+        invalid=valid;invalid.payload=base->bindings[0].parameters;
+        QVERIFY(!canonical::draft(*base,std::span<const canonical::SlotEdit>{&invalid,1}));
+    }
     void canonicalDraftRetainsOriginalSlots() {
         const auto base=canonical_fixture();
         QVERIFY(base);
