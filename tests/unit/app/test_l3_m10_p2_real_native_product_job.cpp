@@ -1,5 +1,6 @@
 #include "internal/offline_resource_ledger.hpp"
 #include "internal/offline_batch_executor.hpp"
+#include "internal/offline_resource_decision.hpp"
 #include "internal/offline_worker_priority.hpp"
 #include "internal/offline_envelope_math.hpp"
 #include "internal/offline_batch_admission.hpp"
@@ -88,6 +89,38 @@ static_assert(std::is_same_v<
 class P2RealNativeProductTest final:public QObject {
     Q_OBJECT
 private slots:
+    void offlineResourceDecisionUsesExistingLedger() {
+        using namespace rgsml::app::offline;
+        using L=ResourceLedger;
+        using namespace std::chrono_literals;
+        L ledger;LaneGovernor governor;LanePolicy policy;
+        const auto t=L::Clock::time_point{}+1s;
+        LaneInputs in{ProcessingProfile::high_performance,std::nullopt,99,8,true,false};
+        QVERIFY(ledger.begin(1));
+        QVERIFY(ledger.sample({t,{100,100},{10,10},true},t));
+        auto retained=ledger.reserve({50,70},t);
+        QVERIFY(retained);
+        QVERIFY(ledger.materialize(*retained,t));
+        const auto sample=[&](int seconds){
+            const auto now=t+seconds*1s;
+            if(seconds) (void)ledger.sample({now,{100,100},{10,10},true},now);
+            in.cpu=CpuObservation{now,16,10000};
+            return observe_resource_decision(governor,policy,ledger,{10,10},in,now);
+        };
+        for(int i=0;i<10;++i)QCOMPARE(sample(i).lanes,0U);
+        QCOMPARE(sample(10).lanes,1U);
+        for(int i=11;i<20;++i)QCOMPARE(sample(i).lanes,1U);
+        QCOMPARE(sample(20).lanes,2U);
+        QCOMPARE(sample(21).lanes,2U);
+        const auto now=t+22s;
+        QVERIFY(ledger.sample({now,{100,80},{10,10},true},now));
+        in.cpu=CpuObservation{now,16,10000};
+        const auto denied=observe_resource_decision(governor,policy,ledger,{10,10},in,now);
+        QCOMPARE(denied.lanes,0U);
+        QVERIFY(denied.limit==LaneLimit::memory);
+        QVERIFY(ledger.retire(*retained));
+        QVERIFY(ledger.release_destroyed(*retained));
+    }
     void offlineBatchReceiptReconcilesCompletedWork() {
         using namespace rgsml::app::offline;
         OfflineBatchExecutor executor;
