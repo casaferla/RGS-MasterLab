@@ -339,7 +339,7 @@ template<class ResolveDomainEntry,class ResolveCombinedEntry>
     }
     if(!combined.complete)return out;
     return run_bound_native_family_batch(generation,combined.legal,true,bank,revision,rate,
-        env,amount,requested,independent_fixed_safety_scope_current,cancellation);
+        env,amount,requested,independent_fixed_safety_scope_current,cancellation,quality);
 }
 // The Product supplies owner-issued allocation and applicability
 // authority, not numerical ranking callbacks. Both domain and combined

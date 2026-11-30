@@ -2,6 +2,7 @@
 #include "l3_m09_native_family_exact_content.hpp"
 #include "l3_m09_pre_render_proxy.hpp"
 #include "l3_m09_native_family_inventory.hpp"
+#include "l3_native_family_quality_audit.hpp"
 
 namespace rgsml::app::l3_automatch::m09_frozen {
 struct NativeComponentCoverage final {
@@ -468,7 +469,7 @@ select_bound_native_family_batch(const ExactBytes& generation,
     const m10_frozen::PreservedNativeSearchEnvironment& env,
     const m08_frozen::AmountConfig& amount,const std::array<bool,4>& requested,
     bool independent_fixed_safety_scope_current,
-    const std::atomic<bool>* cancellation=nullptr)
+    const std::atomic<bool>* cancellation=nullptr,NativeFamilyQualityAudit* quality=nullptr)
 {
     NativeProductSearchResult result;
     if(cancellation&&cancellation->load(std::memory_order_acquire)) {
@@ -483,6 +484,15 @@ select_bound_native_family_batch(const ExactBytes& generation,
     const auto batch=select_bound_native_family_batch(generation,candidates,
         exact_complete_legal_combined_stream_attested,env.product_recovery_v2);
     if(!batch)return result;
+    if(quality){
+        quality->shortlist_observed=true;
+        for(const auto& recipe:batch->recipes){
+            quality->shortlisted.observe(recipe.family);
+            if(recipe.ordinal<batch->selected.combined_consumer.ledger.size()&&
+               !batch->selected.combined_consumer.ledger[recipe.ordinal].selected_but_unavailable)
+                quality->shortlisted_available.observe(recipe.family);
+        }
+    }
     return run_exact_selected_native_family_search(batch->selected,batch->recipes,bank,
         revision,rate,env,amount,requested,independent_fixed_safety_scope_current,cancellation);
 }
