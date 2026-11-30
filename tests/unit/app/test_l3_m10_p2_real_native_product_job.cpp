@@ -79,6 +79,18 @@ static_assert(std::is_same_v<
 class P2RealNativeProductTest final:public QObject {
     Q_OBJECT
 private slots:
+    void analyzerPairQualificationEnvelopeIsBounded() {
+        using namespace rgsml::app::offline;
+        constexpr std::uint64_t frames=44100ULL*200;
+        const auto envelope=analysis_pair_qualification_envelope(frames,2);
+        QVERIFY(envelope);
+        QCOMPARE(envelope->ram,4ULL*frames*2*sizeof(double)+256ULL*1024*1024);
+        QCOMPARE(envelope->commit,envelope->ram);
+        QVERIFY(!analysis_pair_qualification_envelope(0,2));
+        QVERIFY(!analysis_pair_qualification_envelope(frames,3));
+        QVERIFY(!analysis_pair_qualification_envelope(
+            std::numeric_limits<std::uint64_t>::max(),2));
+    }
     void offlineIndependentPairActuallyOverlapsAndJoins() {
         using namespace rgsml::app::offline;
         using namespace std::chrono_literals;
