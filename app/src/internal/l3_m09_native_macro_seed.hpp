@@ -10,6 +10,17 @@
 #include <vector>
 
 namespace rgsml::app::l3_automatch::m09_frozen {
+enum class NativeMacroStage : std::uint8_t {
+    not_observed,invalid_mode,not_corrective,missing_protection,
+    invalid_population,missing_target,reduction_refused,missing_rms,
+    threshold_refused,payload_refused,ready
+};
+struct NativeMacroAudit final {
+    NativeMacroStage stage{NativeMacroStage::not_observed};
+    MacroSeedReason reduction_reason{MacroSeedReason::missing_exact_evidence};
+    ThresholdSeedReason threshold_reason{ThresholdSeedReason::missing_exact_native_rms};
+    std::uint32_t coherent_groups{};
+};
 struct NativeCompressorSeed final {
     dsp::CompressorParameters payload;
     double required_movement{};
@@ -52,15 +63,21 @@ fixed_native_rms_for_macro(const m11_frozen::NativeFixedPopulation& fixed,
 derive_native_macro_seed(
     const m11_frozen::NativeFixedPopulation& fixed,
     const m08_frozen::AmountConfig& amount,const std::array<bool,4>& requested,
-    MacroMode mode,bool stereo_input)
+    MacroMode mode,bool stereo_input,NativeMacroAudit* audit=nullptr)
 {
+    const auto stage=[&](NativeMacroStage value){if(audit)audit->stage=value;};
+    if(audit)*audit={};
+    stage(NativeMacroStage::invalid_mode);
     if(mode==MacroMode::none||(!stereo_input&&mode==MacroMode::stereo_mean)||
        (mode!=MacroMode::linked_max&&mode!=MacroMode::stereo_mean))return {};
     constexpr auto domain=static_cast<std::size_t>(m07_frozen::Domain::dynamics);
     const auto targets=m11_frozen::assess_native_fixed_targets(fixed,amount,requested);
+    stage(NativeMacroStage::not_corrective);
     if(!targets.valid_current||!targets.corrective[domain])return {};
     const auto protection=m11_frozen::bind_native_fixed_to_candidate(fixed,fixed.measured_fixed,amount);
+    stage(NativeMacroStage::missing_protection);
     if(!protection)return {};
+    stage(NativeMacroStage::invalid_population);
     constexpr std::array<std::string_view,6> ids{
         "rgsml.reference-match.binding.dynamics.d01","rgsml.reference-match.binding.dynamics.d02",
         "rgsml.reference-match.binding.dynamics.d03","rgsml.reference-match.binding.dynamics.d04",
@@ -87,7 +104,7 @@ derive_native_macro_seed(
                 out.protected_from_action=guard.protected_by_m11_mask;
                 if(out.requested&&!out.protected_from_action) {
                     const auto desired=m08_frozen::desired_for_component(amount,domain,part.prepared,part.reference);
-                    if(!desired.value||!part.current_candidate_z)return {};
+                    if(!desired.value||!part.current_candidate_z){stage(NativeMacroStage::missing_target);return {};}
                     out.exact_current=guard.exact_current;
                     out.z_fixed=*part.current_candidate_z;
                     out.z_optimization=desired.value->constraint_adjusted_z.value_or(desired.value->desired_z);
@@ -102,11 +119,16 @@ derive_native_macro_seed(
         offset+=slot.configured.size();
     }
     const auto reduction=reduce_macro_p02(groups,true);
+    if(audit){audit->reduction_reason=reduction.reason;audit->coherent_groups=reduction.coherent_distinct_groups;}
+    stage(NativeMacroStage::reduction_refused);
     if(!reduction.required_movement||!d03)return {};
+    stage(NativeMacroStage::missing_rms);
     const auto rms=fixed_native_rms_for_macro(fixed,*d03);
     if(!rms)return {};
     constexpr double knee=6.0;
     const auto threshold=compressor_threshold_type7_p75(*rms,knee,true);
+    if(audit)audit->threshold_reason=threshold.reason;
+    stage(NativeMacroStage::threshold_refused);
     if(!threshold.threshold_dbfs)return {};
     const double movement=*reduction.required_movement;
     const double ratio=movement<=1.0/3.0?1.25:movement<=2.0/3.0?1.5:2.0;
@@ -114,7 +136,9 @@ derive_native_macro_seed(
     auto payload=dsp::CompressorParameters::create(dsp::CompressorDetectorMode::RMS,
         mode==MacroMode::linked_max?dsp::CompressorChannelLink::LINKED_MAX:
         dsp::CompressorChannelLink::LINKED_MEAN,bounded,ratio,knee,30.0,200.0,50.0,5.0,100.0,0.0);
+    stage(NativeMacroStage::payload_refused);
     if(!payload)return {};
+    stage(NativeMacroStage::ready);
     return NativeCompressorSeed{*payload.value(),movement,*threshold.threshold_dbfs,
                                 bounded!=*threshold.threshold_dbfs};
 }
