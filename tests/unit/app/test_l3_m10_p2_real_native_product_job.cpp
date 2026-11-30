@@ -89,6 +89,26 @@ static_assert(std::is_same_v<
 class P2RealNativeProductTest final:public QObject {
     Q_OBJECT
 private slots:
+    void offlineLaneGovernorRejectsRepeatedCpuSamples() {
+        using namespace rgsml::app::offline;
+        using namespace std::chrono_literals;
+        LaneGovernor governor;LanePolicy policy;
+        const auto t=CpuClock::time_point{}+1s;
+        LaneInputs in{ProcessingProfile::automatic,CpuObservation{t,16,10000},8,8,true,false};
+        for(int i=0;i<20;++i){
+            const auto at=t+i*100ms;
+            QCOMPARE(governor.observe(policy,in,at).lanes,0U);
+        }
+        in.cpu=CpuObservation{t+2s,16,10000};
+        QCOMPARE(governor.observe(policy,in,t+2s).lanes,0U);
+        for(int i=3;i<12;++i){
+            const auto at=t+i*1s;
+            in.cpu=CpuObservation{at,16,10000};
+            QCOMPARE(governor.observe(policy,in,at).lanes,0U);
+        }
+        in.cpu=CpuObservation{t+12s,16,10000};
+        QCOMPARE(governor.observe(policy,in,t+12s).lanes,1U);
+    }
     void offlineResourceDecisionUsesExistingLedger() {
         using namespace rgsml::app::offline;
         using L=ResourceLedger;
