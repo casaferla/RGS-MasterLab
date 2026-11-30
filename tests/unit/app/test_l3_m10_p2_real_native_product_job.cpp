@@ -137,6 +137,25 @@ namespace canonical=a::canonical;
 class P2RealNativeProductTest final:public QObject {
     Q_OBJECT
 private slots:
+    void canonicalP2DriveKeepsCeilingAndMargin() {
+        const auto base=canonical_fixture();
+        QVERIFY(base);
+        auto p2=dsp::StreamingTruePeakLimiterParameters::create(-1.0,4.0,2);
+        QVERIFY(p2);
+        canonical::SlotEdit edit{canonical::Slot::p2,base->bindings.back().instance_id,*p2.value(),false};
+        const auto ok=canonical::draft(*base,std::span<const canonical::SlotEdit>{&edit,1});
+        QVERIFY(ok&&ok->chain.instances().back().active());
+        const auto& newP2=std::get<dsp::StreamingTruePeakLimiterParameters>(ok->bindings.back().parameters);
+        QCOMPARE(newP2.drive_db(),4.0);
+        QCOMPARE(newP2.ceiling_db_tp(),-1.0);
+        QCOMPARE(newP2.margin_percent(),2);
+        p2=dsp::StreamingTruePeakLimiterParameters::create(-2.0,4.0,2);
+        QVERIFY(p2);edit.payload=*p2.value();
+        QVERIFY(!canonical::draft(*base,std::span<const canonical::SlotEdit>{&edit,1}));
+        p2=dsp::StreamingTruePeakLimiterParameters::create(-1.0,4.0,5);
+        QVERIFY(p2);edit.payload=*p2.value();
+        QVERIFY(!canonical::draft(*base,std::span<const canonical::SlotEdit>{&edit,1}));
+    }
     void canonicalDraftRejectsAmbiguousEdits() {
         const auto base=canonical_fixture();
         QVERIFY(base);
