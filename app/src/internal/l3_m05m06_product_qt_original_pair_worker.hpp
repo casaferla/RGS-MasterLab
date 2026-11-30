@@ -13,6 +13,7 @@
 #include "offline_resource_sample.hpp"
 #include <atomic>
 #include <memory>
+#include <limits>
 #include <utility>
 
 namespace rgsml::app::l3_automatch {
@@ -100,6 +101,7 @@ measure_product_qt_original_pair_native_worker(
     std::optional<Gold> gold_result;
 #if defined(_WIN32) && defined(_M_X64)
     if(qualification&&qualification->requested&&std::thread::hardware_concurrency()>=2&&
+       !exact_prepared_native_spec.serial_timing&&!exact_reference_native_spec.serial_timing&&
        captured.reference.full_frames>0) {
         const auto envelope=original_pair_qualification_envelope(
             static_cast<std::uint64_t>(captured.source.source_full_frames),
@@ -115,11 +117,11 @@ measure_product_qt_original_pair_native_worker(
                 qualification->dedicated=executor.worker_calls()==1;
                 prepared_result.emplace(std::move(pair.first));
                 gold_result.emplace(std::move(pair.second));
-                // Ledger scope is the joined qualification execution,
-                // not a persistent allocation authority. Retain the
-                // charge through both results until function exit.
-                // Destruction of this scope drops only logical accounting;
-                // actual result lifetime is unchanged from serial path.
+                // All concurrent analysis has joined. The local charge
+                // covers this isolated qualification region only; the
+                // retained facts below remain part of the serial session.
+                // A full production ledger must account for their lifetime.
+
             }
         }
     }
