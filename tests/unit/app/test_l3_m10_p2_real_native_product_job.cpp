@@ -91,6 +91,25 @@ static_assert(std::is_same_v<
 class P2RealNativeProductTest final:public QObject {
     Q_OBJECT
 private slots:
+    void nativeFamilyQualityReportsIncompleteBinding() {
+        namespace m09=a::m09_frozen;
+        m09::NativeDomainSelection selected;
+        m09::AbstractFamilyChoice family;family.macro=m09::MacroMode::linked_max;
+        selected.ledger[1].push_back({family,m09::NativeDomainDisposition::unresolved,{},"missing-fixture"});
+        a::NativeFamilyQualityAudit audit;
+        m09::audit_native_domain_selection(selected,audit);
+        QVERIFY(audit.domain_observed&&!audit.domain_ready);
+        QCOMPARE(audit.domains[1].examined.roles[2],1U);
+        QCOMPARE(audit.domains[1].unresolved.roles[2],1U);
+        QCOMPARE(audit.domains[1].retained.roles[2],0U);
+        QVERIFY(std::string_view(audit.domains[1].first_exclusion[2].data())=="missing-fixture");
+        m09::NativeCombinedStream combined;
+        combined.ledger.push_back({family,m09::NativeDomainDisposition::not_applicable,{},"not-applicable"});
+        m09::audit_native_combined_stream(combined,audit);
+        QVERIFY(audit.combined_observed&&!audit.combined_complete);
+        QCOMPARE(audit.combined.not_applicable.roles[2],1U);
+        QVERIFY(!audit.shortlist_observed);
+    }
     void nativeFamilyQualityExclusionsAreBounded() {
         a::FamilyStageAudit stage;
         a::m09_frozen::AbstractFamilyChoice family;
