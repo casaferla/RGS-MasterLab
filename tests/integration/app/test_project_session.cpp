@@ -67,6 +67,7 @@
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QTimer>
 #include "master_output_rate_state.hpp"
 #include <rgsml/project/master_output_rate_preference.hpp>
 #include <QUrl>
@@ -729,6 +730,22 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
     // Qualification only: normal Product policy stays sequential.
     replayOperation.policy.qualify_independent_original_pair=fullTrackBenchmark;
     replayOperation.policy.qualify_independent_analyzers=fullTrackBenchmark;
+    auto transportAdmission=std::make_shared<app::offline::PlaybackAdmission>();
+    QTimer admissionHeartbeat;
+    admissionHeartbeat.setInterval(100);
+    const auto publishIdle=[&]{
+        transportAdmission->publish(app::offline::transport_idle_for_concurrency(
+            session.transport.playback_snapshot()));
+    };
+    if(fullTrackBenchmark){
+        publishIdle();
+        QVERIFY(transportAdmission->allows());
+        QObject::connect(&admissionHeartbeat,&QTimer::timeout,&admissionHeartbeat,publishIdle);
+        QObject::connect(&session.transport,&app::PlaybackTransportViewModel::playbackChanged,
+            &admissionHeartbeat,publishIdle);
+        admissionHeartbeat.start();
+        replayOperation.policy.playback_admission=transportAdmission;
+    }
     QVERIFY(action.begin(std::move(replayOperation),allocate));
     const auto auditionPrepared=session.selector.prepared_realization_snapshot();
     const auto auditionProcessed=session.selector.processed_realization_snapshot();
@@ -766,6 +783,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         session.selector,session.gold,*captured));
     const int searchTimeoutMs=fullTrackBenchmark?45*60*1000:180000;
     QTRY_VERIFY_WITH_TIMEOUT((action.poll(),!action.busy()),searchTimeoutMs);
+    admissionHeartbeat.stop();
     const auto* completed=action.result();
     if(fullTrackBenchmark&&completed) {
         const auto& r=completed->result;
