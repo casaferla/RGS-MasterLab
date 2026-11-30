@@ -83,6 +83,23 @@ static_assert(std::is_same_v<
 class P2RealNativeProductTest final:public QObject {
     Q_OBJECT
 private slots:
+    void offlineCpuSamplerRejectsDiscontinuity() {
+        using namespace rgsml::app::offline;
+        using namespace std::chrono_literals;
+        CpuSampler sampler;
+        const auto t=CpuClock::time_point{}+1s;
+        QVERIFY(!sampler.observe(CpuCounters{t,100,200,100,8}));
+        QVERIFY(!sampler.observe(CpuCounters{t+50ms,110,220,110,8}));
+        const auto good=sampler.observe(CpuCounters{t+100ms,150,275,125,8});
+        QVERIFY(good);
+        QCOMPARE(good->idle_basis_points,5000U);
+        QVERIFY(!sampler.observe(std::nullopt));
+        QVERIFY(!sampler.observe(CpuCounters{t+200ms,200,350,150,8}));
+        QVERIFY(!sampler.observe(CpuCounters{t+300ms,1,2,1,8}));
+        QVERIFY(sampler.observe(CpuCounters{t+400ms,51,77,26,8}));
+        sampler.reset();
+        QVERIFY(!sampler.observe(CpuCounters{t+500ms,101,152,51,8}));
+    }
     void offlineCpuIntervalsFailClosed() {
         using namespace rgsml::app::offline;
         using namespace std::chrono_literals;
