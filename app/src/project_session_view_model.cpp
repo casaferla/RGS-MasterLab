@@ -2841,6 +2841,13 @@ bool ProjectSessionViewModel::private_m21_processed_scope_current(
     return owner->chain_revision()==masteringChainState_->chain().revision();
 }
 
+QString ProjectSessionViewModel::private_current_linked_pcm_sha256(
+    const std::shared_ptr<const render::RenderResult>& owner) const
+{
+    if(QThread::currentThread()!=thread()||!previewController_)return {};
+    return previewController_->published_linked_pcm_sha256(owner);
+}
+
 ProjectSessionViewModel::M12CurrentMatchState ProjectSessionViewModel::private_m12_match_state() const
 {
     namespace m=l3_automatch::m12_frozen;
