@@ -454,12 +454,13 @@ template<class BuildTypedTrial,class ResolveOriginalTriple>
             std::vector<double> center;
             for(const auto& c:out.candidate_refinements[*out.winning_refinement_index].numerical.coordinates)
                 center.push_back(c.normalized_u);
+            std::vector<std::vector<double>> directions;
             for(double sign:std::array<double,2>{-1.0,1.0}) {
-                if(cancelled()||invalid())break;
                 auto u=center;
                 u[j]+=sign*0.03125;
-                if(u[j]>=0.0&&u[j]<=1.0)probe(index,u,true);
+                if(u[j]>=0.0&&u[j]<=1.0)directions.push_back(std::move(u));
             }
+            probe_fixed_proposals(index,directions,true);
         }
     }
     // Quality First: do not spend the entire search on tiny contractions
@@ -632,10 +633,12 @@ template<class BuildTypedTrial,class ResolveOriginalTriple>
                         std::vector<double> center;
                         for(const auto& coordinate:topology_best[i]->coordinates)
                             center.push_back(coordinate.normalized_u);
+                        std::vector<std::vector<double>> directions;
                         for(double sign:{-1.0,1.0}) {
                             auto u=center;u[j]+=sign*step;
-                            if(u[j]>=0.0&&u[j]<=1.0)probe(i,u,true);
+                            if(u[j]>=0.0&&u[j]<=1.0)directions.push_back(std::move(u));
                         }
+                        probe_fixed_proposals(i,directions,true);
                         if(product_local_marginal_plateau(prior_j,topology_best[i]->winner.total_j))
                             ++consecutive_small;
                         else consecutive_small=0;
