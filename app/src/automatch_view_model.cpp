@@ -443,12 +443,13 @@ bool AutoMatchViewModel::start(double total,double tonal,double dynamics,double 
     }
     refresh_offline_playback();
     operation.value()->policy.playback_admission=offline_playback_;
-    // Ordinary Product remains serial. Explicit development opt-in
-    // allows physical qualification on a Windows artifact only.
+    // Ordinary Product remains serial. The separate physical-test
+    // launcher opts this process into idle-only two-lane qualification.
 #if defined(_WIN32) && defined(_M_X64)
     if(offline_transport_&&qEnvironmentVariableIntValue("RGSML_AM_PAR_IDLE_QUALIFICATION")==1) {
         operation.value()->policy.qualify_independent_original_pair=true;
         operation.value()->policy.qualify_independent_analyzers=true;
+        operation.value()->policy.qualify_independent_candidate_pairs=true;
     }
 #endif
     if(!action_.begin(std::move(*operation.value()),[] {return new_uuid();})) {
