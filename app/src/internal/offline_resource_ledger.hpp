@@ -52,6 +52,27 @@ public:
         }
         return true;
     }
+    // Capacity quotation and atomic batch reservation use the SAME ledger,
+    // including retained live/reserved/retiring entries and pressure state.
+    // The per-lane envelope is a caller estimate, not an OS allocation bound.
+    [[nodiscard]] std::uint32_t max_admissible_lanes(Envelope per_lane,
+        std::uint32_t cap,Clock::time_point now)const noexcept {
+        if(!cap||(!per_lane.ram&&!per_lane.commit)||!admissible(now))return 0;
+        const auto room=[](Bytes available,Bytes reserve,Bytes charged,Bytes per){
+            return per?(available-reserve-charged)/per:
+                (std::numeric_limits<Bytes>::max)();
+        };
+        // admissible() already proved subtraction is safe.
+        return static_cast<std::uint32_t>(std::min<Bytes>({cap,
+            room(sample_->available.ram,sample_->reserve.ram,total_.ram,per_lane.ram),
+            room(sample_->available.commit,sample_->reserve.commit,total_.commit,per_lane.commit)}));
+    }
+    [[nodiscard]] std::optional<Ticket> reserve_lanes(Envelope per_lane,
+        std::uint32_t lanes,Clock::time_point now) {
+        if(!lanes||max_admissible_lanes(per_lane,lanes,now)!=lanes)return {};
+        // Capacity proof above bounds both products by actual headroom.
+        return reserve({per_lane.ram*lanes,per_lane.commit*lanes},now);
+    }
     [[nodiscard]] std::optional<Ticket> reserve(Envelope need,Clock::time_point now) {
         if((!need.ram&&!need.commit)||!admissible(now)||!fits(need,*sample_)||
            next_==std::numeric_limits<std::uint64_t>::max())return {};
