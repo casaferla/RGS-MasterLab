@@ -55,7 +55,8 @@ private:
                 if(!ledger_->begin(1))return {};
                 worker_.emplace();
                 owner_=thread;
-            }catch(const std::bad_alloc&){ledger_.reset();return {};}
+            }catch(const std::bad_alloc&){worker_.reset();ledger_.reset();return {};}
+            catch(const std::system_error&){worker_.reset();ledger_.reset();return {};}
         }
         if(ledger_->outstanding()!=0||!ledger_->sample(sample,now))return {};
         try {

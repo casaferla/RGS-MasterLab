@@ -236,6 +236,32 @@ private slots:
         }catch(const std::runtime_error&){}
         QVERIFY(rightDone.load());
         QCOMPARE(executor.execute([]{return 19;}),19);
+        // Allocation failure from an already-started job must propagate,
+        // never be mistaken for failure to allocate the queue itself.
+        std::atomic<int> rightInvocations{0};
+        int leftInvocations=0;
+        bool propagated=false;
+        try {
+            (void)executor.execute_independent_pair([&]{
+                ++leftInvocations;return 3;
+            },[&]()->int{
+                ++rightInvocations;throw std::bad_alloc{};
+            });
+        }catch(const std::bad_alloc&){propagated=true;}
+        QVERIFY(propagated);
+        QCOMPARE(leftInvocations,1);
+        QCOMPARE(rightInvocations.load(),1);
+        int singleInvocations=0;
+        propagated=false;
+        try {
+            (void)executor.execute([&]()->int{
+                ++singleInvocations;throw std::bad_alloc{};
+            });
+        }catch(const std::bad_alloc&){propagated=true;}
+        QVERIFY(propagated);
+        QCOMPARE(singleInvocations,1);
+        QCOMPARE(executor.inline_calls(),0U);
+        QCOMPARE(executor.execute([]{return 23;}),23);
     }
     void originalPairQualificationEnvelopeIsBounded() {
         constexpr std::uint64_t frames=44100U*200U;
