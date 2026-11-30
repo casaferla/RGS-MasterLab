@@ -79,6 +79,27 @@ static_assert(std::is_same_v<
 class P2RealNativeProductTest final:public QObject {
     Q_OBJECT
 private slots:
+    void offlinePlaybackAdmissionFailsClosed() {
+        using namespace rgsml::app::offline;
+        using namespace std::chrono_literals;
+        PlaybackAdmission guard;
+        const auto t=PlaybackAdmission::Clock::time_point{}+10s;
+        QVERIFY(!guard.allows(t));
+        guard.publish(true,t);
+        QVERIFY(guard.allows(t));
+        QVERIFY(guard.allows(t+500ms));
+        QVERIFY(!guard.allows(t+501ms));
+        QVERIFY(!guard.allows(t-1ms));
+        guard.publish(false,t+100ms);
+        QVERIFY(!guard.allows(t+100ms));
+        QVERIFY(!guard.allows(t+101ms));
+        guard.publish(true,t+200ms);
+        QVERIFY(guard.allows(t+200ms));
+        const auto read=std::async(std::launch::async,[&]{return guard.allows(t+201ms);}).get();
+        QVERIFY(read);
+        guard.publish(false,t+202ms);
+        QVERIFY(!std::async(std::launch::async,[&]{return guard.allows(t+203ms);}).get());
+    }
     void qualificationAnalyzerRuntimeReusesWorkerAndRejectsPressure() {
         using namespace rgsml::app::offline;
         using namespace std::chrono_literals;
