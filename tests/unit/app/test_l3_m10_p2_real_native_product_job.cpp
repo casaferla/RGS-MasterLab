@@ -139,6 +139,34 @@ namespace canonical=a::canonical;
 class P2RealNativeProductTest final:public QObject {
     Q_OBJECT
 private slots:
+    void canonicalLegacyAuditDoesNotAuthorizeMovingGain() {
+        const auto base=canonical_fixture();QVERIFY(base);
+        namespace m09=a::m09_frozen;
+        m09::AbstractFamilyChoice family;
+        family.macro=m09::MacroMode::linked_max;family.micro=m09::MicroMode::balanced;
+        family.loudness=m09::LoudnessMode::gain;
+        const auto compressor=dsp::CompressorParameters::create(dsp::CompressorDetectorMode::RMS,
+            dsp::CompressorChannelLink::LINKED_MAX,-20.0,1.5,6.0,30.0,200.0,50.0,5.0,100.0,0.0);
+        const auto transient=dsp::TransientShaperParameters::create(1.0,-1.0);
+        const auto gain=dsp::GainParameters::create(2.0);
+        QVERIFY(compressor&&transient&&gain);
+        const std::vector<m09::NativeRoleSeed> roles{
+            {m09::IntentRole::macro_compressor,id("be000000-0000-4000-8000-000000000301"),
+                uuid("be000000-0000-4000-8000-000000000302"),*compressor.value()},
+            {m09::IntentRole::micro_transient,id("be000000-0000-4000-8000-000000000303"),
+                uuid("be000000-0000-4000-8000-000000000304"),*transient.value()},
+            {m09::IntentRole::loudness_gain,id("be000000-0000-4000-8000-000000000305"),
+                uuid("be000000-0000-4000-8000-000000000306"),*gain.value()}};
+        const auto graph=m09::assemble_native_artistic_role_graph(*base->registry,family,roles,1U);
+        QVERIFY(graph);
+        const auto audit=canonical::audit_legacy(graph->linked,graph->bindings);
+        QVERIFY(audit.observed&&audit.order_conflict&&audit.gain_without_adjacent_target);
+        QVERIFY(!audit.duplicate_eq);
+        QCOMPARE(audit.active_roles[0],std::size_t{1});
+        QCOMPARE(audit.active_roles[3],std::size_t{1});
+        QCOMPARE(audit.active_roles[4],std::size_t{1});
+        QVERIFY(!canonical::audit_legacy(base->chain,base->bindings).observed);
+    }
     void canonicalDraftCannotWrapRevision() {
         const auto base=canonical_fixture();QVERIFY(base);
         const auto nodes=base->chain.instances();
