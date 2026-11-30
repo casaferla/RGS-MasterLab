@@ -1,5 +1,6 @@
 #include "internal/offline_resource_ledger.hpp"
 #include "internal/offline_batch_executor.hpp"
+#include "internal/offline_worker_priority.hpp"
 #include "internal/offline_envelope_math.hpp"
 #include "internal/offline_batch_admission.hpp"
 #include "internal/offline_lane_governor.hpp"
@@ -87,6 +88,30 @@ static_assert(std::is_same_v<
 class P2RealNativeProductTest final:public QObject {
     Q_OBJECT
 private slots:
+    void offlineWorkerPriorityIsScoped() {
+        using namespace rgsml::app::offline;
+#if defined(_WIN32)
+        SerialWorker worker;
+        const auto receipt=worker.execute([]{
+            const auto before=GetThreadPriority(GetCurrentThread());
+            int inside=THREAD_PRIORITY_ERROR_RETURN;
+            bool changed=false;
+            {
+                ScopedWorkerPriority scope(ProcessingProfile::background);
+                changed=scope.active();
+                inside=GetThreadPriority(GetCurrentThread());
+            }
+            return std::array<int,4>{before,inside,GetThreadPriority(GetCurrentThread()),changed?1:0};
+        });
+        QVERIFY(receipt[0]!=THREAD_PRIORITY_ERROR_RETURN);
+        QCOMPARE(receipt[3],1);
+        QCOMPARE(receipt[1],THREAD_PRIORITY_BELOW_NORMAL);
+        QCOMPARE(receipt[2],receipt[0]);
+#else
+        ScopedWorkerPriority scope(ProcessingProfile::background);
+        QVERIFY(!scope.active());
+#endif
+    }
     void offlineEnvelopeArithmeticIsChecked() {
         using namespace rgsml::app::offline;
         using L=ResourceLedger;
