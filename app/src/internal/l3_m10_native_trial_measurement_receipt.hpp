@@ -4,6 +4,7 @@
 // and alive until retirement. No cache, scoring or attempt authority.
 #include "l3_m10_p2_full_native_evidence.hpp"
 #include "l3_m10_native_scope_key.hpp"
+#include "offline_serial_worker.hpp"
 #include <memory>
 namespace rgsml::app::l3_automatch::m10_frozen {
 class NativeTrialMeasurementReceipt final {
@@ -45,4 +46,53 @@ private:
     bool retain_{};
     std::optional<Result> measured_;
 };
+// First distinct-candidate qualification seam. No cache lookup, budget
+// claim, prefix mutation, scoring or publication runs on either lane.
+// The caller must reserve both attempts and resource lifetimes before
+// any future Product integration. Qualification fixtures only today.
+struct JoinedNativeTrialPair final {
+    std::unique_ptr<NativeTrialMeasurementReceipt> first,second;
+    std::int64_t overlap_us{};
+    bool dedicated{};
+};
+[[nodiscard]] inline std::optional<JoinedNativeTrialPair>
+measure_distinct_native_trial_pair_for_qualification(
+    offline::SerialWorker& executor,
+    const M10P2RealNativeProductJob& first,const M10P2RealNativeProductJob& second,
+    ProductNativeOnePassSpec first_spec,ProductNativeOnePassSpec second_spec,
+    const std::atomic<bool>* cancellation=nullptr)
+{
+    if(&first==&second||first.ticket_identity().empty()||second.ticket_identity().empty()||
+       first.ticket_identity()==second.ticket_identity()||
+       !first.same_fixed_baseline_as(second)||
+       first.execution_registry_snapshot()!=second.execution_registry_snapshot()||
+       first.fixed_only()||second.fixed_only()||
+       first_spec.qualify_independent_analyzers||second_spec.qualify_independent_analyzers||
+       first_spec.serial_timing||second_spec.serial_timing||
+       (cancellation&&cancellation->load(std::memory_order_acquire)))return {};
+    const auto first_graph=first.exact_execution_graph_content();
+    const auto second_graph=second.exact_execution_graph_content();
+    const auto first_scope=exact_native_analysis_scope_content(first_spec);
+    const auto second_scope=exact_native_analysis_scope_content(second_spec);
+    if(!first_graph||!second_graph||*first_graph==*second_graph||
+       !first_scope||!second_scope||*first_scope!=*second_scope||
+       first_spec.retain_native_spectral_energy!=second_spec.retain_native_spectral_energy)return {};
+    using Clock=std::chrono::steady_clock;
+    Clock::time_point a0,a1,b0,b1;
+    const auto prior=executor.worker_calls();
+    auto measured=executor.execute_independent_pair([&]{
+        a0=Clock::now();
+        auto r=NativeTrialMeasurementReceipt::execute(first,std::move(first_spec),nullptr,cancellation);
+        a1=Clock::now();return r;
+    },[&]{
+        b0=Clock::now();
+        auto r=NativeTrialMeasurementReceipt::execute(second,std::move(second_spec),nullptr,cancellation);
+        b1=Clock::now();return r;
+    });
+    if(!measured.first||!measured.second)return {};
+    const auto overlap=std::min(a1,b1)-std::max(a0,b0);
+    return JoinedNativeTrialPair{std::move(measured.first),std::move(measured.second),
+        std::max<std::int64_t>(0,std::chrono::duration_cast<std::chrono::microseconds>(overlap).count()),
+        executor.worker_calls()>prior};
+}
 } // namespace rgsml::app::l3_automatch::m10_frozen
