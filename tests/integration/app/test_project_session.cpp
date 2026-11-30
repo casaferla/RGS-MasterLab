@@ -854,6 +854,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             QVERIFY(perf.same_topology_candidate_pairs<=perf.candidate_pairs);
             QCOMPARE(perf.candidate_pair_attempts,2U*perf.candidate_pairs);
             QCOMPARE(analyzerPairs+perf.candidate_pair_attempts,perf.attempted);
+            QCOMPARE(perf.shared_companion_dispatches,analyzerPairs+perf.candidate_pairs);
             QCOMPARE(perf.candidate_pair_memory_samples,perf.candidate_pairs);
             QVERIFY(perf.candidate_pair_overlap_us>0);
             QVERIFY(perf.candidate_pair_peak_ws>0&&perf.candidate_pair_peak_pagefile>0);
@@ -866,6 +867,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             QCOMPARE(perf.candidate_pair_attempts,0U);
             QCOMPARE(perf.same_topology_candidate_pairs,0U);
             QCOMPARE(perf.fixed_center_candidate_pairs,0U);
+            QCOMPARE(perf.shared_companion_dispatches,0U);
         }
 #endif
         qInfo("Distinct candidate pairs=%u attempts=%u actual_overlaps=%u overlap_us=%lld memory_samples=%u peak_ws_bytes=%llu peak_pagefile_bytes=%llu",
@@ -875,6 +877,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             static_cast<unsigned long long>(perf.candidate_pair_peak_pagefile));
         qInfo("Distinct candidate pair classes: same_topology=%u fixed_center=%u",
             perf.same_topology_candidate_pairs,perf.fixed_center_candidate_pairs);
+        qInfo("Shared companion dispatches=%u",perf.shared_companion_dispatches);
         qInfo("Persistent analyzer worker calls=%u memory_samples=%u process_peak_ws_bytes=%llu process_peak_pagefile_bytes=%llu",
             analyzerPairs,memorySamples,static_cast<unsigned long long>(peakWs),
             static_cast<unsigned long long>(peakPagefile));
