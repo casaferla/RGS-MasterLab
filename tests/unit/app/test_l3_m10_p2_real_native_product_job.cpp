@@ -90,6 +90,47 @@ static_assert(std::is_same_v<
 class P2RealNativeProductTest final:public QObject {
     Q_OBJECT
 private slots:
+    void offlineAdmittedBatchRetainsLedgerUntilResultsDie() {
+        using namespace rgsml::app::offline;
+        using L=ResourceLedger;
+        using namespace std::chrono_literals;
+        const auto t=L::Clock::time_point{}+1s;
+        L ledger;LaneGovernor governor;LanePolicy policy;
+        QVERIFY(ledger.begin(1));
+        LaneInputs in{ProcessingProfile::high_performance,std::nullopt,0,4,true,false};
+        LaneDecision decision;
+        for(int i=0;i<=40;++i){
+            const auto now=t+i*1s;
+            QVERIFY(ledger.sample({now,{100,100},{10,10},true},now));
+            in.cpu=CpuObservation{now,16,10000};
+            decision=observe_resource_decision(governor,policy,ledger,{10,10},in,now);
+        }
+        QCOMPARE(decision.lanes,4U);
+        BatchAdmission grant(ledger);
+        QVERIFY(grant.reserve({10,10},decision.lanes,t+40s));
+        QVERIFY(grant.materialize(t+40s));
+        OfflineBatchExecutor executor;
+        PlaybackAdmission playback;playback.publish(false);
+        BatchControls controls;controls.require_idle=true;controls.playback=&playback;
+        std::vector<std::function<std::vector<int>()>> jobs;
+        for(std::uint32_t i=0;i<decision.lanes;++i)
+            jobs.emplace_back([i]{return std::vector<int>{static_cast<int>(i)};});
+        BatchReceipt receipt;
+        {
+            const auto results=executor.execute_with_controls(jobs,controls,&receipt);
+            QVERIFY(receipt.reconciled());
+            QCOMPARE(receipt.companion_completed,0U);
+            QCOMPARE(receipt.inline_completed,4U);
+            QCOMPARE(results.size(),std::size_t{4});
+            QCOMPARE(results[3].front(),3);
+            QVERIFY(grant.retire());
+            QCOMPARE(ledger.charged().ram,L::Bytes{40});
+            QVERIFY(!ledger.begin(2));
+        }
+        QVERIFY(grant.release_destroyed());
+        QCOMPARE(ledger.charged().ram,L::Bytes{0});
+        QVERIFY(ledger.begin(2));
+    }
     void offlineLaneDiagnosticReasonsAreStable() {
         using namespace rgsml::app::offline;
         QVERIFY(lane_limit_name(LaneLimit::memory)=="RAM/commit headroom");
