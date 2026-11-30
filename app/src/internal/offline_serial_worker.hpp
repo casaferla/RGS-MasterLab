@@ -5,6 +5,8 @@
 #include <future>
 #include <memory>
 #include <mutex>
+#include <new>
+#include <optional>
 #include <stdexcept>
 #include <system_error>
 #include <thread>
@@ -32,21 +34,13 @@ public:
         if(std::this_thread::get_id()!=owner_)throw std::logic_error("offline executor owner mismatch");
         const auto context=FloatingPointContext::capture();
         if(!context||!start()){++inline_calls_;return std::invoke(f);}
-        // Task creation failures occur before submission. Do not retry
-        // a callable after it has run or thrown on the worker.
-        auto task=std::make_shared<std::packaged_task<std::optional<R>()>>(
-            [&f,context]()->std::optional<R>{
-                ScopedFloatingPointContext guard(*context);
-                if(!guard.active())return {};
-                return std::optional<R>{std::in_place,std::invoke(f)};
-            });
-        auto result=task->get_future();
-        {
-            std::lock_guard lock(mutex_);
-            pending_=[task]{(*task)();};
-        }
-        ready_.notify_one();
-        auto value=result.get();
+        auto result=try_submit<R>([&f,context]()->std::optional<R>{
+            ScopedFloatingPointContext guard(*context);
+            if(!guard.active())return {};
+            return std::optional<R>{std::in_place,std::invoke(f)};
+        });
+        if(!result){++inline_calls_;return std::invoke(f);}
+        auto value=result->get();
         if(!value){++inline_calls_;return std::invoke(f);}
         ++worker_calls_;
         return std::move(*value);
@@ -67,22 +61,19 @@ public:
             ++inline_calls_;auto l=std::invoke(left);
             return {std::move(l),std::invoke(right)};
         }
-        auto task=std::make_shared<std::packaged_task<std::optional<R>()>>(
-            [&right,context]()->std::optional<R>{
-                ScopedFloatingPointContext guard(*context);
-                if(!guard.active())return {};
-                return std::optional<R>{std::in_place,std::invoke(right)};
-            });
-        auto result=task->get_future();
-        {
-            std::lock_guard lock(mutex_);
-            pending_=[task]{(*task)();};
+        auto result=try_submit<R>([&right,context]()->std::optional<R>{
+            ScopedFloatingPointContext guard(*context);
+            if(!guard.active())return {};
+            return std::optional<R>{std::in_place,std::invoke(right)};
+        });
+        if(!result){
+            ++inline_calls_;auto l=std::invoke(left);
+            return {std::move(l),std::invoke(right)};
         }
-        ready_.notify_one();
         std::optional<L> l;
         try {l.emplace(std::invoke(left));}
-        catch(...){result.wait();throw;}
-        auto r=result.get();
+        catch(...){result->wait();throw;}
+        auto r=result->get();
         if(!r){++inline_calls_;return {std::move(*l),std::invoke(right)};}
         ++worker_calls_;
         return {std::move(*l),std::move(*r)};
@@ -90,11 +81,30 @@ public:
     [[nodiscard]] std::uint32_t worker_calls()const noexcept{return worker_calls_;}
     [[nodiscard]] std::uint32_t inline_calls()const noexcept{return inline_calls_;}
 private:
+    // Only the allocation/queue preparation boundary may fall back.
+    // Once pending_ is published, ownership of the invocation belongs
+    // to the worker. Exceptions from get() must never trigger a retry.
+    template<class R,class F>
+    [[nodiscard]] std::optional<std::future<std::optional<R>>> try_submit(F&& f) {
+        try {
+            auto task=std::make_shared<std::packaged_task<std::optional<R>()>>(
+                std::forward<F>(f));
+            auto result=task->get_future();
+            std::function<void()> pending=[task]{(*task)();};
+            {
+                std::lock_guard lock(mutex_);
+                pending_=std::move(pending); // noexcept move; no allocation after publication
+            }
+            ready_.notify_one();
+            return std::optional<std::future<std::optional<R>>>{std::move(result)};
+        }catch(const std::bad_alloc&){return {};}
+    }
     [[nodiscard]] bool start() {
         if(thread_.joinable())return true;
         if(start_failed_)return false;
         try {thread_=std::thread([this]{loop();});return true;}
         catch(const std::system_error&){start_failed_=true;return false;}
+        catch(const std::bad_alloc&){start_failed_=true;return false;}
     }
     void loop() {
         for(;;) {
