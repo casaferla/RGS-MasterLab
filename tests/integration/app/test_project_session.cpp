@@ -13,6 +13,7 @@
 #include "internal/l3_native_qt_search_handoff.hpp"
 #include "internal/l3_native_qt_product_action.hpp"
 #include "internal/l3_native_quality_names.hpp"
+#include "internal/l3_native_binding_residual_audit.hpp"
 #include "internal/m18_product_project_save_binding.hpp"
 #include "internal/m18_product_controller_binding.hpp"
 #include "internal/m18_product_upstream_binding.hpp"
@@ -984,6 +985,21 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                     const auto loss=reportLoss("winner",winner.native_prediction->native_population);
                     QVERIFY(loss.valid_measured());
                     QVERIFY(std::abs(*loss.j_target-winner.target_j)<1e-9);
+                    const auto baseline=a::native_binding_residuals(*r.fixed,r.fixed->measured_fixed,
+                        policy.amount,r.search.fixed_gate.targets.corrective);
+                    const auto residual=a::native_binding_residuals(*r.fixed,winner.native_prediction->native_population,
+                        policy.amount,r.search.fixed_gate.targets.corrective);
+                    QVERIFY(baseline&&residual);
+                    for(std::size_t i=0;i<residual->size();++i){
+                        const auto& f=(*baseline)[i];const auto& c=(*residual)[i];
+                        const auto name=a::m07_frozen::kBindings[i].binding_id;
+                        qInfo("Quality binding %s configured=%zu eligible=%zu protected=%zu unsupported=%zu",
+                            std::string(name).c_str(),c.configured,c.eligible,c.protected_components,c.unsupported);
+                        if(f.mean_loss&&c.mean_loss)
+                            qInfo("Quality binding %s Fixed_loss=%.12g winner_loss=%.12g residual_mass=%.12g",
+                                std::string(name).c_str(),*f.mean_loss,*c.mean_loss,c.residual_mass);
+                    }
+
                     if(winner.native_prediction->independent_full_m16_linear_peak)
                         qInfo("Winning full-resource M16 linear peak=%.17g",
                             *winner.native_prediction->independent_full_m16_linear_peak);
