@@ -54,6 +54,8 @@ struct JoinedNativeTrialPair final {
     std::unique_ptr<NativeTrialMeasurementReceipt> first,second;
     std::int64_t overlap_us{};
     bool dedicated{};
+    NativeOnePassTiming first_timing,second_timing;
+    std::int64_t first_elapsed_us{},second_elapsed_us{};
 };
 [[nodiscard]] inline std::optional<JoinedNativeTrialPair>
 measure_distinct_native_trial_pair_for_qualification(
@@ -79,6 +81,9 @@ measure_distinct_native_trial_pair_for_qualification(
        first_spec.retain_native_spectral_energy!=second_spec.retain_native_spectral_energy)return {};
     using Clock=std::chrono::steady_clock;
     Clock::time_point a0,a1,b0,b1;
+    NativeOnePassTiming first_timing,second_timing;
+    first_spec.serial_timing=&first_timing;
+    second_spec.serial_timing=&second_timing;
     const auto prior=executor.worker_calls();
     auto measured=executor.execute_independent_pair([&]{
         a0=Clock::now();
@@ -89,10 +94,13 @@ measure_distinct_native_trial_pair_for_qualification(
         auto r=NativeTrialMeasurementReceipt::execute(second,std::move(second_spec),nullptr,cancellation);
         b1=Clock::now();return r;
     });
-    if(!measured.first||!measured.second)return {};
+    // After dispatch do not permit a retry as if no work occurred.
+    if(!measured.first||!measured.second)throw std::logic_error("L3_M10_MISSING_JOINED_RECEIPT");
     const auto overlap=std::min(a1,b1)-std::max(a0,b0);
     return JoinedNativeTrialPair{std::move(measured.first),std::move(measured.second),
         std::max<std::int64_t>(0,std::chrono::duration_cast<std::chrono::microseconds>(overlap).count()),
-        executor.worker_calls()>prior};
+        executor.worker_calls()>prior,std::move(first_timing),std::move(second_timing),
+        std::chrono::duration_cast<std::chrono::microseconds>(a1-a0).count(),
+        std::chrono::duration_cast<std::chrono::microseconds>(b1-b0).count()};
 }
 } // namespace rgsml::app::l3_automatch::m10_frozen
