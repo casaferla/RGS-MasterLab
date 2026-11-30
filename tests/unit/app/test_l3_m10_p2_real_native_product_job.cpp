@@ -156,9 +156,9 @@ private slots:
         QCOMPARE(valid[0],11);
         QCOMPARE(valid[1],22);
         std::vector<std::function<int()>> oversized(9,[]{return 0;});
-        QVERIFY_EXCEPTION_THROWN(executor.execute(oversized),std::invalid_argument);
+        QVERIFY_THROWS_EXCEPTION(std::invalid_argument, (void)executor.execute(oversized));
         oversized.clear();
-        QVERIFY_EXCEPTION_THROWN(executor.execute(oversized),std::invalid_argument);
+        QVERIFY_THROWS_EXCEPTION(std::invalid_argument, (void)executor.execute(oversized));
     }
     void offlineLedgerMultiLaneCapacityUsesLiveCharges() {
         using L=rgsml::app::offline::ResourceLedger;
