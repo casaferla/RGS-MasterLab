@@ -519,8 +519,10 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
     const auto replayMode=qEnvironmentVariable("RGSML_AM_PAR_REPLAY_MODE",QStringLiteral("parallel"));
     const bool rateQualification=!fullTrackBenchmark&&qEnvironmentVariableIntValue("RGSML_AM_PAR_RATE_QUALIFICATION")==1;
     const bool concurrentReplay=(fullTrackBenchmark||rateQualification)&&replayMode==QStringLiteral("parallel");
+    const bool blockedReplay=rateQualification&&replayMode==QStringLiteral("blocked");
+    const bool requestConcurrent=concurrentReplay||blockedReplay;
     if(rateQualification){
-        QVERIFY2(replayMode==QStringLiteral("serial")||replayMode==QStringLiteral("parallel"),"Invalid rate qualification mode");
+        QVERIFY2(replayMode==QStringLiteral("serial")||replayMode==QStringLiteral("parallel")||blockedReplay,"Invalid rate qualification mode");
         qInfo("AM-PAR rate fixture mode=%s Fs=%u",qPrintable(replayMode),static_cast<unsigned>(nativeRateHz));
     }
     if(fullTrackBenchmark) {
@@ -740,19 +742,19 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
     next=1U;
     auto replayOperation=*operation.value();
     // Qualification only: normal Product policy stays sequential.
-    replayOperation.policy.qualify_independent_original_pair=concurrentReplay;
-    replayOperation.policy.qualify_independent_analyzers=concurrentReplay;
-    replayOperation.policy.qualify_independent_candidate_pairs=concurrentReplay;
+    replayOperation.policy.qualify_independent_original_pair=requestConcurrent;
+    replayOperation.policy.qualify_independent_analyzers=requestConcurrent;
+    replayOperation.policy.qualify_independent_candidate_pairs=requestConcurrent;
     auto transportAdmission=std::make_shared<app::offline::PlaybackAdmission>();
     QTimer admissionHeartbeat;
     admissionHeartbeat.setInterval(100);
     const auto publishIdle=[&]{
-        transportAdmission->publish(app::offline::transport_idle_for_concurrency(
+        transportAdmission->publish(!blockedReplay&&app::offline::transport_idle_for_concurrency(
             session.transport.playback_snapshot()));
     };
     if(fullTrackBenchmark||rateQualification){
         publishIdle();
-        QVERIFY(transportAdmission->allows());
+        QCOMPARE(transportAdmission->allows(),!blockedReplay);
         QObject::connect(&admissionHeartbeat,&QTimer::timeout,&admissionHeartbeat,publishIdle);
         QObject::connect(&session.transport,&app::PlaybackTransportViewModel::playbackChanged,
             &admissionHeartbeat,publishIdle);
@@ -1112,7 +1114,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
     QVERIFY(freshInput);
     const auto verificationStart=std::chrono::steady_clock::now();
     QVERIFY(action.begin_verification(m13::MandatoryHardPredicate::unavailable,true));
-    QTRY_VERIFY_WITH_TIMEOUT((action.poll(),!action.busy()),fullTrackBenchmark?15*60*1000:180000);
+    QTRY_VERIFY_WITH_TIMEOUT((action.poll(),!action.busy()),(fullTrackBenchmark||rateQualification)?15*60*1000:180000);
     qInfo("Qt M13 independent verification elapsed=%lld ms",
         static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(
             std::chrono::steady_clock::now()-verificationStart).count()));
