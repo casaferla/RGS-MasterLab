@@ -2242,7 +2242,10 @@ void P2RealNativeProductTest::nativeMicroSeedUsesFixedEventTargetsAndRealC00Payl
     QCOMPARE(sustain->sustain_amount_db(),-3.0);
     QCOMPARE(balanced->attack_amount_db(),1.5);
     QCOMPARE(balanced->sustain_amount_db(),-1.5);
-    QVERIFY(!m09::derive_native_micro_seed(fixed,amount,requested,false).limited_db);
+    const auto noEvent=m09::derive_native_micro_seed(fixed,amount,requested,false);
+    QVERIFY(!noEvent.limited_db);
+    QVERIFY(noEvent.reason==m09::MicroReason::missing_exact_fixed_or_event_evidence);
+    QVERIFY(a::native_micro_reason_name(noEvent.reason)=="missing-fixed-or-event-evidence");
     QVERIFY(!m09::native_micro_variant_payload(micro,m09::MicroMode::none));
 }
 void P2RealNativeProductTest::nativeLoudnessSeedUsesFixedIntegratedAndIndependentTp() {
