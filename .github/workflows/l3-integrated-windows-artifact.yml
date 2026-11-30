@@ -8,7 +8,7 @@ permissions:
 jobs:
   product:
     runs-on: windows-2022
-    timeout-minutes: 75
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
         with:
@@ -217,6 +217,26 @@ jobs:
             if (!(Select-String -Path $p2SlotReport -Pattern ('PASS\s+:.*::'+$testName) -Quiet)) { throw "L3_P2_PROJECT_ROW_MISSING=$testName" }
           }
           Copy-Item -LiteralPath $p2SlotReport -Destination $bench.FullName
+      - name: Qualify six native sample rates and blocked transport fallback
+        shell: pwsh
+        run: |
+          $stage=Join-Path $env:GITHUB_WORKSPACE 'build-l3-package/stage/L3-INTEGRATED-NONFQ'
+          $bench=Join-Path $stage 'benchmark'
+          $env:PATH="$bench;$stage/bin;$env:PATH"
+          $env:RGSML_PLAYBACK_FIR_ROOT=Join-Path $stage 'bin/resources/fir'
+          $script=Join-Path $env:GITHUB_WORKSPACE 'tools/qualification/run_l3_am_parallel_six_rates.ps1'
+          $tokens=$null; $errors=$null
+          $null=[System.Management.Automation.Language.Parser]::ParseFile($script,[ref]$tokens,[ref]$errors)
+          if ($errors.Count -ne 0) { throw ($errors | Out-String) }
+          $dir=Join-Path $env:RUNNER_TEMP 'am-par-rates'
+          $summary=Join-Path $env:RUNNER_TEMP 'am-par-rates-summary.txt'
+          & $script -TestExe (Join-Path $bench 'rgsml_project_session_tests.exe') -ReportDirectory $dir | Tee-Object -FilePath $summary
+          Get-Content -LiteralPath $summary >> $env:GITHUB_STEP_SUMMARY
+          foreach ($rate in @(44100,48000,88200,96000,176400,192000)) {
+            if (!(Select-String -LiteralPath $summary -Pattern "AM-PAR rate PASS Fs=$rate " -Quiet)) { throw "AM_PAR_RATE_MISSING=$rate" }
+          }
+          if (!(Select-String -LiteralPath $summary -Pattern 'AM-PAR blocked fallback PASS Fs=48000' -Quiet)) { throw 'AM_PAR_FALLBACK_MISSING' }
+          Copy-Item -LiteralPath $summary -Destination $bench
       - name: Publish exact standalone artifact
         uses: actions/upload-artifact@v4
         with:
@@ -237,6 +257,8 @@ jobs:
             ${{ runner.temp }}/l3-p2-slot-project-roundtrip.txt
             ${{ runner.temp }}/l3-transfer-unit-tests.txt
             ${{ runner.temp }}/l3-am-par-unit-tests.txt
+            ${{ runner.temp }}/am-par-rates-summary.txt
+            ${{ runner.temp }}/am-par-rates/*.txt
             ${{ runner.temp }}/l3-unit-*.txt
             ${{ runner.temp }}/l3-unit-*.log
           if-no-files-found: warn
