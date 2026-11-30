@@ -1,5 +1,6 @@
 #include "internal/offline_resource_ledger.hpp"
 #include "internal/offline_batch_executor.hpp"
+#include "internal/offline_lane_policy.hpp"
 #include "internal/offline_cpu_sampler.hpp"
 #include "internal/offline_processing_profile.hpp"
 #include "internal/l3_m10_p2_real_native_product_job.hpp"
@@ -83,6 +84,36 @@ static_assert(std::is_same_v<
 class P2RealNativeProductTest final:public QObject {
     Q_OBJECT
 private slots:
+    void offlineLanePolicyRespectsHardCaps() {
+        using namespace rgsml::app::offline;
+        using namespace std::chrono_literals;
+        using P=ProcessingProfile;
+        const auto t=CpuClock::time_point{}+1s;
+        LanePolicy policy;
+        LaneInputs in{P::automatic,CpuObservation{t,16,10000},8,8,true,false};
+        auto d=decide_lanes(policy,in,t);
+        QCOMPARE(d.lanes,8U);
+        QVERIFY(d.requested==P::automatic&&d.effective==P::high_performance);
+        in.memory_lanes=3;d=decide_lanes(policy,in,t);
+        QCOMPARE(d.lanes,3U);QVERIFY(d.effective==P::balanced);
+        in.memory_lanes=2;d=decide_lanes(policy,in,t);
+        QCOMPARE(d.lanes,2U);QVERIFY(d.effective==P::background);
+        in.request=P::high_performance;d=decide_lanes(policy,in,t);
+        QCOMPARE(d.lanes,2U);QVERIFY(d.requested==P::high_performance&&d.limit==LaneLimit::memory);
+        in.memory_lanes=8;in.request=P::background;
+        QCOMPARE(decide_lanes(policy,in,t).lanes,2U);
+        in.request=P::balanced;
+        QCOMPARE(decide_lanes(policy,in,t).lanes,4U);
+        in.request=P::high_performance;in.cpu=CpuObservation{t,8,2500};
+        QCOMPARE(decide_lanes(policy,in,t).lanes,1U);
+        in.playback_idle=false;d=decide_lanes(policy,in,t);
+        QCOMPARE(d.lanes,0U);QVERIFY(d.limit==LaneLimit::playback);
+        in.cancelled=true;QVERIFY(decide_lanes(policy,in,t).limit==LaneLimit::cancelled);
+        in.cancelled=false;in.playback_idle=true;in.cpu.reset();
+        QVERIFY(decide_lanes(policy,in,t).limit==LaneLimit::missing_cpu);
+        in.cpu=CpuObservation{t,8,10001};
+        QCOMPARE(decide_lanes(policy,in,t).lanes,0U);
+    }
     void offlineCpuSamplerRejectsDiscontinuity() {
         using namespace rgsml::app::offline;
         using namespace std::chrono_literals;
