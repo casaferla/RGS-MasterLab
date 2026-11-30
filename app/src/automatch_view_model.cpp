@@ -275,6 +275,13 @@ QString AutoMatchViewModel::review_metrics_text()const {
         text+=QStringLiteral("\nRecovery v2 · feasibility-first search");
     else if(action_.result()&&action_.result()->result.performance.recovery_admitted)
         text+=QStringLiteral("\nRecovered admissible seed · bounded search");
+#if defined(_WIN32) && defined(_M_X64)
+    if(action_.result()&&qEnvironmentVariableIntValue("RGSML_AM_PAR_IDLE_QUALIFICATION")==1) {
+        const auto& perf=action_.result()->result.performance;
+        text+=QStringLiteral("\nAM-PAR test: %1 paired trials / %2 total")
+            .arg(perf.candidate_pair_attempts).arg(perf.attempted);
+    }
+#endif
     return text;
 }
 QString AutoMatchViewModel::failure_diagnostics_text()const {
