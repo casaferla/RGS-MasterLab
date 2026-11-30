@@ -769,10 +769,14 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
     if(fullTrackBenchmark&&completed) {
         const auto& r=completed->result;
         const auto& perf=r.performance;
-        qInfo("Original source pair dedicated worker: %d",completed->original_pair_dedicated?1:0);
+        qInfo("Original source pair dedicated worker: %d overlap_us=%lld",
+            completed->original_pair_dedicated?1:0,
+            static_cast<long long>(completed->original_pair_overlap_us));
 #if defined(_WIN32) && defined(_M_X64)
         QVERIFY2(completed->original_pair_dedicated,
             "Original pair qualification did not execute the dedicated source worker");
+        QVERIFY2(completed->original_pair_overlap_us>0,
+            "Original native analysis intervals did not overlap");
 #endif
         qInfo("Music replay outcome: phase=%d worker=%d status=%d fixed=%d; original=%lld fixed=%lld seed=%lld search=%lld ms; attempted=%u admitted=%u failed=%u cached=%u P2=%u recovery=%u/%u",
             static_cast<int>(action.phase()),static_cast<int>(r.phase),
