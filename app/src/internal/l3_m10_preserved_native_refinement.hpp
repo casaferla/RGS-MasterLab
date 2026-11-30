@@ -297,28 +297,18 @@ template<class BuildTypedTrial,class ResolveOriginalTriple>
     // Record evaluated proposals even on rejection: avoid repeated native
     // work at identical coordinates (failed results are not score caches).
     std::vector<std::vector<std::vector<double>>> proposals(ordinals.size());
-    const auto probe=[&](std::size_t index,const std::vector<double>& u,bool recovery) {
-        if(cancelled()||out.total_attempted>=local_limit||
-           out.reason==RefinementBatchReason::invalid_evaluation)return;
-        auto& seen=proposals[index];
-        if(std::find(seen.begin(),seen.end(),u)!=seen.end())return;
-        seen.push_back(u);
+    // Physical attempts retire in solver order, including a second
+    // already-dispatched attempt when the first reveals invalid evidence.
+    const auto retire_probe=[&](std::size_t index,const std::vector<double>& u,
+        bool recovery,Evaluation event) {
         const auto ordinal=ordinals[index];
         const auto& inventory=inventories[index];
-        auto ticket=m10_exact_native_trial_ticket(ordinal,inventory,u);
-        auto trial=std::invoke(build_trial,ordinal,inventory,u);
-        if(!ticket||!trial)return;
-        auto event=evaluate_preserved_native_cached(env,trial->graph,std::move(*ticket),
-            std::move(trial->key),std::move(trial->constraints),
-            trial->exact_current_typed_graph_preflight_passed,true,
-            [&](const M10P2FullNativeEvidence& measured){
-                return std::invoke(resolve_original,ordinal,measured);
-            },cancellation);
         if(event.kind==EvaluationKind::attempted_complete||
            event.kind==EvaluationKind::attempted_failure) {
             ++out.total_attempted;
             if(recovery&&env.performance)++env.performance->recovery_attempted;
         }
+        if(out.reason==RefinementBatchReason::invalid_evaluation)return;
         if(event.kind!=EvaluationKind::attempted_complete&&
            event.kind!=EvaluationKind::completed_cache_hit)return;
         if(!event.measured||!event.measured->native_prediction||!valid_key(*event.measured)) {
@@ -340,6 +330,61 @@ template<class BuildTypedTrial,class ResolveOriginalTriple>
         out.candidate_refinements.push_back({index,ordinal,std::move(admitted)});
         out.winning_refinement_index=out.candidate_refinements.size()-1;
         out.reason=RefinementBatchReason::complete;
+    };
+    const auto probe=[&](std::size_t index,const std::vector<double>& u,bool recovery) {
+        if(cancelled()||out.total_attempted>=local_limit||
+           out.reason==RefinementBatchReason::invalid_evaluation)return;
+        auto& seen=proposals[index];
+        if(std::find(seen.begin(),seen.end(),u)!=seen.end())return;
+        seen.push_back(u);
+        const auto ordinal=ordinals[index];
+        const auto& inventory=inventories[index];
+        auto ticket=m10_exact_native_trial_ticket(ordinal,inventory,u);
+        auto trial=std::invoke(build_trial,ordinal,inventory,u);
+        if(!ticket||!trial)return;
+        auto event=evaluate_preserved_native_cached(env,trial->graph,std::move(*ticket),
+            std::move(trial->key),std::move(trial->constraints),
+            trial->exact_current_typed_graph_preflight_passed,true,
+            [&](const M10P2FullNativeEvidence& measured){
+                return std::invoke(resolve_original,ordinal,measured);
+            },cancellation);
+        retire_probe(index,u,recovery,std::move(event));
+    };
+    // Only the fixed, mandatory alternative pass may invoke this seam.
+    // No first-feasible speculation or adaptive-center speculation.
+    const auto probe_independent_pair=[&](std::size_t i,const std::vector<double>& a,
+        std::size_t j,const std::vector<double>& b) {
+        if(!env.candidate_pair_runtime||i==j||cancelled()||
+           out.reason==RefinementBatchReason::invalid_evaluation||
+           out.total_attempted>=local_limit||local_limit-out.total_attempted<2)return false;
+        const auto unseen=[&](std::size_t k,const std::vector<double>& u){
+            const auto& seen=proposals[k];
+            return std::find(seen.begin(),seen.end(),u)==seen.end();
+        };
+        if(!unseen(i,a)||!unseen(j,b))return false;
+        auto ta=m10_exact_native_trial_ticket(ordinals[i],inventories[i],a);
+        auto tb=m10_exact_native_trial_ticket(ordinals[j],inventories[j],b);
+        auto left=std::invoke(build_trial,ordinals[i],inventories[i],a);
+        auto right=std::invoke(build_trial,ordinals[j],inventories[j],b);
+        if(!ta||!tb||!left||!right)return false;
+        auto pa=prepare_preserved_native_evaluation(env,left->graph,std::move(*ta),
+            std::move(left->key),std::move(left->constraints),
+            left->exact_current_typed_graph_preflight_passed,cancellation);
+        auto pb=prepare_preserved_native_evaluation(env,right->graph,std::move(*tb),
+            std::move(right->key),std::move(right->constraints),
+            right->exact_current_typed_graph_preflight_passed,cancellation);
+        if(!pa||!pb)return false;
+        auto pair=evaluate_preserved_native_pair_for_qualification(env,left->graph,*pa,
+            right->graph,*pb,local_limit-out.total_attempted,
+            [&](std::size_t lane,const M10P2FullNativeEvidence& measured){
+                return std::invoke(resolve_original,ordinals[lane==0?i:j],measured);
+            },cancellation);
+        if(!pair)return false;
+        proposals[i].push_back(a);
+        proposals[j].push_back(b);
+        retire_probe(i,a,true,std::move((*pair)[0]));
+        retire_probe(j,b,true,std::move((*pair)[1]));
+        return true;
     };
     const auto invalid=[&](){return out.reason==RefinementBatchReason::invalid_evaluation;};
     const auto values=[&](std::size_t i){
@@ -425,9 +470,17 @@ template<class BuildTypedTrial,class ResolveOriginalTriple>
             // Two deterministic passes at useful strengths. Preserve the
             // current feasible candidate even if every alternative fails.
             for(double fraction:std::array<double,2>{0.25,0.75}) {
-                for(const auto i:alternatives) {
+                for(std::size_t k=0;k<alternatives.size();) {
                     if(cancelled()||invalid()||out.total_attempted>=local_limit)break;
-                    if(const auto u=at_fraction(i,fraction))probe(i,*u,true);
+                    const auto i=alternatives[k];
+                    const auto u=at_fraction(i,fraction);
+                    if(u&&env.candidate_pair_runtime&&k+1<alternatives.size()){
+                        const auto j=alternatives[k+1];
+                        const auto v=at_fraction(j,fraction);
+                        if(v&&probe_independent_pair(i,*u,j,*v)){k+=2;continue;}
+                    }
+                    if(u)probe(i,*u,true);
+                    ++k;
                 }
                 if(cancelled()||invalid()||out.total_attempted>=local_limit)break;
             }
