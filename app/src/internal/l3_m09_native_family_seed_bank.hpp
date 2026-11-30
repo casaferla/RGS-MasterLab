@@ -57,6 +57,9 @@ struct NativeFamilySeedBank final {
         dsp::ParametricEqParameters exact_side_payload;
     };
     std::array<std::optional<PostSideStereo>,3> post_side_stereo{};
+    std::array<NativeMacroAudit,2> macro_audit{};
+    MicroReason micro_reason{MicroReason::missing_exact_fixed_or_event_evidence};
+    bool micro_observed{};
     bool standalone_preterminal_observation_required{};
     ExactBytes standalone_preterminal_graph{};
 };
@@ -177,10 +180,11 @@ native_family_role_payload(const NativeFamilySeedBank& bank,
     if(fixed.measured_fixed_spectral_energy&&
        fixed.measured_fixed_spectral_energy->sample_rate==static_cast<std::uint32_t>(rate.value()))
         bank.spectral=derive_native_dynamic_prefixes(fixed,amount,requested,dynamic_band_ids,channels);
-    bank.macro[0]=derive_native_macro_seed(fixed,amount,requested,MacroMode::linked_max,channels==2U);
+    bank.macro[0]=derive_native_macro_seed(fixed,amount,requested,MacroMode::linked_max,channels==2U,&bank.macro_audit[0]);
     if(channels==2U)
-        bank.macro[1]=derive_native_macro_seed(fixed,amount,requested,MacroMode::stereo_mean,true);
+        bank.macro[1]=derive_native_macro_seed(fixed,amount,requested,MacroMode::stereo_mean,true,&bank.macro_audit[1]);
     const auto micro=derive_native_micro_seed(fixed,amount,requested,exact_event_context);
+    bank.micro_reason=micro.reason;bank.micro_observed=true;
     for(std::size_t i=0;i<bank.micro.size();++i)
         bank.micro[i]=native_micro_variant_payload(micro,static_cast<MicroMode>(i+1U));
     if(channels==2U) {
