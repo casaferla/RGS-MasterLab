@@ -79,6 +79,45 @@ static_assert(std::is_same_v<
 class P2RealNativeProductTest final:public QObject {
     Q_OBJECT
 private slots:
+    void offlineSerialWorkerPreservesContextAndOrder() {
+        using namespace rgsml::app::offline;
+        const auto saved=FloatingPointContext::capture();
+        QVERIFY(saved);
+        ScopedFloatingPointContext restore(*saved);
+        QVERIFY(restore.active());
+        SerialWorker executor;
+        const auto owner=std::this_thread::get_id();
+        QVERIFY(std::fesetround(FE_DOWNWARD)==0);
+        const auto downward=executor.execute([]{
+            return std::pair{std::this_thread::get_id(),std::fegetround()};
+        });
+        QCOMPARE(downward.second,FE_DOWNWARD);
+        QVERIFY(downward.first!=owner);
+        QVERIFY(std::fesetround(FE_UPWARD)==0);
+        const auto upward=executor.execute([]{
+            return std::pair{std::this_thread::get_id(),std::fegetround()};
+        });
+        QVERIFY(upward.first==downward.first);
+        QCOMPARE(upward.second,FE_UPWARD);
+        QCOMPARE(std::fegetround(),FE_UPWARD);
+        QCOMPARE(executor.worker_calls(),2U);
+        QCOMPARE(executor.inline_calls(),0U);
+        int invocations=0;
+        try {
+            (void)executor.execute([&]()->int{
+                ++invocations;throw std::runtime_error("worker test");
+            });
+            QFAIL("worker exception was lost");
+        }catch(const std::runtime_error&){}
+        QCOMPARE(invocations,1);
+        QCOMPARE(executor.execute([]{return 19;}),19);
+        QVERIFY(executor.execute([&]{
+            try{(void)executor.execute([]{return 0;});}
+            catch(const std::logic_error&){return true;}
+            return false;
+        }));
+        QCOMPARE(std::fegetround(),FE_UPWARD);
+    }
     void serialPrefixResourceBoundsAndLifetime() {
         namespace mem=rgsml::app::l3_automatch::m10_p2_memory;
         using L=rgsml::app::offline::ResourceLedger;
