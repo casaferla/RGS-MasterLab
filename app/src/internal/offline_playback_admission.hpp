@@ -3,10 +3,15 @@
 // A missing, active, invalid or stale transport observation forbids
 // NEW concurrent work; already running jobs must join normally.
 // Not an audio underrun detector, not cancellation, not DSP authority.
+#include <rgsml/core/audio_playback_service.hpp>
 #include <atomic>
 #include <chrono>
 #include <cstdint>
 namespace rgsml::app::offline {
+[[nodiscard]] inline bool transport_idle_for_concurrency(const core::Result<core::PlaybackSnapshot>& snapshot) noexcept {
+    return snapshot&&(snapshot.value()->state==core::PlaybackState::STOPPED||
+        snapshot.value()->state==core::PlaybackState::NO_SOURCE);
+}
 class PlaybackAdmission final {
 public:
     using Clock=std::chrono::steady_clock;
