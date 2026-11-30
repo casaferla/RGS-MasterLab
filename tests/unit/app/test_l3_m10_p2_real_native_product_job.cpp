@@ -149,7 +149,7 @@ private slots:
         cost.domain_loss[0]=7.0;cost.domain_loss[1]=2.0;
         mask[0]=false;
         audit.observe(mask,0,true,cost);
-        audit.observe(mask,5,false,cost);
+        audit.observe(mask,5,false,cost,3,std::size_t{5});
         audit.observe(std::nullopt,2,false,std::nullopt);
         QCOMPARE(audit.all.observations,4U);
         QCOMPARE(audit.all.measured,2U);
@@ -157,6 +157,10 @@ private slots:
         QCOMPARE(audit.with_role[2].observations,3U);
         QCOMPARE(audit.with_role[2].measured,2U);
         QCOMPARE(audit.with_role[2].reasons[5],1U);
+        QCOMPARE(audit.with_role[2].refusal_stages[3],1U);
+        QCOMPARE(audit.with_role[2].authoritative_reasons[5],1U);
+        QCOMPARE(audit.with_role[0].refusal_stages[3],0U);
+        QCOMPARE(audit.unknown_graph.refusal_stages[0],1U);
         QVERIFY(audit.with_role[2].best_domain_loss[0]==4.0);
         QVERIFY(audit.with_role[2].best_domain_loss[1]==2.0);
         QVERIFY(audit.with_role[0].best_domain_loss[1]==6.0);
