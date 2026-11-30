@@ -139,6 +139,28 @@ namespace canonical=a::canonical;
 class P2RealNativeProductTest final:public QObject {
     Q_OBJECT
 private slots:
+    void canonicalCoordinatesExcludeP2Ceiling() {
+        const auto base=canonical_fixture();QVERIFY(base);
+        const auto p2=dsp::StreamingTruePeakLimiterParameters::create(-1.0,2.0,2);QVERIFY(p2);
+        const canonical::SlotEdit edit{canonical::Slot::p2,base->bindings.back().instance_id,*p2.value(),false};
+        const auto center=canonical::draft(*base,std::span<const canonical::SlotEdit>{&edit,1});QVERIFY(center);
+        using F=a::m09_frozen::NativeField;using T=a::m10_frozen::Transform;
+        const a::m09_frozen::NativeP2CoordinatePolicy policy{
+            {T::additive_or_linear,-12.0,0.0,-1.0,1.0},
+            {T::additive_or_linear,-6.0,6.0,0.0,1.0}};
+        canonical::CoordinateRequest req{canonical::Slot::p2,edit.instance,F::p2_ceiling_db_tp,{},{},policy};
+        QVERIFY(!canonical::bind_coordinate(*center,req,48000));
+        req.field=F::p2_drive_db;req.p2_policy.reset();
+        QVERIFY(!canonical::bind_coordinate(*center,req,48000));
+        req.p2_policy=policy;
+        const auto inv=canonical::coordinate_inventory(*base,*center,std::span<const canonical::CoordinateRequest>{&req,1},48000);
+        QVERIFY(inv);
+        const std::array<double,1> u{1.0};
+        const auto result=canonical::decode_coordinates(*base,*center,*inv,u);
+        QVERIFY(result);
+        const auto& next=std::get<dsp::StreamingTruePeakLimiterParameters>(result->bindings.back().parameters);
+        QCOMPARE(next.drive_db(),6.0);QCOMPARE(next.ceiling_db_tp(),-1.0);QCOMPARE(next.margin_percent(),2);
+    }
     void canonicalCoordinatesRejectStaleAndDuplicateRequests() {
         const auto base=canonical_fixture();QVERIFY(base);
         const auto gain=dsp::GainParameters::create(3.0);QVERIFY(gain);
