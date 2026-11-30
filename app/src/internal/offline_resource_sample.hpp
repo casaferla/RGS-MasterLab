@@ -35,6 +35,19 @@ struct MemoryHeadroom final {
     return ResourceLedger::Sample{at,{m.available_ram,m.available_commit},
         {std::max(gib,ram15),std::max(gib,m.commit_limit/10)},audio_healthy};
 }
+// Conservatively reserve retained optional PCM cache envelope in
+// addition to the live OS headroom. It may double-charge resident PCM:
+// the unobserved part of its estimated envelope is not known exactly.
+// This is an inter-ledger safety margin, not global allocation accounting.
+[[nodiscard]] inline std::optional<ResourceLedger::Sample> with_retained_envelope(
+    ResourceLedger::Sample sample,ResourceLedger::Envelope retained) noexcept {
+    using B=ResourceLedger::Bytes;
+    if(retained.ram>(std::numeric_limits<B>::max)()-sample.reserve.ram||
+       retained.commit>(std::numeric_limits<B>::max)()-sample.reserve.commit)return {};
+    sample.reserve.ram+=retained.ram;
+    sample.reserve.commit+=retained.commit;
+    return sample;
+}
 [[nodiscard]] inline std::optional<ResourceLedger::Sample> current_resource_sample(
     bool audio_healthy) noexcept {
     const auto at=ResourceLedger::Clock::now();
