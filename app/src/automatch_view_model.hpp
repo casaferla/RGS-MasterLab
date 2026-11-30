@@ -6,9 +6,11 @@
 #include <QString>
 #include <QTimer>
 #include <QElapsedTimer>
+#include <QPointer>
 #include <QVariant>
 
 namespace rgsml::app {
+class PlaybackTransportViewModel;
 class AutoMatchViewModel final : public QObject {
     Q_OBJECT
     Q_PROPERTY(bool canStart READ can_start NOTIFY changed)
@@ -38,6 +40,7 @@ public:
         AuditionSourceSelector& selector,const GoldSelectionViewModel& gold,
         QObject* parent=nullptr);
     ~AutoMatchViewModel() override;
+    void bind_offline_transport(PlaybackTransportViewModel& transport);
     [[nodiscard]] bool transfer_busy()const;
     [[nodiscard]] bool transfer_ready()const;
     [[nodiscard]] bool can_begin_transfer()const;
@@ -89,6 +92,10 @@ private:
     AuditionSourceSelector& selector_;
     const GoldSelectionViewModel& gold_;
     Action action_;
+    QPointer<PlaybackTransportViewModel> offline_transport_;
+    std::shared_ptr<offline::PlaybackAdmission> offline_playback_=
+        std::make_shared<offline::PlaybackAdmission>();
+    void refresh_offline_playback();
     using TransferResult=core::Result<l3_automatch::ManualMatchTransferAudition>;
     std::shared_ptr<std::atomic<bool>> transfer_cancel_;
     std::future<TransferResult> transfer_worker_;
