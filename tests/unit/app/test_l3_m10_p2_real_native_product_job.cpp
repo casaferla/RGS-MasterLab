@@ -79,6 +79,43 @@ static_assert(std::is_same_v<
 class P2RealNativeProductTest final:public QObject {
     Q_OBJECT
 private slots:
+    void offlineIndependentPairActuallyOverlapsAndJoins() {
+        using namespace rgsml::app::offline;
+        using namespace std::chrono_literals;
+        SerialWorker executor;
+        std::promise<void> rightStarted;
+        auto started=rightStarted.get_future();
+        const auto owner=std::this_thread::get_id();
+        const auto result=executor.execute_independent_pair([&]{
+            return started.wait_for(2s)==std::future_status::ready;
+        },[&]{
+            rightStarted.set_value();
+            return std::this_thread::get_id();
+        });
+        QVERIFY(result.first);
+        QVERIFY(result.second!=owner);
+        QCOMPARE(executor.worker_calls(),1U);
+        std::atomic<bool> rightDone{false};
+        try {
+            (void)executor.execute_independent_pair([]()->int{
+                throw std::runtime_error("left test");
+            },[&]{rightDone.store(true);return 7;});
+            QFAIL("left exception lost");
+        }catch(const std::runtime_error&){}
+        QVERIFY(rightDone.load());
+        QCOMPARE(executor.execute([]{return 19;}),19);
+    }
+    void originalPairQualificationEnvelopeIsBounded() {
+        constexpr std::uint64_t frames=44100U*200U;
+        const auto envelope=a::original_pair_qualification_envelope(frames,2,frames,2);
+        QVERIFY(envelope);
+        QCOMPARE(envelope->ram,4U*(frames*2U*sizeof(double)*2U)+256ULL*1024ULL*1024ULL);
+        QCOMPARE(envelope->ram,envelope->commit);
+        QVERIFY(!a::original_pair_qualification_envelope(0,2,frames,2));
+        QVERIFY(!a::original_pair_qualification_envelope(frames,3,frames,2));
+        QVERIFY(!a::original_pair_qualification_envelope(
+            std::numeric_limits<std::uint64_t>::max(),2,frames,2));
+    }
     void offlineSerialWorkerPreservesContextAndOrder() {
         using namespace rgsml::app::offline;
         const auto saved=FloatingPointContext::capture();
