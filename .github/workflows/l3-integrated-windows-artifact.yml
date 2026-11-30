@@ -328,6 +328,8 @@ jobs:
           @("## Real music A/B replay", "Commit: $env:GITHUB_SHA", "Executable SHA256: $exeHash", "Runner: $env:COMPUTERNAME", "CPU: $cpu", "Logical processors: $env:NUMBER_OF_PROCESSORS", "Amounts: 80 / 90 / 85 / 95 / 90", "Prepared 44.1 kHz / Reference 48 kHz", "Order: serial then parallel; fresh processes") >> $env:GITHUB_STEP_SUMMARY
           foreach ($mode in @('serial','parallel')) {
             $env:RGSML_AM_PAR_REPLAY_MODE=$mode
+            # Separate order-only diagnostic, once after parallel search.
+            $env:RGSML_L3_DYNAMICS_ORDER_AB=if ($mode -eq 'parallel') { '1' } else { '0' }
             $report=Join-Path $env:RUNNER_TEMP "replay-$mode.txt"
             & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -o "$report,txt"
             $code=$LASTEXITCODE
@@ -342,6 +344,15 @@ jobs:
           & ./tools/qualification/compare_l3_am_parallel_replays.ps1 -SerialReport $serial -ParallelReport $parallel |
             Tee-Object -FilePath $comparison
           Get-Content -LiteralPath $comparison >> $env:GITHUB_STEP_SUMMARY
+          $orderReport=Join-Path $env:RUNNER_TEMP 'replay-dynamics-order-ab.txt'
+          $orderLines=@(Select-String -LiteralPath $parallel -Pattern 'Dynamics order AB ' | ForEach-Object {$_.Line})
+          if ($orderLines.Count -eq 0 -or !($orderLines -match 'Dynamics order AB completed:')) { throw 'DYNAMICS_ORDER_AB_REPORT_MISSING' }
+          foreach ($arm in @('TS-COMP','COMP-TS')) {
+            if (@($orderLines -match "Dynamics order AB arm=$arm profile=\d+ threshold=").Count -ne 4) { throw "DYNAMICS_ORDER_AB_INCOMPLETE=$arm" }
+          }
+          $orderLines | Set-Content -LiteralPath $orderReport
+          '## Dynamics order A/B (diagnostic only)' >> $env:GITHUB_STEP_SUMMARY
+          $orderLines | Where-Object {$_ -match 'Dynamics order AB summary'} | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
           Copy-Item -LiteralPath $parallel -Destination (Join-Path $env:RUNNER_TEMP 'replay-result.txt')
       - name: Retain diagnostic reports only
         if: always()
@@ -354,6 +365,7 @@ jobs:
             ${{ runner.temp }}/replay-serial.txt
             ${{ runner.temp }}/replay-parallel.txt
             ${{ runner.temp }}/replay-comparison.txt
+            ${{ runner.temp }}/replay-dynamics-order-ab.txt
           if-no-files-found: warn
           retention-days: 14
       - name: Remove local WAV copies
