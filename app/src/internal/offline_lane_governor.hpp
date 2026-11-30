@@ -13,13 +13,17 @@ public:
         auto decision=decide_lanes(policy,inputs,now);
         const auto proposed=decision.lanes;
         const bool gap=!last_||now<=*last_||now-*last_>cpu_max_interval;
-        if(gap){
+        const bool fresh_interval=inputs.cpu&&fresh_cpu_observation(*inputs.cpu,now)&&
+            (!last_cpu_||inputs.cpu->at>*last_cpu_);
+        const bool cpu_gap=inputs.cpu&&last_cpu_&&inputs.cpu->at-*last_cpu_>cpu_max_interval;
+        if(fresh_interval)last_cpu_=inputs.cpu->at;
+        if(gap||cpu_gap){
             lanes_=0;healthy_since_.reset();target_=0;
         }
         last_=now;
         if(proposed<=lanes_){
             lanes_=proposed;healthy_since_.reset();target_=0;
-        }else{
+        }else if(fresh_interval){
             // A decreased recovery target restarts the healthy interval.
             if(!healthy_since_||proposed<target_){
                 healthy_since_=now;target_=proposed;
@@ -29,12 +33,13 @@ public:
                 target_=proposed;
             }
         }
+        if(lanes_<proposed)decision.limit=LaneLimit::recovery;
         decision.lanes=lanes_;
         return decision;
     }
-    void reset() noexcept {lanes_=target_=0;last_.reset();healthy_since_.reset();}
+    void reset() noexcept {lanes_=target_=0;last_.reset();last_cpu_.reset();healthy_since_.reset();}
 private:
     std::uint32_t lanes_{},target_{};
-    std::optional<Clock::time_point> last_,healthy_since_;
+    std::optional<Clock::time_point> last_,last_cpu_,healthy_since_;
 };
 } // namespace rgsml::app::offline
