@@ -12,6 +12,7 @@
 #include "internal/l3_m13_current_search_worker.hpp"
 #include "internal/l3_native_qt_search_handoff.hpp"
 #include "internal/l3_native_qt_product_action.hpp"
+#include "internal/l3_native_quality_names.hpp"
 #include "internal/m18_product_project_save_binding.hpp"
 #include "internal/m18_product_controller_binding.hpp"
 #include "internal/m18_product_upstream_binding.hpp"
@@ -818,6 +819,25 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
     if(fullTrackBenchmark&&completed) {
         const auto& r=completed->result;
         const auto& perf=r.performance;
+        const auto& seedAudit=r.seed_quality;
+        qInfo("Quality seed bank: observed=%d event_context=%d exact_stereo_insertion=%d manual_p2=%d p2_factory=%d",
+            seedAudit.observed?1:0,seedAudit.exact_event_context?1:0,seedAudit.exact_fixed_stereo_insertion?1:0,
+            seedAudit.manual_p2?1:0,seedAudit.p2_factory?1:0);
+        if(seedAudit.observed){
+            for(std::size_t i=0;i<a::native_quality_roles.size();++i)
+                qInfo("Quality seed role %s alternatives=%zu",a::native_quality_roles[i].data(),seedAudit.alternatives[i]);
+            for(std::size_t i=0;i<seedAudit.macro.size();++i){
+                const auto& m=seedAudit.macro[i];
+                qInfo("Quality compressor mode=%zu stage=%s reduction=%s coherent_groups=%u threshold_reason=%d",
+                    i,a::native_macro_stage_name(m.stage).data(),a::native_macro_reduction_name(m.reduction_reason).data(),
+                    m.coherent_groups,static_cast<int>(m.threshold_reason));
+            }
+            qInfo("Quality transient observed=%d reason=%s",seedAudit.micro_observed?1:0,
+                a::native_micro_reason_name(seedAudit.micro_reason).data());
+            qInfo("Quality stereo insertion: standalone_required=%d standalone_observed=%d post_side_modes=%zu/%zu/%zu",
+                seedAudit.standalone_preterminal_required?1:0,seedAudit.standalone_preterminal_observed?1:0,
+                seedAudit.post_side_modes[0],seedAudit.post_side_modes[1],seedAudit.post_side_modes[2]);
+        }
         qInfo("Original source pair dedicated worker: %d overlap_us=%lld",
             completed->original_pair_dedicated?1:0,
             static_cast<long long>(completed->original_pair_overlap_us));
