@@ -9,11 +9,35 @@
 #include "l3_m10_p2_product_qt_owner_capture.hpp"
 #include "l3_m05m06_product_reference_full_native_worker.hpp"
 #include "l3_m05m06_original_prepared_reference_pair.hpp"
+#include "offline_serial_worker.hpp"
+#include "offline_resource_sample.hpp"
 #include <atomic>
 #include <memory>
 #include <utility>
 
 namespace rgsml::app::l3_automatch {
+// Qualification only: reserve conservative envelopes before two native
+// original analyses. This is NOT a measured full allocation bound and
+// not authorization for user playback or production concurrency.
+[[nodiscard]] inline std::optional<offline::ResourceLedger::Envelope>
+original_pair_qualification_envelope(std::uint64_t prepared_frames,std::uint64_t prepared_channels,
+    std::uint64_t reference_frames,std::uint64_t reference_channels) noexcept {
+    using B=offline::ResourceLedger::Bytes;
+    constexpr B limit=std::numeric_limits<B>::max();
+    constexpr B scratch=256ULL*1024ULL*1024ULL;
+    const auto pcm=[](B frames,B channels)->std::optional<B>{
+        if(!frames||(channels!=1&&channels!=2)||
+           frames>std::numeric_limits<B>::max()/(channels*sizeof(double)))return {};
+        return frames*channels*sizeof(double);
+    };
+    const auto p=pcm(prepared_frames,prepared_channels),r=pcm(reference_frames,reference_channels);
+    if(!p||!r||*p>limit-*r||*p+*r>(limit-scratch)/4)return {};
+    const auto bytes=4*(*p+*r)+scratch;
+    return offline::ResourceLedger::Envelope{bytes,bytes};
+}
+struct OriginalPairQualification final {
+    bool requested{},dedicated{};
+};
 [[nodiscard]] inline core::Result<OriginalPreparedReferenceNativeFacts>
 measure_product_qt_original_pair_native_worker(
     const ProductQtP2NativeAdmission::Accepted& captured,
@@ -23,7 +47,8 @@ measure_product_qt_original_pair_native_worker(
     double exact_m05_phase6_density_floor,
     bool prepared_ebu_trailing_attested,
     bool reference_ebu_trailing_attested,
-    const std::atomic<bool>* cancellation=nullptr)
+    const std::atomic<bool>* cancellation=nullptr,
+    OriginalPairQualification* qualification=nullptr)
 {
     using R=core::Result<OriginalPreparedReferenceNativeFacts>;
     const auto fail=[](const char* reason){
@@ -57,20 +82,55 @@ measure_product_qt_original_pair_native_worker(
           static_cast<std::uint32_t>(captured.source.prepared->view().format().sample_rate().value()))||
        !bind_product_native_fft_metadata(exact_reference_native_spec,captured.reference.sample_rate_hz))
         return fail("L3_PRODUCT_NATIVE_PAIR_FFT_METADATA_INVALID");
-    auto prepared=observe_original_owned_full_source_once(
+    if(qualification)qualification->dedicated=false;
+    const auto observe_prepared=[&]{return observe_original_owned_full_source_once(
         captured.source.prepared->buffer(),
         native_product_original_identity(
             stamp,OriginalProductRole::prepared),
         std::move(exact_prepared_native_spec),
         exact_m07_common_tonal,exact_m05_phase6_density_floor,
-        prepared_ebu_trailing_attested,cancellation);
+        prepared_ebu_trailing_attested,cancellation);};
+    const auto observe_gold=[&]{return measure_current_gold_full_native_worker(
+        captured.reference,stamp,std::move(exact_reference_native_spec),
+        exact_m07_common_tonal,exact_m05_phase6_density_floor,
+        reference_ebu_trailing_attested,cancellation);};
+    using Prepared=decltype(observe_prepared());
+    using Gold=decltype(observe_gold());
+    std::optional<Prepared> prepared_result;
+    std::optional<Gold> gold_result;
+#if defined(_WIN32) && defined(_M_X64)
+    if(qualification&&qualification->requested&&std::thread::hardware_concurrency()>=2&&
+       captured.reference.full_frames>0) {
+        const auto envelope=original_pair_qualification_envelope(
+            static_cast<std::uint64_t>(captured.source.source_full_frames),
+            captured.source.prepared->view().format().channel_count(),
+            static_cast<std::uint64_t>(captured.reference.full_frames),captured.reference.channels);
+        const auto sample=offline::current_resource_sample(true);
+        offline::ResourceLedger ledger;
+        if(envelope&&sample&&ledger.begin(1)&&ledger.sample(*sample,offline::ResourceLedger::Clock::now())) {
+            const auto ticket=ledger.reserve(*envelope,offline::ResourceLedger::Clock::now());
+            if(ticket&&ledger.materialize(*ticket,offline::ResourceLedger::Clock::now())) {
+                offline::SerialWorker executor;
+                auto pair=executor.execute_independent_pair(observe_prepared,observe_gold);
+                qualification->dedicated=executor.worker_calls()==1;
+                prepared_result.emplace(std::move(pair.first));
+                gold_result.emplace(std::move(pair.second));
+                // Ledger scope is the joined qualification execution,
+                // not a persistent allocation authority. Retain the
+                // charge through both results until function exit.
+                // Destruction of this scope drops only logical accounting;
+                // actual result lifetime is unchanged from serial path.
+            }
+        }
+    }
+#endif
+    if(!prepared_result)prepared_result.emplace(observe_prepared());
+    auto& prepared=*prepared_result;
     if(!prepared)return R::failure(*prepared.error());
     if(cancellation&&cancellation->load(std::memory_order_acquire))
         return fail("L3_PRODUCT_NATIVE_PAIR_CANCELLED_AFTER_PREPARED");
-    auto gold=measure_current_gold_full_native_worker(
-        captured.reference,stamp,std::move(exact_reference_native_spec),
-        exact_m07_common_tonal,exact_m05_phase6_density_floor,
-        reference_ebu_trailing_attested,cancellation);
+    if(!gold_result)gold_result.emplace(observe_gold());
+    auto& gold=*gold_result;
     if(!gold)return R::failure(*gold.error());
     if(cancellation&&cancellation->load(std::memory_order_acquire))
         return fail("L3_PRODUCT_NATIVE_PAIR_CANCELLED_AFTER_REFERENCE");
