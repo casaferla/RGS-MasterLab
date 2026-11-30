@@ -139,6 +139,18 @@ namespace canonical=a::canonical;
 class P2RealNativeProductTest final:public QObject {
     Q_OBJECT
 private slots:
+    void canonicalDraftDoesNotOverrideSuspendedNodes() {
+        const auto base=canonical_fixture();QVERIFY(base);
+        auto nodes=std::vector<dsp::ModuleInstance>(base->chain.instances().begin(),base->chain.instances().end());
+        nodes[0].set_controller_suspended(true);
+        const auto chain=dsp::ProcessingChain::restore(*base->registry,base->chain.context(),8U,std::move(nodes));
+        QVERIFY(chain);
+        const auto suspended=canonical::capture(base->registry,*chain.value(),base->bindings);
+        QVERIFY(suspended);
+        const auto gain=dsp::GainParameters::create(3.0);QVERIFY(gain);
+        const canonical::SlotEdit edit{canonical::Slot::input_gain,base->bindings[0].instance_id,*gain.value(),false};
+        QVERIFY(!canonical::draft(*suspended,std::span<const canonical::SlotEdit>{&edit,1}));
+    }
     void canonicalCoordinatesExcludeP2Ceiling() {
         const auto base=canonical_fixture();QVERIFY(base);
         const auto p2=dsp::StreamingTruePeakLimiterParameters::create(-1.0,2.0,2);QVERIFY(p2);
