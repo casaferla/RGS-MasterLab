@@ -105,6 +105,11 @@ Canvas {
                 line(22, 11, 22, 13)
                 line(6, 11, 6, 13)
             } else if (kind === "profile-balanced") {
+                // The approved screenshot uses a slightly smaller optical
+                // footprint for the scales than the battery on the same grid.
+                ctx.translate(12, 12)
+                ctx.scale(0.91, 0.91)
+                ctx.translate(-12, -12)
                 // Symmetric curved beam, two hollow triangular pans, foot.
                 ctx.lineWidth = 2.15
                 ctx.beginPath()
