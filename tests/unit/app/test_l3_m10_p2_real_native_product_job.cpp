@@ -91,6 +91,27 @@ static_assert(std::is_same_v<
 class P2RealNativeProductTest final:public QObject {
     Q_OBJECT
 private slots:
+    void nativeSeedQualityCountsOnlyPresentAlternatives() {
+        namespace m09=a::m09_frozen;
+        m09::NativeFamilySeedBank bank;
+        const auto empty=a::inspect_native_seed_bank(bank,false,false,true,false);
+        QVERIFY(empty.observed);
+        QVERIFY(empty.manual_p2&&!empty.p2_factory);
+        for(const auto count:empty.alternatives)QCOMPARE(count,std::size_t{0});
+        const auto gain=dsp::GainParameters::create(2.0);
+        QVERIFY(gain);
+        bank.gain=m09::NativeLoudnessGainSeed{*gain.value(),2.0,-3.0,false,false};
+        bank.owned_p2=m09::default_native_owned_p2_seed(-1.0);
+        QVERIFY(bank.owned_p2);
+        bank.micro_observed=true;
+        bank.micro_reason=m09::MicroReason::incoherent_vector_direction;
+        const auto observed=a::inspect_native_seed_bank(bank,true,true,false,true);
+        QCOMPARE(observed.alternatives[6],std::size_t{1});
+        QCOMPARE(observed.alternatives[7],std::size_t{1});
+        QCOMPARE(observed.alternatives[3],std::size_t{0});
+        QVERIFY(observed.micro_observed);
+        QVERIFY(observed.micro_reason==m09::MicroReason::incoherent_vector_direction);
+    }
     void offlineAdmittedBatchRetainsLedgerUntilResultsDie() {
         using namespace rgsml::app::offline;
         using L=ResourceLedger;
