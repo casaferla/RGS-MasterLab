@@ -2822,6 +2822,24 @@ ProjectSessionViewModel::private_m12_audition_publication() const
     return P::failed;
 }
 
+bool ProjectSessionViewModel::private_m21_processed_scope_current(
+    const std::shared_ptr<const render::RenderResult>& owner) const
+{
+    if(QThread::currentThread()!=thread()||!owner||!masteringChainState_)return false;
+    if(previewController_) {
+        const auto linked=previewController_->private_m12_product_preview_ticket();
+        const auto transfer=previewController_->private_manual_transfer_preview_ticket();
+        // An existing private ticket must never fall back to a revision
+        // comparison: an obsolete MANUAL render could pass that check.
+        if(linked||transfer)
+            return (!linked||static_cast<bool>(linked->replay))&&
+                previewController_->published_preview_is_exact_owner(owner);
+    }
+    // Preserve the established standalone MANUAL measurement contract.
+    // The real app coordinator additionally checks its published owner.
+    return owner->chain_revision()==masteringChainState_->chain().revision();
+}
+
 ProjectSessionViewModel::M12CurrentMatchState ProjectSessionViewModel::private_m12_match_state() const
 {
     namespace m=l3_automatch::m12_frozen;
