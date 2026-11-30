@@ -139,6 +139,27 @@ namespace canonical=a::canonical;
 class P2RealNativeProductTest final:public QObject {
     Q_OBJECT
 private slots:
+    void canonicalCoordinatesRejectStaleAndDuplicateRequests() {
+        const auto base=canonical_fixture();QVERIFY(base);
+        const auto gain=dsp::GainParameters::create(3.0);QVERIFY(gain);
+        const canonical::SlotEdit edit{canonical::Slot::input_gain,base->bindings[0].instance_id,*gain.value(),false};
+        const auto center=canonical::draft(*base,std::span<const canonical::SlotEdit>{&edit,1});QVERIFY(center);
+        using F=a::m09_frozen::NativeField;
+        const canonical::CoordinateRequest req{canonical::Slot::input_gain,edit.instance,F::gain_db,{},{},{}};
+        const std::array<canonical::CoordinateRequest,2> duplicate{req,req};
+        QVERIFY(!canonical::coordinate_inventory(*base,*center,duplicate,48000));
+        const auto inv=canonical::coordinate_inventory(*base,*center,std::span<const canonical::CoordinateRequest>{&req,1},48000);
+        QVERIFY(inv);
+        const std::array<double,1> invalid{1.1};
+        QVERIFY(!canonical::decode_coordinates(*base,*center,*inv,invalid));
+        auto stale=*inv;stale.center_identity.push_back(1);
+        const std::array<double,1> u{0.8};
+        QVERIFY(!canonical::decode_coordinates(*base,*center,stale,u));
+        stale=*inv;stale.bindings[0].weight+=1.0;
+        QVERIFY(!canonical::decode_coordinates(*base,*center,stale,u));
+        stale=*inv;stale.bindings[0].initial_physical+=1.0;
+        QVERIFY(!canonical::decode_coordinates(*base,*center,stale,u));
+    }
     void canonicalCoordinatesDecodeJointCenter() {
         const auto base=canonical_fixture();QVERIFY(base);
         const auto gain=dsp::GainParameters::create(3.0);
