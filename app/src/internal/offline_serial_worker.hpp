@@ -81,6 +81,7 @@ public:
     [[nodiscard]] std::uint32_t worker_calls()const noexcept{return worker_calls_;}
     [[nodiscard]] std::uint32_t inline_calls()const noexcept{return inline_calls_;}
 private:
+    friend class OfflineBatchExecutor;
     // Only the allocation/queue preparation boundary may fall back.
     // Once pending_ is published, ownership of the invocation belongs
     // to the worker. Exceptions from get() must never trigger a retry.

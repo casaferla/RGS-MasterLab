@@ -1,0 +1,105 @@
+#pragma once
+// AM-PAR multi-lane infrastructure qualification only.
+// Caller supplies independent, already-admitted jobs in canonical order.
+// This executor does not authorize speculative solver work, reserve memory,
+// or publish results. The owner participates as lane zero. No nested dispatch.
+#include "offline_serial_worker.hpp"
+#include <array>
+#include <exception>
+#include <vector>
+
+namespace rgsml::app::offline {
+class OfflineBatchExecutor final {
+public:
+    static constexpr std::size_t max_lanes=8;
+    OfflineBatchExecutor()=default;
+    OfflineBatchExecutor(const OfflineBatchExecutor&)=delete;
+    OfflineBatchExecutor& operator=(const OfflineBatchExecutor&)=delete;
+
+    template<class F>
+    [[nodiscard]] auto execute(std::vector<F>& jobs)
+        ->std::vector<std::invoke_result_t<F&>> {
+        using R=std::invoke_result_t<F&>;
+        static_assert(!std::is_void_v<R>&&!std::is_reference_v<R>);
+        if(std::this_thread::get_id()!=owner_||running_)
+            throw std::logic_error("offline batch owner or nested dispatch");
+        if(jobs.empty()||jobs.size()>max_lanes)
+            throw std::invalid_argument("offline batch lane count");
+        struct Active final {
+            bool& running;
+            explicit Active(bool& value):running(value){running=true;}
+            ~Active(){running=false;}
+        } active(running_);
+        // Allocate result capacity before starting any jobs.
+        std::vector<R> ordered;
+        ordered.reserve(jobs.size());
+        std::array<std::optional<R>,max_lanes> values;
+        std::array<std::optional<std::future<std::optional<R>>>,max_lanes> pending;
+        const auto drain=[&]{
+            for(auto& f:pending)if(f&&f->valid())f->wait();
+        };
+        const auto context=FloatingPointContext::capture();
+        try {
+            // Each companion owns a distinct callable and a distinct slot.
+            // If dispatch cannot start, that slot is evaluated inline once.
+            for(std::size_t i=1;i<jobs.size()&&context;++i){
+                auto* worker=companion(i-1);
+                if(!worker||!worker->start())continue;
+                auto* job=&jobs[i];
+                pending[i]=worker->template try_submit<R>(
+                    [job,context]()->std::optional<R>{
+                        ScopedFloatingPointContext guard(*context);
+                        if(!guard.active())return {};
+                        return std::optional<R>{std::in_place,std::invoke(*job)};
+                    });
+            }
+            // All admitted companions may now run. Observe exceptions in
+            // canonical slot order and never retry an invoked callable.
+            std::exception_ptr first_failure;
+            for(std::size_t i=0;i<jobs.size();++i){
+                try {
+                    if(pending[i]){
+                        auto result=pending[i]->get();
+                        if(result){
+                            values[i].emplace(std::move(*result));
+                            ++workers_[i-1]->worker_calls_;
+                            continue;
+                        }
+                    }
+                    // No invocation took place on the companion.
+                    if(i!=0&&workers_[i-1])++workers_[i-1]->inline_calls_;
+                    // A preceding owner job might have changed its FP mode.
+                    // Restore the captured mode for each inline slot as well.
+                    if(context){
+                        ScopedFloatingPointContext guard(*context);
+                        if(!guard.active())throw std::runtime_error("offline batch FP context");
+                        values[i].emplace(std::invoke(jobs[i]));
+                    }else values[i].emplace(std::invoke(jobs[i]));
+                }catch(...){if(!first_failure)first_failure=std::current_exception();}
+            }
+            if(first_failure)std::rethrow_exception(first_failure);
+            for(std::size_t i=0;i<jobs.size();++i)
+                ordered.emplace_back(std::move(*values[i]));
+            return ordered;
+        }catch(...){
+            // A packaged_task future does not join on destruction. Explicit
+            // drain is required before returning to the caller's snapshots.
+            drain();
+            throw;
+        }
+    }
+private:
+    [[nodiscard]] SerialWorker* companion(std::size_t i) {
+        auto& worker=workers_[i];
+        if(!worker){
+            try{worker=std::make_unique<SerialWorker>();}
+            catch(const std::bad_alloc&){return nullptr;}
+            catch(const std::system_error&){return nullptr;}
+        }
+        return worker.get();
+    }
+    const std::thread::id owner_=std::this_thread::get_id();
+    bool running_{};
+    std::array<std::unique_ptr<SerialWorker>,max_lanes-1> workers_;
+};
+} // namespace rgsml::app::offline
