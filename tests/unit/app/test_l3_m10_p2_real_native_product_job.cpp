@@ -137,6 +137,46 @@ namespace canonical=a::canonical;
 class P2RealNativeProductTest final:public QObject {
     Q_OBJECT
 private slots:
+    void canonicalDraftUsesActualNativeRendererAtSixRates() {
+        const auto base=canonical_fixture();
+        QVERIFY(base);
+        const auto gain=dsp::GainParameters::create(3.0);
+        QVERIFY(gain);
+        const canonical::SlotEdit edit{canonical::Slot::input_gain,base->bindings[0].instance_id,*gain.value(),false};
+        const auto candidate=canonical::draft(*base,std::span<const canonical::SlotEdit>{&edit,1});
+        QVERIFY(candidate);
+        const auto block=core::FrameCount::create(1024);
+        const auto frames=core::FrameCount::create(8192);
+        QVERIFY(block&&frames);
+        for(const auto rate:std::array<std::int64_t,6>{44100,48000,88200,96000,176400,192000}){
+            const auto fs=core::SampleRate::create(rate);
+            QVERIFY(fs);
+            const auto fmt=audio::AudioFormat::create(*fs.value(),audio::ChannelLayout::STEREO_LR);
+            QVERIFY(fmt);
+            auto source=audio::AudioBuffer::create(*fmt.value(),audio::FrameDomainId::SOURCE_PROCESSING_RATE,
+                core::FrameIndex{0},*frames.value());
+            QVERIFY(source);
+            for(std::size_t c=0;c<2;++c){
+                auto plane=source.value()->mutable_view().channel(c);
+                QVERIFY(plane);
+                for(std::size_t i=0;i<plane.value()->size();++i)
+                    (*plane.value())[i]=0.125*std::sin(2.0*std::numbers::pi*440.0*static_cast<double>(i)/static_cast<double>(rate));
+            }
+            const auto first=canonical::render_draft(*base,*candidate,source.value()->view(),*block.value());
+            const auto second=canonical::render_draft(*base,*candidate,source.value()->view(),*block.value());
+            QVERIFY(first&&second);
+            QCOMPARE(first.value()->chain_revision(),candidate->chain.revision());
+            const auto compare=canonical::compare_pcm(first.value()->view(),second.value()->view());
+            QVERIFY(compare&&compare->bit_identical());
+            const auto original=source.value()->view().channel(0),out=first.value()->view().channel(0);
+            QVERIFY(original&&out);
+            QCOMPARE(out.value()->size(),original.value()->size());
+            const double factor=std::pow(10.0,3.0/20.0);
+            for(std::size_t i=0;i<out.value()->size();++i)
+                QVERIFY(std::abs((*out.value())[i]-(*original.value())[i]*factor)<1e-14);
+            QVERIFY(base->matches(base->chain,base->bindings));
+        }
+    }
     void canonicalPcmComparisonReportsBitsAndAbsoluteError() {
         const auto fs=core::SampleRate::create(48000);
         QVERIFY(fs);
