@@ -838,6 +838,26 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                 seedAudit.standalone_preterminal_required?1:0,seedAudit.standalone_preterminal_observed?1:0,
                 seedAudit.post_side_modes[0],seedAudit.post_side_modes[1],seedAudit.post_side_modes[2]);
         }
+        const auto& familyAudit=r.family_quality;
+        const auto reportStage=[&](const char* label,const a::FamilyStageAudit& stage){
+            qInfo("Quality family %s examined=%u legal=%u available=%u inapplicable=%u unresolved=%u retained=%u",
+                label,stage.examined.families,stage.legal.families,stage.available.families,
+                stage.not_applicable.families,stage.unresolved.families,stage.retained.families);
+            for(std::size_t i=0;i<a::native_quality_roles.size();++i)
+                if(stage.examined.roles[i]||stage.retained.roles[i])
+                    qInfo("Quality family %s role=%s examined=%u legal=%u available=%u retained=%u first_exclusion=%s",
+                        label,a::native_quality_roles[i].data(),stage.examined.roles[i],stage.legal.roles[i],
+                        stage.available.roles[i],stage.retained.roles[i],stage.first_exclusion[i].data());
+        };
+        if(familyAudit.domain_observed){
+            constexpr std::array<const char*,4> names{"tonal","dynamics","stereo","loudness"};
+            for(std::size_t i=0;i<names.size();++i)reportStage(names[i],familyAudit.domains[i]);
+        }
+        if(familyAudit.combined_observed)reportStage("combined",familyAudit.combined);
+        if(familyAudit.shortlist_observed)
+            for(std::size_t i=0;i<a::native_quality_roles.size();++i)
+                qInfo("Quality shortlist role=%s selected=%u available=%u",a::native_quality_roles[i].data(),
+                    familyAudit.shortlisted.roles[i],familyAudit.shortlisted_available.roles[i]);
         qInfo("Original source pair dedicated worker: %d overlap_us=%lld",
             completed->original_pair_dedicated?1:0,
             static_cast<long long>(completed->original_pair_overlap_us));
