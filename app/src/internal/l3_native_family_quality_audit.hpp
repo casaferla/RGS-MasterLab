@@ -22,6 +22,15 @@ struct FamilyRoleCounts final {
 };
 struct FamilyStageAudit final {
     FamilyRoleCounts examined,legal,available,not_applicable,unresolved,retained;
+    [[nodiscard]] bool reconciled() const noexcept {
+        if(examined.families!=legal.families+not_applicable.families+unresolved.families||
+           available.families>legal.families)return false;
+        for(std::size_t i=0;i<examined.roles.size();++i)
+            if(examined.roles[i]!=legal.roles[i]+not_applicable.roles[i]+unresolved.roles[i]||
+               available.roles[i]>legal.roles[i]||retained.roles[i]>legal.roles[i])
+                return false;
+        return true;
+    }
     // Fixed-size first reason per role, no allocations or rank influence.
     std::array<std::array<char,96>,8> first_exclusion{};
     void record_exclusion(const m09_frozen::AbstractFamilyChoice& f,
