@@ -144,8 +144,7 @@ public:
             // Never analyze that stale predecessor as new PROCESSED data.
             if(column==Column::processed
                &&(!evidence.processed
-                  ||evidence.processed->chain_revision()
-                        !=evidence.owner.identity.chain_revision
+                  ||!evidence.processed_scope_current
                   ||!processedPreviewMatches_
                   ||!processedPreviewMatches_()))
                 continue;
