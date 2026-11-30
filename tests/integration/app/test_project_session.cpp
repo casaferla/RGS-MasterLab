@@ -728,6 +728,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
     auto replayOperation=*operation.value();
     // Qualification only: normal Product policy stays sequential.
     replayOperation.policy.qualify_independent_original_pair=fullTrackBenchmark;
+    replayOperation.policy.qualify_independent_analyzers=fullTrackBenchmark;
     QVERIFY(action.begin(std::move(replayOperation),allocate));
     const auto auditionPrepared=session.selector.prepared_realization_snapshot();
     const auto auditionProcessed=session.selector.processed_realization_snapshot();
@@ -787,7 +788,22 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             perf.cache_hits,r.owned_p2_counts.attempted,perf.recovery_admitted,perf.recovery_attempted);
         if(perf.first_admissible_ms)
             qInfo("First admissible: %lld ms",static_cast<long long>(*perf.first_admissible_ms));
-        for(const auto& line:perf.native_trial_diagnostics)qInfo("%s",line.c_str());
+        std::uint32_t analyzerPairs=0;
+        std::int64_t analyzerOverlapUs=0;
+        for(const auto& line:perf.native_trial_diagnostics) {
+            qInfo("%s",line.c_str());
+            if(line.find(" analyzer_pair=1 ")==std::string::npos)continue;
+            const auto pos=line.find(" analyzer_overlap_us=");
+            if(pos==std::string::npos)continue;
+            const auto overlap=std::stoll(line.substr(pos+std::string(" analyzer_overlap_us=").size()));
+            if(overlap>0){++analyzerPairs;analyzerOverlapUs+=overlap;}
+        }
+        qInfo("Candidate analyzer pairs with actual overlap=%u overlap_us=%lld",
+            analyzerPairs,static_cast<long long>(analyzerOverlapUs));
+#if defined(_WIN32) && defined(_M_X64)
+        QVERIFY2(analyzerPairs>0,"Candidate M20/P04 qualification did not overlap");
+        QCOMPARE(analyzerPairs,perf.attempted);
+#endif
         if(r.fixed) {
             const auto reportLoss=[&](const char* label,const auto& population) {
                 const auto loss=a::m10_frozen::diagnostic_native_target_loss(*r.fixed,population,
