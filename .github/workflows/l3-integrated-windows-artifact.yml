@@ -69,6 +69,21 @@ jobs:
           $code=$LASTEXITCODE
           if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report | Write-Host }
           if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Totals:.* 0 failed,' -Quiet)) { throw 'L3_RECOVERY_REGRESSION_FAILED' }
+      - name: Execute offline parallel runtime unit regressions
+        shell: pwsh
+        run: |
+          $env:PATH="$env:GITHUB_WORKSPACE/6.8.3/msvc2022_64/bin;$env:PATH"
+          $exe=@(Get-ChildItem build-l3-package -Filter 'rgsml_l3_m10_p2_real_native_product_tests.exe' -Recurse)
+          if ($exe.Count -ne 1) { throw 'AM_PAR_TEST_EXECUTABLE_MISSING' }
+          $report=Join-Path $env:RUNNER_TEMP 'l3-am-par-unit-tests.txt'
+          $cases=@('offlinePlaybackAdmissionFailsClosed','qualificationAnalyzerRuntimeReusesWorkerAndRejectsPressure','offlineProcessMemoryObservationHasConsistentPeaks','analyzerPairQualificationEnvelopeIsBounded','offlineIndependentPairActuallyOverlapsAndJoins','originalPairQualificationEnvelopeIsBounded','offlineSerialWorkerPreservesContextAndOrder','serialPrefixResourceBoundsAndLifetime','offlineResourceLedgerSerialLifecycle','offlineResourceLedgerPressureCooldown')
+          & $exe[0].FullName @cases -o "$report,txt"
+          $code=$LASTEXITCODE
+          if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report | Write-Host }
+          if ($code -ne 0 -or !(Test-Path -LiteralPath $report)) { throw "AM_PAR_UNIT_FAILURE=$code" }
+          foreach ($case in $cases) {
+            if (!(Select-String -LiteralPath $report -Pattern ('PASS\s+:.*::'+$case+'\(') -Quiet)) { throw "AM_PAR_UNIT_MISSING=$case" }
+          }
       - name: Qualify actual numeric field click and keyboard focus
         shell: pwsh
         run: |
@@ -215,6 +230,7 @@ jobs:
             ${{ runner.temp }}/l3-transfer-six-rates.txt
             ${{ runner.temp }}/l3-p2-slot-project-roundtrip.txt
             ${{ runner.temp }}/l3-transfer-unit-tests.txt
+            ${{ runner.temp }}/l3-am-par-unit-tests.txt
             ${{ runner.temp }}/l3-unit-*.txt
             ${{ runner.temp }}/l3-unit-*.log
           if-no-files-found: warn
