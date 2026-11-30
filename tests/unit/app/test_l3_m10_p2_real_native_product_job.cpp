@@ -137,6 +137,35 @@ namespace canonical=a::canonical;
 class P2RealNativeProductTest final:public QObject {
     Q_OBJECT
 private slots:
+    void canonicalPcmComparisonReportsBitsAndAbsoluteError() {
+        const auto fs=core::SampleRate::create(48000);
+        QVERIFY(fs);
+        const auto fmt=audio::AudioFormat::create(*fs.value(),audio::ChannelLayout::MONO_C);
+        const auto count=core::FrameCount::create(4);
+        QVERIFY(fmt&&count);
+        auto x=audio::AudioBuffer::create(*fmt.value(),audio::FrameDomainId::SOURCE_PROCESSING_RATE,
+            core::FrameIndex{0},*count.value());
+        auto y=audio::AudioBuffer::create(*fmt.value(),audio::FrameDomainId::SOURCE_PROCESSING_RATE,
+            core::FrameIndex{0},*count.value());
+        auto shifted=audio::AudioBuffer::create(*fmt.value(),audio::FrameDomainId::SOURCE_PROCESSING_RATE,
+            core::FrameIndex{1},*count.value());
+        QVERIFY(x&&y&&shifted);
+        auto a=x.value()->mutable_view().channel(0),b=y.value()->mutable_view().channel(0);
+        QVERIFY(a&&b);
+        (*a.value())[0]=0.0;(*b.value())[0]=-0.0;
+        (*a.value())[1]=0.25;(*b.value())[1]=0.5;
+        (*a.value())[2]=0.125;(*b.value())[2]=0.125;
+        (*a.value())[3]=-1.0;(*b.value())[3]=-1.0;
+        const auto compare=canonical::compare_pcm(x.value()->view(),y.value()->view());
+        QVERIFY(compare&&!compare->bit_identical());
+        QCOMPARE(compare->samples,std::uint64_t{4});
+        QCOMPARE(compare->different_bits,std::uint64_t{2});
+        QCOMPARE(compare->maximum_absolute_error,0.25);
+        QCOMPARE(compare->maximum_reference_magnitude,1.0);
+        QVERIFY(!canonical::compare_pcm(x.value()->view(),shifted.value()->view()));
+        const auto same=canonical::compare_pcm(x.value()->view(),x.value()->view());
+        QVERIFY(same&&same->bit_identical());
+    }
     void canonicalAdjacentLinearGainsAreOnlyProposals() {
         auto n1=dsp::ModuleInstance::create_manual(id("be000000-0000-4000-8000-000000000201"),"rgsml.dsp.gain");
         auto n2=dsp::ModuleInstance::create_manual(id("be000000-0000-4000-8000-000000000202"),"rgsml.dsp.gain");
