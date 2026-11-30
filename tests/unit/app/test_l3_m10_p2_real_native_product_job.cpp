@@ -91,6 +91,25 @@ static_assert(std::is_same_v<
 class P2RealNativeProductTest final:public QObject {
     Q_OBJECT
 private slots:
+    void nativeFamilyQualityCountsEightRoles() {
+        namespace m09=a::m09_frozen;
+        a::FamilyRoleCounts counts;
+        counts.observe({});
+        QCOMPARE(counts.families,1U);
+        for(const auto n:counts.roles)QCOMPARE(n,0U);
+        m09::AbstractFamilyChoice family;
+        family.tonal_eq_prefix=2;family.spectral_dynamic_eq_prefix=1;
+        family.macro=m09::MacroMode::linked_max;family.micro=m09::MicroMode::balanced;
+        family.stereo_side_eq_prefix=1;family.stereo_mode_index=3;
+        family.loudness=m09::LoudnessMode::gain_with_terminal_limiter;
+        counts.observe(family);
+        QCOMPARE(counts.families,2U);
+        for(const auto n:counts.roles)QCOMPARE(n,1U);
+        family={};family.loudness=m09::LoudnessMode::terminal_limiter_only;
+        counts.observe(family);
+        QCOMPARE(counts.roles[6],1U);
+        QCOMPARE(counts.roles[7],2U);
+    }
     void nativeSeedQualityCountsOnlyPresentAlternatives() {
         namespace m09=a::m09_frozen;
         m09::NativeFamilySeedBank bank;
