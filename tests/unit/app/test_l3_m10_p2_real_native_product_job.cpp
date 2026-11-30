@@ -23,6 +23,8 @@
 #include "internal/l3_canonical_trial_render.hpp"
 #include "internal/l3_canonical_gain_fold.hpp"
 #include "internal/l3_canonical_pcm_comparison.hpp"
+#include "internal/l3_canonical_coordinate_decode.hpp"
+#include "internal/l3_canonical_legacy_audit.hpp"
 #include "internal/l3_native_common_analysis_spec.hpp"
 #include "internal/l3_native_qt_search_worker.hpp"
 #include "internal/l3_m12_preserved_native_winner.hpp"
@@ -137,6 +139,24 @@ namespace canonical=a::canonical;
 class P2RealNativeProductTest final:public QObject {
     Q_OBJECT
 private slots:
+    void canonicalCoordinatesUseOrdinaryIds() {
+        const auto base=canonical_fixture();QVERIFY(base);
+        const auto gain=dsp::GainParameters::create(3.0);QVERIFY(gain);
+        const canonical::SlotEdit edit{canonical::Slot::input_gain,base->bindings[0].instance_id,*gain.value(),false};
+        const auto center=canonical::draft(*base,std::span<const canonical::SlotEdit>{&edit,1});QVERIFY(center);
+        using F=a::m09_frozen::NativeField;
+        canonical::CoordinateRequest req{canonical::Slot::input_gain,edit.instance,F::gain_db,{},{},{}};
+        const auto bound=canonical::bind_coordinate(*center,req,48000);
+        QVERIFY(bound);
+        QCOMPARE(bound->initial_physical,3.0);QCOMPARE(bound->initial_u,0.75);QCOMPARE(bound->reference_u,0.5);
+        QCOMPARE(bound->transform.lower(),-6.0);QCOMPARE(bound->transform.upper(),6.0);
+        QVERIFY(!center->chain.instances()[0].semantic_node_id());
+        req.instance=base->bindings[1].instance_id;
+        QVERIFY(!canonical::bind_coordinate(*center,req,48000));
+        req.instance=edit.instance;req.field=F::threshold_dbfs;
+        QVERIFY(!canonical::bind_coordinate(*center,req,48000));
+        req.field=F::gain_db;QVERIFY(!canonical::bind_coordinate(*center,req,32000));
+    }
     void canonicalAdjacentP2FoldNativeEvidence() {
         const auto base=canonical_fixture();
         QVERIFY(base);
