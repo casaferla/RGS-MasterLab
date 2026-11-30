@@ -88,6 +88,26 @@ static_assert(std::is_same_v<
 class P2RealNativeProductTest final:public QObject {
     Q_OBJECT
 private slots:
+    void offlineGuardedBatchPlaybackVetoUsesOwner() {
+        using namespace rgsml::app::offline;
+        OfflineBatchExecutor executor;
+        PlaybackAdmission playback;
+        const auto owner=std::this_thread::get_id();
+        std::vector<std::function<std::thread::id()>> jobs(4,[]{return std::this_thread::get_id();});
+        BatchControls controls;controls.require_idle=true;
+        BatchReceipt receipt;
+        const auto missing=executor.execute_with_controls(jobs,controls,&receipt);
+        QVERIFY(receipt.reconciled());
+        QCOMPARE(receipt.submitted,0U);
+        QCOMPARE(receipt.inline_completed,4U);
+        for(const auto& worker:missing)QVERIFY(worker==owner);
+        playback.publish(false);
+        controls.playback=&playback;
+        const auto active=executor.execute_with_controls(jobs,controls,&receipt);
+        QVERIFY(receipt.reconciled());
+        QCOMPARE(receipt.companion_completed,0U);
+        for(const auto& worker:active)QVERIFY(worker==owner);
+    }
     void offlineGuardedBatchRejectsPreCancelledWork() {
         using namespace rgsml::app::offline;
         OfflineBatchExecutor executor;
