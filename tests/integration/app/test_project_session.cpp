@@ -62,6 +62,7 @@
 #include "../../unit/platform/fake_playback_service.hpp"
 
 #include <QFile>
+#include <QCryptographicHash>
 #include <QFileInfo>
 #include <QDir>
 #include <QSignalSpy>
@@ -73,6 +74,7 @@
 #include <QUrl>
 
 #include <array>
+#include <span>
 #include <bit>
 #include <cmath>
 #include <cstddef>
@@ -514,7 +516,12 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
     const auto musicSource=qEnvironmentVariable("RGSML_L3_BENCH_SOURCE_WAV");
     const auto musicReference=qEnvironmentVariable("RGSML_L3_BENCH_REFERENCE_WAV");
     const bool fullTrackBenchmark=!musicSource.isEmpty()||!musicReference.isEmpty();
+    const auto replayMode=qEnvironmentVariable("RGSML_AM_PAR_REPLAY_MODE",QStringLiteral("parallel"));
+    const bool concurrentReplay=fullTrackBenchmark&&replayMode==QStringLiteral("parallel");
     if(fullTrackBenchmark) {
+        QVERIFY2(replayMode==QStringLiteral("serial")||replayMode==QStringLiteral("parallel"),
+            "Invalid replay mode");
+        qInfo("AM-PAR replay mode: %s",qPrintable(replayMode));
         QVERIFY2(!musicSource.isEmpty()&&!musicReference.isEmpty(),
             "Supply both benchmark WAV paths, never substitute a synthetic resource");
         QVERIFY2(qEnvironmentVariable("RGSML_L3_E2E_RATE")==QString::number(nativeRateHz),
@@ -728,8 +735,8 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
     next=1U;
     auto replayOperation=*operation.value();
     // Qualification only: normal Product policy stays sequential.
-    replayOperation.policy.qualify_independent_original_pair=fullTrackBenchmark;
-    replayOperation.policy.qualify_independent_analyzers=fullTrackBenchmark;
+    replayOperation.policy.qualify_independent_original_pair=concurrentReplay;
+    replayOperation.policy.qualify_independent_analyzers=concurrentReplay;
     auto transportAdmission=std::make_shared<app::offline::PlaybackAdmission>();
     QTimer admissionHeartbeat;
     admissionHeartbeat.setInterval(100);
@@ -792,10 +799,10 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             completed->original_pair_dedicated?1:0,
             static_cast<long long>(completed->original_pair_overlap_us));
 #if defined(_WIN32) && defined(_M_X64)
-        QVERIFY2(completed->original_pair_dedicated,
-            "Original pair qualification did not execute the dedicated source worker");
-        QVERIFY2(completed->original_pair_overlap_us>0,
+        QCOMPARE(completed->original_pair_dedicated,concurrentReplay);
+        if(concurrentReplay)QVERIFY2(completed->original_pair_overlap_us>0,
             "Original native analysis intervals did not overlap");
+        else QCOMPARE(completed->original_pair_overlap_us,std::int64_t{0});
 #endif
         qInfo("Music replay outcome: phase=%d worker=%d status=%d fixed=%d; original=%lld fixed=%lld seed=%lld search=%lld ms; attempted=%u admitted=%u failed=%u cached=%u P2=%u recovery=%u/%u",
             static_cast<int>(action.phase()),static_cast<int>(r.phase),
@@ -836,10 +843,15 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         qInfo("Candidate analyzer pairs with actual overlap=%u overlap_us=%lld",
             analyzerPairs,static_cast<long long>(analyzerOverlapUs));
 #if defined(_WIN32) && defined(_M_X64)
-        QVERIFY2(analyzerPairs>0,"Candidate M20/P04 qualification did not overlap");
-        QCOMPARE(analyzerPairs,perf.attempted);
-        QCOMPARE(memorySamples,analyzerPairs);
-        QVERIFY(peakWs>0&&peakPagefile>0);
+        if(concurrentReplay){
+            QVERIFY2(analyzerPairs>0,"Candidate M20/P04 qualification did not overlap");
+            QCOMPARE(analyzerPairs,perf.attempted);
+            QCOMPARE(memorySamples,analyzerPairs);
+            QVERIFY(peakWs>0&&peakPagefile>0);
+        }else{
+            QCOMPARE(analyzerPairs,0U);
+            QCOMPARE(analyzerOverlapUs,std::int64_t{0});
+        }
 #endif
         qInfo("Persistent analyzer worker calls=%u memory_samples=%u process_peak_ws_bytes=%llu process_peak_pagefile_bytes=%llu",
             analyzerPairs,memorySamples,static_cast<unsigned long long>(peakWs),
@@ -1122,15 +1134,22 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
     QCOMPARE(actual.format(),expectedPcm.format());
     QCOMPARE(actual.frame_count(),expectedPcm.frame_count());
     bool differentFromPrepared=false;
+    QCryptographicHash processedHash(QCryptographicHash::Sha256);
     const auto prepared=session.selector.prepared_realization_snapshot();
     QVERIFY(prepared);
     for(std::size_t channel=0;channel<actual.format().channel_count();++channel) {
         const auto x=actual.channel(channel),y=expectedPcm.channel(channel),z=prepared->view().channel(channel);
         QVERIFY(x&&y&&z);
         QVERIFY(std::equal(x.value()->begin(),x.value()->end(),y.value()->begin()));
+        if(fullTrackBenchmark){
+            const auto bytes=std::as_bytes(*x.value());
+            processedHash.addData(QByteArrayView(reinterpret_cast<const char*>(bytes.data()),
+                static_cast<qsizetype>(bytes.size())));
+        }
         differentFromPrepared|=!std::equal(x.value()->begin(),x.value()->end(),z.value()->begin());
     }
     QVERIFY2(differentFromPrepared,"nontrivial candidate was not published to PROCESSED");
+    if(fullTrackBenchmark)qInfo("AM-PAR processed PCM SHA256: %s",processedHash.result().toHex().constData());
     qInfo("Product audition closure: published PROCESSED equals independent M13 PCM and differs from PREPARED");
     const auto beforeDisplay=fanout.current_owner_snapshot();
     QVERIFY(beforeDisplay);
