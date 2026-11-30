@@ -164,6 +164,14 @@ private slots:
         QVERIFY(envelope);
         QCOMPARE(envelope->ram,4ULL*frames*2*sizeof(double)+256ULL*1024*1024);
         QCOMPARE(envelope->commit,envelope->ram);
+        const auto candidates=candidate_pair_qualification_envelope(frames,2);
+        QVERIFY(candidates);
+        QCOMPARE(candidates->ram,2*envelope->ram);
+        QCOMPARE(candidates->commit,2*envelope->commit);
+        QVERIFY(!candidate_pair_qualification_envelope(0,2));
+        QVERIFY(!candidate_pair_qualification_envelope(frames,3));
+        QVERIFY(!candidate_pair_qualification_envelope(
+            std::numeric_limits<std::uint64_t>::max()/64U,2));
         QVERIFY(!analysis_pair_qualification_envelope(0,2));
         QVERIFY(!analysis_pair_qualification_envelope(frames,3));
         QVERIFY(!analysis_pair_qualification_envelope(
