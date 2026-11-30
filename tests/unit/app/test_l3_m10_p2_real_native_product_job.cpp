@@ -137,6 +137,32 @@ namespace canonical=a::canonical;
 class P2RealNativeProductTest final:public QObject {
     Q_OBJECT
 private slots:
+    void canonicalGainFoldRequiresPhysicalAdjacency() {
+        const auto base=canonical_fixture();
+        QVERIFY(base);
+        const auto& nodes=base->chain.instances();
+        QVERIFY(!canonical::adjacent_gain_fold(nodes,base->bindings,0));
+        auto gain=dsp::GainParameters::create(6.0);
+        auto p2=dsp::StreamingTruePeakLimiterParameters::create(-1.0,2.0,5);
+        QVERIFY(gain&&p2);
+        auto tail=nodes.back();tail.set_user_bypass(false);
+        const std::array<dsp::ModuleInstance,2> pair{nodes.front(),tail};
+        std::array<dsp::ModuleExecutionBinding,2> binds{{
+            {pair[0].instance_id(),*gain.value()},{pair[1].instance_id(),*p2.value()}}};
+        const auto fold=canonical::adjacent_gain_fold(pair,binds,0);
+        QVERIFY(fold&&!fold->proves_equivalence());
+        QVERIFY(fold->removed_gain==pair[0].instance_id()&&fold->target==pair[1].instance_id());
+        const auto& result=std::get<dsp::StreamingTruePeakLimiterParameters>(fold->proposed_target);
+        QCOMPARE(result.drive_db(),8.0);QCOMPARE(result.ceiling_db_tp(),-1.0);
+        QCOMPARE(result.margin_percent(),5);
+        gain=dsp::GainParameters::create(24.0);
+        QVERIFY(gain);binds[0].parameters=*gain.value();
+        QVERIFY(!canonical::adjacent_gain_fold(pair,binds,0));
+        QVERIFY(!canonical::adjacent_gain_fold(pair,binds,1));
+        QVERIFY(!canonical::adjacent_gain_fold(pair,binds,(std::numeric_limits<std::size_t>::max)()));
+        auto disabled=pair;disabled[1].set_user_bypass(true);
+        QVERIFY(!canonical::adjacent_gain_fold(disabled,binds,0));
+    }
     void canonicalPreflightRejectsStaleAndTamperedDrafts() {
         const auto base=canonical_fixture();
         QVERIFY(base);
