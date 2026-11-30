@@ -5,6 +5,8 @@
 // frames; distinct frozen P04 20ms/5ms FFT reads SAME rendered PCM.
 // No surrogate M21, extra render, M10/M13 or publication authority.
 #include "l3_product_offline_trial_job.hpp"
+#include "offline_serial_worker.hpp"
+#include "offline_analysis_pair_budget.hpp"
 #include <array>
 #include <chrono>
 #include <atomic>
@@ -20,6 +22,8 @@ namespace rgsml::app::l3_automatch {
 struct NativeOnePassTiming final {
     using Clock=std::chrono::steady_clock;
     std::int64_t render_us{},m19_m16_us{},m20_us{},p04_us{};
+    std::int64_t analyzer_overlap_us{};
+    bool analyzer_pair_dedicated{};
     [[nodiscard]] static std::int64_t elapsed(Clock::time_point start) noexcept {
         return std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-start).count();
     }
@@ -44,6 +48,7 @@ struct ProductNativeOnePassSpec final {
     // measured relative-power floor; missing bands remain missing.
     bool derive_native_common_profile_support{};
     NativeOnePassTiming* serial_timing{};
+    bool qualify_independent_analyzers{}; // replay-only, not cache identity or production policy
 };
 // Resolve an omitted FFT size from the actual source rate, without
 // granting any missing Phase6 grid/grade or changing caller definitions.
@@ -215,11 +220,60 @@ measure_real_full_owned_pcm_native_once(
     }else if(channels!=1U)
         return fail("L3_ONCE_INVALID_AUDIO_CHANNELS");
     spec.source_support.selected_native_frame_sink=&spectral;
-    const auto m20_start=NativeOnePassTiming::Clock::now();
-    auto tonal=analysis::measure_tonal_stereo_scope(
-        view,view.absolute_start_frame(),view.frame_count(),
-        view.timebase().frame_domain_id(),spec.source_support);
-    if(spec.serial_timing)spec.serial_timing->m20_us+=NativeOnePassTiming::elapsed(m20_start);
+    // M19/M16 and gate derivation have completed. M20 owns its
+    // sinks and P04 reads only the immutable view and frozen frame count.
+    // Timings are thread-private until joined; no shared timing writes.
+    using Clock=NativeOnePassTiming::Clock;
+    Clock::time_point m0,m1,p0,p1;
+    const auto measure_m20=[&]{
+        m0=Clock::now();
+        auto result=analysis::measure_tonal_stereo_scope(
+            view,view.absolute_start_frame(),view.frame_count(),
+            view.timebase().frame_domain_id(),spec.source_support);
+        m1=Clock::now();return result;
+    };
+    const auto measure_p04=[&]{
+        p0=Clock::now();
+        auto result=m05m06_real::measure_product_p04_d07_d09(
+            view,static_cast<std::int64_t>(spec.phase6_active_pcm_frames),true,cancellation);
+        p1=Clock::now();return result;
+    };
+    using Tonal=decltype(measure_m20());
+    using P04=decltype(measure_p04());
+    // Isolated qualification ledger, NOT the future production-global
+    // pool. It survives until both analyzer results have been consumed.
+    std::optional<offline::ResourceLedger> qualification_ledger;
+    std::optional<Tonal> tonal_result;
+    std::optional<P04> p04_result;
+#if defined(_WIN32) && defined(_M_X64)
+    if(spec.qualify_independent_analyzers&&std::thread::hardware_concurrency()>=2&&
+       !(cancellation&&cancellation->load(std::memory_order_acquire))) {
+        const auto envelope=offline::analysis_pair_qualification_envelope(
+            static_cast<std::uint64_t>(view.frame_count().value()),channels);
+        const auto sample=offline::current_resource_sample(true);
+        qualification_ledger.emplace();
+        auto& ledger=*qualification_ledger;
+        if(envelope&&sample&&ledger.begin(1)&&ledger.sample(*sample,offline::ResourceLedger::Clock::now())) {
+            const auto ticket=ledger.reserve(*envelope,offline::ResourceLedger::Clock::now());
+            if(ticket&&ledger.materialize(*ticket,offline::ResourceLedger::Clock::now())) {
+                offline::SerialWorker executor;
+                auto pair=executor.execute_independent_pair(measure_m20,measure_p04);
+                tonal_result.emplace(std::move(pair.first));
+                p04_result.emplace(std::move(pair.second));
+                if(spec.serial_timing){
+                    spec.serial_timing->analyzer_pair_dedicated=executor.worker_calls()==1;
+                    const auto overlap=std::min(m1,p1)-std::max(m0,p0);
+                    spec.serial_timing->analyzer_overlap_us+=std::max<std::int64_t>(0,
+                        std::chrono::duration_cast<std::chrono::microseconds>(overlap).count());
+                }
+            }
+        }
+    }
+#endif
+    if(!tonal_result)tonal_result.emplace(measure_m20());
+    auto& tonal=*tonal_result;
+    if(spec.serial_timing)spec.serial_timing->m20_us+=
+        std::chrono::duration_cast<std::chrono::microseconds>(m1-m0).count();
     if(!tonal)return R::failure(*tonal.error());
     if(cancellation&&cancellation->load(std::memory_order_acquire))
         return fail("L3_ONCE_CANCELLED_AFTER_M20");
@@ -259,11 +313,10 @@ measure_real_full_owned_pcm_native_once(
         for(const auto& b:spec.stereo_bands)
             s03.multiband.push_back({b.exact_canonical_index,{},{}});
     }
-    const auto p04_start=NativeOnePassTiming::Clock::now();
-    auto p04=m05m06_real::measure_product_p04_d07_d09(
-        view,static_cast<std::int64_t>(spec.phase6_active_pcm_frames),
-        true,cancellation);
-    if(spec.serial_timing)spec.serial_timing->p04_us+=NativeOnePassTiming::elapsed(p04_start);
+    if(!p04_result)p04_result.emplace(measure_p04());
+    auto& p04=*p04_result;
+    if(spec.serial_timing)spec.serial_timing->p04_us+=
+        std::chrono::duration_cast<std::chrono::microseconds>(p1-p0).count();
     if(p04.reason!=m05m06_real::P04ProductObservationReason::ready)
         return fail("L3_ONCE_NATIVE_P04_INVALID");
     std::optional<NativeSpectralSeedCarrier> carrier;
