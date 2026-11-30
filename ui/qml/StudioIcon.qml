@@ -10,7 +10,12 @@ Canvas {
     // Brighter same-hue phosphor glow follows the silhouette, not a second LED.
     // Default/unconfigured icons and non-chain controls remain unlit.
     property bool glowEnabled: false
-    readonly property real glowBlur: glowEnabled ? 10.0 : 0.0
+    readonly property bool processingProfile: kind === "profile-background"
+        || kind === "profile-balanced" || kind === "profile-high-performance"
+    // PO screenshot 2026-11-30: sampled core hues (raster estimates).
+    readonly property color profileInk: kind === "profile-background" ? "#AFAFAF"
+        : kind === "profile-balanced" ? "#69B4FA" : "#09B74C"
+    readonly property real glowBlur: glowEnabled && !processingProfile ? 10.0 : 0.0
     readonly property color glowTint: Qt.lighter(strokeColor, 1.65)
 
     implicitWidth: 18
@@ -34,7 +39,7 @@ Canvas {
         const sy = height / 18.0
         // Utility glyphs must retain a square design coordinate system
         // even if a Controls content slot acquires a rectangular size.
-        if (kind === "preset-reset" || kind === "preset-open" || kind === "preset-save") {
+        if (processingProfile || kind === "preset-reset" || kind === "preset-open" || kind === "preset-save") {
             const uniform = Math.min(sx, sy)
             ctx.translate((width - 18.0 * uniform) / 2.0,
                           (height - 18.0 * uniform) / 2.0)
@@ -75,7 +80,63 @@ Canvas {
         // PO-approved source silhouettes, 2026-10-25, 18x18 optical grid.
         // Keep the family hue, opacity and fixed 16px row slot in
         // DspChainSelector; these are semantic glyphs, never LED dots.
-        if (kind === "module-gain") {
+        if (processingProfile) {
+            // Frozen PO visual reference, reconstructed on a 24-unit grid.
+            // These utility glyphs do not inherit DSP family glow or tint.
+            ctx.save()
+            ctx.scale(0.75, 0.75)
+            ctx.shadowBlur = 0
+            ctx.shadowColor = "transparent"
+            ctx.strokeStyle = profileInk
+            ctx.fillStyle = profileInk
+            ctx.lineWidth = 2.0
+            if (kind === "profile-background") {
+                // Wide low-charge battery; rounded case and two vertical ticks.
+                ctx.beginPath()
+                ctx.moveTo(4, 7); ctx.lineTo(16, 7)
+                ctx.quadraticCurveTo(18, 7, 18, 9)
+                ctx.lineTo(18, 15)
+                ctx.quadraticCurveTo(18, 17, 16, 17)
+                ctx.lineTo(4, 17)
+                ctx.quadraticCurveTo(2, 17, 2, 15)
+                ctx.lineTo(2, 9)
+                ctx.quadraticCurveTo(2, 7, 4, 7)
+                ctx.closePath(); ctx.stroke()
+                line(22, 11, 22, 13)
+                line(6, 11, 6, 13)
+            } else if (kind === "profile-balanced") {
+                // Symmetric curved beam, two hollow triangular pans, foot.
+                ctx.lineWidth = 2.15
+                ctx.beginPath()
+                ctx.moveTo(3, 7); ctx.lineTo(5, 7)
+                ctx.bezierCurveTo(7.5, 7, 10.0, 6.0, 12, 4.5)
+                ctx.bezierCurveTo(14.0, 6.0, 16.5, 7, 19, 7)
+                ctx.lineTo(21, 7)
+                ctx.moveTo(12, 3.0); ctx.lineTo(12, 21)
+                ctx.moveTo(7.5, 21); ctx.lineTo(16.5, 21)
+                ctx.moveTo(5, 8); ctx.lineTo(2, 16)
+                ctx.bezierCurveTo(3.5, 17.8, 6.5, 17.8, 8, 16)
+                ctx.closePath()
+                ctx.moveTo(19, 8); ctx.lineTo(16, 16)
+                ctx.bezierCurveTo(17.5, 17.8, 20.5, 17.8, 22, 16)
+                ctx.closePath()
+                ctx.stroke()
+            } else {
+                // Open dial and the approved solid tapered needle, not a line.
+                ctx.lineWidth = 2.25
+                ctx.beginPath()
+                ctx.arc(12, 13, 9.0, 2.35, 7.075, false)
+                ctx.stroke()
+                ctx.beginPath()
+                ctx.moveTo(16.5, 9.4)
+                ctx.bezierCurveTo(16.4, 11.6, 14.5, 15.9, 13.3, 17.2)
+                ctx.bezierCurveTo(12.4, 18.1, 10.1, 17.6, 9.9, 16.0)
+                ctx.bezierCurveTo(9.7, 14.4, 12.6, 11.6, 16.5, 9.4)
+                ctx.closePath()
+                ctx.fill()
+            }
+            ctx.restore()
+        } else if (kind === "module-gain") {
             // ONE luminous horizontal GAIN fader, distinct from EQ's
             // three vertical sliders. Preserve 18x18 scale, single-track
             // phosphor halo and caller-owned dim/glow/bypass semantics.
