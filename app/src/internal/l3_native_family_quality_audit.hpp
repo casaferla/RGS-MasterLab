@@ -38,5 +38,7 @@ struct NativeFamilyQualityAudit final {
     bool domain_observed{},domain_ready{},combined_observed{},combined_complete{};
     std::array<FamilyStageAudit,4> domains;
     FamilyStageAudit combined;
+    bool shortlist_observed{};
+    FamilyRoleCounts shortlisted,shortlisted_available;
 };
 } // namespace rgsml::app::l3_automatch
