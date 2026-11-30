@@ -186,6 +186,7 @@ jobs:
           Copy-Item -LiteralPath $test[0].FullName -Destination $bench.FullName
           Copy-Item -LiteralPath (Join-Path $qt 'bin/Qt6Test.dll') -Destination $bench.FullName
           Copy-Item -LiteralPath 'tools/qualification/run_l3_local_music_benchmark.ps1' -Destination $bench.FullName
+          Copy-Item -LiteralPath 'tools/qualification/compare_l3_am_parallel_replays.ps1' -Destination $bench.FullName
           Copy-Item -LiteralPath 'docs/architecture/L3_NATIVE_SEARCH_PERFORMANCE_EVIDENCE_20261126.md' -Destination $bench.FullName
           $env:PATH="$($bench.FullName);$stage/bin;$env:PATH"
           $env:RGSML_PLAYBACK_FIR_ROOT=Join-Path $stage 'bin/resources/fir'
