@@ -1,6 +1,6 @@
 #pragma once
-// Session-scoped replay qualification runtime. The primary evaluator
-// thread binds this object lazily and remains its sole submission owner.
+// Session-scoped qualification runtime. The coordinator (or serial
+// evaluator in analyzer-only mode) binds this object lazily and owns dispatch.
 // The extra worker is persistent, never nested or concurrently submitted.
 // The ledger charges an estimated transient concurrency envelope only;
 // retained result facts and baseline serial allocations need a separate
@@ -15,6 +15,10 @@ public:
     QualificationAnalyzerRuntime()=default;
     QualificationAnalyzerRuntime(const QualificationAnalyzerRuntime&)=delete;
     QualificationAnalyzerRuntime& operator=(const QualificationAnalyzerRuntime&)=delete;
+    // Count only completed dedicated analyzer pairs, not candidate pairs.
+    [[nodiscard]] std::uint32_t record_analyzer_call() noexcept {
+        return owner_&&*owner_==std::this_thread::get_id()?++analyzer_calls_:0U;
+    }
     class Lease final {
     public:
         Lease()=default;
@@ -66,6 +70,7 @@ private:
         // facts/PCM. OS samples still reflect resident allocations.
         if(ledger_->retire(ticket))(void)ledger_->release_destroyed(ticket);
     }
+    std::uint32_t analyzer_calls_{};
     std::optional<std::thread::id> owner_;
     std::optional<ResourceLedger> ledger_;
     std::optional<SerialWorker> worker_;
