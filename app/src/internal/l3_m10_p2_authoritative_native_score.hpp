@@ -7,7 +7,7 @@
 // the owner-authenticated native triple resolver. Missing fragments
 // never acquire an M10 score, even if M21 shows nine plausible values.
 // This does NOT publish a Product graph, alter M17 or verify M13.
-#include "l3_m10_p2_full_native_evidence.hpp"
+#include "l3_m10_native_trial_measurement_receipt.hpp"
 #include "l3_m10_p2_actual_m16_guard.hpp"
 #include "l3_m11_actual_native_stereo_safety.hpp"
 #include "l3_m10_p2_verified_candidate_triple.hpp"
@@ -113,7 +113,8 @@ measure_and_score_m10_p2_full_native_candidate(
     ResolveAllRealNativeTripleFragments&& resolve_original_m05m06,
     const std::atomic<bool>* cancellation=nullptr,
     const M10ExactFixedPrefix* exact_fixed_prefix=nullptr,
-    offline::SerialWorker* executor=nullptr)
+    offline::SerialWorker* executor=nullptr,
+    NativeTrialMeasurementReceipt* joined_measurement=nullptr)
 {
     if(!current_product_source_reference_and_candidate_attested||
        exact_phase6_m07_generation.empty()||
@@ -146,7 +147,17 @@ measure_and_score_m10_p2_full_native_candidate(
         return measure_m10_p2_full_native_once(candidate,std::move(native_spec),
             exact_pre_p2_prefix,cancellation,exact_fixed_prefix);
     };
-    auto measured=executor?executor->execute(execute_native):execute_native();
+    // A joined receipt can only come from the genuine native job; it
+    // is consumed on this coordinator after the original preflight.
+    // Never rerender on a missing/mismatched/consumed receipt.
+    using NativeResult=core::Result<M10P2FullNativeEvidence>;
+    auto measured=[&]()->NativeResult{
+        if(!joined_measurement)return executor?executor->execute(execute_native):execute_native();
+        auto actual=joined_measurement->take_for(candidate,native_spec);
+        if(!actual)return NativeResult::failure(core::Error{
+            core::ErrorCode::InvalidState,"L3_M10_JOINED_MEASUREMENT_MISMATCH"});
+        return std::move(*actual);
+    }();
     if(!measured)
         return {P2NativeCostReason::real_render_or_analysis_failed,
                 {},{},{},measured.error()->message() };
