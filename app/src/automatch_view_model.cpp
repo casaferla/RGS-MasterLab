@@ -1,4 +1,5 @@
 #include "automatch_view_model.hpp"
+#include "playback_transport_view_model.hpp"
 #include <QUuid>
 #include <QStringList>
 #include <QThread>
@@ -35,8 +36,25 @@ AutoMatchViewModel::AutoMatchViewModel(Action::Controllers product,const Action:
 }
 AutoMatchViewModel::~AutoMatchViewModel()
 {
+    offline_playback_->publish(false);
     if(transfer_cancel_)transfer_cancel_->store(true,std::memory_order_release);
     if(selector_.private_transfer_audition_active())(void)selector_.end_private_transfer_audition();
+}
+void AutoMatchViewModel::bind_offline_transport(PlaybackTransportViewModel& transport) {
+    if(!owner()||transport.thread()!=thread()||offline_transport_)return;
+    offline_transport_=&transport;
+    connect(&transport,&PlaybackTransportViewModel::playbackChanged,this,
+        [this]{refresh_offline_playback();});
+    connect(&transport,&QObject::destroyed,this,[this]{offline_playback_->publish(false);});
+    refresh_offline_playback();
+}
+void AutoMatchViewModel::refresh_offline_playback() {
+    if(!owner())return;
+    if(!offline_transport_){offline_playback_->publish(false);return;}
+    const auto snapshot=offline_transport_->playback_snapshot();
+    offline_playback_->publish(snapshot&&
+        (snapshot.value()->state==core::PlaybackState::STOPPED||
+         snapshot.value()->state==core::PlaybackState::NO_SOURCE));
 }
 bool AutoMatchViewModel::transfer_busy()const{return owner()&&transfer_worker_.valid();}
 bool AutoMatchViewModel::transfer_ready()const{return owner()&&static_cast<bool>(transfer_candidate_);}
@@ -425,6 +443,16 @@ bool AutoMatchViewModel::start(double total,double tonal,double dynamics,double 
     if(!operation) {
         error_=QString::fromStdString(operation.error()->message());emit changed();return false;
     }
+    refresh_offline_playback();
+    operation.value()->policy.playback_admission=offline_playback_;
+    // Ordinary Product remains serial. Explicit development opt-in
+    // allows physical qualification on a Windows artifact only.
+#if defined(_WIN32) && defined(_M_X64)
+    if(offline_transport_&&qEnvironmentVariableIntValue("RGSML_AM_PAR_IDLE_QUALIFICATION")==1) {
+        operation.value()->policy.qualify_independent_original_pair=true;
+        operation.value()->policy.qualify_independent_analyzers=true;
+    }
+#endif
     if(!action_.begin(std::move(*operation.value()),[] {return new_uuid();})) {
         error_=QStringLiteral("AutoMatch search could not start.");emit changed();return false;
     }
@@ -535,6 +563,7 @@ QVariantList AutoMatchViewModel::achieved_match()const
 }
 void AutoMatchViewModel::refresh() {
     if(!owner()||publishing_)return;
+    refresh_offline_playback();
     action_.poll();
     poll_transfer();
     // Freeze search wall time on the first terminal/search-review phase.
