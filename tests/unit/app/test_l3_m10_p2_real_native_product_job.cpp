@@ -139,6 +139,16 @@ namespace canonical=a::canonical;
 class P2RealNativeProductTest final:public QObject {
     Q_OBJECT
 private slots:
+    void canonicalPreflightRejectsRevisionOnlyDraft() {
+        const auto base=canonical_fixture();QVERIFY(base);
+        const auto gain=dsp::GainParameters::create(3.0);QVERIFY(gain);
+        const canonical::SlotEdit edit{canonical::Slot::input_gain,base->bindings[0].instance_id,*gain.value(),false};
+        auto candidate=canonical::draft(*base,std::span<const canonical::SlotEdit>{&edit,1});QVERIFY(candidate);
+        candidate->bindings=base->bindings;
+        const auto identity=a::m10_frozen::exact_native_graph_content(candidate->chain,candidate->bindings,*base->registry);
+        QVERIFY(identity);candidate->candidate_identity=*identity;
+        QVERIFY(!canonical::exact_draft_current(*base,*candidate,base->chain,base->bindings));
+    }
     void canonicalPeqCoordinatesRetainDistinctBandRouting() {
         const auto base=canonical_fixture();QVERIFY(base);
         const auto t_id=uuid("be000000-0000-4000-8000-000000000401");
