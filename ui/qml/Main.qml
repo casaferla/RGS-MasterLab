@@ -822,6 +822,10 @@ ApplicationWindow {
         }
         implicitWidth: boxWidth
         implicitHeight: (labelAbove ? 12 : 0) + dialSize + 24 + 4
+        readonly property real numericTop: amountStack.y + numericItem.y
+        readonly property real numericHeight: numericItem.height
+        readonly property real knobCenterY: amountStack.y + knobItem.y + knobItem.height / 2
+        property alias numericField: numericItem
 
         // Used only by the Product screenshot qualification, never by DSP.
         function geometryValid(panel) {
@@ -889,6 +893,7 @@ ApplicationWindow {
             }
         }
         Column {
+            id: amountStack
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.verticalCenter: parent.verticalCenter
             spacing: 2
@@ -2414,7 +2419,15 @@ ApplicationWindow {
 
                             function verifyAmountLayout() {
                                 if (!totalAmount.geometryValid(adaptiveContextWorkspace)
-                                    || amountDomains.count !== 4) return false
+                                    || amountDomains.count !== 4
+                                    || !realRegionPanel.verifyRegionLayout()) return false
+                                const actionPos = adaptiveStartAction.mapToItem(adaptiveContextWorkspace, 0, 0)
+                                const numericPos = totalAmount.numericField.mapToItem(adaptiveContextWorkspace, 0, 0)
+                                if (Math.abs(actionPos.y - numericPos.y) > 0.5
+                                    || Math.abs(adaptiveStartAction.height - totalAmount.numericHeight) > 0.5
+                                    || actionPos.x < numericPos.x + totalAmount.numericField.width
+                                    || actionPos.x + adaptiveStartAction.width > adaptiveContextWorkspace.width + 0.5
+                                    || adaptiveStartAction.width <= 0) return false
                                 for (let i = 0; i < amountDomains.count; ++i) {
                                     const control = amountDomains.itemAt(i)
                                     if (!control || !control.geometryValid(adaptiveContextWorkspace)) return false
@@ -2526,12 +2539,12 @@ ApplicationWindow {
                                         Layout.preferredWidth: 68
                                         Layout.fillHeight: true
                                     }
-                                    ColumnLayout {
+                                    Item {
                                         Layout.fillWidth: true
-                                        Layout.alignment: Qt.AlignVCenter
-                                        spacing: 3
+                                        Layout.fillHeight: true
                                         Text {
-                                            Layout.fillWidth: true
+                                            width: parent.width
+                                            y: totalAmount.knobCenterY - height / 2
                                             text: adaptiveContextWorkspace.matching ? "TOTAL MATCH %" : "RESTORATION"
                                             color: root.textPrimary
                                             font.family: "Segoe UI"
@@ -2540,6 +2553,7 @@ ApplicationWindow {
                                             elide: Text.ElideRight
                                         }
                                         StudioSegmentButton {
+                                            id: adaptiveStartAction
                                             objectName: adaptiveContextWorkspace.matching ? "autoMatchStartButton" : "openPrepareAdviceDialog"
                                             ToolTip.text: adaptiveContextWorkspace.matching ? "Start AutoMatch directly using the five amounts." : "View sample-rate and available RAM guidance."
                                             ToolTip.visible: adaptiveActionDwell.ready
@@ -2550,8 +2564,9 @@ ApplicationWindow {
                                             }
                                             text: adaptiveContextWorkspace.matching ? "AutoMatch" : "Sample rate / RAM…"
                                             tone: "primary"
-                                            Layout.fillWidth: true
-                                            Layout.preferredHeight: 24
+                                            width: parent.width
+                                            y: totalAmount.numericTop
+                                            height: totalAmount.numericHeight
                                             minimumControlWidth: 0
                                             enabled: adaptiveContextWorkspace.matching
                                                 ? !!root.appAutoMatchModel && root.appAutoMatchModel.canStart && autoMatchAmounts.amountsEditable
