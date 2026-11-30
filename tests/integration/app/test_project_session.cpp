@@ -848,6 +848,10 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             QVERIFY2(analyzerPairs>0,"Candidate M20/P04 qualification did not overlap");
             QVERIFY2(perf.candidate_pairs>0,"No actual independent candidate pair was dispatched");
             QCOMPARE(perf.candidate_pair_overlaps,perf.candidate_pairs);
+            QVERIFY2(perf.same_topology_candidate_pairs>0,"No same-topology independent proposal pair was dispatched");
+            QVERIFY2(perf.fixed_center_candidate_pairs>0,"No fixed-center minus/plus pair was dispatched");
+            QVERIFY(perf.fixed_center_candidate_pairs<=perf.same_topology_candidate_pairs);
+            QVERIFY(perf.same_topology_candidate_pairs<=perf.candidate_pairs);
             QCOMPARE(perf.candidate_pair_attempts,2U*perf.candidate_pairs);
             QCOMPARE(analyzerPairs+perf.candidate_pair_attempts,perf.attempted);
             QCOMPARE(perf.candidate_pair_memory_samples,perf.candidate_pairs);
@@ -860,6 +864,8 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             QCOMPARE(analyzerOverlapUs,std::int64_t{0});
             QCOMPARE(perf.candidate_pairs,0U);
             QCOMPARE(perf.candidate_pair_attempts,0U);
+            QCOMPARE(perf.same_topology_candidate_pairs,0U);
+            QCOMPARE(perf.fixed_center_candidate_pairs,0U);
         }
 #endif
         qInfo("Distinct candidate pairs=%u attempts=%u actual_overlaps=%u overlap_us=%lld memory_samples=%u peak_ws_bytes=%llu peak_pagefile_bytes=%llu",
@@ -867,6 +873,8 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             static_cast<long long>(perf.candidate_pair_overlap_us),perf.candidate_pair_memory_samples,
             static_cast<unsigned long long>(perf.candidate_pair_peak_ws),
             static_cast<unsigned long long>(perf.candidate_pair_peak_pagefile));
+        qInfo("Distinct candidate pair classes: same_topology=%u fixed_center=%u",
+            perf.same_topology_candidate_pairs,perf.fixed_center_candidate_pairs);
         qInfo("Persistent analyzer worker calls=%u memory_samples=%u process_peak_ws_bytes=%llu process_peak_pagefile_bytes=%llu",
             analyzerPairs,memorySamples,static_cast<unsigned long long>(peakWs),
             static_cast<unsigned long long>(peakPagefile));
