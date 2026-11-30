@@ -858,6 +858,24 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             for(std::size_t i=0;i<a::native_quality_roles.size();++i)
                 qInfo("Quality shortlist role=%s selected=%u available=%u",a::native_quality_roles[i].data(),
                     familyAudit.shortlisted.roles[i],familyAudit.shortlisted_available.roles[i]);
+        const auto& trialAudit=perf.trial_quality;
+        qInfo("Quality trial observations=%u measured=%u unknown_graph=%u",
+            trialAudit.all.observations,trialAudit.all.measured,trialAudit.unknown_graph.observations);
+        for(std::size_t i=0;i<a::native_quality_roles.size();++i){
+            const auto& with=trialAudit.with_role[i];
+            const auto& without=trialAudit.without_role[i];
+            qInfo("Quality trial role=%s with=%u measured=%u without=%u measured_without=%u protected_or_safety_refused=%u",
+                a::native_quality_roles[i].data(),with.observations,with.measured,without.observations,
+                without.measured,with.reasons[5]);
+            for(std::size_t d=0;d<4;++d){
+                if(with.best_domain_loss[d])
+                    qInfo("Quality trial role=%s best_observed_with domain=%zu loss=%.12g",
+                        a::native_quality_roles[i].data(),d,*with.best_domain_loss[d]);
+                if(without.best_domain_loss[d])
+                    qInfo("Quality trial role=%s best_observed_without domain=%zu loss=%.12g",
+                        a::native_quality_roles[i].data(),d,*without.best_domain_loss[d]);
+            }
+        }
         qInfo("Original source pair dedicated worker: %d overlap_us=%lld",
             completed->original_pair_dedicated?1:0,
             static_cast<long long>(completed->original_pair_overlap_us));
