@@ -2697,6 +2697,16 @@ void P2RealNativeProductTest::nativeDomainSelectionKeepsUnavailableNumericWinner
     QVERIFY(selected.ready);
     QCOMPARE(selected.numeric[1].numeric_selected_indices.size(),std::size_t{8});
     QVERIFY(selected.numeric[1].ledger.front().selected_but_unavailable);
+    a::NativeFamilyQualityAudit quality;
+    m09::audit_native_domain_selection(selected,quality);
+    QVERIFY(quality.domain_observed&&quality.domain_ready);
+    const auto& dynamics=quality.domains[1];
+    QVERIFY(dynamics.reconciled());
+    QCOMPARE(dynamics.examined.families,12U);
+    QCOMPARE(dynamics.legal.families,12U);
+    QCOMPARE(dynamics.available.families,11U);
+    QCOMPARE(dynamics.retained.families,8U);
+
     const auto combined=m09::enumerate_retained_domain_cartesian(selected);
     QVERIFY(combined);
     QCOMPARE(combined->size(),std::size_t{8});
