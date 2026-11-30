@@ -18,6 +18,7 @@
 #include "internal/l3_m10_p2_full_native_evidence.hpp"
 #include "internal/l3_m10_p2_authoritative_native_score.hpp"
 #include "internal/l3_native_automatch_worker.hpp"
+#include "internal/l3_native_quality_names.hpp"
 #include "internal/l3_native_common_analysis_spec.hpp"
 #include "internal/l3_native_qt_search_worker.hpp"
 #include "internal/l3_m12_preserved_native_winner.hpp"
@@ -2187,17 +2188,24 @@ void P2RealNativeProductTest::nativeMacroSeedUsesMeasuredRmsMembershipAndCoheren
     }
     const m08::AmountConfig amount{1.0,{1.0,1.0,1.0,1.0},1U};
     const std::array<bool,4> requested{false,true,false,false};
-    const auto seed=m09::derive_native_macro_seed(fixed,amount,requested,m09::MacroMode::linked_max,false);
+    m09::NativeMacroAudit audit;
+    const auto seed=m09::derive_native_macro_seed(fixed,amount,requested,m09::MacroMode::linked_max,false,&audit);
     QVERIFY(seed);
+    QVERIFY(audit.stage==m09::NativeMacroStage::ready);
+    QVERIFY(audit.reduction_reason==m09::MacroSeedReason::ready);
+    QCOMPARE(audit.coherent_groups,2U);
+    QVERIFY(audit.threshold_reason==m09::ThresholdSeedReason::ready);
     QCOMPARE(seed->payload.threshold_dbfs(),-11.0);
     QCOMPARE(seed->payload.ratio(),2.0);
     QCOMPARE(seed->payload.makeup_gain_db(),0.0);
     QVERIFY(seed->payload.channel_link()==dsp::CompressorChannelLink::LINKED_MAX);
-    QVERIFY(!m09::derive_native_macro_seed(fixed,amount,requested,m09::MacroMode::stereo_mean,false));
+    QVERIFY(!m09::derive_native_macro_seed(fixed,amount,requested,m09::MacroMode::stereo_mean,false,&audit));
+    QVERIFY(audit.stage==m09::NativeMacroStage::invalid_mode);
     const auto stereo=m09::derive_native_macro_seed(fixed,amount,requested,m09::MacroMode::stereo_mean,true);
     QVERIFY(stereo&&stereo->payload.channel_link()==dsp::CompressorChannelLink::LINKED_MEAN);
     fixed.measured_fixed_native_windows->complete_native_windows.front().absolute_start_frame=1;
-    QVERIFY(!m09::derive_native_macro_seed(fixed,amount,requested,m09::MacroMode::linked_max,false));
+    QVERIFY(!m09::derive_native_macro_seed(fixed,amount,requested,m09::MacroMode::linked_max,false,&audit));
+    QVERIFY(audit.stage==m09::NativeMacroStage::missing_rms);
     fixed.measured_fixed_native_windows.reset();
     QVERIFY(!m09::derive_native_macro_seed(fixed,amount,requested,m09::MacroMode::linked_max,false));
 }
