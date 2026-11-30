@@ -1,5 +1,6 @@
 #include "internal/offline_resource_ledger.hpp"
 #include "internal/offline_batch_executor.hpp"
+#include "internal/offline_lane_governor.hpp"
 #include "internal/offline_lane_policy.hpp"
 #include "internal/offline_cpu_sampler.hpp"
 #include "internal/offline_processing_profile.hpp"
@@ -84,6 +85,33 @@ static_assert(std::is_same_v<
 class P2RealNativeProductTest final:public QObject {
     Q_OBJECT
 private slots:
+    void offlineLaneGovernorNeedsContinuousFreshSamples() {
+        using namespace rgsml::app::offline;
+        using namespace std::chrono_literals;
+        LaneGovernor governor;
+        LanePolicy policy;
+        const auto t=CpuClock::time_point{}+1s;
+        LaneInputs in{ProcessingProfile::high_performance,std::nullopt,8,8,true,false};
+        const auto observe=[&](int seconds){
+            const auto at=t+seconds*1s;
+            in.cpu=CpuObservation{at,16,10000};
+            return governor.observe(policy,in,at);
+        };
+        for(int i=0;i<10;++i)QCOMPARE(observe(i).lanes,0U);
+        QCOMPARE(observe(10).lanes,1U);
+        for(int i=11;i<20;++i)QCOMPARE(observe(i).lanes,1U);
+        QCOMPARE(observe(20).lanes,2U);
+        in.memory_lanes=1;QCOMPARE(observe(21).lanes,1U);
+        in.playback_idle=false;QCOMPARE(observe(22).lanes,0U);
+        in.playback_idle=true;in.memory_lanes=8;
+        QCOMPARE(observe(23).lanes,0U);
+        QCOMPARE(observe(25).lanes,0U);
+        for(int i=26;i<35;++i)QCOMPARE(observe(i).lanes,0U);
+        QCOMPARE(observe(35).lanes,1U);
+        in.cancelled=true;QCOMPARE(observe(36).lanes,0U);
+        governor.reset();in.cancelled=false;
+        QCOMPARE(observe(37).lanes,0U);
+    }
     void offlineLanePolicyRespectsHardCaps() {
         using namespace rgsml::app::offline;
         using namespace std::chrono_literals;
