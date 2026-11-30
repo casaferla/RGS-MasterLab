@@ -38,6 +38,7 @@ original_pair_qualification_envelope(std::uint64_t prepared_frames,std::uint64_t
 }
 struct OriginalPairQualification final {
     bool requested{},dedicated{};
+    std::int64_t overlap_us{};
 };
 [[nodiscard]] inline core::Result<OriginalPreparedReferenceNativeFacts>
 measure_product_qt_original_pair_native_worker(
@@ -83,7 +84,7 @@ measure_product_qt_original_pair_native_worker(
           static_cast<std::uint32_t>(captured.source.prepared->view().format().sample_rate().value()))||
        !bind_product_native_fft_metadata(exact_reference_native_spec,captured.reference.sample_rate_hz))
         return fail("L3_PRODUCT_NATIVE_PAIR_FFT_METADATA_INVALID");
-    if(qualification)qualification->dedicated=false;
+    if(qualification){qualification->dedicated=false;qualification->overlap_us=0;}
     const auto observe_prepared=[&]{return observe_original_owned_full_source_once(
         captured.source.prepared->buffer(),
         native_product_original_identity(
@@ -113,7 +114,16 @@ measure_product_qt_original_pair_native_worker(
             const auto ticket=ledger.reserve(*envelope,offline::ResourceLedger::Clock::now());
             if(ticket&&ledger.materialize(*ticket,offline::ResourceLedger::Clock::now())) {
                 offline::SerialWorker executor;
-                auto pair=executor.execute_independent_pair(observe_prepared,observe_gold);
+                using Clock=std::chrono::steady_clock;
+                Clock::time_point p0,p1,g0,g1;
+                auto pair=executor.execute_independent_pair([&]{
+                    p0=Clock::now();auto r=observe_prepared();p1=Clock::now();return r;
+                },[&]{
+                    g0=Clock::now();auto r=observe_gold();g1=Clock::now();return r;
+                });
+                const auto overlap=std::min(p1,g1)-std::max(p0,g0);
+                qualification->overlap_us=std::max<std::int64_t>(0,
+                    std::chrono::duration_cast<std::chrono::microseconds>(overlap).count());
                 qualification->dedicated=executor.worker_calls()==1;
                 prepared_result.emplace(std::move(pair.first));
                 gold_result.emplace(std::move(pair.second));
@@ -121,7 +131,6 @@ measure_product_qt_original_pair_native_worker(
                 // covers this isolated qualification region only; the
                 // retained facts below remain part of the serial session.
                 // A full production ledger must account for their lifetime.
-
             }
         }
     }
