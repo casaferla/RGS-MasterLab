@@ -1,5 +1,6 @@
 #include "internal/offline_resource_ledger.hpp"
 #include "internal/offline_batch_executor.hpp"
+#include "internal/offline_batch_admission.hpp"
 #include "internal/offline_lane_governor.hpp"
 #include "internal/offline_lane_policy.hpp"
 #include "internal/offline_cpu_sampler.hpp"
@@ -85,6 +86,31 @@ static_assert(std::is_same_v<
 class P2RealNativeProductTest final:public QObject {
     Q_OBJECT
 private slots:
+    void offlineBatchAdmissionKeepsChargeUntilDestruction() {
+        using namespace rgsml::app::offline;
+        using L=ResourceLedger;
+        using namespace std::chrono_literals;
+        L ledger;BatchAdmission grant(ledger);
+        const auto t=L::Clock::time_point{}+1s;
+        QVERIFY(ledger.begin(1));
+        QVERIFY(ledger.sample({t,{100,100},{10,10},true},t));
+        QVERIFY(grant.reserve({10,20},4,t));
+        QCOMPARE(grant.lanes(),4U);
+        QVERIFY(!grant.reserve({1,1},1,t));
+        QVERIFY(!grant.release_destroyed());
+        QVERIFY(grant.materialize(t));
+        QVERIFY(!grant.abandon());
+        QVERIFY(grant.retire());
+        QCOMPARE(ledger.charged().commit,L::Bytes{80});
+        QVERIFY(!ledger.begin(2));
+        QVERIFY(grant.release_destroyed());
+        QCOMPARE(grant.lanes(),0U);
+        QCOMPARE(ledger.charged().commit,L::Bytes{0});
+        QVERIFY(grant.reserve({10,20},1,t));
+        QVERIFY(!grant.materialize(t+2s));
+        QVERIFY(grant.abandon());
+        QVERIFY(ledger.begin(2));
+    }
     void offlineLaneGovernorNeedsContinuousFreshSamples() {
         using namespace rgsml::app::offline;
         using namespace std::chrono_literals;
