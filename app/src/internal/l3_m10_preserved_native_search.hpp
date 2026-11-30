@@ -140,6 +140,16 @@ struct NativeSearchPerformance final {
                     " analyzer_pair="+(timing->analyzer_pair_dedicated?"1":"0")+
                     " analyzer_overlap_us="+std::to_string(timing->analyzer_overlap_us)+
                     " analyzer_worker_sequence="+std::to_string(timing->analyzer_worker_sequence);
+                if(timing->analyzer_memory_before&&timing->analyzer_memory_after){
+                    const auto& b=*timing->analyzer_memory_before;
+                    const auto& a=*timing->analyzer_memory_after;
+                    line+=" analyzer_ws_before="+std::to_string(b.working_set)+
+                        " analyzer_ws_after="+std::to_string(a.working_set)+
+                        " process_peak_ws="+std::to_string(a.peak_working_set)+
+                        " analyzer_private_before="+std::to_string(b.private_commit)+
+                        " analyzer_private_after="+std::to_string(a.private_commit)+
+                        " process_peak_pagefile="+std::to_string(a.peak_pagefile_usage);
+                }
             }
             if(!score.failure_detail.empty())line+=" "+score.failure_detail.substr(0,4096);
             native_trial_diagnostics.push_back(std::move(line));
