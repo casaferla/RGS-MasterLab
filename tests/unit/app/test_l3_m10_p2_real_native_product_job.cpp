@@ -91,6 +91,30 @@ static_assert(std::is_same_v<
 class P2RealNativeProductTest final:public QObject {
     Q_OBJECT
 private slots:
+    void nativeTrialQualityKeepsRoleLossesSeparate() {
+        a::NativeTrialQualityAudit audit;
+        a::TrialRoleMask mask{};mask[0]=true;mask[2]=true;
+        a::m10_frozen::TargetCost cost;
+        cost.status=a::m10_frozen::TargetCostStatus::measured;cost.j_target=5.0;
+        cost.domain_loss[0]=4.0;cost.domain_loss[1]=6.0;
+        audit.observe(mask,0,true,cost);
+        cost.domain_loss[0]=7.0;cost.domain_loss[1]=2.0;
+        mask[0]=false;
+        audit.observe(mask,0,true,cost);
+        audit.observe(mask,5,false,cost);
+        audit.observe(std::nullopt,2,false,std::nullopt);
+        QCOMPARE(audit.all.observations,4U);
+        QCOMPARE(audit.all.measured,2U);
+        QCOMPARE(audit.unknown_graph.observations,1U);
+        QCOMPARE(audit.with_role[2].observations,3U);
+        QCOMPARE(audit.with_role[2].measured,2U);
+        QCOMPARE(audit.with_role[2].reasons[5],1U);
+        QVERIFY(audit.with_role[2].best_domain_loss[0]==4.0);
+        QVERIFY(audit.with_role[2].best_domain_loss[1]==2.0);
+        QVERIFY(audit.with_role[0].best_domain_loss[1]==6.0);
+        QVERIFY(audit.without_role[0].best_domain_loss[1]==2.0);
+        QVERIFY(!audit.with_role[2].best_domain_loss[3]);
+    }
     void nativeFamilyQualityReportsIncompleteBinding() {
         namespace m09=a::m09_frozen;
         m09::NativeDomainSelection selected;
