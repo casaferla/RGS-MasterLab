@@ -3,6 +3,7 @@
 // M21 owner admission remains compile-checked at the actual app boundary
 // and by its dedicated isolated dual-platform tests.
 #include "internal/l3_m12_product_preview_worker_ticket.hpp"
+#include "internal/offline_pcm_digest_qt.hpp"
 #include "internal/l3_manual_match_transfer_project.hpp"
 
 #include <rgsml/audio/audio_buffer_view.hpp>
@@ -475,6 +476,13 @@ bool MasteringPreviewController::published_preview_is_exact_owner(
     return owner&&published_preview_matches_current_bindings()&&acceptedPreviewOwner_.lock()==owner;
 }
 
+QString MasteringPreviewController::published_linked_pcm_sha256(
+    const std::shared_ptr<const render::RenderResult>& owner) const
+{
+    return m12ReplayTicket_&&published_preview_is_exact_owner(owner)?
+        acceptedLinkedPcmDigest_:QString{};
+}
+
 bool MasteringPreviewController::published_preview_matches_current_bindings() const
 {
     // Only the Qt owner may inspect accepted preview and mutable chain
@@ -700,6 +708,14 @@ void MasteringPreviewController::worker_loop()
                 log.write(row.toUtf8());
             }
         }
+        // Hash the immutable linked render on the existing worker. The
+        // real Product publisher moves this exact PCM into the selector.
+        // Diagnostic failure must not change numerical acceptance.
+        QString nativeDigest;
+        if(job.m12ReplayTicket&&renderResult) {
+            try {nativeDigest=internal::native_pcm_sha256(renderResult.value()->view());}
+            catch(...) {}
+        }
         auto outcome = std::make_shared<core::Result<render::RenderResult>>(std::move(renderResult));
         const auto gen = job.generation;
         const auto preparedForJob = job.preparedSnapshot;
@@ -719,7 +735,7 @@ void MasteringPreviewController::worker_loop()
             this,
             [this, gen, outcome, preparedForJob,
              linkedTicket, transferTicket, jobRegistry, jobRevision, jobContext,
-             jobNodes, jobBindings] {
+             jobNodes, jobBindings, nativeDigest] {
                 // A source switch may not trigger a new DSP preview; check
                 // the ORIGINAL prepared owner before publishing stale audio.
                 if (!snapshotProvider_ || snapshotProvider_() != preparedForJob) {
@@ -775,7 +791,7 @@ void MasteringPreviewController::worker_loop()
                         return;
                     }
                 }
-                publish_preview_result(gen, outcome);
+                publish_preview_result(gen, outcome,nativeDigest);
             },
             Qt::QueuedConnection);
     }
@@ -783,7 +799,7 @@ void MasteringPreviewController::worker_loop()
 
 void MasteringPreviewController::publish_preview_result(
     std::uint64_t generation,
-    std::shared_ptr<core::Result<render::RenderResult>> outcome)
+    std::shared_ptr<core::Result<render::RenderResult>> outcome,QString nativeDigest)
 {
     if (generation != previewGeneration_) {
         ++staleResultsDiscarded_;
@@ -826,6 +842,7 @@ void MasteringPreviewController::publish_preview_result(
     acceptedPreviewChainRevision_=pendingPreviewChainRevision_;
     acceptedPreviewChainOwner_=pendingPreviewChainOwner_;
     acceptedPreviewGeneration_=generation;
+    acceptedLinkedPcmDigest_=std::move(nativeDigest);
     previewStatus_ = QStringLiteral("READY");
     previewError_.clear();
     emit changed();
