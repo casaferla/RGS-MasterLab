@@ -54,6 +54,7 @@ struct NativeAutoMatchWorkerInputs final {
     std::optional<m09_frozen::NativeOwnedP2Seed> owned_p2{};
     std::optional<m10_frozen::NativeSearchPerformance::Clock::time_point> performance_start{};
     bool product_recovery_v2{};
+    bool qualify_independent_analyzers{};
 };
 // Nonpublishing adapter for an actual insertion observation. The
 // ordinary M10 scorer never consumes this view or its preterminal PCM.
@@ -193,6 +194,7 @@ template<class ResolveOriginalDefinitions,class AllocateBand,class ResolveAuthor
 #else
         nullptr
 #endif
+        ,input.qualify_independent_analyzers
     };
     out.search.fixed_gate=m10_frozen::assess_native_fixed_search_gate(env,input.amount,input.requested,
         input.exact_current_endpoint_safety_attested);
