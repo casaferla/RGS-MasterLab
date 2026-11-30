@@ -223,7 +223,7 @@ jobs:
   music_replay:
     name: Music Replay (80/90/85/95/90)
     runs-on: windows-2022
-    timeout-minutes: 120
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
         with:
@@ -265,7 +265,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { Get-Content $log -Tail 80; throw 'CONFIGURE_FAILED' }
           cmake --build build-l3-package --config Release --parallel 4 --target rgsml_project_session_tests *> $log
           if ($LASTEXITCODE -ne 0) { Get-Content $log -Tail 100; throw 'BUILD_FAILED' }
-      - name: Run native AutoMatch with actual full-track files
+      - name: Run serial and parallel AutoMatch on the same runner
         shell: pwsh
         run: |
           $env:PATH="$env:GITHUB_WORKSPACE/6.8.3/msvc2022_64/bin;$env:PATH"
@@ -274,26 +274,26 @@ jobs:
           $env:QTEST_FUNCTION_TIMEOUT='4200000'
           $exe=@(Get-ChildItem build-l3-package -Filter rgsml_project_session_tests.exe -Recurse)
           if ($exe.Count -ne 1) { throw 'REPLAY_EXE_NOT_UNIQUE' }
-          $report=Join-Path $env:RUNNER_TEMP 'replay-result.txt'
-          & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -o "$report,txt"
-          $code=$LASTEXITCODE
-          if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report | Write-Host }
-          if (!(Test-Path -LiteralPath $report)) { throw 'MUSIC_REPLAY_REPORT_MISSING' }
-          $outcome=Select-String -LiteralPath $report -Pattern 'Music replay outcome:' | Select-Object -Last 1
-          $first=Select-String -LiteralPath $report -Pattern 'First admissible:' | Select-Object -Last 1
-          $verified=Select-String -LiteralPath $report -Pattern 'Full-track benchmark: M12 adoption and independent M13 numerical check passed' -Quiet
-          @("## Real music replay", "Commit: $env:GITHUB_SHA", "Amounts: 80 / 90 / 85 / 95 / 90", "Prepared 44.1 kHz / Reference 48 kHz", "QtTest exit: $code") >> $env:GITHUB_STEP_SUMMARY
-          if ($outcome) { $outcome.Line >> $env:GITHUB_STEP_SUMMARY }
-          if ($first) { $first.Line >> $env:GITHUB_STEP_SUMMARY }
-          if ($code -eq 0 -and $verified) {
-            "Result: M12 adoption and independent M13 numerical PASS (not formal FQ)" >> $env:GITHUB_STEP_SUMMARY
-          } elseif ($outcome -and $outcome.Line -match 'worker=4 status=3 fixed=2;' -and $outcome.Line -match 'admitted=0\b' -and $outcome.Line -match 'attempted=[1-9][0-9]*\b') {
-            "Result: NO ADMISSIBLE CANDIDATE — diagnostic outcome, not a successful match." >> $env:GITHUB_STEP_SUMMARY
-            Write-Warning 'MUSIC_REPLAY_NO_ADMISSIBLE_CANDIDATE; inspect retained full trial diagnostics.'
-          } else {
-            "Result: REPLAY FAILED or verification incomplete; inspect diagnostic artifact." >> $env:GITHUB_STEP_SUMMARY
-            throw 'MUSIC_REPLAY_FAILED'
+          $exeHash=(Get-FileHash -LiteralPath $exe[0].FullName -Algorithm SHA256).Hash
+          $cpu=(Get-CimInstance Win32_Processor | Select-Object -First 1).Name
+          @("## Real music A/B replay", "Commit: $env:GITHUB_SHA", "Executable SHA256: $exeHash", "Runner: $env:COMPUTERNAME", "CPU: $cpu", "Logical processors: $env:NUMBER_OF_PROCESSORS", "Amounts: 80 / 90 / 85 / 95 / 90", "Prepared 44.1 kHz / Reference 48 kHz", "Order: serial then parallel; fresh processes") >> $env:GITHUB_STEP_SUMMARY
+          foreach ($mode in @('serial','parallel')) {
+            $env:RGSML_AM_PAR_REPLAY_MODE=$mode
+            $report=Join-Path $env:RUNNER_TEMP "replay-$mode.txt"
+            & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -o "$report,txt"
+            $code=$LASTEXITCODE
+            if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report | Write-Host }
+            if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Full-track benchmark: M12 adoption and independent M13 numerical check passed' -Quiet)) {
+              throw "MUSIC_REPLAY_A_B_FAILED=$mode exit=$code"
+            }
           }
+          $serial=Join-Path $env:RUNNER_TEMP 'replay-serial.txt'
+          $parallel=Join-Path $env:RUNNER_TEMP 'replay-parallel.txt'
+          $comparison=Join-Path $env:RUNNER_TEMP 'replay-comparison.txt'
+          & ./tools/qualification/compare_l3_am_parallel_replays.ps1 -SerialReport $serial -ParallelReport $parallel |
+            Tee-Object -FilePath $comparison
+          Get-Content -LiteralPath $comparison >> $env:GITHUB_STEP_SUMMARY
+          Copy-Item -LiteralPath $parallel -Destination (Join-Path $env:RUNNER_TEMP 'replay-result.txt')
       - name: Retain diagnostic reports only
         if: always()
         uses: actions/upload-artifact@v4
@@ -302,6 +302,9 @@ jobs:
           path: |
             ${{ runner.temp }}/replay-build.log
             ${{ runner.temp }}/replay-result.txt
+            ${{ runner.temp }}/replay-serial.txt
+            ${{ runner.temp }}/replay-parallel.txt
+            ${{ runner.temp }}/replay-comparison.txt
           if-no-files-found: warn
           retention-days: 14
       - name: Remove local WAV copies
