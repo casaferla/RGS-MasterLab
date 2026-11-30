@@ -4,6 +4,7 @@
 #include "l3_m10_native_definition_builder.hpp"
 #include "l3_m09_native_fixed_seed_geometry.hpp"
 #include "l3_m09_native_owner_allocations.hpp"
+#include "l3_native_seed_quality_audit.hpp"
 #include <type_traits>
 #include <chrono>
 namespace rgsml::app::l3_automatch {
@@ -30,6 +31,7 @@ struct NativeAutoMatchWorkerResult final {
     m10_frozen::NativeOwnedP2EvaluationCounts owned_p2_counts{};
     NativeAutoMatchTiming timing{};
     m10_frozen::NativeSearchPerformance performance{};
+    NativeSeedQualityAudit seed_quality{};
     [[nodiscard]] constexpr bool authorizes_product_publication()const noexcept{return false;}
 };
 // Borrowed from the immutable Product session. This worker owns no
@@ -285,6 +287,8 @@ template<class ResolveOriginalDefinitions,class AllocateBand,class ResolveAuthor
         }
         }
     }
+    out.seed_quality=inspect_native_seed_bank(*bank,input.exact_event_context,
+        input.exact_fixed_stereo_insertion,protected_p2,p2_available);
     const m09_frozen::NativeFamilyBindingEnvironment binding{owners.frozen_registry,*bank,*out.fixed,
         input.amount,input.accepted_linked_revision,rate.value(),geometry->common_low,
         geometry->common_high,input.constraints};
