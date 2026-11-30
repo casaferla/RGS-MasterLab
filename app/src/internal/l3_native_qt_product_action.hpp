@@ -91,6 +91,15 @@ public:
         return phase_==Phase::numerical_pass&&operation_&&verification_result_
             ?&operation_->policy.amount:nullptr;
     }
+    // Read-only owner check for diagnostic consumers before the next poll.
+    [[nodiscard]] bool current_numerical_evidence()const {
+        if(!owner()||phase_!=Phase::numerical_pass||!verification_result_||!verification_owner_)
+            return false;
+        const auto now=fanout_.current_owner_snapshot();
+        return now&&((now->epoch==verification_owner_->epoch&&now->identity==verification_owner_->identity)||
+            fanout_.only_audition_switches_since(verification_owner_->epoch))&&
+            gold_.selection_revision()==verification_result_->source_reference_owner().reference_selection_revision;
+    }
     [[nodiscard]] const Completion* verification_result()const noexcept {
         return verification_result_?&*verification_result_:nullptr;
     }
