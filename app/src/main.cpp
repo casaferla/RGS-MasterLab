@@ -1301,7 +1301,8 @@ int main(int argc, char* argv[])
             m21ProductInbox,m21ProductStatusViewModel,
             [&previewController] {
                 return previewController.published_preview_matches_current_bindings();
-            }};
+            },
+            [&autoMatchViewModel] {return !autoMatchViewModel.busy();}};
     QTimer m21AnalysisPollTimer;
     m21AnalysisPollTimer.setInterval(250);
     QObject::connect(&m21AnalysisPollTimer,&QTimer::timeout,
