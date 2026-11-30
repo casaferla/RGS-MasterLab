@@ -1,5 +1,6 @@
 #include "internal/offline_resource_ledger.hpp"
 #include "internal/offline_batch_executor.hpp"
+#include "internal/offline_lane_diagnostics.hpp"
 #include "internal/offline_resource_decision.hpp"
 #include "internal/offline_worker_priority.hpp"
 #include "internal/offline_envelope_math.hpp"
@@ -89,6 +90,14 @@ static_assert(std::is_same_v<
 class P2RealNativeProductTest final:public QObject {
     Q_OBJECT
 private slots:
+    void offlineLaneDiagnosticReasonsAreStable() {
+        using namespace rgsml::app::offline;
+        QVERIFY(lane_limit_name(LaneLimit::memory)=="RAM/commit headroom");
+        QVERIFY(lane_limit_name(LaneLimit::playback)=="playback");
+        QVERIFY(lane_limit_name(LaneLimit::recovery)=="recovery hysteresis");
+        QVERIFY(lane_limit_name(LaneLimit::missing_cpu)=="CPU observation unavailable");
+        QVERIFY(lane_limit_name(static_cast<LaneLimit>(255))=="unknown");
+    }
     void offlineLaneGovernorRejectsRepeatedCpuSamples() {
         using namespace rgsml::app::offline;
         using namespace std::chrono_literals;
