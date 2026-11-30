@@ -2829,9 +2829,10 @@ bool ProjectSessionViewModel::private_m21_processed_scope_current(
     if(previewController_) {
         const auto linked=previewController_->private_m12_product_preview_ticket();
         const auto transfer=previewController_->private_manual_transfer_preview_ticket();
-        // An existing private ticket must never fall back to a revision
-        // comparison: an obsolete MANUAL render could pass that check.
-        if(linked||transfer)
+        // Connected Product always needs exact published ownership,
+        // even after a linked ticket is revoked. Only standalone MANUAL
+        // fixtures without a preview publisher retain the revision gate.
+        if(linked||transfer||previewController_->has_processed_publisher())
             return (!linked||static_cast<bool>(linked->replay))&&
                 previewController_->published_preview_is_exact_owner(owner);
     }
