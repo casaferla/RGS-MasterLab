@@ -1312,6 +1312,8 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
     QVERIFY(replaceAction.phase()==Action::Phase::candidate_ready);
     QVERIFY(session.previewController->private_m12_product_preview_ticket()==priorTicket);
     QVERIFY2(replaceAction.adopt(),replaceAction.error().c_str());
+    // An older retained PCM owner must not be reauthenticated after replacement.
+    QVERIFY(!session.project.private_m21_processed_scope_current(processed));
     const auto replacementTicket=session.previewController->private_m12_product_preview_ticket();
     QVERIFY(replacementTicket&&replacementTicket!=priorTicket&&replacementTicket->replay);
     QVERIFY(replacementTicket->replay->plan_id==secondPlanId);
