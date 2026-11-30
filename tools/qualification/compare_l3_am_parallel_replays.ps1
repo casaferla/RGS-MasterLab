@@ -9,9 +9,9 @@ $ErrorActionPreference='Stop'
 function Read-Replay([string]$path,[string]$mode) {
     $lines=Get-Content -LiteralPath $path
     function Require-One([string]$pattern) {
-        $matches=@($lines | ForEach-Object { if ($_ -match $pattern) { $Matches[1] } })
-        if ($matches.Count -ne 1) { throw "Expected exactly one $pattern in $path; got $($matches.Count)" }
-        return $matches[0]
+        $captures=@($lines | ForEach-Object { if ($_ -match $pattern) { $Matches[1] } })
+        if ($captures.Count -ne 1) { throw "Expected exactly one $pattern in $path; got $($captures.Count)" }
+        return $captures[0]
     }
     $actualMode=Require-One 'AM-PAR replay mode: (serial|parallel)$'
     if ($actualMode -ne $mode) { throw "Wrong mode $actualMode in $path" }
