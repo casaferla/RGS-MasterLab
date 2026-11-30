@@ -282,6 +282,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { Get-Content $log -Tail 80; throw 'CONFIGURE_FAILED' }
           cmake --build build-l3-package --config Release --parallel 4 --target rgsml_project_session_tests *> $log
           if ($LASTEXITCODE -ne 0) { Get-Content $log -Tail 100; throw 'BUILD_FAILED' }
+      - name: Validate A/B comparator before expensive replay
+        shell: pwsh
+        run: |
+          & ./tools/qualification/test_l3_am_parallel_comparator.ps1
       - name: Run serial and parallel AutoMatch on the same runner
         shell: pwsh
         run: |
