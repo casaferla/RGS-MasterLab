@@ -1,5 +1,6 @@
 #pragma once
 #include "l3_m09_native_covered_proxy.hpp"
+#include "l3_native_family_quality_audit.hpp"
 
 namespace rgsml::app::l3_automatch::m09_frozen {
 using DomainFamilyLists=std::array<std::vector<AbstractFamilyChoice>,4>;
@@ -259,6 +260,45 @@ template<class ResolveCombinedEntry>
     }
     out.complete=!unresolved&&!cancelled();
     return out;
+}
+inline void audit_native_domain_selection(const NativeDomainSelection& selection,
+    NativeFamilyQualityAudit& audit) noexcept {
+    audit.domain_observed=true;audit.domain_ready=selection.ready;
+    for(std::size_t d=0;d<selection.ledger.size();++d){
+        auto& dst=audit.domains[d];
+        for(const auto& e:selection.ledger[d]){
+            dst.examined.observe(e.family);
+            switch(e.disposition){
+            case NativeDomainDisposition::legal:
+                dst.legal.observe(e.family);
+                if(e.legal&&e.legal->available_currently)dst.available.observe(e.family);
+                break;
+            case NativeDomainDisposition::not_applicable:
+                dst.not_applicable.observe(e.family);dst.record_exclusion(e.family,e.exact_reason);break;
+            case NativeDomainDisposition::unresolved:
+                dst.unresolved.observe(e.family);dst.record_exclusion(e.family,e.exact_reason);break;
+            }
+        }
+        for(const auto& f:selection.retained[d])dst.retained.observe(f);
+    }
+}
+inline void audit_native_combined_stream(const NativeCombinedStream& stream,
+    NativeFamilyQualityAudit& audit) noexcept {
+    audit.combined_observed=true;audit.combined_complete=stream.complete;
+    auto& dst=audit.combined;
+    for(const auto& e:stream.ledger){
+        dst.examined.observe(e.family);
+        switch(e.disposition){
+        case NativeDomainDisposition::legal:
+            dst.legal.observe(e.family);
+            if(e.candidate&&e.candidate->legal.availability_currently)dst.available.observe(e.family);
+            break;
+        case NativeDomainDisposition::not_applicable:
+            dst.not_applicable.observe(e.family);dst.record_exclusion(e.family,e.exact_reason);break;
+        case NativeDomainDisposition::unresolved:
+            dst.unresolved.observe(e.family);dst.record_exclusion(e.family,e.exact_reason);break;
+        }
+    }
 }
 // Bind the selected combined stream to the current measured worker.
 // Keep the independent Fixed no-correction path before enumeration.
