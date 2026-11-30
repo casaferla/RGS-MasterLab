@@ -3023,6 +3023,22 @@ genuineM10CandidateRunsPostLinkedP2AndNativeAnalysis() {
         });
     QCOMPARE(unbound.reason,
              m10::P2NativeCostReason::missing_triple_native_authority);
+    auto joined_receipt=m10::NativeTrialMeasurementReceipt::execute(
+        *job.value(),same_profile,&*prefix.value());
+    QVERIFY(joined_receipt);
+    std::size_t joined_resolutions=0;
+    const auto retire_joined=[&]{
+        return m10::measure_and_score_m10_p2_full_native_candidate(
+            *job.value(),spec_for_authoritative_bridge,&*prefix.value(),
+            "current-phase6-test-generation",true,{},0.0,owner,&*original_pair.value(),true,
+            [&](const a::M10P2FullNativeEvidence&)->std::optional<m10::P2OriginalRealNativeTriple>{
+                ++joined_resolutions;return {};
+            },nullptr,nullptr,nullptr,joined_receipt.get());
+    };
+    QCOMPARE(retire_joined().reason,unbound.reason);
+    QCOMPARE(joined_resolutions,std::size_t{1});
+    QCOMPARE(retire_joined().reason,m10::P2NativeCostReason::real_render_or_analysis_failed);
+    QCOMPARE(joined_resolutions,std::size_t{1});
     // Test the actual bound-coordinate -> Product worker -> genuine
     // P2 native scorer integration, with immutable MANUAL and exact
     // candidate REF_LINKED graph. Absent original P/G native authority
