@@ -1920,6 +1920,10 @@ ApplicationWindow {
                         StudioMenuItem { text: "Exit"; onTriggered: root.close() }
                     }
                     Menu {
+                        id: desktopEditMenu
+                        objectName: "desktopEditMenu"
+                        popupType: Popup.Item
+                        width: 230
                         title: "&Edit"
                         background: Rectangle { color: root.surface; border.color: root.border }
                         StudioMenuItem { text: "Undo"; enabled: false }
@@ -2988,6 +2992,22 @@ ApplicationWindow {
                     ToolTip.delay: 0
                     StudioTooltipDwell { id: matchDiagnosticsDwell; anchors.fill: parent }
                     Accessible.name: "Copy AutoMatch failure diagnostics"
+                }
+                StudioButton {
+                    objectName: "autoMatchCopyVerificationDiagnostics"
+                    text: "Copy verification"
+                    visible: !!root.appAutoMatchModel
+                        && root.appAutoMatchModel.canCopyVerificationDiagnostics === true
+                    enabled: visible
+                    minimumControlWidth: 108
+                    contentPadding: 4
+                    Layout.preferredHeight: 20
+                    onClicked: root.appAutoMatchModel.copyVerificationDiagnostics()
+                    ToolTip.text: "Copy current AutoMatch numerical verification and native PROCESSED PCM SHA-256."
+                    ToolTip.visible: matchVerificationDwell.ready
+                    ToolTip.delay: 0
+                    StudioTooltipDwell { id: matchVerificationDwell; anchors.fill: parent }
+                    Accessible.name: "Copy AutoMatch verification"
                 }
                 StudioButton {
                     objectName: "autoMatchReviewAccess"
