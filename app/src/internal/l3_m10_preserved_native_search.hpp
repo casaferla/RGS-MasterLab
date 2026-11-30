@@ -421,4 +421,80 @@ template<class ResolveOriginalTriple>
     observe_preserved_native_evaluation(env,graph,evaluated);
     return evaluated;
 }
+// A joined pair may only replace TWO mandatory fresh attempts. Cache
+// hits, duplicate execution keys, budget/pressure, stale transport and
+// incompatible jobs all fall back before dispatch. The prefix cache is
+// deliberately not mutated or borrowed here; each lane uses cold PCM.
+template<class ResolveOriginalTriple>
+[[nodiscard]] inline std::optional<std::array<Evaluation,2>>
+evaluate_preserved_native_pair_for_qualification(
+    const PreservedNativeSearchEnvironment& env,
+    const PreservedNativeGraph& first_graph,PreparedPreservedNativeEvaluation& first,
+    const PreservedNativeGraph& second_graph,PreparedPreservedNativeEvaluation& second,
+    std::uint32_t remaining_attempts,ResolveOriginalTriple&& resolve,
+    const std::atomic<bool>* cancellation)
+{
+#if defined(_WIN32) && defined(_M_X64)
+    if(!env.candidate_pair_runtime||!env.performance||remaining_attempts<2||
+       std::thread::hardware_concurrency()<2||
+       !env.spec.playback_admission||!env.spec.playback_admission->allows()||
+       !first.original_definitions||!second.original_definitions||
+       first.exact.candidate_execution_content==second.exact.candidate_execution_content||
+       classify_exact_completed_attempt(env.cache,first.exact,true,true)||
+       classify_exact_completed_attempt(env.cache,second.exact,true,true)||
+       (cancellation&&cancellation->load(std::memory_order_acquire)))return {};
+    const auto view=env.owners.current_prepared->view();
+    const auto envelope=offline::candidate_pair_qualification_envelope(
+        static_cast<std::uint64_t>(view.frame_count().value()),view.format().channel_count());
+    const auto sample=offline::current_resource_sample(env.spec.playback_admission->allows());
+    // Lease outlives both PCM receipts and coordinator scoring. No
+    // analyzer companion is active while candidate lanes are running.
+    offline::QualificationAnalyzerRuntime::Lease lease;
+    if(!envelope||!sample||!lease.acquire(*env.candidate_pair_runtime,*envelope,*sample,
+        offline::ResourceLedger::Clock::now())||!env.spec.playback_admission->allows())return {};
+    auto first_spec=first.spec,second_spec=second.spec;
+    first_spec.serial_timing=nullptr;second_spec.serial_timing=nullptr;
+    first_spec.qualify_independent_analyzers=false;second_spec.qualify_independent_analyzers=false;
+    first_spec.qualification_runtime=nullptr;second_spec.qualification_runtime=nullptr;
+    auto pair=measure_distinct_native_trial_pair_for_qualification(*lease.executor(),
+        first.job,second.job,std::move(first_spec),std::move(second_spec),cancellation);
+    if(!pair)return {}; // no dispatch (validated by pair preflight)
+    auto& perf=*env.performance;
+    ++perf.candidate_pairs;
+    perf.candidate_pair_attempts+=2;
+    if(pair->dedicated&&pair->overlap_us>0)++perf.candidate_pair_overlaps;
+    perf.candidate_pair_overlap_us+=pair->overlap_us;
+    if(const auto memory=offline::observe_process_memory()){
+        ++perf.candidate_pair_memory_samples;
+        perf.candidate_pair_peak_ws=std::max(perf.candidate_pair_peak_ws,memory->peak_working_set);
+        perf.candidate_pair_peak_pagefile=std::max(perf.candidate_pair_peak_pagefile,memory->peak_pagefile_usage);
+    }
+    const auto retire=[&](std::size_t lane,PreparedPreservedNativeEvaluation& prepared,
+        const PreservedNativeGraph& graph,NativeTrialMeasurementReceipt& receipt,
+        const NativeOnePassTiming& timing,std::int64_t elapsed,bool dedicated) {
+        // The joined PCM never enters scoring on the candidate worker.
+        // Even a cancelled or invalid joined receipt consumes an attempt.
+        const auto score=measure_and_score_m10_p2_full_native_candidate(
+            prepared.job,std::move(prepared.spec),nullptr,env.generation,true,
+            std::move(prepared.cost),env.m11_ceiling_db_tp,prepared.candidate_owner,
+            &env.originals,env.file_lra_policy_attested,
+            [&](const M10P2FullNativeEvidence& measured)->std::optional<P2OriginalRealNativeTriple>{
+                if(prepared.original_definitions)return std::move(prepared.original_definitions);
+                return std::invoke(resolve,lane,measured);
+            },cancellation,nullptr,nullptr,&receipt);
+        perf.observe_native_cost(score,&graph,&timing,0,elapsed,dedicated);
+        auto event=retire_exact_completed_attempt(env.cache,prepared.exact,score.as_exact_cache_evidence());
+        observe_preserved_native_evaluation(env,graph,event);
+        return event;
+    };
+    // Explicit statements, never unspecified argument evaluation order.
+    auto left=retire(0,first,first_graph,*pair->first,pair->first_timing,pair->first_elapsed_us,false);
+    auto right=retire(1,second,second_graph,*pair->second,pair->second_timing,pair->second_elapsed_us,pair->dedicated);
+    return std::array<Evaluation,2>{std::move(left),std::move(right)};
+#else
+    (void)env;(void)first_graph;(void)first;(void)second_graph;(void)second;
+    (void)remaining_attempts;(void)resolve;(void)cancellation;
+    return {};
+#endif
+}
 } // namespace rgsml::app::l3_automatch::m10_frozen
