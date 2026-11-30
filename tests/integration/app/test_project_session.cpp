@@ -853,9 +853,15 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         };
         if(familyAudit.domain_observed){
             constexpr std::array<const char*,4> names{"tonal","dynamics","stereo","loudness"};
-            for(std::size_t i=0;i<names.size();++i)reportStage(names[i],familyAudit.domains[i]);
+            for(std::size_t i=0;i<names.size();++i){
+                QVERIFY(familyAudit.domains[i].reconciled());
+                reportStage(names[i],familyAudit.domains[i]);
+            }
         }
-        if(familyAudit.combined_observed)reportStage("combined",familyAudit.combined);
+        if(familyAudit.combined_observed){
+            QVERIFY(familyAudit.combined.reconciled());
+            reportStage("combined",familyAudit.combined);
+        }
         if(familyAudit.shortlist_observed)
             for(std::size_t i=0;i<a::native_quality_roles.size();++i)
                 qInfo("Quality shortlist role=%s selected=%u available=%u",a::native_quality_roles[i].data(),
@@ -866,9 +872,16 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         for(std::size_t i=0;i<a::native_quality_roles.size();++i){
             const auto& with=trialAudit.with_role[i];
             const auto& without=trialAudit.without_role[i];
-            qInfo("Quality trial role=%s with=%u measured=%u without=%u measured_without=%u protected_or_safety_refused=%u",
+            qInfo("Quality trial role=%s with=%u measured=%u without=%u measured_without=%u cost_or_safety_refused=%u",
                 a::native_quality_roles[i].data(),with.observations,with.measured,without.observations,
                 without.measured,with.reasons[5]);
+            qInfo("Quality trial refusal role=%s unclassified=%u M16=%u stereo_evidence=%u authoritative_cost=%u",
+                a::native_quality_roles[i].data(),with.refusal_stages[0],with.refusal_stages[1],
+                with.refusal_stages[2],with.refusal_stages[3]);
+            for(std::size_t reason=0;reason<with.authoritative_reasons.size();++reason)
+                if(with.authoritative_reasons[reason])
+                    qInfo("Quality trial authoritative refusal role=%s reason=%zu count=%u",
+                        a::native_quality_roles[i].data(),reason,with.authoritative_reasons[reason]);
             for(std::size_t d=0;d<4;++d){
                 if(with.best_domain_loss[d])
                     qInfo("Quality trial role=%s best_observed_with domain=%zu loss=%.12g",

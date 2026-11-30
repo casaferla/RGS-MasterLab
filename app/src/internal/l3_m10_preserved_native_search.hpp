@@ -119,7 +119,8 @@ struct NativeSearchPerformance final {
         if(i>=native_cost_reasons.size())return;
         ++native_cost_reasons[i];
         trial_quality.observe(graph?native_trial_role_mask(graph->linked,graph->bindings):std::nullopt,
-            i,score.complete_measured(),score.target);
+            i,score.complete_measured(),score.target,static_cast<std::size_t>(score.refusal_stage),
+            score.authoritative_reason?std::optional<std::size_t>{static_cast<std::size_t>(*score.authoritative_reason)}:std::nullopt);
         if(first_native_failure_details[i].empty()&&!score.failure_detail.empty())
             first_native_failure_details[i]=score.failure_detail.substr(0,260);
         if(native_trial_diagnostics.size()<kMaxRenderAnalyzeAttempts) {

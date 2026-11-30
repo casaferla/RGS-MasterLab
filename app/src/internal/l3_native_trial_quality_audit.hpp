@@ -8,12 +8,20 @@ namespace rgsml::app::l3_automatch {
 struct TrialQualityBucket final {
     std::uint32_t observations{},measured{};
     std::array<std::uint32_t,6> reasons{};
+    std::array<std::uint32_t,4> refusal_stages{};
+    std::array<std::uint32_t,7> authoritative_reasons{};
     std::array<std::optional<double>,4> best_domain_loss{};
     void observe(std::size_t reason,bool complete,
-        const std::optional<m10_frozen::TargetCost>& target) noexcept {
+        const std::optional<m10_frozen::TargetCost>& target,std::size_t refusal_stage=0,
+        std::optional<std::size_t> authoritative_reason={}) noexcept {
         ++observations;
         if(reason<reasons.size())++reasons[reason];
-        if(!complete)return;
+        if(!complete){
+            if(refusal_stage<refusal_stages.size())++refusal_stages[refusal_stage];
+            if(authoritative_reason&&*authoritative_reason<authoritative_reasons.size())
+                ++authoritative_reasons[*authoritative_reason];
+            return;
+        }
         ++measured;
         if(!target||!target->valid_measured())return;
         for(std::size_t d=0;d<best_domain_loss.size();++d){
@@ -30,11 +38,12 @@ struct NativeTrialQualityAudit final {
     TrialQualityBucket all,unknown_graph;
     std::array<TrialQualityBucket,8> with_role,without_role;
     void observe(const std::optional<TrialRoleMask>& mask,std::size_t reason,
-        bool complete,const std::optional<m10_frozen::TargetCost>& target) noexcept {
-        all.observe(reason,complete,target);
-        if(!mask){unknown_graph.observe(reason,complete,target);return;}
+        bool complete,const std::optional<m10_frozen::TargetCost>& target,std::size_t refusal_stage=0,
+        std::optional<std::size_t> authoritative_reason={}) noexcept {
+        all.observe(reason,complete,target,refusal_stage,authoritative_reason);
+        if(!mask){unknown_graph.observe(reason,complete,target,refusal_stage,authoritative_reason);return;}
         for(std::size_t r=0;r<mask->size();++r)
-            ((*mask)[r]?with_role[r]:without_role[r]).observe(reason,complete,target);
+            ((*mask)[r]?with_role[r]:without_role[r]).observe(reason,complete,target,refusal_stage,authoritative_reason);
     }
 };
 } // namespace rgsml::app::l3_automatch
