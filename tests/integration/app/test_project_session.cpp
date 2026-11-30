@@ -14,6 +14,8 @@
 #include "internal/l3_native_qt_product_action.hpp"
 #include "internal/l3_native_quality_names.hpp"
 #include "internal/l3_native_binding_residual_audit.hpp"
+#include "internal/l3_m08_native_gold_proximity.hpp"
+#include "internal/l3_native_automatch_worker.hpp"
 #include "internal/l3_native_residual_reconcile.hpp"
 #include "internal/m18_product_project_save_binding.hpp"
 #include "internal/m18_product_controller_binding.hpp"
@@ -1064,6 +1066,162 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
     QVERIFY2(completed->result.search.status==a::m09_frozen::NativeProductSearchStatus::measured_candidate,
         "ordinary real Qt AutoMatch did not produce a measured winner");
     QVERIFY(completed->result.search.winning_graph&&completed->result.search.refinement);
+    // Chat 109: order-only paired replay. No search/Apply/M13 authority.
+    if(fullTrackBenchmark&&qEnvironmentVariableIntValue("RGSML_L3_DYNAMICS_ORDER_AB")==1) {
+        const auto owners=captured->native_worker_scope();
+        const auto& fixed=*completed->result.fixed;
+        const auto& original=*completed->originals;
+        const auto& winning=completed->result.search.winning_graph->graph;
+        const auto existing=winning.linked.instances();
+        QVERIFY(existing.size()==winning.bindings.size());
+        const auto tid=dsp::ModuleInstanceId::from_uuid(uuidOf("e6100000-0000-4000-8000-000000000001"));
+        const auto cid=dsp::ModuleInstanceId::from_uuid(uuidOf("e6100000-0000-4000-8000-000000000002"));
+        QVERIFY(tid&&cid);
+        const auto tnode=dsp::ModuleInstance::create({*tid.value(),"rgsml.dsp.transient-shaper",
+            true,false,false,false,dsp::ModuleProvenance::REFERENCE_MATCH,
+            dsp::ModuleOwner::REFERENCE_MATCH,dsp::ModuleLinkState::REF_LINKED,
+            uuidOf("e6100000-0000-4000-8000-000000000003"),{}});
+        const auto cnode=dsp::ModuleInstance::create({*cid.value(),"rgsml.dsp.compressor",
+            true,false,false,false,dsp::ModuleProvenance::REFERENCE_MATCH,
+            dsp::ModuleOwner::REFERENCE_MATCH,dsp::ModuleLinkState::REF_LINKED,
+            uuidOf("e6100000-0000-4000-8000-000000000004"),{}});
+        QVERIFY(tnode&&cnode&&owners.frozen_registry);
+        // Keep every other winner node/payload and relative order.
+        std::vector<dsp::ModuleInstance> contextNodes;
+        std::vector<dsp::ModuleExecutionBinding> contextBindings;
+        std::optional<std::size_t> insertion;
+        for(std::size_t i=0;i<existing.size();++i) {
+            const auto type=existing[i].module_type_id();
+            if(type=="rgsml.dsp.compressor"||type=="rgsml.dsp.transient-shaper")continue;
+            bool downstream=type=="rgsml.dsp.stereo-ms"||type=="rgsml.dsp.gain"||
+                type=="rgsml.dsp.streaming-true-peak-limiter";
+            if(const auto* eq=std::get_if<dsp::ParametricEqParameters>(&winning.bindings[i].parameters))
+                downstream=downstream||std::any_of(eq->bands().begin(),eq->bands().end(),
+                    [](const auto& band){return band.routing()==dsp::EqRouting::SIDE;});
+            if(downstream&&!insertion)insertion=contextNodes.size();
+            contextNodes.push_back(existing[i]);
+            contextBindings.push_back(winning.bindings[i]);
+        }
+        const auto position=insertion.value_or(contextNodes.size());
+        auto spec=captured->common_spec.prepared;
+        spec.retain_native_spectral_energy=false;
+        QVERIFY(a::bind_product_native_fft_metadata(spec,nativeRateHz));
+        QVERIFY(a::bind_original_pair_profile_common(spec,original));
+        constexpr std::array<const char*,2> orderNames{"TS-COMP","COMP-TS"};
+        std::array<unsigned,2> attempts{},measured{},ceilingPass{};
+        std::array<std::optional<double>,2> bestCeilingPassingTarget{};
+        unsigned profile=0;
+        for(const double threshold:{-24.0,-18.0}) {
+            for(const double attack:{-2.0,2.0}) {
+                const auto t=dsp::TransientShaperParameters::create(attack,0.0);
+                const auto c=dsp::CompressorParameters::create(dsp::CompressorDetectorMode::RMS,
+                    dsp::CompressorChannelLink::LINKED_MAX,threshold,2.0);
+                QVERIFY(t&&c);
+                std::optional<a::m10_frozen::ExactCacheBytes> firstExecution;
+                // Counterbalanced order, equal four-profile budget in each arm.
+                for(unsigned turn=0;turn<2U;++turn) {
+                    const unsigned arm=(profile+turn)%2U;
+                    auto nodes=contextNodes;
+                    auto bindings=contextBindings;
+                    nodes.insert(nodes.begin()+static_cast<std::ptrdiff_t>(position),
+                        {*tnode.value(),*cnode.value()});
+                    bindings.insert(bindings.begin()+static_cast<std::ptrdiff_t>(position),
+                        {{*tid.value(),*t.value()},{*cid.value(),*c.value()}});
+                    if(arm==1U) {
+                        std::swap(nodes[position],nodes[position+1U]);
+                        std::swap(bindings[position],bindings[position+1U]);
+                    }
+                    const auto chain=dsp::ProcessingChain::restore(*owners.frozen_registry,
+                        winning.linked.context(),winning.linked.revision(),std::move(nodes));
+                    QVERIFY(chain);
+                    const auto ticket=fixed.exact_fixed_ticket+"/dynamics-order-ab/"+
+                        std::to_string(profile)+"/"+std::to_string(arm);
+                    const auto job=a::M10P2RealNativeProductJob::create_preserving_user_terminal(
+                        owners.current_owner,owners.current_prepared,owners.frozen_registry,
+                        owners.frozen_manual,owners.frozen_manual_bindings,*chain.value(),bindings,
+                        ticket,owners.maximum_block_frames,true);
+                    QVERIFY(job);
+                    QVERIFY(job.value()->exact_fixed_graph_content()==
+                        std::optional<a::m10_frozen::ExactCacheBytes>{fixed.exact_fixed_graph_content});
+                    const auto execution=job.value()->exact_execution_graph_content();
+                    QVERIFY(execution);
+                    if(turn==0U)firstExecution=execution;
+                    else QVERIFY(firstExecution&&*firstExecution!=*execution);
+                    ++attempts[arm];
+                    const auto started=std::chrono::steady_clock::now();
+                    const auto actual=a::measure_m10_p2_full_native_once(*job.value(),spec);
+                    QVERIFY2(actual,actual?"":actual.error()->message().c_str());
+                    const auto peak=actual.value()->m16_actual_p2_output.global_linear_peak();
+                    const bool safePeak=a::m10_frozen::check_actual_p2_m16_linear_peak(
+                        peak,policy.independent_ceiling_db_tp).passes();
+                    if(safePeak)++ceilingPass[arm];
+                    auto definitions=a::m10_frozen::resolve_original_definitions_from_fixed(
+                        fixed,original,owners.current_owner,policy.exact_generation,ticket);
+                    QVERIFY(definitions);
+                    const auto candidateOwner=a::native_product_candidate_identity(owners.current_owner,ticket);
+                    const auto bound=a::m10_frozen::bind_p2_original_native_triple_from_independent_full_pair(
+                        std::move(*definitions),original,*actual.value(),candidateOwner,
+                        static_cast<std::int64_t>(actual.value()->native.exact_observed_active_frames),
+                        policy.file_based_lra_policy_attested);
+                    QVERIFY(bound.fragments);
+                    a::m07_frozen::ExactTwentySevenFeatureAssembler assembler{policy.exact_generation,true};
+                    const auto admission=a::m07_frozen::collect_existing_m05m06_native_fragments(
+                        assembler,*bound.fragments);
+                    QVERIFY(admission.status==a::m07_frozen::NativeFragmentAdmission::accepted_complete);
+                    const auto population=assembler.complete_canonical_population();
+                    QVERIFY(population);
+                    QVERIFY(a::m11_frozen::bind_native_fixed_to_candidate(fixed,*population,policy.amount));
+                    const auto loss=a::m10_frozen::diagnostic_native_target_loss(
+                        fixed,*population,policy.amount,completed->result.search.fixed_gate.targets.corrective);
+                    const auto proximity=a::m08_frozen::measure_native_gold_proximity(
+                        *population,policy.requested,true);
+                    QVERIFY(proximity.canonical_population_current);
+                    const auto total=a::m08_frozen::report_requested_domains(proximity.domains);
+                    const auto elapsed=std::chrono::duration_cast<std::chrono::milliseconds>(
+                        std::chrono::steady_clock::now()-started).count();
+                    qInfo("Dynamics order AB arm=%s profile=%u threshold=%.1f attack=%.1f M16_linear=%.17g ceiling_pass=%d elapsed_ms=%lld",
+                        orderNames[arm],profile,threshold,attack,peak,safePeak?1:0,static_cast<long long>(elapsed));
+                    if(loss.valid_measured()) {
+                        ++measured[arm];
+                        qInfo("Dynamics order AB target arm=%s profile=%u Jtarget=%.12g",
+                            orderNames[arm],profile,*loss.j_target);
+                        if(safePeak&&(!bestCeilingPassingTarget[arm]||
+                            *loss.j_target<*bestCeilingPassingTarget[arm]))
+                            bestCeilingPassingTarget[arm]=*loss.j_target;
+                    } else qInfo("Dynamics order AB target arm=%s profile=%u unavailable=%d",
+                        orderNames[arm],profile,static_cast<int>(loss.status));
+                    for(std::size_t domain=0;domain<4U;++domain) {
+                        const auto& value=proximity.domains[domain].proximity;
+                        if(value.comparable())
+                            qInfo("Dynamics order AB arm=%s profile=%u domain=%zu proximity_pct=%.9f",
+                                orderNames[arm],profile,domain,100.0*(*value.raw));
+                        else qInfo("Dynamics order AB arm=%s profile=%u domain=%zu unavailable=%d",
+                            orderNames[arm],profile,domain,static_cast<int>(value.reason));
+                        if(loss.domain_loss[domain])
+                            qInfo("Dynamics order AB arm=%s profile=%u domain=%zu target_loss=%.12g",
+                                orderNames[arm],profile,domain,*loss.domain_loss[domain]);
+                    }
+                    if(total.completeness==a::m08_frozen::GlobalCompleteness::complete&&
+                        total.conditional_comparable_proximity)
+                        qInfo("Dynamics order AB arm=%s profile=%u total_pct=%.9f",
+                            orderNames[arm],profile,100.0*(*total.conditional_comparable_proximity));
+                    else qInfo("Dynamics order AB arm=%s profile=%u total_unavailable=%d",
+                        orderNames[arm],profile,static_cast<int>(total.completeness));
+                }
+                ++profile;
+            }
+        }
+        QCOMPARE(attempts[0],4U);
+        QCOMPARE(attempts[1],4U);
+        for(unsigned arm=0;arm<2U;++arm) {
+            qInfo("Dynamics order AB summary arm=%s attempted=%u measured=%u ceiling_pass=%u",
+                orderNames[arm],attempts[arm],measured[arm],ceilingPass[arm]);
+            if(bestCeilingPassingTarget[arm])
+                qInfo("Dynamics order AB summary arm=%s best_ceiling_passing_Jtarget=%.12g",
+                    orderNames[arm],*bestCeilingPassingTarget[arm]);
+        }
+        qInfo("Dynamics order AB completed: diagnostic only, no M11 admission or order decision");
+    }
     qInfo("Qt physical %s duration=%.3f s Fs=%u: originals=%lld ms fixed=%lld ms seeds=%lld ms search=%lld ms attempts=%u",
         fullTrackBenchmark?"music benchmark":"controlled fixture",
         static_cast<double>(benchmarkSourceFrames)/static_cast<double>(nativeRateHz),
