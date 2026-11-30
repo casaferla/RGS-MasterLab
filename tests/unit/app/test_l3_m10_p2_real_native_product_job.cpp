@@ -88,6 +88,39 @@ static_assert(std::is_same_v<
 class P2RealNativeProductTest final:public QObject {
     Q_OBJECT
 private slots:
+    void offlineGuardedBatchCancellationDrainsCompanion() {
+        using namespace rgsml::app::offline;
+        using namespace std::chrono_literals;
+        OfflineBatchExecutor executor;
+        std::atomic<bool> cancelled{false},companion_started{false},companion_done{false};
+        std::vector<std::function<int()>> jobs;
+        jobs.emplace_back([&]{
+            const auto deadline=CpuClock::now()+3s;
+            while(!companion_started.load(std::memory_order_acquire)&&CpuClock::now()<deadline)
+                std::this_thread::sleep_for(1ms);
+            cancelled.store(true,std::memory_order_release);
+            return 0;
+        });
+        jobs.emplace_back([&]{
+            companion_started.store(true,std::memory_order_release);
+            const auto deadline=CpuClock::now()+3s;
+            while(!cancelled.load(std::memory_order_acquire)&&CpuClock::now()<deadline)
+                std::this_thread::sleep_for(1ms);
+            companion_done.store(true,std::memory_order_release);
+            return 1;
+        });
+        BatchControls controls;controls.cancellation=&cancelled;
+        BatchReceipt receipt;
+        QVERIFY_THROWS_EXCEPTION(BatchCancelled,(void)executor.execute_with_controls(jobs,controls,&receipt));
+        QVERIFY(companion_started.load());
+        QVERIFY(companion_done.load());
+        QVERIFY(!receipt.reconciled());
+        cancelled.store(false);
+        std::vector<std::function<int()>> retry{[]{return 9;}};
+        const auto clean=executor.execute_with_controls(retry,controls,&receipt);
+        QCOMPARE(clean.front(),9);
+        QVERIFY(receipt.reconciled());
+    }
     void offlineGuardedBatchPlaybackVetoUsesOwner() {
         using namespace rgsml::app::offline;
         OfflineBatchExecutor executor;
