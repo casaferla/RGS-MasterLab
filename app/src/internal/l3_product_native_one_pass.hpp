@@ -267,10 +267,12 @@ measure_real_full_owned_pcm_native_once(
             auto pair=executor.execute_independent_pair(measure_m20,measure_p04);
             tonal_result.emplace(std::move(pair.first));
             p04_result.emplace(std::move(pair.second));
+            const bool dedicated=executor.worker_calls()>before;
+            const auto sequence=dedicated?spec.qualification_runtime->record_analyzer_call():0U;
             if(spec.serial_timing){
                 spec.serial_timing->analyzer_memory_after=offline::observe_process_memory();
-                spec.serial_timing->analyzer_pair_dedicated=executor.worker_calls()>before;
-                spec.serial_timing->analyzer_worker_sequence=executor.worker_calls();
+                spec.serial_timing->analyzer_pair_dedicated=dedicated;
+                spec.serial_timing->analyzer_worker_sequence=sequence;
                 const auto overlap=std::min(m1,p1)-std::max(m0,p0);
                 spec.serial_timing->analyzer_overlap_us+=std::max<std::int64_t>(0,
                     std::chrono::duration_cast<std::chrono::microseconds>(overlap).count());
