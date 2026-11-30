@@ -1,4 +1,5 @@
 #include "internal/offline_resource_ledger.hpp"
+#include "internal/offline_batch_executor.hpp"
 #include "internal/l3_m10_p2_real_native_product_job.hpp"
 #include "internal/l3_product_native_one_pass.hpp"
 #include "internal/l3_m05m06_owned_full_source_native_facts.hpp"
@@ -80,6 +81,125 @@ static_assert(std::is_same_v<
 class P2RealNativeProductTest final:public QObject {
     Q_OBJECT
 private slots:
+    void offlineBatchExecutorQualifiesOneTwoFourEightLanes() {
+        using namespace rgsml::app::offline;
+        using namespace std::chrono_literals;
+        const auto saved=FloatingPointContext::capture();
+        QVERIFY(saved);
+        ScopedFloatingPointContext restore(*saved);
+        QVERIFY(restore.active());
+        QVERIFY(std::fesetround(FE_DOWNWARD)==0);
+        OfflineBatchExecutor executor;
+        struct Receipt {
+            std::size_t index;
+            std::thread::id worker;
+            int rounding;
+            bool overlapped;
+        };
+        std::array<std::thread::id,8> prior{};
+        for(const std::size_t count:{1U,2U,4U,8U,4U,2U,1U}){
+            std::atomic<std::size_t> arrived{0};
+            std::vector<std::function<Receipt()>> jobs;
+            for(std::size_t i=0;i<count;++i)jobs.emplace_back([&,i]{
+                arrived.fetch_add(1,std::memory_order_acq_rel);
+                const auto deadline=std::chrono::steady_clock::now()+5s;
+                while(arrived.load(std::memory_order_acquire)<count&&
+                      std::chrono::steady_clock::now()<deadline)
+                    std::this_thread::sleep_for(1ms);
+                return Receipt{i,std::this_thread::get_id(),std::fegetround(),
+                    arrived.load(std::memory_order_acquire)==count};
+            });
+            const auto result=executor.execute(jobs);
+            QCOMPARE(result.size(),count);
+            QVERIFY(result[0].worker==std::this_thread::get_id());
+            for(std::size_t i=0;i<count;++i){
+                QCOMPARE(result[i].index,i);
+                QCOMPARE(result[i].rounding,FE_DOWNWARD);
+                QVERIFY(result[i].overlapped);
+                for(std::size_t j=0;j<i;++j)
+                    QVERIFY(result[i].worker!=result[j].worker);
+                if(prior[i]!=std::thread::id{})QVERIFY(result[i].worker==prior[i]);
+                prior[i]=result[i].worker;
+            }
+        }
+        QCOMPARE(std::fegetround(),FE_DOWNWARD);
+    }
+    void offlineBatchExecutorDrainsWithoutRetry() {
+        using namespace rgsml::app::offline;
+        OfflineBatchExecutor executor;
+        std::array<std::atomic<int>,4> calls{};
+        std::vector<std::function<int()>> jobs;
+        for(std::size_t i=0;i<calls.size();++i)jobs.emplace_back([&,i]()->int{
+            ++calls[i];
+            if(i==0)throw std::runtime_error("canonical first");
+            if(i==2)throw std::bad_alloc{};
+            return static_cast<int>(i);
+        });
+        bool propagated=false;
+        try{(void)executor.execute(jobs);}
+        catch(const std::runtime_error& e){propagated=std::string(e.what())=="canonical first";}
+        QVERIFY(propagated);
+        for(auto& c:calls)QCOMPARE(c.load(),1);
+        std::vector<std::function<int()>> nested;
+        nested.emplace_back([&]{
+            try{(void)executor.execute(jobs);}
+            catch(const std::logic_error&){return 11;}
+            return 0;
+        });
+        nested.emplace_back([&]{
+            try{(void)executor.execute(jobs);}
+            catch(const std::logic_error&){return 22;}
+            return 0;
+        });
+        const auto valid=executor.execute(nested);
+        QCOMPARE(valid.size(),std::size_t{2});
+        QCOMPARE(valid[0],11);
+        QCOMPARE(valid[1],22);
+        std::vector<std::function<int()>> oversized(9,[]{return 0;});
+        QVERIFY_EXCEPTION_THROWN(executor.execute(oversized),std::invalid_argument);
+        oversized.clear();
+        QVERIFY_EXCEPTION_THROWN(executor.execute(oversized),std::invalid_argument);
+    }
+    void offlineLedgerMultiLaneCapacityUsesLiveCharges() {
+        using L=rgsml::app::offline::ResourceLedger;
+        using namespace std::chrono_literals;
+        L ledger;
+        const auto now=L::Clock::time_point{}+1s;
+        QVERIFY(ledger.begin(1));
+        QCOMPARE(ledger.max_admissible_lanes({10,20},8,now),0U);
+        QVERIFY(ledger.sample({now,{100,100},{10,10},true},now));
+        QCOMPARE(ledger.max_admissible_lanes({10,20},8,now),4U);
+        QCOMPARE(ledger.max_admissible_lanes({10,0},8,now),8U);
+        QCOMPARE(ledger.max_admissible_lanes({0,0},8,now),0U);
+        QVERIFY(!ledger.reserve_lanes({10,20},5,now));
+        auto retained=ledger.reserve({20,30},now);
+        QVERIFY(retained);
+        QVERIFY(ledger.materialize(*retained,now));
+        QCOMPARE(ledger.max_admissible_lanes({10,20},8,now),3U);
+        auto batch=ledger.reserve_lanes({10,20},3,now);
+        QVERIFY(batch);
+        QVERIFY(ledger.materialize(*batch,now));
+        QCOMPARE(ledger.charged().ram,L::Bytes{50});
+        QCOMPARE(ledger.charged().commit,L::Bytes{90});
+        QCOMPARE(ledger.max_admissible_lanes({1,1},8,now),0U);
+        QVERIFY(ledger.retire(*batch));
+        QCOMPARE(ledger.max_admissible_lanes({1,1},8,now),0U);
+        QVERIFY(ledger.release_destroyed(*batch));
+        QCOMPARE(ledger.max_admissible_lanes({10,20},8,now),3U);
+        QCOMPARE(ledger.max_admissible_lanes({10,20},8,now+2s),0U);
+        QVERIFY(!ledger.reserve_lanes({10,20},1,now+2s));
+        QVERIFY(ledger.retire(*retained));
+        QVERIFY(ledger.release_destroyed(*retained));
+        const auto limit=(std::numeric_limits<L::Bytes>::max)();
+        QVERIFY(ledger.sample({now+3s,{limit,limit},{0,0},true},now+3s));
+        QCOMPARE(ledger.max_admissible_lanes({limit,limit},8,now+3s),1U);
+        QVERIFY(!ledger.reserve_lanes({limit,limit},2,now+3s));
+        auto full=ledger.reserve_lanes({limit,limit},1,now+3s);
+        QVERIFY(full);
+        QVERIFY(ledger.abandon(*full));
+        QVERIFY(ledger.sample({now+4s,{100,100},{10,10},false},now+4s));
+        QCOMPARE(ledger.max_admissible_lanes({1,1},8,now+4s),0U);
+    }
     void offlinePlaybackAdmissionFailsClosed() {
         using namespace rgsml::app::offline;
         using namespace std::chrono_literals;
