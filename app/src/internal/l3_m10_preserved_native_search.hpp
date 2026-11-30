@@ -105,6 +105,9 @@ struct NativeSearchPerformance final {
     std::vector<std::string> native_trial_diagnostics;
     std::uint32_t recovery_attempted{},recovery_admitted{};
     bool product_recovery_v2{};
+    std::uint32_t candidate_pairs{},candidate_pair_attempts{},candidate_pair_overlaps{},candidate_pair_memory_samples{};
+    std::int64_t candidate_pair_overlap_us{};
+    std::uint64_t candidate_pair_peak_ws{},candidate_pair_peak_pagefile{};
     void observe_native_cost(const P2NativeCostResult& score,const PreservedNativeGraph* graph=nullptr,
         const NativeOnePassTiming* timing=nullptr,std::int64_t prefix_us=0,std::int64_t total_us=0,
         bool dedicated_worker=false) {
@@ -202,6 +205,7 @@ struct PreservedNativeSearchEnvironment final {
     offline::SerialWorker* executor{};
     bool qualify_independent_analyzers{};
     offline::QualificationAnalyzerRuntime* qualification_runtime{};
+    offline::QualificationAnalyzerRuntime* candidate_pair_runtime{}; // replay-only, coordinator-owned
 };
 [[nodiscard]] inline std::optional<ExactExecutionCacheKey>
 bind_preserved_native_execution_key(
@@ -354,6 +358,19 @@ prepare_preserved_native_evaluation(
         std::move(*exact),std::move(cost),std::move(effective_spec),
         std::move(candidate_owner),std::move(original_definitions)};
 }
+// Coordinator-only accounting shared by serial and joined native work.
+inline void observe_preserved_native_evaluation(const PreservedNativeSearchEnvironment& env,
+    const PreservedNativeGraph& graph,const Evaluation& evaluated)
+{
+    if(env.performance)env.performance->observe(evaluated,NativeSearchPerformance::Clock::now());
+    if(env.owned_p2_counts&&std::any_of(graph.linked.instances().begin(),graph.linked.instances().end(),
+        [](const auto& n){return n.active()&&n.module_type_id()=="rgsml.dsp.streaming-true-peak-limiter";})) {
+        if(evaluated.kind==EvaluationKind::attempted_complete||
+           evaluated.kind==EvaluationKind::attempted_failure)++env.owned_p2_counts->attempted;
+        if(evaluated.kind==EvaluationKind::attempted_complete)++env.owned_p2_counts->complete;
+        if(evaluated.kind==EvaluationKind::completed_cache_hit)++env.owned_p2_counts->cache_hits;
+    }
+}
 template<class ResolveOriginalTriple>
 [[nodiscard]] inline Evaluation evaluate_preserved_native_cached(
     const PreservedNativeSearchEnvironment& env,
@@ -401,14 +418,7 @@ template<class ResolveOriginalTriple>
             env.executor&&env.executor->worker_calls()>worker_before);
         return score.as_exact_cache_evidence();
     });
-    if(env.performance)env.performance->observe(evaluated,NativeSearchPerformance::Clock::now());
-    if(env.owned_p2_counts&&std::any_of(graph.linked.instances().begin(),graph.linked.instances().end(),
-        [](const auto& n){return n.active()&&n.module_type_id()=="rgsml.dsp.streaming-true-peak-limiter";})) {
-        if(evaluated.kind==EvaluationKind::attempted_complete||
-           evaluated.kind==EvaluationKind::attempted_failure)++env.owned_p2_counts->attempted;
-        if(evaluated.kind==EvaluationKind::attempted_complete)++env.owned_p2_counts->complete;
-        if(evaluated.kind==EvaluationKind::completed_cache_hit)++env.owned_p2_counts->cache_hits;
-    }
+    observe_preserved_native_evaluation(env,graph,evaluated);
     return evaluated;
 }
 } // namespace rgsml::app::l3_automatch::m10_frozen
