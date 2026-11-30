@@ -30,6 +30,9 @@ enum class P2NativeCostReason:std::uint8_t {
     incomplete_or_conflicting_m07,
     m08_or_m11_safety_rejected
 };
+enum class NativeCostRefusalStage:std::uint8_t {
+    unclassified,independent_m16,stereo_evidence,authoritative_cost
+};
 struct P2NativeCostResult final {
     P2NativeCostReason reason{P2NativeCostReason::stale_or_unattested_product};
     m07_frozen::PartialFeatureInventory m07;
@@ -37,6 +40,8 @@ struct P2NativeCostResult final {
     std::optional<TargetCost> target;
     // Diagnostic only: never affects measured evidence or safety gates.
     std::string failure_detail{};
+    NativeCostRefusalStage refusal_stage{NativeCostRefusalStage::unclassified};
+    std::optional<AuthoritativeCostReason> authoritative_reason{};
     [[nodiscard]] bool complete_measured() const noexcept {
         return reason==P2NativeCostReason::measured&&measured&&
                valid_key(*measured);
@@ -85,7 +90,8 @@ score_complete_p2_native_fragment_set(
        !cost.measured||!valid_key(*cost.measured))
         return {P2NativeCostReason::m08_or_m11_safety_rejected,
                 admitted.inventory,{},{},"authoritative_cost="+std::to_string(static_cast<unsigned>(cost.reason))+
-                    (cost.failure_detail.empty()?std::string{}:"; "+cost.failure_detail) };
+                    (cost.failure_detail.empty()?std::string{}:"; "+cost.failure_detail),
+                NativeCostRefusalStage::authoritative_cost,cost.reason };
     return {P2NativeCostReason::measured,admitted.inventory,
             cost.measured,cost.target_evidence};
 }
@@ -179,7 +185,8 @@ measure_and_score_m10_p2_full_native_candidate(
         return {P2NativeCostReason::m08_or_m11_safety_rejected,
             {},{},{},std::string("M16 ")+reason+
             "; linear peak="+std::to_string(peak)+
-            "; ceiling dBTP="+std::to_string(exact_current_m11_final_tp_safety_ceiling_db_tp)};
+            "; ceiling dBTP="+std::to_string(exact_current_m11_final_tp_safety_ceiling_db_tp),
+            NativeCostRefusalStage::independent_m16};
     }
     independently_attested_m08_m11.native_independent_full_m16_linear_peak=
         measured.value()->m16_actual_p2_output.global_linear_peak();
@@ -216,7 +223,8 @@ measure_and_score_m10_p2_full_native_candidate(
             verified_candidate_product_owner,
             measured.value()->native.selected_original_m20_ordinals);
         if(!actual.source||!independently_attested_m08_m11.native_stereo_raw_safety)
-            return {P2NativeCostReason::m08_or_m11_safety_rejected,{},{},{},"stereo safety evidence unavailable"};
+            return {P2NativeCostReason::m08_or_m11_safety_rejected,{},{},{},"stereo safety evidence unavailable",
+                    NativeCostRefusalStage::stereo_evidence};
         const auto& policy=*independently_attested_m08_m11.native_stereo_raw_safety;
         independently_attested_m08_m11.native_stereo_raw_safety_required_by_current_owner=true;
         independently_attested_m08_m11.native_stereo_raw_safety=
