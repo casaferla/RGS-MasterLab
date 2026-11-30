@@ -1196,6 +1196,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         differentFromPrepared|=!std::equal(x.value()->begin(),x.value()->end(),z.value()->begin());
     }
     QVERIFY2(differentFromPrepared,"nontrivial candidate was not published to PROCESSED");
+    QVERIFY(action.current_numerical_evidence());
     const auto exactDigest=QString::fromLatin1(processedHash.result().toHex());
     QCOMPARE(session.project.private_current_linked_pcm_sha256(processed),exactDigest);
     QVERIFY(session.project.private_current_linked_pcm_sha256(prepared).isEmpty());
@@ -1338,6 +1339,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
     // An older retained PCM owner must not be reauthenticated after replacement.
     QVERIFY(!session.project.private_m21_processed_scope_current(processed));
     QVERIFY(session.project.private_current_linked_pcm_sha256(processed).isEmpty());
+    QVERIFY(!action.current_numerical_evidence());
     const auto replacementTicket=session.previewController->private_m12_product_preview_ticket();
     QVERIFY(replacementTicket&&replacementTicket!=priorTicket&&replacementTicket->replay);
     QVERIFY(replacementTicket->replay->plan_id==secondPlanId);
