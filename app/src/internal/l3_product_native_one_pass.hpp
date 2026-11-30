@@ -8,6 +8,7 @@
 #include "offline_serial_worker.hpp"
 #include "offline_qualification_analyzer_runtime.hpp"
 #include "offline_process_memory.hpp"
+#include "offline_playback_admission.hpp"
 #include <array>
 #include <chrono>
 #include <atomic>
@@ -53,6 +54,7 @@ struct ProductNativeOnePassSpec final {
     NativeOnePassTiming* serial_timing{};
     bool qualify_independent_analyzers{}; // replay-only, not cache identity or production policy
     offline::QualificationAnalyzerRuntime* qualification_runtime{}; // borrowed, synchronous only
+    std::shared_ptr<const offline::PlaybackAdmission> playback_admission; // absent in isolated replay
 };
 // Resolve an omitted FFT size from the actual source rate, without
 // granting any missing Phase6 grid/grade or changing caller definitions.
@@ -254,9 +256,11 @@ measure_real_full_owned_pcm_native_once(
        !(cancellation&&cancellation->load(std::memory_order_acquire))) {
         const auto envelope=offline::analysis_pair_qualification_envelope(
             static_cast<std::uint64_t>(view.frame_count().value()),channels);
-        const auto sample=offline::current_resource_sample(true);
+        const auto sample=offline::current_resource_sample(
+            !spec.playback_admission||spec.playback_admission->allows());
         if(envelope&&sample&&qualification_lease.acquire(*spec.qualification_runtime,
-            *envelope,*sample,offline::ResourceLedger::Clock::now())) {
+            *envelope,*sample,offline::ResourceLedger::Clock::now())&&
+            (!spec.playback_admission||spec.playback_admission->allows())) {
             auto& executor=*qualification_lease.executor();
             const auto before=executor.worker_calls();
             if(spec.serial_timing)spec.serial_timing->analyzer_memory_before=offline::observe_process_memory();
