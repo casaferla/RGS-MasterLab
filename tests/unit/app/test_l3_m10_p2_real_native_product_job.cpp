@@ -91,6 +91,17 @@ static_assert(std::is_same_v<
 class P2RealNativeProductTest final:public QObject {
     Q_OBJECT
 private slots:
+    void nativeFamilyQualityExclusionsAreBounded() {
+        a::FamilyStageAudit stage;
+        a::m09_frozen::AbstractFamilyChoice family;
+        family.macro=a::m09_frozen::MacroMode::linked_max;
+        const std::string longReason(200,'x');
+        stage.record_exclusion(family,longReason);
+        QCOMPARE(std::string(stage.first_exclusion[2].data()).size(),std::size_t{95});
+        stage.record_exclusion(family,"later");
+        QVERIFY(stage.first_exclusion[2][0]=='x');
+        QVERIFY(stage.first_exclusion[0][0]=='\0');
+    }
     void nativeFamilyQualityCountsEightRoles() {
         namespace m09=a::m09_frozen;
         a::FamilyRoleCounts counts;
