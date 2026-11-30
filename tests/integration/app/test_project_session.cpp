@@ -789,6 +789,8 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         if(perf.first_admissible_ms)
             qInfo("First admissible: %lld ms",static_cast<long long>(*perf.first_admissible_ms));
         std::uint32_t analyzerPairs=0;
+        std::uint32_t memorySamples=0;
+        std::uint64_t peakWs=0,peakPagefile=0;
         std::int64_t analyzerOverlapUs=0;
         for(const auto& line:perf.native_trial_diagnostics) {
             qInfo("%s",line.c_str());
@@ -796,14 +798,34 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             const auto pos=line.find(" analyzer_overlap_us=");
             if(pos==std::string::npos)continue;
             const auto overlap=std::stoll(line.substr(pos+std::string(" analyzer_overlap_us=").size()));
-            if(overlap>0){++analyzerPairs;analyzerOverlapUs+=overlap;}
+            if(overlap>0){
+                ++analyzerPairs;analyzerOverlapUs+=overlap;
+                const auto sequence=line.find(" analyzer_worker_sequence=");
+                QVERIFY(sequence!=std::string::npos);
+                QCOMPARE(std::stoul(line.substr(sequence+std::string(" analyzer_worker_sequence=").size())),
+                    static_cast<unsigned long>(analyzerPairs));
+                const auto ws=line.find(" process_peak_ws=");
+                const auto page=line.find(" process_peak_pagefile=");
+                if(ws!=std::string::npos&&page!=std::string::npos){
+                    ++memorySamples;
+                    peakWs=std::max<std::uint64_t>(peakWs,
+                        std::stoull(line.substr(ws+std::string(" process_peak_ws=").size())));
+                    peakPagefile=std::max<std::uint64_t>(peakPagefile,
+                        std::stoull(line.substr(page+std::string(" process_peak_pagefile=").size())));
+                }
+            }
         }
         qInfo("Candidate analyzer pairs with actual overlap=%u overlap_us=%lld",
             analyzerPairs,static_cast<long long>(analyzerOverlapUs));
 #if defined(_WIN32) && defined(_M_X64)
         QVERIFY2(analyzerPairs>0,"Candidate M20/P04 qualification did not overlap");
         QCOMPARE(analyzerPairs,perf.attempted);
+        QCOMPARE(memorySamples,analyzerPairs);
+        QVERIFY(peakWs>0&&peakPagefile>0);
 #endif
+        qInfo("Persistent analyzer worker calls=%u memory_samples=%u process_peak_ws_bytes=%llu process_peak_pagefile_bytes=%llu",
+            analyzerPairs,memorySamples,static_cast<unsigned long long>(peakWs),
+            static_cast<unsigned long long>(peakPagefile));
         if(r.fixed) {
             const auto reportLoss=[&](const char* label,const auto& population) {
                 const auto loss=a::m10_frozen::diagnostic_native_target_loss(*r.fixed,population,
