@@ -106,6 +106,7 @@ struct NativeSearchPerformance final {
     std::uint32_t recovery_attempted{},recovery_admitted{};
     bool product_recovery_v2{};
     std::uint32_t candidate_pairs{},candidate_pair_attempts{},candidate_pair_overlaps{},candidate_pair_memory_samples{};
+    std::uint32_t same_topology_candidate_pairs{},fixed_center_candidate_pairs{};
     std::int64_t candidate_pair_overlap_us{};
     std::uint64_t candidate_pair_peak_ws{},candidate_pair_peak_pagefile{};
     void observe_native_cost(const P2NativeCostResult& score,const PreservedNativeGraph* graph=nullptr,
