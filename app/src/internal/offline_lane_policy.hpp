@@ -8,7 +8,7 @@ namespace rgsml::app::offline {
 // Qualification policy only; values are tunable, not PO-frozen defaults.
 // No product activation; zero means no optional batch admission.
 enum class LaneLimit : std::uint8_t {
-    none, cancelled, playback, missing_cpu, memory, no_work, profile, cpu
+    none, cancelled, playback, missing_cpu, memory, no_work, profile, cpu, recovery
 };
 struct LanePolicy final {
     std::uint32_t maximum{8},background_cap{2},balanced_cap{4};
@@ -38,9 +38,10 @@ struct LaneDecision final {
     if(!in.cpu||!fresh_cpu_observation(*in.cpu,now)){out.limit=LaneLimit::missing_cpu;return out;}
     const auto& cpu=*in.cpu;
     if(request==ProcessingProfile::automatic){
-        out.effective=cpu.idle_basis_points>=policy.auto_high_idle_bps?
+        const auto capacity=(std::min)(in.memory_lanes,in.independent_jobs);
+        out.effective=capacity>policy.balanced_cap&&cpu.idle_basis_points>=policy.auto_high_idle_bps?
             ProcessingProfile::high_performance:
-            cpu.idle_basis_points>=policy.auto_balanced_idle_bps?
+            capacity>policy.background_cap&&cpu.idle_basis_points>=policy.auto_balanced_idle_bps?
                 ProcessingProfile::balanced:ProcessingProfile::background;
     }
     std::uint32_t cap=(std::min)(policy.maximum,8U),spare=policy.high_spare;
