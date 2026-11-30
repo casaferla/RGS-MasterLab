@@ -6,7 +6,7 @@
 // No surrogate M21, extra render, M10/M13 or publication authority.
 #include "l3_product_offline_trial_job.hpp"
 #include "offline_serial_worker.hpp"
-#include "offline_analysis_pair_budget.hpp"
+#include "offline_qualification_analyzer_runtime.hpp"
 #include <array>
 #include <chrono>
 #include <atomic>
@@ -24,6 +24,7 @@ struct NativeOnePassTiming final {
     std::int64_t render_us{},m19_m16_us{},m20_us{},p04_us{};
     std::int64_t analyzer_overlap_us{};
     bool analyzer_pair_dedicated{};
+    std::uint32_t analyzer_worker_sequence{};
     [[nodiscard]] static std::int64_t elapsed(Clock::time_point start) noexcept {
         return std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-start).count();
     }
@@ -49,6 +50,7 @@ struct ProductNativeOnePassSpec final {
     bool derive_native_common_profile_support{};
     NativeOnePassTiming* serial_timing{};
     bool qualify_independent_analyzers{}; // replay-only, not cache identity or production policy
+    offline::QualificationAnalyzerRuntime* qualification_runtime{}; // borrowed, synchronous only
 };
 // Resolve an omitted FFT size from the actual source rate, without
 // granting any missing Phase6 grid/grade or changing caller definitions.
@@ -146,6 +148,8 @@ measure_real_full_owned_pcm_native_once(
     if(spec.phase6_active_pcm_frames>
        static_cast<std::uint64_t>(view.frame_count().value()))
         return fail("L3_ONCE_ACTIVE_SCOPE_NOT_CURRENT");
+    // Destroy all temporary analyzer scratch before retiring admission.
+    offline::QualificationAnalyzerRuntime::Lease qualification_lease;
     const auto m19_start=NativeOnePassTiming::Clock::now();
     auto combined=analysis::measure_basic_level_and_true_peak_full_resource(
         full_resource);
@@ -240,32 +244,28 @@ measure_real_full_owned_pcm_native_once(
     };
     using Tonal=decltype(measure_m20());
     using P04=decltype(measure_p04());
-    // Isolated qualification ledger, NOT the future production-global
-    // pool. It survives until both analyzer results have been consumed.
-    std::optional<offline::ResourceLedger> qualification_ledger;
     std::optional<Tonal> tonal_result;
     std::optional<P04> p04_result;
 #if defined(_WIN32) && defined(_M_X64)
-    if(spec.qualify_independent_analyzers&&std::thread::hardware_concurrency()>=2&&
+    if(spec.qualify_independent_analyzers&&spec.qualification_runtime&&
+       std::thread::hardware_concurrency()>=2&&
        !(cancellation&&cancellation->load(std::memory_order_acquire))) {
         const auto envelope=offline::analysis_pair_qualification_envelope(
             static_cast<std::uint64_t>(view.frame_count().value()),channels);
         const auto sample=offline::current_resource_sample(true);
-        qualification_ledger.emplace();
-        auto& ledger=*qualification_ledger;
-        if(envelope&&sample&&ledger.begin(1)&&ledger.sample(*sample,offline::ResourceLedger::Clock::now())) {
-            const auto ticket=ledger.reserve(*envelope,offline::ResourceLedger::Clock::now());
-            if(ticket&&ledger.materialize(*ticket,offline::ResourceLedger::Clock::now())) {
-                offline::SerialWorker executor;
-                auto pair=executor.execute_independent_pair(measure_m20,measure_p04);
-                tonal_result.emplace(std::move(pair.first));
-                p04_result.emplace(std::move(pair.second));
-                if(spec.serial_timing){
-                    spec.serial_timing->analyzer_pair_dedicated=executor.worker_calls()==1;
-                    const auto overlap=std::min(m1,p1)-std::max(m0,p0);
-                    spec.serial_timing->analyzer_overlap_us+=std::max<std::int64_t>(0,
-                        std::chrono::duration_cast<std::chrono::microseconds>(overlap).count());
-                }
+        if(envelope&&sample&&qualification_lease.acquire(*spec.qualification_runtime,
+            *envelope,*sample,offline::ResourceLedger::Clock::now())) {
+            auto& executor=*qualification_lease.executor();
+            const auto before=executor.worker_calls();
+            auto pair=executor.execute_independent_pair(measure_m20,measure_p04);
+            tonal_result.emplace(std::move(pair.first));
+            p04_result.emplace(std::move(pair.second));
+            if(spec.serial_timing){
+                spec.serial_timing->analyzer_pair_dedicated=executor.worker_calls()>before;
+                spec.serial_timing->analyzer_worker_sequence=executor.worker_calls();
+                const auto overlap=std::min(m1,p1)-std::max(m0,p0);
+                spec.serial_timing->analyzer_overlap_us+=std::max<std::int64_t>(0,
+                    std::chrono::duration_cast<std::chrono::microseconds>(overlap).count());
             }
         }
     }
