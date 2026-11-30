@@ -479,6 +479,7 @@ bool MasteringPreviewController::published_preview_is_exact_owner(
 QString MasteringPreviewController::published_linked_pcm_sha256(
     const std::shared_ptr<const render::RenderResult>& owner) const
 {
+    if(QThread::currentThread()!=thread())return {};
     return m12ReplayTicket_&&published_preview_is_exact_owner(owner)?
         acceptedLinkedPcmDigest_:QString{};
 }
