@@ -25,6 +25,7 @@
 #include "internal/m21_product_publication_inbox.hpp"
 #include "internal/m21_product_qt_readiness_bridge.hpp"
 #include "internal/m21_product_analysis_handoff.hpp"
+#include "internal/m21_private_product_analysis_coordinator.hpp"
 #include "m21_product_status_view_model.hpp"
 #include "internal/m21_product_spectrum_evidence.hpp"
 #include "internal/m18_private_product_export_action.hpp"
@@ -1208,6 +1209,44 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
     QVERIFY(action.phase()==Action::Phase::numerical_pass);
     QVERIFY(action.diagnostic());
     QVERIFY(m13::verify_m13_provisional_diagnostic_integrity(action.diagnostic()->canonical_report));
+    // M12's combined REF_LINKED render does not have to share the
+    // MANUAL structural revision. Real M21 coordinator must measure it
+    // without substituting PREPARED or granting Phase-6 authority.
+    {
+        using C=app::m21_private::Column;
+        using L=app::m21_private::Lifecycle;
+        QVERIFY(session.project.private_m21_processed_scope_current(processed));
+        QVERIFY(!session.project.private_m21_processed_scope_current(prepared));
+        app::internal::M21ProductPublicationInbox inbox;
+        app::M21ProductStatusViewModel status{controllers,fanout,session.selector,session.gold,inbox};
+        app::internal::M21PrivateProductAnalysisCoordinator coordinator{
+            controllers,fanout,session.selector,session.gold,inbox,
+            status,[&]{return session.previewController->published_preview_matches_current_bindings();}};
+        const auto allCurrent=[&]{
+            coordinator.tick();
+            const auto view=inbox.view_current(controllers,fanout,session.selector,session.gold);
+            for(const auto column:{C::prepared,C::processed,C::gold}){
+                const auto& cell=view.columns[static_cast<std::size_t>(column)];
+                if(!cell||cell->lifecycle!=L::current)return false;
+            }
+            return true;
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(allCurrent(),180000);
+        const auto result=inbox.view_current(controllers,fanout,session.selector,session.gold);
+        const auto& measured=*result.columns[static_cast<std::size_t>(C::processed)];
+        QVERIFY(measured.metrics[0].unrounded);
+        QVERIFY(measured.metrics[1].unrounded);
+        QVERIFY(measured.metrics[3].unrounded);
+        QVERIFY(!measured.average_spectrum.empty());
+        QVERIFY(fresh.fresh_m19.integrated_lufs.db);
+        QVERIFY(std::abs(*measured.metrics[0].unrounded-*fresh.fresh_m19.integrated_lufs.db)<1e-8);
+        QVERIFY(fresh.fresh_m19.full_scope_rms_dbfs.db);
+        QVERIFY(std::abs(*measured.metrics[1].unrounded-*fresh.fresh_m19.full_scope_rms_dbfs.db)<1e-8);
+        if(fullTrackBenchmark)QVERIFY(measured.metrics[5].unrounded);
+        QVERIFY(!status.production_authorized());
+        qInfo("M21 post-AutoMatch: PREPARED/PROCESSED/REFERENCE current; real levels and spectrum match published PCM");
+    }
+
     if(fullTrackBenchmark) {
         for(const auto target:{app::AuditionTarget::PROCESSED,app::AuditionTarget::PREPARED,
                                app::AuditionTarget::GOLD,app::AuditionTarget::PROCESSED}) {
