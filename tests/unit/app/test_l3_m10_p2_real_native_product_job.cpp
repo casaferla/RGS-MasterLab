@@ -88,6 +88,18 @@ static_assert(std::is_same_v<
 class P2RealNativeProductTest final:public QObject {
     Q_OBJECT
 private slots:
+    void offlineGuardedBatchRejectsPreCancelledWork() {
+        using namespace rgsml::app::offline;
+        OfflineBatchExecutor executor;
+        std::atomic<bool> cancelled{true};
+        int calls=0;
+        std::vector<std::function<int()>> jobs(4,[&]{++calls;return 7;});
+        BatchControls controls;controls.cancellation=&cancelled;
+        BatchReceipt receipt;
+        QVERIFY_THROWS_EXCEPTION(BatchCancelled,(void)executor.execute_with_controls(jobs,controls,&receipt));
+        QCOMPARE(calls,0);
+        QVERIFY(!receipt.reconciled());
+    }
     void offlineWorkerPriorityIsScoped() {
         using namespace rgsml::app::offline;
 #if defined(_WIN32)
