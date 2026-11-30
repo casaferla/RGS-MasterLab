@@ -1,5 +1,6 @@
 #include "internal/offline_resource_ledger.hpp"
 #include "internal/offline_batch_executor.hpp"
+#include "internal/offline_processing_profile.hpp"
 #include "internal/l3_m10_p2_real_native_product_job.hpp"
 #include "internal/l3_product_native_one_pass.hpp"
 #include "internal/l3_m05m06_owned_full_source_native_facts.hpp"
@@ -81,6 +82,20 @@ static_assert(std::is_same_v<
 class P2RealNativeProductTest final:public QObject {
     Q_OBJECT
 private slots:
+    void offlineProfileRequestTogglesToAuto() {
+        using namespace rgsml::app::offline;
+        using P=ProcessingProfile;
+        auto p=P::automatic;
+        for(const auto requested:{P::background,P::balanced,P::high_performance}){
+            p=toggle_profile(p,requested);
+            QVERIFY(p==requested);
+            QVERIFY(toggle_profile(p,requested)==P::automatic);
+        }
+        QVERIFY(toggle_profile(p,P::background)==P::background);
+        QVERIFY(toggle_profile(p,P::automatic)==p);
+        QVERIFY(toggle_profile(p,static_cast<P>(255))==p);
+        QVERIFY(profile_name(P::automatic)=="AUTO");
+    }
     void offlineBatchExecutorQualifiesOneTwoFourEightLanes() {
         using namespace rgsml::app::offline;
         using namespace std::chrono_literals;
