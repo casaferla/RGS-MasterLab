@@ -294,6 +294,7 @@ template<class ResolveOriginalDefinitions,class AllocateBand,class ResolveAuthor
         binding,env,input.requested,channels==2U,input.exact_current_endpoint_safety_attested,
         resolve_current,std::forward<ResolveBandIdentity>(resolve_band_identity),cancellation);
     out.timing.search_ms=native_elapsed_ms(search_start);
+    out.performance.shared_companion_dispatches=qualification_runtime.completed_worker_calls();
     out.exact_fixed_prefix_uses=fixed_prefix_cache.hits;
     out.exact_owned_pre_p2_prefix_uses=fixed_prefix_cache.pre_p2_hits;
     out.phase=cancelled()?NativeAutoMatchWorkerPhase::cancelled:NativeAutoMatchWorkerPhase::search_completed;
