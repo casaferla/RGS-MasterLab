@@ -725,7 +725,10 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
     QVERIFY(!action.adopt());
     QVERIFY(!session.previewController->has_private_m12_product_preview_ticket());
     next=1U;
-    QVERIFY(action.begin(*operation.value(),allocate));
+    auto replayOperation=*operation.value();
+    // Qualification only: normal Product policy stays sequential.
+    replayOperation.policy.qualify_independent_original_pair=fullTrackBenchmark;
+    QVERIFY(action.begin(std::move(replayOperation),allocate));
     const auto auditionPrepared=session.selector.prepared_realization_snapshot();
     const auto auditionProcessed=session.selector.processed_realization_snapshot();
     const auto auditionProcessedId=session.selector.processed_realization_id();
@@ -766,6 +769,11 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
     if(fullTrackBenchmark&&completed) {
         const auto& r=completed->result;
         const auto& perf=r.performance;
+        qInfo("Original source pair dedicated worker: %d",completed->original_pair_dedicated?1:0);
+#if defined(_WIN32) && defined(_M_X64)
+        QVERIFY2(completed->original_pair_dedicated,
+            "Original pair qualification did not execute the dedicated source worker");
+#endif
         qInfo("Music replay outcome: phase=%d worker=%d status=%d fixed=%d; original=%lld fixed=%lld seed=%lld search=%lld ms; attempted=%u admitted=%u failed=%u cached=%u P2=%u recovery=%u/%u",
             static_cast<int>(action.phase()),static_cast<int>(r.phase),
             static_cast<int>(r.search.status),static_cast<int>(r.search.fixed_gate.status),
