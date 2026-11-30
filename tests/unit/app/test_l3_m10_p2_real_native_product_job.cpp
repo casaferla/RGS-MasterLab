@@ -128,6 +128,7 @@ private slots:
             workerId=executor->execute([]{return std::this_thread::get_id();});
             QVERIFY(workerId!=std::this_thread::get_id());
             QCOMPARE(executor->worker_calls(),1U);
+            QCOMPARE(runtime.record_analyzer_call(),1U);
             QualificationAnalyzerRuntime::Lease duplicate;
             QVERIFY(!duplicate.acquire(runtime,need,good(t+1s),t+1s));
         }
@@ -136,6 +137,15 @@ private slots:
             QVERIFY(second.acquire(runtime,need,good(t+1s),t+1s));
             QVERIFY(second.executor()->execute([]{return std::this_thread::get_id();})==workerId);
             QCOMPARE(second.executor()->worker_calls(),2U);
+            // Second dispatch represents a candidate pair, so the
+            // analyzer-specific sequence must not count it.
+        }
+        {
+            QualificationAnalyzerRuntime::Lease third;
+            QVERIFY(third.acquire(runtime,need,good(t+1500ms),t+1500ms));
+            QVERIFY(third.executor()->execute([]{return std::this_thread::get_id();})==workerId);
+            QCOMPARE(third.executor()->worker_calls(),3U);
+            QCOMPARE(runtime.record_analyzer_call(),2U);
         }
         const auto foreign=std::async(std::launch::async,[&]{
             QualificationAnalyzerRuntime::Lease lease;
