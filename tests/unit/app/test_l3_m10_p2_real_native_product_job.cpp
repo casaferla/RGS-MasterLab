@@ -88,6 +88,23 @@ static_assert(std::is_same_v<
 class P2RealNativeProductTest final:public QObject {
     Q_OBJECT
 private slots:
+    void offlineBatchReceiptReconcilesCompletedWork() {
+        using namespace rgsml::app::offline;
+        OfflineBatchExecutor executor;
+        std::vector<std::function<int()>> jobs;
+        for(int i=0;i<4;++i)jobs.emplace_back([i]{return i*2;});
+        BatchReceipt receipt;
+        const auto result=executor.execute_with_controls(jobs,BatchControls{},&receipt);
+        QVERIFY(receipt.reconciled());
+        QCOMPARE(receipt.jobs,4U);
+        QCOMPARE(receipt.submitted,3U);
+        QCOMPARE(receipt.companion_completed,3U);
+        QCOMPARE(receipt.inline_completed,1U);
+        for(std::size_t i=0;i<result.size();++i)QCOMPARE(result[i],static_cast<int>(i)*2);
+        QVERIFY(!(BatchReceipt{4,4,3,1}).reconciled());
+        QVERIFY(!(BatchReceipt{4,3,4,0}).reconciled());
+        QVERIFY(!(BatchReceipt{4,3,2,1}).reconciled());
+    }
     void offlineGuardedBatchCancellationDrainsCompanion() {
         using namespace rgsml::app::offline;
         using namespace std::chrono_literals;
