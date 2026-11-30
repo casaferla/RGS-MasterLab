@@ -32,6 +32,7 @@ struct NativeAutoMatchWorkerResult final {
     NativeAutoMatchTiming timing{};
     m10_frozen::NativeSearchPerformance performance{};
     NativeSeedQualityAudit seed_quality{};
+    NativeFamilyQualityAudit family_quality{};
     [[nodiscard]] constexpr bool authorizes_product_publication()const noexcept{return false;}
 };
 // Borrowed from the immutable Product session. This worker owns no
@@ -296,7 +297,7 @@ template<class ResolveOriginalDefinitions,class AllocateBand,class ResolveAuthor
     const auto search_start=std::chrono::steady_clock::now();
     out.search=m09_frozen::run_authorized_native_family_search(input.exact_generation_and_policy,
         binding,env,input.requested,channels==2U,input.exact_current_endpoint_safety_attested,
-        resolve_current,std::forward<ResolveBandIdentity>(resolve_band_identity),cancellation);
+        resolve_current,std::forward<ResolveBandIdentity>(resolve_band_identity),cancellation,&out.family_quality);
     out.timing.search_ms=native_elapsed_ms(search_start);
     out.performance.shared_companion_dispatches=qualification_runtime.completed_worker_calls();
     out.exact_fixed_prefix_uses=fixed_prefix_cache.hits;
