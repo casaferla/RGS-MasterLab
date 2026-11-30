@@ -369,6 +369,33 @@ bool AutoMatchViewModel::copyFailureDiagnostics()const {
     clipboard->setText(report);
     return true;
 }
+bool AutoMatchViewModel::can_copy_verification_diagnostics()const {
+    return owner()&&action_.phase()==Action::Phase::numerical_pass&&
+        action_.verification_result()&&action_.result()&&
+        !product_.upstream.project.private_current_linked_pcm_sha256(
+            selector_.processed_realization_snapshot()).isEmpty();
+}
+bool AutoMatchViewModel::copyVerificationDiagnostics()const {
+    if(!can_copy_verification_diagnostics())return false;
+    auto* clipboard=QGuiApplication::clipboard();
+    if(!clipboard)return false;
+    const auto processed=selector_.processed_realization_snapshot();
+    const auto digest=product_.upstream.project.private_current_linked_pcm_sha256(processed);
+    if(!processed||digest.isEmpty())return false;
+    const auto view=processed->view();
+    const auto& perf=action_.result()->result.performance;
+    QString report=QStringLiteral("RGS MasterLab AutoMatch numerical evidence (not formal qualification)\n");
+    report+=QStringLiteral("PROCESSED native PCM SHA256: %1\n").arg(digest);
+    report+=QStringLiteral("PCM binary64 native endian, channel-major; rate=%1 Hz; channels=%2; frames=%3\n")
+        .arg(view.format().sample_rate().value()).arg(view.format().channel_count()).arg(view.frame_count().value());
+    report+=QStringLiteral("Elapsed search: %1\nTrials: %2; complete=%3; failed=%4; cached=%5\n")
+        .arg(elapsed_time_text()).arg(perf.attempted).arg(perf.completed).arg(perf.failed).arg(perf.cache_hits);
+    report+=QStringLiteral("Paired trials: %1; candidate pairs=%2; shared companion dispatches=%3\n")
+        .arg(perf.candidate_pair_attempts).arg(perf.candidate_pairs).arg(perf.shared_companion_dispatches);
+    report+=QStringLiteral("M13: NUMERICAL CHECK PASSED\n");
+    clipboard->setText(report);
+    return true;
+}
 QString AutoMatchViewModel::elapsed_time_text()const {
     if(!owner()||!search_clock_.isValid())return {};
     const auto elapsed=search_clock_running_
