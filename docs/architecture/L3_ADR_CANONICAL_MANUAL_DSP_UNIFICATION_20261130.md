@@ -22,3 +22,6 @@ Atomic parameter/graph transaction, stable module IDs, project/session integrity
 3. Build canonical solver and render candidates in isolation, immutable baseline until Apply. Compare serial/parallel results, qualify objective and safety; don't require unchanged old PCM if intentional topology changes, but require candidate-to-applied equivalence.
 4. Atomic Apply, metadata and editable ordinary chain; M13 independently measures; verify lifecycle and analyzers. Legacy migration policy and acceptance gates before retirement of redundant instances.
 5. Physical and regression acceptance before default activation and removal of REF_LINKED compatibility paths. No main merge or code changes from this ADR alone.
+
+## Preproduction checkpoint — CI #93 planned
+See L3_CANONICAL_CHAIN_PREPRODUCTION_20261130.md for audited ordinary vs linked order and isolated qualification drafts on stable MANUAL IDs, coordinate adapter, actual native render and observational gain-fold tests. The seven-slot inventory reflects the present ordinary order for testing, not a frozen future order decision. See L3_IDIR_PREPRODUCTION_20261130.md for the proposed bounded post-canonical inter-DSP refinement experiment, as requested by PO. Implementation and acceptance gates above remain binding; no production Apply or runtime changes authorized by these preparations.
