@@ -7,6 +7,7 @@
 #include "l3_product_offline_trial_job.hpp"
 #include "offline_serial_worker.hpp"
 #include "offline_qualification_analyzer_runtime.hpp"
+#include "offline_process_memory.hpp"
 #include <array>
 #include <chrono>
 #include <atomic>
@@ -25,6 +26,7 @@ struct NativeOnePassTiming final {
     std::int64_t analyzer_overlap_us{};
     bool analyzer_pair_dedicated{};
     std::uint32_t analyzer_worker_sequence{};
+    std::optional<offline::ProcessMemoryObservation> analyzer_memory_before,analyzer_memory_after;
     [[nodiscard]] static std::int64_t elapsed(Clock::time_point start) noexcept {
         return std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-start).count();
     }
@@ -257,10 +259,12 @@ measure_real_full_owned_pcm_native_once(
             *envelope,*sample,offline::ResourceLedger::Clock::now())) {
             auto& executor=*qualification_lease.executor();
             const auto before=executor.worker_calls();
+            if(spec.serial_timing)spec.serial_timing->analyzer_memory_before=offline::observe_process_memory();
             auto pair=executor.execute_independent_pair(measure_m20,measure_p04);
             tonal_result.emplace(std::move(pair.first));
             p04_result.emplace(std::move(pair.second));
             if(spec.serial_timing){
+                spec.serial_timing->analyzer_memory_after=offline::observe_process_memory();
                 spec.serial_timing->analyzer_pair_dedicated=executor.worker_calls()>before;
                 spec.serial_timing->analyzer_worker_sequence=executor.worker_calls();
                 const auto overlap=std::min(m1,p1)-std::max(m0,p0);
