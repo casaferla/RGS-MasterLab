@@ -40,6 +40,7 @@
 #include <rgsml/render/render_preview.hpp>
 #include <QtTest/QTest>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -2784,6 +2785,64 @@ genuineM10CandidateRunsPostLinkedP2AndNativeAnalysis() {
             std::string(binding.source_feature_id),"definition-fixture-"+std::to_string(i)};
     }
     definition_policy.records[9].exact_dependency=definition_policy.records[8].exact_dependency;
+    // Two physically distinct Product-owned P2 candidates, same exact
+    // Fixed/registry/analysis scope, no nested analyzer workers.
+    {
+        namespace m=a::m10_frozen;
+        auto pair_bindings=owned_bindings;
+        const auto different=dsp::StreamingTruePeakLimiterParameters::create(-2.0,1.0,5);
+        QVERIFY(different);
+        pair_bindings.back().parameters=*different.value();
+        const auto second=a::M10P2RealNativeProductJob::create_preserving_user_terminal(
+            stamp,prepared_owner,*owned_registry,*manual.value(),gain_only,
+            *owned_chain.value(),pair_bindings,"owned-pair-second",*block.value(),true);
+        QVERIFY(second);
+        const auto serial_a=a::measure_m10_p2_full_native_once(*owned_job.value(),definition_spec);
+        const auto serial_b=a::measure_m10_p2_full_native_once(*second.value(),definition_spec);
+        QVERIFY(serial_a&&serial_b);
+        rgsml::app::offline::SerialWorker executor;
+        QVERIFY(!m::measure_distinct_native_trial_pair_for_qualification(executor,
+            *owned_job.value(),*owned_job.value(),definition_spec,definition_spec));
+        auto wrong_scope=definition_spec;
+        wrong_scope.exact_stereo_reference_grade=!wrong_scope.exact_stereo_reference_grade;
+        QVERIFY(!m::measure_distinct_native_trial_pair_for_qualification(executor,
+            *owned_job.value(),*second.value(),definition_spec,wrong_scope));
+        std::atomic<bool> cancel_pair{true};
+        QVERIFY(!m::measure_distinct_native_trial_pair_for_qualification(executor,
+            *owned_job.value(),*second.value(),definition_spec,definition_spec,&cancel_pair));
+        QCOMPARE(executor.worker_calls(),0U);
+        auto joined_pair=m::measure_distinct_native_trial_pair_for_qualification(executor,
+            *owned_job.value(),*second.value(),definition_spec,definition_spec);
+        QVERIFY(joined_pair);
+        QVERIFY(joined_pair->dedicated);
+        QVERIFY(joined_pair->overlap_us>0);
+        QVERIFY(!joined_pair->first->take_for(*second.value(),definition_spec));
+        QVERIFY(!joined_pair->first->take_for(*owned_job.value(),wrong_scope));
+        auto first_measured=joined_pair->first->take_for(*owned_job.value(),definition_spec);
+        auto second_measured=joined_pair->second->take_for(*second.value(),definition_spec);
+        QVERIFY(first_measured&&*first_measured&&second_measured&&*second_measured);
+        QVERIFY(!joined_pair->first->take_for(*owned_job.value(),definition_spec));
+        const auto identical=[](const a::M10P2FullNativeEvidence& x,const a::M10P2FullNativeEvidence& y){
+            const auto v=x.native.actual.rendered.view(),w=y.native.actual.rendered.view();
+            if(v.format()!=w.format()||v.frame_count()!=w.frame_count()||
+               x.native.selected_original_m20_ordinals!=y.native.selected_original_m20_ordinals||
+               x.native.exact_observed_active_frames!=y.native.exact_observed_active_frames||
+               std::bit_cast<std::uint64_t>(x.m16_actual_p2_output.global_linear_peak())!=
+               std::bit_cast<std::uint64_t>(y.m16_actual_p2_output.global_linear_peak()))return false;
+            for(std::size_t c=0;c<v.format().channel_count();++c){
+                const auto p=v.channel(c),q=w.channel(c);
+                if(!p||!q||p.value()->size()!=q.value()->size()||
+                   !std::equal(p.value()->begin(),p.value()->end(),q.value()->begin(),
+                       [](double a,double b){return std::bit_cast<std::uint64_t>(a)==std::bit_cast<std::uint64_t>(b);}))
+                    return false;
+            }
+            return true;
+        };
+        QVERIFY(identical(*serial_a.value(),*first_measured->value()));
+        QVERIFY(identical(*serial_b.value(),*second_measured->value()));
+        qInfo("Distinct native candidate pair overlap_us=%lld; both PCM and M16 bit-identical",
+            static_cast<long long>(joined_pair->overlap_us));
+    }
     const auto definitions=a::m10_frozen::build_current_native_definitions(definition_policy,
         *definition_pair.value(),*definition_measured.value(),stamp,
         job.value()->ticket_identity(),definition_spec);
