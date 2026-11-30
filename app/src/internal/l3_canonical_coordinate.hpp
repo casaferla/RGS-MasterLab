@@ -18,7 +18,9 @@ struct CoordinateBinding final {
 [[nodiscard]] inline std::optional<CoordinateBinding> bind_coordinate(
     const CandidateDraft& center,const CoordinateRequest& request,std::int64_t sample_rate) {
     using F=m09_frozen::NativeField;
-    if(request.field==F::p2_ceiling_db_tp)return {};
+    if(request.field==F::p2_ceiling_db_tp||
+       (request.field==F::frequency_hz)!=request.frequency_bounds.has_value()||
+       (request.band&&request.band->is_nil()))return {};
     if(sample_rate!=44100&&sample_rate!=48000&&sample_rate!=88200&&sample_rate!=96000&&
        sample_rate!=176400&&sample_rate!=192000)return {};
     const auto inventory=inspect(center.chain,center.bindings);
