@@ -37,10 +37,12 @@ public:
         Controllers product,const Fanout& fanout,
         AuditionSourceSelector& selector,GoldSelectionViewModel& gold,
         Inbox& inbox,M21ProductStatusViewModel& status,
-        std::function<bool()> processedPreviewMatches={})
+        std::function<bool()> processedPreviewMatches={},
+        std::function<bool()> mayStartAnalysis={})
         :product_(product),fanout_(&fanout),selector_(&selector),
          gold_(&gold),inbox_(&inbox),status_(&status),
          processedPreviewMatches_(std::move(processedPreviewMatches)),
+         mayStartAnalysis_(std::move(mayStartAnalysis)),
          owner_(QThread::currentThread()) {}
     M21PrivateProductAnalysisCoordinator(
         const M21PrivateProductAnalysisCoordinator&)=delete;
@@ -106,7 +108,10 @@ public:
             restoredAny=true;
         }
         if(restoredAny)status_->refresh();
-        if(worker_.busy())return;
+        // A running measurement can retire normally. Only NEW work is
+        // deferred while the Product owner reserves CPU for AutoMatch.
+        // Rebind/retirement must continue even while dispatch is vetoed.
+        if(worker_.busy()||(mayStartAnalysis_&&!mayStartAnalysis_()))return;
 
         // Fixed round-robin priority, at most ONE CPU analysis active;
         // attempts are remembered per exact Product identity so a
@@ -249,6 +254,7 @@ private:
     Inbox* inbox_;
     M21ProductStatusViewModel* status_;
     std::function<bool()> processedPreviewMatches_;
+    std::function<bool()> mayStartAnalysis_;
     QThread* owner_;
     M21PrivateSingleFlight worker_;
     std::uint64_t next_request_id_{1};
