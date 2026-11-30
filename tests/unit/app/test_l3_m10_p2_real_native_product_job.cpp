@@ -1,5 +1,6 @@
 #include "internal/offline_resource_ledger.hpp"
 #include "internal/offline_batch_executor.hpp"
+#include "internal/offline_cpu_sampler.hpp"
 #include "internal/offline_processing_profile.hpp"
 #include "internal/l3_m10_p2_real_native_product_job.hpp"
 #include "internal/l3_product_native_one_pass.hpp"
@@ -82,6 +83,28 @@ static_assert(std::is_same_v<
 class P2RealNativeProductTest final:public QObject {
     Q_OBJECT
 private slots:
+    void offlineCpuIntervalsFailClosed() {
+        using namespace rgsml::app::offline;
+        using namespace std::chrono_literals;
+        const auto t=CpuClock::time_point{}+1s;
+        const CpuCounters a{t,100,200,100,8};
+        const CpuCounters b{t+1s,500,700,400,8};
+        auto good=cpu_interval(a,b);
+        QVERIFY(good);
+        QCOMPARE(good->idle_basis_points,5000U);
+        QVERIFY(fresh_cpu_observation(*good,t+2s));
+        QVERIFY(!fresh_cpu_observation(*good,t+3s));
+        auto bad=b;
+        bad.logical_processors=4;QVERIFY(!cpu_interval(a,bad));
+        bad=b;bad.idle=99;QVERIFY(!cpu_interval(a,bad));
+        bad=b;bad.idle=900;QVERIFY(!cpu_interval(a,bad));
+        bad=b;bad.at=t+99ms;QVERIFY(!cpu_interval(a,bad));
+        bad=b;bad.at=t+1501ms;QVERIFY(!cpu_interval(a,bad));
+        bad=b;bad.at=t;QVERIFY(!cpu_interval(a,bad));
+        const auto max=(std::numeric_limits<std::uint64_t>::max)();
+        QVERIFY(!cpu_interval({t,0,0,0,8},{t+1s,0,max,1,8}));
+        QVERIFY(!cpu_interval(a,{t+1s,100,200,100,8}));
+    }
     void offlineProfileRequestTogglesToAuto() {
         using namespace rgsml::app::offline;
         using P=ProcessingProfile;
