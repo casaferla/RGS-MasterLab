@@ -19,6 +19,7 @@ struct NativeQtSearchPolicy final {
     std::optional<m09_frozen::NativeOwnedP2Seed> owned_p2{};
     bool qualify_independent_original_pair{}; // explicit test-only opt-in, default off
     bool qualify_independent_analyzers{}; // explicit test-only opt-in, default off
+    std::shared_ptr<const offline::PlaybackAdmission> playback_admission;
 };
 struct NativeQtSearchWorkerResult final {
     std::shared_ptr<const OriginalPreparedReferenceNativeFacts> originals;
@@ -45,7 +46,8 @@ struct NativeQtSearchWorkerResult final {
        policy.exact_generation.empty()||policy.generation_and_policy.empty()||
        policy.accepted_dependencies.empty())return out;
     const auto pair_start=std::chrono::steady_clock::now();
-    OriginalPairQualification qualification{policy.qualify_independent_original_pair,false};
+    OriginalPairQualification qualification{policy.qualify_independent_original_pair,false,0,
+        policy.playback_admission};
     auto pair=measure_product_qt_original_pair_native_worker(captured.current,
         captured.common_spec.prepared,captured.common_spec.reference,captured.common_spec.common,
         policy.definitions.exact_density_floor,policy.file_based_lra_policy_attested,
@@ -69,6 +71,7 @@ struct NativeQtSearchWorkerResult final {
         policy.exact_current_endpoint_safety_attested,policy.file_based_lra_policy_attested,
         policy.exact_event_context,exact_fixed_stereo_insertion,{},policy.constraints,policy.owned_p2,pair_start,true,
         policy.qualify_independent_analyzers};
+    input.native_spec.playback_admission=policy.playback_admission;
     out.result=run_native_automatch_with_owner_allocations(std::move(input),policy.definitions,
         std::move(allocate_uuid),protected_ids,policy.accepted_dependencies,cancellation,
         std::move(controller_context));
