@@ -15,14 +15,19 @@ namespace rgsml::app::l3_automatch::canonical {
        !inspect(candidate.chain,candidate.bindings).complete())return false;
     const auto prior=baseline.chain.instances(),after=candidate.chain.instances();
     if(prior.size()!=after.size())return false;
+    bool changed=false;
     for(std::size_t i=0;i<prior.size();++i){
         auto expected=prior[i];
         expected.set_user_bypass(after[i].user_bypass());
         if(expected!=after[i])return false;
+        const bool slot_changed=prior[i]!=after[i]||baseline.bindings[i]!=candidate.bindings[i];
+        if(slot_changed&&!baseline.registry->create_module(after[i].module_type_id(),candidate.bindings[i].parameters))return false;
+        changed|=slot_changed;
         if(!prior[i].enabled()||prior[i].controller_suspended()||prior[i].domain_suspended()){
             if(prior[i]!=after[i]||baseline.bindings[i]!=candidate.bindings[i])return false;
         }
     }
+    if(!changed)return false;
     const auto& p=std::get<dsp::StreamingTruePeakLimiterParameters>(baseline.bindings.back().parameters);
     const auto& q=std::get<dsp::StreamingTruePeakLimiterParameters>(candidate.bindings.back().parameters);
     if(p.ceiling_db_tp()!=q.ceiling_db_tp()||p.margin_percent()!=q.margin_percent())return false;
