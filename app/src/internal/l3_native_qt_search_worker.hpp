@@ -18,6 +18,7 @@ struct NativeQtSearchPolicy final {
     m10_frozen::AuthoritativeCostInput constraints;
     std::optional<m09_frozen::NativeOwnedP2Seed> owned_p2{};
     bool qualify_independent_original_pair{}; // explicit test-only opt-in, default off
+    bool qualify_independent_analyzers{}; // explicit test-only opt-in, default off
 };
 struct NativeQtSearchWorkerResult final {
     std::shared_ptr<const OriginalPreparedReferenceNativeFacts> originals;
@@ -66,7 +67,8 @@ struct NativeQtSearchWorkerResult final {
         policy.exact_generation,policy.generation_and_policy,captured.current.job.ticket_identity(),
         captured.linked_revision,policy.amount,policy.requested,policy.independent_ceiling_db_tp,
         policy.exact_current_endpoint_safety_attested,policy.file_based_lra_policy_attested,
-        policy.exact_event_context,exact_fixed_stereo_insertion,{},policy.constraints,policy.owned_p2,pair_start,true};
+        policy.exact_event_context,exact_fixed_stereo_insertion,{},policy.constraints,policy.owned_p2,pair_start,true,
+        policy.qualify_independent_analyzers};
     out.result=run_native_automatch_with_owner_allocations(std::move(input),policy.definitions,
         std::move(allocate_uuid),protected_ids,policy.accepted_dependencies,cancellation,
         std::move(controller_context));
