@@ -517,7 +517,12 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
     const auto musicReference=qEnvironmentVariable("RGSML_L3_BENCH_REFERENCE_WAV");
     const bool fullTrackBenchmark=!musicSource.isEmpty()||!musicReference.isEmpty();
     const auto replayMode=qEnvironmentVariable("RGSML_AM_PAR_REPLAY_MODE",QStringLiteral("parallel"));
-    const bool concurrentReplay=fullTrackBenchmark&&replayMode==QStringLiteral("parallel");
+    const bool rateQualification=!fullTrackBenchmark&&qEnvironmentVariableIntValue("RGSML_AM_PAR_RATE_QUALIFICATION")==1;
+    const bool concurrentReplay=(fullTrackBenchmark||rateQualification)&&replayMode==QStringLiteral("parallel");
+    if(rateQualification){
+        QVERIFY2(replayMode==QStringLiteral("serial")||replayMode==QStringLiteral("parallel"),"Invalid rate qualification mode");
+        qInfo("AM-PAR rate fixture mode=%s Fs=%u",qPrintable(replayMode),static_cast<unsigned>(nativeRateHz));
+    }
     if(fullTrackBenchmark) {
         QVERIFY2(replayMode==QStringLiteral("serial")||replayMode==QStringLiteral("parallel"),
             "Invalid replay mode");
@@ -745,7 +750,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         transportAdmission->publish(app::offline::transport_idle_for_concurrency(
             session.transport.playback_snapshot()));
     };
-    if(fullTrackBenchmark){
+    if(fullTrackBenchmark||rateQualification){
         publishIdle();
         QVERIFY(transportAdmission->allows());
         QObject::connect(&admissionHeartbeat,&QTimer::timeout,&admissionHeartbeat,publishIdle);
@@ -789,10 +794,24 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
     QVERIFY(session.masteringChainState->execution_bindings()==beforeNoopBindings);
     QVERIFY(a::native_qt_search_still_current_on_owner(controllers,fanout,
         session.selector,session.gold,*captured));
-    const int searchTimeoutMs=fullTrackBenchmark?45*60*1000:180000;
+    const int searchTimeoutMs=(fullTrackBenchmark||rateQualification)?45*60*1000:180000;
     QTRY_VERIFY_WITH_TIMEOUT((action.poll(),!action.busy()),searchTimeoutMs);
     admissionHeartbeat.stop();
     const auto* completed=action.result();
+    if(rateQualification&&completed){
+        const auto& perf=completed->result.performance;
+        qInfo("AM-PAR rate evidence Fs=%u original_pair=%d original_overlap_us=%lld companion=%u candidate_pairs=%u attempts=%u",static_cast<unsigned>(nativeRateHz),
+            completed->original_pair_dedicated?1:0,static_cast<long long>(completed->original_pair_overlap_us),
+            perf.shared_companion_dispatches,perf.candidate_pairs,perf.attempted);
+#if defined(_WIN32) && defined(_M_X64)
+        QCOMPARE(completed->original_pair_dedicated,concurrentReplay);
+        if(concurrentReplay){
+            QVERIFY(completed->original_pair_overlap_us>0);
+            QVERIFY(perf.shared_companion_dispatches>0);
+        }else QCOMPARE(perf.shared_companion_dispatches,0U);
+#endif
+        for(const auto& line:perf.native_trial_diagnostics)qInfo("AM-PAR rate trial %s",line.c_str());
+    }
     if(fullTrackBenchmark&&completed) {
         const auto& r=completed->result;
         const auto& perf=r.performance;
@@ -1166,7 +1185,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         const auto x=actual.channel(channel),y=expectedPcm.channel(channel),z=prepared->view().channel(channel);
         QVERIFY(x&&y&&z);
         QVERIFY(std::equal(x.value()->begin(),x.value()->end(),y.value()->begin()));
-        if(fullTrackBenchmark){
+        if(fullTrackBenchmark||rateQualification){
             const auto bytes=std::as_bytes(*x.value());
             processedHash.addData(QByteArrayView(reinterpret_cast<const char*>(bytes.data()),
                 static_cast<qsizetype>(bytes.size())));
@@ -1174,7 +1193,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         differentFromPrepared|=!std::equal(x.value()->begin(),x.value()->end(),z.value()->begin());
     }
     QVERIFY2(differentFromPrepared,"nontrivial candidate was not published to PROCESSED");
-    if(fullTrackBenchmark)qInfo("AM-PAR processed PCM SHA256: %s",processedHash.result().toHex().constData());
+    if(fullTrackBenchmark||rateQualification)qInfo("AM-PAR processed PCM SHA256: %s",processedHash.result().toHex().constData());
     qInfo("Product audition closure: published PROCESSED equals independent M13 PCM and differs from PREPARED");
     const auto beforeDisplay=fanout.current_owner_snapshot();
     QVERIFY(beforeDisplay);
@@ -1210,6 +1229,10 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         // audition transition test below instead of asserting a false pass.
         qInfo("Product audition closure: PROCESSED selector preserves published PCM owner");
         qInfo("Full-track benchmark: M12 adoption and independent M13 numerical check passed; formal qualification not granted.");
+        return;
+    }
+    if(rateQualification){
+        qInfo("AM-PAR rate fixture M12/M13 PASS Fs=%u",static_cast<unsigned>(nativeRateHz));
         return;
     }
     // A second search retains the first exact ticket until Apply and
