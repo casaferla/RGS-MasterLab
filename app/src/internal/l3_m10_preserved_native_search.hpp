@@ -106,7 +106,8 @@ struct NativeSearchPerformance final {
     std::uint32_t recovery_attempted{},recovery_admitted{};
     bool product_recovery_v2{};
     void observe_native_cost(const P2NativeCostResult& score,const PreservedNativeGraph* graph=nullptr,
-        const NativeOnePassTiming* timing=nullptr,std::int64_t prefix_us=0,std::int64_t total_us=0) {
+        const NativeOnePassTiming* timing=nullptr,std::int64_t prefix_us=0,std::int64_t total_us=0,
+        bool dedicated_worker=false) {
         const auto i=static_cast<std::size_t>(score.reason);
         if(i>=native_cost_reasons.size())return;
         ++native_cost_reasons[i];
@@ -134,7 +135,8 @@ struct NativeSearchPerformance final {
                     " m19_m16="+std::to_string(timing->m19_m16_us)+
                     " m20="+std::to_string(timing->m20_us)+
                     " p04="+std::to_string(timing->p04_us)+
-                    " evaluator="+std::to_string(total_us);
+                    " evaluator="+std::to_string(total_us)+
+                    " dedicated_worker="+(dedicated_worker?"1":"0");
             }
             if(!score.failure_detail.empty())line+=" "+score.failure_detail.substr(0,4096);
             native_trial_diagnostics.push_back(std::move(line));
@@ -184,6 +186,7 @@ struct PreservedNativeSearchEnvironment final {
     NativeOwnedP2EvaluationCounts* owned_p2_counts{};
     NativeSearchPerformance* performance{};
     bool product_recovery_v2{};
+    offline::SerialWorker* executor{};
 };
 [[nodiscard]] inline std::optional<ExactExecutionCacheKey>
 bind_preserved_native_execution_key(
@@ -333,6 +336,7 @@ template<class ResolveOriginalTriple>
             NativeFixedPrefixCache::Selection{};
         const auto prefix_us=NativeOnePassTiming::elapsed(start);
         effective_spec.serial_timing=env.performance?&timing:nullptr;
+        const auto worker_before=env.executor?env.executor->worker_calls():0U;
         const auto score=measure_and_score_m10_p2_full_native_candidate(
             *job.value(),std::move(effective_spec),prefix.pre_p2,env.generation,true,std::move(cost),
             env.m11_ceiling_db_tp,candidate_owner,&env.originals,
@@ -341,9 +345,10 @@ template<class ResolveOriginalTriple>
                 ->std::optional<P2OriginalRealNativeTriple> {
                 if(original_definitions)return std::move(original_definitions);
                 return std::invoke(resolve,measured);
-            },cancellation,prefix.fixed);
+            },cancellation,prefix.fixed,env.executor);
         if(env.performance)env.performance->observe_native_cost(score,&graph,&timing,
-            prefix_us,NativeOnePassTiming::elapsed(start));
+            prefix_us,NativeOnePassTiming::elapsed(start),
+            env.executor&&env.executor->worker_calls()>worker_before);
         return score.as_exact_cache_evidence();
     });
     if(env.performance)env.performance->observe(evaluated,NativeSearchPerformance::Clock::now());
