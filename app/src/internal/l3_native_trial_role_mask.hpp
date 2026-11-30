@@ -4,17 +4,19 @@
 #include <algorithm>
 #include <array>
 #include <span>
+#include <optional>
 #include <variant>
 namespace rgsml::app::l3_automatch {
 using TrialRoleMask=std::array<bool,8>;
-[[nodiscard]] inline TrialRoleMask native_trial_role_mask(
+[[nodiscard]] inline std::optional<TrialRoleMask> native_trial_role_mask(
     const dsp::ProcessingChain& chain,std::span<const dsp::ModuleExecutionBinding> bindings) noexcept {
     TrialRoleMask mask{};
     for(const auto& node:chain.instances()){
         if(!node.active())continue;
         const auto found=std::find_if(bindings.begin(),bindings.end(),[&](const auto& b){
             return b.instance_id==node.instance_id();});
-        if(found==bindings.end())continue;
+        if(found==bindings.end()||std::count_if(bindings.begin(),bindings.end(),[&](const auto& b){
+            return b.instance_id==node.instance_id();})!=1)return {};
         const auto& p=found->parameters;
         if(const auto* eq=std::get_if<dsp::ParametricEqParameters>(&p)){
             for(const auto& band:eq->bands())if(band.enabled()){
@@ -27,6 +29,7 @@ using TrialRoleMask=std::array<bool,8>;
         else if(std::holds_alternative<dsp::StereoMsParameters>(p))mask[5]=true;
         else if(std::holds_alternative<dsp::GainParameters>(p))mask[6]=true;
         else if(std::holds_alternative<dsp::StreamingTruePeakLimiterParameters>(p))mask[7]=true;
+        else return {};
     }
     return mask;
 }

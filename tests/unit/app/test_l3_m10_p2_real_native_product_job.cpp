@@ -131,10 +131,13 @@ private slots:
         const auto graph=m09::assemble_native_artistic_role_graph(*registry,family,roles,1U);
         QVERIFY(graph);
         const auto mask=a::native_trial_role_mask(graph->linked,graph->bindings);
-        QVERIFY(mask[4]&&mask[6]&&!mask[0]);
-        for(const auto i:{1U,2U,3U,5U,7U})QVERIFY(!mask[i]);
-        const auto missing=a::native_trial_role_mask(graph->linked,{});
-        for(bool bit:missing)QVERIFY(!bit);
+        QVERIFY(mask);
+        QVERIFY((*mask)[4]&&(*mask)[6]&&!(*mask)[0]);
+        for(const auto i:{1U,2U,3U,5U,7U})QVERIFY(!(*mask)[i]);
+        QVERIFY(!a::native_trial_role_mask(graph->linked,{}));
+        auto duplicate=graph->bindings;
+        duplicate.push_back(duplicate.front());
+        QVERIFY(!a::native_trial_role_mask(graph->linked,duplicate));
     }
     void nativeTrialQualityKeepsRoleLossesSeparate() {
         a::NativeTrialQualityAudit audit;

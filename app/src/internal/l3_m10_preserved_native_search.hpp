@@ -118,7 +118,7 @@ struct NativeSearchPerformance final {
         const auto i=static_cast<std::size_t>(score.reason);
         if(i>=native_cost_reasons.size())return;
         ++native_cost_reasons[i];
-        trial_quality.observe(graph?std::optional<TrialRoleMask>{native_trial_role_mask(graph->linked,graph->bindings)}:std::nullopt,
+        trial_quality.observe(graph?native_trial_role_mask(graph->linked,graph->bindings):std::nullopt,
             i,score.complete_measured(),score.target);
         if(first_native_failure_details[i].empty()&&!score.failure_detail.empty())
             first_native_failure_details[i]=score.failure_detail.substr(0,260);
