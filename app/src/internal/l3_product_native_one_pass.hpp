@@ -55,6 +55,8 @@ struct ProductNativeOnePassSpec final {
     bool qualify_independent_analyzers{}; // replay-only, not cache identity or production policy
     offline::QualificationAnalyzerRuntime* qualification_runtime{}; // borrowed, synchronous only
     std::shared_ptr<const offline::PlaybackAdmission> playback_admission; // absent in isolated replay
+    // Owner-snapshotted optional prefix envelope, not numeric/cache identity.
+    offline::ResourceLedger::Envelope retained_prefix_envelope{};
 };
 // Resolve an omitted FFT size from the actual source rate, without
 // granting any missing Phase6 grid/grade or changing caller definitions.
@@ -256,8 +258,10 @@ measure_real_full_owned_pcm_native_once(
        !(cancellation&&cancellation->load(std::memory_order_acquire))) {
         const auto envelope=offline::analysis_pair_qualification_envelope(
             static_cast<std::uint64_t>(view.frame_count().value()),channels);
-        const auto sample=offline::current_resource_sample(
+        const auto raw_sample=offline::current_resource_sample(
             !spec.playback_admission||spec.playback_admission->allows());
+        const auto sample=raw_sample?offline::with_retained_envelope(
+            *raw_sample,spec.retained_prefix_envelope):std::nullopt;
         if(envelope&&sample&&qualification_lease.acquire(*spec.qualification_runtime,
             *envelope,*sample,offline::ResourceLedger::Clock::now())&&
             (!spec.playback_admission||spec.playback_admission->allows())) {
