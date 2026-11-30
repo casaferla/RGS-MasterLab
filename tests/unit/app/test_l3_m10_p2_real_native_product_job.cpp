@@ -139,6 +139,34 @@ namespace canonical=a::canonical;
 class P2RealNativeProductTest final:public QObject {
     Q_OBJECT
 private slots:
+    void canonicalPeqCoordinatesRetainDistinctBandRouting() {
+        const auto base=canonical_fixture();QVERIFY(base);
+        const auto t_id=uuid("be000000-0000-4000-8000-000000000401");
+        const auto s_id=uuid("be000000-0000-4000-8000-000000000402");
+        const auto tonal=dsp::EqBandParameters::create(t_id,true,dsp::EqFilterType::BELL,
+            dsp::EqRouting::STEREO,dsp::BellPayload{1000.0,1.0,0.707});
+        const auto side=dsp::EqBandParameters::create(s_id,true,dsp::EqFilterType::BELL,
+            dsp::EqRouting::SIDE,dsp::BellPayload{2000.0,0.5,0.707});
+        QVERIFY(tonal&&side);
+        const auto eq=dsp::ParametricEqParameters::create({*tonal.value(),*side.value()});QVERIFY(eq);
+        const canonical::SlotEdit edit{canonical::Slot::peq,base->bindings[1].instance_id,*eq.value(),false};
+        const auto center=canonical::draft(*base,std::span<const canonical::SlotEdit>{&edit,1});QVERIFY(center);
+        using F=a::m09_frozen::NativeField;
+        const std::array<canonical::CoordinateRequest,2> reqs{{
+            {canonical::Slot::peq,edit.instance,F::gain_db,t_id,{},{}},
+            {canonical::Slot::peq,edit.instance,F::gain_db,s_id,{},{}}}};
+        const auto inv=canonical::coordinate_inventory(*base,*center,reqs,48000);QVERIFY(inv);
+        QCOMPARE(inv->bindings[0].transform.upper(),3.0);
+        QCOMPARE(inv->bindings[1].transform.upper(),1.5);
+        const std::array<double,2> u{1.0,0.0};
+        const auto result=canonical::decode_coordinates(*base,*center,*inv,u);QVERIFY(result);
+        const auto& bands=std::get<dsp::ParametricEqParameters>(result->bindings[1].parameters).bands();
+        QCOMPARE(bands.size(),std::size_t{2});
+        QVERIFY(bands[0].band_id()==t_id&&bands[0].routing()==dsp::EqRouting::STEREO);
+        QVERIFY(bands[1].band_id()==s_id&&bands[1].routing()==dsp::EqRouting::SIDE);
+        QCOMPARE(std::get<dsp::BellPayload>(bands[0].payload()).gain_db,3.0);
+        QCOMPARE(std::get<dsp::BellPayload>(bands[1].payload()).gain_db,-1.5);
+    }
     void canonicalLegacyAuditDoesNotAuthorizeMovingGain() {
         const auto base=canonical_fixture();QVERIFY(base);
         namespace m09=a::m09_frozen;
