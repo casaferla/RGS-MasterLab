@@ -350,11 +350,12 @@ template<class BuildTypedTrial,class ResolveOriginalTriple>
             },cancellation);
         retire_probe(index,u,recovery,std::move(event));
     };
-    // Only the fixed, mandatory alternative pass may invoke this seam.
-    // No first-feasible speculation or adaptive-center speculation.
+    // Only mandatory independent proposals may invoke this seam.
+    // Same topology is legal if the two exact proposals differ; no
+    // first-feasible speculation or adaptive-center speculation.
     const auto probe_independent_pair=[&](std::size_t i,const std::vector<double>& a,
-        std::size_t j,const std::vector<double>& b) {
-        if(!env.candidate_pair_runtime||i==j||cancelled()||
+        std::size_t j,const std::vector<double>& b,bool fixed_center=false) {
+        if(!env.candidate_pair_runtime||(i==j&&a==b)||cancelled()||
            out.reason==RefinementBatchReason::invalid_evaluation||
            out.total_attempted>=local_limit||local_limit-out.total_attempted<2)return false;
         const auto unseen=[&](std::size_t k,const std::vector<double>& u){
@@ -380,11 +381,30 @@ template<class BuildTypedTrial,class ResolveOriginalTriple>
                 return std::invoke(resolve_original,ordinals[lane==0?i:j],measured);
             },cancellation);
         if(!pair)return false;
+        if(i==j&&env.performance)++env.performance->same_topology_candidate_pairs;
+        if(fixed_center&&env.performance)++env.performance->fixed_center_candidate_pairs;
         proposals[i].push_back(a);
         proposals[j].push_back(b);
         retire_probe(i,a,true,std::move((*pair)[0]));
         retire_probe(j,b,true,std::move((*pair)[1]));
         return true;
+    };
+    // A list of proposal coordinates from an immutable seed or a frozen
+    // center is independent of intermediate scores. Preserve adjacency,
+    // deduplication and the original serial fallback order. Never batch
+    // across a caller's adaptive update/plateau boundary.
+    const auto probe_fixed_proposals=[&](std::size_t index,
+        const std::vector<std::vector<double>>& points,bool fixed_center=false) {
+        for(std::size_t k=0;k<points.size();) {
+            if(cancelled()||out.reason==RefinementBatchReason::invalid_evaluation||
+               out.total_attempted>=local_limit)break;
+            if(env.candidate_pair_runtime&&k+1<points.size()&&
+               probe_independent_pair(index,points[k],index,points[k+1],fixed_center)){
+                k+=2;continue;
+            }
+            probe(index,points[k],true);
+            ++k;
+        }
     };
     const auto invalid=[&](){return out.reason==RefinementBatchReason::invalid_evaluation;};
     const auto values=[&](std::size_t i){
