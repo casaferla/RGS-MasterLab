@@ -8,6 +8,7 @@
 #include "l3_m11_native_fixed_assessment.hpp"
 #include "l3_m10_native_scope_key.hpp"
 #include "l3_serial_prefix_resource.hpp"
+#include "l3_native_trial_quality_audit.hpp"
 #include <chrono>
 #include <array>
 
@@ -103,6 +104,7 @@ struct NativeSearchPerformance final {
     std::array<std::uint32_t,6> native_cost_reasons{};
     std::array<std::string,6> first_native_failure_details{};
     std::vector<std::string> native_trial_diagnostics;
+    NativeTrialQualityAudit trial_quality;
     std::uint32_t recovery_attempted{},recovery_admitted{};
     bool product_recovery_v2{};
     std::uint32_t candidate_pairs{},candidate_pair_attempts{},candidate_pair_overlaps{},candidate_pair_memory_samples{};
@@ -116,6 +118,8 @@ struct NativeSearchPerformance final {
         const auto i=static_cast<std::size_t>(score.reason);
         if(i>=native_cost_reasons.size())return;
         ++native_cost_reasons[i];
+        trial_quality.observe(graph?std::optional<TrialRoleMask>{native_trial_role_mask(graph->linked,graph->bindings)}:std::nullopt,
+            i,score.complete_measured(),score.target);
         if(first_native_failure_details[i].empty()&&!score.failure_detail.empty())
             first_native_failure_details[i]=score.failure_detail.substr(0,260);
         if(native_trial_diagnostics.size()<kMaxRenderAnalyzeAttempts) {
