@@ -82,6 +82,16 @@ private slots:
     void offlinePlaybackAdmissionFailsClosed() {
         using namespace rgsml::app::offline;
         using namespace std::chrono_literals;
+        using State=rgsml::core::PlaybackState;
+        using Snapshot=rgsml::core::PlaybackSnapshot;
+        using R=rgsml::core::Result<Snapshot>;
+        for(const auto state:{State::NO_SOURCE,State::STOPPED,State::PLAYING,State::PAUSED}){
+            Snapshot s{};s.state=state;
+            QCOMPARE(transport_idle_for_concurrency(R::success(std::move(s))),
+                state==State::NO_SOURCE||state==State::STOPPED);
+        }
+        QVERIFY(!transport_idle_for_concurrency(R::failure(rgsml::core::Error{
+            rgsml::core::ErrorCode::InvalidState,"unavailable transport"})));
         PlaybackAdmission guard;
         const auto t=PlaybackAdmission::Clock::time_point{}+10s;
         QVERIFY(!guard.allows(t));
