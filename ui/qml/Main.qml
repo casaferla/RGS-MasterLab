@@ -2503,6 +2503,27 @@ ApplicationWindow {
                                     || actionPos.x < numericPos.x + totalAmount.numericField.width
                                     || actionPos.x + adaptiveStartAction.width > adaptiveContextWorkspace.width + 0.5
                                     || adaptiveStartAction.width <= 0) return false
+                                const titlePos = adaptiveAmountTitle.mapToItem(adaptiveContextWorkspace, 0, 0)
+                                const profilePos = processingProfileRow.mapToItem(adaptiveContextWorkspace, 0, 0)
+                                if (processingProfileButtons.count !== 3
+                                    || titlePos.y + adaptiveAmountTitle.height > profilePos.y + 0.5
+                                    || profilePos.y + processingProfileRow.height > actionPos.y + 0.5
+                                    || Math.abs(profilePos.x - actionPos.x) > 0.5
+                                    || Math.abs(processingProfileRow.width - adaptiveStartAction.width) > 0.5)
+                                    return false
+                                for (let i = 0; i < processingProfileButtons.count; ++i) {
+                                    const slot = processingProfileButtons.itemAt(i)
+                                    if (!slot || !slot.visible || !slot.profileButton.visible
+                                        || slot.profileButton.enabled || slot.profileButton.checked
+                                        || slot.width < 24 || slot.height < 24
+                                        || Math.abs(slot.profileGlyph.width - 24) > 0.5
+                                        || Math.abs(slot.profileGlyph.height - 24) > 0.5)
+                                        return false
+                                    const pos = slot.mapToItem(adaptiveContextWorkspace, 0, 0)
+                                    if (pos.x < actionPos.x - 0.5
+                                        || pos.x + slot.width > actionPos.x + adaptiveStartAction.width + 0.5)
+                                        return false
+                                }
                                 for (let i = 0; i < amountDomains.count; ++i) {
                                     const control = amountDomains.itemAt(i)
                                     if (!control || !control.geometryValid(adaptiveContextWorkspace)) return false
@@ -2618,14 +2639,72 @@ ApplicationWindow {
                                         Layout.fillWidth: true
                                         Layout.fillHeight: true
                                         Text {
+                                            id: adaptiveAmountTitle
                                             width: parent.width
-                                            y: totalAmount.knobCenterY - height / 2
+                                            y: 6
                                             text: adaptiveContextWorkspace.matching ? "TOTAL MATCH %" : "RESTORATION"
                                             color: root.textPrimary
                                             font.family: "Segoe UI"
                                             font.pixelSize: 12
                                             font.weight: Font.Bold
                                             elide: Text.ElideRight
+                                        }
+                                        // PO-approved location; visual-only until the
+                                        // Resource Manager owns the profile request.
+                                        // No selected state, no action and no implicit
+                                        // activation of experimental parallel execution.
+                                        Row {
+                                            id: processingProfileRow
+                                            objectName: "processingProfileRow"
+                                            width: parent.width
+                                            height: 34
+                                            y: adaptiveStartAction.y - height - 4
+                                            spacing: 4
+                                            Repeater {
+                                                id: processingProfileButtons
+                                                model: [
+                                                    { key: "profile-background", title: "Background" },
+                                                    { key: "profile-balanced", title: "Balanced" },
+                                                    { key: "profile-high-performance", title: "High Performance" }
+                                                ]
+                                                delegate: Item {
+                                                    id: profileSlot
+                                                    required property var modelData
+                                                    property alias profileButton: profilePlaceholder
+                                                    property alias profileGlyph: profileIcon
+                                                    width: (processingProfileRow.width - 2 * processingProfileRow.spacing) / 3
+                                                    height: processingProfileRow.height
+                                                    HoverHandler { id: profileHover }
+                                                    ToolTip.visible: profileHover.hovered
+                                                    ToolTip.delay: 450
+                                                    ToolTip.text: modelData.title + " — not available yet"
+                                                    Button {
+                                                        id: profilePlaceholder
+                                                        objectName: modelData.key + "Button"
+                                                        anchors.fill: parent
+                                                        enabled: false
+                                                        checkable: false
+                                                        activeFocusOnTab: false
+                                                        padding: 0
+                                                        Accessible.name: modelData.title
+                                                        Accessible.description: "Processing profile not available yet"
+                                                        background: Rectangle {
+                                                            radius: 4
+                                                            color: "#101D27"
+                                                            border.color: "#30434E"
+                                                        }
+                                                        contentItem: Item {
+                                                            StudioIcon {
+                                                                id: profileIcon
+                                                                anchors.centerIn: parent
+                                                                kind: profileSlot.modelData.key
+                                                                width: 24
+                                                                height: 24
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
                                         }
                                         StudioSegmentButton {
                                             id: adaptiveStartAction
