@@ -2410,6 +2410,24 @@ int main(int argc, char* argv[])
                 ? QByteArrayLiteral("amount-editor-contract=PASS\n")
                 : QByteArrayLiteral("amount-editor-contract=FAIL\n");
             bool ok=manifest.write(editorRecord)==editorRecord.size() && editorOk;
+            // Exercise the actual Product Edit popup, not a surrogate menu.
+            auto* editMenu=win->findChild<QObject*>(QStringLiteral("desktopEditMenu"));
+            auto* copyMenu=win->findChild<QObject*>(QStringLiteral("menuCopyAutoMatchVerification"));
+            auto* copyButton=win->findChild<QQuickItem*>(QStringLiteral("autoMatchCopyVerificationDiagnostics"));
+            const bool openedRequest=editMenu && QMetaObject::invokeMethod(editMenu,"open");
+            {
+                QEventLoop settle;
+                QTimer::singleShot(350,&settle,&QEventLoop::quit);
+                settle.exec();
+            }
+            const bool editPopupOk=openedRequest && editMenu->property("opened").toBool()
+                && copyMenu && !copyMenu->property("enabled").toBool()
+                && copyButton && !copyButton->isVisible();
+            if(editMenu)QMetaObject::invokeMethod(editMenu,"close");
+            const QByteArray editRecord=editPopupOk
+                ? QByteArrayLiteral("edit-popup-unverified-gate=PASS\n")
+                : QByteArrayLiteral("edit-popup-unverified-gate=FAIL\n");
+            ok=(manifest.write(editRecord)==editRecord.size())&&editPopupOk&&ok;
             const auto capture=[&](const QString& name) {
                 QEventLoop settle;
                 QTimer::singleShot(350,&settle,&QEventLoop::quit);
