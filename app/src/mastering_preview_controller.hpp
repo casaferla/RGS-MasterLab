@@ -129,6 +129,7 @@ public:
     // because ProcessingChain::revision() remains unchanged.
     [[nodiscard]] bool published_preview_matches_current_bindings() const;
     [[nodiscard]] bool published_preview_is_exact_owner(const std::shared_ptr<const render::RenderResult>& owner) const;
+    [[nodiscard]] QString published_linked_pcm_sha256(const std::shared_ptr<const render::RenderResult>& owner) const;
 
     // Only the actual Product publisher can satisfy audition closure.
     [[nodiscard]] bool has_processed_publisher() const noexcept
@@ -144,7 +145,7 @@ private:
     void worker_loop();
     void publish_preview_result(
         std::uint64_t generation,
-        std::shared_ptr<core::Result<render::RenderResult>> outcome);
+        std::shared_ptr<core::Result<render::RenderResult>> outcome,QString nativeDigest);
 
     MasteringChainState* chainState_{nullptr};
     PreparedSnapshotProvider snapshotProvider_;
@@ -185,6 +186,7 @@ private:
     MasteringChainState* pendingPreviewChainOwner_{nullptr};
     MasteringChainState* acceptedPreviewChainOwner_{nullptr};
     std::weak_ptr<const render::RenderResult> acceptedPreviewOwner_{};
+    QString acceptedLinkedPcmDigest_;
 
     std::mutex workerMutex_;
     std::condition_variable workerCond_;
