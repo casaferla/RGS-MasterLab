@@ -138,7 +138,8 @@ struct NativeSearchPerformance final {
                     " evaluator="+std::to_string(total_us)+
                     " dedicated_worker="+(dedicated_worker?"1":"0")+
                     " analyzer_pair="+(timing->analyzer_pair_dedicated?"1":"0")+
-                    " analyzer_overlap_us="+std::to_string(timing->analyzer_overlap_us);
+                    " analyzer_overlap_us="+std::to_string(timing->analyzer_overlap_us)+
+                    " analyzer_worker_sequence="+std::to_string(timing->analyzer_worker_sequence);
             }
             if(!score.failure_detail.empty())line+=" "+score.failure_detail.substr(0,4096);
             native_trial_diagnostics.push_back(std::move(line));
@@ -190,6 +191,7 @@ struct PreservedNativeSearchEnvironment final {
     bool product_recovery_v2{};
     offline::SerialWorker* executor{};
     bool qualify_independent_analyzers{};
+    offline::QualificationAnalyzerRuntime* qualification_runtime{};
 };
 [[nodiscard]] inline std::optional<ExactExecutionCacheKey>
 bind_preserved_native_execution_key(
@@ -340,6 +342,7 @@ template<class ResolveOriginalTriple>
         const auto prefix_us=NativeOnePassTiming::elapsed(start);
         effective_spec.serial_timing=env.performance?&timing:nullptr;
         effective_spec.qualify_independent_analyzers=env.qualify_independent_analyzers;
+        effective_spec.qualification_runtime=env.qualification_runtime;
         const auto worker_before=env.executor?env.executor->worker_calls():0U;
         const auto score=measure_and_score_m10_p2_full_native_candidate(
             *job.value(),std::move(effective_spec),prefix.pre_p2,env.generation,true,std::move(cost),
