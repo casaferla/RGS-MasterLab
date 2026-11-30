@@ -5,6 +5,7 @@
 // or publish results. The owner participates as lane zero. No nested dispatch.
 #include "offline_serial_worker.hpp"
 #include "offline_batch_controls.hpp"
+#include "offline_batch_receipt.hpp"
 #include "offline_worker_priority.hpp"
 #include <array>
 #include <exception>
@@ -24,7 +25,7 @@ public:
         return execute_with_controls(jobs,BatchControls{});
     }
     template<class F>
-    [[nodiscard]] auto execute_with_controls(std::vector<F>& jobs,const BatchControls& controls)
+    [[nodiscard]] auto execute_with_controls(std::vector<F>& jobs,const BatchControls& controls,BatchReceipt* receipt=nullptr)
         ->std::vector<std::invoke_result_t<F&>> {
         using R=std::invoke_result_t<F&>;
         static_assert(!std::is_void_v<R>&&!std::is_reference_v<R>);
@@ -32,7 +33,9 @@ public:
             throw std::logic_error("offline batch owner or nested dispatch");
         if(jobs.empty()||jobs.size()>max_lanes)
             throw std::invalid_argument("offline batch lane count");
+        if(receipt)*receipt={};
         controls.require_not_cancelled();
+        BatchReceipt observed{static_cast<std::uint32_t>(jobs.size()),0,0,0};
         struct Active final {
             bool& running;
             explicit Active(bool& value):running(value){running=true;}
@@ -67,6 +70,7 @@ public:
                         if(!guard.active())return {};
                         return std::optional<R>{std::in_place,std::invoke(*job)};
                     });
+                if(pending[i])++observed.submitted;
             }
             // All admitted companions may now run. Observe exceptions in
             // canonical slot order and never retry an invoked callable.
@@ -80,6 +84,7 @@ public:
                         if(result){
                             values[i].emplace(std::move(*result));
                             ++workers_[i-1]->worker_calls_;
+                            ++observed.companion_completed;
                             continue;
                         }
                     }
@@ -96,12 +101,14 @@ public:
                         if(!guard.active())throw std::runtime_error("offline batch FP context");
                         values[i].emplace(std::invoke(jobs[i]));
                     }else values[i].emplace(std::invoke(jobs[i]));
+                    ++observed.inline_completed;
                 }catch(...){if(!first_failure)first_failure=std::current_exception();}
             }
             if(first_failure)std::rethrow_exception(first_failure);
             controls.require_not_cancelled();
             for(std::size_t i=0;i<jobs.size();++i)
                 ordered.emplace_back(std::move(*values[i]));
+            if(receipt)*receipt=observed;
             return ordered;
         }catch(...){
             // A packaged_task future does not join on destruction. Explicit
