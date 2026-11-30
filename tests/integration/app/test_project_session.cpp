@@ -1219,9 +1219,28 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         QVERIFY(!session.project.private_m21_processed_scope_current(prepared));
         app::internal::M21ProductPublicationInbox inbox;
         app::M21ProductStatusViewModel status{controllers,fanout,session.selector,session.gold,inbox};
+        bool allowAnalysis=false;
         app::internal::M21PrivateProductAnalysisCoordinator coordinator{
             controllers,fanout,session.selector,session.gold,inbox,
-            status,[&]{return session.previewController->published_preview_matches_current_bindings();}};
+            status,[&]{return session.previewController->published_preview_matches_current_bindings();},
+            [&]{return allowAnalysis;}};
+        coordinator.tick();
+        QVERIFY(!coordinator.busy());
+        QVERIFY(status.running_analysis_role().isEmpty());
+        allowAnalysis=true;
+        coordinator.tick();
+        QVERIFY(coordinator.busy());
+        // Owner becomes busy with another offline operation. Already
+        // dispatched evidence may retire but no second job may start.
+        allowAnalysis=false;
+        QTRY_VERIFY_WITH_TIMEOUT((coordinator.tick(),!coordinator.busy()),180000);
+        QVERIFY(status.running_analysis_role().isEmpty());
+        const auto retired=inbox.view_current(controllers,fanout,session.selector,session.gold);
+        const auto& preparedCell=retired.columns[static_cast<std::size_t>(C::prepared)];
+        QVERIFY(preparedCell&&preparedCell->lifecycle==L::current);
+        QVERIFY(!retired.columns[static_cast<std::size_t>(C::processed)]);
+        QVERIFY(!retired.columns[static_cast<std::size_t>(C::gold)]);
+        allowAnalysis=true;
         const auto allCurrent=[&]{
             coordinator.tick();
             const auto view=inbox.view_current(controllers,fanout,session.selector,session.gold);
