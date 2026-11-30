@@ -137,6 +137,27 @@ namespace canonical=a::canonical;
 class P2RealNativeProductTest final:public QObject {
     Q_OBJECT
 private slots:
+    void canonicalPreflightRejectsStaleAndTamperedDrafts() {
+        const auto base=canonical_fixture();
+        QVERIFY(base);
+        const auto gain=dsp::GainParameters::create(3.0);
+        QVERIFY(gain);
+        const canonical::SlotEdit edit{canonical::Slot::input_gain,base->bindings[0].instance_id,*gain.value(),false};
+        const auto candidate=canonical::draft(*base,std::span<const canonical::SlotEdit>{&edit,1});
+        QVERIFY(candidate);
+        auto changed=base->bindings;changed[0].parameters=*gain.value();
+        QVERIFY(!canonical::exact_draft_current(*base,*candidate,base->chain,changed));
+        auto corrupted=*candidate;
+        corrupted.candidate_identity.push_back(0);
+        QVERIFY(!canonical::exact_draft_current(*base,corrupted,base->chain,base->bindings));
+        corrupted=*candidate;corrupted.bindings[0].parameters=base->bindings[0].parameters;
+        QVERIFY(!canonical::exact_draft_current(*base,corrupted,base->chain,base->bindings));
+        const auto nodes=base->chain.instances();
+        const auto newer=dsp::ProcessingChain::restore(*base->registry,base->chain.context(),
+            base->chain.revision()+1U,{nodes.begin(),nodes.end()});
+        QVERIFY(newer);
+        QVERIFY(!canonical::exact_draft_current(*base,*candidate,*newer.value(),base->bindings));
+    }
     void canonicalP2DriveKeepsCeilingAndMargin() {
         const auto base=canonical_fixture();
         QVERIFY(base);
