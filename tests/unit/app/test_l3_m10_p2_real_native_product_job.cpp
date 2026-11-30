@@ -139,6 +139,18 @@ namespace canonical=a::canonical;
 class P2RealNativeProductTest final:public QObject {
     Q_OBJECT
 private slots:
+    void canonicalCoordinatesRespectExplicitEligibility() {
+        const auto base=canonical_fixture();QVERIFY(base);
+        const auto gain=dsp::GainParameters::create(3.0);QVERIFY(gain);
+        const canonical::SlotEdit edit{canonical::Slot::input_gain,base->bindings[0].instance_id,*gain.value(),false};
+        const auto center=canonical::draft(*base,std::span<const canonical::SlotEdit>{&edit,1});QVERIFY(center);
+        using F=a::m09_frozen::NativeField;
+        canonical::CoordinateRequest req{canonical::Slot::input_gain,edit.instance,F::gain_db,{},
+            a::m09_frozen::NativeFrequencyBounds{20.0,1000.0},{}};
+        QVERIFY(!canonical::bind_coordinate(*center,req,48000));
+        req={canonical::Slot::transient,base->bindings[3].instance_id,F::attack_amount_db,{},{},{}};
+        QVERIFY(!canonical::bind_coordinate(*center,req,48000));
+    }
     void canonicalPreflightRejectsRevisionOnlyDraft() {
         const auto base=canonical_fixture();QVERIFY(base);
         const auto gain=dsp::GainParameters::create(3.0);QVERIFY(gain);
