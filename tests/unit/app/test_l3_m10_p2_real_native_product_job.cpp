@@ -137,6 +137,31 @@ namespace canonical=a::canonical;
 class P2RealNativeProductTest final:public QObject {
     Q_OBJECT
 private slots:
+    void canonicalDraftRetainsOriginalSlots() {
+        const auto base=canonical_fixture();
+        QVERIFY(base);
+        const auto gain=dsp::GainParameters::create(3.0);
+        const auto trans=dsp::TransientShaperParameters::create(1.0,-0.5);
+        QVERIFY(gain&&trans);
+        const std::array<canonical::SlotEdit,2> edits{{
+            {canonical::Slot::input_gain,base->bindings[0].instance_id,*gain.value(),false},
+            {canonical::Slot::transient,base->bindings[3].instance_id,*trans.value(),false}}};
+        const auto candidate=canonical::draft(*base,edits);
+        QVERIFY(candidate&&!candidate->authorizes_apply());
+        QCOMPARE(candidate->chain.revision(),base->chain.revision()+1U);
+        QVERIFY(base->matches(base->chain,base->bindings));
+        QVERIFY(candidate->candidate_identity!=base->graph_identity);
+        const auto nodes=candidate->chain.instances();
+        QCOMPARE(nodes.size(),std::size_t{7});
+        for(std::size_t i=0;i<nodes.size();++i){
+            QVERIFY(nodes[i].instance_id()==base->chain.instances()[i].instance_id());
+            QVERIFY(nodes[i].owner()==dsp::ModuleOwner::USER);
+            if(i!=0U&&i!=3U)QVERIFY(candidate->bindings[i]==base->bindings[i]);
+        }
+        QVERIFY(nodes[3].active()&&!base->chain.instances()[3].active());
+        QCOMPARE(std::get<dsp::GainParameters>(base->bindings[0].parameters).gain_db(),0.0);
+        QVERIFY(canonical::exact_draft_current(*base,*candidate,base->chain,base->bindings));
+    }
     void canonicalInventoryRequiresExactOrdinarySlots() {
         const auto base=canonical_fixture();
         QVERIFY(base&&base->inventory.complete());
