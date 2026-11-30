@@ -137,6 +137,20 @@ namespace canonical=a::canonical;
 class P2RealNativeProductTest final:public QObject {
     Q_OBJECT
 private slots:
+    void canonicalAdjacentLinearGainsAreOnlyProposals() {
+        auto n1=dsp::ModuleInstance::create_manual(id("be000000-0000-4000-8000-000000000201"),"rgsml.dsp.gain");
+        auto n2=dsp::ModuleInstance::create_manual(id("be000000-0000-4000-8000-000000000202"),"rgsml.dsp.gain");
+        auto g1=dsp::GainParameters::create(-3.0),g2=dsp::GainParameters::create(6.0);
+        QVERIFY(n1&&n2&&g1&&g2);
+        const std::array<dsp::ModuleInstance,2> pair{*n1.value(),*n2.value()};
+        std::array<dsp::ModuleExecutionBinding,2> bindings{{
+            {pair[0].instance_id(),*g1.value()},{pair[1].instance_id(),*g2.value()}}};
+        const auto fold=canonical::adjacent_gain_fold(pair,bindings,0);
+        QVERIFY(fold&&!fold->proves_equivalence());
+        QCOMPARE(std::get<dsp::GainParameters>(fold->proposed_target).gain_db(),3.0);
+        std::swap(bindings[0],bindings[1]);
+        QVERIFY(!canonical::adjacent_gain_fold(pair,bindings,0));
+    }
     void canonicalGainFoldRequiresPhysicalAdjacency() {
         const auto base=canonical_fixture();
         QVERIFY(base);
