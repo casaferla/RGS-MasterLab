@@ -405,6 +405,8 @@ template<class ResolveOriginalTriple>
         effective_spec.serial_timing=env.performance?&timing:nullptr;
         effective_spec.qualify_independent_analyzers=env.qualify_independent_analyzers;
         effective_spec.qualification_runtime=env.qualification_runtime;
+        effective_spec.retained_prefix_envelope=env.fixed_prefix_cache?
+            env.fixed_prefix_cache->resources.charged():offline::ResourceLedger::Envelope{};
         const auto worker_before=env.executor?env.executor->worker_calls():0U;
         const auto score=measure_and_score_m10_p2_full_native_candidate(
             job,std::move(effective_spec),prefix.pre_p2,env.generation,true,std::move(prepared->cost),
@@ -448,7 +450,10 @@ evaluate_preserved_native_pair_for_qualification(
     const auto view=env.owners.current_prepared->view();
     const auto envelope=offline::candidate_pair_qualification_envelope(
         static_cast<std::uint64_t>(view.frame_count().value()),view.format().channel_count());
-    const auto sample=offline::current_resource_sample(env.spec.playback_admission->allows());
+    const auto raw_sample=offline::current_resource_sample(env.spec.playback_admission->allows());
+    const auto retained=env.fixed_prefix_cache?env.fixed_prefix_cache->resources.charged():
+        offline::ResourceLedger::Envelope{};
+    const auto sample=raw_sample?offline::with_retained_envelope(*raw_sample,retained):std::nullopt;
     // Lease outlives both PCM receipts and coordinator scoring. No
     // analyzer companion is active while candidate lanes are running.
     offline::QualificationAnalyzerRuntime::Lease lease;
