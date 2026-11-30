@@ -1,4 +1,5 @@
 #pragma once
+#include "offline_serial_worker.hpp"
 // L3 M10 real P2 candidate -> exact M07 27-slot generation -> M08
 // desired target -> frozen M11 protected/full safety -> measured M10 J.
 // The native Product candidate is rendered and analyzed exactly once;
@@ -111,7 +112,8 @@ measure_and_score_m10_p2_full_native_candidate(
     bool phase6_file_based_lra_trailing_attested,
     ResolveAllRealNativeTripleFragments&& resolve_original_m05m06,
     const std::atomic<bool>* cancellation=nullptr,
-    const M10ExactFixedPrefix* exact_fixed_prefix=nullptr)
+    const M10ExactFixedPrefix* exact_fixed_prefix=nullptr,
+    offline::SerialWorker* executor=nullptr)
 {
     if(!current_product_source_reference_and_candidate_attested||
        exact_phase6_m07_generation.empty()||
@@ -138,8 +140,13 @@ measure_and_score_m10_p2_full_native_candidate(
         return {P2NativeCostReason::stale_or_unattested_product,{},{},{}};
     independently_attested_m08_m11.native_linked_graph_content=*linked_graph;
     independently_attested_m08_m11.native_execution_graph_content=*execution_graph;
-    auto measured=measure_m10_p2_full_native_once(
-        candidate,std::move(native_spec),exact_pre_p2_prefix,cancellation,exact_fixed_prefix);
+    // Only native render/analysis crosses the execution seam. Scoring,
+    // authority callbacks and candidate retirement remain on the caller.
+    const auto execute_native=[&]{
+        return measure_m10_p2_full_native_once(candidate,std::move(native_spec),
+            exact_pre_p2_prefix,cancellation,exact_fixed_prefix);
+    };
+    auto measured=executor?executor->execute(execute_native):execute_native();
     if(!measured)
         return {P2NativeCostReason::real_render_or_analysis_failed,
                 {},{},{},measured.error()->message() };
