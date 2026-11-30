@@ -223,20 +223,26 @@ bind_preserved_native_execution_key(
     key.candidate_execution_content=std::move(content);
     return key;
 }
-template<class ResolveOriginalTriple>
-[[nodiscard]] inline Evaluation evaluate_preserved_native_cached(
+// Preparation is deliberately side-effect free with respect to the
+// result cache, prefix cache, attempt ledger and performance counters.
+// It authenticates the exact typed candidate on the coordinator only.
+// No borrowed graph/prefix reference escapes this value.
+struct PreparedPreservedNativeEvaluation final {
+    M10P2RealNativeProductJob job;
+    ExactExecutionCacheKey exact;
+    AuthoritativeCostInput cost;
+    ProductNativeOnePassSpec spec;
+    m05m06_real::SourceIdentity candidate_owner;
+    std::optional<P2OriginalRealNativeTriple> original_definitions;
+};
+[[nodiscard]] inline std::optional<PreparedPreservedNativeEvaluation>
+prepare_preserved_native_evaluation(
     const PreservedNativeSearchEnvironment& env,
     const PreservedNativeGraph& graph,std::string ticket,
     ExactExecutionCacheKey key,AuthoritativeCostInput cost,
-    bool current_typed_graph_preflight_passed,bool allow_new,
-    ResolveOriginalTriple&& resolve,
+    bool current_typed_graph_preflight_passed,
     const std::atomic<bool>* cancellation=nullptr)
 {
-    const auto rejected=[&env](){
-        const Evaluation event{EvaluationKind::preflight_rejected,{}};
-        if(env.performance)env.performance->observe(event,NativeSearchPerformance::Clock::now());
-        return event;
-    };
     const auto& owners=env.owners;
     if(!current_typed_graph_preflight_passed||
        !owners.current_qt_product_epoch_and_m09_m11_attested||
@@ -245,7 +251,7 @@ template<class ResolveOriginalTriple>
        !std::isfinite(env.m11_ceiling_db_tp)||env.m11_ceiling_db_tp>0.0||
        !original_pair_matches_product_owner(env.originals,owners.current_owner)||
        (cancellation&&cancellation->load(std::memory_order_acquire)))
-        return rejected();
+        return {};
     const auto& fixed=env.fixed;
     const m05m06_real::SourceIdentity fixed_owner{
         fixed.exact_fixed_resource_identity,fixed.exact_fixed_source_generation,true};
@@ -253,7 +259,7 @@ template<class ResolveOriginalTriple>
        fixed.exact_fixed_ticket==ticket||fixed.exact_m07_generation!=env.generation||
        !authentic_product_candidate_identity(fixed_owner,owners.current_owner,
                                             fixed.exact_fixed_ticket))
-        return rejected();
+        return {};
     auto job=M10P2RealNativeProductJob::create_preserving_user_terminal(
         owners.current_owner,owners.current_prepared,owners.frozen_registry,
         owners.frozen_manual,owners.frozen_manual_bindings,graph.linked,graph.bindings,
@@ -261,7 +267,7 @@ template<class ResolveOriginalTriple>
     if(!job||fixed.exact_fixed_graph_content.empty()||
        job.value()->exact_fixed_graph_content()!=
            std::optional<ExactCacheBytes>{fixed.exact_fixed_graph_content})
-        return rejected();
+        return {};
     // A production Fixed carries its original measured definition
     // authority. Rebind to the new ticket before ANY cache lookup.
     // The old callback-only path remains available to nonpublishing
@@ -270,12 +276,12 @@ template<class ResolveOriginalTriple>
     if(fixed.original_definition_authority) {
         original_definitions=resolve_original_definitions_from_fixed(
             fixed,env.originals,owners.current_owner,env.generation,ticket);
-        if(!original_definitions)return rejected();
-        if(!cost.m08_reporting_requested_domains)return rejected();
+        if(!original_definitions)return {};
+        if(!cost.m08_reporting_requested_domains)return {};
         const auto fixed_targets=m11_frozen::assess_native_fixed_targets(
             fixed,cost.amount,*cost.m08_reporting_requested_domains);
         if(!fixed_targets.valid_current||fixed_targets.all_requested_targets_met)
-            return rejected(); // distinct no-correction owner path
+            return {}; // distinct no-correction owner path
         cost.m08_corrective_mask=fixed_targets.corrective;
         cost.m11_no_correction_full_evidence_attested=false;
         // Candidate stereo safety is remeasured by the scorer. Its
@@ -284,19 +290,19 @@ template<class ResolveOriginalTriple>
         if(fixed.stereo_safety_required) {
             if(!fixed.measured_stereo_safety||
                !fixed.measured_stereo_safety->exact_current_source_candidate_and_canonical_safety_revision||
-               !fixed.measured_stereo_safety->no_forbidden_decorrelation_or_haas)return rejected();
+               !fixed.measured_stereo_safety->no_forbidden_decorrelation_or_haas)return {};
             cost.native_stereo_raw_safety_required_by_current_owner=true;
             cost.native_stereo_raw_safety=fixed.measured_stereo_safety;
         } else if(cost.native_stereo_raw_safety_required_by_current_owner||cost.native_stereo_raw_safety)
-            return rejected();
+            return {};
     }
     cost.independently_measured_fixed=fixed;
     const auto execution=job.value()->exact_execution_graph_content();
     auto exact=bind_preserved_native_execution_key(std::move(key),*job.value(),cost);
     auto effective_spec=env.spec;
-    if(!bind_original_pair_profile_common(effective_spec,env.originals))return rejected();
+    if(!bind_original_pair_profile_common(effective_spec,env.originals))return {};
     const auto analysis_scope=exact_native_analysis_scope_content(effective_spec);
-    if(!exact||!execution||!analysis_scope)return rejected();
+    if(!exact||!execution||!analysis_scope)return {};
     using namespace p2_cache_detail;
     append_exact_byte_field(exact->candidate_execution_content,*analysis_scope);
     append_exact_field(exact->candidate_execution_content,env.generation);
@@ -342,12 +348,39 @@ template<class ResolveOriginalTriple>
              (!hit->native_prediction->original_definition_authority||
               hit->native_prediction->exact_definition_authority_content!=
                   exact_original_native_definition_content(*original_definitions))))
-            return rejected();
+            return {};
     }
-    const auto evaluated=evaluate_with_exact_completed_cache(env.cache,*exact,true,allow_new,[&](){
+    return PreparedPreservedNativeEvaluation{std::move(*job.value()),
+        std::move(*exact),std::move(cost),std::move(effective_spec),
+        std::move(candidate_owner),std::move(original_definitions)};
+}
+template<class ResolveOriginalTriple>
+[[nodiscard]] inline Evaluation evaluate_preserved_native_cached(
+    const PreservedNativeSearchEnvironment& env,
+    const PreservedNativeGraph& graph,std::string ticket,
+    ExactExecutionCacheKey key,AuthoritativeCostInput cost,
+    bool current_typed_graph_preflight_passed,bool allow_new,
+    ResolveOriginalTriple&& resolve,
+    const std::atomic<bool>* cancellation=nullptr)
+{
+    const auto rejected=[&env](){
+        const Evaluation event{EvaluationKind::preflight_rejected,{}};
+        if(env.performance)env.performance->observe(event,NativeSearchPerformance::Clock::now());
+        return event;
+    };
+    auto prepared=prepare_preserved_native_evaluation(env,graph,std::move(ticket),
+        std::move(key),std::move(cost),current_typed_graph_preflight_passed,cancellation);
+    if(!prepared)return rejected();
+    const auto& owners=env.owners;
+    auto& job=prepared->job;
+    auto& exact=prepared->exact;
+    auto& effective_spec=prepared->spec;
+    auto& candidate_owner=prepared->candidate_owner;
+    auto& original_definitions=prepared->original_definitions;
+    const auto evaluated=evaluate_with_exact_completed_cache(env.cache,exact,true,allow_new,[&](){
         NativeOnePassTiming timing;
         const auto start=NativeOnePassTiming::Clock::now();
-        const auto prefix=env.fixed_prefix_cache?env.fixed_prefix_cache->lookup(*job.value(),owners.current_prepared->view()):
+        const auto prefix=env.fixed_prefix_cache?env.fixed_prefix_cache->lookup(job,owners.current_prepared->view()):
             NativeFixedPrefixCache::Selection{};
         const auto prefix_us=NativeOnePassTiming::elapsed(start);
         effective_spec.serial_timing=env.performance?&timing:nullptr;
@@ -355,7 +388,7 @@ template<class ResolveOriginalTriple>
         effective_spec.qualification_runtime=env.qualification_runtime;
         const auto worker_before=env.executor?env.executor->worker_calls():0U;
         const auto score=measure_and_score_m10_p2_full_native_candidate(
-            *job.value(),std::move(effective_spec),prefix.pre_p2,env.generation,true,std::move(cost),
+            job,std::move(effective_spec),prefix.pre_p2,env.generation,true,std::move(prepared->cost),
             env.m11_ceiling_db_tp,candidate_owner,&env.originals,
             env.file_lra_policy_attested,
             [&](const M10P2FullNativeEvidence& measured)
