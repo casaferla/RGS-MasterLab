@@ -4,6 +4,8 @@
 // This executor does not authorize speculative solver work, reserve memory,
 // or publish results. The owner participates as lane zero. No nested dispatch.
 #include "offline_serial_worker.hpp"
+#include "offline_batch_controls.hpp"
+#include "offline_worker_priority.hpp"
 #include <array>
 #include <exception>
 #include <vector>
@@ -19,12 +21,18 @@ public:
     template<class F>
     [[nodiscard]] auto execute(std::vector<F>& jobs)
         ->std::vector<std::invoke_result_t<F&>> {
+        return execute_with_controls(jobs,BatchControls{});
+    }
+    template<class F>
+    [[nodiscard]] auto execute_with_controls(std::vector<F>& jobs,const BatchControls& controls)
+        ->std::vector<std::invoke_result_t<F&>> {
         using R=std::invoke_result_t<F&>;
         static_assert(!std::is_void_v<R>&&!std::is_reference_v<R>);
         if(std::this_thread::get_id()!=owner_||running_)
             throw std::logic_error("offline batch owner or nested dispatch");
         if(jobs.empty()||jobs.size()>max_lanes)
             throw std::invalid_argument("offline batch lane count");
+        controls.require_not_cancelled();
         struct Active final {
             bool& running;
             explicit Active(bool& value):running(value){running=true;}
@@ -43,11 +51,18 @@ public:
             // Each companion owns a distinct callable and a distinct slot.
             // If dispatch cannot start, that slot is evaluated inline once.
             for(std::size_t i=1;i<jobs.size()&&context;++i){
+                controls.require_not_cancelled();
+                if(!controls.allows_companion())break;
                 auto* worker=companion(i-1);
                 if(!worker||!worker->start())continue;
+                controls.require_not_cancelled();
+                if(!controls.allows_companion())break;
                 auto* job=&jobs[i];
                 pending[i]=worker->template try_submit<R>(
-                    [job,context]()->std::optional<R>{
+                    [job,context,&controls]()->std::optional<R>{
+                        controls.require_not_cancelled();
+                        if(!controls.allows_companion())return {};
+                        ScopedWorkerPriority priority(controls.worker_profile);
                         ScopedFloatingPointContext guard(*context);
                         if(!guard.active())return {};
                         return std::optional<R>{std::in_place,std::invoke(*job)};
@@ -55,6 +70,8 @@ public:
             }
             // All admitted companions may now run. Observe exceptions in
             // canonical slot order and never retry an invoked callable.
+            controls.require_not_cancelled();
+            if(!controls.allows_companion())drain();
             std::exception_ptr first_failure;
             for(std::size_t i=0;i<jobs.size();++i){
                 try {
@@ -66,6 +83,10 @@ public:
                             continue;
                         }
                     }
+                    controls.require_not_cancelled();
+                    // If playback became active, let all previously
+                    // dispatched companions finish before new inline work.
+                    if(!controls.allows_companion())drain();
                     // No invocation took place on the companion.
                     if(i!=0&&workers_[i-1])++workers_[i-1]->inline_calls_;
                     // A preceding owner job might have changed its FP mode.
@@ -78,6 +99,7 @@ public:
                 }catch(...){if(!first_failure)first_failure=std::current_exception();}
             }
             if(first_failure)std::rethrow_exception(first_failure);
+            controls.require_not_cancelled();
             for(std::size_t i=0;i<jobs.size();++i)
                 ordered.emplace_back(std::move(*values[i]));
             return ordered;
