@@ -39,6 +39,7 @@ original_pair_qualification_envelope(std::uint64_t prepared_frames,std::uint64_t
 struct OriginalPairQualification final {
     bool requested{},dedicated{};
     std::int64_t overlap_us{};
+    std::shared_ptr<const offline::PlaybackAdmission> playback_admission;
 };
 [[nodiscard]] inline core::Result<OriginalPreparedReferenceNativeFacts>
 measure_product_qt_original_pair_native_worker(
@@ -108,11 +109,13 @@ measure_product_qt_original_pair_native_worker(
             static_cast<std::uint64_t>(captured.source.source_full_frames),
             captured.source.prepared->view().format().channel_count(),
             static_cast<std::uint64_t>(captured.reference.full_frames),captured.reference.channels);
-        const auto sample=offline::current_resource_sample(true);
+        const auto sample=offline::current_resource_sample(
+            !qualification->playback_admission||qualification->playback_admission->allows());
         offline::ResourceLedger ledger;
         if(envelope&&sample&&ledger.begin(1)&&ledger.sample(*sample,offline::ResourceLedger::Clock::now())) {
             const auto ticket=ledger.reserve(*envelope,offline::ResourceLedger::Clock::now());
-            if(ticket&&ledger.materialize(*ticket,offline::ResourceLedger::Clock::now())) {
+            if(ticket&&ledger.materialize(*ticket,offline::ResourceLedger::Clock::now())&&
+               (!qualification->playback_admission||qualification->playback_admission->allows())) {
                 offline::SerialWorker executor;
                 using Clock=std::chrono::steady_clock;
                 Clock::time_point p0,p1,g0,g1;
