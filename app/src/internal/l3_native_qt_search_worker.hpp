@@ -24,6 +24,7 @@ struct NativeQtSearchWorkerResult final {
     NativeAutoMatchWorkerResult result;
     std::int64_t original_pair_ms{};
     bool original_pair_dedicated{};
+    std::int64_t original_pair_overlap_us{};
     [[nodiscard]] constexpr bool authorizes_product_publication()const noexcept{return false;}
 };
 // Worker reads only immutable capture/policy/UUID allocator. The
@@ -49,6 +50,7 @@ struct NativeQtSearchWorkerResult final {
         policy.definitions.exact_density_floor,policy.file_based_lra_policy_attested,
         policy.file_based_lra_policy_attested,cancellation,&qualification);
     out.original_pair_dedicated=qualification.dedicated;
+    out.original_pair_overlap_us=qualification.overlap_us;
     out.original_pair_ms=native_elapsed_ms(pair_start);
     if(cancelled()){out.result.phase=NativeAutoMatchWorkerPhase::cancelled;return out;}
     if(!pair){out.result.phase=NativeAutoMatchWorkerPhase::unavailable_fixed;return out;}
