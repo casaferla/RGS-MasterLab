@@ -1,0 +1,24 @@
+# ADR — Definitive MANUAL / REF_LINKED DSP unification
+Date: 2026-11-30. Status: PRODUCT OWNER APPROVED, implementation DEFERRED until AutoMatch/AM-PAR stabilization. Supersedes absolute protection of Input Gain as a future optimization constraint; current runtime contract stays unchanged until canonical-chain migration gate. No instruction here authorizes premature mutation or removal of legacy DSPs.
+
+## Decision
+AutoMatch configures the same ordinary mastering DSP chain as the user, not a second permanent console. Temporary internal candidate graphs for generation, render, evaluation and parallel execution remain permitted. Apply atomically installs the evaluated configuration in stable ordinary modules; all parameters set by AutoMatch are manually editable thereafter. Provenance is metadata, not extra DSP instances. During search and before Apply the current user chain remains immutable.
+
+## Gain degrees of freedom
+PO reports direct GitHub review of ordered_abstract_roles() in app/src/internal/l3_m09_abstract_family_enumeration.hpp at CI #50/#55/#56/#64/#70/#80/#82: Parametric EQ Tonal, Dynamic EQ, Compressor, Transient Shaper, Parametric EQ Side, Stereo MS, Loudness Gain, Streaming TP Limiter (unused roles omitted). No gain interleaved between artistic processors was found. Complete the audit of actual materialization, alternative topologies and regression tests before migration; abstract order alone is not proof.
+- Remove permanent Match Gain unless a necessary DSP function cannot otherwise be preserved and is documented. Input Gain becomes an ordinary AutoMatch-optimizable and user-editable parameter. Only combine adjacent linear gains with no interposed transforms, within range and qualified numerical/functional equivalence.
+- Optimize Streaming TP Limiter Drive directly. Where Loudness Gain directly precedes P2, qualify folding into Drive, including actual PCM, range, detector, gain reduction, ceiling/true peak, measurements and telemetry. Ceiling remains user-defined constraint. M17 Export TP Limiter is excluded and retains WAV export duties.
+- Gain-only candidates: do not move gain upstream past level-sensitive DSP. Evaluate P2 Gain Only (linear Drive, no limiting), distinct from Bypass (neither) and Active (both); implementation proposal, not frozen UI. Preserve useful independent Input Gain and final Drive without extra permanent gains.
+
+## Other DSPs and canonical topology
+Parametric EQ, Dynamic EQ, Transient Shaper, Compressor, Stereo Imager and P2: optimize ordinary parameters, bands, routing, operating modes and Active/Bypass. Tonal/Side EQ may be separated by nonlinear/dynamic processing; merging into one multiband EQ is not assumed equivalent. If canonical order changes, generate and evaluate candidates directly on that future chain, not post-hoc remap a qualified candidate. No claim of equivalence without numerical and functional qualification. Search topology = evaluated = applied = auditioned = persisted = rendered.
+
+## Apply, lifecycle and migration
+Atomic parameter/graph transaction, stable module IDs, project/session integrity, Undo/Redo, persistence, presets, telemetry, Levels, Spectrum/Stereo, PROCESSED playback, WAV export, stale-result handling and independent M13. Achieved invalidated or recalculated after manual fine tuning. Existing REF_LINKED projects need explicit migration or compatibility strategy; never silently drop processing, hide instances as a substitute for real transfer, or promise equivalent PCM when impossible. Regression tests of old/new graphs, range/ceiling, all six sample rates, parameter-only edits, rollback/undo/redo, save/reopen, preset and export; independent M13 verifies the canonical actual output. Legacy behavior stays until qualified migration.
+
+## Planned residual work and entry gates
+1. Continue current AM-PAR/AutoMatch stabilization, M21 physical verification, playback/pressure/cancellation and resource management; preserve existing search and exact A/B baseline. Do not mix unification with active stability corrections.
+2. Preproduction only: audit actual roles/materialization, baseline/legacy project contract, canonical topology and editable parameter schemas; prove gain folding and Gain Only feasibility, PEQ routing/order, ranges and safety. Record explicit blockers.
+3. Build canonical solver and render candidates in isolation, immutable baseline until Apply. Compare serial/parallel results, qualify objective and safety; don't require unchanged old PCM if intentional topology changes, but require candidate-to-applied equivalence.
+4. Atomic Apply, metadata and editable ordinary chain; M13 independently measures; verify lifecycle and analyzers. Legacy migration policy and acceptance gates before retirement of redundant instances.
+5. Physical and regression acceptance before default activation and removal of REF_LINKED compatibility paths. No main merge or code changes from this ADR alone.
