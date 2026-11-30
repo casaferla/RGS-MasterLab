@@ -79,6 +79,52 @@ static_assert(std::is_same_v<
 class P2RealNativeProductTest final:public QObject {
     Q_OBJECT
 private slots:
+    void qualificationAnalyzerRuntimeReusesWorkerAndRejectsPressure() {
+        using namespace rgsml::app::offline;
+        using namespace std::chrono_literals;
+        QualificationAnalyzerRuntime runtime;
+        using L=ResourceLedger;
+        const auto t=L::Clock::time_point{}+1s;
+        const L::Envelope need{20,20};
+        const auto good=[&](auto at){return L::Sample{at,{100,100},{10,10},true};};
+        std::thread::id workerId;
+        {
+            QualificationAnalyzerRuntime::Lease first;
+            QVERIFY(first.acquire(runtime,need,good(t),t));
+            auto* executor=first.executor();
+            QVERIFY(executor);
+            workerId=executor->execute([]{return std::this_thread::get_id();});
+            QVERIFY(workerId!=std::this_thread::get_id());
+            QCOMPARE(executor->worker_calls(),1U);
+            QualificationAnalyzerRuntime::Lease duplicate;
+            QVERIFY(!duplicate.acquire(runtime,need,good(t+1s),t+1s));
+        }
+        {
+            QualificationAnalyzerRuntime::Lease second;
+            QVERIFY(second.acquire(runtime,need,good(t+1s),t+1s));
+            QVERIFY(second.executor()->execute([]{return std::this_thread::get_id();})==workerId);
+            QCOMPARE(second.executor()->worker_calls(),2U);
+        }
+        const auto foreign=std::async(std::launch::async,[&]{
+            QualificationAnalyzerRuntime::Lease lease;
+            return lease.acquire(runtime,need,good(t+2s),t+2s);
+        }).get();
+        QVERIFY(!foreign);
+        QualificationAnalyzerRuntime::Lease denied;
+        QVERIFY(!denied.acquire(runtime,need,{t+2s,{5,5},{10,10},true},t+2s));
+        QVERIFY(!denied.acquire(runtime,need,good(t+3s),t+3s));
+    }
+    void offlineProcessMemoryObservationHasConsistentPeaks() {
+        const auto sample=rgsml::app::offline::observe_process_memory();
+#if defined(_WIN32)
+        QVERIFY(sample);
+        QVERIFY(sample->working_set>0);
+        QVERIFY(sample->peak_working_set>=sample->working_set);
+        QVERIFY(sample->private_commit>0);
+#else
+        QVERIFY(!sample);
+#endif
+    }
     void analyzerPairQualificationEnvelopeIsBounded() {
         using namespace rgsml::app::offline;
         constexpr std::uint64_t frames=44100ULL*200;
