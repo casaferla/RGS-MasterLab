@@ -737,6 +737,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
     // Qualification only: normal Product policy stays sequential.
     replayOperation.policy.qualify_independent_original_pair=concurrentReplay;
     replayOperation.policy.qualify_independent_analyzers=concurrentReplay;
+    replayOperation.policy.qualify_independent_candidate_pairs=concurrentReplay;
     auto transportAdmission=std::make_shared<app::offline::PlaybackAdmission>();
     QTimer admissionHeartbeat;
     admissionHeartbeat.setInterval(100);
@@ -845,14 +846,27 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
 #if defined(_WIN32) && defined(_M_X64)
         if(concurrentReplay){
             QVERIFY2(analyzerPairs>0,"Candidate M20/P04 qualification did not overlap");
-            QCOMPARE(analyzerPairs,perf.attempted);
+            QVERIFY2(perf.candidate_pairs>0,"No actual independent candidate pair was dispatched");
+            QCOMPARE(perf.candidate_pair_overlaps,perf.candidate_pairs);
+            QCOMPARE(perf.candidate_pair_attempts,2U*perf.candidate_pairs);
+            QCOMPARE(analyzerPairs+perf.candidate_pair_attempts,perf.attempted);
+            QCOMPARE(perf.candidate_pair_memory_samples,perf.candidate_pairs);
+            QVERIFY(perf.candidate_pair_overlap_us>0);
+            QVERIFY(perf.candidate_pair_peak_ws>0&&perf.candidate_pair_peak_pagefile>0);
             QCOMPARE(memorySamples,analyzerPairs);
             QVERIFY(peakWs>0&&peakPagefile>0);
         }else{
             QCOMPARE(analyzerPairs,0U);
             QCOMPARE(analyzerOverlapUs,std::int64_t{0});
+            QCOMPARE(perf.candidate_pairs,0U);
+            QCOMPARE(perf.candidate_pair_attempts,0U);
         }
 #endif
+        qInfo("Distinct candidate pairs=%u attempts=%u actual_overlaps=%u overlap_us=%lld memory_samples=%u peak_ws_bytes=%llu peak_pagefile_bytes=%llu",
+            perf.candidate_pairs,perf.candidate_pair_attempts,perf.candidate_pair_overlaps,
+            static_cast<long long>(perf.candidate_pair_overlap_us),perf.candidate_pair_memory_samples,
+            static_cast<unsigned long long>(perf.candidate_pair_peak_ws),
+            static_cast<unsigned long long>(perf.candidate_pair_peak_pagefile));
         qInfo("Persistent analyzer worker calls=%u memory_samples=%u process_peak_ws_bytes=%llu process_peak_pagefile_bytes=%llu",
             analyzerPairs,memorySamples,static_cast<unsigned long long>(peakWs),
             static_cast<unsigned long long>(peakPagefile));
