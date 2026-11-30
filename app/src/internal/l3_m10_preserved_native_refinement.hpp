@@ -434,15 +434,12 @@ template<class BuildTypedTrial,class ResolveOriginalTriple>
         const auto index=out.candidate_refinements[*out.winning_refinement_index].original_seed_trial_index;
         // Improve along the actual seed direction. Rejected points never
         // replace the feasible incumbent; try other fractions even if one fails.
-        for(double fraction:std::array<double,4>{0.125,0.25,0.5,1.0}) {
-            if(cancelled()||invalid())break;
-            if(const auto u=at_fraction(index,fraction)) {
-                const auto& incumbent=out.candidate_refinements[*out.winning_refinement_index].numerical.coordinates;
-                bool identical=u->size()==incumbent.size();
-                for(std::size_t j=0;j<u->size()&&identical;++j)identical=(*u)[j]==incumbent[j].normalized_u;
-                if(!identical)probe(index,*u,true);
-            }
-        }
+        // Every measured incumbent of this topology is already in
+        // proposals[index]; the fixed-list helper retains that dedup.
+        std::vector<std::vector<double>> seed_direction_points;
+        for(double fraction:std::array<double,4>{0.125,0.25,0.5,1.0})
+            if(const auto u=at_fraction(index,fraction))seed_direction_points.push_back(*u);
+        probe_fixed_proposals(index,seed_direction_points);
         // On multidomain jobs reserve evaluation capacity for competing
         // graphs before local coordinate refinement. Single-domain jobs
         // retain their original bounded local pass.
