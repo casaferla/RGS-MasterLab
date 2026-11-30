@@ -137,6 +137,68 @@ namespace canonical=a::canonical;
 class P2RealNativeProductTest final:public QObject {
     Q_OBJECT
 private slots:
+    void canonicalAdjacentP2FoldNativeEvidence() {
+        const auto base=canonical_fixture();
+        QVERIFY(base);
+        const auto nodes=base->chain.instances();
+        auto terminal=nodes.back();terminal.set_user_bypass(false);
+        const std::array<dsp::ModuleInstance,2> pair{nodes.front(),terminal};
+        const auto chain=dsp::ProcessingChain::restore(*base->registry,base->chain.context(),
+            9U,{pair.begin(),pair.end()});
+        QVERIFY(chain);
+        auto zero=pair[0];zero.set_user_bypass(true);
+        const auto foldedChain=dsp::ProcessingChain::restore(*base->registry,base->chain.context(),
+            10U,{zero,terminal});
+        QVERIFY(foldedChain);
+        const auto gain=dsp::GainParameters::create(3.0);
+        const auto block=core::FrameCount::create(1024);
+        QVERIFY(gain&&block);
+        for(const auto rate:std::array<std::int64_t,6>{44100,48000,88200,96000,176400,192000}){
+            const auto fs=core::SampleRate::create(rate);
+            const auto count=core::FrameCount::create(rate/2);
+            QVERIFY(fs&&count);
+            const auto fmt=audio::AudioFormat::create(*fs.value(),audio::ChannelLayout::STEREO_LR);
+            QVERIFY(fmt);
+            auto source=audio::AudioBuffer::create(*fmt.value(),audio::FrameDomainId::SOURCE_PROCESSING_RATE,
+                core::FrameIndex{0},*count.value());
+            QVERIFY(source);
+            for(std::size_t c=0;c<2;++c){
+                auto plane=source.value()->mutable_view().channel(c);QVERIFY(plane);
+                for(std::size_t i=0;i<plane.value()->size();++i)
+                    (*plane.value())[i]=0.7*std::sin(2.0*std::numbers::pi*(c==0?440.0:731.0)*
+                        static_cast<double>(i)/static_cast<double>(rate));
+            }
+            for(const double drive:{0.0,2.0}){
+                const auto p2=dsp::StreamingTruePeakLimiterParameters::create(-1.0,drive,2);
+                QVERIFY(p2);
+                const std::vector<dsp::ModuleExecutionBinding> original{
+                    {pair[0].instance_id(),*gain.value()},{pair[1].instance_id(),*p2.value()}};
+                const auto proposal=canonical::adjacent_gain_fold(pair,original,0);
+                QVERIFY(proposal);
+                auto folded=original;folded[1].parameters=proposal->proposed_target;
+                const auto r1=render::RenderRequest::create(source.value()->view(),
+                    source.value()->view().absolute_range(),*chain.value(),original,*block.value());
+                const auto r2=render::RenderRequest::create(source.value()->view(),
+                    source.value()->view().absolute_range(),*foldedChain.value(),folded,*block.value());
+                QVERIFY(r1&&r2);
+                const auto x=render::render_preview(*r1.value(),*base->registry);
+                const auto y=render::render_preview(*r2.value(),*base->registry);
+                QVERIFY(x&&y);
+                const auto cmp=canonical::compare_pcm(x.value()->view(),y.value()->view());
+                const auto peak1=analysis::measure_true_peak_full_resource(x.value()->buffer());
+                const auto peak2=analysis::measure_true_peak_full_resource(y.value()->buffer());
+                QVERIFY(cmp&&peak1&&peak2);
+                qInfo("Canonical gain fold Fs=%lld drive=%.1f samples=%llu different_bits=%llu max_error=%.17g M16_before=%.17g M16_after=%.17g",
+                    static_cast<long long>(rate),drive,static_cast<unsigned long long>(cmp->samples),
+                    static_cast<unsigned long long>(cmp->different_bits),cmp->maximum_absolute_error,
+                    peak1.value()->global_linear_peak(),peak2.value()->global_linear_peak());
+                // Observational only: no universal acceptance tolerance or
+                // automatic migration inferred from a synthetic fixture.
+                QVERIFY(cmp->samples>0U);
+                if(drive==0.0)QVERIFY(cmp->bit_identical());
+            }
+        }
+    }
     void canonicalDraftUsesActualNativeRendererAtSixRates() {
         const auto base=canonical_fixture();
         QVERIFY(base);
