@@ -20,6 +20,9 @@
 #include "internal/l3_native_automatch_worker.hpp"
 #include "internal/l3_native_quality_names.hpp"
 #include "internal/l3_native_residual_reconcile.hpp"
+#include "internal/l3_canonical_trial_render.hpp"
+#include "internal/l3_canonical_gain_fold.hpp"
+#include "internal/l3_canonical_pcm_comparison.hpp"
 #include "internal/l3_native_common_analysis_spec.hpp"
 #include "internal/l3_native_qt_search_worker.hpp"
 #include "internal/l3_m12_preserved_native_winner.hpp"
@@ -89,6 +92,48 @@ static_assert(std::is_same_v<
         const a::ProductQtP2NativeAdmission::Accepted&>().
         native_worker_scope()),
     a::m10_frozen::P2NativeProductWorkerScope>);
+namespace canonical=a::canonical;
+[[nodiscard]] std::shared_ptr<const dsp::ModuleRegistry> canonical_fixture_registry() {
+    auto base=dsp::ModuleRegistry::create_dsp_package_v1();
+    if(!base)return {};
+    auto dynamic=dsp::ModuleRegistry::with_dynamic_eq_offline(std::move(*base.value()));
+    if(!dynamic)return {};
+    auto transient=dsp::ModuleRegistry::with_transient_shaper_offline(std::move(*dynamic.value()));
+    if(!transient)return {};
+    auto p2=dsp::ModuleRegistry::with_streaming_true_peak_preview(std::move(*transient.value()));
+    if(!p2)return {};
+    return std::make_shared<const dsp::ModuleRegistry>(std::move(*p2.value()));
+}
+[[nodiscard]] std::optional<canonical::Baseline> canonical_fixture() {
+    const auto registry=canonical_fixture_registry();
+    if(!registry)return {};
+    const auto gain=dsp::GainParameters::create(0.0);
+    const auto eq=dsp::ParametricEqParameters::create_legacy_default();
+    const auto dynamic=dsp::DynamicEqParameters::create_default(uuid("be000000-0000-4000-8000-000000000101"));
+    const auto transient=dsp::TransientShaperParameters::create_default();
+    const auto compressor=dsp::CompressorParameters::create_default();
+    const auto stereo=dsp::StereoMsParameters::create_default();
+    const auto p2=dsp::StreamingTruePeakLimiterParameters::create(-1.0,0.0,2);
+    if(!gain||!eq||!dynamic||!transient||!compressor||!stereo||!p2)return {};
+    const std::array<dsp::ModuleParameterPayload,7> params{
+        *gain.value(),*eq.value(),*dynamic.value(),*transient.value(),*compressor.value(),*stereo.value(),*p2.value()};
+    std::vector<dsp::ModuleInstance> nodes;
+    std::vector<dsp::ModuleExecutionBinding> bindings;
+    for(std::size_t i=0;i<canonical::slot_types.size();++i){
+        core::Uuid::Bytes bytes{};bytes[0]=0xbc;bytes[15]=static_cast<std::uint8_t>(i+1U);
+        const auto instance=dsp::ModuleInstanceId::from_uuid(core::Uuid{bytes});
+        if(!instance)return {};
+        auto node=dsp::ModuleInstance::create_manual(*instance.value(),std::string(canonical::slot_types[i]));
+        if(!node)return {};
+        node.value()->set_user_bypass(i!=0U);
+        nodes.push_back(std::move(*node.value()));
+        bindings.push_back({*instance.value(),params[i]});
+    }
+    const auto chain=dsp::ProcessingChain::restore(*registry,
+        {dsp::ProcessingStage::MASTER,dsp::ChainSegment::MANUAL},7U,std::move(nodes));
+    if(!chain)return {};
+    return canonical::capture(registry,*chain.value(),bindings);
+}
 class P2RealNativeProductTest final:public QObject {
     Q_OBJECT
 private slots:
