@@ -253,6 +253,10 @@ public:
     void request_private_m12_audition_refresh();
     enum class M12AuditionPublication {not_connected,pending,ready,failed};
     [[nodiscard]] M12AuditionPublication private_m12_audition_publication() const;
+    // M21 read-only provenance, independent of export consent. Linked
+    // render revisions need not equal the structural MANUAL revision.
+    [[nodiscard]] bool private_m21_processed_scope_current(
+        const std::shared_ptr<const render::RenderResult>& owner) const;
     [[nodiscard]] bool can_undo_private_m12_materialization() const;
     [[nodiscard]] bool can_redo_private_m12_materialization() const;
     [[nodiscard]] bool can_resume_private_m12_suspension() const;
