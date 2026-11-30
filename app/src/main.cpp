@@ -1279,6 +1279,7 @@ int main(int argc, char* argv[])
         m18ExportAction,m18Controllers};
     rgsml::app::AutoMatchViewModel autoMatchViewModel{
         m18Controllers,m18Fanout,auditionSelector,goldSelection};
+    autoMatchViewModel.bind_offline_transport(playbackTransport);
 
     // M19-M21 use the real M18 Product authority and independent
     // SOURCE / REFERENCE owners. The status envelope remains strictly
