@@ -178,6 +178,14 @@ private slots:
         QVERIFY(audit.combined_observed&&!audit.combined_complete);
         QCOMPARE(audit.combined.not_applicable.roles[2],1U);
         QVERIFY(!audit.shortlist_observed);
+        QVERIFY(audit.domains[1].reconciled());
+        QVERIFY(audit.combined.reconciled());
+        auto corrupted=audit.domains[1];
+        ++corrupted.available.roles[2];
+        QVERIFY(!corrupted.reconciled());
+        corrupted=audit.domains[1];
+        ++corrupted.retained.roles[2];
+        QVERIFY(!corrupted.reconciled());
     }
     void nativeFamilyQualityExclusionsAreBounded() {
         a::FamilyStageAudit stage;
