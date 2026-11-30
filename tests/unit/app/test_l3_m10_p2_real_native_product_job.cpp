@@ -137,6 +137,22 @@ namespace canonical=a::canonical;
 class P2RealNativeProductTest final:public QObject {
     Q_OBJECT
 private slots:
+    void canonicalInventoryRequiresExactOrdinarySlots() {
+        const auto base=canonical_fixture();
+        QVERIFY(base&&base->inventory.complete());
+        for(std::size_t i=0;i<7U;++i)QVERIFY(base->inventory.positions[i]==i);
+        const auto nodes=base->chain.instances();
+        auto incomplete=dsp::ProcessingChain::restore(*base->registry,base->chain.context(),
+            base->chain.revision(),{nodes.begin(),nodes.end()-1});
+        QVERIFY(incomplete);
+        const auto bindings=std::span<const dsp::ModuleExecutionBinding>{base->bindings}.first(6);
+        QVERIFY(canonical::inspect(*incomplete.value(),bindings).status==canonical::InventoryStatus::missing_p2);
+        QVERIFY(!canonical::capture(base->registry,*incomplete.value(),bindings));
+        auto wrong=base->bindings;
+        std::swap(wrong[0],wrong[1]);
+        QVERIFY(canonical::inspect(base->chain,wrong).status==canonical::InventoryStatus::binding_mismatch);
+        QVERIFY(!canonical::slot_for_type("rgsml.dsp.true-peak-limiter"));
+    }
     void nativeBindingResidualReconciliationChecksMass() {
         a::BindingResiduals residuals{};
         a::m10_frozen::TargetCost target;
