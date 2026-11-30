@@ -19,6 +19,7 @@
 #include "internal/l3_m10_p2_authoritative_native_score.hpp"
 #include "internal/l3_native_automatch_worker.hpp"
 #include "internal/l3_native_quality_names.hpp"
+#include "internal/l3_native_residual_reconcile.hpp"
 #include "internal/l3_native_common_analysis_spec.hpp"
 #include "internal/l3_native_qt_search_worker.hpp"
 #include "internal/l3_m12_preserved_native_winner.hpp"
@@ -91,6 +92,24 @@ static_assert(std::is_same_v<
 class P2RealNativeProductTest final:public QObject {
     Q_OBJECT
 private slots:
+    void nativeBindingResidualReconciliationChecksMass() {
+        a::BindingResiduals residuals{};
+        a::m10_frozen::TargetCost target;
+        target.status=a::m10_frozen::TargetCostStatus::measured;
+        target.j_target=3.0;
+        target.domain_loss[0]=3.0;
+        residuals[0].residual_mass=0.25;residuals[0].weighted_loss=0.5;
+        residuals[1].residual_mass=0.25;residuals[1].weighted_loss=1.0;
+        QVERIFY(a::reconcile_binding_residuals(residuals,target));
+        target.domain_loss[0]=3.1;
+        QVERIFY(!a::reconcile_binding_residuals(residuals,target));
+        target.domain_loss[0]=3.0;
+        residuals[1].weighted_loss=-1.0;
+        QVERIFY(!a::reconcile_binding_residuals(residuals,target));
+        residuals[1].weighted_loss=1.0;
+        target.domain_loss[1]=0.0;
+        QVERIFY(!a::reconcile_binding_residuals(residuals,target));
+    }
     void nativeTrialQualityClassifiesRealGainAndSideEq() {
         namespace m09=a::m09_frozen;
         auto base=dsp::ModuleRegistry::create_dsp_package_v1();
