@@ -14,6 +14,7 @@
 #include "internal/l3_native_qt_product_action.hpp"
 #include "internal/l3_native_quality_names.hpp"
 #include "internal/l3_native_binding_residual_audit.hpp"
+#include "internal/l3_native_residual_reconcile.hpp"
 #include "internal/m18_product_project_save_binding.hpp"
 #include "internal/m18_product_controller_binding.hpp"
 #include "internal/m18_product_upstream_binding.hpp"
@@ -990,6 +991,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                     const auto residual=a::native_binding_residuals(*r.fixed,winner.native_prediction->native_population,
                         policy.amount,r.search.fixed_gate.targets.corrective);
                     QVERIFY(baseline&&residual);
+                    QVERIFY(a::reconcile_binding_residuals(*residual,loss));
                     for(std::size_t i=0;i<residual->size();++i){
                         const auto& f=(*baseline)[i];const auto& c=(*residual)[i];
                         const auto name=a::m07_frozen::kBindings[i].binding_id;
