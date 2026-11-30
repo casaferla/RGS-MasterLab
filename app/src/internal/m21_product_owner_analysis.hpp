@@ -48,6 +48,7 @@ public:
         // parameter-only Gain/EQ/Compressor/P2 edits do NOT advance that
         // structural revision but MUST retire old PROCESSED measurements.
         std::vector<dsp::ModuleExecutionBinding> manual_bindings;
+        bool processed_scope_current{};
     };
 
     [[nodiscard]] static core::Result<Capture> capture(
@@ -85,10 +86,11 @@ public:
         if(prepared->view().frame_count().value()<=0 ||
            (processed&&processed->view().frame_count().value()<=0))
             return R::failure(failed("M21_CAPTURE_EMPTY_REAL_RENDER"));
+        const bool currentProcessed=product.upstream.project.private_m21_processed_scope_current(processed);
         return R::success(Capture{
             *owner,source->reference(),product.upstream.source.frame_count(),
             std::move(prepared),std::move(processed),id,
-            product.upstream.chain.execution_bindings()});
+            product.upstream.chain.execution_bindings(),currentProcessed});
     }
 
     // A value-copy of the Product epoch and retained immutable PCM is
@@ -154,7 +156,7 @@ public:
            ||!before.prepared||before.prepared!=now.prepared)
             return false;
         return column==Column::prepared
-            ||(before.processed&&before.processed==now.processed
+            ||(before.processed_scope_current&&now.processed_scope_current&&before.processed&&before.processed==now.processed
                &&before.processed_realization_id
                     ==now.processed_realization_id
                &&before.owner.identity.chain_revision
@@ -365,9 +367,7 @@ public:
             return R::failure(failed("M21_WORKER_REQUIRES_AUTHENTIC_RETAINED_CAPTURE"));
         const auto render=column==Column::prepared
             ?captured.prepared:captured.processed;
-        if(column==Column::processed &&render
-           &&render->chain_revision()
-                !=captured.owner.identity.chain_revision)
+        if(column==Column::processed &&render&&!captured.processed_scope_current)
             return R::failure(failed(
                 "M21_PROCESSED_RENDER_CHAIN_REVISION_NOT_YET_CURRENT"));
         if(!render)
@@ -423,11 +423,13 @@ public:
         const Capture& captured,Column column)
     {
         using R=core::Result<m21_private::Snapshot>;
-        if(!still_current(product,fanout,selector,captured))
+        if(!still_current(product,fanout,selector,captured)||
+           (column==Column::processed&&!product.upstream.project.private_m21_processed_scope_current(captured.processed)))
             return R::failure(failed("M21_CAPTURE_STALE_BEFORE_ANALYSIS"));
         auto result=measure_render_worker(captured,column);
         if(!result)return result;
-        if(!still_current(product,fanout,selector,captured))
+        if(!still_current(product,fanout,selector,captured)||
+           (column==Column::processed&&!product.upstream.project.private_m21_processed_scope_current(captured.processed)))
             return R::failure(failed("M21_CAPTURE_STALE_AFTER_ANALYSIS"));
         return result;
     }
