@@ -19,6 +19,9 @@ public:
     [[nodiscard]] std::uint32_t record_analyzer_call() noexcept {
         return owner_&&*owner_==std::this_thread::get_id()?++analyzer_calls_:0U;
     }
+    [[nodiscard]] std::uint32_t completed_worker_calls() const noexcept {
+        return owner_&&*owner_==std::this_thread::get_id()&&worker_?worker_->worker_calls():0U;
+    }
     class Lease final {
     public:
         Lease()=default;
