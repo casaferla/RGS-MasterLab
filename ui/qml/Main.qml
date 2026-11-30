@@ -33,6 +33,77 @@ ApplicationWindow {
     readonly property var activeAuditionRegion:
         root.referenceWaveformActive ? referenceRegion : auditionRegion
     readonly property color error: "#F27683"
+
+    // CI-only visual proof: created explicitly by the native screenshot
+    // harness. Not a live profile selector or a production overlay.
+    function createProcessingProfileIconProof() {
+        return processingProfileIconProof.createObject(root.contentItem) !== null
+    }
+    Component {
+        id: processingProfileIconProof
+        Rectangle {
+            objectName: "processingProfileIconProof"
+            anchors.centerIn: parent
+            width: 580
+            height: 306
+            z: 10000
+            radius: 5
+            color: "#0A161F"
+            border.color: root.border
+            ColumnLayout {
+                anchors.fill: parent
+                anchors.margins: 16
+                spacing: 8
+                Text {
+                    text: "PROCESSING PROFILE GLYPHS — VECTOR PROOF"
+                    color: root.textPrimary
+                    font.pixelSize: 14
+                    font.bold: true
+                }
+                Repeater {
+                    model: [
+                        { key: "profile-background", title: "Background" },
+                        { key: "profile-balanced", title: "Balanced" },
+                        { key: "profile-high-performance", title: "High Performance" }
+                    ]
+                    delegate: RowLayout {
+                        required property var modelData
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        spacing: 16
+                        Rectangle {
+                            color: "#000000"
+                            Layout.preferredWidth: 76
+                            Layout.fillHeight: true
+                            StudioIcon {
+                                anchors.centerIn: parent
+                                kind: modelData.key
+                                width: 64; height: 64
+                            }
+                        }
+                        Rectangle {
+                            color: root.surface
+                            Layout.preferredWidth: 76
+                            Layout.fillHeight: true
+                            Row {
+                                anchors.centerIn: parent
+                                spacing: 8
+                                StudioIcon { kind: modelData.key; width: 18; height: 18; anchors.verticalCenter: parent.verticalCenter }
+                                StudioIcon { kind: modelData.key; width: 24; height: 24; anchors.verticalCenter: parent.verticalCenter }
+                            }
+                        }
+                        Text {
+                            Layout.fillWidth: true
+                            text: modelData.title
+                            color: root.textPrimary
+                            font.pixelSize: 16
+                            font.bold: true
+                        }
+                    }
+                }
+            }
+        }
+    }
     // Explicitly confirmed in-RAM MASTER loss alone permits exiting a
     // recovery state without reinstalling the original Windows DEVICE.
     property bool m17ConfirmedDiscardExit: false

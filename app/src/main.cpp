@@ -2475,6 +2475,29 @@ int main(int argc, char* argv[])
                 const auto skipped=QByteArrayLiteral("maximized=SKIPPED_INSUFFICIENT_SCREEN_GEOMETRY\n");
                 ok=(manifest.write(skipped)==skipped.size())&&ok;
             }
+            // The profile proof uses the actual StudioIcon Canvas painter.
+            // It is instantiated only in this explicit capture harness.
+            QVariant iconProofCreated;
+            const bool iconProofRequested=QMetaObject::invokeMethod(
+                win,"createProcessingProfileIconProof",Q_RETURN_ARG(QVariant,iconProofCreated))
+                && iconProofCreated.toBool();
+            {
+                QEventLoop settle;
+                QTimer::singleShot(500,&settle,&QEventLoop::quit);
+                settle.exec();
+            }
+            auto* iconProof=win->findChild<QQuickItem*>(QStringLiteral("processingProfileIconProof"));
+            // Dynamic QML visual parenting may not set QObject ancestry.
+            if(!iconProof && win->contentItem())
+                iconProof=win->contentItem()->findChild<QQuickItem*>(QStringLiteral("processingProfileIconProof"));
+            const auto proofImage=win->grabWindow();
+            const bool iconProofOk=iconProofRequested && iconProof && iconProof->isVisible()
+                && !proofImage.isNull()
+                && proofImage.save(contextShotDir+"/processing-profile-icons-native.png","PNG");
+            const QByteArray proofRecord=iconProofOk
+                ? QByteArrayLiteral("processing-profile-icon-proof=PASS\n")
+                : QByteArrayLiteral("processing-profile-icon-proof=FAIL\n");
+            ok=(manifest.write(proofRecord)==proofRecord.size())&&iconProofOk&&ok;
             ok=manifest.flush()&&ok;
             application.exit(ok?EXIT_SUCCESS:EXIT_FAILURE);
         });
