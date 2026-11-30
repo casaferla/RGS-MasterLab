@@ -1896,6 +1896,14 @@ ApplicationWindow {
                         StudioMenuItem { text: "Undo"; enabled: false }
                         StudioMenuItem { text: "Redo"; enabled: false }
                         MenuSeparator { }
+                        StudioMenuItem {
+                            objectName: "menuCopyAutoMatchVerification"
+                            text: "Copy AutoMatch verification"
+                            enabled: !!root.appAutoMatchModel
+                                && root.appAutoMatchModel.canCopyVerificationDiagnostics === true
+                            onTriggered: root.appAutoMatchModel.copyVerificationDiagnostics()
+                        }
+                        MenuSeparator { }
                         StudioMenuItem { text: "Preferences"; enabled: false }
                         MenuSeparator { }
                         StudioMenuItem {
