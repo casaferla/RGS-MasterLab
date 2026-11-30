@@ -257,6 +257,8 @@ public:
     // render revisions need not equal the structural MANUAL revision.
     [[nodiscard]] bool private_m21_processed_scope_current(
         const std::shared_ptr<const render::RenderResult>& owner) const;
+    [[nodiscard]] QString private_current_linked_pcm_sha256(
+        const std::shared_ptr<const render::RenderResult>& owner) const;
     [[nodiscard]] bool can_undo_private_m12_materialization() const;
     [[nodiscard]] bool can_redo_private_m12_materialization() const;
     [[nodiscard]] bool can_resume_private_m12_suspension() const;
