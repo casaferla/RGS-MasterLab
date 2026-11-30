@@ -23,7 +23,7 @@ function Read-Evidence([string]$path,[string]$mode,[int]$rate) {
     if($evidence -notmatch '^original_pair=(\d+) original_overlap_us=(\d+) companion=(\d+) candidate_pairs=(\d+) attempts=(\d+)$'){throw "Invalid rate evidence"}
     $original=[int]$Matches[1];$overlap=[long]$Matches[2];$companion=[int]$Matches[3];$pairs=[int]$Matches[4];$attempts=[int]$Matches[5]
     if($attempts -le 0){throw 'No native attempts'}
-    if($mode -eq 'serial' -and ($original -ne 0 -or $overlap -ne 0 -or $companion -ne 0 -or $pairs -ne 0)){throw 'Unexpected serial concurrency'}
+    if($mode -ne 'parallel' -and ($original -ne 0 -or $overlap -ne 0 -or $companion -ne 0 -or $pairs -ne 0)){throw 'Unexpected serial concurrency'}
     if($mode -eq 'parallel' -and ($original -ne 1 -or $overlap -le 0 -or $companion -le 0)){throw 'No actual parallel source or trial work'}
     $trials=@($lines | ForEach-Object {if($_ -match 'AM-PAR rate trial (trial \d+ reason=.*?) profile_us prefix='){$Matches[1].TrimEnd()}})
     if($trials.Count -ne $attempts){throw 'Incomplete trial evidence'}
@@ -39,7 +39,8 @@ try {
         $rate=$rates[$tag]
         $env:RGSML_L3_E2E_RATE=[string]$rate
         $results=@{}
-        foreach($mode in @('serial','parallel')){
+        $modes=if($rate -eq 48000){@('serial','parallel','blocked')}else{@('serial','parallel')}
+        foreach($mode in $modes){
             $env:RGSML_AM_PAR_REPLAY_MODE=$mode
             $path=Join-Path $dir.FullName "am-par-rate-$tag-$mode.txt"
             & $exe "nativeMeasuredWinnerUsesRealQtM12AndM13:$tag" -o "$path,txt"
@@ -51,6 +52,14 @@ try {
             $a=ConvertTo-Json -InputObject $results.serial.$key -Compress -Depth 5
             $b=ConvertTo-Json -InputObject $results.parallel.$key -Compress -Depth 5
             if($a -cne $b){throw "AM-PAR rate mismatch: $tag/$key"}
+        }
+        if($rate -eq 48000){
+            foreach($key in @('hash','ledger','trials','numeric')){
+                $a=ConvertTo-Json -InputObject $results.serial.$key -Compress -Depth 5
+                $b=ConvertTo-Json -InputObject $results.blocked.$key -Compress -Depth 5
+                if($a -cne $b){throw "AM-PAR blocked fallback mismatch: $key"}
+            }
+            Write-Output 'AM-PAR blocked fallback PASS Fs=48000 (synthetic transport veto, not audio hardware)'
         }
         Write-Output "AM-PAR rate PASS Fs=$rate PCM SHA256=$($results.parallel.hash) companion=$($results.parallel.companion) candidate_pairs=$($results.parallel.pairs)"
     }
