@@ -13,6 +13,7 @@ namespace rgsml::app::offline {
     case LaneLimit::profile:return "profile cap";
     case LaneLimit::cpu:return "CPU headroom";
     case LaneLimit::recovery:return "recovery hysteresis";
+    case LaneLimit::invalid_policy:return "invalid profile policy";
     }
     return "unknown";
 }

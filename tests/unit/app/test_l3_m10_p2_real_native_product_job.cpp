@@ -353,6 +353,11 @@ private slots:
         QVERIFY(decide_lanes(policy,in,t).limit==LaneLimit::missing_cpu);
         in.cpu=CpuObservation{t,8,10001};
         QCOMPARE(decide_lanes(policy,in,t).lanes,0U);
+        in.request=P::automatic;in.cpu=CpuObservation{t,4,10000};
+        d=decide_lanes(policy,in,t);
+        QCOMPARE(d.lanes,3U);QVERIFY(d.effective==P::balanced);
+        policy.auto_high_idle_bps=10001;
+        QVERIFY(decide_lanes(policy,in,t).limit==LaneLimit::invalid_policy);
     }
     void offlineCpuSamplerRejectsDiscontinuity() {
         using namespace rgsml::app::offline;
