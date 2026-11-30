@@ -282,6 +282,21 @@ private slots:
         QCOMPARE(grant->pcm_bytes,pcm);
         QCOMPARE(owner.charged().ram,static_cast<L::Bytes>(3*pcm));
         QCOMPARE(owner.charged().commit,static_cast<L::Bytes>(3*pcm));
+        // A live cache consumes part of the future concurrent margin.
+        const auto combined=rgsml::app::offline::with_retained_envelope(*s,owner.charged());
+        QVERIFY(combined);
+        QCOMPARE(combined->reserve.ram,s->reserve.ram+3*pcm);
+        QCOMPARE(combined->reserve.commit,s->reserve.commit+3*pcm);
+        L transient;
+        QVERIFY(transient.begin(1));
+        QVERIFY(transient.sample(*combined,now));
+        QVERIFY(!transient.reserve({s->available.ram-s->reserve.ram,1},now));
+        const auto overflow=rgsml::app::offline::with_retained_envelope(*s,
+            {(std::numeric_limits<L::Bytes>::max)(),1});
+        QVERIFY(!overflow);
+        auto admitted=transient.reserve({pcm,pcm},now);
+        QVERIFY(admitted);
+        QVERIFY(transient.abandon(*admitted));
         QCOMPARE(mem::prefix_budget(std::nullopt,grant),pcm);
         QCOMPARE(mem::prefix_budget(0U,grant),std::size_t{0});
         QVERIFY(!owner.acquire(pcm,healthy,now+1s));
