@@ -310,7 +310,7 @@ template<class ResolveDomainEntry,class ResolveCombinedEntry>
     const m08_frozen::AmountConfig& amount,const std::array<bool,4>& requested,
     bool independent_fixed_safety_scope_current,
     ResolveDomainEntry&& resolve_domain,ResolveCombinedEntry&& resolve_combined,
-    const std::atomic<bool>* cancellation=nullptr)
+    const std::atomic<bool>* cancellation=nullptr,NativeFamilyQualityAudit* quality=nullptr)
 {
     NativeProductSearchResult out;
     if(cancellation&&cancellation->load(std::memory_order_acquire)) {
@@ -326,12 +326,14 @@ template<class ResolveDomainEntry,class ResolveCombinedEntry>
     if(!families)return out;
     const auto selected=select_native_domain_families(*families,out.fixed_gate.targets.corrective,
         std::forward<ResolveDomainEntry>(resolve_domain),cancellation,env.product_recovery_v2);
+    if(quality)audit_native_domain_selection(selected,*quality);
     if(cancellation&&cancellation->load(std::memory_order_acquire)) {
         out.status=NativeProductSearchStatus::cancelled;return out;
     }
     if(!selected.ready)return out;
     const auto combined=bind_retained_native_cartesian(selected,
         std::forward<ResolveCombinedEntry>(resolve_combined),cancellation);
+    if(quality)audit_native_combined_stream(combined,*quality);
     if(cancellation&&cancellation->load(std::memory_order_acquire)) {
         out.status=NativeProductSearchStatus::cancelled;return out;
     }
@@ -349,7 +351,7 @@ template<class ResolveAuthority,class ResolveBandIdentity>
     const std::array<bool,4>& requested,bool stereo,
     bool independent_fixed_safety_scope_current,
     ResolveAuthority&& resolve_authority,ResolveBandIdentity&& resolve_band,
-    const std::atomic<bool>* cancellation=nullptr)
+    const std::atomic<bool>* cancellation=nullptr,NativeFamilyQualityAudit* quality=nullptr)
 {
     if(binding.registry!=env.owners.frozen_registry||&binding.fixed!=&env.fixed||
        generation.empty()||!env.owners.current_prepared||
@@ -370,6 +372,6 @@ template<class ResolveAuthority,class ResolveBandIdentity>
                authority.identity.generation_snapshot!=generation)
                 return NativeCombinedEntry{family,NativeDomainDisposition::unresolved,{},"stale-combined-generation"};
             return bind_native_family_entry(binding,family,authority,requested,resolve_band);
-        },cancellation);
+        },cancellation,quality);
 }
 } // namespace rgsml::app::l3_automatch::m09_frozen
