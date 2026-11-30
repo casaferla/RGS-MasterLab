@@ -139,6 +139,18 @@ namespace canonical=a::canonical;
 class P2RealNativeProductTest final:public QObject {
     Q_OBJECT
 private slots:
+    void canonicalDraftCannotWrapRevision() {
+        const auto base=canonical_fixture();QVERIFY(base);
+        const auto nodes=base->chain.instances();
+        const auto chain=dsp::ProcessingChain::restore(*base->registry,base->chain.context(),
+            (std::numeric_limits<std::uint64_t>::max)(),{nodes.begin(),nodes.end()});
+        QVERIFY(chain);
+        const auto exhausted=canonical::capture(base->registry,*chain.value(),base->bindings);
+        QVERIFY(exhausted);
+        const auto gain=dsp::GainParameters::create(3.0);QVERIFY(gain);
+        const canonical::SlotEdit edit{canonical::Slot::input_gain,base->bindings[0].instance_id,*gain.value(),false};
+        QVERIFY(!canonical::draft(*exhausted,std::span<const canonical::SlotEdit>{&edit,1}));
+    }
     void canonicalDraftDoesNotOverrideSuspendedNodes() {
         const auto base=canonical_fixture();QVERIFY(base);
         auto nodes=std::vector<dsp::ModuleInstance>(base->chain.instances().begin(),base->chain.instances().end());
