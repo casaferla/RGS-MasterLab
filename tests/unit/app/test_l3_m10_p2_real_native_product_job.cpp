@@ -2349,6 +2349,14 @@ void P2RealNativeProductTest::nativeMacroSeedUsesMeasuredRmsMembershipAndCoheren
     QVERIFY(audit.reduction_reason==m09::MacroSeedReason::ready);
     QCOMPARE(audit.coherent_groups,2U);
     QVERIFY(audit.threshold_reason==m09::ThresholdSeedReason::ready);
+    const auto residuals=a::native_binding_residuals(fixed,fixed.measured_fixed,amount,requested);
+    const auto loss=a::m10_frozen::diagnostic_native_target_loss(fixed,fixed.measured_fixed,amount,requested);
+    QVERIFY(residuals&&loss.valid_measured());
+    QVERIFY(a::reconcile_binding_residuals(*residuals,loss));
+    auto stale=fixed.measured_fixed;
+    stale.front().exact_feature_dependency="stale-fixture";
+    QVERIFY(!a::native_binding_residuals(fixed,stale,amount,requested));
+
     QCOMPARE(seed->payload.threshold_dbfs(),-11.0);
     QCOMPARE(seed->payload.ratio(),2.0);
     QCOMPARE(seed->payload.makeup_gain_db(),0.0);
