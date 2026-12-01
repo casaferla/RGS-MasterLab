@@ -18,6 +18,7 @@
 #include "internal/l3_native_candidate_safety_audit.hpp"
 #include "internal/l3_native_automatch_worker.hpp"
 #include "internal/l3_native_residual_reconcile.hpp"
+#include "internal/l3_native_residual_priority.hpp"
 #include "internal/m18_product_project_save_binding.hpp"
 #include "internal/m18_product_controller_binding.hpp"
 #include "internal/m18_product_upstream_binding.hpp"
@@ -1019,6 +1020,14 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                         policy.amount,r.search.fixed_gate.targets.corrective);
                     QVERIFY(fixedResiduals&&residual);
                     QVERIFY(a::reconcile_binding_residuals(*residual,loss));
+                    const auto rankedResiduals=a::rank_native_residual_contributions(*residual,loss);
+                    QVERIFY(rankedResiduals);
+                    for(std::size_t rank=0;rank<std::min<std::size_t>(8,rankedResiduals->size());++rank){
+                        const auto& item=(*rankedResiduals)[rank];
+                        const auto binding=a::m07_frozen::kBindings[item.binding_index].binding_id;
+                        qInfo("Quality residual rank %zu binding=%s contribution=%.12g",
+                            rank+1,binding,item.domain_loss_contribution);
+                    }
                     for(std::size_t i=0;i<residual->size();++i){
                         const auto& f=(*fixedResiduals)[i];const auto& c=(*residual)[i];
                         const auto name=a::m07_frozen::kBindings[i].binding_id;
