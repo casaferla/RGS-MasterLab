@@ -380,7 +380,9 @@ def repair_evidence(report, families, ceiling):
     seeds = {row["index"]: row for row in families}
     seed_graphs = entries(report, "seed graph")
     attempted = {row["sha256"] for row in seed_graphs}
-    if len(attempted) != len(seed_graphs) or len(graphs) != len(rows):
+    seed_ids = {count(row, "index") for row in seed_graphs}
+    if (len(attempted) != len(seed_graphs) or len(seed_ids) != len(seed_graphs)
+            or len(graphs) != len(rows)):
         raise ValueError("repair graph ledger mismatch")
     obs = {count(row, "index"): row for row in entries(report, "observation")
            if row["phase"] == "seed"}
@@ -394,13 +396,13 @@ def repair_evidence(report, families, ceiling):
             raise ValueError("noncontiguous repair ledger")
         parent = count(row, "parent")
         p, o = seeds.get(parent), obs.get(parent)
-        if (parent in parents or not p or not o or not p.get("measured") or p.get("admissible")
+        if (parent in parents or parent not in seed_ids or not p or not o or not p.get("measured") or p.get("admissible")
                 or p.get("peak_pass") is not False or not p.get("protected_pass")
                 or not p.get("stereo_pass") or count(o, "peak_reason") != 3
                 or finite(o, "ceiling_db_tp") != ceiling):
             raise ValueError("repair parent is not an exclusively peak-rejected measured seed")
         peak, attenuation = finite(row, "parent_peak"), finite(row, "attenuation_db")
-        if (peak <= 0 or peak != p.get("peak_linear") or not 0 < attenuation <= 6
+        if (peak <= 10.0 ** (ceiling / 20.0) or peak != p.get("peak_linear") or not 0 < attenuation <= 6
                 or not math.isclose(attenuation, 20 * math.log10(peak) - ceiling + .1,
                                     rel_tol=1e-10, abs_tol=1e-10)):
             raise ValueError("repair attenuation does not reconcile with measured parent peak")
@@ -596,6 +598,7 @@ def summary(report):
             and attempts["fresh_attempts"] <= caps["fresh_cap"] == 1
             and attempts["complement_trials"] <= caps["complement_cap"] <= 2
             and attempts["qualification_attempts"] == attempts["seed_trials"] + attempts["complement_trials"] + attempts["repair_trials"] + attempts["idir_trials"]
+            and attempts["qualification_attempts"] <= caps["total_cap"] - caps["fresh_cap"]
             and attempts["total_attempts"] == attempts["qualification_attempts"] + attempts["fresh_attempts"] <= caps["total_cap"]):
         raise ValueError("inconsistent attempt budget")
     if flag(row, "cancelled"):
