@@ -46,7 +46,10 @@ AutoMatchViewModel::~AutoMatchViewModel()
     if(selector_.private_transfer_audition_active())(void)selector_.end_private_transfer_audition();
 }
 void AutoMatchViewModel::enable_canonical_product_preview() noexcept {
-    if(owner()&&!busy()&&!can_adopt())canonicalProductPreview_=true;
+    if(owner()&&!busy()&&!can_adopt())productRouteMode_=a::ProductRouteMode::canonical_preview;
+}
+void AutoMatchViewModel::enable_canonical_product_default() noexcept {
+    if(owner()&&!busy()&&!can_adopt())productRouteMode_=a::ProductRouteMode::canonical_default;
 }
 void AutoMatchViewModel::bind_offline_transport(PlaybackTransportViewModel& transport) {
     if(!owner()||transport.thread()!=thread()||offline_transport_)return;
@@ -236,8 +239,10 @@ bool AutoMatchViewModel::can_resume()const {
 }
 QString AutoMatchViewModel::current_match_text()const {
     if(!owner())return {};
-    if(canonical_selected())return QStringLiteral("Ordinary DSP chain");
     using S=ProjectSessionViewModel::M12CurrentMatchState;
+    if(product_.upstream.project.private_m12_match_state()==S::none&&
+       (canonical_selected()||productRouteMode_!=a::ProductRouteMode::legacy_research))
+        return QStringLiteral("Ordinary DSP chain");
     switch(product_.upstream.project.private_m12_match_state()) {
     case S::none:return QStringLiteral("No linked match");
     case S::active:return QStringLiteral("Linked match");
@@ -496,7 +501,16 @@ bool AutoMatchViewModel::startProduct(double total,double tonal,double dynamics,
     // Never read this from the M17 Export TP Limiter or the solver-owned
     // streaming limiter. The final independent M16 check remains active.
     constexpr double independentProductM16CeilingDbTp=0.0;
-    return start_impl(total,tonal,dynamics,stereo,loudness,independentProductM16CeilingDbTp,canonicalProductPreview_);
+    if(!can_start()||can_adopt())return false;
+    auto& project=product_.upstream.project;
+    const auto route=a::select_product_search_route(productRouteMode_,project.private_m12_match_state(),
+        project.private_canonical_clean_route_available());
+    if(route==a::ProductSearchRoute::refused){
+        error_=QStringLiteral("AutoMatch requires a compatible ordinary chain and stopped transport; incompatible historical projects are not automatically migrated.");
+        emit changed();return false;
+    }
+    return start_impl(total,tonal,dynamics,stereo,loudness,independentProductM16CeilingDbTp,
+        route==a::ProductSearchRoute::canonical);
 }
 bool AutoMatchViewModel::start(double total,double tonal,double dynamics,double stereo,
     double loudness,double ceiling)
