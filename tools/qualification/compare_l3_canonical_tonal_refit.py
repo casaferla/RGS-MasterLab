@@ -59,16 +59,22 @@ def compare(baseline, experiment, provenance):
     sa, sb = slot_rows(baseline), slot_rows(experiment)
     ga = dict(graph_rows(baseline, "seed graph", ("sha256",)))
     gb = dict(graph_rows(experiment, "seed graph", ("sha256",)))
+    audit = {row["prefix"]: row for row in b["tonal_refit_audit"]}
     paired, changed = [], 0
     for key in left.keys() & right.keys():
         x, y = left[key], right[key]
         different = ga[x["index"]] != gb[y["index"]]
+        fields = ("measured", "admissible", "balanced_target", "raw_target",
+                  "peak_linear", "peak_pass", "protected_pass", "stereo_pass", "domains")
         if not x["family"]["tonal"]:
-            fields = ("measured", "admissible", "balanced_target", "raw_target",
-                      "peak_linear", "peak_pass", "protected_pass", "stereo_pass", "domains")
             if different or any(x.get(k) != y.get(k) for k in fields):
                 return dict(status="incomparable-non-tonal-control", authorizes_product_apply=False)
+        elif not different:
+            if any(x.get(k) != y.get(k) for k in fields):
+                return dict(status="incomparable-unchanged-tonal-control", authorizes_product_apply=False)
         elif different and x["measured"] and y["measured"]:
+            if not audit.get(x["family"]["tonal"], {}).get("changed"):
+                raise ValueError("changed tonal graph without matching prefix refit evidence")
             u_slots, v_slots = sa.get(x["index"], {}), sb.get(y["index"], {})
             expected = set(range(a["slots"]))
             if (set(u_slots) != expected or set(v_slots) != expected or
