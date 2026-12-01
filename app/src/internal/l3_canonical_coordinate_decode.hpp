@@ -1,5 +1,6 @@
 #pragma once
 #include "l3_canonical_coordinate_inventory.hpp"
+#include "l3_canonical_coordinate_payload.hpp"
 namespace rgsml::app::l3_automatch::canonical {
 // All values are relative to the same immutable center. Keep every
 // other payload, ID and bypass bit. No ranking or owner authority.
@@ -38,7 +39,7 @@ namespace rgsml::app::l3_automatch::canonical {
         const auto& node=center.chain.instances()[i];
         auto payload=center.bindings[i].parameters;
         if(!fields[i].empty()){
-            auto proposed=m09_frozen::apply_native_physical_fields(payload,fields[i]);
+            auto proposed=apply_canonical_physical_fields(payload,fields[i]);
             if(!proposed)return {};
             payload=std::move(*proposed);
         }
