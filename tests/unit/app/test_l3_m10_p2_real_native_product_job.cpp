@@ -222,6 +222,24 @@ private slots:
         evidence=canonical_scheduler_fixture_evidence(*center,1.0);evidence.residuals[24].weighted_loss=2.0;
         QVERIFY(!canonical::idir_diagnostic_score(*center,evidence,fixed,*inventory,*inventory));
     }
+    void canonicalIdirAcceptsOnlyMeasuredStrictImprovement() {
+        const auto base=canonical_fixture();QVERIFY(base);
+        const auto center=canonical_gain_fixture_draft(*base,3.0);QVERIFY(center);
+        const auto inventory=canonical_gain_fixture_inventory(*base,*center);QVERIFY(inventory);
+        const auto evaluate=[](const canonical::CandidateDraft& draft) {
+            const double error=std::get<dsp::GainParameters>(draft.bindings[0].parameters).gain_db()-4.5;
+            return std::optional{canonical_scheduler_fixture_evidence(draft,error*error)};
+        };
+        const auto result=canonical::run_idir_experiment(*base,*center,*evaluate(*center),
+            canonical_loudness_cost(20.25),*inventory,canonical::IDIRPolicy{},evaluate);
+        QVERIFY(result&&result->ledger.reconciled());
+        QVERIFY(!result->authorizes_apply());
+        QCOMPARE(std::get<dsp::GainParameters>(result->incumbent.bindings[0].parameters).gain_db(),4.5);
+        QCOMPARE(result->ledger.accepted_count(),std::size_t{1});
+        QVERIFY(result->ledger.attempts.size()<=12U);
+        QCOMPARE(result->score.balanced_target,0.0);
+        QVERIFY(base->matches(base->chain,base->bindings));
+    }
     void experimentalDynamicsReservationKeepsLegalCap() {
         namespace m09=a::m09_frozen;namespace m10=a::m10_frozen;
         m09::NativeFamilySeedBank bank;
