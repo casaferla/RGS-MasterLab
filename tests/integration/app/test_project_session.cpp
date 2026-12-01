@@ -18,6 +18,7 @@
 #include "internal/l3_canonical_clean_product_review.hpp"
 #include "internal/l3_canonical_clean_product_action.hpp"
 #include "internal/l3_canonical_product_ui_projection.hpp"
+#include "internal/l3_canonical_product_ui_admission.hpp"
 #include "internal/l3_project_amount_preference.hpp"
 #include "internal/l3_canonical_actual_verification_job.hpp"
 #include "internal/l3_canonical_pcm_comparison.hpp"
@@ -921,6 +922,19 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         using Phase=can::CleanProductAction::Phase;
         const can::ProductUiProjection ui{action};
         if(qualifyOwner) {
+            QVERIFY(can::clean_ui_admitted(*operation.value()));
+            auto zeroAmountOperation=*operation.value();
+            zeroAmountOperation.policy.amount.global=0.0;
+            QVERIFY(!can::clean_ui_admitted(zeroAmountOperation));
+            auto noRequestedDomains=*operation.value();
+            noRequestedDomains.policy.requested.fill(false);
+            QVERIFY(!can::clean_ui_admitted(noRequestedDomains));
+            const auto admittedPolicy=can::clean_ui_search_policy(policy);
+            QVERIFY(can::valid_search_budget(admittedPolicy.budget));
+            QCOMPARE(admittedPolicy.budget.total_attempts,16U);
+            QCOMPARE(admittedPolicy.budget.seed_attempts,8U);
+            const auto admittedPermissions=can::clean_ui_permissions();
+            QVERIFY(!admittedPermissions.allow_payload_change[6]&&!admittedPermissions.allow_activation[6]);
             QVERIFY(action.phase()==Phase::idle&&!action.busy()&&!action.review());
             QVERIFY(ui.status_text()==QStringLiteral("READY")&&!ui.busy()&&!ui.can_adopt()&&
                 !ui.can_cancel()&&ui.achieved_match().isEmpty());
