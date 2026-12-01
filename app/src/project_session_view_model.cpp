@@ -754,13 +754,18 @@ bool ProjectSessionViewModel::setAutoMatchAmounts(const QVariantList& values)
     l3_automatch::ProjectAmounts next{};
     for(qsizetype i=0;i<5;++i){
         bool ok=false;
-        const auto n=values.at(i).toDouble(&ok);
+        const auto& value=values.at(i);
+        if(value.typeId()!=QMetaType::Int&&value.typeId()!=QMetaType::Double&&
+           value.typeId()!=QMetaType::UInt&&value.typeId()!=QMetaType::LongLong&&
+           value.typeId()!=QMetaType::ULongLong)return false;
+        const auto n=value.toDouble(&ok);
         if(!ok||!std::isfinite(n)||n<0||n>100||std::floor(n)!=n)return false;
         next[static_cast<std::size_t>(i)]=static_cast<int>(n);
     }
     if(autoMatchAmounts_&&*autoMatchAmounts_==next)return true;
     autoMatchAmounts_=next;
-    return true; // QML already owns the committed edit; restore signal is for Project Open.
+    emit autoMatchAmountsChanged();
+    return true;
 }
 
 void ProjectSessionViewModel::invalidate_private_canonical_history() noexcept
@@ -1770,6 +1775,7 @@ void ProjectSessionViewModel::openProject(const QUrl& selectedFile)
     autoMatchAmounts_=std::move(*amountChoice.value());
     ++m12ProductOwnershipEpoch_;
     emit autoMatchAmountsChanged();
+    emit autoMatchAmountsRestored();
     clear_error();
 }
 
