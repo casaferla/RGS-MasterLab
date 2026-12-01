@@ -39,6 +39,7 @@
 #include "internal/l3_canonical_clean_project_draft.hpp"
 #include "internal/l3_canonical_clean_project_rollback.hpp"
 #include "internal/l3_canonical_clean_project_redo.hpp"
+#include "internal/l3_canonical_clean_apply_transaction.hpp"
 #include "internal/l3_canonical_typed_replay.hpp"
 #include "internal/l3_canonical_diagnostic_total.hpp"
 #include "internal/l3_canonical_native_search_experiment.hpp"
@@ -2029,6 +2030,31 @@ private slots:
         QVERIFY(cleanDraft->proposed().optional_entries().size()==1U);
         QVERIFY(cleanDraft->proposed().optional_entries()[0].bytes==extras[0].bytes);
         QVERIFY(cleanDraft->proposed().document().referenceMatch==cleanDoc.referenceMatch);
+        const auto transaction=canonical::CleanApplyTransaction::prepare(*staged,*cleanBefore.value(),
+            *typed,*linked.value(),{},linkedId,owners,*fixed,generation,amount,requested,0.0,allow);
+        QVERIFY(transaction&&!transaction->authorizes_apply());
+        QVERIFY(transaction->still_current(*cleanBefore.value(),*typed,*linked.value(),{},owners,
+            *fixed,generation,amount,requested,0.0,allow));
+        QVERIFY(!transaction->still_current(*cleanBefore.value(),*typed,*linked.value(),{},owners,
+            *fixed,generation,changedAmount,requested,0.0,allow));
+        QVERIFY(!transaction->still_current(*cleanBefore.value(),*typed,*linked.value(),{},owners,
+            *fixed,generation,amount,requested,0.0,canonical::SeedPermissions{}));
+        QVERIFY(!transaction->still_current(*cleanBefore.value(),*typed,*linked.value(),{},staleRenderOwner,
+            *fixed,generation,amount,requested,0.0,allow));
+        QVERIFY(transaction->staged_after_matches(transaction->project().proposed(),
+            transaction->typed().staged_ordinary(),staged->legacy().proposed,{}));
+        QVERIFY(!transaction->staged_after_matches(transaction->project().proposed(),
+            *typed,staged->legacy().proposed,{}));
+        QVERIFY(!transaction->still_current(transaction->project().proposed(),*typed,*linked.value(),{},
+            owners,*fixed,generation,amount,requested,0.0,allow));
+        QVERIFY(!canonical::CleanApplyTransaction::prepare(*legacyStaged,*cleanBefore.value(),
+            *typed,legacyGraph->linked,legacyGraph->bindings,linkedId,owners,*fixed,generation,amount,requested,0.0,allow));
+        auto foreignLinked=cleanDoc;
+        auto foreignCarrier=cleanCarriers->linked_before;
+        foreignCarrier.stage="REPAIR";
+        foreignCarrier.chainId=uuid("be000000-0000-4000-8000-000000000717");
+        foreignLinked.chains.push_back(foreignCarrier);
+        QVERIFY(!canonical::locate_project_graphs(foreignLinked,typed->chain_id(),linkedId));
         // Whole project readback detects unrelated modifications, not
         // just the ordinary DSP revision or matching parameter values.
         auto altered=cleanDraft->proposed().document();
