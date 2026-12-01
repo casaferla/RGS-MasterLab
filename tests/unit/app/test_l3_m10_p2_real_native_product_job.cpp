@@ -793,6 +793,21 @@ private slots:
         QVERIFY(!canonical::canonical_diagnostic_total(*base,selected,refined->incumbent,refined->evidence,*fixed,falseAnchor));
         qInfo("Canonical fresh numerical replay: P2=%d configured=%zu required=%zu",includeP2?1:0,
             fresh->conformance().bindings.configured_components,fresh->conformance().bindings.required_components);
+        const auto linked=dsp::ProcessingChain::restore(*base->registry,
+            {dsp::ProcessingStage::MASTER,dsp::ChainSegment::REF_LINKED},1U,{});
+        QVERIFY(linked);
+        canonical::SeedPermissions allow;allow.allow_payload_change[0]=true;
+        const auto staged=canonical::ApplyPreview::stage(*base,refined->incumbent,refined->evidence,*fresh,owners,
+            *fixed,generation,amount,requested,0.0,*linked.value(),{},allow,false);
+        QVERIFY(staged&&!staged->authorizes_apply());
+        QVERIFY(staged->still_current(owners,*fixed,generation,amount,requested,0.0,*linked.value(),{}));
+        QVERIFY(staged->ordinary().candidate_identity==refined->incumbent.candidate_identity);
+        QVERIFY(staged->legacy().proposed.instances().empty()&&staged->changes().size()==1U);
+        auto changedAmount=amount;++changedAmount.independent_amount_revision;
+        QVERIFY(!staged->still_current(owners,*fixed,generation,changedAmount,requested,0.0,*linked.value(),{}));
+        QVERIFY(!staged->still_current(owners,*fixed,generation,amount,requested,-1.0,*linked.value(),{}));
+        QVERIFY(!canonical::ApplyPreview::stage(*base,refined->incumbent,refined->evidence,*fresh,owners,
+            *fixed,generation,amount,requested,0.0,*linked.value(),{},canonical::SeedPermissions{},false));
         QVERIFY(base->matches(base->chain,base->bindings));
         for(std::size_t i=0;i<base->bindings.size();++i)
             QVERIFY(refined->incumbent.bindings[i].instance_id==base->bindings[i].instance_id);
