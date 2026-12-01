@@ -53,12 +53,12 @@ check_actual_p2_m16_linear_peak(
         check_actual_p2_m16_linear_peak(*prediction.independent_full_m16_linear_peak,ceiling).passes();
 }
 [[nodiscard]] inline P2ActualM16SafetyResult
-check_m10_p2_native_actual_m16(
-    const M10P2FullNativeEvidence& native,
+check_full_observed_m16(
+    const audio::AudioBufferView& pcm,const analysis::BasicLevelAnalysisResult& levels,
+    const analysis::TonalStereoAnalysisResult& tonal,
+    const analysis::TruePeakMeasurement& peak,
     double independent_current_m11_ceiling_db_tp) noexcept
 {
-    const auto& observed=native.native.actual;
-    const auto& pcm=observed.rendered.view();
     const auto rate=pcm.format().sample_rate().value();
     const auto channels=pcm.format().channel_count();
     const auto frames=pcm.frame_count().value();
@@ -66,21 +66,30 @@ check_m10_p2_native_actual_m16(
        pcm.absolute_start_frame().value()!=0||
        pcm.timebase().frame_domain_id()!=
            audio::FrameDomainId::SOURCE_PROCESSING_RATE||
-       native.m16_actual_p2_output.sample_rate_hz()!=rate||
-       native.m16_actual_p2_output.channel_count()!=channels||
-       native.m16_actual_p2_output.qualification_status()==
+       peak.sample_rate_hz()!=rate||
+       peak.channel_count()!=channels||
+       peak.qualification_status()==
            analysis::TruePeakQualificationStatus::UNSUPPORTED||
-       observed.levels.sample_rate_hz!=rate||
-       observed.levels.channel_count!=channels||
-       observed.levels.scope_begin_frame!=0||
-       observed.levels.scope_frame_count!=frames||
-       observed.tonal.sample_rate_hz!=rate||
-       observed.tonal.channel_count!=channels||
-       observed.tonal.scope_begin_frame!=0||
-       observed.tonal.scope_frame_count!=frames)
+       levels.sample_rate_hz!=rate||
+       levels.channel_count!=channels||
+       levels.scope_begin_frame!=0||
+       levels.scope_frame_count!=frames||
+       tonal.sample_rate_hz!=rate||
+       tonal.channel_count!=channels||
+       tonal.scope_begin_frame!=0||
+       tonal.scope_frame_count!=frames)
         return {P2ActualM16SafetyReason::unbound_or_invalid_source};
     return check_actual_p2_m16_linear_peak(
-        native.m16_actual_p2_output.global_linear_peak(),
+        peak.global_linear_peak(),
         independent_current_m11_ceiling_db_tp);
+}
+[[nodiscard]] inline P2ActualM16SafetyResult
+check_m10_p2_native_actual_m16(
+    const M10P2FullNativeEvidence& native,
+    double independent_current_m11_ceiling_db_tp) noexcept
+{
+    const auto& observed=native.native.actual;
+    return check_full_observed_m16(observed.rendered.view(),observed.levels,
+        observed.tonal,native.m16_actual_p2_output,independent_current_m11_ceiling_db_tp);
 }
 } // namespace rgsml::app::l3_automatch::m10_frozen
