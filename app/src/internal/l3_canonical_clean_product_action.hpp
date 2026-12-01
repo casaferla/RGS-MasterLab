@@ -112,7 +112,10 @@ public:
                 auto done=search_.get();
                 if(cancel_->load(std::memory_order_acquire)){phase_=stale_cancel_?Phase::stale:Phase::cancelled;return;}
                 if(!session_||!current(*session_)){phase_=Phase::stale;return;}
-                if(done.phase!=QtDiagnosticPhase::completed){(void)fail(Phase::failed,"L3_CANONICAL_SEARCH_UNAVAILABLE");return;}
+                if(done.phase!=QtDiagnosticPhase::completed){
+                    terminal_diagnostic_.emplace(std::move(done));
+                    (void)fail(Phase::failed,"L3_CANONICAL_SEARCH_UNAVAILABLE");return;
+                }
                 if(done.fixed_already_satisfies){terminal_diagnostic_.emplace(std::move(done));phase_=Phase::no_correction;return;}
                 if(!done.search||!done.search->experiment.diagnostic_candidate_ready()){
                     terminal_diagnostic_.emplace(std::move(done));phase_=Phase::no_candidate;return;
