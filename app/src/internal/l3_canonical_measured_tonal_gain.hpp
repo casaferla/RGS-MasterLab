@@ -22,6 +22,10 @@ namespace detail {
     if(!changes||changes->size()!=1U||changes->front().slot!=Slot::peq||
        !parent.chain.instances()[1].active())return {};
     if(!m10_frozen::check_actual_p2_m16_linear_peak(measured_peak,ceiling_db_tp).passes())return {};
+    // Scalar headroom is a useful proposal only before an otherwise
+    // linear graph; an active nonlinear processor may change its envelope.
+    const auto nodes=parent.chain.instances();
+    if(nodes.size()!=6U||nodes[2].active()||nodes[3].active()||nodes[4].active())return {};
     const auto& prior=std::get<dsp::GainParameters>(parent.bindings[0].parameters);
     const double current=parent.chain.instances()[0].active()?prior.gain_db():0.0;
     const double room=ceiling_db_tp-20.0*std::log10(measured_peak)-0.1;
