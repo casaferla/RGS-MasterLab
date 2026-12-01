@@ -261,7 +261,7 @@ QString AutoMatchViewModel::current_match_text()const {
     return {};
 }
 QString AutoMatchViewModel::error_text()const {
-    if(!owner())return {};
+    if(!owner()||retirePreviousProject_)return {};
     if(!error_.isEmpty())return error_;
     return QString::fromStdString(canonical_selected()?canonicalAction_->error():action_.error());
 }
@@ -472,7 +472,7 @@ bool AutoMatchViewModel::copyVerificationDiagnostics()const {
     return true;
 }
 QString AutoMatchViewModel::elapsed_time_text()const {
-    if(!owner()||!search_clock_.isValid())return {};
+    if(!owner()||retirePreviousProject_||!search_clock_.isValid())return {};
     const auto elapsed=search_clock_running_
         ? search_clock_.elapsed() : finished_search_ms_;
     if(elapsed<0)return {};
@@ -495,6 +495,7 @@ QString AutoMatchViewModel::verification_note()const {
 }
 QString AutoMatchViewModel::status_text()const {
     if(!owner())return QStringLiteral("UNAVAILABLE");
+    if(retirePreviousProject_)return QStringLiteral("PROJECT CHANGED / RESETTING");
     if(transfer_busy())return QStringLiteral("RENDERING TRANSFER");
     if(transfer_ready())return QStringLiteral("TRANSFER READY");
     if(product_.upstream.project.private_m12_match_state()==ProjectSessionViewModel::M12CurrentMatchState::manual_transfer)
