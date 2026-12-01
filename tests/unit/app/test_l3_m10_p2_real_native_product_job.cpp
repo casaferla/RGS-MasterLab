@@ -40,6 +40,10 @@
 #include "internal/l3_canonical_clean_project_rollback.hpp"
 #include "internal/l3_canonical_clean_project_redo.hpp"
 #include "internal/l3_canonical_clean_apply_transaction.hpp"
+#include "l3_canonical_project_archive_fixture.hpp"
+#ifdef _WIN32
+#include <QTemporaryDir>
+#endif
 #include "internal/l3_canonical_typed_replay.hpp"
 #include "internal/l3_canonical_diagnostic_total.hpp"
 #include "internal/l3_canonical_native_search_experiment.hpp"
@@ -2168,6 +2172,31 @@ private slots:
         QVERIFY(legacyRedo->graphs.linked.instances().empty());
         QCOMPARE(legacyRedo->graphs.linked.revision(),undo->graphs.linked.revision()+1U);
         QVERIFY(!canonical::prepare_typed_redo(*typedStage,undo->ordinary,legacyStaged->legacy().proposed,{}));
+#ifdef _WIN32
+        // Actual .rgsmaster package serialization and independent reopen.
+        // These are isolated files, not a live ProjectSession publication.
+        QTemporaryDir canonicalArchiveDir;
+        QVERIFY(canonicalArchiveDir.isValid());
+        const auto appliedPath=canonicalArchiveDir.filePath("applied.rgsmaster");
+        const auto undoPath=canonicalArchiveDir.filePath("undo.rgsmaster");
+        const auto redoPath=canonicalArchiveDir.filePath("redo.rgsmaster");
+        const auto explicitPath=canonicalArchiveDir.filePath("explicit-empty.rgsmaster");
+        QVERIFY(canonical_test::save(appliedPath,cleanDraft->proposed()));
+        QVERIFY(canonical_test::save(undoPath,cleanUndo->proposed));
+        QVERIFY(canonical_test::save(redoPath,redo->proposed));
+        QVERIFY(canonical_test::save(explicitPath,explicitRedo->proposed));
+        const auto reopenedApply=canonical_test::reopen(appliedPath);
+        const auto reopenedUndo=canonical_test::reopen(undoPath);
+        const auto reopenedRedo=canonical_test::reopen(redoPath);
+        const auto reopenedExplicit=canonical_test::reopen(explicitPath);
+        QVERIFY(reopenedApply&&cleanDraft->after_matches(*reopenedApply.value()));
+        QVERIFY(reopenedUndo&&a::m12_frozen::m12_exact_project_snapshot_equal(
+            *reopenedUndo.value(),cleanUndo->proposed));
+        QVERIFY(reopenedRedo&&a::m12_frozen::m12_exact_project_snapshot_equal(
+            *reopenedRedo.value(),redo->proposed));
+        QVERIFY(reopenedExplicit&&a::m12_frozen::m12_exact_project_snapshot_equal(
+            *reopenedExplicit.value(),explicitRedo->proposed));
+#endif
         const auto emptyUndo=canonical::prepare_typed_rollback(*emptyTyped,emptyTyped->staged_ordinary(),
             staged->legacy().proposed,{});
         QVERIFY(emptyUndo);
