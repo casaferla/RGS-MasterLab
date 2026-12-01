@@ -19,6 +19,7 @@
 #include "internal/l3_native_automatch_worker.hpp"
 #include "internal/l3_native_residual_reconcile.hpp"
 #include "internal/l3_native_residual_priority.hpp"
+#include "internal/l3_native_component_frequency.hpp"
 #include "internal/m18_product_project_save_binding.hpp"
 #include "internal/m18_product_controller_binding.hpp"
 #include "internal/m18_product_upstream_binding.hpp"
@@ -1027,6 +1028,23 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                         const auto binding=a::m07_frozen::kBindings[item.binding_index].binding_id;
                         qInfo("Quality residual rank %zu binding=%s contribution=%.12g",
                             rank+1,std::string(binding).c_str(),item.domain_loss_contribution);
+                    }
+                    const auto fixedLoss=a::m10_frozen::diagnostic_native_target_loss(*r.fixed,r.fixed->measured_fixed,
+                        policy.amount,r.search.fixed_gate.targets.corrective);
+                    const auto cells=a::native_component_residuals(*r.fixed,winner.native_prediction->native_population,
+                        policy.amount,r.search.fixed_gate.targets.corrective,*residual);
+                    QVERIFY(cells);
+                    const auto attribution=a::balanced_residual_attribution(*residual,fixedLoss,loss);
+                    const auto rankedCells=a::rank_native_component_residuals(*cells,*residual,fixedLoss,loss);
+                    QVERIFY(attribution&&rankedCells);
+                    qInfo("Quality balanced residual total=%.12g",attribution->balanced_target);
+                    for(std::size_t cellRank=0;cellRank<std::min<std::size_t>(16,rankedCells->size());++cellRank) {
+                        const auto& cell=(*rankedCells)[cellRank];
+                        const auto name=a::m07_frozen::kBindings[cell.binding_index].binding_id;
+                        const auto hz=a::locate_native_residual_frequency(*r.fixed,cell);
+                        qInfo("Quality component rank=%zu binding=%s selector=%s target_minus_current=%.12g contribution=%.12g frequency_hz=%.12g",
+                            cellRank+1,std::string(name).c_str(),cell.selector.c_str(),cell.target_minus_current,
+                            cell.contribution,hz?hz->center_hz:-1.0);
                     }
                     for(std::size_t i=0;i<residual->size();++i){
                         const auto& f=(*fixedResiduals)[i];const auto& c=(*residual)[i];
