@@ -197,7 +197,9 @@ native_family_coverage(const m11_frozen::NativeFixedPopulation& fixed,
             }
             if(name.ends_with(".l01"))
                 c.covered[k]=native_loudness_l01_proxy_capability(bank,family.loudness,delta);
-            if((name.ends_with(".d07")||name.ends_with(".d08"))&&family.micro!=MicroMode::none) {
+            if(family.micro!=MicroMode::none&&
+               ((!bank.crest_probe&&(name.ends_with(".d07")||name.ends_with(".d08")))||
+                (bank.crest_probe&&(name.ends_with(".d04")||name.ends_with(".d06"))))) {
                 const auto& micro=bank.micro[static_cast<std::size_t>(family.micro)-1U];
                 if(micro)c.covered[k]=matches(micro->attack_amount_db()-micro->sustain_amount_db());
             }
@@ -207,7 +209,7 @@ native_family_coverage(const m11_frozen::NativeFixedPopulation& fixed,
                 const auto& macro=bank.macro[static_cast<std::size_t>(family.macro)-1U];
                 // D01 lower-tail movement is opposite to upper-tail compression.
                 const double direction=name.ends_with(".d01")&&k==0U?1.0:-1.0;
-                if(macro&&macro->payload.ratio()>1.0)c.covered[k]=matches(direction);
+                if(macro&&macro->payload.ratio()>1.0)c.covered[k]=c.covered[k]||matches(direction);
             }
             if(name.ends_with(".d10")&&family.spectral_dynamic_eq_prefix) {
                 const auto& prefix=bank.spectral[family.spectral_dynamic_eq_prefix-1U];
