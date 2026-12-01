@@ -7,6 +7,38 @@
 namespace rgsml::app::l3_automatch::canonical {
 // Private view-model adapter. It grants no dispatch or publication authority.
 // The owner action remains the sole source of review and current evidence.
+// Keep clipboard reports and failure summaries on one measured ledger.
+[[nodiscard]] inline QString search_ledger_text(const QtDiagnosticResult& diagnostic) {
+    QString text=QStringLiteral("Measured phases: originals %1 s / fixed %2 s / search %3 s")
+        .arg(static_cast<double>(diagnostic.originals_ms)/1000.0,0,'f',1)
+        .arg(static_cast<double>(diagnostic.fixed_ms)/1000.0,0,'f',1)
+        .arg(static_cast<double>(diagnostic.search_ms)/1000.0,0,'f',1);
+    if(!diagnostic.search)return text;
+    const auto& run=diagnostic.search->experiment;
+    std::size_t measured=0U,admissible=0U,seedCount=0U,complementCount=0U,refinementCount=0U;
+    for(const auto& trial:run.search.screen.trials){
+        ++seedCount;measured+=trial.measured?1U:0U;admissible+=trial.admissible?1U:0U;
+    }
+    if(run.search.complements)for(const auto& item:run.search.complements->attempts){
+        ++complementCount;measured+=item.trial.measured?1U:0U;admissible+=item.trial.admissible?1U:0U;
+    }
+    if(run.search.refinement)for(const auto& item:run.search.refinement->ledger.attempts){
+        ++refinementCount;measured+=item.measured?1U:0U;admissible+=item.admissible?1U:0U;
+    }
+    const auto q=[](std::size_t n){return static_cast<qulonglong>(n);};
+    text+=QStringLiteral("\nTrials: %1 total calls incl. fresh; ledger: %2 seed / %3 complement / %4 IDIR")
+        .arg(q(run.total_attempts())).arg(q(seedCount)).arg(q(complementCount)).arg(q(refinementCount));
+    text+=QStringLiteral("\nLedger outcomes: %1 measured, %2 admissible; fresh replay calls: %3")
+        .arg(q(measured)).arg(q(admissible)).arg(q(run.fresh_attempts));
+    text+=QStringLiteral("\nParallel seed companions: %1; serial fallbacks: %2")
+        .arg(q(run.search.companion_seed_completions)).arg(q(run.search.serial_seed_fallbacks));
+    if(run.search.refinement){
+        const auto& ledger=run.search.refinement->ledger;
+        text+=QStringLiteral("\nIDIR: %1 passes, %2 accepted changes, stop code %3")
+            .arg(ledger.passes).arg(q(ledger.accepted_count())).arg(static_cast<int>(ledger.stop));
+    }
+    return text;
+}
 class ProductUiProjection final {
 public:
     using Phase=CleanProductAction::Phase;
@@ -77,10 +109,9 @@ public:
             action_.phase()!=Phase::verification_incomplete)return {};
         auto text=QString::fromStdString(action_.error());
         const auto* diagnostic=action_.diagnostic_for_qualification();
-        if(diagnostic&&diagnostic->search) {
+        if(diagnostic) {
             if(!text.isEmpty())text+=QLatin1Char('\n');
-            text+=QStringLiteral("Canonical candidate attempts: %1")
-                .arg(static_cast<qulonglong>(diagnostic->search->experiment.total_attempts()));
+            text+=search_ledger_text(*diagnostic);
         }
         return text;
     }
