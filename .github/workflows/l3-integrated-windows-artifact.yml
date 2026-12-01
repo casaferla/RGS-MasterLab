@@ -413,9 +413,11 @@ jobs:
               throw "MUSIC_REPLAY_A_B_FAILED=$mode exit=$code"
             }
           }
+          # Report paths must exist independently of the comparison flag:
+          # dynamics-order runs the parallel arm alone.
+          $serial=Join-Path $env:RUNNER_TEMP 'replay-serial.txt'
+          $parallel=Join-Path $env:RUNNER_TEMP 'replay-parallel.txt'
           if ($env:RGSML_MUSIC_LEGACY_COMPARE -eq 'true') {
-            $serial=Join-Path $env:RUNNER_TEMP 'replay-serial.txt'
-            $parallel=Join-Path $env:RUNNER_TEMP 'replay-parallel.txt'
             $comparison=Join-Path $env:RUNNER_TEMP 'replay-comparison.txt'
             & ./tools/qualification/compare_l3_am_parallel_replays.ps1 -SerialReport $serial -ParallelReport $parallel |
               Tee-Object -FilePath $comparison
