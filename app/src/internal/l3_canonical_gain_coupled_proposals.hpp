@@ -1,5 +1,6 @@
 #pragma once
 #include "l3_canonical_pair_decode.hpp"
+#include "l3_canonical_coordinate_priority.hpp"
 
 namespace rgsml::app::l3_automatch::canonical {
 // A small same-center factorial probe: both signs of one ordinary
@@ -43,6 +44,34 @@ namespace rgsml::app::l3_automatch::canonical {
            std::find(seen.begin(),seen.end(),draft->candidate_identity)!=seen.end()||
            std::any_of(out.begin(),out.end(),[&](const auto& d){return d.candidate_identity==draft->candidate_identity;}))continue;
         out.push_back(std::move(*draft));
+    }
+    return out;
+}
+// A novel joint graph does not require a novel ordinary one-coordinate
+// graph. Traverse the legal coordinates in deterministic cursor order.
+struct GainCoupledWork final {
+    std::vector<CandidateDraft> drafts;
+    std::size_t next_position{};
+    std::size_t proposed_blocks{};
+};
+[[nodiscard]] inline std::optional<GainCoupledWork> next_gain_coupled_block(
+    const Baseline& baseline,const CandidateDraft& center,const CoordinateInventory& inventory,
+    Slot block,double step,std::size_t start_position,std::size_t remaining,
+    const std::vector<m10_frozen::ExactCacheBytes>& seen) {
+    if(block==Slot::input_gain||block==Slot::p2)return {};
+    const auto ordered=ordered_slot_coordinates(inventory,block);
+    GainCoupledWork out;out.next_position=start_position;
+    if(ordered.empty())return out;
+    for(std::size_t n=0;n<ordered.size();++n) {
+        const auto position=(start_position%ordered.size()+n)%ordered.size();
+        auto joint=gain_coupled_proposals(baseline,center,inventory,ordered[position],step,seen);
+        if(!joint)return {};
+        if(joint->empty())continue;
+        ++out.proposed_blocks;
+        if(joint->size()>remaining)continue;
+        out.drafts=std::move(*joint);
+        out.next_position=(position+1U)%ordered.size();
+        break;
     }
     return out;
 }
