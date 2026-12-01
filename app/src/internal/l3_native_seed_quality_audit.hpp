@@ -8,6 +8,7 @@ struct NativeSeedQualityAudit final {
     std::array<m09_frozen::NativeMacroAudit,2> macro{};
     m09_frozen::MicroReason micro_reason{m09_frozen::MicroReason::missing_exact_fixed_or_event_evidence};
     bool micro_observed{};
+    std::optional<m09_frozen::NativeCrestProbe> crest_probe{};
     bool exact_event_context{},exact_fixed_stereo_insertion{},manual_p2{},p2_factory{};
     std::array<std::size_t,3> post_side_modes{};
     bool standalone_preterminal_required{},standalone_preterminal_observed{};
@@ -26,7 +27,7 @@ struct NativeSeedQualityAudit final {
         bank.gain?std::size_t{1}:std::size_t{0},
         bank.owned_p2&&m09_frozen::valid_native_owned_p2_seed(*bank.owned_p2)?std::size_t{1}:std::size_t{0}};
     out.macro=bank.macro_audit;out.micro_reason=bank.micro_reason;
-    out.micro_observed=bank.micro_observed;
+    out.micro_observed=bank.micro_observed;out.crest_probe=bank.crest_probe;
     out.exact_event_context=event_context;out.exact_fixed_stereo_insertion=exact_insertion;
     out.manual_p2=manual_p2;out.p2_factory=p2_factory;
     out.standalone_preterminal_required=bank.standalone_preterminal_observation_required;
