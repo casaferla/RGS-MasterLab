@@ -1,0 +1,57 @@
+"""Explicit Music Replay profile routing, without implicit fallback for typos."""
+import argparse
+import re
+
+PROFILES = {
+    "quality": (True, False, False, False),
+    "legacy-parity": (False, True, True, False),
+    "dynamics-order": (False, False, True, True),
+    "transition": (True, True, True, True),
+}
+
+
+def resolve(event, dispatch_profile="", head_message=""):
+    if event == "workflow_dispatch":
+        if dispatch_profile not in PROFILES:
+            raise ValueError("unknown dispatch music profile")
+        return dispatch_profile
+    if event != "push":
+        raise ValueError("unsupported event for music replay")
+    # Explicit, case-sensitive marker on the head commit only. A
+    # merge-body discussion or earlier commit cannot silently select it.
+    first_line = head_message.splitlines()[0] if head_message.splitlines() else ""
+    tokens = re.findall(r"\[music=([^\]]*)\]", first_line)
+    if not tokens:
+        if "[music=" in first_line:
+            raise ValueError("unterminated music profile marker")
+        return "quality"
+    if len(tokens) != 1 or tokens[0] not in PROFILES:
+        raise ValueError("unknown or conflicting music profile marker")
+    return tokens[0]
+
+
+def outputs(profile):
+    quality, serial, parallel, dynamics = PROFILES[profile]
+    return {
+        "profile": profile,
+        "quality": str(quality).lower(),
+        "legacy_serial": str(serial).lower(),
+        "legacy_parallel": str(parallel).lower(),
+        "dynamics_order": str(dynamics).lower(),
+        "legacy_compare": str(serial and parallel).lower(),
+        "transition_compare": str(quality and parallel).lower(),
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--event", required=True)
+    parser.add_argument("--dispatch-profile", default="")
+    parser.add_argument("--head-message", default="")
+    args = parser.parse_args()
+    for k, v in outputs(resolve(args.event, args.dispatch_profile, args.head_message)).items():
+        print(f"{k}={v}")
+
+
+if __name__ == "__main__":
+    main()
