@@ -1127,6 +1127,9 @@ private slots:
         QCOMPARE(anchorCalls,std::size_t{1});
         QCOMPARE(integrated->search.screen.trials.size(),std::size_t{2});
         QCOMPARE(integrated->fresh_attempts,std::size_t{1});
+        QVERIFY(integrated->choice==canonical::SearchFinalChoice::refined);
+        QVERIFY(integrated->selected_candidate->candidate_identity==refined->incumbent.candidate_identity);
+        QVERIFY(integrated->selected_evidence->candidate_identity==integrated->fresh->evidence().candidate_identity);
         QVERIFY(integrated->total_attempts()<=5U);
         QCOMPARE(integrated->search.qualification_attempts,
             integrated->search.screen.trials.size()+integrated->search.refinement->ledger.attempts.size());
