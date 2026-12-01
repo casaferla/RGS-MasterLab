@@ -15,7 +15,7 @@
 #include "l3_canonical_music_report.hpp"
 #include "internal/l3_canonical_clean_session_checkpoint.hpp"
 #include "internal/l3_canonical_clean_apply_request.hpp"
-#include "internal/l3_canonical_actual_product_numerical.hpp"
+#include "internal/l3_canonical_actual_verification_job.hpp"
 #include "internal/l3_canonical_pcm_comparison.hpp"
 #include "internal/offline_process_memory.hpp"
 #include "internal/l3_native_quality_names.hpp"
@@ -972,21 +972,23 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                 QVERIFY(readback->matches(*afterApply.value(),*session.masteringChainState,actual,*actualId,actualEpoch->epoch));
                 QVERIFY(!readback->matches(*afterApply.value(),*session.masteringChainState,processed,*actualId,actualEpoch->epoch));
                 QVERIFY(!readback->matches(*afterApply.value(),*session.masteringChainState,actual,*actualId,0U));
-                // Independently obtain original Prepared and Reference observations;
-                // the worker consumes the actually published immutable PCM, not a render.
-                const auto originals=a::measure_product_qt_original_pair_native_worker(captured->current,
-                    captured->common_spec.prepared,captured->common_spec.reference,captured->common_spec.common,
-                    policy.definitions.exact_density_floor,policy.file_based_lra_policy_attested,
-                    policy.file_based_lra_policy_attested);
-                QVERIFY(originals);
+                // The worker owns the historical capture, definitions,
+                // immutable published PCM and copied analysis spans.
                 const auto& accepted=*diagnostic.search->experiment.selected_evidence;
+                auto ownedSearch=std::make_shared<const a::NativeQtProductSession>(*operation.value());
+                const auto verification=can::ActualProductVerificationJob::create(*readback,ownedSearch,
+                    diagnostic.apply_fixed,accepted);
+                QVERIFY(verification&&!verification->authorizes_verified());
                 std::atomic<bool> stopActual{true};
-                QVERIFY(!can::measure_actual_product(*readback,accepted,owners,*originals.value(),
-                    *diagnostic.apply_fixed,captured->common_spec.prepared,policy.exact_generation,
-                    policy.amount,policy.requested,policy.independent_ceiling_db_tp,policy.file_based_lra_policy_attested,&stopActual));
-                const auto evidence=can::measure_actual_product(*readback,accepted,owners,*originals.value(),
-                    *diagnostic.apply_fixed,captured->common_spec.prepared,policy.exact_generation,
-                    policy.amount,policy.requested,policy.independent_ceiling_db_tp,policy.file_based_lra_policy_attested);
+                QVERIFY(!verification->execute(&stopActual));
+                auto wrongEvidence=accepted;
+                wrongEvidence.ticket.clear();
+                QVERIFY(!can::ActualProductVerificationJob::create(*readback,ownedSearch,
+                    diagnostic.apply_fixed,wrongEvidence));
+                auto verificationWorker=std::async(std::launch::async,[job=*verification]{
+                    return job.execute();
+                });
+                const auto evidence=verificationWorker.get();
                 QVERIFY(evidence&&evidence->passes()&&!evidence->authorizes_verified());
                 QVERIFY(evidence->pcm_sha256==measuredDigest&&evidence->ticket!=accepted.ticket);
                 QVERIFY(session.project.private_canonical_actual_readback_current(*readback));
