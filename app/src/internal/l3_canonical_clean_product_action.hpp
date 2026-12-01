@@ -89,6 +89,10 @@ public:
     [[nodiscard]] const ActualProductNumericalEvidence* numerical_evidence()const {
         return phase_==Phase::numerical_pass&&evidence_&&evidence_current()?&*evidence_:nullptr;
     }
+    // Inspect the actual verification witness without recapturing a search epoch.
+    [[nodiscard]] const ActualProductReadback* actual_readback_for_qualification()const {
+        return numerical_evidence()?&*readback_:nullptr;
+    }
     // Only the independently measured actual publication may feed Achieved.
     [[nodiscard]] const m08_frozen::AmountConfig* measured_amount()const {
         return numerical_evidence()&&session_?&session_->policy.amount:nullptr;
