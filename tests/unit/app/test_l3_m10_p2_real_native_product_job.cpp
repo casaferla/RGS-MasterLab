@@ -30,6 +30,7 @@
 #include "internal/l3_canonical_apply_preview.hpp"
 #include "internal/l3_canonical_typed_rollback.hpp"
 #include "internal/l3_canonical_project_transition_carriers.hpp"
+#include "internal/l3_canonical_clean_project_draft.hpp"
 #include "internal/l3_canonical_typed_replay.hpp"
 #include "internal/l3_canonical_diagnostic_total.hpp"
 #include "internal/l3_native_component_frequency.hpp"
@@ -1055,6 +1056,34 @@ private slots:
         QVERIFY(emptyGraphs);
         const auto emptyTyped=canonical::TypedTransition::prepare(*emptyGraphs,*typed,*linked.value(),{});
         QVERIFY(emptyTyped);
+        // A clean first-match project draft uses the existing real
+        // pipeline owner, not a new DSP or an assumed M12 receipt.
+        const auto cleanCarriers=canonical::encode_transition_carriers(*emptyTyped,linkedId);
+        QVERIFY(cleanCarriers);
+        project::ProjectDocument cleanDoc;
+        cleanDoc.projectId=uuid("be000000-0000-4000-8000-000000000709");
+        cleanDoc.displayName="Canonical qualification fixture";
+        cleanDoc.sourceResourceId=uuid("be000000-0000-4000-8000-000000000710");
+        const auto refResource=uuid("be000000-0000-4000-8000-000000000711");
+        const auto refId=uuid("be000000-0000-4000-8000-000000000712");
+        cleanDoc.resources.push_back({cleanDoc.sourceResourceId,"AUDIO",{{"fixture","source.wav","source"}},std::nullopt});
+        cleanDoc.resources.push_back({refResource,"AUDIO",{{"fixture","reference.wav","reference"}},std::nullopt});
+        cleanDoc.references.activeReferenceId=refId;
+        cleanDoc.references.items.push_back({refId,"GOLD",refResource});
+        cleanDoc.pipeline.masteringChainId=typed->chain_id();
+        cleanDoc.chains.push_back(cleanCarriers->ordinary_before);
+        const std::vector<project::OptionalEntry> extras{{"artifacts/fixture.bin","application/octet-stream",{std::byte{1}}}};
+        const auto cleanBefore=project::ProjectSnapshot::create(cleanDoc,extras);
+        QVERIFY(cleanBefore);
+        const auto cleanDraft=canonical::CleanProjectDraft::prepare(*cleanBefore.value(),*emptyTyped,linkedId);
+        QVERIFY(cleanDraft&&!cleanDraft->authorizes_project_commit());
+        QVERIFY(cleanDraft->before_matches(*cleanBefore.value()));
+        QVERIFY(cleanDraft->proposed().document().chains.size()==1U);
+        QVERIFY(a::m12_frozen::exact_project_chain_equal(cleanDraft->proposed().document().chains.front(),
+            cleanCarriers->ordinary_after));
+        QVERIFY(cleanDraft->proposed().optional_entries().size()==1U);
+        QVERIFY(cleanDraft->proposed().optional_entries()[0].bytes==extras[0].bytes);
+        QVERIFY(cleanDraft->proposed().document().referenceMatch==cleanDoc.referenceMatch);
         const auto emptyUndo=canonical::prepare_typed_rollback(*emptyTyped,emptyTyped->staged_ordinary(),
             staged->legacy().proposed,{});
         QVERIFY(emptyUndo);
