@@ -272,6 +272,26 @@ class QualityReportTests(unittest.TestCase):
         self.assertAlmostEqual(frontier["frontier"][0]["peak_headroom_db"], 0.9151498112)
         self.assertFalse(frontier["authorizes_product_apply"])
 
+    def test_domain_opportunities_do_not_promote_unsafe_or_missing_trials(self):
+        text = report().replace(
+            "phase=seed index=0 domain=0 loss=1 raw_pct=2",
+            "phase=seed index=0 domain=0 loss=1 raw_pct=99").replace(
+            "phase=idir index=2 domain=0 loss=1 raw_pct=2",
+            "phase=idir index=2 domain=0 loss=1 raw_pct=30").replace(
+            "phase=seed index=1 domain=0 loss=1 raw_pct=2",
+            "phase=seed index=1 domain=0 loss=nan raw_pct=nan")
+        value = summary(text)["domain_opportunity_evidence"]
+        tonal = value["domains"]["Tonal"]
+        self.assertEqual(tonal["comparable_admissible"], 12)
+        self.assertEqual(tonal["improving_over_fixed"], 12)
+        self.assertEqual(tonal["best_measured"], dict(phase="idir", index=2, raw_pct=30))
+        self.assertEqual(tonal["best_minus_final_pp"], 10)
+        self.assertEqual(value["domains"]["Dynamics"]["best_minus_final_pp"], -18)
+        self.assertFalse(value["authorizes_product_apply"])
+        negative = summary(report(False))["domain_opportunity_evidence"]["domains"]["Tonal"]
+        self.assertIsNone(negative["final_raw_pct"])
+        self.assertIsNone(negative["best_minus_final_pp"])
+
     def test_seed_frontier_never_imputes_missing_domain(self):
         text = report().replace("phase=seed index=1 domain=0 loss=1 raw_pct=2",
                                 "phase=seed index=1 domain=0 loss=nan raw_pct=nan")
