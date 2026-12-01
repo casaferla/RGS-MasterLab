@@ -900,6 +900,16 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             return result;
         };
         const auto initialIds=ids();
+        // Direct observers may call refresh while handling changed(). The
+        // nested call must not poll another worker or emit a second signal.
+        const auto refreshWithReentry=[&]{
+            unsigned notifications=0U;
+            const auto connection=QObject::connect(&vm,&app::AutoMatchViewModel::changed,
+                &vm,[&]{++notifications;if(notifications<4U)vm.refresh();},Qt::DirectConnection);
+            vm.refresh();
+            QObject::disconnect(connection);
+            return notifications;
+        };
         QVERIFY(initialPcm&&initialPrepared&&initialIds.size()==6U);
         QVERIFY(vm.can_start()&&!vm.busy()&&!vm.can_adopt());
         const auto epoch=fanout.current_owner_snapshot();
@@ -924,14 +934,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         QCOMPARE(vm.status_text(),QStringLiteral("CANCELLED"));
         QVERIFY(ids()==initialIds&&session.selector.processed_realization_snapshot()==initialPcm);
         if(canonicalVmSmoke){
-            // Deliberate direct observer re-entry. A refresh notification
-            // must never recursively poll/consume a future or overflow.
-            unsigned notifications=0U;
-            const auto connection=QObject::connect(&vm,&app::AutoMatchViewModel::changed,
-                &vm,[&]{++notifications;if(notifications<4U)vm.refresh();},Qt::DirectConnection);
-            vm.refresh();
-            QObject::disconnect(connection);
-            QCOMPARE(notifications,1U);
+            QCOMPARE(refreshWithReentry(),1U);
             QVERIFY(vm.can_start()&&!vm.can_adopt()&&vm.achieved_match().isEmpty());
             QVERIFY(!vm.can_undo()&&!vm.can_redo());
             qInfo("Canonical ViewModel smoke: owner, zero, busy, cancellation and unchanged ordinary PCM");
@@ -947,6 +950,10 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         qInfo("Canonical VM checkpoint: review text built");
         const auto reviewMetrics=vm.review_metrics_text();
         qInfo("Canonical VM checkpoint: review metrics built");
+        QCOMPARE(refreshWithReentry(),1U);
+        QVERIFY(vm.can_adopt()&&!vm.busy());
+        QCOMPARE(vm.review_text(),reviewText);
+        QCOMPARE(vm.review_metrics_text(),reviewMetrics);
         QVERIFY(!reviewText.isEmpty()&&!reviewMetrics.isEmpty());
         QVERIFY(!vm.review_text().contains(QStringLiteral("Add:")));
         QVERIFY(vm.achieved_match().isEmpty()&&!vm.can_undo()&&!vm.can_redo());
@@ -966,6 +973,11 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         const auto appliedBindings=session.masteringChainState->execution_bindings();
         QVERIFY(appliedPcm&&appliedPcm!=initialPcm&&appliedBindings!=initialBindings);
         QVERIFY(session.selector.prepared_realization_snapshot()==initialPrepared);
+        const auto measuredAchieved=vm.achieved_match();
+        QCOMPARE(refreshWithReentry(),1U);
+        QVERIFY(vm.can_copy_verification_diagnostics());
+        QCOMPARE(vm.achieved_match(),measuredAchieved);
+        QVERIFY(session.selector.processed_realization_snapshot()==appliedPcm);
         qInfo("Canonical ViewModel Apply: actual ordinary DSPs, five measured Achieved, no linked ticket");
         QTRY_VERIFY_WITH_TIMEOUT(vm.can_undo(),180000);
         QVERIFY(!vm.can_redo());
