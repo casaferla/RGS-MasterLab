@@ -127,7 +127,7 @@ def compare(serial, parallel):
         raise ValueError("incorrect parity arm lane mode")
     checks = ("sample_rate_hz", "slots", "p2", "amounts", "independent_ceiling_db_tp",
               "fixed_digest", "fixed_target", "fixed_proximity", "caps", "bounded_input_gain_hypotheses", "standalone_role_coverage",
-              "finer_second_pass", "gain_coupled_second_pass", "refine_active_input_gain", "fixed_headroom_gain_hypotheses", "joint_headroom_gain_hypothesis", "reserve_second_pass", "gain_context")
+              "finer_second_pass", "gain_coupled_second_pass", "refine_active_input_gain", "fixed_headroom_gain_hypotheses", "joint_headroom_gain_hypothesis", "reserve_second_pass", "robust_tonal_refit", "gain_context")
     mismatches = [k for k in checks if a.get(k) != b.get(k)]
     if mismatches:
         return {"status": "incomparable-fixed-or-policy", "mismatches": mismatches}
