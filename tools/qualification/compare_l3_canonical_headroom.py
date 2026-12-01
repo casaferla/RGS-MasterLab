@@ -26,7 +26,8 @@ def compare(baseline, experiment, provenance):
     a = bind_provenance(summary(baseline), provenance, "baseline")
     b = bind_provenance(summary(experiment), provenance, "experiment")
     if (a["fixed_headroom_gain_hypotheses"] is not False or b["fixed_headroom_gain_hypotheses"] is not True
-            or a["bounded_input_gain_hypotheses"] is not False or b["bounded_input_gain_hypotheses"] is not False):
+            or a["bounded_input_gain_hypotheses"] is not False or b["bounded_input_gain_hypotheses"] is not False
+            or a["joint_headroom_gain_hypothesis"] or b["joint_headroom_gain_hypothesis"]):
         raise ValueError("incorrect headroom policies")
     keys = ("sample_rate_hz", "slots", "p2", "amounts", "independent_ceiling_db_tp",
             "fixed_digest", "fixed_target", "fixed_proximity", "caps", "gain_context",
