@@ -996,6 +996,18 @@ private slots:
         QVERIFY(stagedState.chain_id()==typed->chain_id());
         QVERIFY(stagedState.execution_bindings()==refined->incumbent.bindings);
         QVERIFY(typed->execution_bindings()==base->bindings);
+        // Undo is prepared only against the exact evaluated after-state.
+        const auto undo=canonical::prepare_typed_rollback(*typedStage,stagedState,
+            legacyStaged->legacy().proposed,{});
+        QVERIFY(undo&&!undo->authorizes_rollback());
+        QVERIFY(undo->ordinary.chain_id()==typed->chain_id());
+        QVERIFY(undo->ordinary.execution_bindings()==base->bindings);
+        QCOMPARE(undo->ordinary.chain().revision(),stagedState.chain().revision()+1U);
+        QCOMPARE(undo->graphs.linked.revision(),legacyStaged->legacy().proposed.revision()+1U);
+        QVERIFY(undo->graphs.linked_bindings==legacyGraph->bindings);
+        QVERIFY(!typedStage->before_matches(undo->ordinary,undo->graphs.linked,undo->graphs.linked_bindings));
+        QVERIFY(!canonical::prepare_typed_rollback(*typedStage,*typed,legacyStaged->legacy().proposed,{}));
+        QVERIFY(!canonical::prepare_typed_rollback(*typedStage,stagedState,legacyGraph->linked,legacyGraph->bindings));
         QVERIFY(base->matches(base->chain,base->bindings));
         for(std::size_t i=0;i<base->bindings.size();++i)
             QVERIFY(refined->incumbent.bindings[i].instance_id==base->bindings[i].instance_id);
