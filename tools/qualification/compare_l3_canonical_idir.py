@@ -50,6 +50,10 @@ def compare(baseline, experiment, provenance, mode):
             normalized_rows(baseline, "seed trial") != normalized_rows(experiment, "seed trial")):
         return dict(status="incomparable-seed-screen", authorizes_product_apply=False)
     if combined:
+        if a["idir_start"] != b["idir_start"]:
+            return dict(status="incomparable-refinement-start", authorizes_product_apply=False)
+        if (a["attempts"]["idir_trials"] or b["attempts"]["idir_trials"]) and a["idir_start"] is None:
+            raise ValueError("combined comparison lacks observed refinement center")
         if (a["complement_evidence"] != b["complement_evidence"] or
                 graph_rows(baseline, "complement graph", ("sha256",)) != graph_rows(experiment, "complement graph", ("sha256",)) or
                 normalized_rows(baseline, "complement trial") != normalized_rows(experiment, "complement trial")):
@@ -72,12 +76,16 @@ def compare(baseline, experiment, provenance, mode):
                   baseline_idir=a["trials"]["idir"], experiment_idir=b["trials"]["idir"],
                   baseline_pass_attempts=a["idir_pass_attempts"], experiment_pass_attempts=b["idir_pass_attempts"],
                   baseline_timing_ms=a["timing_ms"], experiment_timing_ms=b["timing_ms"])
+    result["baseline_start"] = a.get("idir_start")
+    result["experiment_start"] = b.get("idir_start")
     result["baseline_eligibility"] = a.get("idir_eligibility")
     result["experiment_eligibility"] = b.get("idir_eligibility")
     if status == "inconclusive-no-coupled-trial" and b.get("idir_eligibility"):
         e = b["idir_eligibility"]
         stop = b.get("idir_stop") or {}
-        result["coupled_missing_reason"] = ("input-gain-coordinate-unavailable" if not e["input_gain_eligible"]
+        start = b.get("idir_start")
+        result["coupled_missing_reason"] = ("input-gain-bypassed-at-refinement-start" if start is not None and not start["input_gain_active"]
+            else "input-gain-coordinate-unavailable" if not e["input_gain_eligible"]
             else "no-eligible-non-gain-slot" if not e["slot_mask"] & 62
             else "second-sweep-not-reached" if stop.get("passes") == 1
             else "legal-coupled-block-exceeded-remaining-budget" if e["coupled_proposed"] and not e["coupled_dispatched"]
