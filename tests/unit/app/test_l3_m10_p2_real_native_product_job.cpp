@@ -716,6 +716,14 @@ private slots:
         obs.independent_ceiling=0.0;obs.full_m16_peak=0.8;obs.measured_l01_db=-15.0;
         obs.domain_proximity[0]=0.2;
         screen.trials.push_back({0U,true,true,0.5,obs,0});
+        canonical::SearchBudget budget;budget.total_attempts=16U;budget.seed_attempts=8U;
+        budget.refinement.max_attempts=7U;budget.tonal_gain_attempts=2U;
+        QVERIFY(canonical::valid_search_budget(budget));
+        const auto remaining=canonical::remaining_refinement_budget(budget,8U,0U,0U,2U);
+        QVERIFY(remaining&&remaining->max_attempts==5U);
+        QVERIFY(!canonical::remaining_refinement_budget(budget,8U,0U,0U,3U));
+        budget.peak_repair_attempts=1U;
+        QVERIFY(!canonical::valid_search_budget(budget));
         const auto fixed=canonical_loudness_cost(4.0);
         const auto plans=canonical::plan_tonal_gain_probes(*base,stream,screen,allow,0.0,-12.0,2U);
         QVERIFY(plans&&plans->size()==1U);
@@ -740,6 +748,10 @@ private slots:
         const auto missing=canonical::plan_tonal_gain_probes(*base,stream,screen,allow,0.0,-12.0,2U);
         QVERIFY(missing&&missing->empty());
         screen.trials[0].observation->measured_l01_db=-15.0;
+        screen.trials[0].observation->domain_proximity[0]=-0.1;
+        const auto regressed=canonical::plan_tonal_gain_probes(*base,stream,screen,allow,0.0,-12.0,2U);
+        QVERIFY(regressed&&regressed->empty());
+        screen.trials[0].observation->domain_proximity[0]=0.2;
         screen.trials[0].admissible=false;
         const auto unsafe=canonical::plan_tonal_gain_probes(*base,stream,screen,allow,0.0,-12.0,2U);
         QVERIFY(unsafe&&unsafe->empty());
