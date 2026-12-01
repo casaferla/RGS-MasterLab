@@ -77,6 +77,14 @@ class QualityReportTests(unittest.TestCase):
             bind_provenance(summary(report()), live_repair, "baseline")
         with self.assertRaises(ValueError):
             bind_provenance(qualified, live_repair, "experiment")
+        peak_idir = dict(manifest, profile="canonical-peak-repair-idir")
+        standalone_peak = summary(report())
+        self.assertTrue(bind_provenance(qualified, peak_idir, "baseline")["live_owner_bridge"])
+        self.assertIsNone(bind_provenance(standalone_peak, peak_idir, "experiment").get("live_owner_bridge"))
+        with self.assertRaises(ValueError):
+            bind_provenance(standalone_peak, peak_idir, "baseline")
+        with self.assertRaises(ValueError):
+            bind_provenance(qualified, peak_idir, "experiment")
         combined = dict(manifest, profile="canonical-live-quality")
         standalone = summary(report())
         self.assertTrue(bind_provenance(qualified, combined, "baseline")["live_owner_bridge"])
