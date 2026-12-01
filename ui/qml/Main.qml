@@ -892,6 +892,9 @@ ApplicationWindow {
         property color secondaryText: "#8A97A3"
         property int dialSize: 52
         property int boxWidth: 52
+        // Same compact three-digit field for Total and every domain;
+        // label and dial retain independent layout widths.
+        readonly property int amountFieldWidth: 36
         property bool labelAbove: true
         readonly property bool live: amountControl.matching
             && !!amountControl.amountStore && amountControl.amountStore.amountsEditable
@@ -918,7 +921,7 @@ ApplicationWindow {
             return knobItem.visible && numericItem.visible
                 && Math.abs(knobItem.width - dialSize) < 0.5
                 && Math.abs(knobItem.height - dialSize) < 0.5
-                && Math.abs(numericItem.width - boxWidth) < 0.5
+                && Math.abs(numericItem.width - amountFieldWidth) < 0.5
                 && Math.abs(numericItem.height - 24) < 0.5
                 && n.y >= k.y + knobItem.height - 0.5
                 && Math.abs(k.x + knobItem.width / 2 - n.x - numericItem.width / 2) < 0.5
@@ -1028,7 +1031,7 @@ ApplicationWindow {
                 width: implicitWidth
                 height: implicitHeight
                 compact: true
-                compactFieldWidth: amountControl.boxWidth
+                compactFieldWidth: amountControl.amountFieldWidth
                 showLabel: false
                 inputHorizontalMargin: 4
                 inputPixelSize: 13
