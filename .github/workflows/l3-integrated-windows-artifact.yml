@@ -948,14 +948,16 @@ jobs:
         run: |
           $base=Join-Path $env:RUNNER_TEMP 'replay-canonical-music.txt'
           $manifest=Join-Path $env:RUNNER_TEMP 'replay-provenance.json'
+          $failed=@()
           foreach ($mode in @('fine','coupled')) {
             $experiment=Join-Path $env:RUNNER_TEMP "replay-canonical-idir-$mode.txt"
             $comparison=Join-Path $env:RUNNER_TEMP "replay-canonical-idir-$mode-comparison.json"
             python ./tools/qualification/compare_l3_canonical_idir.py --baseline "$base" --experiment "$experiment" --mode $mode --provenance "$manifest" --output "$comparison"
             $code=$LASTEXITCODE
             if (Test-Path -LiteralPath $comparison) { Get-Content -LiteralPath $comparison >> $env:GITHUB_STEP_SUMMARY }
-            if ($code -ne 0) { throw "CANONICAL_IDIR_COMPARISON_NOT_QUALIFIED=$mode" }
+            if ($code -ne 0) { $failed+=$mode }
           }
+          if ($failed.Count -ne 0) { throw "CANONICAL_IDIR_COMPARISON_NOT_QUALIFIED=$($failed -join ',')" }
       - name: Reconcile every combined quality comparison before qualification
         if: always() && steps.replay_profile.outputs.profile == 'canonical-live-quality'
         shell: pwsh
