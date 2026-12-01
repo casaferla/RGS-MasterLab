@@ -54,15 +54,16 @@ template<class Coordinates>
         return observed;
     };
     auto search=run_search_experiment(baseline,stream,fixed_target,budget,permissions,measure,
-        coordinates,cancellation,parallel);
+        coordinates,cancellation,parallel,assessment.corrective);
     if(!search)return {};
     NativeSearchExperiment out{std::move(*search),{},{},0U,{},{},{},0};
     if(out.search.cancelled||out.search.no_improvement||!out.search.refinement)return out;
     if(stopped()){out.search.cancelled=true;out.search.refinement.reset();out.search.original_anchor.reset();return out;}
-    const auto& seed=*stream[*out.search.screen.winner].candidate;
+    const auto& seed=out.search.refinement_seed?*out.search.refinement_seed:*stream[*out.search.screen.winner].candidate;
+    const auto& seed_evidence=out.search.refinement_evidence?*out.search.refinement_evidence:*out.search.screen.evidence;
     if(!out.search.original_anchor)return {};
     const auto& result=*out.search.refinement;
-    const auto seed_total=canonical_diagnostic_total(baseline,seed,seed,*out.search.screen.evidence,
+    const auto seed_total=canonical_diagnostic_total(baseline,seed,seed,seed_evidence,
         fixed,*out.search.original_anchor);
     const auto refined_total=canonical_diagnostic_total(baseline,seed,result.incumbent,result.evidence,
         fixed,*out.search.original_anchor);
@@ -71,7 +72,7 @@ template<class Coordinates>
     if(!out.choice)return out;
     const bool refined=*out.choice==SearchFinalChoice::refined;
     const auto& final_draft=refined?result.incumbent:seed;
-    const auto& final_evidence=refined?result.evidence:*out.search.screen.evidence;
+    const auto& final_evidence=refined?result.evidence:seed_evidence;
     const auto& final_total=refined?*refined_total:*seed_total;
     const auto fixed_balanced=m10_frozen::balanced_native_target_loss(fixed_target,fixed_target);
     if(!fixed_balanced)return {};
@@ -84,7 +85,7 @@ template<class Coordinates>
         fixed,spec,generation,amount,requested,independent_ceiling,file_based_lra_policy_attested,cancellation);
     out.fresh_elapsed_us=std::chrono::duration_cast<std::chrono::microseconds>(
         std::chrono::steady_clock::now()-fresh_started).count();
-    if(stopped()){out.search.cancelled=true;out.search.refinement.reset();out.search.original_anchor.reset();out.total.reset();out.fresh.reset();out.choice.reset();out.selected_candidate.reset();out.selected_evidence.reset();}
+    if(stopped()){out.search.cancelled=true;out.search.refinement.reset();out.search.original_anchor.reset();out.search.refinement_seed.reset();out.search.refinement_evidence.reset();out.total.reset();out.fresh.reset();out.choice.reset();out.selected_candidate.reset();out.selected_evidence.reset();}
     return out;
 }
 } // namespace rgsml::app::l3_automatch::canonical

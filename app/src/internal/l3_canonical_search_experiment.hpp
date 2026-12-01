@@ -4,6 +4,7 @@
 #include "l3_canonical_seed_screen.hpp"
 #include "l3_canonical_parallel_seed_screen.hpp"
 #include "l3_canonical_idir_experiment.hpp"
+#include "l3_canonical_complement_round.hpp"
 
 namespace rgsml::app::l3_automatch::canonical {
 struct SearchExperiment final {
@@ -14,6 +15,9 @@ struct SearchExperiment final {
     bool cancelled{},no_improvement{},refinement_unavailable{};
     bool parallel_seeds_requested{};
     std::size_t companion_seed_completions{},serial_seed_fallbacks{};
+    std::optional<ComplementRound> complements;
+    std::optional<CandidateDraft> refinement_seed;
+    std::optional<NativeDraftQualification> refinement_evidence;
     [[nodiscard]] constexpr bool authorizes_apply()const noexcept{return false;}
 };
 // Experimental search, not an authoritative M10 solver. A single measured
@@ -24,7 +28,8 @@ template<class Evaluate,class Coordinates>
     const Baseline& baseline,const std::vector<SeedStreamEntry>& stream,
     const m10_frozen::TargetCost& fixed,const SearchBudget& budget,
     const SeedPermissions& permissions,Evaluate&& evaluate,Coordinates&& coordinates,
-    const std::atomic<bool>* cancellation=nullptr,SeedParallelContext* parallel=nullptr) {
+    const std::atomic<bool>* cancellation=nullptr,SeedParallelContext* parallel=nullptr,
+    const std::array<bool,4>& requested={}) {
     if(!valid_search_budget(budget)||!fixed.valid_measured()||
        (parallel&&parallel->controls.cancellation!=cancellation))return {};
     SearchExperiment out;
@@ -57,15 +62,32 @@ template<class Evaluate,class Coordinates>
     if(stopped()||out.screen.cancelled){out.cancelled=true;out.screen.winner.reset();out.screen.evidence.reset();return out;}
     if(!out.screen.winner||!out.screen.evidence)return out;
     if(*out.screen.winner>=stream.size()||!stream[*out.screen.winner].candidate)return {};
-    const auto& seed=*stream[*out.screen.winner].candidate;
-    const auto anchor=std::invoke(coordinates,seed);
-    const auto policy=remaining_refinement_budget(budget,out.screen.trials.size());
+    const auto* seed=&*stream[*out.screen.winner].candidate;
+    const auto* evidence=&*out.screen.evidence;
+    if(budget.complement_attempts) {
+        out.complements=evaluate_seed_complements(baseline,stream,out.screen,fixed,permissions,
+            requested,budget.complement_attempts,measure,cancellation);
+        if(!out.complements)return {};
+        if(stopped()||out.complements->cancelled) {
+            out.cancelled=true;out.screen.winner.reset();out.screen.evidence.reset();return out;
+        }
+        if(out.complements->winner) {
+            const auto index=*out.complements->winner;
+            if(index>=out.complements->attempts.size()||!out.complements->evidence)return {};
+            out.refinement_seed=out.complements->attempts[index].proposal.draft;
+            out.refinement_evidence=*out.complements->evidence;
+            seed=&*out.refinement_seed;evidence=&*out.refinement_evidence;
+        }
+    }
+    const auto complement_count=out.complements?out.complements->attempts.size():0U;
+    const auto anchor=std::invoke(coordinates,*seed);
+    const auto policy=remaining_refinement_budget(budget,out.screen.trials.size(),complement_count);
     if(!policy)return {};
     if(!anchor){out.refinement_unavailable=true;return out;}
-    if(anchor->center_identity!=seed.candidate_identity)return {};
+    if(anchor->center_identity!=seed->candidate_identity)return {};
     std::vector<CoordinateRequest> requests;
     for(const auto& item:anchor->bindings)requests.push_back(item.request);
-    const auto approved=search_coordinates(baseline,seed,requests,anchor->sample_rate,permissions);
+    const auto approved=search_coordinates(baseline,*seed,requests,anchor->sample_rate,permissions);
     if(!approved||approved->bindings.size()!=anchor->bindings.size())return {};
     for(std::size_t i=0;i<approved->bindings.size();++i) {
         const auto& a=anchor->bindings[i];const auto& b=approved->bindings[i];
@@ -78,11 +100,14 @@ template<class Evaluate,class Coordinates>
         if(trial.stream_index>=stream.size()||!stream[trial.stream_index].candidate)return {};
         previously_attempted.push_back(stream[trial.stream_index].candidate->candidate_identity);
     }
-    auto refined=run_idir_experiment(baseline,seed,*out.screen.evidence,fixed,*approved,*policy,measure,
+    if(out.complements)for(const auto& item:out.complements->attempts)
+        previously_attempted.push_back(item.proposal.draft.candidate_identity);
+    auto refined=run_idir_experiment(baseline,*seed,*evidence,fixed,*approved,*policy,measure,
         cancellation,previously_attempted);
     if(!refined||!refined->ledger.reconciled())return {};
     if(stopped()||refined->ledger.stop==IDIRStop::cancelled) {
-        out.cancelled=true;out.screen.winner.reset();out.screen.evidence.reset();return out;
+        out.cancelled=true;out.screen.winner.reset();out.screen.evidence.reset();
+        out.refinement_seed.reset();out.refinement_evidence.reset();return out;
     }
     const auto fixed_balanced=m10_frozen::balanced_native_target_loss(fixed,fixed);
     if(!fixed_balanced)return {};
@@ -90,7 +115,7 @@ template<class Evaluate,class Coordinates>
     // Keep the rejection ledger even if the resulting candidate does
     // not improve on Fixed. The native wrapper must not replay it.
     out.refinement=std::move(*refined);out.original_anchor=*approved;
-    if(out.qualification_attempts!=out.screen.trials.size()+out.refinement->ledger.attempts.size())return {};
+    if(out.qualification_attempts!=out.screen.trials.size()+complement_count+out.refinement->ledger.attempts.size())return {};
     return out;
 }
 } // namespace rgsml::app::l3_automatch::canonical
