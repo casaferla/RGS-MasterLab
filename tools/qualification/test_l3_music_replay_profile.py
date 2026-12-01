@@ -149,6 +149,18 @@ class ProfileTests(unittest.TestCase):
                     "canonical_parallel", "legacy_serial", "legacy_parallel", "canonical_suite"):
             self.assertEqual(value[key], "false")
 
+    def test_headroom_idir_reuses_only_combined_control_and_coupled_arm(self):
+        value = outputs(resolve("push", head_message="focused [music=canonical-headroom-idir]"))
+        self.assertEqual(value, outputs(resolve("workflow_dispatch", "canonical-headroom-idir")))
+        for key in ("quality", "canonical_headroom_complement", "canonical_headroom_idir"):
+            self.assertEqual(value[key], "true")
+        for key in ("canonical_headroom", "canonical_idir", "canonical_idir_reserved",
+                    "canonical_live_owner", "canonical_peak_repair", "canonical_suite",
+                    "legacy_serial", "legacy_parallel", "canonical_parallel"):
+            self.assertEqual(value[key], "false")
+        self.assertEqual(outputs("canonical-headroom-complement")["canonical_headroom_idir"], "false")
+        self.assertEqual(outputs("quality")["canonical_headroom_idir"], "false")
+
     def test_commit_body_does_not_opt_in(self):
         self.assertEqual(resolve("push", head_message="Docs\n[music=transition]"), "quality")
 
