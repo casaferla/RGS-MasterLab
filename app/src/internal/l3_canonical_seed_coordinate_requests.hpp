@@ -1,0 +1,66 @@
+#pragma once
+#include "l3_canonical_search_coordinates.hpp"
+#include "l3_canonical_coordinate_payload.hpp"
+#include "l3_canonical_coordinate_priority.hpp"
+
+namespace rgsml::app::l3_automatch::canonical {
+// Diagnostic inventory hypothesis: only newly active/changed ordinary
+// slots and their newly active/changed bands. Frequency needs original
+// M09 interval evidence and is intentionally not invented here.
+[[nodiscard]] inline std::optional<CoordinateInventory> seed_strength_coordinates(
+    const Baseline& baseline,const CandidateDraft& seed,std::int64_t sample_rate,
+    const SeedPermissions& permissions,
+    std::optional<m09_frozen::NativeP2CoordinatePolicy> p2_policy={}) {
+    using F=m09_frozen::NativeField;
+    if(!delta_permitted(baseline,seed,permissions))return {};
+    const auto changes=draft_delta(baseline,seed);
+    if(!changes)return {};
+    std::vector<CoordinateRequest> requests;
+    for(const auto& item:*changes) {
+        const auto i=slot_index(item.slot);
+        if(!i||!permissions.allow_payload_change[*i]||!seed.chain.instances()[*i].active())continue;
+        const auto add=[&](F field,std::optional<core::Uuid> band={}) {
+            CoordinateRequest req{item.slot,item.instance,field,band,{},
+                item.slot==Slot::p2?p2_policy:std::nullopt};
+            const auto coordinate=bind_coordinate(seed,req,sample_rate);
+            if(!coordinate)return;
+            const m09_frozen::NativePhysicalField unchanged{field,band,coordinate->initial_physical};
+            const auto decoded=apply_canonical_physical_fields(item.after,
+                std::span<const m09_frozen::NativePhysicalField>{&unchanged,1});
+            if(decoded&&*decoded==item.after)requests.push_back(std::move(req));
+        };
+        switch(item.slot) {
+        case Slot::input_gain:add(F::gain_db);break;
+        case Slot::p2:if(p2_policy)add(F::p2_drive_db);break;
+        case Slot::transient:add(F::attack_amount_db);add(F::sustain_amount_db);break;
+        case Slot::compressor:add(F::threshold_dbfs);add(F::ratio);add(F::mix_percent);break;
+        case Slot::stereo:add(F::mid_gain_db);add(F::side_gain_db);add(F::low_width_percent);break;
+        case Slot::peq: {
+            const auto* old=std::get_if<dsp::ParametricEqParameters>(&item.before);
+            const auto* next=std::get_if<dsp::ParametricEqParameters>(&item.after);
+            if(!old||!next)return {};
+            for(const auto& band:next->bands()) {
+                if(!band.enabled()||(!item.prior_bypass&&
+                   std::find(old->bands().begin(),old->bands().end(),band)!=old->bands().end()))continue;
+                add(F::gain_db,band.band_id());
+            }
+            break;
+        }
+        case Slot::dynamic_eq: {
+            const auto* old=std::get_if<dsp::DynamicEqParameters>(&item.before);
+            const auto* next=std::get_if<dsp::DynamicEqParameters>(&item.after);
+            if(!old||!next)return {};
+            for(const auto& band:next->bands()) {
+                if(!band.spec().enabled||(!item.prior_bypass&&
+                   std::find(old->bands().begin(),old->bands().end(),band)!=old->bands().end()))continue;
+                add(F::range_db,band.spec().band_id);add(F::threshold_dbfs,band.spec().band_id);
+                add(F::ratio,band.spec().band_id);
+            }
+            break;
+        }
+        }
+    }
+    if(requests.empty()||requests.size()>m10_frozen::kMaxActiveCoordinates)return {};
+    return search_coordinates(baseline,seed,requests,sample_rate,permissions);
+}
+} // namespace rgsml::app::l3_automatch::canonical
