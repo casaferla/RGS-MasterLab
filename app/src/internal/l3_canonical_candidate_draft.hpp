@@ -23,7 +23,7 @@ struct CandidateDraft final {
        baseline.chain.revision()==(std::numeric_limits<std::uint64_t>::max)()||
        !baseline.matches(baseline.chain,baseline.bindings))return {};
     const auto inventory=inspect(baseline.chain,baseline.bindings);
-    if(!inventory.complete())return {};
+    if(!inventory.usable())return {};
     const auto before=baseline.chain.instances();
     std::vector<dsp::ModuleInstance> nodes(before.begin(),before.end());
     auto bindings=baseline.bindings;
