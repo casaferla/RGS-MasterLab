@@ -17,6 +17,7 @@ PROFILES = {
     "canonical-idir": (True, False, False, False),
     "canonical-quality-suite": (True, False, False, False),
     "canonical-live-owner": (True, False, False, False),
+    "canonical-live-quality": (True, False, False, False),
 }
 
 
@@ -45,14 +46,14 @@ def outputs(profile):
     return {
         "profile": profile,
         "quality": str(quality).lower(),
-        "canonical_live_owner": str(profile == "canonical-live-owner").lower(),
+        "canonical_live_owner": str(profile in ("canonical-live-owner", "canonical-live-quality")).lower(),
         "canonical_parallel": str(profile == "canonical-parity").lower(),
         "canonical_recovery": str(profile in ("canonical-recovery", "canonical-quality-suite")).lower(),
         "canonical_coverage": str(profile in ("canonical-coverage", "canonical-quality-suite")).lower(),
         "canonical_complement": str(profile in ("canonical-complement", "canonical-quality-suite")).lower(),
-        "canonical_headroom": str(profile in ("canonical-headroom", "canonical-headroom-complement")).lower(),
-        "canonical_headroom_complement": str(profile == "canonical-headroom-complement").lower(),
-        "canonical_idir": str(profile in ("canonical-idir", "canonical-quality-suite")).lower(),
+        "canonical_headroom": str(profile in ("canonical-headroom", "canonical-headroom-complement", "canonical-live-quality")).lower(),
+        "canonical_headroom_complement": str(profile in ("canonical-headroom-complement", "canonical-live-quality")).lower(),
+        "canonical_idir": str(profile in ("canonical-idir", "canonical-quality-suite", "canonical-live-quality")).lower(),
         "canonical_suite": str(profile == "canonical-quality-suite").lower(),
         "legacy_serial": str(serial).lower(),
         "legacy_parallel": str(parallel).lower(),
