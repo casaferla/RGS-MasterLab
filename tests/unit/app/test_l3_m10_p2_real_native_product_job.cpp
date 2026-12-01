@@ -1242,6 +1242,39 @@ private slots:
         QCOMPARE(std::get<dsp::GainParameters>(fine->incumbent.bindings[0].parameters).gain_db(),3.75);
         QCOMPARE(fine->ledger.attempts.size(),std::size_t{4});
     }
+    void canonicalIdirReservedCoupledPassRetainsFourJointTrials() {
+        const auto base=canonical_fixture(false);QVERIFY(base);
+        const auto gain=dsp::GainParameters::create(3.0);
+        const auto transient=dsp::TransientShaperParameters::create(1.0,-0.5);QVERIFY(gain&&transient);
+        const std::array<canonical::SlotEdit,2> edits{{
+            {canonical::Slot::input_gain,base->bindings[0].instance_id,*gain.value(),false},
+            {canonical::Slot::transient,base->bindings[3].instance_id,*transient.value(),false}}};
+        const auto center=canonical::draft(*base,edits);QVERIFY(center);
+        using F=a::m09_frozen::NativeField;
+        const std::array<canonical::CoordinateRequest,2> reqs{{
+            {canonical::Slot::input_gain,edits[0].instance,F::gain_db,{},{},{}},
+            {canonical::Slot::transient,edits[1].instance,F::attack_amount_db,{},{},{}}}};
+        const auto inv=canonical::coordinate_inventory(*base,*center,reqs,48000);QVERIFY(inv);
+        const auto eval=[](const canonical::CandidateDraft& d){
+            auto e=canonical_scheduler_fixture_evidence(d,2.0);
+            e.target.domain_loss[1]=1.0;e.target.effective_coverage[1]=1.0;
+            e.residuals[12].residual_mass=1.0;e.residuals[12].weighted_loss=1.0;
+            e.target.j_target=1.5;
+            return std::optional{e};
+        };
+        auto fixed=eval(*center)->target;
+        fixed.domain_loss[1]=4.0;fixed.domain_loss[3]=4.0;fixed.j_target=4.0;
+        canonical::IDIRPolicy policy;policy.max_attempts=7U;policy.coordinate_pair_blocks=true;
+        policy.finer_second_pass=true;policy.gain_coupled_second_pass=true;policy.reserve_second_pass=true;
+        const auto result=canonical::run_idir_experiment(*base,*center,*eval(*center),fixed,*inv,policy,eval);
+        QVERIFY(result&&result->ledger.reconciled());
+        QCOMPARE(result->ledger.passes,2U);
+        QCOMPARE(result->ledger.attempts.size(),std::size_t{6});
+        QCOMPARE(result->ledger.accepted_count(),std::size_t{0});
+        QCOMPARE(std::count_if(result->ledger.attempts.begin(),result->ledger.attempts.end(),
+            [](const auto& a){return a.gain_coupled;}),std::ptrdiff_t{4});
+        QVERIFY(result->incumbent.candidate_identity==center->candidate_identity);
+    }
     void canonicalIdirReservedFinePassExecutesCompletePairs() {
         const auto base=canonical_fixture();QVERIFY(base);
         const auto center=canonical_gain_fixture_draft(*base,3.0);QVERIFY(center);
