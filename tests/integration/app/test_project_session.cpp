@@ -1050,6 +1050,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         QVERIFY2(session.project.error_message().isEmpty(),qPrintable(session.project.error_message()));
         QVERIFY(restoredBoundary&&retiredAtBoundary);
         QTRY_COMPARE_WITH_TIMEOUT(vm.status_text(),QStringLiteral("READY"),10000);
+        QVERIFY(vm.elapsed_time_text().isEmpty()&&vm.error_text().isEmpty());
         QVERIFY(!vm.can_undo()&&!vm.can_redo()&&vm.achieved_match().isEmpty());
         QVERIFY(ids()==initialIds);
         QCOMPARE(session.gainViewModel->gain_db(),editedGain);
