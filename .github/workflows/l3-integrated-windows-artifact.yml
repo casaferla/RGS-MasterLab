@@ -411,6 +411,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'CANONICAL_TONAL_REFIT_TEST_FAILED' }
           python ./tools/qualification/test_l3_work_dynamics_report.py
           if ($LASTEXITCODE -ne 0) { throw 'WORK_DYNAMICS_REPORT_TEST_FAILED' }
+          python ./tools/qualification/test_l3_measured_candidate_pool.py
+          if ($LASTEXITCODE -ne 0) { throw 'MEASURED_CANDIDATE_POOL_TEST_FAILED' }
+          python ./tools/qualification/test_l3_same_pool_policy.py
+          if ($LASTEXITCODE -ne 0) { throw 'SAME_POOL_POLICY_TEST_FAILED' }
           python ./tools/qualification/test_l3_canonical_quality_history.py
           if ($LASTEXITCODE -ne 0) { throw 'CANONICAL_QUALITY_HISTORY_TEST_FAILED' }
           python ./tools/qualification/test_l3_canonical_seed_parity.py
