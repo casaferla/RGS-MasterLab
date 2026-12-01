@@ -31,6 +31,9 @@ public:
     [[nodiscard]] const project::ProjectSnapshot& snapshot()const noexcept{return expected_;}
     [[nodiscard]] const MasteringChainState& ordinary()const noexcept{return ordinary_;}
     [[nodiscard]] bool applied()const noexcept{return applied_;}
+    [[nodiscard]] const dsp::ProcessingChain& linked_graph()const noexcept {
+        return transaction_.typed().graphs().preview().legacy().proposed;
+    }
     [[nodiscard]] constexpr bool authorizes_history_mutation()const noexcept{return false;}
 private:
     CleanHistoryCursor(CleanApplyTransaction transaction,project::ProjectSnapshot expected,
