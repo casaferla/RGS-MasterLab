@@ -893,8 +893,6 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         QVERIFY(diagnostic.search||diagnostic.fixed_already_satisfies);
         qInfo("Canonical music fixed already satisfies=%d",diagnostic.fixed_already_satisfies?1:0);
         QVERIFY(a::native_qt_search_still_current_on_owner(controllers,fanout,session.selector,session.gold,*captured));
-        const auto afterDiagnostic=session.project.capture_private_m12_search_baseline();
-        QVERIFY(afterDiagnostic&&m12::m12_exact_project_snapshot_equal(*before.value(),*afterDiagnostic.value()));
         QVERIFY(ordinary->matches(session.masteringChainState->chain(),session.masteringChainState->execution_bindings()));
         QVERIFY(session.selector.prepared_realization_snapshot()==prepared);
         QVERIFY(session.selector.processed_realization_snapshot()==processed);
@@ -905,7 +903,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                 QVERIFY(diagnostic.apply_fixed&&diagnostic.apply_preview);
                 const auto& preview=*diagnostic.apply_preview;
                 const auto& linked=preview.legacy().previous;
-                const auto transaction=can::CleanApplyTransaction::prepare(preview,*afterDiagnostic.value(),
+                const auto transaction=can::CleanApplyTransaction::prepare(preview,*before.value(),
                     *session.masteringChainState,linked,{},linkedId,owners,*diagnostic.apply_fixed,
                     policy.exact_generation,policy.amount,policy.requested,policy.independent_ceiling_db_tp,permission);
                 QVERIFY(transaction&&!transaction->authorizes_apply());
@@ -913,8 +911,15 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                 QVERIFY2(checkpoint,checkpoint?"":checkpoint.error()->message().c_str());
                 QVERIFY(!(*checkpoint.value())->authorizes_publication());
                 QVERIFY((*checkpoint.value())->transaction().project().before_matches(*before.value()));
+                QVERIFY(a::native_qt_search_still_current_on_owner(controllers,fanout,session.selector,session.gold,*captured));
+                const auto repeated=session.project.capture_private_canonical_clean_checkpoint(*transaction,owners);
+                QVERIFY(repeated);
+                QVERIFY(a::native_qt_search_still_current_on_owner(controllers,fanout,session.selector,session.gold,*captured));
+                // The old baseline capture intentionally consumes a
+                // physical Save epoch; the stale candidate is then refused.
                 const auto afterCheckpoint=session.project.capture_private_m12_search_baseline();
                 QVERIFY(afterCheckpoint&&transaction->project().before_matches(*afterCheckpoint.value()));
+                QVERIFY(!session.project.capture_private_canonical_clean_checkpoint(*transaction,owners));
                 QVERIFY(ordinary->matches(session.masteringChainState->chain(),session.masteringChainState->execution_bindings()));
                 QVERIFY(session.selector.processed_realization_snapshot()==processed);
                 QVERIFY(session.selector.processed_realization_id()==processedId);
@@ -925,6 +930,8 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                 qInfo("Canonical live-owner checkpoint: inconclusive-no-qualified-candidate");
             }
         }
+        const auto afterDiagnostic=session.project.capture_private_m12_search_baseline();
+        QVERIFY(afterDiagnostic&&m12::m12_exact_project_snapshot_equal(*before.value(),*afterDiagnostic.value()));
         qInfo("Canonical music completed: diagnostic only, live project unchanged");
         return;
     }
