@@ -1058,6 +1058,13 @@ private slots:
         auto staleRenderOwner=owners;
         ++staleRenderOwner.current_owner.reference_selection_revision;
         QVERIFY(!legacyStaged->render_owner_matches(staleRenderOwner));
+        auto differentGeometry=owners;
+        const auto otherBlock=core::FrameCount::create(2048);QVERIFY(otherBlock);
+        differentGeometry.maximum_block_frames=*otherBlock.value();
+        QVERIFY(!legacyStaged->render_owner_matches(differentGeometry));
+        auto missingPrepared=owners;
+        missingPrepared.current_prepared.reset();
+        QVERIFY(!legacyStaged->render_owner_matches(missingPrepared));
         QVERIFY(!canonical::compare_typed_staged_pcm(*typedStage,stagedState,
             legacyStaged->legacy().proposed,{},staleRenderOwner));
         QVERIFY(!canonical::compare_typed_staged_pcm(*typedStage,*typed,
