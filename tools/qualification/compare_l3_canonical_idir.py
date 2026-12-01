@@ -12,11 +12,12 @@ EXPECTED = {"standard": (False, False, False), "fine": (True, False, False), "co
 
 
 def compare(baseline, experiment, provenance, mode):
-    combined = mode == "headroom-complement-coupled"
+    peak = mode == "peak-repair-coupled"
+    combined = mode == "headroom-complement-coupled" or peak
     reserved = mode == "coupled-reserved"
     if combined:
-        if provenance.get("profile") != "canonical-headroom-idir":
-            raise ValueError("wrong headroom-IDIR experiment profile")
+        if provenance.get("profile") != ("canonical-peak-repair-idir" if peak else "canonical-headroom-idir"):
+            raise ValueError("wrong combined IDIR experiment profile")
     elif reserved:
         if provenance.get("profile") not in ("canonical-idir-reserved", "canonical-live-quality"):
             raise ValueError("wrong reserved IDIR experiment profile")
@@ -38,9 +39,9 @@ def compare(baseline, experiment, provenance, mode):
         return dict(status="incomparable-fixed-or-budget", differences=differences, authorizes_product_apply=False)
     if a["status"] == b["status"] == "fixed-already-satisfies":
         return dict(status="inconclusive-fixed-already-satisfies", authorizes_product_apply=False)
-    if not a.get("caps") or a["caps"]["repair_cap"] != 0 or a["caps"]["complement_cap"] != (2 if combined else 0):
+    if not a.get("caps") or a["caps"]["repair_cap"] != (2 if peak else 0) or a["caps"]["complement_cap"] != (2 if combined and not peak else 0):
         raise ValueError("wrong IDIR isolation budget")
-    if combined and (not a["fixed_headroom_gain_hypotheses"] or a["joint_headroom_gain_hypothesis"]):
+    if combined and not peak and (not a["fixed_headroom_gain_hypotheses"] or a["joint_headroom_gain_hypothesis"]):
         raise ValueError("combined IDIR must use Fixed headroom and the same complement policy")
     for report, value in ((baseline, a), (experiment, b)):
         serial_mode(report)
@@ -58,9 +59,13 @@ def compare(baseline, experiment, provenance, mode):
                 graph_rows(baseline, "complement graph", ("sha256",)) != graph_rows(experiment, "complement graph", ("sha256",)) or
                 normalized_rows(baseline, "complement trial") != normalized_rows(experiment, "complement trial")):
             return dict(status="incomparable-complement-round", authorizes_product_apply=False)
+        if peak and (a["repair_evidence"] != b["repair_evidence"] or
+                graph_rows(baseline, "repair graph", ("sha256",)) != graph_rows(experiment, "repair graph", ("sha256",)) or
+                normalized_rows(baseline, "repair trial") != normalized_rows(experiment, "repair trial")):
+            return dict(status="incomparable-repair-round", authorizes_product_apply=False)
         for kind in ("observation", "trial domain"):
-            left = [r for r in normalized_rows(baseline, kind) if r["phase"] in ("seed", "complement")]
-            right = [r for r in normalized_rows(experiment, kind) if r["phase"] in ("seed", "complement")]
+            left = [r for r in normalized_rows(baseline, kind) if r["phase"] in ("seed", "complement", "repair")]
+            right = [r for r in normalized_rows(experiment, kind) if r["phase"] in ("seed", "complement", "repair")]
             if left != right:
                 return dict(status="incomparable-pre-refinement-measurement", authorizes_product_apply=False)
     measured = b["trials"]["idir"]["measured"]
@@ -68,7 +73,7 @@ def compare(baseline, experiment, provenance, mode):
     changed = (graph_rows(baseline, "IDIR graph", ("center", "trial")) !=
                graph_rows(experiment, "IDIR graph", ("center", "trial")))
     status = ("inconclusive-no-measured-idir" if not measured else
-              "inconclusive-no-coupled-trial" if mode in ("coupled", "coupled-reserved", "headroom-complement-coupled") and not joint else
+              "inconclusive-no-coupled-trial" if mode in ("coupled", "coupled-reserved", "headroom-complement-coupled", "peak-repair-coupled") and not joint else
               "inconclusive-no-changed-probes" if not changed else "measured-comparison")
     result = dict(status=status, mode=mode, authorizes_product_apply=False,
                   baseline_status=a["status"], experiment_status=b["status"],
@@ -109,7 +114,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for key in ("baseline", "experiment", "provenance", "output"):
         parser.add_argument("--" + key, required=True)
-    parser.add_argument("--mode", choices=("fine", "coupled", "coupled-reserved", "headroom-complement-coupled"), required=True)
+    parser.add_argument("--mode", choices=("fine", "coupled", "coupled-reserved", "headroom-complement-coupled", "peak-repair-coupled"), required=True)
     args = parser.parse_args()
     provenance = json.loads(Path(args.provenance).read_text(encoding="utf-8-sig"))
     result = compare(read_report(args.baseline), read_report(args.experiment), provenance, args.mode)
