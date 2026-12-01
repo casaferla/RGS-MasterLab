@@ -17,6 +17,7 @@
 #include "internal/l3_canonical_clean_apply_request.hpp"
 #include "internal/l3_canonical_clean_product_review.hpp"
 #include "internal/l3_canonical_clean_product_action.hpp"
+#include "internal/l3_canonical_product_ui_projection.hpp"
 #include "internal/l3_canonical_actual_verification_job.hpp"
 #include "internal/l3_canonical_pcm_comparison.hpp"
 #include "internal/offline_process_memory.hpp"
@@ -835,13 +836,17 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         };
         can::CleanProductAction action{controllers,fanout,session.selector,session.gold};
         using Phase=can::CleanProductAction::Phase;
+        const can::ProductUiProjection ui{action};
         if(qualifyOwner) {
             QVERIFY(action.phase()==Phase::idle&&!action.busy()&&!action.review());
+            QVERIFY(ui.status_text()==QStringLiteral("READY")&&!ui.busy()&&!ui.can_adopt()&&
+                !ui.can_cancel()&&ui.achieved_match().isEmpty());
             QVERIFY(!action.adopt_for_qualification(true));
             QVERIFY(!action.numerical_evidence()&&!action.authorizes_release_verified());
             QVERIFY(!action.begin(*operation.value(),research,permission,{}));
             QVERIFY(action.begin(*operation.value(),research,permission,allocateBand));
             QVERIFY(action.busy()&&action.phase()==Phase::searching);
+            QVERIFY(ui.busy()&&ui.can_cancel()&&!ui.can_adopt()&&ui.breathing_active());
             QVERIFY(!action.adopt_for_qualification(true));
             QVERIFY(!action.begin(*operation.value(),research,permission,allocateBand));
             action.cancel();
@@ -983,6 +988,8 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                 QVERIFY(!review->apply_for_qualification(session.project,false));
                 QVERIFY(a::native_qt_search_still_current_on_owner(controllers,fanout,session.selector,session.gold,*captured));
                 QVERIFY(action.review()&&!action.adopt_for_qualification(false));
+                QVERIFY(ui.can_adopt()&&ui.can_cancel()&&!ui.busy()&&!ui.review_text().isEmpty());
+                QVERIFY(!ui.review_text().contains(QStringLiteral("Add:"))&&ui.achieved_match().isEmpty());
                 QVERIFY(a::native_qt_search_still_current_on_owner(controllers,fanout,session.selector,session.gold,*captured));
                 request.explicitly_confirmed=true;
                 QVERIFY2(action.adopt_for_qualification(true),action.error().c_str());
@@ -997,6 +1004,20 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                 QTRY_VERIFY_WITH_TIMEOUT(([&]{action.poll();return !action.busy();})(),360000);
                 QVERIFY2(action.phase()==Phase::numerical_pass,action.error().c_str());
                 QVERIFY(action.numerical_evidence()&&action.measured_amount()&&action.measured_reporting());
+                QVERIFY(ui.status_text()==QStringLiteral("NUMERICAL CHECK PASSED")&&!ui.can_adopt()&&
+                    !ui.busy()&&!ui.verification_note().isEmpty());
+                const auto achievedUi=ui.achieved_match();
+                QCOMPARE(achievedUi.size(),qsizetype{5});
+                const auto* uiPopulation=action.measured_reporting();
+                const auto uiTotal=a::m08_frozen::report_requested_domains(uiPopulation->domains);
+                QVERIFY(uiTotal.conditional_comparable_proximity);
+                QCOMPARE(achievedUi[0].toMap().value(QStringLiteral("achieved")).toDouble(),
+                    100.0*(*uiTotal.conditional_comparable_proximity));
+                for(std::size_t domain=0;domain<4U;++domain){
+                    QVERIFY(uiPopulation->domains[domain].proximity.raw);
+                    QCOMPARE(achievedUi[static_cast<qsizetype>(domain+1U)].toMap().value(QStringLiteral("achieved")).toDouble(),
+                        100.0*(*uiPopulation->domains[domain].proximity.raw));
+                }
                 QVERIFY(!action.authorizes_release_verified());
                 qInfo("Canonical async owner Apply: independent actual evidence admitted");
                 const auto actual=session.selector.processed_realization_snapshot();
@@ -1054,6 +1075,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                     action.poll();
                     QVERIFY(action.phase()==Phase::stale&&!action.numerical_evidence()&&
                         !action.measured_amount()&&!action.measured_reporting());
+                    QVERIFY(ui.achieved_match().isEmpty()&&ui.verification_note().isEmpty()&&!ui.can_adopt());
                     QCOMPARE(session.masteringChainState->chain().revision(),appliedRevision+historyStep+1U);
                     QVERIFY(session.masteringChainState->execution_bindings()==(redo?candidate.bindings:ordinary->bindings));
                     QVERIFY(session.masteringChainState->registry_snapshot()==owners.frozen_registry);
