@@ -12,12 +12,19 @@ EXPECTED = {"standard": (False, False, False), "fine": (True, False, False), "co
 
 
 def compare(baseline, experiment, provenance, mode):
-    if provenance.get("profile") not in ("canonical-idir", "canonical-quality-suite", "canonical-live-quality") or mode not in ("fine", "coupled"):
+    reserved = mode == "coupled-reserved"
+    if reserved:
+        if provenance.get("profile") != "canonical-idir-reserved":
+            raise ValueError("wrong reserved IDIR experiment profile")
+    elif provenance.get("profile") not in ("canonical-idir", "canonical-quality-suite", "canonical-live-quality", "canonical-idir-reserved") or mode not in ("fine", "coupled"):
         raise ValueError("wrong IDIR experiment profile")
-    a = bind_provenance(summary(baseline), provenance, "baseline")
+    a = bind_provenance(summary(baseline), provenance, "experiment" if reserved else "baseline")
     b = bind_provenance(summary(experiment), provenance, "experiment")
-    if tuple(a[k] for k in POLICIES) != EXPECTED["standard"] or tuple(b[k] for k in POLICIES) != EXPECTED[mode]:
+    if tuple(a[k] for k in POLICIES) != EXPECTED["coupled" if reserved else "standard"] or tuple(b[k] for k in POLICIES) != EXPECTED["coupled" if reserved else mode]:
         raise ValueError("wrong IDIR policy arms")
+    if (reserved and (a["reserve_second_pass"] is not False or b["reserve_second_pass"] is not True)
+            or not reserved and (a["reserve_second_pass"] or b["reserve_second_pass"])):
+        raise ValueError("wrong second-pass reservation policy")
     keys = ("sample_rate_hz", "slots", "p2", "amounts", "independent_ceiling_db_tp",
             "fixed_digest", "fixed_target", "fixed_proximity", "bounded_input_gain_hypotheses",
             "standalone_role_coverage", "caps", "fixed_headroom_gain_hypotheses", "joint_headroom_gain_hypothesis", "gain_context")
@@ -40,7 +47,7 @@ def compare(baseline, experiment, provenance, mode):
     changed = (graph_rows(baseline, "IDIR graph", ("center", "trial")) !=
                graph_rows(experiment, "IDIR graph", ("center", "trial")))
     status = ("inconclusive-no-measured-idir" if not measured else
-              "inconclusive-no-coupled-trial" if mode == "coupled" and not joint else
+              "inconclusive-no-coupled-trial" if mode in ("coupled", "coupled-reserved") and not joint else
               "inconclusive-no-changed-probes" if not changed else "measured-comparison")
     result = dict(status=status, mode=mode, authorizes_product_apply=False,
                   baseline_status=a["status"], experiment_status=b["status"],
@@ -65,7 +72,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for key in ("baseline", "experiment", "provenance", "output"):
         parser.add_argument("--" + key, required=True)
-    parser.add_argument("--mode", choices=("fine", "coupled"), required=True)
+    parser.add_argument("--mode", choices=("fine", "coupled", "coupled-reserved"), required=True)
     args = parser.parse_args()
     provenance = json.loads(Path(args.provenance).read_text(encoding="utf-8-sig"))
     result = compare(read_report(args.baseline), read_report(args.experiment), provenance, args.mode)
