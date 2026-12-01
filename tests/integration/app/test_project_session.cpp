@@ -796,8 +796,9 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         }
         // No candidate is an informative negative outcome, not a
         // fabricated success or a regression of the legacy M12/M13 test.
-        QVERIFY(diagnostic.phase==can::QtDiagnosticPhase::completed||
-            diagnostic.phase==can::QtDiagnosticPhase::search_unavailable);
+        QVERIFY2(diagnostic.phase==can::QtDiagnosticPhase::completed,"Canonical music diagnostic unavailable; not a measured negative outcome");
+        QVERIFY(diagnostic.search||diagnostic.fixed_already_satisfies);
+        qInfo("Canonical music fixed already satisfies=%d",diagnostic.fixed_already_satisfies?1:0);
         QVERIFY(a::native_qt_search_still_current_on_owner(controllers,fanout,session.selector,session.gold,*captured));
         const auto afterDiagnostic=session.project.capture_private_m12_search_baseline();
         QVERIFY(afterDiagnostic&&m12::m12_exact_project_snapshot_equal(*before.value(),*afterDiagnostic.value()));
