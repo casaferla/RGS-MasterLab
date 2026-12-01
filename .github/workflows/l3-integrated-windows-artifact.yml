@@ -476,18 +476,21 @@ jobs:
           }
           if ($env:RGSML_L3_CANONICAL_LIVE_OWNER -eq '1') {
             if (!(Select-String -LiteralPath $report -Pattern 'Canonical live-owner registry: exact original Product authority' -Quiet) -or
+                !(Select-String -LiteralPath $report -Pattern 'Canonical async owner search: terminal result, no publication' -Quiet) -or
                 !(Select-String -LiteralPath $report -Pattern 'Canonical live-owner checkpoint: (staged, exact, nonpublishing|inconclusive-no-qualified-candidate)' -Quiet)) {
               throw 'CANONICAL_LIVE_OWNER_EVIDENCE_MISSING'
             }
             $staged=Select-String -LiteralPath $report -Pattern 'Canonical live-owner checkpoint: staged, exact, nonpublishing' -Quiet
             if ($staged) {
-              foreach ($required in @('Canonical live-owner publication: actual PCM bit-identical, NOT_VERIFIED',
+              foreach ($required in @('Canonical async owner Apply: independent actual evidence admitted',
+                  'Canonical async owner history: obsolete Achieved withdrawn',
+                  'Canonical live-owner publication: actual PCM bit-identical, NOT_VERIFIED',
                   'Canonical live-owner history: actual Undo Redo PCM bit-identical, stable ordinary IDs',
                   'Canonical live-owner persistence: real \.rgsml SaveAs and Open, PCM bit-identical, old history retired')) {
                 if (!(Select-String -LiteralPath $report -Pattern $required -Quiet)) { throw "CANONICAL_LIVE_OWNER_POST_APPLY_EVIDENCE_MISSING: $required" }
               }
             }
-            Select-String -LiteralPath $report -Pattern 'Canonical live-owner (registry|checkpoint|publication|history|persistence):' |
+            Select-String -LiteralPath $report -Pattern 'Canonical (live-owner (registry|checkpoint|publication|history|persistence)|async owner (search|Apply|history)):' |
               ForEach-Object {$_.Line} | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
           }
           '## Canonical ordinary-chain music (diagnostic only, not a Product Apply)' >> $env:GITHUB_STEP_SUMMARY
