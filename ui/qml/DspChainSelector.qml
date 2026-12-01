@@ -274,55 +274,73 @@ Rectangle {
                         anchors.margins: 1
                         opacity: rowItem.candidateEvaluating ? 1 : 0
                         visible: opacity > 0
-                        Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.InOutQuad } }
-                        Rectangle {
-                            anchors.fill: parent
-                            radius: 3
-                            color: "#245A71"
-                            opacity: 0.62
-                            border.color: "#62E6FF"
-                            border.width: 1
+                        clip: true
+                        // Crossfade between real candidates, without moving
+                        // the selection border or any of the row controls.
+                        Behavior on opacity {
+                            NumberAnimation { duration: 360; easing.type: Easing.InOutSine }
                         }
                         Rectangle {
                             anchors.fill: parent
                             radius: 3
-                            gradient: Gradient {
-                                GradientStop { position: 0; color: "#002FE2FF" }
-                                GradientStop { position: 0.48; color: "#582FE2FF" }
-                                GradientStop { position: 1; color: "#002FE2FF" }
-                            }
+                            color: "#102C3C"
+                            border.color: "#3E829A"
+                            border.width: 1
+                            opacity: 0.60
+                        }
+                        Item {
+                            id: breathingLight
+                            objectName: "autoMatchBreathingLight_" + rowItem.modelIndex
+                            anchors.fill: parent
                             opacity: 0.72
+                            // One slow light envelope, not a mechanical
+                            // scanning bar; animate opacity rather than
+                            // repainting the gradient each frame.
                             SequentialAnimation on opacity {
                                 running: rowItem.candidateEvaluating && rowItem.visible
                                 loops: Animation.Infinite
-                                NumberAnimation { to: 0.30; duration: 650; easing.type: Easing.InOutSine }
-                                NumberAnimation { to: 0.85; duration: 650; easing.type: Easing.InOutSine }
+                                NumberAnimation { to: 1.0; duration: 1400; easing.type: Easing.InOutSine }
+                                NumberAnimation { to: 0.42; duration: 1400; easing.type: Easing.InOutSine }
                             }
-                        }
-                        Repeater {
-                            model: 2
-                            delegate: Rectangle {
-                                required property int index
-                                width: 3
-                                height: parent.height - 4
-                                x: index === 0 ? 2 : parent.width - width - 2
-                                y: 2
-                                radius: 1.5
-                                color: "#36D8F5"
-                                opacity: 0.9
-                                Rectangle {
-                                    id: scanPulse
-                                    width: parent.width
-                                    height: Math.min(18, parent.height)
-                                    radius: 1.5
-                                    color: "#D5FAFF"
-                                    y: 0
-                                    SequentialAnimation on y {
-                                        running: rowItem.candidateEvaluating && rowItem.visible
-                                        loops: Animation.Infinite
-                                        NumberAnimation { to: Math.max(0, scanPulse.parent.height - scanPulse.height); duration: 740; easing.type: Easing.InOutSine }
-                                        NumberAnimation { to: 0; duration: 740; easing.type: Easing.InOutSine }
-                                    }
+                            Rectangle {
+                                anchors.fill: parent
+                                radius: 3
+                                gradient: Gradient {
+                                    GradientStop { position: 0.0; color: "#0028CFFF" }
+                                    GradientStop { position: 0.35; color: "#0D28CFFF" }
+                                    GradientStop { position: 0.75; color: "#2928CFFF" }
+                                    GradientStop { position: 1.0; color: "#7028CFFF" }
+                                }
+                            }
+                            Rectangle {
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                anchors.bottom: parent.bottom
+                                width: parent.width * 0.88
+                                height: 5
+                                radius: 2
+                                gradient: Gradient {
+                                    orientation: Gradient.Horizontal
+                                    GradientStop { position: 0; color: "#0024CFFF" }
+                                    GradientStop { position: 0.20; color: "#3024CFFF" }
+                                    GradientStop { position: 0.50; color: "#6824CFFF" }
+                                    GradientStop { position: 0.80; color: "#3024CFFF" }
+                                    GradientStop { position: 1; color: "#0024CFFF" }
+                                }
+                            }
+                            Rectangle {
+                                objectName: "autoMatchUnderlight_" + rowItem.modelIndex
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                anchors.bottom: parent.bottom
+                                width: parent.width * 0.84
+                                height: 2
+                                radius: 1
+                                gradient: Gradient {
+                                    orientation: Gradient.Horizontal
+                                    GradientStop { position: 0; color: "#0047DFFF" }
+                                    GradientStop { position: 0.22; color: "#7047DFFF" }
+                                    GradientStop { position: 0.50; color: "#D5FAFF" }
+                                    GradientStop { position: 0.78; color: "#7047DFFF" }
+                                    GradientStop { position: 1; color: "#0047DFFF" }
                                 }
                             }
                         }
