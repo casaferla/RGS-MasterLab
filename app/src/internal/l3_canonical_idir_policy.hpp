@@ -10,6 +10,8 @@ struct IDIRPolicy final {
     std::uint32_t max_passes{2U};
     double step{0.125};
     double minimum_improvement{1e-6};
+    bool balanced_residual_priority{};
+    bool coordinate_pair_blocks{};
 };
 [[nodiscard]] inline bool valid_idir_policy(const IDIRPolicy& p) noexcept {
     return p.max_attempts>0U&&p.max_attempts<=m10_frozen::kMaxRenderAnalyzeAttempts&&
