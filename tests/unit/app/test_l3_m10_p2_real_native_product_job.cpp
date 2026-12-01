@@ -368,6 +368,26 @@ private slots:
         other=population;other[0].configured[0].current_candidate_z=1.6;
         QVERIFY(canonical::numerical_population_digest(other)!=digest);
     }
+    void canonicalSeedObservationPreservesRejectedGate() {
+        const auto base=canonical_fixture();QVERIFY(base);
+        const auto first=canonical_gain_fixture_draft(*base,1.0),second=canonical_gain_fixture_draft(*base,2.0);
+        QVERIFY(first&&second);
+        const std::vector<canonical::SeedStreamEntry> stream{
+            {{},canonical::SeedDisposition::ready,*first},{{},canonical::SeedDisposition::ready,*second}};
+        const auto result=canonical::screen_canonical_seeds(stream,canonical_loudness_cost(9.0),2U,
+            [&](const canonical::CandidateDraft& trial)->std::optional<canonical::NativeDraftQualification> {
+                if(trial.candidate_identity==second->candidate_identity)return {};
+                auto e=canonical_scheduler_fixture_evidence(trial,1.0);
+                e.safety.peak.reason=a::m10_frozen::P2ActualM16SafetyReason::exceeded;
+                e.full_m16_peak=1.1;
+                return e;
+            });
+        QVERIFY(result&&!result->winner&&result->trials.size()==2U);
+        QVERIFY(result->trials[0].measured&&!result->trials[0].admissible&&result->trials[0].observation);
+        QVERIFY(!result->trials[0].observation->peak_pass&&result->trials[0].observation->protected_pass);
+        QVERIFY(result->trials[0].observation->full_m16_peak==std::optional<double>{1.1});
+        QVERIFY(!result->trials[1].measured&&!result->trials[1].observation);
+    }
     void canonicalUnifiedSearchBudgetReservesFreshReplay() {
         canonical::SearchBudget budget;
         QVERIFY(canonical::valid_search_budget(budget));
