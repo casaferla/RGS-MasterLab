@@ -363,6 +363,7 @@ private slots:
     void m18CanonicalWavPreferenceSurvivesSaveAsAndProjectOpen();
     void autoMatchAmountsSurviveSaveAsAndProjectOpen();
     void autoMatchMeasuredReportingPreservesAvailableDomains();
+    void autoMatchProductRouteNeverCreatesNewLegacyOnOrdinaryDefault();
     void m18GoldReplacementAndClearDeniedBeforeSelectorMutation();
     void m18SingleUpstreamBundleRejectsBusyWorkerAndDuplicateBinding();
     void m18CompleteRealProductBinderRequiresVerifiedM17BeforeUserConsent();
@@ -469,6 +470,23 @@ m18CanonicalWavPreferenceSurvivesSaveAsAndProjectOpen()
              M18MasterWavPreferenceCodec::default_pcm24_seed());
     QVERIFY(project::MasterOutputRatePreference::only_known_fields(
         persisted.value()->document().output));
+}
+
+void ProjectSessionTest::autoMatchProductRouteNeverCreatesNewLegacyOnOrdinaryDefault()
+{
+    namespace a=app::l3_automatch;
+    using S=app::ProjectSessionViewModel::M12CurrentMatchState;
+    using M=a::ProductRouteMode;
+    using R=a::ProductSearchRoute;
+    QVERIFY(a::select_product_search_route(M::canonical_default,S::none,true)==R::canonical);
+    QVERIFY(a::select_product_search_route(M::canonical_default,S::none,false)==R::refused);
+    QVERIFY(a::select_product_search_route(M::canonical_default,S::active,false)==R::existing_legacy);
+    QVERIFY(a::select_product_search_route(M::canonical_default,S::suspended,false)==R::existing_legacy);
+    QVERIFY(a::select_product_search_route(M::canonical_default,S::stale,false)==R::refused);
+    QVERIFY(a::select_product_search_route(M::canonical_default,S::manual_transfer,false)==R::refused);
+    QVERIFY(a::select_product_search_route(M::canonical_preview,S::active,false)==R::refused);
+    QVERIFY(a::select_product_search_route(M::canonical_preview,S::none,true)==R::canonical);
+    QVERIFY(a::select_product_search_route(M::legacy_research,S::none,false)==R::existing_legacy);
 }
 
 void ProjectSessionTest::autoMatchMeasuredReportingPreservesAvailableDomains()
