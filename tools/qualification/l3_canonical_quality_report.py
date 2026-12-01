@@ -662,6 +662,29 @@ def summary(report):
             raise ValueError("IDIR eligibility or coupled dispatch count does not reconcile")
         out["idir_eligibility"] = dict(slot_mask=mask, input_gain_eligible=bool(mask & 1),
                                        coupled_proposed=proposed, coupled_dispatched=dispatched)
+    start_rows = entries(report, "IDIR start")
+    out["idir_start"] = None
+    if start_rows:
+        start = one(start_rows, "IDIR starting graph")
+        role, digest = start["role"], start["sha256"]
+        if role not in ("seed", "complement", "repair") or re.fullmatch(r"[a-fA-F0-9]{64}", digest) is None:
+            raise ValueError("invalid IDIR starting graph identity")
+        winners = {r["role"]: r["sha256"] for r in entries(report, "winner graph")}
+        expected_role = "repair" if "repair" in winners else "complement" if "complement" in winners else "seed"
+        if role != expected_role or winners.get(role) != digest:
+            raise ValueError("IDIR starting graph differs from measured winner")
+        active = count(start, "active_mask")
+        if out["slots"] not in (6, 7) or active >= 1 << out["slots"]:
+            raise ValueError("invalid IDIR active slot mask")
+        eligibility = out["idir_eligibility"]
+        if eligibility is not None and eligibility["slot_mask"] & ~active:
+            raise ValueError("IDIR coordinate assigned to inactive DSP")
+        graphs = entries(report, "IDIR graph")
+        if graphs and graphs[0]["center"] != digest:
+            raise ValueError("IDIR first graph differs from measured starting graph")
+        out["idir_start"] = dict(role=role, sha256=digest, active_mask=active,
+            input_gain_active=bool(active & 1), input_gain_stored_db=finite(start, "input_gain_db"),
+            other_active_slots=[slot for slot in range(1, out["slots"]) if active & (1 << slot)])
     rows = entries(report, "IDIR trial")
     indexed = [row for row in rows if "pass_index" in row]
     out["idir_pass_attempts"] = None
