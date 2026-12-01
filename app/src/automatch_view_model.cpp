@@ -77,13 +77,13 @@ bool AutoMatchViewModel::transfer_busy()const{return owner()&&transfer_worker_.v
 bool AutoMatchViewModel::transfer_ready()const{return owner()&&static_cast<bool>(transfer_candidate_);}
 bool AutoMatchViewModel::can_begin_transfer()const
 {
-    return owner()&&!busy()&&!can_adopt()&&!transfer_ready()&&
+    return owner()&&!retirePreviousProject_&&!busy()&&!can_adopt()&&!transfer_ready()&&
         product_.upstream.project.private_m12_match_state()==ProjectSessionViewModel::M12CurrentMatchState::active;
 }
 QString AutoMatchViewModel::transfer_text()const{return owner()?transfer_text_:QString{};}
 bool AutoMatchViewModel::beginTransfer(const QString& instanceId)
 {
-    if(!can_begin_transfer())return false;
+    if(!owner()||refreshing_||!can_begin_transfer())return false;
     auto id=core::Uuid::parse(instanceId.toStdString());
     if(!id)return false;
     auto capture=product_.upstream.project.capture_private_manual_match_transfer(*id.value());
@@ -110,7 +110,7 @@ bool AutoMatchViewModel::transfer_listening()const
 {return owner()&&selector_.private_transfer_audition_active();}
 bool AutoMatchViewModel::listenTransfer()
 {
-    if(!transfer_ready()||busy()||transfer_listening())return false;
+    if(!owner()||refreshing_||retirePreviousProject_||!transfer_ready()||busy()||transfer_listening())return false;
     const auto candidate=transfer_candidate_;
     const auto& capture=candidate->capture();
     if(gold_.selection_revision()!=transfer_reference_revision_||
@@ -149,7 +149,7 @@ void AutoMatchViewModel::discardTransfer()
 }
 bool AutoMatchViewModel::applyTransfer()
 {
-    if(!transfer_ready()||busy()||action_.can_adopt())return false;
+    if(!owner()||refreshing_||retirePreviousProject_||!transfer_ready()||busy()||can_adopt())return false;
     if(transfer_listening()&&!stopTransferListening())return false;
     if(gold_.selection_revision()!=transfer_reference_revision_){discardTransfer();return false;}
     publishing_=true;
@@ -396,7 +396,8 @@ QString AutoMatchViewModel::failure_diagnostics_text()const {
     return text;
 }
 bool AutoMatchViewModel::copyFailureDiagnostics()const {
-    if(owner()&&canonical_selected()){
+    if(!owner()||retirePreviousProject_)return false;
+    if(canonical_selected()){
         const auto report=failure_diagnostics_text();
         auto* clipboard=QGuiApplication::clipboard();
         if(!clipboard||report.isEmpty())return false;
