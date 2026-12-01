@@ -20,6 +20,7 @@ on:
           - canonical-coverage
           - canonical-complement
           - canonical-idir
+          - canonical-idir-reserved
           - canonical-headroom
           - canonical-headroom-complement
           - canonical-quality-suite
@@ -776,7 +777,7 @@ jobs:
             throw "CANONICAL_IDIR_FINE_ARM_FAILED exit=$code"
           }
       - name: Run canonical IDIR coupled arm
-        if: steps.replay_profile.outputs.canonical_idir == 'true'
+        if: steps.replay_profile.outputs.canonical_idir == 'true' || steps.replay_profile.outputs.canonical_idir_reserved == 'true'
         shell: pwsh
         run: |
           $env:PATH="$env:GITHUB_WORKSPACE/6.8.3/msvc2022_64/bin;$env:PATH"
