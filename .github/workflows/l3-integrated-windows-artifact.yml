@@ -358,6 +358,28 @@ jobs:
           if (!($residualLines -match 'Quality balanced residual total=') -or !($residualLines -match 'Quality component rank=1 ')) { throw 'COMPONENT_RESIDUAL_REPORT_MISSING' }
           $residualLines | Set-Content -LiteralPath $residualReport
           Copy-Item -LiteralPath $parallel -Destination (Join-Path $env:RUNNER_TEMP 'replay-result.txt')
+      - name: Run isolated canonical ordinary-chain music diagnostic
+        shell: pwsh
+        run: |
+          $env:PATH="$env:GITHUB_WORKSPACE/6.8.3/msvc2022_64/bin;$env:PATH"
+          $env:RGSML_PLAYBACK_FIR_ROOT=Join-Path $env:GITHUB_WORKSPACE 'build-l3-package/generated/rgsml/fir'
+          $env:RGSML_L3_E2E_RATE='44100'
+          $env:QTEST_FUNCTION_TIMEOUT='4200000'
+          $env:RGSML_AM_PAR_REPLAY_MODE='serial'
+          $env:RGSML_L3_DYNAMICS_ORDER_AB='0'
+          $env:RGSML_L3_CANONICAL_MUSIC_DIAGNOSTIC='1'
+          $exe=@(Get-ChildItem build-l3-package -Filter rgsml_project_session_tests.exe -Recurse)
+          if ($exe.Count -ne 1) { throw 'CANONICAL_MUSIC_EXE_NOT_UNIQUE' }
+          $report=Join-Path $env:RUNNER_TEMP 'replay-canonical-music.txt'
+          & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -o "$report,txt"
+          $code=$LASTEXITCODE
+          if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report | Write-Host }
+          if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Canonical music completed: diagnostic only, live project unchanged' -Quiet)) {
+            throw "CANONICAL_MUSIC_DIAGNOSTIC_FAILED exit=$code"
+          }
+          '## Canonical ordinary-chain music (diagnostic only, not a Product Apply)' >> $env:GITHUB_STEP_SUMMARY
+          Select-String -LiteralPath $report -Pattern 'Canonical music (begin|phase=|fixed already satisfies=|result|total role=|target role=|cost |IDIR summary)' |
+            ForEach-Object {$_.Line} | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
       - name: Retain diagnostic reports only
         if: always()
         uses: actions/upload-artifact@v4
