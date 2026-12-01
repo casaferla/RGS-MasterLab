@@ -1260,10 +1260,10 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         qInfo("Canonical music configuration global=%.17g tonal=%.17g dynamics=%.17g stereo=%.17g loudness=%.17g ceiling_db_tp=%.17g",
             policy.amount.global,policy.amount.domains[0],policy.amount.domains[1],policy.amount.domains[2],
             policy.amount.domains[3],policy.independent_ceiling_db_tp);
-        qInfo("Canonical music begin Fs=%u slots=6 P2=absent total_cap=%u seed_cap=%u refinement_cap=%u fresh_cap=%u complement_cap=%u repair_cap=%u",
+        qInfo("Canonical music begin Fs=%u slots=6 P2=absent total_cap=%u seed_cap=%u refinement_cap=%u fresh_cap=%u complement_cap=%u repair_cap=%u tonal_gain_cap=%u",
             static_cast<unsigned>(nativeRateHz),research.budget.total_attempts,research.budget.seed_attempts,
             research.budget.refinement.max_attempts,research.budget.reserved_fresh_attempts,research.budget.complement_attempts,
-            research.budget.peak_repair_attempts);
+            research.budget.peak_repair_attempts,research.budget.tonal_gain_attempts);
         // This is an isolated nonplaying qualification fixture, not a
         // live transport admission. Actual Windows resource headroom is
         // sampled on the owner for every prospective two-lane batch.
