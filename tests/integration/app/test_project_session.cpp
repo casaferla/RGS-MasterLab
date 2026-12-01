@@ -1167,7 +1167,10 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             bytes[15]=static_cast<std::uint8_t>(n);
             return core::Uuid{bytes};
         };
-        can::CleanProductAction action{controllers,fanout,session.selector,session.gold};
+        // The large test fixture also contains the legacy transaction
+        // path. Do not retain native action storage on its stack.
+        const auto actionOwner=std::make_unique<can::CleanProductAction>(controllers,fanout,session.selector,session.gold);
+        auto& action=*actionOwner;
         using Phase=can::CleanProductAction::Phase;
         const can::ProductUiProjection ui{action};
         if(qualifyOwner) {
