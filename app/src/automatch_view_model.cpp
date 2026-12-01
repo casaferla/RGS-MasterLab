@@ -40,9 +40,12 @@ AutoMatchViewModel::AutoMatchViewModel(Action::Controllers product,const Action:
     connect(&product_.upstream.project,&ProjectSessionViewModel::changed,
         this,&AutoMatchViewModel::refresh,Qt::QueuedConnection);
     connect(&product_.upstream.project,&ProjectSessionViewModel::autoMatchAmountsRestored,this,[this]{
+        // Mark the boundary synchronously; do not poll or publish from inside
+        // openProject's signal emission. A direct observer must not adopt a
+        // review belonging to the project that has just been replaced.
         retirePreviousProject_=true;
-        refresh();
-    },Qt::QueuedConnection);
+        QTimer::singleShot(0,this,&AutoMatchViewModel::refresh);
+    });
 }
 AutoMatchViewModel::~AutoMatchViewModel()
 {
@@ -210,7 +213,7 @@ bool AutoMatchViewModel::can_start()const {
             ProjectSessionViewModel::M12CurrentMatchState::manual_transfer;
 }
 bool AutoMatchViewModel::can_adopt()const {
-    return owner()&&!busy()&&(canonical_selected()?can::ProductUiProjection{*canonicalAction_}.can_adopt():action_.can_adopt());
+    return owner()&&!retirePreviousProject_&&!busy()&&(canonical_selected()?can::ProductUiProjection{*canonicalAction_}.can_adopt():action_.can_adopt());
 }
 bool AutoMatchViewModel::can_cancel()const {
     if(!owner()||publishing_)return false;
@@ -218,7 +221,7 @@ bool AutoMatchViewModel::can_cancel()const {
     return action_.phase()==Action::Phase::searching||action_.can_adopt()||action_.phase()==Action::Phase::verifying;
 }
 bool AutoMatchViewModel::can_change_canonical_history(bool redo)const {
-    if(!owner()||busy()||transfer_ready()||can_adopt()||!canonical_selected()||
+    if(!owner()||retirePreviousProject_||busy()||transfer_ready()||can_adopt()||!canonical_selected()||
        product_.upstream.project.private_m12_audition_publication()==
            ProjectSessionViewModel::M12AuditionPublication::pending)return false;
     const auto now=fanout_.current_owner_snapshot();
@@ -226,20 +229,20 @@ bool AutoMatchViewModel::can_change_canonical_history(bool redo)const {
 }
 bool AutoMatchViewModel::can_undo()const {
     if(canonical_selected())return can_change_canonical_history(false);
-    return owner()&&!busy()&&!transfer_ready()&&!can_adopt()&&
+    return owner()&&!retirePreviousProject_&&!busy()&&!transfer_ready()&&!can_adopt()&&
         (product_.upstream.project.can_undo_private_transferred_manual_edit()||
          product_.upstream.project.can_undo_private_manual_match_transfer()||
          product_.upstream.project.can_undo_private_m12_materialization());
 }
 bool AutoMatchViewModel::can_redo()const {
     if(canonical_selected())return can_change_canonical_history(true);
-    return owner()&&!busy()&&!transfer_ready()&&!can_adopt()&&
+    return owner()&&!retirePreviousProject_&&!busy()&&!transfer_ready()&&!can_adopt()&&
         (product_.upstream.project.can_redo_private_transferred_manual_edit()||
          product_.upstream.project.can_redo_private_manual_match_transfer()||
          product_.upstream.project.can_redo_private_m12_materialization());
 }
 bool AutoMatchViewModel::can_resume()const {
-    return owner()&&!canonical_selected()&&!busy()&&!transfer_ready()&&!can_adopt()&&
+    return owner()&&!retirePreviousProject_&&!canonical_selected()&&!busy()&&!transfer_ready()&&!can_adopt()&&
         product_.upstream.project.can_resume_private_m12_suspension();
 }
 QString AutoMatchViewModel::current_match_text()const {
