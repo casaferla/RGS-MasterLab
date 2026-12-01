@@ -43,6 +43,7 @@
 #include "internal/l3_canonical_project_replay_pcm.hpp"
 #include "internal/l3_canonical_clean_history_cursor.hpp"
 #include "internal/l3_canonical_clean_session_checkpoint.hpp"
+#include "internal/l3_canonical_live_registry_parity.hpp"
 #include "l3_canonical_project_archive_fixture.hpp"
 #ifdef _WIN32
 #include <QTemporaryDir>
@@ -1970,6 +1971,19 @@ private slots:
         const auto typedPcm=canonical::compare_typed_staged_pcm(*typedStage,stagedState,
             legacyStaged->legacy().proposed,{},owners);
         QVERIFY(typedPcm&&typedPcm->bit_identical());
+        // Distinct immutable registry instances are a real worker/live
+        // boundary, not permission to replace the user's registry.
+        const auto copiedRegistry=std::make_shared<const dsp::ModuleRegistry>(*base->registry);
+        const auto copiedBaseline=canonical::capture(copiedRegistry,base->chain,base->bindings);
+        QVERIFY(copiedBaseline&&copiedBaseline->graph_identity==base->graph_identity);
+        const auto copiedState=canonical_fixture_typed_state(*copiedBaseline,typed->chain_id());
+        QVERIFY(copiedState&&copiedState->registry_snapshot()!=base->registry);
+        QVERIFY(!canonical::TypedTransition::prepare(*graphPair,*copiedState,legacyGraph->linked,legacyGraph->bindings));
+        const auto registryPcm=canonical::compare_live_registry_candidate_pcm(*base,refined->incumbent,*copiedState,owners);
+        QVERIFY(registryPcm&&registryPcm->bit_identical());
+        QVERIFY(copiedState->execution_bindings()==base->bindings);
+        QVERIFY(copiedState->registry_snapshot()==copiedRegistry);
+
         auto staleStamp=owners.current_owner;
         ++staleStamp.reference_selection_revision;
         const m10::P2NativeProductWorkerScope staleRenderOwner{staleStamp,owners.current_prepared,
