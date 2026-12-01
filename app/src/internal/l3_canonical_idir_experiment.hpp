@@ -46,6 +46,10 @@ template<class Evaluate>
         const auto slot=slot_index(item.request.slot);if(!slot)return {};
         eligible[*slot]=true;
     }
+    std::uint32_t eligibleMask=0U;
+    for(std::size_t i=0;i<eligible.size();++i)
+        if(eligible[i])eligibleMask|=1U<<i;
+    out.ledger.eligible_slot_mask=eligibleMask;
     auto pending=eligible;
     PairCursor cursor;
     if(previously_attempted.size()>m10_frozen::kMaxRenderAnalyzeAttempts)return {};
@@ -97,8 +101,10 @@ template<class Evaluate>
                     if(!joint)return {};
                     // No partial factorial comparison. If it does not fit,
                     // use the ordinary complete coordinate pair instead.
+                    if(!joint->empty())++out.ledger.coupled_blocks_proposed;
                     if(!joint->empty()&&joint->size()<=remaining) {
                         drafts=std::move(*joint);gain_coupled=true;
+                        ++out.ledger.coupled_blocks_dispatched;
                     }
                 }
                 if(!drafts)drafts=std::move(work->drafts);
