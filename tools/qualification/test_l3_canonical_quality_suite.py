@@ -1,5 +1,5 @@
 import unittest
-from compare_l3_canonical_quality_suite import compare
+from compare_l3_canonical_quality_suite import compare, summarize_tradeoffs
 from test_l3_canonical_seed_parity import complement_arm
 from test_l3_canonical_idir import variant
 from test_l3_canonical_gain_recovery import MANIFEST as BASE_MANIFEST
@@ -49,6 +49,18 @@ class SuiteTests(unittest.TestCase):
         result = compare(base, arms, MANIFEST)
         self.assertEqual(result["status"], "incompatible-experiment")
         self.assertEqual(result["incompatible_arms"], ["fine"])
+
+    def test_tradeoffs_do_not_equate_total_gain_with_all_domains_gain(self):
+        def measured(t,d,s,l):
+            return dict(status="measured-comparison", balanced_target_delta=-1,
+                achieved_delta_pp=dict(Tonal=t,Dynamics=d,Stereo=s,Loudness=l,Total=(t+d+s+l)/4))
+        value = summarize_tradeoffs(dict(
+            gain=measured(0,-1,0,10), tonal=measured(3,0,0,0),
+            dominated=measured(2,0,0,0),
+            incomplete=dict(status="measured-comparison", achieved_delta_pp=dict(Tonal=9))))
+        self.assertEqual(value["domain_frontier"], ["gain","tonal"])
+        self.assertEqual(value["nonregressing_improvements"], ["tonal","dominated"])
+        self.assertFalse(value["authorizes_product_apply"])
 
     def test_missing_arm_rejected(self):
         base, arms = fixture()

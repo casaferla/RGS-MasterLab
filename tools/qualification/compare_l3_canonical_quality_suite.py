@@ -6,12 +6,34 @@ Structural incompatibility remains a failing qualification contract.
 import argparse
 import json
 from pathlib import Path
-from compare_l3_canonical_music import read_report
+from compare_l3_canonical_music import DOMAIN_NAMES, read_report
 from compare_l3_canonical_gain_recovery import compare as recovery
 from compare_l3_canonical_role_coverage import compare as coverage
 from compare_l3_canonical_complements import compare as complement
 from compare_l3_canonical_idir import compare as idir
 from l3_canonical_quality_report import bind_provenance, summary
+
+
+def summarize_tradeoffs(outcomes):
+    """Only independent, comparable fresh measurements; no clipped percentages."""
+    comparable = []
+    for name, result in outcomes.items():
+        delta = result.get("achieved_delta_pp", {})
+        if result["status"] != "measured-comparison" or any(
+                delta.get(domain) is None for domain in (*DOMAIN_NAMES, "Total")):
+            continue
+        comparable.append(dict(arm=name, achieved_delta_pp=delta,
+            balanced_target_delta=result["balanced_target_delta"],
+            improved_domains=[d for d in DOMAIN_NAMES if delta[d] > 0],
+            regressed_domains=[d for d in DOMAIN_NAMES if delta[d] < 0]))
+    def dominates(a, b):
+        x,y=a["achieved_delta_pp"],b["achieved_delta_pp"]
+        return all(x[d] >= y[d] for d in DOMAIN_NAMES) and any(x[d] > y[d] for d in DOMAIN_NAMES)
+    return dict(comparable_arms=comparable,
+        domain_frontier=[a["arm"] for a in comparable if not any(dominates(b,a) for b in comparable)],
+        nonregressing_improvements=[a["arm"] for a in comparable
+            if a["improved_domains"] and not a["regressed_domains"]],
+        authorizes_product_apply=False)
 
 
 def compare(baseline, arms, provenance):
@@ -34,7 +56,7 @@ def compare(baseline, arms, provenance):
     measured = [name for name, value in outcomes.items() if value["status"] == "measured-comparison"]
     return dict(status="incompatible-experiment" if invalid else "diagnostic-suite-complete",
                 measured_arms=measured, incompatible_arms=invalid, baseline=original,
-                outcomes=outcomes, authorizes_product_apply=False)
+                outcomes=outcomes, tradeoffs=summarize_tradeoffs(outcomes), authorizes_product_apply=False)
 
 
 def main():
