@@ -92,7 +92,7 @@ def target(report, role):
 
 def trial_accounting(report, attempts):
     result = {}
-    for kind, phase, key in (("seed trial", "seed", "seed_trials"), ("complement trial", "complement", "complement_trials"), ("repair trial", "repair", "repair_trials"), ("IDIR trial", "idir", "idir_trials")):
+    for kind, phase, key in (("seed trial", "seed", "seed_trials"), ("complement trial", "complement", "complement_trials"), ("repair trial", "repair", "repair_trials"), ("tonal gain trial", "tonal_gain", "tonal_gain_trials"), ("IDIR trial", "idir", "idir_trials")):
         rows = entries(report, kind)
         if len(rows) != attempts[key]:
             raise ValueError(f"{phase}: trial count does not reconcile")
@@ -108,7 +108,7 @@ def trial_accounting(report, attempts):
                 raise ValueError(f"{phase}: duplicate trial")
             seen.add(index)
             measured, admissible = flag(row, "measured"), flag(row, "admissible")
-            accepted = flag(row, "accepted") if phase == "idir" else (flag(row, "chosen") if phase in ("complement", "repair") else False)
+            accepted = flag(row, "accepted") if phase == "idir" else (flag(row, "chosen") if phase in ("complement", "repair", "tonal_gain") else False)
             if (admissible and not measured) or (accepted and not admissible):
                 raise ValueError(f"{phase}: impossible admission state")
             totals["elapsed_us"] += count(row, "elapsed_us")
@@ -144,7 +144,7 @@ def trial_accounting(report, attempts):
 
 def trial_domain_evidence(report):
     """Preserve measured per-trial domain outcomes without imputing zeros."""
-    phases = ("seed", "complement", "repair", "idir", "selected", "fresh")
+    phases = ("seed", "complement", "repair", "tonal_gain", "idir", "selected", "fresh")
     observations = {}
     for row in entries(report, "observation"):
         key = (row["phase"], count(row, "index"))
@@ -176,7 +176,7 @@ def domain_opportunity_evidence(report, fixed, fresh=None):
     values = trial_domain_evidence(report)
     eligible = []
     for phase, kind in (("seed", "seed trial"), ("complement", "complement trial"),
-                        ("repair", "repair trial"), ("idir", "IDIR trial")):
+                        ("repair", "repair trial"), ("tonal_gain", "tonal gain trial"), ("idir", "IDIR trial")):
         for row in entries(report, kind):
             if flag(row, "measured") and flag(row, "admissible"):
                 index = count(row, "index")
@@ -621,15 +621,18 @@ def summary(report):
         "seed_trials", "idir_trials", "qualification_attempts", "fresh_attempts", "total_attempts")}
     attempts["complement_trials"] = count(row, "complement_trials") if "complement_trials" in row else 0
     attempts["repair_trials"] = count(row, "repair_trials") if "repair_trials" in row else 0
+    attempts["tonal_gain_trials"] = count(row, "tonal_gain_trials") if "tonal_gain_trials" in row else 0
     caps = {k: count(begin, k) for k in ("seed_cap", "refinement_cap", "fresh_cap", "total_cap")}
     caps["complement_cap"] = count(begin, "complement_cap") if "complement_cap" in begin else 0
     caps["repair_cap"] = count(begin, "repair_cap") if "repair_cap" in begin else 0
+    caps["tonal_gain_cap"] = count(begin, "tonal_gain_cap") if "tonal_gain_cap" in begin else 0
     if not (attempts["repair_trials"] <= caps["repair_cap"] <= 2
-            and not (caps["repair_cap"] and caps["complement_cap"])
+            and attempts["tonal_gain_trials"] <= caps["tonal_gain_cap"] <= 2
+            and sum(bool(caps[k]) for k in ("repair_cap", "complement_cap", "tonal_gain_cap")) <= 1
             and attempts["seed_trials"] <= caps["seed_cap"] and attempts["idir_trials"] <= caps["refinement_cap"]
             and attempts["fresh_attempts"] <= caps["fresh_cap"] == 1
             and attempts["complement_trials"] <= caps["complement_cap"] <= 2
-            and attempts["qualification_attempts"] == attempts["seed_trials"] + attempts["complement_trials"] + attempts["repair_trials"] + attempts["idir_trials"]
+            and attempts["qualification_attempts"] == attempts["seed_trials"] + attempts["complement_trials"] + attempts["repair_trials"] + attempts["tonal_gain_trials"] + attempts["idir_trials"]
             and attempts["qualification_attempts"] <= caps["total_cap"] - caps["fresh_cap"]
             and attempts["total_attempts"] == attempts["qualification_attempts"] + attempts["fresh_attempts"] <= caps["total_cap"]):
         raise ValueError("inconsistent attempt budget")
@@ -667,10 +670,10 @@ def summary(report):
     if start_rows:
         start = one(start_rows, "IDIR starting graph")
         role, digest = start["role"], start["sha256"]
-        if role not in ("seed", "complement", "repair") or re.fullmatch(r"[a-fA-F0-9]{64}", digest) is None:
+        if role not in ("seed", "complement", "repair", "tonal_gain") or re.fullmatch(r"[a-fA-F0-9]{64}", digest) is None:
             raise ValueError("invalid IDIR starting graph identity")
         winners = {r["role"]: r["sha256"] for r in entries(report, "winner graph")}
-        expected_role = "repair" if "repair" in winners else "complement" if "complement" in winners else "seed"
+        expected_role = "tonal_gain" if "tonal_gain" in winners else "repair" if "repair" in winners else "complement" if "complement" in winners else "seed"
         if role != expected_role or winners.get(role) != digest:
             raise ValueError("IDIR starting graph differs from measured winner")
         active = count(start, "active_mask")
@@ -702,7 +705,7 @@ def summary(report):
         out["idir_pass_attempts"] = counts
         if out["reserve_second_pass"]:
             limit = min(caps["refinement_cap"], caps["total_cap"] - caps["fresh_cap"] -
-                        attempts["seed_trials"] - attempts["complement_trials"] - attempts["repair_trials"])
+                        attempts["seed_trials"] - attempts["complement_trials"] - attempts["repair_trials"] - attempts["tonal_gain_trials"])
             reserve = (4 if out["gain_coupled_second_pass"] else 2) if limit >= 4 else 0
             if counts[0] > limit - reserve:
                 raise ValueError("first IDIR sweep consumed reserved second-pass allowance")
@@ -770,6 +773,7 @@ def summary(report):
     out["timing_ms"]["seed_qualifications"] = out["trials"]["seed"]["elapsed_us"] / 1000
     out["timing_ms"]["complement_qualifications"] = out["trials"]["complement"]["elapsed_us"] / 1000
     out["timing_ms"]["repair_qualifications"] = out["trials"]["repair"]["elapsed_us"] / 1000
+    out["timing_ms"]["tonal_gain_qualifications"] = out["trials"]["tonal_gain"]["elapsed_us"] / 1000
     out["timing_ms"]["idir_qualifications"] = out["trials"]["idir"]["elapsed_us"] / 1000
     ready = flag(row, "ready")
     no_improvement = flag(row, "no_improvement")
