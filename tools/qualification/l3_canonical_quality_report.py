@@ -158,6 +158,19 @@ def diagnostic_cost(report):
     return cost
 
 
+def process_memory(report):
+    rows = entries(report, "process_memory")
+    if not rows:
+        return None  # Older quality reports did not record process memory.
+    row = one(rows, "process memory")
+    if not flag(row, "available"):
+        return None
+    values = {k: count(row, k) for k in ("working_set", "peak_working_set", "private_commit", "peak_pagefile")}
+    if values["peak_working_set"] < values["working_set"]:
+        raise ValueError("invalid process working-set peak")
+    return values
+
+
 def summary(report):
     if report.count(PREFIX + "completed: diagnostic only, live project unchanged") != 1:
         raise ValueError("missing or repeated no-publication completion marker")
@@ -182,6 +195,7 @@ def summary(report):
         "independent_ceiling_db_tp": ceiling,
         "timing_ms": {k: count(phase, k) for k in ("originals_ms", "fixed_ms", "search_ms")},
         "fixed_digest": fingerprint(report, "fixed"),
+        "process_memory_bytes": process_memory(report),
         "fixed_target": target(report, "fixed"),
         "fixed_proximity": proximity(report, "fixed"),
     }
