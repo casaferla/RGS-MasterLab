@@ -1145,6 +1145,15 @@ private slots:
         const auto expectedUndo=project::ProjectSnapshot::create(originalWithNewRevision,extras);
         QVERIFY(expectedUndo&&a::m12_frozen::m12_exact_project_snapshot_equal(
             *expectedUndo.value(),cleanUndo->proposed));
+        QVERIFY(!canonical::prepare_clean_project_rollback(*cleanDraft,*changed.value(),
+            *emptyTyped,emptyTyped->staged_ordinary(),staged->legacy().proposed,{},linkedId));
+        QVERIFY(!canonical::prepare_clean_project_rollback(*cleanDraft,cleanDraft->proposed(),
+            *emptyTyped,*typed,staged->legacy().proposed,{},linkedId));
+        const auto explicitUndo=canonical::prepare_clean_project_rollback(*explicitDraft,explicitDraft->proposed(),
+            *emptyTyped,emptyTyped->staged_ordinary(),staged->legacy().proposed,{},linkedId);
+        QVERIFY(explicitUndo&&explicitUndo->proposed.document().chains.size()==2U);
+        QVERIFY(a::m12_frozen::exact_project_chain_equal(explicitUndo->proposed.document().chains.back(),
+            cleanCarriers->linked_before));
         const auto emptyUndo=canonical::prepare_typed_rollback(*emptyTyped,emptyTyped->staged_ordinary(),
             staged->legacy().proposed,{});
         QVERIFY(emptyUndo);
