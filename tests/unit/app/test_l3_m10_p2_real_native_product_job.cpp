@@ -254,6 +254,23 @@ private slots:
         QVERIFY(result&&result->ledger.stop==canonical::IDIRStop::budget_exhausted);
         QCOMPARE(calls,std::size_t{0});QVERIFY(result->incumbent.candidate_identity==center->candidate_identity);
     }
+    void canonicalIdirCancellationKeepsPreviousIncumbent() {
+        const auto base=canonical_fixture();QVERIFY(base);
+        const auto center=canonical_gain_fixture_draft(*base,3.0);QVERIFY(center);
+        const auto inventory=canonical_gain_fixture_inventory(*base,*center);QVERIFY(inventory);
+        std::atomic<bool> cancellation{false};
+        const auto evaluate=[&](const canonical::CandidateDraft& trial){
+            cancellation.store(true,std::memory_order_release);
+            return std::optional{canonical_scheduler_fixture_evidence(trial,0.0)};
+        };
+        const auto result=canonical::run_idir_experiment(*base,*center,
+            canonical_scheduler_fixture_evidence(*center,4.0),canonical_loudness_cost(9.0),*inventory,
+            canonical::IDIRPolicy{},evaluate,&cancellation);
+        QVERIFY(result&&result->ledger.stop==canonical::IDIRStop::cancelled);
+        QCOMPARE(result->ledger.attempts.size(),std::size_t{1});
+        QCOMPARE(result->ledger.accepted_count(),std::size_t{0});
+        QVERIFY(result->incumbent.candidate_identity==center->candidate_identity);
+    }
     void experimentalDynamicsReservationKeepsLegalCap() {
         namespace m09=a::m09_frozen;namespace m10=a::m10_frozen;
         m09::NativeFamilySeedBank bank;
