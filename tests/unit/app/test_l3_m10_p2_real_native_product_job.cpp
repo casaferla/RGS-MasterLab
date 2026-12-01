@@ -460,8 +460,8 @@ private slots:
         const std::array<bool,4> requested{false,false,false,true};
         const auto assessed=a::m11_frozen::assess_native_fixed_targets(*fixed,amount,requested);
         QVERIFY(assessed.valid_current&&!assessed.all_requested_targets_met);
-        const auto first=canonical_gain_fixture_draft(*base,1.0);
-        const auto second=canonical_gain_fixture_draft(*base,2.0);
+        const auto first=canonical_gain_fixture_draft(*base,0.5);
+        const auto second=canonical_gain_fixture_draft(*base,1.0);
         QVERIFY(first&&second);
         const std::vector<canonical::SeedStreamEntry> stream{
             {{},canonical::SeedDisposition::ready,*first},{{},canonical::SeedDisposition::ready,*second}};
@@ -477,7 +477,7 @@ private slots:
             *pair.value(),*fixed,spec,generation,amount,requested,0.0,true,policy);
         QVERIFY(refined&&refined->ledger.reconciled());
         QVERIFY(refined->evidence.admissible_diagnostic());
-        QVERIFY(refined->ledger.attempts.size()<=2U);
+        QVERIFY(!refined->ledger.attempts.empty()&&refined->ledger.attempts.size()<=2U);
         QVERIFY(!refined->authorizes_apply());
         QVERIFY(base->matches(base->chain,base->bindings));
         for(std::size_t i=0;i<base->bindings.size();++i)
