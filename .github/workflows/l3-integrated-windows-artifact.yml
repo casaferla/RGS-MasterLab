@@ -17,6 +17,7 @@ on:
           - transition
           - canonical-parity
           - canonical-recovery
+          - canonical-coverage
 permissions:
   contents: read
 jobs:
@@ -363,6 +364,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'CANONICAL_SEED_PARITY_COMPARATOR_TEST_FAILED' }
           python ./tools/qualification/test_l3_canonical_gain_recovery.py
           if ($LASTEXITCODE -ne 0) { throw 'CANONICAL_GAIN_RECOVERY_COMPARATOR_TEST_FAILED' }
+          python ./tools/qualification/test_l3_canonical_role_coverage.py
+          if ($LASTEXITCODE -ne 0) { throw 'CANONICAL_ROLE_COVERAGE_COMPARATOR_TEST_FAILED' }
       - name: Run requested legacy replay arms on the same runner
         if: steps.replay_profile.outputs.legacy_serial == 'true' || steps.replay_profile.outputs.legacy_parallel == 'true'
         shell: pwsh
@@ -436,6 +439,7 @@ jobs:
           $env:RGSML_L3_CANONICAL_MUSIC_DIAGNOSTIC='1'
           $env:RGSML_L3_CANONICAL_SEED_LANES='1'
           $env:RGSML_L3_CANONICAL_GAIN_HYPOTHESES='0'
+          $env:RGSML_L3_CANONICAL_ROLE_COVERAGE='0'
           $env:RGSML_MUSIC_REPLAY_PROFILE='${{ steps.replay_profile.outputs.profile }}'
           $exe=@(Get-ChildItem build-l3-package -Filter rgsml_project_session_tests.exe -Recurse)
           if ($exe.Count -ne 1) { throw 'CANONICAL_MUSIC_EXE_NOT_UNIQUE' }
@@ -462,6 +466,7 @@ jobs:
           $env:RGSML_L3_CANONICAL_MUSIC_DIAGNOSTIC='1'
           $env:RGSML_L3_CANONICAL_SEED_LANES='2'
           $env:RGSML_L3_CANONICAL_GAIN_HYPOTHESES='0'
+          $env:RGSML_L3_CANONICAL_ROLE_COVERAGE='0'
           $exe=@(Get-ChildItem build-l3-package -Filter rgsml_project_session_tests.exe -Recurse)
           if ($exe.Count -ne 1) { throw 'CANONICAL_PARITY_EXE_NOT_UNIQUE' }
           $report=Join-Path $env:RUNNER_TEMP 'replay-canonical-parallel.txt'
@@ -484,6 +489,7 @@ jobs:
           $env:RGSML_L3_CANONICAL_MUSIC_DIAGNOSTIC='1'
           $env:RGSML_L3_CANONICAL_SEED_LANES='1'
           $env:RGSML_L3_CANONICAL_GAIN_HYPOTHESES='1'
+          $env:RGSML_L3_CANONICAL_ROLE_COVERAGE='0'
           $exe=@(Get-ChildItem build-l3-package -Filter rgsml_project_session_tests.exe -Recurse)
           if ($exe.Count -ne 1) { throw 'CANONICAL_RECOVERY_EXE_NOT_UNIQUE' }
           $report=Join-Path $env:RUNNER_TEMP 'replay-canonical-recovery.txt'
@@ -492,6 +498,29 @@ jobs:
           if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report | Write-Host }
           if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Canonical music completed: diagnostic only, live project unchanged' -Quiet)) {
             throw "CANONICAL_RECOVERY_ARM_FAILED exit=$code"
+          }
+      - name: Run standalone DSP role coverage arm
+        if: steps.replay_profile.outputs.canonical_coverage == 'true'
+        shell: pwsh
+        run: |
+          $env:PATH="$env:GITHUB_WORKSPACE/6.8.3/msvc2022_64/bin;$env:PATH"
+          $env:RGSML_PLAYBACK_FIR_ROOT=Join-Path $env:GITHUB_WORKSPACE 'build-l3-package/generated/rgsml/fir'
+          $env:RGSML_L3_E2E_RATE='44100'
+          $env:QTEST_FUNCTION_TIMEOUT='4200000'
+          $env:RGSML_AM_PAR_REPLAY_MODE='serial'
+          $env:RGSML_L3_DYNAMICS_ORDER_AB='0'
+          $env:RGSML_L3_CANONICAL_MUSIC_DIAGNOSTIC='1'
+          $env:RGSML_L3_CANONICAL_SEED_LANES='1'
+          $env:RGSML_L3_CANONICAL_GAIN_HYPOTHESES='0'
+          $env:RGSML_L3_CANONICAL_ROLE_COVERAGE='1'
+          $exe=@(Get-ChildItem build-l3-package -Filter rgsml_project_session_tests.exe -Recurse)
+          if ($exe.Count -ne 1) { throw 'CANONICAL_COVERAGE_EXE_NOT_UNIQUE' }
+          $report=Join-Path $env:RUNNER_TEMP 'replay-canonical-coverage.txt'
+          & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -o "$report,txt"
+          $code=$LASTEXITCODE
+          if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report | Write-Host }
+          if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Canonical music completed: diagnostic only, live project unchanged' -Quiet)) {
+            throw "CANONICAL_COVERAGE_ARM_FAILED exit=$code"
           }
       - name: Validate standalone canonical quality evidence
         if: steps.replay_profile.outputs.quality == 'true'
@@ -541,6 +570,24 @@ jobs:
             Get-Content -LiteralPath $comparison >> $env:GITHUB_STEP_SUMMARY
           }
           if ($compareCode -ne 0) { throw 'CANONICAL_RECOVERY_COMPARISON_INCONCLUSIVE' }
+      - name: Compare equal-budget standalone DSP coverage evidence
+        if: steps.replay_profile.outputs.canonical_coverage == 'true'
+        shell: pwsh
+        run: |
+          $base=Join-Path $env:RUNNER_TEMP 'replay-canonical-music.txt'
+          $coverage=Join-Path $env:RUNNER_TEMP 'replay-canonical-coverage.txt'
+          $manifest=Join-Path $env:RUNNER_TEMP 'replay-provenance.json'
+          $json=Join-Path $env:RUNNER_TEMP 'replay-canonical-coverage-quality.json'
+          python ./tools/qualification/l3_canonical_quality_report.py --report "$coverage" --json "$json" --provenance "$manifest"
+          if ($LASTEXITCODE -ne 0) { throw 'CANONICAL_COVERAGE_QUALITY_REPORT_FAILED' }
+          $comparison=Join-Path $env:RUNNER_TEMP 'replay-canonical-coverage-comparison.json'
+          python ./tools/qualification/compare_l3_canonical_role_coverage.py --baseline "$base" --coverage "$coverage" --provenance "$manifest" --output "$comparison"
+          $compareCode=$LASTEXITCODE
+          if (Test-Path -LiteralPath $comparison) {
+            '## Equal-budget standalone DSP coverage (diagnostic only)' >> $env:GITHUB_STEP_SUMMARY
+            Get-Content -LiteralPath $comparison >> $env:GITHUB_STEP_SUMMARY
+          }
+          if ($compareCode -ne 0) { throw 'CANONICAL_COVERAGE_COMPARISON_INCONCLUSIVE' }
       - name: Compare legacy and canonical transition evidence
         if: steps.replay_profile.outputs.transition_compare == 'true'
         shell: pwsh
@@ -574,6 +621,9 @@ jobs:
             ${{ runner.temp }}/replay-canonical-recovery.txt
             ${{ runner.temp }}/replay-canonical-recovery-quality.json
             ${{ runner.temp }}/replay-canonical-recovery-comparison.json
+            ${{ runner.temp }}/replay-canonical-coverage.txt
+            ${{ runner.temp }}/replay-canonical-coverage-quality.json
+            ${{ runner.temp }}/replay-canonical-coverage-comparison.json
           if-no-files-found: warn
           retention-days: 14
       - name: Remove local WAV copies
