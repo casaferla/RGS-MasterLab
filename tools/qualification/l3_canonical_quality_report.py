@@ -421,6 +421,36 @@ def process_memory(report):
     return values
 
 
+def live_owner_evidence(report):
+    prefix = "Canonical live-owner "
+    rows = [line.split(prefix, 1)[1].strip()
+            for line in report.splitlines() if prefix in line]
+    if not rows:
+        return None
+    registry = "registry: exact original Product authority"
+    staged = "checkpoint: staged, exact, nonpublishing"
+    inconclusive = "checkpoint: inconclusive-no-qualified-candidate"
+    if rows.count(registry) != 1:
+        raise ValueError("missing or duplicate live registry authority")
+    if rows.count(inconclusive) == 1 and len(rows) == 2:
+        return dict(status="inconclusive-no-qualified-candidate",
+                    authorizes_product_apply=False, authorizes_verified=False)
+    if rows.count(staged) != 1:
+        raise ValueError("missing or duplicate live checkpoint")
+    publication = one([re.fullmatch(r"publication: actual PCM bit-identical, NOT_VERIFIED, samples=([1-9][0-9]*)", r)
+                       for r in rows if r.startswith("publication:")], "live publication")
+    digest = one([re.fullmatch(r"fresh PCM SHA256: ([a-f0-9]{64})", r)
+                  for r in rows if r.startswith("fresh PCM SHA256:")], "live fresh PCM digest")
+    if not publication or not digest or len(rows) != 6 or rows.count(
+            "history: actual Undo Redo PCM bit-identical, stable ordinary IDs") != 1 or rows.count(
+            "persistence: real .rgsml SaveAs and Open, PCM bit-identical, old history retired") != 1:
+        raise ValueError("incomplete or contradictory live owner evidence")
+    return dict(status="provisional-product-transaction-qualified",
+                samples=int(publication.group(1)), pcm_sha256=digest.group(1),
+                undo_redo_bit_identical=True, persistence_bit_identical=True,
+                authorizes_product_apply=False, authorizes_verified=False)
+
+
 def summary(report):
     if report.count(PREFIX + "completed: diagnostic only, live project unchanged") != 1:
         raise ValueError("missing or repeated no-publication completion marker")
@@ -449,6 +479,9 @@ def summary(report):
         "fixed_target": target(report, "fixed"),
         "fixed_proximity": proximity(report, "fixed"),
     }
+    owner_bridge = live_owner_evidence(report)
+    if owner_bridge is not None:
+        out["live_owner_bridge"] = owner_bridge
     policies = entries(report, "policy")
     policy = one(policies, "search policy") if policies else {}
     for key in ("bounded_input_gain_hypotheses", "standalone_role_coverage", "finer_second_pass",
@@ -550,6 +583,13 @@ def bind_provenance(quality, provenance):
             or not isinstance(provenance.get("run_id"), int) or provenance["run_id"] <= 0
             or not isinstance(provenance.get("run_attempt"), int) or provenance["run_attempt"] <= 0):
         raise ValueError("invalid or wrong-profile replay provenance")
+    bridge = quality.get("live_owner_bridge")
+    if (provenance["profile"] == "canonical-live-owner") != (bridge is not None):
+        raise ValueError("live owner evidence does not match replay profile")
+    if bridge is not None:
+        qualified = bridge["status"] == "provisional-product-transaction-qualified"
+        if qualified != (quality["status"] == "diagnostic-ready"):
+            raise ValueError("live owner result contradicts diagnostic outcome")
     return dict(quality, provenance=provenance)
 
 
