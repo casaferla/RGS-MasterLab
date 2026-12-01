@@ -20,6 +20,7 @@ struct ScheduledSearchPolicy final {
     bool standalone_role_coverage{};
     bool refine_unchanged_active_input_gain{};
     bool fixed_headroom_gain_hypotheses{};
+    bool joint_headroom_gain_hypothesis{};
 };
 struct GainHypothesisContext final {
     std::optional<double> fixed_peak_linear,residual_db;
@@ -44,6 +45,7 @@ struct NativeScheduledSearch final {
     const auto stopped=[&](){return cancellation&&cancellation->load(std::memory_order_acquire);};
     if(stopped()||!file_based_lra_policy_attested||!valid_search_budget(policy.budget)||
        (policy.fixed_headroom_gain_hypotheses&&policy.bounded_input_gain_hypotheses)||
+       (policy.joint_headroom_gain_hypothesis&&!policy.fixed_headroom_gain_hypotheses)||
        (policy.p2_coordinates&&!m09_frozen::valid_native_p2_coordinate_policy(*policy.p2_coordinates)))return {};
     const auto gate=m11_frozen::assess_native_fixed_targets(fixed,amount,requested);
     if(!gate.valid_current||gate.all_requested_targets_met)return {};
@@ -63,6 +65,8 @@ struct NativeScheduledSearch final {
     if(policy.fixed_headroom_gain_hypotheses&&
        (!fixed.measured_m16_linear_peak||
         !insert_headroom_gain_hypotheses(baseline,*bank,permissions,*fixed.measured_m16_linear_peak,independent_ceiling,*order)))return {};
+    if(policy.joint_headroom_gain_hypothesis&&
+       !insert_joint_headroom_gain_hypothesis(baseline,*bank,permissions,*order))return {};
     auto stream=canonical_seed_stream(baseline,*bank,*order,permissions,policy.budget.seed_attempts);
     if(!stream||stopped())return {};
     const auto rate=owners.current_prepared->view().format().sample_rate().value();
