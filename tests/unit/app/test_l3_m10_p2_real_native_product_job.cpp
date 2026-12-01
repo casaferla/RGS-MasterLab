@@ -528,7 +528,7 @@ private slots:
         QVERIFY(order[1].family.micro==t.micro&&order[1].family.macro==m09::MacroMode::none);
         QVERIFY(order[2].family.loudness==g.loudness);
         QVERIFY(order[3].family.macro==joint.macro&&order[3].family.micro==joint.micro);
-        const auto stream=canonical::canonical_seed_stream(*base,bank,order,3U);
+        const auto stream=canonical::canonical_seed_stream(*base,bank,order,allow,3U);
         QVERIFY(stream);
         for(std::size_t i=0;i<3U;++i)QVERIFY((*stream)[i].candidate);
         QVERIFY((*stream)[3].disposition==canonical::SeedDisposition::budget_excluded);

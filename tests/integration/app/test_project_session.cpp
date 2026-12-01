@@ -568,6 +568,17 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         auto withTransient=dsp::ModuleRegistry::with_transient_shaper_offline(std::move(*withDynamic.value()));QVERIFY(withTransient);
         auto ordinary=app::MasteringChainState::create_product_default(*withTransient.value(),
             session.chainId,session.gainId,session.eqId,session.compId,stereo);QVERIFY(ordinary);
+        // Both independently launched canonical parity arms must begin
+        // with exactly the same typed graph, including existing band IDs.
+        // Leave the actual Product default UUID generator unchanged.
+        const auto neutralBand=dsp::EqBandParameters::create(
+            *core::Uuid::parse("e6200000-0000-4000-8000-000000000005").value(),
+            true,dsp::EqFilterType::BELL,dsp::EqRouting::STEREO,
+            dsp::BellPayload{1000.0,0.0,0.707});
+        QVERIFY(neutralBand);
+        const auto neutralEq=dsp::ParametricEqParameters::create({*neutralBand.value()});
+        QVERIFY(neutralEq);
+        QVERIFY(ordinary.value()->set_parametric_eq_parameters(*neutralEq.value()));
         const auto de=dsp::DynamicEqParameters::create_default(*core::Uuid::parse("e6200000-0000-4000-8000-000000000004").value());
         const auto ts=dsp::TransientShaperParameters::create_default();QVERIFY(de&&ts);
         auto extended=app::MasteringChainState::with_manual_match_dsps(std::move(*ordinary.value()),
