@@ -1111,6 +1111,20 @@ private slots:
         QVERIFY((*stream)[2].disposition==canonical::SeedDisposition::budget_excluded);
         QVERIFY((*stream)[3].disposition==canonical::SeedDisposition::not_available);
     }
+    void canonicalSeedPlanValidatesBeforeDispatch() {
+        const auto base=canonical_fixture();QVERIFY(base);
+        const auto first=canonical_gain_fixture_draft(*base,1.0),second=canonical_gain_fixture_draft(*base,2.0);
+        QVERIFY(first&&second);
+        std::vector<canonical::SeedStreamEntry> stream{
+            {{},canonical::SeedDisposition::ready,*first},{{},canonical::SeedDisposition::ready,*second}};
+        const auto fixed=canonical_loudness_cost(9.0);
+        const auto plan=canonical::plan_seed_screen(stream,fixed,1U);
+        QVERIFY(plan&&plan->budget_exhausted&&plan->indices==std::vector<std::size_t>{0U});
+        stream[1].candidate=*first;
+        QVERIFY(!canonical::plan_seed_screen(stream,fixed,2U));
+        stream[1].disposition=canonical::SeedDisposition::not_available;
+        QVERIFY(!canonical::plan_seed_screen(stream,fixed,2U));
+    }
     void canonicalSeedScreenRejectsUnsafeBestLoss() {
         const auto base=canonical_fixture();QVERIFY(base);
         const auto a1=canonical_gain_fixture_draft(*base,1.0);
