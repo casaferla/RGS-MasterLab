@@ -1303,15 +1303,20 @@ private slots:
         const auto typedPcm=canonical::compare_typed_staged_pcm(*typedStage,stagedState,
             legacyStaged->legacy().proposed,{},owners);
         QVERIFY(typedPcm&&typedPcm->bit_identical());
-        auto staleRenderOwner=owners;
-        ++staleRenderOwner.current_owner.reference_selection_revision;
+        auto staleStamp=owners.current_owner;
+        ++staleStamp.reference_selection_revision;
+        const m10::P2NativeProductWorkerScope staleRenderOwner{staleStamp,owners.current_prepared,
+            owners.frozen_registry,owners.frozen_manual,owners.frozen_manual_bindings,
+            owners.maximum_block_frames,owners.current_qt_product_epoch_and_m09_m11_attested};
         QVERIFY(!legacyStaged->render_owner_matches(staleRenderOwner));
-        auto differentGeometry=owners;
         const auto otherBlock=core::FrameCount::create(2048);QVERIFY(otherBlock);
-        differentGeometry.maximum_block_frames=*otherBlock.value();
+        const m10::P2NativeProductWorkerScope differentGeometry{owners.current_owner,owners.current_prepared,
+            owners.frozen_registry,owners.frozen_manual,owners.frozen_manual_bindings,
+            *otherBlock.value(),owners.current_qt_product_epoch_and_m09_m11_attested};
         QVERIFY(!legacyStaged->render_owner_matches(differentGeometry));
-        auto missingPrepared=owners;
-        missingPrepared.current_prepared.reset();
+        const m10::P2NativeProductWorkerScope missingPrepared{owners.current_owner,{},
+            owners.frozen_registry,owners.frozen_manual,owners.frozen_manual_bindings,
+            owners.maximum_block_frames,owners.current_qt_product_epoch_and_m09_m11_attested};
         QVERIFY(!legacyStaged->render_owner_matches(missingPrepared));
         QVERIFY(!canonical::compare_typed_staged_pcm(*typedStage,stagedState,
             legacyStaged->legacy().proposed,{},staleRenderOwner));
