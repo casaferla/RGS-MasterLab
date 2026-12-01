@@ -25,7 +25,7 @@ def manifest(commit, executable, prepared, reference, profile, run_id, run_attem
     hashes = {"prepared": sha256_file(prepared), "reference": sha256_file(reference)}
     if hashes != EXPECTED:
         raise ValueError("benchmark audio identity mismatch")
-    if profile not in ("quality", "legacy-parity", "dynamics-order", "transition"):
+    if profile not in ("quality", "legacy-parity", "dynamics-order", "transition", "canonical-parity"):
         raise ValueError("invalid profile")
     if int(run_id) <= 0 or int(run_attempt) <= 0:
         raise ValueError("invalid CI run identity")
