@@ -14,6 +14,7 @@
 #include "internal/l3_native_qt_search_handoff.hpp"
 #include "internal/l3_native_qt_product_action.hpp"
 #include "l3_canonical_music_report.hpp"
+#include "l3_work_dynamics_witness.hpp"
 #include "internal/l3_canonical_clean_session_checkpoint.hpp"
 #include "internal/l3_canonical_clean_apply_request.hpp"
 #include "internal/l3_canonical_clean_product_review.hpp"
@@ -874,11 +875,24 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
     const auto planId=uuidOf("e6000000-0000-4000-8000-000000000001");
     const auto controllerId=uuidOf("e6000000-0000-4000-8000-000000000002");
     const auto linkedId=uuidOf("e6000000-0000-4000-8000-000000000003");
-    const auto amount=fullTrackBenchmark?
+    const bool workWitness=qEnvironmentVariableIntValue("RGSML_L3_WORK_DYNAMICS_WITNESS")==1;
+    QVERIFY(!workWitness||(fullTrackBenchmark&&canonicalMusic&&!canonicalVmSmoke));
+    if(workWitness) {
+        const auto fileSha=[](const QString& path)->QByteArray{
+            QFile file(path);
+            if(!file.open(QIODevice::ReadOnly))return {};
+            QCryptographicHash sha(QCryptographicHash::Sha256);
+            if(!sha.addData(&file))return {};
+            return sha.result().toHex();
+        };
+        QCOMPARE(fileSha(sourcePath),QByteArray("7b7c734f79c76e6e5b5559a54a37f932a898a8a9a3de3259d8ddf02f760b4f8d"));
+        QCOMPARE(fileSha(referencePath),QByteArray("59343c55dec42e08544280af2e019be66d6cf2cb4c6911b17253d1b4f4a9c5f7"));
+    }
+    const auto amount=fullTrackBenchmark&&!workWitness?
         a::m08_frozen::AmountConfig{0.80,{0.90,0.85,0.95,0.90},1U}:
         a::m08_frozen::AmountConfig{1.0,{1.0,1.0,1.0,1.0},1U};
     const std::array<bool,4> requested{fullTrackBenchmark,fullTrackBenchmark,fullTrackBenchmark,true};
-    if(fullTrackBenchmark)
+    if(fullTrackBenchmark&&!workWitness)
         qInfo("Music replay: Total=80 Tonal=90 Dynamics=85 Stereo=95 Loudness=90; source Fs=%u reference Fs=%lld; independent ceiling=0 dBTP",
             static_cast<unsigned>(nativeRateHz),
             static_cast<long long>(referenceWav.audio_format().sample_rate().value()));
@@ -1096,6 +1110,33 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         differentAmount,policy.requested,0.0));
     QVERIFY(!a::build_current_native_qt_product_policy(*captured,
         policy.amount,policy.requested,0.1));
+    if(workWitness) {
+        namespace can=a::canonical;
+        const auto beforePcm=session.selector.processed_realization_snapshot();
+        const auto beforeBindings=session.masteringChainState->execution_bindings();
+        can::SeedPermissions allow;allow.allow_activation.fill(true);allow.allow_payload_change.fill(true);
+        allow.allow_activation[6]=false;allow.allow_payload_change[6]=false;
+        const auto result=can::work_witness::replay(*captured,policy,allow,
+            uuidOf("e7900000-0000-4000-8000-000000000001"));
+        QVERIFY(result&&result->trials.size()==3U);
+        QVERIFY(result->invocations>=3U&&result->invocations<=6U);
+        qInfo("Work Dynamics fixed sha256=%s attempts=%zu amount=1 ceiling=0",
+            result->fixed_population_digest.c_str(),result->invocations);
+        for(std::size_t i=0;i<result->trials.size();++i) {
+            const auto& t=result->trials[i];
+            qInfo("Work Dynamics trial index=%zu gain=%.17g sha256=%s admitted=%d fresh=%d pcm=%s",
+                i,t.gain_db,t.graph_sha256.c_str(),t.measured.admissible_diagnostic()?1:0,
+                t.fresh_conforming?1:0,t.fresh_pcm_sha256.c_str());
+            can::music_report::observation("work_dynamics",i,can::summarize_attempt(t.measured));
+            QVERIFY(!t.measured.admissible_diagnostic()||t.fresh_conforming);
+            QVERIFY(!t.measured.authorizes_apply());
+        }
+        QVERIFY(a::native_qt_search_still_current_on_owner(controllers,fanout,session.selector,session.gold,*captured));
+        QVERIFY(session.selector.processed_realization_snapshot()==beforePcm);
+        QVERIFY(session.masteringChainState->execution_bindings()==beforeBindings);
+        qInfo("Work Dynamics completed: diagnostic only, live project unchanged");
+        return;
+    }
     if(canonicalMusic) {
         namespace can=a::canonical;
         const bool qualifyOwner=qEnvironmentVariableIntValue("RGSML_L3_CANONICAL_LIVE_OWNER")==1;
