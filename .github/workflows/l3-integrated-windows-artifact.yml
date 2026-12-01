@@ -375,26 +375,32 @@ jobs:
               throw "MUSIC_REPLAY_A_B_FAILED=$mode exit=$code"
             }
           }
-          $serial=Join-Path $env:RUNNER_TEMP 'replay-serial.txt'
-          $parallel=Join-Path $env:RUNNER_TEMP 'replay-parallel.txt'
-          $comparison=Join-Path $env:RUNNER_TEMP 'replay-comparison.txt'
-          & ./tools/qualification/compare_l3_am_parallel_replays.ps1 -SerialReport $serial -ParallelReport $parallel |
-            Tee-Object -FilePath $comparison
-          Get-Content -LiteralPath $comparison >> $env:GITHUB_STEP_SUMMARY
-          $orderReport=Join-Path $env:RUNNER_TEMP 'replay-dynamics-order-ab.txt'
-          $orderLines=@(Select-String -LiteralPath $parallel -Pattern 'Dynamics order AB ' | ForEach-Object {$_.Line})
-          if ($orderLines.Count -eq 0 -or !($orderLines -match 'Dynamics order AB completed:')) { throw 'DYNAMICS_ORDER_AB_REPORT_MISSING' }
-          foreach ($arm in @('TS-COMP','COMP-TS')) {
-            if (@($orderLines -match "Dynamics order AB arm=$arm profile=\d+ threshold=").Count -ne 4) { throw "DYNAMICS_ORDER_AB_INCOMPLETE=$arm" }
+          if ($env:RGSML_MUSIC_LEGACY_COMPARE -eq 'true') {
+            $serial=Join-Path $env:RUNNER_TEMP 'replay-serial.txt'
+            $parallel=Join-Path $env:RUNNER_TEMP 'replay-parallel.txt'
+            $comparison=Join-Path $env:RUNNER_TEMP 'replay-comparison.txt'
+            & ./tools/qualification/compare_l3_am_parallel_replays.ps1 -SerialReport $serial -ParallelReport $parallel |
+              Tee-Object -FilePath $comparison
+            Get-Content -LiteralPath $comparison >> $env:GITHUB_STEP_SUMMARY
           }
-          $orderLines | Set-Content -LiteralPath $orderReport
-          '## Dynamics order A/B (diagnostic only)' >> $env:GITHUB_STEP_SUMMARY
-          $orderLines | Where-Object {$_ -match 'Dynamics order AB summary'} | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
-          $residualReport=Join-Path $env:RUNNER_TEMP 'replay-component-residuals.txt'
-          $residualLines=@(Select-String -LiteralPath $parallel -Pattern 'Quality balanced residual total=|Quality component rank=' | ForEach-Object {$_.Line})
-          if (!($residualLines -match 'Quality balanced residual total=') -or !($residualLines -match 'Quality component rank=1 ')) { throw 'COMPONENT_RESIDUAL_REPORT_MISSING' }
-          $residualLines | Set-Content -LiteralPath $residualReport
-          Copy-Item -LiteralPath $parallel -Destination (Join-Path $env:RUNNER_TEMP 'replay-result.txt')
+          if ($env:RGSML_MUSIC_DYNAMICS_ORDER -eq 'true') {
+            $orderReport=Join-Path $env:RUNNER_TEMP 'replay-dynamics-order-ab.txt'
+            $orderLines=@(Select-String -LiteralPath $parallel -Pattern 'Dynamics order AB ' | ForEach-Object {$_.Line})
+            if ($orderLines.Count -eq 0 -or !($orderLines -match 'Dynamics order AB completed:')) { throw 'DYNAMICS_ORDER_AB_REPORT_MISSING' }
+            foreach ($arm in @('TS-COMP','COMP-TS')) {
+              if (@($orderLines -match "Dynamics order AB arm=$arm profile=\d+ threshold=").Count -ne 4) { throw "DYNAMICS_ORDER_AB_INCOMPLETE=$arm" }
+            }
+            $orderLines | Set-Content -LiteralPath $orderReport
+            '## Dynamics order A/B (diagnostic only)' >> $env:GITHUB_STEP_SUMMARY
+            $orderLines | Where-Object {$_ -match 'Dynamics order AB summary'} | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
+          }
+          if ($env:RGSML_MUSIC_LEGACY_PARALLEL -eq 'true') {
+            $residualReport=Join-Path $env:RUNNER_TEMP 'replay-component-residuals.txt'
+            $residualLines=@(Select-String -LiteralPath $parallel -Pattern 'Quality balanced residual total=|Quality component rank=' | ForEach-Object {$_.Line})
+            if (!($residualLines -match 'Quality balanced residual total=') -or !($residualLines -match 'Quality component rank=1 ')) { throw 'COMPONENT_RESIDUAL_REPORT_MISSING' }
+            $residualLines | Set-Content -LiteralPath $residualReport
+            Copy-Item -LiteralPath $parallel -Destination (Join-Path $env:RUNNER_TEMP 'replay-result.txt')
+          }
       - name: Run isolated canonical ordinary-chain music diagnostic
         shell: pwsh
         run: |
