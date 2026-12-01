@@ -72,6 +72,7 @@ template<class Evaluate,class Coordinates>
     // Keep the rejection ledger even if the resulting candidate does
     // not improve on Fixed. The native wrapper must not replay it.
     out.refinement=std::move(*refined);out.original_anchor=*approved;
+    if(out.qualification_attempts!=out.screen.trials.size()+out.refinement->ledger.attempts.size())return {};
     return out;
 }
 } // namespace rgsml::app::l3_automatch::canonical
