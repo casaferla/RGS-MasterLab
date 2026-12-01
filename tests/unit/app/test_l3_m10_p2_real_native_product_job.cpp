@@ -41,6 +41,7 @@
 #include "internal/l3_canonical_clean_project_redo.hpp"
 #include "internal/l3_canonical_clean_apply_transaction.hpp"
 #include "internal/l3_canonical_project_replay_pcm.hpp"
+#include "internal/l3_canonical_clean_history_cursor.hpp"
 #include "l3_canonical_project_archive_fixture.hpp"
 #ifdef _WIN32
 #include <QTemporaryDir>
@@ -2173,6 +2174,28 @@ private slots:
         const auto changedUndo=project::ProjectSnapshot::create(changedUndoDoc,extras);
         QVERIFY(changedUndo&&!canonical::prepare_clean_project_redo(*cleanDraft,*changedUndo.value(),
             *emptyTyped,cleanUndo->typed.ordinary,cleanUndo->typed.graphs.linked,{},linkedId));
+        auto cursor=canonical::CleanHistoryCursor::begin(*transaction);
+        QVERIFY(cursor&&cursor->applied()&&!cursor->authorizes_history_mutation());
+        QVERIFY(!cursor->step(true,cursor->snapshot(),cursor->ordinary(),staged->legacy().proposed,{}));
+        const auto initialRevision=cursor->ordinary().chain().revision();
+        for(std::size_t iteration=0;iteration<6U;++iteration) {
+            const bool redoStep=(iteration%2U)!=0U;
+            const auto priorCursor=*cursor;
+            auto next=cursor->step(redoStep,cursor->snapshot(),cursor->ordinary(),staged->legacy().proposed,{});
+            QVERIFY(next&&next->applied()==redoStep&&!next->authorizes_history_mutation());
+            QCOMPARE(next->ordinary().chain().revision(),initialRevision+iteration+1U);
+            QVERIFY(next->ordinary().execution_bindings()==(redoStep?refined->incumbent.bindings:base->bindings));
+            QVERIFY(next->snapshot().document().chains.size()==1U);
+            QVERIFY(next->snapshot().optional_entries()[0].bytes==extras[0].bytes);
+            QVERIFY(!priorCursor.matches(next->snapshot(),next->ordinary(),staged->legacy().proposed,{}));
+            QVERIFY(!next->step(!redoStep,priorCursor.snapshot(),next->ordinary(),staged->legacy().proposed,{}));
+            cursor=std::move(next);
+        }
+        QVERIFY(cursor->applied());
+        auto tamperedHistory=cursor->snapshot().document();
+        tamperedHistory.displayName="User edit after redo";
+        const auto tamperedSnapshot=project::ProjectSnapshot::create(tamperedHistory,extras);
+        QVERIFY(tamperedSnapshot&&!cursor->step(false,*tamperedSnapshot.value(),cursor->ordinary(),staged->legacy().proposed,{}));
         const auto explicitRedo=canonical::prepare_clean_project_redo(*explicitDraft,explicitUndo->proposed,
             *emptyTyped,explicitUndo->typed.ordinary,explicitUndo->typed.graphs.linked,{},linkedId);
         QVERIFY(explicitRedo&&explicitRedo->proposed.document().chains.size()==2U);
