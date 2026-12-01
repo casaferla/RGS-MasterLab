@@ -25,6 +25,14 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual(order["dynamics_order"], "true")
         self.assertEqual(order["legacy_compare"], "false")
 
+    def test_canonical_parity_runs_only_canonical_arms(self):
+        value = outputs(resolve("push", head_message="research [music=canonical-parity]"))
+        self.assertEqual(value["quality"], "true")
+        self.assertEqual(value["canonical_parallel"], "true")
+        for key in ("legacy_serial", "legacy_parallel", "legacy_compare", "dynamics_order", "transition_compare"):
+            self.assertEqual(value[key], "false")
+        self.assertEqual(outputs("quality")["canonical_parallel"], "false")
+
     def test_commit_body_does_not_opt_in(self):
         self.assertEqual(resolve("push", head_message="Docs\n[music=transition]"), "quality")
 
