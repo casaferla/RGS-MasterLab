@@ -23,6 +23,13 @@ def report(ready=True):
         "Canonical music fixed already satisfies=0",
         f"Canonical music result ready={int(ready)} seed_trials=8 idir_trials=6 qualification_attempts=14 fresh_attempts={int(ready)} total_attempts={14+int(ready)} no_improvement=0 refinement_unavailable=0 cancelled=0",
     ]
+    for phase, count in (("seed", 8), ("idir", 6)):
+        for i in range(count):
+            if phase == "seed":
+                rows.append(f"Canonical music seed trial index={i} measured=1 admissible={int(i != 0)} balanced=1")
+            else:
+                rows.append(f"Canonical music IDIR trial index={i} slot=0 measured=1 admissible=1 accepted={int(i == 0)}")
+            rows.append(f"Canonical music observation phase={phase} index={i} raw=1 peak=0.9 peak_pass=1 protected_pass={int(phase != 'seed' or i != 0)} stereo_required=1 stereo_pass=1")
     if ready:
         rows.extend([
             *population("fresh", 20),
@@ -44,6 +51,19 @@ class QualityReportTests(unittest.TestCase):
         result = summary(report(False))
         self.assertEqual(result["status"], "no-conforming-candidate")
         self.assertNotIn("fresh_proximity", result)
+
+    def test_trial_rejection_counters(self):
+        result = summary(report())
+        self.assertEqual(result["trials"]["seed"]["protected_fail"], 1)
+        self.assertEqual(result["trials"]["idir"]["accepted"], 1)
+
+    def test_unsafe_admission_is_rejected(self):
+        with self.assertRaises(ValueError):
+            summary(report().replace("index=0 measured=1 admissible=0", "index=0 measured=1 admissible=1"))
+
+    def test_duplicate_trial_is_rejected(self):
+        with self.assertRaises(ValueError):
+            summary(report().replace("seed trial index=1", "seed trial index=0"))
 
     def test_independent_gate_is_required(self):
         with self.assertRaises(ValueError):
