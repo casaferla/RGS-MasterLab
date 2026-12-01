@@ -928,6 +928,10 @@ private slots:
             *fixed,generation,amount,requested,0.0,*linked.value(),{},allow,false);
         QVERIFY(staged&&!staged->authorizes_apply());
         QVERIFY(staged->still_current(owners,*fixed,generation,amount,requested,0.0,*linked.value(),{}));
+        QVERIFY(staged->transaction_preflight_current(owners,*fixed,generation,amount,requested,0.0,
+            *linked.value(),{},allow,false));
+        QVERIFY(!staged->transaction_preflight_current(owners,*fixed,generation,amount,requested,0.0,
+            *linked.value(),{},canonical::SeedPermissions{},false));
         QVERIFY(staged->ordinary().candidate_identity==refined->incumbent.candidate_identity);
         QVERIFY(staged->legacy().proposed.instances().empty()&&staged->changes().size()==1U);
         auto changedAmount=amount;++changedAmount.independent_amount_revision;
