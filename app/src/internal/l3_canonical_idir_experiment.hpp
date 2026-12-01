@@ -58,6 +58,7 @@ template<class Evaluate>
         if(cancelled()){out.ledger.stop=IDIRStop::cancelled;return out;}
         ++out.ledger.passes;
         const auto step=idir_pass_step(policy,pass);
+        const auto passLimit=idir_pass_attempt_limit(policy,pass);
         InteractionMask revisit{};
         bool improved=false,examined_pair=false;
         for(std::size_t block_count=0;block_count<eligible.size();++block_count) {
@@ -65,6 +66,7 @@ template<class Evaluate>
             if(out.ledger.attempts.size()>=policy.max_attempts){
                 out.ledger.stop=IDIRStop::budget_exhausted;return out;
             }
+            if(out.ledger.attempts.size()>=passLimit)break;
             const auto ranks=policy.balanced_residual_priority?
                 balanced_idir_priorities(out.evidence.residuals,fixed,out.evidence.target,pending):
                 idir_priorities(out.evidence.residuals,pending);
@@ -75,7 +77,7 @@ template<class Evaluate>
             pending[*index]=false;
             current=idir_rebind_inventory(baseline,out.incumbent,original);
             if(!current)return {};
-            const auto remaining=static_cast<std::size_t>(policy.max_attempts)-out.ledger.attempts.size();
+            const auto remaining=static_cast<std::size_t>(passLimit)-out.ledger.attempts.size();
             std::optional<std::vector<CandidateDraft>> drafts;
             bool gain_coupled=false;
             if(policy.coordinate_pair_blocks) {
@@ -96,7 +98,12 @@ template<class Evaluate>
                 examined_pair=examined_pair||!drafts->empty();
             }else drafts=idir_decode_block(baseline,out.incumbent,*current,block,step,remaining,seen);
             if(!drafts)return {};
-            if(drafts->size()>remaining){out.ledger.stop=IDIRStop::budget_exhausted;return out;}
+            if(drafts->size()>remaining){
+                // A reserved second-pass allowance is not global budget
+                // exhaustion. Never dispatch a partial same-center block.
+                if(passLimit<policy.max_attempts)break;
+                out.ledger.stop=IDIRStop::budget_exhausted;return out;
+            }
             std::optional<CandidateDraft> best_draft;
             std::optional<NativeDraftQualification> best_evidence;
             auto best_score=out.score;
