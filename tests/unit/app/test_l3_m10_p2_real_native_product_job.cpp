@@ -1204,6 +1204,27 @@ private slots:
         QVERIFY(integrated->search.refinement->incumbent.candidate_identity==refined->incumbent.candidate_identity);
         qInfo("Canonical integrated search: P2=%d attempts=%zu fresh=%zu total=%.12g",
             includeP2?1:0,integrated->total_attempts(),integrated->fresh_attempts,integrated->total->total);
+        // Derive candidates from the actual independent Fixed and native
+        // source geometry, not from hard-coded synthetic candidate gains.
+        std::uint32_t allocationSerial=0U;
+        const auto allocateBand=[&]() {
+            core::Uuid::Bytes bytes{};bytes[0]=0xbd;
+            const auto serial=++allocationSerial;
+            bytes[12]=static_cast<std::uint8_t>(serial>>24U);
+            bytes[13]=static_cast<std::uint8_t>(serial>>16U);
+            bytes[14]=static_cast<std::uint8_t>(serial>>8U);
+            bytes[15]=static_cast<std::uint8_t>(serial);
+            return core::Uuid{bytes};
+        };
+        const auto bank=canonical::derive_canonical_native_bank(*base,owners,*pair.value(),*fixed,spec,
+            generation,amount,requested,0.0,allocateBand,{});
+        QVERIFY(bank&&bank->gain);
+        QVERIFY(allocationSerial>=3U);
+        QVERIFY(std::abs(bank->gain->payload.gain_db()-2.0)<1e-6);
+        QVERIFY(bank->tonal.empty()&&bank->spectral.empty()&&bank->side.empty());
+        auto badFixed=*fixed;badFixed.exact_fixed_graph_content.push_back(0U);
+        QVERIFY(!canonical::derive_canonical_native_bank(*base,owners,*pair.value(),badFixed,spec,
+            generation,amount,requested,0.0,allocateBand,{}));
         // Verify both actual typed ordinary snapshots and the retired
         // REF_LINKED snapshot; no single-segment publication is accepted.
         const auto typed=canonical_fixture_typed_state(*base,uuid("be000000-0000-4000-8000-000000000707"));
