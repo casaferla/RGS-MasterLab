@@ -71,6 +71,8 @@ def validate_graph_evidence(report, value):
     idir_trials = {count(row, "index"): row for row in entries(report, "IDIR trial")}
     admitted_seeds = {sha for index, sha in seeds if flag(seed_trials[index], "admissible")}
     incumbent = winners.get("seed")
+    if admitted_seeds and incumbent is None:
+        raise ValueError("admitted seed screen has no winner")
     if incumbent is not None and incumbent not in admitted_seeds:
         raise ValueError("seed winner was not admitted")
     if "complement" in winners:
@@ -125,7 +127,7 @@ def compare(serial, parallel):
         raise ValueError("incorrect parity arm lane mode")
     checks = ("sample_rate_hz", "slots", "p2", "amounts", "independent_ceiling_db_tp",
               "fixed_digest", "fixed_target", "fixed_proximity", "caps", "bounded_input_gain_hypotheses", "standalone_role_coverage",
-              "finer_second_pass", "gain_coupled_second_pass", "refine_active_input_gain", "fixed_headroom_gain_hypotheses", "gain_context")
+              "finer_second_pass", "gain_coupled_second_pass", "refine_active_input_gain", "fixed_headroom_gain_hypotheses", "joint_headroom_gain_hypothesis", "reserve_second_pass", "gain_context")
     mismatches = [k for k in checks if a.get(k) != b.get(k)]
     if mismatches:
         return {"status": "incomparable-fixed-or-policy", "mismatches": mismatches}
@@ -145,10 +147,11 @@ def compare(serial, parallel):
         return {"status": "inconclusive-no-companion", "serial_fallbacks": fallbacks}
     differences = [k for k in ("status", "attempts", "fresh_target", "fresh_proximity", "diagnostic_cost")
                    if a.get(k) != b.get(k)]
-    for kind, fields in (("seed graph", ("sha256",)), ("complement graph", ("sha256",)), ("IDIR graph", ("center", "trial"))):
+    for kind, fields in (("seed graph", ("sha256",)), ("complement graph", ("sha256",)),
+                         ("repair graph", ("sha256",)), ("IDIR graph", ("center", "trial"))):
         if graph_rows(serial, kind, fields) != graph_rows(parallel, kind, fields):
             differences.append(kind)
-    for kind in ("seed", "seed trial", "complement trial", "IDIR trial", "observation", "trial domain", "IDIR summary",
+    for kind in ("seed", "seed trial", "complement trial", "repair trial", "IDIR trial", "observation", "trial domain", "IDIR summary",
                  "winner graph", "fresh conformance"):
         if normalized_rows(serial, kind) != normalized_rows(parallel, kind):
             differences.append(kind)
