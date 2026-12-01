@@ -155,6 +155,14 @@ public:
         }
         if(phase_==Phase::numerical_pass&&!evidence_current()){evidence_.reset();phase_=Phase::stale;}
     }
+    // After an owner change, release all previous review/evidence only
+    // once the worker has joined. No implicit DSP or history mutation.
+    [[nodiscard]] bool retire_after_project_open(){
+        if(!owner()||busy()||review())return false;
+        session_.reset();cancel_.reset();review_.reset();terminal_diagnostic_.reset();
+        readback_.reset();evidence_.reset();error_.clear();stale_cancel_=false;
+        phase_=Phase::idle;return true;
+    }
     [[nodiscard]] constexpr bool authorizes_release_verified()const noexcept{return false;}
 private:
     [[nodiscard]] bool begin_verification(){
