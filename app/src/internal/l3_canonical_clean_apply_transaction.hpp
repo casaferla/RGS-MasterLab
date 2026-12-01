@@ -1,0 +1,53 @@
+#pragma once
+#include "l3_canonical_clean_project_draft.hpp"
+
+namespace rgsml::app::l3_automatch::canonical {
+// Single immutable clean-project staging envelope. The actual Qt owner
+// must hold its mutation epoch and check transport before publication.
+// This class neither takes the gate nor changes the session or history.
+class CleanApplyTransaction final {
+public:
+    [[nodiscard]] static std::optional<CleanApplyTransaction> prepare(
+        const ApplyPreview& preview,const project::ProjectSnapshot& project,
+        const MasteringChainState& live,const dsp::ProcessingChain& linked,
+        std::span<const dsp::ModuleExecutionBinding> linked_bindings,core::Uuid linked_id,
+        const m10_frozen::P2NativeProductWorkerScope& owners,
+        const m11_frozen::NativeFixedPopulation& fixed,const std::string& generation,
+        const m08_frozen::AmountConfig& amount,const std::array<bool,4>& requested,double ceiling,
+        const SeedPermissions& permissions) {
+        if(!preview.transaction_preflight_current(owners,fixed,generation,amount,requested,ceiling,
+            linked,linked_bindings,permissions,false))return {};
+        const auto graphs=TransitionGraphs::capture(preview);
+        if(!graphs)return {};
+        auto typed=TypedTransition::prepare(*graphs,live,linked,linked_bindings);
+        if(!typed)return {};
+        auto draft=CleanProjectDraft::prepare(project,*typed,linked_id);
+        if(!draft)return {};
+        return CleanApplyTransaction{std::move(*typed),std::move(*draft)};
+    }
+    [[nodiscard]] bool still_current(
+        const project::ProjectSnapshot& project,const MasteringChainState& live,
+        const dsp::ProcessingChain& linked,std::span<const dsp::ModuleExecutionBinding> linked_bindings,
+        const m10_frozen::P2NativeProductWorkerScope& owners,
+        const m11_frozen::NativeFixedPopulation& fixed,const std::string& generation,
+        const m08_frozen::AmountConfig& amount,const std::array<bool,4>& requested,double ceiling,
+        const SeedPermissions& permissions)const {
+        return project_.before_matches(project)&&typed_.before_matches(live,linked,linked_bindings)&&
+            typed_.graphs().preview().transaction_preflight_current(owners,fixed,generation,
+                amount,requested,ceiling,linked,linked_bindings,permissions,false);
+    }
+    [[nodiscard]] bool staged_after_matches(
+        const project::ProjectSnapshot& project,const MasteringChainState& state,
+        const dsp::ProcessingChain& linked,std::span<const dsp::ModuleExecutionBinding> bindings)const {
+        return project_.after_matches(project)&&typed_.after_matches(state,linked,bindings);
+    }
+    [[nodiscard]] const TypedTransition& typed()const noexcept{return typed_;}
+    [[nodiscard]] const CleanProjectDraft& project()const noexcept{return project_;}
+    [[nodiscard]] constexpr bool authorizes_apply()const noexcept{return false;}
+private:
+    CleanApplyTransaction(TypedTransition typed,CleanProjectDraft draft):
+        typed_(std::move(typed)),project_(std::move(draft)){}
+    TypedTransition typed_;
+    CleanProjectDraft project_;
+};
+} // namespace rgsml::app::l3_automatch::canonical
