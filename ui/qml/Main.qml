@@ -2606,10 +2606,15 @@ ApplicationWindow {
                                         const control = amountDomains.itemAt(i)
                                         if (!control || !control.exerciseDraftContract()) return false
                                     }
+                                    const preferenceOwner = autoMatchAmounts.amountProject
+                                    const storedBeforeInvalid = preferenceOwner && preferenceOwner.autoMatchAmounts !== undefined
+                                        ? Array.from(preferenceOwner.autoMatchAmounts) : null
                                     autoMatchAmounts.setAmountDraft(2, "101")
                                     if (autoMatchAmounts.startSearch()
                                         || autoMatchAmounts.amountError(2).length === 0
                                         || autoMatchAmounts.resultsRequested) return false
+                                    if (storedBeforeInvalid && !storedBeforeInvalid.every((n, i) =>
+                                        Number(preferenceOwner.autoMatchAmounts[i]) === Number(n))) return false
                                     autoMatchAmounts.cancelAmountDraft(2)
                                     if (autoMatchResultsPanel.visible) return false
                                     autoMatchAmounts.setAmountValue(0, 70.4)
@@ -2618,6 +2623,7 @@ ApplicationWindow {
                                     autoMatchAmounts.setAmountValue(0, 70.6)
                                     return autoMatchAmounts.amountValue(0) === 71
                                         && autoMatchAmounts.amountDrafts[0] === "71"
+                                        && (!storedBeforeInvalid || Number(preferenceOwner.autoMatchAmounts[0]) === 71)
                                 } finally {
                                     autoMatchAmounts.persistAmountValues(beforeValues)
                                     autoMatchAmounts.amountDrafts = beforeDrafts
