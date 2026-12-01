@@ -2,6 +2,7 @@
 #include "l3_canonical_search_budget.hpp"
 #include "l3_canonical_search_coordinates.hpp"
 #include "l3_canonical_seed_screen.hpp"
+#include "l3_canonical_parallel_seed_screen.hpp"
 #include "l3_canonical_idir_experiment.hpp"
 
 namespace rgsml::app::l3_automatch::canonical {
@@ -11,6 +12,8 @@ struct SearchExperiment final {
     std::optional<CoordinateInventory> original_anchor;
     std::size_t qualification_attempts{};
     bool cancelled{},no_improvement{},refinement_unavailable{};
+    bool parallel_seeds_requested{};
+    std::size_t companion_seed_completions{},serial_seed_fallbacks{};
     [[nodiscard]] constexpr bool authorizes_apply()const noexcept{return false;}
 };
 // Experimental search, not an authoritative M10 solver. A single measured
@@ -21,8 +24,9 @@ template<class Evaluate,class Coordinates>
     const Baseline& baseline,const std::vector<SeedStreamEntry>& stream,
     const m10_frozen::TargetCost& fixed,const SearchBudget& budget,
     const SeedPermissions& permissions,Evaluate&& evaluate,Coordinates&& coordinates,
-    const std::atomic<bool>* cancellation=nullptr) {
-    if(!valid_search_budget(budget)||!fixed.valid_measured())return {};
+    const std::atomic<bool>* cancellation=nullptr,SeedParallelContext* parallel=nullptr) {
+    if(!valid_search_budget(budget)||!fixed.valid_measured()||
+       (parallel&&parallel->controls.cancellation!=cancellation))return {};
     SearchExperiment out;
     const auto stopped=[&](){return cancellation&&cancellation->load(std::memory_order_acquire);};
     for(const auto& entry:stream)
@@ -33,9 +37,23 @@ template<class Evaluate,class Coordinates>
         ++out.qualification_attempts;
         return std::invoke(evaluate,draft);
     };
-    auto screen=screen_canonical_seeds(stream,fixed,budget.seed_attempts,measure,cancellation);
-    if(!screen)return {};
-    out.screen=std::move(*screen);
+    if(parallel) {
+        // All stream permissions checked on the owner above. The seed
+        // plan caps dispatch; workers never touch the shared serial
+        // budget counter or incumbent. Count actual joined invocations
+        // before any dependent IDIR qualification is allowed.
+        out.parallel_seeds_requested=true;
+        auto batch=screen_canonical_seeds_parallel(stream,fixed,budget.seed_attempts,evaluate,*parallel);
+        if(!batch||batch->invocations>budget.seed_attempts)return {};
+        out.qualification_attempts=batch->invocations;
+        out.companion_seed_completions=batch->companion_completed;
+        out.serial_seed_fallbacks=batch->serial_fallbacks;
+        out.screen=std::move(batch->screen);
+    }else{
+        auto screen=screen_canonical_seeds(stream,fixed,budget.seed_attempts,measure,cancellation);
+        if(!screen)return {};
+        out.screen=std::move(*screen);
+    }
     if(stopped()||out.screen.cancelled){out.cancelled=true;out.screen.winner.reset();out.screen.evidence.reset();return out;}
     if(!out.screen.winner||!out.screen.evidence)return out;
     if(*out.screen.winner>=stream.size()||!stream[*out.screen.winner].candidate)return {};
