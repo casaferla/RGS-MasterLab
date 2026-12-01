@@ -1759,6 +1759,14 @@ private slots:
             *pair.value(),*fixed,spec,generation,amount,requested,0.0,true);
         QVERIFY(fresh);
         QVERIFY(fresh->evidence().ticket!=refined->evidence.ticket);
+        QVERIFY(refined->evidence.fresh_pcm_sha256.empty());
+        QCOMPARE(fresh->evidence().fresh_pcm_sha256.size(),std::size_t{64});
+        const auto digestJob=canonical::NativeDraftJob::create(*base,refined->incumbent,owners);
+        QVERIFY(digestJob);
+        const auto digestRender=digestJob->execute();
+        QVERIFY(digestRender&&digestJob->result_has_expected_scope(*digestRender.value()));
+        QVERIFY(rgsml::app::internal::native_pcm_sha256(digestRender.value()->view()).toStdString()==
+            fresh->evidence().fresh_pcm_sha256);
         QVERIFY(fresh->conformance().native_numerical_evidence_passed());
         QVERIFY(!fresh->authorizes_apply()&&!fresh->authorizes_verified());
         const auto total=canonical::canonical_diagnostic_total(*base,selected,refined->incumbent,refined->evidence,*fixed,*coordinates);
@@ -1783,6 +1791,7 @@ private slots:
         QVERIFY(!staged->transaction_preflight_current(owners,*fixed,generation,amount,requested,0.0,
             *linked.value(),{},canonical::SeedPermissions{},false));
         QVERIFY(staged->ordinary().candidate_identity==refined->incumbent.candidate_identity);
+        QVERIFY(staged->fresh_pcm_sha256()==fresh->evidence().fresh_pcm_sha256);
         QVERIFY(staged->legacy().proposed.instances().empty()&&staged->changes().size()==1U);
         auto changedAmount=amount;++changedAmount.independent_amount_revision;
         QVERIFY(!staged->still_current(owners,*fixed,generation,changedAmount,requested,0.0,*linked.value(),{}));
