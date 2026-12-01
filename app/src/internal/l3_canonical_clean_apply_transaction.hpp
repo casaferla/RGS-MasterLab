@@ -1,5 +1,6 @@
 #pragma once
 #include "l3_canonical_clean_project_draft.hpp"
+#include "l3_canonical_project_owner_locators.hpp"
 
 namespace rgsml::app::l3_automatch::canonical {
 // Single immutable clean-project staging envelope. The actual Qt owner
@@ -15,7 +16,8 @@ public:
         const m11_frozen::NativeFixedPopulation& fixed,const std::string& generation,
         const m08_frozen::AmountConfig& amount,const std::array<bool,4>& requested,double ceiling,
         const SeedPermissions& permissions) {
-        if(!preview.transaction_preflight_current(owners,fixed,generation,amount,requested,ceiling,
+        if(!project_owner_locators_match(project.document(),owners.current_owner)||
+           !preview.transaction_preflight_current(owners,fixed,generation,amount,requested,ceiling,
             linked,linked_bindings,permissions,false))return {};
         const auto graphs=TransitionGraphs::capture(preview);
         if(!graphs)return {};
@@ -32,7 +34,8 @@ public:
         const m11_frozen::NativeFixedPopulation& fixed,const std::string& generation,
         const m08_frozen::AmountConfig& amount,const std::array<bool,4>& requested,double ceiling,
         const SeedPermissions& permissions)const {
-        return project_.before_matches(project)&&typed_.before_matches(live,linked,linked_bindings)&&
+        return project_owner_locators_match(project.document(),owners.current_owner)&&
+            project_.before_matches(project)&&typed_.before_matches(live,linked,linked_bindings)&&
             typed_.graphs().preview().transaction_preflight_current(owners,fixed,generation,
                 amount,requested,ceiling,linked,linked_bindings,permissions,false);
     }
