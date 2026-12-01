@@ -78,6 +78,7 @@ struct DynamicsReplay final {
         policy.file_based_lra_policy_attested,nullptr);
     if(!pair)return {};
     auto spec=captured.common_spec.prepared;
+    spec.candidate_activity=policy.candidate_activity;
     if(!bind_product_native_fft_metadata(spec,44100U)||!bind_original_pair_profile_common(spec,*pair.value()))return {};
     const auto ticket=captured.current.job.ticket_identity();
     const auto fixed=m10_frozen::measure_current_product_fixed(owners,*pair.value(),spec,
@@ -91,6 +92,7 @@ struct DynamicsReplay final {
     if(!gate.valid_current||gate.all_requested_targets_met)return {};
     DynamicsReplay out;
     out.fixed_population_digest=numerical_population_digest(fixed->measured_fixed);
+    if(out.fixed_population_digest.size()!=64U)return {};
     for(const double gain:{0.0,1.0,1.5}) {
         const auto candidate=dynamics(*baseline,permissions,band_id,gain);
         if(!candidate)return {};
