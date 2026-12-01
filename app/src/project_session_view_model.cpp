@@ -1,5 +1,7 @@
 #include "project_session_view_model.hpp"
 #include "internal/l3_canonical_clean_session_checkpoint.hpp"
+#include "internal/l3_canonical_clean_apply_request.hpp"
+#include "internal/l3_canonical_clean_history_cursor.hpp"
 #include "internal/l3_m12_ref_linked_project_open_gate.hpp"
 #include "internal/l3_m12_product_preview_worker_ticket.hpp"
 #include "internal/l3_m12_exact_postcommit_readback.hpp"
@@ -1788,6 +1790,89 @@ ProjectSessionViewModel::capture_private_canonical_clean_checkpoint(
     // No mutation lease acquired, no DSP mutation and no receipt.
     // Future publication must acquire an epoch-bound exclusive lease.
     return R::success(std::make_shared<const canonical::CleanSessionCheckpoint>(std::move(*checkpoint)));
+}
+
+core::Status ProjectSessionViewModel::apply_private_canonical_clean_for_qualification(
+    const l3_automatch::canonical::CleanApplyRequest& request)
+{
+    namespace canonical=l3_automatch::canonical;
+    const auto fail=[](const char* code){return core::Status::failure(core::Error{core::ErrorCode::InvalidState,code});};
+    if(!request.explicitly_confirmed||QThread::currentThread()!=thread()||
+       m18ProjectOperationActive_||isCommittingProjectOpen_||degraded_||
+       !m18CanonicalEpochProbe_||!masteringChainState_||!previewController_||!playback_||
+       m12ProductOwnershipEpoch_==(std::numeric_limits<std::uint64_t>::max)()||
+       !m12UndoHistory_.empty()||!m12RedoHistory_.empty()||manualTransferHistory_)
+        return fail("L3_CANONICAL_APPLY_NO_EXPLICIT_CLEAN_OWNER");
+    const auto& checkpoint=request.checkpoint;
+    const auto& transaction=checkpoint.transaction();
+    const auto& linked=transaction.typed().graphs().preview().legacy().previous;
+    const auto& afterLinked=transaction.typed().graphs().preview().legacy().proposed;
+    const auto epoch=request.owners.current_owner.m18_owner_epoch;
+    // The read-only checkpoint validates all actual owner dependencies
+    // and may be repeated without consuming the physical mutation epoch.
+    const auto fresh=capture_private_canonical_clean_checkpoint(transaction,request.owners);
+    if(!fresh||!m18CanonicalEpochProbe_(epoch))
+        return fail("L3_CANONICAL_APPLY_PREFLIGHT_STALE");
+    auto cursor=canonical::CleanHistoryCursor::begin(transaction);
+    if(!cursor)return fail("L3_CANONICAL_APPLY_HISTORY_STAGE_FAILED");
+    auto history=std::make_shared<const canonical::CleanHistoryCursor>(std::move(*cursor));
+    auto beforeManual=*masteringChainState_;
+    auto afterManual=transaction.typed().staged_ordinary();
+    auto beforeOpened=opened_;
+    auto afterOpened=transaction.project().proposed();
+    const auto beforeMaterialized=sessionChainMaterialized_;
+    const auto stem=QString::fromStdString(transaction.project().prior().document().displayName);
+    const auto& provider=previewController_->snapshot_provider();
+    {
+        M18ScopedProjectOperation operation{&m18ProjectOperationActive_};
+        // Check the actual physical epoch immediately before the existing
+        // exclusive batch acquisition, on the same thread, without signals.
+        if(!m18CanonicalEpochProbe_(epoch))
+            return fail("L3_CANONICAL_APPLY_PHYSICAL_EPOCH_STALE");
+        const auto lease=begin_m18_project_save();
+        if(!lease||!*lease.value())return fail("L3_CANONICAL_APPLY_EPOCH_UNAVAILABLE");
+        const auto held=*lease.value();
+        Q_UNUSED(held);
+        const auto live=current_snapshot(stem);
+        const auto transport=playback_->playback_snapshot();
+        if(!live||!transport||!provider||provider()!=request.owners.current_prepared||
+           previewController_->private_m12_product_preview_ticket()||
+           !checkpoint.matches(*live.value(),*masteringChainState_,linked,{},request.owners,
+               m12ProductOwnershipEpoch_,*transport.value())||
+           !transaction.still_current(*live.value(),*masteringChainState_,linked,{},request.owners,
+               request.fixed,request.generation,request.amount,request.requested,request.ceiling,request.permissions))
+            return fail("L3_CANONICAL_APPLY_RECHECK_FAILED");
+        // Both value replacements happen before any visible notification.
+        // No individual DSP setter, linked insertion or registry swap.
+        masteringChainState_->adopt_chain_after_authorized_project_open(std::move(afterManual));
+        opened_.emplace(std::move(afterOpened));
+        sessionChainMaterialized_=true;
+        const auto readback=current_snapshot(stem);
+        const auto afterTransport=playback_->playback_snapshot();
+        if(!readback||!afterTransport||*afterTransport.value()!=*transport.value()||
+           provider()!=request.owners.current_prepared||
+           previewController_->private_m12_product_preview_ticket()||
+           !transaction.staged_after_matches(*readback.value(),*masteringChainState_,afterLinked,{})) {
+            masteringChainState_->adopt_chain_after_authorized_project_open(std::move(beforeManual));
+            opened_=std::move(beforeOpened);
+            sessionChainMaterialized_=beforeMaterialized;
+            return fail("L3_CANONICAL_APPLY_READBACK_REJECTED_ROLLED_BACK");
+        }
+        ++m12ProductOwnershipEpoch_;
+        canonicalHistory_=std::move(history);
+        canonicalHistoryEpoch_=m12ProductOwnershipEpoch_;
+    }
+    // This private integration-only command does not claim verification.
+    // The test must reconcile the physical owner and request an independent
+    // real Product preview before comparing the actual published PCM.
+    if(adapterModel_)adapterModel_->refreshFromAuthority();
+    else {
+        if(gainViewModel_)gainViewModel_->refreshFromAuthority();
+        if(eqViewModel_)eqViewModel_->refreshFromAuthority();
+    }
+    statusText_=QStringLiteral("CANONICAL APPLIED / NOT_VERIFIED");
+    clear_error();
+    return core::Status::success();
 }
 
 core::Result<project::ProjectSnapshot>
