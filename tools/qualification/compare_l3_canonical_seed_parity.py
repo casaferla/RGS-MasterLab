@@ -98,7 +98,7 @@ def compare(serial, parallel):
     for kind, fields in (("seed graph", ("sha256",)), ("IDIR graph", ("center", "trial"))):
         if graph_rows(serial, kind, fields) != graph_rows(parallel, kind, fields):
             differences.append(kind)
-    for kind in ("seed trial", "IDIR trial", "observation", "trial domain", "IDIR summary",
+    for kind in ("seed", "seed trial", "IDIR trial", "observation", "trial domain", "IDIR summary",
                  "winner graph", "fresh conformance"):
         if normalized_rows(serial, kind) != normalized_rows(parallel, kind):
             differences.append(kind)

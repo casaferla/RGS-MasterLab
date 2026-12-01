@@ -47,6 +47,10 @@ class CanonicalSeedParityTests(unittest.TestCase):
         other = arm(2).replace("phase=seed index=0 raw=1", "phase=seed index=0 raw=2")
         self.assertIn("observation", compare(arm(), other)["differences"])
 
+    def test_different_unattempted_seed_is_not_parity(self):
+        other = arm(2).replace("seed index=8 disposition=3 tonal=2", "seed index=8 disposition=3 tonal=3")
+        self.assertIn("seed", compare(arm(), other)["differences"])
+
     def test_different_fresh_measurement_is_not_parity(self):
         other = arm(2).replace("role=fresh sha256="+graph(101), "role=fresh sha256="+graph(102))
         self.assertIn("fresh numerical population", compare(arm(), other)["differences"])

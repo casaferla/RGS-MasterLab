@@ -133,6 +133,50 @@ def trial_accounting(report, attempts):
     return result
 
 
+def seed_family_evidence(report):
+    """Reconcile the ordered seed stream with physically attempted graphs."""
+    rows = entries(report, "seed")
+    trials = {count(row, "index"): row for row in entries(report, "seed trial")}
+    observations = {count(row, "index"): row for row in entries(report, "observation")
+                    if row["phase"] == "seed"}
+    result = []
+    ready = set()
+    for i, row in enumerate(rows):
+        if count(row, "index") != i:
+            raise ValueError("seed stream indices not contiguous")
+        disposition = count(row, "disposition")
+        if disposition not in range(4):
+            raise ValueError("unknown seed disposition")
+        family = {k: count(row, k) for k in ("tonal", "spectral", "comp", "transient",
+                                            "side", "stereo", "loudness", "gain_destination")}
+        fraction = finite(row, "gain_fraction") if "gain_fraction" in row else 1.0
+        if not 0 < fraction <= 1:
+            raise ValueError("invalid seed gain fraction")
+        item = dict(index=i, disposition=("ready", "not-available", "duplicate",
+                                        "budget-excluded")[disposition],
+                    family=family, gain_fraction=fraction)
+        if disposition == 0:
+            ready.add(i)
+            if i not in trials:
+                raise ValueError("ready seed absent from completed trial ledger")
+            trial = trials[i]
+            item.update(measured=flag(trial, "measured"), admissible=flag(trial, "admissible"),
+                        balanced_target=optional_number(trial, "balanced"))
+            if item["admissible"] != (item["balanced_target"] is not None):
+                raise ValueError("seed admission contradicts balanced target")
+            if i in observations:
+                obs = observations[i]
+                item.update(raw_target=optional_number(obs, "raw"),
+                            peak_linear=optional_number(obs, "peak"),
+                            peak_pass=flag(obs, "peak_pass"),
+                            protected_pass=flag(obs, "protected_pass"),
+                            stereo_pass=flag(obs, "stereo_pass"))
+        result.append(item)
+    if ready != set(trials):
+        raise ValueError("seed disposition and actual trial ledger differ")
+    return result
+
+
 def diagnostic_cost(report):
     row = one(entries(report, "cost"), "diagnostic cost")
     cost = {k: finite(row, k) for k in ("raw", "balanced", "R", "C", "total")}
@@ -225,6 +269,7 @@ def summary(report):
     out["attempts"] = attempts
     out["caps"] = caps
     out["trials"] = trial_accounting(report, attempts)
+    out["seed_families"] = seed_family_evidence(report)
     performance = one(entries(report, "performance"), "performance")
     first = int(performance["first_seed_admissible_us"])
     fresh_us = count(performance, "fresh_us")

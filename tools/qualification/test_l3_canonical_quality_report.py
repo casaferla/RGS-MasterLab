@@ -29,10 +29,12 @@ def report(ready=True):
     for phase, count in (("seed", 8), ("idir", 6)):
         for i in range(count):
             if phase == "seed":
-                rows.append(f"Canonical music seed trial index={i} measured=1 admissible={int(i != 0)} balanced=1 elapsed_us=100")
+                rows.append(f"Canonical music seed index={i} disposition=0 tonal=1 spectral=0 comp=0 transient=0 side=0 stereo=0 loudness=0 gain_destination=0 gain_fraction=1")
+                rows.append(f"Canonical music seed trial index={i} measured=1 admissible={int(i != 0)} balanced={'nan' if i == 0 else '1'} elapsed_us=100")
             else:
                 rows.append(f"Canonical music IDIR trial index={i} slot=0 measured=1 admissible=1 accepted={int(i == 0)} elapsed_us=200")
             rows.append(f"Canonical music observation phase={phase} index={i} raw=1 peak=0.9 peak_pass=1 protected_pass={int(phase != 'seed' or i != 0)} stereo_required=1 stereo_pass=1")
+    rows.append("Canonical music seed index=8 disposition=3 tonal=2 spectral=0 comp=0 transient=0 side=0 stereo=0 loudness=0 gain_destination=0 gain_fraction=1")
     if ready:
         rows.extend([
             *population("fresh", 20),
@@ -101,6 +103,21 @@ class QualityReportTests(unittest.TestCase):
         result = summary(report())
         self.assertEqual(result["trials"]["seed"]["protected_fail"], 1)
         self.assertEqual(result["trials"]["idir"]["accepted"], 1)
+
+    def test_seed_family_evidence_preserves_budget_exclusion_and_rejection(self):
+        value = summary(report())["seed_families"]
+        self.assertEqual(value[0]["family"]["tonal"], 1)
+        self.assertIsNone(value[0]["balanced_target"])
+        self.assertFalse(value[0]["protected_pass"])
+        self.assertEqual(value[8]["disposition"], "budget-excluded")
+        self.assertNotIn("admissible", value[8])
+        for malformed in (
+            report().replace("seed index=0 disposition=0", "seed index=0 disposition=3"),
+            report().replace("seed index=8 disposition=3", "seed index=8 disposition=0"),
+            report().replace("gain_fraction=1", "gain_fraction=2"),
+        ):
+            with self.assertRaises(ValueError):
+                summary(malformed)
 
     def test_unsafe_admission_is_rejected(self):
         with self.assertRaises(ValueError):
