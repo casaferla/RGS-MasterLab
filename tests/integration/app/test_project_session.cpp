@@ -883,7 +883,9 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
     if(canonicalMusic&&qEnvironmentVariableIntValue("RGSML_L3_CANONICAL_VIEWMODEL")==1) {
         namespace can=a::canonical;
         qInfo("Canonical VM checkpoint: before construction");
-        app::AutoMatchViewModel vm{controllers,fanout,session.selector,session.gold};
+        // The large legacy action storage must not add to this already large QtTest frame.
+        const auto vmOwner=std::make_unique<app::AutoMatchViewModel>(controllers,fanout,session.selector,session.gold);
+        auto& vm=*vmOwner;
         qInfo("Canonical VM checkpoint: constructed");
         vm.bind_offline_transport(session.transport);
         vm.enable_canonical_product_default();
