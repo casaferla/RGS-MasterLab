@@ -1280,6 +1280,10 @@ int main(int argc, char* argv[])
     rgsml::app::AutoMatchViewModel autoMatchViewModel{
         m18Controllers,m18Fanout,auditionSelector,goldSelection};
     autoMatchViewModel.bind_offline_transport(playbackTransport);
+    // Explicit Windows artifact qualification only. Default dispatch is
+    // unchanged until the actual UI owner lifecycle passes focused CI.
+    if(!p2PreviewOptIn&&qEnvironmentVariableIntValue("RGSML_AUTOMATCH_CANONICAL_PREVIEW")==1)
+        autoMatchViewModel.enable_canonical_product_preview();
 
     // M19-M21 use the real M18 Product authority and independent
     // SOURCE / REFERENCE owners. The status envelope remains strictly
