@@ -48,7 +48,8 @@ public:
         QObject* parent=nullptr);
     ~AutoMatchViewModel() override;
     void bind_offline_transport(PlaybackTransportViewModel& transport);
-    // Explicit process-local preview; never persisted and never set by QML.
+    // Process-local route selection at composition time; never persisted
+    // and never set by QML. Preview refuses even historic linked owners.
     void enable_canonical_product_preview() noexcept;
     void enable_canonical_product_default() noexcept;
     [[nodiscard]] bool transfer_busy()const;
@@ -92,7 +93,8 @@ public:
     // Explicit native entry for research and regression tests.
     bool start(double total,double tonal,double dynamics,double stereo,
         double loudness,double ceiling);
-    // Native qualification entry only; ordinary QML start remains legacy.
+    // Explicit native qualification entry; QML uses startProduct and the
+    // compatibility-aware Product route selected by the application.
     bool start_canonical_for_qualification(double total,double tonal,double dynamics,double stereo,
         double loudness,double ceiling);
     Q_INVOKABLE void cancel();
