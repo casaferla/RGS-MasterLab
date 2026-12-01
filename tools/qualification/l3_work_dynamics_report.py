@@ -5,7 +5,7 @@ import math
 import re
 from pathlib import Path
 from compare_l3_canonical_music import entries, finite, one, optional_number, read_report, DOMAIN_NAMES
-from l3_canonical_quality_report import count, flag
+from l3_canonical_quality_report import count, flag, summary, bind_provenance
 from l3_music_replay_provenance import EXPECTED
 
 
@@ -75,13 +75,34 @@ def summarize(report, manifest):
                 authorizes_product_apply=False)
 
 
+def compare_control(witness, control, manifest):
+    """Same input/Amount/ceiling; not an equal-budget solver comparison."""
+    control = bind_provenance(summary(control), manifest)
+    if any(control["amounts"].get(k) != 1 for k in ("global", "tonal", "dynamics", "stereo", "loudness")):
+        raise ValueError("control does not use full Amount")
+    if (control["fixed_digest"] != witness["fixed_digest"] or
+            control["independent_ceiling_db_tp"] != 0 or control["p2"] != "absent" or
+            control["sample_rate_hz"] != 44100 or control["slots"] != 6):
+        raise ValueError("control and Work witness do not share Fixed context")
+    baseline = control.get("fresh_proximity", {}).get("domains", {})
+    for row in witness["trials"]:
+        row["delta_vs_control_pp"] = {
+            k: v-baseline[k]["raw_pct"] if v is not None and
+            baseline.get(k, {}).get("available") else None
+            for k, v in row["achieved"].items()}
+    witness["comparison_scope"] = "same native context; different search effort; fixed hypotheses vs automatic solver"
+    witness["control"] = dict(status=control["status"], attempts=control.get("attempts"),
+                              fresh_proximity=control.get("fresh_proximity"))
+    return witness
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    for key in ("report", "provenance", "output"):
+    for key in ("report", "provenance", "control", "output"):
         parser.add_argument("--"+key, required=True)
     args = parser.parse_args()
     manifest = json.loads(Path(args.provenance).read_text(encoding="utf-8-sig"))
-    result = summarize(read_report(args.report), manifest)
+    result = compare_control(summarize(read_report(args.report), manifest), read_report(args.control), manifest)
     Path(args.output).write_text(json.dumps(result, indent=2, allow_nan=False)+"\n", encoding="utf-8")
     print(json.dumps(result, indent=2, allow_nan=False))
 
