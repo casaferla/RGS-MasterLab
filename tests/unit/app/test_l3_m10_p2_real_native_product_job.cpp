@@ -193,6 +193,18 @@ private slots:
         residuals[0].weighted_loss=0.0;
         QVERIFY(!a::balanced_residual_attribution(residuals,fixed,current));
     }
+    void canonicalResidualRoutesMatchM07BindingIds() {
+        using S=canonical::Slot;
+        const auto mapped=[](std::size_t binding,S slot){
+            return canonical::residual_routes(a::m07_frozen::kBindings[binding].binding_id)[*canonical::slot_index(slot)];
+        };
+        QVERIFY(mapped(0U,S::peq)&&mapped(5U,S::peq));
+        QVERIFY(mapped(15U,S::dynamic_eq)&&mapped(16U,S::dynamic_eq)&&mapped(17U,S::dynamic_eq));
+        QVERIFY(!mapped(15U,S::compressor)&&!mapped(16U,S::transient));
+        QVERIFY(mapped(20U,S::peq)&&mapped(20U,S::stereo));
+        QVERIFY(!mapped(22U,S::peq)&&mapped(22U,S::stereo));
+        QVERIFY(mapped(24U,S::input_gain)&&mapped(24U,S::p2));
+    }
     void canonicalIdirPolicyRejectsUnboundedWork() {
         canonical::IDIRPolicy policy;
         QVERIFY(canonical::valid_idir_policy(policy));
