@@ -930,6 +930,9 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                 QVERIFY(job);
                 const auto predicted=job->execute();
                 QVERIFY(predicted&&job->result_has_expected_scope(*predicted.value()));
+                const auto& measuredDigest=preview.fresh_pcm_sha256();
+                QCOMPARE(measuredDigest.size(),std::size_t{64});
+                QVERIFY(rgsml::app::internal::native_pcm_sha256(predicted.value()->view()).toStdString()==measuredDigest);
                 can::CleanApplyRequest request{**checkpoint.value(),owners,*diagnostic.apply_fixed,
                     policy.exact_generation,policy.amount,policy.requested,policy.independent_ceiling_db_tp,permission,false};
                 QVERIFY(!session.project.apply_private_canonical_clean_for_qualification(request));
@@ -952,6 +955,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                 QVERIFY(session.selector.prepared_realization_snapshot()==prepared);
                 const auto actualComparison=can::compare_pcm(predicted.value()->view(),actual->view());
                 QVERIFY(actualComparison&&actualComparison->bit_identical());
+                QVERIFY(rgsml::app::internal::native_pcm_sha256(actual->view()).toStdString()==measuredDigest);
                 const auto afterApply=session.project.capture_private_m12_search_baseline();
                 QVERIFY(afterApply&&transaction->project().after_matches(*afterApply.value()));
                 QVERIFY(!session.previewController->has_private_m12_product_preview_ticket());
@@ -1023,6 +1027,8 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                 QVERIFY(reopenedPcm);
                 const auto reopenedComparison=can::compare_pcm(predicted.value()->view(),reopenedPcm->view());
                 QVERIFY(reopenedComparison&&reopenedComparison->bit_identical());
+                QVERIFY(rgsml::app::internal::native_pcm_sha256(reopenedPcm->view()).toStdString()==measuredDigest);
+                qInfo("Canonical live-owner fresh PCM SHA256: %s",measuredDigest.c_str());
                 const auto reopenedProject=session.project.capture_private_m12_search_baseline();
                 QVERIFY(reopenedProject&&m12::m12_exact_project_snapshot_equal(*archive.value(),*reopenedProject.value()));
                 qInfo("Canonical live-owner persistence: real .rgsml SaveAs and Open, PCM bit-identical, old history retired");
