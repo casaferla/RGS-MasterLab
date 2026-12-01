@@ -61,7 +61,13 @@ class QualityReportTests(unittest.TestCase):
             "Canonical live-owner fresh PCM SHA256: " + "a"*64,
             "Canonical live-owner persistence: real .rgsml SaveAs and Open, PCM bit-identical, old history retired",
         ]
+        with self.assertRaises(ValueError):
+            summary(report() + "\n" + "\n".join(evidence))
+        evidence.append("Canonical actual numerical: 27 bindings, proximity, M16, protected and stereo PASS; provisional only")
         qualified = bind_provenance(summary(report() + "\n" + "\n".join(evidence)), manifest)
+        self.assertTrue(qualified["live_owner_bridge"]["actual_native_numerical_passed"])
+        with self.assertRaises(ValueError):
+            summary(report() + "\n" + "\n".join(evidence + evidence[-1:]))
         self.assertEqual(qualified["live_owner_bridge"]["pcm_sha256"], "a"*64)
         self.assertFalse(qualified["live_owner_bridge"]["authorizes_verified"])
         with self.assertRaises(ValueError):
