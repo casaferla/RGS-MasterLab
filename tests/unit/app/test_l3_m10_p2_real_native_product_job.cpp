@@ -175,6 +175,14 @@ namespace canonical=a::canonical;
 class P2RealNativeProductTest final:public QObject {
     Q_OBJECT
 private slots:
+    void canonicalIdirPolicyRejectsUnboundedWork() {
+        canonical::IDIRPolicy policy;
+        QVERIFY(canonical::valid_idir_policy(policy));
+        policy.max_attempts=801U;QVERIFY(!canonical::valid_idir_policy(policy));
+        policy.max_attempts=12U;policy.max_passes=3U;QVERIFY(!canonical::valid_idir_policy(policy));
+        policy.max_passes=2U;policy.step=0.0;QVERIFY(!canonical::valid_idir_policy(policy));
+        policy.step=0.125;policy.minimum_improvement=-1.0;QVERIFY(!canonical::valid_idir_policy(policy));
+    }
     void experimentalDynamicsReservationKeepsLegalCap() {
         namespace m09=a::m09_frozen;namespace m10=a::m10_frozen;
         m09::NativeFamilySeedBank bank;
