@@ -1,5 +1,6 @@
 #include "project_session_view_model.hpp"
 #include "internal/l3_project_amount_preference.hpp"
+#include "internal/l3_canonical_inventory.hpp"
 #include "internal/l3_canonical_clean_session_checkpoint.hpp"
 #include "internal/l3_canonical_clean_apply_request.hpp"
 #include "internal/l3_canonical_clean_history_cursor.hpp"
@@ -1918,6 +1919,29 @@ core::Status ProjectSessionViewModel::apply_private_canonical_clean_for_qualific
     statusText_=QStringLiteral("CANONICAL APPLIED / NOT_VERIFIED");
     clear_error();
     return core::Status::success();
+}
+
+bool ProjectSessionViewModel::private_canonical_clean_route_available() const
+{
+    namespace canonical=l3_automatch::canonical;
+    if(QThread::currentThread()!=thread()||m18ProjectOperationActive_||
+       isCommittingProjectOpen_||degraded_||(opened_&&!sessionChainMaterialized_)||
+       !m18ProjectOpenBatchBegin_||!m18ProjectSaveBatchBegin_||!m18CanonicalEpochProbe_||
+       !masteringChainState_||!previewController_||!playback_||
+       !source_||!source_->source_resource()||!gold_||!gold_->gold_resource()||
+       !m12UndoHistory_.empty()||!m12RedoHistory_.empty()||
+       manualTransferHistory_||m12RetiredReplayIdentity_||
+       previewController_->private_m12_product_preview_ticket()||
+       previewController_->private_manual_transfer_preview_ticket()||
+       (opened_&&opened_->document().referenceMatch!=project::OpaqueJsonValue::empty_object()))
+        return false;
+    const auto& provider=previewController_->snapshot_provider();
+    const auto transport=playback_->playback_snapshot();
+    if(!provider||!provider()||!transport||transport.value()->state!=core::PlaybackState::STOPPED)
+        return false;
+    const auto inventory=canonical::inspect(masteringChainState_->chain(),
+        masteringChainState_->execution_bindings());
+    return inventory.usable()&&!inventory.has_p2();
 }
 
 bool ProjectSessionViewModel::can_change_private_canonical_history(bool redo,std::uint64_t physicalEpoch) const
