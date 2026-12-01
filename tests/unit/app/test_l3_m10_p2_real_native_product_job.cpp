@@ -42,6 +42,7 @@
 #include "internal/l3_canonical_clean_apply_transaction.hpp"
 #include "internal/l3_canonical_project_replay_pcm.hpp"
 #include "internal/l3_canonical_clean_history_cursor.hpp"
+#include "internal/l3_canonical_clean_session_checkpoint.hpp"
 #include "l3_canonical_project_archive_fixture.hpp"
 #ifdef _WIN32
 #include <QTemporaryDir>
@@ -2050,6 +2051,27 @@ private slots:
         const auto transaction=canonical::CleanApplyTransaction::prepare(*staged,*cleanBefore.value(),
             *typed,*linked.value(),{},linkedId,owners,*fixed,generation,amount,requested,0.0,allow);
         QVERIFY(transaction&&!transaction->authorizes_apply());
+        core::PlaybackSnapshot idleTransport;
+        idleTransport.state=core::PlaybackState::STOPPED;
+        const auto checkpoint=canonical::CleanSessionCheckpoint::capture(*transaction,*cleanBefore.value(),
+            *typed,*linked.value(),{},owners,91U,idleTransport);
+        QVERIFY(checkpoint&&!checkpoint->authorizes_publication());
+        QVERIFY(checkpoint->matches(*cleanBefore.value(),*typed,*linked.value(),{},owners,91U,idleTransport));
+        QVERIFY(!checkpoint->matches(*cleanBefore.value(),*typed,*linked.value(),{},owners,92U,idleTransport));
+        auto movedTransport=idleTransport;
+        ++movedTransport.seekSerial;
+        QVERIFY(!checkpoint->matches(*cleanBefore.value(),*typed,*linked.value(),{},owners,91U,movedTransport));
+        auto playingTransport=idleTransport;
+        playingTransport.state=core::PlaybackState::PLAYING;
+        QVERIFY(!canonical::CleanSessionCheckpoint::capture(*transaction,*cleanBefore.value(),
+            *typed,*linked.value(),{},owners,91U,playingTransport));
+        playingTransport.state=core::PlaybackState::PAUSED;
+        QVERIFY(!canonical::CleanSessionCheckpoint::capture(*transaction,*cleanBefore.value(),
+            *typed,*linked.value(),{},owners,91U,playingTransport));
+        QVERIFY(!checkpoint->matches(transaction->project().proposed(),*typed,*linked.value(),{},
+            owners,91U,idleTransport));
+        QVERIFY(!checkpoint->matches(*cleanBefore.value(),*typed,*linked.value(),{},staleRenderOwner,91U,idleTransport));
+
         QVERIFY(transaction->still_current(*cleanBefore.value(),*typed,*linked.value(),{},owners,
             *fixed,generation,amount,requested,0.0,allow));
         QVERIFY(!transaction->still_current(*cleanBefore.value(),*typed,*linked.value(),{},owners,
