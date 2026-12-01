@@ -881,6 +881,9 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         QVERIFY(vm.can_start()&&!vm.busy()&&!vm.can_adopt());
         const auto epoch=fanout.current_owner_snapshot();
         QVERIFY(epoch);
+        QVERIFY(session.project.private_canonical_clean_route_available());
+        const auto afterAdmission=fanout.current_owner_snapshot();
+        QVERIFY(afterAdmission&&afterAdmission->epoch==epoch->epoch);
         QVERIFY(!vm.startProduct(0.0,0.90,0.85,0.95,0.90));
         const auto afterZero=fanout.current_owner_snapshot();
         QVERIFY(afterZero&&afterZero->epoch==epoch->epoch);
@@ -933,6 +936,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         const auto redoParity=can::compare_pcm(appliedPcm->view(),redone->view());
         QVERIFY(redoParity&&redoParity->bit_identical());
         QVERIFY(vm.achieved_match().isEmpty());
+        QVERIFY(session.project.private_canonical_clean_route_available());
         qInfo("Canonical ViewModel history: Undo Redo bit-identical; Achieved retired");
         return;
     }
@@ -8653,6 +8657,7 @@ m12RealProductAtomicMaterializationUndoRedoAndSaveAs()
     QVERIFY2(imported.project.error_message().isEmpty(),qPrintable(imported.project.error_message()));
     QVERIFY(!imported.project.degraded());
     QCOMPARE(imported.project.auto_match_amounts(),importedAmounts);
+    QVERIFY(!imported.project.private_canonical_clean_route_available());
     const auto amountTicket=imported.previewController->private_m12_product_preview_ticket();
     QVERIFY(amountTicket&&amountTicket->replay);
     QVERIFY(m::m12_reopened_persisted_replay_matches_exact_ticket(importedAmountArchive.value()->document(),*amountTicket->replay));
@@ -10501,6 +10506,7 @@ void ProjectSessionTest::product_manual_match_transfer_transaction()
     QVERIFY(reopenTicket);
     QVERIFY(reopenTicket->matches_project(*saved.value()));
     QCOMPARE(imported.project.auto_match_amounts(),transferAmounts);
+    QVERIFY(!imported.project.private_canonical_clean_route_available());
     QVERIFY(reopenTicket->matches_prepared(imported.selector.prepared_realization_snapshot()));
     QVERIFY(imported.masteringChainState->execution_bindings()==author.masteringChainState->execution_bindings());
     QVERIFY(!imported.project.can_undo_private_manual_match_transfer()); // session-local history
