@@ -494,12 +494,14 @@ def summary(report):
     policy = one(policies, "search policy") if policies else {}
     for key in ("bounded_input_gain_hypotheses", "standalone_role_coverage", "finer_second_pass",
                 "gain_coupled_second_pass", "refine_active_input_gain", "fixed_headroom_gain_hypotheses",
-                "joint_headroom_gain_hypothesis"): 
+                "joint_headroom_gain_hypothesis", "reserve_second_pass"):
         out[key] = flag(policy, key) if key in policy else None
     if out["fixed_headroom_gain_hypotheses"] and out["bounded_input_gain_hypotheses"]:
         raise ValueError("overlapping gain hypothesis policies")
     if out["joint_headroom_gain_hypothesis"] and not out["fixed_headroom_gain_hypotheses"]:
         raise ValueError("joint headroom without Fixed headroom policy")
+    if out["reserve_second_pass"] and not out["finer_second_pass"]:
+        raise ValueError("reserved second pass without finer-pass policy")
     if out["gain_coupled_second_pass"] and not out["finer_second_pass"]:
         raise ValueError("coupled second pass without finer-pass policy")
     matched = re.findall(r"Canonical music fixed already satisfies=([01])(?=\s|$)", report)
