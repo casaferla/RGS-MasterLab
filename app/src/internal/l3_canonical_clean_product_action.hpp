@@ -28,6 +28,12 @@ public:
     [[nodiscard]] const CleanProductReview* review()const noexcept {
         return phase_==Phase::review_ready&&review_?&*review_:nullptr;
     }
+    // Immutable diagnostic result for integration qualification, including a
+    // measured no-correction/no-candidate outcome. Not a publication ticket.
+    [[nodiscard]] const QtDiagnosticResult* diagnostic_for_qualification()const noexcept {
+        if(review_)return &review_->result();
+        return terminal_diagnostic_?&*terminal_diagnostic_:nullptr;
+    }
     [[nodiscard]] bool begin(NativeQtProductSession session,ScheduledSearchPolicy experiment,
         SeedPermissions permissions,m09_frozen::NativeOwnerAllocations::AllocateUuid allocate) {
         if(!owner()||busy()||review()||!allocate||!valid_search_budget(experiment.budget)||
@@ -42,7 +48,7 @@ public:
                     std::move(allocate),input->protected_ids,stop.get(),nullptr,true);
             });
             session_=std::move(input);cancel_=std::move(stop);permissions_=permissions;
-            review_.reset();readback_.reset();evidence_.reset();error_.clear();stale_cancel_=false;
+            review_.reset();terminal_diagnostic_.reset();readback_.reset();evidence_.reset();error_.clear();stale_cancel_=false;
             search_=std::move(task);phase_=Phase::searching;return true;
         }catch(...){return fail(Phase::failed,"L3_CANONICAL_SEARCH_DISPATCH_EXCEPTION");}
     }
@@ -103,8 +109,10 @@ public:
                 if(cancel_->load(std::memory_order_acquire)){phase_=stale_cancel_?Phase::stale:Phase::cancelled;return;}
                 if(!session_||!current(*session_)){phase_=Phase::stale;return;}
                 if(done.phase!=QtDiagnosticPhase::completed){(void)fail(Phase::failed,"L3_CANONICAL_SEARCH_UNAVAILABLE");return;}
-                if(done.fixed_already_satisfies){phase_=Phase::no_correction;return;}
-                if(!done.search||!done.search->experiment.diagnostic_candidate_ready()){phase_=Phase::no_candidate;return;}
+                if(done.fixed_already_satisfies){terminal_diagnostic_=std::move(done);phase_=Phase::no_correction;return;}
+                if(!done.search||!done.search->experiment.diagnostic_candidate_ready()){
+                    terminal_diagnostic_=std::move(done);phase_=Phase::no_candidate;return;
+                }
                 review_=CleanProductReview::stage(session_,std::move(done),permissions_,project_owner(),product_.upstream.chain);
                 if(!review_){(void)fail(Phase::stale,"L3_CANONICAL_REVIEW_STALE");return;}
                 phase_=Phase::review_ready;
@@ -183,6 +191,7 @@ private:
     std::shared_ptr<const NativeQtProductSession> session_;
     std::shared_ptr<std::atomic<bool>> cancel_;
     std::optional<CleanProductReview> review_;
+    std::optional<QtDiagnosticResult> terminal_diagnostic_;
     std::optional<ActualProductReadback> readback_;
     std::optional<ActualProductNumericalEvidence> evidence_;
     std::chrono::steady_clock::time_point publication_started_{};
