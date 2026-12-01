@@ -1,0 +1,55 @@
+#pragma once
+#include "l3_canonical_delta_permissions.hpp"
+#include "l3_canonical_legacy_retirement.hpp"
+#include "l3_canonical_fresh_native_replay.hpp"
+namespace rgsml::app::l3_automatch::canonical {
+// Future atomic transaction inputs; no ProjectSession or transport
+// mutation here. Both prior graphs are retained for revalidation and
+// eventual rollback. No M12 materialization or QTP release receipt.
+class ApplyPreview final {
+public:
+    [[nodiscard]] static std::optional<ApplyPreview> stage(
+        const Baseline& baseline,const CandidateDraft& candidate,const NativeDraftQualification& accepted,
+        const FreshNativeReplay& fresh,const m10_frozen::P2NativeProductWorkerScope& owners,
+        const m11_frozen::NativeFixedPopulation& fixed,const std::string& generation,
+        const m08_frozen::AmountConfig& amount,const std::array<bool,4>& requested,double independent_ceiling,
+        const dsp::ProcessingChain& linked,std::span<const dsp::ModuleExecutionBinding> linked_bindings,
+        const SeedPermissions& permissions,bool explicitly_allow_retirement) {
+        if(!delta_permitted(baseline,candidate,permissions)||!fresh.conformance().native_numerical_evidence_passed())return {};
+        const auto job=NativeDraftJob::create(baseline,candidate,owners);
+        const auto context=qualification_context(owners,fixed,generation,amount,requested,independent_ceiling);
+        if(!job||!context||!accepted.context||!accepted.context->matches(*context)||
+           !fresh.evidence().context||!fresh.evidence().context->matches(*context)||
+           accepted.candidate_identity!=candidate.candidate_identity||
+           fresh.evidence().candidate_identity!=candidate.candidate_identity)return {};
+        const auto accepted_ticket=qualification_ticket(*job,owners,generation,fixed.exact_fixed_ticket);
+        const auto fresh_ticket=qualification_ticket(*job,owners,generation,fixed.exact_fixed_ticket,QualificationPass::fresh_replay);
+        if(!accepted_ticket||!fresh_ticket||accepted.ticket!=*accepted_ticket||fresh.evidence().ticket!=*fresh_ticket||
+           !compare_fresh_canonical_evidence(accepted,fresh.evidence()).native_numerical_evidence_passed())return {};
+        auto delta=draft_delta(baseline,candidate);
+        auto retirement=stage_legacy_retirement(baseline.registry,linked,linked_bindings,explicitly_allow_retirement);
+        if(!delta||!retirement)return {};
+        return ApplyPreview{baseline,candidate,std::move(*delta),std::move(*retirement),*context};
+    }
+    [[nodiscard]] bool still_current(const m10_frozen::P2NativeProductWorkerScope& owners,
+        const m11_frozen::NativeFixedPopulation& fixed,const std::string& generation,
+        const m08_frozen::AmountConfig& amount,const std::array<bool,4>& requested,double ceiling,
+        const dsp::ProcessingChain& linked,std::span<const dsp::ModuleExecutionBinding> bindings)const {
+        const auto context=qualification_context(owners,fixed,generation,amount,requested,ceiling);
+        return context&&context_.matches(*context)&&
+            NativeDraftJob::create(baseline_,candidate_,owners).has_value()&&retirement_.matches(linked,bindings);
+    }
+    [[nodiscard]] const CandidateDraft& ordinary()const noexcept{return candidate_;}
+    [[nodiscard]] const Baseline& rollback_ordinary()const noexcept{return baseline_;}
+    [[nodiscard]] const LegacyRetirement& legacy()const noexcept{return retirement_;}
+    [[nodiscard]] const std::vector<SlotDelta>& changes()const noexcept{return delta_;}
+    [[nodiscard]] constexpr bool authorizes_apply()const noexcept{return false;}
+private:
+    ApplyPreview(Baseline baseline,CandidateDraft candidate,std::vector<SlotDelta> delta,
+        LegacyRetirement retirement,QualificationContext context):
+        baseline_(std::move(baseline)),candidate_(std::move(candidate)),delta_(std::move(delta)),
+        retirement_(std::move(retirement)),context_(std::move(context)){}
+    Baseline baseline_;CandidateDraft candidate_;std::vector<SlotDelta> delta_;
+    LegacyRetirement retirement_;QualificationContext context_;
+};
+} // namespace rgsml::app::l3_automatch::canonical
