@@ -425,7 +425,10 @@ def live_owner_evidence(report):
     prefix = "Canonical live-owner "
     rows = [line.split(prefix, 1)[1].strip()
             for line in report.splitlines() if prefix in line]
+    numerical = report.count("Canonical actual numerical: 27 bindings, proximity, M16, protected and stereo PASS; provisional only")
     if not rows:
+        if numerical:
+            raise ValueError("actual numerical marker without live owner evidence")
         return None
     registry = "registry: exact original Product authority"
     staged = "checkpoint: staged, exact, nonpublishing"
@@ -433,6 +436,8 @@ def live_owner_evidence(report):
     if rows.count(registry) != 1:
         raise ValueError("missing or duplicate live registry authority")
     if rows.count(inconclusive) == 1 and len(rows) == 2:
+        if numerical:
+            raise ValueError("actual numerical marker contradicts inconclusive checkpoint")
         return dict(status="inconclusive-no-qualified-candidate",
                     authorizes_product_apply=False, authorizes_verified=False)
     if rows.count(staged) != 1:
@@ -445,7 +450,10 @@ def live_owner_evidence(report):
             "history: actual Undo Redo PCM bit-identical, stable ordinary IDs") != 1 or rows.count(
             "persistence: real .rgsml SaveAs and Open, PCM bit-identical, old history retired") != 1:
         raise ValueError("incomplete or contradictory live owner evidence")
+    if numerical != 1:
+        raise ValueError("missing or duplicate actual Product numerical conformance")
     return dict(status="provisional-product-transaction-qualified",
+                actual_native_numerical_passed=True,
                 samples=int(publication.group(1)), pcm_sha256=digest.group(1),
                 undo_redo_bit_identical=True, persistence_bit_identical=True,
                 authorizes_product_apply=False, authorizes_verified=False)
