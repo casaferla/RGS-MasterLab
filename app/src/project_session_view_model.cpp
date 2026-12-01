@@ -1746,6 +1746,7 @@ ProjectSessionViewModel::capture_private_canonical_clean_checkpoint(
     if(QThread::currentThread()!=thread()||m18ProjectOperationActive_||
        isCommittingProjectOpen_||degraded_||(opened_&&!sessionChainMaterialized_)||
        !m18ProjectOpenBatchBegin_||!m18ProjectSaveBatchBegin_||
+       !m18CanonicalEpochProbe_||
        !projectId_||!sourceId_||!referenceId_||!goldId_||
        !source_||!source_->source_resource()||!gold_||!gold_->gold_resource()||
        !region_||(region_->region()&&!regionId_)||
@@ -1753,10 +1754,11 @@ ProjectSessionViewModel::capture_private_canonical_clean_checkpoint(
        !masteringChainState_||!previewController_||!playback_)
         return fail("L3_CANONICAL_CHECKPOINT_NO_CURRENT_OWNER");
     M18ScopedProjectOperation operation{&m18ProjectOperationActive_};
-    const auto lease=begin_m18_project_save();
-    if(!lease||!*lease.value())return fail("L3_CANONICAL_CHECKPOINT_EPOCH_UNAVAILABLE");
-    const auto heldLease=*lease.value();
-    Q_UNUSED(heldLease);
+    // SaveAs would advance the physical epoch and invalidate this
+    // candidate. A nonpublishing checkpoint must leave it untouched.
+    const auto physicalEpoch=owners.current_owner.m18_owner_epoch;
+    if(!m18CanonicalEpochProbe_(physicalEpoch))
+        return fail("L3_CANONICAL_CHECKPOINT_PHYSICAL_EPOCH_STALE");
     const auto& provider=previewController_->snapshot_provider();
     if(!provider||provider()!=owners.current_prepared||
        previewController_->private_m12_product_preview_ticket()||manualTransferHistory_||
@@ -1778,12 +1780,13 @@ ProjectSessionViewModel::capture_private_canonical_clean_checkpoint(
     const auto readback=current_snapshot(stem);
     const auto secondTransport=playback_->playback_snapshot();
     if(!checkpoint||!readback||!secondTransport||provider()!=owners.current_prepared||
+       !m18CanonicalEpochProbe_(physicalEpoch)||
        previewController_->private_m12_product_preview_ticket()||
        !checkpoint->matches(*readback.value(),*masteringChainState_,linked,{},owners,
            m12ProductOwnershipEpoch_,*secondTransport.value()))
         return fail("L3_CANONICAL_CHECKPOINT_STALE_OR_TRANSPORT_ACTIVE");
-    // No lease escapes this synchronous call, no DSP mutation and no
-    // materialization receipt. Future publication must reacquire/recheck.
+    // No mutation lease acquired, no DSP mutation and no receipt.
+    // Future publication must acquire an epoch-bound exclusive lease.
     return R::success(std::make_shared<const canonical::CleanSessionCheckpoint>(std::move(*checkpoint)));
 }
 
