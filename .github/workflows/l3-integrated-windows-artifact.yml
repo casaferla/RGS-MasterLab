@@ -21,6 +21,7 @@ on:
           - canonical-complement
           - canonical-idir
           - canonical-headroom
+          - canonical-headroom-complement
           - canonical-quality-suite
           - canonical-live-owner
 permissions:
@@ -609,6 +610,32 @@ jobs:
           if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Canonical music completed: diagnostic only, live project unchanged' -Quiet)) {
             throw "CANONICAL_HEADROOM_ARM_FAILED exit=$code"
           }
+      - name: Run complementary DSP composition conditional on measured Fixed headroom
+        if: steps.replay_profile.outputs.canonical_headroom_complement == 'true'
+        shell: pwsh
+        run: |
+          $env:PATH="$env:GITHUB_WORKSPACE/6.8.3/msvc2022_64/bin;$env:PATH"
+          $env:RGSML_PLAYBACK_FIR_ROOT=Join-Path $env:GITHUB_WORKSPACE 'build-l3-package/generated/rgsml/fir'
+          $env:RGSML_L3_E2E_RATE='44100'
+          $env:QTEST_FUNCTION_TIMEOUT='4200000'
+          $env:RGSML_AM_PAR_REPLAY_MODE='serial'
+          $env:RGSML_L3_DYNAMICS_ORDER_AB='0'
+          $env:RGSML_L3_CANONICAL_MUSIC_DIAGNOSTIC='1'
+          $env:RGSML_L3_CANONICAL_SEED_LANES='1'
+          $env:RGSML_L3_CANONICAL_GAIN_HYPOTHESES='0'
+          $env:RGSML_L3_CANONICAL_HEADROOM_COMPLEMENT_GAIN='1'
+          $env:RGSML_L3_CANONICAL_ROLE_COVERAGE='0'
+          $env:RGSML_L3_CANONICAL_COMPLEMENTS='2'
+          $env:RGSML_L3_CANONICAL_IDIR_MODE='standard'
+          $exe=@(Get-ChildItem build-l3-package -Filter rgsml_project_session_tests.exe -Recurse)
+          if ($exe.Count -ne 1) { throw 'CANONICAL_HEADROOM_COMPLEMENT_EXE_NOT_UNIQUE' }
+          $report=Join-Path $env:RUNNER_TEMP 'replay-canonical-headroom-complement.txt'
+          & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -o "$report,txt"
+          $code=$LASTEXITCODE
+          if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report | Write-Host }
+          if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Canonical music completed: diagnostic only, live project unchanged' -Quiet)) {
+            throw "CANONICAL_HEADROOM_COMPLEMENT_ARM_FAILED exit=$code"
+          }
       - name: Run standalone DSP role coverage arm
         if: steps.replay_profile.outputs.canonical_coverage == 'true'
         shell: pwsh
@@ -779,6 +806,22 @@ jobs:
             Get-Content -LiteralPath $comparison >> $env:GITHUB_STEP_SUMMARY
           }
           if ($compareCode -ne 0) { throw 'CANONICAL_HEADROOM_COMPARISON_INCONCLUSIVE' }
+      - name: Compare complement conditional on identical measured headroom seed screen
+        if: steps.replay_profile.outputs.canonical_headroom_complement == 'true'
+        shell: pwsh
+        run: |
+          $base=Join-Path $env:RUNNER_TEMP 'replay-canonical-music.txt'
+          $headroom=Join-Path $env:RUNNER_TEMP 'replay-canonical-headroom.txt'
+          $combined=Join-Path $env:RUNNER_TEMP 'replay-canonical-headroom-complement.txt'
+          $manifest=Join-Path $env:RUNNER_TEMP 'replay-provenance.json'
+          $json=Join-Path $env:RUNNER_TEMP 'replay-canonical-headroom-complement-quality.json'
+          python ./tools/qualification/l3_canonical_quality_report.py --report "$combined" --json "$json" --provenance "$manifest"
+          if ($LASTEXITCODE -ne 0) { throw 'CANONICAL_HEADROOM_COMPLEMENT_QUALITY_REPORT_FAILED' }
+          $comparison=Join-Path $env:RUNNER_TEMP 'replay-canonical-headroom-complement-comparison.json'
+          python ./tools/qualification/compare_l3_canonical_headroom_complement.py --baseline "$base" --headroom "$headroom" --combined "$combined" --provenance "$manifest" --output "$comparison"
+          if ($LASTEXITCODE -ne 0) { throw 'CANONICAL_HEADROOM_COMPLEMENT_COMPARISON_INVALID' }
+          '## Complement conditional on measured headroom (diagnostic only)' >> $env:GITHUB_STEP_SUMMARY
+          Get-Content -LiteralPath $comparison >> $env:GITHUB_STEP_SUMMARY
       - name: Compare equal-budget standalone DSP coverage evidence
         if: steps.replay_profile.outputs.canonical_coverage == 'true' && steps.replay_profile.outputs.canonical_suite != 'true'
         shell: pwsh
@@ -887,6 +930,9 @@ jobs:
             ${{ runner.temp }}/replay-canonical-headroom.txt
             ${{ runner.temp }}/replay-canonical-headroom-quality.json
             ${{ runner.temp }}/replay-canonical-headroom-comparison.json
+            ${{ runner.temp }}/replay-canonical-headroom-complement.txt
+            ${{ runner.temp }}/replay-canonical-headroom-complement-quality.json
+            ${{ runner.temp }}/replay-canonical-headroom-complement-comparison.json
             ${{ runner.temp }}/replay-canonical-coverage.txt
             ${{ runner.temp }}/replay-canonical-coverage-quality.json
             ${{ runner.temp }}/replay-canonical-coverage-comparison.json
