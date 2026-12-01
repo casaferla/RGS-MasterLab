@@ -582,17 +582,21 @@ def summary(report):
     return out
 
 
-def bind_provenance(quality, provenance):
+def bind_provenance(quality, provenance, arm="baseline"):
+    if arm not in ("baseline", "experiment"):
+        raise ValueError("unknown replay arm")
     if (provenance.get("schema") != "rgsml.music-replay-provenance/1"
             or provenance.get("wav_sha256") != EXPECTED
-            or provenance.get("profile") not in ("quality", "transition", "canonical-parity", "canonical-recovery", "canonical-coverage", "canonical-complement", "canonical-idir", "canonical-headroom", "canonical-headroom-complement", "canonical-quality-suite", "canonical-live-owner")
+            or provenance.get("profile") not in ("quality", "transition", "canonical-parity", "canonical-recovery", "canonical-coverage", "canonical-complement", "canonical-idir", "canonical-headroom", "canonical-headroom-complement", "canonical-quality-suite", "canonical-live-owner", "canonical-live-quality")
             or re.fullmatch(r"[a-f0-9]{40}", provenance.get("commit", "")) is None
             or re.fullmatch(r"[a-f0-9]{64}", provenance.get("executable_sha256", "")) is None
             or not isinstance(provenance.get("run_id"), int) or provenance["run_id"] <= 0
             or not isinstance(provenance.get("run_attempt"), int) or provenance["run_attempt"] <= 0):
         raise ValueError("invalid or wrong-profile replay provenance")
     bridge = quality.get("live_owner_bridge")
-    if (provenance["profile"] == "canonical-live-owner") != (bridge is not None):
+    expects_bridge = (provenance["profile"] == "canonical-live-owner" or
+                      (provenance["profile"] == "canonical-live-quality" and arm == "baseline"))
+    if expects_bridge != (bridge is not None):
         raise ValueError("live owner evidence does not match replay profile")
     if bridge is not None:
         qualified = bridge["status"] == "provisional-product-transaction-qualified"
@@ -606,8 +610,9 @@ def main():
     parser.add_argument("--report", required=True)
     parser.add_argument("--json", required=True)
     parser.add_argument("--provenance", required=True)
+    parser.add_argument("--arm", choices=("baseline", "experiment"), default="baseline")
     args = parser.parse_args()
-    result = bind_provenance(summary(read_report(args.report)), json.loads(Path(args.provenance).read_text(encoding="utf-8")))
+    result = bind_provenance(summary(read_report(args.report)), json.loads(Path(args.provenance).read_text(encoding="utf-8")), args.arm)
     Path(args.json).write_text(json.dumps(result, indent=2, allow_nan=False) + "\n", encoding="utf-8")
     print(json.dumps(result, indent=2, allow_nan=False))
 
