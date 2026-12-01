@@ -1,4 +1,5 @@
 #include "project_session_view_model.hpp"
+#include "internal/l3_project_amount_preference.hpp"
 #include "internal/l3_canonical_clean_session_checkpoint.hpp"
 #include "internal/l3_canonical_clean_apply_request.hpp"
 #include "internal/l3_canonical_clean_history_cursor.hpp"
@@ -151,7 +152,7 @@ private:
         !project::MasterOutputRatePreference::only_known_fields(doc.output) ||
         doc.derivedArtifacts.canonical_utf8() != "[]" ||
         doc.history.canonical_utf8() != "[]" ||
-        doc.extensions.canonical_utf8() != "{}" ||
+        !l3_automatch::only_known_amount_extensions(doc.extensions) ||
         doc.timeSelections.auditionRegions.size() > 2U) {
         return true;
     }
@@ -740,6 +741,28 @@ bool ProjectSessionViewModel::chooseM18WavEncoding(int index)
     return true;
 }
 
+QVariantList ProjectSessionViewModel::auto_match_amounts() const
+{
+    QVariantList values;
+    for(const auto amount:autoMatchAmounts_.value_or(l3_automatch::default_project_amounts))values.append(amount);
+    return values;
+}
+
+bool ProjectSessionViewModel::setAutoMatchAmounts(const QVariantList& values)
+{
+    if(QThread::currentThread()!=thread()||m18ProjectOperationActive_||isCommittingProjectOpen_||values.size()!=5)return false;
+    l3_automatch::ProjectAmounts next{};
+    for(qsizetype i=0;i<5;++i){
+        bool ok=false;
+        const auto n=values.at(i).toDouble(&ok);
+        if(!ok||!std::isfinite(n)||n<0||n>100||std::floor(n)!=n)return false;
+        next[static_cast<std::size_t>(i)]=static_cast<int>(n);
+    }
+    if(autoMatchAmounts_&&*autoMatchAmounts_==next)return true;
+    autoMatchAmounts_=next;
+    return true; // QML already owns the committed edit; restore signal is for Project Open.
+}
+
 void ProjectSessionViewModel::invalidate_private_canonical_history() noexcept
 {
     canonicalHistory_.reset();
@@ -1286,6 +1309,8 @@ void ProjectSessionViewModel::openProject(const QUrl& selectedFile)
     // preflight error, BEFORE any source, playback or DSP mutation.
     auto m18Choice=project::M18MasterWavPreferenceCodec::read(doc.output);
     if(!m18Choice) {publish_error(*m18Choice.error());return;}
+    auto amountChoice=l3_automatch::read_project_amounts(doc.extensions);
+    if(!amountChoice){publish_error(*amountChoice.error());return;}
     auto sourceRef = external_reference(doc, doc.sourceResourceId);
     if (!sourceRef) { publish_error(*sourceRef.error()); return; }
     auto sourceCandidate = probe(*sourceRef.value());
@@ -1742,7 +1767,9 @@ void ProjectSessionViewModel::openProject(const QUrl& selectedFile)
             "Project opened in degraded mode; unsupported processing is not active.")
             :QStringLiteral("Project opened.");
     }
+    autoMatchAmounts_=std::move(*amountChoice.value());
     ++m12ProductOwnershipEpoch_;
+    emit autoMatchAmountsChanged();
     clear_error();
 }
 
@@ -3436,6 +3463,20 @@ void ProjectSessionViewModel::saveProjectAs(const QUrl& selectedFile)
             return;
         }
     }
+    // The five knobs are presentation preferences, not processing identity.
+    // Overlay only after the strict live processing/receipt gates above.
+    // Keep the authoritative in-memory transaction/history snapshot intact;
+    // the repository verifies the actual archive including the new preference.
+    auto archiveSnapshot=*snapshot.value();
+    if(autoMatchAmounts_){
+        auto archiveDocument=archiveSnapshot.document();
+        auto extensions=l3_automatch::with_project_amounts(archiveDocument.extensions,*autoMatchAmounts_);
+        if(!extensions){publish_error(*extensions.error());return;}
+        archiveDocument.extensions=std::move(*extensions.value());
+        auto updated=project::ProjectSnapshot::create(std::move(archiveDocument),archiveSnapshot.optional_entries());
+        if(!updated){publish_error(*updated.error());return;}
+        archiveSnapshot=std::move(*updated.value());
+    }
     const auto path = selectedFile.toLocalFile().toUtf8().toStdString();
     const auto name = file.fileName().toUtf8().toStdString();
     auto writeRef = platform::windows::WindowsResourceWriter::make_write_reference(path, name);
@@ -3443,7 +3484,7 @@ void ProjectSessionViewModel::saveProjectAs(const QUrl& selectedFile)
     auto writer = platform::windows::WindowsResourceWriter::open_create_new(
         std::move(*writeRef.value()));
     if (!writer) { publish_error(*writer.error()); return; }
-    auto result = project::ProjectRepository::save_create_new(*snapshot.value(),
+    auto result = project::ProjectRepository::save_create_new(archiveSnapshot,
         std::move(*writer.value()), [path, name]() {
             auto ref = platform::windows::WindowsResourceReader::make_read_reference(path, name);
             if (!ref) return core::Result<std::unique_ptr<core::IResourceReader>>::failure(*ref.error());
