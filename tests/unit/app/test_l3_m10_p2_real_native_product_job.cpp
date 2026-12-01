@@ -515,6 +515,22 @@ private slots:
         allow.allow_payload_change.fill(true);allow.allow_activation.fill(true);
         QVERIFY(!canonical::delta_permitted(*base,*disabled,allow));
     }
+    void canonicalDeltaComplexityCountsActualChangedBands() {
+        const auto base=canonical_fixture(false);QVERIFY(base);
+        const auto enabled=dsp::EqBandParameters::create(uuid("be000000-0000-4000-8000-000000000701"),
+            true,dsp::EqFilterType::BELL,dsp::EqRouting::STEREO,dsp::BellPayload{1000.0,1.0,0.707});
+        const auto disabled=dsp::EqBandParameters::create(uuid("be000000-0000-4000-8000-000000000702"),
+            false,dsp::EqFilterType::BELL,dsp::EqRouting::SIDE,dsp::BellPayload{2000.0,1.0,0.707});
+        QVERIFY(enabled&&disabled);
+        const auto eq=dsp::ParametricEqParameters::create({*enabled.value(),*disabled.value()});QVERIFY(eq);
+        const canonical::SlotEdit edit{canonical::Slot::peq,base->bindings[1].instance_id,*eq.value(),false};
+        const auto candidate=canonical::draft(*base,std::span<const canonical::SlotEdit>{&edit,1});QVERIFY(candidate);
+        const auto cost=canonical::delta_complexity(*base,*candidate);QVERIFY(cost);
+        QCOMPARE(cost->modules,1U);QCOMPARE(cost->bands,1U);
+        const auto gain=canonical_gain_fixture_draft(*base,2.0);QVERIFY(gain);
+        const auto gainCost=canonical::delta_complexity(*base,*gain);QVERIFY(gainCost);
+        QCOMPARE(gainCost->modules,1U);QCOMPARE(gainCost->bands,0U);
+    }
     void canonicalIdirPolicyRejectsUnboundedWork() {
         canonical::IDIRPolicy policy;
         QVERIFY(canonical::valid_idir_policy(policy));
