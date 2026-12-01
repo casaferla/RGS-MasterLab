@@ -476,6 +476,44 @@ private slots:
         }),std::ptrdiff_t{5});
         QVERIFY(!canonical::diverse_joint_seed_schedule(*base,bank,*requests,allow,{0U,0U,2U,3U}));
     }
+    void canonicalStandaloneCoverageReservesDistinctLegalRoles() {
+        namespace m09=a::m09_frozen;
+        const auto base=canonical_fixture(false);QVERIFY(base);
+        const auto comp=dsp::CompressorParameters::create(dsp::CompressorDetectorMode::RMS,
+            dsp::CompressorChannelLink::LINKED_MAX,-20.0,1.5,6.0,30.0,200.0,50.0,5.0,100.0,0.0);
+        const auto transient=dsp::TransientShaperParameters::create(1.0,-0.5);
+        const auto gain=dsp::GainParameters::create(1.0);
+        QVERIFY(comp&&transient&&gain);
+        m09::NativeFamilySeedBank bank;
+        bank.macro[0]=m09::NativeCompressorSeed{*comp.value(),0.5,-20.0,false};
+        bank.micro[2]=*transient.value();
+        bank.gain=m09::NativeLoudnessGainSeed{*gain.value(),1.0,-3.0,false,false};
+        m09::AbstractFamilyChoice joint; joint.macro=m09::MacroMode::linked_max;
+        joint.micro=m09::MicroMode::balanced;
+        m09::AbstractFamilyChoice c;c.macro=joint.macro;
+        m09::AbstractFamilyChoice t;t.micro=joint.micro;
+        m09::AbstractFamilyChoice g;g.loudness=m09::LoudnessMode::gain;
+        const std::vector<canonical::SeedRequest> original{{joint},{c},{c},{t},{g},
+            {g,canonical::GainDestination::p2_drive}};
+        canonical::SeedPermissions allow;allow.allow_payload_change.fill(true);allow.allow_activation.fill(true);
+        auto order=original;
+        QVERIFY(canonical::prioritize_standalone_roles(*base,bank,allow,order));
+        QCOMPARE(order.size(),original.size());
+        QVERIFY(order[0].family.macro==c.macro&&order[0].family.micro==m09::MicroMode::none);
+        QVERIFY(order[1].family.micro==t.micro&&order[1].family.macro==m09::MacroMode::none);
+        QVERIFY(order[2].family.loudness==g.loudness);
+        QVERIFY(order[3].family.macro==joint.macro&&order[3].family.micro==joint.micro);
+        const auto stream=canonical::canonical_seed_stream(*base,bank,order,3U);
+        QVERIFY(stream);
+        for(std::size_t i=0;i<3U;++i)QVERIFY((*stream)[i].candidate);
+        QVERIFY((*stream)[3].disposition==canonical::SeedDisposition::budget_excluded);
+        allow.allow_activation[4]=false;
+        order=original;
+        QVERIFY(canonical::prioritize_standalone_roles(*base,bank,allow,order));
+        QVERIFY(order[0].family.micro==t.micro);
+        QVERIFY(order[1].family.loudness==g.loudness);
+        QVERIFY(order[2].family.macro==joint.macro&&order[2].family.micro==joint.micro);
+    }
     void canonicalUnifiedSearchBudgetReservesFreshReplay() {
         canonical::SearchBudget budget;
         QVERIFY(canonical::valid_search_budget(budget));
