@@ -80,7 +80,7 @@ bool AutoMatchViewModel::can_begin_transfer()const
     return owner()&&!retirePreviousProject_&&!busy()&&!can_adopt()&&!transfer_ready()&&
         product_.upstream.project.private_m12_match_state()==ProjectSessionViewModel::M12CurrentMatchState::active;
 }
-QString AutoMatchViewModel::transfer_text()const{return owner()?transfer_text_:QString{};}
+QString AutoMatchViewModel::transfer_text()const{return owner()&&!retirePreviousProject_?transfer_text_:QString{};}
 bool AutoMatchViewModel::beginTransfer(const QString& instanceId)
 {
     if(!owner()||refreshing_||!can_begin_transfer())return false;
@@ -772,7 +772,7 @@ void AutoMatchViewModel::refresh() {
         if(action_.can_adopt())action_.cancel();
         if(canonicalAction_->review())canonicalAction_->cancel();
         if(action_.retire_after_history_transition()&&canonicalAction_->retire_after_project_open()){
-            canonicalSelected_=false;retirePreviousProject_=false;error_.clear();
+            canonicalSelected_=false;retirePreviousProject_=false;error_.clear();transfer_text_.clear();
             search_clock_running_=false;finished_search_ms_=-1;search_clock_.invalidate();
             candidate_activity_.reset();activity_snapshot_=0U;requested_domain_bits_=0U;
         }
