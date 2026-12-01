@@ -525,7 +525,7 @@ bool AutoMatchViewModel::startProduct(double total,double tonal,double dynamics,
     // Never read this from the M17 Export TP Limiter or the solver-owned
     // streaming limiter. The final independent M16 check remains active.
     constexpr double independentProductM16CeilingDbTp=0.0;
-    if(!can_start()||can_adopt())return false;
+    if(!owner()||refreshing_||!can_start()||can_adopt())return false;
     auto& project=product_.upstream.project;
     const auto route=a::select_product_search_route(productRouteMode_,project.private_m12_match_state(),
         project.private_canonical_clean_route_available());
@@ -549,7 +549,7 @@ bool AutoMatchViewModel::start_canonical_for_qualification(double total,double t
 bool AutoMatchViewModel::start_impl(double total,double tonal,double dynamics,double stereo,
     double loudness,double ceiling,bool canonical)
 {
-    if(!can_start()||can_adopt())return false;
+    if(!owner()||refreshing_||!can_start()||can_adopt())return false;
     error_.clear();
     const std::array<double,4> values{tonal,dynamics,stereo,loudness};
     const auto valid=[](double v){return std::isfinite(v)&&v>=0.0&&v<=1.0;};
@@ -608,12 +608,12 @@ bool AutoMatchViewModel::start_impl(double total,double tonal,double dynamics,do
     timer_.start();emit changed();return true;
 }
 void AutoMatchViewModel::cancel() {
-    if(!can_cancel())return;
+    if(!owner()||refreshing_||!can_cancel())return;
     if(canonical_selected())canonicalAction_->cancel();else action_.cancel();
     refresh();
 }
 bool AutoMatchViewModel::adopt() {
-    if(!can_adopt())return false;
+    if(!owner()||refreshing_||!can_adopt())return false;
     publishing_=true;
     if(canonical_selected()){
         const auto accepted=canonicalAction_->adopt_for_qualification(true);
@@ -656,7 +656,7 @@ bool AutoMatchViewModel::change_canonical_history(bool redo) {
     refresh();return true;
 }
 bool AutoMatchViewModel::undo() {
-    if(!can_undo())return false;
+    if(!owner()||refreshing_||!can_undo())return false;
     if(canonical_selected())return change_canonical_history(false);
     publishing_=true;
     auto& project=product_.upstream.project;
@@ -673,7 +673,7 @@ bool AutoMatchViewModel::undo() {
     refresh();return static_cast<bool>(result);
 }
 bool AutoMatchViewModel::redo() {
-    if(!can_redo())return false;
+    if(!owner()||refreshing_||!can_redo())return false;
     if(canonical_selected())return change_canonical_history(true);
     publishing_=true;
     auto& project=product_.upstream.project;
@@ -690,7 +690,7 @@ bool AutoMatchViewModel::redo() {
     refresh();return static_cast<bool>(result);
 }
 bool AutoMatchViewModel::resume() {
-    if(!can_resume())return false;
+    if(!owner()||refreshing_||!can_resume())return false;
     publishing_=true;
     const auto result=product_.upstream.project.resume_private_m12_suspension();
     publishing_=false;
