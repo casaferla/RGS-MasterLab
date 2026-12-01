@@ -15,6 +15,7 @@ on:
           - legacy-parity
           - dynamics-order
           - transition
+          - canonical-parity
 permissions:
   contents: read
 jobs:
@@ -428,6 +429,7 @@ jobs:
           $env:RGSML_AM_PAR_REPLAY_MODE='serial'
           $env:RGSML_L3_DYNAMICS_ORDER_AB='0'
           $env:RGSML_L3_CANONICAL_MUSIC_DIAGNOSTIC='1'
+          $env:RGSML_L3_CANONICAL_SEED_LANES='1'
           $env:RGSML_MUSIC_REPLAY_PROFILE='${{ steps.replay_profile.outputs.profile }}'
           $exe=@(Get-ChildItem build-l3-package -Filter rgsml_project_session_tests.exe -Recurse)
           if ($exe.Count -ne 1) { throw 'CANONICAL_MUSIC_EXE_NOT_UNIQUE' }
