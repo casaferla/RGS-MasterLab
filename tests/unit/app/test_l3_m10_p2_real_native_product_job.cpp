@@ -1,5 +1,6 @@
 #include "internal/l3_canonical_gain_hypotheses.hpp"
 #include "internal/l3_canonical_disjoint_seed_merge.hpp"
+#include "internal/l3_canonical_complement_plan.hpp"
 #include "internal/offline_resource_ledger.hpp"
 #include "internal/offline_batch_executor.hpp"
 #include "internal/offline_lane_diagnostics.hpp"
@@ -531,6 +532,47 @@ private slots:
         const auto next=std::make_shared<a::CandidateActivity>();
         const a::CandidateActivity::Scope stale{state,comp};
         QCOMPARE(next->mask(),0U);
+    }
+    void canonicalComplementPlanRequiresMeasuredDistinctImprovement() {
+        const auto base=canonical_fixture(false);QVERIFY(base);
+        canonical::SeedPermissions allow;allow.allow_payload_change.fill(true);allow.allow_activation.fill(true);
+        const auto gain=canonical_gain_fixture_draft(*base,0.5);
+        const auto alternate=canonical_gain_fixture_draft(*base,0.25);
+        const auto transient=dsp::TransientShaperParameters::create(1.0,-0.5);
+        QVERIFY(gain&&alternate&&transient);
+        const canonical::SlotEdit edit{canonical::Slot::transient,base->bindings[3].instance_id,*transient.value(),false};
+        const auto dynamics=canonical::draft(*base,std::span<const canonical::SlotEdit>{&edit,1});
+        QVERIFY(dynamics);
+        const std::vector<canonical::SeedStreamEntry> stream{
+            {{},canonical::SeedDisposition::ready,*gain},
+            {{},canonical::SeedDisposition::ready,*dynamics},
+            {{},canonical::SeedDisposition::ready,*alternate}};
+        auto screen=canonical::screen_canonical_seeds(stream,canonical_loudness_cost(9.0),3U,
+            [&](const canonical::CandidateDraft& trial) {
+                return std::optional{canonical_scheduler_fixture_evidence(trial,
+                    trial.candidate_identity==gain->candidate_identity?1.0:2.0)};
+            });
+        QVERIFY(screen&&screen->winner&&*screen->winner==0U);
+        for(auto& row:screen->trials) {
+            QVERIFY(row.observation&&row.admissible);
+            row.observation->domain_proximity[1]=row.stream_index?0.4:0.1;
+            row.observation->domain_proximity[3]=0.2;
+        }
+        const std::array<bool,4> requested{false,true,false,true};
+        const auto plan=canonical::plan_seed_complements(*base,stream,*screen,allow,requested,2U);
+        QVERIFY(plan);QCOMPARE(plan->size(),std::size_t{1});
+        QCOMPARE(plan->front().complement_index,std::size_t{1});
+        QVERIFY(!plan->front().draft.authorizes_apply());
+        screen->trials[1].admissible=false;
+        const auto unsafe=canonical::plan_seed_complements(*base,stream,*screen,allow,requested,2U);
+        QVERIFY(unsafe&&unsafe->empty());
+        screen->trials[1].admissible=true;
+        screen->trials[1].observation->domain_proximity[1].reset();
+        const auto missing=canonical::plan_seed_complements(*base,stream,*screen,allow,requested,2U);
+        QVERIFY(missing&&missing->empty());
+        QVERIFY(!canonical::plan_seed_complements(*base,stream,*screen,allow,requested,3U));
+        screen->cancelled=true;
+        QVERIFY(!canonical::plan_seed_complements(*base,stream,*screen,allow,requested,2U));
     }
     void canonicalDisjointSeedMergePreservesOrdinaryGraphAndConsent() {
         const auto base=canonical_fixture(false);QVERIFY(base);

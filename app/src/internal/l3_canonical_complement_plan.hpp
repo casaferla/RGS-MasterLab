@@ -1,0 +1,60 @@
+#pragma once
+#include "l3_canonical_disjoint_seed_merge.hpp"
+#include "l3_canonical_seed_screen_reduce.hpp"
+#include <cmath>
+
+namespace rgsml::app::l3_automatch::canonical {
+// A ranked set of NEW hypotheses. An isolated seed's measured advantage
+// is a scheduling hint only; it is not the expected joint score.
+struct ComplementProposal final {
+    std::size_t parent_index{},complement_index{};
+    double best_domain_advantage{};
+    CandidateDraft draft;
+};
+[[nodiscard]] inline std::optional<std::vector<ComplementProposal>> plan_seed_complements(
+    const Baseline& baseline,const std::vector<SeedStreamEntry>& stream,
+    const SeedScreenResult& screen,const SeedPermissions& permissions,
+    const std::array<bool,4>& requested,std::size_t limit) {
+    if(screen.cancelled||!limit||limit>2U||!screen.winner||!screen.evidence||
+       *screen.winner>=stream.size()||!stream[*screen.winner].candidate||
+       !std::any_of(requested.begin(),requested.end(),[](bool v){return v;}))return {};
+    const auto& parent=*stream[*screen.winner].candidate;
+    if(screen.evidence->candidate_identity!=parent.candidate_identity||
+       !screen.evidence->admissible_diagnostic()||!delta_permitted(baseline,parent,permissions))return {};
+    const auto winner=std::find_if(screen.trials.begin(),screen.trials.end(),[&](const auto& t){
+        return t.stream_index==*screen.winner;
+    });
+    if(winner==screen.trials.end()||!winner->measured||!winner->admissible||!winner->observation)return {};
+    std::vector<ComplementProposal> proposals;
+    std::vector<std::size_t> seen_indices;
+    std::vector<m10_frozen::ExactCacheBytes> seen_graphs;
+    for(const auto& item:stream)if(item.candidate)seen_graphs.push_back(item.candidate->candidate_identity);
+    for(const auto& trial:screen.trials) {
+        if(trial.stream_index>=stream.size()||!stream[trial.stream_index].candidate||
+           std::find(seen_indices.begin(),seen_indices.end(),trial.stream_index)!=seen_indices.end())return {};
+        seen_indices.push_back(trial.stream_index);
+        if(trial.stream_index==*screen.winner||!trial.measured||!trial.admissible||
+           !trial.observation||!trial.balanced_target||!std::isfinite(*trial.balanced_target))continue;
+        // No missing-domain imputation and no score extrapolation.
+        double advantage=0.0;
+        bool comparable=true;
+        for(std::size_t d=0;d<requested.size();++d) {
+            if(!requested[d])continue;
+            const auto x=winner->observation->domain_proximity[d],y=trial.observation->domain_proximity[d];
+            if(!x||!y||!std::isfinite(*x)||!std::isfinite(*y)){comparable=false;break;}
+            advantage=(std::max)(advantage,*y-*x);
+        }
+        if(!comparable||!std::isfinite(advantage)||advantage<=0.0)continue;
+        auto merged=merge_disjoint_seed_drafts(baseline,parent,*stream[trial.stream_index].candidate,permissions);
+        if(!merged||std::find(seen_graphs.begin(),seen_graphs.end(),merged->candidate_identity)!=seen_graphs.end())continue;
+        seen_graphs.push_back(merged->candidate_identity);
+        proposals.push_back({*screen.winner,trial.stream_index,advantage,std::move(*merged)});
+    }
+    std::stable_sort(proposals.begin(),proposals.end(),[](const auto& a,const auto& b){
+        if(a.best_domain_advantage!=b.best_domain_advantage)return a.best_domain_advantage>b.best_domain_advantage;
+        return a.complement_index<b.complement_index;
+    });
+    if(proposals.size()>limit)proposals.erase(proposals.begin()+static_cast<std::ptrdiff_t>(limit),proposals.end());
+    return proposals;
+}
+} // namespace rgsml::app::l3_automatch::canonical
