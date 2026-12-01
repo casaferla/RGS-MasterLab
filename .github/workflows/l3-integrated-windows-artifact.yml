@@ -445,7 +445,8 @@ jobs:
         run: |
           $report=Join-Path $env:RUNNER_TEMP 'replay-canonical-music.txt'
           $json=Join-Path $env:RUNNER_TEMP 'replay-canonical-quality.json'
-          python ./tools/qualification/l3_canonical_quality_report.py --report "$report" --json "$json"
+          $manifest=Join-Path $env:RUNNER_TEMP 'replay-provenance.json'
+          python ./tools/qualification/l3_canonical_quality_report.py --report "$report" --json "$json" --provenance "$manifest"
           if ($LASTEXITCODE -ne 0) { throw 'CANONICAL_QUALITY_REPORT_CONTRACT_FAILED' }
           $quality=Get-Content -LiteralPath $json -Raw | ConvertFrom-Json
           "Canonical diagnostic outcome: $($quality.status)" >> $env:GITHUB_STEP_SUMMARY
