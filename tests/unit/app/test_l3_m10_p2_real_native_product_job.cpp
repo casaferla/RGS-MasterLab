@@ -1223,6 +1223,36 @@ private slots:
         QVERIFY(!runtime.begin());
         QVERIFY(runtime.clean());
     }
+    void canonicalParallelSeedsRespectTransportAndStaleSample() {
+        using namespace std::chrono_literals;
+        const auto base=canonical_fixture();QVERIFY(base);
+        const auto first=canonical_gain_fixture_draft(*base,1.0),second=canonical_gain_fixture_draft(*base,2.0);
+        QVERIFY(first&&second);
+        const std::vector<canonical::SeedStreamEntry> stream{
+            {{},canonical::SeedDisposition::ready,*first},{{},canonical::SeedDisposition::ready,*second}};
+        const auto evaluate=[](const canonical::CandidateDraft& trial){
+            return std::optional{canonical_scheduler_fixture_evidence(trial,1.0)};
+        };
+        canonical::SeedBatchRuntime staleRuntime({64U,64U});QVERIFY(staleRuntime.begin());
+        canonical::SeedParallelContext stale{staleRuntime,{},[]{
+            const auto time=canonical::SeedBatchRuntime::Clock::now()-2s;
+            return std::optional{canonical::SeedBatchRuntime::Sample{time,{1024U,1024U},{0U,0U},true}};
+        }};
+        const auto rejected=canonical::screen_canonical_seeds_parallel(stream,canonical_loudness_cost(9.0),2U,evaluate,stale);
+        QVERIFY(rejected&&rejected->invocations==2U&&rejected->companion_completed==0U&&rejected->serial_fallbacks==1U);
+        QVERIFY(staleRuntime.clean());
+        rgsml::app::offline::PlaybackAdmission playback;
+        playback.publish(false);
+        canonical::SeedBatchRuntime busyRuntime({64U,64U});QVERIFY(busyRuntime.begin());
+        canonical::SeedParallelContext busy{busyRuntime,{nullptr,&playback,true},[]{
+            const auto time=canonical::SeedBatchRuntime::Clock::now();
+            return std::optional{canonical::SeedBatchRuntime::Sample{time,{1024U,1024U},{0U,0U},true}};
+        }};
+        const auto fallback=canonical::screen_canonical_seeds_parallel(stream,canonical_loudness_cost(9.0),2U,evaluate,busy);
+        QVERIFY(fallback&&fallback->invocations==2U&&fallback->companion_completed==0U&&fallback->serial_fallbacks==1U);
+        QVERIFY(busyRuntime.clean());
+        QVERIFY(fallback->screen.winner==rejected->screen.winner);
+    }
     void canonicalSeedScreenRejectsUnsafeBestLoss() {
         const auto base=canonical_fixture();QVERIFY(base);
         const auto a1=canonical_gain_fixture_draft(*base,1.0);
