@@ -222,6 +222,17 @@ private slots:
         QVERIFY(priority&&priority->size()==1U&&priority->front().slot==canonical::Slot::stereo);
         QCOMPARE(priority->front().evidence_weight,4.0);
     }
+    void canonicalPairProposalsRespectBoundsAndCenter() {
+        const auto base=canonical_fixture();QVERIFY(base);
+        const auto center=canonical_gain_fixture_draft(*base,6.0);QVERIFY(center);
+        const auto inventory=canonical_gain_fixture_inventory(*base,*center);QVERIFY(inventory);
+        const auto pair=canonical::canonical_coordinate_pair(*inventory,0U,0.125);
+        QVERIFY(pair&&pair->directions.size()==1U);
+        QCOMPARE(pair->directions.front().normalized[0],0.875);
+        QVERIFY(pair->directions.front().center_identity==center->candidate_identity);
+        QVERIFY(!canonical::canonical_coordinate_pair(*inventory,1U,0.125));
+        QVERIFY(!canonical::canonical_coordinate_pair(*inventory,0U,0.3));
+    }
     void canonicalIdirPolicyRejectsUnboundedWork() {
         canonical::IDIRPolicy policy;
         QVERIFY(canonical::valid_idir_policy(policy));
