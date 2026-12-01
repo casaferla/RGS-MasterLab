@@ -1,4 +1,5 @@
 #include "project_session_view_model.hpp"
+#include "automatch_view_model.hpp"
 #include "internal/l3_m12_product_preview_worker_ticket.hpp"
 #include "internal/l3_manual_match_transfer_project.hpp"
 #include "internal/l3_linked_editor_snapshot.hpp"
@@ -823,6 +824,80 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         qInfo("Music replay: Total=80 Tonal=90 Dynamics=85 Stereo=95 Loudness=90; source Fs=%u reference Fs=%lld; independent ceiling=0 dBTP",
             static_cast<unsigned>(nativeRateHz),
             static_cast<long long>(referenceWav.audio_format().sample_rate().value()));
+    if(canonicalMusic&&qEnvironmentVariableIntValue("RGSML_L3_CANONICAL_VIEWMODEL")==1) {
+        namespace can=a::canonical;
+        app::AutoMatchViewModel vm{controllers,fanout,session.selector,session.gold};
+        vm.bind_offline_transport(session.transport);
+        vm.enable_canonical_product_preview();
+        const auto initialPcm=session.selector.processed_realization_snapshot();
+        const auto initialPrepared=session.selector.prepared_realization_snapshot();
+        const auto initialBindings=session.masteringChainState->execution_bindings();
+        const auto ids=[&]{
+            std::vector<core::Uuid> result;
+            for(const auto& node:session.masteringChainState->chain().instances())
+                result.push_back(node.instance_id().uuid());
+            return result;
+        };
+        const auto initialIds=ids();
+        QVERIFY(initialPcm&&initialPrepared&&initialIds.size()==6U);
+        QVERIFY(vm.can_start()&&!vm.busy()&&!vm.can_adopt());
+        const auto epoch=fanout.current_owner_snapshot();
+        QVERIFY(epoch);
+        QVERIFY(!vm.startProduct(0.0,0.90,0.85,0.95,0.90));
+        const auto afterZero=fanout.current_owner_snapshot();
+        QVERIFY(afterZero&&afterZero->epoch==epoch->epoch);
+        QVERIFY(!vm.busy()&&ids()==initialIds&&session.selector.processed_realization_snapshot()==initialPcm);
+        QVERIFY(!vm.startProduct(0.8,0.0,0.0,0.0,0.0));
+        QVERIFY(!vm.adopt());
+        QVERIFY(vm.startProduct(0.8,0.9,0.85,0.95,0.9));
+        QVERIFY(vm.busy()&&vm.can_cancel()&&vm.breathing_active()&&!vm.can_adopt());
+        QVERIFY(!vm.startProduct(0.8,0.9,0.85,0.95,0.9));
+        vm.cancel();
+        QTRY_VERIFY_WITH_TIMEOUT(!vm.busy(),180000);
+        QCOMPARE(vm.status_text(),QStringLiteral("CANCELLED"));
+        QVERIFY(ids()==initialIds&&session.selector.processed_realization_snapshot()==initialPcm);
+        QVERIFY(vm.startProduct(0.8,0.9,0.85,0.95,0.9));
+        QTRY_VERIFY_WITH_TIMEOUT(!vm.busy(),900000);
+        QVERIFY2(vm.can_adopt(),qPrintable(vm.status_text()+QStringLiteral(" / ")+vm.error_text()));
+        QVERIFY(!vm.review_text().isEmpty()&&!vm.review_metrics_text().isEmpty());
+        QVERIFY(!vm.review_text().contains(QStringLiteral("Add:")));
+        QVERIFY(vm.achieved_match().isEmpty()&&!vm.can_undo()&&!vm.can_redo());
+        QVERIFY(ids()==initialIds&&session.masteringChainState->execution_bindings()==initialBindings);
+        QVERIFY(session.selector.processed_realization_snapshot()==initialPcm);
+        qInfo("Canonical ViewModel search: actual startProduct, cancellation, explicit review, no publication");
+        QVERIFY(vm.adopt());
+        QTRY_VERIFY_WITH_TIMEOUT(!vm.busy(),360000);
+        QCOMPARE(vm.status_text(),QStringLiteral("NUMERICAL CHECK PASSED"));
+        QVERIFY(vm.can_copy_verification_diagnostics());
+        QCOMPARE(vm.achieved_match().size(),qsizetype{5});
+        QVERIFY(!vm.verification_note().isEmpty()&&ids()==initialIds);
+        QVERIFY(!session.previewController->has_private_m12_product_preview_ticket());
+        const auto appliedPcm=session.selector.processed_realization_snapshot();
+        const auto appliedBindings=session.masteringChainState->execution_bindings();
+        QVERIFY(appliedPcm&&appliedPcm!=initialPcm&&appliedBindings!=initialBindings);
+        QVERIFY(session.selector.prepared_realization_snapshot()==initialPrepared);
+        qInfo("Canonical ViewModel Apply: actual ordinary DSPs, five measured Achieved, no linked ticket");
+        QTRY_VERIFY_WITH_TIMEOUT(vm.can_undo(),180000);
+        QVERIFY(!vm.can_redo());
+        QVERIFY(vm.undo());
+        QTRY_VERIFY_WITH_TIMEOUT(vm.can_redo(),180000);
+        QVERIFY(vm.achieved_match().isEmpty()&&!vm.can_copy_verification_diagnostics());
+        QVERIFY(ids()==initialIds&&session.masteringChainState->execution_bindings()==initialBindings);
+        const auto undone=session.selector.processed_realization_snapshot();
+        QVERIFY(undone);
+        const auto undoParity=can::compare_pcm(initialPcm->view(),undone->view());
+        QVERIFY(undoParity&&undoParity->bit_identical());
+        QVERIFY(vm.redo());
+        QTRY_VERIFY_WITH_TIMEOUT(vm.can_undo(),180000);
+        QVERIFY(ids()==initialIds&&session.masteringChainState->execution_bindings()==appliedBindings);
+        const auto redone=session.selector.processed_realization_snapshot();
+        QVERIFY(redone);
+        const auto redoParity=can::compare_pcm(appliedPcm->view(),redone->view());
+        QVERIFY(redoParity&&redoParity->bit_identical());
+        QVERIFY(vm.achieved_match().isEmpty());
+        qInfo("Canonical ViewModel history: Undo Redo bit-identical; Achieved retired");
+        return;
+    }
     QVERIFY(!a::begin_native_qt_product_session_on_owner(session.project,controllers,fanout,
         session.selector,session.gold,amount,requested,0.0,*block.value(),planId,planId,linkedId));
     const auto operation=a::begin_native_qt_product_session_on_owner(session.project,controllers,fanout,
