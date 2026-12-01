@@ -1,5 +1,6 @@
 #include "internal/l3_canonical_gain_hypotheses.hpp"
 #include "internal/l3_canonical_headroom_gain.hpp"
+#include "internal/l3_canonical_peak_repair.hpp"
 #include "internal/l3_canonical_gain_coupled_proposals.hpp"
 #include "internal/l3_canonical_disjoint_seed_merge.hpp"
 #include "internal/l3_canonical_complement_plan.hpp"
@@ -1757,6 +1758,56 @@ private slots:
         QVERIFY(result&&result->winner&&*result->winner==0U&&result->evidence);
         QVERIFY(result->trials[0].admissible&&!result->trials[1].admissible);
         QVERIFY(!result->authorizes_apply());
+    }
+    void canonicalMeasuredPeakRepairIsOnlyNewOrdinaryHypothesis() {
+        const auto base=canonical_fixture(false);QVERIFY(base);
+        const auto gain=dsp::GainParameters::create(5.0);
+        const auto transient=dsp::TransientShaperParameters::create(1.0,-0.5);QVERIFY(gain&&transient);
+        const std::array<canonical::SlotEdit,2> edits{{
+            {canonical::Slot::input_gain,base->bindings[0].instance_id,*gain.value(),false},
+            {canonical::Slot::transient,base->bindings[3].instance_id,*transient.value(),false}}};
+        const auto parent=canonical::draft(*base,edits);QVERIFY(parent);
+        auto measured=canonical_scheduler_fixture_evidence(*parent,1.0);
+        measured.safety.peak.reason=a::m10_frozen::P2ActualM16SafetyReason::exceeded;
+        measured.full_m16_peak=std::pow(10.0,3.0/20.0);
+        const canonical::SeedScreenEntry trial{0U,true,false,{},canonical::summarize_attempt(measured),0};
+        canonical::SeedPermissions allow;allow.allow_payload_change.fill(true);allow.allow_activation.fill(true);
+        const auto proposed=canonical::propose_peak_repair(*base,*parent,trial,allow,0.0,true);
+        QVERIFY(proposed);
+        QVERIFY(std::abs(proposed->attenuation_db-3.1)<1e-12);
+        QVERIFY(std::abs(std::get<dsp::GainParameters>(proposed->draft.bindings[0].parameters).gain_db()-1.9)<1e-12);
+        QVERIFY(proposed->draft.bindings[3]==parent->bindings[3]);
+        QVERIFY(proposed->draft.candidate_identity!=parent->candidate_identity);
+        QVERIFY(!proposed->draft.authorizes_apply());
+        QVERIFY(!canonical::propose_peak_repair(*base,*parent,trial,allow,0.0,false));
+        auto protectedFailure=trial;protectedFailure.observation->protected_pass=false;
+        QVERIFY(!canonical::propose_peak_repair(*base,*parent,protectedFailure,allow,0.0,true));
+        auto stereoFailure=trial;stereoFailure.observation->stereo_pass=false;
+        QVERIFY(!canonical::propose_peak_repair(*base,*parent,stereoFailure,allow,0.0,true));
+        auto missingPeak=trial;missingPeak.observation->full_m16_peak.reset();
+        QVERIFY(!canonical::propose_peak_repair(*base,*parent,missingPeak,allow,0.0,true));
+        QVERIFY(!canonical::propose_peak_repair(*base,*parent,trial,allow,-3.0,true));
+        allow.allow_payload_change[0]=false;
+        QVERIFY(!canonical::propose_peak_repair(*base,*parent,trial,allow,0.0,true));
+    }
+    void canonicalPeakRepairPlanDeduplicatesAndNeverReusesRejectedParent() {
+        const auto base=canonical_fixture(false);QVERIFY(base);
+        const auto parent=canonical_gain_fixture_draft(*base,5.0);QVERIFY(parent);
+        auto evidence=canonical_scheduler_fixture_evidence(*parent,1.0);
+        evidence.safety.peak.reason=a::m10_frozen::P2ActualM16SafetyReason::exceeded;
+        evidence.full_m16_peak=std::pow(10.0,3.0/20.0);
+        canonical::SeedPermissions allow;allow.allow_payload_change.fill(true);allow.allow_activation.fill(true);
+        canonical::SeedScreenResult screen;
+        screen.trials.push_back({0U,true,false,{},canonical::summarize_attempt(evidence),0});
+        std::vector<canonical::SeedStreamEntry> stream{{{},canonical::SeedDisposition::ready,*parent}};
+        const auto plan=canonical::plan_peak_repairs(*base,stream,screen,allow,0.0,true,2U);
+        QVERIFY(plan&&plan->size()==1U);
+        QVERIFY(!screen.winner&&!screen.evidence);
+        stream.push_back({{},canonical::SeedDisposition::ready,plan->front().draft});
+        const auto duplicate=canonical::plan_peak_repairs(*base,stream,screen,allow,0.0,true,2U);
+        QVERIFY(duplicate&&duplicate->empty());
+        screen.trials.push_back(screen.trials.front());
+        QVERIFY(!canonical::plan_peak_repairs(*base,stream,screen,allow,0.0,true,2U));
     }
     void canonicalSeedScreenCancellationClearsWinner() {
         const auto base=canonical_fixture();QVERIFY(base);
