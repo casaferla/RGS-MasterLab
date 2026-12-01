@@ -12,7 +12,7 @@
 #include "internal/l3_m13_current_search_worker.hpp"
 #include "internal/l3_native_qt_search_handoff.hpp"
 #include "internal/l3_native_qt_product_action.hpp"
-#include "internal/l3_canonical_qt_diagnostic.hpp"
+#include "l3_canonical_music_report.hpp"
 #include "internal/l3_native_quality_names.hpp"
 #include "internal/l3_native_binding_residual_audit.hpp"
 #include "internal/l3_m08_native_gold_proximity.hpp"
@@ -746,6 +746,69 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         differentAmount,policy.requested,0.0));
     QVERIFY(!a::build_current_native_qt_product_policy(*captured,
         policy.amount,policy.requested,0.1));
+    if(canonicalMusic) {
+        namespace can=a::canonical;
+        const auto owners=captured->native_worker_scope();
+        const auto ordinary=can::capture(owners.frozen_registry,owners.frozen_manual,owners.frozen_manual_bindings);
+        QVERIFY(ordinary&&ordinary->inventory.usable()&&!ordinary->inventory.has_p2());
+        const auto processed=session.selector.processed_realization_snapshot();
+        const auto prepared=session.selector.prepared_realization_snapshot();
+        const auto processedId=session.selector.processed_realization_id();
+        QVERIFY(prepared&&processed&&processedId);
+        can::SeedPermissions permission;
+        permission.allow_payload_change.fill(true);permission.allow_activation.fill(true);
+        permission.allow_payload_change[6]=false;permission.allow_activation[6]=false;
+        can::ScheduledSearchPolicy research;
+        research.budget.total_attempts=16U;research.budget.seed_attempts=8U;
+        research.budget.refinement.max_attempts=7U;research.budget.refinement.max_passes=2U;
+        research.budget.refinement.coordinate_pair_blocks=true;
+        research.budget.refinement.balanced_residual_priority=true;
+        research.allow_combined_stereo_hypothesis=true;
+        research.allow_mixed_direction_proposal=policy.allow_mixed_direction_proposal;
+        research.allow_crest_probe=policy.allow_crest_probe;
+        unsigned serial=0U;
+        const auto allocateBand=[&] {
+            core::Uuid::Bytes bytes{};bytes[0]=0xe7;
+            const auto n=++serial;
+            bytes[12]=static_cast<std::uint8_t>(n>>24U);
+            bytes[13]=static_cast<std::uint8_t>(n>>16U);
+            bytes[14]=static_cast<std::uint8_t>(n>>8U);
+            bytes[15]=static_cast<std::uint8_t>(n);
+            return core::Uuid{bytes};
+        };
+        qInfo("Canonical music begin Fs=%u slots=6 P2=absent total_cap=%u seed_cap=%u refinement_cap=%u fresh_cap=%u",
+            static_cast<unsigned>(nativeRateHz),research.budget.total_attempts,research.budget.seed_attempts,
+            research.budget.refinement.max_attempts,research.budget.reserved_fresh_attempts);
+        const auto diagnostic=can::run_qt_canonical_diagnostic(*captured,policy,research,permission,
+            allocateBand,operation.value()->protected_ids);
+        qInfo("Canonical music phase=%d originals_ms=%lld fixed_ms=%lld search_ms=%lld",
+            static_cast<int>(diagnostic.phase),static_cast<long long>(diagnostic.originals_ms),
+            static_cast<long long>(diagnostic.fixed_ms),static_cast<long long>(diagnostic.search_ms));
+        QVERIFY(!diagnostic.authorizes_apply());
+        QVERIFY(diagnostic.fixed_target&&diagnostic.fixed_proximity);
+        can::music_report::target("fixed",*diagnostic.fixed_target);
+        can::music_report::proximity("fixed",*diagnostic.fixed_proximity);
+        if(diagnostic.search) {
+            can::music_report::scheduled(*diagnostic.search);
+            const auto& result=diagnostic.search->experiment;
+            QVERIFY(!result.authorizes_apply()&&result.total_attempts()<=research.budget.total_attempts);
+            QVERIFY(!result.search.cancelled);
+        }
+        // No candidate is an informative negative outcome, not a
+        // fabricated success or a regression of the legacy M12/M13 test.
+        QVERIFY(diagnostic.phase==can::QtDiagnosticPhase::completed||
+            diagnostic.phase==can::QtDiagnosticPhase::search_unavailable);
+        QVERIFY(a::native_qt_search_still_current_on_owner(controllers,fanout,session.selector,session.gold,*captured));
+        const auto afterDiagnostic=session.project.capture_private_m12_search_baseline();
+        QVERIFY(afterDiagnostic&&m12::m12_exact_project_snapshot_equal(*before.value(),*afterDiagnostic.value()));
+        QVERIFY(ordinary->matches(session.masteringChainState->chain(),session.masteringChainState->execution_bindings()));
+        QVERIFY(session.selector.prepared_realization_snapshot()==prepared);
+        QVERIFY(session.selector.processed_realization_snapshot()==processed);
+        QVERIFY(session.selector.processed_realization_id()==processedId);
+        QVERIFY(!session.previewController->has_private_m12_product_preview_ticket());
+        qInfo("Canonical music completed: diagnostic only, live project unchanged");
+        return;
+    }
     unsigned next=1U;
     const auto allocate=[&](){
         core::Uuid::Bytes bytes{};bytes[0]=0xd3;
