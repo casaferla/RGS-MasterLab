@@ -1,6 +1,7 @@
 #pragma once
 #include "internal/l3_native_qt_product_action.hpp"
 #include "internal/l3_manual_match_transfer_project.hpp"
+#include "internal/l3_automatch_product_route.hpp"
 #include <future>
 #include <QObject>
 #include <QString>
@@ -49,6 +50,7 @@ public:
     void bind_offline_transport(PlaybackTransportViewModel& transport);
     // Explicit process-local preview; never persisted and never set by QML.
     void enable_canonical_product_preview() noexcept;
+    void enable_canonical_product_default() noexcept;
     [[nodiscard]] bool transfer_busy()const;
     [[nodiscard]] bool transfer_ready()const;
     [[nodiscard]] bool can_begin_transfer()const;
@@ -114,7 +116,7 @@ private:
     Action action_;
     std::unique_ptr<l3_automatch::canonical::CleanProductAction> canonicalAction_;
     bool canonicalSelected_{};
-    bool canonicalProductPreview_{};
+    l3_automatch::ProductRouteMode productRouteMode_{l3_automatch::ProductRouteMode::legacy_research};
     std::shared_ptr<l3_automatch::CandidateActivity> candidate_activity_;
     std::uint32_t activity_snapshot_{},requested_domain_bits_{};
     QPointer<PlaybackTransportViewModel> offline_transport_;
