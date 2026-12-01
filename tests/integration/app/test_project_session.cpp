@@ -957,6 +957,43 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                 QVERIFY(!session.previewController->has_private_m12_product_preview_ticket());
                 qInfo("Canonical live-owner publication: actual PCM bit-identical, NOT_VERIFIED, samples=%llu",
                     static_cast<unsigned long long>(actualComparison->samples));
+                const auto appliedRevision=session.masteringChainState->chain().revision();
+                auto priorRender=actual;
+                for(unsigned historyStep=0;historyStep<2U;++historyStep) {
+                    const bool redo=historyStep!=0U;
+                    const auto epoch=fanout.current_owner_snapshot();
+                    QVERIFY(epoch);
+                    QVERIFY(!session.project.change_private_canonical_history_for_qualification(redo,0U));
+                    QVERIFY(!session.project.change_private_canonical_history_for_qualification(!redo,epoch->epoch));
+                    const auto changed=session.project.change_private_canonical_history_for_qualification(redo,epoch->epoch);
+                    QVERIFY2(changed,changed?"":changed.error()->message().c_str());
+                    QCOMPARE(session.masteringChainState->chain().revision(),appliedRevision+historyStep+1U);
+                    QVERIFY(session.masteringChainState->execution_bindings()==(redo?candidate.bindings:ordinary->bindings));
+                    QVERIFY(session.masteringChainState->registry_snapshot()==owners.frozen_registry);
+                    QVERIFY(!session.previewController->has_private_m12_product_preview_ticket());
+                    QVERIFY(M18ProductCompleteBinding::reconcile_after_product_mutation(controllers,fanout));
+                    session.previewController->request_preview();
+                    QTRY_VERIFY_WITH_TIMEOUT(session.project.private_m12_audition_publication()==
+                        app::ProjectSessionViewModel::M12AuditionPublication::ready,180000);
+                    const auto historyRender=session.selector.processed_realization_snapshot();
+                    QVERIFY(historyRender&&historyRender!=priorRender);
+                    const auto comparison=can::compare_pcm(redo?predicted.value()->view():processed->view(),historyRender->view());
+                    QVERIFY(comparison&&comparison->bit_identical());
+                    QVERIFY(session.selector.prepared_realization_snapshot()==prepared);
+                    priorRender=historyRender;
+                }
+                const auto afterHistory=session.project.capture_private_m12_search_baseline();
+                QVERIFY(afterHistory);
+                auto expectedHistory=transaction->project().proposed().document();
+                const auto expectedChain=std::find_if(expectedHistory.chains.begin(),expectedHistory.chains.end(),
+                    [&](const auto& chain){return chain.chainId==session.masteringChainState->chain_id();});
+                QVERIFY(expectedChain!=expectedHistory.chains.end());
+                expectedChain->revision=session.masteringChainState->chain().revision();
+                const auto expectedHistorySnapshot=project::ProjectSnapshot::create(std::move(expectedHistory),
+                    transaction->project().proposed().optional_entries());
+                QVERIFY(expectedHistorySnapshot&&m12::m12_exact_project_snapshot_equal(
+                    *expectedHistorySnapshot.value(),*afterHistory.value()));
+                qInfo("Canonical live-owner history: actual Undo Redo PCM bit-identical, stable ordinary IDs");
                 return;
             } else {
                 QVERIFY(!diagnostic.apply_fixed&&!diagnostic.apply_preview);
