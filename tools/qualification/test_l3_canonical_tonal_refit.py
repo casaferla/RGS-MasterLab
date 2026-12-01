@@ -59,6 +59,20 @@ class TonalRefitTests(unittest.TestCase):
         other = variant(True).replace(f"params_sha256={graph(206)}", f"params_sha256={graph(501)}")
         self.assertEqual(compare(variant(), other, MANIFEST)["status"], "incomparable-physical-tonal-edit")
 
+    def test_unchanged_tonal_graph_must_measure_identically(self):
+        other = variant(True).replace("phase=seed index=0 domain=0 loss=1 raw_pct=2",
+                                      "phase=seed index=0 domain=0 loss=1 raw_pct=3")
+        self.assertEqual(compare(variant(), other, MANIFEST)["status"],
+                         "incomparable-unchanged-tonal-control")
+
+    def test_changed_graph_needs_its_own_prefix_evidence(self):
+        other = variant(True).replace("prefix=1 moves=0 initial_proxy=1 final_proxy=1 changed=0",
+                                      "prefix=1 moves=1 initial_proxy=1 final_proxy=0.5 changed=1").replace(
+            "prefix=2 moves=1 initial_proxy=2 final_proxy=1 changed=1",
+            "prefix=2 moves=0 initial_proxy=2 final_proxy=2 changed=0")
+        with self.assertRaises(ValueError):
+            compare(variant(), other, MANIFEST)
+
     def test_bad_proxy_audit_is_refused(self):
         with self.assertRaises(ValueError):
             compare(variant(), variant(True).replace("initial_proxy=2 final_proxy=1", "initial_proxy=2 final_proxy=3"), MANIFEST)
