@@ -1,0 +1,127 @@
+"""Validate one canonical diagnostic replay and publish explicit quality status.
+
+No dependency on legacy replay. No candidate and incomplete proximity are
+valid negative outcomes, never a successful Product M12/M13 publication.
+"""
+import argparse
+import json
+import math
+import re
+from pathlib import Path
+from compare_l3_canonical_music import (
+    PREFIX, DOMAIN_NAMES, entries, one, domains, fingerprint,
+    finite, optional_number, read_report,
+)
+
+
+def flag(row, key):
+    value = row[key]
+    if value not in ("0", "1"):
+        raise ValueError(f"{key}: not a boolean flag")
+    return value == "1"
+
+
+def count(row, key):
+    value = int(row[key])
+    if value < 0:
+        raise ValueError(f"{key}: negative count")
+    return value
+
+
+def inline_record(report, key):
+    rows = []
+    for line in report.splitlines():
+        marker = PREFIX + key + "="
+        if marker in line:
+            rows.append(dict(re.findall(r"([a-zA-Z0-9_]+)=([^\s]+)",
+                                       key + "=" + line.split(marker, 1)[1])))
+    return one(rows, key)
+
+
+def proximity(report, role):
+    rows = domains(report, "proximity", role)
+    result = {}
+    for d, name in enumerate(DOMAIN_NAMES):
+        row = rows[d]
+        requested, available = flag(row, "requested"), flag(row, "available")
+        raw, coverage = optional_number(row, "raw_pct"), optional_number(row, "coverage")
+        if available != (raw is not None) or (available and not requested):
+            raise ValueError(f"{role}: inconsistent domain proximity")
+        if coverage is not None and not 0 <= coverage <= 1:
+            raise ValueError(f"{role}: invalid coverage")
+        if available and (coverage is None or coverage < .60):
+            raise ValueError(f"{role}: insufficient comparable coverage")
+        result[name] = dict(requested=requested, available=available, raw_pct=raw,
+                            coverage=coverage, reason=count(row, "reason"))
+    total = one(entries(report, "total", role), role + " total")
+    completeness = count(total, "completeness")
+    raw = optional_number(total, "raw_pct")
+    coverage = finite(total, "structural_coverage")
+    if not 0 <= coverage <= 1 or completeness not in range(5):
+        raise ValueError(f"{role}: invalid global completeness/coverage")
+    requested = [v for v in result.values() if v["requested"]]
+    available = [v for v in requested if v["available"]]
+    if completeness == 0:
+        if not requested or len(available) != len(requested) or raw is None:
+            raise ValueError(f"{role}: incomplete population labelled complete")
+        expected = sum(v["raw_pct"] for v in available) / len(available)
+        if not math.isclose(raw, expected, rel_tol=1e-8, abs_tol=1e-8):
+            raise ValueError(f"{role}: global proximity does not reconcile")
+    return dict(domains=result, completeness=completeness,
+                complete_total_pct=raw if completeness == 0 else None,
+                conditional_pct=raw, structural_coverage=coverage)
+
+
+def target(report, role):
+    row = one(entries(report, "target", role), role + " target")
+    raw = optional_number(row, "raw")
+    measured = flag(row, "measured")
+    if measured != (raw is not None) or (raw is not None and raw < 0):
+        raise ValueError(f"{role}: invalid measured target")
+    losses = domains(report, "loss", role)
+    by_domain = {}
+    for i, name in enumerate(DOMAIN_NAMES):
+        value = optional_number(losses[i], "raw")
+        coverage = optional_number(losses[i], "coverage")
+        if (value is not None and value < 0) or (coverage is not None and not 0 <= coverage <= 1):
+            raise ValueError(f"{role}: invalid loss or target coverage")
+        by_domain[name] = dict(loss=value, coverage=coverage)
+    return dict(measured=measured, raw=raw, domains=by_domain)
+
+
+def summary(report):
+    if report.count(PREFIX + "completed: diagnostic only, live project unchanged") != 1:
+        raise ValueError("missing or repeated no-publication completion marker")
+    begin = one(entries(report, "begin"), "begin")
+    phase = inline_record(report, "phase")
+    if count(phase, "phase") != 4:
+        raise ValueError("canonical worker did not complete")
+    out = {
+        "schema": "rgsml.canonical-music-quality/1",
+        "authorizes_product_apply": False,
+        "sample_rate_hz": count(begin, "Fs"),
+        "slots": count(begin, "slots"),
+        "p2": begin["P2"],
+        "timing_ms": {k: count(phase, k) for k in ("originals_ms", "fixed_ms", "search_ms")},
+        "fixed_digest": fingerprint(report, "fixed"),
+        "fixed_target": target(report, "fixed"),
+        "fixed_proximity": proximity(report, "fixed"),
+    }
+    if flag(inline_record(report, "fixed already satisfies"), "fixed already satisfies"):
+        # The key has spaces: parsed separately below by exact marker.
+        raise AssertionError("unreachable")
+    return out
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--report", required=True)
+    parser.add_argument("--json", required=True)
+    args = parser.parse_args()
+    result = summary(read_report(args.report))
+    Path(args.json).write_text(json.dumps(result, indent=2, allow_nan=False) + "\n", encoding="utf-8")
+    print(json.dumps(result, indent=2, allow_nan=False))
+
+
+if __name__ == "__main__":
+    main()
