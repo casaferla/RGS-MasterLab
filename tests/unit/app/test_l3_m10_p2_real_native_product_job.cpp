@@ -1,5 +1,6 @@
 #include "internal/l3_canonical_gain_hypotheses.hpp"
 #include "internal/l3_canonical_headroom_gain.hpp"
+#include "internal/l3_canonical_dynamics_augmentation.hpp"
 #include "internal/l3_canonical_peak_repair_round.hpp"
 #include "internal/l3_canonical_gain_coupled_proposals.hpp"
 #include "internal/l3_canonical_disjoint_seed_merge.hpp"
@@ -657,6 +658,35 @@ private slots:
         QVERIFY(!canonical::merge_disjoint_seed_drafts(*base,*gain,*dynamics,denied));
         auto tampered=*dynamics;tampered.candidate_identity.clear();
         QVERIFY(!canonical::merge_disjoint_seed_drafts(*base,*gain,tampered,allow));
+    }
+    void canonicalDynamicsAugmentationPreservesExactMultidomainParent() {
+        const auto base=canonical_fixture(false);QVERIFY(base);
+        canonical::SeedPermissions allow;allow.allow_payload_change.fill(true);allow.allow_activation.fill(true);
+        const auto parent=canonical_gain_fixture_draft(*base,0.5);QVERIFY(parent);
+        const auto otherGain=dsp::GainParameters::create(0.25);
+        const auto transient=dsp::TransientShaperParameters::create(1.0,-0.5);
+        const auto comp=dsp::CompressorParameters::create(dsp::CompressorDetectorMode::RMS,
+            dsp::CompressorChannelLink::LINKED_MAX,-20.0,1.5,6.0,30.0,200.0,50.0,5.0,100.0,0.0);
+        QVERIFY(otherGain&&transient&&comp);
+        const std::array<canonical::SlotEdit,3> edits{{
+            {canonical::Slot::input_gain,base->bindings[0].instance_id,*otherGain.value(),false},
+            {canonical::Slot::transient,base->bindings[3].instance_id,*transient.value(),false},
+            {canonical::Slot::compressor,base->bindings[4].instance_id,*comp.value(),false}}};
+        const auto donor=canonical::draft(*base,edits);QVERIFY(donor);
+        const auto augmented=canonical::augment_missing_dynamics_role(*base,*parent,*donor,canonical::Slot::compressor,allow);
+        QVERIFY(augmented);
+        QVERIFY(augmented->bindings[0]==parent->bindings[0]);
+        QVERIFY(augmented->bindings[3]==parent->bindings[3]);
+        QVERIFY(augmented->bindings[4]==donor->bindings[4]);
+        QVERIFY(augmented->chain.instances()[4].active());
+        QVERIFY(!augmented->chain.instances()[3].active());
+        QVERIFY(!augmented->authorizes_apply());
+        QVERIFY(!canonical::augment_missing_dynamics_role(*base,*augmented,*donor,canonical::Slot::compressor,allow));
+        QVERIFY(!canonical::augment_missing_dynamics_role(*base,*parent,*donor,canonical::Slot::input_gain,allow));
+        auto denied=allow;denied.allow_activation[4]=false;
+        QVERIFY(!canonical::augment_missing_dynamics_role(*base,*parent,*donor,canonical::Slot::compressor,denied));
+        auto stale=*donor;stale.candidate_identity.clear();
+        QVERIFY(!canonical::augment_missing_dynamics_role(*base,*parent,stale,canonical::Slot::compressor,allow));
     }
     void canonicalStandaloneCoverageReservesDistinctLegalRoles() {
         namespace m09=a::m09_frozen;
