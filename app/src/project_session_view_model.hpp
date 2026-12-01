@@ -212,6 +212,7 @@ public:
     // production AutoMatch dispatch calls this provisional publisher.
     [[nodiscard]] core::Status apply_private_canonical_clean_for_qualification(
         const l3_automatch::canonical::CleanApplyRequest& request);
+    [[nodiscard]] bool can_change_private_canonical_history(bool redo,std::uint64_t physicalEpoch) const;
     [[nodiscard]] core::Status change_private_canonical_history_for_qualification(
         bool redo,std::uint64_t physicalEpoch);
     // Read-only post-Apply evidence gate. The selector realization ID
