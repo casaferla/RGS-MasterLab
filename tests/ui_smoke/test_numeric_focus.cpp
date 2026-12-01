@@ -180,10 +180,11 @@ Window {
         id: activity
         property var evaluatingDspTypes: win.evaluating
     }
-    component ModuleStub: QtObject {
-        property string instanceId
-        property string typeId
-        property string editorContentKey
+    QtObject {
+        id: gain
+        property string instanceId: "gain"
+        property string typeId: "rgsml.dsp.gain"
+        property string editorContentKey: "INPUT_GAIN"
         property string displayName: "Module"
         property string configurationState: "Default"
         property string stateText: "Default"
@@ -193,9 +194,34 @@ Window {
         property bool nonProcessingService: false
         property bool hasError: false
     }
-    ModuleStub { id: gain; instanceId: "gain"; typeId: "rgsml.dsp.gain"; editorContentKey: "INPUT_GAIN" }
-    ModuleStub { id: eq; instanceId: "eq"; typeId: "rgsml.dsp.parametric-eq"; editorContentKey: "PARAMETRIC_EQ" }
-    ModuleStub { id: service; instanceId: "service"; typeId: "rgsml.dsp.gain"; editorContentKey: "MASTER_MONITOR"; nonProcessingService: true }
+    QtObject {
+        id: eq
+        property string instanceId: "eq"
+        property string typeId: "rgsml.dsp.parametric-eq"
+        property string editorContentKey: "PARAMETRIC_EQ"
+        property string displayName: "Module"
+        property string configurationState: "Default"
+        property string stateText: "Default"
+        property string familyAccent: "#6683A1"
+        property bool bypassSupported: true
+        property bool bypass: true
+        property bool nonProcessingService: false
+        property bool hasError: false
+    }
+    QtObject {
+        id: service
+        property string instanceId: "service"
+        property string typeId: "rgsml.dsp.gain"
+        property string editorContentKey: "MASTER_MONITOR"
+        property string displayName: "Module"
+        property string configurationState: "Default"
+        property string stateText: "Default"
+        property string familyAccent: "#6683A1"
+        property bool bypassSupported: true
+        property bool bypass: true
+        property bool nonProcessingService: true
+        property bool hasError: false
+    }
     QtObject {
         id: chain
         property var modules: [gain, eq, service]
