@@ -37,7 +37,8 @@ struct NativeScheduledSearch final {
         amount,requested,independent_ceiling,std::move(allocate),project_ids,
         policy.allow_mixed_direction_proposal,policy.allow_crest_probe);
     if(!bank||stopped())return {};
-    const auto by_domain=domain_seed_requests(baseline,*bank,gate.corrective,policy.allow_combined_stereo_hypothesis);
+    const auto by_domain=domain_seed_requests(baseline,*bank,gate.corrective,policy.allow_combined_stereo_hypothesis,
+        policy.p2_coordinates.has_value()&&permissions.allow_payload_change[6]);
     if(!by_domain)return {};
     const auto order=joint_seed_schedule(baseline,*bank,*by_domain,permissions,policy.domain_order);
     if(!order)return {};
