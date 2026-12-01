@@ -5,6 +5,7 @@
 #include "l3_m09_native_fixed_seed_geometry.hpp"
 #include "l3_m09_native_owner_allocations.hpp"
 #include "l3_native_seed_quality_audit.hpp"
+#include "l3_native_event_context.hpp"
 #include <type_traits>
 #include <chrono>
 namespace rgsml::app::l3_automatch {
@@ -33,6 +34,7 @@ struct NativeAutoMatchWorkerResult final {
     m10_frozen::NativeSearchPerformance performance{};
     NativeSeedQualityAudit seed_quality{};
     NativeFamilyQualityAudit family_quality{};
+    NativeEventContextAudit event_context_audit{};
     [[nodiscard]] constexpr bool authorizes_product_publication()const noexcept{return false;}
 };
 // Borrowed from the immutable Product session. This worker owns no
@@ -218,6 +220,10 @@ template<class ResolveOriginalDefinitions,class AllocateBand,class ResolveAuthor
     const auto geometry=m09_frozen::derive_native_fixed_seed_geometry(*out.fixed,input.originals,
         input.native_spec,static_cast<std::uint32_t>(rate.value()));
     if(!geometry){out.phase=NativeAutoMatchWorkerPhase::unavailable_seed_geometry;return out;}
+    out.event_context_audit=inspect_native_event_context(input.originals,*out.fixed,owners.current_owner,input.exact_generation);
+    // Product derives this from real source/Fixed evidence; explicit research
+    // fixtures may still supply their own attested context.
+    if(input.product_recovery_v2)input.exact_event_context=out.event_context_audit.exact_comparable;
     auto bank=m09_frozen::derive_native_automatic_seed_bank(*out.fixed,input.amount,input.requested,
         geometry->tonal,geometry->side,geometry->side_denominator,geometry->common_low,
         geometry->common_high,rate,static_cast<std::uint32_t>(channels),input.independent_m11_ceiling_db_tp,
