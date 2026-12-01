@@ -568,17 +568,6 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         auto withTransient=dsp::ModuleRegistry::with_transient_shaper_offline(std::move(*withDynamic.value()));QVERIFY(withTransient);
         auto ordinary=app::MasteringChainState::create_product_default(*withTransient.value(),
             session.chainId,session.gainId,session.eqId,session.compId,stereo);QVERIFY(ordinary);
-        // Both independently launched canonical parity arms must begin
-        // with exactly the same typed graph, including existing band IDs.
-        // Leave the actual Product default UUID generator unchanged.
-        const auto neutralBand=dsp::EqBandParameters::create(
-            *core::Uuid::parse("e6200000-0000-4000-8000-000000000005").value(),
-            true,dsp::EqFilterType::BELL,dsp::EqRouting::STEREO,
-            dsp::BellPayload{1000.0,0.0,0.707});
-        QVERIFY(neutralBand);
-        const auto neutralEq=dsp::ParametricEqParameters::create({*neutralBand.value()});
-        QVERIFY(neutralEq);
-        QVERIFY(ordinary.value()->set_parametric_eq_parameters(*neutralEq.value()));
         const auto de=dsp::DynamicEqParameters::create_default(*core::Uuid::parse("e6200000-0000-4000-8000-000000000004").value());
         const auto ts=dsp::TransientShaperParameters::create_default();QVERIFY(de&&ts);
         auto extended=app::MasteringChainState::with_manual_match_dsps(std::move(*ordinary.value()),
@@ -676,6 +665,21 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         QCOMPARE(sourceWav.encoded_sample_format(),audio::WavSampleFormat::PCM_S24);
         QCOMPARE(referenceWav.encoded_sample_format(),audio::WavSampleFormat::PCM_S24);
     }
+    if(canonicalMusic) {
+        // Source commit resets every ordinary DSP, including a newly
+        // allocated flat PEQ band ID. Pin the ID AFTER that reset,
+        // before any preview/baseline/owner capture. Product unchanged.
+        const auto neutralBand=dsp::EqBandParameters::create(
+            *core::Uuid::parse("e6200000-0000-4000-8000-000000000005").value(),
+            true,dsp::EqFilterType::BELL,dsp::EqRouting::STEREO,
+            dsp::BellPayload{1000.0,0.0,0.707});
+        QVERIFY(neutralBand);
+        const auto neutralEq=dsp::ParametricEqParameters::create({*neutralBand.value()});
+        QVERIFY(neutralEq);
+        QVERIFY(session.masteringChainState->set_parametric_eq_parameters(*neutralEq.value()));
+        session.eqViewModel->refreshFromAuthority();
+        QVERIFY(session.masteringChainState->parametric_eq_parameters()==*neutralEq.value());
+    }
     // This is deliberately a pure gain fixture. Preserve the MANUAL
     // nodes but make their bypass identity explicit before capture.
     QVERIFY(session.masteringChainState->set_user_bypass(session.gainId,true));
@@ -763,6 +767,9 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         const auto owners=captured->native_worker_scope();
         const auto ordinary=can::capture(owners.frozen_registry,owners.frozen_manual,owners.frozen_manual_bindings);
         QVERIFY(ordinary&&ordinary->inventory.usable()&&!ordinary->inventory.has_p2());
+        const auto& capturedEq=std::get<dsp::ParametricEqParameters>(ordinary->bindings[1].parameters);
+        QCOMPARE(capturedEq.bands().size(),std::size_t{1});
+        QVERIFY(capturedEq.bands()[0].band_id()==uuidOf("e6200000-0000-4000-8000-000000000005"));
         const auto processed=session.selector.processed_realization_snapshot();
         const auto prepared=session.selector.prepared_realization_snapshot();
         const auto processedId=session.selector.processed_realization_id();
