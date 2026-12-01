@@ -292,6 +292,63 @@ def seed_domain_frontier(families, fixed_proximity, ceiling_db_tp):
                 rejected_measurements=rejected, authorizes_product_apply=False)
 
 
+def complement_evidence(report, families):
+    """A distinct physical round; the seed winner is the common parent."""
+    rows = entries(report, "complement trial")
+    graphs = entries(report, "complement graph")
+    winner_rows = entries(report, "winner graph", "complement")
+    if not rows:
+        if graphs or winner_rows:
+            raise ValueError("orphan complement graph or winner")
+        return []
+    seeds = {row["index"]: row for row in families if row.get("admissible")}
+    if not seeds:
+        raise ValueError("complement round without admitted seeds")
+    parent = min(seeds.values(), key=lambda x: (x["balanced_target"], x["index"]))
+    seed_graphs = {count(row, "index"): row["sha256"] for row in entries(report, "seed graph")}
+    if len(seed_graphs) != len(entries(report, "seed graph")):
+        raise ValueError("duplicate seed graph index")
+    parent_graph = one(entries(report, "winner graph", "seed"), "seed winner")["sha256"]
+    if seed_graphs.get(parent["index"]) != parent_graph:
+        raise ValueError("complement parent is not measured seed winner")
+    if len(graphs) != len(rows):
+        raise ValueError("complement graph count mismatch")
+    attempted = set(seed_graphs.values())
+    donors, result = set(), []
+    best, chosen = parent["balanced_target"], None
+    observation_domains = trial_domain_evidence(report)
+    for index, (row, graph) in enumerate(zip(rows, graphs)):
+        if count(row, "index") != index or count(graph, "index") != index:
+            raise ValueError("noncontiguous complement trial/graph index")
+        source, donor = count(row, "parent"), count(row, "donor")
+        advantage = finite(row, "advantage_pp")
+        if source != parent["index"] or donor not in seeds or donor == source or donor in donors or advantage <= 0:
+            raise ValueError("invalid complement parent/donor evidence")
+        donors.add(donor)
+        identity = graph["sha256"]
+        if re.fullmatch(r"[a-fA-F0-9]{64}", identity) is None or identity in attempted:
+            raise ValueError("invalid or duplicate complement graph")
+        attempted.add(identity)
+        admitted, measured = flag(row, "admissible"), flag(row, "measured")
+        balanced = optional_number(row, "balanced")
+        if admitted != (balanced is not None) or (balanced is not None and balanced < 0):
+            raise ValueError("complement score contradicts admission")
+        if admitted and balanced < best:
+            best, chosen = balanced, index
+        result.append(dict(index=index, parent=source, donor=donor, advantage_pp=advantage,
+                           sha256=identity, measured=measured, admissible=admitted,
+                           balanced_target=balanced, chosen=flag(row, "chosen"),
+                           domains=observation_domains.get(("complement", index))))
+    if [x["index"] for x in result if x["chosen"]] != ([] if chosen is None else [chosen]):
+        raise ValueError("complement choice did not strictly improve measured incumbent")
+    if chosen is None:
+        if winner_rows:
+            raise ValueError("unselected complement has winner graph")
+    elif one(winner_rows, "complement winner")["sha256"] != result[chosen]["sha256"]:
+        raise ValueError("complement winner graph does not reconcile")
+    return result
+
+
 def diagnostic_cost(report):
     row = one(entries(report, "cost"), "diagnostic cost")
     cost = {k: finite(row, k) for k in ("raw", "balanced", "R", "C", "total")}
@@ -394,6 +451,7 @@ def summary(report):
     out["seed_families"] = seed_family_evidence(report)
     out["seed_role_coverage"] = seed_role_coverage(out["seed_families"])
     out["seed_domain_frontier"] = seed_domain_frontier(out["seed_families"], out["fixed_proximity"], ceiling)
+    out["complement_evidence"] = complement_evidence(report, out["seed_families"])
     out["trial_domain_evidence"] = [dict(phase=phase, index=index, domains=values)
                                     for (phase, index), values in trial_domain_evidence(report).items()]
     performance = one(entries(report, "performance"), "performance")

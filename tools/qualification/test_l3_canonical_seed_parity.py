@@ -25,7 +25,34 @@ def arm(lanes=1, ready=True, companions=4):
     return "\n".join(rows)
 
 
+def complement_arm(lanes=1):
+    text = arm(lanes).replace("fresh_cap=1", "fresh_cap=1 complement_cap=2").replace(
+        "seed_trials=8 idir_trials=6 qualification_attempts=14 fresh_attempts=1 total_attempts=15",
+        "seed_trials=8 complement_trials=1 idir_trials=6 qualification_attempts=15 fresh_attempts=1 total_attempts=16").replace(
+            f"center={graph(2)}", f"center={graph(50)}").replace(
+                "phase=seed index=2 domain=0 loss=1 raw_pct=2",
+                "phase=seed index=2 domain=0 loss=1 raw_pct=3")
+    return text + "\\n" + "\\n".join([
+        "Canonical music complement trial index=0 parent=1 donor=2 advantage_pp=1 measured=1 admissible=1 balanced=0.5 chosen=1 elapsed_us=100",
+        f"Canonical music complement graph index=0 sha256={graph(50)}",
+        f"Canonical music winner graph role=complement sha256={graph(50)}",
+        "Canonical music observation phase=complement index=0 raw=0.5 peak=0.9 peak_pass=1 protected_pass=1 stereo_required=1 stereo_pass=1",
+        *[f"Canonical music trial domain phase=complement index=0 domain={d} loss=0.5 raw_pct=4" for d in range(4)],
+    ])
+
+
 class CanonicalSeedParityTests(unittest.TestCase):
+    def test_complement_trial_must_reconcile_and_become_idir_center(self):
+        self.assertEqual(compare(complement_arm(), complement_arm(2))["status"], "qualified-parity")
+        for changed in (
+            complement_arm(2).replace("parent=1 donor=2", "parent=1 donor=0"),
+            complement_arm(2).replace("balanced=0.5 chosen=1", "balanced=1 chosen=1"),
+            complement_arm(2).replace("complement_trials=1", "complement_trials=0"),
+            complement_arm(2).replace(f"center={graph(50)}", f"center={graph(2)}"),
+        ):
+            with self.assertRaises(ValueError):
+                compare(complement_arm(), changed)
+    
     def test_qualified_requires_actual_companion(self):
         value = compare(arm(), arm(2))
         self.assertEqual(value["status"], "qualified-parity")

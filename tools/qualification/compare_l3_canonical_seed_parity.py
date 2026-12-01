@@ -39,13 +39,18 @@ def normalized_rows(report, kind):
 
 def validate_graph_evidence(report, value):
     seeds = graph_rows(report, "seed graph", ("sha256",))
+    complements = graph_rows(report, "complement graph", ("sha256",))
     idir = graph_rows(report, "IDIR graph", ("center", "trial"))
-    for rows, kind in ((seeds, "seed trial"), (idir, "IDIR trial")):
+    for rows, kind in ((seeds, "seed trial"), (complements, "complement trial"), (idir, "IDIR trial")):
         if [row[0] for row in rows] != [count(row, "index") for row in entries(report, kind)]:
             raise ValueError(f"{kind}: graph ledger does not reconcile")
     if len({row[1] for row in seeds}) != len(seeds):
         raise ValueError("duplicate exact seed graph")
     attempted = {row[1] for row in seeds}
+    for _, graph in complements:
+        if graph in attempted:
+            raise ValueError("duplicate complement graph")
+        attempted.add(graph)
     for _, center, trial in idir:
         if center not in attempted or trial in attempted or center == trial:
             raise ValueError("IDIR graph is not a new trial from an attempted center")
@@ -53,7 +58,7 @@ def validate_graph_evidence(report, value):
     winners = {}
     for row in entries(report, "winner graph"):
         role = row["role"]
-        if role not in ("seed", "selected", "fresh") or role in winners:
+        if role not in ("seed", "complement", "selected", "fresh") or role in winners:
             raise ValueError("invalid or duplicate winner role")
         winners[role] = digest(row["sha256"])
     if "seed" in winners and winners["seed"] not in {row[1] for row in seeds}:
@@ -67,6 +72,11 @@ def validate_graph_evidence(report, value):
     incumbent = winners.get("seed")
     if incumbent is not None and incumbent not in admitted_seeds:
         raise ValueError("seed winner was not admitted")
+    if "complement" in winners:
+        if incumbent is None or winners["complement"] not in {row[1] for row in complements}:
+            raise ValueError("complement winner absent from admitted graph ledger")
+        incumbent = winners["complement"]
+    refinement_start = incumbent
     if idir and incumbent is None:
         raise ValueError("IDIR has no admitted initial seed")
     accepted = None
@@ -80,16 +90,17 @@ def validate_graph_evidence(report, value):
                 raise ValueError("multiple accepted trials from one incumbent")
             accepted = trial
     incumbent = accepted or incumbent
-    if "selected" in winners and winners["selected"] not in (winners.get("seed"), incumbent):
+    if "selected" in winners and winners["selected"] not in (refinement_start, incumbent):
         raise ValueError("selected winner is not the seed or final accepted incumbent")
     if "fresh" in winners and winners["fresh"] != winners.get("selected"):
         raise ValueError("fresh replay graph differs from selected graph")
     if value["status"] == "diagnostic-ready":
-        if set(winners) != {"seed", "selected", "fresh"}:
+        expected = {"seed", "selected", "fresh"} | ({"complement"} if "complement" in winners else set())
+        if set(winners) != expected:
             raise ValueError("ready parity report lacks complete winner graph evidence")
         for role in ("selected", "fresh"):
             fingerprint(report, role)
-    return seeds, idir
+    return seeds, complements, idir
 
 
 def compare(serial, parallel):
@@ -120,10 +131,10 @@ def compare(serial, parallel):
         return {"status": "inconclusive-no-companion", "serial_fallbacks": fallbacks}
     differences = [k for k in ("status", "attempts", "fresh_target", "fresh_proximity", "diagnostic_cost")
                    if a.get(k) != b.get(k)]
-    for kind, fields in (("seed graph", ("sha256",)), ("IDIR graph", ("center", "trial"))):
+    for kind, fields in (("seed graph", ("sha256",)), ("complement graph", ("sha256",)), ("IDIR graph", ("center", "trial"))):
         if graph_rows(serial, kind, fields) != graph_rows(parallel, kind, fields):
             differences.append(kind)
-    for kind in ("seed", "seed trial", "IDIR trial", "observation", "trial domain", "IDIR summary",
+    for kind in ("seed", "seed trial", "complement trial", "IDIR trial", "observation", "trial domain", "IDIR summary",
                  "winner graph", "fresh conformance"):
         if normalized_rows(serial, kind) != normalized_rows(parallel, kind):
             differences.append(kind)

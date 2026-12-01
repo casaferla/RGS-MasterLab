@@ -69,7 +69,7 @@ inline void scheduled(const NativeScheduledSearch& result) {
         }
     }
     for(const auto& trial:run.search.screen.trials) {
-        qInfo("Canonical music seed trial index=%zu measured=%d admissible=%d balanced=%.12g elapsed_us=%lld",
+        qInfo("Canonical music seed trial index=%zu measured=%d admissible=%d balanced=%.17g elapsed_us=%lld",
             trial.stream_index,trial.measured?1:0,trial.admissible?1:0,
             trial.balanced_target.value_or(std::numeric_limits<double>::quiet_NaN()),static_cast<long long>(trial.elapsed_us));
         if(trial.observation)observation("seed",trial.stream_index,*trial.observation);
@@ -78,7 +78,7 @@ inline void scheduled(const NativeScheduledSearch& result) {
         const auto& round=*run.search.complements;
         for(std::size_t i=0;i<round.attempts.size();++i) {
             const auto& item=round.attempts[i];const auto& trial=item.trial;
-            qInfo("Canonical music complement trial index=%zu parent=%zu donor=%zu advantage_pp=%.12g measured=%d admissible=%d balanced=%.12g chosen=%d elapsed_us=%lld",
+            qInfo("Canonical music complement trial index=%zu parent=%zu donor=%zu advantage_pp=%.17g measured=%d admissible=%d balanced=%.17g chosen=%d elapsed_us=%lld",
                 i,item.proposal.parent_index,item.proposal.complement_index,100.0*item.proposal.best_domain_advantage,
                 trial.measured?1:0,trial.admissible?1:0,
                 trial.balanced_target.value_or(std::numeric_limits<double>::quiet_NaN()),
