@@ -27,10 +27,11 @@ inline void target(const char* role,const m10_frozen::TargetCost& value) {
             value.effective_coverage[d].value_or(std::numeric_limits<double>::quiet_NaN()));
 }
 inline void observation(const char* phase,std::size_t index,const AttemptObservation& a) {
-    qInfo("Canonical music observation phase=%s index=%zu raw=%.12g peak=%.17g peak_pass=%d protected_pass=%d stereo_required=%d stereo_pass=%d",
+    qInfo("Canonical music observation phase=%s index=%zu raw=%.12g peak=%.17g peak_pass=%d protected_pass=%d stereo_required=%d stereo_pass=%d peak_reason=%d ceiling_db_tp=%.17g",
         phase,index,a.raw_target.value_or(std::numeric_limits<double>::quiet_NaN()),
         a.full_m16_peak.value_or(std::numeric_limits<double>::quiet_NaN()),a.peak_pass?1:0,
-        a.protected_pass?1:0,a.stereo_required?1:0,a.stereo_pass?1:0);
+        a.protected_pass?1:0,a.stereo_required?1:0,a.stereo_pass?1:0,static_cast<int>(a.peak_reason),
+        a.independent_ceiling.value_or(std::numeric_limits<double>::quiet_NaN()));
     for(std::size_t d=0;d<a.domain_target.size();++d)
         qInfo("Canonical music trial domain phase=%s index=%zu domain=%zu loss=%.12g raw_pct=%.12g",
             phase,index,d,a.domain_target[d].value_or(std::numeric_limits<double>::quiet_NaN()),
