@@ -1049,6 +1049,18 @@ private slots:
         QVERIFY(!typedStage->before_matches(undo->ordinary,undo->graphs.linked,undo->graphs.linked_bindings));
         QVERIFY(!canonical::prepare_typed_rollback(*typedStage,*typed,legacyStaged->legacy().proposed,{}));
         QVERIFY(!canonical::prepare_typed_rollback(*typedStage,stagedState,legacyGraph->linked,legacyGraph->bindings));
+        // A linked segment that was already empty has no retired
+        // content; undo must not create spurious linked revisions.
+        const auto emptyGraphs=canonical::TransitionGraphs::capture(*staged);
+        QVERIFY(emptyGraphs);
+        const auto emptyTyped=canonical::TypedTransition::prepare(*emptyGraphs,*typed,*linked.value(),{});
+        QVERIFY(emptyTyped);
+        const auto emptyUndo=canonical::prepare_typed_rollback(*emptyTyped,emptyTyped->staged_ordinary(),
+            staged->legacy().proposed,{});
+        QVERIFY(emptyUndo);
+        QCOMPARE(emptyUndo->graphs.linked.revision(),linked.value()->revision());
+        QVERIFY(emptyUndo->graphs.linked.instances().empty());
+        QVERIFY(emptyUndo->ordinary.execution_bindings()==base->bindings);
         QVERIFY(base->matches(base->chain,base->bindings));
         for(std::size_t i=0;i<base->bindings.size();++i)
             QVERIFY(refined->incumbent.bindings[i].instance_id==base->bindings[i].instance_id);
