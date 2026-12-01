@@ -115,6 +115,24 @@ inline void scheduled(const NativeScheduledSearch& result) {
         target(role,run.search.refinement_evidence->target);
         proximity(role,run.search.refinement_evidence->proximity);
     }
+    const CandidateDraft* start=nullptr;
+    const char* start_role="seed";
+    if(run.search.refinement_seed) {
+        start=&*run.search.refinement_seed;
+        start_role=run.search.peak_repairs&&run.search.peak_repairs->winner?"repair":"complement";
+    } else if(run.search.screen.winner&&*run.search.screen.winner<result.stream.size()&&
+              result.stream[*run.search.screen.winner].candidate) {
+        start=&*result.stream[*run.search.screen.winner].candidate;
+    }
+    if(start&&!run.search.cancelled) {
+        const auto nodes=start->chain.instances();
+        unsigned active_mask=0U;
+        for(std::size_t i=0;i<nodes.size()&&i<7U;++i)
+            if(nodes[i].active())active_mask|=1U<<i;
+        const auto& gain=std::get<dsp::GainParameters>(start->bindings[0].parameters);
+        qInfo("Canonical music IDIR start role=%s sha256=%s active_mask=%u input_gain_db=%.17g",
+            start_role,graph_digest(start->candidate_identity).c_str(),active_mask,gain.gain_db());
+    }
     if(run.search.refinement) {
         const auto& ledger=run.search.refinement->ledger;
         for(std::size_t i=0;i<ledger.attempts.size();++i) {
