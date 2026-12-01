@@ -1,6 +1,7 @@
 """Synthetic report-contract tests, not evidence of musical quality."""
 import unittest
-from l3_canonical_quality_report import summary
+from l3_canonical_quality_report import summary, bind_provenance
+from l3_music_replay_provenance import EXPECTED
 
 
 def population(role, raw=0, completeness=0):
@@ -42,6 +43,17 @@ def report(ready=True):
 
 
 class QualityReportTests(unittest.TestCase):
+    def test_provenance_is_required_and_bound(self):
+        manifest = dict(schema="rgsml.music-replay-provenance/1", wav_sha256=EXPECTED,
+                        profile="quality", commit="c"*40, executable_sha256="e"*64,
+                        run_id=102, run_attempt=1)
+        result = bind_provenance(summary(report()), manifest)
+        self.assertEqual(result["provenance"], manifest)
+        with self.assertRaises(ValueError):
+            bind_provenance(result, dict(manifest, profile="legacy-parity"))
+        with self.assertRaises(ValueError):
+            bind_provenance(result, dict(manifest, wav_sha256={}))
+
     def test_ready_reports_raw_complete_total(self):
         result = summary(report())
         self.assertEqual(result["status"], "diagnostic-ready")
