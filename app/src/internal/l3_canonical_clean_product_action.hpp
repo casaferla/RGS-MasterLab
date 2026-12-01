@@ -79,6 +79,14 @@ public:
     [[nodiscard]] const ActualProductNumericalEvidence* numerical_evidence()const {
         return phase_==Phase::numerical_pass&&evidence_&&evidence_current()?&*evidence_:nullptr;
     }
+    // Only the independently measured actual publication may feed Achieved.
+    [[nodiscard]] const m08_frozen::AmountConfig* measured_amount()const {
+        return numerical_evidence()&&session_?&session_->policy.amount:nullptr;
+    }
+    [[nodiscard]] const m08_frozen::NativeProximityPopulationResult* measured_reporting()const {
+        const auto* measured=numerical_evidence();
+        return measured?&measured->measured_reporting:nullptr;
+    }
     void poll() {
         if(!owner())return;
         using namespace std::chrono_literals;
