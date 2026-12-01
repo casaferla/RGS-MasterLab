@@ -1749,8 +1749,7 @@ Rectangle {
                                         : m.exportReadinessReason)
                                 return "Delivery requires independent WAV readback."
                             }
-                            ToolTip.visible: m18ResultHover.hovered
-                                && m18ResultDwell.ready
+                            ToolTip.visible: m18ResultHover.hovered && m18ResultDwell.ready
                             ToolTip.delay: 0
                             StudioTooltipDwell {
                                 id: m18ResultDwell
