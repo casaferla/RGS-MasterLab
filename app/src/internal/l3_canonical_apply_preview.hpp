@@ -41,6 +41,19 @@ public:
         return context&&context_.matches(*context)&&
             NativeDraftJob::create(baseline_,candidate_,owners).has_value()&&retirement_.matches(linked,bindings);
     }
+    // A caller preparing a future transaction must recheck current
+    // consent in addition to the snapshot identities. Historical consent
+    // at stage() does not survive revocation.
+    [[nodiscard]] bool transaction_preflight_current(
+        const m10_frozen::P2NativeProductWorkerScope& owners,
+        const m11_frozen::NativeFixedPopulation& fixed,const std::string& generation,
+        const m08_frozen::AmountConfig& amount,const std::array<bool,4>& requested,double ceiling,
+        const dsp::ProcessingChain& linked,std::span<const dsp::ModuleExecutionBinding> bindings,
+        const SeedPermissions& permissions,bool explicitly_allow_retirement)const {
+        return still_current(owners,fixed,generation,amount,requested,ceiling,linked,bindings)&&
+            delta_permitted(baseline_,candidate_,permissions)&&
+            (retirement_.previous.instances().empty()||explicitly_allow_retirement);
+    }
     [[nodiscard]] const CandidateDraft& ordinary()const noexcept{return candidate_;}
     [[nodiscard]] const Baseline& rollback_ordinary()const noexcept{return baseline_;}
     [[nodiscard]] const LegacyRetirement& legacy()const noexcept{return retirement_;}
