@@ -231,6 +231,25 @@ private slots:
         QVERIFY(bands.back().band_id()==automatic.value()->band_id());
         QCOMPARE(std::get<dsp::BellPayload>(bands.back().payload()).gain_db,2.0);
     }
+    void canonicalDynamicCoordinatePreservesUnrelatedUserBand() {
+        namespace m09=a::m09_frozen;
+        dsp::DynamicEqBandSpec user;user.band_id=uuid("be000000-0000-4000-8000-000000000723");
+        user.control.base_gain_db=1.0;
+        dsp::DynamicEqBandSpec automatic;automatic.band_id=uuid("be000000-0000-4000-8000-000000000724");
+        automatic.control.range_db=-1.0;
+        const auto aBand=dsp::DynamicEqBandParameters::create(automatic);
+        const auto uBand=dsp::DynamicEqBandParameters::create(user);QVERIFY(aBand&&uBand);
+        const auto seed=dsp::DynamicEqParameters::create({*uBand.value(),*aBand.value()});QVERIFY(seed);
+        const std::array<m09::NativePhysicalField,1> fields{{{m09::NativeField::range_db,automatic.band_id,-1.5}}};
+        const auto result=canonical::apply_canonical_physical_fields(dsp::ModuleParameterPayload{*seed.value()},fields);
+        QVERIFY(result);
+        const auto& bands=std::get<dsp::DynamicEqParameters>(*result).bands();
+        QCOMPARE(bands.size(),std::size_t{2});
+        QVERIFY(bands.front()==*uBand.value());
+        QCOMPARE(bands.back().spec().control.range_db,-1.5);
+        const std::array<m09::NativePhysicalField,1> illegal{{{m09::NativeField::range_db,user.band_id,-1.0}}};
+        QVERIFY(!canonical::apply_canonical_physical_fields(dsp::ModuleParameterPayload{*seed.value()},illegal));
+    }
     void canonicalUnifiedSearchBudgetReservesFreshReplay() {
         canonical::SearchBudget budget;
         QVERIFY(canonical::valid_search_budget(budget));
