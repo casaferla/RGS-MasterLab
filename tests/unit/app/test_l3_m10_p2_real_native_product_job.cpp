@@ -25,6 +25,8 @@
 #include "internal/l3_canonical_idir_proposals.hpp"
 #include "internal/l3_canonical_idir_priority.hpp"
 #include "internal/l3_canonical_native_qualification.hpp"
+#include "internal/l3_canonical_idir_native_experiment.hpp"
+#include "internal/l3_canonical_native_seed_screen.hpp"
 #include "internal/l3_canonical_gain_fold.hpp"
 #include "internal/l3_canonical_pcm_comparison.hpp"
 #include "internal/l3_canonical_coordinate_decode.hpp"
@@ -139,6 +141,36 @@ namespace canonical=a::canonical;
         {dsp::ProcessingStage::MASTER,dsp::ChainSegment::MANUAL},7U,std::move(nodes));
     if(!chain)return {};
     return canonical::capture(registry,*chain.value(),bindings);
+}
+// Explicitly synthetic scheduling evidence. Real native qualification is
+// separately exercised by canonicalNativeIdirRunsRealGainFixture.
+[[nodiscard]] a::m10_frozen::TargetCost canonical_loudness_cost(double loss) {
+    a::m10_frozen::TargetCost target;
+    target.status=a::m10_frozen::TargetCostStatus::measured;
+    target.j_target=loss;target.domain_loss[3]=loss;target.effective_coverage[3]=1.0;
+    return target;
+}
+[[nodiscard]] canonical::NativeDraftQualification canonical_scheduler_fixture_evidence(
+    const canonical::CandidateDraft& draft,double loss) {
+    canonical::NativeDraftQualification result;
+    result.candidate_identity=draft.candidate_identity;result.ticket="scheduler-fixture-only";
+    result.target=canonical_loudness_cost(loss);result.proximity.canonical_population_current=true;
+    result.safety.peak.reason=a::m10_frozen::P2ActualM16SafetyReason::within_exact_m11_ceiling;
+    result.safety.protected_k.reason=a::m11_frozen::NoRegressionReason::pass;
+    result.residuals[24].residual_mass=1.0;result.residuals[24].weighted_loss=loss;
+    return result;
+}
+[[nodiscard]] std::optional<canonical::CandidateDraft> canonical_gain_fixture_draft(
+    const canonical::Baseline& baseline,double gain_db) {
+    const auto gain=dsp::GainParameters::create(gain_db);if(!gain)return {};
+    const canonical::SlotEdit edit{canonical::Slot::input_gain,baseline.bindings[0].instance_id,*gain.value(),false};
+    return canonical::draft(baseline,std::span<const canonical::SlotEdit>{&edit,1});
+}
+[[nodiscard]] std::optional<canonical::CoordinateInventory> canonical_gain_fixture_inventory(
+    const canonical::Baseline& baseline,const canonical::CandidateDraft& candidate) {
+    const canonical::CoordinateRequest request{canonical::Slot::input_gain,baseline.bindings[0].instance_id,
+        a::m09_frozen::NativeField::gain_db,{},{},{}};
+    return canonical::coordinate_inventory(baseline,candidate,std::span<const canonical::CoordinateRequest>{&request,1},48000);
 }
 class P2RealNativeProductTest final:public QObject {
     Q_OBJECT
