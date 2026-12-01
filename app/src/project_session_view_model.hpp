@@ -12,6 +12,8 @@
 #include <QThread>
 #include <QString>
 #include <QUrl>
+#include <QVariant>
+#include <array>
 
 #include <cstdint>
 #include <functional>
@@ -64,6 +66,7 @@ class ProjectSessionViewModel final : public QObject {
     Q_PROPERTY(QString statusText READ status_text NOTIFY changed)
     Q_PROPERTY(QString projectDisplayName READ project_display_name NOTIFY changed)
     Q_PROPERTY(int m18WavEncodingIndex READ m18_wav_encoding_index NOTIFY changed)
+    Q_PROPERTY(QVariantList autoMatchAmounts READ auto_match_amounts NOTIFY autoMatchAmountsChanged)
 
 public:
     using UuidFactory = std::function<core::Uuid()>;
@@ -184,6 +187,8 @@ public:
             :project::M18MasterWavPreferenceCodec::default_pcm24_seed();
     }
     Q_INVOKABLE bool chooseM18WavEncoding(int index);
+    [[nodiscard]] QVariantList auto_match_amounts() const;
+    Q_INVOKABLE bool setAutoMatchAmounts(const QVariantList& amounts);
 
     Q_INVOKABLE void openProject(const QUrl& selectedFile);
     Q_INVOKABLE void saveProjectAs(const QUrl& selectedFile);
@@ -340,6 +345,7 @@ public:
         const l3_automatch::m13_frozen::M13ActualNativeWorkerCompletion& completion);
 
 signals:
+    void autoMatchAmountsChanged();
     void changed();
 
 private:
@@ -370,6 +376,7 @@ private:
     MasteringPreviewController* previewController_{nullptr};
     MasterOutputRateState* masterOutputRateState_{nullptr};
     std::optional<project::M18MasterWavPreference> m18OutputPreference_;
+    std::optional<std::array<int,5>> autoMatchAmounts_;
     M18ProjectMutationAdmission m18ProjectMutationAdmission_;
     M18ProjectOpenBatchBegin m18ProjectOpenBatchBegin_;
     M18ProjectSaveAdmission m18ProjectSaveAdmission_;
