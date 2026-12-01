@@ -2,6 +2,8 @@
 #include "l3_canonical_native_scheduled_search.hpp"
 #include "l3_canonical_numeric_population_digest.hpp"
 #include "l3_native_qt_search_worker.hpp"
+#include "l3_canonical_live_registry_scope.hpp"
+#include "l3_canonical_apply_preview.hpp"
 
 namespace rgsml::app::l3_automatch::canonical {
 // Qualification-only worker on the SAME immutable capture as Product.
@@ -18,13 +20,17 @@ struct QtDiagnosticResult final {
     std::int64_t originals_ms{},fixed_ms{},search_ms{};
     bool fixed_already_satisfies{};
     std::string fixed_population_digest;
+    // Opt-in owner-bridge evidence, still not an Apply receipt.
+    std::shared_ptr<const m11_frozen::NativeFixedPopulation> apply_fixed;
+    std::optional<ApplyPreview> apply_preview;
     [[nodiscard]] constexpr bool authorizes_apply()const noexcept{return false;}
 };
 [[nodiscard]] inline QtDiagnosticResult run_qt_canonical_diagnostic(
     const NativeQtSearchCapture& captured,const NativeQtSearchPolicy& policy,
     const ScheduledSearchPolicy& experiment,const SeedPermissions& permissions,
     m09_frozen::NativeOwnerAllocations::AllocateUuid allocate,std::span<const core::Uuid> protected_ids,
-    const std::atomic<bool>* cancellation=nullptr,SeedParallelContext* parallel=nullptr) {
+    const std::atomic<bool>* cancellation=nullptr,SeedParallelContext* parallel=nullptr,
+    bool qualify_live_owner_bridge=false) {
     QtDiagnosticResult out;
     const auto cancelled=[&](){return cancellation&&cancellation->load(std::memory_order_acquire);};
     if(cancelled()){out.phase=QtDiagnosticPhase::cancelled;return out;}
@@ -33,7 +39,9 @@ struct QtDiagnosticResult final {
        policy.exact_generation.empty()||policy.generation_and_policy.empty()||policy.accepted_dependencies.empty()||
        !policy.exact_current_endpoint_safety_attested||!policy.file_based_lra_policy_attested||
        !valid_search_budget(experiment.budget))return out;
-    const auto owners=captured.native_worker_scope();
+    const auto live_scope=qualify_live_owner_bridge?capture_canonical_live_registry_scope(captured):std::nullopt;
+    if(qualify_live_owner_bridge&&!live_scope)return out;
+    const auto owners=live_scope?*live_scope:captured.native_worker_scope();
     const auto baseline=capture(owners.frozen_registry,owners.frozen_manual,owners.frozen_manual_bindings);
     if(!baseline)return out;
     const auto pair_start=std::chrono::steady_clock::now();
@@ -77,6 +85,17 @@ struct QtDiagnosticResult final {
         experiment,permissions,std::move(allocate),protected_ids,cancellation,parallel);
     out.search_ms=native_elapsed_ms(start);
     if(cancelled()){out.search.reset();out.phase=QtDiagnosticPhase::cancelled;return out;}
+    if(qualify_live_owner_bridge&&out.search&&out.search->experiment.diagnostic_candidate_ready()) {
+        const auto& candidate=out.search->experiment;
+        const auto empty=dsp::ProcessingChain::restore(*owners.frozen_registry,
+            {dsp::ProcessingStage::MASTER,dsp::ChainSegment::REF_LINKED},captured.linked_revision,{});
+        if(empty)out.apply_preview=ApplyPreview::stage(*baseline,*candidate.selected_candidate,
+            *candidate.selected_evidence,*candidate.fresh,owners,*fixed,policy.exact_generation,
+            policy.amount,policy.requested,policy.independent_ceiling_db_tp,*empty.value(),{},permissions,false);
+        if(!out.apply_preview){out.phase=QtDiagnosticPhase::search_unavailable;return out;}
+        out.apply_fixed=std::make_shared<const m11_frozen::NativeFixedPopulation>(*fixed);
+    }
+    if(cancelled()){out.search.reset();out.apply_preview.reset();out.apply_fixed.reset();out.phase=QtDiagnosticPhase::cancelled;return out;}
     out.phase=out.search?QtDiagnosticPhase::completed:QtDiagnosticPhase::search_unavailable;
     return out;
 }
