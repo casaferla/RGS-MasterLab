@@ -262,6 +262,31 @@ private slots:
         components[1].component_index=1U;components[1].mass=0.5;
         QVERIFY(!a::rank_native_component_residuals(components,residuals,fixed,current));
     }
+    void canonicalPairCursorRotatesWithinSpectralSlot() {
+        const auto base=canonical_fixture();QVERIFY(base);
+        const auto bandId=uuid("be000000-0000-4000-8000-000000000601");
+        const auto band=dsp::EqBandParameters::create(bandId,true,dsp::EqFilterType::BELL,
+            dsp::EqRouting::STEREO,dsp::BellPayload{1000.0,1.0,0.707});
+        QVERIFY(band);
+        const auto eq=dsp::ParametricEqParameters::create({*band.value()});QVERIFY(eq);
+        const canonical::SlotEdit edit{canonical::Slot::peq,base->bindings[1].instance_id,*eq.value(),false};
+        const auto center=canonical::draft(*base,std::span<const canonical::SlotEdit>{&edit,1});QVERIFY(center);
+        using F=a::m09_frozen::NativeField;
+        const std::array<canonical::CoordinateRequest,2> requests{{
+            {canonical::Slot::peq,edit.instance,F::q,bandId,{},{}},
+            {canonical::Slot::peq,edit.instance,F::gain_db,bandId,{},{}}}};
+        const auto inventory=canonical::coordinate_inventory(*base,*center,requests,48000);QVERIFY(inventory);
+        canonical::PairCursor cursor;
+        const auto first=canonical::next_slot_pair(*base,*center,*inventory,canonical::Slot::peq,0.125,cursor,{});
+        QVERIFY(first&&first->coordinate_index==std::optional<std::size_t>{1U}&&first->drafts.size()==2U);
+        const auto second=canonical::next_slot_pair(*base,*center,*inventory,canonical::Slot::peq,0.125,cursor,{});
+        QVERIFY(second&&second->coordinate_index==std::optional<std::size_t>{0U}&&second->drafts.size()==2U);
+        for(const auto& trial:first->drafts) {
+            const auto& actual=std::get<dsp::BellPayload>(
+                std::get<dsp::ParametricEqParameters>(trial.bindings[1].parameters).bands()[0].payload());
+            QCOMPARE(actual.q,0.707);
+        }
+    }
     void canonicalIdirPolicyRejectsUnboundedWork() {
         canonical::IDIRPolicy policy;
         QVERIFY(canonical::valid_idir_policy(policy));
