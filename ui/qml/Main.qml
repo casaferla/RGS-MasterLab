@@ -1806,6 +1806,7 @@ ApplicationWindow {
         DspWorkspace {
             id: realDspWorkspace
             objectName: "dspWorkspace"
+            autoMatchModel: root.appAutoMatchModel
             adapterModel: typeof dspChainAdapterModel !== "undefined" ? dspChainAdapterModel : null
             moduleActivationHandler: function(module) { root.activateOrFocusModule(module) }
             tearOffHandler: function(globalX,globalY) {

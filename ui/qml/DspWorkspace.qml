@@ -7,6 +7,7 @@ Rectangle {
     objectName: "dspWorkspace"
 
     property var adapterModel: null
+    property var autoMatchModel: null
     // Handles Chain selections consistently whether an editor is docked
     // or already floating, without allocating a duplicate DSP QML editor.
     property var moduleActivationHandler: null
@@ -109,6 +110,7 @@ Rectangle {
         DspChainSelector {
             id: realChainSelector
             objectName: "dspChainSelector"
+            autoMatchModel: root.autoMatchModel
             adapterModel: root.adapterModel
             moduleActivationHandler: root.moduleActivationHandler
             gainViewModel: root.gainViewModel

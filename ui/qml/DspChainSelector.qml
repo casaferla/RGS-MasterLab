@@ -10,6 +10,8 @@ Rectangle {
     implicitHeight: 300
 
     property var adapterModel: null
+    property var autoMatchModel: null
+    readonly property var evaluatingDspTypes: autoMatchModel ? autoMatchModel.evaluatingDspTypes : []
     // Main installs one Product-backed native preset controller. A
     // standalone QML preview has no file mutation affordance.
     property var presetController: typeof dspPresetController !== "undefined"
@@ -249,6 +251,8 @@ Rectangle {
                         : false
                     readonly property bool isBypassed: moduleAdapter ? (moduleAdapter.bypassSupported && moduleAdapter.bypass) : false
                     readonly property bool hasError: moduleAdapter ? moduleAdapter.hasError : false
+                    readonly property bool candidateEvaluating: !!moduleAdapter && !moduleAdapter.nonProcessingService
+                        && !!root.evaluatingDspTypes && root.evaluatingDspTypes.indexOf(moduleAdapter.typeId) >= 0
 
                     // Bypass is a ROW treatment, not a positional BYP badge.
                     // Keep title/LED/error at fixed coordinates in every state.
@@ -258,6 +262,70 @@ Rectangle {
                         : (rowMouse.containsMouse ? "#122538" : "#0D1D2B")
                     border.color: isSelected ? "#00C8FF" : "#1A324A"
                     border.width: 1
+
+                    // Independent, input-transparent role overlay. Until
+                    // ordinary-chain migration, this is REF_LINKED candidate
+                    // role activity, not a change to the live MANUAL row.
+                    Item {
+                        id: evaluationGlow
+                        objectName: "autoMatchEvaluationGlow_" + rowItem.modelIndex
+                        anchors.fill: parent
+                        anchors.margins: 1
+                        opacity: rowItem.candidateEvaluating ? 1 : 0
+                        visible: opacity > 0
+                        Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.InOutQuad } }
+                        Rectangle {
+                            anchors.fill: parent
+                            radius: 3
+                            color: "#245A71"
+                            opacity: 0.62
+                            border.color: "#62E6FF"
+                            border.width: 1
+                        }
+                        Rectangle {
+                            anchors.fill: parent
+                            radius: 3
+                            gradient: Gradient {
+                                GradientStop { position: 0; color: "#002FE2FF" }
+                                GradientStop { position: 0.48; color: "#582FE2FF" }
+                                GradientStop { position: 1; color: "#002FE2FF" }
+                            }
+                            opacity: 0.72
+                            SequentialAnimation on opacity {
+                                running: rowItem.candidateEvaluating && rowItem.visible
+                                loops: Animation.Infinite
+                                NumberAnimation { to: 0.30; duration: 650; easing.type: Easing.InOutSine }
+                                NumberAnimation { to: 0.85; duration: 650; easing.type: Easing.InOutSine }
+                            }
+                        }
+                        Repeater {
+                            model: 2
+                            delegate: Rectangle {
+                                required property int index
+                                width: 3
+                                height: parent.height - 4
+                                x: index === 0 ? 2 : parent.width - width - 2
+                                y: 2
+                                radius: 1.5
+                                color: "#36D8F5"
+                                opacity: 0.9
+                                Rectangle {
+                                    id: scanPulse
+                                    width: parent.width
+                                    height: Math.min(18, parent.height)
+                                    radius: 1.5
+                                    color: "#D5FAFF"
+                                    y: 0
+                                    SequentialAnimation on y {
+                                        running: rowItem.candidateEvaluating && rowItem.visible
+                                        loops: Animation.Infinite
+                                        NumberAnimation { to: Math.max(0, scanPulse.parent.height - scanPulse.height); duration: 740; easing.type: Easing.InOutSine }
+                                        NumberAnimation { to: 0; duration: 740; easing.type: Easing.InOutSine }
+                                    }
+                                }
+                            }
+                        }
+                    }
 
                     activeFocusOnTab: true
 
