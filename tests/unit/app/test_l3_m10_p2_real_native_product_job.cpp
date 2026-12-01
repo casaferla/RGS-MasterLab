@@ -1123,6 +1123,10 @@ private slots:
         altered.displayName="Unrelated edit";
         const auto changed=project::ProjectSnapshot::create(altered,extras);
         QVERIFY(changed&&!cleanDraft->after_matches(*changed.value()));
+        auto changedExtras=extras;
+        changedExtras[0].bytes[0]=std::byte{2};
+        const auto changedArtifact=project::ProjectSnapshot::create(cleanDraft->proposed().document(),changedExtras);
+        QVERIFY(changedArtifact&&!cleanDraft->after_matches(*changedArtifact.value()));
         auto stale=cleanDoc;
         ++stale.chains.front().revision;
         const auto staleProject=project::ProjectSnapshot::create(stale,extras);
