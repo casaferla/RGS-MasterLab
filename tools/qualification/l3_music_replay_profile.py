@@ -1,5 +1,6 @@
 """Explicit Music Replay profile routing, without implicit fallback for typos."""
 import argparse
+import os
 import re
 
 PROFILES = {
@@ -45,9 +46,9 @@ def outputs(profile):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--event", required=True)
-    parser.add_argument("--dispatch-profile", default="")
-    parser.add_argument("--head-message", default="")
+    parser.add_argument("--event", default=os.environ.get("GITHUB_EVENT_NAME", ""))
+    parser.add_argument("--dispatch-profile", default=os.environ.get("RGSML_MUSIC_DISPATCH_PROFILE", ""))
+    parser.add_argument("--head-message", default=os.environ.get("RGSML_MUSIC_HEAD_MESSAGE", ""))
     args = parser.parse_args()
     for k, v in outputs(resolve(args.event, args.dispatch_profile, args.head_message)).items():
         print(f"{k}={v}")
