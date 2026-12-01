@@ -11,6 +11,7 @@ Rectangle {
 
     property var adapterModel: null
     property var autoMatchModel: null
+    property real breathingPhase: 0.72
     readonly property var evaluatingDspTypes: autoMatchModel && autoMatchModel.evaluatingDspTypes !== undefined
         ? autoMatchModel.evaluatingDspTypes : []
     // Main installs one Product-backed native preset controller. A
@@ -295,16 +296,9 @@ Rectangle {
                             id: breathingLight
                             objectName: "autoMatchBreathingLight_" + rowItem.modelIndex
                             anchors.fill: parent
-                            opacity: 0.72
-                            // One slow light envelope, not a mechanical
-                            // scanning bar; animate opacity rather than
-                            // repainting the gradient each frame.
-                            SequentialAnimation on opacity {
-                                running: rowItem.candidateEvaluating && rowItem.visible
-                                loops: Animation.Infinite
-                                NumberAnimation { to: 1.0; duration: 1400; easing.type: Easing.InOutSine }
-                                NumberAnimation { to: 0.42; duration: 1400; easing.type: Easing.InOutSine }
-                            }
+                            opacity: root.breathingPhase
+                            // Main owns the single shared optical phase;
+                            // changing candidates never restarts it.
                             Rectangle {
                                 anchors.fill: parent
                                 radius: 3

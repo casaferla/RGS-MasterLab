@@ -14,6 +14,10 @@ Item {
     property bool prominent: false
     property string interactionHint: ""
     property real stepSize: 0.1
+    property bool breathingEnabled: false
+    property real breathingPhase: 0.72
+    readonly property bool breathingArcActive: breathingEnabled && fraction > 0
+    readonly property real breathingArcOpacity: arcEnvelope.opacity * root.breathingPhase
     // Verified proximity and effective requested target share the
     // actual 0..100% reference-proximity scale. Stored Amount stays
     // separately editable in the existing numeric field.
@@ -144,6 +148,47 @@ Item {
         }
     }
 
+    // Cached optical overlay. Geometry is repainted only when the
+    // amount, accent or size changes, never on a breathing frame.
+    Item {
+        id: arcEnvelope
+        anchors.fill: parent
+        opacity: root.breathingArcActive ? 1 : 0
+        visible: opacity > 0 && root.fraction > 0
+        Behavior on opacity { NumberAnimation { duration: 360; easing.type: Easing.InOutSine } }
+        Canvas {
+            id: breathingArc
+            objectName: "autoMatchBreathingArc"
+            anchors.fill: parent
+            antialiasing: true
+            opacity: root.breathingPhase * (root.prominent ? 1.0 : 0.88)
+            onVisibleChanged: if (visible) requestPaint()
+            onPaint: {
+                const ctx = getContext("2d")
+                ctx.reset()
+                ctx.clearRect(0, 0, width, height)
+                if (root.fraction <= 0) return
+                const size = Math.min(width, height)
+                const start = Math.PI * 0.75
+                const end = start + Math.PI * 1.5 * root.fraction
+                const r = size * 0.414
+                ctx.lineCap = "butt"
+                ctx.strokeStyle = root.accentColor
+                const widths = [size * 0.15, size * 0.09, size * 0.035]
+                const alpha = [0.20, 0.42, 0.96]
+                for (let i=0; i<widths.length; ++i) {
+                    ctx.beginPath()
+                    ctx.arc(width/2, height/2, r, start, end, false)
+                    ctx.lineWidth = Math.max(1, widths[i])
+                    ctx.globalAlpha = alpha[i]
+                    if (i===2) ctx.strokeStyle = Qt.lighter(root.accentColor, 1.6)
+                    ctx.stroke()
+                }
+                ctx.globalAlpha = 1
+            }
+        }
+    }
+
     Text {
         anchors.centerIn: parent
         width: parent.width * 0.39
@@ -162,11 +207,11 @@ Item {
     onAchievedAvailableChanged: dial.requestPaint()
     onAchievedValueChanged: dial.requestPaint()
     onEffectiveTargetValueChanged: dial.requestPaint()
-    onValueChanged: dial.requestPaint()
-    onAccentColorChanged: dial.requestPaint()
+    onValueChanged: { dial.requestPaint(); breathingArc.requestPaint() }
+    onAccentColorChanged: { dial.requestPaint(); breathingArc.requestPaint() }
     onEditableChanged: dial.requestPaint()
-    onWidthChanged: dial.requestPaint()
-    onHeightChanged: dial.requestPaint()
+    onWidthChanged: { dial.requestPaint(); breathingArc.requestPaint() }
+    onHeightChanged: { dial.requestPaint(); breathingArc.requestPaint() }
 
     StudioTooltipDwell {
         id: knobDwell

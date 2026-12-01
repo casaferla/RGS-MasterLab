@@ -140,6 +140,18 @@ ApplicationWindow {
     // has installed all epoch guards and retained an exact verified M17 Master.
     readonly property var appAutoMatchModel: typeof autoMatchViewModel !== "undefined"
         ? autoMatchViewModel : null
+    // One phase for every AutoMatch light; the candidate controls only
+    // visibility, never the oscillator phase or the achieved numbers.
+    readonly property bool autoMatchBreathing: !!appAutoMatchModel && appAutoMatchModel.breathingActive === true
+    readonly property int autoMatchDomainMask: appAutoMatchModel && appAutoMatchModel.evaluatingDomainMask !== undefined
+        ? appAutoMatchModel.evaluatingDomainMask : 0
+    property real autoMatchBreath: 0.42
+    SequentialAnimation on autoMatchBreath {
+        running: root.autoMatchBreathing
+        loops: Animation.Infinite
+        NumberAnimation { from: 0.42; to: 1.0; duration: 1400; easing.type: Easing.InOutSine }
+        NumberAnimation { from: 1.0; to: 0.42; duration: 1400; easing.type: Easing.InOutSine }
+    }
     readonly property var appM18ExportModel: typeof m18ProductExportViewModel !== "undefined"
         ? m18ProductExportViewModel : null
     // Native Project owns the current explicit WAV encoding preference.
@@ -994,6 +1006,9 @@ ApplicationWindow {
                     : "Strength of matching in the " + amountControl.amountLabel + " domain.")
                     + "\nDrag vertically or use the wheel / arrow keys in 1% steps."
                 accentColor: amountControl.hue
+                breathingPhase: root.autoMatchBreath
+                breathingEnabled: amountControl.matching && root.autoMatchBreathing
+                    && (amountControl.amountIndex === 0 || (root.autoMatchDomainMask & (1 << (amountControl.amountIndex - 1))) !== 0)
                 achievedAvailable: amountControl.achievedReport !== null
                 achievedValue: achievedAvailable ? amountControl.achievedReport.achieved : 0
                 effectiveTargetValue: achievedAvailable ? amountControl.achievedReport.target : value
@@ -1807,6 +1822,7 @@ ApplicationWindow {
             id: realDspWorkspace
             objectName: "dspWorkspace"
             autoMatchModel: root.appAutoMatchModel
+            breathingPhase: root.autoMatchBreath
             adapterModel: typeof dspChainAdapterModel !== "undefined" ? dspChainAdapterModel : null
             moduleActivationHandler: function(module) { root.activateOrFocusModule(module) }
             tearOffHandler: function(globalX,globalY) {
@@ -2709,6 +2725,16 @@ ApplicationWindow {
                                         }
                                         StudioSegmentButton {
                                             id: adaptiveStartAction
+                                            Rectangle {
+                                                anchors.horizontalCenter: parent.horizontalCenter
+                                                anchors.bottom: parent.bottom
+                                                width: parent.width * 0.8
+                                                height: 2
+                                                radius: 1
+                                                visible: adaptiveContextWorkspace.matching && root.autoMatchBreathing
+                                                color: "#70DFFF"
+                                                opacity: root.autoMatchBreath * 0.78
+                                            }
                                             objectName: adaptiveContextWorkspace.matching ? "autoMatchStartButton" : "openPrepareAdviceDialog"
                                             ToolTip.text: adaptiveContextWorkspace.matching ? "Start AutoMatch directly using the five amounts." : "View sample-rate and available RAM guidance."
                                             ToolTip.visible: adaptiveActionDwell.ready
@@ -3108,6 +3134,15 @@ ApplicationWindow {
                     Layout.preferredHeight: 8
                     radius: 4
                     color: root.statusColor(root.statusKind)
+                }
+                Rectangle {
+                    objectName: "autoMatchBreathingStatus"
+                    visible: root.autoMatchBreathing
+                    Layout.preferredWidth: 6
+                    Layout.preferredHeight: 6
+                    radius: 3
+                    color: "#70DFFF"
+                    opacity: root.autoMatchBreath
                 }
                 Label {
                     id: statusMessage
