@@ -335,6 +335,18 @@ jobs:
           if ($LASTEXITCODE -ne 0) { Get-Content $log -Tail 80; throw 'CONFIGURE_FAILED' }
           cmake --build build-l3-package --config Release --parallel 4 --target rgsml_project_session_tests *> $log
           if ($LASTEXITCODE -ne 0) { Get-Content $log -Tail 100; throw 'BUILD_FAILED' }
+      - name: Record exact benchmark input and executable identity
+        shell: pwsh
+        env:
+          RGSML_MUSIC_REPLAY_PROFILE: ${{ steps.replay_profile.outputs.profile }}
+        run: |
+          python ./tools/qualification/test_l3_music_replay_provenance.py
+          if ($LASTEXITCODE -ne 0) { throw 'MUSIC_PROVENANCE_TEST_FAILED' }
+          $exe=@(Get-ChildItem build-l3-package -Filter rgsml_project_session_tests.exe -Recurse)
+          if ($exe.Count -ne 1) { throw 'MUSIC_PROVENANCE_EXE_NOT_UNIQUE' }
+          $manifest=Join-Path $env:RUNNER_TEMP 'replay-provenance.json'
+          python ./tools/qualification/l3_music_replay_provenance.py --commit "$env:GITHUB_SHA" --executable "$($exe[0].FullName)" --prepared "$env:RGSML_L3_BENCH_SOURCE_WAV" --reference "$env:RGSML_L3_BENCH_REFERENCE_WAV" --profile "$env:RGSML_MUSIC_REPLAY_PROFILE" --run-id "$env:GITHUB_RUN_ID" --run-attempt "$env:GITHUB_RUN_ATTEMPT" --output "$manifest"
+          if ($LASTEXITCODE -ne 0) { throw 'MUSIC_PROVENANCE_FAILED' }
       - name: Validate A/B comparator before expensive replay
         shell: pwsh
         run: |
@@ -455,6 +467,7 @@ jobs:
           name: music-replay-diagnostics
           path: |
             ${{ runner.temp }}/replay-build.log
+            ${{ runner.temp }}/replay-provenance.json
             ${{ runner.temp }}/replay-result.txt
             ${{ runner.temp }}/replay-serial.txt
             ${{ runner.temp }}/replay-parallel.txt
