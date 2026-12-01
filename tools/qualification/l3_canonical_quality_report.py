@@ -858,6 +858,13 @@ def summary(report):
         out["status"] = ("no-improvement" if no_improvement else
                          "refinement-unavailable" if unavailable else
                          "no-conforming-candidate")
+    masks = entries(report, "corrective")
+    if masks:
+        mask = one(masks, "native corrective mask")
+        out["corrective_domains"] = [name for name in DOMAIN_NAMES if flag(mask, name.lower())]
+        if not out["corrective_domains"] or any(
+                not out["fixed_proximity"]["domains"][name]["requested"] for name in out["corrective_domains"]):
+            raise ValueError("invalid native corrective mask")
     out["domain_opportunity_evidence"] = domain_opportunity_evidence(
         report, out["fixed_proximity"], out.get("fresh_proximity"))
     return out
