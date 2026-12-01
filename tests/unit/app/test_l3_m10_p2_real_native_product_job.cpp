@@ -1113,6 +1113,27 @@ private slots:
         QCOMPARE(canonical::idir_pass_step(policy,0U),0.125);
         QCOMPARE(canonical::idir_pass_step(policy,1U),0.0625);
     }
+    void canonicalIdirReservedFinePassRespectsTotalBudget() {
+        canonical::IDIRPolicy policy;policy.reserve_second_pass=true;
+        QVERIFY(!canonical::valid_idir_policy(policy));
+        policy.coordinate_pair_blocks=true;policy.finer_second_pass=true;
+        QVERIFY(canonical::valid_idir_policy(policy));
+        policy.max_attempts=7U;
+        QCOMPARE(canonical::idir_pass_attempt_limit(policy,0U),5U);
+        QCOMPARE(canonical::idir_pass_attempt_limit(policy,1U),7U);
+        policy.gain_coupled_second_pass=true;
+        QCOMPARE(canonical::idir_pass_attempt_limit(policy,0U),3U);
+        QCOMPARE(canonical::idir_pass_attempt_limit(policy,1U),7U);
+        policy.max_attempts=4U;
+        QCOMPARE(canonical::idir_pass_attempt_limit(policy,0U),2U);
+        policy.max_attempts=3U;
+        QCOMPARE(canonical::idir_pass_attempt_limit(policy,0U),3U);
+        policy.reserve_second_pass=false;
+        policy.max_attempts=7U;
+        QCOMPARE(canonical::idir_pass_attempt_limit(policy,0U),7U);
+        policy.reserve_second_pass=true;policy.max_passes=1U;
+        QVERIFY(!canonical::valid_idir_policy(policy));
+    }
     void canonicalIdirRebindPreservesImmutableAnchors() {
         const auto base=canonical_fixture();QVERIFY(base);
         const auto initial=canonical_gain_fixture_draft(*base,3.0);
@@ -1220,6 +1241,29 @@ private slots:
         QVERIFY(fine&&fine->ledger.reconciled()&&fine->ledger.accepted_count()==1U);
         QCOMPARE(std::get<dsp::GainParameters>(fine->incumbent.bindings[0].parameters).gain_db(),3.75);
         QCOMPARE(fine->ledger.attempts.size(),std::size_t{4});
+    }
+    void canonicalIdirReservedFinePassExecutesCompletePairs() {
+        const auto base=canonical_fixture();QVERIFY(base);
+        const auto center=canonical_gain_fixture_draft(*base,3.0);QVERIFY(center);
+        const auto inventory=canonical_gain_fixture_inventory(*base,*center);QVERIFY(inventory);
+        const auto eval=[](const canonical::CandidateDraft& d) {
+            const auto x=std::get<dsp::GainParameters>(d.bindings[0].parameters).gain_db()-3.75;
+            return std::optional{canonical_scheduler_fixture_evidence(d,x*x)};
+        };
+        canonical::IDIRPolicy policy;policy.max_attempts=4U;policy.coordinate_pair_blocks=true;
+        policy.finer_second_pass=true;policy.reserve_second_pass=true;
+        const auto result=canonical::run_idir_experiment(*base,*center,*eval(*center),
+            canonical_loudness_cost(9.0),*inventory,policy,eval);
+        QVERIFY(result&&result->ledger.reconciled());
+        QCOMPARE(result->ledger.passes,2U);
+        QCOMPARE(result->ledger.attempts.size(),std::size_t{4});
+        QCOMPARE(result->ledger.accepted_count(),std::size_t{1});
+        QCOMPARE(std::get<dsp::GainParameters>(result->incumbent.bindings[0].parameters).gain_db(),3.75);
+        policy.max_attempts=1U;
+        const auto limited=canonical::run_idir_experiment(*base,*center,*eval(*center),
+            canonical_loudness_cost(9.0),*inventory,policy,eval);
+        QVERIFY(limited&&limited->ledger.stop==canonical::IDIRStop::budget_exhausted);
+        QVERIFY(limited->ledger.attempts.empty());
     }
     void canonicalIdirInsufficientBudgetNeverStartsPartialBlock() {
         const auto base=canonical_fixture();QVERIFY(base);
