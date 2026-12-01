@@ -12,9 +12,10 @@ EXPECTED = {"standard": (False, False, False), "fine": (True, False, False), "co
 
 
 def compare(baseline, experiment, provenance, mode):
-    if provenance.get("profile") not in ("canonical-idir", "canonical-quality-suite") or mode not in ("fine", "coupled"):
+    if provenance.get("profile") not in ("canonical-idir", "canonical-quality-suite", "canonical-live-quality") or mode not in ("fine", "coupled"):
         raise ValueError("wrong IDIR experiment profile")
-    a, b = (bind_provenance(summary(report), provenance) for report in (baseline, experiment))
+    a = bind_provenance(summary(baseline), provenance, "baseline")
+    b = bind_provenance(summary(experiment), provenance, "experiment")
     if tuple(a[k] for k in POLICIES) != EXPECTED["standard"] or tuple(b[k] for k in POLICIES) != EXPECTED[mode]:
         raise ValueError("wrong IDIR policy arms")
     keys = ("sample_rate_hz", "slots", "p2", "amounts", "independent_ceiling_db_tp",
