@@ -17,7 +17,7 @@ struct SeedStreamEntry final {
     const Baseline& baseline,const m09_frozen::NativeFamilySeedBank& bank,
     std::span<const SeedRequest> requests,const SeedPermissions& permissions,std::size_t limit) {
     if(requests.empty()||requests.size()>800U||limit==0U||limit>32U||
-       !baseline.inventory.complete()||!baseline.matches(baseline.chain,baseline.bindings))return {};
+       !inspect(baseline.chain,baseline.bindings).usable()||!baseline.matches(baseline.chain,baseline.bindings))return {};
     std::vector<SeedStreamEntry> result;
     std::vector<m10_frozen::ExactCacheBytes> seen;
     result.reserve(requests.size());
