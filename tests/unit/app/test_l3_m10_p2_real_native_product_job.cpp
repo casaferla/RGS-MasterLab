@@ -1440,6 +1440,33 @@ private slots:
         QVERIFY(integrated->search.refinement->incumbent.candidate_identity==refined->incumbent.candidate_identity);
         qInfo("Canonical integrated search: P2=%d attempts=%zu fresh=%zu total=%.12g",
             includeP2?1:0,integrated->total_attempts(),integrated->fresh_attempts,integrated->total->total);
+        // Same immutable input, seed stream, budget and native scoring.
+        // This fixture's admission sample is synthetic, not an OS claim.
+        const auto laneEnvelope=rgsml::app::offline::analysis_pair_qualification_envelope(48000U*12U,1U);
+        QVERIFY(laneEnvelope);
+        canonical::SeedBatchRuntime nativeRuntime(*laneEnvelope);QVERIFY(nativeRuntime.begin());
+        canonical::SeedParallelContext parallelSeeds{nativeRuntime,{},[]{
+            const auto now=canonical::SeedBatchRuntime::Clock::now();
+            return std::optional{canonical::SeedBatchRuntime::Sample{now,
+                {4ULL*1024U*1024U*1024U,4ULL*1024U*1024U*1024U},{0U,0U},true}};
+        }};
+        const auto parallelResult=canonical::run_native_search_experiment(*base,stream,owners,*pair.value(),
+            *fixed,spec,generation,amount,requested,0.0,true,integratedBudget,allow,
+            [&](const canonical::CandidateDraft& seed) {
+                return canonical::seed_strength_coordinates(*base,seed,48000,allow);
+            },nullptr,&parallelSeeds);
+        QVERIFY(parallelResult&&parallelResult->diagnostic_candidate_ready()&&!parallelResult->authorizes_apply());
+        QVERIFY(parallelResult->search.parallel_seeds_requested&&nativeRuntime.clean());
+        QCOMPARE(parallelResult->search.companion_seed_completions,std::size_t{1});
+        QCOMPARE(parallelResult->search.serial_seed_fallbacks,std::size_t{0});
+        QCOMPARE(parallelResult->total_attempts(),integrated->total_attempts());
+        QVERIFY(parallelResult->selected_candidate->candidate_identity==integrated->selected_candidate->candidate_identity);
+        QVERIFY(parallelResult->selected_evidence->native_population==integrated->selected_evidence->native_population);
+        QVERIFY(parallelResult->fresh->evidence().native_population==integrated->fresh->evidence().native_population);
+        QVERIFY(parallelResult->choice==integrated->choice);
+        QCOMPARE(parallelResult->total->total,integrated->total->total);
+        qInfo("Canonical seed parallel parity: P2=%d companions=%zu attempts=%zu fresh=1",
+            includeP2?1:0,parallelResult->search.companion_seed_completions,parallelResult->total_attempts());
         // Derive candidates from the actual independent Fixed and native
         // source geometry, not from hard-coded synthetic candidate gains.
         std::uint32_t allocationSerial=0U;
