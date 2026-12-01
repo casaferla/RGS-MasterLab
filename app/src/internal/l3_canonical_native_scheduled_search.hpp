@@ -6,6 +6,7 @@
 #include "l3_canonical_gain_hypotheses.hpp"
 #include "l3_canonical_headroom_gain.hpp"
 #include "l3_canonical_role_coverage_schedule.hpp"
+#include "l3_canonical_seed_archive.hpp"
 
 namespace rgsml::app::l3_automatch::canonical {
 struct ScheduledSearchPolicy final {
@@ -37,6 +38,7 @@ struct NativeScheduledSearch final {
         bool changed{};
     };
     std::vector<TonalRefitAudit> tonal_refit_audit{};
+    SeedArchiveNominations archive_nominations{};
     [[nodiscard]] constexpr bool authorizes_apply()const noexcept{return false;}
 };
 // Actual P/G/F-derived seed generation and bounded canonical search,
@@ -95,6 +97,7 @@ struct NativeScheduledSearch final {
             refit_audit.push_back({i+1U,p.canonical_refit_moves,*p.canonical_refit_initial_cost,
                 *p.canonical_refit_final_cost,p.canonical_refitted_payload.has_value()});
     }
-    return NativeScheduledSearch{std::move(*stream),std::move(*result),gain_context,std::move(refit_audit)};
+    const auto nominations=nominate_seed_centers(*stream,result->search.screen,requested);
+    return NativeScheduledSearch{std::move(*stream),std::move(*result),gain_context,std::move(refit_audit),nominations};
 }
 } // namespace rgsml::app::l3_automatch::canonical
