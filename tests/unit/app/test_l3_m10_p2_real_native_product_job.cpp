@@ -550,6 +550,18 @@ private slots:
         QCOMPARE(staged->proposed.revision(),graph->linked.revision()+1U);
         QVERIFY(!canonical::stage_legacy_retirement(base->registry,base->chain,base->bindings,true));
     }
+    void canonicalFreshConformanceRejectsReusedEvidence() {
+        const auto base=canonical_fixture();QVERIFY(base);
+        const auto candidate=canonical_gain_fixture_draft(*base,3.0);QVERIFY(candidate);
+        auto accepted=canonical_scheduler_fixture_evidence(*candidate,1.0);
+        auto fresh=accepted;fresh.pass=canonical::QualificationPass::fresh_replay;
+        const auto copied=canonical::compare_fresh_canonical_evidence(accepted,fresh);
+        QVERIFY(!copied.independent_ticket&&!copied.native_numerical_evidence_passed());
+        fresh.ticket="different-ticket";
+        const auto noContext=canonical::compare_fresh_canonical_evidence(accepted,fresh);
+        QVERIFY(noContext.independent_ticket&&!noContext.same_context&&!noContext.native_numerical_evidence_passed());
+        QVERIFY(!noContext.authorizes_apply()&&!noContext.authorizes_verified());
+    }
     void canonicalIdirPolicyRejectsUnboundedWork() {
         canonical::IDIRPolicy policy;
         QVERIFY(canonical::valid_idir_policy(policy));
