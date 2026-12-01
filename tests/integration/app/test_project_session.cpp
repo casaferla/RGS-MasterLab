@@ -1138,6 +1138,9 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                     const bool redo=historyStep!=0U;
                     const auto epoch=fanout.current_owner_snapshot();
                     QVERIFY(epoch);
+                    QVERIFY(session.project.can_change_private_canonical_history(redo,epoch->epoch));
+                    QVERIFY(!session.project.can_change_private_canonical_history(redo,0U));
+                    QVERIFY(!session.project.can_change_private_canonical_history(!redo,epoch->epoch));
                     QVERIFY(!session.project.change_private_canonical_history_for_qualification(redo,0U));
                     QVERIFY(!session.project.change_private_canonical_history_for_qualification(!redo,epoch->epoch));
                     const auto changed=session.project.change_private_canonical_history_for_qualification(redo,epoch->epoch);
@@ -1204,6 +1207,8 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                 QVERIFY(session.masteringChainState->chain().revision()==appliedRevision+2U);
                 const auto reopenedEpoch=fanout.current_owner_snapshot();
                 QVERIFY(reopenedEpoch);
+                QVERIFY(!session.project.can_change_private_canonical_history(false,reopenedEpoch->epoch));
+                QVERIFY(!session.project.can_change_private_canonical_history(true,reopenedEpoch->epoch));
                 QVERIFY(!session.project.change_private_canonical_history_for_qualification(false,reopenedEpoch->epoch));
                 QVERIFY(M18ProductCompleteBinding::reconcile_after_product_mutation(controllers,fanout));
                 session.previewController->request_preview();
