@@ -14,6 +14,8 @@
 #include "internal/l3_native_qt_product_action.hpp"
 #include "l3_canonical_music_report.hpp"
 #include "internal/l3_canonical_clean_session_checkpoint.hpp"
+#include "internal/l3_canonical_clean_apply_request.hpp"
+#include "internal/l3_canonical_pcm_comparison.hpp"
 #include "internal/offline_process_memory.hpp"
 #include "internal/l3_native_quality_names.hpp"
 #include "internal/l3_native_binding_residual_audit.hpp"
@@ -915,16 +917,47 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                 const auto repeated=session.project.capture_private_canonical_clean_checkpoint(*transaction,owners);
                 QVERIFY(repeated);
                 QVERIFY(a::native_qt_search_still_current_on_owner(controllers,fanout,session.selector,session.gold,*captured));
-                // The old baseline capture intentionally consumes a
-                // physical Save epoch; the stale candidate is then refused.
-                const auto afterCheckpoint=session.project.capture_private_m12_search_baseline();
-                QVERIFY(afterCheckpoint&&transaction->project().before_matches(*afterCheckpoint.value()));
-                QVERIFY(!session.project.capture_private_canonical_clean_checkpoint(*transaction,owners));
                 QVERIFY(ordinary->matches(session.masteringChainState->chain(),session.masteringChainState->execution_bindings()));
                 QVERIFY(session.selector.processed_realization_snapshot()==processed);
                 QVERIFY(session.selector.processed_realization_id()==processedId);
                 QVERIFY(!session.previewController->has_private_m12_product_preview_ticket());
                 qInfo("Canonical live-owner checkpoint: staged, exact, nonpublishing");
+                qInfo("Canonical music completed: diagnostic only, live project unchanged");
+                // Separate explicit integration-only Apply, using the
+                // actual Product owner and no linked preview ticket.
+                const auto& candidate=*diagnostic.search->experiment.selected_candidate;
+                const auto job=can::NativeDraftJob::create(*ordinary,candidate,owners);
+                QVERIFY(job);
+                const auto predicted=job->execute();
+                QVERIFY(predicted&&job->result_has_expected_scope(*predicted.value()));
+                can::CleanApplyRequest request{**checkpoint.value(),owners,*diagnostic.apply_fixed,
+                    policy.exact_generation,policy.amount,policy.requested,policy.independent_ceiling_db_tp,permission,false};
+                QVERIFY(!session.project.apply_private_canonical_clean_for_qualification(request));
+                QVERIFY(a::native_qt_search_still_current_on_owner(controllers,fanout,session.selector,session.gold,*captured));
+                request.explicitly_confirmed=true;
+                const auto applied=session.project.apply_private_canonical_clean_for_qualification(request);
+                QVERIFY2(applied,applied?"":applied.error()->message().c_str());
+                QVERIFY(!session.project.apply_private_canonical_clean_for_qualification(request));
+                QVERIFY(!session.project.capture_private_canonical_clean_checkpoint(*transaction,owners));
+                QVERIFY(!session.previewController->has_private_m12_product_preview_ticket());
+                QVERIFY(session.masteringChainState->registry_snapshot()==owners.frozen_registry);
+                QCOMPARE(session.masteringChainState->module_count(),ordinary->bindings.size());
+                QVERIFY(session.masteringChainState->execution_bindings()==candidate.bindings);
+                QVERIFY(M18ProductCompleteBinding::reconcile_after_product_mutation(controllers,fanout));
+                session.previewController->request_preview();
+                QTRY_VERIFY_WITH_TIMEOUT(session.project.private_m12_audition_publication()==
+                    app::ProjectSessionViewModel::M12AuditionPublication::ready,180000);
+                const auto actual=session.selector.processed_realization_snapshot();
+                QVERIFY(actual&&actual!=processed);
+                QVERIFY(session.selector.prepared_realization_snapshot()==prepared);
+                const auto actualComparison=can::compare_pcm(predicted.value()->view(),actual->view());
+                QVERIFY(actualComparison&&actualComparison->bit_identical());
+                const auto afterApply=session.project.capture_private_m12_search_baseline();
+                QVERIFY(afterApply&&transaction->project().after_matches(*afterApply.value()));
+                QVERIFY(!session.previewController->has_private_m12_product_preview_ticket());
+                qInfo("Canonical live-owner publication: actual PCM bit-identical, NOT_VERIFIED, samples=%llu",
+                    static_cast<unsigned long long>(actualComparison->samples));
+                return;
             } else {
                 QVERIFY(!diagnostic.apply_fixed&&!diagnostic.apply_preview);
                 qInfo("Canonical live-owner checkpoint: inconclusive-no-qualified-candidate");
