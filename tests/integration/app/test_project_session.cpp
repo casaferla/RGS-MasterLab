@@ -13,6 +13,7 @@
 #include "internal/l3_native_qt_search_handoff.hpp"
 #include "internal/l3_native_qt_product_action.hpp"
 #include "l3_canonical_music_report.hpp"
+#include "internal/offline_process_memory.hpp"
 #include "internal/l3_native_quality_names.hpp"
 #include "internal/l3_native_binding_residual_audit.hpp"
 #include "internal/l3_m08_native_gold_proximity.hpp"
@@ -806,6 +807,13 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         const auto diagnostic=can::run_qt_canonical_diagnostic(*captured,policy,research,permission,
             allocateBand,operation.value()->protected_ids,nullptr,seedContext?&*seedContext:nullptr);
         QVERIFY(!seedRuntime||seedRuntime->clean());
+        if(const auto memory=rgsml::app::offline::observe_process_memory())
+            qInfo("Canonical music process_memory available=1 working_set=%llu peak_working_set=%llu private_commit=%llu peak_pagefile=%llu",
+                static_cast<unsigned long long>(memory->working_set),
+                static_cast<unsigned long long>(memory->peak_working_set),
+                static_cast<unsigned long long>(memory->private_commit),
+                static_cast<unsigned long long>(memory->peak_pagefile_usage));
+        else qInfo("Canonical music process_memory available=0");
         qInfo("Canonical music phase=%d originals_ms=%lld fixed_ms=%lld search_ms=%lld",
             static_cast<int>(diagnostic.phase),static_cast<long long>(diagnostic.originals_ms),
             static_cast<long long>(diagnostic.fixed_ms),static_cast<long long>(diagnostic.search_ms));
