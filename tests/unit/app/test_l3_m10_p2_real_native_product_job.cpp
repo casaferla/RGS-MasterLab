@@ -497,6 +497,24 @@ private slots:
         changes->push_back(changes->front());
         QVERIFY(!canonical::reconstruct_delta(*base,*changes));
     }
+    void canonicalDeltaPermissionDoesNotImplicitlyActivateOrDisable() {
+        const auto base=canonical_fixture();QVERIFY(base);
+        const auto transient=dsp::TransientShaperParameters::create(1.0,0.0);QVERIFY(transient);
+        const canonical::SlotEdit edit{canonical::Slot::transient,base->bindings[3].instance_id,*transient.value(),false};
+        const auto candidate=canonical::draft(*base,std::span<const canonical::SlotEdit>{&edit,1});QVERIFY(candidate);
+        canonical::SeedPermissions allow;
+        allow.allow_payload_change[3]=true;
+        QVERIFY(!canonical::delta_permitted(*base,*candidate,allow));
+        allow.allow_activation[3]=true;
+        QVERIFY(canonical::delta_permitted(*base,*candidate,allow));
+        allow.allow_payload_change[3]=false;
+        QVERIFY(!canonical::delta_permitted(*base,*candidate,allow));
+        const canonical::SlotEdit disable{canonical::Slot::input_gain,base->bindings[0].instance_id,
+            base->bindings[0].parameters,true};
+        const auto disabled=canonical::draft(*base,std::span<const canonical::SlotEdit>{&disable,1});QVERIFY(disabled);
+        allow.allow_payload_change.fill(true);allow.allow_activation.fill(true);
+        QVERIFY(!canonical::delta_permitted(*base,*disabled,allow));
+    }
     void canonicalIdirPolicyRejectsUnboundedWork() {
         canonical::IDIRPolicy policy;
         QVERIFY(canonical::valid_idir_policy(policy));
