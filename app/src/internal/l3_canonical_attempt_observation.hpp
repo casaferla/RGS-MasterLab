@@ -1,0 +1,26 @@
+#pragma once
+#include "l3_canonical_native_qualification.hpp"
+
+namespace rgsml::app::l3_automatch::canonical {
+// Compact measurement ledger, not the native population or render PCM.
+// An unavailable observation is distinct from a measured failed gate.
+struct AttemptObservation final {
+    std::optional<double> raw_target,full_m16_peak;
+    std::array<std::optional<double>,4> domain_target,domain_proximity;
+    bool peak_pass{},protected_pass{},stereo_required{},stereo_pass{};
+};
+[[nodiscard]] inline AttemptObservation summarize_attempt(const NativeDraftQualification& evidence) {
+    AttemptObservation out;
+    out.raw_target=evidence.target.j_target;
+    out.full_m16_peak=evidence.full_m16_peak;
+    out.domain_target=evidence.target.domain_loss;
+    for(std::size_t i=0;i<out.domain_proximity.size();++i)
+        if(evidence.proximity.domains[i].proximity.comparable())
+            out.domain_proximity[i]=evidence.proximity.domains[i].proximity.raw;
+    out.peak_pass=evidence.safety.peak.passes();
+    out.protected_pass=evidence.safety.protected_k.is_admissible();
+    out.stereo_required=evidence.safety.stereo_required;
+    out.stereo_pass=!out.stereo_required||(evidence.safety.stereo&&evidence.safety.stereo->passes_hard_gate());
+    return out;
+}
+} // namespace rgsml::app::l3_automatch::canonical
