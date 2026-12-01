@@ -1403,6 +1403,30 @@ private slots:
         QVERIFY(!canonical::headroom_gain_fractions(0.5,0.0,-4.0,0.0));
         QVERIFY(!canonical::headroom_gain_fractions(0.5,0.0,4.0,7.0));
     }
+    void canonicalHeadroomGainScheduleUsesOnlyLegalPureGainDrafts() {
+        namespace m09=a::m09_frozen;
+        const auto base=canonical_fixture(false);QVERIFY(base);
+        const auto gain=dsp::GainParameters::create(4.0);QVERIFY(gain);
+        m09::NativeFamilySeedBank bank;
+        bank.gain=m09::NativeLoudnessGainSeed{*gain.value(),4.0,-3.0,false,false};
+        m09::AbstractFamilyChoice f;f.loudness=m09::LoudnessMode::gain;
+        const std::vector<canonical::SeedRequest> original{{f},{f,canonical::GainDestination::p2_drive}};
+        canonical::SeedPermissions allow;allow.allow_payload_change.fill(true);allow.allow_activation.fill(true);
+        auto order=original;
+        QVERIFY(canonical::insert_headroom_gain_hypotheses(*base,bank,allow,std::pow(10.0,-2.0/20.0),0.0,order));
+        QCOMPARE(order.size(),std::size_t{4});
+        QVERIFY(order[0].gain_fraction==1.0&&order[3].gain_destination==canonical::GainDestination::p2_drive);
+        const auto stream=canonical::canonical_seed_stream(*base,bank,order,allow,3U);QVERIFY(stream);
+        for(std::size_t i=0;i<3U;++i) {
+            QVERIFY((*stream)[i].candidate);
+            QCOMPARE(std::get<dsp::GainParameters>((*stream)[i].candidate->bindings[0].parameters).gain_db(),
+                4.0*order[i].gain_fraction);
+        }
+        QVERIFY(!canonical::insert_headroom_gain_hypotheses(*base,bank,allow,0.5,0.0,order));
+        order=original;allow.allow_payload_change[0]=false;
+        QVERIFY(canonical::insert_headroom_gain_hypotheses(*base,bank,allow,0.5,0.0,order));
+        QCOMPARE(order.size(),original.size());
+    }
     void canonicalBoundedGainHypothesesUseExactOrdinaryDrafts() {
         namespace m09=a::m09_frozen;
         const auto base=canonical_fixture(false);QVERIFY(base);

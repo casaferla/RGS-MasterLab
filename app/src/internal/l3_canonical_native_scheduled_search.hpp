@@ -4,6 +4,7 @@
 #include "l3_canonical_native_search_experiment.hpp"
 #include "l3_canonical_seed_coordinate_requests.hpp"
 #include "l3_canonical_gain_hypotheses.hpp"
+#include "l3_canonical_headroom_gain.hpp"
 #include "l3_canonical_role_coverage_schedule.hpp"
 
 namespace rgsml::app::l3_automatch::canonical {
@@ -18,6 +19,7 @@ struct ScheduledSearchPolicy final {
     bool bounded_input_gain_hypotheses{};
     bool standalone_role_coverage{};
     bool refine_unchanged_active_input_gain{};
+    bool fixed_headroom_gain_hypotheses{};
 };
 struct NativeScheduledSearch final {
     std::vector<SeedStreamEntry> stream;
@@ -36,6 +38,7 @@ struct NativeScheduledSearch final {
     const std::atomic<bool>* cancellation=nullptr,SeedParallelContext* parallel=nullptr) {
     const auto stopped=[&](){return cancellation&&cancellation->load(std::memory_order_acquire);};
     if(stopped()||!file_based_lra_policy_attested||!valid_search_budget(policy.budget)||
+       (policy.fixed_headroom_gain_hypotheses&&policy.bounded_input_gain_hypotheses)||
        (policy.p2_coordinates&&!m09_frozen::valid_native_p2_coordinate_policy(*policy.p2_coordinates)))return {};
     const auto gate=m11_frozen::assess_native_fixed_targets(fixed,amount,requested);
     if(!gate.valid_current||gate.all_requested_targets_met)return {};
@@ -52,6 +55,9 @@ struct NativeScheduledSearch final {
     if(!order)return {};
     if(policy.standalone_role_coverage&&!prioritize_standalone_roles(baseline,*bank,permissions,*order))return {};
     if(policy.bounded_input_gain_hypotheses&&!insert_bounded_input_gain_hypotheses(*order))return {};
+    if(policy.fixed_headroom_gain_hypotheses&&
+       (!fixed.measured_m16_linear_peak||
+        !insert_headroom_gain_hypotheses(baseline,*bank,permissions,*fixed.measured_m16_linear_peak,independent_ceiling,*order)))return {};
     auto stream=canonical_seed_stream(baseline,*bank,*order,permissions,policy.budget.seed_attempts);
     if(!stream||stopped())return {};
     const auto rate=owners.current_prepared->view().format().sample_rate().value();
