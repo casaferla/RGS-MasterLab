@@ -21,6 +21,7 @@ on:
           - canonical-complement
           - canonical-idir
           - canonical-idir-reserved
+          - canonical-peak-repair
           - canonical-headroom
           - canonical-headroom-complement
           - canonical-quality-suite
@@ -418,6 +419,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'CANONICAL_QUALITY_SUITE_TEST_FAILED' }
           python ./tools/qualification/test_l3_canonical_headroom.py
           if ($LASTEXITCODE -ne 0) { throw 'CANONICAL_HEADROOM_TEST_FAILED' }
+          python ./tools/qualification/test_l3_canonical_peak_repair.py
+          if ($LASTEXITCODE -ne 0) { throw 'CANONICAL_PEAK_REPAIR_TEST_FAILED' }
           python ./tools/qualification/test_l3_canonical_joint_headroom.py
           if ($LASTEXITCODE -ne 0) { throw 'CANONICAL_JOINT_HEADROOM_TEST_FAILED' }
           python ./tools/qualification/test_l3_canonical_headroom_complement.py
