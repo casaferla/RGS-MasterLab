@@ -161,6 +161,18 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual(outputs("canonical-headroom-complement")["canonical_headroom_idir"], "false")
         self.assertEqual(outputs("quality")["canonical_headroom_idir"], "false")
 
+    def test_peak_repair_idir_reuses_only_repair_control_and_coupled_arm(self):
+        value = outputs(resolve("push", head_message="focused [music=canonical-peak-repair-idir]"))
+        self.assertEqual(value, outputs(resolve("workflow_dispatch", "canonical-peak-repair-idir")))
+        for key in ("quality", "canonical_peak_repair", "canonical_peak_repair_idir"):
+            self.assertEqual(value[key], "true")
+        for key in ("canonical_headroom", "canonical_headroom_complement", "canonical_headroom_idir",
+                    "canonical_idir", "canonical_idir_reserved", "canonical_live_owner",
+                    "canonical_suite", "legacy_serial", "legacy_parallel", "canonical_parallel"):
+            self.assertEqual(value[key], "false")
+        self.assertEqual(outputs("canonical-peak-repair")["canonical_peak_repair_idir"], "false")
+        self.assertEqual(outputs("quality")["canonical_peak_repair_idir"], "false")
+
     def test_commit_body_does_not_opt_in(self):
         self.assertEqual(resolve("push", head_message="Docs\n[music=transition]"), "quality")
 
