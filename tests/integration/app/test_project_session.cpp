@@ -783,8 +783,29 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         qInfo("Canonical music begin Fs=%u slots=6 P2=absent total_cap=%u seed_cap=%u refinement_cap=%u fresh_cap=%u",
             static_cast<unsigned>(nativeRateHz),research.budget.total_attempts,research.budget.seed_attempts,
             research.budget.refinement.max_attempts,research.budget.reserved_fresh_attempts);
+        // This is an isolated nonplaying qualification fixture, not a
+        // live transport admission. Actual Windows resource headroom is
+        // sampled on the owner for every prospective two-lane batch.
+        const auto laneMode=qEnvironmentVariable("RGSML_L3_CANONICAL_SEED_LANES",QStringLiteral("1"));
+        QVERIFY(laneMode==QStringLiteral("1")||laneMode==QStringLiteral("2"));
+        std::optional<can::SeedBatchRuntime> seedRuntime;
+        std::optional<can::SeedParallelContext> seedContext;
+        if(laneMode==QStringLiteral("2")) {
+            const auto view=owners.current_prepared->view();
+            const auto envelope=rgsml::app::offline::analysis_pair_qualification_envelope(
+                static_cast<std::uint64_t>(view.frame_count().value()),
+                static_cast<std::uint64_t>(view.format().channel_count()));
+            QVERIFY(envelope);
+            seedRuntime.emplace(*envelope);QVERIFY(seedRuntime->begin());
+            seedContext.emplace(can::SeedParallelContext{*seedRuntime,{},[]{
+                return rgsml::app::offline::current_resource_sample(true);
+            }});
+        }
+        qInfo("Canonical music concurrency requested_seed_lanes=%d dependent_idir_lanes=1",
+            laneMode==QStringLiteral("2")?2:1);
         const auto diagnostic=can::run_qt_canonical_diagnostic(*captured,policy,research,permission,
-            allocateBand,operation.value()->protected_ids);
+            allocateBand,operation.value()->protected_ids,nullptr,seedContext?&*seedContext:nullptr);
+        QVERIFY(!seedRuntime||seedRuntime->clean());
         qInfo("Canonical music phase=%d originals_ms=%lld fixed_ms=%lld search_ms=%lld",
             static_cast<int>(diagnostic.phase),static_cast<long long>(diagnostic.originals_ms),
             static_cast<long long>(diagnostic.fixed_ms),static_cast<long long>(diagnostic.search_ms));
