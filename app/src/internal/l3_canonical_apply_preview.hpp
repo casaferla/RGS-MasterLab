@@ -54,6 +54,15 @@ public:
             delta_permitted(baseline_,candidate_,permissions)&&
             (retirement_.previous.instances().empty()||explicitly_allow_retirement);
     }
+    // Even an identical baseline graph must not borrow a different
+    // prepared resource, owner generation or render block geometry.
+    [[nodiscard]] bool render_owner_matches(
+        const m10_frozen::P2NativeProductWorkerScope& owners)const {
+        return owners.current_qt_product_epoch_and_m09_m11_attested&&
+            context_.owner==owners.current_owner&&context_.prepared==owners.current_prepared&&
+            context_.registry==owners.frozen_registry&&context_.maximum_block_frames==owners.maximum_block_frames&&
+            NativeDraftJob::create(baseline_,candidate_,owners).has_value();
+    }
     [[nodiscard]] const CandidateDraft& ordinary()const noexcept{return candidate_;}
     [[nodiscard]] const Baseline& rollback_ordinary()const noexcept{return baseline_;}
     [[nodiscard]] const LegacyRetirement& legacy()const noexcept{return retirement_;}
