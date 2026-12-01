@@ -618,6 +618,18 @@ def summary(report):
             raise ValueError("IDIR stop or accepted-trial count does not reconcile")
         out["idir_stop"] = dict(passes=passes,
             reason={1:"converged",2:"pass-limit",3:"budget-exhausted"}[stop], accepted=accepted)
+    eligibility_rows = entries(report, "IDIR eligibility")
+    out["idir_eligibility"] = None
+    if eligibility_rows:
+        e = one(eligibility_rows, "IDIR eligibility")
+        mask, proposed, dispatched = (count(e, k) for k in ("slot_mask", "coupled_proposed", "coupled_dispatched"))
+        joint_attempts = out["trials"]["idir"]["gain_coupled_attempts"]
+        if (not 0 < mask <= 127 or dispatched > proposed or (proposed and not mask & 1)
+                or (joint_attempts and not dispatched) or joint_attempts > 4 * dispatched
+                or any(not mask & (1 << count(row, "slot")) for row in entries(report, "IDIR trial"))):
+            raise ValueError("IDIR eligibility or coupled dispatch count does not reconcile")
+        out["idir_eligibility"] = dict(slot_mask=mask, input_gain_eligible=bool(mask & 1),
+                                       coupled_proposed=proposed, coupled_dispatched=dispatched)
     rows = entries(report, "IDIR trial")
     indexed = [row for row in rows if "pass_index" in row]
     out["idir_pass_attempts"] = None
