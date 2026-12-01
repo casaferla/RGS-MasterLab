@@ -1134,8 +1134,11 @@ private slots:
         policy.gain_coupled_second_pass=true;
         QCOMPARE(canonical::idir_pass_attempt_limit(policy,0U),3U);
         QCOMPARE(canonical::idir_pass_attempt_limit(policy,1U),7U);
+        policy.max_attempts=5U;
+        QCOMPARE(canonical::idir_pass_attempt_limit(policy,0U),1U);
+        QCOMPARE(canonical::idir_pass_attempt_limit(policy,1U),5U);
         policy.max_attempts=4U;
-        QCOMPARE(canonical::idir_pass_attempt_limit(policy,0U),2U);
+        QCOMPARE(canonical::idir_pass_attempt_limit(policy,0U),0U);
         policy.max_attempts=3U;
         QCOMPARE(canonical::idir_pass_attempt_limit(policy,0U),3U);
         policy.reserve_second_pass=false;
@@ -1322,6 +1325,15 @@ private slots:
         auto invalid=result->ledger;invalid.attempts.back().pass_index=0U;
         QVERIFY(!invalid.reconciled());
         QVERIFY(result->incumbent.candidate_identity==center->candidate_identity);
+        // Two repairs leave five attempts for refinement; the complete
+        // four-member joint block must still have a chance to run.
+        policy.max_attempts=5U;
+        const auto tight=canonical::run_idir_experiment(*base,*center,*eval(*center),fixed,*inv,policy,eval);
+        QVERIFY(tight&&tight->ledger.reconciled());
+        QCOMPARE(tight->ledger.passes,2U);
+        QCOMPARE(std::count_if(tight->ledger.attempts.begin(),tight->ledger.attempts.end(),
+            [](const auto& a){return a.gain_coupled;}),std::ptrdiff_t{4});
+        QVERIFY(tight->ledger.attempts.size()<=5U);
     }
     void canonicalIdirReservedFinePassExecutesCompletePairs() {
         const auto base=canonical_fixture();QVERIFY(base);
