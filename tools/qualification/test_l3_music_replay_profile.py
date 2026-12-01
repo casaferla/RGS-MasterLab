@@ -173,6 +173,15 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual(outputs("canonical-peak-repair")["canonical_peak_repair_idir"], "false")
         self.assertEqual(outputs("quality")["canonical_peak_repair_idir"], "false")
 
+    def test_tonal_refit_isolated_same_wav_experiment(self):
+        value = outputs(resolve("push", head_message="research [music=canonical-tonal-refit]"))
+        self.assertEqual(value, outputs(resolve("workflow_dispatch", "canonical-tonal-refit")))
+        self.assertEqual(value["quality"], "true")
+        self.assertEqual(value["canonical_tonal_refit"], "true")
+        self.assertTrue(all(v == "false" for k, v in value.items()
+                            if k not in ("profile", "quality", "canonical_tonal_refit")))
+        self.assertEqual(outputs("quality")["canonical_tonal_refit"], "false")
+
     def test_commit_body_does_not_opt_in(self):
         self.assertEqual(resolve("push", head_message="Docs\n[music=transition]"), "quality")
 
