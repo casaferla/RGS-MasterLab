@@ -924,6 +924,12 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         QVERIFY(afterZero&&afterZero->epoch==epoch->epoch);
         QVERIFY(!vm.busy()&&ids()==initialIds&&session.selector.processed_realization_snapshot()==initialPcm);
         QVERIFY(!vm.startProduct(0.8,0.0,0.0,0.0,0.0));
+        const auto tiny=(std::numeric_limits<double>::denorm_min)();
+        QVERIFY(!vm.startProduct(tiny,0.125,0.0,0.0,0.0));
+        QVERIFY(vm.error_text().contains(QStringLiteral("underflow")));
+        const auto afterTiny=fanout.current_owner_snapshot();
+        QVERIFY(afterTiny&&afterTiny->epoch==epoch->epoch);
+        QVERIFY(!vm.busy()&&ids()==initialIds&&session.selector.processed_realization_snapshot()==initialPcm);
         QVERIFY(!vm.adopt());
         QVERIFY(vm.startProduct(0.8,0.9,0.85,0.95,0.9));
         QVERIFY(vm.busy()&&vm.can_cancel()&&vm.breathing_active()&&!vm.can_adopt());
