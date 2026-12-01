@@ -179,10 +179,13 @@ template<class ResolveOriginalDefinitions,class AllocateBand,class ResolveAuthor
     if(!bind_product_native_fft_metadata(input.native_spec,static_cast<std::uint32_t>(rate.value()))||
        !bind_original_pair_profile_common(input.native_spec,input.originals))return out;
     const auto fixed_start=std::chrono::steady_clock::now();
-    out.fixed=m10_frozen::measure_current_product_fixed(owners,input.originals,input.native_spec,
-        input.exact_generation,input.fixed_ticket,input.accepted_linked_revision,
-        input.exact_current_endpoint_safety_attested,input.file_based_lra_policy_attested,
-        std::forward<ResolveOriginalDefinitions>(resolve_definitions),cancellation);
+    {
+        const CandidateActivity::Scope global{input.native_spec.candidate_activity,candidate_requested_domains(input.requested)};
+        out.fixed=m10_frozen::measure_current_product_fixed(owners,input.originals,input.native_spec,
+            input.exact_generation,input.fixed_ticket,input.accepted_linked_revision,
+            input.exact_current_endpoint_safety_attested,input.file_based_lra_policy_attested,
+            std::forward<ResolveOriginalDefinitions>(resolve_definitions),cancellation);
+    }
     out.timing.fixed_ms=native_elapsed_ms(fixed_start);
     if(cancelled()){out.phase=NativeAutoMatchWorkerPhase::cancelled;return out;}
     if(!out.fixed){out.phase=NativeAutoMatchWorkerPhase::unavailable_fixed;return out;}

@@ -476,6 +476,8 @@ bool AutoMatchViewModel::start(double total,double tonal,double dynamics,double 
     }
     refresh_offline_playback();
     operation.value()->policy.playback_admission=offline_playback_;
+    activity_snapshot_=0U;
+    requested_domain_bits_=total>0.0?a::candidate_requested_domains(requested):0U;
     candidate_activity_=std::make_shared<a::CandidateActivity>();
     operation.value()->policy.candidate_activity=candidate_activity_;
     // Ordinary Product remains serial. The separate physical-test
@@ -598,7 +600,7 @@ QVariantList AutoMatchViewModel::achieved_match()const
 QStringList AutoMatchViewModel::evaluating_dsp_types()const {
     QStringList out;
     if(!owner()||action_.phase()!=Action::Phase::searching||!candidate_activity_)return out;
-    const auto mask=candidate_activity_->mask();
+    const auto mask=activity_snapshot_;
     for(std::size_t i=0;i<a::candidate_activity_types.size();++i) {
         if(!(mask&(std::uint32_t{1}<<i)))continue;
         const auto type=a::candidate_activity_types[i];
@@ -606,10 +608,20 @@ QStringList AutoMatchViewModel::evaluating_dsp_types()const {
     }
     return out;
 }
+bool AutoMatchViewModel::breathing_active()const {
+    return owner()&&(action_.phase()==Action::Phase::searching||action_.phase()==Action::Phase::verifying);
+}
+int AutoMatchViewModel::evaluating_domain_mask()const {
+    if(!breathing_active())return 0;
+    const auto bits=action_.phase()==Action::Phase::verifying?requested_domain_bits_:
+        (activity_snapshot_&requested_domain_bits_);
+    return static_cast<int>((bits&a::candidate_domain_mask)>>a::candidate_domain_shift);
+}
 void AutoMatchViewModel::refresh() {
     if(!owner()||publishing_)return;
     refresh_offline_playback();
     action_.poll();
+    activity_snapshot_=action_.phase()==Action::Phase::searching&&candidate_activity_?candidate_activity_->mask():0U;
     poll_transfer();
     // Freeze search wall time on the first terminal/search-review phase.
     // M13 verification may run later and must not inflate search duration.

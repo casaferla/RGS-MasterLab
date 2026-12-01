@@ -52,10 +52,13 @@ struct NativeQtSearchWorkerResult final {
     const auto pair_start=std::chrono::steady_clock::now();
     OriginalPairQualification qualification{policy.qualify_independent_original_pair,false,0,
         policy.playback_admission};
-    auto pair=measure_product_qt_original_pair_native_worker(captured.current,
-        captured.common_spec.prepared,captured.common_spec.reference,captured.common_spec.common,
-        policy.definitions.exact_density_floor,policy.file_based_lra_policy_attested,
-        policy.file_based_lra_policy_attested,cancellation,&qualification);
+    auto pair=[&] {
+        const CandidateActivity::Scope global{policy.candidate_activity,candidate_requested_domains(policy.requested)};
+        return measure_product_qt_original_pair_native_worker(captured.current,
+            captured.common_spec.prepared,captured.common_spec.reference,captured.common_spec.common,
+            policy.definitions.exact_density_floor,policy.file_based_lra_policy_attested,
+            policy.file_based_lra_policy_attested,cancellation,&qualification);
+    }();
     out.original_pair_dedicated=qualification.dedicated;
     out.original_pair_overlap_us=qualification.overlap_us;
     out.original_pair_ms=native_elapsed_ms(pair_start);
