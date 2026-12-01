@@ -74,6 +74,18 @@ class CanonicalSeedParityTests(unittest.TestCase):
         other = arm(2).replace("bounded_input_gain_hypotheses=0", "bounded_input_gain_hypotheses=1")
         self.assertEqual(compare(arm(), other)["status"], "incomparable-fixed-or-policy")
 
+    def test_different_headroom_policy_or_fixed_peak_is_incomparable(self):
+        left = arm().replace("standalone_role_coverage=0","standalone_role_coverage=0 fixed_headroom_gain_hypotheses=0")
+        right = arm(2).replace("standalone_role_coverage=0","standalone_role_coverage=0 fixed_headroom_gain_hypotheses=0")
+        context = "\nCanonical music gain context fixed_peak=0.5 residual_db=4 prior_gain_db=0"
+        left += context
+        right += context
+        self.assertEqual(compare(left, right)["status"], "qualified-parity")
+        self.assertEqual(compare(left, right.replace("fixed_peak=0.5", "fixed_peak=0.6"))["status"],
+                         "incomparable-fixed-or-policy")
+        self.assertEqual(compare(left, right.replace("fixed_headroom_gain_hypotheses=0", "fixed_headroom_gain_hypotheses=1"))["status"],
+                         "incomparable-fixed-or-policy")
+
     def test_different_fixed_is_incomparable(self):
         other = arm(2).replace("role=fixed sha256="+"a"*64, "role=fixed sha256="+"b"*64)
         self.assertEqual(compare(arm(), other)["status"], "incomparable-fixed-or-policy")

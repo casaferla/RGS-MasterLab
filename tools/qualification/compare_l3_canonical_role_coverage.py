@@ -17,7 +17,7 @@ def compare(baseline, coverage, provenance):
         raise ValueError("coverage A/B must vary only the standalone scheduling policy")
     keys = ("sample_rate_hz", "slots", "p2", "amounts", "independent_ceiling_db_tp",
             "fixed_digest", "fixed_target", "fixed_proximity", "caps",
-            "finer_second_pass", "gain_coupled_second_pass", "refine_active_input_gain")
+            "finer_second_pass", "gain_coupled_second_pass", "refine_active_input_gain", "fixed_headroom_gain_hypotheses", "gain_context")
     differences = [key for key in keys if a.get(key) != b.get(key)]
     if differences:
         return dict(status="incomparable-fixed-or-budget", differences=differences,
