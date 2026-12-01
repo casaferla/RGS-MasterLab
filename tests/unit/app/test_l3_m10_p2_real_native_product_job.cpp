@@ -1437,6 +1437,46 @@ private slots:
         QVERIFY(canonical::insert_headroom_gain_hypotheses(*base,bank,allow,0.5,0.0,order));
         QCOMPARE(order.size(),original.size());
     }
+    void canonicalJointHeadroomGainUsesLegalMultiDspDraft() {
+        namespace m09=a::m09_frozen;
+        const auto base=canonical_fixture(false);QVERIFY(base);
+        const auto gain=dsp::GainParameters::create(4.0);QVERIFY(gain);
+        const auto comp=dsp::CompressorParameters::create(dsp::CompressorDetectorMode::RMS,
+            dsp::CompressorChannelLink::LINKED_MAX,-20.0,1.5,6.0,30.0,200.0,50.0,5.0,100.0,0.0);
+        QVERIFY(comp);
+        m09::NativeFamilySeedBank bank;
+        bank.gain=m09::NativeLoudnessGainSeed{*gain.value(),4.0,-3.0,false,false};
+        bank.macro[0]=m09::NativeCompressorSeed{*comp.value(),0.5,-20.0,false};
+        m09::AbstractFamilyChoice pure;pure.loudness=m09::LoudnessMode::gain;
+        auto joint=pure;joint.macro=m09::MacroMode::linked_max;
+        const std::vector<canonical::SeedRequest> original{{pure},{joint}};
+        canonical::SeedPermissions allow;allow.allow_payload_change.fill(true);allow.allow_activation.fill(true);
+        auto order=original;
+        const auto peak=std::pow(10.0,-2.0/20.0);
+        QVERIFY(canonical::insert_headroom_gain_hypotheses(*base,bank,allow,peak,0.0,order));
+        QCOMPARE(order.size(),std::size_t{4});
+        QVERIFY(canonical::insert_joint_headroom_gain_hypothesis(*base,bank,allow,order));
+        QCOMPARE(order.size(),std::size_t{5});
+        QCOMPARE(order[2].gain_fraction,order[1].gain_fraction);
+        QVERIFY(order[2].family.macro==m09::MacroMode::linked_max);
+        QVERIFY(order[4].family.macro==m09::MacroMode::linked_max&&order[4].gain_fraction==1.0);
+        const auto stream=canonical::canonical_seed_stream(*base,bank,order,allow,3U);QVERIFY(stream);
+        const auto& candidate=(*stream)[2].candidate;QVERIFY(candidate);
+        QVERIFY(candidate->chain.instances()[0].active()&&candidate->chain.instances()[4].active());
+        QVERIFY(candidate->bindings[0].instance_id==base->bindings[0].instance_id);
+        QVERIFY(candidate->bindings[4].instance_id==base->bindings[4].instance_id);
+        QVERIFY(std::get<dsp::CompressorParameters>(candidate->bindings[4].parameters)==*comp.value());
+        QCOMPARE(std::get<dsp::GainParameters>(candidate->bindings[0].parameters).gain_db(),
+            4.0*order[2].gain_fraction);
+        QVERIFY(!canonical::insert_joint_headroom_gain_hypothesis(*base,bank,allow,order));
+        order=original;allow.allow_activation[4]=false;
+        QVERIFY(canonical::insert_headroom_gain_hypotheses(*base,bank,allow,peak,0.0,order));
+        QVERIFY(canonical::insert_joint_headroom_gain_hypothesis(*base,bank,allow,order));
+        QCOMPARE(order.size(),std::size_t{4});
+        order=original;
+        QVERIFY(canonical::insert_joint_headroom_gain_hypothesis(*base,bank,allow,order));
+        QCOMPARE(order.size(),original.size());
+    }
     void canonicalBoundedGainHypothesesUseExactOrdinaryDrafts() {
         namespace m09=a::m09_frozen;
         const auto base=canonical_fixture(false);QVERIFY(base);
