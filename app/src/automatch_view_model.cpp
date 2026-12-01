@@ -45,6 +45,9 @@ AutoMatchViewModel::~AutoMatchViewModel()
     if(transfer_cancel_)transfer_cancel_->store(true,std::memory_order_release);
     if(selector_.private_transfer_audition_active())(void)selector_.end_private_transfer_audition();
 }
+void AutoMatchViewModel::enable_canonical_product_preview() noexcept {
+    if(owner()&&!busy()&&!can_adopt())canonicalProductPreview_=true;
+}
 void AutoMatchViewModel::bind_offline_transport(PlaybackTransportViewModel& transport) {
     if(!owner()||transport.thread()!=thread()||offline_transport_)return;
     offline_transport_=&transport;
@@ -493,7 +496,7 @@ bool AutoMatchViewModel::startProduct(double total,double tonal,double dynamics,
     // Never read this from the M17 Export TP Limiter or the solver-owned
     // streaming limiter. The final independent M16 check remains active.
     constexpr double independentProductM16CeilingDbTp=0.0;
-    return start(total,tonal,dynamics,stereo,loudness,independentProductM16CeilingDbTp);
+    return start_impl(total,tonal,dynamics,stereo,loudness,independentProductM16CeilingDbTp,canonicalProductPreview_);
 }
 bool AutoMatchViewModel::start(double total,double tonal,double dynamics,double stereo,
     double loudness,double ceiling)
@@ -518,12 +521,15 @@ bool AutoMatchViewModel::start_impl(double total,double tonal,double dynamics,do
         error_=QStringLiteral("Invalid AutoMatch settings.");emit changed();return false;
     }
     const std::array<bool,4> requested{tonal>0.0,dynamics>0.0,stereo>0.0,loudness>0.0};
+    if(canonical&&(total==0.0||std::none_of(requested.begin(),requested.end(),[](bool v){return v;}))){
+        error_=QStringLiteral("No positive AutoMatch amount; ordinary chain unchanged.");emit changed();return false;
+    }
     const auto block=core::FrameCount::create(4096);
     if(!block)return false;
     const a::m08_frozen::AmountConfig amount{total,values,++amount_revision_};
     auto operation=a::begin_native_qt_product_session_on_owner(product_.upstream.project,
         product_,fanout_,selector_,gold_,amount,requested,ceiling,*block.value(),
-        new_uuid(),new_uuid(),new_uuid(),true);
+        new_uuid(),new_uuid(),new_uuid(),!canonical);
     if(!operation) {
         error_=QString::fromStdString(operation.error()->message());emit changed();return false;
     }
