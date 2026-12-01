@@ -70,6 +70,14 @@ class QualityReportTests(unittest.TestCase):
             summary(report() + "\n" + "\n".join(evidence + evidence[-1:]))
         self.assertEqual(qualified["live_owner_bridge"]["pcm_sha256"], "a"*64)
         self.assertFalse(qualified["live_owner_bridge"]["authorizes_verified"])
+        combined = dict(manifest, profile="canonical-live-quality")
+        standalone = summary(report())
+        self.assertTrue(bind_provenance(qualified, combined, "baseline")["live_owner_bridge"])
+        self.assertIsNone(bind_provenance(standalone, combined, "experiment").get("live_owner_bridge"))
+        for payload, arm in ((standalone, "baseline"), (qualified, "experiment"),
+                             (standalone, "unknown")):
+            with self.subTest(arm=arm), self.assertRaises(ValueError):
+                bind_provenance(payload, combined, arm)
         with self.assertRaises(ValueError):
             bind_provenance(summary(report()), manifest)
         with self.assertRaises(ValueError):
