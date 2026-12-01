@@ -659,9 +659,16 @@ private slots:
         const auto& selected=*stream[*screened->winner].candidate;
         const auto coordinates=canonical_gain_fixture_inventory(*base,selected);QVERIFY(coordinates);
         canonical::IDIRPolicy policy;policy.max_attempts=2U;policy.max_passes=1U;
-        const auto refined=canonical::run_native_idir_experiment(*base,selected,*coordinates,owners,
+        const auto comparison=canonical::compare_native_idir_schedules(*base,selected,*coordinates,owners,
             *pair.value(),*fixed,spec,generation,amount,requested,0.0,true,policy);
-        QVERIFY(refined&&refined->ledger.reconciled());
+        QVERIFY(comparison&&comparison->same_attempt_count);
+        const auto* refined=&comparison->whole_block;
+        QVERIFY(refined->ledger.reconciled()&&comparison->coordinate_pair.ledger.reconciled());
+        QVERIFY(comparison->coordinate_pair.evidence.admissible_diagnostic());
+        QVERIFY(refined->incumbent.candidate_identity==comparison->coordinate_pair.incumbent.candidate_identity);
+        qInfo("Canonical real IDIR A/B whole=%zu pair=%zu whole_J=%.12g pair_J=%.12g",
+            refined->ledger.attempts.size(),comparison->coordinate_pair.ledger.attempts.size(),
+            refined->score.diagnostic_j,comparison->coordinate_pair.score.diagnostic_j);
         QVERIFY(refined->evidence.admissible_diagnostic());
         QVERIFY(!refined->ledger.attempts.empty()&&refined->ledger.attempts.size()<=2U);
         QVERIFY(!refined->authorizes_apply());
