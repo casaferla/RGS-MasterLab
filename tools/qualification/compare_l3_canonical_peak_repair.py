@@ -9,7 +9,7 @@ from l3_canonical_quality_report import bind_provenance, summary
 
 
 def compare(baseline, experiment, provenance):
-    if provenance.get("profile") != "canonical-peak-repair":
+    if provenance.get("profile") not in ("canonical-peak-repair", "canonical-live-repair"):
         raise ValueError("wrong peak repair experiment profile")
     a = bind_provenance(summary(baseline), provenance, "baseline")
     b = bind_provenance(summary(experiment), provenance, "experiment")
