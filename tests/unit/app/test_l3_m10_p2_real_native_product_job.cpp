@@ -322,6 +322,21 @@ private slots:
         QCOMPARE(result->ledger.accepted_count(),std::size_t{0});
         QVERIFY(result->incumbent.candidate_identity==center->candidate_identity);
     }
+    void canonicalIdirComparisonCancellationDiscardsPartialArm() {
+        const auto base=canonical_fixture();QVERIFY(base);
+        const auto center=canonical_gain_fixture_draft(*base,3.0);QVERIFY(center);
+        const auto inventory=canonical_gain_fixture_inventory(*base,*center);QVERIFY(inventory);
+        std::atomic<bool> cancellation{false};
+        canonical::IDIRPolicy policy;policy.max_attempts=2U;policy.max_passes=1U;
+        std::size_t calls=0;
+        const auto result=canonical::compare_idir_schedules(*base,*center,
+            canonical_scheduler_fixture_evidence(*center,1.0),canonical_loudness_cost(4.0),*inventory,policy,
+            [&](const canonical::CandidateDraft& trial) {
+                if(++calls==3U)cancellation.store(true,std::memory_order_release);
+                return std::optional{canonical_scheduler_fixture_evidence(trial,0.5)};
+            },false,&cancellation);
+        QVERIFY(!result);QCOMPARE(calls,std::size_t{3});
+    }
     void canonicalIdirPolicyRejectsUnboundedWork() {
         canonical::IDIRPolicy policy;
         QVERIFY(canonical::valid_idir_policy(policy));
