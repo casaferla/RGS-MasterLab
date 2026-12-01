@@ -1128,6 +1128,10 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                 QVERIFY(session.selector.processed_realization_snapshot()==actual&&session.selector.processed_realization_id()==actualId);
                 QVERIFY(session.selector.prepared_realization_snapshot()==prepared);
                 qInfo("Canonical actual numerical: 27 bindings, proximity, M16, protected and stereo PASS; provisional only");
+                // A later artistic amount edit is a preference, not a DSP mutation.
+                const QVariantList nextAmounts{61,73,0,89,97};
+                QVERIFY(session.project.setAutoMatchAmounts(nextAmounts));
+                QVERIFY(action.numerical_evidence());
                 const auto appliedRevision=session.masteringChainState->chain().revision();
                 auto priorRender=actual;
                 for(unsigned historyStep=0;historyStep<2U;++historyStep) {
@@ -1182,10 +1186,19 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                 auto archiveReader=platform::windows::WindowsResourceReader::open_read_only(*archiveRef.value());
                 QVERIFY(archiveReader);
                 const auto archive=project::ProjectRepository::open(std::move(*archiveReader.value()));
-                QVERIFY(archive&&m12::m12_exact_project_snapshot_equal(*archive.value(),*afterHistory.value()));
+                QVERIFY(archive);
+                auto expectedArchiveDocument=afterHistory.value()->document();
+                const auto archiveAmounts=a::with_project_amounts(expectedArchiveDocument.extensions,
+                    a::ProjectAmounts{61,73,0,89,97});
+                QVERIFY(archiveAmounts);
+                expectedArchiveDocument.extensions=*archiveAmounts.value();
+                const auto expectedArchive=project::ProjectSnapshot::create(std::move(expectedArchiveDocument),
+                    afterHistory.value()->optional_entries());
+                QVERIFY(expectedArchive&&m12::m12_exact_project_snapshot_equal(*archive.value(),*expectedArchive.value()));
                 session.project.openProject(QUrl::fromLocalFile(canonicalPath));
                 QVERIFY2(session.project.error_message().isEmpty(),qPrintable(session.project.error_message()));
                 QVERIFY(!session.project.degraded());
+                QCOMPARE(session.project.auto_match_amounts(),nextAmounts);
                 QVERIFY(!session.previewController->has_private_m12_product_preview_ticket());
                 QVERIFY(session.masteringChainState->execution_bindings()==candidate.bindings);
                 QVERIFY(session.masteringChainState->chain().revision()==appliedRevision+2U);
