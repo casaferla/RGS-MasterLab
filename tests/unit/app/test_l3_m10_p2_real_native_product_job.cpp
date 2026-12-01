@@ -1,4 +1,5 @@
 #include "internal/l3_canonical_gain_hypotheses.hpp"
+#include "internal/l3_canonical_gain_coupled_proposals.hpp"
 #include "internal/l3_canonical_disjoint_seed_merge.hpp"
 #include "internal/l3_canonical_complement_plan.hpp"
 #include "internal/l3_canonical_complement_round.hpp"
@@ -2287,6 +2288,38 @@ private slots:
         QVERIFY(!canonical::decode_coordinates(*base,*center,stale,u));
         stale=*inv;stale.bindings[0].initial_physical+=1.0;
         QVERIFY(!canonical::decode_coordinates(*base,*center,stale,u));
+    }
+    void canonicalGainCoupledProbesPreserveCenterAndOrdinaryIds() {
+        const auto base=canonical_fixture(false);QVERIFY(base);
+        const auto gain=dsp::GainParameters::create(3.0);
+        const auto transient=dsp::TransientShaperParameters::create(1.0,-0.5);QVERIFY(gain&&transient);
+        const std::array<canonical::SlotEdit,2> edits{{
+            {canonical::Slot::input_gain,base->bindings[0].instance_id,*gain.value(),false},
+            {canonical::Slot::transient,base->bindings[3].instance_id,*transient.value(),false}}};
+        const auto center=canonical::draft(*base,edits);QVERIFY(center);
+        using F=a::m09_frozen::NativeField;
+        const std::array<canonical::CoordinateRequest,2> reqs{{
+            {canonical::Slot::input_gain,edits[0].instance,F::gain_db,{},{},{}},
+            {canonical::Slot::transient,edits[1].instance,F::attack_amount_db,{},{},{}}}};
+        const auto inv=canonical::coordinate_inventory(*base,*center,reqs,48000);QVERIFY(inv);
+        const auto probes=canonical::gain_coupled_proposals(*base,*center,*inv,1U,0.125,{});
+        QVERIFY(probes);QCOMPARE(probes->size(),std::size_t{4});
+        for(const auto& d:*probes) {
+            const auto db=std::get<dsp::GainParameters>(d.bindings[0].parameters).gain_db();
+            QVERIFY(std::abs(db-3.0)<=0.7500000001&&db!=3.0);
+            const auto& t=std::get<dsp::TransientShaperParameters>(d.bindings[3].parameters);
+            QVERIFY(t.attack_amount_db()!=1.0);QCOMPARE(t.sustain_amount_db(),-0.5);
+            for(std::size_t i=0;i<d.bindings.size();++i) {
+                QVERIFY(d.chain.instances()[i]==center->chain.instances()[i]);
+                if(i!=0U&&i!=3U)QVERIFY(d.bindings[i]==center->bindings[i]);
+            }
+        }
+        const auto unique=canonical::gain_coupled_proposals(*base,*center,*inv,1U,0.125,{probes->front().candidate_identity});
+        QVERIFY(unique);QCOMPARE(unique->size(),std::size_t{3});
+        QVERIFY(!canonical::gain_coupled_proposals(*base,*center,*inv,0U,0.125,{}));
+        QVERIFY(!canonical::gain_coupled_proposals(*base,*center,*inv,1U,0.5,{}));
+        auto tampered=*inv;tampered.bindings[0].initial_u=0.1;
+        QVERIFY(!canonical::gain_coupled_proposals(*base,*center,tampered,1U,0.125,{}));
     }
     void canonicalCoordinatesDecodeJointCenter() {
         const auto base=canonical_fixture();QVERIFY(base);

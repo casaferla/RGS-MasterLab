@@ -1,0 +1,49 @@
+#pragma once
+#include "l3_canonical_pair_decode.hpp"
+
+namespace rgsml::app::l3_automatch::canonical {
+// A small same-center factorial probe: both signs of one ordinary
+// coordinate and both signs of the existing Input Gain. There is no
+// assumed gain compensation law for nonlinear processors. All surviving
+// exact drafts must be independently measured and compared together.
+[[nodiscard]] inline std::optional<std::vector<CandidateDraft>> gain_coupled_proposals(
+    const Baseline& baseline,const CandidateDraft& center,const CoordinateInventory& inventory,
+    std::size_t target_index,double step,const std::vector<m10_frozen::ExactCacheBytes>& seen) {
+    using F=m09_frozen::NativeField;
+    if(target_index>=inventory.bindings.size()||inventory.center_identity!=center.candidate_identity||
+       !std::isfinite(step)||step<=0.0||step>0.25||
+       inventory.bindings[target_index].request.slot==Slot::input_gain||
+       inventory.bindings[target_index].request.slot==Slot::p2)return {};
+    std::vector<double> values;
+    std::optional<std::size_t> gain_index;
+    for(std::size_t i=0;i<inventory.bindings.size();++i) {
+        const auto& c=inventory.bindings[i];
+        values.push_back(c.initial_u);
+        if(c.request.slot==Slot::input_gain&&c.request.field==F::gain_db) {
+            if(gain_index)return {};
+            gain_index=i;
+        }
+    }
+    const auto exact=decode_coordinates(baseline,center,inventory,values);
+    if(!exact||exact->candidate_identity!=center.candidate_identity)return {};
+    std::vector<CandidateDraft> out;
+    if(!gain_index)return out;
+    // At most 0.75 dB of input gain per joint probe, even in a coarse pass.
+    const auto& g=inventory.bindings[*gain_index];
+    const auto gain_delta=(std::min)(0.75,step*(g.transform.upper()-g.transform.lower()));
+    for(double target_sign:{-1.0,1.0})for(double gain_sign:{-1.0,1.0}) {
+        auto u=values;
+        u[target_index]+=target_sign*step;
+        const auto normalized=g.transform.to_normalized(g.initial_physical+gain_sign*gain_delta);
+        if(u[target_index]<0.0||u[target_index]>1.0||u[target_index]==values[target_index]||
+           !normalized||*normalized==values[*gain_index])continue;
+        u[*gain_index]=*normalized;
+        auto draft=decode_coordinates(baseline,center,inventory,u);
+        if(!draft||draft->candidate_identity==center.candidate_identity||
+           std::find(seen.begin(),seen.end(),draft->candidate_identity)!=seen.end()||
+           std::any_of(out.begin(),out.end(),[&](const auto& d){return d.candidate_identity==draft->candidate_identity;}))continue;
+        out.push_back(std::move(*draft));
+    }
+    return out;
+}
+} // namespace rgsml::app::l3_automatch::canonical
