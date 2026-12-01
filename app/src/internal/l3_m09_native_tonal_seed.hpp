@@ -39,7 +39,7 @@ native_tonal_fit_population(const m11_frozen::NativeFixedPopulation& fixed,
         const double delta=target.value->constraint_adjusted_z.value_or(target.value->desired_z)-*p.current_candidate_z;
         if(!std::isfinite(delta))return {};
         // Protected cells stay in the full fit with zero desired movement.
-        out.active.push_back({b.center_hz,g.protected_by_m11_mask?0.0:delta,p.paired_native_support,g.protected_by_m11_mask});
+        out.active.push_back({b.center_hz,g.protected_by_m11_mask?0.0:delta,p.paired_native_support,g.protected_by_m11_mask,*p.current_candidate_z});
         weight+=p.paired_native_support;
         if(!g.protected_by_m11_mask)out.eligible_grid[i]=delta;
     }
