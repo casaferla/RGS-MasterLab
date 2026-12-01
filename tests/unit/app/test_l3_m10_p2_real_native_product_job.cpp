@@ -1434,6 +1434,9 @@ private slots:
         stream[1].candidate.reset();
         stream[1].disposition=static_cast<canonical::SeedDisposition>(255U);
         QVERIFY(!canonical::plan_seed_screen(stream,fixed,1U));
+        stream[1].disposition=canonical::SeedDisposition::budget_excluded;
+        const auto exhausted=canonical::plan_seed_screen(stream,fixed,1U);
+        QVERIFY(exhausted&&exhausted->budget_exhausted&&exhausted->indices.size()==1U);
     }
     void canonicalParallelSeedsReduceInStreamOrder() {
         using namespace std::chrono_literals;
