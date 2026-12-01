@@ -6,10 +6,12 @@ namespace rgsml::app::l3_automatch::canonical {
 // and evaluated directly. It does NOT inherit either domain's score.
 [[nodiscard]] inline std::optional<SeedRequest> first_joint_domain_request(
     const Baseline& baseline,const m09_frozen::NativeFamilySeedBank& bank,
-    const DomainSeedRequests& requests,const SeedPermissions& permissions) {
+    const DomainSeedRequests& requests,const SeedPermissions& permissions,
+    const std::array<bool,4>& selected_domains={true,true,true,true}) {
     SeedRequest result;
     std::size_t domains=0U;
     for(std::size_t domain=0;domain<requests.size();++domain) {
+        if(!selected_domains[domain])continue;
         for(const auto& req:requests[domain]) {
             if(!canonical_seed_family(baseline,bank,req.family,permissions,req.gain_destination,
                 req.allow_combined_stereo_hypothesis))continue;
