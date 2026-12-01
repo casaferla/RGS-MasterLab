@@ -2,6 +2,7 @@
 #include "internal/l3_canonical_clean_session_checkpoint.hpp"
 #include "internal/l3_canonical_clean_apply_request.hpp"
 #include "internal/l3_canonical_clean_history_cursor.hpp"
+#include "internal/l3_canonical_actual_product_readback.hpp"
 #include "internal/l3_m12_ref_linked_project_open_gate.hpp"
 #include "internal/l3_m12_product_preview_worker_ticket.hpp"
 #include "internal/l3_m12_exact_postcommit_readback.hpp"
@@ -3049,6 +3050,32 @@ ProjectSessionViewModel::private_m12_audition_publication() const
     if(previewController_->preview_status()==QStringLiteral("READY")&&
        previewController_->published_preview_matches_current_bindings())return P::ready;
     return P::failed;
+}
+
+bool ProjectSessionViewModel::private_canonical_actual_readback_current(
+    const l3_automatch::canonical::ActualProductReadback& readback)
+{
+    if(QThread::currentThread()!=thread()||m18ProjectOperationActive_||
+       isCommittingProjectOpen_||degraded_||!opened_||!sessionChainMaterialized_||
+       !projectId_||!sourceId_||!referenceId_||!goldId_||
+       !region_||(region_->region()&&!regionId_)||
+       (referenceRegion_&&referenceRegion_->region()&&!referenceRegionId_)||
+       !masteringChainState_||!previewController_||
+       !canonicalHistory_||!canonicalHistory_->applied()||
+       canonicalHistoryEpoch_!=m12ProductOwnershipEpoch_||
+       !m18CanonicalEpochProbe_||!m18CanonicalEpochProbe_(readback.publication_epoch())||
+       previewController_->private_m12_product_preview_ticket()||
+       previewController_->private_manual_transfer_preview_ticket()||
+       !previewController_->snapshot_provider()||
+       previewController_->snapshot_provider()()!=canonicalHistoryPrepared_||
+       !private_m21_processed_scope_current(readback.actual()))return false;
+    const auto stem=QString::fromStdString(readback.transaction().project().proposed().document().displayName);
+    const auto snapshot=current_snapshot(stem);
+    return snapshot&&readback.transaction().staged_after_matches(*snapshot.value(),*masteringChainState_,
+        canonicalHistory_->linked_graph(),{})&&
+        canonicalHistory_->matches(*snapshot.value(),*masteringChainState_,canonicalHistory_->linked_graph(),{})&&
+        m18CanonicalEpochProbe_(readback.publication_epoch())&&
+        private_m21_processed_scope_current(readback.actual());
 }
 
 bool ProjectSessionViewModel::private_m21_processed_scope_current(
