@@ -27,11 +27,12 @@ inline void target(const char* role,const m10_frozen::TargetCost& value) {
             value.effective_coverage[d].value_or(std::numeric_limits<double>::quiet_NaN()));
 }
 inline void observation(const char* phase,std::size_t index,const AttemptObservation& a) {
-    qInfo("Canonical music observation phase=%s index=%zu raw=%.12g peak=%.17g peak_pass=%d protected_pass=%d stereo_required=%d stereo_pass=%d peak_reason=%d ceiling_db_tp=%.17g",
+    qInfo("Canonical music observation phase=%s index=%zu raw=%.12g peak=%.17g peak_pass=%d protected_pass=%d stereo_required=%d stereo_pass=%d peak_reason=%d ceiling_db_tp=%.17g measured_l01_db=%.17g",
         phase,index,a.raw_target.value_or(std::numeric_limits<double>::quiet_NaN()),
         a.full_m16_peak.value_or(std::numeric_limits<double>::quiet_NaN()),a.peak_pass?1:0,
         a.protected_pass?1:0,a.stereo_required?1:0,a.stereo_pass?1:0,static_cast<int>(a.peak_reason),
-        a.independent_ceiling.value_or(std::numeric_limits<double>::quiet_NaN()));
+        a.independent_ceiling.value_or(std::numeric_limits<double>::quiet_NaN()),
+        a.measured_l01_db.value_or(std::numeric_limits<double>::quiet_NaN()));
     for(std::size_t d=0;d<a.domain_target.size();++d)
         qInfo("Canonical music trial domain phase=%s index=%zu domain=%zu loss=%.12g raw_pct=%.12g",
             phase,index,d,a.domain_target[d].value_or(std::numeric_limits<double>::quiet_NaN()),
@@ -121,8 +122,22 @@ inline void scheduled(const NativeScheduledSearch& result) {
             if(trial.observation)observation("repair",i,*trial.observation);
         }
     }
+    if(run.search.tonal_gain) {
+        const auto& round=*run.search.tonal_gain;
+        for(std::size_t i=0;i<round.attempts.size();++i) {
+            const auto& item=round.attempts[i];const auto& p=item.proposal;const auto& t=item.trial;
+            const auto& gain=std::get<dsp::GainParameters>(p.draft.bindings[0].parameters);
+            qInfo("Canonical music tonal gain trial index=%zu parent=%zu parent_l01_db=%.17g target_l01_db=%.17g parent_peak=%.17g gain_db=%.17g measured=%d admissible=%d balanced=%.17g chosen=%d elapsed_us=%lld",
+                i,p.parent_index,p.parent_l01_db,p.target_l01_db,p.parent_peak,gain.gain_db(),
+                t.measured?1:0,t.admissible?1:0,t.balanced_target.value_or(std::numeric_limits<double>::quiet_NaN()),
+                round.winner&&*round.winner==i?1:0,static_cast<long long>(t.elapsed_us));
+            qInfo("Canonical music tonal gain graph index=%zu sha256=%s",i,graph_digest(p.draft.candidate_identity).c_str());
+            if(t.observation)observation("tonal_gain",i,*t.observation);
+        }
+    }
     if(run.search.refinement_evidence) {
-        const char* role=run.search.peak_repairs&&run.search.peak_repairs->winner?"repair":"complement";
+        const char* role=run.search.tonal_gain&&run.search.tonal_gain->winner?"tonal_gain":
+            run.search.peak_repairs&&run.search.peak_repairs->winner?"repair":"complement";
         qInfo("Canonical music winner graph role=%s sha256=%s",role,
             graph_digest(run.search.refinement_evidence->candidate_identity).c_str());
         target(role,run.search.refinement_evidence->target);
@@ -132,7 +147,8 @@ inline void scheduled(const NativeScheduledSearch& result) {
     const char* start_role="seed";
     if(run.search.refinement_seed) {
         start=&*run.search.refinement_seed;
-        start_role=run.search.peak_repairs&&run.search.peak_repairs->winner?"repair":"complement";
+        start_role=run.search.tonal_gain&&run.search.tonal_gain->winner?"tonal_gain":
+            run.search.peak_repairs&&run.search.peak_repairs->winner?"repair":"complement";
     } else if(run.search.screen.winner&&*run.search.screen.winner<result.stream.size()&&
               result.stream[*run.search.screen.winner].candidate) {
         start=&*result.stream[*run.search.screen.winner].candidate;
@@ -201,10 +217,11 @@ inline void scheduled(const NativeScheduledSearch& result) {
     qInfo("Canonical music performance first_seed_admissible_us=%lld fresh_us=%lld",
         static_cast<long long>(run.search.screen.first_admissible_us.value_or(-1)),
         static_cast<long long>(run.fresh_elapsed_us));
-    qInfo("Canonical music result ready=%d seed_trials=%zu complement_trials=%zu repair_trials=%zu idir_trials=%zu qualification_attempts=%zu fresh_attempts=%zu total_attempts=%zu no_improvement=%d refinement_unavailable=%d cancelled=%d",
+    qInfo("Canonical music result ready=%d seed_trials=%zu complement_trials=%zu repair_trials=%zu tonal_gain_trials=%zu idir_trials=%zu qualification_attempts=%zu fresh_attempts=%zu total_attempts=%zu no_improvement=%d refinement_unavailable=%d cancelled=%d",
         run.diagnostic_candidate_ready()?1:0,run.search.screen.trials.size(),
         run.search.complements?run.search.complements->attempts.size():std::size_t{0},
         run.search.peak_repairs?run.search.peak_repairs->attempts.size():std::size_t{0},
+        run.search.tonal_gain?run.search.tonal_gain->attempts.size():std::size_t{0},
         run.search.refinement?run.search.refinement->ledger.attempts.size():std::size_t{0},
         run.search.qualification_attempts,run.fresh_attempts,run.total_attempts(),
         run.search.no_improvement?1:0,run.search.refinement_unavailable?1:0,run.search.cancelled?1:0);
