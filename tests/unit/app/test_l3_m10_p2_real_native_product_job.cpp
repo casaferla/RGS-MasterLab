@@ -302,6 +302,8 @@ private slots:
         const auto reversed=canonical::compare_idir_schedules(*base,*center,*eval(*center),
             canonical_loudness_cost(20.25),*inventory,policy,eval,true);
         QVERIFY(first&&reversed&&first->same_attempt_count);
+        QVERIFY(first->whole_block_elapsed_us>=0&&first->coordinate_pair_elapsed_us>=0);
+        QVERIFY(reversed->whole_block_elapsed_us>=0&&reversed->coordinate_pair_elapsed_us>=0);
         QVERIFY(first->whole_block.ledger.attempts.front().center_identity==center->candidate_identity);
         QVERIFY(first->coordinate_pair.ledger.attempts.front().center_identity==center->candidate_identity);
         QVERIFY(first->whole_block.incumbent.candidate_identity==reversed->whole_block.incumbent.candidate_identity);
@@ -759,9 +761,11 @@ private slots:
         QVERIFY(refined->ledger.reconciled()&&comparison->coordinate_pair.ledger.reconciled());
         QVERIFY(comparison->coordinate_pair.evidence.admissible_diagnostic());
         QVERIFY(refined->incumbent.candidate_identity==comparison->coordinate_pair.incumbent.candidate_identity);
-        qInfo("Canonical real IDIR A/B whole=%zu pair=%zu whole_J=%.12g pair_J=%.12g",
+        qInfo("Canonical real IDIR A/B whole=%zu pair=%zu whole_J=%.12g pair_J=%.12g whole_us=%lld pair_us=%lld",
             refined->ledger.attempts.size(),comparison->coordinate_pair.ledger.attempts.size(),
-            refined->score.diagnostic_j,comparison->coordinate_pair.score.diagnostic_j);
+            refined->score.diagnostic_j,comparison->coordinate_pair.score.diagnostic_j,
+            static_cast<long long>(comparison->whole_block_elapsed_us),
+            static_cast<long long>(comparison->coordinate_pair_elapsed_us));
         QVERIFY(refined->evidence.admissible_diagnostic());
         QVERIFY(!refined->ledger.attempts.empty()&&refined->ledger.attempts.size()<=2U);
         QVERIFY(!refined->authorizes_apply());
