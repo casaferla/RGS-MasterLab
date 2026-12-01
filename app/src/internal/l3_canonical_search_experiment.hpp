@@ -5,6 +5,7 @@
 #include "l3_canonical_parallel_seed_screen.hpp"
 #include "l3_canonical_idir_experiment.hpp"
 #include "l3_canonical_complement_round.hpp"
+#include "l3_canonical_peak_repair_round.hpp"
 
 namespace rgsml::app::l3_automatch::canonical {
 struct SearchExperiment final {
@@ -16,6 +17,7 @@ struct SearchExperiment final {
     bool parallel_seeds_requested{};
     std::size_t companion_seed_completions{},serial_seed_fallbacks{};
     std::optional<ComplementRound> complements;
+    std::optional<PeakRepairRound> peak_repairs;
     std::optional<CandidateDraft> refinement_seed;
     std::optional<NativeDraftQualification> refinement_evidence;
     [[nodiscard]] constexpr bool authorizes_apply()const noexcept{return false;}
@@ -29,9 +31,10 @@ template<class Evaluate,class Coordinates>
     const m10_frozen::TargetCost& fixed,const SearchBudget& budget,
     const SeedPermissions& permissions,Evaluate&& evaluate,Coordinates&& coordinates,
     const std::atomic<bool>* cancellation=nullptr,SeedParallelContext* parallel=nullptr,
-    const std::array<bool,4>& requested={}) {
+    const std::array<bool,4>& requested={},std::optional<double> independent_ceiling={}) {
     if(!valid_search_budget(budget)||!fixed.valid_measured()||
-       (parallel&&parallel->controls.cancellation!=cancellation))return {};
+       (parallel&&parallel->controls.cancellation!=cancellation)||
+       (budget.peak_repair_attempts&&(!independent_ceiling||!std::isfinite(*independent_ceiling)||*independent_ceiling>0.0)))return {};
     SearchExperiment out;
     const auto stopped=[&](){return cancellation&&cancellation->load(std::memory_order_acquire);};
     for(const auto& entry:stream)
@@ -60,10 +63,30 @@ template<class Evaluate,class Coordinates>
         out.screen=std::move(*screen);
     }
     if(stopped()||out.screen.cancelled){out.cancelled=true;out.screen.winner.reset();out.screen.evidence.reset();return out;}
-    if(!out.screen.winner||!out.screen.evidence)return out;
-    if(*out.screen.winner>=stream.size()||!stream[*out.screen.winner].candidate)return {};
-    const auto* seed=&*stream[*out.screen.winner].candidate;
-    const auto* evidence=&*out.screen.evidence;
+    if(out.screen.winner.has_value()!=out.screen.evidence.has_value())return {};
+    const CandidateDraft* seed=nullptr;
+    const NativeDraftQualification* evidence=nullptr;
+    if(out.screen.winner){
+        if(*out.screen.winner>=stream.size()||!stream[*out.screen.winner].candidate)return {};
+        seed=&*stream[*out.screen.winner].candidate;
+        evidence=&*out.screen.evidence;
+    }
+    if(budget.peak_repair_attempts){
+        out.peak_repairs=evaluate_peak_repairs(baseline,stream,out.screen,fixed,permissions,
+            *independent_ceiling,requested[3],budget.peak_repair_attempts,measure,cancellation);
+        if(!out.peak_repairs)return {};
+        if(stopped()||out.peak_repairs->cancelled){
+            out.cancelled=true;out.screen.winner.reset();out.screen.evidence.reset();return out;
+        }
+        if(out.peak_repairs->winner){
+            const auto index=*out.peak_repairs->winner;
+            if(index>=out.peak_repairs->attempts.size()||!out.peak_repairs->evidence)return {};
+            out.refinement_seed=out.peak_repairs->attempts[index].proposal.draft;
+            out.refinement_evidence=*out.peak_repairs->evidence;
+            seed=&*out.refinement_seed;evidence=&*out.refinement_evidence;
+        }
+    }
+    if(!seed||!evidence)return out;
     if(budget.complement_attempts) {
         out.complements=evaluate_seed_complements(baseline,stream,out.screen,fixed,permissions,
             requested,budget.complement_attempts,measure,cancellation);
@@ -80,8 +103,9 @@ template<class Evaluate,class Coordinates>
         }
     }
     const auto complement_count=out.complements?out.complements->attempts.size():0U;
+    const auto repair_count=out.peak_repairs?out.peak_repairs->attempts.size():0U;
     const auto anchor=std::invoke(coordinates,*seed);
-    const auto policy=remaining_refinement_budget(budget,out.screen.trials.size(),complement_count);
+    const auto policy=remaining_refinement_budget(budget,out.screen.trials.size(),complement_count,repair_count);
     if(!policy)return {};
     if(!anchor){out.refinement_unavailable=true;return out;}
     if(anchor->center_identity!=seed->candidate_identity)return {};
@@ -102,6 +126,8 @@ template<class Evaluate,class Coordinates>
     }
     if(out.complements)for(const auto& item:out.complements->attempts)
         previously_attempted.push_back(item.proposal.draft.candidate_identity);
+    if(out.peak_repairs)for(const auto& item:out.peak_repairs->attempts)
+        previously_attempted.push_back(item.proposal.draft.candidate_identity);
     auto refined=run_idir_experiment(baseline,*seed,*evidence,fixed,*approved,*policy,measure,
         cancellation,previously_attempted);
     if(!refined||!refined->ledger.reconciled())return {};
@@ -115,7 +141,7 @@ template<class Evaluate,class Coordinates>
     // Keep the rejection ledger even if the resulting candidate does
     // not improve on Fixed. The native wrapper must not replay it.
     out.refinement=std::move(*refined);out.original_anchor=*approved;
-    if(out.qualification_attempts!=out.screen.trials.size()+complement_count+out.refinement->ledger.attempts.size())return {};
+    if(out.qualification_attempts!=out.screen.trials.size()+complement_count+repair_count+out.refinement->ledger.attempts.size())return {};
     return out;
 }
 } // namespace rgsml::app::l3_automatch::canonical
