@@ -15,7 +15,10 @@ public:
         const m08_frozen::AmountConfig& amount,const std::array<bool,4>& requested,double independent_ceiling,
         const dsp::ProcessingChain& linked,std::span<const dsp::ModuleExecutionBinding> linked_bindings,
         const SeedPermissions& permissions,bool explicitly_allow_retirement) {
-        if(!delta_permitted(baseline,candidate,permissions)||!fresh.conformance().native_numerical_evidence_passed())return {};
+        if(!delta_permitted(baseline,candidate,permissions)||!fresh.conformance().native_numerical_evidence_passed()||
+           fresh.evidence().fresh_pcm_sha256.size()!=64U||
+           !std::all_of(fresh.evidence().fresh_pcm_sha256.begin(),fresh.evidence().fresh_pcm_sha256.end(),
+               [](char ch){return (ch>='0'&&ch<='9')||(ch>='a'&&ch<='f');}))return {};
         const auto job=NativeDraftJob::create(baseline,candidate,owners);
         const auto context=qualification_context(owners,fixed,generation,amount,requested,independent_ceiling);
         if(!job||!context||!accepted.context||!accepted.context->matches(*context)||
@@ -36,7 +39,7 @@ public:
                 if(ordinary.instance_id()==prior_linked.instance_id())return {};
         const auto reconstructed=reconstruct_delta(baseline,*delta);
         if(!reconstructed||reconstructed->candidate_identity!=candidate.candidate_identity)return {};
-        return ApplyPreview{baseline,candidate,std::move(*delta),std::move(*retirement),*context};
+        return ApplyPreview{baseline,candidate,std::move(*delta),std::move(*retirement),*context,fresh.evidence().fresh_pcm_sha256};
     }
     [[nodiscard]] bool still_current(const m10_frozen::P2NativeProductWorkerScope& owners,
         const m11_frozen::NativeFixedPopulation& fixed,const std::string& generation,
@@ -72,13 +75,15 @@ public:
     [[nodiscard]] const Baseline& rollback_ordinary()const noexcept{return baseline_;}
     [[nodiscard]] const LegacyRetirement& legacy()const noexcept{return retirement_;}
     [[nodiscard]] const std::vector<SlotDelta>& changes()const noexcept{return delta_;}
+    [[nodiscard]] const std::string& fresh_pcm_sha256()const noexcept{return fresh_pcm_sha256_;}
     [[nodiscard]] constexpr bool authorizes_apply()const noexcept{return false;}
 private:
     ApplyPreview(Baseline baseline,CandidateDraft candidate,std::vector<SlotDelta> delta,
-        LegacyRetirement retirement,QualificationContext context):
+        LegacyRetirement retirement,QualificationContext context,std::string fresh_pcm_sha256):
         baseline_(std::move(baseline)),candidate_(std::move(candidate)),delta_(std::move(delta)),
-        retirement_(std::move(retirement)),context_(std::move(context)){}
+        retirement_(std::move(retirement)),context_(std::move(context)),fresh_pcm_sha256_(std::move(fresh_pcm_sha256)){}
     Baseline baseline_;CandidateDraft candidate_;std::vector<SlotDelta> delta_;
     LegacyRetirement retirement_;QualificationContext context_;
+    std::string fresh_pcm_sha256_;
 };
 } // namespace rgsml::app::l3_automatch::canonical
