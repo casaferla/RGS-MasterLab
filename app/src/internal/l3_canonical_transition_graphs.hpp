@@ -14,6 +14,10 @@ public:
            !exact_draft_current(base,next,base.chain,base.bindings)||
            !legacy.matches(legacy.previous,legacy.previous_bindings)||
            !legacy.proposed.instances().empty())return {};
+        // Stable ordinary identities cannot also be retired legacy IDs.
+        for(const auto& ordinary:base.chain.instances())
+            for(const auto& linked:legacy.previous.instances())
+                if(ordinary.instance_id()==linked.instance_id())return {};
         const auto empty=m10_frozen::exact_native_graph_content(legacy.proposed,{},*base.registry);
         if(!empty||*empty!=legacy.proposed_identity)return {};
         return TransitionGraphs{preview};
