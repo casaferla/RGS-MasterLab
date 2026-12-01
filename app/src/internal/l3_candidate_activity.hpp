@@ -33,28 +33,37 @@ class CandidateActivity final {
 public:
     [[nodiscard]] std::uint32_t mask() const noexcept {
         std::uint32_t out=0U;
-        for(std::size_t i=0;i<counts_.size();++i)
-            if(counts_[i].load(std::memory_order_relaxed))out|=std::uint32_t{1}<<i;
+        const auto snapshot=counts_.load(std::memory_order_relaxed);
+        for(std::size_t i=0;i<bit_count;++i)
+            if((snapshot>>(i*counter_width))&counter_mask)out|=std::uint32_t{1}<<i;
         return out;
     }
     class Scope final {
     public:
         Scope(std::shared_ptr<CandidateActivity> owner,std::uint32_t bits) noexcept
-            :owner_(std::move(owner)),bits_(bits) {
-            if(owner_)for(std::size_t i=0;i<owner_->counts_.size();++i)
-                if(bits_&(std::uint32_t{1}<<i))owner_->counts_[i].fetch_add(1U,std::memory_order_relaxed);
+            :owner_(std::move(owner)) {
+            for(std::size_t i=0;i<bit_count;++i)
+                if(bits&(std::uint32_t{1}<<i))increment_|=std::uint64_t{1}<<(i*counter_width);
+            if(owner_&&increment_)owner_->counts_.fetch_add(increment_,std::memory_order_relaxed);
         }
         ~Scope() {
-            if(owner_)for(std::size_t i=0;i<owner_->counts_.size();++i)
-                if(bits_&(std::uint32_t{1}<<i))owner_->counts_[i].fetch_sub(1U,std::memory_order_relaxed);
+            if(owner_&&increment_)owner_->counts_.fetch_sub(increment_,std::memory_order_relaxed);
         }
         Scope(const Scope&)=delete;
         Scope& operator=(const Scope&)=delete;
     private:
         std::shared_ptr<CandidateActivity> owner_;
-        std::uint32_t bits_{};
+        std::uint64_t increment_{};
     };
 private:
-    std::array<std::atomic<unsigned>,candidate_activity_types.size()+4U> counts_{};
+    // At most two candidate lanes plus one global observation scope.
+    // Five bits per role allow 31 overlapping scopes; the whole union
+    // is published and sampled in one atomic operation, avoiding a
+    // domain/DSP mismatch during scope entry or exit.
+    static constexpr std::size_t bit_count=candidate_activity_types.size()+4U;
+    static constexpr std::size_t counter_width=5U;
+    static constexpr std::uint64_t counter_mask=(std::uint64_t{1}<<counter_width)-1U;
+    static_assert(bit_count*counter_width<=64U);
+    std::atomic<std::uint64_t> counts_{};
 };
 } // namespace rgsml::app::l3_automatch

@@ -476,6 +476,36 @@ private slots:
         }),std::ptrdiff_t{5});
         QVERIFY(!canonical::diverse_joint_seed_schedule(*base,bank,*requests,allow,{0U,0U,2U,3U}));
     }
+    void candidateActivityDistinguishesSideFromTonalIntent() {
+        const auto eq=a::candidate_activity_bit("rgsml.dsp.parametric-eq");
+        const auto tonal=a::candidate_domain_bit(0U),dynamics=a::candidate_domain_bit(1U),
+            stereo=a::candidate_domain_bit(2U),loudness=a::candidate_domain_bit(3U);
+        const auto t=dsp::EqBandParameters::create(uuid("be000000-0000-4000-8000-000000000761"),
+            true,dsp::EqFilterType::BELL,dsp::EqRouting::STEREO,dsp::BellPayload{1000,1.0,0.707});
+        const auto side=dsp::EqBandParameters::create(uuid("be000000-0000-4000-8000-000000000762"),
+            true,dsp::EqFilterType::BELL,dsp::EqRouting::SIDE,dsp::BellPayload{2000,1.0,0.707});
+        QVERIFY(t&&side);
+        const auto tOnly=dsp::ParametricEqParameters::create({*t.value()});
+        const auto sOnly=dsp::ParametricEqParameters::create({*side.value()});
+        const auto both=dsp::ParametricEqParameters::create({*t.value(),*side.value()});
+        QVERIFY(tOnly&&sOnly&&both);
+        QCOMPARE(a::candidate_activity_for_payload("rgsml.dsp.parametric-eq",*sOnly.value()),eq|stereo);
+        QCOMPARE(a::candidate_activity_for_payload("rgsml.dsp.parametric-eq",*both.value()),eq|stereo|tonal);
+        QCOMPARE(a::candidate_activity_for_edit("rgsml.dsp.parametric-eq",*tOnly.value(),true,*both.value(),true),eq|stereo);
+        QCOMPARE(a::candidate_activity_for_edit("rgsml.dsp.parametric-eq",*tOnly.value(),false,*both.value(),true),eq|stereo|tonal);
+        QCOMPARE(a::candidate_requested_domains({true,false,true,false}),tonal|stereo);
+        QCOMPARE(a::candidate_domain_bit(4U),0U);
+        auto state=std::make_shared<a::CandidateActivity>();
+        {
+            const a::CandidateActivity::Scope one{state,eq|stereo};
+            {
+                const a::CandidateActivity::Scope two{state,eq|tonal|dynamics|loudness};
+                QCOMPARE(state->mask(),eq|tonal|dynamics|stereo|loudness);
+            }
+            QCOMPARE(state->mask(),eq|stereo);
+        }
+        QCOMPARE(state->mask(),0U);
+    }
     void candidateActivityTracksOverlappingScopesAndClears() {
         auto state=std::make_shared<a::CandidateActivity>();
         const auto eq=a::candidate_activity_bit("rgsml.dsp.parametric-eq");
