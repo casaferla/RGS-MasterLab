@@ -35,6 +35,7 @@ def report(ready=True):
             else:
                 rows.append(f"Canonical music IDIR trial index={i} slot=0 measured=1 admissible=1 accepted={int(i == 0)} elapsed_us=200")
             rows.append(f"Canonical music observation phase={phase} index={i} raw=1 peak=0.9 peak_pass=1 protected_pass={int(phase != 'seed' or i != 0)} stereo_required=1 stereo_pass=1")
+            rows.extend(f"Canonical music trial domain phase={phase} index={i} domain={d} loss=1 raw_pct=2" for d in range(4))
     rows.append("Canonical music seed index=8 disposition=3 tonal=2 spectral=0 comp=0 transient=0 side=0 stereo=0 loudness=0 gain_destination=0 gain_fraction=1")
     if ready:
         rows.extend([
@@ -113,6 +114,23 @@ class QualityReportTests(unittest.TestCase):
         result = summary(report())
         self.assertEqual(result["trials"]["seed"]["protected_fail"], 1)
         self.assertEqual(result["trials"]["idir"]["accepted"], 1)
+
+    def test_per_trial_domains_keep_unavailable_and_negative_values(self):
+        text = report().replace("phase=seed index=0 domain=0 loss=1 raw_pct=2",
+                                "phase=seed index=0 domain=0 loss=nan raw_pct=nan").replace(
+                                    "phase=seed index=0 domain=1 loss=1 raw_pct=2",
+                                    "phase=seed index=0 domain=1 loss=1 raw_pct=-4")
+        value = summary(text)
+        self.assertIsNone(value["seed_families"][0]["domains"]["Tonal"]["raw_pct"])
+        self.assertEqual(value["seed_families"][0]["domains"]["Dynamics"]["raw_pct"], -4)
+        self.assertEqual(len(value["trial_domain_evidence"]), 14)
+        for malformed in (
+            text.replace("phase=seed index=0 domain=1", "phase=seed index=0 domain=0"),
+            text.replace("phase=seed index=0 domain=1", "phase=seed index=90 domain=1"),
+            text.replace("phase=seed index=0 domain=1 loss=1", "phase=seed index=0 domain=1 loss=-1"),
+        ):
+            with self.assertRaises(ValueError):
+                summary(malformed)
 
     def test_role_coverage_distinguishes_excluded_and_joint_hypotheses(self):
         text = report().replace("seed index=1 disposition=0 tonal=1 spectral=0 comp=0",

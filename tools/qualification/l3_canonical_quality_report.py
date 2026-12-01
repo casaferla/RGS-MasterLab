@@ -133,12 +133,41 @@ def trial_accounting(report, attempts):
     return result
 
 
+def trial_domain_evidence(report):
+    """Preserve measured per-trial domain outcomes without imputing zeros."""
+    phases = ("seed", "idir", "selected", "fresh")
+    observations = {}
+    for row in entries(report, "observation"):
+        key = (row["phase"], count(row, "index"))
+        if key[0] not in phases or key in observations:
+            raise ValueError("invalid or duplicate trial observation")
+        observations[key] = {}
+    for row in entries(report, "trial domain"):
+        key = (row["phase"], count(row, "index"))
+        domain = count(row, "domain")
+        if key not in observations or domain not in range(4):
+            raise ValueError("orphan or invalid trial domain")
+        values = observations[key]
+        name = DOMAIN_NAMES[domain]
+        if name in values:
+            raise ValueError("duplicate trial domain")
+        loss = optional_number(row, "loss")
+        raw = optional_number(row, "raw_pct")
+        if loss is not None and loss < 0:
+            raise ValueError("negative domain target loss")
+        values[name] = dict(loss=loss, raw_pct=raw)
+    if any(set(values) != set(DOMAIN_NAMES) for values in observations.values()):
+        raise ValueError("incomplete trial domain population")
+    return observations
+
+
 def seed_family_evidence(report):
     """Reconcile the ordered seed stream with physically attempted graphs."""
     rows = [row for row in entries(report, "seed") if "disposition" in row]
     trials = {count(row, "index"): row for row in entries(report, "seed trial")}
     observations = {count(row, "index"): row for row in entries(report, "observation")
                     if row["phase"] == "seed"}
+    domains_by_trial = trial_domain_evidence(report)
     result = []
     ready = set()
     for i, row in enumerate(rows):
@@ -170,7 +199,8 @@ def seed_family_evidence(report):
                             peak_linear=optional_number(obs, "peak"),
                             peak_pass=flag(obs, "peak_pass"),
                             protected_pass=flag(obs, "protected_pass"),
-                            stereo_pass=flag(obs, "stereo_pass"))
+                            stereo_pass=flag(obs, "stereo_pass"),
+                            domains=domains_by_trial[("seed", i)])
         result.append(item)
     if ready != set(trials):
         raise ValueError("seed disposition and actual trial ledger differ")
@@ -311,6 +341,8 @@ def summary(report):
     out["trials"] = trial_accounting(report, attempts)
     out["seed_families"] = seed_family_evidence(report)
     out["seed_role_coverage"] = seed_role_coverage(out["seed_families"])
+    out["trial_domain_evidence"] = [dict(phase=phase, index=index, domains=values)
+                                    for (phase, index), values in trial_domain_evidence(report).items()]
     performance = one(entries(report, "performance"), "performance")
     first = int(performance["first_seed_admissible_us"])
     fresh_us = count(performance, "fresh_us")
