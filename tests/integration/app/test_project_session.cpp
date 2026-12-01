@@ -1044,14 +1044,14 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                     vm.review_text().isEmpty()&&vm.review_metrics_text().isEmpty()&&
                     vm.achieved_match().isEmpty()&&!vm.can_copy_verification_diagnostics()&&
                     vm.status_text()==QStringLiteral("PROJECT CHANGED / RESETTING")&&
-                    vm.error_text().isEmpty()&&vm.elapsed_time_text().isEmpty();
+                    vm.error_text().isEmpty()&&vm.elapsed_time_text().isEmpty()&&vm.transfer_text().isEmpty();
             },Qt::DirectConnection);
         session.project.openProject(QUrl::fromLocalFile(editedPath));
         QObject::disconnect(openObserver);
         QVERIFY2(session.project.error_message().isEmpty(),qPrintable(session.project.error_message()));
         QVERIFY(restoredBoundary&&retiredAtBoundary);
         QTRY_COMPARE_WITH_TIMEOUT(vm.status_text(),QStringLiteral("READY"),10000);
-        QVERIFY(vm.elapsed_time_text().isEmpty()&&vm.error_text().isEmpty());
+        QVERIFY(vm.elapsed_time_text().isEmpty()&&vm.error_text().isEmpty()&&vm.transfer_text().isEmpty());
         QVERIFY(!vm.can_undo()&&!vm.can_redo()&&vm.achieved_match().isEmpty());
         QVERIFY(ids()==initialIds);
         QCOMPARE(session.gainViewModel->gain_db(),editedGain);
