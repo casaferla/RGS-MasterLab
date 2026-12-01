@@ -37,6 +37,7 @@
 #include "internal/l3_canonical_native_search_experiment.hpp"
 #include "internal/l3_canonical_seed_coordinate_requests.hpp"
 #include "internal/l3_canonical_joint_requests.hpp"
+#include "internal/l3_canonical_native_scheduled_search.hpp"
 #include "internal/l3_native_component_frequency.hpp"
 #include "internal/l3_canonical_native_seed_screen.hpp"
 #include "internal/l3_canonical_gain_fold.hpp"
@@ -327,6 +328,21 @@ private slots:
         const auto onlyLoudness=canonical::domain_seed_requests(*base,bank,{false,false,false,true});
         QVERIFY(onlyLoudness&&(*onlyLoudness)[0].empty()&&(*onlyLoudness)[1].empty()&&
             (*onlyLoudness)[2].empty()&&(*onlyLoudness)[3].size()==1U);
+    }
+    void canonicalProtectedSeedIdsIncludeOrdinaryBandsAndInstances() {
+        const auto base=canonical_fixture();QVERIFY(base);
+        const auto protectedId=uuid("be000000-0000-4000-8000-000000000727");
+        const std::array<core::Uuid,1> projectIds{protectedId};
+        const auto ids=canonical::seed_protected_ids(*base,projectIds);
+        QVERIFY(ids&&std::find(ids->begin(),ids->end(),protectedId)!=ids->end());
+        for(const auto& item:base->bindings) {
+            QVERIFY(std::find(ids->begin(),ids->end(),item.instance_id.uuid())!=ids->end());
+        }
+        const auto& dynamic=std::get<dsp::DynamicEqParameters>(base->bindings[2].parameters);
+        for(const auto& band:dynamic.bands())
+            QVERIFY(std::find(ids->begin(),ids->end(),band.spec().band_id)!=ids->end());
+        const std::array<core::Uuid,1> nilId{core::Uuid{}};
+        QVERIFY(!canonical::seed_protected_ids(*base,nilId));
     }
     void canonicalUnifiedSearchBudgetReservesFreshReplay() {
         canonical::SearchBudget budget;
