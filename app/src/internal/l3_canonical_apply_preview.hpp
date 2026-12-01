@@ -29,6 +29,11 @@ public:
         auto delta=draft_delta(baseline,candidate);
         auto retirement=stage_legacy_retirement(baseline.registry,linked,linked_bindings,explicitly_allow_retirement);
         if(!delta||!retirement)return {};
+        // A linked instance must never alias the ordinary module that
+        // survives the candidate transaction, even if payloads coincide.
+        for(const auto& ordinary:baseline.chain.instances())
+            for(const auto& prior_linked:retirement->previous.instances())
+                if(ordinary.instance_id()==prior_linked.instance_id())return {};
         const auto reconstructed=reconstruct_delta(baseline,*delta);
         if(!reconstructed||reconstructed->candidate_identity!=candidate.candidate_identity)return {};
         return ApplyPreview{baseline,candidate,std::move(*delta),std::move(*retirement),*context};
