@@ -341,8 +341,14 @@ jobs:
           & ./tools/qualification/test_l3_am_parallel_comparator.ps1
           python ./tools/qualification/test_l3_canonical_music_comparator.py
           if ($LASTEXITCODE -ne 0) { throw 'CANONICAL_MUSIC_COMPARATOR_TEST_FAILED' }
-      - name: Run serial and parallel AutoMatch on the same runner
+      - name: Run requested legacy replay arms on the same runner
+        if: steps.replay_profile.outputs.legacy_serial == 'true' || steps.replay_profile.outputs.legacy_parallel == 'true'
         shell: pwsh
+        env:
+          RGSML_MUSIC_LEGACY_SERIAL: ${{ steps.replay_profile.outputs.legacy_serial }}
+          RGSML_MUSIC_LEGACY_PARALLEL: ${{ steps.replay_profile.outputs.legacy_parallel }}
+          RGSML_MUSIC_DYNAMICS_ORDER: ${{ steps.replay_profile.outputs.dynamics_order }}
+          RGSML_MUSIC_LEGACY_COMPARE: ${{ steps.replay_profile.outputs.legacy_compare }}
         run: |
           $env:PATH="$env:GITHUB_WORKSPACE/6.8.3/msvc2022_64/bin;$env:PATH"
           $env:RGSML_PLAYBACK_FIR_ROOT=Join-Path $env:GITHUB_WORKSPACE 'build-l3-package/generated/rgsml/fir'
@@ -352,11 +358,15 @@ jobs:
           if ($exe.Count -ne 1) { throw 'REPLAY_EXE_NOT_UNIQUE' }
           $exeHash=(Get-FileHash -LiteralPath $exe[0].FullName -Algorithm SHA256).Hash
           $cpu=(Get-CimInstance Win32_Processor | Select-Object -First 1).Name
-          @("## Real music A/B replay", "Commit: $env:GITHUB_SHA", "Executable SHA256: $exeHash", "Runner: $env:COMPUTERNAME", "CPU: $cpu", "Logical processors: $env:NUMBER_OF_PROCESSORS", "Amounts: 80 / 90 / 85 / 95 / 90", "Prepared 44.1 kHz / Reference 48 kHz", "Order: serial then parallel; fresh processes") >> $env:GITHUB_STEP_SUMMARY
-          foreach ($mode in @('serial','parallel')) {
+          @("## Real music A/B replay", "Commit: $env:GITHUB_SHA", "Executable SHA256: $exeHash", "Runner: $env:COMPUTERNAME", "CPU: $cpu", "Logical processors: $env:NUMBER_OF_PROCESSORS", "Amounts: 80 / 90 / 85 / 95 / 90", "Prepared 44.1 kHz / Reference 48 kHz", "Selected legacy arms run as fresh processes") >> $env:GITHUB_STEP_SUMMARY
+          $modes=@()
+          if ($env:RGSML_MUSIC_LEGACY_SERIAL -eq 'true') { $modes+= 'serial' }
+          if ($env:RGSML_MUSIC_LEGACY_PARALLEL -eq 'true') { $modes+= 'parallel' }
+          $env:RGSML_L3_CANONICAL_MUSIC_DIAGNOSTIC='0'
+          foreach ($mode in $modes) {
             $env:RGSML_AM_PAR_REPLAY_MODE=$mode
             # Separate order-only diagnostic, once after parallel search.
-            $env:RGSML_L3_DYNAMICS_ORDER_AB=if ($mode -eq 'parallel') { '1' } else { '0' }
+            $env:RGSML_L3_DYNAMICS_ORDER_AB=if ($mode -eq 'parallel' -and $env:RGSML_MUSIC_DYNAMICS_ORDER -eq 'true') { '1' } else { '0' }
             $report=Join-Path $env:RUNNER_TEMP "replay-$mode.txt"
             & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -o "$report,txt"
             $code=$LASTEXITCODE
