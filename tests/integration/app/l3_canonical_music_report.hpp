@@ -97,8 +97,9 @@ inline void scheduled(const NativeScheduledSearch& result) {
         const auto& round=*run.search.peak_repairs;
         for(std::size_t i=0;i<round.attempts.size();++i){
             const auto& item=round.attempts[i];const auto& trial=item.trial;
-            qInfo("Canonical music repair trial index=%zu parent=%zu parent_peak=%.17g attenuation_db=%.17g measured=%d admissible=%d balanced=%.17g chosen=%d elapsed_us=%lld",
+            qInfo("Canonical music repair trial index=%zu parent=%zu parent_peak=%.17g attenuation_db=%.17g prior_gain_db=%.17g parent_gain_db=%.17g repaired_gain_db=%.17g measured=%d admissible=%d balanced=%.17g chosen=%d elapsed_us=%lld",
                 i,item.proposal.parent_index,item.proposal.measured_peak,item.proposal.attenuation_db,
+                item.proposal.prior_gain_db,item.proposal.parent_gain_db,item.proposal.repaired_gain_db,
                 trial.measured?1:0,trial.admissible?1:0,
                 trial.balanced_target.value_or(std::numeric_limits<double>::quiet_NaN()),
                 round.winner&&*round.winner==i?1:0,static_cast<long long>(trial.elapsed_us));
