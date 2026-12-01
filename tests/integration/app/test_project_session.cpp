@@ -924,6 +924,14 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         QCOMPARE(vm.status_text(),QStringLiteral("CANCELLED"));
         QVERIFY(ids()==initialIds&&session.selector.processed_realization_snapshot()==initialPcm);
         if(canonicalVmSmoke){
+            // Deliberate direct observer re-entry. A refresh notification
+            // must never recursively poll/consume a future or overflow.
+            unsigned notifications=0U;
+            const auto connection=QObject::connect(&vm,&app::AutoMatchViewModel::changed,
+                &vm,[&]{++notifications;if(notifications<4U)vm.refresh();},Qt::DirectConnection);
+            vm.refresh();
+            QObject::disconnect(connection);
+            QCOMPARE(notifications,1U);
             QVERIFY(vm.can_start()&&!vm.can_adopt()&&vm.achieved_match().isEmpty());
             QVERIFY(!vm.can_undo()&&!vm.can_redo());
             qInfo("Canonical ViewModel smoke: owner, zero, busy, cancellation and unchanged ordinary PCM");
