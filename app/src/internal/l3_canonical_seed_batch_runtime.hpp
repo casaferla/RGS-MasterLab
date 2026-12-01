@@ -15,7 +15,10 @@ public:
     explicit SeedBatchRuntime(Envelope per_lane):per_lane_(per_lane){}
     SeedBatchRuntime(const SeedBatchRuntime&)=delete;
     SeedBatchRuntime& operator=(const SeedBatchRuntime&)=delete;
-    [[nodiscard]] bool begin() noexcept {return ledger_.begin(1U);}
+    [[nodiscard]] bool begin() noexcept {
+        if(begun_||(!per_lane_.ram&&!per_lane_.commit))return false;
+        begun_=ledger_.begin(1U);return begun_;
+    }
     [[nodiscard]] std::size_t companion_completed()const noexcept{return companion_completed_;}
     [[nodiscard]] std::size_t serial_fallbacks()const noexcept{return serial_fallbacks_;}
     [[nodiscard]] bool clean()const noexcept{return ledger_.outstanding()==0U;}
@@ -26,7 +29,7 @@ public:
         std::optional<Sample> sample,Clock::time_point now)
         ->std::vector<std::invoke_result_t<F&>> {
         using R=std::invoke_result_t<F&>;
-        if(jobs.empty()||jobs.size()>2U||!clean())throw std::logic_error("canonical seed batch shape");
+        if(!begun_||jobs.empty()||jobs.size()>2U||!clean())throw std::logic_error("canonical seed batch shape");
         controls.require_not_cancelled();
         if(jobs.size()==1U)return executor_.execute_with_controls(jobs,controls);
         offline::BatchAdmission admission(ledger_);
@@ -71,5 +74,6 @@ private:
     offline::ResourceLedger ledger_;
     offline::OfflineBatchExecutor executor_;
     std::size_t companion_completed_{},serial_fallbacks_{};
+    bool begun_{};
 };
 } // namespace rgsml::app::l3_automatch::canonical
