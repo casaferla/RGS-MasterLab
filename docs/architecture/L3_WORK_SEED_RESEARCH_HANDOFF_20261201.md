@@ -1,6 +1,6 @@
 # AutoMatch L3 — independent Work research handoff, 2026-12-01
 
-Source: PO-provided RGS_MasterLab_AutoMatch_L3_Dossier.md, independent detached analysis of da12da117659925053451c72b369afb5e71c342f and Music Replay 122/123. Work reported no remote writes. Its separate prototype ZIP has not been supplied to the operational writer.
+Source: PO-provided RGS_MasterLab_AutoMatch_L3_Dossier.md, independent detached analysis of da12da117659925053451c72b369afb5e71c342f and Music Replay 122/123. Work reported no remote writes. Its separate prototype ZIP was subsequently supplied to the operational writer and independently inspected.
 
 ## Observed versus proposed
 
@@ -21,3 +21,9 @@ Work's held-out spectral proxy RMSE fell from 2.617 to 1.872 dB (28.5%); this is
 ## Status
 
 New primitives and regression sources are staged on writer 125, not built or qualified. Native policy wiring, A/B profile, full robust spectral estimator and Dynamics multi-scale estimator remain to implement. No claim of numerical improvement on the native benchmark is made.
+
+## Prototype receipt and independent reproducibility
+
+The PO supplied RGS_MasterLab_AutoMatch_L3_Prototipo.zip, containing rgs_l3_seed_probe.py and the two JSON reports (music and synthetic). The writer recreated both 32 s synthetic WAVs with the documented NumPy PCG64 seed and seven-band known response, using NumPy 2.3.5 / SciPy 1.17.0, then executed the supplied script with --tonal 1 --dynamics 0. Both WAV SHA-256 values matched the supplied report exactly (d26ad804659f25b76147b8a37c491484a7498462ba63f1c7179927d611669864 and b9b844cdf66fb82c9a61a281992c63f8969558c6c0f9c60c5b2e47c61474ebd2). All seven fitted gains matched exactly. Holdout distance 1.1998197778004929 -> 0.1536520846384349 dB. This reproduces the synthetic proxy, not the native engine or music run. The two music WAVs are not included in the ZIP and were not rerun by this writer.
+
+The actual prototype uses seven fixed stereo Bell centers 63/160/400/1000/2500/6300/12000 Hz, Q=0.7, bounds +/-4 dB, soft-L1 residual scale 1.5, appended 0.7*g regularizer, median midband offset (200-4000 Hz), log-smoothed dual Welch PSD and a full PCM rerender for scoring. The writer's current bounded native refit instead uses existing authorized M09 geometry (up to six bands, +/-3 dB) and native T01 support; it is not the same algorithm. Keep these as distinct A/B hypotheses. Before a seven-band native experimental replay, verify the typed PEQ capacity, owner allocation and routing rules, rate-dependent bounds and consent; do not silently expand the frozen M09 family or hardcode the music-specific fitted gains as a production seed. The supplied music gains may serve as a fixed diagnostic witness on the exact hashed inputs only.
