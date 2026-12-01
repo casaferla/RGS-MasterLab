@@ -4561,6 +4561,28 @@ void SourceMetadataPanelSmokeTest::emptyReadyErrorAndWindowLifecycle()
     QVERIFY(root->findChild<QObject*>(QStringLiteral("automatchKnob_Dynamics")) != nullptr);
     QVERIFY(root->findChild<QObject*>(QStringLiteral("automatchKnob_Stereo")) != nullptr);
     QVERIFY(root->findChild<QObject*>(QStringLiteral("automatchKnob_Loudness")) != nullptr);
+    const std::array<QString,5> amountKnobNames{
+        QStringLiteral("totalMatchAmountKnob"),QStringLiteral("automatchKnob_Tonal"),
+        QStringLiteral("automatchKnob_Dynamics"),QStringLiteral("automatchKnob_Stereo"),
+        QStringLiteral("automatchKnob_Loudness")};
+    for(std::size_t i=0;i<amountKnobNames.size();++i) {
+        auto* knob=root->findChild<QQuickItem*>(amountKnobNames[i]);
+        auto* field=root->findChild<QQuickItem*>(
+            QStringLiteral("autoMatchPanelAmount_%1").arg(static_cast<int>(i)));
+        QVERIFY(knob&&field);
+        QCOMPARE(field->width(),36.0);
+        QCOMPARE(field->height(),24.0);
+        QCOMPARE(field->property("inputPixelSize").toInt(),13);
+        const auto knobCenter=knob->mapToScene(QPointF{knob->width()/2.0,0.0});
+        const auto fieldCenter=field->mapToScene(QPointF{field->width()/2.0,0.0});
+        QVERIFY2(std::abs(knobCenter.x()-fieldCenter.x())<0.5,
+            "Each compact AutoMatch number field must remain centered under its dial");
+        auto* input=field->findChild<QQuickItem*>(
+            QStringLiteral("matchAmount%1Input").arg(static_cast<int>(i)));
+        QVERIFY(input);
+        QVERIFY(input->width()>=28.0);
+    }
+
     QVERIFY(root->findChild<QObject*>(QStringLiteral("sourceHealthCard")) != nullptr);
     QVERIFY(root->findChild<QObject*>(QStringLiteral("restorationPlanCard")) != nullptr);
     QVERIFY(root->findChild<QObject*>(QStringLiteral("restorationControlsGroup")) != nullptr);
