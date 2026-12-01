@@ -50,4 +50,41 @@ struct PeakRepairProposal final {
        result->candidate_identity==parent.candidate_identity)return {};
     return PeakRepairProposal{trial.stream_index,*obs.full_m16_peak,attenuation,std::move(*result)};
 }
+// At most two new graphs from actually attempted, exclusively peak-
+// rejected seeds. Rank by measured raw loss only as a proposal priority;
+// do not admit or score the rejected parent. Deduplicate all exact graphs.
+[[nodiscard]] inline std::optional<std::vector<PeakRepairProposal>> plan_peak_repairs(
+    const Baseline& baseline,const std::vector<SeedStreamEntry>& stream,
+    const SeedScreenResult& screen,const SeedPermissions& permissions,
+    double ceiling_db_tp,bool loudness_corrective,std::size_t limit) {
+    if(screen.cancelled||limit==0U||limit>2U||
+       !std::isfinite(ceiling_db_tp)||ceiling_db_tp>0.0)return {};
+    std::vector<m10_frozen::ExactCacheBytes> seen;
+    std::vector<std::size_t> attempted;
+    for(const auto& item:stream)if(item.candidate)seen.push_back(item.candidate->candidate_identity);
+    std::vector<const SeedScreenEntry*> ranked;
+    for(const auto& trial:screen.trials){
+        if(trial.stream_index>=stream.size()||!stream[trial.stream_index].candidate||
+           std::find(attempted.begin(),attempted.end(),trial.stream_index)!=attempted.end())return {};
+        attempted.push_back(trial.stream_index);
+        if(trial.measured&&!trial.admissible&&trial.observation&&trial.observation->raw_target&&
+           std::isfinite(*trial.observation->raw_target)&&*trial.observation->raw_target>=0.0)
+            ranked.push_back(&trial);
+    }
+    std::stable_sort(ranked.begin(),ranked.end(),[](const auto* a,const auto* b){
+        if(*a->observation->raw_target!=*b->observation->raw_target)
+            return *a->observation->raw_target<*b->observation->raw_target;
+        return a->stream_index<b->stream_index;
+    });
+    std::vector<PeakRepairProposal> result;
+    for(const auto* trial:ranked) {
+        auto proposal=propose_peak_repair(baseline,*stream[trial->stream_index].candidate,
+            *trial,permissions,ceiling_db_tp,loudness_corrective);
+        if(!proposal||std::find(seen.begin(),seen.end(),proposal->draft.candidate_identity)!=seen.end())continue;
+        seen.push_back(proposal->draft.candidate_identity);
+        result.push_back(std::move(*proposal));
+        if(result.size()==limit)break;
+    }
+    return result;
+}
 } // namespace rgsml::app::l3_automatch::canonical
