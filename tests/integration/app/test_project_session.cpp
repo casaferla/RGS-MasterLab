@@ -704,7 +704,8 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
     QVERIFY(!sourcePath.isEmpty()&&!referencePath.isEmpty());
     // Separate benchmark process: use the actual six ordinary slots
     // before acquiring M18 ownership. Never modify the legacy A/B fixture.
-    const bool canonicalMusic=fullTrackBenchmark&&qEnvironmentVariableIntValue("RGSML_L3_CANONICAL_MUSIC_DIAGNOSTIC")==1;
+    const bool canonicalVmSmoke=!fullTrackBenchmark&&qEnvironmentVariableIntValue("RGSML_L3_CANONICAL_VIEWMODEL_SMOKE")==1;
+    const bool canonicalMusic=(fullTrackBenchmark&&qEnvironmentVariableIntValue("RGSML_L3_CANONICAL_MUSIC_DIAGNOSTIC")==1)||canonicalVmSmoke;
     Session session;
     if(canonicalMusic) {
         const auto makeId=[](const char* value){return *dsp::ModuleInstanceId::from_uuid(*core::Uuid::parse(value).value()).value();};
@@ -880,7 +881,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         qInfo("Music replay: Total=80 Tonal=90 Dynamics=85 Stereo=95 Loudness=90; source Fs=%u reference Fs=%lld; independent ceiling=0 dBTP",
             static_cast<unsigned>(nativeRateHz),
             static_cast<long long>(referenceWav.audio_format().sample_rate().value()));
-    if(canonicalMusic&&qEnvironmentVariableIntValue("RGSML_L3_CANONICAL_VIEWMODEL")==1) {
+    if(canonicalVmSmoke||(canonicalMusic&&qEnvironmentVariableIntValue("RGSML_L3_CANONICAL_VIEWMODEL")==1)) {
         namespace can=a::canonical;
         qInfo("Canonical VM checkpoint: before construction");
         // The large legacy action storage must not add to this already large QtTest frame.
@@ -922,6 +923,12 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         qInfo("Canonical VM checkpoint: cancellation joined");
         QCOMPARE(vm.status_text(),QStringLiteral("CANCELLED"));
         QVERIFY(ids()==initialIds&&session.selector.processed_realization_snapshot()==initialPcm);
+        if(canonicalVmSmoke){
+            QVERIFY(vm.can_start()&&!vm.can_adopt()&&vm.achieved_match().isEmpty());
+            QVERIFY(!vm.can_undo()&&!vm.can_redo());
+            qInfo("Canonical ViewModel smoke: owner, zero, busy, cancellation and unchanged ordinary PCM");
+            return;
+        }
         QVERIFY(vm.startProduct(0.8,0.9,0.85,0.95,0.9));
         qInfo("Canonical VM checkpoint: second search dispatched");
         QTRY_VERIFY_WITH_TIMEOUT(!vm.busy(),900000);
