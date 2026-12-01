@@ -1000,6 +1000,8 @@ jobs:
           }
           if ($failed.Count -ne 0) { throw "CANONICAL_IDIR_COMPARISON_NOT_QUALIFIED=$($failed -join ',')" }
       - name: Compare reserved versus unreserved coupled IDIR on identical seed screen
+        id: compare_idir_reserved
+        continue-on-error: ${{ steps.replay_profile.outputs.profile == 'canonical-live-quality' }}
         if: steps.replay_profile.outputs.canonical_idir_reserved == 'true'
         shell: pwsh
         run: |
@@ -1020,13 +1022,15 @@ jobs:
           RENDER_COMPLEMENT: ${{ steps.render_headroom_complement.outcome }}
           RENDER_FINE: ${{ steps.render_idir_fine.outcome }}
           RENDER_COUPLED: ${{ steps.render_idir_coupled.outcome }}
+          RENDER_RESERVED: ${{ steps.render_idir_reserved.outcome }}
+          RESERVED_OUTCOME: ${{ steps.compare_idir_reserved.outcome }}
           HEADROOM_OUTCOME: ${{ steps.compare_headroom.outcome }}
           JOINT_OUTCOME: ${{ steps.compare_joint_headroom.outcome }}
           COMPLEMENT_OUTCOME: ${{ steps.compare_headroom_complement.outcome }}
           IDIR_OUTCOME: ${{ steps.compare_idir.outcome }}
         run: |
           $unqualified=@()
-          $arms=@('headroom','joint-headroom','headroom-complement','idir-fine','idir-coupled')
+          $arms=@('headroom','joint-headroom','headroom-complement','idir-fine','idir-coupled','idir-coupled-reserved')
           '## Combined quality research disposition (not artistic acceptance)' >> $env:GITHUB_STEP_SUMMARY
           foreach ($arm in $arms) {
             $file=Join-Path $env:RUNNER_TEMP "replay-canonical-$arm-comparison.json"
@@ -1041,7 +1045,8 @@ jobs:
           }
           if ($env:RENDER_HEADROOM -ne 'success' -or $env:RENDER_JOINT -ne 'success' -or
               $env:RENDER_COMPLEMENT -ne 'success' -or $env:RENDER_FINE -ne 'success' -or
-              $env:RENDER_COUPLED -ne 'success' -or
+              $env:RENDER_COUPLED -ne 'success' -or $env:RENDER_RESERVED -ne 'success' -or
+              $env:RESERVED_OUTCOME -ne 'success' -or
               $env:HEADROOM_OUTCOME -ne 'success' -or $env:JOINT_OUTCOME -ne 'success' -or
               $env:COMPLEMENT_OUTCOME -ne 'success' -or $env:IDIR_OUTCOME -ne 'success' -or
               $unqualified.Count -ne 0) { throw "CANONICAL_COMBINED_QUALITY_INCOMPLETE: $($unqualified -join ',')" }
