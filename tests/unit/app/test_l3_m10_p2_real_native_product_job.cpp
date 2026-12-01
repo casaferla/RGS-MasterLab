@@ -380,6 +380,24 @@ private slots:
         QVERIFY((*stream)[2].disposition==canonical::SeedDisposition::budget_excluded);
         QVERIFY((*stream)[3].disposition==canonical::SeedDisposition::not_available);
     }
+    void canonicalSeedScreenRejectsUnsafeBestLoss() {
+        const auto base=canonical_fixture();QVERIFY(base);
+        const auto a1=canonical_gain_fixture_draft(*base,1.0);
+        const auto a2=canonical_gain_fixture_draft(*base,2.0);QVERIFY(a1&&a2);
+        const std::vector<canonical::SeedStreamEntry> stream{
+            {{},canonical::SeedDisposition::ready,*a1},
+            {{},canonical::SeedDisposition::ready,*a2}};
+        const auto result=canonical::screen_canonical_seeds(stream,canonical_loudness_cost(9.0),2U,
+            [&](const canonical::CandidateDraft& trial){
+                const bool unsafe=trial.candidate_identity==a2->candidate_identity;
+                auto e=canonical_scheduler_fixture_evidence(trial,unsafe?0.0:1.0);
+                if(unsafe)e.safety.protected_k.reason=a::m11_frozen::NoRegressionReason::protected_component_regressed;
+                return std::optional{e};
+            });
+        QVERIFY(result&&result->winner&&*result->winner==0U&&result->evidence);
+        QVERIFY(result->trials[0].admissible&&!result->trials[1].admissible);
+        QVERIFY(!result->authorizes_apply());
+    }
     void experimentalDynamicsReservationKeepsLegalCap() {
         namespace m09=a::m09_frozen;namespace m10=a::m10_frozen;
         m09::NativeFamilySeedBank bank;
