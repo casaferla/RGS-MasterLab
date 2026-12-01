@@ -317,6 +317,28 @@ private slots:
         QCOMPARE(p.drive_db(),2.0);QCOMPARE(p.ceiling_db_tp(),-1.0);QCOMPARE(p.margin_percent(),2);
         QVERIFY(!canonical::canonical_gain_seed(*base,6.01,canonical::GainDestination::p2_drive,allow));
     }
+    void canonicalSeedEqCombinesRoutesWithoutDuplicateModules() {
+        const auto mid=dsp::EqBandParameters::create(uuid("be000000-0000-4000-8000-000000000501"),
+            true,dsp::EqFilterType::BELL,dsp::EqRouting::MID,dsp::BellPayload{300.0,0.5,0.707});
+        const auto tonal=dsp::EqBandParameters::create(uuid("be000000-0000-4000-8000-000000000502"),
+            true,dsp::EqFilterType::BELL,dsp::EqRouting::STEREO,dsp::BellPayload{1000.0,1.0,0.707});
+        const auto side=dsp::EqBandParameters::create(uuid("be000000-0000-4000-8000-000000000503"),
+            true,dsp::EqFilterType::BELL,dsp::EqRouting::SIDE,dsp::BellPayload{2000.0,-0.5,0.707});
+        QVERIFY(mid&&tonal&&side);
+        const auto previous=dsp::ParametricEqParameters::create({*mid.value()});
+        const auto t=dsp::ParametricEqParameters::create({*tonal.value()});
+        const auto s=dsp::ParametricEqParameters::create({*side.value()});QVERIFY(previous&&t&&s);
+        const auto merged=canonical::canonical_eq_seed(*previous.value(),false,&*t.value(),&*s.value());
+        QVERIFY(merged&&merged->bands().size()==3U);
+        QVERIFY(merged->bands()[0]==*mid.value());
+        const auto bypassed=canonical::canonical_eq_seed(*previous.value(),true,&*t.value(),&*s.value());
+        QVERIFY(bypassed&&!bypassed->bands()[0].enabled());
+        const auto duplicate=dsp::EqBandParameters::create(tonal.value()->band_id(),
+            true,dsp::EqFilterType::BELL,dsp::EqRouting::SIDE,dsp::BellPayload{2000.0,0.5,0.707});
+        QVERIFY(duplicate);
+        const auto duplicateEq=dsp::ParametricEqParameters::create({*duplicate.value()});QVERIFY(duplicateEq);
+        QVERIFY(!canonical::canonical_eq_seed(*previous.value(),false,&*t.value(),&*duplicateEq.value()));
+    }
     void experimentalDynamicsReservationKeepsLegalCap() {
         namespace m09=a::m09_frozen;namespace m10=a::m10_frozen;
         m09::NativeFamilySeedBank bank;
