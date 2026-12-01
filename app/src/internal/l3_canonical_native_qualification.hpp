@@ -1,0 +1,80 @@
+#pragma once
+#include "l3_canonical_trial_identity.hpp"
+#include "l3_native_candidate_safety_audit.hpp"
+#include "l3_m10_original_definition_authority.hpp"
+#include "l3_m10_authoritative_candidate_cost.hpp"
+#include "l3_m08_native_gold_proximity.hpp"
+#include "l3_native_binding_residual_audit.hpp"
+namespace rgsml::app::l3_automatch::canonical {
+struct NativeDraftQualification final {
+    m10_frozen::ExactCacheBytes candidate_identity;
+    std::string ticket;
+    m10_frozen::TargetCost target;
+    m08_frozen::NativeProximityPopulationResult proximity;
+    NativeCandidateSafetyAudit safety;
+    BindingResiduals residuals;
+    [[nodiscard]] bool admissible_diagnostic()const noexcept {
+        return target.valid_measured()&&proximity.canonical_population_current&&safety.passes();
+    }
+    [[nodiscard]] constexpr bool authorizes_apply()const noexcept{return false;}
+};
+// Actual native analysis and full P/G/F binding on the unchanged ordinary
+// IDs. This is diagnostic Jtarget, not a production M10 ranking key:
+// canonical R/C/coordinate-policy ownership and M13 remain separate gates.
+[[nodiscard]] inline std::optional<NativeDraftQualification> qualify_native_draft(
+    const NativeDraftJob& job,const m10_frozen::P2NativeProductWorkerScope& owners,
+    const OriginalPreparedReferenceNativeFacts& originals,
+    const m11_frozen::NativeFixedPopulation& fixed,ProductNativeOnePassSpec spec,
+    const std::string& generation,const m08_frozen::AmountConfig& amount,
+    const std::array<bool,4>& requested,double independent_ceiling,
+    bool file_based_lra_policy_attested,const std::atomic<bool>* cancellation=nullptr)
+{
+    if(!job.still_current(owners)||!original_pair_matches_product_owner(originals,owners.current_owner)||
+       (cancellation&&cancellation->load(std::memory_order_acquire)))return {};
+    const auto empty=dsp::ProcessingChain::restore(*owners.frozen_registry,
+        {dsp::ProcessingStage::MASTER,dsp::ChainSegment::REF_LINKED},1U,{});
+    if(!empty)return {};
+    const auto fixed_job=M10P2RealNativeProductJob::create_preserving_user_terminal(
+        owners.current_owner,owners.current_prepared,owners.frozen_registry,
+        owners.frozen_manual,owners.frozen_manual_bindings,*empty.value(),{},
+        fixed.exact_fixed_ticket,owners.maximum_block_frames,true);
+    if(!fixed_job||fixed.exact_fixed_graph_content.empty()||
+       fixed_job.value()->exact_fixed_graph_content()!=
+           std::optional<m10_frozen::ExactCacheBytes>{fixed.exact_fixed_graph_content})return {};
+    const auto ticket=qualification_ticket(job,owners,generation,fixed.exact_fixed_ticket);
+    if(!ticket)return {};
+    auto definitions=m10_frozen::resolve_original_definitions_from_fixed(
+        fixed,originals,owners.current_owner,generation,*ticket);
+    if(!definitions)return {};
+    const auto assessed=m11_frozen::assess_native_fixed_targets(fixed,amount,requested);
+    if(!assessed.valid_current||assessed.all_requested_targets_met)return {};
+    const auto rate=owners.current_prepared->view().format().sample_rate().value();
+    if(rate<=0||!bind_product_native_fft_metadata(spec,static_cast<std::uint32_t>(rate))||
+       !bind_original_pair_profile_common(spec,originals))return {};
+    spec.retain_native_spectral_energy=false;
+    auto observed=measure_real_product_candidate_once(job,std::move(spec),cancellation);
+    if(!observed||!observed.value()->exact_full_resource_m16||
+       (cancellation&&cancellation->load(std::memory_order_acquire)))return {};
+    auto peak=std::move(*observed.value()->exact_full_resource_m16);
+    M10P2FullNativeEvidence measured{std::move(*observed.value()),std::move(peak)};
+    const auto candidate_owner=native_product_candidate_identity(owners.current_owner,*ticket);
+    const auto bound=m10_frozen::bind_p2_original_native_triple_from_independent_full_pair(
+        std::move(*definitions),originals,measured,candidate_owner,
+        static_cast<std::int64_t>(measured.native.exact_observed_active_frames),file_based_lra_policy_attested);
+    if(!bound.fragments)return {};
+    m07_frozen::ExactTwentySevenFeatureAssembler assembler{generation,true};
+    const auto admission=m07_frozen::collect_existing_m05m06_native_fragments(assembler,*bound.fragments);
+    if(admission.status!=m07_frozen::NativeFragmentAdmission::accepted_complete)return {};
+    const auto population=assembler.complete_canonical_population();
+    if(!population)return {};
+    auto target=m10_frozen::diagnostic_native_target_loss(fixed,*population,amount,assessed.corrective);
+    auto proximity=m08_frozen::measure_native_gold_proximity(*population,requested,true);
+    auto safety=audit_native_candidate_safety(fixed,originals,measured,candidate_owner,*population,
+        amount,independent_ceiling);
+    const auto residuals=native_binding_residuals(fixed,*population,amount,assessed.corrective);
+    if(!residuals||!target.valid_measured()||!proximity.canonical_population_current||
+       (cancellation&&cancellation->load(std::memory_order_acquire)))return {};
+    return NativeDraftQualification{job.candidate().candidate_identity,*ticket,
+        std::move(target),std::move(proximity),std::move(safety),*residuals};
+}
+} // namespace rgsml::app::l3_automatch::canonical
