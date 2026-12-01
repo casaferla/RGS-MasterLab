@@ -133,6 +133,31 @@ def trial_accounting(report, attempts):
     return result
 
 
+def diagnostic_cost(report):
+    row = one(entries(report, "cost"), "diagnostic cost")
+    cost = {k: finite(row, k) for k in ("raw", "balanced", "R", "C", "total")}
+    if any(v < 0 for v in cost.values()):
+        raise ValueError("negative diagnostic cost")
+    cost["modules"] = count(row, "modules")
+    cost["bands"] = count(row, "bands")
+    if not 1 <= cost["modules"] <= 7:
+        raise ValueError("invalid changed module count")
+    rows = entries(report, "margin")
+    margin = {}
+    for item in rows:
+        index = count(item, "domain")
+        if index not in range(4) or index in margin:
+            raise ValueError("invalid margin domain")
+        value = finite(item, "penalty")
+        if value < 0:
+            raise ValueError("negative margin penalty")
+        margin[index] = value
+    if len(margin) != 4:
+        raise ValueError("incomplete diagnostic margin population")
+    cost["margin_penalty"] = {name: margin[i] for i, name in enumerate(DOMAIN_NAMES)}
+    return cost
+
+
 def summary(report):
     if report.count(PREFIX + "completed: diagnostic only, live project unchanged") != 1:
         raise ValueError("missing or repeated no-publication completion marker")
@@ -206,6 +231,7 @@ def summary(report):
         gate = one(entries(report, "fresh conformance"), "fresh conformance")
         if not all(flag(gate, k) for k in ("context", "independent_ticket", "safety", "bindings", "proximity")):
             raise ValueError("ready candidate lacks independent full conformance")
+        out["diagnostic_cost"] = diagnostic_cost(report)
         out["fresh_target"] = target(report, "fresh")
         out["fresh_proximity"] = proximity(report, "fresh")
         if not out["fresh_target"]["measured"]:
