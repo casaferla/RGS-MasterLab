@@ -61,6 +61,20 @@ class ProfileTests(unittest.TestCase):
             self.assertEqual(value[key], "false")
         self.assertEqual(outputs("quality")["canonical_complement"], "false")
 
+    def test_idir_only_and_suite_share_one_baseline(self):
+        idir = outputs(resolve("push", head_message="research [music=canonical-idir]"))
+        suite = outputs(resolve("push", head_message="research [music=canonical-quality-suite]"))
+        for key in ("quality", "canonical_idir"):
+            self.assertEqual(idir[key], "true")
+            self.assertEqual(suite[key], "true")
+        for key in ("canonical_recovery", "canonical_coverage", "canonical_complement", "canonical_suite"):
+            self.assertEqual(idir[key], "false")
+            self.assertEqual(suite[key], "true")
+        for key in ("canonical_parallel", "legacy_serial", "legacy_parallel", "legacy_compare",
+                    "transition_compare", "dynamics_order"):
+            self.assertEqual(suite[key], "false")
+            self.assertEqual(idir[key], "false")
+
     def test_commit_body_does_not_opt_in(self):
         self.assertEqual(resolve("push", head_message="Docs\n[music=transition]"), "quality")
 
