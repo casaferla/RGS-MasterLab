@@ -1,0 +1,40 @@
+import unittest
+from l3_music_replay_profile import outputs, resolve
+
+
+class ProfileTests(unittest.TestCase):
+    def test_push_is_quality_only(self):
+        profile = resolve("push", head_message="ordinary DSP change")
+        self.assertEqual(profile, "quality")
+        self.assertEqual(outputs(profile)["legacy_serial"], "false")
+        self.assertEqual(outputs(profile)["legacy_parallel"], "false")
+
+    def test_explicit_transition(self):
+        result = outputs(resolve("push", head_message="qualification [music=transition]"))
+        self.assertTrue(all(result[k] == "true" for k in (
+            "quality", "legacy_serial", "legacy_parallel", "dynamics_order",
+            "legacy_compare", "transition_compare")))
+
+    def test_parity_and_order_are_distinct(self):
+        parity = outputs(resolve("workflow_dispatch", "legacy-parity"))
+        order = outputs(resolve("workflow_dispatch", "dynamics-order"))
+        self.assertEqual(parity["legacy_compare"], "true")
+        self.assertEqual(parity["dynamics_order"], "false")
+        self.assertEqual(order["legacy_serial"], "false")
+        self.assertEqual(order["legacy_parallel"], "true")
+        self.assertEqual(order["dynamics_order"], "true")
+        self.assertEqual(order["legacy_compare"], "false")
+
+    def test_commit_body_does_not_opt_in(self):
+        self.assertEqual(resolve("push", head_message="Docs\n[music=transition]"), "quality")
+
+    def test_invalid_and_ambiguous_are_errors(self):
+        for message in ("[music=bogus]", "[music=quality] [music=transition]", "[music=quality"):
+            with self.subTest(message=message), self.assertRaises(ValueError):
+                resolve("push", head_message=message)
+        with self.assertRaises(ValueError):
+            resolve("workflow_dispatch", "bogus")
+
+
+if __name__ == "__main__":
+    unittest.main()
