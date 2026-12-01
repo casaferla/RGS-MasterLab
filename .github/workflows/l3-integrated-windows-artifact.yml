@@ -358,6 +358,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'CANONICAL_QUALITY_REPORT_TEST_FAILED' }
           python ./tools/qualification/test_l3_canonical_quality_history.py
           if ($LASTEXITCODE -ne 0) { throw 'CANONICAL_QUALITY_HISTORY_TEST_FAILED' }
+          python ./tools/qualification/test_l3_canonical_seed_parity.py
+          if ($LASTEXITCODE -ne 0) { throw 'CANONICAL_SEED_PARITY_COMPARATOR_TEST_FAILED' }
       - name: Run requested legacy replay arms on the same runner
         if: steps.replay_profile.outputs.legacy_serial == 'true' || steps.replay_profile.outputs.legacy_parallel == 'true'
         shell: pwsh
