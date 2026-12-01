@@ -402,6 +402,7 @@ jobs:
             Copy-Item -LiteralPath $parallel -Destination (Join-Path $env:RUNNER_TEMP 'replay-result.txt')
           }
       - name: Run isolated canonical ordinary-chain music diagnostic
+        if: steps.replay_profile.outputs.quality == 'true'
         shell: pwsh
         run: |
           $env:PATH="$env:GITHUB_WORKSPACE/6.8.3/msvc2022_64/bin;$env:PATH"
@@ -423,6 +424,11 @@ jobs:
           '## Canonical ordinary-chain music (diagnostic only, not a Product Apply)' >> $env:GITHUB_STEP_SUMMARY
           Select-String -LiteralPath $report -Pattern 'Canonical music (begin|phase=|fixed already satisfies=|result|total role=|target role=|cost |IDIR summary)' |
             ForEach-Object {$_.Line} | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
+      - name: Compare legacy and canonical transition evidence
+        if: steps.replay_profile.outputs.transition_compare == 'true'
+        shell: pwsh
+        run: |
+          $report=Join-Path $env:RUNNER_TEMP 'replay-canonical-music.txt'
           $legacy=Join-Path $env:RUNNER_TEMP 'replay-parallel.txt'
           $comparison=Join-Path $env:RUNNER_TEMP 'replay-canonical-comparison.txt'
           python ./tools/qualification/compare_l3_canonical_music.py --legacy "$legacy" --canonical "$report" | Tee-Object -FilePath $comparison
