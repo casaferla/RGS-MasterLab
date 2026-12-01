@@ -9,7 +9,7 @@ from l3_canonical_quality_report import bind_provenance, summary
 
 
 def compare(baseline, experiment, provenance):
-    if provenance.get("profile") not in ("canonical-complement", "canonical-quality-suite"):
+    if provenance.get("profile") not in ("canonical-complement", "canonical-headroom-complement", "canonical-quality-suite"):
         raise ValueError("wrong complement experiment profile")
     a, b = (bind_provenance(summary(report), provenance) for report in (baseline, experiment))
     keys = ("sample_rate_hz", "slots", "p2", "amounts", "independent_ceiling_db_tp",
