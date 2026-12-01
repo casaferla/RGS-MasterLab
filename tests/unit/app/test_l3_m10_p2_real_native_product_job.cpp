@@ -1273,6 +1273,12 @@ private slots:
         QCOMPARE(result->ledger.accepted_count(),std::size_t{0});
         QCOMPARE(std::count_if(result->ledger.attempts.begin(),result->ledger.attempts.end(),
             [](const auto& a){return a.gain_coupled;}),std::ptrdiff_t{4});
+        QCOMPARE(std::count_if(result->ledger.attempts.begin(),result->ledger.attempts.end(),
+            [](const auto& a){return a.pass_index==0U;}),std::ptrdiff_t{2});
+        QVERIFY(std::all_of(result->ledger.attempts.begin(),result->ledger.attempts.end(),
+            [](const auto& a){return !a.gain_coupled||a.pass_index==1U;}));
+        auto invalid=result->ledger;invalid.attempts.back().pass_index=0U;
+        QVERIFY(!invalid.reconciled());
         QVERIFY(result->incumbent.candidate_identity==center->candidate_identity);
     }
     void canonicalIdirReservedFinePassExecutesCompletePairs() {
