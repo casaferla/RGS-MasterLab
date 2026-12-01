@@ -3,6 +3,18 @@ on:
   push:
     branches:
       - staging/l3-windows-product-artifact-20261126
+  workflow_dispatch:
+    inputs:
+      music_profile:
+        description: Music Replay qualification profile
+        required: true
+        default: quality
+        type: choice
+        options:
+          - quality
+          - legacy-parity
+          - dynamics-order
+          - transition
 permissions:
   contents: read
 jobs:
