@@ -34,6 +34,7 @@
 #include "internal/l3_canonical_clean_project_rollback.hpp"
 #include "internal/l3_canonical_typed_replay.hpp"
 #include "internal/l3_canonical_diagnostic_total.hpp"
+#include "internal/l3_canonical_native_search_experiment.hpp"
 #include "internal/l3_native_component_frequency.hpp"
 #include "internal/l3_canonical_native_seed_screen.hpp"
 #include "internal/l3_canonical_gain_fold.hpp"
@@ -204,6 +205,21 @@ namespace canonical=a::canonical;
 class P2RealNativeProductTest final:public QObject {
     Q_OBJECT
 private slots:
+    void canonicalUnifiedSearchBudgetReservesFreshReplay() {
+        canonical::SearchBudget budget;
+        QVERIFY(canonical::valid_search_budget(budget));
+        budget.total_attempts=5U;budget.seed_attempts=2U;
+        budget.refinement.max_attempts=12U;
+        const auto allSeeds=canonical::remaining_refinement_budget(budget,2U);
+        QVERIFY(allSeeds&&allSeeds->max_attempts==2U);
+        const auto oneSeed=canonical::remaining_refinement_budget(budget,1U);
+        QVERIFY(oneSeed&&oneSeed->max_attempts==3U);
+        QVERIFY(!canonical::remaining_refinement_budget(budget,3U));
+        budget.reserved_fresh_attempts=0U;QVERIFY(!canonical::valid_search_budget(budget));
+        budget.reserved_fresh_attempts=1U;budget.total_attempts=3U;
+        QVERIFY(!canonical::valid_search_budget(budget));
+        budget.total_attempts=801U;QVERIFY(!canonical::valid_search_budget(budget));
+    }
     void canonicalBalancedResidualAttributionReconciles() {
         a::BindingResiduals residuals{};
         auto fixed=canonical_loudness_cost(20.0),current=canonical_loudness_cost(5.0);
