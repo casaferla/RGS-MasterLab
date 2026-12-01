@@ -427,6 +427,17 @@ jobs:
           '## Canonical ordinary-chain music (diagnostic only, not a Product Apply)' >> $env:GITHUB_STEP_SUMMARY
           Select-String -LiteralPath $report -Pattern 'Canonical music (begin|phase=|fixed already satisfies=|result|total role=|target role=|cost |IDIR summary)' |
             ForEach-Object {$_.Line} | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
+      - name: Validate standalone canonical quality evidence
+        if: steps.replay_profile.outputs.quality == 'true'
+        shell: pwsh
+        run: |
+          $report=Join-Path $env:RUNNER_TEMP 'replay-canonical-music.txt'
+          $json=Join-Path $env:RUNNER_TEMP 'replay-canonical-quality.json'
+          python ./tools/qualification/l3_canonical_quality_report.py --report "$report" --json "$json"
+          if ($LASTEXITCODE -ne 0) { throw 'CANONICAL_QUALITY_REPORT_CONTRACT_FAILED' }
+          $quality=Get-Content -LiteralPath $json -Raw | ConvertFrom-Json
+          "Canonical diagnostic outcome: $($quality.status)" >> $env:GITHUB_STEP_SUMMARY
+          "No M12/M13 publication authorized." >> $env:GITHUB_STEP_SUMMARY
       - name: Compare legacy and canonical transition evidence
         if: steps.replay_profile.outputs.transition_compare == 'true'
         shell: pwsh
@@ -451,6 +462,7 @@ jobs:
             ${{ runner.temp }}/replay-dynamics-order-ab.txt
             ${{ runner.temp }}/replay-component-residuals.txt
             ${{ runner.temp }}/replay-canonical-music.txt
+            ${{ runner.temp }}/replay-canonical-quality.json
             ${{ runner.temp }}/replay-canonical-comparison.txt
           if-no-files-found: warn
           retention-days: 14
