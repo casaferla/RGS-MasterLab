@@ -205,6 +205,23 @@ private slots:
         QVERIFY(!mapped(22U,S::peq)&&mapped(22U,S::stereo));
         QVERIFY(mapped(24U,S::input_gain)&&mapped(24U,S::p2));
     }
+    void canonicalBalancedPrioritiesAvoidDoubleCounting() {
+        a::BindingResiduals residuals{};
+        a::m10_frozen::TargetCost fixed,current;
+        fixed.status=current.status=a::m10_frozen::TargetCostStatus::measured;
+        fixed.domain_loss[2]=8.0;fixed.j_target=8.0;
+        current.domain_loss[2]=4.0;current.j_target=4.0;
+        residuals[20].residual_mass=1.0;residuals[20].weighted_loss=4.0;
+        canonical::InteractionMask eligible{true,true,true,true,true,true,true};
+        auto priority=canonical::balanced_idir_priorities(residuals,fixed,current,eligible);
+        QVERIFY(priority&&priority->size()==2U);
+        QVERIFY(priority->front().slot==canonical::Slot::peq);
+        QCOMPARE((*priority)[0].evidence_weight,2.0);QCOMPARE((*priority)[1].evidence_weight,2.0);
+        eligible[1]=false;
+        priority=canonical::balanced_idir_priorities(residuals,fixed,current,eligible);
+        QVERIFY(priority&&priority->size()==1U&&priority->front().slot==canonical::Slot::stereo);
+        QCOMPARE(priority->front().evidence_weight,4.0);
+    }
     void canonicalIdirPolicyRejectsUnboundedWork() {
         canonical::IDIRPolicy policy;
         QVERIFY(canonical::valid_idir_policy(policy));
