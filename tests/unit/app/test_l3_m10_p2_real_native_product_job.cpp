@@ -21,6 +21,7 @@
 #include "internal/l3_native_quality_names.hpp"
 #include "internal/l3_native_residual_reconcile.hpp"
 #include "internal/l3_canonical_trial_render.hpp"
+#include "internal/l3_canonical_idir_priority.hpp"
 #include "internal/l3_canonical_native_qualification.hpp"
 #include "internal/l3_canonical_gain_fold.hpp"
 #include "internal/l3_canonical_pcm_comparison.hpp"
@@ -209,6 +210,24 @@ private slots:
         const a::m10_frozen::P2NativeProductWorkerScope refused{stamp,prepared,base->registry,
             base->chain,base->bindings,*block.value(),false};
         QVERIFY(!canonical::NativeDraftJob::create(*base,*candidate,refused));
+    }
+    void canonicalIdirPrioritiesRespectResidualMassAndEligibility() {
+        a::BindingResiduals residuals{};
+        residuals[5].residual_mass=0.05;residuals[5].weighted_loss=4.0; // T06
+        residuals[11].residual_mass=0.05;residuals[11].weighted_loss=3.0; // D06
+        residuals[21].residual_mass=0.15;residuals[21].weighted_loss=2.0; // S04
+        residuals[24].residual_mass=0.7;residuals[24].weighted_loss=1.0; // L01
+        canonical::InteractionMask eligible{true,true,true,true,true,true,true};
+        const auto priorities=canonical::idir_priorities(residuals,eligible);QVERIFY(priorities);
+        QVERIFY(!priorities->empty()&&priorities->front().slot==canonical::Slot::peq);
+        QCOMPARE(priorities->front().evidence_weight,6.0);
+        const auto revisit=canonical::idir_revisit_mask(canonical::Slot::compressor);
+        QVERIFY(revisit[0]&&revisit[3]&&revisit[6]&&!revisit[5]);
+        eligible[1]=false;
+        const auto filtered=canonical::idir_priorities(residuals,eligible);QVERIFY(filtered);
+        QVERIFY(std::none_of(filtered->begin(),filtered->end(),[](const auto& item){return item.slot==canonical::Slot::peq;}));
+        residuals[5].residual_mass=0.0;
+        QVERIFY(!canonical::idir_priorities(residuals,eligible));
     }
     void canonicalCoordinatesRespectExplicitEligibility() {
         const auto base=canonical_fixture();QVERIFY(base);
