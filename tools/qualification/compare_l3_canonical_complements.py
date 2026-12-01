@@ -23,7 +23,8 @@ def compare(baseline, experiment, provenance, baseline_arm="baseline"):
         return dict(status="inconclusive-fixed-already-satisfies", authorizes_product_apply=False)
     if not a.get("caps") or not b.get("caps"):
         return dict(status="incomparable-fixed-or-budget", differences=["caps"], authorizes_product_apply=False)
-    if a["caps"]["complement_cap"] != 0 or b["caps"]["complement_cap"] != 2:
+    if (a["caps"]["complement_cap"] != 0 or b["caps"]["complement_cap"] != 2
+            or a["caps"]["repair_cap"] != 0 or b["caps"]["repair_cap"] != 0):
         raise ValueError("incorrect complement experiment arms")
     if any(a["caps"][key] != b["caps"][key] for key in ("seed_cap", "refinement_cap", "fresh_cap", "total_cap")):
         return dict(status="incomparable-fixed-or-budget", differences=["caps"], authorizes_product_apply=False)
