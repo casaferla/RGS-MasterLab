@@ -15,6 +15,7 @@ PROFILES = {
     "canonical-headroom": (True, False, False, False),
     "canonical-idir": (True, False, False, False),
     "canonical-quality-suite": (True, False, False, False),
+    "canonical-live-owner": (True, False, False, False),
 }
 
 
@@ -43,6 +44,7 @@ def outputs(profile):
     return {
         "profile": profile,
         "quality": str(quality).lower(),
+        "canonical_live_owner": str(profile == "canonical-live-owner").lower(),
         "canonical_parallel": str(profile == "canonical-parity").lower(),
         "canonical_recovery": str(profile in ("canonical-recovery", "canonical-quality-suite")).lower(),
         "canonical_coverage": str(profile in ("canonical-coverage", "canonical-quality-suite")).lower(),
