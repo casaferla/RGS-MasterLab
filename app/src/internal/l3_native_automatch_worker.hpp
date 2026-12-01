@@ -59,6 +59,7 @@ struct NativeAutoMatchWorkerInputs final {
     bool product_recovery_v2{};
     bool qualify_independent_analyzers{};
     bool qualify_independent_candidate_pairs{};
+    bool allow_mixed_direction_proposal{};
 };
 // Nonpublishing adapter for an actual insertion observation. The
 // ordinary M10 scorer never consumes this view or its preterminal PCM.
@@ -221,7 +222,7 @@ template<class ResolveOriginalDefinitions,class AllocateBand,class ResolveAuthor
         geometry->tonal,geometry->side,geometry->side_denominator,geometry->common_low,
         geometry->common_high,rate,static_cast<std::uint32_t>(channels),input.independent_m11_ceiling_db_tp,
         input.exact_event_context,input.exact_fixed_stereo_insertion,input.dynamic_band_ids,
-        std::forward<AllocateBand>(allocate_band));
+        std::forward<AllocateBand>(allocate_band),input.allow_mixed_direction_proposal);
     if(!bank){out.phase=NativeAutoMatchWorkerPhase::unavailable_seed_bank;return out;}
     // The normal Product path supplies a deterministic v1 policy when
     // no accepted explicit override is present. Never take over a
