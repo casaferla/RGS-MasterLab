@@ -405,6 +405,25 @@ private slots:
         QVERIFY(result->ledger.attempts.front().trial_identity!=prior->candidate_identity);
         QVERIFY(result->ledger.attempts.front().observation);
     }
+    void canonicalSearchRetainsNegativeOutcomeEvidence() {
+        const auto base=canonical_fixture();QVERIFY(base);
+        const auto seed=canonical_gain_fixture_draft(*base,3.0);QVERIFY(seed);
+        const std::vector<canonical::SeedStreamEntry> stream{{{},canonical::SeedDisposition::ready,*seed}};
+        canonical::SearchBudget budget;budget.total_attempts=4U;budget.seed_attempts=1U;
+        budget.refinement.max_attempts=2U;budget.refinement.max_passes=1U;
+        canonical::SeedPermissions allow;allow.allow_payload_change[0]=true;
+        const auto eval=[](const canonical::CandidateDraft& trial){
+            return std::optional{canonical_scheduler_fixture_evidence(trial,5.0)};
+        };
+        const auto result=canonical::run_search_experiment(*base,stream,canonical_loudness_cost(4.0),budget,allow,eval,
+            [&](const canonical::CandidateDraft& candidate){return canonical_gain_fixture_inventory(*base,candidate);});
+        QVERIFY(result&&result->no_improvement&&result->refinement);
+        QCOMPARE(result->qualification_attempts,result->screen.trials.size()+result->refinement->ledger.attempts.size());
+        const auto unavailable=canonical::run_search_experiment(*base,stream,canonical_loudness_cost(4.0),budget,allow,eval,
+            [](const canonical::CandidateDraft&)->std::optional<canonical::CoordinateInventory>{return {};});
+        QVERIFY(unavailable&&unavailable->refinement_unavailable&&!unavailable->refinement);
+        QVERIFY(unavailable->screen.evidence&&unavailable->qualification_attempts==1U);
+    }
     void canonicalUnifiedSearchBudgetReservesFreshReplay() {
         canonical::SearchBudget budget;
         QVERIFY(canonical::valid_search_budget(budget));
