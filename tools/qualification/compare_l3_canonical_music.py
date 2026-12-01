@@ -59,6 +59,22 @@ def same(a, b):
     return math.isclose(a, b, rel_tol=1e-9, abs_tol=1e-9)
 
 
+def optional_number(row, key):
+    value = float(row[key])
+    if math.isnan(value):
+        return None
+    if not math.isfinite(value):
+        raise ValueError(f"{key}: infinite")
+    return value
+
+
+def fingerprint(report, role):
+    value = one(entries(report, "fingerprint", role), role + " fingerprint")["sha256"]
+    if re.fullmatch(r"[a-fA-F0-9]{64}", value) is None:
+        raise ValueError(f"{role}: invalid numerical digest")
+    return value.lower()
+
+
 def fixed_metrics(report, role):
     target = one(entries(report, "target", role), role + " target")
     if target["measured"] != "1":
@@ -67,7 +83,7 @@ def fixed_metrics(report, role):
     proximity = domains(report, "proximity", role)
     values = [finite(target, "raw")]
     for d in range(4):
-        values.extend((finite(loss[d], "raw"), finite(loss[d], "coverage")))
+        values.extend((optional_number(loss[d], "raw"), optional_number(loss[d], "coverage")))
         if proximity[d]["requested"] != "1" or proximity[d]["available"] != "1":
             raise ValueError(f"{role}: required domain unavailable")
         values.extend((finite(proximity[d], "raw_pct"), finite(proximity[d], "coverage")))
@@ -75,9 +91,17 @@ def fixed_metrics(report, role):
 
 
 def compare(legacy, canonical):
+    if PREFIX + "fixed already satisfies=1" in canonical:
+        if entries(canonical, "result"):
+            raise ValueError("Fixed already satisfies but candidate search was reported")
+        return ["Canonical Fixed already satisfies requested targets; no candidate comparison."]
     legacy_fixed = fixed_metrics(legacy, "legacy_fixed")
     ordinary_fixed = fixed_metrics(canonical, "fixed")
-    comparable = all(same(a, b) for a, b in zip(legacy_fixed, ordinary_fixed))
+    same_digest = fingerprint(legacy, "legacy_fixed") == fingerprint(canonical, "fixed")
+    comparable = same_digest and all(
+        a is None and b is None or a is not None and b is not None and same(a, b)
+        for a, b in zip(legacy_fixed, ordinary_fixed)
+    )
     lines = ["Canonical vs legacy music (diagnostic, not equal-work A/B)",
              f"Fixed numerical baseline comparable: {'yes' if comparable else 'no'}"]
     begin = one(entries(canonical, "begin"), "canonical begin")
