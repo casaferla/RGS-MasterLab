@@ -164,10 +164,10 @@ class ProfileTests(unittest.TestCase):
     def test_peak_repair_idir_reuses_only_repair_control_and_coupled_arm(self):
         value = outputs(resolve("push", head_message="focused [music=canonical-peak-repair-idir]"))
         self.assertEqual(value, outputs(resolve("workflow_dispatch", "canonical-peak-repair-idir")))
-        for key in ("quality", "canonical_peak_repair", "canonical_peak_repair_idir"):
+        for key in ("quality", "canonical_peak_repair", "canonical_peak_repair_idir", "canonical_live_owner"):
             self.assertEqual(value[key], "true")
         for key in ("canonical_headroom", "canonical_headroom_complement", "canonical_headroom_idir",
-                    "canonical_idir", "canonical_idir_reserved", "canonical_live_owner",
+                    "canonical_idir", "canonical_idir_reserved",
                     "canonical_suite", "legacy_serial", "legacy_parallel", "canonical_parallel"):
             self.assertEqual(value[key], "false")
         self.assertEqual(outputs("canonical-peak-repair")["canonical_peak_repair_idir"], "false")
