@@ -1166,6 +1166,16 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         static_cast<int>(completed->result.search.fixed_gate.status),
         completed->originals?1:0,completed->result.fixed?1:0);
     QVERIFY(completed->originals&&completed->result.fixed);
+    if(fullTrackBenchmark&&replayMode==QStringLiteral("parallel")) {
+        const auto& fixed=*completed->result.fixed;
+        const auto gate=a::m11_frozen::assess_native_fixed_targets(fixed,policy.amount,policy.requested);
+        QVERIFY(gate.valid_current);
+        const auto cost=a::m10_frozen::diagnostic_native_target_loss(fixed,fixed.measured_fixed,policy.amount,gate.corrective);
+        const auto proximity=a::m08_frozen::measure_native_gold_proximity(fixed.measured_fixed,policy.requested,true);
+        QVERIFY(cost.valid_measured()&&proximity.canonical_population_current);
+        a::canonical::music_report::target("legacy_fixed",cost);
+        a::canonical::music_report::proximity("legacy_fixed",proximity);
+    }
     // A qualified native T01 is mandatory, not a scalar-only tonal
     // substitute. This broadband source has actual common-band power.
     const auto& t01=completed->result.fixed->measured_fixed.front();
