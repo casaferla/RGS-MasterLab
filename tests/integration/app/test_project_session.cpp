@@ -832,9 +832,9 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                 qInfo("Quality seed role %s alternatives=%zu",a::native_quality_roles[i].data(),seedAudit.alternatives[i]);
             for(std::size_t i=0;i<seedAudit.macro.size();++i){
                 const auto& m=seedAudit.macro[i];
-                qInfo("Quality compressor mode=%zu stage=%s reduction=%s coherent_groups=%u threshold_reason=%d",
+                qInfo("Quality compressor mode=%zu stage=%s reduction=%s coherent_groups=%u threshold_reason=%d mixed_proposal=%d",
                     i,a::native_macro_stage_name(m.stage).data(),a::native_macro_reduction_name(m.reduction_reason).data(),
-                    m.coherent_groups,static_cast<int>(m.threshold_reason));
+                    m.coherent_groups,static_cast<int>(m.threshold_reason),m.mixed_direction_proposal?1:0);
             }
             qInfo("Quality transient observed=%d reason=%s",seedAudit.micro_observed?1:0,
                 a::native_micro_reason_name(seedAudit.micro_reason).data());
