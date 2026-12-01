@@ -31,6 +31,7 @@
 #include "internal/l3_canonical_typed_rollback.hpp"
 #include "internal/l3_canonical_project_transition_carriers.hpp"
 #include "internal/l3_canonical_clean_project_draft.hpp"
+#include "internal/l3_canonical_clean_project_rollback.hpp"
 #include "internal/l3_canonical_typed_replay.hpp"
 #include "internal/l3_canonical_diagnostic_total.hpp"
 #include "internal/l3_native_component_frequency.hpp"
@@ -1129,6 +1130,21 @@ private slots:
         ambiguous.chains.push_back(secondLinked);
         const auto ambiguousProject=project::ProjectSnapshot::create(ambiguous,extras);
         QVERIFY(ambiguousProject&&!canonical::CleanProjectDraft::prepare(*ambiguousProject.value(),*emptyTyped,linkedId));
+        // Whole project rollback must keep the actual previous content
+        // while increasing the live ordinary revision.
+        const auto cleanUndo=canonical::prepare_clean_project_rollback(*cleanDraft,cleanDraft->proposed(),
+            *emptyTyped,emptyTyped->staged_ordinary(),staged->legacy().proposed,{},linkedId);
+        QVERIFY(cleanUndo&&!cleanUndo->authorizes_rollback());
+        QVERIFY(cleanUndo->typed.ordinary.execution_bindings()==base->bindings);
+        QCOMPARE(cleanUndo->proposed.document().chains.size(),std::size_t{1});
+        QCOMPARE(cleanUndo->proposed.document().chains.front().revision,
+            cleanDraft->proposed().document().chains.front().revision+1U);
+        QVERIFY(cleanUndo->proposed.optional_entries()[0].bytes==extras[0].bytes);
+        auto originalWithNewRevision=cleanDoc;
+        originalWithNewRevision.chains.front().revision=cleanUndo->proposed.document().chains.front().revision;
+        const auto expectedUndo=project::ProjectSnapshot::create(originalWithNewRevision,extras);
+        QVERIFY(expectedUndo&&a::m12_frozen::m12_exact_project_snapshot_equal(
+            *expectedUndo.value(),cleanUndo->proposed));
         const auto emptyUndo=canonical::prepare_typed_rollback(*emptyTyped,emptyTyped->staged_ordinary(),
             staged->legacy().proposed,{});
         QVERIFY(emptyUndo);
