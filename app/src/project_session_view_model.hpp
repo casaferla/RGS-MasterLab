@@ -217,6 +217,8 @@ public:
         bool redo,std::uint64_t physicalEpoch);
     // Read-only post-Apply evidence gate. The selector realization ID
     // must also be rechecked by the caller on the actual Qt owner.
+    [[nodiscard]] core::Result<project::ProjectSnapshot> capture_private_canonical_current_project(
+        const l3_automatch::canonical::ActualProductReadback& readback);
     [[nodiscard]] bool private_canonical_actual_readback_current(
         const l3_automatch::canonical::ActualProductReadback& readback);
 
