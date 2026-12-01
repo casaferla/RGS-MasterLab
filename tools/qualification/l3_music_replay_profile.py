@@ -8,6 +8,7 @@ PROFILES = {
     "legacy-parity": (False, True, True, False),
     "dynamics-order": (False, False, True, True),
     "transition": (True, True, True, True),
+    "canonical-parity": (True, False, False, False),
 }
 
 
@@ -36,6 +37,7 @@ def outputs(profile):
     return {
         "profile": profile,
         "quality": str(quality).lower(),
+        "canonical_parallel": str(profile == "canonical-parity").lower(),
         "legacy_serial": str(serial).lower(),
         "legacy_parallel": str(parallel).lower(),
         "dynamics_order": str(dynamics).lower(),
