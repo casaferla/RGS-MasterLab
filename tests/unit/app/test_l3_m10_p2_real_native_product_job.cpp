@@ -337,6 +337,29 @@ private slots:
             },false,&cancellation);
         QVERIFY(!result);QCOMPARE(calls,std::size_t{3});
     }
+    void canonicalComponentFrequencyRequiresExactGrid() {
+        a::m11_frozen::NativeFixedPopulation fixed;
+        fixed.exact_independent_fixed_and_endpoint_safety_attested=true;
+        fixed.measured_fixed.resize(a::m07_frozen::kBindings.size());
+        const auto& binding=a::m07_frozen::kBindings[15];
+        auto& slot=fixed.measured_fixed[15];
+        slot.binding_id=std::string(binding.binding_id);slot.source_feature_id=std::string(binding.source_feature_id);
+        slot.exact_feature_dependency="fixture";slot.feature_authority_attested=true;
+        slot.configured.resize(1U);slot.configured[0].candidate_native.selector="0";
+        const a::NativeComponentPriority cell{15U,0U,"0",-1.0,2.0};
+        QVERIFY(!a::locate_native_residual_frequency(fixed,cell));
+        auto carrier=std::make_shared<a::NativeSpectralSeedCarrier>();
+        carrier->grid.push_back({0,970.0,1030.0});
+        fixed.measured_fixed_spectral_energy=carrier;
+        const auto hz=a::locate_native_residual_frequency(fixed,cell);QVERIFY(hz);
+        QCOMPARE(hz->center_hz,1000.0);
+        auto wrong=cell;wrong.selector="1";
+        QVERIFY(!a::locate_native_residual_frequency(fixed,wrong));
+        wrong=cell;wrong.component_index=1U;
+        QVERIFY(!a::locate_native_residual_frequency(fixed,wrong));
+        carrier->grid[0].low_hz=1100.0;
+        QVERIFY(!a::locate_native_residual_frequency(fixed,cell));
+    }
     void canonicalIdirPolicyRejectsUnboundedWork() {
         canonical::IDIRPolicy policy;
         QVERIFY(canonical::valid_idir_policy(policy));
