@@ -1004,6 +1004,30 @@ private slots:
             legacyGraph->linked,legacyGraph->bindings,allow,false));
         QVERIFY(!legacyStaged->transaction_preflight_current(owners,*fixed,generation,amount,requested,0.0,
             *linked.value(),{},allow,true));
+        // One end-to-end isolated canonical search reuses the measured
+        // seed, spends a single bounded refinement budget, and replays
+        // the winner independently. It is not a Product Apply path.
+        canonical::SearchBudget integratedBudget;
+        integratedBudget.total_attempts=5U;integratedBudget.seed_attempts=2U;
+        integratedBudget.refinement=policy;
+        integratedBudget.refinement.coordinate_pair_blocks=true;
+        integratedBudget.refinement.balanced_residual_priority=true;
+        std::size_t anchorCalls=0U;
+        const auto integrated=canonical::run_native_search_experiment(*base,stream,owners,*pair.value(),
+            *fixed,spec,generation,amount,requested,0.0,true,integratedBudget,allow,
+            [&](const canonical::CandidateDraft& seed) {
+                ++anchorCalls;return canonical_gain_fixture_inventory(*base,seed);
+            });
+        QVERIFY(integrated&&integrated->diagnostic_candidate_ready()&&!integrated->authorizes_apply());
+        QCOMPARE(anchorCalls,std::size_t{1});
+        QCOMPARE(integrated->search.screen.trials.size(),std::size_t{2});
+        QCOMPARE(integrated->fresh_attempts,std::size_t{1});
+        QVERIFY(integrated->total_attempts()<=5U);
+        QCOMPARE(integrated->search.qualification_attempts,
+            integrated->search.screen.trials.size()+integrated->search.refinement->ledger.attempts.size());
+        QVERIFY(integrated->search.refinement->incumbent.candidate_identity==refined->incumbent.candidate_identity);
+        qInfo("Canonical integrated search: P2=%d attempts=%zu fresh=%zu total=%.12g",
+            includeP2?1:0,integrated->total_attempts(),integrated->fresh_attempts,integrated->total->total);
         // Verify both actual typed ordinary snapshots and the retired
         // REF_LINKED snapshot; no single-segment publication is accepted.
         const auto typed=canonical_fixture_typed_state(*base,uuid("be000000-0000-4000-8000-000000000707"));
