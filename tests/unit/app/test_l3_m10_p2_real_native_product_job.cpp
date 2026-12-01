@@ -139,6 +139,32 @@ namespace canonical=a::canonical;
 class P2RealNativeProductTest final:public QObject {
     Q_OBJECT
 private slots:
+    void experimentalDynamicsReservationKeepsLegalCap() {
+        namespace m09=a::m09_frozen;namespace m10=a::m10_frozen;
+        m09::NativeFamilySeedBank bank;
+        const auto streams=m09::enumerate_native_domain_families(bank,true);QVERIFY(streams);
+        const std::array<bool,4> requested{false,true,false,false};
+        const auto resolver=[](std::size_t,const auto& family) {
+            m09::NativeDomainEntry e;e.family=family;e.disposition=m09::NativeDomainDisposition::legal;e.exact_reason="fixture";
+            const bool standaloneMacro=family.macro!=m09::MacroMode::none&&family.micro==m09::MicroMode::none;
+            const bool standaloneMicro=family.macro==m09::MacroMode::none&&family.micro!=m09::MicroMode::none;
+            m09::ProxyOperands p;p.exact_m05_m08_and_m10_operands_attested=true;
+            p.frozen_covered_target_loss=standaloneMacro||standaloneMicro?100.0:0.0;
+            p.m10_seed_normalized_parameter_displacement=0.0;p.m10_topology_complexity=0.0;
+            p.canonical_unsigned_topology_key={static_cast<std::uint8_t>(family.macro),static_cast<std::uint8_t>(family.micro)};
+            e.legal=m10::ConsumerInput{m09::make_pre_render_proxy(p),true};return e;
+        };
+        const auto selected=m09::select_native_domain_families(*streams,requested,resolver,nullptr,true,true,true);
+        QVERIFY(selected.ready);
+        QCOMPARE(selected.retained[1].size(),std::size_t{8});
+        QVERIFY(m09::same_abstract_family(selected.retained[1].front(),{}));
+        QVERIFY(std::any_of(selected.retained[1].begin(),selected.retained[1].end(),[](const auto& c){
+            return c.macro!=m09::MacroMode::none&&c.micro==m09::MicroMode::none;}));
+        QVERIFY(std::any_of(selected.retained[1].begin(),selected.retained[1].end(),[](const auto& c){
+            return c.macro==m09::MacroMode::none&&c.micro!=m09::MicroMode::none;}));
+        a::NativeFamilyQualityAudit audit;
+        m09::audit_native_domain_selection(selected,audit);QVERIFY(audit.domains[1].reconciled());
+    }
     void canonicalCoordinatesRespectExplicitEligibility() {
         const auto base=canonical_fixture();QVERIFY(base);
         const auto gain=dsp::GainParameters::create(3.0);QVERIFY(gain);
