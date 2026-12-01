@@ -10,7 +10,7 @@ struct SearchExperiment final {
     std::optional<IDIRExperimentResult> refinement;
     std::optional<CoordinateInventory> original_anchor;
     std::size_t qualification_attempts{};
-    bool cancelled{},no_improvement{};
+    bool cancelled{},no_improvement{},refinement_unavailable{};
     [[nodiscard]] constexpr bool authorizes_apply()const noexcept{return false;}
 };
 // Experimental search, not an authoritative M10 solver. A single measured
@@ -42,7 +42,9 @@ template<class Evaluate,class Coordinates>
     const auto& seed=*stream[*out.screen.winner].candidate;
     const auto anchor=std::invoke(coordinates,seed);
     const auto policy=remaining_refinement_budget(budget,out.screen.trials.size());
-    if(!anchor||!policy||anchor->center_identity!=seed.candidate_identity)return {};
+    if(!policy)return {};
+    if(!anchor){out.refinement_unavailable=true;return out;}
+    if(anchor->center_identity!=seed.candidate_identity)return {};
     std::vector<CoordinateRequest> requests;
     for(const auto& item:anchor->bindings)requests.push_back(item.request);
     const auto approved=search_coordinates(baseline,seed,requests,anchor->sample_rate,permissions);
@@ -61,7 +63,9 @@ template<class Evaluate,class Coordinates>
     const auto fixed_balanced=m10_frozen::balanced_native_target_loss(fixed,fixed);
     if(!fixed_balanced)return {};
     out.no_improvement=!(refined->score.balanced_target<*fixed_balanced);
-    if(!out.no_improvement){out.refinement=std::move(*refined);out.original_anchor=*approved;}
+    // Keep the rejection ledger even if the resulting candidate does
+    // not improve on Fixed. The native wrapper must not replay it.
+    out.refinement=std::move(*refined);out.original_anchor=*approved;
     return out;
 }
 } // namespace rgsml::app::l3_automatch::canonical
