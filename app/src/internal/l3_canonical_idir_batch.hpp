@@ -21,7 +21,9 @@ namespace rgsml::app::l3_automatch::canonical {
            std::any_of(out.begin(),out.end(),[&](const auto& d){return d.candidate_identity==decoded->candidate_identity;}))
             continue;
         out.push_back(std::move(*decoded));
-        if(out.size()>=limit)break;
+        // Return a sentinel-sized vector rather than silently accepting a
+        // partial block; the caller will stop before spending attempts.
+        if(out.size()>limit)break;
     }
     return out;
 }
