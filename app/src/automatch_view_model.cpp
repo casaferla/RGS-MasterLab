@@ -206,20 +206,27 @@ bool AutoMatchViewModel::can_cancel()const {
     if(canonical_selected())return can::ProductUiProjection{*canonicalAction_}.can_cancel();
     return action_.phase()==Action::Phase::searching||action_.can_adopt()||action_.phase()==Action::Phase::verifying;
 }
+bool AutoMatchViewModel::can_change_canonical_history(bool redo)const {
+    if(!owner()||busy()||transfer_ready()||can_adopt()||!canonical_selected())return false;
+    const auto now=fanout_.current_owner_snapshot();
+    return now&&product_.upstream.project.can_change_private_canonical_history(redo,now->epoch);
+}
 bool AutoMatchViewModel::can_undo()const {
-    return owner()&&!busy()&&!transfer_ready()&&!action_.can_adopt()&&
+    if(canonical_selected())return can_change_canonical_history(false);
+    return owner()&&!busy()&&!transfer_ready()&&!can_adopt()&&
         (product_.upstream.project.can_undo_private_transferred_manual_edit()||
          product_.upstream.project.can_undo_private_manual_match_transfer()||
          product_.upstream.project.can_undo_private_m12_materialization());
 }
 bool AutoMatchViewModel::can_redo()const {
-    return owner()&&!busy()&&!transfer_ready()&&!action_.can_adopt()&&
+    if(canonical_selected())return can_change_canonical_history(true);
+    return owner()&&!busy()&&!transfer_ready()&&!can_adopt()&&
         (product_.upstream.project.can_redo_private_transferred_manual_edit()||
          product_.upstream.project.can_redo_private_manual_match_transfer()||
          product_.upstream.project.can_redo_private_m12_materialization());
 }
 bool AutoMatchViewModel::can_resume()const {
-    return owner()&&!busy()&&!transfer_ready()&&!action_.can_adopt()&&
+    return owner()&&!canonical_selected()&&!busy()&&!transfer_ready()&&!can_adopt()&&
         product_.upstream.project.can_resume_private_m12_suspension();
 }
 QString AutoMatchViewModel::current_match_text()const {
@@ -580,8 +587,27 @@ bool AutoMatchViewModel::adopt() {
     if(checking)timer_.start();
     refresh();return true;
 }
+bool AutoMatchViewModel::change_canonical_history(bool redo) {
+    if(!can_change_canonical_history(redo))return false;
+    const auto now=fanout_.current_owner_snapshot();
+    if(!now)return false;
+    publishing_=true;
+    auto& project=product_.upstream.project;
+    const auto result=project.change_private_canonical_history_for_qualification(redo,now->epoch);
+    if(!result){
+        publishing_=false;error_=QString::fromStdString(result.error()->message());refresh();return false;
+    }
+    // The ordinary graph is already changed. Reconciliation failure must
+    // not imply that Undo/Redo was rolled back or restore obsolete evidence.
+    const auto reconciled=internal::M18ProductCompleteBinding::reconcile_after_product_mutation(product_,fanout_);
+    if(reconciled){project.request_private_m12_audition_refresh();error_.clear();}
+    else error_=QString::fromStdString(reconciled.error()->message());
+    publishing_=false;
+    refresh();return true;
+}
 bool AutoMatchViewModel::undo() {
     if(!can_undo())return false;
+    if(canonical_selected())return change_canonical_history(false);
     publishing_=true;
     auto& project=product_.upstream.project;
     const bool transferEdit=project.can_undo_private_transferred_manual_edit();
@@ -598,6 +624,7 @@ bool AutoMatchViewModel::undo() {
 }
 bool AutoMatchViewModel::redo() {
     if(!can_redo())return false;
+    if(canonical_selected())return change_canonical_history(true);
     publishing_=true;
     auto& project=product_.upstream.project;
     const bool transferEdit=project.can_redo_private_transferred_manual_edit();
