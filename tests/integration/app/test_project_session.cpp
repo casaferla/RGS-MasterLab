@@ -842,6 +842,14 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                 seedAudit.standalone_preterminal_required?1:0,seedAudit.standalone_preterminal_observed?1:0,
                 seedAudit.post_side_modes[0],seedAudit.post_side_modes[1],seedAudit.post_side_modes[2]);
         }
+        const auto& eventAudit=r.event_context_audit;
+        qInfo("Quality event context observed=%d comparable=%d",eventAudit.observed?1:0,eventAudit.exact_comparable?1:0);
+        if(eventAudit.observed)for(std::size_t d=0;d<3U;++d)for(std::size_t src=0;src<3U;++src){
+            const auto& observed=eventAudit.descriptor_sources[d][src];
+            qInfo("Quality event D%02zu source=%zu events=%llu valid=%llu support=%.9g grade=%d",d+7U,src,
+                static_cast<unsigned long long>(observed.events),static_cast<unsigned long long>(observed.valid),
+                observed.support.value_or(-1.0),observed.descriptor_grade?1:0);
+        }
         const auto& familyAudit=r.family_quality;
         const auto reportStage=[&](const char* label,const a::FamilyStageAudit& stage){
             qInfo("Quality family %s examined=%u legal=%u available=%u inapplicable=%u unresolved=%u retained=%u",
