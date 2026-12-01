@@ -8,6 +8,7 @@ import json
 import math
 import re
 from pathlib import Path
+from l3_music_replay_provenance import EXPECTED
 from compare_l3_canonical_music import (
     PREFIX, DOMAIN_NAMES, entries, one, domains, fingerprint,
     finite, optional_number, read_report,
@@ -217,12 +218,25 @@ def summary(report):
     return out
 
 
+def bind_provenance(quality, provenance):
+    if (provenance.get("schema") != "rgsml.music-replay-provenance/1"
+            or provenance.get("wav_sha256") != EXPECTED
+            or provenance.get("profile") not in ("quality", "transition")
+            or re.fullmatch(r"[a-f0-9]{40}", provenance.get("commit", "")) is None
+            or re.fullmatch(r"[a-f0-9]{64}", provenance.get("executable_sha256", "")) is None
+            or not isinstance(provenance.get("run_id"), int) or provenance["run_id"] <= 0
+            or not isinstance(provenance.get("run_attempt"), int) or provenance["run_attempt"] <= 0):
+        raise ValueError("invalid or wrong-profile replay provenance")
+    return dict(quality, provenance=provenance)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--report", required=True)
     parser.add_argument("--json", required=True)
+    parser.add_argument("--provenance", required=True)
     args = parser.parse_args()
-    result = summary(read_report(args.report))
+    result = bind_provenance(summary(read_report(args.report)), json.loads(Path(args.provenance).read_text(encoding="utf-8")))
     Path(args.json).write_text(json.dumps(result, indent=2, allow_nan=False) + "\n", encoding="utf-8")
     print(json.dumps(result, indent=2, allow_nan=False))
 
