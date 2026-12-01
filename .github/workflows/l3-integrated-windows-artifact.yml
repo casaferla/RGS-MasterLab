@@ -266,6 +266,8 @@ jobs:
           $env:PATH="$bench;$stage/bin;$env:PATH"
           $env:RGSML_PLAYBACK_FIR_ROOT=Join-Path $stage 'bin/resources/fir'
           $env:RGSML_L3_CANONICAL_VIEWMODEL_SMOKE='1'
+          $env:RGSML_L3_E2E_RATE='44100'
+          $env:RGSML_L3_ALL_RATE_E2E='0'
           $env:QTEST_FUNCTION_TIMEOUT='300000'
           $report=Join-Path $env:RUNNER_TEMP 'l3-canonical-viewmodel-smoke.txt'
           & (Join-Path $bench 'rgsml_project_session_tests.exe') nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -o "$report,txt"
