@@ -72,9 +72,14 @@ inline void scheduled(const NativeScheduledSearch& result) {
         proximity("selected",run.selected_evidence->proximity);
         observation("selected",0U,summarize_attempt(*run.selected_evidence));
     }
-    if(run.total)qInfo("Canonical music cost raw=%.12g balanced=%.12g R=%.12g C=%.12g total=%.12g",
-        run.total->raw_target,run.total->balanced_target,run.total->reference_distance,
-        run.total->complexity,run.total->total);
+    if(run.total) {
+        qInfo("Canonical music cost raw=%.12g balanced=%.12g R=%.12g C=%.12g total=%.12g modules=%zu bands=%zu",
+            run.total->raw_target,run.total->balanced_target,run.total->reference_distance,
+            run.total->complexity,run.total->total,static_cast<std::size_t>(run.total->delta.modules),
+            static_cast<std::size_t>(run.total->delta.bands));
+        for(std::size_t d=0;d<run.total->margin_penalty.size();++d)
+            qInfo("Canonical music margin domain=%zu penalty=%.12g",d,run.total->margin_penalty[d]);
+    }
     if(run.fresh) {
         target("fresh",run.fresh->evidence().target);
         proximity("fresh",run.fresh->evidence().proximity);
