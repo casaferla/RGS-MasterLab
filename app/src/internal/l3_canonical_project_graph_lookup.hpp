@@ -21,7 +21,7 @@ struct ProjectGraphLookup final {
         } else if(chain.stage=="MASTER"&&chain.segment=="REF_LINKED") {
             if(linked||chain.chainId!=linked_id)return {};
             linked=i;
-        } else if(chain.chainId==manual_id||chain.chainId==linked_id)return {};
+        } else if(chain.segment=="REF_LINKED"||chain.chainId==manual_id||chain.chainId==linked_id)return {};
     }
     if(!ordinary)return {};
     return ProjectGraphLookup{*ordinary,linked};
