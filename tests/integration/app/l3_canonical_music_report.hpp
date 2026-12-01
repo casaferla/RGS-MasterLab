@@ -45,11 +45,11 @@ inline void scheduled(const NativeScheduledSearch& result) {
         run.search.parallel_seeds_requested?1:0,run.search.companion_seed_completions,run.search.serial_seed_fallbacks);
     for(std::size_t i=0;i<result.stream.size();++i) {
         const auto& entry=result.stream[i];const auto& f=entry.request.family;
-        qInfo("Canonical music seed index=%zu disposition=%d tonal=%u spectral=%u comp=%d transient=%d side=%u stereo=%u loudness=%d gain_destination=%d",
+        qInfo("Canonical music seed index=%zu disposition=%d tonal=%u spectral=%u comp=%d transient=%d side=%u stereo=%u loudness=%d gain_destination=%d gain_fraction=%.17g",
             i,static_cast<int>(entry.disposition),static_cast<unsigned>(f.tonal_eq_prefix),
             static_cast<unsigned>(f.spectral_dynamic_eq_prefix),static_cast<int>(f.macro),static_cast<int>(f.micro),
             static_cast<unsigned>(f.stereo_side_eq_prefix),static_cast<unsigned>(f.stereo_mode_index),
-            static_cast<int>(f.loudness),static_cast<int>(entry.request.gain_destination));
+            static_cast<int>(f.loudness),static_cast<int>(entry.request.gain_destination),entry.request.gain_fraction);
         if(entry.candidate)qInfo("Canonical music seed graph index=%zu sha256=%s",i,
             graph_digest(entry.candidate->candidate_identity).c_str());
     }

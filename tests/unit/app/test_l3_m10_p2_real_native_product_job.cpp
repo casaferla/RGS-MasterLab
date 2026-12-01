@@ -1,3 +1,4 @@
+#include "internal/l3_canonical_gain_hypotheses.hpp"
 #include "internal/offline_resource_ledger.hpp"
 #include "internal/offline_batch_executor.hpp"
 #include "internal/offline_lane_diagnostics.hpp"
@@ -1110,6 +1111,36 @@ private slots:
         QVERIFY((*stream)[1].disposition==canonical::SeedDisposition::duplicate);
         QVERIFY((*stream)[2].disposition==canonical::SeedDisposition::budget_excluded);
         QVERIFY((*stream)[3].disposition==canonical::SeedDisposition::not_available);
+    }
+    void canonicalBoundedGainHypothesesUseExactOrdinaryDrafts() {
+        namespace m09=a::m09_frozen;
+        const auto base=canonical_fixture(false);QVERIFY(base);
+        const auto gain=dsp::GainParameters::create(4.0);QVERIFY(gain);
+        m09::NativeFamilySeedBank bank;
+        bank.gain=m09::NativeLoudnessGainSeed{*gain.value(),4.0,-3.0,false,false};
+        m09::AbstractFamilyChoice family;family.loudness=m09::LoudnessMode::gain;
+        canonical::SeedPermissions allow;allow.allow_payload_change.fill(true);allow.allow_activation.fill(true);
+        std::vector<canonical::SeedRequest> requests{{family,canonical::GainDestination::input_gain}};
+        QVERIFY(canonical::insert_bounded_input_gain_hypotheses(requests));
+        QCOMPARE(requests.size(),std::size_t{3});
+        const auto stream=canonical::canonical_seed_stream(*base,bank,requests,allow,3U);
+        QVERIFY(stream&&stream->size()==3U);
+        for(std::size_t i=0;i<stream->size();++i) {
+            QVERIFY((*stream)[i].candidate);
+            QCOMPARE(std::get<dsp::GainParameters>((*stream)[i].candidate->bindings[0].parameters).gain_db(),
+                4.0*requests[i].gain_fraction);
+        }
+        QVERIFY((*stream)[0].candidate->candidate_identity!=(*stream)[1].candidate->candidate_identity);
+        QVERIFY((*stream)[1].candidate->candidate_identity!=(*stream)[2].candidate->candidate_identity);
+        QVERIFY(!canonical::insert_bounded_input_gain_hypotheses(requests));
+        QVERIFY(!canonical::canonical_seed_family(*base,bank,family,allow,
+            canonical::GainDestination::input_gain,false,0.0));
+        QVERIFY(!canonical::canonical_seed_family(*base,bank,family,allow,
+            canonical::GainDestination::p2_drive,false,0.5));
+        allow.allow_payload_change[0]=false;
+        const auto denied=canonical::canonical_seed_stream(*base,bank,requests,allow,3U);
+        QVERIFY(denied);
+        for(const auto& item:*denied)QVERIFY(!item.candidate);
     }
     void canonicalSeedPlanValidatesBeforeDispatch() {
         const auto base=canonical_fixture();QVERIFY(base);

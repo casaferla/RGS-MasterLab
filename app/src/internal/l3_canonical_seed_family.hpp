@@ -10,8 +10,11 @@ namespace rgsml::app::l3_automatch::canonical {
     const Baseline& baseline,const m09_frozen::NativeFamilySeedBank& bank,
     const m09_frozen::AbstractFamilyChoice& family,const SeedPermissions& permissions,
     GainDestination gain_destination=GainDestination::input_gain,
-    bool allow_combined_stereo_hypothesis=false) {
+    bool allow_combined_stereo_hypothesis=false,double gain_fraction=1.0) {
     using R=m09_frozen::IntentRole;using L=m09_frozen::LoudnessMode;
+    // Fractional gain is an explicit new hypothesis, never a peak-safety attestation.
+    if(!std::isfinite(gain_fraction)||gain_fraction<=0.0||gain_fraction>1.0||
+       (gain_fraction!=1.0&&(family.loudness!=L::gain||gain_destination!=GainDestination::input_gain)))return {};
     const auto present=inspect(baseline.chain,baseline.bindings);
     if(!baseline.registry||!present.usable()||
        !baseline.matches(baseline.chain,baseline.bindings))return {};
@@ -43,8 +46,8 @@ namespace rgsml::app::l3_automatch::canonical {
             if(role==R::tonal_eq)tonal=*eq;else side=*eq;
         } else if(role==R::loudness_gain) {
             const auto* gain=std::get_if<dsp::GainParameters>(&*payload);
-            if(!gain)return {};
-            auto edit=canonical_gain_seed(baseline,gain->gain_db(),gain_destination,permissions);
+            if(!gain||!std::isfinite(gain->gain_db())||std::abs(gain->gain_db())>6.0)return {};
+            auto edit=canonical_gain_seed(baseline,gain->gain_db()*gain_fraction,gain_destination,permissions);
             if(!edit)return {};
             p2_edit=edit->slot==Slot::p2;
             edits.push_back(std::move(*edit));

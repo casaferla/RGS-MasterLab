@@ -6,6 +6,7 @@ struct SeedRequest final {
     m09_frozen::AbstractFamilyChoice family;
     GainDestination gain_destination{GainDestination::input_gain};
     bool allow_combined_stereo_hypothesis{};
+    double gain_fraction{1.0};
 };
 enum class SeedDisposition:std::uint8_t {ready,not_available,duplicate,budget_excluded};
 struct SeedStreamEntry final {
@@ -23,7 +24,7 @@ struct SeedStreamEntry final {
     std::vector<m10_frozen::ExactCacheBytes> seen;
     result.reserve(requests.size());
     for(const auto& req:requests) {
-        auto candidate=canonical_seed_family(baseline,bank,req.family,permissions,req.gain_destination,req.allow_combined_stereo_hypothesis);
+        auto candidate=canonical_seed_family(baseline,bank,req.family,permissions,req.gain_destination,req.allow_combined_stereo_hypothesis,req.gain_fraction);
         SeedStreamEntry item{req,SeedDisposition::not_available,{}};
         if(candidate) {
             if(std::find(seen.begin(),seen.end(),candidate->candidate_identity)!=seen.end())
