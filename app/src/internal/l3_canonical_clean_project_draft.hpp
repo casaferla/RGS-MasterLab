@@ -27,7 +27,7 @@ public:
         if(location->linked)proposed.chains[*location->linked]=carriers->linked_after;
         auto after=project::ProjectSnapshot::create(std::move(proposed),before.optional_entries());
         if(!after)return {};
-        return CleanProjectDraft{before,std::move(*after.value())};
+        return CleanProjectDraft{before,std::move(*after.value()),linked_id};
     }
     [[nodiscard]] bool before_matches(const project::ProjectSnapshot& actual)const {
         return m12_frozen::m12_exact_project_snapshot_equal(before_,actual);
@@ -35,12 +35,14 @@ public:
     [[nodiscard]] bool after_matches(const project::ProjectSnapshot& actual)const {
         return m12_frozen::m12_exact_project_snapshot_equal(after_,actual);
     }
+    [[nodiscard]] core::Uuid linked_id()const noexcept{return linked_id_;}
     [[nodiscard]] const project::ProjectSnapshot& prior()const noexcept{return before_;}
     [[nodiscard]] const project::ProjectSnapshot& proposed()const noexcept{return after_;}
     [[nodiscard]] constexpr bool authorizes_project_commit()const noexcept{return false;}
 private:
-    CleanProjectDraft(project::ProjectSnapshot before,project::ProjectSnapshot after):
-        before_(std::move(before)),after_(std::move(after)){}
+    CleanProjectDraft(project::ProjectSnapshot before,project::ProjectSnapshot after,core::Uuid linked_id):
+        before_(std::move(before)),after_(std::move(after)),linked_id_(linked_id){}
     project::ProjectSnapshot before_,after_;
+    core::Uuid linked_id_;
 };
 } // namespace rgsml::app::l3_automatch::canonical
