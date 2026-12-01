@@ -358,6 +358,20 @@ def complement_evidence(report, families):
     return result
 
 
+def gain_context(report):
+    rows = entries(report, "gain context")
+    if not rows:
+        return None
+    row = one(rows, "fixed gain context")
+    peak, residual = optional_number(row, "fixed_peak"), optional_number(row, "residual_db")
+    prior = finite(row, "prior_gain_db")
+    if peak is not None and peak < 0:
+        raise ValueError("negative Fixed peak")
+    if residual is not None and abs(residual) > 6:
+        raise ValueError("out-of-policy gain residual")
+    return dict(fixed_peak=peak, residual_db=residual, prior_gain_db=prior)
+
+
 def diagnostic_cost(report):
     row = one(entries(report, "cost"), "diagnostic cost")
     cost = {k: finite(row, k) for k in ("raw", "balanced", "R", "C", "total")}
@@ -427,8 +441,10 @@ def summary(report):
     policies = entries(report, "policy")
     policy = one(policies, "search policy") if policies else {}
     for key in ("bounded_input_gain_hypotheses", "standalone_role_coverage", "finer_second_pass",
-                "gain_coupled_second_pass", "refine_active_input_gain"):
+                "gain_coupled_second_pass", "refine_active_input_gain", "fixed_headroom_gain_hypotheses"):
         out[key] = flag(policy, key) if key in policy else None
+    if out["fixed_headroom_gain_hypotheses"] and out["bounded_input_gain_hypotheses"]:
+        raise ValueError("overlapping gain hypothesis policies")
     if out["gain_coupled_second_pass"] and not out["finer_second_pass"]:
         raise ValueError("coupled second pass without finer-pass policy")
     matched = re.findall(r"Canonical music fixed already satisfies=([01])(?=\s|$)", report)
@@ -457,6 +473,9 @@ def summary(report):
         raise ValueError("inconsistent attempt budget")
     if flag(row, "cancelled"):
         raise ValueError("completed report contains cancelled search")
+    out["gain_context"] = gain_context(report)
+    if out["fixed_headroom_gain_hypotheses"] and out["gain_context"] is None:
+        raise ValueError("headroom gain experiment lacks Fixed peak context")
     out["attempts"] = attempts
     out["caps"] = caps
     out["trials"] = trial_accounting(report, attempts)

@@ -150,6 +150,19 @@ class QualityReportTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             summary(text.replace("tonal=1", "tonal=7", 1))
 
+    def test_fixed_gain_context_is_measured_not_imputed(self):
+        text = report()+"\nCanonical music gain context fixed_peak=0.5 residual_db=4 prior_gain_db=0"
+        self.assertEqual(summary(text)["gain_context"]["fixed_peak"], 0.5)
+        self.assertIsNone(summary(report())["gain_context"])
+        self.assertIsNone(summary(text.replace("residual_db=4", "residual_db=nan"))["gain_context"]["residual_db"])
+        with self.assertRaises(ValueError):
+            summary(text.replace("fixed_peak=0.5", "fixed_peak=-1"))
+        with self.assertRaises(ValueError):
+            summary(text.replace("residual_db=4", "residual_db=7"))
+        with self.assertRaises(ValueError):
+            summary(report().replace("standalone_role_coverage=0",
+                                     "standalone_role_coverage=0 fixed_headroom_gain_hypotheses=1"))
+
     def test_idir_policy_is_explicit_and_enforced(self):
         text = report().replace("standalone_role_coverage=0",
             "standalone_role_coverage=0 finer_second_pass=1 gain_coupled_second_pass=1 refine_active_input_gain=1")
