@@ -178,6 +178,27 @@ class QualityReportTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             summary(report() + "\nCanonical music IDIR eligibility slot_mask=2 coupled_proposed=0 coupled_dispatched=0")
 
+    def test_idir_start_reconciles_identity_and_active_coordinates(self):
+        digest = "d"*64
+        text = report() + "\n" + "\n".join([
+            f"Canonical music winner graph role=seed sha256={digest}",
+            f"Canonical music IDIR graph index=0 center={digest} trial={'e'*64}",
+            "Canonical music IDIR eligibility slot_mask=1 coupled_proposed=0 coupled_dispatched=0",
+            f"Canonical music IDIR start role=seed sha256={digest} active_mask=9 input_gain_db=1.5",
+        ])
+        result = summary(text)["idir_start"]
+        self.assertTrue(result["input_gain_active"])
+        self.assertEqual(result["other_active_slots"], [3])
+        self.assertEqual(result["input_gain_stored_db"], 1.5)
+        for malformed in (
+            text.replace("active_mask=9", "active_mask=8"),
+            text.replace("active_mask=9", "active_mask=128"),
+            text.replace(f"IDIR start role=seed sha256={digest}", f"IDIR start role=seed sha256={'f'*64}"),
+            text.replace(f"center={digest}", f"center={'f'*64}"),
+        ):
+            with self.assertRaises(ValueError):
+                summary(malformed)
+
     def test_trial_rejection_counters(self):
         result = summary(report())
         self.assertEqual(result["trials"]["seed"]["protected_fail"], 1)
