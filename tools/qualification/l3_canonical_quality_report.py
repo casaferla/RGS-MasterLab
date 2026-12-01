@@ -767,7 +767,7 @@ def bind_provenance(quality, provenance, arm="baseline"):
         raise ValueError("invalid or wrong-profile replay provenance")
     bridge = quality.get("live_owner_bridge")
     expects_bridge = (provenance["profile"] == "canonical-live-owner" or
-                      (provenance["profile"] in ("canonical-live-quality", "canonical-live-repair") and arm == "baseline"))
+                      (provenance["profile"] in ("canonical-live-quality", "canonical-live-repair", "canonical-peak-repair-idir") and arm == "baseline"))
     if expects_bridge != (bridge is not None):
         raise ValueError("live owner evidence does not match replay profile")
     if bridge is not None:
