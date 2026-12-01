@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cmath>
+#include <algorithm>
 
 namespace rgsml::app::l3_automatch::canonical {
 struct IDIRPolicy final {
