@@ -759,9 +759,16 @@ void AutoMatchViewModel::refresh() {
     if(!owner()||publishing_||refreshing_)return;
     const QScopedValueRollback<bool> refreshGuard(refreshing_,true);
     refresh_offline_playback();
+    if(retirePreviousProject_){
+        // No result from the prior project may advance to review, Apply
+        // readback or verification while replacement is being retired.
+        action_.cancel();
+        canonicalAction_->cancel();
+        if(transfer_busy()||transfer_ready())discardTransfer();
+    }
     action_.poll();
     canonicalAction_->poll();
-    if(retirePreviousProject_&&!action_.busy()&&!canonicalAction_->busy()){
+    if(retirePreviousProject_&&!action_.busy()&&!canonicalAction_->busy()&&!transfer_busy()&&!transfer_ready()){
         if(action_.can_adopt())action_.cancel();
         if(canonicalAction_->review())canonicalAction_->cancel();
         if(action_.retire_after_history_transition()&&canonicalAction_->retire_after_project_open()){
@@ -782,7 +789,8 @@ void AutoMatchViewModel::refresh() {
         finished_search_ms_=search_clock_.elapsed();
         search_clock_running_=false;
     }
-    if(!action_.busy()&&!canonicalAction_->busy()&&!transfer_busy())timer_.stop();
+    if(!action_.busy()&&!canonicalAction_->busy()&&!transfer_busy()&&!retirePreviousProject_)timer_.stop();
+    else if(!timer_.isActive())timer_.start();
     emit changed();
 }
 } // namespace rgsml::app
