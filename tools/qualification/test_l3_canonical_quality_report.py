@@ -36,6 +36,8 @@ def report(ready=True):
     if ready:
         rows.extend([
             *population("fresh", 20),
+            "Canonical music cost raw=4 balanced=1 R=0 C=1 total=1.01 modules=1 bands=0",
+            *[f"Canonical music margin domain={d} penalty=0" for d in range(4)],
             "Canonical music fresh conformance context=1 independent_ticket=1 safety=1 bindings=1 proximity=1",
         ])
     rows.append("Canonical music completed: diagnostic only, live project unchanged")
@@ -74,6 +76,16 @@ class QualityReportTests(unittest.TestCase):
             summary(report().replace("global=0.8", "global=1.1"))
         with self.assertRaises(ValueError):
             summary(report().replace("ceiling_db_tp=0", "ceiling_db_tp=1"))
+
+    def test_complete_diagnostic_cost_is_retained(self):
+        cost = summary(report())["diagnostic_cost"]
+        self.assertEqual(cost["total"], 1.01)
+        self.assertEqual(cost["modules"], 1)
+        self.assertEqual(cost["margin_penalty"]["Dynamics"], 0)
+        with self.assertRaises(ValueError):
+            summary(report().replace("margin domain=0 penalty=0", "margin domain=0 penalty=-1"))
+        with self.assertRaises(ValueError):
+            summary(report().replace("margin domain=1", "margin domain=0"))
 
     def test_performance_is_reconciled(self):
         value = summary(report())
