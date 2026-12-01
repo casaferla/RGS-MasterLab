@@ -1,0 +1,87 @@
+#pragma once
+#include "internal/l3_canonical_qt_diagnostic.hpp"
+#include <QDebug>
+#include <limits>
+
+namespace rgsml::app::l3_automatch::canonical::music_report {
+inline void proximity(const char* role,const m08_frozen::NativeProximityPopulationResult& value) {
+    for(std::size_t d=0;d<value.domains.size();++d) {
+        const auto& item=value.domains[d];
+        qInfo("Canonical music proximity role=%s domain=%zu requested=%d available=%d raw_pct=%.12g coverage=%.12g reason=%d",
+            role,d,item.requested?1:0,item.proximity.comparable()?1:0,
+            100.0*item.proximity.raw.value_or(std::numeric_limits<double>::quiet_NaN()),
+            item.effective_coverage.value_or(std::numeric_limits<double>::quiet_NaN()),static_cast<int>(item.proximity.reason));
+    }
+    const auto global=m08_frozen::report_requested_domains(value.domains);
+    qInfo("Canonical music total role=%s completeness=%d raw_pct=%.12g structural_coverage=%.12g",
+        role,static_cast<int>(global.completeness),
+        100.0*global.conditional_comparable_proximity.value_or(std::numeric_limits<double>::quiet_NaN()),
+        global.structural_coverage);
+}
+inline void target(const char* role,const m10_frozen::TargetCost& value) {
+    qInfo("Canonical music target role=%s measured=%d raw=%.12g",role,value.valid_measured()?1:0,
+        value.j_target.value_or(std::numeric_limits<double>::quiet_NaN()));
+    for(std::size_t d=0;d<value.domain_loss.size();++d)
+        qInfo("Canonical music loss role=%s domain=%zu raw=%.12g coverage=%.12g",role,d,
+            value.domain_loss[d].value_or(std::numeric_limits<double>::quiet_NaN()),
+            value.effective_coverage[d].value_or(std::numeric_limits<double>::quiet_NaN()));
+}
+inline void observation(const char* phase,std::size_t index,const AttemptObservation& a) {
+    qInfo("Canonical music observation phase=%s index=%zu raw=%.12g peak=%.17g peak_pass=%d protected_pass=%d stereo_required=%d stereo_pass=%d",
+        phase,index,a.raw_target.value_or(std::numeric_limits<double>::quiet_NaN()),
+        a.full_m16_peak.value_or(std::numeric_limits<double>::quiet_NaN()),a.peak_pass?1:0,
+        a.protected_pass?1:0,a.stereo_required?1:0,a.stereo_pass?1:0);
+    for(std::size_t d=0;d<a.domain_target.size();++d)
+        qInfo("Canonical music trial domain phase=%s index=%zu domain=%zu loss=%.12g raw_pct=%.12g",
+            phase,index,d,a.domain_target[d].value_or(std::numeric_limits<double>::quiet_NaN()),
+            100.0*a.domain_proximity[d].value_or(std::numeric_limits<double>::quiet_NaN()));
+}
+inline void scheduled(const NativeScheduledSearch& result) {
+    const auto& run=result.experiment;
+    for(std::size_t i=0;i<result.stream.size();++i) {
+        const auto& entry=result.stream[i];const auto& f=entry.request.family;
+        qInfo("Canonical music seed index=%zu disposition=%d tonal=%u spectral=%u comp=%d transient=%d side=%u stereo=%u loudness=%d gain_destination=%d",
+            i,static_cast<int>(entry.disposition),static_cast<unsigned>(f.tonal_eq_prefix),
+            static_cast<unsigned>(f.spectral_dynamic_eq_prefix),static_cast<int>(f.macro),static_cast<int>(f.micro),
+            static_cast<unsigned>(f.stereo_side_eq_prefix),static_cast<unsigned>(f.stereo_mode_index),
+            static_cast<int>(f.loudness),static_cast<int>(entry.request.gain_destination));
+    }
+    for(const auto& trial:run.search.screen.trials) {
+        qInfo("Canonical music seed trial index=%zu measured=%d admissible=%d balanced=%.12g",
+            trial.stream_index,trial.measured?1:0,trial.admissible?1:0,
+            trial.balanced_target.value_or(std::numeric_limits<double>::quiet_NaN()));
+        if(trial.observation)observation("seed",trial.stream_index,*trial.observation);
+    }
+    if(run.search.refinement) {
+        const auto& ledger=run.search.refinement->ledger;
+        for(std::size_t i=0;i<ledger.attempts.size();++i) {
+            const auto& item=ledger.attempts[i];
+            qInfo("Canonical music IDIR trial index=%zu slot=%d measured=%d admissible=%d accepted=%d",
+                i,static_cast<int>(item.block),item.measured?1:0,item.admissible?1:0,item.accepted?1:0);
+            if(item.observation)observation("idir",i,*item.observation);
+        }
+        qInfo("Canonical music IDIR summary passes=%u stop=%d accepted=%zu",
+            ledger.passes,static_cast<int>(ledger.stop),ledger.accepted_count());
+    }
+    if(run.search.screen.evidence) {
+        target("seed",run.search.screen.evidence->target);
+        proximity("seed",run.search.screen.evidence->proximity);
+    }
+    if(run.selected_evidence) {
+        target("selected",run.selected_evidence->target);
+        proximity("selected",run.selected_evidence->proximity);
+    }
+    if(run.total)qInfo("Canonical music cost raw=%.12g balanced=%.12g R=%.12g C=%.12g total=%.12g",
+        run.total->raw_target,run.total->balanced_target,run.total->reference_distance,
+        run.total->complexity,run.total->total);
+    if(run.fresh) {
+        target("fresh",run.fresh->evidence().target);
+        proximity("fresh",run.fresh->evidence().proximity);
+    }
+    qInfo("Canonical music result ready=%d seed_trials=%zu idir_trials=%zu qualification_attempts=%zu fresh_attempts=%zu total_attempts=%zu no_improvement=%d refinement_unavailable=%d cancelled=%d",
+        run.diagnostic_candidate_ready()?1:0,run.search.screen.trials.size(),
+        run.search.refinement?run.search.refinement->ledger.attempts.size():std::size_t{0},
+        run.search.qualification_attempts,run.fresh_attempts,run.total_attempts(),
+        run.search.no_improvement?1:0,run.search.refinement_unavailable?1:0,run.search.cancelled?1:0);
+}
+} // namespace rgsml::app::l3_automatch::canonical::music_report
