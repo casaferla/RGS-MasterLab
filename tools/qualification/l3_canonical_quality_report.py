@@ -404,6 +404,11 @@ def repair_evidence(report, families, ceiling):
                 or not math.isclose(attenuation, 20 * math.log10(peak) - ceiling + .1,
                                     rel_tol=1e-10, abs_tol=1e-10)):
             raise ValueError("repair attenuation does not reconcile with measured parent peak")
+        prior, original, repaired = (finite(row, k) for k in
+            ("prior_gain_db", "parent_gain_db", "repaired_gain_db"))
+        if not (prior < repaired < original and math.isclose(original - repaired, attenuation,
+                                                              rel_tol=1e-10, abs_tol=1e-10)):
+            raise ValueError("repair changed direction or gain does not match attenuation")
         identity = graph["sha256"]
         if re.fullmatch(r"[a-fA-F0-9]{64}", identity) is None or identity in attempted:
             raise ValueError("invalid or duplicate repair graph")
@@ -416,6 +421,7 @@ def repair_evidence(report, families, ceiling):
         if admitted and balanced < best:
             best, chosen = balanced, i
         result.append(dict(index=i, parent=parent, parent_peak=peak, attenuation_db=attenuation,
+                           prior_gain_db=prior, parent_gain_db=original, repaired_gain_db=repaired,
                            sha256=identity, measured=measured, admissible=admitted,
                            balanced_target=balanced, chosen=flag(row, "chosen"),
                            domains=domains.get(("repair", i))))
