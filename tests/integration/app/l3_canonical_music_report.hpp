@@ -98,8 +98,8 @@ inline void scheduled(const NativeScheduledSearch& result) {
         const auto& ledger=run.search.refinement->ledger;
         for(std::size_t i=0;i<ledger.attempts.size();++i) {
             const auto& item=ledger.attempts[i];
-            qInfo("Canonical music IDIR trial index=%zu slot=%d measured=%d admissible=%d accepted=%d elapsed_us=%lld",
-                i,static_cast<int>(item.block),item.measured?1:0,item.admissible?1:0,item.accepted?1:0,static_cast<long long>(item.elapsed_us));
+            qInfo("Canonical music IDIR trial index=%zu slot=%d measured=%d admissible=%d accepted=%d elapsed_us=%lld gain_coupled=%d",
+                i,static_cast<int>(item.block),item.measured?1:0,item.admissible?1:0,item.accepted?1:0,static_cast<long long>(item.elapsed_us),item.gain_coupled?1:0);
             qInfo("Canonical music IDIR graph index=%zu center=%s trial=%s",i,
                 graph_digest(item.center_identity).c_str(),graph_digest(item.trial_identity).c_str());
             if(item.observation)observation("idir",i,*item.observation);

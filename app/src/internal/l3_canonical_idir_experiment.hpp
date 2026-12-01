@@ -5,6 +5,7 @@
 #include "l3_canonical_idir_priority.hpp"
 #include "l3_canonical_balanced_priorities.hpp"
 #include "l3_canonical_pair_cursor.hpp"
+#include "l3_canonical_gain_coupled_proposals.hpp"
 #include <atomic>
 #include <chrono>
 #include <functional>
@@ -76,11 +77,23 @@ template<class Evaluate>
             if(!current)return {};
             const auto remaining=static_cast<std::size_t>(policy.max_attempts)-out.ledger.attempts.size();
             std::optional<std::vector<CandidateDraft>> drafts;
+            bool gain_coupled=false;
             if(policy.coordinate_pair_blocks) {
                 auto work=next_slot_pair(baseline,out.incumbent,*current,block,step,cursor,seen);
                 if(!work)return {};
-                examined_pair=examined_pair||!work->drafts.empty();
-                drafts=std::move(work->drafts);
+                if(policy.gain_coupled_second_pass&&pass>0U&&work->coordinate_index&&
+                   block!=Slot::input_gain&&block!=Slot::p2&&remaining>=2U) {
+                    auto joint=gain_coupled_proposals(baseline,out.incumbent,*current,
+                        *work->coordinate_index,step,seen);
+                    if(!joint)return {};
+                    // No partial factorial comparison. If it does not fit,
+                    // use the ordinary complete coordinate pair instead.
+                    if(!joint->empty()&&joint->size()<=remaining) {
+                        drafts=std::move(*joint);gain_coupled=true;
+                    }
+                }
+                if(!drafts)drafts=std::move(work->drafts);
+                examined_pair=examined_pair||!drafts->empty();
             }else drafts=idir_decode_block(baseline,out.incumbent,*current,block,step,remaining,seen);
             if(!drafts)return {};
             if(drafts->size()>remaining){out.ledger.stop=IDIRStop::budget_exhausted;return out;}
@@ -93,6 +106,7 @@ template<class Evaluate>
                 seen.push_back(trial.candidate_identity);
                 out.ledger.attempts.push_back({block,out.incumbent.candidate_identity,trial.candidate_identity});
                 auto& event=out.ledger.attempts.back();
+                event.gain_coupled=gain_coupled;
                 const auto trial_started=std::chrono::steady_clock::now();
                 const auto observation=std::invoke(evaluate,trial);
                 event.elapsed_us=std::chrono::duration_cast<std::chrono::microseconds>(
@@ -115,7 +129,11 @@ template<class Evaluate>
             if(best_draft&&best_evidence) {
                 out.incumbent=std::move(*best_draft);out.evidence=std::move(*best_evidence);
                 out.score=best_score;out.ledger.attempts[best_index].accepted=true;improved=true;
-                const auto neighbours=idir_revisit_mask(block);
+                auto neighbours=idir_revisit_mask(block);
+                if(gain_coupled) {
+                    const auto gain_neighbours=idir_revisit_mask(Slot::input_gain);
+                    for(std::size_t i=0;i<neighbours.size();++i)neighbours[i]=neighbours[i]||gain_neighbours[i];
+                }
                 for(std::size_t i=0;i<revisit.size();++i)revisit[i]=revisit[i]||(eligible[i]&&neighbours[i]);
             }
         }
