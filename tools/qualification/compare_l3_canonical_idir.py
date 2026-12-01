@@ -1,0 +1,78 @@
+"""Equal-total-budget IDIR comparison; no Product Apply authority."""
+import argparse
+import json
+from pathlib import Path
+from compare_l3_canonical_music import DOMAIN_NAMES, read_report
+from compare_l3_canonical_gain_recovery import serial_mode
+from compare_l3_canonical_seed_parity import graph_rows, normalized_rows, validate_graph_evidence
+from l3_canonical_quality_report import bind_provenance, summary
+
+POLICIES = ("finer_second_pass", "gain_coupled_second_pass", "refine_active_input_gain")
+EXPECTED = {"standard": (False, False, False), "fine": (True, False, False), "coupled": (True, True, True)}
+
+
+def compare(baseline, experiment, provenance, mode):
+    if provenance.get("profile") not in ("canonical-idir", "canonical-quality-suite") or mode not in ("fine", "coupled"):
+        raise ValueError("wrong IDIR experiment profile")
+    a, b = (bind_provenance(summary(report), provenance) for report in (baseline, experiment))
+    if tuple(a[k] for k in POLICIES) != EXPECTED["standard"] or tuple(b[k] for k in POLICIES) != EXPECTED[mode]:
+        raise ValueError("wrong IDIR policy arms")
+    keys = ("sample_rate_hz", "slots", "p2", "amounts", "independent_ceiling_db_tp",
+            "fixed_digest", "fixed_target", "fixed_proximity", "bounded_input_gain_hypotheses",
+            "standalone_role_coverage", "caps")
+    differences = [key for key in keys if a.get(key) != b.get(key)]
+    if differences:
+        return dict(status="incomparable-fixed-or-budget", differences=differences, authorizes_product_apply=False)
+    if a["status"] == b["status"] == "fixed-already-satisfies":
+        return dict(status="inconclusive-fixed-already-satisfies", authorizes_product_apply=False)
+    if not a.get("caps") or a["caps"]["complement_cap"] != 0:
+        raise ValueError("IDIR isolation requires no complement round")
+    for report, value in ((baseline, a), (experiment, b)):
+        serial_mode(report)
+        validate_graph_evidence(report, value)
+    if (a["seed_families"] != b["seed_families"] or
+            graph_rows(baseline, "seed graph", ("sha256",)) != graph_rows(experiment, "seed graph", ("sha256",)) or
+            normalized_rows(baseline, "seed trial") != normalized_rows(experiment, "seed trial")):
+        return dict(status="incomparable-seed-screen", authorizes_product_apply=False)
+    measured = b["trials"]["idir"]["measured"]
+    joint = b["trials"]["idir"]["gain_coupled_attempts"]
+    changed = (graph_rows(baseline, "IDIR graph", ("center", "trial")) !=
+               graph_rows(experiment, "IDIR graph", ("center", "trial")))
+    status = ("inconclusive-no-measured-idir" if not measured else
+              "inconclusive-no-coupled-trial" if mode == "coupled" and not joint else
+              "inconclusive-no-changed-probes" if not changed else "measured-comparison")
+    result = dict(status=status, mode=mode, authorizes_product_apply=False,
+                  baseline_status=a["status"], experiment_status=b["status"],
+                  baseline_attempts=a["attempts"], experiment_attempts=b["attempts"],
+                  baseline_idir=a["trials"]["idir"], experiment_idir=b["trials"]["idir"],
+                  baseline_timing_ms=a["timing_ms"], experiment_timing_ms=b["timing_ms"])
+    if status == "measured-comparison" and a["status"] == b["status"] == "diagnostic-ready":
+        p, q = a["fresh_proximity"], b["fresh_proximity"]
+        result["raw_target_delta"] = b["fresh_target"]["raw"] - a["fresh_target"]["raw"]
+        result["balanced_target_delta"] = b["diagnostic_cost"]["balanced"] - a["diagnostic_cost"]["balanced"]
+        result["achieved_delta_pp"] = {}
+        for name in DOMAIN_NAMES:
+            x, y = p["domains"][name], q["domains"][name]
+            result["achieved_delta_pp"][name] = (
+                y["raw_pct"] - x["raw_pct"] if x["available"] and y["available"] else None)
+        x, y = p["complete_total_pct"], q["complete_total_pct"]
+        result["achieved_delta_pp"]["Total"] = y - x if x is not None and y is not None else None
+    return result
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    for key in ("baseline", "experiment", "provenance", "output"):
+        parser.add_argument("--" + key, required=True)
+    parser.add_argument("--mode", choices=("fine", "coupled"), required=True)
+    args = parser.parse_args()
+    provenance = json.loads(Path(args.provenance).read_text(encoding="utf-8-sig"))
+    result = compare(read_report(args.baseline), read_report(args.experiment), provenance, args.mode)
+    Path(args.output).write_text(json.dumps(result, indent=2, allow_nan=False)+"\n", encoding="utf-8")
+    print(json.dumps(result, indent=2, allow_nan=False))
+    if result["status"] != "measured-comparison":
+        raise SystemExit(2)
+
+
+if __name__ == "__main__":
+    main()

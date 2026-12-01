@@ -1,0 +1,50 @@
+import unittest
+from compare_l3_canonical_idir import compare
+from test_l3_canonical_seed_parity import arm, graph
+from test_l3_canonical_gain_recovery import MANIFEST as BASE_MANIFEST
+
+
+MANIFEST = dict(BASE_MANIFEST, profile="canonical-idir")
+
+
+def variant(mode="standard", changed=False):
+    flags = {"standard": "0 0 0", "fine": "1 0 0", "coupled": "1 1 1"}[mode].split()
+    text = arm().replace("standalone_role_coverage=0",
+        "standalone_role_coverage=0 finer_second_pass="+flags[0]+
+        " gain_coupled_second_pass="+flags[1]+" refine_active_input_gain="+flags[2])
+    if changed:
+        text = text.replace(f"IDIR graph index=5 center={graph(2)} trial={graph(14)}",
+                            f"IDIR graph index=5 center={graph(2)} trial={graph(60)}")
+    if mode == "coupled" and changed:
+        text = text.replace("IDIR trial index=5 slot=0", "IDIR trial index=5 slot=3 gain_coupled=1")
+    return text
+
+
+class IDIRTests(unittest.TestCase):
+    def test_equal_budget_fine_arm(self):
+        value = compare(variant(), variant("fine", True), MANIFEST, "fine")
+        self.assertEqual(value["status"], "measured-comparison")
+        self.assertFalse(value["authorizes_product_apply"])
+
+    def test_coupled_requires_actual_joint_work(self):
+        value = compare(variant(), variant("coupled"), MANIFEST, "coupled")
+        self.assertEqual(value["status"], "inconclusive-no-coupled-trial")
+        self.assertEqual(compare(variant(), variant("coupled", True), MANIFEST, "coupled")["status"],
+                         "measured-comparison")
+
+    def test_unchanged_probes_not_evidence(self):
+        self.assertEqual(compare(variant(), variant("fine"), MANIFEST, "fine")["status"],
+                         "inconclusive-no-changed-probes")
+
+    def test_different_seed_is_incomparable(self):
+        other = variant("fine", True).replace("phase=seed index=2 domain=0 loss=1 raw_pct=2",
+                                              "phase=seed index=2 domain=0 loss=1 raw_pct=3")
+        self.assertEqual(compare(variant(), other, MANIFEST, "fine")["status"], "incomparable-seed-screen")
+
+    def test_invalid_mode_is_refused(self):
+        with self.assertRaises(ValueError):
+            compare(variant(), variant("coupled"), MANIFEST, "fine")
+
+
+if __name__ == "__main__":
+    unittest.main()
