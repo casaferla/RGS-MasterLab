@@ -2,6 +2,7 @@
 #include "internal/l3_canonical_headroom_gain.hpp"
 #include "internal/l3_canonical_dynamics_augmentation.hpp"
 #include "internal/l3_canonical_tonal_joint_refit.hpp"
+#include "internal/l3_canonical_measured_tonal_gain.hpp"
 #include "internal/l3_canonical_seed_archive.hpp"
 #include "internal/l3_canonical_peak_repair_round.hpp"
 #include "internal/l3_canonical_gain_coupled_proposals.hpp"
@@ -694,6 +695,32 @@ private slots:
         QVERIFY(canonical::nominate_seed_centers(stream,screen,requested).dynamics==std::optional<std::size_t>{0U});
         screen.cancelled=true;
         QVERIFY(canonical::nominate_seed_centers(stream,screen,requested).distinct().empty());
+    }
+    void canonicalMeasuredTonalGainUsesParentPeakAndPreservesPeq() {
+        const auto base=canonical_fixture(false);QVERIFY(base);
+        canonical::SeedPermissions allow;allow.allow_payload_change.fill(true);allow.allow_activation.fill(true);
+        const auto band=dsp::EqBandParameters::create(uuid("be000000-0000-4000-8000-000000000783"),
+            true,dsp::EqFilterType::BELL,dsp::EqRouting::STEREO,dsp::BellPayload{1000.0,-2.0,0.707});
+        QVERIFY(band);
+        const auto eq=dsp::ParametricEqParameters::create({*band.value()});QVERIFY(eq);
+        const canonical::SlotEdit edit{canonical::Slot::peq,base->bindings[1].instance_id,*eq.value(),false};
+        const auto parent=canonical::draft(*base,std::span<const canonical::SlotEdit>{&edit,1});QVERIFY(parent);
+        auto evidence=canonical_scheduler_fixture_evidence(*parent,1.0);
+        evidence.full_m16_peak=0.8;evidence.independent_ceiling=0.0;
+        const auto next=canonical::propose_measured_tonal_gain(*base,*parent,evidence,allow,0.0,4.0);
+        QVERIFY(next);
+        const double expected=-20.0*std::log10(0.8)-0.1;
+        QVERIFY(std::abs(std::get<dsp::GainParameters>(next->bindings[0].parameters).gain_db()-expected)<1e-10);
+        for(std::size_t i=1;i<parent->bindings.size();++i)
+            QVERIFY(next->bindings[i]==parent->bindings[i]);
+        QVERIFY(!next->authorizes_apply());
+        auto denied=allow;denied.allow_payload_change[0]=false;
+        QVERIFY(!canonical::propose_measured_tonal_gain(*base,*parent,evidence,denied,0.0,4.0));
+        QVERIFY(!canonical::propose_measured_tonal_gain(*base,*parent,evidence,allow,0.0,-4.0));
+        evidence.full_m16_peak=1.0;
+        QVERIFY(!canonical::propose_measured_tonal_gain(*base,*parent,evidence,allow,0.0,4.0));
+        evidence.full_m16_peak=0.8;evidence.candidate_identity.clear();
+        QVERIFY(!canonical::propose_measured_tonal_gain(*base,*parent,evidence,allow,0.0,4.0));
     }
     void canonicalTonalJointRefitPreservesNativeShape() {
         const auto fs=core::SampleRate::create(48000);QVERIFY(fs);
