@@ -679,12 +679,12 @@ def summary(report):
         return out
     if not out["fixed_target"]["measured"]:
         raise ValueError("unmeasured Fixed for corrective search")
-    row = one(results, "result")
-    attempts = {k: count(row, k) for k in (
+    result_row = one(results, "result")
+    attempts = {k: count(result_row, k) for k in (
         "seed_trials", "idir_trials", "qualification_attempts", "fresh_attempts", "total_attempts")}
-    attempts["complement_trials"] = count(row, "complement_trials") if "complement_trials" in row else 0
-    attempts["repair_trials"] = count(row, "repair_trials") if "repair_trials" in row else 0
-    attempts["tonal_gain_trials"] = count(row, "tonal_gain_trials") if "tonal_gain_trials" in row else 0
+    attempts["complement_trials"] = count(result_row, "complement_trials") if "complement_trials" in result_row else 0
+    attempts["repair_trials"] = count(result_row, "repair_trials") if "repair_trials" in result_row else 0
+    attempts["tonal_gain_trials"] = count(result_row, "tonal_gain_trials") if "tonal_gain_trials" in result_row else 0
     caps = {k: count(begin, k) for k in ("seed_cap", "refinement_cap", "fresh_cap", "total_cap")}
     caps["complement_cap"] = count(begin, "complement_cap") if "complement_cap" in begin else 0
     caps["repair_cap"] = count(begin, "repair_cap") if "repair_cap" in begin else 0
@@ -699,7 +699,7 @@ def summary(report):
             and attempts["qualification_attempts"] <= caps["total_cap"] - caps["fresh_cap"]
             and attempts["total_attempts"] == attempts["qualification_attempts"] + attempts["fresh_attempts"] <= caps["total_cap"]):
         raise ValueError("inconsistent attempt budget")
-    if flag(row, "cancelled"):
+    if flag(result_row, "cancelled"):
         raise ValueError("completed report contains cancelled search")
     out["gain_context"] = gain_context(report)
     if out["fixed_headroom_gain_hypotheses"] and out["gain_context"] is None:
@@ -839,9 +839,9 @@ def summary(report):
     out["timing_ms"]["repair_qualifications"] = out["trials"]["repair"]["elapsed_us"] / 1000
     out["timing_ms"]["tonal_gain_qualifications"] = out["trials"]["tonal_gain"]["elapsed_us"] / 1000
     out["timing_ms"]["idir_qualifications"] = out["trials"]["idir"]["elapsed_us"] / 1000
-    ready = flag(row, "ready")
-    no_improvement = flag(row, "no_improvement")
-    unavailable = flag(row, "refinement_unavailable")
+    ready = flag(result_row, "ready")
+    no_improvement = flag(result_row, "no_improvement")
+    unavailable = flag(result_row, "refinement_unavailable")
     if ready:
         if no_improvement or unavailable or attempts["fresh_attempts"] != 1:
             raise ValueError("ready candidate has invalid replay state")
