@@ -8,6 +8,7 @@
 #include <QThread>
 #include <QGuiApplication>
 #include <QClipboard>
+#include <QScopedValueRollback>
 #include <cmath>
 #include <algorithm>
 #include <limits>
@@ -737,7 +738,8 @@ int AutoMatchViewModel::evaluating_domain_mask()const {
     return static_cast<int>((bits&a::candidate_domain_mask)>>a::candidate_domain_shift);
 }
 void AutoMatchViewModel::refresh() {
-    if(!owner()||publishing_)return;
+    if(!owner()||publishing_||refreshing_)return;
+    const QScopedValueRollback<bool> refreshGuard(refreshing_,true);
     refresh_offline_playback();
     action_.poll();
     canonicalAction_->poll();
