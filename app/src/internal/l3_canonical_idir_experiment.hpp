@@ -24,7 +24,8 @@ template<class Evaluate>
 [[nodiscard]] inline std::optional<IDIRExperimentResult> run_idir_experiment(
     const Baseline& baseline,const CandidateDraft& initial,const NativeDraftQualification& measured,
     const m10_frozen::TargetCost& fixed,const CoordinateInventory& original,
-    const IDIRPolicy& policy,Evaluate&& evaluate,const std::atomic<bool>* cancellation=nullptr) {
+    const IDIRPolicy& policy,Evaluate&& evaluate,const std::atomic<bool>* cancellation=nullptr,
+    std::span<const m10_frozen::ExactCacheBytes> previously_attempted={}) {
     if(!valid_idir_policy(policy)||original.center_identity!=initial.candidate_identity)return {};
     auto current=idir_rebind_inventory(baseline,initial,original);
     if(!current)return {};
@@ -45,7 +46,12 @@ template<class Evaluate>
     }
     auto pending=eligible;
     PairCursor cursor;
+    if(previously_attempted.size()>m10_frozen::kMaxRenderAnalyzeAttempts)return {};
     std::vector<m10_frozen::ExactCacheBytes> seen{initial.candidate_identity};
+    for(const auto& prior:previously_attempted) {
+        if(prior.empty())return {};
+        if(std::find(seen.begin(),seen.end(),prior)==seen.end())seen.push_back(prior);
+    }
     for(std::uint32_t pass=0;pass<policy.max_passes;++pass) {
         if(cancelled()){out.ledger.stop=IDIRStop::cancelled;return out;}
         ++out.ledger.passes;
