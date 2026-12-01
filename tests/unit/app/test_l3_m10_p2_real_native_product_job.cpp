@@ -1073,7 +1073,7 @@ private slots:
         const auto integrated=canonical::run_native_search_experiment(*base,stream,owners,*pair.value(),
             *fixed,spec,generation,amount,requested,0.0,true,integratedBudget,allow,
             [&](const canonical::CandidateDraft& seed) {
-                ++anchorCalls;return canonical_gain_fixture_inventory(*base,seed);
+                ++anchorCalls;return canonical::seed_strength_coordinates(*base,seed,48000,allow);
             });
         QVERIFY(integrated&&integrated->diagnostic_candidate_ready()&&!integrated->authorizes_apply());
         QCOMPARE(anchorCalls,std::size_t{1});
