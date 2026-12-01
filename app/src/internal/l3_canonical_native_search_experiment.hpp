@@ -1,7 +1,7 @@
 #pragma once
 #include "l3_canonical_search_experiment.hpp"
 #include "l3_canonical_fresh_native_replay.hpp"
-#include "l3_canonical_diagnostic_total.hpp"
+#include "l3_canonical_search_final_choice.hpp"
 
 namespace rgsml::app::l3_automatch::canonical {
 struct NativeSearchExperiment final {
@@ -9,11 +9,14 @@ struct NativeSearchExperiment final {
     std::optional<CanonicalDiagnosticTotal> total;
     std::optional<FreshNativeReplay> fresh;
     std::size_t fresh_attempts{};
+    std::optional<SearchFinalChoice> choice;
+    std::optional<CandidateDraft> selected_candidate;
+    std::optional<NativeDraftQualification> selected_evidence;
     [[nodiscard]] std::size_t total_attempts()const noexcept {
         return search.qualification_attempts+fresh_attempts;
     }
     [[nodiscard]] bool diagnostic_candidate_ready()const noexcept {
-        return !search.cancelled&&!search.no_improvement&&search.refinement&&total&&fresh&&
+        return !search.cancelled&&!search.no_improvement&&search.refinement&&choice&&selected_candidate&&selected_evidence&&total&&fresh&&
             fresh->conformance().native_numerical_evidence_passed();
     }
     [[nodiscard]] constexpr bool authorizes_apply()const noexcept{return false;}
@@ -51,19 +54,32 @@ template<class Coordinates>
     auto search=run_search_experiment(baseline,stream,fixed_target,budget,permissions,measure,
         coordinates,cancellation);
     if(!search)return {};
-    NativeSearchExperiment out{std::move(*search),{},{},0U};
+    NativeSearchExperiment out{std::move(*search),{},{},0U,{},{},{}};
     if(out.search.cancelled||!out.search.refinement)return out;
     if(stopped()){out.search.cancelled=true;out.search.refinement.reset();out.search.original_anchor.reset();return out;}
     const auto& seed=*stream[*out.search.screen.winner].candidate;
     if(!out.search.original_anchor)return {};
     const auto& result=*out.search.refinement;
-    out.total=canonical_diagnostic_total(baseline,seed,result.incumbent,result.evidence,fixed,*out.search.original_anchor);
-    if(!out.total)return out;
+    const auto seed_total=canonical_diagnostic_total(baseline,seed,seed,*out.search.screen.evidence,
+        fixed,*out.search.original_anchor);
+    const auto refined_total=canonical_diagnostic_total(baseline,seed,result.incumbent,result.evidence,
+        fixed,*out.search.original_anchor);
+    if(!seed_total||!refined_total)return out;
+    out.choice=choose_final_diagnostic(*seed_total,*refined_total);
+    if(!out.choice)return out;
+    const bool refined=*out.choice==SearchFinalChoice::refined;
+    const auto& final_draft=refined?result.incumbent:seed;
+    const auto& final_evidence=refined?result.evidence:*out.search.screen.evidence;
+    const auto& final_total=refined?*refined_total:*seed_total;
+    const auto fixed_balanced=m10_frozen::balanced_native_target_loss(fixed_target,fixed_target);
+    if(!fixed_balanced)return {};
+    if(!(final_total.balanced_target<*fixed_balanced)){out.search.no_improvement=true;out.choice.reset();return out;}
+    out.selected_candidate=final_draft;out.selected_evidence=final_evidence;out.total=final_total;
     if(out.total_attempts()>=budget.total_attempts)return {};
     ++out.fresh_attempts;
-    out.fresh=FreshNativeReplay::execute(baseline,result.incumbent,result.evidence,owners,originals,
+    out.fresh=FreshNativeReplay::execute(baseline,final_draft,final_evidence,owners,originals,
         fixed,spec,generation,amount,requested,independent_ceiling,file_based_lra_policy_attested,cancellation);
-    if(stopped()){out.search.cancelled=true;out.search.refinement.reset();out.search.original_anchor.reset();out.total.reset();out.fresh.reset();}
+    if(stopped()){out.search.cancelled=true;out.search.refinement.reset();out.search.original_anchor.reset();out.total.reset();out.fresh.reset();out.choice.reset();out.selected_candidate.reset();out.selected_evidence.reset();}
     return out;
 }
 } // namespace rgsml::app::l3_automatch::canonical
