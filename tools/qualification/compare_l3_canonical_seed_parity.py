@@ -40,14 +40,15 @@ def normalized_rows(report, kind):
 def validate_graph_evidence(report, value):
     seeds = graph_rows(report, "seed graph", ("sha256",))
     complements = graph_rows(report, "complement graph", ("sha256",))
+    repairs = graph_rows(report, "repair graph", ("sha256",))
     idir = graph_rows(report, "IDIR graph", ("center", "trial"))
-    for rows, kind in ((seeds, "seed trial"), (complements, "complement trial"), (idir, "IDIR trial")):
+    for rows, kind in ((seeds, "seed trial"), (complements, "complement trial"), (repairs, "repair trial"), (idir, "IDIR trial")):
         if [row[0] for row in rows] != [count(row, "index") for row in entries(report, kind)]:
             raise ValueError(f"{kind}: graph ledger does not reconcile")
     if len({row[1] for row in seeds}) != len(seeds):
         raise ValueError("duplicate exact seed graph")
     attempted = {row[1] for row in seeds}
-    for _, graph in complements:
+    for _, graph in complements + repairs:
         if graph in attempted:
             raise ValueError("duplicate complement graph")
         attempted.add(graph)
@@ -58,7 +59,7 @@ def validate_graph_evidence(report, value):
     winners = {}
     for row in entries(report, "winner graph"):
         role = row["role"]
-        if role not in ("seed", "complement", "selected", "fresh") or role in winners:
+        if role not in ("seed", "complement", "repair", "selected", "fresh") or role in winners:
             raise ValueError("invalid or duplicate winner role")
         winners[role] = digest(row["sha256"])
     if "seed" in winners and winners["seed"] not in {row[1] for row in seeds}:
@@ -76,6 +77,11 @@ def validate_graph_evidence(report, value):
         if incumbent is None or winners["complement"] not in {row[1] for row in complements}:
             raise ValueError("complement winner absent from admitted graph ledger")
         incumbent = winners["complement"]
+    if "repair" in winners:
+        if winners["repair"] not in {row["sha256"] for row in value.get("repair_evidence", [])
+                                    if row["admissible"] and row["chosen"]}:
+            raise ValueError("repair winner absent from independently admitted graph ledger")
+        incumbent = winners["repair"]
     refinement_start = incumbent
     if idir and incumbent is None:
         raise ValueError("IDIR has no admitted initial seed")
@@ -95,7 +101,14 @@ def validate_graph_evidence(report, value):
     if "fresh" in winners and winners["fresh"] != winners.get("selected"):
         raise ValueError("fresh replay graph differs from selected graph")
     if value["status"] == "diagnostic-ready":
-        expected = {"seed", "selected", "fresh"} | ({"complement"} if "complement" in winners else set())
+        expected = {"selected", "fresh"}
+        if "seed" in winners:
+            expected.add("seed")
+        for role in ("complement", "repair"):
+            if role in winners:
+                expected.add(role)
+        if not ({"seed", "repair"} & expected):
+            raise ValueError("ready graph has no admitted initial candidate")
         if set(winners) != expected:
             raise ValueError("ready parity report lacks complete winner graph evidence")
         for role in ("selected", "fresh"):
