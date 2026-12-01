@@ -3095,9 +3095,12 @@ ProjectSessionViewModel::private_m12_audition_publication() const
     return P::failed;
 }
 
-bool ProjectSessionViewModel::private_canonical_actual_readback_current(
+core::Result<project::ProjectSnapshot> ProjectSessionViewModel::capture_private_canonical_current_project(
     const l3_automatch::canonical::ActualProductReadback& readback)
 {
+    using R=core::Result<project::ProjectSnapshot>;
+    const auto fail=[] {return R::failure(core::Error{core::ErrorCode::InvalidState,
+        "L3_CANONICAL_ACTUAL_PROJECT_READBACK_STALE"});};
     if(QThread::currentThread()!=thread()||m18ProjectOperationActive_||
        isCommittingProjectOpen_||degraded_||!opened_||!sessionChainMaterialized_||
        !projectId_||!sourceId_||!referenceId_||!goldId_||
@@ -3111,14 +3114,21 @@ bool ProjectSessionViewModel::private_canonical_actual_readback_current(
        previewController_->private_manual_transfer_preview_ticket()||
        !previewController_->snapshot_provider()||
        previewController_->snapshot_provider()()!=canonicalHistoryPrepared_||
-       !private_m21_processed_scope_current(readback.actual()))return false;
+       !private_m21_processed_scope_current(readback.actual()))return fail();
     const auto stem=QString::fromStdString(readback.transaction().project().proposed().document().displayName);
-    const auto snapshot=current_snapshot(stem);
-    return snapshot&&readback.transaction().staged_after_matches(*snapshot.value(),*masteringChainState_,
-        canonicalHistory_->linked_graph(),{})&&
-        canonicalHistory_->matches(*snapshot.value(),*masteringChainState_,canonicalHistory_->linked_graph(),{})&&
-        m18CanonicalEpochProbe_(readback.publication_epoch())&&
-        private_m21_processed_scope_current(readback.actual());
+    auto snapshot=current_snapshot(stem);
+    if(!snapshot||!readback.transaction().staged_after_matches(*snapshot.value(),*masteringChainState_,
+        canonicalHistory_->linked_graph(),{})||
+        !canonicalHistory_->matches(*snapshot.value(),*masteringChainState_,canonicalHistory_->linked_graph(),{})||
+        !m18CanonicalEpochProbe_(readback.publication_epoch())||
+        !private_m21_processed_scope_current(readback.actual()))return fail();
+    return snapshot;
+}
+
+bool ProjectSessionViewModel::private_canonical_actual_readback_current(
+    const l3_automatch::canonical::ActualProductReadback& readback)
+{
+    return static_cast<bool>(capture_private_canonical_current_project(readback));
 }
 
 bool ProjectSessionViewModel::private_m21_processed_scope_current(
