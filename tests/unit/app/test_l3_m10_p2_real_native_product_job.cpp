@@ -1212,6 +1212,17 @@ private slots:
         QCOMPARE(result->invocations,static_cast<std::size_t>(calls.load()));
         QVERIFY(result->invocations>=1U&&result->invocations<=2U&&runtime.clean());
     }
+    void canonicalParallelRuntimeRequiresOwnerEpoch() {
+        canonical::SeedBatchRuntime runtime({64U,64U});
+        QVERIFY(!runtime.ready());
+        auto foreign=std::async(std::launch::async,[&runtime]{
+            return runtime.begin()||runtime.ready();
+        });
+        QVERIFY(!foreign.get());
+        QVERIFY(runtime.begin()&&runtime.ready());
+        QVERIFY(!runtime.begin());
+        QVERIFY(runtime.clean());
+    }
     void canonicalSeedScreenRejectsUnsafeBestLoss() {
         const auto base=canonical_fixture();QVERIFY(base);
         const auto a1=canonical_gain_fixture_draft(*base,1.0);
