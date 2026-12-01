@@ -116,6 +116,9 @@ def compare(serial, parallel):
     return {"status": "qualified-parity" if a["status"] == "diagnostic-ready" else "matched-negative-outcome",
             "companion_completed": companions, "serial_fallbacks": fallbacks,
             "serial_timing_ms": a["timing_ms"], "parallel_timing_ms": b["timing_ms"],
+            "serial_process_memory_bytes": a["process_memory_bytes"],
+            "parallel_process_memory_bytes": b["process_memory_bytes"],
+            "memory_scope": "process lifetime high-water marks; not isolated per-candidate bounds",
             "quality_status": a["status"], "authorizes_product_apply": False}
 
 
