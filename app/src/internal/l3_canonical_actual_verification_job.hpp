@@ -20,7 +20,10 @@ public:
         const auto& preview=readback.transaction().typed().graphs().preview();
         const auto context=qualification_context(owners,*fixed,policy.exact_generation,
             policy.amount,policy.requested,policy.independent_ceiling_db_tp);
-        if(!context||!accepted.context||!accepted.context->matches(*context)||
+        const auto candidateJob=NativeDraftJob::create(preview.rollback_ordinary(),preview.ordinary(),owners);
+        const auto expected=candidateJob?qualification_ticket(*candidateJob,owners,policy.exact_generation,
+            fixed->exact_fixed_ticket):std::nullopt;
+        if(!expected||accepted.ticket!=*expected||!context||!accepted.context||!accepted.context->matches(*context)||
            !preview.render_owner_matches(owners)||accepted.pass!=QualificationPass::candidate||
            !accepted.admissible_diagnostic()||accepted.candidate_identity!=preview.ordinary().candidate_identity||
            !policy.file_based_lra_policy_attested||!policy.exact_current_endpoint_safety_attested||
