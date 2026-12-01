@@ -41,6 +41,10 @@ inline std::string graph_digest(const m10_frozen::ExactCacheBytes& bytes) {
 }
 inline void scheduled(const NativeScheduledSearch& result) {
     const auto& run=result.experiment;
+    qInfo("Canonical music gain context fixed_peak=%.17g residual_db=%.17g prior_gain_db=%.17g",
+        result.gain_context.fixed_peak_linear.value_or(std::numeric_limits<double>::quiet_NaN()),
+        result.gain_context.residual_db.value_or(std::numeric_limits<double>::quiet_NaN()),
+        result.gain_context.prior_input_gain_db);
     qInfo("Canonical music concurrency outcome parallel_requested=%d companion_completed=%zu serial_fallbacks=%zu",
         run.search.parallel_seeds_requested?1:0,run.search.companion_seed_completions,run.search.serial_seed_fallbacks);
     for(std::size_t i=0;i<result.stream.size();++i) {

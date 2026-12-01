@@ -21,9 +21,14 @@ struct ScheduledSearchPolicy final {
     bool refine_unchanged_active_input_gain{};
     bool fixed_headroom_gain_hypotheses{};
 };
+struct GainHypothesisContext final {
+    std::optional<double> fixed_peak_linear,residual_db;
+    double prior_input_gain_db{};
+};
 struct NativeScheduledSearch final {
     std::vector<SeedStreamEntry> stream;
     NativeSearchExperiment experiment;
+    GainHypothesisContext gain_context;
     [[nodiscard]] constexpr bool authorizes_apply()const noexcept{return false;}
 };
 // Actual P/G/F-derived seed generation and bounded canonical search,
@@ -68,6 +73,10 @@ struct NativeScheduledSearch final {
                 policy.refine_unchanged_active_input_gain&&gate.corrective[3]);
         },cancellation,parallel);
     if(!result)return {};
-    return NativeScheduledSearch{std::move(*stream),std::move(*result)};
+    const auto& prior=std::get<dsp::GainParameters>(baseline.bindings[0].parameters);
+    GainHypothesisContext gain_context{fixed.measured_m16_linear_peak,
+        bank->gain?std::optional<double>{bank->gain->payload.gain_db()}:std::nullopt,
+        baseline.chain.instances()[0].active()?prior.gain_db():0.0};
+    return NativeScheduledSearch{std::move(*stream),std::move(*result),gain_context};
 }
 } // namespace rgsml::app::l3_automatch::canonical
