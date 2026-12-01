@@ -21,6 +21,7 @@
 #include "internal/l3_native_quality_names.hpp"
 #include "internal/l3_native_residual_reconcile.hpp"
 #include "internal/l3_canonical_trial_render.hpp"
+#include "internal/l3_canonical_native_qualification.hpp"
 #include "internal/l3_canonical_gain_fold.hpp"
 #include "internal/l3_canonical_pcm_comparison.hpp"
 #include "internal/l3_canonical_coordinate_decode.hpp"
@@ -164,6 +165,50 @@ private slots:
             return c.macro==m09::MacroMode::none&&c.micro!=m09::MicroMode::none;}));
         a::NativeFamilyQualityAudit audit;
         m09::audit_native_domain_selection(selected,audit);QVERIFY(audit.domains[1].reconciled());
+    }
+    void canonicalNativeJobBindsOwnerAndScope() {
+        const auto base=canonical_fixture();QVERIFY(base);
+        const auto gain=dsp::GainParameters::create(3.0);QVERIFY(gain);
+        const canonical::SlotEdit edit{canonical::Slot::input_gain,base->bindings[0].instance_id,*gain.value(),false};
+        const auto candidate=canonical::draft(*base,std::span<const canonical::SlotEdit>{&edit,1});QVERIFY(candidate);
+        const auto rate=core::SampleRate::create(48000);
+        const auto block=core::FrameCount::create(1024);
+        const auto frames=core::FrameCount::create(4096);
+        QVERIFY(rate&&block&&frames);
+        const auto fmt=audio::AudioFormat::create(*rate.value(),audio::ChannelLayout::STEREO_LR);QVERIFY(fmt);
+        auto source=audio::AudioBuffer::create(*fmt.value(),audio::FrameDomainId::SOURCE_PROCESSING_RATE,
+            core::FrameIndex{0},*frames.value());QVERIFY(source);
+        for(std::size_t ch=0;ch<2U;++ch) {
+            const auto plane=source.value()->mutable_view().channel(ch);QVERIFY(plane);
+            for(std::size_t i=0;i<plane.value()->size();++i)(*plane.value())[i]=0.1*std::sin(static_cast<double>(i)*0.1);
+        }
+        const auto empty=dsp::ProcessingChain::restore(*base->registry,base->chain.context(),1U,{});QVERIFY(empty);
+        const auto request=render::RenderRequest::create(source.value()->view(),source.value()->view().absolute_range(),
+            *empty.value(),{},*block.value());QVERIFY(request);
+        auto actualPrepared=render::render_preview(*request.value(),*base->registry);QVERIFY(actualPrepared);
+        const auto prepared=std::make_shared<const render::RenderResult>(std::move(*actualPrepared.value()));
+        const a::OfflineProductOwnerStamp stamp{1U,2U,3U,"source","prepared","reference","gold"};
+        const a::m10_frozen::P2NativeProductWorkerScope scope{stamp,prepared,base->registry,
+            base->chain,base->bindings,*block.value(),true};
+        const auto job=canonical::NativeDraftJob::create(*base,*candidate,scope);QVERIFY(job);
+        QVERIFY(job->still_current(scope)&&!job->authorizes_apply());
+        const auto rendered=job->execute();QVERIFY(rendered);
+        QVERIFY(job->result_has_expected_scope(*rendered.value()));
+        QVERIFY(!job->result_has_expected_scope(*prepared));
+        const auto direct=canonical::render_draft(*base,*candidate,source.value()->view(),*block.value());QVERIFY(direct);
+        const auto cmp=canonical::compare_pcm(rendered.value()->view(),direct.value()->view());
+        QVERIFY(cmp&&cmp->bit_identical());
+        const auto ticket=canonical::qualification_ticket(*job,scope,"generation","fixed");QVERIFY(ticket);
+        QVERIFY(ticket==canonical::qualification_ticket(*job,scope,"generation","fixed"));
+        QVERIFY(ticket!=canonical::qualification_ticket(*job,scope,"other","fixed"));
+        auto staleStamp=stamp;++staleStamp.m18_owner_epoch;
+        const a::m10_frozen::P2NativeProductWorkerScope stale{staleStamp,prepared,base->registry,
+            base->chain,base->bindings,*block.value(),true};
+        QVERIFY(!job->still_current(stale));
+        QVERIFY(!canonical::qualification_ticket(*job,stale,"generation","fixed"));
+        const a::m10_frozen::P2NativeProductWorkerScope refused{stamp,prepared,base->registry,
+            base->chain,base->bindings,*block.value(),false};
+        QVERIFY(!canonical::NativeDraftJob::create(*base,*candidate,refused));
     }
     void canonicalCoordinatesRespectExplicitEligibility() {
         const auto base=canonical_fixture();QVERIFY(base);
