@@ -70,6 +70,7 @@ inline void scheduled(const NativeScheduledSearch& result) {
     if(run.selected_evidence) {
         target("selected",run.selected_evidence->target);
         proximity("selected",run.selected_evidence->proximity);
+        observation("selected",0U,summarize_attempt(*run.selected_evidence));
     }
     if(run.total)qInfo("Canonical music cost raw=%.12g balanced=%.12g R=%.12g C=%.12g total=%.12g",
         run.total->raw_target,run.total->balanced_target,run.total->reference_distance,
@@ -77,6 +78,11 @@ inline void scheduled(const NativeScheduledSearch& result) {
     if(run.fresh) {
         target("fresh",run.fresh->evidence().target);
         proximity("fresh",run.fresh->evidence().proximity);
+        observation("fresh",0U,summarize_attempt(run.fresh->evidence()));
+        const auto& gate=run.fresh->conformance();
+        qInfo("Canonical music fresh conformance context=%d independent_ticket=%d safety=%d bindings=%d proximity=%d",
+            gate.same_context?1:0,gate.independent_ticket?1:0,gate.safety_pass?1:0,
+            gate.bindings.complete_passing_evidence()?1:0,gate.proximity.all_required_pass()?1:0);
     }
     qInfo("Canonical music result ready=%d seed_trials=%zu idir_trials=%zu qualification_attempts=%zu fresh_attempts=%zu total_attempts=%zu no_improvement=%d refinement_unavailable=%d cancelled=%d",
         run.diagnostic_candidate_ready()?1:0,run.search.screen.trials.size(),
