@@ -170,6 +170,38 @@ def trial_domain_evidence(report):
     return observations
 
 
+
+def domain_opportunity_evidence(report, fixed, fresh=None):
+    """Measured feasible search opportunities; never combine independent winners."""
+    values = trial_domain_evidence(report)
+    eligible = []
+    for phase, kind in (("seed", "seed trial"), ("complement", "complement trial"),
+                        ("repair", "repair trial"), ("idir", "IDIR trial")):
+        for row in entries(report, kind):
+            if flag(row, "measured") and flag(row, "admissible"):
+                index = count(row, "index")
+                eligible.append((phase, index, values[(phase, index)]))
+    result = {}
+    for name in DOMAIN_NAMES:
+        fixed_domain = fixed["domains"][name]
+        if not fixed_domain["requested"]:
+            continue
+        baseline = fixed_domain["raw_pct"]
+        final = fresh["domains"][name]["raw_pct"] if fresh is not None else None
+        measured = [(phase, index, domains[name]["raw_pct"])
+                    for phase, index, domains in eligible
+                    if domains[name]["raw_pct"] is not None]
+        best = max(measured, key=lambda x: x[2], default=None)
+        result[name] = dict(
+            comparable_admissible=len(measured),
+            improving_over_fixed=sum(v > baseline for _, _, v in measured) if baseline is not None else None,
+            fixed_raw_pct=baseline,
+            final_raw_pct=final,
+            best_measured=dict(phase=best[0], index=best[1], raw_pct=best[2]) if best else None,
+            best_minus_final_pp=best[2] - final if best is not None and final is not None else None)
+    return dict(domains=result, authorizes_product_apply=False)
+
+
 def seed_family_evidence(report):
     """Reconcile the ordered seed stream with physically attempted graphs."""
     rows = [row for row in entries(report, "seed") if "disposition" in row]
@@ -694,6 +726,8 @@ def summary(report):
         out["status"] = ("no-improvement" if no_improvement else
                          "refinement-unavailable" if unavailable else
                          "no-conforming-candidate")
+    out["domain_opportunity_evidence"] = domain_opportunity_evidence(
+        report, out["fixed_proximity"], out.get("fresh_proximity"))
     return out
 
 
