@@ -424,6 +424,28 @@ private slots:
         QVERIFY(unavailable&&unavailable->refinement_unavailable&&!unavailable->refinement);
         QVERIFY(unavailable->screen.evidence&&unavailable->qualification_attempts==1U);
     }
+    void canonicalMixedDynamicsHypothesisPreservesOrdinarySlots() {
+        namespace m09=a::m09_frozen;
+        const auto base=canonical_fixture(false);QVERIFY(base);
+        const auto comp=dsp::CompressorParameters::create(dsp::CompressorDetectorMode::RMS,
+            dsp::CompressorChannelLink::LINKED_MAX,-20.0,1.5,6.0,30.0,200.0,50.0,5.0,100.0,0.0);
+        const auto transient=dsp::TransientShaperParameters::create(1.0,-0.5);
+        QVERIFY(comp&&transient);
+        m09::NativeFamilySeedBank bank;
+        bank.macro[0]=m09::NativeCompressorSeed{*comp.value(),0.5,-20.0,false};
+        bank.micro[2]=*transient.value();
+        const auto requests=canonical::domain_seed_requests(*base,bank,{false,true,false,false});
+        QVERIFY(requests);
+        canonical::SeedPermissions allow;allow.allow_payload_change.fill(true);allow.allow_activation.fill(true);
+        const auto mixed=canonical::mixed_dynamics_request(*base,bank,*requests,allow);
+        QVERIFY(mixed&&mixed->family.macro==m09::MacroMode::linked_max&&mixed->family.micro==m09::MicroMode::balanced);
+        const auto candidate=canonical::canonical_seed_family(*base,bank,mixed->family,allow);
+        QVERIFY(candidate&&candidate->chain.instances()[3].active()&&candidate->chain.instances()[4].active());
+        QVERIFY(candidate->bindings[3].instance_id==base->bindings[3].instance_id);
+        QVERIFY(candidate->bindings[4].instance_id==base->bindings[4].instance_id);
+        allow.allow_activation[3]=false;
+        QVERIFY(!canonical::mixed_dynamics_request(*base,bank,*requests,allow));
+    }
     void canonicalUnifiedSearchBudgetReservesFreshReplay() {
         canonical::SearchBudget budget;
         QVERIFY(canonical::valid_search_budget(budget));
