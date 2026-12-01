@@ -21,9 +21,10 @@ def expected_fractions(context, ceiling):
 
 
 def compare(baseline, experiment, provenance):
-    if provenance.get("profile") not in ("canonical-headroom", "canonical-headroom-complement", "canonical-quality-suite"):
+    if provenance.get("profile") not in ("canonical-headroom", "canonical-headroom-complement", "canonical-quality-suite", "canonical-live-quality"):
         raise ValueError("wrong headroom profile")
-    a, b = (bind_provenance(summary(report), provenance) for report in (baseline, experiment))
+    a = bind_provenance(summary(baseline), provenance, "baseline")
+    b = bind_provenance(summary(experiment), provenance, "experiment")
     if (a["fixed_headroom_gain_hypotheses"] is not False or b["fixed_headroom_gain_hypotheses"] is not True
             or a["bounded_input_gain_hypotheses"] is not False or b["bounded_input_gain_hypotheses"] is not False):
         raise ValueError("incorrect headroom policies")
