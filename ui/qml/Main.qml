@@ -1059,19 +1059,18 @@ ApplicationWindow {
         property var amountValues: [100, 100, 100, 100, 100]
         property var amountDrafts: ["100", "100", "100", "100", "100"]
         readonly property var amountProject: typeof projectSession !== "undefined" ? projectSession : null
-        property bool restoringAmounts: false
         function restoreProjectAmounts() {
             if (!amountProject || amountProject.autoMatchAmounts === undefined) return
             const restored = Array.from(amountProject.autoMatchAmounts)
             if (restored.length !== 5) return
-            restoringAmounts = true
             amountValues = restored
             amountDrafts = restored.map(n => String(n))
-            restoringAmounts = false
         }
-        onAmountValuesChanged: {
-            if (!restoringAmounts && amountProject && amountProject.setAutoMatchAmounts !== undefined)
-                amountProject.setAutoMatchAmounts(amountValues)
+        function persistAmountValues(next) {
+            if (amountProject && amountProject.setAutoMatchAmounts !== undefined
+                && !amountProject.setAutoMatchAmounts(next)) return false
+            amountValues = next
+            return true
         }
         Component.onCompleted: restoreProjectAmounts()
         property Connections amountRestoreConnection: Connections {
@@ -1109,7 +1108,7 @@ ApplicationWindow {
             const n = Number(String(amountDrafts[index]).trim())
             const next = amountValues.slice()
             next[index] = n
-            amountValues = next
+            if (!persistAmountValues(next)) return false
             setAmountDraft(index, String(n))
             return true
         }
@@ -1132,8 +1131,9 @@ ApplicationWindow {
             // Validate every draft before committing any or starting a worker.
             for (let i = 0; i < 5; ++i)
                 if (amountError(i).length > 0) return false
-            for (let i = 0; i < 5; ++i)
-                if (!commitAmount(i)) return false
+            const committed = amountDrafts.map(raw => Number(String(raw).trim()))
+            if (!persistAmountValues(committed)) return false
+            amountDrafts = committed.map(n => String(n))
             const started = match.startProduct(amountValues[0]/100, amountValues[1]/100,
                 amountValues[2]/100, amountValues[3]/100, amountValues[4]/100)
             // Start refusal is reported in the global status register.
@@ -2619,7 +2619,7 @@ ApplicationWindow {
                                     return autoMatchAmounts.amountValue(0) === 71
                                         && autoMatchAmounts.amountDrafts[0] === "71"
                                 } finally {
-                                    autoMatchAmounts.amountValues = beforeValues
+                                    autoMatchAmounts.persistAmountValues(beforeValues)
                                     autoMatchAmounts.amountDrafts = beforeDrafts
                                 }
                             }
