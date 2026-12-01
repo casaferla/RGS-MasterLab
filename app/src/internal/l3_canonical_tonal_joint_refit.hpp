@@ -1,0 +1,96 @@
+#pragma once
+#include "l3_m09_native_eq_atom.hpp"
+#include <algorithm>
+#include <cmath>
+
+namespace rgsml::app::l3_automatch::canonical {
+// Research proxy only. Fit an already authorized stereo seed on its
+// exact T01 support; no new centers, IDs, bands or eligibility rules.
+struct TonalRefitResult final {
+    dsp::ParametricEqParameters payload;
+    double initial_proxy_cost{}, final_proxy_cost{};
+    std::size_t accepted_moves{};
+};
+[[nodiscard]] inline std::optional<TonalRefitResult> refit_tonal_seed(
+    const dsp::ParametricEqParameters& initial,
+    std::span<const m09_frozen::NativeEqFitCell> cells,core::SampleRate rate) {
+    if(cells.empty()||initial.bands().empty()||initial.bands().size()>6U)return {};
+    std::vector<double> frequencies;
+    double mass=0.0;
+    for(const auto& c:cells) {
+        if(!std::isfinite(c.frequency_hz)||c.frequency_hz<20.0||
+           c.frequency_hz>std::min(20000.0,0.45*static_cast<double>(rate.value()))||
+           !std::isfinite(c.residual_db)||!std::isfinite(c.frozen_normalized_weight)||
+           c.frozen_normalized_weight<=0.0||(c.protected_cell&&c.residual_db!=0.0))return {};
+        frequencies.push_back(c.frequency_hz);
+        mass+=c.frozen_normalized_weight*(c.protected_cell?4.0:1.0);
+    }
+    if(!std::isfinite(mass)||mass<=0.0)return {};
+    const auto gain=[](const dsp::EqBandParameters& band)->std::optional<double>{
+        if(!band.enabled()||band.routing()!=dsp::EqRouting::STEREO)return {};
+        if(const auto* b=std::get_if<dsp::BellPayload>(&band.payload()))return b->gain_db;
+        if(const auto* s=std::get_if<dsp::ShelfPayload>(&band.payload()))return s->gain_db;
+        return {};
+    };
+    const auto score=[&](const std::vector<dsp::EqBandParameters>& bands)->std::optional<double>{
+        std::vector<double> response(cells.size(),0.0);
+        double penalty=0.0;
+        for(const auto& band:bands) {
+            const auto g=gain(band);
+            if(!g||!std::isfinite(*g)||std::abs(*g)>3.0)return {};
+            penalty+=0.01*(*g)*(*g);
+            const auto curve=dsp::evaluate_band_response(band,frequencies,rate);
+            if(!curve||curve.value()->size()!=cells.size())return {};
+            for(std::size_t i=0;i<cells.size();++i) {
+                const double db=(*curve.value())[i].magnitude_db;
+                if(!std::isfinite(db))return {};
+                response[i]+=db;
+            }
+        }
+        // T01 is a normalized shape: a common response offset is not
+        // tonal correction. Estimate it on the same supported cells.
+        double offset=0.0;
+        for(std::size_t i=0;i<cells.size();++i)
+            offset+=cells[i].frozen_normalized_weight*(cells[i].protected_cell?4.0:1.0)*
+                (response[i]-cells[i].residual_db)/mass;
+        double loss=penalty;
+        for(std::size_t i=0;i<cells.size();++i) {
+            const double r=response[i]-offset-cells[i].residual_db;
+            loss+=cells[i].frozen_normalized_weight*(cells[i].protected_cell?4.0:1.0)*
+                (2.0*(std::hypot(1.0,r)-1.0))/mass;
+        }
+        if(!std::isfinite(loss))return {};
+        return loss;
+    };
+    auto bands=initial.bands();
+    const auto first=score(bands);
+    if(!first)return {};
+    double best=*first;
+    std::size_t accepted=0U;
+    for(const double step:{1.0,0.5,0.25}) {
+        for(std::size_t i=0;i<bands.size();++i) {
+            const auto g=gain(bands[i]);if(!g)return {};
+            auto selected=bands[i];
+            double selected_score=best;
+            for(const double direction:{-1.0,1.0}) {
+                const double value=std::clamp(*g+direction*step,-3.0,3.0);
+                if(value==*g)continue;
+                auto payload=bands[i].payload();
+                if(auto* b=std::get_if<dsp::BellPayload>(&payload))b->gain_db=value;
+                else if(auto* s=std::get_if<dsp::ShelfPayload>(&payload))s->gain_db=value;
+                else return {};
+                const auto changed=dsp::EqBandParameters::create(bands[i].band_id(),true,
+                    bands[i].filter_type(),bands[i].routing(),std::move(payload));
+                if(!changed)return {};
+                auto trial=bands;trial[i]=*changed.value();
+                const auto cost=score(trial);if(!cost)return {};
+                if(*cost+1e-12<selected_score){selected=*changed.value();selected_score=*cost;}
+            }
+            if(selected_score<best){bands[i]=std::move(selected);best=selected_score;++accepted;}
+        }
+    }
+    auto payload=dsp::ParametricEqParameters::create(std::move(bands));
+    if(!payload)return {};
+    return TonalRefitResult{std::move(*payload.value()),*first,best,accepted};
+}
+} // namespace rgsml::app::l3_automatch::canonical
