@@ -1,5 +1,6 @@
 #pragma once
 #include "l3_native_seed_measurement_carriers.hpp"
+#include "l3_candidate_activity.hpp"
 // One real candidate render -> one M19 and one M20 pass. The optional
 // native M20 spectral and coherent-stereo taps observe the SAME FFT
 // frames; distinct frozen P04 20ms/5ms FFT reads SAME rendered PCM.
@@ -57,6 +58,7 @@ struct ProductNativeOnePassSpec final {
     std::shared_ptr<const offline::PlaybackAdmission> playback_admission; // absent in isolated replay
     // Owner-snapshotted optional prefix envelope, not numeric/cache identity.
     offline::ResourceLedger::Envelope retained_prefix_envelope{};
+    std::shared_ptr<CandidateActivity> candidate_activity{}; // display-only, not cache identity
 };
 // Resolve an omitted FFT size from the actual source rate, without
 // granting any missing Phase6 grid/grade or changing caller definitions.

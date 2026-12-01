@@ -74,6 +74,7 @@ measure_m10_p2_full_native_once(
     using R=core::Result<M10P2FullNativeEvidence>;
     if(exact_prefix&&exact_fixed_prefix)return R::failure(core::Error{
         core::ErrorCode::InvalidState,"L3_M10_AMBIGUOUS_PREFIX_CACHE"});
+    const CandidateActivity::Scope activity{spec.candidate_activity,job.candidate_activity_mask()};
     core::Result<ProductNativeOnePassResult> measured=
         exact_prefix
         ?measure_real_product_candidate_once(

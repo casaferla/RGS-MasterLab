@@ -9,6 +9,7 @@
 #include "l3_m10_p2_memory_budget.hpp"
 #include "l3_m10_exact_native_graph_content.hpp"
 #include "l3_product_offline_trial_job.hpp"
+#include "l3_candidate_activity.hpp"
 #include <rgsml/render/render_preview.hpp>
 #include <rgsml/render/render_request.hpp>
 #include <rgsml/dsp/processing_chain.hpp>
@@ -286,6 +287,15 @@ private:
     }
 
 public:
+    [[nodiscard]] std::uint32_t candidate_activity_mask() const noexcept {
+        std::uint32_t mask=0U;
+        for(const auto& node:linked_.instances())
+            if(node.active())mask|=candidate_activity_bit(node.module_type_id());
+        if(!p2_bindings_.empty()&&!baseline_manual_bindings_.empty()&&
+           p2_bindings_.back().parameters!=baseline_manual_bindings_.back().parameters)
+            mask|=candidate_activity_bit("rgsml.dsp.streaming-true-peak-limiter");
+        return mask;
+    }
     // All ordinary trials share this upstream segment. Bound storage to
     // one immutable PCM snapshot; do not retain large telemetry sidecars.
     [[nodiscard]] core::Result<M10ExactFixedPrefix>
