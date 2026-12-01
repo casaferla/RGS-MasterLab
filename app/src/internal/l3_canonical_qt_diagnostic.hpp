@@ -1,5 +1,6 @@
 #pragma once
 #include "l3_canonical_native_scheduled_search.hpp"
+#include "l3_canonical_numeric_population_digest.hpp"
 #include "l3_native_qt_search_worker.hpp"
 
 namespace rgsml::app::l3_automatch::canonical {
@@ -16,6 +17,7 @@ struct QtDiagnosticResult final {
     std::optional<NativeScheduledSearch> search;
     std::int64_t originals_ms{},fixed_ms{},search_ms{};
     bool fixed_already_satisfies{};
+    std::string fixed_population_digest;
     [[nodiscard]] constexpr bool authorizes_apply()const noexcept{return false;}
 };
 [[nodiscard]] inline QtDiagnosticResult run_qt_canonical_diagnostic(
@@ -61,6 +63,7 @@ struct QtDiagnosticResult final {
     if(!fixed){out.phase=QtDiagnosticPhase::fixed_unavailable;return out;}
     const auto gate=m11_frozen::assess_native_fixed_targets(*fixed,policy.amount,policy.requested);
     if(!gate.valid_current){out.phase=QtDiagnosticPhase::fixed_unavailable;return out;}
+    out.fixed_population_digest=numerical_population_digest(fixed->measured_fixed);
     out.fixed_target=m10_frozen::diagnostic_native_target_loss(*fixed,fixed->measured_fixed,policy.amount,gate.corrective);
     out.fixed_proximity=m08_frozen::measure_native_gold_proximity(fixed->measured_fixed,policy.requested,true);
     if(gate.all_requested_targets_met){out.fixed_already_satisfies=true;out.phase=QtDiagnosticPhase::completed;return out;}
