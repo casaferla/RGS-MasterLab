@@ -8396,6 +8396,23 @@ m12RealProductAtomicMaterializationUndoRedoAndSaveAs()
     QVERIFY(importedRoundtrip);
     QVERIFY(m::m12_exact_project_snapshot_equal(
         *importedRoundtrip.value(),*saved.value()));
+    const QVariantList importedAmounts{75,0,85,90,95};
+    QVERIFY(imported.project.setAutoMatchAmounts(importedAmounts));
+    QVERIFY(imported.project.can_save_project());
+    QVERIFY(imported.project.private_m13_fresh_probe_still_current(*importedM13.value()));
+    const auto importedAmountPath=dir.filePath(QStringLiteral("m12-linked-amounts.rgsml"));
+    imported.project.saveProjectAs(QUrl::fromLocalFile(importedAmountPath));
+    QVERIFY2(QFileInfo::exists(importedAmountPath),qPrintable(imported.project.error_message()));
+    const auto importedAmountArchive=load_project(importedAmountPath);
+    QVERIFY(importedAmountArchive);
+    auto importedAmountDoc=importedRoundtrip.value()->document();
+    const auto importedAmountExtension=app::l3_automatch::with_project_amounts(importedAmountDoc.extensions,
+        app::l3_automatch::ProjectAmounts{75,0,85,90,95});
+    QVERIFY(importedAmountExtension);
+    importedAmountDoc.extensions=*importedAmountExtension.value();
+    const auto importedAmountExpected=project::ProjectSnapshot::create(std::move(importedAmountDoc),
+        importedRoundtrip.value()->optional_entries());
+    QVERIFY(importedAmountExpected&&m::m12_exact_project_snapshot_equal(*importedAmountArchive.value(),*importedAmountExpected.value()));
 
     // Without the physical exclusive Product lease, even an otherwise
     // valid saved REF chain is rejected BEFORE replacing SOURCE.
@@ -8476,12 +8493,28 @@ m12RealProductAtomicMaterializationUndoRedoAndSaveAs()
     QVERIFY(imported.project.private_m13_fresh_probe_still_current(
         *importedM13.value()));
 
+    // Reopen the linked archive with a different future search preference;
+    // the historic linked graph and its independently rendered PCM survive.
+    const auto priorAmountPcm=importedProcessed;
+    imported.project.openProject(QUrl::fromLocalFile(importedAmountPath));
+    QVERIFY2(imported.project.error_message().isEmpty(),qPrintable(imported.project.error_message()));
+    QVERIFY(!imported.project.degraded());
+    QCOMPARE(imported.project.auto_match_amounts(),importedAmounts);
+    const auto amountTicket=imported.previewController->private_m12_product_preview_ticket();
+    QVERIFY(amountTicket&&amountTicket->replay);
+    QVERIFY(m::m12_reopened_persisted_replay_matches_exact_ticket(importedAmountArchive.value()->document(),*amountTicket->replay));
+    QTRY_COMPARE_WITH_TIMEOUT(imported.previewController->preview_status(),QStringLiteral("READY"),10000);
+    QVERIFY(priorAmountPcm&&importedProcessed);
+    const auto amountPcm=app::l3_automatch::canonical::compare_pcm(priorAmountPcm->view(),importedProcessed->view());
+    QVERIFY(amountPcm&&amountPcm->bit_identical());
+
     // An ordinary Project Open with the SAME SOURCE is a different
     // ownership transaction. It must retire the imported REF graph and
     // any stale reopened readback before a new MANUAL preview is made.
     imported.project.openProject(QUrl::fromLocalFile(baseline));
     QVERIFY2(imported.project.error_message().isEmpty(),
              imported.project.error_message().toUtf8().constData());
+    QCOMPARE(imported.project.auto_match_amounts(),(QVariantList{100,100,100,100,100}));
     QVERIFY(!imported.previewController->
         has_private_m12_product_preview_ticket());
     QVERIFY(!imported.project.private_m13_fresh_probe_still_current(
