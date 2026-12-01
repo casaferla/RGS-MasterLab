@@ -405,7 +405,7 @@ private slots:
         const auto frames=core::FrameCount::create(48000*12);
         const auto block=core::FrameCount::create(4096);
         QVERIFY(fs&&frames&&block);
-        const auto format=audio::AudioFormat::create(*fs.value(),audio::ChannelLayout::MONO);
+        const auto format=audio::AudioFormat::create(*fs.value(),audio::ChannelLayout::MONO_C);
         QVERIFY(format);
         auto source=audio::AudioBuffer::create(*format.value(),audio::FrameDomainId::SOURCE_PROCESSING_RATE,
             core::FrameIndex{0},*frames.value());
