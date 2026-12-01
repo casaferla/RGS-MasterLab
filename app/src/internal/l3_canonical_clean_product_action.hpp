@@ -58,7 +58,11 @@ public:
         }
     }
     [[nodiscard]] bool adopt_for_qualification(bool confirmed) {
-        if(!owner()||!confirmed||!review()||!session_||!current(*session_))return false;
+        if(!owner()||!confirmed||!review()||!session_)return false;
+        if(!current(*session_)){
+            review_.reset();session_.reset();
+            return fail(Phase::stale,"L3_CANONICAL_REVIEW_STALE");
+        }
         const auto applied=review_->apply_for_qualification(project_owner(),true);
         if(!applied)return fail(Phase::failed,applied.error()->message());
         phase_=Phase::awaiting_publication;
@@ -106,7 +110,10 @@ public:
                 phase_=Phase::review_ready;
             }catch(...){(void)fail(Phase::failed,"L3_CANONICAL_SEARCH_COMPLETION_EXCEPTION");}
         }
-        if(phase_==Phase::review_ready&&session_&&!current(*session_)){review_.reset();phase_=Phase::stale;}
+        if(phase_==Phase::review_ready&&session_&&!current(*session_)){
+            review_.reset();session_.reset();
+            (void)fail(Phase::stale,"L3_CANONICAL_REVIEW_STALE");
+        }
         if(phase_==Phase::awaiting_publication){
             using P=ProjectSessionViewModel::M12AuditionPublication;
             const auto publication=project_owner().private_m12_audition_publication();
@@ -114,10 +121,22 @@ public:
             if(publication!=P::ready){(void)fail(Phase::verification_incomplete,"L3_CANONICAL_PUBLICATION_UNAVAILABLE");return;}
             if(!begin_verification())return;
         }
+        // Retire stale evidence immediately, rather than finish an expensive
+        // analysis of a realization which is no longer authoritative.
+        if(phase_==Phase::verifying&&!evidence_current()){
+            stale_cancel_=true;
+            cancel_->store(true,std::memory_order_release);phase_=Phase::cancelling;
+        }
         if(verification_.valid()&&verification_.wait_for(0ms)==std::future_status::ready){
             try {
                 auto done=verification_.get();
-                if(cancel_->load(std::memory_order_acquire)||!done||!done->passes()||!evidence_current()){
+                if(stale_cancel_){
+                    (void)fail(Phase::verification_incomplete,"L3_CANONICAL_ACTUAL_READBACK_STALE");return;
+                }
+                if(cancel_->load(std::memory_order_acquire)){
+                    (void)fail(Phase::verification_incomplete,"L3_CANONICAL_VERIFICATION_CANCELLED_AFTER_APPLY");return;
+                }
+                if(!done||!done->passes()||!evidence_current()){
                     (void)fail(Phase::verification_incomplete,"L3_CANONICAL_ACTUAL_NUMERICAL_UNAVAILABLE");return;}
                 evidence_=std::move(done);phase_=Phase::numerical_pass;
             }catch(...){(void)fail(Phase::verification_incomplete,"L3_CANONICAL_VERIFICATION_COMPLETION_EXCEPTION");}
