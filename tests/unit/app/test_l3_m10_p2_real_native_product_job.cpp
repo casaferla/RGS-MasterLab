@@ -38,6 +38,7 @@
 #include "internal/l3_canonical_project_transition_carriers.hpp"
 #include "internal/l3_canonical_clean_project_draft.hpp"
 #include "internal/l3_canonical_clean_project_rollback.hpp"
+#include "internal/l3_canonical_clean_project_redo.hpp"
 #include "internal/l3_canonical_typed_replay.hpp"
 #include "internal/l3_canonical_diagnostic_total.hpp"
 #include "internal/l3_canonical_native_search_experiment.hpp"
@@ -2096,6 +2097,40 @@ private slots:
         QVERIFY(explicitUndo&&explicitUndo->proposed.document().chains.size()==2U);
         QVERIFY(a::m12_frozen::exact_project_chain_equal(explicitUndo->proposed.document().chains.back(),
             cleanCarriers->linked_before));
+        // Redo reconstructs the exact expected undo, advances revisions
+        // and retains ordinary IDs; no live history mutation is authorized.
+        const auto redo=canonical::prepare_clean_project_redo(*cleanDraft,cleanUndo->proposed,
+            *emptyTyped,cleanUndo->typed.ordinary,cleanUndo->typed.graphs.linked,{},linkedId);
+        QVERIFY(redo&&!redo->authorizes_redo());
+        QVERIFY(redo->typed.ordinary.execution_bindings()==refined->incumbent.bindings);
+        QCOMPARE(redo->typed.ordinary.chain().revision(),cleanUndo->typed.ordinary.chain().revision()+1U);
+        QCOMPARE(redo->typed.graphs.linked.revision(),cleanUndo->typed.graphs.linked.revision());
+        auto expectedRedoDoc=cleanDraft->proposed().document();
+        expectedRedoDoc.chains.front().revision=redo->typed.ordinary.chain().revision();
+        const auto expectedRedo=project::ProjectSnapshot::create(expectedRedoDoc,extras);
+        QVERIFY(expectedRedo&&a::m12_frozen::m12_exact_project_snapshot_equal(
+            *expectedRedo.value(),redo->proposed));
+        QVERIFY(!canonical::prepare_clean_project_redo(*cleanDraft,cleanDraft->proposed(),
+            *emptyTyped,cleanUndo->typed.ordinary,cleanUndo->typed.graphs.linked,{},linkedId));
+        QVERIFY(!canonical::prepare_clean_project_redo(*cleanDraft,cleanUndo->proposed,
+            *emptyTyped,*typed,cleanUndo->typed.graphs.linked,{},linkedId));
+        auto changedUndoDoc=cleanUndo->proposed.document();
+        changedUndoDoc.displayName="Edited after undo";
+        const auto changedUndo=project::ProjectSnapshot::create(changedUndoDoc,extras);
+        QVERIFY(changedUndo&&!canonical::prepare_clean_project_redo(*cleanDraft,*changedUndo.value(),
+            *emptyTyped,cleanUndo->typed.ordinary,cleanUndo->typed.graphs.linked,{},linkedId));
+        const auto explicitRedo=canonical::prepare_clean_project_redo(*explicitDraft,explicitUndo->proposed,
+            *emptyTyped,explicitUndo->typed.ordinary,explicitUndo->typed.graphs.linked,{},linkedId);
+        QVERIFY(explicitRedo&&explicitRedo->proposed.document().chains.size()==2U);
+        QVERIFY(a::m12_frozen::exact_project_chain_equal(explicitRedo->proposed.document().chains.back(),
+            cleanCarriers->linked_after));
+        const auto legacyRedo=canonical::prepare_typed_redo(*typedStage,undo->ordinary,
+            undo->graphs.linked,undo->graphs.linked_bindings);
+        QVERIFY(legacyRedo&&!legacyRedo->authorizes_redo());
+        QVERIFY(legacyRedo->ordinary.execution_bindings()==refined->incumbent.bindings);
+        QVERIFY(legacyRedo->graphs.linked.instances().empty());
+        QCOMPARE(legacyRedo->graphs.linked.revision(),undo->graphs.linked.revision()+1U);
+        QVERIFY(!canonical::prepare_typed_redo(*typedStage,undo->ordinary,legacyStaged->legacy().proposed,{}));
         const auto emptyUndo=canonical::prepare_typed_rollback(*emptyTyped,emptyTyped->staged_ordinary(),
             staged->legacy().proposed,{});
         QVERIFY(emptyUndo);
