@@ -2,6 +2,7 @@
 #include "l3_canonical_idir_policy.hpp"
 #include "l3_canonical_slots.hpp"
 #include "l3_m10_exact_native_graph_content.hpp"
+#include <algorithm>
 #include <vector>
 
 namespace rgsml::app::l3_automatch::canonical {
@@ -19,12 +20,15 @@ struct IDIRLedger final {
         return static_cast<std::size_t>(std::count_if(attempts.begin(),attempts.end(),
             [](const auto& a){return a.accepted;}));
     }
-    [[nodiscard]] bool reconciled()const noexcept {
-        return std::all_of(attempts.begin(),attempts.end(),[](const auto& a){
-            return !a.center_identity.empty()&&!a.trial_identity.empty()&&
-                a.center_identity!=a.trial_identity&&(!a.admissible||a.measured)&&
-                (!a.accepted||a.admissible);
-        });
+    [[nodiscard]] bool reconciled()const {
+        std::vector<m10_frozen::ExactCacheBytes> seen;
+        for(const auto& a:attempts) {
+            if(a.center_identity.empty()||a.trial_identity.empty()||a.center_identity==a.trial_identity||
+               (a.admissible&&!a.measured)||(a.accepted&&!a.admissible)||
+               std::find(seen.begin(),seen.end(),a.trial_identity)!=seen.end())return false;
+            seen.push_back(a.trial_identity);
+        }
+        return true;
     }
 };
 } // namespace rgsml::app::l3_automatch::canonical
