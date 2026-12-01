@@ -339,6 +339,28 @@ private slots:
         const auto duplicateEq=dsp::ParametricEqParameters::create({*duplicate.value()});QVERIFY(duplicateEq);
         QVERIFY(!canonical::canonical_eq_seed(*previous.value(),false,&*t.value(),&*duplicateEq.value()));
     }
+    void canonicalSeedFamilyRetainsOrdinaryDynamicsSlots() {
+        namespace m09=a::m09_frozen;
+        const auto base=canonical_fixture();QVERIFY(base);
+        const auto comp=dsp::CompressorParameters::create(dsp::CompressorDetectorMode::RMS,
+            dsp::CompressorChannelLink::LINKED_MAX,-20.0,1.5,6.0,30.0,200.0,50.0,5.0,100.0,0.0);
+        const auto transient=dsp::TransientShaperParameters::create(1.0,-0.5);
+        QVERIFY(comp&&transient);
+        m09::NativeFamilySeedBank bank;
+        bank.macro[0]=m09::NativeCompressorSeed{*comp.value(),0.5,-20.0,false};
+        bank.micro[2]=*transient.value();
+        m09::AbstractFamilyChoice family;family.macro=m09::MacroMode::linked_max;family.micro=m09::MicroMode::balanced;
+        canonical::SeedPermissions allow;allow.allow_payload_change.fill(true);allow.allow_activation.fill(true);
+        const auto candidate=canonical::canonical_seed_family(*base,bank,family,allow);
+        QVERIFY(candidate&&candidate->chain.instances().size()==7U);
+        QVERIFY(candidate->bindings[3].instance_id==base->bindings[3].instance_id);
+        QVERIFY(candidate->bindings[4].instance_id==base->bindings[4].instance_id);
+        QVERIFY(std::get<dsp::TransientShaperParameters>(candidate->bindings[3].parameters)==*transient.value());
+        QVERIFY(std::get<dsp::CompressorParameters>(candidate->bindings[4].parameters)==*comp.value());
+        QVERIFY(candidate->chain.instances()[3].active()&&candidate->chain.instances()[4].active());
+        allow.allow_activation[4]=false;
+        QVERIFY(!canonical::canonical_seed_family(*base,bank,family,allow));
+    }
     void experimentalDynamicsReservationKeepsLegalCap() {
         namespace m09=a::m09_frozen;namespace m10=a::m10_frozen;
         m09::NativeFamilySeedBank bank;
