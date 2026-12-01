@@ -16,6 +16,7 @@
 #include "internal/l3_canonical_clean_session_checkpoint.hpp"
 #include "internal/l3_canonical_clean_apply_request.hpp"
 #include "internal/l3_canonical_clean_product_review.hpp"
+#include "internal/l3_canonical_clean_product_action.hpp"
 #include "internal/l3_canonical_actual_verification_job.hpp"
 #include "internal/l3_canonical_pcm_comparison.hpp"
 #include "internal/offline_process_memory.hpp"
@@ -832,6 +833,25 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             bytes[15]=static_cast<std::uint8_t>(n);
             return core::Uuid{bytes};
         };
+        if(qualifyOwner) {
+            can::CleanProductAction action{controllers,fanout,session.selector,session.gold};
+            using Phase=can::CleanProductAction::Phase;
+            QVERIFY(action.phase()==Phase::idle&&!action.busy()&&!action.review());
+            QVERIFY(!action.adopt_for_qualification(true));
+            QVERIFY(!action.numerical_evidence()&&!action.authorizes_release_verified());
+            QVERIFY(!action.begin(*operation.value(),research,permission,{}));
+            QVERIFY(action.begin(*operation.value(),research,permission,allocateBand));
+            QVERIFY(action.busy()&&action.phase()==Phase::searching);
+            QVERIFY(!action.adopt_for_qualification(true));
+            QVERIFY(!action.begin(*operation.value(),research,permission,allocateBand));
+            action.cancel();
+            QTRY_VERIFY_WITH_TIMEOUT(([&]{action.poll();return !action.busy();})(),180000);
+            QVERIFY(action.phase()==Phase::cancelled&&!action.review()&&!action.numerical_evidence());
+            QVERIFY(a::native_qt_search_still_current_on_owner(controllers,fanout,session.selector,session.gold,*captured));
+            QVERIFY(ordinary->matches(session.masteringChainState->chain(),session.masteringChainState->execution_bindings()));
+            QVERIFY(session.selector.processed_realization_snapshot()==processed);
+            serial=0U; // cancelled worker joined; no IDs escaped the private trial
+        }
         qInfo("Canonical music configuration global=%.17g tonal=%.17g dynamics=%.17g stereo=%.17g loudness=%.17g ceiling_db_tp=%.17g",
             policy.amount.global,policy.amount.domains[0],policy.amount.domains[1],policy.amount.domains[2],
             policy.amount.domains[3],policy.independent_ceiling_db_tp);
