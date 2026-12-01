@@ -2186,14 +2186,14 @@ private slots:
         QCOMPARE(legacyRedo->graphs.linked.revision(),undo->graphs.linked.revision()+1U);
         QVERIFY(!canonical::prepare_typed_redo(*typedStage,undo->ordinary,legacyStaged->legacy().proposed,{}));
 #ifdef _WIN32
-        // Actual .rgsmaster package serialization and independent reopen.
+        // Actual .rgsml package serialization and independent reopen.
         // These are isolated files, not a live ProjectSession publication.
         QTemporaryDir canonicalArchiveDir;
         QVERIFY(canonicalArchiveDir.isValid());
-        const auto appliedPath=canonicalArchiveDir.filePath("applied.rgsmaster");
-        const auto undoPath=canonicalArchiveDir.filePath("undo.rgsmaster");
-        const auto redoPath=canonicalArchiveDir.filePath("redo.rgsmaster");
-        const auto explicitPath=canonicalArchiveDir.filePath("explicit-empty.rgsmaster");
+        const auto appliedPath=canonicalArchiveDir.filePath("applied.rgsml");
+        const auto undoPath=canonicalArchiveDir.filePath("undo.rgsml");
+        const auto redoPath=canonicalArchiveDir.filePath("redo.rgsml");
+        const auto explicitPath=canonicalArchiveDir.filePath("explicit-empty.rgsml");
         QVERIFY(canonical_test::save(appliedPath,cleanDraft->proposed()));
         QVERIFY(canonical_test::save(undoPath,cleanUndo->proposed));
         QVERIFY(canonical_test::save(redoPath,redo->proposed));
