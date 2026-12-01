@@ -287,6 +287,27 @@ private slots:
             QCOMPARE(actual.q,0.707);
         }
     }
+    void canonicalIdirComparisonUsesIndependentCenters() {
+        const auto base=canonical_fixture();QVERIFY(base);
+        const auto center=canonical_gain_fixture_draft(*base,3.0);QVERIFY(center);
+        const auto inventory=canonical_gain_fixture_inventory(*base,*center);QVERIFY(inventory);
+        const auto eval=[](const canonical::CandidateDraft& trial) {
+            const auto gain=std::get<dsp::GainParameters>(trial.bindings[0].parameters).gain_db();
+            const auto delta=gain-4.5;
+            return std::optional{canonical_scheduler_fixture_evidence(trial,delta*delta)};
+        };
+        canonical::IDIRPolicy policy;policy.max_attempts=2U;policy.max_passes=1U;
+        const auto first=canonical::compare_idir_schedules(*base,*center,*eval(*center),
+            canonical_loudness_cost(20.25),*inventory,policy,eval);
+        const auto reversed=canonical::compare_idir_schedules(*base,*center,*eval(*center),
+            canonical_loudness_cost(20.25),*inventory,policy,eval,true);
+        QVERIFY(first&&reversed&&first->same_attempt_count);
+        QVERIFY(first->whole_block.ledger.attempts.front().center_identity==center->candidate_identity);
+        QVERIFY(first->coordinate_pair.ledger.attempts.front().center_identity==center->candidate_identity);
+        QVERIFY(first->whole_block.incumbent.candidate_identity==reversed->whole_block.incumbent.candidate_identity);
+        QVERIFY(first->coordinate_pair.incumbent.candidate_identity==reversed->coordinate_pair.incumbent.candidate_identity);
+        QVERIFY(!first->authorizes_apply());
+    }
     void canonicalIdirPolicyRejectsUnboundedWork() {
         canonical::IDIRPolicy policy;
         QVERIFY(canonical::valid_idir_policy(policy));
