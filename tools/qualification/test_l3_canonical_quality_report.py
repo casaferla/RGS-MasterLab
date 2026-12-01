@@ -21,14 +21,15 @@ def report(ready=True):
         "Canonical music fingerprint role=fixed sha256=" + "a"*64,
         *population("fixed"),
         "Canonical music fixed already satisfies=0",
+        f"Canonical music performance first_seed_admissible_us=1000 fresh_us={int(ready)*1000}",
         f"Canonical music result ready={int(ready)} seed_trials=8 idir_trials=6 qualification_attempts=14 fresh_attempts={int(ready)} total_attempts={14+int(ready)} no_improvement=0 refinement_unavailable=0 cancelled=0",
     ]
     for phase, count in (("seed", 8), ("idir", 6)):
         for i in range(count):
             if phase == "seed":
-                rows.append(f"Canonical music seed trial index={i} measured=1 admissible={int(i != 0)} balanced=1")
+                rows.append(f"Canonical music seed trial index={i} measured=1 admissible={int(i != 0)} balanced=1 elapsed_us=100")
             else:
-                rows.append(f"Canonical music IDIR trial index={i} slot=0 measured=1 admissible=1 accepted={int(i == 0)}")
+                rows.append(f"Canonical music IDIR trial index={i} slot=0 measured=1 admissible=1 accepted={int(i == 0)} elapsed_us=200")
             rows.append(f"Canonical music observation phase={phase} index={i} raw=1 peak=0.9 peak_pass=1 protected_pass={int(phase != 'seed' or i != 0)} stereo_required=1 stereo_pass=1")
     if ready:
         rows.extend([
@@ -51,6 +52,16 @@ class QualityReportTests(unittest.TestCase):
         result = summary(report(False))
         self.assertEqual(result["status"], "no-conforming-candidate")
         self.assertNotIn("fresh_proximity", result)
+
+    def test_performance_is_reconciled(self):
+        value = summary(report())
+        self.assertEqual(value["timing_ms"]["first_seed_admissible"], 1)
+        self.assertEqual(value["timing_ms"]["seed_qualifications"], .8)
+        self.assertEqual(value["timing_ms"]["idir_qualifications"], 1.2)
+        with self.assertRaises(ValueError):
+            summary(report().replace("first_seed_admissible_us=1000", "first_seed_admissible_us=-1"))
+        with self.assertRaises(ValueError):
+            summary(report(False).replace("fresh_us=0", "fresh_us=10"))
 
     def test_trial_rejection_counters(self):
         result = summary(report())
