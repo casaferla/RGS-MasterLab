@@ -1,0 +1,73 @@
+"""Synthetic parity report contracts, independent of actual DSP qualification."""
+import unittest
+from compare_l3_canonical_seed_parity import compare
+from test_l3_canonical_quality_report import report
+
+
+def graph(n):
+    return f"{n:064x}"
+
+
+def arm(lanes=1, ready=True, companions=4):
+    rows = [report(ready),
+            f"Canonical music concurrency requested_seed_lanes={lanes} dependent_idir_lanes=1",
+            f"Canonical music concurrency outcome parallel_requested={int(lanes==2)} companion_completed={companions if lanes==2 else 0} serial_fallbacks={4-companions if lanes==2 else 0}"]
+    for i in range(8):
+        rows.append(f"Canonical music seed graph index={i} sha256={graph(i+1)}")
+    for i in range(6):
+        rows.append(f"Canonical music IDIR graph index={i} center={graph(2)} trial={graph(9+i)}")
+    rows.append(f"Canonical music winner graph role=seed sha256={graph(2)}")
+    if ready:
+        rows.extend([f"Canonical music winner graph role=selected sha256={graph(9)}",
+                     f"Canonical music winner graph role=fresh sha256={graph(9)}",
+                     f"Canonical music fingerprint role=selected sha256={graph(100)}",
+                     f"Canonical music fingerprint role=fresh sha256={graph(101)}"])
+    return "\n".join(rows)
+
+
+class CanonicalSeedParityTests(unittest.TestCase):
+    def test_qualified_requires_actual_companion(self):
+        value = compare(arm(), arm(2))
+        self.assertEqual(value["status"], "qualified-parity")
+        self.assertEqual(value["companion_completed"], 4)
+        self.assertFalse(value["authorizes_product_apply"])
+
+    def test_only_inline_is_inconclusive(self):
+        self.assertEqual(compare(arm(), arm(2, companions=0))["status"], "inconclusive-no-companion")
+
+    def test_negative_is_not_quality_success(self):
+        value = compare(arm(ready=False), arm(2, ready=False))
+        self.assertEqual(value["status"], "matched-negative-outcome")
+
+    def test_different_fixed_is_incomparable(self):
+        other = arm(2).replace("role=fixed sha256="+"a"*64, "role=fixed sha256="+"b"*64)
+        self.assertEqual(compare(arm(), other)["status"], "incomparable-fixed-or-policy")
+
+    def test_observation_difference_is_not_parity(self):
+        other = arm(2).replace("phase=seed index=0 raw=1", "phase=seed index=0 raw=2")
+        self.assertIn("observation", compare(arm(), other)["differences"])
+
+    def test_different_fresh_measurement_is_not_parity(self):
+        other = arm(2).replace("role=fresh sha256="+graph(101), "role=fresh sha256="+graph(102))
+        self.assertIn("fresh numerical population", compare(arm(), other)["differences"])
+
+    def test_timing_does_not_change_numerical_parity(self):
+        other = arm(2).replace("elapsed_us=100", "elapsed_us=60")
+        self.assertEqual(compare(arm(), other)["status"], "qualified-parity")
+
+    def test_missing_graph_is_invalid(self):
+        other = arm(2).replace(f"Canonical music seed graph index=0 sha256={graph(1)}\n", "")
+        with self.assertRaises(ValueError):
+            compare(arm(), other)
+
+    def test_wrong_companion_counts_are_invalid(self):
+        with self.assertRaises(ValueError):
+            compare(arm(), arm(2).replace("companion_completed=4", "companion_completed=3"))
+
+    def test_missing_fresh_fingerprint_is_invalid(self):
+        with self.assertRaises(ValueError):
+            compare(arm(), arm(2).replace("Canonical music fingerprint role=fresh", "Other fingerprint role=fresh"))
+
+
+if __name__ == "__main__":
+    unittest.main()
