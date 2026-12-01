@@ -29,6 +29,8 @@ public:
         auto delta=draft_delta(baseline,candidate);
         auto retirement=stage_legacy_retirement(baseline.registry,linked,linked_bindings,explicitly_allow_retirement);
         if(!delta||!retirement)return {};
+        const auto reconstructed=reconstruct_delta(baseline,*delta);
+        if(!reconstructed||reconstructed->candidate_identity!=candidate.candidate_identity)return {};
         return ApplyPreview{baseline,candidate,std::move(*delta),std::move(*retirement),*context};
     }
     [[nodiscard]] bool still_current(const m10_frozen::P2NativeProductWorkerScope& owners,
