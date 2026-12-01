@@ -1041,7 +1041,9 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                 restoredBoundary=true;
                 retiredAtBoundary=!vm.can_start()&&!vm.can_adopt()&&!vm.can_undo()&&!vm.can_redo()&&
                     vm.review_text().isEmpty()&&vm.review_metrics_text().isEmpty()&&
-                    vm.achieved_match().isEmpty()&&!vm.can_copy_verification_diagnostics();
+                    vm.achieved_match().isEmpty()&&!vm.can_copy_verification_diagnostics()&&
+                    vm.status_text()==QStringLiteral("PROJECT CHANGED / RESETTING")&&
+                    vm.error_text().isEmpty()&&vm.elapsed_time_text().isEmpty();
             },Qt::DirectConnection);
         session.project.openProject(QUrl::fromLocalFile(editedPath));
         QObject::disconnect(openObserver);
