@@ -2725,15 +2725,49 @@ ApplicationWindow {
                                         }
                                         StudioSegmentButton {
                                             id: adaptiveStartAction
-                                            Rectangle {
-                                                anchors.horizontalCenter: parent.horizontalCenter
-                                                anchors.bottom: parent.bottom
-                                                width: parent.width * 0.8
-                                                height: 2
-                                                radius: 1
+                                            // Match the DSP row underlight: soft halo plus
+                                            // bright center, transparent at both ends. Share
+                                            // the existing optical phase without a new timer.
+                                            Item {
+                                                id: autoMatchActionUnderlight
+                                                objectName: "autoMatchActionUnderlight"
+                                                anchors.fill: parent
+                                                z: 1
+                                                clip: true
                                                 visible: adaptiveContextWorkspace.matching && root.autoMatchBreathing
-                                                color: "#70DFFF"
                                                 opacity: root.autoMatchBreath * 0.78
+                                                Rectangle {
+                                                    objectName: "autoMatchActionUnderlightHalo"
+                                                    anchors.horizontalCenter: parent.horizontalCenter
+                                                    anchors.bottom: parent.bottom
+                                                    width: parent.width * 0.88
+                                                    height: 5
+                                                    radius: 2
+                                                    gradient: Gradient {
+                                                        orientation: Gradient.Horizontal
+                                                        GradientStop { position: 0; color: "#0024CFFF" }
+                                                        GradientStop { position: 0.20; color: "#3024CFFF" }
+                                                        GradientStop { position: 0.50; color: "#6824CFFF" }
+                                                        GradientStop { position: 0.80; color: "#3024CFFF" }
+                                                        GradientStop { position: 1; color: "#0024CFFF" }
+                                                    }
+                                                }
+                                                Rectangle {
+                                                    objectName: "autoMatchActionUnderlightCore"
+                                                    anchors.horizontalCenter: parent.horizontalCenter
+                                                    anchors.bottom: parent.bottom
+                                                    width: parent.width * 0.84
+                                                    height: 2
+                                                    radius: 1
+                                                    gradient: Gradient {
+                                                        orientation: Gradient.Horizontal
+                                                        GradientStop { position: 0; color: "#0047DFFF" }
+                                                        GradientStop { position: 0.22; color: "#7047DFFF" }
+                                                        GradientStop { position: 0.50; color: "#D5FAFF" }
+                                                        GradientStop { position: 0.78; color: "#7047DFFF" }
+                                                        GradientStop { position: 1; color: "#0047DFFF" }
+                                                    }
+                                                }
                                             }
                                             objectName: adaptiveContextWorkspace.matching ? "autoMatchStartButton" : "openPrepareAdviceDialog"
                                             ToolTip.text: adaptiveContextWorkspace.matching ? "Start AutoMatch directly using the five amounts." : "View sample-rate and available RAM guidance."
