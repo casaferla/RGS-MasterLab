@@ -167,6 +167,17 @@ class QualityReportTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 summary(changed)
 
+    def test_idir_eligibility_is_observed_not_inferred(self):
+        value = summary(report() + "\nCanonical music IDIR eligibility slot_mask=1 coupled_proposed=0 coupled_dispatched=0")
+        self.assertTrue(value["idir_eligibility"]["input_gain_eligible"])
+        no_gain = report().replace("slot=0 measured=1", "slot=1 measured=1")
+        value = summary(no_gain + "\nCanonical music IDIR eligibility slot_mask=2 coupled_proposed=0 coupled_dispatched=0")
+        self.assertFalse(value["idir_eligibility"]["input_gain_eligible"])
+        with self.assertRaises(ValueError):
+            summary(no_gain + "\nCanonical music IDIR eligibility slot_mask=2 coupled_proposed=1 coupled_dispatched=0")
+        with self.assertRaises(ValueError):
+            summary(report() + "\nCanonical music IDIR eligibility slot_mask=2 coupled_proposed=0 coupled_dispatched=0")
+
     def test_trial_rejection_counters(self):
         result = summary(report())
         self.assertEqual(result["trials"]["seed"]["protected_fail"], 1)
