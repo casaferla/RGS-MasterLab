@@ -240,6 +240,20 @@ private slots:
         QCOMPARE(result->score.balanced_target,0.0);
         QVERIFY(base->matches(base->chain,base->bindings));
     }
+    void canonicalIdirInsufficientBudgetNeverStartsPartialBlock() {
+        const auto base=canonical_fixture();QVERIFY(base);
+        const auto center=canonical_gain_fixture_draft(*base,3.0);QVERIFY(center);
+        const auto inventory=canonical_gain_fixture_inventory(*base,*center);QVERIFY(inventory);
+        std::size_t calls=0;
+        const auto evaluate=[&](const canonical::CandidateDraft& trial){
+            ++calls;return std::optional{canonical_scheduler_fixture_evidence(trial,0.0)};
+        };
+        canonical::IDIRPolicy policy;policy.max_attempts=1U;
+        const auto result=canonical::run_idir_experiment(*base,*center,
+            canonical_scheduler_fixture_evidence(*center,4.0),canonical_loudness_cost(9.0),*inventory,policy,evaluate);
+        QVERIFY(result&&result->ledger.stop==canonical::IDIRStop::budget_exhausted);
+        QCOMPARE(calls,std::size_t{0});QVERIFY(result->incumbent.candidate_identity==center->candidate_identity);
+    }
     void experimentalDynamicsReservationKeepsLegalCap() {
         namespace m09=a::m09_frozen;namespace m10=a::m10_frozen;
         m09::NativeFamilySeedBank bank;
