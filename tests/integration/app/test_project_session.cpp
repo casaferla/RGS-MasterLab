@@ -764,6 +764,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         research.budget.refinement.coordinate_pair_blocks=true;
         research.budget.refinement.balanced_residual_priority=true;
         research.allow_combined_stereo_hypothesis=true;
+        research.diversified_joint_hypotheses=true;
         research.allow_mixed_direction_proposal=policy.allow_mixed_direction_proposal;
         research.allow_crest_probe=policy.allow_crest_probe;
         unsigned serial=0U;
