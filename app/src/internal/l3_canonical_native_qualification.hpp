@@ -5,6 +5,7 @@
 #include "l3_m10_authoritative_candidate_cost.hpp"
 #include "l3_m08_native_gold_proximity.hpp"
 #include "l3_native_binding_residual_audit.hpp"
+#include "l3_native_component_residuals.hpp"
 namespace rgsml::app::l3_automatch::canonical {
 struct NativeDraftQualification final {
     m10_frozen::ExactCacheBytes candidate_identity;
@@ -13,6 +14,7 @@ struct NativeDraftQualification final {
     m08_frozen::NativeProximityPopulationResult proximity;
     NativeCandidateSafetyAudit safety;
     BindingResiduals residuals;
+    std::vector<NativeComponentResidual> components{};
     [[nodiscard]] bool admissible_diagnostic()const noexcept {
         return target.valid_measured()&&proximity.canonical_population_current&&safety.passes();
     }
@@ -74,7 +76,9 @@ struct NativeDraftQualification final {
     const auto residuals=native_binding_residuals(fixed,*population,amount,assessed.corrective);
     if(!residuals||!target.valid_measured()||!proximity.canonical_population_current||
        (cancellation&&cancellation->load(std::memory_order_acquire)))return {};
+    const auto components=native_component_residuals(fixed,*population,amount,assessed.corrective,*residuals);
+    if(!components||(cancellation&&cancellation->load(std::memory_order_acquire)))return {};
     return NativeDraftQualification{job.candidate().candidate_identity,*ticket,
-        std::move(target),std::move(proximity),std::move(safety),*residuals};
+        std::move(target),std::move(proximity),std::move(safety),*residuals,*components};
 }
 } // namespace rgsml::app::l3_automatch::canonical
