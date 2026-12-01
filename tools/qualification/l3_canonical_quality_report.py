@@ -423,8 +423,11 @@ def summary(report):
     }
     policies = entries(report, "policy")
     policy = one(policies, "search policy") if policies else {}
-    for key in ("bounded_input_gain_hypotheses", "standalone_role_coverage"):
+    for key in ("bounded_input_gain_hypotheses", "standalone_role_coverage", "finer_second_pass",
+                "gain_coupled_second_pass", "refine_active_input_gain"):
         out[key] = flag(policy, key) if key in policy else None
+    if out["gain_coupled_second_pass"] and not out["finer_second_pass"]:
+        raise ValueError("coupled second pass without finer-pass policy")
     matched = re.findall(r"Canonical music fixed already satisfies=([01])(?=\s|$)", report)
     if len(matched) != 1:
         raise ValueError("missing or repeated Fixed-satisfied marker")
@@ -454,6 +457,8 @@ def summary(report):
     out["attempts"] = attempts
     out["caps"] = caps
     out["trials"] = trial_accounting(report, attempts)
+    if out["gain_coupled_second_pass"] is False and out["trials"]["idir"]["gain_coupled_attempts"]:
+        raise ValueError("coupled trial outside explicit policy")
     out["seed_families"] = seed_family_evidence(report)
     out["seed_role_coverage"] = seed_role_coverage(out["seed_families"])
     out["seed_domain_frontier"] = seed_domain_frontier(out["seed_families"], out["fixed_proximity"], ceiling)

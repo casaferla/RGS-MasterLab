@@ -111,7 +111,8 @@ def compare(serial, parallel):
             count(left_mode, "dependent_idir_lanes") != 1 or count(right_mode, "dependent_idir_lanes") != 1):
         raise ValueError("incorrect parity arm lane mode")
     checks = ("sample_rate_hz", "slots", "p2", "amounts", "independent_ceiling_db_tp",
-              "fixed_digest", "fixed_target", "fixed_proximity", "caps", "bounded_input_gain_hypotheses", "standalone_role_coverage")
+              "fixed_digest", "fixed_target", "fixed_proximity", "caps", "bounded_input_gain_hypotheses", "standalone_role_coverage",
+              "finer_second_pass", "gain_coupled_second_pass", "refine_active_input_gain")
     mismatches = [k for k in checks if a.get(k) != b.get(k)]
     if mismatches:
         return {"status": "incomparable-fixed-or-policy", "mismatches": mismatches}

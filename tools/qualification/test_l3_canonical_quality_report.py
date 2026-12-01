@@ -150,6 +150,18 @@ class QualityReportTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             summary(text.replace("tonal=1", "tonal=7", 1))
 
+    def test_idir_policy_is_explicit_and_enforced(self):
+        text = report().replace("standalone_role_coverage=0",
+            "standalone_role_coverage=0 finer_second_pass=1 gain_coupled_second_pass=1 refine_active_input_gain=1")
+        value = summary(text)
+        self.assertTrue(value["gain_coupled_second_pass"])
+        self.assertTrue(value["refine_active_input_gain"])
+        with self.assertRaises(ValueError):
+            summary(text.replace("finer_second_pass=1", "finer_second_pass=0"))
+        with self.assertRaises(ValueError):
+            summary(text.replace("gain_coupled_second_pass=1", "gain_coupled_second_pass=0").replace(
+                "IDIR trial index=0 slot=0", "IDIR trial index=0 slot=3 gain_coupled=1"))
+
     def test_gain_coupled_ledger_does_not_conflate_single_slot_trials(self):
         text = report().replace("IDIR trial index=0 slot=0", "IDIR trial index=0 slot=3 gain_coupled=1")
         result = summary(text)
