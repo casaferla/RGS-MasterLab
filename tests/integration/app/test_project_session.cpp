@@ -866,7 +866,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         namespace can=a::canonical;
         app::AutoMatchViewModel vm{controllers,fanout,session.selector,session.gold};
         vm.bind_offline_transport(session.transport);
-        vm.enable_canonical_product_preview();
+        vm.enable_canonical_product_default();
         const auto initialPcm=session.selector.processed_realization_snapshot();
         const auto initialPrepared=session.selector.prepared_realization_snapshot();
         const auto initialBindings=session.masteringChainState->execution_bindings();
@@ -938,6 +938,44 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         QVERIFY(vm.achieved_match().isEmpty());
         QVERIFY(session.project.private_canonical_clean_route_available());
         qInfo("Canonical ViewModel history: Undo Redo bit-identical; Achieved retired");
+        // Edit the ordinary Input Gain through its real editor, not a
+        // solver-owned module. A manual mutation must retire AutoMatch
+        // history rather than let Undo overwrite the user's fine tuning.
+        const auto oldGain=session.gainViewModel->gain_db();
+        const auto editedGain=oldGain>0.0?oldGain-0.5:oldGain+0.5;
+        QVERIFY(session.gainViewModel->setGainDb(editedGain));
+        QCOMPARE(session.gainViewModel->gain_db(),editedGain);
+        if(session.gainViewModel->bypass())session.gainViewModel->setBypass(false);
+        QVERIFY(!session.gainViewModel->bypass());
+        QVERIFY(ids()==initialIds);
+        QVERIFY(!vm.can_undo()&&!vm.can_redo());
+        QVERIFY(vm.achieved_match().isEmpty()&&!vm.can_copy_verification_diagnostics());
+        QTRY_VERIFY_WITH_TIMEOUT(session.project.private_m12_audition_publication()==
+            app::ProjectSessionViewModel::M12AuditionPublication::ready,180000);
+        const auto edited=session.selector.processed_realization_snapshot();
+        QVERIFY(edited&&edited!=redone);
+        const auto editedParity=can::compare_pcm(redone->view(),edited->view());
+        QVERIFY(editedParity&&!editedParity->bit_identical());
+        QVERIFY(session.project.private_canonical_clean_route_available());
+        QVERIFY(!session.previewController->has_private_m12_product_preview_ticket());
+        const auto editedPath=dir.filePath(QStringLiteral("canonical-viewmodel-fine-tuned.rgsml"));
+        session.project.saveProjectAs(QUrl::fromLocalFile(editedPath));
+        QVERIFY2(QFileInfo::exists(editedPath),qPrintable(session.project.error_message()));
+        session.project.openProject(QUrl::fromLocalFile(editedPath));
+        QVERIFY2(session.project.error_message().isEmpty(),qPrintable(session.project.error_message()));
+        QTRY_COMPARE_WITH_TIMEOUT(vm.status_text(),QStringLiteral("READY"),10000);
+        QVERIFY(!vm.can_undo()&&!vm.can_redo()&&vm.achieved_match().isEmpty());
+        QVERIFY(ids()==initialIds);
+        QCOMPARE(session.gainViewModel->gain_db(),editedGain);
+        QVERIFY(M18ProductCompleteBinding::reconcile_after_product_mutation(controllers,fanout));
+        session.previewController->request_preview();
+        QTRY_VERIFY_WITH_TIMEOUT(session.project.private_m12_audition_publication()==
+            app::ProjectSessionViewModel::M12AuditionPublication::ready,180000);
+        const auto editedReopen=session.selector.processed_realization_snapshot();
+        QVERIFY(editedReopen);
+        const auto editedRoundtrip=can::compare_pcm(edited->view(),editedReopen->view());
+        QVERIFY(editedRoundtrip&&editedRoundtrip->bit_identical());
+        qInfo("Canonical ViewModel fine tuning: ordinary editor, obsolete history retired, exact PCM archive reopen");
         return;
     }
     QVERIFY(!a::begin_native_qt_product_session_on_owner(session.project,controllers,fanout,
