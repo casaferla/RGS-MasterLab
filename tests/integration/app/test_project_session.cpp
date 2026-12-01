@@ -796,6 +796,14 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             const auto& result=diagnostic.search->experiment;
             QVERIFY(!result.authorizes_apply()&&result.total_attempts()<=research.budget.total_attempts);
             QVERIFY(!result.search.cancelled);
+            if(result.selected_candidate) {
+                const auto changes=can::draft_delta(*ordinary,*result.selected_candidate);
+                QVERIFY(changes);
+                for(const auto& change:*changes)
+                    qInfo("Canonical music changed slot=%d instance=%s bypass_before=%d bypass_after=%d",
+                        static_cast<int>(change.slot),change.instance.to_string().c_str(),
+                        change.prior_bypass?1:0,change.next_bypass?1:0);
+            }
         }
         // No candidate is an informative negative outcome, not a
         // fabricated success or a regression of the legacy M12/M13 test.
