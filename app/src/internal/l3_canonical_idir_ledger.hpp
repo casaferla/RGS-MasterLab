@@ -15,6 +15,7 @@ struct IDIRAttempt final {
     std::optional<AttemptObservation> observation{};
     std::int64_t elapsed_us{};
     bool gain_coupled{};
+    std::uint32_t pass_index{}; // zero based, assigned by the experiment
 };
 struct IDIRLedger final {
     IDIRStop stop{IDIRStop::invalid_input};
@@ -26,7 +27,11 @@ struct IDIRLedger final {
     }
     [[nodiscard]] bool reconciled()const {
         std::vector<m10_frozen::ExactCacheBytes> seen;
+        std::uint32_t previous_pass=0U;
         for(const auto& a:attempts) {
+            if(a.pass_index>1U||a.pass_index<previous_pass||
+               (passes!=0U&&a.pass_index>=passes))return false;
+            previous_pass=a.pass_index;
             if((a.gain_coupled&&(a.block==Slot::input_gain||a.block==Slot::p2))||a.elapsed_us<0||a.center_identity.empty()||a.trial_identity.empty()||a.center_identity==a.trial_identity||
                (a.admissible&&!a.measured)||(a.accepted&&!a.admissible)||
                std::find(seen.begin(),seen.end(),a.trial_identity)!=seen.end())return false;
