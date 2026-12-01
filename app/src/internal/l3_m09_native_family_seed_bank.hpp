@@ -170,7 +170,8 @@ native_family_role_payload(const NativeFamilySeedBank& bank,
     bool exact_event_context,bool exact_stereo_fixed_insertion,
     std::span<const m05m06_real::T01ConfiguredBand> side_grid={},
     int side_grid_denominator=12,
-    std::span<const NativeEqAtom> side_dictionary={})
+    std::span<const NativeEqAtom> side_dictionary={},
+    bool allow_mixed_direction_proposal=false)
 {
     NativeFamilySeedBank bank;
     if(channels<1U||channels>2U)return bank;
@@ -180,9 +181,9 @@ native_family_role_payload(const NativeFamilySeedBank& bank,
     if(fixed.measured_fixed_spectral_energy&&
        fixed.measured_fixed_spectral_energy->sample_rate==static_cast<std::uint32_t>(rate.value()))
         bank.spectral=derive_native_dynamic_prefixes(fixed,amount,requested,dynamic_band_ids,channels);
-    bank.macro[0]=derive_native_macro_seed(fixed,amount,requested,MacroMode::linked_max,channels==2U,&bank.macro_audit[0]);
+    bank.macro[0]=derive_native_macro_seed(fixed,amount,requested,MacroMode::linked_max,channels==2U,&bank.macro_audit[0],allow_mixed_direction_proposal);
     if(channels==2U)
-        bank.macro[1]=derive_native_macro_seed(fixed,amount,requested,MacroMode::stereo_mean,true,&bank.macro_audit[1]);
+        bank.macro[1]=derive_native_macro_seed(fixed,amount,requested,MacroMode::stereo_mean,true,&bank.macro_audit[1],allow_mixed_direction_proposal);
     const auto micro=derive_native_micro_seed(fixed,amount,requested,exact_event_context);
     bank.micro_reason=micro.reason;bank.micro_observed=true;
     for(std::size_t i=0;i<bank.micro.size();++i)
