@@ -12,6 +12,7 @@ struct PeakRepairProposal final {
     std::size_t parent_index{};
     double measured_peak{}, attenuation_db{};
     CandidateDraft draft;
+    double prior_gain_db{},parent_gain_db{},repaired_gain_db{};
 };
 [[nodiscard]] inline std::optional<PeakRepairProposal> propose_peak_repair(
     const Baseline& baseline,const CandidateDraft& parent,const SeedScreenEntry& trial,
@@ -52,7 +53,16 @@ struct PeakRepairProposal final {
     auto result=reconstruct_delta(baseline,*changes);
     if(!result||!delta_permitted(baseline,*result,permissions)||
        result->candidate_identity==parent.candidate_identity)return {};
-    return PeakRepairProposal{trial.stream_index,*obs.full_m16_peak,attenuation,std::move(*result)};
+    if(result->bindings.size()!=parent.bindings.size()||
+       result->chain.instances().size()!=parent.chain.instances().size())return {};
+    for(std::size_t i=0;i<parent.bindings.size();++i){
+        const auto& before=parent.chain.instances()[i];
+        const auto& after=result->chain.instances()[i];
+        if(before.instance_id()!=after.instance_id()||before.user_bypass()!=after.user_bypass()||
+           (i!=0U&&parent.bindings[i]!=result->bindings[i]))return {};
+    }
+    return PeakRepairProposal{trial.stream_index,*obs.full_m16_peak,attenuation,std::move(*result),
+        prior_db,gain->gain_db(),repaired};
 }
 // At most two new graphs from actually attempted, exclusively peak-
 // rejected seeds. Rank by measured raw loss only as a proposal priority;
