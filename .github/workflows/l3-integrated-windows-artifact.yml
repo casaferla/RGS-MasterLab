@@ -353,6 +353,10 @@ jobs:
           $orderLines | Set-Content -LiteralPath $orderReport
           '## Dynamics order A/B (diagnostic only)' >> $env:GITHUB_STEP_SUMMARY
           $orderLines | Where-Object {$_ -match 'Dynamics order AB summary'} | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
+          $residualReport=Join-Path $env:RUNNER_TEMP 'replay-component-residuals.txt'
+          $residualLines=@(Select-String -LiteralPath $parallel -Pattern 'Quality balanced residual total=|Quality component rank=' | ForEach-Object {$_.Line})
+          if (!($residualLines -match 'Quality balanced residual total=') -or !($residualLines -match 'Quality component rank=1 ')) { throw 'COMPONENT_RESIDUAL_REPORT_MISSING' }
+          $residualLines | Set-Content -LiteralPath $residualReport
           Copy-Item -LiteralPath $parallel -Destination (Join-Path $env:RUNNER_TEMP 'replay-result.txt')
       - name: Retain diagnostic reports only
         if: always()
@@ -366,6 +370,7 @@ jobs:
             ${{ runner.temp }}/replay-parallel.txt
             ${{ runner.temp }}/replay-comparison.txt
             ${{ runner.temp }}/replay-dynamics-order-ab.txt
+            ${{ runner.temp }}/replay-component-residuals.txt
           if-no-files-found: warn
           retention-days: 14
       - name: Remove local WAV copies
