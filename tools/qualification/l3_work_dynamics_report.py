@@ -24,6 +24,10 @@ def digest(value):
 def summarize(report, manifest):
     if manifest.get("schema") != "rgsml.music-replay-provenance/1" or manifest.get("wav_sha256") != EXPECTED:
         raise ValueError("wrong input provenance")
+    digest(manifest.get("executable_sha256", ""))
+    if re.fullmatch(r"[a-f0-9]{40}", manifest.get("commit", "")) is None or any(
+            type(manifest.get(k)) is not int or manifest[k] <= 0 for k in ("run_id", "run_attempt")):
+        raise ValueError("invalid native replay provenance")
     if manifest.get("profile") != "canonical-tonal-refit":
         raise ValueError("wrong profile for Work witness")
     if report.count("Work Dynamics completed: diagnostic only, live project unchanged") != 1:
