@@ -1,0 +1,104 @@
+#pragma once
+#include "l3_canonical_idir_batch.hpp"
+#include "l3_canonical_idir_evidence.hpp"
+#include "l3_canonical_idir_ledger.hpp"
+#include "l3_canonical_idir_priority.hpp"
+#include <atomic>
+#include <functional>
+#include <optional>
+
+namespace rgsml::app::l3_automatch::canonical {
+struct IDIRExperimentResult final {
+    CandidateDraft incumbent;
+    NativeDraftQualification evidence;
+    IDIRDiagnosticScore score;
+    IDIRLedger ledger;
+    [[nodiscard]] constexpr bool authorizes_apply()const noexcept{return false;}
+};
+// Serial qualification experiment. Each same-center block is completely
+// compared before acceptance. Dependent blocks always rebind coordinates
+// and residuals from the accepted center. No production budget is changed.
+template<class Evaluate>
+[[nodiscard]] inline std::optional<IDIRExperimentResult> run_idir_experiment(
+    const Baseline& baseline,const CandidateDraft& initial,const NativeDraftQualification& measured,
+    const m10_frozen::TargetCost& fixed,const CoordinateInventory& original,
+    const IDIRPolicy& policy,Evaluate&& evaluate,const std::atomic<bool>* cancellation=nullptr) {
+    if(!valid_idir_policy(policy)||original.center_identity!=initial.candidate_identity)return {};
+    auto current=idir_rebind_inventory(baseline,initial,original);
+    if(!current)return {};
+    // Verify that the initial inventory was not edited by the caller.
+    for(std::size_t i=0;i<current->bindings.size();++i) {
+        const auto& a=original.bindings[i];const auto& b=current->bindings[i];
+        if(a.initial_physical!=b.initial_physical||a.initial_u!=b.initial_u||
+           a.reference_u!=b.reference_u)return {};
+    }
+    const auto first=idir_diagnostic_score(initial,measured,fixed,original,*current);
+    if(!first)return {};
+    IDIRExperimentResult out{initial,measured,*first,{}};
+    const auto cancelled=[&](){return cancellation&&cancellation->load(std::memory_order_acquire);};
+    InteractionMask eligible{};
+    for(const auto& item:original.bindings) {
+        const auto slot=slot_index(item.request.slot);if(!slot)return {};
+        eligible[*slot]=true;
+    }
+    auto pending=eligible;
+    std::vector<m10_frozen::ExactCacheBytes> seen{initial.candidate_identity};
+    for(std::uint32_t pass=0;pass<policy.max_passes;++pass) {
+        if(cancelled()){out.ledger.stop=IDIRStop::cancelled;return out;}
+        ++out.ledger.passes;
+        InteractionMask revisit{};
+        bool improved=false;
+        for(std::size_t block_count=0;block_count<eligible.size();++block_count) {
+            if(cancelled()){out.ledger.stop=IDIRStop::cancelled;return out;}
+            if(out.ledger.attempts.size()>=policy.max_attempts){
+                out.ledger.stop=IDIRStop::budget_exhausted;return out;
+            }
+            const auto ranks=idir_priorities(out.evidence.residuals,pending);
+            if(!ranks)return {};
+            if(ranks->empty())break;
+            const auto block=ranks->front().slot;
+            const auto index=slot_index(block);if(!index)return {};
+            pending[*index]=false;
+            current=idir_rebind_inventory(baseline,out.incumbent,original);
+            if(!current)return {};
+            const auto remaining=static_cast<std::size_t>(policy.max_attempts)-out.ledger.attempts.size();
+            const auto drafts=idir_decode_block(baseline,out.incumbent,*current,block,policy.step,remaining,seen);
+            if(!drafts)return {};
+            std::optional<CandidateDraft> best_draft;
+            std::optional<NativeDraftQualification> best_evidence;
+            auto best_score=out.score;
+            std::size_t best_index=0U;
+            for(const auto& trial:*drafts) {
+                if(cancelled()){out.ledger.stop=IDIRStop::cancelled;return out;}
+                seen.push_back(trial.candidate_identity);
+                out.ledger.attempts.push_back({block,out.incumbent.candidate_identity,trial.candidate_identity});
+                auto& event=out.ledger.attempts.back();
+                const auto observation=std::invoke(evaluate,trial);
+                if(cancelled()){out.ledger.stop=IDIRStop::cancelled;return out;}
+                if(!observation||observation->candidate_identity!=trial.candidate_identity)continue;
+                event.measured=observation->target.valid_measured();
+                const auto trial_inventory=idir_rebind_inventory(baseline,trial,original);
+                if(!trial_inventory)continue;
+                const auto score=idir_diagnostic_score(trial,*observation,fixed,original,*trial_inventory);
+                if(!score)continue;
+                event.admissible=true;
+                if(idir_strict_improvement(best_score,*score,policy.minimum_improvement)) {
+                    best_draft=trial;best_evidence=*observation;best_score=*score;
+                    best_index=out.ledger.attempts.size()-1U;
+                }
+            }
+            if(cancelled()){out.ledger.stop=IDIRStop::cancelled;return out;}
+            if(best_draft&&best_evidence) {
+                out.incumbent=std::move(*best_draft);out.evidence=std::move(*best_evidence);
+                out.score=best_score;out.ledger.attempts[best_index].accepted=true;improved=true;
+                const auto neighbours=idir_revisit_mask(block);
+                for(std::size_t i=0;i<revisit.size();++i)revisit[i]=revisit[i]||(eligible[i]&&neighbours[i]);
+            }
+        }
+        if(!improved){out.ledger.stop=IDIRStop::converged;return out;}
+        pending=revisit;
+    }
+    out.ledger.stop=out.ledger.attempts.size()>=policy.max_attempts?IDIRStop::budget_exhausted:IDIRStop::pass_limit;
+    return out;
+}
+} // namespace rgsml::app::l3_automatch::canonical
