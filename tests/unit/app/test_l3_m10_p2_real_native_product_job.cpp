@@ -723,6 +723,18 @@ private slots:
         }
         const auto again=canonical::refit_tonal_seed(*eq.value(),cells,*fs.value());
         QVERIFY(again&&again->payload==result->payload);
+        // Measured fractions are a different physical quantity from
+        // paired support. Refit must work with a nonuniform distribution
+        // and reject incomplete or physically impossible energy mass.
+        for(std::size_t i=0;i<cells.size();++i)
+            cells[i].fixed_power_fraction_db=10.0*std::log10(i==2U?0.45:0.05);
+        const auto energy=canonical::refit_tonal_seed(*eq.value(),cells,*fs.value());
+        QVERIFY(energy&&energy->accepted_moves>0U&&energy->final_proxy_cost<energy->initial_proxy_cost);
+        cells[0].fixed_power_fraction_db.reset();
+        QVERIFY(!canonical::refit_tonal_seed(*eq.value(),cells,*fs.value()));
+        cells[0].fixed_power_fraction_db=0.0;
+        QVERIFY(!canonical::refit_tonal_seed(*eq.value(),cells,*fs.value()));
+        for(auto& c:cells)c.fixed_power_fraction_db.reset();
         cells[0].residual_db=1.0;
         QVERIFY(!canonical::refit_tonal_seed(*eq.value(),cells,*fs.value()));
     }
