@@ -92,22 +92,25 @@ template<class Evaluate>
             std::optional<std::vector<CandidateDraft>> drafts;
             bool gain_coupled=false;
             if(policy.coordinate_pair_blocks) {
-                auto work=next_slot_pair(baseline,out.incumbent,*current,block,step,cursor,seen);
-                if(!work)return {};
-                if(policy.gain_coupled_second_pass&&pass>0U&&work->coordinate_index&&
-                   block!=Slot::input_gain&&block!=Slot::p2&&remaining>=2U) {
-                    auto joint=gain_coupled_proposals(baseline,out.incumbent,*current,
-                        *work->coordinate_index,step,seen);
+                if(policy.gain_coupled_second_pass&&pass>0U&&eligible[0]&&
+                   block!=Slot::input_gain&&block!=Slot::p2&&remaining>=1U) {
+                    auto joint=next_gain_coupled_block(baseline,out.incumbent,*current,
+                        block,step,cursor.next[*index],remaining,seen);
                     if(!joint)return {};
-                    // No partial factorial comparison. If it does not fit,
-                    // use the ordinary complete coordinate pair instead.
-                    if(!joint->empty())++out.ledger.coupled_blocks_proposed;
-                    if(!joint->empty()&&joint->size()<=remaining) {
-                        drafts=std::move(*joint);gain_coupled=true;
+                    out.ledger.coupled_blocks_proposed+=joint->proposed_blocks;
+                    if(!joint->drafts.empty()) {
+                        cursor.next[*index]=joint->next_position;
+                        drafts=std::move(joint->drafts);gain_coupled=true;
                         ++out.ledger.coupled_blocks_dispatched;
                     }
                 }
-                if(!drafts)drafts=std::move(work->drafts);
+                // Fall back to an entire ordinary pair if no complete
+                // novel joint block fits; never dispatch a partial block.
+                if(!drafts) {
+                    auto work=next_slot_pair(baseline,out.incumbent,*current,block,step,cursor,seen);
+                    if(!work)return {};
+                    drafts=std::move(work->drafts);
+                }
                 examined_pair=examined_pair||!drafts->empty();
             }else drafts=idir_decode_block(baseline,out.incumbent,*current,block,step,remaining,seen);
             if(!drafts)return {};
