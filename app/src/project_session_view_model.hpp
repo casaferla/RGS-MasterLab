@@ -346,6 +346,7 @@ public:
 
 signals:
     void autoMatchAmountsChanged();
+    void autoMatchAmountsRestored();
     void changed();
 
 private:
