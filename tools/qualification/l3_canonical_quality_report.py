@@ -369,6 +369,66 @@ def complement_evidence(report, families):
     return result
 
 
+def repair_evidence(report, families, ceiling):
+    rows = entries(report, "repair trial")
+    graphs = entries(report, "repair graph")
+    winners = entries(report, "winner graph", "repair")
+    if not rows:
+        if graphs or winners:
+            raise ValueError("orphan repair graph or winner")
+        return []
+    seeds = {row["index"]: row for row in families}
+    seed_graphs = entries(report, "seed graph")
+    attempted = {row["sha256"] for row in seed_graphs}
+    if len(attempted) != len(seed_graphs) or len(graphs) != len(rows):
+        raise ValueError("repair graph ledger mismatch")
+    obs = {count(row, "index"): row for row in entries(report, "observation")
+           if row["phase"] == "seed"}
+    domains = trial_domain_evidence(report)
+    best = min((row["balanced_target"] for row in families if row.get("admissible")),
+               default=math.inf)
+    chosen = None
+    parents, result = set(), []
+    for i, (row, graph) in enumerate(zip(rows, graphs)):
+        if count(row, "index") != i or count(graph, "index") != i:
+            raise ValueError("noncontiguous repair ledger")
+        parent = count(row, "parent")
+        p, o = seeds.get(parent), obs.get(parent)
+        if (parent in parents or not p or not o or not p.get("measured") or p.get("admissible")
+                or p.get("peak_pass") is not False or not p.get("protected_pass")
+                or not p.get("stereo_pass") or count(o, "peak_reason") != 3
+                or finite(o, "ceiling_db_tp") != ceiling):
+            raise ValueError("repair parent is not an exclusively peak-rejected measured seed")
+        peak, attenuation = finite(row, "parent_peak"), finite(row, "attenuation_db")
+        if (peak <= 0 or peak != p.get("peak_linear") or not 0 < attenuation <= 6
+                or not math.isclose(attenuation, 20 * math.log10(peak) - ceiling + .1,
+                                    rel_tol=1e-10, abs_tol=1e-10)):
+            raise ValueError("repair attenuation does not reconcile with measured parent peak")
+        identity = graph["sha256"]
+        if re.fullmatch(r"[a-fA-F0-9]{64}", identity) is None or identity in attempted:
+            raise ValueError("invalid or duplicate repair graph")
+        parents.add(parent)
+        attempted.add(identity)
+        measured, admitted = flag(row, "measured"), flag(row, "admissible")
+        balanced = optional_number(row, "balanced")
+        if admitted != (balanced is not None) or (balanced is not None and balanced < 0):
+            raise ValueError("repair score contradicts admission")
+        if admitted and balanced < best:
+            best, chosen = balanced, i
+        result.append(dict(index=i, parent=parent, parent_peak=peak, attenuation_db=attenuation,
+                           sha256=identity, measured=measured, admissible=admitted,
+                           balanced_target=balanced, chosen=flag(row, "chosen"),
+                           domains=domains.get(("repair", i))))
+    if [x["index"] for x in result if x["chosen"]] != ([] if chosen is None else [chosen]):
+        raise ValueError("repair winner did not strictly improve measured incumbent")
+    if chosen is None:
+        if winners:
+            raise ValueError("unselected repair has winner graph")
+    elif one(winners, "repair winner")["sha256"] != result[chosen]["sha256"]:
+        raise ValueError("repair winner graph mismatch")
+    return result
+
+
 def gain_context(report):
     rows = entries(report, "gain context")
     if not rows:
@@ -578,6 +638,7 @@ def summary(report):
     out["seed_role_coverage"] = seed_role_coverage(out["seed_families"])
     out["seed_domain_frontier"] = seed_domain_frontier(out["seed_families"], out["fixed_proximity"], ceiling)
     out["complement_evidence"] = complement_evidence(report, out["seed_families"])
+    out["repair_evidence"] = repair_evidence(report, out["seed_families"], ceiling)
     out["trial_domain_evidence"] = [dict(phase=phase, index=index, domains=values)
                                     for (phase, index), values in trial_domain_evidence(report).items()]
     performance = one(entries(report, "performance"), "performance")
