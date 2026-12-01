@@ -1,4 +1,5 @@
 #include "internal/l3_canonical_gain_hypotheses.hpp"
+#include "internal/l3_canonical_headroom_gain.hpp"
 #include "internal/l3_canonical_gain_coupled_proposals.hpp"
 #include "internal/l3_canonical_disjoint_seed_merge.hpp"
 #include "internal/l3_canonical_complement_plan.hpp"
@@ -1385,6 +1386,22 @@ private slots:
         QVERIFY((*stream)[2].disposition==canonical::SeedDisposition::budget_excluded);
         QVERIFY((*stream)[3].disposition==canonical::SeedDisposition::not_available);
         QVERIFY((*stream)[4].disposition==canonical::SeedDisposition::duplicate);
+    }
+    void canonicalHeadroomGainHypothesesRespectFixedPeakAndOrdinaryRange() {
+        const auto fractions=canonical::headroom_gain_fractions(std::pow(10.0,-2.0/20.0),0.0,4.0,0.0);
+        QVERIFY(fractions&&fractions->size()==2U);
+        QVERIFY(std::abs((*fractions)[0]-0.475)<1e-12);
+        QVERIFY(std::abs((*fractions)[1]-0.2375)<1e-12);
+        const auto full=canonical::headroom_gain_fractions(0.1,0.0,4.0,0.0);
+        QVERIFY(full&&full->empty());
+        const auto noRoom=canonical::headroom_gain_fractions(1.0,0.0,4.0,0.0);
+        QVERIFY(noRoom&&noRoom->empty());
+        const auto range=canonical::headroom_gain_fractions(0.1,0.0,4.0,5.0);
+        QVERIFY(range&&range->size()==2U&&(*range)[0]==0.25);
+        QVERIFY(!canonical::headroom_gain_fractions(0.0,0.0,4.0,0.0));
+        QVERIFY(!canonical::headroom_gain_fractions(0.5,0.1,4.0,0.0));
+        QVERIFY(!canonical::headroom_gain_fractions(0.5,0.0,-4.0,0.0));
+        QVERIFY(!canonical::headroom_gain_fractions(0.5,0.0,4.0,7.0));
     }
     void canonicalBoundedGainHypothesesUseExactOrdinaryDrafts() {
         namespace m09=a::m09_frozen;
