@@ -531,6 +531,22 @@ void ProjectSessionTest::autoMatchAmountsSurviveSaveAsAndProjectOpen()
     QVERIFY(updated.value()->canonical_utf8().find("untouched")!=std::string::npos);
     const auto invalid=project::OpaqueJsonValue::parse(R"({"rgsml.autoMatchAmounts.v1":[0,1,2,3,101]})");
     QVERIFY(invalid&&!a::read_project_amounts(*invalid.value()));
+    auto invalidDoc=first.value()->document();
+    invalidDoc.extensions=*invalid.value();
+    const auto invalidSnapshot=project::ProjectSnapshot::create(std::move(invalidDoc),
+        first.value()->optional_entries());
+    QVERIFY(invalidSnapshot);
+    const auto invalidPath=dir.filePath(QStringLiteral("invalid-amounts.rgsml"));
+    QVERIFY(write_project(invalidPath,*invalidSnapshot.value()));
+    QVERIFY(reopened.project.setAutoMatchAmounts(chosen));
+    const auto priorName=reopened.project.project_display_name();
+    const auto priorLocator=reopened.source.source_resource()->reference().locator();
+    reopened.project.openProject(QUrl::fromLocalFile(invalidPath));
+    QCOMPARE(reopened.project.error_message(),QStringLiteral("L3_PROJECT_AUTOMATCH_AMOUNTS_INVALID"));
+    QCOMPARE(reopened.project.auto_match_amounts(),chosen);
+    QCOMPARE(reopened.project.project_display_name(),priorName);
+    QCOMPARE(reopened.source.source_resource()->reference().locator(),priorLocator);
+    QCOMPARE(restored.count(),3);
 }
 
 void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13_data()
