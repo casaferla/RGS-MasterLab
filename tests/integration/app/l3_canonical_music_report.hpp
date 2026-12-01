@@ -36,8 +36,13 @@ inline void observation(const char* phase,std::size_t index,const AttemptObserva
             phase,index,d,a.domain_target[d].value_or(std::numeric_limits<double>::quiet_NaN()),
             100.0*a.domain_proximity[d].value_or(std::numeric_limits<double>::quiet_NaN()));
 }
+inline std::string graph_digest(const m10_frozen::ExactCacheBytes& bytes) {
+    return core::sha256_hex(std::as_bytes(std::span{bytes}));
+}
 inline void scheduled(const NativeScheduledSearch& result) {
     const auto& run=result.experiment;
+    qInfo("Canonical music concurrency outcome parallel_requested=%d companion_completed=%zu serial_fallbacks=%zu",
+        run.search.parallel_seeds_requested?1:0,run.search.companion_seed_completions,run.search.serial_seed_fallbacks);
     for(std::size_t i=0;i<result.stream.size();++i) {
         const auto& entry=result.stream[i];const auto& f=entry.request.family;
         qInfo("Canonical music seed index=%zu disposition=%d tonal=%u spectral=%u comp=%d transient=%d side=%u stereo=%u loudness=%d gain_destination=%d",
@@ -45,6 +50,8 @@ inline void scheduled(const NativeScheduledSearch& result) {
             static_cast<unsigned>(f.spectral_dynamic_eq_prefix),static_cast<int>(f.macro),static_cast<int>(f.micro),
             static_cast<unsigned>(f.stereo_side_eq_prefix),static_cast<unsigned>(f.stereo_mode_index),
             static_cast<int>(f.loudness),static_cast<int>(entry.request.gain_destination));
+        if(entry.candidate)qInfo("Canonical music seed graph index=%zu sha256=%s",i,
+            graph_digest(entry.candidate->candidate_identity).c_str());
     }
     for(const auto& trial:run.search.screen.trials) {
         qInfo("Canonical music seed trial index=%zu measured=%d admissible=%d balanced=%.12g elapsed_us=%lld",
@@ -58,16 +65,24 @@ inline void scheduled(const NativeScheduledSearch& result) {
             const auto& item=ledger.attempts[i];
             qInfo("Canonical music IDIR trial index=%zu slot=%d measured=%d admissible=%d accepted=%d elapsed_us=%lld",
                 i,static_cast<int>(item.block),item.measured?1:0,item.admissible?1:0,item.accepted?1:0,static_cast<long long>(item.elapsed_us));
+            qInfo("Canonical music IDIR graph index=%zu center=%s trial=%s",i,
+                graph_digest(item.center_identity).c_str(),graph_digest(item.trial_identity).c_str());
             if(item.observation)observation("idir",i,*item.observation);
         }
         qInfo("Canonical music IDIR summary passes=%u stop=%d accepted=%zu",
             ledger.passes,static_cast<int>(ledger.stop),ledger.accepted_count());
     }
     if(run.search.screen.evidence) {
+        qInfo("Canonical music winner graph role=seed sha256=%s",
+            graph_digest(run.search.screen.evidence->candidate_identity).c_str());
         target("seed",run.search.screen.evidence->target);
         proximity("seed",run.search.screen.evidence->proximity);
     }
     if(run.selected_evidence) {
+        qInfo("Canonical music winner graph role=selected sha256=%s",
+            graph_digest(run.selected_evidence->candidate_identity).c_str());
+        qInfo("Canonical music fingerprint role=selected sha256=%s",
+            numerical_population_digest(run.selected_evidence->native_population).c_str());
         target("selected",run.selected_evidence->target);
         proximity("selected",run.selected_evidence->proximity);
         observation("selected",0U,summarize_attempt(*run.selected_evidence));
@@ -81,6 +96,10 @@ inline void scheduled(const NativeScheduledSearch& result) {
             qInfo("Canonical music margin domain=%zu penalty=%.12g",d,run.total->margin_penalty[d]);
     }
     if(run.fresh) {
+        qInfo("Canonical music winner graph role=fresh sha256=%s",
+            graph_digest(run.fresh->evidence().candidate_identity).c_str());
+        qInfo("Canonical music fingerprint role=fresh sha256=%s",
+            numerical_population_digest(run.fresh->evidence().native_population).c_str());
         target("fresh",run.fresh->evidence().target);
         proximity("fresh",run.fresh->evidence().proximity);
         observation("fresh",0U,summarize_attempt(run.fresh->evidence()));
