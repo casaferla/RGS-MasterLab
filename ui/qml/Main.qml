@@ -1076,7 +1076,10 @@ ApplicationWindow {
         property Connections amountRestoreConnection: Connections {
             target: autoMatchAmounts.amountProject
             ignoreUnknownSignals: true
-            function onAutoMatchAmountsRestored() { autoMatchAmounts.restoreProjectAmounts() }
+            function onAutoMatchAmountsRestored() {
+                autoMatchAmounts.restoreProjectAmounts()
+                autoMatchAmounts.resultsRequested = false
+            }
         }
         readonly property bool amountsEditable: !!root.appAutoMatchModel
             && !root.appAutoMatchModel.busy && !root.appAutoMatchModel.canAdopt
