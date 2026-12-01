@@ -39,6 +39,7 @@ struct NativeScheduledSearch final {
     };
     std::vector<TonalRefitAudit> tonal_refit_audit{};
     SeedArchiveNominations archive_nominations{};
+    std::array<bool,4> corrective_domains{};
     [[nodiscard]] constexpr bool authorizes_apply()const noexcept{return false;}
 };
 // Actual P/G/F-derived seed generation and bounded canonical search,
@@ -98,6 +99,6 @@ struct NativeScheduledSearch final {
                 *p.canonical_refit_final_cost,p.canonical_refitted_payload.has_value()});
     }
     const auto nominations=nominate_seed_centers(*stream,result->search.screen,requested);
-    return NativeScheduledSearch{std::move(*stream),std::move(*result),gain_context,std::move(refit_audit),nominations};
+    return NativeScheduledSearch{std::move(*stream),std::move(*result),gain_context,std::move(refit_audit),nominations,gate.corrective};
 }
 } // namespace rgsml::app::l3_automatch::canonical
