@@ -27,7 +27,7 @@
 #include "internal/l3_canonical_native_qualification.hpp"
 #include "internal/l3_canonical_idir_native_experiment.hpp"
 #include "internal/l3_canonical_idir_native_comparison.hpp"
-#include "internal/l3_native_component_priority.hpp"
+#include "internal/l3_native_component_frequency.hpp"
 #include "internal/l3_canonical_native_seed_screen.hpp"
 #include "internal/l3_canonical_gain_fold.hpp"
 #include "internal/l3_canonical_pcm_comparison.hpp"
@@ -649,6 +649,13 @@ private slots:
         QVERIFY(screened&&screened->winner&&screened->evidence);
         QCOMPARE(screened->trials.size(),std::size_t{2});
         QVERIFY(screened->evidence->admissible_diagnostic());
+        const auto fixtureFixedCost=m10::diagnostic_native_target_loss(*fixed,fixed->measured_fixed,amount,assessed.corrective);
+        const auto fixtureCells=a::rank_native_component_residuals(screened->evidence->components,
+            screened->evidence->residuals,fixtureFixedCost,screened->evidence->target);
+        QVERIFY(fixtureCells&&!fixtureCells->empty());
+        QVERIFY(std::all_of(fixtureCells->begin(),fixtureCells->end(),[](const auto& cell){
+            return a::m07_frozen::kBindings[cell.binding_index].domain==a::m07_frozen::Domain::loudness;
+        }));
         const auto& selected=*stream[*screened->winner].candidate;
         const auto coordinates=canonical_gain_fixture_inventory(*base,selected);QVERIFY(coordinates);
         canonical::IDIRPolicy policy;policy.max_attempts=2U;policy.max_passes=1U;
