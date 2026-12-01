@@ -3,6 +3,8 @@
 #include "l3_canonical_idir_evidence.hpp"
 #include "l3_canonical_idir_ledger.hpp"
 #include "l3_canonical_idir_priority.hpp"
+#include "l3_canonical_balanced_priorities.hpp"
+#include "l3_canonical_pair_cursor.hpp"
 #include <atomic>
 #include <functional>
 #include <optional>
@@ -42,6 +44,7 @@ template<class Evaluate>
         eligible[*slot]=true;
     }
     auto pending=eligible;
+    PairCursor cursor;
     std::vector<m10_frozen::ExactCacheBytes> seen{initial.candidate_identity};
     for(std::uint32_t pass=0;pass<policy.max_passes;++pass) {
         if(cancelled()){out.ledger.stop=IDIRStop::cancelled;return out;}
@@ -53,7 +56,9 @@ template<class Evaluate>
             if(out.ledger.attempts.size()>=policy.max_attempts){
                 out.ledger.stop=IDIRStop::budget_exhausted;return out;
             }
-            const auto ranks=idir_priorities(out.evidence.residuals,pending);
+            const auto ranks=policy.balanced_residual_priority?
+                balanced_idir_priorities(out.evidence.residuals,fixed,out.evidence.target,pending):
+                idir_priorities(out.evidence.residuals,pending);
             if(!ranks)return {};
             if(ranks->empty())break;
             const auto block=ranks->front().slot;
@@ -62,7 +67,12 @@ template<class Evaluate>
             current=idir_rebind_inventory(baseline,out.incumbent,original);
             if(!current)return {};
             const auto remaining=static_cast<std::size_t>(policy.max_attempts)-out.ledger.attempts.size();
-            const auto drafts=idir_decode_block(baseline,out.incumbent,*current,block,policy.step,remaining,seen);
+            std::optional<std::vector<CandidateDraft>> drafts;
+            if(policy.coordinate_pair_blocks) {
+                auto work=next_slot_pair(baseline,out.incumbent,*current,block,policy.step,cursor,seen);
+                if(!work)return {};
+                drafts=std::move(work->drafts);
+            }else drafts=idir_decode_block(baseline,out.incumbent,*current,block,policy.step,remaining,seen);
             if(!drafts)return {};
             if(drafts->size()>remaining){out.ledger.stop=IDIRStop::budget_exhausted;return out;}
             std::optional<CandidateDraft> best_draft;
