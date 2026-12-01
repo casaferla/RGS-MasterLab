@@ -82,6 +82,16 @@ inline void scheduled(const NativeScheduledSearch& result) {
             trial.balanced_target.value_or(std::numeric_limits<double>::quiet_NaN()),static_cast<long long>(trial.elapsed_us));
         if(trial.observation)observation("seed",trial.stream_index,*trial.observation);
     }
+    const auto& nominations=result.archive_nominations;
+    const auto report_center=[&](const char* role,std::optional<std::size_t> index) {
+        if(!index||*index>=result.stream.size()||!result.stream[*index].candidate)return;
+        qInfo("Canonical music archive center role=%s index=%zu sha256=%s",
+            role,*index,graph_digest(result.stream[*index].candidate->candidate_identity).c_str());
+    };
+    report_center("overall",nominations.overall);
+    report_center("tonal",nominations.tonal);
+    report_center("dynamics",nominations.dynamics);
+    report_center("active_gain_joint",nominations.active_gain_joint);
     if(run.search.complements) {
         const auto& round=*run.search.complements;
         for(std::size_t i=0;i<round.attempts.size();++i) {
