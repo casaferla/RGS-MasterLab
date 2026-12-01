@@ -104,6 +104,17 @@ class ProfileTests(unittest.TestCase):
                     "canonical_headroom", "canonical_suite", "dynamics_order"):
             self.assertEqual(value[key], "false")
 
+    def test_live_quality_combines_owner_with_equal_budget_research(self):
+        value = outputs(resolve("push", head_message="mega lot [music=canonical-live-quality]"))
+        self.assertEqual(value, outputs(resolve("workflow_dispatch", "canonical-live-quality")))
+        for key in ("quality", "canonical_live_owner", "canonical_headroom",
+                    "canonical_headroom_complement", "canonical_idir"):
+            self.assertEqual(value[key], "true")
+        for key in ("legacy_serial", "legacy_parallel", "canonical_parallel",
+                    "canonical_recovery", "canonical_coverage", "canonical_complement",
+                    "canonical_suite", "dynamics_order", "transition_compare"):
+            self.assertEqual(value[key], "false")
+
     def test_commit_body_does_not_opt_in(self):
         self.assertEqual(resolve("push", head_message="Docs\n[music=transition]"), "quality")
 
