@@ -1,0 +1,55 @@
+#pragma once
+#include "l3_canonical_native_bank.hpp"
+#include "l3_canonical_joint_requests.hpp"
+#include "l3_canonical_native_search_experiment.hpp"
+#include "l3_canonical_seed_coordinate_requests.hpp"
+
+namespace rgsml::app::l3_automatch::canonical {
+struct ScheduledSearchPolicy final {
+    SearchBudget budget{};
+    bool allow_combined_stereo_hypothesis{};
+    bool allow_mixed_direction_proposal{};
+    bool allow_crest_probe{};
+    std::array<std::size_t,4> domain_order{0U,1U,2U,3U};
+    std::optional<m09_frozen::NativeP2CoordinatePolicy> p2_coordinates;
+};
+struct NativeScheduledSearch final {
+    std::vector<SeedStreamEntry> stream;
+    NativeSearchExperiment experiment;
+    [[nodiscard]] constexpr bool authorizes_apply()const noexcept{return false;}
+};
+// Actual P/G/F-derived seed generation and bounded canonical search,
+// with an explicit experimental policy. Does not publish to Product.
+[[nodiscard]] inline std::optional<NativeScheduledSearch> run_scheduled_native_search(
+    const Baseline& baseline,const m10_frozen::P2NativeProductWorkerScope& owners,
+    const OriginalPreparedReferenceNativeFacts& originals,const m11_frozen::NativeFixedPopulation& fixed,
+    const ProductNativeOnePassSpec& spec,const std::string& generation,
+    const m08_frozen::AmountConfig& amount,const std::array<bool,4>& requested,double independent_ceiling,
+    bool file_based_lra_policy_attested,const ScheduledSearchPolicy& policy,const SeedPermissions& permissions,
+    m09_frozen::NativeOwnerAllocations::AllocateUuid allocate,std::span<const core::Uuid> project_ids,
+    const std::atomic<bool>* cancellation=nullptr) {
+    const auto stopped=[&](){return cancellation&&cancellation->load(std::memory_order_acquire);};
+    if(stopped()||!file_based_lra_policy_attested||!valid_search_budget(policy.budget)||
+       (policy.p2_coordinates&&!m09_frozen::valid_native_p2_coordinate_policy(*policy.p2_coordinates)))return {};
+    const auto gate=m11_frozen::assess_native_fixed_targets(fixed,amount,requested);
+    if(!gate.valid_current||gate.all_requested_targets_met)return {};
+    const auto bank=derive_canonical_native_bank(baseline,owners,originals,fixed,spec,generation,
+        amount,requested,independent_ceiling,std::move(allocate),project_ids,
+        policy.allow_mixed_direction_proposal,policy.allow_crest_probe);
+    if(!bank||stopped())return {};
+    const auto by_domain=domain_seed_requests(baseline,*bank,gate.corrective,policy.allow_combined_stereo_hypothesis);
+    if(!by_domain)return {};
+    const auto order=joint_seed_schedule(baseline,*bank,*by_domain,permissions,policy.domain_order);
+    if(!order)return {};
+    auto stream=canonical_seed_stream(baseline,*bank,*order,permissions,policy.budget.seed_attempts);
+    if(!stream||stopped())return {};
+    const auto rate=owners.current_prepared->view().format().sample_rate().value();
+    auto result=run_native_search_experiment(baseline,*stream,owners,originals,fixed,spec,generation,
+        amount,requested,independent_ceiling,file_based_lra_policy_attested,policy.budget,permissions,
+        [&](const CandidateDraft& seed) {
+            return seed_strength_coordinates(baseline,seed,rate,permissions,policy.p2_coordinates);
+        },cancellation);
+    if(!result)return {};
+    return NativeScheduledSearch{std::move(*stream),std::move(*result)};
+}
+} // namespace rgsml::app::l3_automatch::canonical
