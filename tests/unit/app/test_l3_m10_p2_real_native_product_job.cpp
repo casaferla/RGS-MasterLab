@@ -40,6 +40,7 @@
 #include "internal/l3_canonical_clean_project_rollback.hpp"
 #include "internal/l3_canonical_clean_project_redo.hpp"
 #include "internal/l3_canonical_clean_apply_transaction.hpp"
+#include "internal/l3_canonical_project_replay_pcm.hpp"
 #include "l3_canonical_project_archive_fixture.hpp"
 #ifdef _WIN32
 #include <QTemporaryDir>
@@ -2070,6 +2071,18 @@ private slots:
         foreignCarrier.chainId=uuid("be000000-0000-4000-8000-000000000717");
         foreignLinked.chains.push_back(foreignCarrier);
         QVERIFY(!canonical::locate_project_graphs(foreignLinked,typed->chain_id(),linkedId));
+        const auto decodedOrdinary=canonical::decode_ordinary_project_chain(cleanCarriers->ordinary_after,base->registry);
+        QVERIFY(decodedOrdinary&&decodedOrdinary->graph_identity==refined->incumbent.candidate_identity);
+        auto badCodec=cleanCarriers->ordinary_after;
+        badCodec.modules.front().algorithmVersion="unexpected-algorithm-version";
+        QVERIFY(!canonical::decode_ordinary_project_chain(badCodec,base->registry));
+        badCodec=cleanCarriers->ordinary_after;
+        badCodec.modules.front().parameterSchemaId="unexpected-schema";
+        QVERIFY(!canonical::decode_ordinary_project_chain(badCodec,base->registry));
+        badCodec=cleanCarriers->ordinary_after;
+        badCodec.modules.front().owner="REFERENCE_MATCH";
+        QVERIFY(!canonical::decode_ordinary_project_chain(badCodec,base->registry));
+        QVERIFY(!canonical::compare_clean_project_replay_pcm(*transaction,*cleanBefore.value(),owners));
         // Whole project readback detects unrelated modifications, not
         // just the ordinary DSP revision or matching parameter values.
         auto altered=cleanDraft->proposed().document();
@@ -2190,6 +2203,9 @@ private slots:
         const auto reopenedRedo=canonical_test::reopen(redoPath);
         const auto reopenedExplicit=canonical_test::reopen(explicitPath);
         QVERIFY(reopenedApply&&cleanDraft->after_matches(*reopenedApply.value()));
+        const auto reopenedPcm=canonical::compare_clean_project_replay_pcm(*transaction,*reopenedApply.value(),owners);
+        QVERIFY(reopenedPcm&&reopenedPcm->bit_identical());
+        QVERIFY(!canonical::compare_clean_project_replay_pcm(*transaction,*reopenedApply.value(),staleRenderOwner));
         QVERIFY(reopenedUndo&&a::m12_frozen::m12_exact_project_snapshot_equal(
             *reopenedUndo.value(),cleanUndo->proposed));
         QVERIFY(reopenedRedo&&a::m12_frozen::m12_exact_project_snapshot_equal(
