@@ -1372,17 +1372,19 @@ private slots:
         m09::NativeFamilySeedBank bank;
         bank.gain=m09::NativeLoudnessGainSeed{*gain.value(),2.0,-3.0,false,false};
         m09::AbstractFamilyChoice family;family.loudness=m09::LoudnessMode::gain;
-        const std::array<canonical::SeedRequest,4> requests{{
+        const std::array<canonical::SeedRequest,5> requests{{
             {family,canonical::GainDestination::input_gain},
             {family,canonical::GainDestination::input_gain},
-            {family,canonical::GainDestination::p2_drive},{{},canonical::GainDestination::input_gain}}};
+            {family,canonical::GainDestination::p2_drive},{{},canonical::GainDestination::input_gain},
+            {family,canonical::GainDestination::p2_drive}}};
         canonical::SeedPermissions allow;allow.allow_payload_change.fill(true);allow.allow_activation.fill(true);
         const auto stream=canonical::canonical_seed_stream(*base,bank,requests,allow,1U);
-        QVERIFY(stream&&stream->size()==4U);
+        QVERIFY(stream&&stream->size()==5U);
         QVERIFY((*stream)[0].disposition==canonical::SeedDisposition::ready);
         QVERIFY((*stream)[1].disposition==canonical::SeedDisposition::duplicate);
         QVERIFY((*stream)[2].disposition==canonical::SeedDisposition::budget_excluded);
         QVERIFY((*stream)[3].disposition==canonical::SeedDisposition::not_available);
+        QVERIFY((*stream)[4].disposition==canonical::SeedDisposition::duplicate);
     }
     void canonicalBoundedGainHypothesesUseExactOrdinaryDrafts() {
         namespace m09=a::m09_frozen;

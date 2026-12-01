@@ -23,17 +23,21 @@ struct SeedStreamEntry final {
     std::vector<SeedStreamEntry> result;
     std::vector<m10_frozen::ExactCacheBytes> seen;
     result.reserve(requests.size());
+    std::size_t ready=0U;
     for(const auto& req:requests) {
         auto candidate=canonical_seed_family(baseline,bank,req.family,permissions,req.gain_destination,req.allow_combined_stereo_hypothesis,req.gain_fraction);
         SeedStreamEntry item{req,SeedDisposition::not_available,{}};
         if(candidate) {
             if(std::find(seen.begin(),seen.end(),candidate->candidate_identity)!=seen.end())
                 item.disposition=SeedDisposition::duplicate;
-            else if(seen.size()>=limit)item.disposition=SeedDisposition::budget_excluded;
             else {
                 seen.push_back(candidate->candidate_identity);
-                item.disposition=SeedDisposition::ready;
-                item.candidate=std::move(candidate);
+                if(ready>=limit)item.disposition=SeedDisposition::budget_excluded;
+                else {
+                    ++ready;
+                    item.disposition=SeedDisposition::ready;
+                    item.candidate=std::move(candidate);
+                }
             }
         }
         result.push_back(std::move(item));
