@@ -266,7 +266,7 @@ QString AutoMatchViewModel::error_text()const {
     return QString::fromStdString(canonical_selected()?canonicalAction_->error():action_.error());
 }
 QString AutoMatchViewModel::review_text()const {
-    if(!owner())return {};
+    if(!owner()||retirePreviousProject_)return {};
     if(canonical_selected())return can::ProductUiProjection{*canonicalAction_}.review_text();
     if(!action_.can_adopt()||!action_.review_diff())return {};
     using C=a::m12_frozen::ReviewNodeChange;
@@ -289,7 +289,7 @@ QString AutoMatchViewModel::review_text()const {
     return lines.isEmpty()?QStringLiteral("No linked DSP changes"):lines.join(QLatin1Char('\n'));
 }
 QString AutoMatchViewModel::review_metrics_text()const {
-    if(!owner())return {};
+    if(!owner()||retirePreviousProject_)return {};
     if(canonical_selected())return can::ProductUiProjection{*canonicalAction_}.review_metrics_text();
     const auto metrics=action_.review_metrics();
     if(!metrics)return {};
@@ -320,7 +320,8 @@ QString AutoMatchViewModel::review_metrics_text()const {
     return text;
 }
 QString AutoMatchViewModel::failure_diagnostics_text()const {
-    if(owner()&&canonical_selected())return can::ProductUiProjection{*canonicalAction_}.failure_diagnostics_text();
+    if(!owner()||retirePreviousProject_)return {};
+    if(canonical_selected())return can::ProductUiProjection{*canonicalAction_}.failure_diagnostics_text();
     if(!owner()||action_.phase()!=Action::Phase::failed||!action_.result())
         return {};
     const auto& completed=*action_.result();
@@ -412,7 +413,8 @@ bool AutoMatchViewModel::copyFailureDiagnostics()const {
     return true;
 }
 bool AutoMatchViewModel::can_copy_verification_diagnostics()const {
-    if(owner()&&canonical_selected())return canonicalAction_->numerical_evidence()!=nullptr;
+    if(!owner()||retirePreviousProject_)return false;
+    if(canonical_selected())return canonicalAction_->numerical_evidence()!=nullptr;
     return owner()&&action_.current_numerical_evidence()&&action_.result()&&
         !product_.upstream.project.private_current_linked_pcm_sha256(
             selector_.processed_realization_snapshot()).isEmpty();
@@ -480,7 +482,8 @@ QString AutoMatchViewModel::elapsed_time_text()const {
         .arg(minutes).arg(seconds,2,10,QLatin1Char('0')).arg(tenths);
 }
 QString AutoMatchViewModel::verification_note()const {
-    if(owner()&&canonical_selected())return can::ProductUiProjection{*canonicalAction_}.verification_note();
+    if(!owner()||retirePreviousProject_)return {};
+    if(canonical_selected())return can::ProductUiProjection{*canonicalAction_}.verification_note();
     if(!owner()||product_.upstream.project.private_m12_match_state()==
        ProjectSessionViewModel::M12CurrentMatchState::manual_transfer||!action_.verification_result())return {};
     const auto& assessment=action_.verification_result()->assessment();
@@ -715,7 +718,7 @@ QVariantList AutoMatchViewModel::achieved_match()const
 {
     // Measured independent M13 reporting only. No estimate from J,
     // no substitution of predicted, missing or stale values by zero.
-    if(!owner()||transfer_busy()||transfer_ready())return {};
+    if(!owner()||retirePreviousProject_||transfer_busy()||transfer_ready())return {};
     if(canonical_selected())return can::ProductUiProjection{*canonicalAction_}.achieved_match();
     if(action_.phase()!=Action::Phase::numerical_pass)return {};
     const auto* amount=action_.verified_amount();
@@ -725,7 +728,7 @@ QVariantList AutoMatchViewModel::achieved_match()const
 }
 QStringList AutoMatchViewModel::evaluating_dsp_types()const {
     QStringList out;
-    if(!owner()||!candidate_activity_)return out;
+    if(!owner()||retirePreviousProject_||!candidate_activity_)return out;
     const auto searching=canonical_selected()?canonicalAction_->phase()==can::CleanProductAction::Phase::searching:
         action_.phase()==Action::Phase::searching;
     if(!searching)return out;
@@ -738,7 +741,7 @@ QStringList AutoMatchViewModel::evaluating_dsp_types()const {
     return out;
 }
 bool AutoMatchViewModel::breathing_active()const {
-    if(!owner())return false;
+    if(!owner()||retirePreviousProject_)return false;
     if(canonical_selected())return can::ProductUiProjection{*canonicalAction_}.breathing_active();
     return action_.phase()==Action::Phase::searching||action_.phase()==Action::Phase::verifying;
 }
