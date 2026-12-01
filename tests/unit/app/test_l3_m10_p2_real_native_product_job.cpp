@@ -361,6 +361,25 @@ private slots:
         allow.allow_activation[4]=false;
         QVERIFY(!canonical::canonical_seed_family(*base,bank,family,allow));
     }
+    void canonicalSeedStreamAccountsForEveryRequest() {
+        namespace m09=a::m09_frozen;
+        const auto base=canonical_fixture();QVERIFY(base);
+        const auto gain=dsp::GainParameters::create(2.0);QVERIFY(gain);
+        m09::NativeFamilySeedBank bank;
+        bank.gain=m09::NativeLoudnessGainSeed{*gain.value(),2.0,-3.0,false,false};
+        m09::AbstractFamilyChoice family;family.loudness=m09::LoudnessMode::gain;
+        const std::array<canonical::SeedRequest,4> requests{{
+            {family,canonical::GainDestination::input_gain},
+            {family,canonical::GainDestination::input_gain},
+            {family,canonical::GainDestination::p2_drive},{{},canonical::GainDestination::input_gain}}};
+        canonical::SeedPermissions allow;allow.allow_payload_change.fill(true);allow.allow_activation.fill(true);
+        const auto stream=canonical::canonical_seed_stream(*base,bank,requests,allow,1U);
+        QVERIFY(stream&&stream->size()==4U);
+        QVERIFY((*stream)[0].disposition==canonical::SeedDisposition::ready);
+        QVERIFY((*stream)[1].disposition==canonical::SeedDisposition::duplicate);
+        QVERIFY((*stream)[2].disposition==canonical::SeedDisposition::budget_excluded);
+        QVERIFY((*stream)[3].disposition==canonical::SeedDisposition::not_available);
+    }
     void experimentalDynamicsReservationKeepsLegalCap() {
         namespace m09=a::m09_frozen;namespace m10=a::m10_frozen;
         m09::NativeFamilySeedBank bank;
