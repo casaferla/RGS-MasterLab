@@ -1,5 +1,5 @@
 #pragma once
-#include "l3_canonical_seed_screen_reduce.hpp"
+#include "l3_canonical_seed_screen_plan.hpp"
 #include <atomic>
 #include <chrono>
 #include <functional>
@@ -9,22 +9,15 @@ template<class Evaluate>
 [[nodiscard]] inline std::optional<SeedScreenResult> screen_canonical_seeds(
     const std::vector<SeedStreamEntry>& stream,const m10_frozen::TargetCost& fixed,
     std::size_t limit,Evaluate&& evaluate,const std::atomic<bool>* cancellation=nullptr) {
-    if(!fixed.valid_measured()||stream.empty()||limit==0U||limit>32U)return {};
-    SeedScreenResult out;
+    const auto plan=plan_seed_screen(stream,fixed,limit);
+    if(!plan)return {};
+    SeedScreenResult out;out.budget_exhausted=plan->budget_exhausted;
     using Clock=std::chrono::steady_clock;
     const auto started=Clock::now();
     const auto cancelled=[&](){return cancellation&&cancellation->load(std::memory_order_acquire);};
-    std::vector<m10_frozen::ExactCacheBytes> seen;
-    for(std::size_t i=0;i<stream.size();++i) {
+    for(const auto i:plan->indices) {
         if(cancelled()){out.cancelled=true;out.winner.reset();out.evidence.reset();return out;}
-        const auto& item=stream[i];
-        if((item.disposition==SeedDisposition::ready)!=item.candidate.has_value())return {};
-        if(!item.candidate)continue;
-        if(out.trials.size()>=limit){out.budget_exhausted=true;break;}
-        const auto& draft=*item.candidate;
-        if(draft.candidate_identity.empty()||
-           std::find(seen.begin(),seen.end(),draft.candidate_identity)!=seen.end())return {};
-        seen.push_back(draft.candidate_identity);
+        const auto& draft=*stream[i].candidate;
         SeedScreenEntry trial{i,false,false,{}};
         const auto trial_started=Clock::now();
         auto evidence=std::invoke(evaluate,draft);
@@ -33,6 +26,7 @@ template<class Evaluate>
         reduce_seed_observation(out,draft,fixed,std::move(trial),std::move(evidence),
             std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-started).count());
     }
+    if(cancelled()){out.cancelled=true;out.winner.reset();out.evidence.reset();}
     return out;
 }
 } // namespace rgsml::app::l3_automatch::canonical
