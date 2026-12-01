@@ -137,6 +137,13 @@ def summary(report):
         raise ValueError("missing or repeated no-publication completion marker")
     begin = one(entries(report, "begin"), "begin")
     phase = inline_record(report, "phase")
+    configuration = one(entries(report, "configuration"), "configuration")
+    amounts = {k: finite(configuration, k) for k in ("global", "tonal", "dynamics", "stereo", "loudness")}
+    if any(not 0 <= v <= 1 for v in amounts.values()):
+        raise ValueError("invalid Amount policy")
+    ceiling = finite(configuration, "ceiling_db_tp")
+    if ceiling > 0:
+        raise ValueError("invalid independent ceiling")
     if count(phase, "phase") != 4:
         raise ValueError("canonical worker did not complete")
     out = {
@@ -145,6 +152,8 @@ def summary(report):
         "sample_rate_hz": count(begin, "Fs"),
         "slots": count(begin, "slots"),
         "p2": begin["P2"],
+        "amounts": amounts,
+        "independent_ceiling_db_tp": ceiling,
         "timing_ms": {k: count(phase, k) for k in ("originals_ms", "fixed_ms", "search_ms")},
         "fixed_digest": fingerprint(report, "fixed"),
         "fixed_target": target(report, "fixed"),
