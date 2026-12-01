@@ -1143,16 +1143,18 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         research.budget.complement_attempts=complementMode==QStringLiteral("2")?2U:0U;
         const auto idirMode=qEnvironmentVariable("RGSML_L3_CANONICAL_IDIR_MODE",QStringLiteral("standard"));
         QVERIFY(idirMode==QStringLiteral("standard")||idirMode==QStringLiteral("fine")||
-            idirMode==QStringLiteral("coupled"));
+            idirMode==QStringLiteral("coupled")||idirMode==QStringLiteral("coupled-reserved"));
         research.budget.refinement.finer_second_pass=idirMode!=QStringLiteral("standard");
-        research.budget.refinement.gain_coupled_second_pass=idirMode==QStringLiteral("coupled");
-        research.refine_unchanged_active_input_gain=idirMode==QStringLiteral("coupled");
+        research.budget.refinement.gain_coupled_second_pass=idirMode==QStringLiteral("coupled")||
+            idirMode==QStringLiteral("coupled-reserved");
+        research.budget.refinement.reserve_second_pass=idirMode==QStringLiteral("coupled-reserved");
+        research.refine_unchanged_active_input_gain=research.budget.refinement.gain_coupled_second_pass;
         QVERIFY(can::valid_search_budget(research.budget));
-        qInfo("Canonical music policy bounded_input_gain_hypotheses=%d standalone_role_coverage=%d finer_second_pass=%d gain_coupled_second_pass=%d refine_active_input_gain=%d fixed_headroom_gain_hypotheses=%d joint_headroom_gain_hypothesis=%d",
+        qInfo("Canonical music policy bounded_input_gain_hypotheses=%d standalone_role_coverage=%d finer_second_pass=%d gain_coupled_second_pass=%d refine_active_input_gain=%d fixed_headroom_gain_hypotheses=%d joint_headroom_gain_hypothesis=%d reserve_second_pass=%d",
             research.bounded_input_gain_hypotheses?1:0,research.standalone_role_coverage?1:0,
             research.budget.refinement.finer_second_pass?1:0,research.budget.refinement.gain_coupled_second_pass?1:0,
             research.refine_unchanged_active_input_gain?1:0,research.fixed_headroom_gain_hypotheses?1:0,
-            research.joint_headroom_gain_hypothesis?1:0);
+            research.joint_headroom_gain_hypothesis?1:0,research.budget.refinement.reserve_second_pass?1:0);
         research.allow_mixed_direction_proposal=policy.allow_mixed_direction_proposal;
         research.allow_crest_probe=policy.allow_crest_probe;
         unsigned serial=0U;
