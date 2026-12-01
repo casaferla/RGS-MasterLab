@@ -1,5 +1,7 @@
 #include "automatch_view_model.hpp"
 #include "internal/l3_automatch_measured_ui_reporting.hpp"
+#include "internal/l3_canonical_product_ui_projection.hpp"
+#include "internal/l3_canonical_product_ui_admission.hpp"
 #include "playback_transport_view_model.hpp"
 #include <QUuid>
 #include <QStringList>
@@ -12,6 +14,7 @@
 
 namespace rgsml::app {
 namespace a=l3_automatch;
+namespace can=a::canonical;
 namespace {
 core::Uuid new_uuid() {
     const auto parsed=core::Uuid::parse(QUuid::createUuid().toString(QUuid::WithoutBraces).toStdString());
@@ -21,7 +24,8 @@ core::Uuid new_uuid() {
 AutoMatchViewModel::AutoMatchViewModel(Action::Controllers product,const Action::Fanout& fanout,
     AuditionSourceSelector& selector,const GoldSelectionViewModel& gold,QObject* parent)
     :QObject(parent),product_(product),fanout_(fanout),selector_(selector),gold_(gold),
-     action_(product,fanout,selector,gold)
+     action_(product,fanout,selector,gold),
+     canonicalAction_(std::make_unique<can::CleanProductAction>(product,fanout,selector,gold))
 {
     timer_.setInterval(100);
     connect(&timer_,&QTimer::timeout,this,&AutoMatchViewModel::refresh);
@@ -185,7 +189,7 @@ void AutoMatchViewModel::poll_transfer()
     }
 }
 bool AutoMatchViewModel::owner()const{return QThread::currentThread()==thread();}
-bool AutoMatchViewModel::busy()const{return owner()&&(publishing_||action_.busy()||transfer_busy());}
+bool AutoMatchViewModel::busy()const{return owner()&&(publishing_||action_.busy()||canonicalAction_->busy()||transfer_busy());}
 bool AutoMatchViewModel::can_start()const {
     return owner()&&!busy()&&!transfer_ready()&&product_.upstream.source.has_source()&&gold_.has_gold()&&
         selector_.prepared_available()&&
@@ -195,11 +199,12 @@ bool AutoMatchViewModel::can_start()const {
             ProjectSessionViewModel::M12CurrentMatchState::manual_transfer;
 }
 bool AutoMatchViewModel::can_adopt()const {
-    return owner()&&!busy()&&action_.can_adopt();
+    return owner()&&!busy()&&(canonical_selected()?can::ProductUiProjection{*canonicalAction_}.can_adopt():action_.can_adopt());
 }
 bool AutoMatchViewModel::can_cancel()const {
-    return owner()&&!publishing_&&(action_.phase()==Action::Phase::searching||
-        action_.can_adopt()||action_.phase()==Action::Phase::verifying);
+    if(!owner()||publishing_)return false;
+    if(canonical_selected())return can::ProductUiProjection{*canonicalAction_}.can_cancel();
+    return action_.phase()==Action::Phase::searching||action_.can_adopt()||action_.phase()==Action::Phase::verifying;
 }
 bool AutoMatchViewModel::can_undo()const {
     return owner()&&!busy()&&!transfer_ready()&&!action_.can_adopt()&&
@@ -232,10 +237,12 @@ QString AutoMatchViewModel::current_match_text()const {
 QString AutoMatchViewModel::error_text()const {
     if(!owner())return {};
     if(!error_.isEmpty())return error_;
-    return QString::fromStdString(action_.error());
+    return QString::fromStdString(canonical_selected()?canonicalAction_->error():action_.error());
 }
 QString AutoMatchViewModel::review_text()const {
-    if(!owner()||!action_.can_adopt()||!action_.review_diff())return {};
+    if(!owner())return {};
+    if(canonical_selected())return can::ProductUiProjection{*canonicalAction_}.review_text();
+    if(!action_.can_adopt()||!action_.review_diff())return {};
     using C=a::m12_frozen::ReviewNodeChange;
     QStringList lines;
     for(const auto& row:action_.review_diff()->nodes) {
@@ -256,7 +263,7 @@ QString AutoMatchViewModel::review_text()const {
     return lines.isEmpty()?QStringLiteral("No linked DSP changes"):lines.join(QLatin1Char('\n'));
 }
 QString AutoMatchViewModel::review_metrics_text()const {
-    if(!owner())return {};
+    if(!owner()||canonical_selected())return {};
     const auto metrics=action_.review_metrics();
     if(!metrics)return {};
     const auto peak=metrics->exact_m16_linear_peak==0.0?QStringLiteral("-inf"):
@@ -408,6 +415,7 @@ QString AutoMatchViewModel::elapsed_time_text()const {
         .arg(minutes).arg(seconds,2,10,QLatin1Char('0')).arg(tenths);
 }
 QString AutoMatchViewModel::verification_note()const {
+    if(owner()&&canonical_selected())return can::ProductUiProjection{*canonicalAction_}.verification_note();
     if(!owner()||product_.upstream.project.private_m12_match_state()==
        ProjectSessionViewModel::M12CurrentMatchState::manual_transfer||!action_.verification_result())return {};
     const auto& assessment=action_.verification_result()->assessment();
@@ -422,6 +430,7 @@ QString AutoMatchViewModel::status_text()const {
     if(transfer_ready())return QStringLiteral("TRANSFER READY");
     if(product_.upstream.project.private_m12_match_state()==ProjectSessionViewModel::M12CurrentMatchState::manual_transfer)
         return QStringLiteral("MANUAL TRANSFER / NOT VERIFIED");
+    if(canonical_selected())return can::ProductUiProjection{*canonicalAction_}.status_text();
     using P=Action::Phase;
     switch(action_.phase()) {
     case P::idle:return QStringLiteral("READY");
@@ -455,6 +464,16 @@ bool AutoMatchViewModel::startProduct(double total,double tonal,double dynamics,
 }
 bool AutoMatchViewModel::start(double total,double tonal,double dynamics,double stereo,
     double loudness,double ceiling)
+{
+    return start_impl(total,tonal,dynamics,stereo,loudness,ceiling,false);
+}
+bool AutoMatchViewModel::start_canonical_for_qualification(double total,double tonal,double dynamics,double stereo,
+    double loudness,double ceiling)
+{
+    return start_impl(total,tonal,dynamics,stereo,loudness,ceiling,true);
+}
+bool AutoMatchViewModel::start_impl(double total,double tonal,double dynamics,double stereo,
+    double loudness,double ceiling,bool canonical)
 {
     if(!can_start()||can_adopt())return false;
     error_.clear();
@@ -490,9 +509,18 @@ bool AutoMatchViewModel::start(double total,double tonal,double dynamics,double 
         operation.value()->policy.qualify_independent_candidate_pairs=true;
     }
 #endif
-    if(!action_.begin(std::move(*operation.value()),[] {return new_uuid();})) {
+    if(canonical){
+        if(!can::clean_ui_admitted(*operation.value())){
+            error_=QStringLiteral("Canonical AutoMatch is not admitted for this project or amount.");emit changed();return false;
+        }
+        const auto research=can::clean_ui_search_policy(operation.value()->policy);
+        if(!canonicalAction_->begin(std::move(*operation.value()),research,can::clean_ui_permissions(),[]{return new_uuid();})){
+            error_=QStringLiteral("Canonical AutoMatch search could not start.");emit changed();return false;
+        }
+    }else if(!action_.begin(std::move(*operation.value()),[] {return new_uuid();})) {
         error_=QStringLiteral("AutoMatch search could not start.");emit changed();return false;
     }
+    canonicalSelected_=canonical;
     search_clock_.start();
     finished_search_ms_=-1;
     search_clock_running_=true;
@@ -500,11 +528,19 @@ bool AutoMatchViewModel::start(double total,double tonal,double dynamics,double 
 }
 void AutoMatchViewModel::cancel() {
     if(!can_cancel())return;
-    action_.cancel();refresh();
+    if(canonical_selected())canonicalAction_->cancel();else action_.cancel();
+    refresh();
 }
 bool AutoMatchViewModel::adopt() {
     if(!can_adopt())return false;
     publishing_=true;
+    if(canonical_selected()){
+        const auto accepted=canonicalAction_->adopt_for_qualification(true);
+        publishing_=false;
+        if(accepted)timer_.start();
+        else error_=QString::fromStdString(canonicalAction_->error());
+        refresh();return accepted;
+    }
     const auto accepted=action_.adopt();
     publishing_=false;
     if(!accepted) {
@@ -568,8 +604,9 @@ QVariantList AutoMatchViewModel::achieved_match()const
 {
     // Measured independent M13 reporting only. No estimate from J,
     // no substitution of predicted, missing or stale values by zero.
-    if(!owner()||transfer_busy()||transfer_ready()||
-       action_.phase()!=Action::Phase::numerical_pass)return {};
+    if(!owner()||transfer_busy()||transfer_ready())return {};
+    if(canonical_selected())return can::ProductUiProjection{*canonicalAction_}.achieved_match();
+    if(action_.phase()!=Action::Phase::numerical_pass)return {};
     const auto* amount=action_.verified_amount();
     const auto* verification=action_.verification_result();
     if(!amount||!verification||!verification->assessment().native_numerical_evidence_passed())return {};
@@ -577,7 +614,10 @@ QVariantList AutoMatchViewModel::achieved_match()const
 }
 QStringList AutoMatchViewModel::evaluating_dsp_types()const {
     QStringList out;
-    if(!owner()||action_.phase()!=Action::Phase::searching||!candidate_activity_)return out;
+    if(!owner()||!candidate_activity_)return out;
+    const auto searching=canonical_selected()?canonicalAction_->phase()==can::CleanProductAction::Phase::searching:
+        action_.phase()==Action::Phase::searching;
+    if(!searching)return out;
     const auto mask=activity_snapshot_;
     for(std::size_t i=0;i<a::candidate_activity_types.size();++i) {
         if(!(mask&(std::uint32_t{1}<<i)))continue;
@@ -587,11 +627,15 @@ QStringList AutoMatchViewModel::evaluating_dsp_types()const {
     return out;
 }
 bool AutoMatchViewModel::breathing_active()const {
-    return owner()&&(action_.phase()==Action::Phase::searching||action_.phase()==Action::Phase::verifying);
+    if(!owner())return false;
+    if(canonical_selected())return can::ProductUiProjection{*canonicalAction_}.breathing_active();
+    return action_.phase()==Action::Phase::searching||action_.phase()==Action::Phase::verifying;
 }
 int AutoMatchViewModel::evaluating_domain_mask()const {
     if(!breathing_active())return 0;
-    const auto bits=action_.phase()==Action::Phase::verifying?requested_domain_bits_:
+    const auto verifying=canonical_selected()?canonicalAction_->phase()==can::CleanProductAction::Phase::verifying:
+        action_.phase()==Action::Phase::verifying;
+    const auto bits=verifying?requested_domain_bits_:
         (activity_snapshot_&requested_domain_bits_);
     return static_cast<int>((bits&a::candidate_domain_mask)>>a::candidate_domain_shift);
 }
@@ -599,16 +643,20 @@ void AutoMatchViewModel::refresh() {
     if(!owner()||publishing_)return;
     refresh_offline_playback();
     action_.poll();
-    activity_snapshot_=action_.phase()==Action::Phase::searching&&candidate_activity_?candidate_activity_->mask():0U;
+    canonicalAction_->poll();
+    const auto searching=canonical_selected()?canonicalAction_->phase()==can::CleanProductAction::Phase::searching:
+        action_.phase()==Action::Phase::searching;
+    const auto cancelling=canonical_selected()?canonicalAction_->phase()==can::CleanProductAction::Phase::cancelling:
+        action_.phase()==Action::Phase::cancelling;
+    activity_snapshot_=searching&&candidate_activity_?candidate_activity_->mask():0U;
     poll_transfer();
     // Freeze search wall time on the first terminal/search-review phase.
     // M13 verification may run later and must not inflate search duration.
-    if(search_clock_running_ && action_.phase()!=Action::Phase::searching
-       && action_.phase()!=Action::Phase::cancelling) {
+    if(search_clock_running_&&!searching&&!cancelling) {
         finished_search_ms_=search_clock_.elapsed();
         search_clock_running_=false;
     }
-    if(!action_.busy()&&!transfer_busy())timer_.stop();
+    if(!action_.busy()&&!canonicalAction_->busy()&&!transfer_busy())timer_.stop();
     emit changed();
 }
 } // namespace rgsml::app
