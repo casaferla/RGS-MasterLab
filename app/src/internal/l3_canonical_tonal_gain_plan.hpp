@@ -39,7 +39,7 @@ struct TonalGainProposal final {
         if(!o.peak_pass||!o.protected_pass||!o.stereo_pass||
            !o.independent_ceiling||*o.independent_ceiling!=ceiling_db_tp||
            !o.full_m16_peak||!o.measured_l01_db||!std::isfinite(*o.measured_l01_db)||
-           !o.domain_proximity[0]||!std::isfinite(*o.domain_proximity[0]))continue;
+           !o.domain_proximity[0]||!std::isfinite(*o.domain_proximity[0])||*o.domain_proximity[0]<=0.0)continue;
         auto draft=detail::tonal_gain_from_parent_peak(baseline,*entry.candidate,permissions,
             ceiling_db_tp,*o.full_m16_peak,target_l01_db-*o.measured_l01_db);
         if(!draft||std::find(seen.begin(),seen.end(),draft->candidate_identity)!=seen.end())continue;
