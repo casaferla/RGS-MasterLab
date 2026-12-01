@@ -397,6 +397,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'CANONICAL_QUALITY_SUITE_TEST_FAILED' }
           python ./tools/qualification/test_l3_canonical_headroom.py
           if ($LASTEXITCODE -ne 0) { throw 'CANONICAL_HEADROOM_TEST_FAILED' }
+          python ./tools/qualification/test_l3_canonical_headroom_complement.py
+          if ($LASTEXITCODE -ne 0) { throw 'CANONICAL_HEADROOM_COMPLEMENT_TEST_FAILED' }
       - name: Run requested legacy replay arms on the same runner
         if: steps.replay_profile.outputs.legacy_serial == 'true' || steps.replay_profile.outputs.legacy_parallel == 'true'
         shell: pwsh
