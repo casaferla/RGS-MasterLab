@@ -6,6 +6,7 @@
 #include "l3_canonical_balanced_priorities.hpp"
 #include "l3_canonical_pair_cursor.hpp"
 #include <atomic>
+#include <chrono>
 #include <functional>
 #include <optional>
 
@@ -91,7 +92,10 @@ template<class Evaluate>
                 seen.push_back(trial.candidate_identity);
                 out.ledger.attempts.push_back({block,out.incumbent.candidate_identity,trial.candidate_identity});
                 auto& event=out.ledger.attempts.back();
+                const auto trial_started=std::chrono::steady_clock::now();
                 const auto observation=std::invoke(evaluate,trial);
+                event.elapsed_us=std::chrono::duration_cast<std::chrono::microseconds>(
+                    std::chrono::steady_clock::now()-trial_started).count();
                 if(cancelled()){out.ledger.stop=IDIRStop::cancelled;return out;}
                 if(!observation||observation->candidate_identity!=trial.candidate_identity)continue;
                 event.measured=observation->target.valid_measured();
