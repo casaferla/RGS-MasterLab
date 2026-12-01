@@ -4,6 +4,7 @@
 #include "l3_m09_native_fixed_seed_geometry.hpp"
 #include "l3_m09_native_owner_allocations.hpp"
 #include "l3_native_event_context.hpp"
+#include "l3_canonical_tonal_joint_refit.hpp"
 
 namespace rgsml::app::l3_automatch::canonical {
 // Derive hypotheses from the actual independent Fixed and P/G sources.
@@ -14,7 +15,7 @@ namespace rgsml::app::l3_automatch::canonical {
     const ProductNativeOnePassSpec& spec,const std::string& generation,
     const m08_frozen::AmountConfig& amount,const std::array<bool,4>& requested,double independent_ceiling,
     m09_frozen::NativeOwnerAllocations::AllocateUuid allocate,std::span<const core::Uuid> project_ids,
-    bool mixed_direction=false,bool crest_probe=false) {
+    bool mixed_direction=false,bool crest_probe=false,bool tonal_refit=false) {
     namespace m=m09_frozen;
     if(!qualification_context(owners,fixed,generation,amount,requested,independent_ceiling)||
        baseline.registry!=owners.frozen_registry||!baseline.matches(owners.frozen_manual,owners.frozen_manual_bindings)||
@@ -51,6 +52,22 @@ namespace rgsml::app::l3_automatch::canonical {
         events.exact_comparable,stereo_insertion,dynamic_ids,
         [&](auto role,const auto& atom){return allocations.band(role,atom);},mixed_direction,crest_probe);
     if(allocations.failed())return {};
+    // The residual is measured on Fixed. Replacing an already active
+    // stereo curve would remove part of Fixed, invalidating this proxy.
+    // Keep that case on the ordinary seed path.
+    if(tonal_refit&&bank&&!bank->tonal.empty()&&!baseline.chain.instances()[1].active()) {
+        const auto population=m::native_tonal_fit_population(fixed,amount,requested,geometry->tonal);
+        if(!population)return {};
+        for(auto& prefix:bank->tonal) {
+            const auto fitted=refit_tonal_seed(prefix.payload,population->active,rate);
+            if(!fitted)return {};
+            prefix.canonical_refit_initial_cost=fitted->initial_proxy_cost;
+            prefix.canonical_refit_final_cost=fitted->final_proxy_cost;
+            prefix.canonical_refit_moves=fitted->accepted_moves;
+            if(fitted->accepted_moves&&fitted->payload!=prefix.payload)
+                prefix.canonical_refitted_payload=fitted->payload;
+        }
+    }
     return bank;
 }
 } // namespace rgsml::app::l3_automatch::canonical
