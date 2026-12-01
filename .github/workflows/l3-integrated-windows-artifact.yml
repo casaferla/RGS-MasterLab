@@ -622,6 +622,8 @@ jobs:
             throw "CANONICAL_RECOVERY_ARM_FAILED exit=$code"
           }
       - name: Run measured Fixed headroom gain arm
+        id: render_headroom
+        continue-on-error: ${{ steps.replay_profile.outputs.profile == 'canonical-live-quality' }}
         if: steps.replay_profile.outputs.canonical_headroom == 'true'
         shell: pwsh
         run: |
@@ -648,6 +650,8 @@ jobs:
             throw "CANONICAL_HEADROOM_ARM_FAILED exit=$code"
           }
       - name: Run measured headroom-adjusted joint DSP hypothesis
+        id: render_joint_headroom
+        continue-on-error: ${{ steps.replay_profile.outputs.profile == 'canonical-live-quality' }}
         if: steps.replay_profile.outputs.profile == 'canonical-live-quality'
         shell: pwsh
         run: |
@@ -675,6 +679,8 @@ jobs:
             throw "CANONICAL_JOINT_HEADROOM_ARM_FAILED exit=$code"
           }
       - name: Run complementary DSP composition conditional on measured Fixed headroom
+        id: render_headroom_complement
+        continue-on-error: ${{ steps.replay_profile.outputs.profile == 'canonical-live-quality' }}
         if: steps.replay_profile.outputs.canonical_headroom_complement == 'true'
         shell: pwsh
         run: |
@@ -753,6 +759,8 @@ jobs:
             throw "CANONICAL_COMPLEMENT_ARM_FAILED exit=$code"
           }
       - name: Run canonical IDIR fine arm
+        id: render_idir_fine
+        continue-on-error: ${{ steps.replay_profile.outputs.profile == 'canonical-live-quality' }}
         if: steps.replay_profile.outputs.canonical_idir == 'true'
         shell: pwsh
         run: |
@@ -779,6 +787,8 @@ jobs:
             throw "CANONICAL_IDIR_FINE_ARM_FAILED exit=$code"
           }
       - name: Run canonical IDIR coupled arm
+        id: render_idir_coupled
+        continue-on-error: ${{ steps.replay_profile.outputs.profile == 'canonical-live-quality' }}
         if: steps.replay_profile.outputs.canonical_idir == 'true' || steps.replay_profile.outputs.canonical_idir_reserved == 'true'
         shell: pwsh
         run: |
@@ -805,6 +815,8 @@ jobs:
             throw "CANONICAL_IDIR_COUPLED_ARM_FAILED exit=$code"
           }
       - name: Run canonical IDIR reserved coupled arm
+        id: render_idir_reserved
+        continue-on-error: ${{ steps.replay_profile.outputs.profile == 'canonical-live-quality' }}
         if: steps.replay_profile.outputs.canonical_idir_reserved == 'true'
         shell: pwsh
         run: |
