@@ -30,6 +30,7 @@
 #include "internal/l3_canonical_apply_preview.hpp"
 #include "internal/l3_canonical_typed_rollback.hpp"
 #include "internal/l3_canonical_project_transition_carriers.hpp"
+#include "internal/l3_canonical_typed_replay.hpp"
 #include "internal/l3_canonical_diagnostic_total.hpp"
 #include "internal/l3_native_component_frequency.hpp"
 #include "internal/l3_canonical_native_seed_screen.hpp"
@@ -1027,6 +1028,15 @@ private slots:
             QVERIFY(p2.userBypass&&p2.typeId=="rgsml.dsp.streaming-true-peak-limiter");
             QVERIFY(p2.parameters==carriers->ordinary_before.modules.back().parameters);
         }
+        // Re-render the typed stage independently of the candidate job.
+        // Bit identity here is not a live Product M13 receipt.
+        const auto typedPcm=canonical::compare_typed_staged_pcm(*typedStage,stagedState,
+            legacyStaged->legacy().proposed,{},owners);
+        QVERIFY(typedPcm&&typedPcm->bit_identical());
+        QVERIFY(!canonical::compare_typed_staged_pcm(*typedStage,*typed,
+            legacyStaged->legacy().proposed,{},owners));
+        QVERIFY(!canonical::compare_typed_staged_pcm(*typedStage,stagedState,
+            legacyGraph->linked,legacyGraph->bindings,owners));
         // Undo is prepared only against the exact evaluated after-state.
         const auto undo=canonical::prepare_typed_rollback(*typedStage,stagedState,
             legacyStaged->legacy().proposed,{});
