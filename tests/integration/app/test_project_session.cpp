@@ -838,6 +838,9 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             }
             qInfo("Quality transient observed=%d reason=%s",seedAudit.micro_observed?1:0,
                 a::native_micro_reason_name(seedAudit.micro_reason).data());
+            if(seedAudit.crest_probe)qInfo("Quality transient crest_probe=1 amount_db=%.9g components=%zu groups=%u",
+                seedAudit.crest_probe->signed_amount_db,seedAudit.crest_probe->voting_components,seedAudit.crest_probe->voting_groups);
+            else qInfo("Quality transient crest_probe=0");
             qInfo("Quality stereo insertion: standalone_required=%d standalone_observed=%d post_side_modes=%zu/%zu/%zu",
                 seedAudit.standalone_preterminal_required?1:0,seedAudit.standalone_preterminal_observed?1:0,
                 seedAudit.post_side_modes[0],seedAudit.post_side_modes[1],seedAudit.post_side_modes[2]);
