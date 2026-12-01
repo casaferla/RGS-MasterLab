@@ -1283,11 +1283,9 @@ int main(int argc, char* argv[])
     // Canonical Product default is staged for the next focused lot only.
     // P2 research is separate; an exact historical linked owner retains
     // its compatibility path, never an automatic migration.
-    if(!p2PreviewOptIn){
-        if(qEnvironmentVariableIntValue("RGSML_AUTOMATCH_CANONICAL_PREVIEW")==1)
-            autoMatchViewModel.enable_canonical_product_preview();
-        else autoMatchViewModel.enable_canonical_product_default();
-    }
+    // Keep default activation closed until the real ViewModel gate passes.
+    if(!p2PreviewOptIn&&qEnvironmentVariableIntValue("RGSML_AUTOMATCH_CANONICAL_PREVIEW")==1)
+        autoMatchViewModel.enable_canonical_product_preview();
 
     // M19-M21 use the real M18 Product authority and independent
     // SOURCE / REFERENCE owners. The status envelope remains strictly
