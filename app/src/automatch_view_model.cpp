@@ -560,10 +560,15 @@ bool AutoMatchViewModel::start_impl(double total,double tonal,double dynamics,do
     }
     const std::array<bool,4> requested{tonal>0.0,dynamics>0.0,stereo>0.0,loudness>0.0};
     const a::m08_frozen::AmountConfig amount{total,values,amount_revision_+1U};
-    bool effectivePositive=false;
-    for(std::size_t d=0;d<requested.size();++d)
-        effectivePositive=effectivePositive||(requested[d]&&
-            a::m08_frozen::effective_amount(amount,d).rounded>0.0);
+    bool effectivePositive=false,effectiveUnderflow=false;
+    for(std::size_t d=0;d<requested.size();++d){
+        const auto effective=a::m08_frozen::effective_amount(amount,d);
+        effectivePositive=effectivePositive||(requested[d]&&effective.rounded>0.0);
+        effectiveUnderflow=effectiveUnderflow||(requested[d]&&effective.positive_underflow_to_zero);
+    }
+    if(canonical&&effectiveUnderflow){
+        error_=QStringLiteral("Positive AutoMatch amount underflow; ordinary chain unchanged.");emit changed();return false;
+    }
     if(canonical&&!effectivePositive){
         error_=QStringLiteral("No positive effective AutoMatch amount; ordinary chain unchanged.");emit changed();return false;
     }
