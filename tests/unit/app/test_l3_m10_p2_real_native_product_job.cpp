@@ -650,6 +650,14 @@ private slots:
         const auto oneSeed=canonical::remaining_refinement_budget(budget,1U);
         QVERIFY(oneSeed&&oneSeed->max_attempts==3U);
         QVERIFY(!canonical::remaining_refinement_budget(budget,3U));
+        QVERIFY(!canonical::remaining_refinement_budget(budget,2U,1U));
+        budget.complement_attempts=1U;
+        QVERIFY(canonical::valid_search_budget(budget));
+        const auto afterComplement=canonical::remaining_refinement_budget(budget,2U,1U);
+        QVERIFY(afterComplement&&afterComplement->max_attempts==1U);
+        QVERIFY(!canonical::remaining_refinement_budget(budget,2U,2U));
+        budget.complement_attempts=2U;QVERIFY(!canonical::valid_search_budget(budget));
+        budget.complement_attempts=0U;
         budget.reserved_fresh_attempts=0U;QVERIFY(!canonical::valid_search_budget(budget));
         budget.reserved_fresh_attempts=1U;budget.total_attempts=3U;
         QVERIFY(!canonical::valid_search_budget(budget));
