@@ -999,6 +999,9 @@ private slots:
         QVERIFY(stagedState.chain_id()==typed->chain_id());
         QVERIFY(stagedState.execution_bindings()==refined->incumbent.bindings);
         QVERIFY(typed->execution_bindings()==base->bindings);
+        const auto otherChain=canonical_fixture_typed_state(*base,uuid("be000000-0000-4000-8000-000000000715"));
+        QVERIFY(otherChain&&!typedStage->before_matches(*otherChain,legacyGraph->linked,legacyGraph->bindings));
+        QVERIFY(!canonical::prepare_typed_rollback(*typedStage,*otherChain,legacyStaged->legacy().proposed,{}));
         // Project carrier identity and schema are verified using the
         // actual DSP codec, including optional bypassed P2 when present.
         const auto linkedId=uuid("be000000-0000-4000-8000-000000000708");
