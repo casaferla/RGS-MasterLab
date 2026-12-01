@@ -2,6 +2,7 @@
 #include "internal/l3_canonical_headroom_gain.hpp"
 #include "internal/l3_canonical_dynamics_augmentation.hpp"
 #include "internal/l3_canonical_tonal_joint_refit.hpp"
+#include "internal/l3_canonical_seed_archive.hpp"
 #include "internal/l3_canonical_peak_repair_round.hpp"
 #include "internal/l3_canonical_gain_coupled_proposals.hpp"
 #include "internal/l3_canonical_disjoint_seed_merge.hpp"
@@ -659,6 +660,40 @@ private slots:
         QVERIFY(!canonical::merge_disjoint_seed_drafts(*base,*gain,*dynamics,denied));
         auto tampered=*dynamics;tampered.candidate_identity.clear();
         QVERIFY(!canonical::merge_disjoint_seed_drafts(*base,*gain,tampered,allow));
+    }
+    void canonicalSeedArchiveNominatesDistinctSafeCenters() {
+        const auto base=canonical_fixture(false);QVERIFY(base);
+        const auto gain=canonical_gain_fixture_draft(*base,0.5);QVERIFY(gain);
+        const auto transient=dsp::TransientShaperParameters::create(1.0,-0.5);QVERIFY(transient);
+        const canonical::SlotEdit edit{canonical::Slot::transient,base->bindings[3].instance_id,*transient.value(),false};
+        const auto dynamics=canonical::draft(*base,std::span<const canonical::SlotEdit>{&edit,1});QVERIFY(dynamics);
+        canonical::SeedPermissions allow;allow.allow_payload_change.fill(true);allow.allow_activation.fill(true);
+        const auto joint=canonical::merge_disjoint_seed_drafts(*base,*gain,*dynamics,allow);QVERIFY(joint);
+        const std::vector<canonical::SeedStreamEntry> stream{
+            {{},canonical::SeedDisposition::ready,*gain},
+            {{},canonical::SeedDisposition::ready,*dynamics},
+            {{},canonical::SeedDisposition::ready,*joint}};
+        canonical::SeedScreenResult screen;
+        for(std::size_t i=0;i<stream.size();++i) {
+            canonical::AttemptObservation obs;obs.peak_pass=true;obs.protected_pass=true;
+            obs.domain_target={1.0,1.0,1.0,1.0};obs.domain_proximity={0.1,0.1,0.1,0.1};
+            obs.domain_proximity[0]=i==0U?0.4:0.1;
+            obs.domain_proximity[1]=i==1U?0.5:0.1;
+            screen.trials.push_back({i,true,true,i==0U?1.0:2.0,obs,0});
+        }
+        const std::array<bool,4> requested{true,true,true,true};
+        auto archive=canonical::nominate_seed_centers(stream,screen,requested);
+        QVERIFY(archive.overall==std::optional<std::size_t>{0U});
+        QVERIFY(archive.tonal==std::optional<std::size_t>{0U});
+        QVERIFY(archive.dynamics==std::optional<std::size_t>{1U});
+        QVERIFY(archive.active_gain_joint==std::optional<std::size_t>{2U});
+        QCOMPARE(archive.distinct().size(),std::size_t{3});
+        screen.trials[2].observation->peak_pass=false;
+        QVERIFY(!canonical::nominate_seed_centers(stream,screen,requested).active_gain_joint);
+        screen.trials[1].observation->domain_proximity[1].reset();
+        QVERIFY(canonical::nominate_seed_centers(stream,screen,requested).dynamics==std::optional<std::size_t>{0U});
+        screen.cancelled=true;
+        QVERIFY(canonical::nominate_seed_centers(stream,screen,requested).distinct().empty());
     }
     void canonicalTonalJointRefitPreservesNativeShape() {
         const auto fs=core::SampleRate::create(48000);QVERIFY(fs);
