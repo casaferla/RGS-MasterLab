@@ -731,6 +731,12 @@ ApplicationWindow {
                 + (match.elapsedTimeText ? " · " + match.elapsedTimeText : ""))
             else if (match.canAdopt) add("automatch", "INFO", "AutoMatch: " + state
                 + (match.elapsedTimeText ? " · " + match.elapsedTimeText : ""))
+            else if (state === "NO ADMISSIBLE CANDIDATE")
+                add("automatch", "WARNING", "AutoMatch: no admissible candidate; ordinary DSP chain unchanged")
+            else if (state === "CANCELLED")
+                add("automatch", "INFO", "AutoMatch: cancelled")
+            else if (match.errorText && state !== "SEARCH FAILED" && state !== "INPUT CHANGED" && state !== "CHECK INCOMPLETE")
+                add("automatch", "WARNING", "AutoMatch: " + match.errorText)
             else if (state === "APPLIED" || state === "NUMERICAL CHECK PASSED" || state === "NO CORRECTION REQUIRED")
                 add("automatch", "SUCCESS", "AutoMatch: " + state
                     + (match.elapsedTimeText ? " · " + match.elapsedTimeText : ""))
@@ -738,7 +744,8 @@ ApplicationWindow {
                 add("automatch", "WARNING", "AutoMatch: " + state
                     + (match.errorText ? " — " + match.errorText : ""))
             else if (state === "CHECK INCOMPLETE")
-                add("automatch", "WARNING", "AutoMatch: " + state)
+                add("automatch", "WARNING", "AutoMatch: " + state
+                    + (match.errorText ? " — " + match.errorText : ""))
             else if (state === "SEARCH FAILED") add("automatch", "ERROR", "AutoMatch: " + state)
         }
         if (exporter) {
