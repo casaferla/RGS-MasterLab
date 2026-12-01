@@ -1101,6 +1101,26 @@ private slots:
         const auto occupiedProject=project::ProjectSnapshot::create(occupied,extras);
         QVERIFY(occupiedProject&&!canonical::CleanProjectDraft::prepare(*occupiedProject.value(),*emptyTyped,linkedId));
         QVERIFY(!canonical::CleanProjectDraft::prepare(*cleanBefore.value(),*typedStage,linkedId));
+        // Exact pre-existing empty linked carrier is retained; a
+        // differently identified or ambiguous segment cannot be guessed.
+        auto explicitEmpty=cleanDoc;
+        explicitEmpty.chains.push_back(cleanCarriers->linked_before);
+        const auto explicitProject=project::ProjectSnapshot::create(explicitEmpty,extras);
+        QVERIFY(explicitProject);
+        const auto explicitDraft=canonical::CleanProjectDraft::prepare(*explicitProject.value(),*emptyTyped,linkedId);
+        QVERIFY(explicitDraft&&explicitDraft->proposed().document().chains.size()==2U);
+        QVERIFY(a::m12_frozen::exact_project_chain_equal(explicitDraft->proposed().document().chains.back(),
+            cleanCarriers->linked_after));
+        auto wrongLinked=explicitEmpty;
+        wrongLinked.chains.back().chainId=uuid("be000000-0000-4000-8000-000000000713");
+        const auto wrongLinkedProject=project::ProjectSnapshot::create(wrongLinked,extras);
+        QVERIFY(wrongLinkedProject&&!canonical::CleanProjectDraft::prepare(*wrongLinkedProject.value(),*emptyTyped,linkedId));
+        auto ambiguous=explicitEmpty;
+        auto secondLinked=cleanCarriers->linked_before;
+        secondLinked.chainId=uuid("be000000-0000-4000-8000-000000000714");
+        ambiguous.chains.push_back(secondLinked);
+        const auto ambiguousProject=project::ProjectSnapshot::create(ambiguous,extras);
+        QVERIFY(ambiguousProject&&!canonical::CleanProjectDraft::prepare(*ambiguousProject.value(),*emptyTyped,linkedId));
         const auto emptyUndo=canonical::prepare_typed_rollback(*emptyTyped,emptyTyped->staged_ordinary(),
             staged->legacy().proposed,{});
         QVERIFY(emptyUndo);
