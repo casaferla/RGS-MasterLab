@@ -84,6 +84,17 @@ class ProfileTests(unittest.TestCase):
             self.assertEqual(value[key], "false")
         self.assertEqual(outputs("canonical-quality-suite")["canonical_headroom"], "false")
 
+    def test_headroom_complement_reuses_one_headroom_arm(self):
+        value = outputs(resolve("push", head_message="research [music=canonical-headroom-complement]"))
+        for key in ("quality", "canonical_headroom", "canonical_headroom_complement"):
+            self.assertEqual(value[key], "true")
+        for key in ("canonical_recovery", "canonical_coverage", "canonical_complement",
+                    "canonical_idir", "canonical_suite", "canonical_parallel",
+                    "canonical_live_owner", "legacy_serial", "legacy_parallel"):
+            self.assertEqual(value[key], "false")
+        self.assertEqual(outputs("canonical-headroom")["canonical_headroom_complement"], "false")
+        self.assertEqual(outputs("canonical-live-owner")["canonical_headroom_complement"], "false")
+
     def test_live_owner_isolated_from_legacy_and_other_arms(self):
         value = outputs(resolve("push", head_message="owner qualification [music=canonical-live-owner]"))
         self.assertEqual(value["quality"], "true")
