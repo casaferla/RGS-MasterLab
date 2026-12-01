@@ -68,6 +68,10 @@ class IDIRTests(unittest.TestCase):
         self.assertEqual(value["status"], "measured-comparison")
         self.assertEqual(value["baseline_idir"]["gain_coupled_measured"], 0)
         self.assertEqual(value["experiment_idir"]["gain_coupled_measured"], 1)
+        self.assertEqual(value["experiment_pass_attempts"], [2, 4])
+        combined = dict(manifest, profile="canonical-live-quality")
+        self.assertEqual(compare(control, reserved, combined, "coupled-reserved")["status"],
+                         "measured-comparison")
         self.assertFalse(value["authorizes_product_apply"])
         with self.assertRaises(ValueError):
             compare(control, reserved, MANIFEST, "coupled-reserved")
