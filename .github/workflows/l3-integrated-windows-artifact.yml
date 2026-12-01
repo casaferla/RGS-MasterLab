@@ -1174,6 +1174,9 @@ jobs:
             ${{ runner.temp }}/replay-canonical-idir-coupled-comparison.json
             ${{ runner.temp }}/replay-canonical-idir-coupled-reserved.txt
             ${{ runner.temp }}/replay-canonical-idir-coupled-reserved-comparison.json
+            ${{ runner.temp }}/replay-canonical-peak-repair.txt
+            ${{ runner.temp }}/replay-canonical-peak-repair-quality.json
+            ${{ runner.temp }}/replay-canonical-peak-repair-comparison.json
             ${{ runner.temp }}/replay-canonical-quality-suite.json
           if-no-files-found: warn
           retention-days: 14
