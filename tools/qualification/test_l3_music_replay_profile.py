@@ -108,7 +108,7 @@ class ProfileTests(unittest.TestCase):
         value = outputs(resolve("push", head_message="mega lot [music=canonical-live-quality]"))
         self.assertEqual(value, outputs(resolve("workflow_dispatch", "canonical-live-quality")))
         for key in ("quality", "canonical_live_owner", "canonical_headroom",
-                    "canonical_headroom_complement", "canonical_idir"):
+                    "canonical_headroom_complement", "canonical_idir", "canonical_idir_reserved"):
             self.assertEqual(value[key], "true")
         for key in ("legacy_serial", "legacy_parallel", "canonical_parallel",
                     "canonical_recovery", "canonical_coverage", "canonical_complement",
@@ -125,7 +125,7 @@ class ProfileTests(unittest.TestCase):
                     "legacy_parallel", "canonical_parallel", "dynamics_order"):
             self.assertEqual(value[key], "false")
         self.assertEqual(outputs("canonical-idir")["canonical_idir_reserved"], "false")
-        self.assertEqual(outputs("canonical-live-quality")["canonical_idir_reserved"], "false")
+        self.assertEqual(outputs("canonical-live-quality")["canonical_idir_reserved"], "true")
 
     def test_commit_body_does_not_opt_in(self):
         self.assertEqual(resolve("push", head_message="Docs\n[music=transition]"), "quality")
