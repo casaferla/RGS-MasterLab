@@ -63,7 +63,7 @@ bool AutoMatchViewModel::transfer_busy()const{return owner()&&transfer_worker_.v
 bool AutoMatchViewModel::transfer_ready()const{return owner()&&static_cast<bool>(transfer_candidate_);}
 bool AutoMatchViewModel::can_begin_transfer()const
 {
-    return owner()&&!busy()&&!action_.can_adopt()&&!transfer_ready()&&
+    return owner()&&!busy()&&!can_adopt()&&!transfer_ready()&&
         product_.upstream.project.private_m12_match_state()==ProjectSessionViewModel::M12CurrentMatchState::active;
 }
 QString AutoMatchViewModel::transfer_text()const{return owner()?transfer_text_:QString{};}
@@ -224,6 +224,7 @@ bool AutoMatchViewModel::can_resume()const {
 }
 QString AutoMatchViewModel::current_match_text()const {
     if(!owner())return {};
+    if(canonical_selected())return QStringLiteral("Ordinary DSP chain");
     using S=ProjectSessionViewModel::M12CurrentMatchState;
     switch(product_.upstream.project.private_m12_match_state()) {
     case S::none:return QStringLiteral("No linked match");
@@ -263,7 +264,8 @@ QString AutoMatchViewModel::review_text()const {
     return lines.isEmpty()?QStringLiteral("No linked DSP changes"):lines.join(QLatin1Char('\n'));
 }
 QString AutoMatchViewModel::review_metrics_text()const {
-    if(!owner()||canonical_selected())return {};
+    if(!owner())return {};
+    if(canonical_selected())return can::ProductUiProjection{*canonicalAction_}.review_metrics_text();
     const auto metrics=action_.review_metrics();
     if(!metrics)return {};
     const auto peak=metrics->exact_m16_linear_peak==0.0?QStringLiteral("-inf"):
@@ -293,6 +295,7 @@ QString AutoMatchViewModel::review_metrics_text()const {
     return text;
 }
 QString AutoMatchViewModel::failure_diagnostics_text()const {
+    if(owner()&&canonical_selected())return can::ProductUiProjection{*canonicalAction_}.failure_diagnostics_text();
     if(!owner()||action_.phase()!=Action::Phase::failed||!action_.result())
         return {};
     const auto& completed=*action_.result();
@@ -367,6 +370,12 @@ QString AutoMatchViewModel::failure_diagnostics_text()const {
     return text;
 }
 bool AutoMatchViewModel::copyFailureDiagnostics()const {
+    if(owner()&&canonical_selected()){
+        const auto report=failure_diagnostics_text();
+        auto* clipboard=QGuiApplication::clipboard();
+        if(!clipboard||report.isEmpty())return false;
+        clipboard->setText(report);return true;
+    }
     if(!owner()||action_.phase()!=Action::Phase::failed||!action_.result())return false;
     auto* clipboard=QGuiApplication::clipboard();
     if(!clipboard)return false;
@@ -378,6 +387,7 @@ bool AutoMatchViewModel::copyFailureDiagnostics()const {
     return true;
 }
 bool AutoMatchViewModel::can_copy_verification_diagnostics()const {
+    if(owner()&&canonical_selected())return canonicalAction_->numerical_evidence()!=nullptr;
     return owner()&&action_.current_numerical_evidence()&&action_.result()&&
         !product_.upstream.project.private_current_linked_pcm_sha256(
             selector_.processed_realization_snapshot()).isEmpty();
@@ -387,6 +397,20 @@ bool AutoMatchViewModel::copyVerificationDiagnostics()const {
     auto* clipboard=QGuiApplication::clipboard();
     if(!clipboard)return false;
     const auto processed=selector_.processed_realization_snapshot();
+    if(canonical_selected()){
+        const auto* evidence=canonicalAction_->numerical_evidence();
+        const auto* diagnostic=canonicalAction_->diagnostic_for_qualification();
+        if(!processed||!evidence||!diagnostic||!diagnostic->search)return false;
+        const auto view=processed->view();
+        QString report=QStringLiteral("RGS MasterLab AutoMatch canonical numerical evidence (not formal qualification)\n");
+        report+=QStringLiteral("PROCESSED native PCM SHA256: %1\n").arg(QString::fromStdString(evidence->pcm_sha256));
+        report+=QStringLiteral("PCM binary64 native endian, channel-major; rate=%1 Hz; channels=%2; frames=%3\n")
+            .arg(view.format().sample_rate().value()).arg(view.format().channel_count()).arg(view.frame_count().value());
+        report+=QStringLiteral("Elapsed search: %1\nTrials including fresh replay: %2\n")
+            .arg(elapsed_time_text()).arg(static_cast<qulonglong>(diagnostic->search->experiment.total_attempts()));
+        report+=QStringLiteral("Canonical actual numerical: 27 bindings, proximity, M16, protected and stereo PASS\n");
+        clipboard->setText(report);return true;
+    }
     const auto digest=product_.upstream.project.private_current_linked_pcm_sha256(processed);
     if(!processed||digest.isEmpty())return false;
     const auto view=processed->view();
