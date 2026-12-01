@@ -1,0 +1,56 @@
+#pragma once
+#include "l3_canonical_qualification_context.hpp"
+#include "l3_canonical_seed_protected_ids.hpp"
+#include "l3_m09_native_fixed_seed_geometry.hpp"
+#include "l3_m09_native_owner_allocations.hpp"
+#include "l3_native_event_context.hpp"
+
+namespace rgsml::app::l3_automatch::canonical {
+// Derive hypotheses from the actual independent Fixed and P/G sources.
+// Never copy a qualified REF_LINKED winner or invent event evidence.
+[[nodiscard]] inline std::optional<m09_frozen::NativeFamilySeedBank> derive_canonical_native_bank(
+    const Baseline& baseline,const m10_frozen::P2NativeProductWorkerScope& owners,
+    const OriginalPreparedReferenceNativeFacts& originals,const m11_frozen::NativeFixedPopulation& fixed,
+    const ProductNativeOnePassSpec& spec,const std::string& generation,
+    const m08_frozen::AmountConfig& amount,const std::array<bool,4>& requested,double independent_ceiling,
+    m09_frozen::NativeOwnerAllocations::AllocateUuid allocate,std::span<const core::Uuid> project_ids,
+    bool mixed_direction=false,bool crest_probe=false) {
+    namespace m=m09_frozen;
+    if(!qualification_context(owners,fixed,generation,amount,requested,independent_ceiling)||
+       baseline.registry!=owners.frozen_registry||!baseline.matches(owners.frozen_manual,owners.frozen_manual_bindings)||
+       !original_pair_matches_product_owner(originals,owners.current_owner))return {};
+    const auto empty=dsp::ProcessingChain::restore(*owners.frozen_registry,
+        {dsp::ProcessingStage::MASTER,dsp::ChainSegment::REF_LINKED},1U,{});
+    if(!empty)return {};
+    const auto fixed_job=M10P2RealNativeProductJob::create_preserving_user_terminal(
+        owners.current_owner,owners.current_prepared,owners.frozen_registry,
+        owners.frozen_manual,owners.frozen_manual_bindings,*empty.value(),{},
+        fixed.exact_fixed_ticket,owners.maximum_block_frames,true);
+    if(!fixed_job||fixed_job.value()->exact_fixed_graph_content()!=
+        std::optional<m10_frozen::ExactCacheBytes>{fixed.exact_fixed_graph_content})return {};
+    const auto protected_ids=seed_protected_ids(baseline,project_ids);
+    if(!protected_ids)return {};
+    m::NativeOwnerAllocations allocations(std::move(allocate),*protected_ids);
+    std::vector<core::Uuid> dynamic_ids;
+    for(std::size_t i=0;i<3U;++i) {
+        const auto id=allocations.dynamic_band(i);
+        if(!id)return {};
+        dynamic_ids.push_back(*id);
+    }
+    const auto format=owners.current_prepared->view().format();
+    const auto rate=format.sample_rate();
+    const auto geometry=m::derive_native_fixed_seed_geometry(fixed,originals,spec,
+        static_cast<std::uint32_t>(rate.value()));
+    if(!geometry)return {};
+    const auto events=inspect_native_event_context(originals,fixed,owners.current_owner,generation);
+    const bool stereo_insertion=!baseline.chain.instances()[5].active()&&
+        (!baseline.inventory.has_p2()||!baseline.chain.instances()[6].active());
+    auto bank=m::derive_native_automatic_seed_bank(fixed,amount,requested,geometry->tonal,geometry->side,
+        geometry->side_denominator,geometry->common_low,geometry->common_high,rate,
+        static_cast<std::uint32_t>(format.channel_count()),independent_ceiling,
+        events.exact_comparable,stereo_insertion,dynamic_ids,
+        [&](auto role,const auto& atom){return allocations.band(role,atom);},mixed_direction,crest_probe);
+    if(allocations.failed())return {};
+    return bank;
+}
+} // namespace rgsml::app::l3_automatch::canonical
