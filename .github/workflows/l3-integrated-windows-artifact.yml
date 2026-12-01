@@ -22,6 +22,7 @@ on:
           - canonical-idir
           - canonical-idir-reserved
           - canonical-peak-repair
+          - canonical-live-repair
           - canonical-headroom
           - canonical-headroom-complement
           - canonical-quality-suite
