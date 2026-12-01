@@ -59,9 +59,12 @@ def compare(baseline, experiment, provenance, mode):
     result["experiment_eligibility"] = b.get("idir_eligibility")
     if status == "inconclusive-no-coupled-trial" and b.get("idir_eligibility"):
         e = b["idir_eligibility"]
+        stop = b.get("idir_stop") or {}
         result["coupled_missing_reason"] = ("input-gain-coordinate-unavailable" if not e["input_gain_eligible"]
+            else "no-eligible-non-gain-slot" if not e["slot_mask"] & 62
+            else "second-sweep-not-reached" if stop.get("passes") == 1
+            else "legal-coupled-block-exceeded-remaining-budget" if e["coupled_proposed"] and not e["coupled_dispatched"]
             else "no-legal-coupled-proposal" if not e["coupled_proposed"]
-            else "no-dispatched-coupled-block" if not e["coupled_dispatched"]
             else "no-measured-coupled-trial")
     if status == "measured-comparison" and a["status"] == b["status"] == "diagnostic-ready":
         p, q = a["fresh_proximity"], b["fresh_proximity"]
