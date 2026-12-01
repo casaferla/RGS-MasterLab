@@ -29,10 +29,10 @@ rank_native_component_residuals(const std::vector<NativeComponentResidual>& cell
         out.push_back({i,c.component_index,c.selector,c.target_minus_current,contribution});
     }
     for(std::size_t i=0;i<residuals.size();++i) {
-        const auto near=[](double a,double b){
+        const auto within_reconciliation_tolerance=[](double a,double b){
             return std::isfinite(a)&&std::isfinite(b)&&std::abs(a-b)<=1e-9*std::max(1.0,std::abs(b));};
-        if(!near(sums[i].residual_mass,residuals[i].residual_mass)||
-           !near(sums[i].weighted_loss,residuals[i].weighted_loss))return {};
+        if(!within_reconciliation_tolerance(sums[i].residual_mass,residuals[i].residual_mass)||
+           !within_reconciliation_tolerance(sums[i].weighted_loss,residuals[i].weighted_loss))return {};
     }
     std::stable_sort(out.begin(),out.end(),[](const auto& a,const auto& b){return a.contribution>b.contribution;});
     return out;
