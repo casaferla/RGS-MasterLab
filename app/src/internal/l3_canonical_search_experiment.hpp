@@ -41,11 +41,17 @@ template<class Evaluate,class Coordinates>
     const auto& seed=*stream[*out.screen.winner].candidate;
     const auto anchor=std::invoke(coordinates,seed);
     const auto policy=remaining_refinement_budget(budget,out.screen.trials.size());
-    if(!anchor||!policy)return {};
+    if(!anchor||!policy||anchor->center_identity!=seed.candidate_identity)return {};
     std::vector<CoordinateRequest> requests;
     for(const auto& item:anchor->bindings)requests.push_back(item.request);
     const auto approved=search_coordinates(baseline,seed,requests,anchor->sample_rate,permissions);
-    if(!approved)return {};
+    if(!approved||approved->bindings.size()!=anchor->bindings.size())return {};
+    for(std::size_t i=0;i<approved->bindings.size();++i) {
+        const auto& a=anchor->bindings[i];const auto& b=approved->bindings[i];
+        if(a.initial_physical!=b.initial_physical||a.initial_u!=b.initial_u||a.reference_u!=b.reference_u||
+           a.weight!=b.weight||a.transform.kind()!=b.transform.kind()||a.transform.lower()!=b.transform.lower()||
+           a.transform.upper()!=b.transform.upper())return {};
+    }
     auto refined=run_idir_experiment(baseline,seed,*out.screen.evidence,fixed,*approved,*policy,measure,cancellation);
     if(!refined||!refined->ledger.reconciled())return {};
     if(stopped()||refined->ledger.stop==IDIRStop::cancelled) {
