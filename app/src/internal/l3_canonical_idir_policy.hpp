@@ -29,13 +29,15 @@ struct IDIRPolicy final {
     return p.finer_second_pass&&pass>0U?p.step*0.5:p.step;
 }
 // Reserve at most a complete fine pair or a complete coupled block,
-// leaving at least one ordinary pair in the first sweep. A small budget
+// leaving an ordinary pair in the first sweep when it fits. A small budget
 // inherited after complement screening remains legal and never grows.
 [[nodiscard]] inline std::uint32_t idir_pass_attempt_limit(const IDIRPolicy& p,std::uint32_t pass) noexcept {
     if(!p.reserve_second_pass||pass!=0U||p.max_attempts<4U)return p.max_attempts;
-    const auto desired=p.gain_coupled_second_pass?4U:2U;
-    const auto reserved=(std::min)(desired,p.max_attempts-2U);
-    return p.max_attempts-reserved;
+    // A factorial block needs four slots. For a five-attempt residual
+    // budget (two peak repairs), allow the first sweep to defer its
+    // ordinary pair rather than starve the reserved joint experiment.
+    if(p.gain_coupled_second_pass)return p.max_attempts-4U;
+    return p.max_attempts-2U;
 }
 enum class IDIRStop:std::uint8_t {
     invalid_input,converged,pass_limit,budget_exhausted,cancelled
