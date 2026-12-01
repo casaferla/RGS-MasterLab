@@ -15,6 +15,7 @@
 #include "l3_canonical_music_report.hpp"
 #include "internal/l3_canonical_clean_session_checkpoint.hpp"
 #include "internal/l3_canonical_clean_apply_request.hpp"
+#include "internal/l3_canonical_clean_product_review.hpp"
 #include "internal/l3_canonical_actual_verification_job.hpp"
 #include "internal/l3_canonical_pcm_comparison.hpp"
 #include "internal/offline_process_memory.hpp"
@@ -938,8 +939,15 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                     policy.exact_generation,policy.amount,policy.requested,policy.independent_ceiling_db_tp,permission,false};
                 QVERIFY(!session.project.apply_private_canonical_clean_for_qualification(request));
                 QVERIFY(a::native_qt_search_still_current_on_owner(controllers,fanout,session.selector,session.gold,*captured));
+                const auto review=can::CleanProductReview::stage(
+                    std::make_shared<const a::NativeQtProductSession>(*operation.value()),diagnostic,
+                    permission,session.project,*session.masteringChainState);
+                QVERIFY(review&&!review->authorizes_publication());
+                QVERIFY(review->transaction().project().before_matches(*before.value()));
+                QVERIFY(!review->apply_for_qualification(session.project,false));
+                QVERIFY(a::native_qt_search_still_current_on_owner(controllers,fanout,session.selector,session.gold,*captured));
                 request.explicitly_confirmed=true;
-                const auto applied=session.project.apply_private_canonical_clean_for_qualification(request);
+                const auto applied=review->apply_for_qualification(session.project,true);
                 QVERIFY2(applied,applied?"":applied.error()->message().c_str());
                 QVERIFY(!session.project.apply_private_canonical_clean_for_qualification(request));
                 QVERIFY(!session.project.capture_private_canonical_clean_checkpoint(*transaction,owners));
