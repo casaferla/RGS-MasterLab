@@ -786,6 +786,8 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             static_cast<long long>(diagnostic.fixed_ms),static_cast<long long>(diagnostic.search_ms));
         QVERIFY(!diagnostic.authorizes_apply());
         QVERIFY(diagnostic.fixed_target&&diagnostic.fixed_proximity);
+        QCOMPARE(diagnostic.fixed_population_digest.size(),std::size_t{64});
+        qInfo("Canonical music fingerprint role=fixed sha256=%s",diagnostic.fixed_population_digest.c_str());
         can::music_report::target("fixed",*diagnostic.fixed_target);
         can::music_report::proximity("fixed",*diagnostic.fixed_proximity);
         if(diagnostic.search) {
@@ -1173,6 +1175,8 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         const auto cost=a::m10_frozen::diagnostic_native_target_loss(fixed,fixed.measured_fixed,policy.amount,gate.corrective);
         const auto proximity=a::m08_frozen::measure_native_gold_proximity(fixed.measured_fixed,policy.requested,true);
         QVERIFY(cost.valid_measured()&&proximity.canonical_population_current);
+        const auto numericDigest=a::canonical::numerical_population_digest(fixed.measured_fixed);
+        qInfo("Canonical music fingerprint role=legacy_fixed sha256=%s",numericDigest.c_str());
         a::canonical::music_report::target("legacy_fixed",cost);
         a::canonical::music_report::proximity("legacy_fixed",proximity);
     }
