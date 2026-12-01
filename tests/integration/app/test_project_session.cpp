@@ -15,6 +15,7 @@
 #include "l3_canonical_music_report.hpp"
 #include "internal/l3_canonical_clean_session_checkpoint.hpp"
 #include "internal/l3_canonical_clean_apply_request.hpp"
+#include "internal/l3_canonical_actual_product_numerical.hpp"
 #include "internal/l3_canonical_pcm_comparison.hpp"
 #include "internal/offline_process_memory.hpp"
 #include "internal/l3_native_quality_names.hpp"
@@ -961,6 +962,37 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                 QVERIFY(!session.previewController->has_private_m12_product_preview_ticket());
                 qInfo("Canonical live-owner publication: actual PCM bit-identical, NOT_VERIFIED, samples=%llu",
                     static_cast<unsigned long long>(actualComparison->samples));
+                const auto actualEpoch=fanout.current_owner_snapshot();
+                const auto actualId=session.selector.processed_realization_id();
+                QVERIFY(actualEpoch&&actualId);
+                const auto readback=can::ActualProductReadback::capture(*transaction,*afterApply.value(),
+                    *session.masteringChainState,owners,actual,*actualId,actualEpoch->epoch);
+                QVERIFY(readback&&!readback->authorizes_verified());
+                QVERIFY(session.project.private_canonical_actual_readback_current(*readback));
+                QVERIFY(readback->matches(*afterApply.value(),*session.masteringChainState,actual,*actualId,actualEpoch->epoch));
+                QVERIFY(!readback->matches(*afterApply.value(),*session.masteringChainState,processed,*actualId,actualEpoch->epoch));
+                QVERIFY(!readback->matches(*afterApply.value(),*session.masteringChainState,actual,*actualId,0U));
+                // Independently obtain original Prepared and Reference observations;
+                // the worker consumes the actually published immutable PCM, not a render.
+                const auto originals=a::measure_product_qt_original_pair_native_worker(captured->current,
+                    captured->common_spec.prepared,captured->common_spec.reference,captured->common_spec.common,
+                    policy.definitions.exact_density_floor,policy.file_based_lra_policy_attested,
+                    policy.file_based_lra_policy_attested);
+                QVERIFY(originals);
+                const auto& accepted=*diagnostic.search->experiment.selected_evidence;
+                std::atomic<bool> stopActual{true};
+                QVERIFY(!can::measure_actual_product(*readback,accepted,owners,*originals.value(),
+                    *diagnostic.apply_fixed,captured->common_spec.prepared,policy.exact_generation,
+                    policy.amount,policy.requested,policy.independent_ceiling_db_tp,policy.file_based_lra_policy_attested,&stopActual));
+                const auto evidence=can::measure_actual_product(*readback,accepted,owners,*originals.value(),
+                    *diagnostic.apply_fixed,captured->common_spec.prepared,policy.exact_generation,
+                    policy.amount,policy.requested,policy.independent_ceiling_db_tp,policy.file_based_lra_policy_attested);
+                QVERIFY(evidence&&evidence->passes()&&!evidence->authorizes_verified());
+                QVERIFY(evidence->pcm_sha256==measuredDigest&&evidence->ticket!=accepted.ticket);
+                QVERIFY(session.project.private_canonical_actual_readback_current(*readback));
+                QVERIFY(session.selector.processed_realization_snapshot()==actual&&session.selector.processed_realization_id()==actualId);
+                QVERIFY(session.selector.prepared_realization_snapshot()==prepared);
+                qInfo("Canonical actual numerical: 27 bindings, proximity, M16, protected and stereo PASS; provisional only");
                 const auto appliedRevision=session.masteringChainState->chain().revision();
                 auto priorRender=actual;
                 for(unsigned historyStep=0;historyStep<2U;++historyStep) {
@@ -971,6 +1003,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                     QVERIFY(!session.project.change_private_canonical_history_for_qualification(!redo,epoch->epoch));
                     const auto changed=session.project.change_private_canonical_history_for_qualification(redo,epoch->epoch);
                     QVERIFY2(changed,changed?"":changed.error()->message().c_str());
+                    QVERIFY(!session.project.private_canonical_actual_readback_current(*readback));
                     QCOMPARE(session.masteringChainState->chain().revision(),appliedRevision+historyStep+1U);
                     QVERIFY(session.masteringChainState->execution_bindings()==(redo?candidate.bindings:ordinary->bindings));
                     QVERIFY(session.masteringChainState->registry_snapshot()==owners.frozen_registry);
