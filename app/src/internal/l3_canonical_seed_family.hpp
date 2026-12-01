@@ -11,11 +11,14 @@ namespace rgsml::app::l3_automatch::canonical {
     const m09_frozen::AbstractFamilyChoice& family,const SeedPermissions& permissions,
     GainDestination gain_destination=GainDestination::input_gain) {
     using R=m09_frozen::IntentRole;using L=m09_frozen::LoudnessMode;
-    if(!baseline.registry||!baseline.inventory.complete()||
+    const auto present=inspect(baseline.chain,baseline.bindings);
+    if(!baseline.registry||!present.usable()||
        !baseline.matches(baseline.chain,baseline.bindings))return {};
     if(family.stereo_side_eq_prefix&&family.stereo_mode_index)return {}; // legacy post-SIDE geometry is not canonical
     if(family.loudness!=L::none&&family.loudness!=L::gain&&
        family.loudness!=L::gain_with_terminal_limiter&&family.loudness!=L::terminal_limiter_only)return {};
+    if(!present.has_p2()&&(family.loudness==L::gain_with_terminal_limiter||
+       family.loudness==L::terminal_limiter_only))return {};
     const auto roles=m09_frozen::ordered_abstract_roles(family);
     if(roles.empty())return {};
     std::optional<dsp::ParametricEqParameters> tonal,side;
