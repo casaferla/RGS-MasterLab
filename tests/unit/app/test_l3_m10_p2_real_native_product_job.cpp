@@ -376,6 +376,41 @@ private slots:
         QCOMPARE(calls,std::size_t{0});
         QVERIFY(result->incumbent.candidate_identity==center->candidate_identity);
     }
+    void canonicalPairScheduleCanUseSmallSpectralBudget() {
+        const auto base=canonical_fixture();QVERIFY(base);
+        const auto bandId=uuid("be000000-0000-4000-8000-000000000602");
+        const auto band=dsp::EqBandParameters::create(bandId,true,dsp::EqFilterType::BELL,
+            dsp::EqRouting::STEREO,dsp::BellPayload{1000.0,1.0,0.707});
+        QVERIFY(band);
+        const auto eq=dsp::ParametricEqParameters::create({*band.value()});QVERIFY(eq);
+        const canonical::SlotEdit edit{canonical::Slot::peq,base->bindings[1].instance_id,*eq.value(),false};
+        const auto center=canonical::draft(*base,std::span<const canonical::SlotEdit>{&edit,1});QVERIFY(center);
+        using F=a::m09_frozen::NativeField;
+        const std::array<canonical::CoordinateRequest,2> requests{{
+            {canonical::Slot::peq,edit.instance,F::q,bandId,{},{}},
+            {canonical::Slot::peq,edit.instance,F::gain_db,bandId,{},{}}}};
+        const auto inventory=canonical::coordinate_inventory(*base,*center,requests,48000);QVERIFY(inventory);
+        const auto evidence=[](const canonical::CandidateDraft& trial) {
+            const auto& bell=std::get<dsp::BellPayload>(
+                std::get<dsp::ParametricEqParameters>(trial.bindings[1].parameters).bands()[0].payload());
+            const double delta=bell.gain_db-1.75;
+            auto e=canonical_scheduler_fixture_evidence(trial,delta*delta);
+            e.target.domain_loss[0]=e.target.domain_loss[3];e.target.domain_loss[3].reset();
+            e.target.effective_coverage[0]=1.0;e.target.effective_coverage[3].reset();
+            e.residuals[0]=e.residuals[24];e.residuals[24]={};
+            return std::optional{e};
+        };
+        auto fixed=evidence(*center)->target;
+        fixed.j_target=4.0;fixed.domain_loss[0]=4.0;
+        canonical::IDIRPolicy policy;policy.max_attempts=2U;policy.max_passes=1U;
+        const auto compared=canonical::compare_idir_schedules(*base,*center,*evidence(*center),
+            fixed,*inventory,policy,evidence);
+        QVERIFY(compared&&!compared->same_attempt_count);
+        QCOMPARE(compared->whole_block.ledger.attempts.size(),std::size_t{0});
+        QCOMPARE(compared->coordinate_pair.ledger.attempts.size(),std::size_t{2});
+        QCOMPARE(compared->coordinate_pair.ledger.accepted_count(),std::size_t{1});
+        QCOMPARE(compared->coordinate_pair.score.balanced_target,0.0);
+    }
     void canonicalIdirPolicyRejectsUnboundedWork() {
         canonical::IDIRPolicy policy;
         QVERIFY(canonical::valid_idir_policy(policy));
