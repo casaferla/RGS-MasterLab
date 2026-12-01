@@ -56,6 +56,7 @@ template<class Evaluate>
     for(std::uint32_t pass=0;pass<policy.max_passes;++pass) {
         if(cancelled()){out.ledger.stop=IDIRStop::cancelled;return out;}
         ++out.ledger.passes;
+        const auto step=idir_pass_step(policy,pass);
         InteractionMask revisit{};
         bool improved=false,examined_pair=false;
         for(std::size_t block_count=0;block_count<eligible.size();++block_count) {
@@ -76,11 +77,11 @@ template<class Evaluate>
             const auto remaining=static_cast<std::size_t>(policy.max_attempts)-out.ledger.attempts.size();
             std::optional<std::vector<CandidateDraft>> drafts;
             if(policy.coordinate_pair_blocks) {
-                auto work=next_slot_pair(baseline,out.incumbent,*current,block,policy.step,cursor,seen);
+                auto work=next_slot_pair(baseline,out.incumbent,*current,block,step,cursor,seen);
                 if(!work)return {};
                 examined_pair=examined_pair||!work->drafts.empty();
                 drafts=std::move(work->drafts);
-            }else drafts=idir_decode_block(baseline,out.incumbent,*current,block,policy.step,remaining,seen);
+            }else drafts=idir_decode_block(baseline,out.incumbent,*current,block,step,remaining,seen);
             if(!drafts)return {};
             if(drafts->size()>remaining){out.ledger.stop=IDIRStop::budget_exhausted;return out;}
             std::optional<CandidateDraft> best_draft;
@@ -121,10 +122,11 @@ template<class Evaluate>
         // A single unsuccessful coordinate pair is not convergence of a
         // multi-coordinate DSP. Permit another bounded sweep; report the
         // pass limit rather than claim exhaustive convergence.
-        if(!improved&&(!policy.coordinate_pair_blocks||!examined_pair)){
+        if(!improved&&(!policy.coordinate_pair_blocks||!examined_pair)&&
+           !(policy.finer_second_pass&&pass==0U&&policy.max_passes>1U)){
             out.ledger.stop=IDIRStop::converged;return out;
         }
-        pending=policy.coordinate_pair_blocks?eligible:revisit;
+        pending=(policy.coordinate_pair_blocks||(policy.finer_second_pass&&pass==0U))?eligible:revisit;
     }
     out.ledger.stop=out.ledger.attempts.size()>=policy.max_attempts?IDIRStop::budget_exhausted:IDIRStop::pass_limit;
     return out;

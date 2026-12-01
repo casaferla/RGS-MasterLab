@@ -1071,6 +1071,11 @@ private slots:
         policy.max_attempts=12U;policy.max_passes=3U;QVERIFY(!canonical::valid_idir_policy(policy));
         policy.max_passes=2U;policy.step=0.0;QVERIFY(!canonical::valid_idir_policy(policy));
         policy.step=0.125;policy.minimum_improvement=-1.0;QVERIFY(!canonical::valid_idir_policy(policy));
+        policy.minimum_improvement=1e-6;
+        QCOMPARE(canonical::idir_pass_step(policy,1U),0.125);
+        policy.finer_second_pass=true;
+        QCOMPARE(canonical::idir_pass_step(policy,0U),0.125);
+        QCOMPARE(canonical::idir_pass_step(policy,1U),0.0625);
     }
     void canonicalIdirRebindPreservesImmutableAnchors() {
         const auto base=canonical_fixture();QVERIFY(base);
@@ -1128,6 +1133,23 @@ private slots:
         QVERIFY(result->ledger.attempts.size()<=12U);
         QCOMPARE(result->score.balanced_target,0.0);
         QVERIFY(base->matches(base->chain,base->bindings));
+    }
+    void canonicalIdirFinerSecondPassCanImproveAfterCoarseRejection() {
+        const auto base=canonical_fixture();QVERIFY(base);
+        const auto center=canonical_gain_fixture_draft(*base,3.0);QVERIFY(center);
+        const auto inventory=canonical_gain_fixture_inventory(*base,*center);QVERIFY(inventory);
+        const auto eval=[](const canonical::CandidateDraft& d) {
+            const auto x=std::get<dsp::GainParameters>(d.bindings[0].parameters).gain_db()-3.75;
+            return std::optional{canonical_scheduler_fixture_evidence(d,x*x)};
+        };
+        canonical::IDIRPolicy policy;policy.max_attempts=4U;policy.coordinate_pair_blocks=true;
+        const auto coarse=canonical::run_idir_experiment(*base,*center,*eval(*center),canonical_loudness_cost(9.0),*inventory,policy,eval);
+        QVERIFY(coarse&&coarse->ledger.accepted_count()==0U);
+        policy.finer_second_pass=true;
+        const auto fine=canonical::run_idir_experiment(*base,*center,*eval(*center),canonical_loudness_cost(9.0),*inventory,policy,eval);
+        QVERIFY(fine&&fine->ledger.reconciled()&&fine->ledger.accepted_count()==1U);
+        QCOMPARE(std::get<dsp::GainParameters>(fine->incumbent.bindings[0].parameters).gain_db(),3.75);
+        QCOMPARE(fine->ledger.attempts.size(),std::size_t{4});
     }
     void canonicalIdirInsufficientBudgetNeverStartsPartialBlock() {
         const auto base=canonical_fixture();QVERIFY(base);
