@@ -1159,6 +1159,40 @@ private slots:
         QCOMPARE(result->score.balanced_target,0.0);
         QVERIFY(base->matches(base->chain,base->bindings));
     }
+    void canonicalIdirCoupledLedgerRejectsImpossibleAcceptance() {
+        const auto base=canonical_fixture(false);QVERIFY(base);
+        const auto gain=dsp::GainParameters::create(3.0);
+        const auto transient=dsp::TransientShaperParameters::create(1.0,-0.5);QVERIFY(gain&&transient);
+        const std::array<canonical::SlotEdit,2> edits{{
+            {canonical::Slot::input_gain,base->bindings[0].instance_id,*gain.value(),false},
+            {canonical::Slot::transient,base->bindings[3].instance_id,*transient.value(),false}}};
+        const auto center=canonical::draft(*base,edits);QVERIFY(center);
+        using F=a::m09_frozen::NativeField;
+        const std::array<canonical::CoordinateRequest,2> reqs{{
+            {canonical::Slot::input_gain,edits[0].instance,F::gain_db,{},{},{}},
+            {canonical::Slot::transient,edits[1].instance,F::attack_amount_db,{},{},{}}}};
+        const auto inv=canonical::coordinate_inventory(*base,*center,reqs,48000);QVERIFY(inv);
+        const auto runs=canonical::gain_coupled_proposals(*base,*center,*inv,1U,0.0625,{});
+        QVERIFY(runs&&runs->size()==4U);
+        canonical::IDIRLedger ledger;
+        for(const auto& trial:*runs) {
+            canonical::IDIRAttempt event{canonical::Slot::transient,center->candidate_identity,trial.candidate_identity};
+            event.gain_coupled=true;event.measured=true;
+            ledger.attempts.push_back(std::move(event));
+        }
+        QVERIFY(ledger.reconciled());QCOMPARE(ledger.accepted_count(),std::size_t{0});
+        ledger.attempts[0].accepted=true;
+        QVERIFY(!ledger.reconciled());
+        ledger.attempts[0].accepted=false;
+        ledger.attempts[0].block=canonical::Slot::input_gain;
+        QVERIFY(!ledger.reconciled());
+        canonical::IDIRPolicy policy;policy.gain_coupled_second_pass=true;
+        QVERIFY(!canonical::valid_idir_policy(policy));
+        policy.coordinate_pair_blocks=true;
+        QVERIFY(canonical::valid_idir_policy(policy));
+        policy.max_passes=1U;
+        QVERIFY(!canonical::valid_idir_policy(policy));
+    }
     void canonicalIdirFinerSecondPassCanImproveAfterCoarseRejection() {
         const auto base=canonical_fixture();QVERIFY(base);
         const auto center=canonical_gain_fixture_draft(*base,3.0);QVERIFY(center);

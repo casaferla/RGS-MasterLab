@@ -150,6 +150,16 @@ class QualityReportTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             summary(text.replace("tonal=1", "tonal=7", 1))
 
+    def test_gain_coupled_ledger_does_not_conflate_single_slot_trials(self):
+        text = report().replace("IDIR trial index=0 slot=0", "IDIR trial index=0 slot=3 gain_coupled=1")
+        result = summary(text)
+        self.assertEqual(result["trials"]["idir"]["gain_coupled_attempts"], 1)
+        self.assertEqual(result["trials"]["idir"]["gain_coupled_accepted"], 1)
+        with self.assertRaises(ValueError):
+            summary(text.replace("slot=3 gain_coupled=1", "slot=0 gain_coupled=1"))
+        with self.assertRaises(ValueError):
+            summary(text.replace("gain_coupled=1", "gain_coupled=2"))
+
     def test_seed_domain_frontier_excludes_unsafe_and_keeps_tradeoffs(self):
         text = report().replace("phase=seed index=1 domain=0 loss=1 raw_pct=2",
                                 "phase=seed index=1 domain=0 loss=1 raw_pct=15").replace(
