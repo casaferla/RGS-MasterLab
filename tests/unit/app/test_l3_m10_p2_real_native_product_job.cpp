@@ -1160,6 +1160,33 @@ private slots:
         QCOMPARE(result->screen.trials[0].stream_index,std::size_t{0});
         QCOMPARE(result->screen.trials[1].stream_index,std::size_t{1});
     }
+    void canonicalParallelSeedResourceDenialFallsBackExactlyOnce() {
+        const auto base=canonical_fixture();QVERIFY(base);
+        const auto first=canonical_gain_fixture_draft(*base,1.0),second=canonical_gain_fixture_draft(*base,2.0);
+        QVERIFY(first&&second);
+        const std::vector<canonical::SeedStreamEntry> stream{
+            {{},canonical::SeedDisposition::ready,*first},{{},canonical::SeedDisposition::ready,*second}};
+        canonical::SeedBatchRuntime runtime({64U,64U});QVERIFY(runtime.begin());
+        canonical::SeedParallelContext ctx{runtime,{},[]{
+            return std::optional<canonical::SeedBatchRuntime::Sample>{};
+        }};
+        const auto owner=std::this_thread::get_id();
+        std::atomic<unsigned> calls{0U};std::atomic<bool> companion{false};
+        const auto result=canonical::screen_canonical_seeds_parallel(stream,canonical_loudness_cost(9.0),2U,
+            [&](const canonical::CandidateDraft& trial) {
+                calls.fetch_add(1U,std::memory_order_relaxed);
+                if(std::this_thread::get_id()!=owner)companion.store(true,std::memory_order_release);
+                const bool unsafe=trial.candidate_identity==second->candidate_identity;
+                auto evidence=canonical_scheduler_fixture_evidence(trial,unsafe?0.0:1.0);
+                if(unsafe)evidence.safety.peak.reason=a::m10_frozen::P2ActualM16SafetyReason::exceeded;
+                return std::optional{evidence};
+            },ctx);
+        QVERIFY(result&&result->screen.winner&&*result->screen.winner==0U);
+        QCOMPARE(calls.load(),2U);QCOMPARE(result->companion_completed,std::size_t{0});
+        QCOMPARE(result->serial_fallbacks,std::size_t{1});
+        QVERIFY(!companion.load()&&runtime.clean());
+        QVERIFY(!result->screen.trials[1].admissible);
+    }
     void canonicalSeedScreenRejectsUnsafeBestLoss() {
         const auto base=canonical_fixture();QVERIFY(base);
         const auto a1=canonical_gain_fixture_draft(*base,1.0);
