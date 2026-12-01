@@ -2874,6 +2874,21 @@ void P2RealNativeProductTest::nativeMacroSeedUsesMeasuredRmsMembershipAndCoheren
     QVERIFY(audit.stage==m09::NativeMacroStage::invalid_mode);
     const auto stereo=m09::derive_native_macro_seed(fixed,amount,requested,m09::MacroMode::stereo_mean,true);
     QVERIFY(stereo&&stereo->payload.channel_link()==dsp::CompressorChannelLink::LINKED_MEAN);
+    auto mixedFixed=fixed;
+    for(auto& slot:mixedFixed.measured_fixed)if(slot.binding_id=="rgsml.reference-match.binding.dynamics.d06") {
+        slot.configured.front().reference.z=4.0;
+    }
+    QVERIFY(!m09::derive_native_macro_seed(mixedFixed,amount,requested,m09::MacroMode::linked_max,false,&audit));
+    QVERIFY(audit.reduction_reason==m09::MacroSeedReason::contradictory_expansion);
+    QCOMPARE(audit.coherent_groups,2U);
+    const auto mixed=m09::derive_native_macro_seed(mixedFixed,amount,requested,m09::MacroMode::linked_max,false,&audit,true);
+    QVERIFY(mixed&&mixed->mixed_direction_proposal&&audit.mixed_direction_proposal);
+    QCOMPARE(mixed->payload.ratio(),1.25);
+    QCOMPARE(mixed->payload.threshold_dbfs(),-11.0);
+    QVERIFY(audit.reduction_reason==m09::MacroSeedReason::contradictory_expansion);
+    mixedFixed.measured_fixed_native_windows->complete_native_windows.front().absolute_start_frame=1;
+    QVERIFY(!m09::derive_native_macro_seed(mixedFixed,amount,requested,m09::MacroMode::linked_max,false,&audit,true));
+    QVERIFY(!audit.mixed_direction_proposal);
     fixed.measured_fixed_native_windows->complete_native_windows.front().absolute_start_frame=1;
     QVERIFY(!m09::derive_native_macro_seed(fixed,amount,requested,m09::MacroMode::linked_max,false,&audit));
     QVERIFY(audit.stage==m09::NativeMacroStage::missing_rms);
