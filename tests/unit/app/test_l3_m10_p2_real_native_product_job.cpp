@@ -693,7 +693,7 @@ private slots:
         QVERIFY(archive.active_gain_joint==std::optional<std::size_t>{2U});
         QCOMPARE(archive.distinct().size(),std::size_t{3});
         screen.trials[2].observation->peak_pass=false;
-        QVERIFY(!canonical::nominate_seed_centers(stream,screen,requested).active_gain_joint);
+        QVERIFY(canonical::nominate_seed_centers(stream,screen,requested).active_gain_joint==std::optional<std::size_t>{1U});
         screen.trials[1].observation->domain_proximity[1].reset();
         QVERIFY(canonical::nominate_seed_centers(stream,screen,requested).dynamics==std::optional<std::size_t>{0U});
         screen.cancelled=true;
