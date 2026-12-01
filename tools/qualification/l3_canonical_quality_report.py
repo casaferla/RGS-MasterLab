@@ -100,7 +100,7 @@ def trial_accounting(report, attempts):
             raise ValueError(f"{phase}: duplicate observation")
         seen = set()
         totals = dict(attempted=len(rows), measured=0, admissible=0, accepted=0,
-                      unavailable=0, peak_fail=0, protected_fail=0, stereo_fail=0)
+                      unavailable=0, peak_fail=0, protected_fail=0, stereo_fail=0, elapsed_us=0)
         for row in rows:
             index = count(row, "index")
             if index in seen:
@@ -110,6 +110,7 @@ def trial_accounting(report, attempts):
             accepted = flag(row, "accepted") if phase == "idir" else False
             if (admissible and not measured) or (accepted and not admissible):
                 raise ValueError(f"{phase}: impossible admission state")
+            totals["elapsed_us"] += count(row, "elapsed_us")
             totals["measured"] += measured
             totals["admissible"] += admissible
             totals["accepted"] += accepted
@@ -175,6 +176,17 @@ def summary(report):
     out["attempts"] = attempts
     out["caps"] = caps
     out["trials"] = trial_accounting(report, attempts)
+    performance = one(entries(report, "performance"), "performance")
+    first = int(performance["first_seed_admissible_us"])
+    fresh_us = count(performance, "fresh_us")
+    if first < -1 or (first >= 0) != (out["trials"]["seed"]["admissible"] > 0):
+        raise ValueError("first admissible seed timing contradicts trial ledger")
+    if not attempts["fresh_attempts"] and fresh_us:
+        raise ValueError("fresh duration without fresh attempt")
+    out["timing_ms"]["first_seed_admissible"] = first / 1000 if first >= 0 else None
+    out["timing_ms"]["fresh_replay"] = fresh_us / 1000
+    out["timing_ms"]["seed_qualifications"] = out["trials"]["seed"]["elapsed_us"] / 1000
+    out["timing_ms"]["idir_qualifications"] = out["trials"]["idir"]["elapsed_us"] / 1000
     ready = flag(row, "ready")
     no_improvement = flag(row, "no_improvement")
     unavailable = flag(row, "refinement_unavailable")
