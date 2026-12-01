@@ -904,7 +904,8 @@ ApplicationWindow {
             for (let i = 0; i < 5; ++i)
                 if (Math.abs(reports[i].requested - amountStore.amountValue(i)) > 0.00001)
                     return null
-            return reports[amountIndex]
+            const report = reports[amountIndex]
+            return report && report.available !== false && Number.isFinite(report.achieved) ? report : null
         }
         implicitWidth: boxWidth
         implicitHeight: (labelAbove ? 12 : 0) + dialSize + 24 + 4
@@ -1013,6 +1014,10 @@ ApplicationWindow {
                 breathingEnabled: amountControl.matching && root.autoMatchBreathing
                     && (amountControl.amountIndex === 0 || (root.autoMatchDomainMask & (1 << (amountControl.amountIndex - 1))) !== 0)
                 achievedAvailable: amountControl.achievedReport !== null
+                achievedScope: amountControl.amountIndex === 0 && achievedAvailable
+                    && amountControl.achievedReport.requestedDomainCount !== undefined
+                    && amountControl.achievedReport.requestedDomainCount < 4
+                    ? "Requested domains only (" + amountControl.achievedReport.requestedDomainCount + "/4)" : ""
                 achievedValue: achievedAvailable ? amountControl.achievedReport.achieved : 0
                 effectiveTargetValue: achievedAvailable ? amountControl.achievedReport.target : value
                 value: amountControl.matching && amountControl.amountStore
