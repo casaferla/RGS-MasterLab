@@ -15,6 +15,8 @@ struct NativeDraftQualification final {
     NativeCandidateSafetyAudit safety;
     BindingResiduals residuals;
     std::vector<NativeComponentResidual> components{};
+    std::vector<m08_frozen::AuthenticatedPairSlot> native_population{};
+    std::optional<double> full_m16_peak{},independent_ceiling{};
     [[nodiscard]] bool admissible_diagnostic()const noexcept {
         return target.valid_measured()&&proximity.canonical_population_current&&safety.passes();
     }
@@ -29,7 +31,8 @@ struct NativeDraftQualification final {
     const m11_frozen::NativeFixedPopulation& fixed,ProductNativeOnePassSpec spec,
     const std::string& generation,const m08_frozen::AmountConfig& amount,
     const std::array<bool,4>& requested,double independent_ceiling,
-    bool file_based_lra_policy_attested,const std::atomic<bool>* cancellation=nullptr)
+    bool file_based_lra_policy_attested,const std::atomic<bool>* cancellation=nullptr,
+    QualificationPass pass=QualificationPass::candidate)
 {
     if(!job.still_current(owners)||!original_pair_matches_product_owner(originals,owners.current_owner)||
        (cancellation&&cancellation->load(std::memory_order_acquire)))return {};
@@ -43,7 +46,7 @@ struct NativeDraftQualification final {
     if(!fixed_job||fixed.exact_fixed_graph_content.empty()||
        fixed_job.value()->exact_fixed_graph_content()!=
            std::optional<m10_frozen::ExactCacheBytes>{fixed.exact_fixed_graph_content})return {};
-    const auto ticket=qualification_ticket(job,owners,generation,fixed.exact_fixed_ticket);
+    const auto ticket=qualification_ticket(job,owners,generation,fixed.exact_fixed_ticket,pass);
     if(!ticket)return {};
     auto definitions=m10_frozen::resolve_original_definitions_from_fixed(
         fixed,originals,owners.current_owner,generation,*ticket);
@@ -79,6 +82,7 @@ struct NativeDraftQualification final {
     const auto components=native_component_residuals(fixed,*population,amount,assessed.corrective,*residuals);
     if(!components||(cancellation&&cancellation->load(std::memory_order_acquire)))return {};
     return NativeDraftQualification{job.candidate().candidate_identity,*ticket,
-        std::move(target),std::move(proximity),std::move(safety),*residuals,*components};
+        std::move(target),std::move(proximity),std::move(safety),*residuals,*components,*population,
+        measured.m16_actual_p2_output.global_linear_peak(),independent_ceiling};
 }
 } // namespace rgsml::app::l3_automatch::canonical
