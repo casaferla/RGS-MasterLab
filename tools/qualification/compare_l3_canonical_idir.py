@@ -23,7 +23,7 @@ def compare(baseline, experiment, provenance, mode):
             raise ValueError("wrong reserved IDIR experiment profile")
     elif provenance.get("profile") not in ("canonical-idir", "canonical-quality-suite", "canonical-live-quality", "canonical-idir-reserved") or mode not in ("fine", "coupled"):
         raise ValueError("wrong IDIR experiment profile")
-    a = bind_provenance(summary(baseline), provenance, "experiment" if reserved else "baseline")
+    a = bind_provenance(summary(baseline), provenance, "experiment" if reserved or combined else "baseline")
     b = bind_provenance(summary(experiment), provenance, "experiment")
     if tuple(a[k] for k in POLICIES) != EXPECTED["coupled" if reserved else "standard"] or tuple(b[k] for k in POLICIES) != EXPECTED["coupled" if reserved or combined else mode]:
         raise ValueError("wrong IDIR policy arms")
