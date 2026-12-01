@@ -18,6 +18,7 @@
 #include "internal/l3_canonical_clean_product_review.hpp"
 #include "internal/l3_canonical_clean_product_action.hpp"
 #include "internal/l3_canonical_product_ui_projection.hpp"
+#include "internal/l3_project_amount_preference.hpp"
 #include "internal/l3_canonical_actual_verification_job.hpp"
 #include "internal/l3_canonical_pcm_comparison.hpp"
 #include "internal/offline_process_memory.hpp"
@@ -358,6 +359,7 @@ private slots:
     void nativeMeasuredWinnerUsesRealQtM12AndM13_data();
     void nativeMeasuredWinnerUsesRealQtM12AndM13();
     void m18CanonicalWavPreferenceSurvivesSaveAsAndProjectOpen();
+    void autoMatchAmountsSurviveSaveAsAndProjectOpen();
     void m18GoldReplacementAndClearDeniedBeforeSelectorMutation();
     void m18SingleUpstreamBundleRejectsBusyWorkerAndDuplicateBinding();
     void m18CompleteRealProductBinderRequiresVerifiedM17BeforeUserConsent();
@@ -464,6 +466,71 @@ m18CanonicalWavPreferenceSurvivesSaveAsAndProjectOpen()
              M18MasterWavPreferenceCodec::default_pcm24_seed());
     QVERIFY(project::MasterOutputRatePreference::only_known_fields(
         persisted.value()->document().output));
+}
+
+void ProjectSessionTest::autoMatchAmountsSurviveSaveAsAndProjectOpen()
+{
+    namespace a=rgsml::app::l3_automatch;
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const auto sourcePath=wav(dir,QStringLiteral("amount-preference-source.wav"),41);
+    QVERIFY(!sourcePath.isEmpty());
+    const auto legacyPath=dir.filePath(QStringLiteral("legacy.rgsml"));
+    const auto firstPath=dir.filePath(QStringLiteral("amounts.rgsml"));
+    const auto secondPath=dir.filePath(QStringLiteral("amounts-edited.rgsml"));
+    const QVariantList defaults{100,100,100,100,100};
+    const QVariantList chosen{80,90,0,95,90};
+    const QVariantList second{0,31,42,53,64};
+    Session original;
+    original.source.selectSource(QUrl::fromLocalFile(sourcePath));
+    QVERIFY(original.source.has_source());
+    QCOMPARE(original.project.auto_match_amounts(),defaults);
+    original.project.saveProjectAs(QUrl::fromLocalFile(legacyPath));
+    QVERIFY2(QFileInfo::exists(legacyPath),qPrintable(original.project.error_message()));
+    const auto legacy=load_project(legacyPath);
+    QVERIFY(legacy);
+    const auto missing=a::read_project_amounts(legacy.value()->document().extensions);
+    QVERIFY(missing&&!missing.value()->has_value());
+    QVERIFY(original.project.setAutoMatchAmounts(chosen));
+    QVERIFY(!original.project.setAutoMatchAmounts(QVariantList{80,90,101,95,90}));
+    QVERIFY(!original.project.setAutoMatchAmounts(QVariantList{80,90,0.5,95,90}));
+    QVERIFY(!original.project.setAutoMatchAmounts(QVariantList{80,90,0,95}));
+    QCOMPARE(original.project.auto_match_amounts(),chosen);
+    original.project.saveProjectAs(QUrl::fromLocalFile(firstPath));
+    QVERIFY2(QFileInfo::exists(firstPath),qPrintable(original.project.error_message()));
+    const auto first=load_project(firstPath);
+    QVERIFY(first);
+    const auto stored=a::read_project_amounts(first.value()->document().extensions);
+    QVERIFY(stored&&stored.value()->has_value());
+    QVERIFY(stored.value()->value()==(a::ProjectAmounts{80,90,0,95,90}));
+    QVERIFY(a::only_known_amount_extensions(first.value()->document().extensions));
+    Session reopened;
+    QSignalSpy restored(&reopened.project,&app::ProjectSessionViewModel::autoMatchAmountsRestored);
+    reopened.project.openProject(QUrl::fromLocalFile(firstPath));
+    QVERIFY2(reopened.project.error_message().isEmpty(),qPrintable(reopened.project.error_message()));
+    QVERIFY(!reopened.project.degraded());
+    QCOMPARE(restored.count(),1);
+    QCOMPARE(reopened.project.auto_match_amounts(),chosen);
+    QVERIFY(reopened.project.setAutoMatchAmounts(second));
+    QCOMPARE(restored.count(),1);
+    reopened.project.saveProjectAs(QUrl::fromLocalFile(secondPath));
+    QVERIFY2(QFileInfo::exists(secondPath),qPrintable(reopened.project.error_message()));
+    reopened.project.openProject(QUrl::fromLocalFile(secondPath));
+    QVERIFY2(reopened.project.error_message().isEmpty(),qPrintable(reopened.project.error_message()));
+    QCOMPARE(restored.count(),2);
+    QCOMPARE(reopened.project.auto_match_amounts(),second);
+    reopened.project.openProject(QUrl::fromLocalFile(legacyPath));
+    QVERIFY2(reopened.project.error_message().isEmpty(),qPrintable(reopened.project.error_message()));
+    QCOMPARE(restored.count(),3);
+    QCOMPARE(reopened.project.auto_match_amounts(),defaults);
+    const auto unknown=project::OpaqueJsonValue::parse(R"({"future":{"untouched":true}})");
+    QVERIFY(unknown);
+    const auto updated=a::with_project_amounts(*unknown.value(),a::ProjectAmounts{0,31,42,53,64});
+    QVERIFY(updated);
+    QVERIFY(!a::only_known_amount_extensions(*updated.value()));
+    QVERIFY(updated.value()->canonical_utf8().find("untouched")!=std::string::npos);
+    const auto invalid=project::OpaqueJsonValue::parse(R"({"rgsml.autoMatchAmounts.v1":[0,1,2,3,101]})");
+    QVERIFY(invalid&&!a::read_project_amounts(*invalid.value()));
 }
 
 void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13_data()
