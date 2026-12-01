@@ -47,17 +47,17 @@ inline void scheduled(const NativeScheduledSearch& result) {
             static_cast<int>(f.loudness),static_cast<int>(entry.request.gain_destination));
     }
     for(const auto& trial:run.search.screen.trials) {
-        qInfo("Canonical music seed trial index=%zu measured=%d admissible=%d balanced=%.12g",
+        qInfo("Canonical music seed trial index=%zu measured=%d admissible=%d balanced=%.12g elapsed_us=%lld",
             trial.stream_index,trial.measured?1:0,trial.admissible?1:0,
-            trial.balanced_target.value_or(std::numeric_limits<double>::quiet_NaN()));
+            trial.balanced_target.value_or(std::numeric_limits<double>::quiet_NaN()),static_cast<long long>(trial.elapsed_us));
         if(trial.observation)observation("seed",trial.stream_index,*trial.observation);
     }
     if(run.search.refinement) {
         const auto& ledger=run.search.refinement->ledger;
         for(std::size_t i=0;i<ledger.attempts.size();++i) {
             const auto& item=ledger.attempts[i];
-            qInfo("Canonical music IDIR trial index=%zu slot=%d measured=%d admissible=%d accepted=%d",
-                i,static_cast<int>(item.block),item.measured?1:0,item.admissible?1:0,item.accepted?1:0);
+            qInfo("Canonical music IDIR trial index=%zu slot=%d measured=%d admissible=%d accepted=%d elapsed_us=%lld",
+                i,static_cast<int>(item.block),item.measured?1:0,item.admissible?1:0,item.accepted?1:0,static_cast<long long>(item.elapsed_us));
             if(item.observation)observation("idir",i,*item.observation);
         }
         qInfo("Canonical music IDIR summary passes=%u stop=%d accepted=%zu",
@@ -84,6 +84,9 @@ inline void scheduled(const NativeScheduledSearch& result) {
             gate.same_context?1:0,gate.independent_ticket?1:0,gate.safety_pass?1:0,
             gate.bindings.complete_passing_evidence()?1:0,gate.proximity.all_required_pass()?1:0);
     }
+    qInfo("Canonical music performance first_seed_admissible_us=%lld fresh_us=%lld",
+        static_cast<long long>(run.search.screen.first_admissible_us.value_or(-1)),
+        static_cast<long long>(run.fresh_elapsed_us));
     qInfo("Canonical music result ready=%d seed_trials=%zu idir_trials=%zu qualification_attempts=%zu fresh_attempts=%zu total_attempts=%zu no_improvement=%d refinement_unavailable=%d cancelled=%d",
         run.diagnostic_candidate_ready()?1:0,run.search.screen.trials.size(),
         run.search.refinement?run.search.refinement->ledger.attempts.size():std::size_t{0},
