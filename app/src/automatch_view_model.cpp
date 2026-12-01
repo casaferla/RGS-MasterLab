@@ -427,8 +427,24 @@ bool AutoMatchViewModel::copyVerificationDiagnostics()const {
         report+=QStringLiteral("PROCESSED native PCM SHA256: %1\n").arg(QString::fromStdString(evidence->pcm_sha256));
         report+=QStringLiteral("PCM binary64 native endian, channel-major; rate=%1 Hz; channels=%2; frames=%3\n")
             .arg(view.format().sample_rate().value()).arg(view.format().channel_count()).arg(view.frame_count().value());
-        report+=QStringLiteral("Elapsed search: %1\nTrials including fresh replay: %2\n")
-            .arg(elapsed_time_text()).arg(static_cast<qulonglong>(diagnostic->search->experiment.total_attempts()));
+        report+=QStringLiteral("Elapsed search: %1\n").arg(elapsed_time_text());
+        report+=can::search_ledger_text(*diagnostic)+QLatin1Char('\n');
+        const auto* amount=canonicalAction_->measured_amount();
+        if(!amount)return false;
+        const auto domains=can::ProductUiProjection{*canonicalAction_}.achieved_match();
+        static constexpr const char* names[]={"Total","Tonal","Dynamics","Stereo","Loudness"};
+        for(qsizetype i=0;i<domains.size()&&i<5;++i){
+            const auto row=domains[i].toMap();
+            report+=QStringLiteral("%1: requested %2%, target %3%, achieved %4\n")
+                .arg(QString::fromLatin1(names[i]))
+                .arg(row.value(QStringLiteral("requested")).toDouble(),0,'f',2)
+                .arg(row.value(QStringLiteral("target")).toDouble(),0,'f',2)
+                .arg(row.value(QStringLiteral("available")).toBool()?
+                    QString::number(row.value(QStringLiteral("achieved")).toDouble(),'f',2)+QStringLiteral("%"):
+                    QStringLiteral("unavailable"));
+        }
+        report+=QStringLiteral("Actual M16 peak: %1 dBTP\n")
+            .arg(evidence->full_m16_peak>0.0?QString::number(20.0*std::log10(evidence->full_m16_peak),'f',3):QStringLiteral("-inf"));
         report+=QStringLiteral("Canonical actual numerical: 27 bindings, proximity, M16, protected and stereo PASS\n");
         clipboard->setText(report);return true;
     }
