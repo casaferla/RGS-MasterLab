@@ -47,6 +47,8 @@ public:
         QObject* parent=nullptr);
     ~AutoMatchViewModel() override;
     void bind_offline_transport(PlaybackTransportViewModel& transport);
+    // Explicit process-local preview; never persisted and never set by QML.
+    void enable_canonical_product_preview() noexcept;
     [[nodiscard]] bool transfer_busy()const;
     [[nodiscard]] bool transfer_ready()const;
     [[nodiscard]] bool can_begin_transfer()const;
@@ -112,6 +114,7 @@ private:
     Action action_;
     std::unique_ptr<l3_automatch::canonical::CleanProductAction> canonicalAction_;
     bool canonicalSelected_{};
+    bool canonicalProductPreview_{};
     std::shared_ptr<l3_automatch::CandidateActivity> candidate_activity_;
     std::uint32_t activity_snapshot_{},requested_domain_bits_{};
     QPointer<PlaybackTransportViewModel> offline_transport_;
