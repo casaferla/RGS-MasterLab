@@ -140,5 +140,6 @@ private:
     QString error_;
     std::uint64_t amount_revision_{};
     bool publishing_{};
+    bool refreshing_{};
 };
 } // namespace rgsml::app
