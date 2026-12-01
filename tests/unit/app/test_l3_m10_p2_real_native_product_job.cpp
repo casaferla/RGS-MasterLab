@@ -681,7 +681,9 @@ private slots:
             obs.domain_target={1.0,1.0,1.0,1.0};obs.domain_proximity={0.1,0.1,0.1,0.1};
             obs.domain_proximity[0]=i==0U?0.4:0.1;
             obs.domain_proximity[1]=i==1U?0.5:0.1;
-            screen.trials.push_back({i,true,true,i==0U?1.0:2.0,obs,0});
+            // The fixture starts with Gain active even in the TS-only edit.
+            // Make the combined candidate strictly better than that second center.
+            screen.trials.push_back({i,true,true,i==0U?1.0:(i==1U?3.0:2.0),obs,0});
         }
         const std::array<bool,4> requested{true,true,true,true};
         auto archive=canonical::nominate_seed_centers(stream,screen,requested);
