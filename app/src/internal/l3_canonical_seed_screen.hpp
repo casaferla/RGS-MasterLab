@@ -1,6 +1,6 @@
 #pragma once
 #include "l3_canonical_seed_stream.hpp"
-#include "l3_canonical_native_qualification.hpp"
+#include "l3_canonical_attempt_observation.hpp"
 #include "l3_native_residual_reconcile.hpp"
 #include <atomic>
 #include <functional>
@@ -9,6 +9,7 @@ struct SeedScreenEntry final {
     std::size_t stream_index{};
     bool measured{},admissible{};
     std::optional<double> balanced_target;
+    std::optional<AttemptObservation> observation{};
 };
 struct SeedScreenResult final {
     std::vector<SeedScreenEntry> trials;
@@ -42,6 +43,7 @@ template<class Evaluate>
         if(cancelled()){out.trials.push_back(trial);out.cancelled=true;out.winner.reset();out.evidence.reset();return out;}
         if(evidence&&evidence->candidate_identity==draft.candidate_identity&&!evidence->ticket.empty()) {
             trial.measured=evidence->target.valid_measured();
+            trial.observation=summarize_attempt(*evidence);
             if(evidence->admissible_diagnostic()&&evidence->target.effective_coverage==fixed.effective_coverage&&
                reconcile_binding_residuals(evidence->residuals,evidence->target)) {
                 trial.balanced_target=m10_frozen::balanced_native_target_loss(fixed,evidence->target);
