@@ -55,6 +55,16 @@ class CanonicalSeedParityTests(unittest.TestCase):
         other = arm(2).replace("elapsed_us=100", "elapsed_us=60")
         self.assertEqual(compare(arm(), other)["status"], "qualified-parity")
 
+    def test_memory_is_observed_not_invented_and_not_a_numerical_gate(self):
+        serial = arm() + "\nCanonical music process_memory available=1 working_set=100 peak_working_set=200 private_commit=120 peak_pagefile=300"
+        parallel = arm(2) + "\nCanonical music process_memory available=1 working_set=140 peak_working_set=250 private_commit=160 peak_pagefile=350"
+        result = compare(serial, parallel)
+        self.assertEqual(result["status"], "qualified-parity")
+        self.assertEqual(result["parallel_process_memory_bytes"]["peak_working_set"], 250)
+        self.assertIsNone(compare(arm(), arm(2))["serial_process_memory_bytes"])
+        with self.assertRaises(ValueError):
+            compare(serial, parallel.replace("peak_working_set=250", "peak_working_set=50"))
+
     def test_missing_graph_is_invalid(self):
         other = arm(2).replace(f"Canonical music seed graph index=0 sha256={graph(1)}\n", "")
         with self.assertRaises(ValueError):
