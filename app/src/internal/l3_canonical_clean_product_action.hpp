@@ -109,9 +109,9 @@ public:
                 if(cancel_->load(std::memory_order_acquire)){phase_=stale_cancel_?Phase::stale:Phase::cancelled;return;}
                 if(!session_||!current(*session_)){phase_=Phase::stale;return;}
                 if(done.phase!=QtDiagnosticPhase::completed){(void)fail(Phase::failed,"L3_CANONICAL_SEARCH_UNAVAILABLE");return;}
-                if(done.fixed_already_satisfies){terminal_diagnostic_=std::move(done);phase_=Phase::no_correction;return;}
+                if(done.fixed_already_satisfies){terminal_diagnostic_.emplace(std::move(done));phase_=Phase::no_correction;return;}
                 if(!done.search||!done.search->experiment.diagnostic_candidate_ready()){
-                    terminal_diagnostic_=std::move(done);phase_=Phase::no_candidate;return;
+                    terminal_diagnostic_.emplace(std::move(done));phase_=Phase::no_candidate;return;
                 }
                 review_=CleanProductReview::stage(session_,std::move(done),permissions_,project_owner(),product_.upstream.chain);
                 if(!review_){(void)fail(Phase::stale,"L3_CANONICAL_REVIEW_STALE");return;}
