@@ -939,6 +939,25 @@ private slots:
         QVERIFY(!staged->still_current(owners,*fixed,generation,amount,requested,-1.0,*linked.value(),{}));
         QVERIFY(!canonical::ApplyPreview::stage(*base,refined->incumbent,refined->evidence,*fresh,owners,
             *fixed,generation,amount,requested,0.0,*linked.value(),{},canonical::SeedPermissions{},false));
+        // Legacy retirement is independently revocable even when the
+        // ordinary candidate and all numerical evidence remain current.
+        namespace m09=a::m09_frozen;
+        const auto legacyGain=dsp::GainParameters::create(2.0);QVERIFY(legacyGain);
+        m09::AbstractFamilyChoice legacyFamily;legacyFamily.loudness=m09::LoudnessMode::gain;
+        const std::vector<m09::NativeRoleSeed> legacyRoles{
+            {m09::IntentRole::loudness_gain,id("be000000-0000-4000-8000-000000000705"),
+                uuid("be000000-0000-4000-8000-000000000706"),*legacyGain.value()}};
+        const auto legacyGraph=m09::assemble_native_artistic_role_graph(*base->registry,legacyFamily,legacyRoles,1U);
+        QVERIFY(legacyGraph);
+        const auto legacyStaged=canonical::ApplyPreview::stage(*base,refined->incumbent,refined->evidence,*fresh,owners,
+            *fixed,generation,amount,requested,0.0,legacyGraph->linked,legacyGraph->bindings,allow,true);
+        QVERIFY(legacyStaged);
+        QVERIFY(legacyStaged->transaction_preflight_current(owners,*fixed,generation,amount,requested,0.0,
+            legacyGraph->linked,legacyGraph->bindings,allow,true));
+        QVERIFY(!legacyStaged->transaction_preflight_current(owners,*fixed,generation,amount,requested,0.0,
+            legacyGraph->linked,legacyGraph->bindings,allow,false));
+        QVERIFY(!legacyStaged->transaction_preflight_current(owners,*fixed,generation,amount,requested,0.0,
+            *linked.value(),{},allow,true));
         QVERIFY(base->matches(base->chain,base->bindings));
         for(std::size_t i=0;i<base->bindings.size();++i)
             QVERIFY(refined->incumbent.bindings[i].instance_id==base->bindings[i].instance_id);
