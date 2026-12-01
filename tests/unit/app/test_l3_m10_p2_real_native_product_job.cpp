@@ -531,6 +531,25 @@ private slots:
         const auto gainCost=canonical::delta_complexity(*base,*gain);QVERIFY(gainCost);
         QCOMPARE(gainCost->modules,1U);QCOMPARE(gainCost->bands,0U);
     }
+    void canonicalLegacyRetirementRequiresExplicitPermission() {
+        namespace m09=a::m09_frozen;
+        const auto base=canonical_fixture();QVERIFY(base);
+        const auto gain=dsp::GainParameters::create(2.0);QVERIFY(gain);
+        m09::AbstractFamilyChoice family;family.loudness=m09::LoudnessMode::gain;
+        const std::vector<m09::NativeRoleSeed> roles{
+            {m09::IntentRole::loudness_gain,id("be000000-0000-4000-8000-000000000703"),
+                uuid("be000000-0000-4000-8000-000000000704"),*gain.value()}};
+        const auto graph=m09::assemble_native_artistic_role_graph(*base->registry,family,roles,1U);QVERIFY(graph);
+        QVERIFY(!canonical::stage_legacy_retirement(base->registry,graph->linked,graph->bindings,false));
+        const auto staged=canonical::stage_legacy_retirement(base->registry,graph->linked,graph->bindings,true);
+        QVERIFY(staged&&!staged->authorizes_apply());
+        QVERIFY(staged->previous.instances().size()==1U&&staged->proposed.instances().empty());
+        QVERIFY(staged->previous_bindings==graph->bindings);
+        QVERIFY(staged->matches(graph->linked,graph->bindings));
+        QVERIFY(!staged->matches(staged->proposed,{}));
+        QCOMPARE(staged->proposed.revision(),graph->linked.revision()+1U);
+        QVERIFY(!canonical::stage_legacy_retirement(base->registry,base->chain,base->bindings,true));
+    }
     void canonicalIdirPolicyRejectsUnboundedWork() {
         canonical::IDIRPolicy policy;
         QVERIFY(canonical::valid_idir_policy(policy));
