@@ -1058,6 +1058,27 @@ ApplicationWindow {
         id: autoMatchAmounts
         property var amountValues: [100, 100, 100, 100, 100]
         property var amountDrafts: ["100", "100", "100", "100", "100"]
+        readonly property var amountProject: typeof projectSession !== "undefined" ? projectSession : null
+        property bool restoringAmounts: false
+        function restoreProjectAmounts() {
+            if (!amountProject || amountProject.autoMatchAmounts === undefined) return
+            const restored = Array.from(amountProject.autoMatchAmounts)
+            if (restored.length !== 5) return
+            restoringAmounts = true
+            amountValues = restored
+            amountDrafts = restored.map(n => String(n))
+            restoringAmounts = false
+        }
+        onAmountValuesChanged: {
+            if (!restoringAmounts && amountProject && amountProject.setAutoMatchAmounts !== undefined)
+                amountProject.setAutoMatchAmounts(amountValues)
+        }
+        Component.onCompleted: restoreProjectAmounts()
+        property Connections amountRestoreConnection: Connections {
+            target: autoMatchAmounts.amountProject
+            ignoreUnknownSignals: true
+            function onAutoMatchAmountsChanged() { autoMatchAmounts.restoreProjectAmounts() }
+        }
         readonly property bool amountsEditable: !!root.appAutoMatchModel
             && !root.appAutoMatchModel.busy && !root.appAutoMatchModel.canAdopt
             && !root.appAutoMatchModel.transferReady && !root.monitorExclusive
