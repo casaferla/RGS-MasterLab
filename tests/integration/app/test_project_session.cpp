@@ -790,6 +790,10 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         const auto coverageMode=qEnvironmentVariable("RGSML_L3_CANONICAL_ROLE_COVERAGE",QStringLiteral("0"));
         QVERIFY(coverageMode==QStringLiteral("0")||coverageMode==QStringLiteral("1"));
         research.standalone_role_coverage=coverageMode==QStringLiteral("1");
+        const auto complementMode=qEnvironmentVariable("RGSML_L3_CANONICAL_COMPLEMENTS",QStringLiteral("0"));
+        QVERIFY(complementMode==QStringLiteral("0")||complementMode==QStringLiteral("2"));
+        research.budget.complement_attempts=complementMode==QStringLiteral("2")?2U:0U;
+        QVERIFY(can::valid_search_budget(research.budget));
         qInfo("Canonical music policy bounded_input_gain_hypotheses=%d standalone_role_coverage=%d",
             research.bounded_input_gain_hypotheses?1:0,research.standalone_role_coverage?1:0);
         research.allow_mixed_direction_proposal=policy.allow_mixed_direction_proposal;

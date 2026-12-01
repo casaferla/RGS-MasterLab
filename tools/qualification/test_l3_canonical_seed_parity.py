@@ -32,7 +32,7 @@ def complement_arm(lanes=1):
             f"center={graph(2)}", f"center={graph(50)}").replace(
                 "phase=seed index=2 domain=0 loss=1 raw_pct=2",
                 "phase=seed index=2 domain=0 loss=1 raw_pct=3")
-    return text + "\\n" + "\\n".join([
+    return text + "\n" + "\n".join([
         "Canonical music complement trial index=0 parent=1 donor=2 advantage_pp=1 measured=1 admissible=1 balanced=0.5 chosen=1 elapsed_us=100",
         f"Canonical music complement graph index=0 sha256={graph(50)}",
         f"Canonical music winner graph role=complement sha256={graph(50)}",
@@ -52,7 +52,7 @@ class CanonicalSeedParityTests(unittest.TestCase):
         ):
             with self.assertRaises(ValueError):
                 compare(complement_arm(), changed)
-    
+
     def test_qualified_requires_actual_companion(self):
         value = compare(arm(), arm(2))
         self.assertEqual(value["status"], "qualified-parity")

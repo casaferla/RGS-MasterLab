@@ -52,6 +52,15 @@ class ProfileTests(unittest.TestCase):
             self.assertEqual(value[key], "false")
         self.assertEqual(outputs("quality")["canonical_coverage"], "false")
 
+    def test_complement_is_an_explicit_same_wav_experiment(self):
+        value = outputs(resolve("push", head_message="research [music=canonical-complement]"))
+        self.assertEqual(value["quality"], "true")
+        self.assertEqual(value["canonical_complement"], "true")
+        for key in ("canonical_coverage", "canonical_recovery", "canonical_parallel",
+                    "legacy_serial", "legacy_parallel", "legacy_compare", "transition_compare", "dynamics_order"):
+            self.assertEqual(value[key], "false")
+        self.assertEqual(outputs("quality")["canonical_complement"], "false")
+
     def test_commit_body_does_not_opt_in(self):
         self.assertEqual(resolve("push", head_message="Docs\n[music=transition]"), "quality")
 

@@ -11,6 +11,7 @@ PROFILES = {
     "canonical-parity": (True, False, False, False),
     "canonical-recovery": (True, False, False, False),
     "canonical-coverage": (True, False, False, False),
+    "canonical-complement": (True, False, False, False),
 }
 
 
@@ -42,6 +43,7 @@ def outputs(profile):
         "canonical_parallel": str(profile == "canonical-parity").lower(),
         "canonical_recovery": str(profile == "canonical-recovery").lower(),
         "canonical_coverage": str(profile == "canonical-coverage").lower(),
+        "canonical_complement": str(profile == "canonical-complement").lower(),
         "legacy_serial": str(serial).lower(),
         "legacy_parallel": str(parallel).lower(),
         "dynamics_order": str(dynamics).lower(),
