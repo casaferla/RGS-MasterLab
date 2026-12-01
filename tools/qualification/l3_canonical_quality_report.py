@@ -243,6 +243,55 @@ def seed_role_coverage(families):
     return totals
 
 
+def seed_domain_frontier(families, fixed_proximity, ceiling_db_tp):
+    """Describe actual safe seed tradeoffs, never predict a combined result.
+
+    Only compare candidates with the same complete requested-domain
+    proximity population. Negative proximity is evidence, not zero.
+    Peak headroom is a measurement at the independent ceiling, not a
+    permission to amplify a nonlinear graph without requalification.
+    """
+    requested = [name for name in DOMAIN_NAMES
+                 if fixed_proximity["domains"][name]["requested"]]
+    if not requested:
+        raise ValueError("empty requested domain population")
+    eligible = []
+    rejected = []
+    ceiling = 10.0 ** (ceiling_db_tp / 20.0)
+    for item in families:
+        if item["disposition"] != "ready" or not item["measured"]:
+            continue
+        peak = item.get("peak_linear")
+        if peak is not None and peak < 0:
+            raise ValueError("negative measured peak")
+        headroom = 20 * math.log10(ceiling / peak) if peak is not None and peak > 0 else None
+        if not item["admissible"]:
+            rejected.append(dict(index=item["index"], peak_headroom_db=headroom,
+                                 peak_pass=item.get("peak_pass"),
+                                 protected_pass=item.get("protected_pass"),
+                                 stereo_pass=item.get("stereo_pass")))
+            continue
+        if not all(name in item.get("domains", {}) and
+                   item["domains"][name]["raw_pct"] is not None for name in requested):
+            continue
+        eligible.append(dict(index=item["index"], peak_headroom_db=headroom,
+                             balanced_target=item["balanced_target"],
+                             raw_pct={name: item["domains"][name]["raw_pct"] for name in requested}))
+    def dominates(a, b):
+        return (all(a["raw_pct"][name] >= b["raw_pct"][name] for name in requested)
+                and any(a["raw_pct"][name] > b["raw_pct"][name] for name in requested))
+    frontier = [a for a in eligible if not any(dominates(b, a) for b in eligible)]
+    best = {}
+    for name in requested:
+        available = [a for a in eligible]
+        # Deterministic tie break in stream order, not elapsed time.
+        winner = max(available, key=lambda a: a["raw_pct"][name], default=None)
+        best[name] = dict(index=winner["index"], raw_pct=winner["raw_pct"][name]) if winner else None
+    return dict(requested=requested, comparable_admissible=len(eligible),
+                frontier=frontier, best_measured_seed_by_domain=best,
+                rejected_measurements=rejected, authorizes_product_apply=False)
+
+
 def diagnostic_cost(report):
     row = one(entries(report, "cost"), "diagnostic cost")
     cost = {k: finite(row, k) for k in ("raw", "balanced", "R", "C", "total")}
@@ -341,6 +390,7 @@ def summary(report):
     out["trials"] = trial_accounting(report, attempts)
     out["seed_families"] = seed_family_evidence(report)
     out["seed_role_coverage"] = seed_role_coverage(out["seed_families"])
+    out["seed_domain_frontier"] = seed_domain_frontier(out["seed_families"], out["fixed_proximity"], ceiling)
     out["trial_domain_evidence"] = [dict(phase=phase, index=index, domains=values)
                                     for (phase, index), values in trial_domain_evidence(report).items()]
     performance = one(entries(report, "performance"), "performance")

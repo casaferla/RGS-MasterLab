@@ -150,6 +150,29 @@ class QualityReportTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             summary(text.replace("tonal=1", "tonal=7", 1))
 
+    def test_seed_domain_frontier_excludes_unsafe_and_keeps_tradeoffs(self):
+        text = report().replace("phase=seed index=1 domain=0 loss=1 raw_pct=2",
+                                "phase=seed index=1 domain=0 loss=1 raw_pct=15").replace(
+                                    "phase=seed index=2 domain=1 loss=1 raw_pct=2",
+                                    "phase=seed index=2 domain=1 loss=1 raw_pct=20").replace(
+                                    "phase=seed index=0 domain=0 loss=1 raw_pct=2",
+                                    "phase=seed index=0 domain=0 loss=1 raw_pct=99")
+        frontier = summary(text)["seed_domain_frontier"]
+        self.assertEqual(frontier["comparable_admissible"], 7)
+        self.assertEqual([x["index"] for x in frontier["frontier"]], [1, 2])
+        self.assertEqual(frontier["best_measured_seed_by_domain"]["Tonal"]["index"], 1)
+        self.assertEqual(frontier["best_measured_seed_by_domain"]["Dynamics"]["index"], 2)
+        self.assertEqual(frontier["rejected_measurements"][0]["index"], 0)
+        self.assertAlmostEqual(frontier["frontier"][0]["peak_headroom_db"], 0.9151498112)
+        self.assertFalse(frontier["authorizes_product_apply"])
+
+    def test_seed_frontier_never_imputes_missing_domain(self):
+        text = report().replace("phase=seed index=1 domain=0 loss=1 raw_pct=2",
+                                "phase=seed index=1 domain=0 loss=nan raw_pct=nan")
+        value = summary(text)["seed_domain_frontier"]
+        self.assertEqual(value["comparable_admissible"], 6)
+        self.assertNotIn(1, [x["index"] for x in value["frontier"]])
+
     def test_seed_family_evidence_preserves_budget_exclusion_and_rejection(self):
         value = summary(report())["seed_families"]
         self.assertEqual(value[0]["family"]["tonal"], 1)
