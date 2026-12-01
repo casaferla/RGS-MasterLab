@@ -105,6 +105,7 @@
 #include <string>
 #include <stdexcept>
 #include <thread>
+#include <future>
 #include <optional>
 #include <filesystem>
 #include <vector>
@@ -1233,7 +1234,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         }
         qInfo("Canonical music concurrency requested_seed_lanes=%d dependent_idir_lanes=1",
             laneMode==QStringLiteral("2")?2:1);
-        std::optional<can::QtDiagnosticResult> directDiagnostic;
+        std::unique_ptr<can::QtDiagnosticResult> directDiagnostic;
         if(qualifyOwner) {
             // Live-owner profile must exercise the actual private asynchronous action,
             // with exactly one successful search and no unqualified parallel dispatch.
@@ -1245,9 +1246,23 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             QVERIFY(action.diagnostic_for_qualification());
             QVERIFY(!action.numerical_evidence()&&!action.measured_reporting());
             qInfo("Canonical async owner search: terminal result, no publication");
+        }else if(!seedContext){
+            // Serial research uses the same immutable worker API as the
+            // real owner action. No Qt mutation, no new authority. Join
+            // before the capture, allocator or original fixture can die.
+            qInfo("Canonical diagnostic checkpoint: dispatch isolated serial worker");
+            auto task=std::async(std::launch::async,[&]{
+                return std::make_unique<can::QtDiagnosticResult>(can::run_qt_canonical_diagnostic(
+                    *captured,policy,research,permission,allocateBand,
+                    operation.value()->protected_ids,nullptr,nullptr,false));
+            });
+            directDiagnostic=task.get();
+            qInfo("Canonical diagnostic checkpoint: isolated serial worker joined");
         }else{
-            directDiagnostic.emplace(can::run_qt_canonical_diagnostic(*captured,policy,research,permission,
-                allocateBand,operation.value()->protected_ids,nullptr,seedContext?&*seedContext:nullptr,false));
+            // The parallel runtime has an owner-thread admission contract.
+            directDiagnostic=std::make_unique<can::QtDiagnosticResult>(can::run_qt_canonical_diagnostic(
+                *captured,policy,research,permission,allocateBand,
+                operation.value()->protected_ids,nullptr,&*seedContext,false));
         }
         const auto& diagnostic=qualifyOwner?*action.diagnostic_for_qualification():*directDiagnostic;
         QVERIFY(!seedRuntime||seedRuntime->clean());
