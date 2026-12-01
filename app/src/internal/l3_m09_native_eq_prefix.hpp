@@ -8,6 +8,11 @@ struct NativeEqPrefix final {
     std::vector<NativeEqAtomFit> greedy_order;
     std::vector<double> exact_active_frequencies_hz;
     std::vector<std::optional<double>> exact_eligible_grid{};
+    // Canonical research alternative only. The greedy evidence and
+    // payload above continue to describe the original frozen prefix.
+    std::optional<dsp::ParametricEqParameters> canonical_refitted_payload{};
+    std::optional<double> canonical_refit_initial_cost{},canonical_refit_final_cost{};
+    std::size_t canonical_refit_moves{};
 };
 // The dictionary must contain the exact legal canonical atoms and their
 // allocated band IDs. The full active population stays in the fit.
