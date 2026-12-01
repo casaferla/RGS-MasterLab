@@ -64,6 +64,7 @@ template<class Evaluate>
             const auto remaining=static_cast<std::size_t>(policy.max_attempts)-out.ledger.attempts.size();
             const auto drafts=idir_decode_block(baseline,out.incumbent,*current,block,policy.step,remaining,seen);
             if(!drafts)return {};
+            if(drafts->size()>remaining){out.ledger.stop=IDIRStop::budget_exhausted;return out;}
             std::optional<CandidateDraft> best_draft;
             std::optional<NativeDraftQualification> best_evidence;
             auto best_score=out.score;
