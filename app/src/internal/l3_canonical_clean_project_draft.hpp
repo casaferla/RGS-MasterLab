@@ -35,6 +35,7 @@ public:
     [[nodiscard]] bool after_matches(const project::ProjectSnapshot& actual)const {
         return m12_frozen::m12_exact_project_snapshot_equal(after_,actual);
     }
+    [[nodiscard]] const project::ProjectSnapshot& prior()const noexcept{return before_;}
     [[nodiscard]] const project::ProjectSnapshot& proposed()const noexcept{return after_;}
     [[nodiscard]] constexpr bool authorizes_project_commit()const noexcept{return false;}
 private:
