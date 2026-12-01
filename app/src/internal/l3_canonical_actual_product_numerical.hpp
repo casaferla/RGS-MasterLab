@@ -8,9 +8,11 @@ struct ActualProductNumericalEvidence final {
     m13_frozen::FullM08Comparison proximity;
     NativeCandidateSafetyAudit safety;
     double full_m16_peak{};
+    m08_frozen::NativeProximityPopulationResult measured_reporting;
     [[nodiscard]] bool passes()const noexcept {
         return !ticket.empty()&&pcm_sha256.size()==64U&&
-            bindings.complete_passing_evidence()&&proximity.all_required_pass()&&safety.passes();
+            bindings.complete_passing_evidence()&&proximity.all_required_pass()&&safety.passes()&&
+            measured_reporting.canonical_population_current;
     }
     [[nodiscard]] constexpr bool authorizes_verified()const noexcept{return false;}
 };
@@ -67,12 +69,12 @@ struct ActualProductNumericalEvidence final {
     const m13_frozen::M13FreshNativePopulation actual{{},*population};
     auto bindings=m13_frozen::compare_m13_accepted_and_fresh_native_bindings(accepted.native_population,actual,true);
     auto proximity=m13_frozen::compare_m13_accepted_and_fresh_native_proximity(
-        accepted.native_population,actual,requested,true).conformance;
+        accepted.native_population,actual,requested,true);
     auto safety=audit_native_observed_safety(fixed,originals,readback.actual()->view(),
         measured.levels,measured.tonal,measured.s03_s06,measured.selected_original_m20_ordinals,
         *measured.exact_full_resource_m16,candidate_owner,*population,amount,ceiling);
     if(stopped())return {};
-    return ActualProductNumericalEvidence{ticket,digest,std::move(bindings),std::move(proximity),
-        std::move(safety),measured.exact_full_resource_m16->global_linear_peak()};
+    return ActualProductNumericalEvidence{ticket,digest,std::move(bindings),std::move(proximity.conformance),
+        std::move(safety),measured.exact_full_resource_m16->global_linear_peak(),std::move(proximity.verified)};
 }
 } // namespace rgsml::app::l3_automatch::canonical
