@@ -13,6 +13,7 @@ struct IDIRAttempt final {
     m10_frozen::ExactCacheBytes trial_identity;
     bool measured{},admissible{},accepted{};
     std::optional<AttemptObservation> observation{};
+    std::int64_t elapsed_us{};
 };
 struct IDIRLedger final {
     IDIRStop stop{IDIRStop::invalid_input};
@@ -25,7 +26,7 @@ struct IDIRLedger final {
     [[nodiscard]] bool reconciled()const {
         std::vector<m10_frozen::ExactCacheBytes> seen;
         for(const auto& a:attempts) {
-            if(a.center_identity.empty()||a.trial_identity.empty()||a.center_identity==a.trial_identity||
+            if(a.elapsed_us<0||a.center_identity.empty()||a.trial_identity.empty()||a.center_identity==a.trial_identity||
                (a.admissible&&!a.measured)||(a.accepted&&!a.admissible)||
                std::find(seen.begin(),seen.end(),a.trial_identity)!=seen.end())return false;
             seen.push_back(a.trial_identity);
