@@ -453,6 +453,25 @@ private slots:
         QVERIFY(decoded&&decoded->bindings.size()==6U);
         QCOMPARE(std::get<dsp::GainParameters>(decoded->bindings[0].parameters).gain_db(),3.0);
     }
+    void canonicalOptionalP2SeedStreamPreservesAvailability() {
+        namespace m09=a::m09_frozen;
+        const auto base=canonical_fixture(false);QVERIFY(base);
+        const auto gain=dsp::GainParameters::create(2.0);QVERIFY(gain);
+        m09::NativeFamilySeedBank bank;
+        bank.gain=m09::NativeLoudnessGainSeed{*gain.value(),2.0,-3.0,false,false};
+        m09::AbstractFamilyChoice ordinary;ordinary.loudness=m09::LoudnessMode::gain;
+        auto limited=ordinary;limited.loudness=m09::LoudnessMode::gain_with_terminal_limiter;
+        const std::array<canonical::SeedRequest,3> requests{{
+            {ordinary,canonical::GainDestination::input_gain},{ordinary,canonical::GainDestination::p2_drive},
+            {limited,canonical::GainDestination::input_gain}}};
+        canonical::SeedPermissions allow;allow.allow_payload_change.fill(true);allow.allow_activation.fill(true);
+        const auto stream=canonical::canonical_seed_stream(*base,bank,requests,allow,3U);
+        QVERIFY(stream&&stream->size()==3U);
+        QVERIFY((*stream)[0].disposition==canonical::SeedDisposition::ready);
+        QVERIFY((*stream)[0].candidate&&(*stream)[0].candidate->bindings.size()==6U);
+        QVERIFY((*stream)[1].disposition==canonical::SeedDisposition::not_available);
+        QVERIFY((*stream)[2].disposition==canonical::SeedDisposition::not_available);
+    }
     void canonicalIdirPolicyRejectsUnboundedWork() {
         canonical::IDIRPolicy policy;
         QVERIFY(canonical::valid_idir_policy(policy));
