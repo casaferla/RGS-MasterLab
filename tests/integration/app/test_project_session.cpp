@@ -362,6 +362,7 @@ private slots:
     void nativeMeasuredWinnerUsesRealQtM12AndM13();
     void m18CanonicalWavPreferenceSurvivesSaveAsAndProjectOpen();
     void autoMatchAmountsSurviveSaveAsAndProjectOpen();
+    void autoMatchMeasuredReportingPreservesAvailableDomains();
     void m18GoldReplacementAndClearDeniedBeforeSelectorMutation();
     void m18SingleUpstreamBundleRejectsBusyWorkerAndDuplicateBinding();
     void m18CompleteRealProductBinderRequiresVerifiedM17BeforeUserConsent();
@@ -468,6 +469,43 @@ m18CanonicalWavPreferenceSurvivesSaveAsAndProjectOpen()
              M18MasterWavPreferenceCodec::default_pcm24_seed());
     QVERIFY(project::MasterOutputRatePreference::only_known_fields(
         persisted.value()->document().output));
+}
+
+void ProjectSessionTest::autoMatchMeasuredReportingPreservesAvailableDomains()
+{
+    namespace a=app::l3_automatch;
+    namespace m=a::m08_frozen;
+    const m::AmountConfig amount{0.8,{0.9,0.0,0.95,0.9},1U};
+    m::NativeProximityPopulationResult measured;
+    measured.canonical_population_current=true;
+    for(const auto domain:{0U,2U,3U}){
+        measured.domains[domain].requested=true;
+        measured.domains[domain].effective_coverage=0.9;
+        measured.domains[domain].proximity={0.5,m::ProximityReason::comparable};
+    }
+    const auto results=a::measured_ui_reporting(amount,measured);
+    QCOMPARE(results.size(),qsizetype{5});
+    QCOMPARE(results[0].toMap().value(QStringLiteral("requestedDomainCount")).toUInt(),3U);
+    QVERIFY(results[0].toMap().value(QStringLiteral("available")).toBool());
+    QCOMPARE(results[0].toMap().value(QStringLiteral("achieved")).toDouble(),50.0);
+    QVERIFY(!results[2].toMap().value(QStringLiteral("available")).toBool());
+    QVERIFY(!results[2].toMap().contains(QStringLiteral("achieved")));
+    QCOMPARE(results[2].toMap().value(QStringLiteral("requested")).toDouble(),0.0);
+    QCOMPARE(results[1].toMap().value(QStringLiteral("achieved")).toDouble(),50.0);
+    measured.domains[2].proximity={};
+    const auto partial=a::measured_ui_reporting(amount,measured);
+    QCOMPARE(partial.size(),qsizetype{5});
+    QVERIFY(!partial[0].toMap().contains(QStringLiteral("achieved")));
+    QVERIFY(!partial[3].toMap().contains(QStringLiteral("achieved")));
+    QCOMPARE(partial[4].toMap().value(QStringLiteral("achieved")).toDouble(),50.0);
+    measured.domains[0].proximity={0.0,m::ProximityReason::comparable};
+    const auto realZero=a::measured_ui_reporting(amount,measured);
+    QVERIFY(realZero[1].toMap().value(QStringLiteral("available")).toBool());
+    QCOMPARE(realZero[1].toMap().value(QStringLiteral("achieved")).toDouble(),0.0);
+    measured.domains[0].effective_coverage=0.2;
+    QVERIFY(a::measured_ui_reporting(amount,measured).isEmpty());
+    measured.canonical_population_current=false;
+    QVERIFY(a::measured_ui_reporting(amount,measured).isEmpty());
 }
 
 void ProjectSessionTest::autoMatchAmountsSurviveSaveAsAndProjectOpen()
