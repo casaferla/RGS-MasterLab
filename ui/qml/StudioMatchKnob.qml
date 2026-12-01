@@ -22,6 +22,7 @@ Item {
     // actual 0..100% reference-proximity scale. Stored Amount stays
     // separately editable in the existing numeric field.
     property bool achievedAvailable: false
+    property string achievedScope: ""
     property real achievedValue: 0
     property real effectiveTargetValue: value
     readonly property bool showAchieved: achievedAvailable &&
@@ -220,7 +221,8 @@ Item {
         interacting: knobMouse.pressed
     }
     ToolTip.text: root.interactionHint + (root.showAchieved
-        ? "\nAchieved (independent M13): " + root.achievedValue.toFixed(2) + "%"
+        ? "\nAchieved (independent numerical measurement): " + root.achievedValue.toFixed(2) + "%"
+          + (root.achievedScope.length > 0 ? "\n" + root.achievedScope : "")
           + "\nEffective requested target: " + root.effectiveTargetValue.toFixed(2) + "%"
           + "\nStored Amount: " + root.value.toFixed(0) + "%"
           + "\nRed arc: shortfall on the reference-proximity scale."
