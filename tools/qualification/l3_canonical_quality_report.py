@@ -280,7 +280,9 @@ def summary(report):
         "fixed_proximity": proximity(report, "fixed"),
     }
     policies = entries(report, "policy")
-    out["bounded_input_gain_hypotheses"] = flag(one(policies, "gain hypothesis policy"), "bounded_input_gain_hypotheses") if policies else None
+    policy = one(policies, "search policy") if policies else {}
+    for key in ("bounded_input_gain_hypotheses", "standalone_role_coverage"):
+        out[key] = flag(policy, key) if key in policy else None
     matched = re.findall(r"Canonical music fixed already satisfies=([01])(?=\s|$)", report)
     if len(matched) != 1:
         raise ValueError("missing or repeated Fixed-satisfied marker")

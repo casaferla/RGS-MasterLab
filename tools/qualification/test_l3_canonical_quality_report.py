@@ -17,7 +17,7 @@ def population(role, raw=0, completeness=0):
 
 def report(ready=True):
     rows = [
-        "Canonical music policy bounded_input_gain_hypotheses=0",
+        "Canonical music policy bounded_input_gain_hypotheses=0 standalone_role_coverage=0",
         "Canonical music configuration global=0.8 tonal=0.9 dynamics=0.85 stereo=0.95 loudness=0.9 ceiling_db_tp=0",
         "Canonical music begin Fs=44100 slots=6 P2=absent total_cap=16 seed_cap=8 refinement_cap=7 fresh_cap=1",
         "Canonical music phase=4 originals_ms=2 fixed_ms=4 search_ms=12",
@@ -73,6 +73,8 @@ class QualityReportTests(unittest.TestCase):
 
     def test_gain_policy_is_explicit_in_reports(self):
         self.assertFalse(summary(report())["bounded_input_gain_hypotheses"])
+        self.assertFalse(summary(report())["standalone_role_coverage"])
+        self.assertTrue(summary(report().replace("standalone_role_coverage=0", "standalone_role_coverage=1"))["standalone_role_coverage"])
         self.assertTrue(summary(report().replace("bounded_input_gain_hypotheses=0",
                                                  "bounded_input_gain_hypotheses=1"))["bounded_input_gain_hypotheses"])
         with self.assertRaises(ValueError):

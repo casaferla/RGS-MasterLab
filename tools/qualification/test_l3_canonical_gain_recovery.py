@@ -33,6 +33,10 @@ class GainRecoveryTests(unittest.TestCase):
         self.assertEqual(value["status"], "measured-comparison")
         self.assertNotIn("achieved_delta_pp", value)
 
+    def test_other_policy_must_be_identical(self):
+        other = arm(True).replace("standalone_role_coverage=0", "standalone_role_coverage=1")
+        self.assertEqual(compare(arm(), other, MANIFEST)["status"], "incomparable-fixed-or-budget")
+
     def test_wrong_fixed_is_incomparable(self):
         other = arm(True).replace("role=fixed sha256="+"a"*64, "role=fixed sha256="+"b"*64)
         self.assertEqual(compare(arm(), other, MANIFEST)["status"], "incomparable-fixed-or-budget")

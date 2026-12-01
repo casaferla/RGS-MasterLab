@@ -23,7 +23,7 @@ def compare(baseline, recovery, provenance):
     if a["bounded_input_gain_hypotheses"] is not False or b["bounded_input_gain_hypotheses"] is not True:
         raise ValueError("missing or inverted gain recovery policy")
     keys = ("sample_rate_hz", "slots", "p2", "amounts", "independent_ceiling_db_tp",
-            "fixed_digest", "fixed_target", "fixed_proximity", "caps")
+            "fixed_digest", "fixed_target", "fixed_proximity", "caps", "standalone_role_coverage")
     differences = [key for key in keys if a.get(key) != b.get(key)]
     if differences:
         return dict(status="incomparable-fixed-or-budget", differences=differences,
