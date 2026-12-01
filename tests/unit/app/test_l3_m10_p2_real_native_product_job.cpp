@@ -38,6 +38,7 @@
 #include "internal/l3_canonical_seed_coordinate_requests.hpp"
 #include "internal/l3_canonical_joint_requests.hpp"
 #include "internal/l3_canonical_native_scheduled_search.hpp"
+#include "internal/l3_canonical_numeric_population_digest.hpp"
 #include "internal/l3_native_component_frequency.hpp"
 #include "internal/l3_canonical_native_seed_screen.hpp"
 #include "internal/l3_canonical_gain_fold.hpp"
@@ -343,6 +344,29 @@ private slots:
             QVERIFY(std::find(ids->begin(),ids->end(),band.spec().band_id)!=ids->end());
         const std::array<core::Uuid,1> nilId{core::Uuid{}};
         QVERIFY(!canonical::seed_protected_ids(*base,nilId));
+    }
+    void canonicalNumericalDigestDistinguishesComponentEvidence() {
+        a::m08_frozen::AuthenticatedPairSlot slot;
+        slot.binding_id="binding";slot.source_feature_id="feature";slot.exact_feature_dependency="owner-a";
+        slot.feature_authority_attested=true;
+        a::m08_frozen::AuthenticatedPairComponent cell;
+        cell.current_valid=true;cell.paired_native_support=0.5;
+        cell.prepared.z=1.0;cell.reference.z=2.0;cell.current_candidate_z=1.5;
+        cell.candidate_native.selector="selected";cell.candidate_native.value=1.5;
+        slot.configured.push_back(cell);
+        const std::vector<a::m08_frozen::AuthenticatedPairSlot> population{slot};
+        const auto digest=canonical::numerical_population_digest(population);
+        QCOMPARE(digest.size(),std::size_t{64});
+        auto other=population;other[0].exact_feature_dependency="owner-b";
+        QVERIFY(canonical::numerical_population_digest(other)==digest);
+        other[0].configured[0].paired_native_support=0.6;
+        QVERIFY(canonical::numerical_population_digest(other)!=digest);
+        other=population;other[0].configured[0].candidate_native.selector="different";
+        QVERIFY(canonical::numerical_population_digest(other)!=digest);
+        other=population;other[0].configured[0].reference.endpoint=a::m08_frozen::Endpoint::mono_side_muted;
+        QVERIFY(canonical::numerical_population_digest(other)!=digest);
+        other=population;other[0].configured[0].current_candidate_z=1.6;
+        QVERIFY(canonical::numerical_population_digest(other)!=digest);
     }
     void canonicalUnifiedSearchBudgetReservesFreshReplay() {
         canonical::SearchBudget budget;
