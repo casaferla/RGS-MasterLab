@@ -177,6 +177,42 @@ def seed_family_evidence(report):
     return result
 
 
+def seed_role_coverage(families):
+    """Descriptive counts; overlapping roles are not causal DSP effects."""
+    roles = ("tonal", "spectral", "comp", "transient", "side", "stereo",
+             "input_gain", "p2_drive", "terminal_limiter")
+    totals = {role: dict(proposed=0, unavailable=0, duplicate=0, budget_excluded=0,
+                         attempted=0, measured=0, admissible=0, standalone_measured=0,
+                         standalone_admissible=0) for role in roles}
+    for item in families:
+        f = item["family"]
+        if not (0 <= f["tonal"] <= 6 and 0 <= f["spectral"] <= 3 and
+                0 <= f["comp"] <= 2 and 0 <= f["transient"] <= 3 and
+                0 <= f["side"] <= 3 and 0 <= f["stereo"] <= 7 and
+                0 <= f["loudness"] <= 3 and 0 <= f["gain_destination"] <= 1):
+            raise ValueError("invalid abstract seed role")
+        used = [role for role in roles[:6] if f[role]]
+        if f["loudness"] in (1, 2):
+            used.append("p2_drive" if f["gain_destination"] else "input_gain")
+        if f["loudness"] in (2, 3):
+            used.append("terminal_limiter")
+        for role in used:
+            counts = totals[role]
+            counts["proposed"] += 1
+            if item["disposition"] != "ready":
+                key = {"not-available": "unavailable", "duplicate": "duplicate",
+                       "budget-excluded": "budget_excluded"}[item["disposition"]]
+                counts[key] += 1
+                continue
+            counts["attempted"] += 1
+            counts["measured"] += item["measured"]
+            counts["admissible"] += item["admissible"]
+            if len(used) == 1:
+                counts["standalone_measured"] += item["measured"]
+                counts["standalone_admissible"] += item["admissible"]
+    return totals
+
+
 def diagnostic_cost(report):
     row = one(entries(report, "cost"), "diagnostic cost")
     cost = {k: finite(row, k) for k in ("raw", "balanced", "R", "C", "total")}
@@ -272,6 +308,7 @@ def summary(report):
     out["caps"] = caps
     out["trials"] = trial_accounting(report, attempts)
     out["seed_families"] = seed_family_evidence(report)
+    out["seed_role_coverage"] = seed_role_coverage(out["seed_families"])
     performance = one(entries(report, "performance"), "performance")
     first = int(performance["first_seed_admissible_us"])
     fresh_us = count(performance, "fresh_us")

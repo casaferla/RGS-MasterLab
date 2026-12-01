@@ -112,6 +112,24 @@ class QualityReportTests(unittest.TestCase):
         self.assertEqual(result["trials"]["seed"]["protected_fail"], 1)
         self.assertEqual(result["trials"]["idir"]["accepted"], 1)
 
+    def test_role_coverage_distinguishes_excluded_and_joint_hypotheses(self):
+        text = report().replace("seed index=1 disposition=0 tonal=1 spectral=0 comp=0",
+                                "seed index=1 disposition=0 tonal=1 spectral=0 comp=1").replace(
+                                    "seed index=8 disposition=3 tonal=2 spectral=0 comp=0",
+                                    "seed index=8 disposition=3 tonal=0 spectral=0 comp=0").replace(
+                                    "seed index=8 disposition=3 tonal=0 spectral=0 comp=0 transient=0",
+                                    "seed index=8 disposition=3 tonal=0 spectral=0 comp=0 transient=1")
+        coverage = summary(text)["seed_role_coverage"]
+        self.assertEqual(coverage["tonal"]["attempted"], 8)
+        self.assertEqual(coverage["tonal"]["standalone_measured"], 7)
+        self.assertEqual(coverage["comp"]["measured"], 1)
+        self.assertEqual(coverage["comp"]["standalone_measured"], 0)
+        self.assertEqual(coverage["transient"]["budget_excluded"], 1)
+        self.assertEqual(coverage["transient"]["measured"], 0)
+        self.assertEqual(coverage["p2_drive"]["proposed"], 0)
+        with self.assertRaises(ValueError):
+            summary(text.replace("tonal=1", "tonal=7", 1))
+
     def test_seed_family_evidence_preserves_budget_exclusion_and_rejection(self):
         value = summary(report())["seed_families"]
         self.assertEqual(value[0]["family"]["tonal"], 1)
