@@ -8,6 +8,8 @@ struct AttemptObservation final {
     std::optional<double> raw_target,full_m16_peak;
     std::array<std::optional<double>,4> domain_target,domain_proximity;
     bool peak_pass{},protected_pass{},stereo_required{},stereo_pass{};
+    m10_frozen::P2ActualM16SafetyReason peak_reason{m10_frozen::P2ActualM16SafetyReason::unbound_or_invalid_source};
+    std::optional<double> independent_ceiling;
 };
 [[nodiscard]] inline AttemptObservation summarize_attempt(const NativeDraftQualification& evidence) {
     AttemptObservation out;
@@ -18,6 +20,8 @@ struct AttemptObservation final {
         if(evidence.proximity.domains[i].proximity.comparable())
             out.domain_proximity[i]=evidence.proximity.domains[i].proximity.raw;
     out.peak_pass=evidence.safety.peak.passes();
+    out.peak_reason=evidence.safety.peak.reason;
+    out.independent_ceiling=evidence.independent_ceiling;
     out.protected_pass=evidence.safety.protected_k.is_admissible();
     out.stereo_required=evidence.safety.stereo_required;
     out.stereo_pass=!out.stereo_required||(evidence.safety.stereo&&evidence.safety.stereo->passes_hard_gate());
