@@ -33,6 +33,7 @@ struct ManualMatchTransferHistory;
 struct TransferredManualEditHistory;
 }
 namespace l3_automatch::m10_frozen { struct P2NativeProductWorkerScope; }
+namespace l3_automatch::canonical { class CleanApplyTransaction; class CleanSessionCheckpoint; }
 namespace l3_automatch::m12_frozen {
 struct AcceptedPlanAndOwner;
 struct M12ProjectTransactionExpected;
@@ -188,6 +189,13 @@ public:
     // No REF graph, receipt or history is installed by capture.
     [[nodiscard]] core::Result<project::ProjectSnapshot>
     capture_private_m12_search_baseline(bool require_owned_replacement=false);
+
+    // Canonical Apply preproduction: real owner-thread readback under
+    // the existing exclusive Project lease; never publishes or edits DSP.
+    [[nodiscard]] core::Result<std::shared_ptr<const l3_automatch::canonical::CleanSessionCheckpoint>>
+    capture_private_canonical_clean_checkpoint(
+        const l3_automatch::canonical::CleanApplyTransaction& transaction,
+        const l3_automatch::m10_frozen::P2NativeProductWorkerScope& owners);
 
     // M12 PRIVATE Qt-Product transaction, never directly Q_INVOKABLE.
     // Requires the existing real exclusive M18 Project mutation batch,
