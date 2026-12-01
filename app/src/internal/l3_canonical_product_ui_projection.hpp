@@ -2,6 +2,7 @@
 #include "l3_canonical_clean_product_action.hpp"
 #include "l3_automatch_measured_ui_reporting.hpp"
 #include <QStringList>
+#include <cmath>
 
 namespace rgsml::app::l3_automatch::canonical {
 // Private view-model adapter. It grants no dispatch or publication authority.
@@ -55,6 +56,33 @@ public:
             rows.append(operation+QStringLiteral(": ")+name);
         }
         return rows.join(QLatin1Char('\n'));
+    }
+    [[nodiscard]] QString review_metrics_text()const {
+        const auto* review=action_.review();
+        if(!review||!review->result().search)return {};
+        const auto& diagnostic=review->result();
+        const auto& experiment=diagnostic.search->experiment;
+        if(!experiment.selected_evidence)return {};
+        const auto& evidence=*experiment.selected_evidence;
+        if(!evidence.full_m16_peak||!evidence.independent_ceiling)return {};
+        const auto peak=*evidence.full_m16_peak==0.0?QStringLiteral("-inf"):
+            QString::number(20.0*std::log10(*evidence.full_m16_peak),'f',2);
+        return QStringLiteral("Full-output TP: %1 dBTP / limit %2\nTrials: %3 | %4 s\nCanonical ordinary chain")
+            .arg(peak).arg(*evidence.independent_ceiling,0,'f',2)
+            .arg(static_cast<qulonglong>(experiment.total_attempts()))
+            .arg(static_cast<double>(diagnostic.originals_ms+diagnostic.fixed_ms+diagnostic.search_ms)/1000.0,0,'f',1);
+    }
+    [[nodiscard]] QString failure_diagnostics_text()const {
+        if(action_.phase()!=Phase::failed&&action_.phase()!=Phase::no_candidate&&
+            action_.phase()!=Phase::verification_incomplete)return {};
+        auto text=QString::fromStdString(action_.error());
+        const auto* diagnostic=action_.diagnostic_for_qualification();
+        if(diagnostic&&diagnostic->search) {
+            if(!text.isEmpty())text+=QLatin1Char('\n');
+            text+=QStringLiteral("Canonical candidate attempts: %1")
+                .arg(static_cast<qulonglong>(diagnostic->search->experiment.total_attempts()));
+        }
+        return text;
     }
     [[nodiscard]] QVariantList achieved_match()const {
         const auto* amount=action_.measured_amount();
