@@ -9,7 +9,16 @@ namespace rgsml::app::l3_automatch::canonical {
 // The owner action remains the sole source of review and current evidence.
 // Keep clipboard reports and failure summaries on one measured ledger.
 [[nodiscard]] inline QString search_ledger_text(const QtDiagnosticResult& diagnostic) {
-    QString text=QStringLiteral("Measured phases: originals %1 s / fixed %2 s / search %3 s")
+    QString phase;
+    switch(diagnostic.phase){
+    case QtDiagnosticPhase::invalid_capture:phase=QStringLiteral("invalid owner capture");break;
+    case QtDiagnosticPhase::originals_unavailable:phase=QStringLiteral("original pair evidence unavailable");break;
+    case QtDiagnosticPhase::fixed_unavailable:phase=QStringLiteral("Fixed evidence unavailable");break;
+    case QtDiagnosticPhase::search_unavailable:phase=QStringLiteral("search or Apply staging evidence unavailable");break;
+    case QtDiagnosticPhase::completed:phase=QStringLiteral("completed");break;
+    case QtDiagnosticPhase::cancelled:phase=QStringLiteral("cancelled");break;
+    }
+    QString text=QStringLiteral("Diagnostic: %1\nMeasured phases: originals %2 s / fixed %3 s / search %4 s").arg(phase)
         .arg(static_cast<double>(diagnostic.originals_ms)/1000.0,0,'f',1)
         .arg(static_cast<double>(diagnostic.fixed_ms)/1000.0,0,'f',1)
         .arg(static_cast<double>(diagnostic.search_ms)/1000.0,0,'f',1);
