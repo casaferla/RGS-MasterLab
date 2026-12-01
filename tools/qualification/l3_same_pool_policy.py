@@ -1,0 +1,55 @@
+"""Diagnostic comparison of selection policies on a single native seed ledger.
+
+No graph synthesis, score rescaling, new native ranking or Apply authority.
+Only corrective domains enter the objective; requested already-near domains
+must still remain comparable and are checked against the no-regression floor.
+"""
+import math
+from compare_l3_canonical_music import DOMAIN_NAMES
+
+
+def compare_same_pool(quality, useful_floor_pp=0.1, near_regression_pp=0.0):
+    if not math.isfinite(useful_floor_pp) or useful_floor_pp < 0:
+        raise ValueError("invalid useful floor")
+    if not math.isfinite(near_regression_pp) or near_regression_pp < 0:
+        raise ValueError("invalid near regression allowance")
+    fixed = quality["fixed_proximity"]["domains"]
+    losses = quality["fixed_target"]["domains"]
+    requested = [name for name in DOMAIN_NAMES if fixed[name]["requested"]]
+    if not requested or any(not fixed[name]["available"] for name in requested):
+        return dict(status="incomparable-fixed", authorizes_product_apply=False)
+    corrective = [name for name in requested if losses[name]["loss"] is not None
+                  and losses[name]["loss"] > 0]
+    near = [name for name in requested if name not in corrective]
+    if not corrective:
+        return dict(status="no-observed-corrective-domain", authorizes_product_apply=False)
+    baseline = {name: fixed[name]["raw_pct"] for name in requested}
+    pool, eligible, seen = [], [], set()
+    for item in quality["seed_domain_frontier"]["frontier"]:
+        index = item["index"]
+        if index in seen or set(item["raw_pct"]) != set(requested):
+            raise ValueError("invalid comparable frontier")
+        seen.add(index)
+        delta = {name: item["raw_pct"][name]-baseline[name] for name in requested}
+        if not all(math.isfinite(v) for v in delta.values()):
+            raise ValueError("invalid domain improvement")
+        row = dict(index=index, raw_pct=item["raw_pct"], delta_pp=delta,
+                   mean_delta_pp=sum(delta[n] for n in corrective)/len(corrective),
+                   weakest_delta_pp=min(delta[n] for n in corrective),
+                   balanced_target=item["balanced_target"])
+        pool.append(row)
+        if all(delta[n] >= useful_floor_pp for n in corrective) and all(
+                delta[n] >= -near_regression_pp for n in near):
+            eligible.append(row)
+    # Both policies see exactly the same eligible measured archive.
+    # Tie-break lower measured target cost, then stable stream order.
+    mean = max(eligible, key=lambda x: (x["mean_delta_pp"], x["weakest_delta_pp"],
+                                        -x["balanced_target"], -x["index"]), default=None)
+    weakest = max(eligible, key=lambda x: (x["weakest_delta_pp"], x["mean_delta_pp"],
+                                           -x["balanced_target"], -x["index"]), default=None)
+    return dict(status="measured-comparison" if eligible else "no-useful-joint-candidate",
+                requested=requested, corrective=corrective, near=near,
+                useful_floor_pp=useful_floor_pp, near_regression_pp=near_regression_pp,
+                compared_frontier_count=len(pool), eligible_count=len(eligible),
+                mean_choice=mean, weakest_choice=weakest,
+                authorizes_product_apply=False)
