@@ -1,0 +1,84 @@
+"""Synthetic report-contract tests, not evidence of musical quality."""
+import unittest
+from l3_canonical_quality_report import summary
+
+
+def population(role, raw=0, completeness=0):
+    rows = [f"Canonical music target role={role} measured=1 raw=4"]
+    for i in range(4):
+        rows.extend([
+            f"Canonical music loss role={role} domain={i} raw=4 coverage=1",
+            f"Canonical music proximity role={role} domain={i} requested=1 available=1 raw_pct={raw} coverage=1 reason=0",
+        ])
+    rows.append(f"Canonical music total role={role} completeness={completeness} raw_pct={raw} structural_coverage=1")
+    return rows
+
+
+def report(ready=True):
+    rows = [
+        "Canonical music begin Fs=44100 slots=6 P2=absent total_cap=16 seed_cap=8 refinement_cap=7 fresh_cap=1",
+        "Canonical music phase=4 originals_ms=2 fixed_ms=4 search_ms=12",
+        "Canonical music fingerprint role=fixed sha256=" + "a"*64,
+        *population("fixed"),
+        "Canonical music fixed already satisfies=0",
+        f"Canonical music result ready={int(ready)} seed_trials=8 idir_trials=6 qualification_attempts=14 fresh_attempts={int(ready)} total_attempts={14+int(ready)} no_improvement=0 refinement_unavailable=0 cancelled=0",
+    ]
+    if ready:
+        rows.extend([
+            *population("fresh", 20),
+            "Canonical music fresh conformance context=1 independent_ticket=1 safety=1 bindings=1 proximity=1",
+        ])
+    rows.append("Canonical music completed: diagnostic only, live project unchanged")
+    return "\n".join(rows)
+
+
+class QualityReportTests(unittest.TestCase):
+    def test_ready_reports_raw_complete_total(self):
+        result = summary(report())
+        self.assertEqual(result["status"], "diagnostic-ready")
+        self.assertEqual(result["fresh_proximity"]["complete_total_pct"], 20)
+        self.assertFalse(result["authorizes_product_apply"])
+        self.assertEqual(result["attempts"]["total_attempts"], 15)
+
+    def test_negative_is_not_verified(self):
+        result = summary(report(False))
+        self.assertEqual(result["status"], "no-conforming-candidate")
+        self.assertNotIn("fresh_proximity", result)
+
+    def test_independent_gate_is_required(self):
+        with self.assertRaises(ValueError):
+            summary(report().replace("independent_ticket=1", "independent_ticket=0"))
+
+    def test_malformed_budget_is_rejected(self):
+        with self.assertRaises(ValueError):
+            summary(report().replace("total_attempts=15", "total_attempts=16"))
+
+    def test_incomplete_execution_is_rejected(self):
+        with self.assertRaises(ValueError):
+            summary(report().replace("phase=4", "phase=3"))
+
+    def test_raw_negative_proximity_not_clipped(self):
+        result = summary(report().replace("raw_pct=20", "raw_pct=-10"))
+        self.assertEqual(result["fresh_proximity"]["complete_total_pct"], -10)
+
+    def test_inconsistent_total_is_rejected(self):
+        with self.assertRaises(ValueError):
+            summary(report().replace("role=fresh completeness=0 raw_pct=20", "role=fresh completeness=0 raw_pct=25"))
+
+    def test_missing_publication_guard_is_rejected(self):
+        with self.assertRaises(ValueError):
+            summary(report().replace("live project unchanged", "published"))
+
+    def test_unavailable_domain_is_not_zero(self):
+        text = report().replace(
+            "role=fresh domain=0 requested=1 available=1 raw_pct=20 coverage=1 reason=0",
+            "role=fresh domain=0 requested=1 available=0 raw_pct=nan coverage=0.4 reason=4").replace(
+            "role=fresh completeness=0 raw_pct=20 structural_coverage=1",
+            "role=fresh completeness=1 raw_pct=20 structural_coverage=0.75")
+        result = summary(text)
+        self.assertIsNone(result["fresh_proximity"]["complete_total_pct"])
+        self.assertIsNone(result["fresh_proximity"]["domains"]["Tonal"]["raw_pct"])
+
+
+if __name__ == "__main__":
+    unittest.main()
