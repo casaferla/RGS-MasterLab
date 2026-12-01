@@ -985,6 +985,18 @@ jobs:
             if ($code -ne 0) { $failed+=$mode }
           }
           if ($failed.Count -ne 0) { throw "CANONICAL_IDIR_COMPARISON_NOT_QUALIFIED=$($failed -join ',')" }
+      - name: Compare reserved versus unreserved coupled IDIR on identical seed screen
+        if: steps.replay_profile.outputs.canonical_idir_reserved == 'true'
+        shell: pwsh
+        run: |
+          $base=Join-Path $env:RUNNER_TEMP 'replay-canonical-idir-coupled.txt'
+          $experiment=Join-Path $env:RUNNER_TEMP 'replay-canonical-idir-coupled-reserved.txt'
+          $manifest=Join-Path $env:RUNNER_TEMP 'replay-provenance.json'
+          $comparison=Join-Path $env:RUNNER_TEMP 'replay-canonical-idir-coupled-reserved-comparison.json'
+          python ./tools/qualification/compare_l3_canonical_idir.py --baseline "$base" --experiment "$experiment" --mode coupled-reserved --provenance "$manifest" --output "$comparison"
+          $code=$LASTEXITCODE
+          if (Test-Path -LiteralPath $comparison) { Get-Content -LiteralPath $comparison >> $env:GITHUB_STEP_SUMMARY }
+          if ($code -ne 0) { throw 'CANONICAL_IDIR_RESERVED_COMPARISON_NOT_QUALIFIED' }
       - name: Reconcile every combined quality comparison before qualification
         if: always() && steps.replay_profile.outputs.profile == 'canonical-live-quality'
         shell: pwsh
