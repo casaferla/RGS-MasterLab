@@ -50,6 +50,27 @@ class IDIRTests(unittest.TestCase):
                                               "phase=seed index=2 domain=0 loss=1 raw_pct=3")
         self.assertEqual(compare(variant(), other, MANIFEST, "fine")["status"], "incomparable-seed-screen")
 
+    def test_reserved_coupled_direct_comparison(self):
+        manifest = dict(MANIFEST, profile="canonical-idir-reserved")
+        control = variant("coupled").replace("finer_second_pass=1", "finer_second_pass=1 reserve_second_pass=0")
+        reserved = variant("coupled", True).replace("finer_second_pass=1", "finer_second_pass=1 reserve_second_pass=1")
+        value = compare(control, reserved, manifest, "coupled-reserved")
+        self.assertEqual(value["status"], "measured-comparison")
+        self.assertEqual(value["baseline_idir"]["gain_coupled_measured"], 0)
+        self.assertEqual(value["experiment_idir"]["gain_coupled_measured"], 1)
+        self.assertFalse(value["authorizes_product_apply"])
+        with self.assertRaises(ValueError):
+            compare(control, reserved, MANIFEST, "coupled-reserved")
+        with self.assertRaises(ValueError):
+            compare(control, reserved.replace("reserve_second_pass=1", "reserve_second_pass=0"),
+                    manifest, "coupled-reserved")
+        other = reserved.replace("phase=seed index=2 domain=0 loss=1 raw_pct=2",
+                                 "phase=seed index=2 domain=0 loss=1 raw_pct=3")
+        self.assertEqual(compare(control, other, manifest, "coupled-reserved")["status"],
+                         "incomparable-seed-screen")
+        self.assertEqual(compare(control, control.replace("reserve_second_pass=0", "reserve_second_pass=1"),
+                                 manifest, "coupled-reserved")["status"], "inconclusive-no-coupled-trial")
+
     def test_invalid_mode_is_refused(self):
         with self.assertRaises(ValueError):
             compare(variant(), variant("coupled"), MANIFEST, "fine")
