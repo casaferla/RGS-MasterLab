@@ -1093,7 +1093,15 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                 const auto actualComparison=can::compare_pcm(predicted.value()->view(),actual->view());
                 QVERIFY(actualComparison&&actualComparison->bit_identical());
                 QVERIFY(rgsml::app::internal::native_pcm_sha256(actual->view()).toStdString()==measuredDigest);
-                const auto afterApply=session.project.capture_private_m12_search_baseline();
+                // Inspect the SAME action-owned publication witness. A new search
+                // baseline acquires a mutation lease and legitimately retires
+                // the physical epoch, so it is not a read-only evidence probe.
+                const auto* actionReadback=action.actual_readback_for_qualification();
+                QVERIFY(actionReadback);
+                const std::optional<can::ActualProductReadback> readback{*actionReadback};
+                const auto beforeReadbackEpoch=fanout.current_owner_snapshot();
+                QVERIFY(beforeReadbackEpoch);
+                const auto afterApply=session.project.capture_private_canonical_current_project(*readback);
                 QVERIFY(afterApply&&transaction->project().after_matches(*afterApply.value()));
                 QVERIFY(!session.previewController->has_private_m12_product_preview_ticket());
                 qInfo("Canonical live-owner publication: actual PCM bit-identical, NOT_VERIFIED, samples=%llu",
@@ -1101,8 +1109,9 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                 const auto actualEpoch=fanout.current_owner_snapshot();
                 const auto actualId=session.selector.processed_realization_id();
                 QVERIFY(actualEpoch&&actualId);
-                const auto readback=can::ActualProductReadback::capture(*transaction,*afterApply.value(),
-                    *session.masteringChainState,owners,actual,*actualId,actualEpoch->epoch);
+                QCOMPARE(actualEpoch->epoch,beforeReadbackEpoch->epoch);
+                QCOMPARE(actualEpoch->epoch,readback->publication_epoch());
+                QVERIFY(action.numerical_evidence());
                 QVERIFY(readback&&!readback->authorizes_verified());
                 QVERIFY(session.project.private_canonical_actual_readback_current(*readback));
                 QVERIFY(readback->matches(*afterApply.value(),*session.masteringChainState,actual,*actualId,actualEpoch->epoch));
@@ -1146,6 +1155,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                     const auto changed=session.project.change_private_canonical_history_for_qualification(redo,epoch->epoch);
                     QVERIFY2(changed,changed?"":changed.error()->message().c_str());
                     QVERIFY(!session.project.private_canonical_actual_readback_current(*readback));
+                    QVERIFY(!session.project.capture_private_canonical_current_project(*readback));
                     action.poll();
                     QVERIFY(action.phase()==Phase::stale&&!action.numerical_evidence()&&
                         !action.measured_amount()&&!action.measured_reporting());
