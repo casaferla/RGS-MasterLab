@@ -1837,6 +1837,36 @@ private slots:
             [&](const canonical::CandidateDraft& d){cancel.store(true);return safe(d);},&cancel);
         QVERIFY(cancelled&&cancelled->cancelled&&!cancelled->winner&&!cancelled->evidence);
     }
+    void canonicalPeakRepairIntegratedSearchUsesSharedCap() {
+        const auto base=canonical_fixture(false);QVERIFY(base);
+        const auto parent=canonical_gain_fixture_draft(*base,5.0);QVERIFY(parent);
+        const std::vector<canonical::SeedStreamEntry> stream{{{},canonical::SeedDisposition::ready,*parent}};
+        canonical::SeedPermissions allow;allow.allow_payload_change.fill(true);allow.allow_activation.fill(true);
+        canonical::SearchBudget budget;budget.total_attempts=5U;budget.seed_attempts=1U;
+        budget.peak_repair_attempts=1U;budget.refinement.coordinate_pair_blocks=true;
+        const auto eval=[&](const canonical::CandidateDraft& d){
+            const auto x=std::get<dsp::GainParameters>(d.bindings[0].parameters).gain_db()-1.9;
+            auto e=canonical_scheduler_fixture_evidence(d,x*x+1.0);
+            if(d.candidate_identity==parent->candidate_identity){
+                e.safety.peak.reason=a::m10_frozen::P2ActualM16SafetyReason::exceeded;
+                e.full_m16_peak=std::pow(10.0,3.0/20.0);e.independent_ceiling=0.0;
+            }
+            return std::optional{e};
+        };
+        const auto coordinates=[&](const canonical::CandidateDraft& d){
+            return canonical_gain_fixture_inventory(*base,d);
+        };
+        const auto result=canonical::run_search_experiment(*base,stream,canonical_loudness_cost(20.0),budget,allow,
+            eval,coordinates,nullptr,nullptr,{false,false,false,true},0.0);
+        QVERIFY(result&&result->peak_repairs&&result->peak_repairs->winner&&result->refinement);
+        QVERIFY(!result->screen.winner&&result->refinement_seed&&result->refinement_evidence);
+        QVERIFY(result->refinement_seed->candidate_identity==result->peak_repairs->attempts[0].proposal.draft.candidate_identity);
+        QCOMPARE(result->qualification_attempts,1U+result->peak_repairs->attempts.size()+result->refinement->ledger.attempts.size());
+        QVERIFY(result->qualification_attempts<=budget.total_attempts-budget.reserved_fresh_attempts);
+        QVERIFY(!result->no_improvement);
+        QVERIFY(!canonical::run_search_experiment(*base,stream,canonical_loudness_cost(20.0),budget,allow,
+            eval,coordinates,nullptr,nullptr,{false,false,false,true}));
+    }
     void canonicalPeakRepairPlanDeduplicatesAndNeverReusesRejectedParent() {
         const auto base=canonical_fixture(false);QVERIFY(base);
         const auto parent=canonical_gain_fixture_draft(*base,5.0);QVERIFY(parent);
