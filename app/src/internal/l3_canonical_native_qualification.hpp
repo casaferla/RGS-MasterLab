@@ -68,7 +68,9 @@ struct NativeDraftQualification final {
         for(std::size_t i=0;i<nodes.size();++i)
             if(nodes[i].user_bypass()!=before[i].user_bypass()||
                job.candidate().bindings[i].parameters!=owners.frozen_manual_bindings[i].parameters)
-                activity_mask|=candidate_activity_bit(nodes[i].module_type_id());
+                activity_mask|=candidate_activity_for_edit(nodes[i].module_type_id(),
+                    owners.frozen_manual_bindings[i].parameters,before[i].active(),
+                    job.candidate().bindings[i].parameters,nodes[i].active());
     }
     const CandidateActivity::Scope activity{spec.candidate_activity,activity_mask};
     auto observed=measure_real_product_candidate_once(job,std::move(spec),cancellation);
