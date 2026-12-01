@@ -243,6 +243,11 @@ jobs:
             if (!(Select-String -Path $p2SlotReport -Pattern ('PASS\s+:.*::'+$testName) -Quiet)) { throw "L3_P2_PROJECT_ROW_MISSING=$testName" }
           }
           Copy-Item -LiteralPath $p2SlotReport -Destination $bench.FullName
+          $amountReport=Join-Path $env:RUNNER_TEMP 'l3-automatch-project-amounts-roundtrip.txt'
+          & (Join-Path $bench.FullName 'rgsml_project_session_tests.exe') autoMatchAmountsSurviveSaveAsAndProjectOpen -o "$amountReport,txt"
+          if ($LASTEXITCODE -ne 0) { Get-Content $amountReport -Tail 100; throw 'L3_AUTOMATCH_PROJECT_AMOUNTS_ROUNDTRIP_FAILURE' }
+          if (!(Select-String -Path $amountReport -Pattern 'PASS\s+:.*::autoMatchAmountsSurviveSaveAsAndProjectOpen' -Quiet)) { throw 'L3_AUTOMATCH_PROJECT_AMOUNTS_ROW_MISSING' }
+          Copy-Item -LiteralPath $amountReport -Destination $bench.FullName
       - name: Qualify six native sample rates and blocked transport fallback
         shell: pwsh
         run: |
