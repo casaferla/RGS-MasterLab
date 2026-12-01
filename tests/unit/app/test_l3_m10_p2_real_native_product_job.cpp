@@ -2012,8 +2012,8 @@ private slots:
         cleanDoc.sourceResourceId=uuid("be000000-0000-4000-8000-000000000710");
         const auto refResource=uuid("be000000-0000-4000-8000-000000000711");
         const auto refId=uuid("be000000-0000-4000-8000-000000000712");
-        cleanDoc.resources.push_back({cleanDoc.sourceResourceId,"AUDIO",{{"fixture","source.wav","source"}},std::nullopt});
-        cleanDoc.resources.push_back({refResource,"AUDIO",{{"fixture","reference.wav","reference"}},std::nullopt});
+        cleanDoc.resources.push_back({cleanDoc.sourceResourceId,"AUDIO",{{stamp.source_provider_id,stamp.source_locator,"source"}},std::nullopt});
+        cleanDoc.resources.push_back({refResource,"AUDIO",{{stamp.reference_provider_id,stamp.reference_locator,"reference"}},std::nullopt});
         cleanDoc.references.activeReferenceId=refId;
         cleanDoc.references.items.push_back({refId,"GOLD",refResource});
         cleanDoc.pipeline.masteringChainId=typed->chain_id();
@@ -2030,6 +2030,17 @@ private slots:
         QVERIFY(cleanDraft->proposed().optional_entries().size()==1U);
         QVERIFY(cleanDraft->proposed().optional_entries()[0].bytes==extras[0].bytes);
         QVERIFY(cleanDraft->proposed().document().referenceMatch==cleanDoc.referenceMatch);
+        QVERIFY(canonical::project_owner_locators_match(cleanDoc,stamp));
+        auto wrongSource=cleanDoc;
+        wrongSource.resources.front().locatorHints.front().locator="other-source";
+        const auto wrongSourceProject=project::ProjectSnapshot::create(wrongSource,extras);
+        QVERIFY(wrongSourceProject&&!canonical::CleanApplyTransaction::prepare(*staged,*wrongSourceProject.value(),
+            *typed,*linked.value(),{},linkedId,owners,*fixed,generation,amount,requested,0.0,allow));
+        auto wrongReference=cleanDoc;
+        wrongReference.resources.back().locatorHints.front().locator="other-reference";
+        const auto wrongReferenceProject=project::ProjectSnapshot::create(wrongReference,extras);
+        QVERIFY(wrongReferenceProject&&!canonical::CleanApplyTransaction::prepare(*staged,*wrongReferenceProject.value(),
+            *typed,*linked.value(),{},linkedId,owners,*fixed,generation,amount,requested,0.0,allow));
         const auto transaction=canonical::CleanApplyTransaction::prepare(*staged,*cleanBefore.value(),
             *typed,*linked.value(),{},linkedId,owners,*fixed,generation,amount,requested,0.0,allow);
         QVERIFY(transaction&&!transaction->authorizes_apply());
