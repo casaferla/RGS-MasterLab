@@ -1,6 +1,7 @@
 """Synthetic report-contract tests, not actual audio qualification."""
 import unittest
-from l3_work_dynamics_report import summarize
+from l3_work_dynamics_report import summarize, compare_control
+from test_l3_canonical_quality_report import report as control_report
 from l3_music_replay_provenance import EXPECTED
 
 MANIFEST = dict(schema="rgsml.music-replay-provenance/1", wav_sha256=EXPECTED,
@@ -41,6 +42,17 @@ class WorkDynamicsReportTests(unittest.TestCase):
         ):
             with self.subTest(changed=changed), self.assertRaises(ValueError):
                 summarize(changed, MANIFEST)
+
+    def test_same_context_full_amount_control(self):
+        control = control_report().replace("global=0.8 tonal=0.9 dynamics=0.85 stereo=0.95 loudness=0.9",
+                                           "global=1 tonal=1 dynamics=1 stereo=1 loudness=1")
+        witness_text = report().replace("fixed sha256="+"f"*64, "fixed sha256="+"a"*64)
+        value = compare_control(summarize(witness_text, MANIFEST), control, MANIFEST)
+        self.assertEqual(value["trials"][2]["delta_vs_control_pp"]["Dynamics"], -19)
+        with self.assertRaises(ValueError):
+            compare_control(summarize(witness_text, MANIFEST), control_report(), MANIFEST)
+        with self.assertRaises(ValueError):
+            compare_control(summarize(report(), MANIFEST), control, MANIFEST)
 
     def test_reject_wrong_input_identity(self):
         with self.assertRaises(ValueError):
