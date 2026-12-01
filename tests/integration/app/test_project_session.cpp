@@ -1142,6 +1142,10 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         const auto complementMode=qEnvironmentVariable("RGSML_L3_CANONICAL_COMPLEMENTS",QStringLiteral("0"));
         QVERIFY(complementMode==QStringLiteral("0")||complementMode==QStringLiteral("2"));
         research.budget.complement_attempts=complementMode==QStringLiteral("2")?2U:0U;
+        const auto repairMode=qEnvironmentVariable("RGSML_L3_CANONICAL_PEAK_REPAIRS",QStringLiteral("0"));
+        QVERIFY(repairMode==QStringLiteral("0")||repairMode==QStringLiteral("2"));
+        research.budget.peak_repair_attempts=repairMode==QStringLiteral("2")?2U:0U;
+        QVERIFY(!qualifyOwner||!research.budget.peak_repair_attempts);
         const auto idirMode=qEnvironmentVariable("RGSML_L3_CANONICAL_IDIR_MODE",QStringLiteral("standard"));
         QVERIFY(idirMode==QStringLiteral("standard")||idirMode==QStringLiteral("fine")||
             idirMode==QStringLiteral("coupled")||idirMode==QStringLiteral("coupled-reserved"));
@@ -1211,9 +1215,10 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         qInfo("Canonical music configuration global=%.17g tonal=%.17g dynamics=%.17g stereo=%.17g loudness=%.17g ceiling_db_tp=%.17g",
             policy.amount.global,policy.amount.domains[0],policy.amount.domains[1],policy.amount.domains[2],
             policy.amount.domains[3],policy.independent_ceiling_db_tp);
-        qInfo("Canonical music begin Fs=%u slots=6 P2=absent total_cap=%u seed_cap=%u refinement_cap=%u fresh_cap=%u complement_cap=%u",
+        qInfo("Canonical music begin Fs=%u slots=6 P2=absent total_cap=%u seed_cap=%u refinement_cap=%u fresh_cap=%u complement_cap=%u repair_cap=%u",
             static_cast<unsigned>(nativeRateHz),research.budget.total_attempts,research.budget.seed_attempts,
-            research.budget.refinement.max_attempts,research.budget.reserved_fresh_attempts,research.budget.complement_attempts);
+            research.budget.refinement.max_attempts,research.budget.reserved_fresh_attempts,research.budget.complement_attempts,
+            research.budget.peak_repair_attempts);
         // This is an isolated nonplaying qualification fixture, not a
         // live transport admission. Actual Windows resource headroom is
         // sampled on the owner for every prospective two-lane batch.
