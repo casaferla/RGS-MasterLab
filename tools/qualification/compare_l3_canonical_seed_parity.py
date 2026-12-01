@@ -36,8 +36,7 @@ def normalized_rows(report, kind):
 
 def compare(serial, parallel):
     a, b = summary(serial), summary(parallel)
-    left_mode = one(entries(serial, "concurrency"), "serial concurrency") if not entries(serial, "concurrency outcome") else [
-        row for row in entries(serial, "concurrency") if "requested_seed_lanes" in row][0]
+    left_mode = one([row for row in entries(serial, "concurrency") if "requested_seed_lanes" in row], "serial concurrency")
     right_mode = one([row for row in entries(parallel, "concurrency") if "requested_seed_lanes" in row], "parallel concurrency")
     if (count(left_mode, "requested_seed_lanes") != 1 or count(right_mode, "requested_seed_lanes") != 2 or
             count(left_mode, "dependent_idir_lanes") != 1 or count(right_mode, "dependent_idir_lanes") != 1):
@@ -55,7 +54,7 @@ def compare(serial, parallel):
     fallbacks = count(right, "serial_fallbacks")
     if flag(left, "parallel_requested") or count(left, "companion_completed") or count(left, "serial_fallbacks"):
         raise ValueError("serial arm reports concurrent execution")
-    if not flag(right, "parallel_requested") or companions > b["attempts"]["seed_trials"] // 2:
+    if not flag(right, "parallel_requested") or companions + fallbacks != b["attempts"]["seed_trials"] // 2:
         raise ValueError("parallel arm has impossible companion accounting")
     if not companions:
         return {"status": "inconclusive-no-companion", "serial_fallbacks": fallbacks}
