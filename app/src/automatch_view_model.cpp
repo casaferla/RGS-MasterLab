@@ -559,8 +559,13 @@ bool AutoMatchViewModel::start_impl(double total,double tonal,double dynamics,do
         error_=QStringLiteral("Invalid AutoMatch settings.");emit changed();return false;
     }
     const std::array<bool,4> requested{tonal>0.0,dynamics>0.0,stereo>0.0,loudness>0.0};
-    if(canonical&&(total==0.0||std::none_of(requested.begin(),requested.end(),[](bool v){return v;}))){
-        error_=QStringLiteral("No positive AutoMatch amount; ordinary chain unchanged.");emit changed();return false;
+    const a::m08_frozen::AmountConfig amount{total,values,amount_revision_+1U};
+    bool effectivePositive=false;
+    for(std::size_t d=0;d<requested.size();++d)
+        effectivePositive=effectivePositive||(requested[d]&&
+            a::m08_frozen::effective_amount(amount,d).rounded>0.0);
+    if(canonical&&!effectivePositive){
+        error_=QStringLiteral("No positive effective AutoMatch amount; ordinary chain unchanged.");emit changed();return false;
     }
     if(canonical&&!product_.upstream.project.private_canonical_clean_route_available()){
         error_=QStringLiteral("Canonical AutoMatch requires a clean six-slot ordinary project, stopped transport and no legacy linked owner.");
@@ -568,7 +573,7 @@ bool AutoMatchViewModel::start_impl(double total,double tonal,double dynamics,do
     }
     const auto block=core::FrameCount::create(4096);
     if(!block)return false;
-    const a::m08_frozen::AmountConfig amount{total,values,++amount_revision_};
+    ++amount_revision_;
     auto operation=a::begin_native_qt_product_session_on_owner(product_.upstream.project,
         product_,fanout_,selector_,gold_,amount,requested,ceiling,*block.value(),
         new_uuid(),new_uuid(),new_uuid(),!canonical);
