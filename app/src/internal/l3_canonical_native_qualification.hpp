@@ -1,5 +1,5 @@
 #pragma once
-#include "l3_canonical_trial_identity.hpp"
+#include "l3_canonical_qualification_context.hpp"
 #include "l3_native_candidate_safety_audit.hpp"
 #include "l3_m10_original_definition_authority.hpp"
 #include "l3_m10_authoritative_candidate_cost.hpp"
@@ -17,6 +17,8 @@ struct NativeDraftQualification final {
     std::vector<NativeComponentResidual> components{};
     std::vector<m08_frozen::AuthenticatedPairSlot> native_population{};
     std::optional<double> full_m16_peak{},independent_ceiling{};
+    std::optional<QualificationContext> context{};
+    QualificationPass pass{QualificationPass::candidate};
     [[nodiscard]] bool admissible_diagnostic()const noexcept {
         return target.valid_measured()&&proximity.canonical_population_current&&safety.passes();
     }
@@ -36,6 +38,8 @@ struct NativeDraftQualification final {
 {
     if(!job.still_current(owners)||!original_pair_matches_product_owner(originals,owners.current_owner)||
        (cancellation&&cancellation->load(std::memory_order_acquire)))return {};
+    const auto context=qualification_context(owners,fixed,generation,amount,requested,independent_ceiling);
+    if(!context)return {};
     const auto empty=dsp::ProcessingChain::restore(*owners.frozen_registry,
         {dsp::ProcessingStage::MASTER,dsp::ChainSegment::REF_LINKED},1U,{});
     if(!empty)return {};
@@ -83,6 +87,6 @@ struct NativeDraftQualification final {
     if(!components||(cancellation&&cancellation->load(std::memory_order_acquire)))return {};
     return NativeDraftQualification{job.candidate().candidate_identity,*ticket,
         std::move(target),std::move(proximity),std::move(safety),*residuals,*components,*population,
-        measured.m16_actual_p2_output.global_linear_peak(),independent_ceiling};
+        measured.m16_actual_p2_output.global_linear_peak(),independent_ceiling,*context,pass};
 }
 } // namespace rgsml::app::l3_automatch::canonical
