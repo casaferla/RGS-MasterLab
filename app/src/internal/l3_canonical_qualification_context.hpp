@@ -5,13 +5,17 @@
 namespace rgsml::app::l3_automatch::canonical {
 struct QualificationContext final {
     OfflineProductOwnerStamp owner;
+    std::shared_ptr<const render::RenderResult> prepared;
+    std::shared_ptr<const dsp::ModuleRegistry> registry;
+    core::FrameCount maximum_block_frames;
     std::string generation,fixed_ticket;
     m10_frozen::ExactCacheBytes fixed_graph,definition_authority;
     m08_frozen::AmountConfig amount;
     std::array<bool,4> requested{};
     double ceiling{};
     [[nodiscard]] bool matches(const QualificationContext& other)const noexcept {
-        return owner==other.owner&&generation==other.generation&&fixed_ticket==other.fixed_ticket&&
+        return owner==other.owner&&prepared==other.prepared&&registry==other.registry&&
+            maximum_block_frames==other.maximum_block_frames&&generation==other.generation&&fixed_ticket==other.fixed_ticket&&
             fixed_graph==other.fixed_graph&&definition_authority==other.definition_authority&&
             amount.global==other.amount.global&&amount.domains==other.amount.domains&&
             amount.independent_amount_revision==other.amount.independent_amount_revision&&
@@ -24,7 +28,7 @@ struct QualificationContext final {
     const std::string& generation,const m08_frozen::AmountConfig& amount,
     const std::array<bool,4>& requested,double ceiling) {
     if(!owners.current_qt_product_epoch_and_m09_m11_attested||!owners.current_owner.populated()||
-       !owners.current_prepared||!owners.frozen_registry||generation.empty()||
+       !owners.current_prepared||!owners.frozen_registry||owners.maximum_block_frames.value()<=0||generation.empty()||
        !fixed.exact_independent_fixed_and_endpoint_safety_attested||fixed.exact_m07_generation!=generation||
        fixed.exact_fixed_ticket.empty()||fixed.exact_fixed_graph_content.empty()||
        fixed.exact_definition_authority_content.empty()||
@@ -36,7 +40,8 @@ struct QualificationContext final {
        amount.independent_amount_revision==0U||
        std::none_of(requested.begin(),requested.end(),[](bool v){return v;}))return {};
     for(double d:amount.domains)if(!std::isfinite(d)||d<0.0||d>1.0)return {};
-    return QualificationContext{owners.current_owner,generation,fixed.exact_fixed_ticket,
+    return QualificationContext{owners.current_owner,owners.current_prepared,owners.frozen_registry,
+        owners.maximum_block_frames,generation,fixed.exact_fixed_ticket,
         fixed.exact_fixed_graph_content,fixed.exact_definition_authority_content,amount,requested,ceiling};
 }
 } // namespace rgsml::app::l3_automatch::canonical
