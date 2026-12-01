@@ -784,6 +784,13 @@ private slots:
         QVERIFY(fresh->evidence().ticket!=refined->evidence.ticket);
         QVERIFY(fresh->conformance().native_numerical_evidence_passed());
         QVERIFY(!fresh->authorizes_apply()&&!fresh->authorizes_verified());
+        const auto total=canonical::canonical_diagnostic_total(*base,selected,refined->incumbent,refined->evidence,*fixed,*coordinates);
+        QVERIFY(total&&total->delta.modules==1U&&total->delta.bands==0U);
+        QCOMPARE(total->raw_target,*refined->evidence.target.j_target);
+        QVERIFY(total->total>=refined->score.diagnostic_j);
+        QVERIFY(!total->authorizes_apply());
+        auto falseAnchor=*coordinates;falseAnchor.bindings[0].reference_u=0.1;
+        QVERIFY(!canonical::canonical_diagnostic_total(*base,selected,refined->incumbent,refined->evidence,*fixed,falseAnchor));
         qInfo("Canonical fresh numerical replay: P2=%d configured=%zu required=%zu",includeP2?1:0,
             fresh->conformance().bindings.configured_components,fresh->conformance().bindings.required_components);
         QVERIFY(base->matches(base->chain,base->bindings));
