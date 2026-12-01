@@ -6,7 +6,8 @@ namespace rgsml::app::l3_automatch::canonical {
 // band. The owner additionally supplies the other project identities.
 [[nodiscard]] inline std::optional<std::vector<core::Uuid>> seed_protected_ids(
     const Baseline& baseline,std::span<const core::Uuid> project_ids) {
-    if(!baseline.matches(baseline.chain,baseline.bindings)||!baseline.inventory.usable())return {};
+    if(!baseline.matches(baseline.chain,baseline.bindings)||!inspect(baseline.chain,baseline.bindings).usable())return {};
+    if(std::any_of(project_ids.begin(),project_ids.end(),[](const auto& id){return id.is_nil();}))return {};
     std::vector<core::Uuid> ids(project_ids.begin(),project_ids.end());
     const auto add=[&](core::Uuid id) {
         if(id.is_nil())return false;
