@@ -20,12 +20,14 @@ struct NativeMacroAudit final {
     MacroSeedReason reduction_reason{MacroSeedReason::missing_exact_evidence};
     ThresholdSeedReason threshold_reason{ThresholdSeedReason::missing_exact_native_rms};
     std::uint32_t coherent_groups{};
+    bool mixed_direction_proposal{};
 };
 struct NativeCompressorSeed final {
     dsp::CompressorParameters payload;
     double required_movement{};
     double raw_threshold_dbfs{};
     bool threshold_limited{};
+    bool mixed_direction_proposal{};
 };
 [[nodiscard]] inline std::optional<std::vector<double>>
 fixed_native_rms_for_macro(const m11_frozen::NativeFixedPopulation& fixed,
@@ -63,7 +65,8 @@ fixed_native_rms_for_macro(const m11_frozen::NativeFixedPopulation& fixed,
 derive_native_macro_seed(
     const m11_frozen::NativeFixedPopulation& fixed,
     const m08_frozen::AmountConfig& amount,const std::array<bool,4>& requested,
-    MacroMode mode,bool stereo_input,NativeMacroAudit* audit=nullptr)
+    MacroMode mode,bool stereo_input,NativeMacroAudit* audit=nullptr,
+    bool allow_mixed_direction_proposal=false)
 {
     const auto stage=[&](NativeMacroStage value){if(audit)audit->stage=value;};
     if(audit)*audit={};
@@ -121,7 +124,13 @@ derive_native_macro_seed(
     const auto reduction=reduce_macro_p02(groups,true);
     if(audit){audit->reduction_reason=reduction.reason;audit->coherent_groups=reduction.coherent_distinct_groups;}
     stage(NativeMacroStage::reduction_refused);
-    if(!reduction.required_movement||!d03)return {};
+    // Keep the frozen analytic refusal intact. A separately enabled
+    // measured-search proposal is allowed only with two distinct coherent
+    // reduction groups. Contradictions remain in the full native objective.
+    const bool mixed=allow_mixed_direction_proposal&&
+        reduction.reason==MacroSeedReason::contradictory_expansion&&
+        reduction.coherent_distinct_groups>=2U;
+    if((!reduction.required_movement&&!mixed)||!d03)return {};
     stage(NativeMacroStage::missing_rms);
     const auto rms=fixed_native_rms_for_macro(fixed,*d03);
     if(!rms)return {};
@@ -130,7 +139,8 @@ derive_native_macro_seed(
     if(audit)audit->threshold_reason=threshold.reason;
     stage(NativeMacroStage::threshold_refused);
     if(!threshold.threshold_dbfs)return {};
-    const double movement=*reduction.required_movement;
+    // 1/3 is a conservative proposal anchor, not an inferred target movement.
+    const double movement=mixed?1.0/3.0:*reduction.required_movement;
     const double ratio=movement<=1.0/3.0?1.25:movement<=2.0/3.0?1.5:2.0;
     const double bounded=std::clamp(*threshold.threshold_dbfs,-120.0,0.0);
     auto payload=dsp::CompressorParameters::create(dsp::CompressorDetectorMode::RMS,
@@ -139,7 +149,8 @@ derive_native_macro_seed(
     stage(NativeMacroStage::payload_refused);
     if(!payload)return {};
     stage(NativeMacroStage::ready);
+    if(audit)audit->mixed_direction_proposal=mixed;
     return NativeCompressorSeed{*payload.value(),movement,*threshold.threshold_dbfs,
-                                bounded!=*threshold.threshold_dbfs};
+                                bounded!=*threshold.threshold_dbfs,mixed};
 }
 } // namespace rgsml::app::l3_automatch::m09_frozen
