@@ -850,6 +850,8 @@ jobs:
           }
           if ($compareCode -ne 0) { throw 'CANONICAL_RECOVERY_COMPARISON_INCONCLUSIVE' }
       - name: Compare measured Fixed headroom gain evidence
+        id: compare_headroom
+        continue-on-error: ${{ steps.replay_profile.outputs.profile == 'canonical-live-quality' }}
         if: steps.replay_profile.outputs.canonical_headroom == 'true'
         shell: pwsh
         run: |
@@ -868,6 +870,8 @@ jobs:
           }
           if ($compareCode -ne 0) { throw 'CANONICAL_HEADROOM_COMPARISON_INCONCLUSIVE' }
       - name: Compare isolated headroom-adjusted joint DSP hypothesis
+        id: compare_joint_headroom
+        continue-on-error: ${{ steps.replay_profile.outputs.profile == 'canonical-live-quality' }}
         if: steps.replay_profile.outputs.profile == 'canonical-live-quality'
         shell: pwsh
         run: |
@@ -883,6 +887,8 @@ jobs:
           if (Test-Path -LiteralPath $comparison) { Get-Content -LiteralPath $comparison >> $env:GITHUB_STEP_SUMMARY }
           if ($code -ne 0) { throw 'CANONICAL_JOINT_HEADROOM_COMPARISON_NOT_QUALIFIED' }
       - name: Compare complement conditional on identical measured headroom seed screen
+        id: compare_headroom_complement
+        continue-on-error: ${{ steps.replay_profile.outputs.profile == 'canonical-live-quality' }}
         if: steps.replay_profile.outputs.canonical_headroom_complement == 'true'
         shell: pwsh
         run: |
@@ -935,6 +941,8 @@ jobs:
           }
           if ($compareCode -ne 0) { throw 'CANONICAL_COMPLEMENT_COMPARISON_INCONCLUSIVE' }
       - name: Compare isolated IDIR variants at equal budget
+        id: compare_idir
+        continue-on-error: ${{ steps.replay_profile.outputs.profile == 'canonical-live-quality' }}
         if: steps.replay_profile.outputs.canonical_idir == 'true' && steps.replay_profile.outputs.canonical_suite != 'true'
         shell: pwsh
         run: |
@@ -948,6 +956,32 @@ jobs:
             if (Test-Path -LiteralPath $comparison) { Get-Content -LiteralPath $comparison >> $env:GITHUB_STEP_SUMMARY }
             if ($code -ne 0) { throw "CANONICAL_IDIR_COMPARISON_NOT_QUALIFIED=$mode" }
           }
+      - name: Reconcile every combined quality comparison before qualification
+        if: always() && steps.replay_profile.outputs.profile == 'canonical-live-quality'
+        shell: pwsh
+        env:
+          HEADROOM_OUTCOME: ${{ steps.compare_headroom.outcome }}
+          JOINT_OUTCOME: ${{ steps.compare_joint_headroom.outcome }}
+          COMPLEMENT_OUTCOME: ${{ steps.compare_headroom_complement.outcome }}
+          IDIR_OUTCOME: ${{ steps.compare_idir.outcome }}
+        run: |
+          $unqualified=@()
+          $arms=@('headroom','joint-headroom','headroom-complement','idir-fine','idir-coupled')
+          '## Combined quality research disposition (not artistic acceptance)' >> $env:GITHUB_STEP_SUMMARY
+          foreach ($arm in $arms) {
+            $file=Join-Path $env:RUNNER_TEMP "replay-canonical-$arm-comparison.json"
+            if (!(Test-Path -LiteralPath $file)) {
+              "- $arm : missing report" >> $env:GITHUB_STEP_SUMMARY
+              $unqualified+=$arm
+              continue
+            }
+            $result=Get-Content -LiteralPath $file -Raw | ConvertFrom-Json
+            "- $arm : $($result.status)" >> $env:GITHUB_STEP_SUMMARY
+            if ($result.status -ne 'measured-comparison') { $unqualified+=$arm }
+          }
+          if ($env:HEADROOM_OUTCOME -ne 'success' -or $env:JOINT_OUTCOME -ne 'success' -or
+              $env:COMPLEMENT_OUTCOME -ne 'success' -or $env:IDIR_OUTCOME -ne 'success' -or
+              $unqualified.Count -ne 0) { throw "CANONICAL_COMBINED_QUALITY_INCOMPLETE: $($unqualified -join ',')" }
       - name: Compare all canonical quality experiments against common baseline
         if: steps.replay_profile.outputs.canonical_suite == 'true'
         shell: pwsh
