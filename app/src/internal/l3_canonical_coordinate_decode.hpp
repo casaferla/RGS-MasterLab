@@ -28,7 +28,13 @@ namespace rgsml::app::l3_automatch::canonical {
         if(*value!=c.initial_physical)fields[*k].push_back({c.request.field,c.request.band,*value});
     }
     std::vector<SlotEdit> edits;
+    const auto inventory_now=inspect(center.chain,center.bindings);
+    if(!inventory_now.usable())return {};
     for(std::size_t i=0;i<fields.size();++i){
+        if(!inventory_now.positions[i]) {
+            if(!fields[i].empty())return {};
+            continue;
+        }
         const auto& node=center.chain.instances()[i];
         auto payload=center.bindings[i].parameters;
         if(!fields[i].empty()){
