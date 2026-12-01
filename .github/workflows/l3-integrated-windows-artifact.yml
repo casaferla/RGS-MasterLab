@@ -393,6 +393,7 @@ jobs:
             ${{ runner.temp }}/replay-comparison.txt
             ${{ runner.temp }}/replay-dynamics-order-ab.txt
             ${{ runner.temp }}/replay-component-residuals.txt
+            ${{ runner.temp }}/replay-canonical-music.txt
           if-no-files-found: warn
           retention-days: 14
       - name: Remove local WAV copies
