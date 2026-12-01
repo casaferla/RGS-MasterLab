@@ -902,10 +902,11 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         const auto initialIds=ids();
         // Direct observers may call refresh while handling changed(). The
         // nested call must not poll another worker or emit a second signal.
-        const auto refreshWithReentry=[&]{
+        const auto refreshWithReentry=[&](auto attempt){
             unsigned notifications=0U;
             const auto connection=QObject::connect(&vm,&app::AutoMatchViewModel::changed,
-                &vm,[&]{++notifications;if(notifications<4U)vm.refresh();},Qt::DirectConnection);
+                &vm,[&]{++notifications;if(notifications==1U)attempt();
+                    if(notifications<4U)vm.refresh();},Qt::DirectConnection);
             vm.refresh();
             QObject::disconnect(connection);
             return notifications;
@@ -934,7 +935,9 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         QCOMPARE(vm.status_text(),QStringLiteral("CANCELLED"));
         QVERIFY(ids()==initialIds&&session.selector.processed_realization_snapshot()==initialPcm);
         if(canonicalVmSmoke){
-            QCOMPARE(refreshWithReentry(),1U);
+            bool nestedStart=false;
+            QCOMPARE(refreshWithReentry([&]{nestedStart=vm.startProduct(0.8,0.9,0.85,0.95,0.9);}),1U);
+            QVERIFY(!nestedStart);
             QVERIFY(vm.can_start()&&!vm.can_adopt()&&vm.achieved_match().isEmpty());
             QVERIFY(!vm.can_undo()&&!vm.can_redo());
             qInfo("Canonical ViewModel smoke: owner, zero, busy, cancellation and unchanged ordinary PCM");
@@ -950,7 +953,9 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         qInfo("Canonical VM checkpoint: review text built");
         const auto reviewMetrics=vm.review_metrics_text();
         qInfo("Canonical VM checkpoint: review metrics built");
-        QCOMPARE(refreshWithReentry(),1U);
+        bool nestedApply=false;
+        QCOMPARE(refreshWithReentry([&]{nestedApply=vm.adopt();}),1U);
+        QVERIFY(!nestedApply);
         QVERIFY(vm.can_adopt()&&!vm.busy());
         QCOMPARE(vm.review_text(),reviewText);
         QCOMPARE(vm.review_metrics_text(),reviewMetrics);
@@ -974,7 +979,9 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         QVERIFY(appliedPcm&&appliedPcm!=initialPcm&&appliedBindings!=initialBindings);
         QVERIFY(session.selector.prepared_realization_snapshot()==initialPrepared);
         const auto measuredAchieved=vm.achieved_match();
-        QCOMPARE(refreshWithReentry(),1U);
+        bool nestedUndo=false;
+        QCOMPARE(refreshWithReentry([&]{nestedUndo=vm.undo();}),1U);
+        QVERIFY(!nestedUndo);
         QVERIFY(vm.can_copy_verification_diagnostics());
         QCOMPARE(vm.achieved_match(),measuredAchieved);
         QVERIFY(session.selector.processed_realization_snapshot()==appliedPcm);
