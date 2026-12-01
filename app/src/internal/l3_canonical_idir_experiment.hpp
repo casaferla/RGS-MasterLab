@@ -72,7 +72,14 @@ template<class Evaluate>
                 idir_priorities(out.evidence.residuals,pending);
             if(!ranks)return {};
             if(ranks->empty())break;
-            const auto block=ranks->front().slot;
+            auto block=ranks->front().slot;
+            if(policy.reserve_second_pass&&policy.gain_coupled_second_pass&&pass>0U&&eligible[0]&&
+               policy.max_attempts-out.ledger.attempts.size()>=4U){
+                const auto coupled=std::find_if(ranks->begin(),ranks->end(),[](const auto& rank){
+                    return rank.slot!=Slot::input_gain&&rank.slot!=Slot::p2;
+                });
+                if(coupled!=ranks->end())block=coupled->slot;
+            }
             const auto index=slot_index(block);if(!index)return {};
             pending[*index]=false;
             current=idir_rebind_inventory(baseline,out.incumbent,original);
