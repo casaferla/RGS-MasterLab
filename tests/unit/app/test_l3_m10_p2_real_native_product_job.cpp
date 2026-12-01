@@ -28,6 +28,7 @@
 #include "internal/l3_canonical_idir_native_experiment.hpp"
 #include "internal/l3_canonical_idir_native_comparison.hpp"
 #include "internal/l3_canonical_apply_preview.hpp"
+#include "internal/l3_canonical_typed_rollback.hpp"
 #include "internal/l3_canonical_diagnostic_total.hpp"
 #include "internal/l3_native_component_frequency.hpp"
 #include "internal/l3_canonical_native_seed_screen.hpp"
@@ -176,6 +177,25 @@ namespace canonical=a::canonical;
     const canonical::CoordinateRequest request{canonical::Slot::input_gain,baseline.bindings[0].instance_id,
         a::m09_frozen::NativeField::gain_db,{},{},{}};
     return canonical::coordinate_inventory(baseline,candidate,std::span<const canonical::CoordinateRequest>{&request,1},48000);
+}
+// Build the actual typed ordinary state from the fixture, preserving
+// every instance and revision instead of constructing a new default chain.
+[[nodiscard]] std::optional<rgsml::app::MasteringChainState> canonical_fixture_typed_state(
+    const canonical::Baseline& base,core::Uuid chain_id) {
+    if(!base.inventory.usable()||base.bindings.size()<6U)return {};
+    const auto& b=base.bindings;
+    const bool p2=base.inventory.has_p2();
+    auto state=rgsml::app::MasteringChainState::restore(base.registry,chain_id,base.chain,
+        b[0].instance_id,std::get<dsp::GainParameters>(b[0].parameters),
+        b[1].instance_id,std::get<dsp::ParametricEqParameters>(b[1].parameters),
+        b[4].instance_id,std::get<dsp::CompressorParameters>(b[4].parameters),
+        b[5].instance_id,std::get<dsp::StereoMsParameters>(b[5].parameters),
+        p2?std::optional{b[6].instance_id}:std::nullopt,
+        p2?std::optional{std::get<dsp::StreamingTruePeakLimiterParameters>(b[6].parameters)}:std::nullopt,
+        b[2].instance_id,std::get<dsp::DynamicEqParameters>(b[2].parameters),
+        b[3].instance_id,std::get<dsp::TransientShaperParameters>(b[3].parameters));
+    if(!state||!base.matches(state.value()->chain(),state.value()->execution_bindings()))return {};
+    return std::move(*state.value());
 }
 class P2RealNativeProductTest final:public QObject {
     Q_OBJECT
