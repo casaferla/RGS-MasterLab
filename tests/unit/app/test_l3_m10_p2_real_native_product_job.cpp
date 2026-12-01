@@ -271,6 +271,24 @@ private slots:
         QCOMPARE(result->ledger.accepted_count(),std::size_t{0});
         QVERIFY(result->incumbent.candidate_identity==center->candidate_identity);
     }
+    void canonicalIdirSafetyRefusalCannotWin() {
+        const auto base=canonical_fixture();QVERIFY(base);
+        const auto center=canonical_gain_fixture_draft(*base,3.0);QVERIFY(center);
+        const auto inventory=canonical_gain_fixture_inventory(*base,*center);QVERIFY(inventory);
+        const auto evaluate=[](const canonical::CandidateDraft& trial){
+            auto e=canonical_scheduler_fixture_evidence(trial,0.0);
+            e.safety.peak.reason=a::m10_frozen::P2ActualM16SafetyReason::exceeded;
+            return std::optional{e};
+        };
+        const auto result=canonical::run_idir_experiment(*base,*center,
+            canonical_scheduler_fixture_evidence(*center,4.0),canonical_loudness_cost(9.0),*inventory,
+            canonical::IDIRPolicy{},evaluate);
+        QVERIFY(result&&result->ledger.reconciled()&&result->ledger.stop==canonical::IDIRStop::converged);
+        QCOMPARE(result->ledger.attempts.size(),std::size_t{2});QCOMPARE(result->ledger.accepted_count(),std::size_t{0});
+        QVERIFY(std::all_of(result->ledger.attempts.begin(),result->ledger.attempts.end(),[](const auto& event){
+            return event.measured&&!event.admissible;
+        }));
+    }
     void experimentalDynamicsReservationKeepsLegalCap() {
         namespace m09=a::m09_frozen;namespace m10=a::m10_frozen;
         m09::NativeFamilySeedBank bank;
