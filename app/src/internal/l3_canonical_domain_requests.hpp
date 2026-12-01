@@ -8,7 +8,7 @@ using DomainSeedRequests=std::array<std::vector<SeedRequest>,4>;
 // analytical evidence does not create a replacement seed.
 [[nodiscard]] inline std::optional<DomainSeedRequests> domain_seed_requests(
     const Baseline& baseline,const m09_frozen::NativeFamilySeedBank& bank,
-    const std::array<bool,4>& requested,bool allow_combined_stereo_hypothesis=false) {
+    const std::array<bool,4>& requested,bool allow_combined_stereo_hypothesis=false,bool allow_p2_candidates=true) {
     namespace m=m09_frozen;
     if(!baseline.inventory.usable()||bank.tonal.size()>6U||bank.spectral.size()>3U||bank.side.size()>3U)return {};
     DomainSeedRequests out;
@@ -45,9 +45,9 @@ using DomainSeedRequests=std::array<std::vector<SeedRequest>,4>;
     }
     if(bank.gain) {
         m::AbstractFamilyChoice f;f.loudness=m::LoudnessMode::gain;add(3U,f);
-        if(baseline.inventory.has_p2())add(3U,f,GainDestination::p2_drive);
+        if(allow_p2_candidates&&baseline.inventory.has_p2())add(3U,f,GainDestination::p2_drive);
     }
-    if(baseline.inventory.has_p2()) {
+    if(allow_p2_candidates&&baseline.inventory.has_p2()) {
         m::AbstractFamilyChoice f;f.loudness=m::LoudnessMode::terminal_limiter_only;add(3U,f);
     }
     return out;
