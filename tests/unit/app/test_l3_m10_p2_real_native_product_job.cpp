@@ -27,6 +27,8 @@
 #include "internal/l3_canonical_native_qualification.hpp"
 #include "internal/l3_canonical_idir_native_experiment.hpp"
 #include "internal/l3_canonical_idir_native_comparison.hpp"
+#include "internal/l3_canonical_apply_preview.hpp"
+#include "internal/l3_canonical_diagnostic_total.hpp"
 #include "internal/l3_native_component_frequency.hpp"
 #include "internal/l3_canonical_native_seed_screen.hpp"
 #include "internal/l3_canonical_gain_fold.hpp"
@@ -776,6 +778,14 @@ private slots:
         QVERIFY(refined->evidence.admissible_diagnostic());
         QVERIFY(!refined->ledger.attempts.empty()&&refined->ledger.attempts.size()<=2U);
         QVERIFY(!refined->authorizes_apply());
+        const auto fresh=canonical::FreshNativeReplay::execute(*base,refined->incumbent,refined->evidence,owners,
+            *pair.value(),*fixed,spec,generation,amount,requested,0.0,true);
+        QVERIFY(fresh);
+        QVERIFY(fresh->evidence().ticket!=refined->evidence.ticket);
+        QVERIFY(fresh->conformance().native_numerical_evidence_passed());
+        QVERIFY(!fresh->authorizes_apply()&&!fresh->authorizes_verified());
+        qInfo("Canonical fresh numerical replay: P2=%d configured=%zu required=%zu",includeP2?1:0,
+            fresh->conformance().bindings.configured_components,fresh->conformance().bindings.required_components);
         QVERIFY(base->matches(base->chain,base->bindings));
         for(std::size_t i=0;i<base->bindings.size();++i)
             QVERIFY(refined->incumbent.bindings[i].instance_id==base->bindings[i].instance_id);
