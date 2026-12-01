@@ -823,6 +823,40 @@ private slots:
         const auto duplicateEq=dsp::ParametricEqParameters::create({*duplicate.value()});QVERIFY(duplicateEq);
         QVERIFY(!canonical::canonical_eq_seed(*previous.value(),false,&*t.value(),&*duplicateEq.value()));
     }
+    void canonicalCombinedStereoRequiresExplicitHypothesis() {
+        namespace m09=a::m09_frozen;
+        const auto base=canonical_fixture(false);QVERIFY(base);
+        const auto side=dsp::EqBandParameters::create(uuid("be000000-0000-4000-8000-000000000725"),
+            true,dsp::EqFilterType::BELL,dsp::EqRouting::SIDE,dsp::BellPayload{2000.0,-0.5,0.707});
+        QVERIFY(side);
+        const auto eq=dsp::ParametricEqParameters::create({*side.value()});
+        const auto stereo=dsp::StereoMsParameters::create(0.0,0.5);
+        QVERIFY(eq&&stereo);
+        m09::NativeFamilySeedBank bank;
+        bank.side.push_back({*eq.value(),{},{},{}});
+        bank.stereo[0]=m09::NativeStereoSeed{*stereo.value(),0.0,0.5,{},false};
+        m09::AbstractFamilyChoice family;family.stereo_side_eq_prefix=1U;family.stereo_mode_index=1U;
+        canonical::SeedPermissions allow;allow.allow_payload_change.fill(true);allow.allow_activation.fill(true);
+        QVERIFY(!canonical::canonical_seed_family(*base,bank,family,allow));
+        const auto combined=canonical::canonical_seed_family(*base,bank,family,allow,
+            canonical::GainDestination::input_gain,true);
+        QVERIFY(combined&&combined->chain.instances()[1].active()&&combined->chain.instances()[5].active());
+        QVERIFY(combined->bindings[1].instance_id==base->bindings[1].instance_id);
+        QVERIFY(combined->bindings[5].instance_id==base->bindings[5].instance_id);
+        const auto& combinedEq=std::get<dsp::ParametricEqParameters>(combined->bindings[1].parameters);
+        QVERIFY(std::find(combinedEq.bands().begin(),combinedEq.bands().end(),*side.value())!=combinedEq.bands().end());
+        const auto plan=canonical::seed_strength_coordinates(*base,*combined,48000,allow);
+        QVERIFY(plan);
+        QVERIFY(std::any_of(plan->bindings.begin(),plan->bindings.end(),[](const auto& item){
+            return item.request.slot==canonical::Slot::peq;
+        }));
+        QVERIFY(std::any_of(plan->bindings.begin(),plan->bindings.end(),[](const auto& item){
+            return item.request.slot==canonical::Slot::stereo;
+        }));
+        bank.standalone_preterminal_observation_required=true;
+        QVERIFY(!canonical::canonical_seed_family(*base,bank,family,allow,
+            canonical::GainDestination::input_gain,true));
+    }
     void canonicalSeedFamilyRetainsOrdinaryDynamicsSlots() {
         namespace m09=a::m09_frozen;
         const auto base=canonical_fixture();QVERIFY(base);
