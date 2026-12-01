@@ -1015,6 +1015,11 @@ jobs:
         if: always() && steps.replay_profile.outputs.profile == 'canonical-live-quality'
         shell: pwsh
         env:
+          RENDER_HEADROOM: ${{ steps.render_headroom.outcome }}
+          RENDER_JOINT: ${{ steps.render_joint_headroom.outcome }}
+          RENDER_COMPLEMENT: ${{ steps.render_headroom_complement.outcome }}
+          RENDER_FINE: ${{ steps.render_idir_fine.outcome }}
+          RENDER_COUPLED: ${{ steps.render_idir_coupled.outcome }}
           HEADROOM_OUTCOME: ${{ steps.compare_headroom.outcome }}
           JOINT_OUTCOME: ${{ steps.compare_joint_headroom.outcome }}
           COMPLEMENT_OUTCOME: ${{ steps.compare_headroom_complement.outcome }}
@@ -1034,7 +1039,10 @@ jobs:
             "- $arm : $($result.status)" >> $env:GITHUB_STEP_SUMMARY
             if ($result.status -ne 'measured-comparison') { $unqualified+=$arm }
           }
-          if ($env:HEADROOM_OUTCOME -ne 'success' -or $env:JOINT_OUTCOME -ne 'success' -or
+          if ($env:RENDER_HEADROOM -ne 'success' -or $env:RENDER_JOINT -ne 'success' -or
+              $env:RENDER_COMPLEMENT -ne 'success' -or $env:RENDER_FINE -ne 'success' -or
+              $env:RENDER_COUPLED -ne 'success' -or
+              $env:HEADROOM_OUTCOME -ne 'success' -or $env:JOINT_OUTCOME -ne 'success' -or
               $env:COMPLEMENT_OUTCOME -ne 'success' -or $env:IDIR_OUTCOME -ne 'success' -or
               $unqualified.Count -ne 0) { throw "CANONICAL_COMBINED_QUALITY_INCOMPLETE: $($unqualified -join ',')" }
       - name: Compare all canonical quality experiments against common baseline
