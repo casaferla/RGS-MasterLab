@@ -10,9 +10,12 @@ struct Inventory final {
     InventoryStatus status{InventoryStatus::missing_slot};
     std::array<std::optional<std::size_t>,7> positions{};
     [[nodiscard]] bool complete()const noexcept{return status==InventoryStatus::ready;}
+    [[nodiscard]] bool usable()const noexcept{return complete()||status==InventoryStatus::missing_p2;}
+    [[nodiscard]] bool has_p2()const noexcept{return usable()&&positions[6].has_value();}
 };
 // Observes the CURRENT ordinary order, not a decision to freeze that
-// order for the future solver. Absent research P2 is explicitly incomplete.
+// order for the future solver. Six ordinary slots are valid; absent
+// optional P2 remains observable, never synthesized.
 [[nodiscard]] inline Inventory inspect(const dsp::ProcessingChain& chain,
     std::span<const dsp::ModuleExecutionBinding> bindings) noexcept {
     Inventory out;
