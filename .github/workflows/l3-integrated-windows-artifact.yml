@@ -256,6 +256,22 @@ jobs:
           if ($LASTEXITCODE -ne 0) { Get-Content $legacyAmountReport -Tail 100; throw 'L3_LINKED_PROJECT_AMOUNTS_ROUNDTRIP_FAILURE' }
           if (!(Select-String -Path $legacyAmountReport -Pattern 'PASS\s+:.*::m12RealProductAtomicMaterializationUndoRedoAndSaveAs\(48k\)' -Quiet)) { throw 'L3_LINKED_PROJECT_AMOUNTS_ROW_MISSING' }
           Copy-Item -LiteralPath $legacyAmountReport -Destination $bench.FullName
+      - name: Qualify short native AutoMatch ViewModel lifecycle before long replay
+        shell: pwsh
+        run: |
+          $stage=Join-Path $env:GITHUB_WORKSPACE 'build-l3-package/stage/L3-INTEGRATED-NONFQ'
+          $bench=Join-Path $stage 'benchmark'
+          $env:PATH="$bench;$stage/bin;$env:PATH"
+          $env:RGSML_PLAYBACK_FIR_ROOT=Join-Path $stage 'bin/resources/fir'
+          $env:RGSML_L3_CANONICAL_VIEWMODEL_SMOKE='1'
+          $env:QTEST_FUNCTION_TIMEOUT='300000'
+          $report=Join-Path $env:RUNNER_TEMP 'l3-canonical-viewmodel-smoke.txt'
+          & (Join-Path $bench 'rgsml_project_session_tests.exe') nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -o "$report,txt"
+          $code=$LASTEXITCODE
+          if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report | Write-Host }
+          if ($code -ne 0 -or !(Test-Path -LiteralPath $report)) { throw "CANONICAL_VIEWMODEL_SMOKE_FAILED exit=$code" }
+          if (!(Select-String -LiteralPath $report -SimpleMatch 'Canonical ViewModel smoke: owner, zero, busy, cancellation and unchanged ordinary PCM' -Quiet)) { throw 'CANONICAL_VIEWMODEL_SMOKE_MARKER_MISSING' }
+          Copy-Item -LiteralPath $report -Destination $bench
       - name: Qualify six native sample rates and blocked transport fallback
         shell: pwsh
         run: |
@@ -294,6 +310,7 @@ jobs:
             ${{ runner.temp }}/l3-artifact-cold-err.log
             ${{ runner.temp }}/l3-transfer-six-rates.txt
             ${{ runner.temp }}/l3-p2-slot-project-roundtrip.txt
+            ${{ runner.temp }}/l3-canonical-viewmodel-smoke.txt
             ${{ runner.temp }}/l3-transfer-unit-tests.txt
             ${{ runner.temp }}/l3-am-par-unit-tests.txt
             ${{ runner.temp }}/am-par-rates-summary.txt
