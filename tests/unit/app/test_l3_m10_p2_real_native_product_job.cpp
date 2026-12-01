@@ -26,6 +26,8 @@
 #include "internal/l3_canonical_idir_priority.hpp"
 #include "internal/l3_canonical_native_qualification.hpp"
 #include "internal/l3_canonical_idir_native_experiment.hpp"
+#include "internal/l3_canonical_idir_native_comparison.hpp"
+#include "internal/l3_native_component_priority.hpp"
 #include "internal/l3_canonical_native_seed_screen.hpp"
 #include "internal/l3_canonical_gain_fold.hpp"
 #include "internal/l3_canonical_pcm_comparison.hpp"
@@ -175,6 +177,22 @@ namespace canonical=a::canonical;
 class P2RealNativeProductTest final:public QObject {
     Q_OBJECT
 private slots:
+    void canonicalBalancedResidualAttributionReconciles() {
+        a::BindingResiduals residuals{};
+        auto fixed=canonical_loudness_cost(20.0),current=canonical_loudness_cost(5.0);
+        fixed.domain_loss[0]=4.0;fixed.j_target=12.0;fixed.effective_coverage[0]=1.0;
+        current.domain_loss[0]=2.0;current.j_target=3.5;current.effective_coverage[0]=1.0;
+        residuals[0].residual_mass=0.8;residuals[0].weighted_loss=1.5;
+        residuals[5].residual_mass=0.2;residuals[5].weighted_loss=0.5;
+        residuals[24].residual_mass=1.0;residuals[24].weighted_loss=5.0;
+        const auto result=a::balanced_residual_attribution(residuals,fixed,current);QVERIFY(result);
+        QCOMPARE(result->balanced_target,4.5);
+        QCOMPARE(result->contributions[0],2.25);
+        QCOMPARE(result->contributions[5],0.75);
+        QCOMPARE(result->contributions[24],1.5);
+        residuals[0].weighted_loss=0.0;
+        QVERIFY(!a::balanced_residual_attribution(residuals,fixed,current));
+    }
     void canonicalIdirPolicyRejectsUnboundedWork() {
         canonical::IDIRPolicy policy;
         QVERIFY(canonical::valid_idir_policy(policy));
