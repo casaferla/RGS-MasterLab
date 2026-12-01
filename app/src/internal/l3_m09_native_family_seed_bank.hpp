@@ -5,6 +5,7 @@
 #include "l3_m09_native_dynamic_seed.hpp"
 #include "l3_m09_native_macro_seed.hpp"
 #include "l3_m09_native_micro_seed.hpp"
+#include "l3_m09_native_crest_probe.hpp"
 #include "l3_m09_native_stereo_seed.hpp"
 #include "l3_m09_native_loudness_seed.hpp"
 namespace rgsml::app::l3_automatch::m09_frozen {
@@ -60,6 +61,7 @@ struct NativeFamilySeedBank final {
     std::array<NativeMacroAudit,2> macro_audit{};
     MicroReason micro_reason{MicroReason::missing_exact_fixed_or_event_evidence};
     bool micro_observed{};
+    std::optional<NativeCrestProbe> crest_probe{};
     bool standalone_preterminal_observation_required{};
     ExactBytes standalone_preterminal_graph{};
 };
@@ -171,7 +173,8 @@ native_family_role_payload(const NativeFamilySeedBank& bank,
     std::span<const m05m06_real::T01ConfiguredBand> side_grid={},
     int side_grid_denominator=12,
     std::span<const NativeEqAtom> side_dictionary={},
-    bool allow_mixed_direction_proposal=false)
+    bool allow_mixed_direction_proposal=false,
+    bool allow_crest_probe=false)
 {
     NativeFamilySeedBank bank;
     if(channels<1U||channels>2U)return bank;
@@ -188,6 +191,12 @@ native_family_role_payload(const NativeFamilySeedBank& bank,
     bank.micro_reason=micro.reason;bank.micro_observed=true;
     for(std::size_t i=0;i<bank.micro.size();++i)
         bank.micro[i]=native_micro_variant_payload(micro,static_cast<MicroMode>(i+1U));
+    // Empirical candidates cannot claim analytical event availability.
+    if(allow_crest_probe&&std::none_of(bank.micro.begin(),bank.micro.end(),[](const auto& item){return item.has_value();})) {
+        bank.crest_probe=derive_native_crest_probe(fixed,amount,requested);
+        if(bank.crest_probe)for(std::size_t i=0;i<bank.micro.size();++i)
+            bank.micro[i]=native_crest_probe_payload(*bank.crest_probe,static_cast<MicroMode>(i+1U));
+    }
     if(channels==2U) {
         bank.exact_side_grid.assign(side_grid.begin(),side_grid.end());
         bank.side=derive_native_side_prefixes(fixed,amount,requested,side_grid,
