@@ -55,7 +55,7 @@ def outputs(profile):
         "canonical_headroom": str(profile in ("canonical-headroom", "canonical-headroom-complement", "canonical-live-quality")).lower(),
         "canonical_headroom_complement": str(profile in ("canonical-headroom-complement", "canonical-live-quality")).lower(),
         "canonical_idir": str(profile in ("canonical-idir", "canonical-quality-suite", "canonical-live-quality")).lower(),
-        "canonical_idir_reserved": str(profile == "canonical-idir-reserved").lower(),
+        "canonical_idir_reserved": str(profile in ("canonical-idir-reserved", "canonical-live-quality")).lower(),
         "canonical_suite": str(profile == "canonical-quality-suite").lower(),
         "legacy_serial": str(serial).lower(),
         "legacy_parallel": str(parallel).lower(),
