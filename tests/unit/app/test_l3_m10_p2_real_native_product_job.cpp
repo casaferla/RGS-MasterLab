@@ -114,7 +114,7 @@ namespace canonical=a::canonical;
     if(!p2)return {};
     return std::make_shared<const dsp::ModuleRegistry>(std::move(*p2.value()));
 }
-[[nodiscard]] std::optional<canonical::Baseline> canonical_fixture() {
+[[nodiscard]] std::optional<canonical::Baseline> canonical_fixture(bool include_p2=true) {
     const auto registry=canonical_fixture_registry();
     if(!registry)return {};
     const auto gain=dsp::GainParameters::create(0.0);
@@ -129,7 +129,8 @@ namespace canonical=a::canonical;
         *gain.value(),*eq.value(),*dynamic.value(),*transient.value(),*compressor.value(),*stereo.value(),*p2.value()};
     std::vector<dsp::ModuleInstance> nodes;
     std::vector<dsp::ModuleExecutionBinding> bindings;
-    for(std::size_t i=0;i<canonical::slot_types.size();++i){
+    const auto count=canonical::slot_types.size()-(include_p2?0U:1U);
+    for(std::size_t i=0;i<count;++i){
         core::Uuid::Bytes bytes{};bytes[0]=0xbc;bytes[15]=static_cast<std::uint8_t>(i+1U);
         const auto instance=dsp::ModuleInstanceId::from_uuid(core::Uuid{bytes});
         if(!instance)return {};
@@ -1347,7 +1348,9 @@ private slots:
         QVERIFY(incomplete);
         const auto bindings=std::span<const dsp::ModuleExecutionBinding>{base->bindings}.first(6);
         QVERIFY(canonical::inspect(*incomplete.value(),bindings).status==canonical::InventoryStatus::missing_p2);
-        QVERIFY(!canonical::capture(base->registry,*incomplete.value(),bindings));
+        const auto optionalTerminal=canonical::capture(base->registry,*incomplete.value(),bindings);
+        QVERIFY(optionalTerminal&&optionalTerminal->inventory.usable()&&!optionalTerminal->inventory.has_p2());
+        QVERIFY(!optionalTerminal->inventory.complete());
         auto wrong=base->bindings;
         std::swap(wrong[0],wrong[1]);
         QVERIFY(canonical::inspect(base->chain,wrong).status==canonical::InventoryStatus::binding_mismatch);
