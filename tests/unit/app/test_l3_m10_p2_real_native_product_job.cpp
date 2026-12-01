@@ -388,6 +388,23 @@ private slots:
         QVERIFY(result->trials[0].observation->full_m16_peak==std::optional<double>{1.1});
         QVERIFY(!result->trials[1].measured&&!result->trials[1].observation);
     }
+    void canonicalIdirSkipsPreviouslyAttemptedSeedIdentity() {
+        const auto base=canonical_fixture();QVERIFY(base);
+        const auto center=canonical_gain_fixture_draft(*base,3.0),prior=canonical_gain_fixture_draft(*base,4.5);
+        QVERIFY(center&&prior);
+        const auto inventory=canonical_gain_fixture_inventory(*base,*center);QVERIFY(inventory);
+        const std::vector<a::m10_frozen::ExactCacheBytes> seen{prior->candidate_identity};
+        canonical::IDIRPolicy policy;policy.max_attempts=2U;policy.max_passes=1U;policy.coordinate_pair_blocks=true;
+        const auto result=canonical::run_idir_experiment(*base,*center,
+            canonical_scheduler_fixture_evidence(*center,1.0),canonical_loudness_cost(4.0),*inventory,policy,
+            [&](const canonical::CandidateDraft& trial){
+                return std::optional{canonical_scheduler_fixture_evidence(trial,2.0)};
+            },nullptr,seen);
+        QVERIFY(result&&result->ledger.reconciled());
+        QCOMPARE(result->ledger.attempts.size(),std::size_t{1});
+        QVERIFY(result->ledger.attempts.front().trial_identity!=prior->candidate_identity);
+        QVERIFY(result->ledger.attempts.front().observation);
+    }
     void canonicalUnifiedSearchBudgetReservesFreshReplay() {
         canonical::SearchBudget budget;
         QVERIFY(canonical::valid_search_budget(budget));
