@@ -116,6 +116,15 @@ class QualityReportTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             bind_provenance(result, dict(manifest, wav_sha256={}))
 
+    def test_archive_rows_do_not_shadow_result_record(self):
+        text = report() + "\nCanonical music seed graph index=1 sha256=" + "a"*64
+        text += "\nCanonical music archive center role=overall index=1 sha256=" + "a"*64
+        result = summary(text)
+        self.assertEqual(result["status"], "diagnostic-ready")
+        self.assertEqual(result["archive_nominations"]["overall"]["index"], 1)
+        with self.assertRaises(ValueError):
+            summary(text.replace("role=overall index=1", "role=overall index=0"))
+
     def test_ready_reports_raw_complete_total(self):
         result = summary(report())
         self.assertEqual(result["status"], "diagnostic-ready")
