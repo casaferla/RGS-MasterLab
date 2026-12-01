@@ -478,6 +478,24 @@ jobs:
           $quality=Get-Content -LiteralPath $json -Raw | ConvertFrom-Json
           "Canonical diagnostic outcome: $($quality.status)" >> $env:GITHUB_STEP_SUMMARY
           "No M12/M13 publication authorized." >> $env:GITHUB_STEP_SUMMARY
+      - name: Qualify canonical seed serial and parallel equivalence
+        if: steps.replay_profile.outputs.canonical_parallel == 'true'
+        shell: pwsh
+        run: |
+          $serial=Join-Path $env:RUNNER_TEMP 'replay-canonical-music.txt'
+          $parallel=Join-Path $env:RUNNER_TEMP 'replay-canonical-parallel.txt'
+          $json=Join-Path $env:RUNNER_TEMP 'replay-canonical-parallel-quality.json'
+          $manifest=Join-Path $env:RUNNER_TEMP 'replay-provenance.json'
+          python ./tools/qualification/l3_canonical_quality_report.py --report "$parallel" --json "$json" --provenance "$manifest"
+          if ($LASTEXITCODE -ne 0) { throw 'CANONICAL_PARALLEL_QUALITY_REPORT_FAILED' }
+          $parity=Join-Path $env:RUNNER_TEMP 'replay-canonical-seed-parity.json'
+          python ./tools/qualification/compare_l3_canonical_seed_parity.py --serial "$serial" --parallel "$parallel" --output "$parity"
+          $parityCode=$LASTEXITCODE
+          if (Test-Path -LiteralPath $parity) {
+            '## Canonical seed parity (dependent IDIR remains serial)' >> $env:GITHUB_STEP_SUMMARY
+            Get-Content -LiteralPath $parity >> $env:GITHUB_STEP_SUMMARY
+          }
+          if ($parityCode -ne 0) { throw 'CANONICAL_SEED_PARITY_NOT_QUALIFIED' }
       - name: Compare legacy and canonical transition evidence
         if: steps.replay_profile.outputs.transition_compare == 'true'
         shell: pwsh
@@ -504,6 +522,8 @@ jobs:
             ${{ runner.temp }}/replay-component-residuals.txt
             ${{ runner.temp }}/replay-canonical-music.txt
             ${{ runner.temp }}/replay-canonical-parallel.txt
+            ${{ runner.temp }}/replay-canonical-parallel-quality.json
+            ${{ runner.temp }}/replay-canonical-seed-parity.json
             ${{ runner.temp }}/replay-canonical-quality.json
             ${{ runner.temp }}/replay-canonical-comparison.txt
           if-no-files-found: warn
