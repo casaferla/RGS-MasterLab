@@ -21,17 +21,24 @@ struct IDIRLedger final {
     IDIRStop stop{IDIRStop::invalid_input};
     std::uint32_t passes{};
     std::vector<IDIRAttempt> attempts;
+    std::optional<std::uint32_t> eligible_slot_mask;
+    std::size_t coupled_blocks_proposed{},coupled_blocks_dispatched{};
     [[nodiscard]] std::size_t accepted_count()const noexcept {
         return static_cast<std::size_t>(std::count_if(attempts.begin(),attempts.end(),
             [](const auto& a){return a.accepted;}));
     }
     [[nodiscard]] bool reconciled()const {
+        if(coupled_blocks_dispatched>coupled_blocks_proposed)return false;
+        if(eligible_slot_mask&&(*eligible_slot_mask==0U||(*eligible_slot_mask&~127U)))return false;
+        if(eligible_slot_mask&&coupled_blocks_proposed&&!( *eligible_slot_mask&1U))return false;
         std::vector<m10_frozen::ExactCacheBytes> seen;
         std::uint32_t previous_pass=0U;
         for(const auto& a:attempts) {
             if(a.pass_index>1U||a.pass_index<previous_pass||
                (passes!=0U&&a.pass_index>=passes))return false;
             previous_pass=a.pass_index;
+            const auto slot=slot_index(a.block);
+            if(!slot||(eligible_slot_mask&&!( *eligible_slot_mask&(1U<<*slot))))return false;
             if((a.gain_coupled&&(a.block==Slot::input_gain||a.block==Slot::p2))||a.elapsed_us<0||a.center_identity.empty()||a.trial_identity.empty()||a.center_identity==a.trial_identity||
                (a.admissible&&!a.measured)||(a.accepted&&!a.admissible)||
                std::find(seen.begin(),seen.end(),a.trial_identity)!=seen.end())return false;
