@@ -167,6 +167,15 @@ Window {
     height: 240
     visible: false
     property var evaluating: []
+    property real sharedPhase: 0.42
+    property int domainMask: 0
+    property bool matching: false
+    SequentialAnimation on sharedPhase {
+        running: win.matching
+        loops: Animation.Infinite
+        NumberAnimation { from: 0.42; to: 1.0; duration: 1400; easing.type: Easing.InOutSine }
+        NumberAnimation { from: 1.0; to: 0.42; duration: 1400; easing.type: Easing.InOutSine }
+    }
     QtObject {
         id: activity
         property var evaluatingDspTypes: win.evaluating
@@ -199,8 +208,39 @@ Window {
         anchors.fill: parent
         adapterModel: chain
         autoMatchModel: activity
+        breathingPhase: win.sharedPhase
         presetController: null
     }
+    // Real knob component, same phase binding and domain gating as Main.
+    StudioMatchKnob {
+        id: tonalKnob
+        x: 8; y: 180; width: 42; height: width
+        value: 80
+        breathingEnabled: win.matching && (win.domainMask & 1) !== 0
+        breathingPhase: win.sharedPhase
+    }
+    StudioMatchKnob {
+        id: stereoKnob
+        x: 58; y: 180; width: 42; height: width
+        value: 95
+        breathingEnabled: win.matching && (win.domainMask & 4) !== 0
+        breathingPhase: win.sharedPhase
+    }
+    StudioMatchKnob {
+        id: zeroKnob
+        x: 108; y: 180; width: 42; height: width
+        value: 0
+        breathingEnabled: win.matching
+        breathingPhase: win.sharedPhase
+    }
+    readonly property bool tonalArc: tonalKnob.breathingArcActive
+    readonly property bool stereoArc: stereoKnob.breathingArcActive
+    readonly property bool zeroArc: zeroKnob.breathingArcActive
+    readonly property real tonalGlow: tonalKnob.breathingArcOpacity
+    readonly property real stereoGlow: stereoKnob.breathingArcOpacity
+    readonly property real zeroGlow: zeroKnob.breathingArcOpacity
+    readonly property real tonalValue: tonalKnob.value
+    readonly property real stereoValue: stereoKnob.value
     readonly property bool rowsReady: selector.rowGeneration >= 3 && !!selector.rowAt(0) && !!selector.rowAt(1) && !!selector.rowAt(2)
     readonly property bool gainLit: rowsReady && selector.rowAt(0).candidateEvaluating
     readonly property bool eqLit: rowsReady && selector.rowAt(1).candidateEvaluating
@@ -219,12 +259,25 @@ Window {
     QTRY_VERIFY(owner->property("rowsReady").toBool());
     QVERIFY(!owner->property("gainLit").toBool()&&!owner->property("eqLit").toBool());
     QCOMPARE(owner->property("eqGlowOpacity").toDouble(),0.0);
+    QVERIFY(owner->setProperty("matching",true));
+    QVERIFY(owner->setProperty("domainMask",1));
     QVERIFY(owner->setProperty("evaluating",QStringList{QStringLiteral("rgsml.dsp.parametric-eq")}));
     QTRY_VERIFY(owner->property("eqLit").toBool());
     QTRY_VERIFY(owner->property("eqGlowOpacity").toDouble()>0.95);
+    QTRY_VERIFY(owner->property("tonalArc").toBool());
+    QVERIFY(!owner->property("stereoArc").toBool()&&!owner->property("zeroArc").toBool());
+    QTRY_VERIFY(qAbs(owner->property("tonalGlow").toDouble()-owner->property("eqBreathOpacity").toDouble())<0.02);
     const auto pulse=owner->property("eqBreathOpacity").toDouble();
     QTRY_VERIFY(qAbs(owner->property("eqBreathOpacity").toDouble()-pulse)>0.08);
     QVERIFY(!owner->property("gainLit").toBool()&&!owner->property("serviceLit").toBool());
+    QVERIFY(owner->setProperty("domainMask",4));
+    QTRY_VERIFY(!owner->property("tonalArc").toBool()&&owner->property("stereoArc").toBool());
+    QTRY_VERIFY(owner->property("tonalGlow").toDouble()<0.01);
+    QTRY_VERIFY(qAbs(owner->property("stereoGlow").toDouble()-owner->property("eqBreathOpacity").toDouble())<0.02);
+    QVERIFY(owner->setProperty("domainMask",5));
+    QTRY_VERIFY(owner->property("tonalArc").toBool()&&owner->property("stereoArc").toBool());
+    QVERIFY(!owner->property("zeroArc").toBool());
+    QCOMPARE(owner->property("zeroGlow").toDouble(),0.0);
     QVERIFY(owner->setProperty("evaluating",QStringList{QStringLiteral("rgsml.dsp.gain"),QStringLiteral("rgsml.dsp.parametric-eq")}));
     QTRY_VERIFY(owner->property("gainLit").toBool()&&owner->property("eqLit").toBool());
     QVERIFY(!owner->property("serviceLit").toBool());
@@ -233,6 +286,10 @@ Window {
     QTRY_VERIFY(!owner->property("gainLit").toBool()&&!owner->property("eqLit").toBool());
     QTRY_VERIFY(owner->property("eqGlowOpacity").toDouble()<0.01);
     QVERIFY(owner->property("eqBypassed").toBool());
+    QVERIFY(owner->setProperty("matching",false));
+    QTRY_VERIFY(owner->property("tonalGlow").toDouble()<0.01&&owner->property("stereoGlow").toDouble()<0.01);
+    QCOMPARE(owner->property("tonalValue").toDouble(),80.0);
+    QCOMPARE(owner->property("stereoValue").toDouble(),95.0);
 }
 
 int main(int argc,char** argv)
