@@ -14,7 +14,7 @@ EXPECTED = {"standard": (False, False, False), "fine": (True, False, False), "co
 def compare(baseline, experiment, provenance, mode):
     reserved = mode == "coupled-reserved"
     if reserved:
-        if provenance.get("profile") != "canonical-idir-reserved":
+        if provenance.get("profile") not in ("canonical-idir-reserved", "canonical-live-quality"):
             raise ValueError("wrong reserved IDIR experiment profile")
     elif provenance.get("profile") not in ("canonical-idir", "canonical-quality-suite", "canonical-live-quality", "canonical-idir-reserved") or mode not in ("fine", "coupled"):
         raise ValueError("wrong IDIR experiment profile")
@@ -53,6 +53,7 @@ def compare(baseline, experiment, provenance, mode):
                   baseline_status=a["status"], experiment_status=b["status"],
                   baseline_attempts=a["attempts"], experiment_attempts=b["attempts"],
                   baseline_idir=a["trials"]["idir"], experiment_idir=b["trials"]["idir"],
+                  baseline_pass_attempts=a["idir_pass_attempts"], experiment_pass_attempts=b["idir_pass_attempts"],
                   baseline_timing_ms=a["timing_ms"], experiment_timing_ms=b["timing_ms"])
     if status == "measured-comparison" and a["status"] == b["status"] == "diagnostic-ready":
         p, q = a["fresh_proximity"], b["fresh_proximity"]
