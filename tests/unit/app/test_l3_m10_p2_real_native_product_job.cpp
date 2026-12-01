@@ -411,6 +411,18 @@ private slots:
         QCOMPARE(compared->coordinate_pair.ledger.accepted_count(),std::size_t{1});
         QCOMPARE(compared->coordinate_pair.score.balanced_target,0.0);
     }
+    void canonicalComponentResidualZeroLossMassRetained() {
+        a::BindingResiduals residuals{};
+        auto fixed=canonical_loudness_cost(8.0),current=canonical_loudness_cost(2.0);
+        residuals[24].residual_mass=1.0;residuals[24].weighted_loss=2.0;
+        std::vector<a::NativeComponentResidual> components{
+            {24U,0U,"a",0.0,0.5,0.0},{24U,1U,"b",2.0,0.5,2.0}};
+        const auto ranked=a::rank_native_component_residuals(components,residuals,fixed,current);
+        QVERIFY(ranked&&ranked->size()==1U);
+        QCOMPARE(ranked->front().contribution,2.0);
+        components.erase(components.begin());
+        QVERIFY(!a::rank_native_component_residuals(components,residuals,fixed,current));
+    }
     void canonicalIdirPolicyRejectsUnboundedWork() {
         canonical::IDIRPolicy policy;
         QVERIFY(canonical::valid_idir_policy(policy));
