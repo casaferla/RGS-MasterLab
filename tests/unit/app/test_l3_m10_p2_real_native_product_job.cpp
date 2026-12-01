@@ -673,9 +673,15 @@ private slots:
         QVERIFY(result&&result->cancelled&&!result->winner&&!result->evidence);
         QCOMPARE(calls,std::size_t{2});
     }
+    void canonicalNativeIdirRunsRealGainFixture_data() {
+        QTest::addColumn<bool>("includeP2");
+        QTest::newRow("bypassed-P2")<<true;
+        QTest::newRow("absent-P2")<<false;
+    }
     void canonicalNativeIdirRunsRealGainFixture() {
         namespace m10=a::m10_frozen;
-        const auto base=canonical_fixture();QVERIFY(base);
+        QFETCH(bool,includeP2);
+        const auto base=canonical_fixture(includeP2);QVERIFY(base);
         const auto fs=core::SampleRate::create(48000);
         const auto frames=core::FrameCount::create(48000*12);
         const auto block=core::FrameCount::create(4096);
