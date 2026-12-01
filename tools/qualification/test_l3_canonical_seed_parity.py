@@ -77,6 +77,25 @@ class CanonicalSeedParityTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             compare(serial, parallel.replace("peak_working_set=250", "peak_working_set=50"))
 
+    def test_rejected_trial_cannot_become_center_even_in_matching_arms(self):
+        def bad(text):
+            return text.replace(f"IDIR graph index=2 center={graph(2)}", f"IDIR graph index=2 center={graph(10)}")
+        with self.assertRaises(ValueError):
+            compare(bad(arm()), bad(arm(2)))
+
+    def test_unaccepted_final_candidate_is_invalid(self):
+        def bad(text):
+            return text.replace("role=selected sha256="+graph(9), "role=selected sha256="+graph(10)).replace(
+                "role=fresh sha256="+graph(9), "role=fresh sha256="+graph(10))
+        with self.assertRaises(ValueError):
+            compare(bad(arm()), bad(arm(2)))
+
+    def test_admitted_seed_is_required(self):
+        def bad(text):
+            return text.replace("winner graph role=seed sha256="+graph(2), "winner graph role=seed sha256="+graph(1))
+        with self.assertRaises(ValueError):
+            compare(bad(arm()), bad(arm(2)))
+
     def test_missing_graph_is_invalid(self):
         other = arm(2).replace(f"Canonical music seed graph index=0 sha256={graph(1)}\n", "")
         with self.assertRaises(ValueError):

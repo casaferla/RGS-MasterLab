@@ -58,8 +58,30 @@ def validate_graph_evidence(report, value):
         winners[role] = digest(row["sha256"])
     if "seed" in winners and winners["seed"] not in {row[1] for row in seeds}:
         raise ValueError("seed winner absent from seed graph ledger")
-    if "selected" in winners and winners["selected"] not in attempted:
-        raise ValueError("selected winner absent from graph ledger")
+    # A rejected trial cannot become a subsequent center. The accepted
+    # member of a same-center group becomes the next incumbent only after
+    # the whole group; the final selection may retain the original seed.
+    seed_trials = {count(row, "index"): row for row in entries(report, "seed trial")}
+    idir_trials = {count(row, "index"): row for row in entries(report, "IDIR trial")}
+    admitted_seeds = {sha for index, sha in seeds if flag(seed_trials[index], "admissible")}
+    incumbent = winners.get("seed")
+    if incumbent is not None and incumbent not in admitted_seeds:
+        raise ValueError("seed winner was not admitted")
+    if idir and incumbent is None:
+        raise ValueError("IDIR has no admitted initial seed")
+    accepted = None
+    for index, center, trial in idir:
+        if center != incumbent:
+            if accepted is None or center != accepted:
+                raise ValueError("IDIR center did not follow accepted incumbent")
+            incumbent, accepted = accepted, None
+        if flag(idir_trials[index], "accepted"):
+            if accepted is not None:
+                raise ValueError("multiple accepted trials from one incumbent")
+            accepted = trial
+    incumbent = accepted or incumbent
+    if "selected" in winners and winners["selected"] not in (winners.get("seed"), incumbent):
+        raise ValueError("selected winner is not the seed or final accepted incumbent")
     if "fresh" in winners and winners["fresh"] != winners.get("selected"):
         raise ValueError("fresh replay graph differs from selected graph")
     if value["status"] == "diagnostic-ready":
