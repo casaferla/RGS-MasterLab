@@ -26,6 +26,28 @@ struct TonalRefitResult final {
         mass+=c.frozen_normalized_weight*(c.protected_cell?4.0:1.0);
     }
     if(!std::isfinite(mass)||mass<=0.0)return {};
+    // T01 is a power fraction, not an absolute level. Use the actual
+    // Fixed energy distribution when available. Unobserved band mass is
+    // held unchanged in this proxy; native M11/M16 remain independent.
+    const bool has_energy=std::all_of(cells.begin(),cells.end(),
+        [](const auto& c){return c.fixed_power_fraction_db.has_value();});
+    if(!has_energy&&std::any_of(cells.begin(),cells.end(),
+        [](const auto& c){return c.fixed_power_fraction_db.has_value();}))return {};
+    std::vector<double> energy;
+    double remainder=0.0;
+    if(has_energy) {
+        double sum=0.0;
+        for(const auto& c:cells) {
+            const double db=*c.fixed_power_fraction_db;
+            if(!std::isfinite(db)||db>1e-8)return {};
+            const double p=std::pow(10.0,db/10.0);
+            if(!std::isfinite(p)||p<=0.0)return {};
+            energy.push_back(p);sum+=p;
+        }
+        if(!std::isfinite(sum)||sum<=0.0||sum>1.0+1e-6)return {};
+        if(sum>1.0)for(auto& p:energy)p/=sum;
+        remainder=std::max(0.0,1.0-sum);
+    }
     const auto gain=[](const dsp::EqBandParameters& band)->std::optional<double>{
         if(!band.enabled()||band.routing()!=dsp::EqRouting::STEREO)return {};
         if(const auto* b=std::get_if<dsp::BellPayload>(&band.payload()))return b->gain_db;
@@ -68,9 +90,17 @@ struct TonalRefitResult final {
         // T01 is a normalized shape: a common response offset is not
         // tonal correction. Estimate it on the same supported cells.
         double offset=0.0;
-        for(std::size_t i=0;i<cells.size();++i)
-            offset+=cells[i].frozen_normalized_weight*(cells[i].protected_cell?4.0:1.0)*
-                (response[i]-cells[i].residual_db)/mass;
+        if(has_energy) {
+            double total=remainder;
+            for(std::size_t i=0;i<cells.size();++i)
+                total+=energy[i]*std::pow(10.0,response[i]/10.0);
+            if(!std::isfinite(total)||total<=0.0)return {};
+            offset=10.0*std::log10(total);
+        }else {
+            for(std::size_t i=0;i<cells.size();++i)
+                offset+=cells[i].frozen_normalized_weight*(cells[i].protected_cell?4.0:1.0)*
+                    (response[i]-cells[i].residual_db)/mass;
+        }
         double loss=penalty;
         for(std::size_t i=0;i<cells.size();++i) {
             const double r=response[i]-offset-cells[i].residual_db;
