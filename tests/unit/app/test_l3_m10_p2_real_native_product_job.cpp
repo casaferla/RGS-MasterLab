@@ -183,6 +183,19 @@ private slots:
         policy.max_passes=2U;policy.step=0.0;QVERIFY(!canonical::valid_idir_policy(policy));
         policy.step=0.125;policy.minimum_improvement=-1.0;QVERIFY(!canonical::valid_idir_policy(policy));
     }
+    void canonicalIdirRebindPreservesImmutableAnchors() {
+        const auto base=canonical_fixture();QVERIFY(base);
+        const auto initial=canonical_gain_fixture_draft(*base,3.0);
+        const auto next=canonical_gain_fixture_draft(*base,6.0);QVERIFY(initial&&next);
+        const auto original=canonical_gain_fixture_inventory(*base,*initial);QVERIFY(original);
+        const auto current=canonical::idir_rebind_inventory(*base,*next,*original);QVERIFY(current);
+        QCOMPARE(original->bindings[0].initial_u,0.75);
+        QCOMPARE(current->bindings[0].initial_u,1.0);
+        const auto distance=canonical::idir_reference_distance(*original,*current);
+        QVERIFY(distance);QCOMPARE(*distance,0.25);
+        auto tampered=*original;tampered.bindings[0].weight+=1.0;
+        QVERIFY(!canonical::idir_rebind_inventory(*base,*next,tampered));
+    }
     void experimentalDynamicsReservationKeepsLegalCap() {
         namespace m09=a::m09_frozen;namespace m10=a::m10_frozen;
         m09::NativeFamilySeedBank bank;
