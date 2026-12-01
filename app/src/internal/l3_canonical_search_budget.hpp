@@ -1,5 +1,7 @@
 #pragma once
 #include "l3_canonical_idir_policy.hpp"
+#include <algorithm>
+#include <optional>
 
 namespace rgsml::app::l3_automatch::canonical {
 // Counts attempted candidate qualifications, including failures. Fixed
