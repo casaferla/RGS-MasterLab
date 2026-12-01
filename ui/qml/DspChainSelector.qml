@@ -11,7 +11,8 @@ Rectangle {
 
     property var adapterModel: null
     property var autoMatchModel: null
-    readonly property var evaluatingDspTypes: autoMatchModel ? autoMatchModel.evaluatingDspTypes : []
+    readonly property var evaluatingDspTypes: autoMatchModel && autoMatchModel.evaluatingDspTypes !== undefined
+        ? autoMatchModel.evaluatingDspTypes : []
     // Main installs one Product-backed native preset controller. A
     // standalone QML preview has no file mutation affordance.
     property var presetController: typeof dspPresetController !== "undefined"
@@ -504,6 +505,7 @@ Rectangle {
                                 lineHeight: 1.0
                                 verticalAlignment: Text.AlignTop
                                 ToolTip.text: root.stateHint(rowItem.moduleAdapter)
+                                    + (rowItem.candidateEvaluating ? " · AutoMatch candidate DSP role under evaluation" : "")
                                 ToolTip.visible: chainStateTooltipDwell.ready
                                 ToolTip.delay: 0
                                 StudioTooltipDwell {

@@ -476,6 +476,31 @@ private slots:
         }),std::ptrdiff_t{5});
         QVERIFY(!canonical::diverse_joint_seed_schedule(*base,bank,*requests,allow,{0U,0U,2U,3U}));
     }
+    void candidateActivityTracksOverlappingScopesAndClears() {
+        auto state=std::make_shared<a::CandidateActivity>();
+        const auto eq=a::candidate_activity_bit("rgsml.dsp.parametric-eq");
+        const auto comp=a::candidate_activity_bit("rgsml.dsp.compressor");
+        QVERIFY(eq&&comp&&eq!=comp);
+        QCOMPARE(a::candidate_activity_bit("rgsml.dsp.master-monitor"),0U);
+        QCOMPARE(state->mask(),0U);
+        {
+            const a::CandidateActivity::Scope one{state,eq};
+            QCOMPARE(state->mask(),eq);
+            {
+                const a::CandidateActivity::Scope two{state,eq|comp};
+                QCOMPARE(state->mask(),eq|comp);
+            }
+            QCOMPARE(state->mask(),eq);
+        }
+        QCOMPARE(state->mask(),0U);
+        {
+            const a::CandidateActivity::Scope fixed{state,0U};
+            QCOMPARE(state->mask(),0U);
+        }
+        const auto next=std::make_shared<a::CandidateActivity>();
+        const a::CandidateActivity::Scope stale{state,comp};
+        QCOMPARE(next->mask(),0U);
+    }
     void canonicalStandaloneCoverageReservesDistinctLegalRoles() {
         namespace m09=a::m09_frozen;
         const auto base=canonical_fixture(false);QVERIFY(base);

@@ -8,6 +8,7 @@
 #include <QQuickWindow>
 #include <QScopedPointer>
 #include <QStyleHints>
+#include <QStringList>
 #include <QTest>
 #include <QUrl>
 
@@ -16,6 +17,7 @@ class NumericFocusTest final : public QObject {
 private slots:
     void sharedNumericFocusAndReplacement();
     void eqGraphCoordinatesAgree();
+    void autoMatchGlowTracksRolesWithoutSelectingRows();
 };
 
 void NumericFocusTest::sharedNumericFocusAndReplacement()
@@ -148,6 +150,77 @@ Item {
             QTRY_VERIFY(owner->property("axesAgree").toBool());
         }
     }
+}
+
+void NumericFocusTest::autoMatchGlowTracksRolesWithoutSelectingRows()
+{
+    QQmlEngine engine;
+    engine.addImportPath(QLibraryInfo::path(QLibraryInfo::QmlImportsPath));
+    QQmlComponent component{&engine};
+    component.setData(R"qml(
+import QtQuick
+import QtQuick.Window
+import Rgsml.Ui 1.0
+Window {
+    id: win
+    width: 220
+    height: 240
+    visible: false
+    property var evaluating: []
+    QtObject {
+        id: activity
+        property var evaluatingDspTypes: win.evaluating
+    }
+    component ModuleStub: QtObject {
+        property string instanceId
+        property string typeId
+        property string editorContentKey
+        property string displayName: "Module"
+        property string configurationState: "Default"
+        property string stateText: "Default"
+        property string familyAccent: "#6683A1"
+        property bool bypassSupported: true
+        property bool bypass: true
+        property bool nonProcessingService: false
+        property bool hasError: false
+    }
+    ModuleStub { id: gain; instanceId: "gain"; typeId: "rgsml.dsp.gain"; editorContentKey: "INPUT_GAIN" }
+    ModuleStub { id: eq; instanceId: "eq"; typeId: "rgsml.dsp.parametric-eq"; editorContentKey: "PARAMETRIC_EQ" }
+    ModuleStub { id: service; instanceId: "service"; typeId: "rgsml.dsp.gain"; editorContentKey: "MASTER_MONITOR"; nonProcessingService: true }
+    QtObject {
+        id: chain
+        property var modules: [gain, eq, service]
+        property int selectedIndex: 0
+        property string selectedInstanceId: "gain"
+        function selectModuleByInstanceId(value) { selectedInstanceId = value }
+    }
+    DspChainSelector {
+        id: selector
+        anchors.fill: parent
+        adapterModel: chain
+        autoMatchModel: activity
+        presetController: null
+    }
+    readonly property bool rowsReady: selector.rowAt(0) && selector.rowAt(1) && selector.rowAt(2)
+    readonly property bool gainLit: rowsReady && selector.rowAt(0).candidateEvaluating
+    readonly property bool eqLit: rowsReady && selector.rowAt(1).candidateEvaluating
+    readonly property bool serviceLit: rowsReady && selector.rowAt(2).candidateEvaluating
+    readonly property string selectedId: chain.selectedInstanceId
+}
+)qml",QUrl{QStringLiteral("qrc:/rgsml/tests/automatch-glow.qml")});
+    QScopedPointer<QObject> owner{component.create()};
+    QVERIFY2(owner,qPrintable(component.errorString()));
+    QTRY_VERIFY(owner->property("rowsReady").toBool());
+    QVERIFY(!owner->property("gainLit").toBool()&&!owner->property("eqLit").toBool());
+    QVERIFY(owner->setProperty("evaluating",QStringList{QStringLiteral("rgsml.dsp.parametric-eq")}));
+    QTRY_VERIFY(owner->property("eqLit").toBool());
+    QVERIFY(!owner->property("gainLit").toBool()&&!owner->property("serviceLit").toBool());
+    QVERIFY(owner->setProperty("evaluating",QStringList{QStringLiteral("rgsml.dsp.gain"),QStringLiteral("rgsml.dsp.parametric-eq")}));
+    QTRY_VERIFY(owner->property("gainLit").toBool()&&owner->property("eqLit").toBool());
+    QVERIFY(!owner->property("serviceLit").toBool());
+    QCOMPARE(owner->property("selectedId").toString(),QStringLiteral("gain"));
+    QVERIFY(owner->setProperty("evaluating",QStringList{}));
+    QTRY_VERIFY(!owner->property("gainLit").toBool()&&!owner->property("eqLit").toBool());
 }
 
 int main(int argc,char** argv)
