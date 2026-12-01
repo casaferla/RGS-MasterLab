@@ -233,6 +233,19 @@ private slots:
         QVERIFY(!canonical::canonical_coordinate_pair(*inventory,1U,0.125));
         QVERIFY(!canonical::canonical_coordinate_pair(*inventory,0U,0.3));
     }
+    void canonicalPairDecodeRequiresAuthenticCenter() {
+        const auto base=canonical_fixture();QVERIFY(base);
+        const auto center=canonical_gain_fixture_draft(*base,3.0);QVERIFY(center);
+        const auto inventory=canonical_gain_fixture_inventory(*base,*center);QVERIFY(inventory);
+        const auto pair=canonical::decode_coordinate_pair(*base,*center,*inventory,0U,0.125,{});
+        QVERIFY(pair&&pair->size()==2U);
+        const std::vector<a::m10_frozen::ExactCacheBytes> seen{pair->front().candidate_identity};
+        const auto remaining=canonical::decode_coordinate_pair(*base,*center,*inventory,0U,0.125,seen);
+        QVERIFY(remaining&&remaining->size()==1U);
+        QVERIFY(remaining->front().candidate_identity==pair->back().candidate_identity);
+        auto invalid=*inventory;invalid.bindings[0].weight+=1.0;
+        QVERIFY(!canonical::decode_coordinate_pair(*base,*center,invalid,0U,0.125,{}));
+    }
     void canonicalIdirPolicyRejectsUnboundedWork() {
         canonical::IDIRPolicy policy;
         QVERIFY(canonical::valid_idir_policy(policy));
