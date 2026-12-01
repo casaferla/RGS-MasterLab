@@ -20,6 +20,7 @@
 #include "internal/l3_native_automatch_worker.hpp"
 #include "internal/l3_native_quality_names.hpp"
 #include "internal/l3_native_residual_reconcile.hpp"
+#include "internal/l3_native_residual_priority.hpp"
 #include "internal/l3_canonical_trial_render.hpp"
 #include "internal/l3_canonical_idir_proposals.hpp"
 #include "internal/l3_canonical_idir_priority.hpp"
@@ -728,6 +729,14 @@ private slots:
         residuals[0].residual_mass=0.25;residuals[0].weighted_loss=0.5;
         residuals[1].residual_mass=0.25;residuals[1].weighted_loss=1.0;
         QVERIFY(a::reconcile_binding_residuals(residuals,target));
+        const auto ranked=a::rank_native_residual_contributions(residuals,target);
+        QVERIFY(ranked&&ranked->size()==2U);
+        QCOMPARE((*ranked)[0].binding_index,std::size_t{1});
+        QCOMPARE((*ranked)[0].domain_loss_contribution,2.0);
+        QCOMPARE((*ranked)[1].domain_loss_contribution,1.0);
+        auto inconsistent=target;
+        inconsistent.domain_loss[0]=4.0;
+        QVERIFY(!a::rank_native_residual_contributions(residuals,inconsistent));
         target.domain_loss[0]=3.1;
         QVERIFY(!a::reconcile_binding_residuals(residuals,target));
         target.domain_loss[0]=3.0;
