@@ -9,6 +9,7 @@ import math
 import re
 from pathlib import Path
 from l3_music_replay_provenance import EXPECTED
+from l3_measured_candidate_pool import collect as collect_measured_pool
 from compare_l3_canonical_music import (
     PREFIX, DOMAIN_NAMES, entries, one, domains, fingerprint,
     finite, optional_number, read_report,
@@ -865,6 +866,9 @@ def summary(report):
         if not out["corrective_domains"] or any(
                 not out["fixed_proximity"]["domains"][name]["requested"] for name in out["corrective_domains"]):
             raise ValueError("invalid native corrective mask")
+    if masks:
+        out["measured_candidate_pool"] = collect_measured_pool(
+            report, out["fixed_proximity"], trial_domain_evidence(report))
     out["domain_opportunity_evidence"] = domain_opportunity_evidence(
         report, out["fixed_proximity"], out.get("fresh_proximity"))
     return out
