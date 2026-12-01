@@ -8,7 +8,7 @@ from l3_canonical_quality_report import bind_provenance, summary
 
 
 def compare(baseline, coverage, provenance):
-    if provenance.get("profile") != "canonical-coverage":
+    if provenance.get("profile") not in ("canonical-coverage", "canonical-quality-suite"):
         raise ValueError("wrong coverage experiment profile")
     a, b = (bind_provenance(summary(report), provenance) for report in (baseline, coverage))
     if (a["standalone_role_coverage"] is not False or b["standalone_role_coverage"] is not True
@@ -16,7 +16,8 @@ def compare(baseline, coverage, provenance):
             or b["bounded_input_gain_hypotheses"] is not False):
         raise ValueError("coverage A/B must vary only the standalone scheduling policy")
     keys = ("sample_rate_hz", "slots", "p2", "amounts", "independent_ceiling_db_tp",
-            "fixed_digest", "fixed_target", "fixed_proximity", "caps")
+            "fixed_digest", "fixed_target", "fixed_proximity", "caps",
+            "finer_second_pass", "gain_coupled_second_pass", "refine_active_input_gain")
     differences = [key for key in keys if a.get(key) != b.get(key)]
     if differences:
         return dict(status="incomparable-fixed-or-budget", differences=differences,

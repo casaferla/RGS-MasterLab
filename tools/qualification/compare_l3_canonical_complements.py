@@ -9,12 +9,12 @@ from l3_canonical_quality_report import bind_provenance, summary
 
 
 def compare(baseline, experiment, provenance):
-    if provenance.get("profile") != "canonical-complement":
+    if provenance.get("profile") not in ("canonical-complement", "canonical-quality-suite"):
         raise ValueError("wrong complement experiment profile")
     a, b = (bind_provenance(summary(report), provenance) for report in (baseline, experiment))
     keys = ("sample_rate_hz", "slots", "p2", "amounts", "independent_ceiling_db_tp",
             "fixed_digest", "fixed_target", "fixed_proximity", "bounded_input_gain_hypotheses",
-            "standalone_role_coverage")
+            "standalone_role_coverage", "finer_second_pass", "gain_coupled_second_pass", "refine_active_input_gain")
     differences = [key for key in keys if a.get(key) != b.get(key)]
     if differences:
         return dict(status="incomparable-fixed-or-budget", differences=differences, authorizes_product_apply=False)

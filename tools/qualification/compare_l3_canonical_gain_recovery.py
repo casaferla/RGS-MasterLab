@@ -17,13 +17,14 @@ def serial_mode(report):
 
 
 def compare(baseline, recovery, provenance):
-    if provenance.get("profile") != "canonical-recovery":
+    if provenance.get("profile") not in ("canonical-recovery", "canonical-quality-suite"):
         raise ValueError("wrong gain recovery experiment profile")
     a, b = (bind_provenance(summary(report), provenance) for report in (baseline, recovery))
     if a["bounded_input_gain_hypotheses"] is not False or b["bounded_input_gain_hypotheses"] is not True:
         raise ValueError("missing or inverted gain recovery policy")
     keys = ("sample_rate_hz", "slots", "p2", "amounts", "independent_ceiling_db_tp",
-            "fixed_digest", "fixed_target", "fixed_proximity", "caps", "standalone_role_coverage")
+            "fixed_digest", "fixed_target", "fixed_proximity", "caps", "standalone_role_coverage",
+            "finer_second_pass", "gain_coupled_second_pass", "refine_active_input_gain")
     differences = [key for key in keys if a.get(key) != b.get(key)]
     if differences:
         return dict(status="incomparable-fixed-or-budget", differences=differences,
