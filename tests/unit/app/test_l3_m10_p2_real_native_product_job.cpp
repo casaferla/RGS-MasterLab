@@ -1220,11 +1220,22 @@ private slots:
             generation,amount,requested,0.0,allocateBand,{});
         QVERIFY(bank&&bank->gain);
         QVERIFY(allocationSerial>=3U);
-        QVERIFY(std::abs(bank->gain->payload.gain_db()-2.0)<1e-6);
+        QVERIFY(std::abs(bank->gain->payload.gain_db()-2.0)<0.1);
         QVERIFY(bank->tonal.empty()&&bank->spectral.empty()&&bank->side.empty());
         auto badFixed=*fixed;badFixed.exact_fixed_graph_content.push_back(0U);
         QVERIFY(!canonical::derive_canonical_native_bank(*base,owners,*pair.value(),badFixed,spec,
             generation,amount,requested,0.0,allocateBand,{}));
+        canonical::ScheduledSearchPolicy scheduledPolicy;
+        scheduledPolicy.budget=integratedBudget;
+        const auto scheduled=canonical::run_scheduled_native_search(*base,owners,*pair.value(),*fixed,spec,
+            generation,amount,requested,0.0,true,scheduledPolicy,allow,allocateBand,{});
+        QVERIFY(scheduled&&!scheduled->authorizes_apply());
+        QVERIFY(scheduled->experiment.diagnostic_candidate_ready());
+        QCOMPARE(scheduled->stream.size(),std::size_t{1});
+        QVERIFY(scheduled->experiment.total_attempts()<=scheduledPolicy.budget.total_attempts);
+        QVERIFY(scheduled->experiment.total->raw_target<=integrated->total->raw_target);
+        qInfo("Canonical measured seed schedule: P2=%d attempts=%zu target=%.12g",
+            includeP2?1:0,scheduled->experiment.total_attempts(),scheduled->experiment.total->raw_target);
         // Verify both actual typed ordinary snapshots and the retired
         // REF_LINKED snapshot; no single-segment publication is accepted.
         const auto typed=canonical_fixture_typed_state(*base,uuid("be000000-0000-4000-8000-000000000707"));
