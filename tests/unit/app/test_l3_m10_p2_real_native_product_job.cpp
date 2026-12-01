@@ -472,6 +472,14 @@ private slots:
         QVERIFY((*stream)[1].disposition==canonical::SeedDisposition::not_available);
         QVERIFY((*stream)[2].disposition==canonical::SeedDisposition::not_available);
     }
+    void canonicalOptionalP2PresenceIsImmutable() {
+        const auto six=canonical_fixture(false),seven=canonical_fixture();QVERIFY(six&&seven);
+        const auto draftSix=canonical_gain_fixture_draft(*six,3.0),draftSeven=canonical_gain_fixture_draft(*seven,3.0);
+        QVERIFY(draftSix&&draftSeven);
+        QVERIFY(!canonical::exact_draft_current(*six,*draftSeven,six->chain,six->bindings));
+        QVERIFY(!canonical::exact_draft_current(*seven,*draftSix,seven->chain,seven->bindings));
+        QVERIFY(!canonical::exact_draft_current(*six,*draftSix,seven->chain,seven->bindings));
+    }
     void canonicalIdirPolicyRejectsUnboundedWork() {
         canonical::IDIRPolicy policy;
         QVERIFY(canonical::valid_idir_policy(policy));
