@@ -34,6 +34,39 @@ def normalized_rows(report, kind):
     return [{k: v for k, v in row.items() if k != "elapsed_us"} for row in entries(report, kind)]
 
 
+def validate_graph_evidence(report, value):
+    seeds = graph_rows(report, "seed graph", ("sha256",))
+    idir = graph_rows(report, "IDIR graph", ("center", "trial"))
+    for rows, kind in ((seeds, "seed trial"), (idir, "IDIR trial")):
+        if [row[0] for row in rows] != [count(row, "index") for row in entries(report, kind)]:
+            raise ValueError(f"{kind}: graph ledger does not reconcile")
+    if len({row[1] for row in seeds}) != len(seeds):
+        raise ValueError("duplicate exact seed graph")
+    attempted = {row[1] for row in seeds}
+    for _, center, trial in idir:
+        if center not in attempted or trial in attempted or center == trial:
+            raise ValueError("IDIR graph is not a new trial from an attempted center")
+        attempted.add(trial)
+    winners = {}
+    for row in entries(report, "winner graph"):
+        role = row["role"]
+        if role not in ("seed", "selected", "fresh") or role in winners:
+            raise ValueError("invalid or duplicate winner role")
+        winners[role] = digest(row["sha256"])
+    if "seed" in winners and winners["seed"] not in {row[1] for row in seeds}:
+        raise ValueError("seed winner absent from seed graph ledger")
+    if "selected" in winners and winners["selected"] not in attempted:
+        raise ValueError("selected winner absent from graph ledger")
+    if "fresh" in winners and winners["fresh"] != winners.get("selected"):
+        raise ValueError("fresh replay graph differs from selected graph")
+    if value["status"] == "diagnostic-ready":
+        if set(winners) != {"seed", "selected", "fresh"}:
+            raise ValueError("ready parity report lacks complete winner graph evidence")
+        for role in ("selected", "fresh"):
+            fingerprint(report, role)
+    return seeds, idir
+
+
 def compare(serial, parallel):
     a, b = summary(serial), summary(parallel)
     left_mode = one([row for row in entries(serial, "concurrency") if "requested_seed_lanes" in row], "serial concurrency")
@@ -48,6 +81,8 @@ def compare(serial, parallel):
         return {"status": "incomparable-fixed-or-policy", "mismatches": mismatches}
     if a["status"] == b["status"] == "fixed-already-satisfies":
         return {"status": "inconclusive-fixed-already-satisfies"}
+    validate_graph_evidence(serial, a)
+    validate_graph_evidence(parallel, b)
     left = one(entries(serial, "concurrency outcome"), "serial outcome")
     right = one(entries(parallel, "concurrency outcome"), "parallel outcome")
     companions = count(right, "companion_completed")
@@ -73,6 +108,8 @@ def compare(serial, parallel):
         if bool(left_digest) != bool(right_digest) or (left_digest and
                 fingerprint(serial, role) != fingerprint(parallel, role)):
             differences.append(f"{role} numerical population")
+    if not a["trials"]["seed"]["measured"] or not b["trials"]["seed"]["measured"]:
+        return {"status": "inconclusive-no-measured-seed", "companion_completed": companions}
     if differences:
         return {"status": "mismatch", "differences": differences,
                 "companion_completed": companions, "serial_fallbacks": fallbacks}
