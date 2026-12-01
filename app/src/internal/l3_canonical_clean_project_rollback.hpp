@@ -15,7 +15,7 @@ struct CleanProjectRollback final {
     const TypedTransition& transaction,const MasteringChainState& typed_live,
     const dsp::ProcessingChain& linked_live,std::span<const dsp::ModuleExecutionBinding> linked_bindings,
     core::Uuid linked_id) {
-    if(!original.after_matches(live))return {};
+    if(original.linked_id()!=linked_id||!original.after_matches(live))return {};
     const auto rebuilt=CleanProjectDraft::prepare(original.prior(),transaction,linked_id);
     if(!rebuilt||!rebuilt->after_matches(live))return {};
     auto typed=prepare_typed_rollback(transaction,typed_live,linked_live,linked_bindings);
