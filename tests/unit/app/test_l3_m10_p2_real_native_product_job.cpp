@@ -2933,6 +2933,47 @@ void P2RealNativeProductTest::nativeMicroSeedUsesFixedEventTargetsAndRealC00Payl
     QVERIFY(noEvent.reason==m09::MicroReason::missing_exact_fixed_or_event_evidence);
     QVERIFY(a::native_micro_reason_name(noEvent.reason)=="missing-fixed-or-event-evidence");
     QVERIFY(!m09::native_micro_variant_payload(micro,m09::MicroMode::none));
+    // Missing event evidence may not be relabelled as measured micro.
+    QVERIFY(!m09::derive_native_crest_probe(fixed,amount,requested));
+    auto crestFixed=fixed;
+    for(auto& slot:crestFixed.measured_fixed) {
+        const bool crest=slot.binding_id=="rgsml.reference-match.binding.dynamics.d04"||
+            slot.binding_id=="rgsml.reference-match.binding.dynamics.d06";
+        for(auto& component:slot.configured) {
+            component.reference.z=crest?4.0:0.0;
+            if(slot.binding_id=="rgsml.reference-match.binding.dynamics.d07"||
+               slot.binding_id=="rgsml.reference-match.binding.dynamics.d08"||
+               slot.binding_id=="rgsml.reference-match.binding.dynamics.d09") {
+                component.current_valid=false;component.paired_native_support=0.0;
+            }
+        }
+    }
+    const auto probe=m09::derive_native_crest_probe(crestFixed,amount,requested);
+    QVERIFY(probe);
+    QCOMPARE(probe->voting_components,std::size_t{4});
+    QCOMPARE(probe->voting_groups,2U);
+    QCOMPARE(probe->signed_amount_db,1.0);
+    const auto probeAttack=m09::native_crest_probe_payload(*probe,m09::MicroMode::attack);
+    const auto probeSustain=m09::native_crest_probe_payload(*probe,m09::MicroMode::sustain);
+    const auto probeBalanced=m09::native_crest_probe_payload(*probe,m09::MicroMode::balanced);
+    QVERIFY(probeAttack&&probeSustain&&probeBalanced);
+    QCOMPARE(probeAttack->attack_amount_db(),1.0);
+    QCOMPARE(probeSustain->sustain_amount_db(),-1.0);
+    QCOMPARE(probeBalanced->attack_amount_db(),0.5);
+    QCOMPARE(probeBalanced->sustain_amount_db(),-0.5);
+    QVERIFY(!m09::native_crest_probe_payload(*probe,m09::MicroMode::none));
+    QVERIFY(!m09::derive_native_micro_seed(crestFixed,amount,requested,false).limited_db);
+    QVERIFY(!m09::derive_native_crest_probe(crestFixed,amount,{false,false,false,false}));
+    for(auto& slot:crestFixed.measured_fixed)if(slot.binding_id=="rgsml.reference-match.binding.dynamics.d04"||
+        slot.binding_id=="rgsml.reference-match.binding.dynamics.d06")
+        for(auto& component:slot.configured)component.reference.z=-4.0;
+    const auto negative=m09::derive_native_crest_probe(crestFixed,amount,requested);
+    QVERIFY(negative);
+    QCOMPARE(negative->signed_amount_db,-1.0);
+    for(auto& slot:crestFixed.measured_fixed)if(slot.binding_id=="rgsml.reference-match.binding.dynamics.d04"||
+        slot.binding_id=="rgsml.reference-match.binding.dynamics.d06")
+        for(auto& component:slot.configured)component.current_candidate_z=component.reference.z;
+    QVERIFY(!m09::derive_native_crest_probe(crestFixed,amount,requested));
 }
 void P2RealNativeProductTest::nativeLoudnessSeedUsesFixedIntegratedAndIndependentTp() {
     namespace m09=a::m09_frozen;
