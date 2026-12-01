@@ -435,6 +435,24 @@ private slots:
         QVERIFY(canonical::coordinate_probe_rank(F::gain_db)<canonical::coordinate_probe_rank(F::q));
         QVERIFY(canonical::coordinate_probe_rank(F::p2_drive_db)<canonical::coordinate_probe_rank(F::p2_ceiling_db_tp));
     }
+    void canonicalOptionalP2DoesNotInventTerminal() {
+        const auto base=canonical_fixture(false);QVERIFY(base);
+        QVERIFY(base->inventory.usable()&&!base->inventory.has_p2());
+        canonical::SeedPermissions allow;allow.allow_payload_change.fill(true);allow.allow_activation.fill(true);
+        const auto gain=canonical::canonical_gain_seed(*base,2.0,canonical::GainDestination::input_gain,allow);
+        QVERIFY(gain);
+        QVERIFY(!canonical::canonical_gain_seed(*base,2.0,canonical::GainDestination::p2_drive,allow));
+        const auto center=canonical::draft(*base,std::span<const canonical::SlotEdit>{&*gain,1});
+        QVERIFY(center&&center->bindings.size()==6U);
+        const canonical::CoordinateRequest unavailable{canonical::Slot::p2,base->bindings[0].instance_id,
+            a::m09_frozen::NativeField::p2_drive_db,{},{},{}};
+        QVERIFY(!canonical::bind_coordinate(*center,unavailable,48000));
+        const auto inventory=canonical_gain_fixture_inventory(*base,*center);QVERIFY(inventory);
+        const std::array<double,1> u{0.75};
+        const auto decoded=canonical::decode_coordinates(*base,*center,*inventory,u);
+        QVERIFY(decoded&&decoded->bindings.size()==6U);
+        QCOMPARE(std::get<dsp::GainParameters>(decoded->bindings[0].parameters).gain_db(),3.0);
+    }
     void canonicalIdirPolicyRejectsUnboundedWork() {
         canonical::IDIRPolicy policy;
         QVERIFY(canonical::valid_idir_policy(policy));
