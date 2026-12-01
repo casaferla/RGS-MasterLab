@@ -7,8 +7,7 @@ enum class GainDestination:std::uint8_t {input_gain,p2_drive};
     const Baseline& baseline,double residual_db,GainDestination destination,
     const SeedPermissions& permissions) {
     if(!std::isfinite(residual_db)||std::abs(residual_db)>6.0||
-       !baseline.inventory.complete()||baseline.bindings.size()!=7U||
-       baseline.chain.instances().size()!=7U)return {};
+       !inspect(baseline.chain,baseline.bindings).usable())return {};
     const auto make=[&](Slot slot,dsp::ModuleParameterPayload payload)->std::optional<SlotEdit>{
         if(!seed_edit_allowed(baseline,slot,payload,false,permissions))return {};
         const auto i=*slot_index(slot);
@@ -23,6 +22,7 @@ enum class GainDestination:std::uint8_t {input_gain,p2_drive};
         return make(Slot::input_gain,*next.value());
     }
     if(destination==GainDestination::p2_drive) {
+        if(!inspect(baseline.chain,baseline.bindings).has_p2())return {};
         const auto* prior=std::get_if<dsp::StreamingTruePeakLimiterParameters>(&baseline.bindings[6].parameters);
         if(!prior)return {};
         // Activating P2 changes limiter behavior, not just gain. Always
