@@ -51,7 +51,7 @@ def outputs(profile):
     return {
         "profile": profile,
         "quality": str(quality).lower(),
-        "canonical_live_owner": str(profile in ("canonical-live-owner", "canonical-live-quality", "canonical-live-repair")).lower(),
+        "canonical_live_owner": str(profile in ("canonical-live-owner", "canonical-live-quality", "canonical-live-repair", "canonical-peak-repair-idir")).lower(),
         "canonical_parallel": str(profile == "canonical-parity").lower(),
         "canonical_recovery": str(profile in ("canonical-recovery", "canonical-quality-suite")).lower(),
         "canonical_coverage": str(profile in ("canonical-coverage", "canonical-quality-suite")).lower(),
