@@ -2712,9 +2712,12 @@ ApplicationWindow {
                                                     property alias profileGlyph: profileIcon
                                                     width: (processingProfileRow.width - 2 * processingProfileRow.spacing) / 3
                                                     height: processingProfileRow.height
-                                                    HoverHandler { id: profileHover }
-                                                    ToolTip.visible: profileHover.hovered
-                                                    ToolTip.delay: 450
+                                                    StudioTooltipDwell {
+                                                        id: profileDwell
+                                                        anchors.fill: parent
+                                                    }
+                                                    ToolTip.visible: profileDwell.ready
+                                                    ToolTip.delay: 0
                                                     ToolTip.text: modelData.title + " — not available yet"
                                                     Button {
                                                         id: profilePlaceholder
