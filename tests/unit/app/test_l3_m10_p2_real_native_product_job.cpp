@@ -21,6 +21,7 @@
 #include "internal/l3_native_quality_names.hpp"
 #include "internal/l3_native_residual_reconcile.hpp"
 #include "internal/l3_canonical_trial_render.hpp"
+#include "internal/l3_canonical_idir_proposals.hpp"
 #include "internal/l3_canonical_idir_priority.hpp"
 #include "internal/l3_canonical_native_qualification.hpp"
 #include "internal/l3_canonical_gain_fold.hpp"
@@ -228,6 +229,33 @@ private slots:
         QVERIFY(std::none_of(filtered->begin(),filtered->end(),[](const auto& item){return item.slot==canonical::Slot::peq;}));
         residuals[5].residual_mass=0.0;
         QVERIFY(!canonical::idir_priorities(residuals,eligible));
+    }
+    void canonicalIdirProbesAreBoundedAndSameCenter() {
+        const auto base=canonical_fixture();QVERIFY(base);
+        const auto gain=dsp::GainParameters::create(3.0);
+        const auto transient=dsp::TransientShaperParameters::create(1.0,-0.5);QVERIFY(gain&&transient);
+        const std::array<canonical::SlotEdit,2> edits{{
+            {canonical::Slot::input_gain,base->bindings[0].instance_id,*gain.value(),false},
+            {canonical::Slot::transient,base->bindings[3].instance_id,*transient.value(),false}}};
+        const auto center=canonical::draft(*base,edits);QVERIFY(center);
+        using F=a::m09_frozen::NativeField;
+        const std::array<canonical::CoordinateRequest,2> requests{{
+            {canonical::Slot::input_gain,edits[0].instance,F::gain_db,{},{},{}},
+            {canonical::Slot::transient,edits[1].instance,F::attack_amount_db,{},{},{}}}};
+        const auto inv=canonical::coordinate_inventory(*base,*center,requests,48000);QVERIFY(inv);
+        const auto proposals=canonical::idir_proposals(*inv,canonical::Slot::input_gain,0.125,2U);QVERIFY(proposals);
+        QCOMPARE(proposals->size(),std::size_t{2});
+        for(const auto& proposal:*proposals) {
+            QVERIFY(proposal.center_identity==center->candidate_identity);
+            QCOMPARE(proposal.normalized[1],inv->bindings[1].initial_u);
+            const auto decoded=canonical::decode_coordinates(*base,*center,*inv,proposal.normalized);QVERIFY(decoded);
+            QVERIFY(decoded->candidate_identity!=center->candidate_identity);
+            QVERIFY(decoded->bindings[3]==center->bindings[3]);
+        }
+        const auto limited=canonical::idir_proposals(*inv,canonical::Slot::input_gain,0.125,1U);
+        QVERIFY(limited&&limited->size()==1U);
+        QVERIFY(!canonical::idir_proposals(*inv,canonical::Slot::input_gain,0.5,2U));
+        QVERIFY(!canonical::idir_proposals(*inv,canonical::Slot::input_gain,0.125,0U));
     }
     void canonicalCoordinatesRespectExplicitEligibility() {
         const auto base=canonical_fixture();QVERIFY(base);
