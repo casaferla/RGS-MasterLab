@@ -725,6 +725,33 @@ def summary(report):
         raise ValueError("tonal refit evidence outside explicit policy")
     out["tonal_refit_audit"] = refit_rows
     out["seed_families"] = seed_family_evidence(report)
+    centers = {}
+    seed_graphs = {count(row, "index"): row["sha256"] for row in entries(report, "seed graph")}
+    for row in entries(report, "archive center"):
+        role, index = row["role"], count(row, "index")
+        if role not in ("overall", "tonal", "dynamics", "active_gain_joint") or role in centers:
+            raise ValueError("invalid or duplicate archive role")
+        if index >= len(out["seed_families"]):
+            raise ValueError("archive index outside seed stream")
+        candidate = out["seed_families"][index]
+        if (not candidate.get("measured") or not candidate.get("admissible") or
+                not candidate.get("peak_pass") or not candidate.get("protected_pass") or
+                not candidate.get("stereo_pass") or seed_graphs.get(index) != row["sha256"] or
+                re.fullmatch(r"[a-fA-F0-9]{64}", row["sha256"]) is None):
+            raise ValueError("archive center is not an admitted measured graph")
+        for name in DOMAIN_NAMES:
+            if out["fixed_proximity"]["domains"][name]["requested"]:
+                observed = candidate.get("domains", {}).get(name, {})
+                if observed.get("loss") is None or observed.get("raw_pct") is None:
+                    raise ValueError("archive center has incomplete requested evidence")
+        if role == "active_gain_joint":
+            slots = {count(item, "slot"): item for item in entries(report, "graph slot")
+                     if count(item, "seed") == index}
+            if (set(slots) != set(range(out["slots"])) or flag(slots[0], "bypass") or
+                    not any(not flag(slots[i], "bypass") for i in range(1, 6))):
+                raise ValueError("archive joint center lacks active Gain and DSP")
+        centers[role] = dict(index=index, sha256=row["sha256"])
+    out["archive_nominations"] = centers
     out["seed_role_coverage"] = seed_role_coverage(out["seed_families"])
     out["seed_domain_frontier"] = seed_domain_frontier(out["seed_families"], out["fixed_proximity"], ceiling)
     out["complement_evidence"] = complement_evidence(report, out["seed_families"])
