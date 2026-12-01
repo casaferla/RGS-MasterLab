@@ -139,6 +139,16 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual(outputs("quality")["canonical_peak_repair"], "false")
         self.assertEqual(outputs("canonical-live-quality")["canonical_peak_repair"], "false")
 
+    def test_live_repair_retains_owner_without_repeating_other_arms(self):
+        value = outputs(resolve("push", head_message="focused [music=canonical-live-repair]"))
+        self.assertEqual(value, outputs(resolve("workflow_dispatch", "canonical-live-repair")))
+        for key in ("quality", "canonical_live_owner", "canonical_peak_repair"):
+            self.assertEqual(value[key], "true")
+        for key in ("canonical_idir", "canonical_idir_reserved", "canonical_headroom",
+                    "canonical_headroom_complement", "canonical_complement",
+                    "canonical_parallel", "legacy_serial", "legacy_parallel", "canonical_suite"):
+            self.assertEqual(value[key], "false")
+
     def test_commit_body_does_not_opt_in(self):
         self.assertEqual(resolve("push", head_message="Docs\n[music=transition]"), "quality")
 
