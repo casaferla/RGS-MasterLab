@@ -2509,6 +2509,24 @@ ApplicationWindow {
                             readonly property var domainNames: ["Tonal", "Dynamics", "Stereo", "Loudness"]
                             readonly property var domainColors: ["#4E86C6", "#C4774A", "#4A9A88", "#D3AE66"]
 
+                            function verifyActionUnderlightContract() {
+                                const layers = [autoMatchActionUnderlightHalo, autoMatchActionUnderlightCore]
+                                for (const layer of layers) {
+                                    const g = layer.gradient
+                                    if (!g || g.orientation !== Gradient.Horizontal || g.stops.length !== 5)
+                                        return false
+                                    const s = g.stops
+                                    if (s[0].position !== 0 || s[4].position !== 1
+                                        || Math.abs(s[2].position - 0.5) > 0.001
+                                        || Math.abs(s[1].position + s[3].position - 1) > 0.001
+                                        || s[0].color.a !== 0 || s[4].color.a !== 0
+                                        || Math.abs(s[1].color.a - s[3].color.a) > 0.001
+                                        || s[2].color.a <= s[1].color.a || s[1].color.a <= 0)
+                                        return false
+                                }
+                                return autoMatchActionUnderlight.visible ===
+                                    (adaptiveContextWorkspace.matching && root.autoMatchBreathing)
+                            }
                             function verifyAmountLayout() {
                                 if (!totalAmount.geometryValid(adaptiveContextWorkspace)
                                     || amountDomains.count !== 4
@@ -2737,6 +2755,7 @@ ApplicationWindow {
                                                 visible: adaptiveContextWorkspace.matching && root.autoMatchBreathing
                                                 opacity: root.autoMatchBreath * 0.78
                                                 Rectangle {
+                                                    id: autoMatchActionUnderlightHalo
                                                     objectName: "autoMatchActionUnderlightHalo"
                                                     anchors.horizontalCenter: parent.horizontalCenter
                                                     anchors.bottom: parent.bottom
@@ -2753,6 +2772,7 @@ ApplicationWindow {
                                                     }
                                                 }
                                                 Rectangle {
+                                                    id: autoMatchActionUnderlightCore
                                                     objectName: "autoMatchActionUnderlightCore"
                                                     anchors.horizontalCenter: parent.horizontalCenter
                                                     anchors.bottom: parent.bottom
