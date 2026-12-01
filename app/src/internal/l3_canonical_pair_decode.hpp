@@ -7,6 +7,12 @@ namespace rgsml::app::l3_automatch::canonical {
     std::size_t index,double step,const std::vector<m10_frozen::ExactCacheBytes>& seen) {
     if(inventory.center_identity!=center.candidate_identity||
        !exact_draft_current(baseline,center,baseline.chain,baseline.bindings))return {};
+    // Verify the whole inventory even if a particular direction has no
+    // legal draft (e.g. it would return exactly to Fixed).
+    std::vector<double> center_values;
+    for(const auto& item:inventory.bindings)center_values.push_back(item.initial_u);
+    const auto checked=decode_coordinates(baseline,center,inventory,center_values);
+    if(!checked||checked->candidate_identity!=center.candidate_identity)return {};
     const auto proposals=canonical_coordinate_pair(inventory,index,step);
     if(!proposals)return {};
     std::vector<CandidateDraft> out;
