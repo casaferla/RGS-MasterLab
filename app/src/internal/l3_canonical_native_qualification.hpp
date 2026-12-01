@@ -6,6 +6,7 @@
 #include "l3_m08_native_gold_proximity.hpp"
 #include "l3_native_binding_residual_audit.hpp"
 #include "l3_native_component_residuals.hpp"
+#include "offline_pcm_digest_qt.hpp"
 namespace rgsml::app::l3_automatch::canonical {
 struct NativeDraftQualification final {
     m10_frozen::ExactCacheBytes candidate_identity;
@@ -19,6 +20,9 @@ struct NativeDraftQualification final {
     std::optional<double> full_m16_peak{},independent_ceiling{};
     std::optional<QualificationContext> context{};
     QualificationPass pass{QualificationPass::candidate};
+    // Fresh-only digest of the very PCM measured by the native analyzers.
+    // No additional render and no hashing of every exploratory trial.
+    std::string fresh_pcm_sha256{};
     [[nodiscard]] bool admissible_diagnostic()const noexcept {
         return target.valid_measured()&&proximity.canonical_population_current&&safety.passes();
     }
@@ -76,6 +80,11 @@ struct NativeDraftQualification final {
     auto observed=measure_real_product_candidate_once(job,std::move(spec),cancellation);
     if(!observed||!observed.value()->exact_full_resource_m16||
        (cancellation&&cancellation->load(std::memory_order_acquire)))return {};
+    std::string freshDigest;
+    if(pass==QualificationPass::fresh_replay) {
+        freshDigest=rgsml::app::internal::native_pcm_sha256(observed.value()->actual.rendered.view()).toStdString();
+        if(freshDigest.size()!=64U||(cancellation&&cancellation->load(std::memory_order_acquire)))return {};
+    }
     auto peak=std::move(*observed.value()->exact_full_resource_m16);
     M10P2FullNativeEvidence measured{std::move(*observed.value()),std::move(peak)};
     const auto candidate_owner=native_product_candidate_identity(owners.current_owner,*ticket);
@@ -99,6 +108,6 @@ struct NativeDraftQualification final {
     if(!components||(cancellation&&cancellation->load(std::memory_order_acquire)))return {};
     return NativeDraftQualification{job.candidate().candidate_identity,*ticket,
         std::move(target),std::move(proximity),std::move(safety),*residuals,*components,*population,
-        measured.m16_actual_p2_output.global_linear_peak(),independent_ceiling,*context,pass};
+        measured.m16_actual_p2_output.global_linear_peak(),independent_ceiling,*context,pass,std::move(freshDigest)};
 }
 } // namespace rgsml::app::l3_automatch::canonical
