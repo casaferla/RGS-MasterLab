@@ -35,6 +35,7 @@
 #include "internal/l3_canonical_typed_replay.hpp"
 #include "internal/l3_canonical_diagnostic_total.hpp"
 #include "internal/l3_canonical_native_search_experiment.hpp"
+#include "internal/l3_canonical_seed_coordinate_requests.hpp"
 #include "internal/l3_native_component_frequency.hpp"
 #include "internal/l3_canonical_native_seed_screen.hpp"
 #include "internal/l3_canonical_gain_fold.hpp"
@@ -249,6 +250,17 @@ private slots:
         QCOMPARE(bands.back().spec().control.range_db,-1.5);
         const std::array<m09::NativePhysicalField,1> illegal{{{m09::NativeField::range_db,user.band_id,-1.0}}};
         QVERIFY(!canonical::apply_canonical_physical_fields(dsp::ModuleParameterPayload{*seed.value()},illegal));
+    }
+    void canonicalSeedStrengthCoordinatesRespectExplicitPermissions() {
+        const auto base=canonical_fixture(false);QVERIFY(base);
+        const auto seed=canonical_gain_fixture_draft(*base,1.0);QVERIFY(seed);
+        canonical::SeedPermissions allow;allow.allow_payload_change[0]=true;
+        const auto plan=canonical::seed_strength_coordinates(*base,*seed,48000,allow);
+        QVERIFY(plan&&plan->bindings.size()==1U);
+        QVERIFY(plan->bindings.front().request.slot==canonical::Slot::input_gain);
+        QVERIFY(!plan->bindings.front().request.band&&!plan->bindings.front().request.frequency_bounds);
+        QVERIFY(!canonical::seed_strength_coordinates(*base,*seed,32000,allow));
+        QVERIFY(!canonical::seed_strength_coordinates(*base,*seed,48000,canonical::SeedPermissions{}));
     }
     void canonicalUnifiedSearchBudgetReservesFreshReplay() {
         canonical::SearchBudget budget;
