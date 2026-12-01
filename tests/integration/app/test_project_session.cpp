@@ -1139,6 +1139,10 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         const auto coverageMode=qEnvironmentVariable("RGSML_L3_CANONICAL_ROLE_COVERAGE",QStringLiteral("0"));
         QVERIFY(coverageMode==QStringLiteral("0")||coverageMode==QStringLiteral("1"));
         research.standalone_role_coverage=coverageMode==QStringLiteral("1");
+        const auto tonalRefitMode=qEnvironmentVariable("RGSML_L3_CANONICAL_TONAL_REFIT",QStringLiteral("0"));
+        QVERIFY(tonalRefitMode==QStringLiteral("0")||tonalRefitMode==QStringLiteral("1"));
+        research.robust_tonal_refit=tonalRefitMode==QStringLiteral("1");
+        QVERIFY(!qualifyOwner||!research.robust_tonal_refit);
         const auto complementMode=qEnvironmentVariable("RGSML_L3_CANONICAL_COMPLEMENTS",QStringLiteral("0"));
         QVERIFY(complementMode==QStringLiteral("0")||complementMode==QStringLiteral("2"));
         research.budget.complement_attempts=complementMode==QStringLiteral("2")?2U:0U;
@@ -1155,11 +1159,11 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         research.budget.refinement.reserve_second_pass=idirMode==QStringLiteral("coupled-reserved");
         research.refine_unchanged_active_input_gain=research.budget.refinement.gain_coupled_second_pass;
         QVERIFY(can::valid_search_budget(research.budget));
-        qInfo("Canonical music policy bounded_input_gain_hypotheses=%d standalone_role_coverage=%d finer_second_pass=%d gain_coupled_second_pass=%d refine_active_input_gain=%d fixed_headroom_gain_hypotheses=%d joint_headroom_gain_hypothesis=%d reserve_second_pass=%d",
+        qInfo("Canonical music policy bounded_input_gain_hypotheses=%d standalone_role_coverage=%d finer_second_pass=%d gain_coupled_second_pass=%d refine_active_input_gain=%d fixed_headroom_gain_hypotheses=%d joint_headroom_gain_hypothesis=%d reserve_second_pass=%d robust_tonal_refit=%d",
             research.bounded_input_gain_hypotheses?1:0,research.standalone_role_coverage?1:0,
             research.budget.refinement.finer_second_pass?1:0,research.budget.refinement.gain_coupled_second_pass?1:0,
             research.refine_unchanged_active_input_gain?1:0,research.fixed_headroom_gain_hypotheses?1:0,
-            research.joint_headroom_gain_hypothesis?1:0,research.budget.refinement.reserve_second_pass?1:0);
+            research.joint_headroom_gain_hypothesis?1:0,research.budget.refinement.reserve_second_pass?1:0,research.robust_tonal_refit?1:0);
         research.allow_mixed_direction_proposal=policy.allow_mixed_direction_proposal;
         research.allow_crest_probe=policy.allow_crest_probe;
         unsigned serial=0U;
