@@ -16,6 +16,7 @@ def population(role, raw=0, completeness=0):
 
 def report(ready=True):
     rows = [
+        "Canonical music configuration global=0.8 tonal=0.9 dynamics=0.85 stereo=0.95 loudness=0.9 ceiling_db_tp=0",
         "Canonical music begin Fs=44100 slots=6 P2=absent total_cap=16 seed_cap=8 refinement_cap=7 fresh_cap=1",
         "Canonical music phase=4 originals_ms=2 fixed_ms=4 search_ms=12",
         "Canonical music fingerprint role=fixed sha256=" + "a"*64,
@@ -52,6 +53,15 @@ class QualityReportTests(unittest.TestCase):
         result = summary(report(False))
         self.assertEqual(result["status"], "no-conforming-candidate")
         self.assertNotIn("fresh_proximity", result)
+
+    def test_actual_amount_and_ceiling_are_retained(self):
+        value = summary(report())
+        self.assertEqual(value["amounts"]["dynamics"], .85)
+        self.assertEqual(value["independent_ceiling_db_tp"], 0)
+        with self.assertRaises(ValueError):
+            summary(report().replace("global=0.8", "global=1.1"))
+        with self.assertRaises(ValueError):
+            summary(report().replace("ceiling_db_tp=0", "ceiling_db_tp=1"))
 
     def test_performance_is_reconciled(self):
         value = summary(report())
