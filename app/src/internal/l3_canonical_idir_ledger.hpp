@@ -1,5 +1,6 @@
 #pragma once
 #include "l3_canonical_idir_policy.hpp"
+#include "l3_canonical_attempt_observation.hpp"
 #include "l3_canonical_slots.hpp"
 #include "l3_m10_exact_native_graph_content.hpp"
 #include <algorithm>
@@ -11,6 +12,7 @@ struct IDIRAttempt final {
     m10_frozen::ExactCacheBytes center_identity;
     m10_frozen::ExactCacheBytes trial_identity;
     bool measured{},admissible{},accepted{};
+    std::optional<AttemptObservation> observation{};
 };
 struct IDIRLedger final {
     IDIRStop stop{IDIRStop::invalid_input};
