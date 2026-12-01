@@ -50,7 +50,7 @@ template<class Evaluate>
         if(cancelled()){out.ledger.stop=IDIRStop::cancelled;return out;}
         ++out.ledger.passes;
         InteractionMask revisit{};
-        bool improved=false;
+        bool improved=false,examined_pair=false;
         for(std::size_t block_count=0;block_count<eligible.size();++block_count) {
             if(cancelled()){out.ledger.stop=IDIRStop::cancelled;return out;}
             if(out.ledger.attempts.size()>=policy.max_attempts){
@@ -71,6 +71,7 @@ template<class Evaluate>
             if(policy.coordinate_pair_blocks) {
                 auto work=next_slot_pair(baseline,out.incumbent,*current,block,policy.step,cursor,seen);
                 if(!work)return {};
+                examined_pair=examined_pair||!work->drafts.empty();
                 drafts=std::move(work->drafts);
             }else drafts=idir_decode_block(baseline,out.incumbent,*current,block,policy.step,remaining,seen);
             if(!drafts)return {};
@@ -106,8 +107,13 @@ template<class Evaluate>
                 for(std::size_t i=0;i<revisit.size();++i)revisit[i]=revisit[i]||(eligible[i]&&neighbours[i]);
             }
         }
-        if(!improved){out.ledger.stop=IDIRStop::converged;return out;}
-        pending=revisit;
+        // A single unsuccessful coordinate pair is not convergence of a
+        // multi-coordinate DSP. Permit another bounded sweep; report the
+        // pass limit rather than claim exhaustive convergence.
+        if(!improved&&(!policy.coordinate_pair_blocks||!examined_pair)){
+            out.ledger.stop=IDIRStop::converged;return out;
+        }
+        pending=policy.coordinate_pair_blocks?eligible:revisit;
     }
     out.ledger.stop=out.ledger.attempts.size()>=policy.max_attempts?IDIRStop::budget_exhausted:IDIRStop::pass_limit;
     return out;
