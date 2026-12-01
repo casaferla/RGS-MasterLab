@@ -12,9 +12,11 @@ namespace rgsml::app::l3_automatch::canonical {
        candidate.baseline_identity!=baseline.graph_identity||
        baseline.chain.revision()==(std::numeric_limits<std::uint64_t>::max)()||
        candidate.chain.revision()!=baseline.chain.revision()+1U||
-       !inspect(candidate.chain,candidate.bindings).complete())return false;
+       !inspect(candidate.chain,candidate.bindings).usable())return false;
     const auto prior=baseline.chain.instances(),after=candidate.chain.instances();
-    if(prior.size()!=after.size())return false;
+    const auto prior_inventory=inspect(baseline.chain,baseline.bindings);
+    const auto after_inventory=inspect(candidate.chain,candidate.bindings);
+    if(!prior_inventory.usable()||prior_inventory.has_p2()!=after_inventory.has_p2()||prior.size()!=after.size())return false;
     bool changed=false;
     for(std::size_t i=0;i<prior.size();++i){
         auto expected=prior[i];
@@ -28,9 +30,11 @@ namespace rgsml::app::l3_automatch::canonical {
         }
     }
     if(!changed)return false;
-    const auto& p=std::get<dsp::StreamingTruePeakLimiterParameters>(baseline.bindings.back().parameters);
-    const auto& q=std::get<dsp::StreamingTruePeakLimiterParameters>(candidate.bindings.back().parameters);
-    if(p.ceiling_db_tp()!=q.ceiling_db_tp()||p.margin_percent()!=q.margin_percent())return false;
+    if(prior_inventory.has_p2()) {
+        const auto& p=std::get<dsp::StreamingTruePeakLimiterParameters>(baseline.bindings.back().parameters);
+        const auto& q=std::get<dsp::StreamingTruePeakLimiterParameters>(candidate.bindings.back().parameters);
+        if(p.ceiling_db_tp()!=q.ceiling_db_tp()||p.margin_percent()!=q.margin_percent())return false;
+    }
     const auto actual=m10_frozen::exact_native_graph_content(candidate.chain,candidate.bindings,*baseline.registry);
     return actual&&*actual==candidate.candidate_identity;
 }
