@@ -4543,7 +4543,14 @@ void SourceMetadataPanelSmokeTest::emptyReadyErrorAndWindowLifecycle()
         QStringLiteral("undock"));
 
     // Verify Adaptive Context Workspace and visual shell placeholders exist
-    QVERIFY(root->findChild<QObject*>(QStringLiteral("adaptiveContextWorkspace")) != nullptr);
+    auto* adaptiveUnderlightWorkspace=root->findChild<QObject*>(QStringLiteral("adaptiveContextWorkspace"));
+    QVERIFY(adaptiveUnderlightWorkspace);
+    QVERIFY(root->findChild<QObject*>(QStringLiteral("autoMatchActionUnderlightHalo")));
+    QVERIFY(root->findChild<QObject*>(QStringLiteral("autoMatchActionUnderlightCore")));
+    QVariant underlightContract;
+    QVERIFY(QMetaObject::invokeMethod(adaptiveUnderlightWorkspace,"verifyActionUnderlightContract",
+        Q_RETURN_ARG(QVariant,underlightContract)));
+    QVERIFY2(underlightContract.toBool(),"AutoMatch underlight must fade symmetrically to transparent ends");
     QVERIFY(root->findChild<QObject*>(QStringLiteral("goldAutomatchView")) != nullptr);
     QVERIFY(root->findChild<QObject*>(QStringLiteral("prepareRestorationView")) != nullptr);
     QVERIFY(root->findChild<QObject*>(QStringLiteral("goldReferenceCard")) != nullptr);
