@@ -1187,6 +1187,31 @@ private slots:
         QVERIFY(!companion.load()&&runtime.clean());
         QVERIFY(!result->screen.trials[1].admissible);
     }
+    void canonicalParallelSeedCancellationDiscardsJoinedBatch() {
+        const auto base=canonical_fixture();QVERIFY(base);
+        const auto first=canonical_gain_fixture_draft(*base,1.0),second=canonical_gain_fixture_draft(*base,2.0);
+        QVERIFY(first&&second);
+        const std::vector<canonical::SeedStreamEntry> stream{
+            {{},canonical::SeedDisposition::ready,*first},{{},canonical::SeedDisposition::ready,*second}};
+        canonical::SeedBatchRuntime runtime({64U,64U});QVERIFY(runtime.begin());
+        std::atomic<bool> cancelled{false};std::atomic<unsigned> calls{0U},active{0U};
+        canonical::SeedParallelContext ctx{runtime,{&cancelled},[]{
+            const auto now=canonical::SeedBatchRuntime::Clock::now();
+            return std::optional{canonical::SeedBatchRuntime::Sample{now,{1024U,1024U},{0U,0U},true}};
+        }};
+        const auto result=canonical::screen_canonical_seeds_parallel(stream,canonical_loudness_cost(9.0),2U,
+            [&](const canonical::CandidateDraft& trial) {
+                calls.fetch_add(1U);active.fetch_add(1U);
+                cancelled.store(true,std::memory_order_release);
+                auto evidence=canonical_scheduler_fixture_evidence(trial,1.0);
+                active.fetch_sub(1U);
+                return std::optional{evidence};
+            },ctx);
+        QVERIFY(result&&result->screen.cancelled&&!result->screen.winner&&!result->screen.evidence);
+        QCOMPARE(active.load(),0U);
+        QCOMPARE(result->invocations,static_cast<std::size_t>(calls.load()));
+        QVERIFY(result->invocations>=1U&&result->invocations<=2U&&runtime.clean());
+    }
     void canonicalSeedScreenRejectsUnsafeBestLoss() {
         const auto base=canonical_fixture();QVERIFY(base);
         const auto a1=canonical_gain_fixture_draft(*base,1.0);
