@@ -13,6 +13,7 @@
 #include "internal/l3_native_qt_search_handoff.hpp"
 #include "internal/l3_native_qt_product_action.hpp"
 #include "l3_canonical_music_report.hpp"
+#include "internal/l3_canonical_clean_session_checkpoint.hpp"
 #include "internal/offline_process_memory.hpp"
 #include "internal/l3_native_quality_names.hpp"
 #include "internal/l3_native_binding_residual_audit.hpp"
@@ -764,7 +765,14 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         policy.amount,policy.requested,0.1));
     if(canonicalMusic) {
         namespace can=a::canonical;
-        const auto owners=captured->native_worker_scope();
+        const bool qualifyOwner=qEnvironmentVariableIntValue("RGSML_L3_CANONICAL_LIVE_OWNER")==1;
+        const auto ownerScope=qualifyOwner?can::capture_canonical_live_registry_scope(*captured):std::nullopt;
+        QVERIFY(!qualifyOwner||ownerScope);
+        const auto owners=ownerScope?*ownerScope:captured->native_worker_scope();
+        if(qualifyOwner) {
+            QVERIFY(owners.frozen_registry==session.masteringChainState->registry_snapshot());
+            qInfo("Canonical live-owner registry: exact original Product authority");
+        }
         const auto ordinary=can::capture(owners.frozen_registry,owners.frozen_manual,owners.frozen_manual_bindings);
         QVERIFY(ordinary&&ordinary->inventory.usable()&&!ordinary->inventory.has_p2());
         const auto& capturedEq=std::get<dsp::ParametricEqParameters>(ordinary->bindings[1].parameters);
@@ -847,7 +855,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         qInfo("Canonical music concurrency requested_seed_lanes=%d dependent_idir_lanes=1",
             laneMode==QStringLiteral("2")?2:1);
         const auto diagnostic=can::run_qt_canonical_diagnostic(*captured,policy,research,permission,
-            allocateBand,operation.value()->protected_ids,nullptr,seedContext?&*seedContext:nullptr);
+            allocateBand,operation.value()->protected_ids,nullptr,seedContext?&*seedContext:nullptr,qualifyOwner);
         QVERIFY(!seedRuntime||seedRuntime->clean());
         if(const auto memory=rgsml::app::offline::observe_process_memory())
             qInfo("Canonical music process_memory available=1 working_set=%llu peak_working_set=%llu private_commit=%llu peak_pagefile=%llu",
@@ -892,6 +900,31 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         QVERIFY(session.selector.processed_realization_snapshot()==processed);
         QVERIFY(session.selector.processed_realization_id()==processedId);
         QVERIFY(!session.previewController->has_private_m12_product_preview_ticket());
+        if(qualifyOwner) {
+            if(diagnostic.search&&diagnostic.search->experiment.diagnostic_candidate_ready()) {
+                QVERIFY(diagnostic.apply_fixed&&diagnostic.apply_preview);
+                const auto& preview=*diagnostic.apply_preview;
+                const auto& linked=preview.legacy().previous;
+                const auto transaction=can::CleanApplyTransaction::prepare(preview,*afterDiagnostic.value(),
+                    *session.masteringChainState,linked,{},linkedId,owners,*diagnostic.apply_fixed,
+                    policy.exact_generation,policy.amount,policy.requested,policy.independent_ceiling_db_tp,permission);
+                QVERIFY(transaction&&!transaction->authorizes_apply());
+                const auto checkpoint=session.project.capture_private_canonical_clean_checkpoint(*transaction,owners);
+                QVERIFY2(checkpoint,checkpoint?"":checkpoint.error()->message().c_str());
+                QVERIFY(!(*checkpoint.value())->authorizes_publication());
+                QVERIFY((*checkpoint.value())->transaction().project().before_matches(*before.value()));
+                const auto afterCheckpoint=session.project.capture_private_m12_search_baseline();
+                QVERIFY(afterCheckpoint&&transaction->project().before_matches(*afterCheckpoint.value()));
+                QVERIFY(ordinary->matches(session.masteringChainState->chain(),session.masteringChainState->execution_bindings()));
+                QVERIFY(session.selector.processed_realization_snapshot()==processed);
+                QVERIFY(session.selector.processed_realization_id()==processedId);
+                QVERIFY(!session.previewController->has_private_m12_product_preview_ticket());
+                qInfo("Canonical live-owner checkpoint: staged, exact, nonpublishing");
+            } else {
+                QVERIFY(!diagnostic.apply_fixed&&!diagnostic.apply_preview);
+                qInfo("Canonical live-owner checkpoint: inconclusive-no-qualified-candidate");
+            }
+        }
         qInfo("Canonical music completed: diagnostic only, live project unchanged");
         return;
     }
