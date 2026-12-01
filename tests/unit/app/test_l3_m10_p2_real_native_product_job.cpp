@@ -1163,6 +1163,9 @@ private slots:
         const auto cleanUndo=canonical::prepare_clean_project_rollback(*cleanDraft,cleanDraft->proposed(),
             *emptyTyped,emptyTyped->staged_ordinary(),staged->legacy().proposed,{},linkedId);
         QVERIFY(cleanUndo&&!cleanUndo->authorizes_rollback());
+        QVERIFY(!canonical::prepare_clean_project_rollback(*cleanDraft,cleanDraft->proposed(),
+            *emptyTyped,emptyTyped->staged_ordinary(),staged->legacy().proposed,{},
+            uuid("be000000-0000-4000-8000-000000000716")));
         QVERIFY(cleanUndo->typed.ordinary.execution_bindings()==base->bindings);
         QCOMPARE(cleanUndo->proposed.document().chains.size(),std::size_t{1});
         QCOMPARE(cleanUndo->proposed.document().chains.front().revision,
