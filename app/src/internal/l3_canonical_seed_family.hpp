@@ -43,7 +43,12 @@ namespace rgsml::app::l3_automatch::canonical {
         if(role==R::tonal_eq||role==R::stereo_side_eq) {
             const auto* eq=std::get_if<dsp::ParametricEqParameters>(&*payload);
             if(!eq)return {};
-            if(role==R::tonal_eq)tonal=*eq;else side=*eq;
+            if(role==R::tonal_eq) {
+                const auto& prefix=bank.tonal[family.tonal_eq_prefix-1U];
+                // Only canonical experiments consume this alternative;
+                // legacy role lookup still returns the frozen payload.
+                tonal=prefix.canonical_refitted_payload?*prefix.canonical_refitted_payload:*eq;
+            }else side=*eq;
         } else if(role==R::loudness_gain) {
             const auto* gain=std::get_if<dsp::GainParameters>(&*payload);
             if(!gain||!std::isfinite(gain->gain_db())||std::abs(gain->gain_db())>6.0)return {};
