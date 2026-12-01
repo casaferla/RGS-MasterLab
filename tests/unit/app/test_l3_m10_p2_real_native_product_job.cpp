@@ -269,6 +269,30 @@ private slots:
         QVERIFY(!canonical::seed_strength_coordinates(*base,*seed,32000,allow));
         QVERIFY(!canonical::seed_strength_coordinates(*base,*seed,48000,canonical::SeedPermissions{}));
     }
+    void canonicalActiveInputGainRefinementRequiresExplicitPermission() {
+        const auto base=canonical_fixture(false);QVERIFY(base);
+        const auto transient=dsp::TransientShaperParameters::create(1.0,-0.5);QVERIFY(transient);
+        const canonical::SlotEdit edit{canonical::Slot::transient,base->bindings[3].instance_id,*transient.value(),false};
+        const auto seed=canonical::draft(*base,std::span<const canonical::SlotEdit>{&edit,1});QVERIFY(seed);
+        canonical::SeedPermissions allow;allow.allow_payload_change.fill(true);allow.allow_activation.fill(true);
+        const auto standard=canonical::seed_strength_coordinates(*base,*seed,48000,allow);
+        const auto extended=canonical::seed_strength_coordinates(*base,*seed,48000,allow,{},true);
+        QVERIFY(standard&&extended);
+        QCOMPARE(extended->bindings.size(),standard->bindings.size()+1U);
+        const auto& gain=extended->bindings.back();
+        QVERIFY(gain.request.slot==canonical::Slot::input_gain);
+        QCOMPARE(gain.initial_physical,0.0);
+        auto denied=allow;denied.allow_payload_change[0]=false;
+        const auto constrained=canonical::seed_strength_coordinates(*base,*seed,48000,denied,{},true);
+        QVERIFY(constrained);QCOMPARE(constrained->bindings.size(),standard->bindings.size());
+        std::vector<double> u;for(const auto& item:extended->bindings)u.push_back(item.initial_u);
+        u.back()=0.625;
+        const auto candidate=canonical::decode_coordinates(*base,*seed,*extended,u);
+        QVERIFY(candidate&&canonical::delta_permitted(*base,*candidate,allow));
+        QVERIFY(!canonical::delta_permitted(*base,*candidate,denied));
+        QCOMPARE(std::get<dsp::GainParameters>(candidate->bindings[0].parameters).gain_db(),1.5);
+        QVERIFY(candidate->bindings[3]==seed->bindings[3]);
+    }
     void canonicalFinalDiagnosticChoiceRejectsTradeoffAgainstFullCost() {
         canonical::CanonicalDiagnosticTotal seed,refined;
         seed.balanced_target=2.0;seed.total=2.1;

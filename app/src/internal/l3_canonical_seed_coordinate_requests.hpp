@@ -10,7 +10,7 @@ namespace rgsml::app::l3_automatch::canonical {
 [[nodiscard]] inline std::optional<CoordinateInventory> seed_strength_coordinates(
     const Baseline& baseline,const CandidateDraft& seed,std::int64_t sample_rate,
     const SeedPermissions& permissions,
-    std::optional<m09_frozen::NativeP2CoordinatePolicy> p2_policy={}) {
+    std::optional<m09_frozen::NativeP2CoordinatePolicy> p2_policy={},bool include_active_input_gain=false) {
     using F=m09_frozen::NativeField;
     if(!delta_permitted(baseline,seed,permissions))return {};
     const auto changes=draft_delta(baseline,seed);
@@ -59,6 +59,15 @@ namespace rgsml::app::l3_automatch::canonical {
             break;
         }
         }
+    }
+    // An explicitly allowed, already-active ordinary input gain can be
+    // explored even when the seed only changed another processor.
+    // Never implicitly activate a bypassed gain or invent a P2 slot.
+    if(include_active_input_gain&&permissions.allow_payload_change[0]&&
+       seed.chain.instances()[0].active()&&
+       std::none_of(requests.begin(),requests.end(),[](const auto& r){return r.slot==Slot::input_gain;})) {
+        CoordinateRequest req{Slot::input_gain,seed.bindings[0].instance_id,F::gain_db,{},{},{}};
+        if(bind_coordinate(seed,req,sample_rate))requests.push_back(req);
     }
     if(requests.empty()||requests.size()>m10_frozen::kMaxActiveCoordinates)return {};
     return search_coordinates(baseline,seed,requests,sample_rate,permissions);

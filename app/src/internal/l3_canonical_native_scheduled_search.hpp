@@ -17,6 +17,7 @@ struct ScheduledSearchPolicy final {
     bool diversified_joint_hypotheses{};
     bool bounded_input_gain_hypotheses{};
     bool standalone_role_coverage{};
+    bool refine_unchanged_active_input_gain{};
 };
 struct NativeScheduledSearch final {
     std::vector<SeedStreamEntry> stream;
@@ -57,7 +58,8 @@ struct NativeScheduledSearch final {
     auto result=run_native_search_experiment(baseline,*stream,owners,originals,fixed,spec,generation,
         amount,requested,independent_ceiling,file_based_lra_policy_attested,policy.budget,permissions,
         [&](const CandidateDraft& seed) {
-            return seed_strength_coordinates(baseline,seed,rate,permissions,policy.p2_coordinates);
+            return seed_strength_coordinates(baseline,seed,rate,permissions,policy.p2_coordinates,
+                policy.refine_unchanged_active_input_gain&&gate.corrective[3]);
         },cancellation,parallel);
     if(!result)return {};
     return NativeScheduledSearch{std::move(*stream),std::move(*result)};
