@@ -42,4 +42,25 @@ private:
     MasteringChainState ordinary_;
     bool applied_{};
 };
+[[nodiscard]] inline std::optional<CleanHistoryCursor> CleanHistoryCursor::step(bool redo,
+    const project::ProjectSnapshot& project,const MasteringChainState& live,
+    const dsp::ProcessingChain& linked,std::span<const dsp::ModuleExecutionBinding> bindings)const {
+    if(redo==applied_||!matches(project,live,linked,bindings)||
+       live.chain().revision()==(std::numeric_limits<std::uint64_t>::max)())return {};
+    const auto& target=redo?transaction_.project().proposed():transaction_.project().prior();
+    const auto location=locate_project_graphs(target.document(),live.chain_id(),transaction_.project().linked_id());
+    if(!location)return {};
+    auto document=target.document();
+    auto& carrier=document.chains[location->ordinary];
+    carrier.revision=live.chain().revision()+1U;
+    const auto decoded=decode_ordinary_project_chain(carrier,live.registry_snapshot());
+    if(!decoded)return {};
+    auto staged=live.prepare_explicit_manual_preset_state(decoded->chain,decoded->bindings);
+    if(!staged||staged.value()->chain_id()!=live.chain_id()||
+       staged.value()->registry_snapshot()!=live.registry_snapshot()||
+       !decoded->matches(staged.value()->chain(),staged.value()->execution_bindings()))return {};
+    auto snapshot=project::ProjectSnapshot::create(std::move(document),target.optional_entries());
+    if(!snapshot)return {};
+    return CleanHistoryCursor{transaction_,std::move(*snapshot.value()),std::move(*staged.value()),redo};
+}
 } // namespace rgsml::app::l3_automatch::canonical
