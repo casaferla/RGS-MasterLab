@@ -127,6 +127,9 @@ inline void scheduled(const NativeScheduledSearch& result) {
         }
         qInfo("Canonical music IDIR summary passes=%u stop=%d accepted=%zu",
             ledger.passes,static_cast<int>(ledger.stop),ledger.accepted_count());
+        if(ledger.eligible_slot_mask)
+            qInfo("Canonical music IDIR eligibility slot_mask=%u coupled_proposed=%zu coupled_dispatched=%zu",
+                *ledger.eligible_slot_mask,ledger.coupled_blocks_proposed,ledger.coupled_blocks_dispatched);
     }
     if(run.search.screen.evidence) {
         qInfo("Canonical music winner graph role=seed sha256=%s",
