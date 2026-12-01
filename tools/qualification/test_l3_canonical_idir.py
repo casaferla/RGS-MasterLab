@@ -123,6 +123,37 @@ class IDIRTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             compare(control, coupled, MANIFEST, mode)
 
+    def test_peak_repair_coupled_uses_same_admitted_repair_and_budget(self):
+        from test_l3_canonical_peak_repair import repaired
+        manifest = dict(MANIFEST, profile="canonical-peak-repair-idir")
+        def combined(coupled):
+            flags = int(coupled)
+            text = repaired().replace(
+                "standalone_role_coverage=0",
+                f"standalone_role_coverage=0 finer_second_pass={flags} gain_coupled_second_pass={flags} refine_active_input_gain={flags} reserve_second_pass={flags}")
+            if coupled:
+                text = text.replace(f"IDIR graph index=5 center={graph(60)} trial={graph(14)}",
+                                    f"IDIR graph index=5 center={graph(60)} trial={graph(70)}")
+                text = text.replace("IDIR trial index=5 slot=0", "IDIR trial index=5 slot=3 gain_coupled=1")
+            rows = []
+            for line in text.splitlines():
+                if "Canonical music IDIR trial index=" in line:
+                    i = int(line.split("index=", 1)[1].split()[0])
+                    line += " pass_index=" + str(int(i >= (2 if coupled else 4)))
+                rows.append(line)
+            return "\n".join(rows) + "\nCanonical music IDIR summary passes=2 stop=2 accepted=1" + f"\nCanonical music IDIR start role=repair sha256={graph(60)} active_mask=9 input_gain_db=1.5"
+        control, coupled = combined(False), combined(True)
+        mode = "peak-repair-coupled"
+        result = compare(control, coupled, manifest, mode)
+        self.assertEqual(result["status"], "measured-comparison")
+        self.assertEqual(result["experiment_start"]["role"], "repair")
+        self.assertFalse(result["authorizes_product_apply"])
+        altered = coupled.replace("phase=repair index=0 domain=0 loss=0.5 raw_pct=4",
+                                  "phase=repair index=0 domain=0 loss=0.5 raw_pct=5")
+        self.assertEqual(compare(control, altered, manifest, mode)["status"], "incomparable-repair-round")
+        with self.assertRaises(ValueError):
+            compare(control, coupled, MANIFEST, mode)
+
     def test_invalid_mode_is_refused(self):
         with self.assertRaises(ValueError):
             compare(variant(), variant("coupled"), MANIFEST, "fine")
