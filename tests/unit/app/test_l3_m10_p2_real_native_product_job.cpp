@@ -423,6 +423,13 @@ private slots:
         components.erase(components.begin());
         QVERIFY(!a::rank_native_component_residuals(components,residuals,fixed,current));
     }
+    void canonicalSpectralCoordinatePriorityIsStable() {
+        using F=a::m09_frozen::NativeField;
+        QVERIFY(canonical::coordinate_probe_rank(F::range_db)<canonical::coordinate_probe_rank(F::threshold_dbfs));
+        QVERIFY(canonical::coordinate_probe_rank(F::threshold_dbfs)<canonical::coordinate_probe_rank(F::frequency_hz));
+        QVERIFY(canonical::coordinate_probe_rank(F::gain_db)<canonical::coordinate_probe_rank(F::q));
+        QVERIFY(canonical::coordinate_probe_rank(F::p2_drive_db)<canonical::coordinate_probe_rank(F::p2_ceiling_db_tp));
+    }
     void canonicalIdirPolicyRejectsUnboundedWork() {
         canonical::IDIRPolicy policy;
         QVERIFY(canonical::valid_idir_policy(policy));
