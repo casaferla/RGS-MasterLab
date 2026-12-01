@@ -976,6 +976,12 @@ private slots:
         const auto legacyStaged=canonical::ApplyPreview::stage(*base,refined->incumbent,refined->evidence,*fresh,owners,
             *fixed,generation,amount,requested,0.0,legacyGraph->linked,legacyGraph->bindings,allow,true);
         QVERIFY(legacyStaged);
+        auto collidingRoles=legacyRoles;
+        collidingRoles.front().instance=base->bindings.front().instance_id;
+        const auto collidingLegacy=m09::assemble_native_artistic_role_graph(*base->registry,legacyFamily,collidingRoles,1U);
+        QVERIFY(collidingLegacy);
+        QVERIFY(!canonical::ApplyPreview::stage(*base,refined->incumbent,refined->evidence,*fresh,owners,
+            *fixed,generation,amount,requested,0.0,collidingLegacy->linked,collidingLegacy->bindings,allow,true));
         QVERIFY(legacyStaged->transaction_preflight_current(owners,*fixed,generation,amount,requested,0.0,
             legacyGraph->linked,legacyGraph->bindings,allow,true));
         QVERIFY(!legacyStaged->transaction_preflight_current(owners,*fixed,generation,amount,requested,0.0,
