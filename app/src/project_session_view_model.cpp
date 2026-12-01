@@ -1920,15 +1920,12 @@ core::Status ProjectSessionViewModel::apply_private_canonical_clean_for_qualific
     return core::Status::success();
 }
 
-core::Status ProjectSessionViewModel::change_private_canonical_history_for_qualification(
-    bool redo,std::uint64_t physicalEpoch)
+bool ProjectSessionViewModel::can_change_private_canonical_history(bool redo,std::uint64_t physicalEpoch) const
 {
-    namespace canonical=l3_automatch::canonical;
-    const auto fail=[](const char* code){return core::Status::failure(core::Error{core::ErrorCode::InvalidState,code});};
     if(QThread::currentThread()!=thread()||m18ProjectOperationActive_||
        isCommittingProjectOpen_||degraded_||!opened_||!sessionChainMaterialized_||
        !m18ProjectOpenBatchBegin_||!m18ProjectSaveBatchBegin_||
-       !m18CanonicalEpochProbe_||!m18CanonicalEpochProbe_(physicalEpoch)||
+       !physicalEpoch||!m18CanonicalEpochProbe_||!m18CanonicalEpochProbe_(physicalEpoch)||
        !masteringChainState_||!previewController_||!playback_||
        !canonicalHistory_||!canonicalHistoryPrepared_||
        canonicalHistoryEpoch_!=m12ProductOwnershipEpoch_||
@@ -1936,7 +1933,20 @@ core::Status ProjectSessionViewModel::change_private_canonical_history_for_quali
        redo==canonicalHistory_->applied()||manualTransferHistory_||
        previewController_->private_m12_product_preview_ticket()||
        previewController_->private_manual_transfer_preview_ticket()||
-       !m12UndoHistory_.empty()||!m12RedoHistory_.empty())
+       !m12UndoHistory_.empty()||!m12RedoHistory_.empty())return false;
+    const auto& provider=previewController_->snapshot_provider();
+    const auto transport=playback_->playback_snapshot();
+    return provider&&provider()==canonicalHistoryPrepared_&&transport&&
+        transport.value()->state==core::PlaybackState::STOPPED&&
+        canonicalHistory_->matches(*opened_,*masteringChainState_,canonicalHistory_->linked_graph(),{});
+}
+
+core::Status ProjectSessionViewModel::change_private_canonical_history_for_qualification(
+    bool redo,std::uint64_t physicalEpoch)
+{
+    namespace canonical=l3_automatch::canonical;
+    const auto fail=[](const char* code){return core::Status::failure(core::Error{core::ErrorCode::InvalidState,code});};
+    if(!can_change_private_canonical_history(redo,physicalEpoch))
         return fail("L3_CANONICAL_HISTORY_NO_CURRENT_OWNER");
     const auto history=canonicalHistory_;
     const auto& provider=previewController_->snapshot_provider();
