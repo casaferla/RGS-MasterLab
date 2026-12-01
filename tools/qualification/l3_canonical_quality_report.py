@@ -703,7 +703,7 @@ def summary(report):
         if out["reserve_second_pass"]:
             limit = min(caps["refinement_cap"], caps["total_cap"] - caps["fresh_cap"] -
                         attempts["seed_trials"] - attempts["complement_trials"] - attempts["repair_trials"])
-            reserve = min(4 if out["gain_coupled_second_pass"] else 2, limit - 2) if limit >= 4 else 0
+            reserve = (4 if out["gain_coupled_second_pass"] else 2) if limit >= 4 else 0
             if counts[0] > limit - reserve:
                 raise ValueError("first IDIR sweep consumed reserved second-pass allowance")
     elif rows and out["reserve_second_pass"]:
