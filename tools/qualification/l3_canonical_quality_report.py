@@ -690,7 +690,7 @@ def bind_provenance(quality, provenance, arm="baseline"):
         raise ValueError("unknown replay arm")
     if (provenance.get("schema") != "rgsml.music-replay-provenance/1"
             or provenance.get("wav_sha256") != EXPECTED
-            or provenance.get("profile") not in ("quality", "transition", "canonical-parity", "canonical-recovery", "canonical-coverage", "canonical-complement", "canonical-idir", "canonical-headroom", "canonical-headroom-complement", "canonical-quality-suite", "canonical-live-owner", "canonical-live-quality", "canonical-idir-reserved", "canonical-peak-repair")
+            or provenance.get("profile") not in ("quality", "transition", "canonical-parity", "canonical-recovery", "canonical-coverage", "canonical-complement", "canonical-idir", "canonical-headroom", "canonical-headroom-complement", "canonical-quality-suite", "canonical-live-owner", "canonical-live-quality", "canonical-idir-reserved", "canonical-peak-repair", "canonical-live-repair")
             or re.fullmatch(r"[a-f0-9]{40}", provenance.get("commit", "")) is None
             or re.fullmatch(r"[a-f0-9]{64}", provenance.get("executable_sha256", "")) is None
             or not isinstance(provenance.get("run_id"), int) or provenance["run_id"] <= 0
@@ -698,7 +698,7 @@ def bind_provenance(quality, provenance, arm="baseline"):
         raise ValueError("invalid or wrong-profile replay provenance")
     bridge = quality.get("live_owner_bridge")
     expects_bridge = (provenance["profile"] == "canonical-live-owner" or
-                      (provenance["profile"] == "canonical-live-quality" and arm == "baseline"))
+                      (provenance["profile"] in ("canonical-live-quality", "canonical-live-repair") and arm == "baseline"))
     if expects_bridge != (bridge is not None):
         raise ValueError("live owner evidence does not match replay profile")
     if bridge is not None:
