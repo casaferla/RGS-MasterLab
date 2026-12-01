@@ -1,4 +1,5 @@
 #include "project_session_view_model.hpp"
+#include "internal/l3_canonical_clean_session_checkpoint.hpp"
 #include "internal/l3_m12_ref_linked_project_open_gate.hpp"
 #include "internal/l3_m12_product_preview_worker_ticket.hpp"
 #include "internal/l3_m12_exact_postcommit_readback.hpp"
@@ -1730,6 +1731,60 @@ void ProjectSessionViewModel::openProject(const QUrl& selectedFile)
     }
     ++m12ProductOwnershipEpoch_;
     clear_error();
+}
+
+core::Result<std::shared_ptr<const l3_automatch::canonical::CleanSessionCheckpoint>>
+ProjectSessionViewModel::capture_private_canonical_clean_checkpoint(
+    const l3_automatch::canonical::CleanApplyTransaction& transaction,
+    const l3_automatch::m10_frozen::P2NativeProductWorkerScope& owners)
+{
+    namespace canonical=l3_automatch::canonical;
+    using R=core::Result<std::shared_ptr<const canonical::CleanSessionCheckpoint>>;
+    const auto fail=[](const char* code){return R::failure(core::Error{core::ErrorCode::InvalidState,code});};
+    // Refuse to allocate project/resource IDs as a side effect of a
+    // checkpoint; the ordinary search-baseline owner already owns them.
+    if(QThread::currentThread()!=thread()||m18ProjectOperationActive_||
+       isCommittingProjectOpen_||degraded_||(opened_&&!sessionChainMaterialized_)||
+       !m18ProjectOpenBatchBegin_||!m18ProjectSaveBatchBegin_||
+       !projectId_||!sourceId_||!referenceId_||!goldId_||
+       !source_||!source_->source_resource()||!gold_||!gold_->gold_resource()||
+       !region_||(region_->region()&&!regionId_)||
+       (referenceRegion_&&referenceRegion_->region()&&!referenceRegionId_)||
+       !masteringChainState_||!previewController_||!playback_)
+        return fail("L3_CANONICAL_CHECKPOINT_NO_CURRENT_OWNER");
+    M18ScopedProjectOperation operation{&m18ProjectOperationActive_};
+    const auto lease=begin_m18_project_save();
+    if(!lease||!*lease.value())return fail("L3_CANONICAL_CHECKPOINT_EPOCH_UNAVAILABLE");
+    const auto heldLease=*lease.value();
+    Q_UNUSED(heldLease);
+    const auto& provider=previewController_->snapshot_provider();
+    if(!provider||provider()!=owners.current_prepared||
+       previewController_->private_m12_product_preview_ticket()||manualTransferHistory_||
+       m12RetiredReplayIdentity_)
+        return fail("L3_CANONICAL_CHECKPOINT_LEGACY_OR_PREPARED_OWNER");
+    const auto epoch=m12ProductOwnershipEpoch_;
+    const auto transport=playback_->playback_snapshot();
+    if(!transport)return fail("L3_CANONICAL_CHECKPOINT_TRANSPORT_UNAVAILABLE");
+    const auto stem=QString::fromStdString(transaction.project().prior().document().displayName);
+    const auto live=current_snapshot(stem);
+    if(!live||live.value()->document().projectId!=*projectId_||
+       live.value()->document().sourceResourceId!=*sourceId_||
+       live.value()->document().references.activeReferenceId!=referenceId_)
+        return fail("L3_CANONICAL_CHECKPOINT_PROJECT_STALE");
+    const auto& linked=transaction.typed().graphs().preview().legacy().previous;
+    if(!linked.instances().empty())return fail("L3_CANONICAL_CHECKPOINT_NONEMPTY_LINKED");
+    auto checkpoint=canonical::CleanSessionCheckpoint::capture(transaction,*live.value(),
+        *masteringChainState_,linked,{},owners,epoch,*transport.value());
+    const auto readback=current_snapshot(stem);
+    const auto secondTransport=playback_->playback_snapshot();
+    if(!checkpoint||!readback||!secondTransport||provider()!=owners.current_prepared||
+       previewController_->private_m12_product_preview_ticket()||
+       !checkpoint->matches(*readback.value(),*masteringChainState_,linked,{},owners,
+           m12ProductOwnershipEpoch_,*secondTransport.value()))
+        return fail("L3_CANONICAL_CHECKPOINT_STALE_OR_TRANSPORT_ACTIVE");
+    // No lease escapes this synchronous call, no DSP mutation and no
+    // materialization receipt. Future publication must reacquire/recheck.
+    return R::success(std::make_shared<const canonical::CleanSessionCheckpoint>(std::move(*checkpoint)));
 }
 
 core::Result<project::ProjectSnapshot>
