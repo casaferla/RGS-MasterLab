@@ -205,6 +205,32 @@ namespace canonical=a::canonical;
 class P2RealNativeProductTest final:public QObject {
     Q_OBJECT
 private slots:
+    void canonicalPeqCoordinatePreservesUnrelatedUserBands() {
+        namespace m09=a::m09_frozen;
+        const auto base=canonical_fixture(false);QVERIFY(base);
+        const auto user=dsp::EqBandParameters::create(uuid("be000000-0000-4000-8000-000000000721"),
+            true,dsp::EqFilterType::NOTCH,dsp::EqRouting::MID,dsp::NotchPayload{750.0,1.1});
+        const auto automatic=dsp::EqBandParameters::create(uuid("be000000-0000-4000-8000-000000000722"),
+            true,dsp::EqFilterType::BELL,dsp::EqRouting::STEREO,dsp::BellPayload{1200.0,1.0,0.707});
+        QVERIFY(user&&automatic);
+        const auto eq=dsp::ParametricEqParameters::create({*user.value(),*automatic.value()});QVERIFY(eq);
+        const canonical::SlotEdit edit{canonical::Slot::peq,base->bindings[1].instance_id,*eq.value(),false};
+        const auto candidate=canonical::draft(*base,std::span<const canonical::SlotEdit>{&edit,1});QVERIFY(candidate);
+        const canonical::CoordinateRequest coordinate{canonical::Slot::peq,base->bindings[1].instance_id,
+            m09::NativeField::gain_db,automatic.value()->band_id(),{},{}};
+        const auto inventory=canonical::coordinate_inventory(*base,*candidate,
+            std::span<const canonical::CoordinateRequest>{&coordinate,1},48000);
+        QVERIFY(inventory);
+        const auto u=inventory->bindings.front().transform.to_normalized(2.0);QVERIFY(u);
+        const std::array<double,1> target{*u};
+        const auto changed=canonical::decode_coordinates(*base,*candidate,*inventory,target);
+        QVERIFY(changed);
+        const auto& bands=std::get<dsp::ParametricEqParameters>(changed->bindings[1].parameters).bands();
+        QCOMPARE(bands.size(),std::size_t{2});
+        QVERIFY(bands.front()==*user.value());
+        QVERIFY(bands.back().band_id()==automatic.value()->band_id());
+        QCOMPARE(std::get<dsp::BellPayload>(bands.back().payload()).gain_db,2.0);
+    }
     void canonicalUnifiedSearchBudgetReservesFreshReplay() {
         canonical::SearchBudget budget;
         QVERIFY(canonical::valid_search_budget(budget));
