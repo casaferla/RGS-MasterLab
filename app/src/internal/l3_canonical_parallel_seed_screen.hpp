@@ -27,7 +27,7 @@ template<class Evaluate>
     const std::vector<SeedStreamEntry>& stream,const m10_frozen::TargetCost& fixed,
     std::size_t limit,Evaluate&& evaluate,SeedParallelContext& parallel) {
     const auto plan=plan_seed_screen(stream,fixed,limit);
-    if(!plan||!parallel.sample||!parallel.runtime.clean())return {};
+    if(!plan||!parallel.sample||!parallel.runtime.ready())return {};
     ParallelSeedScreen out;
     out.screen.budget_exhausted=plan->budget_exhausted;
     using Clock=std::chrono::steady_clock;
