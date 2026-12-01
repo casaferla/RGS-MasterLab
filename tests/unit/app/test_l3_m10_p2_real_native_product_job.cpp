@@ -196,6 +196,18 @@ private slots:
         auto tampered=*original;tampered.bindings[0].weight+=1.0;
         QVERIFY(!canonical::idir_rebind_inventory(*base,*next,tampered));
     }
+    void canonicalIdirBlockDeduplicatesAndReportsIncompleteBudget() {
+        const auto base=canonical_fixture();QVERIFY(base);
+        const auto center=canonical_gain_fixture_draft(*base,3.0);QVERIFY(center);
+        const auto inventory=canonical_gain_fixture_inventory(*base,*center);QVERIFY(inventory);
+        std::vector<a::m10_frozen::ExactCacheBytes> seen{center->candidate_identity};
+        const auto tooSmall=canonical::idir_decode_block(*base,*center,*inventory,canonical::Slot::input_gain,0.125,1U,seen);
+        QVERIFY(tooSmall&&tooSmall->size()==2U);
+        seen.push_back(tooSmall->front().candidate_identity);
+        const auto remaining=canonical::idir_decode_block(*base,*center,*inventory,canonical::Slot::input_gain,0.125,1U,seen);
+        QVERIFY(remaining&&remaining->size()==1U);
+        QVERIFY(remaining->front().candidate_identity==tooSmall->back().candidate_identity);
+    }
     void experimentalDynamicsReservationKeepsLegalCap() {
         namespace m09=a::m09_frozen;namespace m10=a::m10_frozen;
         m09::NativeFamilySeedBank bank;
