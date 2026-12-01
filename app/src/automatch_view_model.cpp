@@ -207,7 +207,9 @@ bool AutoMatchViewModel::can_cancel()const {
     return action_.phase()==Action::Phase::searching||action_.can_adopt()||action_.phase()==Action::Phase::verifying;
 }
 bool AutoMatchViewModel::can_change_canonical_history(bool redo)const {
-    if(!owner()||busy()||transfer_ready()||can_adopt()||!canonical_selected())return false;
+    if(!owner()||busy()||transfer_ready()||can_adopt()||!canonical_selected()||
+       product_.upstream.project.private_m12_audition_publication()==
+           ProjectSessionViewModel::M12AuditionPublication::pending)return false;
     const auto now=fanout_.current_owner_snapshot();
     return now&&product_.upstream.project.can_change_private_canonical_history(redo,now->epoch);
 }
