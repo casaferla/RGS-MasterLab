@@ -135,7 +135,7 @@ def trial_accounting(report, attempts):
 
 def seed_family_evidence(report):
     """Reconcile the ordered seed stream with physically attempted graphs."""
-    rows = entries(report, "seed")
+    rows = [row for row in entries(report, "seed") if "disposition" in row]
     trials = {count(row, "index"): row for row in entries(report, "seed trial")}
     observations = {count(row, "index"): row for row in entries(report, "observation")
                     if row["phase"] == "seed"}

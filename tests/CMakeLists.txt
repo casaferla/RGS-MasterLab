@@ -3288,6 +3288,11 @@ if(WIN32)
     target_link_libraries(rgsml_l3_m10_p2_real_native_product_tests
         PRIVATE rgsml_platform)
 endif()
+# CI #103: template-heavy native regression TU exceeds standard COFF
+# section count (MSVC C1128). Test target only, no DSP/FP option change.
+if(MSVC)
+    target_compile_options(rgsml_l3_m10_p2_real_native_product_tests PRIVATE /bigobj)
+endif()
 rgsml_apply_project_warnings(rgsml_l3_m10_p2_real_native_product_tests)
 add_test(NAME rgsml_l3_m10_p2_real_native_product_tests
     COMMAND rgsml_l3_m10_p2_real_native_product_tests

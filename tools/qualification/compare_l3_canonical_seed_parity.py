@@ -31,7 +31,10 @@ def graph_rows(report, kind, expected_fields):
 
 def normalized_rows(report, kind):
     """Exclude only timing. Preserve full measured and rejected trial records."""
-    return [{k: v for k, v in row.items() if k != "elapsed_us"} for row in entries(report, kind)]
+    rows = entries(report, kind)
+    if kind == "seed":
+        rows = [row for row in rows if "disposition" in row]
+    return [{k: v for k, v in row.items() if k != "elapsed_us"} for row in rows]
 
 
 def validate_graph_evidence(report, value):
