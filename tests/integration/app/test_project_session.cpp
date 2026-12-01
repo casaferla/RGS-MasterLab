@@ -1026,7 +1026,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                         const auto& item=(*rankedResiduals)[rank];
                         const auto binding=a::m07_frozen::kBindings[item.binding_index].binding_id;
                         qInfo("Quality residual rank %zu binding=%s contribution=%.12g",
-                            rank+1,binding,item.domain_loss_contribution);
+                            rank+1,std::string(binding).c_str(),item.domain_loss_contribution);
                     }
                     for(std::size_t i=0;i<residual->size();++i){
                         const auto& f=(*fixedResiduals)[i];const auto& c=(*residual)[i];
