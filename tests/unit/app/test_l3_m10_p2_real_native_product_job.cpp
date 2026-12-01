@@ -994,6 +994,17 @@ private slots:
         QVERIFY(typed);
         const auto graphPair=canonical::TransitionGraphs::capture(*legacyStaged);
         QVERIFY(graphPair&&!graphPair->authorizes_apply());
+        // Staging must not acquire the live chain mutation gate.
+        auto gatedState=*typed;
+        std::size_t admissionCalls=0;
+        gatedState.set_private_m18_chain_mutation_admission([&](const char*) {
+            ++admissionCalls;return core::Status::success();
+        });
+        const auto gatedStage=canonical::TypedTransition::prepare(*graphPair,gatedState,
+            legacyGraph->linked,legacyGraph->bindings);
+        QVERIFY(gatedStage&&gatedState.m18_chain_admission_installed());
+        QCOMPARE(admissionCalls,std::size_t{0});
+        QVERIFY(gatedState.execution_bindings()==base->bindings);
         const auto typedStage=canonical::TypedTransition::prepare(*graphPair,*typed,
             legacyGraph->linked,legacyGraph->bindings);
         QVERIFY(typedStage&&!typedStage->authorizes_apply());
