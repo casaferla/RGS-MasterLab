@@ -33,7 +33,7 @@ struct ManualMatchTransferHistory;
 struct TransferredManualEditHistory;
 }
 namespace l3_automatch::m10_frozen { struct P2NativeProductWorkerScope; }
-namespace l3_automatch::canonical { class CleanApplyTransaction; class CleanSessionCheckpoint; struct CleanApplyRequest; class CleanHistoryCursor; }
+namespace l3_automatch::canonical { class CleanApplyTransaction; class CleanSessionCheckpoint; struct CleanApplyRequest; class CleanHistoryCursor; class ActualProductReadback; }
 namespace l3_automatch::m12_frozen {
 struct AcceptedPlanAndOwner;
 struct M12ProjectTransactionExpected;
@@ -209,6 +209,10 @@ public:
         const l3_automatch::canonical::CleanApplyRequest& request);
     [[nodiscard]] core::Status change_private_canonical_history_for_qualification(
         bool redo,std::uint64_t physicalEpoch);
+    // Read-only post-Apply evidence gate. The selector realization ID
+    // must also be rechecked by the caller on the actual Qt owner.
+    [[nodiscard]] bool private_canonical_actual_readback_current(
+        const l3_automatch::canonical::ActualProductReadback& readback);
 
     // M12 PRIVATE Qt-Product transaction, never directly Q_INVOKABLE.
     // Requires the existing real exclusive M18 Project mutation batch,
