@@ -1,4 +1,5 @@
 #include "automatch_view_model.hpp"
+#include "internal/l3_automatch_measured_ui_reporting.hpp"
 #include "playback_transport_view_model.hpp"
 #include <QUuid>
 #include <QStringList>
@@ -572,30 +573,7 @@ QVariantList AutoMatchViewModel::achieved_match()const
     const auto* amount=action_.verified_amount();
     const auto* verification=action_.verification_result();
     if(!amount||!verification||!verification->assessment().native_numerical_evidence_passed())return {};
-    const auto& measured=verification->verified_reporting();
-    if(!measured.canonical_population_current)return {};
-    const auto total=a::m08_frozen::report_requested_domains(measured.domains);
-    if(total.completeness!=a::m08_frozen::GlobalCompleteness::complete||
-       !total.conditional_comparable_proximity)return {};
-    double sum=0.0;
-    std::size_t count=0;
-    QVariantList result;
-    for(std::size_t d=0;d<4;++d) {
-        const auto& report=measured.domains[d];
-        if(!report.requested||!report.proximity.comparable())return {};
-        const double target=a::m08_frozen::effective_amount(*amount,d).rounded;
-        sum+=target;++count;
-        result.append(QVariantMap{
-            {QStringLiteral("requested"),100.0*amount->domains[d]},
-            {QStringLiteral("target"),100.0*target},
-            {QStringLiteral("achieved"),100.0*(*report.proximity.raw)}});
-    }
-    if(count!=4U)return {};
-    result.prepend(QVariantMap{
-        {QStringLiteral("requested"),100.0*amount->global},
-        {QStringLiteral("target"),100.0*sum/4.0},
-        {QStringLiteral("achieved"),100.0*(*total.conditional_comparable_proximity)}});
-    return result;
+    return a::measured_ui_reporting(*amount,verification->verified_reporting());
 }
 QStringList AutoMatchViewModel::evaluating_dsp_types()const {
     QStringList out;
