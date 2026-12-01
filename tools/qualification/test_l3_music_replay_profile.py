@@ -84,6 +84,15 @@ class ProfileTests(unittest.TestCase):
             self.assertEqual(value[key], "false")
         self.assertEqual(outputs("canonical-quality-suite")["canonical_headroom"], "false")
 
+    def test_live_owner_isolated_from_legacy_and_other_arms(self):
+        value = outputs(resolve("push", head_message="owner qualification [music=canonical-live-owner]"))
+        self.assertEqual(value["quality"], "true")
+        self.assertEqual(value["canonical_live_owner"], "true")
+        self.assertEqual(outputs("quality")["canonical_live_owner"], "false")
+        for key in ("legacy_serial", "legacy_parallel", "canonical_parallel", "canonical_idir",
+                    "canonical_headroom", "canonical_suite", "dynamics_order"):
+            self.assertEqual(value[key], "false")
+
     def test_commit_body_does_not_opt_in(self):
         self.assertEqual(resolve("push", head_message="Docs\n[music=transition]"), "quality")
 
