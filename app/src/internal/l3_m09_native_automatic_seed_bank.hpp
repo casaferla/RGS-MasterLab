@@ -16,7 +16,7 @@ derive_native_automatic_seed_bank(
     double common_low,double common_high,core::SampleRate rate,std::uint32_t channels,
     double ceiling_db_tp,bool exact_event_context,bool exact_stereo_fixed_insertion,
     std::span<const core::Uuid> dynamic_band_ids,AllocateBand&& allocate,
-    bool allow_mixed_direction_proposal=false)
+    bool allow_mixed_direction_proposal=false,bool allow_crest_probe=false)
 {
     if(channels<1U||channels>2U||!std::isfinite(common_low)||!std::isfinite(common_high)||
        common_low<20.0||common_high<=common_low||
@@ -38,6 +38,6 @@ derive_native_automatic_seed_bank(
     }
     return derive_native_family_seed_bank(fixed,amount,requested,tonal_grid,tonal_dictionary,
         dynamic_band_ids,rate,channels,ceiling_db_tp,exact_event_context,
-        exact_stereo_fixed_insertion,side_grid,side_denominator,side_dictionary,allow_mixed_direction_proposal);
+        exact_stereo_fixed_insertion,side_grid,side_denominator,side_dictionary,allow_mixed_direction_proposal,allow_crest_probe);
 }
 } // namespace rgsml::app::l3_automatch::m09_frozen
