@@ -833,9 +833,9 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             bytes[15]=static_cast<std::uint8_t>(n);
             return core::Uuid{bytes};
         };
+        can::CleanProductAction action{controllers,fanout,session.selector,session.gold};
+        using Phase=can::CleanProductAction::Phase;
         if(qualifyOwner) {
-            can::CleanProductAction action{controllers,fanout,session.selector,session.gold};
-            using Phase=can::CleanProductAction::Phase;
             QVERIFY(action.phase()==Phase::idle&&!action.busy()&&!action.review());
             QVERIFY(!action.adopt_for_qualification(true));
             QVERIFY(!action.numerical_evidence()&&!action.authorizes_release_verified());
@@ -847,6 +847,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             action.cancel();
             QTRY_VERIFY_WITH_TIMEOUT(([&]{action.poll();return !action.busy();})(),180000);
             QVERIFY(action.phase()==Phase::cancelled&&!action.review()&&!action.numerical_evidence());
+            QVERIFY(!action.diagnostic_for_qualification()&&!action.measured_amount()&&!action.measured_reporting());
             QVERIFY(a::native_qt_search_still_current_on_owner(controllers,fanout,session.selector,session.gold,*captured));
             QVERIFY(ordinary->matches(session.masteringChainState->chain(),session.masteringChainState->execution_bindings()));
             QVERIFY(session.selector.processed_realization_snapshot()==processed);
@@ -878,8 +879,22 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         }
         qInfo("Canonical music concurrency requested_seed_lanes=%d dependent_idir_lanes=1",
             laneMode==QStringLiteral("2")?2:1);
-        const auto diagnostic=can::run_qt_canonical_diagnostic(*captured,policy,research,permission,
-            allocateBand,operation.value()->protected_ids,nullptr,seedContext?&*seedContext:nullptr,qualifyOwner);
+        std::optional<can::QtDiagnosticResult> directDiagnostic;
+        if(qualifyOwner) {
+            // Live-owner profile must exercise the actual private asynchronous action,
+            // with exactly one successful search and no unqualified parallel dispatch.
+            QVERIFY(laneMode==QStringLiteral("1"));
+            QVERIFY(action.begin(*operation.value(),research,permission,allocateBand));
+            QTRY_VERIFY_WITH_TIMEOUT(([&]{action.poll();return !action.busy();})(),900000);
+            QVERIFY2(action.phase()==Phase::review_ready||action.phase()==Phase::no_candidate||
+                action.phase()==Phase::no_correction,action.error().c_str());
+            QVERIFY(action.diagnostic_for_qualification());
+            QVERIFY(!action.numerical_evidence()&&!action.measured_reporting());
+        }else{
+            directDiagnostic=can::run_qt_canonical_diagnostic(*captured,policy,research,permission,
+                allocateBand,operation.value()->protected_ids,nullptr,seedContext?&*seedContext:nullptr,false);
+        }
+        const auto& diagnostic=qualifyOwner?*action.diagnostic_for_qualification():*directDiagnostic;
         QVERIFY(!seedRuntime||seedRuntime->clean());
         if(const auto memory=rgsml::app::offline::observe_process_memory())
             qInfo("Canonical music process_memory available=1 working_set=%llu peak_working_set=%llu private_commit=%llu peak_pagefile=%llu",
@@ -966,19 +981,22 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                 QVERIFY(review->transaction().project().before_matches(*before.value()));
                 QVERIFY(!review->apply_for_qualification(session.project,false));
                 QVERIFY(a::native_qt_search_still_current_on_owner(controllers,fanout,session.selector,session.gold,*captured));
+                QVERIFY(action.review()&&!action.adopt_for_qualification(false));
+                QVERIFY(a::native_qt_search_still_current_on_owner(controllers,fanout,session.selector,session.gold,*captured));
                 request.explicitly_confirmed=true;
-                const auto applied=review->apply_for_qualification(session.project,true);
-                QVERIFY2(applied,applied?"":applied.error()->message().c_str());
+                QVERIFY2(action.adopt_for_qualification(true),action.error().c_str());
+                QVERIFY(action.phase()==Phase::awaiting_publication&&action.busy());
+                QVERIFY(!action.adopt_for_qualification(true)&&!action.measured_reporting());
                 QVERIFY(!session.project.apply_private_canonical_clean_for_qualification(request));
                 QVERIFY(!session.project.capture_private_canonical_clean_checkpoint(*transaction,owners));
                 QVERIFY(!session.previewController->has_private_m12_product_preview_ticket());
                 QVERIFY(session.masteringChainState->registry_snapshot()==owners.frozen_registry);
                 QCOMPARE(session.masteringChainState->module_count(),ordinary->bindings.size());
                 QVERIFY(session.masteringChainState->execution_bindings()==candidate.bindings);
-                QVERIFY(M18ProductCompleteBinding::reconcile_after_product_mutation(controllers,fanout));
-                session.previewController->request_preview();
-                QTRY_VERIFY_WITH_TIMEOUT(session.project.private_m12_audition_publication()==
-                    app::ProjectSessionViewModel::M12AuditionPublication::ready,180000);
+                QTRY_VERIFY_WITH_TIMEOUT(([&]{action.poll();return !action.busy();})(),360000);
+                QVERIFY2(action.phase()==Phase::numerical_pass,action.error().c_str());
+                QVERIFY(action.numerical_evidence()&&action.measured_amount()&&action.measured_reporting());
+                QVERIFY(!action.authorizes_release_verified());
                 const auto actual=session.selector.processed_realization_snapshot();
                 QVERIFY(actual&&actual!=processed);
                 QVERIFY(session.selector.prepared_realization_snapshot()==prepared);
@@ -1013,10 +1031,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                 wrongEvidence.ticket.clear();
                 QVERIFY(!can::ActualProductVerificationJob::create(*readback,ownedSearch,
                     diagnostic.apply_fixed,wrongEvidence));
-                auto verificationWorker=std::async(std::launch::async,[job=*verification]{
-                    return job.execute();
-                });
-                const auto evidence=verificationWorker.get();
+                const auto* evidence=action.numerical_evidence();
                 QVERIFY(evidence&&evidence->passes()&&!evidence->authorizes_verified());
                 QVERIFY(evidence->pcm_sha256==measuredDigest&&evidence->ticket!=accepted.ticket);
                 QVERIFY(session.project.private_canonical_actual_readback_current(*readback));
@@ -1034,6 +1049,9 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                     const auto changed=session.project.change_private_canonical_history_for_qualification(redo,epoch->epoch);
                     QVERIFY2(changed,changed?"":changed.error()->message().c_str());
                     QVERIFY(!session.project.private_canonical_actual_readback_current(*readback));
+                    action.poll();
+                    QVERIFY(action.phase()==Phase::stale&&!action.numerical_evidence()&&
+                        !action.measured_amount()&&!action.measured_reporting());
                     QCOMPARE(session.masteringChainState->chain().revision(),appliedRevision+historyStep+1U);
                     QVERIFY(session.masteringChainState->execution_bindings()==(redo?candidate.bindings:ordinary->bindings));
                     QVERIFY(session.masteringChainState->registry_snapshot()==owners.frozen_registry);
