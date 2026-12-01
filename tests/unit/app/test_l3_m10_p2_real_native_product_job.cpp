@@ -446,6 +446,35 @@ private slots:
         allow.allow_activation[3]=false;
         QVERIFY(!canonical::mixed_dynamics_request(*base,bank,*requests,allow));
     }
+    void canonicalDiverseJointScheduleAddsDomainPairs() {
+        namespace m09=a::m09_frozen;
+        const auto base=canonical_fixture(false);QVERIFY(base);
+        const auto eqBand=dsp::EqBandParameters::create(uuid("be000000-0000-4000-8000-000000000729"),
+            true,dsp::EqFilterType::BELL,dsp::EqRouting::STEREO,dsp::BellPayload{1200.0,1.0,0.707});
+        QVERIFY(eqBand);
+        const auto eq=dsp::ParametricEqParameters::create({*eqBand.value()});
+        const auto gain=dsp::GainParameters::create(1.0);
+        const auto transient=dsp::TransientShaperParameters::create(-1.0,0.0);
+        QVERIFY(eq&&gain&&transient);
+        m09::NativeFamilySeedBank bank;
+        bank.tonal.push_back({*eq.value(),{},{},{}});
+        bank.gain=m09::NativeLoudnessGainSeed{*gain.value(),1.0,-3.0,false,false};
+        bank.micro[0]=*transient.value();
+        const auto requests=canonical::domain_seed_requests(*base,bank,{true,true,false,true});
+        QVERIFY(requests);
+        canonical::SeedPermissions allow;allow.allow_payload_change.fill(true);allow.allow_activation.fill(true);
+        const auto diversified=canonical::diverse_joint_seed_schedule(*base,bank,*requests,allow);
+        QVERIFY(diversified&&diversified->size()==7U);
+        QVERIFY((*diversified)[3].family.tonal_eq_prefix==1U&&
+            (*diversified)[3].family.micro==m09::MicroMode::attack&&
+            (*diversified)[3].family.loudness==m09::LoudnessMode::gain);
+        const auto stream=canonical::canonical_seed_stream(*base,bank,*diversified,allow,5U);
+        QVERIFY(stream);
+        QCOMPARE(std::count_if(stream->begin(),stream->end(),[](const auto& e){
+            return e.disposition==canonical::SeedDisposition::ready;
+        }),std::ptrdiff_t{5});
+        QVERIFY(!canonical::diverse_joint_seed_schedule(*base,bank,*requests,allow,{0U,0U,2U,3U}));
+    }
     void canonicalUnifiedSearchBudgetReservesFreshReplay() {
         canonical::SearchBudget budget;
         QVERIFY(canonical::valid_search_budget(budget));
