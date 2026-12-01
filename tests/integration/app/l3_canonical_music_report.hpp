@@ -50,8 +50,23 @@ inline void scheduled(const NativeScheduledSearch& result) {
             static_cast<unsigned>(f.spectral_dynamic_eq_prefix),static_cast<int>(f.macro),static_cast<int>(f.micro),
             static_cast<unsigned>(f.stereo_side_eq_prefix),static_cast<unsigned>(f.stereo_mode_index),
             static_cast<int>(f.loudness),static_cast<int>(entry.request.gain_destination),entry.request.gain_fraction);
-        if(entry.candidate)qInfo("Canonical music seed graph index=%zu sha256=%s",i,
-            graph_digest(entry.candidate->candidate_identity).c_str());
+        if(entry.candidate) {
+            qInfo("Canonical music seed graph index=%zu sha256=%s",i,
+                graph_digest(entry.candidate->candidate_identity).c_str());
+            const auto nodes=entry.candidate->chain.instances();
+            qInfo("Canonical music graph baseline seed=%zu sha256=%s revision=%llu",i,
+                graph_digest(entry.candidate->baseline_identity).c_str(),
+                static_cast<unsigned long long>(entry.candidate->chain.revision()));
+            for(std::size_t slot=0;slot<nodes.size();++slot) {
+                const auto params=dsp::encode_module_parameters_json(entry.candidate->bindings[slot].parameters);
+                if(!params)continue;
+                const auto digest=core::sha256_hex(std::as_bytes(std::span{*params.value()}));
+                qInfo("Canonical music graph slot seed=%zu slot=%zu id=%s bypass=%d params_sha256=%s",i,slot,
+                    nodes[slot].instance_id().uuid().to_string().c_str(),nodes[slot].user_bypass()?1:0,digest.c_str());
+                // Exact typed payload only; no source PCM or private paths.
+                qInfo("Canonical music graph payload seed=%zu slot=%zu %s",i,slot,params.value()->c_str());
+            }
+        }
     }
     for(const auto& trial:run.search.screen.trials) {
         qInfo("Canonical music seed trial index=%zu measured=%d admissible=%d balanced=%.12g elapsed_us=%lld",

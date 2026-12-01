@@ -201,7 +201,7 @@ Window {
         autoMatchModel: activity
         presetController: null
     }
-    readonly property bool rowsReady: selector.rowAt(0) && selector.rowAt(1) && selector.rowAt(2)
+    readonly property bool rowsReady: selector.rowGeneration >= 3 && !!selector.rowAt(0) && !!selector.rowAt(1) && !!selector.rowAt(2)
     readonly property bool gainLit: rowsReady && selector.rowAt(0).candidateEvaluating
     readonly property bool eqLit: rowsReady && selector.rowAt(1).candidateEvaluating
     readonly property bool serviceLit: rowsReady && selector.rowAt(2).candidateEvaluating

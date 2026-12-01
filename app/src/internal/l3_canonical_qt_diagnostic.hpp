@@ -45,6 +45,7 @@ struct QtDiagnosticResult final {
     if(cancelled()){out.phase=QtDiagnosticPhase::cancelled;return out;}
     if(!pair){out.phase=QtDiagnosticPhase::originals_unavailable;return out;}
     auto spec=captured.common_spec.prepared;
+    spec.candidate_activity=policy.candidate_activity;
     const auto rate=owners.current_prepared->view().format().sample_rate().value();
     if(rate<=0||!bind_product_native_fft_metadata(spec,static_cast<std::uint32_t>(rate))||
        !bind_original_pair_profile_common(spec,*pair.value())){
