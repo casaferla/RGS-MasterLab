@@ -1,6 +1,7 @@
 #include "internal/l3_canonical_gain_hypotheses.hpp"
 #include "internal/l3_canonical_headroom_gain.hpp"
 #include "internal/l3_canonical_dynamics_augmentation.hpp"
+#include "internal/l3_canonical_tonal_joint_refit.hpp"
 #include "internal/l3_canonical_peak_repair_round.hpp"
 #include "internal/l3_canonical_gain_coupled_proposals.hpp"
 #include "internal/l3_canonical_disjoint_seed_merge.hpp"
@@ -658,6 +659,37 @@ private slots:
         QVERIFY(!canonical::merge_disjoint_seed_drafts(*base,*gain,*dynamics,denied));
         auto tampered=*dynamics;tampered.candidate_identity.clear();
         QVERIFY(!canonical::merge_disjoint_seed_drafts(*base,*gain,tampered,allow));
+    }
+    void canonicalTonalJointRefitPreservesNativeShape() {
+        const auto fs=core::SampleRate::create(48000);QVERIFY(fs);
+        const auto one=dsp::EqBandParameters::create(uuid("be000000-0000-4000-8000-000000000781"),
+            true,dsp::EqFilterType::BELL,dsp::EqRouting::STEREO,dsp::BellPayload{500.0,0.0,0.707});
+        const auto two=dsp::EqBandParameters::create(uuid("be000000-0000-4000-8000-000000000782"),
+            true,dsp::EqFilterType::BELL,dsp::EqRouting::STEREO,dsp::BellPayload{2500.0,0.0,0.707});
+        QVERIFY(one&&two);
+        const auto eq=dsp::ParametricEqParameters::create({*one.value(),*two.value()});QVERIFY(eq);
+        std::vector<a::m09_frozen::NativeEqFitCell> cells{
+            {100.0,0.0,0.1,true},{250.0,0.5,0.1,false},{500.0,2.0,0.2,false},
+            {1000.0,0.5,0.2,false},{2500.0,-2.0,0.2,false},{5000.0,-0.5,0.1,false},
+            {10000.0,0.0,0.1,true}};
+        const auto result=canonical::refit_tonal_seed(*eq.value(),cells,*fs.value());
+        QVERIFY(result&&result->accepted_moves>0U);
+        QVERIFY(result->final_proxy_cost<result->initial_proxy_cost);
+        QCOMPARE(result->payload.bands().size(),std::size_t{2});
+        for(std::size_t i=0;i<2U;++i) {
+            const auto& original=eq.value()->bands()[i];const auto& fitted=result->payload.bands()[i];
+            QVERIFY(original.band_id()==fitted.band_id());
+            QVERIFY(original.routing()==fitted.routing());
+            const auto& before=std::get<dsp::BellPayload>(original.payload());
+            const auto& after=std::get<dsp::BellPayload>(fitted.payload());
+            QCOMPARE(before.frequency_hz,after.frequency_hz);
+            QCOMPARE(before.q,after.q);
+            QVERIFY(std::abs(after.gain_db)<=3.0);
+        }
+        const auto again=canonical::refit_tonal_seed(*eq.value(),cells,*fs.value());
+        QVERIFY(again&&again->payload==result->payload);
+        cells[0].residual_db=1.0;
+        QVERIFY(!canonical::refit_tonal_seed(*eq.value(),cells,*fs.value()));
     }
     void canonicalDynamicsAugmentationPreservesExactMultidomainParent() {
         const auto base=canonical_fixture(false);QVERIFY(base);
