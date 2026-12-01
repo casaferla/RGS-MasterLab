@@ -127,6 +127,18 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual(outputs("canonical-idir")["canonical_idir_reserved"], "false")
         self.assertEqual(outputs("canonical-live-quality")["canonical_idir_reserved"], "true")
 
+    def test_peak_repair_is_explicit_isolated_profile(self):
+        value = outputs(resolve("push", head_message="research [music=canonical-peak-repair]"))
+        self.assertEqual(value, outputs(resolve("workflow_dispatch", "canonical-peak-repair")))
+        self.assertEqual(value["quality"], "true")
+        self.assertEqual(value["canonical_peak_repair"], "true")
+        for key in ("canonical_idir", "canonical_idir_reserved", "canonical_live_owner",
+                    "canonical_headroom", "canonical_complement", "canonical_parallel",
+                    "legacy_serial", "legacy_parallel", "dynamics_order"):
+            self.assertEqual(value[key], "false")
+        self.assertEqual(outputs("quality")["canonical_peak_repair"], "false")
+        self.assertEqual(outputs("canonical-live-quality")["canonical_peak_repair"], "false")
+
     def test_commit_body_does_not_opt_in(self):
         self.assertEqual(resolve("push", head_message="Docs\n[music=transition]"), "quality")
 
