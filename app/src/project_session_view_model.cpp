@@ -739,6 +739,13 @@ bool ProjectSessionViewModel::chooseM18WavEncoding(int index)
     return true;
 }
 
+void ProjectSessionViewModel::invalidate_private_canonical_history() noexcept
+{
+    canonicalHistory_.reset();
+    canonicalHistoryPrepared_.reset();
+    canonicalHistoryEpoch_=0U;
+}
+
 void ProjectSessionViewModel::on_source_changed()
 {
     const auto* source = source_->source_resource();
@@ -761,6 +768,7 @@ void ProjectSessionViewModel::on_source_changed()
         previewController_->set_private_m12_product_preview_ticket({});
     }
     if(resourceChanged) {
+        invalidate_private_canonical_history();
         ++m12ProductOwnershipEpoch_;
         m12UndoHistory_.clear();
         m12RedoHistory_.clear();
@@ -798,6 +806,7 @@ void ProjectSessionViewModel::on_gold_changed()
         previewController_->set_private_m12_product_preview_ticket({});
     }
     if(resourceChanged) {
+        invalidate_private_canonical_history();
         ++m12ProductOwnershipEpoch_;
         m12UndoHistory_.clear();
         m12RedoHistory_.clear();
@@ -1676,6 +1685,7 @@ void ProjectSessionViewModel::openProject(const QUrl& selectedFile)
     manualTransferHistoryApplied_=false;
     m12ExactReplayReadback_.reset();
     m12RetiredReplayIdentity_.reset();
+    invalidate_private_canonical_history();
     sessionChainMaterialized_ = chainCandidate.value()->isMaterialized;
     projectId_ = persistedProjectId;
     sourceId_ = persistedSourceId;
