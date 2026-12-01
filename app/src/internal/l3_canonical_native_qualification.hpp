@@ -61,6 +61,16 @@ struct NativeDraftQualification final {
     if(rate<=0||!bind_product_native_fft_metadata(spec,static_cast<std::uint32_t>(rate))||
        !bind_original_pair_profile_common(spec,originals))return {};
     spec.retain_native_spectral_energy=false;
+    std::uint32_t activity_mask=0U;
+    if(spec.candidate_activity) {
+        const auto nodes=job.candidate().chain.instances();
+        const auto before=owners.frozen_manual.instances();
+        for(std::size_t i=0;i<nodes.size();++i)
+            if(nodes[i].user_bypass()!=before[i].user_bypass()||
+               job.candidate().bindings[i].parameters!=owners.frozen_manual_bindings[i].parameters)
+                activity_mask|=candidate_activity_bit(nodes[i].module_type_id());
+    }
+    const CandidateActivity::Scope activity{spec.candidate_activity,activity_mask};
     auto observed=measure_real_product_candidate_once(job,std::move(spec),cancellation);
     if(!observed||!observed.value()->exact_full_resource_m16||
        (cancellation&&cancellation->load(std::memory_order_acquire)))return {};

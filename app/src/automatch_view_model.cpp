@@ -476,6 +476,8 @@ bool AutoMatchViewModel::start(double total,double tonal,double dynamics,double 
     }
     refresh_offline_playback();
     operation.value()->policy.playback_admission=offline_playback_;
+    candidate_activity_=std::make_shared<a::CandidateActivity>();
+    operation.value()->policy.candidate_activity=candidate_activity_;
     // Ordinary Product remains serial. The separate physical-test
     // launcher opts this process into idle-only two-lane qualification.
 #if defined(_WIN32) && defined(_M_X64)
@@ -592,6 +594,17 @@ QVariantList AutoMatchViewModel::achieved_match()const
         {QStringLiteral("target"),100.0*sum/4.0},
         {QStringLiteral("achieved"),100.0*(*total.conditional_comparable_proximity)}});
     return result;
+}
+QStringList AutoMatchViewModel::evaluating_dsp_types()const {
+    QStringList out;
+    if(!owner()||action_.phase()!=Action::Phase::searching||!candidate_activity_)return out;
+    const auto mask=candidate_activity_->mask();
+    for(std::size_t i=0;i<a::candidate_activity_types.size();++i) {
+        if(!(mask&(std::uint32_t{1}<<i)))continue;
+        const auto type=a::candidate_activity_types[i];
+        out.append(QString::fromLatin1(type.data(),static_cast<qsizetype>(type.size())));
+    }
+    return out;
 }
 void AutoMatchViewModel::refresh() {
     if(!owner()||publishing_)return;

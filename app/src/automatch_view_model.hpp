@@ -4,6 +4,7 @@
 #include <future>
 #include <QObject>
 #include <QString>
+#include <QStringList>
 #include <QTimer>
 #include <QElapsedTimer>
 #include <QPointer>
@@ -35,6 +36,7 @@ class AutoMatchViewModel final : public QObject {
     Q_PROPERTY(QString verificationNote READ verification_note NOTIFY changed)
     Q_PROPERTY(bool canCopyVerificationDiagnostics READ can_copy_verification_diagnostics NOTIFY changed)
     Q_PROPERTY(QVariantList achievedMatch READ achieved_match NOTIFY changed)
+    Q_PROPERTY(QStringList evaluatingDspTypes READ evaluating_dsp_types NOTIFY changed)
 public:
     using Action=l3_automatch::NativeQtProductAction;
     AutoMatchViewModel(Action::Controllers product,const Action::Fanout& fanout,
@@ -71,6 +73,7 @@ public:
     [[nodiscard]] QString elapsed_time_text()const;
     [[nodiscard]] QString verification_note()const;
     [[nodiscard]] QVariantList achieved_match()const;
+    [[nodiscard]] QStringList evaluating_dsp_types()const;
     // All values are captured once before dispatch; the ceiling is the
     // independent AutoMatch/M16 safety limit, never the WAV Export setting.
     // Product presents only the five artistic amounts. The independent
@@ -95,6 +98,7 @@ private:
     AuditionSourceSelector& selector_;
     const GoldSelectionViewModel& gold_;
     Action action_;
+    std::shared_ptr<l3_automatch::CandidateActivity> candidate_activity_;
     QPointer<PlaybackTransportViewModel> offline_transport_;
     std::shared_ptr<offline::PlaybackAdmission> offline_playback_=
         std::make_shared<offline::PlaybackAdmission>();
