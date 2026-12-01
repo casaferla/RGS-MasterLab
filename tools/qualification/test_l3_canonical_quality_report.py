@@ -110,6 +110,15 @@ class QualityReportTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             summary(report(False).replace("fresh_us=0", "fresh_us=10"))
 
+    def test_idir_termination_reconciles_accepted_trials(self):
+        text = report()+"\nCanonical music IDIR summary passes=2 stop=2 accepted=1"
+        self.assertEqual(summary(text)["idir_stop"], dict(passes=2,reason="pass-limit",accepted=1))
+        for changed in (text.replace("accepted=1","accepted=2"),
+                        text.replace("passes=2","passes=3"),
+                        text.replace("stop=2","stop=4")):
+            with self.assertRaises(ValueError):
+                summary(changed)
+
     def test_trial_rejection_counters(self):
         result = summary(report())
         self.assertEqual(result["trials"]["seed"]["protected_fail"], 1)

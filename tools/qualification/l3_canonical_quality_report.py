@@ -490,6 +490,15 @@ def summary(report):
     out["attempts"] = attempts
     out["caps"] = caps
     out["trials"] = trial_accounting(report, attempts)
+    idir_rows = entries(report, "IDIR summary")
+    out["idir_stop"] = None
+    if idir_rows:
+        idir_summary = one(idir_rows, "IDIR termination")
+        passes, stop, accepted = (count(idir_summary, k) for k in ("passes", "stop", "accepted"))
+        if passes not in (1, 2) or stop not in (1, 2, 3) or accepted != out["trials"]["idir"]["accepted"]:
+            raise ValueError("IDIR stop or accepted-trial count does not reconcile")
+        out["idir_stop"] = dict(passes=passes,
+            reason={1:"converged",2:"pass-limit",3:"budget-exhausted"}[stop], accepted=accepted)
     if out["gain_coupled_second_pass"] is False and out["trials"]["idir"]["gain_coupled_attempts"]:
         raise ValueError("coupled trial outside explicit policy")
     out["seed_families"] = seed_family_evidence(report)
