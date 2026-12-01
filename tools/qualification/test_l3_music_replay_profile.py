@@ -115,6 +115,18 @@ class ProfileTests(unittest.TestCase):
                     "canonical_suite", "dynamics_order", "transition_compare"):
             self.assertEqual(value[key], "false")
 
+    def test_reserved_idir_is_explicit_isolated_profile(self):
+        value = outputs(resolve("push", head_message="research [music=canonical-idir-reserved]"))
+        self.assertEqual(value, outputs(resolve("workflow_dispatch", "canonical-idir-reserved")))
+        self.assertEqual(value["quality"], "true")
+        self.assertEqual(value["canonical_idir_reserved"], "true")
+        for key in ("canonical_idir", "canonical_live_owner", "canonical_headroom",
+                    "canonical_headroom_complement", "canonical_suite", "legacy_serial",
+                    "legacy_parallel", "canonical_parallel", "dynamics_order"):
+            self.assertEqual(value[key], "false")
+        self.assertEqual(outputs("canonical-idir")["canonical_idir_reserved"], "false")
+        self.assertEqual(outputs("canonical-live-quality")["canonical_idir_reserved"], "false")
+
     def test_commit_body_does_not_opt_in(self):
         self.assertEqual(resolve("push", head_message="Docs\n[music=transition]"), "quality")
 
