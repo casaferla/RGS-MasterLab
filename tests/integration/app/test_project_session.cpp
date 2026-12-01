@@ -12,6 +12,7 @@
 #include "internal/l3_m13_current_search_worker.hpp"
 #include "internal/l3_native_qt_search_handoff.hpp"
 #include "internal/l3_native_qt_product_action.hpp"
+#include "internal/l3_canonical_qt_diagnostic.hpp"
 #include "internal/l3_native_quality_names.hpp"
 #include "internal/l3_native_binding_residual_audit.hpp"
 #include "internal/l3_m08_native_gold_proximity.hpp"
@@ -552,7 +553,31 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
     const auto referencePath=fullTrackBenchmark?musicReference:
         writeTone(QStringLiteral("l3-native-reference.wav"),5);
     QVERIFY(!sourcePath.isEmpty()&&!referencePath.isEmpty());
+    // Separate benchmark process: use the actual six ordinary slots
+    // before acquiring M18 ownership. Never modify the legacy A/B fixture.
+    const bool canonicalMusic=fullTrackBenchmark&&qEnvironmentVariableIntValue("RGSML_L3_CANONICAL_MUSIC_DIAGNOSTIC")==1;
     Session session;
+    if(canonicalMusic) {
+        const auto makeId=[](const char* value){return *dsp::ModuleInstanceId::from_uuid(*core::Uuid::parse(value).value()).value();};
+        const auto stereo=makeId("e6200000-0000-4000-8000-000000000001");
+        const auto dynamic=makeId("e6200000-0000-4000-8000-000000000002");
+        const auto transient=makeId("e6200000-0000-4000-8000-000000000003");
+        auto baseRegistry=dsp::ModuleRegistry::create_dsp_package_v1();QVERIFY(baseRegistry);
+        auto withDynamic=dsp::ModuleRegistry::with_dynamic_eq_offline(std::move(*baseRegistry.value()));QVERIFY(withDynamic);
+        auto withTransient=dsp::ModuleRegistry::with_transient_shaper_offline(std::move(*withDynamic.value()));QVERIFY(withTransient);
+        auto ordinary=app::MasteringChainState::create_product_default(*withTransient.value(),
+            session.chainId,session.gainId,session.eqId,session.compId,stereo);QVERIFY(ordinary);
+        const auto de=dsp::DynamicEqParameters::create_default(*core::Uuid::parse("e6200000-0000-4000-8000-000000000004").value());
+        const auto ts=dsp::TransientShaperParameters::create_default();QVERIFY(de&&ts);
+        auto extended=app::MasteringChainState::with_manual_match_dsps(std::move(*ordinary.value()),
+            dynamic,*de.value(),transient,*ts.value());QVERIFY(extended);
+        session.masteringChainState->adopt_chain_after_authorized_project_open(std::move(*extended.value()));
+        session.adapterModel->refreshFromAuthority();
+        QCOMPARE(session.masteringChainState->module_count(),std::size_t{6});
+        QVERIFY(session.masteringChainState->chain().instances()[2].user_bypass());
+        QVERIFY(session.masteringChainState->chain().instances()[3].user_bypass());
+        QVERIFY(session.masteringChainState->chain().instances()[5].user_bypass());
+    }
     QVERIFY(!session.source.has_source());
     app::MasterOutputRateState rate;
     QCOMPARE(rate.rate_revision(),UINT64_C(0));
