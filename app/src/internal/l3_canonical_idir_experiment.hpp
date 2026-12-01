@@ -121,6 +121,7 @@ template<class Evaluate>
                 out.ledger.attempts.push_back({block,out.incumbent.candidate_identity,trial.candidate_identity});
                 auto& event=out.ledger.attempts.back();
                 event.gain_coupled=gain_coupled;
+                event.pass_index=pass;
                 const auto trial_started=std::chrono::steady_clock::now();
                 const auto observation=std::invoke(evaluate,trial);
                 event.elapsed_us=std::chrono::duration_cast<std::chrono::microseconds>(
