@@ -12,6 +12,9 @@ struct NativeEqAtom final {
 struct NativeEqFitCell final {
     double frequency_hz{},residual_db{},frozen_normalized_weight{};
     bool protected_cell{}; // seed heuristic only; not publication evidence
+    // Optional measured T01 power fraction in dB. Not a weight:
+    // supplied only for native tonal normalization research.
+    std::optional<double> fixed_power_fraction_db{};
 };
 struct NativeEqAtomFit final {
     AtomFitResult fit;
