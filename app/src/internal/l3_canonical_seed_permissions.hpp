@@ -10,8 +10,8 @@ struct SeedPermissions final {
 [[nodiscard]] inline bool seed_edit_allowed(const Baseline& baseline,Slot slot,
     const dsp::ModuleParameterPayload& payload,bool bypass,const SeedPermissions& permissions) {
     const auto index=slot_index(slot);
-    if(!index||!baseline.inventory.complete()||baseline.bindings.size()!=7U||
-       baseline.chain.instances().size()!=7U)return false;
+    const auto present=inspect(baseline.chain,baseline.bindings);
+    if(!index||!present.usable()||!present.positions[*index])return false;
     const auto& node=baseline.chain.instances()[*index];
     if(!node.enabled()||node.controller_suspended()||node.domain_suspended())return false;
     if(payload!=baseline.bindings[*index].parameters&&!permissions.allow_payload_change[*index])return false;
