@@ -12,7 +12,7 @@ struct CanonicalDiagnosticTotal final {
 // Retains all numerical terms but never creates a REF_LINKED M10 key.
 // Ownership counting is a proposed canonical policy, not final M10.
 [[nodiscard]] inline std::optional<CanonicalDiagnosticTotal> canonical_diagnostic_total(
-    const Baseline& baseline,const CandidateDraft& candidate,const NativeDraftQualification& measured,
+    const Baseline& baseline,const CandidateDraft& seed,const CandidateDraft& candidate,const NativeDraftQualification& measured,
     const m11_frozen::NativeFixedPopulation& fixed,const CoordinateInventory& original) {
     if(!measured.context||measured.pass!=QualificationPass::candidate||
        measured.context->fixed_ticket!=fixed.exact_fixed_ticket||
@@ -27,6 +27,15 @@ struct CanonicalDiagnosticTotal final {
     if(!measured_target.valid_measured()||measured_target.j_target!=measured.target.j_target||
        measured_target.domain_loss!=measured.target.domain_loss||
        measured_target.effective_coverage!=measured.target.effective_coverage)return {};
+    // Authenticate the original anchor against the seed, never against
+    // a later incumbent with a newly rebased reference.
+    if(original.center_identity!=seed.candidate_identity)return {};
+    const auto authenticated_seed=idir_rebind_inventory(baseline,seed,original);
+    if(!authenticated_seed)return {};
+    for(std::size_t i=0;i<original.bindings.size();++i) {
+        const auto& a=original.bindings[i];const auto& b=authenticated_seed->bindings[i];
+        if(a.initial_physical!=b.initial_physical||a.initial_u!=b.initial_u||a.reference_u!=b.reference_u)return {};
+    }
     const auto current=idir_rebind_inventory(baseline,candidate,original);
     if(!current)return {};
     const auto score=idir_diagnostic_score(candidate,measured,fixed_target,original,*current);
