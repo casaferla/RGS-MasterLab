@@ -16,12 +16,13 @@ public:
     SeedBatchRuntime(const SeedBatchRuntime&)=delete;
     SeedBatchRuntime& operator=(const SeedBatchRuntime&)=delete;
     [[nodiscard]] bool begin() noexcept {
-        if(begun_||(!per_lane_.ram&&!per_lane_.commit))return false;
+        if(std::this_thread::get_id()!=owner_||begun_||(!per_lane_.ram&&!per_lane_.commit))return false;
         begun_=ledger_.begin(1U);return begun_;
     }
     [[nodiscard]] std::size_t companion_completed()const noexcept{return companion_completed_;}
     [[nodiscard]] std::size_t serial_fallbacks()const noexcept{return serial_fallbacks_;}
-    [[nodiscard]] bool clean()const noexcept{return ledger_.outstanding()==0U;}
+    [[nodiscard]] bool clean()const noexcept{return std::this_thread::get_id()==owner_&&ledger_.outstanding()==0U;}
+    [[nodiscard]] bool ready()const noexcept{return clean()&&begun_;}
     // Work products must not retain render PCM or native scratch. Caller
     // receives compact numerical observations only after all jobs join.
     template<class F>
@@ -29,7 +30,7 @@ public:
         std::optional<Sample> sample,Clock::time_point now)
         ->std::vector<std::invoke_result_t<F&>> {
         using R=std::invoke_result_t<F&>;
-        if(!begun_||jobs.empty()||jobs.size()>2U||!clean())throw std::logic_error("canonical seed batch shape");
+        if(!ready()||jobs.empty()||jobs.size()>2U)throw std::logic_error("canonical seed batch shape");
         controls.require_not_cancelled();
         if(jobs.size()==1U)return executor_.execute_with_controls(jobs,controls);
         offline::BatchAdmission admission(ledger_);
@@ -48,7 +49,7 @@ public:
             return values;
         };
         if(!reserved)return run_inline();
-        if(!admission.materialize(now)){
+        if(!admission.materialize(Clock::now())){
             if(!admission.abandon())throw std::logic_error("canonical seed reservation abandon");
             return run_inline();
         }
@@ -70,6 +71,7 @@ public:
         return values;
     }
 private:
+    const std::thread::id owner_=std::this_thread::get_id();
     Envelope per_lane_;
     offline::ResourceLedger ledger_;
     offline::OfflineBatchExecutor executor_;
