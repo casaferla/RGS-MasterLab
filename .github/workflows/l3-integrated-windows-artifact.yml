@@ -248,6 +248,11 @@ jobs:
           if ($LASTEXITCODE -ne 0) { Get-Content $amountReport -Tail 100; throw 'L3_AUTOMATCH_PROJECT_AMOUNTS_ROUNDTRIP_FAILURE' }
           if (!(Select-String -Path $amountReport -Pattern 'PASS\s+:.*::autoMatchAmountsSurviveSaveAsAndProjectOpen' -Quiet)) { throw 'L3_AUTOMATCH_PROJECT_AMOUNTS_ROW_MISSING' }
           Copy-Item -LiteralPath $amountReport -Destination $bench.FullName
+          $legacyAmountReport=Join-Path $env:RUNNER_TEMP 'l3-linked-project-amounts-roundtrip.txt'
+          & (Join-Path $bench.FullName 'rgsml_project_session_tests.exe') m12RealProductAtomicMaterializationUndoRedoAndSaveAs:48k -o "$legacyAmountReport,txt"
+          if ($LASTEXITCODE -ne 0) { Get-Content $legacyAmountReport -Tail 100; throw 'L3_LINKED_PROJECT_AMOUNTS_ROUNDTRIP_FAILURE' }
+          if (!(Select-String -Path $legacyAmountReport -Pattern 'PASS\s+:.*::m12RealProductAtomicMaterializationUndoRedoAndSaveAs\(48k\)' -Quiet)) { throw 'L3_LINKED_PROJECT_AMOUNTS_ROW_MISSING' }
+          Copy-Item -LiteralPath $legacyAmountReport -Destination $bench.FullName
       - name: Qualify six native sample rates and blocked transport fallback
         shell: pwsh
         run: |
