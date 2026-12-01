@@ -53,4 +53,37 @@ namespace rgsml::app::l3_automatch::canonical {
     order.insert(it+1,added.begin(),added.end());
     return true;
 }
+// Separate opt-in experiment: keep every original request and insert one
+// joint hypothesis immediately after the first legal fractional pure
+// gain. In particular, do not assume Fixed peak predicts the nonlinear
+// composite output. All candidates still undergo complete native gates.
+[[nodiscard]] inline bool insert_joint_headroom_gain_hypothesis(const Baseline& baseline,
+    const m09_frozen::NativeFamilySeedBank& bank,const SeedPermissions& permissions,
+    std::vector<SeedRequest>& order) {
+    using L=m09_frozen::LoudnessMode;
+    if(order.empty()||order.size()>800U)return false;
+    const auto pure=std::find_if(order.begin(),order.end(),[&](const auto& req){
+        return req.gain_destination==GainDestination::input_gain&&req.family.loudness==L::gain&&
+            req.gain_fraction>0.0&&req.gain_fraction<1.0&&
+            m09_frozen::ordered_abstract_roles(req.family).size()==1U&&
+            canonical_seed_family(baseline,bank,req.family,permissions,
+                req.gain_destination,req.allow_combined_stereo_hypothesis,req.gain_fraction).has_value();
+    });
+    if(pure==order.end())return true; // no measured partial headroom proposal
+    if(std::any_of(order.begin(),order.end(),[](const auto& req){
+        return req.gain_fraction!=1.0&&m09_frozen::ordered_abstract_roles(req.family).size()!=1U;
+    }))return false; // no repeated injection
+    const auto fraction=pure->gain_fraction;
+    for(const auto& req:order) {
+        if(req.gain_destination!=GainDestination::input_gain||req.family.loudness!=L::gain||
+           req.gain_fraction!=1.0||m09_frozen::ordered_abstract_roles(req.family).size()<2U)continue;
+        auto joint=req;joint.gain_fraction=fraction;
+        if(!canonical_seed_family(baseline,bank,joint.family,permissions,
+            joint.gain_destination,joint.allow_combined_stereo_hypothesis,joint.gain_fraction))continue;
+        if(order.size()==800U)return false;
+        order.insert(pure+1,std::move(joint));
+        return true;
+    }
+    return true; // no legal joint proposal, not a fabricated success
+}
 } // namespace rgsml::app::l3_automatch::canonical
