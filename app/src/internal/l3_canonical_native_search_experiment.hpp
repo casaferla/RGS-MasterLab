@@ -2,6 +2,7 @@
 #include "l3_canonical_search_experiment.hpp"
 #include "l3_canonical_fresh_native_replay.hpp"
 #include "l3_canonical_search_final_choice.hpp"
+#include "l3_canonical_l01_target.hpp"
 #include <chrono>
 
 namespace rgsml::app::l3_automatch::canonical {
@@ -53,8 +54,10 @@ template<class Coordinates>
            !observed->context->matches(*context)||!job->still_current(owners))return {};
         return observed;
     };
+    const auto target_l01=budget.tonal_gain_attempts?
+        corrective_l01_target(fixed,amount,requested):std::nullopt;
     auto search=run_search_experiment(baseline,stream,fixed_target,budget,permissions,measure,
-        coordinates,cancellation,parallel,assessment.corrective,independent_ceiling);
+        coordinates,cancellation,parallel,assessment.corrective,independent_ceiling,target_l01);
     if(!search)return {};
     NativeSearchExperiment out{std::move(*search),{},{},0U,{},{},{},0};
     if(out.search.cancelled||out.search.no_improvement||!out.search.refinement)return out;
