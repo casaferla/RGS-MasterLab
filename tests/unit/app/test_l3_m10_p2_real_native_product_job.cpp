@@ -1,4 +1,5 @@
 #include "internal/l3_canonical_gain_hypotheses.hpp"
+#include "internal/l3_canonical_disjoint_seed_merge.hpp"
 #include "internal/offline_resource_ledger.hpp"
 #include "internal/offline_batch_executor.hpp"
 #include "internal/offline_lane_diagnostics.hpp"
@@ -530,6 +531,34 @@ private slots:
         const auto next=std::make_shared<a::CandidateActivity>();
         const a::CandidateActivity::Scope stale{state,comp};
         QCOMPARE(next->mask(),0U);
+    }
+    void canonicalDisjointSeedMergePreservesOrdinaryGraphAndConsent() {
+        const auto base=canonical_fixture(false);QVERIFY(base);
+        canonical::SeedPermissions allow;allow.allow_payload_change.fill(true);allow.allow_activation.fill(true);
+        const auto gain=canonical_gain_fixture_draft(*base,0.5);
+        const auto alternate=canonical_gain_fixture_draft(*base,0.25);
+        const auto transient=dsp::TransientShaperParameters::create(1.0,-0.5);
+        QVERIFY(gain&&alternate&&transient);
+        const canonical::SlotEdit edit{canonical::Slot::transient,base->bindings[3].instance_id,*transient.value(),false};
+        const auto dynamics=canonical::draft(*base,std::span<const canonical::SlotEdit>{&edit,1});
+        QVERIFY(dynamics);
+        const auto joint=canonical::merge_disjoint_seed_drafts(*base,*gain,*dynamics,allow);
+        const auto reversed=canonical::merge_disjoint_seed_drafts(*base,*dynamics,*gain,allow);
+        QVERIFY(joint&&reversed);
+        QVERIFY(joint->candidate_identity==reversed->candidate_identity);
+        const auto delta=canonical::draft_delta(*base,*joint);QVERIFY(delta);
+        QCOMPARE(delta->size(),std::size_t{2});
+        QVERIFY(joint->bindings[0]==gain->bindings[0]);
+        QVERIFY(joint->bindings[3]==dynamics->bindings[3]);
+        QVERIFY(joint->bindings[1]==base->bindings[1]);
+        QCOMPARE(joint->chain.instances().size(),base->chain.instances().size());
+        QVERIFY(!joint->authorizes_apply());
+        QVERIFY(!canonical::merge_disjoint_seed_drafts(*base,*gain,*alternate,allow));
+        QVERIFY(!canonical::merge_disjoint_seed_drafts(*base,*gain,*gain,allow));
+        auto denied=allow;denied.allow_activation[3]=false;
+        QVERIFY(!canonical::merge_disjoint_seed_drafts(*base,*gain,*dynamics,denied));
+        auto tampered=*dynamics;tampered.candidate_identity.clear();
+        QVERIFY(!canonical::merge_disjoint_seed_drafts(*base,*gain,tampered,allow));
     }
     void canonicalStandaloneCoverageReservesDistinctLegalRoles() {
         namespace m09=a::m09_frozen;
