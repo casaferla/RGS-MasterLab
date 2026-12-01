@@ -1099,6 +1099,8 @@ jobs:
             ${{ runner.temp }}/replay-canonical-idir-coupled.txt
             ${{ runner.temp }}/replay-canonical-idir-fine-comparison.json
             ${{ runner.temp }}/replay-canonical-idir-coupled-comparison.json
+            ${{ runner.temp }}/replay-canonical-idir-coupled-reserved.txt
+            ${{ runner.temp }}/replay-canonical-idir-coupled-reserved-comparison.json
             ${{ runner.temp }}/replay-canonical-quality-suite.json
           if-no-files-found: warn
           retention-days: 14
