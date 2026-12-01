@@ -11,6 +11,7 @@ namespace rgsml::app::l3_automatch::canonical {
     const m10_frozen::P2NativeProductWorkerScope& owners) {
     if(!transaction.after_matches(typed_after,linked_after,linked_bindings))return {};
     const auto& preview=transaction.graphs().preview();
+    if(!preview.render_owner_matches(owners))return {};
     const auto job=NativeDraftJob::create(preview.rollback_ordinary(),preview.ordinary(),owners);
     if(!job)return {};
     const auto predicted=job->execute();
