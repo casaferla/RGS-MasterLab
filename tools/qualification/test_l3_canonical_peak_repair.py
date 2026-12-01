@@ -23,7 +23,7 @@ def repaired():
         f"center={graph(2)}", f"center={graph(60)}")
     attenuation = 20 * math.log10(1.5) + .1
     return text + "\n" + "\n".join([
-        f"Canonical music repair trial index=0 parent=0 parent_peak=1.5 attenuation_db={attenuation:.17g} measured=1 admissible=1 balanced=0.5 chosen=1 elapsed_us=100",
+        f"Canonical music repair trial index=0 parent=0 parent_peak=1.5 attenuation_db={attenuation:.17g} prior_gain_db=0 parent_gain_db=5 repaired_gain_db={5-attenuation:.17g} measured=1 admissible=1 balanced=0.5 chosen=1 elapsed_us=100",
         f"Canonical music repair graph index=0 sha256={graph(60)}",
         f"Canonical music winner graph role=repair sha256={graph(60)}",
         "Canonical music observation phase=repair index=0 raw=0.5 peak=0.9 peak_pass=1 protected_pass=1 stereo_required=1 stereo_pass=1",
@@ -46,6 +46,8 @@ class PeakRepairTests(unittest.TestCase):
                       repaired().replace("parent_peak=1.5", "parent_peak=1.4"),
                       repaired().replace("attenuation_db=3.", "attenuation_db=4."),
                       repaired().replace("balanced=0.5 chosen=1", "balanced=1 chosen=1"),
+                      repaired().replace("parent_gain_db=5", "parent_gain_db=4"),
+                      repaired().replace("prior_gain_db=0", "prior_gain_db=2"),
                       repaired().replace(f"repair graph index=0 sha256={graph(60)}", f"repair graph index=0 sha256={graph(1)}"),
                       repaired().replace(f"center={graph(60)}", f"center={graph(1)}")):
             with self.assertRaises(ValueError):
