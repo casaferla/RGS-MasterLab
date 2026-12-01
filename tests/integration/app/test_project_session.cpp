@@ -10308,11 +10308,22 @@ void ProjectSessionTest::product_manual_match_transfer_transaction()
     QVERIFY(transferredActivity->capture->transient_history(linkedTransient).empty());
     QVERIFY(!transferredActivity->capture->dynamic_history(linkedDynamic).empty());
     QVERIFY(transferredActivity->capture->dynamic_history(dynamic).empty());
+    const QVariantList transferAmounts{72,0,84,96,55};
+    QVERIFY(author.project.setAutoMatchAmounts(transferAmounts));
+    QVERIFY(author.project.can_save_project());
     const auto savedPath=dir.filePath(QStringLiteral("transfer-after.rgsml"));
     author.project.saveProjectAs(QUrl::fromLocalFile(savedPath));
     QVERIFY2(QFileInfo::exists(savedPath),author.project.error_message().toUtf8().constData());
     auto saved=load_project(savedPath);
-    QVERIFY(saved&&fineTuned->matches_project(*saved.value()));
+    QVERIFY(saved);
+    auto expectedTransferDoc=fineTuned->project_state().document();
+    const auto transferExtension=app::l3_automatch::with_project_amounts(expectedTransferDoc.extensions,
+        app::l3_automatch::ProjectAmounts{72,0,84,96,55});
+    QVERIFY(transferExtension);
+    expectedTransferDoc.extensions=*transferExtension.value();
+    const auto expectedTransferArchive=project::ProjectSnapshot::create(std::move(expectedTransferDoc),
+        fineTuned->project_state().optional_entries());
+    QVERIFY(expectedTransferArchive&&m::m12_exact_project_snapshot_equal(*expectedTransferArchive.value(),*saved.value()));
     QVERIFY(!transferred->matches_project(*saved.value()));
     QVERIFY(!m::decode_exact_m12_ref_linked_product_state(saved.value()->document(),registry));
     bool reopenBusy=false;
@@ -10336,12 +10347,15 @@ void ProjectSessionTest::product_manual_match_transfer_transaction()
     const auto reopenTicket=imported.previewController->private_manual_transfer_preview_ticket();
     QVERIFY(reopenTicket);
     QVERIFY(reopenTicket->matches_project(*saved.value()));
+    QCOMPARE(imported.project.auto_match_amounts(),transferAmounts);
     QVERIFY(reopenTicket->matches_prepared(imported.selector.prepared_realization_snapshot()));
     QVERIFY(imported.masteringChainState->execution_bindings()==author.masteringChainState->execution_bindings());
     QVERIFY(!imported.project.can_undo_private_manual_match_transfer()); // session-local history
     QVERIFY(!imported.project.capture_private_m13_fresh_postmaterialization_probe(0.0));
     QTRY_COMPARE_WITH_TIMEOUT(imported.previewController->preview_status(),QStringLiteral("READY"),10000);
     QVERIFY(reopenProcessed);
+    const auto transferReopenPcm=app::l3_automatch::canonical::compare_pcm(processed->view(),reopenProcessed->view());
+    QVERIFY(transferReopenPcm&&transferReopenPcm->bit_identical());
     const auto& reopenedActivity=reopenProcessed->linked_activity_sidecar();
     QVERIFY(reopenedActivity&&reopenedActivity->capture&&reopenedActivity->capture->sealed());
     QCOMPARE(reopenedActivity->exact_plan_checksum,std::string(render::linked_activity::kTransferPreviewActivityIdentity));
