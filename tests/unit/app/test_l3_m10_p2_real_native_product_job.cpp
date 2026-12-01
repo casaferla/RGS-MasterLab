@@ -1770,6 +1770,7 @@ private slots:
         auto measured=canonical_scheduler_fixture_evidence(*parent,1.0);
         measured.safety.peak.reason=a::m10_frozen::P2ActualM16SafetyReason::exceeded;
         measured.full_m16_peak=std::pow(10.0,3.0/20.0);
+        measured.independent_ceiling=0.0;
         const canonical::SeedScreenEntry trial{0U,true,false,{},canonical::summarize_attempt(measured),0};
         canonical::SeedPermissions allow;allow.allow_payload_change.fill(true);allow.allow_activation.fill(true);
         const auto proposed=canonical::propose_peak_repair(*base,*parent,trial,allow,0.0,true);
@@ -1784,6 +1785,12 @@ private slots:
         QVERIFY(!canonical::propose_peak_repair(*base,*parent,protectedFailure,allow,0.0,true));
         auto stereoFailure=trial;stereoFailure.observation->stereo_pass=false;
         QVERIFY(!canonical::propose_peak_repair(*base,*parent,stereoFailure,allow,0.0,true));
+        auto invalidScope=trial;invalidScope.observation->peak_reason=a::m10_frozen::P2ActualM16SafetyReason::unbound_or_invalid_source;
+        QVERIFY(!canonical::propose_peak_repair(*base,*parent,invalidScope,allow,0.0,true));
+        auto missingCeiling=trial;missingCeiling.observation->independent_ceiling.reset();
+        QVERIFY(!canonical::propose_peak_repair(*base,*parent,missingCeiling,allow,0.0,true));
+        auto contradictory=trial;contradictory.observation->full_m16_peak=0.9;
+        QVERIFY(!canonical::propose_peak_repair(*base,*parent,contradictory,allow,0.0,true));
         auto missingPeak=trial;missingPeak.observation->full_m16_peak.reset();
         QVERIFY(!canonical::propose_peak_repair(*base,*parent,missingPeak,allow,0.0,true));
         QVERIFY(!canonical::propose_peak_repair(*base,*parent,trial,allow,-3.0,true));
@@ -1796,6 +1803,7 @@ private slots:
         auto evidence=canonical_scheduler_fixture_evidence(*parent,1.0);
         evidence.safety.peak.reason=a::m10_frozen::P2ActualM16SafetyReason::exceeded;
         evidence.full_m16_peak=std::pow(10.0,3.0/20.0);
+        evidence.independent_ceiling=0.0;
         canonical::SeedPermissions allow;allow.allow_payload_change.fill(true);allow.allow_activation.fill(true);
         canonical::SeedScreenResult screen;
         screen.trials.push_back({0U,true,false,{},canonical::summarize_attempt(evidence),0});
