@@ -33,8 +33,8 @@ def compare(baseline, experiment, provenance, mode):
         return dict(status="incomparable-fixed-or-budget", differences=differences, authorizes_product_apply=False)
     if a["status"] == b["status"] == "fixed-already-satisfies":
         return dict(status="inconclusive-fixed-already-satisfies", authorizes_product_apply=False)
-    if not a.get("caps") or a["caps"]["complement_cap"] != 0:
-        raise ValueError("IDIR isolation requires no complement round")
+    if not a.get("caps") or a["caps"]["complement_cap"] != 0 or a["caps"]["repair_cap"] != 0:
+        raise ValueError("IDIR isolation requires no complement or peak repair round")
     for report, value in ((baseline, a), (experiment, b)):
         serial_mode(report)
         validate_graph_evidence(report, value)
