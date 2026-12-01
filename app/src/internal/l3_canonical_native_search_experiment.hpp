@@ -2,6 +2,7 @@
 #include "l3_canonical_search_experiment.hpp"
 #include "l3_canonical_fresh_native_replay.hpp"
 #include "l3_canonical_search_final_choice.hpp"
+#include <chrono>
 
 namespace rgsml::app::l3_automatch::canonical {
 struct NativeSearchExperiment final {
@@ -12,6 +13,7 @@ struct NativeSearchExperiment final {
     std::optional<SearchFinalChoice> choice;
     std::optional<CandidateDraft> selected_candidate;
     std::optional<NativeDraftQualification> selected_evidence;
+    std::int64_t fresh_elapsed_us{};
     [[nodiscard]] std::size_t total_attempts()const noexcept {
         return search.qualification_attempts+fresh_attempts;
     }
@@ -54,7 +56,7 @@ template<class Coordinates>
     auto search=run_search_experiment(baseline,stream,fixed_target,budget,permissions,measure,
         coordinates,cancellation);
     if(!search)return {};
-    NativeSearchExperiment out{std::move(*search),{},{},0U,{},{},{}};
+    NativeSearchExperiment out{std::move(*search),{},{},0U,{},{},{},0};
     if(out.search.cancelled||out.search.no_improvement||!out.search.refinement)return out;
     if(stopped()){out.search.cancelled=true;out.search.refinement.reset();out.search.original_anchor.reset();return out;}
     const auto& seed=*stream[*out.search.screen.winner].candidate;
@@ -77,8 +79,11 @@ template<class Coordinates>
     out.selected_candidate=final_draft;out.selected_evidence=final_evidence;out.total=final_total;
     if(out.total_attempts()>=budget.total_attempts)return {};
     ++out.fresh_attempts;
+    const auto fresh_started=std::chrono::steady_clock::now();
     out.fresh=FreshNativeReplay::execute(baseline,final_draft,final_evidence,owners,originals,
         fixed,spec,generation,amount,requested,independent_ceiling,file_based_lra_policy_attested,cancellation);
+    out.fresh_elapsed_us=std::chrono::duration_cast<std::chrono::microseconds>(
+        std::chrono::steady_clock::now()-fresh_started).count();
     if(stopped()){out.search.cancelled=true;out.search.refinement.reset();out.search.original_anchor.reset();out.total.reset();out.fresh.reset();out.choice.reset();out.selected_candidate.reset();out.selected_evidence.reset();}
     return out;
 }
