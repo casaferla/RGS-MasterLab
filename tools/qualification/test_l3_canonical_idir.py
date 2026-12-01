@@ -1,6 +1,6 @@
 import unittest
 from compare_l3_canonical_idir import compare
-from test_l3_canonical_seed_parity import arm, graph
+from test_l3_canonical_seed_parity import arm, graph, complement_arm
 from test_l3_canonical_gain_recovery import MANIFEST as BASE_MANIFEST
 
 
@@ -89,6 +89,36 @@ class IDIRTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             compare(control, control.replace("reserve_second_pass=0", "reserve_second_pass=1"),
                     manifest, "coupled-reserved")
+
+    def test_headroom_complement_coupled_requires_identical_measured_center(self):
+        manifest = dict(MANIFEST, profile="canonical-headroom-idir")
+        def combined(coupled):
+            flags = int(coupled)
+            text = complement_arm().replace(
+                "standalone_role_coverage=0",
+                f"standalone_role_coverage=0 fixed_headroom_gain_hypotheses=1 joint_headroom_gain_hypothesis=0 finer_second_pass={flags} gain_coupled_second_pass={flags} refine_active_input_gain={flags} reserve_second_pass={flags}")
+            if coupled:
+                text = text.replace(f"IDIR graph index=5 center={graph(50)} trial={graph(14)}",
+                                    f"IDIR graph index=5 center={graph(50)} trial={graph(60)}")
+                text = text.replace("IDIR trial index=5 slot=0", "IDIR trial index=5 slot=3 gain_coupled=1")
+            rows = []
+            for line in text.splitlines():
+                if "Canonical music IDIR trial index=" in line:
+                    i = int(line.split("index=", 1)[1].split()[0])
+                    line += " pass_index=" + str(int(i >= (2 if coupled else 4)))
+                rows.append(line)
+            return "\n".join(rows) + "\nCanonical music IDIR summary passes=2 stop=2 accepted=1\nCanonical music gain context fixed_peak=0.5 residual_db=4 prior_gain_db=0"
+        control, coupled = combined(False), combined(True)
+        mode = "headroom-complement-coupled"
+        result = compare(control, coupled, manifest, mode)
+        self.assertEqual(result["status"], "measured-comparison")
+        self.assertEqual(result["experiment_idir"]["gain_coupled_measured"], 1)
+        self.assertFalse(result["authorizes_product_apply"])
+        altered = coupled.replace("phase=complement index=0 domain=0 loss=0.5 raw_pct=4",
+                                  "phase=complement index=0 domain=0 loss=0.5 raw_pct=5")
+        self.assertEqual(compare(control, altered, manifest, mode)["status"], "incomparable-complement-round")
+        with self.assertRaises(ValueError):
+            compare(control, coupled, MANIFEST, mode)
 
     def test_invalid_mode_is_refused(self):
         with self.assertRaises(ValueError):
