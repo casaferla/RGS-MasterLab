@@ -262,6 +262,20 @@ private slots:
         QVERIFY(!canonical::seed_strength_coordinates(*base,*seed,32000,allow));
         QVERIFY(!canonical::seed_strength_coordinates(*base,*seed,48000,canonical::SeedPermissions{}));
     }
+    void canonicalFinalDiagnosticChoiceRejectsTradeoffAgainstFullCost() {
+        canonical::CanonicalDiagnosticTotal seed,refined;
+        seed.balanced_target=2.0;seed.total=2.1;
+        refined.balanced_target=1.5;refined.total=1.8;
+        QVERIFY(canonical::choose_final_diagnostic(seed,refined)==canonical::SearchFinalChoice::refined);
+        refined.total=2.2;
+        QVERIFY(canonical::choose_final_diagnostic(seed,refined)==canonical::SearchFinalChoice::seed);
+        refined.total=2.1;
+        QVERIFY(canonical::choose_final_diagnostic(seed,refined)==canonical::SearchFinalChoice::seed);
+        refined.total=1.8;refined.balanced_target=2.0;
+        QVERIFY(canonical::choose_final_diagnostic(seed,refined)==canonical::SearchFinalChoice::seed);
+        refined.total=std::numeric_limits<double>::quiet_NaN();
+        QVERIFY(!canonical::choose_final_diagnostic(seed,refined));
+    }
     void canonicalUnifiedSearchBudgetReservesFreshReplay() {
         canonical::SearchBudget budget;
         QVERIFY(canonical::valid_search_budget(budget));
