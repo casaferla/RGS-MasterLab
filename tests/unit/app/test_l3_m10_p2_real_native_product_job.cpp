@@ -1125,6 +1125,41 @@ private slots:
         stream[1].disposition=canonical::SeedDisposition::not_available;
         QVERIFY(!canonical::plan_seed_screen(stream,fixed,2U));
     }
+    void canonicalParallelSeedsReduceInStreamOrder() {
+        using namespace std::chrono_literals;
+        const auto base=canonical_fixture();QVERIFY(base);
+        const auto first=canonical_gain_fixture_draft(*base,1.0),second=canonical_gain_fixture_draft(*base,2.0);
+        QVERIFY(first&&second);
+        const std::vector<canonical::SeedStreamEntry> stream{
+            {{},canonical::SeedDisposition::ready,*first},{{},canonical::SeedDisposition::ready,*second}};
+        canonical::SeedBatchRuntime runtime({64U,64U});QVERIFY(runtime.begin());
+        canonical::SeedParallelContext ctx{runtime,{},[]{
+            const auto now=canonical::SeedBatchRuntime::Clock::now();
+            return std::optional{canonical::SeedBatchRuntime::Sample{now,{1024U,1024U},{0U,0U},true}};
+        }};
+        std::atomic<unsigned> arrived{0U};
+        std::atomic<bool> secondDone{false},overlap{false};
+        const auto result=canonical::screen_canonical_seeds_parallel(stream,canonical_loudness_cost(9.0),2U,
+            [&](const canonical::CandidateDraft& trial) {
+                arrived.fetch_add(1U,std::memory_order_acq_rel);
+                const auto deadline=std::chrono::steady_clock::now()+2s;
+                while(arrived.load(std::memory_order_acquire)<2U&&std::chrono::steady_clock::now()<deadline)
+                    std::this_thread::sleep_for(1ms);
+                if(trial.candidate_identity==second->candidate_identity)secondDone.store(true,std::memory_order_release);
+                else {
+                    while(!secondDone.load(std::memory_order_acquire)&&std::chrono::steady_clock::now()<deadline)
+                        std::this_thread::sleep_for(1ms);
+                    overlap.store(secondDone.load(std::memory_order_acquire),std::memory_order_release);
+                }
+                return std::optional{canonical_scheduler_fixture_evidence(trial,1.0)};
+            },ctx);
+        QVERIFY(result&&result->screen.winner&&*result->screen.winner==0U);
+        QCOMPARE(result->invocations,std::size_t{2});QCOMPARE(result->companion_completed,std::size_t{1});
+        QVERIFY(overlap.load(std::memory_order_acquire)&&runtime.clean());
+        QVERIFY(!result->authorizes_apply());
+        QCOMPARE(result->screen.trials[0].stream_index,std::size_t{0});
+        QCOMPARE(result->screen.trials[1].stream_index,std::size_t{1});
+    }
     void canonicalSeedScreenRejectsUnsafeBestLoss() {
         const auto base=canonical_fixture();QVERIFY(base);
         const auto a1=canonical_gain_fixture_draft(*base,1.0);
