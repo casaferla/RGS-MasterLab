@@ -107,12 +107,15 @@ class IDIRTests(unittest.TestCase):
                     i = int(line.split("index=", 1)[1].split()[0])
                     line += " pass_index=" + str(int(i >= (2 if coupled else 4)))
                 rows.append(line)
-            return "\n".join(rows) + "\nCanonical music IDIR summary passes=2 stop=2 accepted=1\nCanonical music gain context fixed_peak=0.5 residual_db=4 prior_gain_db=0"
+            return "\n".join(rows) + "\nCanonical music IDIR summary passes=2 stop=2 accepted=1\nCanonical music gain context fixed_peak=0.5 residual_db=4 prior_gain_db=0" + f"\nCanonical music IDIR start role=complement sha256={graph(50)} active_mask=9 input_gain_db=1.5"
         control, coupled = combined(False), combined(True)
         mode = "headroom-complement-coupled"
         result = compare(control, coupled, manifest, mode)
         self.assertEqual(result["status"], "measured-comparison")
         self.assertEqual(result["experiment_idir"]["gain_coupled_measured"], 1)
+        self.assertTrue(result["experiment_start"]["input_gain_active"])
+        self.assertEqual(result["experiment_start"]["other_active_slots"], [3])
+        self.assertEqual(compare(control, coupled.replace("active_mask=9", "active_mask=8"), manifest, mode)["status"], "incomparable-refinement-start")
         self.assertFalse(result["authorizes_product_apply"])
         altered = coupled.replace("phase=complement index=0 domain=0 loss=0.5 raw_pct=4",
                                   "phase=complement index=0 domain=0 loss=0.5 raw_pct=5")
