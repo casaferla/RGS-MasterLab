@@ -24,6 +24,7 @@ on:
           - canonical-headroom-complement
           - canonical-quality-suite
           - canonical-live-owner
+          - canonical-live-quality
 permissions:
   contents: read
 jobs:
