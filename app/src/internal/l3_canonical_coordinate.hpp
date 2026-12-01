@@ -25,7 +25,7 @@ struct CoordinateBinding final {
        sample_rate!=176400&&sample_rate!=192000)return {};
     const auto inventory=inspect(center.chain,center.bindings);
     const auto k=slot_index(request.slot);
-    if(!inventory.complete()||!k||!inventory.positions[*k])return {};
+    if(!inventory.usable()||!k||!inventory.positions[*k])return {};
     const auto i=*inventory.positions[*k];
     const auto& node=center.chain.instances()[i];
     if(!node.active()||node.instance_id()!=request.instance||
