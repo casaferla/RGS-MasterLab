@@ -25,6 +25,7 @@ on:
           - canonical-live-repair
           - canonical-headroom
           - canonical-headroom-complement
+          - canonical-headroom-idir
           - canonical-quality-suite
           - canonical-live-owner
           - canonical-live-quality
@@ -710,6 +711,33 @@ jobs:
           if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Canonical music completed: diagnostic only, live project unchanged' -Quiet)) {
             throw "CANONICAL_HEADROOM_COMPLEMENT_ARM_FAILED exit=$code"
           }
+      - name: Run coupled IDIR on identical measured headroom and complements
+        id: render_headroom_idir
+        if: steps.replay_profile.outputs.canonical_headroom_idir == 'true'
+        shell: pwsh
+        run: |
+          $env:PATH="$env:GITHUB_WORKSPACE/6.8.3/msvc2022_64/bin;$env:PATH"
+          $env:RGSML_PLAYBACK_FIR_ROOT=Join-Path $env:GITHUB_WORKSPACE 'build-l3-package/generated/rgsml/fir'
+          $env:RGSML_L3_E2E_RATE='44100'
+          $env:QTEST_FUNCTION_TIMEOUT='4200000'
+          $env:RGSML_AM_PAR_REPLAY_MODE='serial'
+          $env:RGSML_L3_DYNAMICS_ORDER_AB='0'
+          $env:RGSML_L3_CANONICAL_MUSIC_DIAGNOSTIC='1'
+          $env:RGSML_L3_CANONICAL_SEED_LANES='1'
+          $env:RGSML_L3_CANONICAL_GAIN_HYPOTHESES='0'
+          $env:RGSML_L3_CANONICAL_HEADROOM_GAIN='1'
+          $env:RGSML_L3_CANONICAL_ROLE_COVERAGE='0'
+          $env:RGSML_L3_CANONICAL_COMPLEMENTS='2'
+          $env:RGSML_L3_CANONICAL_IDIR_MODE='coupled-reserved'
+          $exe=@(Get-ChildItem build-l3-package -Filter rgsml_project_session_tests.exe -Recurse)
+          if ($exe.Count -ne 1) { throw 'CANONICAL_HEADROOM_IDIR_EXE_NOT_UNIQUE' }
+          $report=Join-Path $env:RUNNER_TEMP 'replay-canonical-headroom-idir.txt'
+          & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -o "$report,txt"
+          $code=$LASTEXITCODE
+          if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report | Write-Host }
+          if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Canonical music completed: diagnostic only, live project unchanged' -Quiet)) {
+            throw "CANONICAL_HEADROOM_IDIR_ARM_FAILED exit=$code"
+          }
       - name: Run standalone DSP role coverage arm
         if: steps.replay_profile.outputs.canonical_coverage == 'true'
         shell: pwsh
@@ -962,7 +990,7 @@ jobs:
       - name: Compare complement conditional on identical measured headroom seed screen
         id: compare_headroom_complement
         continue-on-error: ${{ steps.replay_profile.outputs.profile == 'canonical-live-quality' }}
-        if: steps.replay_profile.outputs.canonical_headroom_complement == 'true'
+        if: steps.replay_profile.outputs.canonical_headroom_complement == 'true' && steps.replay_profile.outputs.canonical_headroom == 'true'
         shell: pwsh
         run: |
           $base=Join-Path $env:RUNNER_TEMP 'replay-canonical-music.txt'
@@ -1013,6 +1041,24 @@ jobs:
             Get-Content -LiteralPath $comparison >> $env:GITHUB_STEP_SUMMARY
           }
           if ($compareCode -ne 0) { throw 'CANONICAL_COMPLEMENT_COMPARISON_INCONCLUSIVE' }
+      - name: Compare coupled IDIR with identical measured headroom-complement control
+        if: steps.replay_profile.outputs.canonical_headroom_idir == 'true'
+        shell: pwsh
+        run: |
+          $base=Join-Path $env:RUNNER_TEMP 'replay-canonical-headroom-complement.txt'
+          $experiment=Join-Path $env:RUNNER_TEMP 'replay-canonical-headroom-idir.txt'
+          $manifest=Join-Path $env:RUNNER_TEMP 'replay-provenance.json'
+          foreach ($file in @($base,$experiment,$manifest)) {
+            if (!(Test-Path -LiteralPath $file)) { throw "HEADROOM_IDIR_EVIDENCE_MISSING=$file" }
+          }
+          $json=Join-Path $env:RUNNER_TEMP 'replay-canonical-headroom-idir-quality.json'
+          python ./tools/qualification/l3_canonical_quality_report.py --report "$experiment" --json "$json" --provenance "$manifest" --arm experiment
+          if ($LASTEXITCODE -ne 0) { throw 'HEADROOM_IDIR_REPORT_FAILED' }
+          $comparison=Join-Path $env:RUNNER_TEMP 'replay-canonical-headroom-idir-comparison.json'
+          python ./tools/qualification/compare_l3_canonical_idir.py --baseline "$base" --experiment "$experiment" --mode headroom-complement-coupled --provenance "$manifest" --output "$comparison"
+          $code=$LASTEXITCODE
+          if (Test-Path -LiteralPath $comparison) { Get-Content -LiteralPath $comparison >> $env:GITHUB_STEP_SUMMARY }
+          if ($code -ne 0) { throw "HEADROOM_IDIR_COMPARISON_FAILED=$code" }
       - name: Compare isolated IDIR variants at equal budget
         id: compare_idir
         continue-on-error: ${{ steps.replay_profile.outputs.profile == 'canonical-live-quality' }}
@@ -1163,6 +1209,9 @@ jobs:
             ${{ runner.temp }}/replay-canonical-headroom-complement.txt
             ${{ runner.temp }}/replay-canonical-headroom-complement-quality.json
             ${{ runner.temp }}/replay-canonical-headroom-complement-comparison.json
+            ${{ runner.temp }}/replay-canonical-headroom-idir.txt
+            ${{ runner.temp }}/replay-canonical-headroom-idir-quality.json
+            ${{ runner.temp }}/replay-canonical-headroom-idir-comparison.json
             ${{ runner.temp }}/replay-canonical-coverage.txt
             ${{ runner.temp }}/replay-canonical-coverage-quality.json
             ${{ runner.temp }}/replay-canonical-coverage-comparison.json
