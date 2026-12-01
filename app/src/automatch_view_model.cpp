@@ -38,6 +38,10 @@ AutoMatchViewModel::AutoMatchViewModel(Action::Controllers product,const Action:
     connect(&selector_,&AuditionSourceSelector::changed,this,&AutoMatchViewModel::refresh,Qt::QueuedConnection);
     connect(&product_.upstream.project,&ProjectSessionViewModel::changed,
         this,&AutoMatchViewModel::refresh,Qt::QueuedConnection);
+    connect(&product_.upstream.project,&ProjectSessionViewModel::autoMatchAmountsRestored,this,[this]{
+        retirePreviousProject_=true;
+        refresh();
+    },Qt::QueuedConnection);
 }
 AutoMatchViewModel::~AutoMatchViewModel()
 {
@@ -197,7 +201,7 @@ void AutoMatchViewModel::poll_transfer()
 bool AutoMatchViewModel::owner()const{return QThread::currentThread()==thread();}
 bool AutoMatchViewModel::busy()const{return owner()&&(publishing_||action_.busy()||canonicalAction_->busy()||transfer_busy());}
 bool AutoMatchViewModel::can_start()const {
-    return owner()&&!busy()&&!transfer_ready()&&product_.upstream.source.has_source()&&gold_.has_gold()&&
+    return owner()&&!retirePreviousProject_&&!busy()&&!transfer_ready()&&product_.upstream.source.has_source()&&gold_.has_gold()&&
         selector_.prepared_available()&&
         product_.upstream.project.private_m12_audition_publication()!=
             ProjectSessionViewModel::M12AuditionPublication::pending&&
@@ -721,6 +725,15 @@ void AutoMatchViewModel::refresh() {
     refresh_offline_playback();
     action_.poll();
     canonicalAction_->poll();
+    if(retirePreviousProject_&&!action_.busy()&&!canonicalAction_->busy()){
+        if(action_.can_adopt())action_.cancel();
+        if(canonicalAction_->review())canonicalAction_->cancel();
+        if(action_.retire_after_history_transition()&&canonicalAction_->retire_after_project_open()){
+            canonicalSelected_=false;retirePreviousProject_=false;error_.clear();
+            search_clock_running_=false;finished_search_ms_=-1;candidate_activity_.reset();
+            requested_domain_bits_=0U;
+        }
+    }
     const auto searching=canonical_selected()?canonicalAction_->phase()==can::CleanProductAction::Phase::searching:
         action_.phase()==Action::Phase::searching;
     const auto cancelling=canonical_selected()?canonicalAction_->phase()==can::CleanProductAction::Phase::cancelling:
