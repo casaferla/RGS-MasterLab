@@ -480,6 +480,23 @@ private slots:
         QVERIFY(!canonical::exact_draft_current(*seven,*draftSix,seven->chain,seven->bindings));
         QVERIFY(!canonical::exact_draft_current(*six,*draftSix,seven->chain,seven->bindings));
     }
+    void canonicalDraftDeltaReconstructsExactGraph() {
+        const auto base=canonical_fixture(false);QVERIFY(base);
+        const auto center=canonical_gain_fixture_draft(*base,3.0);QVERIFY(center);
+        auto changes=canonical::draft_delta(*base,*center);
+        QVERIFY(changes&&changes->size()==1U);
+        const auto& item=changes->front();
+        QVERIFY(item.slot==canonical::Slot::input_gain&&item.instance==base->bindings[0].instance_id);
+        QCOMPARE(std::get<dsp::GainParameters>(item.before).gain_db(),0.0);
+        QCOMPARE(std::get<dsp::GainParameters>(item.after).gain_db(),3.0);
+        const auto roundtrip=canonical::reconstruct_delta(*base,*changes);
+        QVERIFY(roundtrip&&roundtrip->candidate_identity==center->candidate_identity);
+        changes->front().prior_bypass=true;
+        QVERIFY(!canonical::reconstruct_delta(*base,*changes));
+        changes->front().prior_bypass=false;
+        changes->push_back(changes->front());
+        QVERIFY(!canonical::reconstruct_delta(*base,*changes));
+    }
     void canonicalIdirPolicyRejectsUnboundedWork() {
         canonical::IDIRPolicy policy;
         QVERIFY(canonical::valid_idir_policy(policy));
