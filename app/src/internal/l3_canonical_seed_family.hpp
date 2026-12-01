@@ -9,12 +9,14 @@ namespace rgsml::app::l3_automatch::canonical {
 [[nodiscard]] inline std::optional<CandidateDraft> canonical_seed_family(
     const Baseline& baseline,const m09_frozen::NativeFamilySeedBank& bank,
     const m09_frozen::AbstractFamilyChoice& family,const SeedPermissions& permissions,
-    GainDestination gain_destination=GainDestination::input_gain) {
+    GainDestination gain_destination=GainDestination::input_gain,
+    bool allow_combined_stereo_hypothesis=false) {
     using R=m09_frozen::IntentRole;using L=m09_frozen::LoudnessMode;
     const auto present=inspect(baseline.chain,baseline.bindings);
     if(!baseline.registry||!present.usable()||
        !baseline.matches(baseline.chain,baseline.bindings))return {};
-    if(family.stereo_side_eq_prefix&&family.stereo_mode_index)return {}; // legacy post-SIDE geometry is not canonical
+    const bool combined_stereo=family.stereo_side_eq_prefix&&family.stereo_mode_index;
+    if(combined_stereo&&!allow_combined_stereo_hypothesis)return {}; // legacy geometry is not canonical
     if(family.loudness!=L::none&&family.loudness!=L::gain&&
        family.loudness!=L::gain_with_terminal_limiter&&family.loudness!=L::terminal_limiter_only)return {};
     if(!present.has_p2()&&(family.loudness==L::gain_with_terminal_limiter||
@@ -28,7 +30,12 @@ namespace rgsml::app::l3_automatch::canonical {
         // Never take a legacy terminal payload: its ceiling/margin/drive
         // may differ from the actual ordinary limiter.
         if(role==R::terminal_limiter)continue;
-        const auto payload=m09_frozen::native_family_role_payload(bank,family,role);
+        // The legacy post-SIDE insertion baseline does not attest the
+        // new ordinary chain. In this explicit experiment combine two
+        // independently available seeds as hypotheses and render afresh.
+        auto seed_family=family;
+        if(combined_stereo&&role==R::stereo_ms)seed_family.stereo_side_eq_prefix=0U;
+        const auto payload=m09_frozen::native_family_role_payload(bank,seed_family,role);
         if(!payload)return {};
         if(role==R::tonal_eq||role==R::stereo_side_eq) {
             const auto* eq=std::get_if<dsp::ParametricEqParameters>(&*payload);
