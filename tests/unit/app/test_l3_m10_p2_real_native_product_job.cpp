@@ -300,6 +300,23 @@ private slots:
         ledger.attempts.back().trial_identity={2};ledger.attempts.back().center_identity={1};
         QVERIFY(!ledger.reconciled());
     }
+    void canonicalSeedGainDestinationsRemainDistinct() {
+        const auto base=canonical_fixture();QVERIFY(base);
+        canonical::SeedPermissions allow;
+        QVERIFY(!canonical::canonical_gain_seed(*base,2.0,canonical::GainDestination::input_gain,allow));
+        allow.allow_payload_change[0]=true;
+        const auto gain=canonical::canonical_gain_seed(*base,2.0,canonical::GainDestination::input_gain,allow);
+        QVERIFY(gain&&gain->slot==canonical::Slot::input_gain);
+        QCOMPARE(std::get<dsp::GainParameters>(gain->payload).gain_db(),2.0);
+        allow.allow_payload_change[6]=true;
+        QVERIFY(!canonical::canonical_gain_seed(*base,2.0,canonical::GainDestination::p2_drive,allow));
+        allow.allow_activation[6]=true;
+        const auto p2=canonical::canonical_gain_seed(*base,2.0,canonical::GainDestination::p2_drive,allow);
+        QVERIFY(p2&&p2->slot==canonical::Slot::p2);
+        const auto& p=std::get<dsp::StreamingTruePeakLimiterParameters>(p2->payload);
+        QCOMPARE(p.drive_db(),2.0);QCOMPARE(p.ceiling_db_tp(),-1.0);QCOMPARE(p.margin_percent(),2);
+        QVERIFY(!canonical::canonical_gain_seed(*base,6.01,canonical::GainDestination::p2_drive,allow));
+    }
     void experimentalDynamicsReservationKeepsLegalCap() {
         namespace m09=a::m09_frozen;namespace m10=a::m10_frozen;
         m09::NativeFamilySeedBank bank;
