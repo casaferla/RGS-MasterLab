@@ -1,6 +1,6 @@
 #pragma once
 #include "l3_canonical_native_bank.hpp"
-#include "l3_canonical_joint_requests.hpp"
+#include "l3_canonical_diverse_joint_schedule.hpp"
 #include "l3_canonical_native_search_experiment.hpp"
 #include "l3_canonical_seed_coordinate_requests.hpp"
 
@@ -12,6 +12,7 @@ struct ScheduledSearchPolicy final {
     bool allow_crest_probe{};
     std::array<std::size_t,4> domain_order{0U,1U,2U,3U};
     std::optional<m09_frozen::NativeP2CoordinatePolicy> p2_coordinates;
+    bool diversified_joint_hypotheses{};
 };
 struct NativeScheduledSearch final {
     std::vector<SeedStreamEntry> stream;
@@ -40,7 +41,9 @@ struct NativeScheduledSearch final {
     const auto by_domain=domain_seed_requests(baseline,*bank,gate.corrective,policy.allow_combined_stereo_hypothesis,
         policy.p2_coordinates.has_value()&&permissions.allow_payload_change[6]);
     if(!by_domain)return {};
-    const auto order=joint_seed_schedule(baseline,*bank,*by_domain,permissions,policy.domain_order);
+    const auto order=policy.diversified_joint_hypotheses?
+        diverse_joint_seed_schedule(baseline,*bank,*by_domain,permissions,policy.domain_order):
+        joint_seed_schedule(baseline,*bank,*by_domain,permissions,policy.domain_order);
     if(!order)return {};
     auto stream=canonical_seed_stream(baseline,*bank,*order,permissions,policy.budget.seed_attempts);
     if(!stream||stopped())return {};
