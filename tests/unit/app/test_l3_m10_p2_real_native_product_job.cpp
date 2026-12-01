@@ -1037,6 +1037,11 @@ private slots:
         const auto typedPcm=canonical::compare_typed_staged_pcm(*typedStage,stagedState,
             legacyStaged->legacy().proposed,{},owners);
         QVERIFY(typedPcm&&typedPcm->bit_identical());
+        auto staleRenderOwner=owners;
+        ++staleRenderOwner.current_owner.reference_selection_revision;
+        QVERIFY(!legacyStaged->render_owner_matches(staleRenderOwner));
+        QVERIFY(!canonical::compare_typed_staged_pcm(*typedStage,stagedState,
+            legacyStaged->legacy().proposed,{},staleRenderOwner));
         QVERIFY(!canonical::compare_typed_staged_pcm(*typedStage,*typed,
             legacyStaged->legacy().proposed,{},owners));
         QVERIFY(!canonical::compare_typed_staged_pcm(*typedStage,stagedState,
