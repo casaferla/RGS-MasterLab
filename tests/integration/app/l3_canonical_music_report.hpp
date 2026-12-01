@@ -43,6 +43,9 @@ inline std::string graph_digest(const m10_frozen::ExactCacheBytes& bytes) {
 }
 inline void scheduled(const NativeScheduledSearch& result) {
     const auto& run=result.experiment;
+    qInfo("Canonical music corrective tonal=%d dynamics=%d stereo=%d loudness=%d",
+        result.corrective_domains[0]?1:0,result.corrective_domains[1]?1:0,
+        result.corrective_domains[2]?1:0,result.corrective_domains[3]?1:0);
     for(const auto& item:result.tonal_refit_audit)
         qInfo("Canonical music tonal refit prefix=%zu moves=%zu initial_proxy=%.17g final_proxy=%.17g changed=%d",
             item.prefix,item.moves,item.initial_proxy_cost,item.final_proxy_cost,item.changed?1:0);
