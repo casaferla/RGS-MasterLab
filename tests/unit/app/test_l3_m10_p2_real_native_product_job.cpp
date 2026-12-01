@@ -289,6 +289,17 @@ private slots:
             return event.measured&&!event.admissible;
         }));
     }
+    void canonicalIdirLedgerRejectsImpossibleAccounting() {
+        canonical::IDIRLedger ledger;
+        ledger.attempts.push_back({canonical::Slot::input_gain,{1},{2},true,true,true});
+        QVERIFY(ledger.reconciled());
+        ledger.attempts.push_back({canonical::Slot::input_gain,{2},{3},false,false,true});
+        QVERIFY(!ledger.reconciled());
+        ledger.attempts.back().accepted=false;
+        QVERIFY(ledger.reconciled());
+        ledger.attempts.back().trial_identity={2};ledger.attempts.back().center_identity={1};
+        QVERIFY(!ledger.reconciled());
+    }
     void experimentalDynamicsReservationKeepsLegalCap() {
         namespace m09=a::m09_frozen;namespace m10=a::m10_frozen;
         m09::NativeFamilySeedBank bank;
