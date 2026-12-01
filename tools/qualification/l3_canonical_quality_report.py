@@ -545,6 +545,29 @@ def summary(report):
             raise ValueError("IDIR stop or accepted-trial count does not reconcile")
         out["idir_stop"] = dict(passes=passes,
             reason={1:"converged",2:"pass-limit",3:"budget-exhausted"}[stop], accepted=accepted)
+    rows = entries(report, "IDIR trial")
+    indexed = [row for row in rows if "pass_index" in row]
+    out["idir_pass_attempts"] = None
+    if indexed:
+        if len(indexed) != len(rows) or out["idir_stop"] is None:
+            raise ValueError("incomplete IDIR pass-index evidence")
+        passes = out["idir_stop"]["passes"]
+        indices = [count(row, "pass_index") for row in indexed]
+        if indices != sorted(indices) or any(p >= passes for p in indices):
+            raise ValueError("invalid or nonmonotone IDIR pass index")
+        if any(flag(row, "gain_coupled") and p != 1
+               for row, p in zip(indexed, indices) if "gain_coupled" in row):
+            raise ValueError("coupled trial outside second IDIR sweep")
+        counts = [indices.count(p) for p in range(passes)]
+        out["idir_pass_attempts"] = counts
+        if out["reserve_second_pass"]:
+            limit = min(caps["refinement_cap"], caps["total_cap"] - caps["fresh_cap"] -
+                        attempts["seed_trials"] - attempts["complement_trials"])
+            reserve = min(4 if out["gain_coupled_second_pass"] else 2, limit - 2) if limit >= 4 else 0
+            if counts[0] > limit - reserve:
+                raise ValueError("first IDIR sweep consumed reserved second-pass allowance")
+    elif rows and out["reserve_second_pass"]:
+        raise ValueError("reserved IDIR search lacks actual pass-index evidence")
     if out["gain_coupled_second_pass"] is False and out["trials"]["idir"]["gain_coupled_attempts"]:
         raise ValueError("coupled trial outside explicit policy")
     out["seed_families"] = seed_family_evidence(report)
