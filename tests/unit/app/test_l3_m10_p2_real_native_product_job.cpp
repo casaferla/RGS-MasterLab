@@ -398,6 +398,23 @@ private slots:
         QVERIFY(result->trials[0].admissible&&!result->trials[1].admissible);
         QVERIFY(!result->authorizes_apply());
     }
+    void canonicalSeedScreenCancellationClearsWinner() {
+        const auto base=canonical_fixture();QVERIFY(base);
+        const auto first=canonical_gain_fixture_draft(*base,1.0);
+        const auto second=canonical_gain_fixture_draft(*base,2.0);QVERIFY(first&&second);
+        const std::vector<canonical::SeedStreamEntry> stream{
+            {{},canonical::SeedDisposition::ready,*first},{{},canonical::SeedDisposition::ready,*second}};
+        std::atomic<bool> cancellation{false};
+        std::size_t calls=0;
+        const auto result=canonical::screen_canonical_seeds(stream,canonical_loudness_cost(9.0),2U,
+            [&](const canonical::CandidateDraft& trial) {
+                ++calls;
+                if(calls==2U)cancellation.store(true,std::memory_order_release);
+                return std::optional{canonical_scheduler_fixture_evidence(trial,1.0)};
+            },&cancellation);
+        QVERIFY(result&&result->cancelled&&!result->winner&&!result->evidence);
+        QCOMPARE(calls,std::size_t{2});
+    }
     void canonicalNativeIdirRunsRealGainFixture() {
         namespace m10=a::m10_frozen;
         const auto base=canonical_fixture();QVERIFY(base);
