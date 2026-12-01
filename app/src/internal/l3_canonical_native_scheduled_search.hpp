@@ -28,7 +28,7 @@ struct NativeScheduledSearch final {
     const m08_frozen::AmountConfig& amount,const std::array<bool,4>& requested,double independent_ceiling,
     bool file_based_lra_policy_attested,const ScheduledSearchPolicy& policy,const SeedPermissions& permissions,
     m09_frozen::NativeOwnerAllocations::AllocateUuid allocate,std::span<const core::Uuid> project_ids,
-    const std::atomic<bool>* cancellation=nullptr) {
+    const std::atomic<bool>* cancellation=nullptr,SeedParallelContext* parallel=nullptr) {
     const auto stopped=[&](){return cancellation&&cancellation->load(std::memory_order_acquire);};
     if(stopped()||!file_based_lra_policy_attested||!valid_search_budget(policy.budget)||
        (policy.p2_coordinates&&!m09_frozen::valid_native_p2_coordinate_policy(*policy.p2_coordinates)))return {};
@@ -52,7 +52,7 @@ struct NativeScheduledSearch final {
         amount,requested,independent_ceiling,file_based_lra_policy_attested,policy.budget,permissions,
         [&](const CandidateDraft& seed) {
             return seed_strength_coordinates(baseline,seed,rate,permissions,policy.p2_coordinates);
-        },cancellation);
+        },cancellation,parallel);
     if(!result)return {};
     return NativeScheduledSearch{std::move(*stream),std::move(*result)};
 }
