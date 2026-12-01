@@ -12,20 +12,24 @@ struct SearchBudget final {
     std::uint32_t reserved_fresh_attempts{1U};
     IDIRPolicy refinement{};
     std::uint32_t complement_attempts{}; // opt-in, within total cap
+    std::uint32_t peak_repair_attempts{}; // mutually exclusive experimental round
 };
 [[nodiscard]] inline bool valid_search_budget(const SearchBudget& budget) noexcept {
     return budget.total_attempts>0U&&budget.total_attempts<=m10_frozen::kMaxRenderAnalyzeAttempts&&
         budget.seed_attempts>0U&&budget.seed_attempts<=32U&&budget.seed_attempts<budget.total_attempts&&
         budget.reserved_fresh_attempts==1U&&
-        budget.complement_attempts<=2U&&
-        budget.seed_attempts+budget.complement_attempts+budget.reserved_fresh_attempts<budget.total_attempts&&
+        budget.complement_attempts<=2U&&budget.peak_repair_attempts<=2U&&
+        (!budget.complement_attempts||!budget.peak_repair_attempts)&&
+        budget.seed_attempts+budget.complement_attempts+budget.peak_repair_attempts+
+            budget.reserved_fresh_attempts<budget.total_attempts&&
         valid_idir_policy(budget.refinement);
 }
 [[nodiscard]] inline std::optional<IDIRPolicy> remaining_refinement_budget(
-    const SearchBudget& budget,std::size_t attempted_seeds,std::size_t attempted_complements=0U) {
+    const SearchBudget& budget,std::size_t attempted_seeds,std::size_t attempted_complements=0U,
+    std::size_t attempted_repairs=0U) {
     if(!valid_search_budget(budget)||attempted_seeds>budget.seed_attempts||
-       attempted_complements>budget.complement_attempts)return {};
-    const auto remaining=budget.total_attempts-budget.reserved_fresh_attempts-attempted_seeds-attempted_complements;
+       attempted_complements>budget.complement_attempts||attempted_repairs>budget.peak_repair_attempts)return {};
+    const auto remaining=budget.total_attempts-budget.reserved_fresh_attempts-attempted_seeds-attempted_complements-attempted_repairs;
     auto policy=budget.refinement;
     policy.max_attempts=static_cast<std::uint32_t>((std::min)(remaining,
         static_cast<std::size_t>(policy.max_attempts)));
