@@ -32,6 +32,28 @@ struct TonalRefitResult final {
         if(const auto* s=std::get_if<dsp::ShelfPayload>(&band.payload()))return s->gain_db;
         return {};
     };
+    // Each unchanged band response is reused across coordinate probes.
+    // Cache is local to this exact cell population and native rate.
+    struct ResponseCacheEntry final {
+        dsp::EqBandParameters band;
+        std::vector<double> response;
+    };
+    std::vector<ResponseCacheEntry> cache;
+    const auto response_for=[&](const dsp::EqBandParameters& band)->const std::vector<double>* {
+        const auto found=std::find_if(cache.begin(),cache.end(),
+            [&](const auto& entry){return entry.band==band;});
+        if(found!=cache.end())return &found->response;
+        const auto curve=dsp::evaluate_band_response(band,frequencies,rate);
+        if(!curve||curve.value()->size()!=cells.size())return nullptr;
+        std::vector<double> values;
+        values.reserve(cells.size());
+        for(const auto& point:*curve.value()) {
+            if(!std::isfinite(point.magnitude_db))return nullptr;
+            values.push_back(point.magnitude_db);
+        }
+        cache.push_back({band,std::move(values)});
+        return &cache.back().response;
+    };
     const auto score=[&](const std::vector<dsp::EqBandParameters>& bands)->std::optional<double>{
         std::vector<double> response(cells.size(),0.0);
         double penalty=0.0;
@@ -39,13 +61,9 @@ struct TonalRefitResult final {
             const auto g=gain(band);
             if(!g||!std::isfinite(*g)||std::abs(*g)>3.0)return {};
             penalty+=0.01*(*g)*(*g);
-            const auto curve=dsp::evaluate_band_response(band,frequencies,rate);
-            if(!curve||curve.value()->size()!=cells.size())return {};
-            for(std::size_t i=0;i<cells.size();++i) {
-                const double db=(*curve.value())[i].magnitude_db;
-                if(!std::isfinite(db))return {};
-                response[i]+=db;
-            }
+            const auto* curve=response_for(band);
+            if(!curve)return {};
+            for(std::size_t i=0;i<cells.size();++i)response[i]+=(*curve)[i];
         }
         // T01 is a normalized shape: a common response offset is not
         // tonal correction. Estimate it on the same supported cells.
