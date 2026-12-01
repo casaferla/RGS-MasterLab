@@ -23,7 +23,7 @@ struct Baseline final {
     std::span<const dsp::ModuleExecutionBinding> bindings) {
     if(!registry)return {};
     const auto inventory=inspect(chain,bindings);
-    if(!inventory.complete())return {};
+    if(!inventory.usable())return {};
     const auto identity=m10_frozen::exact_native_graph_content(chain,bindings,*registry);
     if(!identity)return {};
     const auto nodes=chain.instances();
