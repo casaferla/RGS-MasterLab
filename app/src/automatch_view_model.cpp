@@ -524,6 +524,10 @@ bool AutoMatchViewModel::start_impl(double total,double tonal,double dynamics,do
     if(canonical&&(total==0.0||std::none_of(requested.begin(),requested.end(),[](bool v){return v;}))){
         error_=QStringLiteral("No positive AutoMatch amount; ordinary chain unchanged.");emit changed();return false;
     }
+    if(canonical&&!product_.upstream.project.private_canonical_clean_route_available()){
+        error_=QStringLiteral("Canonical AutoMatch requires a clean six-slot ordinary project, stopped transport and no legacy linked owner.");
+        emit changed();return false;
+    }
     const auto block=core::FrameCount::create(4096);
     if(!block)return false;
     const a::m08_frozen::AmountConfig amount{total,values,++amount_revision_};
