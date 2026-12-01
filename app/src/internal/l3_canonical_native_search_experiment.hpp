@@ -55,7 +55,7 @@ template<class Coordinates>
         coordinates,cancellation);
     if(!search)return {};
     NativeSearchExperiment out{std::move(*search),{},{},0U,{},{},{}};
-    if(out.search.cancelled||!out.search.refinement)return out;
+    if(out.search.cancelled||out.search.no_improvement||!out.search.refinement)return out;
     if(stopped()){out.search.cancelled=true;out.search.refinement.reset();out.search.original_anchor.reset();return out;}
     const auto& seed=*stream[*out.search.screen.winner].candidate;
     if(!out.search.original_anchor)return {};
