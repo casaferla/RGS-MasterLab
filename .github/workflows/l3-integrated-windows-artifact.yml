@@ -22,6 +22,7 @@ on:
           - canonical-idir
           - canonical-headroom
           - canonical-quality-suite
+          - canonical-live-owner
 permissions:
   contents: read
 jobs:
@@ -449,6 +450,7 @@ jobs:
           $env:RGSML_AM_PAR_REPLAY_MODE='serial'
           $env:RGSML_L3_DYNAMICS_ORDER_AB='0'
           $env:RGSML_L3_CANONICAL_MUSIC_DIAGNOSTIC='1'
+          $env:RGSML_L3_CANONICAL_LIVE_OWNER=if ('${{ steps.replay_profile.outputs.canonical_live_owner }}' -eq 'true') {'1'} else {'0'}
           $env:RGSML_L3_CANONICAL_SEED_LANES='1'
           $env:RGSML_L3_CANONICAL_GAIN_HYPOTHESES='0'
           $env:RGSML_L3_CANONICAL_HEADROOM_GAIN='0'
@@ -464,6 +466,14 @@ jobs:
           if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report | Write-Host }
           if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Canonical music completed: diagnostic only, live project unchanged' -Quiet)) {
             throw "CANONICAL_MUSIC_DIAGNOSTIC_FAILED exit=$code"
+          }
+          if ($env:RGSML_L3_CANONICAL_LIVE_OWNER -eq '1') {
+            if (!(Select-String -LiteralPath $report -Pattern 'Canonical live-owner registry: exact original Product authority' -Quiet) -or
+                !(Select-String -LiteralPath $report -Pattern 'Canonical live-owner checkpoint: (staged, exact, nonpublishing|inconclusive-no-qualified-candidate)' -Quiet)) {
+              throw 'CANONICAL_LIVE_OWNER_EVIDENCE_MISSING'
+            }
+            Select-String -LiteralPath $report -Pattern 'Canonical live-owner (registry|checkpoint):' |
+              ForEach-Object {$_.Line} | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
           }
           '## Canonical ordinary-chain music (diagnostic only, not a Product Apply)' >> $env:GITHUB_STEP_SUMMARY
           Select-String -LiteralPath $report -Pattern 'Canonical music (begin|phase=|fixed already satisfies=|result|total role=|target role=|cost |IDIR summary)' |
