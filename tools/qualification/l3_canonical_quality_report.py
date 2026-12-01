@@ -469,6 +469,69 @@ def repair_evidence(report, families, ceiling):
     return result
 
 
+def tonal_gain_evidence(report, families, ceiling, context):
+    rows = entries(report, "tonal gain trial")
+    graphs = entries(report, "tonal gain graph")
+    winners = entries(report, "winner graph", "tonal_gain")
+    if not rows:
+        if graphs or winners:
+            raise ValueError("orphan tonal gain evidence")
+        return []
+    if not context or len(rows) != len(graphs):
+        raise ValueError("missing tonal gain context or graph ledger")
+    seed_graphs = {count(row, "index"): row["sha256"] for row in entries(report, "seed graph")}
+    seen = set(seed_graphs.values())
+    observations = {count(row, "index"): row for row in entries(report, "observation") if row["phase"] == "seed"}
+    domains = trial_domain_evidence(report)
+    best = min((row["balanced_target"] for row in families if row.get("admissible")), default=math.inf)
+    chosen, result, parents = None, [], set()
+    prior = context["prior_gain_db"]
+    for i, (row, graph) in enumerate(zip(rows, graphs)):
+        if count(row, "index") != i or count(graph, "index") != i:
+            raise ValueError("noncontiguous tonal gain ledger")
+        parent = count(row, "parent")
+        if parent in parents or parent not in seed_graphs or parent >= len(families) or parent not in observations:
+            raise ValueError("invalid measured tonal gain parent")
+        p, o = families[parent], observations[parent]
+        f = p["family"]
+        if (not p.get("measured") or not p.get("admissible") or not p.get("peak_pass") or
+                not p.get("protected_pass") or not p.get("stereo_pass") or not f["tonal"] or
+                any(f[k] for k in ("spectral", "comp", "transient", "side", "stereo", "loudness"))):
+            raise ValueError("tonal gain parent must be an admitted standalone PEQ seed")
+        current, desired, peak, gain = (finite(row, k) for k in
+            ("parent_l01_db", "target_l01_db", "parent_peak", "gain_db"))
+        if (peak <= 0 or peak != p["peak_linear"] or
+                current != finite(o, "measured_l01_db") or finite(o, "ceiling_db_tp") != ceiling):
+            raise ValueError("tonal gain parent measurements differ from ledger")
+        delta = min(desired-current, ceiling-20*math.log10(peak)-.1, 6, 6-prior)
+        if delta <= 0 or not math.isclose(gain, prior+delta, rel_tol=1e-10, abs_tol=1e-10):
+            raise ValueError("tonal gain proposal violates measured headroom")
+        identity = graph["sha256"]
+        if identity in seen or re.fullmatch(r"[a-fA-F0-9]{64}", identity) is None:
+            raise ValueError("invalid or duplicate tonal gain graph")
+        seen.add(identity); parents.add(parent)
+        measured, admitted, selected = (flag(row, k) for k in ("measured", "admissible", "chosen"))
+        balanced = optional_number(row, "balanced")
+        if admitted != (balanced is not None) or (balanced is not None and balanced < 0):
+            raise ValueError("tonal gain admission contradicts score")
+        if admitted and balanced < best:
+            best, chosen = balanced, i
+        result.append(dict(index=i, parent=parent, sha256=identity, parent_l01_db=current,
+                           target_l01_db=desired, parent_peak=peak, gain_db=gain,
+                           measured=measured, admissible=admitted, balanced_target=balanced,
+                           chosen=selected, domains=domains.get(("tonal_gain", i))))
+    if len({r["target_l01_db"] for r in result}) != 1:
+        raise ValueError("tonal gain targets differ within same search")
+    if [r["index"] for r in result if r["chosen"]] != ([] if chosen is None else [chosen]):
+        raise ValueError("tonal gain winner does not strictly improve incumbent")
+    if chosen is None:
+        if winners:
+            raise ValueError("unselected tonal gain has winner graph")
+    elif one(winners, "tonal gain winner")["sha256"] != result[chosen]["sha256"]:
+        raise ValueError("tonal gain winner graph mismatch")
+    return result
+
+
 def gain_context(report):
     rows = entries(report, "gain context")
     if not rows:
@@ -759,6 +822,7 @@ def summary(report):
     out["seed_domain_frontier"] = seed_domain_frontier(out["seed_families"], out["fixed_proximity"], ceiling)
     out["complement_evidence"] = complement_evidence(report, out["seed_families"])
     out["repair_evidence"] = repair_evidence(report, out["seed_families"], ceiling)
+    out["tonal_gain_evidence"] = tonal_gain_evidence(report, out["seed_families"], ceiling, out["gain_context"])
     out["trial_domain_evidence"] = [dict(phase=phase, index=index, domains=values)
                                     for (phase, index), values in trial_domain_evidence(report).items()]
     performance = one(entries(report, "performance"), "performance")
