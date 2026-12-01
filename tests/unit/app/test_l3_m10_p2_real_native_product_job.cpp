@@ -1235,6 +1235,38 @@ private slots:
         policy.max_passes=1U;
         QVERIFY(!canonical::valid_idir_policy(policy));
     }
+    void canonicalJointProbeDoesNotRequireNovelStandaloneGraph() {
+        const auto base=canonical_fixture(false);QVERIFY(base);
+        const auto gain=dsp::GainParameters::create(3.0);
+        const auto transient=dsp::TransientShaperParameters::create(1.0,-0.5);QVERIFY(gain&&transient);
+        const std::array<canonical::SlotEdit,2> edits{{
+            {canonical::Slot::input_gain,base->bindings[0].instance_id,*gain.value(),false},
+            {canonical::Slot::transient,base->bindings[3].instance_id,*transient.value(),false}}};
+        const auto center=canonical::draft(*base,edits);QVERIFY(center);
+        using F=a::m09_frozen::NativeField;
+        const std::array<canonical::CoordinateRequest,2> reqs{{
+            {canonical::Slot::input_gain,edits[0].instance,F::gain_db,{},{},{}},
+            {canonical::Slot::transient,edits[1].instance,F::attack_amount_db,{},{},{}}}};
+        const auto inv=canonical::coordinate_inventory(*base,*center,reqs,48000);QVERIFY(inv);
+        const auto ordinary=canonical::decode_coordinate_pair(*base,*center,*inv,1U,0.0625,{});
+        QVERIFY(ordinary&&!ordinary->empty());
+        std::vector<a::m10_frozen::ExactCacheBytes> seen;
+        for(const auto& item:*ordinary)seen.push_back(item.candidate_identity);
+        const auto exhausted=canonical::decode_coordinate_pair(*base,*center,*inv,1U,0.0625,seen);
+        QVERIFY(exhausted&&exhausted->empty());
+        const auto joint=canonical::next_gain_coupled_block(*base,*center,*inv,
+            canonical::Slot::transient,0.0625,0U,4U,seen);
+        QVERIFY(joint&&joint->drafts.size()==4U);
+        QCOMPARE(joint->proposed_blocks,std::size_t{1});
+        const auto limited=canonical::next_gain_coupled_block(*base,*center,*inv,
+            canonical::Slot::transient,0.0625,0U,3U,seen);
+        QVERIFY(limited&&limited->drafts.empty());
+        QCOMPARE(limited->proposed_blocks,std::size_t{1});
+        for(const auto& item:joint->drafts)seen.push_back(item.candidate_identity);
+        const auto repeated=canonical::next_gain_coupled_block(*base,*center,*inv,
+            canonical::Slot::transient,0.0625,0U,4U,seen);
+        QVERIFY(repeated&&repeated->drafts.empty()&&repeated->proposed_blocks==0U);
+    }
     void canonicalIdirFinerSecondPassCanImproveAfterCoarseRejection() {
         const auto base=canonical_fixture();QVERIFY(base);
         const auto center=canonical_gain_fixture_draft(*base,3.0);QVERIFY(center);
