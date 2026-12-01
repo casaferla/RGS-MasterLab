@@ -9,13 +9,13 @@ from l3_canonical_quality_report import bind_provenance, summary
 
 
 def compare(baseline, headroom, combined, provenance):
-    if provenance.get("profile") != "canonical-headroom-complement":
+    if provenance.get("profile") not in ("canonical-headroom-complement", "canonical-live-quality"):
         raise ValueError("wrong combined experiment profile")
     gain = compare_headroom(baseline, headroom, provenance)
-    conditional = compare_complements(headroom, combined, provenance)
+    conditional = compare_complements(headroom, combined, provenance, baseline_arm="experiment")
     if gain["status"].startswith("incomparable") or conditional["status"].startswith("incomparable"):
         raise ValueError("incomparable headroom/complement arms")
-    a, b = (bind_provenance(summary(report), provenance) for report in (headroom, combined))
+    a, b = (bind_provenance(summary(report), provenance, "experiment") for report in (headroom, combined))
     if not a["fixed_headroom_gain_hypotheses"] or not b["fixed_headroom_gain_hypotheses"]:
         raise ValueError("both conditional arms must use measured headroom")
     delta = conditional.get("achieved_delta_pp")
