@@ -255,6 +255,9 @@ Rectangle {
                     readonly property bool candidateEvaluating: !!moduleAdapter && !moduleAdapter.nonProcessingService
                         && !!root.evaluatingDspTypes && root.evaluatingDspTypes.indexOf(moduleAdapter.typeId) >= 0
 
+                    readonly property real candidateGlowOpacity: evaluationGlow.opacity
+                    readonly property real candidateBreathOpacity: breathingLight.opacity
+
                     // Bypass is a ROW treatment, not a positional BYP badge.
                     // Keep title/LED/error at fixed coordinates in every state.
                     color: isSelected

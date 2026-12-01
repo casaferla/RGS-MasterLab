@@ -206,14 +206,24 @@ Window {
     readonly property bool eqLit: rowsReady && selector.rowAt(1).candidateEvaluating
     readonly property bool serviceLit: rowsReady && selector.rowAt(2).candidateEvaluating
     readonly property string selectedId: chain.selectedInstanceId
+    readonly property real eqGlowOpacity: rowsReady ? selector.rowAt(1).candidateGlowOpacity : 0
+    readonly property real eqBreathOpacity: rowsReady ? selector.rowAt(1).candidateBreathOpacity : 0
+    readonly property bool eqBypassed: eq.bypass
 }
 )qml",QUrl{QStringLiteral("qrc:/rgsml/tests/automatch-glow.qml")});
     QScopedPointer<QObject> owner{component.create()};
     QVERIFY2(owner,qPrintable(component.errorString()));
+    auto* window=qobject_cast<QQuickWindow*>(owner.data());
+    QVERIFY(window);
+    window->show();
     QTRY_VERIFY(owner->property("rowsReady").toBool());
     QVERIFY(!owner->property("gainLit").toBool()&&!owner->property("eqLit").toBool());
+    QCOMPARE(owner->property("eqGlowOpacity").toDouble(),0.0);
     QVERIFY(owner->setProperty("evaluating",QStringList{QStringLiteral("rgsml.dsp.parametric-eq")}));
     QTRY_VERIFY(owner->property("eqLit").toBool());
+    QTRY_VERIFY(owner->property("eqGlowOpacity").toDouble()>0.95);
+    const auto pulse=owner->property("eqBreathOpacity").toDouble();
+    QTRY_VERIFY(qAbs(owner->property("eqBreathOpacity").toDouble()-pulse)>0.08);
     QVERIFY(!owner->property("gainLit").toBool()&&!owner->property("serviceLit").toBool());
     QVERIFY(owner->setProperty("evaluating",QStringList{QStringLiteral("rgsml.dsp.gain"),QStringLiteral("rgsml.dsp.parametric-eq")}));
     QTRY_VERIFY(owner->property("gainLit").toBool()&&owner->property("eqLit").toBool());
@@ -221,6 +231,8 @@ Window {
     QCOMPARE(owner->property("selectedId").toString(),QStringLiteral("gain"));
     QVERIFY(owner->setProperty("evaluating",QStringList{}));
     QTRY_VERIFY(!owner->property("gainLit").toBool()&&!owner->property("eqLit").toBool());
+    QTRY_VERIFY(owner->property("eqGlowOpacity").toDouble()<0.01);
+    QVERIFY(owner->property("eqBypassed").toBool());
 }
 
 int main(int argc,char** argv)
