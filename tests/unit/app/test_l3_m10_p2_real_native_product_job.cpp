@@ -1,6 +1,7 @@
 #include "internal/l3_canonical_gain_hypotheses.hpp"
 #include "internal/l3_canonical_disjoint_seed_merge.hpp"
 #include "internal/l3_canonical_complement_plan.hpp"
+#include "internal/l3_canonical_complement_round.hpp"
 #include "internal/offline_resource_ledger.hpp"
 #include "internal/offline_batch_executor.hpp"
 #include "internal/offline_lane_diagnostics.hpp"
@@ -563,6 +564,24 @@ private slots:
         QVERIFY(plan);QCOMPARE(plan->size(),std::size_t{1});
         QCOMPARE(plan->front().complement_index,std::size_t{1});
         QVERIFY(!plan->front().draft.authorizes_apply());
+        std::size_t calls=0;
+        const auto round=canonical::evaluate_seed_complements(*base,stream,*screen,canonical_loudness_cost(9.0),allow,requested,2U,
+            [&](const canonical::CandidateDraft& d){++calls;return std::optional{canonical_scheduler_fixture_evidence(d,0.5)};});
+        QVERIFY(round&&round->winner&&round->evidence);
+        QCOMPARE(calls,std::size_t{1});
+        QCOMPARE(round->attempts.size(),std::size_t{1});
+        QVERIFY(round->evidence->candidate_identity==plan->front().draft.candidate_identity);
+        const auto equal=canonical::evaluate_seed_complements(*base,stream,*screen,canonical_loudness_cost(9.0),allow,requested,2U,
+            [&](const canonical::CandidateDraft& d){return std::optional{canonical_scheduler_fixture_evidence(d,1.0)};});
+        QVERIFY(equal&&!equal->winner&&!equal->evidence&&equal->attempts[0].trial.admissible);
+        const auto rejected=canonical::evaluate_seed_complements(*base,stream,*screen,canonical_loudness_cost(9.0),allow,requested,2U,
+            [&](const canonical::CandidateDraft& d){auto e=canonical_scheduler_fixture_evidence(d,0.0);e.safety.protected_k.reason=a::m11_frozen::NoRegressionReason::protected_component_regressed;return std::optional{e};});
+        QVERIFY(rejected&&!rejected->winner&&!rejected->attempts[0].trial.admissible);
+        std::atomic<bool> cancel{false};
+        const auto cancelled=canonical::evaluate_seed_complements(*base,stream,*screen,canonical_loudness_cost(9.0),allow,requested,2U,
+            [&](const canonical::CandidateDraft& d){cancel.store(true);return std::optional{canonical_scheduler_fixture_evidence(d,0.0)};},&cancel);
+        QVERIFY(cancelled&&cancelled->cancelled&&!cancelled->winner&&!cancelled->evidence);
+        QCOMPARE(cancelled->attempts.size(),std::size_t{1});
         screen->trials[1].admissible=false;
         const auto unsafe=canonical::plan_seed_complements(*base,stream,*screen,allow,requested,2U);
         QVERIFY(unsafe&&unsafe->empty());
