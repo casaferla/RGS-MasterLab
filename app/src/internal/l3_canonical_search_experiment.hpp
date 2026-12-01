@@ -8,6 +8,7 @@ namespace rgsml::app::l3_automatch::canonical {
 struct SearchExperiment final {
     SeedScreenResult screen;
     std::optional<IDIRExperimentResult> refinement;
+    std::optional<CoordinateInventory> original_anchor;
     std::size_t qualification_attempts{};
     bool cancelled{},no_improvement{};
     [[nodiscard]] constexpr bool authorizes_apply()const noexcept{return false;}
@@ -60,7 +61,7 @@ template<class Evaluate,class Coordinates>
     const auto fixed_balanced=m10_frozen::balanced_native_target_loss(fixed,fixed);
     if(!fixed_balanced)return {};
     out.no_improvement=!(refined->score.balanced_target<*fixed_balanced);
-    if(!out.no_improvement)out.refinement=std::move(*refined);
+    if(!out.no_improvement){out.refinement=std::move(*refined);out.original_anchor=*approved;}
     return out;
 }
 } // namespace rgsml::app::l3_automatch::canonical
