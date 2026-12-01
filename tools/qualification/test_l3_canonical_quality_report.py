@@ -49,6 +49,33 @@ def report(ready=True):
 
 
 class QualityReportTests(unittest.TestCase):
+    def test_live_owner_requires_exact_post_apply_evidence(self):
+        manifest = dict(schema="rgsml.music-replay-provenance/1", wav_sha256=EXPECTED,
+                        profile="canonical-live-owner", commit="c"*40, executable_sha256="e"*64,
+                        run_id=111, run_attempt=1)
+        evidence = [
+            "Canonical live-owner registry: exact original Product authority",
+            "Canonical live-owner checkpoint: staged, exact, nonpublishing",
+            "Canonical live-owner publication: actual PCM bit-identical, NOT_VERIFIED, samples=123",
+            "Canonical live-owner history: actual Undo Redo PCM bit-identical, stable ordinary IDs",
+            "Canonical live-owner fresh PCM SHA256: " + "a"*64,
+            "Canonical live-owner persistence: real .rgsml SaveAs and Open, PCM bit-identical, old history retired",
+        ]
+        qualified = bind_provenance(summary(report() + "\n" + "\n".join(evidence)), manifest)
+        self.assertEqual(qualified["live_owner_bridge"]["pcm_sha256"], "a"*64)
+        self.assertFalse(qualified["live_owner_bridge"]["authorizes_verified"])
+        with self.assertRaises(ValueError):
+            bind_provenance(summary(report()), manifest)
+        with self.assertRaises(ValueError):
+            summary(report() + "\n" + "\n".join(evidence[:-1]))
+        with self.assertRaises(ValueError):
+            bind_provenance(qualified, dict(manifest, profile="quality"))
+        inconclusive = "\n".join([evidence[0],
+            "Canonical live-owner checkpoint: inconclusive-no-qualified-candidate"])
+        with self.assertRaises(ValueError):
+            bind_provenance(summary(report() + "\n" + inconclusive), manifest)
+
+
     def test_provenance_is_required_and_bound(self):
         manifest = dict(schema="rgsml.music-replay-provenance/1", wav_sha256=EXPECTED,
                         profile="quality", commit="c"*40, executable_sha256="e"*64,
