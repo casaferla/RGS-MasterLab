@@ -3265,7 +3265,9 @@ set_tests_properties(rgsml_l3_p2_typed_trial_tests PROPERTIES
 
 # L3 M10 P2 one real Product 3-segment render and native M05/M06 observation.
 qt_add_executable(rgsml_l3_m10_p2_real_native_product_tests
-    unit/app/test_l3_m10_p2_real_native_product_job.cpp)
+    unit/app/test_l3_m10_p2_real_native_product_job.cpp
+    ${CMAKE_SOURCE_DIR}/app/src/mastering_chain_state.cpp
+    ${CMAKE_SOURCE_DIR}/app/src/mastering_chain_state.hpp)
 target_include_directories(rgsml_l3_m10_p2_real_native_product_tests
     PRIVATE
         ${CMAKE_SOURCE_DIR}/app/src
