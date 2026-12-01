@@ -44,7 +44,8 @@ build_current_native_qt_product_policy(const NativeQtSearchCapture& capture,
     policy.definitions.exact_density_floor=1e-12;
     Bytes canonical;
     policy.allow_mixed_direction_proposal=true;
-    append_exact_field(canonical,"rgsml.l3.product-native-policy/11-mixed-macro-proposal");
+    policy.allow_crest_probe=true;
+    append_exact_field(canonical,"rgsml.l3.product-native-policy/12-measured-dynamics-proposals");
     append_exact_field(canonical,kRobustResidualLossPolicy);
     append_exact_field(canonical,m07_frozen::kRegistryId);
     append_exact_field(canonical,m07_frozen::kPolicyVersion);
