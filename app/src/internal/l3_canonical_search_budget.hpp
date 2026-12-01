@@ -1,0 +1,30 @@
+#pragma once
+#include "l3_canonical_idir_policy.hpp"
+
+namespace rgsml::app::l3_automatch::canonical {
+// Counts attempted candidate qualifications, including failures. Fixed
+// and original measurements are prerequisite costs, not charged here.
+struct SearchBudget final {
+    std::uint32_t total_attempts{32U};
+    std::uint32_t seed_attempts{8U};
+    std::uint32_t reserved_fresh_attempts{1U};
+    IDIRPolicy refinement{};
+};
+[[nodiscard]] inline bool valid_search_budget(const SearchBudget& budget) noexcept {
+    return budget.total_attempts>0U&&budget.total_attempts<=m10_frozen::kMaxRenderAnalyzeAttempts&&
+        budget.seed_attempts>0U&&budget.seed_attempts<=32U&&budget.seed_attempts<budget.total_attempts&&
+        budget.reserved_fresh_attempts==1U&&
+        budget.seed_attempts+budget.reserved_fresh_attempts<budget.total_attempts&&
+        valid_idir_policy(budget.refinement);
+}
+[[nodiscard]] inline std::optional<IDIRPolicy> remaining_refinement_budget(
+    const SearchBudget& budget,std::size_t attempted_seeds) {
+    if(!valid_search_budget(budget)||attempted_seeds>budget.seed_attempts)return {};
+    const auto remaining=budget.total_attempts-budget.reserved_fresh_attempts-attempted_seeds;
+    auto policy=budget.refinement;
+    policy.max_attempts=static_cast<std::uint32_t>((std::min)(remaining,
+        static_cast<std::size_t>(policy.max_attempts)));
+    if(!valid_idir_policy(policy))return {};
+    return policy;
+}
+} // namespace rgsml::app::l3_automatch::canonical
