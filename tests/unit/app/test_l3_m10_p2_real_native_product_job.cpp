@@ -246,6 +246,22 @@ private slots:
         auto invalid=*inventory;invalid.bindings[0].weight+=1.0;
         QVERIFY(!canonical::decode_coordinate_pair(*base,*center,invalid,0U,0.125,{}));
     }
+    void canonicalComponentResidualPriorityReconciles() {
+        a::BindingResiduals residuals{};
+        auto fixed=canonical_loudness_cost(8.0),current=canonical_loudness_cost(4.0);
+        residuals[24].residual_mass=1.0;residuals[24].weighted_loss=4.0;
+        std::vector<a::NativeComponentResidual> components{
+            {24U,0U,"a",1.0,0.25,1.0},{24U,1U,"b",-2.0,0.75,3.0}};
+        auto ranked=a::rank_native_component_residuals(components,residuals,fixed,current);
+        QVERIFY(ranked&&ranked->size()==2U);
+        QCOMPARE(ranked->front().component_index,std::size_t{1});
+        QCOMPARE(ranked->front().contribution,3.0);
+        QCOMPARE(ranked->front().target_minus_current,-2.0);
+        components[1].component_index=0U;
+        QVERIFY(!a::rank_native_component_residuals(components,residuals,fixed,current));
+        components[1].component_index=1U;components[1].mass=0.5;
+        QVERIFY(!a::rank_native_component_residuals(components,residuals,fixed,current));
+    }
     void canonicalIdirPolicyRejectsUnboundedWork() {
         canonical::IDIRPolicy policy;
         QVERIFY(canonical::valid_idir_policy(policy));
