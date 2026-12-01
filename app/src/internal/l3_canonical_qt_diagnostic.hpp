@@ -1,0 +1,75 @@
+#pragma once
+#include "l3_canonical_native_scheduled_search.hpp"
+#include "l3_native_qt_search_worker.hpp"
+
+namespace rgsml::app::l3_automatch::canonical {
+// Qualification-only worker on the SAME immutable capture as Product.
+// Never mint an M12/M13 receipt or mutate the live ordinary chain.
+enum class QtDiagnosticPhase:std::uint8_t {
+    invalid_capture,originals_unavailable,fixed_unavailable,search_unavailable,
+    completed,cancelled
+};
+struct QtDiagnosticResult final {
+    QtDiagnosticPhase phase{QtDiagnosticPhase::invalid_capture};
+    std::optional<m10_frozen::TargetCost> fixed_target;
+    std::optional<m08_frozen::NativeProximityPopulationResult> fixed_proximity;
+    std::optional<NativeScheduledSearch> search;
+    std::int64_t originals_ms{},fixed_ms{},search_ms{};
+    [[nodiscard]] constexpr bool authorizes_apply()const noexcept{return false;}
+};
+[[nodiscard]] inline QtDiagnosticResult run_qt_canonical_diagnostic(
+    const NativeQtSearchCapture& captured,const NativeQtSearchPolicy& policy,
+    const ScheduledSearchPolicy& experiment,const SeedPermissions& permissions,
+    m09_frozen::NativeOwnerAllocations::AllocateUuid allocate,std::span<const core::Uuid> protected_ids,
+    const std::atomic<bool>* cancellation=nullptr) {
+    QtDiagnosticResult out;
+    const auto cancelled=[&](){return cancellation&&cancellation->load(std::memory_order_acquire);};
+    if(cancelled()){out.phase=QtDiagnosticPhase::cancelled;return out;}
+    if(!captured.execution_registry||!captured.current.job.fixed_only()||
+       !m10_frozen::valid_native_definition_policy(policy.definitions)||
+       policy.exact_generation.empty()||policy.generation_and_policy.empty()||policy.accepted_dependencies.empty()||
+       !policy.exact_current_endpoint_safety_attested||!policy.file_based_lra_policy_attested||
+       !valid_search_budget(experiment.budget))return out;
+    const auto owners=captured.native_worker_scope();
+    const auto baseline=capture(owners.frozen_registry,owners.frozen_manual,owners.frozen_manual_bindings);
+    if(!baseline)return out;
+    const auto pair_start=std::chrono::steady_clock::now();
+    const auto pair=measure_product_qt_original_pair_native_worker(captured.current,
+        captured.common_spec.prepared,captured.common_spec.reference,captured.common_spec.common,
+        policy.definitions.exact_density_floor,policy.file_based_lra_policy_attested,
+        policy.file_based_lra_policy_attested,cancellation);
+    out.originals_ms=native_elapsed_ms(pair_start);
+    if(cancelled()){out.phase=QtDiagnosticPhase::cancelled;return out;}
+    if(!pair){out.phase=QtDiagnosticPhase::originals_unavailable;return out;}
+    auto spec=captured.common_spec.prepared;
+    const auto rate=owners.current_prepared->view().format().sample_rate().value();
+    if(rate<=0||!bind_product_native_fft_metadata(spec,static_cast<std::uint32_t>(rate))||
+       !bind_original_pair_profile_common(spec,*pair.value())){
+        out.phase=QtDiagnosticPhase::fixed_unavailable;return out;
+    }
+    const auto fixed_start=std::chrono::steady_clock::now();
+    const auto ticket=captured.current.job.ticket_identity();
+    const auto fixed=m10_frozen::measure_current_product_fixed(owners,*pair.value(),spec,
+        policy.exact_generation,ticket,captured.linked_revision,policy.exact_current_endpoint_safety_attested,
+        policy.file_based_lra_policy_attested,[&](const M10P2FullNativeEvidence& measured){
+            return m10_frozen::build_current_native_definitions(policy.definitions,*pair.value(),measured,
+                owners.current_owner,ticket,spec);
+        },cancellation);
+    out.fixed_ms=native_elapsed_ms(fixed_start);
+    if(cancelled()){out.phase=QtDiagnosticPhase::cancelled;return out;}
+    if(!fixed){out.phase=QtDiagnosticPhase::fixed_unavailable;return out;}
+    const auto gate=m11_frozen::assess_native_fixed_targets(*fixed,policy.amount,policy.requested);
+    if(!gate.valid_current){out.phase=QtDiagnosticPhase::fixed_unavailable;return out;}
+    out.fixed_target=m10_frozen::diagnostic_native_target_loss(*fixed,fixed->measured_fixed,policy.amount,gate.corrective);
+    out.fixed_proximity=m08_frozen::measure_native_gold_proximity(fixed->measured_fixed,policy.requested,true);
+    if(gate.all_requested_targets_met){out.phase=QtDiagnosticPhase::completed;return out;}
+    const auto start=std::chrono::steady_clock::now();
+    out.search=run_scheduled_native_search(*baseline,owners,*pair.value(),*fixed,spec,policy.exact_generation,
+        policy.amount,policy.requested,policy.independent_ceiling_db_tp,policy.file_based_lra_policy_attested,
+        experiment,permissions,std::move(allocate),protected_ids,cancellation);
+    out.search_ms=native_elapsed_ms(start);
+    if(cancelled()){out.search.reset();out.phase=QtDiagnosticPhase::cancelled;return out;}
+    out.phase=out.search?QtDiagnosticPhase::completed:QtDiagnosticPhase::search_unavailable;
+    return out;
+}
+} // namespace rgsml::app::l3_automatch::canonical
