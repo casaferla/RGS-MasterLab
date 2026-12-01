@@ -29,6 +29,7 @@
 #include "internal/l3_canonical_idir_native_comparison.hpp"
 #include "internal/l3_canonical_apply_preview.hpp"
 #include "internal/l3_canonical_typed_rollback.hpp"
+#include "internal/l3_canonical_project_transition_carriers.hpp"
 #include "internal/l3_canonical_diagnostic_total.hpp"
 #include "internal/l3_native_component_frequency.hpp"
 #include "internal/l3_canonical_native_seed_screen.hpp"
@@ -996,6 +997,36 @@ private slots:
         QVERIFY(stagedState.chain_id()==typed->chain_id());
         QVERIFY(stagedState.execution_bindings()==refined->incumbent.bindings);
         QVERIFY(typed->execution_bindings()==base->bindings);
+        // Project carrier identity and schema are verified using the
+        // actual DSP codec, including optional bypassed P2 when present.
+        const auto linkedId=uuid("be000000-0000-4000-8000-000000000708");
+        const auto carriers=canonical::encode_transition_carriers(*typedStage,linkedId);
+        QVERIFY(carriers&&!carriers->authorizes_project_commit());
+        QVERIFY(!canonical::encode_transition_carriers(*typedStage,typed->chain_id()));
+        QVERIFY(carriers->ordinary_before.modules.size()==base->bindings.size());
+        QVERIFY(carriers->linked_before.modules.size()==1U&&carriers->linked_after.modules.empty());
+        QVERIFY(carriers->before_matches(carriers->ordinary_before,carriers->linked_before));
+        QVERIFY(!carriers->after_matches(carriers->ordinary_after,carriers->linked_before));
+        QVERIFY(carriers->after_matches(carriers->ordinary_after,carriers->linked_after));
+        for(std::size_t i=0;i<base->bindings.size();++i) {
+            const auto& module=carriers->ordinary_after.modules[i];
+            QVERIFY(module.instanceId==base->bindings[i].instance_id.uuid());
+            QVERIFY(module.owner=="USER"&&module.provenance=="MANUAL"&&module.linkState=="UNLINKED");
+            QVERIFY(!module.semanticNodeId);
+            const auto decoded=dsp::decode_module_parameters_json(*module.parameterSchemaId,module.parameters.canonical_utf8());
+            QVERIFY(decoded&&*decoded.value()==refined->incumbent.bindings[i].parameters);
+        }
+        auto corruptCarrier=carriers->ordinary_after;
+        corruptCarrier.modules[0].userBypass=!corruptCarrier.modules[0].userBypass;
+        QVERIFY(!carriers->after_matches(corruptCarrier,carriers->linked_after));
+        corruptCarrier=carriers->ordinary_after;
+        ++corruptCarrier.revision;
+        QVERIFY(!carriers->after_matches(corruptCarrier,carriers->linked_after));
+        if(includeP2) {
+            const auto& p2=carriers->ordinary_after.modules.back();
+            QVERIFY(p2.userBypass&&p2.typeId=="rgsml.dsp.streaming-true-peak-limiter");
+            QVERIFY(p2.parameters==carriers->ordinary_before.modules.back().parameters);
+        }
         // Undo is prepared only against the exact evaluated after-state.
         const auto undo=canonical::prepare_typed_rollback(*typedStage,stagedState,
             legacyStaged->legacy().proposed,{});
