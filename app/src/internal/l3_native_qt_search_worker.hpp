@@ -21,6 +21,7 @@ struct NativeQtSearchPolicy final {
     bool qualify_independent_analyzers{}; // explicit test-only opt-in, default off
     std::shared_ptr<const offline::PlaybackAdmission> playback_admission;
     bool qualify_independent_candidate_pairs{}; // replay-only
+    bool allow_mixed_direction_proposal{}; // candidate only; full M11/M16 unchanged
 };
 struct NativeQtSearchWorkerResult final {
     std::shared_ptr<const OriginalPreparedReferenceNativeFacts> originals;
@@ -71,7 +72,7 @@ struct NativeQtSearchWorkerResult final {
         captured.linked_revision,policy.amount,policy.requested,policy.independent_ceiling_db_tp,
         policy.exact_current_endpoint_safety_attested,policy.file_based_lra_policy_attested,
         policy.exact_event_context,exact_fixed_stereo_insertion,{},policy.constraints,policy.owned_p2,pair_start,true,
-        policy.qualify_independent_analyzers,policy.qualify_independent_candidate_pairs};
+        policy.qualify_independent_analyzers,policy.qualify_independent_candidate_pairs,policy.allow_mixed_direction_proposal};
     input.native_spec.playback_admission=policy.playback_admission;
     out.result=run_native_automatch_with_owner_allocations(std::move(input),policy.definitions,
         std::move(allocate_uuid),protected_ids,policy.accepted_dependencies,cancellation,
