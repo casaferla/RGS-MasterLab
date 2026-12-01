@@ -293,6 +293,41 @@ private slots:
         QVERIFY(!canonical::schedule_domain_requests(requests,{0U,1U,2U,4U}));
         QVERIFY(!canonical::schedule_domain_requests(canonical::DomainSeedRequests{}));
     }
+    void canonicalJointRequestsRetainOnlyAvailablePermittedDomains() {
+        namespace m09=a::m09_frozen;
+        const auto base=canonical_fixture(false);QVERIFY(base);
+        const auto eqBand=dsp::EqBandParameters::create(uuid("be000000-0000-4000-8000-000000000726"),
+            true,dsp::EqFilterType::BELL,dsp::EqRouting::STEREO,dsp::BellPayload{1200.0,1.0,0.707});
+        QVERIFY(eqBand);
+        const auto eq=dsp::ParametricEqParameters::create({*eqBand.value()});
+        const auto gain=dsp::GainParameters::create(1.0);
+        const auto transient=dsp::TransientShaperParameters::create(-1.0,0.0);
+        QVERIFY(eq&&gain&&transient);
+        m09::NativeFamilySeedBank bank;
+        bank.tonal.push_back({*eq.value(),{},{},{}});
+        bank.gain=m09::NativeLoudnessGainSeed{*gain.value(),1.0,-3.0,false,false};
+        bank.micro[0]=*transient.value();
+        const auto requests=canonical::domain_seed_requests(*base,bank,{true,true,true,true});
+        QVERIFY(requests&&(*requests)[0].size()==1U&&(*requests)[1].size()==1U&&
+            (*requests)[2].empty()&&(*requests)[3].size()==1U);
+        canonical::SeedPermissions allow;allow.allow_payload_change.fill(true);allow.allow_activation.fill(true);
+        const auto schedule=canonical::joint_seed_schedule(*base,bank,*requests,allow);
+        QVERIFY(schedule&&schedule->size()==4U);
+        const auto& joint=schedule->back();
+        QVERIFY(joint.family.tonal_eq_prefix==1U&&joint.family.micro==m09::MicroMode::attack&&
+            joint.family.loudness==m09::LoudnessMode::gain);
+        const auto stream=canonical::canonical_seed_stream(*base,bank,*schedule,allow,4U);
+        QVERIFY(stream&&stream->back().candidate&&stream->back().candidate->chain.instances()[1].active()&&
+            stream->back().candidate->chain.instances()[3].active());
+        allow.allow_activation[3]=false;
+        const auto reduced=canonical::first_joint_domain_request(*base,bank,*requests,allow);
+        QVERIFY(reduced&&reduced->family.micro==m09::MicroMode::none);
+        allow.allow_activation[1]=false;
+        QVERIFY(!canonical::first_joint_domain_request(*base,bank,*requests,allow));
+        const auto onlyLoudness=canonical::domain_seed_requests(*base,bank,{false,false,false,true});
+        QVERIFY(onlyLoudness&&(*onlyLoudness)[0].empty()&&(*onlyLoudness)[1].empty()&&
+            (*onlyLoudness)[2].empty()&&(*onlyLoudness)[3].size()==1U);
+    }
     void canonicalUnifiedSearchBudgetReservesFreshReplay() {
         canonical::SearchBudget budget;
         QVERIFY(canonical::valid_search_budget(budget));
