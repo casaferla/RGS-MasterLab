@@ -12,6 +12,7 @@ PROFILES = {
     "canonical-recovery": (True, False, False, False),
     "canonical-coverage": (True, False, False, False),
     "canonical-complement": (True, False, False, False),
+    "canonical-headroom": (True, False, False, False),
     "canonical-idir": (True, False, False, False),
     "canonical-quality-suite": (True, False, False, False),
 }
@@ -46,6 +47,7 @@ def outputs(profile):
         "canonical_recovery": str(profile in ("canonical-recovery", "canonical-quality-suite")).lower(),
         "canonical_coverage": str(profile in ("canonical-coverage", "canonical-quality-suite")).lower(),
         "canonical_complement": str(profile in ("canonical-complement", "canonical-quality-suite")).lower(),
+        "canonical_headroom": str(profile == "canonical-headroom").lower(),
         "canonical_idir": str(profile in ("canonical-idir", "canonical-quality-suite")).lower(),
         "canonical_suite": str(profile == "canonical-quality-suite").lower(),
         "legacy_serial": str(serial).lower(),

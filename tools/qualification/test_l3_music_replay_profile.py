@@ -75,6 +75,15 @@ class ProfileTests(unittest.TestCase):
             self.assertEqual(suite[key], "false")
             self.assertEqual(idir[key], "false")
 
+    def test_headroom_is_an_explicit_isolated_arm(self):
+        value = outputs(resolve("push", head_message="research [music=canonical-headroom]"))
+        self.assertEqual(value["quality"], "true")
+        self.assertEqual(value["canonical_headroom"], "true")
+        for key in ("canonical_recovery", "canonical_coverage", "canonical_complement",
+                    "canonical_idir", "canonical_suite", "canonical_parallel", "legacy_serial", "legacy_parallel"):
+            self.assertEqual(value[key], "false")
+        self.assertEqual(outputs("canonical-quality-suite")["canonical_headroom"], "false")
+
     def test_commit_body_does_not_opt_in(self):
         self.assertEqual(resolve("push", head_message="Docs\n[music=transition]"), "quality")
 
