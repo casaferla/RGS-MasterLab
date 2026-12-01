@@ -207,6 +207,8 @@ public:
     // production AutoMatch dispatch calls this provisional publisher.
     [[nodiscard]] core::Status apply_private_canonical_clean_for_qualification(
         const l3_automatch::canonical::CleanApplyRequest& request);
+    [[nodiscard]] core::Status change_private_canonical_history_for_qualification(
+        bool redo,std::uint64_t physicalEpoch);
 
     // M12 PRIVATE Qt-Product transaction, never directly Q_INVOKABLE.
     // Requires the existing real exclusive M18 Project mutation batch,
@@ -380,6 +382,7 @@ private:
     std::uint64_t m12ProductOwnershipEpoch_{1U};
     std::shared_ptr<const l3_automatch::canonical::CleanHistoryCursor> canonicalHistory_;
     std::uint64_t canonicalHistoryEpoch_{};
+    std::shared_ptr<const render::RenderResult> canonicalHistoryPrepared_;
     [[nodiscard]] bool private_manual_match_transfer_history_current(bool applied) const;
     [[nodiscard]] core::Status change_private_manual_match_transfer_history(bool apply);
     std::shared_ptr<const l3_automatch::ManualMatchTransferHistory> manualTransferHistory_;
