@@ -1084,6 +1084,23 @@ private slots:
         QVERIFY(cleanDraft->proposed().optional_entries().size()==1U);
         QVERIFY(cleanDraft->proposed().optional_entries()[0].bytes==extras[0].bytes);
         QVERIFY(cleanDraft->proposed().document().referenceMatch==cleanDoc.referenceMatch);
+        // Whole project readback detects unrelated modifications, not
+        // just the ordinary DSP revision or matching parameter values.
+        auto altered=cleanDraft->proposed().document();
+        altered.displayName="Unrelated edit";
+        const auto changed=project::ProjectSnapshot::create(altered,extras);
+        QVERIFY(changed&&!cleanDraft->after_matches(*changed.value()));
+        auto stale=cleanDoc;
+        ++stale.chains.front().revision;
+        const auto staleProject=project::ProjectSnapshot::create(stale,extras);
+        QVERIFY(staleProject&&!canonical::CleanProjectDraft::prepare(*staleProject.value(),*emptyTyped,linkedId));
+        auto occupied=cleanDoc;
+        const auto historical=project::OpaqueJsonValue::parse(R"({"materialization":{"old":true}})");
+        QVERIFY(historical);
+        occupied.referenceMatch=*historical.value();
+        const auto occupiedProject=project::ProjectSnapshot::create(occupied,extras);
+        QVERIFY(occupiedProject&&!canonical::CleanProjectDraft::prepare(*occupiedProject.value(),*emptyTyped,linkedId));
+        QVERIFY(!canonical::CleanProjectDraft::prepare(*cleanBefore.value(),*typedStage,linkedId));
         const auto emptyUndo=canonical::prepare_typed_rollback(*emptyTyped,emptyTyped->staged_ordinary(),
             staged->legacy().proposed,{});
         QVERIFY(emptyUndo);
