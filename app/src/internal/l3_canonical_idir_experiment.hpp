@@ -89,6 +89,7 @@ template<class Evaluate>
                 if(cancelled()){out.ledger.stop=IDIRStop::cancelled;return out;}
                 if(!observation||observation->candidate_identity!=trial.candidate_identity)continue;
                 event.measured=observation->target.valid_measured();
+                event.observation=summarize_attempt(*observation);
                 const auto trial_inventory=idir_rebind_inventory(baseline,trial,original);
                 if(!trial_inventory)continue;
                 const auto score=idir_diagnostic_score(trial,*observation,fixed,original,*trial_inventory);
