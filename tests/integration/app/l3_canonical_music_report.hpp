@@ -74,6 +74,26 @@ inline void scheduled(const NativeScheduledSearch& result) {
             trial.balanced_target.value_or(std::numeric_limits<double>::quiet_NaN()),static_cast<long long>(trial.elapsed_us));
         if(trial.observation)observation("seed",trial.stream_index,*trial.observation);
     }
+    if(run.search.complements) {
+        const auto& round=*run.search.complements;
+        for(std::size_t i=0;i<round.attempts.size();++i) {
+            const auto& item=round.attempts[i];const auto& trial=item.trial;
+            qInfo("Canonical music complement trial index=%zu parent=%zu donor=%zu advantage_pp=%.12g measured=%d admissible=%d balanced=%.12g chosen=%d elapsed_us=%lld",
+                i,item.proposal.parent_index,item.proposal.complement_index,100.0*item.proposal.best_domain_advantage,
+                trial.measured?1:0,trial.admissible?1:0,
+                trial.balanced_target.value_or(std::numeric_limits<double>::quiet_NaN()),
+                round.winner&&*round.winner==i?1:0,static_cast<long long>(trial.elapsed_us));
+            qInfo("Canonical music complement graph index=%zu sha256=%s",i,
+                graph_digest(item.proposal.draft.candidate_identity).c_str());
+            if(trial.observation)observation("complement",i,*trial.observation);
+        }
+    }
+    if(run.search.refinement_evidence) {
+        qInfo("Canonical music winner graph role=complement sha256=%s",
+            graph_digest(run.search.refinement_evidence->candidate_identity).c_str());
+        target("complement",run.search.refinement_evidence->target);
+        proximity("complement",run.search.refinement_evidence->proximity);
+    }
     if(run.search.refinement) {
         const auto& ledger=run.search.refinement->ledger;
         for(std::size_t i=0;i<ledger.attempts.size();++i) {
@@ -126,8 +146,9 @@ inline void scheduled(const NativeScheduledSearch& result) {
     qInfo("Canonical music performance first_seed_admissible_us=%lld fresh_us=%lld",
         static_cast<long long>(run.search.screen.first_admissible_us.value_or(-1)),
         static_cast<long long>(run.fresh_elapsed_us));
-    qInfo("Canonical music result ready=%d seed_trials=%zu idir_trials=%zu qualification_attempts=%zu fresh_attempts=%zu total_attempts=%zu no_improvement=%d refinement_unavailable=%d cancelled=%d",
+    qInfo("Canonical music result ready=%d seed_trials=%zu complement_trials=%zu idir_trials=%zu qualification_attempts=%zu fresh_attempts=%zu total_attempts=%zu no_improvement=%d refinement_unavailable=%d cancelled=%d",
         run.diagnostic_candidate_ready()?1:0,run.search.screen.trials.size(),
+        run.search.complements?run.search.complements->attempts.size():std::size_t{0},
         run.search.refinement?run.search.refinement->ledger.attempts.size():std::size_t{0},
         run.search.qualification_attempts,run.fresh_attempts,run.total_attempts(),
         run.search.no_improvement?1:0,run.search.refinement_unavailable?1:0,run.search.cancelled?1:0);

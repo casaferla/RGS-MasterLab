@@ -92,7 +92,7 @@ def target(report, role):
 
 def trial_accounting(report, attempts):
     result = {}
-    for kind, phase, key in (("seed trial", "seed", "seed_trials"), ("IDIR trial", "idir", "idir_trials")):
+    for kind, phase, key in (("seed trial", "seed", "seed_trials"), ("complement trial", "complement", "complement_trials"), ("IDIR trial", "idir", "idir_trials")):
         rows = entries(report, kind)
         if len(rows) != attempts[key]:
             raise ValueError(f"{phase}: trial count does not reconcile")
@@ -108,7 +108,7 @@ def trial_accounting(report, attempts):
                 raise ValueError(f"{phase}: duplicate trial")
             seen.add(index)
             measured, admissible = flag(row, "measured"), flag(row, "admissible")
-            accepted = flag(row, "accepted") if phase == "idir" else False
+            accepted = flag(row, "accepted") if phase == "idir" else (flag(row, "chosen") if phase == "complement" else False)
             if (admissible and not measured) or (accepted and not admissible):
                 raise ValueError(f"{phase}: impossible admission state")
             totals["elapsed_us"] += count(row, "elapsed_us")
@@ -135,7 +135,7 @@ def trial_accounting(report, attempts):
 
 def trial_domain_evidence(report):
     """Preserve measured per-trial domain outcomes without imputing zeros."""
-    phases = ("seed", "idir", "selected", "fresh")
+    phases = ("seed", "complement", "idir", "selected", "fresh")
     observations = {}
     for row in entries(report, "observation"):
         key = (row["phase"], count(row, "index"))
@@ -377,10 +377,13 @@ def summary(report):
     row = one(results, "result")
     attempts = {k: count(row, k) for k in (
         "seed_trials", "idir_trials", "qualification_attempts", "fresh_attempts", "total_attempts")}
+    attempts["complement_trials"] = count(row, "complement_trials") if "complement_trials" in row else 0
     caps = {k: count(begin, k) for k in ("seed_cap", "refinement_cap", "fresh_cap", "total_cap")}
+    caps["complement_cap"] = count(begin, "complement_cap") if "complement_cap" in begin else 0
     if not (attempts["seed_trials"] <= caps["seed_cap"] and attempts["idir_trials"] <= caps["refinement_cap"]
             and attempts["fresh_attempts"] <= caps["fresh_cap"] == 1
-            and attempts["qualification_attempts"] == attempts["seed_trials"] + attempts["idir_trials"]
+            and attempts["complement_trials"] <= caps["complement_cap"] <= 2
+            and attempts["qualification_attempts"] == attempts["seed_trials"] + attempts["complement_trials"] + attempts["idir_trials"]
             and attempts["total_attempts"] == attempts["qualification_attempts"] + attempts["fresh_attempts"] <= caps["total_cap"]):
         raise ValueError("inconsistent attempt budget")
     if flag(row, "cancelled"):
@@ -403,6 +406,7 @@ def summary(report):
     out["timing_ms"]["first_seed_admissible"] = first / 1000 if first >= 0 else None
     out["timing_ms"]["fresh_replay"] = fresh_us / 1000
     out["timing_ms"]["seed_qualifications"] = out["trials"]["seed"]["elapsed_us"] / 1000
+    out["timing_ms"]["complement_qualifications"] = out["trials"]["complement"]["elapsed_us"] / 1000
     out["timing_ms"]["idir_qualifications"] = out["trials"]["idir"]["elapsed_us"] / 1000
     ready = flag(row, "ready")
     no_improvement = flag(row, "no_improvement")
