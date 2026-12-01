@@ -89,6 +89,48 @@ def target(report, role):
     return dict(measured=measured, raw=raw, domains=by_domain)
 
 
+def trial_accounting(report, attempts):
+    result = {}
+    for kind, phase, key in (("seed trial", "seed", "seed_trials"), ("IDIR trial", "idir", "idir_trials")):
+        rows = entries(report, kind)
+        if len(rows) != attempts[key]:
+            raise ValueError(f"{phase}: trial count does not reconcile")
+        observed = {count(row, "index"): row for row in entries(report, "observation") if row["phase"] == phase}
+        if len(observed) != len([r for r in entries(report, "observation") if r["phase"] == phase]):
+            raise ValueError(f"{phase}: duplicate observation")
+        seen = set()
+        totals = dict(attempted=len(rows), measured=0, admissible=0, accepted=0,
+                      unavailable=0, peak_fail=0, protected_fail=0, stereo_fail=0)
+        for row in rows:
+            index = count(row, "index")
+            if index in seen:
+                raise ValueError(f"{phase}: duplicate trial")
+            seen.add(index)
+            measured, admissible = flag(row, "measured"), flag(row, "admissible")
+            accepted = flag(row, "accepted") if phase == "idir" else False
+            if (admissible and not measured) or (accepted and not admissible):
+                raise ValueError(f"{phase}: impossible admission state")
+            totals["measured"] += measured
+            totals["admissible"] += admissible
+            totals["accepted"] += accepted
+            if index not in observed:
+                if measured:
+                    raise ValueError(f"{phase}: measured trial missing observation")
+                totals["unavailable"] += 1
+                continue
+            obs = observed[index]
+            peak, protected, stereo = (flag(obs, k) for k in ("peak_pass", "protected_pass", "stereo_pass"))
+            if admissible and not (peak and protected and stereo):
+                raise ValueError(f"{phase}: unsafe trial admitted")
+            totals["peak_fail"] += not peak
+            totals["protected_fail"] += not protected
+            totals["stereo_fail"] += not stereo
+        if not set(observed).issubset(seen):
+            raise ValueError(f"{phase}: orphan observation")
+        result[phase] = totals
+    return result
+
+
 def summary(report):
     if report.count(PREFIX + "completed: diagnostic only, live project unchanged") != 1:
         raise ValueError("missing or repeated no-publication completion marker")
@@ -132,6 +174,7 @@ def summary(report):
         raise ValueError("completed report contains cancelled search")
     out["attempts"] = attempts
     out["caps"] = caps
+    out["trials"] = trial_accounting(report, attempts)
     ready = flag(row, "ready")
     no_improvement = flag(row, "no_improvement")
     unavailable = flag(row, "refinement_unavailable")
