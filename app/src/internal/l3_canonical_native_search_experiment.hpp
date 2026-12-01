@@ -53,18 +53,17 @@ template<class Coordinates>
     if(!search)return {};
     NativeSearchExperiment out{std::move(*search),{},{},0U};
     if(out.search.cancelled||!out.search.refinement)return out;
-    if(stopped()){out.search.cancelled=true;out.search.refinement.reset();return out;}
+    if(stopped()){out.search.cancelled=true;out.search.refinement.reset();out.search.original_anchor.reset();return out;}
     const auto& seed=*stream[*out.search.screen.winner].candidate;
-    const auto anchor=std::invoke(coordinates,seed);
-    if(!anchor)return {};
+    if(!out.search.original_anchor)return {};
     const auto& result=*out.search.refinement;
-    out.total=canonical_diagnostic_total(baseline,seed,result.incumbent,result.evidence,fixed,*anchor);
+    out.total=canonical_diagnostic_total(baseline,seed,result.incumbent,result.evidence,fixed,*out.search.original_anchor);
     if(!out.total)return out;
     if(out.total_attempts()>=budget.total_attempts)return {};
     ++out.fresh_attempts;
     out.fresh=FreshNativeReplay::execute(baseline,result.incumbent,result.evidence,owners,originals,
         fixed,spec,generation,amount,requested,independent_ceiling,file_based_lra_policy_attested,cancellation);
-    if(stopped()){out.search.cancelled=true;out.search.refinement.reset();out.total.reset();out.fresh.reset();}
+    if(stopped()){out.search.cancelled=true;out.search.refinement.reset();out.search.original_anchor.reset();out.total.reset();out.fresh.reset();}
     return out;
 }
 } // namespace rgsml::app::l3_automatch::canonical
