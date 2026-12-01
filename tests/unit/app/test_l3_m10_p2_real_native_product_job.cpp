@@ -1,6 +1,6 @@
 #include "internal/l3_canonical_gain_hypotheses.hpp"
 #include "internal/l3_canonical_headroom_gain.hpp"
-#include "internal/l3_canonical_peak_repair.hpp"
+#include "internal/l3_canonical_peak_repair_round.hpp"
 #include "internal/l3_canonical_gain_coupled_proposals.hpp"
 #include "internal/l3_canonical_disjoint_seed_merge.hpp"
 #include "internal/l3_canonical_complement_plan.hpp"
@@ -1796,6 +1796,37 @@ private slots:
         QVERIFY(!canonical::propose_peak_repair(*base,*parent,trial,allow,-3.0,true));
         allow.allow_payload_change[0]=false;
         QVERIFY(!canonical::propose_peak_repair(*base,*parent,trial,allow,0.0,true));
+    }
+    void canonicalPeakRepairRoundUsesFreshIndependentAdmission() {
+        const auto base=canonical_fixture(false);QVERIFY(base);
+        const auto parent=canonical_gain_fixture_draft(*base,5.0);QVERIFY(parent);
+        const std::vector<canonical::SeedStreamEntry> stream{{{},canonical::SeedDisposition::ready,*parent}};
+        const auto fixed=canonical_loudness_cost(9.0);
+        const auto rejected=[&](const canonical::CandidateDraft& d){
+            auto e=canonical_scheduler_fixture_evidence(d,1.0);
+            e.safety.peak.reason=a::m10_frozen::P2ActualM16SafetyReason::exceeded;
+            e.full_m16_peak=std::pow(10.0,3.0/20.0);e.independent_ceiling=0.0;
+            return std::optional{e};
+        };
+        const auto screen=canonical::screen_canonical_seeds(stream,fixed,1U,rejected);
+        QVERIFY(screen&&!screen->winner&&!screen->evidence);
+        canonical::SeedPermissions allow;allow.allow_payload_change.fill(true);allow.allow_activation.fill(true);
+        const auto unsafe=canonical::evaluate_peak_repairs(*base,stream,*screen,fixed,allow,0.0,true,2U,rejected);
+        QVERIFY(unsafe&&unsafe->attempts.size()==1U&&!unsafe->winner&&!unsafe->evidence);
+        std::size_t calls=0;
+        const auto safe=[&](const canonical::CandidateDraft& d){
+            ++calls;
+            return std::optional{canonical_scheduler_fixture_evidence(d,2.0)};
+        };
+        const auto rescued=canonical::evaluate_peak_repairs(*base,stream,*screen,fixed,allow,0.0,true,2U,safe);
+        QVERIFY(rescued&&rescued->winner&&rescued->evidence&&rescued->attempts.size()==1U);
+        QCOMPARE(calls,std::size_t{1});
+        QVERIFY(rescued->evidence->candidate_identity==rescued->attempts[0].proposal.draft.candidate_identity);
+        QVERIFY(rescued->evidence->candidate_identity!=parent->candidate_identity);
+        std::atomic<bool> cancel{false};
+        const auto cancelled=canonical::evaluate_peak_repairs(*base,stream,*screen,fixed,allow,0.0,true,2U,
+            [&](const canonical::CandidateDraft& d){cancel.store(true);return safe(d);},&cancel);
+        QVERIFY(cancelled&&cancelled->cancelled&&!cancelled->winner&&!cancelled->evidence);
     }
     void canonicalPeakRepairPlanDeduplicatesAndNeverReusesRejectedParent() {
         const auto base=canonical_fixture(false);QVERIFY(base);
