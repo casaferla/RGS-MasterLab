@@ -33,7 +33,7 @@ struct ManualMatchTransferHistory;
 struct TransferredManualEditHistory;
 }
 namespace l3_automatch::m10_frozen { struct P2NativeProductWorkerScope; }
-namespace l3_automatch::canonical { class CleanApplyTransaction; class CleanSessionCheckpoint; }
+namespace l3_automatch::canonical { class CleanApplyTransaction; class CleanSessionCheckpoint; struct CleanApplyRequest; class CleanHistoryCursor; }
 namespace l3_automatch::m12_frozen {
 struct AcceptedPlanAndOwner;
 struct M12ProjectTransactionExpected;
@@ -202,6 +202,11 @@ public:
     capture_private_canonical_clean_checkpoint(
         const l3_automatch::canonical::CleanApplyTransaction& transaction,
         const l3_automatch::m10_frozen::P2NativeProductWorkerScope& owners);
+
+    // Isolated Qt integration qualification only. No QML action or
+    // production AutoMatch dispatch calls this provisional publisher.
+    [[nodiscard]] core::Status apply_private_canonical_clean_for_qualification(
+        const l3_automatch::canonical::CleanApplyRequest& request);
 
     // M12 PRIVATE Qt-Product transaction, never directly Q_INVOKABLE.
     // Requires the existing real exclusive M18 Project mutation batch,
@@ -373,6 +378,8 @@ private:
     // revision or a DSP parameter counter. Invalidates M13 worker
     // results across Undo/Redo and identical-source Project reopen.
     std::uint64_t m12ProductOwnershipEpoch_{1U};
+    std::shared_ptr<const l3_automatch::canonical::CleanHistoryCursor> canonicalHistory_;
+    std::uint64_t canonicalHistoryEpoch_{};
     [[nodiscard]] bool private_manual_match_transfer_history_current(bool applied) const;
     [[nodiscard]] core::Status change_private_manual_match_transfer_history(bool apply);
     std::shared_ptr<const l3_automatch::ManualMatchTransferHistory> manualTransferHistory_;
