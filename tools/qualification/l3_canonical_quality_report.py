@@ -107,9 +107,49 @@ def summary(report):
         "fixed_target": target(report, "fixed"),
         "fixed_proximity": proximity(report, "fixed"),
     }
-    if flag(inline_record(report, "fixed already satisfies"), "fixed already satisfies"):
-        # The key has spaces: parsed separately below by exact marker.
-        raise AssertionError("unreachable")
+    matched = re.findall(r"Canonical music fixed already satisfies=([01])(?=\s|$)", report)
+    if len(matched) != 1:
+        raise ValueError("missing or repeated Fixed-satisfied marker")
+    results = entries(report, "result")
+    if matched[0] == "1":
+        if results:
+            raise ValueError("already-matched Fixed cannot also have search result")
+        out["status"] = "fixed-already-satisfies"
+        out["attempts"] = dict(seed=0, idir=0, fresh=0, total=0)
+        return out
+    if not out["fixed_target"]["measured"]:
+        raise ValueError("unmeasured Fixed for corrective search")
+    row = one(results, "result")
+    attempts = {k: count(row, k) for k in (
+        "seed_trials", "idir_trials", "qualification_attempts", "fresh_attempts", "total_attempts")}
+    caps = {k: count(begin, k) for k in ("seed_cap", "refinement_cap", "fresh_cap", "total_cap")}
+    if not (attempts["seed_trials"] <= caps["seed_cap"] and attempts["idir_trials"] <= caps["refinement_cap"]
+            and attempts["fresh_attempts"] <= caps["fresh_cap"] == 1
+            and attempts["qualification_attempts"] == attempts["seed_trials"] + attempts["idir_trials"]
+            and attempts["total_attempts"] == attempts["qualification_attempts"] + attempts["fresh_attempts"] <= caps["total_cap"]):
+        raise ValueError("inconsistent attempt budget")
+    if flag(row, "cancelled"):
+        raise ValueError("completed report contains cancelled search")
+    out["attempts"] = attempts
+    out["caps"] = caps
+    ready = flag(row, "ready")
+    no_improvement = flag(row, "no_improvement")
+    unavailable = flag(row, "refinement_unavailable")
+    if ready:
+        if no_improvement or unavailable or attempts["fresh_attempts"] != 1:
+            raise ValueError("ready candidate has invalid replay state")
+        gate = one(entries(report, "fresh conformance"), "fresh conformance")
+        if not all(flag(gate, k) for k in ("context", "independent_ticket", "safety", "bindings", "proximity")):
+            raise ValueError("ready candidate lacks independent full conformance")
+        out["fresh_target"] = target(report, "fresh")
+        out["fresh_proximity"] = proximity(report, "fresh")
+        if not out["fresh_target"]["measured"]:
+            raise ValueError("ready candidate lacks measured target")
+        out["status"] = "diagnostic-ready"
+    else:
+        out["status"] = ("no-improvement" if no_improvement else
+                         "refinement-unavailable" if unavailable else
+                         "no-conforming-candidate")
     return out
 
 
