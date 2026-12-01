@@ -15,6 +15,7 @@ struct QtDiagnosticResult final {
     std::optional<m08_frozen::NativeProximityPopulationResult> fixed_proximity;
     std::optional<NativeScheduledSearch> search;
     std::int64_t originals_ms{},fixed_ms{},search_ms{};
+    bool fixed_already_satisfies{};
     [[nodiscard]] constexpr bool authorizes_apply()const noexcept{return false;}
 };
 [[nodiscard]] inline QtDiagnosticResult run_qt_canonical_diagnostic(
@@ -62,7 +63,10 @@ struct QtDiagnosticResult final {
     if(!gate.valid_current){out.phase=QtDiagnosticPhase::fixed_unavailable;return out;}
     out.fixed_target=m10_frozen::diagnostic_native_target_loss(*fixed,fixed->measured_fixed,policy.amount,gate.corrective);
     out.fixed_proximity=m08_frozen::measure_native_gold_proximity(fixed->measured_fixed,policy.requested,true);
-    if(gate.all_requested_targets_met){out.phase=QtDiagnosticPhase::completed;return out;}
+    if(gate.all_requested_targets_met){out.fixed_already_satisfies=true;out.phase=QtDiagnosticPhase::completed;return out;}
+    if(!out.fixed_target->valid_measured()||!out.fixed_proximity->canonical_population_current){
+        out.phase=QtDiagnosticPhase::fixed_unavailable;return out;
+    }
     const auto start=std::chrono::steady_clock::now();
     out.search=run_scheduled_native_search(*baseline,owners,*pair.value(),*fixed,spec,policy.exact_generation,
         policy.amount,policy.requested,policy.independent_ceiling_db_tp,policy.file_based_lra_policy_attested,
