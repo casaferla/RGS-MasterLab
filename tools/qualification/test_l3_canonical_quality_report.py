@@ -167,6 +167,9 @@ class QualityReportTests(unittest.TestCase):
         result = summary(text)
         self.assertEqual(result["trials"]["idir"]["gain_coupled_attempts"], 1)
         self.assertEqual(result["trials"]["idir"]["gain_coupled_accepted"], 1)
+        self.assertEqual(result["trials"]["idir"]["gain_coupled_measured"], 1)
+        self.assertEqual(result["trials"]["idir"]["gain_coupled_admissible"], 1)
+        self.assertEqual(result["trials"]["idir"]["gain_coupled_elapsed_us"], 200)
         with self.assertRaises(ValueError):
             summary(text.replace("slot=3 gain_coupled=1", "slot=0 gain_coupled=1"))
         with self.assertRaises(ValueError):

@@ -32,6 +32,15 @@ class IDIRTests(unittest.TestCase):
         self.assertEqual(compare(variant(), variant("coupled", True), MANIFEST, "coupled")["status"],
                          "measured-comparison")
 
+    def test_unmeasured_coupled_dispatch_is_inconclusive(self):
+        other = variant("coupled", True).replace(
+            "slot=3 gain_coupled=1 measured=1 admissible=1",
+            "slot=3 gain_coupled=1 measured=0 admissible=0")
+        other = "\n".join(line for line in other.splitlines()
+            if "observation phase=idir index=5 " not in line and "trial domain phase=idir index=5 " not in line)
+        self.assertEqual(compare(variant(), other, MANIFEST, "coupled")["status"],
+                         "inconclusive-no-coupled-trial")
+
     def test_unchanged_probes_not_evidence(self):
         self.assertEqual(compare(variant(), variant("fine"), MANIFEST, "fine")["status"],
                          "inconclusive-no-changed-probes")

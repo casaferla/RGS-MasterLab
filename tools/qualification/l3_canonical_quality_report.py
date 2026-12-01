@@ -132,6 +132,9 @@ def trial_accounting(report, attempts):
             if any(count(row, "slot") in (0, 6) for row in coupled):
                 raise ValueError("invalid gain-coupled IDIR slot")
             totals["gain_coupled_attempts"] = len(coupled)
+            totals["gain_coupled_measured"] = sum(flag(row, "measured") for row in coupled)
+            totals["gain_coupled_admissible"] = sum(flag(row, "admissible") for row in coupled)
+            totals["gain_coupled_elapsed_us"] = sum(count(row, "elapsed_us") for row in coupled)
             totals["gain_coupled_accepted"] = sum(flag(row, "accepted") for row in coupled)
         if not set(observed).issubset(seen):
             raise ValueError(f"{phase}: orphan observation")

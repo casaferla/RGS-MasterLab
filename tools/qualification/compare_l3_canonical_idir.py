@@ -35,7 +35,7 @@ def compare(baseline, experiment, provenance, mode):
             normalized_rows(baseline, "seed trial") != normalized_rows(experiment, "seed trial")):
         return dict(status="incomparable-seed-screen", authorizes_product_apply=False)
     measured = b["trials"]["idir"]["measured"]
-    joint = b["trials"]["idir"]["gain_coupled_attempts"]
+    joint = b["trials"]["idir"]["gain_coupled_measured"]
     changed = (graph_rows(baseline, "IDIR graph", ("center", "trial")) !=
                graph_rows(experiment, "IDIR graph", ("center", "trial")))
     status = ("inconclusive-no-measured-idir" if not measured else
