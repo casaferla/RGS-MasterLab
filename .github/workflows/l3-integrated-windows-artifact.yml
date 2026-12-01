@@ -314,6 +314,8 @@ jobs:
         shell: pwsh
         run: |
           & ./tools/qualification/test_l3_am_parallel_comparator.ps1
+          python ./tools/qualification/test_l3_canonical_music_comparator.py
+          if ($LASTEXITCODE -ne 0) { throw 'CANONICAL_MUSIC_COMPARATOR_TEST_FAILED' }
       - name: Run serial and parallel AutoMatch on the same runner
         shell: pwsh
         run: |
