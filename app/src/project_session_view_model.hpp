@@ -143,6 +143,12 @@ public:
         if(QThread::currentThread()!=thread()||m18ProjectOperationActive_)return;
         m18ProjectSaveBatchBegin_=std::move(begin);
     }
+    using M18CanonicalEpochProbe=std::function<bool(std::uint64_t)>;
+    void set_private_canonical_epoch_probe(M18CanonicalEpochProbe probe)
+    {
+        if(QThread::currentThread()!=thread()||m18ProjectOperationActive_)return;
+        m18CanonicalEpochProbe_=std::move(probe);
+    }
     [[nodiscard]] bool m18_open_batch_installed() const noexcept
     {return static_cast<bool>(m18ProjectOpenBatchBegin_);}
     [[nodiscard]] bool m18_save_batch_installed() const noexcept
@@ -190,8 +196,8 @@ public:
     [[nodiscard]] core::Result<project::ProjectSnapshot>
     capture_private_m12_search_baseline(bool require_owned_replacement=false);
 
-    // Canonical Apply preproduction: real owner-thread readback under
-    // the existing exclusive Project lease; never publishes or edits DSP.
+    // Canonical Apply preproduction: synchronous owner-thread readback
+    // with an unchanged physical epoch; never acquires a mutation lease.
     [[nodiscard]] core::Result<std::shared_ptr<const l3_automatch::canonical::CleanSessionCheckpoint>>
     capture_private_canonical_clean_checkpoint(
         const l3_automatch::canonical::CleanApplyTransaction& transaction,
@@ -356,6 +362,7 @@ private:
     M18ProjectOpenBatchBegin m18ProjectOpenBatchBegin_;
     M18ProjectSaveAdmission m18ProjectSaveAdmission_;
     M18ProjectSaveBatchBegin m18ProjectSaveBatchBegin_;
+    M18CanonicalEpochProbe m18CanonicalEpochProbe_;
     // Owner-thread only, scoped to one Open/Save command including
     // synchronous signals and filesystem readback. With any M18 policy
     // installed, nested Project operations fail before another admission.
