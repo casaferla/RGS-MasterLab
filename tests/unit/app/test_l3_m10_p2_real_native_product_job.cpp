@@ -36,6 +36,7 @@
 #include "internal/l3_canonical_diagnostic_total.hpp"
 #include "internal/l3_canonical_native_search_experiment.hpp"
 #include "internal/l3_canonical_seed_coordinate_requests.hpp"
+#include "internal/l3_canonical_joint_requests.hpp"
 #include "internal/l3_native_component_frequency.hpp"
 #include "internal/l3_canonical_native_seed_screen.hpp"
 #include "internal/l3_canonical_gain_fold.hpp"
@@ -275,6 +276,22 @@ private slots:
         QVERIFY(canonical::choose_final_diagnostic(seed,refined)==canonical::SearchFinalChoice::seed);
         refined.total=std::numeric_limits<double>::quiet_NaN();
         QVERIFY(!canonical::choose_final_diagnostic(seed,refined));
+    }
+    void canonicalDomainScheduleRotatesAvailableDomains() {
+        canonical::DomainSeedRequests requests;
+        a::m09_frozen::AbstractFamilyChoice t1,t2,d,l;
+        t1.tonal_eq_prefix=1U;t2.tonal_eq_prefix=2U;
+        d.spectral_dynamic_eq_prefix=1U;l.loudness=a::m09_frozen::LoudnessMode::gain;
+        requests[0]={{t1},{t2}};requests[1]={{d}};requests[3]={{l}};
+        const auto order=canonical::schedule_domain_requests(requests,{1U,0U,3U,2U});
+        QVERIFY(order&&order->size()==4U);
+        QVERIFY((*order)[0].family.spectral_dynamic_eq_prefix==1U);
+        QVERIFY((*order)[1].family.tonal_eq_prefix==1U);
+        QVERIFY((*order)[2].family.loudness==a::m09_frozen::LoudnessMode::gain);
+        QVERIFY((*order)[3].family.tonal_eq_prefix==2U);
+        QVERIFY(!canonical::schedule_domain_requests(requests,{0U,0U,2U,3U}));
+        QVERIFY(!canonical::schedule_domain_requests(requests,{0U,1U,2U,4U}));
+        QVERIFY(!canonical::schedule_domain_requests(canonical::DomainSeedRequests{}));
     }
     void canonicalUnifiedSearchBudgetReservesFreshReplay() {
         canonical::SearchBudget budget;
