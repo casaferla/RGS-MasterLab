@@ -39,9 +39,9 @@ native_component_residuals(const m11_frozen::NativeFixedPopulation& fixed,
             out.push_back({i,j,candidate[i].configured[j].candidate_native.selector,delta,mass,loss});
             mass_sum+=mass;loss_sum+=loss;
         }
-        const auto near=[](double a,double b){
+        const auto within_reconciliation_tolerance=[](double a,double b){
             return std::isfinite(a)&&std::isfinite(b)&&std::abs(a-b)<=1e-9*std::max(1.0,std::abs(b));};
-        if(!near(mass_sum,expected[i].residual_mass)||!near(loss_sum,expected[i].weighted_loss))return {};
+        if(!within_reconciliation_tolerance(mass_sum,expected[i].residual_mass)||!within_reconciliation_tolerance(loss_sum,expected[i].weighted_loss))return {};
     }
     if(k!=guards->size())return {};
     for(std::size_t d=0;d<offsets.size();++d)if(offsets[d]!=pop.value->objective_input[d].configured.size())return {};
