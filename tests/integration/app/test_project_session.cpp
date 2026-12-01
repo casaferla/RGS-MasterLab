@@ -994,6 +994,38 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                 QVERIFY(expectedHistorySnapshot&&m12::m12_exact_project_snapshot_equal(
                     *expectedHistorySnapshot.value(),*afterHistory.value()));
                 qInfo("Canonical live-owner history: actual Undo Redo PCM bit-identical, stable ordinary IDs");
+                const auto canonicalPath=dir.filePath(QStringLiteral("canonical-live-applied.rgsml"));
+                QVERIFY(!QFileInfo::exists(canonicalPath));
+                session.project.saveProjectAs(QUrl::fromLocalFile(canonicalPath));
+                QVERIFY2(session.project.error_message().isEmpty(),qPrintable(session.project.error_message()));
+                QVERIFY(QFileInfo::exists(canonicalPath));
+                const auto archiveRef=platform::windows::WindowsResourceReader::make_read_reference(
+                    canonicalPath.toUtf8().toStdString(),"canonical-live-applied.rgsml");
+                QVERIFY(archiveRef);
+                auto archiveReader=platform::windows::WindowsResourceReader::open_read_only(*archiveRef.value());
+                QVERIFY(archiveReader);
+                const auto archive=project::ProjectRepository::open(std::move(*archiveReader.value()));
+                QVERIFY(archive&&m12::m12_exact_project_snapshot_equal(*archive.value(),*afterHistory.value()));
+                session.project.openProject(QUrl::fromLocalFile(canonicalPath));
+                QVERIFY2(session.project.error_message().isEmpty(),qPrintable(session.project.error_message()));
+                QVERIFY(!session.project.degraded());
+                QVERIFY(!session.previewController->has_private_m12_product_preview_ticket());
+                QVERIFY(session.masteringChainState->execution_bindings()==candidate.bindings);
+                QVERIFY(session.masteringChainState->chain().revision()==appliedRevision+2U);
+                const auto reopenedEpoch=fanout.current_owner_snapshot();
+                QVERIFY(reopenedEpoch);
+                QVERIFY(!session.project.change_private_canonical_history_for_qualification(false,reopenedEpoch->epoch));
+                QVERIFY(M18ProductCompleteBinding::reconcile_after_product_mutation(controllers,fanout));
+                session.previewController->request_preview();
+                QTRY_VERIFY_WITH_TIMEOUT(session.project.private_m12_audition_publication()==
+                    app::ProjectSessionViewModel::M12AuditionPublication::ready,180000);
+                const auto reopenedPcm=session.selector.processed_realization_snapshot();
+                QVERIFY(reopenedPcm);
+                const auto reopenedComparison=can::compare_pcm(predicted.value()->view(),reopenedPcm->view());
+                QVERIFY(reopenedComparison&&reopenedComparison->bit_identical());
+                const auto reopenedProject=session.project.capture_private_m12_search_baseline();
+                QVERIFY(reopenedProject&&m12::m12_exact_project_snapshot_equal(*archive.value(),*reopenedProject.value()));
+                qInfo("Canonical live-owner persistence: real .rgsml SaveAs and Open, PCM bit-identical, old history retired");
                 return;
             } else {
                 QVERIFY(!diagnostic.apply_fixed&&!diagnostic.apply_preview);
