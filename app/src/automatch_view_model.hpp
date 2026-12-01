@@ -12,6 +12,7 @@
 
 namespace rgsml::app {
 class PlaybackTransportViewModel;
+namespace l3_automatch::canonical { class CleanProductAction; }
 class AutoMatchViewModel final : public QObject {
     Q_OBJECT
     Q_PROPERTY(bool canStart READ can_start NOTIFY changed)
@@ -87,6 +88,9 @@ public:
     // Explicit native entry for research and regression tests.
     bool start(double total,double tonal,double dynamics,double stereo,
         double loudness,double ceiling);
+    // Native qualification entry only; ordinary QML start remains legacy.
+    bool start_canonical_for_qualification(double total,double tonal,double dynamics,double stereo,
+        double loudness,double ceiling);
     Q_INVOKABLE void cancel();
     Q_INVOKABLE bool adopt();
     Q_INVOKABLE bool undo();
@@ -97,11 +101,15 @@ signals:
     void changed();
 private:
     [[nodiscard]] bool owner()const;
+    bool start_impl(double total,double tonal,double dynamics,double stereo,double loudness,double ceiling,bool canonical);
+    [[nodiscard]] bool canonical_selected()const noexcept{return canonicalSelected_;}
     Action::Controllers product_;
     const Action::Fanout& fanout_;
     AuditionSourceSelector& selector_;
     const GoldSelectionViewModel& gold_;
     Action action_;
+    std::unique_ptr<l3_automatch::canonical::CleanProductAction> canonicalAction_;
+    bool canonicalSelected_{};
     std::shared_ptr<l3_automatch::CandidateActivity> candidate_activity_;
     std::uint32_t activity_snapshot_{},requested_domain_bits_{};
     QPointer<PlaybackTransportViewModel> offline_transport_;
