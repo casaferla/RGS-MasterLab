@@ -578,7 +578,7 @@ jobs:
           $env:RGSML_L3_CANONICAL_SEED_LANES='1'
           $env:RGSML_L3_CANONICAL_GAIN_HYPOTHESES='0'
           $env:RGSML_L3_CANONICAL_ROLE_COVERAGE='0'
-          $env:RGSML_L3_CANONICAL_IDIR_FINES='0'
+          $env:RGSML_L3_CANONICAL_COMPLEMENTS='0'
           $env:RGSML_L3_CANONICAL_IDIR_MODE='fine'
           $exe=@(Get-ChildItem build-l3-package -Filter rgsml_project_session_tests.exe -Recurse)
           if ($exe.Count -ne 1) { throw 'CANONICAL_IDIR_FINE_EXE_NOT_UNIQUE' }
@@ -603,7 +603,7 @@ jobs:
           $env:RGSML_L3_CANONICAL_SEED_LANES='1'
           $env:RGSML_L3_CANONICAL_GAIN_HYPOTHESES='0'
           $env:RGSML_L3_CANONICAL_ROLE_COVERAGE='0'
-          $env:RGSML_L3_CANONICAL_IDIR_COUPLEDS='0'
+          $env:RGSML_L3_CANONICAL_COMPLEMENTS='0'
           $env:RGSML_L3_CANONICAL_IDIR_MODE='coupled'
           $exe=@(Get-ChildItem build-l3-package -Filter rgsml_project_session_tests.exe -Recurse)
           if ($exe.Count -ne 1) { throw 'CANONICAL_IDIR_COUPLED_EXE_NOT_UNIQUE' }
