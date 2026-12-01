@@ -55,7 +55,13 @@ template<class Evaluate,class Coordinates>
            a.weight!=b.weight||a.transform.kind()!=b.transform.kind()||a.transform.lower()!=b.transform.lower()||
            a.transform.upper()!=b.transform.upper())return {};
     }
-    auto refined=run_idir_experiment(baseline,seed,*out.screen.evidence,fixed,*approved,*policy,measure,cancellation);
+    std::vector<m10_frozen::ExactCacheBytes> previously_attempted;
+    for(const auto& trial:out.screen.trials) {
+        if(trial.stream_index>=stream.size()||!stream[trial.stream_index].candidate)return {};
+        previously_attempted.push_back(stream[trial.stream_index].candidate->candidate_identity);
+    }
+    auto refined=run_idir_experiment(baseline,seed,*out.screen.evidence,fixed,*approved,*policy,measure,
+        cancellation,previously_attempted);
     if(!refined||!refined->ledger.reconciled())return {};
     if(stopped()||refined->ledger.stop==IDIRStop::cancelled) {
         out.cancelled=true;out.screen.winner.reset();out.screen.evidence.reset();return out;
