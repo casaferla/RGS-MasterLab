@@ -890,9 +890,10 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                 action.phase()==Phase::no_correction,action.error().c_str());
             QVERIFY(action.diagnostic_for_qualification());
             QVERIFY(!action.numerical_evidence()&&!action.measured_reporting());
+            qInfo("Canonical async owner search: terminal result, no publication");
         }else{
-            directDiagnostic=can::run_qt_canonical_diagnostic(*captured,policy,research,permission,
-                allocateBand,operation.value()->protected_ids,nullptr,seedContext?&*seedContext:nullptr,false);
+            directDiagnostic.emplace(can::run_qt_canonical_diagnostic(*captured,policy,research,permission,
+                allocateBand,operation.value()->protected_ids,nullptr,seedContext?&*seedContext:nullptr,false));
         }
         const auto& diagnostic=qualifyOwner?*action.diagnostic_for_qualification():*directDiagnostic;
         QVERIFY(!seedRuntime||seedRuntime->clean());
@@ -997,6 +998,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                 QVERIFY2(action.phase()==Phase::numerical_pass,action.error().c_str());
                 QVERIFY(action.numerical_evidence()&&action.measured_amount()&&action.measured_reporting());
                 QVERIFY(!action.authorizes_release_verified());
+                qInfo("Canonical async owner Apply: independent actual evidence admitted");
                 const auto actual=session.selector.processed_realization_snapshot();
                 QVERIFY(actual&&actual!=processed);
                 QVERIFY(session.selector.prepared_realization_snapshot()==prepared);
@@ -1078,6 +1080,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                     transaction->project().proposed().optional_entries());
                 QVERIFY(expectedHistorySnapshot&&m12::m12_exact_project_snapshot_equal(
                     *expectedHistorySnapshot.value(),*afterHistory.value()));
+                qInfo("Canonical async owner history: obsolete Achieved withdrawn");
                 qInfo("Canonical live-owner history: actual Undo Redo PCM bit-identical, stable ordinary IDs");
                 const auto canonicalPath=dir.filePath(QStringLiteral("canonical-live-applied.rgsml"));
                 QVERIFY(!QFileInfo::exists(canonicalPath));
