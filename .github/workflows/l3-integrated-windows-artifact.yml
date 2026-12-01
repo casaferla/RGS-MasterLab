@@ -1008,6 +1008,9 @@ jobs:
             ${{ runner.temp }}/replay-canonical-headroom.txt
             ${{ runner.temp }}/replay-canonical-headroom-quality.json
             ${{ runner.temp }}/replay-canonical-headroom-comparison.json
+            ${{ runner.temp }}/replay-canonical-joint-headroom.txt
+            ${{ runner.temp }}/replay-canonical-joint-headroom-quality.json
+            ${{ runner.temp }}/replay-canonical-joint-headroom-comparison.json
             ${{ runner.temp }}/replay-canonical-headroom-complement.txt
             ${{ runner.temp }}/replay-canonical-headroom-complement-quality.json
             ${{ runner.temp }}/replay-canonical-headroom-complement-comparison.json
