@@ -888,11 +888,13 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         QCOMPARE(fileSha(sourcePath),QByteArray("7b7c734f79c76e6e5b5559a54a37f932a898a8a9a3de3259d8ddf02f760b4f8d"));
         QCOMPARE(fileSha(referencePath),QByteArray("59343c55dec42e08544280af2e019be66d6cf2cb4c6911b17253d1b4f4a9c5f7"));
     }
-    const auto amount=fullTrackBenchmark&&!workWitness?
+    const bool fullAmountControl=qEnvironmentVariableIntValue("RGSML_L3_FULL_AMOUNT_CONTROL")==1;
+    QVERIFY(!fullAmountControl||(canonicalMusic&&fullTrackBenchmark&&!canonicalVmSmoke&&!workWitness));
+    const auto amount=fullTrackBenchmark&&!workWitness&&!fullAmountControl?
         a::m08_frozen::AmountConfig{0.80,{0.90,0.85,0.95,0.90},1U}:
         a::m08_frozen::AmountConfig{1.0,{1.0,1.0,1.0,1.0},1U};
     const std::array<bool,4> requested{fullTrackBenchmark,fullTrackBenchmark,fullTrackBenchmark,true};
-    if(fullTrackBenchmark&&!workWitness)
+    if(fullTrackBenchmark&&!workWitness&&!fullAmountControl)
         qInfo("Music replay: Total=80 Tonal=90 Dynamics=85 Stereo=95 Loudness=90; source Fs=%u reference Fs=%lld; independent ceiling=0 dBTP",
             static_cast<unsigned>(nativeRateHz),
             static_cast<long long>(referenceWav.audio_format().sample_rate().value()));
