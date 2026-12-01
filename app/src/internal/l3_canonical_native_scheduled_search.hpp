@@ -21,6 +21,7 @@ struct ScheduledSearchPolicy final {
     bool refine_unchanged_active_input_gain{};
     bool fixed_headroom_gain_hypotheses{};
     bool joint_headroom_gain_hypothesis{};
+    bool robust_tonal_refit{};
 };
 struct GainHypothesisContext final {
     std::optional<double> fixed_peak_linear,residual_db;
@@ -30,6 +31,12 @@ struct NativeScheduledSearch final {
     std::vector<SeedStreamEntry> stream;
     NativeSearchExperiment experiment;
     GainHypothesisContext gain_context;
+    struct TonalRefitAudit final {
+        std::size_t prefix{},moves{};
+        double initial_proxy_cost{},final_proxy_cost{};
+        bool changed{};
+    };
+    std::vector<TonalRefitAudit> tonal_refit_audit{};
     [[nodiscard]] constexpr bool authorizes_apply()const noexcept{return false;}
 };
 // Actual P/G/F-derived seed generation and bounded canonical search,
@@ -51,7 +58,7 @@ struct NativeScheduledSearch final {
     if(!gate.valid_current||gate.all_requested_targets_met)return {};
     const auto bank=derive_canonical_native_bank(baseline,owners,originals,fixed,spec,generation,
         amount,requested,independent_ceiling,std::move(allocate),project_ids,
-        policy.allow_mixed_direction_proposal,policy.allow_crest_probe);
+        policy.allow_mixed_direction_proposal,policy.allow_crest_probe,policy.robust_tonal_refit);
     if(!bank||stopped())return {};
     const auto by_domain=domain_seed_requests(baseline,*bank,gate.corrective,policy.allow_combined_stereo_hypothesis,
         policy.p2_coordinates.has_value()&&permissions.allow_payload_change[6]);
@@ -81,6 +88,13 @@ struct NativeScheduledSearch final {
     GainHypothesisContext gain_context{fixed.measured_m16_linear_peak,
         bank->gain?std::optional<double>{bank->gain->payload.gain_db()}:std::nullopt,
         baseline.chain.instances()[0].active()?prior.gain_db():0.0};
-    return NativeScheduledSearch{std::move(*stream),std::move(*result),gain_context};
+    std::vector<NativeScheduledSearch::TonalRefitAudit> refit_audit;
+    for(std::size_t i=0;i<bank->tonal.size();++i) {
+        const auto& p=bank->tonal[i];
+        if(p.canonical_refit_initial_cost&&p.canonical_refit_final_cost)
+            refit_audit.push_back({i+1U,p.canonical_refit_moves,*p.canonical_refit_initial_cost,
+                *p.canonical_refit_final_cost,p.canonical_refitted_payload.has_value()});
+    }
+    return NativeScheduledSearch{std::move(*stream),std::move(*result),gain_context,std::move(refit_audit)};
 }
 } // namespace rgsml::app::l3_automatch::canonical
