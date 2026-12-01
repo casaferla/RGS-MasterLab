@@ -333,6 +333,17 @@ def complement_evidence(report, families):
         advantage = finite(row, "advantage_pp")
         if source != parent["index"] or donor not in seeds or donor == source or donor in donors or advantage <= 0:
             raise ValueError("invalid complement parent/donor evidence")
+        parent_domains, donor_domains = parent.get("domains", {}), seeds[donor].get("domains", {})
+        deltas = []
+        for name in DOMAIN_NAMES:
+            x = parent_domains.get(name, {}).get("raw_pct")
+            y = donor_domains.get(name, {}).get("raw_pct")
+            if x is not None and y is not None:
+                deltas.append(y - x)
+        # The corrective subset can be narrower than requested domains;
+        # require a real matching positive delta, not the overall maximum.
+        if not any(d > 0 and math.isclose(d, advantage, rel_tol=1e-8, abs_tol=1e-8) for d in deltas):
+            raise ValueError("complement advantage lacks measured domain evidence")
         donors.add(donor)
         identity = graph["sha256"]
         if re.fullmatch(r"[a-fA-F0-9]{64}", identity) is None or identity in attempted:

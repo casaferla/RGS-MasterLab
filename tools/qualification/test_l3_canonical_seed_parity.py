@@ -46,6 +46,7 @@ class CanonicalSeedParityTests(unittest.TestCase):
         self.assertEqual(compare(complement_arm(), complement_arm(2))["status"], "qualified-parity")
         for changed in (
             complement_arm(2).replace("parent=1 donor=2", "parent=1 donor=0"),
+            complement_arm(2).replace("advantage_pp=1", "advantage_pp=50"),
             complement_arm(2).replace("balanced=0.5 chosen=1", "balanced=1 chosen=1"),
             complement_arm(2).replace("complement_trials=1", "complement_trials=0"),
             complement_arm(2).replace(f"center={graph(50)}", f"center={graph(2)}"),
