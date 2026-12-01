@@ -15,12 +15,14 @@ struct SeedScreenPlan final {
     std::vector<m10_frozen::ExactCacheBytes> seen;
     for(std::size_t i=0;i<stream.size();++i) {
         const auto& item=stream[i];
+        if(item.disposition!=SeedDisposition::ready&&item.disposition!=SeedDisposition::not_available&&
+           item.disposition!=SeedDisposition::duplicate&&item.disposition!=SeedDisposition::budget_excluded)return {};
         if((item.disposition==SeedDisposition::ready)!=item.candidate.has_value())return {};
         if(!item.candidate)continue;
-        if(out.indices.size()>=limit){out.budget_exhausted=true;break;}
         const auto& identity=item.candidate->candidate_identity;
         if(identity.empty()||std::find(seen.begin(),seen.end(),identity)!=seen.end())return {};
         seen.push_back(identity);
+        if(out.indices.size()>=limit){out.budget_exhausted=true;continue;}
         out.indices.push_back(i);
     }
     return out;

@@ -1153,8 +1153,13 @@ private slots:
         QVERIFY(plan&&plan->budget_exhausted&&plan->indices==std::vector<std::size_t>{0U});
         stream[1].candidate=*first;
         QVERIFY(!canonical::plan_seed_screen(stream,fixed,2U));
+        QVERIFY(!canonical::plan_seed_screen(stream,fixed,1U)); // validate beyond the physical cap
         stream[1].disposition=canonical::SeedDisposition::not_available;
         QVERIFY(!canonical::plan_seed_screen(stream,fixed,2U));
+        QVERIFY(!canonical::plan_seed_screen(stream,fixed,1U));
+        stream[1].candidate.reset();
+        stream[1].disposition=static_cast<canonical::SeedDisposition>(255U);
+        QVERIFY(!canonical::plan_seed_screen(stream,fixed,1U));
     }
     void canonicalParallelSeedsReduceInStreamOrder() {
         using namespace std::chrono_literals;
