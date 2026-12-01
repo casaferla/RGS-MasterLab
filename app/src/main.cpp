@@ -1277,8 +1277,11 @@ int main(int argc, char* argv[])
         m18Controllers,m18Fanout};
     rgsml::app::M18ProductExportViewModel m18ExportViewModel{
         m18ExportAction,m18Controllers};
-    rgsml::app::AutoMatchViewModel autoMatchViewModel{
-        m18Controllers,m18Fanout,auditionSelector,goldSelection};
+    // Keep the large native action storage off the Windows main stack,
+    // just as in the actual qualified ViewModel lifecycle fixture.
+    const auto autoMatchOwner=std::make_unique<rgsml::app::AutoMatchViewModel>(
+        m18Controllers,m18Fanout,auditionSelector,goldSelection);
+    auto& autoMatchViewModel=*autoMatchOwner;
     autoMatchViewModel.bind_offline_transport(playbackTransport);
     // Canonical Product default is staged for the next focused lot only.
     // P2 research is separate; an exact historical linked owner retains
