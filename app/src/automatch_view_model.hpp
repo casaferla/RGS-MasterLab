@@ -116,6 +116,7 @@ private:
     Action action_;
     std::unique_ptr<l3_automatch::canonical::CleanProductAction> canonicalAction_;
     bool canonicalSelected_{};
+    bool retirePreviousProject_{};
     l3_automatch::ProductRouteMode productRouteMode_{l3_automatch::ProductRouteMode::legacy_research};
     std::shared_ptr<l3_automatch::CandidateActivity> candidate_activity_;
     std::uint32_t activity_snapshot_{},requested_domain_bits_{};
