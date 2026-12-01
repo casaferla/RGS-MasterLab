@@ -1,5 +1,6 @@
 #pragma once
 #include "l3_canonical_delta_permissions.hpp"
+#include <algorithm>
 
 namespace rgsml::app::l3_automatch::canonical {
 // A fresh research hypothesis, never an inheritance of the donor's
