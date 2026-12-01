@@ -360,6 +360,22 @@ private slots:
         carrier->grid[0].low_hz=1100.0;
         QVERIFY(!a::locate_native_residual_frequency(fixed,cell));
     }
+    void canonicalPairScheduleCannotSpendPartialBudget() {
+        const auto base=canonical_fixture();QVERIFY(base);
+        const auto center=canonical_gain_fixture_draft(*base,3.0);QVERIFY(center);
+        const auto inventory=canonical_gain_fixture_inventory(*base,*center);QVERIFY(inventory);
+        canonical::IDIRPolicy policy;policy.coordinate_pair_blocks=true;policy.balanced_residual_priority=true;
+        policy.max_attempts=1U;
+        std::size_t calls=0;
+        const auto result=canonical::run_idir_experiment(*base,*center,
+            canonical_scheduler_fixture_evidence(*center,1.0),canonical_loudness_cost(4.0),*inventory,policy,
+            [&](const canonical::CandidateDraft& trial){
+                ++calls;return std::optional{canonical_scheduler_fixture_evidence(trial,0.0)};
+            });
+        QVERIFY(result&&result->ledger.stop==canonical::IDIRStop::budget_exhausted);
+        QCOMPARE(calls,std::size_t{0});
+        QVERIFY(result->incumbent.candidate_identity==center->candidate_identity);
+    }
     void canonicalIdirPolicyRejectsUnboundedWork() {
         canonical::IDIRPolicy policy;
         QVERIFY(canonical::valid_idir_policy(policy));
