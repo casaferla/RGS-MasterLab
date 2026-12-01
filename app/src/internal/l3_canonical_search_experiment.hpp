@@ -6,6 +6,7 @@
 #include "l3_canonical_idir_experiment.hpp"
 #include "l3_canonical_complement_round.hpp"
 #include "l3_canonical_peak_repair_round.hpp"
+#include "l3_canonical_tonal_gain_round.hpp"
 
 namespace rgsml::app::l3_automatch::canonical {
 struct SearchExperiment final {
@@ -20,6 +21,7 @@ struct SearchExperiment final {
     std::optional<PeakRepairRound> peak_repairs;
     std::optional<CandidateDraft> refinement_seed;
     std::optional<NativeDraftQualification> refinement_evidence;
+    std::optional<TonalGainRound> tonal_gain;
     [[nodiscard]] constexpr bool authorizes_apply()const noexcept{return false;}
 };
 // Experimental search, not an authoritative M10 solver. A single measured
@@ -31,10 +33,11 @@ template<class Evaluate,class Coordinates>
     const m10_frozen::TargetCost& fixed,const SearchBudget& budget,
     const SeedPermissions& permissions,Evaluate&& evaluate,Coordinates&& coordinates,
     const std::atomic<bool>* cancellation=nullptr,SeedParallelContext* parallel=nullptr,
-    const std::array<bool,4>& requested={},std::optional<double> independent_ceiling={}) {
+    const std::array<bool,4>& requested={},std::optional<double> independent_ceiling={},
+    std::optional<double> target_l01_db={}) {
     if(!valid_search_budget(budget)||!fixed.valid_measured()||
        (parallel&&parallel->controls.cancellation!=cancellation)||
-       (budget.peak_repair_attempts&&(!independent_ceiling||!std::isfinite(*independent_ceiling)||*independent_ceiling>0.0)))return {};
+       ((budget.peak_repair_attempts||budget.tonal_gain_attempts)&&(!independent_ceiling||!std::isfinite(*independent_ceiling)||*independent_ceiling>0.0)))return {};
     SearchExperiment out;
     const auto stopped=[&](){return cancellation&&cancellation->load(std::memory_order_acquire);};
     for(const auto& entry:stream)
@@ -102,10 +105,26 @@ template<class Evaluate,class Coordinates>
             seed=&*out.refinement_seed;evidence=&*out.refinement_evidence;
         }
     }
+    if(budget.tonal_gain_attempts&&target_l01_db&&requested[0]&&requested[3]) {
+        out.tonal_gain=evaluate_tonal_gain_probes(baseline,stream,out.screen,fixed,permissions,
+            *independent_ceiling,*target_l01_db,budget.tonal_gain_attempts,measure,cancellation);
+        if(!out.tonal_gain)return {};
+        if(stopped()||out.tonal_gain->cancelled) {
+            out.cancelled=true;out.screen.winner.reset();out.screen.evidence.reset();return out;
+        }
+        if(out.tonal_gain->winner) {
+            const auto index=*out.tonal_gain->winner;
+            if(index>=out.tonal_gain->attempts.size()||!out.tonal_gain->evidence)return {};
+            out.refinement_seed=out.tonal_gain->attempts[index].proposal.draft;
+            out.refinement_evidence=*out.tonal_gain->evidence;
+            seed=&*out.refinement_seed;evidence=&*out.refinement_evidence;
+        }
+    }
+    const auto tonal_gain_count=out.tonal_gain?out.tonal_gain->attempts.size():0U;
     const auto complement_count=out.complements?out.complements->attempts.size():0U;
     const auto repair_count=out.peak_repairs?out.peak_repairs->attempts.size():0U;
     const auto anchor=std::invoke(coordinates,*seed);
-    const auto policy=remaining_refinement_budget(budget,out.screen.trials.size(),complement_count,repair_count);
+    const auto policy=remaining_refinement_budget(budget,out.screen.trials.size(),complement_count,repair_count,tonal_gain_count);
     if(!policy)return {};
     if(!anchor){out.refinement_unavailable=true;return out;}
     if(anchor->center_identity!=seed->candidate_identity)return {};
@@ -128,6 +147,8 @@ template<class Evaluate,class Coordinates>
         previously_attempted.push_back(item.proposal.draft.candidate_identity);
     if(out.peak_repairs)for(const auto& item:out.peak_repairs->attempts)
         previously_attempted.push_back(item.proposal.draft.candidate_identity);
+    if(out.tonal_gain)for(const auto& item:out.tonal_gain->attempts)
+        previously_attempted.push_back(item.proposal.draft.candidate_identity);
     auto refined=run_idir_experiment(baseline,*seed,*evidence,fixed,*approved,*policy,measure,
         cancellation,previously_attempted);
     if(!refined||!refined->ledger.reconciled())return {};
@@ -141,7 +162,7 @@ template<class Evaluate,class Coordinates>
     // Keep the rejection ledger even if the resulting candidate does
     // not improve on Fixed. The native wrapper must not replay it.
     out.refinement=std::move(*refined);out.original_anchor=*approved;
-    if(out.qualification_attempts!=out.screen.trials.size()+complement_count+repair_count+out.refinement->ledger.attempts.size())return {};
+    if(out.qualification_attempts!=out.screen.trials.size()+complement_count+repair_count+tonal_gain_count+out.refinement->ledger.attempts.size())return {};
     return out;
 }
 } // namespace rgsml::app::l3_automatch::canonical
