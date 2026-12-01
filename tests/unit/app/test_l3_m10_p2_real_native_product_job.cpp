@@ -398,6 +398,94 @@ private slots:
         QVERIFY(result->trials[0].admissible&&!result->trials[1].admissible);
         QVERIFY(!result->authorizes_apply());
     }
+    void canonicalNativeIdirRunsRealGainFixture() {
+        namespace m10=a::m10_frozen;
+        const auto base=canonical_fixture();QVERIFY(base);
+        const auto fs=core::SampleRate::create(48000);
+        const auto frames=core::FrameCount::create(48000*12);
+        const auto block=core::FrameCount::create(4096);
+        QVERIFY(fs&&frames&&block);
+        const auto format=audio::AudioFormat::create(*fs.value(),audio::ChannelLayout::MONO);
+        QVERIFY(format);
+        auto source=audio::AudioBuffer::create(*format.value(),audio::FrameDomainId::SOURCE_PROCESSING_RATE,
+            core::FrameIndex{0},*frames.value());
+        auto gold=audio::AudioBuffer::create(*format.value(),audio::FrameDomainId::SOURCE_PROCESSING_RATE,
+            core::FrameIndex{0},*frames.value());
+        QVERIFY(source&&gold);
+        const auto left=source.value()->mutable_view().channel(0);
+        const auto right=gold.value()->mutable_view().channel(0);
+        QVERIFY(left&&right);
+        for(std::size_t i=0;i<left.value()->size();++i) {
+            const double t=static_cast<double>(i)/48000.0;
+            const double envelope=0.7+0.3*std::sin(2.0*std::numbers::pi*0.8*t);
+            const double v=envelope*(0.12*std::sin(2.0*std::numbers::pi*55.0*t)+
+                0.08*std::sin(2.0*std::numbers::pi*440.0*t)+0.04*std::sin(2.0*std::numbers::pi*2200.0*t));
+            (*left.value())[i]=v;(*right.value())[i]=v*std::pow(10.0,2.0/20.0);
+        }
+        const auto empty=dsp::ProcessingChain::restore(*base->registry,base->chain.context(),1U,{});
+        QVERIFY(empty);
+        const auto request=render::RenderRequest::create(source.value()->view(),source.value()->view().absolute_range(),
+            *empty.value(),{},*block.value());QVERIFY(request);
+        auto pcm=render::render_preview(*request.value(),*base->registry);QVERIFY(pcm);
+        const auto prepared=std::make_shared<const render::RenderResult>(std::move(*pcm.value()));
+        const a::OfflineProductOwnerStamp stamp{71U,72U,73U,"canonical-fixture","source","canonical-fixture","reference"};
+        const auto common=a::build_current_native_common_analysis_spec(48000,48000,true);
+        QVERIFY(common);
+        const auto pair=a::measure_original_prepared_reference_native_once(prepared->buffer(),
+            a::native_product_original_identity(stamp,a::OriginalProductRole::prepared),common->prepared,
+            *gold.value(),a::native_product_original_identity(stamp,a::OriginalProductRole::reference),
+            common->reference,common->common,1e-12,true,true,true);
+        QVERIFY(pair);
+        auto spec=common->prepared;
+        QVERIFY(a::bind_product_native_fft_metadata(spec,48000U));
+        QVERIFY(a::bind_original_pair_profile_common(spec,*pair.value()));
+        m10::NativeDefinitionPolicy definitions;
+        definitions.exact_density_floor=1e-12;
+        definitions.exact_current_registry_and_phase6_policy_attested=true;
+        for(std::size_t i=0;i<definitions.records.size();++i){
+            const auto& binding=a::m07_frozen::kBindings[i];
+            definitions.records[i]={std::string(binding.binding_id),std::string(binding.source_feature_id),
+                "canonical-native-fixture-"+std::to_string(i)};
+        }
+        definitions.records[9].exact_dependency=definitions.records[8].exact_dependency;
+        const m10::P2NativeProductWorkerScope owners{stamp,prepared,base->registry,
+            base->chain,base->bindings,*block.value(),true};
+        const std::string generation="canonical-native-fixture-generation",fixedTicket="canonical-native-fixed";
+        const auto fixed=m10::measure_current_product_fixed(owners,*pair.value(),spec,generation,
+            fixedTicket,1U,true,true,[&](const a::M10P2FullNativeEvidence& measured){
+                return m10::build_current_native_definitions(definitions,*pair.value(),measured,stamp,fixedTicket,spec);
+            });
+        QVERIFY(fixed);
+        const a::m08_frozen::AmountConfig amount{1.0,{1.0,1.0,1.0,1.0},1U};
+        const std::array<bool,4> requested{false,false,false,true};
+        const auto assessed=a::m11_frozen::assess_native_fixed_targets(*fixed,amount,requested);
+        QVERIFY(assessed.valid_current&&!assessed.all_requested_targets_met);
+        const auto first=canonical_gain_fixture_draft(*base,1.0);
+        const auto second=canonical_gain_fixture_draft(*base,2.0);
+        QVERIFY(first&&second);
+        const std::vector<canonical::SeedStreamEntry> stream{
+            {{},canonical::SeedDisposition::ready,*first},{{},canonical::SeedDisposition::ready,*second}};
+        const auto screened=canonical::screen_native_canonical_seeds(*base,stream,owners,*pair.value(),
+            *fixed,spec,generation,amount,requested,0.0,true,2U);
+        QVERIFY(screened&&screened->winner&&screened->evidence);
+        QCOMPARE(screened->trials.size(),std::size_t{2});
+        QVERIFY(screened->evidence->admissible_diagnostic());
+        const auto& selected=*stream[*screened->winner].candidate;
+        const auto coordinates=canonical_gain_fixture_inventory(*base,selected);QVERIFY(coordinates);
+        canonical::IDIRPolicy policy;policy.max_attempts=2U;policy.max_passes=1U;
+        const auto refined=canonical::run_native_idir_experiment(*base,selected,*coordinates,owners,
+            *pair.value(),*fixed,spec,generation,amount,requested,0.0,true,policy);
+        QVERIFY(refined&&refined->ledger.reconciled());
+        QVERIFY(refined->evidence.admissible_diagnostic());
+        QVERIFY(refined->ledger.attempts.size()<=2U);
+        QVERIFY(!refined->authorizes_apply());
+        QVERIFY(base->matches(base->chain,base->bindings));
+        for(std::size_t i=0;i<base->bindings.size();++i)
+            QVERIFY(refined->incumbent.bindings[i].instance_id==base->bindings[i].instance_id);
+        qInfo("Canonical real gain fixture: seed winner=%zu Jtarget=%.12g refined Jtarget=%.12g attempts=%zu accepted=%zu",
+            *screened->winner,*screened->evidence->target.j_target,*refined->evidence.target.j_target,
+            refined->ledger.attempts.size(),refined->ledger.accepted_count());
+    }
     void experimentalDynamicsReservationKeepsLegalCap() {
         namespace m09=a::m09_frozen;namespace m10=a::m10_frozen;
         m09::NativeFamilySeedBank bank;
