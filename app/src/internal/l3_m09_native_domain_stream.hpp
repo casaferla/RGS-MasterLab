@@ -89,7 +89,7 @@ template<class ResolveDomainEntry>
 [[nodiscard]] inline NativeDomainSelection select_native_domain_families(
     const DomainFamilyLists& canonical,const std::array<bool,4>& corrective,
     ResolveDomainEntry&& resolve,const std::atomic<bool>* cancellation=nullptr,
-    bool product_diverse=false)
+    bool product_diverse=false,bool reserve_macro_probe=false,bool reserve_crest_probe=false)
 {
     NativeDomainSelection out;
     const auto cancelled=[&](){return cancellation&&cancellation->load(std::memory_order_acquire);};
@@ -139,6 +139,43 @@ template<class ResolveDomainEntry>
             numeric.ledger[0].reason=m10_frozen::ConsumerReason::selected;
             numeric.ledger[0].selected_but_unavailable=!legal[0].available_currently;
             numeric.numeric_selected_indices=indices;
+        }
+        // Product experimental seed diversity: preserve NONE and one
+        // standalone proposal of each newly admitted dynamics role, if legal.
+        // No extra slots, no bypass of the complete authority stream.
+        if(product_diverse&&d==1U&&(reserve_macro_probe||reserve_crest_probe)) {
+            std::vector<std::size_t> reserved;
+            if(!legal_to_original.empty()&&same_abstract_family(out.ledger[d][legal_to_original.front()].family,{}))
+                reserved.push_back(0U);
+            const auto preserve=[&](auto predicate) {
+                std::optional<std::size_t> best;
+                for(std::size_t i=0;i<legal.size();++i) {
+                    const auto& family=out.ledger[d][legal_to_original[i]].family;
+                    if(!legal[i].available_currently||!predicate(family))continue;
+                    if(!best||proxy_precedes(legal[i].proxy,legal[*best].proxy))best=i;
+                }
+                if(!best)return;
+                if(std::find(indices.begin(),indices.end(),*best)==indices.end()) {
+                    auto victim=indices.end();
+                    for(auto it=indices.begin();it!=indices.end();++it) {
+                        if(std::find(reserved.begin(),reserved.end(),*it)!=reserved.end())continue;
+                        if(victim==indices.end()||proxy_precedes(legal[*victim].proxy,legal[*it].proxy))victim=it;
+                    }
+                    if(victim==indices.end())return;
+                    auto& ledger=out.numeric[d].ledger;
+                    ledger[*victim].reason=m10_frozen::ConsumerReason::domain_consumer_cap_excluded;
+                    ledger[*victim].selected_but_unavailable=false;
+                    ledger[*best].reason=m10_frozen::ConsumerReason::selected;
+                    ledger[*best].selected_but_unavailable=false;
+                    *victim=*best;
+                }
+                reserved.push_back(*best);
+            };
+            if(reserve_macro_probe)preserve([](const auto& c){
+                return c.spectral_dynamic_eq_prefix==0U&&c.macro!=MacroMode::none&&c.micro==MicroMode::none;});
+            if(reserve_crest_probe)preserve([](const auto& c){
+                return c.spectral_dynamic_eq_prefix==0U&&c.macro==MacroMode::none&&c.micro!=MicroMode::none;});
+            out.numeric[d].numeric_selected_indices=indices;
         }
         std::sort(indices.begin(),indices.end());
         for(auto i:indices) {
@@ -325,7 +362,9 @@ template<class ResolveDomainEntry,class ResolveCombinedEntry>
     const auto families=enumerate_native_domain_families(bank,stereo);
     if(!families)return out;
     const auto selected=select_native_domain_families(*families,out.fixed_gate.targets.corrective,
-        std::forward<ResolveDomainEntry>(resolve_domain),cancellation,env.product_recovery_v2);
+        std::forward<ResolveDomainEntry>(resolve_domain),cancellation,env.product_recovery_v2,
+        std::any_of(bank.macro.begin(),bank.macro.end(),[](const auto& x){return x&&x->mixed_direction_proposal;}),
+        bank.crest_probe.has_value());
     if(quality)audit_native_domain_selection(selected,*quality);
     if(cancellation&&cancellation->load(std::memory_order_acquire)) {
         out.status=NativeProductSearchStatus::cancelled;return out;
