@@ -2,10 +2,10 @@
 import argparse
 import json
 from pathlib import Path
-from compare_l3_canonical_music import DOMAIN_NAMES, read_report
+from compare_l3_canonical_music import DOMAIN_NAMES, entries, read_report
 from compare_l3_canonical_gain_recovery import serial_mode
-from compare_l3_canonical_seed_parity import graph_rows, validate_graph_evidence
-from l3_canonical_quality_report import bind_provenance, summary
+from compare_l3_canonical_seed_parity import digest, graph_rows, validate_graph_evidence
+from l3_canonical_quality_report import bind_provenance, count, flag, summary
 
 
 def compare(baseline, experiment, provenance):
@@ -34,8 +34,29 @@ def compare(baseline, experiment, provenance):
         validate_graph_evidence(report, value)
     def family_key(row):
         return (tuple(sorted(row["family"].items())), row["gain_fraction"])
-    left = {family_key(row): row for row in a["seed_families"] if row["disposition"] == "ready"}
-    right = {family_key(row): row for row in b["seed_families"] if row["disposition"] == "ready"}
+    def indexed(value):
+        result = {}
+        for row in value["seed_families"]:
+            if row["disposition"] != "ready":
+                continue
+            key = family_key(row)
+            if key in result:
+                raise ValueError("ambiguous repeated measured seed family")
+            result[key] = row
+        return result
+    left, right = indexed(a), indexed(b)
+    if {k for k in left if not left[k]["family"]["tonal"]} != {k for k in right if not right[k]["family"]["tonal"]}:
+        return dict(status="incomparable-non-tonal-coverage", authorizes_product_apply=False)
+    def slot_rows(report):
+        result = {}
+        for row in entries(report, "graph slot"):
+            index, slot = count(row, "seed"), count(row, "slot")
+            slots = result.setdefault(index, {})
+            if slot in slots:
+                raise ValueError("duplicate seed slot evidence")
+            slots[slot] = (row["id"], flag(row, "bypass"), digest(row["params_sha256"]))
+        return result
+    sa, sb = slot_rows(baseline), slot_rows(experiment)
     ga = dict(graph_rows(baseline, "seed graph", ("sha256",)))
     gb = dict(graph_rows(experiment, "seed graph", ("sha256",)))
     paired, changed = [], 0
@@ -48,6 +69,12 @@ def compare(baseline, experiment, provenance):
             if different or any(x.get(k) != y.get(k) for k in fields):
                 return dict(status="incomparable-non-tonal-control", authorizes_product_apply=False)
         elif different and x["measured"] and y["measured"]:
+            u_slots, v_slots = sa.get(x["index"], {}), sb.get(y["index"], {})
+            expected = set(range(a["slots"]))
+            if (set(u_slots) != expected or set(v_slots) != expected or
+                    any(u_slots[i] != v_slots[i] for i in expected - {1}) or
+                    u_slots[1][:2] != v_slots[1][:2] or u_slots[1][2] == v_slots[1][2]):
+                return dict(status="incomparable-physical-tonal-edit", authorizes_product_apply=False)
             changed += 1
             delta = {}
             for name in DOMAIN_NAMES:
