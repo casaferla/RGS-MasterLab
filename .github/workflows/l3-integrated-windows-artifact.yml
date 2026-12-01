@@ -629,6 +629,34 @@ jobs:
           if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Canonical music completed: diagnostic only, live project unchanged' -Quiet)) {
             throw "CANONICAL_TONAL_REFIT_ARM_FAILED exit=$code"
           }
+      - name: Run exact Work Dynamics witnesses at full Amount
+        if: steps.replay_profile.outputs.canonical_tonal_refit == 'true'
+        shell: pwsh
+        run: |
+          $env:PATH="$env:GITHUB_WORKSPACE/6.8.3/msvc2022_64/bin;$env:PATH"
+          $env:RGSML_PLAYBACK_FIR_ROOT=Join-Path $env:GITHUB_WORKSPACE 'build-l3-package/generated/rgsml/fir'
+          $env:RGSML_L3_E2E_RATE='44100'
+          $env:QTEST_FUNCTION_TIMEOUT='4200000'
+          $env:RGSML_AM_PAR_REPLAY_MODE='serial'
+          $env:RGSML_L3_DYNAMICS_ORDER_AB='0'
+          $env:RGSML_L3_CANONICAL_MUSIC_DIAGNOSTIC='1'
+          $env:RGSML_L3_CANONICAL_SEED_LANES='1'
+          $env:RGSML_L3_CANONICAL_GAIN_HYPOTHESES='0'
+          $env:RGSML_L3_WORK_DYNAMICS_WITNESS='1'
+          $env:RGSML_L3_CANONICAL_TONAL_REFIT='0'
+          $env:RGSML_L3_CANONICAL_HEADROOM_GAIN='0'
+          $env:RGSML_L3_CANONICAL_ROLE_COVERAGE='0'
+          $env:RGSML_L3_CANONICAL_COMPLEMENTS='0'
+          $env:RGSML_L3_CANONICAL_IDIR_MODE='standard'
+          $exe=@(Get-ChildItem build-l3-package -Filter rgsml_project_session_tests.exe -Recurse)
+          if ($exe.Count -ne 1) { throw 'WORK_DYNAMICS_WITNESS_EXE_NOT_UNIQUE' }
+          $report=Join-Path $env:RUNNER_TEMP 'replay-work-dynamics-witness.txt'
+          & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -o "$report,txt"
+          $code=$LASTEXITCODE
+          if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report | Write-Host }
+          if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Work Dynamics completed: diagnostic only, live project unchanged' -Quiet)) {
+            throw "WORK_DYNAMICS_WITNESS_ARM_FAILED exit=$code"
+          }
       - name: Run bounded ordinary gain recovery arm
         if: steps.replay_profile.outputs.canonical_recovery == 'true'
         shell: pwsh
@@ -1291,6 +1319,7 @@ jobs:
             ${{ runner.temp }}/replay-canonical-recovery-quality.json
             ${{ runner.temp }}/replay-canonical-recovery-comparison.json
             ${{ runner.temp }}/replay-canonical-tonal-refit.txt
+            ${{ runner.temp }}/replay-work-dynamics-witness.txt
             ${{ runner.temp }}/replay-canonical-tonal-refit-quality.json
             ${{ runner.temp }}/replay-canonical-tonal-refit-comparison.json
             ${{ runner.temp }}/replay-canonical-headroom.txt
