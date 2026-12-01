@@ -20,9 +20,13 @@ struct PeakRepairProposal final {
        !trial.observation||!std::isfinite(ceiling_db_tp)||ceiling_db_tp>0.0||
        !delta_permitted(baseline,parent,permissions))return {};
     const auto& obs=*trial.observation;
-    if(obs.peak_pass||!obs.protected_pass||!obs.stereo_pass||
+    if(obs.peak_pass||obs.peak_reason!=m10_frozen::P2ActualM16SafetyReason::exceeded||
+       !obs.independent_ceiling||*obs.independent_ceiling!=ceiling_db_tp||
+       !obs.protected_pass||!obs.stereo_pass||
        !obs.raw_target||!std::isfinite(*obs.raw_target)||*obs.raw_target<0.0||
        !obs.full_m16_peak||!std::isfinite(*obs.full_m16_peak)||*obs.full_m16_peak<=0.0)return {};
+    if(m10_frozen::check_actual_p2_m16_linear_peak(*obs.full_m16_peak,ceiling_db_tp).reason!=
+        m10_frozen::P2ActualM16SafetyReason::exceeded)return {};
     const double excess=20.0*std::log10(*obs.full_m16_peak)-ceiling_db_tp;
     if(!std::isfinite(excess)||excess<=0.0)return {};
     constexpr double reserve_db=0.1;
