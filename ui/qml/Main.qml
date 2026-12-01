@@ -3297,6 +3297,9 @@ ApplicationWindow {
                         else { root.notificationHistoryMode = true; statusDetails.open() }
                     }
                     ToolTip.text: "Show complete notification history for this session."
+                    ToolTip.visible: historyButtonDwell.ready
+                    ToolTip.delay: 0
+                    StudioTooltipDwell { id: historyButtonDwell; anchors.fill: parent }
                     Accessible.name: "Notification history"
                 }
                 Text {
