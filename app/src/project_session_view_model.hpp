@@ -348,6 +348,7 @@ private:
     [[nodiscard]] core::Uuid next_id();
     void publish_error(const core::Error& error);
     void clear_error();
+    void invalidate_private_canonical_history() noexcept;
     void on_source_changed();
     void on_gold_changed();
     void on_region_changed();
