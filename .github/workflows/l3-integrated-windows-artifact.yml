@@ -407,6 +407,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'CANONICAL_MUSIC_COMPARATOR_TEST_FAILED' }
           python ./tools/qualification/test_l3_canonical_quality_report.py
           if ($LASTEXITCODE -ne 0) { throw 'CANONICAL_QUALITY_REPORT_TEST_FAILED' }
+          python ./tools/qualification/test_l3_canonical_tonal_refit.py
+          if ($LASTEXITCODE -ne 0) { throw 'CANONICAL_TONAL_REFIT_TEST_FAILED' }
+          python ./tools/qualification/test_l3_work_dynamics_report.py
+          if ($LASTEXITCODE -ne 0) { throw 'WORK_DYNAMICS_REPORT_TEST_FAILED' }
           python ./tools/qualification/test_l3_canonical_quality_history.py
           if ($LASTEXITCODE -ne 0) { throw 'CANONICAL_QUALITY_HISTORY_TEST_FAILED' }
           python ./tools/qualification/test_l3_canonical_seed_parity.py
@@ -987,6 +991,16 @@ jobs:
           if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Canonical music completed: diagnostic only, live project unchanged' -Quiet)) {
             throw "CANONICAL_PEAK_REPAIR_IDIR_ARM_FAILED exit=$code"
           }
+      - name: Validate native Work Dynamics witness evidence
+        if: steps.replay_profile.outputs.canonical_tonal_refit == 'true'
+        shell: pwsh
+        run: |
+          $report=Join-Path $env:RUNNER_TEMP 'replay-work-dynamics-witness.txt'
+          $manifest=Join-Path $env:RUNNER_TEMP 'replay-provenance.json'
+          $result=Join-Path $env:RUNNER_TEMP 'replay-work-dynamics-witness.json'
+          python ./tools/qualification/l3_work_dynamics_report.py --report "$report" --provenance "$manifest" --output "$result"
+          if ($LASTEXITCODE -ne 0) { throw 'WORK_DYNAMICS_REPORT_FAILED' }
+          Get-Content -LiteralPath $result >> $env:GITHUB_STEP_SUMMARY
       - name: Validate standalone canonical quality evidence
         if: steps.replay_profile.outputs.quality == 'true'
         shell: pwsh
@@ -1320,6 +1334,7 @@ jobs:
             ${{ runner.temp }}/replay-canonical-recovery-comparison.json
             ${{ runner.temp }}/replay-canonical-tonal-refit.txt
             ${{ runner.temp }}/replay-work-dynamics-witness.txt
+            ${{ runner.temp }}/replay-work-dynamics-witness.json
             ${{ runner.temp }}/replay-canonical-tonal-refit-quality.json
             ${{ runner.temp }}/replay-canonical-tonal-refit-comparison.json
             ${{ runner.temp }}/replay-canonical-headroom.txt
