@@ -978,6 +978,24 @@ private slots:
             legacyGraph->linked,legacyGraph->bindings,allow,false));
         QVERIFY(!legacyStaged->transaction_preflight_current(owners,*fixed,generation,amount,requested,0.0,
             *linked.value(),{},allow,true));
+        // Verify both actual typed ordinary snapshots and the retired
+        // REF_LINKED snapshot; no single-segment publication is accepted.
+        const auto typed=canonical_fixture_typed_state(*base,uuid("be000000-0000-4000-8000-000000000707"));
+        QVERIFY(typed);
+        const auto graphPair=canonical::TransitionGraphs::capture(*legacyStaged);
+        QVERIFY(graphPair&&!graphPair->authorizes_apply());
+        const auto typedStage=canonical::TypedTransition::prepare(*graphPair,*typed,
+            legacyGraph->linked,legacyGraph->bindings);
+        QVERIFY(typedStage&&!typedStage->authorizes_apply());
+        const auto& stagedState=typedStage->staged_ordinary();
+        QVERIFY(typedStage->before_matches(*typed,legacyGraph->linked,legacyGraph->bindings));
+        QVERIFY(!typedStage->before_matches(stagedState,legacyGraph->linked,legacyGraph->bindings));
+        QVERIFY(!typedStage->after_matches(stagedState,legacyGraph->linked,legacyGraph->bindings));
+        QVERIFY(typedStage->after_matches(stagedState,legacyStaged->legacy().proposed,{}));
+        QVERIFY(!typedStage->after_matches(*typed,legacyStaged->legacy().proposed,{}));
+        QVERIFY(stagedState.chain_id()==typed->chain_id());
+        QVERIFY(stagedState.execution_bindings()==refined->incumbent.bindings);
+        QVERIFY(typed->execution_bindings()==base->bindings);
         QVERIFY(base->matches(base->chain,base->bindings));
         for(std::size_t i=0;i<base->bindings.size();++i)
             QVERIFY(refined->incumbent.bindings[i].instance_id==base->bindings[i].instance_id);
