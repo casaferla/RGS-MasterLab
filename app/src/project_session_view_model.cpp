@@ -1861,6 +1861,7 @@ core::Status ProjectSessionViewModel::apply_private_canonical_clean_for_qualific
         ++m12ProductOwnershipEpoch_;
         canonicalHistory_=std::move(history);
         canonicalHistoryEpoch_=m12ProductOwnershipEpoch_;
+        canonicalHistoryPrepared_=request.owners.current_prepared;
     }
     // This private integration-only command does not claim verification.
     // The test must reconcile the physical owner and request an independent
@@ -1871,6 +1872,81 @@ core::Status ProjectSessionViewModel::apply_private_canonical_clean_for_qualific
         if(eqViewModel_)eqViewModel_->refreshFromAuthority();
     }
     statusText_=QStringLiteral("CANONICAL APPLIED / NOT_VERIFIED");
+    clear_error();
+    return core::Status::success();
+}
+
+core::Status ProjectSessionViewModel::change_private_canonical_history_for_qualification(
+    bool redo,std::uint64_t physicalEpoch)
+{
+    namespace canonical=l3_automatch::canonical;
+    const auto fail=[](const char* code){return core::Status::failure(core::Error{core::ErrorCode::InvalidState,code});};
+    if(QThread::currentThread()!=thread()||m18ProjectOperationActive_||
+       isCommittingProjectOpen_||degraded_||!opened_||!sessionChainMaterialized_||
+       !m18ProjectOpenBatchBegin_||!m18ProjectSaveBatchBegin_||
+       !m18CanonicalEpochProbe_||!m18CanonicalEpochProbe_(physicalEpoch)||
+       !masteringChainState_||!previewController_||!playback_||
+       !canonicalHistory_||!canonicalHistoryPrepared_||
+       canonicalHistoryEpoch_!=m12ProductOwnershipEpoch_||
+       m12ProductOwnershipEpoch_==(std::numeric_limits<std::uint64_t>::max)()||
+       redo==canonicalHistory_->applied()||manualTransferHistory_||
+       previewController_->private_m12_product_preview_ticket()||
+       previewController_->private_manual_transfer_preview_ticket()||
+       !m12UndoHistory_.empty()||!m12RedoHistory_.empty())
+        return fail("L3_CANONICAL_HISTORY_NO_CURRENT_OWNER");
+    const auto history=canonicalHistory_;
+    const auto& provider=previewController_->snapshot_provider();
+    if(!provider||provider()!=canonicalHistoryPrepared_)
+        return fail("L3_CANONICAL_HISTORY_PREPARED_CHANGED");
+    const auto stem=QString::fromStdString(history->snapshot().document().displayName);
+    const auto initialTransport=playback_->playback_snapshot();
+    if(!initialTransport||initialTransport.value()->state!=core::PlaybackState::STOPPED)
+        return fail("L3_CANONICAL_HISTORY_TRANSPORT_ACTIVE");
+    {
+        M18ScopedProjectOperation operation{&m18ProjectOperationActive_};
+        if(!m18CanonicalEpochProbe_(physicalEpoch))
+            return fail("L3_CANONICAL_HISTORY_PHYSICAL_EPOCH_STALE");
+        const auto lease=begin_m18_project_save();
+        if(!lease||!*lease.value())return fail("L3_CANONICAL_HISTORY_EPOCH_UNAVAILABLE");
+        const auto held=*lease.value();
+        Q_UNUSED(held);
+        const auto live=current_snapshot(stem);
+        const auto transport=playback_->playback_snapshot();
+        if(!live||!transport||*transport.value()!=*initialTransport.value()||
+           provider()!=canonicalHistoryPrepared_||
+           canonicalHistoryEpoch_!=m12ProductOwnershipEpoch_||canonicalHistory_!=history||
+           !history->matches(*live.value(),*masteringChainState_,history->linked_graph(),{}))
+            return fail("L3_CANONICAL_HISTORY_EXACT_BEFORE_STALE");
+        auto staged=history->step(redo,*live.value(),*masteringChainState_,history->linked_graph(),{});
+        if(!staged)return fail("L3_CANONICAL_HISTORY_STAGE_FAILED");
+        auto next=std::make_shared<const canonical::CleanHistoryCursor>(std::move(*staged));
+        auto beforeManual=*masteringChainState_;
+        auto afterManual=next->ordinary();
+        auto beforeOpened=opened_;
+        auto afterOpened=next->snapshot();
+        masteringChainState_->adopt_chain_after_authorized_project_open(std::move(afterManual));
+        opened_.emplace(std::move(afterOpened));
+        const auto readback=current_snapshot(stem);
+        const auto afterTransport=playback_->playback_snapshot();
+        if(!readback||!afterTransport||*afterTransport.value()!=*transport.value()||
+           provider()!=canonicalHistoryPrepared_||
+           previewController_->private_m12_product_preview_ticket()||
+           !next->matches(*readback.value(),*masteringChainState_,next->linked_graph(),{})) {
+            masteringChainState_->adopt_chain_after_authorized_project_open(std::move(beforeManual));
+            opened_=std::move(beforeOpened);
+            return fail("L3_CANONICAL_HISTORY_READBACK_ROLLED_BACK");
+        }
+        ++m12ProductOwnershipEpoch_;
+        canonicalHistory_=std::move(next);
+        canonicalHistoryEpoch_=m12ProductOwnershipEpoch_;
+    }
+    if(adapterModel_)adapterModel_->refreshFromAuthority();
+    else {
+        if(gainViewModel_)gainViewModel_->refreshFromAuthority();
+        if(eqViewModel_)eqViewModel_->refreshFromAuthority();
+    }
+    statusText_=redo?QStringLiteral("CANONICAL REDO / NOT_VERIFIED"):
+        QStringLiteral("CANONICAL UNDO / NOT_VERIFIED");
     clear_error();
     return core::Status::success();
 }
