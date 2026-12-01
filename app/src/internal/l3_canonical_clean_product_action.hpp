@@ -1,0 +1,165 @@
+#pragma once
+#include "l3_canonical_clean_product_review.hpp"
+#include "l3_canonical_actual_verification_job.hpp"
+#include <chrono>
+#include <future>
+
+namespace rgsml::app::l3_automatch::canonical {
+// Private opt-in action for clean projects. The legacy Product action
+// remains the only production dispatch until this owner lifecycle is qualified.
+class CleanProductAction final {
+public:
+    using Controllers=ProductQtP2NativeAdmission::Controllers;
+    using Fanout=ProductQtP2NativeAdmission::Fanout;
+    enum class Phase {idle,searching,cancelling,review_ready,no_correction,no_candidate,
+        cancelled,stale,failed,awaiting_publication,verifying,numerical_pass,verification_incomplete};
+    CleanProductAction(Controllers product,const Fanout& fanout,
+        const AuditionSourceSelector& selector,const GoldSelectionViewModel& gold)
+        :product_(product),fanout_(fanout),selector_(selector),gold_(gold){}
+    CleanProductAction(const CleanProductAction&)=delete;
+    CleanProductAction& operator=(const CleanProductAction&)=delete;
+    ~CleanProductAction(){if(cancel_)cancel_->store(true,std::memory_order_release);}
+    [[nodiscard]] Phase phase()const noexcept{return phase_;}
+    [[nodiscard]] const std::string& error()const noexcept{return error_;}
+    [[nodiscard]] bool busy()const noexcept {
+        return phase_==Phase::searching||phase_==Phase::cancelling||
+            phase_==Phase::awaiting_publication||phase_==Phase::verifying;
+    }
+    [[nodiscard]] const CleanProductReview* review()const noexcept {
+        return phase_==Phase::review_ready&&review_?&*review_:nullptr;
+    }
+    [[nodiscard]] bool begin(NativeQtProductSession session,ScheduledSearchPolicy experiment,
+        SeedPermissions permissions,m09_frozen::NativeOwnerAllocations::AllocateUuid allocate) {
+        if(!owner()||busy()||review()||!allocate||!valid_search_budget(experiment.budget)||
+           session.expected.exact_existing_linked_snapshot||
+           session.baseline.document().referenceMatch!=project::OpaqueJsonValue::empty_object()||
+           !capture_canonical_live_registry_scope(session.capture)||!current(session))return false;
+        try {
+            auto input=std::make_shared<const NativeQtProductSession>(std::move(session));
+            auto stop=std::make_shared<std::atomic<bool>>(false);
+            auto task=std::async(std::launch::async,[input,stop,experiment,permissions,allocate=std::move(allocate)]()mutable{
+                return run_qt_canonical_diagnostic(input->capture,input->policy,experiment,permissions,
+                    std::move(allocate),input->protected_ids,stop.get(),nullptr,true);
+            });
+            session_=std::move(input);cancel_=std::move(stop);permissions_=permissions;
+            review_.reset();readback_.reset();evidence_.reset();error_.clear();stale_cancel_=false;
+            search_=std::move(task);phase_=Phase::searching;return true;
+        }catch(...){return fail(Phase::failed,"L3_CANONICAL_SEARCH_DISPATCH_EXCEPTION");}
+    }
+    void cancel() {
+        if(!owner())return;
+        if(phase_==Phase::searching||phase_==Phase::verifying){
+            cancel_->store(true,std::memory_order_release);phase_=Phase::cancelling;
+        }else if(phase_==Phase::review_ready){
+            review_.reset();session_.reset();phase_=Phase::cancelled;
+        }else if(phase_==Phase::awaiting_publication){
+            // Already applied: cancellation cannot silently undo the user's graph.
+            phase_=Phase::verification_incomplete;error_="L3_CANONICAL_VERIFICATION_CANCELLED_AFTER_APPLY";
+        }
+    }
+    [[nodiscard]] bool adopt_for_qualification(bool confirmed) {
+        if(!owner()||!confirmed||!review()||!session_||!current(*session_))return false;
+        const auto applied=review_->apply_for_qualification(project_owner(),true);
+        if(!applied)return fail(Phase::failed,applied.error()->message());
+        phase_=Phase::awaiting_publication;
+        publication_started_=std::chrono::steady_clock::now();
+        if(!internal::M18ProductCompleteBinding::reconcile_after_product_mutation(product_,fanout_))
+            return fail(Phase::verification_incomplete,"L3_CANONICAL_APPLIED_RECONCILIATION_FAILED");
+        project_owner().request_private_m12_audition_refresh();
+        return true;
+    }
+    [[nodiscard]] bool evidence_current()const {
+        return owner()&&readback_&&session_&&
+            selector_.prepared_realization_snapshot()==session_->capture.current.source.prepared&&
+            selector_.processed_realization_snapshot()==readback_->actual()&&
+            selector_.processed_realization_id()==std::optional<core::RealizationId>{readback_->realization()}&&
+            gold_.selection_revision()==session_->capture.current.reference.selection_revision&&
+            project_owner().private_canonical_actual_readback_current(*readback_);
+    }
+    [[nodiscard]] const ActualProductNumericalEvidence* numerical_evidence()const {
+        return phase_==Phase::numerical_pass&&evidence_&&evidence_current()?&*evidence_:nullptr;
+    }
+    void poll() {
+        if(!owner())return;
+        using namespace std::chrono_literals;
+        if(phase_==Phase::searching&&session_&&!current(*session_)){
+            stale_cancel_=true;cancel_->store(true,std::memory_order_release);phase_=Phase::cancelling;
+        }
+        if(search_.valid()&&search_.wait_for(0ms)==std::future_status::ready){
+            try {
+                auto done=search_.get();
+                if(cancel_->load(std::memory_order_acquire)){phase_=stale_cancel_?Phase::stale:Phase::cancelled;return;}
+                if(!session_||!current(*session_)){phase_=Phase::stale;return;}
+                if(done.phase!=QtDiagnosticPhase::completed){(void)fail(Phase::failed,"L3_CANONICAL_SEARCH_UNAVAILABLE");return;}
+                if(done.fixed_already_satisfies){phase_=Phase::no_correction;return;}
+                if(!done.search||!done.search->experiment.diagnostic_candidate_ready()){phase_=Phase::no_candidate;return;}
+                review_=CleanProductReview::stage(session_,std::move(done),permissions_,project_owner(),product_.upstream.chain);
+                if(!review_){(void)fail(Phase::stale,"L3_CANONICAL_REVIEW_STALE");return;}
+                phase_=Phase::review_ready;
+            }catch(...){(void)fail(Phase::failed,"L3_CANONICAL_SEARCH_COMPLETION_EXCEPTION");}
+        }
+        if(phase_==Phase::review_ready&&session_&&!current(*session_)){review_.reset();phase_=Phase::stale;}
+        if(phase_==Phase::awaiting_publication){
+            using P=ProjectSessionViewModel::M12AuditionPublication;
+            const auto publication=project_owner().private_m12_audition_publication();
+            if(publication==P::pending&&std::chrono::steady_clock::now()-publication_started_<180s)return;
+            if(publication!=P::ready){(void)fail(Phase::verification_incomplete,"L3_CANONICAL_PUBLICATION_UNAVAILABLE");return;}
+            if(!begin_verification())return;
+        }
+        if(verification_.valid()&&verification_.wait_for(0ms)==std::future_status::ready){
+            try {
+                auto done=verification_.get();
+                if(cancel_->load(std::memory_order_acquire)||!done||!done->passes()||!evidence_current()){
+                    (void)fail(Phase::verification_incomplete,"L3_CANONICAL_ACTUAL_NUMERICAL_UNAVAILABLE");return;}
+                evidence_=std::move(done);phase_=Phase::numerical_pass;
+            }catch(...){(void)fail(Phase::verification_incomplete,"L3_CANONICAL_VERIFICATION_COMPLETION_EXCEPTION");}
+        }
+        if(phase_==Phase::numerical_pass&&!evidence_current()){evidence_.reset();phase_=Phase::stale;}
+    }
+    [[nodiscard]] constexpr bool authorizes_release_verified()const noexcept{return false;}
+private:
+    [[nodiscard]] bool begin_verification(){
+        if(!session_||!review_)return fail(Phase::verification_incomplete,"L3_CANONICAL_APPLIED_REVIEW_MISSING");
+        const auto snapshot=project_owner().capture_private_m12_search_baseline();
+        const auto now=fanout_.current_owner_snapshot();
+        const auto pcm=selector_.processed_realization_snapshot();
+        const auto id=selector_.processed_realization_id();
+        const auto owners=capture_canonical_live_registry_scope(session_->capture);
+        if(!snapshot||!now||!id||!owners)return fail(Phase::verification_incomplete,"L3_CANONICAL_READBACK_UNAVAILABLE");
+        readback_=ActualProductReadback::capture(review_->transaction(),*snapshot.value(),product_.upstream.chain,
+            *owners,pcm,*id,now->epoch);
+        if(!readback_||!evidence_current())return fail(Phase::verification_incomplete,"L3_CANONICAL_READBACK_STALE");
+        const auto& result=review_->result();
+        auto job=ActualProductVerificationJob::create(*readback_,session_,result.apply_fixed,
+            *result.search->experiment.selected_evidence);
+        if(!job)return fail(Phase::verification_incomplete,"L3_CANONICAL_VERIFICATION_CAPTURE_FAILED");
+        try{
+            auto stop=std::make_shared<std::atomic<bool>>(false);
+            auto task=std::async(std::launch::async,[job=std::move(*job),stop]{return job.execute(stop.get());});
+            cancel_=std::move(stop);verification_=std::move(task);phase_=Phase::verifying;return true;
+        }catch(...){return fail(Phase::verification_incomplete,"L3_CANONICAL_VERIFICATION_DISPATCH_EXCEPTION");}
+    }
+    [[nodiscard]] bool fail(Phase phase,std::string reason){phase_=phase;error_=std::move(reason);return false;}
+    [[nodiscard]] ProjectSessionViewModel& project_owner()const noexcept{return product_.upstream.project;}
+    [[nodiscard]] bool owner()const noexcept{return QThread::currentThread()==project_owner().thread();}
+    [[nodiscard]] bool current(const NativeQtProductSession& session)const {
+        return native_qt_search_still_current_on_owner(product_,fanout_,selector_,gold_,session.capture);
+    }
+    Controllers product_;
+    const Fanout& fanout_;
+    const AuditionSourceSelector& selector_;
+    const GoldSelectionViewModel& gold_;
+    Phase phase_{Phase::idle};
+    std::string error_;
+    bool stale_cancel_{};
+    SeedPermissions permissions_;
+    std::shared_ptr<const NativeQtProductSession> session_;
+    std::shared_ptr<std::atomic<bool>> cancel_;
+    std::optional<CleanProductReview> review_;
+    std::optional<ActualProductReadback> readback_;
+    std::optional<ActualProductNumericalEvidence> evidence_;
+    std::chrono::steady_clock::time_point publication_started_{};
+    std::future<QtDiagnosticResult> search_;
+    std::future<std::optional<ActualProductNumericalEvidence>> verification_;
+};
+} // namespace rgsml::app::l3_automatch::canonical
