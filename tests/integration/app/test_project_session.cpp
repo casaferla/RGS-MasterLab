@@ -15,6 +15,7 @@
 #include "internal/l3_native_quality_names.hpp"
 #include "internal/l3_native_binding_residual_audit.hpp"
 #include "internal/l3_m08_native_gold_proximity.hpp"
+#include "internal/l3_native_candidate_safety_audit.hpp"
 #include "internal/l3_native_automatch_worker.hpp"
 #include "internal/l3_native_residual_reconcile.hpp"
 #include "internal/m18_product_project_save_binding.hpp"
@@ -1119,7 +1120,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         QVERIFY(a::bind_product_native_fft_metadata(spec,nativeRateHz));
         QVERIFY(a::bind_original_pair_profile_common(spec,original));
         constexpr std::array<const char*,2> orderNames{"TS-COMP","COMP-TS"};
-        std::array<unsigned,2> attempts{},measured{},ceilingPass{};
+        std::array<unsigned,2> attempts{},measured{},ceilingPass{},safetyPass{};
         std::array<std::optional<double>,2> bestCeilingPassingTarget{};
         unsigned profile=0;
         for(const double threshold:{-24.0,-18.0}) {
@@ -1182,6 +1183,12 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                     const auto population=assembler.complete_canonical_population();
                     QVERIFY(population);
                     QVERIFY(a::m11_frozen::bind_native_fixed_to_candidate(fixed,*population,policy.amount));
+                    const auto safety=a::audit_native_candidate_safety(fixed,original,*actual.value(),candidateOwner,*population,
+                        policy.amount,policy.independent_ceiling_db_tp);
+                    if(safety.passes())++safetyPass[arm];
+                    qInfo("Dynamics order AB safety arm=%s profile=%u peak=%d protected=%d stereo=%d hard_pass=%d",
+                        orderNames[arm],profile,static_cast<int>(safety.peak.reason),static_cast<int>(safety.protected_k.reason),
+                        safety.stereo?static_cast<int>(safety.stereo->reason):-1,safety.passes()?1:0);
                     const auto loss=a::m10_frozen::diagnostic_native_target_loss(
                         fixed,*population,policy.amount,completed->result.search.fixed_gate.targets.corrective);
                     const auto proximity=a::m08_frozen::measure_native_gold_proximity(
@@ -1225,8 +1232,8 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         QCOMPARE(attempts[0],4U);
         QCOMPARE(attempts[1],4U);
         for(unsigned arm=0;arm<2U;++arm) {
-            qInfo("Dynamics order AB summary arm=%s attempted=%u measured=%u ceiling_pass=%u",
-                orderNames[arm],attempts[arm],measured[arm],ceilingPass[arm]);
+            qInfo("Dynamics order AB summary arm=%s attempted=%u measured=%u ceiling_pass=%u hard_safety_pass=%u",
+                orderNames[arm],attempts[arm],measured[arm],ceilingPass[arm],safetyPass[arm]);
             if(bestCeilingPassingTarget[arm])
                 qInfo("Dynamics order AB summary arm=%s best_ceiling_passing_Jtarget=%.12g",
                     orderNames[arm],*bestCeilingPassingTarget[arm]);
