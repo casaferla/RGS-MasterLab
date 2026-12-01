@@ -1035,8 +1035,18 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         const auto editedPath=dir.filePath(QStringLiteral("canonical-viewmodel-fine-tuned.rgsml"));
         session.project.saveProjectAs(QUrl::fromLocalFile(editedPath));
         QVERIFY2(QFileInfo::exists(editedPath),qPrintable(session.project.error_message()));
+        bool restoredBoundary=false,retiredAtBoundary=false;
+        const auto openObserver=QObject::connect(&session.project,&app::ProjectSessionViewModel::autoMatchAmountsRestored,
+            &vm,[&]{
+                restoredBoundary=true;
+                retiredAtBoundary=!vm.can_start()&&!vm.can_adopt()&&!vm.can_undo()&&!vm.can_redo()&&
+                    vm.review_text().isEmpty()&&vm.review_metrics_text().isEmpty()&&
+                    vm.achieved_match().isEmpty()&&!vm.can_copy_verification_diagnostics();
+            },Qt::DirectConnection);
         session.project.openProject(QUrl::fromLocalFile(editedPath));
+        QObject::disconnect(openObserver);
         QVERIFY2(session.project.error_message().isEmpty(),qPrintable(session.project.error_message()));
+        QVERIFY(restoredBoundary&&retiredAtBoundary);
         QTRY_COMPARE_WITH_TIMEOUT(vm.status_text(),QStringLiteral("READY"),10000);
         QVERIFY(!vm.can_undo()&&!vm.can_redo()&&vm.achieved_match().isEmpty());
         QVERIFY(ids()==initialIds);
