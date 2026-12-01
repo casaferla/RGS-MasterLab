@@ -10,6 +10,7 @@ struct AttemptObservation final {
     bool peak_pass{},protected_pass{},stereo_required{},stereo_pass{};
     m10_frozen::P2ActualM16SafetyReason peak_reason{m10_frozen::P2ActualM16SafetyReason::unbound_or_invalid_source};
     std::optional<double> independent_ceiling;
+    std::optional<double> measured_l01_db{};
 };
 [[nodiscard]] inline AttemptObservation summarize_attempt(const NativeDraftQualification& evidence) {
     AttemptObservation out;
@@ -22,6 +23,17 @@ struct AttemptObservation final {
     out.peak_pass=evidence.safety.peak.passes();
     out.peak_reason=evidence.safety.peak.reason;
     out.independent_ceiling=evidence.independent_ceiling;
+    // Preserve only the measured scalar, never synthesize an observation
+    // from peak, Gain settings or an absent native binding.
+    for(const auto& slot:evidence.native_population) {
+        if(slot.binding_id!="rgsml.reference-match.binding.loudness.l01")continue;
+        if(slot.configured.size()==1U) {
+            const auto& c=slot.configured.front();
+            if(c.current_valid&&c.current_candidate_z&&std::isfinite(*c.current_candidate_z))
+                out.measured_l01_db=*c.current_candidate_z;
+        }
+        break;
+    }
     out.protected_pass=evidence.safety.protected_k.is_admissible();
     out.stereo_required=evidence.safety.stereo_required;
     out.stereo_pass=!out.stereo_required||(evidence.safety.stereo&&evidence.safety.stereo->passes_hard_gate());
