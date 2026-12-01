@@ -7,9 +7,10 @@ def fixture(vectors, losses=(1, 1, 1, 1)):
     return dict(fixed_proximity=dict(domains={
         n: dict(requested=True, available=True, raw_pct=0.0) for n in DOMAIN_NAMES}),
         fixed_target=dict(domains={n: dict(loss=v) for n, v in zip(DOMAIN_NAMES, losses)}),
-        seed_domain_frontier=dict(frontier=[
-            dict(index=i, raw_pct=dict(zip(DOMAIN_NAMES, values)), balanced_target=1.0)
-            for i, values in enumerate(vectors)]))
+        corrective_domains=[n for n, loss in zip(DOMAIN_NAMES, losses) if loss>0],
+        measured_candidate_pool=[
+            dict(phase="seed", index=i, sha256=f"{i+1:064x}", raw_pct=dict(zip(DOMAIN_NAMES, values)), raw_target=1.0)
+            for i, values in enumerate(vectors)])
 
 
 class SamePoolPolicyTests(unittest.TestCase):
@@ -36,11 +37,26 @@ class SamePoolPolicyTests(unittest.TestCase):
         data["fixed_proximity"]["domains"]["Stereo"]["available"] = False
         self.assertEqual(compare_same_pool(data)["status"], "incomparable-fixed")
 
+    def test_missing_native_mask_is_not_inferred(self):
+        data = fixture([(1, 2, 3, 4)])
+        del data["corrective_domains"]
+        self.assertEqual(compare_same_pool(data)["status"], "incomparable-missing-native-archive")
+
+    def test_identical_index_across_phases_is_not_duplicate_graph(self):
+        data = fixture([(1, 6, 14, 60), (3, 5, 14, 19)])
+        data["measured_candidate_pool"][1].update(phase="idir", index=0)
+        value = compare_same_pool(data)
+        self.assertEqual(value["weakest_choice"]["phase"], "idir")
+        data["measured_candidate_pool"][1]["sha256"] = data["measured_candidate_pool"][0]["sha256"]
+        with self.assertRaises(ValueError):
+            compare_same_pool(data)
+
     def test_one_requested_domain(self):
         data = fixture([(1, 2, 3, 4), (0, 1, 2, 5)])
+        data["corrective_domains"] = ["Loudness"]
         for name in DOMAIN_NAMES[:3]:
             data["fixed_proximity"]["domains"][name]["requested"] = False
-            for row in data["seed_domain_frontier"]["frontier"]:
+            for row in data["measured_candidate_pool"]:
                 del row["raw_pct"][name]
         result = compare_same_pool(data)
         self.assertEqual(result["mean_choice"]["index"], 1)
