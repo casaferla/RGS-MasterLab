@@ -243,6 +243,8 @@ def summary(report):
         "fixed_target": target(report, "fixed"),
         "fixed_proximity": proximity(report, "fixed"),
     }
+    policies = entries(report, "policy")
+    out["bounded_input_gain_hypotheses"] = flag(one(policies, "gain hypothesis policy"), "bounded_input_gain_hypotheses") if policies else None
     matched = re.findall(r"Canonical music fixed already satisfies=([01])(?=\s|$)", report)
     if len(matched) != 1:
         raise ValueError("missing or repeated Fixed-satisfied marker")
@@ -306,7 +308,7 @@ def summary(report):
 def bind_provenance(quality, provenance):
     if (provenance.get("schema") != "rgsml.music-replay-provenance/1"
             or provenance.get("wav_sha256") != EXPECTED
-            or provenance.get("profile") not in ("quality", "transition", "canonical-parity")
+            or provenance.get("profile") not in ("quality", "transition", "canonical-parity", "canonical-recovery")
             or re.fullmatch(r"[a-f0-9]{40}", provenance.get("commit", "")) is None
             or re.fullmatch(r"[a-f0-9]{64}", provenance.get("executable_sha256", "")) is None
             or not isinstance(provenance.get("run_id"), int) or provenance["run_id"] <= 0

@@ -9,6 +9,7 @@ PROFILES = {
     "dynamics-order": (False, False, True, True),
     "transition": (True, True, True, True),
     "canonical-parity": (True, False, False, False),
+    "canonical-recovery": (True, False, False, False),
 }
 
 
@@ -38,6 +39,7 @@ def outputs(profile):
         "profile": profile,
         "quality": str(quality).lower(),
         "canonical_parallel": str(profile == "canonical-parity").lower(),
+        "canonical_recovery": str(profile == "canonical-recovery").lower(),
         "legacy_serial": str(serial).lower(),
         "legacy_parallel": str(parallel).lower(),
         "dynamics_order": str(dynamics).lower(),

@@ -39,6 +39,10 @@ class CanonicalSeedParityTests(unittest.TestCase):
         value = compare(arm(ready=False), arm(2, ready=False))
         self.assertEqual(value["status"], "matched-negative-outcome")
 
+    def test_different_gain_hypothesis_policy_is_incomparable(self):
+        other = arm(2).replace("bounded_input_gain_hypotheses=0", "bounded_input_gain_hypotheses=1")
+        self.assertEqual(compare(arm(), other)["status"], "incomparable-fixed-or-policy")
+
     def test_different_fixed_is_incomparable(self):
         other = arm(2).replace("role=fixed sha256="+"a"*64, "role=fixed sha256="+"b"*64)
         self.assertEqual(compare(arm(), other)["status"], "incomparable-fixed-or-policy")

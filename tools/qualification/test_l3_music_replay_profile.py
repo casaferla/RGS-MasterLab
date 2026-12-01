@@ -33,6 +33,16 @@ class ProfileTests(unittest.TestCase):
             self.assertEqual(value[key], "false")
         self.assertEqual(outputs("quality")["canonical_parallel"], "false")
 
+    def test_recovery_is_a_distinct_same_wav_experiment(self):
+        value = outputs(resolve("push", head_message="research [music=canonical-recovery]"))
+        self.assertEqual(value["quality"], "true")
+        self.assertEqual(value["canonical_recovery"], "true")
+        for key in ("canonical_parallel", "legacy_serial", "legacy_parallel", "legacy_compare",
+                    "dynamics_order", "transition_compare"):
+            self.assertEqual(value[key], "false")
+        self.assertEqual(outputs("quality")["canonical_recovery"], "false")
+        self.assertEqual(outputs("canonical-parity")["canonical_recovery"], "false")
+
     def test_commit_body_does_not_opt_in(self):
         self.assertEqual(resolve("push", head_message="Docs\n[music=transition]"), "quality")
 

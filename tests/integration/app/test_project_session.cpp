@@ -766,6 +766,11 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         research.budget.refinement.balanced_residual_priority=true;
         research.allow_combined_stereo_hypothesis=true;
         research.diversified_joint_hypotheses=true;
+        const auto gainMode=qEnvironmentVariable("RGSML_L3_CANONICAL_GAIN_HYPOTHESES",QStringLiteral("0"));
+        QVERIFY(gainMode==QStringLiteral("0")||gainMode==QStringLiteral("1"));
+        research.bounded_input_gain_hypotheses=gainMode==QStringLiteral("1");
+        qInfo("Canonical music policy bounded_input_gain_hypotheses=%d",
+            research.bounded_input_gain_hypotheses?1:0);
         research.allow_mixed_direction_proposal=policy.allow_mixed_direction_proposal;
         research.allow_crest_probe=policy.allow_crest_probe;
         unsigned serial=0U;
