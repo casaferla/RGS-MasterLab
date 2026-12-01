@@ -3,6 +3,7 @@
 #include "internal/l3_canonical_dynamics_augmentation.hpp"
 #include "internal/l3_canonical_tonal_joint_refit.hpp"
 #include "internal/l3_canonical_measured_tonal_gain.hpp"
+#include "internal/l3_canonical_tonal_gain_round.hpp"
 #include "internal/l3_canonical_seed_archive.hpp"
 #include "internal/l3_canonical_peak_repair_round.hpp"
 #include "internal/l3_canonical_gain_coupled_proposals.hpp"
@@ -695,6 +696,51 @@ private slots:
         QVERIFY(canonical::nominate_seed_centers(stream,screen,requested).dynamics==std::optional<std::size_t>{0U});
         screen.cancelled=true;
         QVERIFY(canonical::nominate_seed_centers(stream,screen,requested).distinct().empty());
+    }
+    void canonicalMeasuredTonalGainRoundRequiresNewAdmission() {
+        const auto base=canonical_fixture(false);QVERIFY(base);
+        canonical::SeedPermissions allow;allow.allow_payload_change.fill(true);allow.allow_activation.fill(true);
+        const auto band=dsp::EqBandParameters::create(uuid("be000000-0000-4000-8000-000000000784"),
+            true,dsp::EqFilterType::BELL,dsp::EqRouting::STEREO,dsp::BellPayload{1000.0,-2.0,0.707});
+        QVERIFY(band);
+        const auto eq=dsp::ParametricEqParameters::create({*band.value()});QVERIFY(eq);
+        const canonical::SlotEdit edit{canonical::Slot::peq,base->bindings[1].instance_id,*eq.value(),false};
+        const auto parent=canonical::draft(*base,std::span<const canonical::SlotEdit>{&edit,1});QVERIFY(parent);
+        canonical::SeedRequest request;request.family.tonal_eq_prefix=1U;
+        const std::vector<canonical::SeedStreamEntry> stream{{request,canonical::SeedDisposition::ready,*parent}};
+        canonical::SeedScreenResult screen;
+        screen.winner=0U;screen.evidence=canonical_scheduler_fixture_evidence(*parent,2.0);
+        canonical::AttemptObservation obs;obs.peak_pass=true;obs.protected_pass=true;obs.stereo_pass=true;
+        obs.independent_ceiling=0.0;obs.full_m16_peak=0.8;obs.measured_l01_db=-15.0;
+        obs.domain_proximity[0]=0.2;
+        screen.trials.push_back({0U,true,true,0.5,obs,0});
+        const auto fixed=canonical_loudness_cost(4.0);
+        const auto plans=canonical::plan_tonal_gain_probes(*base,stream,screen,allow,0.0,-12.0,2U);
+        QVERIFY(plans&&plans->size()==1U);
+        QCOMPARE(plans->front().parent_l01_db,-15.0);
+        QCOMPARE(plans->front().target_l01_db,-12.0);
+        std::size_t invocations=0U;
+        const auto rejected=canonical::evaluate_tonal_gain_probes(*base,stream,screen,fixed,allow,0.0,-12.0,2U,
+            [&](const auto& candidate)->std::optional<canonical::NativeDraftQualification>{
+                ++invocations;
+                return canonical_scheduler_fixture_evidence(candidate,3.0);
+            });
+        QVERIFY(rejected&&rejected->attempts.size()==1U&&!rejected->winner);
+        const auto accepted=canonical::evaluate_tonal_gain_probes(*base,stream,screen,fixed,allow,0.0,-12.0,2U,
+            [&](const auto& candidate)->std::optional<canonical::NativeDraftQualification>{
+                ++invocations;
+                return canonical_scheduler_fixture_evidence(candidate,1.0);
+            });
+        QVERIFY(accepted&&accepted->winner&&accepted->evidence);
+        QCOMPARE(invocations,std::size_t{2});
+        QVERIFY(accepted->evidence->candidate_identity==accepted->attempts[0].proposal.draft.candidate_identity);
+        screen.trials[0].observation->measured_l01_db.reset();
+        const auto missing=canonical::plan_tonal_gain_probes(*base,stream,screen,allow,0.0,-12.0,2U);
+        QVERIFY(missing&&missing->empty());
+        screen.trials[0].observation->measured_l01_db=-15.0;
+        screen.trials[0].admissible=false;
+        const auto unsafe=canonical::plan_tonal_gain_probes(*base,stream,screen,allow,0.0,-12.0,2U);
+        QVERIFY(unsafe&&unsafe->empty());
     }
     void canonicalMeasuredTonalGainUsesParentPeakAndPreservesPeq() {
         const auto base=canonical_fixture(false);QVERIFY(base);
