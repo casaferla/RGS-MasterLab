@@ -55,6 +55,14 @@ def compare(baseline, experiment, provenance, mode):
                   baseline_idir=a["trials"]["idir"], experiment_idir=b["trials"]["idir"],
                   baseline_pass_attempts=a["idir_pass_attempts"], experiment_pass_attempts=b["idir_pass_attempts"],
                   baseline_timing_ms=a["timing_ms"], experiment_timing_ms=b["timing_ms"])
+    result["baseline_eligibility"] = a.get("idir_eligibility")
+    result["experiment_eligibility"] = b.get("idir_eligibility")
+    if status == "inconclusive-no-coupled-trial" and b.get("idir_eligibility"):
+        e = b["idir_eligibility"]
+        result["coupled_missing_reason"] = ("input-gain-coordinate-unavailable" if not e["input_gain_eligible"]
+            else "no-legal-coupled-proposal" if not e["coupled_proposed"]
+            else "no-dispatched-coupled-block" if not e["coupled_dispatched"]
+            else "no-measured-coupled-trial")
     if status == "measured-comparison" and a["status"] == b["status"] == "diagnostic-ready":
         p, q = a["fresh_proximity"], b["fresh_proximity"]
         result["raw_target_delta"] = b["fresh_target"]["raw"] - a["fresh_target"]["raw"]
