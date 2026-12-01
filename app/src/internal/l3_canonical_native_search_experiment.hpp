@@ -54,7 +54,7 @@ template<class Coordinates>
         return observed;
     };
     auto search=run_search_experiment(baseline,stream,fixed_target,budget,permissions,measure,
-        coordinates,cancellation,parallel,assessment.corrective);
+        coordinates,cancellation,parallel,assessment.corrective,independent_ceiling);
     if(!search)return {};
     NativeSearchExperiment out{std::move(*search),{},{},0U,{},{},{},0};
     if(out.search.cancelled||out.search.no_improvement||!out.search.refinement)return out;
