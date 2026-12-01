@@ -1026,7 +1026,11 @@ jobs:
           $report=Join-Path $env:RUNNER_TEMP 'replay-work-dynamics-witness.txt'
           $manifest=Join-Path $env:RUNNER_TEMP 'replay-provenance.json'
           $result=Join-Path $env:RUNNER_TEMP 'replay-work-dynamics-witness.json'
-          python ./tools/qualification/l3_work_dynamics_report.py --report "$report" --provenance "$manifest" --output "$result"
+          $control=Join-Path $env:RUNNER_TEMP 'replay-full-amount-control.txt'
+          $controlJson=Join-Path $env:RUNNER_TEMP 'replay-full-amount-control.json'
+          python ./tools/qualification/l3_canonical_quality_report.py --report "$control" --json "$controlJson" --provenance "$manifest"
+          if ($LASTEXITCODE -ne 0) { throw 'FULL_AMOUNT_CONTROL_REPORT_FAILED' }
+          python ./tools/qualification/l3_work_dynamics_report.py --report "$report" --provenance "$manifest" --control "$control" --output "$result"
           if ($LASTEXITCODE -ne 0) { throw 'WORK_DYNAMICS_REPORT_FAILED' }
           Get-Content -LiteralPath $result >> $env:GITHUB_STEP_SUMMARY
       - name: Validate standalone canonical quality evidence
