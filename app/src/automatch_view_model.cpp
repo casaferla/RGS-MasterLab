@@ -766,8 +766,8 @@ void AutoMatchViewModel::refresh() {
         if(canonicalAction_->review())canonicalAction_->cancel();
         if(action_.retire_after_history_transition()&&canonicalAction_->retire_after_project_open()){
             canonicalSelected_=false;retirePreviousProject_=false;error_.clear();
-            search_clock_running_=false;finished_search_ms_=-1;candidate_activity_.reset();
-            requested_domain_bits_=0U;
+            search_clock_running_=false;finished_search_ms_=-1;search_clock_.invalidate();
+            candidate_activity_.reset();activity_snapshot_=0U;requested_domain_bits_=0U;
         }
     }
     const auto searching=canonical_selected()?canonicalAction_->phase()==can::CleanProductAction::Phase::searching:
