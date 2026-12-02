@@ -2,6 +2,7 @@
 import math
 from collections import Counter
 from compare_l3_canonical_music import entries, finite, optional_number, same
+from l3_independent_stereo_report import reconcile as reconcile_raw_stereo
 
 
 BINDINGS = tuple([f"T{i:02}" for i in range(1, 7)] +
@@ -111,12 +112,16 @@ def summarize(report, requested=None):
     stereo = unique(entries(report, "stereo safety"), key)
     if set(headers) != set(observations) or set(stereo) != set(observations):
         raise ValueError("incomplete protection or independent stereo ledger")
-    by_key, costs = {}, {}
+    by_key, costs, broadband, cutoff = {}, {}, {}, {}
     for row in entries(report, "protection row"):
         by_key.setdefault(key(row), []).append(row)
     for row in entries(report, "protection cost"):
         costs.setdefault(key(row), []).append(row)
-    if (set(by_key) | set(costs))-set(headers):
+    for row in entries(report, "stereo broadband"):
+        broadband.setdefault(key(row), []).append(row)
+    for row in entries(report, "stereo cutoff"):
+        cutoff.setdefault(key(row), []).append(row)
+    if (set(by_key) | set(costs) | set(broadband) | set(cutoff))-set(headers):
         raise ValueError("orphan component/cost rows")
     domains = {}
     for row in entries(report, "trial domain"):
@@ -143,7 +148,8 @@ def summarize(report, requested=None):
                    strict_reason=int(row["strict_reason"]), first_bad=int(row["first_bad"]),
                    independent_stereo_reason=int(st["reason"]), independent_stereo_cutoff=int(st["cutoff"]),
                    peak_pass=flag(obs, "peak_pass"), stereo_pass=flag(obs, "stereo_pass"),
-                   comparable=comparable, hard_eligible=hard)
+                   comparable=comparable, hard_eligible=hard,
+                   independent_stereo=reconcile_raw_stereo(st, broadband.get(k, []), cutoff.get(k, [])))
         if not out["available"]:
             if int(row["rows"]) or k in by_key or k in costs:
                 raise ValueError("unavailable shadow contains fabricated evidence")
