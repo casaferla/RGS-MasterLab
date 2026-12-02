@@ -6,7 +6,7 @@ from unittest.mock import patch
 from pathlib import Path
 import wave
 import zipfile
-from l3_public_music_corpus import RATE, SECONDS, wav_excerpt, zip_wav, extract_metrics, PAIRS, attest_outcome, run_cases, attest_configuration, fixed_support_evidence, verify_original, digest, idir_execution_evidence, common_excerpt_frames, MIN_REFERENCE_GRADE_SECONDS, pair_pcm_evidence
+from l3_public_music_corpus import RATE, SECONDS, wav_excerpt, zip_wav, extract_metrics, PAIRS, attest_outcome, run_cases, attest_configuration, fixed_support_evidence, verify_original, digest, idir_execution_evidence, common_excerpt_frames, MIN_REFERENCE_GRADE_SECONDS, pair_pcm_evidence, idir_context_evidence
 
 
 CONFIG = ("Canonical music configuration global=1 tonal=1 dynamics=1 stereo=1 loudness=1 ceiling_db_tp=0\n"
@@ -35,6 +35,29 @@ class CorpusTests(unittest.TestCase):
                     report.replace("passes=2 stop=2", "passes=2 stop=0")):
             with self.assertRaises(ValueError):
                 idir_execution_evidence(bad)
+
+    def test_idir_context_distinguishes_gain_only_from_joint_refinement(self):
+        # Native CI134 cross-genre graph: only Input Gain active.
+        sha = "a" * 64
+        report = "\n".join([
+            f"Canonical music IDIR start role=seed sha256={sha} active_mask=1 input_gain_db=-1.8265024968930827",
+            f"Canonical music winner graph role=seed sha256={sha}",
+            "Canonical music IDIR trial index=0 slot=0 gain_coupled=0",
+            f"Canonical music IDIR graph index=0 center={sha} trial={'b'*64}",
+            "Canonical music IDIR eligibility slot_mask=1 coupled_proposed=0 coupled_dispatched=0",
+        ])
+        evidence = idir_context_evidence(report)
+        self.assertTrue(evidence["input_gain_active"])
+        self.assertEqual(evidence["other_active_slots"], [])
+        self.assertEqual(evidence["coupled_dispatched"], 0)
+        self.assertIsNone(idir_context_evidence("no search"))
+        for bad in (report.replace("slot_mask=1", "slot_mask=3"),
+                    report.replace("slot=0", "slot=1"),
+                    report.replace("gain_coupled=0", "gain_coupled=1"),
+                    report.replace("center=" + sha, "center=" + "c"*64),
+                    report.replace("input_gain_db=-1.8265024968930827", "input_gain_db=nan")):
+            with self.assertRaises(ValueError):
+                idir_context_evidence(bad)
 
     def test_original_sha256_pinned_independently_of_excerpt(self):
         with tempfile.TemporaryDirectory() as d:
