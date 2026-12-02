@@ -13,6 +13,7 @@ struct NativeEqPrefix final {
     std::optional<dsp::ParametricEqParameters> canonical_refitted_payload{};
     std::optional<double> canonical_refit_initial_cost{},canonical_refit_final_cost{};
     std::size_t canonical_refit_moves{};
+    std::size_t canonical_geometry_moves{};
 };
 // The dictionary must contain the exact legal canonical atoms and their
 // allocated band IDs. The full active population stays in the fit.
