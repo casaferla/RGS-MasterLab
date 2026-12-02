@@ -44,10 +44,18 @@ def compare(control, adaptive, provenance):
         return result
     def key(row):
         return tuple(sorted(row["family"].items())), row["gain_fraction"]
-    left = {key(r): r for r in a["seed_families"] if r["disposition"] == "ready"}
-    right = {key(r): r for r in b["seed_families"] if r["disposition"] == "ready"}
+    def indexed(value):
+        rows = [r for r in value["seed_families"] if r["disposition"] == "ready"]
+        out = {key(r): r for r in rows}
+        if len(out) != len(rows):
+            raise ValueError("ambiguous repeated family")
+        return out
+    left, right = indexed(a), indexed(b)
     sa, sb = index_slots(control), index_slots(adaptive)
+    ga = {count(r, "index"): r["sha256"] for r in entries(control, "seed graph")}
+    gb = {count(r, "index"): r["sha256"] for r in entries(adaptive, "seed graph")}
     common = 0
+    changed = 0
     for k in left.keys() & right.keys():
         x, y = left[k], right[k]
         slots_a, slots_b = sa.get(x["index"], {}), sb.get(y["index"], {})
@@ -59,6 +67,10 @@ def compare(control, adaptive, provenance):
             if slots_a[slot][2] != slots_b[slot][2] and not (
                     slot == 2 and x["family"]["spectral"] == 1 and b["adaptive_expansion_available"]):
                 raise ValueError("unrelated DSP payload change")
+        if (slots_a == slots_b) != (ga[x["index"]] == gb[y["index"]]):
+            raise ValueError("typed slot and graph identity evidence disagree")
+        if slots_a != slots_b:
+            changed += 1
         if slots_a == slots_b:
             common += 1
             if any(x.get(k) != y.get(k) for k in ("measured", "admissible", "balanced_target",
@@ -71,9 +83,10 @@ def compare(control, adaptive, provenance):
     pair_trials = [r for r in b["seed_families"] if r["disposition"] == "ready"
                    and r["family"]["spectral"] == 1 and r["family"]["transient"]
                    and not r["family"]["comp"]]
-    return dict(status="measured-comparison" if b["adaptive_expansion_available"] and pair_trials
+    return dict(status="measured-comparison" if b["adaptive_expansion_available"] and any(r["measured"] for r in pair_trials)
                 else "inconclusive-no-adaptive-pair",
-                authorizes_product_apply=False, unchanged_control_graphs=common,
+                authorizes_product_apply=False, unchanged_control_graphs=common, changed_matched_dynamics_graphs=changed,
+                removed_family_count=len(left.keys()-right.keys()), added_family_count=len(right.keys()-left.keys()),
                 adaptive_pair_trials=pair_trials, achieved_delta_pp=delta,
                 control_status=a["status"], adaptive_status=b["status"],
                 control_attempts=a["attempts"], adaptive_attempts=b["attempts"],
