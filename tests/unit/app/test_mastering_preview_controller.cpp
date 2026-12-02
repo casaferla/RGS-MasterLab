@@ -1309,6 +1309,13 @@ testM12ExtendedRefRegistryPreservesProductManualOwner()
     QVERIFY(ticket);
     auto ownedTicket=std::make_shared<const
         m::M12ImmutableProductPreviewTicket>(std::move(*ticket.value()));
+    MasteringPreviewController::PreviewJob cancelledJob{
+        1U,prepared,state.value()->chain(),bindings,extended,ownedTicket,{},
+        std::make_shared<std::atomic<bool>>(true)};
+    const auto cancelled=m::render_m12_exact_product_preview_job(*ownedTicket,cancelledJob,
+        *core::FrameCount::create(4096).value());
+    QVERIFY(!cancelled);
+    QCOMPARE(cancelled.error()->message(),std::string("L3_M12_REPLAY_CANCELLED"));
     std::shared_ptr<render::RenderResult> published;
     MasteringPreviewController controller{
         state.value(),[prepared]{return prepared;},
