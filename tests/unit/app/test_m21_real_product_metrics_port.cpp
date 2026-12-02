@@ -20,6 +20,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <numbers>
+#include <limits>
 #include <utility>
 
 namespace rgsml::tests {
@@ -29,6 +30,7 @@ class M21RealProductMetricsPortTest final : public QObject {
 private slots:
     void actualM19M20GoldMinusPreparedWithAuthenticM16TP();
     void mismatchedScopeOrUntrustedOwnerDenied();
+    void malformedNextGenerationCannotRetireCurrentEvidence();
     void l2FullTrackPairPreservesM21DeltasAndRateIndependence();
     void l2RejectsMissingStaleAndUnsupportedScopes();
     void l3OfflineSearchScoresCurrentRealM21ProducerEvidence();
@@ -116,6 +118,43 @@ actualM19M20GoldMinusPreparedWithAuthenticM16TP()
     const auto stale=guard.view();
     QCOMPARE(stale.prepared_to_gold[1].quality,Quality::stale);
     QCOMPARE(stale.columns[1]->lifecycle,Lifecycle::current);
+}
+
+void M21RealProductMetricsPortTest::
+malformedNextGenerationCannotRetireCurrentEvidence()
+{
+    using namespace app::m21_private;
+    Snapshot prior;
+    prior.column=Column::processed;
+    prior.generation_token=1U;
+    prior.resource_identity="prior-processed";
+    prior.analysis_scope_label="Full Track";
+    prior.scope_frames=48000U;
+    prior.sample_rate_hz=48000U;
+    prior.lifecycle=Lifecycle::current;
+    prior.metrics[0]={-16.0,Quality::present,{}};
+    PrivatePublicationGuard guard;
+    QVERIFY(guard.publish_next(prior));
+    auto next=prior;
+    next.generation_token=2U;
+    next.resource_identity="next-processed";
+    next.metrics[0]={-15.0,Quality::present,{}};
+    auto malformed=next;
+    malformed.metrics[0].unrounded=std::numeric_limits<double>::quiet_NaN();
+    QVERIFY(!guard.publish_next(malformed));
+    const auto unchanged=guard.view();
+    QVERIFY(unchanged.columns[2]);
+    QCOMPARE(unchanged.columns[2]->generation_token,UINT64_C(1));
+    QCOMPARE(unchanged.columns[2]->lifecycle,Lifecycle::current);
+    QCOMPARE(unchanged.columns[2]->resource_identity,prior.resource_identity);
+    QVERIFY(guard.publish_next(next));
+    QVERIFY(!guard.publish_next(next));
+    QVERIFY(!guard.publish_next(prior));
+    const auto accepted=guard.view();
+    QVERIFY(accepted.columns[2]);
+    QCOMPARE(accepted.columns[2]->generation_token,UINT64_C(2));
+    QCOMPARE(accepted.columns[2]->resource_identity,next.resource_identity);
+    QCOMPARE(accepted.columns[2]->metrics[0].unrounded,next.metrics[0].unrounded);
 }
 
 void M21RealProductMetricsPortTest::
