@@ -5,6 +5,7 @@
 #include <optional>
 #include <string>
 #include <vector>
+#include <utility>
 
 namespace rgsml::app::l3_automatch::m11_frozen {
 // Diagnostic only. The actual Product predicate, target mask, M10 cost
@@ -44,6 +45,9 @@ struct ProtectionShadow final {
         auto neutral=c;neutral.protected_by_m11_mask=false;
         if(!verify_frozen_protected_no_regression(std::span<const ProtectedComponent>{&neutral,1},
                 true,true).is_admissible())return {};
+        // Reject nonfinite arithmetic even for an unprotected row.
+        if(!std::isfinite(c.gold_z-c.prepared_z)||!std::isfinite(c.candidate_z-c.gold_z)||
+           !std::isfinite(c.fixed_z-c.gold_z))return {};
         row.v1_excess.reset();row.delta_rho_gold.reset();
         if(binding.transform==m07_frozen::Transform::fisher_z)
             row.delta_rho_gold=std::tanh(c.candidate_z)-std::tanh(c.gold_z);
