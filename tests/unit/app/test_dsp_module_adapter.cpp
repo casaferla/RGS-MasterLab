@@ -218,6 +218,12 @@ void DspModuleAdapterTest::testDynamicActivityProjectionPreservesBandOrder()
     auto row=window;std::swap(row.dynamic[1].bands[0],row.dynamic[1].bands[1]);QVERIFY(project(row).isEmpty());
     row=window;row.dynamic[1].band_count=1U;QVERIFY(project(row).isEmpty());
     row=window;row.dynamic[1].band_count=7U;QVERIFY(project(row).isEmpty());
+    row=window;
+    for(auto& bucket:row.dynamic)bucket.bands[1].band_id=bucket.bands[0].band_id;
+    QVERIFY(project(row).isEmpty());
+    row=window;
+    for(auto& bucket:row.dynamic)bucket.bands[1].routing=static_cast<dsp::EqRouting>(255);
+    QVERIFY(project(row).isEmpty());
 }
 
 void DspModuleAdapterTest::testActivityProjectionPreservesNativeGainValues()
