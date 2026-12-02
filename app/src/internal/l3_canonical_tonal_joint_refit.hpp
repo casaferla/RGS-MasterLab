@@ -11,6 +11,7 @@ struct TonalRefitResult final {
     double initial_proxy_cost{}, final_proxy_cost{};
     std::size_t accepted_moves{};
     std::size_t geometry_moves{};
+    double gain_only_proxy_cost{};
 };
 [[nodiscard]] inline std::optional<TonalRefitResult> refit_tonal_seed(
     const dsp::ParametricEqParameters& initial,
@@ -141,6 +142,7 @@ struct TonalRefitResult final {
     // Separate opt-in research phase: start from the gain-only fit,
     // permit local geometry moves, retain IDs and routing, and never
     // worsen the exact same proxy. Not enabled by the existing refit arm.
+    const double gain_only_cost=best;
     std::size_t geometry_moves=0U;
     if(refine_geometry)for(const double octaves:{0.25,0.125}) {
         for(std::size_t i=0;i<bands.size();++i) {
@@ -181,6 +183,6 @@ struct TonalRefitResult final {
     }
     auto payload=dsp::ParametricEqParameters::create(std::move(bands));
     if(!payload)return {};
-    return TonalRefitResult{std::move(*payload.value()),*first,best,accepted,geometry_moves};
+    return TonalRefitResult{std::move(*payload.value()),*first,best,accepted,geometry_moves,gain_only_cost};
 }
 } // namespace rgsml::app::l3_automatch::canonical
