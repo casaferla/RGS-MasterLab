@@ -84,6 +84,21 @@ class CorpusTests(unittest.TestCase):
         self.assertEqual(evidence["bindings"]["rgsml.reference-match.binding.dynamics.d02"]["paired"], 0)
         self.assertEqual(extract_metrics(report), {})
 
+    def test_native_attempt_budget_reconciliation(self):
+        row = ("Canonical music result ready=1 seed_trials=8 complement_trials=0 repair_trials=0 "
+               "tonal_gain_trials=0 idir_trials=2 qualification_attempts=10 fresh_attempts=1 total_attempts=11")
+        config = attest_configuration(CONFIG)
+        self.assertEqual(attempt_accounting(row, config)["total_attempts"], 11)
+        self.assertIsNone(attempt_accounting("no search", config))
+        for bad in (row + "\n" + row, row.replace("seed_trials=8", "seed_trials=9"),
+                    row.replace("idir_trials=2", "idir_trials=-1"),
+                    row.replace("complement_trials=0", "complement_trials=1"),
+                    row.replace("qualification_attempts=10", "qualification_attempts=9"),
+                    row.replace("fresh_attempts=1 total_attempts=11", "fresh_attempts=0 total_attempts=10"),
+                    row.replace("total_attempts=11", "total_attempts=17")):
+            with self.assertRaises(ValueError):
+                attempt_accounting(bad, config)
+
     def test_native_configuration_is_attested_not_assumed(self):
         self.assertEqual(attest_configuration(CONFIG)["amount"], [1]*5)
         for bad in (CONFIG.replace("global=1", "global=0.8"),
