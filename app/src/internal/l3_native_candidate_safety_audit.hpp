@@ -12,6 +12,7 @@ struct NativeCandidateSafetyAudit final {
     m11_frozen::NoRegressionResult protected_k;
     std::optional<m11_frozen::NativeStereoSafetyResult> stereo;
     bool stereo_required{};
+    std::optional<m11_frozen::NativeStereoRawSafety> stereo_raw{};
     [[nodiscard]] bool passes()const noexcept {
         return peak.passes()&&protected_k.is_admissible()&&
             (!stereo_required||(stereo&&stereo->passes_hard_gate()));
@@ -52,6 +53,7 @@ struct NativeCandidateSafetyAudit final {
                 policy.exact_current_source_candidate_and_canonical_safety_revision,
                 policy.no_forbidden_decorrelation_or_haas);
             out.stereo=m11_frozen::verify_m11_native_stereo_hard_safety(raw);
+            out.stereo_raw=raw;
         }
     }
     return out;
