@@ -1363,6 +1363,26 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             return core::Status::success();
         });
         qInfo("Canonical ViewModel transport: exact accepted PROCESSED owner, ID and binary64 channel storage delivered");
+        // M17 must start from the final accepted ordinary chain publication,
+        // never from a detached solver result or a PREPARED audition buffer.
+        QVERIFY(M18ProductCompleteBinding::reconcile_after_product_mutation(controllers,fanout));
+        const auto outputRate=core::SampleRate::create(rate.master_rate_hz());
+        QVERIFY(outputRate);
+        QVERIFY(!M18ProductCompleteBinding::can_offer_verified_master(controllers,fanout));
+        const auto masterInput=candidates.capture(reopenedPrepared,editedReopen,reopenedProcessedId,
+            session.masteringChainState->chain(),*terminal.value(),*outputRate.value());
+        QVERIFY2(masterInput,masterInput?"":masterInput.error()->message().c_str());
+        QVERIFY(masterInput.value()->prepared_owner==reopenedPrepared);
+        QVERIFY(masterInput.value()->manual_owner==editedReopen);
+        QCOMPARE(masterInput.value()->manual_realization_id.value,reopenedProcessedId->value);
+        QCOMPARE(masterInput.value()->manual_chain_revision,session.masteringChainState->chain().revision());
+        QCOMPARE(masterInput.value()->full_source_frames.value(),editedReopen->view().frame_count().value());
+        QCOMPARE(masterInput.value()->output_rate.value(),rate.master_rate_hz());
+        QVERIFY(!candidates.staged());
+        QVERIFY(!M18ProductCompleteBinding::can_offer_verified_master(controllers,fanout));
+        QVERIFY(session.selector.processed_realization_snapshot()==editedReopen);
+        QVERIFY(protectedTerminalCurrent());
+        qInfo("Canonical ViewModel export predecessor: exact accepted PROCESSED and current chain captured; no export authority");
         qInfo("Canonical ViewModel fine tuning: ordinary editor, obsolete history retired, exact PCM archive reopen");
         if(protectedP2Owner)qInfo("Canonical ViewModel protected P2: actual start/Apply/M13/Undo/Redo/fine tuning/archive, terminal unchanged");
         return;
