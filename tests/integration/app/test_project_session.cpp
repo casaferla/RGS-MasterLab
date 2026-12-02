@@ -11097,7 +11097,7 @@ void ProjectSessionTest::product_p2_slot_session_and_project_roundtrip()
     const auto unrelated=project::OpaqueJsonValue::parse(
         R"({"rgsml.autoMatchAmounts.v1":[67,81,73,92,55],"vendor.future":{"a":[true,7,"keep"]}})");
     QVERIFY(unrelated);
-    const auto draftOnly=dsp::StreamingTruePeakLimiterParameters::create(-3.25,2.5,4);
+    const auto draftOnly=dsp::StreamingTruePeakLimiterParameters::create(-3.25,2.5,5);
     QVERIFY(draftOnly);
     const auto combined=preferences::with_project_p2_draft(*unrelated.value(),std::optional{*draftOnly.value()});
     QVERIFY(combined);
