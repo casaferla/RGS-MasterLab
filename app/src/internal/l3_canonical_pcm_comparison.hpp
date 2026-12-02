@@ -49,10 +49,12 @@ namespace pcm_comparison_detail {
 // Narrow, directional diagnostic for M17's same-rate whole-programme
 // source-to-output bridge. No SRC, partial window, or arbitrary relabeling.
 [[nodiscard]] inline std::optional<PcmComparison> compare_same_rate_export_input(
-    audio::AudioBufferView source,audio::AudioBufferView output) {
+    audio::AudioBufferView source,audio::AudioBufferView output,core::FrameCount expectedFullFrames) {
     if(source.timebase().frame_domain_id()!=audio::FrameDomainId::SOURCE_PROCESSING_RATE||
        output.timebase().frame_domain_id()!=audio::FrameDomainId::OUTPUT_RATE||
-       source.absolute_start_frame().value()!=0||output.absolute_start_frame().value()!=0)return {};
+       source.absolute_start_frame().value()!=0||output.absolute_start_frame().value()!=0||
+       expectedFullFrames.value()<=0||source.frame_count()!=expectedFullFrames||
+       output.frame_count()!=expectedFullFrames)return {};
     return pcm_comparison_detail::compare_payload(source,output);
 }
 } // namespace rgsml::app::l3_automatch::canonical
