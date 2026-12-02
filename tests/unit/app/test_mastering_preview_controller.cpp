@@ -994,6 +994,7 @@ void MasteringPreviewControllerTest::testRenderFailurePreservesLastGoodAudio()
 
     auto prepared = make_unit_prepared_result();
     int publishCount = 0;
+    std::atomic<bool> failNext{false};
 
     MasteringPreviewController controller{
         state.value(),
@@ -1004,9 +1005,8 @@ void MasteringPreviewControllerTest::testRenderFailurePreservesLastGoodAudio()
         }
     };
 
-    bool failNext = false;
     controller.set_preview_executor([prepared, &failNext](const MasteringPreviewController::PreviewJob& job) {
-        if (failNext) {
+        if (failNext.load()) {
             return core::Result<render::RenderResult>::failure(core::Error{
                 core::ErrorCode::InvalidState, "Simulated render error."});
         }
