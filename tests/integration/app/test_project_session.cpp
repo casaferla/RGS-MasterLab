@@ -1054,8 +1054,11 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             if(stereoSmoke){
                 const auto left=initialPcm->view().channel(0U);
                 const auto right=initialPcm->view().channel(1U);
-                QVERIFY(left.size()==right.size()&&!left.empty());
-                QVERIFY(!std::equal(left.begin(),left.end(),right.begin()));
+                QVERIFY(left&&right);
+                const auto leftSamples=*left.value();
+                const auto rightSamples=*right.value();
+                QVERIFY(leftSamples.size()==rightSamples.size()&&!leftSamples.empty());
+                QVERIFY(!std::equal(leftSamples.begin(),leftSamples.end(),rightSamples.begin()));
                 qInfo("Canonical ViewModel stereo smoke Fs=%u channels=2 frames=%lld",
                     static_cast<unsigned>(nativeRateHz),static_cast<long long>(benchmarkSourceFrames));
             }
