@@ -15,6 +15,7 @@
 #include "internal/l3_native_qt_product_action.hpp"
 #include "l3_canonical_music_report.hpp"
 #include "l3_work_dynamics_witness.hpp"
+#include "internal/l3_project_p2_draft_preference.hpp"
 #include "internal/l3_canonical_clean_session_checkpoint.hpp"
 #include "internal/l3_canonical_clean_apply_request.hpp"
 #include "internal/l3_canonical_clean_product_review.hpp"
@@ -11058,6 +11059,7 @@ void ProjectSessionTest::product_p2_slot_session_and_project_roundtrip()
         *core::Uuid::parse("73200000-0000-4000-8000-000000000015").value()).value();
     const auto p2Id=*dsp::ModuleInstanceId::from_uuid(
         *core::Uuid::parse("73200000-0000-4000-8000-000000000019").value()).value();
+    const auto untouchedPath=dir.filePath(QStringLiteral("p2-slot-no-draft.rgsml"));
     const auto activePath=dir.filePath(QStringLiteral("p2-slot-active.rgsml"));
     const auto bypassPath=dir.filePath(QStringLiteral("p2-slot-bypass.rgsml"));
     const auto configure=[&](Session& session) {
@@ -11090,6 +11092,8 @@ void ProjectSessionTest::product_p2_slot_session_and_project_roundtrip()
     auto* p=slot(author);
     QVERIFY(p&&p->bypass());
     QVERIFY(!author.masteringChainState->streaming_p2_preview_instance_id());
+    author.project.saveProjectAs(QUrl::fromLocalFile(untouchedPath));
+    QVERIFY(QFileInfo::exists(untouchedPath));
     p->setCeilingDbTp(-4.5);
     p->setDriveDb(7.0);
     p->setMarginPercent(5);
@@ -11102,6 +11106,10 @@ void ProjectSessionTest::product_p2_slot_session_and_project_roundtrip()
     QCOMPARE(author.masteringChainState->streaming_p2_preview_parameters(),std::optional{*settings.value()});
     author.project.saveProjectAs(QUrl::fromLocalFile(activePath));
     QVERIFY2(QFileInfo::exists(activePath),author.project.error_message().toUtf8().constData());
+    const auto activeSaved=load_project(activePath);
+    QVERIFY(activeSaved);
+    const auto activeDraft=app::l3_automatch::read_project_p2_draft(activeSaved.value()->document().extensions);
+    QVERIFY(activeDraft&&!activeDraft.value()->has_value());
     p->setBypass(true);
     QVERIFY(p->bypass());
     QVERIFY(!author.masteringChainState->streaming_p2_preview_instance_id());
@@ -11119,6 +11127,8 @@ void ProjectSessionTest::product_p2_slot_session_and_project_roundtrip()
     const auto saved=load_project(bypassPath);
     QVERIFY(saved);
     QCOMPARE(saved.value()->document().chains.size(),std::size_t{1});
+    const auto dormant=app::l3_automatch::read_project_p2_draft(saved.value()->document().extensions);
+    QVERIFY(dormant&&*dormant.value()==std::optional{*settings.value()});
     const auto& modules=saved.value()->document().chains.front().modules;
     QCOMPARE(modules.size(),std::size_t{4});
     for(const auto& node:modules)
@@ -11127,7 +11137,7 @@ void ProjectSessionTest::product_p2_slot_session_and_project_roundtrip()
     QCOMPARE(author.masteringChainState->streaming_p2_preview_parameters(),std::optional{*settings.value()});
 
     // Active project restores the real typed module even when the receiving
-    // Product has only an empty slot. Released project restores no DSP or draft.
+    // Product has only an empty slot. Released project restores only a non-audible editor draft.
     Session reopened;
     QVERIFY(configure(reopened));
     reopened.project.openProject(QUrl::fromLocalFile(activePath));
@@ -11144,13 +11154,58 @@ void ProjectSessionTest::product_p2_slot_session_and_project_roundtrip()
     p=slot(reopened);
     QVERIFY(p&&p->bypass());
     QVERIFY(!reopened.masteringChainState->streaming_p2_preview_instance_id());
+    QVERIFY(!reopened.project.degraded());
+    QCOMPARE(p->ceiling_db_tp(),-4.5);
+    QCOMPARE(p->drive_db(),7.0);
+    QCOMPARE(p->margin_percent(),5);
+    // Invalid dormant metadata and contradictory active/dormant states
+    // must fail before touching the current project, draft or DSP graph.
+    const auto priorRevision=reopened.masteringChainState->chain().revision();
+    const auto priorSource=reopened.source.source_resource()->reference().locator();
+    auto invalidDoc=saved.value()->document();
+    const auto invalidExtension=project::OpaqueJsonValue::parse(
+        R"({"rgsml.streamingP2Draft.v1":{"ceilingDbTp":-4.5,"driveDb":99,"marginPercent":5}})");
+    QVERIFY(invalidExtension);
+    invalidDoc.extensions=*invalidExtension.value();
+    const auto invalidSnapshot=project::ProjectSnapshot::create(std::move(invalidDoc));
+    QVERIFY(invalidSnapshot);
+    const auto invalidPath=dir.filePath(QStringLiteral("p2-invalid-draft.rgsml"));
+    QVERIFY(write_project(invalidPath,*invalidSnapshot.value()));
+    reopened.project.openProject(QUrl::fromLocalFile(invalidPath));
+    QVERIFY(!reopened.project.error_message().isEmpty());
+    QCOMPARE(reopened.masteringChainState->chain().revision(),priorRevision);
+    QCOMPARE(reopened.source.source_resource()->reference().locator(),priorSource);
+    p=slot(reopened);
+    QVERIFY(p&&p->bypass());
+    QCOMPARE(p->drive_db(),7.0);
+    auto conflict=activeSaved.value()->document();
+    const auto conflictExtension=app::l3_automatch::with_project_p2_draft(
+        conflict.extensions,std::optional{*settings.value()});
+    QVERIFY(conflictExtension);
+    conflict.extensions=*conflictExtension.value();
+    const auto conflictSnapshot=project::ProjectSnapshot::create(std::move(conflict));
+    QVERIFY(conflictSnapshot);
+    const auto conflictPath=dir.filePath(QStringLiteral("p2-conflict-draft.rgsml"));
+    QVERIFY(write_project(conflictPath,*conflictSnapshot.value()));
+    reopened.project.openProject(QUrl::fromLocalFile(conflictPath));
+    QVERIFY(!reopened.project.error_message().isEmpty());
+    QCOMPARE(reopened.masteringChainState->chain().revision(),priorRevision);
+    p=slot(reopened);
+    QVERIFY(p&&p->bypass());
+    QCOMPARE(p->drive_db(),7.0);
+    p->setBypass(false);
+    QCOMPARE(reopened.masteringChainState->streaming_p2_preview_parameters(),std::optional{*settings.value()});
+    // A project written without a dormant preference resets to defaults.
+    reopened.project.openProject(QUrl::fromLocalFile(untouchedPath));
+    QVERIFY2(reopened.project.error_message().isEmpty(),reopened.project.error_message().toUtf8().constData());
+    p=slot(reopened);
+    QVERIFY(p&&p->bypass());
+    QVERIFY(!reopened.masteringChainState->streaming_p2_preview_instance_id());
     const auto defaults=dsp::StreamingTruePeakLimiterParameters::create_default();
     QVERIFY(defaults);
     QCOMPARE(p->ceiling_db_tp(),defaults.value()->ceiling_db_tp());
     QCOMPARE(p->drive_db(),defaults.value()->drive_db());
     QCOMPARE(p->margin_percent(),defaults.value()->margin_percent());
-    p->setBypass(false);
-    QCOMPARE(reopened.masteringChainState->streaming_p2_preview_parameters(),std::optional{*defaults.value()});
 }
 
 void ProjectSessionTest::p2_fifth_module_project_roundtrip_and_atomic_rejection()
