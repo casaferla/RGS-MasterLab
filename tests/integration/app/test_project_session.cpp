@@ -1015,6 +1015,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         QVERIFY(!reviewText.isEmpty()&&!reviewMetrics.isEmpty());
         QVERIFY(!vm.review_text().contains(QStringLiteral("Add:")));
         QVERIFY(vm.achieved_match().isEmpty()&&!vm.can_undo()&&!vm.can_redo());
+        QVERIFY(vm.verification_diagnostics_text().isEmpty());
         QVERIFY(ids()==initialIds&&session.masteringChainState->execution_bindings()==initialBindings);
         QVERIFY(session.selector.processed_realization_snapshot()==initialPcm);
         qInfo("Canonical ViewModel search: actual startProduct, cancellation, explicit review, no publication");
@@ -1092,6 +1093,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         QVERIFY(vm.undo());
         QTRY_VERIFY_WITH_TIMEOUT(vm.can_redo(),180000);
         QVERIFY(vm.achieved_match().isEmpty()&&!vm.can_copy_verification_diagnostics());
+        QVERIFY(vm.verification_diagnostics_text().isEmpty());
         QVERIFY(ids()==initialIds&&session.masteringChainState->execution_bindings()==initialBindings);
         const auto undone=session.selector.processed_realization_snapshot();
         QVERIFY(undone);
@@ -1115,6 +1117,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         QVERIFY(protectedTerminalCurrent());
         QVERIFY(vm.achieved_match().isEmpty());
         QVERIFY(session.project.private_canonical_clean_route_available());
+        QVERIFY(vm.verification_diagnostics_text().isEmpty());
         qInfo("Canonical ViewModel history: Undo Redo bit-identical; Achieved retired");
         const auto redoAnalysis=CanonicalAnalysis::capture_on_owner(controllers,fanout,
             session.selector,session.gold,AnalysisColumn::processed);
@@ -1135,6 +1138,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         QVERIFY(ids()==initialIds);
         QVERIFY(!vm.can_undo()&&!vm.can_redo());
         QVERIFY(vm.achieved_match().isEmpty()&&!vm.can_copy_verification_diagnostics());
+        QVERIFY(vm.verification_diagnostics_text().isEmpty());
         QTRY_VERIFY_WITH_TIMEOUT(session.project.private_m12_audition_publication()==
             app::ProjectSessionViewModel::M12AuditionPublication::ready,180000);
         const auto edited=session.selector.processed_realization_snapshot();
