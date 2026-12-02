@@ -613,6 +613,37 @@ jobs:
           }
           Select-String -LiteralPath $report -Pattern 'Canonical ViewModel (search|Apply|history|fine tuning):' |
             ForEach-Object {$_.Line} | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
+      - name: Qualify protected existing P2 on actual canonical owner
+        if: steps.replay_profile.outputs.canonical_live_owner == 'true'
+        shell: pwsh
+        run: |
+          $env:PATH="$env:GITHUB_WORKSPACE/6.8.3/msvc2022_64/bin;$env:PATH"
+          $env:RGSML_PLAYBACK_FIR_ROOT=Join-Path $env:GITHUB_WORKSPACE 'build-l3-package/generated/rgsml/fir'
+          $env:RGSML_L3_E2E_RATE='44100'
+          $env:QTEST_FUNCTION_TIMEOUT='4200000'
+          $env:RGSML_AM_PAR_REPLAY_MODE='serial'
+          $env:RGSML_L3_CANONICAL_MUSIC_DIAGNOSTIC='1'
+          $env:RGSML_L3_CANONICAL_LIVE_OWNER='1'
+          $env:RGSML_L3_CANONICAL_PROTECTED_P2_OWNER='1'
+          $env:RGSML_L3_CANONICAL_VIEWMODEL='0'
+          $env:RGSML_L3_CANONICAL_SEED_LANES='1'
+          $exe=@(Get-ChildItem build-l3-package -Filter rgsml_project_session_tests.exe -Recurse)
+          if ($exe.Count -ne 1) { throw 'PROTECTED_P2_OWNER_EXE_NOT_UNIQUE' }
+          $report=Join-Path $env:RUNNER_TEMP 'replay-protected-p2-owner.txt'
+          & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -maxwarnings 0 -o "$report,txt"
+          $code=$LASTEXITCODE
+          if ($code -ne 0 -or !(Test-Path -LiteralPath $report)) { throw "PROTECTED_P2_OWNER_TEST_FAILED exit=$code" }
+          Get-Content -LiteralPath $report -Tail 100 | Write-Host
+          foreach ($marker in @('Canonical live-owner registry: exact original Product authority','Canonical async owner search: terminal result, no publication','Canonical music completed: diagnostic only, live project unchanged')) {
+            if (!(Select-String -LiteralPath $report -SimpleMatch $marker -Quiet)) { throw "PROTECTED_P2_OWNER_EVIDENCE_MISSING: $marker" }
+          }
+          if (Select-String -LiteralPath $report -SimpleMatch 'Maximum amount of warnings exceeded' -Quiet) { throw 'PROTECTED_P2_OWNER_TRUNCATED' }
+          if (!(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::nativeMeasuredWinnerUsesRealQtM12AndM13\(44k1\)' -Quiet)) { throw 'PROTECTED_P2_OWNER_QTTEST_PASS_MISSING' }
+          $applied=Select-String -LiteralPath $report -SimpleMatch 'Protected P2 owner: unchanged terminal, actual Apply/M13/Undo/Redo/archive PCM parity' -Quiet
+          $negative=Select-String -LiteralPath $report -SimpleMatch 'Protected P2 owner: inconclusive-no-qualified-candidate; Apply not qualified' -Quiet
+          if ($applied -eq $negative) { throw 'PROTECTED_P2_OWNER_TERMINAL_EVIDENCE_AMBIGUOUS' }
+          '## Protected active P2 owner (qualification only; Product UI still closed)' >> $env:GITHUB_STEP_SUMMARY
+          Select-String -LiteralPath $report -Pattern 'Protected P2 owner:' | ForEach-Object {$_.Line} | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
       - name: Run resource-admitted canonical seed parallel arm
         if: steps.replay_profile.outputs.canonical_parallel == 'true'
         shell: pwsh
@@ -1561,6 +1592,7 @@ jobs:
             ${{ runner.temp }}/replay-canonical-music.txt
             ${{ runner.temp }}/replay-canonical-viewmodel.txt
             ${{ runner.temp }}/replay-canonical-viewmodel-debug.txt
+            ${{ runner.temp }}/replay-protected-p2-owner.txt
             ${{ runner.temp }}/replay-canonical-parallel.txt
             ${{ runner.temp }}/replay-canonical-parallel-quality.json
             ${{ runner.temp }}/replay-canonical-seed-parity.json
