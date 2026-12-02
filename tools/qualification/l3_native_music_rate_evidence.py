@@ -76,18 +76,21 @@ def verify_report(text, rate, frames, protected=False):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    for key in ("manifest", "prepared", "reference", "report", "executable", "commit", "output"):
+    for key in ("manifest", "prepared", "reference", "report", "executable", "commit", "run-id", "run-attempt", "output"):
         parser.add_argument("--" + key, required=True)
     parser.add_argument("--rate", type=int, choices=RATES, required=True)
     parser.add_argument("--protected", action="store_true")
     args = parser.parse_args()
     if not re.fullmatch(r"[a-f0-9]{40}", args.commit):
         raise ValueError("invalid checkout commit")
+    if int(args.run_id) <= 0 or int(args.run_attempt) <= 0:
+        raise ValueError("invalid CI run identity")
     manifest = json.loads(Path(args.manifest).read_text(encoding="utf-8"))
     frames = verify_inputs(manifest, args.prepared, args.reference, args.rate)
     report = Path(args.report)
     result = verify_report(report.read_text(encoding="utf-8-sig"), args.rate, frames, args.protected)
     result.update(schema="rgsml.native-music-rate-evidence/1", commit=args.commit,
+                  run_id=int(args.run_id), run_attempt=int(args.run_attempt),
                   executable_sha256=sha256_file(args.executable),
                   report_sha256=sha256_file(report), fixture_manifest_sha256=sha256_file(args.manifest))
     Path(args.output).write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
