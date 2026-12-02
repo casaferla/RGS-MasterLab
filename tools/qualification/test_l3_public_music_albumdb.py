@@ -1,10 +1,12 @@
 import io
+import tempfile
+from pathlib import Path
 import unittest
 from unittest.mock import patch
 import wave
 import zipfile
 
-from l3_public_music_albumdb import select_masters
+from l3_public_music_albumdb import select_masters, prepare_masters, MASTER_IDS
 from l3_public_music_corpus import RATE
 
 
@@ -17,6 +19,17 @@ def wav_bytes(frames, channels=2, rate=RATE, width=2):
 
 
 class FullAlbumDBTests(unittest.TestCase):
+    def test_archive_sha256_mismatch_never_reaches_member_selection(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / "albumdb-masters-stereo.zip").write_bytes(b"unexpected archive bytes")
+            with patch("l3_public_music_albumdb.acquire"), patch("l3_public_music_albumdb.select_masters") as select:
+                sources, errors = prepare_masters(root, root)
+            self.assertEqual(sources, {})
+            self.assertEqual(set(errors), set(MASTER_IDS))
+            self.assertTrue(all("SHA256 differs from CI136 witness" in e for e in errors.values()))
+            select.assert_not_called()
+
     def test_selects_distinct_full_stereo_masters_in_name_order(self):
         target = io.BytesIO()
         with zipfile.ZipFile(target, "w") as archive:
