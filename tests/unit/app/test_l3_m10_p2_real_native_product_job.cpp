@@ -848,6 +848,33 @@ private slots:
         evidence.full_m16_peak=0.8;evidence.candidate_identity.clear();
         QVERIFY(!canonical::propose_measured_tonal_gain(*base,*parent,evidence,allow,0.0,4.0));
     }
+    void canonicalTonalGeometryRefitNeverWorsensGainOnlyProxy() {
+        const auto fs=core::SampleRate::create(48000);QVERIFY(fs);
+        const auto id=uuid("be000000-0000-4000-8000-000000000787");
+        const auto initial=dsp::EqBandParameters::create(id,true,dsp::EqFilterType::BELL,
+            dsp::EqRouting::STEREO,dsp::BellPayload{1000.0,2.0,0.707});
+        const auto desired=dsp::EqBandParameters::create(id,true,dsp::EqFilterType::BELL,
+            dsp::EqRouting::STEREO,dsp::BellPayload{1300.0,2.0,1.0});
+        QVERIFY(initial&&desired);
+        const auto eq=dsp::ParametricEqParameters::create({*initial.value()});QVERIFY(eq);
+        const std::vector<double> frequencies{250,500,700,1000,1200,1400,1700,2200,4000};
+        const auto curve=dsp::evaluate_band_response(*desired.value(),frequencies,*fs.value());QVERIFY(curve);
+        std::vector<a::m09_frozen::NativeEqFitCell> cells;
+        for(std::size_t i=0;i<frequencies.size();++i)
+            cells.push_back({frequencies[i],(*curve.value())[i].magnitude_db,1.0,false});
+        const auto gain=canonical::refit_tonal_seed(*eq.value(),cells,*fs.value());
+        const auto geometry=canonical::refit_tonal_seed(*eq.value(),cells,*fs.value(),true);
+        QVERIFY(gain&&geometry&&geometry->geometry_moves>0U);
+        QVERIFY(geometry->final_proxy_cost<gain->final_proxy_cost);
+        QCOMPARE(geometry->accepted_moves,gain->accepted_moves);
+        const auto& band=geometry->payload.bands().front();
+        QVERIFY(band.band_id()==id&&band.routing()==dsp::EqRouting::STEREO);
+        const auto& shape=std::get<dsp::BellPayload>(band.payload());
+        QVERIFY(shape.frequency_hz>=1000.0/std::sqrt(2.0)&&shape.frequency_hz<=1000.0*std::sqrt(2.0));
+        QVERIFY(shape.q>=0.707/2.0&&shape.q<=0.707*2.0);
+        const auto again=canonical::refit_tonal_seed(*eq.value(),cells,*fs.value(),true);
+        QVERIFY(again&&again->payload==geometry->payload);
+    }
     void canonicalTonalJointRefitPreservesNativeShape() {
         const auto fs=core::SampleRate::create(48000);QVERIFY(fs);
         const auto one=dsp::EqBandParameters::create(uuid("be000000-0000-4000-8000-000000000781"),
