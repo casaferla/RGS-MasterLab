@@ -130,3 +130,35 @@ def comparison_outcome(a, b):
         result["baseline_min_four_pct"] = simultaneous_min(p)
         result["experiment_min_four_pct"] = simultaneous_min(q)
     return result
+
+
+def run_selected_comparison(exe, corpus, reports, sources, decoder):
+    """Run at most two eligible pairs in a separate report directory, preserving baseline evidence."""
+    baseline = json.loads((reports / "manifest.json").read_text(encoding="utf-8"))
+    pairs, skipped = select_cases(baseline)
+    result = dict(schema="rgsml.public-corpus-idir-ab/1", authorizes_product_apply=False,
+                  selected=[p[0] for p in pairs], skipped=skipped, comparisons=[])
+    if not pairs:
+        result["status"] = "inconclusive-no-eligible-baseline"
+    else:
+        experiment_root = reports / "coupled"
+        run_cases(exe, corpus, experiment_root, sources, decoder=decoder, idir_mode="coupled", pairs=pairs)
+        experiment = json.loads((experiment_root / "manifest.json").read_text(encoding="utf-8"))
+        for case_id, *_ in pairs:
+            record = dict(id=case_id)
+            try:
+                a, b = bind_arm_identity(baseline, experiment, case_id)
+                if not a.get("harness_pass") or not b.get("harness_pass"):
+                    record.update(status="harness-failed", error=b.get("error", b.get("outcome")))
+                else:
+                    record.update(compare_reports(load_bound_report(reports, a),
+                                                  load_bound_report(experiment_root, b)))
+            except (OSError, KeyError, ValueError) as error:
+                record.update(status="comparison-evidence-failed", error=str(error))
+            result["comparisons"].append(record)
+        result["status"] = ("comparison-evidence-failed" if any(c["status"] in
+                            ("harness-failed", "comparison-evidence-failed") for c in result["comparisons"])
+                            else "diagnostic-completed")
+    (reports / "idir-ab.json").write_text(json.dumps(result, indent=2, allow_nan=False) + "\n", encoding="utf-8")
+    print(json.dumps(result, indent=2, allow_nan=False))
+    return result["status"] != "comparison-evidence-failed"
