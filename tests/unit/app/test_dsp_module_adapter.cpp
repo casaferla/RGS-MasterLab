@@ -36,6 +36,7 @@ private slots:
     void testActivityProjectionPreservesPlaybackMetadata();
     void testActivityProjectionEnforcesResourceAndFrameLimits();
     void testActivityProjectionRejectsOutOfRangeGainAndReversedFrames();
+    void testDynamicActivityProjectionRejectsGainOverflow();
     void testManualActivityRebindRetiresOldSignals();
     void testOptInStereoMsModuleSelection();
     void testStableInstanceIds();
@@ -164,6 +165,29 @@ void DspModuleAdapterTest::testActivityProjectionRejectsOutOfRangeGainAndReverse
     row=window;row.transient[0].frame_begin=1921U;QVERIFY(project(row).isEmpty());
     row=window;row.transient[0].attack_min_db=1.0;QVERIFY(project(row).isEmpty());
     row=window;row.transient[0].sustain_max_db=std::numeric_limits<double>::infinity();
+    QVERIFY(project(row).isEmpty());
+}
+
+void DspModuleAdapterTest::testDynamicActivityProjectionRejectsGainOverflow()
+{
+    render::linked_activity::LinkedActivityWindow window;
+    window.realization_id=core::RealizationId{11};
+    window.audible_frame=960U;
+    window.sample_rate_hz=48000U;
+    render::linked_activity::C01ActivityBucket bucket;
+    bucket.frame_end_exclusive=960U;
+    bucket.band_count=1U;
+    bucket.bands[0].band_id=*core::Uuid::parse("ae000000-0000-4000-8000-000000000011").value();
+    bucket.bands[0].gain_min_db=-18.0;
+    bucket.bands[0].gain_max_db=18.0;
+    window.dynamic={bucket};
+    const auto project=[](const auto& value){return l3_automatch::project_linked_activity_qt(value);};
+    QVERIFY(!project(window).isEmpty());
+    auto row=window;row.dynamic[0].bands[0].gain_max_db=18.01;QVERIFY(project(row).isEmpty());
+    row=window;row.dynamic[0].bands[0].gain_min_db=-18.01;QVERIFY(project(row).isEmpty());
+    row=window;row.dynamic[0].bands[0].effective_gain_last_db=18.01;QVERIFY(project(row).isEmpty());
+    row=window;row.dynamic[0].bands[0].signed_target_last_db=-18.01;QVERIFY(project(row).isEmpty());
+    row=window;row.dynamic[0].bands[0].effective_gain_last_db=std::numeric_limits<double>::quiet_NaN();
     QVERIFY(project(row).isEmpty());
 }
 
