@@ -1315,6 +1315,21 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                 QCOMPARE(app::internal::native_pcm_sha256(reopenedBypass->view()),bypassHash);
                 QVERIFY(!vm.can_adopt()&&!vm.can_undo()&&!vm.can_redo());
                 qInfo("Canonical editor smoke: six bypass states persisted, identical typed bindings and native PCM");
+                const auto stableRevision=session.masteringChainState->chain().revision();
+                const auto stableOwner=fanout.current_owner_snapshot();
+                QVERIFY(stableOwner);
+                for(std::size_t slot=0;slot<initialIds.size();++slot){
+                    const auto instance=QString::fromStdString(session.masteringChainState->chain().instances()[slot].instance_id().to_string());
+                    session.adapterModel->selectModuleByInstanceId(instance);
+                    auto* adapter=session.adapterModel->selected_module();
+                    QVERIFY(adapter);
+                    adapter->setBypass(adapter->bypass());
+                    QCOMPARE(session.masteringChainState->chain().revision(),stableRevision);
+                    const auto afterNoop=fanout.current_owner_snapshot();
+                    QVERIFY(afterNoop&&afterNoop->epoch==stableOwner->epoch);
+                    QVERIFY(session.selector.processed_realization_snapshot()==reopenedBypass);
+                }
+                qInfo("Canonical editor smoke: no-op bypass preserves chain revision, owner epoch and PCM");
                 return;
             }
             if(nativeRateHz==44100U){
