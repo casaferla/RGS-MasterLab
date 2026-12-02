@@ -271,6 +271,13 @@ jobs:
           foreach ($testName in @('product_p2_slot_session_and_project_roundtrip','p2_fifth_module_project_roundtrip_and_atomic_rejection')) {
             if (!(Select-String -Path $p2SlotReport -Pattern ('PASS\s+:.*::'+$testName) -Quiet)) { throw "L3_P2_PROJECT_ROW_MISSING=$testName" }
           }
+          foreach ($tag in @('legacy-four','canonical-six')) {
+            $pattern='PASS\s+:.*::product_p2_slot_session_and_project_roundtrip\(' + [regex]::Escape($tag) + '\)'
+            if (!(Select-String -LiteralPath $p2SlotReport -Pattern $pattern -Quiet)) { throw "L3_P2_PROJECT_EXACT_ROW_MISSING=$tag" }
+          }
+          foreach ($count in @(4,6)) {
+            if (!(Select-String -LiteralPath $p2SlotReport -SimpleMatch "P2 project policy: ordinary=$count dormant non-audible, active terminal unique, Amount roundtrip" -Quiet)) { throw "L3_P2_POLICY_EVIDENCE_MISSING=$count" }
+          }
           Copy-Item -LiteralPath $p2SlotReport -Destination $bench.FullName
           $amountReport=Join-Path $env:RUNNER_TEMP 'l3-automatch-project-amounts-roundtrip.txt'
           & (Join-Path $bench.FullName 'rgsml_project_session_tests.exe') autoMatchAmountsSurviveSaveAsAndProjectOpen autoMatchMeasuredReportingPreservesAvailableDomains autoMatchProductRouteNeverCreatesNewLegacyOnOrdinaryDefault -o "$amountReport,txt"
