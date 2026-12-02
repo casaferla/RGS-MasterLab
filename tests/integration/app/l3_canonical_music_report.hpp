@@ -90,8 +90,8 @@ inline void scheduled(const NativeScheduledSearch& result) {
         result.corrective_domains[0]?1:0,result.corrective_domains[1]?1:0,
         result.corrective_domains[2]?1:0,result.corrective_domains[3]?1:0);
     for(const auto& item:result.tonal_refit_audit)
-        qInfo("Canonical music tonal refit prefix=%zu moves=%zu initial_proxy=%.17g final_proxy=%.17g changed=%d",
-            item.prefix,item.moves,item.initial_proxy_cost,item.final_proxy_cost,item.changed?1:0);
+        qInfo("Canonical music tonal refit prefix=%zu moves=%zu initial_proxy=%.17g final_proxy=%.17g changed=%d geometry_moves=%zu",
+            item.prefix,item.moves,item.initial_proxy_cost,item.final_proxy_cost,item.changed?1:0,item.geometry_moves);
     qInfo("Canonical music gain context fixed_peak=%.17g residual_db=%.17g prior_gain_db=%.17g",
         result.gain_context.fixed_peak_linear.value_or(std::numeric_limits<double>::quiet_NaN()),
         result.gain_context.residual_db.value_or(std::numeric_limits<double>::quiet_NaN()),
