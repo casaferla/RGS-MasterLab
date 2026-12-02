@@ -6,7 +6,7 @@ from unittest.mock import patch
 from pathlib import Path
 import wave
 import zipfile
-from l3_public_music_corpus import RATE, SECONDS, wav_excerpt, zip_wav, extract_metrics, PAIRS, attest_outcome, run_cases, attest_configuration, fixed_support_evidence, verify_original, digest, idir_execution_evidence, common_excerpt_frames, MIN_REFERENCE_GRADE_SECONDS, pair_pcm_evidence, idir_context_evidence
+from l3_public_music_corpus import RATE, SECONDS, wav_excerpt, zip_wav, extract_metrics, PAIRS, attest_outcome, run_cases, attest_configuration, fixed_support_evidence, verify_original, digest, idir_execution_evidence, common_excerpt_frames, MIN_REFERENCE_GRADE_SECONDS, pair_pcm_evidence, idir_context_evidence, attempt_accounting
 
 
 CONFIG = ("Canonical music policy bounded_input_gain_hypotheses=0 standalone_role_coverage=0 finer_second_pass=0 "
