@@ -51,6 +51,19 @@ namespace rgsml::app::l3_automatch::canonical {
         .arg(q(measured)).arg(q(admissible)).arg(q(run.fresh_attempts));
     text+=QStringLiteral("\nParallel seed companions: %1; serial fallbacks: %2")
         .arg(q(run.search.companion_seed_completions)).arg(q(run.search.serial_seed_fallbacks));
+    const auto seconds=[](std::int64_t us){return QString::number(static_cast<double>(us)/1000000.0,'f',3);};
+    if(run.search.screen.wall_elapsed_us){
+        std::int64_t seedWork=0;
+        for(const auto& trial:run.search.screen.trials)seedWork+=trial.elapsed_us;
+        text+=QStringLiteral("\nSeed wall: %1 s; summed lane work: %2 s")
+            .arg(seconds(*run.search.screen.wall_elapsed_us),seconds(seedWork));
+    }
+    if(run.search.screen.first_admissible_us)
+        text+=QStringLiteral("\nFirst admissible seed: %1 s after screening began").arg(seconds(*run.search.screen.first_admissible_us));
+    if(run.search.idir_wall_us)
+        text+=QStringLiteral("\nIDIR wall: %1 s").arg(seconds(*run.search.idir_wall_us));
+    if(run.fresh_attempts)
+        text+=QStringLiteral("\nFresh replay wall: %1 s").arg(seconds(run.fresh_elapsed_us));
     if(run.search.refinement){
         const auto& ledger=run.search.refinement->ledger;
         text+=QStringLiteral("\nIDIR: %1 passes, %2 accepted changes, stop code %3")
