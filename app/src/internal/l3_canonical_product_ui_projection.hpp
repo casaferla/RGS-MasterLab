@@ -24,12 +24,18 @@ namespace rgsml::app::l3_automatch::canonical {
         .arg(static_cast<double>(diagnostic.search_ms)/1000.0,0,'f',1);
     if(!diagnostic.search)return text;
     const auto& run=diagnostic.search->experiment;
-    std::size_t measured=0U,admissible=0U,seedCount=0U,complementCount=0U,refinementCount=0U;
+    std::size_t measured=0U,admissible=0U,seedCount=0U,complementCount=0U,repairCount=0U,tonalGainCount=0U,refinementCount=0U;
     for(const auto& trial:run.search.screen.trials){
         ++seedCount;measured+=trial.measured?1U:0U;admissible+=trial.admissible?1U:0U;
     }
     if(run.search.complements)for(const auto& item:run.search.complements->attempts){
         ++complementCount;measured+=item.trial.measured?1U:0U;admissible+=item.trial.admissible?1U:0U;
+    }
+    if(run.search.peak_repairs)for(const auto& item:run.search.peak_repairs->attempts){
+        ++repairCount;measured+=item.trial.measured?1U:0U;admissible+=item.trial.admissible?1U:0U;
+    }
+    if(run.search.tonal_gain)for(const auto& item:run.search.tonal_gain->attempts){
+        ++tonalGainCount;measured+=item.trial.measured?1U:0U;admissible+=item.trial.admissible?1U:0U;
     }
     if(run.search.refinement)for(const auto& item:run.search.refinement->ledger.attempts){
         ++refinementCount;measured+=item.measured?1U:0U;admissible+=item.admissible?1U:0U;
@@ -37,6 +43,7 @@ namespace rgsml::app::l3_automatch::canonical {
     const auto q=[](std::size_t n){return static_cast<qulonglong>(n);};
     text+=QStringLiteral("\nTrials: %1 total calls incl. fresh; ledger: %2 seed / %3 complement / %4 IDIR")
         .arg(q(run.total_attempts())).arg(q(seedCount)).arg(q(complementCount)).arg(q(refinementCount));
+    text+=QStringLiteral("\nAdditional phases: %1 peak repair / %2 tonal gain").arg(q(repairCount)).arg(q(tonalGainCount));
     text+=QStringLiteral("\nLedger outcomes: %1 measured, %2 admissible; fresh replay calls: %3")
         .arg(q(measured)).arg(q(admissible)).arg(q(run.fresh_attempts));
     text+=QStringLiteral("\nParallel seed companions: %1; serial fallbacks: %2")
