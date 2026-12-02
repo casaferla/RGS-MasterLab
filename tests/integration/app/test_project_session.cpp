@@ -1280,6 +1280,14 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             const auto freshAnalysis=freshWorker.get();
             QVERIFY(freshAnalysis);
             QVERIFY(freshAnalysis.value()->resource_identity!=measuredProcessed.value()->resource_identity);
+            auto wrongIdentity=*freshAnalysis.value();
+            wrongIdentity.resource_identity=measuredProcessed.value()->resource_identity;
+            QVERIFY(!CanonicalAnalysis::publish_on_owner(controllers,fanout,session.selector,session.gold,
+                *analysisInbox,*reopenAnalysis.value(),wrongIdentity));
+            auto wrongFrames=*freshAnalysis.value();
+            ++wrongFrames.scope_frames;
+            QVERIFY(!CanonicalAnalysis::publish_on_owner(controllers,fanout,session.selector,session.gold,
+                *analysisInbox,*reopenAnalysis.value(),wrongFrames));
             QVERIFY(CanonicalAnalysis::publish_on_owner(controllers,fanout,session.selector,session.gold,
                 *analysisInbox,*reopenAnalysis.value(),*freshAnalysis.value()));
             const auto current=analysisInbox->view_current(controllers,fanout,session.selector,session.gold);
