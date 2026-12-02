@@ -136,6 +136,15 @@ private:
         for(std::size_t j=0;j<frame.band_count;++j) {
             const auto& source=frame.bands[j];
             auto& dest=partial_.bands[j];
+            if(partial_count_==0&&buckets_.empty()) {
+                const auto routing=source.routing;
+                if(routing!=EqRouting::STEREO&&routing!=EqRouting::MID&&
+                   routing!=EqRouting::SIDE&&routing!=EqRouting::LEFT&&routing!=EqRouting::RIGHT)
+                    return fail(C01HistoryStatus::EMPTY_OR_INVALID_BANDS);
+                for(std::size_t k=0;k<j;++k)
+                    if(frame.bands[k].band_id==source.band_id)
+                        return fail(C01HistoryStatus::EMPTY_OR_INVALID_BANDS);
+            }
             if(source.band_id.is_nil() || !std::isfinite(source.linked_power)
                || source.linked_power<0.0
                || source.has_detector_level!=(source.linked_power>0.0)
@@ -146,6 +155,7 @@ private:
                || !std::isfinite(source.effective_gain_db)
                || source.unsigned_target_db<0.0
                || source.unsigned_target_db>18.000001
+               || std::abs(source.signed_target_dynamic_gain_db)>18.000001
                || std::abs(source.applied_dynamic_gain_db)>18.000001
                || std::abs(source.effective_gain_db)>18.000001)
                 return fail(C01HistoryStatus::NONFINITE_OBSERVATION);
