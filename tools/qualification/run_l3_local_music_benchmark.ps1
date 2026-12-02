@@ -38,7 +38,7 @@ try {
     $env:QTEST_FUNCTION_TIMEOUT='4200000'
     $env:RGSML_AM_PAR_REPLAY_MODE=$ReplayMode
     $elapsed=[Diagnostics.Stopwatch]::StartNew()
-    & $exe nativeMeasuredWinnerUsesRealQtM12AndM13 -o -,txt -o "$report,txt"
+    & $exe nativeMeasuredWinnerUsesRealQtM12AndM13 -maxwarnings 0 -o -,txt -o "$report,txt"
     $code=$LASTEXITCODE
     $elapsed.Stop()
     @("exit_code=$code","elapsed_wall_seconds=$($elapsed.Elapsed.TotalSeconds)","sample_rate_hz=$SampleRate","replay_mode=$ReplayMode","test_executable_sha256=$((Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash)","computer=$env:COMPUTERNAME") |

@@ -175,7 +175,7 @@ def run_cases(exe, corpus, reports, sources):
         started = time.monotonic()
         try:
             run = subprocess.run([str(exe), "nativeMeasuredWinnerUsesRealQtM12AndM13:44k1",
-                                  "-o", str(log) + ",txt"], env=env, timeout=4200)
+                                  "-maxwarnings", "0", "-o", str(log) + ",txt"], env=env, timeout=4200)
             report = log.read_text(encoding="utf-8", errors="replace") if log.exists() else ""
             ok = run.returncode == 0 and "Canonical music completed: diagnostic only, live project unchanged" in report
             record.update(exit_code=run.returncode, harness_pass=ok, scores=extract_metrics(report) if ok else {})

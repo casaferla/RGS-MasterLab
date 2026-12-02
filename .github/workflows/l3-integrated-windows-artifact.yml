@@ -234,7 +234,7 @@ jobs:
           $env:RGSML_L3_E2E_RATE='48000'
           $env:QTEST_FUNCTION_TIMEOUT='900000'
           $report=Join-Path $env:RUNNER_TEMP 'l3-benchmark-bundle-smoke.txt'
-          & (Join-Path $bench.FullName 'rgsml_project_session_tests.exe') nativeMeasuredWinnerUsesRealQtM12AndM13 -o "$report,txt"
+          & (Join-Path $bench.FullName 'rgsml_project_session_tests.exe') nativeMeasuredWinnerUsesRealQtM12AndM13 -maxwarnings 0 -o "$report,txt"
           if ($LASTEXITCODE -ne 0) { Get-Content $report -Tail 80; throw 'L3_BENCH_BUNDLE_SMOKE_FAILED' }
           if (!(Select-String -Path $report -Pattern 'PASS\s+:.*::nativeMeasuredWinnerUsesRealQtM12AndM13\(48k\)' -Quiet)) { throw 'L3_BENCH_BUNDLE_ROW_MISSING' }
           Copy-Item -LiteralPath $report -Destination $bench.FullName
@@ -277,7 +277,7 @@ jobs:
           $env:RGSML_L3_ALL_RATE_E2E='0'
           $env:QTEST_FUNCTION_TIMEOUT='300000'
           $report=Join-Path $env:RUNNER_TEMP 'l3-canonical-viewmodel-smoke.txt'
-          & (Join-Path $bench 'rgsml_project_session_tests.exe') nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -o "$report,txt"
+          & (Join-Path $bench 'rgsml_project_session_tests.exe') nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -maxwarnings 0 -o "$report,txt"
           $code=$LASTEXITCODE
           if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report | Write-Host }
           if ($code -ne 0 -or !(Test-Path -LiteralPath $report)) { throw "CANONICAL_VIEWMODEL_SMOKE_FAILED exit=$code" }
@@ -472,7 +472,7 @@ jobs:
             # Separate order-only diagnostic, once after parallel search.
             $env:RGSML_L3_DYNAMICS_ORDER_AB=if ($mode -eq 'parallel' -and $env:RGSML_MUSIC_DYNAMICS_ORDER -eq 'true') { '1' } else { '0' }
             $report=Join-Path $env:RUNNER_TEMP "replay-$mode.txt"
-            & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -o "$report,txt"
+            & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -maxwarnings 0 -o "$report,txt"
             $code=$LASTEXITCODE
             if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report | Write-Host }
             if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Full-track benchmark: M12 adoption and independent M13 numerical check passed' -Quiet)) {
@@ -529,7 +529,7 @@ jobs:
           $exe=@(Get-ChildItem build-l3-package -Filter rgsml_project_session_tests.exe -Recurse)
           if ($exe.Count -ne 1) { throw 'CANONICAL_MUSIC_EXE_NOT_UNIQUE' }
           $report=Join-Path $env:RUNNER_TEMP 'replay-canonical-music.txt'
-          & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -o "$report,txt"
+          & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -maxwarnings 0 -o "$report,txt"
           $code=$LASTEXITCODE
           if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report | Write-Host }
           if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Canonical music completed: diagnostic only, live project unchanged' -Quiet)) {
@@ -574,10 +574,10 @@ jobs:
           $debugLog=Join-Path $env:RUNNER_TEMP 'replay-canonical-viewmodel-debug.txt'
           $cdb=Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\Debuggers\x64\cdb.exe'
           if (Test-Path -LiteralPath $cdb) {
-            & $cdb -g -G -logo "$debugLog" -c 'sxd -c2 ".echo CANONICAL_ACCESS_VIOLATION; .ecxr; kv; q" av; g' $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -o "$report,txt"
+            & $cdb -g -G -logo "$debugLog" -c 'sxd -c2 ".echo CANONICAL_ACCESS_VIOLATION; .ecxr; kv; q" av; g' $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -maxwarnings 0 -o "$report,txt"
             $code=$LASTEXITCODE
           } else {
-            & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -o "$report,txt"
+            & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -maxwarnings 0 -o "$report,txt"
             $code=$LASTEXITCODE
           }
           if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report | Write-Host }
@@ -612,7 +612,7 @@ jobs:
           $exe=@(Get-ChildItem build-l3-package -Filter rgsml_project_session_tests.exe -Recurse)
           if ($exe.Count -ne 1) { throw 'CANONICAL_PARITY_EXE_NOT_UNIQUE' }
           $report=Join-Path $env:RUNNER_TEMP 'replay-canonical-parallel.txt'
-          & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -o "$report,txt"
+          & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -maxwarnings 0 -o "$report,txt"
           $code=$LASTEXITCODE
           if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report | Write-Host }
           if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Canonical music completed: diagnostic only, live project unchanged' -Quiet)) {
@@ -639,7 +639,7 @@ jobs:
           $exe=@(Get-ChildItem build-l3-package -Filter rgsml_project_session_tests.exe -Recurse)
           if ($exe.Count -ne 1) { throw 'CANONICAL_TONAL_REFIT_EXE_NOT_UNIQUE' }
           $report=Join-Path $env:RUNNER_TEMP 'replay-canonical-tonal-refit.txt'
-          & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -o "$report,txt"
+          & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -maxwarnings 0 -o "$report,txt"
           $code=$LASTEXITCODE
           if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report | Write-Host }
           if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Canonical music completed: diagnostic only, live project unchanged' -Quiet)) {
@@ -667,7 +667,7 @@ jobs:
           $exe=@(Get-ChildItem build-l3-package -Filter rgsml_project_session_tests.exe -Recurse)
           if ($exe.Count -ne 1) { throw 'FULL_AMOUNT_CONTROL_EXE_NOT_UNIQUE' }
           $report=Join-Path $env:RUNNER_TEMP 'replay-full-amount-control.txt'
-          & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -o "$report,txt"
+          & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -maxwarnings 0 -o "$report,txt"
           $code=$LASTEXITCODE
           if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report | Write-Host }
           if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Canonical music completed: diagnostic only, live project unchanged' -Quiet)) {
@@ -696,7 +696,7 @@ jobs:
           $exe=@(Get-ChildItem build-l3-package -Filter rgsml_project_session_tests.exe -Recurse)
           if ($exe.Count -ne 1) { throw 'ADAPTIVE_DYNAMICS_EXE_NOT_UNIQUE' }
           $report=Join-Path $env:RUNNER_TEMP 'replay-adaptive-dynamics.txt'
-          & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -o "$report,txt"
+          & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -maxwarnings 0 -o "$report,txt"
           $code=$LASTEXITCODE
           if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report | Write-Host }
           if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Canonical music completed: diagnostic only, live project unchanged' -Quiet)) {
@@ -725,7 +725,7 @@ jobs:
           $exe=@(Get-ChildItem build-l3-package -Filter rgsml_project_session_tests.exe -Recurse)
           if ($exe.Count -ne 1) { throw 'TONAL_GEOMETRY_CONTROL_EXE_NOT_UNIQUE' }
           $report=Join-Path $env:RUNNER_TEMP 'replay-tonal-geometry-control.txt'
-          & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -o "$report,txt"
+          & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -maxwarnings 0 -o "$report,txt"
           $code=$LASTEXITCODE
           if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report | Write-Host }
           if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Canonical music completed: diagnostic only, live project unchanged' -Quiet)) {
@@ -754,7 +754,7 @@ jobs:
           $exe=@(Get-ChildItem build-l3-package -Filter rgsml_project_session_tests.exe -Recurse)
           if ($exe.Count -ne 1) { throw 'TONAL_GEOMETRY_EXPERIMENT_EXE_NOT_UNIQUE' }
           $report=Join-Path $env:RUNNER_TEMP 'replay-tonal-geometry.txt'
-          & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -o "$report,txt"
+          & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -maxwarnings 0 -o "$report,txt"
           $code=$LASTEXITCODE
           if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report | Write-Host }
           if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Canonical music completed: diagnostic only, live project unchanged' -Quiet)) {
@@ -782,7 +782,7 @@ jobs:
           $exe=@(Get-ChildItem build-l3-package -Filter rgsml_project_session_tests.exe -Recurse)
           if ($exe.Count -ne 1) { throw 'WORK_DYNAMICS_WITNESS_EXE_NOT_UNIQUE' }
           $report=Join-Path $env:RUNNER_TEMP 'replay-work-dynamics-witness.txt'
-          & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -o "$report,txt"
+          & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -maxwarnings 0 -o "$report,txt"
           $code=$LASTEXITCODE
           if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report | Write-Host }
           if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Work Dynamics completed: diagnostic only, live project unchanged' -Quiet)) {
@@ -808,7 +808,7 @@ jobs:
           $exe=@(Get-ChildItem build-l3-package -Filter rgsml_project_session_tests.exe -Recurse)
           if ($exe.Count -ne 1) { throw 'CANONICAL_RECOVERY_EXE_NOT_UNIQUE' }
           $report=Join-Path $env:RUNNER_TEMP 'replay-canonical-recovery.txt'
-          & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -o "$report,txt"
+          & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -maxwarnings 0 -o "$report,txt"
           $code=$LASTEXITCODE
           if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report | Write-Host }
           if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Canonical music completed: diagnostic only, live project unchanged' -Quiet)) {
@@ -836,7 +836,7 @@ jobs:
           $exe=@(Get-ChildItem build-l3-package -Filter rgsml_project_session_tests.exe -Recurse)
           if ($exe.Count -ne 1) { throw 'CANONICAL_HEADROOM_EXE_NOT_UNIQUE' }
           $report=Join-Path $env:RUNNER_TEMP 'replay-canonical-headroom.txt'
-          & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -o "$report,txt"
+          & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -maxwarnings 0 -o "$report,txt"
           $code=$LASTEXITCODE
           if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report | Write-Host }
           if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Canonical music completed: diagnostic only, live project unchanged' -Quiet)) {
@@ -865,7 +865,7 @@ jobs:
           $exe=@(Get-ChildItem build-l3-package -Filter rgsml_project_session_tests.exe -Recurse)
           if ($exe.Count -ne 1) { throw 'CANONICAL_JOINT_HEADROOM_EXE_NOT_UNIQUE' }
           $report=Join-Path $env:RUNNER_TEMP 'replay-canonical-joint-headroom.txt'
-          & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -o "$report,txt"
+          & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -maxwarnings 0 -o "$report,txt"
           $code=$LASTEXITCODE
           if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report | Write-Host }
           if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Canonical music completed: diagnostic only, live project unchanged' -Quiet)) {
@@ -893,7 +893,7 @@ jobs:
           $exe=@(Get-ChildItem build-l3-package -Filter rgsml_project_session_tests.exe -Recurse)
           if ($exe.Count -ne 1) { throw 'CANONICAL_HEADROOM_COMPLEMENT_EXE_NOT_UNIQUE' }
           $report=Join-Path $env:RUNNER_TEMP 'replay-canonical-headroom-complement.txt'
-          & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -o "$report,txt"
+          & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -maxwarnings 0 -o "$report,txt"
           $code=$LASTEXITCODE
           if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report | Write-Host }
           if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Canonical music completed: diagnostic only, live project unchanged' -Quiet)) {
@@ -920,7 +920,7 @@ jobs:
           $exe=@(Get-ChildItem build-l3-package -Filter rgsml_project_session_tests.exe -Recurse)
           if ($exe.Count -ne 1) { throw 'CANONICAL_HEADROOM_IDIR_EXE_NOT_UNIQUE' }
           $report=Join-Path $env:RUNNER_TEMP 'replay-canonical-headroom-idir.txt'
-          & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -o "$report,txt"
+          & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -maxwarnings 0 -o "$report,txt"
           $code=$LASTEXITCODE
           if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report | Write-Host }
           if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Canonical music completed: diagnostic only, live project unchanged' -Quiet)) {
@@ -946,7 +946,7 @@ jobs:
           $exe=@(Get-ChildItem build-l3-package -Filter rgsml_project_session_tests.exe -Recurse)
           if ($exe.Count -ne 1) { throw 'CANONICAL_COVERAGE_EXE_NOT_UNIQUE' }
           $report=Join-Path $env:RUNNER_TEMP 'replay-canonical-coverage.txt'
-          & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -o "$report,txt"
+          & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -maxwarnings 0 -o "$report,txt"
           $code=$LASTEXITCODE
           if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report | Write-Host }
           if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Canonical music completed: diagnostic only, live project unchanged' -Quiet)) {
@@ -972,7 +972,7 @@ jobs:
           $exe=@(Get-ChildItem build-l3-package -Filter rgsml_project_session_tests.exe -Recurse)
           if ($exe.Count -ne 1) { throw 'CANONICAL_COMPLEMENT_EXE_NOT_UNIQUE' }
           $report=Join-Path $env:RUNNER_TEMP 'replay-canonical-complement.txt'
-          & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -o "$report,txt"
+          & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -maxwarnings 0 -o "$report,txt"
           $code=$LASTEXITCODE
           if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report | Write-Host }
           if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Canonical music completed: diagnostic only, live project unchanged' -Quiet)) {
@@ -1000,7 +1000,7 @@ jobs:
           $exe=@(Get-ChildItem build-l3-package -Filter rgsml_project_session_tests.exe -Recurse)
           if ($exe.Count -ne 1) { throw 'CANONICAL_IDIR_FINE_EXE_NOT_UNIQUE' }
           $report=Join-Path $env:RUNNER_TEMP 'replay-canonical-idir-fine.txt'
-          & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -o "$report,txt"
+          & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -maxwarnings 0 -o "$report,txt"
           $code=$LASTEXITCODE
           if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report | Write-Host }
           if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Canonical music completed: diagnostic only, live project unchanged' -Quiet)) {
@@ -1028,7 +1028,7 @@ jobs:
           $exe=@(Get-ChildItem build-l3-package -Filter rgsml_project_session_tests.exe -Recurse)
           if ($exe.Count -ne 1) { throw 'CANONICAL_IDIR_COUPLED_EXE_NOT_UNIQUE' }
           $report=Join-Path $env:RUNNER_TEMP 'replay-canonical-idir-coupled.txt'
-          & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -o "$report,txt"
+          & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -maxwarnings 0 -o "$report,txt"
           $code=$LASTEXITCODE
           if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report | Write-Host }
           if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Canonical music completed: diagnostic only, live project unchanged' -Quiet)) {
@@ -1056,7 +1056,7 @@ jobs:
           $exe=@(Get-ChildItem build-l3-package -Filter rgsml_project_session_tests.exe -Recurse)
           if ($exe.Count -ne 1) { throw 'CANONICAL_IDIR_RESERVED_EXE_NOT_UNIQUE' }
           $report=Join-Path $env:RUNNER_TEMP 'replay-canonical-idir-coupled-reserved.txt'
-          & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -o "$report,txt"
+          & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -maxwarnings 0 -o "$report,txt"
           $code=$LASTEXITCODE
           if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report | Write-Host }
           if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Canonical music completed: diagnostic only, live project unchanged' -Quiet)) {
@@ -1084,7 +1084,7 @@ jobs:
           $exe=@(Get-ChildItem build-l3-package -Filter rgsml_project_session_tests.exe -Recurse)
           if ($exe.Count -ne 1) { throw 'CANONICAL_PEAK_REPAIR_EXE_NOT_UNIQUE' }
           $report=Join-Path $env:RUNNER_TEMP 'replay-canonical-peak-repair.txt'
-          & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -o "$report,txt"
+          & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -maxwarnings 0 -o "$report,txt"
           $code=$LASTEXITCODE
           if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report | Write-Host }
           if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Canonical music completed: diagnostic only, live project unchanged' -Quiet)) {
@@ -1112,7 +1112,7 @@ jobs:
           $exe=@(Get-ChildItem build-l3-package -Filter rgsml_project_session_tests.exe -Recurse)
           if ($exe.Count -ne 1) { throw 'CANONICAL_PEAK_REPAIR_IDIR_EXE_NOT_UNIQUE' }
           $report=Join-Path $env:RUNNER_TEMP 'replay-canonical-peak-repair-idir.txt'
-          & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -o "$report,txt"
+          & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -maxwarnings 0 -o "$report,txt"
           $code=$LASTEXITCODE
           if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report | Write-Host }
           if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Canonical music completed: diagnostic only, live project unchanged' -Quiet)) {
