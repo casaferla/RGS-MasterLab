@@ -1298,6 +1298,33 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         QVERIFY(differentTargets&&!differentTargets->bit_identical());
         QVERIFY(session.selector.processed_realization_snapshot()==editedReopen);
         QVERIFY(session.selector.processed_realization_id()==reopenedProcessedId);
+        // A/B during playback must keep the SOURCE clock and resume the
+        // same transport state, not seek the new buffer back to zero.
+        const auto cue=core::FrameIndex{editedReopen->view().absolute_start_frame().value()+257};
+        QVERIFY(cue<editedReopen->view().absolute_end_frame());
+        QVERIFY(session.transport.seek_source_frame(cue));
+        session.transport.playOrResume();
+        QVERIFY(session.transport.is_playing());
+        const auto beforePlayingSwitch=prepareCalls;
+        QVERIFY(session.selector.switch_to(app::AuditionTarget::PROCESSED));
+        QCOMPARE(prepareCalls,beforePlayingSwitch+1U);
+        QVERIFY(session.transport.is_playing());
+        QCOMPARE(session.transport.position_frames(),static_cast<qint64>(cue.value()));
+        QVERIFY(transportOwner.get()==editedReopen.get()&&transportId==reopenedProcessedId);
+        QVERIFY(session.selector.switch_to(app::AuditionTarget::PREPARED));
+        QVERIFY(session.transport.is_playing());
+        QCOMPARE(session.transport.position_frames(),static_cast<qint64>(cue.value()));
+        QVERIFY(transportOwner.get()==reopenedPrepared.get()&&!transportId);
+        session.transport.stop();
+        QVERIFY(!session.transport.is_playing());
+        // Restore the fixture handler before its local observers go out of scope.
+        session.transport.set_pcm_prepare_handler([&session](audio::AudioBufferView view,
+                std::shared_ptr<const void>,std::optional<core::RealizationId>){
+            session.observed->state=core::PlaybackState::STOPPED;
+            session.observed->position=view.absolute_start_frame();
+            session.observed->duration=*core::FrameCount::create(view.absolute_end_frame().value()).value();
+            return core::Status::success();
+        });
         qInfo("Canonical ViewModel transport: exact accepted PROCESSED owner, ID and binary64 channel storage delivered");
         qInfo("Canonical ViewModel fine tuning: ordinary editor, obsolete history retired, exact PCM archive reopen");
         if(protectedP2Owner)qInfo("Canonical ViewModel protected P2: actual start/Apply/M13/Undo/Redo/fine tuning/archive, terminal unchanged");
