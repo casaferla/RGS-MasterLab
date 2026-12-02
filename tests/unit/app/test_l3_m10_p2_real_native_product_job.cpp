@@ -60,6 +60,7 @@
 #include "internal/l3_canonical_seed_coordinate_requests.hpp"
 #include "internal/l3_canonical_joint_requests.hpp"
 #include "internal/l3_canonical_native_scheduled_search.hpp"
+#include "internal/l3_canonical_d12_risk.hpp"
 #include "internal/l3_canonical_numeric_population_digest.hpp"
 #include "internal/l3_native_component_frequency.hpp"
 #include "internal/l3_canonical_native_seed_screen.hpp"
@@ -375,6 +376,28 @@ private slots:
         const auto onlyLoudness=canonical::domain_seed_requests(*base,bank,{false,false,false,true});
         QVERIFY(onlyLoudness&&(*onlyLoudness)[0].empty()&&(*onlyLoudness)[1].empty()&&
             (*onlyLoudness)[2].empty()&&(*onlyLoudness)[3].size()==1U);
+    }
+    void canonicalD12RiskSeparatesMissingPopulationAndStrictVeto() {
+        namespace m11=a::m11_frozen;
+        m11::ProtectionLedgerRow row{17U,0U,"band-0",
+            {true,true,true,0.0,0.0,0.0,0.115,0.05,0.01,0.02},
+            0.9,0.04,0.25};
+        const auto shadow=m11::evaluate_protection_shadow({row},true,true);
+        QVERIFY(shadow);
+        const auto risk=canonical::measured_d12_risk(*shadow);
+        QVERIFY(risk&&risk->measured==1U&&risk->protected_count==1U&&risk->strict_vetoes==1U);
+        QVERIFY(std::abs(risk->maximum_margin_ratio-2.75)<1e-12);
+        QVERIFY(std::abs(risk->weighted_square-0.3025)<1e-12);
+        QVERIFY(!risk->authorizes_product_publication());
+        auto other=*shadow;other.rows.clear();
+        QVERIFY(!canonical::measured_d12_risk(other));
+        other=*shadow;other.strict_vetoes[17]=0;
+        QVERIFY(!canonical::measured_d12_risk(other));
+        row.guard.artistic_soft_margin=0.0;
+        const auto zero=m11::evaluate_protection_shadow({row},true,true);
+        QVERIFY(zero);
+        const auto riskZero=canonical::measured_d12_risk(*zero);
+        QVERIFY(riskZero&&riskZero->zero_margin_excess==1U&&riskZero->strict_vetoes==1U);
     }
     void canonicalM11ShadowRespectsStrictAndD12OnlySupport() {
         namespace m11=a::m11_frozen;
