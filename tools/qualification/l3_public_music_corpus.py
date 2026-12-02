@@ -222,13 +222,13 @@ def attest_outcome(report):
                 all_four_above_50_pct=None if simultaneous_min is None else simultaneous_min > 50.0)
 
 
-def run_cases(exe, corpus, reports, sources, acquisition_errors=None):
+def run_cases(exe, corpus, reports, sources, acquisition_errors=None, decoder=None):
     reports.mkdir(parents=True, exist_ok=True)
     exe_hash = digest(exe)
     manifest = dict(schema="rgsml.public-corpus/1", commit=os.environ.get("GITHUB_SHA"),
                     executable_sha256=exe_hash, rate=RATE, seconds=SECONDS, sources=sources,
                     amount=[1, 1, 1, 1, 1], policy="Strict", diagnostic_only=True,
-                    acquisition_errors=acquisition_errors or {}, cases=[])
+                    acquisition_errors=acquisition_errors or {}, decoder=decoder, cases=[])
     for case, source, reference, category in PAIRS:
         record = dict(id=case, source=source, reference=reference, category=category)
         manifest["cases"].append(record)
@@ -275,8 +275,16 @@ def main():
     parser.add_argument("--exe", type=Path, required=True)
     parser.add_argument("--ffmpeg", default="ffmpeg")
     args = parser.parse_args()
-    sources, errors = prepare(args.cache.resolve(), args.corpus.resolve(), args.ffmpeg)
-    return 0 if run_cases(args.exe.resolve(), args.corpus.resolve(), args.reports.resolve(), sources, errors) else 1
+    import shutil
+    decoder_path = shutil.which(args.ffmpeg)
+    if decoder_path is None:
+        raise ValueError("configured FLAC decoder is unavailable")
+    decoder_path = Path(decoder_path).resolve()
+    version = subprocess.run([str(decoder_path), "-version"], check=True,
+                             capture_output=True, text=True).stdout.splitlines()[0]
+    decoder = dict(version=version, sha256=digest(decoder_path))
+    sources, errors = prepare(args.cache.resolve(), args.corpus.resolve(), str(decoder_path))
+    return 0 if run_cases(args.exe.resolve(), args.corpus.resolve(), args.reports.resolve(), sources, errors, decoder) else 1
 
 
 if __name__ == "__main__":
