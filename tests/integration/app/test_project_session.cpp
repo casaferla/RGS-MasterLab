@@ -711,6 +711,10 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
     // before acquiring M18 ownership. Never modify the legacy A/B fixture.
     const bool canonicalVmSmoke=!fullTrackBenchmark&&qEnvironmentVariableIntValue("RGSML_L3_CANONICAL_VIEWMODEL_SMOKE")==1;
     const bool canonicalMusic=(fullTrackBenchmark&&qEnvironmentVariableIntValue("RGSML_L3_CANONICAL_MUSIC_DIAGNOSTIC")==1)||canonicalVmSmoke;
+    const bool protectedP2Owner=qEnvironmentVariableIntValue("RGSML_L3_CANONICAL_PROTECTED_P2_OWNER")==1;
+    QVERIFY(!protectedP2Owner||(canonicalMusic&&fullTrackBenchmark&&
+        qEnvironmentVariableIntValue("RGSML_L3_CANONICAL_LIVE_OWNER")==1&&
+        qEnvironmentVariableIntValue("RGSML_L3_CANONICAL_VIEWMODEL")==0));
     Session session{{},canonicalMusic};
     if(canonicalMusic) {
         const auto makeId=[](const char* value){return *dsp::ModuleInstanceId::from_uuid(*core::Uuid::parse(value).value()).value();};
@@ -720,6 +724,11 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         auto baseRegistry=dsp::ModuleRegistry::create_dsp_package_v1();QVERIFY(baseRegistry);
         auto withDynamic=dsp::ModuleRegistry::with_dynamic_eq_offline(std::move(*baseRegistry.value()));QVERIFY(withDynamic);
         auto withTransient=dsp::ModuleRegistry::with_transient_shaper_offline(std::move(*withDynamic.value()));QVERIFY(withTransient);
+        if(protectedP2Owner){
+            auto withP2=dsp::ModuleRegistry::with_streaming_true_peak_preview(std::move(*withTransient.value()));
+            QVERIFY(withP2);
+            withTransient=std::move(withP2);
+        }
         auto ordinary=app::MasteringChainState::create_product_default(*withTransient.value(),
             session.chainId,session.gainId,session.eqId,session.compId,stereo);QVERIFY(ordinary);
         const auto de=dsp::DynamicEqParameters::create_default(*core::Uuid::parse("e6200000-0000-4000-8000-000000000004").value());
@@ -833,6 +842,16 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         QVERIFY(session.masteringChainState->set_parametric_eq_parameters(*neutralEq.value()));
         session.eqViewModel->refreshFromAuthority();
         QVERIFY(session.masteringChainState->parametric_eq_parameters()==*neutralEq.value());
+    }
+    if(protectedP2Owner){
+        const auto terminalId=dsp::ModuleInstanceId::from_uuid(
+            *core::Uuid::parse("e6200000-0000-4000-8000-000000000006").value());
+        const auto settings=dsp::StreamingTruePeakLimiterParameters::create(-1.0,0.0,2);
+        QVERIFY(terminalId&&settings);
+        QVERIFY(session.masteringChainState->acquire_manual_p2(*terminalId.value(),*settings.value()));
+        session.adapterModel->refreshFromAuthority();
+        QCOMPARE(session.masteringChainState->module_count(),std::size_t{7});
+        QVERIFY(session.masteringChainState->chain().instances().back().active());
     }
     // This is deliberately a pure gain fixture. Preserve the MANUAL
     // nodes but make their bypass identity explicit before capture.
@@ -1213,7 +1232,9 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             qInfo("Canonical live-owner registry: exact original Product authority");
         }
         const auto ordinary=can::capture(owners.frozen_registry,owners.frozen_manual,owners.frozen_manual_bindings);
-        QVERIFY(ordinary&&ordinary->inventory.usable()&&!ordinary->inventory.has_p2());
+        QVERIFY(ordinary&&ordinary->inventory.usable());
+        QCOMPARE(ordinary->inventory.has_p2(),protectedP2Owner);
+        if(protectedP2Owner)QVERIFY(ordinary->chain.instances().back().active());
         const auto& capturedEq=std::get<dsp::ParametricEqParameters>(ordinary->bindings[1].parameters);
         QCOMPARE(capturedEq.bands().size(),std::size_t{1});
         QVERIFY(capturedEq.bands()[0].band_id()==uuidOf("e6200000-0000-4000-8000-000000000005"));
@@ -1299,7 +1320,17 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         using Phase=can::CleanProductAction::Phase;
         const can::ProductUiProjection ui{action};
         if(qualifyOwner) {
-            QVERIFY(can::clean_ui_admitted(*operation.value()));
+            // The test-only protected-terminal route must not be confused
+            // with authorization to enable P2-present Product UI.
+            QCOMPARE(can::clean_ui_admitted(*operation.value()),!protectedP2Owner);
+            if(protectedP2Owner){
+                auto forbidden=permission;
+                forbidden.allow_payload_change[6]=true;
+                QVERIFY(!action.begin(*operation.value(),research,forbidden,allocateBand));
+                forbidden=permission;
+                forbidden.allow_activation[6]=true;
+                QVERIFY(!action.begin(*operation.value(),research,forbidden,allocateBand));
+            }
             auto zeroAmountOperation=*operation.value();
             zeroAmountOperation.policy.amount.global=0.0;
             QVERIFY(!can::clean_ui_admitted(zeroAmountOperation));
@@ -1335,8 +1366,8 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         qInfo("Canonical music configuration global=%.17g tonal=%.17g dynamics=%.17g stereo=%.17g loudness=%.17g ceiling_db_tp=%.17g",
             policy.amount.global,policy.amount.domains[0],policy.amount.domains[1],policy.amount.domains[2],
             policy.amount.domains[3],policy.independent_ceiling_db_tp);
-        qInfo("Canonical music begin Fs=%u slots=6 P2=absent total_cap=%u seed_cap=%u refinement_cap=%u fresh_cap=%u complement_cap=%u repair_cap=%u tonal_gain_cap=%u",
-            static_cast<unsigned>(nativeRateHz),research.budget.total_attempts,research.budget.seed_attempts,
+        qInfo("Canonical music begin Fs=%u slots=%zu P2=%s total_cap=%u seed_cap=%u refinement_cap=%u fresh_cap=%u complement_cap=%u repair_cap=%u tonal_gain_cap=%u",
+            static_cast<unsigned>(nativeRateHz),ordinary->bindings.size(),protectedP2Owner?"protected":"absent",research.budget.total_attempts,research.budget.seed_attempts,
             research.budget.refinement.max_attempts,research.budget.reserved_fresh_attempts,research.budget.complement_attempts,
             research.budget.peak_repair_attempts,research.budget.tonal_gain_attempts);
         // This is an isolated nonplaying qualification fixture, not a
@@ -1413,6 +1444,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             QVERIFY(!result.authorizes_apply()&&result.total_attempts()<=research.budget.total_attempts);
             QVERIFY(!result.search.cancelled);
             if(result.selected_candidate) {
+                if(protectedP2Owner)QVERIFY(can::protected_product_p2_unchanged(*ordinary,*result.selected_candidate));
                 const auto changes=can::draft_delta(*ordinary,*result.selected_candidate);
                 QVERIFY(changes);
                 for(const auto& change:*changes)
@@ -1655,10 +1687,17 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                 const auto reopenedProject=session.project.capture_private_m12_search_baseline();
                 QVERIFY(reopenedProject&&m12::m12_exact_project_snapshot_equal(*archive.value(),*reopenedProject.value()));
                 qInfo("Canonical live-owner persistence: real .rgsml SaveAs and Open, PCM bit-identical, old history retired");
+                if(protectedP2Owner){
+                    QVERIFY(session.masteringChainState->chain().instances().back().active());
+                    QVERIFY(session.masteringChainState->chain().instances().back()==ordinary->chain.instances().back());
+                    QVERIFY(session.masteringChainState->execution_bindings().back()==ordinary->bindings.back());
+                    qInfo("Protected P2 owner: unchanged terminal, actual Apply/M13/Undo/Redo/archive PCM parity");
+                }
                 return;
             } else {
                 QVERIFY(!diagnostic.apply_fixed&&!diagnostic.apply_preview);
                 qInfo("Canonical live-owner checkpoint: inconclusive-no-qualified-candidate");
+                if(protectedP2Owner)qInfo("Protected P2 owner: inconclusive-no-qualified-candidate; Apply not qualified");
             }
         }
         const auto afterDiagnostic=session.project.capture_private_m12_search_baseline();
