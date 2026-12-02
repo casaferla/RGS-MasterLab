@@ -6,6 +6,7 @@
 #include "gain_view_model.hpp"
 #include "mastering_chain_state.hpp"
 #include "mastering_preview_controller.hpp"
+#include "internal/l3_linked_activity_product_projection.hpp"
 
 #include <rgsml/dsp/module_registry.hpp>
 
@@ -14,6 +15,7 @@
 #include <QUuid>
 
 #include <memory>
+#include <limits>
 
 namespace rgsml::app::tests {
 
@@ -29,6 +31,8 @@ private slots:
     void testP2DuplicateCommandsDoNotScheduleRendering();
     void testManualTransientShaperEditsAndHistory();
     void testManualDynamicEqTypedEditsAndHistory();
+    void testTransientActivityProjectionRejectsMalformedWindows();
+    void testDynamicActivityProjectionRejectsMalformedBands();
     void testOptInStereoMsModuleSelection();
     void testStableInstanceIds();
     void testConfigurationStateRules();
@@ -46,6 +50,61 @@ private slots:
     void testIndependentModuleHistories();
     void testWorkflowContextLabel();
 };
+
+void DspModuleAdapterTest::testTransientActivityProjectionRejectsMalformedWindows()
+{
+    namespace activity=render::linked_activity;
+    activity::LinkedActivityWindow window;
+    window.realization_id=core::RealizationId{7};
+    window.audible_frame=1920U;
+    window.sample_rate_hz=48000U;
+    window.transient={{0U,960U,-2.0,2.0,1.0,-1.0,1.0,0.0},
+                      {960U,1920U,-3.0,3.0,0.0,-2.0,2.0,1.0}};
+    const auto project=[](const auto& value){return l3_automatch::project_linked_activity_qt(value);};
+    const auto valid=project(window);
+    QVERIFY(valid.value(QStringLiteral("available")).toBool());
+    QCOMPARE(valid.value(QStringLiteral("buckets")).toList().size(),qsizetype{2});
+    for(const auto rate:{44100U,48000U,88200U,96000U,176400U,192000U}){
+        auto row=window;row.sample_rate_hz=rate;
+        QVERIFY(!project(row).isEmpty());
+    }
+    for(const auto rate:{0U,22050U,47999U,192001U}){
+        auto row=window;row.sample_rate_hz=rate;
+        QVERIFY(project(row).isEmpty());
+    }
+    auto row=window;row.realization_id={};QVERIFY(project(row).isEmpty());
+    row=window;row.transient[1].frame_begin=961U;QVERIFY(project(row).isEmpty());
+    row=window;row.transient[1].frame_end_exclusive=1921U;QVERIFY(project(row).isEmpty());
+    row=window;row.transient[0].attack_last_db=3.0;QVERIFY(project(row).isEmpty());
+    row=window;row.transient[0].sustain_last_db=std::numeric_limits<double>::quiet_NaN();
+    QVERIFY(project(row).isEmpty());
+}
+
+void DspModuleAdapterTest::testDynamicActivityProjectionRejectsMalformedBands()
+{
+    namespace activity=render::linked_activity;
+    activity::LinkedActivityWindow window;
+    window.realization_id=core::RealizationId{8};
+    window.audible_frame=1920U;
+    window.sample_rate_hz=48000U;
+    activity::C01ActivityBucket first;
+    first.frame_begin=0U;first.frame_end_exclusive=960U;first.band_count=1U;
+    first.bands[0].band_id=*core::Uuid::parse("ae000000-0000-4000-8000-000000000001").value();
+    first.bands[0].gain_min_db=-2.0;first.bands[0].gain_max_db=2.0;
+    first.bands[0].gain_last_db=1.0;
+    auto second=first;second.frame_begin=960U;second.frame_end_exclusive=1920U;
+    window.dynamic={first,second};
+    const auto project=[](const auto& value){return l3_automatch::project_linked_activity_qt(value);};
+    const auto valid=project(window);
+    QVERIFY(valid.value(QStringLiteral("available")).toBool());
+    QCOMPARE(valid.value(QStringLiteral("bandCount")).toInt(),1);
+    auto row=window;row.dynamic[1].band_count=0U;QVERIFY(project(row).isEmpty());
+    row=window;row.dynamic[1].bands[0].band_id={};QVERIFY(project(row).isEmpty());
+    row=window;row.dynamic[1].bands[0].routing=dsp::EqRouting::MID;QVERIFY(project(row).isEmpty());
+    row=window;row.dynamic[1].bands[0].signed_target_last_db=std::numeric_limits<double>::infinity();
+    QVERIFY(project(row).isEmpty());
+    row=window;row.transient.push_back({0U,960U,0,0,0,0,0,0});QVERIFY(project(row).isEmpty());
+}
 
 void DspModuleAdapterTest::testManualDynamicEqTypedEditsAndHistory()
 {
