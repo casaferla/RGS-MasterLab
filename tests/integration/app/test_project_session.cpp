@@ -1420,7 +1420,13 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                 *captured,policy,research,permission,allocateBand,
                 operation.value()->protected_ids,nullptr,&*seedContext,false));
         }
-        const auto& diagnostic=qualifyOwner?*action.diagnostic_for_qualification():*directDiagnostic;
+        // Keep the exact immutable worker result alive through the
+        // qualification even if later owner invalidation retires its review.
+        const auto diagnosticOwner=action.diagnostic_owner_for_qualification();
+        QVERIFY(!qualifyOwner||diagnosticOwner);
+        QVERIFY(qualifyOwner||directDiagnostic);
+        if(qualifyOwner)QVERIFY(diagnosticOwner.get()==action.diagnostic_for_qualification());
+        const auto& diagnostic=qualifyOwner?*diagnosticOwner:*directDiagnostic;
         QVERIFY(!seedRuntime||seedRuntime->clean());
         if(const auto memory=rgsml::app::offline::observe_process_memory())
             qInfo("Canonical music process_memory available=1 working_set=%llu peak_working_set=%llu private_commit=%llu peak_pagefile=%llu",
@@ -1502,9 +1508,11 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                 QVERIFY(!session.project.apply_private_canonical_clean_for_qualification(request));
                 QVERIFY(a::native_qt_search_still_current_on_owner(controllers,fanout,session.selector,session.gold,*captured));
                 const auto review=can::CleanProductReview::stage(
-                    std::make_shared<const a::NativeQtProductSession>(*operation.value()),diagnostic,
+                    std::make_shared<const a::NativeQtProductSession>(*operation.value()),diagnosticOwner,
                     permission,session.project,*session.masteringChainState);
                 QVERIFY(review&&!review->authorizes_publication());
+                QVERIFY(review->result_owner()==diagnosticOwner);
+                QVERIFY(&review->result()==&diagnostic);
                 QVERIFY(review->transaction().project().before_matches(*before.value()));
                 QVERIFY(!review->apply_for_qualification(session.project,false));
                 QVERIFY(a::native_qt_search_still_current_on_owner(controllers,fanout,session.selector,session.gold,*captured));

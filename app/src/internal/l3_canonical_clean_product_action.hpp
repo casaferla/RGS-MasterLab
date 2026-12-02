@@ -30,6 +30,10 @@ public:
     }
     // Immutable diagnostic result for integration qualification, including a
     // measured no-correction/no-candidate outcome. Not a publication ticket.
+    [[nodiscard]] std::shared_ptr<const QtDiagnosticResult> diagnostic_owner_for_qualification()const noexcept {
+        if(review_)return review_->result_owner();
+        return terminal_diagnostic_;
+    }
     [[nodiscard]] const QtDiagnosticResult* diagnostic_for_qualification()const noexcept {
         if(review_)return &review_->result();
         return terminal_diagnostic_.get();

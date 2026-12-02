@@ -60,6 +60,7 @@ public:
     [[nodiscard]] const NativeQtProductSession& session()const noexcept{return *session_;}
     [[nodiscard]] const std::shared_ptr<const NativeQtProductSession>& session_owner()const noexcept{return session_;}
     [[nodiscard]] const QtDiagnosticResult& result()const noexcept{return *result_;}
+    [[nodiscard]] const std::shared_ptr<const QtDiagnosticResult>& result_owner()const noexcept{return result_;}
     [[nodiscard]] const CleanApplyTransaction& transaction()const noexcept{return checkpoint_->transaction();}
     [[nodiscard]] const CleanSessionCheckpoint& checkpoint()const noexcept{return *checkpoint_;}
     [[nodiscard]] constexpr bool authorizes_publication()const noexcept{return false;}
