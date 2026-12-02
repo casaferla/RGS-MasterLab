@@ -177,6 +177,14 @@ void MasteringPreviewControllerTest::testManualActivityCapturesOnlyActiveCurrent
     QVERIFY(!evidence.capture->dynamic_history(deId).empty());
     QVERIFY(!evidence.capture->transient_history(tsId).empty());
     QVERIFY(evidence.capture!=published->linked_activity_sidecar()->capture);
+    const auto current=published;
+    published=first;
+    QVERIFY(!controller.published_preview_is_exact_owner(first));
+    QVERIFY(!controller.published_preview_is_exact_owner(current));
+    published.reset();
+    QVERIFY(!controller.published_preview_is_exact_owner(current));
+    published=current;
+    QVERIFY(controller.published_preview_is_exact_owner(current));
 
     // Mixed replay: active manual Transient Shaper plus an independently
     // owned Dynamic EQ, with the original manual Dynamic EQ bypassed.
