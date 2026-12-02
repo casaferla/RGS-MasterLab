@@ -87,6 +87,25 @@ struct QtDiagnosticResult final {
     out.fixed_population_digest=numerical_population_digest(fixed->measured_fixed);
     out.fixed_target=m10_frozen::diagnostic_native_target_loss(*fixed,fixed->measured_fixed,policy.amount,gate.corrective);
     out.fixed_proximity=m08_frozen::measure_native_gold_proximity(fixed->measured_fixed,policy.requested,true);
+    // Compact support evidence for the diagnostic corpus. Report only
+    // authoritative configured components and support; no PCM, coordinates,
+    // paths or admission change. In particular a 30 s excerpt cannot
+    // qualify native D02 just because the other components are measurable.
+    if(qEnvironmentVariableIntValue("RGSML_L3_CORPUS_SUPPORT_TRACE")==1) {
+        qInfo("Canonical fixed support target_status=%d",static_cast<int>(out.fixed_target->status));
+        for(const auto& slot:fixed->measured_fixed) {
+            std::size_t paired=0U,candidate_present=0U;
+            double sum=0.0;
+            for(const auto& c:slot.configured) {
+                if(c.current_valid&&c.paired_native_support>0.0) {
+                    ++paired;sum+=c.paired_native_support;
+                    if(c.current_candidate_z&&std::isfinite(*c.current_candidate_z))++candidate_present;
+                }
+            }
+            qInfo("Canonical fixed support binding=%s configured=%zu paired=%zu candidate=%zu support_sum=%.17g",
+                slot.binding_id.c_str(),slot.configured.size(),paired,candidate_present,sum);
+        }
+    }
     if(gate.all_requested_targets_met){out.fixed_already_satisfies=true;out.phase=QtDiagnosticPhase::completed;return out;}
     if(!out.fixed_target->valid_measured()||!out.fixed_proximity->canonical_population_current){
         out.phase=QtDiagnosticPhase::fixed_unavailable;return out;

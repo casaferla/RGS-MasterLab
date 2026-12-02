@@ -171,6 +171,26 @@ def extract_metrics(report):
     return result
 
 
+def fixed_support_evidence(report):
+    """Retain coverage and binding availability even when no search ran.
+    This is diagnostic only and never manufactures a valid result."""
+    import math
+    out = {"domains": {}, "bindings": {}}
+    for line in report.splitlines():
+        if "Canonical music proximity role=fixed " in line:
+            row = dict(re.findall(r"([a-zA-Z0-9_]+)=([^\s]+)", line))
+            value = float(row["coverage"])
+            out["domains"][row["domain"]] = dict(coverage=value if math.isfinite(value) else None,
+                                                    available=row["available"] == "1", reason=int(row["reason"]))
+        elif "Canonical fixed support target_status=" in line:
+            out["target_status"] = int(line.rsplit("target_status=", 1)[1])
+        elif "Canonical fixed support binding=" in line:
+            row = dict(re.findall(r"([a-zA-Z0-9_]+)=([^\s]+)", line))
+            out["bindings"][row["binding"]] = dict(configured=int(row["configured"]),
+                paired=int(row["paired"]), candidate=int(row["candidate"]), support_sum=float(row["support_sum"]))
+    return out
+
+
 def attest_configuration(report):
     """The recorded corpus policy is verified from native evidence,
     not merely inferred from environment variables sent to the harness."""
@@ -283,6 +303,7 @@ def run_cases(exe, corpus, reports, sources, acquisition_errors=None, decoder=No
                    RGSML_AM_PAR_REPLAY_MODE="serial", RGSML_L3_DYNAMICS_ORDER_AB="0",
                    RGSML_L3_CANONICAL_MUSIC_DIAGNOSTIC="1", RGSML_L3_CANONICAL_LIVE_OWNER="0",
                    RGSML_L3_CANONICAL_VIEWMODEL="0", RGSML_L3_FULL_AMOUNT_CONTROL="1",
+                   RGSML_L3_CORPUS_SUPPORT_TRACE="1",
                    RGSML_L3_CANONICAL_SEED_LANES="1", RGSML_L3_CANONICAL_GAIN_HYPOTHESES="0",
                    RGSML_L3_CANONICAL_HEADROOM_GAIN="0", RGSML_L3_CANONICAL_ROLE_COVERAGE="0",
                    RGSML_L3_CANONICAL_COMPLEMENTS="0", RGSML_L3_CANONICAL_IDIR_MODE="standard",
@@ -293,6 +314,7 @@ def run_cases(exe, corpus, reports, sources, acquisition_errors=None, decoder=No
                                   "-maxwarnings", "0", "-o", str(log) + ",txt"], env=env, timeout=4200)
             report = log.read_text(encoding="utf-8", errors="replace") if log.exists() else ""
             record["exit_code"] = run.returncode
+            record["fixed_support"] = fixed_support_evidence(report)
             if run.returncode != 0:
                 raise ValueError("native harness exit " + str(run.returncode))
             config = attest_configuration(report)
