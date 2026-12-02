@@ -53,10 +53,15 @@ def wav_geometry(path):
         if tag == 0xFFFE:
             if len(fmt) < 40 or struct.unpack_from("<H", fmt, 16)[0] < 22:
                 raise ValueError("truncated extensible WAV")
+            valid_bits, channel_mask = struct.unpack_from("<HI", fmt, 18)
             guid = fmt[24:40]
-            if guid[4:] != bytes.fromhex("00001000800000aa00389b71"):
-                raise ValueError("unsupported extensible subtype")
+            if (guid[4:] != bytes.fromhex("00001000800000aa00389b71")
+                    or valid_bits <= 0 or valid_bits > bits
+                    or channel_mask not in (0, 3)):
+                raise ValueError("unsupported extensible subtype or stereo channel mask")
             tag = struct.unpack_from("<I", guid)[0]
+            if tag == 3 and valid_bits != bits:
+                raise ValueError("invalid floating-point valid bits")
         if (tag not in (1, 3) or channels != 2 or rate not in RATES
                 or bits not in ((16, 24, 32) if tag == 1 else (32, 64))
                 or align != channels * (bits // 8) or byte_rate != rate * align
