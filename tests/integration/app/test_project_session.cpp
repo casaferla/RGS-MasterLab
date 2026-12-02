@@ -1062,6 +1062,37 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             QVERIFY(session.project.private_canonical_clean_route_available());
             qInfo("Canonical ViewModel smoke archive Fs=%u restored amounts and ordinary PCM SHA256=%s",
                 static_cast<unsigned>(nativeRateHz),qPrintable(initialSmokeHash));
+            if(nativeRateHz==44100U){
+                // Exercise project replacement while a search worker owns
+                // the previous immutable capture. No event-loop pump may
+                // install its review in the replacement project.
+                QVERIFY(vm.startProduct(0.8,0.9,0.85,0.95,0.9));
+                QVERIFY(vm.busy());
+                bool boundaryObserved=false,boundaryClosed=false;
+                const auto observer=QObject::connect(&session.project,
+                    &app::ProjectSessionViewModel::autoMatchAmountsRestored,&vm,[&]{
+                        boundaryObserved=true;
+                        boundaryClosed=!vm.can_start()&&!vm.can_adopt()&&
+                            vm.achieved_match().isEmpty()&&vm.verification_diagnostics_text().isEmpty()&&
+                            vm.status_text()==QStringLiteral("PROJECT CHANGED / RESETTING");
+                    },Qt::DirectConnection);
+                session.project.openProject(QUrl::fromLocalFile(smokePath));
+                QObject::disconnect(observer);
+                QVERIFY2(session.project.error_message().isEmpty(),qPrintable(session.project.error_message()));
+                QVERIFY(boundaryObserved&&boundaryClosed);
+                QTRY_VERIFY_WITH_TIMEOUT(!vm.busy()&&vm.status_text()==QStringLiteral("READY"),180000);
+                QVERIFY(!vm.can_adopt()&&!vm.can_undo()&&!vm.can_redo());
+                QVERIFY(vm.achieved_match().isEmpty()&&vm.verification_diagnostics_text().isEmpty());
+                QVERIFY(M18ProductCompleteBinding::reconcile_after_product_mutation(controllers,fanout));
+                session.previewController->request_preview();
+                QTRY_VERIFY_WITH_TIMEOUT(session.project.private_m12_audition_publication()==
+                    app::ProjectSessionViewModel::M12AuditionPublication::ready,180000);
+                const auto replacement=session.selector.processed_realization_snapshot();
+                QVERIFY(replacement&&replacement!=smokeReopened);
+                QCOMPARE(app::internal::native_pcm_sha256(replacement->view()),initialSmokeHash);
+                QVERIFY(ids()==initialIds&&session.masteringChainState->execution_bindings()==initialBindings);
+                qInfo("Canonical ViewModel smoke active replacement: previous worker retired, identical saved PCM and no stale report");
+            }
             return;
         }
         QVERIFY(vm.startProduct(0.8,0.9,0.85,0.95,0.9));
