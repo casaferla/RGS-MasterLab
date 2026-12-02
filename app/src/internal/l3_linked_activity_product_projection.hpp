@@ -121,6 +121,12 @@ namespace rgsml::app::l3_automatch {
         for(std::size_t i=0;i<b.band_count;++i) {
             const auto& v=b.bands[i];
             const auto& first=window.dynamic.front().bands[i];
+            const auto route=v.routing;
+            if(route!=dsp::EqRouting::STEREO&&route!=dsp::EqRouting::MID&&
+               route!=dsp::EqRouting::SIDE&&route!=dsp::EqRouting::LEFT&&
+               route!=dsp::EqRouting::RIGHT)return {};
+            for(std::size_t j=0;j<i;++j)
+                if(b.bands[j].band_id==v.band_id)return {};
             if(v.band_id.is_nil()||v.band_id!=first.band_id||v.routing!=first.routing||
                !valid_gain(v.gain_min_db,v.gain_last_db,v.gain_max_db,18.000001)||
                !std::isfinite(v.effective_gain_last_db)||!std::isfinite(v.signed_target_last_db)||
