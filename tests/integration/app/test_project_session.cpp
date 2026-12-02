@@ -993,6 +993,18 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             QVERIFY(!nestedStart);
             QVERIFY(vm.can_start()&&!vm.can_adopt()&&vm.achieved_match().isEmpty());
             QVERIFY(!vm.can_undo()&&!vm.can_redo());
+            QVERIFY(vm.verification_diagnostics_text().isEmpty());
+            QVERIFY(!vm.can_copy_verification_diagnostics());
+            QVERIFY(session.selector.prepared_realization_snapshot()==initialPrepared);
+            QVERIFY(session.selector.processed_realization_snapshot()==initialPcm);
+            QVERIFY(session.masteringChainState->execution_bindings()==initialBindings);
+            QCOMPARE(initialPcm->view().format().sample_rate().value(),static_cast<std::int64_t>(nativeRateHz));
+            QCOMPARE(initialPcm->view().frame_count().value(),benchmarkSourceFrames);
+            const auto pcmHash=app::internal::native_pcm_sha256(initialPcm->view());
+            QVERIFY(pcmHash.size()==64);
+            qInfo("Canonical ViewModel smoke native Fs=%u frames=%lld slots=%zu PCM SHA256=%s",
+                static_cast<unsigned>(nativeRateHz),static_cast<long long>(benchmarkSourceFrames),
+                initialIds.size(),qPrintable(pcmHash));
             qInfo("Canonical ViewModel smoke: owner, zero, busy, cancellation and unchanged ordinary PCM");
             return;
         }
