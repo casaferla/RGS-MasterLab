@@ -996,6 +996,15 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             bool nestedStart=false;
             QCOMPARE(refreshWithReentry([&]{nestedStart=vm.startProduct(0.8,0.9,0.85,0.95,0.9);}),1U);
             QVERIFY(!nestedStart);
+            QVERIFY(!vm.breathing_active()&&!vm.can_cancel());
+            const auto stableEpoch=fanout.current_owner_snapshot();
+            QVERIFY(stableEpoch);
+            QVERIFY(!vm.startProduct(-0.1,0.9,0.85,0.95,0.9));
+            QVERIFY(!vm.startProduct(1.0,1.01,0.85,0.95,0.9));
+            QVERIFY(!vm.startProduct(1.0,0.9,std::numeric_limits<double>::quiet_NaN(),0.95,0.9));
+            const auto afterInvalidSettings=fanout.current_owner_snapshot();
+            QVERIFY(afterInvalidSettings&&afterInvalidSettings->epoch==stableEpoch->epoch);
+            QVERIFY(!vm.busy()&&!vm.breathing_active()&&!vm.can_cancel());
             QVERIFY(vm.can_start()&&!vm.can_adopt()&&vm.achieved_match().isEmpty());
             QVERIFY(!vm.can_undo()&&!vm.can_redo());
             QVERIFY(vm.verification_diagnostics_text().isEmpty());
