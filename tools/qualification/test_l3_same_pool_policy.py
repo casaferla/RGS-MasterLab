@@ -51,6 +51,17 @@ class SamePoolPolicyTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             compare_same_pool(data)
 
+    def test_equal_domain_scores_use_same_raw_cost_tie_break(self):
+        data = fixture([(1, 2, 3, 4), (1, 2, 3, 4)])
+        data["measured_candidate_pool"][1]["raw_target"] = 0.5
+        result = compare_same_pool(data)
+        self.assertEqual(result["mean_choice"]["index"], 1)
+        self.assertEqual(result["weakest_choice"]["index"], 1)
+        data["measured_candidate_pool"][1]["raw_target"] = 1.0
+        result = compare_same_pool(data)
+        self.assertEqual(result["mean_choice"]["index"], 0)
+        self.assertEqual(result["weakest_choice"]["index"], 0)
+
     def test_one_requested_domain(self):
         data = fixture([(1, 2, 3, 4), (0, 1, 2, 5)])
         data["corrective_domains"] = ["Loudness"]
