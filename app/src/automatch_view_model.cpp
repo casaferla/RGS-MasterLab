@@ -459,6 +459,11 @@ QString AutoMatchViewModel::verification_diagnostics_text()const {
                     QString::number(row.value(QStringLiteral("achieved")).toDouble(),'f',2)+QStringLiteral("%"):
                     QStringLiteral("unavailable"));
         }
+        report+=QStringLiteral("M13 originals: %1 ms; actual PROCESSED analysis: %2 ms; original companion: %3; overlap %4 us\n")
+            .arg(static_cast<qlonglong>(evidence->original_pair_ms))
+            .arg(static_cast<qlonglong>(evidence->actual_measurement_ms))
+            .arg(evidence->original_pair_dedicated?QStringLiteral("yes"):QStringLiteral("no"))
+            .arg(static_cast<qlonglong>(evidence->original_pair_overlap_us));
         report+=QStringLiteral("Actual M16 peak: %1 dBTP\n")
             .arg(evidence->full_m16_peak>0.0?QString::number(20.0*std::log10(evidence->full_m16_peak),'f',3):QStringLiteral("-inf"));
         report+=QStringLiteral("Canonical actual numerical: 27 bindings, proximity, M16, protected and stereo PASS\n");
