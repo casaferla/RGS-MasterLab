@@ -1492,6 +1492,8 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             const auto masterRate=core::SampleRate::create(rate.master_rate_hz());
             QVERIFY(masterRate);
             QCOMPARE(*masterRate.value()!=originalRate,protectedP2Owner);
+            const auto originalProcessedHash=app::internal::native_pcm_sha256(editedReopen->view());
+            QVERIFY(!originalProcessedHash.isEmpty());
             const auto invocationsBefore=renderer.render_invocation_count();
             const auto begin=m17.request_private(*masterRate.value(),true);
             QVERIFY2(begin,begin?"":begin.error()->message().c_str());
@@ -1655,6 +1657,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             QVERIFY(session.selector.processed_realization_snapshot()==editedReopen);
             QVERIFY(session.masteringChainState->execution_bindings()==finalBindings);
             QVERIFY(protectedTerminalCurrent());
+            QCOMPARE(app::internal::native_pcm_sha256(editedReopen->view()),originalProcessedHash);
             qInfo("Canonical ViewModel export rate change: stale master refused before writing, ordinary PCM and protected P2 unchanged");
         }
         qInfo("Canonical ViewModel fine tuning: ordinary editor, obsolete history retired, exact PCM archive reopen");
