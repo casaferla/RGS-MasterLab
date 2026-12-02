@@ -17,6 +17,7 @@ on:
           - transition
           - canonical-parity
           - canonical-product-parity
+          - canonical-endpoints
           - canonical-recovery
           - canonical-coverage
           - canonical-complement
@@ -478,6 +479,7 @@ jobs:
           retention-days: 14
 
   music_replay:
+    if: ${{ !((github.event_name == 'workflow_dispatch' && inputs.music_profile == 'canonical-endpoints') || (github.event_name == 'push' && contains(github.event.head_commit.message, '[music=canonical-endpoints]'))) }}
     name: Music Replay (80/90/85/95/90)
     runs-on: windows-2022
     timeout-minutes: 180
@@ -1970,6 +1972,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { Get-Content $log -Tail 100; throw 'BUILD_FAILED' }
       - name: Run independent public corpus pairs
         shell: pwsh
+        env:
+          RGSML_ENDPOINT_SWEEP: ${{ (github.event_name == 'workflow_dispatch' && inputs.music_profile == 'canonical-endpoints') || (github.event_name == 'push' && contains(github.event.head_commit.message, '[music=canonical-endpoints]')) }}
         run: |
           $env:PATH="$env:GITHUB_WORKSPACE/6.8.3/msvc2022_64/bin;$env:PATH"
           $env:RGSML_PLAYBACK_FIR_ROOT=Join-Path $env:GITHUB_WORKSPACE 'build-l3-package/generated/rgsml/fir'
@@ -1978,7 +1982,8 @@ jobs:
           $cache=Join-Path $env:RUNNER_TEMP 'rgs-public-originals'
           $corpus=Join-Path $env:RUNNER_TEMP 'rgs-public-wav'
           $reports=Join-Path $env:RUNNER_TEMP 'rgs-public-reports'
-          python ./tools/qualification/l3_public_music_corpus.py --cache "$cache" --corpus "$corpus" --reports "$reports" --exe "$($exe[0].FullName)" --ffmpeg "$env:RGSML_PUBLIC_CORPUS_FFMPEG" --coupled-ab
+          $mode=if ($env:RGSML_ENDPOINT_SWEEP -eq 'true') {'--endpoint-sweep'} else {'--coupled-ab'}
+          python ./tools/qualification/l3_public_music_corpus.py --cache "$cache" --corpus "$corpus" --reports "$reports" --exe "$($exe[0].FullName)" --ffmpeg "$env:RGSML_PUBLIC_CORPUS_FFMPEG" $mode
           $code=$LASTEXITCODE
           $manifest=Join-Path $reports 'manifest.json'
           if (Test-Path -LiteralPath $manifest) {
@@ -1990,6 +1995,15 @@ jobs:
             foreach ($case in $data.cases) {
               "- $($case.id): harness=$($case.harness_pass), outcome=$($case.outcome), duration=$($case.elapsed_seconds)s, scores=$($case.scores | ConvertTo-Json -Compress -Depth 6)" >> $env:GITHUB_STEP_SUMMARY
               if ($null -ne $case.minimum_four_domains_pct) { "  - simultaneous minimum=$($case.minimum_four_domains_pct)%; above 50 in all four=$($case.all_four_above_50_pct)" >> $env:GITHUB_STEP_SUMMARY }
+            }
+          }
+          $endpoints=Join-Path $reports 'endpoints.json'
+          if (Test-Path -LiteralPath $endpoints) {
+            $summary=Get-Content -LiteralPath $endpoints -Raw | ConvertFrom-Json
+            '## Observed endpoints — descriptive, not a theoretical limit or release qualification' >> $env:GITHUB_STEP_SUMMARY
+            "- Directional cases=$($summary.directional_cases); unique source tracks=$($summary.unique_sources); qualified fresh minima=$($summary.fresh_simultaneous_min_statistics_pct | ConvertTo-Json -Compress)" >> $env:GITHUB_STEP_SUMMARY
+            foreach ($case in $summary.cases) {
+              if ($null -ne $case.observed_endpoint) { "- $($case.id): best simultaneous trial minimum=$($case.observed_endpoint.simultaneous_min_pct)%; independent maxima=$($case.observed_endpoint.independent_max_pct | ConvertTo-Json -Compress)" >> $env:GITHUB_STEP_SUMMARY }
             }
           }
           $ab=Join-Path $reports 'idir-ab.json'
