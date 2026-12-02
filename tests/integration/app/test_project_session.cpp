@@ -1444,11 +1444,15 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             QVERIFY(!bridged.value()->terminal.checked.final_check);
             QVERIFY(bridged.value()->terminal.checked.terminal.applied_gain_frames.empty());
             const auto output=bridged.value()->terminal.checked.terminal.compensated_pcm.view();
-            const auto sameRate=can::compare_same_rate_export_input(editedReopen->view(),output);
+            const auto fullFrames=masterInput.value()->full_source_frames;
+            const auto sameRate=can::compare_same_rate_export_input(editedReopen->view(),output,fullFrames);
             QVERIFY(sameRate&&sameRate->bit_identical());
             QVERIFY(!can::compare_pcm(editedReopen->view(),output));
-            QVERIFY(!can::compare_same_rate_export_input(output,editedReopen->view()));
-            QVERIFY(!can::compare_same_rate_export_input(editedReopen->view(),editedReopen->view()));
+            QVERIFY(!can::compare_same_rate_export_input(output,editedReopen->view(),fullFrames));
+            QVERIFY(!can::compare_same_rate_export_input(editedReopen->view(),editedReopen->view(),fullFrames));
+            const auto shortCount=core::FrameCount::create(fullFrames.value()-1);
+            QVERIFY(shortCount);
+            QVERIFY(!can::compare_same_rate_export_input(editedReopen->view(),output,*shortCount.value()));
             QVERIFY(!candidates.staged());
             QVERIFY(!M18ProductCompleteBinding::can_offer_verified_master(controllers,fanout));
             qInfo("Canonical ViewModel export predecessor: native same-rate M17 bypass bridge bit-identical; no M16 or export receipt");
