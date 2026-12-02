@@ -82,7 +82,8 @@ def summarize_components(rows):
     passes = dict(strict=True, moderate=True, flexible=True, d12_only_3x=True)
     maxima = [0.]*4
     cumulative = [0.]*4
-    for r in checked:
+    first_veto = -1
+    for pos, r in enumerate(checked):
         if not r["protected"]:
             continue
         e, m, binding = r["excess"], r["margin"], r["binding"]
@@ -92,13 +93,15 @@ def summarize_components(rows):
         cumulative[d] += r["mass"]*u*u
         if not (r['free'] or (m > 0 and e <= m)):
             vetoes[binding] += 1
+            if first_veto < 0:
+                first_veto = pos
         for policy, factor in (("strict", 1), ("moderate", 2), ("flexible", 4),
             ("d12_only_3x", 3 if binding == "D12" and r["support"] >= .8 else 1)):
             passes[policy] &= r['free'] or (m > 0 and e <= factor*m)
     if not all(math.isfinite(v) for v in maxima+cumulative):
         raise ValueError("nonfinite protection cost")
     return dict(passes=passes, strict_vetoes=dict(vetoes), max_ratio=maxima,
-                weighted_square=cumulative, rows=len(checked),
+                weighted_square=cumulative, rows=len(checked), first_veto=first_veto,
                 protected_count=sum(r["protected"] for r in checked),
                 d12_coordinates=[r for r in checked if r["binding"] == "D12" and r["protected"]])
 
@@ -158,8 +161,8 @@ def summarize(report, requested=None):
         verified = summarize_components(by_key.get(k, []))
         if verified["rows"] != int(row["rows"]) or verified["passes"]["strict"] != strict:
             raise ValueError("shadow does not reconcile with native Strict")
-        if (out["strict_reason"] == 0) != strict:
-            raise ValueError("strict reason contradicts admission")
+        if out["strict_reason"] != (0 if strict else 4) or out["first_bad"] != verified["first_veto"]:
+            raise ValueError("strict reason or first veto contradicts admission")
         for policy, decision in verified["passes"].items():
             if flag(row, policy) != decision:
                 raise ValueError("shadow cap decision mismatch")
