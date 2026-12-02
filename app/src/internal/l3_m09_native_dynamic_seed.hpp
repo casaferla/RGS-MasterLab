@@ -198,6 +198,7 @@ struct NativeDynamicPrefix final {
     dsp::DynamicEqParameters payload;
     std::vector<NativeRankedCluster> ranked_clusters;
     std::vector<NativeDynamicSeed> seeds;
+    std::optional<dsp::DynamicEqParameters> canonical_expansion_payload{};
 };
 [[nodiscard]] inline std::vector<NativeDynamicPrefix> derive_native_dynamic_prefixes(
     const m11_frozen::NativeFixedPopulation& fixed,
