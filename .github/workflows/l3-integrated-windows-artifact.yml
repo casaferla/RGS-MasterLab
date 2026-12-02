@@ -291,6 +291,26 @@ jobs:
           if ($LASTEXITCODE -ne 0) { Get-Content $legacyAmountReport -Tail 100; throw 'L3_LINKED_PROJECT_AMOUNTS_ROUNDTRIP_FAILURE' }
           if (!(Select-String -Path $legacyAmountReport -Pattern 'PASS\s+:.*::m12RealProductAtomicMaterializationUndoRedoAndSaveAs\(48k\)' -Quiet)) { throw 'L3_LINKED_PROJECT_AMOUNTS_ROW_MISSING' }
           Copy-Item -LiteralPath $legacyAmountReport -Destination $bench.FullName
+      - name: Qualify legacy project migration and atomic compatibility
+        shell: pwsh
+        run: |
+          $stage=Join-Path $env:GITHUB_WORKSPACE 'build-l3-package/stage/L3-INTEGRATED-NONFQ'
+          $bench=Join-Path $stage 'benchmark'
+          $env:PATH="$bench;$stage/bin;$env:PATH"
+          $env:RGSML_PLAYBACK_FIR_ROOT=Join-Path $stage 'bin/resources/fir'
+          $env:QTEST_FUNCTION_TIMEOUT='600000'
+          $report=Join-Path $env:RUNNER_TEMP 'l3-project-compatibility.txt'
+          $cases=@('legacy_pre_b4_materialization_and_save_as','legacy_two_module_gain_eq_migration','future_opaque_preservation_and_non_degraded_b4','stereo_ms_four_module_project_roundtrip_and_atomic_rejection','product_default_stereo_ms_project_save_open_save_identity','product_manual_match_dsps_project_roundtrip','missing_source_preflight_preserves_live_session','invalid_gold_and_hardlink_preflight_preserve_session','externally_opened_invalid_processing_rejected_atomically','source_reset_vs_project_open','open_save_as_identity_revision_preservation')
+          & (Join-Path $bench 'rgsml_project_session_tests.exe') @cases -maxwarnings 0 -o "$report,txt"
+          $code=$LASTEXITCODE
+          if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report -Tail 100 | Write-Host }
+          if ($code -ne 0 -or !(Test-Path -LiteralPath $report)) { throw "L3_COMPATIBILITY_FAILURE exit=$code" }
+          foreach ($case in $cases) {
+            $pattern='PASS\s+:.*::'+[regex]::Escape($case)+'\(\)'
+            if (!(Select-String -LiteralPath $report -Pattern $pattern -Quiet)) { throw "L3_COMPATIBILITY_ROW_MISSING=$case" }
+          }
+          if (Select-String -LiteralPath $report -SimpleMatch 'Maximum amount of warnings exceeded' -Quiet) { throw 'L3_COMPATIBILITY_TRUNCATED' }
+          Copy-Item -LiteralPath $report -Destination $bench
       - name: Qualify short native AutoMatch ViewModel lifecycle at six rates
         shell: pwsh
         run: |
