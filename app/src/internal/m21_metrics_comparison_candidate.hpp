@@ -284,6 +284,19 @@ public:
         slots_[i]=incoming;
         return true;
     }
+    // Product worker completion is a single transaction: a malformed
+    // result must never consume the next generation or stale the old slot.
+    // Keep expect()/publish() for the existing explicit two-phase callers.
+    [[nodiscard]] bool publish_next(const Snapshot& incoming) {
+        const auto i=static_cast<std::size_t>(incoming.column);
+        if(i>=3||incoming.generation_token<=expected_[i]||
+           !valid_snapshot_storage(incoming))return false;
+        // Allocate/copy the complete evidence before changing the token.
+        std::optional<Snapshot> next{incoming};
+        slots_[i].swap(next);
+        expected_[i]=incoming.generation_token;
+        return true;
+    }
     Comparison view()const{return compose(slots_);}
 
     // Project only the seven provenance fields + nine quality enums
