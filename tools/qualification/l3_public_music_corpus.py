@@ -134,38 +134,12 @@ def prepare(cache, out, ffmpeg):
     cache.mkdir(parents=True, exist_ok=True)
     out.mkdir(parents=True, exist_ok=True)
     sources, errors = {}, {}
-    # A bad external source must not prevent tests on independent music.
-    # Preserve the failed acquisition as explicit evidence, not a skipped pass.
-    try:
-        album = cache / "albumdb-example.zip"
-        acquire(album, ALBUM_URL, "md5", ALBUM_MD5)
-        album_sha = verify_original(album, ALBUM_SHA256)
-        with zipfile.ZipFile(album) as z:
-            for first, second in (("song01_raw", "song01_human"), ("song10_megami", "song10_human")):
-                names = (first, second)
-                lengths = {}
-                try:
-                    for name in names:
-                        with zip_wav(z, name + ".wav") as f, wave.open(f, "rb") as inp:
-                            validate_wav_geometry(inp)
-                            lengths[name] = inp.getnframes()
-                    frames = common_excerpt_frames(lengths[first], lengths[second])
-                    for name in names:
-                        target = out / (name + ".wav")
-                        with zip_wav(z, name + ".wav") as f:
-                            wav_excerpt(f, target, frames=frames)
-                        sources[name] = dict(creator="Tom McKenzie; dataset Thomas McKenzie, Eloi Moliner, Alec Wright",
-                                             title=name, source=ALBUM_SOURCE, license=LICENSE, original_url=ALBUM_URL,
-                                             upstream_md5=ALBUM_MD5, original_sha256=album_sha,
-                                             original_frames=lengths[name], excerpt_frames=frames,
-                                             changes=f"first {frames / RATE:.6f} seconds shared by pair; original PCM retained; WAV header rewritten",
-                                             sha256=digest(target))
-                except (OSError, ValueError, EOFError, wave.Error, zipfile.BadZipFile) as error:
-                    for name in names:
-                        sources.pop(name, None)
-                        errors[name] = str(error)
-    except (OSError, ValueError, EOFError, wave.Error, zipfile.BadZipFile) as error:
-        errors["albumdb"] = str(error)
+    # Full masters are a separate same-album corpus, not synthetic extensions
+    # of the short historical examples. Retain the CI135 rejection in the manifest.
+    from l3_public_music_albumdb import prepare_masters
+    album_sources, album_errors = prepare_masters(cache, out)
+    sources.update(album_sources)
+    errors.update(album_errors)
     for name, (filename, sha1, author_url) in BUCKLEY.items():
         try:
             url = "https://commons.wikimedia.org/wiki/Special:FilePath/" + quote(filename.replace(" ", "_"), safe="")
