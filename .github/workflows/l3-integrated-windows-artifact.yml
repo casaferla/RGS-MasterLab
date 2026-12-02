@@ -1776,6 +1776,9 @@ jobs:
           if (Test-Path -LiteralPath $manifest) {
             $data=Get-Content -LiteralPath $manifest -Raw | ConvertFrom-Json
             '## Public lossless corpus — diagnostic only; no quality floor' >> $env:GITHUB_STEP_SUMMARY
+            foreach ($excluded in $data.historical_exclusions) {
+              "- Historical excluded pair $($excluded.id): $($excluded.reason); CI run $($excluded.run_id) (not a current pass)" >> $env:GITHUB_STEP_SUMMARY
+            }
             foreach ($case in $data.cases) {
               "- $($case.id): harness=$($case.harness_pass), outcome=$($case.outcome), duration=$($case.elapsed_seconds)s, scores=$($case.scores | ConvertTo-Json -Compress -Depth 6)" >> $env:GITHUB_STEP_SUMMARY
               if ($null -ne $case.minimum_four_domains_pct) { "  - simultaneous minimum=$($case.minimum_four_domains_pct)%; above 50 in all four=$($case.all_four_above_50_pct)" >> $env:GITHUB_STEP_SUMMARY }
