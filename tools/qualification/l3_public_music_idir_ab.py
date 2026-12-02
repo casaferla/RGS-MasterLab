@@ -98,3 +98,35 @@ def compare_reports(baseline, experiment):
         if left != right:
             return dict(status="incomparable-seed-measurement", authorizes_product_apply=False)
     return comparison_outcome(a, b)
+
+
+def comparison_outcome(a, b):
+    """Report actual coupling, not merely an enabled policy or an apparent percentage gain."""
+    if a.get("status") == "fixed-already-satisfies" or b.get("status") == "fixed-already-satisfies":
+        return dict(status="inconclusive-fixed-already-satisfies", authorizes_product_apply=False)
+    attempts = b["trials"]["idir"]
+    status = ("inconclusive-no-measured-idir" if not attempts["measured"] else
+              "inconclusive-no-coupled-trial" if not attempts["gain_coupled_measured"] else
+              "measured-comparison")
+    result = dict(status=status, authorizes_product_apply=False, baseline_status=a["status"],
+                  experiment_status=b["status"], baseline_attempts=a["attempts"],
+                  experiment_attempts=b["attempts"], baseline_idir=a["trials"]["idir"],
+                  experiment_idir=attempts, baseline_eligibility=a.get("idir_eligibility"),
+                  experiment_eligibility=b.get("idir_eligibility"),
+                  experiment_stop=b.get("idir_stop"),
+                  equal_actual_attempts=a["attempts"]["total_attempts"] == b["attempts"]["total_attempts"])
+    if status == "measured-comparison" and a["status"] == b["status"] == "diagnostic-ready":
+        p, q = a["fresh_proximity"], b["fresh_proximity"]
+        result["achieved_delta_pp"] = {}
+        for name in DOMAIN_NAMES:
+            x, y = p["domains"][name], q["domains"][name]
+            result["achieved_delta_pp"][name] = (
+                y["raw_pct"] - x["raw_pct"] if x["available"] and y["available"] else None)
+        x, y = p["complete_total_pct"], q["complete_total_pct"]
+        result["achieved_delta_pp"]["Total"] = y - x if x is not None and y is not None else None
+        def simultaneous_min(proximity):
+            domains = [proximity["domains"][name] for name in DOMAIN_NAMES]
+            return min(row["raw_pct"] for row in domains) if all(row["available"] for row in domains) else None
+        result["baseline_min_four_pct"] = simultaneous_min(p)
+        result["experiment_min_four_pct"] = simultaneous_min(q)
+    return result
