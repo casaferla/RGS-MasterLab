@@ -1519,6 +1519,57 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             QVERIFY(QFileInfo::exists(path));
             QVERIFY(exporter->snapshot().verified_file_size_bytes);
             QVERIFY(!exporter->snapshot().verified_encoded_sha256.empty());
+            const auto verifyReadback=[&](const QString& filePath,audio::WavSampleFormat sampleFormat,
+                    std::optional<std::uint64_t> seed){
+                const auto ref=platform::windows::WindowsResourceReader::make_read_reference(
+                    filePath.toUtf8().toStdString(),QFileInfo{filePath}.fileName().toUtf8().toStdString());
+                QVERIFY(ref);
+                auto handle=platform::windows::WindowsResourceReader::open_read_only(*ref.value());
+                QVERIFY(handle);
+                auto reader=audio::WavReader::open(std::move(*handle.value()));
+                QVERIFY(reader);
+                const auto info=reader.value()->get()->info();
+                QCOMPARE(info.encoded_sample_format(),sampleFormat);
+                QCOMPARE(info.audio_format(),master.format());
+                QCOMPARE(info.frame_count(),master.frame_count());
+                // Bound readback memory independently of the music length.
+                // Compare every decoded sample, not just selected anchors.
+                constexpr std::int64_t blockFrames=16384;
+                std::uint64_t compared=0U,differences=0U;
+                for(std::int64_t first=0;first<info.frame_count().value();){
+                    const auto n=core::FrameCount::create(std::min(blockFrames,info.frame_count().value()-first));
+                    QVERIFY(n);
+                    auto decoded=audio::AudioBuffer::create(info.audio_format(),
+                        audio::FrameDomainId::SOURCE_PROCESSING_RATE,core::FrameIndex{first},*n.value());
+                    QVERIFY(decoded);
+                    const auto read=reader.value()->get()->read_frames(core::FrameIndex{first},decoded.value()->mutable_view());
+                    QVERIFY(read&&*read.value()==*n.value());
+                    for(std::size_t channel=0;channel<master.format().channel_count();++channel){
+                        const auto original=master.channel(channel);
+                        const auto observed=decoded.value()->view().channel(channel);
+                        QVERIFY(original&&observed);
+                        for(std::size_t local=0;local<observed.value()->size();++local){
+                            const auto absolute=static_cast<std::uint64_t>(first)+local;
+                            const auto v=(*original.value())[static_cast<std::size_t>(absolute)];
+                            double expected=static_cast<double>(static_cast<float>(v));
+                            if(seed){
+                                const auto quantized=audio::internal::m18_quantize_pcm24(v,*seed,absolute,
+                                    static_cast<std::uint32_t>(channel));
+                                if(quantized.status!=audio::internal::M18CodecStatus::OK){++differences;continue;}
+                                expected=static_cast<double>(quantized.code)/8388608.0;
+                            }
+                            if(std::bit_cast<std::uint64_t>(expected)!=
+                                std::bit_cast<std::uint64_t>((*observed.value())[local]))++differences;
+                            ++compared;
+                        }
+                    }
+                    first+=n.value()->value();
+                }
+                QVERIFY(reader.value()->get()->close());
+                QCOMPARE(compared,static_cast<std::uint64_t>(info.frame_count().value())*info.audio_format().channel_count());
+                QCOMPARE(differences,UINT64_C(0));
+            };
+            verifyReadback(path,audio::WavSampleFormat::IEEE_F32,std::nullopt);
             QCOMPARE(renderer.render_invocation_count(),invocationsBefore+1U);
             QVERIFY(exporter->acknowledge());
             QVERIFY(M18ProductCompleteBinding::can_offer_verified_master(controllers,fanout));
