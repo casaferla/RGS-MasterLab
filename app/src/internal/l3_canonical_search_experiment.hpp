@@ -22,6 +22,7 @@ struct SearchExperiment final {
     std::optional<CandidateDraft> refinement_seed;
     std::optional<NativeDraftQualification> refinement_evidence;
     std::optional<TonalGainRound> tonal_gain;
+    std::optional<std::int64_t> idir_wall_us;
     [[nodiscard]] constexpr bool authorizes_apply()const noexcept{return false;}
 };
 // Experimental search, not an authoritative M10 solver. A single measured
@@ -149,8 +150,11 @@ template<class Evaluate,class Coordinates>
         previously_attempted.push_back(item.proposal.draft.candidate_identity);
     if(out.tonal_gain)for(const auto& item:out.tonal_gain->attempts)
         previously_attempted.push_back(item.proposal.draft.candidate_identity);
+    const auto idir_started=std::chrono::steady_clock::now();
     auto refined=run_idir_experiment(baseline,*seed,*evidence,fixed,*approved,*policy,measure,
         cancellation,previously_attempted);
+    out.idir_wall_us=std::chrono::duration_cast<std::chrono::microseconds>(
+        std::chrono::steady_clock::now()-idir_started).count();
     if(!refined||!refined->ledger.reconciled())return {};
     if(stopped()||refined->ledger.stop==IDIRStop::cancelled) {
         out.cancelled=true;out.screen.winner.reset();out.screen.evidence.reset();
