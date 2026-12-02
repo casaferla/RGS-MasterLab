@@ -1724,6 +1724,8 @@ jobs:
         run: |
           python ./tools/qualification/test_l3_public_music_corpus.py
           if ($LASTEXITCODE -ne 0) { throw 'PUBLIC_CORPUS_UNIT_TEST_FAILED' }
+          python ./tools/qualification/test_l3_public_music_idir_ab.py
+          if ($LASTEXITCODE -ne 0) { throw 'PUBLIC_CORPUS_IDIR_AB_UNIT_TEST_FAILED' }
       - name: Install pinned lossless audio decoder for public corpus
         shell: pwsh
         run: |
