@@ -1179,6 +1179,9 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                         app::ProjectSessionViewModel::M12AuditionPublication::ready,180000);
                 }
                 qInfo("Canonical editor smoke: six ordinary bypass controls use actual typed owner");
+                std::vector<bool> expectedBypass;
+                for(const auto& node:session.masteringChainState->chain().instances())
+                    expectedBypass.push_back(node.user_bypass());
                 const bool gainBypass=session.gainViewModel->bypass();
                 const double auditGain=session.gainViewModel->gain_db()==1.25?-1.25:1.25;
                 QVERIFY(session.gainViewModel->setGainDb(auditGain));
@@ -1261,9 +1264,8 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                 QVERIFY(bypassPcm&&bypassPcm->view().format().channel_count()==2U);
                 const auto bypassHash=app::internal::native_pcm_sha256(bypassPcm->view());
                 QVERIFY(bypassHash.size()==64);
-                std::vector<bool> expectedBypass;
-                for(const auto& node:session.masteringChainState->chain().instances())
-                    expectedBypass.push_back(node.user_bypass());
+                for(std::size_t slot=0;slot<initialIds.size();++slot)
+                    QCOMPARE(session.masteringChainState->chain().instances()[slot].user_bypass(),static_cast<bool>(expectedBypass[slot]));
                 const auto bypassPath=dir.filePath(QStringLiteral("canonical-bypass-audit.rgsml"));
                 session.project.saveProjectAs(QUrl::fromLocalFile(bypassPath));
                 QVERIFY2(QFileInfo::exists(bypassPath),qPrintable(session.project.error_message()));
