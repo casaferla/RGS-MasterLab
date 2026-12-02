@@ -26,6 +26,44 @@ inline void target(const char* role,const m10_frozen::TargetCost& value) {
             value.domain_loss[d].value_or(std::numeric_limits<double>::quiet_NaN()),
             value.effective_coverage[d].value_or(std::numeric_limits<double>::quiet_NaN()));
 }
+inline void protection_shadow(const char* phase,std::size_t index,const AttemptObservation& a) {
+    constexpr auto nan=std::numeric_limits<double>::quiet_NaN();
+    const auto& shadow=a.protection_shadow;
+    qInfo("Canonical music protection shadow phase=%s index=%zu available=%d rows=%zu strict=%d moderate=%d flexible=%d d12_only_3x=%d strict_reason=%d",
+        phase,index,shadow?1:0,shadow?shadow->rows.size():0U,
+        shadow&&shadow->strict?1:0,shadow&&shadow->moderate?1:0,
+        shadow&&shadow->flexible?1:0,shadow&&shadow->d12_only_3x?1:0,
+        static_cast<int>(a.protected_reason.reason));
+    if(shadow) {
+        for(const auto& row:shadow->rows) {
+            const auto& g=row.guard;
+            qInfo("Canonical music protection row phase=%s index=%zu binding=%zu component=%zu protected=%d p=%.17g g=%.17g f=%.17g c=%.17g deadband=%.17g slack=%.17g margin=%.17g support=%.17g mass=%.17g scale=%.17g excess=%.17g delta_rho_gold=%.17g selector=%s",
+                phase,index,row.binding_index,row.component_index,g.protected_by_m11_mask?1:0,
+                g.prepared_z,g.gold_z,g.fixed_z,g.candidate_z,g.frozen_deadband,g.extra_perceptual_slack,g.artistic_soft_margin,
+                row.support,row.mass,row.scale,row.v1_excess.value_or(nan),row.delta_rho_gold.value_or(nan),
+                row.selector.c_str());
+        }
+        for(std::size_t d=0;d<4U;++d)
+            qInfo("Canonical music protection cost phase=%s index=%zu domain=%zu max_ratio=%.17g weighted_square=%.17g",
+                phase,index,d,shadow->max_ratio[d],shadow->weighted_square[d]);
+    }
+    const auto& raw=a.stereo_raw;
+    qInfo("Canonical music stereo safety phase=%s index=%zu required=%d available=%d reason=%d cutoff=%d",
+        phase,index,a.stereo_required?1:0,raw?1:0,
+        a.stereo_reason?static_cast<int>(a.stereo_reason->reason):-1,
+        a.stereo_reason&&a.stereo_reason->low_end_cutoff_ordinal?
+            static_cast<int>(*a.stereo_reason->low_end_cutoff_ordinal):-1);
+    if(raw) {
+        qInfo("Canonical music stereo broadband phase=%s index=%zu prepared_p10=%.17g candidate_p10=%.17g prepared_negative=%.17g candidate_negative=%.17g",
+            phase,index,raw->prepared_correlation_p10_raw.value_or(nan),raw->candidate_correlation_p10_raw.value_or(nan),
+            raw->prepared_negative_correlation_occupancy.value_or(nan),raw->candidate_negative_correlation_occupancy.value_or(nan));
+        for(std::size_t cutoff=0;cutoff<3U;++cutoff)
+            qInfo("Canonical music stereo cutoff phase=%s index=%zu ordinal=%zu prepared_width=%.17g candidate_width=%.17g prepared_rho=%.17g candidate_rho=%.17g zero_side=%d",
+                phase,index,cutoff,raw->prepared_low_end_width[cutoff].value_or(nan),raw->candidate_low_end_width[cutoff].value_or(nan),
+                raw->prepared_low_end_rho[cutoff].value_or(nan),raw->candidate_low_end_rho[cutoff].value_or(nan),
+                raw->prepared_low_end_exact_zero_side[cutoff]?1:0);
+    }
+}
 inline void observation(const char* phase,std::size_t index,const AttemptObservation& a) {
     qInfo("Canonical music observation phase=%s index=%zu raw=%.12g peak=%.17g peak_pass=%d protected_pass=%d stereo_required=%d stereo_pass=%d peak_reason=%d ceiling_db_tp=%.17g measured_l01_db=%.17g",
         phase,index,a.raw_target.value_or(std::numeric_limits<double>::quiet_NaN()),
@@ -33,6 +71,7 @@ inline void observation(const char* phase,std::size_t index,const AttemptObserva
         a.protected_pass?1:0,a.stereo_required?1:0,a.stereo_pass?1:0,static_cast<int>(a.peak_reason),
         a.independent_ceiling.value_or(std::numeric_limits<double>::quiet_NaN()),
         a.measured_l01_db.value_or(std::numeric_limits<double>::quiet_NaN()));
+    protection_shadow(phase,index,a);
     for(std::size_t d=0;d<a.domain_target.size();++d)
         qInfo("Canonical music trial domain phase=%s index=%zu domain=%zu loss=%.12g raw_pct=%.12g",
             phase,index,d,a.domain_target[d].value_or(std::numeric_limits<double>::quiet_NaN()),
