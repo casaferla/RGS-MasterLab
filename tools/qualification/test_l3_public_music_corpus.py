@@ -6,7 +6,7 @@ from unittest.mock import patch
 from pathlib import Path
 import wave
 import zipfile
-from l3_public_music_corpus import RATE, SECONDS, wav_excerpt, zip_wav, extract_metrics, PAIRS, attest_outcome, run_cases, attest_configuration, fixed_support_evidence, verify_original, digest, idir_execution_evidence, common_excerpt_frames, MIN_REFERENCE_GRADE_SECONDS
+from l3_public_music_corpus import RATE, SECONDS, wav_excerpt, zip_wav, extract_metrics, PAIRS, attest_outcome, run_cases, attest_configuration, fixed_support_evidence, verify_original, digest, idir_execution_evidence, common_excerpt_frames, MIN_REFERENCE_GRADE_SECONDS, pair_pcm_evidence
 
 
 CONFIG = ("Canonical music configuration global=1 tonal=1 dynamics=1 stereo=1 loudness=1 ceiling_db_tp=0\n"
@@ -101,6 +101,28 @@ class CorpusTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 wav_excerpt(buf, path, offset=2, frames=11)
 
+    def test_pair_pcm_provenance_rejects_mismatch_and_changed_bytes(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            sources = {}
+            def make(name, frames):
+                path = root / (name + ".wav")
+                with wave.open(str(path), "wb") as w:
+                    w.setparams((2, 2, RATE, 0, "NONE", "not compressed"))
+                    w.writeframes(b"\x01\x00\x02\x00" * frames)
+                sources[name] = dict(sha256=digest(path), excerpt_frames=frames)
+                return path
+            with patch("l3_public_music_corpus.MIN_REFERENCE_GRADE_SECONDS", 0):
+                make("a", 9)
+                b = make("b", 9)
+                self.assertEqual(pair_pcm_evidence(root, sources, "a", "b")["frames"], 9)
+                b.write_bytes(b.read_bytes() + b"changed")
+                with self.assertRaisesRegex(ValueError, "provenance mismatch"):
+                    pair_pcm_evidence(root, sources, "a", "b")
+                make("b", 8)
+                with self.assertRaisesRegex(ValueError, "physical duration"):
+                    pair_pcm_evidence(root, sources, "a", "b")
+
     def test_exact_pcm_excerpt(self):
         buf = io.BytesIO()
         frame = b"\x01\x00\x02\x00"
@@ -147,7 +169,7 @@ class CorpusTests(unittest.TestCase):
             def fake_run(args, **kwargs):
                 Path(args[-1].removesuffix(",txt")).write_text(CONFIG + ending, encoding="utf-8")
                 return type("Exit", (), {"returncode": 0})()
-            with patch("l3_public_music_corpus.PAIRS", pairs), patch("l3_public_music_corpus.subprocess.run", side_effect=fake_run):
+            with patch("l3_public_music_corpus.PAIRS", pairs), patch("l3_public_music_corpus.pair_pcm_evidence", return_value={}), patch("l3_public_music_corpus.subprocess.run", side_effect=fake_run):
                 ok = run_cases(exe, root, reports, {"c":{}, "d":{}}, {"albumdb":"download failed"})
             self.assertFalse(ok)
             manifest = json.loads((reports / "manifest.json").read_text(encoding="utf-8"))
