@@ -27,6 +27,11 @@ def verify_inputs(manifest, prepared, reference, rate):
     if (manifest.get("schema") != "rgsml.native-music-rate-fixture/1"
             or manifest.get("target_rate") != rate or rate not in TAGS):
         raise ValueError("invalid native fixture manifest")
+    converter = manifest.get("converter_sha256")
+    if not isinstance(converter, str) or not re.fullmatch(r"[a-f0-9]{64}", converter):
+        raise ValueError("invalid converter identity")
+    if Path(prepared).resolve() == Path(reference).resolve():
+        raise ValueError("aliased native fixture inputs")
     roles = manifest.get("roles", {})
     if set(roles) != set(EXPECTED):
         raise ValueError("missing or unexpected input role")
@@ -39,6 +44,8 @@ def verify_inputs(manifest, prepared, reference, rate):
                 or actual["rate"] != rate or actual["channels"] != 2
                 or actual["bits"] != 24 or actual["format"] != "pcm"):
             raise ValueError("native fixture identity mismatch: " + role)
+    if roles["prepared"]["derived_sha256"] == roles["reference"]["derived_sha256"]:
+        raise ValueError("identical derived audio inputs")
     return roles["prepared"]["derived_geometry"]["frames"]
 
 
