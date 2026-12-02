@@ -63,6 +63,7 @@
 #include "audition_source_selector.hpp"
 #include "audition_region_view_model.hpp"
 #include "dsp_chain_adapter_model.hpp"
+#include "stereo_ms_view_model.hpp"
 #include "eq_view_model.hpp"
 #include "gain_view_model.hpp"
 #include "mastering_chain_state.hpp"
@@ -240,6 +241,7 @@ struct Session final {
     std::unique_ptr<app::GainViewModel> gainViewModel;
     std::unique_ptr<app::EqViewModel> eqViewModel;
     std::unique_ptr<app::CompressorViewModel> compViewModel;
+    std::unique_ptr<app::StereoMsViewModel> stereoViewModel;
     std::unique_ptr<app::DspChainAdapterModel> adapterModel;
     app::ProjectSessionViewModel project;
 
@@ -261,9 +263,10 @@ struct Session final {
           gainViewModel(std::make_unique<app::GainViewModel>(masteringChainState.get(), previewController.get())),
           eqViewModel(std::make_unique<app::EqViewModel>(masteringChainState.get(), previewController.get())),
           compViewModel(std::make_unique<app::CompressorViewModel>(masteringChainState.get(), previewController.get())),
+          stereoViewModel(nativeManualEditors?std::make_unique<app::StereoMsViewModel>(masteringChainState.get(),previewController.get()):nullptr),
           adapterModel(std::make_unique<app::DspChainAdapterModel>(
               gainViewModel.get(), eqViewModel.get(), compViewModel.get(), masteringChainState.get(),
-              QStringLiteral("Mastering"), nullptr, nullptr, false, nullptr, nullptr, nullptr,
+              QStringLiteral("Mastering"), nullptr, stereoViewModel.get(), false, nullptr, nullptr, nullptr,
               nativeManualEditors?previewController.get():nullptr)),
           project(&source, &gold, &region, &transport, masteringChainState.get(),
                   gainViewModel.get(), eqViewModel.get(), adapterModel.get(), previewController.get(),
