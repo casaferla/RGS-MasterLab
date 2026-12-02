@@ -14,6 +14,7 @@ struct NativeEqPrefix final {
     std::optional<double> canonical_refit_initial_cost{},canonical_refit_final_cost{};
     std::size_t canonical_refit_moves{};
     std::size_t canonical_geometry_moves{};
+    std::optional<double> canonical_gain_only_proxy_cost{};
 };
 // The dictionary must contain the exact legal canonical atoms and their
 // allocated band IDs. The full active population stays in the fit.
