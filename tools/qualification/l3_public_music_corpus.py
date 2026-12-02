@@ -98,39 +98,47 @@ def zip_wav(archive, basename):
 def prepare(cache, out, ffmpeg):
     cache.mkdir(parents=True, exist_ok=True)
     out.mkdir(parents=True, exist_ok=True)
-    album = cache / "albumdb-example.zip"
-    acquire(album, ALBUM_URL, "md5", ALBUM_MD5)
-    sources = {}
-    with zipfile.ZipFile(album) as z:
-        for name in ("song01_raw", "song01_human", "song10_megami", "song10_human"):
-            target = out / (name + ".wav")
-            with zip_wav(z, name + ".wav") as f:
-                wav_excerpt(f, target)
-            sources[name] = dict(creator="Tom McKenzie; dataset Thomas McKenzie, Eloi Moliner, Alec Wright",
-                                 title=name, source=ALBUM_SOURCE, license=LICENSE, original_url=ALBUM_URL,
-                                 upstream_md5=ALBUM_MD5, original_sha256=digest(album),
-                                 changes="first 30 seconds; original PCM retained; WAV header rewritten",
-                                 sha256=digest(target))
+    sources, errors = {}, {}
+    # A bad external source must not prevent tests on independent music.
+    # Preserve the failed acquisition as explicit evidence, not a skipped pass.
+    try:
+        album = cache / "albumdb-example.zip"
+        acquire(album, ALBUM_URL, "md5", ALBUM_MD5)
+        with zipfile.ZipFile(album) as z:
+            for name in ("song01_raw", "song01_human", "song10_megami", "song10_human"):
+                target = out / (name + ".wav")
+                with zip_wav(z, name + ".wav") as f:
+                    wav_excerpt(f, target)
+                sources[name] = dict(creator="Tom McKenzie; dataset Thomas McKenzie, Eloi Moliner, Alec Wright",
+                                     title=name, source=ALBUM_SOURCE, license=LICENSE, original_url=ALBUM_URL,
+                                     upstream_md5=ALBUM_MD5, original_sha256=digest(album),
+                                     changes="first 30 seconds; original PCM retained; WAV header rewritten",
+                                     sha256=digest(target))
+    except (OSError, ValueError, EOFError, wave.Error, zipfile.BadZipFile) as error:
+        errors["albumdb"] = str(error)
     for name, (filename, sha1, author_url) in BUCKLEY.items():
-        url = "https://commons.wikimedia.org/wiki/Special:FilePath/" + quote(filename.replace(" ", "_"), safe="")
-        original = cache / (name + ".oga")
-        acquire(original, url, "sha1", sha1)
-        # Decode the published Ogg FLAC, not the MP3/Vorbis transcode.
-        # Fail rather than silently accepting a lossy substitute.
-        probe = subprocess.run([ffmpeg, "-hide_banner", "-i", str(original)], capture_output=True, text=True)
-        if not re.search(r"Audio:\s*flac\b", probe.stderr) or not re.search(r"Audio:.*\bstereo\b", probe.stderr):
-            raise ValueError("not a stereo FLAC source: " + name)
-        pcm = subprocess.run([ffmpeg, "-v", "error", "-nostdin", "-i", str(original), "-ss", "45",
-                              "-t", str(SECONDS), "-map", "0:a:0", "-ar", str(RATE), "-ac", "2",
-                              "-c:a", "pcm_s24le", "-f", "s24le", "pipe:1"],
-                             check=True, stdout=subprocess.PIPE).stdout
-        target = out / (name + ".wav")
-        write_pcm(target, pcm, 3)
-        sources[name] = dict(creator="Scott Buckley", title=filename, source=author_url,
-                             license=LICENSE, original_url=url, upstream_sha1=sha1,
-                             original_sha256=digest(original), sha256=digest(target),
-                             changes="45–75 second excerpt; FLAC decoded to stereo PCM24 at 44100 Hz; SRC if required")
-    return sources
+        try:
+            url = "https://commons.wikimedia.org/wiki/Special:FilePath/" + quote(filename.replace(" ", "_"), safe="")
+            original = cache / (name + ".oga")
+            acquire(original, url, "sha1", sha1)
+            # Decode the published Ogg FLAC, not the MP3/Vorbis transcode.
+            # Fail rather than silently accepting a lossy substitute.
+            probe = subprocess.run([ffmpeg, "-hide_banner", "-i", str(original)], capture_output=True, text=True)
+            if not re.search(r"Audio:\s*flac\b", probe.stderr) or not re.search(r"Audio:.*\bstereo\b", probe.stderr):
+                raise ValueError("not a stereo FLAC source: " + name)
+            pcm = subprocess.run([ffmpeg, "-v", "error", "-nostdin", "-i", str(original), "-ss", "45",
+                                  "-t", str(SECONDS), "-map", "0:a:0", "-ar", str(RATE), "-ac", "2",
+                                  "-c:a", "pcm_s24le", "-f", "s24le", "pipe:1"],
+                                 check=True, stdout=subprocess.PIPE).stdout
+            target = out / (name + ".wav")
+            write_pcm(target, pcm, 3)
+            sources[name] = dict(creator="Scott Buckley", title=filename, source=author_url,
+                                 license=LICENSE, original_url=url, upstream_sha1=sha1,
+                                 original_sha256=digest(original), sha256=digest(target),
+                                 changes="45–75 second excerpt; FLAC decoded to stereo PCM24 at 44100 Hz; SRC if required")
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            errors[name] = str(error)
+    return sources, errors
 
 
 def extract_metrics(report):
@@ -205,15 +213,22 @@ def attest_outcome(report):
                 candidate_sha256=identities["fresh"], total_attempts=int(result["total_attempts"]))
 
 
-def run_cases(exe, corpus, reports, sources):
+def run_cases(exe, corpus, reports, sources, acquisition_errors=None):
     reports.mkdir(parents=True, exist_ok=True)
     exe_hash = digest(exe)
     manifest = dict(schema="rgsml.public-corpus/1", commit=os.environ.get("GITHUB_SHA"),
                     executable_sha256=exe_hash, rate=RATE, seconds=SECONDS, sources=sources,
-                    amount=[1, 1, 1, 1, 1], policy="Strict", diagnostic_only=True, cases=[])
+                    amount=[1, 1, 1, 1, 1], policy="Strict", diagnostic_only=True,
+                    acquisition_errors=acquisition_errors or {}, cases=[])
     for case, source, reference, category in PAIRS:
         record = dict(id=case, source=source, reference=reference, category=category)
         manifest["cases"].append(record)
+        missing = [name for name in (source, reference) if name not in sources]
+        if missing:
+            record.update(harness_pass=False, outcome="acquisition_failed", missing_sources=missing,
+                          scores={}, elapsed_seconds=0)
+            (reports / "manifest.json").write_text(json.dumps(manifest, indent=2, allow_nan=False), encoding="utf-8")
+            continue
         log = reports / (case + ".txt")
         env = os.environ.copy()
         env.update(RGSML_L3_BENCH_SOURCE_WAV=str(corpus / (source + ".wav")),
@@ -240,7 +255,7 @@ def run_cases(exe, corpus, reports, sources):
         record["elapsed_seconds"] = round(time.monotonic() - started, 3)
         (reports / "manifest.json").write_text(json.dumps(manifest, indent=2, allow_nan=False), encoding="utf-8")
     print(json.dumps(manifest, indent=2, allow_nan=False))
-    return all(c["harness_pass"] for c in manifest["cases"])
+    return not manifest["acquisition_errors"] and all(c["harness_pass"] for c in manifest["cases"])
 
 
 def main():
@@ -251,8 +266,8 @@ def main():
     parser.add_argument("--exe", type=Path, required=True)
     parser.add_argument("--ffmpeg", default="ffmpeg")
     args = parser.parse_args()
-    sources = prepare(args.cache.resolve(), args.corpus.resolve(), args.ffmpeg)
-    return 0 if run_cases(args.exe.resolve(), args.corpus.resolve(), args.reports.resolve(), sources) else 1
+    sources, errors = prepare(args.cache.resolve(), args.corpus.resolve(), args.ffmpeg)
+    return 0 if run_cases(args.exe.resolve(), args.corpus.resolve(), args.reports.resolve(), sources, errors) else 1
 
 
 if __name__ == "__main__":

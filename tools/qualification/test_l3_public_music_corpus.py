@@ -1,10 +1,12 @@
 import io
 import tempfile
 import unittest
+import json
+from unittest.mock import patch
 from pathlib import Path
 import wave
 import zipfile
-from l3_public_music_corpus import RATE, SECONDS, wav_excerpt, zip_wav, extract_metrics, PAIRS, attest_outcome
+from l3_public_music_corpus import RATE, SECONDS, wav_excerpt, zip_wav, extract_metrics, PAIRS, attest_outcome, run_cases
 
 
 class CorpusTests(unittest.TestCase):
@@ -40,6 +42,27 @@ class CorpusTests(unittest.TestCase):
         with zipfile.ZipFile(buf) as z:
             with self.assertRaises(ValueError):
                 zip_wav(z, "a.wav")
+
+    def test_missing_source_is_reported_without_hiding_other_pairs(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            exe = root / "fake-exe"
+            exe.write_bytes(b"fixture")
+            reports = root / "reports"
+            pairs = (("missing", "a", "b", "fixture"), ("available", "c", "d", "fixture"))
+            ending = ("Canonical music fixed already satisfies=1\n"
+                      "Canonical music completed: diagnostic only, live project unchanged\n"
+                      "PASS   : Example::nativeMeasuredWinnerUsesRealQtM12AndM13(44k1)\n")
+            def fake_run(args, **kwargs):
+                Path(args[-1].removesuffix(",txt")).write_text(ending, encoding="utf-8")
+                return type("Exit", (), {"returncode": 0})()
+            with patch("l3_public_music_corpus.PAIRS", pairs), patch("l3_public_music_corpus.subprocess.run", side_effect=fake_run):
+                ok = run_cases(exe, root, reports, {"c":{}, "d":{}}, {"albumdb":"download failed"})
+            self.assertFalse(ok)
+            manifest = json.loads((reports / "manifest.json").read_text(encoding="utf-8"))
+            self.assertEqual(manifest["cases"][0]["outcome"], "acquisition_failed")
+            self.assertEqual(manifest["cases"][1]["outcome"], "fixed_already_satisfies")
+            self.assertTrue(manifest["cases"][1]["harness_pass"])
 
     def test_terminal_attestation_is_not_a_quality_floor(self):
         ending = ("Canonical music completed: diagnostic only, live project unchanged\n"
