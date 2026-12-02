@@ -1910,3 +1910,120 @@ jobs:
             $dir=Join-Path $env:RUNNER_TEMP $name
             if (Test-Path -LiteralPath $dir) { Remove-Item -LiteralPath $dir -Recurse -Force }
           }
+
+  native_music_rates:
+    name: Native music ${{ matrix.rate }} Hz / ${{ matrix.arm }}
+    if: (github.event_name == 'workflow_dispatch' && inputs.music_profile == 'canonical-native-rates') || (github.event_name == 'push' && contains(github.event.head_commit.message, '[music=canonical-native-rates]'))
+    runs-on: windows-2022
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        rate: [48000, 88200, 96000, 176400, 192000]
+        arm: [ordinary, protected-p2]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate explicit native qualification profile and fixture tooling
+        shell: pwsh
+        env:
+          RGSML_MUSIC_DISPATCH_PROFILE: ${{ inputs.music_profile }}
+          RGSML_MUSIC_HEAD_MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          $actual=(git rev-parse HEAD).Trim()
+          if ($actual -ne $env:GITHUB_SHA) { throw 'NATIVE_MUSIC_WRONG_CHECKOUT' }
+          $selection=@(python ./tools/qualification/l3_music_replay_profile.py)
+          if ($LASTEXITCODE -ne 0 -or $selection -notcontains 'canonical_native_rates=true') { throw 'NATIVE_MUSIC_PROFILE_NOT_EXPLICIT' }
+          python ./tools/qualification/test_l3_native_music_rate_fixture.py
+          if ($LASTEXITCODE -ne 0) { throw 'NATIVE_MUSIC_FIXTURE_TEST_FAILED' }
+          python ./tools/qualification/test_l3_native_music_rate_evidence.py
+          if ($LASTEXITCODE -ne 0) { throw 'NATIVE_MUSIC_EVIDENCE_TEST_FAILED' }
+      - name: Derive exact rate fixture from pinned original stereo music
+        shell: pwsh
+        run: |
+          python -m pip install --disable-pip-version-check gdown==5.2.0 --only-binary=:all: imageio-ffmpeg==0.6.0
+          if ($LASTEXITCODE -ne 0) { throw 'NATIVE_MUSIC_DEPENDENCY_FAILED' }
+          $root=New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'native-music-audio')
+          $evidence=New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'native-music-evidence')
+          $source=Join-Path $root.FullName 'original-prepared.wav'
+          $reference=Join-Path $root.FullName 'original-reference.wav'
+          python -m gdown '1xwh6EGWoKR-8oJTEigH9H1oJqxGMN5l6' -O "$source"
+          if ($LASTEXITCODE -ne 0) { throw 'NATIVE_MUSIC_PREPARED_DOWNLOAD_FAILED' }
+          python -m gdown '134pyzJnIeiXYDhyQ8Um1_ludD3lpN3yZ' -O "$reference"
+          if ($LASTEXITCODE -ne 0) { throw 'NATIVE_MUSIC_REFERENCE_DOWNLOAD_FAILED' }
+          $ffmpeg=(python -c "import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())").Trim()
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $ffmpeg -PathType Leaf)) { throw 'NATIVE_MUSIC_CONVERTER_MISSING' }
+          $derived=Join-Path $root.FullName 'derived'
+          $manifest=Join-Path $evidence.FullName 'fixture.json'
+          python ./tools/qualification/l3_native_music_rate_fixture.py --prepared "$source" --reference "$reference" --output-dir "$derived" --manifest "$manifest" --ffmpeg "$ffmpeg" --rate ${{ matrix.rate }}
+          if ($LASTEXITCODE -ne 0) { throw 'NATIVE_MUSIC_FIXTURE_FAILED' }
+          "RGSML_L3_BENCH_SOURCE_WAV=$(Join-Path $derived 'prepared.wav')" >> $env:GITHUB_ENV
+          "RGSML_L3_BENCH_REFERENCE_WAV=$(Join-Path $derived 'reference.wav')" >> $env:GITHUB_ENV
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Install exact Qt
+        shell: pwsh
+        run: |
+          python -m pip install --disable-pip-version-check "aqtinstall==3.3.0" "py7zr==1.1.0"
+          if ($LASTEXITCODE -ne 0) { throw 'NATIVE_MUSIC_QT_DEPENDENCY_FAILED' }
+          python -m aqt install-qt windows desktop 6.8.3 win64_msvc2022_64 -m qtmultimedia
+          if ($LASTEXITCODE -ne 0) { throw 'NATIVE_MUSIC_QT_FAILED' }
+      - name: Build exact native ViewModel integration harness
+        shell: pwsh
+        run: |
+          $qt=Join-Path $env:GITHUB_WORKSPACE '6.8.3/msvc2022_64'
+          $log=Join-Path $env:RUNNER_TEMP 'native-music-evidence/build.log'
+          cmake -S . -B build-l3-package -G 'Visual Studio 17 2022' -A x64 -DRGSML_BUILD_TESTS=ON -DRGSML_WARNINGS_AS_ERRORS=ON -DRGSML_PROVENANCE_TYPE=CI "-DRGSML_PROVENANCE_RUN_NUMBER=$env:GITHUB_RUN_NUMBER" "-DRGSML_PROVENANCE_GIT_SHA=$env:GITHUB_SHA" "-DRGSML_QT_ROOT=$qt" *> $log
+          if ($LASTEXITCODE -ne 0) { Get-Content $log -Tail 100; throw 'NATIVE_MUSIC_CONFIGURE_FAILED' }
+          cmake --build build-l3-package --config Release --parallel 4 --target rgsml_project_session_tests *> $log
+          if ($LASTEXITCODE -ne 0) { Get-Content $log -Tail 100; throw 'NATIVE_MUSIC_BUILD_FAILED' }
+      - name: Execute actual Search Apply M13 and native export
+        shell: pwsh
+        run: |
+          $env:PATH="$env:GITHUB_WORKSPACE/6.8.3/msvc2022_64/bin;$env:PATH"
+          $env:RGSML_PLAYBACK_FIR_ROOT=Join-Path $env:GITHUB_WORKSPACE 'build-l3-package/generated/rgsml/fir'
+          $env:RGSML_L3_E2E_RATE='${{ matrix.rate }}'
+          $env:RGSML_L3_ALL_RATE_E2E='0'
+          $env:QTEST_FUNCTION_TIMEOUT='4200000'
+          $env:RGSML_AM_PAR_REPLAY_MODE='serial'
+          $env:RGSML_L3_CANONICAL_MUSIC_DIAGNOSTIC='1'
+          $env:RGSML_L3_CANONICAL_VIEWMODEL='1'
+          $protected='${{ matrix.arm }}' -eq 'protected-p2'
+          $env:RGSML_L3_CANONICAL_LIVE_OWNER=if ($protected) {'1'} else {'0'}
+          $env:RGSML_L3_CANONICAL_PROTECTED_P2_OWNER=if ($protected) {'1'} else {'0'}
+          $tags=@{'48000'='48k';'88200'='88k2';'96000'='96k';'176400'='176k4';'192000'='192k'}
+          $tag=$tags[$env:RGSML_L3_E2E_RATE]
+          if (!$tag) { throw 'NATIVE_MUSIC_UNKNOWN_RATE' }
+          $exe=@(Get-ChildItem build-l3-package -Filter rgsml_project_session_tests.exe -Recurse)
+          if ($exe.Count -ne 1) { throw 'NATIVE_MUSIC_EXE_NOT_UNIQUE' }
+          $dir=Join-Path $env:RUNNER_TEMP 'native-music-evidence'
+          $report=Join-Path $dir 'replay.txt'
+          & $exe[0].FullName "nativeMeasuredWinnerUsesRealQtM12AndM13:$tag" -maxwarnings 0 -o "$report,txt"
+          $code=$LASTEXITCODE
+          if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report -Tail 100 | Write-Host }
+          if ($code -ne 0) { throw "NATIVE_MUSIC_REPLAY_FAILED exit=$code" }
+          $argsList=@('--manifest',(Join-Path $dir 'fixture.json'),'--prepared',$env:RGSML_L3_BENCH_SOURCE_WAV,'--reference',$env:RGSML_L3_BENCH_REFERENCE_WAV,'--report',$report,'--executable',$exe[0].FullName,'--commit',$env:GITHUB_SHA,'--rate',$env:RGSML_L3_E2E_RATE,'--output',(Join-Path $dir 'qualification.json'))
+          if ($protected) { $argsList+='--protected' }
+          python ./tools/qualification/l3_native_music_rate_evidence.py @argsList
+          if ($LASTEXITCODE -ne 0) { throw 'NATIVE_MUSIC_EVIDENCE_FAILED' }
+          Get-Content -LiteralPath (Join-Path $dir 'qualification.json') >> $env:GITHUB_STEP_SUMMARY
+      - name: Retain native rate evidence without audio
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-music-${{ matrix.rate }}-${{ matrix.arm }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/native-music-evidence/*.json
+            ${{ runner.temp }}/native-music-evidence/*.txt
+            ${{ runner.temp }}/native-music-evidence/*.log
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Remove private original and derived audio
+        if: always()
+        shell: pwsh
+        run: |
+          $dir=Join-Path $env:RUNNER_TEMP 'native-music-audio'
+          if (Test-Path -LiteralPath $dir) { Remove-Item -LiteralPath $dir -Recurse -Force }
