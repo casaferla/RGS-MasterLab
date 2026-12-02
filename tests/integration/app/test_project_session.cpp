@@ -418,6 +418,7 @@ private slots:
     void product_manual_match_transfer_transaction_data();
     void product_manual_match_transfer_transaction();
     void p2_fifth_module_project_roundtrip_and_atomic_rejection();
+    void product_p2_slot_session_and_project_roundtrip_data();
     void product_p2_slot_session_and_project_roundtrip();
 };
 
@@ -11970,8 +11971,17 @@ void ProjectSessionTest::stereo_ms_four_module_project_roundtrip_and_atomic_reje
 }
 
 
+void ProjectSessionTest::product_p2_slot_session_and_project_roundtrip_data()
+{
+    QTest::addColumn<bool>("canonical");
+    QTest::newRow("legacy-four")<<false;
+    QTest::newRow("canonical-six")<<true;
+}
+
 void ProjectSessionTest::product_p2_slot_session_and_project_roundtrip()
 {
+    QFETCH(bool,canonical);
+    const auto ordinaryCount=canonical?std::size_t{6}:std::size_t{4};
     // The preference codec must coexist with Requested amounts and
     // preserve opaque vendor fields. Removing it must not delete any
     // unrelated project metadata or create processing nodes.
@@ -12011,9 +12021,27 @@ void ProjectSessionTest::product_p2_slot_session_and_project_roundtrip()
         if(!base)return false;
         auto reg=dsp::ModuleRegistry::with_streaming_true_peak_automatch(std::move(*base.value()));
         if(!reg)return false;
+        if(canonical){
+            auto de=dsp::ModuleRegistry::with_dynamic_eq_offline(std::move(*reg.value()));
+            if(!de)return false;
+            auto ts=dsp::ModuleRegistry::with_transient_shaper_offline(std::move(*de.value()));
+            if(!ts)return false;
+            reg=std::move(ts);
+        }
         auto initial=app::MasteringChainState::create_product_default(*reg.value(),
             session.chainId,session.gainId,session.eqId,session.compId,stereoId);
         if(!initial)return false;
+        if(canonical){
+            const auto deId=dsp::ModuleInstanceId::from_uuid(*core::Uuid::parse("73200000-0000-4000-8000-000000000021").value());
+            const auto tsId=dsp::ModuleInstanceId::from_uuid(*core::Uuid::parse("73200000-0000-4000-8000-000000000022").value());
+            const auto de=dsp::DynamicEqParameters::create_default(*core::Uuid::parse("73200000-0000-4000-8000-000000000023").value());
+            const auto ts=dsp::TransientShaperParameters::create_default();
+            if(!deId||!tsId||!de||!ts)return false;
+            auto extended=app::MasteringChainState::with_manual_match_dsps(std::move(*initial.value()),
+                *deId.value(),*de.value(),*tsId.value(),*ts.value());
+            if(!extended)return false;
+            initial=std::move(extended);
+        }
         session.masteringChainState->adopt_chain_after_authorized_project_open(std::move(*initial.value()));
         session.adapterModel->enableProductP2Slot(p2Id);
         return true;
@@ -12029,8 +12057,9 @@ void ProjectSessionTest::product_p2_slot_session_and_project_roundtrip()
         }
         return found;
     };
-    Session author;
+    Session author{{},canonical};
     QVERIFY(configure(author));
+    QCOMPARE(author.masteringChainState->module_count(),ordinaryCount);
     author.source.selectSource(QUrl::fromLocalFile(sourcePath));
     QVERIFY(author.source.has_source());
     auto* p=slot(author);
@@ -12074,7 +12103,7 @@ void ProjectSessionTest::product_p2_slot_session_and_project_roundtrip()
     const auto dormant=app::l3_automatch::read_project_p2_draft(saved.value()->document().extensions);
     QVERIFY(dormant&&*dormant.value()==std::optional{*settings.value()});
     const auto& modules=saved.value()->document().chains.front().modules;
-    QCOMPARE(modules.size(),std::size_t{4});
+    QCOMPARE(modules.size(),ordinaryCount);
     for(const auto& node:modules)
         QVERIFY(node.typeId!="rgsml.dsp.streaming-true-peak-limiter");
     p->setBypass(false);
@@ -12082,8 +12111,9 @@ void ProjectSessionTest::product_p2_slot_session_and_project_roundtrip()
 
     // Active project restores the real typed module even when the receiving
     // Product has only an empty slot. Released project restores only a non-audible editor draft.
-    Session reopened;
+    Session reopened{{},canonical};
     QVERIFY(configure(reopened));
+    QCOMPARE(reopened.masteringChainState->module_count(),ordinaryCount);
     reopened.project.openProject(QUrl::fromLocalFile(activePath));
     QVERIFY2(reopened.project.error_message().isEmpty(),reopened.project.error_message().toUtf8().constData());
     QCOMPARE(reopened.masteringChainState->streaming_p2_preview_parameters(),std::optional{*settings.value()});
