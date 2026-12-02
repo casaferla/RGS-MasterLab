@@ -473,7 +473,13 @@ def pair_pcm_evidence(corpus, sources, source, reference):
     return dict(frames=a, seconds=a / RATE, rate=RATE, channels=2, inputs=out)
 
 
-def run_cases(exe, corpus, reports, sources, acquisition_errors=None, decoder=None):
+def run_cases(exe, corpus, reports, sources, acquisition_errors=None, decoder=None, *,
+              idir_mode="standard", pairs=None):
+    if idir_mode not in ("standard", "coupled"):
+        raise ValueError("unsupported public diagnostic IDIR mode")
+    pairs = PAIRS if pairs is None else tuple(pairs)
+    if not pairs or len({p[0] for p in pairs}) != len(pairs):
+        raise ValueError("empty or ambiguous corpus case selection")
     reports.mkdir(parents=True, exist_ok=True)
     exe_hash = digest(exe)
     manifest = dict(schema="rgsml.public-corpus/1", commit=os.environ.get("GITHUB_SHA"),
