@@ -621,10 +621,10 @@ jobs:
           }
           if ($code -ne 0 -or !(Test-Path -LiteralPath $report)) { throw "CANONICAL_VIEWMODEL_TEST_FAILED exit=$code" }
           if (!(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::nativeMeasuredWinnerUsesRealQtM12AndM13\(44k1\)' -Quiet)) { throw 'CANONICAL_VIEWMODEL_QTTEST_PASS_MISSING' }
-          foreach ($marker in @('Canonical ViewModel search: actual startProduct','Canonical ViewModel Apply: actual ordinary DSPs','Canonical ViewModel analyzers: actual PROCESSED Levels, Spectrum and Stereo admitted','Canonical ViewModel analyzers: old measurement stale across Undo/Redo, fresh owner required','Canonical ViewModel history: Undo Redo bit-identical','Canonical ViewModel fine tuning: native ordinary Dynamic EQ and Transient Shaper','Canonical ViewModel fine tuning: ordinary editor','Canonical ViewModel export active M17: exact ordinary predecessor','Canonical ViewModel export F32: explicit consent','Canonical ViewModel export PCM24: independent consent')) {
+          foreach ($marker in @('Canonical ViewModel search: actual startProduct','Canonical ViewModel Apply: actual ordinary DSPs','Canonical ViewModel analyzers: actual PROCESSED Levels, Spectrum and Stereo admitted','Canonical ViewModel analyzers: old measurement stale across Undo/Redo, fresh owner required','Canonical ViewModel history: Undo Redo bit-identical','Canonical ViewModel fine tuning: native ordinary Dynamic EQ and Transient Shaper','Canonical ViewModel fine tuning: ordinary editor','Canonical ViewModel export active M17: exact ordinary predecessor','Canonical ViewModel export F32: explicit consent','Canonical ViewModel export PCM24: independent consent','Canonical ViewModel export rate change: stale master refused')) {
             if (!(Select-String -LiteralPath $report -SimpleMatch $marker -Quiet)) { throw "CANONICAL_VIEWMODEL_EVIDENCE_MISSING: $marker" }
           }
-          Select-String -LiteralPath $report -Pattern 'Canonical ViewModel (search|Apply|analyzers|history|fine tuning|export active M17|export F32|export PCM24):' |
+          Select-String -LiteralPath $report -Pattern 'Canonical ViewModel (search|Apply|analyzers|history|fine tuning|export active M17|export F32|export PCM24|export rate change):' |
             ForEach-Object {$_.Line} | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
       - name: Qualify protected existing P2 on actual canonical owner
         if: steps.replay_profile.outputs.canonical_live_owner == 'true'
@@ -692,10 +692,10 @@ jobs:
           }
           if ($code -ne 0 -or !(Test-Path -LiteralPath $report)) { throw "CANONICAL_VIEWMODEL_TEST_FAILED exit=$code" }
           if (!(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::nativeMeasuredWinnerUsesRealQtM12AndM13\(44k1\)' -Quiet)) { throw 'CANONICAL_VIEWMODEL_QTTEST_PASS_MISSING' }
-          foreach ($marker in @('Canonical ViewModel search: actual startProduct','Canonical ViewModel Apply: actual ordinary DSPs','Canonical ViewModel analyzers: actual PROCESSED Levels, Spectrum and Stereo admitted','Canonical ViewModel analyzers: old measurement stale across Undo/Redo, fresh owner required','Canonical ViewModel history: Undo Redo bit-identical','Canonical ViewModel fine tuning: native ordinary Dynamic EQ and Transient Shaper','Canonical ViewModel fine tuning: ordinary editor','Canonical ViewModel protected P2: actual start/Apply/M13/Undo/Redo/fine tuning/archive, terminal unchanged')) {
+          foreach ($marker in @('Canonical ViewModel search: actual startProduct','Canonical ViewModel Apply: actual ordinary DSPs','Canonical ViewModel analyzers: actual PROCESSED Levels, Spectrum and Stereo admitted','Canonical ViewModel analyzers: old measurement stale across Undo/Redo, fresh owner required','Canonical ViewModel history: Undo Redo bit-identical','Canonical ViewModel fine tuning: native ordinary Dynamic EQ and Transient Shaper','Canonical ViewModel fine tuning: ordinary editor','Canonical ViewModel protected P2: actual start/Apply/M13/Undo/Redo/fine tuning/archive, terminal unchanged','Canonical ViewModel export active M17: exact ordinary predecessor','Canonical ViewModel export SRC: native complete SOURCE and OUTPUT EOS','Canonical ViewModel export F32: explicit consent','Canonical ViewModel export PCM24: independent consent','Canonical ViewModel export rate change: stale master refused')) {
             if (!(Select-String -LiteralPath $report -SimpleMatch $marker -Quiet)) { throw "CANONICAL_VIEWMODEL_EVIDENCE_MISSING: $marker" }
           }
-          Select-String -LiteralPath $report -Pattern 'Canonical ViewModel (search|Apply|analyzers|history|fine tuning|protected P2):' |
+          Select-String -LiteralPath $report -Pattern 'Canonical ViewModel (search|Apply|analyzers|history|fine tuning|protected P2|export active M17|export SRC|export F32|export PCM24|export rate change):' |
             ForEach-Object {$_.Line} | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
       - name: Run resource-admitted canonical seed parallel arm
         if: steps.replay_profile.outputs.canonical_parallel == 'true'
