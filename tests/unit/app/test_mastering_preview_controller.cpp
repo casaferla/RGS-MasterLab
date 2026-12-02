@@ -112,6 +112,7 @@ private slots:
     void testFourDispositionPermutations();
     void testStaleJobRejection();
     void testStaleSourceSwitchRejectedEvenWithoutNewGeneration();
+    void testStaleManualEditRejectedWithoutNewGeneration();
     void testRenderFailurePreservesLastGoodAudio();
     void testPublisherFailureReportsErrorWithoutCorruptingState();
     void testPreparedInputRemainsImmutable();
@@ -842,6 +843,49 @@ void MasteringPreviewControllerTest::testStaleSourceSwitchRejectedEvenWithoutNew
     QCOMPARE(publishCount, 0);
     QCOMPARE(controller.preview_status(),QStringLiteral("IDLE"));
     QCOMPARE(controller.preview_error(),QStringLiteral("PREVIEW_PREPARED_OWNER_CHANGED"));
+}
+
+void MasteringPreviewControllerTest::testStaleManualEditRejectedWithoutNewGeneration()
+{
+    auto registry=dsp::ModuleRegistry::create_dsp_package_v1();
+    QVERIFY(registry);
+    const auto uuid=[](const char* x){return *core::Uuid::parse(x).value();};
+    const auto id=[&](const char* x){return *dsp::ModuleInstanceId::from_uuid(uuid(x)).value();};
+    const auto gainId=id("ae360000-0000-4000-8000-000000000002");
+    auto state=MasteringChainState::create_default(*registry.value(),
+        uuid("ae360000-0000-4000-8000-000000000001"),gainId,
+        id("ae360000-0000-4000-8000-000000000003"));
+    QVERIFY(state);
+    auto prepared=make_unit_prepared_result();
+    std::atomic<bool> entered{false},unblock{false};
+    int published=0;
+    MasteringPreviewController controller{state.value(),[prepared]{return prepared;},
+        [&published](render::RenderResult){++published;return core::Status::success();}};
+    controller.set_preview_executor([&](const MasteringPreviewController::PreviewJob& job){
+        entered=true;
+        const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(5);
+        while(!unblock.load()&&std::chrono::steady_clock::now()<deadline)
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        if(!unblock.load())return core::Result<render::RenderResult>::failure(core::Error{
+            core::ErrorCode::InvalidState,"TEST_PREVIEW_GATE_TIMEOUT"});
+        auto req=render::RenderRequest::create(job.preparedSnapshot->view(),
+            job.preparedSnapshot->view().absolute_range(),job.chain,job.bindings,
+            *core::FrameCount::create(7).value());
+        return render::render_preview(*req.value(),*job.registry);
+    });
+    controller.request_preview();
+    QTRY_VERIFY_WITH_TIMEOUT(entered.load(),3000);
+    const auto gain=dsp::GainParameters::create(-3.0);
+    QVERIFY(gain);
+    QVERIFY(state.value()->set_gain_parameters(*gain.value()));
+    unblock=true;
+    QTRY_COMPARE_WITH_TIMEOUT(controller.preview_status(),QStringLiteral("IDLE"),10000);
+    QCOMPARE(controller.preview_error(),QStringLiteral("PREVIEW_MANUAL_OWNER_CHANGED"));
+    QCOMPARE(published,0);
+    QCOMPARE(controller.stale_results_discarded(),1U);
+    controller.request_preview();
+    QTRY_COMPARE_WITH_TIMEOUT(controller.preview_status(),QStringLiteral("READY"),10000);
+    QCOMPARE(published,1);
 }
 
 void MasteringPreviewControllerTest::testRenderFailurePreservesLastGoodAudio()
