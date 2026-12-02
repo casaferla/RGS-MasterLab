@@ -757,6 +757,26 @@ void MasteringPreviewController::worker_loop()
                     }
                     return;
                 }
+                if(!linkedTicket&&!transferTicket&&gen==previewGeneration_) {
+                    const auto* state=chainState_;
+                    const auto nodes=state?state->chain().instances():
+                        std::span<const dsp::ModuleInstance>{};
+                    const bool exact=state&&state==pendingPreviewChainOwner_&&
+                        !m12ReplayTicket_&&!transferTicket_&&
+                        state->registry_snapshot()==jobRegistry&&
+                        state->chain().revision()==jobRevision&&
+                        state->chain().context()==jobContext&&
+                        nodes.size()==jobNodes.size()&&
+                        std::equal(nodes.begin(),nodes.end(),jobNodes.begin())&&
+                        state->execution_bindings()==jobBindings;
+                    if(!exact) {
+                        ++staleResultsDiscarded_;
+                        previewStatus_=QStringLiteral("IDLE");
+                        previewError_=QStringLiteral("PREVIEW_MANUAL_OWNER_CHANGED");
+                        emit changed();
+                        return;
+                    }
+                }
                 if(transferTicket) {
                     const auto* state=chainState_;
                     if(!state||transferTicket_!=transferTicket||m12ReplayTicket_||
