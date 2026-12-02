@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 import wave
 import zipfile
-from l3_public_music_corpus import RATE, SECONDS, wav_excerpt, zip_wav, extract_metrics, PAIRS
+from l3_public_music_corpus import RATE, SECONDS, wav_excerpt, zip_wav, extract_metrics, PAIRS, attest_outcome
 
 
 class CorpusTests(unittest.TestCase):
@@ -40,6 +40,40 @@ class CorpusTests(unittest.TestCase):
         with zipfile.ZipFile(buf) as z:
             with self.assertRaises(ValueError):
                 zip_wav(z, "a.wav")
+
+    def test_terminal_attestation_is_not_a_quality_floor(self):
+        ending = ("Canonical music completed: diagnostic only, live project unchanged\n"
+                  "PASS   : Example::nativeMeasuredWinnerUsesRealQtM12AndM13(44k1)\n")
+        fixed = "Canonical music fixed already satisfies=1\n" + ending
+        self.assertEqual(attest_outcome(fixed)["outcome"], "fixed_already_satisfies")
+        negative = ("Canonical music fixed already satisfies=0\n"
+                    "Canonical music result ready=0 cancelled=0 total_attempts=16\n" + ending)
+        self.assertEqual(attest_outcome(negative)["outcome"], "no_qualified_candidate")
+        for bad in (negative + "Maximum amount of warnings exceeded",
+                    negative.replace("ready=0", "ready=1"), negative.replace("cancelled=0", "cancelled=1")):
+            with self.assertRaises(ValueError):
+                attest_outcome(bad)
+
+    def test_fresh_identity_and_conformance_required(self):
+        sha = "a" * 64
+        report = "\n".join([
+            "Canonical music fixed already satisfies=0",
+            "Canonical music result ready=1 cancelled=0 total_attempts=12",
+            "Canonical music fresh conformance context=1 independent_ticket=1 safety=1 bindings=1 proximity=1",
+            "Canonical music winner graph role=selected sha256=" + sha,
+            "Canonical music winner graph role=fresh sha256=" + sha,
+            *[f"Canonical music proximity role=fresh domain={d} raw_pct={v}"
+              for d,v in enumerate((-1, 0, 3, 10))],
+            "Canonical music total role=fresh raw_pct=3",
+            "Canonical music completed: diagnostic only, live project unchanged",
+            "PASS   : Example::nativeMeasuredWinnerUsesRealQtM12AndM13(44k1)",
+        ])
+        self.assertEqual(attest_outcome(report)["scores"]["fresh"]["0"], -1)
+        self.assertTrue(attest_outcome(report)["candidate_ready"])
+        with self.assertRaises(ValueError):
+            attest_outcome(report.replace("role=fresh sha256=" + sha, "role=fresh sha256=" + "b"*64))
+        with self.assertRaises(ValueError):
+            attest_outcome(report.replace("safety=1", "safety=0"))
 
     def test_scores_keep_negative_and_missing(self):
         report = "\n".join([

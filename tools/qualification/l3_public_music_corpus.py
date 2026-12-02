@@ -151,6 +151,60 @@ def extract_metrics(report):
     return result
 
 
+def attest_outcome(report):
+    """Distinguish a valid negative result from an incomplete diagnostic.
+    The public corpus never authorizes Apply or a release quality claim.
+    """
+    if "Maximum amount of warnings exceeded" in report:
+        raise ValueError("Qt diagnostic report truncated")
+    if "Canonical music completed: diagnostic only, live project unchanged" not in report:
+        raise ValueError("native completion attestation missing")
+    if not re.search(r"PASS\s+:.*::nativeMeasuredWinnerUsesRealQtM12AndM13\(44k1\)", report):
+        raise ValueError("native 44k1 QtTest row not passed")
+
+    def rows(marker):
+        return [dict(re.findall(r"([a-zA-Z0-9_]+)=([^\s]+)", line.split(marker, 1)[1]))
+                for line in report.splitlines() if marker in line]
+
+    def exactly_one(marker):
+        found = rows(marker)
+        if len(found) != 1:
+            raise ValueError("missing or duplicate native " + marker)
+        return found[0]
+
+    # Fixed has its own explicit terminal evidence, not an imputed score.
+    fixed_values = re.findall(r"Canonical music fixed already satisfies=([01])(?:\s|$)", report)
+    if len(fixed_values) != 1:
+        raise ValueError("invalid Fixed verdict")
+    result_rows = rows("Canonical music result ")
+    scores = extract_metrics(report)
+    if not result_rows:
+        if fixed_values[0] != "1" or scores:
+            raise ValueError("missing search result")
+        return dict(outcome="fixed_already_satisfies", scores={}, candidate_ready=False)
+    if len(result_rows) != 1 or fixed_values[0] != "0":
+        raise ValueError("ambiguous native search result")
+    result = result_rows[0]
+    if result.get("ready") not in ("0", "1") or result.get("cancelled") != "0":
+        raise ValueError("invalid terminal search result")
+    if result["ready"] == "0":
+        return dict(outcome="no_qualified_candidate", scores=scores, candidate_ready=False,
+                    total_attempts=int(result["total_attempts"]))
+    fresh = exactly_one("Canonical music fresh conformance ")
+    if any(fresh.get(k) != "1" for k in ("context", "independent_ticket", "safety", "bindings", "proximity")):
+        raise ValueError("ready candidate lacks independent conformance")
+    graphs = rows("Canonical music winner graph ")
+    identities = {r["role"]: r["sha256"] for r in graphs if r.get("role") in ("selected", "fresh")}
+    if set(identities) != {"selected", "fresh"} or identities["selected"] != identities["fresh"]:
+        raise ValueError("selected and fresh graph identities differ")
+    if not re.fullmatch(r"[a-fA-F0-9]{64}", identities["fresh"]):
+        raise ValueError("invalid qualified graph digest")
+    if set(scores.get("fresh", {})) != {"0", "1", "2", "3", "total"}:
+        raise ValueError("incomplete fresh score projection")
+    return dict(outcome="qualified_diagnostic_candidate", scores=scores, candidate_ready=True,
+                candidate_sha256=identities["fresh"], total_attempts=int(result["total_attempts"]))
+
+
 def run_cases(exe, corpus, reports, sources):
     reports.mkdir(parents=True, exist_ok=True)
     exe_hash = digest(exe)
@@ -177,8 +231,10 @@ def run_cases(exe, corpus, reports, sources):
             run = subprocess.run([str(exe), "nativeMeasuredWinnerUsesRealQtM12AndM13:44k1",
                                   "-maxwarnings", "0", "-o", str(log) + ",txt"], env=env, timeout=4200)
             report = log.read_text(encoding="utf-8", errors="replace") if log.exists() else ""
-            ok = run.returncode == 0 and "Canonical music completed: diagnostic only, live project unchanged" in report
-            record.update(exit_code=run.returncode, harness_pass=ok, scores=extract_metrics(report) if ok else {})
+            record["exit_code"] = run.returncode
+            if run.returncode != 0:
+                raise ValueError("native harness exit " + str(run.returncode))
+            record.update(harness_pass=True, **attest_outcome(report))
         except (OSError, subprocess.TimeoutExpired, ValueError, KeyError) as error:
             record.update(harness_pass=False, error=str(error), scores={})
         record["elapsed_seconds"] = round(time.monotonic() - started, 3)
