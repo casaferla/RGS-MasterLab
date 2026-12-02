@@ -41,6 +41,7 @@ private slots:
     void testActivityProjectionPreservesNativeGainValues();
     void testManualActivityDestroyedPreviewRetiresBinding();
     void testDynamicActivityCaptureRejectsInvalidObservation();
+    void testDynamicActivityCaptureCapacityLimit();
     void testManualActivityRebindRetiresOldSignals();
     void testOptInStereoMsModuleSelection();
     void testStableInstanceIds();
@@ -281,6 +282,23 @@ void DspModuleAdapterTest::testDynamicActivityCaptureRejectsInvalidObservation()
     QVERIFY(!accepts(row));
     row=frame;row.bands[0].signed_target_dynamic_gain_db=-18.01;
     QVERIFY(!accepts(row));
+}
+
+void DspModuleAdapterTest::testDynamicActivityCaptureCapacityLimit()
+{
+    namespace activity=render::linked_activity;
+    activity::C01FrameActivitySample frame;
+    frame.band_count=1U;
+    frame.bands[0].band_id=*core::Uuid::parse("ae000000-0000-4000-8000-000000000015").value();
+    activity::C01ActivityHistoryCollector collector(48000U,0U,1U);
+    for(std::uint64_t i=0;i<960U;++i)
+        collector.on_successful_block(i,std::span<const activity::C01FrameActivitySample>{&frame,1U});
+    QCOMPARE(collector.bucket_count(),std::size_t{1});
+    QVERIFY(collector.visible_window(960U,960U).empty());
+    collector.on_successful_block(960U,std::span<const activity::C01FrameActivitySample>{&frame,1U});
+    QVERIFY(collector.status()==activity::C01HistoryStatus::CAPACITY_EXCEEDED);
+    QVERIFY(!collector.finish());
+    QVERIFY(collector.visible_window(961U,961U).empty());
 }
 
 void DspModuleAdapterTest::testManualActivityRebindRetiresOldSignals()
