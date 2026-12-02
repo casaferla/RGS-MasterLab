@@ -35,6 +35,7 @@ private slots:
     void testDynamicActivityProjectionRejectsMalformedBands();
     void testActivityProjectionPreservesPlaybackMetadata();
     void testActivityProjectionEnforcesResourceAndFrameLimits();
+    void testActivityProjectionRejectsOutOfRangeGainAndReversedFrames();
     void testManualActivityRebindRetiresOldSignals();
     void testOptInStereoMsModuleSelection();
     void testStableInstanceIds();
@@ -146,6 +147,24 @@ void DspModuleAdapterTest::testActivityProjectionEnforcesResourceAndFrameLimits(
     QVERIFY(project(window).isEmpty());
     window.audible_frame=0U;
     QVERIFY(project(window).isEmpty());
+}
+
+void DspModuleAdapterTest::testActivityProjectionRejectsOutOfRangeGainAndReversedFrames()
+{
+    render::linked_activity::LinkedActivityWindow window;
+    window.realization_id=core::RealizationId{10};
+    window.sample_rate_hz=48000U;
+    window.audible_frame=1920U;
+    window.transient={{960U,1920U,-12.0,12.0,0.0,-12.0,12.0,0.0}};
+    const auto project=[](const auto& value){return l3_automatch::project_linked_activity_qt(value);};
+    QVERIFY(!project(window).isEmpty());
+    auto row=window;row.transient[0].attack_max_db=12.01;QVERIFY(project(row).isEmpty());
+    row=window;row.transient[0].sustain_min_db=-12.01;QVERIFY(project(row).isEmpty());
+    row=window;row.transient[0].frame_begin=1920U;QVERIFY(project(row).isEmpty());
+    row=window;row.transient[0].frame_begin=1921U;QVERIFY(project(row).isEmpty());
+    row=window;row.transient[0].attack_min_db=1.0;QVERIFY(project(row).isEmpty());
+    row=window;row.transient[0].sustain_max_db=std::numeric_limits<double>::infinity();
+    QVERIFY(project(row).isEmpty());
 }
 
 void DspModuleAdapterTest::testManualActivityRebindRetiresOldSignals()
