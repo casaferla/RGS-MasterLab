@@ -5,15 +5,16 @@
 
 namespace rgsml::app::l3_automatch::canonical {
 // Research proxy only. Fit an already authorized stereo seed on its
-// exact T01 support; no new centers, IDs, bands or eligibility rules.
+// exact T01 support; optional local geometry research retains IDs and bands.
 struct TonalRefitResult final {
     dsp::ParametricEqParameters payload;
     double initial_proxy_cost{}, final_proxy_cost{};
     std::size_t accepted_moves{};
+    std::size_t geometry_moves{};
 };
 [[nodiscard]] inline std::optional<TonalRefitResult> refit_tonal_seed(
     const dsp::ParametricEqParameters& initial,
-    std::span<const m09_frozen::NativeEqFitCell> cells,core::SampleRate rate) {
+    std::span<const m09_frozen::NativeEqFitCell> cells,core::SampleRate rate,bool refine_geometry=false) {
     if(cells.empty()||initial.bands().empty()||initial.bands().size()>6U)return {};
     std::vector<double> frequencies;
     double mass=0.0;
@@ -137,8 +138,49 @@ struct TonalRefitResult final {
             if(selected_score<best){bands[i]=std::move(selected);best=selected_score;++accepted;}
         }
     }
+    // Separate opt-in research phase: start from the gain-only fit,
+    // permit local geometry moves, retain IDs and routing, and never
+    // worsen the exact same proxy. Not enabled by the existing refit arm.
+    std::size_t geometry_moves=0U;
+    if(refine_geometry)for(const double octaves:{0.25,0.125}) {
+        for(std::size_t i=0;i<bands.size();++i) {
+            for(const bool adjust_q:{false,true}) {
+                auto selected=bands[i];
+                double selected_score=best;
+                for(const double direction:{-1.0,1.0}) {
+                    auto p=bands[i].payload();
+                    const auto anchor=initial.bands()[i].payload();
+                    const auto move_frequency=[&](double value,double origin) {
+                        const double lower=(std::max)(20.0,origin/std::sqrt(2.0));
+                        const double upper=(std::min)({20000.0,0.45*static_cast<double>(rate.value()),origin*std::sqrt(2.0)});
+                        return lower<=upper?std::clamp(value*std::exp2(direction*octaves),lower,upper):value;
+                    };
+                    if(auto* bell=std::get_if<dsp::BellPayload>(&p)) {
+                        const auto& original=std::get<dsp::BellPayload>(anchor);
+                        if(adjust_q) {
+                            const double lower=(std::max)(0.1,original.q/2.0);
+                            const double upper=(std::min)(1.5,original.q*2.0);
+                            if(lower>upper)continue;
+                            bell->q=std::clamp(bell->q*std::exp2(direction*octaves*2.0),lower,upper);
+                        }else bell->frequency_hz=move_frequency(bell->frequency_hz,original.frequency_hz);
+                    }else if(auto* shelf=std::get_if<dsp::ShelfPayload>(&p)) {
+                        if(adjust_q)continue;
+                        shelf->frequency_hz=move_frequency(shelf->frequency_hz,std::get<dsp::ShelfPayload>(anchor).frequency_hz);
+                    }else continue;
+                    if(p==bands[i].payload())continue;
+                    const auto next=dsp::EqBandParameters::create(bands[i].band_id(),true,
+                        bands[i].filter_type(),bands[i].routing(),std::move(p));
+                    if(!next)continue;
+                    auto trial=bands;trial[i]=*next.value();
+                    const auto cost=score(trial);if(!cost)return {};
+                    if(*cost+1e-12<selected_score){selected=*next.value();selected_score=*cost;}
+                }
+                if(selected_score<best){bands[i]=std::move(selected);best=selected_score;++geometry_moves;}
+            }
+        }
+    }
     auto payload=dsp::ParametricEqParameters::create(std::move(bands));
     if(!payload)return {};
-    return TonalRefitResult{std::move(*payload.value()),*first,best,accepted};
+    return TonalRefitResult{std::move(*payload.value()),*first,best,accepted,geometry_moves};
 }
 } // namespace rgsml::app::l3_automatch::canonical
