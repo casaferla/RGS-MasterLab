@@ -1179,6 +1179,14 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                         app::ProjectSessionViewModel::M12AuditionPublication::ready,180000);
                 }
                 qInfo("Canonical editor smoke: six ordinary bypass controls use actual typed owner");
+                const bool gainBypass=session.gainViewModel->bypass();
+                const double auditGain=session.gainViewModel->gain_db()==1.25?-1.25:1.25;
+                QVERIFY(session.gainViewModel->setGainDb(auditGain));
+                QCOMPARE(session.gainViewModel->gain_db(),auditGain);
+                QCOMPARE(session.gainViewModel->bypass(),gainBypass);
+                QTRY_VERIFY_WITH_TIMEOUT(session.project.private_m12_audition_publication()==
+                    app::ProjectSessionViewModel::M12AuditionPublication::ready,180000);
+                qInfo("Canonical editor smoke: Input Gain typed parameter mutation");
                 const auto bypassBindings=session.masteringChainState->execution_bindings();
                 const auto bypassPcm=session.selector.processed_realization_snapshot();
                 QVERIFY(bypassPcm&&bypassPcm->view().format().channel_count()==2U);
