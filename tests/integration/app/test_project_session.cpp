@@ -1286,6 +1286,18 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                 QTRY_COMPARE_WITH_TIMEOUT(vm.status_text(),QStringLiteral("READY"),10000);
                 QVERIFY(ids()==initialIds&&session.masteringChainState->execution_bindings()==bypassBindings);
                 QCOMPARE(session.project.auto_match_amounts(),smokeAmounts);
+                QCOMPARE(session.gainViewModel->gain_db(),auditGain);
+                session.eqViewModel->selectBand(0);
+                QCOMPARE(session.eqViewModel->gain(),auditEqGain);
+                QCOMPARE(session.compViewModel->ratio(),auditRatio);
+                QCOMPARE(session.stereoViewModel->mid_gain_db(),auditMid);
+                QVERIFY(session.masteringChainState->dynamic_eq_parameters());
+                QCOMPARE(session.masteringChainState->dynamic_eq_parameters()->bands().front().spec().control.base_gain_db,auditDeGain);
+                session.adapterModel->selectModuleByInstanceId(tsIdText);
+                const auto* reopenedTs=qobject_cast<app::ManualTransientShaperModuleAdapter*>(session.adapterModel->selected_module());
+                QVERIFY(reopenedTs);
+                QCOMPARE(reopenedTs->attack_amount_db(),auditAttack);
+                qInfo("Canonical editor smoke: six ordinary typed parameter values restored by actual editors");
                 for(std::size_t slot=0;slot<initialIds.size();++slot){
                     const auto& node=session.masteringChainState->chain().instances()[slot];
                     session.adapterModel->selectModuleByInstanceId(QString::fromStdString(node.instance_id().to_string()));
