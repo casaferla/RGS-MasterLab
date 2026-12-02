@@ -17,6 +17,7 @@ import zipfile
 LICENSE = "https://creativecommons.org/licenses/by/4.0/"
 ALBUM_URL = "https://zenodo.org/records/19683001/files/example_usage_automatic_mixing.zip?download=1"
 ALBUM_MD5 = "f1b3d1195d94bd2aa1c42c559a0e3abd"
+ALBUM_SHA256 = "dbc4ddacc96d229221426ed10a207b5828a9ba035dd4caf5453cafb163e8c3a4"
 ALBUM_SOURCE = "https://doi.org/10.5281/zenodo.19683001"
 BUCKLEY = {
     "origami": ("'Origami' (Chill Electro-Jazz CC-BY) - Scott Buckley.oga",
@@ -27,7 +28,10 @@ BUCKLEY = {
              "https://www.scottbuckley.com.au/library/eyes-in-the-void/"),
 }
 RATE = 44100
-SECONDS = 30
+SECONDS = 120
+MIN_REFERENCE_GRADE_SECONDS = 60
+# D02 needs >=60 s ACTIVE plus >=100 retained ST windows. A 120 s
+# window allows programme silence but never certifies activity by duration.
 PAIRS = (
     ("indie-raw-human", "song01_raw", "song01_human", "same-song raw mix vs human mix"),
     ("indie-auto-human", "song10_megami", "song10_human", "same-song automatic vs human mix"),
@@ -104,16 +108,21 @@ def prepare(cache, out, ffmpeg):
     try:
         album = cache / "albumdb-example.zip"
         acquire(album, ALBUM_URL, "md5", ALBUM_MD5)
+        if digest(album) != ALBUM_SHA256:
+            raise ValueError("AlbumDB original SHA256 differs from CI133 witness")
         with zipfile.ZipFile(album) as z:
             for name in ("song01_raw", "song01_human", "song10_megami", "song10_human"):
-                target = out / (name + ".wav")
-                with zip_wav(z, name + ".wav") as f:
-                    wav_excerpt(f, target)
-                sources[name] = dict(creator="Tom McKenzie; dataset Thomas McKenzie, Eloi Moliner, Alec Wright",
-                                     title=name, source=ALBUM_SOURCE, license=LICENSE, original_url=ALBUM_URL,
-                                     upstream_md5=ALBUM_MD5, original_sha256=digest(album),
-                                     changes="first 30 seconds; original PCM retained; WAV header rewritten",
-                                     sha256=digest(target))
+                try:
+                    target = out / (name + ".wav")
+                    with zip_wav(z, name + ".wav") as f:
+                        wav_excerpt(f, target)
+                    sources[name] = dict(creator="Tom McKenzie; dataset Thomas McKenzie, Eloi Moliner, Alec Wright",
+                                         title=name, source=ALBUM_SOURCE, license=LICENSE, original_url=ALBUM_URL,
+                                         upstream_md5=ALBUM_MD5, original_sha256=digest(album),
+                                         changes=f"first {SECONDS} seconds; original PCM retained; WAV header rewritten",
+                                         sha256=digest(target))
+                except (OSError, ValueError, EOFError, wave.Error, zipfile.BadZipFile) as error:
+                    errors[name] = str(error)
     except (OSError, ValueError, EOFError, wave.Error, zipfile.BadZipFile) as error:
         errors["albumdb"] = str(error)
     for name, (filename, sha1, author_url) in BUCKLEY.items():
@@ -126,7 +135,7 @@ def prepare(cache, out, ffmpeg):
             probe = subprocess.run([ffmpeg, "-hide_banner", "-i", str(original)], capture_output=True, text=True)
             if not re.search(r"Audio:\s*flac\b", probe.stderr) or not re.search(r"Audio:.*\bstereo\b", probe.stderr):
                 raise ValueError("not a stereo FLAC source: " + name)
-            pcm = subprocess.run([ffmpeg, "-v", "error", "-nostdin", "-i", str(original), "-ss", "45",
+            pcm = subprocess.run([ffmpeg, "-v", "error", "-nostdin", "-i", str(original), "-ss", "15",
                                   "-t", str(SECONDS), "-map", "0:a:0", "-ar", str(RATE), "-ac", "2",
                                   "-c:a", "pcm_s24le", "-f", "s24le", "pipe:1"],
                                  check=True, stdout=subprocess.PIPE).stdout
@@ -135,7 +144,7 @@ def prepare(cache, out, ffmpeg):
             sources[name] = dict(creator="Scott Buckley", title=filename, source=author_url,
                                  license=LICENSE, original_url=url, upstream_sha1=sha1,
                                  original_sha256=digest(original), sha256=digest(target),
-                                 changes="45–75 second excerpt; FLAC decoded to stereo PCM24 at 44100 Hz; SRC if required")
+                                 changes=f"15–{15+SECONDS} second excerpt; FLAC decoded to stereo PCM24 at 44100 Hz; SRC if required")
         except (OSError, ValueError, subprocess.SubprocessError) as error:
             errors[name] = str(error)
     return sources, errors

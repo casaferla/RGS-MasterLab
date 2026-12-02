@@ -25,6 +25,10 @@ class CorpusTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 attest_configuration(bad)
 
+    def test_excerpt_duration_allows_reference_grade_lra(self):
+        # A duration budget is necessary, not sufficient, for D02.
+        self.assertGreaterEqual(SECONDS, 120)
+
     def test_exact_pcm_excerpt(self):
         buf = io.BytesIO()
         frame = b"\x01\x00\x02\x00"
