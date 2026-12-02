@@ -6,10 +6,25 @@ from unittest.mock import patch
 from pathlib import Path
 import wave
 import zipfile
-from l3_public_music_corpus import RATE, SECONDS, wav_excerpt, zip_wav, extract_metrics, PAIRS, attest_outcome, run_cases
+from l3_public_music_corpus import RATE, SECONDS, wav_excerpt, zip_wav, extract_metrics, PAIRS, attest_outcome, run_cases, attest_configuration
+
+
+CONFIG = ("Canonical music configuration global=1 tonal=1 dynamics=1 stereo=1 loudness=1 ceiling_db_tp=0\n"
+          "Canonical music begin Fs=44100 slots=6 P2=absent total_cap=16 seed_cap=8 refinement_cap=7 fresh_cap=1\n"
+          "Canonical music concurrency requested_seed_lanes=1 dependent_idir_lanes=1\n")
 
 
 class CorpusTests(unittest.TestCase):
+    def test_native_configuration_is_attested_not_assumed(self):
+        self.assertEqual(attest_configuration(CONFIG)["amount"], [1]*5)
+        for bad in (CONFIG.replace("global=1", "global=0.8"),
+                    CONFIG.replace("P2=absent", "P2=protected"),
+                    CONFIG.replace("total_cap=16", "total_cap=32"),
+                    CONFIG.replace("requested_seed_lanes=1", "requested_seed_lanes=2"),
+                    CONFIG + CONFIG):
+            with self.assertRaises(ValueError):
+                attest_configuration(bad)
+
     def test_exact_pcm_excerpt(self):
         buf = io.BytesIO()
         frame = b"\x01\x00\x02\x00"
@@ -54,7 +69,7 @@ class CorpusTests(unittest.TestCase):
                       "Canonical music completed: diagnostic only, live project unchanged\n"
                       "PASS   : Example::nativeMeasuredWinnerUsesRealQtM12AndM13(44k1)\n")
             def fake_run(args, **kwargs):
-                Path(args[-1].removesuffix(",txt")).write_text(ending, encoding="utf-8")
+                Path(args[-1].removesuffix(",txt")).write_text(CONFIG + ending, encoding="utf-8")
                 return type("Exit", (), {"returncode": 0})()
             with patch("l3_public_music_corpus.PAIRS", pairs), patch("l3_public_music_corpus.subprocess.run", side_effect=fake_run):
                 ok = run_cases(exe, root, reports, {"c":{}, "d":{}}, {"albumdb":"download failed"})

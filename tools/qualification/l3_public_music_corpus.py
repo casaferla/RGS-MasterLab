@@ -162,6 +162,34 @@ def extract_metrics(report):
     return result
 
 
+def attest_configuration(report):
+    """The recorded corpus policy is verified from native evidence,
+    not merely inferred from environment variables sent to the harness."""
+    def record(marker):
+        lines = [line.split(marker, 1)[1] for line in report.splitlines() if marker in line]
+        if len(lines) != 1:
+            raise ValueError("missing or duplicate " + marker)
+        return dict(re.findall(r"([a-zA-Z0-9_]+)=([^\s]+)", lines[0]))
+
+    config = record("Canonical music configuration ")
+    for key in ("global", "tonal", "dynamics", "stereo", "loudness"):
+        if float(config[key]) != 1.0:
+            raise ValueError("corpus Amount is not 100 percent: " + key)
+    if float(config["ceiling_db_tp"]) != 0.0:
+        raise ValueError("unexpected independent ceiling")
+    begin = record("Canonical music begin ")
+    expected = {"Fs": str(RATE), "slots": "6", "P2": "absent", "total_cap": "16",
+                "seed_cap": "8", "refinement_cap": "7", "fresh_cap": "1"}
+    if any(begin.get(k) != v for k, v in expected.items()):
+        raise ValueError("unexpected native graph or search budget")
+    concurrency = record("Canonical music concurrency ")
+    if concurrency.get("requested_seed_lanes") != "1" or concurrency.get("dependent_idir_lanes") != "1":
+        raise ValueError("corpus replay is not serial")
+    return dict(amount=[1, 1, 1, 1, 1], independent_ceiling_db_tp=0.0,
+                rate=RATE, slots=6, p2=False, total_cap=16, seed_cap=8,
+                refinement_cap=7, fresh_cap=1, seed_lanes=1)
+
+
 def attest_outcome(report):
     """Distinguish a valid negative result from an incomplete diagnostic.
     The public corpus never authorizes Apply or a release quality claim.
@@ -258,7 +286,11 @@ def run_cases(exe, corpus, reports, sources, acquisition_errors=None, decoder=No
             record["exit_code"] = run.returncode
             if run.returncode != 0:
                 raise ValueError("native harness exit " + str(run.returncode))
-            record.update(harness_pass=True, **attest_outcome(report))
+            config = attest_configuration(report)
+            outcome = attest_outcome(report)
+            if not 0 <= outcome.get("total_attempts", 0) <= config["total_cap"]:
+                raise ValueError("native search exceeded declared corpus cap")
+            record.update(harness_pass=True, verified_configuration=config, **outcome)
         except (OSError, subprocess.TimeoutExpired, ValueError, KeyError) as error:
             record.update(harness_pass=False, error=str(error), scores={})
         record["elapsed_seconds"] = round(time.monotonic() - started, 3)
