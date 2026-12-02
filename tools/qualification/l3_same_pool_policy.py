@@ -1,4 +1,4 @@
-"""Diagnostic comparison of selection policies on a single native seed ledger.
+"""Diagnostic comparison of selection policies on a single native measured ledger.
 
 No graph synthesis, score rescaling, new native ranking or Apply authority.
 Only explicitly corrective domains enter the objective; requested noncorrective domains
@@ -31,7 +31,7 @@ def compare_same_pool(quality, useful_floor_pp=0.1, near_regression_pp=0.0):
         index = item["index"]
         identity = item["sha256"]
         if identity in seen or set(item["raw_pct"]) != set(requested):
-            raise ValueError("invalid comparable frontier")
+            raise ValueError("invalid comparable archive")
         seen.add(identity)
         delta = {name: item["raw_pct"][name]-baseline[name] for name in requested}
         if not all(math.isfinite(v) for v in delta.values()):
@@ -49,7 +49,7 @@ def compare_same_pool(quality, useful_floor_pp=0.1, near_regression_pp=0.0):
     mean = max(eligible, key=lambda x: (x["mean_delta_pp"], x["weakest_delta_pp"],
                                         -x["raw_target"], -x["order"]), default=None)
     weakest = max(eligible, key=lambda x: (x["weakest_delta_pp"], x["mean_delta_pp"],
-                                           -x["balanced_target"], -x["index"]), default=None)
+                                           -x["raw_target"], -x["order"]), default=None)
     return dict(status="measured-comparison" if eligible else "no-useful-joint-candidate",
                 requested=requested, corrective=corrective, near=near,
                 useful_floor_pp=useful_floor_pp, near_regression_pp=near_regression_pp,
