@@ -470,6 +470,30 @@ private slots:
         QVERIFY(unavailable&&unavailable->refinement_unavailable&&!unavailable->refinement);
         QVERIFY(unavailable->screen.evidence&&unavailable->qualification_attempts==1U);
     }
+    void canonicalAdaptiveExpansionRetainsMeasuredClusterIdentity() {
+        namespace m09=a::m09_frozen;
+        dsp::DynamicEqBandSpec spec;
+        spec.band_id=uuid("be000000-0000-4000-8000-000000000785");
+        spec.filter_type=dsp::DynamicEqFilterType::LOW_SHELF;
+        spec.shape=dsp::DynamicEqShelfShape{81.0,1.0};
+        spec.control={0.0,2.0,-23.0,1.5,50.0,30.0,200.0};
+        const auto band=dsp::DynamicEqBandParameters::create(spec);QVERIFY(band);
+        const auto deq=dsp::DynamicEqParameters::create({*band.value()});QVERIFY(deq);
+        m09::NativeDynamicPrefix prefix{*deq.value(),{{}},
+            {{*band.value(),5.0,0.7,-23.0,true}}};
+        const auto expanded=canonical::adaptive_expansion_payload(prefix,44100U,2U);
+        QVERIFY(expanded&&expanded->bands().size()==1U);
+        const auto& next=expanded->bands().front().spec();
+        QVERIFY(next.band_id==spec.band_id&&next.shape==spec.shape&&next.routing==spec.routing);
+        QCOMPARE(next.control.range_db,15.0);
+        QCOMPARE(next.control.base_gain_db,-4.0);
+        QCOMPARE(next.control.threshold_dbfs,-23.0);
+        QVERIFY(prefix.payload==*deq.value());
+        prefix.seeds[0].raw_range_db=-5.0;
+        QVERIFY(!canonical::adaptive_expansion_payload(prefix,44100U,2U));
+        prefix.seeds[0].raw_range_db=5.0;
+        QVERIFY(!canonical::adaptive_expansion_payload(prefix,100U,2U));
+    }
     void canonicalMixedDynamicsHypothesisPreservesOrdinarySlots() {
         namespace m09=a::m09_frozen;
         const auto base=canonical_fixture(false);QVERIFY(base);
