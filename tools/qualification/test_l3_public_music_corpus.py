@@ -10,6 +10,7 @@ from l3_public_music_corpus import RATE, SECONDS, wav_excerpt, zip_wav, extract_
 
 from l3_public_music_endpoints import fixed_scores, observed_endpoint, phase_timing, summarize
 from l3_public_music_corpus import ENDPOINT_PAIRS
+from l3_product_music_endpoints import parse_actual, compare_diagnostic
 
 
 CONFIG = ("Canonical music policy bounded_input_gain_hypotheses=0 standalone_role_coverage=0 finer_second_pass=0 "
@@ -21,6 +22,29 @@ CONFIG = ("Canonical music policy bounded_input_gain_hypotheses=0 standalone_rol
 
 
 class CorpusTests(unittest.TestCase):
+    def test_actual_product_endpoint_requires_independent_m13(self):
+        sha = 'a' * 64
+        base = ('Canonical Product endpoint configuration total=100 tonal=100 dynamics=100 stereo=100 loudness=100 ceiling_db_tp=0\n'
+                'PASS   : Example::nativeMeasuredWinnerUsesRealQtM12AndM13(44k1)\n')
+        report = base + (f'PROCESSED native PCM SHA256: {sha}\n'
+                         'Canonical actual numerical: 27 bindings, proximity, M16, protected and stereo PASS\n'
+                         f'Canonical Product endpoint actual pcm={sha} scores=4,-2,unavailable,12,8\n'
+                         'Canonical Product endpoint outcome=actual_numerical_pass\n')
+        actual = parse_actual(report)
+        self.assertEqual(actual['actual_scores_pct']['Tonal'], -2)
+        self.assertIsNone(actual['actual_simultaneous_min_pct'])
+        self.assertIsNone(actual['actual_scores_pct']['Dynamics'])
+        self.assertEqual(parse_actual(base + 'Canonical Product endpoint outcome=no_qualified_candidate')['actual_scores_pct'], {})
+        with self.assertRaises(ValueError):
+            parse_actual(report.replace('stereo PASS', 'stereo FAIL'))
+        with self.assertRaises(ValueError):
+            parse_actual(report.replace('outcome=actual_numerical_pass', 'outcome=no_qualified_candidate'))
+        comparison = compare_diagnostic(actual, dict(harness_pass=True, outcome='qualified_diagnostic_candidate',
+                                         scores={'fresh': {'0': 3, '1': 8}}))
+        self.assertEqual(comparison['actual_minus_diagnostic_pp']['Tonal'], -5)
+        self.assertIsNone(comparison['actual_minus_diagnostic_pp']['Dynamics'])
+        self.assertFalse(comparison['authorizes_numerical_parity'])
+
     def test_observed_endpoint_is_not_a_composite_candidate(self):
         report = '\n'.join([
             'Canonical music observed endpoint admissible=3 complete=2 simultaneous_min_pct=-5',
