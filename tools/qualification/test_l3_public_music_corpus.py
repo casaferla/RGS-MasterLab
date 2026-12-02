@@ -6,7 +6,7 @@ from unittest.mock import patch
 from pathlib import Path
 import wave
 import zipfile
-from l3_public_music_corpus import RATE, SECONDS, wav_excerpt, zip_wav, extract_metrics, PAIRS, attest_outcome, run_cases, attest_configuration, fixed_support_evidence, verify_original, digest, idir_execution_evidence, common_excerpt_frames, MIN_REFERENCE_GRADE_SECONDS, pair_pcm_evidence, idir_context_evidence, attempt_accounting
+from l3_public_music_corpus import RATE, SECONDS, wav_excerpt, zip_wav, extract_metrics, PAIRS, attest_outcome, run_cases, attest_configuration, fixed_support_evidence, verify_original, digest, idir_execution_evidence, common_excerpt_frames, MIN_REFERENCE_GRADE_SECONDS, pair_pcm_evidence, idir_context_evidence, attempt_accounting, classify_native_failure
 
 
 CONFIG = ("Canonical music policy bounded_input_gain_hypotheses=0 standalone_role_coverage=0 finer_second_pass=0 "
@@ -82,6 +82,21 @@ class CorpusTests(unittest.TestCase):
         self.assertEqual(evidence["target_status"], 4)
         self.assertFalse(evidence["domains"]["1"]["available"])
         self.assertEqual(evidence["bindings"]["rgsml.reference-match.binding.dynamics.d02"]["paired"], 0)
+        self.assertEqual(extract_metrics(report), {})
+
+    def test_ci135_fixed_support_rejection_is_not_a_measured_negative(self):
+        report = "\n".join([
+            "Canonical fixed support target_status=4",
+            "Canonical music phase=2 originals_ms=7541 fixed_ms=3619 search_ms=0",
+            "Canonical music proximity role=fixed domain=1 requested=1 available=0 raw_pct=nan coverage=0.595073891626 reason=4",
+            "FAIL! Canonical music diagnostic unavailable; not a measured negative outcome",
+        ])
+        self.assertEqual(classify_native_failure(report, fixed_support_evidence(report)), "native_support_unavailable")
+        for changed in (report.replace("target_status=4", "target_status=0"),
+                        report.replace("search_ms=0", "search_ms=1"),
+                        report.replace("available=0", "available=1"),
+                        report + "\nCanonical music result ready=0"):
+            self.assertEqual(classify_native_failure(changed, fixed_support_evidence(changed)), "native_harness_failed")
         self.assertEqual(extract_metrics(report), {})
 
     def test_native_attempt_budget_reconciliation(self):
