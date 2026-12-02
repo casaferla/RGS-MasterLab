@@ -12154,7 +12154,10 @@ void ProjectSessionTest::product_p2_slot_session_and_project_roundtrip()
     // Invalid dormant metadata and contradictory active/dormant states
     // must fail before touching the current project, draft or DSP graph.
     const auto priorRevision=reopened.masteringChainState->chain().revision();
+    const auto priorBindings=reopened.masteringChainState->execution_bindings();
     const auto priorSource=reopened.source.source_resource()->reference().locator();
+    const auto priorAmounts=reopened.project.auto_match_amounts();
+    const auto priorName=reopened.project.project_display_name();
     auto invalidDoc=saved.value()->document();
     const auto invalidExtension=project::OpaqueJsonValue::parse(
         R"({"rgsml.streamingP2Draft.v1":{"ceilingDbTp":-4.5,"driveDb":99,"marginPercent":5}})");
@@ -12168,6 +12171,9 @@ void ProjectSessionTest::product_p2_slot_session_and_project_roundtrip()
     QVERIFY(!reopened.project.error_message().isEmpty());
     QCOMPARE(reopened.masteringChainState->chain().revision(),priorRevision);
     QCOMPARE(reopened.source.source_resource()->reference().locator(),priorSource);
+    QCOMPARE(reopened.project.auto_match_amounts(),priorAmounts);
+    QCOMPARE(reopened.project.project_display_name(),priorName);
+    QVERIFY(reopened.masteringChainState->execution_bindings()==priorBindings);
     p=slot(reopened);
     QVERIFY(p&&p->bypass());
     QCOMPARE(p->drive_db(),7.0);
@@ -12183,6 +12189,10 @@ void ProjectSessionTest::product_p2_slot_session_and_project_roundtrip()
     reopened.project.openProject(QUrl::fromLocalFile(conflictPath));
     QVERIFY(!reopened.project.error_message().isEmpty());
     QCOMPARE(reopened.masteringChainState->chain().revision(),priorRevision);
+    QCOMPARE(reopened.source.source_resource()->reference().locator(),priorSource);
+    QCOMPARE(reopened.project.auto_match_amounts(),priorAmounts);
+    QCOMPARE(reopened.project.project_display_name(),priorName);
+    QVERIFY(reopened.masteringChainState->execution_bindings()==priorBindings);
     p=slot(reopened);
     QVERIFY(p&&p->bypass());
     QCOMPARE(p->drive_db(),7.0);
