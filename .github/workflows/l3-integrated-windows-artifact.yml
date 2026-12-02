@@ -396,7 +396,7 @@ jobs:
           if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report -Tail 100 | Write-Host }
           if ($code -ne 0 -or !(Test-Path -LiteralPath $report)) { throw "CANONICAL_EDITOR_SMOKE_FAILED exit=$code" }
           if (!(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::nativeMeasuredWinnerUsesRealQtM12AndM13\(48k\)' -Quiet)) { throw 'CANONICAL_EDITOR_SMOKE_ROW_MISSING' }
-          foreach ($marker in @('Canonical editor smoke: six ordinary bypass controls use actual typed owner','Canonical editor smoke: six bypass states persisted, identical typed bindings and native PCM')) {
+          foreach ($marker in @('Canonical editor smoke: six ordinary bypass controls use actual typed owner','Canonical editor smoke: Input Gain typed parameter mutation','Canonical editor smoke: Parametric EQ typed parameter mutation','Canonical editor smoke: Compressor typed parameter mutation','Canonical editor smoke: Dynamic EQ typed parameter mutation','Canonical editor smoke: Transient Shaper typed parameter mutation','Canonical editor smoke: Stereo M/S typed parameter mutation','Canonical editor smoke: six ordinary typed parameter values restored by actual editors','Canonical editor smoke: six bypass states persisted, identical typed bindings and native PCM','Canonical editor smoke: no-op bypass preserves chain revision, owner epoch and PCM')) {
             if (!(Select-String -LiteralPath $report -SimpleMatch $marker -Quiet)) { throw "CANONICAL_EDITOR_SMOKE_EVIDENCE_MISSING: $marker" }
           }
           if (Select-String -LiteralPath $report -SimpleMatch 'Maximum amount of warnings exceeded' -Quiet) { throw 'CANONICAL_EDITOR_SMOKE_TRUNCATED' }
