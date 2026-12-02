@@ -907,6 +907,7 @@ void MasteringPreviewControllerTest::testPreviewExecutorReplacementDuringRender(
     auto prepared=make_unit_prepared_result();
     std::atomic<bool> release{false};
     std::atomic<int> oldCalls{0},newCalls{0};
+    std::atomic<bool> oldCancelled{false},newCancelled{true};
     int published=0;
     MasteringPreviewController controller{state.value(),[prepared]{return prepared;},
         [&published](render::RenderResult){++published;return core::Status::success();}};
@@ -923,18 +924,23 @@ void MasteringPreviewControllerTest::testPreviewExecutorReplacementDuringRender(
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         if(!release.load())return core::Result<render::RenderResult>::failure(core::Error{
             core::ErrorCode::InvalidState,"TEST_PREVIEW_GATE_TIMEOUT"});
+        oldCancelled=job.cancellation&&job.cancellation->load(std::memory_order_acquire);
         return renderJob(job);
     });
     controller.request_preview();
     QTRY_COMPARE_WITH_TIMEOUT(oldCalls.load(),1,3000);
     controller.set_preview_executor([&,renderJob](const MasteringPreviewController::PreviewJob& job){
-        ++newCalls;return renderJob(job);
+        ++newCalls;
+        newCancelled=!job.cancellation||job.cancellation->load(std::memory_order_acquire);
+        return renderJob(job);
     });
     controller.request_preview();
     release=true;
     QTRY_COMPARE_WITH_TIMEOUT(controller.preview_status(),QStringLiteral("READY"),10000);
     QCOMPARE(oldCalls.load(),1);
     QCOMPARE(newCalls.load(),1);
+    QVERIFY(oldCancelled.load());
+    QVERIFY(!newCancelled.load());
     QCOMPARE(published,1);
     QCOMPARE(controller.stale_results_discarded(),1U);
 }
