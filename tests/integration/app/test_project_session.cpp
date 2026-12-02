@@ -1179,6 +1179,51 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                         app::ProjectSessionViewModel::M12AuditionPublication::ready,180000);
                 }
                 qInfo("Canonical editor smoke: six ordinary bypass controls use actual typed owner");
+                const auto bypassBindings=session.masteringChainState->execution_bindings();
+                const auto bypassPcm=session.selector.processed_realization_snapshot();
+                QVERIFY(bypassPcm&&bypassPcm->view().format().channel_count()==2U);
+                const auto bypassHash=app::internal::native_pcm_sha256(bypassPcm->view());
+                QVERIFY(bypassHash.size()==64);
+                std::vector<bool> expectedBypass;
+                for(const auto& node:session.masteringChainState->chain().instances())
+                    expectedBypass.push_back(node.user_bypass());
+                const auto bypassPath=dir.filePath(QStringLiteral("canonical-bypass-audit.rgsml"));
+                session.project.saveProjectAs(QUrl::fromLocalFile(bypassPath));
+                QVERIFY2(QFileInfo::exists(bypassPath),qPrintable(session.project.error_message()));
+                const auto bypassArchive=load_project(bypassPath);
+                QVERIFY(bypassArchive);
+                const auto& bypassDoc=bypassArchive.value()->document();
+                QVERIFY(bypassDoc.pipeline.masteringChainId);
+                const auto savedChain=std::find_if(bypassDoc.chains.begin(),bypassDoc.chains.end(),[&](const auto& chain){
+                    return chain.chainId==*bypassDoc.pipeline.masteringChainId;
+                });
+                QVERIFY(savedChain!=bypassDoc.chains.end()&&savedChain->modules.size()==initialIds.size());
+                for(std::size_t slot=0;slot<initialIds.size();++slot){
+                    QCOMPARE(savedChain->modules[slot].instanceId,initialIds[slot]);
+                    QCOMPARE(savedChain->modules[slot].userBypass,static_cast<bool>(expectedBypass[slot]));
+                }
+                session.project.openProject(QUrl::fromLocalFile(bypassPath));
+                QVERIFY2(session.project.error_message().isEmpty(),qPrintable(session.project.error_message()));
+                QTRY_COMPARE_WITH_TIMEOUT(vm.status_text(),QStringLiteral("READY"),10000);
+                QVERIFY(ids()==initialIds&&session.masteringChainState->execution_bindings()==bypassBindings);
+                QCOMPARE(session.project.auto_match_amounts(),smokeAmounts);
+                for(std::size_t slot=0;slot<initialIds.size();++slot){
+                    const auto& node=session.masteringChainState->chain().instances()[slot];
+                    session.adapterModel->selectModuleByInstanceId(QString::fromStdString(node.instance_id().to_string()));
+                    const auto* adapter=session.adapterModel->selected_module();
+                    QVERIFY(adapter);
+                    QCOMPARE(adapter->bypass(),static_cast<bool>(expectedBypass[slot]));
+                    QCOMPARE(node.user_bypass(),static_cast<bool>(expectedBypass[slot]));
+                }
+                QVERIFY(M18ProductCompleteBinding::reconcile_after_product_mutation(controllers,fanout));
+                session.previewController->request_preview();
+                QTRY_VERIFY_WITH_TIMEOUT(session.project.private_m12_audition_publication()==
+                    app::ProjectSessionViewModel::M12AuditionPublication::ready,180000);
+                const auto reopenedBypass=session.selector.processed_realization_snapshot();
+                QVERIFY(reopenedBypass);
+                QCOMPARE(app::internal::native_pcm_sha256(reopenedBypass->view()),bypassHash);
+                QVERIFY(!vm.can_adopt()&&!vm.can_undo()&&!vm.can_redo());
+                qInfo("Canonical editor smoke: six bypass states persisted, identical typed bindings and native PCM");
                 return;
             }
             if(nativeRateHz==44100U){
