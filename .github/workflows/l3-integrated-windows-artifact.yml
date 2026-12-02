@@ -375,6 +375,30 @@ jobs:
           }
           Get-Content -LiteralPath $summary >> $env:GITHUB_STEP_SUMMARY
           Copy-Item -LiteralPath $summary -Destination $bench
+      - name: Qualify six ordinary DSP editor bypass and archive state
+        shell: pwsh
+        run: |
+          $stage=Join-Path $env:GITHUB_WORKSPACE 'build-l3-package/stage/L3-INTEGRATED-NONFQ'
+          $bench=Join-Path $stage 'benchmark'
+          $env:PATH="$bench;$stage/bin;$env:PATH"
+          $env:RGSML_PLAYBACK_FIR_ROOT=Join-Path $stage 'bin/resources/fir'
+          $env:RGSML_L3_CANONICAL_VIEWMODEL_SMOKE='1'
+          $env:RGSML_L3_CANONICAL_STEREO_SMOKE='1'
+          $env:RGSML_L3_CANONICAL_EDITOR_SMOKE='1'
+          $env:RGSML_L3_E2E_RATE='48000'
+          $env:RGSML_L3_ALL_RATE_E2E='0'
+          $env:QTEST_FUNCTION_TIMEOUT='600000'
+          $report=Join-Path $env:RUNNER_TEMP 'l3-canonical-editor-bypass-archive.txt'
+          & (Join-Path $bench 'rgsml_project_session_tests.exe') 'nativeMeasuredWinnerUsesRealQtM12AndM13:48k' -maxwarnings 0 -o "$report,txt"
+          $code=$LASTEXITCODE
+          if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report -Tail 100 | Write-Host }
+          if ($code -ne 0 -or !(Test-Path -LiteralPath $report)) { throw "CANONICAL_EDITOR_SMOKE_FAILED exit=$code" }
+          if (!(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::nativeMeasuredWinnerUsesRealQtM12AndM13\(48k\)' -Quiet)) { throw 'CANONICAL_EDITOR_SMOKE_ROW_MISSING' }
+          foreach ($marker in @('Canonical editor smoke: six ordinary bypass controls use actual typed owner','Canonical editor smoke: six bypass states persisted, identical typed bindings and native PCM')) {
+            if (!(Select-String -LiteralPath $report -SimpleMatch $marker -Quiet)) { throw "CANONICAL_EDITOR_SMOKE_EVIDENCE_MISSING: $marker" }
+          }
+          if (Select-String -LiteralPath $report -SimpleMatch 'Maximum amount of warnings exceeded' -Quiet) { throw 'CANONICAL_EDITOR_SMOKE_TRUNCATED' }
+          Copy-Item -LiteralPath $report -Destination $bench
       - name: Qualify six native sample rates and blocked transport fallback
         shell: pwsh
         run: |
