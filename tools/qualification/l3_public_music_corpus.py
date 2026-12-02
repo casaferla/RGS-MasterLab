@@ -290,10 +290,18 @@ def idir_execution_evidence(report):
         raise ValueError("missing or duplicate IDIR summary")
     if summaries and (len(summaries) != 1 or int(summaries[0]["accepted"]) != accepted):
         raise ValueError("IDIR accepted count mismatch")
+    passes = int(summaries[0]["passes"]) if summaries else 0
+    indices = [int(r["pass_index"]) for r in trials]
+    if (summaries and (passes not in (1, 2) or int(summaries[0]["stop"]) not in (1, 2, 3))
+            or indices != sorted(indices) or any(not 0 <= i < passes for i in indices)
+            or any(r["gain_coupled"] == "1" and int(r["pass_index"]) != 1 for r in trials)):
+        raise ValueError("invalid IDIR sweep or termination evidence")
     return dict(attempts=expected, accepted=accepted,
                 measured=sum(r["measured"] == "1" for r in trials),
                 gain_coupled=sum(r["gain_coupled"] == "1" for r in trials),
-                passes=int(summaries[0]["passes"]) if summaries else 0)
+                gain_coupled_measured=sum(r["gain_coupled"] == "1" and r["measured"] == "1" for r in trials),
+                passes=passes, pass_attempts=[indices.count(i) for i in range(passes)],
+                stop=int(summaries[0]["stop"]) if summaries else None)
 
 
 def attest_outcome(report):
