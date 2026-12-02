@@ -7,6 +7,7 @@
 #include "l3_canonical_headroom_gain.hpp"
 #include "l3_canonical_role_coverage_schedule.hpp"
 #include "l3_canonical_seed_archive.hpp"
+#include "l3_canonical_dynamics_pair_schedule.hpp"
 
 namespace rgsml::app::l3_automatch::canonical {
 struct ScheduledSearchPolicy final {
@@ -23,6 +24,7 @@ struct ScheduledSearchPolicy final {
     bool fixed_headroom_gain_hypotheses{};
     bool joint_headroom_gain_hypothesis{};
     bool robust_tonal_refit{};
+    bool adaptive_dynamics{};
 };
 struct GainHypothesisContext final {
     std::optional<double> fixed_peak_linear,residual_db;
@@ -40,6 +42,7 @@ struct NativeScheduledSearch final {
     std::vector<TonalRefitAudit> tonal_refit_audit{};
     SeedArchiveNominations archive_nominations{};
     std::array<bool,4> corrective_domains{};
+    bool adaptive_expansion_available{};
     [[nodiscard]] constexpr bool authorizes_apply()const noexcept{return false;}
 };
 // Actual P/G/F-derived seed generation and bounded canonical search,
@@ -61,7 +64,7 @@ struct NativeScheduledSearch final {
     if(!gate.valid_current||gate.all_requested_targets_met)return {};
     const auto bank=derive_canonical_native_bank(baseline,owners,originals,fixed,spec,generation,
         amount,requested,independent_ceiling,std::move(allocate),project_ids,
-        policy.allow_mixed_direction_proposal,policy.allow_crest_probe,policy.robust_tonal_refit);
+        policy.allow_mixed_direction_proposal,policy.allow_crest_probe,policy.robust_tonal_refit,policy.adaptive_dynamics);
     if(!bank||stopped())return {};
     const auto by_domain=domain_seed_requests(baseline,*bank,gate.corrective,policy.allow_combined_stereo_hypothesis,
         policy.p2_coordinates.has_value()&&permissions.allow_payload_change[6]);
@@ -77,6 +80,8 @@ struct NativeScheduledSearch final {
         !insert_headroom_gain_hypotheses(baseline,*bank,permissions,*fixed.measured_m16_linear_peak,independent_ceiling,*order)))return {};
     if(policy.joint_headroom_gain_hypothesis&&
        !insert_joint_headroom_gain_hypothesis(baseline,*bank,permissions,*order))return {};
+    if(policy.adaptive_dynamics&&!insert_dynamics_pair_hypotheses(baseline,*bank,*by_domain,permissions,
+        fixed.measured_m16_linear_peak,independent_ceiling,*order))return {};
     auto stream=canonical_seed_stream(baseline,*bank,*order,permissions,policy.budget.seed_attempts);
     if(!stream||stopped())return {};
     const auto rate=owners.current_prepared->view().format().sample_rate().value();
@@ -99,6 +104,6 @@ struct NativeScheduledSearch final {
                 *p.canonical_refit_final_cost,p.canonical_refitted_payload.has_value()});
     }
     const auto nominations=nominate_seed_centers(*stream,result->search.screen,requested);
-    return NativeScheduledSearch{std::move(*stream),std::move(*result),gain_context,std::move(refit_audit),nominations,gate.corrective};
+    return NativeScheduledSearch{std::move(*stream),std::move(*result),gain_context,std::move(refit_audit),nominations,gate.corrective,!bank->spectral.empty()&&bank->spectral.front().canonical_expansion_payload.has_value()};
 }
 } // namespace rgsml::app::l3_automatch::canonical
