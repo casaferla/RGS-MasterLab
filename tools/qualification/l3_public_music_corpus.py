@@ -249,8 +249,11 @@ def attest_configuration(report, idir_mode="standard"):
                        "finer_second_pass", "gain_coupled_second_pass", "refine_active_input_gain",
                        "fixed_headroom_gain_hypotheses", "joint_headroom_gain_hypothesis",
                        "reserve_second_pass", "robust_tonal_refit", "adaptive_dynamics", "tonal_geometry")
-    if any(policy.get(key) != "0" for key in expected_policy):
-        raise ValueError("unexpected exploratory policy in standard corpus")
+    if idir_mode not in ("standard", "coupled"):
+        raise ValueError("unsupported public diagnostic IDIR mode")
+    enabled = {"finer_second_pass", "gain_coupled_second_pass", "refine_active_input_gain"} if idir_mode == "coupled" else set()
+    if any(policy.get(key) != str(int(key in enabled)) for key in expected_policy):
+        raise ValueError("unexpected exploratory policy in public corpus arm")
     config = record("Canonical music configuration ")
     for key in ("global", "tonal", "dynamics", "stereo", "loudness"):
         if float(config[key]) != 1.0:
