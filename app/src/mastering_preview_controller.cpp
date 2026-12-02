@@ -664,6 +664,11 @@ void MasteringPreviewController::worker_loop()
         core::Result<render::RenderResult> renderResult = core::Result<render::RenderResult>::failure(
             core::Error{core::ErrorCode::InvalidState, "No renderer."});
 
+        // Linked/transfer jobs do not use the ordinary P2 prefix cache.
+        // Retire that cache on owner transitions even if the next job is
+        // executed by a different native renderer.
+        if(job.transferTicket||job.m12ReplayTicket)p2Cache.clear();
+        else p2Cache.invalidate_other_owner(job.preparedSnapshot,job.registry);
         bool cacheHit=false;
         if(job.transferTicket) {
             const auto& ticket=*job.transferTicket;
