@@ -303,6 +303,8 @@ jobs:
             $frames=12L*$rate
             $evidence=@(Select-String -LiteralPath $report -Pattern "Canonical ViewModel smoke native Fs=$rate frames=$frames slots=6 PCM SHA256=[a-f0-9]{64}$")
             if ($evidence.Count -ne 1) { throw "CANONICAL_VIEWMODEL_SMOKE_NATIVE_EVIDENCE_MISSING=$tag" }
+            $invalidMatrix=@(Select-String -LiteralPath $report -SimpleMatch "Canonical ViewModel smoke invalid Amount matrix Fs=$rate slots=5 cases=25")
+            if ($invalidMatrix.Count -ne 1) { throw "CANONICAL_VIEWMODEL_INVALID_AMOUNT_MATRIX_MISSING=$tag" }
             $hash=($evidence[0].Line -split 'PCM SHA256=')[-1]
             $archive=@(Select-String -LiteralPath $report -Pattern "Canonical ViewModel smoke archive Fs=$rate restored amounts and ordinary PCM SHA256=$hash$")
             if ($archive.Count -ne 1) { throw "CANONICAL_VIEWMODEL_SMOKE_ARCHIVE_MISMATCH=$tag" }
