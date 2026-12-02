@@ -1519,6 +1519,21 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             const auto master=verified->rendered.terminal.checked.terminal.compensated_pcm.view();
             QCOMPARE(master.format().sample_rate(),*masterRate.value());
             if(!protectedP2Owner)QCOMPARE(master.frame_count(),editedReopen->view().frame_count());
+            using ExportWitness=app::internal::M22ProductChainEpochCaptureCandidate;
+            const auto nativeWitness=ExportWitness::capture(controllers,fanout,verified);
+            QVERIFY(nativeWitness&&ExportWitness::still_current(controllers,fanout,*nativeWitness.value()));
+            const auto& witness=nativeWitness.value()->immutable_chain_witness;
+            QCOMPARE(witness.manual_source_hz,originalRate.value());
+            QCOMPARE(witness.final_master_hz,masterRate.value()->value());
+            QCOMPARE(witness.complete_source_frames,editedReopen->view().frame_count().value());
+            QCOMPARE(witness.actual_master_frames,master.frame_count().value());
+            QCOMPARE(witness.used_original_q0,protectedP2Owner);
+            QCOMPARE(witness.frozen_original_q0_sha256,verified->rendered.src_kernel_sha256);
+            QVERIFY(!nativeWitness.value()->authorizes_release());
+            if(protectedP2Owner){
+                QVERIFY(master.frame_count()!=editedReopen->view().frame_count());
+                qInfo("Canonical ViewModel export SRC: native complete SOURCE and OUTPUT EOS, authenticated Q0, protected P2 unchanged");
+            }
             const auto path=dir.filePath(QStringLiteral("canonical-export-f32.wav"));
             const auto destination=platform::windows::WindowsResourceWriter::make_write_reference(
                 path.toUtf8().toStdString(),"canonical-export-f32.wav");
