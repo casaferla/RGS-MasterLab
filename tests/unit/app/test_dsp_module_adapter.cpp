@@ -42,6 +42,7 @@ private slots:
     void testManualActivityDestroyedPreviewRetiresBinding();
     void testDynamicActivityCaptureRejectsInvalidObservation();
     void testDynamicActivityCaptureCapacityLimit();
+    void testTransientActivityCaptureCapacityLimit();
     void testManualActivityRebindRetiresOldSignals();
     void testOptInStereoMsModuleSelection();
     void testStableInstanceIds();
@@ -297,6 +298,20 @@ void DspModuleAdapterTest::testDynamicActivityCaptureCapacityLimit()
     QVERIFY(collector.visible_window(960U,960U).empty());
     collector.on_successful_block(960U,std::span<const activity::C01FrameActivitySample>{&frame,1U});
     QVERIFY(collector.status()==activity::C01HistoryStatus::CAPACITY_EXCEEDED);
+    QVERIFY(!collector.finish());
+    QVERIFY(collector.visible_window(961U,961U).empty());
+}
+
+void DspModuleAdapterTest::testTransientActivityCaptureCapacityLimit()
+{
+    namespace activity=render::linked_activity;
+    activity::TransientActivityCollector collector(48000U,0U,1U);
+    for(std::uint64_t i=0;i<960U;++i)
+        QVERIFY(collector.push(i,1.0,-1.0));
+    QCOMPARE(collector.completed_buckets(),std::size_t{1});
+    QVERIFY(collector.visible_window(960U,960U).empty());
+    QVERIFY(!collector.push(960U,1.0,-1.0));
+    QVERIFY(collector.status()==activity::ObservationStatus::CAPACITY_EXCEEDED);
     QVERIFY(!collector.finish());
     QVERIFY(collector.visible_window(961U,961U).empty());
 }
