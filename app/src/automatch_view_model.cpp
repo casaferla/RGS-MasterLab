@@ -459,6 +459,22 @@ QString AutoMatchViewModel::verification_diagnostics_text()const {
                     QString::number(row.value(QStringLiteral("achieved")).toDouble(),'f',2)+QStringLiteral("%"):
                     QStringLiteral("unavailable"));
         }
+        // Machine-readable values for repeatable comparisons; never derive
+        // Fixed or actual values from the user's target or rounded GUI labels.
+        const auto rawScores=[](const QVariantList& rows){
+            QStringList out;
+            for(const auto& item:rows){
+                const auto row=item.toMap();
+                out.append(row.value(QStringLiteral("available")).toBool()?
+                    QString::number(row.value(QStringLiteral("achieved")).toDouble(),'g',17):QStringLiteral("unavailable"));
+            }
+            return out.join(QLatin1Char(','));
+        };
+        report+=QStringLiteral("Actual scores [Total,Tonal,Dynamics,Stereo,Loudness]: %1\n").arg(rawScores(domains));
+        if(diagnostic->fixed_proximity){
+            const auto fixedRows=a::measured_ui_reporting(*amount,*diagnostic->fixed_proximity);
+            if(fixedRows.size()==5)report+=QStringLiteral("Fixed scores [Total,Tonal,Dynamics,Stereo,Loudness]: %1\n").arg(rawScores(fixedRows));
+        }
         report+=QStringLiteral("M13 originals: %1 ms; actual PROCESSED analysis: %2 ms; original companion: %3; overlap %4 us\n")
             .arg(static_cast<qlonglong>(evidence->original_pair_ms))
             .arg(static_cast<qlonglong>(evidence->actual_measurement_ms))
