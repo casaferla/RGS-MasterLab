@@ -113,6 +113,7 @@ private slots:
     void testStaleJobRejection();
     void testStaleSourceSwitchRejectedEvenWithoutNewGeneration();
     void testStaleManualEditRejectedWithoutNewGeneration();
+    void testPreviewDestructionDrainsWorkerWithoutPublishing();
     void testPreviewExecutorReplacementDuringRender();
     void testRenderFailurePreservesLastGoodAudio();
     void testPublisherFailureReportsErrorWithoutCorruptingState();
@@ -933,6 +934,50 @@ void MasteringPreviewControllerTest::testPreviewExecutorReplacementDuringRender(
     QCOMPARE(newCalls.load(),1);
     QCOMPARE(published,1);
     QCOMPARE(controller.stale_results_discarded(),1U);
+}
+
+void MasteringPreviewControllerTest::testPreviewDestructionDrainsWorkerWithoutPublishing()
+{
+    auto registry=dsp::ModuleRegistry::create_dsp_package_v1();
+    QVERIFY(registry);
+    const auto uuid=[](const char* x){return *core::Uuid::parse(x).value();};
+    const auto id=[&](const char* x){return *dsp::ModuleInstanceId::from_uuid(uuid(x)).value();};
+    auto state=MasteringChainState::create_default(*registry.value(),
+        uuid("ae380000-0000-4000-8000-000000000001"),
+        id("ae380000-0000-4000-8000-000000000002"),
+        id("ae380000-0000-4000-8000-000000000003"));
+    QVERIFY(state);
+    auto prepared=make_unit_prepared_result();
+    std::atomic<bool> release{false};
+    std::atomic<int> entered{0},finished{0};
+    int published=0;
+    auto controller=std::make_unique<MasteringPreviewController>(state.value(),
+        [prepared]{return prepared;},
+        [&published](render::RenderResult){++published;return core::Status::success();});
+    controller->set_preview_executor([&](const MasteringPreviewController::PreviewJob& job){
+        ++entered;
+        const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(5);
+        while(!release.load()&&std::chrono::steady_clock::now()<deadline)
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        auto req=render::RenderRequest::create(job.preparedSnapshot->view(),
+            job.preparedSnapshot->view().absolute_range(),job.chain,job.bindings,
+            *core::FrameCount::create(7).value());
+        auto result=render::render_preview(*req.value(),*job.registry);
+        ++finished;return result;
+    });
+    controller->request_preview();
+    QTRY_COMPARE_WITH_TIMEOUT(entered.load(),1,3000);
+    controller->request_preview();
+    // Release from a non-Qt thread while the owner synchronously destroys.
+    std::jthread unblocker([&]{
+        std::this_thread::sleep_for(std::chrono::milliseconds(30));
+        release=true;
+    });
+    controller.reset();
+    QCOMPARE(finished.load(),entered.load());
+    QVERIFY(entered.load()>=1&&entered.load()<=2);
+    QTest::qWait(10);
+    QCOMPARE(published,0);
 }
 
 void MasteringPreviewControllerTest::testRenderFailurePreservesLastGoodAudio()
