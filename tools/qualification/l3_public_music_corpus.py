@@ -80,23 +80,41 @@ def acquire(path, url, algorithm, expected, limit=100 * 1024 * 1024):
         temp.unlink(missing_ok=True)
 
 
-def wav_excerpt(src, dest, offset=0):
+def validate_wav_geometry(inp):
+    if inp.getnchannels() != 2 or inp.getframerate() != RATE or inp.getsampwidth() not in (2, 3):
+        raise ValueError("unexpected lossless WAV geometry")
+
+
+def common_excerpt_frames(source_frames, reference_frames):
+    """Use a shared real PCM prefix, never padding or repeating short music."""
+    n = min(RATE * SECONDS, source_frames, reference_frames)
+    if n < RATE * MIN_REFERENCE_GRADE_SECONDS:
+        raise ValueError(f"insufficient common source duration: {n / RATE:.3f}s "
+                         f"(source={source_frames / RATE:.3f}s, reference={reference_frames / RATE:.3f}s; "
+                         f"minimum physical duration={MIN_REFERENCE_GRADE_SECONDS}s, native active support still required)")
+    return n
+
+
+def wav_excerpt(src, dest, offset=0, frames=None):
+    n = RATE * SECONDS if frames is None else frames
+    if n < 1 or n > RATE * SECONDS or offset < 0:
+        raise ValueError("invalid bounded excerpt geometry")
     with wave.open(src, "rb") as inp:
-        if inp.getnchannels() != 2 or inp.getframerate() != RATE or inp.getsampwidth() not in (2, 3):
-            raise ValueError("unexpected lossless WAV geometry")
-        n = RATE * SECONDS
+        validate_wav_geometry(inp)
         if inp.getnframes() < offset + n:
-            raise ValueError("source shorter than requested excerpt")
+            raise ValueError(f"source shorter than requested excerpt: "
+                             f"{inp.getnframes() / RATE:.3f}s available")
         inp.setpos(offset)
         data = inp.readframes(n)
         width = inp.getsampwidth()
         if len(data) != n * 2 * width:
             raise ValueError("truncated source PCM")
-    write_pcm(dest, data, width)
+    write_pcm(dest, data, width, n)
 
 
-def write_pcm(dest, data, width):
-    if len(data) != RATE * SECONDS * 2 * width:
+def write_pcm(dest, data, width, frames=None):
+    n = RATE * SECONDS if frames is None else frames
+    if not 0 < n <= RATE * SECONDS or len(data) != n * 2 * width:
         raise ValueError("wrong excerpt PCM size")
     with wave.open(str(dest), "wb") as out:
         out.setnchannels(2)
@@ -123,18 +141,29 @@ def prepare(cache, out, ffmpeg):
         acquire(album, ALBUM_URL, "md5", ALBUM_MD5)
         album_sha = verify_original(album, ALBUM_SHA256)
         with zipfile.ZipFile(album) as z:
-            for name in ("song01_raw", "song01_human", "song10_megami", "song10_human"):
+            for first, second in (("song01_raw", "song01_human"), ("song10_megami", "song10_human")):
+                names = (first, second)
+                lengths = {}
                 try:
-                    target = out / (name + ".wav")
-                    with zip_wav(z, name + ".wav") as f:
-                        wav_excerpt(f, target)
-                    sources[name] = dict(creator="Tom McKenzie; dataset Thomas McKenzie, Eloi Moliner, Alec Wright",
-                                         title=name, source=ALBUM_SOURCE, license=LICENSE, original_url=ALBUM_URL,
-                                         upstream_md5=ALBUM_MD5, original_sha256=album_sha,
-                                         changes=f"first {SECONDS} seconds; original PCM retained; WAV header rewritten",
-                                         sha256=digest(target))
+                    for name in names:
+                        with zip_wav(z, name + ".wav") as f, wave.open(f, "rb") as inp:
+                            validate_wav_geometry(inp)
+                            lengths[name] = inp.getnframes()
+                    frames = common_excerpt_frames(lengths[first], lengths[second])
+                    for name in names:
+                        target = out / (name + ".wav")
+                        with zip_wav(z, name + ".wav") as f:
+                            wav_excerpt(f, target, frames=frames)
+                        sources[name] = dict(creator="Tom McKenzie; dataset Thomas McKenzie, Eloi Moliner, Alec Wright",
+                                             title=name, source=ALBUM_SOURCE, license=LICENSE, original_url=ALBUM_URL,
+                                             upstream_md5=ALBUM_MD5, original_sha256=album_sha,
+                                             original_frames=lengths[name], excerpt_frames=frames,
+                                             changes=f"first {frames / RATE:.6f} seconds shared by pair; original PCM retained; WAV header rewritten",
+                                             sha256=digest(target))
                 except (OSError, ValueError, EOFError, wave.Error, zipfile.BadZipFile) as error:
-                    errors[name] = str(error)
+                    for name in names:
+                        sources.pop(name, None)
+                        errors[name] = str(error)
     except (OSError, ValueError, EOFError, wave.Error, zipfile.BadZipFile) as error:
         errors["albumdb"] = str(error)
     for name, (filename, sha1, author_url) in BUCKLEY.items():
@@ -157,6 +186,7 @@ def prepare(cache, out, ffmpeg):
             sources[name] = dict(creator="Scott Buckley", title=filename, source=author_url,
                                  license=LICENSE, original_url=url, upstream_sha1=sha1,
                                  original_sha256=original_sha, sha256=digest(target),
+                                 excerpt_frames=RATE * SECONDS,
                                  changes=f"15–{15+SECONDS} second excerpt; FLAC decoded to stereo PCM24 at 44100 Hz; SRC if required")
         except (OSError, ValueError, subprocess.SubprocessError) as error:
             errors[name] = str(error)
@@ -331,6 +361,7 @@ def run_cases(exe, corpus, reports, sources, acquisition_errors=None, decoder=No
     exe_hash = digest(exe)
     manifest = dict(schema="rgsml.public-corpus/1", commit=os.environ.get("GITHUB_SHA"),
                     executable_sha256=exe_hash, rate=RATE, seconds=SECONDS, sources=sources,
+                    duration_policy="shared physical prefix up to seconds; native active support required",
                     amount=[1, 1, 1, 1, 1], policy="Strict", diagnostic_only=True,
                     acquisition_errors=acquisition_errors or {}, decoder=decoder, cases=[])
     for case, source, reference, category in PAIRS:
