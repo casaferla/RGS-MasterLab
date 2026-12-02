@@ -207,8 +207,9 @@ def fixed_support_evidence(report):
 def attest_configuration(report):
     """The recorded corpus policy is verified from native evidence,
     not merely inferred from environment variables sent to the harness."""
-    def record(marker):
+    def record(marker, prefix=""):
         lines = [line.split(marker, 1)[1] for line in report.splitlines() if marker in line]
+        lines = [line for line in lines if line.startswith(prefix)]
         if len(lines) != 1:
             raise ValueError("missing or duplicate " + marker)
         return dict(re.findall(r"([a-zA-Z0-9_]+)=([^\s]+)", lines[0]))
@@ -224,7 +225,8 @@ def attest_configuration(report):
                 "seed_cap": "8", "refinement_cap": "7", "fresh_cap": "1"}
     if any(begin.get(k) != v for k, v in expected.items()):
         raise ValueError("unexpected native graph or search budget")
-    concurrency = record("Canonical music concurrency ")
+    # Configuration and terminal outcome intentionally share the native marker.
+    concurrency = record("Canonical music concurrency ", "requested_seed_lanes=")
     if concurrency.get("requested_seed_lanes") != "1" or concurrency.get("dependent_idir_lanes") != "1":
         raise ValueError("corpus replay is not serial")
     return dict(amount=[1, 1, 1, 1, 1], independent_ceiling_db_tp=0.0,
