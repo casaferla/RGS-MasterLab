@@ -1139,6 +1139,11 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         QVERIFY(redoAnalysis&&redoAnalysis.value()->render&&redoAnalysis.value()->render->processed==redone);
         QVERIFY(!CanonicalAnalysis::Owner::same_render_observation(
             *analysisJob.value()->render,*redoAnalysis.value()->render,AnalysisColumn::processed));
+        QVERIFY(!analysisInbox->accept_completed_unchanged_render(controllers,fanout,session.selector,
+            *analysisJob.value()->render,*measuredProcessed.value()));
+        const auto rebound=analysisInbox->rebind_unchanged_independent_scopes(
+            controllers,fanout,session.selector,session.gold);
+        QVERIFY(!rebound[static_cast<std::size_t>(AnalysisColumn::processed)]);
         qInfo("Canonical ViewModel analyzers: old measurement stale across Undo/Redo, fresh owner required");
 
         // Edit the ordinary Input Gain through its real editor, not a
