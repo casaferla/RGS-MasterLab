@@ -57,6 +57,20 @@ def parse_actual(report):
                 actual_simultaneous_min_pct=min(joint) if all(v is not None for v in joint) else None)
 
 
+def compare_diagnostic(record, diagnostic):
+    if (record.get("outcome") != "actual_numerical_pass" or diagnostic.get("harness_pass") is not True
+            or diagnostic.get("outcome") != "qualified_diagnostic_candidate"):
+        return dict(status="incomparable-outcomes", diagnostic_outcome=diagnostic.get("outcome"))
+    fresh = diagnostic.get("scores", {}).get("fresh", {})
+    actual = record["actual_scores_pct"]
+    delta = {}
+    for key, name in zip(("total", "0", "1", "2", "3"), NAMES):
+        a, b = actual.get(name), fresh.get(key)
+        delta[name] = a - b if a is not None and b is not None and math.isfinite(b) else None
+    return dict(status="descriptive-only", actual_minus_diagnostic_pp=delta,
+                authorizes_numerical_parity=False)
+
+
 def run_cases(exe, corpus, reports, manifest, selected):
     if manifest.get("schema") != "rgsml.public-corpus/1" or not manifest.get("diagnostic_only"):
         raise ValueError("expected existing diagnostic corpus manifest")
@@ -103,6 +117,7 @@ def run_cases(exe, corpus, reports, manifest, selected):
                 raise ValueError("actual Product harness failed")
             record["report_sha256"] = digest(log)
             record.update(parse_actual(log.read_text(encoding="utf-8", errors="replace")), harness_pass=True)
+            record["diagnostic_comparison"] = compare_diagnostic(record, by_case[case])
         except (OSError, EOFError, wave.Error, ValueError, KeyError, subprocess.TimeoutExpired) as error:
             record.update(harness_pass=False, outcome="actual_harness_failed", error=str(error))
         record["elapsed_seconds"] = round(time.monotonic() - started, 3)
