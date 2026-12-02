@@ -659,7 +659,7 @@ def summary(report):
     policy = one(policies, "search policy") if policies else {}
     for key in ("bounded_input_gain_hypotheses", "standalone_role_coverage", "finer_second_pass",
                 "gain_coupled_second_pass", "refine_active_input_gain", "fixed_headroom_gain_hypotheses",
-                "joint_headroom_gain_hypothesis", "reserve_second_pass", "robust_tonal_refit"):
+                "joint_headroom_gain_hypothesis", "reserve_second_pass", "robust_tonal_refit", "adaptive_dynamics"):
         out[key] = flag(policy, key) if key in policy else None
     if out["fixed_headroom_gain_hypotheses"] and out["bounded_input_gain_hypotheses"]:
         raise ValueError("overlapping gain hypothesis policies")
@@ -860,6 +860,11 @@ def summary(report):
         out["status"] = ("no-improvement" if no_improvement else
                          "refinement-unavailable" if unavailable else
                          "no-conforming-candidate")
+    expansion = entries(report, "adaptive dynamics")
+    if expansion:
+        out["adaptive_expansion_available"] = flag(one(expansion, "adaptive dynamics"), "available")
+        if out["adaptive_expansion_available"] and out["adaptive_dynamics"] is not True:
+            raise ValueError("adaptive expansion without explicit research policy")
     masks = entries(report, "corrective")
     if masks:
         mask = one(masks, "native corrective mask")
