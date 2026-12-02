@@ -66,6 +66,7 @@ namespace rgsml::app::l3_automatch::canonical {
             prefix.canonical_refit_final_cost=fitted->final_proxy_cost;
             prefix.canonical_refit_moves=fitted->accepted_moves;
             prefix.canonical_geometry_moves=fitted->geometry_moves;
+            prefix.canonical_gain_only_proxy_cost=fitted->gain_only_proxy_cost;
             if((fitted->accepted_moves||fitted->geometry_moves)&&fitted->payload!=prefix.payload)
                 prefix.canonical_refitted_payload=fitted->payload;
         }
