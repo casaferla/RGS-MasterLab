@@ -308,6 +308,11 @@ jobs:
             if ($archive.Count -ne 1) { throw "CANONICAL_VIEWMODEL_SMOKE_ARCHIVE_MISMATCH=$tag" }
             $evidence[0].Line | Out-File -LiteralPath $summary -Append
             $archive[0].Line | Out-File -LiteralPath $summary -Append
+            if ($rate -eq 44100) {
+              $replacement=@(Select-String -LiteralPath $report -SimpleMatch 'Canonical ViewModel smoke active replacement: previous worker retired, identical saved PCM and no stale report')
+              if ($replacement.Count -ne 1) { throw 'CANONICAL_VIEWMODEL_ACTIVE_REPLACEMENT_EVIDENCE_MISSING' }
+              $replacement[0].Line | Out-File -LiteralPath $summary -Append
+            }
             Copy-Item -LiteralPath $report -Destination $bench
           }
           Get-Content -LiteralPath $summary >> $env:GITHUB_STEP_SUMMARY
