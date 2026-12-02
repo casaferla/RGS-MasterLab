@@ -25,6 +25,26 @@ class PublicIDIRComparisonTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             select_cases(manifest, 3)
 
+    def test_exact_arm_provenance(self):
+        import copy
+        base = dict(idir_mode="standard", diagnostic_only=True, commit="a"*40, executable_sha256="b"*64,
+                    rate=44100, amount=[1]*5, policy="Strict", decoder={"sha256":"c"*64}, sources={"a":{}})
+        base["cases"] = [dict(case("one"), pair_pcm={"frames": 44100*120, "inputs": {"a": {"sha256":"d"*64}}})]
+        exp = copy.deepcopy(base)
+        exp["idir_mode"] = "coupled"
+        self.assertEqual(bind_arm_identity(base, exp, "one")[0]["id"], "one")
+        for key in ("commit", "executable_sha256", "rate", "policy", "decoder", "sources"):
+            changed = copy.deepcopy(exp)
+            changed[key] = "different"
+            with self.assertRaises(ValueError):
+                bind_arm_identity(base, changed, "one")
+        changed = copy.deepcopy(exp)
+        changed["cases"][0]["pair_pcm"]["frames"] -= 1
+        with self.assertRaises(ValueError):
+            bind_arm_identity(base, changed, "one")
+        with self.assertRaises(ValueError):
+            bind_arm_identity(base, dict(exp, cases=exp["cases"]*2), "one")
+
 
 if __name__ == "__main__":
     unittest.main()
