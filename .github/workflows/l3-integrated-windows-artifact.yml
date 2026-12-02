@@ -1544,3 +1544,74 @@ jobs:
         run: |
           $dir=Join-Path $env:RUNNER_TEMP 'rgs-replay'
           if (Test-Path -LiteralPath $dir) { Remove-Item -LiteralPath $dir -Recurse -Force }
+
+  public_music_corpus:
+    name: Public lossless Music Corpus (diagnostic, full Amount)
+    runs-on: windows-2022
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate licensed corpus loader and score reporting
+        shell: pwsh
+        run: |
+          python ./tools/qualification/test_l3_public_music_corpus.py
+          if ($LASTEXITCODE -ne 0) { throw 'PUBLIC_CORPUS_UNIT_TEST_FAILED' }
+          if (!(Get-Command ffmpeg -ErrorAction SilentlyContinue)) { throw 'PUBLIC_CORPUS_FFMPEG_UNAVAILABLE' }
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Install Qt for independent native replay
+        shell: pwsh
+        run: |
+          python -m pip install --disable-pip-version-check "aqtinstall==3.3.0" "py7zr==1.1.0"
+          if ($LASTEXITCODE -ne 0) { throw 'QT_DEPENDENCY_FAILURE' }
+          python -m aqt install-qt windows desktop 6.8.3 win64_msvc2022_64 -m qtmultimedia
+          if ($LASTEXITCODE -ne 0) { throw 'QT_INSTALL_FAILURE' }
+      - name: Build exact Product engine and native replay harness
+        shell: pwsh
+        run: |
+          if ((git rev-parse HEAD).Trim() -ne $env:GITHUB_SHA) { throw 'PUBLIC_CORPUS_WRONG_CHECKOUT' }
+          $qt=Join-Path $env:GITHUB_WORKSPACE '6.8.3/msvc2022_64'
+          $log=Join-Path $env:RUNNER_TEMP 'public-corpus-build.log'
+          cmake -S . -B build-l3-package -G 'Visual Studio 17 2022' -A x64 -DRGSML_BUILD_TESTS=ON -DRGSML_WARNINGS_AS_ERRORS=ON -DRGSML_PROVENANCE_TYPE=CI "-DRGSML_PROVENANCE_RUN_NUMBER=$env:GITHUB_RUN_NUMBER" "-DRGSML_PROVENANCE_GIT_SHA=$env:GITHUB_SHA" "-DRGSML_QT_ROOT=$qt" *> $log
+          if ($LASTEXITCODE -ne 0) { Get-Content $log -Tail 80; throw 'CONFIGURE_FAILED' }
+          cmake --build build-l3-package --config Release --parallel 4 --target rgsml_project_session_tests *> $log
+          if ($LASTEXITCODE -ne 0) { Get-Content $log -Tail 100; throw 'BUILD_FAILED' }
+      - name: Run independent public corpus pairs
+        shell: pwsh
+        run: |
+          $env:PATH="$env:GITHUB_WORKSPACE/6.8.3/msvc2022_64/bin;$env:PATH"
+          $env:RGSML_PLAYBACK_FIR_ROOT=Join-Path $env:GITHUB_WORKSPACE 'build-l3-package/generated/rgsml/fir'
+          $exe=@(Get-ChildItem build-l3-package -Filter rgsml_project_session_tests.exe -Recurse)
+          if ($exe.Count -ne 1) { throw 'PUBLIC_CORPUS_EXE_NOT_UNIQUE' }
+          $cache=Join-Path $env:RUNNER_TEMP 'rgs-public-originals'
+          $corpus=Join-Path $env:RUNNER_TEMP 'rgs-public-wav'
+          $reports=Join-Path $env:RUNNER_TEMP 'rgs-public-reports'
+          python ./tools/qualification/l3_public_music_corpus.py --cache "$cache" --corpus "$corpus" --reports "$reports" --exe "$($exe[0].FullName)"
+          $code=$LASTEXITCODE
+          $manifest=Join-Path $reports 'manifest.json'
+          if (Test-Path -LiteralPath $manifest) {
+            $data=Get-Content -LiteralPath $manifest -Raw | ConvertFrom-Json
+            '## Public lossless corpus — diagnostic only; no quality floor' >> $env:GITHUB_STEP_SUMMARY
+            foreach ($case in $data.cases) {
+              "- $($case.id): harness=$($case.harness_pass), duration=$($case.elapsed_seconds)s, scores=$($case.scores | ConvertTo-Json -Compress -Depth 6)" >> $env:GITHUB_STEP_SUMMARY
+            }
+          }
+          if ($code -ne 0) { throw 'PUBLIC_CORPUS_ACQUISITION_OR_HARNESS_FAILED' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-lossless-corpus-diagnostics
+          path: ${{ runner.temp }}/rgs-public-reports/
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Remove temporary source audio
+        if: always()
+        shell: pwsh
+        run: |
+          foreach ($name in @('rgs-public-originals','rgs-public-wav')) {
+            $dir=Join-Path $env:RUNNER_TEMP $name
+            if (Test-Path -LiteralPath $dir) { Remove-Item -LiteralPath $dir -Recurse -Force }
+          }
