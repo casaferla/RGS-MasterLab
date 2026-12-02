@@ -69,7 +69,7 @@ class EvidenceTests(unittest.TestCase):
             p, r = root / "p.wav", root / "r.wav"
             write_wav(p, rate=48000, frames=480)
             write_wav(r, rate=48000, frames=481)
-            m = {"schema": "rgsml.native-music-rate-fixture/1", "target_rate": 48000, "roles": {}}
+            m = {"schema": "rgsml.native-music-rate-fixture/1", "target_rate": 48000, "converter_sha256": "c" * 64, "roles": {}}
             for role, path in (("prepared", p), ("reference", r)):
                 m["roles"][role] = {"original_sha256": EXPECTED[role],
                                     "derived_sha256": sha256_file(path),
@@ -77,6 +77,12 @@ class EvidenceTests(unittest.TestCase):
             self.assertEqual(verify_inputs(m, p, r, 48000), 480)
             with self.assertRaises(ValueError):
                 verify_inputs(m, r, p, 48000)
+            with self.assertRaises(ValueError):
+                verify_inputs(m, p, p, 48000)
+            invalid_converter = copy.deepcopy(m)
+            invalid_converter["converter_sha256"] = "unknown"
+            with self.assertRaises(ValueError):
+                verify_inputs(invalid_converter, p, r, 48000)
             broken = copy.deepcopy(m)
             broken["roles"]["prepared"]["original_sha256"] = "0" * 64
             with self.assertRaises(ValueError):
