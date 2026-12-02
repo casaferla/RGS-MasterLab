@@ -274,7 +274,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { Get-Content $legacyAmountReport -Tail 100; throw 'L3_LINKED_PROJECT_AMOUNTS_ROUNDTRIP_FAILURE' }
           if (!(Select-String -Path $legacyAmountReport -Pattern 'PASS\s+:.*::m12RealProductAtomicMaterializationUndoRedoAndSaveAs\(48k\)' -Quiet)) { throw 'L3_LINKED_PROJECT_AMOUNTS_ROW_MISSING' }
           Copy-Item -LiteralPath $legacyAmountReport -Destination $bench.FullName
-      - name: Qualify short native AutoMatch ViewModel lifecycle before long replay
+      - name: Qualify short native AutoMatch ViewModel lifecycle at six rates
         shell: pwsh
         run: |
           $stage=Join-Path $env:GITHUB_WORKSPACE 'build-l3-package/stage/L3-INTEGRATED-NONFQ'
@@ -282,19 +282,32 @@ jobs:
           $env:PATH="$bench;$stage/bin;$env:PATH"
           $env:RGSML_PLAYBACK_FIR_ROOT=Join-Path $stage 'bin/resources/fir'
           $env:RGSML_L3_CANONICAL_VIEWMODEL_SMOKE='1'
-          $env:RGSML_L3_E2E_RATE='44100'
           $env:RGSML_L3_ALL_RATE_E2E='0'
           $env:QTEST_FUNCTION_TIMEOUT='300000'
-          $report=Join-Path $env:RUNNER_TEMP 'l3-canonical-viewmodel-smoke.txt'
-          & (Join-Path $bench 'rgsml_project_session_tests.exe') nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -maxwarnings 0 -o "$report,txt"
-          $code=$LASTEXITCODE
-          if (Test-Path -LiteralPath $report) {
-            Get-Content -LiteralPath $report -Tail 100 | Write-Host
-            if (Select-String -LiteralPath $report -SimpleMatch 'Maximum amount of warnings exceeded' -Quiet) { throw 'REPLAY_QT_DIAGNOSTIC_TRUNCATED' }
+          $rates=[ordered]@{'44k1'=44100;'48k'=48000;'88k2'=88200;'96k'=96000;'176k4'=176400;'192k'=192000}
+          $summary=Join-Path $env:RUNNER_TEMP 'l3-canonical-viewmodel-smoke-six-rates.txt'
+          foreach ($tag in $rates.Keys) {
+            $rate=$rates[$tag]
+            $env:RGSML_L3_E2E_RATE=[string]$rate
+            $report=Join-Path $env:RUNNER_TEMP "l3-canonical-viewmodel-smoke-$tag.txt"
+            & (Join-Path $bench 'rgsml_project_session_tests.exe') "nativeMeasuredWinnerUsesRealQtM12AndM13:$tag" -maxwarnings 0 -o "$report,txt"
+            $code=$LASTEXITCODE
+            if (Test-Path -LiteralPath $report) {
+              Get-Content -LiteralPath $report -Tail 100 | Write-Host
+              if (Select-String -LiteralPath $report -SimpleMatch 'Maximum amount of warnings exceeded' -Quiet) { throw 'REPLAY_QT_DIAGNOSTIC_TRUNCATED' }
+            }
+            if ($code -ne 0 -or !(Test-Path -LiteralPath $report)) { throw "CANONICAL_VIEWMODEL_SMOKE_FAILED rate=$rate exit=$code" }
+            $pass='PASS\s+:.*::nativeMeasuredWinnerUsesRealQtM12AndM13\(' + [regex]::Escape($tag) + '\)'
+            if (!(Select-String -LiteralPath $report -Pattern $pass -Quiet)) { throw "CANONICAL_VIEWMODEL_SMOKE_ROW_MISSING=$tag" }
+            if (!(Select-String -LiteralPath $report -SimpleMatch 'Canonical ViewModel smoke: owner, zero, busy, cancellation and unchanged ordinary PCM' -Quiet)) { throw "CANONICAL_VIEWMODEL_SMOKE_MARKER_MISSING=$tag" }
+            $frames=12L*$rate
+            $evidence=@(Select-String -LiteralPath $report -Pattern "Canonical ViewModel smoke native Fs=$rate frames=$frames slots=6 PCM SHA256=[a-f0-9]{64}$")
+            if ($evidence.Count -ne 1) { throw "CANONICAL_VIEWMODEL_SMOKE_NATIVE_EVIDENCE_MISSING=$tag" }
+            $evidence[0].Line | Out-File -LiteralPath $summary -Append
+            Copy-Item -LiteralPath $report -Destination $bench
           }
-          if ($code -ne 0 -or !(Test-Path -LiteralPath $report)) { throw "CANONICAL_VIEWMODEL_SMOKE_FAILED exit=$code" }
-          if (!(Select-String -LiteralPath $report -SimpleMatch 'Canonical ViewModel smoke: owner, zero, busy, cancellation and unchanged ordinary PCM' -Quiet)) { throw 'CANONICAL_VIEWMODEL_SMOKE_MARKER_MISSING' }
-          Copy-Item -LiteralPath $report -Destination $bench
+          Get-Content -LiteralPath $summary >> $env:GITHUB_STEP_SUMMARY
+          Copy-Item -LiteralPath $summary -Destination $bench
       - name: Qualify six native sample rates and blocked transport fallback
         shell: pwsh
         run: |
@@ -333,7 +346,7 @@ jobs:
             ${{ runner.temp }}/l3-artifact-cold-err.log
             ${{ runner.temp }}/l3-transfer-six-rates.txt
             ${{ runner.temp }}/l3-p2-slot-project-roundtrip.txt
-            ${{ runner.temp }}/l3-canonical-viewmodel-smoke.txt
+            ${{ runner.temp }}/l3-canonical-viewmodel-smoke-*.txt
             ${{ runner.temp }}/l3-transfer-unit-tests.txt
             ${{ runner.temp }}/l3-am-par-unit-tests.txt
             ${{ runner.temp }}/am-par-rates-summary.txt
