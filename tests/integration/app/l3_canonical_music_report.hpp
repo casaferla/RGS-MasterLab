@@ -43,6 +43,7 @@ inline std::string graph_digest(const m10_frozen::ExactCacheBytes& bytes) {
 }
 inline void scheduled(const NativeScheduledSearch& result) {
     const auto& run=result.experiment;
+    qInfo("Canonical music adaptive dynamics available=%d",result.adaptive_expansion_available?1:0);
     qInfo("Canonical music corrective tonal=%d dynamics=%d stereo=%d loudness=%d",
         result.corrective_domains[0]?1:0,result.corrective_domains[1]?1:0,
         result.corrective_domains[2]?1:0,result.corrective_domains[3]?1:0);
