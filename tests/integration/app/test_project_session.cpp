@@ -1376,7 +1376,30 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                 QVERIFY(deActivity.value(QStringLiteral("bandCount")).toInt()>0);
                 QCOMPARE(tsActivity.value(QStringLiteral("bandCount")).toInt(),0);
                 qInfo("Canonical editor smoke: actual Dynamic EQ and Transient Shaper Activity is current and audible-frame bounded");
+                session.transport.pause();
+                QCOMPARE(activity(deIdText).value(QStringLiteral("stateText")).toString(),QStringLiteral("PAUSED"));
+                QCOMPARE(activity(tsIdText).value(QStringLiteral("stateText")).toString(),QStringLiteral("PAUSED"));
+                session.observed->audibleRealization={core::AudibleHandoffPhase::NEW,
+                    core::RealizationId{activityId->value+1U}};
+                session.transport.refresh();
+                QVERIFY(activity(deIdText).isEmpty()&&activity(tsIdText).isEmpty());
+                session.observed->audibleRealization={};
+                session.transport.refresh();
+                QVERIFY(activity(deIdText).isEmpty()&&activity(tsIdText).isEmpty());
+                session.observed->audibleRealization={core::AudibleHandoffPhase::NEW,activityId};
+                session.transport.refresh();
+                QVERIFY(!activity(deIdText).isEmpty()&&!activity(tsIdText).isEmpty());
+                QVERIFY(session.transport.seek_source_frame(core::FrameIndex{0}));
+                QVERIFY(activity(deIdText).isEmpty()&&activity(tsIdText).isEmpty());
+                QVERIFY(session.transport.seek_source_frame(activityFrame));
+                QVERIFY(!activity(deIdText).isEmpty()&&!activity(tsIdText).isEmpty());
                 session.transport.stop();
+                QVERIFY(activity(deIdText).isEmpty()&&activity(tsIdText).isEmpty());
+                QVERIFY(session.selector.switch_to(app::AuditionTarget::PREPARED));
+                session.transport.playOrResume();
+                QVERIFY(activity(deIdText).isEmpty()&&activity(tsIdText).isEmpty());
+                session.transport.stop();
+                qInfo("Canonical editor smoke: Activity invalidated on stale audible ID, missing handoff, seek zero, stop and PREPARED");
                 return;
             }
             if(nativeRateHz==44100U){
