@@ -978,7 +978,7 @@ void MasteringPreviewControllerTest::testPreviewDestructionDrainsWorkerWithoutPu
     });
     controller->request_preview();
     QTRY_COMPARE_WITH_TIMEOUT(entered.load(),1,3000);
-    controller->request_preview();
+    // No superseding request here: cancellation must originate in teardown.
     // Release from a non-Qt thread while the owner synchronously destroys.
     std::jthread unblocker([&]{
         std::this_thread::sleep_for(std::chrono::milliseconds(30));
