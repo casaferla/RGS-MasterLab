@@ -3,6 +3,15 @@ from l3_music_replay_profile import outputs, resolve
 
 
 class ProfileTests(unittest.TestCase):
+    def test_adaptive_dynamics_isolated_profile(self):
+        value = outputs(resolve("push", head_message="research [music=canonical-adaptive-dynamics]"))
+        self.assertEqual(value["quality"], "true")
+        self.assertEqual(value["canonical_adaptive_dynamics"], "true")
+        for key in ("canonical_tonal_refit", "canonical_live_owner", "canonical_parallel",
+                    "canonical_recovery", "canonical_peak_repair", "legacy_parallel"):
+            self.assertEqual(value[key], "false")
+        self.assertEqual(outputs("quality")["canonical_adaptive_dynamics"], "false")
+
     def test_push_is_quality_only(self):
         profile = resolve("push", head_message="ordinary DSP change")
         self.assertEqual(profile, "quality")
