@@ -38,7 +38,10 @@ namespace rgsml::app::l3_automatch::canonical {
         // independently available seeds as hypotheses and render afresh.
         auto seed_family=family;
         if(combined_stereo&&role==R::stereo_ms)seed_family.stereo_side_eq_prefix=0U;
-        const auto payload=m09_frozen::native_family_role_payload(bank,seed_family,role);
+        auto payload=m09_frozen::native_family_role_payload(bank,seed_family,role);
+        if(role==R::spectral_dynamic_eq&&family.spectral_dynamic_eq_prefix==1U&&!bank.spectral.empty()&&
+           bank.spectral.front().canonical_expansion_payload)
+            payload=*bank.spectral.front().canonical_expansion_payload;
         if(!payload)return {};
         if(role==R::tonal_eq||role==R::stereo_side_eq) {
             const auto* eq=std::get_if<dsp::ParametricEqParameters>(&*payload);
