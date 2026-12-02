@@ -93,6 +93,18 @@ class CorpusTests(unittest.TestCase):
         ])
         self.assertEqual(attest_outcome(report)["scores"]["fresh"]["0"], -1)
         self.assertTrue(attest_outcome(report)["candidate_ready"])
+        self.assertEqual(attest_outcome(report)["minimum_four_domains_pct"], -1)
+        self.assertFalse(attest_outcome(report)["all_four_above_50_pct"])
+        unavailable = report.replace("domain=0 raw_pct=-1", "domain=0 raw_pct=nan")
+        self.assertIsNone(attest_outcome(unavailable)["minimum_four_domains_pct"])
+        self.assertIsNone(attest_outcome(unavailable)["all_four_above_50_pct"])
+        with self.assertRaises(ValueError):
+            attest_outcome(report + "\nCanonical music winner graph role=fresh sha256=" + sha)
+        with self.assertRaises(ValueError):
+            attest_outcome(report + "\nCanonical music proximity role=fresh domain=0 raw_pct=99")
+        negative = report.replace("ready=1", "ready=0")
+        self.assertEqual(attest_outcome(negative)["scores"], {})
+        self.assertEqual(attest_outcome(negative)["unqualified_observations"]["fresh"]["0"], -1)
         with self.assertRaises(ValueError):
             attest_outcome(report.replace("role=fresh sha256=" + sha, "role=fresh sha256=" + "b"*64))
         with self.assertRaises(ValueError):

@@ -155,7 +155,10 @@ def extract_metrics(report):
                 continue
             key = row.get("domain", "total")
             value = float(row["raw_pct"])
-            result.setdefault(role, {})[key] = value if math.isfinite(value) else None
+            role_scores = result.setdefault(role, {})
+            if key not in ("0", "1", "2", "3", "total") or key in role_scores:
+                raise ValueError("unexpected or duplicate score coordinate")
+            role_scores[key] = value if math.isfinite(value) else None
     return result
 
 
@@ -196,21 +199,27 @@ def attest_outcome(report):
     if result.get("ready") not in ("0", "1") or result.get("cancelled") != "0":
         raise ValueError("invalid terminal search result")
     if result["ready"] == "0":
-        return dict(outcome="no_qualified_candidate", scores=scores, candidate_ready=False,
+        return dict(outcome="no_qualified_candidate", scores={}, unqualified_observations=scores,
+                    candidate_ready=False,
                     total_attempts=int(result["total_attempts"]))
     fresh = exactly_one("Canonical music fresh conformance ")
     if any(fresh.get(k) != "1" for k in ("context", "independent_ticket", "safety", "bindings", "proximity")):
         raise ValueError("ready candidate lacks independent conformance")
     graphs = rows("Canonical music winner graph ")
-    identities = {r["role"]: r["sha256"] for r in graphs if r.get("role") in ("selected", "fresh")}
-    if set(identities) != {"selected", "fresh"} or identities["selected"] != identities["fresh"]:
+    relevant = [r for r in graphs if r.get("role") in ("selected", "fresh")]
+    identities = {r["role"]: r["sha256"] for r in relevant}
+    if len(relevant) != 2 or set(identities) != {"selected", "fresh"} or identities["selected"] != identities["fresh"]:
         raise ValueError("selected and fresh graph identities differ")
     if not re.fullmatch(r"[a-fA-F0-9]{64}", identities["fresh"]):
         raise ValueError("invalid qualified graph digest")
     if set(scores.get("fresh", {})) != {"0", "1", "2", "3", "total"}:
         raise ValueError("incomplete fresh score projection")
+    domains = [scores["fresh"][str(i)] for i in range(4)]
+    simultaneous_min = min(domains) if all(v is not None for v in domains) else None
     return dict(outcome="qualified_diagnostic_candidate", scores=scores, candidate_ready=True,
-                candidate_sha256=identities["fresh"], total_attempts=int(result["total_attempts"]))
+                candidate_sha256=identities["fresh"], total_attempts=int(result["total_attempts"]),
+                minimum_four_domains_pct=simultaneous_min,
+                all_four_above_50_pct=None if simultaneous_min is None else simultaneous_min > 50.0)
 
 
 def run_cases(exe, corpus, reports, sources, acquisition_errors=None):
