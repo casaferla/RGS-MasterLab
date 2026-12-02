@@ -20,6 +20,7 @@ struct SeedScreenResult final {
     std::optional<NativeDraftQualification> evidence;
     bool cancelled{},budget_exhausted{};
     std::optional<std::int64_t> first_admissible_us;
+    std::optional<std::int64_t> wall_elapsed_us;
     [[nodiscard]] constexpr bool authorizes_apply()const noexcept{return false;}
 };
 inline void reduce_seed_observation(SeedScreenResult& out,const CandidateDraft& draft,
