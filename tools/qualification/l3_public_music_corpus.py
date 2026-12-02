@@ -547,6 +547,8 @@ def main():
     parser.add_argument("--reports", type=Path, required=True)
     parser.add_argument("--exe", type=Path, required=True)
     parser.add_argument("--ffmpeg", default="ffmpeg")
+    parser.add_argument("--coupled-ab", action="store_true",
+                        help="additional bounded, nonpublishing comparison on eligible standard pairs")
     args = parser.parse_args()
     import shutil
     decoder_path = shutil.which(args.ffmpeg)
