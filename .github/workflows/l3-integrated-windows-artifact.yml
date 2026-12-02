@@ -533,6 +533,7 @@ jobs:
           $env:RGSML_AM_PAR_REPLAY_MODE='serial'
           $env:RGSML_L3_DYNAMICS_ORDER_AB='0'
           $env:RGSML_L3_CANONICAL_MUSIC_DIAGNOSTIC='1'
+          $env:RGSML_L3_CANONICAL_OWNER_TRACE='1'
           $env:RGSML_L3_CANONICAL_LIVE_OWNER=if ('${{ steps.replay_profile.outputs.canonical_live_owner }}' -eq 'true') {'1'} else {'0'}
           $env:RGSML_L3_CANONICAL_SEED_LANES='1'
           $env:RGSML_L3_CANONICAL_GAIN_HYPOTHESES='0'

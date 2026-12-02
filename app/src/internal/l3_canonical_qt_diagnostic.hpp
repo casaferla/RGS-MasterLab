@@ -4,6 +4,8 @@
 #include "l3_native_qt_search_worker.hpp"
 #include "l3_canonical_live_registry_scope.hpp"
 #include "l3_canonical_apply_preview.hpp"
+#include <QDebug>
+#include <QtGlobal>
 
 namespace rgsml::app::l3_automatch::canonical {
 // Qualification-only worker on the SAME immutable capture as Product.
