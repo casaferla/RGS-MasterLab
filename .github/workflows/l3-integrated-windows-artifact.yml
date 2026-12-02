@@ -1919,7 +1919,7 @@ jobs:
           if (Test-Path -LiteralPath $dir) { Remove-Item -LiteralPath $dir -Recurse -Force }
 
   public_music_corpus:
-    if: "!((github.event_name == 'workflow_dispatch' && inputs.music_profile == 'canonical-product-parity') || (github.event_name == 'push' && contains(github.event.head_commit.message, '[music=canonical-product-parity]')))"
+    if: ${{ !((github.event_name == 'workflow_dispatch' && inputs.music_profile == 'canonical-product-parity') || (github.event_name == 'push' && contains(github.event.head_commit.message, '[music=canonical-product-parity]'))) }}
     name: Public lossless Music Corpus (diagnostic, full Amount)
     runs-on: windows-2022
     timeout-minutes: 180
