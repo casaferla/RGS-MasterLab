@@ -122,6 +122,16 @@ class ProfileTests(unittest.TestCase):
                     "canonical_headroom", "canonical_suite", "dynamics_order"):
             self.assertEqual(value[key], "false")
 
+    def test_native_rate_profile_is_explicit_and_preserves_original_owner(self):
+        value = outputs(resolve("push", head_message="qualification [music=canonical-native-rates]"))
+        self.assertEqual(value, outputs(resolve("workflow_dispatch", "canonical-native-rates")))
+        for key in ("quality", "canonical_live_owner", "canonical_native_rates"):
+            self.assertEqual(value[key], "true")
+        self.assertTrue(all(v == "false" for k, v in value.items()
+                            if k not in ("profile", "quality", "canonical_live_owner", "canonical_native_rates")))
+        for profile in ("quality", "canonical-live-owner", "canonical-live-quality"):
+            self.assertEqual(outputs(profile)["canonical_native_rates"], "false")
+
     def test_live_quality_combines_owner_with_equal_budget_research(self):
         value = outputs(resolve("push", head_message="mega lot [music=canonical-live-quality]"))
         self.assertEqual(value, outputs(resolve("workflow_dispatch", "canonical-live-quality")))
