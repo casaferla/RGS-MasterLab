@@ -46,7 +46,7 @@ def compare_geometry(before, after, rate):
         if "q" in keys:
             q0,q1 = a["q"],b["q"]
             if not (math.isfinite(q0) and math.isfinite(q1) and
-                    max(.1,q0/2.) <= q1 <= min(1.5,q0*2.)):
+                    (q1 == q0 or max(.1,q0/2.) <= q1 <= min(1.5,q0*2.))):
                 raise ValueError("Q outside bounded local geometry")
         changes.append(dict(band_id=a["bandId"], frequency_before=old, frequency_after=new,
                             q_before=a.get("q"), q_after=b.get("q")))
