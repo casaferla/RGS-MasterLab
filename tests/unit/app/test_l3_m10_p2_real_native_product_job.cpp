@@ -3346,6 +3346,80 @@ private slots:
             }
         }
     }
+    void canonicalProtectedActiveP2PreservesTerminalAtSixRates() {
+        const auto initial=canonical_fixture();QVERIFY(initial);
+        const auto originalNodes=initial->chain.instances();
+        std::vector<dsp::ModuleInstance> nodes(originalNodes.begin(),originalNodes.end());
+        nodes.back().set_user_bypass(false);
+        auto bindings=initial->bindings;
+        const auto terminal=dsp::StreamingTruePeakLimiterParameters::create(-1.0,2.0,5);
+        QVERIFY(terminal);
+        bindings.back().parameters=*terminal.value();
+        const auto chain=dsp::ProcessingChain::restore(*initial->registry,initial->chain.context(),
+            initial->chain.revision()+1U,std::move(nodes));
+        QVERIFY(chain);
+        const auto base=canonical::capture(initial->registry,*chain.value(),bindings);
+        QVERIFY(base&&base->inventory.has_p2());
+        canonical::SeedPermissions permission;
+        permission.allow_payload_change.fill(true);permission.allow_activation.fill(true);
+        permission.allow_payload_change[6]=false;permission.allow_activation[6]=false;
+        const auto candidate=canonical_gain_fixture_draft(*base,6.0);
+        QVERIFY(candidate&&canonical::delta_permitted(*base,*candidate,permission));
+        QVERIFY(candidate->chain.instances().back()==base->chain.instances().back());
+        QVERIFY(candidate->bindings.back()==base->bindings.back());
+        QVERIFY(candidate->chain.instances().back().active());
+        const auto altered=dsp::StreamingTruePeakLimiterParameters::create(-1.0,3.0,5);
+        QVERIFY(altered);
+        const canonical::SlotEdit edit{canonical::Slot::p2,base->bindings.back().instance_id,*altered.value(),false};
+        const auto forbidden=canonical::draft(*base,std::span<const canonical::SlotEdit>{&edit,1});
+        QVERIFY(forbidden&&!canonical::delta_permitted(*base,*forbidden,permission));
+        const auto typed=canonical_fixture_typed_state(*base,uuid("be000000-0000-4000-8000-000000000719"));
+        QVERIFY(typed);
+        const auto staged=typed->prepare_explicit_manual_preset_state(candidate->chain,candidate->bindings);
+        QVERIFY(staged&&staged.value()->execution_bindings()==candidate->bindings);
+        QVERIFY(staged.value()->streaming_p2_preview_parameters()==std::optional{*terminal.value()});
+        QVERIFY(typed->execution_bindings()==base->bindings);
+        const auto encoded=canonical::encode_project_chain(typed->chain_id(),staged.value()->chain(),
+            staged.value()->execution_bindings(),*base->registry);
+        QVERIFY(encoded&&encoded->modules.size()==7U);
+        QVERIFY(!encoded->modules.back().userBypass);
+        const auto decoded=canonical::decode_ordinary_project_chain(*encoded,base->registry);
+        QVERIFY(decoded&&decoded->graph_identity==candidate->candidate_identity);
+        const auto block=core::FrameCount::create(1024);
+        QVERIFY(block);
+        for(const auto rate:std::array<std::int64_t,6>{44100,48000,88200,96000,176400,192000}) {
+            const auto fs=core::SampleRate::create(rate);
+            const auto frames=core::FrameCount::create(rate);
+            QVERIFY(fs&&frames);
+            const auto fmt=audio::AudioFormat::create(*fs.value(),audio::ChannelLayout::STEREO_LR);
+            QVERIFY(fmt);
+            auto source=audio::AudioBuffer::create(*fmt.value(),audio::FrameDomainId::SOURCE_PROCESSING_RATE,
+                core::FrameIndex{0},*frames.value());
+            QVERIFY(source);
+            for(std::size_t c=0;c<2;++c) {
+                auto plane=source.value()->mutable_view().channel(c);QVERIFY(plane);
+                for(std::size_t i=0;i<plane.value()->size();++i)
+                    (*plane.value())[i]=0.28*std::sin(2.0*std::numbers::pi*(c==0?440.0:731.0)*
+                        static_cast<double>(i)/static_cast<double>(rate));
+            }
+            const auto predicted=canonical::render_draft(*base,*candidate,source.value()->view(),*block.value());
+            QVERIFY(predicted);
+            const auto stagedBindings=staged.value()->execution_bindings();
+            const auto request=render::RenderRequest::create(source.value()->view(),
+                source.value()->view().absolute_range(),staged.value()->chain(),stagedBindings,*block.value());
+            QVERIFY(request);
+            const auto actual=render::render_preview(*request.value(),*staged.value()->registry_snapshot());
+            QVERIFY(actual);
+            const auto parity=canonical::compare_pcm(predicted.value()->view(),actual.value()->view());
+            QVERIFY(parity&&parity->bit_identical());
+            const auto measured=analysis::measure_true_peak_full_resource(actual.value()->buffer());
+            QVERIFY(measured&&std::isfinite(measured.value()->global_linear_peak()));
+            QVERIFY(measured.value()->global_linear_peak()<=std::pow(10.0,-1.0/20.0));
+            QVERIFY(actual.value()->signatures().back().disposition==render::ModuleExecutionDisposition::PROCESSED);
+            qInfo("Protected active P2 Fs=%lld ordinary graph and PCM parity, independent M16 ceiling passed",
+                static_cast<long long>(rate));
+        }
+    }
     void canonicalDraftUsesActualNativeRendererAtSixRates() {
         const auto base=canonical_fixture();
         QVERIFY(base);
