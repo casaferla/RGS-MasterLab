@@ -102,7 +102,10 @@ jobs:
           $report=Join-Path $env:RUNNER_TEMP 'l3-automatch-recovery.txt'
           & $exe[0].FullName nativeRecoveryContractsOnlyTowardExactAnchors nativePerformanceSeparatesAttemptsAndCacheHits productDiverseSelectionReservesSimpleRoles nativeAutomaticGainSearchMeasuresRealOwnedPcm:recovery-v2 -o "$report,txt"
           $code=$LASTEXITCODE
-          if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report | Write-Host }
+          if (Test-Path -LiteralPath $report) {
+            Get-Content -LiteralPath $report -Tail 100 | Write-Host
+            if (Select-String -LiteralPath $report -SimpleMatch 'Maximum amount of warnings exceeded' -Quiet) { throw 'REPLAY_QT_DIAGNOSTIC_TRUNCATED' }
+          }
           if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Totals:.* 0 failed,' -Quiet)) { throw 'L3_RECOVERY_REGRESSION_FAILED' }
       - name: Execute offline parallel runtime unit regressions
         shell: pwsh
@@ -114,7 +117,10 @@ jobs:
           $cases=@('canonicalJointHeadroomGainUsesLegalMultiDspDraft','canonicalHeadroomGainScheduleUsesOnlyLegalPureGainDrafts','canonicalHeadroomGainHypothesesRespectFixedPeakAndOrdinaryRange','canonicalBoundedGainHypothesesUseExactOrdinaryDrafts','canonicalSeedPlanValidatesBeforeDispatch','canonicalParallelSeedsReduceInStreamOrder','canonicalParallelSeedResourceDenialFallsBackExactlyOnce','canonicalParallelSeedCancellationDiscardsJoinedBatch','canonicalParallelRuntimeRequiresOwnerEpoch','canonicalParallelSeedsRespectTransportAndStaleSample','canonicalNumericalDigestDistinguishesComponentEvidence','canonicalSeedObservationPreservesRejectedGate','canonicalIdirSkipsPreviouslyAttemptedSeedIdentity','canonicalSearchRetainsNegativeOutcomeEvidence','canonicalAdaptiveExpansionRetainsMeasuredClusterIdentity','canonicalAdaptiveDynamicsPairScheduleKeepsOrdinarySlotsAndConsent','canonicalMixedDynamicsHypothesisPreservesOrdinarySlots','canonicalDiverseJointScheduleAddsDomainPairs','canonicalPeqCoordinatePreservesUnrelatedUserBands','canonicalDynamicCoordinatePreservesUnrelatedUserBand','canonicalSeedStrengthCoordinatesRespectExplicitPermissions','canonicalActiveInputGainRefinementRequiresExplicitPermission','canonicalFinalDiagnosticChoiceRejectsTradeoffAgainstFullCost','canonicalDomainScheduleRotatesAvailableDomains','canonicalJointRequestsRetainOnlyAvailablePermittedDomains','canonicalM11ShadowRespectsStrictAndD12OnlySupport','canonicalM11ShadowRejectsLateInvalidAndKeepsZeroMargin','canonicalProtectedSeedIdsIncludeOrdinaryBandsAndInstances','candidateActivityDistinguishesSideFromTonalIntent','candidateActivityTracksOverlappingScopesAndClears','canonicalComplementPlanRequiresMeasuredDistinctImprovement','canonicalDisjointSeedMergePreservesOrdinaryGraphAndConsent','canonicalDynamicsAugmentationPreservesExactMultidomainParent','canonicalTonalJointRefitPreservesNativeShape','canonicalTonalGeometryRefitNeverWorsensGainOnlyProxy','canonicalMeasuredTonalGainUsesParentPeakAndPreservesPeq','canonicalMeasuredTonalGainRoundRequiresNewAdmission','canonicalSeedArchiveNominatesDistinctSafeCenters','canonicalStandaloneCoverageReservesDistinctLegalRoles','canonicalUnifiedSearchBudgetReservesFreshReplay','canonicalCombinedStereoRequiresExplicitHypothesis','canonicalOptionalP2DoesNotInventTerminal','canonicalOptionalP2SeedStreamPreservesAvailability','canonicalOptionalP2PresenceIsImmutable','canonicalDraftDeltaReconstructsExactGraph','canonicalDeltaPermissionDoesNotImplicitlyActivateOrDisable','canonicalDeltaComplexityCountsActualChangedBands','canonicalLegacyRetirementRequiresExplicitPermission','canonicalFreshConformanceRejectsReusedEvidence','canonicalBalancedResidualAttributionReconciles','canonicalResidualRoutesMatchM07BindingIds','canonicalBalancedPrioritiesAvoidDoubleCounting','canonicalPairProposalsRespectBoundsAndCenter','canonicalPairDecodeRequiresAuthenticCenter','canonicalComponentResidualPriorityReconciles','canonicalPairCursorRotatesWithinSpectralSlot','canonicalIdirComparisonUsesIndependentCenters','canonicalIdirPairScheduleReportsBoundedSweep','canonicalIdirComparisonCancellationDiscardsPartialArm','canonicalComponentFrequencyRequiresExactGrid','canonicalPairScheduleCannotSpendPartialBudget','canonicalPairScheduleCanUseSmallSpectralBudget','canonicalComponentResidualZeroLossMassRetained','canonicalSpectralCoordinatePriorityIsStable','canonicalIdirPolicyRejectsUnboundedWork','canonicalIdirReservedFinePassRespectsTotalBudget','canonicalIdirReservedFinePassExecutesCompletePairs','canonicalIdirReservedCoupledPassRetainsFourJointTrials','canonicalIdirRebindPreservesImmutableAnchors','canonicalIdirBlockDeduplicatesAndReportsIncompleteBudget','canonicalIdirEvidenceRequiresSamePopulationAndGraph','canonicalIdirAcceptsOnlyMeasuredStrictImprovement','canonicalIdirCoupledLedgerRejectsImpossibleAcceptance','canonicalJointProbeDoesNotRequireNovelStandaloneGraph','canonicalIdirFinerSecondPassCanImproveAfterCoarseRejection','canonicalIdirInsufficientBudgetNeverStartsPartialBlock','canonicalIdirCancellationKeepsPreviousIncumbent','canonicalIdirSafetyRefusalCannotWin','canonicalIdirLedgerRejectsImpossibleAccounting','canonicalSeedGainDestinationsRemainDistinct','canonicalSeedEqCombinesRoutesWithoutDuplicateModules','canonicalSeedFamilyRetainsOrdinaryDynamicsSlots','canonicalSeedStreamAccountsForEveryRequest','canonicalSeedScreenRejectsUnsafeBestLoss','canonicalMeasuredPeakRepairIsOnlyNewOrdinaryHypothesis','canonicalPeakRepairPlanDeduplicatesAndNeverReusesRejectedParent','canonicalPeakRepairRoundUsesFreshIndependentAdmission','canonicalPeakRepairIntegratedSearchUsesSharedCap','canonicalSeedScreenCancellationClearsWinner','canonicalNativeIdirRunsRealGainFixture','experimentalDynamicsReservationKeepsLegalCap','canonicalNativeJobBindsOwnerAndScope','canonicalIdirPrioritiesRespectResidualMassAndEligibility','canonicalIdirProbesAreBoundedAndSameCenter','canonicalCoordinatesRespectExplicitEligibility','canonicalPreflightRejectsRevisionOnlyDraft','canonicalPeqCoordinatesRetainDistinctBandRouting','canonicalLegacyAuditDoesNotAuthorizeMovingGain','canonicalDraftCannotWrapRevision','canonicalDraftDoesNotOverrideSuspendedNodes','canonicalCoordinatesExcludeP2Ceiling','canonicalCoordinatesRejectStaleAndDuplicateRequests','canonicalGainCoupledProbesPreserveCenterAndOrdinaryIds','canonicalCoordinatesDecodeJointCenter','canonicalCoordinatesUseOrdinaryIds','canonicalAdjacentP2FoldNativeEvidence','canonicalDraftUsesActualNativeRendererAtSixRates','canonicalPcmComparisonReportsBitsAndAbsoluteError','canonicalAdjacentLinearGainsAreOnlyProposals','canonicalGainFoldRequiresPhysicalAdjacency','canonicalPreflightRejectsStaleAndTamperedDrafts','canonicalP2DriveKeepsCeilingAndMargin','canonicalDraftRejectsAmbiguousEdits','canonicalDraftRetainsOriginalSlots','canonicalInventoryRequiresExactOrdinarySlots','nativeSeedQualityCountsOnlyPresentAlternatives','nativeFamilyQualityCountsEightRoles','nativeFamilyQualityExclusionsAreBounded','nativeFamilyQualityReportsIncompleteBinding','nativeTrialQualityKeepsRoleLossesSeparate','nativeTrialQualityClassifiesRealGainAndSideEq','nativeBindingResidualReconciliationChecksMass','nativeMacroSeedUsesMeasuredRmsMembershipAndCoherentGroups','nativeMicroSeedUsesFixedEventTargetsAndRealC00Payload','nativeDomainSelectionKeepsUnavailableNumericWinners','nativePerformanceSeparatesAttemptsAndCacheHits','offlineProfileRequestTogglesToAuto','offlineCpuIntervalsFailClosed','offlineCpuSamplerRejectsDiscontinuity','offlineLanePolicyRespectsHardCaps','offlineLaneGovernorNeedsContinuousFreshSamples','offlineBatchAdmissionKeepsChargeUntilDestruction','offlineEnvelopeArithmeticIsChecked','offlineWorkerPriorityIsScoped','offlineGuardedBatchRejectsPreCancelledWork','offlineGuardedBatchPlaybackVetoUsesOwner','offlineGuardedBatchCancellationDrainsCompanion','offlineBatchReceiptReconcilesCompletedWork','offlineResourceDecisionUsesExistingLedger','offlineLaneGovernorRejectsRepeatedCpuSamples','offlineLaneDiagnosticReasonsAreStable','offlineAdmittedBatchRetainsLedgerUntilResultsDie','offlineBatchExecutorQualifiesOneTwoFourEightLanes','offlineBatchExecutorDrainsWithoutRetry','offlineLedgerMultiLaneCapacityUsesLiveCharges','offlinePlaybackAdmissionFailsClosed','qualificationAnalyzerRuntimeReusesWorkerAndRejectsPressure','offlineProcessMemoryObservationHasConsistentPeaks','analyzerPairQualificationEnvelopeIsBounded','offlineIndependentPairActuallyOverlapsAndJoins','originalPairQualificationEnvelopeIsBounded','offlineSerialWorkerPreservesContextAndOrder','serialPrefixResourceBoundsAndLifetime','offlineResourceLedgerSerialLifecycle','offlineResourceLedgerPressureCooldown','genuineM10CandidateRunsPostLinkedP2AndNativeAnalysis')
           & $exe[0].FullName @cases -o "$report,txt"
           $code=$LASTEXITCODE
-          if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report | Write-Host }
+          if (Test-Path -LiteralPath $report) {
+            Get-Content -LiteralPath $report -Tail 100 | Write-Host
+            if (Select-String -LiteralPath $report -SimpleMatch 'Maximum amount of warnings exceeded' -Quiet) { throw 'REPLAY_QT_DIAGNOSTIC_TRUNCATED' }
+          }
           if ($code -ne 0 -or !(Test-Path -LiteralPath $report)) { throw "AM_PAR_UNIT_FAILURE=$code" }
           foreach ($case in $cases) {
             if (!(Select-String -LiteralPath $report -Pattern ('PASS\s+:.*::'+$case+'\(') -Quiet)) { throw "AM_PAR_UNIT_MISSING=$case" }
@@ -128,7 +134,10 @@ jobs:
           $report=Join-Path $env:RUNNER_TEMP 'numeric-focus.txt'
           & $exe[0].FullName -o "$report,txt"
           $code=$LASTEXITCODE
-          if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report | Write-Host }
+          if (Test-Path -LiteralPath $report) {
+            Get-Content -LiteralPath $report -Tail 100 | Write-Host
+            if (Select-String -LiteralPath $report -SimpleMatch 'Maximum amount of warnings exceeded' -Quiet) { throw 'REPLAY_QT_DIAGNOSTIC_TRUNCATED' }
+          }
           if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Totals:.* 0 failed,' -Quiet)) { throw 'NUMERIC_FOCUS_REGRESSION_FAILED' }
       - name: Install complete standalone Windows Product
         shell: pwsh
@@ -279,7 +288,10 @@ jobs:
           $report=Join-Path $env:RUNNER_TEMP 'l3-canonical-viewmodel-smoke.txt'
           & (Join-Path $bench 'rgsml_project_session_tests.exe') nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -maxwarnings 0 -o "$report,txt"
           $code=$LASTEXITCODE
-          if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report | Write-Host }
+          if (Test-Path -LiteralPath $report) {
+            Get-Content -LiteralPath $report -Tail 100 | Write-Host
+            if (Select-String -LiteralPath $report -SimpleMatch 'Maximum amount of warnings exceeded' -Quiet) { throw 'REPLAY_QT_DIAGNOSTIC_TRUNCATED' }
+          }
           if ($code -ne 0 -or !(Test-Path -LiteralPath $report)) { throw "CANONICAL_VIEWMODEL_SMOKE_FAILED exit=$code" }
           if (!(Select-String -LiteralPath $report -SimpleMatch 'Canonical ViewModel smoke: owner, zero, busy, cancellation and unchanged ordinary PCM' -Quiet)) { throw 'CANONICAL_VIEWMODEL_SMOKE_MARKER_MISSING' }
           Copy-Item -LiteralPath $report -Destination $bench
@@ -474,7 +486,10 @@ jobs:
             $report=Join-Path $env:RUNNER_TEMP "replay-$mode.txt"
             & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -maxwarnings 0 -o "$report,txt"
             $code=$LASTEXITCODE
-            if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report | Write-Host }
+            if (Test-Path -LiteralPath $report) {
+              Get-Content -LiteralPath $report -Tail 100 | Write-Host
+              if (Select-String -LiteralPath $report -SimpleMatch 'Maximum amount of warnings exceeded' -Quiet) { throw 'REPLAY_QT_DIAGNOSTIC_TRUNCATED' }
+            }
             if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Full-track benchmark: M12 adoption and independent M13 numerical check passed' -Quiet)) {
               throw "MUSIC_REPLAY_A_B_FAILED=$mode exit=$code"
             }
@@ -531,7 +546,10 @@ jobs:
           $report=Join-Path $env:RUNNER_TEMP 'replay-canonical-music.txt'
           & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -maxwarnings 0 -o "$report,txt"
           $code=$LASTEXITCODE
-          if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report | Write-Host }
+          if (Test-Path -LiteralPath $report) {
+            Get-Content -LiteralPath $report -Tail 100 | Write-Host
+            if (Select-String -LiteralPath $report -SimpleMatch 'Maximum amount of warnings exceeded' -Quiet) { throw 'REPLAY_QT_DIAGNOSTIC_TRUNCATED' }
+          }
           if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Canonical music completed: diagnostic only, live project unchanged' -Quiet)) {
             throw "CANONICAL_MUSIC_DIAGNOSTIC_FAILED exit=$code"
           }
@@ -580,7 +598,10 @@ jobs:
             & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -maxwarnings 0 -o "$report,txt"
             $code=$LASTEXITCODE
           }
-          if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report | Write-Host }
+          if (Test-Path -LiteralPath $report) {
+            Get-Content -LiteralPath $report -Tail 100 | Write-Host
+            if (Select-String -LiteralPath $report -SimpleMatch 'Maximum amount of warnings exceeded' -Quiet) { throw 'REPLAY_QT_DIAGNOSTIC_TRUNCATED' }
+          }
           if (Test-Path -LiteralPath $debugLog) {
             Get-Content -LiteralPath $debugLog -Tail 100 | Write-Host
             if (Select-String -LiteralPath $debugLog -Pattern '^CANONICAL_ACCESS_VIOLATION\s*$' -Quiet) { throw 'CANONICAL_VIEWMODEL_ACCESS_VIOLATION' }
@@ -614,7 +635,10 @@ jobs:
           $report=Join-Path $env:RUNNER_TEMP 'replay-canonical-parallel.txt'
           & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -maxwarnings 0 -o "$report,txt"
           $code=$LASTEXITCODE
-          if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report | Write-Host }
+          if (Test-Path -LiteralPath $report) {
+            Get-Content -LiteralPath $report -Tail 100 | Write-Host
+            if (Select-String -LiteralPath $report -SimpleMatch 'Maximum amount of warnings exceeded' -Quiet) { throw 'REPLAY_QT_DIAGNOSTIC_TRUNCATED' }
+          }
           if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Canonical music completed: diagnostic only, live project unchanged' -Quiet)) {
             throw "CANONICAL_PARITY_PARALLEL_ARM_FAILED exit=$code"
           }
@@ -641,7 +665,10 @@ jobs:
           $report=Join-Path $env:RUNNER_TEMP 'replay-canonical-tonal-refit.txt'
           & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -maxwarnings 0 -o "$report,txt"
           $code=$LASTEXITCODE
-          if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report | Write-Host }
+          if (Test-Path -LiteralPath $report) {
+            Get-Content -LiteralPath $report -Tail 100 | Write-Host
+            if (Select-String -LiteralPath $report -SimpleMatch 'Maximum amount of warnings exceeded' -Quiet) { throw 'REPLAY_QT_DIAGNOSTIC_TRUNCATED' }
+          }
           if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Canonical music completed: diagnostic only, live project unchanged' -Quiet)) {
             throw "CANONICAL_TONAL_REFIT_ARM_FAILED exit=$code"
           }
@@ -669,7 +696,10 @@ jobs:
           $report=Join-Path $env:RUNNER_TEMP 'replay-full-amount-control.txt'
           & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -maxwarnings 0 -o "$report,txt"
           $code=$LASTEXITCODE
-          if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report | Write-Host }
+          if (Test-Path -LiteralPath $report) {
+            Get-Content -LiteralPath $report -Tail 100 | Write-Host
+            if (Select-String -LiteralPath $report -SimpleMatch 'Maximum amount of warnings exceeded' -Quiet) { throw 'REPLAY_QT_DIAGNOSTIC_TRUNCATED' }
+          }
           if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Canonical music completed: diagnostic only, live project unchanged' -Quiet)) {
             throw "FULL_AMOUNT_CONTROL_ARM_FAILED exit=$code"
           }
@@ -698,7 +728,10 @@ jobs:
           $report=Join-Path $env:RUNNER_TEMP 'replay-adaptive-dynamics.txt'
           & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -maxwarnings 0 -o "$report,txt"
           $code=$LASTEXITCODE
-          if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report | Write-Host }
+          if (Test-Path -LiteralPath $report) {
+            Get-Content -LiteralPath $report -Tail 100 | Write-Host
+            if (Select-String -LiteralPath $report -SimpleMatch 'Maximum amount of warnings exceeded' -Quiet) { throw 'REPLAY_QT_DIAGNOSTIC_TRUNCATED' }
+          }
           if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Canonical music completed: diagnostic only, live project unchanged' -Quiet)) {
             throw "ADAPTIVE_DYNAMICS_ARM_FAILED exit=$code"
           }
@@ -727,7 +760,10 @@ jobs:
           $report=Join-Path $env:RUNNER_TEMP 'replay-tonal-geometry-control.txt'
           & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -maxwarnings 0 -o "$report,txt"
           $code=$LASTEXITCODE
-          if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report | Write-Host }
+          if (Test-Path -LiteralPath $report) {
+            Get-Content -LiteralPath $report -Tail 100 | Write-Host
+            if (Select-String -LiteralPath $report -SimpleMatch 'Maximum amount of warnings exceeded' -Quiet) { throw 'REPLAY_QT_DIAGNOSTIC_TRUNCATED' }
+          }
           if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Canonical music completed: diagnostic only, live project unchanged' -Quiet)) {
             throw "TONAL_GEOMETRY_CONTROL_ARM_FAILED exit=$code"
           }
@@ -756,7 +792,10 @@ jobs:
           $report=Join-Path $env:RUNNER_TEMP 'replay-tonal-geometry.txt'
           & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -maxwarnings 0 -o "$report,txt"
           $code=$LASTEXITCODE
-          if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report | Write-Host }
+          if (Test-Path -LiteralPath $report) {
+            Get-Content -LiteralPath $report -Tail 100 | Write-Host
+            if (Select-String -LiteralPath $report -SimpleMatch 'Maximum amount of warnings exceeded' -Quiet) { throw 'REPLAY_QT_DIAGNOSTIC_TRUNCATED' }
+          }
           if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Canonical music completed: diagnostic only, live project unchanged' -Quiet)) {
             throw "TONAL_GEOMETRY_EXPERIMENT_ARM_FAILED exit=$code"
           }
@@ -784,7 +823,10 @@ jobs:
           $report=Join-Path $env:RUNNER_TEMP 'replay-work-dynamics-witness.txt'
           & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -maxwarnings 0 -o "$report,txt"
           $code=$LASTEXITCODE
-          if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report | Write-Host }
+          if (Test-Path -LiteralPath $report) {
+            Get-Content -LiteralPath $report -Tail 100 | Write-Host
+            if (Select-String -LiteralPath $report -SimpleMatch 'Maximum amount of warnings exceeded' -Quiet) { throw 'REPLAY_QT_DIAGNOSTIC_TRUNCATED' }
+          }
           if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Work Dynamics completed: diagnostic only, live project unchanged' -Quiet)) {
             throw "WORK_DYNAMICS_WITNESS_ARM_FAILED exit=$code"
           }
@@ -810,7 +852,10 @@ jobs:
           $report=Join-Path $env:RUNNER_TEMP 'replay-canonical-recovery.txt'
           & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -maxwarnings 0 -o "$report,txt"
           $code=$LASTEXITCODE
-          if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report | Write-Host }
+          if (Test-Path -LiteralPath $report) {
+            Get-Content -LiteralPath $report -Tail 100 | Write-Host
+            if (Select-String -LiteralPath $report -SimpleMatch 'Maximum amount of warnings exceeded' -Quiet) { throw 'REPLAY_QT_DIAGNOSTIC_TRUNCATED' }
+          }
           if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Canonical music completed: diagnostic only, live project unchanged' -Quiet)) {
             throw "CANONICAL_RECOVERY_ARM_FAILED exit=$code"
           }
@@ -838,7 +883,10 @@ jobs:
           $report=Join-Path $env:RUNNER_TEMP 'replay-canonical-headroom.txt'
           & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -maxwarnings 0 -o "$report,txt"
           $code=$LASTEXITCODE
-          if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report | Write-Host }
+          if (Test-Path -LiteralPath $report) {
+            Get-Content -LiteralPath $report -Tail 100 | Write-Host
+            if (Select-String -LiteralPath $report -SimpleMatch 'Maximum amount of warnings exceeded' -Quiet) { throw 'REPLAY_QT_DIAGNOSTIC_TRUNCATED' }
+          }
           if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Canonical music completed: diagnostic only, live project unchanged' -Quiet)) {
             throw "CANONICAL_HEADROOM_ARM_FAILED exit=$code"
           }
@@ -867,7 +915,10 @@ jobs:
           $report=Join-Path $env:RUNNER_TEMP 'replay-canonical-joint-headroom.txt'
           & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -maxwarnings 0 -o "$report,txt"
           $code=$LASTEXITCODE
-          if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report | Write-Host }
+          if (Test-Path -LiteralPath $report) {
+            Get-Content -LiteralPath $report -Tail 100 | Write-Host
+            if (Select-String -LiteralPath $report -SimpleMatch 'Maximum amount of warnings exceeded' -Quiet) { throw 'REPLAY_QT_DIAGNOSTIC_TRUNCATED' }
+          }
           if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Canonical music completed: diagnostic only, live project unchanged' -Quiet)) {
             throw "CANONICAL_JOINT_HEADROOM_ARM_FAILED exit=$code"
           }
@@ -895,7 +946,10 @@ jobs:
           $report=Join-Path $env:RUNNER_TEMP 'replay-canonical-headroom-complement.txt'
           & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -maxwarnings 0 -o "$report,txt"
           $code=$LASTEXITCODE
-          if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report | Write-Host }
+          if (Test-Path -LiteralPath $report) {
+            Get-Content -LiteralPath $report -Tail 100 | Write-Host
+            if (Select-String -LiteralPath $report -SimpleMatch 'Maximum amount of warnings exceeded' -Quiet) { throw 'REPLAY_QT_DIAGNOSTIC_TRUNCATED' }
+          }
           if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Canonical music completed: diagnostic only, live project unchanged' -Quiet)) {
             throw "CANONICAL_HEADROOM_COMPLEMENT_ARM_FAILED exit=$code"
           }
@@ -922,7 +976,10 @@ jobs:
           $report=Join-Path $env:RUNNER_TEMP 'replay-canonical-headroom-idir.txt'
           & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -maxwarnings 0 -o "$report,txt"
           $code=$LASTEXITCODE
-          if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report | Write-Host }
+          if (Test-Path -LiteralPath $report) {
+            Get-Content -LiteralPath $report -Tail 100 | Write-Host
+            if (Select-String -LiteralPath $report -SimpleMatch 'Maximum amount of warnings exceeded' -Quiet) { throw 'REPLAY_QT_DIAGNOSTIC_TRUNCATED' }
+          }
           if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Canonical music completed: diagnostic only, live project unchanged' -Quiet)) {
             throw "CANONICAL_HEADROOM_IDIR_ARM_FAILED exit=$code"
           }
@@ -948,7 +1005,10 @@ jobs:
           $report=Join-Path $env:RUNNER_TEMP 'replay-canonical-coverage.txt'
           & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -maxwarnings 0 -o "$report,txt"
           $code=$LASTEXITCODE
-          if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report | Write-Host }
+          if (Test-Path -LiteralPath $report) {
+            Get-Content -LiteralPath $report -Tail 100 | Write-Host
+            if (Select-String -LiteralPath $report -SimpleMatch 'Maximum amount of warnings exceeded' -Quiet) { throw 'REPLAY_QT_DIAGNOSTIC_TRUNCATED' }
+          }
           if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Canonical music completed: diagnostic only, live project unchanged' -Quiet)) {
             throw "CANONICAL_COVERAGE_ARM_FAILED exit=$code"
           }
@@ -974,7 +1034,10 @@ jobs:
           $report=Join-Path $env:RUNNER_TEMP 'replay-canonical-complement.txt'
           & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -maxwarnings 0 -o "$report,txt"
           $code=$LASTEXITCODE
-          if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report | Write-Host }
+          if (Test-Path -LiteralPath $report) {
+            Get-Content -LiteralPath $report -Tail 100 | Write-Host
+            if (Select-String -LiteralPath $report -SimpleMatch 'Maximum amount of warnings exceeded' -Quiet) { throw 'REPLAY_QT_DIAGNOSTIC_TRUNCATED' }
+          }
           if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Canonical music completed: diagnostic only, live project unchanged' -Quiet)) {
             throw "CANONICAL_COMPLEMENT_ARM_FAILED exit=$code"
           }
@@ -1002,7 +1065,10 @@ jobs:
           $report=Join-Path $env:RUNNER_TEMP 'replay-canonical-idir-fine.txt'
           & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -maxwarnings 0 -o "$report,txt"
           $code=$LASTEXITCODE
-          if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report | Write-Host }
+          if (Test-Path -LiteralPath $report) {
+            Get-Content -LiteralPath $report -Tail 100 | Write-Host
+            if (Select-String -LiteralPath $report -SimpleMatch 'Maximum amount of warnings exceeded' -Quiet) { throw 'REPLAY_QT_DIAGNOSTIC_TRUNCATED' }
+          }
           if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Canonical music completed: diagnostic only, live project unchanged' -Quiet)) {
             throw "CANONICAL_IDIR_FINE_ARM_FAILED exit=$code"
           }
@@ -1030,7 +1096,10 @@ jobs:
           $report=Join-Path $env:RUNNER_TEMP 'replay-canonical-idir-coupled.txt'
           & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -maxwarnings 0 -o "$report,txt"
           $code=$LASTEXITCODE
-          if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report | Write-Host }
+          if (Test-Path -LiteralPath $report) {
+            Get-Content -LiteralPath $report -Tail 100 | Write-Host
+            if (Select-String -LiteralPath $report -SimpleMatch 'Maximum amount of warnings exceeded' -Quiet) { throw 'REPLAY_QT_DIAGNOSTIC_TRUNCATED' }
+          }
           if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Canonical music completed: diagnostic only, live project unchanged' -Quiet)) {
             throw "CANONICAL_IDIR_COUPLED_ARM_FAILED exit=$code"
           }
@@ -1058,7 +1127,10 @@ jobs:
           $report=Join-Path $env:RUNNER_TEMP 'replay-canonical-idir-coupled-reserved.txt'
           & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -maxwarnings 0 -o "$report,txt"
           $code=$LASTEXITCODE
-          if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report | Write-Host }
+          if (Test-Path -LiteralPath $report) {
+            Get-Content -LiteralPath $report -Tail 100 | Write-Host
+            if (Select-String -LiteralPath $report -SimpleMatch 'Maximum amount of warnings exceeded' -Quiet) { throw 'REPLAY_QT_DIAGNOSTIC_TRUNCATED' }
+          }
           if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Canonical music completed: diagnostic only, live project unchanged' -Quiet)) {
             throw "CANONICAL_IDIR_RESERVED_ARM_FAILED exit=$code"
           }
@@ -1086,7 +1158,10 @@ jobs:
           $report=Join-Path $env:RUNNER_TEMP 'replay-canonical-peak-repair.txt'
           & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -maxwarnings 0 -o "$report,txt"
           $code=$LASTEXITCODE
-          if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report | Write-Host }
+          if (Test-Path -LiteralPath $report) {
+            Get-Content -LiteralPath $report -Tail 100 | Write-Host
+            if (Select-String -LiteralPath $report -SimpleMatch 'Maximum amount of warnings exceeded' -Quiet) { throw 'REPLAY_QT_DIAGNOSTIC_TRUNCATED' }
+          }
           if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Canonical music completed: diagnostic only, live project unchanged' -Quiet)) {
             throw "CANONICAL_PEAK_REPAIR_ARM_FAILED exit=$code"
           }
@@ -1114,7 +1189,10 @@ jobs:
           $report=Join-Path $env:RUNNER_TEMP 'replay-canonical-peak-repair-idir.txt'
           & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -maxwarnings 0 -o "$report,txt"
           $code=$LASTEXITCODE
-          if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report | Write-Host }
+          if (Test-Path -LiteralPath $report) {
+            Get-Content -LiteralPath $report -Tail 100 | Write-Host
+            if (Select-String -LiteralPath $report -SimpleMatch 'Maximum amount of warnings exceeded' -Quiet) { throw 'REPLAY_QT_DIAGNOSTIC_TRUNCATED' }
+          }
           if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Canonical music completed: diagnostic only, live project unchanged' -Quiet)) {
             throw "CANONICAL_PEAK_REPAIR_IDIR_ARM_FAILED exit=$code"
           }
