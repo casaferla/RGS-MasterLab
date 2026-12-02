@@ -661,6 +661,7 @@ jobs:
           Select-String -LiteralPath $report -Pattern 'Canonical music (begin|phase=|fixed already satisfies=|result|total role=|target role=|cost |IDIR summary)' |
             ForEach-Object {$_.Line} | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
       - name: Qualify actual AutoMatch Product ViewModel on ordinary music chain
+        id: canonical_vm_ordinary
         if: steps.replay_profile.outputs.canonical_live_owner == 'true'
         shell: pwsh
         run: |
@@ -699,6 +700,7 @@ jobs:
           Select-String -LiteralPath $report -Pattern 'Canonical ViewModel (search|Apply|analyzers|history|fine tuning|export active M17|export F32|export PCM24|export rate change):' |
             ForEach-Object {$_.Line} | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
       - name: Qualify protected existing P2 on actual canonical owner
+        id: canonical_p2_owner
         if: steps.replay_profile.outputs.canonical_live_owner == 'true'
         shell: pwsh
         run: |
@@ -730,6 +732,7 @@ jobs:
           '## Protected active P2 owner (immutable terminal, independent Apply)' >> $env:GITHUB_STEP_SUMMARY
           Select-String -LiteralPath $report -Pattern 'Protected P2 owner:' | ForEach-Object {$_.Line} | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
       - name: Qualify actual AutoMatch Product ViewModel with protected active P2
+        id: canonical_vm_p2
         if: steps.replay_profile.outputs.canonical_live_owner == 'true'
         shell: pwsh
         run: |
@@ -769,6 +772,23 @@ jobs:
           }
           Select-String -LiteralPath $report -Pattern 'Canonical ViewModel (search|Apply|analyzers|history|fine tuning|protected P2|export active M17|export SRC|export F32|export PCM24|export rate change):' |
             ForEach-Object {$_.Line} | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
+      - name: Audit required canonical live-owner step execution
+        if: always() && steps.replay_profile.outputs.canonical_live_owner == 'true'
+        shell: pwsh
+        env:
+          ORDINARY_VM_OUTCOME: ${{ steps.canonical_vm_ordinary.outcome }}
+          PROTECTED_OWNER_OUTCOME: ${{ steps.canonical_p2_owner.outcome }}
+          PROTECTED_VM_OUTCOME: ${{ steps.canonical_vm_p2.outcome }}
+        run: |
+          $outcomes=[ordered]@{
+            ordinary_viewmodel=$env:ORDINARY_VM_OUTCOME
+            protected_owner=$env:PROTECTED_OWNER_OUTCOME
+            protected_viewmodel=$env:PROTECTED_VM_OUTCOME
+          }
+          foreach ($key in $outcomes.Keys) {
+            "$key=$($outcomes[$key])" >> $env:GITHUB_STEP_SUMMARY
+            if ($outcomes[$key] -ne 'success') { throw "CANONICAL_LIVE_OWNER_STEP_NOT_QUALIFIED: $key=$($outcomes[$key])" }
+          }
       - name: Run resource-admitted canonical seed parallel arm
         if: steps.replay_profile.outputs.canonical_parallel == 'true'
         shell: pwsh
