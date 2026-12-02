@@ -277,23 +277,10 @@ public:
         // Re-analyze must first mint a fresh producer generation via expect().
         const auto i=static_cast<std::size_t>(incoming.column);
         if(i>=3 || expected_[i]==0 || incoming.generation_token!=expected_[i] ||
-           incoming.lifecycle!=Lifecycle::current ||
-           incoming.resource_identity.empty() || incoming.analysis_scope_label.empty() ||
-           incoming.scope_frames==0 || incoming.sample_rate_hz==0 ||
-           (incoming.analysis_scope_label!="Full Track" &&
-            incoming.analysis_scope_label!="Region") ||
-           incoming.absolute_scope_begin>
-               (std::numeric_limits<std::uint64_t>::max)()-incoming.scope_frames)
-            return false;
+           !valid_snapshot_storage(incoming))return false;
         if(slots_[i] && slots_[i]->lifecycle==Lifecycle::current &&
            slots_[i]->generation_token==incoming.generation_token)
             return false;
-        if(!supported_private_rate(incoming.sample_rate_hz))
-            return false;
-        for(const auto& c:incoming.metrics)
-            if(!valid_cell_storage(c)) return false;
-        if(!valid_private_tonal_profile(incoming)||
-           !valid_private_spectrum(incoming))return false;
         slots_[i]=incoming;
         return true;
     }
@@ -325,6 +312,22 @@ public:
         return out;
     }
 private:
+    [[nodiscard]] static bool valid_snapshot_storage(const Snapshot& incoming) {
+        if(static_cast<std::size_t>(incoming.column)>=3U ||
+           incoming.generation_token==0 ||
+           incoming.lifecycle!=Lifecycle::current ||
+           incoming.resource_identity.empty() || incoming.analysis_scope_label.empty() ||
+           incoming.scope_frames==0 || incoming.sample_rate_hz==0 ||
+           (incoming.analysis_scope_label!="Full Track" &&
+            incoming.analysis_scope_label!="Region") ||
+           incoming.absolute_scope_begin>
+               (std::numeric_limits<std::uint64_t>::max)()-incoming.scope_frames ||
+           !supported_private_rate(incoming.sample_rate_hz))
+            return false;
+        for(const auto& c:incoming.metrics)
+            if(!valid_cell_storage(c))return false;
+        return valid_private_tonal_profile(incoming)&&valid_private_spectrum(incoming);
+    }
     std::array<std::uint64_t,3> expected_{};
     std::array<std::optional<Snapshot>,3> slots_{};
 };
