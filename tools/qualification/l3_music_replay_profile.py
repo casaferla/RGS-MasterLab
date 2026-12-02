@@ -25,6 +25,7 @@ PROFILES = {
     "canonical-live-repair": (True, False, False, False),
     "canonical-quality-suite": (True, False, False, False),
     "canonical-live-owner": (True, False, False, False),
+    "canonical-native-rates": (True, False, False, False),
     "canonical-live-quality": (True, False, False, False),
 }
 
@@ -54,7 +55,8 @@ def outputs(profile):
     return {
         "profile": profile,
         "quality": str(quality).lower(),
-        "canonical_live_owner": str(profile in ("canonical-live-owner", "canonical-live-quality", "canonical-live-repair", "canonical-peak-repair-idir")).lower(),
+        "canonical_live_owner": str(profile in ("canonical-live-owner", "canonical-live-quality", "canonical-live-repair", "canonical-peak-repair-idir", "canonical-native-rates")).lower(),
+        "canonical_native_rates": str(profile == "canonical-native-rates").lower(),
         "canonical_parallel": str(profile == "canonical-parity").lower(),
         "canonical_recovery": str(profile in ("canonical-recovery", "canonical-quality-suite")).lower(),
         "canonical_coverage": str(profile in ("canonical-coverage", "canonical-quality-suite")).lower(),
