@@ -356,6 +356,26 @@ def attest_outcome(report):
                 all_four_above_50_pct=None if simultaneous_min is None else simultaneous_min > 50.0)
 
 
+def pair_pcm_evidence(corpus, sources, source, reference):
+    """Re-attest the exact WAV files immediately before native replay."""
+    out = {}
+    for name in (source, reference):
+        path = corpus / (name + ".wav")
+        recorded = sources[name]
+        with wave.open(str(path), "rb") as inp:
+            validate_wav_geometry(inp)
+            frames = inp.getnframes()
+            width = inp.getsampwidth()
+        measured_sha = digest(path)
+        if measured_sha != recorded["sha256"] or frames != recorded["excerpt_frames"]:
+            raise ValueError("prepared WAV provenance mismatch: " + name)
+        out[name] = dict(frames=frames, sample_width=width, sha256=measured_sha)
+    a, b = out[source]["frames"], out[reference]["frames"]
+    if a != b or common_excerpt_frames(a, b) != a:
+        raise ValueError("paired WAVs do not share the declared physical duration")
+    return dict(frames=a, seconds=a / RATE, rate=RATE, channels=2, inputs=out)
+
+
 def run_cases(exe, corpus, reports, sources, acquisition_errors=None, decoder=None):
     reports.mkdir(parents=True, exist_ok=True)
     exe_hash = digest(exe)
@@ -388,6 +408,7 @@ def run_cases(exe, corpus, reports, sources, acquisition_errors=None, decoder=No
                    RGSML_L3_TONAL_GEOMETRY="0", RGSML_L3_CANONICAL_TONAL_REFIT="0")
         started = time.monotonic()
         try:
+            record["pair_pcm"] = pair_pcm_evidence(corpus, sources, source, reference)
             run = subprocess.run([str(exe), "nativeMeasuredWinnerUsesRealQtM12AndM13:44k1",
                                   "-maxwarnings", "0", "-o", str(log) + ",txt"], env=env, timeout=4200)
             report = log.read_text(encoding="utf-8", errors="replace") if log.exists() else ""
@@ -401,7 +422,7 @@ def run_cases(exe, corpus, reports, sources, acquisition_errors=None, decoder=No
             if not 0 <= outcome.get("total_attempts", 0) <= config["total_cap"]:
                 raise ValueError("native search exceeded declared corpus cap")
             record.update(harness_pass=True, verified_configuration=config, **outcome)
-        except (OSError, subprocess.TimeoutExpired, ValueError, KeyError) as error:
+        except (OSError, EOFError, wave.Error, subprocess.TimeoutExpired, ValueError, KeyError) as error:
             record.update(harness_pass=False, error=str(error), scores={})
         record["elapsed_seconds"] = round(time.monotonic() - started, 3)
         (reports / "manifest.json").write_text(json.dumps(manifest, indent=2, allow_nan=False), encoding="utf-8")
