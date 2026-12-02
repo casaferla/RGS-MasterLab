@@ -37,6 +37,7 @@ private slots:
     void testActivityProjectionEnforcesResourceAndFrameLimits();
     void testActivityProjectionRejectsOutOfRangeGainAndReversedFrames();
     void testDynamicActivityProjectionRejectsGainOverflow();
+    void testDynamicActivityProjectionPreservesBandOrder();
     void testManualActivityRebindRetiresOldSignals();
     void testOptInStereoMsModuleSelection();
     void testStableInstanceIds();
@@ -189,6 +190,32 @@ void DspModuleAdapterTest::testDynamicActivityProjectionRejectsGainOverflow()
     row=window;row.dynamic[0].bands[0].signed_target_last_db=-18.01;QVERIFY(project(row).isEmpty());
     row=window;row.dynamic[0].bands[0].effective_gain_last_db=std::numeric_limits<double>::quiet_NaN();
     QVERIFY(project(row).isEmpty());
+}
+
+void DspModuleAdapterTest::testDynamicActivityProjectionPreservesBandOrder()
+{
+    render::linked_activity::LinkedActivityWindow window;
+    window.realization_id=core::RealizationId{12};
+    window.audible_frame=1920U;
+    window.sample_rate_hz=48000U;
+    render::linked_activity::C01ActivityBucket first;
+    first.frame_end_exclusive=960U;
+    first.band_count=2U;
+    first.bands[0].band_id=*core::Uuid::parse("ae000000-0000-4000-8000-000000000012").value();
+    first.bands[1].band_id=*core::Uuid::parse("ae000000-0000-4000-8000-000000000013").value();
+    first.bands[1].routing=dsp::EqRouting::MID;
+    auto second=first;second.frame_begin=960U;second.frame_end_exclusive=1920U;
+    window.dynamic={first,second};
+    const auto project=[](const auto& value){return l3_automatch::project_linked_activity_qt(value);};
+    const auto result=project(window);
+    QCOMPARE(result.value(QStringLiteral("bandCount")).toInt(),2);
+    const auto bands=result.value(QStringLiteral("buckets")).toList().back().toMap().value(QStringLiteral("bands")).toList();
+    QCOMPARE(bands.size(),qsizetype{2});
+    QCOMPARE(bands[0].toMap().value(QStringLiteral("bandId")).toString(),QString::fromStdString(first.bands[0].band_id.to_string()));
+    QCOMPARE(bands[1].toMap().value(QStringLiteral("bandId")).toString(),QString::fromStdString(first.bands[1].band_id.to_string()));
+    auto row=window;std::swap(row.dynamic[1].bands[0],row.dynamic[1].bands[1]);QVERIFY(project(row).isEmpty());
+    row=window;row.dynamic[1].band_count=1U;QVERIFY(project(row).isEmpty());
+    row=window;row.dynamic[1].band_count=7U;QVERIFY(project(row).isEmpty());
 }
 
 void DspModuleAdapterTest::testManualActivityRebindRetiresOldSignals()
