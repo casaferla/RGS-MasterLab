@@ -940,6 +940,11 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         QCOMPARE(fileSha(referencePath),QByteArray("59343c55dec42e08544280af2e019be66d6cf2cb4c6911b17253d1b4f4a9c5f7"));
     }
     const bool fullAmountControl=qEnvironmentVariableIntValue("RGSML_L3_FULL_AMOUNT_CONTROL")==1;
+    const bool canonicalProductEndpoint=qEnvironmentVariableIntValue("RGSML_L3_CANONICAL_PRODUCT_ENDPOINT")==1;
+    QVERIFY(!canonicalProductEndpoint||(fullAmountControl&&fullTrackBenchmark&&canonicalMusic&&
+        !canonicalVmSmoke&&!protectedP2Owner&&
+        qEnvironmentVariableIntValue("RGSML_L3_CANONICAL_VIEWMODEL")==1&&
+        qEnvironmentVariableIntValue("RGSML_L3_CANONICAL_PRODUCT_PARITY")!=1));
     QVERIFY(!fullAmountControl||(canonicalMusic&&fullTrackBenchmark&&!canonicalVmSmoke&&!workWitness));
     const auto amount=fullTrackBenchmark&&!workWitness&&!fullAmountControl?
         a::m08_frozen::AmountConfig{0.80,{0.90,0.85,0.95,0.90},1U}:
@@ -1003,6 +1008,56 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         };
         QVERIFY(protectedTerminalCurrent());
         QVERIFY(vm.can_start()&&!vm.busy()&&!vm.can_adopt());
+        if(canonicalProductEndpoint){
+            // Deliberate full-Amount real Product experiment, not the
+            // isolated diagnostic and not another synthetic GUI suite.
+            // Every pair starts on its own neutral ordinary owner.
+            qInfo("Canonical Product endpoint configuration total=100 tonal=100 dynamics=100 stereo=100 loudness=100 ceiling_db_tp=0");
+            QVERIFY(vm.startProduct(1.0,1.0,1.0,1.0,1.0));
+            QTRY_VERIFY_WITH_TIMEOUT(!vm.busy(),900000);
+            QVERIFY(ids()==initialIds&&session.masteringChainState->execution_bindings()==initialBindings);
+            QVERIFY(session.selector.processed_realization_snapshot()==initialPcm);
+            QVERIFY(session.selector.prepared_realization_snapshot()==initialPrepared);
+            if(!vm.can_adopt()){
+                const auto status=vm.status_text();
+                QVERIFY2(status==QStringLiteral("NO CORRECTION REQUIRED")||
+                         status==QStringLiteral("NO ADMISSIBLE CANDIDATE"),
+                         qPrintable(status+QStringLiteral(" / ")+vm.error_text()));
+                QVERIFY(vm.achieved_match().isEmpty()&&!vm.can_copy_verification_diagnostics());
+                qInfo("Canonical Product endpoint negative diagnostics:\n%s",qPrintable(vm.failure_diagnostics_text()));
+                qInfo("Canonical Product endpoint outcome=%s",status==QStringLiteral("NO CORRECTION REQUIRED")?
+                    "fixed_already_satisfies":"no_qualified_candidate");
+                return;
+            }
+            QVERIFY(vm.adopt());
+            QTRY_VERIFY_WITH_TIMEOUT(!vm.busy(),360000);
+            QCOMPARE(vm.status_text(),QStringLiteral("NUMERICAL CHECK PASSED"));
+            QVERIFY(vm.can_copy_verification_diagnostics());
+            QVERIFY(ids()==initialIds&&protectedTerminalCurrent());
+            QVERIFY(session.selector.prepared_realization_snapshot()==initialPrepared);
+            const auto actual=session.selector.processed_realization_snapshot();
+            QVERIFY(actual&&actual!=initialPcm);
+            const auto digest=app::internal::native_pcm_sha256(actual->view());
+            QVERIFY(digest.size()==64);
+            const auto measured=vm.achieved_match();
+            QCOMPARE(measured.size(),qsizetype{5});
+            QStringList scores;
+            for(const auto& item:measured){
+                const auto row=item.toMap();
+                QCOMPARE(row.value(QStringLiteral("requested")).toDouble(),100.0);
+                scores.append(row.value(QStringLiteral("available")).toBool()?
+                    QString::number(row.value(QStringLiteral("achieved")).toDouble(),'g',17):
+                    QStringLiteral("unavailable"));
+            }
+            const auto report=vm.verification_diagnostics_text();
+            QVERIFY(report.contains(QStringLiteral("PROCESSED native PCM SHA256: ")+digest));
+            QVERIFY(report.contains(QStringLiteral("Canonical actual numerical: 27 bindings, proximity, M16, protected and stereo PASS")));
+            qInfo("Canonical Product endpoint verification:\n%s",qPrintable(report));
+            qInfo("Canonical Product endpoint actual pcm=%s scores=%s",qPrintable(digest),
+                qPrintable(scores.join(QLatin1Char(','))));
+            qInfo("Canonical Product endpoint outcome=actual_numerical_pass");
+            return;
+        }
         const auto epoch=fanout.current_owner_snapshot();
         QVERIFY(epoch);
         QVERIFY(session.project.private_canonical_clean_route_available());
