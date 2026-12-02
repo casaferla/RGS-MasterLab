@@ -147,7 +147,7 @@ void MasteringPreviewControllerTest::testManualActivityCapturesOnlyActiveCurrent
     QVERIFY(state.value()->set_user_bypass(tsId,false));
     auto prepared=make_transient_prepared_result(*core::SampleRate::create(44100).value(),44100);
     std::shared_ptr<render::RenderResult> published;
-    MasteringPreviewController controller{state.value(),[prepared]{return prepared;},
+    MasteringPreviewController controller{state.value(),[&prepared]{return prepared;},
         [&published](render::RenderResult result){
             published=std::make_shared<render::RenderResult>(std::move(result));
             return core::Status::success();
@@ -184,6 +184,12 @@ void MasteringPreviewControllerTest::testManualActivityCapturesOnlyActiveCurrent
     published.reset();
     QVERIFY(!controller.published_preview_is_exact_owner(current));
     published=current;
+    QVERIFY(controller.published_preview_is_exact_owner(current));
+    const auto originalPrepared=prepared;
+    prepared=make_transient_prepared_result(*core::SampleRate::create(44100).value(),44100);
+    // Numerically identical source data is not the same accepted source owner.
+    QVERIFY(!controller.published_preview_is_exact_owner(current));
+    prepared=originalPrepared;
     QVERIFY(controller.published_preview_is_exact_owner(current));
 
     // Mixed replay: active manual Transient Shaper plus an independently
