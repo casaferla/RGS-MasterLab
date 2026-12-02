@@ -1,5 +1,5 @@
 #include "project_session_view_model.hpp"
-#include "internal/l3_project_amount_preference.hpp"
+#include "internal/l3_project_p2_draft_preference.hpp"
 #include "internal/l3_canonical_inventory.hpp"
 #include "internal/l3_canonical_clean_session_checkpoint.hpp"
 #include "internal/l3_canonical_clean_apply_request.hpp"
@@ -153,7 +153,7 @@ private:
         !project::MasterOutputRatePreference::only_known_fields(doc.output) ||
         doc.derivedArtifacts.canonical_utf8() != "[]" ||
         doc.history.canonical_utf8() != "[]" ||
-        !l3_automatch::only_known_amount_extensions(doc.extensions) ||
+        !l3_automatch::only_known_presentation_extensions(doc.extensions) ||
         doc.timeSelections.auditionRegions.size() > 2U) {
         return true;
     }
@@ -1317,6 +1317,20 @@ void ProjectSessionViewModel::openProject(const QUrl& selectedFile)
     if(!m18Choice) {publish_error(*m18Choice.error());return;}
     auto amountChoice=l3_automatch::read_project_amounts(doc.extensions);
     if(!amountChoice){publish_error(*amountChoice.error());return;}
+    auto p2DraftChoice=l3_automatch::read_project_p2_draft(doc.extensions);
+    if(!p2DraftChoice){publish_error(*p2DraftChoice.error());return;}
+    // An installed MANUAL terminal has one authoritative payload. An
+    // archive cannot ambiguously supply a second dormant payload for it.
+    if(p2DraftChoice.value()->has_value()&&std::any_of(doc.chains.begin(),doc.chains.end(),
+        [](const project::Chain& chain){
+            return chain.stage=="MASTER"&&chain.segment=="MANUAL"&&
+                std::any_of(chain.modules.begin(),chain.modules.end(),[](const project::Module& module){
+                    return module.typeId=="rgsml.dsp.streaming-true-peak-limiter";
+                });
+        })) {
+        publish_error(core::Error{core::ErrorCode::InvalidArgument,"L3_PROJECT_P2_DRAFT_CONFLICT"});
+        return;
+    }
     auto sourceRef = external_reference(doc, doc.sourceResourceId);
     if (!sourceRef) { publish_error(*sourceRef.error()); return; }
     auto sourceCandidate = probe(*sourceRef.value());
@@ -1626,7 +1640,7 @@ void ProjectSessionViewModel::openProject(const QUrl& selectedFile)
     }
 
     if (adapterModel_) {
-        adapterModel_->resetProductP2DraftForProjectOpen();
+        adapterModel_->resetProductP2DraftForProjectOpen(*p2DraftChoice.value());
         adapterModel_->refreshFromAuthority();
     } else {
         if (gainViewModel_) {
@@ -3526,6 +3540,22 @@ void ProjectSessionViewModel::saveProjectAs(const QUrl& selectedFile)
         auto updated=project::ProjectSnapshot::create(std::move(archiveDocument),archiveSnapshot.optional_entries());
         if(!updated){publish_error(*updated.error());return;}
         archiveSnapshot=std::move(*updated.value());
+    }
+    // Like Requested Amounts, dormant P2 is UI preference only. Overlay
+    // it after the processing receipt gates. An active terminal retains
+    // only its ordinary typed DSP payload. Legacy sessions without the
+    // Product slot preserve the existing extension without reinterpreting it.
+    if(adapterModel_&&adapterModel_->has_product_p2_slot()){
+        auto archiveDocument=archiveSnapshot.document();
+        auto extensions=l3_automatch::with_project_p2_draft(
+            archiveDocument.extensions,adapterModel_->product_p2_draft_for_save());
+        if(!extensions){publish_error(*extensions.error());return;}
+        if(archiveDocument.extensions!=*extensions.value()){
+            archiveDocument.extensions=std::move(*extensions.value());
+            auto updated=project::ProjectSnapshot::create(std::move(archiveDocument),archiveSnapshot.optional_entries());
+            if(!updated){publish_error(*updated.error());return;}
+            archiveSnapshot=std::move(*updated.value());
+        }
     }
     const auto path = selectedFile.toLocalFile().toUtf8().toStdString();
     const auto name = file.fileName().toUtf8().toStdString();
