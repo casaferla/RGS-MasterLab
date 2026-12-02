@@ -524,7 +524,7 @@ def run_cases(exe, corpus, reports, sources, acquisition_errors=None, decoder=No
             record["fixed_support"] = fixed_support_evidence(report)
             if run.returncode != 0:
                 raise ValueError("native harness exit " + str(run.returncode))
-            config = attest_configuration(report)
+            config = attest_configuration(report, idir_mode)
             outcome = attest_outcome(report)
             record["attempt_accounting"] = attempt_accounting(report, config)
             record["idir"] = idir_execution_evidence(report)
