@@ -291,6 +291,7 @@ MasteringPreviewController::~MasteringPreviewController()
     {
         const std::lock_guard<std::mutex> lock(workerMutex_);
         workerStopping_ = true;
+        if(latestCancellation_)latestCancellation_->store(true,std::memory_order_release);
         pendingJob_.reset();
     }
     workerCond_.notify_all();
@@ -352,6 +353,8 @@ void MasteringPreviewController::invalidate_preview_for_ticket_change()
     // on its eventual Qt publication callback.
     {
         const std::lock_guard<std::mutex> lock(workerMutex_);
+        if(latestCancellation_)latestCancellation_->store(true,std::memory_order_release);
+        latestCancellation_.reset();
         pendingJob_.reset();
     }
     previewStatus_=QStringLiteral("IDLE");
@@ -527,6 +530,12 @@ void MasteringPreviewController::request_preview()
     }
 
     ++previewGeneration_;
+    {
+        const std::lock_guard<std::mutex> lock(workerMutex_);
+        if(latestCancellation_)latestCancellation_->store(true,std::memory_order_release);
+        latestCancellation_.reset();
+        pendingJob_.reset();
+    }
 
     std::shared_ptr<const render::RenderResult> preparedSnapshot;
     if (snapshotProvider_) {
@@ -604,7 +613,7 @@ void MasteringPreviewController::request_preview()
         (m12ReplayTicket_&&m12ReplayTicket_->replay
             ?m12ReplayTicket_->replay->registry_owner
             :chainState_->registry_snapshot()),
-        m12ReplayTicket_,transferTicket_
+        m12ReplayTicket_,transferTicket_,std::make_shared<std::atomic<bool>>(false)
     };
 
     // The pending snapshot is the exact DSP input of the accepted
@@ -618,6 +627,7 @@ void MasteringPreviewController::request_preview()
     pendingPreviewChainOwner_=chainState_;
     {
         const std::lock_guard<std::mutex> lock(workerMutex_);
+        latestCancellation_=job.cancellation;
         pendingJob_ = std::move(job);
     }
     workerCond_.notify_all();
@@ -659,7 +669,7 @@ void MasteringPreviewController::worker_loop()
             const auto& ticket=*job.transferTicket;
             if(!job.m12ReplayTicket&&ticket.matches_prepared(job.preparedSnapshot)&&
                ticket.matches_manual(job.chain,job.bindings))
-                renderResult=ticket.render(*core::FrameCount::create(4096).value());
+                renderResult=ticket.render(*core::FrameCount::create(4096).value(),job.cancellation.get());
             else
                 renderResult=core::Result<render::RenderResult>::failure(core::Error{
                     core::ErrorCode::InvalidState,"MANUAL_MATCH_TRANSFER_WORKER_OWNER_STALE"});
