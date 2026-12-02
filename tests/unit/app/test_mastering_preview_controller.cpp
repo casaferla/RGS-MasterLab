@@ -741,6 +741,10 @@ void MasteringPreviewControllerTest::testStaleJobRejection()
     auto prepared = make_unit_prepared_result();
     std::vector<std::uint64_t> publishedGenerations;
 
+    std::atomic<bool> blockJob1{true};
+    std::mutex cvMutex;
+    std::condition_variable cv;
+    std::atomic<int> executorCalls{0};
     MasteringPreviewController controller{
         state.value(),
         [prepared] { return prepared; },
@@ -750,16 +754,13 @@ void MasteringPreviewControllerTest::testStaleJobRejection()
         }
     };
 
-    std::atomic<bool> blockJob1{true};
-    std::mutex cvMutex;
-    std::condition_variable cv;
-    std::atomic<int> executorCalls{0};
-
     controller.set_preview_executor([&](const MasteringPreviewController::PreviewJob& job) {
         const int callNum = ++executorCalls;
         if (callNum == 1) { // Job 1 blocks
             std::unique_lock lock{cvMutex};
-            cv.wait(lock, [&] { return !blockJob1.load(); });
+            if(!cv.wait_for(lock,std::chrono::seconds(5),[&] { return !blockJob1.load(); }))
+                return core::Result<render::RenderResult>::failure(core::Error{
+                    core::ErrorCode::InvalidState,"TEST_PREVIEW_GATE_TIMEOUT"});
         }
         auto reg = dsp::ModuleRegistry::create_dsp_package_v1();
         auto request = render::RenderRequest::create(
@@ -771,9 +772,7 @@ void MasteringPreviewControllerTest::testStaleJobRejection()
     // 1. Trigger Job 1
     controller.request_preview();
 
-    while (executorCalls.load() < 1) {
-        QTest::qWait(5);
-    }
+    QTRY_VERIFY_WITH_TIMEOUT(executorCalls.load()>=1,3000);
 
     // 2. Trigger Job 2 (advances generation)
     controller.request_preview();
