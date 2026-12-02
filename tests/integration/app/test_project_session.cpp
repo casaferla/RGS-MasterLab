@@ -1074,7 +1074,13 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             QVERIFY(!session.project.private_canonical_clean_route_available());
             QVERIFY(!vm.startProduct(0.8,0.9,0.85,0.95,0.9));
             QVERIFY(!vm.busy()&&!vm.can_adopt());
+            QVERIFY(!vm.breathing_active()&&!vm.can_cancel());
+            QVERIFY(vm.achieved_match().isEmpty()&&vm.verification_diagnostics_text().isEmpty());
+            QVERIFY(session.transport.is_playing());
             QVERIFY(session.selector.processed_realization_snapshot()==smokeReopened);
+            QCOMPARE(app::internal::native_pcm_sha256(smokeReopened->view()),initialSmokeHash);
+            QVERIFY(ids()==initialIds&&session.masteringChainState->execution_bindings()==initialBindings);
+            QCOMPARE(session.project.auto_match_amounts(),smokeAmounts);
             session.transport.stop();
             QVERIFY(!session.transport.is_playing());
             QVERIFY(session.project.private_canonical_clean_route_available());
