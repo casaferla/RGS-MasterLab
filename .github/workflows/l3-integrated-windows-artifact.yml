@@ -1779,6 +1779,15 @@ jobs:
               if ($null -ne $case.minimum_four_domains_pct) { "  - simultaneous minimum=$($case.minimum_four_domains_pct)%; above 50 in all four=$($case.all_four_above_50_pct)" >> $env:GITHUB_STEP_SUMMARY }
             }
           }
+          $ab=Join-Path $reports 'idir-ab.json'
+          if (Test-Path -LiteralPath $ab) {
+            $comparison=Get-Content -LiteralPath $ab -Raw | ConvertFrom-Json
+            '## Public IDIR A/B — diagnostic only; no Product Apply authority' >> $env:GITHUB_STEP_SUMMARY
+            "- Status: $($comparison.status); eligible cases selected: $($comparison.selected -join ', ')" >> $env:GITHUB_STEP_SUMMARY
+            foreach ($case in $comparison.comparisons) {
+              "- $($case.id): $($case.status), equal actual attempts=$($case.equal_actual_attempts), fresh delta pp=$($case.achieved_delta_pp | ConvertTo-Json -Compress)" >> $env:GITHUB_STEP_SUMMARY
+            }
+          }
           if ($code -ne 0) { throw 'PUBLIC_CORPUS_ACQUISITION_OR_HARNESS_FAILED' }
       - uses: actions/upload-artifact@v4
         if: always()
