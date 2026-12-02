@@ -1208,6 +1208,26 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                 QTRY_VERIFY_WITH_TIMEOUT(session.project.private_m12_audition_publication()==
                     app::ProjectSessionViewModel::M12AuditionPublication::ready,180000);
                 qInfo("Canonical editor smoke: Compressor typed parameter mutation");
+                const auto deInstance=session.masteringChainState->dynamic_eq_instance_id();
+                QVERIFY(deInstance);
+                const auto deIdText=QString::fromStdString(deInstance->to_string());
+                session.adapterModel->selectModuleByInstanceId(deIdText);
+                auto* auditDe=qobject_cast<app::ManualDynamicEqModuleAdapter*>(session.adapterModel->selected_module());
+                QVERIFY(auditDe&&auditDe->manual_editable());
+                const bool deBypass=auditDe->bypass();
+                const auto deParams=session.masteringChainState->dynamic_eq_parameters();
+                QVERIFY(deParams&&!deParams->bands().empty());
+                const auto deBand=QString::fromStdString(deParams->bands().front().spec().band_id.to_string());
+                const double auditDeGain=deParams->bands().front().spec().control.base_gain_db==1.5?-1.5:1.5;
+                QVERIFY(auditDe->editBandNumber(deBand,QStringLiteral("gain"),auditDeGain));
+                session.adapterModel->selectModuleByInstanceId(deIdText);
+                auditDe=qobject_cast<app::ManualDynamicEqModuleAdapter*>(session.adapterModel->selected_module());
+                QVERIFY(auditDe&&session.masteringChainState->dynamic_eq_parameters());
+                QCOMPARE(auditDe->bypass(),deBypass);
+                QCOMPARE(session.masteringChainState->dynamic_eq_parameters()->bands().front().spec().control.base_gain_db,auditDeGain);
+                QTRY_VERIFY_WITH_TIMEOUT(session.project.private_m12_audition_publication()==
+                    app::ProjectSessionViewModel::M12AuditionPublication::ready,180000);
+                qInfo("Canonical editor smoke: Dynamic EQ typed parameter mutation");
                 const auto bypassBindings=session.masteringChainState->execution_bindings();
                 const auto bypassPcm=session.selector.processed_realization_snapshot();
                 QVERIFY(bypassPcm&&bypassPcm->view().format().channel_count()==2U);
