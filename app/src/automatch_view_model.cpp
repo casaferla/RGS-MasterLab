@@ -434,6 +434,17 @@ QString AutoMatchViewModel::verification_diagnostics_text()const {
             .arg(view.format().sample_rate().value()).arg(view.format().channel_count()).arg(view.frame_count().value());
         report+=QStringLiteral("Elapsed search: %1\n").arg(elapsed_time_text());
         report+=can::search_ledger_text(*diagnostic)+QLatin1Char('\n');
+        // Identify the launch mode separately from actual companion work:
+        // a requested AM-PAR run can legitimately fall back to serial.
+#if defined(_WIN32) && defined(_M_X64)
+        const bool amParRequested=qEnvironmentVariableIntValue("RGSML_AM_PAR_IDLE_QUALIFICATION")==1;
+#else
+        const bool amParRequested=false;
+#endif
+        const auto companions=diagnostic->search->experiment.search.companion_seed_completions;
+        report+=QStringLiteral("AM-PAR launch requested: %1; seed execution: %2\n")
+            .arg(amParRequested?QStringLiteral("yes"):QStringLiteral("no"))
+            .arg(companions>0U?QStringLiteral("companion used"):QStringLiteral("serial only"));
         const auto* amount=canonicalAction_->measured_amount();
         if(!amount)return {};
         const auto domains=can::ProductUiProjection{*canonicalAction_}.achieved_match();
