@@ -32,7 +32,7 @@ public:
     // measured no-correction/no-candidate outcome. Not a publication ticket.
     [[nodiscard]] const QtDiagnosticResult* diagnostic_for_qualification()const noexcept {
         if(review_)return &review_->result();
-        return terminal_diagnostic_?&*terminal_diagnostic_:nullptr;
+        return terminal_diagnostic_.get();
     }
     [[nodiscard]] bool begin(NativeQtProductSession session,ScheduledSearchPolicy experiment,
         SeedPermissions permissions,m09_frozen::NativeOwnerAllocations::AllocateUuid allocate) {
@@ -47,8 +47,9 @@ public:
             auto input=std::make_shared<const NativeQtProductSession>(std::move(session));
             auto stop=std::make_shared<std::atomic<bool>>(false);
             auto task=std::async(std::launch::async,[input,stop,experiment,permissions,allocate=std::move(allocate)]()mutable{
-                return run_qt_canonical_diagnostic(input->capture,input->policy,experiment,permissions,
-                    std::move(allocate),input->protected_ids,stop.get(),nullptr,true);
+                return std::make_shared<const QtDiagnosticResult>(
+                    run_qt_canonical_diagnostic(input->capture,input->policy,experiment,permissions,
+                        std::move(allocate),input->protected_ids,stop.get(),nullptr,true));
             });
             session_=std::move(input);cancel_=std::move(stop);permissions_=permissions;
             review_.reset();terminal_diagnostic_.reset();readback_.reset();evidence_.reset();error_.clear();stale_cancel_=false;
@@ -115,13 +116,14 @@ public:
                 auto done=search_.get();
                 if(cancel_->load(std::memory_order_acquire)){phase_=stale_cancel_?Phase::stale:Phase::cancelled;return;}
                 if(!session_||!current(*session_)){phase_=Phase::stale;return;}
-                if(done.phase!=QtDiagnosticPhase::completed){
-                    terminal_diagnostic_.emplace(std::move(done));
+                if(!done)return (void)fail(Phase::failed,"L3_CANONICAL_SEARCH_EMPTY_RESULT");
+                if(done->phase!=QtDiagnosticPhase::completed){
+                    terminal_diagnostic_=std::move(done);
                     (void)fail(Phase::failed,"L3_CANONICAL_SEARCH_UNAVAILABLE");return;
                 }
-                if(done.fixed_already_satisfies){terminal_diagnostic_.emplace(std::move(done));phase_=Phase::no_correction;return;}
-                if(!done.search||!done.search->experiment.diagnostic_candidate_ready()){
-                    terminal_diagnostic_.emplace(std::move(done));phase_=Phase::no_candidate;return;
+                if(done->fixed_already_satisfies){terminal_diagnostic_=std::move(done);phase_=Phase::no_correction;return;}
+                if(!done->search||!done->search->experiment.diagnostic_candidate_ready()){
+                    terminal_diagnostic_=std::move(done);phase_=Phase::no_candidate;return;
                 }
                 review_=CleanProductReview::stage(session_,std::move(done),permissions_,project_owner(),product_.upstream.chain);
                 if(!review_){(void)fail(Phase::stale,"L3_CANONICAL_REVIEW_STALE");return;}
@@ -209,11 +211,11 @@ private:
     std::shared_ptr<const NativeQtProductSession> session_;
     std::shared_ptr<std::atomic<bool>> cancel_;
     std::optional<CleanProductReview> review_;
-    std::optional<QtDiagnosticResult> terminal_diagnostic_;
+    std::shared_ptr<const QtDiagnosticResult> terminal_diagnostic_;
     std::optional<ActualProductReadback> readback_;
     std::optional<ActualProductNumericalEvidence> evidence_;
     std::chrono::steady_clock::time_point publication_started_{};
-    std::future<QtDiagnosticResult> search_;
+    std::future<std::shared_ptr<const QtDiagnosticResult>> search_;
     std::future<std::optional<ActualProductNumericalEvidence>> verification_;
 };
 } // namespace rgsml::app::l3_automatch::canonical
