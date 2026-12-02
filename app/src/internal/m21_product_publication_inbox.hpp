@@ -66,8 +66,7 @@ public:
            ||result.sample_rate_hz!=static_cast<std::uint32_t>(
                 view.format().sample_rate().value())
            ||result.analysis_scope_label!=(full?"Full Track":"Region")
-           ||!publisher_.expect(result.column,result.generation_token)
-           ||!publisher_.publish(result))
+           ||!publisher_.publish_next(result))
             return false;
         if(result.column==Column::prepared)
             preparedCapture_=captured;
@@ -238,8 +237,7 @@ public:
            ||result.sample_rate_hz!=captured.sample_rate_hz
            ||result.analysis_scope_label!="Full Track"
            ||result.resource_identity!=gold_result_identity(captured)
-           ||!publisher_.expect(result.column,result.generation_token)
-           ||!publisher_.publish(result))
+           ||!publisher_.publish_next(result))
             return false;
         goldCapture_=captured;
         return true;
