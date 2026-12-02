@@ -96,6 +96,30 @@ class ShadowTests(unittest.TestCase):
         self.assertEqual((d["measured"], d["protected_count"], d["strict_vetoes"]), (1,0,0))
         self.assertGreater(d["max_absolute_raw_rho_delta"], 0)
 
+    def test_native_d12_crosscheck_and_legacy_report(self):
+        old = summarize(report())
+        self.assertFalse(old["native_d12_crosschecked"])
+        risk = old["observations"][0]["d12_risk"]
+        line = "Canonical music d12 risk phase=seed index=0 available=1 " + " ".join(
+            f"{k}={v}" for k,v in risk.items())
+        new = report() + "\n" + line
+        self.assertTrue(summarize(new)["native_d12_crosschecked"])
+        with self.assertRaises(ValueError):
+            summarize(new.replace("strict_vetoes=1", "strict_vetoes=2"))
+        with self.assertRaises(ValueError):
+            summarize(new.replace("available=1 measured=1", "available=0 measured=1"))
+        with self.assertRaises(ValueError):
+            summarize(new + "\n" + line)
+
+    def test_unavailable_native_d12_uses_nan_not_zero(self):
+        line = ("Canonical music d12 risk phase=seed index=0 available=0 measured=0 "
+                "protected_count=0 strict_vetoes=0 zero_margin_excess=0 maximum_margin_ratio=nan "
+                "weighted_square=nan max_absolute_raw_rho_delta=nan")
+        value = report(shadow=False) + "\n" + line
+        self.assertTrue(summarize(value)["native_d12_crosschecked"])
+        with self.assertRaises(ValueError):
+            summarize(value.replace("weighted_square=nan", "weighted_square=0"))
+
     def test_reject_inconsistent_logs(self):
         for changed in (
             report().replace("excess=0.055", "excess=0.255"),

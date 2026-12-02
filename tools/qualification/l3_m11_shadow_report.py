@@ -127,6 +127,24 @@ def summarize_components(rows):
                 d12_risk=summarize_d12_risk(checked, vetoes))
 
 
+
+def reconcile_d12_risk(row, expected):
+    if flag(row, "available") != (expected is not None):
+        raise ValueError("native D12 availability contradicts protection rows")
+    counts = ("measured", "protected_count", "strict_vetoes", "zero_margin_excess")
+    metrics = ("maximum_margin_ratio", "weighted_square", "max_absolute_raw_rho_delta")
+    for k in counts:
+        if int(row[k]) != (expected[k] if expected else 0):
+            raise ValueError("native D12 count mismatch: " + k)
+    for k in metrics:
+        value = optional_number(row, k)
+        if expected is None:
+            if value is not None:
+                raise ValueError("unavailable D12 contains fabricated pressure")
+        elif value is None or not same(value, expected[k]):
+            raise ValueError("native D12 pressure mismatch: " + k)
+
+
 def summarize(report, requested=None):
     records = entries(report, "protection shadow")
     if not records:
@@ -134,6 +152,9 @@ def summarize(report, requested=None):
     observations = unique(entries(report, "observation"), key)
     headers = unique(records, key)
     stereo = unique(entries(report, "stereo safety"), key)
+    native_d12 = unique(entries(report, "d12 risk"), key)
+    if native_d12 and set(native_d12) != set(headers):
+        raise ValueError("incomplete native D12 risk ledger")
     if set(headers) != set(observations) or set(stereo) != set(observations):
         raise ValueError("incomplete protection or independent stereo ledger")
     by_key, costs, broadband, cutoff = {}, {}, {}, {}
@@ -177,6 +198,8 @@ def summarize(report, requested=None):
         if not out["available"]:
             if int(row["rows"]) or k in by_key or k in costs:
                 raise ValueError("unavailable shadow contains fabricated evidence")
+            if native_d12:
+                reconcile_d12_risk(native_d12[k], None)
             result.append(out)
             continue
         verified = summarize_components(by_key.get(k, []))
@@ -194,8 +217,10 @@ def summarize(report, requested=None):
             if not same(finite(cr, "max_ratio"), verified["max_ratio"][d]) or not same(
                     finite(cr, "weighted_square"), verified["weighted_square"][d]):
                 raise ValueError("shadow domain cost mismatch")
+        if native_d12:
+            reconcile_d12_risk(native_d12[k], verified["d12_risk"])
         out.update(verified)
         out["counterfactual_eligible"] = {p: hard and v for p, v in verified["passes"].items()}
         out["counterfactual_eligible"]["exploratory_envelope"] = hard
         result.append(out)
-    return dict(schema="rgsml.m11-shadow/1", authorizes_product_apply=False, observations=result)
+    return dict(schema="rgsml.m11-shadow/1", authorizes_product_apply=False, native_d12_crosschecked=bool(native_d12), observations=result)

@@ -1,5 +1,6 @@
 #pragma once
 #include "internal/l3_canonical_qt_diagnostic.hpp"
+#include "internal/l3_canonical_d12_risk.hpp"
 #include <QDebug>
 #include <limits>
 
@@ -48,6 +49,12 @@ inline void protection_shadow(const char* phase,std::size_t index,const AttemptO
             qInfo("Canonical music protection cost phase=%s index=%zu domain=%zu max_ratio=%.17g weighted_square=%.17g",
                 phase,index,d,shadow->max_ratio[d],shadow->weighted_square[d]);
     }
+    const auto risk=shadow?measured_d12_risk(*shadow):std::optional<D12Risk>{};
+    qInfo("Canonical music d12 risk phase=%s index=%zu available=%d measured=%zu protected_count=%zu strict_vetoes=%zu zero_margin_excess=%zu maximum_margin_ratio=%.17g weighted_square=%.17g max_absolute_raw_rho_delta=%.17g",
+        phase,index,risk?1:0,risk?risk->measured:0U,risk?risk->protected_count:0U,
+        risk?risk->strict_vetoes:0U,risk?risk->zero_margin_excess:0U,
+        risk?risk->maximum_margin_ratio:nan,risk?risk->weighted_square:nan,
+        risk?risk->max_absolute_raw_rho_delta:nan);
     const auto& raw=a.stereo_raw;
     qInfo("Canonical music stereo safety phase=%s index=%zu required=%d available=%d reason=%d cutoff=%d",
         phase,index,a.stereo_required?1:0,raw?1:0,
