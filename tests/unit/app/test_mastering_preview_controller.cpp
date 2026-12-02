@@ -170,6 +170,13 @@ void MasteringPreviewControllerTest::testManualActivityCapturesOnlyActiveCurrent
     QVERIFY(published&&published!=first&&published->linked_activity_sidecar());
     QVERIFY(published->linked_activity_sidecar()->capture->dynamic_history(deId).empty());
     QVERIFY(!published->linked_activity_sidecar()->capture->transient_history(tsId).empty());
+    QVERIFY(!controller.published_preview_is_exact_owner(first));
+    QVERIFY(controller.published_preview_is_exact_owner(published));
+    // Holding the older PCM is legal, but its captured history must not be
+    // relabelled, rewritten or exposed as the new accepted owner's activity.
+    QVERIFY(!evidence.capture->dynamic_history(deId).empty());
+    QVERIFY(!evidence.capture->transient_history(tsId).empty());
+    QVERIFY(evidence.capture!=published->linked_activity_sidecar()->capture);
 
     // Mixed replay: active manual Transient Shaper plus an independently
     // owned Dynamic EQ, with the original manual Dynamic EQ bypassed.
