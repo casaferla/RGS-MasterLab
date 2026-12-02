@@ -51,6 +51,14 @@ class ProfileTests(unittest.TestCase):
             self.assertEqual(value[key], "false")
         self.assertEqual(outputs("quality")["canonical_parallel"], "false")
 
+    def test_endpoints_is_explicit_and_never_implicitly_runs_parity(self):
+        result = outputs(resolve("push", head_message="milestone [music=canonical-endpoints]"))
+        self.assertEqual(result, outputs(resolve("workflow_dispatch", "canonical-endpoints")))
+        self.assertEqual(result["canonical_endpoints"], "true")
+        self.assertTrue(all(v == "false" for k, v in result.items()
+                            if k not in ("profile", "canonical_endpoints")))
+        self.assertEqual(outputs("quality")["canonical_endpoints"], "false")
+
     def test_product_parity_is_focused(self):
         value = outputs(resolve("push", head_message="focused [music=canonical-product-parity]"))
         self.assertEqual(value, outputs(resolve("workflow_dispatch", "canonical-product-parity")))
