@@ -6,7 +6,7 @@ from unittest.mock import patch
 from pathlib import Path
 import wave
 import zipfile
-from l3_public_music_corpus import RATE, SECONDS, wav_excerpt, zip_wav, extract_metrics, PAIRS, attest_outcome, run_cases, attest_configuration, fixed_support_evidence, verify_original, digest, idir_execution_evidence
+from l3_public_music_corpus import RATE, SECONDS, wav_excerpt, zip_wav, extract_metrics, PAIRS, attest_outcome, run_cases, attest_configuration, fixed_support_evidence, verify_original, digest, idir_execution_evidence, common_excerpt_frames, MIN_REFERENCE_GRADE_SECONDS
 
 
 CONFIG = ("Canonical music configuration global=1 tonal=1 dynamics=1 stereo=1 loudness=1 ceiling_db_tp=0\n"
@@ -76,6 +76,30 @@ class CorpusTests(unittest.TestCase):
     def test_excerpt_duration_allows_reference_grade_lra(self):
         # A duration budget is necessary, not sufficient, for D02.
         self.assertGreaterEqual(SECONDS, 120)
+
+    def test_common_duration_is_bounded_and_never_extends_source(self):
+        self.assertEqual(common_excerpt_frames(RATE * 90, RATE * 110), RATE * 90)
+        self.assertEqual(common_excerpt_frames(RATE * 150, RATE * 130), RATE * SECONDS)
+        self.assertEqual(common_excerpt_frames(RATE * 60, RATE * 70), RATE * MIN_REFERENCE_GRADE_SECONDS)
+        with self.assertRaisesRegex(ValueError, "insufficient common source duration"):
+            common_excerpt_frames(RATE * 59, RATE * 100)
+
+    def test_explicit_pcm_excerpt_preserves_exact_frame_count(self):
+        buf = io.BytesIO()
+        frame = b"\x01\x00\x02\x00"
+        with wave.open(buf, "wb") as w:
+            w.setparams((2, 2, RATE, 0, "NONE", "not compressed"))
+            w.writeframes(frame * 12)
+        buf.seek(0)
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "short.wav"
+            wav_excerpt(buf, path, offset=2, frames=7)
+            with wave.open(str(path), "rb") as w:
+                self.assertEqual(w.getnframes(), 7)
+                self.assertEqual(w.readframes(7), frame * 7)
+            buf.seek(0)
+            with self.assertRaises(ValueError):
+                wav_excerpt(buf, path, offset=2, frames=11)
 
     def test_exact_pcm_excerpt(self):
         buf = io.BytesIO()
