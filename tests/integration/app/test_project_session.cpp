@@ -273,6 +273,8 @@ struct Session final {
                   std::move(uuidFactory))
     {
         project.set_reference_region_view_model(&referenceRegion);
+        if(nativeManualEditors)
+            adapterModel->bindLinkedEditorActivity(&selector,&transport);
         selector.set_source_loop_provider([this] {
             return region.loop_enabled()?region.region():std::nullopt;
         });
