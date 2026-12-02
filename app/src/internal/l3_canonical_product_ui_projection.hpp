@@ -22,6 +22,9 @@ namespace rgsml::app::l3_automatch::canonical {
         .arg(static_cast<double>(diagnostic.originals_ms)/1000.0,0,'f',1)
         .arg(static_cast<double>(diagnostic.fixed_ms)/1000.0,0,'f',1)
         .arg(static_cast<double>(diagnostic.search_ms)/1000.0,0,'f',1);
+    text+=QStringLiteral("\nOriginal PREPARED/REFERENCE analysis: %1; overlap %2 ms")
+        .arg(diagnostic.original_pair_dedicated?QStringLiteral("companion used"):QStringLiteral("serial"))
+        .arg(static_cast<double>(diagnostic.original_pair_overlap_us)/1000.0,0,'f',1);
     if(!diagnostic.search)return text;
     const auto& run=diagnostic.search->experiment;
     std::size_t measured=0U,admissible=0U,seedCount=0U,complementCount=0U,repairCount=0U,tonalGainCount=0U,refinementCount=0U;
