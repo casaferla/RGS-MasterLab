@@ -304,6 +304,59 @@ def idir_execution_evidence(report):
                 stop=int(summaries[0]["stop"]) if summaries else None)
 
 
+def idir_context_evidence(report):
+    """Attest the starting active DSPs and eligibility, not hypothetical coupling."""
+    import math
+    def rows(marker):
+        return [dict(re.findall(r"([a-zA-Z0-9_]+)=([^\s]+)", line.split(marker, 1)[1]))
+                for line in report.splitlines() if marker in line]
+
+    starts = rows("Canonical music IDIR start ")
+    eligibility = rows("Canonical music IDIR eligibility ")
+    trials = rows("Canonical music IDIR trial ")
+    if not starts:
+        if eligibility or trials:
+            raise ValueError("IDIR evidence has no measured starting graph")
+        return None
+    if len(starts) != 1 or len(eligibility) > 1:
+        raise ValueError("ambiguous IDIR context")
+    start = starts[0]
+    sha = start["sha256"]
+    role = start["role"]
+    winners = [r for r in rows("Canonical music winner graph ") if r.get("role") == role]
+    if (role not in ("seed", "complement", "repair", "tonal_gain")
+            or not re.fullmatch(r"[a-fA-F0-9]{64}", sha)
+            or len(winners) != 1 or winners[0]["sha256"] != sha):
+        raise ValueError("IDIR start identity differs from measured winner")
+    active = int(start["active_mask"])
+    gain = float(start["input_gain_db"])
+    if not 0 <= active < 64 or not math.isfinite(gain):
+        raise ValueError("invalid ordinary six-slot IDIR context")
+    graphs = rows("Canonical music IDIR graph ")
+    if (len(graphs) != len(trials)
+            or [int(r["index"]) for r in graphs] != list(range(len(trials)))
+            or graphs and graphs[0]["center"] != sha
+            or any(not re.fullmatch(r"[a-fA-F0-9]{64}", r[k])
+                   for r in graphs for k in ("center", "trial"))):
+        raise ValueError("IDIR trial graph identity evidence does not reconcile")
+    out = dict(start_role=role, start_sha256=sha, active_mask=active,
+               input_gain_active=bool(active & 1), input_gain_stored_db=gain,
+               other_active_slots=[i for i in range(1, 6) if active & (1 << i)],
+               eligible_mask=None, coupled_proposed=None, coupled_dispatched=None)
+    if eligibility:
+        e = eligibility[0]
+        mask, proposed, dispatched = (int(e[k]) for k in ("slot_mask", "coupled_proposed", "coupled_dispatched"))
+        joint = sum(r["gain_coupled"] == "1" for r in trials)
+        if (not 0 < mask < 64 or mask & ~active or not 0 <= dispatched <= proposed
+                or proposed and not mask & 1 or joint > 4 * dispatched
+                or any(not 0 <= int(r["slot"]) < 6 or not mask & (1 << int(r["slot"])) for r in trials)):
+            raise ValueError("IDIR eligibility contradicts active graph or actual trials")
+        out.update(eligible_mask=mask, coupled_proposed=proposed, coupled_dispatched=dispatched)
+    elif trials:
+        raise ValueError("missing IDIR trial eligibility")
+    return out
+
+
 def attest_outcome(report):
     """Distinguish a valid negative result from an incomplete diagnostic.
     The public corpus never authorizes Apply or a release quality claim.
@@ -427,6 +480,7 @@ def run_cases(exe, corpus, reports, sources, acquisition_errors=None, decoder=No
             config = attest_configuration(report)
             outcome = attest_outcome(report)
             record["idir"] = idir_execution_evidence(report)
+            record["idir_context"] = idir_context_evidence(report)
             if not 0 <= outcome.get("total_attempts", 0) <= config["total_cap"]:
                 raise ValueError("native search exceeded declared corpus cap")
             record.update(harness_pass=True, verified_configuration=config, **outcome)
