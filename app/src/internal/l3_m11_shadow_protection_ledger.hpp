@@ -37,7 +37,7 @@ struct ProtectionShadow final {
         if(row.binding_index>=m07_frozen::kBindings.size()||(previous&&key<=*previous)||
            !std::isfinite(row.support)||row.support<=0.0||row.support>1.0||
            !std::isfinite(row.mass)||row.mass<=0.0||
-           !std::isfinite(row.scale)||row.scale<=0.0||row.selector.empty())return {};
+           !std::isfinite(row.scale)||row.scale<=0.0)return {};
         previous=key;
         const auto& binding=m07_frozen::kBindings[row.binding_index];
         const auto domain=static_cast<std::size_t>(binding.domain);
