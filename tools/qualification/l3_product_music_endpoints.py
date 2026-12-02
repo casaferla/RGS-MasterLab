@@ -11,6 +11,7 @@ from pathlib import Path
 import re
 import subprocess
 import time
+import wave
 
 from l3_public_music_corpus import ENDPOINT_PAIRS, RATE, digest, pair_pcm_evidence
 
@@ -59,7 +60,9 @@ def parse_actual(report):
 def run_cases(exe, corpus, reports, manifest, selected):
     if manifest.get("schema") != "rgsml.public-corpus/1" or not manifest.get("diagnostic_only"):
         raise ValueError("expected existing diagnostic corpus manifest")
-    if manifest.get("commit") != os.environ.get("GITHUB_SHA") or manifest.get("executable_sha256") != digest(exe):
+    if (re.fullmatch(r"[a-f0-9]{40}", manifest.get("commit") or "") is None
+            or manifest.get("commit") != os.environ.get("GITHUB_SHA")
+            or manifest.get("executable_sha256") != digest(exe)):
         raise ValueError("actual Product and diagnostic build provenance differs")
     if not selected or len(set(selected)) != len(selected):
         raise ValueError("select explicit unique directional cases")
@@ -68,6 +71,8 @@ def run_cases(exe, corpus, reports, manifest, selected):
         raise ValueError("unknown directional case")
     reports.mkdir(parents=True, exist_ok=True)
     by_case = {c["id"]: c for c in manifest["cases"]}
+    if len(by_case) != len(manifest["cases"]):
+        raise ValueError("ambiguous diagnostic pair evidence")
     result = dict(schema="rgsml.actual-product-endpoints/1", commit=manifest["commit"],
                   executable_sha256=manifest["executable_sha256"], formal_qualification=False, cases=[])
     for case in selected:
@@ -98,7 +103,7 @@ def run_cases(exe, corpus, reports, manifest, selected):
                 raise ValueError("actual Product harness failed")
             record["report_sha256"] = digest(log)
             record.update(parse_actual(log.read_text(encoding="utf-8", errors="replace")), harness_pass=True)
-        except (OSError, EOFError, ValueError, KeyError, subprocess.TimeoutExpired) as error:
+        except (OSError, EOFError, wave.Error, ValueError, KeyError, subprocess.TimeoutExpired) as error:
             record.update(harness_pass=False, outcome="actual_harness_failed", error=str(error))
         record["elapsed_seconds"] = round(time.monotonic() - started, 3)
         (reports / "actual-endpoints.json").write_text(json.dumps(result, indent=2, allow_nan=False) + "\n", encoding="utf-8")
