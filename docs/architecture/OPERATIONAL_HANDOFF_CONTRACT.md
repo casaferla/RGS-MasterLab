@@ -1,5 +1,9 @@
 # RGS MasterLab — OPERATING CONTRACT & HANDOFF BOOTSTRAP
 
+## 2026-12-02 — PO reiterates continuous operational overlap (Chat 116)
+While an active operational turn is available, never stop at a CI status-only answer: while focused CI runs, continue authorized coherent work on the no-CI writer; when the prior run is terminal and a coherent candidate is ready, promote it once by expected-SHA fast-forward. Red means diagnose and correct on writer, not idle or waive gates. Aim for approximately 40 commits; avoid artificial waiting or padding, and document coherent recovery exceptions. Preserve single-writer, immutable focused SHA, no force push, no FQ/main merge without PO. This instruction does not authorize parallel writers, overlapping promotions or pretend background work between turns.
+
+
 ## 2026-11-02 — DIRECT 14-BINARY SOURCE FILES NOW SUPERSEDE THE PENDING SOURCE ZIP IMPORT
 All fourteen authenticated original Q0 FIRs are normal Git-tracked `resources/fir/RGSMSR1_*.bin` dependencies on no-CI staging, with exact frozen SHA-256 checks; CMake and the exporter stage them alongside the two already frozen Playback kernels under ONE installed `resources/fir` root. This replaces the earlier proposal to put the historical 11.45-MB candidate ZIP in the public repository. The historical archive is preserved in RGS ContentBox as immutable provenance, not part of the release installation. PO permission to distribute all 16 still does NOT authorize Q1–Q6 DEVICE qualification, physical acceptance, cold Windows FQ launch, main merge or M18. This staging change awaits new Focused dual-OS CI before PO may dispatch FQ.
 
