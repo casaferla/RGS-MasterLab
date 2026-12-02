@@ -40,6 +40,7 @@ private slots:
     void testDynamicActivityProjectionPreservesBandOrder();
     void testActivityProjectionPreservesNativeGainValues();
     void testManualActivityDestroyedPreviewRetiresBinding();
+    void testDynamicActivityCaptureRejectsInvalidObservation();
     void testManualActivityRebindRetiresOldSignals();
     void testOptInStereoMsModuleSelection();
     void testStableInstanceIds();
@@ -260,6 +261,26 @@ void DspModuleAdapterTest::testManualActivityDestroyedPreviewRetiresBinding()
     adapter.bind_manual_activity(nullptr,&replacement,nullptr,nullptr);
     emit replacement.changed();
     QCOMPARE(changes.count(),2);
+}
+
+void DspModuleAdapterTest::testDynamicActivityCaptureRejectsInvalidObservation()
+{
+    namespace activity=render::linked_activity;
+    activity::C01FrameActivitySample frame;
+    frame.band_count=1U;
+    frame.bands[0].band_id=*core::Uuid::parse("ae000000-0000-4000-8000-000000000014").value();
+    const auto accepts=[](const auto& value){
+        activity::C01ActivityHistoryCollector collector(48000U,0U,1U);
+        collector.on_successful_block(0U,std::span<const activity::C01FrameActivitySample>{&value,1U});
+        return collector.finish()&&!collector.visible_window(1U,1U).empty();
+    };
+    QVERIFY(accepts(frame));
+    auto row=frame;row.band_count=2U;row.bands[1]=row.bands[0];
+    QVERIFY(!accepts(row));
+    row=frame;row.bands[0].routing=static_cast<dsp::EqRouting>(255);
+    QVERIFY(!accepts(row));
+    row=frame;row.bands[0].signed_target_dynamic_gain_db=-18.01;
+    QVERIFY(!accepts(row));
 }
 
 void DspModuleAdapterTest::testManualActivityRebindRetiresOldSignals()
