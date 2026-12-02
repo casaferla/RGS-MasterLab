@@ -416,6 +416,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'MEASURED_CANDIDATE_POOL_TEST_FAILED' }
           python ./tools/qualification/test_l3_adaptive_dynamics.py
           if ($LASTEXITCODE -ne 0) { throw 'ADAPTIVE_DYNAMICS_COMPARATOR_TEST_FAILED' }
+          python ./tools/qualification/test_l3_m11_shadow_report.py
+          if ($LASTEXITCODE -ne 0) { throw 'M11_SHADOW_REPORT_TEST_FAILED' }
           python ./tools/qualification/test_l3_same_pool_policy.py
           if ($LASTEXITCODE -ne 0) { throw 'SAME_POOL_POLICY_TEST_FAILED' }
           python ./tools/qualification/test_l3_canonical_quality_history.py
