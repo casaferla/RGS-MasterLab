@@ -396,7 +396,7 @@ QString AutoMatchViewModel::failure_diagnostics_text()const {
     return text;
 }
 bool AutoMatchViewModel::copyFailureDiagnostics()const {
-    if(!owner()||retirePreviousProject_)return false;
+    if(!owner()||retirePreviousProject_||!qobject_cast<QGuiApplication*>(QCoreApplication::instance()))return false;
     if(canonical_selected()){
         const auto report=failure_diagnostics_text();
         auto* clipboard=QGuiApplication::clipboard();
