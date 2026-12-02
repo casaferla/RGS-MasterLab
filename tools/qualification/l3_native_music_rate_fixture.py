@@ -142,6 +142,8 @@ def prepare(prepared, reference, output, rate, ffmpeg):
                                      "original_geometry": geometry[role],
                                      "derived_sha256": sha256_file(dest),
                                      "derived_geometry": actual}
+        if result["roles"]["prepared"]["derived_sha256"] == result["roles"]["reference"]["derived_sha256"]:
+            raise ValueError("derived Prepared and Reference are identical")
         if ({role: sha256_file(path) for role, path in originals.items()} != identities
                 or sha256_file(ffmpeg) != converter_hash):
             raise ValueError("original input or converter changed during fixture generation")
@@ -155,8 +157,13 @@ def main():
         parser.add_argument("--" + key, required=True)
     parser.add_argument("--rate", type=int, choices=RATES, required=True)
     args = parser.parse_args()
+    manifest = Path(args.manifest)
+    audio_root = Path(args.output_dir).resolve()
+    if (manifest.exists() or manifest.resolve() in (Path(args.prepared).resolve(), Path(args.reference).resolve(), audio_root)
+            or audio_root in manifest.resolve().parents):
+        raise ValueError("manifest must be new and outside audio fixture directory")
     data = prepare(args.prepared, args.reference, args.output_dir, args.rate, args.ffmpeg)
-    Path(args.manifest).write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    manifest.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":
