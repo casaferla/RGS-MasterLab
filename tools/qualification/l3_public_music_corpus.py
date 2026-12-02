@@ -520,6 +520,7 @@ def run_cases(exe, corpus, reports, sources, acquisition_errors=None, decoder=No
             record["exit_code"] = run.returncode
             record["fixed_support"] = fixed_support_evidence(report)
             if run.returncode != 0:
+                record["outcome"] = classify_native_failure(report, record["fixed_support"])
                 raise ValueError("native harness exit " + str(run.returncode))
             config = attest_configuration(report, idir_mode)
             outcome = attest_outcome(report)
