@@ -1,6 +1,7 @@
 #pragma once
 #include "internal/l3_canonical_qt_diagnostic.hpp"
 #include "internal/l3_canonical_d12_risk.hpp"
+#include "internal/l3_canonical_endpoint_observations.hpp"
 #include <QDebug>
 #include <limits>
 
@@ -267,6 +268,19 @@ inline void scheduled(const NativeScheduledSearch& result) {
             gate.same_context?1:0,gate.independent_ticket?1:0,gate.safety_pass?1:0,
             gate.bindings.complete_passing_evidence()?1:0,gate.proximity.all_required_pass()?1:0);
     }
+    const auto endpoint=observed_endpoint(run.search);
+    qInfo("Canonical music observed endpoint admissible=%zu complete=%zu simultaneous_min_pct=%.17g",
+        endpoint.admissible_observations,endpoint.complete_observations,
+        100.0*endpoint.simultaneous_min.value_or(std::numeric_limits<double>::quiet_NaN()));
+    for(std::size_t d=0;d<4U;++d)
+        qInfo("Canonical music observed endpoint domain=%zu independent_max_pct=%.17g simultaneous_pct=%.17g",d,
+            100.0*endpoint.independent_max[d].value_or(std::numeric_limits<double>::quiet_NaN()),
+            100.0*endpoint.simultaneous_scores[d].value_or(std::numeric_limits<double>::quiet_NaN()));
+    std::int64_t lane_work=0;
+    for(const auto& trial:run.search.screen.trials)lane_work+=trial.elapsed_us;
+    qInfo("Canonical music phase timing seed_wall_us=%lld seed_lane_work_us=%lld idir_wall_us=%lld",
+        static_cast<long long>(run.search.screen.wall_elapsed_us.value_or(-1)),
+        static_cast<long long>(lane_work),static_cast<long long>(run.search.idir_wall_us.value_or(-1)));
     qInfo("Canonical music performance first_seed_admissible_us=%lld fresh_us=%lld",
         static_cast<long long>(run.search.screen.first_admissible_us.value_or(-1)),
         static_cast<long long>(run.fresh_elapsed_us));
