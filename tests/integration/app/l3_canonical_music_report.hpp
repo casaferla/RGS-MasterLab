@@ -29,19 +29,20 @@ inline void target(const char* role,const m10_frozen::TargetCost& value) {
 inline void protection_shadow(const char* phase,std::size_t index,const AttemptObservation& a) {
     constexpr auto nan=std::numeric_limits<double>::quiet_NaN();
     const auto& shadow=a.protection_shadow;
-    qInfo("Canonical music protection shadow phase=%s index=%zu available=%d rows=%zu strict=%d moderate=%d flexible=%d d12_only_3x=%d strict_reason=%d",
+    qInfo("Canonical music protection shadow phase=%s index=%zu available=%d rows=%zu strict=%d moderate=%d flexible=%d d12_only_3x=%d strict_reason=%d first_bad=%lld",
         phase,index,shadow?1:0,shadow?shadow->rows.size():0U,
         shadow&&shadow->strict?1:0,shadow&&shadow->moderate?1:0,
         shadow&&shadow->flexible?1:0,shadow&&shadow->d12_only_3x?1:0,
-        static_cast<int>(a.protected_reason.reason));
+        static_cast<int>(a.protected_reason.reason),
+        a.protected_reason.first_bad_canonical_index?static_cast<long long>(*a.protected_reason.first_bad_canonical_index):-1LL);
     if(shadow) {
         for(const auto& row:shadow->rows) {
             const auto& g=row.guard;
-            qInfo("Canonical music protection row phase=%s index=%zu binding=%zu component=%zu protected=%d p=%.17g g=%.17g f=%.17g c=%.17g deadband=%.17g slack=%.17g margin=%.17g support=%.17g mass=%.17g scale=%.17g excess=%.17g delta_rho_gold=%.17g selector=%s",
+            qInfo("Canonical music protection row phase=%s index=%zu binding=%zu component=%zu protected=%d p=%.17g g=%.17g f=%.17g c=%.17g deadband=%.17g slack=%.17g margin=%.17g support=%.17g mass=%.17g scale=%.17g excess=%.17g delta_rho_gold=%.17g selector_available=%d selector=%s",
                 phase,index,row.binding_index,row.component_index,g.protected_by_m11_mask?1:0,
                 g.prepared_z,g.gold_z,g.fixed_z,g.candidate_z,g.frozen_deadband,g.extra_perceptual_slack,g.artistic_soft_margin,
                 row.support,row.mass,row.scale,row.v1_excess.value_or(nan),row.delta_rho_gold.value_or(nan),
-                row.selector.c_str());
+                row.selector.empty()?0:1,row.selector.c_str());
         }
         for(std::size_t d=0;d<4U;++d)
             qInfo("Canonical music protection cost phase=%s index=%zu domain=%zu max_ratio=%.17g weighted_square=%.17g",
@@ -54,8 +55,10 @@ inline void protection_shadow(const char* phase,std::size_t index,const AttemptO
         a.stereo_reason&&a.stereo_reason->low_end_cutoff_ordinal?
             static_cast<int>(*a.stereo_reason->low_end_cutoff_ordinal):-1);
     if(raw) {
-        qInfo("Canonical music stereo broadband phase=%s index=%zu prepared_p10=%.17g candidate_p10=%.17g prepared_negative=%.17g candidate_negative=%.17g",
-            phase,index,raw->prepared_correlation_p10_raw.value_or(nan),raw->candidate_correlation_p10_raw.value_or(nan),
+        qInfo("Canonical music stereo broadband phase=%s index=%zu current=%d stereo=%d no_haas=%d prepared_p10=%.17g candidate_p10=%.17g prepared_negative=%.17g candidate_negative=%.17g",
+            phase,index,raw->exact_current_source_candidate_and_canonical_safety_revision?1:0,
+            raw->source_and_candidate_stereo?1:0,raw->no_forbidden_decorrelation_or_haas?1:0,
+            raw->prepared_correlation_p10_raw.value_or(nan),raw->candidate_correlation_p10_raw.value_or(nan),
             raw->prepared_negative_correlation_occupancy.value_or(nan),raw->candidate_negative_correlation_occupancy.value_or(nan));
         for(std::size_t cutoff=0;cutoff<3U;++cutoff)
             qInfo("Canonical music stereo cutoff phase=%s index=%zu ordinal=%zu prepared_width=%.17g candidate_width=%.17g prepared_rho=%.17g candidate_rho=%.17g zero_side=%d",
