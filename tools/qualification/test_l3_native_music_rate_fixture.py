@@ -58,6 +58,25 @@ class NativeRateFixtureTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 fixture.wav_geometry(self.source)
 
+    def test_extensible_pcm_geometry_and_channel_mask(self):
+        def extensible(mask, valid_bits, subtype=1):
+            fmt = struct.pack("<HHIIHHHHI", 0xFFFE, 2, 44100, 44100 * 6,
+                              6, 24, 22, valid_bits, mask)
+            fmt += struct.pack("<I", subtype) + bytes.fromhex("00001000800000aa00389b71")
+            data = bytes(441 * 6)
+            chunks = b"fmt " + struct.pack("<I", len(fmt)) + fmt
+            chunks += b"data" + struct.pack("<I", len(data)) + data
+            return b"RIFF" + struct.pack("<I", len(chunks) + 4) + b"WAVE" + chunks
+
+        self.source.write_bytes(extensible(3, 24))
+        self.assertEqual(fixture.wav_geometry(self.source)["frames"], 441)
+        self.source.write_bytes(extensible(0, 20))
+        self.assertEqual(fixture.wav_geometry(self.source)["format"], "pcm")
+        for mask, bits, subtype in ((4, 24, 1), (3, 0, 1), (3, 25, 1), (3, 24, 6)):
+            self.source.write_bytes(extensible(mask, bits, subtype))
+            with self.subTest(mask=mask, bits=bits, subtype=subtype), self.assertRaises(ValueError):
+                fixture.wav_geometry(self.source)
+
     def test_corrupt_alignment_rejected(self):
         data = bytearray(self.source.read_bytes())
         struct.pack_into("<H", data, 32, 4)
