@@ -73,6 +73,26 @@ def check_component(row):
                 margin=margin, excess=e, free=free, delta_rho_gold=rho)
 
 
+
+def summarize_d12_risk(checked, strict_vetoes):
+    """Match the native diagnostic; absence is not measured zero pressure."""
+    rows = [r for r in checked if r["binding"] == "D12"]
+    if not rows:
+        return None
+    protected = [r for r in rows if r["protected"]]
+    ratios = [(r, r["excess"]/r["margin"]) for r in protected if r["margin"] > 0]
+    risk = dict(measured=len(rows), protected_count=len(protected),
+                strict_vetoes=strict_vetoes.get("D12", 0),
+                zero_margin_excess=sum(r["margin"] == 0 and r["excess"] > 0 for r in protected),
+                maximum_margin_ratio=max((u for _, u in ratios), default=0.),
+                weighted_square=sum(r["mass"]*u*u for r, u in ratios),
+                max_absolute_raw_rho_delta=max(abs(r["delta_rho_gold"]) for r in rows))
+    if not all(math.isfinite(risk[k]) for k in ("maximum_margin_ratio", "weighted_square",
+                                                "max_absolute_raw_rho_delta")):
+        raise ValueError("nonfinite D12 pressure")
+    return risk
+
+
 def summarize_components(rows):
     checked = [check_component(r) for r in rows]
     ordered = [(r["binding_index"], r["component"]) for r in checked]
@@ -103,7 +123,8 @@ def summarize_components(rows):
     return dict(passes=passes, strict_vetoes=dict(vetoes), max_ratio=maxima,
                 weighted_square=cumulative, rows=len(checked), first_veto=first_veto,
                 protected_count=sum(r["protected"] for r in checked),
-                d12_coordinates=[r for r in checked if r["binding"] == "D12" and r["protected"]])
+                d12_coordinates=[r for r in checked if r["binding"] == "D12" and r["protected"]],
+                d12_risk=summarize_d12_risk(checked, vetoes))
 
 
 def summarize(report, requested=None):

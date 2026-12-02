@@ -76,6 +76,26 @@ class ShadowTests(unittest.TestCase):
         self.assertFalse(r["passes"]["d12_only_3x"])
         self.assertTrue(r["passes"]["flexible"])
 
+    def test_d12_risk_is_not_general_dynamics_cost(self):
+        r = summarize_components([component(6,c=.095), component()])
+        d = r["d12_risk"]
+        self.assertEqual((d["measured"], d["protected_count"], d["strict_vetoes"]), (1,1,1))
+        self.assertAlmostEqual(d["maximum_margin_ratio"], 2.75)
+        self.assertAlmostEqual(d["weighted_square"], .04*2.75**2)
+        self.assertAlmostEqual(d["max_absolute_raw_rho_delta"], math.tanh(.115))
+        self.assertIsNone(summarize_components([component(6)])["d12_risk"])
+
+    def test_d12_zero_margin_and_unprotected_are_distinct(self):
+        zero = summarize_components([component(margin=0)])["d12_risk"]
+        self.assertEqual(zero["zero_margin_excess"], 1)
+        self.assertEqual(zero["strict_vetoes"], 1)
+        self.assertEqual(zero["maximum_margin_ratio"], 0)
+        row = component()
+        row.update(protected="0", excess="nan")
+        d = summarize_components([row])["d12_risk"]
+        self.assertEqual((d["measured"], d["protected_count"], d["strict_vetoes"]), (1,0,0))
+        self.assertGreater(d["max_absolute_raw_rho_delta"], 0)
+
     def test_reject_inconsistent_logs(self):
         for changed in (
             report().replace("excess=0.055", "excess=0.255"),
