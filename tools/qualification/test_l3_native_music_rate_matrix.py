@@ -6,6 +6,7 @@ from pathlib import Path
 from l3_music_replay_provenance import EXPECTED, sha256_file
 from l3_native_music_rate_evidence import verify_report
 from l3_native_music_rate_matrix import ADDITIONAL_RATES, ARMS, reconcile
+from l3_native_music_rate_fixture import RATES
 from test_l3_native_music_rate_evidence import report
 
 COMMIT = "b" * 40
@@ -30,11 +31,13 @@ class MatrixTests(unittest.TestCase):
                            "converter_sha256": "c" * 64, "roles": {}}
                 for role, pin in EXPECTED.items():
                     fixture["roles"][role] = {
-                        "original_sha256": pin, "derived_sha256": "d" * 64,
+                        "original_sha256": pin, "derived_sha256": ("d" if role == "prepared" else "e") * 64,
                         "original_geometry": {"rate": 44100, "channels": 2, "frames": 44100},
                         "derived_geometry": {"rate": rate, "channels": 2, "frames": rate,
                                              "bits": 24, "format": "pcm"}}
                 write_json(directory / "fixture.json", fixture)
+                (directory / "converter-probe.txt").write_text("\n".join(
+                    f"NATIVE_SRC_PROBE_PASS Fs={r} channels=2 frames={r}" for r in RATES), encoding="utf-8")
                 text = report(rate, rate, arm == "protected-p2")
                 (directory / "replay.txt").write_text(text, encoding="utf-8")
                 record = verify_report(text, rate, rate, arm == "protected-p2")
@@ -79,6 +82,25 @@ class MatrixTests(unittest.TestCase):
         record["fixture_manifest_sha256"] = sha256_file(path)
         write_json(record_path, record)
         with self.assertRaisesRegex(ValueError, "different derived audio"):
+            reconcile(self.root, COMMIT, RUN, ATTEMPT)
+
+    def test_missing_converter_probe_rejected(self):
+        path = self.directory(48000, "ordinary") / "converter-probe.txt"
+        path.write_text("NATIVE_SRC_PROBE_PASS Fs=48000 channels=2 frames=48000", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "converter probe"):
+            reconcile(self.root, COMMIT, RUN, ATTEMPT)
+
+    def test_converter_identity_mismatch_rejected(self):
+        directory = self.directory(48000, "protected-p2")
+        path = directory / "fixture.json"
+        fixture = json.loads(path.read_text(encoding="utf-8"))
+        fixture["converter_sha256"] = "a" * 64
+        write_json(path, fixture)
+        record_path = directory / "qualification.json"
+        record = json.loads(record_path.read_text(encoding="utf-8"))
+        record["fixture_manifest_sha256"] = sha256_file(path)
+        write_json(record_path, record)
+        with self.assertRaisesRegex(ValueError, "converter binary changed"):
             reconcile(self.root, COMMIT, RUN, ATTEMPT)
 
     def test_forged_pcm_digest_rejected(self):
