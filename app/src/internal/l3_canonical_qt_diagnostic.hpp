@@ -31,6 +31,8 @@ struct QtDiagnosticResult final {
     // Opt-in owner-bridge evidence, still not an Apply receipt.
     std::shared_ptr<const m11_frozen::NativeFixedPopulation> apply_fixed;
     std::optional<ApplyPreview> apply_preview;
+    bool original_pair_dedicated{};
+    std::int64_t original_pair_overlap_us{};
     [[nodiscard]] constexpr bool authorizes_apply()const noexcept{return false;}
 };
 [[nodiscard]] inline QtDiagnosticResult run_qt_canonical_diagnostic(
@@ -54,10 +56,20 @@ struct QtDiagnosticResult final {
     if(!baseline)return out;
     canonical_owner_trace("worker original pair begin");
     const auto pair_start=std::chrono::steady_clock::now();
-    const auto pair=measure_product_qt_original_pair_native_worker(captured.current,
-        captured.common_spec.prepared,captured.common_spec.reference,captured.common_spec.common,
-        policy.definitions.exact_density_floor,policy.file_based_lra_policy_attested,
-        policy.file_based_lra_policy_attested,cancellation);
+    // Reuse the already implemented native PREPARED/REFERENCE pair worker.
+    // The launcher opts in; the worker independently checks RAM, commit,
+    // playback admission and cancellation before using its companion.
+    OriginalPairQualification original_pair{policy.qualify_independent_original_pair&&
+        policy.playback_admission&&policy.playback_admission->allows(),false,0,policy.playback_admission};
+    const auto pair=[&] {
+        const CandidateActivity::Scope global{policy.candidate_activity,candidate_requested_domains(policy.requested)};
+        return measure_product_qt_original_pair_native_worker(captured.current,
+            captured.common_spec.prepared,captured.common_spec.reference,captured.common_spec.common,
+            policy.definitions.exact_density_floor,policy.file_based_lra_policy_attested,
+            policy.file_based_lra_policy_attested,cancellation,&original_pair);
+    }();
+    out.original_pair_dedicated=original_pair.dedicated;
+    out.original_pair_overlap_us=original_pair.overlap_us;
     canonical_owner_trace("worker original pair returned");
     out.originals_ms=native_elapsed_ms(pair_start);
     if(cancelled()){out.phase=QtDiagnosticPhase::cancelled;return out;}
