@@ -961,6 +961,14 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             return result;
         };
         const auto initialIds=ids();
+        QVERIFY(session.stereoViewModel&&session.stereoViewModel->available());
+        const auto stereoInstance=session.masteringChainState->stereo_ms_instance_id();
+        QVERIFY(stereoInstance);
+        session.adapterModel->selectModuleByInstanceId(QString::fromStdString(stereoInstance->to_string()));
+        const auto* stereoAdapter=session.adapterModel->selected_module();
+        QVERIFY(stereoAdapter&&stereoAdapter->stereo_ms_view_model()==session.stereoViewModel.get());
+        QVERIFY(!stereoAdapter->linked_read_only()&&stereoAdapter->bypass_supported());
+        QCOMPARE(stereoAdapter->bypass(),session.stereoViewModel->bypass());
         // Direct observers may call refresh while handling changed(). The
         // nested call must not poll another worker or emit a second signal.
         const auto refreshWithReentry=[&](auto attempt){
