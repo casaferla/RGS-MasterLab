@@ -1458,10 +1458,10 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             qInfo("Canonical ViewModel export predecessor: native same-rate M17 bypass bridge bit-identical; no M16 or export receipt");
         }
         qInfo("Canonical ViewModel export predecessor: exact accepted PROCESSED and current chain captured; no export authority");
-        if(!protectedP2Owner){
-            // Exercise the real deferred M17 worker on one full music
-            // replay; the separate protected-P2 replay retains its existing
-            // boundary test and avoids a second costly full export.
+        {
+            // One real deferred M17 render per music replay: ordinary arm
+            // uses identity rate, protected P2 arm uses original Q0 SRC.
+            // Neither reruns the ordinary DSP chain.
             session.transport.set_pcm_prepare_handler([&session](audio::AudioBufferView view,
                     std::shared_ptr<const void> lease,std::optional<core::RealizationId> realizationId)->core::Status{
                 if(!lease)return core::Status::failure(core::Error{
@@ -1476,9 +1476,22 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             QVERIFY(session.selector.switch_to(app::AuditionTarget::PROCESSED));
             QVERIFY(terminal.value()->set_ceiling_db_tp(-1.0));
             QVERIFY(terminal.value()->set_user_bypass(false));
+            const auto originalRate=editedReopen->view().format().sample_rate();
+            if(protectedP2Owner){
+                renderer.set_original_q0_fir_root(std::filesystem::path{RGSML_M22_SOURCE_DIR}/"resources"/"fir");
+                QVERIFY2(renderer.full_original_q0_family_ready(),"Missing authenticated original Q0 FIR family");
+                rate.set_original_q0_family_ready(true);
+                const qint64 targetHz=originalRate.value()==44100?48000:44100;
+                QVERIFY(rate.m17_candidate_rate_admissible(targetHz));
+                QVERIFY(rate.choose_master_rate(targetHz));
+                QCOMPARE(rate.master_rate_hz(),targetHz);
+                QVERIFY(session.selector.processed_realization_snapshot()==editedReopen);
+                QVERIFY(protectedTerminalCurrent());
+            }
             QVERIFY(M18ProductCompleteBinding::reconcile_after_product_mutation(controllers,fanout));
             const auto masterRate=core::SampleRate::create(rate.master_rate_hz());
-            QVERIFY(masterRate&&*masterRate.value()==editedReopen->view().format().sample_rate());
+            QVERIFY(masterRate);
+            QCOMPARE(*masterRate.value()!=originalRate,protectedP2Owner);
             const auto invocationsBefore=renderer.render_invocation_count();
             const auto begin=m17.request_private(*masterRate.value(),true);
             QVERIFY2(begin,begin?"":begin.error()->message().c_str());
@@ -1491,7 +1504,9 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             QVERIFY(verified->prepared_owner==reopenedPrepared);
             QVERIFY(verified->original_manual_realization_id==*reopenedProcessedId);
             QCOMPARE(verified->accepted_ceiling_db_tp,-1.0);
-            QVERIFY(!verified->rendered.used_candidate_src);
+            QCOMPARE(verified->rendered.used_candidate_src,protectedP2Owner);
+            QCOMPARE(verified->rendered.src_kernel_sha256.empty(),!protectedP2Owner);
+            QVERIFY(protectedTerminalCurrent());
             QVERIFY(!verified->rendered.terminal.checked.terminal.bypassed);
             QVERIFY(verified->rendered.terminal.checked.final_check);
             QVERIFY(M18ProductCompleteBinding::can_offer_verified_master(controllers,fanout));
@@ -1502,7 +1517,8 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             using ExportPhase=app::internal::M18PrivateAsyncExportSession::Phase;
             auto exporter=std::make_unique<app::internal::M18PrivateProductExportAction>(controllers,fanout);
             const auto master=verified->rendered.terminal.checked.terminal.compensated_pcm.view();
-            QCOMPARE(master.frame_count(),editedReopen->view().frame_count());
+            QCOMPARE(master.format().sample_rate(),*masterRate.value());
+            if(!protectedP2Owner)QCOMPARE(master.frame_count(),editedReopen->view().frame_count());
             const auto path=dir.filePath(QStringLiteral("canonical-export-f32.wav"));
             const auto destination=platform::windows::WindowsResourceWriter::make_write_reference(
                 path.toUtf8().toStdString(),"canonical-export-f32.wav");
