@@ -1228,6 +1228,23 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                 QTRY_VERIFY_WITH_TIMEOUT(session.project.private_m12_audition_publication()==
                     app::ProjectSessionViewModel::M12AuditionPublication::ready,180000);
                 qInfo("Canonical editor smoke: Dynamic EQ typed parameter mutation");
+                const auto tsInstance=session.masteringChainState->transient_shaper_instance_id();
+                QVERIFY(tsInstance);
+                const auto tsIdText=QString::fromStdString(tsInstance->to_string());
+                session.adapterModel->selectModuleByInstanceId(tsIdText);
+                auto* auditTs=qobject_cast<app::ManualTransientShaperModuleAdapter*>(session.adapterModel->selected_module());
+                QVERIFY(auditTs&&auditTs->manual_editable());
+                const bool tsBypass=auditTs->bypass();
+                const double auditAttack=auditTs->attack_amount_db()==1.5?-1.5:1.5;
+                QVERIFY(auditTs->setAttackAmountDb(auditAttack));
+                session.adapterModel->selectModuleByInstanceId(tsIdText);
+                auditTs=qobject_cast<app::ManualTransientShaperModuleAdapter*>(session.adapterModel->selected_module());
+                QVERIFY(auditTs);
+                QCOMPARE(auditTs->attack_amount_db(),auditAttack);
+                QCOMPARE(auditTs->bypass(),tsBypass);
+                QTRY_VERIFY_WITH_TIMEOUT(session.project.private_m12_audition_publication()==
+                    app::ProjectSessionViewModel::M12AuditionPublication::ready,180000);
+                qInfo("Canonical editor smoke: Transient Shaper typed parameter mutation");
                 const auto bypassBindings=session.masteringChainState->execution_bindings();
                 const auto bypassPcm=session.selector.processed_realization_snapshot();
                 QVERIFY(bypassPcm&&bypassPcm->view().format().channel_count()==2U);
