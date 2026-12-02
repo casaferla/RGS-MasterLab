@@ -6,28 +6,34 @@ from compare_l3_canonical_music import DOMAIN_NAMES, entries, read_report
 from compare_l3_canonical_gain_recovery import serial_mode
 from compare_l3_canonical_seed_parity import digest, graph_rows, validate_graph_evidence
 from l3_canonical_quality_report import bind_provenance, count, flag, summary
+from l3_tonal_geometry_contract import peq_payloads, compare_geometry
 
 
 def compare(baseline, experiment, provenance):
-    if provenance.get("profile") != "canonical-tonal-refit":
+    profile = provenance.get("profile")
+    geometry = profile == "canonical-tonal-geometry"
+    if profile not in ("canonical-tonal-refit", "canonical-tonal-geometry"):
         raise ValueError("wrong tonal refit profile")
     a = bind_provenance(summary(baseline), provenance, "baseline")
     b = bind_provenance(summary(experiment), provenance, "experiment")
-    if a["robust_tonal_refit"] is not False or b["robust_tonal_refit"] is not True:
+    if a["robust_tonal_refit"] is not geometry or b["robust_tonal_refit"] is not True:
         raise ValueError("wrong tonal refit arms")
+    if geometry and (a["tonal_geometry"] is not False or b["tonal_geometry"] is not True or
+                     any(v != 1 for v in a["amounts"].values()) or a["p2"] != "absent"):
+        raise ValueError("wrong full Amount geometry arms")
     keys = ("sample_rate_hz", "slots", "p2", "amounts", "independent_ceiling_db_tp",
             "fixed_digest", "fixed_target", "fixed_proximity", "caps",
             "bounded_input_gain_hypotheses", "standalone_role_coverage",
             "finer_second_pass", "gain_coupled_second_pass", "refine_active_input_gain",
             "fixed_headroom_gain_hypotheses", "joint_headroom_gain_hypothesis",
-            "reserve_second_pass", "gain_context")
+            "reserve_second_pass", "adaptive_dynamics", "corrective_domains", "gain_context")
     differences = [k for k in keys if a.get(k) != b.get(k)]
     if differences:
         return dict(status="incomparable-fixed-or-budget", differences=differences,
                     authorizes_product_apply=False)
     if a["status"] == b["status"] == "fixed-already-satisfies":
         return dict(status="inconclusive-fixed-already-satisfies", authorizes_product_apply=False)
-    if a["caps"]["repair_cap"] or a["caps"]["complement_cap"]:
+    if any(a["caps"].get(k,0) for k in ("repair_cap", "complement_cap", "tonal_gain_cap")):
         raise ValueError("tonal isolation requires no repair or complement round")
     for report, value in ((baseline, a), (experiment, b)):
         serial_mode(report)
@@ -60,6 +66,15 @@ def compare(baseline, experiment, provenance):
     ga = dict(graph_rows(baseline, "seed graph", ("sha256",)))
     gb = dict(graph_rows(experiment, "seed graph", ("sha256",)))
     audit = {row["prefix"]: row for row in b["tonal_refit_audit"]}
+    if geometry:
+        old_audit = {row["prefix"]: row for row in a["tonal_refit_audit"]}
+        if set(old_audit) != set(audit) or any(
+                old_audit[i]["geometry_moves"] != 0 or
+                old_audit[i]["initial_proxy"] != audit[i]["initial_proxy"] or
+                old_audit[i]["moves"] != audit[i]["moves"] or
+                old_audit[i]["final_proxy"] != audit[i]["gain_only_proxy"] for i in audit):
+            raise ValueError("geometry arms do not share the exact gain-only proxy anchor")
+        pa, pb = peq_payloads(baseline), peq_payloads(experiment)
     paired, changed = [], 0
     for key in left.keys() & right.keys():
         x, y = left[key], right[key]
@@ -82,6 +97,14 @@ def compare(baseline, experiment, provenance):
                     u_slots[1][:2] != v_slots[1][:2] or u_slots[1][2] == v_slots[1][2]):
                 return dict(status="incomparable-physical-tonal-edit", authorizes_product_apply=False)
             changed += 1
+            geometry_edits = []
+            if geometry:
+                if not audit[x["family"]["tonal"]]["geometry_moves"]:
+                    raise ValueError("changed tonal graph without geometry movement")
+                u, v = pa[x["index"]], pb[y["index"]]
+                if u[0] != u_slots[1][2] or v[0] != v_slots[1][2]:
+                    raise ValueError("PEQ payload digest mismatch")
+                geometry_edits = compare_geometry(u[1], v[1], a["sample_rate_hz"])
             delta = {}
             for name in DOMAIN_NAMES:
                 u = x.get("domains", {}).get(name, {}).get("raw_pct")
@@ -89,7 +112,7 @@ def compare(baseline, experiment, provenance):
                 delta[name] = v-u if u is not None and v is not None else None
             paired.append(dict(family=x["family"], gain_fraction=x["gain_fraction"],
                                baseline_admitted=x["admissible"], experiment_admitted=y["admissible"],
-                               achieved_delta_pp=delta))
+                               achieved_delta_pp=delta, geometry_edits=geometry_edits))
     paired.sort(key=lambda row: (tuple(sorted(row["family"].items())), row["gain_fraction"]))
     result = dict(status="measured-comparison" if changed else "inconclusive-no-measured-refitted-seed",
                   authorizes_product_apply=False, paired_tonal_trials=paired,
@@ -124,7 +147,9 @@ def main():
     result = compare(read_report(args.baseline), read_report(args.experiment), provenance)
     Path(args.output).write_text(json.dumps(result, indent=2, allow_nan=False)+"\n", encoding="utf-8")
     print(json.dumps(result, indent=2, allow_nan=False))
-    if result["status"] != "measured-comparison":
+    if result["status"] != "measured-comparison" and not (
+            provenance["profile"] == "canonical-tonal-geometry" and
+            result["status"] == "inconclusive-no-measured-refitted-seed"):
         raise SystemExit(2)
 
 
