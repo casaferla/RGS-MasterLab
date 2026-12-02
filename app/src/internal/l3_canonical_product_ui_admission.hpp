@@ -2,8 +2,8 @@
 #include "l3_canonical_clean_product_action.hpp"
 
 namespace rgsml::app::l3_automatch::canonical {
-// Qualification-only admission. No silent fall back to REF_LINKED after
-// a rejected canonical request. Preserve historical projects and P2.
+// Canonical Product admission; an existing P2 remains a protected user
+// terminal, never a new candidate actuator. No silent REF_LINKED fallback.
 [[nodiscard]] inline bool clean_ui_admitted(const NativeQtProductSession& session) {
     if(session.expected.exact_existing_linked_snapshot||
        session.baseline.document().referenceMatch!=project::OpaqueJsonValue::empty_object()||
@@ -16,7 +16,7 @@ namespace rgsml::app::l3_automatch::canonical {
     const auto owners=capture_canonical_live_registry_scope(session.capture);
     if(!owners)return false;
     const auto baseline=capture(owners->frozen_registry,owners->frozen_manual,owners->frozen_manual_bindings);
-    return baseline&&baseline->inventory.usable()&&!baseline->inventory.has_p2();
+    return baseline&&baseline->inventory.usable();
 }
 [[nodiscard]] inline SeedPermissions clean_ui_permissions() {
     SeedPermissions permission;

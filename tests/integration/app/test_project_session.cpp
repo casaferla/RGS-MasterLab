@@ -1366,9 +1366,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         using Phase=can::CleanProductAction::Phase;
         const can::ProductUiProjection ui{action};
         if(qualifyOwner) {
-            // The test-only protected-terminal route must not be confused
-            // with authorization to enable P2-present Product UI.
-            QCOMPARE(can::clean_ui_admitted(*operation.value()),!protectedP2Owner);
+            QVERIFY(can::clean_ui_admitted(*operation.value())); // Existing P2 stays immutable.
             if(protectedP2Owner){
                 auto forbidden=permission;
                 forbidden.allow_payload_change[6]=true;

@@ -1963,7 +1963,9 @@ bool ProjectSessionViewModel::private_canonical_clean_route_available() const
         return false;
     const auto inventory=canonical::inspect(masteringChainState_->chain(),
         masteringChainState_->execution_bindings());
-    return inventory.usable()&&!inventory.has_p2();
+    // CI133 qualified the protected terminal on the actual owner, including
+    // Apply/M13/Undo/Redo/archive. Do not grant the solver P2 edit authority.
+    return inventory.usable();
 }
 
 bool ProjectSessionViewModel::can_change_private_canonical_history(bool redo,std::uint64_t physicalEpoch) const
