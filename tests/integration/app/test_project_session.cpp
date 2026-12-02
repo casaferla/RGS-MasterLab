@@ -1137,6 +1137,11 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             QVERIFY(old&&old->lifecycle==AnalysisLifecycle::stale);
             QVERIFY(!CanonicalAnalysis::publish_on_owner(controllers,fanout,session.selector,
                 session.gold,*analysisInbox,*analysisJob.value(),*measuredProcessed.value()));
+            analysisUi.refresh();
+            const auto staleReadouts=analysisUi.analysis_readouts();
+            QVERIFY(!staleReadouts.value(QStringLiteral("m19")).toMap().value(QStringLiteral("lufs")).isValid());
+            QVERIFY(!staleReadouts.value(QStringLiteral("m20")).toMap().value(QStringLiteral("width")).isValid());
+            QVERIFY(staleReadouts.value(QStringLiteral("m20StaticPsd")).toList().isEmpty());
         }
         QVERIFY(vm.redo());
         QTRY_VERIFY_WITH_TIMEOUT(vm.can_undo(),180000);
