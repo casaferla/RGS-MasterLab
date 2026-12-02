@@ -494,6 +494,48 @@ private slots:
         prefix.seeds[0].raw_range_db=5.0;
         QVERIFY(!canonical::adaptive_expansion_payload(prefix,100U,2U));
     }
+    void canonicalAdaptiveDynamicsPairScheduleKeepsOrdinarySlotsAndConsent() {
+        namespace m09=a::m09_frozen;
+        const auto base=canonical_fixture(false);QVERIFY(base);
+        dsp::DynamicEqBandSpec spec;
+        spec.band_id=uuid("be000000-0000-4000-8000-000000000786");
+        spec.shape=dsp::DynamicEqBellShape{95.0,0.7};
+        spec.control={0.0,2.0,-23.0,1.5,50.0,30.0,200.0};
+        const auto band=dsp::DynamicEqBandParameters::create(spec);QVERIFY(band);
+        const auto deq=dsp::DynamicEqParameters::create({*band.value()});QVERIFY(deq);
+        const auto ts=dsp::TransientShaperParameters::create(-1.0,0.5);
+        const auto gain=dsp::GainParameters::create(3.0);QVERIFY(ts&&gain);
+        m09::NativeFamilySeedBank bank;
+        bank.spectral.push_back({*deq.value(),{{}},{{*band.value(),5.0,0.7,-23.0,true}}});
+        auto& prefix=bank.spectral.front();
+        prefix.canonical_expansion_payload=canonical::adaptive_expansion_payload(prefix,44100U,2U);
+        QVERIFY(prefix.canonical_expansion_payload);
+        bank.micro[2]=*ts.value();
+        bank.gain=m09::NativeLoudnessGainSeed{*gain.value(),3.0,2.0,false,true};
+        canonical::SeedPermissions allow;allow.allow_activation.fill(true);allow.allow_payload_change.fill(true);
+        const auto requests=canonical::domain_seed_requests(*base,bank,{false,true,false,true});
+        QVERIFY(requests);
+        auto order=canonical::diverse_joint_seed_schedule(*base,bank,*requests,allow);QVERIFY(order);
+        const auto before=order->size();
+        QVERIFY(canonical::insert_dynamics_pair_hypotheses(*base,bank,*requests,allow,0.99,0.0,*order));
+        QCOMPARE(order->size(),before+3U);
+        const auto& pair=(*order)[2];
+        QVERIFY(pair.family.micro==m09::MicroMode::balanced&&pair.family.macro==m09::MacroMode::none);
+        QVERIFY(pair.family.loudness==m09::LoudnessMode::none);
+        QCOMPARE((*order)[3].gain_fraction,0.5);
+        QCOMPARE((*order)[4].gain_fraction,0.25);
+        const auto candidate=canonical::canonical_seed_family(*base,bank,(*order)[3].family,allow,
+            (*order)[3].gain_destination,false,(*order)[3].gain_fraction);
+        QVERIFY(candidate&&candidate->chain.instances()[2].active()&&candidate->chain.instances()[3].active());
+        QVERIFY(!candidate->chain.instances()[4].active()&&!candidate->chain.instances()[5].active());
+        QVERIFY(candidate->bindings[2].instance_id==base->bindings[2].instance_id);
+        QVERIFY(std::get<dsp::DynamicEqParameters>(candidate->bindings[2].parameters)==*prefix.canonical_expansion_payload);
+        allow.allow_activation[3]=false;
+        auto denied=canonical::diverse_joint_seed_schedule(*base,bank,*requests,allow);QVERIFY(denied);
+        const auto count=denied->size();
+        QVERIFY(canonical::insert_dynamics_pair_hypotheses(*base,bank,*requests,allow,0.99,0.0,*denied));
+        QCOMPARE(denied->size(),count);
+    }
     void canonicalMixedDynamicsHypothesisPreservesOrdinarySlots() {
         namespace m09=a::m09_frozen;
         const auto base=canonical_fixture(false);QVERIFY(base);
