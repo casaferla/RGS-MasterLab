@@ -44,6 +44,12 @@ class PublicIDIRComparisonTests(unittest.TestCase):
             bind_arm_identity(base, changed, "one")
         with self.assertRaises(ValueError):
             bind_arm_identity(base, dict(exp, cases=exp["cases"]*2), "one")
+        # Identically absent identities are not a valid shared provenance.
+        for key in ("commit", "executable_sha256", "decoder"):
+            left, right = copy.deepcopy(base), copy.deepcopy(exp)
+            left[key] = right[key] = None
+            with self.assertRaises(ValueError):
+                bind_arm_identity(left, right, "one")
 
     def test_report_hash_binds_comparison_to_exact_bytes(self):
         with tempfile.TemporaryDirectory() as d:
