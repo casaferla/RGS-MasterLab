@@ -2034,3 +2034,30 @@ jobs:
         run: |
           $dir=Join-Path $env:RUNNER_TEMP 'native-music-audio'
           if (Test-Path -LiteralPath $dir) { Remove-Item -LiteralPath $dir -Recurse -Force }
+
+  native_music_rates_summary:
+    name: Reconcile complete native music architecture matrix
+    needs: [native_music_rates, music_replay]
+    if: (github.event_name == 'workflow_dispatch' && inputs.music_profile == 'canonical-native-rates') || (github.event_name == 'push' && contains(github.event.head_commit.message, '[music=canonical-native-rates]'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate reconciliation logic
+        run: python tools/qualification/test_l3_native_music_rate_matrix.py
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: native-music-*-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/native-music-matrix
+      - name: Reconcile exact matrix artifacts
+        run: |
+          python tools/qualification/l3_native_music_rate_matrix.py --root "$RUNNER_TEMP/native-music-matrix" --commit "$GITHUB_SHA" --run-id "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT" --output "$RUNNER_TEMP/native-music-matrix-summary.json"
+          cat "$RUNNER_TEMP/native-music-matrix-summary.json" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-music-matrix-summary-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/native-music-matrix-summary.json
+          if-no-files-found: error
+          retention-days: 14
