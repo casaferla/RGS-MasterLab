@@ -839,7 +839,10 @@ void MasteringPreviewControllerTest::testStaleSourceSwitchRejectedEvenWithoutNew
     QTRY_VERIFY_WITH_TIMEOUT(entered.load()>0,3000);
     // Source identity changes but no second DSP preview is requested.
     selected = replacement;
-    unblock = true;
+    {
+        const std::lock_guard<std::mutex> lock(gate);
+        unblock=true;
+    }
     cv.notify_all();
     QTRY_VERIFY(controller.stale_results_discarded() > 0);
     QCOMPARE(publishCount, 0);
