@@ -11,6 +11,7 @@ from pathlib import Path
 from l3_music_replay_provenance import EXPECTED
 from l3_measured_candidate_pool import collect as collect_measured_pool
 from l3_same_pool_policy import compare_same_pool
+from l3_m11_shadow_report import summarize as summarize_m11_shadow
 from compare_l3_canonical_music import (
     PREFIX, DOMAIN_NAMES, entries, one, domains, fingerprint,
     finite, optional_number, read_report,
@@ -876,6 +877,10 @@ def summary(report):
         out["measured_candidate_pool"] = collect_measured_pool(
             report, out["fixed_proximity"], trial_domain_evidence(report))
         out["same_pool_policy_comparison"] = compare_same_pool(out)
+    shadow = summarize_m11_shadow(report, [i for i, name in enumerate(DOMAIN_NAMES)
+        if out["fixed_proximity"]["domains"][name]["requested"]])
+    if shadow is not None:
+        out["m11_shadow_evidence"] = shadow
     out["domain_opportunity_evidence"] = domain_opportunity_evidence(
         report, out["fixed_proximity"], out.get("fresh_proximity"))
     return out
