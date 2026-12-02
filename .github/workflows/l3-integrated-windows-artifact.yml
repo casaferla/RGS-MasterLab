@@ -61,6 +61,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'NATIVE_MUSIC_FIXTURE_TEST_FAILED' }
           python ./tools/qualification/test_l3_native_music_rate_evidence.py
           if ($LASTEXITCODE -ne 0) { throw 'NATIVE_MUSIC_EVIDENCE_TEST_FAILED' }
+          python ./tools/qualification/test_l3_native_music_rate_matrix.py
+          if ($LASTEXITCODE -ne 0) { throw 'NATIVE_MUSIC_MATRIX_TEST_FAILED' }
       - name: Verify stationary tooltip source contract
         shell: pwsh
         run: |
