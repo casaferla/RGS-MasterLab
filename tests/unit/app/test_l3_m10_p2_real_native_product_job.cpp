@@ -376,6 +376,48 @@ private slots:
         QVERIFY(onlyLoudness&&(*onlyLoudness)[0].empty()&&(*onlyLoudness)[1].empty()&&
             (*onlyLoudness)[2].empty()&&(*onlyLoudness)[3].size()==1U);
     }
+    void canonicalM11ShadowRespectsStrictAndD12OnlySupport() {
+        namespace m11=a::m11_frozen;
+        m11::ProtectionLedgerRow d12{17U,0U,"band-0",
+            {true,true,true,0.0,0.0,0.0,0.115,0.05,0.01,0.02},
+            0.9,0.04,0.25};
+        const auto result=m11::evaluate_protection_shadow({d12},true,true);
+        QVERIFY(result&&!result->strict&&!result->moderate&&result->flexible&&result->d12_only_3x);
+        QCOMPARE(result->strict_vetoes[17],std::size_t{1});
+        QVERIFY(result->rows[0].v1_excess&&result->rows[0].delta_rho_gold);
+        QVERIFY(std::abs(*result->rows[0].v1_excess-0.055)<1e-12);
+        QVERIFY(std::abs(*result->rows[0].delta_rho_gold-std::tanh(0.115))<1e-12);
+        QVERIFY(!result->authorizes_product_publication());
+        d12.support=0.79;
+        const auto low=m11::evaluate_protection_shadow({d12},true,true);
+        QVERIFY(low&&low->flexible&&!low->d12_only_3x);
+        d12.support=0.9;
+        d12.guard.candidate_z=0.095;
+        const auto moderate=m11::evaluate_protection_shadow({d12},true,true);
+        QVERIFY(moderate&&!moderate->strict&&moderate->moderate&&moderate->flexible);
+        d12.guard.candidate_z=0.07;
+        const auto strict=m11::evaluate_protection_shadow({d12},true,true);
+        QVERIFY(strict&&strict->strict&&strict->moderate&&strict->flexible&&strict->d12_only_3x);
+        QVERIFY(!m11::evaluate_protection_shadow({d12},false,true));
+        QVERIFY(!m11::evaluate_protection_shadow({d12},true,false));
+    }
+    void canonicalM11ShadowRejectsLateInvalidAndKeepsZeroMargin() {
+        namespace m11=a::m11_frozen;
+        m11::ProtectionLedgerRow tonal{0U,0U,"band-0",
+            {true,true,true,0.0,1.0,1.0,0.86,0.05,0.01,0.04},1.0,0.1,1.0};
+        const auto directional=m11::evaluate_protection_shadow({tonal},true,true);
+        QVERIFY(directional&&!directional->strict&&directional->flexible&&!directional->d12_only_3x);
+        m11::ProtectionLedgerRow zero{26U,0U,"scalar",
+            {true,true,true,0.0,0.0,0.0,0.4,0.20,0.10,0.0},1.0,0.1,1.0};
+        const auto noMargin=m11::evaluate_protection_shadow({tonal,zero},true,true);
+        QVERIFY(noMargin&&!noMargin->strict&&!noMargin->moderate&&!noMargin->flexible&&!noMargin->d12_only_3x);
+        zero.guard.candidate_z=std::numeric_limits<double>::quiet_NaN();
+        QVERIFY(!m11::evaluate_protection_shadow({tonal,zero},true,true));
+        zero.guard.candidate_z=0.0;zero.guard.exact_current=false;
+        QVERIFY(!m11::evaluate_protection_shadow({tonal,zero},true,true));
+        QVERIFY(!m11::evaluate_protection_shadow({tonal,tonal},true,true));
+        QVERIFY(!m11::evaluate_protection_shadow({zero,tonal},true,true));
+    }
     void canonicalProtectedSeedIdsIncludeOrdinaryBandsAndInstances() {
         const auto base=canonical_fixture();QVERIFY(base);
         const auto protectedId=uuid("be000000-0000-4000-8000-000000000727");
