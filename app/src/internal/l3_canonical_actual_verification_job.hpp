@@ -1,6 +1,7 @@
 #pragma once
 #include "l3_canonical_actual_product_numerical.hpp"
 #include "l3_native_qt_product_session.hpp"
+#include <chrono>
 
 namespace rgsml::app::l3_automatch::canonical {
 // Owned worker input. The original captured session is historical
@@ -45,14 +46,27 @@ public:
         const auto& capture=search_->capture;
         const auto& policy=search_->policy;
         const auto owners=capture.current.native_worker_scope();
+        // Still remeasure both originals from scratch, independent of the
+        // search evidence. No reuse of a search-era observation or digest.
+        OriginalPairQualification pair{policy.qualify_independent_original_pair&&
+            policy.playback_admission&&policy.playback_admission->allows(),false,0,policy.playback_admission};
+        const auto started=std::chrono::steady_clock::now();
         const auto originals=measure_product_qt_original_pair_native_worker(capture.current,
             prepared_.borrow(),reference_.borrow(),capture.common_spec.common,
             policy.definitions.exact_density_floor,policy.file_based_lra_policy_attested,
-            policy.file_based_lra_policy_attested,cancellation);
+            policy.file_based_lra_policy_attested,cancellation,&pair);
         if(!originals||(cancellation&&cancellation->load(std::memory_order_acquire)))return {};
-        return measure_actual_product(readback_,accepted_,owners,*originals.value(),*fixed_,
+        const auto actual_started=std::chrono::steady_clock::now();
+        auto result=measure_actual_product(readback_,accepted_,owners,*originals.value(),*fixed_,
             prepared_.borrow(),policy.exact_generation,policy.amount,policy.requested,
             policy.independent_ceiling_db_tp,policy.file_based_lra_policy_attested,cancellation);
+        if(result){
+            result->original_pair_ms=std::chrono::duration_cast<std::chrono::milliseconds>(actual_started-started).count();
+            result->actual_measurement_ms=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-actual_started).count();
+            result->original_pair_dedicated=pair.dedicated;
+            result->original_pair_overlap_us=pair.overlap_us;
+        }
+        return result;
     }
     [[nodiscard]] const ActualProductReadback& readback()const noexcept{return readback_;}
     [[nodiscard]] constexpr bool authorizes_verified()const noexcept{return false;}
