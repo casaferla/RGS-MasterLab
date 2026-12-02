@@ -39,6 +39,7 @@ template<class Evaluate>
         out.invocations=invoked.load(std::memory_order_acquire);
         out.companion_completed=parallel.runtime.companion_completed()-companion_before;
         out.serial_fallbacks=parallel.runtime.serial_fallbacks()-fallback_before;
+        out.screen.wall_elapsed_us=std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-started).count();
     };
     const auto cancel=[&] {
         out.screen.cancelled=true;
