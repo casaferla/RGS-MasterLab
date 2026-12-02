@@ -45,6 +45,16 @@ PAIRS = (
 )
 
 
+# CI135 rejected these exact example pairs before a valid search. Keep this
+# evidence distinct from the outcomes of the new, predeclared full-master pairs.
+HISTORICAL_EXCLUSIONS = (
+    dict(id="indie-raw-human", archive_md5=ALBUM_MD5, archive_sha256=ALBUM_SHA256,
+         reason="physical common duration 34.492 s below required 60 s", run_id=46865689610),
+    dict(id="indie-auto-human", archive_md5=ALBUM_MD5, archive_sha256=ALBUM_SHA256,
+         reason="native Dynamics coverage 0.595073891626; D02 unavailable", run_id=46865689610),
+)
+
+
 def digest(path, algorithm="sha256"):
     h = hashlib.new(algorithm)
     with path.open("rb") as f:
