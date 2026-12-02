@@ -1335,8 +1335,9 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                 qInfo("Canonical editor smoke: no-op bypass preserves chain revision, owner epoch and PCM");
                 // Real sealed render sidecars, actual Product selector and
                 // transport, with only the physical endpoint replaced by FakePlaybackService.
-                QVERIFY(!session.masteringChainState->chain().instances()[2].user_bypass());
-                QVERIFY(!session.masteringChainState->chain().instances()[3].user_bypass());
+                const auto deActive=session.masteringChainState->is_bypassed(*deInstance);
+                const auto tsActive=session.masteringChainState->is_bypassed(*tsInstance);
+                QVERIFY(deActive&&tsActive&&!*deActive.value()&&!*tsActive.value());
                 session.transport.set_pcm_prepare_handler([&session](audio::AudioBufferView view,
                     std::shared_ptr<const void>,std::optional<core::RealizationId> id){
                     session.observed->state=core::PlaybackState::STOPPED;
