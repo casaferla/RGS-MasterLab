@@ -11,6 +11,10 @@ struct AttemptObservation final {
     m10_frozen::P2ActualM16SafetyReason peak_reason{m10_frozen::P2ActualM16SafetyReason::unbound_or_invalid_source};
     std::optional<double> independent_ceiling;
     std::optional<double> measured_l01_db{};
+    std::shared_ptr<const m11_frozen::ProtectionShadow> protection_shadow{};
+    std::optional<m11_frozen::NativeStereoSafetyResult> stereo_reason{};
+    std::optional<m11_frozen::NativeStereoRawSafety> stereo_raw{};
+    m11_frozen::NoRegressionResult protected_reason{};
 };
 [[nodiscard]] inline AttemptObservation summarize_attempt(const NativeDraftQualification& evidence) {
     AttemptObservation out;
@@ -37,6 +41,10 @@ struct AttemptObservation final {
     out.protected_pass=evidence.safety.protected_k.is_admissible();
     out.stereo_required=evidence.safety.stereo_required;
     out.stereo_pass=!out.stereo_required||(evidence.safety.stereo&&evidence.safety.stereo->passes_hard_gate());
+    out.protection_shadow=evidence.protection_shadow;
+    out.stereo_reason=evidence.safety.stereo;
+    out.stereo_raw=evidence.safety.stereo_raw;
+    out.protected_reason=evidence.safety.protected_k;
     return out;
 }
 } // namespace rgsml::app::l3_automatch::canonical
