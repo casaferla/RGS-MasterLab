@@ -1548,6 +1548,9 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             qInfo("Canonical Product parity concurrency: requested=%d companions=%u fallbacks=%u",
                 parallel?2:1,companions,fallbacks);
             qInfo("Canonical Product parity timing: %s",qPrintable(vm.elapsed_time_text()));
+            // Retain the same measured phase ledger that the physical
+            // Product exposes to the user. No additional render or replay.
+            qInfo("Canonical Product parity diagnostics:\n%s",qPrintable(verification));
             return;
         }
         // M19/M20/M21 must measure the actual canonical publication, not
