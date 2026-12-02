@@ -7,6 +7,7 @@
 #include <QVariantMap>
 #include <QVariantList>
 #include <cmath>
+#include <new>
 
 namespace rgsml::app::l3_automatch {
 [[nodiscard]] inline render::linked_activity::LinkedActivityWindow resolve_linked_activity(
@@ -83,7 +84,7 @@ namespace rgsml::app::l3_automatch {
 
 [[nodiscard]] inline QVariantMap project_linked_activity_qt(
     const render::linked_activity::LinkedActivityWindow& window)
-{
+try {
     constexpr std::uint64_t safe=9007199254740991ULL;
     const auto fs=window.sample_rate_hz;
     const bool nativeRate=fs==44100U||fs==48000U||fs==88200U||fs==96000U||fs==176400U||fs==192000U;
@@ -142,5 +143,8 @@ namespace rgsml::app::l3_automatch {
         {"audibleFrame",double(window.audible_frame)},{"sampleRateHz",int(window.sample_rate_hz)},
         {"realizationId",QString::number(window.realization_id.value)},
         {"stateText",window.paused?QStringLiteral("PAUSED"):QStringLiteral("PLAYBACK SYNCED")}};
+} catch(const std::bad_alloc&) {
+    // A display-only Activity allocation failure must not disturb Product PCM.
+    return {};
 }
 } // namespace rgsml::app::l3_automatch
