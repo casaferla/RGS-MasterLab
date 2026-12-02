@@ -1045,6 +1045,9 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             const auto geometry=QStringLiteral("PCM binary64 native endian, channel-major; rate=%1 Hz; channels=%2; frames=%3")
                 .arg(view.format().sample_rate().value()).arg(view.format().channel_count()).arg(view.frame_count().value());
             QVERIFY(verification.contains(geometry));
+            QVERIFY(verification.contains(QStringLiteral("Additional phases: 0 peak repair / 0 tonal gain")));
+            if(verification.contains(QStringLiteral("IDIR: ")))
+                QVERIFY(verification.contains(QStringLiteral("IDIR coupled gain: 0 proposed blocks, 0 dispatched blocks, 0 trials, 0 measured, 0 accepted")));
             static constexpr const char* domainNames[]={"Total","Tonal","Dynamics","Stereo","Loudness"};
             for(qsizetype i=0;i<measuredAchieved.size();++i){
                 const auto row=measuredAchieved[i].toMap();
