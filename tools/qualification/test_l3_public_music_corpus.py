@@ -6,7 +6,7 @@ from unittest.mock import patch
 from pathlib import Path
 import wave
 import zipfile
-from l3_public_music_corpus import RATE, SECONDS, wav_excerpt, zip_wav, extract_metrics, PAIRS, attest_outcome, run_cases, attest_configuration, fixed_support_evidence, verify_original, digest
+from l3_public_music_corpus import RATE, SECONDS, wav_excerpt, zip_wav, extract_metrics, PAIRS, attest_outcome, run_cases, attest_configuration, fixed_support_evidence, verify_original, digest, idir_execution_evidence
 
 
 CONFIG = ("Canonical music configuration global=1 tonal=1 dynamics=1 stereo=1 loudness=1 ceiling_db_tp=0\n"
@@ -15,6 +15,23 @@ CONFIG = ("Canonical music configuration global=1 tonal=1 dynamics=1 stereo=1 lo
 
 
 class CorpusTests(unittest.TestCase):
+    def test_idir_actual_trials_not_inferred_from_policy(self):
+        # Compact projection of the native CI133 owner ledger grammar.
+        report = "\n".join([
+            "Canonical music result ready=1 idir_trials=4 total_attempts=13",
+            *[f"Canonical music IDIR trial index={i} slot=2 measured=1 admissible=1 accepted={int(i==2)} elapsed_us=100 gain_coupled=0 pass_index={i//2}"
+              for i in range(4)],
+            "Canonical music IDIR summary passes=2 stop=2 accepted=1",
+        ])
+        self.assertEqual(idir_execution_evidence(report),
+                         dict(attempts=4, accepted=1, measured=4, gain_coupled=0, passes=2))
+        self.assertIsNone(idir_execution_evidence("no search"))
+        for bad in (report.replace("idir_trials=4", "idir_trials=3"),
+                    report.replace("stop=2 accepted=1", "stop=2 accepted=2"),
+                    report.replace("admissible=1 accepted=1", "admissible=0 accepted=1")):
+            with self.assertRaises(ValueError):
+                idir_execution_evidence(bad)
+
     def test_original_sha256_pinned_independently_of_excerpt(self):
         with tempfile.TemporaryDirectory() as d:
             original = Path(d) / "original.oga"

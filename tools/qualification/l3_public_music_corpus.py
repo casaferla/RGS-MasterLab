@@ -232,6 +232,38 @@ def attest_configuration(report):
                 refinement_cap=7, fresh_cap=1, seed_lanes=1)
 
 
+def idir_execution_evidence(report):
+    """Distinguish executed IDIR from proposed gain feedback.
+    Counts describe measured work, never quality or new authorization."""
+    def rows(marker):
+        return [dict(re.findall(r"([a-zA-Z0-9_]+)=([^\s]+)", line.split(marker, 1)[1]))
+                for line in report.splitlines() if marker in line]
+    result = rows("Canonical music result ")
+    if not result:
+        return None
+    if len(result) != 1:
+        raise ValueError("ambiguous native search result for IDIR")
+    expected = int(result[0]["idir_trials"])
+    trials = rows("Canonical music IDIR trial ")
+    if len(trials) != expected or {int(r["index"]) for r in trials} != set(range(expected)):
+        raise ValueError("IDIR trial ledger does not match native attempt count")
+    if any(r[k] not in ("0", "1") for r in trials
+           for k in ("measured", "admissible", "accepted", "gain_coupled")):
+        raise ValueError("invalid IDIR trial verdict")
+    accepted = sum(r["accepted"] == "1" for r in trials)
+    if any(r["accepted"] == "1" and (r["measured"] != "1" or r["admissible"] != "1") for r in trials):
+        raise ValueError("unqualified IDIR acceptance")
+    summaries = rows("Canonical music IDIR summary ")
+    if expected and len(summaries) != 1:
+        raise ValueError("missing or duplicate IDIR summary")
+    if summaries and (len(summaries) != 1 or int(summaries[0]["accepted"]) != accepted):
+        raise ValueError("IDIR accepted count mismatch")
+    return dict(attempts=expected, accepted=accepted,
+                measured=sum(r["measured"] == "1" for r in trials),
+                gain_coupled=sum(r["gain_coupled"] == "1" for r in trials),
+                passes=int(summaries[0]["passes"]) if summaries else 0)
+
+
 def attest_outcome(report):
     """Distinguish a valid negative result from an incomplete diagnostic.
     The public corpus never authorizes Apply or a release quality claim.
@@ -332,6 +364,7 @@ def run_cases(exe, corpus, reports, sources, acquisition_errors=None, decoder=No
                 raise ValueError("native harness exit " + str(run.returncode))
             config = attest_configuration(report)
             outcome = attest_outcome(report)
+            record["idir"] = idir_execution_evidence(report)
             if not 0 <= outcome.get("total_attempts", 0) <= config["total_cap"]:
                 raise ValueError("native search exceeded declared corpus cap")
             record.update(harness_pass=True, verified_configuration=config, **outcome)
