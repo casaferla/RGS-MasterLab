@@ -1382,6 +1382,38 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         QVERIFY(!M18ProductCompleteBinding::can_offer_verified_master(controllers,fanout));
         QVERIFY(session.selector.processed_realization_snapshot()==editedReopen);
         QVERIFY(protectedTerminalCurrent());
+        {
+            // Frozen independent Export limiter starts bypassed. Test the
+            // real rate-domain bridge with that state, not a second render
+            // of the ordinary chain. No active M17 or WAV consent here.
+            QVERIFY(masterInput.value()->terminal_bypassed);
+            const auto manualChain=session.masteringChainState->chain();
+            const auto exportChain=terminal.value()->chain();
+            const auto exportBindings=terminal.value()->execution_bindings();
+            const auto sourceRate=editedReopen->view().format().sample_rate();
+            auto bridgeWorker=std::async(std::launch::async,[&]{
+                return render::render_true_peak_limiter_owned_same_rate_candidate(
+                    editedReopen,manualChain,masterInput.value()->full_source_frames,
+                    masterInput.value()->manual_chain_revision,sourceRate,exportChain,
+                    exportBindings,*registry.value(),*block.value());
+            });
+            const auto bridged=bridgeWorker.get();
+            QVERIFY2(bridged,bridged?"":bridged.error()->message().c_str());
+            QVERIFY(bridged.value()->manual_owner==editedReopen);
+            QVERIFY(!bridged.value()->used_candidate_src);
+            QVERIFY(bridged.value()->terminal.checked.terminal.bypassed);
+            QVERIFY(!bridged.value()->terminal.checked.final_check);
+            QVERIFY(bridged.value()->terminal.checked.terminal.applied_gain_frames.empty());
+            const auto output=bridged.value()->terminal.checked.terminal.compensated_pcm.view();
+            const auto sameRate=can::compare_same_rate_export_input(editedReopen->view(),output);
+            QVERIFY(sameRate&&sameRate->bit_identical());
+            QVERIFY(!can::compare_pcm(editedReopen->view(),output));
+            QVERIFY(!can::compare_same_rate_export_input(output,editedReopen->view()));
+            QVERIFY(!can::compare_same_rate_export_input(editedReopen->view(),editedReopen->view()));
+            QVERIFY(!candidates.staged());
+            QVERIFY(!M18ProductCompleteBinding::can_offer_verified_master(controllers,fanout));
+            qInfo("Canonical ViewModel export predecessor: native same-rate M17 bypass bridge bit-identical; no M16 or export receipt");
+        }
         qInfo("Canonical ViewModel export predecessor: exact accepted PROCESSED and current chain captured; no export authority");
         qInfo("Canonical ViewModel fine tuning: ordinary editor, obsolete history retired, exact PCM archive reopen");
         if(protectedP2Owner)qInfo("Canonical ViewModel protected P2: actual start/Apply/M13/Undo/Redo/fine tuning/archive, terminal unchanged");
