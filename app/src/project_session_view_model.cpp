@@ -1,6 +1,7 @@
 #include "project_session_view_model.hpp"
 #include "internal/l3_project_p2_draft_preference.hpp"
 #include "internal/l3_canonical_inventory.hpp"
+#include "internal/l3_canonical_delta_permissions.hpp"
 #include "internal/l3_canonical_clean_session_checkpoint.hpp"
 #include "internal/l3_canonical_clean_apply_request.hpp"
 #include "internal/l3_canonical_clean_history_cursor.hpp"
@@ -1834,7 +1835,10 @@ ProjectSessionViewModel::capture_private_canonical_clean_checkpoint(
        live.value()->document().sourceResourceId!=*sourceId_||
        live.value()->document().references.activeReferenceId!=referenceId_)
         return fail("L3_CANONICAL_CHECKPOINT_PROJECT_STALE");
-    const auto& linked=transaction.typed().graphs().preview().legacy().previous;
+    const auto& preview=transaction.typed().graphs().preview();
+    if(!canonical::protected_product_p2_unchanged(preview.rollback_ordinary(),preview.ordinary()))
+        return fail("L3_CANONICAL_CHECKPOINT_PROTECTED_P2_CHANGED");
+    const auto& linked=preview.legacy().previous;
     if(!linked.instances().empty())return fail("L3_CANONICAL_CHECKPOINT_NONEMPTY_LINKED");
     auto checkpoint=canonical::CleanSessionCheckpoint::capture(transaction,*live.value(),
         *masteringChainState_,linked,{},owners,epoch,*transport.value());
@@ -1864,7 +1868,11 @@ core::Status ProjectSessionViewModel::apply_private_canonical_clean_for_qualific
         return fail("L3_CANONICAL_APPLY_NO_EXPLICIT_CLEAN_OWNER");
     const auto& checkpoint=request.checkpoint;
     const auto& transaction=checkpoint.transaction();
-    const auto& linked=transaction.typed().graphs().preview().legacy().previous;
+    const auto& preview=transaction.typed().graphs().preview();
+    if(!canonical::protected_product_p2_permissions(preview.rollback_ordinary().inventory,request.permissions)||
+       !canonical::protected_product_p2_unchanged(preview.rollback_ordinary(),preview.ordinary()))
+        return fail("L3_CANONICAL_APPLY_PROTECTED_P2_CHANGED");
+    const auto& linked=preview.legacy().previous;
     const auto& afterLinked=transaction.typed().graphs().preview().legacy().proposed;
     const auto epoch=request.owners.current_owner.m18_owner_epoch;
     // The read-only checkpoint validates all actual owner dependencies

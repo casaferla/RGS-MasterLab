@@ -39,7 +39,10 @@ public:
         if(!owner()||busy()||review()||!allocate||!valid_search_budget(experiment.budget)||
            session.expected.exact_existing_linked_snapshot||
            session.baseline.document().referenceMatch!=project::OpaqueJsonValue::empty_object()||
-           !capture_canonical_live_registry_scope(session.capture)||!current(session))return false;
+           !current(session))return false;
+        const auto owners=capture_canonical_live_registry_scope(session.capture);
+        if(!owners||!protected_product_p2_permissions(
+            inspect(owners->frozen_manual,owners->frozen_manual_bindings),permissions))return false;
         try {
             auto input=std::make_shared<const NativeQtProductSession>(std::move(session));
             auto stop=std::make_shared<std::atomic<bool>>(false);

@@ -3365,6 +3365,13 @@ private slots:
         permission.allow_payload_change[6]=false;permission.allow_activation[6]=false;
         const auto candidate=canonical_gain_fixture_draft(*base,6.0);
         QVERIFY(candidate&&canonical::delta_permitted(*base,*candidate,permission));
+        QVERIFY(canonical::protected_product_p2_permissions(base->inventory,permission));
+        QVERIFY(canonical::protected_product_p2_unchanged(*base,*candidate));
+        auto attemptedConsent=permission;
+        attemptedConsent.allow_payload_change[6]=true;
+        QVERIFY(!canonical::protected_product_p2_permissions(base->inventory,attemptedConsent));
+        attemptedConsent=permission;attemptedConsent.allow_activation[6]=true;
+        QVERIFY(!canonical::protected_product_p2_permissions(base->inventory,attemptedConsent));
         QVERIFY(candidate->chain.instances().back()==base->chain.instances().back());
         QVERIFY(candidate->bindings.back()==base->bindings.back());
         QVERIFY(candidate->chain.instances().back().active());
@@ -3373,6 +3380,11 @@ private slots:
         const canonical::SlotEdit edit{canonical::Slot::p2,base->bindings.back().instance_id,*altered.value(),false};
         const auto forbidden=canonical::draft(*base,std::span<const canonical::SlotEdit>{&edit,1});
         QVERIFY(forbidden&&!canonical::delta_permitted(*base,*forbidden,permission));
+        QVERIFY(!canonical::protected_product_p2_unchanged(*base,*forbidden));
+        const auto absent=canonical_fixture(false);QVERIFY(absent);
+        const auto absentCandidate=canonical_gain_fixture_draft(*absent,6.0);QVERIFY(absentCandidate);
+        QVERIFY(canonical::protected_product_p2_unchanged(*absent,*absentCandidate));
+        QVERIFY(!canonical::protected_product_p2_unchanged(*base,*absentCandidate));
         const auto typed=canonical_fixture_typed_state(*base,uuid("be000000-0000-4000-8000-000000000719"));
         QVERIFY(typed);
         const auto staged=typed->prepare_explicit_manual_preset_state(candidate->chain,candidate->bindings);
