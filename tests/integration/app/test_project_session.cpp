@@ -1045,6 +1045,20 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             // enter the ordinary project archive.
             const QVariantList smokeAmounts{60,71,82,93,54};
             QVERIFY(session.project.setAutoMatchAmounts(smokeAmounts));
+            // Rejected persistence writes must leave the five user
+            // preferences intact before the native-rate archive transaction.
+            for(qsizetype slot=0;slot<smokeAmounts.size();++slot){
+                for(const QVariant& invalid:QVariantList{-1,101,0.5}){
+                    auto rejected=smokeAmounts;
+                    rejected[slot]=invalid;
+                    QVERIFY(!session.project.setAutoMatchAmounts(rejected));
+                    QCOMPARE(session.project.auto_match_amounts(),smokeAmounts);
+                }
+            }
+            QVERIFY(!session.project.setAutoMatchAmounts(QVariantList{60,71,82,93}));
+            QCOMPARE(session.project.auto_match_amounts(),smokeAmounts);
+            QVERIFY(session.selector.processed_realization_snapshot()==initialPcm);
+            QVERIFY(ids()==initialIds&&session.masteringChainState->execution_bindings()==initialBindings);
             const auto smokePath=dir.filePath(QStringLiteral("canonical-rate-smoke.rgsml"));
             session.project.saveProjectAs(QUrl::fromLocalFile(smokePath));
             QVERIFY2(QFileInfo::exists(smokePath),qPrintable(session.project.error_message()));
