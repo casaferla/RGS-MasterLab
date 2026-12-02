@@ -959,6 +959,7 @@ void MasteringPreviewControllerTest::testPreviewDestructionDrainsWorkerWithoutPu
     auto prepared=make_unit_prepared_result();
     std::atomic<bool> release{false};
     std::atomic<int> entered{0},finished{0};
+    std::atomic<bool> observedCancellation{false};
     int published=0;
     auto controller=std::make_unique<MasteringPreviewController>(state.value(),
         [prepared]{return prepared;},
@@ -968,6 +969,7 @@ void MasteringPreviewControllerTest::testPreviewDestructionDrainsWorkerWithoutPu
         const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(5);
         while(!release.load()&&std::chrono::steady_clock::now()<deadline)
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        observedCancellation=job.cancellation&&job.cancellation->load(std::memory_order_acquire);
         auto req=render::RenderRequest::create(job.preparedSnapshot->view(),
             job.preparedSnapshot->view().absolute_range(),job.chain,job.bindings,
             *core::FrameCount::create(7).value());
@@ -984,7 +986,8 @@ void MasteringPreviewControllerTest::testPreviewDestructionDrainsWorkerWithoutPu
     });
     controller.reset();
     QCOMPARE(finished.load(),entered.load());
-    QVERIFY(entered.load()>=1&&entered.load()<=2);
+    QCOMPARE(entered.load(),1);
+    QVERIFY(observedCancellation.load());
     QTest::qWait(10);
     QCOMPARE(published,0);
 }
