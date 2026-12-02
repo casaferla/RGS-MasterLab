@@ -647,6 +647,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
     using platform::windows::internal::M18OwnerMutationFanout;
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
+    const bool stereoSmoke=qEnvironmentVariableIntValue("RGSML_L3_CANONICAL_STEREO_SMOKE")==1;
     // Physically separate PCM24 resources, with an EXACT 5:4 sample
     // ratio. Independent PCM16 rounding of source and reference can
     // alter very low-power protected tonal/temporal components.
@@ -668,7 +669,20 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                 0.08*std::sin(tau*440.0*t)+0.04*std::sin(tau*2200.0*t)+0.065*noise);
             samples[i]=static_cast<std::int64_t>(std::llround(v*2097152.0))*multiplier;
         }
-        const auto bytes=wav_support::make_wav(1U,24U,1U,nativeRateHz,
+        // Keep the existing mono and legacy controls bit-identical.
+        // Opt-in stereo uses a one-sample delayed, attenuated right
+        // channel, with integer arithmetic preserving the 5:4 ratio.
+        if(stereoSmoke){
+            std::vector<std::int64_t> interleaved;
+            interleaved.reserve(samples.size()*2U);
+            for(std::size_t i=0;i<samples.size();++i){
+                interleaved.push_back(samples[i]);
+                const auto prior=samples[i==0U?0U:i-1U]/multiplier;
+                interleaved.push_back((prior*3/4)*multiplier);
+            }
+            samples=std::move(interleaved);
+        }
+        const auto bytes=wav_support::make_wav(1U,24U,stereoSmoke?2U:1U,nativeRateHz,
             wav_support::pcm_payload(samples,24U));
         const auto path=dir.filePath(name);
         QFile file{path};
@@ -710,6 +724,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
     // Separate benchmark process: use the actual six ordinary slots
     // before acquiring M18 ownership. Never modify the legacy A/B fixture.
     const bool canonicalVmSmoke=!fullTrackBenchmark&&qEnvironmentVariableIntValue("RGSML_L3_CANONICAL_VIEWMODEL_SMOKE")==1;
+    QVERIFY(!stereoSmoke||canonicalVmSmoke);
     const bool canonicalMusic=(fullTrackBenchmark&&qEnvironmentVariableIntValue("RGSML_L3_CANONICAL_MUSIC_DIAGNOSTIC")==1)||canonicalVmSmoke;
     const bool protectedP2Owner=qEnvironmentVariableIntValue("RGSML_L3_CANONICAL_PROTECTED_P2_OWNER")==1;
     QVERIFY(!protectedP2Owner||(canonicalMusic&&fullTrackBenchmark&&
@@ -824,6 +839,8 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
     }else {
         QCOMPARE(benchmarkSourceFrames,static_cast<std::int64_t>(nativeRateHz)*12);
         QCOMPARE(referenceWav.frame_count().value(),static_cast<std::int64_t>(nativeRateHz)*12);
+        QCOMPARE(sourceWav.audio_format().channel_count(),stereoSmoke?2U:1U);
+        QCOMPARE(referenceWav.audio_format().channel_count(),stereoSmoke?2U:1U);
         QCOMPARE(sourceWav.encoded_sample_format(),audio::WavSampleFormat::PCM_S24);
         QCOMPARE(referenceWav.encoded_sample_format(),audio::WavSampleFormat::PCM_S24);
     }
