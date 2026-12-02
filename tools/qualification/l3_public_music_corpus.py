@@ -272,6 +272,31 @@ def attest_configuration(report):
                 refinement_cap=7, fresh_cap=1, seed_lanes=1)
 
 
+def attempt_accounting(report, config):
+    """Reconcile the native attempt ledger independently of the outcome score."""
+    result = [dict(re.findall(r"([a-zA-Z0-9_]+)=([^\s]+)", line.split("Canonical music result ", 1)[1]))
+              for line in report.splitlines() if "Canonical music result " in line]
+    if not result:
+        return None
+    if len(result) != 1:
+        raise ValueError("ambiguous native attempt ledger")
+    keys = ("seed_trials", "complement_trials", "repair_trials", "tonal_gain_trials",
+            "idir_trials", "qualification_attempts", "fresh_attempts", "total_attempts")
+    counts = {key: int(result[0][key]) for key in keys}
+    if any(n < 0 for n in counts.values()):
+        raise ValueError("negative native attempt count")
+    if (counts["seed_trials"] > config["seed_cap"] or counts["idir_trials"] > config["refinement_cap"]
+            or counts["fresh_attempts"] > config["fresh_cap"] or counts["total_attempts"] > config["total_cap"]
+            or any(counts[key] for key in ("complement_trials", "repair_trials", "tonal_gain_trials"))):
+        raise ValueError("native attempt phase exceeded isolated corpus budget")
+    if (counts["qualification_attempts"] != counts["seed_trials"] + counts["idir_trials"]
+            or counts["total_attempts"] != counts["qualification_attempts"] + counts["fresh_attempts"]):
+        raise ValueError("native attempt phase counts do not reconcile")
+    if result[0]["ready"] == "1" and counts["fresh_attempts"] != 1:
+        raise ValueError("ready diagnostic lacks actual fresh attempt")
+    return counts
+
+
 def idir_execution_evidence(report):
     """Distinguish executed IDIR from proposed gain feedback.
     Counts describe measured work, never quality or new authorization."""
