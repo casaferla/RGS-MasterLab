@@ -85,6 +85,8 @@
 #include "../../unit/audio/wav_test_support.hpp"
 #include "../../unit/platform/fake_playback_service.hpp"
 
+#include <QRegularExpression>
+#include <QStringList>
 #include <QFile>
 #include <QCryptographicHash>
 #include <QFileInfo>
@@ -1517,6 +1519,31 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         QCOMPARE(vm.achieved_match(),measuredAchieved);
         QVERIFY(session.selector.processed_realization_snapshot()==appliedPcm);
         qInfo("Canonical ViewModel Apply: actual ordinary DSPs, five measured Achieved, no linked ticket");
+        if(qEnvironmentVariableIntValue("RGSML_L3_CANONICAL_PRODUCT_PARITY")==1) {
+            // Focused benchmark: stop at real Apply/M13, not another full
+            // archive/export/Undo suite already covered by the ordinary arm.
+            const auto verification=vm.verification_diagnostics_text();
+            const auto concurrency=QRegularExpression(QStringLiteral(
+                "Parallel seed companions: ([0-9]+); serial fallbacks: ([0-9]+)")).match(verification);
+            QVERIFY(concurrency.hasMatch());
+            const bool parallel=qEnvironmentVariableIntValue("RGSML_AM_PAR_IDLE_QUALIFICATION")==1;
+            const auto companions=concurrency.captured(1).toUInt();
+            const auto fallbacks=concurrency.captured(2).toUInt();
+            if(!parallel)QVERIFY(companions==0U&&fallbacks==0U);
+            QStringList scores;
+            for(const auto& item:measuredAchieved) {
+                const auto row=item.toMap();
+                QVERIFY(row.value(QStringLiteral("available")).toBool());
+                scores.append(QString::number(row.value(QStringLiteral("achieved")).toDouble(),'g',17));
+            }
+            qInfo("Canonical Product parity result: pcm=%s scores=%s",
+                qPrintable(app::internal::native_pcm_sha256(appliedPcm->view())),
+                qPrintable(scores.join(QLatin1Char(','))));
+            qInfo("Canonical Product parity concurrency: requested=%d companions=%u fallbacks=%u",
+                parallel?2:1,companions,fallbacks);
+            qInfo("Canonical Product parity timing: %s",qPrintable(vm.elapsed_time_text()));
+            return;
+        }
         // M19/M20/M21 must measure the actual canonical publication, not
         // PREPARED or a detached solver render. Retain the old capture
         // through Undo to prove that obsolete PROCESSED data cannot return.
