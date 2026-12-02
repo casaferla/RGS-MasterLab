@@ -2012,7 +2012,7 @@ jobs:
           $code=$LASTEXITCODE
           if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report -Tail 100 | Write-Host }
           if ($code -ne 0) { throw "NATIVE_MUSIC_REPLAY_FAILED exit=$code" }
-          $argsList=@('--manifest',(Join-Path $dir 'fixture.json'),'--prepared',$env:RGSML_L3_BENCH_SOURCE_WAV,'--reference',$env:RGSML_L3_BENCH_REFERENCE_WAV,'--report',$report,'--executable',$exe[0].FullName,'--commit',$env:GITHUB_SHA,'--rate',$env:RGSML_L3_E2E_RATE,'--output',(Join-Path $dir 'qualification.json'))
+          $argsList=@('--manifest',(Join-Path $dir 'fixture.json'),'--prepared',$env:RGSML_L3_BENCH_SOURCE_WAV,'--reference',$env:RGSML_L3_BENCH_REFERENCE_WAV,'--report',$report,'--executable',$exe[0].FullName,'--commit',$env:GITHUB_SHA,'--run-id',$env:GITHUB_RUN_ID,'--run-attempt',$env:GITHUB_RUN_ATTEMPT,'--rate',$env:RGSML_L3_E2E_RATE,'--output',(Join-Path $dir 'qualification.json'))
           if ($protected) { $argsList+='--protected' }
           python ./tools/qualification/l3_native_music_rate_evidence.py @argsList
           if ($LASTEXITCODE -ne 0) { throw 'NATIVE_MUSIC_EVIDENCE_FAILED' }
