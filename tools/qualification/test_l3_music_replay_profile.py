@@ -51,6 +51,13 @@ class ProfileTests(unittest.TestCase):
             self.assertEqual(value[key], "false")
         self.assertEqual(outputs("quality")["canonical_parallel"], "false")
 
+    def test_product_parity_is_focused(self):
+        value = outputs(resolve("push", head_message="focused [music=canonical-product-parity]"))
+        self.assertEqual(value, outputs(resolve("workflow_dispatch", "canonical-product-parity")))
+        self.assertEqual(value["canonical_product_parity"], "true")
+        self.assertTrue(all(v == "false" for k, v in value.items()
+                            if k not in ("profile", "canonical_product_parity")))
+
     def test_recovery_is_a_distinct_same_wav_experiment(self):
         value = outputs(resolve("push", head_message="research [music=canonical-recovery]"))
         self.assertEqual(value["quality"], "true")
