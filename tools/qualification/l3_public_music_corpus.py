@@ -27,6 +27,12 @@ BUCKLEY = {
              "7f055ad3c37b3e9128ab6486f4a6f711d698a987",
              "https://www.scottbuckley.com.au/library/eyes-in-the-void/"),
 }
+# Original lossless SHA-256 verified by the actual CI133 acquisition;
+# independent of the excerpt duration, which changed in CI134.
+BUCKLEY_SHA256 = {
+    "origami": "fe21b88afe2fb11d8d1b3d19311ef446980f601deafd2816efecf4906d9ad1f4",
+    "eyes": "124412f30e457da0a329b62d462fa6f26b03eb66758be230f34eb8f6e900e8c7",
+}
 RATE = 44100
 SECONDS = 120
 MIN_REFERENCE_GRADE_SECONDS = 60
@@ -45,6 +51,13 @@ def digest(path, algorithm="sha256"):
         for chunk in iter(lambda: f.read(1024 * 1024), b""):
             h.update(chunk)
     return h.hexdigest()
+
+
+def verify_original(path, expected):
+    measured = digest(path)
+    if measured != expected:
+        raise ValueError("original SHA256 differs from CI133 witness: " + path.name)
+    return measured
 
 
 def acquire(path, url, algorithm, expected, limit=100 * 1024 * 1024):
@@ -108,8 +121,7 @@ def prepare(cache, out, ffmpeg):
     try:
         album = cache / "albumdb-example.zip"
         acquire(album, ALBUM_URL, "md5", ALBUM_MD5)
-        if digest(album) != ALBUM_SHA256:
-            raise ValueError("AlbumDB original SHA256 differs from CI133 witness")
+        album_sha = verify_original(album, ALBUM_SHA256)
         with zipfile.ZipFile(album) as z:
             for name in ("song01_raw", "song01_human", "song10_megami", "song10_human"):
                 try:
@@ -118,7 +130,7 @@ def prepare(cache, out, ffmpeg):
                         wav_excerpt(f, target)
                     sources[name] = dict(creator="Tom McKenzie; dataset Thomas McKenzie, Eloi Moliner, Alec Wright",
                                          title=name, source=ALBUM_SOURCE, license=LICENSE, original_url=ALBUM_URL,
-                                         upstream_md5=ALBUM_MD5, original_sha256=digest(album),
+                                         upstream_md5=ALBUM_MD5, original_sha256=album_sha,
                                          changes=f"first {SECONDS} seconds; original PCM retained; WAV header rewritten",
                                          sha256=digest(target))
                 except (OSError, ValueError, EOFError, wave.Error, zipfile.BadZipFile) as error:
@@ -130,6 +142,7 @@ def prepare(cache, out, ffmpeg):
             url = "https://commons.wikimedia.org/wiki/Special:FilePath/" + quote(filename.replace(" ", "_"), safe="")
             original = cache / (name + ".oga")
             acquire(original, url, "sha1", sha1)
+            original_sha = verify_original(original, BUCKLEY_SHA256[name])
             # Decode the published Ogg FLAC, not the MP3/Vorbis transcode.
             # Fail rather than silently accepting a lossy substitute.
             probe = subprocess.run([ffmpeg, "-hide_banner", "-i", str(original)], capture_output=True, text=True)
@@ -143,7 +156,7 @@ def prepare(cache, out, ffmpeg):
             write_pcm(target, pcm, 3)
             sources[name] = dict(creator="Scott Buckley", title=filename, source=author_url,
                                  license=LICENSE, original_url=url, upstream_sha1=sha1,
-                                 original_sha256=digest(original), sha256=digest(target),
+                                 original_sha256=original_sha, sha256=digest(target),
                                  changes=f"15–{15+SECONDS} second excerpt; FLAC decoded to stereo PCM24 at 44100 Hz; SRC if required")
         except (OSError, ValueError, subprocess.SubprocessError) as error:
             errors[name] = str(error)

@@ -6,7 +6,7 @@ from unittest.mock import patch
 from pathlib import Path
 import wave
 import zipfile
-from l3_public_music_corpus import RATE, SECONDS, wav_excerpt, zip_wav, extract_metrics, PAIRS, attest_outcome, run_cases, attest_configuration, fixed_support_evidence
+from l3_public_music_corpus import RATE, SECONDS, wav_excerpt, zip_wav, extract_metrics, PAIRS, attest_outcome, run_cases, attest_configuration, fixed_support_evidence, verify_original, digest
 
 
 CONFIG = ("Canonical music configuration global=1 tonal=1 dynamics=1 stereo=1 loudness=1 ceiling_db_tp=0\n"
@@ -15,6 +15,16 @@ CONFIG = ("Canonical music configuration global=1 tonal=1 dynamics=1 stereo=1 lo
 
 
 class CorpusTests(unittest.TestCase):
+    def test_original_sha256_pinned_independently_of_excerpt(self):
+        with tempfile.TemporaryDirectory() as d:
+            original = Path(d) / "original.oga"
+            original.write_bytes(b"lossless-source")
+            expected = digest(original)
+            self.assertEqual(verify_original(original, expected), expected)
+            original.write_bytes(b"different-source")
+            with self.assertRaises(ValueError):
+                verify_original(original, expected)
+
     def test_failed_fixed_retains_binding_coverage_without_scores(self):
         report = "\n".join([
             "Canonical music proximity role=fixed domain=1 requested=1 available=0 raw_pct=nan coverage=0.5999 reason=4",
