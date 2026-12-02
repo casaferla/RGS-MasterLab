@@ -47,6 +47,14 @@ PAIRS = (
 )
 
 
+# Directional stress cases reuse the exact six already licensed source tracks.
+# Report as correlated directional cases, not six new recordings.
+ENDPOINT_PAIRS = PAIRS + tuple(
+    (case + "-reverse", reference, source, category + "; reversed direction")
+    for case, source, reference, category in PAIRS
+)
+
+
 # CI135 rejected these exact example pairs before a valid search. Keep this
 # evidence distinct from the outcomes of the new, predeclared full-master pairs.
 HISTORICAL_EXCLUSIONS = (
@@ -556,7 +564,10 @@ def main():
     parser.add_argument("--reports", type=Path, required=True)
     parser.add_argument("--exe", type=Path, required=True)
     parser.add_argument("--ffmpeg", default="ffmpeg")
-    parser.add_argument("--coupled-ab", action="store_true",
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--endpoint-sweep", action="store_true",
+                      help="six predeclared directional cases at the same bounded full Amount policy")
+    mode.add_argument("--coupled-ab", action="store_true",
                         help="additional bounded, nonpublishing comparison on eligible standard pairs")
     args = parser.parse_args()
     import shutil
@@ -569,7 +580,8 @@ def main():
     decoder = dict(version=version, sha256=digest(decoder_path))
     sources, errors = prepare(args.cache.resolve(), args.corpus.resolve(), str(decoder_path))
     exe, corpus, reports = args.exe.resolve(), args.corpus.resolve(), args.reports.resolve()
-    baseline_ok = run_cases(exe, corpus, reports, sources, errors, decoder)
+    baseline_ok = run_cases(exe, corpus, reports, sources, errors, decoder,
+                            pairs=ENDPOINT_PAIRS if args.endpoint_sweep else PAIRS)
     comparison_ok = True
     if args.coupled_ab:
         from l3_public_music_idir_ab import run_selected_comparison
