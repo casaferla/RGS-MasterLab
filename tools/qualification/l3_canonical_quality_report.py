@@ -660,7 +660,7 @@ def summary(report):
     policy = one(policies, "search policy") if policies else {}
     for key in ("bounded_input_gain_hypotheses", "standalone_role_coverage", "finer_second_pass",
                 "gain_coupled_second_pass", "refine_active_input_gain", "fixed_headroom_gain_hypotheses",
-                "joint_headroom_gain_hypothesis", "reserve_second_pass", "robust_tonal_refit", "adaptive_dynamics"):
+                "joint_headroom_gain_hypothesis", "reserve_second_pass", "robust_tonal_refit", "adaptive_dynamics", "tonal_geometry"):
         out[key] = flag(policy, key) if key in policy else None
     if out["fixed_headroom_gain_hypotheses"] and out["bounded_input_gain_hypotheses"]:
         raise ValueError("overlapping gain hypothesis policies")
@@ -784,12 +784,21 @@ def summary(report):
         prefix, moves = count(row, "prefix"), count(row, "moves")
         initial, final = finite(row, "initial_proxy"), finite(row, "final_proxy")
         changed = flag(row, "changed")
+        geometry_moves = count(row, "geometry_moves") if "geometry_moves" in row else 0
+        gain_only = finite(row, "gain_only_proxy") if "gain_only_proxy" in row else final
+        if geometry_moves and out["tonal_geometry"] is not True:
+            raise ValueError("geometry movements without explicit policy")
+        if out["tonal_geometry"] is True and ("geometry_moves" not in row or "gain_only_proxy" not in row):
+            raise ValueError("geometry arm lacks gain-only anchor")
         if (prefix != len(refit_rows) + 1 or prefix > 6 or moves > 3 * prefix or
-                initial < 0 or final < 0 or final > initial or
-                changed != (moves > 0) or changed != (final < initial)):
+                geometry_moves > 4 * prefix or initial < 0 or final < 0 or
+                not final <= gain_only <= initial or (moves > 0) != (gain_only < initial) or
+                (geometry_moves > 0) != (final < gain_only) or
+                changed != (moves + geometry_moves > 0) or changed != (final < initial)):
             raise ValueError("invalid bounded tonal refit audit")
         refit_rows.append(dict(prefix=prefix, moves=moves, initial_proxy=initial,
-                               final_proxy=final, changed=changed))
+                               final_proxy=final, changed=changed, geometry_moves=geometry_moves,
+                               gain_only_proxy=gain_only))
     if refit_rows and out["robust_tonal_refit"] is not True:
         raise ValueError("tonal refit evidence outside explicit policy")
     out["tonal_refit_audit"] = refit_rows
@@ -891,7 +900,7 @@ def bind_provenance(quality, provenance, arm="baseline"):
         raise ValueError("unknown replay arm")
     if (provenance.get("schema") != "rgsml.music-replay-provenance/1"
             or provenance.get("wav_sha256") != EXPECTED
-            or provenance.get("profile") not in ("quality", "transition", "canonical-parity", "canonical-recovery", "canonical-coverage", "canonical-complement", "canonical-idir", "canonical-headroom", "canonical-headroom-complement", "canonical-quality-suite", "canonical-live-owner", "canonical-live-quality", "canonical-idir-reserved", "canonical-peak-repair", "canonical-live-repair", "canonical-headroom-idir", "canonical-peak-repair-idir", "canonical-tonal-refit", "canonical-adaptive-dynamics")
+            or provenance.get("profile") not in ("quality", "transition", "canonical-parity", "canonical-recovery", "canonical-coverage", "canonical-complement", "canonical-idir", "canonical-headroom", "canonical-headroom-complement", "canonical-quality-suite", "canonical-live-owner", "canonical-live-quality", "canonical-idir-reserved", "canonical-peak-repair", "canonical-live-repair", "canonical-headroom-idir", "canonical-peak-repair-idir", "canonical-tonal-refit", "canonical-adaptive-dynamics", "canonical-tonal-geometry")
             or re.fullmatch(r"[a-f0-9]{40}", provenance.get("commit", "")) is None
             or re.fullmatch(r"[a-f0-9]{64}", provenance.get("executable_sha256", "")) is None
             or not isinstance(provenance.get("run_id"), int) or provenance["run_id"] <= 0
