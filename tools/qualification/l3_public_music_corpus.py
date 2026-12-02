@@ -514,6 +514,7 @@ def run_cases(exe, corpus, reports, sources, acquisition_errors=None, decoder=No
                 raise ValueError("native harness exit " + str(run.returncode))
             config = attest_configuration(report)
             outcome = attest_outcome(report)
+            record["attempt_accounting"] = attempt_accounting(report, config)
             record["idir"] = idir_execution_evidence(report)
             record["idir_context"] = idir_context_evidence(report)
             if not 0 <= outcome.get("total_attempts", 0) <= config["total_cap"]:
