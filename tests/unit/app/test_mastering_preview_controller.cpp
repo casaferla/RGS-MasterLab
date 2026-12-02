@@ -807,6 +807,10 @@ void MasteringPreviewControllerTest::testStaleSourceSwitchRejectedEvenWithoutNew
     auto replacement = make_unit_prepared_result();
     std::shared_ptr<render::RenderResult> selected = original;
     int publishCount = 0;
+    std::atomic<bool> unblock{false};
+    std::atomic<int> entered{0};
+    std::mutex gate;
+    std::condition_variable cv;
     MasteringPreviewController controller{
         state.value(),
         [&selected] { return selected; },
@@ -815,14 +819,12 @@ void MasteringPreviewControllerTest::testStaleSourceSwitchRejectedEvenWithoutNew
             return core::Status::success();
         }
     };
-    std::atomic<bool> unblock{false};
-    std::atomic<int> entered{0};
-    std::mutex gate;
-    std::condition_variable cv;
     controller.set_preview_executor([&](const MasteringPreviewController::PreviewJob& job) {
         ++entered;
         std::unique_lock lock(gate);
-        cv.wait(lock, [&] { return unblock.load(); });
+        if(!cv.wait_for(lock,std::chrono::seconds(5),[&] { return unblock.load(); }))
+            return core::Result<render::RenderResult>::failure(core::Error{
+                core::ErrorCode::InvalidState,"TEST_PREVIEW_GATE_TIMEOUT"});
         lock.unlock();
         auto reg = dsp::ModuleRegistry::create_dsp_package_v1();
         auto request = render::RenderRequest::create(
@@ -831,14 +833,15 @@ void MasteringPreviewControllerTest::testStaleSourceSwitchRejectedEvenWithoutNew
         return render::render_preview(*request.value(), *reg.value());
     });
     controller.request_preview();
-    QTRY_VERIFY(entered.load() > 0);
+    QTRY_VERIFY_WITH_TIMEOUT(entered.load()>0,3000);
     // Source identity changes but no second DSP preview is requested.
     selected = replacement;
     unblock = true;
     cv.notify_all();
     QTRY_VERIFY(controller.stale_results_discarded() > 0);
     QCOMPARE(publishCount, 0);
-    QVERIFY(controller.preview_status() != QStringLiteral("READY"));
+    QCOMPARE(controller.preview_status(),QStringLiteral("IDLE"));
+    QCOMPARE(controller.preview_error(),QStringLiteral("PREVIEW_PREPARED_OWNER_CHANGED"));
 }
 
 void MasteringPreviewControllerTest::testRenderFailurePreservesLastGoodAudio()
