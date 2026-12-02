@@ -113,6 +113,7 @@ private slots:
     void testStaleJobRejection();
     void testStaleSourceSwitchRejectedEvenWithoutNewGeneration();
     void testStaleManualEditRejectedWithoutNewGeneration();
+    void testPreviewExecutorReplacementDuringRender();
     void testRenderFailurePreservesLastGoodAudio();
     void testPublisherFailureReportsErrorWithoutCorruptingState();
     void testPreparedInputRemainsImmutable();
@@ -886,6 +887,52 @@ void MasteringPreviewControllerTest::testStaleManualEditRejectedWithoutNewGenera
     controller.request_preview();
     QTRY_COMPARE_WITH_TIMEOUT(controller.preview_status(),QStringLiteral("READY"),10000);
     QCOMPARE(published,1);
+}
+
+void MasteringPreviewControllerTest::testPreviewExecutorReplacementDuringRender()
+{
+    auto registry=dsp::ModuleRegistry::create_dsp_package_v1();
+    QVERIFY(registry);
+    const auto uuid=[](const char* x){return *core::Uuid::parse(x).value();};
+    const auto id=[&](const char* x){return *dsp::ModuleInstanceId::from_uuid(uuid(x)).value();};
+    auto state=MasteringChainState::create_default(*registry.value(),
+        uuid("ae370000-0000-4000-8000-000000000001"),
+        id("ae370000-0000-4000-8000-000000000002"),
+        id("ae370000-0000-4000-8000-000000000003"));
+    QVERIFY(state);
+    auto prepared=make_unit_prepared_result();
+    std::atomic<bool> release{false};
+    std::atomic<int> oldCalls{0},newCalls{0};
+    int published=0;
+    MasteringPreviewController controller{state.value(),[prepared]{return prepared;},
+        [&published](render::RenderResult){++published;return core::Status::success();}};
+    const auto renderJob=[](const MasteringPreviewController::PreviewJob& job){
+        const auto req=render::RenderRequest::create(job.preparedSnapshot->view(),
+            job.preparedSnapshot->view().absolute_range(),job.chain,job.bindings,
+            *core::FrameCount::create(7).value());
+        return render::render_preview(*req.value(),*job.registry);
+    };
+    controller.set_preview_executor([&](const MasteringPreviewController::PreviewJob& job){
+        ++oldCalls;
+        const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(5);
+        while(!release.load()&&std::chrono::steady_clock::now()<deadline)
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        if(!release.load())return core::Result<render::RenderResult>::failure(core::Error{
+            core::ErrorCode::InvalidState,"TEST_PREVIEW_GATE_TIMEOUT"});
+        return renderJob(job);
+    });
+    controller.request_preview();
+    QTRY_COMPARE_WITH_TIMEOUT(oldCalls.load(),1,3000);
+    controller.set_preview_executor([&](const MasteringPreviewController::PreviewJob& job){
+        ++newCalls;return renderJob(job);
+    });
+    controller.request_preview();
+    release=true;
+    QTRY_COMPARE_WITH_TIMEOUT(controller.preview_status(),QStringLiteral("READY"),10000);
+    QCOMPARE(oldCalls.load(),1);
+    QCOMPARE(newCalls.load(),1);
+    QCOMPARE(published,1);
+    QCOMPARE(controller.stale_results_discarded(),1U);
 }
 
 void MasteringPreviewControllerTest::testRenderFailurePreservesLastGoodAudio()
