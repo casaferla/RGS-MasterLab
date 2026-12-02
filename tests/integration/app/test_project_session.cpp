@@ -731,6 +731,8 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
     // before acquiring M18 ownership. Never modify the legacy A/B fixture.
     const bool canonicalVmSmoke=!fullTrackBenchmark&&qEnvironmentVariableIntValue("RGSML_L3_CANONICAL_VIEWMODEL_SMOKE")==1;
     QVERIFY(!stereoSmoke||canonicalVmSmoke);
+    const bool editorSmoke=qEnvironmentVariableIntValue("RGSML_L3_CANONICAL_EDITOR_SMOKE")==1;
+    QVERIFY(!editorSmoke||(canonicalVmSmoke&&stereoSmoke&&nativeRateHz==48000U));
     const bool canonicalMusic=(fullTrackBenchmark&&qEnvironmentVariableIntValue("RGSML_L3_CANONICAL_MUSIC_DIAGNOSTIC")==1)||canonicalVmSmoke;
     const bool protectedP2Owner=qEnvironmentVariableIntValue("RGSML_L3_CANONICAL_PROTECTED_P2_OWNER")==1;
     QVERIFY(!protectedP2Owner||(canonicalMusic&&fullTrackBenchmark&&
