@@ -8,6 +8,9 @@ import wave
 import zipfile
 from l3_public_music_corpus import RATE, SECONDS, wav_excerpt, zip_wav, extract_metrics, PAIRS, attest_outcome, run_cases, attest_configuration, fixed_support_evidence, verify_original, digest, idir_execution_evidence, common_excerpt_frames, MIN_REFERENCE_GRADE_SECONDS, pair_pcm_evidence, idir_context_evidence, attempt_accounting, classify_native_failure
 
+from l3_public_music_endpoints import fixed_scores, observed_endpoint, phase_timing, summarize
+from l3_public_music_corpus import ENDPOINT_PAIRS
+
 
 CONFIG = ("Canonical music policy bounded_input_gain_hypotheses=0 standalone_role_coverage=0 finer_second_pass=0 "
           "gain_coupled_second_pass=0 refine_active_input_gain=0 fixed_headroom_gain_hypotheses=0 "
@@ -18,6 +21,43 @@ CONFIG = ("Canonical music policy bounded_input_gain_hypotheses=0 standalone_rol
 
 
 class CorpusTests(unittest.TestCase):
+    def test_observed_endpoint_is_not_a_composite_candidate(self):
+        report = '\n'.join([
+            'Canonical music observed endpoint admissible=3 complete=2 simultaneous_min_pct=-5',
+            *[f'Canonical music observed endpoint domain={i} independent_max_pct={a} simultaneous_pct={b}'
+              for i, (a, b) in enumerate(zip((70, 60, 30, 95), (9, -5, 15, 20)))],
+            'Canonical music phase timing seed_wall_us=100 seed_lane_work_us=150 idir_wall_us=-1',
+            'Canonical music proximity role=fixed domain=0 available=1 raw_pct=-12',
+            'Canonical music proximity role=fixed domain=1 available=0 raw_pct=nan',
+        ])
+        value = observed_endpoint(report)
+        self.assertEqual(value['simultaneous_min_pct'], -5)
+        self.assertEqual(value['independent_max_pct']['3'], 95)
+        self.assertEqual(value['simultaneous_scores_pct']['3'], 20)
+        self.assertIsNone(observed_endpoint('historical report'))
+        self.assertEqual(fixed_scores(report), {'0': -12, '1': None})
+        self.assertEqual(phase_timing(report), dict(seed_wall_us=100, seed_lane_work_us=150, idir_wall_us=None))
+        with self.assertRaises(ValueError):
+            observed_endpoint(report.replace('simultaneous_min_pct=-5', 'simultaneous_min_pct=30'))
+        with self.assertRaises(ValueError):
+            observed_endpoint(report.replace('complete=2', 'complete=0'))
+
+    def test_summary_excludes_unqualified_scores_and_counts_correlated_pairs(self):
+        rows = [dict(id='a-b', source='a', reference='b', category='same album', harness_pass=True,
+                     outcome='qualified_diagnostic_candidate', candidate_ready=True,
+                     scores={'fresh': {'0': -4, '1': 2, '2': 40, '3': 55, 'total': 10}}),
+                dict(id='b-a', source='b', reference='a', category='same album reversed', harness_pass=False,
+                     outcome='native_harness_failed', candidate_ready=True,
+                     scores={'fresh': {'0': 90, '1': 90, '2': 90, '3': 90, 'total': 90}})]
+        result = summarize(dict(schema='rgsml.public-corpus/1', diagnostic_only=True, cases=rows))
+        self.assertEqual(result['directional_cases'], 2)
+        self.assertEqual(result['unique_sources'], 2)
+        self.assertEqual(result['fresh_score_statistics_pct']['Tonal']['median'], -4)
+        self.assertEqual(result['fresh_all_four_above_50_count'], 0)
+        self.assertEqual(len(ENDPOINT_PAIRS), 2 * len(PAIRS))
+        self.assertEqual({(s, r) for _, s, r, _ in ENDPOINT_PAIRS[len(PAIRS):]},
+                         {(r, s) for _, s, r, _ in PAIRS})
+
     def test_idir_actual_trials_not_inferred_from_policy(self):
         # Compact projection of the native CI133 owner ledger grammar.
         report = "\n".join([
