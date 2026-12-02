@@ -234,7 +234,7 @@ def fixed_support_evidence(report):
     return out
 
 
-def attest_configuration(report):
+def attest_configuration(report, idir_mode="standard"):
     """The recorded corpus policy is verified from native evidence,
     not merely inferred from environment variables sent to the harness."""
     def record(marker, prefix=""):
