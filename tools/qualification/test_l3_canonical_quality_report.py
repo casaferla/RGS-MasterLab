@@ -66,6 +66,10 @@ class QualityReportTests(unittest.TestCase):
         evidence.append("Canonical actual numerical: 27 bindings, proximity, M16, protected and stereo PASS; provisional only")
         qualified = bind_provenance(summary(report() + "\n" + "\n".join(evidence)), manifest)
         self.assertTrue(qualified["live_owner_bridge"]["actual_native_numerical_passed"])
+        native_rates = dict(manifest, profile="canonical-native-rates")
+        self.assertTrue(bind_provenance(qualified, native_rates)["live_owner_bridge"])
+        with self.assertRaises(ValueError):
+            bind_provenance(summary(report()), native_rates)
         with self.assertRaises(ValueError):
             summary(report() + "\n" + "\n".join(evidence + evidence[-1:]))
         self.assertEqual(qualified["live_owner_bridge"]["pcm_sha256"], "a"*64)
