@@ -12069,9 +12069,14 @@ void ProjectSessionTest::product_p2_slot_session_and_project_roundtrip()
     QVERIFY(QFileInfo::exists(untouchedPath));
     const QVariantList p2Amounts{67,81,73,92,55};
     QVERIFY(author.project.setAutoMatchAmounts(p2Amounts));
+    const auto beforeDormantRevision=author.masteringChainState->chain().revision();
+    const auto beforeDormantBindings=author.masteringChainState->execution_bindings();
     p->setCeilingDbTp(-4.5);
     p->setDriveDb(7.0);
     p->setMarginPercent(5);
+    QCOMPARE(author.masteringChainState->chain().revision(),beforeDormantRevision);
+    QVERIFY(author.masteringChainState->execution_bindings()==beforeDormantBindings);
+    QCOMPARE(author.masteringChainState->module_count(),ordinaryCount);
     QVERIFY(!author.masteringChainState->streaming_p2_preview_instance_id());
     p->setBypass(false);
     QVERIFY(!p->bypass());
@@ -12083,6 +12088,12 @@ void ProjectSessionTest::product_p2_slot_session_and_project_roundtrip()
     QVERIFY2(QFileInfo::exists(activePath),author.project.error_message().toUtf8().constData());
     const auto activeSaved=load_project(activePath);
     QVERIFY(activeSaved);
+    QCOMPARE(activeSaved.value()->document().chains.size(),std::size_t{1});
+    const auto& activeModules=activeSaved.value()->document().chains.front().modules;
+    QCOMPARE(activeModules.size(),ordinaryCount+1U);
+    QCOMPARE(activeModules.back().instanceId,p2Id.uuid());
+    QCOMPARE(activeModules.back().typeId,std::string("rgsml.dsp.streaming-true-peak-limiter"));
+    QVERIFY(!activeModules.back().userBypass);
     const auto persistedActiveAmounts=preferences::read_project_amounts(activeSaved.value()->document().extensions);
     QVERIFY(persistedActiveAmounts&&persistedActiveAmounts.value()->has_value()&&**persistedActiveAmounts.value()==expectedAmounts);
     const auto activeDraft=app::l3_automatch::read_project_p2_draft(activeSaved.value()->document().extensions);
@@ -12189,6 +12200,8 @@ void ProjectSessionTest::product_p2_slot_session_and_project_roundtrip()
     QCOMPARE(p->drive_db(),defaults.value()->drive_db());
     QCOMPARE(p->margin_percent(),defaults.value()->margin_percent());
     QCOMPARE(reopened.project.auto_match_amounts(),(QVariantList{100,100,100,100,100}));
+    QCOMPARE(reopened.masteringChainState->module_count(),ordinaryCount);
+    qInfo("P2 project policy: ordinary=%zu dormant non-audible, active terminal unique, Amount roundtrip",ordinaryCount);
 }
 
 void ProjectSessionTest::p2_fifth_module_project_roundtrip_and_atomic_rejection()
