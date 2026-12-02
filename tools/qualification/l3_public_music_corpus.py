@@ -466,7 +466,9 @@ def run_cases(exe, corpus, reports, sources, acquisition_errors=None, decoder=No
                    RGSML_L3_CANONICAL_SEED_LANES="1", RGSML_L3_CANONICAL_GAIN_HYPOTHESES="0",
                    RGSML_L3_CANONICAL_HEADROOM_GAIN="0", RGSML_L3_CANONICAL_ROLE_COVERAGE="0",
                    RGSML_L3_CANONICAL_COMPLEMENTS="0", RGSML_L3_CANONICAL_IDIR_MODE="standard",
-                   RGSML_L3_TONAL_GEOMETRY="0", RGSML_L3_CANONICAL_TONAL_REFIT="0")
+                   RGSML_L3_CANONICAL_JOINT_HEADROOM="0", RGSML_L3_CANONICAL_PEAK_REPAIRS="0",
+                   RGSML_L3_CANONICAL_PROTECTED_P2_OWNER="0", RGSML_L3_CANONICAL_VIEWMODEL_SMOKE="0",
+                   RGSML_L3_ADAPTIVE_DYNAMICS="0", RGSML_L3_TONAL_GEOMETRY="0", RGSML_L3_CANONICAL_TONAL_REFIT="0")
         started = time.monotonic()
         try:
             record["pair_pcm"] = pair_pcm_evidence(corpus, sources, source, reference)
