@@ -420,15 +420,13 @@ bool AutoMatchViewModel::can_copy_verification_diagnostics()const {
         !product_.upstream.project.private_current_linked_pcm_sha256(
             selector_.processed_realization_snapshot()).isEmpty();
 }
-bool AutoMatchViewModel::copyVerificationDiagnostics()const {
-    if(!can_copy_verification_diagnostics())return false;
-    auto* clipboard=QGuiApplication::clipboard();
-    if(!clipboard)return false;
+QString AutoMatchViewModel::verification_diagnostics_text()const {
+    if(!can_copy_verification_diagnostics())return {};
     const auto processed=selector_.processed_realization_snapshot();
     if(canonical_selected()){
         const auto* evidence=canonicalAction_->numerical_evidence();
         const auto* diagnostic=canonicalAction_->diagnostic_for_qualification();
-        if(!processed||!evidence||!diagnostic||!diagnostic->search)return false;
+        if(!processed||!evidence||!diagnostic||!diagnostic->search)return {};
         const auto view=processed->view();
         QString report=QStringLiteral("RGS MasterLab AutoMatch canonical numerical evidence (not formal qualification)\n");
         report+=QStringLiteral("PROCESSED native PCM SHA256: %1\n").arg(QString::fromStdString(evidence->pcm_sha256));
@@ -437,7 +435,7 @@ bool AutoMatchViewModel::copyVerificationDiagnostics()const {
         report+=QStringLiteral("Elapsed search: %1\n").arg(elapsed_time_text());
         report+=can::search_ledger_text(*diagnostic)+QLatin1Char('\n');
         const auto* amount=canonicalAction_->measured_amount();
-        if(!amount)return false;
+        if(!amount)return {};
         const auto domains=can::ProductUiProjection{*canonicalAction_}.achieved_match();
         static constexpr const char* names[]={"Total","Tonal","Dynamics","Stereo","Loudness"};
         for(qsizetype i=0;i<domains.size()&&i<5;++i){
@@ -453,10 +451,10 @@ bool AutoMatchViewModel::copyVerificationDiagnostics()const {
         report+=QStringLiteral("Actual M16 peak: %1 dBTP\n")
             .arg(evidence->full_m16_peak>0.0?QString::number(20.0*std::log10(evidence->full_m16_peak),'f',3):QStringLiteral("-inf"));
         report+=QStringLiteral("Canonical actual numerical: 27 bindings, proximity, M16, protected and stereo PASS\n");
-        clipboard->setText(report);return true;
+        return report;
     }
     const auto digest=product_.upstream.project.private_current_linked_pcm_sha256(processed);
-    if(!processed||digest.isEmpty())return false;
+    if(!processed||digest.isEmpty())return {};
     const auto view=processed->view();
     const auto& perf=action_.result()->result.performance;
     QString report=QStringLiteral("RGS MasterLab AutoMatch numerical evidence (not formal qualification)\n");
@@ -468,6 +466,14 @@ bool AutoMatchViewModel::copyVerificationDiagnostics()const {
     report+=QStringLiteral("Paired trials: %1; candidate pairs=%2; shared companion dispatches=%3\n")
         .arg(perf.candidate_pair_attempts).arg(perf.candidate_pairs).arg(perf.shared_companion_dispatches);
     report+=QStringLiteral("M13: NUMERICAL CHECK PASSED\n");
+    return report;
+}
+bool AutoMatchViewModel::copyVerificationDiagnostics()const {
+    if(!qobject_cast<QGuiApplication*>(QCoreApplication::instance()))return false;
+    const auto report=verification_diagnostics_text();
+    if(report.isEmpty())return false;
+    auto* clipboard=QGuiApplication::clipboard();
+    if(!clipboard)return false;
     clipboard->setText(report);
     return true;
 }
