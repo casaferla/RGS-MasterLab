@@ -1187,6 +1187,18 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                 QTRY_VERIFY_WITH_TIMEOUT(session.project.private_m12_audition_publication()==
                     app::ProjectSessionViewModel::M12AuditionPublication::ready,180000);
                 qInfo("Canonical editor smoke: Input Gain typed parameter mutation");
+                session.eqViewModel->refreshFromAuthority();
+                session.eqViewModel->selectBand(0);
+                QVERIFY(session.eqViewModel->gain_applicable());
+                const bool eqBypass=session.eqViewModel->bypass();
+                const double auditEqGain=session.eqViewModel->gain()==2.25?-2.25:2.25;
+                session.eqViewModel->setDraftGain(auditEqGain);
+                QVERIFY(session.eqViewModel->commitDraft());
+                QCOMPARE(session.eqViewModel->gain(),auditEqGain);
+                QCOMPARE(session.eqViewModel->bypass(),eqBypass);
+                QTRY_VERIFY_WITH_TIMEOUT(session.project.private_m12_audition_publication()==
+                    app::ProjectSessionViewModel::M12AuditionPublication::ready,180000);
+                qInfo("Canonical editor smoke: Parametric EQ typed parameter mutation");
                 const auto bypassBindings=session.masteringChainState->execution_bindings();
                 const auto bypassPcm=session.selector.processed_realization_snapshot();
                 QVERIFY(bypassPcm&&bypassPcm->view().format().channel_count()==2U);
