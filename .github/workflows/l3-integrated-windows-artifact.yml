@@ -1962,6 +1962,12 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'NATIVE_MUSIC_REFERENCE_DOWNLOAD_FAILED' }
           $ffmpeg=(python -c "import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())").Trim()
           if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $ffmpeg -PathType Leaf)) { throw 'NATIVE_MUSIC_CONVERTER_MISSING' }
+          $probe=Join-Path $evidence.FullName 'converter-probe.txt'
+          python ./tools/qualification/test_l3_native_music_real_src.py --ffmpeg "$ffmpeg" | Tee-Object -FilePath $probe
+          if ($LASTEXITCODE -ne 0) { throw 'NATIVE_MUSIC_REAL_SRC_PROBE_FAILED' }
+          foreach ($rate in @(44100,48000,88200,96000,176400,192000)) {
+            if (!(Select-String -LiteralPath $probe -SimpleMatch "NATIVE_SRC_PROBE_PASS Fs=$rate channels=2 frames=$rate" -Quiet)) { throw "NATIVE_MUSIC_SRC_PROBE_MISSING=$rate" }
+          }
           $derived=Join-Path $root.FullName 'derived'
           $manifest=Join-Path $evidence.FullName 'fixture.json'
           python ./tools/qualification/l3_native_music_rate_fixture.py --prepared "$source" --reference "$reference" --output-dir "$derived" --manifest "$manifest" --ffmpeg "$ffmpeg" --rate ${{ matrix.rate }}
