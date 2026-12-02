@@ -1458,6 +1458,47 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             qInfo("Canonical ViewModel export predecessor: native same-rate M17 bypass bridge bit-identical; no M16 or export receipt");
         }
         qInfo("Canonical ViewModel export predecessor: exact accepted PROCESSED and current chain captured; no export authority");
+        if(!protectedP2Owner){
+            // Exercise the real deferred M17 worker on one full music
+            // replay; the separate protected-P2 replay retains its existing
+            // boundary test and avoids a second costly full export.
+            session.transport.set_pcm_prepare_handler([&session](audio::AudioBufferView view,
+                    std::shared_ptr<const void> lease,std::optional<core::RealizationId> realizationId)->core::Status{
+                if(!lease)return core::Status::failure(core::Error{
+                    core::ErrorCode::InvalidState,"CANONICAL_EXPORT_REQUIRES_PCM_OWNER"});
+                session.observed->state=core::PlaybackState::STOPPED;
+                session.observed->position=view.absolute_start_frame();
+                session.observed->duration=view.frame_count();
+                session.observed->loop.reset();
+                session.observed->audibleRealization={core::AudibleHandoffPhase::NEW,realizationId};
+                return core::Status::success();
+            });
+            QVERIFY(session.selector.switch_to(app::AuditionTarget::PROCESSED));
+            QVERIFY(terminal.value()->set_ceiling_db_tp(-1.0));
+            QVERIFY(terminal.value()->set_user_bypass(false));
+            QVERIFY(M18ProductCompleteBinding::reconcile_after_product_mutation(controllers,fanout));
+            const auto masterRate=core::SampleRate::create(rate.master_rate_hz());
+            QVERIFY(masterRate&&*masterRate.value()==editedReopen->view().format().sample_rate());
+            const auto invocationsBefore=renderer.render_invocation_count();
+            const auto begin=m17.request_private(*masterRate.value(),true);
+            QVERIFY2(begin,begin?"":begin.error()->message().c_str());
+            QTRY_VERIFY_WITH_TIMEOUT(m17.status()!=QStringLiteral("RENDERING"),300000);
+            QCOMPARE(m17.status(),QStringLiteral("READY_TO_INSTALL"));
+            QCOMPARE(renderer.render_invocation_count(),invocationsBefore+1U);
+            const auto verified=m17.capture_m18_verified_stage_for_worker(*masterRate.value());
+            QVERIFY(verified&&verified==candidates.staged());
+            QVERIFY(verified->rendered.manual_owner==editedReopen);
+            QVERIFY(verified->prepared_owner==reopenedPrepared);
+            QVERIFY(verified->original_manual_realization_id==*reopenedProcessedId);
+            QCOMPARE(verified->accepted_ceiling_db_tp,-1.0);
+            QVERIFY(!verified->rendered.used_candidate_src);
+            QVERIFY(!verified->rendered.terminal.checked.terminal.bypassed);
+            QVERIFY(verified->rendered.terminal.checked.final_check);
+            QVERIFY(M18ProductCompleteBinding::can_offer_verified_master(controllers,fanout));
+            QVERIFY(session.selector.processed_realization_snapshot()==editedReopen);
+            QVERIFY(session.masteringChainState->execution_bindings()==finalBindings);
+            qInfo("Canonical ViewModel export active M17: exact ordinary predecessor, one real worker render and M16 checked master");
+        }
         qInfo("Canonical ViewModel fine tuning: ordinary editor, obsolete history retired, exact PCM archive reopen");
         if(protectedP2Owner)qInfo("Canonical ViewModel protected P2: actual start/Apply/M13/Undo/Redo/fine tuning/archive, terminal unchanged");
         return;
