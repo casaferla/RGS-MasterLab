@@ -291,8 +291,12 @@ MasteringPreviewController::~MasteringPreviewController()
     {
         const std::lock_guard<std::mutex> lock(workerMutex_);
         workerStopping_ = true;
+        pendingJob_.reset();
     }
     workerCond_.notify_all();
+    // Join while every member (including research log configuration) and
+    // the QObject receiving queued results is still alive.
+    if(workerThread_.joinable())workerThread_.join();
 }
 
 void MasteringPreviewController::set_chain_state(MasteringChainState* chainState) noexcept
