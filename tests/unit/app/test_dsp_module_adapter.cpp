@@ -34,6 +34,7 @@ private slots:
     void testTransientActivityProjectionRejectsMalformedWindows();
     void testDynamicActivityProjectionRejectsMalformedBands();
     void testActivityProjectionPreservesPlaybackMetadata();
+    void testActivityProjectionEnforcesResourceAndFrameLimits();
     void testManualActivityRebindRetiresOldSignals();
     void testOptInStereoMsModuleSelection();
     void testStableInstanceIds();
@@ -125,6 +126,26 @@ void DspModuleAdapterTest::testActivityProjectionPreservesPlaybackMetadata()
         QCOMPARE(result.value(QStringLiteral("stateText")).toString(),
             paused?QStringLiteral("PAUSED"):QStringLiteral("PLAYBACK SYNCED"));
     }
+}
+
+void DspModuleAdapterTest::testActivityProjectionEnforcesResourceAndFrameLimits()
+{
+    render::linked_activity::LinkedActivityWindow window;
+    window.realization_id=core::RealizationId{9};
+    window.sample_rate_hz=48000U;
+    window.audible_frame=4096U;
+    for(std::uint64_t frame=0;frame<4096U;++frame)
+        window.transient.push_back({frame,frame+1U,0,0,0,0,0,0});
+    const auto project=[](const auto& value){return l3_automatch::project_linked_activity_qt(value);};
+    QCOMPARE(project(window).value(QStringLiteral("buckets")).toList().size(),qsizetype{4096});
+    window.transient.push_back({4096U,4097U,0,0,0,0,0,0});
+    window.audible_frame=4097U;
+    QVERIFY(project(window).isEmpty());
+    window.transient.resize(1U);
+    window.audible_frame=9007199254740992ULL;
+    QVERIFY(project(window).isEmpty());
+    window.audible_frame=0U;
+    QVERIFY(project(window).isEmpty());
 }
 
 void DspModuleAdapterTest::testManualActivityRebindRetiresOldSignals()
