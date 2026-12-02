@@ -1574,6 +1574,26 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             QVERIFY(exporter->acknowledge());
             QVERIFY(M18ProductCompleteBinding::can_offer_verified_master(controllers,fanout));
             qInfo("Canonical ViewModel export F32: explicit consent, real M18 transaction, verified delivery without second M17 render");
+            // A second explicit consent uses the SAME verified master;
+            // the PCM24 path must dither by absolute frame and channel.
+            constexpr std::uint64_t ditherSeed=UINT64_C(0x7d910351cbd3a661);
+            const auto pcmPath=dir.filePath(QStringLiteral("canonical-export-pcm24.wav"));
+            const auto pcmDest=platform::windows::WindowsResourceWriter::make_write_reference(
+                pcmPath.toUtf8().toStdString(),"canonical-export-pcm24.wav");
+            QVERIFY(pcmDest);
+            QVERIFY(Dispatch::begin_full(controllers,fanout,*exporter,verified,*pcmDest.value(),
+                audio::WavSampleFormat::PCM_S24,ditherSeed,-1.0,true));
+            QTRY_VERIFY_WITH_TIMEOUT(exporter->snapshot().phase==ExportPhase::VERIFIED_DELIVERED||
+                exporter->snapshot().phase==ExportPhase::FAILED,300000);
+            QCOMPARE(exporter->snapshot().phase,ExportPhase::VERIFIED_DELIVERED);
+            QCOMPARE(exporter->snapshot().encoded_frames,static_cast<std::uint64_t>(master.frame_count().value()));
+            verifyReadback(pcmPath,audio::WavSampleFormat::PCM_S24,ditherSeed);
+            QVERIFY(exporter->acknowledge());
+            QCOMPARE(renderer.render_invocation_count(),invocationsBefore+1U);
+            QVERIFY(m17.capture_m18_verified_stage_for_worker(*masterRate.value())==verified);
+            QVERIFY(session.selector.processed_realization_snapshot()==editedReopen);
+            QVERIFY(session.masteringChainState->execution_bindings()==finalBindings);
+            qInfo("Canonical ViewModel export PCM24: independent consent, absolute-frame Philox and complete disk readback");
         }
         qInfo("Canonical ViewModel fine tuning: ordinary editor, obsolete history retired, exact PCM archive reopen");
         if(protectedP2Owner)qInfo("Canonical ViewModel protected P2: actual start/Apply/M13/Undo/Redo/fine tuning/archive, terminal unchanged");
