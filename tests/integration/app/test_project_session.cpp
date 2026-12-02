@@ -1020,6 +1020,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                     QVERIFY(ids()==initialIds);
                 }
             }
+            qInfo("Canonical ViewModel smoke invalid Amount matrix Fs=%u slots=5 cases=25",static_cast<unsigned>(nativeRateHz));
             const auto afterInvalidSettings=fanout.current_owner_snapshot();
             QVERIFY(afterInvalidSettings&&afterInvalidSettings->epoch==stableEpoch->epoch);
             QVERIFY(!vm.busy()&&!vm.breathing_active()&&!vm.can_cancel());
