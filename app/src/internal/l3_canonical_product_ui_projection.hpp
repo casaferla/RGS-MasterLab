@@ -1,6 +1,7 @@
 #pragma once
 #include "l3_canonical_clean_product_action.hpp"
 #include "l3_automatch_measured_ui_reporting.hpp"
+#include "l3_canonical_endpoint_observations.hpp"
 #include <QStringList>
 #include <cmath>
 
@@ -64,6 +65,18 @@ namespace rgsml::app::l3_automatch::canonical {
         text+=QStringLiteral("\nIDIR wall: %1 s").arg(seconds(*run.search.idir_wall_us));
     if(run.fresh_attempts)
         text+=QStringLiteral("\nFresh replay wall: %1 s").arg(seconds(run.fresh_elapsed_us));
+    const auto endpoint=observed_endpoint(run.search);
+    const auto pct=[](const std::optional<double>& v){return v?QString::number(100.0*(*v),'f',2):QStringLiteral("unavailable");};
+    QStringList separate,joint;
+    for(std::size_t d=0;d<4U;++d){
+        separate.append(pct(endpoint.independent_max[d]));
+        joint.append(pct(endpoint.simultaneous_scores[d]));
+    }
+    text+=QStringLiteral("\nMeasured admissible trials: %1; all four comparable: %2")
+        .arg(q(endpoint.admissible_observations)).arg(q(endpoint.complete_observations));
+    text+=QStringLiteral("\nObserved independent maxima (T/D/S/L, not one candidate): %1").arg(separate.join(QStringLiteral(", ")));
+    text+=QStringLiteral("\nObserved best simultaneous minimum: %1; one trial (T/D/S/L): %2")
+        .arg(pct(endpoint.simultaneous_min),joint.join(QStringLiteral(", ")));
     if(run.search.refinement){
         const auto& ledger=run.search.refinement->ledger;
         text+=QStringLiteral("\nIDIR: %1 passes, %2 accepted changes, stop code %3")
