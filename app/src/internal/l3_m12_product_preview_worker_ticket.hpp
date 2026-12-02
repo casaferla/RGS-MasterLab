@@ -238,7 +238,7 @@ render_m12_exact_product_preview_job(
     std::unique_ptr<render::linked_activity::LinkedActivityRenderCapture> activity;
     auto result=render_restored_m12_full_native_pcm_once(
         *ticket.replay,*ticket.exact_prepared_owner,maximum_block_frames,
-        nullptr,nullptr,&activity);
+        nullptr,job.cancellation.get(),&activity);
     if(result&&activity)
         static_cast<void>(result.value()->adopt_linked_activity(
             std::move(activity),ticket.replay->exact_plan_checksum));
