@@ -244,6 +244,13 @@ def attest_configuration(report):
             raise ValueError("missing or duplicate " + marker)
         return dict(re.findall(r"([a-zA-Z0-9_]+)=([^\s]+)", lines[0]))
 
+    policy = record("Canonical music policy ")
+    expected_policy = ("bounded_input_gain_hypotheses", "standalone_role_coverage",
+                       "finer_second_pass", "gain_coupled_second_pass", "refine_active_input_gain",
+                       "fixed_headroom_gain_hypotheses", "joint_headroom_gain_hypothesis",
+                       "reserve_second_pass", "robust_tonal_refit", "adaptive_dynamics", "tonal_geometry")
+    if any(policy.get(key) != "0" for key in expected_policy):
+        raise ValueError("unexpected exploratory policy in standard corpus")
     config = record("Canonical music configuration ")
     for key in ("global", "tonal", "dynamics", "stereo", "loudness"):
         if float(config[key]) != 1.0:
