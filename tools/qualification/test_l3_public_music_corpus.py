@@ -24,11 +24,15 @@ class CorpusTests(unittest.TestCase):
             "Canonical music IDIR summary passes=2 stop=2 accepted=1",
         ])
         self.assertEqual(idir_execution_evidence(report),
-                         dict(attempts=4, accepted=1, measured=4, gain_coupled=0, passes=2))
+                         dict(attempts=4, accepted=1, measured=4, gain_coupled=0,
+                              gain_coupled_measured=0, passes=2, pass_attempts=[2, 2], stop=2))
         self.assertIsNone(idir_execution_evidence("no search"))
         for bad in (report.replace("idir_trials=4", "idir_trials=3"),
                     report.replace("stop=2 accepted=1", "stop=2 accepted=2"),
-                    report.replace("admissible=1 accepted=1", "admissible=0 accepted=1")):
+                    report.replace("admissible=1 accepted=1", "admissible=0 accepted=1"),
+                    report.replace("gain_coupled=0 pass_index=0", "gain_coupled=1 pass_index=0"),
+                    report.replace("passes=2 stop=2", "passes=1 stop=2"),
+                    report.replace("passes=2 stop=2", "passes=2 stop=0")):
             with self.assertRaises(ValueError):
                 idir_execution_evidence(bad)
 
