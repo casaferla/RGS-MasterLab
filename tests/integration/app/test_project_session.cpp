@@ -11051,6 +11051,29 @@ void ProjectSessionTest::stereo_ms_four_module_project_roundtrip_and_atomic_reje
 
 void ProjectSessionTest::product_p2_slot_session_and_project_roundtrip()
 {
+    // The preference codec must coexist with Requested amounts and
+    // preserve opaque vendor fields. Removing it must not delete any
+    // unrelated project metadata or create processing nodes.
+    namespace preferences=app::l3_automatch;
+    const auto unrelated=project::OpaqueJsonValue::parse(
+        R"({"rgsml.autoMatchAmounts.v1":[67,81,73,92,55],"vendor.future":{"a":[true,7,"keep"]}})");
+    QVERIFY(unrelated);
+    const auto draftOnly=dsp::StreamingTruePeakLimiterParameters::create(-3.25,2.5,4);
+    QVERIFY(draftOnly);
+    const auto combined=preferences::with_project_p2_draft(*unrelated.value(),std::optional{*draftOnly.value()});
+    QVERIFY(combined);
+    const auto restoredDraft=preferences::read_project_p2_draft(*combined.value());
+    QVERIFY(restoredDraft&&*restoredDraft.value()==std::optional{*draftOnly.value()});
+    const auto amounts=preferences::read_project_amounts(*combined.value());
+    QVERIFY(amounts&&amounts.value()->has_value());
+    const preferences::ProjectAmounts expectedAmounts{67,81,73,92,55};
+    QVERIFY(**amounts.value()==expectedAmounts);
+    QVERIFY(!preferences::only_known_presentation_extensions(*combined.value()));
+    const auto removed=preferences::with_project_p2_draft(*combined.value(),std::nullopt);
+    QVERIFY(removed&&*removed.value()==*unrelated.value());
+    const auto empty=preferences::with_project_p2_draft(project::OpaqueJsonValue::empty_object(),std::optional{*draftOnly.value()});
+    QVERIFY(empty&&preferences::only_known_presentation_extensions(*empty.value()));
+
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
     const auto sourcePath=wav(dir,QStringLiteral("p2-slot-source.wav"),31);
