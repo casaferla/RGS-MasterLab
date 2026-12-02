@@ -16,6 +16,9 @@ void DspModuleAdapter::bind_manual_activity(MasteringChainState* state,
     MasteringPreviewController* preview,AuditionSourceSelector* selector,
     PlaybackTransportViewModel* transport)
 {
+    if(manualActivitySelector_)disconnect(manualActivitySelector_.data(),&AuditionSourceSelector::changed,this,&DspModuleAdapter::activityChanged);
+    if(manualActivityTransport_)disconnect(manualActivityTransport_.data(),&PlaybackTransportViewModel::linkedActivityClockChanged,this,&DspModuleAdapter::activityChanged);
+    if(manualActivityPreview_)disconnect(manualActivityPreview_.data(),&MasteringPreviewController::changed,this,&DspModuleAdapter::activityChanged);
     manualActivityState_=state;
     manualActivityPreview_=preview;
     manualActivitySelector_=selector;
@@ -27,7 +30,7 @@ void DspModuleAdapter::bind_manual_activity(MasteringChainState* state,
 
 QVariantMap DspModuleAdapter::linked_activity() const
 {
-    if(!manualActivityState_||!manualActivityPreview_||!manualActivitySelector_||!manualActivityTransport_)return {};
+    if(QThread::currentThread()!=thread()||!manualActivityState_||!manualActivityPreview_||!manualActivitySelector_||!manualActivityTransport_)return {};
     const auto id=instance_id();
     for(const auto& node:manualActivityState_->chain().instances()) {
         if(QString::fromStdString(node.instance_id().to_string())!=id)continue;
