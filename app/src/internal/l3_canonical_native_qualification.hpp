@@ -1,6 +1,7 @@
 #pragma once
 #include "l3_canonical_qualification_context.hpp"
 #include "l3_native_candidate_safety_audit.hpp"
+#include "l3_m11_shadow_protection_ledger.hpp"
 #include "l3_m10_original_definition_authority.hpp"
 #include "l3_m10_authoritative_candidate_cost.hpp"
 #include "l3_m08_native_gold_proximity.hpp"
@@ -23,6 +24,7 @@ struct NativeDraftQualification final {
     // Fresh-only digest of the very PCM measured by the native analyzers.
     // No additional render and no hashing of every exploratory trial.
     std::string fresh_pcm_sha256{};
+    std::shared_ptr<const m11_frozen::ProtectionShadow> protection_shadow{};
     [[nodiscard]] bool admissible_diagnostic()const noexcept {
         return target.valid_measured()&&proximity.canonical_population_current&&safety.passes();
     }
@@ -106,8 +108,13 @@ struct NativeDraftQualification final {
        (cancellation&&cancellation->load(std::memory_order_acquire)))return {};
     const auto components=native_component_residuals(fixed,*population,amount,assessed.corrective,*residuals);
     if(!components||(cancellation&&cancellation->load(std::memory_order_acquire)))return {};
+    const auto shadow=m11_frozen::native_protection_shadow(fixed,*population,amount);
+    // Shadow is evidence only. Keep strict admission unchanged even if
+    // shadow diagnostics are unavailable or fail to reconcile.
+    const auto shadow_evidence=shadow&&shadow->strict==safety.protected_k.is_admissible()?
+        std::make_shared<const m11_frozen::ProtectionShadow>(*shadow):nullptr;
     return NativeDraftQualification{job.candidate().candidate_identity,*ticket,
         std::move(target),std::move(proximity),std::move(safety),*residuals,*components,*population,
-        measured.m16_actual_p2_output.global_linear_peak(),independent_ceiling,*context,pass,std::move(freshDigest)};
+        measured.m16_actual_p2_output.global_linear_peak(),independent_ceiling,*context,pass,std::move(freshDigest),shadow_evidence};
 }
 } // namespace rgsml::app::l3_automatch::canonical
