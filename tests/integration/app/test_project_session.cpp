@@ -1245,6 +1245,17 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                 QTRY_VERIFY_WITH_TIMEOUT(session.project.private_m12_audition_publication()==
                     app::ProjectSessionViewModel::M12AuditionPublication::ready,180000);
                 qInfo("Canonical editor smoke: Transient Shaper typed parameter mutation");
+                session.stereoViewModel->refreshFromAuthority();
+                const bool stereoBypass=session.stereoViewModel->bypass();
+                const double auditMid=session.stereoViewModel->mid_gain_db()==1.0?-1.0:1.0;
+                QVERIFY(session.stereoViewModel->setDraftMidGainDb(auditMid));
+                QVERIFY(session.stereoViewModel->commitDraft());
+                QCOMPARE(session.stereoViewModel->mid_gain_db(),auditMid);
+                QCOMPARE(session.stereoViewModel->bypass(),stereoBypass);
+                QTRY_VERIFY_WITH_TIMEOUT(session.project.private_m12_audition_publication()==
+                    app::ProjectSessionViewModel::M12AuditionPublication::ready,180000);
+                QVERIFY(ids()==initialIds&&!vm.can_adopt()&&!vm.can_undo()&&!vm.can_redo());
+                qInfo("Canonical editor smoke: Stereo M/S typed parameter mutation");
                 const auto bypassBindings=session.masteringChainState->execution_bindings();
                 const auto bypassPcm=session.selector.processed_realization_snapshot();
                 QVERIFY(bypassPcm&&bypassPcm->view().format().channel_count()==2U);
