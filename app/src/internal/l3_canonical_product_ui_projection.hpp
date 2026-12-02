@@ -52,6 +52,15 @@ namespace rgsml::app::l3_automatch::canonical {
         const auto& ledger=run.search.refinement->ledger;
         text+=QStringLiteral("\nIDIR: %1 passes, %2 accepted changes, stop code %3")
             .arg(ledger.passes).arg(q(ledger.accepted_count())).arg(static_cast<int>(ledger.stop));
+        std::size_t coupled=0U,coupledMeasured=0U,coupledAccepted=0U;
+        for(const auto& item:ledger.attempts)if(item.gain_coupled){
+            ++coupled;coupledMeasured+=item.measured?1U:0U;coupledAccepted+=item.accepted?1U:0U;
+        }
+        text+=QStringLiteral("\nIDIR coupled gain: %1 proposed blocks, %2 dispatched blocks, %3 trials, %4 measured, %5 accepted")
+            .arg(q(ledger.coupled_blocks_proposed)).arg(q(ledger.coupled_blocks_dispatched))
+            .arg(q(coupled)).arg(q(coupledMeasured)).arg(q(coupledAccepted));
+        if(ledger.eligible_slot_mask)
+            text+=QStringLiteral("\nIDIR eligible slot mask: %1").arg(*ledger.eligible_slot_mask);
     }
     return text;
 }
