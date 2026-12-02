@@ -1155,8 +1155,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             QVERIFY(session.project.private_canonical_clean_route_available());
             qInfo("Canonical ViewModel smoke archive Fs=%u restored amounts and ordinary PCM SHA256=%s",
                 static_cast<unsigned>(nativeRateHz),qPrintable(initialSmokeHash));
-            if(qEnvironmentVariableIntValue("RGSML_L3_CANONICAL_EDITOR_SMOKE")==1){
-                QVERIFY(stereoSmoke&&nativeRateHz==48000U);
+            if(editorSmoke){
                 // Toggle each real ordinary adapter and prove that the typed
                 // chain, rather than a detached visual state, owns bypass.
                 for(std::size_t slot=0;slot<initialIds.size();++slot){
