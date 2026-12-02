@@ -1333,6 +1333,49 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                     QVERIFY(session.selector.processed_realization_snapshot()==reopenedBypass);
                 }
                 qInfo("Canonical editor smoke: no-op bypass preserves chain revision, owner epoch and PCM");
+                // Real sealed render sidecars, actual Product selector and
+                // transport, with only the physical endpoint replaced by FakePlaybackService.
+                QVERIFY(!session.masteringChainState->chain().instances()[2].user_bypass());
+                QVERIFY(!session.masteringChainState->chain().instances()[3].user_bypass());
+                session.transport.set_pcm_prepare_handler([&session](audio::AudioBufferView view,
+                    std::shared_ptr<const void>,std::optional<core::RealizationId> id){
+                    session.observed->state=core::PlaybackState::STOPPED;
+                    session.observed->position=view.absolute_start_frame();
+                    session.observed->duration=view.frame_count();
+                    session.observed->loop.reset();
+                    session.observed->audibleRealization={};
+                    if(id)session.observed->audibleRealization={core::AudibleHandoffPhase::NEW,id};
+                    return core::Status::success();
+                });
+                QVERIFY(session.selector.switch_to(app::AuditionTarget::PREPARED));
+                QVERIFY(session.selector.switch_to(app::AuditionTarget::PROCESSED));
+                const auto activityId=session.selector.processed_realization_id();
+                QVERIFY(activityId);
+                const auto activity=[&](const QString& instance){
+                    session.adapterModel->selectModuleByInstanceId(instance);
+                    const auto* adapter=session.adapterModel->selected_module();
+                    return adapter?adapter->linked_activity():QVariantMap{};
+                };
+                const auto activityFrame=core::FrameIndex{static_cast<std::int64_t>(nativeRateHz)*6};
+                QVERIFY(session.transport.seek_source_frame(activityFrame));
+                session.transport.playOrResume();
+                QVERIFY(session.transport.is_playing());
+                const auto deActivity=activity(deIdText);
+                const auto tsActivity=activity(tsIdText);
+                for(const auto& item:{deActivity,tsActivity}){
+                    QVERIFY(item.value(QStringLiteral("available")).toBool());
+                    QCOMPARE(item.value(QStringLiteral("realizationId")).toString(),QString::number(activityId->value));
+                    QCOMPARE(item.value(QStringLiteral("sampleRateHz")).toInt(),static_cast<int>(nativeRateHz));
+                    QCOMPARE(item.value(QStringLiteral("audibleFrame")).toDouble(),static_cast<double>(activityFrame.value()));
+                    const auto buckets=item.value(QStringLiteral("buckets")).toList();
+                    QVERIFY(!buckets.isEmpty());
+                    for(const auto& bucket:buckets)
+                        QVERIFY(bucket.toMap().value(QStringLiteral("frameEndExclusive")).toDouble()<=static_cast<double>(activityFrame.value()));
+                }
+                QVERIFY(deActivity.value(QStringLiteral("bandCount")).toInt()>0);
+                QCOMPARE(tsActivity.value(QStringLiteral("bandCount")).toInt(),0);
+                qInfo("Canonical editor smoke: actual Dynamic EQ and Transient Shaper Activity is current and audible-frame bounded");
+                session.transport.stop();
                 return;
             }
             if(nativeRateHz==44100U){
