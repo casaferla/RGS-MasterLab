@@ -39,8 +39,8 @@ MIN_REFERENCE_GRADE_SECONDS = 60
 # D02 needs >=60 s ACTIVE plus >=100 retained ST windows. A 120 s
 # window allows programme silence but never certifies activity by duration.
 PAIRS = (
-    ("indie-raw-human", "song01_raw", "song01_human", "same-song raw mix vs human mix"),
-    ("indie-auto-human", "song10_megami", "song10_human", "same-song automatic vs human mix"),
+    ("album-masters-a-b", "album_master_a", "album_master_b", "different songs, same indie album stereo masters"),
+    ("album-masters-c-d", "album_master_c", "album_master_d", "different songs, same indie album stereo masters"),
     ("cross-genre-jazz-orchestral", "origami", "eyes", "different-song deliberately challenging"),
 )
 
