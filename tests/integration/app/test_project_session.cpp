@@ -1012,6 +1012,35 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                 static_cast<unsigned>(nativeRateHz),static_cast<long long>(benchmarkSourceFrames),
                 initialIds.size(),qPrintable(pcmHash));
             qInfo("Canonical ViewModel smoke: owner, zero, busy, cancellation and unchanged ordinary PCM");
+            // Owner-level persistence at each native rate after a cancelled
+            // operation: no detached solver graph or historical result may
+            // enter the ordinary project archive.
+            const QVariantList smokeAmounts{60,71,82,93,54};
+            QVERIFY(session.project.setAutoMatchAmounts(smokeAmounts));
+            const auto smokePath=dir.filePath(QStringLiteral("canonical-rate-smoke.rgsml"));
+            session.project.saveProjectAs(QUrl::fromLocalFile(smokePath));
+            QVERIFY2(QFileInfo::exists(smokePath),qPrintable(session.project.error_message()));
+            session.project.openProject(QUrl::fromLocalFile(smokePath));
+            QVERIFY2(session.project.error_message().isEmpty(),qPrintable(session.project.error_message()));
+            QTRY_COMPARE_WITH_TIMEOUT(vm.status_text(),QStringLiteral("READY"),10000);
+            QCOMPARE(session.project.auto_match_amounts(),smokeAmounts);
+            QCOMPARE(session.source.sample_rate_hz(),static_cast<qint64>(nativeRateHz));
+            QCOMPARE(rate.master_rate_hz(),static_cast<qint64>(nativeRateHz));
+            QVERIFY(ids()==initialIds);
+            QVERIFY(session.masteringChainState->execution_bindings()==initialBindings);
+            QVERIFY(!vm.can_adopt()&&!vm.can_undo()&&!vm.can_redo());
+            QVERIFY(vm.achieved_match().isEmpty()&&vm.verification_diagnostics_text().isEmpty());
+            QVERIFY(M18ProductCompleteBinding::reconcile_after_product_mutation(controllers,fanout));
+            session.previewController->request_preview();
+            QTRY_VERIFY_WITH_TIMEOUT(session.project.private_m12_audition_publication()==
+                app::ProjectSessionViewModel::M12AuditionPublication::ready,180000);
+            const auto smokeReopened=session.selector.processed_realization_snapshot();
+            QVERIFY(smokeReopened);
+            QVERIFY(smokeReopened->view().format()==initialPcm->view().format());
+            QCOMPARE(app::internal::native_pcm_sha256(smokeReopened->view()),initialSmokeHash);
+            QVERIFY(vm.can_start()&&!vm.busy());
+            qInfo("Canonical ViewModel smoke archive Fs=%u restored amounts and ordinary PCM SHA256=%s",
+                static_cast<unsigned>(nativeRateHz),qPrintable(initialSmokeHash));
             return;
         }
         QVERIFY(vm.startProduct(0.8,0.9,0.85,0.95,0.9));
