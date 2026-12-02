@@ -1604,6 +1604,9 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             QCOMPARE(renderer.render_invocation_count(),invocationsBefore+1U);
             QVERIFY(exporter->acknowledge());
             QVERIFY(M18ProductCompleteBinding::can_offer_verified_master(controllers,fanout));
+            QVERIFY(!ExportWitness::still_current(controllers,fanout,*nativeWitness.value()));
+            const auto secondWitness=ExportWitness::capture(controllers,fanout,verified);
+            QVERIFY(secondWitness&&ExportWitness::still_current(controllers,fanout,*secondWitness.value()));
             qInfo("Canonical ViewModel export F32: explicit consent, real M18 transaction, verified delivery without second M17 render");
             // A second explicit consent uses the SAME verified master;
             // the PCM24 path must dither by absolute frame and channel.
@@ -1627,6 +1630,12 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             qInfo("Canonical ViewModel export PCM24: independent consent, absolute-frame Philox and complete disk readback");
             // A rate change is not a new DSP decision. It must withdraw
             // the old verified master without replacing SOURCE PROCESSED.
+            // The first witness was already retired by export consent.
+            // Recapture a genuinely CURRENT witness before testing rate
+            // mutation; otherwise stale rejection would be vacuous.
+            QVERIFY(!ExportWitness::still_current(controllers,fanout,*secondWitness.value()));
+            const auto beforeRateChange=ExportWitness::capture(controllers,fanout,verified);
+            QVERIFY(beforeRateChange&&ExportWitness::still_current(controllers,fanout,*beforeRateChange.value()));
             const auto priorRateRevision=rate.rate_revision();
             const auto alternativeHz=protectedP2Owner?originalRate.value():
                 (originalRate.value()==44100?48000:44100);
@@ -1634,7 +1643,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             QVERIFY(rate.rate_revision()>priorRateRevision);
             QVERIFY(M18ProductCompleteBinding::reconcile_after_product_mutation(controllers,fanout));
             QVERIFY(!M18ProductCompleteBinding::can_offer_verified_master(controllers,fanout));
-            QVERIFY(!ExportWitness::still_current(controllers,fanout,*nativeWitness.value()));
+            QVERIFY(!ExportWitness::still_current(controllers,fanout,*beforeRateChange.value()));
             const auto stalePath=dir.filePath(QStringLiteral("canonical-export-stale.wav"));
             const auto staleDest=platform::windows::WindowsResourceWriter::make_write_reference(
                 stalePath.toUtf8().toStdString(),"canonical-export-stale.wav");
