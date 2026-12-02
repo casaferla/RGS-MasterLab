@@ -505,6 +505,8 @@ def run_cases(exe, corpus, reports, sources, acquisition_errors=None, decoder=No
         started = time.monotonic()
         try:
             record["pair_pcm"] = pair_pcm_evidence(corpus, sources, source, reference)
+            # Never attest a stale report from a previous failed or interrupted run.
+            log.unlink(missing_ok=True)
             run = subprocess.run([str(exe), "nativeMeasuredWinnerUsesRealQtM12AndM13:44k1",
                                   "-maxwarnings", "0", "-o", str(log) + ",txt"], env=env, timeout=4200)
             report = log.read_text(encoding="utf-8", errors="replace") if log.exists() else ""
