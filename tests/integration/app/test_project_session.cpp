@@ -1048,6 +1048,18 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             QVERIFY(smokeReopened->view().format()==initialPcm->view().format());
             QCOMPARE(app::internal::native_pcm_sha256(smokeReopened->view()),initialSmokeHash);
             QVERIFY(vm.can_start()&&!vm.busy());
+            // The product route must remain unavailable while transport
+            // is playing, including after a saved project is reopened.
+            QVERIFY(session.selector.switch_to(app::AuditionTarget::PREPARED));
+            session.transport.playOrResume();
+            QVERIFY(session.transport.is_playing());
+            QVERIFY(!session.project.private_canonical_clean_route_available());
+            QVERIFY(!vm.startProduct(0.8,0.9,0.85,0.95,0.9));
+            QVERIFY(!vm.busy()&&!vm.can_adopt());
+            QVERIFY(session.selector.processed_realization_snapshot()==smokeReopened);
+            session.transport.stop();
+            QVERIFY(!session.transport.is_playing());
+            QVERIFY(session.project.private_canonical_clean_route_available());
             qInfo("Canonical ViewModel smoke archive Fs=%u restored amounts and ordinary PCM SHA256=%s",
                 static_cast<unsigned>(nativeRateHz),qPrintable(initialSmokeHash));
             return;
