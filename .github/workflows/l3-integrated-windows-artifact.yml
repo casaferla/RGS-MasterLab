@@ -1636,7 +1636,18 @@ jobs:
         run: |
           python ./tools/qualification/test_l3_public_music_corpus.py
           if ($LASTEXITCODE -ne 0) { throw 'PUBLIC_CORPUS_UNIT_TEST_FAILED' }
-          if (!(Get-Command ffmpeg -ErrorAction SilentlyContinue)) { throw 'PUBLIC_CORPUS_FFMPEG_UNAVAILABLE' }
+      - name: Install pinned lossless audio decoder for public corpus
+        shell: pwsh
+        run: |
+          python -m pip install --disable-pip-version-check --only-binary=:all: "imageio-ffmpeg==0.6.0"
+          if ($LASTEXITCODE -ne 0) { throw 'PUBLIC_CORPUS_FFMPEG_INSTALL_FAILED' }
+          $ffmpeg=(python -c "import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())").Trim()
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $ffmpeg -PathType Leaf)) { throw 'PUBLIC_CORPUS_FFMPEG_UNAVAILABLE' }
+          & $ffmpeg -version
+          if ($LASTEXITCODE -ne 0) { throw 'PUBLIC_CORPUS_FFMPEG_EXECUTION_FAILED' }
+          $decoders=(& $ffmpeg -hide_banner -decoders 2>&1 | Out-String)
+          if ($LASTEXITCODE -ne 0 -or $decoders -notmatch '(?m)^\s*A\S*\s+flac\s') { throw 'PUBLIC_CORPUS_FFMPEG_FLAC_DECODER_MISSING' }
+          "RGSML_PUBLIC_CORPUS_FFMPEG=$ffmpeg" >> $env:GITHUB_ENV
       - uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: x64
@@ -1667,7 +1678,7 @@ jobs:
           $cache=Join-Path $env:RUNNER_TEMP 'rgs-public-originals'
           $corpus=Join-Path $env:RUNNER_TEMP 'rgs-public-wav'
           $reports=Join-Path $env:RUNNER_TEMP 'rgs-public-reports'
-          python ./tools/qualification/l3_public_music_corpus.py --cache "$cache" --corpus "$corpus" --reports "$reports" --exe "$($exe[0].FullName)"
+          python ./tools/qualification/l3_public_music_corpus.py --cache "$cache" --corpus "$corpus" --reports "$reports" --exe "$($exe[0].FullName)" --ffmpeg "$env:RGSML_PUBLIC_CORPUS_FFMPEG"
           $code=$LASTEXITCODE
           $manifest=Join-Path $reports 'manifest.json'
           if (Test-Path -LiteralPath $manifest) {
