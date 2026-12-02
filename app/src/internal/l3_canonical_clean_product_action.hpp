@@ -3,6 +3,7 @@
 #include "l3_canonical_actual_verification_job.hpp"
 #include <chrono>
 #include <future>
+#include <thread>
 
 namespace rgsml::app::l3_automatch::canonical {
 // Private opt-in action for clean projects. The legacy Product action
@@ -52,9 +53,34 @@ public:
             auto stop=std::make_shared<std::atomic<bool>>(false);
             auto task=std::async(std::launch::async,[input,stop,experiment,permissions,allocate=std::move(allocate)]()mutable{
                 canonical_owner_trace("worker entered");
+                // Reuse the existing AM-PAR opt-in and canonical seed runtime.
+                // All resources belong to this search worker; no nested lanes
+                // for dependent IDIR, no change to candidate order or budget.
+                std::optional<SeedBatchRuntime> runtime;
+                std::optional<SeedParallelContext> parallel;
+#if defined(_WIN32) && defined(_M_X64)
+                const auto& policy=input->policy;
+                if(policy.qualify_independent_candidate_pairs&&policy.playback_admission&&
+                   policy.playback_admission->allows()&&std::thread::hardware_concurrency()>=2U) {
+                    const auto view=input->capture.current.source.prepared->view();
+                    const auto envelope=offline::candidate_pair_qualification_envelope(
+                        static_cast<std::uint64_t>(view.frame_count().value()),
+                        static_cast<std::uint64_t>(view.format().channel_count()));
+                    if(envelope) {
+                        runtime.emplace(*envelope);
+                        if(runtime->begin()) {
+                            const auto playback=policy.playback_admission;
+                            parallel.emplace(SeedParallelContext{*runtime,
+                                offline::BatchControls{stop.get(),playback.get(),true},
+                                [playback]{return offline::current_resource_sample(playback->allows());}});
+                        }
+                    }
+                }
+#endif
                 auto result=std::make_shared<const QtDiagnosticResult>(
                     run_qt_canonical_diagnostic(input->capture,input->policy,experiment,permissions,
-                        std::move(allocate),input->protected_ids,stop.get(),nullptr,true));
+                        std::move(allocate),input->protected_ids,stop.get(),
+                        parallel?&*parallel:nullptr,true));
                 canonical_owner_trace("worker immutable result ready");
                 return result;
             });
