@@ -29,6 +29,17 @@ class AdaptiveDynamicsTests(unittest.TestCase):
         self.assertEqual(value["adaptive_pair_trials"][0]["index"], 2)
         self.assertFalse(value["authorizes_product_apply"])
 
+    def test_native_mask_and_measured_pool_are_required_for_policy_comparison(self):
+        value = compare(arm(), arm(True), MANIFEST)
+        self.assertEqual(value["control_selection"]["status"], "measured-comparison")
+        self.assertEqual(value["control_selection"]["compared_candidate_count"], 13)
+        self.assertEqual(value["adaptive_selection"]["compared_candidate_count"], 13)
+        with self.assertRaises(ValueError):
+            compare(arm(), arm(True).replace("corrective tonal=1", "corrective tonal=0"), MANIFEST)
+        with self.assertRaises(ValueError):
+            compare(arm(), arm(True).replace(f"seed graph index=2 sha256={graph(80)}",
+                                            f"seed graph index=2 sha256={graph(3)}"), MANIFEST)
+
     def test_unrelated_dsp_change_is_rejected(self):
         other = arm(True).replace(f"params_sha256={graph(213)}", f"params_sha256={graph(801)}")
         with self.assertRaises(ValueError):
