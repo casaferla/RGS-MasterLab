@@ -1199,6 +1199,15 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                 QTRY_VERIFY_WITH_TIMEOUT(session.project.private_m12_audition_publication()==
                     app::ProjectSessionViewModel::M12AuditionPublication::ready,180000);
                 qInfo("Canonical editor smoke: Parametric EQ typed parameter mutation");
+                session.compViewModel->refreshFromAuthority();
+                const bool compBypass=session.compViewModel->bypass();
+                const double auditRatio=session.compViewModel->ratio()==2.5?3.5:2.5;
+                session.compViewModel->setRatio(auditRatio);
+                QCOMPARE(session.compViewModel->ratio(),auditRatio);
+                QCOMPARE(session.compViewModel->bypass(),compBypass);
+                QTRY_VERIFY_WITH_TIMEOUT(session.project.private_m12_audition_publication()==
+                    app::ProjectSessionViewModel::M12AuditionPublication::ready,180000);
+                qInfo("Canonical editor smoke: Compressor typed parameter mutation");
                 const auto bypassBindings=session.masteringChainState->execution_bindings();
                 const auto bypassPcm=session.selector.processed_realization_snapshot();
                 QVERIFY(bypassPcm&&bypassPcm->view().format().channel_count()==2U);
