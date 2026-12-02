@@ -5,6 +5,7 @@
 #include <rgsml/render/linked_activity_render_capture.hpp>
 #include <rgsml/core/audio_playback_service.hpp>
 #include <string_view>
+#include <new>
 
 namespace rgsml::render::linked_activity {
 struct LinkedActivityPlaybackContext final {
@@ -30,7 +31,7 @@ struct LinkedActivityWindow final {
 [[nodiscard]] inline LinkedActivityWindow project_linked_activity(
     const RenderResult& accepted_pcm,const LinkedActivityPlaybackContext& context,
     const core::PlaybackSnapshot& playback,const dsp::ModuleInstanceId& instance)
-{
+try {
     const auto& sidecar=accepted_pcm.linked_activity_sidecar();
     if(!sidecar||!sidecar->capture||!sidecar->capture->sealed()||
        !sidecar->realization_id||context.accepted_id.value==0||
@@ -49,7 +50,8 @@ struct LinkedActivityWindow final {
        playback.audibleRealization.realizationId!=sidecar->realization_id||
        playback.position.value()<0||
        !playback.duration||
-       playback.duration->value()!=accepted_pcm.view().frame_count().value())
+       playback.duration->value()!=accepted_pcm.view().frame_count().value()||
+       playback.position.value()>playback.duration->value())
         return {};
     const auto frame=static_cast<std::uint64_t>(playback.position.value());
     const auto width=static_cast<std::uint64_t>(context.playback_rate_hz)*5U;
@@ -62,5 +64,8 @@ struct LinkedActivityWindow final {
     out.sample_rate_hz=context.playback_rate_hz;
     out.paused=playback.state==core::PlaybackState::PAUSED;
     return out;
+} catch(const std::bad_alloc&) {
+    // Activity is optional evidence; allocation pressure must not interrupt playback.
+    return {};
 }
 } // namespace rgsml::render::linked_activity
