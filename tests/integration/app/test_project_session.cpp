@@ -950,6 +950,11 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             return notifications;
         };
         QVERIFY(initialPcm&&initialPrepared&&initialIds.size()==(protectedP2Owner?7U:6U));
+        const auto initialProcessedId=session.selector.processed_realization_id();
+        QVERIFY(initialProcessedId);
+        const auto initialSmokeHash=canonicalVmSmoke?
+            app::internal::native_pcm_sha256(initialPcm->view()):QString{};
+        if(canonicalVmSmoke)QVERIFY(initialSmokeHash.size()==64);
         const auto initialTerminal=session.masteringChainState->chain().instances().back();
         const auto protectedTerminalCurrent=[&]{
             if(!protectedP2Owner)return true;
@@ -1001,7 +1006,8 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             QCOMPARE(initialPcm->view().format().sample_rate().value(),static_cast<std::int64_t>(nativeRateHz));
             QCOMPARE(initialPcm->view().frame_count().value(),benchmarkSourceFrames);
             const auto pcmHash=app::internal::native_pcm_sha256(initialPcm->view());
-            QVERIFY(pcmHash.size()==64);
+            QCOMPARE(pcmHash,initialSmokeHash);
+            QCOMPARE(session.selector.processed_realization_id(),initialProcessedId);
             qInfo("Canonical ViewModel smoke native Fs=%u frames=%lld slots=%zu PCM SHA256=%s",
                 static_cast<unsigned>(nativeRateHz),static_cast<long long>(benchmarkSourceFrames),
                 initialIds.size(),qPrintable(pcmHash));
