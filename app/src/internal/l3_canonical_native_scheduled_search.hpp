@@ -40,6 +40,7 @@ struct NativeScheduledSearch final {
         double initial_proxy_cost{},final_proxy_cost{};
         bool changed{};
         std::size_t geometry_moves{};
+        double gain_only_proxy_cost{};
     };
     std::vector<TonalRefitAudit> tonal_refit_audit{};
     SeedArchiveNominations archive_nominations{};
@@ -102,9 +103,9 @@ struct NativeScheduledSearch final {
     std::vector<NativeScheduledSearch::TonalRefitAudit> refit_audit;
     for(std::size_t i=0;i<bank->tonal.size();++i) {
         const auto& p=bank->tonal[i];
-        if(p.canonical_refit_initial_cost&&p.canonical_refit_final_cost)
+        if(p.canonical_refit_initial_cost&&p.canonical_refit_final_cost&&p.canonical_gain_only_proxy_cost)
             refit_audit.push_back({i+1U,p.canonical_refit_moves,*p.canonical_refit_initial_cost,
-                *p.canonical_refit_final_cost,p.canonical_refitted_payload.has_value(),p.canonical_geometry_moves});
+                *p.canonical_refit_final_cost,p.canonical_refitted_payload.has_value(),p.canonical_geometry_moves,*p.canonical_gain_only_proxy_cost});
     }
     const auto nominations=nominate_seed_centers(*stream,result->search.screen,requested);
     return NativeScheduledSearch{std::move(*stream),std::move(*result),gain_context,std::move(refit_audit),nominations,gate.corrective,!bank->spectral.empty()&&bank->spectral.front().canonical_expansion_payload.has_value()};
