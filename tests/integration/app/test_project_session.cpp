@@ -242,7 +242,7 @@ struct Session final {
     std::unique_ptr<app::DspChainAdapterModel> adapterModel;
     app::ProjectSessionViewModel project;
 
-    explicit Session(app::ProjectSessionViewModel::UuidFactory uuidFactory = {})
+    explicit Session(app::ProjectSessionViewModel::UuidFactory uuidFactory = {}, bool nativeManualEditors = false)
         : observed(new FakePlaybackService()),
           transport(std::unique_ptr<core::IAudioPlaybackService>(observed)),
           source(), selector(&transport), gold(&selector), region(&transport),
@@ -261,7 +261,9 @@ struct Session final {
           eqViewModel(std::make_unique<app::EqViewModel>(masteringChainState.get(), previewController.get())),
           compViewModel(std::make_unique<app::CompressorViewModel>(masteringChainState.get(), previewController.get())),
           adapterModel(std::make_unique<app::DspChainAdapterModel>(
-              gainViewModel.get(), eqViewModel.get(), compViewModel.get(), masteringChainState.get())),
+              gainViewModel.get(), eqViewModel.get(), compViewModel.get(), masteringChainState.get(),
+              QStringLiteral("Mastering"), nullptr, nullptr, false, nullptr, nullptr, nullptr,
+              nativeManualEditors?previewController.get():nullptr)),
           project(&source, &gold, &region, &transport, masteringChainState.get(),
                   gainViewModel.get(), eqViewModel.get(), adapterModel.get(), previewController.get(),
                   std::move(uuidFactory))
@@ -708,7 +710,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
     // before acquiring M18 ownership. Never modify the legacy A/B fixture.
     const bool canonicalVmSmoke=!fullTrackBenchmark&&qEnvironmentVariableIntValue("RGSML_L3_CANONICAL_VIEWMODEL_SMOKE")==1;
     const bool canonicalMusic=(fullTrackBenchmark&&qEnvironmentVariableIntValue("RGSML_L3_CANONICAL_MUSIC_DIAGNOSTIC")==1)||canonicalVmSmoke;
-    Session session;
+    Session session{{},canonicalMusic};
     if(canonicalMusic) {
         const auto makeId=[](const char* value){return *dsp::ModuleInstanceId::from_uuid(*core::Uuid::parse(value).value()).value();};
         const auto stereo=makeId("e6200000-0000-4000-8000-000000000001");
@@ -1049,6 +1051,60 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         QVERIFY(editedParity&&!editedParity->bit_identical());
         QVERIFY(session.project.private_canonical_clean_route_available());
         QVERIFY(!session.previewController->has_private_m12_product_preview_ticket());
+        // Verify the ordinary editor adapters against the real owner/preview
+        // after AutoMatch, not just their standalone typed parameter unit tests.
+        const auto deId=session.masteringChainState->dynamic_eq_instance_id();
+        const auto tsId=session.masteringChainState->transient_shaper_instance_id();
+        QVERIFY(deId&&tsId);
+        const auto chooseDe=[&]{
+            session.adapterModel->selectModuleByInstanceId(QString::fromStdString(deId->to_string()));
+            return qobject_cast<app::ManualDynamicEqModuleAdapter*>(session.adapterModel->selected_module());
+        };
+        const auto chooseTs=[&]{
+            session.adapterModel->selectModuleByInstanceId(QString::fromStdString(tsId->to_string()));
+            return qobject_cast<app::ManualTransientShaperModuleAdapter*>(session.adapterModel->selected_module());
+        };
+        auto* deEditor=chooseDe();
+        QVERIFY(deEditor&&deEditor->manual_editable()&&deEditor->preview_supported()&&!deEditor->linked_read_only());
+        const auto deBefore=session.masteringChainState->dynamic_eq_parameters();
+        QVERIFY(deBefore&&!deBefore->bands().empty());
+        const auto band=QString::fromStdString(deBefore->bands().front().spec().band_id.to_string());
+        const auto baseGain=deBefore->bands().front().spec().control.base_gain_db;
+        const double changedBase=baseGain==2.0?-2.0:2.0;
+        QVERIFY(deEditor->editBandNumber(band,QStringLiteral("gain"),changedBase));
+        deEditor=chooseDe();
+        QVERIFY(deEditor);
+        if(deEditor->bypass())deEditor->setBypass(false);
+        deEditor=chooseDe();
+        QVERIFY(deEditor&&!deEditor->bypass());
+        QVERIFY(session.masteringChainState->dynamic_eq_parameters()->bands().front().spec().control.base_gain_db==changedBase);
+        QTRY_VERIFY_WITH_TIMEOUT(session.project.private_m12_audition_publication()==
+            app::ProjectSessionViewModel::M12AuditionPublication::ready&&
+            session.selector.processed_realization_snapshot()!=edited,180000);
+        const auto dePcm=session.selector.processed_realization_snapshot();
+        QVERIFY(dePcm&&ids()==initialIds);
+        QVERIFY(!vm.can_undo()&&!vm.can_redo()&&vm.achieved_match().isEmpty());
+        auto* tsEditor=chooseTs();
+        QVERIFY(tsEditor&&tsEditor->manual_editable()&&tsEditor->preview_supported()&&!tsEditor->linked_read_only());
+        const double changedAttack=tsEditor->attack_amount_db()==2.0?-2.0:2.0;
+        QVERIFY(tsEditor->setAttackAmountDb(changedAttack));
+        tsEditor=chooseTs();
+        QVERIFY(tsEditor);
+        if(tsEditor->bypass())tsEditor->setBypass(false);
+        tsEditor=chooseTs();
+        QVERIFY(tsEditor&&!tsEditor->bypass());
+        QCOMPARE(tsEditor->attack_amount_db(),changedAttack);
+        QTRY_VERIFY_WITH_TIMEOUT(session.project.private_m12_audition_publication()==
+            app::ProjectSessionViewModel::M12AuditionPublication::ready&&
+            session.selector.processed_realization_snapshot()!=dePcm,180000);
+        const auto finalEdited=session.selector.processed_realization_snapshot();
+        QVERIFY(finalEdited&&ids()==initialIds);
+        QVERIFY(!vm.can_undo()&&!vm.can_redo()&&vm.achieved_match().isEmpty()&&!vm.can_copy_verification_diagnostics());
+        QVERIFY(!session.previewController->has_private_m12_product_preview_ticket());
+        const auto finalBindings=session.masteringChainState->execution_bindings();
+        const QVariantList savedAmounts{67,81,73,92,55};
+        QVERIFY(session.project.setAutoMatchAmounts(savedAmounts));
+        qInfo("Canonical ViewModel fine tuning: native ordinary Dynamic EQ and Transient Shaper, stable IDs and fresh publication");
         const auto editedPath=dir.filePath(QStringLiteral("canonical-viewmodel-fine-tuned.rgsml"));
         session.project.saveProjectAs(QUrl::fromLocalFile(editedPath));
         QVERIFY2(QFileInfo::exists(editedPath),qPrintable(session.project.error_message()));
@@ -1071,13 +1127,19 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         QVERIFY(!vm.can_undo()&&!vm.can_redo()&&vm.achieved_match().isEmpty());
         QVERIFY(ids()==initialIds);
         QCOMPARE(session.gainViewModel->gain_db(),editedGain);
+        QCOMPARE(session.project.auto_match_amounts(),savedAmounts);
+        QVERIFY(session.masteringChainState->execution_bindings()==finalBindings);
+        deEditor=chooseDe();
+        tsEditor=chooseTs();
+        QVERIFY(deEditor&&tsEditor&&!deEditor->bypass()&&!tsEditor->bypass());
+        QCOMPARE(tsEditor->attack_amount_db(),changedAttack);
         QVERIFY(M18ProductCompleteBinding::reconcile_after_product_mutation(controllers,fanout));
         session.previewController->request_preview();
         QTRY_VERIFY_WITH_TIMEOUT(session.project.private_m12_audition_publication()==
             app::ProjectSessionViewModel::M12AuditionPublication::ready,180000);
         const auto editedReopen=session.selector.processed_realization_snapshot();
         QVERIFY(editedReopen);
-        const auto editedRoundtrip=can::compare_pcm(edited->view(),editedReopen->view());
+        const auto editedRoundtrip=can::compare_pcm(finalEdited->view(),editedReopen->view());
         QVERIFY(editedRoundtrip&&editedRoundtrip->bit_identical());
         qInfo("Canonical ViewModel fine tuning: ordinary editor, obsolete history retired, exact PCM archive reopen");
         return;
