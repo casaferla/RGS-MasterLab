@@ -11,6 +11,7 @@
 #include <QObject>
 #include <QString>
 
+#include <atomic>
 #include <condition_variable>
 #include <cstdint>
 #include <functional>
@@ -51,6 +52,8 @@ public:
         std::shared_ptr<const l3_automatch::m12_frozen::
             M12ImmutableProductPreviewTicket> m12ReplayTicket;
         std::shared_ptr<const l3_automatch::ManualMatchTransferPreviewTicket> transferTicket{};
+        // A superseded or retired generation may stop native rendering.
+        std::shared_ptr<std::atomic<bool>> cancellation{};
     };
 
     using PreviewExecutor = std::function<core::Result<render::RenderResult>(const PreviewJob& job)>;
@@ -191,6 +194,7 @@ private:
     std::mutex workerMutex_;
     std::condition_variable workerCond_;
     std::optional<PreviewJob> pendingJob_;
+    std::shared_ptr<std::atomic<bool>> latestCancellation_; // workerMutex_
     bool workerStopping_{false};
     std::jthread workerThread_;
     QString researchP2TimingLogPath_;
