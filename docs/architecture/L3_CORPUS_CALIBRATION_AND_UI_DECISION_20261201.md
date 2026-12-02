@@ -14,3 +14,6 @@ Continue improving all four native Achieved domains as far as feasible before ch
 
 ## Operational scope
 Documentation only. Current Tonal/Dynamics seed research and focused CI sequence continue; no new audio, UI code, scoring changes or experimental qualification result is introduced by this document.
+
+## 2026-12-02 — detailed conditional PO proposal
+The full [outcome-driven AutoMatch proposal](L3_ADR_OUTCOME_DRIVEN_AUTOMATCH_PROPOSAL_20261202.md) is now the fallback design authority, NOT an implementation authorization. Complete current work and representative held-out corpus first. Specifically report the distribution of the minimum of the four simultaneous raw Achieved scores on one admitted candidate, including the fraction strictly above 50%; do not substitute separate maxima. Treat the threshold as a practical PO decision aid, not a new acceptance gate or score. Explicit PO approval required before removing any knobs or changing solver semantics. No default/metric/protection changes.
