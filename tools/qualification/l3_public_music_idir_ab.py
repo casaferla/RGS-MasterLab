@@ -1,5 +1,6 @@
 """Bounded public-corpus IDIR A/B, diagnostic only; no Product Apply authority."""
 import json
+import re
 from pathlib import Path
 
 from l3_public_music_corpus import digest, run_cases, PAIRS
@@ -43,6 +44,10 @@ def bind_arm_identity(left, right, case_id):
     if (left.get("idir_mode") != "standard" or right.get("idir_mode") != "coupled"
             or left.get("diagnostic_only") is not True or right.get("diagnostic_only") is not True):
         raise ValueError("invalid public diagnostic arms")
+    if (re.fullmatch(r"[a-f0-9]{40}", left.get("commit") or "") is None
+            or re.fullmatch(r"[a-f0-9]{64}", left.get("executable_sha256") or "") is None
+            or re.fullmatch(r"[a-f0-9]{64}", (left.get("decoder") or {}).get("sha256") or "") is None):
+        raise ValueError("unattested public comparison build or decoder identity")
     keys = ("commit", "executable_sha256", "rate", "amount", "policy", "decoder", "sources")
     if any(left.get(k) != right.get(k) for k in keys):
         raise ValueError("different public arm provenance")
