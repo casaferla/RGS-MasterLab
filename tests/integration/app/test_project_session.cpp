@@ -1625,6 +1625,28 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             QVERIFY(session.selector.processed_realization_snapshot()==editedReopen);
             QVERIFY(session.masteringChainState->execution_bindings()==finalBindings);
             qInfo("Canonical ViewModel export PCM24: independent consent, absolute-frame Philox and complete disk readback");
+            // A rate change is not a new DSP decision. It must withdraw
+            // the old verified master without replacing SOURCE PROCESSED.
+            const auto priorRateRevision=rate.rate_revision();
+            const auto alternativeHz=protectedP2Owner?originalRate.value():
+                (originalRate.value()==44100?48000:44100);
+            QVERIFY(rate.choose_master_rate(alternativeHz));
+            QVERIFY(rate.rate_revision()>priorRateRevision);
+            QVERIFY(M18ProductCompleteBinding::reconcile_after_product_mutation(controllers,fanout));
+            QVERIFY(!M18ProductCompleteBinding::can_offer_verified_master(controllers,fanout));
+            QVERIFY(!ExportWitness::still_current(controllers,fanout,*nativeWitness.value()));
+            const auto stalePath=dir.filePath(QStringLiteral("canonical-export-stale.wav"));
+            const auto staleDest=platform::windows::WindowsResourceWriter::make_write_reference(
+                stalePath.toUtf8().toStdString(),"canonical-export-stale.wav");
+            QVERIFY(staleDest);
+            QVERIFY(!Dispatch::begin_full(controllers,fanout,*exporter,verified,*staleDest.value(),
+                audio::WavSampleFormat::IEEE_F32,std::nullopt,-1.0,true));
+            QVERIFY(!QFileInfo::exists(stalePath));
+            QCOMPARE(renderer.render_invocation_count(),invocationsBefore+1U);
+            QVERIFY(session.selector.processed_realization_snapshot()==editedReopen);
+            QVERIFY(session.masteringChainState->execution_bindings()==finalBindings);
+            QVERIFY(protectedTerminalCurrent());
+            qInfo("Canonical ViewModel export rate change: stale master refused before writing, ordinary PCM and protected P2 unchanged");
         }
         qInfo("Canonical ViewModel fine tuning: ordinary editor, obsolete history retired, exact PCM archive reopen");
         if(protectedP2Owner)qInfo("Canonical ViewModel protected P2: actual start/Apply/M13/Undo/Redo/fine tuning/archive, terminal unchanged");
