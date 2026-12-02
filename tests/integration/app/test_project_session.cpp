@@ -1288,6 +1288,16 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         QVERIFY(session.selector.active_target()==app::AuditionTarget::PROCESSED);
         QVERIFY(session.selector.processed_realization_snapshot()==editedReopen);
         QVERIFY(session.selector.processed_realization_id()==reopenedProcessedId);
+        const auto beforePreparedSwitch=prepareCalls;
+        QVERIFY(session.selector.switch_to(app::AuditionTarget::PREPARED));
+        QCOMPARE(prepareCalls,beforePreparedSwitch+1U);
+        QVERIFY(transportOwner.get()==reopenedPrepared.get()&&!transportId&&transportView);
+        const auto transportedPrepared=can::compare_pcm(reopenedPrepared->view(),*transportView);
+        QVERIFY(transportedPrepared&&transportedPrepared->bit_identical());
+        const auto differentTargets=can::compare_pcm(editedReopen->view(),*transportView);
+        QVERIFY(differentTargets&&!differentTargets->bit_identical());
+        QVERIFY(session.selector.processed_realization_snapshot()==editedReopen);
+        QVERIFY(session.selector.processed_realization_id()==reopenedProcessedId);
         qInfo("Canonical ViewModel transport: exact accepted PROCESSED owner, ID and binary64 channel storage delivered");
         qInfo("Canonical ViewModel fine tuning: ordinary editor, obsolete history retired, exact PCM archive reopen");
         if(protectedP2Owner)qInfo("Canonical ViewModel protected P2: actual start/Apply/M13/Undo/Redo/fine tuning/archive, terminal unchanged");
