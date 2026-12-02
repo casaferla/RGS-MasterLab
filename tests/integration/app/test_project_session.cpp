@@ -713,8 +713,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
     const bool canonicalMusic=(fullTrackBenchmark&&qEnvironmentVariableIntValue("RGSML_L3_CANONICAL_MUSIC_DIAGNOSTIC")==1)||canonicalVmSmoke;
     const bool protectedP2Owner=qEnvironmentVariableIntValue("RGSML_L3_CANONICAL_PROTECTED_P2_OWNER")==1;
     QVERIFY(!protectedP2Owner||(canonicalMusic&&fullTrackBenchmark&&
-        qEnvironmentVariableIntValue("RGSML_L3_CANONICAL_LIVE_OWNER")==1&&
-        qEnvironmentVariableIntValue("RGSML_L3_CANONICAL_VIEWMODEL")==0));
+        qEnvironmentVariableIntValue("RGSML_L3_CANONICAL_LIVE_OWNER")==1));
     Session session{{},canonicalMusic};
     if(canonicalMusic) {
         const auto makeId=[](const char* value){return *dsp::ModuleInstanceId::from_uuid(*core::Uuid::parse(value).value()).value();};
@@ -950,7 +949,16 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             QObject::disconnect(connection);
             return notifications;
         };
-        QVERIFY(initialPcm&&initialPrepared&&initialIds.size()==6U);
+        QVERIFY(initialPcm&&initialPrepared&&initialIds.size()==(protectedP2Owner?7U:6U));
+        const auto initialTerminal=session.masteringChainState->chain().instances().back();
+        const auto protectedTerminalCurrent=[&]{
+            if(!protectedP2Owner)return true;
+            const auto& nodes=session.masteringChainState->chain().instances();
+            const auto bindings=session.masteringChainState->execution_bindings();
+            return nodes.size()==7U&&bindings.size()==7U&&nodes.back()==initialTerminal&&
+                nodes.back().active()&&bindings.back()==initialBindings.back();
+        };
+        QVERIFY(protectedTerminalCurrent());
         QVERIFY(vm.can_start()&&!vm.busy()&&!vm.can_adopt());
         const auto epoch=fanout.current_owner_snapshot();
         QVERIFY(epoch);
@@ -1022,6 +1030,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         const auto appliedPcm=session.selector.processed_realization_snapshot();
         const auto appliedBindings=session.masteringChainState->execution_bindings();
         QVERIFY(appliedPcm&&appliedPcm!=initialPcm&&appliedBindings!=initialBindings);
+        QVERIFY(protectedTerminalCurrent());
         QVERIFY(session.selector.prepared_realization_snapshot()==initialPrepared);
         const auto measuredAchieved=vm.achieved_match();
         bool nestedUndo=false;
@@ -1073,6 +1082,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         QVERIFY(undone);
         const auto undoParity=can::compare_pcm(initialPcm->view(),undone->view());
         QVERIFY(undoParity&&undoParity->bit_identical());
+        QVERIFY(protectedTerminalCurrent());
         {
             const auto view=analysisInbox->view_current(controllers,fanout,session.selector,session.gold);
             const auto& old=view.columns[static_cast<std::size_t>(AnalysisColumn::processed)];
@@ -1087,6 +1097,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         QVERIFY(redone);
         const auto redoParity=can::compare_pcm(appliedPcm->view(),redone->view());
         QVERIFY(redoParity&&redoParity->bit_identical());
+        QVERIFY(protectedTerminalCurrent());
         QVERIFY(vm.achieved_match().isEmpty());
         QVERIFY(session.project.private_canonical_clean_route_available());
         qInfo("Canonical ViewModel history: Undo Redo bit-identical; Achieved retired");
@@ -1168,6 +1179,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         QVERIFY(!vm.can_undo()&&!vm.can_redo()&&vm.achieved_match().isEmpty()&&!vm.can_copy_verification_diagnostics());
         QVERIFY(!session.previewController->has_private_m12_product_preview_ticket());
         const auto finalBindings=session.masteringChainState->execution_bindings();
+        QVERIFY(protectedTerminalCurrent());
         const QVariantList savedAmounts{67,81,73,92,55};
         QVERIFY(session.project.setAutoMatchAmounts(savedAmounts));
         qInfo("Canonical ViewModel fine tuning: native ordinary Dynamic EQ and Transient Shaper, stable IDs and fresh publication");
@@ -1207,7 +1219,9 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         QVERIFY(editedReopen);
         const auto editedRoundtrip=can::compare_pcm(finalEdited->view(),editedReopen->view());
         QVERIFY(editedRoundtrip&&editedRoundtrip->bit_identical());
+        QVERIFY(protectedTerminalCurrent());
         qInfo("Canonical ViewModel fine tuning: ordinary editor, obsolete history retired, exact PCM archive reopen");
+        if(protectedP2Owner)qInfo("Canonical ViewModel protected P2: actual start/Apply/M13/Undo/Redo/fine tuning/archive, terminal unchanged");
         return;
     }
     QVERIFY(!a::begin_native_qt_product_session_on_owner(session.project,controllers,fanout,
