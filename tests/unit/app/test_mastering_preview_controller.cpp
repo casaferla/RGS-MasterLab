@@ -913,7 +913,7 @@ void MasteringPreviewControllerTest::testPreviewExecutorReplacementDuringRender(
             *core::FrameCount::create(7).value());
         return render::render_preview(*req.value(),*job.registry);
     };
-    controller.set_preview_executor([&](const MasteringPreviewController::PreviewJob& job){
+    controller.set_preview_executor([&,renderJob](const MasteringPreviewController::PreviewJob& job){
         ++oldCalls;
         const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(5);
         while(!release.load()&&std::chrono::steady_clock::now()<deadline)
@@ -924,7 +924,7 @@ void MasteringPreviewControllerTest::testPreviewExecutorReplacementDuringRender(
     });
     controller.request_preview();
     QTRY_COMPARE_WITH_TIMEOUT(oldCalls.load(),1,3000);
-    controller.set_preview_executor([&](const MasteringPreviewController::PreviewJob& job){
+    controller.set_preview_executor([&,renderJob](const MasteringPreviewController::PreviewJob& job){
         ++newCalls;return renderJob(job);
     });
     controller.request_preview();
