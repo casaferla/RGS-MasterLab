@@ -32,6 +32,7 @@ on:
           - canonical-headroom-idir
           - canonical-quality-suite
           - canonical-live-owner
+          - canonical-native-rates
           - canonical-live-quality
 permissions:
   contents: read
