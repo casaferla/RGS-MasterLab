@@ -750,6 +750,11 @@ void MasteringPreviewController::worker_loop()
                 // the ORIGINAL prepared owner before publishing stale audio.
                 if (!snapshotProvider_ || snapshotProvider_() != preparedForJob) {
                     ++staleResultsDiscarded_;
+                    if(gen==previewGeneration_) {
+                        previewStatus_=QStringLiteral("IDLE");
+                        previewError_=QStringLiteral("PREVIEW_PREPARED_OWNER_CHANGED");
+                        emit changed();
+                    }
                     return;
                 }
                 if(transferTicket) {
