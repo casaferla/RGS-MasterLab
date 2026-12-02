@@ -1317,6 +1317,15 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             QCOMPARE(column->resource_identity,freshAnalysis.value()->resource_identity);
             QCOMPARE(column->scope_frames,static_cast<std::uint64_t>(editedReopen->view().frame_count().value()));
             QVERIFY(!column->average_spectrum.empty());
+            analysisUi.refresh();
+            const auto updated=analysisUi.analysis_readouts();
+            const auto levels=updated.value(QStringLiteral("m19")).toMap();
+            const auto stereo=updated.value(QStringLiteral("m20")).toMap();
+            QVERIFY(column->metrics[0].unrounded&&column->metrics[5].unrounded);
+            QVERIFY(levels.value(QStringLiteral("lufs")).isValid()&&stereo.value(QStringLiteral("width")).isValid());
+            QCOMPARE(levels.value(QStringLiteral("lufs")).toDouble(),*column->metrics[0].unrounded);
+            QCOMPARE(stereo.value(QStringLiteral("width")).toDouble(),*column->metrics[5].unrounded);
+            QVERIFY(!updated.value(QStringLiteral("m20StaticPsd")).toList().isEmpty());
             qInfo("Canonical ViewModel analyzers: fresh PROCESSED measured and published after manual fine tuning and reopen");
         }
         unsigned prepareCalls=0U;
