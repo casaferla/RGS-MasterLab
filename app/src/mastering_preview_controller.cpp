@@ -324,6 +324,7 @@ void MasteringPreviewController::set_accepted_processed_provider(
 
 void MasteringPreviewController::set_preview_executor(PreviewExecutor executor)
 {
+    const std::lock_guard<std::mutex> lock(workerMutex_);
     previewExecutor_ = std::move(executor);
 }
 
@@ -629,6 +630,7 @@ void MasteringPreviewController::worker_loop()
     BoundedP2PrefixLru p2Cache;
     while (true) {
         std::optional<PreviewJob> jobOpt;
+        PreviewExecutor executor;
         {
             std::unique_lock<std::mutex> lock(workerMutex_);
             workerCond_.wait(lock, [this] {
@@ -641,6 +643,7 @@ void MasteringPreviewController::worker_loop()
 
             jobOpt = std::move(pendingJob_);
             pendingJob_.reset();
+            executor=previewExecutor_;
         }
 
         PreviewJob job = std::move(*jobOpt);
@@ -666,8 +669,8 @@ void MasteringPreviewController::worker_loop()
                 render_m12_exact_product_preview_job(
                     *job.m12ReplayTicket,job,
                     *core::FrameCount::create(4096).value());
-        } else if (previewExecutor_) {
-            renderResult = previewExecutor_(job);
+        } else if (executor) {
+            renderResult = executor(job);
         } else {
             // Immutable registry corresponding to the exact accepted
             // five-DSP snapshot: no fallback to an unrelated P2 factory.
