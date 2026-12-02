@@ -508,6 +508,7 @@ def run_cases(exe, corpus, reports, sources, acquisition_errors=None, decoder=No
             run = subprocess.run([str(exe), "nativeMeasuredWinnerUsesRealQtM12AndM13:44k1",
                                   "-maxwarnings", "0", "-o", str(log) + ",txt"], env=env, timeout=4200)
             report = log.read_text(encoding="utf-8", errors="replace") if log.exists() else ""
+            record["report_sha256"] = digest(log) if log.is_file() else None
             record["exit_code"] = run.returncode
             record["fixed_support"] = fixed_support_evidence(report)
             if run.returncode != 0:
