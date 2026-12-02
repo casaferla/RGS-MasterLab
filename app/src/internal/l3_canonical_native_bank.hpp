@@ -5,6 +5,7 @@
 #include "l3_m09_native_owner_allocations.hpp"
 #include "l3_native_event_context.hpp"
 #include "l3_canonical_tonal_joint_refit.hpp"
+#include "l3_canonical_adaptive_dynamics.hpp"
 
 namespace rgsml::app::l3_automatch::canonical {
 // Derive hypotheses from the actual independent Fixed and P/G sources.
@@ -15,7 +16,7 @@ namespace rgsml::app::l3_automatch::canonical {
     const ProductNativeOnePassSpec& spec,const std::string& generation,
     const m08_frozen::AmountConfig& amount,const std::array<bool,4>& requested,double independent_ceiling,
     m09_frozen::NativeOwnerAllocations::AllocateUuid allocate,std::span<const core::Uuid> project_ids,
-    bool mixed_direction=false,bool crest_probe=false,bool tonal_refit=false) {
+    bool mixed_direction=false,bool crest_probe=false,bool tonal_refit=false,bool adaptive_dynamics=false) {
     namespace m=m09_frozen;
     if(!qualification_context(owners,fixed,generation,amount,requested,independent_ceiling)||
        baseline.registry!=owners.frozen_registry||!baseline.matches(owners.frozen_manual,owners.frozen_manual_bindings)||
@@ -67,6 +68,11 @@ namespace rgsml::app::l3_automatch::canonical {
             if(fitted->accepted_moves&&fitted->payload!=prefix.payload)
                 prefix.canonical_refitted_payload=fitted->payload;
         }
+    }
+    if(adaptive_dynamics&&bank&&!bank->spectral.empty()&&!baseline.chain.instances()[2].active()) {
+        auto& prefix=bank->spectral.front();
+        prefix.canonical_expansion_payload=adaptive_expansion_payload(prefix,
+            static_cast<std::uint32_t>(rate.value()),static_cast<std::uint32_t>(format.channel_count()));
     }
     return bank;
 }
