@@ -236,6 +236,7 @@ class CorpusTests(unittest.TestCase):
                     "Canonical music result ready=0 cancelled=0 total_attempts=16\n" + ending)
         self.assertEqual(attest_outcome(negative)["outcome"], "no_qualified_candidate")
         for bad in (negative + "Maximum amount of warnings exceeded",
+                    negative + ending,
                     negative.replace("ready=0", "ready=1"), negative.replace("cancelled=0", "cancelled=1")):
             with self.assertRaises(ValueError):
                 attest_outcome(bad)
