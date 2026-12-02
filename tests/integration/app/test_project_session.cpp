@@ -12067,6 +12067,8 @@ void ProjectSessionTest::product_p2_slot_session_and_project_roundtrip()
     QVERIFY(!author.masteringChainState->streaming_p2_preview_instance_id());
     author.project.saveProjectAs(QUrl::fromLocalFile(untouchedPath));
     QVERIFY(QFileInfo::exists(untouchedPath));
+    const QVariantList p2Amounts{67,81,73,92,55};
+    QVERIFY(author.project.setAutoMatchAmounts(p2Amounts));
     p->setCeilingDbTp(-4.5);
     p->setDriveDb(7.0);
     p->setMarginPercent(5);
@@ -12081,6 +12083,8 @@ void ProjectSessionTest::product_p2_slot_session_and_project_roundtrip()
     QVERIFY2(QFileInfo::exists(activePath),author.project.error_message().toUtf8().constData());
     const auto activeSaved=load_project(activePath);
     QVERIFY(activeSaved);
+    const auto persistedActiveAmounts=preferences::read_project_amounts(activeSaved.value()->document().extensions);
+    QVERIFY(persistedActiveAmounts&&persistedActiveAmounts.value()->has_value()&&**persistedActiveAmounts.value()==expectedAmounts);
     const auto activeDraft=app::l3_automatch::read_project_p2_draft(activeSaved.value()->document().extensions);
     QVERIFY(activeDraft&&!activeDraft.value()->has_value());
     p->setBypass(true);
@@ -12100,6 +12104,8 @@ void ProjectSessionTest::product_p2_slot_session_and_project_roundtrip()
     const auto saved=load_project(bypassPath);
     QVERIFY(saved);
     QCOMPARE(saved.value()->document().chains.size(),std::size_t{1});
+    const auto persistedDormantAmounts=preferences::read_project_amounts(saved.value()->document().extensions);
+    QVERIFY(persistedDormantAmounts&&persistedDormantAmounts.value()->has_value()&&**persistedDormantAmounts.value()==expectedAmounts);
     const auto dormant=app::l3_automatch::read_project_p2_draft(saved.value()->document().extensions);
     QVERIFY(dormant&&*dormant.value()==std::optional{*settings.value()});
     const auto& modules=saved.value()->document().chains.front().modules;
@@ -12117,6 +12123,7 @@ void ProjectSessionTest::product_p2_slot_session_and_project_roundtrip()
     reopened.project.openProject(QUrl::fromLocalFile(activePath));
     QVERIFY2(reopened.project.error_message().isEmpty(),reopened.project.error_message().toUtf8().constData());
     QCOMPARE(reopened.masteringChainState->streaming_p2_preview_parameters(),std::optional{*settings.value()});
+    QCOMPARE(reopened.project.auto_match_amounts(),p2Amounts);
     p=slot(reopened);
     QVERIFY(p&&!p->bypass());
     QCOMPARE(p->ceiling_db_tp(),-4.5);
@@ -12129,6 +12136,7 @@ void ProjectSessionTest::product_p2_slot_session_and_project_roundtrip()
     QVERIFY(p&&p->bypass());
     QVERIFY(!reopened.masteringChainState->streaming_p2_preview_instance_id());
     QVERIFY(!reopened.project.degraded());
+    QCOMPARE(reopened.project.auto_match_amounts(),p2Amounts);
     QCOMPARE(p->ceiling_db_tp(),-4.5);
     QCOMPARE(p->drive_db(),7.0);
     QCOMPARE(p->margin_percent(),5);
@@ -12180,6 +12188,7 @@ void ProjectSessionTest::product_p2_slot_session_and_project_roundtrip()
     QCOMPARE(p->ceiling_db_tp(),defaults.value()->ceiling_db_tp());
     QCOMPARE(p->drive_db(),defaults.value()->drive_db());
     QCOMPARE(p->margin_percent(),defaults.value()->margin_percent());
+    QCOMPARE(reopened.project.auto_match_amounts(),(QVariantList{100,100,100,100,100}));
 }
 
 void ProjectSessionTest::p2_fifth_module_project_roundtrip_and_atomic_rejection()
