@@ -12,6 +12,8 @@ from l3_public_music_corpus import RATE, SECONDS, LICENSE, ALBUM_SOURCE, acquire
 
 MASTERS_URL = "https://zenodo.org/records/19683001/files/masters_stereo.zip?download=1"
 MASTERS_MD5 = "06ff09dfe1d03788c71071b419eb0366"
+# First successful independent CI136 acquisition, artifact 15599052833.
+MASTERS_SHA256 = "15a4f1bf427a5e961620b2ad6c066ae7d11df940465abf2b5ec17f03af3fa088"
 MASTERS_DOWNLOAD_LIMIT = 400 * 1024 * 1024
 MEMBER_LIMIT = 96 * 1024 * 1024
 MASTER_IDS = ("album_master_a", "album_master_b", "album_master_c", "album_master_d")
@@ -55,6 +57,8 @@ def prepare_masters(cache, out):
     try:
         acquire(archive_path, MASTERS_URL, "md5", MASTERS_MD5, limit=MASTERS_DOWNLOAD_LIMIT)
         archive_sha = digest(archive_path)
+        if archive_sha != MASTERS_SHA256:
+            raise ValueError("full AlbumDB archive SHA256 differs from CI136 witness")
         with zipfile.ZipFile(archive_path) as archive:
             selected = select_masters(archive)
             for name, (item, frames) in zip(MASTER_IDS, selected):
