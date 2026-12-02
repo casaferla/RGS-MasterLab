@@ -396,8 +396,8 @@ def attest_outcome(report):
     """
     if "Maximum amount of warnings exceeded" in report:
         raise ValueError("Qt diagnostic report truncated")
-    if "Canonical music completed: diagnostic only, live project unchanged" not in report:
-        raise ValueError("native completion attestation missing")
+    if report.count("Canonical music completed: diagnostic only, live project unchanged") != 1:
+        raise ValueError("missing or duplicate native completion attestation")
     if not re.search(r"PASS\s+:.*::nativeMeasuredWinnerUsesRealQtM12AndM13\(44k1\)", report):
         raise ValueError("native 44k1 QtTest row not passed")
 
