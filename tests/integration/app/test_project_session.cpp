@@ -1309,7 +1309,16 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             ++wrongFrames.scope_frames;
             QVERIFY(!CanonicalAnalysis::publish_on_owner(controllers,fanout,session.selector,session.gold,
                 *analysisInbox,*reopenAnalysis.value(),wrongFrames));
+            // Identity/geometry are correct, but the numeric payload is not.
+            // Rejection must not consume the live generation before the
+            // independently measured genuine worker result arrives.
+            auto wrongNumeric=*freshAnalysis.value();
+            wrongNumeric.metrics[0].unrounded=std::numeric_limits<double>::quiet_NaN();
+            QVERIFY(!CanonicalAnalysis::publish_on_owner(controllers,fanout,session.selector,session.gold,
+                *analysisInbox,*reopenAnalysis.value(),wrongNumeric));
             QVERIFY(CanonicalAnalysis::publish_on_owner(controllers,fanout,session.selector,session.gold,
+                *analysisInbox,*reopenAnalysis.value(),*freshAnalysis.value()));
+            QVERIFY(!CanonicalAnalysis::publish_on_owner(controllers,fanout,session.selector,session.gold,
                 *analysisInbox,*reopenAnalysis.value(),*freshAnalysis.value()));
             const auto current=analysisInbox->view_current(controllers,fanout,session.selector,session.gold);
             const auto& column=current.columns[static_cast<std::size_t>(AnalysisColumn::processed)];
