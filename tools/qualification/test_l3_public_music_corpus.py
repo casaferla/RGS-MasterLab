@@ -114,6 +114,20 @@ class CorpusTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 attest_configuration(bad)
 
+    def test_coupled_policy_is_explicit_and_isolated(self):
+        coupled = CONFIG
+        for key in ("finer_second_pass", "gain_coupled_second_pass", "refine_active_input_gain"):
+            coupled = coupled.replace(key + "=0", key + "=1")
+        self.assertEqual(attest_configuration(coupled, "coupled")["idir_mode"], "coupled")
+        with self.assertRaises(ValueError):
+            attest_configuration(coupled)
+        with self.assertRaises(ValueError):
+            attest_configuration(CONFIG, "coupled")
+        with self.assertRaises(ValueError):
+            attest_configuration(coupled.replace("reserve_second_pass=0", "reserve_second_pass=1"), "coupled")
+        with self.assertRaises(ValueError):
+            attest_configuration(CONFIG, "unsupported")
+
     def test_native_concurrency_outcome_does_not_duplicate_configuration(self):
         # Both rows are present in the successful native CI134 cross-genre report.
         outcome = "Canonical music concurrency outcome parallel_requested=0 companion_completed=0 serial_fallbacks=0\n"
