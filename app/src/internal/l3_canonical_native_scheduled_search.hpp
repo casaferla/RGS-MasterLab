@@ -25,6 +25,7 @@ struct ScheduledSearchPolicy final {
     bool joint_headroom_gain_hypothesis{};
     bool robust_tonal_refit{};
     bool adaptive_dynamics{};
+    bool tonal_geometry{};
 };
 struct GainHypothesisContext final {
     std::optional<double> fixed_peak_linear,residual_db;
@@ -38,6 +39,7 @@ struct NativeScheduledSearch final {
         std::size_t prefix{},moves{};
         double initial_proxy_cost{},final_proxy_cost{};
         bool changed{};
+        std::size_t geometry_moves{};
     };
     std::vector<TonalRefitAudit> tonal_refit_audit{};
     SeedArchiveNominations archive_nominations{};
@@ -57,6 +59,7 @@ struct NativeScheduledSearch final {
     const std::atomic<bool>* cancellation=nullptr,SeedParallelContext* parallel=nullptr) {
     const auto stopped=[&](){return cancellation&&cancellation->load(std::memory_order_acquire);};
     if(stopped()||!file_based_lra_policy_attested||!valid_search_budget(policy.budget)||
+       (policy.tonal_geometry&&(!policy.robust_tonal_refit||policy.adaptive_dynamics))||
        (policy.fixed_headroom_gain_hypotheses&&policy.bounded_input_gain_hypotheses)||
        (policy.joint_headroom_gain_hypothesis&&!policy.fixed_headroom_gain_hypotheses)||
        (policy.p2_coordinates&&!m09_frozen::valid_native_p2_coordinate_policy(*policy.p2_coordinates)))return {};
@@ -64,7 +67,7 @@ struct NativeScheduledSearch final {
     if(!gate.valid_current||gate.all_requested_targets_met)return {};
     const auto bank=derive_canonical_native_bank(baseline,owners,originals,fixed,spec,generation,
         amount,requested,independent_ceiling,std::move(allocate),project_ids,
-        policy.allow_mixed_direction_proposal,policy.allow_crest_probe,policy.robust_tonal_refit,policy.adaptive_dynamics);
+        policy.allow_mixed_direction_proposal,policy.allow_crest_probe,policy.robust_tonal_refit,policy.adaptive_dynamics,policy.tonal_geometry);
     if(!bank||stopped())return {};
     const auto by_domain=domain_seed_requests(baseline,*bank,gate.corrective,policy.allow_combined_stereo_hypothesis,
         policy.p2_coordinates.has_value()&&permissions.allow_payload_change[6]);
@@ -101,7 +104,7 @@ struct NativeScheduledSearch final {
         const auto& p=bank->tonal[i];
         if(p.canonical_refit_initial_cost&&p.canonical_refit_final_cost)
             refit_audit.push_back({i+1U,p.canonical_refit_moves,*p.canonical_refit_initial_cost,
-                *p.canonical_refit_final_cost,p.canonical_refitted_payload.has_value()});
+                *p.canonical_refit_final_cost,p.canonical_refitted_payload.has_value(),p.canonical_geometry_moves});
     }
     const auto nominations=nominate_seed_centers(*stream,result->search.screen,requested);
     return NativeScheduledSearch{std::move(*stream),std::move(*result),gain_context,std::move(refit_audit),nominations,gate.corrective,!bank->spectral.empty()&&bank->spectral.front().canonical_expansion_payload.has_value()};
