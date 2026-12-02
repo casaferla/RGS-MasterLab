@@ -272,7 +272,7 @@ def attest_configuration(report, idir_mode="standard"):
         raise ValueError("corpus replay is not serial")
     return dict(amount=[1, 1, 1, 1, 1], independent_ceiling_db_tp=0.0,
                 rate=RATE, slots=6, p2=False, total_cap=16, seed_cap=8,
-                refinement_cap=7, fresh_cap=1, seed_lanes=1)
+                refinement_cap=7, fresh_cap=1, seed_lanes=1, idir_mode=idir_mode)
 
 
 def attempt_accounting(report, config):
