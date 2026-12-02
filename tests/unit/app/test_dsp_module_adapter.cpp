@@ -33,6 +33,7 @@ private slots:
     void testManualDynamicEqTypedEditsAndHistory();
     void testTransientActivityProjectionRejectsMalformedWindows();
     void testDynamicActivityProjectionRejectsMalformedBands();
+    void testManualActivityRebindRetiresOldSignals();
     void testOptInStereoMsModuleSelection();
     void testStableInstanceIds();
     void testConfigurationStateRules();
@@ -104,6 +105,29 @@ void DspModuleAdapterTest::testDynamicActivityProjectionRejectsMalformedBands()
     row=window;row.dynamic[1].bands[0].signed_target_last_db=std::numeric_limits<double>::infinity();
     QVERIFY(project(row).isEmpty());
     row=window;row.transient.push_back({0U,960U,0,0,0,0,0,0});QVERIFY(project(row).isEmpty());
+}
+
+void DspModuleAdapterTest::testManualActivityRebindRetiresOldSignals()
+{
+    InputGainModuleAdapter adapter(nullptr,nullptr);
+    MasteringPreviewController first;
+    MasteringPreviewController second;
+    QSignalSpy changes(&adapter,&DspModuleAdapter::activityChanged);
+    adapter.bind_manual_activity(nullptr,&first,nullptr,nullptr);
+    emit first.changed();
+    QCOMPARE(changes.count(),1);
+    adapter.bind_manual_activity(nullptr,&first,nullptr,nullptr);
+    emit first.changed();
+    QCOMPARE(changes.count(),2);
+    adapter.bind_manual_activity(nullptr,&second,nullptr,nullptr);
+    emit first.changed();
+    QCOMPARE(changes.count(),2);
+    emit second.changed();
+    QCOMPARE(changes.count(),3);
+    adapter.bind_manual_activity(nullptr,nullptr,nullptr,nullptr);
+    emit second.changed();
+    QCOMPARE(changes.count(),3);
+    QVERIFY(adapter.linked_activity().isEmpty());
 }
 
 void DspModuleAdapterTest::testManualDynamicEqTypedEditsAndHistory()
