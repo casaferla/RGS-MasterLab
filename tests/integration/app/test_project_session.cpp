@@ -1062,6 +1062,15 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             const auto smokePath=dir.filePath(QStringLiteral("canonical-rate-smoke.rgsml"));
             session.project.saveProjectAs(QUrl::fromLocalFile(smokePath));
             QVERIFY2(QFileInfo::exists(smokePath),qPrintable(session.project.error_message()));
+            const auto smokeArchive=load_project(smokePath);
+            QVERIFY(smokeArchive);
+            const auto persistedAmounts=a::read_project_amounts(smokeArchive.value()->document().extensions);
+            QVERIFY(persistedAmounts&&persistedAmounts.value()->has_value());
+            QVERIFY(persistedAmounts.value()->value()==(a::ProjectAmounts{60,71,82,93,54}));
+            const auto& archiveChains=smokeArchive.value()->document().chains;
+            QVERIFY(std::none_of(archiveChains.begin(),archiveChains.end(),[](const auto& chain){
+                return chain.segment=="REF_LINKED";
+            }));
             session.project.openProject(QUrl::fromLocalFile(smokePath));
             QVERIFY2(session.project.error_message().isEmpty(),qPrintable(session.project.error_message()));
             QTRY_COMPARE_WITH_TIMEOUT(vm.status_text(),QStringLiteral("READY"),10000);
