@@ -8,6 +8,12 @@
 namespace rgsml::app::l3_automatch::canonical {
 // Qualification-only worker on the SAME immutable capture as Product.
 // Never mint an M12/M13 receipt or mutate the live ordinary chain.
+// Opt-in bounded phase breadcrumbs for Windows crash diagnosis; no PCM,
+ // user paths or per-component payloads and no effect on admission.
+inline void canonical_owner_trace(const char* phase) {
+    if(qEnvironmentVariableIntValue("RGSML_L3_CANONICAL_OWNER_TRACE")==1)
+        qInfo("Canonical owner trace: %s",phase);
+}
 enum class QtDiagnosticPhase:std::uint8_t {
     invalid_capture,originals_unavailable,fixed_unavailable,search_unavailable,
     completed,cancelled
@@ -44,11 +50,13 @@ struct QtDiagnosticResult final {
     const auto owners=live_scope?*live_scope:captured.native_worker_scope();
     const auto baseline=capture(owners.frozen_registry,owners.frozen_manual,owners.frozen_manual_bindings);
     if(!baseline)return out;
+    canonical_owner_trace("worker original pair begin");
     const auto pair_start=std::chrono::steady_clock::now();
     const auto pair=measure_product_qt_original_pair_native_worker(captured.current,
         captured.common_spec.prepared,captured.common_spec.reference,captured.common_spec.common,
         policy.definitions.exact_density_floor,policy.file_based_lra_policy_attested,
         policy.file_based_lra_policy_attested,cancellation);
+    canonical_owner_trace("worker original pair returned");
     out.originals_ms=native_elapsed_ms(pair_start);
     if(cancelled()){out.phase=QtDiagnosticPhase::cancelled;return out;}
     if(!pair){out.phase=QtDiagnosticPhase::originals_unavailable;return out;}
@@ -59,6 +67,7 @@ struct QtDiagnosticResult final {
        !bind_original_pair_profile_common(spec,*pair.value())){
         out.phase=QtDiagnosticPhase::fixed_unavailable;return out;
     }
+    canonical_owner_trace("worker fixed begin");
     const auto fixed_start=std::chrono::steady_clock::now();
     const auto ticket=captured.current.job.ticket_identity();
     const auto fixed=m10_frozen::measure_current_product_fixed(owners,*pair.value(),spec,
@@ -67,6 +76,7 @@ struct QtDiagnosticResult final {
             return m10_frozen::build_current_native_definitions(policy.definitions,*pair.value(),measured,
                 owners.current_owner,ticket,spec);
         },cancellation);
+    canonical_owner_trace("worker fixed returned");
     out.fixed_ms=native_elapsed_ms(fixed_start);
     if(cancelled()){out.phase=QtDiagnosticPhase::cancelled;return out;}
     if(!fixed){out.phase=QtDiagnosticPhase::fixed_unavailable;return out;}
@@ -79,13 +89,16 @@ struct QtDiagnosticResult final {
     if(!out.fixed_target->valid_measured()||!out.fixed_proximity->canonical_population_current){
         out.phase=QtDiagnosticPhase::fixed_unavailable;return out;
     }
+    canonical_owner_trace("worker bounded search begin");
     const auto start=std::chrono::steady_clock::now();
     out.search=run_scheduled_native_search(*baseline,owners,*pair.value(),*fixed,spec,policy.exact_generation,
         policy.amount,policy.requested,policy.independent_ceiling_db_tp,policy.file_based_lra_policy_attested,
         experiment,permissions,std::move(allocate),protected_ids,cancellation,parallel);
+    canonical_owner_trace("worker bounded search returned");
     out.search_ms=native_elapsed_ms(start);
     if(cancelled()){out.search.reset();out.phase=QtDiagnosticPhase::cancelled;return out;}
     if(qualify_live_owner_bridge&&out.search&&out.search->experiment.diagnostic_candidate_ready()) {
+        canonical_owner_trace("worker Apply preview begin");
         const auto& candidate=out.search->experiment;
         const auto empty=dsp::ProcessingChain::restore(*owners.frozen_registry,
             {dsp::ProcessingStage::MASTER,dsp::ChainSegment::REF_LINKED},captured.linked_revision,{});
@@ -93,6 +106,7 @@ struct QtDiagnosticResult final {
             *candidate.selected_evidence,*candidate.fresh,owners,*fixed,policy.exact_generation,
             policy.amount,policy.requested,policy.independent_ceiling_db_tp,*empty.value(),{},permissions,false);
         if(!out.apply_preview){out.phase=QtDiagnosticPhase::search_unavailable;return out;}
+        canonical_owner_trace("worker Apply preview staged");
         out.apply_fixed=std::make_shared<const m11_frozen::NativeFixedPopulation>(*fixed);
     }
     if(cancelled()){out.search.reset();out.apply_preview.reset();out.apply_fixed.reset();out.phase=QtDiagnosticPhase::cancelled;return out;}

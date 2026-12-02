@@ -47,9 +47,12 @@ public:
             auto input=std::make_shared<const NativeQtProductSession>(std::move(session));
             auto stop=std::make_shared<std::atomic<bool>>(false);
             auto task=std::async(std::launch::async,[input,stop,experiment,permissions,allocate=std::move(allocate)]()mutable{
-                return std::make_shared<const QtDiagnosticResult>(
+                canonical_owner_trace("worker entered");
+                auto result=std::make_shared<const QtDiagnosticResult>(
                     run_qt_canonical_diagnostic(input->capture,input->policy,experiment,permissions,
                         std::move(allocate),input->protected_ids,stop.get(),nullptr,true));
+                canonical_owner_trace("worker immutable result ready");
+                return result;
             });
             session_=std::move(input);cancel_=std::move(stop);permissions_=permissions;
             review_.reset();terminal_diagnostic_.reset();readback_.reset();evidence_.reset();error_.clear();stale_cancel_=false;
@@ -113,7 +116,9 @@ public:
         }
         if(search_.valid()&&search_.wait_for(0ms)==std::future_status::ready){
             try {
+                canonical_owner_trace("owner future ready");
                 auto done=search_.get();
+                canonical_owner_trace("owner immutable result acquired");
                 if(cancel_->load(std::memory_order_acquire)){phase_=stale_cancel_?Phase::stale:Phase::cancelled;return;}
                 if(!session_||!current(*session_)){phase_=Phase::stale;return;}
                 if(!done)return (void)fail(Phase::failed,"L3_CANONICAL_SEARCH_EMPTY_RESULT");
@@ -125,7 +130,9 @@ public:
                 if(!done->search||!done->search->experiment.diagnostic_candidate_ready()){
                     terminal_diagnostic_=std::move(done);phase_=Phase::no_candidate;return;
                 }
+                canonical_owner_trace("owner review staging begin");
                 review_=CleanProductReview::stage(session_,std::move(done),permissions_,project_owner(),product_.upstream.chain);
+                canonical_owner_trace("owner review staging returned");
                 if(!review_){(void)fail(Phase::stale,"L3_CANONICAL_REVIEW_STALE");return;}
                 phase_=Phase::review_ready;
             }catch(...){(void)fail(Phase::failed,"L3_CANONICAL_SEARCH_COMPLETION_EXCEPTION");}
