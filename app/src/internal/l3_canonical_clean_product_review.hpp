@@ -1,5 +1,6 @@
 #pragma once
 #include "l3_canonical_qt_diagnostic.hpp"
+#include "l3_canonical_delta_permissions.hpp"
 #include "l3_canonical_clean_apply_request.hpp"
 #include "l3_native_qt_product_session.hpp"
 
@@ -23,7 +24,10 @@ public:
         const auto& preview=*result.apply_preview;
         const auto& candidate=*result.search->experiment.selected_candidate;
         const auto& evidence=*result.search->experiment.selected_evidence;
-        if(preview.ordinary().candidate_identity!=candidate.candidate_identity||
+        if(!protected_product_p2_permissions(preview.rollback_ordinary().inventory,permissions)||
+           !protected_product_p2_unchanged(preview.rollback_ordinary(),candidate)||
+           !protected_product_p2_unchanged(preview.rollback_ordinary(),preview.ordinary())||
+           preview.ordinary().candidate_identity!=candidate.candidate_identity||
            evidence.candidate_identity!=candidate.candidate_identity)return {};
         const auto transaction=CleanApplyTransaction::prepare(preview,session->baseline,
             ordinary,preview.legacy().previous,{},session->linked_chain_id,*owners,

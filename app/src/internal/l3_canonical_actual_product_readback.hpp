@@ -1,5 +1,6 @@
 #pragma once
 #include "l3_canonical_clean_apply_transaction.hpp"
+#include "l3_canonical_delta_permissions.hpp"
 #include "l3_canonical_fresh_conformance.hpp"
 #include "l3_m13_owned_native_spec.hpp"
 
@@ -17,7 +18,8 @@ public:
         std::uint64_t publication_epoch) {
         const auto& preview=transaction.typed().graphs().preview();
         const auto job=NativeDraftJob::create(preview.rollback_ordinary(),preview.ordinary(),search_owners);
-        if(!job||!preview.render_owner_matches(search_owners)||!actual||
+        if(!protected_product_p2_unchanged(preview.rollback_ordinary(),preview.ordinary())||
+           !job||!preview.render_owner_matches(search_owners)||!actual||
            !realization.value||publication_epoch<=search_owners.current_owner.m18_owner_epoch||
            actual==search_owners.current_prepared||
            !transaction.staged_after_matches(project,ordinary,preview.legacy().proposed,{})||
