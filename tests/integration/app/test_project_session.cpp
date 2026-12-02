@@ -1102,6 +1102,22 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             QCOMPARE(column->scope_frames,static_cast<std::uint64_t>(appliedPcm->view().frame_count().value()));
             QCOMPARE(column->resource_identity,measuredProcessed.value()->resource_identity);
         }
+        app::M21ProductStatusViewModel analysisUi{controllers,fanout,session.selector,session.gold,*analysisInbox};
+        QVERIFY(analysisUi.selectPanelSource(0,QStringLiteral("PROCESSED")));
+        QVERIFY(analysisUi.selectPanelSource(1,QStringLiteral("PROCESSED")));
+        {
+            const auto readouts=analysisUi.analysis_readouts();
+            const auto levels=readouts.value(QStringLiteral("m19")).toMap();
+            const auto stereo=readouts.value(QStringLiteral("m20")).toMap();
+            const auto psd=readouts.value(QStringLiteral("m20StaticPsd")).toList();
+            QVERIFY(levels.value(QStringLiteral("lufs")).isValid());
+            QVERIFY(stereo.value(QStringLiteral("width")).isValid());
+            QCOMPARE(levels.value(QStringLiteral("lufs")).toDouble(),*measuredProcessed.value()->metrics[0].unrounded);
+            QCOMPARE(stereo.value(QStringLiteral("width")).toDouble(),*measuredProcessed.value()->metrics[5].unrounded);
+            QVERIFY(!psd.isEmpty());
+            QCOMPARE(psd.size(),static_cast<qsizetype>(measuredProcessed.value()->average_spectrum.size()));
+            QVERIFY(analysisUi.phase6_release_readouts().isEmpty());
+        }
         qInfo("Canonical ViewModel analyzers: actual PROCESSED Levels, Spectrum and Stereo admitted");
         QTRY_VERIFY_WITH_TIMEOUT(vm.can_undo(),180000);
         QVERIFY(!vm.can_redo());
