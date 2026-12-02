@@ -99,6 +99,52 @@ class NativeRateFixtureTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             fixture.derive(self.source, self.source, "ffmpeg", 48000, geometry)
 
+    def test_complete_pair_published_only_after_both_arms(self):
+        reference = self.root / "reference.wav"
+        write_wav(reference, frames=442)
+        converter = self.root / "converter.exe"
+        converter.write_bytes(b"fixture converter")
+        pins = {"prepared": fixture.sha256_file(self.source),
+                "reference": fixture.sha256_file(reference)}
+        output = self.root / "output"
+
+        def fake_converter(command, **kwargs):
+            source = Path(command[command.index("-i") + 1])
+            count = fixture.expected_frames(fixture.wav_geometry(source)["frames"], 44100, 48000)
+            Path(command[-1]).write_bytes(bytes(count * 6))
+
+        with patch.object(fixture, "EXPECTED", pins):
+            with patch.object(fixture.subprocess, "run", side_effect=fake_converter):
+                result = fixture.prepare(self.source, reference, output, 48000, converter)
+        self.assertEqual(set(result["roles"]), {"prepared", "reference"})
+        self.assertEqual(result["converter_sha256"], fixture.sha256_file(converter))
+        for role in ("prepared", "reference"):
+            self.assertEqual(result["roles"][role]["derived_sha256"],
+                             fixture.sha256_file(output / (role + ".wav")))
+
+    def test_second_arm_failure_rolls_back_first(self):
+        reference = self.root / "reference.wav"
+        write_wav(reference, frames=442)
+        converter = self.root / "converter.exe"
+        converter.write_bytes(b"fixture converter")
+        pins = {"prepared": fixture.sha256_file(self.source),
+                "reference": fixture.sha256_file(reference)}
+        output = self.root / "output"
+
+        def fake_converter(command, **kwargs):
+            source = Path(command[command.index("-i") + 1])
+            if source == reference:
+                raise RuntimeError("converter failed")
+            Path(command[-1]).write_bytes(bytes(480 * 6))
+
+        with patch.object(fixture, "EXPECTED", pins):
+            with patch.object(fixture.subprocess, "run", side_effect=fake_converter):
+                with self.assertRaises(RuntimeError):
+                    fixture.prepare(self.source, reference, output, 48000, converter)
+        self.assertFalse(output.exists())
+        self.assertEqual(fixture.sha256_file(self.source), pins["prepared"])
+        self.assertEqual(fixture.sha256_file(reference), pins["reference"])
+
     def test_unknown_benchmark_rejected_before_output(self):
         reference = self.root / "reference.wav"
         write_wav(reference, frames=442)
