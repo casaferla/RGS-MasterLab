@@ -27,6 +27,7 @@ template<class Evaluate>
             std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-started).count());
     }
     if(cancelled()){out.cancelled=true;out.winner.reset();out.evidence.reset();}
+    out.wall_elapsed_us=std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-started).count();
     return out;
 }
 } // namespace rgsml::app::l3_automatch::canonical
