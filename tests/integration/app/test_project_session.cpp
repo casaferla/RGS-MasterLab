@@ -350,6 +350,9 @@ void install_m18_checked_source_dispatch(
             if(!switchStatus)return switchStatus;
             if(!session.project.is_committing_project_open())
                 session.adapterModel->resetForNewSource();
+            if(session.stereoViewModel)
+                session.stereoViewModel->setSignalFormat(
+                    static_cast<double>(session.source.sample_rate_hz()),session.source.channel_count());
             session.gold.sourceChanged();
             return core::Status::success();
         });
