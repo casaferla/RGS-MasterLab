@@ -559,7 +559,15 @@ def main():
                              capture_output=True, text=True).stdout.splitlines()[0]
     decoder = dict(version=version, sha256=digest(decoder_path))
     sources, errors = prepare(args.cache.resolve(), args.corpus.resolve(), str(decoder_path))
-    return 0 if run_cases(args.exe.resolve(), args.corpus.resolve(), args.reports.resolve(), sources, errors, decoder) else 1
+    exe, corpus, reports = args.exe.resolve(), args.corpus.resolve(), args.reports.resolve()
+    baseline_ok = run_cases(exe, corpus, reports, sources, errors, decoder)
+    comparison_ok = True
+    if args.coupled_ab:
+        from l3_public_music_idir_ab import run_selected_comparison
+        # The baseline manifest may contain independent successful cases even if
+        # another acquisition failed. Keep its failure status and still diagnose them.
+        comparison_ok = run_selected_comparison(exe, corpus, reports, sources, decoder)
+    return 0 if baseline_ok and comparison_ok else 1
 
 
 if __name__ == "__main__":
