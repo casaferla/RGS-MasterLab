@@ -78,7 +78,10 @@ public:
     void enableProductP2Slot(dsp::ModuleInstanceId id);
     // Clear only at a successful project identity replacement, not at
     // ordinary refresh, match adoption or undo/redo.
-    void resetProductP2DraftForProjectOpen();
+    void resetProductP2DraftForProjectOpen(
+        const std::optional<dsp::StreamingTruePeakLimiterParameters>& draft=std::nullopt);
+    [[nodiscard]] bool has_product_p2_slot()const noexcept{return productP2Draft_!=nullptr;}
+    [[nodiscard]] std::optional<dsp::StreamingTruePeakLimiterParameters> product_p2_draft_for_save()const;
     void refreshFromAuthority();
     void resetForNewSource();
 

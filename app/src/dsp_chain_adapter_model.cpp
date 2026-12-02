@@ -363,9 +363,19 @@ void DspChainAdapterModel::enableProductP2Slot(dsp::ModuleInstanceId id)
     rebuild_adapters_from_authority();emit changed();
 }
 
-void DspChainAdapterModel::resetProductP2DraftForProjectOpen()
+void DspChainAdapterModel::resetProductP2DraftForProjectOpen(
+    const std::optional<dsp::StreamingTruePeakLimiterParameters>& draft)
 {
-    if(productP2Draft_)productP2Draft_->reset();
+    if(productP2Draft_)*productP2Draft_=draft;
+}
+
+std::optional<dsp::StreamingTruePeakLimiterParameters>
+DspChainAdapterModel::product_p2_draft_for_save()const
+{
+    // An actual MANUAL node owns the authoritative typed parameters.
+    // Never duplicate that audio state in presentation metadata.
+    if(!productP2Draft_||!chainState_||chainState_->streaming_p2_preview_instance_id())return {};
+    return *productP2Draft_;
 }
 
 void DspChainAdapterModel::refreshFromAuthority()
