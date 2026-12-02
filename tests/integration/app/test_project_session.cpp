@@ -1050,6 +1050,9 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             QVERIFY(session.masteringChainState->execution_bindings()==initialBindings);
             QCOMPARE(initialPcm->view().format().sample_rate().value(),static_cast<std::int64_t>(nativeRateHz));
             QCOMPARE(initialPcm->view().frame_count().value(),benchmarkSourceFrames);
+            QCOMPARE(initialPcm->view().format().channel_count(),stereoSmoke?2U:1U);
+            if(stereoSmoke)qInfo("Canonical ViewModel stereo smoke Fs=%u channels=2 frames=%lld",
+                static_cast<unsigned>(nativeRateHz),static_cast<long long>(benchmarkSourceFrames));
             const auto pcmHash=app::internal::native_pcm_sha256(initialPcm->view());
             QCOMPARE(pcmHash,initialSmokeHash);
             QCOMPARE(session.selector.processed_realization_id(),initialProcessedId);
