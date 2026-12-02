@@ -283,7 +283,7 @@ jobs:
           $env:RGSML_PLAYBACK_FIR_ROOT=Join-Path $stage 'bin/resources/fir'
           $env:RGSML_L3_CANONICAL_VIEWMODEL_SMOKE='1'
           $env:RGSML_L3_ALL_RATE_E2E='0'
-          $env:QTEST_FUNCTION_TIMEOUT='300000'
+          $env:QTEST_FUNCTION_TIMEOUT='600000'
           $rates=[ordered]@{'44k1'=44100;'48k'=48000;'88k2'=88200;'96k'=96000;'176k4'=176400;'192k'=192000}
           $summary=Join-Path $env:RUNNER_TEMP 'l3-canonical-viewmodel-smoke-six-rates.txt'
           foreach ($tag in $rates.Keys) {
@@ -303,7 +303,11 @@ jobs:
             $frames=12L*$rate
             $evidence=@(Select-String -LiteralPath $report -Pattern "Canonical ViewModel smoke native Fs=$rate frames=$frames slots=6 PCM SHA256=[a-f0-9]{64}$")
             if ($evidence.Count -ne 1) { throw "CANONICAL_VIEWMODEL_SMOKE_NATIVE_EVIDENCE_MISSING=$tag" }
+            $hash=($evidence[0].Line -split 'PCM SHA256=')[-1]
+            $archive=@(Select-String -LiteralPath $report -Pattern "Canonical ViewModel smoke archive Fs=$rate restored amounts and ordinary PCM SHA256=$hash$")
+            if ($archive.Count -ne 1) { throw "CANONICAL_VIEWMODEL_SMOKE_ARCHIVE_MISMATCH=$tag" }
             $evidence[0].Line | Out-File -LiteralPath $summary -Append
+            $archive[0].Line | Out-File -LiteralPath $summary -Append
             Copy-Item -LiteralPath $report -Destination $bench
           }
           Get-Content -LiteralPath $summary >> $env:GITHUB_STEP_SUMMARY
