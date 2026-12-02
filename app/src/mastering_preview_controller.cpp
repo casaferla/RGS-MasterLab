@@ -681,6 +681,11 @@ void MasteringPreviewController::worker_loop()
                 job,jobRegistry,p2Cache,cacheHit);
         }
 
+        {
+            const std::lock_guard<std::mutex> lock(workerMutex_);
+            if(workerStopping_)return;
+        }
+
         const auto renderMs = std::chrono::duration_cast<
             std::chrono::milliseconds>(
                 std::chrono::steady_clock::now() - perfStart).count();
