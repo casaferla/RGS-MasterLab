@@ -12,12 +12,11 @@ struct PcmComparison final {
     double maximum_absolute_error{},maximum_reference_magnitude{};
     [[nodiscard]] bool bit_identical()const noexcept{return samples>0&&different_bits==0;}
 };
-// A measurement, not an acceptance tolerance, M13 or M16 receipt.
-// Geometry, source domain and absolute window must match.
-[[nodiscard]] inline std::optional<PcmComparison> compare_pcm(
+namespace pcm_comparison_detail {
+// Geometry and absolute window must match before reading sample storage.
+[[nodiscard]] inline std::optional<PcmComparison> compare_payload(
     audio::AudioBufferView a,audio::AudioBufferView b) {
     if(a.format()!=b.format()||a.absolute_range()!=b.absolute_range()||
-       a.timebase().frame_domain_id()!=b.timebase().frame_domain_id()||
        a.frame_count()!=b.frame_count()||a.frame_count().value()<=0)return {};
     PcmComparison out;
     for(std::size_t c=0;c<a.format().channel_count();++c){
@@ -36,5 +35,24 @@ struct PcmComparison final {
         }
     }
     return out;
+}
+} // namespace pcm_comparison_detail
+
+// A measurement, not an acceptance tolerance, M13 or M16 receipt.
+// Preserve the strict same-domain contract for canonical Apply and history.
+[[nodiscard]] inline std::optional<PcmComparison> compare_pcm(
+    audio::AudioBufferView a,audio::AudioBufferView b) {
+    if(a.timebase().frame_domain_id()!=b.timebase().frame_domain_id())return {};
+    return pcm_comparison_detail::compare_payload(a,b);
+}
+
+// Narrow, directional diagnostic for M17's same-rate whole-programme
+// source-to-output bridge. No SRC, partial window, or arbitrary relabeling.
+[[nodiscard]] inline std::optional<PcmComparison> compare_same_rate_export_input(
+    audio::AudioBufferView source,audio::AudioBufferView output) {
+    if(source.timebase().frame_domain_id()!=audio::FrameDomainId::SOURCE_PROCESSING_RATE||
+       output.timebase().frame_domain_id()!=audio::FrameDomainId::OUTPUT_RATE||
+       source.absolute_start_frame().value()!=0||output.absolute_start_frame().value()!=0)return {};
+    return pcm_comparison_detail::compare_payload(source,output);
 }
 } // namespace rgsml::app::l3_automatch::canonical
