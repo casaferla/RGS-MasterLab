@@ -1031,6 +1031,38 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         QCOMPARE(vm.achieved_match(),measuredAchieved);
         QVERIFY(session.selector.processed_realization_snapshot()==appliedPcm);
         qInfo("Canonical ViewModel Apply: actual ordinary DSPs, five measured Achieved, no linked ticket");
+        // M19/M20/M21 must measure the actual canonical publication, not
+        // PREPARED or a detached solver render. Retain the old capture
+        // through Undo to prove that obsolete PROCESSED data cannot return.
+        using CanonicalAnalysis=app::internal::M21ProductAnalysisHandoff;
+        using AnalysisColumn=app::m21_private::Column;
+        using AnalysisLifecycle=app::m21_private::Lifecycle;
+        QVERIFY(session.project.private_m21_processed_scope_current(appliedPcm));
+        const auto analysisJob=CanonicalAnalysis::capture_on_owner(controllers,fanout,
+            session.selector,session.gold,AnalysisColumn::processed);
+        QVERIFY(analysisJob&&analysisJob.value()->render);
+        QVERIFY(analysisJob.value()->render->processed==appliedPcm);
+        QVERIFY(analysisJob.value()->render->prepared==initialPrepared);
+        QVERIFY(analysisJob.value()->render->processed_realization_id==session.selector.processed_realization_id());
+        auto analysisWorker=std::async(std::launch::async,[&analysisJob]{
+            return CanonicalAnalysis::measure_on_worker(*analysisJob.value());
+        });
+        const auto measuredProcessed=analysisWorker.get();
+        QVERIFY(measuredProcessed);
+        auto analysisInbox=std::make_unique<app::internal::M21ProductPublicationInbox>();
+        QVERIFY(CanonicalAnalysis::publish_on_owner(controllers,fanout,session.selector,
+            session.gold,*analysisInbox,*analysisJob.value(),*measuredProcessed.value()));
+        {
+            const auto view=analysisInbox->view_current(controllers,fanout,session.selector,session.gold);
+            const auto& column=view.columns[static_cast<std::size_t>(AnalysisColumn::processed)];
+            QVERIFY(column&&column->lifecycle==AnalysisLifecycle::current);
+            QVERIFY(column->metrics[0].unrounded&&column->metrics[1].unrounded&&column->metrics[3].unrounded);
+            QVERIFY(column->metrics[5].unrounded);
+            QVERIFY(!column->average_spectrum.empty());
+            QCOMPARE(column->scope_frames,static_cast<std::uint64_t>(appliedPcm->view().frame_count().value()));
+            QCOMPARE(column->resource_identity,measuredProcessed.value()->resource_identity);
+        }
+        qInfo("Canonical ViewModel analyzers: actual PROCESSED Levels, Spectrum and Stereo admitted");
         QTRY_VERIFY_WITH_TIMEOUT(vm.can_undo(),180000);
         QVERIFY(!vm.can_redo());
         QVERIFY(vm.undo());
@@ -1041,6 +1073,13 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         QVERIFY(undone);
         const auto undoParity=can::compare_pcm(initialPcm->view(),undone->view());
         QVERIFY(undoParity&&undoParity->bit_identical());
+        {
+            const auto view=analysisInbox->view_current(controllers,fanout,session.selector,session.gold);
+            const auto& old=view.columns[static_cast<std::size_t>(AnalysisColumn::processed)];
+            QVERIFY(old&&old->lifecycle==AnalysisLifecycle::stale);
+            QVERIFY(!CanonicalAnalysis::publish_on_owner(controllers,fanout,session.selector,
+                session.gold,*analysisInbox,*analysisJob.value(),*measuredProcessed.value()));
+        }
         QVERIFY(vm.redo());
         QTRY_VERIFY_WITH_TIMEOUT(vm.can_undo(),180000);
         QVERIFY(ids()==initialIds&&session.masteringChainState->execution_bindings()==appliedBindings);
@@ -1051,6 +1090,13 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         QVERIFY(vm.achieved_match().isEmpty());
         QVERIFY(session.project.private_canonical_clean_route_available());
         qInfo("Canonical ViewModel history: Undo Redo bit-identical; Achieved retired");
+        const auto redoAnalysis=CanonicalAnalysis::capture_on_owner(controllers,fanout,
+            session.selector,session.gold,AnalysisColumn::processed);
+        QVERIFY(redoAnalysis&&redoAnalysis.value()->render&&redoAnalysis.value()->render->processed==redone);
+        QVERIFY(!CanonicalAnalysis::Owner::same_render_observation(
+            *analysisJob.value()->render,*redoAnalysis.value()->render,AnalysisColumn::processed));
+        qInfo("Canonical ViewModel analyzers: old measurement stale across Undo/Redo, fresh owner required");
+
         // Edit the ordinary Input Gain through its real editor, not a
         // solver-owned module. A manual mutation must retire AutoMatch
         // history rather than let Undo overwrite the user's fine tuning.
