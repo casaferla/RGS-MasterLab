@@ -259,7 +259,8 @@ def attest_configuration(report):
         raise ValueError("unexpected independent ceiling")
     begin = record("Canonical music begin ")
     expected = {"Fs": str(RATE), "slots": "6", "P2": "absent", "total_cap": "16",
-                "seed_cap": "8", "refinement_cap": "7", "fresh_cap": "1"}
+                "seed_cap": "8", "refinement_cap": "7", "fresh_cap": "1",
+                "complement_cap": "0", "repair_cap": "0", "tonal_gain_cap": "0"}
     if any(begin.get(k) != v for k, v in expected.items()):
         raise ValueError("unexpected native graph or search budget")
     # Configuration and terminal outcome intentionally share the native marker.
