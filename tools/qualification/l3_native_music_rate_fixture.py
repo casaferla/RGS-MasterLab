@@ -5,7 +5,6 @@ qualification inputs, not replacements for the original musical baseline.
 Never upload source or derived audio in diagnostic artifacts.
 """
 import argparse
-import hashlib
 import json
 import struct
 import subprocess
@@ -120,18 +119,28 @@ def prepare(prepared, reference, output, rate, ffmpeg):
         raise ValueError("original benchmark identity mismatch")
     geometry = {role: wav_geometry(path) for role, path in originals.items()}
     output = Path(output)
-    output.mkdir(parents=True, exist_ok=False)
-    if any(output.resolve() in path.resolve().parents for path in originals.values()):
-        raise ValueError("output must not contain original audio")
+    if output.exists() or any(output.resolve() in path.resolve().parents for path in originals.values()):
+        raise ValueError("output must be new and must not contain original audio")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    converter_hash = sha256_file(ffmpeg)
     result = {"schema": "rgsml.native-music-rate-fixture/1", "target_rate": rate,
-              "converter_sha256": sha256_file(ffmpeg), "roles": {}}
-    for role, source in originals.items():
-        dest = output / (role + ".wav")
-        actual = derive(source, dest, ffmpeg, rate, geometry[role])
-        result["roles"][role] = {"original_sha256": identities[role],
-                                 "original_geometry": geometry[role],
-                                 "derived_sha256": sha256_file(dest),
-                                 "derived_geometry": actual}
+              "converter_sha256": converter_hash, "roles": {}}
+    # Publish both files as one directory transaction. A failed second arm
+    # cannot leave the first arm looking like a valid complete fixture.
+    with tempfile.TemporaryDirectory(dir=output.parent) as temp:
+        stage = Path(temp) / "pair"
+        stage.mkdir()
+        for role, source in originals.items():
+            dest = stage / (role + ".wav")
+            actual = derive(source, dest, ffmpeg, rate, geometry[role])
+            result["roles"][role] = {"original_sha256": identities[role],
+                                     "original_geometry": geometry[role],
+                                     "derived_sha256": sha256_file(dest),
+                                     "derived_geometry": actual}
+        if ({role: sha256_file(path) for role, path in originals.items()} != identities
+                or sha256_file(ffmpeg) != converter_hash):
+            raise ValueError("original input or converter changed during fixture generation")
+        stage.rename(output)
     return result
 
 
