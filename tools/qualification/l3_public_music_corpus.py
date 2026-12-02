@@ -218,6 +218,18 @@ def fixed_support_evidence(report):
     return out
 
 
+def classify_native_failure(report, support):
+    """Preserve native support rejection as a failed diagnostic, not a bad score."""
+    phase = re.findall(r"Canonical music phase=(\d+) originals_ms=\d+ fixed_ms=\d+ search_ms=(\d+)", report)
+    unavailable = [domain for domain, value in support.get("domains", {}).items()
+                   if value["available"] is False]
+    if (phase == [("2", "0")] and support.get("target_status") == 4 and unavailable
+            and "Canonical music diagnostic unavailable; not a measured negative outcome" in report
+            and "Canonical music result " not in report):
+        return "native_support_unavailable"
+    return "native_harness_failed"
+
+
 def attest_configuration(report, idir_mode="standard"):
     """The recorded corpus policy is verified from native evidence,
     not merely inferred from environment variables sent to the harness."""
