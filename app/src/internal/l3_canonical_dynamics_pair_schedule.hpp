@@ -16,7 +16,12 @@ namespace rgsml::app::l3_automatch::canonical {
     if(bank.spectral.empty()||!bank.spectral.front().canonical_expansion_payload)return true;
     SeedRequest pair;
     pair.family.spectral_dynamic_eq_prefix=1U;
-    for(const auto& req:requests[1]) {
+    // Prefer a balanced attack/sustain hypothesis if independently available.
+    auto micro_requests=requests[1];
+    std::stable_partition(micro_requests.begin(),micro_requests.end(),[](const auto& req){
+        return req.family.micro==m::MicroMode::balanced;
+    });
+    for(const auto& req:micro_requests) {
         if(req.family.micro==m::MicroMode::none)continue;
         auto candidate=pair;candidate.family.micro=req.family.micro;
         if(canonical_seed_family(baseline,bank,candidate.family,permissions)) {
@@ -36,6 +41,13 @@ namespace rgsml::app::l3_automatch::canonical {
         const double room=ceiling-20.0*std::log10(*fixed_peak)-0.1;
         std::vector<double> probes=*fractions;
         if(probes.empty()&&room>=residual&&current+residual<=6.0)probes={1.0,0.5};
+        // Fixed peak is not an upper bound after nonlinear DEQ/TS.
+        // A modest additional hypothesis may be safe even when the
+        // Fixed-only scalar reserve is exhausted; native M16 decides.
+        const double exploratory=(std::min)({residual,1.5,6.0-current});
+        if(exploratory>0.0&&(probes.empty()||probes.front()*residual<exploratory)) {
+            probes={exploratory/residual,exploratory/(2.0*residual)};
+        }
         for(double fraction:probes) {
             auto joint=pair;joint.family.loudness=m::LoudnessMode::gain;joint.gain_fraction=fraction;
             if(canonical_seed_family(baseline,bank,joint.family,permissions,joint.gain_destination,false,fraction))
