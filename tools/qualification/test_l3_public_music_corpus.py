@@ -9,8 +9,11 @@ import zipfile
 from l3_public_music_corpus import RATE, SECONDS, wav_excerpt, zip_wav, extract_metrics, PAIRS, attest_outcome, run_cases, attest_configuration, fixed_support_evidence, verify_original, digest, idir_execution_evidence, common_excerpt_frames, MIN_REFERENCE_GRADE_SECONDS, pair_pcm_evidence, idir_context_evidence
 
 
-CONFIG = ("Canonical music configuration global=1 tonal=1 dynamics=1 stereo=1 loudness=1 ceiling_db_tp=0\n"
-          "Canonical music begin Fs=44100 slots=6 P2=absent total_cap=16 seed_cap=8 refinement_cap=7 fresh_cap=1\n"
+CONFIG = ("Canonical music policy bounded_input_gain_hypotheses=0 standalone_role_coverage=0 finer_second_pass=0 "
+          "gain_coupled_second_pass=0 refine_active_input_gain=0 fixed_headroom_gain_hypotheses=0 "
+          "joint_headroom_gain_hypothesis=0 reserve_second_pass=0 robust_tonal_refit=0 adaptive_dynamics=0 tonal_geometry=0\n"
+          "Canonical music configuration global=1 tonal=1 dynamics=1 stereo=1 loudness=1 ceiling_db_tp=0\n"
+          "Canonical music begin Fs=44100 slots=6 P2=absent total_cap=16 seed_cap=8 refinement_cap=7 fresh_cap=1 complement_cap=0 repair_cap=0 tonal_gain_cap=0\n"
           "Canonical music concurrency requested_seed_lanes=1 dependent_idir_lanes=1\n")
 
 
@@ -86,6 +89,11 @@ class CorpusTests(unittest.TestCase):
         for bad in (CONFIG.replace("global=1", "global=0.8"),
                     CONFIG.replace("P2=absent", "P2=protected"),
                     CONFIG.replace("total_cap=16", "total_cap=32"),
+                    CONFIG.replace("complement_cap=0", "complement_cap=2"),
+                    CONFIG.replace("repair_cap=0", "repair_cap=2"),
+                    CONFIG.replace("tonal_gain_cap=0", "tonal_gain_cap=2"),
+                    CONFIG.replace("adaptive_dynamics=0", "adaptive_dynamics=1"),
+                    CONFIG.replace("gain_coupled_second_pass=0", "gain_coupled_second_pass=1"),
                     CONFIG.replace("requested_seed_lanes=1", "requested_seed_lanes=2"),
                     CONFIG + CONFIG):
             with self.assertRaises(ValueError):
