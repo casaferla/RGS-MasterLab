@@ -39,6 +39,7 @@ private slots:
     void testDynamicActivityProjectionRejectsGainOverflow();
     void testDynamicActivityProjectionPreservesBandOrder();
     void testActivityProjectionPreservesNativeGainValues();
+    void testManualActivityDestroyedPreviewRetiresBinding();
     void testManualActivityRebindRetiresOldSignals();
     void testOptInStereoMsModuleSelection();
     void testStableInstanceIds();
@@ -237,6 +238,22 @@ void DspModuleAdapterTest::testActivityProjectionPreservesNativeGainValues()
     QCOMPARE(values.value(QStringLiteral("sustainMinDb")).toDouble(),-4.5);
     QCOMPARE(values.value(QStringLiteral("sustainMaxDb")).toDouble(),5.75);
     QCOMPARE(values.value(QStringLiteral("sustainLastDb")).toDouble(),-1.25);
+}
+
+void DspModuleAdapterTest::testManualActivityDestroyedPreviewRetiresBinding()
+{
+    InputGainModuleAdapter adapter(nullptr,nullptr);
+    auto preview=std::make_unique<MasteringPreviewController>();
+    QSignalSpy changes(&adapter,&DspModuleAdapter::activityChanged);
+    adapter.bind_manual_activity(nullptr,preview.get(),nullptr,nullptr);
+    emit preview->changed();
+    QCOMPARE(changes.count(),1);
+    preview.reset();
+    QVERIFY(adapter.linked_activity().isEmpty());
+    MasteringPreviewController replacement;
+    adapter.bind_manual_activity(nullptr,&replacement,nullptr,nullptr);
+    emit replacement.changed();
+    QCOMPARE(changes.count(),2);
 }
 
 void DspModuleAdapterTest::testManualActivityRebindRetiresOldSignals()
