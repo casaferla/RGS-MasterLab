@@ -1033,6 +1033,21 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         QVERIFY(protectedTerminalCurrent());
         QVERIFY(session.selector.prepared_realization_snapshot()==initialPrepared);
         const auto measuredAchieved=vm.achieved_match();
+        {
+            const auto verification=vm.verification_diagnostics_text();
+            const auto actualDigest=app::internal::native_pcm_sha256(appliedPcm->view());
+            QVERIFY(!actualDigest.isEmpty());
+            QVERIFY(verification.contains(QStringLiteral("PROCESSED native PCM SHA256: ")+actualDigest));
+            QVERIFY(verification.contains(QStringLiteral("not formal qualification")));
+            QVERIFY(verification.contains(QStringLiteral("Canonical actual numerical: 27 bindings, proximity, M16, protected and stereo PASS")));
+            const auto view=appliedPcm->view();
+            const auto geometry=QStringLiteral("PCM binary64 native endian, channel-major; rate=%1 Hz; channels=%2; frames=%3")
+                .arg(view.format().sample_rate().value()).arg(view.format().channel_count()).arg(view.frame_count().value());
+            QVERIFY(verification.contains(geometry));
+            // QTEST_GUILESS_MAIN has no clipboard. The exact same report path is
+            // used by the real Product GUI without requiring GUI services here.
+            QVERIFY(!vm.copyVerificationDiagnostics());
+        }
         bool nestedUndo=false;
         QCOMPARE(refreshWithReentry([&]{nestedUndo=vm.undo();}),1U);
         QVERIFY(!nestedUndo);
