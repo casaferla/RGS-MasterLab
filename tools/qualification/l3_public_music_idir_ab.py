@@ -64,3 +64,37 @@ def load_bound_report(root, case):
     if not path.is_file() or digest(path) != case.get("report_sha256"):
         raise ValueError("public comparison native report hash mismatch")
     return read_report(path)
+
+
+def compare_reports(baseline, experiment):
+    """Reuse the full native graph validator; do not compare unrelated seed screens."""
+    a, b = summary(baseline), summary(experiment)
+    for report, value in ((baseline, a), (experiment, b)):
+        serial_mode(report)
+        validate_graph_evidence(report, value)
+    policy_keys = ("finer_second_pass", "gain_coupled_second_pass", "refine_active_input_gain")
+    if tuple(a[k] for k in policy_keys) != (False, False, False) or tuple(b[k] for k in policy_keys) != (True, True, True):
+        raise ValueError("wrong isolated public IDIR policies")
+    if a["reserve_second_pass"] or b["reserve_second_pass"]:
+        raise ValueError("unexpected reserved budget in public IDIR A/B")
+    keys = ("sample_rate_hz", "slots", "p2", "amounts", "independent_ceiling_db_tp",
+            "fixed_digest", "fixed_target", "fixed_proximity", "caps",
+            "bounded_input_gain_hypotheses", "standalone_role_coverage",
+            "fixed_headroom_gain_hypotheses", "joint_headroom_gain_hypothesis",
+            "robust_tonal_refit", "adaptive_dynamics", "tonal_geometry")
+    mismatches = [k for k in keys if a.get(k) != b.get(k)]
+    if mismatches:
+        return dict(status="incomparable-fixed-or-budget", mismatches=mismatches, authorizes_product_apply=False)
+    if a["status"] == b["status"] == "fixed-already-satisfies":
+        return dict(status="inconclusive-fixed-already-satisfies", authorizes_product_apply=False)
+    if (a.get("seed_families") != b.get("seed_families")
+            or graph_rows(baseline, "seed graph", ("sha256",)) != graph_rows(experiment, "seed graph", ("sha256",))
+            or normalized_rows(baseline, "seed trial") != normalized_rows(experiment, "seed trial")
+            or a.get("idir_start") != b.get("idir_start")):
+        return dict(status="incomparable-seed-screen", authorizes_product_apply=False)
+    for kind in ("observation", "trial domain"):
+        left = [r for r in normalized_rows(baseline, kind) if r.get("phase") == "seed"]
+        right = [r for r in normalized_rows(experiment, kind) if r.get("phase") == "seed"]
+        if left != right:
+            return dict(status="incomparable-seed-measurement", authorizes_product_apply=False)
+    return comparison_outcome(a, b)
