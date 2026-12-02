@@ -45,6 +45,20 @@ class PublicIDIRComparisonTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             bind_arm_identity(base, dict(exp, cases=exp["cases"]*2), "one")
 
+    def test_report_hash_binds_comparison_to_exact_bytes(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            path = root / "one.txt"
+            path.write_text("native report", encoding="utf-8")
+            evidence = dict(id="one", report_sha256=digest(path))
+            self.assertEqual(load_bound_report(root, evidence), "native report")
+            path.write_text("replacement report", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                load_bound_report(root, evidence)
+            path.unlink()
+            with self.assertRaises(ValueError):
+                load_bound_report(root, evidence)
+
 
 if __name__ == "__main__":
     unittest.main()
