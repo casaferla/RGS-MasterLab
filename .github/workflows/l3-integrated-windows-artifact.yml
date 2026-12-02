@@ -54,6 +54,13 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'L3_ARTIFACT_DEPENDENCY_FAILURE' }
           python -m aqt install-qt windows desktop 6.8.3 win64_msvc2022_64 -m qtmultimedia
           if ($LASTEXITCODE -ne 0) { throw 'L3_ARTIFACT_QT_FAILURE' }
+      - name: Validate native music qualification harness before Product build
+        shell: pwsh
+        run: |
+          python ./tools/qualification/test_l3_native_music_rate_fixture.py
+          if ($LASTEXITCODE -ne 0) { throw 'NATIVE_MUSIC_FIXTURE_TEST_FAILED' }
+          python ./tools/qualification/test_l3_native_music_rate_evidence.py
+          if ($LASTEXITCODE -ne 0) { throw 'NATIVE_MUSIC_EVIDENCE_TEST_FAILED' }
       - name: Verify stationary tooltip source contract
         shell: pwsh
         run: |
