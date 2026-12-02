@@ -900,14 +900,14 @@ def bind_provenance(quality, provenance, arm="baseline"):
         raise ValueError("unknown replay arm")
     if (provenance.get("schema") != "rgsml.music-replay-provenance/1"
             or provenance.get("wav_sha256") != EXPECTED
-            or provenance.get("profile") not in ("quality", "transition", "canonical-parity", "canonical-recovery", "canonical-coverage", "canonical-complement", "canonical-idir", "canonical-headroom", "canonical-headroom-complement", "canonical-quality-suite", "canonical-live-owner", "canonical-live-quality", "canonical-idir-reserved", "canonical-peak-repair", "canonical-live-repair", "canonical-headroom-idir", "canonical-peak-repair-idir", "canonical-tonal-refit", "canonical-adaptive-dynamics", "canonical-tonal-geometry")
+            or provenance.get("profile") not in ("quality", "transition", "canonical-parity", "canonical-recovery", "canonical-coverage", "canonical-complement", "canonical-idir", "canonical-headroom", "canonical-headroom-complement", "canonical-quality-suite", "canonical-live-owner", "canonical-native-rates", "canonical-live-quality", "canonical-idir-reserved", "canonical-peak-repair", "canonical-live-repair", "canonical-headroom-idir", "canonical-peak-repair-idir", "canonical-tonal-refit", "canonical-adaptive-dynamics", "canonical-tonal-geometry")
             or re.fullmatch(r"[a-f0-9]{40}", provenance.get("commit", "")) is None
             or re.fullmatch(r"[a-f0-9]{64}", provenance.get("executable_sha256", "")) is None
             or not isinstance(provenance.get("run_id"), int) or provenance["run_id"] <= 0
             or not isinstance(provenance.get("run_attempt"), int) or provenance["run_attempt"] <= 0):
         raise ValueError("invalid or wrong-profile replay provenance")
     bridge = quality.get("live_owner_bridge")
-    expects_bridge = (provenance["profile"] == "canonical-live-owner" or
+    expects_bridge = (provenance["profile"] in ("canonical-live-owner", "canonical-native-rates") or
                       (provenance["profile"] in ("canonical-live-quality", "canonical-live-repair", "canonical-peak-repair-idir") and arm == "baseline"))
     if expects_bridge != (bridge is not None):
         raise ValueError("live owner evidence does not match replay profile")
