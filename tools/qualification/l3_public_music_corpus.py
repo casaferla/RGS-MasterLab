@@ -485,9 +485,9 @@ def run_cases(exe, corpus, reports, sources, acquisition_errors=None, decoder=No
     manifest = dict(schema="rgsml.public-corpus/1", commit=os.environ.get("GITHUB_SHA"),
                     executable_sha256=exe_hash, rate=RATE, seconds=SECONDS, sources=sources,
                     duration_policy="shared physical prefix up to seconds; native active support required",
-                    amount=[1, 1, 1, 1, 1], policy="Strict", diagnostic_only=True,
+                    amount=[1, 1, 1, 1, 1], policy="Strict", diagnostic_only=True, idir_mode=idir_mode,
                     acquisition_errors=acquisition_errors or {}, decoder=decoder, cases=[])
-    for case, source, reference, category in PAIRS:
+    for case, source, reference, category in pairs:
         record = dict(id=case, source=source, reference=reference, category=category)
         manifest["cases"].append(record)
         missing = [name for name in (source, reference) if name not in sources]
