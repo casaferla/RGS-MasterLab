@@ -38,6 +38,7 @@ private slots:
     void testActivityProjectionRejectsOutOfRangeGainAndReversedFrames();
     void testDynamicActivityProjectionRejectsGainOverflow();
     void testDynamicActivityProjectionPreservesBandOrder();
+    void testActivityProjectionPreservesNativeGainValues();
     void testManualActivityRebindRetiresOldSignals();
     void testOptInStereoMsModuleSelection();
     void testStableInstanceIds();
@@ -216,6 +217,26 @@ void DspModuleAdapterTest::testDynamicActivityProjectionPreservesBandOrder()
     auto row=window;std::swap(row.dynamic[1].bands[0],row.dynamic[1].bands[1]);QVERIFY(project(row).isEmpty());
     row=window;row.dynamic[1].band_count=1U;QVERIFY(project(row).isEmpty());
     row=window;row.dynamic[1].band_count=7U;QVERIFY(project(row).isEmpty());
+}
+
+void DspModuleAdapterTest::testActivityProjectionPreservesNativeGainValues()
+{
+    render::linked_activity::LinkedActivityWindow window;
+    window.realization_id=core::RealizationId{13};
+    window.audible_frame=960U;
+    window.sample_rate_hz=48000U;
+    window.transient={{0U,960U,-2.5,3.25,1.125,-4.5,5.75,-1.25}};
+    const auto bucket=l3_automatch::project_linked_activity_qt(window).value(QStringLiteral("buckets")).toList();
+    QCOMPARE(bucket.size(),qsizetype{1});
+    const auto values=bucket.front().toMap();
+    QCOMPARE(values.value(QStringLiteral("frameBegin")).toDouble(),0.0);
+    QCOMPARE(values.value(QStringLiteral("frameEndExclusive")).toDouble(),960.0);
+    QCOMPARE(values.value(QStringLiteral("attackMinDb")).toDouble(),-2.5);
+    QCOMPARE(values.value(QStringLiteral("attackMaxDb")).toDouble(),3.25);
+    QCOMPARE(values.value(QStringLiteral("attackLastDb")).toDouble(),1.125);
+    QCOMPARE(values.value(QStringLiteral("sustainMinDb")).toDouble(),-4.5);
+    QCOMPARE(values.value(QStringLiteral("sustainMaxDb")).toDouble(),5.75);
+    QCOMPARE(values.value(QStringLiteral("sustainLastDb")).toDouble(),-1.25);
 }
 
 void DspModuleAdapterTest::testManualActivityRebindRetiresOldSignals()
