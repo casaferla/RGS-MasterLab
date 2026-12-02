@@ -48,13 +48,17 @@ def check_component(row):
     if not all(math.isfinite(x) for x in (delta, distance, allowance, f-g)):
         raise ValueError("nonfinite component arithmetic")
     e = None
+    free = True
     if protected:
         if abs(delta) <= dead:
+            free = abs(distance) <= allowance
             e = max(0., abs(distance)-allowance)
         else:
             sign = 1. if delta > 0 else -1.
-            e = max(0., min(sign*f, sign*g)-allowance-sign*c,
-                    abs(distance)-(abs(f-g)+allowance))
+            floor = min(sign*f, sign*g)-allowance
+            remaining = abs(f-g)+allowance
+            free = sign*c >= floor and abs(distance) <= remaining
+            e = max(0., floor-sign*c, abs(distance)-remaining)
     observed = optional_number(row, "excess")
     if (e is None) != (observed is None) or e is not None and not same(e, observed):
         raise ValueError("native V1 excess does not reconcile")
@@ -65,7 +69,7 @@ def check_component(row):
         raise ValueError("raw correlation delta does not reconcile")
     return dict(binding=name, binding_index=binding, component=component,
                 protected=protected, support=support, mass=mass, scale=scale,
-                margin=margin, excess=e, delta_rho_gold=rho)
+                margin=margin, excess=e, free=free, delta_rho_gold=rho)
 
 
 def summarize_components(rows):
@@ -85,11 +89,11 @@ def summarize_components(rows):
         u = e/(m if m > 0 else r["scale"])
         maxima[d] = max(maxima[d], u)
         cumulative[d] += r["mass"]*u*u
-        if e > m:
+        if not (r['free'] or (m > 0 and e <= m)):
             vetoes[binding] += 1
         for policy, factor in (("strict", 1), ("moderate", 2), ("flexible", 4),
             ("d12_only_3x", 3 if binding == "D12" and r["support"] >= .8 else 1)):
-            passes[policy] &= e <= factor*m
+            passes[policy] &= r['free'] or (m > 0 and e <= factor*m)
     if not all(math.isfinite(v) for v in maxima+cumulative):
         raise ValueError("nonfinite protection cost")
     return dict(passes=passes, strict_vetoes=dict(vetoes), max_ratio=maxima,
@@ -133,7 +137,8 @@ def summarize(report, requested=None):
         if flag(st, "required") and ((int(st["reason"]) == 0) != flag(obs, "stereo_pass")):
             raise ValueError("stereo reason contradicts independent gate")
         comparable = all(domains.get(k, {}).get(d) is not None for d in requested)
-        hard = flag(obs, "peak_pass") and flag(obs, "stereo_pass") and comparable
+        hard = (flag(obs, "peak_pass") and flag(obs, "stereo_pass") and comparable
+                and optional_number(obs, "raw") is not None and flag(row, "available"))
         out = dict(phase=k[0], index=k[1], available=flag(row, "available"),
                    strict_reason=int(row["strict_reason"]), first_bad=int(row["first_bad"]),
                    independent_stereo_reason=int(st["reason"]), independent_stereo_cutoff=int(st["cutoff"]),
