@@ -1768,7 +1768,7 @@ jobs:
           $cache=Join-Path $env:RUNNER_TEMP 'rgs-public-originals'
           $corpus=Join-Path $env:RUNNER_TEMP 'rgs-public-wav'
           $reports=Join-Path $env:RUNNER_TEMP 'rgs-public-reports'
-          python ./tools/qualification/l3_public_music_corpus.py --cache "$cache" --corpus "$corpus" --reports "$reports" --exe "$($exe[0].FullName)" --ffmpeg "$env:RGSML_PUBLIC_CORPUS_FFMPEG"
+          python ./tools/qualification/l3_public_music_corpus.py --cache "$cache" --corpus "$corpus" --reports "$reports" --exe "$($exe[0].FullName)" --ffmpeg "$env:RGSML_PUBLIC_CORPUS_FFMPEG" --coupled-ab
           $code=$LASTEXITCODE
           $manifest=Join-Path $reports 'manifest.json'
           if (Test-Path -LiteralPath $manifest) {
