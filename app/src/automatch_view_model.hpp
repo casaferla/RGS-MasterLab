@@ -77,6 +77,8 @@ public:
     [[nodiscard]] QString failure_diagnostics_text()const;
     Q_INVOKABLE bool copyFailureDiagnostics()const;
     Q_INVOKABLE bool copyVerificationDiagnostics()const;
+    // Same owner-checked report used by Copy; callable in headless qualification.
+    [[nodiscard]] QString verification_diagnostics_text()const;
     [[nodiscard]] bool can_copy_verification_diagnostics()const;
     [[nodiscard]] QString elapsed_time_text()const;
     [[nodiscard]] QString verification_note()const;
