@@ -1045,6 +1045,18 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             const auto geometry=QStringLiteral("PCM binary64 native endian, channel-major; rate=%1 Hz; channels=%2; frames=%3")
                 .arg(view.format().sample_rate().value()).arg(view.format().channel_count()).arg(view.frame_count().value());
             QVERIFY(verification.contains(geometry));
+            static constexpr const char* domainNames[]={"Total","Tonal","Dynamics","Stereo","Loudness"};
+            for(qsizetype i=0;i<measuredAchieved.size();++i){
+                const auto row=measuredAchieved[i].toMap();
+                const auto expected=QStringLiteral("%1: requested %2%, target %3%, achieved %4")
+                    .arg(QString::fromLatin1(domainNames[i]))
+                    .arg(row.value(QStringLiteral("requested")).toDouble(),0,'f',2)
+                    .arg(row.value(QStringLiteral("target")).toDouble(),0,'f',2)
+                    .arg(row.value(QStringLiteral("available")).toBool()?
+                        QString::number(row.value(QStringLiteral("achieved")).toDouble(),'f',2)+QStringLiteral("%"):
+                        QStringLiteral("unavailable"));
+                QVERIFY(verification.contains(expected));
+            }
             // QTEST_GUILESS_MAIN has no clipboard. The exact same report path is
             // used by the real Product GUI without requiring GUI services here.
             QVERIFY(!vm.copyVerificationDiagnostics());
