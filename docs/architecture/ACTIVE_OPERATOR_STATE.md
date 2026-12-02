@@ -1,3 +1,6 @@
+## 2026-12-02 — Focused recovery after triple-red #129
+[Recovery scope](L3_FOCUSED_133_ARCHITECTURE_RECOVERY_SCOPE.md). #129 Product failed only at invalid margin=4 fixture after 161 native tests passed; fixed margin=5. Music Replay AV 0xC0000005, exact cause still unknown; immutable worker result ownership, CDB and bounded trace staged. Public corpus FFmpeg recovery staged. Invalid writer YAML checks #130–132 did not run Product; restored exact valid workflow shape. Freeze intended for next actual focused run, expected #133; verify live refs and actual run ID. 14 commits ahead before promotion including freeze; keep preproduction on writer after promotion. ContentBox last synced at #129 terminal, new diagnostic details here until next mirror.
+
 ## 2026-12-02 — CI129 overlap / protected P2 owner preproduction
 - PO explicitly reiterated the continuous overlap rule; recorded in [operating contract](OPERATIONAL_HANDOFF_CONTRACT.md).
 - CI129 Product and historical Music Replay compiling at last verified poll; public corpus already failed for absent FFmpeg. Writer 130 contains the decoder recovery and additional independent protected-terminal identity checks at review and actual PCM readback.
