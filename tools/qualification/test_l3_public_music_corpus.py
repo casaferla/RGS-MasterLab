@@ -64,6 +64,15 @@ class CorpusTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 attest_configuration(bad)
 
+    def test_native_concurrency_outcome_does_not_duplicate_configuration(self):
+        # Both rows are present in the successful native CI134 cross-genre report.
+        outcome = "Canonical music concurrency outcome parallel_requested=0 companion_completed=0 serial_fallbacks=0\n"
+        self.assertEqual(attest_configuration(CONFIG + outcome)["seed_lanes"], 1)
+        with self.assertRaises(ValueError):
+            attest_configuration(CONFIG + "Canonical music concurrency requested_seed_lanes=1 dependent_idir_lanes=1\n" + outcome)
+        with self.assertRaises(ValueError):
+            attest_configuration(CONFIG.replace("requested_seed_lanes=1", "requested_seed_lanes=2") + outcome)
+
     def test_excerpt_duration_allows_reference_grade_lra(self):
         # A duration budget is necessary, not sufficient, for D02.
         self.assertGreaterEqual(SECONDS, 120)
