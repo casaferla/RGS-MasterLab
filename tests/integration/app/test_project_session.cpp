@@ -1256,6 +1256,39 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         const auto editedRoundtrip=can::compare_pcm(finalEdited->view(),editedReopen->view());
         QVERIFY(editedRoundtrip&&editedRoundtrip->bit_identical());
         QVERIFY(protectedTerminalCurrent());
+        // Observe the actual transport seam after the final reopen, without
+        // replacing the selector or rendering a second audition candidate.
+        const auto reopenedPrepared=session.selector.prepared_realization_snapshot();
+        const auto reopenedProcessedId=session.selector.processed_realization_id();
+        QVERIFY(reopenedPrepared&&reopenedProcessedId);
+        unsigned prepareCalls=0U;
+        std::shared_ptr<const void> transportOwner;
+        std::optional<core::RealizationId> transportId;
+        std::optional<audio::AudioBufferView> transportView;
+        session.transport.set_pcm_prepare_handler([&](audio::AudioBufferView view,
+                std::shared_ptr<const void> lifetime,std::optional<core::RealizationId> id){
+            ++prepareCalls;transportOwner=std::move(lifetime);transportId=id;transportView=view;
+            session.observed->state=core::PlaybackState::STOPPED;
+            session.observed->position=view.absolute_start_frame();
+            session.observed->duration=*core::FrameCount::create(view.absolute_end_frame().value()).value();
+            return core::Status::success();
+        });
+        QVERIFY(session.selector.switch_to(app::AuditionTarget::PREPARED));
+        const auto beforeProcessedSwitch=prepareCalls;
+        QVERIFY(session.selector.switch_to(app::AuditionTarget::PROCESSED));
+        QCOMPARE(prepareCalls,beforeProcessedSwitch+1U);
+        QVERIFY(transportOwner.get()==editedReopen.get()&&transportId==reopenedProcessedId&&transportView);
+        const auto transported=can::compare_pcm(editedReopen->view(),*transportView);
+        QVERIFY(transported&&transported->bit_identical());
+        for(std::size_t channel=0;channel<transportView->format().channel_count();++channel){
+            const auto sent=transportView->channel(channel);
+            const auto accepted=editedReopen->view().channel(channel);
+            QVERIFY(sent&&accepted&&sent.value()->data()==accepted.value()->data());
+        }
+        QVERIFY(session.selector.active_target()==app::AuditionTarget::PROCESSED);
+        QVERIFY(session.selector.processed_realization_snapshot()==editedReopen);
+        QVERIFY(session.selector.processed_realization_id()==reopenedProcessedId);
+        qInfo("Canonical ViewModel transport: exact accepted PROCESSED owner, ID and binary64 channel storage delivered");
         qInfo("Canonical ViewModel fine tuning: ordinary editor, obsolete history retired, exact PCM archive reopen");
         if(protectedP2Owner)qInfo("Canonical ViewModel protected P2: actual start/Apply/M13/Undo/Redo/fine tuning/archive, terminal unchanged");
         return;
