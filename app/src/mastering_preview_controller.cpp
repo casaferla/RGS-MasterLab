@@ -631,6 +631,7 @@ void MasteringPreviewController::worker_loop()
     while (true) {
         std::optional<PreviewJob> jobOpt;
         PreviewExecutor executor;
+        QString researchLogPath;
         {
             std::unique_lock<std::mutex> lock(workerMutex_);
             workerCond_.wait(lock, [this] {
@@ -644,6 +645,7 @@ void MasteringPreviewController::worker_loop()
             jobOpt = std::move(pendingJob_);
             pendingJob_.reset();
             executor=previewExecutor_;
+            researchLogPath=researchP2TimingLogPath_;
         }
 
         PreviewJob job = std::move(*jobOpt);
@@ -684,7 +686,7 @@ void MasteringPreviewController::worker_loop()
                 std::chrono::steady_clock::now() - perfStart).count();
         // Research only; no log I/O on GUI thread, DSP process, or WASAPI
         // callback. Record wall time even for errors/cancelled generations.
-        if (!researchP2TimingLogPath_.isEmpty()) {
+        if (!researchLogPath.isEmpty()) {
             const auto view = job.preparedSnapshot->view();
             unsigned activeCount = 0;
             bool p2Active = false;
@@ -697,7 +699,7 @@ void MasteringPreviewController::worker_loop()
                     p2Active = node.active();
                 }
             }
-            QFile log{researchP2TimingLogPath_};
+            QFile log{researchLogPath};
             if (log.open(QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text)) {
                 const auto row = QStringLiteral(
                     "generation=%1\tframes=%2\trate_hz=%3\tdsp_active=%4\tp2_present=%5\tp2_active=%6\trender_ms=%7\tresult=%8\tcache_hit=%9\tcache_entries=%10\tcache_pcm_bytes=%11\tcache_evictions=%12\n")
