@@ -758,9 +758,9 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
     app::TerminalCandidateGate candidates;
     app::TerminalPrivateRenderController renderer{
         candidates,*terminal.value(),
-        []()->std::shared_ptr<const render::RenderResult>{return {};},
-        []()->std::shared_ptr<const render::RenderResult>{return {};},
-        []()->std::optional<core::RealizationId>{return {};},
+        [&session]{return session.selector.prepared_realization_snapshot();},
+        [&session]{return session.selector.processed_realization_snapshot();},
+        [&session]{return session.selector.processed_realization_id();},
         [&session]{return session.masteringChainState->chain();}};
     app::TerminalAudioSessionGate device{
         candidates,*session.observed,
@@ -779,11 +779,11 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         }};
     app::TerminalPrivateProductSession m17{
         renderer,publisher,candidates,session.transport,
-        []()->std::shared_ptr<const render::RenderResult>{return {};},
-        []()->std::shared_ptr<const render::RenderResult>{return {};},
-        []()->std::optional<core::RealizationId>{return {};},
-        []()->std::optional<core::FrameRange>{return {};},
-        []{return false;}};
+        [&session]{return session.selector.prepared_realization_snapshot();},
+        [&session]{return session.selector.processed_realization_snapshot();},
+        [&session]{return session.selector.processed_realization_id();},
+        [&session]{return session.region.loop_enabled()?session.region.region():std::nullopt;},
+        [&session]{return session.selector.active_target()==app::AuditionTarget::PROCESSED;}};
     const M18ProductExportIdentity initial{
         1U,1U,1U,session.masteringChainState->chain().revision(),
         nativeRateHz,rate.rate_revision()};
