@@ -14,6 +14,8 @@ from urllib.request import Request, urlopen
 import wave
 import zipfile
 
+from l3_public_music_endpoints import fixed_scores, observed_endpoint, phase_timing, summarize
+
 LICENSE = "https://creativecommons.org/licenses/by/4.0/"
 ALBUM_URL = "https://zenodo.org/records/19683001/files/example_usage_automatic_mixing.zip?download=1"
 ALBUM_MD5 = "f1b3d1195d94bd2aa1c42c559a0e3abd"
@@ -519,6 +521,7 @@ def run_cases(exe, corpus, reports, sources, acquisition_errors=None, decoder=No
             record["report_sha256"] = digest(log) if log.is_file() else None
             record["exit_code"] = run.returncode
             record["fixed_support"] = fixed_support_evidence(report)
+            record["fixed_scores"] = fixed_scores(report)
             if run.returncode != 0:
                 record["outcome"] = classify_native_failure(report, record["fixed_support"])
                 raise ValueError("native harness exit " + str(run.returncode))
@@ -527,6 +530,12 @@ def run_cases(exe, corpus, reports, sources, acquisition_errors=None, decoder=No
             record["attempt_accounting"] = attempt_accounting(report, config)
             record["idir"] = idir_execution_evidence(report)
             record["idir_context"] = idir_context_evidence(report)
+            record["observed_endpoint"] = observed_endpoint(report)
+            record["phase_timing"] = phase_timing(report)
+            if record["observed_endpoint"] is not None:
+                accounting = record["attempt_accounting"]
+                if accounting is None or record["observed_endpoint"]["admissible"] > accounting["qualification_attempts"]:
+                    raise ValueError("observed endpoint exceeds actual candidate ledger")
             if not 0 <= outcome.get("total_attempts", 0) <= config["total_cap"]:
                 raise ValueError("native search exceeded declared corpus cap")
             record.update(harness_pass=True, verified_configuration=config, **outcome)
@@ -534,6 +543,8 @@ def run_cases(exe, corpus, reports, sources, acquisition_errors=None, decoder=No
             record.update(harness_pass=False, error=str(error), scores={})
         record["elapsed_seconds"] = round(time.monotonic() - started, 3)
         (reports / "manifest.json").write_text(json.dumps(manifest, indent=2, allow_nan=False), encoding="utf-8")
+    summary = summarize(manifest)
+    (reports / "endpoints.json").write_text(json.dumps(summary, indent=2, allow_nan=False) + "\n", encoding="utf-8")
     print(json.dumps(manifest, indent=2, allow_nan=False))
     return not manifest["acquisition_errors"] and all(c["harness_pass"] for c in manifest["cases"])
 
