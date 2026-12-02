@@ -1532,8 +1532,11 @@ jobs:
           foreach ($arm in @('serial','parallel')) {
             $env:RGSML_AM_PAR_IDLE_QUALIFICATION=if ($arm -eq 'parallel') { '1' } else { '0' }
             $report=Join-Path $env:RUNNER_TEMP "replay-product-parity-$arm.txt"
+            $wall=[System.Diagnostics.Stopwatch]::StartNew()
             & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -maxwarnings 0 -o "$report,txt"
-            if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $report)) {
+            $exitCode=$LASTEXITCODE
+            $wall.Stop()
+            if ($exitCode -ne 0 -or !(Test-Path -LiteralPath $report)) {
               if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report -Tail 100 | Write-Host }
               throw "PRODUCT_PARITY_ARM_FAILED: $arm"
             }
@@ -1542,7 +1545,12 @@ jobs:
             $timing=@(Select-String -LiteralPath $report -Pattern 'Canonical Product parity timing: ([0-9]+:[0-9]{2}\.[0-9])$')
             if ($result.Count -ne 1 -or $lanes.Count -ne 1 -or $timing.Count -ne 1) { throw "PRODUCT_PARITY_EVIDENCE_MISSING: $arm" }
             if (!(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::nativeMeasuredWinnerUsesRealQtM12AndM13\(44k1\)' -Quiet)) { throw "PRODUCT_PARITY_QTTEST_PASS_MISSING: $arm" }
+            $elapsed=$timing[0].Matches[0].Groups[1].Value
+            $parts=$elapsed.Split(':')
+            $seconds=60.0*[double]::Parse($parts[0],[System.Globalization.CultureInfo]::InvariantCulture)+[double]::Parse($parts[1],[System.Globalization.CultureInfo]::InvariantCulture)
             $arms[$arm]=@{
+              search_seconds=$seconds
+              full_harness_wall_seconds=$wall.Elapsed.TotalSeconds
               result=$result[0].Matches[0].Groups[1].Value
               requested=[int]$lanes[0].Matches[0].Groups[1].Value
               companions=[int]$lanes[0].Matches[0].Groups[2].Value
@@ -1554,8 +1562,10 @@ jobs:
           if ($arms.serial.requested -ne 1 -or $arms.serial.companions -ne 0 -or $arms.serial.fallbacks -ne 0 -or $arms.parallel.requested -ne 2) { $status='invalid-lane-accounting' }
           elseif ($arms.parallel.companions -eq 0) { $status='inconclusive-no-companion' }
           elseif ($arms.serial.result -cne $arms.parallel.result) { $status='mismatch' }
-          $evidence=@{status=$status;serial=$arms.serial;parallel=$arms.parallel;authorizes_default_parallel=$false} | ConvertTo-Json -Depth 5
+          $ratio=if ($arms.parallel.search_seconds -gt 0 -and $arms.serial.search_seconds -gt 0) { $arms.serial.search_seconds / $arms.parallel.search_seconds } else { $null }
+          $evidence=@{status=$status;serial=$arms.serial;parallel=$arms.parallel;observed_search_speedup=$ratio;authorizes_default_parallel=$false} | ConvertTo-Json -Depth 5
           $evidence | Set-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'replay-product-parity.json') -Encoding utf8
+          Write-Host $evidence
           $evidence >> $env:GITHUB_STEP_SUMMARY
           if ($status -ne 'qualified-product-parity') { throw "PRODUCT_PARITY_NOT_QUALIFIED: $status" }
       - name: Compare equal-budget native tonal refit evidence
