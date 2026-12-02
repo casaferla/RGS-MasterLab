@@ -1153,6 +1153,33 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             QVERIFY(session.project.private_canonical_clean_route_available());
             qInfo("Canonical ViewModel smoke archive Fs=%u restored amounts and ordinary PCM SHA256=%s",
                 static_cast<unsigned>(nativeRateHz),qPrintable(initialSmokeHash));
+            if(qEnvironmentVariableIntValue("RGSML_L3_CANONICAL_EDITOR_SMOKE")==1){
+                QVERIFY(stereoSmoke&&nativeRateHz==48000U);
+                // Toggle each real ordinary adapter and prove that the typed
+                // chain, rather than a detached visual state, owns bypass.
+                for(std::size_t slot=0;slot<initialIds.size();++slot){
+                    const auto& node=session.masteringChainState->chain().instances()[slot];
+                    const auto instance=QString::fromStdString(node.instance_id().to_string());
+                    const bool originalBypass=node.user_bypass();
+                    session.adapterModel->selectModuleByInstanceId(instance);
+                    auto* adapter=session.adapterModel->selected_module();
+                    QVERIFY(adapter&&adapter->instance_id()==instance&&adapter->bypass_supported());
+                    QVERIFY(!adapter->linked_read_only());
+                    QCOMPARE(adapter->bypass(),originalBypass);
+                    adapter->setBypass(!originalBypass);
+                    session.adapterModel->selectModuleByInstanceId(instance);
+                    adapter=session.adapterModel->selected_module();
+                    QVERIFY(adapter);
+                    QCOMPARE(adapter->bypass(),!originalBypass);
+                    QCOMPARE(session.masteringChainState->chain().instances()[slot].user_bypass(),!originalBypass);
+                    QVERIFY(ids()==initialIds&&!vm.can_adopt()&&!vm.can_undo()&&!vm.can_redo());
+                    QVERIFY(vm.achieved_match().isEmpty()&&vm.verification_diagnostics_text().isEmpty());
+                    QTRY_VERIFY_WITH_TIMEOUT(session.project.private_m12_audition_publication()==
+                        app::ProjectSessionViewModel::M12AuditionPublication::ready,180000);
+                }
+                qInfo("Canonical editor smoke: six ordinary bypass controls use actual typed owner");
+                return;
+            }
             if(nativeRateHz==44100U){
                 // Exercise project replacement while a search worker owns
                 // the previous immutable capture. No event-loop pump may
