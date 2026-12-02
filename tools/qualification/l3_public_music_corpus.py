@@ -1,0 +1,203 @@
+"""Acquire licensed lossless excerpts and exercise the existing native L3 harness.
+No quality floor, no solver policy changes, no audio redistribution in CI artifacts.
+"""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import time
+from urllib.parse import quote
+from urllib.request import Request, urlopen
+import wave
+import zipfile
+
+LICENSE = "https://creativecommons.org/licenses/by/4.0/"
+ALBUM_URL = "https://zenodo.org/records/19683001/files/example_usage_automatic_mixing.zip?download=1"
+ALBUM_MD5 = "f1b3d1195d94bd2aa1c42c559a0e3abd"
+ALBUM_SOURCE = "https://doi.org/10.5281/zenodo.19683001"
+BUCKLEY = {
+    "origami": ("'Origami' (Chill Electro-Jazz CC-BY) - Scott Buckley.oga",
+                "b406cdfae839fe1d2be1bc17a420ce7117b59fb8",
+                "https://www.scottbuckley.com.au/2025/11/new-library-track-origami/"),
+    "eyes": ("Scott Buckley - Eyes In The Void.oga",
+             "7f055ad3c37b3e9128ab6486f4a6f711d698a987",
+             "https://www.scottbuckley.com.au/library/eyes-in-the-void/"),
+}
+RATE = 44100
+SECONDS = 30
+PAIRS = (
+    ("indie-raw-human", "song01_raw", "song01_human", "same-song raw mix vs human mix"),
+    ("indie-auto-human", "song10_megami", "song10_human", "same-song automatic vs human mix"),
+    ("cross-genre-jazz-orchestral", "origami", "eyes", "different-song deliberately challenging"),
+)
+
+
+def digest(path, algorithm="sha256"):
+    h = hashlib.new(algorithm)
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def acquire(path, url, algorithm, expected, limit=100 * 1024 * 1024):
+    if path.exists() and digest(path, algorithm) == expected:
+        return
+    temp = path.with_suffix(path.suffix + ".part")
+    try:
+        req = Request(url, headers={"User-Agent": "RGS-MasterLab-public-audio-qualification/1.0"})
+        with urlopen(req, timeout=90) as src, temp.open("wb") as dst:
+            total = 0
+            while chunk := src.read(1024 * 1024):
+                total += len(chunk)
+                if total > limit:
+                    raise ValueError("source exceeds bounded download")
+                dst.write(chunk)
+        if digest(temp, algorithm) != expected:
+            raise ValueError("upstream checksum mismatch: " + path.name)
+        temp.replace(path)
+    finally:
+        temp.unlink(missing_ok=True)
+
+
+def wav_excerpt(src, dest, offset=0):
+    with wave.open(src, "rb") as inp:
+        if inp.getnchannels() != 2 or inp.getframerate() != RATE or inp.getsampwidth() not in (2, 3):
+            raise ValueError("unexpected lossless WAV geometry")
+        n = RATE * SECONDS
+        if inp.getnframes() < offset + n:
+            raise ValueError("source shorter than requested excerpt")
+        inp.setpos(offset)
+        data = inp.readframes(n)
+        width = inp.getsampwidth()
+        if len(data) != n * 2 * width:
+            raise ValueError("truncated source PCM")
+    write_pcm(dest, data, width)
+
+
+def write_pcm(dest, data, width):
+    if len(data) != RATE * SECONDS * 2 * width:
+        raise ValueError("wrong excerpt PCM size")
+    with wave.open(str(dest), "wb") as out:
+        out.setnchannels(2)
+        out.setsampwidth(width)
+        out.setframerate(RATE)
+        out.writeframes(data)
+
+
+def zip_wav(archive, basename):
+    matches = [i for i in archive.infolist() if not i.is_dir() and Path(i.filename).name == basename]
+    if len(matches) != 1 or matches[0].file_size > 64 * 1024 * 1024:
+        raise ValueError("ambiguous or oversized AlbumDB member: " + basename)
+    return archive.open(matches[0])
+
+
+def prepare(cache, out, ffmpeg):
+    cache.mkdir(parents=True, exist_ok=True)
+    out.mkdir(parents=True, exist_ok=True)
+    album = cache / "albumdb-example.zip"
+    acquire(album, ALBUM_URL, "md5", ALBUM_MD5)
+    sources = {}
+    with zipfile.ZipFile(album) as z:
+        for name in ("song01_raw", "song01_human", "song10_megami", "song10_human"):
+            target = out / (name + ".wav")
+            with zip_wav(z, name + ".wav") as f:
+                wav_excerpt(f, target)
+            sources[name] = dict(creator="Tom McKenzie; dataset Thomas McKenzie, Eloi Moliner, Alec Wright",
+                                 title=name, source=ALBUM_SOURCE, license=LICENSE, original_url=ALBUM_URL,
+                                 upstream_md5=ALBUM_MD5, original_sha256=digest(album),
+                                 changes="first 30 seconds; original PCM retained; WAV header rewritten",
+                                 sha256=digest(target))
+    for name, (filename, sha1, author_url) in BUCKLEY.items():
+        url = "https://commons.wikimedia.org/wiki/Special:FilePath/" + quote(filename.replace(" ", "_"), safe="")
+        original = cache / (name + ".oga")
+        acquire(original, url, "sha1", sha1)
+        # Decode the published Ogg FLAC, not the MP3/Vorbis transcode.
+        # Fail rather than silently accepting a lossy substitute.
+        probe = subprocess.run([ffmpeg, "-hide_banner", "-i", str(original)], capture_output=True, text=True)
+        if not re.search(r"Audio:\s*flac\b", probe.stderr) or not re.search(r"Audio:.*\bstereo\b", probe.stderr):
+            raise ValueError("not a stereo FLAC source: " + name)
+        pcm = subprocess.run([ffmpeg, "-v", "error", "-nostdin", "-i", str(original), "-ss", "45",
+                              "-t", str(SECONDS), "-map", "0:a:0", "-ar", str(RATE), "-ac", "2",
+                              "-c:a", "pcm_s24le", "-f", "s24le", "pipe:1"],
+                             check=True, stdout=subprocess.PIPE).stdout
+        target = out / (name + ".wav")
+        write_pcm(target, pcm, 3)
+        sources[name] = dict(creator="Scott Buckley", title=filename, source=author_url,
+                             license=LICENSE, original_url=url, upstream_sha1=sha1,
+                             original_sha256=digest(original), sha256=digest(target),
+                             changes="45–75 second excerpt; FLAC decoded to stereo PCM24 at 44100 Hz; SRC if required")
+    return sources
+
+
+def extract_metrics(report):
+    """Report only native fresh/selected scores; missing is not zero."""
+    import math
+    result = {}
+    for line in report.splitlines():
+        for marker in ("Canonical music proximity ", "Canonical music total "):
+            if marker not in line:
+                continue
+            row = dict(re.findall(r"([a-zA-Z0-9_]+)=([^\s]+)", line.split(marker, 1)[1]))
+            role = row.get("role")
+            if role not in ("selected", "fresh"):
+                continue
+            key = row.get("domain", "total")
+            value = float(row["raw_pct"])
+            result.setdefault(role, {})[key] = value if math.isfinite(value) else None
+    return result
+
+
+def run_cases(exe, corpus, reports, sources):
+    reports.mkdir(parents=True, exist_ok=True)
+    exe_hash = digest(exe)
+    manifest = dict(schema="rgsml.public-corpus/1", commit=os.environ.get("GITHUB_SHA"),
+                    executable_sha256=exe_hash, rate=RATE, seconds=SECONDS, sources=sources,
+                    amount=[1, 1, 1, 1, 1], policy="Strict", diagnostic_only=True, cases=[])
+    for case, source, reference, category in PAIRS:
+        record = dict(id=case, source=source, reference=reference, category=category)
+        manifest["cases"].append(record)
+        log = reports / (case + ".txt")
+        env = os.environ.copy()
+        env.update(RGSML_L3_BENCH_SOURCE_WAV=str(corpus / (source + ".wav")),
+                   RGSML_L3_BENCH_REFERENCE_WAV=str(corpus / (reference + ".wav")),
+                   RGSML_L3_E2E_RATE=str(RATE), QTEST_FUNCTION_TIMEOUT="4200000",
+                   RGSML_AM_PAR_REPLAY_MODE="serial", RGSML_L3_DYNAMICS_ORDER_AB="0",
+                   RGSML_L3_CANONICAL_MUSIC_DIAGNOSTIC="1", RGSML_L3_CANONICAL_LIVE_OWNER="0",
+                   RGSML_L3_CANONICAL_VIEWMODEL="0", RGSML_L3_FULL_AMOUNT_CONTROL="1",
+                   RGSML_L3_CANONICAL_SEED_LANES="1", RGSML_L3_CANONICAL_GAIN_HYPOTHESES="0",
+                   RGSML_L3_CANONICAL_HEADROOM_GAIN="0", RGSML_L3_CANONICAL_ROLE_COVERAGE="0",
+                   RGSML_L3_CANONICAL_COMPLEMENTS="0", RGSML_L3_CANONICAL_IDIR_MODE="standard",
+                   RGSML_L3_TONAL_GEOMETRY="0", RGSML_L3_CANONICAL_TONAL_REFIT="0")
+        started = time.monotonic()
+        try:
+            run = subprocess.run([str(exe), "nativeMeasuredWinnerUsesRealQtM12AndM13:44k1",
+                                  "-o", str(log) + ",txt"], env=env, timeout=4200)
+            report = log.read_text(encoding="utf-8", errors="replace") if log.exists() else ""
+            ok = run.returncode == 0 and "Canonical music completed: diagnostic only, live project unchanged" in report
+            record.update(exit_code=run.returncode, harness_pass=ok, scores=extract_metrics(report) if ok else {})
+        except (OSError, subprocess.TimeoutExpired, ValueError, KeyError) as error:
+            record.update(harness_pass=False, error=str(error), scores={})
+        record["elapsed_seconds"] = round(time.monotonic() - started, 3)
+        (reports / "manifest.json").write_text(json.dumps(manifest, indent=2, allow_nan=False), encoding="utf-8")
+    print(json.dumps(manifest, indent=2, allow_nan=False))
+    return all(c["harness_pass"] for c in manifest["cases"])
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--cache", type=Path, required=True)
+    parser.add_argument("--corpus", type=Path, required=True)
+    parser.add_argument("--reports", type=Path, required=True)
+    parser.add_argument("--exe", type=Path, required=True)
+    parser.add_argument("--ffmpeg", default="ffmpeg")
+    args = parser.parse_args()
+    sources = prepare(args.cache.resolve(), args.corpus.resolve(), args.ffmpeg)
+    return 0 if run_cases(args.exe.resolve(), args.corpus.resolve(), args.reports.resolve(), sources) else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
