@@ -32,6 +32,7 @@ def reconcile(root, commit, run_id, attempt):
     if actual != set(expected.values()):
         raise ValueError("incomplete or unexpected native rate artifact set")
     rows = []
+    converter_identity = None
     for rate in ADDITIONAL_RATES:
         same_rate_identity = None
         for arm in ARMS:
@@ -51,7 +52,18 @@ def reconcile(root, commit, run_id, attempt):
                     or fixture.get("target_rate") != rate
                     or set(fixture.get("roles", {})) != set(EXPECTED)):
                 raise ValueError("wrong fixture matrix identity")
-            require_hash(fixture.get("converter_sha256"))
+            converter = require_hash(fixture.get("converter_sha256"))
+            if converter_identity is None:
+                converter_identity = converter
+            elif converter_identity != converter:
+                raise ValueError("matrix converter binary changed between arms")
+            probe = (directory / "converter-probe.txt").read_text(encoding="utf-8-sig")
+            for probe_rate in RATES:
+                marker = f"NATIVE_SRC_PROBE_PASS Fs={probe_rate} channels=2 frames={probe_rate}"
+                if sum(line.strip() == marker for line in probe.splitlines()) != 1:
+                    raise ValueError("missing or duplicate actual converter probe")
+            if fixture["roles"]["prepared"]["derived_sha256"] == fixture["roles"]["reference"]["derived_sha256"]:
+                raise ValueError("identical derived inputs in matrix")
             for role, pin in EXPECTED.items():
                 entry = fixture["roles"][role]
                 if entry.get("original_sha256") != pin:
@@ -80,6 +92,7 @@ def reconcile(root, commit, run_id, attempt):
                          "report_sha256": record["report_sha256"]})
     return {"schema": "rgsml.native-music-rate-matrix/1", "commit": commit,
             "run_id": run_id, "run_attempt": attempt, "rows": rows,
+            "converter_sha256": converter_identity,
             "scope": "five derived native rates; original 44.1 kHz live-owner gate separate",
             "status": "complete_derived_matrix"}
 
