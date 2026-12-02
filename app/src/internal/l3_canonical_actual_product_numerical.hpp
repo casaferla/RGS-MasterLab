@@ -9,6 +9,8 @@ struct ActualProductNumericalEvidence final {
     NativeCandidateSafetyAudit safety;
     double full_m16_peak{};
     m08_frozen::NativeProximityPopulationResult measured_reporting;
+    std::int64_t original_pair_ms{},actual_measurement_ms{},original_pair_overlap_us{};
+    bool original_pair_dedicated{};
     [[nodiscard]] bool passes()const noexcept {
         return !ticket.empty()&&pcm_sha256.size()==64U&&
             bindings.complete_passing_evidence()&&proximity.all_required_pass()&&safety.passes()&&
