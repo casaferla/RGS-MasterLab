@@ -1002,6 +1002,24 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             QVERIFY(!vm.startProduct(-0.1,0.9,0.85,0.95,0.9));
             QVERIFY(!vm.startProduct(1.0,1.01,0.85,0.95,0.9));
             QVERIFY(!vm.startProduct(1.0,0.9,std::numeric_limits<double>::quiet_NaN(),0.95,0.9));
+            // Every Amount input is independently validated before any owner
+            // acquisition, not just Total or a single representative domain.
+            const std::array<double,5> invalidAmounts{
+                -0.01,1.01,std::numeric_limits<double>::quiet_NaN(),
+                std::numeric_limits<double>::infinity(),
+                -std::numeric_limits<double>::infinity()};
+            for(std::size_t slot=0;slot<5U;++slot){
+                for(const auto invalid:invalidAmounts){
+                    std::array<double,5> values{0.8,0.9,0.85,0.95,0.9};
+                    values[slot]=invalid;
+                    QVERIFY(!vm.startProduct(values[0],values[1],values[2],values[3],values[4]));
+                    const auto rejectedOwner=fanout.current_owner_snapshot();
+                    QVERIFY(rejectedOwner&&rejectedOwner->epoch==stableEpoch->epoch);
+                    QVERIFY(!vm.busy()&&!vm.can_adopt()&&!vm.breathing_active());
+                    QVERIFY(session.selector.processed_realization_snapshot()==initialPcm);
+                    QVERIFY(ids()==initialIds);
+                }
+            }
             const auto afterInvalidSettings=fanout.current_owner_snapshot();
             QVERIFY(afterInvalidSettings&&afterInvalidSettings->epoch==stableEpoch->epoch);
             QVERIFY(!vm.busy()&&!vm.breathing_active()&&!vm.can_cancel());
