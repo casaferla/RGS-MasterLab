@@ -694,6 +694,9 @@ jobs:
           }
           if ($code -ne 0 -or !(Test-Path -LiteralPath $report)) { throw "CANONICAL_VIEWMODEL_TEST_FAILED exit=$code" }
           if (!(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::nativeMeasuredWinnerUsesRealQtM12AndM13\(44k1\)' -Quiet)) { throw 'CANONICAL_VIEWMODEL_QTTEST_PASS_MISSING' }
+          $nativeApply=@(Select-String -LiteralPath $report -Pattern 'Canonical ViewModel Apply native Fs=44100 channels=2 frames=[1-9][0-9]* PCM SHA256=[a-f0-9]{64}$')
+          if ($nativeApply.Count -ne 1) { throw 'CANONICAL_VIEWMODEL_NATIVE_APPLY_EVIDENCE_MISSING' }
+          $nativeApply[0].Line >> $env:GITHUB_STEP_SUMMARY
           foreach ($marker in @('Canonical ViewModel search: actual startProduct','Canonical ViewModel Apply: actual ordinary DSPs','Canonical ViewModel analyzers: actual PROCESSED Levels, Spectrum and Stereo admitted','Canonical ViewModel analyzers: old measurement stale across Undo/Redo, fresh owner required','Canonical ViewModel history: Undo Redo bit-identical','Canonical ViewModel fine tuning: native ordinary Dynamic EQ and Transient Shaper','Canonical ViewModel fine tuning: ordinary editor','Canonical ViewModel export active M17: exact ordinary predecessor','Canonical ViewModel export F32: explicit consent','Canonical ViewModel export PCM24: independent consent','Canonical ViewModel export rate change: stale master refused')) {
             if (!(Select-String -LiteralPath $report -SimpleMatch $marker -Quiet)) { throw "CANONICAL_VIEWMODEL_EVIDENCE_MISSING: $marker" }
           }
@@ -767,6 +770,9 @@ jobs:
           }
           if ($code -ne 0 -or !(Test-Path -LiteralPath $report)) { throw "CANONICAL_VIEWMODEL_TEST_FAILED exit=$code" }
           if (!(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::nativeMeasuredWinnerUsesRealQtM12AndM13\(44k1\)' -Quiet)) { throw 'CANONICAL_VIEWMODEL_QTTEST_PASS_MISSING' }
+          $nativeApply=@(Select-String -LiteralPath $report -Pattern 'Canonical ViewModel Apply native Fs=44100 channels=2 frames=[1-9][0-9]* PCM SHA256=[a-f0-9]{64}$')
+          if ($nativeApply.Count -ne 1) { throw 'CANONICAL_VIEWMODEL_NATIVE_APPLY_EVIDENCE_MISSING' }
+          $nativeApply[0].Line >> $env:GITHUB_STEP_SUMMARY
           foreach ($marker in @('Canonical ViewModel search: actual startProduct','Canonical ViewModel Apply: actual ordinary DSPs','Canonical ViewModel analyzers: actual PROCESSED Levels, Spectrum and Stereo admitted','Canonical ViewModel analyzers: old measurement stale across Undo/Redo, fresh owner required','Canonical ViewModel history: Undo Redo bit-identical','Canonical ViewModel fine tuning: native ordinary Dynamic EQ and Transient Shaper','Canonical ViewModel fine tuning: ordinary editor','Canonical ViewModel protected P2: actual start/Apply/M13/Undo/Redo/fine tuning/archive, terminal unchanged','Canonical ViewModel export active M17: exact ordinary predecessor','Canonical ViewModel export SRC: native complete SOURCE and OUTPUT EOS','Canonical ViewModel export F32: explicit consent','Canonical ViewModel export PCM24: independent consent','Canonical ViewModel export rate change: stale master refused')) {
             if (!(Select-String -LiteralPath $report -SimpleMatch $marker -Quiet)) { throw "CANONICAL_VIEWMODEL_EVIDENCE_MISSING: $marker" }
           }
