@@ -1381,15 +1381,21 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                 session.transport.pause();
                 QCOMPARE(activity(deIdText).value(QStringLiteral("stateText")).toString(),QStringLiteral("PAUSED"));
                 QCOMPARE(activity(tsIdText).value(QStringLiteral("stateText")).toString(),QStringLiteral("PAUSED"));
+                // Exercise the real transport polling path, without exposing
+                // its private refresh implementation just for a test.
+                QSignalSpy clockChanges(&session.transport,&app::PlaybackTransportViewModel::linkedActivityClockChanged);
+                QVERIFY(clockChanges.isValid());
                 session.observed->audibleRealization={core::AudibleHandoffPhase::NEW,
                     core::RealizationId{activityId->value+1U}};
-                session.transport.refresh();
+                QTRY_VERIFY_WITH_TIMEOUT(clockChanges.count()>0,2000);
                 QVERIFY(activity(deIdText).isEmpty()&&activity(tsIdText).isEmpty());
+                clockChanges.clear();
                 session.observed->audibleRealization={};
-                session.transport.refresh();
+                QTRY_VERIFY_WITH_TIMEOUT(clockChanges.count()>0,2000);
                 QVERIFY(activity(deIdText).isEmpty()&&activity(tsIdText).isEmpty());
+                clockChanges.clear();
                 session.observed->audibleRealization={core::AudibleHandoffPhase::NEW,activityId};
-                session.transport.refresh();
+                QTRY_VERIFY_WITH_TIMEOUT(clockChanges.count()>0,2000);
                 QVERIFY(!activity(deIdText).isEmpty()&&!activity(tsIdText).isEmpty());
                 QVERIFY(session.transport.seek_source_frame(core::FrameIndex{0}));
                 QVERIFY(activity(deIdText).isEmpty()&&activity(tsIdText).isEmpty());
