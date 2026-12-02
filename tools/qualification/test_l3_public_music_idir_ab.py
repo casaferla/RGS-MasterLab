@@ -59,6 +59,30 @@ class PublicIDIRComparisonTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 load_bound_report(root, evidence)
 
+    def test_actual_measured_coupling_and_fresh_same_candidate_delta(self):
+        def arm(values, measured, coupled, total):
+            names = ("Tonal", "Dynamics", "Stereo", "Loudness")
+            return dict(status="diagnostic-ready", attempts={"total_attempts":total},
+                        trials={"idir":{"measured":measured,"gain_coupled_measured":coupled}},
+                        fresh_proximity={"domains":{n:{"available":True,"raw_pct":v}
+                                                    for n,v in zip(names,values)},
+                                         "complete_total_pct":sum(values)/4})
+        a = arm([3,5,7,90], 2, 0, 11)
+        b = arm([4,6,9,80], 4, 2, 13)
+        r = comparison_outcome(a,b)
+        self.assertEqual(r["status"], "measured-comparison")
+        self.assertFalse(r["authorizes_product_apply"])
+        self.assertFalse(r["equal_actual_attempts"])
+        self.assertEqual(r["baseline_min_four_pct"],3)
+        self.assertEqual(r["experiment_min_four_pct"],4)
+        self.assertEqual(r["achieved_delta_pp"]["Loudness"],-10)
+        b["fresh_proximity"]["domains"]["Tonal"]["available"] = False
+        self.assertIsNone(comparison_outcome(a,b)["experiment_min_four_pct"])
+        b["trials"]["idir"]["gain_coupled_measured"] = 0
+        self.assertEqual(comparison_outcome(a,b)["status"],"inconclusive-no-coupled-trial")
+        b["trials"]["idir"]["measured"] = 0
+        self.assertEqual(comparison_outcome(a,b)["status"],"inconclusive-no-measured-idir")
+
 
 if __name__ == "__main__":
     unittest.main()
