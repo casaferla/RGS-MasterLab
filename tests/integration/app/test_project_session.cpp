@@ -1498,6 +1498,31 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             QVERIFY(session.selector.processed_realization_snapshot()==editedReopen);
             QVERIFY(session.masteringChainState->execution_bindings()==finalBindings);
             qInfo("Canonical ViewModel export active M17: exact ordinary predecessor, one real worker render and M16 checked master");
+            using Dispatch=app::internal::M22ProductVerifiedDispatch;
+            using ExportPhase=app::internal::M18PrivateAsyncExportSession::Phase;
+            auto exporter=std::make_unique<app::internal::M18PrivateProductExportAction>(controllers,fanout);
+            const auto master=verified->rendered.terminal.checked.terminal.compensated_pcm.view();
+            QCOMPARE(master.frame_count(),editedReopen->view().frame_count());
+            const auto path=dir.filePath(QStringLiteral("canonical-export-f32.wav"));
+            const auto destination=platform::windows::WindowsResourceWriter::make_write_reference(
+                path.toUtf8().toStdString(),"canonical-export-f32.wav");
+            QVERIFY(destination);
+            QVERIFY(!Dispatch::begin_full(controllers,fanout,*exporter,verified,*destination.value(),
+                audio::WavSampleFormat::IEEE_F32,std::nullopt,-1.0,false));
+            QVERIFY(!QFileInfo::exists(path));
+            QVERIFY(Dispatch::begin_full(controllers,fanout,*exporter,verified,*destination.value(),
+                audio::WavSampleFormat::IEEE_F32,std::nullopt,-1.0,true));
+            QTRY_VERIFY_WITH_TIMEOUT(exporter->snapshot().phase==ExportPhase::VERIFIED_DELIVERED||
+                exporter->snapshot().phase==ExportPhase::FAILED,300000);
+            QCOMPARE(exporter->snapshot().phase,ExportPhase::VERIFIED_DELIVERED);
+            QCOMPARE(exporter->snapshot().encoded_frames,static_cast<std::uint64_t>(master.frame_count().value()));
+            QVERIFY(QFileInfo::exists(path));
+            QVERIFY(exporter->snapshot().verified_file_size_bytes);
+            QVERIFY(!exporter->snapshot().verified_encoded_sha256.empty());
+            QCOMPARE(renderer.render_invocation_count(),invocationsBefore+1U);
+            QVERIFY(exporter->acknowledge());
+            QVERIFY(M18ProductCompleteBinding::can_offer_verified_master(controllers,fanout));
+            qInfo("Canonical ViewModel export F32: explicit consent, real M18 transaction, verified delivery without second M17 render");
         }
         qInfo("Canonical ViewModel fine tuning: ordinary editor, obsolete history retired, exact PCM archive reopen");
         if(protectedP2Owner)qInfo("Canonical ViewModel protected P2: actual start/Apply/M13/Undo/Redo/fine tuning/archive, terminal unchanged");
