@@ -16,7 +16,7 @@ namespace rgsml::app::l3_automatch::canonical {
     const ProductNativeOnePassSpec& spec,const std::string& generation,
     const m08_frozen::AmountConfig& amount,const std::array<bool,4>& requested,double independent_ceiling,
     m09_frozen::NativeOwnerAllocations::AllocateUuid allocate,std::span<const core::Uuid> project_ids,
-    bool mixed_direction=false,bool crest_probe=false,bool tonal_refit=false,bool adaptive_dynamics=false) {
+    bool mixed_direction=false,bool crest_probe=false,bool tonal_refit=false,bool adaptive_dynamics=false,bool tonal_geometry=false) {
     namespace m=m09_frozen;
     if(!qualification_context(owners,fixed,generation,amount,requested,independent_ceiling)||
        baseline.registry!=owners.frozen_registry||!baseline.matches(owners.frozen_manual,owners.frozen_manual_bindings)||
@@ -56,16 +56,17 @@ namespace rgsml::app::l3_automatch::canonical {
     // The residual is measured on Fixed. Replacing an already active
     // stereo curve would remove part of Fixed, invalidating this proxy.
     // Keep that case on the ordinary seed path.
-    if(tonal_refit&&bank&&!bank->tonal.empty()&&!baseline.chain.instances()[1].active()) {
+    if((tonal_refit||tonal_geometry)&&bank&&!bank->tonal.empty()&&!baseline.chain.instances()[1].active()) {
         const auto population=m::native_tonal_fit_population(fixed,amount,requested,geometry->tonal);
         if(!population)return {};
         for(auto& prefix:bank->tonal) {
-            const auto fitted=refit_tonal_seed(prefix.payload,population->active,rate);
+            const auto fitted=refit_tonal_seed(prefix.payload,population->active,rate,tonal_geometry);
             if(!fitted)return {};
             prefix.canonical_refit_initial_cost=fitted->initial_proxy_cost;
             prefix.canonical_refit_final_cost=fitted->final_proxy_cost;
             prefix.canonical_refit_moves=fitted->accepted_moves;
-            if(fitted->accepted_moves&&fitted->payload!=prefix.payload)
+            prefix.canonical_geometry_moves=fitted->geometry_moves;
+            if((fitted->accepted_moves||fitted->geometry_moves)&&fitted->payload!=prefix.payload)
                 prefix.canonical_refitted_payload=fitted->payload;
         }
     }
