@@ -33,6 +33,7 @@ private slots:
     void testManualDynamicEqTypedEditsAndHistory();
     void testTransientActivityProjectionRejectsMalformedWindows();
     void testDynamicActivityProjectionRejectsMalformedBands();
+    void testActivityProjectionPreservesPlaybackMetadata();
     void testManualActivityRebindRetiresOldSignals();
     void testOptInStereoMsModuleSelection();
     void testStableInstanceIds();
@@ -105,6 +106,25 @@ void DspModuleAdapterTest::testDynamicActivityProjectionRejectsMalformedBands()
     row=window;row.dynamic[1].bands[0].signed_target_last_db=std::numeric_limits<double>::infinity();
     QVERIFY(project(row).isEmpty());
     row=window;row.transient.push_back({0U,960U,0,0,0,0,0,0});QVERIFY(project(row).isEmpty());
+}
+
+void DspModuleAdapterTest::testActivityProjectionPreservesPlaybackMetadata()
+{
+    render::linked_activity::LinkedActivityWindow window;
+    window.realization_id=core::RealizationId{9007199254740993ULL};
+    window.audible_frame=1920U;
+    window.sample_rate_hz=48000U;
+    window.transient={{960U,1920U,-2.0,2.0,1.0,-1.0,1.0,0.0}};
+    for(const bool paused:{false,true}) {
+        window.paused=paused;
+        const auto result=l3_automatch::project_linked_activity_qt(window);
+        QVERIFY(result.value(QStringLiteral("available")).toBool());
+        QCOMPARE(result.value(QStringLiteral("realizationId")).toString(),QStringLiteral("9007199254740993"));
+        QCOMPARE(result.value(QStringLiteral("audibleFrame")).toDouble(),1920.0);
+        QCOMPARE(result.value(QStringLiteral("sampleRateHz")).toInt(),48000);
+        QCOMPARE(result.value(QStringLiteral("stateText")).toString(),
+            paused?QStringLiteral("PAUSED"):QStringLiteral("PLAYBACK SYNCED"));
+    }
 }
 
 void DspModuleAdapterTest::testManualActivityRebindRetiresOldSignals()
