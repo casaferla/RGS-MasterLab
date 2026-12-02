@@ -1221,6 +1221,13 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             const auto geometry=QStringLiteral("PCM binary64 native endian, channel-major; rate=%1 Hz; channels=%2; frames=%3")
                 .arg(view.format().sample_rate().value()).arg(view.format().channel_count()).arg(view.frame_count().value());
             QVERIFY(verification.contains(geometry));
+            QCOMPARE(view.format().sample_rate().value(),static_cast<std::int64_t>(nativeRateHz));
+            QCOMPARE(view.format().channel_count(),sourceWav.audio_format().channel_count());
+            QCOMPARE(view.frame_count().value(),benchmarkSourceFrames);
+            QVERIFY(actualDigest.size()==64);
+            qInfo("Canonical ViewModel Apply native Fs=%u channels=%zu frames=%lld PCM SHA256=%s",
+                static_cast<unsigned>(nativeRateHz),static_cast<std::size_t>(view.format().channel_count()),
+                static_cast<long long>(benchmarkSourceFrames),qPrintable(actualDigest));
             QVERIFY(verification.contains(QStringLiteral("Additional phases: 0 peak repair / 0 tonal gain")));
             if(verification.contains(QStringLiteral("IDIR: ")))
                 QVERIFY(verification.contains(QStringLiteral("IDIR coupled gain: 0 proposed blocks, 0 dispatched blocks, 0 trials, 0 measured, 0 accepted")));
