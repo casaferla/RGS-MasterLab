@@ -567,9 +567,16 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--endpoint-sweep", action="store_true",
                       help="six predeclared directional cases at the same bounded full Amount policy")
+    parser.add_argument("--actual-product-case", action="append", default=[],
+                        help="optional actual Apply/M13 replay for explicitly selected endpoint cases")
     mode.add_argument("--coupled-ab", action="store_true",
                         help="additional bounded, nonpublishing comparison on eligible standard pairs")
     args = parser.parse_args()
+    if args.actual_product_case and not args.endpoint_sweep:
+        parser.error("--actual-product-case requires --endpoint-sweep")
+    if len(set(args.actual_product_case)) != len(args.actual_product_case) or any(
+            case not in {p[0] for p in ENDPOINT_PAIRS} for case in args.actual_product_case):
+        parser.error("unknown or duplicate actual Product endpoint case")
     import shutil
     decoder_path = shutil.which(args.ffmpeg)
     if decoder_path is None:
@@ -588,7 +595,12 @@ def main():
         # The baseline manifest may contain independent successful cases even if
         # another acquisition failed. Keep its failure status and still diagnose them.
         comparison_ok = run_selected_comparison(exe, corpus, reports, sources, decoder)
-    return 0 if baseline_ok and comparison_ok else 1
+    actual_ok = True
+    if args.actual_product_case:
+        from l3_product_music_endpoints import run_cases as run_actual
+        manifest = json.loads((reports / "manifest.json").read_text(encoding="utf-8"))
+        actual_ok = run_actual(exe, corpus, reports / "actual-product", manifest, args.actual_product_case)
+    return 0 if baseline_ok and comparison_ok and actual_ok else 1
 
 
 if __name__ == "__main__":
