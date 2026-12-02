@@ -85,9 +85,10 @@ namespace rgsml::app::l3_automatch {
     const render::linked_activity::LinkedActivityWindow& window)
 {
     constexpr std::uint64_t safe=9007199254740991ULL;
+    const auto fs=window.sample_rate_hz;
+    const bool nativeRate=fs==44100U||fs==48000U||fs==88200U||fs==96000U||fs==176400U||fs==192000U;
     if(!window.available()||window.realization_id.value==0||
-       window.audible_frame>safe||window.sample_rate_hz==0||
-       window.sample_rate_hz>192000U||
+       window.audible_frame>safe||!nativeRate||
        window.dynamic.size()+window.transient.size()>4096U||
        (!window.dynamic.empty()&&!window.transient.empty()))return {};
     QVariantList buckets;
