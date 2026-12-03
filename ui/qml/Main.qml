@@ -1007,6 +1007,15 @@ ApplicationWindow {
                 && numericItem.enabled === (amountControl.live && !amountControl.buttonMode)
                 && (amountControl.matching || (knobItem.value === 0 && numericItem.rawText === "—"))
         }
+        function verifyDirectPushOnly() {
+            if (!directMode || !knobItem.directReliefValid() || knobItem.rotaryPointerVisible
+                || numericItem.visible || numericItem.enabled) return false
+            const before = amountStore.amountValues.slice()
+            knobItem.submit(0)
+            knobItem.submit(43)
+            knobItem.submit(100)
+            return before.every((n,i) => n === amountStore.amountValues[i])
+        }
         function exerciseEndpointToggle() {
             if (!live || !buttonMode || numericItem.enabled || !knobItem.selectionMode) return false
             const before = amountStore.amountValues.slice()
@@ -2804,6 +2813,11 @@ ApplicationWindow {
                                 const beforeResults = autoMatchAmounts.resultsRequested
                                 try {
                                     if (root.endpointDirectMode) {
+                                        if (!totalAmount.verifyDirectPushOnly()) return false
+                                        for (let i = 0; i < amountDomains.count; ++i) {
+                                            const control = amountDomains.itemAt(i)
+                                            if (!control || !control.verifyDirectPushOnly()) return false
+                                        }
                                         // Screenshot qualification tests the pure dispatch mapping only,
                                         // never starts an actual search by clicking a live control.
                                         for (let i = 0; i < 5; ++i) {
