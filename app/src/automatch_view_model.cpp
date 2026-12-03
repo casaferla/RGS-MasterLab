@@ -23,10 +23,11 @@ core::Uuid new_uuid() {
 }
 }
 AutoMatchViewModel::AutoMatchViewModel(Action::Controllers product,const Action::Fanout& fanout,
-    AuditionSourceSelector& selector,const GoldSelectionViewModel& gold,QObject* parent)
+    AuditionSourceSelector& selector,const GoldSelectionViewModel& gold,QObject* parent,bool direct_ordinary_product)
     :QObject(parent),product_(product),fanout_(fanout),selector_(selector),gold_(gold),
      action_(product,fanout,selector,gold),
-     canonicalAction_(std::make_unique<can::CleanProductAction>(product,fanout,selector,gold))
+     canonicalAction_(std::make_unique<can::CleanProductAction>(product,fanout,selector,gold)),
+     direct_ordinary_product_(direct_ordinary_product)
 {
     timer_.setInterval(100);
     connect(&timer_,&QTimer::timeout,this,&AutoMatchViewModel::refresh);
@@ -571,6 +572,10 @@ bool AutoMatchViewModel::startProduct(double total,double tonal,double dynamics,
     // streaming limiter. The final independent M16 check remains active.
     constexpr double independentProductM16CeilingDbTp=0.0;
     if(!owner()||refreshing_||!can_start()||can_adopt())return false;
+    if(direct_ordinary_product_){
+        error_=QStringLiteral("Use the direct Joint or domain AutoMatch buttons.");
+        emit changed();return false;
+    }
     auto& project=product_.upstream.project;
     const auto route=a::select_product_search_route(productRouteMode_,project.private_m12_match_state(),
         project.private_canonical_clean_route_available());
@@ -586,7 +591,7 @@ bool AutoMatchViewModel::startJoint()
     if(!owner()||refreshing_||!can_start()||can_adopt())return false;
     // Direct endpoints are ordinary-owner experiments only. Never let a
     // process-local UI flag select the persistent legacy REF_LINKED route.
-    if(qEnvironmentVariableIntValue("RGSML_L3_LEGACY_ORDINARY_RECOVERY")!=1){
+    if(!direct_ordinary_product_&&qEnvironmentVariableIntValue("RGSML_L3_LEGACY_ORDINARY_RECOVERY")!=1){
         error_=QStringLiteral("Direct AutoMatch requires the experimental ordinary recovery route.");
         emit changed();return false;
     }
@@ -597,7 +602,7 @@ bool AutoMatchViewModel::startDomain(int domain)
     // Stable domain indices: 0 Tonal, 1 Dynamics, 2 Stereo, 3 Loudness.
     // Reject invalid indices before acquisition or Amount revision.
     if(!owner()||refreshing_||domain<0||domain>=4||!can_start()||can_adopt())return false;
-    if(qEnvironmentVariableIntValue("RGSML_L3_LEGACY_ORDINARY_RECOVERY")!=1){
+    if(!direct_ordinary_product_&&qEnvironmentVariableIntValue("RGSML_L3_LEGACY_ORDINARY_RECOVERY")!=1){
         error_=QStringLiteral("Direct AutoMatch requires the experimental ordinary recovery route.");
         emit changed();return false;
     }
@@ -641,8 +646,8 @@ bool AutoMatchViewModel::start_impl(double total,double tonal,double dynamics,do
     if(canonical&&!effectivePositive){
         error_=QStringLiteral("No positive effective AutoMatch amount; ordinary chain unchanged.");emit changed();return false;
     }
-    if(canonical&&!product_.upstream.project.private_canonical_clean_route_available()){
-        error_=QStringLiteral("Canonical AutoMatch requires a clean six-slot ordinary project, stopped transport and no legacy linked owner.");
+    if(canonical&&!product_.upstream.project.private_canonical_clean_route_available(direct_endpoint&&direct_ordinary_product_)){
+        error_=QStringLiteral("Canonical AutoMatch requires a compatible ordinary project, stopped transport and no legacy linked owner.");
         emit changed();return false;
     }
     const auto block=core::FrameCount::create(4096);
@@ -670,7 +675,8 @@ bool AutoMatchViewModel::start_impl(double total,double tonal,double dynamics,do
     }
 #endif
     if(canonical){
-        const bool legacyRecovery=qEnvironmentVariableIntValue("RGSML_L3_LEGACY_ORDINARY_RECOVERY")==1;
+        const bool legacyRecovery=(direct_endpoint&&direct_ordinary_product_)||
+            qEnvironmentVariableIntValue("RGSML_L3_LEGACY_ORDINARY_RECOVERY")==1;
         if(!can::clean_ui_admitted(*operation.value(),legacyRecovery)){
             error_=QStringLiteral("Canonical AutoMatch is not admitted for this project or amount.");emit changed();return false;
         }
@@ -681,7 +687,7 @@ bool AutoMatchViewModel::start_impl(double total,double tonal,double dynamics,do
         // route intact; existing-instance searches require the explicit
         // direct-endpoint opt-in and never silently fall back to REF_LINKED.
         const bool mixedOrdinary=direct_endpoint&&legacyRecovery&&
-            qEnvironmentVariableIntValue("RGSML_L3_MIXED_ORDINARY_SEARCH")==1;
+            (direct_ordinary_product_||qEnvironmentVariableIntValue("RGSML_L3_MIXED_ORDINARY_SEARCH")==1);
         const bool existingInstance=mixedOrdinary||(direct_endpoint&&legacyRecovery&&
             qEnvironmentVariableIntValue("RGSML_L3_EXISTING_INSTANCE_SEARCH")==1);
         if(existingInstance){

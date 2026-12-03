@@ -52,7 +52,7 @@ public:
     using Action=l3_automatch::NativeQtProductAction;
     AutoMatchViewModel(Action::Controllers product,const Action::Fanout& fanout,
         AuditionSourceSelector& selector,const GoldSelectionViewModel& gold,
-        QObject* parent=nullptr);
+        QObject* parent=nullptr,bool direct_ordinary_product=false);
     ~AutoMatchViewModel() override;
     void bind_offline_transport(PlaybackTransportViewModel& transport);
     // Process-local route selection at composition time; never persisted
@@ -95,8 +95,8 @@ public:
     [[nodiscard]] QVariantList global_review_match()const;
     [[nodiscard]] QVariantList search_preview_match()const;
     [[nodiscard]] QVariantList review_preview_match()const;
-    [[nodiscard]] bool endpoint_button_mode()const noexcept{return endpoint_button_mode_||endpoint_direct_mode_;}
-    [[nodiscard]] bool endpoint_direct_mode()const noexcept{return endpoint_direct_mode_;}
+    [[nodiscard]] bool endpoint_button_mode()const noexcept{return endpoint_button_mode_||endpoint_direct_mode();}
+    [[nodiscard]] bool endpoint_direct_mode()const noexcept{return direct_ordinary_product_||endpoint_direct_mode_;}
     [[nodiscard]] QStringList evaluating_dsp_types()const;
     [[nodiscard]] int evaluating_domain_mask()const;
     [[nodiscard]] bool breathing_active()const;
@@ -138,6 +138,8 @@ private:
     const GoldSelectionViewModel& gold_;
     Action action_;
     std::unique_ptr<l3_automatch::canonical::CleanProductAction> canonicalAction_;
+    // Immutable composition-time selection, never an editable GUI setting.
+    const bool direct_ordinary_product_;
     const bool endpoint_button_mode_{qEnvironmentVariableIntValue("RGSML_AM_ENDPOINT_BUTTON_TEST")==1};
     const bool endpoint_direct_mode_{qEnvironmentVariableIntValue("RGSML_AM_ENDPOINT_DIRECT_TEST")==1};
     bool canonicalSelected_{};
