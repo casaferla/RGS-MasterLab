@@ -3061,6 +3061,8 @@ private slots:
         QVERIFY(integrated->selected_candidate->candidate_identity==refined->incumbent.candidate_identity);
         QVERIFY(integrated->selected_evidence->candidate_identity==integrated->fresh->evidence().candidate_identity);
         QVERIFY(integrated->total_attempts()<=5U);
+        QCOMPARE(integrated->host_trial_calls,integrated->search.qualification_attempts);
+        QVERIFY(integrated->host_receipts_retained>0U&&integrated->host_receipts_retained<=integrated->host_trial_calls);
         QCOMPARE(integrated->search.qualification_attempts,
             integrated->search.screen.trials.size()+integrated->search.refinement->ledger.attempts.size());
         QVERIFY(integrated->search.refinement->incumbent.candidate_identity==refined->incumbent.candidate_identity);
