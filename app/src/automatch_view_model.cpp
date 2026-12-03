@@ -807,6 +807,13 @@ QVariantList AutoMatchViewModel::global_actual_match()const {
     const a::m08_frozen::AmountConfig display{1.0,{1.0,1.0,1.0,1.0},0U};
     return a::measured_ui_reporting(display,actual->global_reporting);
 }
+QVariantList AutoMatchViewModel::global_unchanged_match()const {
+    if(!owner()||retirePreviousProject_||transfer_busy()||transfer_ready()||!canonical_selected())return {};
+    const auto* fixed=canonicalAction_->global_unchanged_reporting();
+    if(!fixed)return {};
+    const a::m08_frozen::AmountConfig display{1.0,{1.0,1.0,1.0,1.0},0U};
+    return a::measured_ui_reporting(display,*fixed);
+}
 QVariantList AutoMatchViewModel::global_review_match()const {
     if(!owner()||retirePreviousProject_||transfer_busy()||transfer_ready()||!canonical_selected())return {};
     const a::m08_frozen::AmountConfig display{1.0,{1.0,1.0,1.0,1.0},0U};

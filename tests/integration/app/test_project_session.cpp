@@ -1138,6 +1138,11 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                          status==QStringLiteral("NO ADMISSIBLE CANDIDATE"),
                          qPrintable(status+QStringLiteral(" / ")+vm.error_text()));
                 QVERIFY(vm.achieved_match().isEmpty()&&!vm.can_copy_verification_diagnostics());
+                const auto unchanged=vm.global_unchanged_match();
+                // This is authenticated Fixed reporting, not an Apply receipt.
+                QCOMPARE(unchanged.size(),qsizetype{5});
+                QCOMPARE(unchanged.front().toMap().value(QStringLiteral("requestedDomainCount")).toUInt(),4U);
+                QVERIFY(vm.global_actual_match().isEmpty()&&vm.global_review_match().isEmpty());
                 qInfo("Canonical Product endpoint negative diagnostics:\n%s",qPrintable(vm.failure_diagnostics_text()));
                 qInfo("Canonical Product endpoint outcome=%s",status==QStringLiteral("NO CORRECTION REQUIRED")?
                     "fixed_already_satisfies":"no_qualified_candidate");
@@ -1838,7 +1843,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         QVERIFY(vm.achieved_match().isEmpty()&&!vm.can_copy_verification_diagnostics());
         QVERIFY(vm.verification_diagnostics_text().isEmpty());
         QVERIFY(ids()==initialIds&&session.masteringChainState->execution_bindings()==initialBindings);
-        QVERIFY(vm.global_actual_match().isEmpty()&&vm.global_review_match().isEmpty());
+        QVERIFY(vm.global_actual_match().isEmpty()&&vm.global_review_match().isEmpty()&&vm.global_unchanged_match().isEmpty());
         const auto undone=session.selector.processed_realization_snapshot();
         QVERIFY(undone);
         const auto undoParity=can::compare_pcm(initialPcm->view(),undone->view());

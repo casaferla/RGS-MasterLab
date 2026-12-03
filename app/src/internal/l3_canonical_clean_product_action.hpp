@@ -51,6 +51,17 @@ public:
         if(!result.candidate_ready()||!result.candidate_fresh())return nullptr;
         return &result.candidate_fresh()->evidence().proximity;
     }
+    // A completed negative search does not alter Fixed. Report only
+    // the still-current, authenticated measurements; never label them
+    // as post-Apply M13 or retain them after owner changes.
+    [[nodiscard]] const m08_frozen::NativeProximityPopulationResult* global_unchanged_reporting()const {
+        if(!owner()||(phase_!=Phase::no_candidate&&phase_!=Phase::no_correction)||
+           !session_||!current(*session_)||!terminal_diagnostic_||
+           terminal_diagnostic_->phase!=QtDiagnosticPhase::completed||
+           !terminal_diagnostic_->fixed_global_proximity||
+           !terminal_diagnostic_->fixed_global_proximity->canonical_population_current)return nullptr;
+        return &*terminal_diagnostic_->fixed_global_proximity;
+    }
     [[nodiscard]] m08_frozen::NativeProximityPopulationResult global_review_reporting()const {
         if(!review_preview_reporting())return {};
         const auto* fresh=review_->result().candidate_fresh();

@@ -933,6 +933,10 @@ ApplicationWindow {
             if (measured) return measured
             const candidate = vm.canAdopt ? measuredRows(review, "Candidate (fresh replay, not applied)") : null
             if (candidate) return candidate
+            if (directMode && !vm.busy && !vm.canAdopt) {
+                const unchanged = measuredRows(vm.globalUnchangedMatch, "Current Fixed (measured, unchanged)")
+                if (unchanged) return unchanged
+            }
             if (vm.statusText === "SEARCHING") {
                 const rows = vm.searchPreviewMatch
                 if (rows && rows.length === 5) {

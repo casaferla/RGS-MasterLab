@@ -26,6 +26,7 @@ struct QtDiagnosticResult final {
     QtDiagnosticPhase phase{QtDiagnosticPhase::invalid_capture};
     std::optional<m10_frozen::TargetCost> fixed_target;
     std::optional<m08_frozen::NativeProximityPopulationResult> fixed_proximity;
+    std::optional<m08_frozen::NativeProximityPopulationResult> fixed_global_proximity;
     std::optional<NativeScheduledSearch> search;
     std::int64_t originals_ms{},fixed_ms{},search_ms{};
     bool fixed_already_satisfies{};
@@ -123,6 +124,7 @@ struct QtDiagnosticResult final {
     out.fixed_population_digest=numerical_population_digest(fixed->measured_fixed);
     out.fixed_target=m10_frozen::diagnostic_native_target_loss(*fixed,fixed->measured_fixed,policy.amount,gate.corrective);
     out.fixed_proximity=m08_frozen::measure_native_gold_proximity(fixed->measured_fixed,policy.requested,true);
+    out.fixed_global_proximity=m08_frozen::measure_native_gold_proximity(fixed->measured_fixed,{true,true,true,true},true);
     // Compact support evidence for the diagnostic corpus. Report only
     // authoritative configured components and support; no PCM, coordinates,
     // paths or admission change. In particular a 30 s excerpt cannot
@@ -202,6 +204,7 @@ struct QtDiagnosticResult final {
     out.fixed_population_digest=numerical_population_digest(fixed.measured_fixed);
     out.fixed_target=m10_frozen::diagnostic_native_target_loss(fixed,fixed.measured_fixed,policy.amount,gate.corrective);
     out.fixed_proximity=m08_frozen::measure_native_gold_proximity(fixed.measured_fixed,policy.requested,true);
+    out.fixed_global_proximity=m08_frozen::measure_native_gold_proximity(fixed.measured_fixed,{true,true,true,true},true);
     if(native_qt_fixed_only_no_correction(session,completed)){
         out.fixed_already_satisfies=true;out.phase=QtDiagnosticPhase::completed;return out;
     }
