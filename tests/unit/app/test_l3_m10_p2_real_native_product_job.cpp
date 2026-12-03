@@ -1617,7 +1617,7 @@ private slots:
         const auto reconstructed=canonical::reconstruct_delta(*fixed,*delta);
         QVERIFY(reconstructed&&reconstructed->candidate_identity==changed->candidate_identity);
         QVERIFY(canonical::product_delta_permitted(*fixed,*changed,loudness));
-        using F=m09_frozen::NativeField;
+        using F=a::m09_frozen::NativeField;
         const std::array<canonical::CoordinateRequest,2> requests{{
             {canonical::Slot::input_gain,*primary[0],F::gain_db,{},{},{}},
             {canonical::Slot::input_gain,extra,F::gain_db,{},{},{}}}};
