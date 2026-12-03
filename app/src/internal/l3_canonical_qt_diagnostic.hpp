@@ -40,7 +40,7 @@ struct QtDiagnosticResult final {
     const ScheduledSearchPolicy& experiment,const SeedPermissions& permissions,
     m09_frozen::NativeOwnerAllocations::AllocateUuid allocate,std::span<const core::Uuid> protected_ids,
     const std::atomic<bool>* cancellation=nullptr,SeedParallelContext* parallel=nullptr,
-    bool qualify_live_owner_bridge=false) {
+    bool qualify_live_owner_bridge=false,IncumbentPreview* preview=nullptr) {
     QtDiagnosticResult out;
     const auto cancelled=[&](){return cancellation&&cancellation->load(std::memory_order_acquire);};
     if(cancelled()){out.phase=QtDiagnosticPhase::cancelled;return out;}
@@ -126,7 +126,7 @@ struct QtDiagnosticResult final {
     const auto start=std::chrono::steady_clock::now();
     out.search=run_scheduled_native_search(*baseline,owners,*pair.value(),*fixed,spec,policy.exact_generation,
         policy.amount,policy.requested,policy.independent_ceiling_db_tp,policy.file_based_lra_policy_attested,
-        experiment,permissions,std::move(allocate),protected_ids,cancellation,parallel);
+        experiment,permissions,std::move(allocate),protected_ids,cancellation,parallel,preview);
     canonical_owner_trace("worker bounded search returned");
     out.search_ms=native_elapsed_ms(start);
     if(cancelled()){out.search.reset();out.phase=QtDiagnosticPhase::cancelled;return out;}
