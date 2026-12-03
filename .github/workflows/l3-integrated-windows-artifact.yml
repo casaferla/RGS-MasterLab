@@ -67,6 +67,7 @@ jobs:
         run: |
           set -euo pipefail
           python tools/qualification/test_l3_music_replay_profile.py
+          python tools/qualification/test_l3_mixed_ordinary_endpoint_evidence.py
           python tools/qualification/test_l3_topology_safety.py
           python tools/qualification/l3_music_replay_profile.py --routing | tee -a "$GITHUB_OUTPUT" "$GITHUB_STEP_SUMMARY"
           echo 'Product regressions always required; skipped music jobs are not current audio qualification.' >> "$GITHUB_STEP_SUMMARY"
@@ -792,6 +793,8 @@ jobs:
           }
           if (!(Select-String -LiteralPath $report -Pattern 'Mixed ordinary music: archive reopened exact IDs bindings PCM=[a-f0-9]{64}' -Quiet)) { throw 'MIXED_ORDINARY_MUSIC_ARCHIVE_MISSING' }
           if (Select-String -LiteralPath $report -SimpleMatch 'Maximum amount of warnings exceeded' -Quiet) { throw 'REPLAY_QT_DIAGNOSTIC_TRUNCATED' }
+          python ./tools/qualification/l3_mixed_ordinary_endpoint_evidence.py --report "$report" --output (Join-Path $env:RUNNER_TEMP 'replay-mixed-ordinary-endpoints.json')
+          if ($LASTEXITCODE -ne 0) { throw 'MIXED_ORDINARY_EVIDENCE_INVALID' }
           'A measured negative outcome is diagnostic evidence only, not an actual Apply qualification. No score threshold or protection relaxation.' >> $env:GITHUB_STEP_SUMMARY
       - name: Qualify recovered legacy winner on actual ordinary Product and archive
         if: steps.replay_profile.outputs.legacy_ordinary_apply == 'true'
@@ -2119,6 +2122,7 @@ jobs:
             ${{ runner.temp }}/replay-ordinary-topology.json
             ${{ runner.temp }}/replay-legacy-ordinary-apply.txt
             ${{ runner.temp }}/replay-mixed-ordinary-endpoints.txt
+            ${{ runner.temp }}/replay-mixed-ordinary-endpoints.json
             ${{ runner.temp }}/replay-canonical-comparison.txt
             ${{ runner.temp }}/replay-canonical-recovery.txt
             ${{ runner.temp }}/replay-canonical-recovery-quality.json
