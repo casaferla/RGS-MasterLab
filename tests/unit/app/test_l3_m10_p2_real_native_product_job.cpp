@@ -61,6 +61,7 @@
 #include "internal/l3_canonical_seed_coordinate_requests.hpp"
 #include "internal/l3_canonical_existing_instance_seeds.hpp"
 #include "internal/l3_canonical_existing_instance_native_search.hpp"
+#include "internal/l3_canonical_mixed_ordinary_native_search.hpp"
 #include "internal/l3_canonical_joint_requests.hpp"
 #include "internal/l3_canonical_native_scheduled_search.hpp"
 #include "internal/l3_canonical_d12_risk.hpp"
@@ -1604,6 +1605,78 @@ private slots:
         const std::vector<canonical::OrdinaryAddition> duplicate{
             {fixed->chain.instances().size(),transientId,"rgsml.dsp.streaming-true-peak-limiter",*limiter.value()}};
         QVERIFY(!canonical::stage_ordinary_additions(fixed->registry,fixed->chain,fixed->bindings,duplicate));
+    }
+    void canonicalMixedOrdinarySeedsShareCapAndImmutableIdentity() {
+        namespace m=a::m09_frozen;
+        using F=m::NativeField;
+        const auto base=canonical_fixture(false);QVERIFY(base);
+        canonical::SeedPermissions all;all.allow_payload_change.fill(true);all.allow_activation.fill(true);
+        all.allow_ordinary_additions=true;
+        const std::array<bool,4> loudness{false,false,false,true};
+        const auto gain=dsp::GainParameters::create(2.0);QVERIFY(gain);
+        m::NativeFamilySeedBank bank;
+        bank.gain=m::NativeLoudnessGainSeed{*gain.value(),2.0,-3.0,false,false};
+        bank.owned_p2=m::default_native_owned_p2_seed(-1.0);QVERIFY(bank.owned_p2);
+        unsigned issued=0U;
+        m::NativeOwnerAllocations allocations([&]{
+            core::Uuid::Bytes bytes{};bytes[0]=0xfa;bytes[15]=static_cast<std::uint8_t>(++issued);
+            return core::Uuid{bytes};
+        });
+        canonical::SeedRequest simple;simple.family.loudness=m::LoudnessMode::gain;
+        const auto added=canonical::ordinary_addition_family_seed(*base,bank,simple,all,allocations,{});
+        QVERIFY(added&&added->chain.instances().size()==7U);
+        const auto repeated=canonical::ordinary_addition_family_seed(*base,bank,simple,all,allocations,{});
+        QVERIFY(repeated&&repeated->candidate_identity==added->candidate_identity);
+        const auto anchor=canonical::ordinary_addition_inventory(*base,*added,48000,all,loudness,bank.owned_p2->policy);
+        QVERIFY(anchor&&anchor->bindings.size()==1U);
+        const auto& request=anchor->bindings.front().request;
+        QVERIFY(request.instance==added->bindings.back().instance_id&&request.field==F::gain_db);
+        const canonical::CoordinateRequest forbidden{canonical::Slot::input_gain,base->bindings.front().instance_id,F::gain_db,{},{},{}};
+        QVERIFY(!canonical::search_coordinates(*base,*added,std::span<const canonical::CoordinateRequest>{&forbidden,1},48000,all));
+        const auto pair=canonical::decode_coordinate_pair(*base,*added,*anchor,0U,0.125,{});
+        QVERIFY(pair&&pair->size()==2U);
+        for(const auto& proposal:*pair) {
+            QVERIFY(canonical::product_delta_permitted(*base,proposal,all));
+            for(std::size_t k=0;k<base->bindings.size();++k)QVERIFY(proposal.bindings[k]==base->bindings[k]);
+            QVERIFY(proposal.bindings.back().instance_id==request.instance);
+            QVERIFY(proposal.bindings.back()!=added->bindings.back());
+            const auto cost=canonical::delta_complexity(*base,proposal);
+            QVERIFY(cost&&cost->modules==1U&&cost->bands==0U);
+        }
+        auto denied=all;denied.allow_ordinary_additions=false;
+        QVERIFY(!canonical::ordinary_addition_family_seed(*base,bank,simple,denied,allocations,{}));
+        QVERIFY(!canonical::search_coordinates(*base,*added,std::span<const canonical::CoordinateRequest>{&request,1},48000,denied));
+        canonical::SeedRequest withP2;withP2.family.loudness=m::LoudnessMode::gain_with_terminal_limiter;
+        const auto limited=canonical::ordinary_addition_family_seed(*base,bank,withP2,all,allocations,{});
+        QVERIFY(limited&&limited->chain.instances().size()==8U);
+        const auto limiterAnchor=canonical::ordinary_addition_inventory(*base,*limited,48000,all,loudness,bank.owned_p2->policy);
+        QVERIFY(limiterAnchor&&limiterAnchor->bindings.size()==2U);
+        const auto limiterPair=canonical::decode_coordinate_pair(*base,*limited,*limiterAnchor,1U,0.125,{});
+        QVERIFY(limiterPair&&limiterPair->size()==2U);
+        for(const auto& proposal:*limiterPair){
+            const auto& p2=std::get<dsp::StreamingTruePeakLimiterParameters>(proposal.bindings.back().parameters);
+            QCOMPARE(p2.ceiling_db_tp(),bank.owned_p2->payload.ceiling_db_tp());
+            QCOMPARE(p2.margin_percent(),bank.owned_p2->payload.margin_percent());
+            QVERIFY(p2.drive_db()!=bank.owned_p2->payload.drive_db());
+        }
+        const auto existing=canonical::existing_instance_seeds(*base,48000,all,loudness,0.125,2U);
+        QVERIFY(existing&&existing->size()==2U);
+        const std::vector<canonical::AnchoredOrdinarySeed> additions{
+            {{simple,canonical::SeedDisposition::ready,*added},*anchor},
+            {{simple,canonical::SeedDisposition::ready,*added},*anchor},
+            {{withP2,canonical::SeedDisposition::ready,*limited},*limiterAnchor}};
+        const auto merged=canonical::merge_ordinary_seed_streams(*base,*existing,additions,48000,all,loudness,4U,bank.owned_p2->policy);
+        QVERIFY(merged&&merged->existing==2U&&merged->additive==2U&&merged->entries.size()==4U);
+        for(const auto& entry:merged->entries)QVERIFY(merged->anchor_for(*entry.candidate));
+        const auto small=canonical::merge_ordinary_seed_streams(*base,*existing,additions,48000,all,loudness,1U,bank.owned_p2->policy);
+        QVERIFY(small&&small->existing==0U&&small->additive==1U);
+        const auto screen=canonical::plan_seed_screen(merged->entries,canonical_loudness_cost(1.0),4U);
+        QVERIFY(screen&&screen->indices.size()==4U);
+        auto tampered=*added;tampered.bindings[0].parameters=*gain.value();
+        QVERIFY(!canonical::ordinary_addition_inventory(*base,tampered,48000,all,loudness));
+        QVERIFY(!canonical::delta_complexity(*base,tampered));
+        auto protectedBase=canonical_fixture(true);QVERIFY(protectedBase);
+        QVERIFY(!canonical::ordinary_addition_family_seed(*protectedBase,bank,withP2,all,allocations,{}));
     }
     void canonicalExistingInstanceSeedsRespectDomainIdentityAndP2() {
         using F=a::m09_frozen::NativeField;
