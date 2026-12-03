@@ -1796,7 +1796,7 @@ private slots:
         forged.candidate_identity=*forgedIdentity;
         QVERIFY(!canonical::product_delta_permitted(*fixed,forged,scoped));
         QVERIFY(!canonical::direct_endpoint_candidate_permitted(*fixed,forged,all,loudnessOnly));
-        const auto changedMargin=dsp::StreamingTruePeakLimiterParameters::create(-1.0,1.0,3);
+        const auto changedMargin=dsp::StreamingTruePeakLimiterParameters::create(-1.0,1.0,5);
         QVERIFY(changedMargin);
         const canonical::SlotEdit unsafeMargin{canonical::Slot::p2,limiterId,*changedMargin.value(),false};
         QVERIFY(!canonical::draft_by_instance(*fixed,std::span<const canonical::SlotEdit>{&unsafeMargin,1}));
