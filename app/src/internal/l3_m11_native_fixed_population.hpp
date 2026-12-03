@@ -84,11 +84,16 @@ struct NativeFixedPopulation final {
 bind_native_fixed_to_candidate(
     const NativeFixedPopulation& fixed,
     const std::vector<m08_frozen::AuthenticatedPairSlot>& candidate,
-    const m08_frozen::AmountConfig& amount)
+    const m08_frozen::AmountConfig& amount,std::string* failure_detail=nullptr)
 {
+    if(failure_detail)failure_detail->clear();
+    const auto refuse=[&](std::string reason)->std::optional<std::vector<ProtectedComponent>> {
+        if(failure_detail)*failure_detail=std::move(reason);
+        return std::nullopt;
+    };
     if(!fixed.exact_independent_fixed_and_endpoint_safety_attested||
        candidate.size()!=m07_frozen::kBindings.size()||
-       fixed.measured_fixed.size()!=candidate.size())return std::nullopt;
+       fixed.measured_fixed.size()!=candidate.size())return refuse("Fixed scope/cardinality");
     std::vector<ProtectedComponent> result;
     for(std::size_t i=0;i<candidate.size();++i) {
         const auto& binding=m07_frozen::kBindings[i];
@@ -100,42 +105,42 @@ bind_native_fixed_to_candidate(
            c.exact_feature_dependency!=f.exact_feature_dependency||
            !c.feature_authority_attested||!f.feature_authority_attested||
            c.configured.empty()||c.configured.size()!=f.configured.size())
-            return std::nullopt;
+            return refuse("binding authority: "+c.binding_id);
         const auto a=m08_frozen::effective_amount(
             amount,static_cast<std::size_t>(binding.domain));
         if(a.positive_underflow_to_zero||!std::isfinite(a.rounded)||
-           a.rounded<0.0||a.rounded>1.0)return std::nullopt;
+           a.rounded<0.0||a.rounded>1.0)return refuse("amount: "+c.binding_id);
         for(std::size_t j=0;j<c.configured.size();++j) {
             const auto& x=c.configured[j];
             const auto& y=f.configured[j];
-            if(x.current_valid!=y.current_valid||
-               x.paired_native_support!=y.paired_native_support||
-               x.prepared!=y.prepared||x.reference!=y.reference||
-               !std::isfinite(x.paired_native_support)||
-               x.paired_native_support<0.0||x.paired_native_support>1.0)
-                return std::nullopt;
+            const auto location=c.binding_id+"["+std::to_string(j)+"]";
+            if(x.current_valid!=y.current_valid)return refuse("validity mismatch: "+location);
+            if(x.paired_native_support!=y.paired_native_support)return refuse("pair support mismatch: "+location);
+            if(x.prepared!=y.prepared||x.reference!=y.reference)return refuse("P/G identity mismatch: "+location);
+            if(!std::isfinite(x.paired_native_support)||x.paired_native_support<0.0||
+               x.paired_native_support>1.0)return refuse("invalid support: "+location);
             const bool required=x.current_valid&&x.paired_native_support>0.0;
             if(!required) {
                 result.push_back({false,false,true});
                 continue;
             }
             if(!x.prepared.z||!x.reference.z||!y.current_candidate_z||
-               !x.current_candidate_z)return std::nullopt;
+               !x.current_candidate_z)return refuse("required coordinate absent: "+location);
             const double p=*x.prepared.z,g=*x.reference.z;
             const double z=*y.current_candidate_z,actual=*x.current_candidate_z;
             const double d=binding.deadband,delta=g-p;
             if(!std::isfinite(p)||!std::isfinite(g)||!std::isfinite(z)||
                !std::isfinite(actual)||!std::isfinite(delta))
-                return std::nullopt;
+                return refuse("nonfinite coordinate: "+location);
             const double distance=std::abs(z-g);
-            if(!std::isfinite(distance))return std::nullopt;
+            if(!std::isfinite(distance))return refuse("nonfinite distance: "+location);
             bool protected_component=false;
             if(std::abs(delta)<=d) {
                 protected_component=distance<=d;
             } else {
                 volatile double directional=delta;
                 const double q=(z-p)/directional;
-                if(!std::isfinite(q))return std::nullopt;
+                if(!std::isfinite(q))return refuse("nonfinite progress: "+location);
                 // Scalar directional target has no overshoot-distance
                 // restriction. Vector partial protection has the frozen
                 // per-component distance guard as well.
