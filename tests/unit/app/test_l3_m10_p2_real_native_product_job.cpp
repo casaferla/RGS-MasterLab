@@ -1579,6 +1579,24 @@ private slots:
         QVERIFY(complexity);
         QCOMPARE(complexity->modules,1U);
         QCOMPARE(complexity->bands,0U);
+        // Two active gain instances must not disable the entire coupled
+        // refinement. Only the persisted primary participates in this block.
+        const auto inventory=canonical::seed_strength_coordinates(*expanded,*refined,44100,all,{},true);
+        QVERIFY(inventory);
+        using Field=a::m09_frozen::NativeField;
+        const auto target=std::find_if(inventory->bindings.begin(),inventory->bindings.end(),[&](const auto& bound){
+            return bound.request.instance==transientId&&bound.request.field==Field::attack_amount_db;
+        });
+        QVERIFY(target!=inventory->bindings.end());
+        const auto index=static_cast<std::size_t>(target-inventory->bindings.begin());
+        const auto coupled=canonical::gain_coupled_proposals(*expanded,*refined,*inventory,index,0.05,{});
+        QVERIFY(coupled&&!coupled->empty());
+        for(const auto& trial:*coupled){
+            QVERIFY(trial.bindings[0]!=refined->bindings[0]);
+            QVERIFY(trial.bindings[gap]==refined->bindings[gap]);
+            QVERIFY(trial.bindings.back()==refined->bindings.back());
+            QVERIFY(canonical::product_delta_permitted(*expanded,trial,all));
+        }
         auto tampered=candidate;tampered.bindings[gap].parameters=initial->bindings.front().parameters;
         QVERIFY(!canonical::product_delta_permitted(*fixed,tampered,dynamics));
         const std::vector<canonical::OrdinaryAddition> duplicate{
