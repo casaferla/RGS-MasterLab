@@ -185,6 +185,12 @@ struct QtDiagnosticResult final {
             out.existing_seed_count=run->stream.existing;
             out.additive_seed_count=run->stream.additive;
             if(run->experiment) {
+                const auto summary=run->experiment->host_summary();
+                if(!summary.reconciled())return out;
+                qInfo("AutoMatch host summary: engine=%s terminal=%s cap=%zu reserve=%zu evaluations=%zu receipts=%zu fresh=%zu parallel=%d",
+                    selected_engine->name.data(),engine_terminal_name(summary.terminal),
+                    summary.evaluation_cap,summary.reserved_fresh,summary.evaluations,
+                    summary.receipts,summary.fresh_attempts,summary.parallel_requested?1:0);
                 out.search=NativeScheduledSearch{std::move(run->stream.entries),std::move(*run->experiment),{},{},{},gate.corrective,false};
             }else if(run->stream.entries.empty()) {
                 out.search_ms=native_elapsed_ms(start);
