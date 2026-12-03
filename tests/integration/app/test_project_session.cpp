@@ -1310,6 +1310,33 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             QCOMPARE(app::internal::native_pcm_sha256(reopenedExisting->view()),acceptedDigest);
             if(mixedOrdinarySmoke)qInfo("Mixed ordinary Sequential: subsequent Fixed retained and archive reopened exact IDs bindings PCM");
             else qInfo("Existing-instance Sequential: subsequent Fixed retained and archive reopened exact IDs bindings PCM");
+            // The existing-instance-only witness has not materialized P2.
+            // A user can install it on this saved expanded project without
+            // another SaveAs before the next ordinary AutoMatch action.
+            if(!mixedOrdinarySmoke){
+                QVERIFY(!session.masteringChainState->streaming_p2_preview_instance_id());
+                const auto p2Id=dsp::ModuleInstanceId::from_uuid(
+                    *core::Uuid::parse("e6200000-0000-4000-8000-000000000006").value());
+                const auto p2Params=dsp::StreamingTruePeakLimiterParameters::create(-1.0,0.0,2);
+                QVERIFY(p2Id&&p2Params);
+                QVERIFY(session.masteringChainState->acquire_manual_p2(*p2Id.value(),*p2Params.value()));
+                session.adapterModel->refreshFromAuthority();
+                QVERIFY(M18ProductCompleteBinding::reconcile_after_product_mutation(controllers,fanout));
+                session.previewController->request_preview();
+                QTRY_VERIFY_WITH_TIMEOUT(session.project.private_m12_audition_publication()==
+                    app::ProjectSessionViewModel::M12AuditionPublication::ready,180000);
+                auto expectedIds=acceptedIds;
+                expectedIds.push_back(p2Id.value()->uuid());
+                QVERIFY(ids()==expectedIds);
+                QVERIFY(session.project.private_canonical_clean_route_available());
+                const auto extended=session.project.capture_private_m12_search_baseline(false);
+                QVERIFY2(extended,extended?"":extended.error()->message().c_str());
+                const auto restored=can::stage_expanded_ordinary_project_restore(*extended.value(),
+                    session.masteringChainState->registry_snapshot());
+                QVERIFY(restored&&restored->execution_bindings()==session.masteringChainState->execution_bindings());
+                QVERIFY(restored->streaming_p2_preview_instance_id()==std::optional<dsp::ModuleInstanceId>{*p2Id.value()});
+                qInfo("Existing-instance Sequential: user installed P2 after expanded reopen; next Fixed admitted without SaveAs");
+            }
             return;
         }
         if(qEnvironmentVariableIntValue("RGSML_L3_LEGACY_ORDINARY_RECOVERY")==1){
