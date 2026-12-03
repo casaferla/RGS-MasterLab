@@ -4,7 +4,7 @@ from pathlib import Path
 import unittest
 import tempfile
 
-from l3_engine_ab_collect import balanced_order, summarize, tree_digest, parse_host_summaries
+from l3_engine_ab_collect import balanced_order, summarize, tree_digest, parse_host_summaries, execution_witness
 
 
 class MatchedCollectionTest(unittest.TestCase):
@@ -19,7 +19,7 @@ class MatchedCollectionTest(unittest.TestCase):
                 evidence["provenance"]["commit"] = "b" * 40
             self.samples.append(dict(arm=arm, wall_ms=1000+i, exit_code=0, timed_out=False,
                                      memory_samples=1, observed_peak_working_set_bytes=1024,
-                                     evidence=evidence))
+                                     execution_witness=dict(mode="serial", witnessed=True), evidence=evidence))
 
     def test_counterbalanced_order(self):
         self.assertEqual(self.order, ["A", "B", "B", "A"])
@@ -54,6 +54,19 @@ class MatchedCollectionTest(unittest.TestCase):
                     line.replace("cap=10", "cap=unknown")):
             with self.assertRaises(ValueError):
                 parse_host_summaries(bad)
+
+    def test_parallel_fallback_is_not_parallel_evidence(self):
+        actual = "AM-PAR launch requested: yes; seed execution: companion used"
+        fallback = "AM-PAR launch requested: yes; seed execution: serial only"
+        serial = "AM-PAR launch requested: no; seed execution: serial only"
+        self.assertTrue(execution_witness(actual, "parallel")["witnessed"])
+        self.assertFalse(execution_witness(fallback, "parallel")["witnessed"])
+        self.assertFalse(execution_witness(serial, "parallel")["witnessed"])
+        self.assertTrue(execution_witness(serial, "serial")["witnessed"])
+        self.assertFalse(execution_witness(actual, "serial")["witnessed"])
+        self.assertFalse(execution_witness("", "parallel")["witnessed"])
+        self.samples[1]["execution_witness"] = execution_witness(fallback, "parallel")
+        self.assertFalse(summarize(self.samples, self.order)["complete_usable_collection"])
 
     def test_complete_collection_is_not_performance_qualification(self):
         result = summarize(self.samples, self.order)
