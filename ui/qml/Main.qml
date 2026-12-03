@@ -1193,6 +1193,9 @@ ApplicationWindow {
             amountDrafts = restored.map(n => String(n))
         }
         function persistAmountValues(next) {
+            // Direct commands must never write the historical preference,
+            // even through a hidden control or a legacy signal.
+            if (root.endpointDirectMode) return false
             if (amountProject && amountProject.setAutoMatchAmounts !== undefined
                 && !amountProject.setAutoMatchAmounts(next)) return false
             amountValues = next
@@ -1219,9 +1222,8 @@ ApplicationWindow {
             && amountValues.slice(1).every(n => n > 0)
         readonly property bool anyEndpointSelected: amountValues[0] > 0
             && amountValues.slice(1).some(n => n > 0)
-        readonly property bool canDispatchAmounts: amountsEditable
-            && (!root.endpointButtonMode || (anyEndpointSelected &&
-                (!root.endpointDirectMode || endpointInvocationIndex(endpointValues()) >= 0)))
+        readonly property bool canDispatchAmounts: amountsEditable && !root.endpointDirectMode
+            && (!root.endpointButtonMode || anyEndpointSelected)
         function endpointInvocationValues(index) {
             if (!Number.isInteger(index) || index < 0 || index > 4) return null
             if (index === 0) return [100,100,100,100,100]
@@ -1261,7 +1263,7 @@ ApplicationWindow {
             return [domains.some(n => n > 0) ? 100 : 0].concat(domains)
         }
         function toggleEndpoint(index) {
-            if (!root.endpointButtonMode || !amountsEditable || index < 0 || index > 4) return false
+            if (root.endpointDirectMode || !root.endpointButtonMode || !amountsEditable || index < 0 || index > 4) return false
             let next = endpointValues()
             if (index === 0) {
                 next = allEndpointsSelected ? [0,0,0,0,0] : [100,100,100,100,100]
@@ -1277,6 +1279,7 @@ ApplicationWindow {
         function amountValue(index) { return amountValues[index] }
         function amountText(index) { return String(amountValues[index]) + "%" }
         function amountError(index) {
+            if (root.endpointDirectMode) return ""
             const raw = String(amountDrafts[index]).trim()
             if (!/^[+-]?[0-9]+$/.test(raw))
                 return "Enter a whole percentage (0–100)."
@@ -1286,7 +1289,7 @@ ApplicationWindow {
             return ""
         }
         function setAmountDraft(index, raw) {
-            if (!amountsEditable || index < 0 || index > 4) return
+            if (root.endpointDirectMode || !amountsEditable || index < 0 || index > 4) return
             const next = amountDrafts.slice()
             next[index] = String(raw)
             amountDrafts = next
@@ -1296,7 +1299,7 @@ ApplicationWindow {
             setAmountDraft(index, String(amountValue(index)))
         }
         function commitAmount(index) {
-            if (!amountsEditable || amountError(index).length > 0) return false
+            if (root.endpointDirectMode || !amountsEditable || index < 0 || index > 4 || amountError(index).length > 0) return false
             const n = Number(String(amountDrafts[index]).trim())
             const next = amountValues.slice()
             next[index] = n
@@ -1305,7 +1308,7 @@ ApplicationWindow {
             return true
         }
         function setAmountValue(index, next) {
-            if (!amountsEditable || index < 0 || index > 4
+            if (root.endpointDirectMode || !amountsEditable || index < 0 || index > 4
                 || !Number.isFinite(next) || next < 0 || next > 100) return
             setAmountDraft(index, String(Math.round(next)))
             commitAmount(index)
@@ -1321,7 +1324,7 @@ ApplicationWindow {
         function startSearch() {
             const match = root.appAutoMatchModel
             if (!match || !match.canStart || match.canAdopt || !canDispatchAmounts) return false
-            if (root.endpointDirectMode) return startEndpoint(endpointInvocationIndex(endpointValues()))
+            if (root.endpointDirectMode) return false
             // The prototype supplies only enabled/full or excluded/zero.
             // Legacy Amount mode retains exact validation and persistence.
             if (!root.endpointButtonMode)
@@ -2842,6 +2845,20 @@ ApplicationWindow {
                                             const values = autoMatchAmounts.endpointInvocationValues(i)
                                             if (autoMatchAmounts.endpointInvocationIndex(values) !== i) return false
                                         }
+                                        const owner = autoMatchAmounts.amountProject
+                                        const stored = owner ? Array.from(owner.autoMatchAmounts).join(",") : ""
+                                        if (autoMatchAmounts.persistAmountValues([0,0,0,0,0])
+                                            || autoMatchAmounts.toggleEndpoint(0)
+                                            || autoMatchAmounts.commitAmount(1)
+                                            || autoMatchAmounts.startSearch()
+                                            || autoMatchAmounts.canDispatchAmounts) return false
+                                        autoMatchAmounts.setAmountDraft(2, "101")
+                                        autoMatchAmounts.setAmountValue(0, 0)
+                                        if (autoMatchAmounts.amountValues.join(",") !== beforeValues.join(",")
+                                            || autoMatchAmounts.amountDrafts.join(",") !== beforeDrafts.join(",")
+                                            || autoMatchAmounts.amountError(2) !== ""
+                                            || autoMatchAmounts.resultsRequested !== beforeResults
+                                            || (owner && Array.from(owner.autoMatchAmounts).join(",") !== stored)) return false
                                         return autoMatchAmounts.endpointInvocationValues(-1) === null
                                             && autoMatchAmounts.endpointInvocationValues(5) === null
                                             && autoMatchAmounts.endpointInvocationIndex([100,100,100,0,0]) === -1
@@ -2891,7 +2908,7 @@ ApplicationWindow {
                                         && autoMatchAmounts.amountDrafts[0] === "71"
                                         && (!storedBeforeInvalid || Number(preferenceOwner.autoMatchAmounts[0]) === 71)
                                 } finally {
-                                    autoMatchAmounts.persistAmountValues(beforeValues)
+                                    if (!root.endpointDirectMode) autoMatchAmounts.persistAmountValues(beforeValues)
                                     autoMatchAmounts.amountDrafts = beforeDrafts
                                     autoMatchAmounts.resultsRequested = beforeResults
                                 }
