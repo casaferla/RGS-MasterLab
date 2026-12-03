@@ -1,22 +1,7 @@
 #pragma once
-#include "l3_canonical_search_experiment.hpp"
-#include "l3_canonical_engine_registry.hpp"
+#include "l3_canonical_engine_search_contract.hpp"
 
 namespace rgsml::app::l3_automatch::canonical {
-// PE1 internal source contract. References are borrowed from a single
-// synchronous host invocation; never retained after the search returns.
-// This is not a DLL ABI or the final public engine boundary.
-inline constexpr std::uint32_t engine_search_contract_version_v1=engine_v1.selection.contract_version;
-struct EngineSearchRequestV1 final {
-    const Baseline& baseline;
-    const std::vector<SeedStreamEntry>& stream;
-    const m10_frozen::TargetCost& fixed;
-    const SearchBudget& budget;
-    const SeedPermissions& permissions;
-    const std::array<bool,4>& corrective;
-    double independent_ceiling;
-    std::optional<double> target_l01_db;
-};
 // The callbacks are host services: evaluation authenticates the trial,
 // coordinates derive the allowed anchor. Neither grants Apply authority.
 // Resource/cancellation/progress are borrowed, unchanged from V1.
