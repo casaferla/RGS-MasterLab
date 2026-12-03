@@ -10,7 +10,7 @@ namespace rgsml::app::l3_automatch::canonical {
     if(inventory.center_identity!=center.candidate_identity||
        inventory.bindings.size()!=u.size()||u.empty()||
        u.size()>m10_frozen::kMaxActiveCoordinates||
-       !exact_draft_current(baseline,center,baseline.chain,baseline.bindings))return {};
+       !exact_coordinate_draft_current(baseline,center))return {};
     std::vector<std::vector<m09_frozen::NativePhysicalField>> fields(center.bindings.size());
     for(std::size_t j=0;j<u.size();++j){
         const auto& c=inventory.bindings[j];
@@ -27,6 +27,26 @@ namespace rgsml::app::l3_automatch::canonical {
             c.transform.from_normalized(u[j]);
         if(!value)return {};
         if(*value!=c.initial_physical)fields[*k].push_back({c.request.field,c.request.band,*value});
+    }
+    if(center.chain.instances().size()>baseline.chain.instances().size()) {
+        auto adds=reconstruct_ordinary_additions(baseline.registry,baseline.chain,baseline.bindings,
+            center.chain,center.bindings);
+        if(!adds)return {};
+        for(std::size_t i=0;i<fields.size();++i) {
+            if(fields[i].empty())continue;
+            const auto instance=center.bindings[i].instance_id;
+            const auto add=std::find_if(adds->begin(),adds->end(),[&](const auto& item){
+                return item.instance==instance;
+            });
+            if(add==adds->end())return {};
+            auto payload=apply_canonical_physical_fields(add->parameters,fields[i]);
+            if(!payload)return {};
+            add->parameters=std::move(*payload);
+        }
+        auto staged=stage_ordinary_additions(baseline.registry,baseline.chain,baseline.bindings,*adds);
+        if(!staged)return {};
+        return CandidateDraft{staged->registry,std::move(staged->chain),std::move(staged->bindings),
+            std::move(staged->before_identity),std::move(staged->after_identity)};
     }
     std::vector<SlotEdit> edits;
     for(std::size_t i=0;i<fields.size();++i){
