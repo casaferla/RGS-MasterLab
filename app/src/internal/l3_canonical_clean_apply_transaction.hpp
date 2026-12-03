@@ -16,7 +16,8 @@ public:
         const m11_frozen::NativeFixedPopulation& fixed,const std::string& generation,
         const m08_frozen::AmountConfig& amount,const std::array<bool,4>& requested,double ceiling,
         const SeedPermissions& permissions) {
-        if(!project_owner_locators_match(project.document(),owners.current_owner)||
+        if(!product_delta_permitted(preview.rollback_ordinary(),preview.ordinary(),permissions)||
+           !project_owner_locators_match(project.document(),owners.current_owner)||
            !preview.transaction_preflight_current(owners,fixed,generation,amount,requested,ceiling,
             linked,linked_bindings,permissions,false))return {};
         const auto graphs=TransitionGraphs::capture(preview);
@@ -25,7 +26,7 @@ public:
         if(!typed)return {};
         auto draft=CleanProjectDraft::prepare(project,*typed,linked_id);
         if(!draft)return {};
-        return CleanApplyTransaction{std::move(*typed),std::move(*draft)};
+        return CleanApplyTransaction{std::move(*typed),std::move(*draft),permissions};
     }
     [[nodiscard]] bool still_current(
         const project::ProjectSnapshot& project,const MasteringChainState& live,
@@ -34,7 +35,8 @@ public:
         const m11_frozen::NativeFixedPopulation& fixed,const std::string& generation,
         const m08_frozen::AmountConfig& amount,const std::array<bool,4>& requested,double ceiling,
         const SeedPermissions& permissions)const {
-        return project_owner_locators_match(project.document(),owners.current_owner)&&
+        return product_delta_permitted(typed_.graphs().preview().rollback_ordinary(),typed_.graphs().preview().ordinary(),permissions)&&
+            project_owner_locators_match(project.document(),owners.current_owner)&&
             project_.before_matches(project)&&typed_.before_matches(live,linked,linked_bindings)&&
             typed_.graphs().preview().transaction_preflight_current(owners,fixed,generation,
                 amount,requested,ceiling,linked,linked_bindings,permissions,false);
@@ -44,13 +46,15 @@ public:
         const dsp::ProcessingChain& linked,std::span<const dsp::ModuleExecutionBinding> bindings)const {
         return project_.after_matches(project)&&typed_.after_matches(state,linked,bindings);
     }
+    [[nodiscard]] const SeedPermissions& permissions()const noexcept{return permissions_;}
     [[nodiscard]] const TypedTransition& typed()const noexcept{return typed_;}
     [[nodiscard]] const CleanProjectDraft& project()const noexcept{return project_;}
     [[nodiscard]] constexpr bool authorizes_apply()const noexcept{return false;}
 private:
-    CleanApplyTransaction(TypedTransition typed,CleanProjectDraft draft):
-        typed_(std::move(typed)),project_(std::move(draft)){}
+    CleanApplyTransaction(TypedTransition typed,CleanProjectDraft draft,SeedPermissions permissions):
+        typed_(std::move(typed)),project_(std::move(draft)),permissions_(permissions){}
     TypedTransition typed_;
     CleanProjectDraft project_;
+    SeedPermissions permissions_;
 };
 } // namespace rgsml::app::l3_automatch::canonical

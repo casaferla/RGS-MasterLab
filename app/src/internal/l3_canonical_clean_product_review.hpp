@@ -30,9 +30,8 @@ public:
         const auto& preview=*result->apply_preview;
         const auto& candidate=*result->candidate();
         const auto& evidence=*result->candidate_evidence();
-        if(!protected_product_p2_permissions(preview.rollback_ordinary().inventory,permissions)||
-           !protected_product_p2_unchanged(preview.rollback_ordinary(),candidate)||
-           !protected_product_p2_unchanged(preview.rollback_ordinary(),preview.ordinary())||
+        if(!product_delta_permitted(preview.rollback_ordinary(),candidate,permissions)||
+           !product_delta_permitted(preview.rollback_ordinary(),preview.ordinary(),permissions)||
            preview.ordinary().candidate_identity!=candidate.candidate_identity||
            evidence.candidate_identity!=candidate.candidate_identity)return {};
         const auto transaction=CleanApplyTransaction::prepare(preview,session->baseline,

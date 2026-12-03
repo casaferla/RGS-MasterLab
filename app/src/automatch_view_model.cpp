@@ -675,12 +675,11 @@ bool AutoMatchViewModel::start_impl(double total,double tonal,double dynamics,do
             error_=QStringLiteral("Canonical AutoMatch is not admitted for this project or amount.");emit changed();return false;
         }
         auto research=can::clean_ui_search_policy(operation.value()->policy);
-        auto permissions=can::clean_ui_permissions();
+        auto permissions=can::clean_ui_permissions(legacyRecovery);
         // Qualification-only switch. Do not silently substitute a new
         // engine for the qualified default or fall back to REF_LINKED.
         if(legacyRecovery){
             research.recover_legacy_ordinary=true;
-            permissions.allow_ordinary_additions=true;
         }
         if(!canonicalAction_->begin(std::move(*operation.value()),research,permissions,[]{return new_uuid();})){
             error_=QStringLiteral("Canonical AutoMatch search could not start.");emit changed();return false;

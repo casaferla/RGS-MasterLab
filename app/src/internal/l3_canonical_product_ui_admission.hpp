@@ -2,8 +2,7 @@
 #include "l3_canonical_clean_product_action.hpp"
 
 namespace rgsml::app::l3_automatch::canonical {
-// Canonical Product admission; an existing P2 remains a protected user
-// terminal, never a new candidate actuator. No silent REF_LINKED fallback.
+// Canonical Product admission. No silent REF_LINKED fallback.
 [[nodiscard]] inline bool clean_ui_admitted(const NativeQtProductSession& session,bool legacy_recovery=false) {
     if(session.expected.exact_existing_linked_snapshot||
        session.baseline.document().referenceMatch!=project::OpaqueJsonValue::empty_object()||
@@ -20,12 +19,15 @@ namespace rgsml::app::l3_automatch::canonical {
         capture(owners->frozen_registry,owners->frozen_manual,owners->frozen_manual_bindings);
     return baseline&&baseline->inventory.usable();
 }
-[[nodiscard]] inline SeedPermissions clean_ui_permissions() {
+[[nodiscard]] inline SeedPermissions clean_ui_permissions(bool ordinary_additive=false) {
     SeedPermissions permission;
     permission.allow_payload_change.fill(true);
     permission.allow_activation.fill(true);
-    permission.allow_payload_change[6]=false;
-    permission.allow_activation[6]=false;
+    permission.allow_ordinary_additions=ordinary_additive;
+    if(!ordinary_additive){
+        permission.allow_payload_change[6]=false;
+        permission.allow_activation[6]=false;
+    }
     return permission;
 }
 // Match the already isolated live-owner research profile; do not promote

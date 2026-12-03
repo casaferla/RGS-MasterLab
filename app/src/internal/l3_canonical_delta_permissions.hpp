@@ -4,8 +4,8 @@
 #include "l3_canonical_ordinary_additions.hpp"
 
 namespace rgsml::app::l3_automatch::canonical {
-// Experiment keeps the seed rule: no implicit disabling of a user's
-// active module, no P2 insertion or deletion.
+// Same explicit family permissions for every streaming DSP. The graph
+// still preserves existing nodes and enforces registry placement rules.
 [[nodiscard]] inline bool delta_permitted(const Baseline& baseline,const CandidateDraft& candidate,
     const SeedPermissions& permissions) {
     if(candidate.chain.instances().size()>baseline.chain.instances().size()){
@@ -17,7 +17,7 @@ namespace rgsml::app::l3_automatch::canonical {
         if(!adds||!identity||*identity!=candidate.candidate_identity)return false;
         for(const auto& add:*adds){
             const auto slot=slot_for_type(add.type);
-            if(!slot||*slot==Slot::p2)return false; // user terminal policy remains independent
+            if(!slot)return false;
             const auto index=*slot_index(*slot);
             if(!permissions.allow_activation[index]||!permissions.allow_payload_change[index])return false;
         }
@@ -30,10 +30,9 @@ namespace rgsml::app::l3_automatch::canonical {
     }
     return true;
 }
-// Ordinary Product does not yet grant the solver authority over an
-// installed user terminal. Keep this independent from general research
-// permissions: even a forged review with a modified permission array
-// may not replace, insert, remove or change the protected terminal.
+// Historical fixed-topology control policy, retained only for old
+// non-additive qualification runs. New ordinary recovery admits all
+// seven streaming DSP families under the same explicit permissions.
 [[nodiscard]] inline bool protected_product_p2_permissions(const Inventory& inventory,
     const SeedPermissions& permissions) noexcept {
     return inventory.usable()&&(!inventory.has_p2()||
@@ -59,5 +58,19 @@ namespace rgsml::app::l3_automatch::canonical {
     const auto i=*original.positions[6],k=*proposed.positions[6];
     return before.chain.instances()[i]==after.chain.instances()[k]&&
         before.bindings[i]==after.bindings[k];
+}
+// The current ordinary additive Product policy uses the same exact delta
+// and per-family permissions for P2 as for all other streaming DSPs.
+// Older fixed-topology control experiments keep their original P2 guard.
+[[nodiscard]] inline bool product_permissions_admitted(const Inventory& inventory,
+    const SeedPermissions& permissions) noexcept {
+    return inventory.usable()&&(permissions.allow_ordinary_additions||
+        protected_product_p2_permissions(inventory,permissions));
+}
+[[nodiscard]] inline bool product_delta_permitted(const Baseline& before,
+    const CandidateDraft& after,const SeedPermissions& permissions) {
+    return product_permissions_admitted(before.inventory,permissions)&&
+        delta_permitted(before,after,permissions)&&
+        (permissions.allow_ordinary_additions||protected_product_p2_unchanged(before,after));
 }
 } // namespace rgsml::app::l3_automatch::canonical

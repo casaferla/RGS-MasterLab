@@ -63,11 +63,8 @@ struct LegacyOrdinaryRecovery final {
     const auto staged=m12_frozen::stage_current_native_search_winner(*accepted,completed.result.search,
         legacyOwners,policy.exact_generation);
     if(!staged||stopped())return reject("RECOVERY_LEGACY_STAGE_UNAVAILABLE");
-    // P2 is a streaming DSP, not the independent M17 Export TP Limiter.
-    // Do not silently drop it, swap it for M17, or grant new insertion authority.
-    if(std::any_of(staged.value()->chain.instances().begin(),staged.value()->chain.instances().end(),
-        [](const auto& node){return slot_for_type(node.module_type_id())==Slot::p2;}))
-        return reject("RECOVERY_LEGACY_WINNER_REQUIRES_STREAMING_P2_INSERTION_NOT_AUTHORIZED");
+    // Every registered streaming family, including P2, is eligible.
+    // Export M17 is not a streaming slot and cannot enter this bridge.
     std::vector<dsp::ModuleInstanceId> ids;
     const auto node_count=staged.value()->chain.instances().size();
     ids.reserve(node_count);
@@ -83,10 +80,8 @@ struct LegacyOrdinaryRecovery final {
     const auto job=NativeDraftJob::create_additions(*base,bridge->additions,*owners,session.protected_ids);
     if(!job||job->candidate().candidate_identity!=bridge->staged.after_identity)
         return reject("RECOVERY_ORDINARY_NATIVE_JOB_UNAVAILABLE");
-    if(!delta_permitted(*base,job->candidate(),permissions))
+    if(!product_delta_permitted(*base,job->candidate(),permissions))
         return reject("RECOVERY_DELTA_NOT_PERMITTED");
-    if(!protected_product_p2_unchanged(*base,job->candidate()))
-        return reject("RECOVERY_EXISTING_STREAMING_P2_CHANGED");
     const auto& fixed=*completed.result.fixed;
     auto spec=session.capture.common_spec.prepared;
     spec.candidate_activity=policy.candidate_activity;

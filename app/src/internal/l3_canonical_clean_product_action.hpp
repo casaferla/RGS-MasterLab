@@ -71,7 +71,7 @@ public:
         if(!owners)return false;
         const auto baseline=experiment.recover_legacy_ordinary?capture_legacy_ordinary_baseline(session,*owners):
             capture(owners->frozen_registry,owners->frozen_manual,owners->frozen_manual_bindings);
-        if(!baseline||!protected_product_p2_permissions(baseline->inventory,permissions))return false;
+        if(!baseline||!product_permissions_admitted(baseline->inventory,permissions))return false;
         try {
             auto input=std::make_shared<const NativeQtProductSession>(std::move(session));
             auto stop=std::make_shared<std::atomic<bool>>(false);

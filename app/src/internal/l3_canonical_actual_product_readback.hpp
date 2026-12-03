@@ -18,7 +18,7 @@ public:
         std::uint64_t publication_epoch) {
         const auto& preview=transaction.typed().graphs().preview();
         const auto job=NativeDraftJob::recreate(preview.rollback_ordinary(),preview.ordinary(),search_owners);
-        if(!protected_product_p2_unchanged(preview.rollback_ordinary(),preview.ordinary())||
+        if(!product_delta_permitted(preview.rollback_ordinary(),preview.ordinary(),transaction.permissions())||
            !job||!preview.render_owner_matches(search_owners)||!actual||
            !realization.value||publication_epoch<=search_owners.current_owner.m18_owner_epoch||
            actual==search_owners.current_prepared||

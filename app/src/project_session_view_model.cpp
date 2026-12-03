@@ -1912,8 +1912,8 @@ ProjectSessionViewModel::capture_private_canonical_clean_checkpoint(
     if(preview.expanded()&&(!adapterModel_||!adapterModel_->supports_expanded_ordinary_editors(
         transaction.typed().staged_ordinary(),previewController_)))
         return fail("L3_CANONICAL_CHECKPOINT_EXPANDED_EDITOR_UNAVAILABLE");
-    if(!canonical::protected_product_p2_unchanged(preview.rollback_ordinary(),preview.ordinary()))
-        return fail("L3_CANONICAL_CHECKPOINT_PROTECTED_P2_CHANGED");
+    if(!canonical::product_delta_permitted(preview.rollback_ordinary(),preview.ordinary(),transaction.permissions()))
+        return fail("L3_CANONICAL_CHECKPOINT_DSP_DELTA_NOT_PERMITTED");
     const auto& linked=preview.legacy().previous;
     if(!linked.instances().empty())return fail("L3_CANONICAL_CHECKPOINT_NONEMPTY_LINKED");
     auto checkpoint=canonical::CleanSessionCheckpoint::capture(transaction,*live.value(),
@@ -1945,9 +1945,8 @@ core::Status ProjectSessionViewModel::apply_private_canonical_clean_for_qualific
     const auto& checkpoint=request.checkpoint;
     const auto& transaction=checkpoint.transaction();
     const auto& preview=transaction.typed().graphs().preview();
-    if(!canonical::protected_product_p2_permissions(preview.rollback_ordinary().inventory,request.permissions)||
-       !canonical::protected_product_p2_unchanged(preview.rollback_ordinary(),preview.ordinary()))
-        return fail("L3_CANONICAL_APPLY_PROTECTED_P2_CHANGED");
+    if(!canonical::product_delta_permitted(preview.rollback_ordinary(),preview.ordinary(),request.permissions))
+        return fail("L3_CANONICAL_APPLY_DSP_DELTA_NOT_PERMITTED");
     const auto& linked=preview.legacy().previous;
     const auto& afterLinked=transaction.typed().graphs().preview().legacy().proposed;
     const auto epoch=request.owners.current_owner.m18_owner_epoch;
