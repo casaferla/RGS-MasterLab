@@ -47,6 +47,12 @@ Item {
     property string endpointStage: ""
     readonly property bool endpointMeasured: endpointAvailable && Number.isFinite(endpointValue)
     signal selectionToggled()
+    signal directActivated()
+    function activatePush() {
+        if (!editable) return
+        if (directEndpoint) directActivated()
+        else if (selectionMode) selectionToggled()
+    }
     property string interactionHint: ""
     property real stepSize: 0.1
     property bool breathingEnabled: false
@@ -116,7 +122,7 @@ Item {
         event.accepted = true
         if (event.isAutoRepeat || root.directKeyDown !== event.key) return
         root.directKeyDown = 0
-        if (root.editable && root.activeFocus) root.selectionToggled()
+        if (root.activeFocus) root.activatePush()
     }
 
     Rectangle {
@@ -441,7 +447,7 @@ Item {
             if (pressed && !root.directEndpoint && !root.selectionMode)
                 root.submit(pressValue + (pressY - mouse.y) * 0.8)
         }
-        onClicked: if (root.editable && root.pushControl) root.selectionToggled()
+        onClicked: root.activatePush()
         onWheel: function(wheel) {
             if (root.directEndpoint || root.selectionMode) { wheel.accepted = false; return }
             root.submit(root.value + (wheel.angleDelta.y >= 0 ? 1 : -1))
