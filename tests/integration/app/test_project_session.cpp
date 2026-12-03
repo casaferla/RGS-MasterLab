@@ -739,7 +739,14 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
     // Separate benchmark process: use the actual six ordinary slots
     // before acquiring M18 ownership. Never modify the legacy A/B fixture.
     const bool canonicalVmSmoke=!fullTrackBenchmark&&qEnvironmentVariableIntValue("RGSML_L3_CANONICAL_VIEWMODEL_SMOKE")==1;
-    const bool mixedOrdinarySmoke=qEnvironmentVariableIntValue("RGSML_L3_MIXED_ORDINARY_SEARCH")==1;
+    const bool mixedOrdinaryMode=qEnvironmentVariableIntValue("RGSML_L3_MIXED_ORDINARY_SEARCH")==1;
+    const bool mixedOrdinaryMusic=fullTrackBenchmark&&mixedOrdinaryMode;
+    const bool mixedOrdinarySmoke=!fullTrackBenchmark&&mixedOrdinaryMode;
+    QVERIFY(!mixedOrdinaryMusic||(nativeRateHz==44100U&&
+        qEnvironmentVariableIntValue("RGSML_L3_CANONICAL_MUSIC_DIAGNOSTIC")==1&&
+        qEnvironmentVariableIntValue("RGSML_L3_CANONICAL_VIEWMODEL")==1&&
+        qEnvironmentVariableIntValue("RGSML_L3_LEGACY_ORDINARY_RECOVERY")==1&&
+        qEnvironmentVariableIntValue("RGSML_AM_ENDPOINT_DIRECT_TEST")==1));
     const bool existingInstanceSmoke=mixedOrdinarySmoke||
         qEnvironmentVariableIntValue("RGSML_L3_EXISTING_INSTANCE_SEARCH")==1;
     QVERIFY(!existingInstanceSmoke||(canonicalVmSmoke&&!stereoSmoke&&nativeRateHz==48000U&&
@@ -1063,6 +1070,107 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         };
         QVERIFY(protectedTerminalCurrent());
         QVERIFY(vm.can_start()&&!vm.busy()&&!vm.can_adopt());
+        if(mixedOrdinaryMusic){
+            QVERIFY(vm.endpoint_direct_mode()&&!canonicalVmSmoke&&!protectedP2Owner&&!canonicalProductEndpoint);
+            // One changed-path qualification on the pinned musical pair.
+            // Joint and subsequent Sequential are distinct user actions,
+            // not two independent legacy optimizer campaigns.
+            for(const auto domain:{-1,0}) {
+                const auto beforeIds=ids();
+                const auto beforeBindings=session.masteringChainState->execution_bindings();
+                const auto beforeNodes=session.masteringChainState->chain().instances();
+                const std::vector<dsp::ModuleInstance> beforeInstances(beforeNodes.begin(),beforeNodes.end());
+                const auto beforePcm=session.selector.processed_realization_snapshot();QVERIFY(beforePcm);
+                const auto beforeDigest=app::internal::native_pcm_sha256(beforePcm->view());
+                const auto phaseName=domain<0?"Joint":"Sequential-Tonal";
+                QVERIFY(domain<0?vm.startJoint():vm.startDomain(domain));
+                QTRY_VERIFY_WITH_TIMEOUT(!vm.busy(),1500000);
+                QVERIFY(ids()==beforeIds&&session.masteringChainState->execution_bindings()==beforeBindings);
+                QVERIFY(session.selector.processed_realization_snapshot()==beforePcm);
+                if(!vm.can_adopt()) {
+                    const auto status=vm.status_text();
+                    QVERIFY2(status==QStringLiteral("NO ADMISSIBLE CANDIDATE")||
+                        status==QStringLiteral("NO CORRECTION REQUIRED"),
+                        qPrintable(status+QStringLiteral(" / ")+vm.error_text()+QStringLiteral("\n")+vm.failure_diagnostics_text()));
+                    const auto global=vm.global_unchanged_match();
+                    QCOMPARE(global.size(),qsizetype{5});
+                    QVERIFY(global.front().toMap().value(QStringLiteral("requestedDomainCount")).toUInt()==4U);
+                    qInfo("Mixed ordinary music %s: outcome=%s unchanged PCM=%s",phaseName,
+                        status==QStringLiteral("NO CORRECTION REQUIRED")?"no_correction":"no_candidate",qPrintable(beforeDigest));
+                    qInfo("Mixed ordinary music negative diagnostics:\n%s",qPrintable(vm.failure_diagnostics_text()));
+                    continue;
+                }
+                QVERIFY(vm.adopt());
+                QTRY_VERIFY_WITH_TIMEOUT(!vm.busy(),600000);
+                QVERIFY2(vm.status_text()==QStringLiteral("NUMERICAL CHECK PASSED"),
+                    qPrintable(vm.status_text()+QStringLiteral(" / ")+vm.error_text()));
+                const auto afterIds=ids();
+                const auto afterBindings=session.masteringChainState->execution_bindings();
+                const auto afterNodes=session.masteringChainState->chain().instances();
+                QVERIFY(afterIds.size()>=beforeIds.size()&&afterBindings.size()==afterIds.size());
+                if(afterIds.size()==beforeIds.size()){
+                    QVERIFY(afterIds==beforeIds);
+                    if(domain==0)for(std::size_t k=0;k<afterNodes.size();++k) {
+                        if(beforeBindings[k]==afterBindings[k])continue;
+                        const auto slot=can::slot_for_type(afterNodes[k].module_type_id());
+                        QVERIFY(slot==can::Slot::peq||slot==can::Slot::dynamic_eq);
+                    }
+                }else {
+                    std::size_t retained=0U;
+                    for(std::size_t k=0;k<afterNodes.size();++k){
+                        if(retained<beforeInstances.size()&&afterNodes[k].instance_id()==beforeInstances[retained].instance_id()){
+                            QVERIFY(afterNodes[k]==beforeInstances[retained]&&afterBindings[k]==beforeBindings[retained]);
+                            ++retained;
+                        }else if(domain==0){
+                            const auto slot=can::slot_for_type(afterNodes[k].module_type_id());
+                            QVERIFY(slot==can::Slot::peq||slot==can::Slot::dynamic_eq);
+                        }
+                    }
+                    QCOMPARE(retained,beforeInstances.size());
+                }
+                const auto afterPcm=session.selector.processed_realization_snapshot();QVERIFY(afterPcm);
+                const auto digest=app::internal::native_pcm_sha256(afterPcm->view());QVERIFY(digest.size()==64);
+                const auto global=vm.global_actual_match();QCOMPARE(global.size(),qsizetype{5});
+                QCOMPARE(global.front().toMap().value(QStringLiteral("requestedDomainCount")).toUInt(),4U);
+                QStringList scores;
+                for(const auto& item:global){
+                    const auto row=item.toMap();
+                    scores.append(row.value(QStringLiteral("available")).toBool()?
+                        QString::number(row.value(QStringLiteral("achieved")).toDouble(),'g',17):
+                        QStringLiteral("unavailable"));
+                }
+                const auto report=vm.verification_diagnostics_text();
+                QVERIFY(report.contains(QStringLiteral("Engine route: shared ordinary search")));
+                QVERIFY(report.contains(QStringLiteral("Canonical actual numerical: 27 bindings, proximity, M16, protected and stereo PASS")));
+                QVERIFY(report.contains(QStringLiteral("PROCESSED native PCM SHA256: ")+digest));
+                qInfo("Mixed ordinary music %s: outcome=actual_numerical_pass PCM=%s scores=%s slots=%zu",
+                    phaseName,qPrintable(digest),qPrintable(scores.join(QLatin1Char(','))),afterIds.size());
+                qInfo("Mixed ordinary music verification:\n%s",qPrintable(report));
+            }
+            const auto finalIds=ids();
+            const auto finalBindings=session.masteringChainState->execution_bindings();
+            const auto finalPcm=session.selector.processed_realization_snapshot();QVERIFY(finalPcm);
+            const auto finalDigest=app::internal::native_pcm_sha256(finalPcm->view());
+            const auto archive=dir.filePath(QStringLiteral("mixed-ordinary-music.rgsml"));
+            session.project.saveProjectAs(QUrl::fromLocalFile(archive));
+            QVERIFY2(QFileInfo::exists(archive),qPrintable(session.project.error_message()));
+            const auto disk=load_project(archive);QVERIFY(disk);
+            const auto& mixedDocument=disk.value()->document();
+            QVERIFY(std::none_of(mixedDocument.chains.begin(),mixedDocument.chains.end(),[](const auto& chain){
+                return chain.segment=="REF_LINKED";
+            }));
+            session.project.openProject(QUrl::fromLocalFile(archive));
+            QVERIFY2(session.project.error_message().isEmpty(),qPrintable(session.project.error_message()));
+            QVERIFY(ids()==finalIds&&session.masteringChainState->execution_bindings()==finalBindings);
+            QVERIFY(M18ProductCompleteBinding::reconcile_after_product_mutation(controllers,fanout));
+            session.previewController->request_preview();
+            QTRY_VERIFY_WITH_TIMEOUT(session.project.private_m12_audition_publication()==
+                app::ProjectSessionViewModel::M12AuditionPublication::ready,180000);
+            const auto reopenedMixed=session.selector.processed_realization_snapshot();QVERIFY(reopenedMixed);
+            QCOMPARE(app::internal::native_pcm_sha256(reopenedMixed->view()),finalDigest);
+            qInfo("Mixed ordinary music: archive reopened exact IDs bindings PCM=%s",qPrintable(finalDigest));
+            return;
+        }
         if(existingInstanceSmoke){
             QVERIFY(vm.endpoint_direct_mode());
             // Only the extra Gain is active. The original primary Gain
