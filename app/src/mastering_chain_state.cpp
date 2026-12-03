@@ -1,4 +1,7 @@
 #include "mastering_chain_state.hpp"
+#include "internal/l3_canonical_ordinary_additions.hpp"
+
+#include <algorithm>
 
 #include <rgsml/core/error.hpp>
 
@@ -810,6 +813,68 @@ Status MasteringChainState::set_user_bypass(const ModuleInstanceId& instance_id,
     if(const auto allowed=admit_m18_chain_mutation("module_bypass");
        !allowed)return allowed;
     return chain_.set_user_bypass(instance_id, bypassed);
+}
+
+core::Result<MasteringChainState> MasteringChainState::prepare_ordinary_additions_state(
+    const dsp::ProcessingChain& nextChain,
+    std::span<const ModuleExecutionBinding> nextBindings,
+    std::span<const core::Uuid> protectedProjectIds) const
+{
+    namespace can=l3_automatch::canonical;
+    const auto invalid=[](const char* reason){
+        return core::Result<MasteringChainState>::failure(Error{ErrorCode::InvalidState,reason});
+    };
+    const auto prior=chain_.instances();
+    const auto next=nextChain.instances();
+    const auto before=execution_bindings();
+    if(!registry_||prior.empty()||before.size()!=prior.size()||
+       next.size()<=prior.size()||nextBindings.size()!=next.size()||
+       nextChain.context()!=chain_.context())
+        return invalid("ORDINARY_ADDITIONS_STATE_CONTEXT_INVALID");
+
+    // Reconstruct only new nodes using original-gap coordinates. Do not
+    // trust a caller-supplied graph just because its count increased.
+    std::vector<can::OrdinaryAddition> additions;
+    std::size_t old=0;
+    for(std::size_t i=0;i<next.size();++i){
+        if(nextBindings[i].instance_id!=next[i].instance_id())
+            return invalid("ORDINARY_ADDITIONS_STATE_BINDING_ORDER");
+        if(old<prior.size()&&next[i].instance_id()==prior[old].instance_id()){
+            if(next[i]!=prior[old]||nextBindings[i]!=before[old])
+                return invalid("ORDINARY_ADDITIONS_STATE_BASE_CHANGED");
+            ++old;
+        }else{
+            additions.push_back({old,next[i].instance_id(),
+                std::string(next[i].module_type_id()),nextBindings[i].parameters});
+        }
+    }
+    if(old!=prior.size())return invalid("ORDINARY_ADDITIONS_STATE_BASE_MISSING");
+    std::vector<core::Uuid> ids(protectedProjectIds.begin(),protectedProjectIds.end());
+    ids.push_back(chain_id_);
+    auto staged=can::stage_ordinary_additions(registry_,chain_,before,additions,ids);
+    if(!staged||staged->chain.revision()!=nextChain.revision()||
+       !std::equal(staged->chain.instances().begin(),staged->chain.instances().end(),next.begin(),next.end())||
+       !std::equal(staged->bindings.begin(),staged->bindings.end(),nextBindings.begin(),nextBindings.end()))
+        return invalid("ORDINARY_ADDITIONS_STATE_EXACT_RECONSTRUCTION_FAILED");
+
+    auto after=*this;
+    after.chain_=std::move(staged->chain);
+    for(const auto& add:additions){
+        if(add.type==kStreamingP2TypeId){
+            const auto* params=std::get_if<StreamingTruePeakLimiterParameters>(&add.parameters);
+            if(!params||!after.stereo_ms_id_||after.streaming_p2_preview_id_||
+               after.streaming_p2_preview_params_)
+                return invalid("ORDINARY_ADDITIONS_STATE_TERMINAL_CONFLICT");
+            after.streaming_p2_preview_id_=add.instance;
+            after.streaming_p2_preview_params_=*params;
+        }else{
+            after.additional_bindings_.push_back({add.instance,add.parameters});
+        }
+    }
+    const auto bindings=after.execution_bindings();
+    if(!std::equal(bindings.begin(),bindings.end(),nextBindings.begin(),nextBindings.end()))
+        return invalid("ORDINARY_ADDITIONS_STATE_BINDINGS_NOT_EXACT");
+    return core::Result<MasteringChainState>::success(std::move(after));
 }
 
 core::Result<MasteringChainState> MasteringChainState::prepare_explicit_manual_preset_state(

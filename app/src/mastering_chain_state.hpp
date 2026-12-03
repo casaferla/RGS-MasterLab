@@ -209,6 +209,14 @@ public:
         const dsp::ModuleInstanceId& id) const;
     [[nodiscard]] std::vector<dsp::ModuleExecutionBinding> execution_bindings() const;
 
+    // Stages an additions-only ordinary graph against this precise base.
+    // The returned value is not a Product Apply or project-open authority.
+    // Original nodes, identities, bypass and parameters must survive.
+    [[nodiscard]] core::Result<MasteringChainState> prepare_ordinary_additions_state(
+        const dsp::ProcessingChain& next_chain,
+        std::span<const dsp::ModuleExecutionBinding> next_bindings,
+        std::span<const core::Uuid> protected_project_ids={}) const;
+
     // User-requested MANUAL preset restoration: one actual owner-gated
     // transaction, never an L3 automatic replacement or M12 receipt.
     // A complete, current, validated draft must be staged beforehand.
