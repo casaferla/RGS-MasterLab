@@ -677,9 +677,19 @@ bool AutoMatchViewModel::start_impl(double total,double tonal,double dynamics,do
         auto research=can::clean_ui_search_policy(operation.value()->policy);
         auto permissions=can::clean_ui_permissions(legacyRecovery);
         if(direct_endpoint)permissions=can::direct_endpoint_permissions(permissions,requested);
-        // Qualification-only switch. Do not silently substitute a new
-        // engine for the qualified default or fall back to REF_LINKED.
-        if(legacyRecovery){
+        // Qualification-only switch. Keep the recovered historical
+        // route intact; existing-instance searches require the explicit
+        // direct-endpoint opt-in and never silently fall back to REF_LINKED.
+        const bool existingInstance=direct_endpoint&&legacyRecovery&&
+            qEnvironmentVariableIntValue("RGSML_L3_EXISTING_INSTANCE_SEARCH")==1;
+        if(existingInstance){
+            const auto admitted=can::clean_ui_existing_instance_policy(operation.value()->policy);
+            if(!admitted){
+                error_=QStringLiteral("Existing-instance AutoMatch policy is unavailable.");
+                emit changed();return false;
+            }
+            research=*admitted;
+        }else if(legacyRecovery){
             research.recover_legacy_ordinary=true;
         }
         if(!canonicalAction_->begin(std::move(*operation.value()),research,permissions,[]{return new_uuid();})){
