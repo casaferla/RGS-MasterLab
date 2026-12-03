@@ -1,8 +1,8 @@
-"""Opt-in PE3 matched serial musical collection; no performance acceptance claim.
+"""Opt-in PE3 matched serial or idle-qualified parallel collection.
 
 Build the pinned V1 and candidate separately on the same Windows runner.
 Use the identical QTest case, pinned WAVs, Qt runtime and explicit serial
-profile. The build hashes bind each sample; the operator must attest
+or idle-only companion profile. The build hashes bind each sample; the operator must attest
 checkout/build provenance. This does not yet verify equal native trial
 caps, normalized graphs, receipt order or peak memory after process exit.
 """
@@ -136,11 +136,37 @@ def parse_host_summaries(report):
     return summaries
 
 
+PARALLEL_WITNESS = re.compile(
+    r"AM-PAR launch requested: (yes|no); seed execution: (companion used|serial only)"
+)
+
+
+def execution_witness(report, mode):
+    """The direct Product path uses idle qualification, not replay mode alone.
+
+    Only actual applied-action verification lines can witness a companion
+    on the historical V1 build. A fallback is retained but is not a
+    matched parallel sample. Unavailable evidence is not inferred.
+    """
+    if mode not in ("serial", "parallel"):
+        raise ValueError("invalid matched execution mode")
+    observed = [dict(requested=requested, execution=execution)
+                for requested, execution in PARALLEL_WITNESS.findall(report)]
+    requested = "yes" if mode == "parallel" else "no"
+    valid = bool(observed) and all(x["requested"] == requested for x in observed)
+    if mode == "parallel":
+        valid = valid and any(x["execution"] == "companion used" for x in observed)
+    else:
+        valid = valid and all(x["execution"] == "serial only" for x in observed)
+    return dict(mode=mode, observed=observed, witnessed=valid)
+
+
 def summarize(samples, expected_order):
     if [x["arm"] for x in samples] != expected_order:
         raise ValueError("incomplete or misordered collection")
     valid = all(x.get("evidence") and x["exit_code"] == 0 and not x["timed_out"]
                 and x["memory_samples"] > 0 and x["observed_peak_working_set_bytes"] > 0
+                and x.get("execution_witness", {}).get("witnessed", False)
                 for x in samples)
     baseline = samples[0].get("evidence")
     parity = None
@@ -156,6 +182,7 @@ def summarize(samples, expected_order):
             "wall_ms_all": [x["wall_ms"] for x in group],
             "observed_peak_working_set_bytes_all": [x["observed_peak_working_set_bytes"] for x in group],
             "host_summaries_present_all": [bool(x.get("host_summaries")) for x in group],
+            "execution_witnesses_all": [x.get("execution_witness") for x in group],
         }
     return dict(complete_usable_collection=bool(valid), functional_witness_exact=parity,
                 arms=by_arm, performance_qualified=False,
@@ -167,6 +194,7 @@ def main():
     for key in ("baseline-exe", "baseline-fir", "candidate-exe", "candidate-fir", "candidate-commit",
                 "prepared", "reference", "qt-bin", "working-directory", "output-dir", "run-id", "run-attempt"):
         parser.add_argument("--" + key, required=True)
+    parser.add_argument("--mode", choices=("serial", "parallel"), default="serial")
     parser.add_argument("--repeats", type=int, default=2)
     parser.add_argument("--wall-cap-seconds", type=int, default=900)
     args = parser.parse_args()
@@ -197,11 +225,13 @@ def main():
     qt_hashes = {name: sha256_file(qt / name) for name in
                  ("Qt6Core.dll", "Qt6Gui.dll", "Qt6Widgets.dll", "Qt6Test.dll")}
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith("RGSML_")}
-    env.update(PROFILE)
+    profile = dict(PROFILE, RGSML_AM_PAR_REPLAY_MODE=args.mode,
+                   RGSML_AM_PAR_IDLE_QUALIFICATION="1" if args.mode == "parallel" else "0")
+    env.update(profile)
     env["PATH"] = str(qt) + os.pathsep + env.get("PATH", "")
     env.update(RGSML_L3_BENCH_SOURCE_WAV=str(prepared), RGSML_L3_BENCH_REFERENCE_WAV=str(reference))
-    record = dict(schema="rgsml.engine-ab-serial-collection/1", order=order,
-                  profile=PROFILE, case=CASE, wall_cap_seconds=args.wall_cap_seconds,
+    record = dict(schema="rgsml.engine-ab-collection/2", order=order,
+                  profile=profile, mode=args.mode, case=CASE, wall_cap_seconds=args.wall_cap_seconds,
                   runner=dict(platform=platform.platform(), cpu=os.environ.get("PROCESSOR_IDENTIFIER"),
                               logical_processors=os.cpu_count(), host=platform.node()),
                   provenance=provenance, fir_tree_sha256=fir_hashes,
@@ -240,6 +270,7 @@ def main():
                 evidence = attach_graph_evidence(parse_report(raw), raw)
                 evidence["provenance"] = provenance[arm]
                 sample["host_summaries"] = parse_host_summaries(raw)
+                sample["execution_witness"] = execution_witness(raw, args.mode)
                 sample["evidence"] = evidence
             except ValueError as exc:
                 sample["error"] = str(exc)
