@@ -1668,8 +1668,8 @@ private slots:
         const auto merged=canonical::merge_ordinary_seed_streams(*base,*existing,additions,48000,all,loudness,4U,bank.owned_p2->policy);
         QVERIFY(merged&&merged->existing==2U&&merged->additive==2U&&merged->entries.size()==4U);
         for(const auto& entry:merged->entries)QVERIFY(merged->anchor_for(*entry.candidate));
-        const auto small=canonical::merge_ordinary_seed_streams(*base,*existing,additions,48000,all,loudness,1U,bank.owned_p2->policy);
-        QVERIFY(small&&small->existing==0U&&small->additive==1U);
+        const auto singleSlotStream=canonical::merge_ordinary_seed_streams(*base,*existing,additions,48000,all,loudness,1U,bank.owned_p2->policy);
+        QVERIFY(singleSlotStream&&singleSlotStream->existing==0U&&singleSlotStream->additive==1U);
         const auto screen=canonical::plan_seed_screen(merged->entries,canonical_loudness_cost(1.0),4U);
         QVERIFY(screen&&screen->indices.size()==4U);
         auto tampered=*added;tampered.bindings[0].parameters=*gain.value();
