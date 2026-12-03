@@ -910,9 +910,10 @@ ApplicationWindow {
             && !!amountControl.amountStore && amountControl.amountStore.amountsEditable
         readonly property bool buttonMode: root.endpointButtonMode && matching
         readonly property bool endpointOn: buttonMode && !!amountStore && amountStore.endpointSelected(amountIndex)
-        readonly property bool endpointMixed: buttonMode && amountIndex === 0 && endpointOn && !amountStore.allEndpointsSelected
+        readonly property bool directMode: root.endpointDirectMode && matching
+        readonly property bool endpointMixed: !directMode && buttonMode && amountIndex === 0 && endpointOn && !amountStore.allEndpointsSelected
         readonly property var endpointReport: {
-            if (!buttonMode || !amountStore || !root.appAutoMatchModel || !endpointOn) return null
+            if (!buttonMode || !amountStore || !root.appAutoMatchModel || (!directMode && !endpointOn)) return null
             const vm = root.appAutoMatchModel
             const actual = vm.achievedMatch
             const review = vm.reviewPreviewMatch
@@ -921,17 +922,22 @@ ApplicationWindow {
                 for (let i = 0; i < 5; ++i)
                     if (Math.abs(rows[i].requested - amountStore.amountValue(i)) > 0.00001) return null
                 const row = rows[amountIndex]
+                // A conditional Total is not a global four-domain score.
+                if (directMode && amountIndex === 0 && !amountStore.allEndpointsSelected)
+                    return {stage: "Global Total unavailable for this single-domain report", available: false}
                 return {stage: stage, available: row.available === true && Number.isFinite(row.achieved),
                         raw: row.achieved}
             }
-            const measured = measuredRows(actual, "Actual (M13 verified)")
+            const measured = vm.busy || vm.canAdopt ? null : measuredRows(actual, "Actual (M13 verified)")
             if (measured) return measured
-            const candidate = measuredRows(review, "Candidate (fresh replay, not applied)")
+            const candidate = vm.canAdopt ? measuredRows(review, "Candidate (fresh replay, not applied)") : null
             if (candidate) return candidate
             if (vm.statusText === "SEARCHING") {
                 const rows = vm.searchPreviewMatch
                 if (rows && rows.length === 5) {
                     const row = rows[amountIndex]
+                    if (directMode && amountIndex === 0 && !amountStore.allEndpointsSelected)
+                        return {stage: "Global Total unavailable during single-domain search", available: false}
                     return {stage: "Provisional candidate (" + row.phase + ")",
                             available: row.available === true && Number.isFinite(row.rawPercentage),
                             raw: row.rawPercentage}
@@ -952,7 +958,7 @@ ApplicationWindow {
             return report && report.available !== false && Number.isFinite(report.achieved) ? report : null
         }
         implicitWidth: boxWidth
-        implicitHeight: (labelAbove ? 12 : 0) + dialSize + 24 + 4
+        implicitHeight: (labelAbove ? 12 : 0) + dialSize + (directMode ? 2 : 28)
         readonly property real numericTop: amountStack.y + numericItem.y
         readonly property real numericHeight: numericItem.height
         readonly property real knobCenterY: amountStack.y + knobItem.y + knobItem.height / 2
@@ -961,6 +967,15 @@ ApplicationWindow {
         // Used only by the Product screenshot qualification, never by DSP.
         function geometryValid(panel) {
             const k = knobItem.mapToItem(panel, 0, 0)
+            if (directMode) {
+                return knobItem.visible && !numericItem.visible && !numericItem.enabled
+                    && knobItem.directEndpoint && knobItem.selectionMode
+                    && Math.abs(knobItem.width - dialSize) < 0.5
+                    && Math.abs(knobItem.height - dialSize) < 0.5
+                    && k.x >= -0.5 && k.y >= -0.5
+                    && k.x + knobItem.width <= panel.width + 0.5
+                    && k.y + knobItem.height <= panel.height + 0.5
+            }
             const n = numericItem.mapToItem(panel, 0, 0)
             const e = numericItem.mapToItem(panel, numericItem.width, numericItem.height)
             return knobItem.visible && numericItem.visible
@@ -1058,6 +1073,7 @@ ApplicationWindow {
                 prominent: amountControl.amountIndex === 0
                 stepSize: 1
                 selectionMode: amountControl.buttonMode
+                directEndpoint: amountControl.directMode
                 selectionOn: amountControl.endpointOn
                 selectionMixed: amountControl.endpointMixed
                 endpointAvailable: amountControl.endpointReport !== null && amountControl.endpointReport.available
@@ -1095,12 +1111,15 @@ ApplicationWindow {
                 onValueEdited: function(nextValue) {
                     amountControl.amountStore.setAmountValue(amountControl.amountIndex, nextValue)
                 }
-                Accessible.name: amountControl.amountLabel + (amountControl.buttonMode
+                Accessible.name: amountControl.directMode
+                    ? amountControl.amountLabel + " AutoMatch, " + knobItem.endpointDisplayText
+                    : amountControl.amountLabel + (amountControl.buttonMode
                     ? (amountControl.endpointMixed ? " partially selected" : amountControl.endpointOn ? " selected" : " not selected")
                     : " match amount")
             }
             StudioNumericField {
                 id: numericItem
+                visible: !amountControl.directMode
                 objectName: "autoMatchPanelAmount_" + amountControl.amountIndex
                 anchors.horizontalCenter: parent.horizontalCenter
                 width: implicitWidth
@@ -1199,7 +1218,7 @@ ApplicationWindow {
             return started === true
         }
         function endpointSelected(index) {
-            return index === 0 ? anyEndpointSelected : amountValues[0] > 0 && amountValues[index] > 0
+            return index === 0 ? (root.endpointDirectMode ? allEndpointsSelected : anyEndpointSelected) : amountValues[0] > 0 && amountValues[index] > 0
         }
         function endpointValues() {
             const domains = amountValues.slice(1).map(n => amountValues[0] > 0 && n > 0 ? 100 : 0)

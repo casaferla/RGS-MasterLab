@@ -15,6 +15,8 @@ Item {
     // Opt-in circular push control: selection and measured angle are
     // independent. No drag, wheel or target/shortfall ring in this mode.
     property bool selectionMode: false
+    property bool directEndpoint: false
+    readonly property string endpointDisplayText: endpointMeasured ? Number(endpointValue).toFixed(0) + "%" : "—"
     property bool selectionOn: false
     property bool selectionMixed: false
     property bool endpointAvailable: false
@@ -213,18 +215,19 @@ Item {
 
     Text {
         anchors.centerIn: parent
-        width: parent.width * 0.39
+        objectName: "autoMatchCenterReadout"
+        width: parent.width * (root.directEndpoint ? 0.54 : 0.39)
         height: parent.height * 0.36
         visible: root.selectionMode || root.showAchieved
         horizontalAlignment: Text.AlignHCenter
         verticalAlignment: Text.AlignVCenter
         font.family: "Segoe UI"
         font.weight: Font.DemiBold
-        font.pixelSize: root.prominent ? 11 : 9
+        font.pixelSize: root.directEndpoint ? (root.prominent ? 16 : 13) : (root.prominent ? 11 : 9)
         fontSizeMode: Text.Fit
         minimumPixelSize: 6
         color: "#E6EEF0"
-        text: root.selectionMode
+        text: root.directEndpoint ? root.endpointDisplayText : root.selectionMode
             ? (root.endpointMeasured ? Number(root.endpointValue).toFixed(0) : (root.endpointStage.length > 0 ? "—" : (root.selectionMixed ? "·" : root.selectionOn ? "ON" : "OFF")))
             : Number(root.achievedValue).toFixed(0)
     }
