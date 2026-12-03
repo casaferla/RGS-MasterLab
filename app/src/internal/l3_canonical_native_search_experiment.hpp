@@ -1,5 +1,6 @@
 #pragma once
 #include "l3_canonical_engine_v1_search.hpp"
+#include "l3_canonical_engine_registry.hpp"
 #include "l3_canonical_fresh_native_replay.hpp"
 #include "l3_canonical_search_final_choice.hpp"
 #include "l3_canonical_l01_target.hpp"
@@ -16,6 +17,7 @@ struct NativeSearchExperiment final {
     std::optional<CandidateDraft> selected_candidate;
     std::optional<NativeDraftQualification> selected_evidence;
     std::int64_t fresh_elapsed_us{};
+    EngineSelection engine{};
     [[nodiscard]] std::size_t total_attempts()const noexcept {
         return search.qualification_attempts+fresh_attempts;
     }
@@ -36,7 +38,8 @@ template<class Coordinates>
     const std::array<bool,4>& requested,double independent_ceiling,
     bool file_based_lra_policy_attested,const SearchBudget& budget,const SeedPermissions& permissions,
     Coordinates&& coordinates,const std::atomic<bool>* cancellation=nullptr,SeedParallelContext* parallel=nullptr,
-    IncumbentPreview* preview=nullptr) {
+    IncumbentPreview* preview=nullptr,EngineSelection engine={}) {
+    if(!registered_engine(engine))return {};
     if(!file_based_lra_policy_attested||!valid_search_budget(budget))return {};
     const auto context=qualification_context(owners,fixed,generation,amount,requested,independent_ceiling);
     if(!context)return {};
@@ -53,9 +56,11 @@ template<class Coordinates>
         corrective_l01_target(fixed,amount,requested):std::nullopt;
     const EngineSearchRequestV1 request{baseline,stream,fixed_target,budget,permissions,
         assessment.corrective,independent_ceiling,target_l01};
-    auto search=run_engine_v1_search(request,measure,coordinates,cancellation,parallel,preview);
+    auto search=dispatch_registered_engine(engine,[&]{
+        return run_engine_v1_search(request,measure,coordinates,cancellation,parallel,preview);
+    });
     if(!search)return {};
-    NativeSearchExperiment out{std::move(*search),{},{},0U,{},{},{},0};
+    NativeSearchExperiment out{std::move(*search),{},{},0U,{},{},{},0,engine};
     if(out.search.cancelled||out.search.no_improvement||!out.search.refinement)return out;
     if(stopped()){out.search.cancelled=true;out.search.refinement.reset();out.search.original_anchor.reset();return out;}
     const auto& seed=out.search.refinement_seed?*out.search.refinement_seed:*stream[*out.search.screen.winner].candidate;
