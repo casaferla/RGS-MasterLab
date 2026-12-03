@@ -1,6 +1,7 @@
 #pragma once
 #include "l3_canonical_engine_v1_mixed_seeds.hpp"
 #include "l3_canonical_engine_qualification_existing_seeds.hpp"
+#include "l3_canonical_host_seed_output.hpp"
 #include "l3_canonical_native_bank.hpp"
 #include "l3_canonical_native_search_experiment.hpp"
 #include <set>
@@ -53,7 +54,7 @@ struct MixedOrdinaryNativeSearch final {
     },[]()->std::optional<MixedOrdinarySeedStream>{return {};},[&]{
         return build_qualification_existing_seeds(seed_request,cancellation);
     });
-    if(!stream)return {};
+    if(!stream||!valid_host_seed_output(seed_request,*stream))return {};
     MixedOrdinaryNativeSearch out{std::move(*stream),{}};
     if(out.stream.entries.empty())return out;
     out.experiment=run_native_search_experiment(baseline,out.stream.entries,owners,originals,fixed,spec,
