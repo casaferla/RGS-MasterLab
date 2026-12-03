@@ -583,16 +583,27 @@ bool AutoMatchViewModel::startProduct(double total,double tonal,double dynamics,
 }
 bool AutoMatchViewModel::startJoint()
 {
-    return startProduct(1.0,1.0,1.0,1.0,1.0);
+    if(!owner()||refreshing_||!can_start()||can_adopt())return false;
+    // Direct endpoints are ordinary-owner experiments only. Never let a
+    // process-local UI flag select the persistent legacy REF_LINKED route.
+    if(qEnvironmentVariableIntValue("RGSML_L3_LEGACY_ORDINARY_RECOVERY")!=1){
+        error_=QStringLiteral("Direct AutoMatch requires the experimental ordinary recovery route.");
+        emit changed();return false;
+    }
+    return start_impl(1.0,1.0,1.0,1.0,1.0,0.0,true);
 }
 bool AutoMatchViewModel::startDomain(int domain)
 {
     // Stable domain indices: 0 Tonal, 1 Dynamics, 2 Stereo, 3 Loudness.
     // Reject invalid indices before acquisition or Amount revision.
-    if(!owner()||refreshing_||domain<0||domain>=4)return false;
+    if(!owner()||refreshing_||domain<0||domain>=4||!can_start()||can_adopt())return false;
+    if(qEnvironmentVariableIntValue("RGSML_L3_LEGACY_ORDINARY_RECOVERY")!=1){
+        error_=QStringLiteral("Direct AutoMatch requires the experimental ordinary recovery route.");
+        emit changed();return false;
+    }
     std::array<double,4> values{};
     values[static_cast<std::size_t>(domain)]=1.0;
-    return startProduct(1.0,values[0],values[1],values[2],values[3]);
+    return start_impl(1.0,values[0],values[1],values[2],values[3],0.0,true);
 }
 bool AutoMatchViewModel::start(double total,double tonal,double dynamics,double stereo,
     double loudness,double ceiling)

@@ -1184,6 +1184,11 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             QVERIFY(stableEpoch);
             QVERIFY(!vm.startDomain(-1));
             QVERIFY(!vm.startDomain(4));
+            if(qEnvironmentVariableIntValue("RGSML_L3_LEGACY_ORDINARY_RECOVERY")!=1){
+                QVERIFY(!vm.startJoint());
+                QVERIFY(!vm.startDomain(0));
+                QVERIFY(vm.error_text().contains(QStringLiteral("ordinary recovery route")));
+            }
             const auto afterInvalidDomain=fanout.current_owner_snapshot();
             QVERIFY(afterInvalidDomain&&afterInvalidDomain->epoch==stableEpoch->epoch);
             QVERIFY(!vm.busy()&&!vm.can_adopt()&&ids()==initialIds);
