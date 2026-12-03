@@ -72,7 +72,9 @@ template<class Coordinates>
     const auto refined_total=canonical_diagnostic_total(baseline,seed,result.incumbent,result.evidence,
         fixed,*out.search.original_anchor);
     if(!seed_total||!refined_total)return out;
-    out.choice=choose_final_diagnostic(*seed_total,*refined_total);
+    out.choice=dispatch_registered_engine(engine,[&]{
+        return choose_final_diagnostic(*seed_total,*refined_total);
+    });
     if(!out.choice)return out;
     const bool refined=*out.choice==SearchFinalChoice::refined;
     const auto& final_draft=refined?result.incumbent:seed;
