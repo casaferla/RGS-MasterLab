@@ -6,7 +6,7 @@ namespace rgsml::app::l3_automatch::canonical {
     const Baseline& baseline,const CandidateDraft& center,const CoordinateInventory& inventory,
     std::size_t index,double step,const std::vector<m10_frozen::ExactCacheBytes>& seen) {
     if(inventory.center_identity!=center.candidate_identity||
-       !exact_draft_current(baseline,center,baseline.chain,baseline.bindings))return {};
+       !exact_coordinate_draft_current(baseline,center))return {};
     // Verify the whole inventory even if a particular direction has no
     // legal draft (e.g. it would return exactly to Fixed).
     std::vector<double> center_values;
