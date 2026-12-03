@@ -59,6 +59,7 @@
 #include "internal/l3_canonical_diagnostic_total.hpp"
 #include "internal/l3_canonical_native_search_experiment.hpp"
 #include "internal/l3_canonical_seed_coordinate_requests.hpp"
+#include "internal/l3_canonical_existing_instance_seeds.hpp"
 #include "internal/l3_canonical_joint_requests.hpp"
 #include "internal/l3_canonical_native_scheduled_search.hpp"
 #include "internal/l3_canonical_d12_risk.hpp"
@@ -1602,6 +1603,90 @@ private slots:
         const std::vector<canonical::OrdinaryAddition> duplicate{
             {fixed->chain.instances().size(),transientId,"rgsml.dsp.streaming-true-peak-limiter",*limiter.value()}};
         QVERIFY(!canonical::stage_ordinary_additions(fixed->registry,fixed->chain,fixed->bindings,duplicate));
+    }
+    void canonicalExistingInstanceSeedsRespectDomainIdentityAndP2() {
+        using F=a::m09_frozen::NativeField;
+        using T=a::m10_frozen::Transform;
+        const auto base=canonical_fixture(false);QVERIFY(base);
+        const auto tonal=dsp::EqBandParameters::create(uuid("be000000-0000-4000-8000-000000000841"),
+            true,dsp::EqFilterType::BELL,dsp::EqRouting::STEREO,dsp::BellPayload{1200.0,1.0,0.707});
+        const auto side=dsp::EqBandParameters::create(uuid("be000000-0000-4000-8000-000000000842"),
+            true,dsp::EqFilterType::BELL,dsp::EqRouting::SIDE,dsp::BellPayload{2200.0,0.5,0.707});
+        const auto user=dsp::EqBandParameters::create(uuid("be000000-0000-4000-8000-000000000843"),
+            true,dsp::EqFilterType::NOTCH,dsp::EqRouting::MID,dsp::NotchPayload{750.0,1.1});
+        QVERIFY(tonal&&side&&user);
+        const auto eq=dsp::ParametricEqParameters::create({*tonal.value(),*side.value(),*user.value()});
+        const auto gain=dsp::GainParameters::create(2.0);
+        const auto transient=dsp::TransientShaperParameters::create(1.0,-0.5);
+        const auto limiter=dsp::StreamingTruePeakLimiterParameters::create(-1.0,1.0,2);
+        QVERIFY(eq&&gain&&transient&&limiter);
+        const auto eqId=id("be000000-0000-4000-8000-000000000844");
+        const auto gainId=id("be000000-0000-4000-8000-000000000845");
+        const auto transientId=id("be000000-0000-4000-8000-000000000846");
+        const auto limiterId=id("be000000-0000-4000-8000-000000000847");
+        const auto gap=base->chain.instances().size();
+        const std::vector<canonical::OrdinaryAddition> additions{
+            {gap,eqId,"rgsml.dsp.parametric-eq",*eq.value()},
+            {gap,gainId,"rgsml.dsp.gain",*gain.value()},
+            {gap,transientId,"rgsml.dsp.transient-shaper",*transient.value()},
+            {gap,limiterId,"rgsml.dsp.streaming-true-peak-limiter",*limiter.value()}};
+        const auto staged=canonical::stage_ordinary_additions(base->registry,base->chain,base->bindings,additions);
+        QVERIFY(staged);
+        std::array<std::optional<dsp::ModuleInstanceId>,7> primary{};
+        for(std::size_t k=0;k<6U;++k)primary[k]=base->bindings[k].instance_id;
+        primary[6]=limiterId;
+        const auto fixed=canonical::capture_additive_baseline(base->registry,staged->chain,staged->bindings,primary);
+        QVERIFY(fixed);
+        canonical::SeedPermissions all;all.allow_payload_change.fill(true);all.allow_activation.fill(true);
+        all.allow_ordinary_additions=true;
+        const a::m09_frozen::NativeP2CoordinatePolicy p2Policy{
+            {T::additive_or_linear,-12.0,0.0,-1.0,1.0},
+            {T::additive_or_linear,-6.0,6.0,0.0,1.0}};
+        const std::array<bool,4> tonalOnly{true,false,false,false},stereoOnly{false,false,true,false},
+            dynamicsOnly{false,true,false,false},loudnessOnly{false,false,false,true};
+        const auto t=canonical::existing_instance_coordinates(*fixed,48000,all,tonalOnly,p2Policy);
+        const auto s=canonical::existing_instance_coordinates(*fixed,48000,all,stereoOnly,p2Policy);
+        const auto d=canonical::existing_instance_coordinates(*fixed,48000,all,dynamicsOnly,p2Policy);
+        const auto l=canonical::existing_instance_coordinates(*fixed,48000,all,loudnessOnly,p2Policy);
+        QVERIFY(t&&s&&d&&l);
+        QCOMPARE(t->size(),std::size_t{1});QCOMPARE(s->size(),std::size_t{1});
+        QCOMPARE(d->size(),std::size_t{2});QCOMPARE(l->size(),std::size_t{3});
+        QVERIFY(t->front().request.instance==eqId&&t->front().request.band==tonal.value()->band_id());
+        QVERIFY(s->front().request.instance==eqId&&s->front().request.band==side.value()->band_id());
+        for(const auto& item:*d)QVERIFY(item.request.instance==transientId);
+        QVERIFY(l->at(0).request.instance==*primary[0]);
+        QVERIFY(l->at(1).request.instance==gainId);
+        QVERIFY(l->at(2).request.instance==limiterId&&l->at(2).request.field==F::p2_drive_db);
+        const auto noP2=canonical::existing_instance_coordinates(*fixed,48000,all,loudnessOnly);
+        QVERIFY(noP2&&noP2->size()==2U);
+        auto denied=all;denied.allow_payload_change[6]=false;
+        const auto deniedP2=canonical::existing_instance_coordinates(*fixed,48000,denied,loudnessOnly,p2Policy);
+        QVERIFY(deniedP2&&deniedP2->size()==2U);
+        QVERIFY(!canonical::existing_instance_coordinates(*fixed,32000,all,loudnessOnly,p2Policy));
+        const auto seeds=canonical::existing_instance_seeds(*fixed,48000,all,loudnessOnly,0.125,6U,p2Policy);
+        QVERIFY(seeds&&seeds->size()==6U);
+        const auto scoped=canonical::direct_endpoint_permissions(all,loudnessOnly);
+        for(const auto& seed:*seeds) {
+            QVERIFY(canonical::product_delta_permitted(*fixed,seed.candidate,scoped));
+            const auto delta=canonical::draft_delta(*fixed,seed.candidate);
+            QVERIFY(delta&&delta->size()==1U&&delta->front().instance==seed.coordinate.instance);
+            QVERIFY(seed.candidate.chain.instances().size()==fixed->chain.instances().size());
+            for(std::size_t i=0;i<fixed->bindings.size();++i)
+                if(fixed->bindings[i].instance_id!=seed.coordinate.instance)
+                    QVERIFY(seed.candidate.bindings[i]==fixed->bindings[i]);
+            const auto& p2=std::get<dsp::StreamingTruePeakLimiterParameters>(seed.candidate.bindings.back().parameters);
+            QCOMPARE(p2.ceiling_db_tp(),limiter.value()->ceiling_db_tp());
+            QCOMPARE(p2.margin_percent(),limiter.value()->margin_percent());
+        }
+        const auto tonalSeeds=canonical::existing_instance_seeds(*fixed,48000,all,tonalOnly,0.125,2U,p2Policy);
+        QVERIFY(tonalSeeds&&tonalSeeds->size()==2U);
+        for(const auto& seed:*tonalSeeds){
+            const auto& bands=std::get<dsp::ParametricEqParameters>(seed.candidate.bindings[gap].parameters).bands();
+            QVERIFY(bands[1]==*side.value()&&bands[2]==*user.value());
+        }
+        const auto tooSmall=canonical::existing_instance_seeds(*fixed,48000,all,loudnessOnly,0.125,1U,p2Policy);
+        QVERIFY(tooSmall&&tooSmall->empty());
+        QVERIFY(!canonical::existing_instance_seeds(*fixed,48000,all,loudnessOnly,0.0,6U,p2Policy));
     }
     void canonicalExpandedDraftEditsExactInstanceNotFamilyPosition() {
         const auto base=canonical_fixture();QVERIFY(base);
