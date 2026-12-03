@@ -591,6 +591,9 @@ jobs:
             ${{ runner.temp }}/l3-canonical-viewmodel-smoke-*.txt
             ${{ runner.temp }}/l3-transfer-unit-tests.txt
             ${{ runner.temp }}/l3-am-par-unit-tests.txt
+            ${{ runner.temp }}/l3-early-mixed-gate.txt
+            ${{ runner.temp }}/l3-existing-instance-sequential.txt
+            ${{ runner.temp }}/l3-mixed-ordinary-sequential.txt
             ${{ runner.temp }}/am-par-rates-summary.txt
             ${{ runner.temp }}/am-par-rates/*.txt
             ${{ runner.temp }}/l3-unit-*.txt
