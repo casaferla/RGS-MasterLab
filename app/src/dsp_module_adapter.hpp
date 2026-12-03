@@ -689,18 +689,18 @@ public:
     }
     void setBypass(bool value) override {
         if(!state_||!slot_commands_allowed())return;
-        if(slotId_) {
-            const auto actual=state_->streaming_p2_preview_instance_id();
-            if(value&&!actual)return;
-            if(!value&&actual&&!bypass())return;
+        // A dormant placeholder can install the first real streaming DSP.
+        // Once installed, ordinary bypass preserves its identity and payload
+        // exactly like EQ, Compressor and every other DSP; no graph deletion.
+        if(slotId_&&!state_->streaming_p2_preview_instance_id()) {
+            if(value)return;
             const auto defaults=dsp::StreamingTruePeakLimiterParameters::create_default();
             if(!defaults)return;
             const auto chosen=params()?*params():*defaults.value();
-            const auto status=value?state_->release_manual_p2():actual
-                ?state_->set_user_bypass(*actual,false):state_->acquire_manual_p2(*slotId_,chosen);
+            const auto status=state_->acquire_manual_p2(*slotId_,chosen);
             if(!status)localError_=QString::fromStdString(status.error()->message());
             else {
-                if(value&&draft_)*draft_=chosen;
+                if(draft_)draft_->reset();
                 localError_.clear();
                 if(preview_)preview_->request_preview();
             }

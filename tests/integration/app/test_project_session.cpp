@@ -1061,6 +1061,16 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                 }
             }
             QCOMPARE(old,legacyPriorInstances.size());
+            const auto recoveredP2=session.masteringChainState->streaming_p2_preview_instance_id();
+            if(recoveredP2){
+                const auto p2EditorId=QString::fromStdString(recoveredP2->to_string());
+                session.adapterModel->selectModuleByInstanceId(p2EditorId);
+                const auto* p2Editor=session.adapterModel->selected_module();
+                QVERIFY(p2Editor&&p2Editor->instance_id()==p2EditorId&&
+                    p2Editor->editor_content_key()==QStringLiteral("STREAMING_TRUE_PEAK_LIMITER")&&
+                    p2Editor->bypass_supported()&&!p2Editor->linked_read_only());
+                qInfo("Legacy ordinary recovery: real editable streaming limiter ID=%s",qPrintable(p2EditorId));
+            }
             const auto actual=session.selector.processed_realization_snapshot();QVERIFY(actual&&actual!=initialPcm);
             const auto digest=app::internal::native_pcm_sha256(actual->view());QVERIFY(digest.size()==64);
             const auto report=vm.verification_diagnostics_text();
@@ -1096,6 +1106,20 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             const auto reopened=session.selector.processed_realization_snapshot();QVERIFY(reopened);
             QCOMPARE(app::internal::native_pcm_sha256(reopened->view()),digest);
             qInfo("Legacy ordinary recovery: archive reopened exact IDs, bindings and PCM");
+            if(recoveredP2){
+                session.adapterModel->selectModuleByInstanceId(QString::fromStdString(recoveredP2->to_string()));
+                auto* recoveredEditor=qobject_cast<app::StreamingTruePeakPreviewModuleAdapter*>(
+                    session.adapterModel->selected_module());
+                QVERIFY(recoveredEditor&&!recoveredEditor->bypass());
+                const auto originalParams=session.masteringChainState->streaming_p2_preview_parameters();
+                recoveredEditor->setBypass(true);
+                QVERIFY(session.masteringChainState->streaming_p2_preview_instance_id()==recoveredP2);
+                QVERIFY(session.masteringChainState->streaming_p2_preview_parameters()==originalParams);
+                QVERIFY(ids()==appliedIds);
+                QVERIFY(session.masteringChainState->is_bypassed(*recoveredP2).value()&&
+                    *session.masteringChainState->is_bypassed(*recoveredP2).value());
+                qInfo("Legacy ordinary recovery: streaming limiter bypass retains real ID and parameters");
+            }
             return;
         }
         if(canonicalProductEndpoint){
@@ -12662,7 +12686,8 @@ void ProjectSessionTest::product_p2_slot_session_and_project_roundtrip()
     QVERIFY(activeDraft&&!activeDraft.value()->has_value());
     p->setBypass(true);
     QVERIFY(p->bypass());
-    QVERIFY(!author.masteringChainState->streaming_p2_preview_instance_id());
+    QVERIFY(author.masteringChainState->streaming_p2_preview_instance_id()==std::optional{p2Id});
+    QCOMPARE(author.masteringChainState->module_count(),ordinaryCount+1U);
     QCOMPARE(p->ceiling_db_tp(),-4.5);
     QCOMPARE(p->drive_db(),7.0);
     QCOMPARE(p->margin_percent(),5);
@@ -12680,16 +12705,17 @@ void ProjectSessionTest::product_p2_slot_session_and_project_roundtrip()
     const auto persistedDormantAmounts=preferences::read_project_amounts(saved.value()->document().extensions);
     QVERIFY(persistedDormantAmounts&&persistedDormantAmounts.value()->has_value()&&**persistedDormantAmounts.value()==expectedAmounts);
     const auto dormant=app::l3_automatch::read_project_p2_draft(saved.value()->document().extensions);
-    QVERIFY(dormant&&*dormant.value()==std::optional{*settings.value()});
+    QVERIFY(dormant&&!dormant.value()->has_value());
     const auto& modules=saved.value()->document().chains.front().modules;
-    QCOMPARE(modules.size(),ordinaryCount);
-    for(const auto& node:modules)
-        QVERIFY(node.typeId!="rgsml.dsp.streaming-true-peak-limiter");
+    QCOMPARE(modules.size(),ordinaryCount+1U);
+    QCOMPARE(modules.back().instanceId,p2Id.uuid());
+    QCOMPARE(modules.back().typeId,std::string("rgsml.dsp.streaming-true-peak-limiter"));
+    QVERIFY(modules.back().userBypass);
     p->setBypass(false);
     QCOMPARE(author.masteringChainState->streaming_p2_preview_parameters(),std::optional{*settings.value()});
 
-    // Active project restores the real typed module even when the receiving
-    // Product has only an empty slot. Released project restores only a non-audible editor draft.
+    // Both active and bypassed projects restore the same real typed
+    // module even when the receiving Product starts with an empty slot.
     Session reopened{{},canonical};
     QVERIFY(configure(reopened));
     QCOMPARE(reopened.masteringChainState->module_count(),ordinaryCount);
@@ -12707,7 +12733,8 @@ void ProjectSessionTest::product_p2_slot_session_and_project_roundtrip()
     QVERIFY2(reopened.project.error_message().isEmpty(),reopened.project.error_message().toUtf8().constData());
     p=slot(reopened);
     QVERIFY(p&&p->bypass());
-    QVERIFY(!reopened.masteringChainState->streaming_p2_preview_instance_id());
+    QVERIFY(reopened.masteringChainState->streaming_p2_preview_instance_id()==std::optional{p2Id});
+    QCOMPARE(reopened.masteringChainState->module_count(),ordinaryCount+1U);
     QVERIFY(!reopened.project.degraded());
     QCOMPARE(reopened.project.auto_match_amounts(),p2Amounts);
     QCOMPARE(p->ceiling_db_tp(),-4.5);
