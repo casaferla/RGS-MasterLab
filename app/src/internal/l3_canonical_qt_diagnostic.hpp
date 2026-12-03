@@ -74,7 +74,7 @@ struct QtDiagnosticResult final {
     const NativeQtProductSession* ordinary_session=nullptr) {
     QtDiagnosticResult out;
     const auto selected_engine=registered_engine(experiment.engine);
-    if(!selected_engine)return out;
+    if(!selected_engine||experiment.engine.id!=EngineId::v1)return out; // probe is native-fixture only
     out.existing_instance_search=experiment.existing_instance_ordinary;
     out.mixed_ordinary_search=experiment.mixed_ordinary_search;
     if(experiment.mixed_ordinary_search&&!experiment.existing_instance_ordinary)return out;
