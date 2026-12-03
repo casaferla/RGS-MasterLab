@@ -3072,8 +3072,27 @@ private slots:
             QCOMPARE(mixedRun.search.screen.trials.size(),std::size_t{3});
             QCOMPARE(mixedRun.fresh_attempts,std::size_t{1});
             QVERIFY(mixedRun.total_attempts()<=6U);
-            QVERIFY(std::all_of(mixedRun.search.screen.trials.begin(),mixedRun.search.screen.trials.end(),
-                [](const auto& trial){return trial.measured;}));
+            // Diagnose a failed measurement at its actual authority boundary.
+            // Re-evaluate only failed fixtures here, never in the Product budget.
+            for(const auto& trial:mixedRun.search.screen.trials) {
+                QVERIFY(trial.stream_index<mixed->stream.entries.size());
+                const auto& draft=*mixed->stream.entries[trial.stream_index].candidate;
+                const auto additive=draft.chain.instances().size()>expandedBase->chain.instances().size();
+                if(!trial.measured) {
+                    const auto job=canonical::NativeDraftJob::recreate(*expandedBase,draft,expandedOwners);
+                    QVERIFY2(job,additive?"additive job recreation failed":"existing job recreation failed");
+                    std::string refused;
+                    const auto measured=canonical::qualify_native_draft(*job,expandedOwners,*pair.value(),
+                        *expandedFixed,spec,expandedGeneration,amount,requested,0.0,true,nullptr,
+                        canonical::QualificationPass::candidate,&refused);
+                    const auto message=QStringLiteral("Unmeasured mixed seed %1 (%2): %3")
+                        .arg(static_cast<qulonglong>(trial.stream_index))
+                        .arg(additive?QStringLiteral("additive"):QStringLiteral("existing"))
+                        .arg(measured?QStringLiteral("re-evaluation measured; original ledger unavailable"):
+                            QString::fromStdString(refused));
+                    QFAIL(qPrintable(message));
+                }
+            }
             QVERIFY(mixedRun.search.screen.winner&&mixedRun.selected_candidate&&mixedRun.selected_evidence);
             // The measured 2 dB additive seed should beat the +/-1 dB
             // existing probes for this deliberately known gain fixture.
