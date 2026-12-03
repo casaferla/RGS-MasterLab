@@ -48,8 +48,8 @@ public:
     [[nodiscard]] const m08_frozen::NativeProximityPopulationResult* review_preview_reporting()const {
         if(!owner()||!review()||!session_||!current(*session_))return nullptr;
         const auto& result=review_->result();
-        if(!result.search||!result.search->experiment.diagnostic_candidate_ready())return nullptr;
-        return &result.search->experiment.fresh->evidence().proximity;
+        if(!result.candidate_ready()||!result.candidate_fresh())return nullptr;
+        return &result.candidate_fresh()->evidence().proximity;
     }
     [[nodiscard]] const m08_frozen::AmountConfig* review_preview_amount()const {
         return review_preview_reporting()?&session_->policy.amount:nullptr;
@@ -59,7 +59,7 @@ public:
         if(!owner()||busy()||review()||!allocate||!valid_search_budget(experiment.budget)||
            session.expected.exact_existing_linked_snapshot||
            session.baseline.document().referenceMatch!=project::OpaqueJsonValue::empty_object()||
-           !current(session))return false;
+           !current(session)||(experiment.recover_legacy_ordinary&&!permissions.allow_ordinary_additions))return false;
         const auto owners=capture_canonical_live_registry_scope(session.capture);
         if(!owners||!protected_product_p2_permissions(
             inspect(owners->frozen_manual,owners->frozen_manual_bindings),permissions))return false;
@@ -69,6 +69,9 @@ public:
             auto preview=std::make_shared<IncumbentPreview>();
             auto task=std::async(std::launch::async,[input,stop,preview,experiment,permissions,allocate=std::move(allocate)]()mutable{
                 canonical_owner_trace("worker entered");
+                if(experiment.recover_legacy_ordinary)
+                    return std::make_shared<const QtDiagnosticResult>(
+                        run_legacy_ordinary_diagnostic(*input,permissions,std::move(allocate),stop.get()));
                 // Reuse the existing AM-PAR opt-in and canonical seed runtime.
                 // All resources belong to this search worker; no nested lanes
                 // for dependent IDIR, no change to candidate order or budget.
@@ -173,7 +176,7 @@ public:
                     (void)fail(Phase::failed,"L3_CANONICAL_SEARCH_UNAVAILABLE");return;
                 }
                 if(done->fixed_already_satisfies){terminal_diagnostic_=std::move(done);phase_=Phase::no_correction;return;}
-                if(!done->search||!done->search->experiment.diagnostic_candidate_ready()){
+                if(!done->candidate_ready()){
                     terminal_diagnostic_=std::move(done);phase_=Phase::no_candidate;return;
                 }
                 canonical_owner_trace("owner review staging begin");
@@ -238,8 +241,9 @@ private:
             *owners,pcm,*id,now->epoch);
         if(!readback_||!evidence_current())return fail(Phase::verification_incomplete,"L3_CANONICAL_READBACK_STALE");
         const auto& result=review_->result();
+        if(!result.candidate_evidence())return fail(Phase::verification_incomplete,"L3_CANONICAL_ACCEPTED_EVIDENCE_MISSING");
         auto job=ActualProductVerificationJob::create(*readback_,session_,result.apply_fixed,
-            *result.search->experiment.selected_evidence);
+            *result.candidate_evidence());
         if(!job)return fail(Phase::verification_incomplete,"L3_CANONICAL_VERIFICATION_CAPTURE_FAILED");
         try{
             auto stop=std::make_shared<std::atomic<bool>>(false);

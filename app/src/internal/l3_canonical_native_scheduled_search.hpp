@@ -29,6 +29,7 @@ struct ScheduledSearchPolicy final {
     bool tonal_geometry{};
     RecoveryTerminalGain recovery_terminal_gain{RecoveryTerminalGain::off};
     bool recovery_topology_ab{};
+    bool recover_legacy_ordinary{}; // explicit qualification route, not a second solver
 };
 struct GainHypothesisContext final {
     std::optional<double> fixed_peak_linear,residual_db;

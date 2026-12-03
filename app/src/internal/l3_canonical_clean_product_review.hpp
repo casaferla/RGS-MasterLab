@@ -22,15 +22,13 @@ public:
         const MasteringChainState& ordinary) {
         if(!session||!result||session->expected.exact_existing_linked_snapshot||
            session->baseline.document().referenceMatch!=project::OpaqueJsonValue::empty_object()||
-           result->phase!=QtDiagnosticPhase::completed||!result->search||
-           !result->search->experiment.diagnostic_candidate_ready()||
-           !result->apply_fixed||!result->apply_preview)return {};
+           !result->candidate_ready()||!result->candidate()||!result->candidate_evidence())return {};
         const auto owners=capture_canonical_live_registry_scope(session->capture);
         if(!owners)return {};
         const auto& policy=session->policy;
         const auto& preview=*result->apply_preview;
-        const auto& candidate=*result->search->experiment.selected_candidate;
-        const auto& evidence=*result->search->experiment.selected_evidence;
+        const auto& candidate=*result->candidate();
+        const auto& evidence=*result->candidate_evidence();
         if(!protected_product_p2_permissions(preview.rollback_ordinary().inventory,permissions)||
            !protected_product_p2_unchanged(preview.rollback_ordinary(),candidate)||
            !protected_product_p2_unchanged(preview.rollback_ordinary(),preview.ordinary())||

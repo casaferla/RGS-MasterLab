@@ -5,6 +5,7 @@
 #include "l3_native_qt_search_worker.hpp"
 #include "l3_canonical_live_registry_scope.hpp"
 #include "l3_canonical_apply_preview.hpp"
+#include "l3_legacy_ordinary_recovery.hpp"
 #include <QDebug>
 #include <QtGlobal>
 
@@ -35,6 +36,24 @@ struct QtDiagnosticResult final {
     bool original_pair_dedicated{};
     std::int64_t original_pair_overlap_us{};
     std::vector<OrdinaryTopologyWitness> topology_witnesses;
+    std::optional<LegacyOrdinaryRecovery> recovered;
+    [[nodiscard]] bool candidate_ready()const noexcept {
+        return phase==QtDiagnosticPhase::completed&&apply_fixed&&apply_preview&&
+            (recovered?recovered->fresh.conformance().native_numerical_evidence_passed():
+             search&&search->experiment.diagnostic_candidate_ready());
+    }
+    [[nodiscard]] const CandidateDraft* candidate()const noexcept {
+        if(recovered)return &recovered->candidate;
+        return search&&search->experiment.selected_candidate?&*search->experiment.selected_candidate:nullptr;
+    }
+    [[nodiscard]] const NativeDraftQualification* candidate_evidence()const noexcept {
+        if(recovered)return &recovered->measured;
+        return search&&search->experiment.selected_evidence?&*search->experiment.selected_evidence:nullptr;
+    }
+    [[nodiscard]] const FreshNativeReplay* candidate_fresh()const noexcept {
+        if(recovered)return &recovered->fresh;
+        return search&&search->experiment.fresh?&*search->experiment.fresh:nullptr;
+    }
     [[nodiscard]] constexpr bool authorizes_apply()const noexcept{return false;}
 };
 [[nodiscard]] inline QtDiagnosticResult run_qt_canonical_diagnostic(
@@ -154,6 +173,50 @@ struct QtDiagnosticResult final {
     }
     if(cancelled()){out.search.reset();out.apply_preview.reset();out.apply_fixed.reset();out.phase=QtDiagnosticPhase::cancelled;return out;}
     out.phase=out.search?QtDiagnosticPhase::completed:QtDiagnosticPhase::search_unavailable;
+    return out;
+}
+// Only one optimization engine runs here: the retained legacy solver.
+// Its own measured winner is translated and independently checked.
+[[nodiscard]] inline QtDiagnosticResult run_legacy_ordinary_diagnostic(
+    const NativeQtProductSession& session,const SeedPermissions& permissions,
+    m09_frozen::NativeOwnerAllocations::AllocateUuid allocate,
+    const std::atomic<bool>* cancellation=nullptr) {
+    QtDiagnosticResult out;
+    const auto stopped=[&]{return cancellation&&cancellation->load(std::memory_order_acquire);};
+    if(stopped()){out.phase=QtDiagnosticPhase::cancelled;return out;}
+    if(!permissions.allow_ordinary_additions||!allocate||!capture_canonical_live_registry_scope(session.capture))return out;
+    auto completed=run_native_qt_product_session_worker(session,allocate,cancellation);
+    out.originals_ms=completed.original_pair_ms;
+    out.original_pair_dedicated=completed.original_pair_dedicated;
+    out.original_pair_overlap_us=completed.original_pair_overlap_us;
+    out.fixed_ms=completed.result.timing.fixed_ms;
+    out.search_ms=completed.result.timing.seed_ms+completed.result.timing.search_ms;
+    if(stopped()){out.phase=QtDiagnosticPhase::cancelled;return out;}
+    if(!completed.originals){out.phase=QtDiagnosticPhase::originals_unavailable;return out;}
+    if(!completed.result.fixed){out.phase=QtDiagnosticPhase::fixed_unavailable;return out;}
+    const auto& fixed=*completed.result.fixed;
+    const auto& policy=session.policy;
+    const auto gate=m11_frozen::assess_native_fixed_targets(fixed,policy.amount,policy.requested);
+    if(!gate.valid_current){out.phase=QtDiagnosticPhase::fixed_unavailable;return out;}
+    out.fixed_population_digest=numerical_population_digest(fixed.measured_fixed);
+    out.fixed_target=m10_frozen::diagnostic_native_target_loss(fixed,fixed.measured_fixed,policy.amount,gate.corrective);
+    out.fixed_proximity=m08_frozen::measure_native_gold_proximity(fixed.measured_fixed,policy.requested,true);
+    if(native_qt_fixed_only_no_correction(session,completed)){
+        out.fixed_already_satisfies=true;out.phase=QtDiagnosticPhase::completed;return out;
+    }
+    if(completed.result.phase!=NativeAutoMatchWorkerPhase::search_completed){
+        out.phase=QtDiagnosticPhase::search_unavailable;return out;
+    }
+    if(completed.result.search.status!=m09_frozen::NativeProductSearchStatus::measured_candidate){
+        out.phase=QtDiagnosticPhase::completed;return out;
+    }
+    const auto start=std::chrono::steady_clock::now();
+    out.recovered=qualify_legacy_winner_as_ordinary(session,completed,permissions,std::move(allocate),cancellation);
+    out.search_ms+=native_elapsed_ms(start);
+    if(stopped()){out.recovered.reset();out.phase=QtDiagnosticPhase::cancelled;return out;}
+    if(!out.recovered){out.phase=QtDiagnosticPhase::search_unavailable;return out;}
+    out.apply_fixed=out.recovered->fixed;out.apply_preview=out.recovered->preview;
+    out.phase=QtDiagnosticPhase::completed;
     return out;
 }
 } // namespace rgsml::app::l3_automatch::canonical
