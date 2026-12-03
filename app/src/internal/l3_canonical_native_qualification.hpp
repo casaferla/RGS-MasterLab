@@ -40,32 +40,37 @@ struct NativeDraftQualification final {
     const std::string& generation,const m08_frozen::AmountConfig& amount,
     const std::array<bool,4>& requested,double independent_ceiling,
     bool file_based_lra_policy_attested,const std::atomic<bool>* cancellation=nullptr,
-    QualificationPass pass=QualificationPass::candidate)
+    QualificationPass pass=QualificationPass::candidate,std::string* failure_detail=nullptr)
 {
+    if(failure_detail)failure_detail->clear();
+    const auto refuse=[&](const char* reason)->std::optional<NativeDraftQualification>{
+        if(failure_detail)*failure_detail=reason;
+        return {};
+    };
     if(!job.still_current(owners)||!original_pair_matches_product_owner(originals,owners.current_owner)||
-       (cancellation&&cancellation->load(std::memory_order_acquire)))return {};
+       (cancellation&&cancellation->load(std::memory_order_acquire)))return refuse("owner_or_original_pair");
     const auto context=qualification_context(owners,fixed,generation,amount,requested,independent_ceiling);
-    if(!context)return {};
+    if(!context)return refuse("qualification_context");
     const auto empty=dsp::ProcessingChain::restore(*owners.frozen_registry,
         {dsp::ProcessingStage::MASTER,dsp::ChainSegment::REF_LINKED},1U,{});
-    if(!empty)return {};
+    if(!empty)return refuse("empty_linked_graph");
     const auto fixed_job=M10P2RealNativeProductJob::create_preserving_user_terminal(
         owners.current_owner,owners.current_prepared,owners.frozen_registry,
         owners.frozen_manual,owners.frozen_manual_bindings,*empty.value(),{},
         fixed.exact_fixed_ticket,owners.maximum_block_frames,true);
     if(!fixed_job||fixed.exact_fixed_graph_content.empty()||
        fixed_job.value()->exact_fixed_graph_content()!=
-           std::optional<m10_frozen::ExactCacheBytes>{fixed.exact_fixed_graph_content})return {};
+           std::optional<m10_frozen::ExactCacheBytes>{fixed.exact_fixed_graph_content})return refuse("fixed_graph_identity");
     const auto ticket=qualification_ticket(job,owners,generation,fixed.exact_fixed_ticket,pass);
-    if(!ticket)return {};
+    if(!ticket)return refuse("trial_ticket");
     auto definitions=m10_frozen::resolve_original_definitions_from_fixed(
         fixed,originals,owners.current_owner,generation,*ticket);
-    if(!definitions)return {};
+    if(!definitions)return refuse("definition_authority");
     const auto assessed=m11_frozen::assess_native_fixed_targets(fixed,amount,requested);
-    if(!assessed.valid_current||assessed.all_requested_targets_met)return {};
+    if(!assessed.valid_current||assessed.all_requested_targets_met)return refuse("fixed_target_assessment");
     const auto rate=owners.current_prepared->view().format().sample_rate().value();
     if(rate<=0||!bind_product_native_fft_metadata(spec,static_cast<std::uint32_t>(rate))||
-       !bind_original_pair_profile_common(spec,originals))return {};
+       !bind_original_pair_profile_common(spec,originals))return refuse("native_spec");
     spec.retain_native_spectral_energy=false;
     std::uint32_t activity_mask=0U;
     if(spec.candidate_activity) {
@@ -93,11 +98,11 @@ struct NativeDraftQualification final {
     const CandidateActivity::Scope activity{spec.candidate_activity,activity_mask};
     auto observed=measure_real_product_candidate_once(job,std::move(spec),cancellation);
     if(!observed||!observed.value()->exact_full_resource_m16||
-       (cancellation&&cancellation->load(std::memory_order_acquire)))return {};
+       (cancellation&&cancellation->load(std::memory_order_acquire)))return refuse("render_analysis_or_m16");
     std::string freshDigest;
     if(pass==QualificationPass::fresh_replay) {
         freshDigest=rgsml::app::internal::native_pcm_sha256(observed.value()->actual.rendered.view()).toStdString();
-        if(freshDigest.size()!=64U||(cancellation&&cancellation->load(std::memory_order_acquire)))return {};
+        if(freshDigest.size()!=64U||(cancellation&&cancellation->load(std::memory_order_acquire)))return refuse("fresh_pcm_digest");
     }
     auto peak=std::move(*observed.value()->exact_full_resource_m16);
     M10P2FullNativeEvidence measured{std::move(*observed.value()),std::move(peak)};
@@ -105,21 +110,23 @@ struct NativeDraftQualification final {
     const auto bound=m10_frozen::bind_p2_original_native_triple_from_independent_full_pair(
         std::move(*definitions),originals,measured,candidate_owner,
         static_cast<std::int64_t>(measured.native.exact_observed_active_frames),file_based_lra_policy_attested);
-    if(!bound.fragments)return {};
+    if(!bound.fragments)return refuse("native_triple_bindings");
     m07_frozen::ExactTwentySevenFeatureAssembler assembler{generation,true};
     const auto admission=m07_frozen::collect_existing_m05m06_native_fragments(assembler,*bound.fragments);
-    if(admission.status!=m07_frozen::NativeFragmentAdmission::accepted_complete)return {};
+    if(admission.status!=m07_frozen::NativeFragmentAdmission::accepted_complete)return refuse("native_fragment_admission");
     const auto population=assembler.complete_canonical_population();
-    if(!population)return {};
+    if(!population)return refuse("native_population");
     auto target=m10_frozen::diagnostic_native_target_loss(fixed,*population,amount,assessed.corrective);
     auto proximity=m08_frozen::measure_native_gold_proximity(*population,requested,true);
     auto safety=audit_native_candidate_safety(fixed,originals,measured,candidate_owner,*population,
         amount,independent_ceiling);
     const auto residuals=native_binding_residuals(fixed,*population,amount,assessed.corrective);
-    if(!residuals||!target.valid_measured()||!proximity.canonical_population_current||
-       (cancellation&&cancellation->load(std::memory_order_acquire)))return {};
+    if(!target.valid_measured())return refuse("native_target_cost");
+    if(!proximity.canonical_population_current)return refuse("native_proximity_population");
+    if(!residuals)return refuse("native_binding_residuals");
+    if(cancellation&&cancellation->load(std::memory_order_acquire))return refuse("cancelled");
     const auto components=native_component_residuals(fixed,*population,amount,assessed.corrective,*residuals);
-    if(!components||(cancellation&&cancellation->load(std::memory_order_acquire)))return {};
+    if(!components||(cancellation&&cancellation->load(std::memory_order_acquire)))return refuse("native_component_residuals_or_cancelled");
     const auto shadow=m11_frozen::native_protection_shadow(fixed,*population,amount);
     // Shadow is evidence only. Keep strict admission unchanged even if
     // shadow diagnostics are unavailable or fail to reconcile.
