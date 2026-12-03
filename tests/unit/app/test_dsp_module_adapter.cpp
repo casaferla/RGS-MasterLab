@@ -26,6 +26,7 @@ class DspModuleAdapterTest final : public QObject {
 private slots:
     void testAdapterInventoryAndOrder();
     void testAdditionalOrdinaryGainAndEqReuseIndependentEditors();
+    void testAdditionalFourOrdinaryFamiliesUseExactEditors();
     void testReadOnlyTruePeakAnalysisDoesNotEnterProcessingChain();
     void testRealTerminalLimiterInInventoryButNotAudible();
     void testMonitorUtilityHasNoDSPBypassOrAudioStage();
@@ -779,6 +780,107 @@ void DspModuleAdapterTest::testOptInStereoMsModuleSelection()
     model.refreshFromAuthority();
     QCOMPARE(model.modules().size(), 4);
     QCOMPARE(model.selected_instance_id(), QString::fromStdString(msId.to_string()));
+}
+
+void DspModuleAdapterTest::testAdditionalFourOrdinaryFamiliesUseExactEditors()
+{
+    namespace can=l3_automatch::canonical;
+    auto registry=dsp::ModuleRegistry::create_dsp_package_v1();QVERIFY(registry);
+    auto c01=dsp::ModuleRegistry::with_dynamic_eq_offline(std::move(*registry.value()));QVERIFY(c01);
+    auto c00=dsp::ModuleRegistry::with_transient_shaper_offline(std::move(*c01.value()));QVERIFY(c00);
+    const auto uuid=[](const char* s){return *core::Uuid::parse(s).value();};
+    const auto id=[&](const char* s){return *dsp::ModuleInstanceId::from_uuid(uuid(s)).value();};
+    const auto gainId=id("ae420000-0000-4000-8000-000000000001");
+    const auto eqId=id("ae420000-0000-4000-8000-000000000002");
+    const auto compId=id("ae420000-0000-4000-8000-000000000003");
+    const auto stereoId=id("ae420000-0000-4000-8000-000000000004");
+    const auto deId=id("ae420000-0000-4000-8000-000000000005");
+    const auto tsId=id("ae420000-0000-4000-8000-000000000006");
+    const auto extraDE=id("ae420000-0000-4000-8000-000000000007");
+    const auto extraTS=id("ae420000-0000-4000-8000-000000000008");
+    const auto extraComp=id("ae420000-0000-4000-8000-000000000009");
+    const auto extraStereo=id("ae420000-0000-4000-8000-000000000010");
+    auto base=MasteringChainState::create_product_default(*c00.value(),
+        uuid("ae420000-0000-4000-8000-000000000011"),gainId,eqId,compId,stereoId);
+    QVERIFY(base);
+    const auto de=dsp::DynamicEqParameters::create_default(uuid("ae420000-0000-4000-8000-000000000012"));
+    const auto extraBand=uuid("ae420000-0000-4000-8000-000000000013");
+    const auto secondDE=dsp::DynamicEqParameters::create_default(extraBand);
+    const auto ts=dsp::TransientShaperParameters::create_default();
+    const auto cp=dsp::CompressorParameters::create_default();
+    const auto sm=dsp::StereoMsParameters::create_default();
+    QVERIFY(de&&secondDE&&ts&&cp&&sm);
+    auto primary=MasteringChainState::with_manual_match_dsps(std::move(*base.value()),deId,*de.value(),tsId,*ts.value());
+    QVERIFY(primary);
+    const auto originals=primary.value()->execution_bindings();
+    const std::vector<can::OrdinaryAddition> additions{
+        {3U,extraDE,"rgsml.dsp.dynamic-eq",*secondDE.value()},
+        {4U,extraTS,"rgsml.dsp.transient-shaper",*ts.value()},
+        {5U,extraComp,"rgsml.dsp.compressor",*cp.value()},
+        {6U,extraStereo,"rgsml.dsp.stereo-ms",*sm.value()}};
+    const auto staged=can::stage_ordinary_additions(primary.value()->registry_snapshot(),
+        primary.value()->chain(),originals,additions);
+    QVERIFY(staged);
+    auto expanded=primary.value()->prepare_ordinary_additions_state(staged->chain,staged->bindings);
+    QVERIFY(expanded);
+    auto& state=*expanded.value();
+    MasteringPreviewController preview(&state);
+    GainViewModel gain(&state,&preview);
+    EqViewModel eq(&state,&preview);
+    CompressorViewModel comp(&state,&preview);
+    StereoMsViewModel stereo(&state,&preview);
+    DspChainAdapterModel model(&gain,&eq,&comp,&state,QStringLiteral("Mastering"),nullptr,
+        &stereo,false,nullptr,nullptr,nullptr,&preview);
+    QVERIFY(model.supports_expanded_ordinary_editors(state,&preview));
+    QCOMPARE(model.modules().size(),10);
+    const auto select=[&](const auto& module){
+        model.selectModuleByInstanceId(QString::fromStdString(module.to_string()));
+        return model.active_module();
+    };
+    auto* deEditor=qobject_cast<ManualDynamicEqModuleAdapter*>(select(extraDE));
+    QVERIFY(deEditor&&deEditor->manual_editable()&&!deEditor->linked_read_only());
+    QCOMPARE(deEditor->instance_id(),QString::fromStdString(extraDE.to_string()));
+    const auto band=QString::fromStdString(extraBand.to_string());
+    QVERIFY(deEditor->editBandNumber(band,"gain",2.0));
+    deEditor->undo();QVERIFY(*state.parameters_for_instance<dsp::DynamicEqParameters>(extraDE)==*secondDE.value());
+    deEditor->redo();
+    QCOMPARE(state.parameters_for_instance<dsp::DynamicEqParameters>(extraDE)->bands().front().spec().control.base_gain_db,2.0);
+    deEditor->setBypass(true);QVERIFY(deEditor->bypass());
+    auto* tsEditor=qobject_cast<ManualTransientShaperModuleAdapter*>(select(extraTS));
+    QVERIFY(tsEditor&&tsEditor->manual_editable()&&!tsEditor->linked_read_only());
+    QVERIFY(tsEditor->setAttackAmountDb(3.0));
+    tsEditor->undo();QCOMPARE(tsEditor->attack_amount_db(),0.0);
+    tsEditor->redo();QCOMPARE(tsEditor->attack_amount_db(),3.0);
+    tsEditor->setBypass(true);QVERIFY(tsEditor->bypass());
+
+    auto* compAdapter=select(extraComp);QVERIFY(compAdapter);
+    auto* compEditor=compAdapter->compressor_view_model();
+    QVERIFY(compEditor&&compEditor!=&comp&&compEditor->instance_id()==extraComp);
+    compEditor->setThresholdDbfs(-35.0);
+    QCOMPARE(compEditor->threshold_dbfs(),-35.0);
+    QCOMPARE(comp.threshold_dbfs(),cp.value()->threshold_dbfs());
+    compEditor->undo();QCOMPARE(compEditor->threshold_dbfs(),cp.value()->threshold_dbfs());
+    compEditor->redo();QCOMPARE(compEditor->threshold_dbfs(),-35.0);
+    compAdapter->setBypass(true);QVERIFY(compAdapter->bypass());
+
+    auto* stereoAdapter=select(extraStereo);QVERIFY(stereoAdapter);
+    auto* stereoEditor=stereoAdapter->stereo_ms_view_model();
+    QVERIFY(stereoEditor&&stereoEditor!=&stereo&&stereoEditor->instance_id()==extraStereo);
+    QVERIFY(stereoEditor->setDraftSideGainDb(-3.0));QVERIFY(stereoEditor->commitDraft());
+    QCOMPARE(stereoEditor->side_gain_db(),-3.0);QCOMPARE(stereo.side_gain_db(),sm.value()->side_gain_db());
+    stereoAdapter->setBypass(true);QVERIFY(stereoAdapter->bypass());
+
+    for(const auto& binding:originals)QVERIFY(state.execution_binding(binding.instance_id)==std::optional{binding});
+    const auto before=state.execution_bindings();
+    state.set_private_m18_chain_mutation_admission([](const char*){
+        return core::Status::failure(core::Error{core::ErrorCode::InvalidState,"test owner deny"});
+    });
+    QVERIFY(!deEditor->editBandNumber(band,"gain",3.0));
+    QVERIFY(!tsEditor->setAttackAmountDb(4.0));
+    compEditor->setThresholdDbfs(-40.0);
+    QVERIFY(stereoEditor->setDraftSideGainDb(-4.0));
+    QVERIFY(!stereoEditor->commitDraft());
+    QVERIFY(state.execution_bindings()==before);
 }
 
 void DspModuleAdapterTest::testAdditionalOrdinaryGainAndEqReuseIndependentEditors()
