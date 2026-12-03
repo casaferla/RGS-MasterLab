@@ -71,12 +71,24 @@ struct NativeDraftQualification final {
     if(spec.candidate_activity) {
         const auto nodes=job.candidate().chain.instances();
         const auto before=owners.frozen_manual.instances();
-        for(std::size_t i=0;i<nodes.size();++i)
-            if(nodes[i].user_bypass()!=before[i].user_bypass()||
-               job.candidate().bindings[i].parameters!=owners.frozen_manual_bindings[i].parameters)
+        // Same activity semantics for both fixed slots and added instances.
+        // Match by stable identity, not a row number shifted by insertion.
+        for(std::size_t i=0;i<nodes.size();++i) {
+            const auto prior=std::find_if(before.begin(),before.end(),[&](const auto& n){
+                return n.instance_id()==nodes[i].instance_id();
+            });
+            if(prior==before.end()){
+                if(nodes[i].active())activity_mask|=candidate_activity_for_payload(
+                    nodes[i].module_type_id(),job.candidate().bindings[i].parameters);
+                continue;
+            }
+            const auto index=static_cast<std::size_t>(prior-before.begin());
+            if(nodes[i].user_bypass()!=prior->user_bypass()||
+               job.candidate().bindings[i].parameters!=owners.frozen_manual_bindings[index].parameters)
                 activity_mask|=candidate_activity_for_edit(nodes[i].module_type_id(),
-                    owners.frozen_manual_bindings[i].parameters,before[i].active(),
+                    owners.frozen_manual_bindings[index].parameters,prior->active(),
                     job.candidate().bindings[i].parameters,nodes[i].active());
+        }
     }
     const CandidateActivity::Scope activity{spec.candidate_activity,activity_mask};
     auto observed=measure_real_product_candidate_once(job,std::move(spec),cancellation);
