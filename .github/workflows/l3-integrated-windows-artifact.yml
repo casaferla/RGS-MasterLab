@@ -253,11 +253,11 @@ jobs:
           $direct=Join-Path $env:RUNNER_TEMP 'l3-direct-context-shots'
           New-Item -ItemType Directory -Force $direct | Out-Null
           $env:RGSML_CONTEXT_SCREENSHOT_DIR=$direct
-          $env:RGSML_AM_ENDPOINT_DIRECT_TEST='1'
-          $env:RGSML_L3_LEGACY_ORDINARY_RECOVERY='1'
-          $env:RGSML_L3_MIXED_ORDINARY_SEARCH='1'
+          $env:RGSML_AM_ENDPOINT_DIRECT_TEST='0'
+          $env:RGSML_L3_LEGACY_ORDINARY_RECOVERY='0'
+          $env:RGSML_L3_MIXED_ORDINARY_SEARCH='0'
           $env:QT_QUICK_BACKEND='software'
-          $p=Start-Process -FilePath (Join-Path $stage 'bin/RGSMasterLab.exe') -PassThru -Wait
+          $p=Start-Process -FilePath (Join-Path $stage 'bin/RGSMasterLab.exe') -ArgumentList '--rgsml-automatch-direct-product' -PassThru -Wait
           if ($p.ExitCode -ne 0) { throw 'L3_DIRECT_CONTEXT_CAPTURE_FAILED' }
           $geometry=Get-Content -LiteralPath (Join-Path $direct 'capture-geometry.txt')
           $geometry | Write-Host
@@ -542,8 +542,8 @@ jobs:
           $env:PATH="$bench;$stage/bin;$env:PATH"
           $env:RGSML_PLAYBACK_FIR_ROOT=Join-Path $stage 'bin/resources/fir'
           $env:RGSML_L3_CANONICAL_VIEWMODEL_SMOKE='1'
-          $env:RGSML_L3_LEGACY_ORDINARY_RECOVERY='1'
-          $env:RGSML_AM_ENDPOINT_DIRECT_TEST='1'
+          $env:RGSML_L3_LEGACY_ORDINARY_RECOVERY='0'
+          $env:RGSML_AM_ENDPOINT_DIRECT_TEST='0'
           $env:RGSML_L3_MIXED_ORDINARY_SEARCH='1'
           $env:RGSML_L3_E2E_RATE='48000'
           $env:RGSML_L3_ALL_RATE_E2E='0'
@@ -554,6 +554,7 @@ jobs:
           if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report -Tail 100 | Write-Host }
           if ($code -ne 0 -or !(Test-Path -LiteralPath $report)) { throw "MIXED_ORDINARY_SEQUENTIAL_FAILED=$code" }
           if (!(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::nativeMeasuredWinnerUsesRealQtM12AndM13\(48k\)' -Quiet)) { throw 'MIXED_ORDINARY_SEQUENTIAL_ROW_MISSING' }
+          if (!(Select-String -LiteralPath $report -SimpleMatch 'Direct ordinary Product: legacy Amount dispatch refused before owner acquisition' -Quiet)) { throw 'DIRECT_PRODUCT_NATIVE_ROUTE_MISSING' }
           if (!(Select-String -LiteralPath $report -Pattern 'Mixed ordinary Sequential: actual numerical PASS both sources PCM=[a-f0-9]{64}' -Quiet)) { throw 'MIXED_ORDINARY_M13_MISSING' }
           if (!(Select-String -LiteralPath $report -SimpleMatch 'Mixed ordinary Sequential: subsequent Fixed retained and archive reopened exact IDs bindings PCM' -Quiet)) { throw 'MIXED_ORDINARY_ARCHIVE_MISSING' }
           if (Select-String -LiteralPath $report -SimpleMatch 'Maximum amount of warnings exceeded' -Quiet) { throw 'REPLAY_QT_DIAGNOSTIC_TRUNCATED' }
@@ -800,8 +801,8 @@ jobs:
           $env:RGSML_L3_CANONICAL_MUSIC_DIAGNOSTIC='1'
           $env:RGSML_L3_CANONICAL_VIEWMODEL='1'
           $env:RGSML_L3_FULL_AMOUNT_CONTROL='1'
-          $env:RGSML_L3_LEGACY_ORDINARY_RECOVERY='1'
-          $env:RGSML_AM_ENDPOINT_DIRECT_TEST='1'
+          $env:RGSML_L3_LEGACY_ORDINARY_RECOVERY='0'
+          $env:RGSML_AM_ENDPOINT_DIRECT_TEST='0'
           $env:RGSML_L3_MIXED_ORDINARY_SEARCH='1'
           $exe=@(Get-ChildItem build-l3-package -Filter rgsml_project_session_tests.exe -Recurse)
           if ($exe.Count -ne 1) { throw 'MIXED_ORDINARY_MUSIC_EXE_NOT_UNIQUE' }
@@ -811,6 +812,7 @@ jobs:
           if (!(Test-Path -LiteralPath $report)) { throw "MIXED_ORDINARY_MUSIC_REPORT_MISSING exit=$code" }
           Get-Content -LiteralPath $report -Tail 220 | Write-Host
           if ($code -ne 0 -or !(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::nativeMeasuredWinnerUsesRealQtM12AndM13\(44k1\)' -Quiet)) { throw "MIXED_ORDINARY_MUSIC_QTTEST_FAILED exit=$code" }
+          if (!(Select-String -LiteralPath $report -SimpleMatch 'Direct ordinary Product: legacy Amount dispatch refused before owner acquisition' -Quiet)) { throw 'DIRECT_PRODUCT_NATIVE_ROUTE_MISSING' }
           foreach ($phase in @('Joint','Sequential-Tonal')) {
             $outcome=@(Select-String -LiteralPath $report -Pattern "Mixed ordinary music ${phase}: outcome=(actual_numerical_pass|no_candidate|no_correction) (unchanged )?PCM=[a-f0-9]{64}")
             if ($outcome.Count -ne 1) { throw "MIXED_ORDINARY_MUSIC_OUTCOME_MISSING=$phase" }
