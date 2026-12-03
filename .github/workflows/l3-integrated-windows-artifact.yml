@@ -826,7 +826,11 @@ jobs:
             $outcome=@(Select-String -LiteralPath $report -Pattern "Mixed ordinary music ${phase}: outcome=(actual_numerical_pass|no_candidate|no_correction) (unchanged )?PCM=[a-f0-9]{64}")
             if ($outcome.Count -ne 1) { throw "MIXED_ORDINARY_MUSIC_OUTCOME_MISSING=$phase" }
             $outcome[0].Line >> $env:GITHUB_STEP_SUMMARY
+            $graph=@(Select-String -LiteralPath $report -Pattern "Mixed ordinary graph ${phase}: before=[a-f0-9]{64} after=[a-f0-9]{64} elapsed=[0-9]+:[0-9]{2}\.[0-9]")
+            if ($graph.Count -ne 1) { throw "MIXED_ORDINARY_GRAPH_MISSING=$phase" }
+            $graph[0].Line >> $env:GITHUB_STEP_SUMMARY
           }
+          if (!(Select-String -LiteralPath $report -Pattern 'Mixed ordinary graph: archive before=[a-f0-9]{64} reopened=[a-f0-9]{64} nodes bindings and PCM identical' -Quiet)) { throw 'MIXED_ORDINARY_ARCHIVE_GRAPH_MISSING' }
           if (!(Select-String -LiteralPath $report -Pattern 'Mixed ordinary music: archive reopened exact IDs bindings PCM=[a-f0-9]{64}' -Quiet)) { throw 'MIXED_ORDINARY_MUSIC_ARCHIVE_MISSING' }
           if (Select-String -LiteralPath $report -SimpleMatch 'Maximum amount of warnings exceeded' -Quiet) { throw 'REPLAY_QT_DIAGNOSTIC_TRUNCATED' }
           python ./tools/qualification/l3_mixed_ordinary_endpoint_evidence.py --report "$report" --output (Join-Path $env:RUNNER_TEMP 'replay-mixed-ordinary-endpoints.json')

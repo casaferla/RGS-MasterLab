@@ -72,6 +72,8 @@
 #include "mastering_preview_controller.hpp"
 #include "playback_transport_view_model.hpp"
 #include <rgsml/core/uuid.hpp>
+#include <rgsml/core/sha256.hpp>
+#include "internal/l3_m10_exact_native_graph_content.hpp"
 #include <rgsml/dsp/module_parameter_codec.hpp>
 #include <rgsml/dsp/transient_shaper_parameters.hpp>
 #include <rgsml/dsp/dynamic_eq_parameters.hpp>
@@ -1100,7 +1102,17 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             QVERIFY(vm.endpoint_direct_mode()&&!canonicalVmSmoke&&!protectedP2Owner&&!canonicalProductEndpoint);
             const auto initialDigest=app::internal::native_pcm_sha256(initialPcm->view());
             QVERIFY(initialDigest.size()==64);
+            const auto graphDigest=[&]()->QString {
+                const auto registry=session.masteringChainState->registry_snapshot();
+                if(!registry)return {};
+                const auto bytes=a::m10_frozen::exact_native_graph_content(
+                    session.masteringChainState->chain(),session.masteringChainState->execution_bindings(),*registry);
+                if(!bytes||bytes->empty())return {};
+                return QString::fromStdString(core::sha256_hex(std::as_bytes(std::span{*bytes})));
+            };
+            const auto initialGraph=graphDigest();QCOMPARE(initialGraph.size(),qsizetype{64});
             qInfo("Mixed ordinary music: initial PCM=%s slots=%zu",qPrintable(initialDigest),initialIds.size());
+            qInfo("Mixed ordinary graph: initial SHA256=%s",qPrintable(initialGraph));
             // One changed-path qualification on the pinned musical pair.
             // Joint and subsequent Sequential are distinct user actions,
             // not two independent legacy optimizer campaigns.
@@ -1112,10 +1124,12 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                 const auto beforePcm=session.selector.processed_realization_snapshot();QVERIFY(beforePcm);
                 const auto beforeDigest=app::internal::native_pcm_sha256(beforePcm->view());
                 const auto phaseName=domain<0?"Joint":"Sequential-Tonal";
+                const auto priorGraph=graphDigest();QCOMPARE(priorGraph.size(),qsizetype{64});
                 QVERIFY(domain<0?vm.startJoint():vm.startDomain(domain));
                 QTRY_VERIFY_WITH_TIMEOUT(!vm.busy(),1500000);
                 QVERIFY(ids()==beforeIds&&session.masteringChainState->execution_bindings()==beforeBindings);
                 QVERIFY(session.selector.processed_realization_snapshot()==beforePcm);
+                QCOMPARE(graphDigest(),priorGraph);
                 if(!vm.can_adopt()) {
                     const auto status=vm.status_text();
                     QVERIFY2(status==QStringLiteral("NO ADMISSIBLE CANDIDATE")||
@@ -1134,7 +1148,8 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                     qInfo("Mixed ordinary music %s: outcome=%s unchanged PCM=%s scores=%s slots=%zu",phaseName,
                         status==QStringLiteral("NO CORRECTION REQUIRED")?"no_correction":"no_candidate",
                         qPrintable(beforeDigest),qPrintable(scores.join(QLatin1Char(','))),beforeIds.size());
-                    qInfo("Mixed ordinary music %s: elapsed search=%s",phaseName,qPrintable(vm.elapsed_time_text()));
+                    qInfo("Mixed ordinary graph %s: before=%s after=%s elapsed=%s",phaseName,
+                        qPrintable(priorGraph),qPrintable(graphDigest()),qPrintable(vm.elapsed_time_text()));
                     qInfo("Mixed ordinary music negative diagnostics:\n%s",qPrintable(vm.failure_diagnostics_text()));
                     continue;
                 }
@@ -1183,8 +1198,15 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                 QVERIFY(report.contains(QStringLiteral("PROCESSED native PCM SHA256: ")+digest));
                 qInfo("Mixed ordinary music %s: outcome=actual_numerical_pass PCM=%s scores=%s slots=%zu",
                     phaseName,qPrintable(digest),qPrintable(scores.join(QLatin1Char(','))),afterIds.size());
+                const auto acceptedGraph=graphDigest();QCOMPARE(acceptedGraph.size(),qsizetype{64});
+                QVERIFY(acceptedGraph!=priorGraph);
+                qInfo("Mixed ordinary graph %s: before=%s after=%s elapsed=%s",phaseName,
+                    qPrintable(priorGraph),qPrintable(acceptedGraph),qPrintable(vm.elapsed_time_text()));
                 qInfo("Mixed ordinary music verification:\n%s",qPrintable(report));
             }
+            const auto finalGraph=graphDigest();QCOMPARE(finalGraph.size(),qsizetype{64});
+            const auto finalNodes=session.masteringChainState->chain().instances();
+            const std::vector<dsp::ModuleInstance> finalInstances(finalNodes.begin(),finalNodes.end());
             const auto finalIds=ids();
             const auto finalBindings=session.masteringChainState->execution_bindings();
             const auto finalPcm=session.selector.processed_realization_snapshot();QVERIFY(finalPcm);
@@ -1200,6 +1222,8 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             session.project.openProject(QUrl::fromLocalFile(archive));
             QVERIFY2(session.project.error_message().isEmpty(),qPrintable(session.project.error_message()));
             QVERIFY(ids()==finalIds&&session.masteringChainState->execution_bindings()==finalBindings);
+            const auto reopenedNodes=session.masteringChainState->chain().instances();
+            QVERIFY(std::equal(reopenedNodes.begin(),reopenedNodes.end(),finalInstances.begin(),finalInstances.end()));
             QVERIFY(M18ProductCompleteBinding::reconcile_after_product_mutation(controllers,fanout));
             session.previewController->request_preview();
             QTRY_VERIFY_WITH_TIMEOUT(session.project.private_m12_audition_publication()==
@@ -1207,6 +1231,11 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             const auto reopenedMixed=session.selector.processed_realization_snapshot();QVERIFY(reopenedMixed);
             QCOMPARE(app::internal::native_pcm_sha256(reopenedMixed->view()),finalDigest);
             qInfo("Mixed ordinary music: archive reopened exact IDs bindings PCM=%s",qPrintable(finalDigest));
+            const auto reopenedGraph=graphDigest();QCOMPARE(reopenedGraph.size(),qsizetype{64});
+            // Exact typed identity includes revision. Record both revisions'
+            // digests without treating archive carrier revision as a metric.
+            qInfo("Mixed ordinary graph: archive before=%s reopened=%s nodes bindings and PCM identical",
+                qPrintable(finalGraph),qPrintable(reopenedGraph));
             return;
         }
         if(existingInstanceSmoke){
