@@ -1,7 +1,22 @@
 #pragma once
 #include "l3_canonical_apply_preflight.hpp"
+#include "l3_canonical_ordinary_additions.hpp"
 #include "l3_m09_native_automatic_coordinate.hpp"
 namespace rgsml::app::l3_automatch::canonical {
+// An additive trial is eligible only when all original nodes and typed
+// bindings are unchanged and exact restaging reproduces its identity.
+[[nodiscard]] inline bool exact_coordinate_draft_current(
+    const Baseline& baseline,const CandidateDraft& center) {
+    if(center.chain.instances().size()<=baseline.chain.instances().size())
+        return exact_draft_current(baseline,center,baseline.chain,baseline.bindings);
+    if(!baseline.registry||center.registry!=baseline.registry||
+       center.baseline_identity!=baseline.graph_identity||
+       !baseline.matches(baseline.chain,baseline.bindings))return false;
+    const auto adds=reconstruct_ordinary_additions(baseline.registry,baseline.chain,baseline.bindings,
+        center.chain,center.bindings);
+    const auto exact=m10_frozen::exact_native_graph_content(center.chain,center.bindings,*baseline.registry);
+    return adds&&exact&&*exact==center.candidate_identity;
+}
 struct CoordinateRequest final {
     Slot slot;
     dsp::ModuleInstanceId instance;
