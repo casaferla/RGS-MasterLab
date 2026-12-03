@@ -18,7 +18,9 @@ struct SlotDelta final {
         const auto& old_payload=baseline.bindings[i].parameters;
         const auto& new_payload=candidate.bindings[i].parameters;
         if(old_payload==new_payload&&prior.user_bypass()==next.user_bypass())continue;
-        result.push_back({static_cast<Slot>(i),prior.instance_id(),old_payload,new_payload,
+        const auto role=slot_for_type(prior.module_type_id());
+        if(!role)return {};
+        result.push_back({*role,prior.instance_id(),old_payload,new_payload,
             prior.user_bypass(),next.user_bypass()});
     }
     if(result.empty())return {};
@@ -29,13 +31,16 @@ struct SlotDelta final {
     if(!baseline.matches(baseline.chain,baseline.bindings)||changes.empty())return {};
     std::vector<SlotEdit> edits;
     for(const auto& item:changes) {
-        const auto index=slot_index(item.slot);
-        if(!index||*index>=baseline.bindings.size()||
-           baseline.bindings[*index].instance_id!=item.instance||
-           baseline.bindings[*index].parameters!=item.before||
-           baseline.chain.instances()[*index].user_bypass()!=item.prior_bypass)return {};
+        const auto nodes=baseline.chain.instances();
+        const auto found=std::find_if(nodes.begin(),nodes.end(),[&](const auto& node){
+            return node.instance_id()==item.instance;
+        });
+        if(found==nodes.end()||slot_for_type(found->module_type_id())!=item.slot)return {};
+        const auto index=static_cast<std::size_t>(found-nodes.begin());
+        if(index>=baseline.bindings.size()||baseline.bindings[index].instance_id!=item.instance||
+           baseline.bindings[index].parameters!=item.before||found->user_bypass()!=item.prior_bypass)return {};
         edits.push_back({item.slot,item.instance,item.after,item.next_bypass});
     }
-    return draft(baseline,edits);
+    return inspect(baseline.chain,baseline.bindings).usable()?draft(baseline,edits):draft_by_instance(baseline,edits);
 }
 } // namespace rgsml::app::l3_automatch::canonical

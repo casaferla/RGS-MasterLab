@@ -56,6 +56,8 @@ namespace rgsml::app::l3_automatch::canonical {
         }
         return true;
     }
+    if(!inspect(baseline.chain,baseline.bindings).usable())
+        return permissions.allow_ordinary_additions&&instance_delta_permitted(baseline,candidate,permissions);
     const auto changes=draft_delta(baseline,candidate);
     if(!changes)return false;
     for(const auto& item:*changes) {
