@@ -96,6 +96,19 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual(routing(profile), dict(profile=profile,
             run_music="true", run_public="false", run_rates="false"))
 
+    def test_engine_ab_serial_reuses_mixed_witness_and_never_implicitly_runs(self):
+        profile = "engine-ab-serial"
+        value = outputs(resolve("push", head_message=f"qualification [music={profile}]"))
+        self.assertEqual(value, outputs(resolve("workflow_dispatch", profile)))
+        self.assertEqual(value["engine_ab_serial"], "true")
+        self.assertEqual(value["mixed_ordinary_endpoints"], "true")
+        self.assertTrue(all(v == "false" for k, v in value.items()
+                            if k not in ("profile", "engine_ab_serial", "mixed_ordinary_endpoints")))
+        self.assertEqual(routing(profile), dict(profile=profile, run_music="true",
+            run_public="false", run_rates="false"))
+        for ordinary in ("product-only", "quality", "mixed-ordinary-endpoints"):
+            self.assertEqual(outputs(ordinary)["engine_ab_serial"], "false")
+
     def test_ordinary_topology_reuses_one_current_control_without_legacy(self):
         value = outputs(resolve("push", head_message="research [music=ordinary-topology]"))
         self.assertEqual(value, outputs(resolve("workflow_dispatch", "ordinary-topology")))
