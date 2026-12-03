@@ -88,11 +88,17 @@ struct AuthoritativeCostResult final {
 [[nodiscard]] inline TargetCost diagnostic_native_target_loss(
     const m11_frozen::NativeFixedPopulation& fixed,
     const std::vector<m08_frozen::AuthenticatedPairSlot>& candidate,
-    const m08_frozen::AmountConfig& amount,const std::array<bool,4>& corrective)
+    const m08_frozen::AmountConfig& amount,const std::array<bool,4>& corrective,
+    std::string* failure_detail=nullptr)
 {
+    if(failure_detail)failure_detail->clear();
     auto pop=m08_frozen::build_targeted_population(amount,candidate,corrective);
-    const auto bound=m11_frozen::bind_native_fixed_to_candidate(fixed,candidate,amount);
-    if(!pop.value||!bound)return {};
+    if(!pop.value){
+        if(failure_detail)*failure_detail="M08 population failure="+std::to_string(static_cast<unsigned>(pop.failure));
+        return {};
+    }
+    const auto bound=m11_frozen::bind_native_fixed_to_candidate(fixed,candidate,amount,failure_detail);
+    if(!bound)return {};
     std::array<std::size_t,4> offsets{};
     std::size_t k=0;
     for(std::size_t i=0;i<candidate.size();++i) {
@@ -105,7 +111,10 @@ struct AuthoritativeCostResult final {
         }
     }
     if(k!=bound->size())return {};
-    return compute_frozen_target_cost(pop.value->objective_input);
+    auto result=compute_frozen_target_cost(pop.value->objective_input);
+    if(failure_detail&&!result.valid_measured())
+        *failure_detail="frozen target status="+std::to_string(static_cast<unsigned>(result.status));
+    return result;
 }
 [[nodiscard]] inline AuthoritativeCostResult
 score_exact_candidate_population(const AuthoritativeCostInput& input)
