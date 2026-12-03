@@ -590,7 +590,7 @@ bool AutoMatchViewModel::startJoint()
         error_=QStringLiteral("Direct AutoMatch requires the experimental ordinary recovery route.");
         emit changed();return false;
     }
-    return start_impl(1.0,1.0,1.0,1.0,1.0,0.0,true);
+    return start_impl(1.0,1.0,1.0,1.0,1.0,0.0,true,true);
 }
 bool AutoMatchViewModel::startDomain(int domain)
 {
@@ -603,7 +603,7 @@ bool AutoMatchViewModel::startDomain(int domain)
     }
     std::array<double,4> values{};
     values[static_cast<std::size_t>(domain)]=1.0;
-    return start_impl(1.0,values[0],values[1],values[2],values[3],0.0,true);
+    return start_impl(1.0,values[0],values[1],values[2],values[3],0.0,true,true);
 }
 bool AutoMatchViewModel::start(double total,double tonal,double dynamics,double stereo,
     double loudness,double ceiling)
@@ -616,7 +616,7 @@ bool AutoMatchViewModel::start_canonical_for_qualification(double total,double t
     return start_impl(total,tonal,dynamics,stereo,loudness,ceiling,true);
 }
 bool AutoMatchViewModel::start_impl(double total,double tonal,double dynamics,double stereo,
-    double loudness,double ceiling,bool canonical)
+    double loudness,double ceiling,bool canonical,bool direct_endpoint)
 {
     if(!owner()||refreshing_||!can_start()||can_adopt())return false;
     error_.clear();
@@ -676,6 +676,7 @@ bool AutoMatchViewModel::start_impl(double total,double tonal,double dynamics,do
         }
         auto research=can::clean_ui_search_policy(operation.value()->policy);
         auto permissions=can::clean_ui_permissions(legacyRecovery);
+        if(direct_endpoint)permissions=can::direct_endpoint_permissions(permissions,requested);
         // Qualification-only switch. Do not silently substitute a new
         // engine for the qualified default or fall back to REF_LINKED.
         if(legacyRecovery){

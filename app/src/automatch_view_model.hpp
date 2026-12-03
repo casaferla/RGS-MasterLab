@@ -126,7 +126,7 @@ signals:
     void changed();
 private:
     [[nodiscard]] bool owner()const;
-    bool start_impl(double total,double tonal,double dynamics,double stereo,double loudness,double ceiling,bool canonical);
+    bool start_impl(double total,double tonal,double dynamics,double stereo,double loudness,double ceiling,bool canonical,bool direct_endpoint=false);
     [[nodiscard]] bool canonical_selected()const noexcept{return canonicalSelected_;}
     [[nodiscard]] bool can_change_canonical_history(bool redo) const;
     bool change_canonical_history(bool redo);

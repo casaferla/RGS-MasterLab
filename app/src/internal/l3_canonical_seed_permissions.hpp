@@ -8,6 +8,21 @@ struct SeedPermissions final {
     std::array<bool,7> allow_activation{};
     bool allow_ordinary_additions{false};
 };
+// Direct Sequential scopes the mutation authority, not the numerical
+// reporting. Joint and historical Amount dispatch keep their own policy.
+// EQ can serve Stereo (SIDE routing); DEQ can serve Dynamics. The solver
+// role constraints and independent measurements remain separate gates.
+[[nodiscard]] inline SeedPermissions direct_endpoint_permissions(
+    SeedPermissions permission,const std::array<bool,4>& requested) noexcept {
+    const std::array<bool,7> allowed{
+        requested[3],requested[0]||requested[2],requested[0]||requested[1],
+        requested[1],requested[1],requested[2],requested[3]};
+    for(std::size_t k=0;k<allowed.size();++k){
+        permission.allow_payload_change[k]=permission.allow_payload_change[k]&&allowed[k];
+        permission.allow_activation[k]=permission.allow_activation[k]&&allowed[k];
+    }
+    return permission;
+}
 [[nodiscard]] inline bool seed_edit_allowed(const Baseline& baseline,Slot slot,
     const dsp::ModuleParameterPayload& payload,bool bypass,const SeedPermissions& permissions) {
     const auto index=slot_index(slot);

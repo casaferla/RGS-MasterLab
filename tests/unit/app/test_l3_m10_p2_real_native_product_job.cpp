@@ -1382,6 +1382,30 @@ private slots:
         QVERIFY(!canonical::exact_draft_current(*seven,*draftSix,seven->chain,seven->bindings));
         QVERIFY(!canonical::exact_draft_current(*six,*draftSix,seven->chain,seven->bindings));
     }
+    void canonicalDirectEndpointAuthorityIsDomainScoped() {
+        canonical::SeedPermissions all;
+        all.allow_payload_change.fill(true);all.allow_activation.fill(true);
+        all.allow_ordinary_additions=true;
+        const std::array<std::array<bool,7>,4> expected{{
+            {false,true,true,false,false,false,false},
+            {false,false,true,true,true,false,false},
+            {false,true,false,false,false,true,false},
+            {true,false,false,false,false,false,true}}};
+        for(std::size_t d=0;d<4;++d){
+            std::array<bool,4> mask{};mask[d]=true;
+            const auto limited=canonical::direct_endpoint_permissions(all,mask);
+            QVERIFY(limited.allow_payload_change==expected[d]);
+            QVERIFY(limited.allow_activation==expected[d]);
+            QVERIFY(limited.allow_ordinary_additions);
+        }
+        const auto joint=canonical::direct_endpoint_permissions(all,{true,true,true,true});
+        QVERIFY(joint.allow_payload_change==all.allow_payload_change);
+        QVERIFY(joint.allow_activation==all.allow_activation);
+        all.allow_payload_change[6]=false;all.allow_activation[0]=false;
+        const auto loudness=canonical::direct_endpoint_permissions(all,{false,false,false,true});
+        QVERIFY(!loudness.allow_payload_change[6]&&!loudness.allow_activation[0]);
+        QVERIFY(loudness.allow_activation[6]&&loudness.allow_payload_change[0]);
+    }
     void canonicalOrdinaryP2InsertionUsesSameFamilyPermission() {
         const auto base=canonical_fixture(false);QVERIFY(base);
         const auto p2=dsp::StreamingTruePeakLimiterParameters::create(-1.0,2.0,5);
