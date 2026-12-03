@@ -2050,12 +2050,15 @@ bool ProjectSessionViewModel::private_canonical_clean_route_available(bool expan
        !adapterModel_->supports_expanded_ordinary_editors(*masteringChainState_,previewController_))return false;
     const auto livePrimary=canonical::ordinary_primary_identity_of(*masteringChainState_);
     if(!canonical::valid_ordinary_primary_identity(livePrimary))return false;
-    // A persisted identity, when present, must still agree with the live
-    // primary owners. An invalid archive is never repaired by admission.
+    // A persisted identity must still own all installed primary slots.
+    // The existing ordinary identity contract admits filling an absent P2
+    // slot through the authorized live editor. The next leased snapshot
+    // writes and independently restores that exact identity; no archive
+    // is silently repaired, and no existing primary can be substituted.
     if(opened_){
         const auto primary=canonical::read_ordinary_primary_identity(opened_->document().extensions);
         if(!primary||!primary.value()->has_value()||
-           !canonical::ordinary_primary_identity_equal(primary.value()->value(),livePrimary))return false;
+           !canonical::ordinary_primary_identity_preserved(primary.value()->value(),livePrimary))return false;
     }
     const auto& ids=livePrimary.ids;
     return canonical::capture_additive_baseline(masteringChainState_->registry_snapshot(),
