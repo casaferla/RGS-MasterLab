@@ -3278,6 +3278,43 @@ private slots:
             for(std::size_t k=0;k<expandedBase->bindings.size();++k)QVERIFY(mixedWinner.bindings[k]==expandedBase->bindings[k]);
             qInfo("Canonical mixed ordinary search: existing=2 additive=1 attempts=%zu fresh PASS",
                 mixedRun.total_attempts());
+            const auto corrective=a::m11_frozen::assess_native_fixed_targets(*expandedFixed,amount,requested);
+            QVERIFY(corrective.valid_current&&!corrective.all_requested_targets_met);
+            const auto permitted=canonical::direct_endpoint_permissions(mixedConsent,corrective.corrective);
+            const canonical::EngineSeedRequest seedRequest{*expandedBase,48000,corrective.corrective,
+                0.0,mixedBudget,permitted,{},std::nullopt};
+            QVERIFY(canonical::valid_host_seed_output(seedRequest,mixed->stream));
+            auto malformed=mixed->stream;malformed.anchors.pop_back();
+            QVERIFY(!canonical::valid_host_seed_output(seedRequest,malformed));
+            QVERIFY(!malformed.anchor_for(*malformed.entries.back().candidate));
+            malformed=mixed->stream;malformed.anchors.front().center_identity={};
+            QVERIFY(!canonical::valid_host_seed_output(seedRequest,malformed));
+            malformed=mixed->stream;malformed.entries.back()=malformed.entries.front();
+            malformed.anchors.back()=malformed.anchors.front();
+            QVERIFY(!canonical::valid_host_seed_output(seedRequest,malformed));
+            const auto seedEngine=canonical::resolve_engine("QualificationSeed",1U,canonical::EngineScope::qualification);
+            QVERIFY(seedEngine);
+            const auto allocationBefore=mixedSerial;
+            const auto alternative=canonical::run_mixed_ordinary_native_search(*expandedBase,expandedOwners,
+                *pair.value(),*expandedFixed,spec,expandedGeneration,amount,requested,0.0,true,
+                mixedBudget,mixedConsent,mixedAllocate,{},std::nullopt,nullptr,nullptr,nullptr,*seedEngine);
+            QVERIFY(alternative&&alternative->experiment);
+            QCOMPARE(mixedSerial,allocationBefore); // no V1 bank or new UUIDs
+            QCOMPARE(alternative->stream.existing,std::size_t{2});
+            QCOMPARE(alternative->stream.additive,std::size_t{0});
+            QVERIFY(!alternative->diagnostic_candidate_ready()&&!alternative->authorizes_apply());
+            QCOMPARE(alternative->experiment->host_trial_calls,std::size_t{2});
+            QVERIFY(alternative->experiment->engine.id==canonical::EngineId::qualification_seed);
+            for(const auto& item:alternative->stream.entries) {
+                QVERIFY(item.candidate);
+                QCOMPARE(item.candidate->chain.instances().size(),expandedBase->chain.instances().size());
+            }
+            if(alternative->experiment->host_verified_proposal_ready()) {
+                QCOMPARE(alternative->experiment->fresh_attempts,std::size_t{1});
+                QVERIFY(alternative->experiment->selected_candidate->chain.instances().size()==expandedBase->chain.instances().size());
+            }
+            qInfo("QualificationSeed mixed generator: no V1 bank allocations; existing=2 additive=0; shared host attempts=%zu",
+                alternative->experiment->total_attempts());
         }
         // Same immutable input, seed stream, budget and native scoring.
         // This fixture's admission sample is synthetic, not an OS claim.
