@@ -14,6 +14,13 @@ namespace rgsml::app::l3_automatch::canonical {
     std::vector<std::vector<m09_frozen::NativePhysicalField>> fields(center.bindings.size());
     for(std::size_t j=0;j<u.size();++j){
         const auto& c=inventory.bindings[j];
+        // Recheck the additions-only boundary even for a caller-built
+        // inventory and a no-op value. Never authorize coordinates on
+        // the retained Fixed graph under the additive branch.
+        if(center.chain.instances().size()>baseline.chain.instances().size()&&
+           std::any_of(baseline.bindings.begin(),baseline.bindings.end(),[&](const auto& binding){
+               return binding.instance_id==c.request.instance;
+           }))return {};
         const auto actual=bind_coordinate(center,c.request,inventory.sample_rate);
         if(!actual||actual->initial_u!=c.initial_u||actual->initial_physical!=c.initial_physical||
            actual->reference_u!=c.reference_u||actual->weight!=c.weight||
