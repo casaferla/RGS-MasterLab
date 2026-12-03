@@ -739,7 +739,16 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
     const bool editorSmoke=qEnvironmentVariableIntValue("RGSML_L3_CANONICAL_EDITOR_SMOKE")==1;
     QVERIFY(!editorSmoke||(canonicalVmSmoke&&stereoSmoke&&nativeRateHz==48000U));
     const bool canonicalMusic=(fullTrackBenchmark&&qEnvironmentVariableIntValue("RGSML_L3_CANONICAL_MUSIC_DIAGNOSTIC")==1)||canonicalVmSmoke;
+    const auto terminalRecovery=qEnvironmentVariable("RGSML_L3_RECOVERY_TERMINAL",QStringLiteral("off"));
+    QVERIFY(terminalRecovery==QStringLiteral("off")||terminalRecovery==QStringLiteral("drive")||
+        terminalRecovery==QStringLiteral("input"));
+    const bool recoveryP2=terminalRecovery!=QStringLiteral("off");
+    QVERIFY(!recoveryP2||(canonicalMusic&&fullTrackBenchmark&&!canonicalVmSmoke&&
+        qEnvironmentVariableIntValue("RGSML_L3_CANONICAL_LIVE_OWNER")!=1&&
+        qEnvironmentVariableIntValue("RGSML_L3_CANONICAL_VIEWMODEL")!=1&&
+        qEnvironmentVariableIntValue("RGSML_L3_FULL_AMOUNT_CONTROL")!=1));
     const bool protectedP2Owner=qEnvironmentVariableIntValue("RGSML_L3_CANONICAL_PROTECTED_P2_OWNER")==1;
+    QVERIFY(!recoveryP2||!protectedP2Owner);
     QVERIFY(!protectedP2Owner||(canonicalMusic&&fullTrackBenchmark&&
         qEnvironmentVariableIntValue("RGSML_L3_CANONICAL_LIVE_OWNER")==1));
     Session session{{},canonicalMusic};
@@ -751,7 +760,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         auto baseRegistry=dsp::ModuleRegistry::create_dsp_package_v1();QVERIFY(baseRegistry);
         auto withDynamic=dsp::ModuleRegistry::with_dynamic_eq_offline(std::move(*baseRegistry.value()));QVERIFY(withDynamic);
         auto withTransient=dsp::ModuleRegistry::with_transient_shaper_offline(std::move(*withDynamic.value()));QVERIFY(withTransient);
-        if(protectedP2Owner){
+        if(protectedP2Owner||recoveryP2){
             auto withP2=dsp::ModuleRegistry::with_streaming_true_peak_preview(std::move(*withTransient.value()));
             QVERIFY(withP2);
             withTransient=std::move(withP2);
@@ -872,15 +881,16 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         session.eqViewModel->refreshFromAuthority();
         QVERIFY(session.masteringChainState->parametric_eq_parameters()==*neutralEq.value());
     }
-    if(protectedP2Owner){
+    if(protectedP2Owner||recoveryP2){
         const auto terminalId=dsp::ModuleInstanceId::from_uuid(
             *core::Uuid::parse("e6200000-0000-4000-8000-000000000006").value());
-        const auto settings=dsp::StreamingTruePeakLimiterParameters::create(-1.0,0.0,2);
+        const auto settings=dsp::StreamingTruePeakLimiterParameters::create(recoveryP2?0.0:-1.0,0.0,2);
         QVERIFY(terminalId&&settings);
         QVERIFY(session.masteringChainState->acquire_manual_p2(*terminalId.value(),*settings.value()));
         session.adapterModel->refreshFromAuthority();
         QCOMPARE(session.masteringChainState->module_count(),std::size_t{7});
         QVERIFY(session.masteringChainState->chain().instances().back().active());
+        if(recoveryP2)QVERIFY(session.masteringChainState->set_user_bypass(*terminalId.value(),true));
     }
     // This is deliberately a pure gain fixture. Preserve the MANUAL
     // nodes but make their bypass identity explicit before capture.
@@ -2306,7 +2316,8 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         }
         const auto ordinary=can::capture(owners.frozen_registry,owners.frozen_manual,owners.frozen_manual_bindings);
         QVERIFY(ordinary&&ordinary->inventory.usable());
-        QCOMPARE(ordinary->inventory.has_p2(),protectedP2Owner);
+        QCOMPARE(ordinary->inventory.has_p2(),protectedP2Owner||recoveryP2);
+        if(recoveryP2)QVERIFY(ordinary->chain.instances().back().user_bypass());
         if(protectedP2Owner)QVERIFY(ordinary->chain.instances().back().active());
         const auto& capturedEq=std::get<dsp::ParametricEqParameters>(ordinary->bindings[1].parameters);
         QCOMPARE(capturedEq.bands().size(),std::size_t{1});
@@ -2317,7 +2328,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         QVERIFY(prepared&&processed&&processedId);
         can::SeedPermissions permission;
         permission.allow_payload_change.fill(true);permission.allow_activation.fill(true);
-        permission.allow_payload_change[6]=false;permission.allow_activation[6]=false;
+        permission.allow_payload_change[6]=recoveryP2;permission.allow_activation[6]=recoveryP2;
         can::ScheduledSearchPolicy research;
         research.budget.total_attempts=16U;research.budget.seed_attempts=8U;
         research.budget.refinement.max_attempts=7U;research.budget.refinement.max_passes=2U;
@@ -2325,6 +2336,14 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         research.budget.refinement.balanced_residual_priority=true;
         research.allow_combined_stereo_hypothesis=true;
         research.diversified_joint_hypotheses=true;
+        if(recoveryP2){
+            using T=a::m10_frozen::Transform;
+            research.p2_coordinates=a::m09_frozen::NativeP2CoordinatePolicy{
+                {T::additive_or_linear,-12.0,0.0,0.0,1.0},
+                {T::additive_or_linear,-6.0,6.0,0.0,1.0}};
+            research.recovery_terminal_gain=terminalRecovery==QStringLiteral("drive")?
+                can::RecoveryTerminalGain::drive:can::RecoveryTerminalGain::input;
+        }
         const auto gainMode=qEnvironmentVariable("RGSML_L3_CANONICAL_GAIN_HYPOTHESES",QStringLiteral("0"));
         QVERIFY(gainMode==QStringLiteral("0")||gainMode==QStringLiteral("1"));
         research.bounded_input_gain_hypotheses=gainMode==QStringLiteral("1");
@@ -2454,7 +2473,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             policy.amount.global,policy.amount.domains[0],policy.amount.domains[1],policy.amount.domains[2],
             policy.amount.domains[3],policy.independent_ceiling_db_tp);
         qInfo("Canonical music begin Fs=%u slots=%zu P2=%s total_cap=%u seed_cap=%u refinement_cap=%u fresh_cap=%u complement_cap=%u repair_cap=%u tonal_gain_cap=%u",
-            static_cast<unsigned>(nativeRateHz),ordinary->bindings.size(),protectedP2Owner?"protected":"absent",research.budget.total_attempts,research.budget.seed_attempts,
+            static_cast<unsigned>(nativeRateHz),ordinary->bindings.size(),protectedP2Owner?"protected":recoveryP2?"isolated-recovery":"absent",research.budget.total_attempts,research.budget.seed_attempts,
             research.budget.refinement.max_attempts,research.budget.reserved_fresh_attempts,research.budget.complement_attempts,
             research.budget.peak_repair_attempts,research.budget.tonal_gain_attempts);
         // This is an isolated nonplaying qualification fixture, not a
@@ -2475,6 +2494,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                 return rgsml::app::offline::current_resource_sample(true);
             }});
         }
+        qInfo("Canonical music recovery terminal=%s",qPrintable(terminalRecovery));
         qInfo("Canonical music concurrency requested_seed_lanes=%d dependent_idir_lanes=1",
             laneMode==QStringLiteral("2")?2:1);
         std::unique_ptr<can::QtDiagnosticResult> directDiagnostic;
