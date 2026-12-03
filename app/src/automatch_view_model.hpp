@@ -38,6 +38,7 @@ class AutoMatchViewModel final : public QObject {
     Q_PROPERTY(QString verificationNote READ verification_note NOTIFY changed)
     Q_PROPERTY(bool canCopyVerificationDiagnostics READ can_copy_verification_diagnostics NOTIFY changed)
     Q_PROPERTY(QVariantList achievedMatch READ achieved_match NOTIFY changed)
+    Q_PROPERTY(QVariantList searchPreviewMatch READ search_preview_match NOTIFY changed)
     Q_PROPERTY(QStringList evaluatingDspTypes READ evaluating_dsp_types NOTIFY changed)
     Q_PROPERTY(int evaluatingDomainMask READ evaluating_domain_mask NOTIFY changed)
     Q_PROPERTY(bool breathingActive READ breathing_active NOTIFY changed)
@@ -83,6 +84,7 @@ public:
     [[nodiscard]] QString elapsed_time_text()const;
     [[nodiscard]] QString verification_note()const;
     [[nodiscard]] QVariantList achieved_match()const;
+    [[nodiscard]] QVariantList search_preview_match()const;
     [[nodiscard]] QStringList evaluating_dsp_types()const;
     [[nodiscard]] int evaluating_domain_mask()const;
     [[nodiscard]] bool breathing_active()const;
