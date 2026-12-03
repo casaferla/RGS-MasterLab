@@ -64,7 +64,12 @@ void AutoMatchViewModel::bind_offline_transport(PlaybackTransportViewModel& tran
     if(!owner()||transport.thread()!=thread()||offline_transport_)return;
     offline_transport_=&transport;
     connect(&transport,&PlaybackTransportViewModel::playbackChanged,this,
-        [this]{refresh_offline_playback();});
+        [this]{
+            refresh_offline_playback();
+            // The direct Product buttons reflect the actual transport
+            // admission, without polling or starting an analysis.
+            if(direct_ordinary_product_)emit changed();
+        });
     connect(&transport,&QObject::destroyed,this,[this]{offline_playback_->publish(false);});
     refresh_offline_playback();
 }
@@ -211,7 +216,9 @@ bool AutoMatchViewModel::can_start()const {
         product_.upstream.project.private_m12_audition_publication()!=
             ProjectSessionViewModel::M12AuditionPublication::pending&&
         product_.upstream.project.private_m12_match_state()!=
-            ProjectSessionViewModel::M12CurrentMatchState::manual_transfer;
+            ProjectSessionViewModel::M12CurrentMatchState::manual_transfer&&
+        (!direct_ordinary_product_||
+            product_.upstream.project.private_canonical_clean_route_available(true));
 }
 bool AutoMatchViewModel::can_adopt()const {
     return owner()&&!retirePreviousProject_&&!busy()&&(canonical_selected()?can::ProductUiProjection{*canonicalAction_}.can_adopt():action_.can_adopt());
