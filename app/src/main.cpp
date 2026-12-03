@@ -2459,8 +2459,27 @@ int main(int argc, char* argv[])
                 const auto layoutRecord=QStringLiteral("%1 amount-layout=%2\n")
                     .arg(name).arg(amountLayoutOk ? QStringLiteral("PASS") : QStringLiteral("FAIL")).toUtf8();
                 const bool layoutLogged=manifest.write(layoutRecord)==layoutRecord.size();
-                return logged && layoutLogged && minimumOk && panelOk && amountLayoutOk && !image.isNull()
+                const bool saved=logged && layoutLogged && minimumOk && panelOk && amountLayoutOk && !image.isNull()
                     && image.save(contextShotDir+"/"+name+".png","PNG");
+                if(!saved)return false;
+                if(name==QStringLiteral("minimum-automatch-direct")) {
+                    // Crop the exact same captured framebuffer, never redraw
+                    // or substitute a mockup. Map logical scene coordinates
+                    // into image pixels independently of Windows DPI scale.
+                    const auto logical=panel->mapRectToScene(panel->boundingRect());
+                    const double sx=static_cast<double>(image.width())/win->width();
+                    const double sy=static_cast<double>(image.height())/win->height();
+                    const QRect pixels=QRectF(logical.x()*sx,logical.y()*sy,
+                        logical.width()*sx,logical.height()*sy).toAlignedRect();
+                    if(pixels.isEmpty()||!image.rect().contains(pixels))return false;
+                    const auto crop=image.copy(pixels);
+                    if(crop.isNull()||!crop.save(contextShotDir+"/minimum-automatch-direct-detail.png","PNG"))
+                        return false;
+                    const auto detail=QStringLiteral("direct-detail exact-framebuffer crop=%1,%2,%3,%4\n")
+                        .arg(pixels.x()).arg(pixels.y()).arg(pixels.width()).arg(pixels.height()).toUtf8();
+                    return manifest.write(detail)==detail.size();
+                }
+                return true;
             };
             // The experimental direct layout needs only its changed surface.
             // Retain the full ordinary Product capture in the standard launch.
