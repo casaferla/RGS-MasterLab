@@ -2485,8 +2485,9 @@ int main(int argc, char* argv[])
                 }
                 return true;
             };
-            // The experimental direct layout needs only its changed surface.
-            // Retain the full ordinary Product capture in the standard launch.
+            // Qualify the candidate direct composition and every ordinary
+            // Product context in the SAME real window. The screenshot gate
+            // can then be reused unchanged after the default is promoted.
             if(autoMatchViewModel.endpoint_direct_mode()){
                 const bool directOk=invokeCheck("verifyDirectPushLayout");
                 const QByteArray directRecord=directOk
@@ -2494,14 +2495,6 @@ int main(int argc, char* argv[])
                     : QByteArrayLiteral("five-direct-3d-push-buttons-pointerless=FAIL\n");
                 ok=manifest.write(directRecord)==directRecord.size() && directOk && ok;
                 ok=capture(QStringLiteral("minimum-automatch-direct"))&&ok;
-                if(win->screen() && win->screen()->availableGeometry().width()>=1440
-                   && win->screen()->availableGeometry().height()>=900) {
-                    win->showMaximized();
-                    ok=capture(QStringLiteral("maximized-automatch-direct"))&&ok;
-                }
-                ok=manifest.flush()&&ok;
-                application.exit(ok?EXIT_SUCCESS:EXIT_FAILURE);
-                return;
             }
             const QStringList ordinaryKeys{QStringLiteral("INPUT_GAIN"),
                 QStringLiteral("PARAMETRIC_EQ"),QStringLiteral("DYNAMIC_EQ"),
@@ -2521,7 +2514,9 @@ int main(int argc, char* argv[])
             if(win->screen() && win->screen()->availableGeometry().width()>=1440
                && win->screen()->availableGeometry().height()>=900) {
                 win->showMaximized();
-                ok=capture(QStringLiteral("maximized-automatch"))&&ok;
+                ok=capture(autoMatchViewModel.endpoint_direct_mode()
+                    ?QStringLiteral("maximized-automatch-direct")
+                    :QStringLiteral("maximized-automatch"))&&ok;
                 panel->setProperty("activeContextMode",QStringLiteral("PREPARE_RESTORATION"));
                 ok=capture(QStringLiteral("maximized-prepare"))&&ok;
             } else {
