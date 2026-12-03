@@ -1,0 +1,71 @@
+{
+  "schema": "rgsml.mixed-ordinary-endpoints/2",
+  "initial": {
+    "pcm": "d883b8db96ce9ad8f9631ae1a4f163e3b31f07265119ca6f777ef8d86b33b492",
+    "slots": 6,
+    "graph_sha256": "fc1d0f740e4675db0f598fbcfc1fa1ff9d913c4f188c95bbd856c7080cd9b561"
+  },
+  "actions": [
+    {
+      "phase": "Joint",
+      "outcome": "actual_numerical_pass",
+      "pcm": "0673892eabfb1188c1cd47f44d51ace09346f86fd582c2376d99cc1fd1335cc1",
+      "slots": 7,
+      "scores": {
+        "total": 1.2426976388179134,
+        "tonal": 0.25135457112295256,
+        "dynamics": -0.09620156769478694,
+        "stereo": 4.565176490137146,
+        "loudness": 0.25046106170634186
+      },
+      "applied": true,
+      "graph": {
+        "before": "fc1d0f740e4675db0f598fbcfc1fa1ff9d913c4f188c95bbd856c7080cd9b561",
+        "after": "74b0470469f1e4ccb97b96bba5964e67945b3aaeee6e522f92d02867057f1752",
+        "elapsed_ms": 166400
+      }
+    },
+    {
+      "phase": "Sequential-Tonal",
+      "outcome": "no_candidate",
+      "pcm": "0673892eabfb1188c1cd47f44d51ace09346f86fd582c2376d99cc1fd1335cc1",
+      "slots": 7,
+      "scores": {
+        "total": 1.2426976388179134,
+        "tonal": 0.25135457112295256,
+        "dynamics": -0.09620156769478694,
+        "stereo": 4.565176490137146,
+        "loudness": 0.25046106170634186
+      },
+      "applied": false,
+      "graph": {
+        "before": "74b0470469f1e4ccb97b96bba5964e67945b3aaeee6e522f92d02867057f1752",
+        "after": "74b0470469f1e4ccb97b96bba5964e67945b3aaeee6e522f92d02867057f1752",
+        "elapsed_ms": 110300
+      }
+    }
+  ],
+  "archive_pcm": "0673892eabfb1188c1cd47f44d51ace09346f86fd582c2376d99cc1fd1335cc1",
+  "both_applied": false,
+  "archive_graph": {
+    "before": "74b0470469f1e4ccb97b96bba5964e67945b3aaeee6e522f92d02867057f1752",
+    "reopened": "74b0470469f1e4ccb97b96bba5964e67945b3aaeee6e522f92d02867057f1752"
+  },
+  "all_domains_comparable": true,
+  "actual_apply_witnesses": [
+    "Joint"
+  ],
+  "provenance": {
+    "schema": "rgsml.music-replay-provenance/1",
+    "commit": "dd1169d2f08e882f59df98308960bd903e0a3de1",
+    "executable_sha256": "5e560cd2e10ecbd27761b98e8d91fda4cb752329b5c748877972bed48f023586",
+    "wav_sha256": {
+      "prepared": "7b7c734f79c76e6e5b5559a54a37f932a898a8a9a3de3259d8ddf02f760b4f8d",
+      "reference": "59343c55dec42e08544280af2e019be66d6cf2cb4c6911b17253d1b4f4a9c5f7"
+    },
+    "profile": "mixed-ordinary-endpoints",
+    "run_id": 47187694165,
+    "run_attempt": 1
+  },
+  "report_sha256": "c7e3f27846a4d76c449f0e4d07a0e5fdf066e64725c3d6b31d34ae2a9931e36f"
+}
