@@ -254,12 +254,14 @@ jobs:
           $env:RGSML_CONTEXT_SCREENSHOT_DIR=$direct
           $env:RGSML_AM_ENDPOINT_DIRECT_TEST='1'
           $env:RGSML_L3_LEGACY_ORDINARY_RECOVERY='1'
+          $env:RGSML_L3_MIXED_ORDINARY_SEARCH='1'
           $env:QT_QUICK_BACKEND='software'
           $p=Start-Process -FilePath (Join-Path $stage 'bin/RGSMasterLab.exe') -PassThru -Wait
           if ($p.ExitCode -ne 0) { throw 'L3_DIRECT_CONTEXT_CAPTURE_FAILED' }
           $geometry=Get-Content -LiteralPath (Join-Path $direct 'capture-geometry.txt')
           $geometry | Write-Host
           if ($geometry -notcontains 'amount-editor-contract=PASS' -or
+              $geometry -notcontains 'five-direct-3d-push-buttons-pointerless=PASS' -or
               $geometry -notcontains 'minimum-automatch-direct amount-layout=PASS') {
             throw 'L3_DIRECT_ENDPOINT_CONTRACT_FAILED'
           }
