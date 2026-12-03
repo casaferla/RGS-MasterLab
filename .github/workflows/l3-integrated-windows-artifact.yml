@@ -1564,7 +1564,26 @@ jobs:
           elseif ($arms.parallel.companions -eq 0) { $status='inconclusive-no-companion' }
           elseif ($arms.serial.result -cne $arms.parallel.result) { $status='mismatch' }
           $ratio=if ($arms.parallel.search_seconds -gt 0 -and $arms.serial.search_seconds -gt 0) { $arms.serial.search_seconds / $arms.parallel.search_seconds } else { $null }
-          $evidence=@{status=$status;serial=$arms.serial;parallel=$arms.parallel;observed_search_speedup=$ratio;authorizes_default_parallel=$false} | ConvertTo-Json -Depth 5
+          # Historical same-WAV Product witness, CI64 M12 + independent M13.
+          # The comparison is descriptive: the legacy graph and budget differ.
+          # Numerical parity passing must never be confused with recovering quality.
+          $historical=@(16.947833894,5.904843781,5.713634546,1.091631810,55.081225438)
+          $domainNames=@('Total','Tonal','Dynamics','Stereo','Loudness')
+          $scoreText=($arms.serial.result -split ' scores=',2)[1]
+          $scores=@($scoreText -split ',')
+          if ($scores.Count -ne 5) { throw 'HISTORICAL_COMPARISON_SCORE_COUNT' }
+          $comparison=@()
+          $allRecovered=$true
+          for ($i=0; $i -lt 5; $i++) {
+            $value=0.0
+            $available=[double]::TryParse($scores[$i],[System.Globalization.NumberStyles]::Float,[System.Globalization.CultureInfo]::InvariantCulture,[ref]$value)
+            if ($available -and ([double]::IsNaN($value) -or [double]::IsInfinity($value))) { $available=$false }
+            $recovered=$available -and ($value+0.000001 -ge $historical[$i])
+            if (!$recovered) { $allRecovered=$false }
+            $comparison+=@{domain=$domainNames[$i];historical_pct=$historical[$i];current_pct=$(if($available){$value}else{$null});delta_pp=$(if($available){$value-$historical[$i]}else{$null});recovered=$recovered}
+          }
+          $historicalQuality=@{historical_run=64;historical_run_id=46307957075;historical_commit='010c2751dfe5368b697ac9b540066c3e2897b090';historical_attempts=48;current_policy='canonical ordinary chain, cap 16, protected P2';configuration='Total=80 Tonal=90 Dynamics=85 Stereo=95 Loudness=90 ceiling=0 dBTP';same_pinned_wav=$true;descriptive_only=$true;all_historical_scores_recovered=$allRecovered;domains=$comparison}
+          $evidence=@{status=$status;serial=$arms.serial;parallel=$arms.parallel;observed_search_speedup=$ratio;historical_quality=$historicalQuality;authorizes_default_parallel=$false} | ConvertTo-Json -Depth 7
           $evidence | Set-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'replay-product-parity.json') -Encoding utf8
           Write-Host $evidence
           $evidence >> $env:GITHUB_STEP_SUMMARY
