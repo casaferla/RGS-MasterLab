@@ -48,7 +48,8 @@ struct QtDiagnosticResult final {
        !m10_frozen::valid_native_definition_policy(policy.definitions)||
        policy.exact_generation.empty()||policy.generation_and_policy.empty()||policy.accepted_dependencies.empty()||
        !policy.exact_current_endpoint_safety_attested||!policy.file_based_lra_policy_attested||
-       !valid_search_budget(experiment.budget))return out;
+       !valid_search_budget(experiment.budget)||
+       (qualify_live_owner_bridge&&experiment.recovery_terminal_gain!=RecoveryTerminalGain::off))return out;
     const auto live_scope=qualify_live_owner_bridge?capture_canonical_live_registry_scope(captured):std::nullopt;
     if(qualify_live_owner_bridge&&!live_scope)return out;
     const auto owners=live_scope?*live_scope:captured.native_worker_scope();
