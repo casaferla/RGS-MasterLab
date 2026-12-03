@@ -1783,8 +1783,23 @@ private slots:
         QVERIFY(changedLimit);
         const canonical::SlotEdit unsafeP2{canonical::Slot::p2,limiterId,*changedLimit.value(),false};
         const auto p2Draft=canonical::draft_by_instance(*fixed,std::span<const canonical::SlotEdit>{&unsafeP2,1});
-        QVERIFY(p2Draft&&canonical::product_delta_permitted(*fixed,*p2Draft,scoped));
-        QVERIFY(!canonical::direct_endpoint_candidate_permitted(*fixed,*p2Draft,all,loudnessOnly));
+        // The candidate constructor already prohibits a ceiling/margin edit.
+        // Do not require an unsafe draft to pass an earlier production gate.
+        QVERIFY(!p2Draft);
+        // Independently challenge Apply with a self-consistent graph identity
+        // and a forbidden payload, not just a stale/tampered hash.
+        auto forged=seeds->back().candidate;
+        forged.bindings.back().parameters=*changedLimit.value();
+        const auto forgedIdentity=a::m10_frozen::exact_native_graph_content(
+            forged.chain,forged.bindings,*fixed->registry);
+        QVERIFY(forgedIdentity);
+        forged.candidate_identity=*forgedIdentity;
+        QVERIFY(!canonical::product_delta_permitted(*fixed,forged,scoped));
+        QVERIFY(!canonical::direct_endpoint_candidate_permitted(*fixed,forged,all,loudnessOnly));
+        const auto changedMargin=dsp::StreamingTruePeakLimiterParameters::create(-1.0,1.0,3);
+        QVERIFY(changedMargin);
+        const canonical::SlotEdit unsafeMargin{canonical::Slot::p2,limiterId,*changedMargin.value(),false};
+        QVERIFY(!canonical::draft_by_instance(*fixed,std::span<const canonical::SlotEdit>{&unsafeMargin,1}));
         const auto sidePayload=dsp::ParametricEqParameters::create({*side.value()});QVERIFY(sidePayload);
         const std::vector<canonical::OrdinaryAddition> sideAddition{
             {base->chain.instances().size(),eqId,"rgsml.dsp.parametric-eq",*sidePayload.value()}};
