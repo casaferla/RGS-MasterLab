@@ -800,6 +800,18 @@ QVariantList AutoMatchViewModel::achieved_match()const
     if(!amount||!verification||!verification->assessment().native_numerical_evidence_passed())return {};
     return a::measured_ui_reporting(*amount,verification->verified_reporting());
 }
+QVariantList AutoMatchViewModel::global_actual_match()const {
+    if(!owner()||retirePreviousProject_||transfer_busy()||transfer_ready()||!canonical_selected())return {};
+    const auto* actual=canonicalAction_->numerical_evidence();
+    if(!actual||!actual->passes())return {};
+    const a::m08_frozen::AmountConfig display{1.0,{1.0,1.0,1.0,1.0},0U};
+    return a::measured_ui_reporting(display,actual->global_reporting);
+}
+QVariantList AutoMatchViewModel::global_review_match()const {
+    if(!owner()||retirePreviousProject_||transfer_busy()||transfer_ready()||!canonical_selected())return {};
+    const a::m08_frozen::AmountConfig display{1.0,{1.0,1.0,1.0,1.0},0U};
+    return a::measured_ui_reporting(display,canonicalAction_->global_review_reporting());
+}
 QVariantList AutoMatchViewModel::search_preview_match()const {
     if(!owner()||retirePreviousProject_||transfer_busy()||transfer_ready()||!canonical_selected())return {};
     const auto snapshot=canonicalAction_->search_preview();

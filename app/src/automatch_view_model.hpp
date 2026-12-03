@@ -38,6 +38,8 @@ class AutoMatchViewModel final : public QObject {
     Q_PROPERTY(QString verificationNote READ verification_note NOTIFY changed)
     Q_PROPERTY(bool canCopyVerificationDiagnostics READ can_copy_verification_diagnostics NOTIFY changed)
     Q_PROPERTY(QVariantList achievedMatch READ achieved_match NOTIFY changed)
+    Q_PROPERTY(QVariantList globalActualMatch READ global_actual_match NOTIFY changed)
+    Q_PROPERTY(QVariantList globalReviewMatch READ global_review_match NOTIFY changed)
     Q_PROPERTY(QVariantList searchPreviewMatch READ search_preview_match NOTIFY changed)
     Q_PROPERTY(QVariantList reviewPreviewMatch READ review_preview_match NOTIFY changed)
     Q_PROPERTY(bool endpointButtonMode READ endpoint_button_mode CONSTANT)
@@ -87,6 +89,8 @@ public:
     [[nodiscard]] QString elapsed_time_text()const;
     [[nodiscard]] QString verification_note()const;
     [[nodiscard]] QVariantList achieved_match()const;
+    [[nodiscard]] QVariantList global_actual_match()const;
+    [[nodiscard]] QVariantList global_review_match()const;
     [[nodiscard]] QVariantList search_preview_match()const;
     [[nodiscard]] QVariantList review_preview_match()const;
     [[nodiscard]] bool endpoint_button_mode()const noexcept{return endpoint_button_mode_||endpoint_direct_mode_;}

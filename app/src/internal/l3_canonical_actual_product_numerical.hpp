@@ -11,6 +11,8 @@ struct ActualProductNumericalEvidence final {
     m08_frozen::NativeProximityPopulationResult measured_reporting;
     std::int64_t original_pair_ms{},actual_measurement_ms{},original_pair_overlap_us{};
     bool original_pair_dedicated{};
+    // Display-only full-domain reporting from the independent actual PCM.
+    m08_frozen::NativeProximityPopulationResult global_reporting{};
     [[nodiscard]] bool passes()const noexcept {
         return !ticket.empty()&&pcm_sha256.size()==64U&&
             bindings.complete_passing_evidence()&&proximity.all_required_pass()&&safety.passes()&&
@@ -76,7 +78,12 @@ struct ActualProductNumericalEvidence final {
         measured.levels,measured.tonal,measured.s03_s06,measured.selected_original_m20_ordinals,
         *measured.exact_full_resource_m16,candidate_owner,*population,amount,ceiling);
     if(stopped())return {};
-    return ActualProductNumericalEvidence{ticket,digest,std::move(bindings),std::move(proximity.conformance),
+    auto result=ActualProductNumericalEvidence{ticket,digest,std::move(bindings),std::move(proximity.conformance),
         std::move(safety),measured.exact_full_resource_m16->global_linear_peak(),std::move(proximity.verified)};
+    // All four domains are measured against the original PREPARED and
+    // REFERENCE from the same authenticated population, not the last Fixed.
+    // Keep the original requested-domain conformance and safety gates.
+    result.global_reporting=m08_frozen::measure_native_gold_proximity(*population,{true,true,true,true},true);
+    return result;
 }
 } // namespace rgsml::app::l3_automatch::canonical

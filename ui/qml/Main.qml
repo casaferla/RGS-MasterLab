@@ -915,20 +915,20 @@ ApplicationWindow {
         readonly property var endpointReport: {
             if (!buttonMode || !amountStore || !root.appAutoMatchModel || (!directMode && !endpointOn)) return null
             const vm = root.appAutoMatchModel
-            const actual = vm.achievedMatch
-            const review = vm.reviewPreviewMatch
+            const actual = directMode ? vm.globalActualMatch : vm.achievedMatch
+            const review = directMode ? vm.globalReviewMatch : vm.reviewPreviewMatch
             function measuredRows(rows, stage) {
                 if (!rows || rows.length !== 5) return null
-                for (let i = 0; i < 5; ++i)
-                    if (Math.abs(rows[i].requested - amountStore.amountValue(i)) > 0.00001) return null
+                if (!directMode)
+                    for (let i = 0; i < 5; ++i)
+                        if (Math.abs(rows[i].requested - amountStore.amountValue(i)) > 0.00001) return null
                 const row = rows[amountIndex]
-                // A conditional Total is not a global four-domain score.
-                if (directMode && amountIndex === 0 && !amountStore.allEndpointsSelected)
-                    return {stage: "Global Total unavailable for this single-domain report", available: false}
+                if (directMode && amountIndex === 0 && row.requestedDomainCount !== 4)
+                    return {stage: "Global Total unavailable", available: false}
                 return {stage: stage, available: row.available === true && Number.isFinite(row.achieved),
                         raw: row.achieved}
             }
-            const measured = vm.busy || vm.canAdopt ? null : measuredRows(actual, "Actual (M13 verified)")
+            const measured = vm.busy || vm.canAdopt ? null : measuredRows(actual, directMode ? "Actual (M13 measured, all domains)" : "Actual (M13 verified)")
             if (measured) return measured
             const candidate = vm.canAdopt ? measuredRows(review, "Candidate (fresh replay, not applied)") : null
             if (candidate) return candidate

@@ -51,6 +51,12 @@ public:
         if(!result.candidate_ready()||!result.candidate_fresh())return nullptr;
         return &result.candidate_fresh()->evidence().proximity;
     }
+    [[nodiscard]] m08_frozen::NativeProximityPopulationResult global_review_reporting()const {
+        if(!review_preview_reporting())return {};
+        const auto* fresh=review_->result().candidate_fresh();
+        if(!fresh||!fresh->conformance().native_numerical_evidence_passed())return {};
+        return m08_frozen::measure_native_gold_proximity(fresh->evidence().native_population,{true,true,true,true},true);
+    }
     [[nodiscard]] const m08_frozen::AmountConfig* review_preview_amount()const {
         return review_preview_reporting()?&session_->policy.amount:nullptr;
     }
