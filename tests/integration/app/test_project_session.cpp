@@ -2568,6 +2568,14 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                     can::music_report::proximity(role.c_str(),row.measured->proximity);
                     qInfo("Canonical topology peak name=%s linear=%.17g ceiling=%.17g",
                         row.name.c_str(),row.measured->full_m16_peak.value_or(-1.0),policy.independent_ceiling_db_tp);
+                    const auto& safety=row.measured->safety;
+                    qInfo("Canonical topology safety name=%s peak_pass=%d peak_reason=%d protected_pass=%d stereo_required=%d stereo_pass=%d stereo_reason=%d stereo_cutoff=%d",
+                        row.name.c_str(),safety.peak.passes()?1:0,static_cast<int>(safety.peak.reason),
+                        safety.protected_k.is_admissible()?1:0,safety.stereo_required?1:0,
+                        (!safety.stereo_required||(safety.stereo&&safety.stereo->passes_hard_gate()))?1:0,
+                        safety.stereo?static_cast<int>(safety.stereo->reason):-1,
+                        safety.stereo&&safety.stereo->low_end_cutoff_ordinal?
+                            static_cast<int>(*safety.stereo->low_end_cutoff_ordinal):-1);
                 }
                 if(row.fresh_conforming){
                     QVERIFY(row.fresh);
