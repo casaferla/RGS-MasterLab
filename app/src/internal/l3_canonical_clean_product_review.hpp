@@ -23,7 +23,8 @@ public:
         if(!session||!result||session->expected.exact_existing_linked_snapshot||
            session->baseline.document().referenceMatch!=project::OpaqueJsonValue::empty_object()||
            !result->candidate_ready()||!result->candidate()||!result->candidate_evidence())return {};
-        const auto owners=capture_canonical_live_registry_scope(session->capture);
+        const auto owners=result->recovered?capture_legacy_ordinary_scope(*session):
+            capture_canonical_live_registry_scope(session->capture);
         if(!owners)return {};
         const auto& policy=session->policy;
         const auto& preview=*result->apply_preview;
@@ -46,7 +47,8 @@ public:
     }
     [[nodiscard]] core::Status apply_for_qualification(ProjectSessionViewModel& projectOwner,
         bool confirmed)const {
-        const auto owners=capture_canonical_live_registry_scope(session_->capture);
+        const auto owners=result_->recovered?capture_legacy_ordinary_scope(*session_):
+            capture_canonical_live_registry_scope(session_->capture);
         if(!owners)return core::Status::failure(core::Error{core::ErrorCode::InvalidState,
             "L3_CANONICAL_REVIEW_OWNER_UNAVAILABLE"});
         const auto& policy=session_->policy;

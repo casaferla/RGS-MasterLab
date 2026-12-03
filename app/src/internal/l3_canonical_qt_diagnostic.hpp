@@ -184,7 +184,7 @@ struct QtDiagnosticResult final {
     QtDiagnosticResult out;
     const auto stopped=[&]{return cancellation&&cancellation->load(std::memory_order_acquire);};
     if(stopped()){out.phase=QtDiagnosticPhase::cancelled;return out;}
-    if(!permissions.allow_ordinary_additions||!allocate||!capture_canonical_live_registry_scope(session.capture))return out;
+    if(!permissions.allow_ordinary_additions||!allocate||!capture_legacy_ordinary_scope(session))return out;
     auto completed=run_native_qt_product_session_worker(session,allocate,cancellation);
     out.originals_ms=completed.original_pair_ms;
     out.original_pair_dedicated=completed.original_pair_dedicated;

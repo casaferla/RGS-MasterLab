@@ -43,7 +43,8 @@ namespace rgsml::app::l3_automatch::canonical {
     const CandidateDraft& after) noexcept {
     const auto original=inspect(before.chain,before.bindings);
     if(after.chain.instances().size()>before.chain.instances().size()){
-        if(!original.usable()||before.registry!=after.registry||
+        if(!before.inventory.usable()||before.registry!=after.registry||
+           !before.matches(before.chain,before.bindings)||
            after.baseline_identity!=before.graph_identity)return false;
         const auto adds=reconstruct_ordinary_additions(before.registry,before.chain,before.bindings,
             after.chain,after.bindings);

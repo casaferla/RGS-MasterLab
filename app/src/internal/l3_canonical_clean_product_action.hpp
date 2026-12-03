@@ -60,9 +60,12 @@ public:
            session.expected.exact_existing_linked_snapshot||
            session.baseline.document().referenceMatch!=project::OpaqueJsonValue::empty_object()||
            !current(session)||(experiment.recover_legacy_ordinary&&!permissions.allow_ordinary_additions))return false;
-        const auto owners=capture_canonical_live_registry_scope(session.capture);
-        if(!owners||!protected_product_p2_permissions(
-            inspect(owners->frozen_manual,owners->frozen_manual_bindings),permissions))return false;
+        const auto owners=experiment.recover_legacy_ordinary?capture_legacy_ordinary_scope(session):
+            capture_canonical_live_registry_scope(session.capture);
+        if(!owners)return false;
+        const auto baseline=experiment.recover_legacy_ordinary?capture_legacy_ordinary_baseline(session,*owners):
+            capture(owners->frozen_registry,owners->frozen_manual,owners->frozen_manual_bindings);
+        if(!baseline||!protected_product_p2_permissions(baseline->inventory,permissions))return false;
         try {
             auto input=std::make_shared<const NativeQtProductSession>(std::move(session));
             auto stop=std::make_shared<std::atomic<bool>>(false);
@@ -235,7 +238,8 @@ private:
         const auto now=fanout_.current_owner_snapshot();
         const auto pcm=selector_.processed_realization_snapshot();
         const auto id=selector_.processed_realization_id();
-        const auto owners=capture_canonical_live_registry_scope(session_->capture);
+        const auto owners=review_->result().recovered?capture_legacy_ordinary_scope(*session_):
+            capture_canonical_live_registry_scope(session_->capture);
         if(!snapshot||!now||!id||!owners)return fail(Phase::verification_incomplete,"L3_CANONICAL_READBACK_UNAVAILABLE");
         readback_=ActualProductReadback::capture(review_->transaction(),*snapshot.value(),product_.upstream.chain,
             *owners,pcm,*id,now->epoch);

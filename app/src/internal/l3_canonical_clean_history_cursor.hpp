@@ -61,8 +61,8 @@ private:
         if(!decoded)return {};
         const auto identity=ordinary_primary_identity_of(transaction_.typed().staged_ordinary());
         const auto stored=read_ordinary_primary_identity(document.extensions);
-        if(!stored||(redo!=stored.value()->has_value())||
-           (redo&&!ordinary_primary_identity_equal(stored.value()->value(),identity)))return {};
+        if(!stored||(redo&&!stored.value()->has_value())||
+           (stored.value()->has_value()&&!ordinary_primary_identity_equal(stored.value()->value(),identity)))return {};
         const auto reserved=ordinary_external_project_ids(document);
         auto state=MasteringChainState::restore_ordinary_instance_graph(live.registry_snapshot(),
             identity.chain_id,decoded->chain,decoded->bindings,identity.ids,reserved);
