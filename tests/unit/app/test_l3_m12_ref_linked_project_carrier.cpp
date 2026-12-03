@@ -1,4 +1,6 @@
 #include "internal/l3_m12_ref_linked_project_carrier.hpp"
+#include "internal/l3_canonical_ordinary_additions.hpp"
+#include "internal/l3_canonical_project_chain_codec.hpp"
 #include "internal/l3_m12_project_transaction_draft.hpp"
 #include "internal/l3_m12_p2_persisted_sound_guard.hpp"
 #include "internal/l3_m12_exact_postcommit_readback.hpp"
@@ -134,7 +136,41 @@ private slots:
     void userManualChainAndSingleModulePresetsAreStrictlyTyped();
     void optimizedManualP2CannotBeSilentlyPersistedAsDifferentSound();
     void ownedP2AndGainRoundtripUpdateAndSuspend();
+    void extraOrdinaryInstancesUseExistingTypedCarrier();
 };
+void M12NativeProjectCarrierTest::extraOrdinaryInstancesUseExistingTypedCarrier() {
+    namespace can=rgsml::app::l3_automatch::canonical;
+    auto base=dsp::ModuleRegistry::create_dsp_package_v1();
+    QVERIFY(base);
+    auto registry=std::make_shared<const dsp::ModuleRegistry>(std::move(*base.value()));
+    auto chain=dsp::ProcessingChain::create(*registry,{dsp::ProcessingStage::MASTER,dsp::ChainSegment::MANUAL});
+    QVERIFY(chain);
+    const auto first=id("dc000000-0000-4000-8000-000000000001");
+    const auto second=id("dc000000-0000-4000-8000-000000000002");
+    QVERIFY(chain.value()->add(first,"rgsml.dsp.gain",0));
+    const auto original=dsp::GainParameters::create(-1.0);
+    const auto added=dsp::GainParameters::create(4.0);
+    QVERIFY(original&&added);
+    const std::vector<dsp::ModuleExecutionBinding> bindings{{first,*original.value()}};
+    const std::vector<can::OrdinaryAddition> additions{{1U,second,"rgsml.dsp.gain",*added.value()}};
+    const auto staged=can::stage_ordinary_additions(registry,*chain.value(),bindings,additions);
+    QVERIFY(staged);
+    const auto carrier=can::encode_instance_graph_carrier(
+        uuid("dc000000-0000-4000-8000-000000000003"),staged->chain,staged->bindings,*registry);
+    QVERIFY(carrier);
+    QCOMPARE(carrier->modules.size(),std::size_t{2});
+    for(std::size_t i=0;i<carrier->modules.size();++i){
+        const auto& module=carrier->modules[i];
+        QVERIFY(module.owner=="USER"&&module.provenance=="MANUAL"&&module.linkState=="UNLINKED");
+        QVERIFY(!module.semanticNodeId);
+        QVERIFY(module.instanceId==staged->bindings[i].instance_id.uuid());
+        const auto decoded=dsp::decode_module_parameters_json(module.parameterSchemaId,module.parameters.canonical_utf8());
+        QVERIFY(decoded&&*decoded.value()==staged->bindings[i].parameters);
+    }
+    QVERIFY(carrier->modules[0].parameters!=carrier->modules[1].parameters);
+    // The existing production gate has NOT been opened by the carrier.
+    QVERIFY(!can::encode_project_chain(carrier->chainId,staged->chain,staged->bindings,*registry));
+}
 void M12NativeProjectCarrierTest::ownedP2AndGainRoundtripUpdateAndSuspend() {
     auto base=dsp::ModuleRegistry::create_dsp_package_v1();
     QVERIFY(base);
