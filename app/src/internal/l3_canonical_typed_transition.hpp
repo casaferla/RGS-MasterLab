@@ -13,7 +13,9 @@ public:
         const auto& candidate=graphs.preview().ordinary();
         if(live.chain_id().is_nil()||live.registry_snapshot()!=candidate.registry||
            !graphs.before_matches(live.chain(),live.execution_bindings(),linked,linked_bindings))return {};
-        auto staged=live.prepare_explicit_manual_preset_state(candidate.chain,candidate.bindings);
+        auto staged=graphs.preview().expanded()?
+            live.prepare_ordinary_additions_state(candidate.chain,candidate.bindings):
+            live.prepare_explicit_manual_preset_state(candidate.chain,candidate.bindings);
         if(!staged||staged.value()->chain_id()!=live.chain_id()||
            staged.value()->registry_snapshot()!=candidate.registry||
            !graphs.after_matches(staged.value()->chain(),staged.value()->execution_bindings(),

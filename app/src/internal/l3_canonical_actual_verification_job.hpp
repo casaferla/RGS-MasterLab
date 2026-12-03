@@ -21,7 +21,7 @@ public:
         const auto& preview=readback.transaction().typed().graphs().preview();
         const auto context=qualification_context(owners,*fixed,policy.exact_generation,
             policy.amount,policy.requested,policy.independent_ceiling_db_tp);
-        const auto candidateJob=NativeDraftJob::create(preview.rollback_ordinary(),preview.ordinary(),owners);
+        const auto candidateJob=NativeDraftJob::recreate(preview.rollback_ordinary(),preview.ordinary(),owners);
         const auto expected=candidateJob?qualification_ticket(*candidateJob,owners,policy.exact_generation,
             fixed->exact_fixed_ticket):std::nullopt;
         if(!expected||accepted.ticket!=*expected||!context||!accepted.context||!accepted.context->matches(*context)||

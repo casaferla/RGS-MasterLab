@@ -31,7 +31,7 @@ struct ActualProductNumericalEvidence final {
     const std::atomic<bool>* cancellation=nullptr) {
     const auto stopped=[&]{return cancellation&&cancellation->load(std::memory_order_acquire);};
     const auto& preview=readback.transaction().typed().graphs().preview();
-    const auto job=NativeDraftJob::create(preview.rollback_ordinary(),preview.ordinary(),search_owners);
+    const auto job=NativeDraftJob::recreate(preview.rollback_ordinary(),preview.ordinary(),search_owners);
     const auto context=qualification_context(search_owners,fixed,generation,amount,requested,ceiling);
     if(stopped()||!job||!context||!file_based_lra_policy_attested||
        !preview.render_owner_matches(search_owners)||!accepted.context||!accepted.context->matches(*context)||

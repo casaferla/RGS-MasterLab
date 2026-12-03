@@ -17,7 +17,7 @@ public:
         std::shared_ptr<const render::RenderResult> actual,core::RealizationId realization,
         std::uint64_t publication_epoch) {
         const auto& preview=transaction.typed().graphs().preview();
-        const auto job=NativeDraftJob::create(preview.rollback_ordinary(),preview.ordinary(),search_owners);
+        const auto job=NativeDraftJob::recreate(preview.rollback_ordinary(),preview.ordinary(),search_owners);
         if(!protected_product_p2_unchanged(preview.rollback_ordinary(),preview.ordinary())||
            !job||!preview.render_owner_matches(search_owners)||!actual||
            !realization.value||publication_epoch<=search_owners.current_owner.m18_owner_epoch||

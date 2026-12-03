@@ -11,7 +11,8 @@ public:
         const auto& next=preview.ordinary();
         const auto& legacy=preview.legacy();
         if(!base.registry||base.registry!=legacy.registry||
-           !exact_draft_current(base,next,base.chain,base.bindings)||
+           !(preview.expanded()?reconstruct_ordinary_additions(base.registry,base.chain,base.bindings,next.chain,next.bindings).has_value():
+               exact_draft_current(base,next,base.chain,base.bindings))||
            !legacy.matches(legacy.previous,legacy.previous_bindings)||
            !legacy.proposed.instances().empty())return {};
         // Stable ordinary identities cannot also be retired legacy IDs.
