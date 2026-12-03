@@ -2799,6 +2799,19 @@ ApplicationWindow {
                                 }
                                 return true
                             }
+                            // Independent screenshot witness: never let the
+                            // legacy amount-layout contract certify direct UI.
+                            function verifyDirectPushLayout() {
+                                if (!root.endpointDirectMode || !directMatching || !matching
+                                    || adaptiveStartAction.visible || !directMatchStatus.visible
+                                    || !directMatchActions.visible || amountDomains.count !== 4
+                                    || !totalAmount.verifyDirectPushOnly()) return false
+                                for (let i = 0; i < amountDomains.count; ++i) {
+                                    const control = amountDomains.itemAt(i)
+                                    if (!control || !control.verifyDirectPushOnly()) return false
+                                }
+                                return verifyAmountLayout()
+                            }
                             function verifyAmountEditorContract() {
                                 if (!matching || !autoMatchAmounts.amountsEditable) return false
                                 // Exercise the same pure predicate used by the live
