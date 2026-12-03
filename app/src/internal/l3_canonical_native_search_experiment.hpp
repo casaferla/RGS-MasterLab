@@ -6,6 +6,7 @@
 #include "l3_canonical_l01_target.hpp"
 #include "l3_canonical_host_trial_evaluator.hpp"
 #include "l3_canonical_host_trial_budget.hpp"
+#include "l3_canonical_host_engine_result_shape.hpp"
 #include <chrono>
 
 namespace rgsml::app::l3_automatch::canonical {
@@ -63,7 +64,9 @@ template<class Coordinates>
         return run_engine_v1_search(request,measure,coordinates,cancellation,parallel,preview);
     });
     if(!search||host_budget.denied()||
-       (!search->cancelled&&!stopped()&&host_budget.issued()!=search->qualification_attempts))return {};
+       (!search->cancelled&&!stopped()&&
+        (host_budget.issued()!=search->qualification_attempts||
+         !valid_host_engine_result_shape(*search,stream,budget))))return {};
     NativeSearchExperiment out{std::move(*search),{},{},0U,{},{},{},0,engine};
     if(out.search.cancelled||out.search.no_improvement||!out.search.refinement)return out;
     if(stopped()){out.search.cancelled=true;out.search.refinement.reset();out.search.original_anchor.reset();return out;}
