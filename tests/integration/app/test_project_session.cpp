@@ -1655,6 +1655,10 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         QVERIFY(!vm.review_text().contains(QStringLiteral("Add:")));
         QVERIFY(vm.achieved_match().isEmpty()&&!vm.can_undo()&&!vm.can_redo());
         QVERIFY(vm.verification_diagnostics_text().isEmpty());
+        const auto globalReview=vm.global_review_match();
+        QCOMPARE(globalReview.size(),qsizetype{5});
+        QCOMPARE(globalReview.front().toMap().value(QStringLiteral("requestedDomainCount")).toUInt(),4U);
+        QVERIFY(vm.global_actual_match().isEmpty());
         QVERIFY(ids()==initialIds&&session.masteringChainState->execution_bindings()==initialBindings);
         QVERIFY(session.selector.processed_realization_snapshot()==initialPcm);
         qInfo("Canonical ViewModel search: actual startProduct, cancellation, explicit review, no publication");
@@ -1673,6 +1677,16 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         QVERIFY(protectedTerminalCurrent());
         QVERIFY(session.selector.prepared_realization_snapshot()==initialPrepared);
         const auto measuredAchieved=vm.achieved_match();
+        const auto globalAchieved=vm.global_actual_match();
+        QCOMPARE(globalAchieved.size(),qsizetype{5});
+        QCOMPARE(globalAchieved.front().toMap().value(QStringLiteral("requestedDomainCount")).toUInt(),4U);
+        for(qsizetype i=0;i<globalAchieved.size();++i){
+            const auto actualRow=globalAchieved[i].toMap();
+            const auto selectedRow=measuredAchieved[i].toMap();
+            QCOMPARE(actualRow.value(QStringLiteral("available")),selectedRow.value(QStringLiteral("available")));
+            QCOMPARE(actualRow.value(QStringLiteral("achieved")),selectedRow.value(QStringLiteral("achieved")));
+        }
+        QVERIFY(vm.global_review_match().isEmpty());
         {
             const auto verification=vm.verification_diagnostics_text();
             const auto actualDigest=app::internal::native_pcm_sha256(appliedPcm->view());
@@ -1800,6 +1814,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         QVERIFY(vm.achieved_match().isEmpty()&&!vm.can_copy_verification_diagnostics());
         QVERIFY(vm.verification_diagnostics_text().isEmpty());
         QVERIFY(ids()==initialIds&&session.masteringChainState->execution_bindings()==initialBindings);
+        QVERIFY(vm.global_actual_match().isEmpty()&&vm.global_review_match().isEmpty());
         const auto undone=session.selector.processed_realization_snapshot();
         QVERIFY(undone);
         const auto undoParity=can::compare_pcm(initialPcm->view(),undone->view());
