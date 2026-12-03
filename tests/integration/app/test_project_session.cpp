@@ -16,6 +16,7 @@
 #include "l3_canonical_music_report.hpp"
 #include "l3_work_dynamics_witness.hpp"
 #include "internal/l3_project_p2_draft_preference.hpp"
+#include "internal/l3_ordinary_expanded_project_draft.hpp"
 #include "internal/l3_canonical_clean_session_checkpoint.hpp"
 #include "internal/l3_canonical_clean_apply_request.hpp"
 #include "internal/l3_canonical_clean_product_review.hpp"
@@ -418,6 +419,7 @@ private slots:
     void source_reset_vs_project_open();
     void stereo_ms_four_module_project_roundtrip_and_atomic_rejection();
     void product_default_stereo_ms_project_save_open_save_identity();
+    void expanded_ordinary_editors_save_open_and_atomic_rejection();
     void product_manual_match_dsps_project_roundtrip();
     void product_manual_match_transfer_transaction_data();
     void product_manual_match_transfer_transaction();
@@ -12009,6 +12011,93 @@ void ProjectSessionTest::product_manual_match_transfer_transaction()
     QVERIFY(imported.previewController->private_manual_transfer_preview_ticket()==reopenTicket);
     QVERIFY(imported.masteringChainState->execution_bindings()==author.masteringChainState->execution_bindings());
 
+}
+
+void ProjectSessionTest::expanded_ordinary_editors_save_open_and_atomic_rejection()
+{
+    namespace can=app::l3_automatch::canonical;
+    QTemporaryDir dir;QVERIFY(dir.isValid());
+    const auto source=wav(dir,QStringLiteral("expanded-ordinary.wav"),37);
+    QVERIFY(!source.isEmpty());
+    Session author;
+    author.source.selectSource(QUrl::fromLocalFile(source));
+    QVERIFY(author.source.has_source());
+    auto& live=*author.masteringChainState;
+    const auto uuid=[](const char* s){return *core::Uuid::parse(s).value();};
+    const auto id=[&](const char* s){return *dsp::ModuleInstanceId::from_uuid(uuid(s)).value();};
+    const auto eqId=id("de100000-0000-4000-8000-000000000001");
+    const auto gainId=id("de100000-0000-4000-8000-000000000002");
+    const auto band=dsp::EqBandParameters::create(uuid("de100000-0000-4000-8000-000000000003"),
+        true,dsp::EqFilterType::BELL,dsp::EqRouting::STEREO,dsp::BellPayload{1200.0,2.0,0.707});
+    QVERIFY(band);
+    const auto eq=dsp::ParametricEqParameters::create({*band.value()});
+    const auto gain=dsp::GainParameters::create(3.0);QVERIFY(eq&&gain);
+    const std::vector<can::OrdinaryAddition> additions{
+        {2U,eqId,"rgsml.dsp.parametric-eq",*eq.value()},
+        {3U,gainId,"rgsml.dsp.gain",*gain.value()}};
+    const auto prior=live.execution_bindings();
+    const auto stage=can::stage_ordinary_additions(live.registry_snapshot(),live.chain(),prior,additions);
+    QVERIFY(stage);
+    auto prepared=live.prepare_ordinary_additions_state(stage->chain,stage->bindings);
+    QVERIFY(prepared);
+    QVERIFY(author.adapterModel->supports_expanded_ordinary_editors(*prepared.value(),author.previewController.get()));
+    // Test setup only: owner adoption is not an AutoMatch Apply receipt.
+    live.adopt_chain_after_authorized_project_open(std::move(*prepared.value()));
+    author.adapterModel->refreshFromAuthority();
+    QCOMPARE(author.adapterModel->modules().size(),5);
+    QVERIFY(live.set_user_bypass(eqId,true));
+    const auto originalBindings=live.execution_bindings();
+    const auto first=dir.filePath(QStringLiteral("expanded-first.rgsml"));
+    author.project.saveProjectAs(QUrl::fromLocalFile(first));
+    QVERIFY2(QFileInfo::exists(first),qPrintable(author.project.error_message()));
+    const auto saved=load_project(first);QVERIFY(saved);
+    const auto primary=can::read_ordinary_primary_identity(saved.value()->document().extensions);
+    QVERIFY(primary&&primary.value()->has_value());
+    QVERIFY(can::ordinary_primary_identity_equal(primary.value()->value(),can::ordinary_primary_identity_of(live)));
+
+    Session reopened;
+    reopened.project.openProject(QUrl::fromLocalFile(first));
+    QVERIFY2(reopened.project.error_message().isEmpty(),qPrintable(reopened.project.error_message()));
+    QVERIFY(!reopened.project.degraded());
+    QCOMPARE(reopened.masteringChainState->module_count(),std::size_t{5});
+    QVERIFY(reopened.masteringChainState->execution_bindings()==originalBindings);
+    QVERIFY(*reopened.masteringChainState->is_bypassed(eqId).value());
+    reopened.adapterModel->selectModuleByInstanceId(QString::fromStdString(eqId.to_string()));
+    auto* eqAdapter=reopened.adapterModel->active_module();QVERIFY(eqAdapter&&eqAdapter->eq_view_model());
+    QVERIFY(eqAdapter->eq_view_model()!=reopened.eqViewModel.get());
+    eqAdapter->setBypass(false);
+    eqAdapter->eq_view_model()->setDraftGain(-2.0);QVERIFY(eqAdapter->eq_view_model()->commitDraft());
+    reopened.adapterModel->selectModuleByInstanceId(QString::fromStdString(gainId.to_string()));
+    auto* gainAdapter=reopened.adapterModel->active_module();QVERIFY(gainAdapter&&gainAdapter->gain_view_model());
+    QVERIFY(gainAdapter->gain_view_model()!=reopened.gainViewModel.get());
+    QVERIFY(gainAdapter->gain_view_model()->setGainDb(4.0));
+    QCOMPARE(reopened.gainViewModel->gain_db(),0.0);
+    const auto edited=reopened.masteringChainState->execution_bindings();
+    const auto second=dir.filePath(QStringLiteral("expanded-second.rgsml"));
+    reopened.project.saveProjectAs(QUrl::fromLocalFile(second));
+    QVERIFY2(QFileInfo::exists(second),qPrintable(reopened.project.error_message()));
+    reopened.project.openProject(QUrl::fromLocalFile(second));
+    QVERIFY2(reopened.project.error_message().isEmpty(),qPrintable(reopened.project.error_message()));
+    QVERIFY(reopened.masteringChainState->execution_bindings()==edited);
+    QVERIFY(!*reopened.masteringChainState->is_bypassed(eqId).value());
+
+    // Wrong role identity must be rejected before replacing the live graph.
+    auto invalidDoc=saved.value()->document();
+    auto invalidPrimary=primary.value()->value();
+    invalidPrimary.ids.eq=gainId;
+    const auto invalidExtension=can::with_ordinary_primary_identity(invalidDoc.extensions,invalidPrimary);
+    QVERIFY(invalidExtension);invalidDoc.extensions=*invalidExtension.value();
+    const auto invalid=project::ProjectSnapshot::create(std::move(invalidDoc),saved.value()->optional_entries());
+    QVERIFY(invalid);
+    const auto bad=dir.filePath(QStringLiteral("expanded-invalid.rgsml"));
+    QVERIFY(write_project(bad,*invalid.value()));
+    const auto beforeLocator=reopened.source.source_resource()->reference().locator();
+    const auto beforeName=reopened.project.project_display_name();
+    reopened.project.openProject(QUrl::fromLocalFile(bad));
+    QVERIFY(!reopened.project.error_message().isEmpty());
+    QVERIFY(reopened.masteringChainState->execution_bindings()==edited);
+    QCOMPARE(reopened.source.source_resource()->reference().locator(),beforeLocator);
+    QCOMPARE(reopened.project.project_display_name(),beforeName);
 }
 
 void ProjectSessionTest::product_default_stereo_ms_project_save_open_save_identity()
