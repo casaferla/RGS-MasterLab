@@ -177,6 +177,11 @@ jobs:
           $code=$LASTEXITCODE
           if (Test-Path -LiteralPath $report) {
             Get-Content -LiteralPath $report -Tail 100 | Write-Host
+            if ($code -ne 0) {
+              # The failed case can be earlier than the tail of 169 rows.
+              Select-String -LiteralPath $report -Pattern '^FAIL!|^QFATAL|^QCRITICAL' -Context 2,4 |
+                ForEach-Object { $_.ToString() | Write-Host }
+            }
             if (Select-String -LiteralPath $report -SimpleMatch 'Maximum amount of warnings exceeded' -Quiet) { throw 'REPLAY_QT_DIAGNOSTIC_TRUNCATED' }
           }
           if ($code -ne 0 -or !(Test-Path -LiteralPath $report)) { throw "AM_PAR_UNIT_FAILURE=$code" }
