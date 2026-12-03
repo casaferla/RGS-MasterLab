@@ -2462,6 +2462,19 @@ int main(int argc, char* argv[])
                 return logged && layoutLogged && minimumOk && panelOk && amountLayoutOk && !image.isNull()
                     && image.save(contextShotDir+"/"+name+".png","PNG");
             };
+            // The experimental direct layout needs only its changed surface.
+            // Retain the full ordinary Product capture in the standard launch.
+            if(qEnvironmentVariableIntValue("RGSML_AM_ENDPOINT_DIRECT_TEST")==1){
+                ok=capture(QStringLiteral("minimum-automatch-direct"))&&ok;
+                if(win->screen() && win->screen()->availableGeometry().width()>=1440
+                   && win->screen()->availableGeometry().height()>=900) {
+                    win->showMaximized();
+                    ok=capture(QStringLiteral("maximized-automatch-direct"))&&ok;
+                }
+                ok=manifest.flush()&&ok;
+                application.exit(ok?EXIT_SUCCESS:EXIT_FAILURE);
+                return;
+            }
             const QStringList ordinaryKeys{QStringLiteral("INPUT_GAIN"),
                 QStringLiteral("PARAMETRIC_EQ"),QStringLiteral("DYNAMIC_EQ"),
                 QStringLiteral("TRANSIENT_SHAPER"),QStringLiteral("COMPRESSOR"),

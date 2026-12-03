@@ -230,6 +230,30 @@ jobs:
               if (!(Test-Path -LiteralPath (Join-Path $shots $file))) { throw "L3_CONTEXT_CAPTURE_MISSING=$file" }
             }
           }
+      - name: Capture focused direct AutoMatch button layout
+        shell: pwsh
+        run: |
+          $stage=Join-Path $env:GITHUB_WORKSPACE 'build-l3-package/stage/L3-INTEGRATED-NONFQ'
+          $shots=Join-Path $env:RUNNER_TEMP 'l3-context-shots'
+          $direct=Join-Path $env:RUNNER_TEMP 'l3-direct-context-shots'
+          New-Item -ItemType Directory -Force $direct | Out-Null
+          $env:RGSML_CONTEXT_SCREENSHOT_DIR=$direct
+          $env:RGSML_AM_ENDPOINT_DIRECT_TEST='1'
+          $env:RGSML_L3_LEGACY_ORDINARY_RECOVERY='1'
+          $env:QT_QUICK_BACKEND='software'
+          $p=Start-Process -FilePath (Join-Path $stage 'bin/RGSMasterLab.exe') -PassThru -Wait
+          if ($p.ExitCode -ne 0) { throw 'L3_DIRECT_CONTEXT_CAPTURE_FAILED' }
+          $geometry=Get-Content -LiteralPath (Join-Path $direct 'capture-geometry.txt')
+          $geometry | Write-Host
+          if ($geometry -notcontains 'amount-editor-contract=PASS' -or
+              $geometry -notcontains 'minimum-automatch-direct amount-layout=PASS') {
+            throw 'L3_DIRECT_ENDPOINT_CONTRACT_FAILED'
+          }
+          if (!(Test-Path -LiteralPath (Join-Path $direct 'minimum-automatch-direct.png'))) {
+            throw 'L3_DIRECT_CONTEXT_CAPTURE_MISSING'
+          }
+          Copy-Item (Join-Path $direct '*.png') -Destination $shots
+          Copy-Item (Join-Path $direct 'capture-geometry.txt') -Destination (Join-Path $shots 'direct-capture-geometry.txt')
       - name: Qualify staged native manual Dynamic EQ and Transient Shaper GUI
         shell: pwsh
         run: |
@@ -254,6 +278,7 @@ jobs:
           path: |
             ${{ runner.temp }}/l3-context-shots/*.png
             ${{ runner.temp }}/l3-context-shots/capture-geometry.txt
+            ${{ runner.temp }}/l3-context-shots/direct-capture-geometry.txt
           if-no-files-found: error
           retention-days: 30
       - name: Include exact artifact provenance and physical replay checklist
