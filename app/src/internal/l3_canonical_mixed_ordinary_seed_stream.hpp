@@ -11,6 +11,7 @@ struct MixedOrdinarySeedStream final {
     std::vector<CoordinateInventory> anchors;
     std::size_t existing{},additive{};
     [[nodiscard]] std::optional<CoordinateInventory> anchor_for(const CandidateDraft& seed)const {
+        if(entries.size()!=anchors.size())return {};
         for(std::size_t i=0;i<entries.size();++i)
             if(entries[i].candidate&&entries[i].candidate->candidate_identity==seed.candidate_identity)
                 return anchors[i];
