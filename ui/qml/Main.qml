@@ -140,6 +140,8 @@ ApplicationWindow {
     // has installed all epoch guards and retained an exact verified M17 Master.
     readonly property var appAutoMatchModel: typeof autoMatchViewModel !== "undefined"
         ? autoMatchViewModel : null
+    // Deliberate process-local prototype; ordinary Amount projects remain unchanged.
+    readonly property bool endpointButtonMode: !!appAutoMatchModel && appAutoMatchModel.endpointButtonMode === true
     // One phase for every AutoMatch light; the candidate controls only
     // visibility, never the oscillator phase or the achieved numbers.
     readonly property bool autoMatchBreathing: !!appAutoMatchModel && appAutoMatchModel.breathingActive === true
@@ -905,6 +907,40 @@ ApplicationWindow {
         property bool labelAbove: true
         readonly property bool live: amountControl.matching
             && !!amountControl.amountStore && amountControl.amountStore.amountsEditable
+        readonly property bool buttonMode: root.endpointButtonMode && matching
+        readonly property bool endpointOn: buttonMode && !!amountStore && amountStore.endpointSelected(amountIndex)
+        readonly property bool endpointMixed: buttonMode && amountIndex === 0 && endpointOn && !amountStore.allEndpointsSelected
+        readonly property var endpointReport: {
+            if (!buttonMode || !amountStore || !root.appAutoMatchModel || !endpointOn) return null
+            const vm = root.appAutoMatchModel
+            const actual = vm.achievedMatch
+            const review = vm.reviewPreviewMatch
+            function measuredRows(rows, stage) {
+                if (!rows || rows.length !== 5) return null
+                for (let i = 0; i < 5; ++i)
+                    if (Math.abs(rows[i].requested - amountStore.amountValue(i)) > 0.00001) return null
+                const row = rows[amountIndex]
+                return {stage: stage, available: row.available === true && Number.isFinite(row.achieved),
+                        raw: row.achieved}
+            }
+            const measured = measuredRows(actual, "Actual (M13 verified)")
+            if (measured) return measured
+            const candidate = measuredRows(review, "Candidate (fresh replay, not applied)")
+            if (candidate) return candidate
+            if (vm.statusText === "SEARCHING") {
+                const rows = vm.searchPreviewMatch
+                if (rows && rows.length === 5) {
+                    const row = rows[amountIndex]
+                    return {stage: "Provisional candidate (" + row.phase + ")",
+                            available: row.available === true && Number.isFinite(row.rawPercentage),
+                            raw: row.rawPercentage}
+                }
+                return {stage: "Searching", available: false}
+            }
+            if (vm.statusText === "CHECKING RESULT" || vm.statusText === "APPLIED / RENDERING")
+                return {stage: "Awaiting independent measurement", available: false}
+            return null
+        }
         readonly property var achievedReport: {
             const reports = root.appAutoMatchModel ? root.appAutoMatchModel.achievedMatch : []
             if (!matching || !amountStore || !reports || reports.length !== 5) return null
@@ -936,7 +972,7 @@ ApplicationWindow {
                 && k.x >= -0.5 && k.y >= -0.5 && n.x >= -0.5
                 && e.x <= panel.width + 0.5 && e.y <= panel.height + 0.5
                 && knobItem.editable === amountControl.live
-                && numericItem.enabled === amountControl.live
+                && numericItem.enabled === (amountControl.live && !amountControl.buttonMode)
                 && (amountControl.matching || (knobItem.value === 0 && numericItem.rawText === "—"))
         }
         function exerciseDraftContract() {
@@ -996,7 +1032,7 @@ ApplicationWindow {
                 width: amountControl.boxWidth
                 height: 12
                 horizontalAlignment: Text.AlignHCenter
-                text: amountControl.amountLabel + " %"
+                text: amountControl.amountLabel + (amountControl.buttonMode ? "" : " %")
                 color: amountControl.matching ? amountControl.primaryText : amountControl.secondaryText
                 font.family: "Segoe UI"
                 font.pixelSize: 10
@@ -1012,7 +1048,18 @@ ApplicationWindow {
                 anchors.horizontalCenter: parent.horizontalCenter
                 prominent: amountControl.amountIndex === 0
                 stepSize: 1
-                interactionHint: (amountControl.amountIndex === 0
+                selectionMode: amountControl.buttonMode
+                selectionOn: amountControl.endpointOn
+                selectionMixed: amountControl.endpointMixed
+                endpointAvailable: amountControl.endpointReport !== null && amountControl.endpointReport.available
+                endpointValue: endpointAvailable ? amountControl.endpointReport.raw : 0
+                endpointStage: amountControl.endpointReport ? amountControl.endpointReport.stage : ""
+                onSelectionToggled: amountControl.amountStore.toggleEndpoint(amountControl.amountIndex)
+                interactionHint: amountControl.buttonMode
+                    ? (amountControl.amountIndex === 0 ? "Select all / clear all matching domains."
+                       : "Enable or exclude " + amountControl.amountLabel + " matching.")
+                      + "\nClick or press Space / Enter. The arc shows a measured result, not a target."
+                    : (amountControl.amountIndex === 0
                     ? "Overall strength of the reference match."
                     : "Strength of matching in the " + amountControl.amountLabel + " domain.")
                     + "\nDrag vertically or use the wheel / arrow keys in 1% steps."
@@ -1020,7 +1067,7 @@ ApplicationWindow {
                 breathingPhase: root.autoMatchBreath
                 breathingEnabled: amountControl.matching && root.autoMatchBreathing
                     && (amountControl.amountIndex === 0 || (root.autoMatchDomainMask & (1 << (amountControl.amountIndex - 1))) !== 0)
-                achievedAvailable: amountControl.achievedReport !== null
+                achievedAvailable: !amountControl.buttonMode && amountControl.achievedReport !== null
                 achievedScope: amountControl.amountIndex === 0 && achievedAvailable
                     && amountControl.achievedReport.requestedDomainCount !== undefined
                     && amountControl.achievedReport.requestedDomainCount < 4
@@ -1034,7 +1081,9 @@ ApplicationWindow {
                 onValueEdited: function(nextValue) {
                     amountControl.amountStore.setAmountValue(amountControl.amountIndex, nextValue)
                 }
-                Accessible.name: amountControl.amountLabel + " match amount"
+                Accessible.name: amountControl.amountLabel + (amountControl.buttonMode
+                    ? (amountControl.endpointMixed ? " partially selected" : amountControl.endpointOn ? " selected" : " not selected")
+                    : " match amount")
             }
             StudioNumericField {
                 id: numericItem
@@ -1049,13 +1098,15 @@ ApplicationWindow {
                 inputPixelSize: 13
                 labelText: amountControl.amountLabel + " %"
                 fieldName: "matchAmount" + amountControl.amountIndex
-                rawText: amountControl.matching && amountControl.amountStore
+                rawText: amountControl.buttonMode
+                    ? (amountControl.endpointMixed ? "MIX" : amountControl.endpointOn ? "ON" : "OFF")
+                    : amountControl.matching && amountControl.amountStore
                     ? amountControl.amountStore.amountDrafts[amountControl.amountIndex] : "—"
                 viewModel: draftAdapter
                 commitFocusTarget: knobItem
-                enabled: amountControl.live
+                enabled: amountControl.live && !amountControl.buttonMode
                 opacity: amountControl.matching ? 1.0 : 0.45
-                interactionHint: "0–100% in 1% steps · Enter or click away to apply · Esc to cancel"
+                interactionHint: amountControl.buttonMode ? "Selection state. Use the circular button." : "0–100% in 1% steps · Enter or click away to apply · Esc to cancel"
             }
         }
     }
@@ -1097,6 +1148,35 @@ ApplicationWindow {
             && !root.appAutoMatchModel.busy && !root.appAutoMatchModel.canAdopt
             && !root.appAutoMatchModel.transferReady && !root.monitorExclusive
 
+        // Do not rewrite an old saved Amount on load. The first deliberate
+        // toggle or endpoint-mode search commits a binary selection.
+        readonly property bool allEndpointsSelected: amountValues[0] > 0
+            && amountValues.slice(1).every(n => n > 0)
+        readonly property bool anyEndpointSelected: amountValues[0] > 0
+            && amountValues.slice(1).some(n => n > 0)
+        readonly property bool canDispatchAmounts: amountsEditable
+            && (!root.endpointButtonMode || anyEndpointSelected)
+        function endpointSelected(index) {
+            return index === 0 ? anyEndpointSelected : amountValues[0] > 0 && amountValues[index] > 0
+        }
+        function endpointValues() {
+            const domains = amountValues.slice(1).map(n => amountValues[0] > 0 && n > 0 ? 100 : 0)
+            return [domains.some(n => n > 0) ? 100 : 0].concat(domains)
+        }
+        function toggleEndpoint(index) {
+            if (!root.endpointButtonMode || !amountsEditable || index < 0 || index > 4) return false
+            let next = endpointValues()
+            if (index === 0) {
+                next = allEndpointsSelected ? [0,0,0,0,0] : [100,100,100,100,100]
+            } else {
+                next[index] = next[index] > 0 ? 0 : 100
+                next[0] = next.slice(1).some(n => n > 0) ? 100 : 0
+            }
+            if (!persistAmountValues(next)) return false
+            amountDrafts = next.map(n => String(n))
+            resultsRequested = false
+            return true
+        }
         function amountValue(index) { return amountValues[index] }
         function amountText(index) { return String(amountValues[index]) + "%" }
         function amountError(index) {
@@ -1142,11 +1222,14 @@ ApplicationWindow {
         }
         function startSearch() {
             const match = root.appAutoMatchModel
-            if (!match || !match.canStart || match.canAdopt || !amountsEditable) return false
-            // Validate every draft before committing any or starting a worker.
-            for (let i = 0; i < 5; ++i)
-                if (amountError(i).length > 0) return false
-            const committed = amountDrafts.map(raw => Number(String(raw).trim()))
+            if (!match || !match.canStart || match.canAdopt || !canDispatchAmounts) return false
+            // The prototype supplies only enabled/full or excluded/zero.
+            // Legacy Amount mode retains exact validation and persistence.
+            if (!root.endpointButtonMode)
+                for (let i = 0; i < 5; ++i)
+                    if (amountError(i).length > 0) return false
+            const committed = root.endpointButtonMode ? endpointValues()
+                : amountDrafts.map(raw => Number(String(raw).trim()))
             if (!persistAmountValues(committed)) return false
             amountDrafts = committed.map(n => String(n))
             const started = match.startProduct(amountValues[0]/100, amountValues[1]/100,
@@ -2136,7 +2219,7 @@ ApplicationWindow {
                         StudioMenuItem {
                             objectName: "menuAutoMatch"
                             text: "AutoMatch"
-                            enabled: !!root.appAutoMatchModel && root.appAutoMatchModel.canStart && autoMatchAmounts.amountsEditable
+                            enabled: !!root.appAutoMatchModel && root.appAutoMatchModel.canStart && autoMatchAmounts.canDispatchAmounts
                             onTriggered: {
                                 adaptiveContextWorkspace.activeContextMode = "GOLD_AUTOMATCH"
                                 autoMatchAmounts.startSearch()
@@ -2852,7 +2935,7 @@ ApplicationWindow {
                                             height: totalAmount.numericHeight
                                             minimumControlWidth: 0
                                             enabled: adaptiveContextWorkspace.matching
-                                                ? !!root.appAutoMatchModel && root.appAutoMatchModel.canStart && autoMatchAmounts.amountsEditable
+                                                ? !!root.appAutoMatchModel && root.appAutoMatchModel.canStart && autoMatchAmounts.canDispatchAmounts
                                                 : !!root.appMemoryAdvisor
                                             onClicked: {
                                                 if (adaptiveContextWorkspace.matching) autoMatchAmounts.startSearch()
