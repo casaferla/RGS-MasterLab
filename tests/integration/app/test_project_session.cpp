@@ -1072,6 +1072,9 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         QVERIFY(vm.can_start()&&!vm.busy()&&!vm.can_adopt());
         if(mixedOrdinaryMusic){
             QVERIFY(vm.endpoint_direct_mode()&&!canonicalVmSmoke&&!protectedP2Owner&&!canonicalProductEndpoint);
+            const auto initialDigest=app::internal::native_pcm_sha256(initialPcm->view());
+            QVERIFY(initialDigest.size()==64);
+            qInfo("Mixed ordinary music: initial PCM=%s slots=%zu",qPrintable(initialDigest),initialIds.size());
             // One changed-path qualification on the pinned musical pair.
             // Joint and subsequent Sequential are distinct user actions,
             // not two independent legacy optimizer campaigns.
