@@ -3130,6 +3130,23 @@ private slots:
             QVERIFY(!probed->diagnostic_candidate_ready()&&!probed->authorizes_apply());
             QVERIFY(!probed->selected_candidate&&!probed->fresh&&probed->fresh_attempts==0U);
             qInfo("QualificationProbe: one native trial, no refinement or publication; V1 remains default");
+            const auto seedEngine=canonical::resolve_engine("QualificationSeed",1U,canonical::EngineScope::qualification);
+            QVERIFY(seedEngine);
+            const auto seeded=canonical::run_native_search_experiment(*base,stream,owners,*pair.value(),
+                *fixed,spec,generation,amount,requested,0.0,true,integratedBudget,allow,
+                [&](const canonical::CandidateDraft& seed) {
+                    return canonical::seed_strength_coordinates(*base,seed,48000,allow);
+                },nullptr,nullptr,nullptr,*seedEngine);
+            QVERIFY(seeded&&seeded->engine.id==canonical::EngineId::qualification_seed);
+            QVERIFY(seeded->host_verified_proposal_ready());
+            QVERIFY(!seeded->diagnostic_candidate_ready()&&!seeded->authorizes_apply());
+            QVERIFY(!seeded->search.refinement&&!seeded->search.original_anchor);
+            QCOMPARE(seeded->host_trial_calls,std::size_t{2});
+            QCOMPARE(seeded->fresh_attempts,std::size_t{1});
+            QVERIFY(seeded->selected_candidate->candidate_identity==offered.candidate_identity);
+            QVERIFY(seeded->selected_evidence->ticket!=seeded->fresh->evidence().ticket);
+            QVERIFY(seeded->choice==canonical::SearchFinalChoice::seed);
+            qInfo("QualificationSeed: two native trials plus independent fresh PASS, no IDIR and no Product publication");
         }
         // One short native expanded-graph witness. Reuse the original
         // P/G pair but measure a NEW exact Fixed for the additional gain.
