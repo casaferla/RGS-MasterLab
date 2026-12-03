@@ -1,6 +1,8 @@
 #pragma once
 #include "l3_canonical_slots.hpp"
 #include "l3_m10_exact_native_graph_content.hpp"
+#include <rgsml/dsp/dynamic_eq_parameters.hpp>
+#include <rgsml/dsp/parametric_eq_parameters.hpp>
 #include <algorithm>
 #include <limits>
 #include <memory>
