@@ -4,7 +4,8 @@ import json
 import math
 from pathlib import Path
 import re
-from compare_l3_canonical_music import read_report, DOMAIN_NAMES
+from compare_l3_canonical_music import read_report, DOMAIN_NAMES, fingerprint
+from l3_canonical_quality_report import proximity
 from l3_music_replay_provenance import EXPECTED
 
 NAMES = (*DOMAIN_NAMES, "Total")
@@ -71,11 +72,64 @@ def diagnostic(record, provenance, expected_p2, cap, fixed_digest):
                 **compare_scores(scores))
 
 
+TOPOLOGY_NAMES = ("merged-peq", "split-peq", "merged-peq-late-gain-p2", "split-peq-late-gain-p2")
+WITNESS = re.compile(r"Canonical topology witness name=([\w-]+) measured=([01]) admissible=([01]) fresh=([01]) conforming=([01]) reason=([^\s]+)")
+PEAK = re.compile(r"Canonical topology peak name=([\w-]+) linear=([^\s]+) ceiling=([^\s]+)")
+
+
+def topology_witnesses(report, fixed_digest):
+    """Report each diagnostic graph without imputing missing scores or qualifying Apply."""
+    if fingerprint(report, "fixed") != fixed_digest:
+        raise ValueError("topology experiment Fixed identity differs from baseline")
+    matches = WITNESS.findall(report)
+    if len(matches) != len(TOPOLOGY_NAMES) or {row[0] for row in matches} != set(TOPOLOGY_NAMES):
+        raise ValueError("missing, duplicate or unknown topology witness")
+    peaks = PEAK.findall(report)
+    if len(peaks) != len({row[0] for row in peaks}):
+        raise ValueError("duplicate topology peak")
+    peak_map = {name: (finite(float(linear)), finite(float(ceiling))) for name, linear, ceiling in peaks}
+    if set(peak_map) != {row[0] for row in matches if row[1] == "1"}:
+        raise ValueError("topology peak ledger does not reconcile")
+
+    def scores_for(role):
+        result = proximity(report, role)
+        scores = {name: result["domains"][name]["raw_pct"] for name in DOMAIN_NAMES}
+        scores["Total"] = result["complete_total_pct"]
+        return dict(proximity=result, **compare_scores(scores))
+
+    rows = {}
+    for name, measured, admissible, fresh, conforming, reason in matches:
+        measured, admissible, fresh, conforming = (x == "1" for x in (measured, admissible, fresh, conforming))
+        if (admissible and not measured or fresh and not admissible or conforming and not fresh
+                or (reason == "none") != conforming):
+            raise ValueError("inconsistent topology witness disposition")
+        peak = ceiling = None
+        if measured:
+            peak, ceiling = peak_map[name]
+            if peak < 0:
+                if peak != -1:
+                    raise ValueError("invalid missing peak sentinel")
+                peak = None
+            if ceiling != 0:
+                raise ValueError("topology ceiling differs from historical experiment")
+            if admissible and peak is None:
+                raise ValueError("admissible topology lacks measured peak")
+        rows[name] = dict(measured=measured, admissible=admissible, fresh=fresh,
+                          conforming=conforming, reason=None if reason == "none" else reason,
+                          measured_peak_linear=peak, ceiling_db_tp=ceiling,
+                          measured_evidence=scores_for("topology-" + name + "-measured") if measured else None,
+                          fresh_evidence=scores_for("topology-" + name + "-fresh") if conforming else None)
+    return dict(schema="rgsml.ordinary-topology-witness/1", fixed_digest=fixed_digest,
+                same_fixed_population=True, arms=rows,
+                authorizes_product_apply=False, authorizes_default_change=False)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--baseline", type=Path, required=True)
     parser.add_argument("--legacy", type=Path, required=True)
     parser.add_argument("--directory", type=Path, required=True)
+    parser.add_argument("--require-topology", action="store_true")
     args = parser.parse_args()
     base = load(args.baseline)
     provenance = base["provenance"]
@@ -98,6 +152,14 @@ def main():
             result["arms"][name] = diagnostic(load(args.directory / (name + ".json")), provenance, topology, cap, fixed)
         except (OSError, KeyError, TypeError, ValueError) as exc:
             result["errors"][name] = str(exc)
+    if args.require_topology:
+        try:
+            if "ordinary-48" not in result["arms"]:
+                raise ValueError("ordinary-48 control unavailable")
+            result["ordinary_topology_witness"] = topology_witnesses(
+                read_report(args.directory / "ordinary-48.txt"), fixed)
+        except (OSError, KeyError, TypeError, ValueError) as exc:
+            result["errors"]["ordinary-topology-witness"] = str(exc)
     result["diagnostic_recovery_arms"] = [name for name, row in result["arms"].items()
                                          if row["same_fixed_population"] and row["all_historical_scores_recovered"]]
     result["interpretation"] = "Legacy actual and fresh canonical diagnostic are separate evidence classes. A changed Fixed population is not a controlled comparison. No candidate is not zero. No quality result authorizes Apply."
