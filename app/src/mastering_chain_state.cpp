@@ -890,7 +890,14 @@ core::Result<MasteringChainState> MasteringChainState::restore_ordinary_instance
         primary.transient,typed.template operator()<TransientShaperParameters>(primary.transient));
     if(!state)return state;
     auto restored=std::move(*state.value());
-    restored.chain_=graph;restored.additional_bindings_=std::move(extra);
+    auto full=ProcessingChain::restore(*registry,graph.context(),graph.revision(),
+        std::vector<ModuleInstance>(nodes.begin(),nodes.end()));
+    if(!full)return invalid();
+    restored.chain_=std::move(*full.value());restored.additional_bindings_=std::move(extra);
+    const auto exact_before=l3_automatch::m10_frozen::exact_native_graph_content(graph,bindings,*registry);
+    const auto exact_after=l3_automatch::m10_frozen::exact_native_graph_content(
+        restored.chain_,restored.execution_bindings(),*registry);
+    if(!exact_before||!exact_after||*exact_before!=*exact_after)return invalid();
     const auto actual=restored.execution_bindings();
     if(!std::equal(actual.begin(),actual.end(),bindings.begin(),bindings.end()))return invalid();
     return core::Result<MasteringChainState>::success(std::move(restored));
