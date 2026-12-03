@@ -18,6 +18,7 @@ private slots:
     void sharedNumericFocusAndReplacement();
     void eqGraphCoordinatesAgree();
     void autoMatchGlowTracksRolesWithoutSelectingRows();
+    void directAutoMatchPushHasNoRotaryOrToggleMutation();
 };
 
 void NumericFocusTest::sharedNumericFocusAndReplacement()
@@ -316,6 +317,90 @@ Window {
     QTRY_VERIFY(owner->property("tonalGlow").toDouble()<0.01&&owner->property("stereoGlow").toDouble()<0.01);
     QCOMPARE(owner->property("tonalValue").toDouble(),80.0);
     QCOMPARE(owner->property("stereoValue").toDouble(),95.0);
+}
+
+void NumericFocusTest::directAutoMatchPushHasNoRotaryOrToggleMutation()
+{
+    QQmlEngine engine;
+    engine.addImportPath(QLibraryInfo::path(QLibraryInfo::QmlImportsPath));
+    QQmlComponent component{&engine};
+    component.setData(R"qml(
+import QtQuick
+import QtQuick.Window
+import Rgsml.Ui 1.0
+Window {
+    id: win
+    width: 180; height: 140
+    visible: false
+    property int commands: 0
+    property int toggles: 0
+    property int edits: 0
+    StudioMatchKnob {
+        id: push
+        objectName: "directPush"
+        x: 50; y: 30
+        width: 66; height: width
+        directEndpoint: true
+        // Explicit direct push mode must not depend on toggle mode.
+        selectionMode: false
+        value: 81
+        endpointAvailable: true
+        endpointValue: 37.2
+        onDirectActivated: ++win.commands
+        onSelectionToggled: ++win.toggles
+        onValueEdited: ++win.edits
+    }
+    readonly property bool reliefValid: push.directReliefValid()
+}
+)qml",QUrl{QStringLiteral("qrc:/rgsml/tests/direct-push.qml")});
+    QScopedPointer<QObject> owner{component.create()};
+    QVERIFY2(owner,qPrintable(component.errorString()));
+    auto* window=qobject_cast<QQuickWindow*>(owner.data());
+    QVERIFY(window);
+    auto* push=window->findChild<QQuickItem*>(QStringLiteral("directPush"));
+    auto* face=window->findChild<QQuickItem*>(QStringLiteral("autoMatchDirectFace"));
+    auto* readout=window->findChild<QQuickItem*>(QStringLiteral("autoMatchCenterReadout"));
+    QVERIFY(push&&face&&readout);
+    window->show();
+    window->requestActivate();
+    QTRY_VERIFY(owner->property("reliefValid").toBool());
+    QVERIFY(!push->property("rotaryPointerVisible").toBool());
+    QVERIFY(readout->isVisible());
+    QCOMPARE(readout->property("text").toString(),QStringLiteral("37%"));
+    const QPoint centre=push->mapToScene(QPointF(33,33)).toPoint();
+    QTest::mousePress(window,Qt::LeftButton,Qt::NoModifier,centre);
+    QTRY_VERIFY(push->property("directDown").toBool());
+    QTRY_VERIFY(face->y()>=2.0);
+    QCOMPARE(owner->property("commands").toInt(),0);
+    QTest::mouseRelease(window,Qt::LeftButton,Qt::NoModifier,centre);
+    QTRY_COMPARE(owner->property("commands").toInt(),1);
+    QTRY_VERIFY(qAbs(face->y())<0.01);
+    push->forceActiveFocus();
+    QTest::keyPress(window,Qt::Key_Space);
+    QTRY_VERIFY(push->property("directDown").toBool());
+    QCOMPARE(owner->property("commands").toInt(),1);
+    QTest::keyRelease(window,Qt::Key_Space);
+    QTRY_COMPARE(owner->property("commands").toInt(),2);
+    QTest::keyClick(window,Qt::Key_Return);
+    QTRY_COMPARE(owner->property("commands").toInt(),3);
+    QTest::keyClick(window,Qt::Key_Up);
+    QTest::keyClick(window,Qt::Key_Home);
+    QTest::keyClick(window,Qt::Key_End);
+    QCOMPARE(push->property("value").toDouble(),81.0);
+    QCOMPARE(owner->property("toggles").toInt(),0);
+    QCOMPARE(owner->property("edits").toInt(),0);
+    QCOMPARE(owner->property("commands").toInt(),3);
+    QVERIFY(push->setProperty("endpointValue",-4.7));
+    QTRY_COMPARE(readout->property("text").toString(),QStringLiteral("-5%"));
+    QCOMPARE(push->property("fraction").toDouble(),0.0);
+    QVERIFY(push->setProperty("endpointAvailable",false));
+    QTRY_COMPARE(readout->property("text").toString(),QStringLiteral("—"));
+    QVERIFY(push->setProperty("editable",false));
+    QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,centre);
+    QCOMPARE(owner->property("commands").toInt(),3);
+    QCOMPARE(owner->property("toggles").toInt(),0);
+    QCOMPARE(owner->property("edits").toInt(),0);
+    window->close();
 }
 
 int main(int argc,char** argv)
