@@ -21,6 +21,7 @@ on:
           - canonical-product-parity
           - historical-quality-recovery
           - ordinary-topology
+          - legacy-ordinary-apply
           - canonical-endpoints
           - canonical-actual-endpoints
           - canonical-recovery
@@ -687,6 +688,31 @@ jobs:
             $residualLines | Set-Content -LiteralPath $residualReport
             Copy-Item -LiteralPath $parallel -Destination (Join-Path $env:RUNNER_TEMP 'replay-result.txt')
           }
+      - name: Qualify recovered legacy winner on actual ordinary Product and archive
+        if: steps.replay_profile.outputs.legacy_ordinary_apply == 'true'
+        shell: pwsh
+        run: |
+          $env:PATH="$env:GITHUB_WORKSPACE/6.8.3/msvc2022_64/bin;$env:PATH"
+          $env:RGSML_PLAYBACK_FIR_ROOT=Join-Path $env:GITHUB_WORKSPACE 'build-l3-package/generated/rgsml/fir'
+          $env:RGSML_L3_E2E_RATE='44100'
+          $env:QTEST_FUNCTION_TIMEOUT='4200000'
+          $env:RGSML_AM_PAR_REPLAY_MODE='serial'
+          $env:RGSML_L3_CANONICAL_MUSIC_DIAGNOSTIC='1'
+          $env:RGSML_L3_CANONICAL_VIEWMODEL='1'
+          $env:RGSML_L3_LEGACY_ORDINARY_RECOVERY='1'
+          $exe=@(Get-ChildItem build-l3-package -Filter rgsml_project_session_tests.exe -Recurse)
+          if ($exe.Count -ne 1) { throw 'LEGACY_ORDINARY_EXE_NOT_UNIQUE' }
+          $report=Join-Path $env:RUNNER_TEMP 'replay-legacy-ordinary-apply.txt'
+          & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -maxwarnings 0 -o "$report,txt"
+          $code=$LASTEXITCODE
+          if (!(Test-Path -LiteralPath $report)) { throw "LEGACY_ORDINARY_REPORT_MISSING exit=$code" }
+          Get-Content -LiteralPath $report -Tail 160 | Write-Host
+          if ($code -ne 0 -or !(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::nativeMeasuredWinnerUsesRealQtM12AndM13\(44k1\)' -Quiet)) { throw "LEGACY_ORDINARY_QTTEST_FAILED exit=$code" }
+          $numerical=@(Select-String -LiteralPath $report -Pattern 'Legacy ordinary recovery: actual numerical PASS added=[1-9][0-9]* pcm=[a-f0-9]{64} scores=')
+          if ($numerical.Count -ne 1 -or !(Select-String -LiteralPath $report -SimpleMatch 'Legacy ordinary recovery: archive reopened exact IDs, bindings and PCM' -Quiet)) { throw 'LEGACY_ORDINARY_ACTUAL_EVIDENCE_MISSING' }
+          if (Select-String -LiteralPath $report -SimpleMatch 'Maximum amount of warnings exceeded' -Quiet) { throw 'REPLAY_QT_DIAGNOSTIC_TRUNCATED' }
+          $numerical[0].Line >> $env:GITHUB_STEP_SUMMARY
+          'Actual numerical and archive evidence only; compare measured scores with historical CI159 before changing the default.' >> $env:GITHUB_STEP_SUMMARY
       - name: Run isolated canonical ordinary-chain music diagnostic
         if: steps.replay_profile.outputs.quality == 'true'
         shell: pwsh
@@ -1986,6 +2012,7 @@ jobs:
             ${{ runner.temp }}/replay-product-parity.json
             ${{ runner.temp }}/replay-canonical-quality.json
             ${{ runner.temp }}/replay-ordinary-topology.json
+            ${{ runner.temp }}/replay-legacy-ordinary-apply.txt
             ${{ runner.temp }}/replay-canonical-comparison.txt
             ${{ runner.temp }}/replay-canonical-recovery.txt
             ${{ runner.temp }}/replay-canonical-recovery-quality.json

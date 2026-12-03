@@ -77,6 +77,15 @@ class ProfileTests(unittest.TestCase):
                             if k not in ("profile", "canonical_endpoints")))
         self.assertEqual(outputs("quality")["canonical_endpoints"], "false")
 
+    def test_legacy_ordinary_apply_runs_only_recovered_product(self):
+        value = outputs(resolve("push", head_message="qualification [music=legacy-ordinary-apply]"))
+        self.assertEqual(value, outputs(resolve("workflow_dispatch", "legacy-ordinary-apply")))
+        self.assertEqual(value["legacy_ordinary_apply"], "true")
+        self.assertTrue(all(v == "false" for k, v in value.items()
+                            if k not in ("profile", "legacy_ordinary_apply")))
+        self.assertEqual(routing("legacy-ordinary-apply"), dict(profile="legacy-ordinary-apply",
+            run_music="true", run_public="false", run_rates="false"))
+
     def test_ordinary_topology_reuses_one_current_control_without_legacy(self):
         value = outputs(resolve("push", head_message="research [music=ordinary-topology]"))
         self.assertEqual(value, outputs(resolve("workflow_dispatch", "ordinary-topology")))
