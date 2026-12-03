@@ -106,6 +106,36 @@ def observe_process(process, wall_cap):
                 sampled_private_usage_max_bytes=private_max if count else None)
 
 
+HOST_SUMMARY = re.compile(
+    r"AutoMatch host summary: engine=(\S+) terminal=(\S+) cap=(\d+) reserve=(\d+) "
+    r"evaluations=(\d+) receipts=(\d+) fresh=(\d+) parallel=([01])$"
+)
+TERMINALS = {"failed", "cancelled", "no_admissible_candidate", "no_proposal",
+             "no_improvement", "fresh_rejected", "verified_candidate"}
+
+
+def parse_host_summaries(report):
+    """Native accounting, not an inferred render count. Older V1 logs may omit it."""
+    summaries = []
+    for line in report.splitlines():
+        if "AutoMatch host summary:" not in line:
+            continue
+        match = HOST_SUMMARY.search(line.rstrip())
+        if not match:
+            raise ValueError("malformed host summary")
+        engine, terminal, cap, reserve, evaluations, receipts, fresh, parallel = match.groups()
+        cap, reserve, evaluations, receipts, fresh = map(int, (cap, reserve, evaluations, receipts, fresh))
+        if (terminal not in TERMINALS or reserve != 1 or cap <= reserve
+                or evaluations > cap-reserve or receipts > evaluations or fresh > reserve
+                or (terminal == "verified_candidate" and (receipts == 0 or fresh != 1))
+                or (terminal == "fresh_rejected" and fresh != 1)):
+            raise ValueError("unreconciled host summary")
+        summaries.append(dict(engine=engine, terminal=terminal, cap=cap, reserve=reserve,
+                              evaluations=evaluations, receipts=receipts, fresh=fresh,
+                              parallel_requested=parallel == "1"))
+    return summaries
+
+
 def summarize(samples, expected_order):
     if [x["arm"] for x in samples] != expected_order:
         raise ValueError("incomplete or misordered collection")
@@ -125,6 +155,7 @@ def summarize(samples, expected_order):
             "wall_ms_median": statistics.median(x["wall_ms"] for x in group),
             "wall_ms_all": [x["wall_ms"] for x in group],
             "observed_peak_working_set_bytes_all": [x["observed_peak_working_set_bytes"] for x in group],
+            "host_summaries_present_all": [bool(x.get("host_summaries")) for x in group],
         }
     return dict(complete_usable_collection=bool(valid), functional_witness_exact=parity,
                 arms=by_arm, performance_qualified=False,
@@ -208,6 +239,7 @@ def main():
                     raise ValueError("truncated report")
                 evidence = attach_graph_evidence(parse_report(raw), raw)
                 evidence["provenance"] = provenance[arm]
+                sample["host_summaries"] = parse_host_summaries(raw)
                 sample["evidence"] = evidence
             except ValueError as exc:
                 sample["error"] = str(exc)
