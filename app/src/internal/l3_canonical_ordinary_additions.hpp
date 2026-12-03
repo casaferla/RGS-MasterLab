@@ -95,4 +95,32 @@ struct StagedOrdinaryAdditions final {
     if(!after)return {};
     return StagedOrdinaryAdditions{std::move(registry),std::move(*graph.value()),std::move(next),*identity,*after};
 }
+// Recover a proposal from the exact graph delta, not from caller-provided
+// addition claims. Existing nodes and their typed bindings must be unchanged.
+// This also protects previously materialized ordinary processors.
+[[nodiscard]] inline std::optional<std::vector<OrdinaryAddition>> reconstruct_ordinary_additions(
+    std::shared_ptr<const dsp::ModuleRegistry> registry,
+    const dsp::ProcessingChain& before,std::span<const dsp::ModuleExecutionBinding> before_bindings,
+    const dsp::ProcessingChain& after,std::span<const dsp::ModuleExecutionBinding> after_bindings,
+    std::span<const core::Uuid> protected_ids={}) {
+    const auto old=before.instances(),next=after.instances();
+    if(!registry||before_bindings.size()!=old.size()||after_bindings.size()!=next.size()||
+       next.size()<=old.size()||before.context()!=after.context())return {};
+    std::vector<OrdinaryAddition> additions;
+    std::size_t cursor=0;
+    for(std::size_t i=0;i<next.size();++i){
+        if(after_bindings[i].instance_id!=next[i].instance_id())return {};
+        if(cursor<old.size()&&old[cursor].instance_id()==next[i].instance_id()){
+            if(old[cursor]!=next[i]||before_bindings[cursor]!=after_bindings[i])return {};
+            ++cursor;
+        }else additions.push_back({cursor,next[i].instance_id(),
+            std::string(next[i].module_type_id()),after_bindings[i].parameters});
+    }
+    if(cursor!=old.size())return {};
+    const auto staged=stage_ordinary_additions(registry,before,before_bindings,additions,protected_ids);
+    if(!staged||staged->chain.revision()!=after.revision()||
+       !std::equal(staged->chain.instances().begin(),staged->chain.instances().end(),next.begin(),next.end())||
+       !std::equal(staged->bindings.begin(),staged->bindings.end(),after_bindings.begin(),after_bindings.end()))return {};
+    return additions;
+}
 } // namespace rgsml::app::l3_automatch::canonical
