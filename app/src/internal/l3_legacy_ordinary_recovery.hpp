@@ -5,6 +5,28 @@
 #include "l3_native_qt_product_session.hpp"
 
 namespace rgsml::app::l3_automatch::canonical {
+[[nodiscard]] inline std::optional<Baseline> capture_legacy_ordinary_baseline(
+    const NativeQtProductSession& session,const m10_frozen::P2NativeProductWorkerScope& owners) {
+    const auto primary=read_ordinary_primary_identity(session.baseline.document().extensions);
+    if(!primary)return {};
+    if(!primary.value()->has_value())
+        return capture(owners.frozen_registry,owners.frozen_manual,owners.frozen_manual_bindings);
+    const auto& identity=primary.value()->value();
+    if(session.baseline.document().pipeline.masteringChainId!=identity.chain_id)return {};
+    const auto& ids=identity.ids;
+    return capture_additive_baseline(owners.frozen_registry,owners.frozen_manual,owners.frozen_manual_bindings,
+        {ids.gain,ids.eq,ids.dynamic_eq,ids.transient,ids.compressor,ids.stereo,ids.p2});
+}
+[[nodiscard]] inline std::optional<m10_frozen::P2NativeProductWorkerScope> capture_legacy_ordinary_scope(
+    const NativeQtProductSession& session) {
+    const auto primary=read_ordinary_primary_identity(session.baseline.document().extensions);
+    if(!primary)return {};
+    if(primary.value()->has_value()&&
+       session.baseline.document().pipeline.masteringChainId!=primary.value()->value().chain_id)return {};
+    return capture_canonical_live_registry_scope(session.capture,
+        primary.value()->has_value()?&primary.value()->value():nullptr);
+}
+
 // Reuse the already measured legacy winner, original P/G observations and
 // Fixed. No second optimization, no projection into singleton slots, no
 // claim that an accepted legacy receipt verifies a different ordinary graph.
@@ -28,9 +50,9 @@ struct LegacyOrdinaryRecovery final {
        session.baseline.document().referenceMatch!=project::OpaqueJsonValue::empty_object())return {};
     const auto& policy=session.policy;
     const auto legacyOwners=session.capture.native_worker_scope();
-    const auto owners=capture_canonical_live_registry_scope(session.capture);
+    const auto owners=capture_legacy_ordinary_scope(session);
     if(!owners)return {};
-    const auto base=capture(owners->frozen_registry,owners->frozen_manual,owners->frozen_manual_bindings);
+    const auto base=capture_legacy_ordinary_baseline(session,*owners);
     const auto accepted=build_native_qt_measured_plan(session.capture,policy,completed,session.plan_id,session.controller_id);
     if(!base||!accepted)return {};
     const auto staged=m12_frozen::stage_current_native_search_winner(*accepted,completed.result.search,

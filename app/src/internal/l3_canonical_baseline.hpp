@@ -33,4 +33,46 @@ struct Baseline final {
     return Baseline{std::move(registry),std::move(*copy.value()),
         {bindings.begin(),bindings.end()},*identity,inventory};
 }
+// The additive engine may run again on a previously expanded project.
+// Primary slot UUIDs are explicit persisted roles, never inferred from
+// the first occurrence of a module type. Do not feed this inventory to
+// the original singleton-slot coordinate solver.
+[[nodiscard]] inline std::optional<Baseline> capture_additive_baseline(
+    std::shared_ptr<const dsp::ModuleRegistry> registry,const dsp::ProcessingChain& chain,
+    std::span<const dsp::ModuleExecutionBinding> bindings,
+    const std::array<std::optional<dsp::ModuleInstanceId>,7>& primary) {
+    if(!registry||chain.context()!=dsp::ProcessingChainContext{dsp::ProcessingStage::MASTER,dsp::ChainSegment::MANUAL})return {};
+    const auto nodes=chain.instances();
+    if(nodes.size()!=bindings.size()||nodes.size()<6U)return {};
+    Inventory inventory;
+    for(std::size_t k=0;k<6U;++k)if(!primary[k])return {};
+    for(std::size_t i=0;i<nodes.size();++i){
+        const auto& node=nodes[i];
+        if(node.owner()!=dsp::ModuleOwner::USER||node.provenance()!=dsp::ModuleProvenance::MANUAL||
+           node.link_state()!=dsp::ModuleLinkState::UNLINKED||node.semantic_node_id()||
+           !binding_matches_instance(node,bindings[i]))return {};
+        const auto slot=slot_for_type(node.module_type_id());
+        if(!slot)return {};
+        const auto k=*slot_index(*slot);
+        if(primary[k]&&node.instance_id()==*primary[k]){
+            if(inventory.positions[k])return {};
+            inventory.positions[k]=i;
+        }else if(*slot==Slot::p2)return {};
+        if(*slot==Slot::p2&&i+1U!=nodes.size())return {};
+    }
+    std::optional<std::size_t> last;
+    for(std::size_t k=0;k<7U;++k){
+        if(primary[k].has_value()!=inventory.positions[k].has_value())return {};
+        if(inventory.positions[k]){
+            if(last&&*last>=*inventory.positions[k])return {};
+            last=inventory.positions[k];
+        }
+    }
+    inventory.status=inventory.positions[6]?InventoryStatus::ready:InventoryStatus::missing_p2;
+    const auto identity=m10_frozen::exact_native_graph_content(chain,bindings,*registry);
+    if(!identity)return {};
+    auto copy=dsp::ProcessingChain::restore(*registry,chain.context(),chain.revision(),{nodes.begin(),nodes.end()});
+    if(!copy)return {};
+    return Baseline{std::move(registry),std::move(*copy.value()),{bindings.begin(),bindings.end()},*identity,inventory};
+}
 } // namespace rgsml::app::l3_automatch::canonical
