@@ -59,6 +59,13 @@ class ProfileTests(unittest.TestCase):
                             if k not in ("profile", "canonical_endpoints")))
         self.assertEqual(outputs("quality")["canonical_endpoints"], "false")
 
+    def test_historical_recovery_profile_is_focused(self):
+        value = outputs(resolve("push", head_message="research [music=historical-quality-recovery]"))
+        self.assertEqual(value, outputs(resolve("workflow_dispatch", "historical-quality-recovery")))
+        self.assertTrue(all(value[k] == "true" for k in ("quality", "legacy_serial", "historical_quality_recovery")))
+        self.assertTrue(all(v == "false" for k, v in value.items()
+                            if k not in ("profile", "quality", "legacy_serial", "historical_quality_recovery")))
+
     def test_product_parity_is_focused(self):
         value = outputs(resolve("push", head_message="focused [music=canonical-product-parity]"))
         self.assertEqual(value, outputs(resolve("workflow_dispatch", "canonical-product-parity")))
