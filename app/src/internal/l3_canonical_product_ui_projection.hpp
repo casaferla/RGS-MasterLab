@@ -186,7 +186,7 @@ public:
     }
     [[nodiscard]] QString failure_diagnostics_text()const {
         if(action_.phase()!=Phase::failed&&action_.phase()!=Phase::no_candidate&&
-            action_.phase()!=Phase::verification_incomplete)return {};
+            action_.phase()!=Phase::no_correction&&action_.phase()!=Phase::verification_incomplete)return {};
         auto text=QString::fromStdString(action_.error());
         const auto* diagnostic=action_.diagnostic_for_qualification();
         if(diagnostic) {
