@@ -1,0 +1,57 @@
+import copy
+import json
+from pathlib import Path
+import unittest
+
+from l3_engine_ab_collect import balanced_order, summarize
+
+
+class MatchedCollectionTest(unittest.TestCase):
+    def setUp(self):
+        path = Path(__file__).resolve().parents[2] / "docs/architecture/evidence/ci180-mixed-ordinary-endpoints.json"
+        baseline = json.loads(path.read_text(encoding="utf-8-sig"))
+        self.order = balanced_order(2)
+        self.samples = []
+        for i, arm in enumerate(self.order):
+            evidence = copy.deepcopy(baseline)
+            if arm == "B":
+                evidence["provenance"]["commit"] = "b" * 40
+            self.samples.append(dict(arm=arm, wall_ms=1000+i, exit_code=0, timed_out=False,
+                                     memory_samples=1, observed_peak_working_set_bytes=1024,
+                                     evidence=evidence))
+
+    def test_counterbalanced_order(self):
+        self.assertEqual(self.order, ["A", "B", "B", "A"])
+        self.assertEqual(balanced_order(4), ["A", "B", "B", "A", "B", "A", "A", "B"])
+        for n in (0, 1, 3):
+            with self.assertRaises(ValueError):
+                balanced_order(n)
+
+    def test_complete_collection_is_not_performance_qualification(self):
+        result = summarize(self.samples, self.order)
+        self.assertTrue(result["complete_usable_collection"])
+        self.assertTrue(result["functional_witness_exact"])
+        self.assertFalse(result["performance_qualified"])
+        self.assertFalse(result["evaluation_cap_verified"])
+        self.assertFalse(result["graph_receipt_parity_qualified"])
+        self.assertEqual(result["arms"]["A"]["runs"], 2)
+
+    def test_functional_regression_is_visible(self):
+        self.samples[1]["evidence"]["actions"][0]["scores"]["dynamics"] = -123.0
+        self.assertFalse(summarize(self.samples, self.order)["functional_witness_exact"])
+
+    def test_failed_or_unmeasured_sample_cannot_be_discarded(self):
+        self.samples[1]["timed_out"] = True
+        result = summarize(self.samples, self.order)
+        self.assertFalse(result["complete_usable_collection"])
+        self.assertIsNone(result["functional_witness_exact"])
+        self.assertEqual(result["arms"]["B"]["runs"], 2)
+        self.samples[1]["timed_out"] = False
+        self.samples[1]["memory_samples"] = 0
+        self.assertFalse(summarize(self.samples, self.order)["complete_usable_collection"])
+        with self.assertRaises(ValueError):
+            summarize(self.samples[:-1], self.order)
+
+
+if __name__ == "__main__":
+    unittest.main()
