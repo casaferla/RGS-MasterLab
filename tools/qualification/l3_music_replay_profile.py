@@ -5,6 +5,8 @@ import re
 
 PROFILES = {
     "quality": (True, False, False, False),
+    "product-only": (False, False, False, False),
+    "public-corpus": (False, False, False, False),
     "legacy-parity": (False, True, True, False),
     "dynamics-order": (False, False, True, True),
     "transition": (True, True, True, True),
@@ -88,13 +90,29 @@ def outputs(profile):
     }
 
 
+def routing(profile):
+    """Select expensive jobs once, before allocating any Windows runner."""
+    if profile not in PROFILES:
+        raise ValueError("unknown CI profile")
+    public = profile in ("public-corpus", "canonical-endpoints", "canonical-actual-endpoints")
+    return {
+        "profile": profile,
+        "run_music": str(profile != "product-only" and not public).lower(),
+        "run_public": str(public).lower(),
+        "run_rates": str(profile == "canonical-native-rates").lower(),
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--event", default=os.environ.get("GITHUB_EVENT_NAME", ""))
     parser.add_argument("--dispatch-profile", default=os.environ.get("RGSML_MUSIC_DISPATCH_PROFILE", ""))
     parser.add_argument("--head-message", default=os.environ.get("RGSML_MUSIC_HEAD_MESSAGE", ""))
+    parser.add_argument("--routing", action="store_true")
     args = parser.parse_args()
-    for k, v in outputs(resolve(args.event, args.dispatch_profile, args.head_message)).items():
+    profile = resolve(args.event, args.dispatch_profile, args.head_message)
+    selected = routing(profile) if args.routing else outputs(profile)
+    for k, v in selected.items():
         print(f"{k}={v}")
 
 

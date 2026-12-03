@@ -12,6 +12,8 @@ on:
         type: choice
         options:
           - quality
+          - product-only
+          - public-corpus
           - legacy-parity
           - dynamics-order
           - transition
@@ -41,7 +43,31 @@ on:
 permissions:
   contents: read
 jobs:
+  route:
+    name: Select focused CI scope
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      profile: ${{ steps.scope.outputs.profile }}
+      run_music: ${{ steps.scope.outputs.run_music }}
+      run_public: ${{ steps.scope.outputs.run_public }}
+      run_rates: ${{ steps.scope.outputs.run_rates }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate and resolve scope before allocating expensive runners
+        id: scope
+        env:
+          RGSML_MUSIC_DISPATCH_PROFILE: ${{ inputs.music_profile }}
+          RGSML_MUSIC_HEAD_MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          set -euo pipefail
+          python tools/qualification/test_l3_music_replay_profile.py
+          python tools/qualification/l3_music_replay_profile.py --routing | tee -a "$GITHUB_OUTPUT" "$GITHUB_STEP_SUMMARY"
+          echo 'Product regressions always required; skipped music jobs are not current audio qualification.' >> "$GITHUB_STEP_SUMMARY"
   product:
+    needs: route
     runs-on: windows-2022
     timeout-minutes: 120
     steps:
@@ -481,7 +507,8 @@ jobs:
           retention-days: 14
 
   music_replay:
-    if: ${{ !((github.event_name == 'workflow_dispatch' && (inputs.music_profile == 'canonical-endpoints' || inputs.music_profile == 'canonical-actual-endpoints')) || (github.event_name == 'push' && (contains(github.event.head_commit.message, '[music=canonical-endpoints]') || contains(github.event.head_commit.message, '[music=canonical-actual-endpoints]')))) }}
+    needs: route
+    if: needs.route.outputs.run_music == 'true'
     name: Music Replay (80/90/85/95/90)
     runs-on: windows-2022
     timeout-minutes: 180
@@ -2006,7 +2033,8 @@ jobs:
           if (Test-Path -LiteralPath $dir) { Remove-Item -LiteralPath $dir -Recurse -Force }
 
   public_music_corpus:
-    if: ${{ !((github.event_name == 'workflow_dispatch' && (inputs.music_profile == 'canonical-product-parity' || inputs.music_profile == 'historical-quality-recovery')) || (github.event_name == 'push' && (contains(github.event.head_commit.message, '[music=canonical-product-parity]') || contains(github.event.head_commit.message, '[music=historical-quality-recovery]')))) }}
+    needs: route
+    if: needs.route.outputs.run_public == 'true'
     name: Public lossless Music Corpus (diagnostic, full Amount)
     runs-on: windows-2022
     timeout-minutes: 180
@@ -2058,8 +2086,8 @@ jobs:
       - name: Run independent public corpus pairs
         shell: pwsh
         env:
-          RGSML_ENDPOINT_SWEEP: ${{ (github.event_name == 'workflow_dispatch' && inputs.music_profile == 'canonical-endpoints') || (github.event_name == 'push' && contains(github.event.head_commit.message, '[music=canonical-endpoints]')) }}
-          RGSML_ACTUAL_ENDPOINTS: ${{ (github.event_name == 'workflow_dispatch' && inputs.music_profile == 'canonical-actual-endpoints') || (github.event_name == 'push' && contains(github.event.head_commit.message, '[music=canonical-actual-endpoints]')) }}
+          RGSML_ENDPOINT_SWEEP: ${{ needs.route.outputs.profile == 'canonical-endpoints' }}
+          RGSML_ACTUAL_ENDPOINTS: ${{ needs.route.outputs.profile == 'canonical-actual-endpoints' }}
         run: |
           $env:PATH="$env:GITHUB_WORKSPACE/6.8.3/msvc2022_64/bin;$env:PATH"
           $env:RGSML_PLAYBACK_FIR_ROOT=Join-Path $env:GITHUB_WORKSPACE 'build-l3-package/generated/rgsml/fir'
@@ -2133,7 +2161,8 @@ jobs:
 
   native_music_rates:
     name: Native music ${{ matrix.rate }} Hz / ${{ matrix.arm }}
-    if: (github.event_name == 'workflow_dispatch' && inputs.music_profile == 'canonical-native-rates') || (github.event_name == 'push' && contains(github.event.head_commit.message, '[music=canonical-native-rates]'))
+    needs: route
+    if: needs.route.outputs.run_rates == 'true'
     runs-on: windows-2022
     timeout-minutes: 180
     strategy:
@@ -2256,8 +2285,8 @@ jobs:
 
   native_music_rates_summary:
     name: Reconcile complete native music architecture matrix
-    needs: [native_music_rates, music_replay]
-    if: (github.event_name == 'workflow_dispatch' && inputs.music_profile == 'canonical-native-rates') || (github.event_name == 'push' && contains(github.event.head_commit.message, '[music=canonical-native-rates]'))
+    needs: [route, native_music_rates, music_replay]
+    if: needs.route.outputs.run_rates == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
