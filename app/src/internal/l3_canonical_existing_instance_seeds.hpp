@@ -124,6 +124,14 @@ existing_instance_seeds(const Baseline& baseline,std::int64_t sample_rate,
             const SlotEdit edit{coordinate.request.slot,coordinate.request.instance,*payload,false};
             auto draft=draft_by_instance(baseline,std::span<const SlotEdit>{&edit,1});
             if(!draft||!product_delta_permitted(baseline,*draft,allowed))continue;
+            // A seed must remain addressable by the same frozen rule for
+            // the subsequent existing IDIR refinement; do not silently
+            // invent a new range or direction after the initial probe.
+            const auto rebound=bind_coordinate(*draft,coordinate.request,sample_rate);
+            if(!rebound||rebound->transform.kind()!=coordinate.transform.kind()||
+               rebound->transform.lower()!=coordinate.transform.lower()||
+               rebound->transform.upper()!=coordinate.transform.upper()||
+               rebound->weight!=coordinate.weight)continue;
             const auto duplicate=[&](const auto& prior){return prior.candidate.candidate_identity==draft->candidate_identity;};
             if(std::any_of(out.begin(),out.end(),duplicate)||std::any_of(pair.begin(),pair.end(),duplicate))continue;
             pair.push_back({coordinate.request,u,std::move(*draft)});
@@ -133,5 +141,45 @@ existing_instance_seeds(const Baseline& baseline,std::int64_t sample_rate,
         if(out.size()==limit)break;
     }
     return out;
+}
+// Keep the admitted seed's own coordinate in the bounded inventory, then
+// use the same domain-scoped, round-robin Fixed inventory for independent
+// refinement. No mutation of other fields or hidden reference rebase.
+[[nodiscard]] inline std::optional<CoordinateInventory>
+existing_instance_refinement_inventory(const Baseline& baseline,const ExistingInstanceSeed& seed,
+    std::int64_t sample_rate,const SeedPermissions& permissions,const std::array<bool,4>& requested,
+    std::optional<m09_frozen::NativeP2CoordinatePolicy> p2_policy={}) {
+    const auto fixed=existing_instance_coordinates(baseline,sample_rate,permissions,requested,p2_policy);
+    const auto allowed=direct_endpoint_permissions(permissions,requested);
+    if(!fixed||!product_delta_permitted(baseline,seed.candidate,allowed))return {};
+    const auto delta=draft_delta(baseline,seed.candidate);
+    if(!delta||delta->size()!=1U||delta->front().instance!=seed.coordinate.instance||
+       delta->front().slot!=seed.coordinate.slot)return {};
+    const auto first=std::find_if(fixed->begin(),fixed->end(),[&](const auto& bound){
+        return same_coordinate(bound.request,seed.coordinate)&&bound.request.slot==seed.coordinate.slot;
+    });
+    if(first==fixed->end())return {};
+    const auto anchor=bind_coordinate(seed.candidate,first->request,sample_rate);
+    if(!anchor||!std::isfinite(seed.target_u)||
+       std::abs(anchor->initial_u-seed.target_u)>1e-12)return {};
+    const auto physical=first->transform.from_normalized(seed.target_u);
+    if(!physical)return {};
+    const m09_frozen::NativePhysicalField field{first->request.field,first->request.band,*physical};
+    const auto expected=apply_canonical_physical_fields(delta->front().before,
+        std::span<const m09_frozen::NativePhysicalField>{&field,1});
+    if(!expected||*expected!=delta->front().after||delta->front().prior_bypass||
+       delta->front().next_bypass)return {};
+    std::vector<CoordinateRequest> requests{first->request};
+    for(const auto& bound:*fixed) {
+        if(requests.size()>=m10_frozen::kMaxActiveCoordinates)break;
+        if(same_coordinate(bound.request,first->request))continue;
+        const auto rebound=bind_coordinate(seed.candidate,bound.request,sample_rate);
+        if(!rebound||rebound->transform.kind()!=bound.transform.kind()||
+           rebound->transform.lower()!=bound.transform.lower()||
+           rebound->transform.upper()!=bound.transform.upper()||
+           rebound->weight!=bound.weight)continue;
+        requests.push_back(bound.request);
+    }
+    return search_coordinates(baseline,seed.candidate,requests,sample_rate,allowed);
 }
 } // namespace rgsml::app::l3_automatch::canonical
