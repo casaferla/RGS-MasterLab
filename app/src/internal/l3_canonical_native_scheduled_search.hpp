@@ -32,6 +32,7 @@ struct ScheduledSearchPolicy final {
     bool recover_legacy_ordinary{}; // explicit qualification route, not a second solver
     bool existing_instance_ordinary{}; // explicit existing-instance qualification route
     bool mixed_ordinary_search{}; // shared existing/additions screen, requires ordinary instance scope
+    EngineSelection engine{}; // immutable selection for the direct mixed route
 };
 struct GainHypothesisContext final {
     std::optional<double> fixed_peak_linear,residual_db;
