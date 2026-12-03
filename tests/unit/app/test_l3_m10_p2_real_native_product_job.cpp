@@ -1382,6 +1382,34 @@ private slots:
         QVERIFY(!canonical::exact_draft_current(*seven,*draftSix,seven->chain,seven->bindings));
         QVERIFY(!canonical::exact_draft_current(*six,*draftSix,seven->chain,seven->bindings));
     }
+    void canonicalExpandedDeltaRequiresExplicitFamilyPermission() {
+        const auto base=canonical_fixture();QVERIFY(base);
+        const auto gain=dsp::GainParameters::create(2.0);QVERIFY(gain);
+        const auto extra=id("be000000-0000-4000-8000-000000000719");
+        const std::vector<canonical::OrdinaryAddition> additions{
+            {6U,extra,"rgsml.dsp.gain",*gain.value()}};
+        const auto staged=canonical::stage_ordinary_additions(base->registry,base->chain,base->bindings,additions);
+        QVERIFY(staged);
+        const canonical::CandidateDraft candidate{staged->registry,staged->chain,staged->bindings,
+            staged->before_identity,staged->after_identity};
+        canonical::SeedPermissions consent;consent.allow_payload_change[0]=true;
+        consent.allow_activation[0]=true;
+        QVERIFY(!canonical::delta_permitted(*base,candidate,consent));
+        consent.allow_ordinary_additions=true;
+        QVERIFY(canonical::delta_permitted(*base,candidate,consent));
+        QVERIFY(canonical::protected_product_p2_unchanged(*base,candidate));
+        consent.allow_activation[0]=false;
+        QVERIFY(!canonical::delta_permitted(*base,candidate,consent));
+        consent.allow_activation[0]=true;
+        auto corrupt=candidate;corrupt.bindings.front().parameters=*gain.value();
+        QVERIFY(!canonical::delta_permitted(*base,corrupt,consent));
+        QVERIFY(!canonical::protected_product_p2_unchanged(*base,corrupt));
+        corrupt=candidate;corrupt.candidate_identity.push_back(1U);
+        QVERIFY(!canonical::delta_permitted(*base,corrupt,consent));
+        const auto decoded=canonical::reconstruct_ordinary_additions(base->registry,base->chain,base->bindings,
+            candidate.chain,candidate.bindings);
+        QVERIFY(decoded&&decoded->size()==1U&&decoded->front().instance==extra);
+    }
     void canonicalDraftDeltaReconstructsExactGraph() {
         const auto base=canonical_fixture(false);QVERIFY(base);
         const auto center=canonical_gain_fixture_draft(*base,3.0);QVERIFY(center);
