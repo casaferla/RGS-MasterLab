@@ -7,6 +7,17 @@ namespace rgsml::app::l3_automatch::canonical {
 [[nodiscard]] inline std::optional<std::vector<core::Uuid>> seed_protected_ids(
     const Baseline& baseline,std::span<const core::Uuid> project_ids) {
     if(!baseline.matches(baseline.chain,baseline.bindings)||!baseline.inventory.usable())return {};
+    // The expanded inventory must be independently reconstructed from
+    // its explicit primary UUIDs, not trusted as a caller-populated mask.
+    std::array<std::optional<dsp::ModuleInstanceId>,7> primary{};
+    for(std::size_t k=0;k<primary.size();++k)if(baseline.inventory.positions[k]){
+        const auto i=*baseline.inventory.positions[k];
+        if(i>=baseline.bindings.size())return {};
+        primary[k]=baseline.bindings[i].instance_id;
+    }
+    const auto checked=capture_additive_baseline(baseline.registry,baseline.chain,baseline.bindings,primary);
+    if(!checked||checked->graph_identity!=baseline.graph_identity||
+       checked->inventory.positions!=baseline.inventory.positions)return {};
     if(std::any_of(project_ids.begin(),project_ids.end(),[](const auto& id){return id.is_nil();}))return {};
     std::vector<core::Uuid> ids(project_ids.begin(),project_ids.end());
     const auto add=[&](core::Uuid id) {
