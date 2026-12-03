@@ -1,7 +1,7 @@
 @echo off
 setlocal
 rem Candidate Product ordinary-instance AutoMatch endpoint qualification.
-rem The normal EXE and existing AM-PAR launcher remain unchanged.
+rem Explicit direct route; /parallel only changes runtime qualification.
 set "RGSML_AM_ENDPOINT_DIRECT_TEST="
 set "RGSML_AM_ENDPOINT_BUTTON_TEST="
 set "RGSML_L3_LEGACY_ORDINARY_RECOVERY="
