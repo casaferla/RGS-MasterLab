@@ -304,7 +304,9 @@ jobs:
           Copy-Item -LiteralPath 'docs/architecture/L3_WINDOWS_PHYSICAL_ACCEPTANCE_20261126.md' -Destination (Join-Path $stage 'L3_PHYSICAL_ACCEPTANCE.md')
           Copy-Item -LiteralPath 'tools/qualification/Start-RGSMasterLab-AM-PAR-Test.cmd' -Destination $stage
           Copy-Item -LiteralPath 'docs/architecture/L3_AM_PAR_PHYSICAL_TEST_20261130.md' -Destination (Join-Path $stage 'AM_PAR_PHYSICAL_TEST.md')
-          foreach ($relative in @('Start-RGSMasterLab-AM-PAR-Test.cmd','AM_PAR_PHYSICAL_TEST.md')) {
+          Copy-Item -LiteralPath 'tools/qualification/Start-RGSMasterLab-AutoMatch-Endpoints-Test.cmd' -Destination $stage
+          Copy-Item -LiteralPath 'docs/architecture/L3_DIRECT_ENDPOINT_PHYSICAL_TEST_20261203.md' -Destination (Join-Path $stage 'AUTOMATCH_ENDPOINTS_PHYSICAL_TEST.md')
+          foreach ($relative in @('Start-RGSMasterLab-AM-PAR-Test.cmd','AM_PAR_PHYSICAL_TEST.md','Start-RGSMasterLab-AutoMatch-Endpoints-Test.cmd','AUTOMATCH_ENDPOINTS_PHYSICAL_TEST.md')) {
             if (!(Test-Path -LiteralPath (Join-Path $stage $relative))) { throw "AM_PAR_ARTIFACT_MISSING=$relative" }
           }
       - name: Stage independent optional local music benchmark
