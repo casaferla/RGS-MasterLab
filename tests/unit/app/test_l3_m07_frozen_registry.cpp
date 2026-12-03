@@ -218,6 +218,15 @@ void FrozenM07RegistryTest::missingSourceIdentityOrPopulationNeverInventsJ() {
     rows[2].configured_components[0].optimization_target_z.reset();
     QCOMPARE(m07::to_m10_population(rows,{true,true,true,true}).failure,
              m07::BridgeFailure::exact_feature_authority_unresolved);
+    const auto missingTarget=m07::to_m10_population(rows,{true,true,true,true});
+    QVERIFY(!missingTarget.populations);
+    QVERIFY(missingTarget.failure_detail=="missing target: "+rows[2].binding_id+"[0]");
+    rows=fixture();
+    rows[2].configured_components[0].candidate_z.reset();
+    const auto dropout=m07::to_m10_population(rows,{true,true,true,true});
+    QVERIFY(!dropout.populations);
+    QCOMPARE(dropout.failure,m07::BridgeFailure::exact_feature_authority_unresolved);
+    QVERIFY(dropout.failure_detail=="missing candidate: "+rows[2].binding_id+"[0]");
     // Disabled feature is not silently removed from configured domain
     // mass, and the existing frozen inclusive 0.60 gate still applies.
     rows=fixture();
