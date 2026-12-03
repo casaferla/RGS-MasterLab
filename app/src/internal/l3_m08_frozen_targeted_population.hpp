@@ -66,6 +66,7 @@ struct TargetedPopulation final {
 struct TargetedPopulationResult final {
     std::optional<TargetedPopulation> value;
     PopulationFailure failure{PopulationFailure::invalid_binding_or_dependency};
+    std::string failure_detail{};
 };
 [[nodiscard]] inline TargetedPopulationResult build_targeted_population(
     const AmountConfig& amounts,
@@ -133,7 +134,7 @@ struct TargetedPopulationResult final {
     const auto bridge=m07_frozen::to_m10_population(
         resolved,authenticated_m08_corrective_mask);
     if(!bridge.populations)
-        return fail(PopulationFailure::m07_bridge_rejected);
+        return {{},PopulationFailure::m07_bridge_rejected,bridge.failure_detail};
     result.objective_input=std::move(bridge.populations->domain);
     return {std::move(result),PopulationFailure::none};
 }
