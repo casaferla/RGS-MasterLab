@@ -2,6 +2,7 @@
 #include "l3_canonical_existing_instance_seeds.hpp"
 #include "l3_canonical_domain_schedule.hpp"
 #include "l3_canonical_seed_protected_ids.hpp"
+#include "l3_m09_native_owner_allocations.hpp"
 
 namespace rgsml::app::l3_automatch::canonical {
 // Build ordinary additions directly from the same measured M09 role
@@ -11,9 +12,9 @@ namespace rgsml::app::l3_automatch::canonical {
 [[nodiscard]] inline std::optional<CandidateDraft> ordinary_addition_family_seed(
     const Baseline& baseline,const m09_frozen::NativeFamilySeedBank& bank,
     const SeedRequest& request,const SeedPermissions& permissions,
-    m09_frozen::NativeOwnerAllocations::AllocateUuid allocate,
+    m09_frozen::NativeOwnerAllocations& allocations,
     std::span<const core::Uuid> project_ids) {
-    if(!permissions.allow_ordinary_additions||!allocate||!baseline.inventory.usable()||
+    if(!permissions.allow_ordinary_additions||allocations.failed()||!baseline.inventory.usable()||
        !baseline.matches(baseline.chain,baseline.bindings)||
        request.gain_destination!=GainDestination::input_gain||request.gain_fraction!=1.0)return {};
     const auto roles=m09_frozen::ordered_abstract_roles(request.family);
@@ -32,10 +33,12 @@ namespace rgsml::app::l3_automatch::canonical {
            (*slot==Slot::p2&&terminal))return {};
         const auto payload=m09_frozen::native_family_role_payload(bank,request.family,role);
         if(!payload)return {};
-        const auto uuid=allocate();
-        const auto instance=dsp::ModuleInstanceId::from_uuid(uuid);
-        if(!instance)return {};
-        additions.push_back({gap,*instance.value(),std::string(slot_types[k]),*payload});
+        // Reuse a role identity across alternatives in this operation.
+        // Otherwise identical DSP payloads could consume separate trials
+        // merely because they received different persistence UUIDs.
+        const auto allocation=allocations.role(role);
+        if(!allocation)return {};
+        additions.push_back({gap,allocation->instance,std::string(slot_types[k]),*payload});
     }
     const auto staged=stage_ordinary_additions(baseline.registry,baseline.chain,baseline.bindings,
         additions,*protected_ids);
