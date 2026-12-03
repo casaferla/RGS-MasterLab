@@ -81,6 +81,9 @@ template<class Coordinates>
         (host_budget.issued()!=search->qualification_attempts||
          !valid_host_engine_result_shape(*search,stream,budget)||
          !restore_host_engine_evidence(*search,stream,*context,receipts))))return {};
+    // Workers have joined and chosen receipts have been restored. Do not
+    // retain exploratory populations during the independent fresh render.
+    receipts.clear();
     NativeSearchExperiment out{std::move(*search),{},{},0U,{},{},{},0,engine};
     if(out.search.cancelled||out.search.no_improvement||!out.search.refinement)return out;
     if(stopped()){out.search.cancelled=true;out.search.refinement.reset();out.search.original_anchor.reset();return out;}
