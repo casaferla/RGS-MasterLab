@@ -1175,6 +1175,7 @@ ApplicationWindow {
             function onAutoMatchAmountsRestored() {
                 autoMatchAmounts.restoreProjectAmounts()
                 autoMatchAmounts.resultsRequested = false
+                autoMatchAmounts.lastEndpointIndex = -1
             }
         }
         readonly property bool amountsEditable: !!root.appAutoMatchModel
@@ -1214,6 +1215,7 @@ ApplicationWindow {
             if (!next || !persistAmountValues(next)) return false
             amountDrafts = next.map(n => String(n))
             const started = index === 0 ? match.startJoint() : match.startDomain(index - 1)
+            if (started === true) lastEndpointIndex = index
             resultsRequested = started === true
             return started === true
         }
@@ -1276,6 +1278,7 @@ ApplicationWindow {
         }
 
         property bool resultsRequested: false
+        property int lastEndpointIndex: -1
         function closeResults() {
             resultsRequested = false
             if (root.appAutoMatchModel && root.appAutoMatchModel.transferListening)
@@ -2690,6 +2693,7 @@ ApplicationWindow {
                             radius: 5
                             property string activeContextMode: "GOLD_AUTOMATCH"
                             readonly property bool matching: activeContextMode === "GOLD_AUTOMATCH"
+                            readonly property bool directMatching: matching && root.endpointDirectMode
                             readonly property var domainNames: ["Tonal", "Dynamics", "Stereo", "Loudness"]
                             readonly property var domainColors: ["#4E86C6", "#C4774A", "#4A9A88", "#D3AE66"]
 
@@ -2715,6 +2719,23 @@ ApplicationWindow {
                                 if (!totalAmount.geometryValid(adaptiveContextWorkspace)
                                     || amountDomains.count !== 4
                                     || !realRegionPanel.verifyRegionLayout()) return false
+                                if (directMatching) {
+                                    if (adaptiveStartAction.visible || !directMatchStatus.visible || !directMatchActions.visible
+                                        || !processingProfileRow.visible) return false
+                                    const controls = [directMatchStatus, directMatchActions, processingProfileRow]
+                                    for (const control of controls) {
+                                        const pos = control.mapToItem(adaptiveContextWorkspace, 0, 0)
+                                        if (pos.x < -0.5 || pos.y < -0.5 || pos.x + control.width > width + 0.5
+                                            || pos.y + control.height > height + 0.5 || control.width <= 0) return false
+                                    }
+                                    const actionsTop = directMatchActions.mapToItem(adaptiveContextWorkspace, 0, 0).y
+                                    for (let i = 0; i < amountDomains.count; ++i) {
+                                        const control = amountDomains.itemAt(i)
+                                        if (!control || !control.geometryValid(adaptiveContextWorkspace)
+                                            || control.mapToItem(adaptiveContextWorkspace, 0, 0).y + control.height > actionsTop + 0.5) return false
+                                    }
+                                    return true
+                                }
                                 const actionPos = adaptiveStartAction.mapToItem(adaptiveContextWorkspace, 0, 0)
                                 const numericPos = totalAmount.numericField.mapToItem(adaptiveContextWorkspace, 0, 0)
                                 if (Math.abs(actionPos.y - numericPos.y) > 0.5
@@ -2901,7 +2922,11 @@ ApplicationWindow {
                                             id: adaptiveAmountTitle
                                             width: parent.width
                                             y: 6
-                                            text: adaptiveContextWorkspace.matching ? "TOTAL MATCH %" : "RESTORATION"
+                                            text: adaptiveContextWorkspace.directMatching
+                                                ? (autoMatchAmounts.lastEndpointIndex < 0 ? "TOTAL MATCH %"
+                                                    : autoMatchAmounts.lastEndpointIndex === 0 ? "JOINT · TOTAL MATCH"
+                                                    : "SEQUENTIAL · " + adaptiveContextWorkspace.domainNames[autoMatchAmounts.lastEndpointIndex - 1].toUpperCase())
+                                                : adaptiveContextWorkspace.matching ? "TOTAL MATCH %" : "RESTORATION"
                                             color: root.textPrimary
                                             font.family: "Segoe UI"
                                             font.pixelSize: 12
@@ -2917,7 +2942,7 @@ ApplicationWindow {
                                             objectName: "processingProfileRow"
                                             width: parent.width
                                             height: 34
-                                            y: adaptiveStartAction.y - height - 4
+                                            y: (adaptiveContextWorkspace.directMatching ? directMatchStatus.y : adaptiveStartAction.y) - height - 4
                                             spacing: 4
                                             Repeater {
                                                 id: processingProfileButtons
@@ -2970,11 +2995,13 @@ ApplicationWindow {
                                         }
                                         StudioSegmentButton {
                                             id: adaptiveStartAction
+                                            visible: !adaptiveContextWorkspace.directMatching
                                             // Match the DSP row underlight: soft halo plus
                                             // bright center, transparent at both ends. Share
                                             // the existing optical phase without a new timer.
                                             Item {
                                                 id: autoMatchActionUnderlight
+                                                parent: adaptiveContextWorkspace.directMatching ? directMatchStatus : adaptiveStartAction
                                                 objectName: "autoMatchActionUnderlight"
                                                 anchors.fill: parent
                                                 z: 1
@@ -3038,6 +3065,43 @@ ApplicationWindow {
                                                 else prepareAdviceDialog.open()
                                             }
                                         }
+                                        Item {
+                                            id: directMatchStatus
+                                            objectName: "autoMatchDirectStatus"
+                                            visible: adaptiveContextWorkspace.directMatching
+                                            width: parent.width
+                                            height: 24
+                                            anchors.bottom: parent.bottom
+                                            anchors.bottomMargin: 2
+                                            readonly property var vm: root.appAutoMatchModel
+                                            readonly property string activeDsp: vm && vm.evaluatingDspTypes ? vm.evaluatingDspTypes.join(", ") : ""
+                                            Text {
+                                                anchors.left: parent.left
+                                                anchors.right: parent.right
+                                                anchors.top: parent.top
+                                                font.pixelSize: 10
+                                                font.weight: Font.DemiBold
+                                                color: root.textPrimary
+                                                elide: Text.ElideRight
+                                                text: directMatchStatus.vm ? directMatchStatus.vm.statusText : "UNAVAILABLE"
+                                            }
+                                            Text {
+                                                anchors.left: parent.left
+                                                anchors.right: parent.right
+                                                anchors.bottom: parent.bottom
+                                                font.pixelSize: 9
+                                                color: root.textSecondary
+                                                elide: Text.ElideRight
+                                                text: !directMatchStatus.vm ? "" : (directMatchStatus.vm.elapsedTimeText || "")
+                                                    + (directMatchStatus.activeDsp.length ? " · " + directMatchStatus.activeDsp : "")
+                                            }
+                                            StudioTooltipDwell { id: directMatchStatusDwell; anchors.fill: parent }
+                                            ToolTip.visible: directMatchStatusDwell.ready
+                                            ToolTip.delay: 0
+                                            ToolTip.text: directMatchStatus.vm ? directMatchStatus.vm.statusText
+                                                + "\n" + directMatchStatus.vm.elapsedTimeText + "\n" + directMatchStatus.activeDsp
+                                                + (directMatchStatus.vm.errorText ? "\n" + directMatchStatus.vm.errorText : "") : ""
+                                        }
 
                                     }
                                 }
@@ -3046,6 +3110,8 @@ ApplicationWindow {
                                     objectName: "goldAutomatchView"
                                     Layout.fillWidth: true
                                     Layout.fillHeight: true
+                                    Layout.minimumHeight: adaptiveContextWorkspace.directMatching ? 70 : 0
+                                    Layout.preferredHeight: adaptiveContextWorkspace.directMatching ? 70 : -1
                                     spacing: 0
                                     Repeater {
                                         id: amountDomains
@@ -3064,6 +3130,46 @@ ApplicationWindow {
                                             Layout.minimumWidth: 52
                                             Layout.preferredWidth: 52
                                         }
+                                    }
+                                }
+                                RowLayout {
+                                    id: directMatchActions
+                                    objectName: "autoMatchDirectActions"
+                                    visible: adaptiveContextWorkspace.directMatching
+                                    Layout.fillWidth: true
+                                    Layout.minimumHeight: visible ? 24 : 0
+                                    Layout.preferredHeight: visible ? 24 : 0
+                                    Layout.maximumHeight: visible ? 24 : 0
+                                    spacing: 4
+                                    StudioSegmentButton {
+                                        objectName: "autoMatchDirectCancel"
+                                        text: "Cancel"
+                                        minimumControlWidth: 0
+                                        Layout.fillWidth: true
+                                        Layout.fillHeight: true
+                                        enabled: directMatchActions.visible && !!root.appAutoMatchModel && root.appAutoMatchModel.canCancel
+                                        onClicked: root.appAutoMatchModel.cancel()
+                                    }
+                                    StudioSegmentButton {
+                                        objectName: "autoMatchDirectReview"
+                                        text: "Review"
+                                        minimumControlWidth: 0
+                                        Layout.fillWidth: true
+                                        Layout.fillHeight: true
+                                        enabled: directMatchActions.visible && !!root.appAutoMatchModel && root.appAutoMatchModel.canAdopt
+                                            && !root.monitorExclusive
+                                        onClicked: autoMatchAmounts.resultsRequested = true
+                                    }
+                                    StudioSegmentButton {
+                                        objectName: "autoMatchDirectApply"
+                                        text: "Apply"
+                                        tone: "primary"
+                                        minimumControlWidth: 0
+                                        Layout.fillWidth: true
+                                        Layout.fillHeight: true
+                                        enabled: directMatchActions.visible && !!root.appAutoMatchModel && root.appAutoMatchModel.canAdopt
+                                            && !root.monitorExclusive
+                                        onClicked: root.appAutoMatchModel.adopt()
                                     }
                                 }
                             }
