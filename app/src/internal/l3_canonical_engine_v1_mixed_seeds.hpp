@@ -2,6 +2,8 @@
 #include "l3_canonical_mixed_ordinary_seed_stream.hpp"
 #include "l3_canonical_search_budget.hpp"
 #include "l3_canonical_seed_protected_ids.hpp"
+#include <atomic>
+#include <cstdint>
 #include <set>
 
 namespace rgsml::app::l3_automatch::canonical {
