@@ -1,5 +1,6 @@
 #include "project_session_view_model.hpp"
 #include "internal/l3_project_p2_draft_preference.hpp"
+#include "internal/l3_ordinary_expanded_project_draft.hpp"
 #include "internal/l3_canonical_inventory.hpp"
 #include "internal/l3_canonical_delta_permissions.hpp"
 #include "internal/l3_canonical_clean_session_checkpoint.hpp"
@@ -137,6 +138,17 @@ private:
     return "UNLINKED";
 }
 
+[[nodiscard]] bool only_known_project_extensions(const project::OpaqueJsonValue& extensions)
+{
+    namespace can=l3_automatch::canonical;
+    const auto primary=can::read_ordinary_primary_identity(extensions);
+    if(!primary)return false;
+    if(!primary.value()->has_value())
+        return l3_automatch::only_known_presentation_extensions(extensions);
+    const auto presentation=can::with_ordinary_primary_identity(extensions,std::nullopt);
+    return presentation&&l3_automatch::only_known_presentation_extensions(*presentation.value());
+}
+
 [[nodiscard]] bool has_future_semantics(const project::ProjectDocument& doc)
 {
     const auto metadata=QJsonDocument::fromJson(QByteArray::fromStdString(doc.referenceMatch.canonical_utf8()));
@@ -154,7 +166,7 @@ private:
         !project::MasterOutputRatePreference::only_known_fields(doc.output) ||
         doc.derivedArtifacts.canonical_utf8() != "[]" ||
         doc.history.canonical_utf8() != "[]" ||
-        !l3_automatch::only_known_presentation_extensions(doc.extensions) ||
+        !only_known_project_extensions(doc.extensions) ||
         doc.timeSelections.auditionRegions.size() > 2U) {
         return true;
     }
@@ -197,6 +209,20 @@ struct MasteringChainCandidate final {
     const dsp::ModuleRegistry& registry,
     const ProjectSessionViewModel::UuidFactory& uuidFactory)
 {
+    namespace can=l3_automatch::canonical;
+    const auto primary=can::read_ordinary_primary_identity(doc.extensions);
+    if(!primary)return core::Result<MasteringChainCandidate>::failure(*primary.error());
+    if(primary.value()->has_value()){
+        const auto snapshot=project::ProjectSnapshot::create(doc);
+        if(!snapshot)return core::Result<MasteringChainCandidate>::failure(*snapshot.error());
+        auto state=can::stage_expanded_ordinary_project_restore(*snapshot.value(),
+            std::make_shared<const dsp::ModuleRegistry>(registry));
+        if(!state||state->additional_ordinary_bindings().empty())
+            return core::Result<MasteringChainCandidate>::failure(core::Error{
+                core::ErrorCode::InvalidState,"EXPANDED_ORDINARY_PROJECT_RESTORE_INVALID"});
+        return core::Result<MasteringChainCandidate>::success(
+            MasteringChainCandidate{std::move(*state),true});
+    }
     if (!doc.pipeline.masteringChainId.has_value()) {
         if (!doc.chains.empty()) {
             return core::Result<MasteringChainCandidate>::failure(core::Error{
@@ -1458,6 +1484,14 @@ void ProjectSessionViewModel::openProject(const QUrl& selectedFile)
     }
     auto chainCandidate = validate_mastering_chain(doc, *restoreRegistry, uuidFactory_);
     if (!chainCandidate) { publish_error(*chainCandidate.error()); return; }
+    if(chainCandidate.value()->chainState&&
+       !chainCandidate.value()->chainState->additional_ordinary_bindings().empty()&&
+       (!masteringChainState_||!adapterModel_||
+        !adapterModel_->supports_expanded_ordinary_editors(*chainCandidate.value()->chainState,previewController_))){
+        publish_error(core::Error{core::ErrorCode::UnsupportedOperation,
+            "EXPANDED_ORDINARY_PROJECT_REQUIRES_ALL_WRITABLE_EDITORS"});
+        return;
+    }
 
     // Source/Gold/MASTER/chain/project identity all change below this
     // boundary. Product epoch admission must happen BEFORE stopping any
