@@ -67,7 +67,7 @@ struct NativeScheduledSearch final {
     const std::atomic<bool>* cancellation=nullptr,SeedParallelContext* parallel=nullptr,
     IncumbentPreview* preview=nullptr) {
     const auto stopped=[&](){return cancellation&&cancellation->load(std::memory_order_acquire);};
-    if(stopped()||!file_based_lra_policy_attested||!valid_search_budget(policy.budget)||
+    if(stopped()||!registered_engine(policy.engine)||!file_based_lra_policy_attested||!valid_search_budget(policy.budget)||
        policy.existing_instance_ordinary||policy.mixed_ordinary_search||
        (policy.tonal_geometry&&(!policy.robust_tonal_refit||policy.adaptive_dynamics))||
        (policy.fixed_headroom_gain_hypotheses&&policy.bounded_input_gain_hypotheses)||
@@ -117,7 +117,7 @@ struct NativeScheduledSearch final {
         [&](const CandidateDraft& seed) {
             return seed_strength_coordinates(baseline,seed,rate,permissions,policy.p2_coordinates,
                 policy.refine_unchanged_active_input_gain&&gate.corrective[3]);
-        },cancellation,parallel,preview);
+        },cancellation,parallel,preview,policy.engine);
     if(!result)return {};
     const auto& prior=std::get<dsp::GainParameters>(baseline.bindings[0].parameters);
     GainHypothesisContext gain_context{fixed.measured_m16_linear_peak,
