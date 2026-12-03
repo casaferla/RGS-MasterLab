@@ -66,11 +66,18 @@ namespace rgsml::app::l3_automatch::canonical {
     // An explicitly allowed, already-active ordinary input gain can be
     // explored even when the seed only changed another processor.
     // Never implicitly activate a bypassed gain or invent a P2 slot.
-    if(include_active_input_gain&&permissions.allow_payload_change[0]&&
-       seed.chain.instances()[0].active()&&
-       std::none_of(requests.begin(),requests.end(),[](const auto& r){return r.slot==Slot::input_gain;})) {
-        CoordinateRequest req{Slot::input_gain,seed.bindings[0].instance_id,F::gain_db,{},{},{}};
-        if(bind_coordinate(seed,req,sample_rate))requests.push_back(req);
+    if(include_active_input_gain&&permissions.allow_payload_change[0]) {
+        const auto nodes=seed.chain.instances();
+        const bool expanded=!inspect(baseline.chain,baseline.bindings).usable();
+        for(std::size_t k=0;k<nodes.size();++k) {
+            // Preserve the historical singleton inventory; expanded graphs
+            // admit every active gain independently by immutable instance ID.
+            if(!expanded&&k!=0U)break;
+            if(!nodes[k].active()||slot_for_type(nodes[k].module_type_id())!=Slot::input_gain)continue;
+            CoordinateRequest req{Slot::input_gain,nodes[k].instance_id(),F::gain_db,{},{},{}};
+            if(std::any_of(requests.begin(),requests.end(),[&](const auto& r){return same_coordinate(r,req);}))continue;
+            if(bind_coordinate(seed,req,sample_rate))requests.push_back(req);
+        }
     }
     if(requests.empty()||requests.size()>m10_frozen::kMaxActiveCoordinates)return {};
     return search_coordinates(baseline,seed,requests,sample_rate,permissions);
