@@ -173,6 +173,26 @@ void MasteringChainStateTest::ordinaryAdditionalInstancesHaveIndependentPayloads
     QVERIFY(extra.value()->execution_binding(id(1))==state.value()->execution_binding(id(1)));
     QVERIFY(extra.value()->execution_binding(id(6))->parameters==ModuleParameterPayload{*editedGain.value()});
     QVERIFY(!*extra.value()->is_bypassed(id(5)).value());
+    const auto* typed=extra.value()->parameters_for_instance<ParametricEqParameters>(id(5));
+    QVERIFY(typed&&*typed==*editedEq.value());
+    QVERIFY(!extra.value()->parameters_for_instance<GainParameters>(id(5)));
+    QVERIFY(!state.value()->parameters_for_instance<ParametricEqParameters>(id(5)));
+    const auto priorBindings=extra.value()->execution_bindings();
+    const auto priorRevision=extra.value()->chain().revision();
+    allow=false;
+    QVERIFY(!extra.value()->set_instance_state(id(5),*eq.value(),true));
+    QCOMPARE(admissions,5);
+    QVERIFY(extra.value()->execution_bindings()==priorBindings);
+    QCOMPARE(extra.value()->chain().revision(),priorRevision);
+    QVERIFY(!*extra.value()->is_bypassed(id(5)).value());
+    allow=true;
+    QVERIFY(extra.value()->set_instance_state(id(5),*eq.value(),true));
+    QCOMPARE(admissions,6);
+    QCOMPARE(extra.value()->chain().revision(),priorRevision+1U);
+    QVERIFY(*extra.value()->is_bypassed(id(5)).value());
+    QVERIFY(!*extra.value()->is_bypassed(id(2)).value());
+    QVERIFY(extra.value()->execution_binding(id(2))==state.value()->execution_binding(id(2)));
+    QVERIFY(extra.value()->execution_binding(id(5))->parameters==ModuleParameterPayload{*eq.value()});
 }
 
 void MasteringChainStateTest::ordinaryAdditionStateRejectsChangedBaseAndProtectedIdentity()
