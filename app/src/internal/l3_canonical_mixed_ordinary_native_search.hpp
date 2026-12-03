@@ -28,7 +28,7 @@ struct MixedOrdinaryNativeSearch final {
     std::optional<m09_frozen::NativeP2CoordinatePolicy> p2_policy={},
     const std::atomic<bool>* cancellation=nullptr,SeedParallelContext* parallel=nullptr,
     IncumbentPreview* preview=nullptr,EngineSelection engine={}) {
-    if(!registered_engine(engine))return {};
+    if(!registered_engine(engine)||engine.id!=EngineId::v1)return {};
     const auto stopped=[&]{return cancellation&&cancellation->load(std::memory_order_acquire);};
     if(stopped()||!allocate||!permissions.allow_ordinary_additions||!file_based_lra_policy_attested||
        !valid_search_budget(budget)||budget.complement_attempts||budget.peak_repair_attempts||budget.tonal_gain_attempts||
