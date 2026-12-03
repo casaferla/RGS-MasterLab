@@ -164,7 +164,8 @@ void M12NativeProjectCarrierTest::extraOrdinaryInstancesUseExistingTypedCarrier(
         QVERIFY(module.owner=="USER"&&module.provenance=="MANUAL"&&module.linkState=="UNLINKED");
         QVERIFY(!module.semanticNodeId);
         QVERIFY(module.instanceId==staged->bindings[i].instance_id.uuid());
-        const auto decoded=dsp::decode_module_parameters_json(module.parameterSchemaId,module.parameters.canonical_utf8());
+        QVERIFY(module.parameterSchemaId);
+        const auto decoded=dsp::decode_module_parameters_json(*module.parameterSchemaId,module.parameters.canonical_utf8());
         QVERIFY(decoded&&*decoded.value()==staged->bindings[i].parameters);
     }
     QVERIFY(carrier->modules[0].parameters!=carrier->modules[1].parameters);
