@@ -1382,6 +1382,26 @@ private slots:
         QVERIFY(!canonical::exact_draft_current(*seven,*draftSix,seven->chain,seven->bindings));
         QVERIFY(!canonical::exact_draft_current(*six,*draftSix,seven->chain,seven->bindings));
     }
+    void canonicalOrdinaryP2InsertionIsNotImplicitlyAuthorized() {
+        const auto base=canonical_fixture(false);QVERIFY(base);
+        const auto p2=dsp::StreamingTruePeakLimiterParameters::create(-1.0,2.0,5);
+        QVERIFY(p2);
+        const auto extra=id("be000000-0000-4000-8000-00000000071a");
+        const std::vector<canonical::OrdinaryAddition> additions{
+            {base->chain.instances().size(),extra,"rgsml.dsp.streaming-true-peak-limiter",*p2.value()}};
+        // Private graph staging is not Product insertion permission.
+        const auto staged=canonical::stage_ordinary_additions(base->registry,base->chain,base->bindings,additions);
+        QVERIFY(staged);
+        const canonical::CandidateDraft candidate{staged->registry,staged->chain,staged->bindings,
+            staged->before_identity,staged->after_identity};
+        canonical::SeedPermissions consent;
+        consent.allow_ordinary_additions=true;
+        consent.allow_payload_change.fill(true);
+        consent.allow_activation.fill(true);
+        QVERIFY(!canonical::delta_permitted(*base,candidate,consent));
+        QVERIFY(!canonical::protected_product_p2_unchanged(*base,candidate));
+        QVERIFY(!base->inventory.has_p2());
+    }
     void canonicalExpandedDeltaRequiresExplicitFamilyPermission() {
         const auto base=canonical_fixture();QVERIFY(base);
         const auto gain=dsp::GainParameters::create(2.0);QVERIFY(gain);
