@@ -236,6 +236,7 @@ jobs:
           $legacyErr=Join-Path $env:RUNNER_TEMP 'l3-artifact-legacy-cold-err.log'
           $env:RGSML_AM_ENDPOINT_DIRECT_TEST='1'
           $env:RGSML_AM_ENDPOINT_BUTTON_TEST='1'
+          $env:RGSML_AUTOMATCH_CANONICAL_PREVIEW='1'
           try {
             $p=Start-Process -FilePath $exe -ArgumentList @('--rgsml-deploy-smoke','--rgsml-automatch-legacy-amount') -PassThru -Wait -RedirectStandardOutput $legacyOut -RedirectStandardError $legacyErr
             if (Test-Path -LiteralPath $legacyOut) { Get-Content $legacyOut -Tail 40 }
@@ -244,6 +245,7 @@ jobs:
           } finally {
             Remove-Item Env:RGSML_AM_ENDPOINT_DIRECT_TEST -ErrorAction SilentlyContinue
             Remove-Item Env:RGSML_AM_ENDPOINT_BUTTON_TEST -ErrorAction SilentlyContinue
+            Remove-Item Env:RGSML_AUTOMATCH_CANONICAL_PREVIEW -ErrorAction SilentlyContinue
           }
           Write-Host 'L3_STANDALONE_COLD_SMOKE=PASS'
       - name: Capture actual direct AutoMatch and all ordinary Product contexts
@@ -597,6 +599,8 @@ jobs:
             ${{ runner.temp }}/l3-artifact-build.log
             ${{ runner.temp }}/l3-artifact-cold-out.log
             ${{ runner.temp }}/l3-artifact-cold-err.log
+            ${{ runner.temp }}/l3-artifact-legacy-cold-out.log
+            ${{ runner.temp }}/l3-artifact-legacy-cold-err.log
             ${{ runner.temp }}/l3-transfer-six-rates.txt
             ${{ runner.temp }}/l3-p2-slot-project-roundtrip.txt
             ${{ runner.temp }}/l3-canonical-viewmodel-smoke-*.txt
@@ -615,7 +619,7 @@ jobs:
   music_replay:
     needs: route
     if: needs.route.outputs.run_music == 'true'
-    name: Music Replay (80/90/85/95/90)
+    name: Music Replay (${{ needs.route.outputs.profile }})
     runs-on: windows-2022
     timeout-minutes: 180
     steps:

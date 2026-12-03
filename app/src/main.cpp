@@ -148,6 +148,7 @@ int main(int argc, char* argv[])
         qunsetenv("RGSML_L3_LEGACY_ORDINARY_RECOVERY");
         qunsetenv("RGSML_L3_EXISTING_INSTANCE_SEARCH");
         qunsetenv("RGSML_L3_MIXED_ORDINARY_SEARCH");
+        qunsetenv("RGSML_AUTOMATCH_CANONICAL_PREVIEW");
     }
     const bool p2GuiSmoke = application.arguments().contains(
         QStringLiteral("--rgsml-p2-i2-gui-smoke"));
