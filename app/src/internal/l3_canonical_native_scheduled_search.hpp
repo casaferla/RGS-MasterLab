@@ -57,7 +57,8 @@ struct NativeScheduledSearch final {
     const m08_frozen::AmountConfig& amount,const std::array<bool,4>& requested,double independent_ceiling,
     bool file_based_lra_policy_attested,const ScheduledSearchPolicy& policy,const SeedPermissions& permissions,
     m09_frozen::NativeOwnerAllocations::AllocateUuid allocate,std::span<const core::Uuid> project_ids,
-    const std::atomic<bool>* cancellation=nullptr,SeedParallelContext* parallel=nullptr) {
+    const std::atomic<bool>* cancellation=nullptr,SeedParallelContext* parallel=nullptr,
+    IncumbentPreview* preview=nullptr) {
     const auto stopped=[&](){return cancellation&&cancellation->load(std::memory_order_acquire);};
     if(stopped()||!file_based_lra_policy_attested||!valid_search_budget(policy.budget)||
        (policy.tonal_geometry&&(!policy.robust_tonal_refit||policy.adaptive_dynamics))||
@@ -94,7 +95,7 @@ struct NativeScheduledSearch final {
         [&](const CandidateDraft& seed) {
             return seed_strength_coordinates(baseline,seed,rate,permissions,policy.p2_coordinates,
                 policy.refine_unchanged_active_input_gain&&gate.corrective[3]);
-        },cancellation,parallel);
+        },cancellation,parallel,preview);
     if(!result)return {};
     const auto& prior=std::get<dsp::GainParameters>(baseline.bindings[0].parameters);
     GainHypothesisContext gain_context{fixed.measured_m16_linear_peak,
