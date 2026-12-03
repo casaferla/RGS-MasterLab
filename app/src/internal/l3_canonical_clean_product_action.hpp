@@ -45,6 +45,15 @@ public:
         if(!owner()||phase_!=Phase::searching||!session_||!preview_||!current(*session_))return {};
         return preview_->snapshot();
     }
+    [[nodiscard]] const m08_frozen::NativeProximityPopulationResult* review_preview_reporting()const {
+        if(!owner()||!review()||!session_||!current(*session_))return nullptr;
+        const auto& result=review_->result();
+        if(!result.search||!result.search->experiment.diagnostic_candidate_ready())return nullptr;
+        return &result.search->experiment.fresh->evidence().proximity;
+    }
+    [[nodiscard]] const m08_frozen::AmountConfig* review_preview_amount()const {
+        return review_preview_reporting()?&session_->policy.amount:nullptr;
+    }
     [[nodiscard]] bool begin(NativeQtProductSession session,ScheduledSearchPolicy experiment,
         SeedPermissions permissions,m09_frozen::NativeOwnerAllocations::AllocateUuid allocate) {
         if(!owner()||busy()||review()||!allocate||!valid_search_budget(experiment.budget)||
