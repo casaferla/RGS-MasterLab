@@ -12,6 +12,16 @@ Item {
     property color accentColor: "#4E86C6"
     property bool editable: true
     property bool prominent: false
+    // Opt-in circular push control: selection and measured angle are
+    // independent. No drag, wheel or target/shortfall ring in this mode.
+    property bool selectionMode: false
+    property bool selectionOn: false
+    property bool selectionMixed: false
+    property bool endpointAvailable: false
+    property real endpointValue: 0
+    property string endpointStage: ""
+    readonly property bool endpointMeasured: endpointAvailable && Number.isFinite(endpointValue)
+    signal selectionToggled()
     property string interactionHint: ""
     property real stepSize: 0.1
     property bool breathingEnabled: false
@@ -34,10 +44,10 @@ Item {
     implicitWidth: prominent ? 38 : 30
     implicitHeight: implicitWidth
     activeFocusOnTab: editable
-    readonly property real fraction: Math.max(0, Math.min(1, value / 100.0))
+    readonly property real fraction: Math.max(0, Math.min(1, (selectionMode ? (endpointMeasured ? endpointValue : 0) : value) / 100.0))
 
     function submit(raw) {
-        if (!editable || !Number.isFinite(raw)) return
+        if (!editable || selectionMode || !Number.isFinite(raw)) return
         const step = Math.max(0.01, stepSize)
         const clamped = Math.max(0, Math.min(100, raw))
         const next = Math.round(clamped / step) * step
@@ -48,6 +58,13 @@ Item {
 
     Keys.onPressed: function(event) {
         if (!root.editable) return
+        if (root.selectionMode) {
+            if (event.key === Qt.Key_Space || event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+                if (!event.isAutoRepeat) root.selectionToggled()
+                event.accepted = true
+            }
+            return
+        }
         if (event.key === Qt.Key_Up || event.key === Qt.Key_Right) {
             root.submit(root.value + 1)
             event.accepted = true
@@ -115,7 +132,9 @@ Item {
                 }
                 ctx.restore()
             }
-            if (root.showAchieved) {
+            if (root.selectionMode) {
+                paintInterval(0, amount, root.accentColor)
+            } else if (root.showAchieved) {
                 paintInterval(0, root.achievedFraction, root.accentColor)
                 paintInterval(root.achievedFraction, root.targetFraction, "#FF4C59")
             } else {
@@ -124,12 +143,14 @@ Item {
 
             ctx.beginPath()
             ctx.arc(cx, cy, size * 0.285, 0, 2 * Math.PI)
-            ctx.fillStyle = "#132638"
+            ctx.fillStyle = root.selectionMode && !root.selectionOn ? "#101C26" : "#132638"
             ctx.fill()
-            ctx.strokeStyle = "#355064"
+            ctx.strokeStyle = root.selectionMode && (root.selectionOn || root.selectionMixed) ? root.accentColor : "#355064"
             ctx.lineWidth = 1.0
             ctx.stroke()
 
+            // A circular push control has no rotary pointer.
+            if (root.selectionMode) return
             // Pointer tracks the same 270-degree arc, never a static
             // decorative mark. Preserve precise values from TextField.
             const angle = start + sweep * amount
@@ -194,7 +215,7 @@ Item {
         anchors.centerIn: parent
         width: parent.width * 0.39
         height: parent.height * 0.36
-        visible: root.showAchieved
+        visible: root.selectionMode || root.showAchieved
         horizontalAlignment: Text.AlignHCenter
         verticalAlignment: Text.AlignVCenter
         font.family: "Segoe UI"
@@ -203,8 +224,15 @@ Item {
         fontSizeMode: Text.Fit
         minimumPixelSize: 6
         color: "#E6EEF0"
-        text: Number(root.achievedValue).toFixed(0)
+        text: root.selectionMode
+            ? (root.endpointMeasured ? Number(root.endpointValue).toFixed(0) : (root.endpointStage.length > 0 ? "—" : (root.selectionMixed ? "·" : root.selectionOn ? "ON" : "OFF")))
+            : Number(root.achievedValue).toFixed(0)
     }
+    onSelectionModeChanged: { dial.requestPaint(); breathingArc.requestPaint() }
+    onSelectionOnChanged: dial.requestPaint()
+    onSelectionMixedChanged: dial.requestPaint()
+    onEndpointAvailableChanged: { dial.requestPaint(); breathingArc.requestPaint() }
+    onEndpointValueChanged: { dial.requestPaint(); breathingArc.requestPaint() }
     onAchievedAvailableChanged: dial.requestPaint()
     onAchievedValueChanged: dial.requestPaint()
     onEffectiveTargetValueChanged: dial.requestPaint()
@@ -217,10 +245,12 @@ Item {
     StudioTooltipDwell {
         id: knobDwell
         anchors.fill: parent
-        canShow: root.interactionHint.length > 0 && (root.editable || root.showAchieved)
+        canShow: root.interactionHint.length > 0 && (root.editable || root.showAchieved || root.selectionMode)
         interacting: knobMouse.pressed
     }
-    ToolTip.text: root.interactionHint + (root.showAchieved
+    ToolTip.text: root.selectionMode ? root.interactionHint + (root.endpointStage.length > 0
+        ? "\n" + root.endpointStage + ": " + (root.endpointMeasured ? root.endpointValue.toFixed(2) + "%" : "unavailable") : "")
+        : root.interactionHint + (root.showAchieved
         ? "\nAchieved (independent numerical measurement): " + root.achievedValue.toFixed(2) + "%"
           + (root.achievedScope.length > 0 ? "\n" + root.achievedScope : "")
           + "\nEffective requested target: " + root.effectiveTargetValue.toFixed(2) + "%"
@@ -234,7 +264,7 @@ Item {
         id: knobMouse
         anchors.fill: parent
         enabled: root.editable
-        cursorShape: Qt.SizeVerCursor
+        cursorShape: root.selectionMode ? Qt.PointingHandCursor : Qt.SizeVerCursor
         hoverEnabled: true
         property real pressY: 0
         property real pressValue: 0
@@ -244,10 +274,12 @@ Item {
             root.forceActiveFocus()
         }
         onPositionChanged: function(mouse) {
-            if (pressed)
+            if (pressed && !root.selectionMode)
                 root.submit(pressValue + (pressY - mouse.y) * 0.8)
         }
+        onClicked: if (root.selectionMode) root.selectionToggled()
         onWheel: function(wheel) {
+            if (root.selectionMode) { wheel.accepted = false; return }
             root.submit(root.value + (wheel.angleDelta.y >= 0 ? 1 : -1))
             wheel.accepted = true
         }
