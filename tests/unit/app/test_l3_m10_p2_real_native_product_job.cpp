@@ -60,6 +60,7 @@
 #include "internal/l3_canonical_native_search_experiment.hpp"
 #include "internal/l3_canonical_seed_coordinate_requests.hpp"
 #include "internal/l3_canonical_existing_instance_seeds.hpp"
+#include "internal/l3_canonical_existing_instance_native_search.hpp"
 #include "internal/l3_canonical_joint_requests.hpp"
 #include "internal/l3_canonical_native_scheduled_search.hpp"
 #include "internal/l3_canonical_d12_risk.hpp"
@@ -1670,6 +1671,11 @@ private slots:
             QVERIFY(canonical::product_delta_permitted(*fixed,seed.candidate,scoped));
             const auto delta=canonical::draft_delta(*fixed,seed.candidate);
             QVERIFY(delta&&delta->size()==1U&&delta->front().instance==seed.coordinate.instance);
+            const auto anchor=canonical::existing_instance_refinement_inventory(*fixed,seed,48000,all,loudnessOnly,p2Policy);
+            QVERIFY(anchor&&anchor->bindings.size()==3U);
+            QVERIFY(canonical::same_coordinate(anchor->bindings.front().request,seed.coordinate));
+            auto tamperedSeed=seed;tamperedSeed.target_u=std::numeric_limits<double>::quiet_NaN();
+            QVERIFY(!canonical::existing_instance_refinement_inventory(*fixed,tamperedSeed,48000,all,loudnessOnly,p2Policy));
             QVERIFY(seed.candidate.chain.instances().size()==fixed->chain.instances().size());
             for(std::size_t i=0;i<fixed->bindings.size();++i)
                 if(fixed->bindings[i].instance_id!=seed.coordinate.instance)
@@ -2924,6 +2930,56 @@ private slots:
         QVERIFY(integrated->search.refinement->incumbent.candidate_identity==refined->incumbent.candidate_identity);
         qInfo("Canonical integrated search: P2=%d attempts=%zu fresh=%zu total=%.12g",
             includeP2?1:0,integrated->total_attempts(),integrated->fresh_attempts,integrated->total->total);
+        // One short native expanded-graph witness. Reuse the original
+        // P/G pair but measure a NEW exact Fixed for the additional gain.
+        // No repeated long musical replay and no inferred PCM equivalence.
+        if(!includeP2) {
+            const auto extraGain=dsp::GainParameters::create(0.0);QVERIFY(extraGain);
+            const auto extraId=id("be000000-0000-4000-8000-000000000855");
+            const std::vector<canonical::OrdinaryAddition> expandedAdds{
+                {base->chain.instances().size(),extraId,"rgsml.dsp.gain",*extraGain.value()}};
+            const auto expandedGraph=canonical::stage_ordinary_additions(base->registry,base->chain,base->bindings,expandedAdds);
+            QVERIFY(expandedGraph);
+            std::array<std::optional<dsp::ModuleInstanceId>,7> expandedPrimary{};
+            for(std::size_t k=0;k<6U;++k)expandedPrimary[k]=base->bindings[k].instance_id;
+            const auto expandedBase=canonical::capture_additive_baseline(base->registry,expandedGraph->chain,
+                expandedGraph->bindings,expandedPrimary);
+            QVERIFY(expandedBase);
+            const m10::P2NativeProductWorkerScope expandedOwners{stamp,prepared,expandedBase->registry,
+                expandedBase->chain,expandedBase->bindings,*block.value(),true};
+            const std::string expandedGeneration="canonical-native-fixture-expanded-generation",
+                expandedTicket="canonical-native-fixed-expanded";
+            const auto expandedFixed=m10::measure_current_product_fixed(expandedOwners,*pair.value(),spec,expandedGeneration,
+                expandedTicket,1U,true,true,[&](const a::M10P2FullNativeEvidence& measured){
+                    return m10::build_current_native_definitions(definitions,*pair.value(),measured,stamp,expandedTicket,spec);
+                });
+            QVERIFY(expandedFixed);
+            canonical::SearchBudget expandedBudget;
+            expandedBudget.total_attempts=7U;expandedBudget.seed_attempts=4U;
+            expandedBudget.refinement=integratedBudget.refinement;
+            expandedBudget.refinement.step=1.0/12.0;
+            auto expandedConsent=allow;expandedConsent.allow_ordinary_additions=true;
+            const auto expandedSearch=canonical::run_existing_instance_native_search(*expandedBase,expandedOwners,
+                *pair.value(),*expandedFixed,spec,expandedGeneration,amount,requested,0.0,true,expandedBudget,expandedConsent);
+            QVERIFY(expandedSearch&&expandedSearch->diagnostic_candidate_ready()&&!expandedSearch->authorizes_apply());
+            QVERIFY(expandedSearch->seeds.size()==4U&&expandedSearch->experiment->search.screen.trials.size()==4U);
+            QCOMPARE(expandedSearch->experiment->fresh_attempts,std::size_t{1});
+            QVERIFY(expandedSearch->experiment->total_attempts()<=7U);
+            QVERIFY(expandedSearch->seeds[2].coordinate.instance==extraId);
+            QVERIFY(expandedSearch->seeds[3].coordinate.instance==extraId);
+            QVERIFY(expandedSearch->experiment->fresh->conformance().native_numerical_evidence_passed());
+            const auto& expandedWinner=*expandedSearch->experiment->selected_candidate;
+            QVERIFY(canonical::product_delta_permitted(*expandedBase,expandedWinner,expandedConsent));
+            QVERIFY(expandedWinner.chain.instances().size()==expandedBase->chain.instances().size());
+            for(std::size_t k=0;k<expandedBase->chain.instances().size();++k)
+                QVERIFY(expandedWinner.chain.instances()[k]==expandedBase->chain.instances()[k]);
+            const auto expandedPreview=canonical::ApplyPreview::stage(*expandedBase,expandedWinner,
+                *expandedSearch->experiment->selected_evidence,*expandedSearch->experiment->fresh,
+                expandedOwners,*expandedFixed,expandedGeneration,amount,requested,0.0,*linked.value(),{},expandedConsent,false);
+            QVERIFY(expandedPreview&&expandedPreview->uses_instance_graph()&&expandedPreview->additions().empty());
+            qInfo("Canonical existing instance native search: seeds=%zu attempts=%zu fresh PASS no additions",
+                expandedSearch->seeds.size(),expandedSearch->experiment->total_attempts());
+        }
         // Same immutable input, seed stream, budget and native scoring.
         // This fixture's admission sample is synthetic, not an OS claim.
         const auto laneEnvelope=rgsml::app::offline::analysis_pair_qualification_envelope(48000U*12U,1U);
