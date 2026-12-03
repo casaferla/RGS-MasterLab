@@ -2368,6 +2368,22 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             idirMode==QStringLiteral("coupled-reserved");
         research.budget.refinement.reserve_second_pass=idirMode==QStringLiteral("coupled-reserved");
         research.refine_unchanged_active_input_gain=research.budget.refinement.gain_coupled_second_pass;
+        // Isolated same-WAV budget experiment. Do not silently enlarge
+        // the production policy or mix budget effects with topology changes.
+        const auto budgetControl=qEnvironmentVariable("RGSML_L3_CANONICAL_BUDGET_CONTROL",QStringLiteral("16"));
+        QVERIFY(budgetControl==QStringLiteral("16")||budgetControl==QStringLiteral("48"));
+        if(budgetControl==QStringLiteral("48")){
+            QVERIFY(fullTrackBenchmark&&!fullAmountControl&&!qualifyOwner&&!protectedP2Owner&&
+                !research.bounded_input_gain_hypotheses&&!research.fixed_headroom_gain_hypotheses&&
+                !research.standalone_role_coverage&&!research.robust_tonal_refit&&!research.adaptive_dynamics&&
+                !research.budget.complement_attempts&&!research.budget.peak_repair_attempts&&
+                idirMode==QStringLiteral("standard"));
+            // Preserve the approximate seed/refinement split (8/7 vs 24/23).
+            // Actual attempted counts can be lower than the cap.
+            research.budget.total_attempts=48U;
+            research.budget.seed_attempts=24U;
+            research.budget.refinement.max_attempts=23U;
+        }
         QVERIFY(can::valid_search_budget(research.budget));
         qInfo("Canonical music policy bounded_input_gain_hypotheses=%d standalone_role_coverage=%d finer_second_pass=%d gain_coupled_second_pass=%d refine_active_input_gain=%d fixed_headroom_gain_hypotheses=%d joint_headroom_gain_hypothesis=%d reserve_second_pass=%d robust_tonal_refit=%d adaptive_dynamics=%d tonal_geometry=%d",
             research.bounded_input_gain_hypotheses?1:0,research.standalone_role_coverage?1:0,
