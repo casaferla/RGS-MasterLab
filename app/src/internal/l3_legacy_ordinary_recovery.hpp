@@ -59,7 +59,10 @@ struct LegacyOrdinaryRecovery final {
         legacyOwners,policy.exact_generation);
     if(!staged||stopped())return {};
     std::vector<dsp::ModuleInstanceId> ids;
-    for(const auto& node:staged.value()->chain.instances()){
+    const auto node_count=staged.value()->chain.instances().size();
+    ids.reserve(node_count);
+    for(std::size_t i=0;i<node_count;++i){
+        if(stopped())return {};
         const auto id=dsp::ModuleInstanceId::from_uuid(allocate());
         if(!id)return {};
         ids.push_back(*id.value());
