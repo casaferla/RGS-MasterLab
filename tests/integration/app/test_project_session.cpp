@@ -1027,6 +1027,77 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         };
         QVERIFY(protectedTerminalCurrent());
         QVERIFY(vm.can_start()&&!vm.busy()&&!vm.can_adopt());
+        if(qEnvironmentVariableIntValue("RGSML_L3_LEGACY_ORDINARY_RECOVERY")==1){
+            // One historical-WAV search on the actual owner, not a second
+            // singleton search or the entire unrelated canonical campaign.
+            QVERIFY(fullTrackBenchmark&&!canonicalVmSmoke&&!protectedP2Owner&&!canonicalProductEndpoint);
+            const auto priorNodes=session.masteringChainState->chain().instances();
+            const std::vector<dsp::ModuleInstance> before(priorNodes.begin(),priorNodes.end());
+            QVERIFY(vm.startProduct(0.8,0.9,0.85,0.95,0.9));
+            QTRY_VERIFY_WITH_TIMEOUT(!vm.busy(),2400000);
+            QVERIFY(ids()==initialIds&&session.masteringChainState->execution_bindings()==initialBindings);
+            QVERIFY(session.selector.processed_realization_snapshot()==initialPcm);
+            QVERIFY2(vm.can_adopt(),qPrintable(vm.status_text()+QStringLiteral(" / ")+vm.error_text()+QStringLiteral("\n")+vm.failure_diagnostics_text()));
+            QVERIFY(vm.adopt());
+            QTRY_VERIFY_WITH_TIMEOUT(!vm.busy(),600000);
+            QVERIFY2(vm.status_text()==QStringLiteral("NUMERICAL CHECK PASSED"),
+                qPrintable(vm.status_text()+QStringLiteral(" / ")+vm.error_text()));
+            QVERIFY(vm.can_copy_verification_diagnostics());
+            QVERIFY(!session.previewController->has_private_m12_product_preview_ticket());
+            const auto nodes=session.masteringChainState->chain().instances();
+            const auto appliedBindings=session.masteringChainState->execution_bindings();
+            QVERIFY(nodes.size()>before.size()&&nodes.size()==appliedBindings.size());
+            std::size_t old=0;
+            for(std::size_t i=0;i<nodes.size();++i){
+                const auto& node=nodes[i];
+                QVERIFY(node.owner()==dsp::ModuleOwner::USER&&node.link_state()==dsp::ModuleLinkState::UNLINKED);
+                if(old<before.size()&&node.instance_id()==before[old].instance_id()){
+                    QVERIFY(node==before[old]&&appliedBindings[i]==initialBindings[old]);++old;
+                }else{
+                    const auto id=QString::fromStdString(node.instance_id().to_string());
+                    session.adapterModel->selectModuleByInstanceId(id);
+                    const auto* editor=session.adapterModel->selected_module();
+                    QVERIFY(editor&&editor->instance_id()==id&&!editor->linked_read_only()&&editor->bypass_supported());
+                }
+            }
+            QCOMPARE(old,before.size());
+            const auto actual=session.selector.processed_realization_snapshot();QVERIFY(actual&&actual!=initialPcm);
+            const auto digest=app::internal::native_pcm_sha256(actual->view());QVERIFY(digest.size()==64);
+            const auto report=vm.verification_diagnostics_text();
+            QVERIFY(report.contains(QStringLiteral("PROCESSED native PCM SHA256: ")+digest));
+            QVERIFY(report.contains(QStringLiteral("Canonical actual numerical: 27 bindings, proximity, M16, protected and stereo PASS")));
+            const auto measured=vm.achieved_match();QCOMPARE(measured.size(),qsizetype{5});
+            QStringList scores;
+            for(const auto& item:measured){
+                const auto row=item.toMap();
+                QVERIFY(row.value(QStringLiteral("available")).toBool());
+                const auto value=row.value(QStringLiteral("achieved")).toDouble();
+                QVERIFY(std::isfinite(value));
+                scores.append(QString::number(value,'g',17));
+            }
+            const auto added=nodes.size()-before.size();
+            qInfo("Legacy ordinary recovery: actual numerical PASS added=%zu pcm=%s scores=%s",
+                added,qPrintable(digest),qPrintable(scores.join(QLatin1Char(','))));
+            qInfo("Legacy ordinary recovery verification:\n%s",qPrintable(report));
+            const auto appliedIds=ids();
+            const auto archive=dir.filePath(QStringLiteral("legacy-ordinary-recovery.rgsml"));
+            session.project.saveProjectAs(QUrl::fromLocalFile(archive));
+            QVERIFY2(QFileInfo::exists(archive),qPrintable(session.project.error_message()));
+            const auto disk=load_project(archive);QVERIFY(disk);
+            const auto& doc=disk.value()->document();
+            QVERIFY(std::none_of(doc.chains.begin(),doc.chains.end(),[](const auto& chain){return chain.segment=="REF_LINKED";}));
+            session.project.openProject(QUrl::fromLocalFile(archive));
+            QVERIFY2(session.project.error_message().isEmpty(),qPrintable(session.project.error_message()));
+            QVERIFY(ids()==appliedIds&&session.masteringChainState->execution_bindings()==appliedBindings);
+            QVERIFY(M18ProductCompleteBinding::reconcile_after_product_mutation(controllers,fanout));
+            session.previewController->request_preview();
+            QTRY_VERIFY_WITH_TIMEOUT(session.project.private_m12_audition_publication()==
+                app::ProjectSessionViewModel::M12AuditionPublication::ready,180000);
+            const auto reopened=session.selector.processed_realization_snapshot();QVERIFY(reopened);
+            QCOMPARE(app::internal::native_pcm_sha256(reopened->view()),digest);
+            qInfo("Legacy ordinary recovery: archive reopened exact IDs, bindings and PCM");
+            return;
+        }
         if(canonicalProductEndpoint){
             // Deliberate full-Amount real Product experiment, not the
             // isolated diagnostic and not another synthetic GUI suite.
