@@ -1909,12 +1909,13 @@ jobs:
             if ($LASTEXITCODE -ne 0) { $failed+=$arm.id }
           }
           python ./tools/qualification/l3_historical_quality_recovery.py --baseline "$base" --legacy "$legacy" --directory "$($outDir.FullName)"
+          $comparisonExit=$LASTEXITCODE
           $summary=Join-Path $outDir.FullName 'comparison.json'
           if (Test-Path -LiteralPath $summary) {
             Get-Content -LiteralPath $summary -Raw | Write-Host
             Get-Content -LiteralPath $summary -Raw >> $env:GITHUB_STEP_SUMMARY
           }
-          if ($LASTEXITCODE -ne 0 -or $failed.Count -gt 0) { throw "HISTORICAL_RECOVERY_INCOMPLETE: $($failed -join ',')" }
+          if ($comparisonExit -ne 0 -or $failed.Count -gt 0) { throw "HISTORICAL_RECOVERY_INCOMPLETE: $($failed -join ',')" }
       - name: Retain diagnostic reports only
         if: always()
         uses: actions/upload-artifact@v4
