@@ -9,6 +9,8 @@
 #include "l3_canonical_host_trial_budget.hpp"
 #include "l3_canonical_host_engine_result_shape.hpp"
 #include "l3_canonical_host_native_receipts.hpp"
+#include "l3_canonical_engine_v1_final_adapter.hpp"
+#include "l3_canonical_host_final_assessment.hpp"
 #include <chrono>
 
 namespace rgsml::app::l3_automatch::canonical {
@@ -82,38 +84,33 @@ template<class Coordinates>
         (host_budget.issued()!=search->qualification_attempts||
          !valid_host_engine_result_shape(*search,stream,budget)||
          !restore_host_engine_evidence(*search,stream,*context,receipts))))return {};
-    // Workers have joined and chosen receipts have been restored. Do not
-    // retain exploratory populations during the independent fresh render.
     const auto retained=receipts.size();
-    receipts.clear();
     NativeSearchExperiment out{std::move(*search),{},{},0U,{},{},{},0,engine,host_budget.issued(),retained};
     if(out.search.cancelled||out.search.no_improvement||!out.search.refinement)return out;
     if(stopped()){out.search.cancelled=true;out.search.refinement.reset();out.search.original_anchor.reset();return out;}
-    const auto& seed=out.search.refinement_seed?*out.search.refinement_seed:*stream[*out.search.screen.winner].candidate;
-    const auto& seed_evidence=out.search.refinement_evidence?*out.search.refinement_evidence:*out.search.screen.evidence;
-    if(!out.search.original_anchor)return {};
-    const auto& result=*out.search.refinement;
-    const auto seed_total=canonical_diagnostic_total(baseline,seed,seed,seed_evidence,
-        fixed,*out.search.original_anchor);
-    const auto refined_total=canonical_diagnostic_total(baseline,seed,result.incumbent,result.evidence,
-        fixed,*out.search.original_anchor);
-    if(!seed_total||!refined_total)return out;
+    const auto proposal=adapt_v1_final_proposal(out.search,stream);
+    if(!proposal)return {};
+    auto assessed=assess_host_final_proposal(*proposal,baseline,owners,fixed,*context,permissions,receipts);
+    if(!assessed)return out;
     out.choice=dispatch_registered_engine(engine,[&]{
-        return choose_final_diagnostic(*seed_total,*refined_total);
+        return choose_final_diagnostic(assessed->anchor_total,assessed->candidate_total);
     });
     if(!out.choice)return out;
     const bool refined=*out.choice==SearchFinalChoice::refined;
-    const auto& final_draft=refined?result.incumbent:seed;
-    const auto& final_evidence=refined?result.evidence:seed_evidence;
-    const auto& final_total=refined?*refined_total:*seed_total;
+    const auto& final_draft=refined?proposal->candidate.draft:proposal->anchor.draft;
+    const auto final_evidence=refined?assessed->candidate_evidence:assessed->anchor_evidence;
+    const auto& final_total=refined?assessed->candidate_total:assessed->anchor_total;
     const auto fixed_balanced=m10_frozen::balanced_native_target_loss(fixed_target,fixed_target);
     if(!fixed_balanced)return {};
     if(!(final_total.balanced_target<*fixed_balanced)){out.search.no_improvement=true;out.choice.reset();return out;}
-    out.selected_candidate=final_draft;out.selected_evidence=final_evidence;out.total=final_total;
+    out.selected_candidate=final_draft;out.selected_evidence=*final_evidence;out.total=final_total;
+    // Release exploratory evidence before the independent replay.
+    assessed.reset();
+    receipts.clear();
     if(out.total_attempts()>=budget.total_attempts)return {};
     ++out.fresh_attempts;
     const auto fresh_started=std::chrono::steady_clock::now();
-    out.fresh=FreshNativeReplay::execute(baseline,final_draft,final_evidence,owners,originals,
+    out.fresh=FreshNativeReplay::execute(baseline,final_draft,*final_evidence,owners,originals,
         fixed,spec,generation,amount,requested,independent_ceiling,file_based_lra_policy_attested,cancellation);
     out.fresh_elapsed_us=std::chrono::duration_cast<std::chrono::microseconds>(
         std::chrono::steady_clock::now()-fresh_started).count();
