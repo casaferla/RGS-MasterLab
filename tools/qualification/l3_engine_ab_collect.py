@@ -22,6 +22,7 @@ import time
 from l3_music_replay_provenance import manifest, sha256_file
 from l3_mixed_ordinary_endpoint_evidence import parse_report, attach_graph_evidence
 from l3_engine_v1_musical_parity import compare
+from l3_engine_historical_ledger import parse_action_ledgers, compare_action_ledgers
 
 PINNED_V1 = "f209c081f2c5666d61feffa53f8758fcb34f81da"
 CASE = "nativeMeasuredWinnerUsesRealQtM12AndM13:44k1"
@@ -185,7 +186,8 @@ def summarize(samples, expected_order):
             "execution_witnesses_all": [x.get("execution_witness") for x in group],
         }
     return dict(complete_usable_collection=bool(valid), functional_witness_exact=parity,
-                arms=by_arm, performance_qualified=False,
+                arms=by_arm, observed_action_ledger_exact=compare_action_ledgers(samples),
+                performance_qualified=False,
                 evaluation_cap_verified=False, graph_receipt_parity_qualified=False)
 
 
@@ -270,6 +272,7 @@ def main():
                 evidence = attach_graph_evidence(parse_report(raw), raw)
                 evidence["provenance"] = provenance[arm]
                 sample["host_summaries"] = parse_host_summaries(raw)
+                sample["action_ledgers"] = parse_action_ledgers(raw)
                 sample["execution_witness"] = execution_witness(raw, args.mode)
                 sample["evidence"] = evidence
             except ValueError as exc:
