@@ -833,7 +833,7 @@ jobs:
           if (!(Select-String -LiteralPath $report -Pattern 'Mixed ordinary graph: archive before=[a-f0-9]{64} reopened=[a-f0-9]{64} nodes bindings and PCM identical' -Quiet)) { throw 'MIXED_ORDINARY_ARCHIVE_GRAPH_MISSING' }
           if (!(Select-String -LiteralPath $report -Pattern 'Mixed ordinary music: archive reopened exact IDs bindings PCM=[a-f0-9]{64}' -Quiet)) { throw 'MIXED_ORDINARY_MUSIC_ARCHIVE_MISSING' }
           if (Select-String -LiteralPath $report -SimpleMatch 'Maximum amount of warnings exceeded' -Quiet) { throw 'REPLAY_QT_DIAGNOSTIC_TRUNCATED' }
-          python ./tools/qualification/l3_mixed_ordinary_endpoint_evidence.py --report "$report" --output (Join-Path $env:RUNNER_TEMP 'replay-mixed-ordinary-endpoints.json')
+          python ./tools/qualification/l3_mixed_ordinary_endpoint_evidence.py --report "$report" --provenance (Join-Path $env:RUNNER_TEMP 'replay-provenance.json') --output (Join-Path $env:RUNNER_TEMP 'replay-mixed-ordinary-endpoints.json')
           if ($LASTEXITCODE -ne 0) { throw 'MIXED_ORDINARY_EVIDENCE_INVALID' }
           'A measured negative outcome is diagnostic evidence only, not an actual Apply qualification. No score threshold or protection relaxation.' >> $env:GITHUB_STEP_SUMMARY
       - name: Qualify recovered legacy winner on actual ordinary Product and archive
