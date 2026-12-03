@@ -46,7 +46,7 @@ template<class Coordinates>
     const auto stopped=[&](){return cancellation&&cancellation->load(std::memory_order_acquire);};
     const auto measure=[&](const CandidateDraft& trial)->std::optional<NativeDraftQualification> {
         if(stopped())return {};
-        const auto job=NativeDraftJob::create(baseline,trial,owners);
+        const auto job=NativeDraftJob::recreate(baseline,trial,owners);
         if(!job)return {};
         auto observed=qualify_native_draft(*job,owners,originals,fixed,spec,generation,
             amount,requested,independent_ceiling,file_based_lra_policy_attested,cancellation);
