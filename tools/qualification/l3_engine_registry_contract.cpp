@@ -82,4 +82,17 @@ int main() {
     });
     for(auto& worker:workers)worker.join();
     assert(admitted==7U&&concurrent_receipts.size()==7U);
+    EngineRunSummary verified{EngineSelection{},EngineTerminal::verified_candidate,5U,1U,3U,2U,1U,false};
+    assert(verified.reconciled()&&!verified.authorizes_apply());
+    assert(std::string_view(engine_terminal_name(verified.terminal))=="verified_candidate");
+    auto malformed=verified;malformed.evaluations=5U;
+    assert(!malformed.reconciled());
+    malformed=verified;malformed.fresh_attempts=0U;
+    assert(!malformed.reconciled());
+    malformed=verified;malformed.receipts=4U;
+    assert(!malformed.reconciled());
+    EngineRunSummary negative{EngineSelection{},EngineTerminal::no_admissible_candidate,5U,1U,4U,0U,0U,false};
+    assert(negative.reconciled()&&!negative.authorizes_apply());
+    negative.terminal=EngineTerminal::fresh_rejected;
+    assert(!negative.reconciled());
 }
