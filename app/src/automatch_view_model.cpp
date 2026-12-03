@@ -65,18 +65,28 @@ void AutoMatchViewModel::bind_offline_transport(PlaybackTransportViewModel& tran
     offline_transport_=&transport;
     connect(&transport,&PlaybackTransportViewModel::playbackChanged,this,
         [this]{
+            const auto prior=direct_transport_stopped_;
             refresh_offline_playback();
-            // The direct Product buttons reflect the actual transport
-            // admission, without polling or starting an analysis.
-            if(direct_ordinary_product_)emit changed();
+            // Position-only clock notifications must not invalidate five
+            // measured readouts or repeatedly reconstruct the ordinary graph.
+            if(direct_ordinary_product_&&prior!=direct_transport_stopped_)emit changed();
         });
-    connect(&transport,&QObject::destroyed,this,[this]{offline_playback_->publish(false);});
+    connect(&transport,&QObject::destroyed,this,[this]{
+        offline_playback_->publish(false);
+        const auto prior=direct_transport_stopped_;
+        direct_transport_stopped_=false;
+        if(direct_ordinary_product_&&prior)emit changed();
+    });
     refresh_offline_playback();
 }
 void AutoMatchViewModel::refresh_offline_playback() {
     if(!owner())return;
-    if(!offline_transport_){offline_playback_->publish(false);return;}
+    if(!offline_transport_){
+        direct_transport_stopped_=false;
+        offline_playback_->publish(false);return;
+    }
     const auto snapshot=offline_transport_->playback_snapshot();
+    direct_transport_stopped_=snapshot&&snapshot.value()->state==core::PlaybackState::STOPPED;
     offline_playback_->publish(offline::transport_idle_for_concurrency(snapshot));
 }
 bool AutoMatchViewModel::transfer_busy()const{return owner()&&transfer_worker_.valid();}

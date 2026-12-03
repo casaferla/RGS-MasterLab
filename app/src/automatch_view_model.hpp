@@ -148,6 +148,7 @@ private:
     std::shared_ptr<l3_automatch::CandidateActivity> candidate_activity_;
     std::uint32_t activity_snapshot_{},requested_domain_bits_{};
     QPointer<PlaybackTransportViewModel> offline_transport_;
+    bool direct_transport_stopped_{};
     std::shared_ptr<offline::PlaybackAdmission> offline_playback_=
         std::make_shared<offline::PlaybackAdmission>();
     void refresh_offline_playback();
