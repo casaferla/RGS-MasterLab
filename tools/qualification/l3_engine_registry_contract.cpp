@@ -32,6 +32,14 @@ int main() {
     assert(calls==2U); // no implicit retry or fallback
     assert(dispatch_registered_engine(EngineSelection{},work)==42); // explicit next-call V1
     assert(calls==3U);
+    assert(!resolve_engine("QualificationProbe",1U));
+    const auto probe=resolve_engine("QualificationProbe",1U,EngineScope::qualification);
+    assert(probe&&probe->id==EngineId::qualification_probe);
+    assert(!dispatch_registered_engine(*probe,work));
+    auto other=[&]() -> std::optional<int> { ++calls; return 7; };
+    assert(dispatch_registered_engine(*probe,work,other)==7);
+    assert(dispatch_registered_engine(EngineSelection{},work,other)==42);
+    assert(calls==5U);
     HostTrialBudget budget(7U);
     std::atomic<unsigned> admitted{0U};
     std::vector<std::thread> workers;
