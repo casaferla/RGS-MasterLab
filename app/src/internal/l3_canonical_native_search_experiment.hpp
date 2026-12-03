@@ -12,6 +12,7 @@
 #include "l3_canonical_host_native_receipts.hpp"
 #include "l3_canonical_engine_v1_final_adapter.hpp"
 #include "l3_canonical_host_final_assessment.hpp"
+#include "l3_canonical_engine_run_summary.hpp"
 #include <chrono>
 
 namespace rgsml::app::l3_automatch::canonical {
@@ -26,12 +27,22 @@ struct NativeSearchExperiment final {
     std::int64_t fresh_elapsed_us{};
     EngineSelection engine{};
     std::size_t host_trial_calls{},host_receipts_retained{};
+    std::size_t evaluation_cap{},reserved_fresh{};
     [[nodiscard]] std::size_t total_attempts()const noexcept {
         return search.qualification_attempts+fresh_attempts;
     }
     [[nodiscard]] bool host_verified_proposal_ready()const noexcept {
         return !search.cancelled&&!search.no_improvement&&choice&&selected_candidate&&selected_evidence&&total&&fresh&&
             fresh->conformance().native_numerical_evidence_passed();
+    }
+    [[nodiscard]] EngineRunSummary host_summary()const noexcept {
+        const auto terminal=search.cancelled?EngineTerminal::cancelled:
+            host_verified_proposal_ready()?EngineTerminal::verified_candidate:
+            fresh_attempts?EngineTerminal::fresh_rejected:
+            search.no_improvement?EngineTerminal::no_improvement:
+            host_receipts_retained==0U?EngineTerminal::no_admissible_candidate:EngineTerminal::no_proposal;
+        return {engine,terminal,evaluation_cap,reserved_fresh,host_trial_calls,
+            host_receipts_retained,fresh_attempts,search.parallel_seeds_requested};
     }
     [[nodiscard]] bool diagnostic_candidate_ready()const noexcept {
         return engine.id==EngineId::v1&&search.refinement&&host_verified_proposal_ready();
@@ -91,7 +102,7 @@ template<class Coordinates>
          !valid_host_engine_result_shape(*search,stream,budget)||
          !restore_host_engine_evidence(*search,stream,*context,receipts))))return {};
     const auto retained=receipts.size();
-    NativeSearchExperiment out{std::move(*search),{},{},0U,{},{},{},0,engine,host_budget.issued(),retained};
+    NativeSearchExperiment out{std::move(*search),{},{},0U,{},{},{},0,engine,host_budget.issued(),retained,budget.total_attempts,budget.reserved_fresh_attempts};
     if(out.search.cancelled||out.search.no_improvement)return out;
     if(engine.id==EngineId::qualification_probe)return out;
     if(engine.id==EngineId::v1&&!out.search.refinement)return out;
