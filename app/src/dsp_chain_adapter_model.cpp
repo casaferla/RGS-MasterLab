@@ -427,7 +427,7 @@ bool DspChainAdapterModel::supports_expanded_ordinary_editors(
     const MasteringChainState& candidate,const MasteringPreviewController* preview) const noexcept
 {
     if(!chainState_||!preview||!gainViewModel_||!eqViewModel_||!compressorViewModel_||
-       candidate.additional_ordinary_bindings().empty())return false;
+       (candidate.additional_ordinary_bindings().empty()&&!candidate.streaming_p2_preview_instance_id()))return false;
     if(candidate.stereo_ms_instance_id()&&!stereoMsViewModel_)return false;
     if((candidate.dynamic_eq_instance_id()||candidate.transient_shaper_instance_id()||
         candidate.streaming_p2_preview_instance_id())&&p2PreviewController_!=preview)return false;

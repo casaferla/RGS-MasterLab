@@ -59,10 +59,16 @@ private:
     if(transaction_.typed().graphs().preview().expanded()){
         const auto decoded=decode_ordinary_instance_graph_carrier(carrier,live.registry_snapshot());
         if(!decoded)return {};
-        const auto identity=ordinary_primary_identity_of(transaction_.typed().staged_ordinary());
+        auto identity=ordinary_primary_identity_of(transaction_.typed().staged_ordinary());
+        // Undo of an addition must restore the prior absence of P2, not
+        // ask the old graph to contain the newly allocated ID.
+        if(!redo&&!transaction_.typed().graphs().preview().rollback_ordinary().inventory.has_p2())
+            identity.ids.p2.reset();
         const auto stored=read_ordinary_primary_identity(document.extensions);
-        if(!stored||(redo&&!stored.value()->has_value())||
-           (stored.value()->has_value()&&!ordinary_primary_identity_equal(stored.value()->value(),identity)))return {};
+        if(!stored||(stored.value()->has_value()&&
+           !ordinary_primary_identity_equal(stored.value()->value(),identity)))return {};
+        const auto ordinaryCount=3U+(identity.ids.dynamic_eq?2U:0U)+(identity.ids.stereo?1U:0U)+(identity.ids.p2?1U:0U);
+        if(decoded->chain.instances().size()>ordinaryCount&&!stored.value()->has_value())return {};
         const auto reserved=ordinary_external_project_ids(document);
         auto state=MasteringChainState::restore_ordinary_instance_graph(live.registry_snapshot(),
             identity.chain_id,decoded->chain,decoded->bindings,identity.ids,reserved);

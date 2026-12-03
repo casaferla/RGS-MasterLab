@@ -17,6 +17,14 @@ namespace rgsml::app::l3_automatch::canonical {
         a.ids.compressor==b.ids.compressor&&a.ids.dynamic_eq==b.ids.dynamic_eq&&
         a.ids.transient==b.ids.transient&&a.ids.stereo==b.ids.stereo&&a.ids.p2==b.ids.p2;
 }
+// A newly materialized streaming limiter may fill the previously absent
+// primary identity. All already installed primary identities are immutable.
+[[nodiscard]] inline bool ordinary_primary_identity_preserved(const OrdinaryPrimaryIdentity& before,
+    const OrdinaryPrimaryIdentity& after) {
+    auto expected=after;
+    if(!before.ids.p2)expected.ids.p2.reset();
+    return ordinary_primary_identity_equal(before,expected);
+}
 [[nodiscard]] inline std::vector<core::Uuid> ordinary_external_project_ids(const project::ProjectDocument& doc) {
     std::vector<core::Uuid> result{doc.projectId};
     const auto append=[&](core::Uuid id){

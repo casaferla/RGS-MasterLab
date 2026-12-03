@@ -31,14 +31,19 @@ public:
             const auto priorIdentity=read_ordinary_primary_identity(original.extensions);
             const auto identity=ordinary_primary_identity_of(typed.staged_ordinary());
             if(!priorIdentity||(priorIdentity.value()->has_value()&&
-               !ordinary_primary_identity_equal(priorIdentity.value()->value(),identity)))return {};
-            const auto extensions=with_ordinary_primary_identity(proposed.extensions,identity);
+               !ordinary_primary_identity_preserved(priorIdentity.value()->value(),identity)))return {};
+            // A P2-only addition is represented by the existing fixed
+            // seven-slot codec. Expanded instance metadata is needed only
+            // when actual extra instances exist.
+            const auto expanded=!typed.staged_ordinary().additional_ordinary_bindings().empty();
+            const auto extensions=with_ordinary_primary_identity(proposed.extensions,
+                expanded?OrdinaryPrimaryPreference{identity}:OrdinaryPrimaryPreference{});
             if(!extensions)return {};
             proposed.extensions=*extensions.value();
         }
         auto after=project::ProjectSnapshot::create(std::move(proposed),before.optional_entries());
         if(!after)return {};
-        if(typed.graphs().preview().expanded()){
+        if(typed.graphs().preview().expanded()&&!typed.staged_ordinary().additional_ordinary_bindings().empty()){
             const auto restored=stage_expanded_ordinary_project_restore(*after.value(),typed.staged_ordinary().registry_snapshot());
             if(!restored||!ordinary_primary_identity_equal(ordinary_primary_identity_of(*restored),
                 ordinary_primary_identity_of(typed.staged_ordinary()))||
