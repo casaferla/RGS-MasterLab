@@ -61,8 +61,11 @@ public:
     explicit StereoMsViewModel(
         MasteringChainState* chainState,
         MasteringPreviewController* previewController = nullptr,
-        QObject* parent = nullptr);
+        QObject* parent = nullptr,
+        std::optional<dsp::ModuleInstanceId> target=std::nullopt);
 
+    [[nodiscard]] std::optional<dsp::ModuleInstanceId> instance_id() const noexcept;
+    [[nodiscard]] MasteringPreviewController* preview_controller() const noexcept {return previewController_;}
     [[nodiscard]] bool available() const noexcept;
     [[nodiscard]] double mid_gain_db() const noexcept;
     [[nodiscard]] double side_gain_db() const noexcept;
@@ -158,8 +161,10 @@ private:
     void request_preview();
     void refresh_response_cache() const;
 
+    [[nodiscard]] core::Status write(const dsp::StereoMsParameters& params);
     MasteringChainState* chainState_{nullptr};
     MasteringPreviewController* previewController_{nullptr};
+    std::optional<dsp::ModuleInstanceId> targetInstance_;
     std::optional<dsp::StereoMsParameters> draft_;
     QString validationField_;
     QString validationMessage_;

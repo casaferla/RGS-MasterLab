@@ -22,10 +22,11 @@ namespace {
 StereoMsViewModel::StereoMsViewModel(
     MasteringChainState* chainState,
     MasteringPreviewController* previewController,
-    QObject* parent)
+    QObject* parent,std::optional<dsp::ModuleInstanceId> target)
     : QObject(parent)
     , chainState_(chainState)
     , previewController_(previewController)
+    , targetInstance_(target)
 {
     if (previewController_) {
         connect(previewController_, &MasteringPreviewController::changed,
@@ -49,12 +50,20 @@ StereoMsViewModel::StereoMsViewModel(
     });
 }
 
+std::optional<dsp::ModuleInstanceId> StereoMsViewModel::instance_id() const noexcept
+{
+    return targetInstance_?targetInstance_:(chainState_?chainState_->stereo_ms_instance_id():std::nullopt);
+}
 const dsp::StereoMsParameters* StereoMsViewModel::committed() const noexcept
 {
-    if (!chainState_ || !chainState_->stereo_ms_parameters()) {
-        return nullptr;
-    }
-    return &*chainState_->stereo_ms_parameters();
+    const auto id=instance_id();
+    return chainState_&&id?chainState_->parameters_for_instance<dsp::StereoMsParameters>(*id):nullptr;
+}
+core::Status StereoMsViewModel::write(const dsp::StereoMsParameters& params)
+{
+    if(!available())return core::Status::failure(core::Error{core::ErrorCode::InvalidState,"STEREO_INSTANCE_NOT_CURRENT"});
+    return targetInstance_?chainState_->set_instance_parameters(*targetInstance_,params):
+        chainState_->set_stereo_ms_parameters(params);
 }
 
 const dsp::StereoMsParameters* StereoMsViewModel::editing() const noexcept
@@ -64,8 +73,7 @@ const dsp::StereoMsParameters* StereoMsViewModel::editing() const noexcept
 
 bool StereoMsViewModel::available() const noexcept
 {
-    return chainState_ && chainState_->stereo_ms_instance_id().has_value()
-        && committed() != nullptr;
+    return committed()!=nullptr;
 }
 
 double StereoMsViewModel::mid_gain_db() const noexcept
@@ -134,7 +142,7 @@ bool StereoMsViewModel::mono_bass_controls_effective() const noexcept
 bool StereoMsViewModel::bypass() const noexcept
 {
     if (!available()) return false;
-    const auto status = chainState_->is_bypassed(*chainState_->stereo_ms_instance_id());
+    const auto status = chainState_->is_bypassed(*instance_id());
     return status ? *status.value() : false;
 }
 
@@ -435,7 +443,7 @@ bool StereoMsViewModel::commitDraft()
 
     // One immutable chain write, then one preview invalidation. Never
     // publish partially validated graph/slider movement to the audio path.
-    const auto status = chainState_->set_stereo_ms_parameters(*draft_);
+    const auto status = write(*draft_);
     if (!status) {
         set_error(QStringLiteral("commit"),
                   QString::fromStdString(status.error()->message()));
@@ -469,7 +477,7 @@ void StereoMsViewModel::setBypass(bool desired)
 {
     if (!available() || desired == bypass()) return;
     const auto status = chainState_->set_user_bypass(
-        *chainState_->stereo_ms_instance_id(), desired);
+        *instance_id(), desired);
     if (!status) {
         set_error(QStringLiteral("bypass"),
                   QString::fromStdString(status.error()->message()));
@@ -496,7 +504,7 @@ void StereoMsViewModel::resetForNewSource()
     draft_.reset();
     effectiveSampleRateHz_ = 0.0;
     sourceChannelCount_ = 0;
-    const auto status = chainState_->set_stereo_ms_parameters(*defaults.value());
+    const auto status = write(*defaults.value());
     if (!status) {
         set_error(QStringLiteral("reset"),
                   QString::fromStdString(status.error()->message()));
@@ -532,8 +540,8 @@ void StereoMsViewModel::refreshTelemetry()
     } else {
         const auto accepted = acceptedRenderProvider_();
         if (accepted.result && accepted.realization_id && chainState_ &&
-            chainState_->stereo_ms_instance_id()) {
-            const auto module_id = *chainState_->stereo_ms_instance_id();
+            instance_id()) {
+            const auto module_id = *instance_id();
             // Disposition comes from the immutable accepted render, NEVER
             // from an editor draft or the current chain bypass control.
             const auto& sigs = accepted.result->signatures();
