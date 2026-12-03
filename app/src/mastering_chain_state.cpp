@@ -906,21 +906,34 @@ Status MasteringChainState::apply_explicit_manual_preset_draft(
     return Status::success();
 }
 
+std::optional<ModuleExecutionBinding> MasteringChainState::execution_binding(
+    const ModuleInstanceId& id) const
+{
+    if(!chain_.find_instance(id))return {};
+    if(id==gain_id_)return ModuleExecutionBinding{id,gain_params_};
+    if(id==eq_id_)return ModuleExecutionBinding{id,eq_params_};
+    if(id==compressor_id_)return ModuleExecutionBinding{id,compressor_params_};
+    if(dynamic_eq_id_&&id==*dynamic_eq_id_&&dynamic_eq_params_)
+        return ModuleExecutionBinding{id,*dynamic_eq_params_};
+    if(transient_shaper_id_&&id==*transient_shaper_id_&&transient_shaper_params_)
+        return ModuleExecutionBinding{id,*transient_shaper_params_};
+    if(stereo_ms_id_&&id==*stereo_ms_id_&&stereo_ms_params_)
+        return ModuleExecutionBinding{id,*stereo_ms_params_};
+    if(streaming_p2_preview_id_&&id==*streaming_p2_preview_id_&&streaming_p2_preview_params_)
+        return ModuleExecutionBinding{id,*streaming_p2_preview_params_};
+    for(const auto& binding:additional_bindings_)
+        if(binding.instance_id==id)return binding;
+    return {};
+}
+
 std::vector<ModuleExecutionBinding> MasteringChainState::execution_bindings() const
 {
-    std::vector<ModuleExecutionBinding> bindings{
-        ModuleExecutionBinding{gain_id_, gain_params_},
-        ModuleExecutionBinding{eq_id_, eq_params_}};
-    if(dynamic_eq_id_ && dynamic_eq_params_)
-        bindings.emplace_back(*dynamic_eq_id_,*dynamic_eq_params_);
-    if(transient_shaper_id_ && transient_shaper_params_)
-        bindings.emplace_back(*transient_shaper_id_,*transient_shaper_params_);
-    bindings.emplace_back(compressor_id_,compressor_params_);
-    if (stereo_ms_id_ && stereo_ms_params_) {
-        bindings.emplace_back(*stereo_ms_id_, *stereo_ms_params_);
-    }
-    if (streaming_p2_preview_id_ && streaming_p2_preview_params_) {
-        bindings.emplace_back(*streaming_p2_preview_id_, *streaming_p2_preview_params_);
+    std::vector<ModuleExecutionBinding> bindings;
+    bindings.reserve(chain_.instances().size());
+    for(const auto& node:chain_.instances()){
+        auto binding=execution_binding(node.instance_id());
+        if(!binding)return {}; // never publish a partial render binding set
+        bindings.push_back(std::move(*binding));
     }
     return bindings;
 }

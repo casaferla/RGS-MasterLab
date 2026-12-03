@@ -203,6 +203,10 @@ public:
     [[nodiscard]] rgsml::core::Result<bool> is_bypassed(const dsp::ModuleInstanceId& instance_id) const;
     [[nodiscard]] rgsml::core::Status set_user_bypass(const dsp::ModuleInstanceId& instance_id, bool bypassed);
 
+    // Identity-addressed access is required when the same DSP type occurs
+    // more than once. Base accessors keep their historical primary IDs.
+    [[nodiscard]] std::optional<dsp::ModuleExecutionBinding> execution_binding(
+        const dsp::ModuleInstanceId& id) const;
     [[nodiscard]] std::vector<dsp::ModuleExecutionBinding> execution_bindings() const;
 
     // User-requested MANUAL preset restoration: one actual owner-gated
@@ -259,6 +263,9 @@ private:
     // Ephemeral only; no project persistence/schema admission in I2 preview.
     std::optional<dsp::ModuleInstanceId> streaming_p2_preview_id_;
     std::optional<dsp::StreamingTruePeakLimiterParameters> streaming_p2_preview_params_;
+    // Additional ordinary bindings belong to this same owner. No shadow
+    // REF_LINKED chain and no type-keyed overwriting of primary payloads.
+    std::vector<dsp::ModuleExecutionBinding> additional_bindings_;
     struct M18RuntimeGuard final {
         std::shared_ptr<M18MutationAdmission> callback;
         std::thread::id ownerThread{};
