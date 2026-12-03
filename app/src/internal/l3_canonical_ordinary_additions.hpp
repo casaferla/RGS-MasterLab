@@ -1,0 +1,96 @@
+#pragma once
+#include "l3_canonical_slots.hpp"
+#include "l3_m10_exact_native_graph_content.hpp"
+#include <algorithm>
+#include <limits>
+#include <memory>
+#include <optional>
+#include <span>
+#include <string>
+#include <vector>
+
+namespace rgsml::app::l3_automatch::canonical {
+// Private topology staging: reuse the existing ordinary ModuleInstance,
+// typed binding, registry and graph identity. Position is a gap in the
+// original graph, not an index mutated by an earlier insertion.
+struct OrdinaryAddition final {
+    std::size_t original_gap{};
+    dsp::ModuleInstanceId instance;
+    std::string type;
+    dsp::ModuleParameterPayload parameters;
+};
+struct StagedOrdinaryAdditions final {
+    std::shared_ptr<const dsp::ModuleRegistry> registry;
+    dsp::ProcessingChain chain;
+    std::vector<dsp::ModuleExecutionBinding> bindings;
+    m10_frozen::ExactCacheBytes before_identity,after_identity;
+    [[nodiscard]] constexpr bool authorizes_apply()const noexcept{return false;}
+};
+[[nodiscard]] inline std::optional<StagedOrdinaryAdditions> stage_ordinary_additions(
+    std::shared_ptr<const dsp::ModuleRegistry> registry,
+    const dsp::ProcessingChain& before,
+    std::span<const dsp::ModuleExecutionBinding> bindings,
+    std::span<const OrdinaryAddition> additions,
+    std::span<const core::Uuid> protected_ids={}) {
+    if(!registry||additions.empty()||
+       before.context()!=dsp::ProcessingChainContext{dsp::ProcessingStage::MASTER,dsp::ChainSegment::MANUAL}||
+       before.revision()==(std::numeric_limits<std::uint64_t>::max)())return {};
+    const auto identity=m10_frozen::exact_native_graph_content(before,bindings,*registry);
+    if(!identity)return {};
+    const auto prior=before.instances();
+    std::vector<core::Uuid> used(protected_ids.begin(),protected_ids.end());
+    if(std::any_of(used.begin(),used.end(),[](const auto& value){return value.is_nil();}))return {};
+    const auto remember=[&](core::Uuid value,bool require_fresh) {
+        if(value.is_nil())return false;
+        if(std::find(used.begin(),used.end(),value)!=used.end())return !require_fresh;
+        used.push_back(value);return true;
+    };
+    const auto remember_bands=[&](const dsp::ModuleParameterPayload& payload,bool require_fresh) {
+        if(const auto* eq=std::get_if<dsp::ParametricEqParameters>(&payload))
+            for(const auto& band:eq->bands())if(!remember(band.band_id(),require_fresh))return false;
+        if(const auto* eq=std::get_if<dsp::DynamicEqParameters>(&payload))
+            for(const auto& band:eq->bands())if(!remember(band.spec().band_id,require_fresh))return false;
+        return true;
+    };
+    for(std::size_t i=0;i<prior.size();++i) {
+        if(prior[i].owner()!=dsp::ModuleOwner::USER||
+           prior[i].provenance()!=dsp::ModuleProvenance::MANUAL||
+           prior[i].link_state()!=dsp::ModuleLinkState::UNLINKED||
+           prior[i].semantic_node_id()||!slot_for_type(prior[i].module_type_id())||
+           !remember(prior[i].instance_id().uuid(),false)||
+           !remember_bands(bindings[i].parameters,false))return {};
+    }
+    std::vector<dsp::ModuleInstance> nodes;
+    std::vector<dsp::ModuleExecutionBinding> next;
+    nodes.reserve(prior.size()+additions.size());
+    next.reserve(bindings.size()+additions.size());
+    std::size_t cursor=0;
+    for(std::size_t gap=0;gap<=prior.size();++gap) {
+        while(cursor<additions.size()&&additions[cursor].original_gap==gap) {
+            const auto& add=additions[cursor++];
+            const auto role=slot_for_type(add.type);
+            if(!role||!remember(add.instance.uuid(),true)||
+               !remember_bands(add.parameters,true))return {};
+            // Existing P2 remains untouched. At most one newly proposed
+            // streaming limiter, and only at the terminal gap.
+            if(*role==Slot::p2&&(gap!=prior.size()||
+               std::any_of(prior.begin(),prior.end(),[](const auto& n){return slot_for_type(n.module_type_id())==Slot::p2;})||
+               cursor!=additions.size()))return {};
+            auto instance=dsp::ModuleInstance::create_manual(add.instance,add.type);
+            if(!instance)return {};
+            dsp::ModuleExecutionBinding binding{add.instance,add.parameters};
+            if(!binding_matches_instance(*instance.value(),binding)||
+               !registry->create_module(add.type,binding.parameters))return {};
+            nodes.push_back(std::move(*instance.value()));
+            next.push_back(std::move(binding));
+        }
+        if(gap<prior.size()){nodes.push_back(prior[gap]);next.push_back(bindings[gap]);}
+    }
+    if(cursor!=additions.size())return {}; // invalid or unsorted gap
+    auto graph=dsp::ProcessingChain::restore(*registry,before.context(),before.revision()+1U,std::move(nodes));
+    if(!graph)return {}; // registry placement and single-active rules
+    const auto after=m10_frozen::exact_native_graph_content(*graph.value(),next,*registry);
+    if(!after)return {};
+    return StagedOrdinaryAdditions{std::move(registry),std::move(*graph.value()),std::move(next),*identity,*after};
+}
+} // namespace rgsml::app::l3_automatch::canonical
