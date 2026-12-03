@@ -4,6 +4,7 @@
 #include <memory>
 #include <mutex>
 #include <vector>
+#include <utility>
 
 namespace rgsml::app::l3_automatch::canonical {
 // Per-invocation immutable receipts. This stores measured diagnostic
