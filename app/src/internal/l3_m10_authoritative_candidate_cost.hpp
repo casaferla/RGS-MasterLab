@@ -94,7 +94,8 @@ struct AuthoritativeCostResult final {
     if(failure_detail)failure_detail->clear();
     auto pop=m08_frozen::build_targeted_population(amount,candidate,corrective);
     if(!pop.value){
-        if(failure_detail)*failure_detail="M08 population failure="+std::to_string(static_cast<unsigned>(pop.failure));
+        if(failure_detail)*failure_detail="M08 population failure="+std::to_string(static_cast<unsigned>(pop.failure))+
+            (pop.failure_detail.empty()?std::string{}:"; "+pop.failure_detail);
         return {};
     }
     const auto bound=m11_frozen::bind_native_fixed_to_candidate(fixed,candidate,amount,failure_detail);
