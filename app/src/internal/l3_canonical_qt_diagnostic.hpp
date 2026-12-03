@@ -221,7 +221,8 @@ struct QtDiagnosticResult final {
             {dsp::ProcessingStage::MASTER,dsp::ChainSegment::REF_LINKED},captured.linked_revision,{});
         if(empty)out.apply_preview=ApplyPreview::stage(*baseline,*candidate.selected_candidate,
             *candidate.selected_evidence,*candidate.fresh,owners,*fixed,policy.exact_generation,
-            policy.amount,policy.requested,policy.independent_ceiling_db_tp,*empty.value(),{},permissions,false);
+            policy.amount,policy.requested,policy.independent_ceiling_db_tp,*empty.value(),{},permissions,false,
+            experiment.existing_instance_ordinary);
         if(!out.apply_preview){out.phase=QtDiagnosticPhase::search_unavailable;return out;}
         canonical_owner_trace("worker Apply preview staged");
         out.apply_fixed=std::make_shared<const m11_frozen::NativeFixedPopulation>(*fixed);
