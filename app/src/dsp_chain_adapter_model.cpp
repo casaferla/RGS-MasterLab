@@ -110,13 +110,37 @@ void DspChainAdapterModel::rebuild_adapters_from_authority()
                         this,&DspChainAdapterModel::changed);
                 moduleAdapters_.push_back(std::move(adapter));
             } else if (typeId == "rgsml.dsp.compressor") {
-                auto compAdapter = std::make_unique<CompressorModuleAdapter>(compressorViewModel_, chainState_, workflowContext_);
+                std::unique_ptr<CompressorViewModel> extra;
+                auto* editor=compressorViewModel_;
+                if(instance.instance_id()!=chainState_->compressor_instance_id()){
+                    auto* preview=p2PreviewController_?p2PreviewController_:
+                        (compressorViewModel_?compressorViewModel_->preview_controller():nullptr);
+                    if(!preview)continue;
+                    extra=std::make_unique<CompressorViewModel>(chainState_,preview,nullptr,instance.instance_id());
+                    editor=extra.get();
+                }
+                auto compAdapter = std::make_unique<CompressorModuleAdapter>(editor, chainState_, workflowContext_);
+                if(extra){extra->setParent(compAdapter.get());extra.release();}
                 connect(compAdapter.get(), &DspModuleAdapter::changed, this, &DspChainAdapterModel::changed);
                 moduleAdapters_.push_back(std::move(compAdapter));
             } else if (typeId == "rgsml.dsp.stereo-ms" && stereoMsViewModel_ != nullptr) {
                 // Authority-driven enumeration: never promote a 3-node project.
+                std::unique_ptr<StereoMsViewModel> extra;
+                auto* editor=stereoMsViewModel_;
+                if(chainState_->stereo_ms_instance_id()!=instance.instance_id()){
+                    auto* preview=p2PreviewController_?p2PreviewController_:stereoMsViewModel_->preview_controller();
+                    if(!preview)continue;
+                    extra=std::make_unique<StereoMsViewModel>(chainState_,preview,nullptr,instance.instance_id());
+                    if(const auto& provider=preview->snapshot_provider();provider){
+                        if(const auto prepared=provider())
+                            extra->setSignalFormat(prepared->view().format().sample_rate().value(),
+                                static_cast<int>(prepared->view().format().channel_count()));
+                    }
+                    editor=extra.get();
+                }
                 auto adapter = std::make_unique<StereoMsModuleAdapter>(
-                    stereoMsViewModel_, chainState_, workflowContext_);
+                    editor, chainState_, workflowContext_);
+                if(extra){extra->setParent(adapter.get());extra.release();}
                 connect(adapter.get(), &DspModuleAdapter::changed,
                         this, &DspChainAdapterModel::changed);
                 moduleAdapters_.push_back(std::move(adapter));
@@ -411,10 +435,15 @@ bool DspChainAdapterModel::supports_expanded_ordinary_editors(
             if((p2PreviewController_?p2PreviewController_:gainViewModel_->preview_controller())!=preview)return false;
         }else if(std::holds_alternative<dsp::ParametricEqParameters>(binding.parameters)){
             if((p2PreviewController_?p2PreviewController_:eqViewModel_->preview_controller())!=preview)return false;
-        }else{
-            // Other duplicate-family editors are not yet instance-aware.
-            return false;
-        }
+        }else if(std::holds_alternative<dsp::CompressorParameters>(binding.parameters)){
+            if((p2PreviewController_?p2PreviewController_:compressorViewModel_->preview_controller())!=preview)return false;
+        }else if(std::holds_alternative<dsp::StereoMsParameters>(binding.parameters)){
+            if(!stereoMsViewModel_||
+               (p2PreviewController_?p2PreviewController_:stereoMsViewModel_->preview_controller())!=preview)return false;
+        }else if(std::holds_alternative<dsp::DynamicEqParameters>(binding.parameters)||
+                 std::holds_alternative<dsp::TransientShaperParameters>(binding.parameters)){
+            if(p2PreviewController_!=preview)return false;
+        }else return false;
     }
     return true;
 }

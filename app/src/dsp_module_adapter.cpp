@@ -461,7 +461,7 @@ CompressorModuleAdapter::CompressorModuleAdapter(
 QString CompressorModuleAdapter::instance_id() const
 {
     if (chainState_ != nullptr) {
-        return QString::fromStdString(chainState_->compressor_instance_id().to_string());
+        return QString::fromStdString((compressorViewModel_?compressorViewModel_->instance_id():chainState_->compressor_instance_id()).to_string());
     }
     return {};
 }
@@ -654,8 +654,8 @@ StereoMsModuleAdapter::StereoMsModuleAdapter(StereoMsViewModel* vm,
 }
 QString StereoMsModuleAdapter::instance_id() const
 {
-    return state_ && state_->stereo_ms_instance_id()
-        ? QString::fromStdString(state_->stereo_ms_instance_id()->to_string()) : QString{};
+    const auto id=vm_?vm_->instance_id():(state_?state_->stereo_ms_instance_id():std::nullopt);
+    return id?QString::fromStdString(id->to_string()):QString{};
 }
 QString StereoMsModuleAdapter::type_id() const { return QStringLiteral("rgsml.dsp.stereo-ms"); }
 QString StereoMsModuleAdapter::display_name() const { return QStringLiteral("Stereo Imager"); }
@@ -664,7 +664,8 @@ QString StereoMsModuleAdapter::configuration_state() const
 {
     if (!vm_ || !vm_->available()) return QStringLiteral("Default");
     const auto defaults = dsp::StereoMsParameters::create_default();
-    const auto& actual = state_->stereo_ms_parameters();
+    const auto id=vm_->instance_id();
+    const auto* actual=state_&&id?state_->parameters_for_instance<dsp::StereoMsParameters>(*id):nullptr;
     return defaults && actual && *actual == *defaults.value()
         ? QStringLiteral("Default") : QStringLiteral("Manual");
 }
