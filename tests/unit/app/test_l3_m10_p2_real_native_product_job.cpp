@@ -3063,6 +3063,12 @@ private slots:
         QVERIFY(integrated->selected_evidence->candidate_identity==integrated->fresh->evidence().candidate_identity);
         QVERIFY(integrated->total_attempts()<=5U);
         QCOMPARE(integrated->host_trial_calls,integrated->search.qualification_attempts);
+        const auto hostSummary=integrated->host_summary();
+        QVERIFY(hostSummary.reconciled());
+        QVERIFY(hostSummary.terminal==canonical::EngineTerminal::verified_candidate);
+        QCOMPARE(hostSummary.evaluation_cap,std::size_t{5});
+        QCOMPARE(hostSummary.fresh_attempts,std::size_t{1});
+        QVERIFY(!hostSummary.authorizes_apply());
         QVERIFY(integrated->host_receipts_retained>0U&&integrated->host_receipts_retained<=integrated->host_trial_calls);
         QCOMPARE(integrated->search.qualification_attempts,
             integrated->search.screen.trials.size()+integrated->search.refinement->ledger.attempts.size());
