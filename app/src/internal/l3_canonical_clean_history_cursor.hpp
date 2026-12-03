@@ -56,6 +56,21 @@ private:
     auto document=target.document();
     auto& carrier=document.chains[location->ordinary];
     carrier.revision=live.chain().revision()+1U;
+    if(transaction_.typed().graphs().preview().expanded()){
+        const auto decoded=decode_ordinary_instance_graph_carrier(carrier,live.registry_snapshot());
+        if(!decoded)return {};
+        const auto identity=ordinary_primary_identity_of(transaction_.typed().staged_ordinary());
+        const auto stored=read_ordinary_primary_identity(document.extensions);
+        if(!stored||(redo!=stored.value()->has_value())||
+           (redo&&!ordinary_primary_identity_equal(stored.value()->value(),identity)))return {};
+        const auto reserved=ordinary_external_project_ids(document);
+        auto state=MasteringChainState::restore_ordinary_instance_graph(live.registry_snapshot(),
+            identity.chain_id,decoded->chain,decoded->bindings,identity.ids,reserved);
+        if(!state||state.value()->execution_bindings()!=decoded->bindings)return {};
+        auto snapshot=project::ProjectSnapshot::create(std::move(document),target.optional_entries());
+        if(!snapshot)return {};
+        return CleanHistoryCursor{transaction_,std::move(*snapshot.value()),std::move(*state.value()),redo};
+    }
     const auto decoded=decode_ordinary_project_chain(carrier,live.registry_snapshot());
     if(!decoded)return {};
     auto staged=live.prepare_explicit_manual_preset_state(decoded->chain,decoded->bindings);

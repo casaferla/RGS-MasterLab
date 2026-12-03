@@ -1,5 +1,6 @@
 #pragma once
 #include "l3_canonical_project_graph_lookup.hpp"
+#include "l3_ordinary_expanded_project_draft.hpp"
 
 namespace rgsml::app::l3_automatch::canonical {
 // Deliberately limited to a clean referenceMatch record. A real legacy
@@ -25,8 +26,24 @@ public:
         auto proposed=original;
         proposed.chains[location->ordinary]=carriers->ordinary_after;
         if(location->linked)proposed.chains[*location->linked]=carriers->linked_after;
+        if(typed.graphs().preview().expanded()){
+            if(location->linked||!clean_ordinary_project_scope(original))return {};
+            const auto priorIdentity=read_ordinary_primary_identity(original.extensions);
+            const auto identity=ordinary_primary_identity_of(typed.staged_ordinary());
+            if(!priorIdentity||(priorIdentity.value()->has_value()&&
+               !ordinary_primary_identity_equal(priorIdentity.value()->value(),identity)))return {};
+            const auto extensions=with_ordinary_primary_identity(proposed.extensions,identity);
+            if(!extensions)return {};
+            proposed.extensions=*extensions.value();
+        }
         auto after=project::ProjectSnapshot::create(std::move(proposed),before.optional_entries());
         if(!after)return {};
+        if(typed.graphs().preview().expanded()){
+            const auto restored=stage_expanded_ordinary_project_restore(*after.value(),typed.staged_ordinary().registry_snapshot());
+            if(!restored||!ordinary_primary_identity_equal(ordinary_primary_identity_of(*restored),
+                ordinary_primary_identity_of(typed.staged_ordinary()))||
+                restored->execution_bindings()!=typed.staged_ordinary().execution_bindings())return {};
+        }
         return CleanProjectDraft{before,std::move(*after.value()),linked_id};
     }
     [[nodiscard]] bool before_matches(const project::ProjectSnapshot& actual)const {
