@@ -77,6 +77,28 @@ WITNESS = re.compile(r"Canonical topology witness name=([\w-]+) measured=([01]) 
 PEAK = re.compile(r"Canonical topology peak name=([\w-]+) linear=([^\s]+) ceiling=([^\s]+)")
 
 
+SAFETY = re.compile(r"Canonical topology safety name=([\w-]+) peak_pass=([01]) peak_reason=(\d+) protected_pass=([01]) stereo_required=([01]) stereo_pass=([01]) stereo_reason=(-?\d+) stereo_cutoff=(-?\d+)")
+
+
+def topology_safety(report, measured_names):
+    records = SAFETY.findall(report)
+    if len(records) != len(measured_names) or {r[0] for r in records} != measured_names:
+        raise ValueError("missing, duplicate or unknown topology safety record")
+    result = {}
+    for name, peak, peak_reason, protected, required, stereo, stereo_reason, cutoff in records:
+        peak, protected, required, stereo = (x == "1" for x in (peak, protected, required, stereo))
+        peak_reason, stereo_reason, cutoff = map(int, (peak_reason, stereo_reason, cutoff))
+        if (peak_reason not in range(4) or peak != (peak_reason == 0) or
+                stereo_reason not in range(-1, 8) or cutoff not in range(-1, 3) or
+                stereo != (not required or stereo_reason == 0) or
+                (stereo_reason == -1 and cutoff != -1)):
+            raise ValueError("inconsistent topology safety record")
+        result[name] = dict(peak_pass=peak, peak_reason=peak_reason, protected_pass=protected,
+                            stereo_required=required, stereo_pass=stereo, stereo_reason=stereo_reason,
+                            stereo_cutoff=None if cutoff == -1 else cutoff)
+    return result
+
+
 def topology_witnesses(report, fixed_digest):
     """Report each diagnostic graph without imputing missing scores or qualifying Apply."""
     if fingerprint(report, "fixed") != fixed_digest:
@@ -90,6 +112,8 @@ def topology_witnesses(report, fixed_digest):
     peak_map = {name: (finite(float(linear)), finite(float(ceiling))) for name, linear, ceiling in peaks}
     if set(peak_map) != {row[0] for row in matches if row[1] == "1"}:
         raise ValueError("topology peak ledger does not reconcile")
+
+    safety_map = topology_safety(report, set(peak_map))
 
     def scores_for(role):
         result = proximity(report, role)
@@ -114,7 +138,11 @@ def topology_witnesses(report, fixed_digest):
                 raise ValueError("topology ceiling differs from historical experiment")
             if admissible and peak is None:
                 raise ValueError("admissible topology lacks measured peak")
+        gates = safety_map.get(name)
+        if measured and admissible != all(gates[key] for key in ("peak_pass", "protected_pass", "stereo_pass")):
+            raise ValueError("topology admission disagrees with independently measured gates")
         rows[name] = dict(measured=measured, admissible=admissible, fresh=fresh,
+                          safety=gates,
                           conforming=conforming, reason=None if reason == "none" else reason,
                           measured_peak_linear=peak, ceiling_db_tp=ceiling,
                           measured_evidence=scores_for("topology-" + name + "-measured") if measured else None,

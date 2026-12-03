@@ -65,6 +65,7 @@ jobs:
         run: |
           set -euo pipefail
           python tools/qualification/test_l3_music_replay_profile.py
+          python tools/qualification/test_l3_topology_safety.py
           python tools/qualification/l3_music_replay_profile.py --routing | tee -a "$GITHUB_OUTPUT" "$GITHUB_STEP_SUMMARY"
           echo 'Product regressions always required; skipped music jobs are not current audio qualification.' >> "$GITHUB_STEP_SUMMARY"
   product:
