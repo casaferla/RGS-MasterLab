@@ -1095,8 +1095,16 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                     const auto global=vm.global_unchanged_match();
                     QCOMPARE(global.size(),qsizetype{5});
                     QVERIFY(global.front().toMap().value(QStringLiteral("requestedDomainCount")).toUInt()==4U);
-                    qInfo("Mixed ordinary music %s: outcome=%s unchanged PCM=%s",phaseName,
-                        status==QStringLiteral("NO CORRECTION REQUIRED")?"no_correction":"no_candidate",qPrintable(beforeDigest));
+                    QStringList scores;
+                    for(const auto& item:global){
+                        const auto row=item.toMap();
+                        scores.append(row.value(QStringLiteral("available")).toBool()?
+                            QString::number(row.value(QStringLiteral("achieved")).toDouble(),'g',17):
+                            QStringLiteral("unavailable"));
+                    }
+                    qInfo("Mixed ordinary music %s: outcome=%s unchanged PCM=%s scores=%s slots=%zu",phaseName,
+                        status==QStringLiteral("NO CORRECTION REQUIRED")?"no_correction":"no_candidate",
+                        qPrintable(beforeDigest),qPrintable(scores.join(QLatin1Char(','))),beforeIds.size());
                     qInfo("Mixed ordinary music negative diagnostics:\n%s",qPrintable(vm.failure_diagnostics_text()));
                     continue;
                 }
