@@ -129,27 +129,51 @@ Item {
         border.color: root.accentColor
         opacity: 0.85
     }
+    // Fixed socket and lower sidewall: visibly separate from the
+    // raised moving cap, even at zero or unavailable measurement.
     Rectangle {
+        id: directSocket
+        objectName: "autoMatchDirectSocket"
         visible: root.directEndpoint
         anchors.centerIn: parent
-        width: parent.width * 0.97
+        width: parent.width
         height: width
         radius: width / 2
-        color: "#070D12"
+        color: "#05090D"
         border.width: 1
         border.color: "#26343E"
     }
+    Rectangle {
+        id: directSidewall
+        objectName: "autoMatchDirectSidewall"
+        visible: root.directEndpoint
+        width: parent.width * 0.92
+        height: width
+        radius: width / 2
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: (parent.height - height) / 2 + root.directTravel
+        gradient: Gradient {
+            GradientStop { position: 0; color: "#344754" }
+            GradientStop { position: 0.60; color: "#101A22" }
+            GradientStop { position: 1; color: "#04080C" }
+        }
+        border.width: 1
+        border.color: "#0A1117"
+    }
+    readonly property real directTravel: Math.max(2, Math.min(4, height * 0.065))
     Item {
         id: movingFace
         objectName: "autoMatchDirectFace"
         width: root.width
         height: root.height
-        y: root.directDown ? Math.min(2, root.height * 0.035) : 0
+        y: root.directDown ? root.directTravel : 0
         Behavior on y { NumberAnimation { duration: 90; easing.type: Easing.OutQuad } }
         Rectangle {
             visible: root.directEndpoint
             anchors.centerIn: parent
-            width: parent.width * 0.94
+            id: directBevel
+            objectName: "autoMatchDirectBevel"
+            width: parent.width * 0.92
             height: width
             radius: width / 2
             border.width: root.prominent ? 2 : 1
@@ -166,6 +190,25 @@ Item {
                     : root.directHovered ? "#233B49" : "#1B2C38" }
                 GradientStop { position: 1; color: root.directVisualState === "pressed" ? "#263B48"
                     : "#101B24" }
+            }
+        }
+        // Independently lit central cap with an opposing bevel and
+        // a real lower shadow. It is not a flat replacement of the dial.
+        Rectangle {
+            id: directCap
+            objectName: "autoMatchDirectRaisedCap"
+            visible: root.directEndpoint
+            anchors.centerIn: parent
+            width: parent.width * 0.61
+            height: width
+            radius: width / 2
+            border.width: 1
+            border.color: root.directDown ? "#101C25" : "#6A7E8C"
+            gradient: Gradient {
+                GradientStop { position: 0; color: root.directDown ? "#15232D" : "#536773" }
+                GradientStop { position: 0.26; color: root.directDown ? "#233440" : "#3C505E" }
+                GradientStop { position: 0.70; color: "#1C2D39" }
+                GradientStop { position: 1; color: root.directDown ? "#344955" : "#0B141B" }
             }
         }
         // Activity indicator is distinct from the numerical arc: even an
@@ -336,6 +379,16 @@ Item {
             : Number(root.achievedValue).toFixed(0)
     }
     } // movingFace
+    function directReliefValid() {
+        return directEndpoint && directSocket.visible && directSidewall.visible
+            && directBevel.visible && directCap.visible
+            && directSocket.width === width && directSocket.height === height
+            && directBevel.width < directSocket.width
+            && directCap.width < directBevel.width
+            && directCap.width > width * 0.55
+            && directSidewall.y > directBevel.y
+            && directTravel >= 2 && directTravel <= 4
+    }
     onSelectionModeChanged: { dial.requestPaint(); breathingArc.requestPaint() }
     onBreathingEnabledChanged: dial.requestPaint()
     onSelectionOnChanged: dial.requestPaint()
