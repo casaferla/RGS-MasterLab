@@ -1,6 +1,5 @@
 #pragma once
-#include "l3_canonical_mixed_ordinary_seed_stream.hpp"
-#include "l3_canonical_search_budget.hpp"
+#include "l3_canonical_engine_seed_contract.hpp"
 #include "l3_canonical_seed_protected_ids.hpp"
 #include <atomic>
 #include <cstdint>
@@ -97,5 +96,13 @@ template<class DeriveBank>
     auto stream=merge_ordinary_seed_streams(baseline,*existing,additions,rate,allowed,corrective,
         budget.seed_attempts,p2_policy);
     return stream;
+}
+template<class DeriveBank>
+[[nodiscard]] inline std::optional<MixedOrdinarySeedStream> build_engine_v1_mixed_seeds(
+    const EngineSeedRequest& request,m09_frozen::NativeOwnerAllocations::AllocateUuid allocate,
+    DeriveBank&& derive_bank,const std::atomic<bool>* cancellation=nullptr) {
+    return build_engine_v1_mixed_seeds(request.baseline,request.sample_rate,request.corrective,
+        request.independent_ceiling,request.budget,request.permissions,std::move(allocate),
+        request.project_ids,request.p2_policy,derive_bank,cancellation);
 }
 } // namespace rgsml::app::l3_automatch::canonical
