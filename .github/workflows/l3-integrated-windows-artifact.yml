@@ -196,6 +196,7 @@ jobs:
             if (Select-String -LiteralPath $report -SimpleMatch 'Maximum amount of warnings exceeded' -Quiet) { throw 'REPLAY_QT_DIAGNOSTIC_TRUNCATED' }
           }
           if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Totals:.* 0 failed,' -Quiet)) { throw 'NUMERIC_FOCUS_REGRESSION_FAILED' }
+          if (!(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::directAutoMatchPushHasNoRotaryOrToggleMutation\(' -Quiet)) { throw 'DIRECT_PUSH_INTERACTION_WITNESS_MISSING' }
       - name: Install complete standalone Windows Product
         shell: pwsh
         run: |
