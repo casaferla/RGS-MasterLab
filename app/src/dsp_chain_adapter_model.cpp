@@ -474,9 +474,17 @@ void DspChainAdapterModel::resetForNewSource()
     // pointers across those callbacks.
     std::vector<QPointer<GainViewModel>> gains;
     std::vector<QPointer<EqViewModel>> eqs;
+    std::vector<QPointer<CompressorViewModel>> compressors;
+    std::vector<QPointer<StereoMsViewModel>> stereos;
+    std::vector<QPointer<ManualDynamicEqModuleAdapter>> dynamicEqs;
+    std::vector<QPointer<ManualTransientShaperModuleAdapter>> transients;
     for(const auto& adapter:moduleAdapters_){
         if(auto* vm=adapter->gain_view_model();vm&&vm!=gainViewModel_)gains.emplace_back(vm);
         if(auto* vm=adapter->eq_view_model();vm&&vm!=eqViewModel_)eqs.emplace_back(vm);
+        if(auto* vm=adapter->compressor_view_model();vm&&vm!=compressorViewModel_)compressors.emplace_back(vm);
+        if(auto* vm=adapter->stereo_ms_view_model();vm&&vm!=stereoMsViewModel_)stereos.emplace_back(vm);
+        if(auto* de=qobject_cast<ManualDynamicEqModuleAdapter*>(adapter.get()))dynamicEqs.emplace_back(de);
+        if(auto* ts=qobject_cast<ManualTransientShaperModuleAdapter*>(adapter.get()))transients.emplace_back(ts);
     }
     if (gainViewModel_ != nullptr) {
         gainViewModel_->resetForNewSource();
@@ -492,6 +500,10 @@ void DspChainAdapterModel::resetForNewSource()
     }
     for(const auto& vm:gains)if(vm&&vm->instance_current())vm->resetForNewSource();
     for(const auto& vm:eqs)if(vm&&vm->instance_current())vm->resetForNewSource();
+    for(const auto& vm:compressors)if(vm&&vm->instance_current())vm->resetForNewSource();
+    for(const auto& vm:stereos)if(vm&&vm->available())vm->resetForNewSource();
+    for(const auto& vm:dynamicEqs)if(vm)vm->resetAdditionalForNewSource();
+    for(const auto& vm:transients)if(vm)vm->resetAdditionalForNewSource();
     emit changed();
 }
 

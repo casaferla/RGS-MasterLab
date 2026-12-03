@@ -814,7 +814,8 @@ bool ManualDynamicEqModuleAdapter::write(const Params& p) {
     }
     const auto result=preview_&&preview_->private_manual_transfer_preview_ticket()
         ?preview_->edit_private_transferred_parameter(*id_,p)
-        :state_->set_instance_parameters(*id_,p);
+        :state_->dynamic_eq_instance_id()==id_?state_->set_dynamic_eq_parameters(p):
+         state_->set_instance_parameters(*id_,p);
     if(!result){operationError_=QString::fromStdString(result.error()->message());emit changed();return false;}
     operationError_.clear();observed_=p;
     validationField_.clear();validationMessage_.clear();return true;
@@ -908,6 +909,13 @@ void ManualDynamicEqModuleAdapter::setBypass(bool value) {
         :state_->set_user_bypass(*id_,value);
     if(!status){operationError_=QString::fromStdString(status.error()->message());emit changed();return;}
     operationError_.clear();publish();
+}
+void ManualDynamicEqModuleAdapter::resetAdditionalForNewSource() {
+    if(!params()||state_->dynamic_eq_instance_id()==id_)return;
+    const auto flat=de::reset_flat(*params());
+    if(!flat||!state_->set_instance_state(*id_,*flat.value(),true))return;
+    observed_=*flat.value();undo_.clear();redo_.clear();
+    validationField_.clear();validationMessage_.clear();operationError_.clear();publish();
 }
 void ManualDynamicEqModuleAdapter::resetToDefault() {
     if(params())accept(de::reset_flat(*params()),"reset");

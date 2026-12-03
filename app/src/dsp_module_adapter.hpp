@@ -402,6 +402,13 @@ public:
         }
         move_history(redo_,undo_);
     }
+    void resetAdditionalForNewSource() {
+        if(!params()||state_->transient_shaper_instance_id()==id_)return;
+        const auto defaults=Params::create_default();
+        if(!defaults||!state_->set_instance_state(*id_,*defaults.value(),true))return;
+        observed_=*defaults.value();undo_.clear();redo_.clear();
+        attackError_.clear();sustainError_.clear();operationError_.clear();publish();
+    }
     void resetToDefault() override {
         auto p=dsp::TransientShaperParameters::create_default();
         if(p&&accept(*p.value())){attackError_.clear();sustainError_.clear();emit changed();}
@@ -426,7 +433,8 @@ private:
         const bool transferred=preview_&&preview_->private_manual_transfer_preview_ticket();
         auto status=transferred
             ?preview_->edit_private_transferred_parameter(*id_,p)
-            :state_->set_instance_parameters(*id_,p);
+            :state_->transient_shaper_instance_id()==id_?state_->set_transient_shaper_parameters(p):
+             state_->set_instance_parameters(*id_,p);
         if(!status){operationError_=QString::fromStdString(status.error()->message());emit changed();return false;}
         operationError_.clear();observed_=p;return true;
     }
@@ -544,6 +552,7 @@ public:
         move_history(redo_,undo_);
     }
     void resetToDefault() override;
+    void resetAdditionalForNewSource();
 private:
     using Params=dsp::DynamicEqParameters;
     using Result=core::Result<Params>;
