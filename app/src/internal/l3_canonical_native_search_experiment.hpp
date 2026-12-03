@@ -34,7 +34,8 @@ template<class Coordinates>
     const std::string& generation,const m08_frozen::AmountConfig& amount,
     const std::array<bool,4>& requested,double independent_ceiling,
     bool file_based_lra_policy_attested,const SearchBudget& budget,const SeedPermissions& permissions,
-    Coordinates&& coordinates,const std::atomic<bool>* cancellation=nullptr,SeedParallelContext* parallel=nullptr) {
+    Coordinates&& coordinates,const std::atomic<bool>* cancellation=nullptr,SeedParallelContext* parallel=nullptr,
+    IncumbentPreview* preview=nullptr) {
     if(!file_based_lra_policy_attested||!valid_search_budget(budget))return {};
     const auto context=qualification_context(owners,fixed,generation,amount,requested,independent_ceiling);
     if(!context)return {};
@@ -57,7 +58,7 @@ template<class Coordinates>
     const auto target_l01=budget.tonal_gain_attempts?
         corrective_l01_target(fixed,amount,requested):std::nullopt;
     auto search=run_search_experiment(baseline,stream,fixed_target,budget,permissions,measure,
-        coordinates,cancellation,parallel,assessment.corrective,independent_ceiling,target_l01);
+        coordinates,cancellation,parallel,assessment.corrective,independent_ceiling,target_l01,preview);
     if(!search)return {};
     NativeSearchExperiment out{std::move(*search),{},{},0U,{},{},{},0};
     if(out.search.cancelled||out.search.no_improvement||!out.search.refinement)return out;
