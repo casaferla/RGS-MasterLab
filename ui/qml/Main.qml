@@ -1104,9 +1104,14 @@ ApplicationWindow {
                 endpointAvailable: amountControl.endpointReport !== null && amountControl.endpointReport.available
                 endpointValue: endpointAvailable ? amountControl.endpointReport.raw : 0
                 endpointStage: amountControl.endpointReport ? amountControl.endpointReport.stage : ""
-                onSelectionToggled: root.endpointDirectMode
-                    ? amountControl.amountStore.startEndpoint(amountControl.amountIndex)
-                    : amountControl.amountStore.toggleEndpoint(amountControl.amountIndex)
+                onDirectActivated: {
+                    if (amountControl.directMode)
+                        amountControl.amountStore.startEndpoint(amountControl.amountIndex)
+                }
+                onSelectionToggled: {
+                    if (!amountControl.directMode && amountControl.buttonMode)
+                        amountControl.amountStore.toggleEndpoint(amountControl.amountIndex)
+                }
                 interactionHint: amountControl.buttonMode
                     ? (root.endpointDirectMode
                        ? (amountControl.amountIndex === 0 ? "Start Joint AutoMatch on all domains."
