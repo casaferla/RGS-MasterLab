@@ -1565,6 +1565,20 @@ private slots:
         const auto rebuilt=canonical::reconstruct_ordinary_additions(fixed->registry,fixed->chain,fixed->bindings,
             candidate.chain,candidate.bindings);
         QVERIFY(rebuilt&&rebuilt->size()==1U&&rebuilt->front().instance==transientId);
+        // The extra transient is active while its primary is bypassed.
+        // Complexity must count the edited instance, not the primary slot.
+        const auto expanded=canonical::capture_additive_baseline(fixed->registry,staged->chain,staged->bindings,primary);
+        QVERIFY(expanded);
+        const auto adjusted=dsp::TransientShaperParameters::create(2.0,-0.5);
+        QVERIFY(adjusted);
+        const canonical::SlotEdit edit{canonical::Slot::transient,transientId,*adjusted.value(),false};
+        const auto refined=canonical::draft_by_instance(*expanded,std::span<const canonical::SlotEdit>{&edit,1});
+        QVERIFY(refined);
+        QVERIFY(canonical::product_delta_permitted(*expanded,*refined,dynamics));
+        const auto complexity=canonical::delta_complexity(*expanded,*refined);
+        QVERIFY(complexity);
+        QCOMPARE(complexity->modules,1U);
+        QCOMPARE(complexity->bands,0U);
         auto tampered=candidate;tampered.bindings[gap].parameters=initial->bindings.front().parameters;
         QVERIFY(!canonical::product_delta_permitted(*fixed,tampered,dynamics));
         const std::vector<canonical::OrdinaryAddition> duplicate{
