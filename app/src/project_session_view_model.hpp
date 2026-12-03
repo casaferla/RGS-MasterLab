@@ -213,7 +213,7 @@ public:
     [[nodiscard]] core::Status apply_private_canonical_clean_for_qualification(
         const l3_automatch::canonical::CleanApplyRequest& request);
     // Read-only routing preflight. Does not mint an epoch or an Apply ticket.
-    [[nodiscard]] bool private_canonical_clean_route_available() const;
+    [[nodiscard]] bool private_canonical_clean_route_available(bool expanded_ordinary=false) const;
     [[nodiscard]] bool can_change_private_canonical_history(bool redo,std::uint64_t physicalEpoch) const;
     [[nodiscard]] core::Status change_private_canonical_history_for_qualification(
         bool redo,std::uint64_t physicalEpoch);

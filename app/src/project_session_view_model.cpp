@@ -2018,7 +2018,7 @@ core::Status ProjectSessionViewModel::apply_private_canonical_clean_for_qualific
     return core::Status::success();
 }
 
-bool ProjectSessionViewModel::private_canonical_clean_route_available() const
+bool ProjectSessionViewModel::private_canonical_clean_route_available(bool expanded_ordinary) const
 {
     namespace canonical=l3_automatch::canonical;
     if(QThread::currentThread()!=thread()||m18ProjectOperationActive_||
@@ -2045,7 +2045,7 @@ bool ProjectSessionViewModel::private_canonical_clean_route_available() const
     // ordinary recovery route may use a live expanded graph as new Fixed,
     // including before the first SaveAs. The subsequent leased baseline
     // capture serializes this identity and independently restores it.
-    if(qEnvironmentVariableIntValue("RGSML_L3_LEGACY_ORDINARY_RECOVERY")!=1||
+    if((!expanded_ordinary&&qEnvironmentVariableIntValue("RGSML_L3_LEGACY_ORDINARY_RECOVERY")!=1)||
        !adapterModel_||masteringChainState_->additional_ordinary_bindings().empty()||
        !adapterModel_->supports_expanded_ordinary_editors(*masteringChainState_,previewController_))return false;
     const auto livePrimary=canonical::ordinary_primary_identity_of(*masteringChainState_);
