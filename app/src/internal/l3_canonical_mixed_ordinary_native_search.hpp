@@ -27,7 +27,8 @@ struct MixedOrdinaryNativeSearch final {
     m09_frozen::NativeOwnerAllocations::AllocateUuid allocate,std::span<const core::Uuid> project_ids,
     std::optional<m09_frozen::NativeP2CoordinatePolicy> p2_policy={},
     const std::atomic<bool>* cancellation=nullptr,SeedParallelContext* parallel=nullptr,
-    IncumbentPreview* preview=nullptr) {
+    IncumbentPreview* preview=nullptr,EngineSelection engine={}) {
+    if(!registered_engine(engine))return {};
     const auto stopped=[&]{return cancellation&&cancellation->load(std::memory_order_acquire);};
     if(stopped()||!allocate||!permissions.allow_ordinary_additions||!file_based_lra_policy_attested||
        !valid_search_budget(budget)||budget.complement_attempts||budget.peak_repair_attempts||budget.tonal_gain_attempts||
@@ -42,14 +43,16 @@ struct MixedOrdinaryNativeSearch final {
         return derive_canonical_native_bank(baseline,owners,originals,fixed,spec,generation,
             amount,requested,independent_ceiling,checked_allocate,protected_ids);
     };
-    auto stream=build_engine_v1_mixed_seeds(baseline,rate,gate.corrective,independent_ceiling,
-        budget,allowed,allocate,project_ids,p2_policy,derive_bank,cancellation);
+    auto stream=dispatch_registered_engine(engine,[&]{
+        return build_engine_v1_mixed_seeds(baseline,rate,gate.corrective,independent_ceiling,
+            budget,allowed,allocate,project_ids,p2_policy,derive_bank,cancellation);
+    });
     if(!stream)return {};
     MixedOrdinaryNativeSearch out{std::move(*stream),{}};
     if(out.stream.entries.empty())return out;
     out.experiment=run_native_search_experiment(baseline,out.stream.entries,owners,originals,fixed,spec,
         generation,amount,requested,independent_ceiling,file_based_lra_policy_attested,budget,allowed,
-        [&](const CandidateDraft& selected){return out.stream.anchor_for(selected);},cancellation,parallel,preview);
+        [&](const CandidateDraft& selected){return out.stream.anchor_for(selected);},cancellation,parallel,preview,engine);
     if(!out.experiment)return {};
     return out;
 }
