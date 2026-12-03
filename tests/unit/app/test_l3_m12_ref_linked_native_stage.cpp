@@ -1,4 +1,5 @@
 #include "internal/l3_m12_ref_linked_native_stage.hpp"
+#include "internal/l3_canonical_ordinary_additions.hpp"
 #include "internal/l3_m12_reference_insertion_anchor.hpp"
 #include <rgsml/core/uuid.hpp>
 #include <rgsml/dsp/gain_parameters.hpp>
@@ -39,6 +40,7 @@ private slots:
     void noCorrectionEmptyArtisticSectionMustBeExplicit();
     void linkedSuspensionAndUserBypassAreIndependent();
     void frozenInsertionAnchorPrecedesNativeProtectedP2();
+    void realOrdinaryAdditionsPreserveBaseInstances();
 };
 void M12NativeStageTest::
 realRegistryStagesTypedEqAndProtectsManualInputGain() {
@@ -184,6 +186,60 @@ linkedSuspensionAndUserBypassAreIndependent() {
     QVERIFY(linked.instances()[0].user_bypass());
     QVERIFY(linked.instances()[0].controller_suspended());
     QVERIFY(!linked.instances()[0].active());
+}
+void M12NativeStageTest::realOrdinaryAdditionsPreserveBaseInstances() {
+    namespace can=a::canonical;
+    auto base=dsp::ModuleRegistry::create_dsp_package_v1();
+    QVERIFY(base);
+    auto registry=std::make_shared<const dsp::ModuleRegistry>(std::move(*base.value()));
+    auto chain=dsp::ProcessingChain::create(*registry,{dsp::ProcessingStage::MASTER,dsp::ChainSegment::MANUAL});
+    QVERIFY(chain);
+    const auto gainId=id("da000000-0000-4000-8000-000000000001");
+    const auto eqId=id("da000000-0000-4000-8000-000000000002");
+    const auto extraEq=id("da000000-0000-4000-8000-000000000003");
+    const auto lateGain=id("da000000-0000-4000-8000-000000000004");
+    QVERIFY(chain.value()->add(gainId,"rgsml.dsp.gain",0));
+    QVERIFY(chain.value()->add(eqId,"rgsml.dsp.parametric-eq",1));
+    const auto makeEq=[](const char* band,double gain) {
+        const auto b=dsp::EqBandParameters::create(uuid(band),true,dsp::EqFilterType::BELL,
+            dsp::EqRouting::STEREO,dsp::BellPayload{1000.0,gain,0.707});
+        Q_ASSERT(b);
+        return dsp::ParametricEqParameters::create({*b.value()});
+    };
+    const auto eq1=makeEq("da000000-0000-4000-8000-000000000005",0.0);
+    const auto eq2=makeEq("da000000-0000-4000-8000-000000000006",2.0);
+    const auto zero=dsp::GainParameters::create(0.0);
+    const auto positive=dsp::GainParameters::create(4.0);
+    QVERIFY(eq1&&eq2&&zero&&positive);
+    const std::vector<dsp::ModuleExecutionBinding> bindings{{gainId,*zero.value()},{eqId,*eq1.value()}};
+    std::vector<can::OrdinaryAddition> additions{
+        {2U,extraEq,"rgsml.dsp.parametric-eq",*eq2.value()},
+        {2U,lateGain,"rgsml.dsp.gain",*positive.value()}};
+    const auto revision=chain.value()->revision();
+    const auto staged=can::stage_ordinary_additions(registry,*chain.value(),bindings,additions);
+    QVERIFY(staged);
+    QCOMPARE(staged->chain.revision(),revision+1U);
+    QCOMPARE(staged->chain.instances().size(),std::size_t{4});
+    QVERIFY(staged->chain.instances()[0]==chain.value()->instances()[0]);
+    QVERIFY(staged->chain.instances()[1]==chain.value()->instances()[1]);
+    QCOMPARE(staged->chain.instances()[2].instance_id(),extraEq);
+    QCOMPARE(staged->chain.instances()[3].instance_id(),lateGain);
+    QCOMPARE(staged->chain.instances()[2].owner(),dsp::ModuleOwner::USER);
+    QCOMPARE(staged->chain.instances()[2].link_state(),dsp::ModuleLinkState::UNLINKED);
+    QVERIFY(staged->bindings[0]==bindings[0]&&staged->bindings[1]==bindings[1]);
+    QVERIFY(staged->bindings[2].parameters==dsp::ModuleParameterPayload{*eq2.value()});
+    QVERIFY(staged->bindings[3].parameters==dsp::ModuleParameterPayload{*positive.value()});
+    QVERIFY(staged->before_identity!=staged->after_identity&&!staged->authorizes_apply());
+    additions[0].parameters=*eq1.value(); // band ID collision
+    QVERIFY(!can::stage_ordinary_additions(registry,*chain.value(),bindings,additions));
+    additions[0].parameters=*eq2.value();
+    additions[1].instance=gainId; // existing module ID collision
+    QVERIFY(!can::stage_ordinary_additions(registry,*chain.value(),bindings,additions));
+    additions[1].instance=lateGain;
+    additions[1].original_gap=1U; // unsorted original anchors
+    QVERIFY(!can::stage_ordinary_additions(registry,*chain.value(),bindings,additions));
+    QCOMPARE(chain.value()->revision(),revision);
+    QCOMPARE(chain.value()->instances().size(),std::size_t{2});
 }
 void M12NativeStageTest::
 frozenInsertionAnchorPrecedesNativeProtectedP2() {
