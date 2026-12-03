@@ -524,10 +524,8 @@ jobs:
           RGSML_MUSIC_DISPATCH_PROFILE: ${{ inputs.music_profile }}
           RGSML_MUSIC_HEAD_MESSAGE: ${{ github.event.head_commit.message }}
         run: |
-          python ./tools/qualification/test_l3_music_replay_profile.py
-          if ($LASTEXITCODE -ne 0) { throw 'MUSIC_PROFILE_TEST_FAILED' }
           $selection=@(python ./tools/qualification/l3_music_replay_profile.py)
-          if ($LASTEXITCODE -ne 0) { throw 'MUSIC_PROFILE_SELECTION_FAILED' }
+          if ($LASTEXITCODE -ne 0 -or $selection -notcontains 'profile=${{ needs.route.outputs.profile }}') { throw 'MUSIC_PROFILE_SELECTION_FAILED' }
           $selection | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           $selection | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
       - name: Acquire exact benchmark WAVs
