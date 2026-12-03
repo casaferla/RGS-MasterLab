@@ -332,7 +332,7 @@ jobs:
           $env:RGSML_PLAYBACK_FIR_ROOT=Join-Path $stage 'bin/resources/fir'
           $env:QTEST_FUNCTION_TIMEOUT='600000'
           $report=Join-Path $env:RUNNER_TEMP 'l3-project-compatibility.txt'
-          $cases=@('legacy_pre_b4_materialization_and_save_as','legacy_two_module_gain_eq_migration','future_opaque_preservation_and_non_degraded_b4','stereo_ms_four_module_project_roundtrip_and_atomic_rejection','product_default_stereo_ms_project_save_open_save_identity','product_manual_match_dsps_project_roundtrip','expanded_ordinary_editors_save_open_and_atomic_rejection','missing_source_preflight_preserves_live_session','invalid_gold_and_hardlink_preflight_preserve_session','externally_opened_invalid_processing_rejected_atomically','source_reset_vs_project_open','open_save_as_identity_revision_preservation')
+          $cases=@('legacy_pre_b4_materialization_and_save_as','legacy_two_module_gain_eq_migration','future_opaque_preservation_and_non_degraded_b4','stereo_ms_four_module_project_roundtrip_and_atomic_rejection','product_default_stereo_ms_project_save_open_save_identity','product_manual_match_dsps_project_roundtrip','expanded_ordinary_editors_save_open_and_atomic_rejection','all_expanded_ordinary_editor_families_archive_roundtrip','missing_source_preflight_preserves_live_session','invalid_gold_and_hardlink_preflight_preserve_session','externally_opened_invalid_processing_rejected_atomically','source_reset_vs_project_open','open_save_as_identity_revision_preservation')
           & (Join-Path $bench 'rgsml_project_session_tests.exe') @cases -maxwarnings 0 -o "$report,txt"
           $code=$LASTEXITCODE
           if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report -Tail 100 | Write-Host }

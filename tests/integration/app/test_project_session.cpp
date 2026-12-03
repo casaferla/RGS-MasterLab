@@ -421,6 +421,7 @@ private slots:
     void stereo_ms_four_module_project_roundtrip_and_atomic_rejection();
     void product_default_stereo_ms_project_save_open_save_identity();
     void expanded_ordinary_editors_save_open_and_atomic_rejection();
+    void all_expanded_ordinary_editor_families_archive_roundtrip();
     void product_manual_match_dsps_project_roundtrip();
     void product_manual_match_transfer_transaction_data();
     void product_manual_match_transfer_transaction();
@@ -12012,6 +12013,101 @@ void ProjectSessionTest::product_manual_match_transfer_transaction()
     QVERIFY(imported.previewController->private_manual_transfer_preview_ticket()==reopenTicket);
     QVERIFY(imported.masteringChainState->execution_bindings()==author.masteringChainState->execution_bindings());
 
+}
+
+void ProjectSessionTest::all_expanded_ordinary_editor_families_archive_roundtrip()
+{
+    namespace can=app::l3_automatch::canonical;
+    QTemporaryDir dir;QVERIFY(dir.isValid());
+    const auto source=wav(dir,QStringLiteral("expanded-all-families.wav"),43);
+    QVERIFY(!source.isEmpty());
+    const auto uuid=[](const char* s){return *core::Uuid::parse(s).value();};
+    const auto id=[&](const char* s){return *dsp::ModuleInstanceId::from_uuid(uuid(s)).value();};
+    const auto stereo=id("de200000-0000-4000-8000-000000000001");
+    const auto dynamic=id("de200000-0000-4000-8000-000000000002");
+    const auto transient=id("de200000-0000-4000-8000-000000000003");
+    const auto extraDE=id("de200000-0000-4000-8000-000000000004");
+    const auto extraTS=id("de200000-0000-4000-8000-000000000005");
+    const auto extraComp=id("de200000-0000-4000-8000-000000000006");
+    const auto extraStereo=id("de200000-0000-4000-8000-000000000007");
+    const auto extraGain=id("de200000-0000-4000-8000-000000000008");
+    const auto extraEQ=id("de200000-0000-4000-8000-000000000009");
+    const auto bandId=uuid("de200000-0000-4000-8000-000000000010");
+    const auto extraBand=uuid("de200000-0000-4000-8000-000000000011");
+    const auto peqBand=uuid("de200000-0000-4000-8000-000000000012");
+    const auto de=dsp::DynamicEqParameters::create_default(bandId);
+    const auto de2=dsp::DynamicEqParameters::create_default(extraBand);
+    const auto ts=dsp::TransientShaperParameters::create(3.0,-2.0);
+    const auto cp=dsp::CompressorParameters::create_default();
+    const auto sm=dsp::StereoMsParameters::create_default();
+    const auto gain=dsp::GainParameters::create(2.0);
+    const auto band=dsp::EqBandParameters::create(peqBand,true,dsp::EqFilterType::BELL,
+        dsp::EqRouting::STEREO,dsp::BellPayload{1200.0,2.0,0.707});
+    QVERIFY(de&&de2&&ts&&cp&&sm&&gain&&band);
+    const auto eq=dsp::ParametricEqParameters::create({*band.value()});QVERIFY(eq);
+    const auto enable=[&](Session& s){
+        auto base=dsp::ModuleRegistry::create_dsp_package_v1();if(!base)return false;
+        auto c01=dsp::ModuleRegistry::with_dynamic_eq_offline(std::move(*base.value()));if(!c01)return false;
+        auto c00=dsp::ModuleRegistry::with_transient_shaper_offline(std::move(*c01.value()));if(!c00)return false;
+        auto p=app::MasteringChainState::create_product_default(*c00.value(),s.chainId,s.gainId,s.eqId,s.compId,stereo);
+        if(!p)return false;
+        auto all=app::MasteringChainState::with_manual_match_dsps(std::move(*p.value()),dynamic,*de.value(),transient,*ts.value());
+        if(!all)return false;
+        s.masteringChainState->adopt_chain_after_authorized_project_open(std::move(*all.value()));
+        s.adapterModel->refreshFromAuthority();
+        return true;
+    };
+    Session author({},true);QVERIFY(enable(author));
+    author.source.selectSource(QUrl::fromLocalFile(source));QVERIFY(author.source.has_source());
+    auto& state=*author.masteringChainState;
+    const auto original=state.execution_bindings();
+    const std::vector<can::OrdinaryAddition> additions{
+        {2U,extraEQ,"rgsml.dsp.parametric-eq",*eq.value()},
+        {3U,extraDE,"rgsml.dsp.dynamic-eq",*de2.value()},
+        {4U,extraTS,"rgsml.dsp.transient-shaper",*ts.value()},
+        {5U,extraComp,"rgsml.dsp.compressor",*cp.value()},
+        {6U,extraStereo,"rgsml.dsp.stereo-ms",*sm.value()},
+        {6U,extraGain,"rgsml.dsp.gain",*gain.value()}};
+    const auto staged=can::stage_ordinary_additions(state.registry_snapshot(),state.chain(),original,additions);
+    QVERIFY(staged);
+    auto expanded=state.prepare_ordinary_additions_state(staged->chain,staged->bindings);QVERIFY(expanded);
+    QVERIFY(author.adapterModel->supports_expanded_ordinary_editors(*expanded.value(),author.previewController.get()));
+    state.adopt_chain_after_authorized_project_open(std::move(*expanded.value()));
+    author.adapterModel->refreshFromAuthority();
+    QCOMPARE(state.module_count(),std::size_t{12});
+    for(const auto& add:additions)QVERIFY(state.set_user_bypass(add.instance,true));
+    const auto expected=state.execution_bindings();
+    const auto first=dir.filePath(QStringLiteral("expanded-all-first.rgsml"));
+    author.project.saveProjectAs(QUrl::fromLocalFile(first));
+    QVERIFY2(QFileInfo::exists(first),qPrintable(author.project.error_message()));
+    const auto disk=load_project(first);QVERIFY(disk);
+    Session reopened({},true);QVERIFY(enable(reopened));
+    reopened.project.openProject(QUrl::fromLocalFile(first));
+    QVERIFY2(reopened.project.error_message().isEmpty(),qPrintable(reopened.project.error_message()));
+    QVERIFY(!reopened.project.degraded());
+    QCOMPARE(reopened.masteringChainState->module_count(),std::size_t{12});
+    QVERIFY(reopened.masteringChainState->execution_bindings()==expected);
+    for(const auto& add:additions){
+        reopened.adapterModel->selectModuleByInstanceId(QString::fromStdString(add.instance.to_string()));
+        auto* editor=reopened.adapterModel->active_module();QVERIFY(editor);
+        QCOMPARE(editor->instance_id(),QString::fromStdString(add.instance.to_string()));
+        QVERIFY(!editor->linked_read_only()&&editor->bypass_supported()&&editor->bypass());
+        editor->setBypass(false);QVERIFY(!editor->bypass());
+    }
+    for(const auto& prior:original)QVERIFY(reopened.masteringChainState->execution_binding(prior.instance_id)==std::optional{prior});
+    const auto again=dir.filePath(QStringLiteral("expanded-all-again.rgsml"));
+    reopened.project.saveProjectAs(QUrl::fromLocalFile(again));
+    QVERIFY2(QFileInfo::exists(again),qPrintable(reopened.project.error_message()));
+    const auto saved=load_project(again);QVERIFY(saved);
+    const auto decoded=can::stage_expanded_ordinary_project_restore(*saved.value(),reopened.masteringChainState->registry_snapshot());
+    QVERIFY(decoded&&decoded->execution_bindings()==expected);
+    // Without C01/C00 factories or native editor owner, refuse atomically.
+    Session unavailable;
+    unavailable.source.selectSource(QUrl::fromLocalFile(source));
+    const auto before=unavailable.masteringChainState->execution_bindings();
+    unavailable.project.openProject(QUrl::fromLocalFile(first));
+    QVERIFY(!unavailable.project.error_message().isEmpty());
+    QVERIFY(unavailable.masteringChainState->execution_bindings()==before);
 }
 
 void ProjectSessionTest::expanded_ordinary_editors_save_open_and_atomic_rejection()
