@@ -18,6 +18,7 @@ on:
           - canonical-parity
           - canonical-product-parity
           - canonical-endpoints
+          - canonical-actual-endpoints
           - canonical-recovery
           - canonical-coverage
           - canonical-complement
@@ -479,7 +480,7 @@ jobs:
           retention-days: 14
 
   music_replay:
-    if: ${{ !((github.event_name == 'workflow_dispatch' && inputs.music_profile == 'canonical-endpoints') || (github.event_name == 'push' && contains(github.event.head_commit.message, '[music=canonical-endpoints]'))) }}
+    if: ${{ !((github.event_name == 'workflow_dispatch' && (inputs.music_profile == 'canonical-endpoints' || inputs.music_profile == 'canonical-actual-endpoints')) || (github.event_name == 'push' && (contains(github.event.head_commit.message, '[music=canonical-endpoints]') || contains(github.event.head_commit.message, '[music=canonical-actual-endpoints]')))) }}
     name: Music Replay (80/90/85/95/90)
     runs-on: windows-2022
     timeout-minutes: 180
@@ -1984,6 +1985,7 @@ jobs:
         shell: pwsh
         env:
           RGSML_ENDPOINT_SWEEP: ${{ (github.event_name == 'workflow_dispatch' && inputs.music_profile == 'canonical-endpoints') || (github.event_name == 'push' && contains(github.event.head_commit.message, '[music=canonical-endpoints]')) }}
+          RGSML_ACTUAL_ENDPOINTS: ${{ (github.event_name == 'workflow_dispatch' && inputs.music_profile == 'canonical-actual-endpoints') || (github.event_name == 'push' && contains(github.event.head_commit.message, '[music=canonical-actual-endpoints]')) }}
         run: |
           $env:PATH="$env:GITHUB_WORKSPACE/6.8.3/msvc2022_64/bin;$env:PATH"
           $env:RGSML_PLAYBACK_FIR_ROOT=Join-Path $env:GITHUB_WORKSPACE 'build-l3-package/generated/rgsml/fir'
@@ -1992,8 +1994,12 @@ jobs:
           $cache=Join-Path $env:RUNNER_TEMP 'rgs-public-originals'
           $corpus=Join-Path $env:RUNNER_TEMP 'rgs-public-wav'
           $reports=Join-Path $env:RUNNER_TEMP 'rgs-public-reports'
-          $mode=if ($env:RGSML_ENDPOINT_SWEEP -eq 'true') {'--endpoint-sweep'} else {'--coupled-ab'}
-          python ./tools/qualification/l3_public_music_corpus.py --cache "$cache" --corpus "$corpus" --reports "$reports" --exe "$($exe[0].FullName)" --ffmpeg "$env:RGSML_PUBLIC_CORPUS_FFMPEG" $mode
+          $mode=@('--coupled-ab')
+          if ($env:RGSML_ENDPOINT_SWEEP -eq 'true') { $mode=@('--endpoint-sweep') }
+          if ($env:RGSML_ACTUAL_ENDPOINTS -eq 'true') {
+            $mode=@('--endpoint-sweep','--selected-pairs-only','--actual-product-case','album-masters-a-b','--actual-product-case','cross-genre-jazz-orchestral-reverse')
+          }
+          python ./tools/qualification/l3_public_music_corpus.py --cache "$cache" --corpus "$corpus" --reports "$reports" --exe "$($exe[0].FullName)" --ffmpeg "$env:RGSML_PUBLIC_CORPUS_FFMPEG" @mode
           $code=$LASTEXITCODE
           $manifest=Join-Path $reports 'manifest.json'
           if (Test-Path -LiteralPath $manifest) {
@@ -2015,6 +2021,13 @@ jobs:
             foreach ($case in $summary.cases) {
               if ($null -ne $case.observed_endpoint) { "- $($case.id): best simultaneous trial minimum=$($case.observed_endpoint.simultaneous_min_pct)%; independent maxima=$($case.observed_endpoint.independent_max_pct | ConvertTo-Json -Compress)" >> $env:GITHUB_STEP_SUMMARY }
             }
+          }
+          $actual=Join-Path $reports 'actual-product/actual-endpoints.json'
+          if (Test-Path -LiteralPath $actual) {
+            '## Actual Product endpoint — ordinary chain Apply and independent M13' >> $env:GITHUB_STEP_SUMMARY
+            $actualJson=Get-Content -LiteralPath $actual -Raw
+            Write-Host $actualJson
+            $actualJson >> $env:GITHUB_STEP_SUMMARY
           }
           $ab=Join-Path $reports 'idir-ab.json'
           if (Test-Path -LiteralPath $ab) {
