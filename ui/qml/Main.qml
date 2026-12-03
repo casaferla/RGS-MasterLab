@@ -970,6 +970,10 @@ ApplicationWindow {
             if (directMode) {
                 return knobItem.visible && !numericItem.visible && !numericItem.enabled
                     && knobItem.directEndpoint && knobItem.selectionMode
+                    && knobItem.formatEndpointDisplay(false, 0) === "—"
+                    && knobItem.formatEndpointDisplay(true, 0) === "0%"
+                    && knobItem.formatEndpointDisplay(true, 37.2) === "37%"
+                    && knobItem.formatEndpointDisplay(true, -4.7) === "-5%"
                     && Math.abs(knobItem.width - dialSize) < 0.5
                     && Math.abs(knobItem.height - dialSize) < 0.5
                     && k.x >= -0.5 && k.y >= -0.5
@@ -2284,10 +2288,10 @@ ApplicationWindow {
                         StudioMenuItem {
                             objectName: "menuAutoMatch"
                             text: "AutoMatch"
-                            enabled: !!root.appAutoMatchModel && root.appAutoMatchModel.canStart && autoMatchAmounts.canDispatchAmounts
+                            enabled: root.endpointDirectMode || (!!root.appAutoMatchModel && root.appAutoMatchModel.canStart && autoMatchAmounts.canDispatchAmounts)
                             onTriggered: {
                                 adaptiveContextWorkspace.activeContextMode = "GOLD_AUTOMATCH"
-                                autoMatchAmounts.startSearch()
+                                if (!root.endpointDirectMode) autoMatchAmounts.startSearch()
                             }
                         }
                         // History actions remain reachable even if a failed search

@@ -16,7 +16,10 @@ Item {
     // independent. No drag, wheel or target/shortfall ring in this mode.
     property bool selectionMode: false
     property bool directEndpoint: false
-    readonly property string endpointDisplayText: endpointMeasured ? Number(endpointValue).toFixed(0) + "%" : "—"
+    function formatEndpointDisplay(available, measured) {
+        return available && Number.isFinite(measured) ? String(Math.round(measured)) + "%" : "—"
+    }
+    readonly property string endpointDisplayText: formatEndpointDisplay(endpointAvailable, endpointValue)
     property bool selectionOn: false
     property bool selectionMixed: false
     property bool endpointAvailable: false
