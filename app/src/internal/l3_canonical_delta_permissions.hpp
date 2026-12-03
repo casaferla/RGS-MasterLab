@@ -4,6 +4,39 @@
 #include "l3_canonical_ordinary_additions.hpp"
 
 namespace rgsml::app::l3_automatch::canonical {
+// Private exact-identity validation for same-size expanded drafts. No
+// publication authority: later native job, review and typed Apply seams
+// must independently qualify the same graph.
+[[nodiscard]] inline bool instance_delta_permitted(const Baseline& baseline,
+    const CandidateDraft& candidate,const SeedPermissions& permissions) {
+    if(!baseline.registry||candidate.registry!=baseline.registry||
+       candidate.baseline_identity!=baseline.graph_identity||
+       !baseline.matches(baseline.chain,baseline.bindings))return false;
+    const auto before=baseline.chain.instances(),after=candidate.chain.instances();
+    if(before.size()!=after.size()||baseline.bindings.size()!=before.size()||
+       candidate.bindings.size()!=after.size())return false;
+    std::vector<SlotEdit> edits;
+    for(std::size_t i=0;i<before.size();++i){
+        auto expected=before[i];
+        expected.set_user_bypass(after[i].user_bypass());
+        if(expected!=after[i]||!binding_matches_instance(after[i],candidate.bindings[i]))return false;
+        const bool payload_changed=baseline.bindings[i]!=candidate.bindings[i];
+        const bool bypass_changed=before[i].user_bypass()!=after[i].user_bypass();
+        if(!payload_changed&&!bypass_changed)continue;
+        const auto role=slot_for_type(after[i].module_type_id());
+        if(!role||after[i].user_bypass())return false;
+        const auto k=*slot_index(*role);
+        if((payload_changed&&!permissions.allow_payload_change[k])||
+           (bypass_changed&&!permissions.allow_activation[k]))return false;
+        edits.push_back({*role,after[i].instance_id(),candidate.bindings[i].parameters,after[i].user_bypass()});
+    }
+    const auto rebuilt=draft_by_instance(baseline,edits);
+    if(!rebuilt||rebuilt->candidate_identity!=candidate.candidate_identity||
+       rebuilt->chain.context()!=candidate.chain.context()||
+       rebuilt->chain.revision()!=candidate.chain.revision())return false;
+    const auto exact=m10_frozen::exact_native_graph_content(candidate.chain,candidate.bindings,*baseline.registry);
+    return exact&&*exact==rebuilt->candidate_identity;
+}
 // Same explicit family permissions for every streaming DSP. The graph
 // still preserves existing nodes and enforces registry placement rules.
 [[nodiscard]] inline bool delta_permitted(const Baseline& baseline,const CandidateDraft& candidate,

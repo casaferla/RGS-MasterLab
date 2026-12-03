@@ -33,9 +33,14 @@ struct CandidateDraft final {
         if(i>=before.size())return {};
         primary[k]=before[i].instance_id();
     }
-    const auto checked=capture_additive_baseline(baseline.registry,baseline.chain,baseline.bindings,primary);
-    if(!checked||checked->graph_identity!=baseline.graph_identity||
-       checked->inventory.positions!=baseline.inventory.positions)return {};
+    const auto singleton=inspect(baseline.chain,baseline.bindings);
+    if(singleton.usable()){
+        if(singleton.positions!=baseline.inventory.positions)return {};
+    }else{
+        const auto checked=capture_additive_baseline(baseline.registry,baseline.chain,baseline.bindings,primary);
+        if(!checked||checked->graph_identity!=baseline.graph_identity||
+           checked->inventory.positions!=baseline.inventory.positions)return {};
+    }
     std::vector<dsp::ModuleInstance> nodes(before.begin(),before.end());
     auto bindings=baseline.bindings;
     std::vector<bool> seen(nodes.size(),false);

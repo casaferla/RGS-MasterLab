@@ -1510,6 +1510,20 @@ private slots:
         const auto unsafe=dsp::StreamingTruePeakLimiterParameters::create(-2.0,1.0,2);
         QVERIFY(unsafe);wrong=edits;wrong[1].payload=*unsafe.value();
         QVERIFY(!canonical::draft_by_instance(*fixed,wrong));
+        canonical::SeedPermissions consent;
+        consent.allow_payload_change.fill(true);consent.allow_activation.fill(true);
+        consent.allow_ordinary_additions=true;
+        const auto loudness=canonical::direct_endpoint_permissions(consent,{false,false,false,true});
+        QVERIFY(canonical::instance_delta_permitted(*fixed,*changed,loudness));
+        QVERIFY(!canonical::instance_delta_permitted(*fixed,*changed,
+            canonical::direct_endpoint_permissions(consent,{false,true,false,false})));
+        auto denied=loudness;denied.allow_payload_change[6]=false;
+        QVERIFY(!canonical::instance_delta_permitted(*fixed,*changed,denied));
+        denied=loudness;denied.allow_activation[6]=false;
+        QVERIFY(!canonical::instance_delta_permitted(*fixed,*changed,denied));
+        auto tampered=*changed;tampered.bindings[0].parameters=*updated.value();
+        QVERIFY(!canonical::instance_delta_permitted(*fixed,tampered,loudness));
+        QVERIFY(!canonical::instance_delta_permitted(*base,*changed,loudness));
         QVERIFY(!changed->authorizes_apply());
     }
     void canonicalExpandedDeltaRequiresExplicitFamilyPermission() {
