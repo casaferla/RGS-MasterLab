@@ -1,5 +1,8 @@
 #include "l3_canonical_engine_registry.hpp"
 #include "l3_canonical_host_trial_budget.hpp"
+#include "l3_canonical_host_receipt_store.hpp"
+#include <string>
+#include <type_traits>
 #include <cassert>
 #include <optional>
 #include <thread>
@@ -39,4 +42,25 @@ int main() {
     assert(admitted==7U&&budget.issued()==7U&&budget.denied());
     HostTrialBudget zero(0U);
     assert(!zero.try_claim()&&zero.issued()==0U&&zero.denied());
+    struct Evidence final { unsigned ticket; std::string score; };
+    HostReceiptStore<Evidence> receipts(3U);
+    const auto first=receipts.retain({1U,"measured"});
+    static_assert(std::is_const_v<std::remove_reference_t<decltype(*first)>>);
+    assert(first&&first->score=="measured");
+    auto strategy_copy=*first;strategy_copy.score="forged";
+    assert(receipts.find_unique([](const auto& r){return r.ticket==1U;})->score=="measured");
+    assert(!receipts.find_unique([](const auto& r){return r.ticket==9U;}));
+    assert(receipts.retain({1U,"duplicate"}));
+    assert(!receipts.find_unique([](const auto& r){return r.ticket==1U;}));
+    assert(receipts.retain({2U,"other"}));
+    assert(!receipts.retain({3U,"over-capacity"}));
+    assert(receipts.size()==3U);
+    HostReceiptStore<unsigned> concurrent_receipts(7U);
+    admitted=0U;workers.clear();
+    for(unsigned i=0U;i<8U;++i)workers.emplace_back([&,i]{
+        for(unsigned j=0U;j<8U;++j)
+            if(concurrent_receipts.retain(i*8U+j))++admitted;
+    });
+    for(auto& worker:workers)worker.join();
+    assert(admitted==7U&&concurrent_receipts.size()==7U);
 }
