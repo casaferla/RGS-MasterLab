@@ -975,8 +975,16 @@ ApplicationWindow {
                 && numericItem.enabled === (amountControl.live && !amountControl.buttonMode)
                 && (amountControl.matching || (knobItem.value === 0 && numericItem.rawText === "—"))
         }
+        function exerciseEndpointToggle() {
+            if (!live || !buttonMode || numericItem.enabled || !knobItem.selectionMode) return false
+            const before = amountStore.amountValues.slice()
+            knobItem.submit(43)
+            if (!before.every((n,i) => n === amountStore.amountValues[i])) return false
+            knobItem.selectionToggled()
+            return true
+        }
         function exerciseDraftContract() {
-            if (!live) return false
+            if (!live || buttonMode) return false
             const vm = numericItem.viewModel
             const field = numericItem.fieldName
             for (const valid of ["0", "100", "43"]) {
@@ -2698,7 +2706,28 @@ ApplicationWindow {
                                     || root.autoMatchFailedSearch(null)) return false
                                 const beforeValues = autoMatchAmounts.amountValues.slice()
                                 const beforeDrafts = autoMatchAmounts.amountDrafts.slice()
+                                const beforeResults = autoMatchAmounts.resultsRequested
                                 try {
+                                    if (root.endpointButtonMode) {
+                                        // Test only the explicit presentation mode, without DSP dispatch.
+                                        if (!autoMatchAmounts.persistAmountValues([80,90,85,95,90])) return false
+                                        if (!autoMatchAmounts.allEndpointsSelected) return false
+                                        if (!totalAmount.exerciseEndpointToggle()
+                                            || autoMatchAmounts.anyEndpointSelected
+                                            || autoMatchAmounts.canDispatchAmounts) return false
+                                        const tonal = amountDomains.itemAt(0)
+                                        if (!tonal || !tonal.exerciseEndpointToggle()
+                                            || !autoMatchAmounts.endpointSelected(1)
+                                            || autoMatchAmounts.allEndpointsSelected
+                                            || !autoMatchAmounts.canDispatchAmounts
+                                            || autoMatchAmounts.amountValues.join(",") !== "100,100,0,0,0") return false
+                                        if (!totalAmount.exerciseEndpointToggle()
+                                            || !autoMatchAmounts.allEndpointsSelected
+                                            || autoMatchAmounts.amountValues.join(",") !== "100,100,100,100,100") return false
+                                        const preferenceOwner = autoMatchAmounts.amountProject
+                                        return !preferenceOwner || Array.from(preferenceOwner.autoMatchAmounts)
+                                            .every(n => Number(n) === 100)
+                                    }
                                     if (!totalAmount.exerciseDraftContract()) return false
                                     for (let i = 0; i < amountDomains.count; ++i) {
                                         const control = amountDomains.itemAt(i)
@@ -2725,6 +2754,7 @@ ApplicationWindow {
                                 } finally {
                                     autoMatchAmounts.persistAmountValues(beforeValues)
                                     autoMatchAmounts.amountDrafts = beforeDrafts
+                                    autoMatchAmounts.resultsRequested = beforeResults
                                 }
                             }
 
