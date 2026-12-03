@@ -743,12 +743,17 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
     QVERIFY(terminalRecovery==QStringLiteral("off")||terminalRecovery==QStringLiteral("drive")||
         terminalRecovery==QStringLiteral("input"));
     const bool recoveryP2=terminalRecovery!=QStringLiteral("off");
+    const bool topologyRecovery=qEnvironmentVariableIntValue("RGSML_L3_RECOVERY_TOPOLOGY_AB")==1;
+    QVERIFY(!topologyRecovery||(canonicalMusic&&fullTrackBenchmark&&!canonicalVmSmoke&&!recoveryP2&&
+        qEnvironmentVariableIntValue("RGSML_L3_CANONICAL_LIVE_OWNER")!=1&&
+        qEnvironmentVariableIntValue("RGSML_L3_CANONICAL_VIEWMODEL")!=1&&
+        qEnvironmentVariableIntValue("RGSML_L3_FULL_AMOUNT_CONTROL")!=1));
     QVERIFY(!recoveryP2||(canonicalMusic&&fullTrackBenchmark&&!canonicalVmSmoke&&
         qEnvironmentVariableIntValue("RGSML_L3_CANONICAL_LIVE_OWNER")!=1&&
         qEnvironmentVariableIntValue("RGSML_L3_CANONICAL_VIEWMODEL")!=1&&
         qEnvironmentVariableIntValue("RGSML_L3_FULL_AMOUNT_CONTROL")!=1));
     const bool protectedP2Owner=qEnvironmentVariableIntValue("RGSML_L3_CANONICAL_PROTECTED_P2_OWNER")==1;
-    QVERIFY(!recoveryP2||!protectedP2Owner);
+    QVERIFY((!recoveryP2&&!topologyRecovery)||!protectedP2Owner);
     QVERIFY(!protectedP2Owner||(canonicalMusic&&fullTrackBenchmark&&
         qEnvironmentVariableIntValue("RGSML_L3_CANONICAL_LIVE_OWNER")==1));
     Session session{{},canonicalMusic};
@@ -760,7 +765,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         auto baseRegistry=dsp::ModuleRegistry::create_dsp_package_v1();QVERIFY(baseRegistry);
         auto withDynamic=dsp::ModuleRegistry::with_dynamic_eq_offline(std::move(*baseRegistry.value()));QVERIFY(withDynamic);
         auto withTransient=dsp::ModuleRegistry::with_transient_shaper_offline(std::move(*withDynamic.value()));QVERIFY(withTransient);
-        if(protectedP2Owner||recoveryP2){
+        if(protectedP2Owner||recoveryP2||topologyRecovery){
             auto withP2=dsp::ModuleRegistry::with_streaming_true_peak_preview(std::move(*withTransient.value()));
             QVERIFY(withP2);
             withTransient=std::move(withP2);
@@ -2336,6 +2341,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         research.budget.refinement.balanced_residual_priority=true;
         research.allow_combined_stereo_hypothesis=true;
         research.diversified_joint_hypotheses=true;
+        research.recovery_topology_ab=topologyRecovery;
         if(recoveryP2){
             using T=a::m10_frozen::Transform;
             research.p2_coordinates=a::m09_frozen::NativeP2CoordinatePolicy{
@@ -2551,6 +2557,26 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         qInfo("Canonical music fingerprint role=fixed sha256=%s",diagnostic.fixed_population_digest.c_str());
         can::music_report::target("fixed",*diagnostic.fixed_target);
         can::music_report::proximity("fixed",*diagnostic.fixed_proximity);
+        if(topologyRecovery) {
+            QCOMPARE(diagnostic.topology_witnesses.size(),std::size_t{4});
+            for(const auto& row:diagnostic.topology_witnesses) {
+                qInfo("Canonical topology witness name=%s measured=%d admissible=%d fresh=%d conforming=%d reason=%s",
+                    row.name.c_str(),row.measured?1:0,row.measured&&row.measured->admissible_diagnostic()?1:0,
+                    row.fresh?1:0,row.fresh_conforming?1:0,row.unavailable.empty()?"none":row.unavailable.c_str());
+                if(row.measured) {
+                    const auto role="topology-"+row.name+"-measured";
+                    can::music_report::proximity(role.c_str(),row.measured->proximity);
+                    qInfo("Canonical topology peak name=%s linear=%.17g ceiling=%.17g",
+                        row.name.c_str(),row.measured->full_m16_peak.value_or(-1.0),policy.independent_ceiling_db_tp);
+                }
+                if(row.fresh_conforming){
+                    QVERIFY(row.fresh);
+                    const auto role="topology-"+row.name+"-fresh";
+                    can::music_report::proximity(role.c_str(),row.fresh->proximity);
+                }
+                QVERIFY(!row.authorizes_apply());
+            }
+        } else QVERIFY(diagnostic.topology_witnesses.empty());
         if(diagnostic.search) {
             can::music_report::scheduled(*diagnostic.search);
             const auto& result=diagnostic.search->experiment;
