@@ -6,6 +6,7 @@
 #include "l3_canonical_balanced_priorities.hpp"
 #include "l3_canonical_pair_cursor.hpp"
 #include "l3_canonical_gain_coupled_proposals.hpp"
+#include "l3_canonical_incumbent_preview.hpp"
 #include <atomic>
 #include <chrono>
 #include <functional>
@@ -27,7 +28,7 @@ template<class Evaluate>
     const Baseline& baseline,const CandidateDraft& initial,const NativeDraftQualification& measured,
     const m10_frozen::TargetCost& fixed,const CoordinateInventory& original,
     const IDIRPolicy& policy,Evaluate&& evaluate,const std::atomic<bool>* cancellation=nullptr,
-    std::span<const m10_frozen::ExactCacheBytes> previously_attempted={}) {
+    std::span<const m10_frozen::ExactCacheBytes> previously_attempted={},IncumbentPreview* preview=nullptr) {
     if(!valid_idir_policy(policy)||original.center_identity!=initial.candidate_identity)return {};
     auto current=idir_rebind_inventory(baseline,initial,original);
     if(!current)return {};
@@ -153,6 +154,7 @@ template<class Evaluate>
             if(best_draft&&best_evidence) {
                 out.incumbent=std::move(*best_draft);out.evidence=std::move(*best_evidence);
                 out.score=best_score;out.ledger.attempts[best_index].accepted=true;improved=true;
+                if(preview&&!cancelled())preview->publish(out.evidence,fixed,PreviewPhase::idir);
                 auto neighbours=idir_revisit_mask(block);
                 if(gain_coupled) {
                     const auto gain_neighbours=idir_revisit_mask(Slot::input_gain);
