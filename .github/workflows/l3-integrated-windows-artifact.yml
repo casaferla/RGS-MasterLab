@@ -68,6 +68,7 @@ jobs:
           set -euo pipefail
           python tools/qualification/test_l3_music_replay_profile.py
           python tools/qualification/test_l3_mixed_ordinary_endpoint_evidence.py
+          python tools/qualification/test_l3_engine_v1_musical_parity.py
           python tools/qualification/test_l3_topology_safety.py
           python tools/qualification/l3_music_replay_profile.py --routing | tee -a "$GITHUB_OUTPUT" "$GITHUB_STEP_SUMMARY"
           echo 'Product regressions always required; skipped music jobs are not current audio qualification.' >> "$GITHUB_STEP_SUMMARY"
@@ -834,6 +835,15 @@ jobs:
           python ./tools/qualification/l3_mixed_ordinary_endpoint_evidence.py --report "$report" --provenance (Join-Path $env:RUNNER_TEMP 'replay-provenance.json') --output (Join-Path $env:RUNNER_TEMP 'replay-mixed-ordinary-endpoints.json')
           if ($LASTEXITCODE -ne 0) { throw 'MIXED_ORDINARY_EVIDENCE_INVALID' }
           'A measured negative outcome is diagnostic evidence only, not an actual Apply qualification. No score threshold or protection relaxation.' >> $env:GITHUB_STEP_SUMMARY
+      - name: Compare PE1 functional musical witness to pinned V1
+        if: steps.replay_profile.outputs.mixed_ordinary_endpoints == 'true' && contains(github.event.head_commit.message, '[engine=v1-parity]')
+        shell: pwsh
+        run: |
+          $parity=Join-Path $env:RUNNER_TEMP 'replay-engine-v1-parity.json'
+          python ./tools/qualification/l3_engine_v1_musical_parity.py --baseline docs/architecture/evidence/ci180-mixed-ordinary-endpoints.json --candidate (Join-Path $env:RUNNER_TEMP 'replay-mixed-ordinary-endpoints.json') --expected-commit $env:GITHUB_SHA --output "$parity"
+          $parityCode=$LASTEXITCODE
+          if (Test-Path -LiteralPath $parity) { Get-Content -LiteralPath $parity -Raw >> $env:GITHUB_STEP_SUMMARY }
+          if ($parityCode -ne 0) { throw 'V1_FUNCTIONAL_WITNESS_MISMATCH' }
       - name: Qualify recovered legacy winner on actual ordinary Product and archive
         if: steps.replay_profile.outputs.legacy_ordinary_apply == 'true'
         shell: pwsh
@@ -2161,6 +2171,7 @@ jobs:
             ${{ runner.temp }}/replay-legacy-ordinary-apply.txt
             ${{ runner.temp }}/replay-mixed-ordinary-endpoints.txt
             ${{ runner.temp }}/replay-mixed-ordinary-endpoints.json
+            ${{ runner.temp }}/replay-engine-v1-parity.json
             ${{ runner.temp }}/replay-canonical-comparison.txt
             ${{ runner.temp }}/replay-canonical-recovery.txt
             ${{ runner.temp }}/replay-canonical-recovery-quality.json
