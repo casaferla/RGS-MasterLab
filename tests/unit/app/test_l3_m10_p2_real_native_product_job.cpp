@@ -1623,6 +1623,16 @@ private slots:
             {canonical::Slot::input_gain,extra,F::gain_db,{},{},{}}}};
         const auto coordinates=canonical::search_coordinates(*fixed,*changed,requests,44100,loudness);
         QVERIFY(coordinates);
+        // The automatically generated inventory must include both active
+        // gain instances, without duplicating the changed secondary gain.
+        const auto automatic=canonical::seed_strength_coordinates(*fixed,*changed,44100,loudness,{},true);
+        QVERIFY(automatic&&automatic->bindings.size()==2U);
+        for(const auto& req:requests)
+            QCOMPARE(std::count_if(automatic->bindings.begin(),automatic->bindings.end(),
+                [&](const auto& bound){return canonical::same_coordinate(req,bound.request);}),1);
+        const auto changedOnly=canonical::seed_strength_coordinates(*fixed,*changed,44100,loudness);
+        QVERIFY(changedOnly&&changedOnly->bindings.size()==1U);
+        QVERIFY(changedOnly->bindings.front().request.instance==extra);
         const std::array<double,2> values{0.75,1.0};
         const auto decoded=canonical::decode_coordinates(*fixed,*changed,*coordinates,values);
         QVERIFY(decoded);
