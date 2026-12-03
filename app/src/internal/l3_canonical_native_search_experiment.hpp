@@ -1,5 +1,6 @@
 #pragma once
 #include "l3_canonical_engine_v1_search.hpp"
+#include "l3_canonical_engine_qualification_probe.hpp"
 #include "l3_canonical_engine_registry.hpp"
 #include "l3_canonical_fresh_native_replay.hpp"
 #include "l3_canonical_search_final_choice.hpp"
@@ -42,7 +43,7 @@ template<class Coordinates>
     bool file_based_lra_policy_attested,const SearchBudget& budget,const SeedPermissions& permissions,
     Coordinates&& coordinates,const std::atomic<bool>* cancellation=nullptr,SeedParallelContext* parallel=nullptr,
     IncumbentPreview* preview=nullptr,EngineSelection engine={}) {
-    if(!registered_engine(engine))return {};
+    if(!registered_engine(engine)||(engine.id==EngineId::qualification_probe&&parallel))return {};
     if(!file_based_lra_policy_attested||!valid_search_budget(budget))return {};
     const auto context=qualification_context(owners,fixed,generation,amount,requested,independent_ceiling);
     if(!context)return {};
@@ -68,10 +69,12 @@ template<class Coordinates>
     };
     const auto target_l01=budget.tonal_gain_attempts?
         corrective_l01_target(fixed,amount,requested):std::nullopt;
-    const EngineSearchRequestV1 request{baseline,stream,fixed_target,budget,permissions,
+    const EngineSearchRequest request{baseline,stream,fixed_target,budget,permissions,
         assessment.corrective,independent_ceiling,target_l01};
     auto search=dispatch_registered_engine(engine,[&]{
         return run_engine_v1_search(request,measure,coordinates,cancellation,parallel,preview);
+    },[&]{
+        return run_engine_qualification_probe(request,measure,cancellation);
     });
     if(!search||host_budget.denied()||
        (!search->cancelled&&!stopped()&&
