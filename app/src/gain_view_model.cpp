@@ -16,10 +16,12 @@ constexpr std::size_t kMaxGainHistoryDepth = 50;
 GainViewModel::GainViewModel(
     MasteringChainState* chainState,
     MasteringPreviewController* previewController,
-    QObject* parent)
+    QObject* parent,
+    std::optional<dsp::ModuleInstanceId> targetInstance)
     : QObject(parent)
     , externalChainState_(chainState)
     , externalPreviewController_(previewController)
+    , targetInstance_(targetInstance)
 {
     if (!externalChainState_) {
         auto registry = dsp::ModuleRegistry::create_dsp_package_v1();
@@ -47,9 +49,26 @@ MasteringChainState& GainViewModel::active_chain_state() const noexcept
     return externalChainState_ ? *externalChainState_ : *ownedChainState_;
 }
 
+dsp::ModuleInstanceId GainViewModel::instance_id() const noexcept
+{
+    return targetInstance_.value_or(active_chain_state().gain_instance_id());
+}
+
+bool GainViewModel::instance_current() const noexcept
+{
+    return active_chain_state().parameters_for_instance<dsp::GainParameters>(instance_id())!=nullptr;
+}
+
+core::Status GainViewModel::write_gain(const dsp::GainParameters& params)
+{
+    auto& state=active_chain_state();
+    return targetInstance_?state.set_instance_parameters(*targetInstance_,params):state.set_gain_parameters(params);
+}
+
 double GainViewModel::gain_db() const noexcept
 {
-    return active_chain_state().gain_parameters().gain_db();
+    const auto* params=active_chain_state().parameters_for_instance<dsp::GainParameters>(instance_id());
+    return params?params->gain_db():0.0;
 }
 
 QString GainViewModel::gain_db_text() const
@@ -70,7 +89,7 @@ QString GainViewModel::draft_gain_db_text() const
 bool GainViewModel::bypass() const noexcept
 {
     const auto& state = active_chain_state();
-    const auto res = state.is_bypassed(state.gain_instance_id());
+    const auto res = state.is_bypassed(instance_id());
     return res ? *res.value() : false;
 }
 
@@ -133,6 +152,7 @@ void GainViewModel::push_undo_snapshot(double previousGainDb)
 
 bool GainViewModel::setGainDb(double gainDb)
 {
+    if(!instance_current())return false;
     if (std::isnan(gainDb) || std::isinf(gainDb)) {
         validationError_ = QStringLiteral("Gain value must be a valid number.");
         emit changed();
@@ -158,13 +178,11 @@ bool GainViewModel::setGainDb(double gainDb)
         return true;
     }
 
+    if(!write_gain(*params.value()))return false;
     push_undo_snapshot(currentGain);
 
     validationError_.clear();
     draftGainDbText_.clear();
-
-    auto& state = active_chain_state();
-    static_cast<void>(state.set_gain_parameters(*params.value()));
 
     emit changed();
     request_preview();
@@ -186,9 +204,9 @@ bool GainViewModel::setGainDbText(const QString& text)
 
 void GainViewModel::setBypass(bool bypass)
 {
-    if(this->bypass()==bypass)return;
+    if(!instance_current()||this->bypass()==bypass)return;
     auto& state = active_chain_state();
-    if(!state.set_user_bypass(state.gain_instance_id(), bypass))return;
+    if(!state.set_user_bypass(instance_id(), bypass))return;
 
     emit changed();
     request_preview();
@@ -200,18 +218,14 @@ void GainViewModel::undo()
         return;
     }
 
-    const double targetGain = undoStack_.back();
+    if(!instance_current())return;
+    const double previousGain=gain_db();
+    const auto params=dsp::GainParameters::create(undoStack_.back());
+    if(!params||!write_gain(*params.value()))return;
     undoStack_.pop_back();
-    redoStack_.push_back(gain_db());
-
+    redoStack_.push_back(previousGain);
     validationError_.clear();
     draftGainDbText_.clear();
-
-    auto params = dsp::GainParameters::create(targetGain);
-    if (params) {
-        auto& state = active_chain_state();
-        static_cast<void>(state.set_gain_parameters(*params.value()));
-    }
 
     emit changed();
     request_preview();
@@ -223,18 +237,14 @@ void GainViewModel::redo()
         return;
     }
 
-    const double targetGain = redoStack_.back();
+    if(!instance_current())return;
+    const double previousGain=gain_db();
+    const auto params=dsp::GainParameters::create(redoStack_.back());
+    if(!params||!write_gain(*params.value()))return;
     redoStack_.pop_back();
-    undoStack_.push_back(gain_db());
-
+    undoStack_.push_back(previousGain);
     validationError_.clear();
     draftGainDbText_.clear();
-
-    auto params = dsp::GainParameters::create(targetGain);
-    if (params) {
-        auto& state = active_chain_state();
-        static_cast<void>(state.set_gain_parameters(*params.value()));
-    }
 
     emit changed();
     request_preview();
@@ -254,10 +264,14 @@ void GainViewModel::resetForNewSource()
 
     auto& state = active_chain_state();
     auto defaultGain = dsp::GainParameters::create(0.0);
-    if (defaultGain) {
-        static_cast<void>(state.set_gain_parameters(*defaultGain.value()));
+    if(instance_current()&&defaultGain) {
+        if(targetInstance_){
+            if(!state.set_instance_state(*targetInstance_,*defaultGain.value(),false))return;
+        }else{
+            if(!state.set_gain_parameters(*defaultGain.value()))return;
+            if(!state.set_user_bypass(instance_id(),false))return;
+        }
     }
-    static_cast<void>(state.set_user_bypass(state.gain_instance_id(), false));
 
     emit changed();
 }

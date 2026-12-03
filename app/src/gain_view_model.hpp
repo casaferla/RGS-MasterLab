@@ -30,12 +30,15 @@ public:
     explicit GainViewModel(
         MasteringChainState* chainState = nullptr,
         MasteringPreviewController* previewController = nullptr,
-        QObject* parent = nullptr);
+        QObject* parent = nullptr,
+        std::optional<dsp::ModuleInstanceId> targetInstance = std::nullopt);
     ~GainViewModel() override = default;
 
     GainViewModel(const GainViewModel&) = delete;
     GainViewModel& operator=(const GainViewModel&) = delete;
 
+    [[nodiscard]] dsp::ModuleInstanceId instance_id() const noexcept;
+    [[nodiscard]] bool instance_current() const noexcept;
     [[nodiscard]] double gain_db() const noexcept;
     [[nodiscard]] QString gain_db_text() const;
     [[nodiscard]] QString draft_gain_db_text() const;
@@ -61,6 +64,7 @@ signals:
 
 private:
     [[nodiscard]] MasteringChainState& active_chain_state() const noexcept;
+    [[nodiscard]] core::Status write_gain(const dsp::GainParameters& params);
     void request_preview();
     void push_undo_snapshot(double previousGainDb);
 
@@ -69,6 +73,7 @@ private:
     MasteringPreviewController* externalPreviewController_{nullptr};
     std::unique_ptr<MasteringPreviewController> ownedPreviewController_;
 
+    std::optional<dsp::ModuleInstanceId> targetInstance_;
     QString validationError_;
     QString draftGainDbText_;
 
