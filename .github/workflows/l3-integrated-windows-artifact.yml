@@ -1895,6 +1895,7 @@ jobs:
           $failed=@()
           foreach ($arm in $arms) {
             $env:RGSML_L3_RECOVERY_TERMINAL=$arm.terminal
+            $env:RGSML_L3_RECOVERY_TOPOLOGY_AB=if ($arm.id -eq 'ordinary-48') { '1' } else { '0' }
             $env:RGSML_L3_CANONICAL_BUDGET_CONTROL=$arm.cap
             $report=Join-Path $outDir.FullName ($arm.id+'.txt')
             $json=Join-Path $outDir.FullName ($arm.id+'.json')
@@ -1908,7 +1909,8 @@ jobs:
             python ./tools/qualification/l3_canonical_quality_report.py --report "$report" --json "$json" --provenance "$manifest"
             if ($LASTEXITCODE -ne 0) { $failed+=$arm.id }
           }
-          python ./tools/qualification/l3_historical_quality_recovery.py --baseline "$base" --legacy "$legacy" --directory "$($outDir.FullName)"
+          Remove-Item Env:RGSML_L3_RECOVERY_TOPOLOGY_AB -ErrorAction SilentlyContinue
+          python ./tools/qualification/l3_historical_quality_recovery.py --baseline "$base" --legacy "$legacy" --directory "$($outDir.FullName)" --require-topology
           $comparisonExit=$LASTEXITCODE
           $summary=Join-Path $outDir.FullName 'comparison.json'
           if (Test-Path -LiteralPath $summary) {
