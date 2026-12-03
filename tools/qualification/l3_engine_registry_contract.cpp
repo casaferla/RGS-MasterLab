@@ -1,6 +1,7 @@
 #include "l3_canonical_engine_registry.hpp"
 #include "l3_canonical_host_trial_budget.hpp"
 #include "l3_canonical_host_receipt_store.hpp"
+#include "l3_canonical_engine_run_summary.hpp"
 #include <string>
 #include <type_traits>
 #include <cassert>
