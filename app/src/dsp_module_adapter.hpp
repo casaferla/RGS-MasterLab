@@ -299,10 +299,11 @@ class ManualTransientShaperModuleAdapter final : public DspModuleAdapter {
     Q_PROPERTY(QString sustainValidationMessage READ sustain_validation_message NOTIFY changed)
 public:
     ManualTransientShaperModuleAdapter(MasteringChainState* state,
-        MasteringPreviewController* preview, QString context, QObject* parent=nullptr)
+        MasteringPreviewController* preview, QString context, QObject* parent=nullptr,
+        std::optional<dsp::ModuleInstanceId> target=std::nullopt)
         :DspModuleAdapter(parent),state_(state),preview_(preview),context_(std::move(context)),
-         id_(state?state->transient_shaper_instance_id():std::nullopt),
-         observed_(state?state->transient_shaper_parameters():std::nullopt) {
+         id_(target?target:(state?state->transient_shaper_instance_id():std::nullopt)),
+         observed_(params()?std::optional<Params>(*params()):std::nullopt) {
         if(preview_)connect(preview_,&MasteringPreviewController::changed,
             this,&ManualTransientShaperModuleAdapter::refresh);
     }
@@ -408,9 +409,7 @@ public:
 private:
     using Params=dsp::TransientShaperParameters;
     [[nodiscard]] const Params* params() const noexcept {
-        if(!state_||!id_||state_->transient_shaper_instance_id()!=id_||
-            !state_->transient_shaper_parameters())return nullptr;
-        return &*state_->transient_shaper_parameters();
+        return state_&&id_?state_->parameters_for_instance<Params>(*id_):nullptr;
     }
     [[nodiscard]] bool history_current() const noexcept {
         return params()&&observed_&&*observed_==*params();
@@ -427,7 +426,7 @@ private:
         const bool transferred=preview_&&preview_->private_manual_transfer_preview_ticket();
         auto status=transferred
             ?preview_->edit_private_transferred_parameter(*id_,p)
-            :state_->set_transient_shaper_parameters(p);
+            :state_->set_instance_parameters(*id_,p);
         if(!status){operationError_=QString::fromStdString(status.error()->message());emit changed();return false;}
         operationError_.clear();observed_=p;return true;
     }
@@ -472,7 +471,8 @@ class ManualDynamicEqModuleAdapter final : public DspModuleAdapter {
     Q_PROPERTY(bool routeAvailable READ route_available NOTIFY changed)
 public:
     ManualDynamicEqModuleAdapter(MasteringChainState* state,
-        MasteringPreviewController* preview,QString context,QObject* parent=nullptr);
+        MasteringPreviewController* preview,QString context,QObject* parent=nullptr,
+        std::optional<dsp::ModuleInstanceId> target=std::nullopt);
     [[nodiscard]] bool manual_editable() const noexcept {
         return params()!=nullptr&&(!preview_||!preview_->private_manual_transfer_preview_ticket()||
             (id_&&preview_->can_edit_private_transferred_parameter(*id_)));

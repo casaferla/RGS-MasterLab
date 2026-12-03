@@ -704,16 +704,16 @@ void StereoMsModuleAdapter::resetToDefault() { if (vm_) vm_->resetToDefault(); }
 
 namespace de=manual_dynamic_eq;
 ManualDynamicEqModuleAdapter::ManualDynamicEqModuleAdapter(
-    MasteringChainState* state,MasteringPreviewController* preview,QString context,QObject* parent)
+    MasteringChainState* state,MasteringPreviewController* preview,QString context,QObject* parent,
+    std::optional<dsp::ModuleInstanceId> target)
     :DspModuleAdapter(parent),state_(state),preview_(preview),context_(std::move(context)),
-     id_(state?state->dynamic_eq_instance_id():std::nullopt),
-     observed_(state?state->dynamic_eq_parameters():std::nullopt)
+     id_(target?target:(state?state->dynamic_eq_instance_id():std::nullopt)),
+     observed_(params()?std::optional<Params>(*params()):std::nullopt)
 {
     if(preview_)connect(preview_,&MasteringPreviewController::changed,this,&ManualDynamicEqModuleAdapter::refresh);
 }
 const ManualDynamicEqModuleAdapter::Params* ManualDynamicEqModuleAdapter::params() const noexcept {
-    if(!state_||!id_||state_->dynamic_eq_instance_id()!=id_||!state_->dynamic_eq_parameters())return nullptr;
-    return &*state_->dynamic_eq_parameters();
+    return state_&&id_?state_->parameters_for_instance<Params>(*id_):nullptr;
 }
 bool ManualDynamicEqModuleAdapter::history_current() const noexcept {
     return params()&&observed_&&*observed_==*params();
@@ -813,7 +813,7 @@ bool ManualDynamicEqModuleAdapter::write(const Params& p) {
     }
     const auto result=preview_&&preview_->private_manual_transfer_preview_ticket()
         ?preview_->edit_private_transferred_parameter(*id_,p)
-        :state_->set_dynamic_eq_parameters(p);
+        :state_->set_instance_parameters(*id_,p);
     if(!result){operationError_=QString::fromStdString(result.error()->message());emit changed();return false;}
     operationError_.clear();observed_=p;
     validationField_.clear();validationMessage_.clear();return true;
