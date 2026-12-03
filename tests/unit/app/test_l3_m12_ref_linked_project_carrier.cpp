@@ -1,6 +1,6 @@
 #include "internal/l3_m12_ref_linked_project_carrier.hpp"
 #include "internal/l3_canonical_ordinary_additions.hpp"
-#include "internal/l3_canonical_project_chain_codec.hpp"
+#include "internal/l3_canonical_project_chain_decode.hpp"
 #include "internal/l3_m12_project_transaction_draft.hpp"
 #include "internal/l3_m12_p2_persisted_sound_guard.hpp"
 #include "internal/l3_m12_exact_postcommit_readback.hpp"
@@ -169,8 +169,28 @@ void M12NativeProjectCarrierTest::extraOrdinaryInstancesUseExistingTypedCarrier(
         QVERIFY(decoded&&*decoded.value()==staged->bindings[i].parameters);
     }
     QVERIFY(carrier->modules[0].parameters!=carrier->modules[1].parameters);
+    const auto decoded=can::decode_ordinary_instance_graph_carrier(*carrier,registry);
+    QVERIFY(decoded&&!decoded->authorizes_project_open());
+    QCOMPARE(decoded->chain_id,carrier->chainId);
+    QCOMPARE(decoded->chain.revision(),staged->chain.revision());
+    QVERIFY(decoded->bindings==staged->bindings);
+    QVERIFY(std::equal(decoded->chain.instances().begin(),decoded->chain.instances().end(),
+        staged->chain.instances().begin(),staged->chain.instances().end()));
+    const auto encodedAgain=can::encode_instance_graph_carrier(decoded->chain_id,decoded->chain,
+        decoded->bindings,*decoded->registry);
+    QVERIFY(encodedAgain&&m::exact_project_chain_equal(*carrier,*encodedAgain));
+    auto damaged=*carrier;
+    damaged.modules[1].instanceId=damaged.modules[0].instanceId;
+    QVERIFY(!can::decode_ordinary_instance_graph_carrier(damaged,registry));
+    damaged=*carrier;
+    damaged.modules[1].algorithmVersion.reset();
+    QVERIFY(!can::decode_ordinary_instance_graph_carrier(damaged,registry));
+    damaged=*carrier;
+    damaged.modules[1].linkState="REF_LINKED";
+    QVERIFY(!can::decode_ordinary_instance_graph_carrier(damaged,registry));
     // The existing production gate has NOT been opened by the carrier.
     QVERIFY(!can::encode_project_chain(carrier->chainId,staged->chain,staged->bindings,*registry));
+    QVERIFY(!can::decode_ordinary_project_chain(*carrier,registry));
 }
 void M12NativeProjectCarrierTest::ownedP2AndGainRoundtripUpdateAndSuspend() {
     auto base=dsp::ModuleRegistry::create_dsp_package_v1();
