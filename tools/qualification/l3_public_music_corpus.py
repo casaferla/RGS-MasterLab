@@ -567,11 +567,15 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--endpoint-sweep", action="store_true",
                       help="six predeclared directional cases at the same bounded full Amount policy")
+    parser.add_argument("--selected-pairs-only", action="store_true",
+                        help="rerun only the diagnostic pairs selected for actual Product verification")
     parser.add_argument("--actual-product-case", action="append", default=[],
                         help="optional actual Apply/M13 replay for explicitly selected endpoint cases")
     mode.add_argument("--coupled-ab", action="store_true",
                         help="additional bounded, nonpublishing comparison on eligible standard pairs")
     args = parser.parse_args()
+    if args.selected_pairs_only and not args.actual_product_case:
+        parser.error("--selected-pairs-only requires explicit --actual-product-case")
     if args.actual_product_case and not args.endpoint_sweep:
         parser.error("--actual-product-case requires --endpoint-sweep")
     if len(set(args.actual_product_case)) != len(args.actual_product_case) or any(
@@ -587,8 +591,10 @@ def main():
     decoder = dict(version=version, sha256=digest(decoder_path))
     sources, errors = prepare(args.cache.resolve(), args.corpus.resolve(), str(decoder_path))
     exe, corpus, reports = args.exe.resolve(), args.corpus.resolve(), args.reports.resolve()
-    baseline_ok = run_cases(exe, corpus, reports, sources, errors, decoder,
-                            pairs=ENDPOINT_PAIRS if args.endpoint_sweep else PAIRS)
+    pairs = ENDPOINT_PAIRS if args.endpoint_sweep else PAIRS
+    if args.selected_pairs_only:
+        pairs = tuple(p for p in pairs if p[0] in args.actual_product_case)
+    baseline_ok = run_cases(exe, corpus, reports, sources, errors, decoder, pairs=pairs)
     comparison_ok = True
     if args.coupled_ab:
         from l3_public_music_idir_ab import run_selected_comparison
