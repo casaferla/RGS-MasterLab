@@ -76,9 +76,13 @@ struct LegacyOrdinaryRecovery final {
         if(!id)return reject("RECOVERY_INSTANCE_ID_UNAVAILABLE");
         ids.push_back(*id.value());
     }
+    std::string bridge_diagnostic;
     const auto bridge=stage_legacy_correction_as_ordinary(base->registry,base->chain,base->bindings,
-        staged.value()->chain,staged.value()->exact_bindings,ids,session.protected_ids);
-    if(!bridge)return reject("RECOVERY_ORDINARY_GRAPH_TRANSLATION_FAILED");
+        staged.value()->chain,staged.value()->exact_bindings,ids,session.protected_ids,&bridge_diagnostic);
+    if(!bridge){
+        if(diagnostic)*diagnostic="RECOVERY_ORDINARY_GRAPH_TRANSLATION_FAILED: "+bridge_diagnostic;
+        return {};
+    }
     const auto job=NativeDraftJob::create_additions(*base,bridge->additions,*owners,session.protected_ids);
     if(!job||job->candidate().candidate_identity!=bridge->staged.after_identity)
         return reject("RECOVERY_ORDINARY_NATIVE_JOB_UNAVAILABLE");

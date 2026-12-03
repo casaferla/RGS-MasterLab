@@ -48,15 +48,20 @@ struct StagedOrdinaryAdditions final {
     const dsp::ProcessingChain& before,
     std::span<const dsp::ModuleExecutionBinding> bindings,
     std::span<const OrdinaryAddition> additions,
-    std::span<const core::Uuid> protected_ids={}) {
+    std::span<const core::Uuid> protected_ids={},std::string* diagnostic=nullptr) {
+    if(diagnostic)diagnostic->clear();
+    const auto reject=[&](const char* reason)->std::optional<StagedOrdinaryAdditions>{
+        if(diagnostic)*diagnostic=reason;
+        return {};
+    };
     if(!registry||additions.empty()||
        before.context()!=dsp::ProcessingChainContext{dsp::ProcessingStage::MASTER,dsp::ChainSegment::MANUAL}||
-       before.revision()==(std::numeric_limits<std::uint64_t>::max)())return {};
+       before.revision()==(std::numeric_limits<std::uint64_t>::max)())return reject("ADDITIONS_INPUT_INVALID");
     const auto identity=m10_frozen::exact_native_graph_content(before,bindings,*registry);
-    if(!identity)return {};
+    if(!identity)return reject("ADDITIONS_BASELINE_IDENTITY_UNAVAILABLE");
     const auto prior=before.instances();
     std::vector<core::Uuid> used(protected_ids.begin(),protected_ids.end());
-    if(std::any_of(used.begin(),used.end(),[](const auto& value){return value.is_nil();}))return {};
+    if(std::any_of(used.begin(),used.end(),[](const auto& value){return value.is_nil();}))return reject("ADDITIONS_NIL_PROTECTED_ID");
     const auto remember=[&](core::Uuid value,bool require_fresh) {
         if(value.is_nil())return false;
         if(std::find(used.begin(),used.end(),value)!=used.end())return !require_fresh;
@@ -75,7 +80,7 @@ struct StagedOrdinaryAdditions final {
            prior[i].link_state()!=dsp::ModuleLinkState::UNLINKED||
            prior[i].semantic_node_id()||!slot_for_type(prior[i].module_type_id())||
            !remember(prior[i].instance_id().uuid(),false)||
-           !remember_bands(bindings[i].parameters,false))return {};
+           !remember_bands(bindings[i].parameters,false))return reject("ADDITIONS_BASELINE_NODE_INVALID");
     }
     std::vector<dsp::ModuleInstance> nodes;
     std::vector<dsp::ModuleExecutionBinding> next;
@@ -86,28 +91,30 @@ struct StagedOrdinaryAdditions final {
         while(cursor<additions.size()&&additions[cursor].original_gap==gap) {
             const auto& add=additions[cursor++];
             const auto role=slot_for_type(add.type);
-            if(!role||!remember(add.instance.uuid(),true)||
-               !remember_bands(add.parameters,true))return {};
+            if(!role)return reject("ADDITIONS_UNKNOWN_STREAMING_TYPE");
+            if(!remember(add.instance.uuid(),true))return reject("ADDITIONS_INSTANCE_ID_COLLISION");
+            if(!remember_bands(add.parameters,true))return reject("ADDITIONS_BAND_ID_COLLISION");
             // Existing P2 remains untouched. At most one newly proposed
             // streaming limiter, and only at the terminal gap.
             if(*role==Slot::p2&&(gap!=prior.size()||
                std::any_of(prior.begin(),prior.end(),[](const auto& n){return slot_for_type(n.module_type_id())==Slot::p2;})||
-               cursor!=additions.size()))return {};
+               cursor!=additions.size()))return reject("ADDITIONS_STREAMING_LIMITER_PLACEMENT_CONFLICT");
             auto instance=dsp::ModuleInstance::create_manual(add.instance,add.type);
-            if(!instance)return {};
+            if(!instance)return reject("ADDITIONS_MANUAL_INSTANCE_CREATION_FAILED");
             dsp::ModuleExecutionBinding binding{add.instance,add.parameters};
-            if(!binding_matches_instance(*instance.value(),binding)||
-               !registry->create_module(add.type,binding.parameters))return {};
+            if(!binding_matches_instance(*instance.value(),binding))return reject("ADDITIONS_TYPED_BINDING_INVALID");
+            if(!registry->has_factory(add.type))return reject("ADDITIONS_LIVE_FACTORY_UNAVAILABLE");
+            if(!registry->create_module(add.type,binding.parameters))return reject("ADDITIONS_LIVE_FACTORY_REJECTED_PAYLOAD");
             nodes.push_back(std::move(*instance.value()));
             next.push_back(std::move(binding));
         }
         if(gap<prior.size()){nodes.push_back(prior[gap]);next.push_back(bindings[gap]);}
     }
-    if(cursor!=additions.size())return {}; // invalid or unsorted gap
+    if(cursor!=additions.size())return reject("ADDITIONS_INVALID_GAP");
     auto graph=dsp::ProcessingChain::restore(*registry,before.context(),before.revision()+1U,std::move(nodes));
-    if(!graph)return {}; // registry placement and single-active rules
+    if(!graph)return reject("ADDITIONS_CHAIN_RESTORE_REJECTED"); // registry placement and single-active rules
     const auto after=m10_frozen::exact_native_graph_content(*graph.value(),next,*registry);
-    if(!after)return {};
+    if(!after)return reject("ADDITIONS_CANDIDATE_IDENTITY_UNAVAILABLE");
     return StagedOrdinaryAdditions{std::move(registry),std::move(*graph.value()),std::move(next),*identity,*after};
 }
 // Recover a proposal from the exact graph delta, not from caller-provided

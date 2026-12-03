@@ -1443,9 +1443,15 @@ private slots:
             id("be000000-0000-4000-8000-000000000831"),id("be000000-0000-4000-8000-000000000832"),
             id("be000000-0000-4000-8000-000000000833"),id("be000000-0000-4000-8000-000000000834"),
             id("be000000-0000-4000-8000-000000000835")};
+        std::string bridgeDiagnostic;
         const auto bridge=canonical::stage_legacy_correction_as_ordinary(base->registry,base->chain,base->bindings,
-            legacy->linked,legacy->bindings,newIds);
-        QVERIFY(bridge&&bridge->additions.size()==5U);
+            legacy->linked,legacy->bindings,newIds,{},&bridgeDiagnostic);
+        QVERIFY2(bridge&&bridge->additions.size()==5U,bridgeDiagnostic.c_str());
+        QVERIFY(bridgeDiagnostic.empty());
+        auto duplicateIds=newIds;duplicateIds[1]=duplicateIds[0];
+        QVERIFY(!canonical::stage_legacy_correction_as_ordinary(base->registry,base->chain,base->bindings,
+            legacy->linked,legacy->bindings,duplicateIds,{},&bridgeDiagnostic));
+        QVERIFY(bridgeDiagnostic=="ADDITIONS_INSTANCE_ID_COLLISION");
         const auto& staged=bridge->staged;
         for(std::size_t k=0;k<base->bindings.size();++k)QVERIFY(staged.bindings[k]==base->bindings[k]);
         for(std::size_t k=0;k<newIds.size();++k){
