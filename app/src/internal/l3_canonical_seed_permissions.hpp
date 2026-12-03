@@ -6,6 +6,7 @@ namespace rgsml::app::l3_automatch::canonical {
 struct SeedPermissions final {
     std::array<bool,7> allow_payload_change{};
     std::array<bool,7> allow_activation{};
+    bool allow_ordinary_additions{false};
 };
 [[nodiscard]] inline bool seed_edit_allowed(const Baseline& baseline,Slot slot,
     const dsp::ModuleParameterPayload& payload,bool bypass,const SeedPermissions& permissions) {

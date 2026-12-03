@@ -16,7 +16,7 @@ public:
         const auto cancelled=[&](){return cancellation&&cancellation->load(std::memory_order_acquire);};
         if(cancelled()||!file_based_lra_policy_attested||!accepted.admissible_diagnostic()||
            accepted.pass!=QualificationPass::candidate||accepted.candidate_identity!=candidate.candidate_identity)return {};
-        const auto job=NativeDraftJob::create(baseline,candidate,owners);
+        const auto job=NativeDraftJob::recreate(baseline,candidate,owners);
         if(!job)return {};
         const auto context=qualification_context(owners,fixed,generation,amount,requested,independent_ceiling);
         const auto expected=qualification_ticket(*job,owners,generation,fixed.exact_fixed_ticket);

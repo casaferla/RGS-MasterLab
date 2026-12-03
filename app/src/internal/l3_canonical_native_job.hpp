@@ -56,6 +56,13 @@ public:
         if(!job||job->candidate().candidate_identity!=candidate.candidate_identity)return {};
         return job;
     }
+    [[nodiscard]] static std::optional<NativeDraftJob> recreate(
+        const Baseline& baseline,const CandidateDraft& candidate,
+        const m10_frozen::P2NativeProductWorkerScope& owners) {
+        if(candidate.chain.instances().size()>baseline.chain.instances().size())
+            return recreate_additions(baseline,candidate,owners);
+        return create(baseline,candidate,owners);
+    }
     [[nodiscard]] core::Result<render::RenderResult> execute()const {
         if(!additions_only_)return render_draft(baseline_,candidate_,prepared_->view(),maximum_block_frames_);
         using R=core::Result<render::RenderResult>;
