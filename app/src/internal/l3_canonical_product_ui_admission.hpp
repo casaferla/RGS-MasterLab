@@ -46,4 +46,21 @@ namespace rgsml::app::l3_automatch::canonical {
     research.allow_crest_probe=policy.allow_crest_probe;
     return research;
 }
+// Isolated existing-instance qualification uses the same bounded Product
+// search budget and already validated legacy P2 drive rule. The actual
+// installed limiter's ceiling and margin remain immutable.
+[[nodiscard]] inline std::optional<ScheduledSearchPolicy>
+clean_ui_existing_instance_policy(const NativeQtSearchPolicy& policy) {
+    auto research=clean_ui_search_policy(policy);
+    research.allow_combined_stereo_hypothesis=false;
+    research.diversified_joint_hypotheses=false;
+    research.allow_mixed_direction_proposal=false;
+    research.allow_crest_probe=false;
+    const auto p2=policy.owned_p2?policy.owned_p2:
+        m09_frozen::default_native_owned_p2_seed(policy.independent_ceiling_db_tp);
+    if(!p2||!m09_frozen::valid_native_owned_p2_seed(*p2))return {};
+    research.p2_coordinates=p2->policy;
+    research.existing_instance_ordinary=true;
+    return research;
+}
 } // namespace rgsml::app::l3_automatch::canonical
