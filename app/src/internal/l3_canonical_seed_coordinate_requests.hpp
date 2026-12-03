@@ -18,7 +18,10 @@ namespace rgsml::app::l3_automatch::canonical {
     std::vector<CoordinateRequest> requests;
     for(const auto& item:*changes) {
         const auto i=slot_index(item.slot);
-        if(!i||!permissions.allow_payload_change[*i]||!seed.chain.instances()[*i].active())continue;
+        const auto position=coordinate_instance_position(seed,
+            CoordinateRequest{item.slot,item.instance,F::gain_db,{},{},{}});
+        if(!i||!position||!permissions.allow_payload_change[*i]||
+           !seed.chain.instances()[*position].active())continue;
         const auto add=[&](F field,std::optional<core::Uuid> band={}) {
             CoordinateRequest req{item.slot,item.instance,field,band,{},
                 item.slot==Slot::p2?p2_policy:std::nullopt};

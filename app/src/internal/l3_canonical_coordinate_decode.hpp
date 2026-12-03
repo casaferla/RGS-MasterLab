@@ -11,7 +11,7 @@ namespace rgsml::app::l3_automatch::canonical {
        inventory.bindings.size()!=u.size()||u.empty()||
        u.size()>m10_frozen::kMaxActiveCoordinates||
        !exact_draft_current(baseline,center,baseline.chain,baseline.bindings))return {};
-    std::array<std::vector<m09_frozen::NativePhysicalField>,7> fields;
+    std::vector<std::vector<m09_frozen::NativePhysicalField>> fields(center.bindings.size());
     for(std::size_t j=0;j<u.size();++j){
         const auto& c=inventory.bindings[j];
         const auto actual=bind_coordinate(center,c.request,inventory.sample_rate);
@@ -21,7 +21,7 @@ namespace rgsml::app::l3_automatch::canonical {
            actual->transform.lower()!=c.transform.lower()||actual->transform.upper()!=c.transform.upper())return {};
         for(std::size_t i=0;i<j;++i)
             if(same_coordinate(c.request,inventory.bindings[i].request))return {};
-        const auto k=slot_index(c.request.slot);
+        const auto k=coordinate_instance_position(center,c.request);
         if(!k)return {};
         const auto value=u[j]==c.initial_u?std::optional<double>{c.initial_physical}:
             c.transform.from_normalized(u[j]);
@@ -29,14 +29,10 @@ namespace rgsml::app::l3_automatch::canonical {
         if(*value!=c.initial_physical)fields[*k].push_back({c.request.field,c.request.band,*value});
     }
     std::vector<SlotEdit> edits;
-    const auto inventory_now=inspect(center.chain,center.bindings);
-    if(!inventory_now.usable())return {};
     for(std::size_t i=0;i<fields.size();++i){
-        if(!inventory_now.positions[i]) {
-            if(!fields[i].empty())return {};
-            continue;
-        }
         const auto& node=center.chain.instances()[i];
+        const auto slot=slot_for_type(node.module_type_id());
+        if(!slot)return {};
         auto payload=center.bindings[i].parameters;
         if(!fields[i].empty()){
             auto proposed=apply_canonical_physical_fields(payload,fields[i]);
@@ -44,9 +40,9 @@ namespace rgsml::app::l3_automatch::canonical {
             payload=std::move(*proposed);
         }
         if(payload!=baseline.bindings[i].parameters||node.user_bypass()!=baseline.chain.instances()[i].user_bypass())
-            edits.push_back({static_cast<Slot>(i),node.instance_id(),std::move(payload),node.user_bypass()});
+            edits.push_back({*slot,node.instance_id(),std::move(payload),node.user_bypass()});
     }
     if(edits.empty())return {}; // identical baseline is a separate fixed path
-    return draft(baseline,edits);
+    return inspect(baseline.chain,baseline.bindings).usable()?draft(baseline,edits):draft_by_instance(baseline,edits);
 }
 } // namespace rgsml::app::l3_automatch::canonical

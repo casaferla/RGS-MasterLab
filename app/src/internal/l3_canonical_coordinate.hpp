@@ -15,6 +15,24 @@ struct CoordinateBinding final {
     m10_frozen::CoordinateTransform transform;
     double initial_physical{},initial_u{},reference_u{},weight{};
 };
+// Address a processor by its immutable instance ID, not its family position.
+[[nodiscard]] inline std::optional<std::size_t> coordinate_instance_position(
+    const CandidateDraft& center,const CoordinateRequest& request) {
+    const auto nodes=center.chain.instances();
+    if(center.chain.context()!=dsp::ProcessingChainContext{dsp::ProcessingStage::MASTER,dsp::ChainSegment::MANUAL}||
+       nodes.size()!=center.bindings.size()||!slot_index(request.slot))return {};
+    std::optional<std::size_t> position;
+    for(std::size_t i=0;i<nodes.size();++i){
+        const auto& node=nodes[i];
+        if(node.instance_id()!=request.instance)continue;
+        if(position||slot_for_type(node.module_type_id())!=request.slot||
+           node.owner()!=dsp::ModuleOwner::USER||node.provenance()!=dsp::ModuleProvenance::MANUAL||
+           node.link_state()!=dsp::ModuleLinkState::UNLINKED||node.semantic_node_id()||
+           !binding_matches_instance(node,center.bindings[i]))return {};
+        position=i;
+    }
+    return position;
+}
 [[nodiscard]] inline std::optional<CoordinateBinding> bind_coordinate(
     const CandidateDraft& center,const CoordinateRequest& request,std::int64_t sample_rate) {
     using F=m09_frozen::NativeField;
@@ -23,10 +41,9 @@ struct CoordinateBinding final {
        (request.band&&request.band->is_nil()))return {};
     if(sample_rate!=44100&&sample_rate!=48000&&sample_rate!=88200&&sample_rate!=96000&&
        sample_rate!=176400&&sample_rate!=192000)return {};
-    const auto inventory=inspect(center.chain,center.bindings);
-    const auto k=slot_index(request.slot);
-    if(!inventory.usable()||!k||!inventory.positions[*k])return {};
-    const auto i=*inventory.positions[*k];
+    const auto position=coordinate_instance_position(center,request);
+    if(!position)return {};
+    const auto i=*position;
     const auto& node=center.chain.instances()[i];
     if(!node.active()||node.instance_id()!=request.instance||
        (request.slot==Slot::p2)!=request.p2_policy.has_value())return {};

@@ -1617,6 +1617,23 @@ private slots:
         const auto reconstructed=canonical::reconstruct_delta(*fixed,*delta);
         QVERIFY(reconstructed&&reconstructed->candidate_identity==changed->candidate_identity);
         QVERIFY(canonical::product_delta_permitted(*fixed,*changed,loudness));
+        using F=m09_frozen::NativeField;
+        const std::array<canonical::CoordinateRequest,2> requests{{
+            {canonical::Slot::input_gain,*primary[0],F::gain_db,{},{},{}},
+            {canonical::Slot::input_gain,extra,F::gain_db,{},{},{}}}};
+        const auto coordinates=canonical::search_coordinates(*fixed,*changed,requests,44100,loudness);
+        QVERIFY(coordinates);
+        const std::array<double,2> values{0.75,1.0};
+        const auto decoded=canonical::decode_coordinates(*fixed,*changed,*coordinates,values);
+        QVERIFY(decoded);
+        const auto first=dsp::GainParameters::create(3.0);
+        const auto second=dsp::GainParameters::create(6.0);
+        QVERIFY(first&&second);
+        QVERIFY(decoded->bindings[0].parameters==dsp::ModuleParameterPayload{*first.value()});
+        QVERIFY(decoded->bindings[6].parameters==dsp::ModuleParameterPayload{*second.value()});
+        for(std::size_t i=1;i<decoded->bindings.size();++i)
+            if(i!=6U)QVERIFY(decoded->bindings[i]==changed->bindings[i]);
+        QVERIFY(canonical::product_delta_permitted(*fixed,*decoded,loudness));
         auto oldPolicy=loudness;oldPolicy.allow_ordinary_additions=false;
         QVERIFY(!canonical::product_delta_permitted(*fixed,*changed,oldPolicy));
         QVERIFY(!canonical::instance_delta_permitted(*fixed,*changed,
