@@ -2465,6 +2465,11 @@ int main(int argc, char* argv[])
             // The experimental direct layout needs only its changed surface.
             // Retain the full ordinary Product capture in the standard launch.
             if(qEnvironmentVariableIntValue("RGSML_AM_ENDPOINT_DIRECT_TEST")==1){
+                const bool directOk=invokeCheck("verifyDirectPushLayout");
+                const QByteArray directRecord=directOk
+                    ? QByteArrayLiteral("five-direct-3d-push-buttons-pointerless=PASS\n")
+                    : QByteArrayLiteral("five-direct-3d-push-buttons-pointerless=FAIL\n");
+                ok=manifest.write(directRecord)==directRecord.size() && directOk && ok;
                 ok=capture(QStringLiteral("minimum-automatch-direct"))&&ok;
                 if(win->screen() && win->screen()->availableGeometry().width()>=1440
                    && win->screen()->availableGeometry().height()>=900) {
