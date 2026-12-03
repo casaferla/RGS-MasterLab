@@ -2041,17 +2041,23 @@ bool ProjectSessionViewModel::private_canonical_clean_route_available() const
     // CI133 qualified the protected terminal on the actual owner, including
     // Apply/M13/Undo/Redo/archive. Do not grant the solver P2 edit authority.
     if(inventory.usable())return true;
-    // The existing singleton solver must not see an expanded graph.
-    // Only the explicit legacy additive recovery qualification may
-    // use an independently restorable expanded project as new Fixed.
+    // The singleton solver must not see an expanded graph. The explicit
+    // ordinary recovery route may use a live expanded graph as new Fixed,
+    // including before the first SaveAs. The subsequent leased baseline
+    // capture serializes this identity and independently restores it.
     if(qEnvironmentVariableIntValue("RGSML_L3_LEGACY_ORDINARY_RECOVERY")!=1||
-       !opened_||!adapterModel_||masteringChainState_->additional_ordinary_bindings().empty()||
+       !adapterModel_||masteringChainState_->additional_ordinary_bindings().empty()||
        !adapterModel_->supports_expanded_ordinary_editors(*masteringChainState_,previewController_))return false;
-    const auto primary=canonical::read_ordinary_primary_identity(opened_->document().extensions);
-    if(!primary||!primary.value()->has_value()||
-       !canonical::ordinary_primary_identity_equal(primary.value()->value(),
-           canonical::ordinary_primary_identity_of(*masteringChainState_)))return false;
-    const auto& ids=primary.value()->value().ids;
+    const auto livePrimary=canonical::ordinary_primary_identity_of(*masteringChainState_);
+    if(!canonical::valid_ordinary_primary_identity(livePrimary))return false;
+    // A persisted identity, when present, must still agree with the live
+    // primary owners. An invalid archive is never repaired by admission.
+    if(opened_){
+        const auto primary=canonical::read_ordinary_primary_identity(opened_->document().extensions);
+        if(!primary||!primary.value()->has_value()||
+           !canonical::ordinary_primary_identity_equal(primary.value()->value(),livePrimary))return false;
+    }
+    const auto& ids=livePrimary.ids;
     return canonical::capture_additive_baseline(masteringChainState_->registry_snapshot(),
         masteringChainState_->chain(),masteringChainState_->execution_bindings(),
         {ids.gain,ids.eq,ids.dynamic_eq,ids.transient,ids.compressor,ids.stereo,ids.p2}).has_value();

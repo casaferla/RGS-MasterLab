@@ -1189,7 +1189,12 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             const auto priorNodes=session.masteringChainState->chain().instances();
             const std::vector<dsp::ModuleInstance> existingPriorInstances(priorNodes.begin(),priorNodes.end());
             QVERIFY(existingPriorInstances.front().user_bypass()&&existingPriorInstances.back().active());
-            QVERIFY(vm.startDomain(3));
+            // This is a new, unsaved live expanded ordinary graph. The
+            // existing leased baseline already carries the primary IDs and
+            // was independently restored by current_snapshot().
+            QVERIFY(!QFileInfo::exists(baseline));
+            QVERIFY(session.project.private_canonical_clean_route_available());
+            QVERIFY2(vm.startDomain(3),qPrintable(vm.error_text()+QStringLiteral("\n")+vm.failure_diagnostics_text()));
             QTRY_VERIFY_WITH_TIMEOUT(!vm.busy(),180000);
             QVERIFY2(vm.can_adopt(),qPrintable(vm.status_text()+QStringLiteral(" / ")+vm.error_text()+QStringLiteral("\n")+vm.failure_diagnostics_text()));
             QVERIFY(ids()==initialIds&&session.masteringChainState->execution_bindings()==initialBindings);
