@@ -30,6 +30,7 @@ struct ScheduledSearchPolicy final {
     RecoveryTerminalGain recovery_terminal_gain{RecoveryTerminalGain::off};
     bool recovery_topology_ab{};
     bool recover_legacy_ordinary{}; // explicit qualification route, not a second solver
+    bool existing_instance_ordinary{}; // explicit existing-instance qualification route
 };
 struct GainHypothesisContext final {
     std::optional<double> fixed_peak_linear,residual_db;
@@ -65,6 +66,7 @@ struct NativeScheduledSearch final {
     IncumbentPreview* preview=nullptr) {
     const auto stopped=[&](){return cancellation&&cancellation->load(std::memory_order_acquire);};
     if(stopped()||!file_based_lra_policy_attested||!valid_search_budget(policy.budget)||
+       policy.existing_instance_ordinary||
        (policy.tonal_geometry&&(!policy.robust_tonal_refit||policy.adaptive_dynamics))||
        (policy.fixed_headroom_gain_hypotheses&&policy.bounded_input_gain_hypotheses)||
        (policy.joint_headroom_gain_hypothesis&&!policy.fixed_headroom_gain_hypotheses)||
