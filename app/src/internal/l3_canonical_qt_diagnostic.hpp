@@ -73,7 +73,8 @@ struct QtDiagnosticResult final {
     bool qualify_live_owner_bridge=false,IncumbentPreview* preview=nullptr,
     const NativeQtProductSession* ordinary_session=nullptr) {
     QtDiagnosticResult out;
-    if(!registered_engine(experiment.engine))return out;
+    const auto selected_engine=registered_engine(experiment.engine);
+    if(!selected_engine)return out;
     out.existing_instance_search=experiment.existing_instance_ordinary;
     out.mixed_ordinary_search=experiment.mixed_ordinary_search;
     if(experiment.mixed_ordinary_search&&!experiment.existing_instance_ordinary)return out;
@@ -169,6 +170,10 @@ struct QtDiagnosticResult final {
     if(!out.fixed_target->valid_measured()||!out.fixed_proximity->canonical_population_current){
         out.phase=QtDiagnosticPhase::fixed_unavailable;return out;
     }
+    if(experiment.mixed_ordinary_search)
+        qInfo("AutoMatch engine: %s contract=%u implementation=%u",selected_engine->name.data(),
+            static_cast<unsigned>(selected_engine->selection.contract_version),
+            static_cast<unsigned>(selected_engine->implementation_version));
     canonical_owner_trace("worker bounded search begin");
     const auto start=std::chrono::steady_clock::now();
     if(experiment.mixed_ordinary_search) {
