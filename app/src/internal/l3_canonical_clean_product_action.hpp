@@ -51,13 +51,15 @@ public:
         if(!result.candidate_ready()||!result.candidate_fresh())return nullptr;
         return &result.candidate_fresh()->evidence().proximity;
     }
-    // A completed negative search does not alter Fixed. Report only
-    // the still-current, authenticated measurements; never label them
-    // as post-Apply M13 or retain them after owner changes.
+    // A completed negative search or a declined Review does not alter
+    // Fixed. Retain only the authenticated all-domain Fixed measurement;
+    // never expose candidate measurements or keep Apply authority.
     [[nodiscard]] const m08_frozen::NativeProximityPopulationResult* global_unchanged_reporting()const {
-        if(!owner()||(phase_!=Phase::no_candidate&&phase_!=Phase::no_correction)||
-           !session_||!current(*session_)||!terminal_diagnostic_||
-           terminal_diagnostic_->phase!=QtDiagnosticPhase::completed||
+        if(!owner()||!session_||!current(*session_))return nullptr;
+        if(phase_==Phase::cancelled)
+            return declined_fixed_&&declined_fixed_->canonical_population_current?&*declined_fixed_:nullptr;
+        if((phase_!=Phase::no_candidate&&phase_!=Phase::no_correction)||
+           !terminal_diagnostic_||terminal_diagnostic_->phase!=QtDiagnosticPhase::completed||
            !terminal_diagnostic_->fixed_global_proximity||
            !terminal_diagnostic_->fixed_global_proximity->canonical_population_current)return nullptr;
         return &*terminal_diagnostic_->fixed_global_proximity;
@@ -128,7 +130,7 @@ public:
                 return result;
             });
             session_=std::move(input);cancel_=std::move(stop);preview_=std::move(preview);permissions_=permissions;
-            review_.reset();terminal_diagnostic_.reset();readback_.reset();evidence_.reset();error_.clear();stale_cancel_=false;
+            review_.reset();terminal_diagnostic_.reset();declined_fixed_.reset();readback_.reset();evidence_.reset();error_.clear();stale_cancel_=false;
             search_=std::move(task);phase_=Phase::searching;return true;
         }catch(...){return fail(Phase::failed,"L3_CANONICAL_SEARCH_DISPATCH_EXCEPTION");}
     }
@@ -137,7 +139,13 @@ public:
         if(phase_==Phase::searching||phase_==Phase::verifying){
             cancel_->store(true,std::memory_order_release);phase_=Phase::cancelling;
         }else if(phase_==Phase::review_ready){
-            review_.reset();session_.reset();phase_=Phase::cancelled;
+            declined_fixed_.reset();
+            if(session_&&review_&&current(*session_)&&
+               review_->result().phase==QtDiagnosticPhase::completed)
+                declined_fixed_=review_->result().fixed_global_proximity;
+            review_.reset();
+            if(!declined_fixed_)session_.reset();
+            phase_=Phase::cancelled;
         }else if(phase_==Phase::awaiting_publication){
             // Already applied: cancellation cannot silently undo the user's graph.
             phase_=Phase::verification_incomplete;error_="L3_CANONICAL_VERIFICATION_CANCELLED_AFTER_APPLY";
@@ -247,7 +255,7 @@ public:
     // once the worker has joined. No implicit DSP or history mutation.
     [[nodiscard]] bool retire_after_project_open(){
         if(!owner()||busy()||review())return false;
-        session_.reset();cancel_.reset();preview_.reset();review_.reset();terminal_diagnostic_.reset();
+        session_.reset();cancel_.reset();preview_.reset();review_.reset();terminal_diagnostic_.reset();declined_fixed_.reset();
         readback_.reset();evidence_.reset();error_.clear();stale_cancel_=false;
         phase_=Phase::idle;return true;
     }
@@ -295,6 +303,7 @@ private:
     std::shared_ptr<IncumbentPreview> preview_;
     std::optional<CleanProductReview> review_;
     std::shared_ptr<const QtDiagnosticResult> terminal_diagnostic_;
+    std::optional<m08_frozen::NativeProximityPopulationResult> declined_fixed_;
     std::optional<ActualProductReadback> readback_;
     std::optional<ActualProductNumericalEvidence> evidence_;
     std::chrono::steady_clock::time_point publication_started_{};

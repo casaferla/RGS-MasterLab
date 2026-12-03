@@ -1285,7 +1285,23 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             // improvement. If another candidate is offered, cancel review.
             QVERIFY(vm.startDomain(3));
             QTRY_VERIFY_WITH_TIMEOUT(!vm.busy(),180000);
-            if(vm.can_adopt())vm.cancel();
+            if(vm.can_adopt()){
+                vm.cancel();
+                QVERIFY(vm.status_text()==QStringLiteral("CANCELLED")&&!vm.can_adopt());
+                QVERIFY(vm.global_review_match().isEmpty()&&vm.global_actual_match().isEmpty());
+                const auto retained=vm.global_unchanged_match();
+                QCOMPARE(retained.size(),qsizetype{5});
+                QCOMPARE(retained.front().toMap().value(QStringLiteral("requestedDomainCount")).toUInt(),4U);
+                // Rejecting a review returns to the measured accepted
+                // Fixed, not to the proposed candidate's percentages.
+                for(qsizetype i=0;i<retained.size();++i){
+                    const auto old=global.at(i).toMap(),now=retained.at(i).toMap();
+                    QCOMPARE(now.value(QStringLiteral("available")),old.value(QStringLiteral("available")));
+                    if(old.value(QStringLiteral("available")).toBool())
+                        QVERIFY(std::abs(now.value(QStringLiteral("achieved")).toDouble()-
+                            old.value(QStringLiteral("achieved")).toDouble())<1e-8);
+                }
+            }
             else QVERIFY2(vm.status_text()==QStringLiteral("NO ADMISSIBLE CANDIDATE")||
                 vm.status_text()==QStringLiteral("NO CORRECTION REQUIRED"),
                 qPrintable(vm.status_text()+QStringLiteral(" / ")+vm.failure_diagnostics_text()));
