@@ -1,0 +1,109 @@
+{
+  "schema": "rgsml.engine-ab-serial-audit/1",
+  "run_id": 47221336446,
+  "artifact_id": 15784424256,
+  "artifact_zip_sha256": "9a640aa3078f1b906372b60ed3106c1a5ce3847d4babe72434a22e7b79db0770",
+  "raw_reports_hash_verified": true,
+  "mode": "serial",
+  "order": [
+    "A",
+    "B",
+    "B",
+    "A"
+  ],
+  "runner": {
+    "platform": "Windows-2022Server-10.0.20348-SP0",
+    "cpu": "AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD",
+    "logical_processors": 4
+  },
+  "arms": {
+    "A": {
+      "commit": "f209c081f2c5666d61feffa53f8758fcb34f81da",
+      "executable_sha256": "a605542ca0018c602fdb94660f39578a4911df1c0762fcfdb8a8830147195f08",
+      "wall_ms": [
+        253219,
+        252953
+      ],
+      "peak_working_set_bytes": [
+        864804864,
+        855506944
+      ]
+    },
+    "B": {
+      "commit": "b2acc64f18b960fb5f842ce45108ffd29745c115",
+      "executable_sha256": "c8833e6ea6239b98804ccc5a014f6ca05c388f855c1ca386dbf880bda442557e",
+      "wall_ms": [
+        259985,
+        258485
+      ],
+      "peak_working_set_bytes": [
+        864804864,
+        863817728
+      ]
+    }
+  },
+  "report_sha256": [
+    "9bc7eb3b16e2cfee1a3405f96a3dbb6756e4d91e0d1949de300446d41312db1a",
+    "2d0573183595111114a0e27258b4c4fa0b27b0de69989131655e975de7fefea3",
+    "200d08b3cc542d548258c72d29dd5eba6799051d346dd809f5dd7682aed55a88",
+    "0700ab47173adfb0fe8a27f4a8e3143ca8207b022e163f78e2ce2db7be06e3bc"
+  ],
+  "wav_sha256": {
+    "prepared": "7b7c734f79c76e6e5b5559a54a37f932a898a8a9a3de3259d8ddf02f760b4f8d",
+    "reference": "59343c55dec42e08544280af2e019be66d6cf2cb4c6911b17253d1b4f4a9c5f7"
+  },
+  "fir_sha256": "8f663868299ac2b2b313f30cfc4134c29f12a7d230678ad58db0e984dbcbf149",
+  "common_observed_ledger": {
+    "Joint": {
+      "evaluations": 9,
+      "seed": 8,
+      "idir": 1,
+      "measured": 9,
+      "admissible": 4,
+      "fresh": 1,
+      "idir_passes": 2,
+      "idir_accepted": 0,
+      "idir_stop_code": 1
+    },
+    "Sequential_Tonal": {
+      "evaluations": 6,
+      "seed": 6,
+      "idir": 0,
+      "measured": 6,
+      "admissible": 0,
+      "fresh": 0
+    },
+    "all_complement_peak_repair_tonal_gain_companions_fallbacks": 0
+  },
+  "cap_source_audit": {
+    "admission_header_blob": "94acdab36907fb907c9ac14c14c30528b02508c9",
+    "total_attempts": 16,
+    "seed_attempts": 8,
+    "reserved_fresh": 1,
+    "idir_max_attempts": 7,
+    "idir_max_passes": 2,
+    "candidate_runtime_cap_confirmed": true,
+    "baseline_runtime_cap_logged": false
+  },
+  "functional_witness_exact": true,
+  "signed_scores": {
+    "total": 1.2426976388179134,
+    "tonal": 0.25135457112295256,
+    "dynamics": -0.09620156769478694,
+    "stereo": 4.565176490137146,
+    "loudness": 0.25046106170634186
+  },
+  "final_pcm": "0673892eabfb1188c1cd47f44d51ace09346f86fd582c2376d99cc1fd1335cc1",
+  "median_wall_ms": {
+    "A": 253086,
+    "B": 259235
+  },
+  "median_working_set_bytes": {
+    "A": 860155904,
+    "B": 864311296
+  },
+  "wall_overhead_percent": 2.429608907644032,
+  "memory_overhead_percent": 0.48309753855970694,
+  "performance_qualified": false,
+  "normalized_graph_receipt_order_qualified": false
+}
