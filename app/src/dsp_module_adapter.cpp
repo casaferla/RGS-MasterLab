@@ -80,7 +80,7 @@ InputGainModuleAdapter::InputGainModuleAdapter(
 QString InputGainModuleAdapter::instance_id() const
 {
     if (chainState_ != nullptr) {
-        return QString::fromStdString(chainState_->gain_instance_id().to_string());
+        return QString::fromStdString((gainViewModel_?gainViewModel_->instance_id():chainState_->gain_instance_id()).to_string());
     }
     return {};
 }
@@ -92,6 +92,8 @@ QString InputGainModuleAdapter::type_id() const
 
 QString InputGainModuleAdapter::display_name() const
 {
+    if(chainState_&&gainViewModel_&&gainViewModel_->instance_id()!=chainState_->gain_instance_id())
+        return QStringLiteral("Gain");
     return QStringLiteral("Input Gain");
 }
 
@@ -271,7 +273,7 @@ ParametricEqModuleAdapter::ParametricEqModuleAdapter(
 QString ParametricEqModuleAdapter::instance_id() const
 {
     if (chainState_ != nullptr) {
-        return QString::fromStdString(chainState_->eq_instance_id().to_string());
+        return QString::fromStdString((eqViewModel_?eqViewModel_->instance_id():chainState_->eq_instance_id()).to_string());
     }
     return {};
 }

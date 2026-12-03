@@ -165,6 +165,9 @@ public:
 
     [[nodiscard]] dsp::ModuleInstanceId instance_id() const noexcept;
     [[nodiscard]] bool instance_current() const noexcept;
+    [[nodiscard]] MasteringPreviewController* preview_controller() const noexcept {
+        return externalPreviewController_?externalPreviewController_:ownedPreviewController_.get();
+    }
     [[nodiscard]] const dsp::ParametricEqParameters& committed_parameters() const noexcept;
     [[nodiscard]] std::uint64_t stale_results_discarded() const noexcept;
 

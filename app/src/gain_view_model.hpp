@@ -39,6 +39,9 @@ public:
 
     [[nodiscard]] dsp::ModuleInstanceId instance_id() const noexcept;
     [[nodiscard]] bool instance_current() const noexcept;
+    [[nodiscard]] MasteringPreviewController* preview_controller() const noexcept {
+        return externalPreviewController_?externalPreviewController_:ownedPreviewController_.get();
+    }
     [[nodiscard]] double gain_db() const noexcept;
     [[nodiscard]] QString gain_db_text() const;
     [[nodiscard]] QString draft_gain_db_text() const;

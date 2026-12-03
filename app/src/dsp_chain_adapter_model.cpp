@@ -68,11 +68,31 @@ void DspChainAdapterModel::rebuild_adapters_from_authority()
         for (const auto& instance : chainState_->instances()) {
             const auto typeId = instance.module_type_id();
             if (typeId == "rgsml.dsp.gain") {
-                auto gainAdapter = std::make_unique<InputGainModuleAdapter>(gainViewModel_, chainState_, workflowContext_);
+                std::unique_ptr<GainViewModel> extra;
+                auto* editor=gainViewModel_;
+                if(instance.instance_id()!=chainState_->gain_instance_id()){
+                    auto* preview=p2PreviewController_?p2PreviewController_:
+                        (gainViewModel_?gainViewModel_->preview_controller():nullptr);
+                    if(!preview)continue; // never alias a secondary row to the primary editor
+                    extra=std::make_unique<GainViewModel>(chainState_,preview,nullptr,instance.instance_id());
+                    editor=extra.get();
+                }
+                auto gainAdapter = std::make_unique<InputGainModuleAdapter>(editor, chainState_, workflowContext_);
+                if(extra){extra->setParent(gainAdapter.get());extra.release();}
                 connect(gainAdapter.get(), &DspModuleAdapter::changed, this, &DspChainAdapterModel::changed);
                 moduleAdapters_.push_back(std::move(gainAdapter));
             } else if (typeId == "rgsml.dsp.parametric-eq") {
-                auto eqAdapter = std::make_unique<ParametricEqModuleAdapter>(eqViewModel_, chainState_, workflowContext_);
+                std::unique_ptr<EqViewModel> extra;
+                auto* editor=eqViewModel_;
+                if(instance.instance_id()!=chainState_->eq_instance_id()){
+                    auto* preview=p2PreviewController_?p2PreviewController_:
+                        (eqViewModel_?eqViewModel_->preview_controller():nullptr);
+                    if(!preview)continue;
+                    extra=std::make_unique<EqViewModel>(chainState_,preview,EqViewModel::IdGenerator{},nullptr,instance.instance_id());
+                    editor=extra.get();
+                }
+                auto eqAdapter = std::make_unique<ParametricEqModuleAdapter>(editor, chainState_, workflowContext_);
+                if(extra){extra->setParent(eqAdapter.get());extra.release();}
                 connect(eqAdapter.get(), &DspModuleAdapter::changed, this, &DspChainAdapterModel::changed);
                 moduleAdapters_.push_back(std::move(eqAdapter));
             } else if (typeId == "rgsml.dsp.dynamic-eq") {

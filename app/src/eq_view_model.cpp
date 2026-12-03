@@ -163,7 +163,7 @@ EqViewModel::EqViewModel(
 
     if (!externalPreviewController_) {
         ownedPreviewController_ = std::make_unique<MasteringPreviewController>(&active_chain_state());
-    } else if (externalChainState_ && !externalPreviewController_->preview_generation()) {
+    } else if (!targetInstance_ && externalChainState_ && !externalPreviewController_->preview_generation()) {
         externalPreviewController_->set_chain_state(externalChainState_);
     }
 
