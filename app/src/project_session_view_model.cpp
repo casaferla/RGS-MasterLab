@@ -918,6 +918,7 @@ core::Result<project::ProjectSnapshot> ProjectSessionViewModel::current_snapshot
     if (!sourceId_) sourceId_ = next_id();
     project::ProjectDocument doc;
     std::vector<project::OptionalEntry> optional;
+    bool expandedOrdinary=false;
     if (opened_) { doc = opened_->document(); optional = opened_->optional_entries(); }
     if (opened_ && doc.sourceResourceId != *sourceId_ && !sessionChainMaterialized_ && has_future_semantics(doc)) {
         return core::Result<project::ProjectSnapshot>::failure(core::Error{
@@ -995,6 +996,33 @@ core::Result<project::ProjectSnapshot> ProjectSessionViewModel::current_snapshot
         masteringChain.segment = "MANUAL";
         masteringChain.revision = masteringChainState_->chain().revision();
 
+        namespace can=l3_automatch::canonical;
+        const auto primary=can::read_ordinary_primary_identity(doc.extensions);
+        if(!primary)return core::Result<project::ProjectSnapshot>::failure(*primary.error());
+        expandedOrdinary=!masteringChainState_->additional_ordinary_bindings().empty();
+        if(expandedOrdinary){
+            const auto registry=masteringChainState_->registry_snapshot();
+            if(!registry||!adapterModel_||
+               !adapterModel_->supports_expanded_ordinary_editors(*masteringChainState_,previewController_))
+                return core::Result<project::ProjectSnapshot>::failure(core::Error{
+                    core::ErrorCode::UnsupportedOperation,"EXPANDED_ORDINARY_SAVE_REQUIRES_ALL_WRITABLE_EDITORS"});
+            const auto carrier=can::encode_instance_graph_carrier(chainId,masteringChainState_->chain(),
+                masteringChainState_->execution_bindings(),*registry);
+            if(!carrier)return core::Result<project::ProjectSnapshot>::failure(core::Error{
+                core::ErrorCode::InvalidState,"EXPANDED_ORDINARY_SAVE_CARRIER_INVALID"});
+            const auto ext=can::with_ordinary_primary_identity(doc.extensions,
+                can::ordinary_primary_identity_of(*masteringChainState_));
+            if(!ext)return core::Result<project::ProjectSnapshot>::failure(*ext.error());
+            masteringChain=*carrier;
+            doc.extensions=*ext.value();
+        }else{
+        // A live ordinary graph without additions has no expanded identity
+        // record. Preserve every unrelated extension, including unknown ones.
+        if(primary.value()->has_value()){
+            const auto ext=can::with_ordinary_primary_identity(doc.extensions,std::nullopt);
+            if(!ext)return core::Result<project::ProjectSnapshot>::failure(*ext.error());
+            doc.extensions=*ext.value();
+        }
         // Fail-closed helper for Module serialization
         const auto serialize_module = [&](const std::string_view typeId,
                                            const std::string_view expectedParameterSchemaId,
@@ -1173,6 +1201,7 @@ core::Result<project::ProjectSnapshot> ProjectSessionViewModel::current_snapshot
             masteringChain.modules.push_back(std::move(*p2.value()));
         }
 
+        } // legacy fixed-slot codec
         if(masteringChain.modules.size()!=masteringChainState_->module_count())
             return core::Result<project::ProjectSnapshot>::failure(core::Error{
                 core::ErrorCode::InvalidState,"MANUAL_DSP_SAVE_TOPOLOGY_MISMATCH"});
@@ -1211,7 +1240,17 @@ core::Result<project::ProjectSnapshot> ProjectSessionViewModel::current_snapshot
                 *updated.error());
         doc.output=std::move(*updated.value());
     }
-    return project::ProjectSnapshot::create(std::move(doc), std::move(optional));
+    auto snapshot=project::ProjectSnapshot::create(std::move(doc),std::move(optional));
+    if(!snapshot||!expandedOrdinary)return snapshot;
+    namespace can=l3_automatch::canonical;
+    const auto restored=can::stage_expanded_ordinary_project_restore(*snapshot.value(),
+        masteringChainState_->registry_snapshot());
+    if(!restored||!can::ordinary_primary_identity_equal(can::ordinary_primary_identity_of(*restored),
+        can::ordinary_primary_identity_of(*masteringChainState_))||
+        restored->execution_bindings()!=masteringChainState_->execution_bindings())
+        return core::Result<project::ProjectSnapshot>::failure(core::Error{
+            core::ErrorCode::InvalidState,"EXPANDED_ORDINARY_SAVE_INDEPENDENT_READBACK_MISMATCH"});
+    return snapshot;
 }
 
 core::Status ProjectSessionViewModel::admit_m18_project_mutation(
