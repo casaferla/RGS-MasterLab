@@ -974,6 +974,11 @@ ApplicationWindow {
                     && knobItem.formatEndpointDisplay(true, 0) === "0%"
                     && knobItem.formatEndpointDisplay(true, 37.2) === "37%"
                     && knobItem.formatEndpointDisplay(true, -4.7) === "-5%"
+                    && knobItem.resolveDirectState(true, false, false, false) === "rest"
+                    && knobItem.resolveDirectState(true, false, false, true) === "hover"
+                    && knobItem.resolveDirectState(true, true, false, true) === "pressed"
+                    && knobItem.resolveDirectState(false, false, true, false) === "active"
+                    && knobItem.resolveDirectState(false, false, false, true) === "disabled"
                     && Math.abs(knobItem.width - dialSize) < 0.5
                     && Math.abs(knobItem.height - dialSize) < 0.5
                     && k.x >= -0.5 && k.y >= -0.5
