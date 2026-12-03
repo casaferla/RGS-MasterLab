@@ -3067,6 +3067,22 @@ private slots:
         qInfo("Canonical integrated search: P2=%d attempts=%zu fresh=%zu total=%.12g",
             includeP2?1:0,integrated->total_attempts(),integrated->fresh_attempts,integrated->total->total);
         if(!includeP2) {
+            // Recover from the immutable receipt rather than trust the
+            // engine's mutable copy of a genuinely measured score.
+            QVERIFY(integrated->search.screen.evidence&&integrated->search.screen.evidence->context);
+            const auto& original=*integrated->search.screen.evidence;
+            canonical::HostReceiptStore<canonical::NativeDraftQualification> store(1U);
+            QVERIFY(store.retain(original));
+            canonical::SearchExperiment claimed;
+            claimed.screen=integrated->search.screen;
+            claimed.screen.evidence->target.j_target=12345.0;
+            QVERIFY(canonical::restore_host_engine_evidence(claimed,stream,*original.context,store));
+            QVERIFY(claimed.screen.evidence->target.j_target==original.target.j_target);
+            QVERIFY(claimed.screen.evidence->native_population==original.native_population);
+            claimed.screen.evidence->ticket+="forged";
+            QVERIFY(!canonical::restore_host_engine_evidence(claimed,stream,*original.context,store));
+            store.clear();
+            QVERIFY(store.size()==0U);
             const auto probe=canonical::resolve_engine("QualificationProbe",1U,canonical::EngineScope::qualification);
             QVERIFY(probe);
             std::size_t probeAnchorCalls=0U;
