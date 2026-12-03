@@ -2,8 +2,9 @@ import copy
 import json
 from pathlib import Path
 import unittest
+import tempfile
 
-from l3_engine_ab_collect import balanced_order, summarize
+from l3_engine_ab_collect import balanced_order, summarize, tree_digest
 
 
 class MatchedCollectionTest(unittest.TestCase):
@@ -26,6 +27,18 @@ class MatchedCollectionTest(unittest.TestCase):
         for n in (0, 1, 3):
             with self.assertRaises(ValueError):
                 balanced_order(n)
+
+    def test_fir_fingerprint_is_content_and_path_bound(self):
+        with tempfile.TemporaryDirectory() as left, tempfile.TemporaryDirectory() as right:
+            a, b = Path(left), Path(right)
+            (a / "coeff.bin").write_bytes(b"same")
+            (b / "coeff.bin").write_bytes(b"same")
+            self.assertEqual(tree_digest(a), tree_digest(b))
+            (b / "coeff.bin").write_bytes(b"changed")
+            self.assertNotEqual(tree_digest(a), tree_digest(b))
+            (b / "coeff.bin").unlink()
+            with self.assertRaises(ValueError):
+                tree_digest(b)
 
     def test_complete_collection_is_not_performance_qualification(self):
         result = summarize(self.samples, self.order)
