@@ -1032,7 +1032,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             // singleton search or the entire unrelated canonical campaign.
             QVERIFY(fullTrackBenchmark&&!canonicalVmSmoke&&!protectedP2Owner&&!canonicalProductEndpoint);
             const auto priorNodes=session.masteringChainState->chain().instances();
-            const std::vector<dsp::ModuleInstance> before(priorNodes.begin(),priorNodes.end());
+            const std::vector<dsp::ModuleInstance> legacyPriorInstances(priorNodes.begin(),priorNodes.end());
             QVERIFY(vm.startProduct(0.8,0.9,0.85,0.95,0.9));
             QTRY_VERIFY_WITH_TIMEOUT(!vm.busy(),2400000);
             QVERIFY(ids()==initialIds&&session.masteringChainState->execution_bindings()==initialBindings);
@@ -1046,21 +1046,21 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             QVERIFY(!session.previewController->has_private_m12_product_preview_ticket());
             const auto nodes=session.masteringChainState->chain().instances();
             const auto appliedBindings=session.masteringChainState->execution_bindings();
-            QVERIFY(nodes.size()>before.size()&&nodes.size()==appliedBindings.size());
+            QVERIFY(nodes.size()>legacyPriorInstances.size()&&nodes.size()==appliedBindings.size());
             std::size_t old=0;
             for(std::size_t i=0;i<nodes.size();++i){
                 const auto& node=nodes[i];
                 QVERIFY(node.owner()==dsp::ModuleOwner::USER&&node.link_state()==dsp::ModuleLinkState::UNLINKED);
-                if(old<before.size()&&node.instance_id()==before[old].instance_id()){
-                    QVERIFY(node==before[old]&&appliedBindings[i]==initialBindings[old]);++old;
+                if(old<legacyPriorInstances.size()&&node.instance_id()==legacyPriorInstances[old].instance_id()){
+                    QVERIFY(node==legacyPriorInstances[old]&&appliedBindings[i]==initialBindings[old]);++old;
                 }else{
-                    const auto id=QString::fromStdString(node.instance_id().to_string());
-                    session.adapterModel->selectModuleByInstanceId(id);
+                    const auto legacyEditorId=QString::fromStdString(node.instance_id().to_string());
+                    session.adapterModel->selectModuleByInstanceId(legacyEditorId);
                     const auto* editor=session.adapterModel->selected_module();
-                    QVERIFY(editor&&editor->instance_id()==id&&!editor->linked_read_only()&&editor->bypass_supported());
+                    QVERIFY(editor&&editor->instance_id()==legacyEditorId&&!editor->linked_read_only()&&editor->bypass_supported());
                 }
             }
-            QCOMPARE(old,before.size());
+            QCOMPARE(old,legacyPriorInstances.size());
             const auto actual=session.selector.processed_realization_snapshot();QVERIFY(actual&&actual!=initialPcm);
             const auto digest=app::internal::native_pcm_sha256(actual->view());QVERIFY(digest.size()==64);
             const auto report=vm.verification_diagnostics_text();
@@ -1075,7 +1075,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                 QVERIFY(std::isfinite(value));
                 scores.append(QString::number(value,'g',17));
             }
-            const auto added=nodes.size()-before.size();
+            const auto added=nodes.size()-legacyPriorInstances.size();
             qInfo("Legacy ordinary recovery: actual numerical PASS added=%zu pcm=%s scores=%s",
                 added,qPrintable(digest),qPrintable(scores.join(QLatin1Char(','))));
             qInfo("Legacy ordinary recovery verification:\n%s",qPrintable(report));
@@ -1084,8 +1084,8 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             session.project.saveProjectAs(QUrl::fromLocalFile(archive));
             QVERIFY2(QFileInfo::exists(archive),qPrintable(session.project.error_message()));
             const auto disk=load_project(archive);QVERIFY(disk);
-            const auto& doc=disk.value()->document();
-            QVERIFY(std::none_of(doc.chains.begin(),doc.chains.end(),[](const auto& chain){return chain.segment=="REF_LINKED";}));
+            const auto& legacyArchiveDocument=disk.value()->document();
+            QVERIFY(std::none_of(legacyArchiveDocument.chains.begin(),legacyArchiveDocument.chains.end(),[](const auto& chain){return chain.segment=="REF_LINKED";}));
             session.project.openProject(QUrl::fromLocalFile(archive));
             QVERIFY2(session.project.error_message().isEmpty(),qPrintable(session.project.error_message()));
             QVERIFY(ids()==appliedIds&&session.masteringChainState->execution_bindings()==appliedBindings);
