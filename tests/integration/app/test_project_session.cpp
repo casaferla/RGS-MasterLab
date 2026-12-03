@@ -17,6 +17,7 @@
 #include "l3_work_dynamics_witness.hpp"
 #include "internal/l3_project_p2_draft_preference.hpp"
 #include "internal/l3_ordinary_expanded_project_draft.hpp"
+#include "internal/l3_canonical_ordinary_additions.hpp"
 #include "internal/l3_canonical_clean_session_checkpoint.hpp"
 #include "internal/l3_canonical_clean_apply_request.hpp"
 #include "internal/l3_canonical_clean_product_review.hpp"
@@ -12098,6 +12099,19 @@ void ProjectSessionTest::expanded_ordinary_editors_save_open_and_atomic_rejectio
     QVERIFY(reopened.masteringChainState->execution_bindings()==edited);
     QCOMPARE(reopened.source.source_resource()->reference().locator(),beforeLocator);
     QCOMPARE(reopened.project.project_display_name(),beforeName);
+
+    const auto newSource=wav(dir,QStringLiteral("expanded-new-source.wav"),38);
+    QVERIFY(!newSource.isEmpty());
+    reopened.source.selectSource(QUrl::fromLocalFile(newSource));
+    QCOMPARE(reopened.masteringChainState->module_count(),std::size_t{5});
+    reopened.adapterModel->selectModuleByInstanceId(QString::fromStdString(eqId.to_string()));
+    auto* resetEq=reopened.adapterModel->active_module();QVERIFY(resetEq&&resetEq->eq_view_model());
+    QVERIFY(resetEq->eq_view_model()->is_default());
+    QVERIFY(!resetEq->can_undo());QVERIFY(!resetEq->bypass());
+    reopened.adapterModel->selectModuleByInstanceId(QString::fromStdString(gainId.to_string()));
+    auto* resetGain=reopened.adapterModel->active_module();QVERIFY(resetGain&&resetGain->gain_view_model());
+    QCOMPARE(resetGain->gain_view_model()->gain_db(),0.0);
+    QVERIFY(!resetGain->can_undo());QVERIFY(!resetGain->bypass());
 }
 
 void ProjectSessionTest::product_default_stereo_ms_project_save_open_save_identity()

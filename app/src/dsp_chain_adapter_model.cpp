@@ -439,6 +439,16 @@ void DspChainAdapterModel::refreshFromAuthority()
 
 void DspChainAdapterModel::resetForNewSource()
 {
+    // New SOURCE resets every writable ordinary editor, not just the
+    // historical primary rows. Preserve the topology and concrete UUIDs.
+    // Preview notifications can rebuild adapters; never retain raw child
+    // pointers across those callbacks.
+    std::vector<QPointer<GainViewModel>> gains;
+    std::vector<QPointer<EqViewModel>> eqs;
+    for(const auto& adapter:moduleAdapters_){
+        if(auto* vm=adapter->gain_view_model();vm&&vm!=gainViewModel_)gains.emplace_back(vm);
+        if(auto* vm=adapter->eq_view_model();vm&&vm!=eqViewModel_)eqs.emplace_back(vm);
+    }
     if (gainViewModel_ != nullptr) {
         gainViewModel_->resetForNewSource();
     }
@@ -451,6 +461,8 @@ void DspChainAdapterModel::resetForNewSource()
     if (stereoMsViewModel_ != nullptr) {
         stereoMsViewModel_->resetForNewSource();
     }
+    for(const auto& vm:gains)if(vm&&vm->instance_current())vm->resetForNewSource();
+    for(const auto& vm:eqs)if(vm&&vm->instance_current())vm->resetForNewSource();
     emit changed();
 }
 
