@@ -21,8 +21,17 @@ def scores(value):
     parsed = [None if item == "unavailable" else float(item) for item in items]
     if any(item is not None and not math.isfinite(item) for item in parsed):
         raise ValueError("nonfinite proximity")
-    if parsed[0] is not None and any(item is None for item in parsed[1:]):
-        raise ValueError("complete Total cannot borrow unavailable domains")
+    # M08: raw proximity is at most 100%, may be negative without a
+    # lower bound; a global result is the equally weighted four-domain
+    # mean only when all four domains are comparable.
+    if any(item is not None and item > 100.0 + 1e-8 for item in parsed):
+        raise ValueError("proximity exceeds the M08 upper bound")
+    complete = all(item is not None for item in parsed[1:])
+    if complete != (parsed[0] is not None):
+        raise ValueError("Total completeness disagrees with domain availability")
+    if complete and not math.isclose(parsed[0], sum(item * 0.25 for item in parsed[1:]),
+                                     rel_tol=1e-10, abs_tol=1e-8):
+        raise ValueError("Total is not the measured four-domain mean")
     return dict(zip(("total", "tonal", "dynamics", "stereo", "loudness"), parsed))
 
 

@@ -6,9 +6,9 @@ class EndpointEvidenceTests(unittest.TestCase):
     def setUp(self):
         self.initial = "QINFO: Mixed ordinary music: initial PCM=" + "a"*64 + " slots=6"
         self.joint = ("QINFO: Mixed ordinary music Joint: outcome=actual_numerical_pass PCM="
-                      + "b"*64 + " scores=17.64,5.45,6.1,-2.95,56.05 slots=12")
+                      + "b"*64 + " scores=16.1625,5.45,6.1,-2.95,56.05 slots=12")
         self.sequential = ("QINFO: Mixed ordinary music Sequential-Tonal: outcome=no_candidate unchanged PCM="
-                           + "b"*64 + " scores=17.64,5.45,6.1,-2.95,56.05 slots=12")
+                           + "b"*64 + " scores=16.1625,5.45,6.1,-2.95,56.05 slots=12")
         self.archive = "QINFO: Mixed ordinary music: archive reopened exact IDs bindings PCM=" + "b"*64
 
     def report(self, *rows):
@@ -42,16 +42,28 @@ class EndpointEvidenceTests(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 parse_report(self.report(self.initial, self.joint, bad, self.archive))
 
+    def test_total_is_complete_and_matches_signed_domains(self):
+        for bad in ("17.64,5.45,6.1,-2.95,56.05",
+                    "unavailable,5.45,6.1,-2.95,56.05",
+                    "25.0,100.1,0,0,-0.1"):
+            row = self.joint.replace("16.1625,5.45,6.1,-2.95,56.05", bad)
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                parse_report(self.report(self.initial, row, self.sequential, self.archive))
+        row = self.joint.replace("16.1625,5.45,6.1,-2.95,56.05",
+                                 "-25,0,0,-100,0")
+        result = parse_report(self.report(self.initial, row, self.sequential, self.archive))
+        self.assertEqual(result["actions"][0]["scores"]["total"], -25)
+
     def test_archive_must_match_last_realized_pcm(self):
         with self.assertRaises(ValueError):
             parse_report(self.report(self.initial, self.joint, self.sequential, self.archive.replace("b"*64, "a"*64)))
 
     def test_unavailable_is_not_zero(self):
-        partial = self.joint.replace("17.64,5.45", "unavailable,unavailable")
+        partial = self.joint.replace("16.1625,5.45", "unavailable,unavailable")
         result = parse_report(self.report(self.initial, partial, self.sequential, self.archive))
         self.assertIsNone(result["actions"][0]["scores"]["total"])
-        for bad in ("17.64,unavailable,6.1,2.95,56.05", "nan,5.45,6.1,2.95,56.05", "17.64,5.45"):
-            row = self.joint.replace("17.64,5.45,6.1,-2.95,56.05", bad)
+        for bad in ("16.1625,unavailable,6.1,2.95,56.05", "nan,5.45,6.1,2.95,56.05", "16.1625,5.45"):
+            row = self.joint.replace("16.1625,5.45,6.1,-2.95,56.05", bad)
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 parse_report(self.report(self.initial, row, self.sequential, self.archive))
 
