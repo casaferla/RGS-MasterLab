@@ -46,13 +46,14 @@ struct Populations final {
 struct BridgeResult final {
     std::optional<Populations> populations;
     BridgeFailure failure{BridgeFailure::wrong_slot_count};
+    std::string failure_detail{};
 };
 [[nodiscard]] inline BridgeResult to_m10_population(
     const std::vector<ResolvedSlot>& resolved_slots,
     const std::array<bool,4>& m08_requested_corrective)
 {
-    const auto reject=[](BridgeFailure reason)->BridgeResult{
-        return {{},reason};
+    const auto reject=[](BridgeFailure reason,std::string detail={})->BridgeResult{
+        return {{},reason,std::move(detail)};
     };
     if(resolved_slots.size()!=kBindings.size())
         return reject(BridgeFailure::wrong_slot_count);
@@ -87,16 +88,21 @@ struct BridgeResult final {
         if(!std::isfinite(component_mass)||component_mass<=0)
             return reject(BridgeFailure::invalid_component_population);
         auto& domain=out.domain[static_cast<std::size_t>(frozen.domain)];
+        std::size_t component_index=0U;
         for(const auto& part:source.configured_components) {
+            const auto location=source.binding_id+"["+std::to_string(component_index++)+"]";
             if(!std::isfinite(part.paired_support)
                ||part.paired_support<0.0||part.paired_support>1.0
                ||(part.candidate_z&&!std::isfinite(*part.candidate_z))
                ||(part.optimization_target_z &&
                    !std::isfinite(*part.optimization_target_z)))
-                return reject(BridgeFailure::illegal_support_or_numeric);
-            if(part.valid_current&&part.paired_support>0.0 &&
-               (!part.candidate_z||!part.optimization_target_z))
-                return reject(BridgeFailure::exact_feature_authority_unresolved);
+                return reject(BridgeFailure::illegal_support_or_numeric,"invalid numeric: "+location);
+            if(part.valid_current&&part.paired_support>0.0) {
+                if(!part.optimization_target_z)
+                    return reject(BridgeFailure::exact_feature_authority_unresolved,"missing target: "+location);
+                if(!part.candidate_z)
+                    return reject(BridgeFailure::exact_feature_authority_unresolved,"missing candidate: "+location);
+            }
             // Ineligible parts still occupy their EXACT original mass in
             // configured population; the solver never renormalizes them.
             domain.configured.push_back(
