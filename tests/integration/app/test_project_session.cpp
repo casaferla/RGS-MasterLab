@@ -1071,6 +1071,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         QVERIFY(protectedTerminalCurrent());
         QVERIFY(vm.can_start()&&!vm.busy()&&!vm.can_adopt());
         if(mixedOrdinaryMode){
+            QVERIFY(vm.direct_admission_text().isEmpty());
             const auto stable=fanout.current_owner_snapshot();QVERIFY(stable);
             QVERIFY(!vm.startProduct(1.0,1.0,1.0,1.0,1.0));
             QVERIFY(!vm.start(1.0,1.0,1.0,1.0,1.0,0.0));
@@ -1088,6 +1089,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             QVERIFY(session.selector.switch_to(app::AuditionTarget::PREPARED));
             session.transport.playOrResume();
             QVERIFY(session.transport.is_playing()&&!vm.can_start());
+            QCOMPARE(vm.direct_admission_text(),QStringLiteral("Stop playback to start AutoMatch."));
             QVERIFY(!vm.startJoint());
             for(int domain=0;domain<4;++domain)QVERIFY(!vm.startDomain(domain));
             QVERIFY(session.transport.is_playing()&&!vm.busy()&&!vm.can_adopt());
@@ -1098,6 +1100,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             QCOMPARE(blockedOwner->epoch,stableOwner->epoch);
             session.transport.stop();
             QVERIFY(!session.transport.is_playing()&&vm.can_start());
+            QVERIFY(vm.direct_admission_text().isEmpty());
             qInfo("Direct ordinary Product: all five endpoints blocked while playing; owner and PCM unchanged");
         }
         if(mixedOrdinaryMusic){

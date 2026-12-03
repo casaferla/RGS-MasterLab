@@ -30,6 +30,7 @@ class AutoMatchViewModel final : public QObject {
     Q_PROPERTY(bool canResume READ can_resume NOTIFY changed)
     Q_PROPERTY(QString currentMatchText READ current_match_text NOTIFY changed)
     Q_PROPERTY(QString statusText READ status_text NOTIFY changed)
+    Q_PROPERTY(QString directAdmissionText READ direct_admission_text NOTIFY changed)
     Q_PROPERTY(QString errorText READ error_text NOTIFY changed)
     Q_PROPERTY(QString reviewText READ review_text NOTIFY changed)
     Q_PROPERTY(QString reviewMetricsText READ review_metrics_text NOTIFY changed)
@@ -78,6 +79,7 @@ public:
     [[nodiscard]] bool can_resume()const;
     [[nodiscard]] QString current_match_text()const;
     [[nodiscard]] QString status_text()const;
+    [[nodiscard]] QString direct_admission_text()const;
     [[nodiscard]] QString error_text()const;
     [[nodiscard]] QString review_text()const;
     [[nodiscard]] QString review_metrics_text()const;

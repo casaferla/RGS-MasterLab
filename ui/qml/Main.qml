@@ -3144,6 +3144,7 @@ ApplicationWindow {
                                             anchors.bottomMargin: 2
                                             readonly property var vm: root.appAutoMatchModel
                                             readonly property string activeDsp: vm && vm.evaluatingDspTypes ? vm.evaluatingDspTypes.join(", ") : ""
+                                            readonly property string admission: vm && vm.directAdmissionText ? vm.directAdmissionText : ""
                                             Text {
                                                 anchors.left: parent.left
                                                 anchors.right: parent.right
@@ -3152,7 +3153,9 @@ ApplicationWindow {
                                                 font.weight: Font.DemiBold
                                                 color: root.textPrimary
                                                 elide: Text.ElideRight
-                                                text: directMatchStatus.vm ? directMatchStatus.vm.statusText : "UNAVAILABLE"
+                                                text: !directMatchStatus.vm ? "UNAVAILABLE"
+                                                    : (directMatchStatus.admission.length && directMatchStatus.vm.statusText === "READY")
+                                                        ? "NOT READY" : directMatchStatus.vm.statusText
                                             }
                                             Text {
                                                 anchors.left: parent.left
@@ -3161,14 +3164,17 @@ ApplicationWindow {
                                                 font.pixelSize: 9
                                                 color: root.textSecondary
                                                 elide: Text.ElideRight
-                                                text: !directMatchStatus.vm ? "" : (directMatchStatus.vm.elapsedTimeText || "")
-                                                    + (directMatchStatus.activeDsp.length ? " · " + directMatchStatus.activeDsp : "")
+                                                text: !directMatchStatus.vm ? "" : directMatchStatus.admission.length
+                                                    ? directMatchStatus.admission
+                                                    : (directMatchStatus.vm.elapsedTimeText || "")
+                                                        + (directMatchStatus.activeDsp.length ? " · " + directMatchStatus.activeDsp : "")
                                             }
                                             StudioTooltipDwell { id: directMatchStatusDwell; anchors.fill: parent }
                                             ToolTip.visible: directMatchStatusDwell.ready
                                             ToolTip.delay: 0
                                             ToolTip.text: directMatchStatus.vm ? directMatchStatus.vm.statusText
                                                 + "\n" + directMatchStatus.vm.elapsedTimeText + "\n" + directMatchStatus.activeDsp
+                                                + (directMatchStatus.admission.length ? "\n" + directMatchStatus.admission : "")
                                                 + (directMatchStatus.vm.errorText ? "\n" + directMatchStatus.vm.errorText : "") : ""
                                         }
 

@@ -230,6 +230,31 @@ bool AutoMatchViewModel::can_start()const {
         (!direct_ordinary_product_||
             product_.upstream.project.private_canonical_clean_route_available(true));
 }
+QString AutoMatchViewModel::direct_admission_text()const {
+    // Readiness guidance is not a search outcome or a new admission gate.
+    if(!owner()||!direct_ordinary_product_||retirePreviousProject_||busy()||
+       can_adopt()||transfer_ready())return {};
+    using S=ProjectSessionViewModel::M12CurrentMatchState;
+    const auto& project=product_.upstream.project;
+    const auto state=project.private_m12_match_state();
+    if(state==S::active||state==S::suspended||state==S::stale)
+        return QStringLiteral("Historical linked match: use explicit legacy Amount recovery.");
+    if(state==S::manual_transfer)
+        return QStringLiteral("Manual transfer is not verified for direct AutoMatch.");
+    if(!product_.upstream.source.has_source()||!selector_.prepared_available())
+        return QStringLiteral("Load and prepare SOURCE audio.");
+    if(!gold_.has_gold())return QStringLiteral("Load REFERENCE audio.");
+    if(project.private_m12_audition_publication()==ProjectSessionViewModel::M12AuditionPublication::pending)
+        return QStringLiteral("Wait for the current processed preview.");
+    if(!offline_transport_)return QStringLiteral("Playback transport unavailable.");
+    const auto transport=offline_transport_->playback_snapshot();
+    if(!transport)return QStringLiteral("Playback transport unavailable.");
+    if(transport.value()->state!=core::PlaybackState::STOPPED)
+        return QStringLiteral("Stop playback to start AutoMatch.");
+    if(!project.private_canonical_clean_route_available(true))
+        return QStringLiteral("Current ordinary graph is not admitted for AutoMatch.");
+    return {};
+}
 bool AutoMatchViewModel::can_adopt()const {
     return owner()&&!retirePreviousProject_&&!busy()&&(canonical_selected()?can::ProductUiProjection{*canonicalAction_}.can_adopt():action_.can_adopt());
 }
