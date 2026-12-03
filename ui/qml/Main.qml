@@ -975,6 +975,7 @@ ApplicationWindow {
             if (directMode) {
                 return knobItem.visible && !numericItem.visible && !numericItem.enabled
                     && knobItem.directEndpoint && knobItem.selectionMode
+                    && knobItem.directReliefValid()
                     && knobItem.editable === amountControl.live
                     && knobItem.formatEndpointDisplay(false, 0) === "—"
                     && knobItem.formatEndpointDisplay(true, 0) === "0%"
