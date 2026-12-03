@@ -101,6 +101,7 @@ public:
         AcceptedRenderProvider acceptedRender,
         PlaybackSnapshotProvider playback,
         AuditionProcessedProvider auditionProcessed);
+    void reuseObservationProviders(const StereoMsViewModel& source);
     [[nodiscard]] QString telemetry_status() const { return telemetryStatus_; }
     [[nodiscard]] bool telemetry_active() const noexcept { return telemetryActive_; }
     [[nodiscard]] bool telemetry_gap() const noexcept { return telemetryGap_; }

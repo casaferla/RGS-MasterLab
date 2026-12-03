@@ -136,6 +136,7 @@ void DspChainAdapterModel::rebuild_adapters_from_authority()
                             extra->setSignalFormat(prepared->view().format().sample_rate().value(),
                                 static_cast<int>(prepared->view().format().channel_count()));
                     }
+                    extra->reuseObservationProviders(*stereoMsViewModel_);
                     editor=extra.get();
                 }
                 auto adapter = std::make_unique<StereoMsModuleAdapter>(

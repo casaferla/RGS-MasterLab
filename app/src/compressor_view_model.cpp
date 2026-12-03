@@ -198,7 +198,7 @@ void CompressorViewModel::update_telemetry()
 {
     if (telemetrySidecarProvider_) {
         const auto sidecar = telemetrySidecarProvider_();
-        if (sidecar != nullptr && sidecar->valid) {
+        if (sidecar != nullptr && sidecar->valid && sidecar->module_instance_id==instance_id()) {
             resolver_.register_sidecar(*sidecar, bypass(), mix_percent());
         }
     }

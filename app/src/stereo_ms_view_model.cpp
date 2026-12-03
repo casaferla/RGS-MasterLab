@@ -532,6 +532,12 @@ void StereoMsViewModel::setTelemetryProviders(
     }
 }
 
+void StereoMsViewModel::reuseObservationProviders(const StereoMsViewModel& source)
+{
+    setTelemetryProviders(source.acceptedRenderProvider_,source.playbackSnapshotProvider_,
+        source.auditionProcessedProvider_);
+}
+
 void StereoMsViewModel::refreshTelemetry()
 {
     if (!acceptedRenderProvider_ || !playbackSnapshotProvider_ ||
