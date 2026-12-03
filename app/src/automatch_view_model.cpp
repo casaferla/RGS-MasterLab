@@ -646,14 +646,15 @@ bool AutoMatchViewModel::start_impl(double total,double tonal,double dynamics,do
     }
 #endif
     if(canonical){
-        if(!can::clean_ui_admitted(*operation.value())){
+        const bool legacyRecovery=qEnvironmentVariableIntValue("RGSML_L3_LEGACY_ORDINARY_RECOVERY")==1;
+        if(!can::clean_ui_admitted(*operation.value(),legacyRecovery)){
             error_=QStringLiteral("Canonical AutoMatch is not admitted for this project or amount.");emit changed();return false;
         }
         auto research=can::clean_ui_search_policy(operation.value()->policy);
         auto permissions=can::clean_ui_permissions();
         // Qualification-only switch. Do not silently substitute a new
         // engine for the qualified default or fall back to REF_LINKED.
-        if(qEnvironmentVariableIntValue("RGSML_L3_LEGACY_ORDINARY_RECOVERY")==1){
+        if(legacyRecovery){
             research.recover_legacy_ordinary=true;
             permissions.allow_ordinary_additions=true;
         }

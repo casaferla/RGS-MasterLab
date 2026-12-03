@@ -2041,7 +2041,21 @@ bool ProjectSessionViewModel::private_canonical_clean_route_available() const
         masteringChainState_->execution_bindings());
     // CI133 qualified the protected terminal on the actual owner, including
     // Apply/M13/Undo/Redo/archive. Do not grant the solver P2 edit authority.
-    return inventory.usable();
+    if(inventory.usable())return true;
+    // The existing singleton solver must not see an expanded graph.
+    // Only the explicit legacy additive recovery qualification may
+    // use an independently restorable expanded project as new Fixed.
+    if(qEnvironmentVariableIntValue("RGSML_L3_LEGACY_ORDINARY_RECOVERY")!=1||
+       !opened_||!adapterModel_||masteringChainState_->additional_ordinary_bindings().empty()||
+       !adapterModel_->supports_expanded_ordinary_editors(*masteringChainState_,previewController_))return false;
+    const auto primary=canonical::read_ordinary_primary_identity(opened_->document().extensions);
+    if(!primary||!primary.value()->has_value()||
+       !canonical::ordinary_primary_identity_equal(primary.value()->value(),
+           canonical::ordinary_primary_identity_of(*masteringChainState_)))return false;
+    const auto& ids=primary.value()->value().ids;
+    return canonical::capture_additive_baseline(masteringChainState_->registry_snapshot(),
+        masteringChainState_->chain(),masteringChainState_->execution_bindings(),
+        {ids.gain,ids.eq,ids.dynamic_eq,ids.transient,ids.compressor,ids.stereo,ids.p2}).has_value();
 }
 
 bool ProjectSessionViewModel::can_change_private_canonical_history(bool redo,std::uint64_t physicalEpoch) const

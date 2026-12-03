@@ -4,7 +4,7 @@
 namespace rgsml::app::l3_automatch::canonical {
 // Canonical Product admission; an existing P2 remains a protected user
 // terminal, never a new candidate actuator. No silent REF_LINKED fallback.
-[[nodiscard]] inline bool clean_ui_admitted(const NativeQtProductSession& session) {
+[[nodiscard]] inline bool clean_ui_admitted(const NativeQtProductSession& session,bool legacy_recovery=false) {
     if(session.expected.exact_existing_linked_snapshot||
        session.baseline.document().referenceMatch!=project::OpaqueJsonValue::empty_object()||
        session.policy.amount.global<=0.0)return false;
@@ -13,9 +13,11 @@ namespace rgsml::app::l3_automatch::canonical {
         positive=positive||(session.policy.requested[d]&&
             m08_frozen::effective_amount(session.policy.amount,d).rounded>0.0);
     if(!positive)return false;
-    const auto owners=capture_canonical_live_registry_scope(session.capture);
+    const auto owners=legacy_recovery?capture_legacy_ordinary_scope(session):
+        capture_canonical_live_registry_scope(session.capture);
     if(!owners)return false;
-    const auto baseline=capture(owners->frozen_registry,owners->frozen_manual,owners->frozen_manual_bindings);
+    const auto baseline=legacy_recovery?capture_legacy_ordinary_baseline(session,*owners):
+        capture(owners->frozen_registry,owners->frozen_manual,owners->frozen_manual_bindings);
     return baseline&&baseline->inventory.usable();
 }
 [[nodiscard]] inline SeedPermissions clean_ui_permissions() {
