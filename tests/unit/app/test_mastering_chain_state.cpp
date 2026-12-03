@@ -1,4 +1,5 @@
 #include "mastering_chain_state.hpp"
+#include "internal/l3_canonical_ordinary_additions.hpp"
 #include "internal/l3_manual_match_dsp_conflict.hpp"
 #include "internal/dsp_manual_preset_bundle.hpp"
 #include "internal/m18_product_controller_binding.hpp"
@@ -67,6 +68,8 @@ class MasteringChainStateTest final : public QObject {
 
 private slots:
     void defaultTopologyAndCanonicalOrder();
+    void ordinaryAdditionalInstancesHaveIndependentPayloadsAndEdits();
+    void ordinaryAdditionStateRejectsChangedBaseAndProtectedIdentity();
     void productP2SlotAcquisitionAndReleaseAreAtomic();
     void manualMatchDspsRequireRealFactoriesAndRetainTypedBindings();
     void manualMatchDspsNativeSixRates_data();
@@ -96,6 +99,116 @@ void m18TerminalStateAuthorityCannotSelfUninstallOrCrossThread();
     void terminalPrivateWorkerStagesOnlyCurrentOwnedOutput();
     void terminalPrivateEndToEndRenderInstallAndRollback();
 };
+
+void MasteringChainStateTest::ordinaryAdditionalInstancesHaveIndependentPayloadsAndEdits()
+{
+    namespace can=app::l3_automatch::canonical;
+    auto registry=ModuleRegistry::create_dsp_package_v1();QVERIFY(registry);
+    const auto id=[](int n){
+        return test_instance_id(n==1?"ad410000-0000-4000-8000-000000000001":
+            n==2?"ad410000-0000-4000-8000-000000000002":
+            n==3?"ad410000-0000-4000-8000-000000000003":
+            n==4?"ad410000-0000-4000-8000-000000000004":
+            n==5?"ad410000-0000-4000-8000-000000000005":
+                 "ad410000-0000-4000-8000-000000000006");
+    };
+    auto state=MasteringChainState::create_product_default(*registry.value(),
+        test_uuid("ad410000-0000-4000-8000-000000000010"),id(1),id(2),id(3),id(4));
+    QVERIFY(state);
+    const auto before=state.value()->execution_bindings();
+    const auto bandId=test_uuid("ad410000-0000-4000-8000-000000000011");
+    const auto makeEq=[&](double gain){
+        auto band=EqBandParameters::create(bandId,true,EqFilterType::BELL,
+            EqRouting::STEREO,BellPayload{1200.0,gain,0.707});
+        Q_ASSERT(band);return ParametricEqParameters::create({*band.value()});
+    };
+    const auto eq=makeEq(2.0),editedEq=makeEq(-3.0);
+    const auto lateGain=GainParameters::create(4.0),editedGain=GainParameters::create(-1.0);
+    QVERIFY(eq&&editedEq&&lateGain&&editedGain);
+    const std::vector<can::OrdinaryAddition> additions{
+        {2U,id(5),"rgsml.dsp.parametric-eq",*eq.value()},
+        {4U,id(6),"rgsml.dsp.gain",*lateGain.value()}};
+    const auto staged=can::stage_ordinary_additions(state.value()->registry_snapshot(),
+        state.value()->chain(),before,additions);
+    QVERIFY(staged);
+    auto extra=state.value()->prepare_ordinary_additions_state(staged->chain,staged->bindings);
+    QVERIFY(extra);
+    QCOMPARE(extra.value()->module_count(),std::size_t{6});
+    QVERIFY(extra.value()->execution_bindings()==staged->bindings);
+    QVERIFY(state.value()->execution_bindings()==before);
+    QVERIFY(extra.value()->eq_instance_id()==id(2));
+    QVERIFY(extra.value()->gain_instance_id()==id(1));
+    QCOMPARE(extra.value()->chain().instances()[2].instance_id(),id(5));
+    QCOMPARE(extra.value()->chain().instances()[5].instance_id(),id(6));
+
+    int admissions=0;bool allow=false;
+    extra.value()->set_private_m18_chain_mutation_admission([&](const char*){
+        ++admissions;
+        return allow?core::Status::success():core::Status::failure(
+            core::Error{core::ErrorCode::InvalidState,"test gate"});
+    });
+    QVERIFY(!extra.value()->set_instance_parameters(id(5),*editedEq.value()));
+    QCOMPARE(admissions,1);
+    QVERIFY(extra.value()->execution_bindings()==staged->bindings);
+    allow=true;
+    QVERIFY(extra.value()->set_instance_parameters(id(5),*editedEq.value()));
+    QCOMPARE(admissions,2);
+    QVERIFY(extra.value()->execution_binding(id(5))->parameters==ModuleParameterPayload{*editedEq.value()});
+    QVERIFY(extra.value()->execution_binding(id(2))==state.value()->execution_binding(id(2)));
+    QVERIFY(extra.value()->execution_binding(id(6))->parameters==ModuleParameterPayload{*lateGain.value()});
+    QVERIFY(!extra.value()->set_instance_parameters(id(5),*editedGain.value())); // wrong DSP type
+    QVERIFY(!extra.value()->set_instance_parameters(id(5),state.value()->parametric_eq_parameters())); // band identity collision
+    QCOMPARE(admissions,2);
+    QVERIFY(extra.value()->set_user_bypass(id(5),true));
+    QVERIFY(*extra.value()->is_bypassed(id(5)).value());
+    QVERIFY(!*extra.value()->is_bypassed(id(2)).value());
+
+    auto nextChain=extra.value()->chain();
+    QVERIFY(nextChain.set_user_bypass(id(5),false));
+    auto nextBindings=extra.value()->execution_bindings();
+    nextBindings.back().parameters=*editedGain.value();
+    QVERIFY(extra.value()->apply_explicit_manual_preset_draft(nextChain,nextBindings));
+    QCOMPARE(admissions,4);
+    QVERIFY(extra.value()->execution_bindings()==nextBindings);
+    QVERIFY(extra.value()->execution_binding(id(1))==state.value()->execution_binding(id(1)));
+    QVERIFY(extra.value()->execution_binding(id(6))->parameters==ModuleParameterPayload{*editedGain.value()});
+    QVERIFY(!*extra.value()->is_bypassed(id(5)).value());
+}
+
+void MasteringChainStateTest::ordinaryAdditionStateRejectsChangedBaseAndProtectedIdentity()
+{
+    namespace can=app::l3_automatch::canonical;
+    auto registry=ModuleRegistry::create_dsp_package_v1();QVERIFY(registry);
+    auto state=MasteringChainState::create_default(*registry.value(),
+        test_uuid("ad420000-0000-4000-8000-000000000001"),
+        test_instance_id("ad420000-0000-4000-8000-000000000002"),
+        test_instance_id("ad420000-0000-4000-8000-000000000003"),
+        test_instance_id("ad420000-0000-4000-8000-000000000004"));
+    QVERIFY(state);
+    const auto before=state.value()->execution_bindings();
+    const auto newId=test_instance_id("ad420000-0000-4000-8000-000000000005");
+    const auto gain=GainParameters::create(3.0);QVERIFY(gain);
+    const std::vector<can::OrdinaryAddition> additions{
+        {3U,newId,"rgsml.dsp.gain",*gain.value()}};
+    const auto staged=can::stage_ordinary_additions(state.value()->registry_snapshot(),
+        state.value()->chain(),before,additions);
+    QVERIFY(staged);
+    QVERIFY(state.value()->prepare_ordinary_additions_state(staged->chain,staged->bindings));
+    auto changed=staged->bindings;
+    changed[0].parameters=*gain.value();
+    QVERIFY(!state.value()->prepare_ordinary_additions_state(staged->chain,changed));
+    auto reordered=staged->bindings;
+    std::swap(reordered[0],reordered[1]);
+    QVERIFY(!state.value()->prepare_ordinary_additions_state(staged->chain,reordered));
+    const std::vector<core::Uuid> protectedIds{newId.uuid()};
+    QVERIFY(!state.value()->prepare_ordinary_additions_state(staged->chain,staged->bindings,protectedIds));
+    auto stale=staged->chain;
+    QVERIFY(stale.set_user_bypass(newId,true));
+    QVERIFY(!state.value()->prepare_ordinary_additions_state(stale,staged->bindings));
+    QCOMPARE(state.value()->module_count(),std::size_t{3});
+    QVERIFY(state.value()->execution_bindings()==before);
+    QVERIFY(!state.value()->execution_binding(newId));
+}
 
 void MasteringChainStateTest::productP2SlotAcquisitionAndReleaseAreAtomic()
 {
