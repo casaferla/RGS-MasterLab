@@ -3052,6 +3052,42 @@ private slots:
             QVERIFY(expandedPreview&&expandedPreview->uses_instance_graph()&&expandedPreview->additions().empty());
             qInfo("Canonical existing instance native search: seeds=%zu attempts=%zu fresh PASS no additions",
                 expandedSearch->seeds.size(),expandedSearch->experiment->total_attempts());
+            // The same exact P/G/F and native objective now admit a
+            // measured addition and an existing +/- pair in ONE ledger.
+            canonical::SearchBudget mixedBudget=expandedBudget;
+            mixedBudget.total_attempts=6U;mixedBudget.seed_attempts=3U;
+            auto mixedConsent=expandedConsent;mixedConsent.allow_activation[0]=true;
+            unsigned mixedSerial=0U;
+            const auto mixedAllocate=[&] {
+                core::Uuid::Bytes bytes{};bytes[0]=0xf9;bytes[15]=static_cast<std::uint8_t>(++mixedSerial);
+                return core::Uuid{bytes};
+            };
+            const auto mixed=canonical::run_mixed_ordinary_native_search(*expandedBase,expandedOwners,
+                *pair.value(),*expandedFixed,spec,expandedGeneration,amount,requested,0.0,true,
+                mixedBudget,mixedConsent,mixedAllocate,{});
+            QVERIFY(mixed&&mixed->diagnostic_candidate_ready()&&!mixed->authorizes_apply());
+            QCOMPARE(mixed->stream.existing,std::size_t{2});
+            QCOMPARE(mixed->stream.additive,std::size_t{1});
+            const auto& mixedRun=*mixed->experiment;
+            QCOMPARE(mixedRun.search.screen.trials.size(),std::size_t{3});
+            QCOMPARE(mixedRun.fresh_attempts,std::size_t{1});
+            QVERIFY(mixedRun.total_attempts()<=6U);
+            QVERIFY(std::all_of(mixedRun.search.screen.trials.begin(),mixedRun.search.screen.trials.end(),
+                [](const auto& trial){return trial.measured;}));
+            QVERIFY(mixedRun.search.screen.winner&&mixedRun.selected_candidate&&mixedRun.selected_evidence);
+            // The measured 2 dB additive seed should beat the +/-1 dB
+            // existing probes for this deliberately known gain fixture.
+            const auto& seedWinner=*mixed->stream.entries[*mixedRun.search.screen.winner].candidate;
+            QCOMPARE(seedWinner.chain.instances().size(),expandedBase->chain.instances().size()+1U);
+            QVERIFY(mixedRun.fresh->conformance().native_numerical_evidence_passed());
+            const auto& mixedWinner=*mixedRun.selected_candidate;
+            const auto mixedPreview=canonical::ApplyPreview::stage(*expandedBase,mixedWinner,
+                *mixedRun.selected_evidence,*mixedRun.fresh,expandedOwners,*expandedFixed,expandedGeneration,
+                amount,requested,0.0,*linked.value(),{},mixedConsent,false);
+            QVERIFY(mixedPreview&&mixedPreview->additions().size()==1U&&mixedPreview->changes().empty());
+            for(std::size_t k=0;k<expandedBase->bindings.size();++k)QVERIFY(mixedWinner.bindings[k]==expandedBase->bindings[k]);
+            qInfo("Canonical mixed ordinary search: existing=2 additive=1 attempts=%zu fresh PASS",
+                mixedRun.total_attempts());
         }
         // Same immutable input, seed stream, budget and native scoring.
         // This fixture's admission sample is synthetic, not an OS claim.
