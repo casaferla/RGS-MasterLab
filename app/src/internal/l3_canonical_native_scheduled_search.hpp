@@ -28,6 +28,7 @@ struct ScheduledSearchPolicy final {
     bool adaptive_dynamics{};
     bool tonal_geometry{};
     RecoveryTerminalGain recovery_terminal_gain{RecoveryTerminalGain::off};
+    bool recovery_topology_ab{};
 };
 struct GainHypothesisContext final {
     std::optional<double> fixed_peak_linear,residual_db;
