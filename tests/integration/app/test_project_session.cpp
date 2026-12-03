@@ -1182,6 +1182,12 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             QVERIFY(!vm.breathing_active()&&!vm.can_cancel());
             const auto stableEpoch=fanout.current_owner_snapshot();
             QVERIFY(stableEpoch);
+            QVERIFY(!vm.startDomain(-1));
+            QVERIFY(!vm.startDomain(4));
+            const auto afterInvalidDomain=fanout.current_owner_snapshot();
+            QVERIFY(afterInvalidDomain&&afterInvalidDomain->epoch==stableEpoch->epoch);
+            QVERIFY(!vm.busy()&&!vm.can_adopt()&&ids()==initialIds);
+            QVERIFY(session.selector.processed_realization_snapshot()==initialPcm);
             QVERIFY(!vm.startProduct(-0.1,0.9,0.85,0.95,0.9));
             QVERIFY(!vm.startProduct(1.0,1.01,0.85,0.95,0.9));
             QVERIFY(!vm.startProduct(1.0,0.9,std::numeric_limits<double>::quiet_NaN(),0.95,0.9));

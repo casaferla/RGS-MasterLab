@@ -581,6 +581,19 @@ bool AutoMatchViewModel::startProduct(double total,double tonal,double dynamics,
     return start_impl(total,tonal,dynamics,stereo,loudness,independentProductM16CeilingDbTp,
         route==a::ProductSearchRoute::canonical);
 }
+bool AutoMatchViewModel::startJoint()
+{
+    return startProduct(1.0,1.0,1.0,1.0,1.0);
+}
+bool AutoMatchViewModel::startDomain(int domain)
+{
+    // Stable domain indices: 0 Tonal, 1 Dynamics, 2 Stereo, 3 Loudness.
+    // Reject invalid indices before acquisition or Amount revision.
+    if(!owner()||refreshing_||domain<0||domain>=4)return false;
+    std::array<double,4> values{};
+    values[static_cast<std::size_t>(domain)]=1.0;
+    return startProduct(1.0,values[0],values[1],values[2],values[3]);
+}
 bool AutoMatchViewModel::start(double total,double tonal,double dynamics,double stereo,
     double loudness,double ceiling)
 {

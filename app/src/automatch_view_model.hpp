@@ -98,6 +98,11 @@ public:
     // M16 safety policy is fixed at 0 dBTP, not an artistic parameter.
     Q_INVOKABLE bool startProduct(double total,double tonal,double dynamics,double stereo,
         double loudness);
+    // Explicit endpoints. A domain invocation is a single search against
+    // the CURRENT ordinary owner, not a simultaneous multi-domain request.
+    // Successive explicit Apply operations implement the sequential path.
+    Q_INVOKABLE bool startJoint();
+    Q_INVOKABLE bool startDomain(int domain);
     // Explicit native entry for research and regression tests.
     bool start(double total,double tonal,double dynamics,double stereo,
         double loudness,double ceiling);
