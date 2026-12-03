@@ -17,6 +17,7 @@ on:
           - transition
           - canonical-parity
           - canonical-product-parity
+          - historical-quality-recovery
           - canonical-endpoints
           - canonical-actual-endpoints
           - canonical-recovery
@@ -1864,6 +1865,56 @@ jobs:
           python ./tools/qualification/compare_l3_canonical_music.py --legacy "$legacy" --canonical "$report" | Tee-Object -FilePath $comparison
           if ($LASTEXITCODE -ne 0) { throw 'CANONICAL_MUSIC_COMPARISON_CONTRACT_FAILED' }
           Get-Content -LiteralPath $comparison >> $env:GITHUB_STEP_SUMMARY
+      - name: Consolidated historical same-WAV recovery arms
+        if: steps.replay_profile.outputs.historical_quality_recovery == 'true'
+        shell: pwsh
+        run: |
+          $env:PATH="$env:GITHUB_WORKSPACE/6.8.3/msvc2022_64/bin;$env:PATH"
+          $env:RGSML_PLAYBACK_FIR_ROOT=Join-Path $env:GITHUB_WORKSPACE 'build-l3-package/generated/rgsml/fir'
+          $env:RGSML_L3_E2E_RATE='44100'
+          $env:QTEST_FUNCTION_TIMEOUT='4200000'
+          $env:RGSML_AM_PAR_REPLAY_MODE='serial'
+          $env:RGSML_L3_CANONICAL_MUSIC_DIAGNOSTIC='1'
+          $env:RGSML_L3_CANONICAL_VIEWMODEL='0'
+          $env:RGSML_L3_CANONICAL_LIVE_OWNER='0'
+          $env:RGSML_L3_CANONICAL_PROTECTED_P2_OWNER='0'
+          $env:RGSML_L3_CANONICAL_SEED_LANES='1'
+          $env:RGSML_L3_FULL_AMOUNT_CONTROL='0'
+          $env:RGSML_L3_CANONICAL_IDIR_MODE='standard'
+          $exe=@(Get-ChildItem build-l3-package -Filter rgsml_project_session_tests.exe -Recurse)
+          if ($exe.Count -ne 1) { throw 'RECOVERY_EXE_NOT_UNIQUE' }
+          $manifest=Join-Path $env:RUNNER_TEMP 'replay-provenance.json'
+          $base=Join-Path $env:RUNNER_TEMP 'replay-canonical-quality.json'
+          $legacy=Join-Path $env:RUNNER_TEMP 'replay-serial.txt'
+          $outDir=New-Item -ItemType Directory -Force -Path (Join-Path $env:RUNNER_TEMP 'historical-quality-recovery')
+          $arms=@(
+            @{id='terminal-drive-16';terminal='drive';cap='16'},
+            @{id='input-gain-terminal-16';terminal='input';cap='16'},
+            @{id='ordinary-48';terminal='off';cap='48'}
+          )
+          $failed=@()
+          foreach ($arm in $arms) {
+            $env:RGSML_L3_RECOVERY_TERMINAL=$arm.terminal
+            $env:RGSML_L3_CANONICAL_BUDGET_CONTROL=$arm.cap
+            $report=Join-Path $outDir.FullName ($arm.id+'.txt')
+            $json=Join-Path $outDir.FullName ($arm.id+'.json')
+            & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -maxwarnings 0 -o "$report,txt"
+            $code=$LASTEXITCODE
+            if ($code -ne 0 -or !(Test-Path -LiteralPath $report)) {
+              if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report -Tail 80 | Write-Host }
+              $failed+=$arm.id
+              continue
+            }
+            python ./tools/qualification/l3_canonical_quality_report.py --report "$report" --json "$json" --provenance "$manifest"
+            if ($LASTEXITCODE -ne 0) { $failed+=$arm.id }
+          }
+          python ./tools/qualification/l3_historical_quality_recovery.py --baseline "$base" --legacy "$legacy" --directory "$($outDir.FullName)"
+          $summary=Join-Path $outDir.FullName 'comparison.json'
+          if (Test-Path -LiteralPath $summary) {
+            Get-Content -LiteralPath $summary -Raw | Write-Host
+            Get-Content -LiteralPath $summary -Raw >> $env:GITHUB_STEP_SUMMARY
+          }
+          if ($LASTEXITCODE -ne 0 -or $failed.Count -gt 0) { throw "HISTORICAL_RECOVERY_INCOMPLETE: $($failed -join ',')" }
       - name: Retain diagnostic reports only
         if: always()
         uses: actions/upload-artifact@v4
@@ -1941,6 +1992,7 @@ jobs:
             ${{ runner.temp }}/replay-canonical-peak-repair-idir-quality.json
             ${{ runner.temp }}/replay-canonical-peak-repair-idir-comparison.json
             ${{ runner.temp }}/replay-canonical-quality-suite.json
+            ${{ runner.temp }}/historical-quality-recovery/
           if-no-files-found: warn
           retention-days: 14
       - name: Remove local WAV copies
@@ -1951,7 +2003,7 @@ jobs:
           if (Test-Path -LiteralPath $dir) { Remove-Item -LiteralPath $dir -Recurse -Force }
 
   public_music_corpus:
-    if: ${{ !((github.event_name == 'workflow_dispatch' && inputs.music_profile == 'canonical-product-parity') || (github.event_name == 'push' && contains(github.event.head_commit.message, '[music=canonical-product-parity]'))) }}
+    if: ${{ !((github.event_name == 'workflow_dispatch' && (inputs.music_profile == 'canonical-product-parity' || inputs.music_profile == 'historical-quality-recovery')) || (github.event_name == 'push' && (contains(github.event.head_commit.message, '[music=canonical-product-parity]') || contains(github.event.head_commit.message, '[music=historical-quality-recovery]')))) }}
     name: Public lossless Music Corpus (diagnostic, full Amount)
     runs-on: windows-2022
     timeout-minutes: 180
