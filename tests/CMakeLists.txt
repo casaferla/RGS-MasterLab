@@ -3208,7 +3208,9 @@ set_tests_properties(rgsml_l3_m12_ref_linked_native_stage_tests PROPERTIES
 
 # L3 M12 exact native project carrier serialization; no Product commit.
 qt_add_executable(rgsml_l3_m12_project_carrier_tests
-    unit/app/test_l3_m12_ref_linked_project_carrier.cpp)
+    unit/app/test_l3_m12_ref_linked_project_carrier.cpp
+    ${CMAKE_SOURCE_DIR}/app/src/mastering_chain_state.cpp
+    ${CMAKE_SOURCE_DIR}/app/src/mastering_chain_state.hpp)
 target_include_directories(rgsml_l3_m12_project_carrier_tests PRIVATE
     ${CMAKE_SOURCE_DIR}/app/src
     ${CMAKE_SOURCE_DIR}/project/src/internal)
