@@ -1076,6 +1076,25 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             const auto unchanged=fanout.current_owner_snapshot();
             QVERIFY(unchanged&&unchanged->epoch==stable->epoch);
             qInfo("Direct ordinary Product: legacy Amount dispatch refused before owner acquisition");
+            // Invalid endpoints and playing transport must not acquire an
+            // owner, silently stop playback, or mutate the accepted graph.
+            QVERIFY(!vm.startDomain(-1)&&!vm.startDomain(4));
+            const auto stableAmounts=session.project.auto_match_amounts();
+            const auto stableOwner=fanout.current_owner_snapshot();QVERIFY(stableOwner);
+            QVERIFY(session.selector.switch_to(app::AuditionTarget::PREPARED));
+            session.transport.playOrResume();
+            QVERIFY(session.transport.is_playing()&&!vm.can_start());
+            QVERIFY(!vm.startJoint());
+            for(int domain=0;domain<4;++domain)QVERIFY(!vm.startDomain(domain));
+            QVERIFY(session.transport.is_playing()&&!vm.busy()&&!vm.can_adopt());
+            QVERIFY(ids()==initialIds&&session.masteringChainState->execution_bindings()==initialBindings);
+            QVERIFY(session.selector.processed_realization_snapshot()==initialPcm);
+            QCOMPARE(session.project.auto_match_amounts(),stableAmounts);
+            const auto blockedOwner=fanout.current_owner_snapshot();QVERIFY(blockedOwner);
+            QCOMPARE(blockedOwner->epoch,stableOwner->epoch);
+            session.transport.stop();
+            QVERIFY(!session.transport.is_playing()&&vm.can_start());
+            qInfo("Direct ordinary Product: all five endpoints blocked while playing; owner and PCM unchanged");
         }
         if(mixedOrdinaryMusic){
             QVERIFY(vm.endpoint_direct_mode()&&!canonicalVmSmoke&&!protectedP2Owner&&!canonicalProductEndpoint);
