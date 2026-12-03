@@ -127,12 +127,30 @@ def topology_witnesses(report, fixed_digest):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--baseline", type=Path, required=True)
-    parser.add_argument("--legacy", type=Path, required=True)
-    parser.add_argument("--directory", type=Path, required=True)
+    parser.add_argument("--legacy", type=Path)
+    parser.add_argument("--directory", type=Path)
+    parser.add_argument("--focused-topology", type=Path)
+    parser.add_argument("--output", type=Path)
     parser.add_argument("--require-topology", action="store_true")
     args = parser.parse_args()
     base = load(args.baseline)
     provenance = base["provenance"]
+    if args.focused_topology:
+        if (not args.output or args.legacy or args.directory or args.require_topology or
+                provenance.get("profile") != "ordinary-topology" or provenance.get("wav_sha256") != EXPECTED):
+            parser.error("focused topology requires only the current ordinary-topology baseline, report and output")
+        control = diagnostic(base, provenance, "absent", 16, base["fixed_digest"])
+        report = read_report(args.focused_topology)
+        if not re.search(r"PASS\s+:.*::nativeMeasuredWinnerUsesRealQtM12AndM13\(44k1\)", report):
+            raise ValueError("missing focused topology QtTest pass")
+        result = topology_witnesses(report, base["fixed_digest"])
+        result.update(provenance=provenance, ordinary_control=control, historical_ci=64,
+                      historical_scores_pct=HISTORICAL,
+                      interpretation="Historical scores are context, not a current M13 result; all new topology evidence is diagnostic.")
+        args.output.write_text(json.dumps(result, indent=2, allow_nan=False) + "\n", encoding="utf-8")
+        return 0
+    if not args.legacy or not args.directory or args.output:
+        parser.error("historical comparison requires legacy and directory")
     if provenance.get("profile") != "historical-quality-recovery" or provenance.get("wav_sha256") != EXPECTED:
         raise ValueError("historical recovery provenance mismatch")
     result = dict(schema="rgsml.historical-quality-recovery/1", provenance=provenance,

@@ -77,6 +77,15 @@ class ProfileTests(unittest.TestCase):
                             if k not in ("profile", "canonical_endpoints")))
         self.assertEqual(outputs("quality")["canonical_endpoints"], "false")
 
+    def test_ordinary_topology_reuses_one_current_control_without_legacy(self):
+        value = outputs(resolve("push", head_message="research [music=ordinary-topology]"))
+        self.assertEqual(value, outputs(resolve("workflow_dispatch", "ordinary-topology")))
+        self.assertTrue(all(value[k] == "true" for k in ("quality", "ordinary_topology")))
+        self.assertTrue(all(v == "false" for k, v in value.items()
+                            if k not in ("profile", "quality", "ordinary_topology")))
+        self.assertEqual(routing("ordinary-topology"), dict(profile="ordinary-topology",
+            run_music="true", run_public="false", run_rates="false"))
+
     def test_historical_recovery_profile_is_focused(self):
         value = outputs(resolve("push", head_message="research [music=historical-quality-recovery]"))
         self.assertEqual(value, outputs(resolve("workflow_dispatch", "historical-quality-recovery")))

@@ -20,6 +20,7 @@ on:
           - canonical-parity
           - canonical-product-parity
           - historical-quality-recovery
+          - ordinary-topology
           - canonical-endpoints
           - canonical-actual-endpoints
           - canonical-recovery
@@ -700,6 +701,7 @@ jobs:
           $env:RGSML_L3_CANONICAL_MUSIC_DIAGNOSTIC='1'
           $env:RGSML_L3_CANONICAL_OWNER_TRACE='1'
           $env:RGSML_L3_CANONICAL_LIVE_OWNER=if ('${{ steps.replay_profile.outputs.canonical_live_owner }}' -eq 'true') {'1'} else {'0'}
+          $env:RGSML_L3_RECOVERY_TOPOLOGY_AB=if ('${{ steps.replay_profile.outputs.ordinary_topology }}' -eq 'true') {'1'} else {'0'}
           $env:RGSML_L3_CANONICAL_SEED_LANES='1'
           $env:RGSML_L3_CANONICAL_GAIN_HYPOTHESES='0'
           $env:RGSML_L3_CANONICAL_HEADROOM_GAIN='0'
@@ -1525,6 +1527,17 @@ jobs:
           $quality=Get-Content -LiteralPath $json -Raw | ConvertFrom-Json
           "Canonical diagnostic outcome: $($quality.status)" >> $env:GITHUB_STEP_SUMMARY
           "No M12/M13 publication authorized." >> $env:GITHUB_STEP_SUMMARY
+      - name: Reconcile focused topology witnesses on the single current Fixed control
+        if: steps.replay_profile.outputs.ordinary_topology == 'true'
+        shell: pwsh
+        run: |
+          $report=Join-Path $env:RUNNER_TEMP 'replay-canonical-music.txt'
+          $quality=Join-Path $env:RUNNER_TEMP 'replay-canonical-quality.json'
+          $output=Join-Path $env:RUNNER_TEMP 'replay-ordinary-topology.json'
+          python ./tools/qualification/l3_historical_quality_recovery.py --focused-topology "$report" --baseline "$quality" --output "$output"
+          if ($LASTEXITCODE -ne 0) { throw 'FOCUSED_TOPOLOGY_EVIDENCE_FAILED' }
+          Get-Content -LiteralPath $output -Raw | Write-Host
+          Get-Content -LiteralPath $output -Raw >> $env:GITHUB_STEP_SUMMARY
       - name: Qualify canonical seed serial and parallel equivalence
         if: steps.replay_profile.outputs.canonical_parallel == 'true'
         shell: pwsh
@@ -1973,6 +1986,7 @@ jobs:
             ${{ runner.temp }}/replay-product-parity-parallel.txt
             ${{ runner.temp }}/replay-product-parity.json
             ${{ runner.temp }}/replay-canonical-quality.json
+            ${{ runner.temp }}/replay-ordinary-topology.json
             ${{ runner.temp }}/replay-canonical-comparison.txt
             ${{ runner.temp }}/replay-canonical-recovery.txt
             ${{ runner.temp }}/replay-canonical-recovery-quality.json

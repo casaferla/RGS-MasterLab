@@ -900,7 +900,7 @@ def bind_provenance(quality, provenance, arm="baseline"):
         raise ValueError("unknown replay arm")
     if (provenance.get("schema") != "rgsml.music-replay-provenance/1"
             or provenance.get("wav_sha256") != EXPECTED
-            or provenance.get("profile") not in ("quality", "transition", "canonical-parity", "historical-quality-recovery", "canonical-recovery", "canonical-coverage", "canonical-complement", "canonical-idir", "canonical-headroom", "canonical-headroom-complement", "canonical-quality-suite", "canonical-live-owner", "canonical-native-rates", "canonical-live-quality", "canonical-idir-reserved", "canonical-peak-repair", "canonical-live-repair", "canonical-headroom-idir", "canonical-peak-repair-idir", "canonical-tonal-refit", "canonical-adaptive-dynamics", "canonical-tonal-geometry")
+            or provenance.get("profile") not in ("quality", "transition", "canonical-parity", "historical-quality-recovery", "ordinary-topology", "canonical-recovery", "canonical-coverage", "canonical-complement", "canonical-idir", "canonical-headroom", "canonical-headroom-complement", "canonical-quality-suite", "canonical-live-owner", "canonical-native-rates", "canonical-live-quality", "canonical-idir-reserved", "canonical-peak-repair", "canonical-live-repair", "canonical-headroom-idir", "canonical-peak-repair-idir", "canonical-tonal-refit", "canonical-adaptive-dynamics", "canonical-tonal-geometry")
             or re.fullmatch(r"[a-f0-9]{40}", provenance.get("commit", "")) is None
             or re.fullmatch(r"[a-f0-9]{64}", provenance.get("executable_sha256", "")) is None
             or not isinstance(provenance.get("run_id"), int) or provenance["run_id"] <= 0
