@@ -16,7 +16,8 @@ Item {
     // independent. No drag, wheel or target/shortfall ring in this mode.
     property bool selectionMode: false
     property bool directEndpoint: false
-    readonly property bool rotaryPointerVisible: !directEndpoint && !selectionMode
+    readonly property bool pushControl: directEndpoint || selectionMode
+    readonly property bool rotaryPointerVisible: !pushControl
     // Same state vocabulary and palette as TransportButton. The face is
     // dedicated to direct endpoints; legacy rotary/selection modes are intact.
     property int directKeyDown: 0
@@ -34,7 +35,7 @@ Item {
         return key === Qt.Key_Space || key === Qt.Key_Return || key === Qt.Key_Enter
     }
     onActiveFocusChanged: if (!activeFocus) directKeyDown = 0
-    onDirectEndpointChanged: { directKeyDown = 0; dial.requestPaint() }
+    onDirectEndpointChanged: { directKeyDown = 0; dial.requestPaint(); breathingArc.requestPaint() }
     function formatEndpointDisplay(available, measured) {
         return available && Number.isFinite(measured) ? String(Math.round(measured)) + "%" : "—"
     }
@@ -68,7 +69,7 @@ Item {
     implicitWidth: prominent ? 38 : 30
     implicitHeight: implicitWidth
     activeFocusOnTab: editable
-    readonly property real fraction: Math.max(0, Math.min(1, (selectionMode ? (endpointMeasured ? endpointValue : 0) : value) / 100.0))
+    readonly property real fraction: Math.max(0, Math.min(1, (pushControl ? (endpointMeasured ? endpointValue : 0) : value) / 100.0))
 
     function submit(raw) {
         if (!editable || directEndpoint || selectionMode || !Number.isFinite(raw)) return
@@ -278,7 +279,7 @@ Item {
                 }
                 ctx.restore()
             }
-            if (root.selectionMode) {
+            if (root.pushControl) {
                 paintInterval(0, amount, root.accentColor)
             } else if (root.showAchieved) {
                 paintInterval(0, root.achievedFraction, root.accentColor)
@@ -365,7 +366,7 @@ Item {
         objectName: "autoMatchCenterReadout"
         width: parent.width * (root.directEndpoint ? 0.54 : 0.39)
         height: parent.height * 0.36
-        visible: root.selectionMode || root.showAchieved
+        visible: root.pushControl || root.showAchieved
         horizontalAlignment: Text.AlignHCenter
         verticalAlignment: Text.AlignVCenter
         font.family: "Segoe UI"
@@ -408,10 +409,10 @@ Item {
     StudioTooltipDwell {
         id: knobDwell
         anchors.fill: parent
-        canShow: root.interactionHint.length > 0 && (root.editable || root.showAchieved || root.selectionMode)
+        canShow: root.interactionHint.length > 0 && (root.editable || root.showAchieved || root.pushControl)
         interacting: knobMouse.pressed || root.directKeyDown !== 0
     }
-    ToolTip.text: root.selectionMode ? root.interactionHint + (root.endpointStage.length > 0
+    ToolTip.text: root.pushControl ? root.interactionHint + (root.endpointStage.length > 0
         ? "\n" + root.endpointStage + ": " + (root.endpointMeasured ? root.endpointValue.toFixed(2) + "%" : "unavailable") : "")
         : root.interactionHint + (root.showAchieved
         ? "\nAchieved (independent numerical measurement): " + root.achievedValue.toFixed(2) + "%"
@@ -427,7 +428,7 @@ Item {
         id: knobMouse
         anchors.fill: parent
         enabled: root.editable
-        cursorShape: root.selectionMode ? Qt.PointingHandCursor : Qt.SizeVerCursor
+        cursorShape: root.pushControl ? Qt.PointingHandCursor : Qt.SizeVerCursor
         hoverEnabled: true
         property real pressY: 0
         property real pressValue: 0
@@ -440,7 +441,7 @@ Item {
             if (pressed && !root.directEndpoint && !root.selectionMode)
                 root.submit(pressValue + (pressY - mouse.y) * 0.8)
         }
-        onClicked: if (root.editable && root.selectionMode) root.selectionToggled()
+        onClicked: if (root.editable && root.pushControl) root.selectionToggled()
         onWheel: function(wheel) {
             if (root.directEndpoint || root.selectionMode) { wheel.accepted = false; return }
             root.submit(root.value + (wheel.angleDelta.y >= 0 ? 1 : -1))
