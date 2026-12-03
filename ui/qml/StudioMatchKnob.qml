@@ -16,6 +16,24 @@ Item {
     // independent. No drag, wheel or target/shortfall ring in this mode.
     property bool selectionMode: false
     property bool directEndpoint: false
+    // Same state vocabulary and palette as TransportButton. The face is
+    // dedicated to direct endpoints; legacy rotary/selection modes are intact.
+    property int directKeyDown: 0
+    readonly property bool directDown: directEndpoint && editable
+        && (directKeyDown !== 0 || (knobMouse.pressed && knobMouse.containsMouse))
+    readonly property bool directHovered: directEndpoint && editable && knobMouse.containsMouse
+    readonly property string directVisualState: resolveDirectState(editable, directDown, breathingEnabled, directHovered)
+    function resolveDirectState(canPress, down, running, hovered) {
+        if (down && canPress) return "pressed"
+        if (running) return "active"
+        if (!canPress) return "disabled"
+        return hovered ? "hover" : "rest"
+    }
+    function isActivationKey(key) {
+        return key === Qt.Key_Space || key === Qt.Key_Return || key === Qt.Key_Enter
+    }
+    onActiveFocusChanged: if (!activeFocus) directKeyDown = 0
+    onDirectEndpointChanged: { directKeyDown = 0; dial.requestPaint() }
     function formatEndpointDisplay(available, measured) {
         return available && Number.isFinite(measured) ? String(Math.round(measured)) + "%" : "—"
     }
@@ -64,7 +82,13 @@ Item {
     Keys.onPressed: function(event) {
         if (!root.editable) return
         if (root.selectionMode) {
-            if (event.key === Qt.Key_Space || event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+            if (root.directEndpoint && root.isActivationKey(event.key)) {
+                if (!event.isAutoRepeat && root.directKeyDown === 0)
+                    root.directKeyDown = event.key
+                event.accepted = true
+                return
+            }
+            if (root.isActivationKey(event.key)) {
                 if (!event.isAutoRepeat) root.selectionToggled()
                 event.accepted = true
             }
@@ -85,6 +109,79 @@ Item {
         }
     }
 
+    Keys.onReleased: function(event) {
+        if (!root.directEndpoint || !root.isActivationKey(event.key)) return
+        event.accepted = true
+        if (event.isAutoRepeat || root.directKeyDown !== event.key) return
+        root.directKeyDown = 0
+        if (root.editable && root.activeFocus) root.selectionToggled()
+    }
+
+    Rectangle {
+        objectName: "autoMatchDirectFocusHalo"
+        visible: root.directEndpoint && root.editable && root.activeFocus
+        anchors.centerIn: parent
+        width: parent.width + (root.prominent ? 10 : 6)
+        height: width
+        radius: width / 2
+        color: "transparent"
+        border.width: 2
+        border.color: root.accentColor
+        opacity: 0.85
+    }
+    Rectangle {
+        visible: root.directEndpoint
+        anchors.centerIn: parent
+        width: parent.width * 0.97
+        height: width
+        radius: width / 2
+        color: "#070D12"
+        border.width: 1
+        border.color: "#26343E"
+    }
+    Item {
+        id: movingFace
+        objectName: "autoMatchDirectFace"
+        width: root.width
+        height: root.height
+        y: root.directDown ? Math.min(2, root.height * 0.035) : 0
+        Behavior on y { NumberAnimation { duration: 90; easing.type: Easing.OutQuad } }
+        Rectangle {
+            visible: root.directEndpoint
+            anchors.centerIn: parent
+            width: parent.width * 0.94
+            height: width
+            radius: width / 2
+            border.width: root.prominent ? 2 : 1
+            border.color: root.directVisualState === "disabled" ? "#26343E"
+                : root.directVisualState === "pressed" ? "#324A5B"
+                : root.directVisualState === "active" ? root.accentColor
+                : root.directHovered ? (root.prominent ? "#66DCFF" : "#527084")
+                : root.prominent ? root.accentColor : "#324A5B"
+            gradient: Gradient {
+                GradientStop { position: 0; color: root.directVisualState === "pressed" ? "#07131B"
+                    : root.directVisualState === "disabled" ? "#17232C"
+                    : root.directHovered ? "#3A5362" : "#344958" }
+                GradientStop { position: 0.48; color: root.directVisualState === "pressed" ? "#10202C"
+                    : root.directHovered ? "#233B49" : "#1B2C38" }
+                GradientStop { position: 1; color: root.directVisualState === "pressed" ? "#263B48"
+                    : "#101B24" }
+            }
+        }
+        // Activity indicator is distinct from the numerical arc: even an
+        // unavailable or zero score can be actively evaluated.
+        Rectangle {
+            objectName: "autoMatchDirectActivityHalo"
+            visible: root.directEndpoint && root.breathingEnabled
+            anchors.centerIn: parent
+            width: parent.width * 0.96
+            height: width
+            radius: width / 2
+            color: "transparent"
+            border.width: 2
+            border.color: root.accentColor
+            opacity: root.breathingPhase * 0.65
+        }
     Canvas {
         id: dial
         anchors.fill: parent
@@ -119,11 +216,11 @@ Item {
                 ctx.strokeStyle = color
                 const segments = Math.max(1, Math.ceil(48 * (to - from)))
                 const coreWidth = Math.max(2.0, size * 0.085)
-                const widths = root.editable || root.showAchieved
+                const widths = root.editable || root.showAchieved || (root.directEndpoint && root.breathingEnabled)
                     ? [Math.max(coreWidth, size * 0.18),
                        Math.max(coreWidth, size * 0.13), coreWidth]
                     : [coreWidth]
-                const weights = root.editable || root.showAchieved ? [0.13, 0.24, 1.0] : [0.23]
+                const weights = root.editable || root.showAchieved || (root.directEndpoint && root.breathingEnabled) ? [0.13, 0.24, 1.0] : [0.23]
                 for (let pass = 0; pass < widths.length; ++pass) {
                     ctx.lineWidth = widths[pass]
                     for (let i = 0; i < segments; ++i) {
@@ -148,9 +245,12 @@ Item {
 
             ctx.beginPath()
             ctx.arc(cx, cy, size * 0.285, 0, 2 * Math.PI)
-            ctx.fillStyle = root.selectionMode && !root.selectionOn ? "#101C26" : "#132638"
-            ctx.fill()
-            ctx.strokeStyle = root.selectionMode && (root.selectionOn || root.selectionMixed) ? root.accentColor : "#355064"
+            if (!root.directEndpoint) {
+                ctx.fillStyle = root.selectionMode && !root.selectionOn ? "#101C26" : "#132638"
+                ctx.fill()
+            }
+            ctx.strokeStyle = root.directEndpoint ? "#263844"
+                : root.selectionMode && (root.selectionOn || root.selectionMixed) ? root.accentColor : "#355064"
             ctx.lineWidth = 1.0
             ctx.stroke()
 
@@ -229,12 +329,15 @@ Item {
         font.pixelSize: root.directEndpoint ? (root.prominent ? 16 : 13) : (root.prominent ? 11 : 9)
         fontSizeMode: Text.Fit
         minimumPixelSize: 6
-        color: "#E6EEF0"
+        color: root.directEndpoint && root.directVisualState === "pressed" ? "#B8C7D9"
+            : root.directEndpoint && root.directVisualState === "disabled" ? "#8295A1" : "#E6EEF0"
         text: root.directEndpoint ? root.endpointDisplayText : root.selectionMode
             ? (root.endpointMeasured ? Number(root.endpointValue).toFixed(0) : (root.endpointStage.length > 0 ? "—" : (root.selectionMixed ? "·" : root.selectionOn ? "ON" : "OFF")))
             : Number(root.achievedValue).toFixed(0)
     }
+    } // movingFace
     onSelectionModeChanged: { dial.requestPaint(); breathingArc.requestPaint() }
+    onBreathingEnabledChanged: dial.requestPaint()
     onSelectionOnChanged: dial.requestPaint()
     onSelectionMixedChanged: dial.requestPaint()
     onEndpointAvailableChanged: { dial.requestPaint(); breathingArc.requestPaint() }
@@ -244,7 +347,7 @@ Item {
     onEffectiveTargetValueChanged: dial.requestPaint()
     onValueChanged: { dial.requestPaint(); breathingArc.requestPaint() }
     onAccentColorChanged: { dial.requestPaint(); breathingArc.requestPaint() }
-    onEditableChanged: dial.requestPaint()
+    onEditableChanged: { if (!editable) directKeyDown = 0; dial.requestPaint() }
     onWidthChanged: { dial.requestPaint(); breathingArc.requestPaint() }
     onHeightChanged: { dial.requestPaint(); breathingArc.requestPaint() }
 
@@ -252,7 +355,7 @@ Item {
         id: knobDwell
         anchors.fill: parent
         canShow: root.interactionHint.length > 0 && (root.editable || root.showAchieved || root.selectionMode)
-        interacting: knobMouse.pressed
+        interacting: knobMouse.pressed || root.directKeyDown !== 0
     }
     ToolTip.text: root.selectionMode ? root.interactionHint + (root.endpointStage.length > 0
         ? "\n" + root.endpointStage + ": " + (root.endpointMeasured ? root.endpointValue.toFixed(2) + "%" : "unavailable") : "")
@@ -283,7 +386,7 @@ Item {
             if (pressed && !root.selectionMode)
                 root.submit(pressValue + (pressY - mouse.y) * 0.8)
         }
-        onClicked: if (root.selectionMode) root.selectionToggled()
+        onClicked: if (root.editable && root.selectionMode) root.selectionToggled()
         onWheel: function(wheel) {
             if (root.selectionMode) { wheel.accepted = false; return }
             root.submit(root.value + (wheel.angleDelta.y >= 0 ? 1 : -1))
