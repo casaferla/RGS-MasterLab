@@ -1,6 +1,7 @@
 #pragma once
 #include "l3_canonical_engine_v1_search.hpp"
 #include "l3_canonical_engine_qualification_probe.hpp"
+#include "l3_canonical_engine_qualification_seed.hpp"
 #include "l3_canonical_engine_registry.hpp"
 #include "l3_canonical_fresh_native_replay.hpp"
 #include "l3_canonical_search_final_choice.hpp"
@@ -28,9 +29,12 @@ struct NativeSearchExperiment final {
     [[nodiscard]] std::size_t total_attempts()const noexcept {
         return search.qualification_attempts+fresh_attempts;
     }
-    [[nodiscard]] bool diagnostic_candidate_ready()const noexcept {
-        return !search.cancelled&&!search.no_improvement&&search.refinement&&choice&&selected_candidate&&selected_evidence&&total&&fresh&&
+    [[nodiscard]] bool host_verified_proposal_ready()const noexcept {
+        return !search.cancelled&&!search.no_improvement&&choice&&selected_candidate&&selected_evidence&&total&&fresh&&
             fresh->conformance().native_numerical_evidence_passed();
+    }
+    [[nodiscard]] bool diagnostic_candidate_ready()const noexcept {
+        return engine.id==EngineId::v1&&search.refinement&&host_verified_proposal_ready();
     }
     [[nodiscard]] constexpr bool authorizes_apply()const noexcept{return false;}
 };
@@ -46,7 +50,7 @@ template<class Coordinates>
     bool file_based_lra_policy_attested,const SearchBudget& budget,const SeedPermissions& permissions,
     Coordinates&& coordinates,const std::atomic<bool>* cancellation=nullptr,SeedParallelContext* parallel=nullptr,
     IncumbentPreview* preview=nullptr,EngineSelection engine={}) {
-    if(!registered_engine(engine)||(engine.id==EngineId::qualification_probe&&parallel))return {};
+    if(!registered_engine(engine)||(engine.id!=EngineId::v1&&parallel))return {};
     if(!file_based_lra_policy_attested||!valid_search_budget(budget))return {};
     const auto context=qualification_context(owners,fixed,generation,amount,requested,independent_ceiling);
     if(!context)return {};
@@ -78,6 +82,8 @@ template<class Coordinates>
         return run_engine_v1_search(request,measure,coordinates,cancellation,parallel,preview);
     },[&]{
         return run_engine_qualification_probe(request,measure,cancellation);
+    },[&]{
+        return run_engine_qualification_seed(request,measure,cancellation);
     });
     if(!search||host_budget.denied()||
        (!search->cancelled&&!stopped()&&
@@ -86,14 +92,27 @@ template<class Coordinates>
          !restore_host_engine_evidence(*search,stream,*context,receipts))))return {};
     const auto retained=receipts.size();
     NativeSearchExperiment out{std::move(*search),{},{},0U,{},{},{},0,engine,host_budget.issued(),retained};
-    if(out.search.cancelled||out.search.no_improvement||!out.search.refinement)return out;
+    if(out.search.cancelled||out.search.no_improvement)return out;
+    if(engine.id==EngineId::qualification_probe)return out;
+    if(engine.id==EngineId::v1&&!out.search.refinement)return out;
+    if(engine.id==EngineId::qualification_seed&&!out.search.screen.winner)return out;
     if(stopped()){out.search.cancelled=true;out.search.refinement.reset();out.search.original_anchor.reset();return out;}
-    const auto proposal=adapt_v1_final_proposal(out.search,stream);
+    std::optional<CoordinateInventory> qualification_anchor;
+    if(engine.id==EngineId::qualification_seed) {
+        const auto i=*out.search.screen.winner;
+        if(i>=stream.size()||!stream[i].candidate)return {};
+        qualification_anchor=std::invoke(coordinates,*stream[i].candidate);
+        if(!qualification_anchor){out.search.refinement_unavailable=true;return out;}
+    }
+    const auto proposal=engine.id==EngineId::v1?adapt_v1_final_proposal(out.search,stream):
+        adapt_qualification_seed_proposal(out.search,stream,*qualification_anchor);
     if(!proposal)return {};
     auto assessed=assess_host_final_proposal(*proposal,baseline,owners,fixed,*context,permissions,receipts);
     if(!assessed)return out;
     out.choice=dispatch_registered_engine(engine,[&]{
         return choose_final_diagnostic(assessed->anchor_total,assessed->candidate_total);
+    },[]()->std::optional<SearchFinalChoice>{return {};},[]()->std::optional<SearchFinalChoice>{
+        return SearchFinalChoice::seed;
     });
     if(!out.choice)return out;
     const bool refined=*out.choice==SearchFinalChoice::refined;
