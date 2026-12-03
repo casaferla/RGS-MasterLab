@@ -86,6 +86,16 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual(routing("legacy-ordinary-apply"), dict(profile="legacy-ordinary-apply",
             run_music="true", run_public="false", run_rates="false"))
 
+    def test_mixed_ordinary_endpoints_excludes_all_other_music_arms(self):
+        profile = "mixed-ordinary-endpoints"
+        value = outputs(resolve("push", head_message=f"qualification [music={profile}]"))
+        self.assertEqual(value, outputs(resolve("workflow_dispatch", profile)))
+        self.assertEqual(value["mixed_ordinary_endpoints"], "true")
+        self.assertTrue(all(v == "false" for k, v in value.items()
+                            if k not in ("profile", "mixed_ordinary_endpoints")))
+        self.assertEqual(routing(profile), dict(profile=profile,
+            run_music="true", run_public="false", run_rates="false"))
+
     def test_ordinary_topology_reuses_one_current_control_without_legacy(self):
         value = outputs(resolve("push", head_message="research [music=ordinary-topology]"))
         self.assertEqual(value, outputs(resolve("workflow_dispatch", "ordinary-topology")))
