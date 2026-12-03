@@ -242,8 +242,9 @@ jobs:
           $env:RGSML_L3_LEGACY_ORDINARY_RECOVERY='0'
           $env:RGSML_L3_MIXED_ORDINARY_SEARCH='0'
           $env:QT_QUICK_BACKEND='software'
-          $p=Start-Process -FilePath (Join-Path $stage 'bin/RGSMasterLab.exe') -ArgumentList '--rgsml-automatch-direct-product' -PassThru -Wait
-          if ($p.ExitCode -ne 0) { throw 'L3_DIRECT_CONTEXT_CAPTURE_FAILED' }
+          # No opt-in argument: qualify the actual normal executable default.
+          $p=Start-Process -FilePath (Join-Path $stage 'bin/RGSMasterLab.exe') -PassThru -Wait
+          if ($p.ExitCode -ne 0) { throw 'L3_DIRECT_DEFAULT_CONTEXT_CAPTURE_FAILED' }
           foreach ($file in @('minimum-dsp-0.png','minimum-dsp-1.png','minimum-dsp-2.png','minimum-dsp-3.png','minimum-dsp-4.png','minimum-dsp-5.png','minimum-prepare.png','processing-profile-icons-native.png','capture-geometry.txt','minimum-automatch-direct.png','minimum-automatch-direct-detail.png')) {
             if (!(Test-Path -LiteralPath (Join-Path $shots $file))) { throw "L3_CONTEXT_CAPTURE_MISSING=$file" }
           }

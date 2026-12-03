@@ -1297,10 +1297,11 @@ int main(int argc, char* argv[])
         m18ExportAction,m18Controllers};
     // Keep the large native action storage off the Windows main stack,
     // just as in the actual qualified ViewModel lifecycle fixture.
-    // Change only this default after actual mixed Product and musical
-    // qualification. Explicit legacy recovery remains available for
-    // historical projects; no implicit downgrade or project migration.
-    constexpr bool directOrdinaryProductDefault=false;
+    // Writer181 activation candidate. Promotion of this commit requires
+    // successful CI180 Product and changed-path musical qualification.
+    // Explicit legacy recovery remains available; no implicit downgrade
+    // or project migration.
+    constexpr bool directOrdinaryProductDefault=true;
     const bool directOrdinaryProductCandidate=!p2PreviewOptIn&&!legacyAmountRequested&&
         (directOrdinaryProductDefault||directAutoMatchRequested);
     const auto autoMatchOwner=std::make_unique<rgsml::app::AutoMatchViewModel>(
