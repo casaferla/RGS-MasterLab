@@ -5,6 +5,7 @@
 #include "l3_canonical_search_final_choice.hpp"
 #include "l3_canonical_l01_target.hpp"
 #include "l3_canonical_host_trial_evaluator.hpp"
+#include "l3_canonical_host_trial_budget.hpp"
 #include <chrono>
 
 namespace rgsml::app::l3_automatch::canonical {
@@ -48,7 +49,9 @@ template<class Coordinates>
     const auto fixed_target=m10_frozen::diagnostic_native_target_loss(
         fixed,fixed.measured_fixed,amount,assessment.corrective);
     const auto stopped=[&](){return cancellation&&cancellation->load(std::memory_order_acquire);};
+    HostTrialBudget host_budget(budget.total_attempts-budget.reserved_fresh_attempts);
     const auto measure=[&](const CandidateDraft& trial)->std::optional<NativeDraftQualification> {
+        if(!host_budget.try_claim()||!delta_permitted(baseline,trial,permissions))return {};
         return evaluate_host_native_trial(baseline,trial,owners,originals,fixed,spec,generation,
             amount,requested,independent_ceiling,file_based_lra_policy_attested,*context,cancellation);
     };
@@ -59,7 +62,8 @@ template<class Coordinates>
     auto search=dispatch_registered_engine(engine,[&]{
         return run_engine_v1_search(request,measure,coordinates,cancellation,parallel,preview);
     });
-    if(!search)return {};
+    if(!search||host_budget.denied()||
+       (!search->cancelled&&!stopped()&&host_budget.issued()!=search->qualification_attempts))return {};
     NativeSearchExperiment out{std::move(*search),{},{},0U,{},{},{},0,engine};
     if(out.search.cancelled||out.search.no_improvement||!out.search.refinement)return out;
     if(stopped()){out.search.cancelled=true;out.search.refinement.reset();out.search.original_anchor.reset();return out;}
