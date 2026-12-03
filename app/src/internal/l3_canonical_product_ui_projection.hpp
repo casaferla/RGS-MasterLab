@@ -26,6 +26,8 @@ namespace rgsml::app::l3_automatch::canonical {
     text+=QStringLiteral("\nOriginal PREPARED/REFERENCE analysis: %1; overlap %2 ms")
         .arg(diagnostic.original_pair_dedicated?QStringLiteral("companion used"):QStringLiteral("serial"))
         .arg(static_cast<double>(diagnostic.original_pair_overlap_us)/1000.0,0,'f',1);
+    if(!diagnostic.legacy_recovery_diagnostic.empty())
+        text+=QStringLiteral("\nLegacy ordinary recovery: ")+QString::fromStdString(diagnostic.legacy_recovery_diagnostic);
     if(diagnostic.recovered){
         text+=QStringLiteral("\nLegacy optimization reused; %1 new ordinary DSP instances; translated and fresh independent replay passed.")
             .arg(static_cast<qulonglong>(diagnostic.recovered->preview.additions().size()));

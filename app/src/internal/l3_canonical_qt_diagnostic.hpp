@@ -37,6 +37,7 @@ struct QtDiagnosticResult final {
     std::int64_t original_pair_overlap_us{};
     std::vector<OrdinaryTopologyWitness> topology_witnesses;
     std::optional<LegacyOrdinaryRecovery> recovered;
+    std::string legacy_recovery_diagnostic;
     [[nodiscard]] bool candidate_ready()const noexcept {
         return phase==QtDiagnosticPhase::completed&&apply_fixed&&apply_preview&&
             (recovered?recovered->fresh.conformance().native_numerical_evidence_passed():
@@ -211,7 +212,7 @@ struct QtDiagnosticResult final {
         out.phase=QtDiagnosticPhase::completed;return out;
     }
     const auto start=std::chrono::steady_clock::now();
-    out.recovered=qualify_legacy_winner_as_ordinary(session,completed,permissions,std::move(allocate),cancellation);
+    out.recovered=qualify_legacy_winner_as_ordinary(session,completed,permissions,std::move(allocate),cancellation,&out.legacy_recovery_diagnostic);
     out.search_ms+=native_elapsed_ms(start);
     if(stopped()){out.recovered.reset();out.phase=QtDiagnosticPhase::cancelled;return out;}
     if(!out.recovered){out.phase=QtDiagnosticPhase::search_unavailable;return out;}
