@@ -1,12 +1,12 @@
 #pragma once
 #include "l3_canonical_search_experiment.hpp"
-#include <cstdint>
+#include "l3_canonical_engine_registry.hpp"
 
 namespace rgsml::app::l3_automatch::canonical {
 // PE1 internal source contract. References are borrowed from a single
 // synchronous host invocation; never retained after the search returns.
 // This is not a DLL ABI or the final public engine boundary.
-inline constexpr std::uint32_t engine_search_contract_version_v1=1U;
+inline constexpr std::uint32_t engine_search_contract_version_v1=engine_v1.selection.contract_version;
 struct EngineSearchRequestV1 final {
     const Baseline& baseline;
     const std::vector<SeedStreamEntry>& stream;
