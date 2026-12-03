@@ -1,3 +1,4 @@
+#include "internal/l3_canonical_host_engine_result_shape.hpp"
 #include "internal/l3_canonical_gain_hypotheses.hpp"
 #include "internal/l3_canonical_headroom_gain.hpp"
 #include "internal/l3_canonical_dynamics_augmentation.hpp"
@@ -534,10 +535,26 @@ private slots:
             [&](const canonical::CandidateDraft& candidate){return canonical_gain_fixture_inventory(*base,candidate);});
         QVERIFY(result&&result->no_improvement&&result->refinement);
         QCOMPARE(result->qualification_attempts,result->screen.trials.size()+result->refinement->ledger.attempts.size());
+        QVERIFY(canonical::valid_host_engine_result_shape(*result,stream,budget));
+        auto malformed=*result;
+        malformed.screen.winner=stream.size();
+        QVERIFY(!canonical::valid_host_engine_result_shape(malformed,stream,budget));
+        malformed=*result;malformed.screen.evidence.reset();
+        QVERIFY(!canonical::valid_host_engine_result_shape(malformed,stream,budget));
+        malformed=*result;malformed.qualification_attempts=budget.total_attempts;
+        QVERIFY(!canonical::valid_host_engine_result_shape(malformed,stream,budget));
+        malformed=*result;malformed.original_anchor.reset();
+        QVERIFY(!canonical::valid_host_engine_result_shape(malformed,stream,budget));
+        malformed=*result;malformed.refinement->evidence.candidate_identity={};
+        QVERIFY(!canonical::valid_host_engine_result_shape(malformed,stream,budget));
         const auto unavailable=canonical::run_search_experiment(*base,stream,canonical_loudness_cost(4.0),budget,allow,eval,
             [](const canonical::CandidateDraft&)->std::optional<canonical::CoordinateInventory>{return {};});
         QVERIFY(unavailable&&unavailable->refinement_unavailable&&!unavailable->refinement);
         QVERIFY(unavailable->screen.evidence&&unavailable->qualification_attempts==1U);
+        QVERIFY(canonical::valid_host_engine_result_shape(*unavailable,stream,budget));
+        malformed=*unavailable;
+        malformed.screen.trials.front().stream_index=stream.size();
+        QVERIFY(!canonical::valid_host_engine_result_shape(malformed,stream,budget));
     }
     void canonicalAdaptiveExpansionRetainsMeasuredClusterIdentity() {
         namespace m09=a::m09_frozen;
