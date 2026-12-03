@@ -533,6 +533,7 @@ jobs:
           if (!(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::nativeMeasuredWinnerUsesRealQtM12AndM13\(48k\)' -Quiet)) { throw 'EXISTING_INSTANCE_SEQUENTIAL_ROW_MISSING' }
           if (!(Select-String -LiteralPath $report -Pattern 'Existing-instance Sequential: actual numerical PASS stable IDs no additions PCM=[a-f0-9]{64}' -Quiet)) { throw 'EXISTING_INSTANCE_M13_MISSING' }
           if (!(Select-String -LiteralPath $report -SimpleMatch 'Existing-instance Sequential: subsequent Fixed retained and archive reopened exact IDs bindings PCM' -Quiet)) { throw 'EXISTING_INSTANCE_ARCHIVE_MISSING' }
+          if (!(Select-String -LiteralPath $report -SimpleMatch 'Existing-instance Sequential: user installed P2 after expanded reopen; next Fixed admitted without SaveAs' -Quiet)) { throw 'EXISTING_INSTANCE_P2_ACQUISITION_MISSING' }
           if (Select-String -LiteralPath $report -SimpleMatch 'Maximum amount of warnings exceeded' -Quiet) { throw 'REPLAY_QT_DIAGNOSTIC_TRUNCATED' }
           Copy-Item -LiteralPath $report -Destination $bench
       - name: Qualify shared ordinary Sequential candidate search
@@ -556,6 +557,7 @@ jobs:
           if ($code -ne 0 -or !(Test-Path -LiteralPath $report)) { throw "MIXED_ORDINARY_SEQUENTIAL_FAILED=$code" }
           if (!(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::nativeMeasuredWinnerUsesRealQtM12AndM13\(48k\)' -Quiet)) { throw 'MIXED_ORDINARY_SEQUENTIAL_ROW_MISSING' }
           if (!(Select-String -LiteralPath $report -SimpleMatch 'Direct ordinary Product: legacy Amount dispatch refused before owner acquisition' -Quiet)) { throw 'DIRECT_PRODUCT_NATIVE_ROUTE_MISSING' }
+          if (!(Select-String -LiteralPath $report -SimpleMatch 'Direct ordinary Product: all five endpoints blocked while playing; owner and PCM unchanged' -Quiet)) { throw 'DIRECT_PRODUCT_TRANSPORT_ADMISSION_MISSING' }
           if (!(Select-String -LiteralPath $report -Pattern 'Mixed ordinary Sequential: actual numerical PASS both sources PCM=[a-f0-9]{64}' -Quiet)) { throw 'MIXED_ORDINARY_M13_MISSING' }
           if (!(Select-String -LiteralPath $report -SimpleMatch 'Mixed ordinary Sequential: subsequent Fixed retained and archive reopened exact IDs bindings PCM' -Quiet)) { throw 'MIXED_ORDINARY_ARCHIVE_MISSING' }
           if (Select-String -LiteralPath $report -SimpleMatch 'Maximum amount of warnings exceeded' -Quiet) { throw 'REPLAY_QT_DIAGNOSTIC_TRUNCATED' }
@@ -814,6 +816,7 @@ jobs:
           Get-Content -LiteralPath $report -Tail 220 | Write-Host
           if ($code -ne 0 -or !(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::nativeMeasuredWinnerUsesRealQtM12AndM13\(44k1\)' -Quiet)) { throw "MIXED_ORDINARY_MUSIC_QTTEST_FAILED exit=$code" }
           if (!(Select-String -LiteralPath $report -SimpleMatch 'Direct ordinary Product: legacy Amount dispatch refused before owner acquisition' -Quiet)) { throw 'DIRECT_PRODUCT_NATIVE_ROUTE_MISSING' }
+          if (!(Select-String -LiteralPath $report -SimpleMatch 'Direct ordinary Product: all five endpoints blocked while playing; owner and PCM unchanged' -Quiet)) { throw 'DIRECT_PRODUCT_TRANSPORT_ADMISSION_MISSING' }
           foreach ($phase in @('Joint','Sequential-Tonal')) {
             $outcome=@(Select-String -LiteralPath $report -Pattern "Mixed ordinary music ${phase}: outcome=(actual_numerical_pass|no_candidate|no_correction) (unchanged )?PCM=[a-f0-9]{64}")
             if ($outcome.Count -ne 1) { throw "MIXED_ORDINARY_MUSIC_OUTCOME_MISSING=$phase" }
