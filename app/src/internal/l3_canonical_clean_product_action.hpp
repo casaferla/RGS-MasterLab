@@ -39,6 +39,12 @@ public:
         if(review_)return &review_->result();
         return terminal_diagnostic_.get();
     }
+    // A provisional display value only while this exact owner is searching.
+    // Review and post-Apply evidence use their own authoritative projections.
+    [[nodiscard]] std::optional<IncumbentPreviewSnapshot> search_preview()const {
+        if(!owner()||phase_!=Phase::searching||!session_||!preview_||!current(*session_))return {};
+        return preview_->snapshot();
+    }
     [[nodiscard]] bool begin(NativeQtProductSession session,ScheduledSearchPolicy experiment,
         SeedPermissions permissions,m09_frozen::NativeOwnerAllocations::AllocateUuid allocate) {
         if(!owner()||busy()||review()||!allocate||!valid_search_budget(experiment.budget)||
@@ -51,7 +57,8 @@ public:
         try {
             auto input=std::make_shared<const NativeQtProductSession>(std::move(session));
             auto stop=std::make_shared<std::atomic<bool>>(false);
-            auto task=std::async(std::launch::async,[input,stop,experiment,permissions,allocate=std::move(allocate)]()mutable{
+            auto preview=std::make_shared<IncumbentPreview>();
+            auto task=std::async(std::launch::async,[input,stop,preview,experiment,permissions,allocate=std::move(allocate)]()mutable{
                 canonical_owner_trace("worker entered");
                 // Reuse the existing AM-PAR opt-in and canonical seed runtime.
                 // All resources belong to this search worker; no nested lanes
@@ -80,11 +87,11 @@ public:
                 auto result=std::make_shared<const QtDiagnosticResult>(
                     run_qt_canonical_diagnostic(input->capture,input->policy,experiment,permissions,
                         std::move(allocate),input->protected_ids,stop.get(),
-                        parallel?&*parallel:nullptr,true));
+                        parallel?&*parallel:nullptr,true,preview.get()));
                 canonical_owner_trace("worker immutable result ready");
                 return result;
             });
-            session_=std::move(input);cancel_=std::move(stop);permissions_=permissions;
+            session_=std::move(input);cancel_=std::move(stop);preview_=std::move(preview);permissions_=permissions;
             review_.reset();terminal_diagnostic_.reset();readback_.reset();evidence_.reset();error_.clear();stale_cancel_=false;
             search_=std::move(task);phase_=Phase::searching;return true;
         }catch(...){return fail(Phase::failed,"L3_CANONICAL_SEARCH_DISPATCH_EXCEPTION");}
@@ -204,7 +211,7 @@ public:
     // once the worker has joined. No implicit DSP or history mutation.
     [[nodiscard]] bool retire_after_project_open(){
         if(!owner()||busy()||review())return false;
-        session_.reset();cancel_.reset();review_.reset();terminal_diagnostic_.reset();
+        session_.reset();cancel_.reset();preview_.reset();review_.reset();terminal_diagnostic_.reset();
         readback_.reset();evidence_.reset();error_.clear();stale_cancel_=false;
         phase_=Phase::idle;return true;
     }
@@ -247,6 +254,7 @@ private:
     SeedPermissions permissions_;
     std::shared_ptr<const NativeQtProductSession> session_;
     std::shared_ptr<std::atomic<bool>> cancel_;
+    std::shared_ptr<IncumbentPreview> preview_;
     std::optional<CleanProductReview> review_;
     std::shared_ptr<const QtDiagnosticResult> terminal_diagnostic_;
     std::optional<ActualProductReadback> readback_;
