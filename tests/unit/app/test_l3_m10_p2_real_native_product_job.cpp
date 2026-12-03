@@ -1763,6 +1763,37 @@ private slots:
             const auto& bands=std::get<dsp::ParametricEqParameters>(seed.candidate.bindings[gap].parameters).bands();
             QVERIFY(bands[1]==*side.value()&&bands[2]==*user.value());
         }
+        // Final direct Apply authority independently rejects a valid
+        // typed graph whose changed band belongs to the other domain.
+        for(const auto& seed:*tonalSeeds) {
+            QVERIFY(canonical::direct_endpoint_candidate_permitted(*fixed,seed.candidate,all,tonalOnly));
+            QVERIFY(!canonical::direct_endpoint_candidate_permitted(*fixed,seed.candidate,all,stereoOnly));
+        }
+        const auto stereoSeeds=canonical::existing_instance_seeds(*fixed,48000,all,stereoOnly,0.125,2U,p2Policy);
+        QVERIFY(stereoSeeds&&stereoSeeds->size()==2U);
+        for(const auto& seed:*stereoSeeds) {
+            QVERIFY(canonical::direct_endpoint_candidate_permitted(*fixed,seed.candidate,all,stereoOnly));
+            QVERIFY(!canonical::direct_endpoint_candidate_permitted(*fixed,seed.candidate,all,tonalOnly));
+        }
+        for(const auto& seed:*seeds) {
+            QVERIFY(canonical::direct_endpoint_candidate_permitted(*fixed,seed.candidate,all,loudnessOnly));
+            QVERIFY(!canonical::direct_endpoint_candidate_permitted(*fixed,seed.candidate,all,dynamicsOnly));
+        }
+        const auto changedLimit=dsp::StreamingTruePeakLimiterParameters::create(-2.0,1.0,2);
+        QVERIFY(changedLimit);
+        const canonical::SlotEdit unsafeP2{canonical::Slot::p2,limiterId,*changedLimit.value(),false};
+        const auto p2Draft=canonical::draft_by_instance(*fixed,std::span<const canonical::SlotEdit>{&unsafeP2,1});
+        QVERIFY(p2Draft&&canonical::product_delta_permitted(*fixed,*p2Draft,scoped));
+        QVERIFY(!canonical::direct_endpoint_candidate_permitted(*fixed,*p2Draft,all,loudnessOnly));
+        const auto sidePayload=dsp::ParametricEqParameters::create({*side.value()});QVERIFY(sidePayload);
+        const std::vector<canonical::OrdinaryAddition> sideAddition{
+            {base->chain.instances().size(),eqId,"rgsml.dsp.parametric-eq",*sidePayload.value()}};
+        const auto sideGraph=canonical::stage_ordinary_additions(base->registry,base->chain,base->bindings,sideAddition);
+        QVERIFY(sideGraph);
+        const canonical::CandidateDraft sideDraft{sideGraph->registry,sideGraph->chain,sideGraph->bindings,
+            sideGraph->before_identity,sideGraph->after_identity};
+        QVERIFY(canonical::direct_endpoint_candidate_permitted(*base,sideDraft,all,stereoOnly));
+        QVERIFY(!canonical::direct_endpoint_candidate_permitted(*base,sideDraft,all,tonalOnly));
         const auto tooSmall=canonical::existing_instance_seeds(*fixed,48000,all,loudnessOnly,0.125,1U,p2Policy);
         QVERIFY(tooSmall&&tooSmall->empty());
         QVERIFY(!canonical::existing_instance_seeds(*fixed,48000,all,loudnessOnly,0.0,6U,p2Policy));
