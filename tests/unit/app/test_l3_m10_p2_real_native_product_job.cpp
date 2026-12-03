@@ -3145,6 +3145,9 @@ private slots:
                 },nullptr,nullptr,nullptr,*seedEngine);
             QVERIFY(seeded&&seeded->engine.id==canonical::EngineId::qualification_seed);
             QVERIFY(seeded->host_verified_proposal_ready());
+            QVERIFY(seeded->host_summary().reconciled());
+            QVERIFY(seeded->host_summary().terminal==canonical::EngineTerminal::verified_candidate);
+            QVERIFY(!seeded->host_summary().authorizes_apply());
             QVERIFY(!seeded->diagnostic_candidate_ready()&&!seeded->authorizes_apply());
             QVERIFY(!seeded->search.refinement&&!seeded->search.original_anchor);
             QCOMPARE(seeded->host_trial_calls,std::size_t{2});
