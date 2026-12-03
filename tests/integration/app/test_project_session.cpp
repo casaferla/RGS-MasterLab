@@ -783,10 +783,10 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         auto withDynamic=dsp::ModuleRegistry::with_dynamic_eq_offline(std::move(*baseRegistry.value()));QVERIFY(withDynamic);
         auto withTransient=dsp::ModuleRegistry::with_transient_shaper_offline(std::move(*withDynamic.value()));QVERIFY(withTransient);
         const bool legacyOrdinaryRecovery=qEnvironmentVariableIntValue("RGSML_L3_LEGACY_ORDINARY_RECOVERY")==1;
-        if(protectedP2Owner||recoveryP2||topologyRecovery||legacyOrdinaryRecovery){
+        if(protectedP2Owner||recoveryP2||topologyRecovery||legacyOrdinaryRecovery||editorSmoke){
             // Match normal Product's actual factory capability. Keep six
             // initial instances; P2 is not preinstalled to rescue the test.
-            auto withP2=legacyOrdinaryRecovery?
+            auto withP2=(legacyOrdinaryRecovery||editorSmoke)?
                 dsp::ModuleRegistry::with_streaming_true_peak_automatch(std::move(*withTransient.value())):
                 dsp::ModuleRegistry::with_streaming_true_peak_preview(std::move(*withTransient.value()));
             QVERIFY(withP2);
@@ -1852,6 +1852,81 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                 QVERIFY(activity(deIdText).isEmpty()&&activity(tsIdText).isEmpty());
                 session.transport.stop();
                 qInfo("Canonical editor smoke: Activity invalidated on stale audible ID, missing handoff, seek zero, stop and PREPARED");
+                // Extend the same owner/editor/archive fixture to the seventh
+                // ordinary family. No second optimizer or music campaign.
+                const auto p2Id=dsp::ModuleInstanceId::from_uuid(
+                    *core::Uuid::parse("e6200000-0000-4000-8000-000000000006").value());
+                const auto p2Defaults=dsp::StreamingTruePeakLimiterParameters::create(-1.0,0.0,2);
+                QVERIFY(p2Id&&p2Defaults);
+                QVERIFY(!session.masteringChainState->streaming_p2_preview_instance_id());
+                QVERIFY(session.masteringChainState->acquire_manual_p2(*p2Id.value(),*p2Defaults.value()));
+                session.adapterModel->refreshFromAuthority();
+                QVERIFY(M18ProductCompleteBinding::reconcile_after_product_mutation(controllers,fanout));
+                auto sevenIds=initialIds;
+                sevenIds.push_back(p2Id.value()->uuid());
+                QVERIFY(ids()==sevenIds);
+                const auto p2Text=QString::fromStdString(p2Id.value()->to_string());
+                session.adapterModel->selectModuleByInstanceId(p2Text);
+                auto* p2Editor=qobject_cast<app::StreamingTruePeakPreviewModuleAdapter*>(session.adapterModel->selected_module());
+                QVERIFY(p2Editor&&p2Editor->bypass_supported()&&!p2Editor->linked_read_only()&&!p2Editor->bypass());
+                p2Editor->setDriveDb(1.25);
+                session.adapterModel->selectModuleByInstanceId(p2Text);
+                p2Editor=qobject_cast<app::StreamingTruePeakPreviewModuleAdapter*>(session.adapterModel->selected_module());
+                QVERIFY(p2Editor&&!p2Editor->bypass());
+                QCOMPARE(p2Editor->drive_db(),1.25);
+                QCOMPARE(p2Editor->ceiling_db_tp(),-1.0);
+                QCOMPARE(p2Editor->margin_percent(),2);
+                const auto p2Edited=session.masteringChainState->streaming_p2_preview_parameters();
+                QVERIFY(p2Edited);
+                QCOMPARE(p2Edited->drive_db(),1.25);
+                session.previewController->request_preview();
+                QTRY_VERIFY_WITH_TIMEOUT(session.project.private_m12_audition_publication()==
+                    app::ProjectSessionViewModel::M12AuditionPublication::ready,180000);
+                const auto activeSeven=session.selector.processed_realization_snapshot();
+                QVERIFY(activeSeven);
+                const auto activeSevenHash=app::internal::native_pcm_sha256(activeSeven->view());
+                QCOMPARE(activeSevenHash.size(),qsizetype{64});
+                const auto sevenBindings=session.masteringChainState->execution_bindings();
+                p2Editor->setBypass(true);
+                QVERIFY(ids()==sevenIds);
+                QVERIFY(session.masteringChainState->streaming_p2_preview_instance_id()==std::optional<dsp::ModuleInstanceId>{*p2Id.value()});
+                QVERIFY(session.masteringChainState->streaming_p2_preview_parameters()==p2Edited);
+                const auto p2Bypass=session.masteringChainState->is_bypassed(*p2Id.value());
+                QVERIFY(p2Bypass&&*p2Bypass.value());
+                QTRY_VERIFY_WITH_TIMEOUT(session.project.private_m12_audition_publication()==
+                    app::ProjectSessionViewModel::M12AuditionPublication::ready,180000);
+                const auto bypassSeven=session.selector.processed_realization_snapshot();
+                QVERIFY(bypassSeven);
+                const auto bypassSevenHash=app::internal::native_pcm_sha256(bypassSeven->view());
+                QCOMPARE(bypassSevenHash.size(),qsizetype{64});
+                const auto bypassSevenBindings=session.masteringChainState->execution_bindings();
+                const auto sevenArchive=dir.filePath(QStringLiteral("canonical-seven-dsp-audit.rgsml"));
+                session.project.saveProjectAs(QUrl::fromLocalFile(sevenArchive));
+                QVERIFY2(QFileInfo::exists(sevenArchive),qPrintable(session.project.error_message()));
+                session.project.openProject(QUrl::fromLocalFile(sevenArchive));
+                QVERIFY2(session.project.error_message().isEmpty(),qPrintable(session.project.error_message()));
+                QVERIFY(ids()==sevenIds&&session.masteringChainState->execution_bindings()==bypassSevenBindings);
+                session.adapterModel->selectModuleByInstanceId(p2Text);
+                p2Editor=qobject_cast<app::StreamingTruePeakPreviewModuleAdapter*>(session.adapterModel->selected_module());
+                QVERIFY(p2Editor&&p2Editor->bypass());
+                QCOMPARE(p2Editor->drive_db(),1.25);
+                QCOMPARE(p2Editor->ceiling_db_tp(),-1.0);
+                QCOMPARE(p2Editor->margin_percent(),2);
+                QVERIFY(M18ProductCompleteBinding::reconcile_after_product_mutation(controllers,fanout));
+                session.previewController->request_preview();
+                QTRY_VERIFY_WITH_TIMEOUT(session.project.private_m12_audition_publication()==
+                    app::ProjectSessionViewModel::M12AuditionPublication::ready,180000);
+                const auto reopenedSeven=session.selector.processed_realization_snapshot();
+                QVERIFY(reopenedSeven);
+                QCOMPARE(app::internal::native_pcm_sha256(reopenedSeven->view()),bypassSevenHash);
+                p2Editor->setBypass(false);
+                QTRY_VERIFY_WITH_TIMEOUT(session.project.private_m12_audition_publication()==
+                    app::ProjectSessionViewModel::M12AuditionPublication::ready,180000);
+                const auto reenabledSeven=session.selector.processed_realization_snapshot();
+                QVERIFY(reenabledSeven);
+                QVERIFY(ids()==sevenIds&&session.masteringChainState->execution_bindings()==sevenBindings);
+                QCOMPARE(app::internal::native_pcm_sha256(reenabledSeven->view()),activeSevenHash);
+                qInfo("Canonical editor smoke: seventh ordinary P2 typed drive, bypass, archive and reenabled PCM PASS");
                 return;
             }
             if(nativeRateHz==44100U){
