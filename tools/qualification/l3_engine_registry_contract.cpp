@@ -1,6 +1,9 @@
 #include "l3_canonical_engine_registry.hpp"
+#include "l3_canonical_host_trial_budget.hpp"
 #include <cassert>
 #include <optional>
+#include <thread>
+#include <vector>
 
 using namespace rgsml::app::l3_automatch::canonical;
 
@@ -26,4 +29,14 @@ int main() {
     assert(calls==2U); // no implicit retry or fallback
     assert(dispatch_registered_engine(EngineSelection{},work)==42); // explicit next-call V1
     assert(calls==3U);
+    HostTrialBudget budget(7U);
+    std::atomic<unsigned> admitted{0U};
+    std::vector<std::thread> workers;
+    for(unsigned i=0U;i<8U;++i)workers.emplace_back([&]{
+        for(unsigned j=0U;j<8U;++j)if(budget.try_claim())++admitted;
+    });
+    for(auto& worker:workers)worker.join();
+    assert(admitted==7U&&budget.issued()==7U&&budget.denied());
+    HostTrialBudget zero(0U);
+    assert(!zero.try_claim()&&zero.issued()==0U&&zero.denied());
 }
