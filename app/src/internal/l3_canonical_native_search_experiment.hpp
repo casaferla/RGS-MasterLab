@@ -7,6 +7,7 @@
 #include "l3_canonical_host_trial_evaluator.hpp"
 #include "l3_canonical_host_trial_budget.hpp"
 #include "l3_canonical_host_engine_result_shape.hpp"
+#include "l3_canonical_host_receipt_store.hpp"
 #include <chrono>
 
 namespace rgsml::app::l3_automatch::canonical {
@@ -51,10 +52,19 @@ template<class Coordinates>
         fixed,fixed.measured_fixed,amount,assessment.corrective);
     const auto stopped=[&](){return cancellation&&cancellation->load(std::memory_order_acquire);};
     HostTrialBudget host_budget(budget.total_attempts-budget.reserved_fresh_attempts);
+    HostReceiptStore<NativeDraftQualification> receipts(budget.total_attempts-budget.reserved_fresh_attempts);
     const auto measure=[&](const CandidateDraft& trial)->std::optional<NativeDraftQualification> {
         if(!host_budget.try_claim()||!delta_permitted(baseline,trial,permissions))return {};
-        return evaluate_host_native_trial(baseline,trial,owners,originals,fixed,spec,generation,
+        auto observed=evaluate_host_native_trial(baseline,trial,owners,originals,fixed,spec,generation,
             amount,requested,independent_ceiling,file_based_lra_policy_attested,*context,cancellation);
+        if(observed&&observed->admissible_diagnostic()) {
+            // Preserve an immutable host-issued receipt; the V1 adapter
+            // still consumes a value copy for its legacy internal strategy.
+            const auto receipt=receipts.retain(std::move(*observed));
+            if(!receipt)return {};
+            return *receipt;
+        }
+        return observed;
     };
     const auto target_l01=budget.tonal_gain_attempts?
         corrective_l01_target(fixed,amount,requested):std::nullopt;
