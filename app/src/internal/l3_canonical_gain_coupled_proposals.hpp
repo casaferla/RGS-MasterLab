@@ -16,18 +16,27 @@ namespace rgsml::app::l3_automatch::canonical {
        inventory.bindings[target_index].request.slot==Slot::input_gain||
        inventory.bindings[target_index].request.slot==Slot::p2)return {};
     std::vector<double> values;
-    std::optional<std::size_t> gain_index;
+    std::optional<std::size_t> gain_index,primary_gain_index;
+    std::size_t gain_count=0U;
+    const auto primary=baseline.inventory.positions[0];
+    if(!primary||*primary>=baseline.chain.instances().size())return {};
+    const auto primary_id=baseline.chain.instances()[*primary].instance_id();
     for(std::size_t i=0;i<inventory.bindings.size();++i) {
         const auto& c=inventory.bindings[i];
         values.push_back(c.initial_u);
         if(c.request.slot==Slot::input_gain&&c.request.field==F::gain_db) {
-            if(gain_index)return {};
-            gain_index=i;
+            ++gain_count;
+            if(!gain_index)gain_index=i;
+            if(c.request.instance==primary_id)primary_gain_index=i;
         }
     }
     const auto exact=decode_coordinates(baseline,center,inventory,values);
     if(!exact||exact->candidate_identity!=center.candidate_identity)return {};
     std::vector<CandidateDraft> out;
+    // Keep the historical single-gain block. With multiple gains use the
+    // persisted primary identity, not whichever coordinate was emitted first.
+    // If it is not eligible, ordinary independent IDIR pairs remain available.
+    if(gain_count>1U)gain_index=primary_gain_index;
     if(!gain_index)return out;
     // At most 0.75 dB of input gain per joint probe, even in a coarse pass.
     const auto& g=inventory.bindings[*gain_index];
