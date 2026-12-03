@@ -1477,6 +1477,41 @@ private slots:
             {fixed->chain.instances().size(),transientId,"rgsml.dsp.streaming-true-peak-limiter",*limiter.value()}};
         QVERIFY(!canonical::stage_ordinary_additions(fixed->registry,fixed->chain,fixed->bindings,duplicate));
     }
+    void canonicalExpandedDraftEditsExactInstanceNotFamilyPosition() {
+        const auto base=canonical_fixture();QVERIFY(base);
+        const auto gain=dsp::GainParameters::create(2.0);
+        const auto updated=dsp::GainParameters::create(3.0);
+        const auto limiter=dsp::StreamingTruePeakLimiterParameters::create(-1.0,1.0,2);
+        QVERIFY(gain&&updated&&limiter);
+        const auto extra=id("be000000-0000-4000-8000-000000000724");
+        const std::vector<canonical::OrdinaryAddition> additions{
+            {6U,extra,"rgsml.dsp.gain",*gain.value()}};
+        const auto graph=canonical::stage_ordinary_additions(base->registry,base->chain,base->bindings,additions);
+        QVERIFY(graph);
+        std::array<std::optional<dsp::ModuleInstanceId>,7> primary{};
+        for(std::size_t k=0;k<7U;++k)primary[k]=base->bindings[k].instance_id;
+        const auto fixed=canonical::capture_additive_baseline(base->registry,graph->chain,graph->bindings,primary);
+        QVERIFY(fixed&&fixed->inventory.positions[6]==7U);
+        const std::array<canonical::SlotEdit,2> edits{{
+            {canonical::Slot::input_gain,extra,*updated.value(),false},
+            {canonical::Slot::p2,*primary[6],*limiter.value(),false}}};
+        const auto changed=canonical::draft_by_instance(*fixed,edits);
+        QVERIFY(changed);
+        QVERIFY(!canonical::draft(*fixed,edits)); // legacy singleton API stays strict
+        QVERIFY(changed->chain.instances()[6].instance_id()==extra);
+        QVERIFY(changed->bindings[0]==fixed->bindings[0]);
+        QVERIFY(changed->bindings[6].parameters==dsp::ModuleParameterPayload{*updated.value()});
+        QVERIFY(changed->bindings[7].parameters==dsp::ModuleParameterPayload{*limiter.value()});
+        for(std::size_t k=0;k<6U;++k)QVERIFY(changed->chain.instances()[k]==fixed->chain.instances()[k]);
+        auto wrong=edits;wrong[0].slot=canonical::Slot::peq;
+        QVERIFY(!canonical::draft_by_instance(*fixed,wrong));
+        wrong=edits;wrong[1]=wrong[0];
+        QVERIFY(!canonical::draft_by_instance(*fixed,wrong));
+        const auto unsafe=dsp::StreamingTruePeakLimiterParameters::create(-2.0,1.0,2);
+        QVERIFY(unsafe);wrong=edits;wrong[1].payload=*unsafe.value();
+        QVERIFY(!canonical::draft_by_instance(*fixed,wrong));
+        QVERIFY(!changed->authorizes_apply());
+    }
     void canonicalExpandedDeltaRequiresExplicitFamilyPermission() {
         const auto base=canonical_fixture();QVERIFY(base);
         const auto gain=dsp::GainParameters::create(2.0);QVERIFY(gain);

@@ -1,6 +1,7 @@
 #pragma once
 #include "l3_canonical_baseline.hpp"
 #include <limits>
+#include <algorithm>
 namespace rgsml::app::l3_automatch::canonical {
 struct SlotEdit final {
     Slot slot;
@@ -15,25 +16,38 @@ struct CandidateDraft final {
     m10_frozen::ExactCacheBytes baseline_identity, candidate_identity;
     [[nodiscard]] constexpr bool authorizes_apply()const noexcept{return false;}
 };
-// Complete new graph on the same IDs and order. Explicit edits only;
-// no transfer from REF_LINKED, no automatic enabling of suspended nodes.
-[[nodiscard]] inline std::optional<CandidateDraft> draft(
+// Complete new graph on the same IDs and order. Explicit edits only.
+// Multiple instances of the same family may coexist. Resolve by ID, not
+// position or first matching type. This is a private draft, not Apply.
+[[nodiscard]] inline std::optional<CandidateDraft> draft_by_instance(
     const Baseline& baseline,std::span<const SlotEdit> edits) {
-    if(!baseline.registry||edits.empty()||edits.size()>slot_types.size()||
+    if(!baseline.registry||!baseline.inventory.usable()||edits.empty()||
+       edits.size()>baseline.bindings.size()||
        baseline.chain.revision()==(std::numeric_limits<std::uint64_t>::max)()||
        !baseline.matches(baseline.chain,baseline.bindings))return {};
-    const auto inventory=inspect(baseline.chain,baseline.bindings);
-    if(!inventory.usable())return {};
     const auto before=baseline.chain.instances();
+    if(before.size()!=baseline.bindings.size())return {};
+    std::array<std::optional<dsp::ModuleInstanceId>,7> primary{};
+    for(std::size_t k=0;k<primary.size();++k)if(baseline.inventory.positions[k]){
+        const auto i=*baseline.inventory.positions[k];
+        if(i>=before.size())return {};
+        primary[k]=before[i].instance_id();
+    }
+    const auto checked=capture_additive_baseline(baseline.registry,baseline.chain,baseline.bindings,primary);
+    if(!checked||checked->graph_identity!=baseline.graph_identity||
+       checked->inventory.positions!=baseline.inventory.positions)return {};
     std::vector<dsp::ModuleInstance> nodes(before.begin(),before.end());
     auto bindings=baseline.bindings;
-    std::array<bool,7> seen{};
+    std::vector<bool> seen(nodes.size(),false);
     bool changed=false;
     for(const auto& edit:edits){
-        const auto k=slot_index(edit.slot);
-        if(!k||seen[*k]||!inventory.positions[*k])return {};
-        seen[*k]=true;
-        const auto i=*inventory.positions[*k];
+        const auto found=std::find_if(nodes.begin(),nodes.end(),[&](const auto& node){
+            return node.instance_id()==edit.instance;
+        });
+        if(found==nodes.end()||slot_for_type(found->module_type_id())!=edit.slot)return {};
+        const auto i=static_cast<std::size_t>(found-nodes.begin());
+        if(seen[i])return {};
+        seen[i]=true;
         auto& node=nodes[i];
         if(node.instance_id()!=edit.instance||!node.enabled()||
            node.controller_suspended()||node.domain_suspended())return {};
@@ -58,5 +72,22 @@ struct CandidateDraft final {
     if(!exact)return {};
     return CandidateDraft{baseline.registry,std::move(*chain.value()),std::move(bindings),
         baseline.graph_identity,std::move(*exact)};
+}
+// Preserve the current singleton coordinate solver contract. The expanded
+// private seam is available for qualification without silently changing
+// historical search topology or the existing Apply authority.
+[[nodiscard]] inline std::optional<CandidateDraft> draft(
+    const Baseline& baseline,std::span<const SlotEdit> edits) {
+    if(edits.size()>slot_types.size())return {};
+    const auto inventory=inspect(baseline.chain,baseline.bindings);
+    if(!inventory.usable())return {};
+    std::array<bool,7> seen{};
+    for(const auto& edit:edits){
+        const auto k=slot_index(edit.slot);
+        if(!k||seen[*k]||!inventory.positions[*k]||
+           baseline.chain.instances()[*inventory.positions[*k]].instance_id()!=edit.instance)return {};
+        seen[*k]=true;
+    }
+    return draft_by_instance(baseline,edits);
 }
 } // namespace rgsml::app::l3_automatch::canonical
