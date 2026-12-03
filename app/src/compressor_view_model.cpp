@@ -125,10 +125,11 @@ namespace {
 CompressorViewModel::CompressorViewModel(
     MasteringChainState* chainState,
     MasteringPreviewController* previewController,
-    QObject* parent)
+    QObject* parent,std::optional<dsp::ModuleInstanceId> target)
     : QObject(parent)
     , externalChainState_(chainState)
     , externalPreviewController_(previewController)
+    , targetInstance_(target)
 {
     if (!externalChainState_) {
         auto registry = dsp::ModuleRegistry::create_dsp_package_v1();
@@ -142,7 +143,7 @@ CompressorViewModel::CompressorViewModel(
 
     if (!externalPreviewController_) {
         ownedPreviewController_ = std::make_unique<MasteringPreviewController>(&active_chain_state());
-    } else if (externalChainState_ && !externalPreviewController_->preview_generation()) {
+    } else if (!targetInstance_ && externalChainState_ && !externalPreviewController_->preview_generation()) {
         externalPreviewController_->set_chain_state(externalChainState_);
     }
 
@@ -208,7 +209,7 @@ void CompressorViewModel::update_telemetry()
             // Accepted immutable BYPASS signature, not a GR measurement.
             // The resolver still requires this realization to be audible.
             render::CompressorTelemetrySidecar bypassEvidence{
-                active_chain_state().compressor_instance_id(), *acceptedId};
+                instance_id(), *acceptedId};
             bypassEvidence.valid = true;
             bypassEvidence.status = render::CompressorTelemetryStatus::BYPASS;
             resolver_.register_sidecar(std::move(bypassEvidence), true);
@@ -352,6 +353,25 @@ void CompressorViewModel::request_preview()
     active_preview_controller().request_preview();
 }
 
+dsp::ModuleInstanceId CompressorViewModel::instance_id() const noexcept {
+    return targetInstance_.value_or(active_chain_state().compressor_instance_id());
+}
+bool CompressorViewModel::instance_current() const noexcept {
+    return active_chain_state().parameters_for_instance<dsp::CompressorParameters>(instance_id())!=nullptr;
+}
+const dsp::CompressorParameters& CompressorViewModel::committed() const noexcept {
+    const auto* p=active_chain_state().parameters_for_instance<dsp::CompressorParameters>(instance_id());
+    static const auto defaults=*dsp::CompressorParameters::create_default().value();
+    return p?*p:defaults;
+}
+core::Status CompressorViewModel::write(const dsp::CompressorParameters& params,std::optional<bool> bypass) {
+    auto& state=active_chain_state();
+    if(targetInstance_)return state.set_instance_state(*targetInstance_,params,bypass);
+    const auto status=state.set_compressor_parameters(params);
+    if(!status||!bypass)return status;
+    return state.set_user_bypass(instance_id(),*bypass);
+}
+
 QString CompressorViewModel::detector_mode() const
 {
     return detector_mode_to_string(draftDetectorMode_);
@@ -364,47 +384,47 @@ QString CompressorViewModel::channel_link() const
 
 double CompressorViewModel::threshold_dbfs() const noexcept
 {
-    return active_chain_state().compressor_parameters().threshold_dbfs();
+    return committed().threshold_dbfs();
 }
 
 double CompressorViewModel::ratio() const noexcept
 {
-    return active_chain_state().compressor_parameters().ratio();
+    return committed().ratio();
 }
 
 double CompressorViewModel::knee_db() const noexcept
 {
-    return active_chain_state().compressor_parameters().knee_db();
+    return committed().knee_db();
 }
 
 double CompressorViewModel::attack_ms() const noexcept
 {
-    return active_chain_state().compressor_parameters().attack_ms();
+    return committed().attack_ms();
 }
 
 double CompressorViewModel::release_ms() const noexcept
 {
-    return active_chain_state().compressor_parameters().release_ms();
+    return committed().release_ms();
 }
 
 double CompressorViewModel::rms_time_constant_ms() const noexcept
 {
-    return active_chain_state().compressor_parameters().rms_time_constant_ms();
+    return committed().rms_time_constant_ms();
 }
 
 double CompressorViewModel::look_ahead_ms() const noexcept
 {
-    return active_chain_state().compressor_parameters().look_ahead_ms();
+    return committed().look_ahead_ms();
 }
 
 double CompressorViewModel::mix_percent() const noexcept
 {
-    return active_chain_state().compressor_parameters().mix_percent();
+    return committed().mix_percent();
 }
 
 double CompressorViewModel::makeup_gain_db() const noexcept
 {
-    return active_chain_state().compressor_parameters().makeup_gain_db();
+    return committed().makeup_gain_db();
 }
 
 QString CompressorViewModel::threshold_text() const
@@ -455,7 +475,7 @@ QString CompressorViewModel::makeup_gain_text() const
 bool CompressorViewModel::bypass() const noexcept
 {
     const auto& state = active_chain_state();
-    const auto res = state.is_bypassed(state.compressor_instance_id());
+    const auto res = state.is_bypassed(instance_id());
     return res ? *res.value() : false;
 }
 
@@ -743,11 +763,11 @@ void CompressorViewModel::commit_candidate_or_set_validation(
     validationField_.clear();
     validationMessage_.clear();
 
-    const auto& currentCommitted = active_chain_state().compressor_parameters();
+    const auto& currentCommitted = committed();
     if (*candidate.value() != currentCommitted) {
         const auto preSnapshot = capture_current_snapshot();
+        if(!instance_current()||!write(*candidate.value())){refreshFromAuthority();return;}
         push_undo_snapshot(preSnapshot);
-        static_cast<void>(active_chain_state().set_compressor_parameters(*candidate.value()));
     }
 
     emit changed();
@@ -1144,6 +1164,7 @@ void CompressorViewModel::setCurveHandleDraft(const QString& handleId, double in
 
 bool CompressorViewModel::commitDraft()
 {
+    if(!instance_current())return false;
     bool tOk = false, rOk = false, kOk = false, aOk = false, relOk = false, rmsOk = false, laOk = false, mOk = false, mkOk = false;
     const double tVal = draftThresholdText_.toDouble(&tOk);
     const double rVal = draftRatioText_.toDouble(&rOk);
@@ -1195,11 +1216,11 @@ bool CompressorViewModel::commitDraft()
     validationField_.clear();
     validationMessage_.clear();
 
-    const auto& currentCommitted = active_chain_state().compressor_parameters();
+    const auto& currentCommitted = committed();
     if (*candidate.value() != currentCommitted) {
         const auto preSnapshot = capture_current_snapshot();
+        if(!instance_current()||!write(*candidate.value())){refreshFromAuthority();return false;}
         push_undo_snapshot(preSnapshot);
-        static_cast<void>(active_chain_state().set_compressor_parameters(*candidate.value()));
         refreshFromAuthority();
         request_preview();
     } else {
@@ -1216,14 +1237,10 @@ void CompressorViewModel::cancelDraft()
 
 void CompressorViewModel::setBypass(bool bypassed)
 {
-    if (bypass() == bypassed) {
-        return;
-    }
-    const auto preSnapshot = capture_current_snapshot();
+    if (!instance_current()||bypass()==bypassed)return;
+    const auto preSnapshot=capture_current_snapshot();
+    if(!active_chain_state().set_user_bypass(instance_id(),bypassed))return;
     push_undo_snapshot(preSnapshot);
-
-    auto& state = active_chain_state();
-    static_cast<void>(state.set_user_bypass(state.compressor_instance_id(), bypassed));
 
     emit changed();
     request_preview();
@@ -1236,10 +1253,9 @@ void CompressorViewModel::undo()
     }
     const auto preSnapshot = capture_current_snapshot();
     const auto prevSnapshot = undoStack_.back();
+    if(!restore_snapshot(prevSnapshot))return;
     undoStack_.pop_back();
     redoStack_.push_back(preSnapshot);
-
-    restore_snapshot(prevSnapshot);
     emit changed();
     request_preview();
 }
@@ -1251,10 +1267,9 @@ void CompressorViewModel::redo()
     }
     const auto preSnapshot = capture_current_snapshot();
     const auto nextSnapshot = redoStack_.back();
+    if(!restore_snapshot(nextSnapshot))return;
     redoStack_.pop_back();
     undoStack_.push_back(preSnapshot);
-
-    restore_snapshot(nextSnapshot);
     emit changed();
     request_preview();
 }
@@ -1262,16 +1277,13 @@ void CompressorViewModel::redo()
 void CompressorViewModel::resetToDefault()
 {
     const auto defaultParams = *dsp::CompressorParameters::create_default().value();
-    if (active_chain_state().compressor_parameters() == defaultParams && bypass()) {
+    if (committed() == defaultParams && bypass()) {
         return; // Already default and bypassed
     }
 
-    const auto preSnapshot = capture_current_snapshot();
+    const auto preSnapshot=capture_current_snapshot();
+    if(!instance_current()||!write(defaultParams,true))return;
     push_undo_snapshot(preSnapshot);
-
-    auto& state = active_chain_state();
-    static_cast<void>(state.set_compressor_parameters(defaultParams));
-    static_cast<void>(state.set_user_bypass(state.compressor_instance_id(), true));
 
     refreshFromAuthority();
     request_preview();
@@ -1293,9 +1305,7 @@ void CompressorViewModel::resetTelemetryForNewSource()
 void CompressorViewModel::resetForNewSource()
 {
     const auto defaultParams = *dsp::CompressorParameters::create_default().value();
-    auto& state = active_chain_state();
-    static_cast<void>(state.set_compressor_parameters(defaultParams));
-    static_cast<void>(state.set_user_bypass(state.compressor_instance_id(), true));
+    if(!instance_current()||!write(defaultParams,true))return;
 
     undoStack_.clear();
     redoStack_.clear();
@@ -1307,7 +1317,7 @@ void CompressorViewModel::resetForNewSource()
 void CompressorViewModel::refreshFromAuthority()
 {
     curveCacheValid_ = false;
-    const auto& params = active_chain_state().compressor_parameters();
+    const auto& params = committed();
     draftDetectorMode_ = params.detector_mode();
     draftChannelLink_ = params.channel_link();
     draftThresholdDbfs_ = params.threshold_dbfs();
@@ -1348,18 +1358,16 @@ void CompressorViewModel::push_undo_snapshot(CompressorStateSnapshot previousSna
 CompressorViewModel::CompressorStateSnapshot CompressorViewModel::capture_current_snapshot() const
 {
     return CompressorStateSnapshot{
-        .parameters = active_chain_state().compressor_parameters(),
+        .parameters = committed(),
         .bypass = bypass(),
     };
 }
 
-void CompressorViewModel::restore_snapshot(const CompressorStateSnapshot& snapshot)
+bool CompressorViewModel::restore_snapshot(const CompressorStateSnapshot& snapshot)
 {
-    auto& state = active_chain_state();
-    static_cast<void>(state.set_compressor_parameters(snapshot.parameters));
-    static_cast<void>(state.set_user_bypass(state.compressor_instance_id(), snapshot.bypass));
-
+    if(!instance_current()||!write(snapshot.parameters,snapshot.bypass))return false;
     refreshFromAuthority();
+    return true;
 }
 
 }  // namespace rgsml::app

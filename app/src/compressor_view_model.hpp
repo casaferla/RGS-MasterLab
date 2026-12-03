@@ -86,12 +86,16 @@ public:
     explicit CompressorViewModel(
         MasteringChainState* chainState = nullptr,
         MasteringPreviewController* previewController = nullptr,
-        QObject* parent = nullptr);
+        QObject* parent = nullptr,
+        std::optional<dsp::ModuleInstanceId> target=std::nullopt);
     ~CompressorViewModel() override = default;
 
     CompressorViewModel(const CompressorViewModel&) = delete;
     CompressorViewModel& operator=(const CompressorViewModel&) = delete;
 
+    [[nodiscard]] dsp::ModuleInstanceId instance_id() const noexcept;
+    [[nodiscard]] bool instance_current() const noexcept;
+    [[nodiscard]] MasteringPreviewController* preview_controller() const noexcept {return &active_preview_controller();}
     [[nodiscard]] QString detector_mode() const;
     [[nodiscard]] QString channel_link() const;
     [[nodiscard]] double threshold_dbfs() const noexcept;
@@ -203,7 +207,9 @@ private:
     void request_preview();
     void push_undo_snapshot(CompressorStateSnapshot previousSnapshot);
     [[nodiscard]] CompressorStateSnapshot capture_current_snapshot() const;
-    void restore_snapshot(const CompressorStateSnapshot& snapshot);
+    [[nodiscard]] bool restore_snapshot(const CompressorStateSnapshot& snapshot);
+    [[nodiscard]] const dsp::CompressorParameters& committed() const noexcept;
+    [[nodiscard]] core::Status write(const dsp::CompressorParameters& params,std::optional<bool> bypass=std::nullopt);
 
     void commit_candidate_or_set_validation(
         dsp::CompressorDetectorMode detectorMode,
@@ -224,6 +230,7 @@ private:
     MasteringPreviewController* externalPreviewController_{nullptr};
     std::unique_ptr<MasteringPreviewController> ownedPreviewController_;
 
+    std::optional<dsp::ModuleInstanceId> targetInstance_;
     QString validationField_;
     QString validationMessage_;
 
