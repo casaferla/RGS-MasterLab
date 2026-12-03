@@ -228,7 +228,7 @@ void M12NativeProjectCarrierTest::legacyCorrectionBridgePreservesOrderedDuplicat
         id("df100000-0000-4000-8000-000000000010"),
         id("df100000-0000-4000-8000-000000000011"),
         id("df100000-0000-4000-8000-000000000012")};
-    const auto& linked=legacy.value()->exact_native_chain;
+    const auto& linked=legacy.value()->chain;
     const auto& bindings=legacy.value()->exact_bindings;
     const auto bridge=can::stage_legacy_correction_as_ordinary(registry,*manual.value(),fixed,linked,bindings,ids);
     QVERIFY(bridge&&!bridge->authorizes_apply()&&bridge->requires_fresh_native_verification());
