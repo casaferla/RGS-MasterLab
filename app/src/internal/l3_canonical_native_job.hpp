@@ -42,6 +42,20 @@ public:
         return NativeDraftJob{baseline,std::move(candidate),owners.current_owner,
             owners.current_prepared,owners.maximum_block_frames,true};
     }
+    // A verified graph may be carried across worker, review and readback
+    // without recreating identities or trusting a different proposal.
+    [[nodiscard]] static std::optional<NativeDraftJob> recreate_additions(
+        const Baseline& baseline,const CandidateDraft& candidate,
+        const m10_frozen::P2NativeProductWorkerScope& owners,
+        std::span<const core::Uuid> protected_ids={}) {
+        if(candidate.registry!=baseline.registry||candidate.baseline_identity!=baseline.graph_identity)return {};
+        const auto adds=reconstruct_ordinary_additions(baseline.registry,baseline.chain,baseline.bindings,
+            candidate.chain,candidate.bindings,protected_ids);
+        if(!adds)return {};
+        auto job=create_additions(baseline,*adds,owners,protected_ids);
+        if(!job||job->candidate().candidate_identity!=candidate.candidate_identity)return {};
+        return job;
+    }
     [[nodiscard]] core::Result<render::RenderResult> execute()const {
         if(!additions_only_)return render_draft(baseline_,candidate_,prepared_->view(),maximum_block_frames_);
         using R=core::Result<render::RenderResult>;

@@ -920,30 +920,13 @@ core::Result<MasteringChainState> MasteringChainState::prepare_ordinary_addition
        nextChain.context()!=chain_.context())
         return invalid("ORDINARY_ADDITIONS_STATE_CONTEXT_INVALID");
 
-    // Reconstruct only new nodes using original-gap coordinates. Do not
-    // trust a caller-supplied graph just because its count increased.
-    std::vector<can::OrdinaryAddition> additions;
-    std::size_t old=0;
-    for(std::size_t i=0;i<next.size();++i){
-        if(nextBindings[i].instance_id!=next[i].instance_id())
-            return invalid("ORDINARY_ADDITIONS_STATE_BINDING_ORDER");
-        if(old<prior.size()&&next[i].instance_id()==prior[old].instance_id()){
-            if(next[i]!=prior[old]||nextBindings[i]!=before[old])
-                return invalid("ORDINARY_ADDITIONS_STATE_BASE_CHANGED");
-            ++old;
-        }else{
-            additions.push_back({old,next[i].instance_id(),
-                std::string(next[i].module_type_id()),nextBindings[i].parameters});
-        }
-    }
-    if(old!=prior.size())return invalid("ORDINARY_ADDITIONS_STATE_BASE_MISSING");
     std::vector<core::Uuid> ids(protectedProjectIds.begin(),protectedProjectIds.end());
     ids.push_back(chain_id_);
+    const auto reconstructed=can::reconstruct_ordinary_additions(registry_,chain_,before,nextChain,nextBindings,ids);
+    if(!reconstructed)return invalid("ORDINARY_ADDITIONS_STATE_EXACT_RECONSTRUCTION_FAILED");
+    const auto& additions=*reconstructed;
     auto staged=can::stage_ordinary_additions(registry_,chain_,before,additions,ids);
-    if(!staged||staged->chain.revision()!=nextChain.revision()||
-       !std::equal(staged->chain.instances().begin(),staged->chain.instances().end(),next.begin(),next.end())||
-       !std::equal(staged->bindings.begin(),staged->bindings.end(),nextBindings.begin(),nextBindings.end()))
-        return invalid("ORDINARY_ADDITIONS_STATE_EXACT_RECONSTRUCTION_FAILED");
+    if(!staged)return invalid("ORDINARY_ADDITIONS_STATE_EXACT_RECONSTRUCTION_FAILED");
 
     auto after=*this;
     after.chain_=std::move(staged->chain);
