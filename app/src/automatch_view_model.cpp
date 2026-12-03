@@ -782,6 +782,12 @@ QVariantList AutoMatchViewModel::search_preview_match()const {
     }
     return result;
 }
+QVariantList AutoMatchViewModel::review_preview_match()const {
+    if(!owner()||retirePreviousProject_||transfer_busy()||transfer_ready()||!canonical_selected())return {};
+    const auto* amount=canonicalAction_->review_preview_amount();
+    const auto* reporting=canonicalAction_->review_preview_reporting();
+    return amount&&reporting?a::measured_ui_reporting(*amount,*reporting):QVariantList{};
+}
 QStringList AutoMatchViewModel::evaluating_dsp_types()const {
     QStringList out;
     if(!owner()||retirePreviousProject_||!candidate_activity_)return out;
