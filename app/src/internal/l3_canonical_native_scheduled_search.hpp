@@ -10,6 +10,7 @@
 #include "l3_canonical_dynamics_pair_schedule.hpp"
 
 namespace rgsml::app::l3_automatch::canonical {
+enum class RecoveryTerminalGain:std::uint8_t {off,drive,input};
 struct ScheduledSearchPolicy final {
     SearchBudget budget{};
     bool allow_combined_stereo_hypothesis{};
@@ -26,6 +27,7 @@ struct ScheduledSearchPolicy final {
     bool robust_tonal_refit{};
     bool adaptive_dynamics{};
     bool tonal_geometry{};
+    RecoveryTerminalGain recovery_terminal_gain{RecoveryTerminalGain::off};
 };
 struct GainHypothesisContext final {
     std::optional<double> fixed_peak_linear,residual_db;
@@ -71,9 +73,23 @@ struct NativeScheduledSearch final {
         amount,requested,independent_ceiling,std::move(allocate),project_ids,
         policy.allow_mixed_direction_proposal,policy.allow_crest_probe,policy.robust_tonal_refit,policy.adaptive_dynamics,policy.tonal_geometry);
     if(!bank||stopped())return {};
-    const auto by_domain=domain_seed_requests(baseline,*bank,gate.corrective,policy.allow_combined_stereo_hypothesis,
+    auto by_domain=domain_seed_requests(baseline,*bank,gate.corrective,policy.allow_combined_stereo_hypothesis,
         policy.p2_coordinates.has_value()&&permissions.allow_payload_change[6]);
     if(!by_domain)return {};
+    // Deliberately isolated topology experiment: same search cap and
+    // objective, first loudness hypothesis uses the real terminal.
+    // Product's protected-P2 admission remains unchanged.
+    if(policy.recovery_terminal_gain!=RecoveryTerminalGain::off) {
+        if(!baseline.inventory.has_p2()||baseline.chain.instances().back().active()||
+           !policy.p2_coordinates||!permissions.allow_payload_change[6]||
+           !permissions.allow_activation[6])return {};
+        for(auto& req:(*by_domain)[3]) {
+            if(req.family.loudness!=m09_frozen::LoudnessMode::gain)continue;
+            req.family.loudness=m09_frozen::LoudnessMode::gain_with_terminal_limiter;
+            req.gain_destination=policy.recovery_terminal_gain==RecoveryTerminalGain::drive?
+                GainDestination::p2_drive:GainDestination::input_gain;
+        }
+    }
     auto order=policy.diversified_joint_hypotheses?
         diverse_joint_seed_schedule(baseline,*bank,*by_domain,permissions,policy.domain_order):
         joint_seed_schedule(baseline,*bank,*by_domain,permissions,policy.domain_order);
