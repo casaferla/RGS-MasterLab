@@ -908,6 +908,7 @@ ApplicationWindow {
         property bool labelAbove: true
         readonly property bool live: amountControl.matching
             && !!amountControl.amountStore && amountControl.amountStore.amountsEditable
+            && (!amountControl.directMode || (!!root.appAutoMatchModel && root.appAutoMatchModel.canStart))
         readonly property bool buttonMode: root.endpointButtonMode && matching
         readonly property bool endpointOn: buttonMode && !!amountStore && amountStore.endpointSelected(amountIndex)
         readonly property bool directMode: root.endpointDirectMode && matching
@@ -936,7 +937,7 @@ ApplicationWindow {
                 const rows = vm.searchPreviewMatch
                 if (rows && rows.length === 5) {
                     const row = rows[amountIndex]
-                    if (directMode && amountIndex === 0 && !amountStore.allEndpointsSelected)
+                    if (directMode && amountIndex === 0 && amountStore.lastEndpointIndex !== 0)
                         return {stage: "Global Total unavailable during single-domain search", available: false}
                     return {stage: "Provisional candidate (" + row.phase + ")",
                             available: row.available === true && Number.isFinite(row.rawPercentage),
@@ -970,6 +971,7 @@ ApplicationWindow {
             if (directMode) {
                 return knobItem.visible && !numericItem.visible && !numericItem.enabled
                     && knobItem.directEndpoint && knobItem.selectionMode
+                    && knobItem.editable === amountControl.live
                     && knobItem.formatEndpointDisplay(false, 0) === "—"
                     && knobItem.formatEndpointDisplay(true, 0) === "0%"
                     && knobItem.formatEndpointDisplay(true, 37.2) === "37%"
@@ -1191,8 +1193,9 @@ ApplicationWindow {
             && !root.appAutoMatchModel.busy && !root.appAutoMatchModel.canAdopt
             && !root.appAutoMatchModel.transferReady && !root.monitorExclusive
 
-        // Do not rewrite an old saved Amount on load. The first deliberate
-        // toggle or endpoint-mode search commits a binary selection.
+        // Historical Amount/toggle preferences remain compatible. Direct
+        // command buttons no longer edit Amount; their invocation owns its
+        // parameters in the native operation rather than in saved fields.
         readonly property bool allEndpointsSelected: amountValues[0] > 0
             && amountValues.slice(1).every(n => n > 0)
         readonly property bool anyEndpointSelected: amountValues[0] > 0
@@ -1220,16 +1223,19 @@ ApplicationWindow {
         function startEndpoint(index) {
             const match = root.appAutoMatchModel
             if (!root.endpointDirectMode || !amountsEditable || !match || !match.canStart) return false
-            const next = endpointInvocationValues(index)
-            if (!next || !persistAmountValues(next)) return false
-            amountDrafts = next.map(n => String(n))
+            if (!endpointInvocationValues(index)) return false
+            // No Amount write before dispatch (and no stale mutation on
+            // failure). Native Joint/Domain commands own their captured mask.
             const started = index === 0 ? match.startJoint() : match.startDomain(index - 1)
-            if (started === true) lastEndpointIndex = index
-            resultsRequested = started === true
-            return started === true
+            if (started !== true) return false
+            lastEndpointIndex = index
+            resultsRequested = true
+            return true
         }
         function endpointSelected(index) {
-            return index === 0 ? (root.endpointDirectMode ? allEndpointsSelected : anyEndpointSelected) : amountValues[0] > 0 && amountValues[index] > 0
+            if (root.endpointDirectMode)
+                return lastEndpointIndex === 0 || lastEndpointIndex === index
+            return index === 0 ? anyEndpointSelected : amountValues[0] > 0 && amountValues[index] > 0
         }
         function endpointValues() {
             const domains = amountValues.slice(1).map(n => amountValues[0] > 0 && n > 0 ? 100 : 0)
