@@ -50,7 +50,7 @@ namespace rgsml::app::l3_automatch::canonical {
 // search budget and already validated legacy P2 drive rule. The actual
 // installed limiter's ceiling and margin remain immutable.
 [[nodiscard]] inline std::optional<ScheduledSearchPolicy>
-clean_ui_existing_instance_policy(const NativeQtSearchPolicy& policy) {
+clean_ui_existing_instance_policy(const NativeQtSearchPolicy& policy,bool mixed=false) {
     auto research=clean_ui_search_policy(policy);
     research.allow_combined_stereo_hypothesis=false;
     research.diversified_joint_hypotheses=false;
@@ -61,6 +61,7 @@ clean_ui_existing_instance_policy(const NativeQtSearchPolicy& policy) {
     if(!p2||!m09_frozen::valid_native_owned_p2_seed(*p2))return {};
     research.p2_coordinates=p2->policy;
     research.existing_instance_ordinary=true;
+    research.mixed_ordinary_search=mixed;
     return research;
 }
 } // namespace rgsml::app::l3_automatch::canonical
