@@ -229,6 +229,22 @@ jobs:
           if (Test-Path -LiteralPath $out) { Get-Content $out -Tail 40 }
           if (Test-Path -LiteralPath $err) { Get-Content $err -Tail 80 }
           if ($p.ExitCode -ne 0) { throw "L3_ARTIFACT_COLD_SMOKE_FAILURE=$($p.ExitCode)" }
+          if (!(Select-String -LiteralPath $out -SimpleMatch 'AUTOMATCH_PRODUCT_STARTUP_MODE=direct' -Quiet)) { throw 'L3_DIRECT_DEFAULT_STARTUP_MISSING' }
+          # The same short deployment smoke also exercises explicit legacy
+          # recovery. No second screenshot session or musical search.
+          $legacyOut=Join-Path $env:RUNNER_TEMP 'l3-artifact-legacy-cold-out.log'
+          $legacyErr=Join-Path $env:RUNNER_TEMP 'l3-artifact-legacy-cold-err.log'
+          $env:RGSML_AM_ENDPOINT_DIRECT_TEST='1'
+          $env:RGSML_AM_ENDPOINT_BUTTON_TEST='1'
+          try {
+            $p=Start-Process -FilePath $exe -ArgumentList @('--rgsml-deploy-smoke','--rgsml-automatch-legacy-amount') -PassThru -Wait -RedirectStandardOutput $legacyOut -RedirectStandardError $legacyErr
+            if (Test-Path -LiteralPath $legacyOut) { Get-Content $legacyOut -Tail 40 }
+            if (Test-Path -LiteralPath $legacyErr) { Get-Content $legacyErr -Tail 80 }
+            if ($p.ExitCode -ne 0 -or !(Select-String -LiteralPath $legacyOut -SimpleMatch 'AUTOMATCH_PRODUCT_STARTUP_MODE=legacy-amount' -Quiet)) { throw 'L3_EXPLICIT_LEGACY_RECOVERY_STARTUP_FAILED' }
+          } finally {
+            Remove-Item Env:RGSML_AM_ENDPOINT_DIRECT_TEST -ErrorAction SilentlyContinue
+            Remove-Item Env:RGSML_AM_ENDPOINT_BUTTON_TEST -ErrorAction SilentlyContinue
+          }
           Write-Host 'L3_STANDALONE_COLD_SMOKE=PASS'
       - name: Capture actual direct AutoMatch and all ordinary Product contexts
         shell: pwsh

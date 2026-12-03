@@ -1308,6 +1308,12 @@ int main(int argc, char* argv[])
         m18Controllers,m18Fanout,auditionSelector,goldSelection,nullptr,directOrdinaryProductCandidate);
     auto& autoMatchViewModel=*autoMatchOwner;
     autoMatchViewModel.bind_offline_transport(playbackTransport);
+    if(deploySmoke){
+        const auto mode=autoMatchViewModel.endpoint_direct_mode()?"direct":
+            autoMatchViewModel.endpoint_button_mode()?"toggle":"legacy-amount";
+        std::fprintf(stdout,"AUTOMATCH_PRODUCT_STARTUP_MODE=%s\n",mode);
+        std::fflush(stdout);
+    }
     // CI #120 qualified the real canonical owner lifecycle. Clean ordinary
     // projects now use it by default; exact historic linked owners retain
     // compatibility, and incompatible graphs never migrate silently.
