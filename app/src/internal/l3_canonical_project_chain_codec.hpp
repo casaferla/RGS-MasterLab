@@ -7,7 +7,7 @@
 namespace rgsml::app::l3_automatch::canonical {
 // Nonpublishing carrier only. Project metadata and owner admission
 // require a separate transaction; this is not a persistence receipt.
-[[nodiscard]] inline std::optional<project::Chain> encode_project_chain(
+[[nodiscard]] inline std::optional<project::Chain> encode_instance_graph_carrier(
     core::Uuid chain_id,const dsp::ProcessingChain& chain,
     std::span<const dsp::ModuleExecutionBinding> bindings,const dsp::ModuleRegistry& registry) {
     const auto context=chain.context();
@@ -15,7 +15,6 @@ namespace rgsml::app::l3_automatch::canonical {
        (context.segment!=dsp::ChainSegment::MANUAL&&context.segment!=dsp::ChainSegment::REF_LINKED)||
        !m10_frozen::exact_native_graph_content(chain,bindings,registry))return {};
     const bool manual=context.segment==dsp::ChainSegment::MANUAL;
-    if(manual&&!inspect(chain,bindings).usable())return {};
     project::Chain result;
     result.chainId=chain_id;result.stage="MASTER";result.segment=manual?"MANUAL":"REF_LINKED";
     result.revision=chain.revision();
@@ -50,5 +49,13 @@ namespace rgsml::app::l3_automatch::canonical {
         result.modules.push_back(std::move(module));
     }
     return result;
+}
+// Keep the existing canonical Product admission intact. The instance
+// carrier above is reusable for nonpublishing topology experiments.
+[[nodiscard]] inline std::optional<project::Chain> encode_project_chain(
+    core::Uuid chain_id,const dsp::ProcessingChain& chain,
+    std::span<const dsp::ModuleExecutionBinding> bindings,const dsp::ModuleRegistry& registry) {
+    if(chain.context().segment==dsp::ChainSegment::MANUAL&&!inspect(chain,bindings).usable())return {};
+    return encode_instance_graph_carrier(chain_id,chain,bindings,registry);
 }
 } // namespace rgsml::app::l3_automatch::canonical
