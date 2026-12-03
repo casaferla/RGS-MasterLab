@@ -1,6 +1,6 @@
 #include "internal/l3_m12_ref_linked_project_carrier.hpp"
 #include "internal/l3_canonical_ordinary_additions.hpp"
-#include "internal/l3_canonical_project_chain_decode.hpp"
+#include "internal/l3_ordinary_expanded_project_draft.hpp"
 #include "internal/l3_m12_project_transaction_draft.hpp"
 #include "internal/l3_m12_p2_persisted_sound_guard.hpp"
 #include "internal/l3_m12_exact_postcommit_readback.hpp"
@@ -137,6 +137,7 @@ private slots:
     void optimizedManualP2CannotBeSilentlyPersistedAsDifferentSound();
     void ownedP2AndGainRoundtripUpdateAndSuspend();
     void extraOrdinaryInstancesUseExistingTypedCarrier();
+    void expandedOrdinaryProjectArchivePreservesPrimaryIdsAndExactBindings();
 };
 void M12NativeProjectCarrierTest::extraOrdinaryInstancesUseExistingTypedCarrier() {
     namespace can=rgsml::app::l3_automatch::canonical;
@@ -191,6 +192,85 @@ void M12NativeProjectCarrierTest::extraOrdinaryInstancesUseExistingTypedCarrier(
     // The existing production gate has NOT been opened by the carrier.
     QVERIFY(!can::encode_project_chain(carrier->chainId,staged->chain,staged->bindings,*registry));
     QVERIFY(!can::decode_ordinary_project_chain(*carrier,registry));
+}
+void M12NativeProjectCarrierTest::expandedOrdinaryProjectArchivePreservesPrimaryIdsAndExactBindings() {
+    namespace can=app::l3_automatch::canonical;
+    auto registry=dsp::ModuleRegistry::create_dsp_package_v1();QVERIFY(registry);
+    const auto primaryGain=id("dd000000-0000-4000-8000-000000000001");
+    const auto primaryEq=id("dd000000-0000-4000-8000-000000000002");
+    const auto compressor=id("dd000000-0000-4000-8000-000000000003");
+    const auto extraEq=id("dd000000-0000-4000-8000-000000000004");
+    const auto lateGain=id("dd000000-0000-4000-8000-000000000005");
+    const auto chainId=uuid("dd000000-0000-4000-8000-000000000006");
+    auto live=app::MasteringChainState::create_default(*registry.value(),chainId,primaryGain,primaryEq,compressor);
+    QVERIFY(live);
+    auto owner=live.value()->registry_snapshot();QVERIFY(owner);
+    const auto band=dsp::EqBandParameters::create(uuid("dd000000-0000-4000-8000-000000000007"),
+        true,dsp::EqFilterType::BELL,dsp::EqRouting::STEREO,dsp::BellPayload{1200.0,2.0,0.707});
+    QVERIFY(band);
+    const auto eq=dsp::ParametricEqParameters::create({*band.value()});
+    const auto gain=dsp::GainParameters::create(3.0);QVERIFY(eq&&gain);
+    const auto priorBindings=live.value()->execution_bindings();
+    const auto prior=can::encode_instance_graph_carrier(chainId,live.value()->chain(),priorBindings,*owner);QVERIFY(prior);
+    project::ProjectDocument doc;
+    doc.projectId=uuid("dd000000-0000-4000-8000-000000000008");
+    doc.displayName="Expanded ordinary archive";
+    doc.sourceResourceId=uuid("dd000000-0000-4000-8000-000000000009");
+    doc.resources.push_back({doc.sourceResourceId,"AUDIO",
+        {{"rgsml.windows.local-file","C:/source.wav","source.wav"}},std::nullopt});
+    doc.pipeline.masteringChainId=chainId;doc.chains.push_back(*prior);
+    const auto unrelated=project::OpaqueJsonValue::parse(R"({"future":{"untouched":true}})");
+    QVERIFY(unrelated);doc.extensions=*unrelated.value();
+    const auto before=project::ProjectSnapshot::create(doc);QVERIFY(before);
+    const std::vector<can::OrdinaryAddition> additions{
+        {2U,extraEq,"rgsml.dsp.parametric-eq",*eq.value()},
+        {3U,lateGain,"rgsml.dsp.gain",*gain.value()}};
+    const auto stage=can::stage_ordinary_additions(owner,live.value()->chain(),priorBindings,additions);
+    QVERIFY(stage);
+    const auto draft=can::prepare_expanded_ordinary_additions_project(*before.value(),*live.value(),
+        stage->chain,stage->bindings);
+    QVERIFY(draft&&!draft->authorizes_project_commit());
+    QVERIFY(draft->before_matches(*before.value()));
+    QCOMPARE(draft->after.document().chains.front().modules.size(),std::size_t{5});
+    QVERIFY(live.value()->execution_bindings()==priorBindings);
+    QVERIFY(!can::stage_expanded_ordinary_project_restore(*before.value(),owner));
+
+    auto savedIdentity=can::read_ordinary_primary_identity(draft->after.document().extensions);
+    QVERIFY(savedIdentity&&savedIdentity.value()->has_value());
+    QVERIFY(can::ordinary_primary_identity_equal(savedIdentity.value()->value(),can::ordinary_primary_identity_of(*live.value())));
+    const auto removed=can::with_ordinary_primary_identity(draft->after.document().extensions,std::nullopt);
+    QVERIFY(removed&&*removed.value()==*unrelated.value());
+    const auto zipped=std::make_shared<M12ZipStorage>();
+    QVERIFY(project::ProjectRepository::save_create_new(draft->after,
+        std::make_unique<M12ZipEndpoint>(zipped),
+        [zipped]()->core::Result<std::unique_ptr<core::IResourceReader>>{
+            return core::Result<std::unique_ptr<core::IResourceReader>>::success(std::make_unique<M12ZipEndpoint>(zipped));}));
+    const auto reopened=project::ProjectRepository::open(std::make_unique<M12ZipEndpoint>(zipped));
+    QVERIFY(reopened);
+    QVERIFY(m::m12_exact_project_snapshot_equal(draft->after,*reopened.value()));
+    auto state=can::stage_expanded_ordinary_project_restore(*reopened.value(),owner);
+    QVERIFY(state);
+    QVERIFY(state->execution_bindings()==stage->bindings);
+    QCOMPARE(state->gain_instance_id(),primaryGain);
+    QCOMPARE(state->eq_instance_id(),primaryEq);
+    const auto originalEq=state->execution_binding(primaryEq);
+    QVERIFY(state->set_user_bypass(extraEq,true));
+    QVERIFY(*state->is_bypassed(extraEq).value());QVERIFY(!*state->is_bypassed(primaryEq).value());
+    QVERIFY(state->execution_binding(primaryEq)==originalEq);
+
+    auto changed=reopened.value()->document();
+    changed.extensions=*removed.value();
+    const auto missing=project::ProjectSnapshot::create(changed);
+    QVERIFY(missing);QVERIFY(!can::stage_expanded_ordinary_project_restore(*missing.value(),owner));
+    changed=reopened.value()->document();
+    auto wrong=savedIdentity.value()->value();wrong.ids.eq=lateGain;
+    const auto wrongExtension=can::with_ordinary_primary_identity(changed.extensions,wrong);
+    QVERIFY(wrongExtension);changed.extensions=*wrongExtension.value();
+    const auto wrongSnapshot=project::ProjectSnapshot::create(changed);
+    QVERIFY(wrongSnapshot);QVERIFY(!can::stage_expanded_ordinary_project_restore(*wrongSnapshot.value(),owner));
+    changed=before.value()->document();changed.displayName="Changed";
+    const auto changedBefore=project::ProjectSnapshot::create(changed);QVERIFY(changedBefore);
+    QVERIFY(!draft->before_matches(*changedBefore.value()));
 }
 void M12NativeProjectCarrierTest::ownedP2AndGainRoundtripUpdateAndSuspend() {
     auto base=dsp::ModuleRegistry::create_dsp_package_v1();
