@@ -3079,8 +3079,13 @@ private slots:
                 QVERIFY(expandedWinner.chain.instances()[k]==expandedBase->chain.instances()[k]);
             const auto expandedPreview=canonical::ApplyPreview::stage(*expandedBase,expandedWinner,
                 *expandedSearch->experiment->selected_evidence,*expandedSearch->experiment->fresh,
-                expandedOwners,*expandedFixed,expandedGeneration,amount,requested,0.0,*linked.value(),{},expandedConsent,false);
-            QVERIFY(expandedPreview&&expandedPreview->uses_instance_graph()&&expandedPreview->additions().empty());
+                expandedOwners,*expandedFixed,expandedGeneration,amount,requested,0.0,*linked.value(),{},expandedConsent,false,true);
+            QVERIFY(expandedPreview&&expandedPreview->direct_endpoint()&&expandedPreview->uses_instance_graph()&&expandedPreview->additions().empty());
+            QVERIFY(expandedPreview->transaction_preflight_current(expandedOwners,*expandedFixed,expandedGeneration,
+                amount,requested,0.0,*linked.value(),{},expandedConsent,false));
+            auto revoked=expandedConsent;revoked.allow_payload_change[0]=false;
+            QVERIFY(!expandedPreview->transaction_preflight_current(expandedOwners,*expandedFixed,expandedGeneration,
+                amount,requested,0.0,*linked.value(),{},revoked,false));
             qInfo("Canonical existing instance native search: seeds=%zu attempts=%zu fresh PASS no additions",
                 expandedSearch->seeds.size(),expandedSearch->experiment->total_attempts());
             // The same exact P/G/F and native objective now admit a
@@ -3149,8 +3154,13 @@ private slots:
             const auto& mixedWinner=*mixedRun.selected_candidate;
             const auto mixedPreview=canonical::ApplyPreview::stage(*expandedBase,mixedWinner,
                 *mixedRun.selected_evidence,*mixedRun.fresh,expandedOwners,*expandedFixed,expandedGeneration,
-                amount,requested,0.0,*linked.value(),{},mixedConsent,false);
-            QVERIFY(mixedPreview&&mixedPreview->additions().size()==1U&&mixedPreview->changes().empty());
+                amount,requested,0.0,*linked.value(),{},mixedConsent,false,true);
+            QVERIFY(mixedPreview&&mixedPreview->direct_endpoint()&&mixedPreview->additions().size()==1U&&mixedPreview->changes().empty());
+            QVERIFY(mixedPreview->transaction_preflight_current(expandedOwners,*expandedFixed,expandedGeneration,
+                amount,requested,0.0,*linked.value(),{},mixedConsent,false));
+            auto revokedMixed=mixedConsent;revokedMixed.allow_ordinary_additions=false;
+            QVERIFY(!mixedPreview->transaction_preflight_current(expandedOwners,*expandedFixed,expandedGeneration,
+                amount,requested,0.0,*linked.value(),{},revokedMixed,false));
             for(std::size_t k=0;k<expandedBase->bindings.size();++k)QVERIFY(mixedWinner.bindings[k]==expandedBase->bindings[k]);
             qInfo("Canonical mixed ordinary search: existing=2 additive=1 attempts=%zu fresh PASS",
                 mixedRun.total_attempts());
