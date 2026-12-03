@@ -817,6 +817,85 @@ Status MasteringChainState::set_user_bypass(const ModuleInstanceId& instance_id,
     return chain_.set_user_bypass(instance_id, bypassed);
 }
 
+core::Result<MasteringChainState> MasteringChainState::restore_ordinary_instance_graph(
+    std::shared_ptr<const ModuleRegistry> registry,core::Uuid chainId,
+    const ProcessingChain& graph,std::span<const ModuleExecutionBinding> bindings,
+    const OrdinaryPrimaryIds& primary,std::span<const core::Uuid> protectedIds)
+{
+    namespace can=l3_automatch::canonical;
+    const auto invalid=[](){
+        return core::Result<MasteringChainState>::failure(
+            Error{ErrorCode::InvalidState,"ORDINARY_INSTANCE_GRAPH_RESTORE_INVALID"});
+    };
+    const auto nodes=graph.instances();
+    if(!registry||chainId.is_nil()||nodes.size()!=bindings.size()||
+       graph.context()!=ProcessingChainContext{ProcessingStage::MASTER,ChainSegment::MANUAL}||
+       !l3_automatch::m10_frozen::exact_native_graph_content(graph,bindings,*registry))return invalid();
+    std::vector<ModuleInstanceId> ordered{primary.gain,primary.eq};
+    if(primary.dynamic_eq.has_value()!=primary.transient.has_value())return invalid();
+    if(primary.dynamic_eq){ordered.push_back(*primary.dynamic_eq);ordered.push_back(*primary.transient);}
+    ordered.push_back(primary.compressor);
+    if(primary.stereo)ordered.push_back(*primary.stereo);
+    if(primary.p2)ordered.push_back(*primary.p2);
+    std::vector<core::Uuid> ids{chainId};
+    const auto remember=[&](core::Uuid value){
+        if(value.is_nil()||std::find(ids.begin(),ids.end(),value)!=ids.end())return false;
+        ids.push_back(value);return true;
+    };
+    for(const auto& id:protectedIds)if(!remember(id))return invalid();
+    std::vector<ModuleInstance> baseNodes;
+    std::vector<ModuleExecutionBinding> baseBindings,extra;
+    std::size_t cursor=0;
+    for(std::size_t i=0;i<nodes.size();++i){
+        const auto& node=nodes[i];const auto& binding=bindings[i];
+        if(!can::slot_for_type(node.module_type_id())||
+           node.owner()!=ModuleOwner::USER||node.provenance()!=ModuleProvenance::MANUAL||
+           node.link_state()!=ModuleLinkState::UNLINKED||node.semantic_node_id()||
+           !remember(node.instance_id().uuid())||
+           !registry->create_module(node.module_type_id(),binding.parameters))return invalid();
+        if(const auto* eq=std::get_if<ParametricEqParameters>(&binding.parameters))
+            for(const auto& band:eq->bands())if(!remember(band.band_id()))return invalid();
+        if(const auto* eq=std::get_if<DynamicEqParameters>(&binding.parameters))
+            for(const auto& band:eq->bands())if(!remember(band.spec().band_id))return invalid();
+        if(cursor<ordered.size()&&node.instance_id()==ordered[cursor]){
+            baseNodes.push_back(node);baseBindings.push_back(binding);++cursor;
+        }else{
+            if(std::find(ordered.begin(),ordered.end(),node.instance_id())!=ordered.end()||
+               node.module_type_id()==kStreamingP2TypeId)return invalid();
+            extra.push_back(binding);
+        }
+    }
+    if(cursor!=ordered.size()|| (primary.p2&&nodes.back().instance_id()!=*primary.p2))return invalid();
+    const auto payload=[&](const ModuleInstanceId& id)->const ModuleParameterPayload*{
+        for(const auto& b:baseBindings)if(b.instance_id==id)return &b.parameters;
+        return nullptr;
+    };
+    const auto typed=[&]<class T>(const std::optional<ModuleInstanceId>& id)->std::optional<T>{
+        if(!id)return {};
+        const auto* p=payload(*id);
+        const auto* value=p?std::get_if<T>(p):nullptr;
+        return value?std::optional<T>(*value):std::nullopt;
+    };
+    const auto gain=typed.template operator()<GainParameters>(primary.gain);
+    const auto eq=typed.template operator()<ParametricEqParameters>(primary.eq);
+    const auto compressor=typed.template operator()<CompressorParameters>(primary.compressor);
+    if(!gain||!eq||!compressor)return invalid();
+    auto skeleton=ProcessingChain::restore(*registry,graph.context(),graph.revision(),std::move(baseNodes));
+    if(!skeleton)return invalid();
+    auto state=restore(registry,chainId,std::move(*skeleton.value()),
+        primary.gain,*gain,primary.eq,*eq,primary.compressor,*compressor,
+        primary.stereo,typed.template operator()<StereoMsParameters>(primary.stereo),
+        primary.p2,typed.template operator()<StreamingTruePeakLimiterParameters>(primary.p2),
+        primary.dynamic_eq,typed.template operator()<DynamicEqParameters>(primary.dynamic_eq),
+        primary.transient,typed.template operator()<TransientShaperParameters>(primary.transient));
+    if(!state)return state;
+    auto restored=std::move(*state.value());
+    restored.chain_=graph;restored.additional_bindings_=std::move(extra);
+    const auto actual=restored.execution_bindings();
+    if(!std::equal(actual.begin(),actual.end(),bindings.begin(),bindings.end()))return invalid();
+    return core::Result<MasteringChainState>::success(std::move(restored));
+}
+
 core::Result<MasteringChainState> MasteringChainState::prepare_ordinary_additions_state(
     const dsp::ProcessingChain& nextChain,
     std::span<const ModuleExecutionBinding> nextBindings,

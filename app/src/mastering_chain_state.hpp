@@ -244,6 +244,17 @@ public:
         const dsp::ModuleInstanceId& id,const dsp::ModuleParameterPayload& parameters,
         std::optional<bool> bypass);
 
+    // Explicit primary identities are required when a project contains
+    // repeated DSP families. Never infer primary slots from a type alone.
+    struct OrdinaryPrimaryIds final {
+        dsp::ModuleInstanceId gain,eq,compressor;
+        std::optional<dsp::ModuleInstanceId> dynamic_eq,transient,stereo,p2;
+    };
+    [[nodiscard]] static core::Result<MasteringChainState> restore_ordinary_instance_graph(
+        std::shared_ptr<const dsp::ModuleRegistry> registry,core::Uuid chain_id,
+        const dsp::ProcessingChain& graph,std::span<const dsp::ModuleExecutionBinding> bindings,
+        const OrdinaryPrimaryIds& primary,std::span<const core::Uuid> protected_project_ids={});
+
     // Stages an additions-only ordinary graph against this precise base.
     // The returned value is not a Product Apply or project-open authority.
     // Original nodes, identities, bypass and parameters must survive.
