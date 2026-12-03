@@ -193,6 +193,40 @@ void MasteringChainStateTest::ordinaryAdditionalInstancesHaveIndependentPayloads
     QVERIFY(!*extra.value()->is_bypassed(id(2)).value());
     QVERIFY(extra.value()->execution_binding(id(2))==state.value()->execution_binding(id(2)));
     QVERIFY(extra.value()->execution_binding(id(5))->parameters==ModuleParameterPayload{*eq.value()});
+
+    // Restore from the actual expanded graph, not from stale primary payloads
+    // or a previously retained copy of the additional bindings.
+    const MasteringChainState::OrdinaryPrimaryIds primary{id(1),id(2),id(3),std::nullopt,std::nullopt,id(4),std::nullopt};
+    const auto graph=extra.value()->chain();
+    const auto saved=extra.value()->execution_bindings();
+    const auto restore=[&](const auto& candidate,const auto& bindings,const auto& ids,
+                           std::span<const core::Uuid> protectedIds={}){
+        return MasteringChainState::restore_ordinary_instance_graph(
+            extra.value()->registry_snapshot(),extra.value()->chain_id(),candidate,bindings,ids,protectedIds);
+    };
+    auto reopened=restore(graph,saved,primary);
+    QVERIFY(reopened);
+    QVERIFY(!reopened.value()->m18_chain_admission_installed());
+    QVERIFY(reopened.value()->execution_bindings()==saved);
+    QCOMPARE(reopened.value()->chain().revision(),graph.revision());
+    QCOMPARE(reopened.value()->gain_instance_id(),id(1));
+    QCOMPARE(reopened.value()->eq_instance_id(),id(2));
+    QVERIFY(*reopened.value()->is_bypassed(id(5)).value());
+    QVERIFY(!*reopened.value()->is_bypassed(id(2)).value());
+    QVERIFY(reopened.value()->set_instance_parameters(id(5),*editedEq.value()));
+    QVERIFY(reopened.value()->execution_binding(id(2))==state.value()->execution_binding(id(2)));
+    QVERIFY(reopened.value()->execution_binding(id(5))->parameters==ModuleParameterPayload{*editedEq.value()});
+    auto badIds=primary;badIds.eq=id(6);QVERIFY(!restore(graph,saved,badIds));
+    badIds=primary;badIds.compressor=id(2);QVERIFY(!restore(graph,saved,badIds));
+    auto badBindings=saved;std::swap(badBindings[0],badBindings[1]);
+    QVERIFY(!restore(graph,badBindings,primary));
+    badBindings=saved;badBindings[2].parameters=state.value()->parametric_eq_parameters();
+    QVERIFY(!restore(graph,badBindings,primary));
+    const std::vector<core::Uuid> protectedIds{id(5).uuid()};
+    QVERIFY(!restore(graph,saved,primary,protectedIds));
+    // Nothing above publishes to the current project or owner.
+    QVERIFY(extra.value()->execution_bindings()==saved);
+    QCOMPARE(admissions,6);
 }
 
 void MasteringChainStateTest::ordinaryAdditionStateRejectsChangedBaseAndProtectedIdentity()
