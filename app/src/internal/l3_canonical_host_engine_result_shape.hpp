@@ -1,0 +1,45 @@
+#pragma once
+#include "l3_canonical_search_experiment.hpp"
+
+namespace rgsml::app::l3_automatch::canonical {
+// A strategy result is diagnostic data, never trusted authority. Before
+// the host indexes the seed stream or dereferences optional observations,
+// independently check shape, budget, identity and anchor continuity.
+// Exact owner/ticket/context and fresh M13 are still separate host gates.
+[[nodiscard]] inline bool valid_host_engine_result_shape(
+    const SearchExperiment& result,const std::vector<SeedStreamEntry>& stream,
+    const SearchBudget& budget) {
+    if(!valid_search_budget(budget)||
+       result.qualification_attempts>budget.total_attempts-budget.reserved_fresh_attempts||
+       result.screen.trials.size()>budget.seed_attempts||
+       result.screen.winner.has_value()!=result.screen.evidence.has_value()||
+       result.refinement_seed.has_value()!=result.refinement_evidence.has_value()||
+       result.refinement.has_value()!=result.original_anchor.has_value())return false;
+    for(std::size_t i=0;i<result.screen.trials.size();++i) {
+        const auto& trial=result.screen.trials[i];
+        if(trial.stream_index>=stream.size()||!stream[trial.stream_index].candidate||
+           (trial.admissible&&!trial.measured))return false;
+        for(std::size_t j=0;j<i;++j)
+            if(result.screen.trials[j].stream_index==trial.stream_index)return false;
+    }
+    const auto evidence_matches=[](const CandidateDraft& draft,const NativeDraftQualification& evidence){
+        return !draft.candidate_identity.empty()&&draft.candidate_identity==evidence.candidate_identity&&
+            !evidence.ticket.empty()&&evidence.pass==QualificationPass::candidate&&evidence.admissible_diagnostic();
+    };
+    if(result.screen.winner) {
+        const auto i=*result.screen.winner;
+        if(i>=stream.size()||!stream[i].candidate||
+           !evidence_matches(*stream[i].candidate,*result.screen.evidence)||
+           std::none_of(result.screen.trials.begin(),result.screen.trials.end(),[&](const auto& t){
+               return t.stream_index==i&&t.admissible;
+           }))return false;
+    }
+    if(result.refinement_seed&&!evidence_matches(*result.refinement_seed,*result.refinement_evidence))return false;
+    if(!result.refinement)return true;
+    if(!result.refinement_seed&&!result.screen.winner)return false;
+    const auto& seed=result.refinement_seed?*result.refinement_seed:*stream[*result.screen.winner].candidate;
+    const auto& refined=*result.refinement;
+    return result.original_anchor->center_identity==seed.candidate_identity&&
+        evidence_matches(refined.incumbent,refined.evidence)&&refined.ledger.reconciled();
+}
+} // namespace rgsml::app::l3_automatch::canonical
