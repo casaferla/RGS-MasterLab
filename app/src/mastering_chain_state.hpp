@@ -20,6 +20,7 @@
 #include <optional>
 #include <span>
 #include <thread>
+#include <type_traits>
 #include <vector>
 
 namespace rgsml::app {
@@ -208,10 +209,40 @@ public:
     [[nodiscard]] std::optional<dsp::ModuleExecutionBinding> execution_binding(
         const dsp::ModuleInstanceId& id) const;
     [[nodiscard]] std::vector<dsp::ModuleExecutionBinding> execution_bindings() const;
+    // Borrowed typed access for existing editor ViewModels. Missing or
+    // stale identity is null, never a fallback to the primary DSP.
+    template<class T>
+    [[nodiscard]] const T* parameters_for_instance(const dsp::ModuleInstanceId& id) const noexcept {
+        bool current=false;
+        for(const auto& node:chain_.instances())
+            if(node.instance_id()==id){current=true;break;}
+        if(!current)return nullptr;
+        if constexpr(std::is_same_v<T,dsp::GainParameters>){
+            if(id==gain_id_)return &gain_params_;
+        }else if constexpr(std::is_same_v<T,dsp::ParametricEqParameters>){
+            if(id==eq_id_)return &eq_params_;
+        }else if constexpr(std::is_same_v<T,dsp::CompressorParameters>){
+            if(id==compressor_id_)return &compressor_params_;
+        }else if constexpr(std::is_same_v<T,dsp::DynamicEqParameters>){
+            if(dynamic_eq_id_&&id==*dynamic_eq_id_&&dynamic_eq_params_)return &*dynamic_eq_params_;
+        }else if constexpr(std::is_same_v<T,dsp::TransientShaperParameters>){
+            if(transient_shaper_id_&&id==*transient_shaper_id_&&transient_shaper_params_)return &*transient_shaper_params_;
+        }else if constexpr(std::is_same_v<T,dsp::StereoMsParameters>){
+            if(stereo_ms_id_&&id==*stereo_ms_id_&&stereo_ms_params_)return &*stereo_ms_params_;
+        }else if constexpr(std::is_same_v<T,dsp::StreamingTruePeakLimiterParameters>){
+            if(streaming_p2_preview_id_&&id==*streaming_p2_preview_id_&&streaming_p2_preview_params_)return &*streaming_p2_preview_params_;
+        }
+        for(const auto& binding:additional_bindings_)
+            if(binding.instance_id==id)return std::get_if<T>(&binding.parameters);
+        return nullptr;
+    }
     // Typed editor mutation for exactly the selected instance, sharing
     // the same M18 owner gate used by primary DSP setters.
     [[nodiscard]] core::Status set_instance_parameters(
         const dsp::ModuleInstanceId& id,const dsp::ModuleParameterPayload& parameters);
+    [[nodiscard]] core::Status set_instance_state(
+        const dsp::ModuleInstanceId& id,const dsp::ModuleParameterPayload& parameters,
+        std::optional<bool> bypass);
 
     // Stages an additions-only ordinary graph against this precise base.
     // The returned value is not a Product Apply or project-open authority.

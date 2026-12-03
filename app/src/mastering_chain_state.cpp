@@ -702,6 +702,7 @@ const ParametricEqParameters& MasteringChainState::parametric_eq_parameters() co
 
 Status MasteringChainState::set_parametric_eq_parameters(const ParametricEqParameters& params)
 {
+    if(!additional_bindings_.empty())return set_instance_parameters(eq_id_,params);
     if(const auto allowed=admit_m18_chain_mutation("eq_parameters");
        !allowed)return allowed;
     eq_params_ = params;
@@ -740,6 +741,7 @@ Status MasteringChainState::set_dynamic_eq_parameters(const DynamicEqParameters&
     if(!dynamic_eq_id_ || !dynamic_eq_params_)
         return Status::failure(Error{ErrorCode::InvalidState,"MANUAL_DYNAMIC_EQ_NOT_PRESENT"});
     if(*dynamic_eq_params_==parameters)return Status::success();
+    if(!additional_bindings_.empty())return set_instance_parameters(*dynamic_eq_id_,parameters);
     if(const auto allowed=admit_m18_chain_mutation("dynamic_eq_parameters");!allowed)return allowed;
     dynamic_eq_params_=parameters;
     return Status::success();
@@ -1008,6 +1010,13 @@ bool MasteringChainState::additional_band_ids_current() const
 Status MasteringChainState::set_instance_parameters(
     const ModuleInstanceId& id,const ModuleParameterPayload& parameters)
 {
+    return set_instance_state(id,parameters,std::nullopt);
+}
+
+Status MasteringChainState::set_instance_state(
+    const ModuleInstanceId& id,const ModuleParameterPayload& parameters,
+    std::optional<bool> bypass)
+{
     const auto current=execution_binding(id);
     const auto node=chain_.find_instance(id);
     if(!registry_||!current||!node||current->parameters.index()!=parameters.index()||
@@ -1018,6 +1027,10 @@ Status MasteringChainState::set_instance_parameters(
     auto after=*this;
     if(!after.store_instance_parameters(id,parameters)||!after.additional_band_ids_current())
         return Status::failure(Error{ErrorCode::InvalidState,"ORDINARY_INSTANCE_EDIT_ID_COLLISION"});
+    if(bypass&&node.value()->get().user_bypass()!=*bypass){
+        const auto status=after.chain_.set_user_bypass(id,*bypass);
+        if(!status)return status;
+    }
     if(const auto allowed=admit_m18_chain_mutation("ordinary_instance_parameters");!allowed)return allowed;
     *this=std::move(after);
     return Status::success();
