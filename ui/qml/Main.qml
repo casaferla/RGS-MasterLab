@@ -142,6 +142,7 @@ ApplicationWindow {
         ? autoMatchViewModel : null
     // Deliberate process-local prototype; ordinary Amount projects remain unchanged.
     readonly property bool endpointButtonMode: !!appAutoMatchModel && appAutoMatchModel.endpointButtonMode === true
+    readonly property bool endpointDirectMode: endpointButtonMode && appAutoMatchModel.endpointDirectMode === true
     // One phase for every AutoMatch light; the candidate controls only
     // visibility, never the oscillator phase or the achieved numbers.
     readonly property bool autoMatchBreathing: !!appAutoMatchModel && appAutoMatchModel.breathingActive === true
@@ -1062,10 +1063,15 @@ ApplicationWindow {
                 endpointAvailable: amountControl.endpointReport !== null && amountControl.endpointReport.available
                 endpointValue: endpointAvailable ? amountControl.endpointReport.raw : 0
                 endpointStage: amountControl.endpointReport ? amountControl.endpointReport.stage : ""
-                onSelectionToggled: amountControl.amountStore.toggleEndpoint(amountControl.amountIndex)
+                onSelectionToggled: root.endpointDirectMode
+                    ? amountControl.amountStore.startEndpoint(amountControl.amountIndex)
+                    : amountControl.amountStore.toggleEndpoint(amountControl.amountIndex)
                 interactionHint: amountControl.buttonMode
-                    ? (amountControl.amountIndex === 0 ? "Select all / clear all matching domains."
-                       : "Enable or exclude " + amountControl.amountLabel + " matching.")
+                    ? (root.endpointDirectMode
+                       ? (amountControl.amountIndex === 0 ? "Start Joint AutoMatch on all domains."
+                           : "Start " + amountControl.amountLabel + " AutoMatch on the current ordinary chain.")
+                       : (amountControl.amountIndex === 0 ? "Select all / clear all matching domains."
+                           : "Enable or exclude " + amountControl.amountLabel + " matching."))
                       + "\nClick or press Space / Enter. The arc shows a measured result, not a target."
                     : (amountControl.amountIndex === 0
                     ? "Overall strength of the reference match."
@@ -1163,7 +1169,35 @@ ApplicationWindow {
         readonly property bool anyEndpointSelected: amountValues[0] > 0
             && amountValues.slice(1).some(n => n > 0)
         readonly property bool canDispatchAmounts: amountsEditable
-            && (!root.endpointButtonMode || anyEndpointSelected)
+            && (!root.endpointButtonMode || (anyEndpointSelected &&
+                (!root.endpointDirectMode || endpointInvocationIndex(endpointValues()) >= 0)))
+        function endpointInvocationValues(index) {
+            if (!Number.isInteger(index) || index < 0 || index > 4) return null
+            if (index === 0) return [100,100,100,100,100]
+            const result = [100,0,0,0,0]
+            result[index] = 100
+            return result
+        }
+        function endpointInvocationIndex(values) {
+            if (!values || values.length !== 5 || values[0] !== 100) return -1
+            if (values.slice(1).every(n => n === 100)) return 0
+            let index = -1
+            for (let i = 1; i < 5; ++i) {
+                if (values[i] === 100 && index === -1) index = i
+                else if (values[i] !== 0) return -1
+            }
+            return index
+        }
+        function startEndpoint(index) {
+            const match = root.appAutoMatchModel
+            if (!root.endpointDirectMode || !amountsEditable || !match || !match.canStart) return false
+            const next = endpointInvocationValues(index)
+            if (!next || !persistAmountValues(next)) return false
+            amountDrafts = next.map(n => String(n))
+            const started = index === 0 ? match.startJoint() : match.startDomain(index - 1)
+            resultsRequested = started === true
+            return started === true
+        }
         function endpointSelected(index) {
             return index === 0 ? anyEndpointSelected : amountValues[0] > 0 && amountValues[index] > 0
         }
@@ -1231,6 +1265,7 @@ ApplicationWindow {
         function startSearch() {
             const match = root.appAutoMatchModel
             if (!match || !match.canStart || match.canAdopt || !canDispatchAmounts) return false
+            if (root.endpointDirectMode) return startEndpoint(endpointInvocationIndex(endpointValues()))
             // The prototype supplies only enabled/full or excluded/zero.
             // Legacy Amount mode retains exact validation and persistence.
             if (!root.endpointButtonMode)
@@ -2708,6 +2743,18 @@ ApplicationWindow {
                                 const beforeDrafts = autoMatchAmounts.amountDrafts.slice()
                                 const beforeResults = autoMatchAmounts.resultsRequested
                                 try {
+                                    if (root.endpointDirectMode) {
+                                        // Screenshot qualification tests the pure dispatch mapping only,
+                                        // never starts an actual search by clicking a live control.
+                                        for (let i = 0; i < 5; ++i) {
+                                            const values = autoMatchAmounts.endpointInvocationValues(i)
+                                            if (autoMatchAmounts.endpointInvocationIndex(values) !== i) return false
+                                        }
+                                        return autoMatchAmounts.endpointInvocationValues(-1) === null
+                                            && autoMatchAmounts.endpointInvocationValues(5) === null
+                                            && autoMatchAmounts.endpointInvocationIndex([100,100,100,0,0]) === -1
+                                            && autoMatchAmounts.endpointInvocationIndex([0,0,0,0,0]) === -1
+                                    }
                                     if (root.endpointButtonMode) {
                                         // Test only the explicit presentation mode, without DSP dispatch.
                                         if (!autoMatchAmounts.persistAmountValues([80,90,85,95,90])) return false

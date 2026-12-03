@@ -41,6 +41,7 @@ class AutoMatchViewModel final : public QObject {
     Q_PROPERTY(QVariantList searchPreviewMatch READ search_preview_match NOTIFY changed)
     Q_PROPERTY(QVariantList reviewPreviewMatch READ review_preview_match NOTIFY changed)
     Q_PROPERTY(bool endpointButtonMode READ endpoint_button_mode CONSTANT)
+    Q_PROPERTY(bool endpointDirectMode READ endpoint_direct_mode CONSTANT)
     Q_PROPERTY(QStringList evaluatingDspTypes READ evaluating_dsp_types NOTIFY changed)
     Q_PROPERTY(int evaluatingDomainMask READ evaluating_domain_mask NOTIFY changed)
     Q_PROPERTY(bool breathingActive READ breathing_active NOTIFY changed)
@@ -88,7 +89,8 @@ public:
     [[nodiscard]] QVariantList achieved_match()const;
     [[nodiscard]] QVariantList search_preview_match()const;
     [[nodiscard]] QVariantList review_preview_match()const;
-    [[nodiscard]] bool endpoint_button_mode()const noexcept{return endpoint_button_mode_;}
+    [[nodiscard]] bool endpoint_button_mode()const noexcept{return endpoint_button_mode_||endpoint_direct_mode_;}
+    [[nodiscard]] bool endpoint_direct_mode()const noexcept{return endpoint_direct_mode_;}
     [[nodiscard]] QStringList evaluating_dsp_types()const;
     [[nodiscard]] int evaluating_domain_mask()const;
     [[nodiscard]] bool breathing_active()const;
@@ -131,6 +133,7 @@ private:
     Action action_;
     std::unique_ptr<l3_automatch::canonical::CleanProductAction> canonicalAction_;
     const bool endpoint_button_mode_{qEnvironmentVariableIntValue("RGSML_AM_ENDPOINT_BUTTON_TEST")==1};
+    const bool endpoint_direct_mode_{qEnvironmentVariableIntValue("RGSML_AM_ENDPOINT_DIRECT_TEST")==1};
     bool canonicalSelected_{};
     bool retirePreviousProject_{};
     l3_automatch::ProductRouteMode productRouteMode_{l3_automatch::ProductRouteMode::legacy_research};
