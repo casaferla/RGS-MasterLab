@@ -510,6 +510,30 @@ jobs:
           if (!(Select-String -LiteralPath $report -SimpleMatch 'Existing-instance Sequential: subsequent Fixed retained and archive reopened exact IDs bindings PCM' -Quiet)) { throw 'EXISTING_INSTANCE_ARCHIVE_MISSING' }
           if (Select-String -LiteralPath $report -SimpleMatch 'Maximum amount of warnings exceeded' -Quiet) { throw 'REPLAY_QT_DIAGNOSTIC_TRUNCATED' }
           Copy-Item -LiteralPath $report -Destination $bench
+      - name: Qualify shared ordinary Sequential candidate search
+        shell: pwsh
+        run: |
+          $stage=Join-Path $env:GITHUB_WORKSPACE 'build-l3-package/stage/L3-INTEGRATED-NONFQ'
+          $bench=Join-Path $stage 'benchmark'
+          $env:PATH="$bench;$stage/bin;$env:PATH"
+          $env:RGSML_PLAYBACK_FIR_ROOT=Join-Path $stage 'bin/resources/fir'
+          $env:RGSML_L3_CANONICAL_VIEWMODEL_SMOKE='1'
+          $env:RGSML_L3_LEGACY_ORDINARY_RECOVERY='1'
+          $env:RGSML_AM_ENDPOINT_DIRECT_TEST='1'
+          $env:RGSML_L3_MIXED_ORDINARY_SEARCH='1'
+          $env:RGSML_L3_E2E_RATE='48000'
+          $env:RGSML_L3_ALL_RATE_E2E='0'
+          $env:QTEST_FUNCTION_TIMEOUT='600000'
+          $report=Join-Path $env:RUNNER_TEMP 'l3-mixed-ordinary-sequential.txt'
+          & (Join-Path $bench 'rgsml_project_session_tests.exe') 'nativeMeasuredWinnerUsesRealQtM12AndM13:48k' -maxwarnings 0 -o "$report,txt"
+          $code=$LASTEXITCODE
+          if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report -Tail 100 | Write-Host }
+          if ($code -ne 0 -or !(Test-Path -LiteralPath $report)) { throw "MIXED_ORDINARY_SEQUENTIAL_FAILED=$code" }
+          if (!(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::nativeMeasuredWinnerUsesRealQtM12AndM13\(48k\)' -Quiet)) { throw 'MIXED_ORDINARY_SEQUENTIAL_ROW_MISSING' }
+          if (!(Select-String -LiteralPath $report -Pattern 'Mixed ordinary Sequential: actual numerical PASS both sources PCM=[a-f0-9]{64}' -Quiet)) { throw 'MIXED_ORDINARY_M13_MISSING' }
+          if (!(Select-String -LiteralPath $report -SimpleMatch 'Mixed ordinary Sequential: subsequent Fixed retained and archive reopened exact IDs bindings PCM' -Quiet)) { throw 'MIXED_ORDINARY_ARCHIVE_MISSING' }
+          if (Select-String -LiteralPath $report -SimpleMatch 'Maximum amount of warnings exceeded' -Quiet) { throw 'REPLAY_QT_DIAGNOSTIC_TRUNCATED' }
+          Copy-Item -LiteralPath $report -Destination $bench
       - name: Qualify six native sample rates and blocked transport fallback
         shell: pwsh
         run: |
