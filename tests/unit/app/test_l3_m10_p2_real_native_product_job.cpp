@@ -3066,6 +3066,24 @@ private slots:
         QVERIFY(integrated->search.refinement->incumbent.candidate_identity==refined->incumbent.candidate_identity);
         qInfo("Canonical integrated search: P2=%d attempts=%zu fresh=%zu total=%.12g",
             includeP2?1:0,integrated->total_attempts(),integrated->fresh_attempts,integrated->total->total);
+        if(!includeP2) {
+            const auto probe=canonical::resolve_engine("QualificationProbe",1U,canonical::EngineScope::qualification);
+            QVERIFY(probe);
+            std::size_t probeAnchorCalls=0U;
+            const auto probed=canonical::run_native_search_experiment(*base,stream,owners,*pair.value(),
+                *fixed,spec,generation,amount,requested,0.0,true,integratedBudget,allow,
+                [&](const canonical::CandidateDraft& seed) {
+                    ++probeAnchorCalls;return canonical::seed_strength_coordinates(*base,seed,48000,allow);
+                },nullptr,nullptr,nullptr,*probe);
+            QVERIFY(probed&&probed->engine.id==canonical::EngineId::qualification_probe);
+            QCOMPARE(probed->search.qualification_attempts,std::size_t{1});
+            QCOMPARE(probed->search.screen.trials.size(),std::size_t{1});
+            QVERIFY(probed->search.screen.trials.front().measured);
+            QCOMPARE(probeAnchorCalls,std::size_t{0});
+            QVERIFY(!probed->diagnostic_candidate_ready()&&!probed->authorizes_apply());
+            QVERIFY(!probed->selected_candidate&&!probed->fresh&&probed->fresh_attempts==0U);
+            qInfo("QualificationProbe: one native trial, no refinement or publication; V1 remains default");
+        }
         // One short native expanded-graph witness. Reuse the original
         // P/G pair but measure a NEW exact Fixed for the additional gain.
         // No repeated long musical replay and no inferred PCM equivalence.
