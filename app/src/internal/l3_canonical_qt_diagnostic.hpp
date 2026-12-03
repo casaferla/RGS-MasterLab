@@ -1,5 +1,6 @@
 #pragma once
 #include "l3_canonical_native_scheduled_search.hpp"
+#include "l3_canonical_topology_recovery_ab.hpp"
 #include "l3_canonical_numeric_population_digest.hpp"
 #include "l3_native_qt_search_worker.hpp"
 #include "l3_canonical_live_registry_scope.hpp"
@@ -33,6 +34,7 @@ struct QtDiagnosticResult final {
     std::optional<ApplyPreview> apply_preview;
     bool original_pair_dedicated{};
     std::int64_t original_pair_overlap_us{};
+    std::vector<OrdinaryTopologyWitness> topology_witnesses;
     [[nodiscard]] constexpr bool authorizes_apply()const noexcept{return false;}
 };
 [[nodiscard]] inline QtDiagnosticResult run_qt_canonical_diagnostic(
@@ -49,7 +51,8 @@ struct QtDiagnosticResult final {
        policy.exact_generation.empty()||policy.generation_and_policy.empty()||policy.accepted_dependencies.empty()||
        !policy.exact_current_endpoint_safety_attested||!policy.file_based_lra_policy_attested||
        !valid_search_budget(experiment.budget)||
-       (qualify_live_owner_bridge&&experiment.recovery_terminal_gain!=RecoveryTerminalGain::off))return out;
+       (qualify_live_owner_bridge&&(experiment.recovery_terminal_gain!=RecoveryTerminalGain::off||
+                                   experiment.recovery_topology_ab)))return out;
     const auto live_scope=qualify_live_owner_bridge?capture_canonical_live_registry_scope(captured):std::nullopt;
     if(qualify_live_owner_bridge&&!live_scope)return out;
     const auto owners=live_scope?*live_scope:captured.native_worker_scope();
@@ -127,9 +130,15 @@ struct QtDiagnosticResult final {
     const auto start=std::chrono::steady_clock::now();
     out.search=run_scheduled_native_search(*baseline,owners,*pair.value(),*fixed,spec,policy.exact_generation,
         policy.amount,policy.requested,policy.independent_ceiling_db_tp,policy.file_based_lra_policy_attested,
-        experiment,permissions,std::move(allocate),protected_ids,cancellation,parallel,preview);
+        experiment,permissions,allocate,protected_ids,cancellation,parallel,preview);
     canonical_owner_trace("worker bounded search returned");
     out.search_ms=native_elapsed_ms(start);
+    // Outside the ordinary search budget; deliberately bounded four-arm
+    // research on the same captured prerequisites, never on a live owner.
+    if(experiment.recovery_topology_ab&&!cancelled())
+        out.topology_witnesses=run_ordinary_topology_recovery_ab(*baseline,owners,*pair.value(),*fixed,spec,
+            policy.exact_generation,policy.amount,policy.requested,policy.independent_ceiling_db_tp,
+            policy.file_based_lra_policy_attested,std::move(allocate),protected_ids,cancellation);
     if(cancelled()){out.search.reset();out.phase=QtDiagnosticPhase::cancelled;return out;}
     if(qualify_live_owner_bridge&&out.search&&out.search->experiment.diagnostic_candidate_ready()) {
         canonical_owner_trace("worker Apply preview begin");
