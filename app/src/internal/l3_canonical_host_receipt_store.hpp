@@ -39,6 +39,10 @@ public:
         }
         return found;
     }
+    void clear() {
+        std::lock_guard lock(mutex_);
+        receipts_.clear();
+    }
     [[nodiscard]] std::size_t size() const {
         std::lock_guard lock(mutex_);
         return receipts_.size();
