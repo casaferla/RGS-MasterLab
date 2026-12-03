@@ -769,8 +769,13 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         auto baseRegistry=dsp::ModuleRegistry::create_dsp_package_v1();QVERIFY(baseRegistry);
         auto withDynamic=dsp::ModuleRegistry::with_dynamic_eq_offline(std::move(*baseRegistry.value()));QVERIFY(withDynamic);
         auto withTransient=dsp::ModuleRegistry::with_transient_shaper_offline(std::move(*withDynamic.value()));QVERIFY(withTransient);
-        if(protectedP2Owner||recoveryP2||topologyRecovery){
-            auto withP2=dsp::ModuleRegistry::with_streaming_true_peak_preview(std::move(*withTransient.value()));
+        const bool legacyOrdinaryRecovery=qEnvironmentVariableIntValue("RGSML_L3_LEGACY_ORDINARY_RECOVERY")==1;
+        if(protectedP2Owner||recoveryP2||topologyRecovery||legacyOrdinaryRecovery){
+            // Match normal Product's actual factory capability. Keep six
+            // initial instances; P2 is not preinstalled to rescue the test.
+            auto withP2=legacyOrdinaryRecovery?
+                dsp::ModuleRegistry::with_streaming_true_peak_automatch(std::move(*withTransient.value())):
+                dsp::ModuleRegistry::with_streaming_true_peak_preview(std::move(*withTransient.value()));
             QVERIFY(withP2);
             withTransient=std::move(withP2);
         }
@@ -783,6 +788,11 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         session.masteringChainState->adopt_chain_after_authorized_project_open(std::move(*extended.value()));
         session.adapterModel->refreshFromAuthority();
         QCOMPARE(session.masteringChainState->module_count(),std::size_t{6});
+        if(legacyOrdinaryRecovery){
+            QVERIFY(a::canonical::ordinary_streaming_registry_complete(*session.masteringChainState->registry_snapshot()));
+            QVERIFY(!session.masteringChainState->streaming_p2_preview_instance_id());
+            qInfo("Legacy ordinary recovery: seven live MANUAL DSP factories, six initial instances");
+        }
         QVERIFY(session.masteringChainState->chain().instances()[2].user_bypass());
         QVERIFY(session.masteringChainState->chain().instances()[3].user_bypass());
         QVERIFY(session.masteringChainState->chain().instances()[5].user_bypass());

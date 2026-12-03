@@ -12,6 +12,21 @@
 #include <vector>
 
 namespace rgsml::app::l3_automatch::canonical {
+// All seven streaming families must exist in the actual ordinary
+// registry before a full legacy recovery search is admitted. A private
+// search registry can extend capabilities but cannot install a Product
+// factory after the owner has been captured.
+[[nodiscard]] inline bool ordinary_streaming_registry_complete(const dsp::ModuleRegistry& registry) {
+    for(const auto type:slot_types){
+        const auto descriptor=registry.find_descriptor(type);
+        if(!descriptor||!registry.has_factory(type))return false;
+        const auto& d=descriptor.value()->get();
+        const auto segments=d.allowed_segments();
+        if(std::find(segments.begin(),segments.end(),dsp::ChainSegment::MANUAL)==segments.end()||
+           !d.algorithm_version()||!d.parameter_schema_id())return false;
+    }
+    return true;
+}
 // Private topology staging: reuse the existing ordinary ModuleInstance,
 // typed binding, registry and graph identity. Position is a gap in the
 // original graph, not an index mutated by an earlier insertion.

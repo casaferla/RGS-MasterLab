@@ -19,6 +19,8 @@ namespace rgsml::app::l3_automatch::canonical {
 }
 [[nodiscard]] inline std::optional<m10_frozen::P2NativeProductWorkerScope> capture_legacy_ordinary_scope(
     const NativeQtProductSession& session) {
+    if(!session.capture.current.live_registry||
+       !ordinary_streaming_registry_complete(*session.capture.current.live_registry))return {};
     const auto primary=read_ordinary_primary_identity(session.baseline.document().extensions);
     if(!primary)return {};
     if(primary.value()->has_value()&&

@@ -1407,6 +1407,12 @@ private slots:
         QVERIFY(loudness.allow_activation[6]&&loudness.allow_payload_change[0]);
     }
     void canonicalOrdinaryP2InsertionUsesSameFamilyPermission() {
+        auto missing=dsp::ModuleRegistry::create_dsp_package_v1();QVERIFY(missing);
+        auto de=dsp::ModuleRegistry::with_dynamic_eq_offline(std::move(*missing.value()));QVERIFY(de);
+        auto ts=dsp::ModuleRegistry::with_transient_shaper_offline(std::move(*de.value()));QVERIFY(ts);
+        QVERIFY(!canonical::ordinary_streaming_registry_complete(*ts.value()));
+        auto complete=dsp::ModuleRegistry::with_streaming_true_peak_automatch(std::move(*ts.value()));QVERIFY(complete);
+        QVERIFY(canonical::ordinary_streaming_registry_complete(*complete.value()));
         const auto base=canonical_fixture(false);QVERIFY(base);
         const auto p2=dsp::StreamingTruePeakLimiterParameters::create(-1.0,2.0,5);
         QVERIFY(p2);
