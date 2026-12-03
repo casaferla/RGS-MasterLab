@@ -16,6 +16,7 @@ Item {
     // independent. No drag, wheel or target/shortfall ring in this mode.
     property bool selectionMode: false
     property bool directEndpoint: false
+    readonly property bool rotaryPointerVisible: !directEndpoint && !selectionMode
     // Same state vocabulary and palette as TransportButton. The face is
     // dedicated to direct endpoints; legacy rotary/selection modes are intact.
     property int directKeyDown: 0
@@ -70,7 +71,7 @@ Item {
     readonly property real fraction: Math.max(0, Math.min(1, (selectionMode ? (endpointMeasured ? endpointValue : 0) : value) / 100.0))
 
     function submit(raw) {
-        if (!editable || selectionMode || !Number.isFinite(raw)) return
+        if (!editable || directEndpoint || selectionMode || !Number.isFinite(raw)) return
         const step = Math.max(0.01, stepSize)
         const clamped = Math.max(0, Math.min(100, raw))
         const next = Math.round(clamped / step) * step
@@ -81,7 +82,7 @@ Item {
 
     Keys.onPressed: function(event) {
         if (!root.editable) return
-        if (root.selectionMode) {
+        if (root.directEndpoint || root.selectionMode) {
             if (root.directEndpoint && root.isActivationKey(event.key)) {
                 if (!event.isAutoRepeat && root.directKeyDown === 0)
                     root.directKeyDown = event.key
@@ -298,7 +299,7 @@ Item {
             ctx.stroke()
 
             // A circular push control has no rotary pointer.
-            if (root.selectionMode) return
+            if (!root.rotaryPointerVisible) return
             // Pointer tracks the same 270-degree arc, never a static
             // decorative mark. Preserve precise values from TextField.
             const angle = start + sweep * amount
@@ -380,7 +381,7 @@ Item {
     }
     } // movingFace
     function directReliefValid() {
-        return directEndpoint && directSocket.visible && directSidewall.visible
+        return directEndpoint && !rotaryPointerVisible && directSocket.visible && directSidewall.visible
             && directBevel.visible && directCap.visible
             && directSocket.width === width && directSocket.height === height
             && directBevel.width < directSocket.width
@@ -436,12 +437,12 @@ Item {
             root.forceActiveFocus()
         }
         onPositionChanged: function(mouse) {
-            if (pressed && !root.selectionMode)
+            if (pressed && !root.directEndpoint && !root.selectionMode)
                 root.submit(pressValue + (pressY - mouse.y) * 0.8)
         }
         onClicked: if (root.editable && root.selectionMode) root.selectionToggled()
         onWheel: function(wheel) {
-            if (root.selectionMode) { wheel.accepted = false; return }
+            if (root.directEndpoint || root.selectionMode) { wheel.accepted = false; return }
             root.submit(root.value + (wheel.angleDelta.y >= 0 ? 1 : -1))
             wheel.accepted = true
         }
