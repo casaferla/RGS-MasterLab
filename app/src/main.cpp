@@ -2408,7 +2408,7 @@ int main(int argc, char* argv[])
     if(!contextShotDir.isEmpty() && !engine.rootObjects().isEmpty()) {
         auto* win=qobject_cast<QQuickWindow*>(engine.rootObjects().first());
         if(!win)return EXIT_FAILURE;
-        QTimer::singleShot(900,&application,[win,&application,&dspChainAdapterModel,contextShotDir] {
+        QTimer::singleShot(900,&application,[win,&application,&dspChainAdapterModel,&autoMatchViewModel,contextShotDir] {
             auto* panel=win->findChild<QQuickItem*>(QStringLiteral("adaptiveContextWorkspace"));
             QFile manifest(contextShotDir+QStringLiteral("/capture-geometry.txt"));
             if(!panel || !manifest.open(QIODevice::WriteOnly | QIODevice::Text)){
