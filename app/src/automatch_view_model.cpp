@@ -680,10 +680,12 @@ bool AutoMatchViewModel::start_impl(double total,double tonal,double dynamics,do
         // Qualification-only switch. Keep the recovered historical
         // route intact; existing-instance searches require the explicit
         // direct-endpoint opt-in and never silently fall back to REF_LINKED.
-        const bool existingInstance=direct_endpoint&&legacyRecovery&&
-            qEnvironmentVariableIntValue("RGSML_L3_EXISTING_INSTANCE_SEARCH")==1;
+        const bool mixedOrdinary=direct_endpoint&&legacyRecovery&&
+            qEnvironmentVariableIntValue("RGSML_L3_MIXED_ORDINARY_SEARCH")==1;
+        const bool existingInstance=mixedOrdinary||(direct_endpoint&&legacyRecovery&&
+            qEnvironmentVariableIntValue("RGSML_L3_EXISTING_INSTANCE_SEARCH")==1);
         if(existingInstance){
-            const auto admitted=can::clean_ui_existing_instance_policy(operation.value()->policy);
+            const auto admitted=can::clean_ui_existing_instance_policy(operation.value()->policy,mixedOrdinary);
             if(!admitted){
                 error_=QStringLiteral("Existing-instance AutoMatch policy is unavailable.");
                 emit changed();return false;
