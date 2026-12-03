@@ -1,6 +1,7 @@
 #include "internal/l3_m12_ref_linked_project_carrier.hpp"
 #include "internal/l3_canonical_ordinary_additions.hpp"
 #include "internal/l3_ordinary_expanded_project_draft.hpp"
+#include "internal/l3_legacy_correction_ordinary_bridge.hpp"
 #include "internal/l3_m12_project_transaction_draft.hpp"
 #include "internal/l3_m12_p2_persisted_sound_guard.hpp"
 #include "internal/l3_m12_exact_postcommit_readback.hpp"
@@ -138,6 +139,7 @@ private slots:
     void ownedP2AndGainRoundtripUpdateAndSuspend();
     void extraOrdinaryInstancesUseExistingTypedCarrier();
     void expandedOrdinaryProjectArchivePreservesPrimaryIdsAndExactBindings();
+    void legacyCorrectionBridgePreservesOrderedDuplicateDSPsAndNativePCM();
 };
 void M12NativeProjectCarrierTest::extraOrdinaryInstancesUseExistingTypedCarrier() {
     namespace can=rgsml::app::l3_automatch::canonical;
@@ -193,6 +195,87 @@ void M12NativeProjectCarrierTest::extraOrdinaryInstancesUseExistingTypedCarrier(
     QVERIFY(!can::encode_project_chain(carrier->chainId,staged->chain,staged->bindings,*registry));
     QVERIFY(!can::decode_ordinary_project_chain(*carrier,registry));
 }
+void M12NativeProjectCarrierTest::legacyCorrectionBridgePreservesOrderedDuplicateDSPsAndNativePCM() {
+    namespace can=app::l3_automatch::canonical;
+    auto reg=dsp::ModuleRegistry::create_dsp_package_v1();QVERIFY(reg);
+    auto registry=std::make_shared<const dsp::ModuleRegistry>(std::move(*reg.value()));
+    auto manual=dsp::ProcessingChain::create(*registry,{dsp::ProcessingStage::MASTER,dsp::ChainSegment::MANUAL});
+    QVERIFY(manual);
+    const auto fixedId=id("df100000-0000-4000-8000-000000000001");
+    QVERIFY(manual.value()->add(fixedId,"rgsml.dsp.gain",0));
+    const auto fixedGain=dsp::GainParameters::create(-1.0);
+    const auto extraGain=dsp::GainParameters::create(3.0);
+    const auto makeEq=[&](const char* band,double hz,double gain){
+        const auto params=dsp::EqBandParameters::create(uuid(band),true,
+            dsp::EqFilterType::BELL,dsp::EqRouting::STEREO,dsp::BellPayload{hz,gain,0.707});
+        Q_ASSERT(params);
+        return dsp::ParametricEqParameters::create({*params.value()});
+    };
+    const auto eq1=makeEq("df100000-0000-4000-8000-000000000002",800.0,2.0);
+    const auto eq2=makeEq("df100000-0000-4000-8000-000000000003",4000.0,-2.0);
+    QVERIFY(fixedGain&&extraGain&&eq1&&eq2);
+    const std::vector<dsp::ModuleExecutionBinding> fixed{{fixedId,*fixedGain.value()}};
+    const std::vector<m::ExactLinkedNode> nodes{
+        {id("df100000-0000-4000-8000-000000000004"),uuid("df100000-0000-4000-8000-000000000005"),
+            "rgsml.dsp.parametric-eq",*eq1.value()},
+        {id("df100000-0000-4000-8000-000000000006"),uuid("df100000-0000-4000-8000-000000000007"),
+            "rgsml.dsp.parametric-eq",*eq2.value()},
+        {id("df100000-0000-4000-8000-000000000008"),uuid("df100000-0000-4000-8000-000000000009"),
+            "rgsml.dsp.gain",*extraGain.value()}};
+    const auto legacy=m::stage_exact_m12_native_ref_linked(accepted(),*manual.value(),fixed,registry,nodes);
+    QVERIFY(legacy);
+    const std::vector<dsp::ModuleInstanceId> ids{
+        id("df100000-0000-4000-8000-000000000010"),
+        id("df100000-0000-4000-8000-000000000011"),
+        id("df100000-0000-4000-8000-000000000012")};
+    const auto& linked=legacy.value()->exact_native_chain;
+    const auto& bindings=legacy.value()->exact_bindings;
+    const auto bridge=can::stage_legacy_correction_as_ordinary(registry,*manual.value(),fixed,linked,bindings,ids);
+    QVERIFY(bridge&&!bridge->authorizes_apply()&&bridge->requires_fresh_native_verification());
+    QCOMPARE(bridge->staged.chain.instances().size(),std::size_t{4});
+    QVERIFY(bridge->staged.bindings.front()==fixed.front());
+    for(std::size_t i=0;i<ids.size();++i){
+        const auto& instance=bridge->staged.chain.instances()[i+1];
+        QVERIFY(instance.instance_id()==ids[i]&&instance.owner()==dsp::ModuleOwner::USER&&
+            instance.provenance()==dsp::ModuleProvenance::MANUAL&&instance.link_state()==dsp::ModuleLinkState::UNLINKED);
+        QVERIFY(!instance.semantic_node_id());
+        QVERIFY(bridge->staged.bindings[i+1].parameters==bindings[i].parameters);
+    }
+    auto collision=ids;collision[1]=collision[0];
+    QVERIFY(!can::stage_legacy_correction_as_ordinary(registry,*manual.value(),fixed,linked,bindings,collision));
+    collision=ids;collision[0]=linked.instances()[0].instance_id();
+    QVERIFY(!can::stage_legacy_correction_as_ordinary(registry,*manual.value(),fixed,linked,bindings,collision));
+    auto altered=bindings;std::swap(altered[0],altered[1]);
+    QVERIFY(!can::stage_legacy_correction_as_ordinary(registry,*manual.value(),fixed,linked,altered,ids));
+    const auto sr=core::SampleRate::create(48000);
+    const auto fmt=audio::AudioFormat::create(*sr.value(),audio::ChannelLayout::STEREO_LR);
+    const auto frames=core::FrameCount::create(4096);
+    const auto block=core::FrameCount::create(257);
+    QVERIFY(sr&&fmt&&frames&&block);
+    auto input=audio::AudioBuffer::create(*fmt.value(),audio::FrameDomainId::SOURCE_PROCESSING_RATE,
+        core::FrameIndex{0},*frames.value());QVERIFY(input);
+    for(std::size_t ch=0;ch<2;++ch){
+        const auto samples=input.value()->mutable_view().channel(ch);QVERIFY(samples);
+        for(std::size_t k=0;k<samples.value()->size();++k)
+            (*samples.value())[k]=0.15*std::sin(2.0*std::numbers::pi*(220.0+110.0*ch)*k/48000.0);
+    }
+    const auto renderGraph=[&](auto view,const auto& graph,const auto& typed){
+        using R=core::Result<render::RenderResult>;
+        const auto req=render::RenderRequest::create(view,view.absolute_range(),graph,typed,*block.value());
+        if(!req)return R::failure(*req.error());
+        return render::render_preview(*req.value(),*registry);
+    };
+    const auto prefix=renderGraph(input.value()->view(),*manual.value(),fixed);QVERIFY(prefix);
+    const auto expected=renderGraph(prefix.value()->view(),linked,bindings);QVERIFY(expected);
+    const auto actual=renderGraph(input.value()->view(),bridge->staged.chain,bridge->staged.bindings);QVERIFY(actual);
+    for(std::size_t ch=0;ch<2;++ch){
+        const auto a=expected.value()->view().channel(ch),b=actual.value()->view().channel(ch);
+        QVERIFY(a&&b&&a.value()->size()==b.value()->size());
+        for(std::size_t k=0;k<a.value()->size();++k)
+            QCOMPARE(std::bit_cast<std::uint64_t>((*a.value())[k]),std::bit_cast<std::uint64_t>((*b.value())[k]));
+    }
+}
+
 void M12NativeProjectCarrierTest::expandedOrdinaryProjectArchivePreservesPrimaryIdsAndExactBindings() {
     namespace can=app::l3_automatch::canonical;
     auto registry=dsp::ModuleRegistry::create_dsp_package_v1();QVERIFY(registry);
