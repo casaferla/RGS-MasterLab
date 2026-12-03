@@ -22,6 +22,7 @@ struct NativeSearchExperiment final {
     std::optional<NativeDraftQualification> selected_evidence;
     std::int64_t fresh_elapsed_us{};
     EngineSelection engine{};
+    std::size_t host_trial_calls{},host_receipts_retained{};
     [[nodiscard]] std::size_t total_attempts()const noexcept {
         return search.qualification_attempts+fresh_attempts;
     }
