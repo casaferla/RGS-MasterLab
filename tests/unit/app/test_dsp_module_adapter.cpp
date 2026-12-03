@@ -1,4 +1,5 @@
 #include "dsp_chain_adapter_model.hpp"
+#include "internal/l3_canonical_ordinary_additions.hpp"
 #include "terminal_limiter_state.hpp"
 #include "terminal_limiter_view_model.hpp"
 #include "dsp_module_adapter.hpp"
@@ -24,6 +25,7 @@ class DspModuleAdapterTest final : public QObject {
 
 private slots:
     void testAdapterInventoryAndOrder();
+    void testAdditionalOrdinaryGainAndEqReuseIndependentEditors();
     void testReadOnlyTruePeakAnalysisDoesNotEnterProcessingChain();
     void testRealTerminalLimiterInInventoryButNotAudible();
     void testMonitorUtilityHasNoDSPBypassOrAudioStage();
@@ -777,6 +779,91 @@ void DspModuleAdapterTest::testOptInStereoMsModuleSelection()
     model.refreshFromAuthority();
     QCOMPARE(model.modules().size(), 4);
     QCOMPARE(model.selected_instance_id(), QString::fromStdString(msId.to_string()));
+}
+
+void DspModuleAdapterTest::testAdditionalOrdinaryGainAndEqReuseIndependentEditors()
+{
+    namespace can=l3_automatch::canonical;
+    auto registry=dsp::ModuleRegistry::create_dsp_package_v1();QVERIFY(registry);
+    const auto uuid=[](const char* value){return *core::Uuid::parse(value).value();};
+    const auto id=[&](const char* value){return *dsp::ModuleInstanceId::from_uuid(uuid(value)).value();};
+    const auto gainId=id("ae410000-0000-4000-8000-000000000001");
+    const auto eqId=id("ae410000-0000-4000-8000-000000000002");
+    const auto compId=id("ae410000-0000-4000-8000-000000000003");
+    const auto extraEq=id("ae410000-0000-4000-8000-000000000004");
+    const auto extraGain=id("ae410000-0000-4000-8000-000000000005");
+    auto base=MasteringChainState::create_default(*registry.value(),
+        uuid("ae410000-0000-4000-8000-000000000010"),gainId,eqId,compId);
+    QVERIFY(base);
+    const auto band=dsp::EqBandParameters::create(uuid("ae410000-0000-4000-8000-000000000011"),true,
+        dsp::EqFilterType::BELL,dsp::EqRouting::STEREO,dsp::BellPayload{1200.0,2.0,0.707});
+    QVERIFY(band);
+    const auto eq=dsp::ParametricEqParameters::create({*band.value()});
+    const auto gain=dsp::GainParameters::create(4.0);QVERIFY(eq&&gain);
+    const std::vector<can::OrdinaryAddition> additions{
+        {2U,extraEq,"rgsml.dsp.parametric-eq",*eq.value()},
+        {3U,extraGain,"rgsml.dsp.gain",*gain.value()}};
+    const auto staged=can::stage_ordinary_additions(base.value()->registry_snapshot(),
+        base.value()->chain(),base.value()->execution_bindings(),additions);
+    QVERIFY(staged);
+    auto next=base.value()->prepare_ordinary_additions_state(staged->chain,staged->bindings);QVERIFY(next);
+    auto& state=*next.value();
+    MasteringPreviewController preview(&state);
+    GainViewModel gainVM(&state,&preview);
+    EqViewModel eqVM(&state,&preview);
+    CompressorViewModel compVM(&state,&preview);
+    DspChainAdapterModel model(&gainVM,&eqVM,&compVM,&state);
+    QCOMPARE(model.modules().size(),5);
+    const auto original=state.execution_binding(eqId);
+    model.selectModuleByInstanceId(QString::fromStdString(extraEq.to_string()));
+    auto* eqAdapter=model.active_module();QVERIFY(eqAdapter);
+    QCOMPARE(eqAdapter->instance_id(),QString::fromStdString(extraEq.to_string()));
+    QCOMPARE(eqAdapter->editor_content_key(),QStringLiteral("PARAMETRIC_EQ"));
+    auto* secondEq=eqAdapter->eq_view_model();
+    QVERIFY(secondEq&&secondEq!=&eqVM&&secondEq->preview_controller()==&preview);
+    QCOMPARE(secondEq->gain(),2.0);
+    secondEq->setDraftGain(-3.0);
+    QVERIFY(secondEq->commitDraft());
+    QCOMPARE(secondEq->gain(),-3.0);
+    QVERIFY(state.execution_binding(eqId)==original);
+    QVERIFY(secondEq->can_undo());
+    secondEq->undo();QCOMPARE(secondEq->gain(),2.0);
+    secondEq->redo();QCOMPARE(secondEq->gain(),-3.0);
+    eqAdapter->setBypass(true);
+    QVERIFY(eqAdapter->bypass());QVERIFY(!eqVM.bypass());
+
+    model.selectModuleByInstanceId(QString::fromStdString(extraGain.to_string()));
+    auto* gainAdapter=model.active_module();QVERIFY(gainAdapter);
+    QCOMPARE(gainAdapter->instance_id(),QString::fromStdString(extraGain.to_string()));
+    QCOMPARE(gainAdapter->editor_content_key(),QStringLiteral("INPUT_GAIN"));
+    auto* secondGain=gainAdapter->gain_view_model();
+    QVERIFY(secondGain&&secondGain!=&gainVM&&secondGain->preview_controller()==&preview);
+    QCOMPARE(secondGain->gain_db(),4.0);
+    QVERIFY(secondGain->setGainDb(6.0));
+    QCOMPARE(gainVM.gain_db(),0.0);
+    secondGain->undo();QCOMPARE(secondGain->gain_db(),4.0);
+    secondGain->redo();QCOMPARE(secondGain->gain_db(),6.0);
+    gainAdapter->setBypass(true);
+    QVERIFY(gainAdapter->bypass());QVERIFY(!gainVM.bypass());
+    QVERIFY(secondEq->can_undo());
+
+    // Denied owner edits must not alter local history, applied controls or PCM state.
+    state.set_private_m18_chain_mutation_admission([](const char*){
+        return core::Status::failure(core::Error{core::ErrorCode::InvalidState,"test owner deny"});
+    });
+    const auto before=state.execution_bindings();
+    QVERIFY(!secondGain->setGainDb(8.0));
+    QCOMPARE(secondGain->gain_db(),6.0);
+    secondEq->setDraftGain(1.0);QVERIFY(!secondEq->commitDraft());
+    QVERIFY(state.execution_bindings()==before);
+    secondGain->undo();QCOMPARE(secondGain->gain_db(),6.0);
+    secondEq->undo();QVERIFY(state.execution_bindings()==before);
+
+    // An obsolete editor cannot redirect edits into a primary instance.
+    state.adopt_chain_after_authorized_project_open(*base.value());
+    QVERIFY(!secondGain->instance_current()&&!secondEq->instance_current());
+    QVERIFY(!secondGain->setGainDb(9.0));QVERIFY(!secondEq->commitDraft());
+    QVERIFY(state.execution_bindings()==base.value()->execution_bindings());
 }
 
 void DspModuleAdapterTest::testAdapterInventoryAndOrder()
