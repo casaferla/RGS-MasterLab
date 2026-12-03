@@ -766,6 +766,22 @@ QVariantList AutoMatchViewModel::achieved_match()const
     if(!amount||!verification||!verification->assessment().native_numerical_evidence_passed())return {};
     return a::measured_ui_reporting(*amount,verification->verified_reporting());
 }
+QVariantList AutoMatchViewModel::search_preview_match()const {
+    if(!owner()||retirePreviousProject_||transfer_busy()||transfer_ready()||!canonical_selected())return {};
+    const auto snapshot=canonicalAction_->search_preview();
+    if(!snapshot)return {};
+    QVariantList result;
+    for(const auto& pct:snapshot->percentages){
+        QVariantMap row{
+            {QStringLiteral("available"),pct.has_value()},
+            {QStringLiteral("revision"),QVariant::fromValue(static_cast<qulonglong>(snapshot->revision))},
+            {QStringLiteral("phase"),snapshot->phase==can::PreviewPhase::seed?
+                QStringLiteral("seed"):QStringLiteral("idir")}};
+        if(pct)row.insert(QStringLiteral("rawPercentage"),*pct);
+        result.append(row);
+    }
+    return result;
+}
 QStringList AutoMatchViewModel::evaluating_dsp_types()const {
     QStringList out;
     if(!owner()||retirePreviousProject_||!candidate_activity_)return out;
