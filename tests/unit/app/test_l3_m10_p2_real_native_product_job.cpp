@@ -40,6 +40,7 @@
 #include "internal/l3_canonical_idir_native_experiment.hpp"
 #include "internal/l3_canonical_idir_native_comparison.hpp"
 #include "internal/l3_canonical_apply_preview.hpp"
+#include "internal/l3_legacy_correction_ordinary_bridge.hpp"
 #include "internal/l3_canonical_typed_rollback.hpp"
 #include "internal/l3_canonical_project_transition_carriers.hpp"
 #include "internal/l3_canonical_clean_project_draft.hpp"
@@ -1405,6 +1406,87 @@ private slots:
         const auto loudness=canonical::direct_endpoint_permissions(all,{false,false,false,true});
         QVERIFY(!loudness.allow_payload_change[6]&&!loudness.allow_activation[0]);
         QVERIFY(loudness.allow_activation[6]&&loudness.allow_payload_change[0]);
+    }
+    void canonicalLegacyFiveRoleGraphTranslatesAndRendersExactly() {
+        namespace m09=a::m09_frozen;
+        const auto base=canonical_fixture(false);QVERIFY(base);
+        const auto registry=a::freeze_native_automatch_execution_registry(base->registry);
+        QVERIFY(registry&&*registry);
+        const auto tonal=dsp::EqBandParameters::create(uuid("be000000-0000-4000-8000-000000000801"),
+            true,dsp::EqFilterType::BELL,dsp::EqRouting::STEREO,dsp::BellPayload{1200.0,1.0,0.707});
+        const auto side=dsp::EqBandParameters::create(uuid("be000000-0000-4000-8000-000000000802"),
+            true,dsp::EqFilterType::BELL,dsp::EqRouting::SIDE,dsp::BellPayload{2200.0,0.75,0.707});
+        QVERIFY(tonal&&side);
+        const auto peq=dsp::ParametricEqParameters::create({*tonal.value()});
+        const auto sideEq=dsp::ParametricEqParameters::create({*side.value()});
+        dsp::DynamicEqBandSpec spec;
+        spec.band_id=uuid("be000000-0000-4000-8000-000000000803");
+        spec.shape=dsp::DynamicEqBellShape{95.0,0.7};
+        spec.control={0.0,1.0,-23.0,1.5,50.0,30.0,200.0};
+        const auto band=dsp::DynamicEqBandParameters::create(spec);QVERIFY(band);
+        const auto deq=dsp::DynamicEqParameters::create({*band.value()});
+        const auto gain=dsp::GainParameters::create(3.0);
+        const auto p2=dsp::StreamingTruePeakLimiterParameters::create(-1.0,1.0,5);
+        QVERIFY(peq&&sideEq&&deq&&gain&&p2);
+        m09::AbstractFamilyChoice family;
+        family.tonal_eq_prefix=1U;family.spectral_dynamic_eq_prefix=1U;
+        family.stereo_side_eq_prefix=1U;family.loudness=m09::LoudnessMode::gain_with_terminal_limiter;
+        const std::vector<m09::NativeRoleSeed> roles{
+            {m09::IntentRole::tonal_eq,id("be000000-0000-4000-8000-000000000811"),uuid("be000000-0000-4000-8000-000000000821"),*peq.value()},
+            {m09::IntentRole::spectral_dynamic_eq,id("be000000-0000-4000-8000-000000000812"),uuid("be000000-0000-4000-8000-000000000822"),*deq.value()},
+            {m09::IntentRole::stereo_side_eq,id("be000000-0000-4000-8000-000000000813"),uuid("be000000-0000-4000-8000-000000000823"),*sideEq.value()},
+            {m09::IntentRole::loudness_gain,id("be000000-0000-4000-8000-000000000814"),uuid("be000000-0000-4000-8000-000000000824"),*gain.value()},
+            {m09::IntentRole::terminal_limiter,id("be000000-0000-4000-8000-000000000815"),uuid("be000000-0000-4000-8000-000000000825"),*p2.value()}};
+        const auto legacy=m09::assemble_native_artistic_role_graph(**registry,family,roles,1U);
+        QVERIFY(legacy);
+        const std::array<dsp::ModuleInstanceId,5> newIds{
+            id("be000000-0000-4000-8000-000000000831"),id("be000000-0000-4000-8000-000000000832"),
+            id("be000000-0000-4000-8000-000000000833"),id("be000000-0000-4000-8000-000000000834"),
+            id("be000000-0000-4000-8000-000000000835")};
+        const auto bridge=canonical::stage_legacy_correction_as_ordinary(base->registry,base->chain,base->bindings,
+            legacy->linked,legacy->bindings,newIds);
+        QVERIFY(bridge&&bridge->additions.size()==5U);
+        const auto& staged=bridge->staged;
+        for(std::size_t k=0;k<base->bindings.size();++k)QVERIFY(staged.bindings[k]==base->bindings[k]);
+        for(std::size_t k=0;k<newIds.size();++k){
+            const auto i=base->bindings.size()+k;
+            QVERIFY(staged.chain.instances()[i].instance_id()==newIds[k]);
+            QVERIFY(staged.bindings[i].parameters==legacy->bindings[k].parameters);
+        }
+        // Render both complete paths on the same short PREPARED fixture.
+        // This isolates the bridge; musical optimizer/metric equivalence
+        // is independently required by the full replay.
+        const auto rate=core::SampleRate::create(44100);
+        const auto block=core::FrameCount::create(1024);
+        const auto frames=core::FrameCount::create(8192);
+        QVERIFY(rate&&block&&frames);
+        const auto fmt=audio::AudioFormat::create(*rate.value(),audio::ChannelLayout::STEREO_LR);QVERIFY(fmt);
+        auto source=audio::AudioBuffer::create(*fmt.value(),audio::FrameDomainId::SOURCE_PROCESSING_RATE,
+            core::FrameIndex{0},*frames.value());QVERIFY(source);
+        for(std::size_t ch=0;ch<2U;++ch){
+            const auto plane=source.value()->mutable_view().channel(ch);QVERIFY(plane);
+            for(std::size_t i=0;i<plane.value()->size();++i)
+                (*plane.value())[i]=0.28*std::sin(static_cast<double>(i)*(ch==0U?0.071:0.113));
+        }
+        const auto empty=dsp::ProcessingChain::restore(*base->registry,base->chain.context(),1U,{});QVERIFY(empty);
+        const auto req=render::RenderRequest::create(source.value()->view(),source.value()->view().absolute_range(),
+            *empty.value(),{},*block.value());QVERIFY(req);
+        auto pcm=render::render_preview(*req.value(),*base->registry);QVERIFY(pcm);
+        const auto prepared=std::make_shared<const render::RenderResult>(std::move(*pcm.value()));
+        const a::OfflineProductOwnerStamp stamp{1U,2U,3U,"source","prepared","reference","gold"};
+        const auto oldJob=a::M10P2RealNativeProductJob::create_preserving_user_terminal(stamp,prepared,*registry,
+            base->chain,base->bindings,legacy->linked,legacy->bindings,"bridge-fixture",*block.value(),true);
+        QVERIFY(oldJob);
+        const a::m10_frozen::P2NativeProductWorkerScope scope{stamp,prepared,base->registry,
+            base->chain,base->bindings,*block.value(),true};
+        const auto newJob=canonical::NativeDraftJob::create_additions(*base,bridge->additions,scope);
+        QVERIFY(newJob&&newJob->candidate().candidate_identity==staged.after_identity);
+        const auto prior=oldJob.value()->execute(),next=newJob->execute();
+        QVERIFY(prior&&next&&newJob->result_has_expected_scope(*next.value()));
+        const auto cmp=canonical::compare_pcm(prior.value()->view(),next.value()->view());
+        QVERIFY(cmp&&cmp->bit_identical());
+        const auto measured=analysis::measure_true_peak_full_resource(next.value()->buffer());
+        QVERIFY(measured&&measured.value()->global_linear_peak()<=std::pow(10.0,-1.0/20.0));
     }
     void canonicalOrdinaryP2InsertionUsesSameFamilyPermission() {
         auto missing=dsp::ModuleRegistry::create_dsp_package_v1();QVERIFY(missing);
