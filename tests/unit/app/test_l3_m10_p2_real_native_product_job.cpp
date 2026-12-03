@@ -3433,6 +3433,17 @@ private slots:
         const auto forbidden=canonical::draft(*base,std::span<const canonical::SlotEdit>{&edit,1});
         QVERIFY(forbidden&&!canonical::delta_permitted(*base,*forbidden,permission));
         QVERIFY(!canonical::protected_product_p2_unchanged(*base,*forbidden));
+        // The new ordinary policy permits a typed drive change under the
+        // same family permissions as other DSPs. The historic protected
+        // control remains unchanged, and no export module is a slot.
+        auto ordinaryConsent=permission;
+        ordinaryConsent.allow_ordinary_additions=true;
+        ordinaryConsent.allow_payload_change[6]=true;
+        ordinaryConsent.allow_activation[6]=true;
+        QVERIFY(canonical::product_delta_permitted(*base,*forbidden,ordinaryConsent));
+        ordinaryConsent.allow_payload_change[6]=false;
+        QVERIFY(!canonical::product_delta_permitted(*base,*forbidden,ordinaryConsent));
+        QVERIFY(!canonical::slot_for_type("rgsml.dsp.true-peak-limiter"));
         const auto absent=canonical_fixture(false);QVERIFY(absent);
         const auto absentCandidate=canonical_gain_fixture_draft(*absent,6.0);QVERIFY(absentCandidate);
         QVERIFY(canonical::protected_product_p2_unchanged(*absent,*absentCandidate));
