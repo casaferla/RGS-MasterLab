@@ -1279,8 +1279,12 @@ int main(int argc, char* argv[])
         m18ExportAction,m18Controllers};
     // Keep the large native action storage off the Windows main stack,
     // just as in the actual qualified ViewModel lifecycle fixture.
+    // Candidate launch selects the exact future ordinary direct Product
+    // mode. Keep the existing default until this candidate qualifies.
+    const bool directOrdinaryProductCandidate=!p2PreviewOptIn&&application.arguments().contains(
+        QStringLiteral("--rgsml-automatch-direct-product"));
     const auto autoMatchOwner=std::make_unique<rgsml::app::AutoMatchViewModel>(
-        m18Controllers,m18Fanout,auditionSelector,goldSelection);
+        m18Controllers,m18Fanout,auditionSelector,goldSelection,nullptr,directOrdinaryProductCandidate);
     auto& autoMatchViewModel=*autoMatchOwner;
     autoMatchViewModel.bind_offline_transport(playbackTransport);
     // CI #120 qualified the real canonical owner lifecycle. Clean ordinary
@@ -2483,7 +2487,7 @@ int main(int argc, char* argv[])
             };
             // The experimental direct layout needs only its changed surface.
             // Retain the full ordinary Product capture in the standard launch.
-            if(qEnvironmentVariableIntValue("RGSML_AM_ENDPOINT_DIRECT_TEST")==1){
+            if(autoMatchViewModel.endpoint_direct_mode()){
                 const bool directOk=invokeCheck("verifyDirectPushLayout");
                 const QByteArray directRecord=directOk
                     ? QByteArrayLiteral("five-direct-3d-push-buttons-pointerless=PASS\n")
