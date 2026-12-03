@@ -26,6 +26,8 @@ namespace rgsml::app::l3_automatch::canonical {
     text+=QStringLiteral("\nOriginal PREPARED/REFERENCE analysis: %1; overlap %2 ms")
         .arg(diagnostic.original_pair_dedicated?QStringLiteral("companion used"):QStringLiteral("serial"))
         .arg(static_cast<double>(diagnostic.original_pair_overlap_us)/1000.0,0,'f',1);
+    if(diagnostic.existing_instance_search)
+        text+=QStringLiteral("\nEngine route: existing ordinary instances; no additions");
     if(!diagnostic.legacy_recovery_diagnostic.empty())
         text+=QStringLiteral("\nLegacy ordinary recovery: ")+QString::fromStdString(diagnostic.legacy_recovery_diagnostic);
     if(diagnostic.recovered){
@@ -146,6 +148,10 @@ public:
             QString operation=QStringLiteral("Update");
             if(change.prior_bypass&&!change.next_bypass)operation=QStringLiteral("Activate");
             else if(!change.prior_bypass&&change.next_bypass)operation=QStringLiteral("Bypass");
+            const auto nodes=review->result().apply_preview->ordinary().chain.instances();
+            if(std::count_if(nodes.begin(),nodes.end(),[&](const auto& node){
+                return node.module_type_id()==type;
+            })>1)name+=QStringLiteral(" [")+QString::fromStdString(change.instance.to_string()).right(8)+QLatin1Char(']');
             rows.append(operation+QStringLiteral(": ")+name);
         }
         for(const auto& add:review->result().apply_preview->additions()){
