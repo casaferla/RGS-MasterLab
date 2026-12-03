@@ -24,6 +24,7 @@ on:
           - legacy-ordinary-apply
           - mixed-ordinary-endpoints
           - engine-ab-serial
+          - engine-ab-parallel
           - canonical-endpoints
           - canonical-actual-endpoints
           - canonical-recovery
@@ -682,7 +683,7 @@ jobs:
       - name: Record exact benchmark input and executable identity
         shell: pwsh
         env:
-          RGSML_MUSIC_REPLAY_PROFILE: ${{ steps.replay_profile.outputs.engine_ab_serial == 'true' && 'mixed-ordinary-endpoints' || steps.replay_profile.outputs.profile }}
+          RGSML_MUSIC_REPLAY_PROFILE: ${{ (steps.replay_profile.outputs.engine_ab_serial == 'true' || steps.replay_profile.outputs.engine_ab_parallel == 'true') && 'mixed-ordinary-endpoints' || steps.replay_profile.outputs.profile }}
         run: |
           python ./tools/qualification/test_l3_music_replay_provenance.py
           if ($LASTEXITCODE -ne 0) { throw 'MUSIC_PROVENANCE_TEST_FAILED' }
@@ -800,15 +801,15 @@ jobs:
             $residualLines | Set-Content -LiteralPath $residualReport
             Copy-Item -LiteralPath $parallel -Destination (Join-Path $env:RUNNER_TEMP 'replay-result.txt')
           }
-      - name: Checkout frozen V1 for matched serial collection
-        if: steps.replay_profile.outputs.engine_ab_serial == 'true'
+      - name: Checkout frozen V1 for matched collection
+        if: steps.replay_profile.outputs.engine_ab_serial == 'true' || steps.replay_profile.outputs.engine_ab_parallel == 'true'
         uses: actions/checkout@v4
         with:
           ref: f209c081f2c5666d61feffa53f8758fcb34f81da
           path: engine-v1-pinned
           persist-credentials: false
-      - name: Build exact frozen V1 and collect matched serial arms
-        if: steps.replay_profile.outputs.engine_ab_serial == 'true'
+      - name: Build exact frozen V1 and collect matched arms
+        if: steps.replay_profile.outputs.engine_ab_serial == 'true' || steps.replay_profile.outputs.engine_ab_parallel == 'true'
         shell: pwsh
         run: |
           $pinned='f209c081f2c5666d61feffa53f8758fcb34f81da'
@@ -824,7 +825,8 @@ jobs:
           $candidate=@(Get-ChildItem build-l3-package -Filter rgsml_project_session_tests.exe -Recurse)
           if ($baseline.Count -ne 1 -or $candidate.Count -ne 1) { throw 'AB_EXE_NOT_UNIQUE' }
           $output=Join-Path $env:RUNNER_TEMP 'replay-engine-ab'
-          python tools/qualification/l3_engine_ab_collect.py --baseline-exe "$($baseline[0].FullName)" --baseline-fir "$env:GITHUB_WORKSPACE/build-engine-v1-pinned/generated/rgsml/fir" --candidate-exe "$($candidate[0].FullName)" --candidate-fir "$env:GITHUB_WORKSPACE/build-l3-package/generated/rgsml/fir" --candidate-commit "$env:GITHUB_SHA" --prepared "$env:RGSML_L3_BENCH_SOURCE_WAV" --reference "$env:RGSML_L3_BENCH_REFERENCE_WAV" --qt-bin "$qt/bin" --working-directory "$env:GITHUB_WORKSPACE" --output-dir "$output" --run-id "$env:GITHUB_RUN_ID" --run-attempt "$env:GITHUB_RUN_ATTEMPT" --repeats 2 --wall-cap-seconds 900
+          $mode=if ('${{ steps.replay_profile.outputs.engine_ab_parallel }}' -eq 'true') { 'parallel' } else { 'serial' }
+          python tools/qualification/l3_engine_ab_collect.py --baseline-exe "$($baseline[0].FullName)" --baseline-fir "$env:GITHUB_WORKSPACE/build-engine-v1-pinned/generated/rgsml/fir" --candidate-exe "$($candidate[0].FullName)" --candidate-fir "$env:GITHUB_WORKSPACE/build-l3-package/generated/rgsml/fir" --candidate-commit "$env:GITHUB_SHA" --prepared "$env:RGSML_L3_BENCH_SOURCE_WAV" --reference "$env:RGSML_L3_BENCH_REFERENCE_WAV" --qt-bin "$qt/bin" --working-directory "$env:GITHUB_WORKSPACE" --output-dir "$output" --run-id "$env:GITHUB_RUN_ID" --run-attempt "$env:GITHUB_RUN_ATTEMPT" --mode "$mode" --repeats 2 --wall-cap-seconds 900
           if ($LASTEXITCODE -ne 0) { throw 'AB_COLLECTION_FAILED' }
           $record=Get-Content (Join-Path $output 'collection.json') -Raw | ConvertFrom-Json
           $record.summary | ConvertTo-Json -Depth 10 >> $env:GITHUB_STEP_SUMMARY
@@ -850,7 +852,7 @@ jobs:
           $exe=@(Get-ChildItem build-l3-package -Filter rgsml_project_session_tests.exe -Recurse)
           if ($exe.Count -ne 1) { throw 'MIXED_ORDINARY_MUSIC_EXE_NOT_UNIQUE' }
           $report=Join-Path $env:RUNNER_TEMP 'replay-mixed-ordinary-endpoints.txt'
-          if ('${{ steps.replay_profile.outputs.engine_ab_serial }}' -eq 'true') {
+          if ('${{ steps.replay_profile.outputs.engine_ab_serial }}' -eq 'true' -or '${{ steps.replay_profile.outputs.engine_ab_parallel }}' -eq 'true') {
             if (!(Test-Path -LiteralPath $report)) { throw 'AB_REUSED_REPORT_MISSING' }
             $code=0 # the collector already checked the actual process exit code
           } else {
@@ -877,7 +879,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'MIXED_ORDINARY_EVIDENCE_INVALID' }
           'A measured negative outcome is diagnostic evidence only, not an actual Apply qualification. No score threshold or protection relaxation.' >> $env:GITHUB_STEP_SUMMARY
       - name: Compare PE1 functional musical witness to pinned V1
-        if: steps.replay_profile.outputs.mixed_ordinary_endpoints == 'true' && (steps.replay_profile.outputs.engine_ab_serial == 'true' || contains(github.event.head_commit.message, '[engine=v1-parity]'))
+        if: steps.replay_profile.outputs.mixed_ordinary_endpoints == 'true' && (steps.replay_profile.outputs.engine_ab_serial == 'true' || steps.replay_profile.outputs.engine_ab_parallel == 'true' || contains(github.event.head_commit.message, '[engine=v1-parity]'))
         shell: pwsh
         run: |
           $parity=Join-Path $env:RUNNER_TEMP 'replay-engine-v1-parity.json'
