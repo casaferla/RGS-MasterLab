@@ -1894,6 +1894,11 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                 const auto activeSevenHash=app::internal::native_pcm_sha256(activeSeven->view());
                 QCOMPARE(activeSevenHash.size(),qsizetype{64});
                 const auto sevenBindings=session.masteringChainState->execution_bindings();
+                // Reacquire after asynchronous publication; a model refresh
+                // may have replaced the selected adapter.
+                session.adapterModel->selectModuleByInstanceId(p2Text);
+                p2Editor=qobject_cast<app::StreamingTruePeakPreviewModuleAdapter*>(session.adapterModel->selected_module());
+                QVERIFY(p2Editor&&!p2Editor->bypass());
                 p2Editor->setBypass(true);
                 QVERIFY(ids()==sevenIds);
                 QVERIFY(session.masteringChainState->streaming_p2_preview_instance_id()==std::optional<dsp::ModuleInstanceId>{*p2Id.value()});
@@ -1926,6 +1931,9 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                 const auto reopenedSeven=session.selector.processed_realization_snapshot();
                 QVERIFY(reopenedSeven);
                 QCOMPARE(app::internal::native_pcm_sha256(reopenedSeven->view()),bypassSevenHash);
+                session.adapterModel->selectModuleByInstanceId(p2Text);
+                p2Editor=qobject_cast<app::StreamingTruePeakPreviewModuleAdapter*>(session.adapterModel->selected_module());
+                QVERIFY(p2Editor&&p2Editor->bypass());
                 p2Editor->setBypass(false);
                 QTRY_VERIFY_WITH_TIMEOUT(session.project.private_m12_audition_publication()==
                     app::ProjectSessionViewModel::M12AuditionPublication::ready,180000);
