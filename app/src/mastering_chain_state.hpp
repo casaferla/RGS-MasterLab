@@ -170,6 +170,9 @@ public:
     [[nodiscard]] std::shared_ptr<const dsp::ModuleRegistry> registry_snapshot() const noexcept;
     [[nodiscard]] std::span<const dsp::ModuleInstance> instances() const noexcept;
     [[nodiscard]] std::size_t module_count() const noexcept;
+    [[nodiscard]] std::span<const dsp::ModuleExecutionBinding> additional_ordinary_bindings() const noexcept {
+        return additional_bindings_;
+    }
 
     [[nodiscard]] const dsp::ModuleInstanceId& gain_instance_id() const noexcept;
     [[nodiscard]] const dsp::ModuleInstanceId& eq_instance_id() const noexcept;

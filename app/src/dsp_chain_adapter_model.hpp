@@ -82,6 +82,10 @@ public:
         const std::optional<dsp::StreamingTruePeakLimiterParameters>& draft=std::nullopt);
     [[nodiscard]] bool has_product_p2_slot()const noexcept{return productP2Draft_!=nullptr;}
     [[nodiscard]] std::optional<dsp::StreamingTruePeakLimiterParameters> product_p2_draft_for_save()const;
+    // Expanded project admission requires a writable editor for each
+    // additional instance and the same preview owner as ProjectSession.
+    [[nodiscard]] bool supports_expanded_ordinary_editors(const MasteringChainState& candidate,
+        const MasteringPreviewController* preview) const noexcept;
     void refreshFromAuthority();
     void resetForNewSource();
 

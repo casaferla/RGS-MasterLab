@@ -398,6 +398,27 @@ DspChainAdapterModel::product_p2_draft_for_save()const
     return *productP2Draft_;
 }
 
+bool DspChainAdapterModel::supports_expanded_ordinary_editors(
+    const MasteringChainState& candidate,const MasteringPreviewController* preview) const noexcept
+{
+    if(!chainState_||!preview||!gainViewModel_||!eqViewModel_||!compressorViewModel_||
+       candidate.additional_ordinary_bindings().empty())return false;
+    if(candidate.stereo_ms_instance_id()&&!stereoMsViewModel_)return false;
+    if((candidate.dynamic_eq_instance_id()||candidate.transient_shaper_instance_id()||
+        candidate.streaming_p2_preview_instance_id())&&p2PreviewController_!=preview)return false;
+    for(const auto& binding:candidate.additional_ordinary_bindings()){
+        if(std::holds_alternative<dsp::GainParameters>(binding.parameters)){
+            if((p2PreviewController_?p2PreviewController_:gainViewModel_->preview_controller())!=preview)return false;
+        }else if(std::holds_alternative<dsp::ParametricEqParameters>(binding.parameters)){
+            if((p2PreviewController_?p2PreviewController_:eqViewModel_->preview_controller())!=preview)return false;
+        }else{
+            // Other duplicate-family editors are not yet instance-aware.
+            return false;
+        }
+    }
+    return true;
+}
+
 void DspChainAdapterModel::refreshFromAuthority()
 {
     if (gainViewModel_ != nullptr) {
