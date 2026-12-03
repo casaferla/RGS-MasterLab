@@ -24,6 +24,14 @@ class ProvenanceTests(unittest.TestCase):
         self.assertEqual(result["run_id"], 102)
 
     @patch("l3_music_replay_provenance.sha256_file")
+    def test_mixed_ordinary_profile_retains_exact_provenance(self, hash_file):
+        hash_file.side_effect = [EXPECTED["prepared"], EXPECTED["reference"], "e"*64]
+        result = manifest("c"*40, "exe", "p", "r", "mixed-ordinary-endpoints", "102", "1")
+        self.assertEqual(result["profile"], "mixed-ordinary-endpoints")
+        self.assertEqual(result["wav_sha256"], EXPECTED)
+        self.assertEqual(result["executable_sha256"], "e"*64)
+
+    @patch("l3_music_replay_provenance.sha256_file")
     def test_wrong_wav_identity_fails(self, hash_file):
         hash_file.side_effect = ["0"*64, EXPECTED["reference"]]
         with self.assertRaises(ValueError):
