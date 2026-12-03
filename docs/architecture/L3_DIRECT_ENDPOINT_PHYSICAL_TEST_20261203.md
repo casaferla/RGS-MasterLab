@@ -6,7 +6,7 @@ This test launcher selects the candidate Product composition with `--rgsml-autom
 - Extract the complete standalone artifact into a new directory.
 - Run `Start-RGSMasterLab-AutoMatch-Endpoints-Test.cmd` for the serial control.
 - Optional: invoke the same launcher from CMD with `/parallel` to opt in to the existing idle-only runtime qualification. Resource admission may still fall back to serial.
-- Use the normal EXE to return to the earlier Amount route while the new mode is being qualified. Optional parallel qualification remains process-local; the direct Product mode is selected by an explicit startup argument.
+- Use the normal EXE to return to the earlier Amount route while the new mode is being qualified. Explicit historical recovery remains available with `bin\RGSMasterLab.exe --rgsml-automatch-legacy-amount` even after the direct default is promoted. The explicit recovery selection clears experimental endpoint flags and does not migrate a project. Never combine both mode arguments or use either with the separate research P2 bundle. Optional parallel qualification remains process-local.
 
 ## Test sequence
 1. Open a clean project with PREPARED and independent REFERENCE; stop transport.

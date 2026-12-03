@@ -131,6 +131,24 @@ int main(int argc, char* argv[])
     const bool p2PreviewOptIn = researchBundleOptIn
         || application.arguments().contains(
             QStringLiteral("--rgsml-p2-i2-preview"));
+    const bool directAutoMatchRequested=application.arguments().contains(
+        QStringLiteral("--rgsml-automatch-direct-product"));
+    const bool legacyAmountRequested=application.arguments().contains(
+        QStringLiteral("--rgsml-automatch-legacy-amount"));
+    if((directAutoMatchRequested&&legacyAmountRequested)||
+       (p2PreviewOptIn&&(directAutoMatchRequested||legacyAmountRequested))){
+        std::fprintf(stderr,"AUTOMATCH_PRODUCT_STARTUP_MODE_CONFLICT\n");
+        return EXIT_FAILURE;
+    }
+    // Explicit recovery access to the prior Amount implementation is
+    // retained independently from the eventual direct Product default.
+    if(legacyAmountRequested){
+        qunsetenv("RGSML_AM_ENDPOINT_DIRECT_TEST");
+        qunsetenv("RGSML_AM_ENDPOINT_BUTTON_TEST");
+        qunsetenv("RGSML_L3_LEGACY_ORDINARY_RECOVERY");
+        qunsetenv("RGSML_L3_EXISTING_INSTANCE_SEARCH");
+        qunsetenv("RGSML_L3_MIXED_ORDINARY_SEARCH");
+    }
     const bool p2GuiSmoke = application.arguments().contains(
         QStringLiteral("--rgsml-p2-i2-gui-smoke"));
     if (p2GuiSmoke && !p2PreviewOptIn) {
@@ -1279,10 +1297,12 @@ int main(int argc, char* argv[])
         m18ExportAction,m18Controllers};
     // Keep the large native action storage off the Windows main stack,
     // just as in the actual qualified ViewModel lifecycle fixture.
-    // Candidate launch selects the exact future ordinary direct Product
-    // mode. Keep the existing default until this candidate qualifies.
-    const bool directOrdinaryProductCandidate=!p2PreviewOptIn&&application.arguments().contains(
-        QStringLiteral("--rgsml-automatch-direct-product"));
+    // Change only this default after actual mixed Product and musical
+    // qualification. Explicit legacy recovery remains available for
+    // historical projects; no implicit downgrade or project migration.
+    constexpr bool directOrdinaryProductDefault=false;
+    const bool directOrdinaryProductCandidate=!p2PreviewOptIn&&!legacyAmountRequested&&
+        (directOrdinaryProductDefault||directAutoMatchRequested);
     const auto autoMatchOwner=std::make_unique<rgsml::app::AutoMatchViewModel>(
         m18Controllers,m18Fanout,auditionSelector,goldSelection,nullptr,directOrdinaryProductCandidate);
     auto& autoMatchViewModel=*autoMatchOwner;
