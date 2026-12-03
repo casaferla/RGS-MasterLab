@@ -739,7 +739,9 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
     // Separate benchmark process: use the actual six ordinary slots
     // before acquiring M18 ownership. Never modify the legacy A/B fixture.
     const bool canonicalVmSmoke=!fullTrackBenchmark&&qEnvironmentVariableIntValue("RGSML_L3_CANONICAL_VIEWMODEL_SMOKE")==1;
-    const bool existingInstanceSmoke=qEnvironmentVariableIntValue("RGSML_L3_EXISTING_INSTANCE_SEARCH")==1;
+    const bool mixedOrdinarySmoke=qEnvironmentVariableIntValue("RGSML_L3_MIXED_ORDINARY_SEARCH")==1;
+    const bool existingInstanceSmoke=mixedOrdinarySmoke||
+        qEnvironmentVariableIntValue("RGSML_L3_EXISTING_INSTANCE_SEARCH")==1;
     QVERIFY(!existingInstanceSmoke||(canonicalVmSmoke&&!stereoSmoke&&nativeRateHz==48000U&&
         qEnvironmentVariableIntValue("RGSML_L3_LEGACY_ORDINARY_RECOVERY")==1&&
         qEnvironmentVariableIntValue("RGSML_AM_ENDPOINT_DIRECT_TEST")==1));
@@ -1073,21 +1075,44 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             QVERIFY2(vm.can_adopt(),qPrintable(vm.status_text()+QStringLiteral(" / ")+vm.error_text()+QStringLiteral("\n")+vm.failure_diagnostics_text()));
             QVERIFY(ids()==initialIds&&session.masteringChainState->execution_bindings()==initialBindings);
             QVERIFY(session.selector.processed_realization_snapshot()==initialPcm);
-            QVERIFY(vm.review_text().contains(QStringLiteral("Update: gain")));
-            QVERIFY(!vm.review_text().contains(QStringLiteral("Add:")));
+            if(mixedOrdinarySmoke)
+                QVERIFY(vm.review_text().contains(QStringLiteral("Update: gain"))||
+                    vm.review_text().contains(QStringLiteral("Add:")));
+            else {
+                QVERIFY(vm.review_text().contains(QStringLiteral("Update: gain")));
+                QVERIFY(!vm.review_text().contains(QStringLiteral("Add:")));
+            }
             QVERIFY(vm.adopt());
             QTRY_VERIFY_WITH_TIMEOUT(!vm.busy(),180000);
             QVERIFY2(vm.status_text()==QStringLiteral("NUMERICAL CHECK PASSED"),
                 qPrintable(vm.status_text()+QStringLiteral(" / ")+vm.error_text()));
-            QVERIFY(ids()==initialIds&&vm.can_copy_verification_diagnostics());
+            QVERIFY(vm.can_copy_verification_diagnostics());
+            const auto acceptedIds=ids();
             const auto acceptedBindings=session.masteringChainState->execution_bindings();
             const auto acceptedNodes=session.masteringChainState->chain().instances();
-            QCOMPARE(acceptedBindings.size(),initialBindings.size());
-            for(std::size_t i=0;i<acceptedNodes.size();++i){
-                QVERIFY(acceptedNodes[i]==existingPriorInstances[i]);
-                if(i+1U<acceptedNodes.size())QVERIFY(acceptedBindings[i]==initialBindings[i]);
+            QCOMPARE(acceptedBindings.size(),acceptedNodes.size());
+            if(acceptedIds==initialIds) {
+                for(std::size_t i=0;i<acceptedNodes.size();++i){
+                    QVERIFY(acceptedNodes[i]==existingPriorInstances[i]);
+                    if(i+1U<acceptedNodes.size())QVERIFY(acceptedBindings[i]==initialBindings[i]);
+                }
+                QVERIFY(acceptedBindings.back()!=initialBindings.back());
+            }else{
+                QVERIFY(mixedOrdinarySmoke&&acceptedIds.size()>initialIds.size());
+                std::size_t retained=0U;
+                for(std::size_t i=0;i<acceptedNodes.size();++i) {
+                    if(retained<existingPriorInstances.size()&&acceptedNodes[i].instance_id()==existingPriorInstances[retained].instance_id()){
+                        QVERIFY(acceptedNodes[i]==existingPriorInstances[retained]&&acceptedBindings[i]==initialBindings[retained]);
+                        ++retained;
+                    }else{
+                        const auto editorId=QString::fromStdString(acceptedNodes[i].instance_id().to_string());
+                        session.adapterModel->selectModuleByInstanceId(editorId);
+                        const auto* editor=session.adapterModel->selected_module();
+                        QVERIFY(editor&&editor->instance_id()==editorId&&!editor->linked_read_only()&&editor->bypass_supported());
+                    }
+                }
+                QCOMPARE(retained,existingPriorInstances.size());
             }
-            QVERIFY(acceptedBindings.back()!=initialBindings.back());
             const auto acceptedPcm=session.selector.processed_realization_snapshot();
             QVERIFY(acceptedPcm&&acceptedPcm!=initialPcm);
             const auto acceptedDigest=app::internal::native_pcm_sha256(acceptedPcm->view());
@@ -1097,10 +1122,14 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             QCOMPARE(global.front().toMap().value(QStringLiteral("requestedDomainCount")).toUInt(),4U);
             QVERIFY(global.back().toMap().value(QStringLiteral("available")).toBool());
             const auto report=vm.verification_diagnostics_text();
-            QVERIFY(report.contains(QStringLiteral("Engine route: existing ordinary instances; no additions")));
+            if(mixedOrdinarySmoke){
+                QVERIFY(report.contains(QStringLiteral("Engine route: shared ordinary search; existing seeds=2; additive seeds=")));
+                QVERIFY(!report.contains(QStringLiteral("additive seeds=0")));
+            }else QVERIFY(report.contains(QStringLiteral("Engine route: existing ordinary instances; no additions")));
             QVERIFY(report.contains(QStringLiteral("Canonical actual numerical: 27 bindings, proximity, M16, protected and stereo PASS")));
             QVERIFY(report.contains(QStringLiteral("PROCESSED native PCM SHA256: ")+acceptedDigest));
-            qInfo("Existing-instance Sequential: actual numerical PASS stable IDs no additions PCM=%s",qPrintable(acceptedDigest));
+            if(mixedOrdinarySmoke)qInfo("Mixed ordinary Sequential: actual numerical PASS both sources PCM=%s",qPrintable(acceptedDigest));
+            else qInfo("Existing-instance Sequential: actual numerical PASS stable IDs no additions PCM=%s",qPrintable(acceptedDigest));
             // A second direct action uses the last accepted ordinary graph.
             // A bounded negative result is valid; never require an invented
             // improvement. If another candidate is offered, cancel review.
@@ -1110,7 +1139,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             else QVERIFY2(vm.status_text()==QStringLiteral("NO ADMISSIBLE CANDIDATE")||
                 vm.status_text()==QStringLiteral("NO CORRECTION REQUIRED"),
                 qPrintable(vm.status_text()+QStringLiteral(" / ")+vm.failure_diagnostics_text()));
-            QVERIFY(ids()==initialIds&&session.masteringChainState->execution_bindings()==acceptedBindings);
+            QVERIFY(ids()==acceptedIds&&session.masteringChainState->execution_bindings()==acceptedBindings);
             QVERIFY(session.selector.processed_realization_snapshot()==acceptedPcm);
             const auto existingArchive=dir.filePath(QStringLiteral("existing-instance-sequential.rgsml"));
             session.project.saveProjectAs(QUrl::fromLocalFile(existingArchive));
@@ -1122,14 +1151,15 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             }));
             session.project.openProject(QUrl::fromLocalFile(existingArchive));
             QVERIFY2(session.project.error_message().isEmpty(),qPrintable(session.project.error_message()));
-            QVERIFY(ids()==initialIds&&session.masteringChainState->execution_bindings()==acceptedBindings);
+            QVERIFY(ids()==acceptedIds&&session.masteringChainState->execution_bindings()==acceptedBindings);
             QVERIFY(M18ProductCompleteBinding::reconcile_after_product_mutation(controllers,fanout));
             session.previewController->request_preview();
             QTRY_VERIFY_WITH_TIMEOUT(session.project.private_m12_audition_publication()==
                 app::ProjectSessionViewModel::M12AuditionPublication::ready,180000);
             const auto reopenedExisting=session.selector.processed_realization_snapshot();QVERIFY(reopenedExisting);
             QCOMPARE(app::internal::native_pcm_sha256(reopenedExisting->view()),acceptedDigest);
-            qInfo("Existing-instance Sequential: subsequent Fixed retained and archive reopened exact IDs bindings PCM");
+            if(mixedOrdinarySmoke)qInfo("Mixed ordinary Sequential: subsequent Fixed retained and archive reopened exact IDs bindings PCM");
+            else qInfo("Existing-instance Sequential: subsequent Fixed retained and archive reopened exact IDs bindings PCM");
             return;
         }
         if(qEnvironmentVariableIntValue("RGSML_L3_LEGACY_ORDINARY_RECOVERY")==1){
