@@ -73,6 +73,7 @@ struct QtDiagnosticResult final {
     bool qualify_live_owner_bridge=false,IncumbentPreview* preview=nullptr,
     const NativeQtProductSession* ordinary_session=nullptr) {
     QtDiagnosticResult out;
+    if(!registered_engine(experiment.engine))return out;
     out.existing_instance_search=experiment.existing_instance_ordinary;
     out.mixed_ordinary_search=experiment.mixed_ordinary_search;
     if(experiment.mixed_ordinary_search&&!experiment.existing_instance_ordinary)return out;
@@ -174,7 +175,7 @@ struct QtDiagnosticResult final {
         auto run=run_mixed_ordinary_native_search(*baseline,owners,*pair.value(),*fixed,spec,
             policy.exact_generation,policy.amount,policy.requested,policy.independent_ceiling_db_tp,
             policy.file_based_lra_policy_attested,experiment.budget,permissions,allocate,protected_ids,
-            experiment.p2_coordinates,cancellation,parallel,preview);
+            experiment.p2_coordinates,cancellation,parallel,preview,experiment.engine);
         if(run) {
             out.existing_seed_count=run->stream.existing;
             out.additive_seed_count=run->stream.additive;
