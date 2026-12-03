@@ -1,5 +1,6 @@
 """Validate measured Joint/Sequential evidence; never infer Apply from a negative outcome."""
 import argparse
+import hashlib
 import json
 import math
 import re
@@ -85,12 +86,80 @@ def parse_report(report):
                 archive_pcm=archive, both_applied=all(a["applied"] for a in actions))
 
 
+GRAPH_INITIAL = re.compile(r"Mixed ordinary graph: initial SHA256=([a-f0-9]{64})$")
+GRAPH_ACTION = re.compile(
+    r"Mixed ordinary graph (Joint|Sequential-Tonal): before=([a-f0-9]{64}) "
+    r"after=([a-f0-9]{64}) elapsed=(\d+):([0-5]\d)\.(\d)$"
+)
+GRAPH_ARCHIVE = re.compile(
+    r"Mixed ordinary graph: archive before=([a-f0-9]{64}) "
+    r"reopened=([a-f0-9]{64}) nodes bindings and PCM identical$"
+)
+
+
+def attach_graph_evidence(evidence, report):
+    """Bind the typed graph and wall clock to the already checked PCM sequence."""
+    initial = None
+    actions = []
+    archive = None
+    for line in report.splitlines():
+        if "Mixed ordinary graph" not in line:
+            continue
+        line = line.rstrip()
+        match = GRAPH_INITIAL.search(line)
+        if match:
+            if initial is not None or actions or archive is not None:
+                raise ValueError("duplicate or misordered initial graph")
+            initial = match[1]
+            continue
+        match = GRAPH_ACTION.search(line)
+        if match:
+            if initial is None or archive is not None or len(actions) >= 2:
+                raise ValueError("misordered graph action")
+            phase, before, after, minutes, seconds, tenths = match.groups()
+            action = evidence["actions"][len(actions)]
+            prior = actions[-1]["after"] if actions else initial
+            if phase != action["phase"] or before != prior:
+                raise ValueError("graph Fixed continuity failed")
+            if (before != after) != action["applied"]:
+                raise ValueError("graph change disagrees with Apply outcome")
+            elapsed_ms = int(minutes)*60000 + int(seconds)*1000 + int(tenths)*100
+            actions.append(dict(before=before, after=after, elapsed_ms=elapsed_ms))
+            continue
+        match = GRAPH_ARCHIVE.search(line)
+        if match:
+            if archive is not None or len(actions) != 2 or match[1] != actions[-1]["after"]:
+                raise ValueError("archive graph does not match last accepted action")
+            archive = dict(before=match[1], reopened=match[2])
+    if initial is None or len(actions) != 2 or archive is None:
+        raise ValueError("incomplete typed graph evidence")
+    evidence["initial"]["graph_sha256"] = initial
+    for action, graph in zip(evidence["actions"], actions):
+        action["graph"] = graph
+    evidence["archive_graph"] = archive
+    evidence["schema"] = "rgsml.mixed-ordinary-endpoints/2"
+    evidence["all_domains_comparable"] = all(a["scores"]["total"] is not None for a in evidence["actions"])
+    # These are evidence flags, not release or V1-freeze authorization.
+    evidence["actual_apply_witnesses"] = [a["phase"] for a in evidence["actions"] if a["applied"]]
+    return evidence
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--report", required=True)
     parser.add_argument("--output", required=True)
+    parser.add_argument("--provenance", help="require typed graph witnesses and bind to exact run manifest")
     args = parser.parse_args()
-    evidence = parse_report(Path(args.report).read_text(encoding="utf-8-sig"))
+    raw = Path(args.report).read_bytes()
+    report = raw.decode("utf-8-sig")
+    evidence = parse_report(report)
+    if args.provenance:
+        manifest = json.loads(Path(args.provenance).read_text(encoding="utf-8-sig"))
+        if manifest.get("schema") != "rgsml.music-replay-provenance/1" or manifest.get("profile") != "mixed-ordinary-endpoints":
+            raise ValueError("wrong musical run provenance")
+        attach_graph_evidence(evidence, report)
+        evidence["provenance"] = manifest
+        evidence["report_sha256"] = hashlib.sha256(raw).hexdigest()
     Path(args.output).write_text(json.dumps(evidence, indent=2, allow_nan=False) + "\n", encoding="utf-8")
     print("Both endpoint Apply witnesses:", evidence["both_applied"])
 

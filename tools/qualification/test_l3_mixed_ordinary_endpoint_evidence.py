@@ -1,5 +1,5 @@
 import unittest
-from l3_mixed_ordinary_endpoint_evidence import parse_report
+from l3_mixed_ordinary_endpoint_evidence import attach_graph_evidence, parse_report
 
 
 class EndpointEvidenceTests(unittest.TestCase):
@@ -13,6 +13,36 @@ class EndpointEvidenceTests(unittest.TestCase):
 
     def report(self, *rows):
         return "\n".join(rows or (self.initial, self.joint, self.sequential, self.archive))
+
+    def graph_report(self):
+        return self.report() + "\n" + "\n".join((
+            "Mixed ordinary graph: initial SHA256=" + "d"*64,
+            "Mixed ordinary graph Joint: before=" + "d"*64 + " after=" + "e"*64 + " elapsed=2:13.4",
+            "Mixed ordinary graph Sequential-Tonal: before=" + "e"*64 + " after=" + "e"*64 + " elapsed=0:09.2",
+            "Mixed ordinary graph: archive before=" + "e"*64 + " reopened=" + "f"*64 + " nodes bindings and PCM identical",
+        ))
+
+    def test_typed_graph_and_timing_bound_to_pcm_outcomes(self):
+        report = self.graph_report()
+        result = attach_graph_evidence(parse_report(report), report)
+        self.assertEqual(result["schema"], "rgsml.mixed-ordinary-endpoints/2")
+        self.assertEqual(result["actions"][0]["graph"]["elapsed_ms"], 133400)
+        self.assertEqual(result["actions"][1]["graph"]["elapsed_ms"], 9200)
+        self.assertEqual(result["actual_apply_witnesses"], ["Joint"])
+        self.assertTrue(result["all_domains_comparable"])
+        self.assertEqual(result["archive_graph"]["reopened"], "f"*64)
+
+    def test_graph_discontinuity_and_negative_mutation_fail(self):
+        report = self.graph_report()
+        for bad in (
+            report.replace("Sequential-Tonal: before="+"e"*64, "Sequential-Tonal: before="+"d"*64),
+            report.replace("after="+"e"*64+" elapsed=0:09.2", "after="+"f"*64+" elapsed=0:09.2"),
+            report.replace("archive before="+"e"*64, "archive before="+"d"*64),
+            report.replace("elapsed=0:09.2", "elapsed=0:99.2"),
+            self.report(),
+        ):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                attach_graph_evidence(parse_report(bad), bad)
 
     def test_signed_actual_and_negative_outcome(self):
         result = parse_report(self.report())
