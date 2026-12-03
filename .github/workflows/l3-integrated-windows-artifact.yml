@@ -265,8 +265,2224 @@ jobs:
               $geometry -notcontains 'minimum-automatch-direct amount-layout=PASS') {
             throw 'L3_DIRECT_ENDPOINT_CONTRACT_FAILED'
           }
-          if (!(Test-Path -LiteralPath (Join-Path $direct 'minimum-automatch-direct.png'))) {
-            throw 'L3_DIRECT_CONTEXT_CAPTURE_MISSING'
+          foreach ($file in @('minimum-automatch-direct.png','minimum-automatch-direct-detail.png')) {
+            if (!(Test-Path -LiteralPath (Join-Path $direct $file))) {
+              throw "L3_DIRECT_CONTEXT_CAPTURE_MISSING=$file"
+            }
+          }
+          if (!($geometry | Where-Object { $_ -match '^direct-detail exact-framebuffer crop=[0-9]+,[0-9]+,[1-9][0-9]*,[1-9][0-9]*
+          Copy-Item (Join-Path $direct '*.png') -Destination $shots
+          Copy-Item (Join-Path $direct 'capture-geometry.txt') -Destination (Join-Path $shots 'direct-capture-geometry.txt')
+      - name: Qualify staged native manual Dynamic EQ and Transient Shaper GUI
+        shell: pwsh
+        run: |
+          $stage=Join-Path $env:GITHUB_WORKSPACE 'build-l3-package/stage/L3-INTEGRATED-NONFQ'
+          $shots=Join-Path $env:RUNNER_TEMP 'l3-context-shots'
+          $env:RGSML_CONTEXT_SCREENSHOT_DIR=''
+          $env:RGSML_MANUAL_MATCH_SCREENSHOT_DIR=$shots
+          $env:QT_QUICK_BACKEND='software'
+          $out=Join-Path $env:RUNNER_TEMP 'manual-match-smoke-out.log'
+          $err=Join-Path $env:RUNNER_TEMP 'manual-match-smoke-err.log'
+          $p=Start-Process -FilePath (Join-Path $stage 'bin/RGSMasterLab.exe') -ArgumentList '--rgsml-manual-match-dsp-smoke' -PassThru -Wait -RedirectStandardOutput $out -RedirectStandardError $err
+          Get-Content -LiteralPath $out
+          Get-Content -LiteralPath $err -Tail 80
+          if ($p.ExitCode -ne 0) { throw "L3_MANUAL_MATCH_GUI_FAILURE=$($p.ExitCode)" }
+          foreach ($file in @('manual-dynamic-eq.png','manual-dynamic-eq-dynamics.png','manual-dynamic-eq-activity.png','manual-dynamic-eq-activity-dynamics.png','manual-transient-shaper.png')) {
+            if (!(Test-Path -LiteralPath (Join-Path $shots $file))) { throw "L3_MANUAL_MATCH_SCREENSHOT_MISSING=$file" }
+          }
+      - name: Upload actual Product screenshots
+        uses: actions/upload-artifact@v4
+        with:
+          name: L3-Product-Context-and-DSP-Headers
+          path: |
+            ${{ runner.temp }}/l3-context-shots/*.png
+            ${{ runner.temp }}/l3-context-shots/capture-geometry.txt
+            ${{ runner.temp }}/l3-context-shots/direct-capture-geometry.txt
+          if-no-files-found: error
+          retention-days: 30
+      - name: Include exact artifact provenance and physical replay checklist
+        shell: pwsh
+        run: |
+          $stage=Join-Path $env:GITHUB_WORKSPACE 'build-l3-package/stage/L3-INTEGRATED-NONFQ'
+          @("commit=$env:GITHUB_SHA","run=$env:GITHUB_RUN_ID","configuration=Release","qualification=NONFQ","physical_playback=NOT_RUN") |
+            Set-Content (Join-Path $stage 'L3_ARTIFACT_PROVENANCE.txt') -Encoding utf8
+          Copy-Item -LiteralPath 'docs/architecture/L3_WINDOWS_PHYSICAL_ACCEPTANCE_20261126.md' -Destination (Join-Path $stage 'L3_PHYSICAL_ACCEPTANCE.md')
+          Copy-Item -LiteralPath 'tools/qualification/Start-RGSMasterLab-AM-PAR-Test.cmd' -Destination $stage
+          Copy-Item -LiteralPath 'docs/architecture/L3_AM_PAR_PHYSICAL_TEST_20261130.md' -Destination (Join-Path $stage 'AM_PAR_PHYSICAL_TEST.md')
+          Copy-Item -LiteralPath 'tools/qualification/Start-RGSMasterLab-AutoMatch-Endpoints-Test.cmd' -Destination $stage
+          Copy-Item -LiteralPath 'docs/architecture/L3_DIRECT_ENDPOINT_PHYSICAL_TEST_20261203.md' -Destination (Join-Path $stage 'AUTOMATCH_ENDPOINTS_PHYSICAL_TEST.md')
+          foreach ($relative in @('Start-RGSMasterLab-AM-PAR-Test.cmd','AM_PAR_PHYSICAL_TEST.md','Start-RGSMasterLab-AutoMatch-Endpoints-Test.cmd','AUTOMATCH_ENDPOINTS_PHYSICAL_TEST.md')) {
+            if (!(Test-Path -LiteralPath (Join-Path $stage $relative))) { throw "AM_PAR_ARTIFACT_MISSING=$relative" }
+          }
+      - name: Stage independent optional local music benchmark
+        shell: pwsh
+        run: |
+          $stage=Join-Path $env:GITHUB_WORKSPACE 'build-l3-package/stage/L3-INTEGRATED-NONFQ'
+          $qt=Join-Path $env:GITHUB_WORKSPACE '6.8.3/msvc2022_64'
+          $bench=New-Item -ItemType Directory -Force -Path (Join-Path $stage 'benchmark')
+          $test=@(Get-ChildItem build-l3-package -Filter rgsml_project_session_tests.exe -Recurse)
+          if ($test.Count -ne 1) { throw 'L3_BENCH_EXE_NOT_UNIQUE' }
+          Copy-Item -LiteralPath $test[0].FullName -Destination $bench.FullName
+          Copy-Item -LiteralPath (Join-Path $qt 'bin/Qt6Test.dll') -Destination $bench.FullName
+          Copy-Item -LiteralPath 'tools/qualification/run_l3_local_music_benchmark.ps1' -Destination $bench.FullName
+          Copy-Item -LiteralPath 'tools/qualification/compare_l3_am_parallel_replays.ps1' -Destination $bench.FullName
+          Copy-Item -LiteralPath 'docs/architecture/L3_NATIVE_SEARCH_PERFORMANCE_EVIDENCE_20261126.md' -Destination $bench.FullName
+          $env:PATH="$($bench.FullName);$stage/bin;$env:PATH"
+          $env:RGSML_PLAYBACK_FIR_ROOT=Join-Path $stage 'bin/resources/fir'
+          $env:RGSML_L3_E2E_RATE='48000'
+          $env:QTEST_FUNCTION_TIMEOUT='900000'
+          $report=Join-Path $env:RUNNER_TEMP 'l3-benchmark-bundle-smoke.txt'
+          & (Join-Path $bench.FullName 'rgsml_project_session_tests.exe') nativeMeasuredWinnerUsesRealQtM12AndM13 -maxwarnings 0 -o "$report,txt"
+          if ($LASTEXITCODE -ne 0) { Get-Content $report -Tail 80; throw 'L3_BENCH_BUNDLE_SMOKE_FAILED' }
+          if (!(Select-String -Path $report -Pattern 'PASS\s+:.*::nativeMeasuredWinnerUsesRealQtM12AndM13\(48k\)' -Quiet)) { throw 'L3_BENCH_BUNDLE_ROW_MISSING' }
+          Copy-Item -LiteralPath $report -Destination $bench.FullName
+          $transferReport=Join-Path $env:RUNNER_TEMP 'l3-transfer-six-rates.txt'
+          & (Join-Path $bench.FullName 'rgsml_project_session_tests.exe') product_manual_match_transfer_transaction -o "$transferReport,txt"
+          if ($LASTEXITCODE -ne 0) { Get-Content $transferReport -Tail 100; throw 'L3_TRANSFER_PRODUCT_FAILURE' }
+          foreach ($tag in @('44k1','48k','88k2','96k','176k4','192k')) {
+            $pattern='PASS\s+:.*::product_manual_match_transfer_transaction\(' + [regex]::Escape($tag) + '\)'
+            if (!(Select-String -Path $transferReport -Pattern $pattern -Quiet)) { throw "L3_TRANSFER_RATE_MISSING=$tag" }
+          }
+          Copy-Item -LiteralPath $transferReport -Destination $bench.FullName
+          $p2SlotReport=Join-Path $env:RUNNER_TEMP 'l3-p2-slot-project-roundtrip.txt'
+          & (Join-Path $bench.FullName 'rgsml_project_session_tests.exe') product_p2_slot_session_and_project_roundtrip p2_fifth_module_project_roundtrip_and_atomic_rejection -maxwarnings 0 -o "$p2SlotReport,txt"
+          if ($LASTEXITCODE -ne 0) { Get-Content $p2SlotReport -Tail 100; throw 'L3_P2_SLOT_PROJECT_ROUNDTRIP_FAILURE' }
+          foreach ($testName in @('product_p2_slot_session_and_project_roundtrip','p2_fifth_module_project_roundtrip_and_atomic_rejection')) {
+            if (!(Select-String -Path $p2SlotReport -Pattern ('PASS\s+:.*::'+$testName) -Quiet)) { throw "L3_P2_PROJECT_ROW_MISSING=$testName" }
+          }
+          foreach ($tag in @('legacy-four','canonical-six')) {
+            $pattern='PASS\s+:.*::product_p2_slot_session_and_project_roundtrip\(' + [regex]::Escape($tag) + '\)'
+            if (!(Select-String -LiteralPath $p2SlotReport -Pattern $pattern -Quiet)) { throw "L3_P2_PROJECT_EXACT_ROW_MISSING=$tag" }
+          }
+          foreach ($count in @(4,6)) {
+            if (!(Select-String -LiteralPath $p2SlotReport -SimpleMatch "P2 project policy: ordinary=$count dormant non-audible, active terminal unique, Amount roundtrip" -Quiet)) { throw "L3_P2_POLICY_EVIDENCE_MISSING=$count" }
+          }
+          Copy-Item -LiteralPath $p2SlotReport -Destination $bench.FullName
+          $amountReport=Join-Path $env:RUNNER_TEMP 'l3-automatch-project-amounts-roundtrip.txt'
+          & (Join-Path $bench.FullName 'rgsml_project_session_tests.exe') autoMatchAmountsSurviveSaveAsAndProjectOpen autoMatchMeasuredReportingPreservesAvailableDomains autoMatchProductRouteNeverCreatesNewLegacyOnOrdinaryDefault -o "$amountReport,txt"
+          if ($LASTEXITCODE -ne 0) { Get-Content $amountReport -Tail 100; throw 'L3_AUTOMATCH_PROJECT_AMOUNTS_ROUNDTRIP_FAILURE' }
+          if (!(Select-String -Path $amountReport -Pattern 'PASS\s+:.*::autoMatchAmountsSurviveSaveAsAndProjectOpen' -Quiet)) { throw 'L3_AUTOMATCH_PROJECT_AMOUNTS_ROW_MISSING' }
+          if (!(Select-String -Path $amountReport -Pattern 'PASS\s+:.*::autoMatchMeasuredReportingPreservesAvailableDomains' -Quiet)) { throw 'L3_AUTOMATCH_MEASURED_DOMAIN_REPORTING_ROW_MISSING' }
+          if (!(Select-String -Path $amountReport -Pattern 'PASS\s+:.*::autoMatchProductRouteNeverCreatesNewLegacyOnOrdinaryDefault' -Quiet)) { throw 'L3_AUTOMATCH_DEFAULT_ROUTE_ROW_MISSING' }
+          Copy-Item -LiteralPath $amountReport -Destination $bench.FullName
+          $legacyAmountReport=Join-Path $env:RUNNER_TEMP 'l3-linked-project-amounts-roundtrip.txt'
+          & (Join-Path $bench.FullName 'rgsml_project_session_tests.exe') m12RealProductAtomicMaterializationUndoRedoAndSaveAs:48k -o "$legacyAmountReport,txt"
+          if ($LASTEXITCODE -ne 0) { Get-Content $legacyAmountReport -Tail 100; throw 'L3_LINKED_PROJECT_AMOUNTS_ROUNDTRIP_FAILURE' }
+          if (!(Select-String -Path $legacyAmountReport -Pattern 'PASS\s+:.*::m12RealProductAtomicMaterializationUndoRedoAndSaveAs\(48k\)' -Quiet)) { throw 'L3_LINKED_PROJECT_AMOUNTS_ROW_MISSING' }
+          Copy-Item -LiteralPath $legacyAmountReport -Destination $bench.FullName
+      - name: Qualify legacy project migration and atomic compatibility
+        shell: pwsh
+        run: |
+          $stage=Join-Path $env:GITHUB_WORKSPACE 'build-l3-package/stage/L3-INTEGRATED-NONFQ'
+          $bench=Join-Path $stage 'benchmark'
+          $env:PATH="$bench;$stage/bin;$env:PATH"
+          $env:RGSML_PLAYBACK_FIR_ROOT=Join-Path $stage 'bin/resources/fir'
+          $env:QTEST_FUNCTION_TIMEOUT='600000'
+          $report=Join-Path $env:RUNNER_TEMP 'l3-project-compatibility.txt'
+          $cases=@('legacy_pre_b4_materialization_and_save_as','legacy_two_module_gain_eq_migration','future_opaque_preservation_and_non_degraded_b4','stereo_ms_four_module_project_roundtrip_and_atomic_rejection','product_default_stereo_ms_project_save_open_save_identity','product_manual_match_dsps_project_roundtrip','expanded_ordinary_editors_save_open_and_atomic_rejection','all_expanded_ordinary_editor_families_archive_roundtrip','missing_source_preflight_preserves_live_session','invalid_gold_and_hardlink_preflight_preserve_session','externally_opened_invalid_processing_rejected_atomically','source_reset_vs_project_open','open_save_as_identity_revision_preservation')
+          & (Join-Path $bench 'rgsml_project_session_tests.exe') @cases -maxwarnings 0 -o "$report,txt"
+          $code=$LASTEXITCODE
+          if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report -Tail 100 | Write-Host }
+          if ($code -ne 0 -or !(Test-Path -LiteralPath $report)) { throw "L3_COMPATIBILITY_FAILURE exit=$code" }
+          foreach ($case in $cases) {
+            $pattern='PASS\s+:.*::'+[regex]::Escape($case)+'\(\)'
+            if (!(Select-String -LiteralPath $report -Pattern $pattern -Quiet)) { throw "L3_COMPATIBILITY_ROW_MISSING=$case" }
+          }
+          if (Select-String -LiteralPath $report -SimpleMatch 'Maximum amount of warnings exceeded' -Quiet) { throw 'L3_COMPATIBILITY_TRUNCATED' }
+          Copy-Item -LiteralPath $report -Destination $bench
+      - name: Qualify short native AutoMatch ViewModel lifecycle at six rates
+        shell: pwsh
+        run: |
+          $stage=Join-Path $env:GITHUB_WORKSPACE 'build-l3-package/stage/L3-INTEGRATED-NONFQ'
+          $bench=Join-Path $stage 'benchmark'
+          $env:PATH="$bench;$stage/bin;$env:PATH"
+          $env:RGSML_PLAYBACK_FIR_ROOT=Join-Path $stage 'bin/resources/fir'
+          $env:RGSML_L3_CANONICAL_VIEWMODEL_SMOKE='1'
+          $env:RGSML_L3_ALL_RATE_E2E='0'
+          $env:QTEST_FUNCTION_TIMEOUT='600000'
+          $rates=[ordered]@{'44k1'=44100;'48k'=48000;'88k2'=88200;'96k'=96000;'176k4'=176400;'192k'=192000}
+          $summary=Join-Path $env:RUNNER_TEMP 'l3-canonical-viewmodel-smoke-six-rates.txt'
+          foreach ($tag in $rates.Keys) {
+            $rate=$rates[$tag]
+            $env:RGSML_L3_E2E_RATE=[string]$rate
+            $report=Join-Path $env:RUNNER_TEMP "l3-canonical-viewmodel-smoke-$tag.txt"
+            & (Join-Path $bench 'rgsml_project_session_tests.exe') "nativeMeasuredWinnerUsesRealQtM12AndM13:$tag" -maxwarnings 0 -o "$report,txt"
+            $code=$LASTEXITCODE
+            if (Test-Path -LiteralPath $report) {
+              Get-Content -LiteralPath $report -Tail 100 | Write-Host
+              if (Select-String -LiteralPath $report -SimpleMatch 'Maximum amount of warnings exceeded' -Quiet) { throw 'REPLAY_QT_DIAGNOSTIC_TRUNCATED' }
+            }
+            if ($code -ne 0 -or !(Test-Path -LiteralPath $report)) { throw "CANONICAL_VIEWMODEL_SMOKE_FAILED rate=$rate exit=$code" }
+            $pass='PASS\s+:.*::nativeMeasuredWinnerUsesRealQtM12AndM13\(' + [regex]::Escape($tag) + '\)'
+            if (!(Select-String -LiteralPath $report -Pattern $pass -Quiet)) { throw "CANONICAL_VIEWMODEL_SMOKE_ROW_MISSING=$tag" }
+            if (!(Select-String -LiteralPath $report -SimpleMatch 'Canonical ViewModel smoke: owner, zero, busy, cancellation and unchanged ordinary PCM' -Quiet)) { throw "CANONICAL_VIEWMODEL_SMOKE_MARKER_MISSING=$tag" }
+            $frames=12L*$rate
+            $evidence=@(Select-String -LiteralPath $report -Pattern "Canonical ViewModel smoke native Fs=$rate frames=$frames slots=6 PCM SHA256=[a-f0-9]{64}$")
+            if ($evidence.Count -ne 1) { throw "CANONICAL_VIEWMODEL_SMOKE_NATIVE_EVIDENCE_MISSING=$tag" }
+            $invalidMatrix=@(Select-String -LiteralPath $report -SimpleMatch "Canonical ViewModel smoke invalid Amount matrix Fs=$rate slots=5 cases=25")
+            if ($invalidMatrix.Count -ne 1) { throw "CANONICAL_VIEWMODEL_INVALID_AMOUNT_MATRIX_MISSING=$tag" }
+            $hash=($evidence[0].Line -split 'PCM SHA256=')[-1]
+            $archive=@(Select-String -LiteralPath $report -Pattern "Canonical ViewModel smoke archive Fs=$rate restored amounts and ordinary PCM SHA256=$hash$")
+            if ($archive.Count -ne 1) { throw "CANONICAL_VIEWMODEL_SMOKE_ARCHIVE_MISMATCH=$tag" }
+            $evidence[0].Line | Out-File -LiteralPath $summary -Append
+            $archive[0].Line | Out-File -LiteralPath $summary -Append
+            if ($rate -eq 44100) {
+              $replacement=@(Select-String -LiteralPath $report -SimpleMatch 'Canonical ViewModel smoke active replacement: previous worker retired, identical saved PCM and no stale report')
+              if ($replacement.Count -ne 1) { throw 'CANONICAL_VIEWMODEL_ACTIVE_REPLACEMENT_EVIDENCE_MISSING' }
+              $replacement[0].Line | Out-File -LiteralPath $summary -Append
+            }
+            Copy-Item -LiteralPath $report -Destination $bench
+          }
+          Get-Content -LiteralPath $summary >> $env:GITHUB_STEP_SUMMARY
+          Copy-Item -LiteralPath $summary -Destination $bench
+      - name: Qualify native stereo canonical lifecycle at six rates
+        shell: pwsh
+        run: |
+          $stage=Join-Path $env:GITHUB_WORKSPACE 'build-l3-package/stage/L3-INTEGRATED-NONFQ'
+          $bench=Join-Path $stage 'benchmark'
+          $env:PATH="$bench;$stage/bin;$env:PATH"
+          $env:RGSML_PLAYBACK_FIR_ROOT=Join-Path $stage 'bin/resources/fir'
+          $env:RGSML_L3_CANONICAL_VIEWMODEL_SMOKE='1'
+          $env:RGSML_L3_CANONICAL_STEREO_SMOKE='1'
+          $env:RGSML_L3_ALL_RATE_E2E='0'
+          $env:QTEST_FUNCTION_TIMEOUT='600000'
+          $rates=[ordered]@{'44k1'=44100;'48k'=48000;'88k2'=88200;'96k'=96000;'176k4'=176400;'192k'=192000}
+          $summary=Join-Path $env:RUNNER_TEMP 'l3-canonical-viewmodel-smoke-stereo-six-rates.txt'
+          foreach ($tag in $rates.Keys) {
+            $rate=$rates[$tag]
+            $frames=12L*$rate
+            $env:RGSML_L3_E2E_RATE=[string]$rate
+            $report=Join-Path $env:RUNNER_TEMP "l3-canonical-viewmodel-smoke-stereo-$tag.txt"
+            & (Join-Path $bench 'rgsml_project_session_tests.exe') "nativeMeasuredWinnerUsesRealQtM12AndM13:$tag" -maxwarnings 0 -o "$report,txt"
+            $code=$LASTEXITCODE
+            if (Test-Path -LiteralPath $report) {
+              Get-Content -LiteralPath $report -Tail 100 | Write-Host
+              if (Select-String -LiteralPath $report -SimpleMatch 'Maximum amount of warnings exceeded' -Quiet) { throw 'REPLAY_QT_DIAGNOSTIC_TRUNCATED' }
+            }
+            if ($code -ne 0 -or !(Test-Path -LiteralPath $report)) { throw "CANONICAL_STEREO_SMOKE_FAILED rate=$rate exit=$code" }
+            $pass='PASS\s+:.*::nativeMeasuredWinnerUsesRealQtM12AndM13\(' + [regex]::Escape($tag) + '\)'
+            if (!(Select-String -LiteralPath $report -Pattern $pass -Quiet)) { throw "CANONICAL_STEREO_SMOKE_ROW_MISSING=$tag" }
+            $stereo=@(Select-String -LiteralPath $report -SimpleMatch "Canonical ViewModel stereo smoke Fs=$rate channels=2 frames=$frames")
+            if ($stereo.Count -ne 1) { throw "CANONICAL_STEREO_SMOKE_EVIDENCE_MISSING=$tag" }
+            $native=@(Select-String -LiteralPath $report -Pattern "Canonical ViewModel smoke native Fs=$rate frames=$frames slots=6 PCM SHA256=[a-f0-9]{64}$")
+            if ($native.Count -ne 1) { throw "CANONICAL_STEREO_SMOKE_PCM_MISSING=$tag" }
+            $hash=($native[0].Line -split 'PCM SHA256=')[-1]
+            $archive=@(Select-String -LiteralPath $report -Pattern "Canonical ViewModel smoke archive Fs=$rate restored amounts and ordinary PCM SHA256=$hash$")
+            if ($archive.Count -ne 1) { throw "CANONICAL_STEREO_SMOKE_ARCHIVE_MISMATCH=$tag" }
+            $invalid=@(Select-String -LiteralPath $report -SimpleMatch "Canonical ViewModel smoke invalid Amount matrix Fs=$rate slots=5 cases=25")
+            if ($invalid.Count -ne 1) { throw "CANONICAL_STEREO_SMOKE_INVALID_AMOUNTS_MISSING=$tag" }
+            if ($rate -eq 44100) {
+              $replacement=@(Select-String -LiteralPath $report -SimpleMatch 'Canonical ViewModel smoke active replacement: previous worker retired, identical saved PCM and no stale report')
+              if ($replacement.Count -ne 1) { throw 'CANONICAL_STEREO_ACTIVE_REPLACEMENT_EVIDENCE_MISSING' }
+              $replacement[0].Line | Out-File -LiteralPath $summary -Append
+            }
+            $stereo[0].Line | Out-File -LiteralPath $summary -Append
+            $native[0].Line | Out-File -LiteralPath $summary -Append
+            $archive[0].Line | Out-File -LiteralPath $summary -Append
+            Copy-Item -LiteralPath $report -Destination $bench
+          }
+          Get-Content -LiteralPath $summary >> $env:GITHUB_STEP_SUMMARY
+          Copy-Item -LiteralPath $summary -Destination $bench
+      - name: Qualify six ordinary DSP editor bypass and archive state
+        shell: pwsh
+        run: |
+          $stage=Join-Path $env:GITHUB_WORKSPACE 'build-l3-package/stage/L3-INTEGRATED-NONFQ'
+          $bench=Join-Path $stage 'benchmark'
+          $env:PATH="$bench;$stage/bin;$env:PATH"
+          $env:RGSML_PLAYBACK_FIR_ROOT=Join-Path $stage 'bin/resources/fir'
+          $env:RGSML_L3_CANONICAL_VIEWMODEL_SMOKE='1'
+          $env:RGSML_L3_CANONICAL_STEREO_SMOKE='1'
+          $env:RGSML_L3_CANONICAL_EDITOR_SMOKE='1'
+          $env:RGSML_L3_E2E_RATE='48000'
+          $env:RGSML_L3_ALL_RATE_E2E='0'
+          $env:QTEST_FUNCTION_TIMEOUT='600000'
+          $report=Join-Path $env:RUNNER_TEMP 'l3-canonical-editor-bypass-archive.txt'
+          & (Join-Path $bench 'rgsml_project_session_tests.exe') 'nativeMeasuredWinnerUsesRealQtM12AndM13:48k' -maxwarnings 0 -o "$report,txt"
+          $code=$LASTEXITCODE
+          if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report -Tail 100 | Write-Host }
+          if ($code -ne 0 -or !(Test-Path -LiteralPath $report)) { throw "CANONICAL_EDITOR_SMOKE_FAILED exit=$code" }
+          if (!(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::nativeMeasuredWinnerUsesRealQtM12AndM13\(48k\)' -Quiet)) { throw 'CANONICAL_EDITOR_SMOKE_ROW_MISSING' }
+          foreach ($marker in @('Canonical editor smoke: six ordinary bypass controls use actual typed owner','Canonical editor smoke: Input Gain typed parameter mutation','Canonical editor smoke: Parametric EQ typed parameter mutation','Canonical editor smoke: Compressor typed parameter mutation','Canonical editor smoke: Dynamic EQ typed parameter mutation','Canonical editor smoke: Transient Shaper typed parameter mutation','Canonical editor smoke: Stereo M/S typed parameter mutation','Canonical editor smoke: six ordinary typed parameter values restored by actual editors','Canonical editor smoke: six bypass states persisted, identical typed bindings and native PCM','Canonical editor smoke: no-op bypass preserves chain revision, owner epoch and PCM','Canonical editor smoke: actual Dynamic EQ and Transient Shaper Activity is current and audible-frame bounded','Canonical editor smoke: Activity invalidated on stale audible ID, missing handoff, seek zero, stop and PREPARED')) {
+            if (!(Select-String -LiteralPath $report -SimpleMatch $marker -Quiet)) { throw "CANONICAL_EDITOR_SMOKE_EVIDENCE_MISSING: $marker" }
+          }
+          if (Select-String -LiteralPath $report -SimpleMatch 'Maximum amount of warnings exceeded' -Quiet) { throw 'CANONICAL_EDITOR_SMOKE_TRUNCATED' }
+          Copy-Item -LiteralPath $report -Destination $bench
+      - name: Qualify direct Sequential on an existing ordinary DSP instance
+        shell: pwsh
+        run: |
+          $stage=Join-Path $env:GITHUB_WORKSPACE 'build-l3-package/stage/L3-INTEGRATED-NONFQ'
+          $bench=Join-Path $stage 'benchmark'
+          $env:PATH="$bench;$stage/bin;$env:PATH"
+          $env:RGSML_PLAYBACK_FIR_ROOT=Join-Path $stage 'bin/resources/fir'
+          $env:RGSML_L3_CANONICAL_VIEWMODEL_SMOKE='1'
+          $env:RGSML_L3_LEGACY_ORDINARY_RECOVERY='1'
+          $env:RGSML_AM_ENDPOINT_DIRECT_TEST='1'
+          $env:RGSML_L3_EXISTING_INSTANCE_SEARCH='1'
+          $env:RGSML_L3_E2E_RATE='48000'
+          $env:RGSML_L3_ALL_RATE_E2E='0'
+          $env:QTEST_FUNCTION_TIMEOUT='600000'
+          $report=Join-Path $env:RUNNER_TEMP 'l3-existing-instance-sequential.txt'
+          & (Join-Path $bench 'rgsml_project_session_tests.exe') 'nativeMeasuredWinnerUsesRealQtM12AndM13:48k' -maxwarnings 0 -o "$report,txt"
+          $code=$LASTEXITCODE
+          if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report -Tail 100 | Write-Host }
+          if ($code -ne 0 -or !(Test-Path -LiteralPath $report)) { throw "EXISTING_INSTANCE_SEQUENTIAL_FAILED=$code" }
+          if (!(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::nativeMeasuredWinnerUsesRealQtM12AndM13\(48k\)' -Quiet)) { throw 'EXISTING_INSTANCE_SEQUENTIAL_ROW_MISSING' }
+          if (!(Select-String -LiteralPath $report -Pattern 'Existing-instance Sequential: actual numerical PASS stable IDs no additions PCM=[a-f0-9]{64}' -Quiet)) { throw 'EXISTING_INSTANCE_M13_MISSING' }
+          if (!(Select-String -LiteralPath $report -SimpleMatch 'Existing-instance Sequential: subsequent Fixed retained and archive reopened exact IDs bindings PCM' -Quiet)) { throw 'EXISTING_INSTANCE_ARCHIVE_MISSING' }
+          if (Select-String -LiteralPath $report -SimpleMatch 'Maximum amount of warnings exceeded' -Quiet) { throw 'REPLAY_QT_DIAGNOSTIC_TRUNCATED' }
+          Copy-Item -LiteralPath $report -Destination $bench
+      - name: Qualify shared ordinary Sequential candidate search
+        shell: pwsh
+        run: |
+          $stage=Join-Path $env:GITHUB_WORKSPACE 'build-l3-package/stage/L3-INTEGRATED-NONFQ'
+          $bench=Join-Path $stage 'benchmark'
+          $env:PATH="$bench;$stage/bin;$env:PATH"
+          $env:RGSML_PLAYBACK_FIR_ROOT=Join-Path $stage 'bin/resources/fir'
+          $env:RGSML_L3_CANONICAL_VIEWMODEL_SMOKE='1'
+          $env:RGSML_L3_LEGACY_ORDINARY_RECOVERY='1'
+          $env:RGSML_AM_ENDPOINT_DIRECT_TEST='1'
+          $env:RGSML_L3_MIXED_ORDINARY_SEARCH='1'
+          $env:RGSML_L3_E2E_RATE='48000'
+          $env:RGSML_L3_ALL_RATE_E2E='0'
+          $env:QTEST_FUNCTION_TIMEOUT='600000'
+          $report=Join-Path $env:RUNNER_TEMP 'l3-mixed-ordinary-sequential.txt'
+          & (Join-Path $bench 'rgsml_project_session_tests.exe') 'nativeMeasuredWinnerUsesRealQtM12AndM13:48k' -maxwarnings 0 -o "$report,txt"
+          $code=$LASTEXITCODE
+          if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report -Tail 100 | Write-Host }
+          if ($code -ne 0 -or !(Test-Path -LiteralPath $report)) { throw "MIXED_ORDINARY_SEQUENTIAL_FAILED=$code" }
+          if (!(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::nativeMeasuredWinnerUsesRealQtM12AndM13\(48k\)' -Quiet)) { throw 'MIXED_ORDINARY_SEQUENTIAL_ROW_MISSING' }
+          if (!(Select-String -LiteralPath $report -Pattern 'Mixed ordinary Sequential: actual numerical PASS both sources PCM=[a-f0-9]{64}' -Quiet)) { throw 'MIXED_ORDINARY_M13_MISSING' }
+          if (!(Select-String -LiteralPath $report -SimpleMatch 'Mixed ordinary Sequential: subsequent Fixed retained and archive reopened exact IDs bindings PCM' -Quiet)) { throw 'MIXED_ORDINARY_ARCHIVE_MISSING' }
+          if (Select-String -LiteralPath $report -SimpleMatch 'Maximum amount of warnings exceeded' -Quiet) { throw 'REPLAY_QT_DIAGNOSTIC_TRUNCATED' }
+          Copy-Item -LiteralPath $report -Destination $bench
+      - name: Qualify six native sample rates and blocked transport fallback
+        shell: pwsh
+        run: |
+          $stage=Join-Path $env:GITHUB_WORKSPACE 'build-l3-package/stage/L3-INTEGRATED-NONFQ'
+          $bench=Join-Path $stage 'benchmark'
+          $env:PATH="$bench;$stage/bin;$env:PATH"
+          $env:RGSML_PLAYBACK_FIR_ROOT=Join-Path $stage 'bin/resources/fir'
+          $script=Join-Path $env:GITHUB_WORKSPACE 'tools/qualification/run_l3_am_parallel_six_rates.ps1'
+          $tokens=$null; $errors=$null
+          $null=[System.Management.Automation.Language.Parser]::ParseFile($script,[ref]$tokens,[ref]$errors)
+          if ($errors.Count -ne 0) { throw ($errors | Out-String) }
+          $dir=Join-Path $env:RUNNER_TEMP 'am-par-rates'
+          $summary=Join-Path $env:RUNNER_TEMP 'am-par-rates-summary.txt'
+          & $script -TestExe (Join-Path $bench 'rgsml_project_session_tests.exe') -ReportDirectory $dir | Tee-Object -FilePath $summary
+          Get-Content -LiteralPath $summary >> $env:GITHUB_STEP_SUMMARY
+          foreach ($rate in @(44100,48000,88200,96000,176400,192000)) {
+            if (!(Select-String -LiteralPath $summary -Pattern "AM-PAR rate PASS Fs=$rate " -Quiet)) { throw "AM_PAR_RATE_MISSING=$rate" }
+          }
+          if (!(Select-String -LiteralPath $summary -Pattern 'AM-PAR blocked fallback PASS Fs=48000' -Quiet)) { throw 'AM_PAR_FALLBACK_MISSING' }
+          Copy-Item -LiteralPath $summary -Destination $bench
+      - name: Publish exact standalone artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: RGS-L3-Win64-INTEGRATED-NONFQ-${{ github.run_number }}-${{ github.sha }}
+          path: build-l3-package/stage/L3-INTEGRATED-NONFQ/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Retain diagnostic logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: l3-windows-artifact-diagnostics
+          path: |
+            ${{ runner.temp }}/l3-artifact-build.log
+            ${{ runner.temp }}/l3-artifact-cold-out.log
+            ${{ runner.temp }}/l3-artifact-cold-err.log
+            ${{ runner.temp }}/l3-transfer-six-rates.txt
+            ${{ runner.temp }}/l3-p2-slot-project-roundtrip.txt
+            ${{ runner.temp }}/l3-canonical-viewmodel-smoke-*.txt
+            ${{ runner.temp }}/l3-transfer-unit-tests.txt
+            ${{ runner.temp }}/l3-am-par-unit-tests.txt
+            ${{ runner.temp }}/l3-early-mixed-gate.txt
+            ${{ runner.temp }}/l3-existing-instance-sequential.txt
+            ${{ runner.temp }}/l3-mixed-ordinary-sequential.txt
+            ${{ runner.temp }}/am-par-rates-summary.txt
+            ${{ runner.temp }}/am-par-rates/*.txt
+            ${{ runner.temp }}/l3-unit-*.txt
+            ${{ runner.temp }}/l3-unit-*.log
+          if-no-files-found: warn
+          retention-days: 14
+
+  music_replay:
+    needs: route
+    if: needs.route.outputs.run_music == 'true'
+    name: Music Replay (80/90/85/95/90)
+    runs-on: windows-2022
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Resolve Music Replay qualification profile
+        id: replay_profile
+        shell: pwsh
+        env:
+          RGSML_MUSIC_DISPATCH_PROFILE: ${{ inputs.music_profile }}
+          RGSML_MUSIC_HEAD_MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          $selection=@(python ./tools/qualification/l3_music_replay_profile.py)
+          if ($LASTEXITCODE -ne 0 -or $selection -notcontains 'profile=${{ needs.route.outputs.profile }}') { throw 'MUSIC_PROFILE_SELECTION_FAILED' }
+          $selection | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          $selection | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+      - name: Acquire exact benchmark WAVs
+        shell: pwsh
+        run: |
+          python -m pip install --disable-pip-version-check gdown==5.2.0
+          if ($LASTEXITCODE -ne 0) { throw 'DOWNLOAD_DEPENDENCY_FAILED' }
+          $inputDir=New-Item -ItemType Directory -Force -Path (Join-Path $env:RUNNER_TEMP 'rgs-replay')
+          $source=Join-Path $inputDir.FullName 'prepared.wav'
+          $reference=Join-Path $inputDir.FullName 'reference.wav'
+          python -m gdown '1xwh6EGWoKR-8oJTEigH9H1oJqxGMN5l6' -O "$source"
+          if ($LASTEXITCODE -ne 0) { throw 'PREPARED_DOWNLOAD_FAILED: ensure link access' }
+          python -m gdown '134pyzJnIeiXYDhyQ8Um1_ludD3lpN3yZ' -O "$reference"
+          if ($LASTEXITCODE -ne 0) { throw 'REFERENCE_DOWNLOAD_FAILED: ensure link access' }
+          if ((Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash -ne '7b7c734f79c76e6e5b5559a54a37f932a898a8a9a3de3259d8ddf02f760b4f8d') { throw 'PREPARED_HASH_MISMATCH' }
+          if ((Get-FileHash -LiteralPath $reference -Algorithm SHA256).Hash -ne '59343c55dec42e08544280af2e019be66d6cf2cb4c6911b17253d1b4f4a9c5f7') { throw 'REFERENCE_HASH_MISMATCH' }
+          "RGSML_L3_BENCH_SOURCE_WAV=$source" >> $env:GITHUB_ENV
+          "RGSML_L3_BENCH_REFERENCE_WAV=$reference" >> $env:GITHUB_ENV
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Install Qt
+        shell: pwsh
+        run: |
+          python -m pip install --disable-pip-version-check "aqtinstall==3.3.0" "py7zr==1.1.0"
+          if ($LASTEXITCODE -ne 0) { throw 'QT_DEPENDENCY_FAILURE' }
+          python -m aqt install-qt windows desktop 6.8.3 win64_msvc2022_64 -m qtmultimedia
+          if ($LASTEXITCODE -ne 0) { throw 'QT_INSTALL_FAILURE' }
+      - name: Build unchanged Product engine and replay harness
+        shell: pwsh
+        run: |
+          $actual=(git rev-parse HEAD).Trim()
+          if ($actual -ne $env:GITHUB_SHA) { throw 'REPLAY_WRONG_CHECKOUT' }
+          $qt=Join-Path $env:GITHUB_WORKSPACE '6.8.3/msvc2022_64'
+          $log=Join-Path $env:RUNNER_TEMP 'replay-build.log'
+          cmake -S . -B build-l3-package -G 'Visual Studio 17 2022' -A x64 -DRGSML_BUILD_TESTS=ON -DRGSML_WARNINGS_AS_ERRORS=ON -DRGSML_PROVENANCE_TYPE=CI "-DRGSML_PROVENANCE_RUN_NUMBER=$env:GITHUB_RUN_NUMBER" "-DRGSML_PROVENANCE_GIT_SHA=$env:GITHUB_SHA" "-DRGSML_QT_ROOT=$qt" *> $log
+          if ($LASTEXITCODE -ne 0) { Get-Content $log -Tail 80; throw 'CONFIGURE_FAILED' }
+          cmake --build build-l3-package --config Release --parallel 4 --target rgsml_project_session_tests *> $log
+          if ($LASTEXITCODE -ne 0) { Get-Content $log -Tail 100; throw 'BUILD_FAILED' }
+      - name: Record exact benchmark input and executable identity
+        shell: pwsh
+        env:
+          RGSML_MUSIC_REPLAY_PROFILE: ${{ steps.replay_profile.outputs.profile }}
+        run: |
+          python ./tools/qualification/test_l3_music_replay_provenance.py
+          if ($LASTEXITCODE -ne 0) { throw 'MUSIC_PROVENANCE_TEST_FAILED' }
+          $exe=@(Get-ChildItem build-l3-package -Filter rgsml_project_session_tests.exe -Recurse)
+          if ($exe.Count -ne 1) { throw 'MUSIC_PROVENANCE_EXE_NOT_UNIQUE' }
+          $manifest=Join-Path $env:RUNNER_TEMP 'replay-provenance.json'
+          python ./tools/qualification/l3_music_replay_provenance.py --commit "$env:GITHUB_SHA" --executable "$($exe[0].FullName)" --prepared "$env:RGSML_L3_BENCH_SOURCE_WAV" --reference "$env:RGSML_L3_BENCH_REFERENCE_WAV" --profile "$env:RGSML_MUSIC_REPLAY_PROFILE" --run-id "$env:GITHUB_RUN_ID" --run-attempt "$env:GITHUB_RUN_ATTEMPT" --output "$manifest"
+          if ($LASTEXITCODE -ne 0) { throw 'MUSIC_PROVENANCE_FAILED' }
+      - name: Validate A/B comparator before expensive replay
+        shell: pwsh
+        run: |
+          & ./tools/qualification/test_l3_am_parallel_comparator.ps1
+          python ./tools/qualification/test_l3_canonical_music_comparator.py
+          if ($LASTEXITCODE -ne 0) { throw 'CANONICAL_MUSIC_COMPARATOR_TEST_FAILED' }
+          python ./tools/qualification/test_l3_canonical_quality_report.py
+          if ($LASTEXITCODE -ne 0) { throw 'CANONICAL_QUALITY_REPORT_TEST_FAILED' }
+          python ./tools/qualification/test_l3_canonical_tonal_refit.py
+          if ($LASTEXITCODE -ne 0) { throw 'CANONICAL_TONAL_REFIT_TEST_FAILED' }
+          python ./tools/qualification/test_l3_work_dynamics_report.py
+          if ($LASTEXITCODE -ne 0) { throw 'WORK_DYNAMICS_REPORT_TEST_FAILED' }
+          python ./tools/qualification/test_l3_measured_candidate_pool.py
+          if ($LASTEXITCODE -ne 0) { throw 'MEASURED_CANDIDATE_POOL_TEST_FAILED' }
+          python ./tools/qualification/test_l3_adaptive_dynamics.py
+          if ($LASTEXITCODE -ne 0) { throw 'ADAPTIVE_DYNAMICS_COMPARATOR_TEST_FAILED' }
+          python ./tools/qualification/test_l3_tonal_geometry_contract.py
+          if ($LASTEXITCODE -ne 0) { throw 'TONAL_GEOMETRY_CONTRACT_TEST_FAILED' }
+          python ./tools/qualification/test_l3_m11_shadow_report.py
+          if ($LASTEXITCODE -ne 0) { throw 'M11_SHADOW_REPORT_TEST_FAILED' }
+          python ./tools/qualification/test_l3_same_pool_policy.py
+          if ($LASTEXITCODE -ne 0) { throw 'SAME_POOL_POLICY_TEST_FAILED' }
+          python ./tools/qualification/test_l3_canonical_quality_history.py
+          if ($LASTEXITCODE -ne 0) { throw 'CANONICAL_QUALITY_HISTORY_TEST_FAILED' }
+          python ./tools/qualification/test_l3_canonical_seed_parity.py
+          if ($LASTEXITCODE -ne 0) { throw 'CANONICAL_SEED_PARITY_COMPARATOR_TEST_FAILED' }
+          python ./tools/qualification/test_l3_canonical_gain_recovery.py
+          if ($LASTEXITCODE -ne 0) { throw 'CANONICAL_GAIN_RECOVERY_COMPARATOR_TEST_FAILED' }
+          python ./tools/qualification/test_l3_canonical_role_coverage.py
+          if ($LASTEXITCODE -ne 0) { throw 'CANONICAL_ROLE_COVERAGE_COMPARATOR_TEST_FAILED' }
+          python ./tools/qualification/test_l3_canonical_complements.py
+          if ($LASTEXITCODE -ne 0) { throw 'CANONICAL_COMPLEMENT_CONTRACT_TEST_FAILED' }
+          python ./tools/qualification/test_l3_canonical_idir.py
+          if ($LASTEXITCODE -ne 0) { throw 'CANONICAL_IDIR_CONTRACT_TEST_FAILED' }
+          python ./tools/qualification/test_l3_canonical_quality_suite.py
+          if ($LASTEXITCODE -ne 0) { throw 'CANONICAL_QUALITY_SUITE_TEST_FAILED' }
+          python ./tools/qualification/test_l3_canonical_headroom.py
+          if ($LASTEXITCODE -ne 0) { throw 'CANONICAL_HEADROOM_TEST_FAILED' }
+          python ./tools/qualification/test_l3_canonical_peak_repair.py
+          if ($LASTEXITCODE -ne 0) { throw 'CANONICAL_PEAK_REPAIR_TEST_FAILED' }
+          python ./tools/qualification/test_l3_canonical_joint_headroom.py
+          if ($LASTEXITCODE -ne 0) { throw 'CANONICAL_JOINT_HEADROOM_TEST_FAILED' }
+          python ./tools/qualification/test_l3_canonical_headroom_complement.py
+          if ($LASTEXITCODE -ne 0) { throw 'CANONICAL_HEADROOM_COMPLEMENT_TEST_FAILED' }
+      - name: Run requested legacy replay arms on the same runner
+        if: steps.replay_profile.outputs.legacy_serial == 'true' || steps.replay_profile.outputs.legacy_parallel == 'true'
+        shell: pwsh
+        env:
+          RGSML_MUSIC_LEGACY_SERIAL: ${{ steps.replay_profile.outputs.legacy_serial }}
+          RGSML_MUSIC_LEGACY_PARALLEL: ${{ steps.replay_profile.outputs.legacy_parallel }}
+          RGSML_MUSIC_DYNAMICS_ORDER: ${{ steps.replay_profile.outputs.dynamics_order }}
+          RGSML_MUSIC_LEGACY_COMPARE: ${{ steps.replay_profile.outputs.legacy_compare }}
+        run: |
+          $env:PATH="$env:GITHUB_WORKSPACE/6.8.3/msvc2022_64/bin;$env:PATH"
+          $env:RGSML_PLAYBACK_FIR_ROOT=Join-Path $env:GITHUB_WORKSPACE 'build-l3-package/generated/rgsml/fir'
+          $env:RGSML_L3_E2E_RATE='44100'
+          $env:QTEST_FUNCTION_TIMEOUT='4200000'
+          $exe=@(Get-ChildItem build-l3-package -Filter rgsml_project_session_tests.exe -Recurse)
+          if ($exe.Count -ne 1) { throw 'REPLAY_EXE_NOT_UNIQUE' }
+          $exeHash=(Get-FileHash -LiteralPath $exe[0].FullName -Algorithm SHA256).Hash
+          $cpu=(Get-CimInstance Win32_Processor | Select-Object -First 1).Name
+          @("## Real music A/B replay", "Commit: $env:GITHUB_SHA", "Executable SHA256: $exeHash", "Runner: $env:COMPUTERNAME", "CPU: $cpu", "Logical processors: $env:NUMBER_OF_PROCESSORS", "Amounts: 80 / 90 / 85 / 95 / 90", "Prepared 44.1 kHz / Reference 48 kHz", "Selected legacy arms run as fresh processes") >> $env:GITHUB_STEP_SUMMARY
+          $modes=@()
+          if ($env:RGSML_MUSIC_LEGACY_SERIAL -eq 'true') { $modes+= 'serial' }
+          if ($env:RGSML_MUSIC_LEGACY_PARALLEL -eq 'true') { $modes+= 'parallel' }
+          $env:RGSML_L3_CANONICAL_MUSIC_DIAGNOSTIC='0'
+          foreach ($mode in $modes) {
+            $env:RGSML_AM_PAR_REPLAY_MODE=$mode
+            # Separate order-only diagnostic, once after parallel search.
+            $env:RGSML_L3_DYNAMICS_ORDER_AB=if ($mode -eq 'parallel' -and $env:RGSML_MUSIC_DYNAMICS_ORDER -eq 'true') { '1' } else { '0' }
+            $report=Join-Path $env:RUNNER_TEMP "replay-$mode.txt"
+            & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -maxwarnings 0 -o "$report,txt"
+            $code=$LASTEXITCODE
+            if (Test-Path -LiteralPath $report) {
+              Get-Content -LiteralPath $report -Tail 100 | Write-Host
+              if (Select-String -LiteralPath $report -SimpleMatch 'Maximum amount of warnings exceeded' -Quiet) { throw 'REPLAY_QT_DIAGNOSTIC_TRUNCATED' }
+            }
+            if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Full-track benchmark: M12 adoption and independent M13 numerical check passed' -Quiet)) {
+              throw "MUSIC_REPLAY_A_B_FAILED=$mode exit=$code"
+            }
+          }
+          # Report paths must exist independently of the comparison flag:
+          # dynamics-order runs the parallel arm alone.
+          $serial=Join-Path $env:RUNNER_TEMP 'replay-serial.txt'
+          $parallel=Join-Path $env:RUNNER_TEMP 'replay-parallel.txt'
+          if ($env:RGSML_MUSIC_LEGACY_COMPARE -eq 'true') {
+            $comparison=Join-Path $env:RUNNER_TEMP 'replay-comparison.txt'
+            & ./tools/qualification/compare_l3_am_parallel_replays.ps1 -SerialReport $serial -ParallelReport $parallel |
+              Tee-Object -FilePath $comparison
+            Get-Content -LiteralPath $comparison >> $env:GITHUB_STEP_SUMMARY
+          }
+          if ($env:RGSML_MUSIC_DYNAMICS_ORDER -eq 'true') {
+            $orderReport=Join-Path $env:RUNNER_TEMP 'replay-dynamics-order-ab.txt'
+            $orderLines=@(Select-String -LiteralPath $parallel -Pattern 'Dynamics order AB ' | ForEach-Object {$_.Line})
+            if ($orderLines.Count -eq 0 -or !($orderLines -match 'Dynamics order AB completed:')) { throw 'DYNAMICS_ORDER_AB_REPORT_MISSING' }
+            foreach ($arm in @('TS-COMP','COMP-TS')) {
+              if (@($orderLines -match "Dynamics order AB arm=$arm profile=\d+ threshold=").Count -ne 4) { throw "DYNAMICS_ORDER_AB_INCOMPLETE=$arm" }
+            }
+            $orderLines | Set-Content -LiteralPath $orderReport
+            '## Dynamics order A/B (diagnostic only)' >> $env:GITHUB_STEP_SUMMARY
+            $orderLines | Where-Object {$_ -match 'Dynamics order AB summary'} | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
+          }
+          if ($env:RGSML_MUSIC_LEGACY_PARALLEL -eq 'true') {
+            $residualReport=Join-Path $env:RUNNER_TEMP 'replay-component-residuals.txt'
+            $residualLines=@(Select-String -LiteralPath $parallel -Pattern 'Quality balanced residual total=|Quality component rank=' | ForEach-Object {$_.Line})
+            if (!($residualLines -match 'Quality balanced residual total=') -or !($residualLines -match 'Quality component rank=1 ')) { throw 'COMPONENT_RESIDUAL_REPORT_MISSING' }
+            $residualLines | Set-Content -LiteralPath $residualReport
+            Copy-Item -LiteralPath $parallel -Destination (Join-Path $env:RUNNER_TEMP 'replay-result.txt')
+          }
+      - name: Qualify changed-path musical Joint and subsequent Tonal Sequential
+        if: steps.replay_profile.outputs.mixed_ordinary_endpoints == 'true'
+        shell: pwsh
+        run: |
+          $env:PATH="$env:GITHUB_WORKSPACE/6.8.3/msvc2022_64/bin;$env:PATH"
+          $env:RGSML_PLAYBACK_FIR_ROOT=Join-Path $env:GITHUB_WORKSPACE 'build-l3-package/generated/rgsml/fir'
+          $env:RGSML_L3_E2E_RATE='44100'
+          $env:QTEST_FUNCTION_TIMEOUT='4500000'
+          $env:RGSML_AM_PAR_REPLAY_MODE='serial'
+          $env:RGSML_L3_CANONICAL_MUSIC_DIAGNOSTIC='1'
+          $env:RGSML_L3_CANONICAL_VIEWMODEL='1'
+          $env:RGSML_L3_FULL_AMOUNT_CONTROL='1'
+          $env:RGSML_L3_LEGACY_ORDINARY_RECOVERY='1'
+          $env:RGSML_AM_ENDPOINT_DIRECT_TEST='1'
+          $env:RGSML_L3_MIXED_ORDINARY_SEARCH='1'
+          $exe=@(Get-ChildItem build-l3-package -Filter rgsml_project_session_tests.exe -Recurse)
+          if ($exe.Count -ne 1) { throw 'MIXED_ORDINARY_MUSIC_EXE_NOT_UNIQUE' }
+          $report=Join-Path $env:RUNNER_TEMP 'replay-mixed-ordinary-endpoints.txt'
+          & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -maxwarnings 0 -o "$report,txt"
+          $code=$LASTEXITCODE
+          if (!(Test-Path -LiteralPath $report)) { throw "MIXED_ORDINARY_MUSIC_REPORT_MISSING exit=$code" }
+          Get-Content -LiteralPath $report -Tail 220 | Write-Host
+          if ($code -ne 0 -or !(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::nativeMeasuredWinnerUsesRealQtM12AndM13\(44k1\)' -Quiet)) { throw "MIXED_ORDINARY_MUSIC_QTTEST_FAILED exit=$code" }
+          foreach ($phase in @('Joint','Sequential-Tonal')) {
+            $outcome=@(Select-String -LiteralPath $report -Pattern "Mixed ordinary music ${phase}: outcome=(actual_numerical_pass|no_candidate|no_correction) (unchanged )?PCM=[a-f0-9]{64}")
+            if ($outcome.Count -ne 1) { throw "MIXED_ORDINARY_MUSIC_OUTCOME_MISSING=$phase" }
+            $outcome[0].Line >> $env:GITHUB_STEP_SUMMARY
+          }
+          if (!(Select-String -LiteralPath $report -Pattern 'Mixed ordinary music: archive reopened exact IDs bindings PCM=[a-f0-9]{64}' -Quiet)) { throw 'MIXED_ORDINARY_MUSIC_ARCHIVE_MISSING' }
+          if (Select-String -LiteralPath $report -SimpleMatch 'Maximum amount of warnings exceeded' -Quiet) { throw 'REPLAY_QT_DIAGNOSTIC_TRUNCATED' }
+          python ./tools/qualification/l3_mixed_ordinary_endpoint_evidence.py --report "$report" --output (Join-Path $env:RUNNER_TEMP 'replay-mixed-ordinary-endpoints.json')
+          if ($LASTEXITCODE -ne 0) { throw 'MIXED_ORDINARY_EVIDENCE_INVALID' }
+          'A measured negative outcome is diagnostic evidence only, not an actual Apply qualification. No score threshold or protection relaxation.' >> $env:GITHUB_STEP_SUMMARY
+      - name: Qualify recovered legacy winner on actual ordinary Product and archive
+        if: steps.replay_profile.outputs.legacy_ordinary_apply == 'true'
+        shell: pwsh
+        run: |
+          $env:PATH="$env:GITHUB_WORKSPACE/6.8.3/msvc2022_64/bin;$env:PATH"
+          $env:RGSML_PLAYBACK_FIR_ROOT=Join-Path $env:GITHUB_WORKSPACE 'build-l3-package/generated/rgsml/fir'
+          $env:RGSML_L3_E2E_RATE='44100'
+          $env:QTEST_FUNCTION_TIMEOUT='4200000'
+          $env:RGSML_AM_PAR_REPLAY_MODE='serial'
+          $env:RGSML_L3_CANONICAL_MUSIC_DIAGNOSTIC='1'
+          $env:RGSML_L3_CANONICAL_VIEWMODEL='1'
+          $env:RGSML_L3_LEGACY_ORDINARY_RECOVERY='1'
+          $exe=@(Get-ChildItem build-l3-package -Filter rgsml_project_session_tests.exe -Recurse)
+          if ($exe.Count -ne 1) { throw 'LEGACY_ORDINARY_EXE_NOT_UNIQUE' }
+          $report=Join-Path $env:RUNNER_TEMP 'replay-legacy-ordinary-apply.txt'
+          & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -maxwarnings 0 -o "$report,txt"
+          $code=$LASTEXITCODE
+          if (!(Test-Path -LiteralPath $report)) { throw "LEGACY_ORDINARY_REPORT_MISSING exit=$code" }
+          Get-Content -LiteralPath $report -Tail 160 | Write-Host
+          if ($code -ne 0 -or !(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::nativeMeasuredWinnerUsesRealQtM12AndM13\(44k1\)' -Quiet)) { throw "LEGACY_ORDINARY_QTTEST_FAILED exit=$code" }
+          $numerical=@(Select-String -LiteralPath $report -Pattern 'Legacy ordinary recovery: actual numerical PASS added=[1-9][0-9]* pcm=[a-f0-9]{64} scores=')
+          if ($numerical.Count -ne 1 -or !(Select-String -LiteralPath $report -SimpleMatch 'Legacy ordinary recovery: archive reopened exact IDs, bindings and PCM' -Quiet)) { throw 'LEGACY_ORDINARY_ACTUAL_EVIDENCE_MISSING' }
+          if (Select-String -LiteralPath $report -SimpleMatch 'Maximum amount of warnings exceeded' -Quiet) { throw 'REPLAY_QT_DIAGNOSTIC_TRUNCATED' }
+          $numerical[0].Line >> $env:GITHUB_STEP_SUMMARY
+          'Actual numerical and archive evidence only; compare measured scores with historical CI159 before changing the default.' >> $env:GITHUB_STEP_SUMMARY
+      - name: Run isolated canonical ordinary-chain music diagnostic
+        if: steps.replay_profile.outputs.quality == 'true'
+        shell: pwsh
+        run: |
+          $env:PATH="$env:GITHUB_WORKSPACE/6.8.3/msvc2022_64/bin;$env:PATH"
+          $env:RGSML_PLAYBACK_FIR_ROOT=Join-Path $env:GITHUB_WORKSPACE 'build-l3-package/generated/rgsml/fir'
+          $env:RGSML_L3_E2E_RATE='44100'
+          $env:QTEST_FUNCTION_TIMEOUT='4200000'
+          $env:RGSML_AM_PAR_REPLAY_MODE='serial'
+          $env:RGSML_L3_DYNAMICS_ORDER_AB='0'
+          $env:RGSML_L3_CANONICAL_MUSIC_DIAGNOSTIC='1'
+          $env:RGSML_L3_CANONICAL_OWNER_TRACE='1'
+          $env:RGSML_L3_CANONICAL_LIVE_OWNER=if ('${{ steps.replay_profile.outputs.canonical_live_owner }}' -eq 'true') {'1'} else {'0'}
+          $env:RGSML_L3_RECOVERY_TOPOLOGY_AB=if ('${{ steps.replay_profile.outputs.ordinary_topology }}' -eq 'true') {'1'} else {'0'}
+          $env:RGSML_L3_CANONICAL_SEED_LANES='1'
+          $env:RGSML_L3_CANONICAL_GAIN_HYPOTHESES='0'
+          $env:RGSML_L3_CANONICAL_HEADROOM_GAIN='0'
+          $env:RGSML_L3_CANONICAL_ROLE_COVERAGE='0'
+          $env:RGSML_L3_CANONICAL_COMPLEMENTS='0'
+          $env:RGSML_L3_CANONICAL_IDIR_MODE='standard'
+          $env:RGSML_MUSIC_REPLAY_PROFILE='${{ steps.replay_profile.outputs.profile }}'
+          $exe=@(Get-ChildItem build-l3-package -Filter rgsml_project_session_tests.exe -Recurse)
+          if ($exe.Count -ne 1) { throw 'CANONICAL_MUSIC_EXE_NOT_UNIQUE' }
+          $report=Join-Path $env:RUNNER_TEMP 'replay-canonical-music.txt'
+          $debugLog=Join-Path $env:RUNNER_TEMP 'replay-canonical-music-debug.txt'
+          $cdb=Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\Debuggers\x64\cdb.exe'
+          if (Test-Path -LiteralPath $cdb) {
+            & $cdb -g -G -logo "$debugLog" -c 'sxd -c2 ".echo CANONICAL_ACCESS_VIOLATION; .ecxr; kv; q" av; g' $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -maxwarnings 0 -o "$report,txt"
+            $code=$LASTEXITCODE
+          } else {
+            & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -maxwarnings 0 -o "$report,txt"
+            $code=$LASTEXITCODE
+          }
+          if (Test-Path -LiteralPath $debugLog) {
+            Get-Content -LiteralPath $debugLog -Tail 100 | Write-Host
+            if (Select-String -LiteralPath $debugLog -Pattern '^CANONICAL_ACCESS_VIOLATION\s*$' -Quiet) { throw 'CANONICAL_MUSIC_ACCESS_VIOLATION' }
+          }
+          if ((Test-Path -LiteralPath $report) -and !(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::nativeMeasuredWinnerUsesRealQtM12AndM13\(44k1\)' -Quiet)) { throw 'CANONICAL_MUSIC_QTTEST_PASS_MISSING' }
+          if (Test-Path -LiteralPath $report) {
+            Get-Content -LiteralPath $report -Tail 100 | Write-Host
+            if (Select-String -LiteralPath $report -SimpleMatch 'Maximum amount of warnings exceeded' -Quiet) { throw 'REPLAY_QT_DIAGNOSTIC_TRUNCATED' }
+          }
+          if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Canonical music completed: diagnostic only, live project unchanged' -Quiet)) {
+            throw "CANONICAL_MUSIC_DIAGNOSTIC_FAILED exit=$code"
+          }
+          if ($env:RGSML_L3_CANONICAL_LIVE_OWNER -eq '1') {
+            if (!(Select-String -LiteralPath $report -Pattern 'Canonical live-owner registry: exact original Product authority' -Quiet) -or
+                !(Select-String -LiteralPath $report -Pattern 'Canonical async owner search: terminal result, no publication' -Quiet) -or
+                !(Select-String -LiteralPath $report -Pattern 'Canonical live-owner checkpoint: (staged, exact, nonpublishing|inconclusive-no-qualified-candidate)' -Quiet)) {
+              throw 'CANONICAL_LIVE_OWNER_EVIDENCE_MISSING'
+            }
+            $staged=Select-String -LiteralPath $report -Pattern 'Canonical live-owner checkpoint: staged, exact, nonpublishing' -Quiet
+            if ($staged) {
+              foreach ($required in @('Canonical async owner Apply: independent actual evidence admitted',
+                  'Canonical async owner history: obsolete Achieved withdrawn',
+                  'Canonical live-owner publication: actual PCM bit-identical, NOT_VERIFIED',
+                  'Canonical live-owner history: actual Undo Redo PCM bit-identical, stable ordinary IDs',
+                  'Canonical live-owner persistence: real \.rgsml SaveAs and Open, PCM bit-identical, old history retired')) {
+                if (!(Select-String -LiteralPath $report -Pattern $required -Quiet)) { throw "CANONICAL_LIVE_OWNER_POST_APPLY_EVIDENCE_MISSING: $required" }
+              }
+            }
+            Select-String -LiteralPath $report -Pattern 'Canonical (live-owner (registry|checkpoint|publication|history|persistence)|async owner (search|Apply|history)):' |
+              ForEach-Object {$_.Line} | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
+          }
+          '## Canonical ordinary-chain music (diagnostic only, not a Product Apply)' >> $env:GITHUB_STEP_SUMMARY
+          Select-String -LiteralPath $report -Pattern 'Canonical music (begin|phase=|fixed already satisfies=|result|total role=|target role=|cost |IDIR summary)' |
+            ForEach-Object {$_.Line} | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
+      - name: Qualify actual AutoMatch Product ViewModel on ordinary music chain
+        id: canonical_vm_ordinary
+        if: steps.replay_profile.outputs.canonical_live_owner == 'true'
+        shell: pwsh
+        run: |
+          $env:PATH="$env:GITHUB_WORKSPACE/6.8.3/msvc2022_64/bin;$env:PATH"
+          $env:RGSML_PLAYBACK_FIR_ROOT=Join-Path $env:GITHUB_WORKSPACE 'build-l3-package/generated/rgsml/fir'
+          $env:RGSML_L3_E2E_RATE='44100'
+          $env:QTEST_FUNCTION_TIMEOUT='4200000'
+          $env:RGSML_AM_PAR_REPLAY_MODE='serial'
+          $env:RGSML_L3_CANONICAL_MUSIC_DIAGNOSTIC='1'
+          $env:RGSML_L3_CANONICAL_VIEWMODEL='1'
+          $exe=@(Get-ChildItem build-l3-package -Filter rgsml_project_session_tests.exe -Recurse)
+          if ($exe.Count -ne 1) { throw 'CANONICAL_VIEWMODEL_EXE_NOT_UNIQUE' }
+          $report=Join-Path $env:RUNNER_TEMP 'replay-canonical-viewmodel.txt'
+          $debugLog=Join-Path $env:RUNNER_TEMP 'replay-canonical-viewmodel-debug.txt'
+          $cdb=Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\Debuggers\x64\cdb.exe'
+          if (Test-Path -LiteralPath $cdb) {
+            & $cdb -g -G -logo "$debugLog" -c 'sxd -c2 ".echo CANONICAL_ACCESS_VIOLATION; .ecxr; kv; q" av; g' $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -maxwarnings 0 -o "$report,txt"
+            $code=$LASTEXITCODE
+          } else {
+            & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -maxwarnings 0 -o "$report,txt"
+            $code=$LASTEXITCODE
+          }
+          if (Test-Path -LiteralPath $report) {
+            Get-Content -LiteralPath $report -Tail 100 | Write-Host
+            if (Select-String -LiteralPath $report -SimpleMatch 'Maximum amount of warnings exceeded' -Quiet) { throw 'REPLAY_QT_DIAGNOSTIC_TRUNCATED' }
+          }
+          if (Test-Path -LiteralPath $debugLog) {
+            Get-Content -LiteralPath $debugLog -Tail 100 | Write-Host
+            if (Select-String -LiteralPath $debugLog -Pattern '^CANONICAL_ACCESS_VIOLATION\s*$' -Quiet) { throw 'CANONICAL_VIEWMODEL_ACCESS_VIOLATION' }
+          }
+          if ($code -ne 0 -or !(Test-Path -LiteralPath $report)) { throw "CANONICAL_VIEWMODEL_TEST_FAILED exit=$code" }
+          if (!(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::nativeMeasuredWinnerUsesRealQtM12AndM13\(44k1\)' -Quiet)) { throw 'CANONICAL_VIEWMODEL_QTTEST_PASS_MISSING' }
+          $nativeApply=@(Select-String -LiteralPath $report -Pattern 'Canonical ViewModel Apply native Fs=44100 channels=2 frames=[1-9][0-9]* PCM SHA256=[a-f0-9]{64}$')
+          if ($nativeApply.Count -ne 1) { throw 'CANONICAL_VIEWMODEL_NATIVE_APPLY_EVIDENCE_MISSING' }
+          $nativeApply[0].Line >> $env:GITHUB_STEP_SUMMARY
+          foreach ($marker in @('Canonical ViewModel search: actual startProduct','Canonical ViewModel Apply: actual ordinary DSPs','Canonical ViewModel analyzers: actual PROCESSED Levels, Spectrum and Stereo admitted','Canonical ViewModel analyzers: old measurement stale across Undo/Redo, fresh owner required','Canonical ViewModel history: Undo Redo bit-identical','Canonical ViewModel fine tuning: native ordinary Dynamic EQ and Transient Shaper','Canonical ViewModel fine tuning: ordinary editor','Canonical ViewModel export active M17: exact ordinary predecessor','Canonical ViewModel export F32: explicit consent','Canonical ViewModel export PCM24: independent consent','Canonical ViewModel export rate change: stale master refused')) {
+            if (!(Select-String -LiteralPath $report -SimpleMatch $marker -Quiet)) { throw "CANONICAL_VIEWMODEL_EVIDENCE_MISSING: $marker" }
+          }
+          Select-String -LiteralPath $report -Pattern 'Canonical ViewModel (search|Apply|analyzers|history|fine tuning|export active M17|export F32|export PCM24|export rate change):' |
+            ForEach-Object {$_.Line} | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
+      - name: Qualify protected existing P2 on actual canonical owner
+        id: canonical_p2_owner
+        if: steps.replay_profile.outputs.canonical_live_owner == 'true'
+        shell: pwsh
+        run: |
+          $env:PATH="$env:GITHUB_WORKSPACE/6.8.3/msvc2022_64/bin;$env:PATH"
+          $env:RGSML_PLAYBACK_FIR_ROOT=Join-Path $env:GITHUB_WORKSPACE 'build-l3-package/generated/rgsml/fir'
+          $env:RGSML_L3_E2E_RATE='44100'
+          $env:QTEST_FUNCTION_TIMEOUT='4200000'
+          $env:RGSML_AM_PAR_REPLAY_MODE='serial'
+          $env:RGSML_L3_CANONICAL_MUSIC_DIAGNOSTIC='1'
+          $env:RGSML_L3_CANONICAL_LIVE_OWNER='1'
+          $env:RGSML_L3_CANONICAL_PROTECTED_P2_OWNER='1'
+          $env:RGSML_L3_CANONICAL_VIEWMODEL='0'
+          $env:RGSML_L3_CANONICAL_SEED_LANES='1'
+          $exe=@(Get-ChildItem build-l3-package -Filter rgsml_project_session_tests.exe -Recurse)
+          if ($exe.Count -ne 1) { throw 'PROTECTED_P2_OWNER_EXE_NOT_UNIQUE' }
+          $report=Join-Path $env:RUNNER_TEMP 'replay-protected-p2-owner.txt'
+          & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -maxwarnings 0 -o "$report,txt"
+          $code=$LASTEXITCODE
+          if ($code -ne 0 -or !(Test-Path -LiteralPath $report)) { throw "PROTECTED_P2_OWNER_TEST_FAILED exit=$code" }
+          Get-Content -LiteralPath $report -Tail 100 | Write-Host
+          foreach ($marker in @('Canonical live-owner registry: exact original Product authority','Canonical async owner search: terminal result, no publication','Canonical music completed: diagnostic only, live project unchanged')) {
+            if (!(Select-String -LiteralPath $report -SimpleMatch $marker -Quiet)) { throw "PROTECTED_P2_OWNER_EVIDENCE_MISSING: $marker" }
+          }
+          if (Select-String -LiteralPath $report -SimpleMatch 'Maximum amount of warnings exceeded' -Quiet) { throw 'PROTECTED_P2_OWNER_TRUNCATED' }
+          if (!(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::nativeMeasuredWinnerUsesRealQtM12AndM13\(44k1\)' -Quiet)) { throw 'PROTECTED_P2_OWNER_QTTEST_PASS_MISSING' }
+          $applied=Select-String -LiteralPath $report -SimpleMatch 'Protected P2 owner: unchanged terminal, actual Apply/M13/Undo/Redo/archive PCM parity' -Quiet
+          $negative=Select-String -LiteralPath $report -SimpleMatch 'Protected P2 owner: inconclusive-no-qualified-candidate; Apply not qualified' -Quiet
+          if ($applied -eq $negative) { throw 'PROTECTED_P2_OWNER_TERMINAL_EVIDENCE_AMBIGUOUS' }
+          '## Protected active P2 owner (immutable terminal, independent Apply)' >> $env:GITHUB_STEP_SUMMARY
+          Select-String -LiteralPath $report -Pattern 'Protected P2 owner:' | ForEach-Object {$_.Line} | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
+      - name: Qualify actual AutoMatch Product ViewModel with protected active P2
+        id: canonical_vm_p2
+        if: steps.replay_profile.outputs.canonical_live_owner == 'true'
+        shell: pwsh
+        run: |
+          $env:PATH="$env:GITHUB_WORKSPACE/6.8.3/msvc2022_64/bin;$env:PATH"
+          $env:RGSML_PLAYBACK_FIR_ROOT=Join-Path $env:GITHUB_WORKSPACE 'build-l3-package/generated/rgsml/fir'
+          $env:RGSML_L3_E2E_RATE='44100'
+          $env:QTEST_FUNCTION_TIMEOUT='4200000'
+          $env:RGSML_AM_PAR_REPLAY_MODE='serial'
+          $env:RGSML_L3_CANONICAL_MUSIC_DIAGNOSTIC='1'
+          $env:RGSML_L3_CANONICAL_VIEWMODEL='1'
+          $env:RGSML_L3_CANONICAL_LIVE_OWNER='1'
+          $env:RGSML_L3_CANONICAL_PROTECTED_P2_OWNER='1'
+          $exe=@(Get-ChildItem build-l3-package -Filter rgsml_project_session_tests.exe -Recurse)
+          if ($exe.Count -ne 1) { throw 'CANONICAL_VIEWMODEL_EXE_NOT_UNIQUE' }
+          $report=Join-Path $env:RUNNER_TEMP 'replay-protected-p2-viewmodel.txt'
+          $debugLog=Join-Path $env:RUNNER_TEMP 'replay-protected-p2-viewmodel-debug.txt'
+          $cdb=Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\Debuggers\x64\cdb.exe'
+          if (Test-Path -LiteralPath $cdb) {
+            & $cdb -g -G -logo "$debugLog" -c 'sxd -c2 ".echo CANONICAL_ACCESS_VIOLATION; .ecxr; kv; q" av; g' $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -maxwarnings 0 -o "$report,txt"
+            $code=$LASTEXITCODE
+          } else {
+            & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -maxwarnings 0 -o "$report,txt"
+            $code=$LASTEXITCODE
+          }
+          if (Test-Path -LiteralPath $report) {
+            Get-Content -LiteralPath $report -Tail 100 | Write-Host
+            if (Select-String -LiteralPath $report -SimpleMatch 'Maximum amount of warnings exceeded' -Quiet) { throw 'REPLAY_QT_DIAGNOSTIC_TRUNCATED' }
+          }
+          if (Test-Path -LiteralPath $debugLog) {
+            Get-Content -LiteralPath $debugLog -Tail 100 | Write-Host
+            if (Select-String -LiteralPath $debugLog -Pattern '^CANONICAL_ACCESS_VIOLATION\s*$' -Quiet) { throw 'CANONICAL_VIEWMODEL_ACCESS_VIOLATION' }
+          }
+          if ($code -ne 0 -or !(Test-Path -LiteralPath $report)) { throw "CANONICAL_VIEWMODEL_TEST_FAILED exit=$code" }
+          if (!(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::nativeMeasuredWinnerUsesRealQtM12AndM13\(44k1\)' -Quiet)) { throw 'CANONICAL_VIEWMODEL_QTTEST_PASS_MISSING' }
+          $nativeApply=@(Select-String -LiteralPath $report -Pattern 'Canonical ViewModel Apply native Fs=44100 channels=2 frames=[1-9][0-9]* PCM SHA256=[a-f0-9]{64}$')
+          if ($nativeApply.Count -ne 1) { throw 'CANONICAL_VIEWMODEL_NATIVE_APPLY_EVIDENCE_MISSING' }
+          $nativeApply[0].Line >> $env:GITHUB_STEP_SUMMARY
+          foreach ($marker in @('Canonical ViewModel search: actual startProduct','Canonical ViewModel Apply: actual ordinary DSPs','Canonical ViewModel analyzers: actual PROCESSED Levels, Spectrum and Stereo admitted','Canonical ViewModel analyzers: old measurement stale across Undo/Redo, fresh owner required','Canonical ViewModel history: Undo Redo bit-identical','Canonical ViewModel fine tuning: native ordinary Dynamic EQ and Transient Shaper','Canonical ViewModel fine tuning: ordinary editor','Canonical ViewModel protected P2: actual start/Apply/M13/Undo/Redo/fine tuning/archive, terminal unchanged','Canonical ViewModel export active M17: exact ordinary predecessor','Canonical ViewModel export SRC: native complete SOURCE and OUTPUT EOS','Canonical ViewModel export F32: explicit consent','Canonical ViewModel export PCM24: independent consent','Canonical ViewModel export rate change: stale master refused')) {
+            if (!(Select-String -LiteralPath $report -SimpleMatch $marker -Quiet)) { throw "CANONICAL_VIEWMODEL_EVIDENCE_MISSING: $marker" }
+          }
+          Select-String -LiteralPath $report -Pattern 'Canonical ViewModel (search|Apply|analyzers|history|fine tuning|protected P2|export active M17|export SRC|export F32|export PCM24|export rate change):' |
+            ForEach-Object {$_.Line} | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
+      - name: Audit required canonical live-owner step execution
+        if: always() && steps.replay_profile.outputs.canonical_live_owner == 'true'
+        shell: pwsh
+        env:
+          ORDINARY_VM_OUTCOME: ${{ steps.canonical_vm_ordinary.outcome }}
+          PROTECTED_OWNER_OUTCOME: ${{ steps.canonical_p2_owner.outcome }}
+          PROTECTED_VM_OUTCOME: ${{ steps.canonical_vm_p2.outcome }}
+        run: |
+          $outcomes=[ordered]@{
+            ordinary_viewmodel=$env:ORDINARY_VM_OUTCOME
+            protected_owner=$env:PROTECTED_OWNER_OUTCOME
+            protected_viewmodel=$env:PROTECTED_VM_OUTCOME
+          }
+          foreach ($key in $outcomes.Keys) {
+            "$key=$($outcomes[$key])" >> $env:GITHUB_STEP_SUMMARY
+            if ($outcomes[$key] -ne 'success') { throw "CANONICAL_LIVE_OWNER_STEP_NOT_QUALIFIED: $key=$($outcomes[$key])" }
+          }
+      - name: Run resource-admitted canonical seed parallel arm
+        if: steps.replay_profile.outputs.canonical_parallel == 'true'
+        shell: pwsh
+        run: |
+          $env:PATH="$env:GITHUB_WORKSPACE/6.8.3/msvc2022_64/bin;$env:PATH"
+          $env:RGSML_PLAYBACK_FIR_ROOT=Join-Path $env:GITHUB_WORKSPACE 'build-l3-package/generated/rgsml/fir'
+          $env:RGSML_L3_E2E_RATE='44100'
+          $env:QTEST_FUNCTION_TIMEOUT='4200000'
+          $env:RGSML_AM_PAR_REPLAY_MODE='serial'
+          $env:RGSML_L3_DYNAMICS_ORDER_AB='0'
+          $env:RGSML_L3_CANONICAL_MUSIC_DIAGNOSTIC='1'
+          $env:RGSML_L3_CANONICAL_SEED_LANES='2'
+          $env:RGSML_L3_CANONICAL_GAIN_HYPOTHESES='0'
+          $env:RGSML_L3_CANONICAL_HEADROOM_GAIN='0'
+          $env:RGSML_L3_CANONICAL_ROLE_COVERAGE='0'
+          $env:RGSML_L3_CANONICAL_COMPLEMENTS='0'
+          $env:RGSML_L3_CANONICAL_IDIR_MODE='standard'
+          $exe=@(Get-ChildItem build-l3-package -Filter rgsml_project_session_tests.exe -Recurse)
+          if ($exe.Count -ne 1) { throw 'CANONICAL_PARITY_EXE_NOT_UNIQUE' }
+          $report=Join-Path $env:RUNNER_TEMP 'replay-canonical-parallel.txt'
+          & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -maxwarnings 0 -o "$report,txt"
+          $code=$LASTEXITCODE
+          if (Test-Path -LiteralPath $report) {
+            Get-Content -LiteralPath $report -Tail 100 | Write-Host
+            if (Select-String -LiteralPath $report -SimpleMatch 'Maximum amount of warnings exceeded' -Quiet) { throw 'REPLAY_QT_DIAGNOSTIC_TRUNCATED' }
+          }
+          if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Canonical music completed: diagnostic only, live project unchanged' -Quiet)) {
+            throw "CANONICAL_PARITY_PARALLEL_ARM_FAILED exit=$code"
+          }
+      - name: Run robust native tonal refit arm
+        if: steps.replay_profile.outputs.canonical_tonal_refit == 'true'
+        shell: pwsh
+        run: |
+          $env:PATH="$env:GITHUB_WORKSPACE/6.8.3/msvc2022_64/bin;$env:PATH"
+          $env:RGSML_PLAYBACK_FIR_ROOT=Join-Path $env:GITHUB_WORKSPACE 'build-l3-package/generated/rgsml/fir'
+          $env:RGSML_L3_E2E_RATE='44100'
+          $env:QTEST_FUNCTION_TIMEOUT='4200000'
+          $env:RGSML_AM_PAR_REPLAY_MODE='serial'
+          $env:RGSML_L3_DYNAMICS_ORDER_AB='0'
+          $env:RGSML_L3_CANONICAL_MUSIC_DIAGNOSTIC='1'
+          $env:RGSML_L3_CANONICAL_SEED_LANES='1'
+          $env:RGSML_L3_CANONICAL_GAIN_HYPOTHESES='0'
+          $env:RGSML_L3_CANONICAL_TONAL_REFIT='1'
+          $env:RGSML_L3_CANONICAL_HEADROOM_GAIN='0'
+          $env:RGSML_L3_CANONICAL_ROLE_COVERAGE='0'
+          $env:RGSML_L3_CANONICAL_COMPLEMENTS='0'
+          $env:RGSML_L3_CANONICAL_IDIR_MODE='standard'
+          $exe=@(Get-ChildItem build-l3-package -Filter rgsml_project_session_tests.exe -Recurse)
+          if ($exe.Count -ne 1) { throw 'CANONICAL_TONAL_REFIT_EXE_NOT_UNIQUE' }
+          $report=Join-Path $env:RUNNER_TEMP 'replay-canonical-tonal-refit.txt'
+          & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -maxwarnings 0 -o "$report,txt"
+          $code=$LASTEXITCODE
+          if (Test-Path -LiteralPath $report) {
+            Get-Content -LiteralPath $report -Tail 100 | Write-Host
+            if (Select-String -LiteralPath $report -SimpleMatch 'Maximum amount of warnings exceeded' -Quiet) { throw 'REPLAY_QT_DIAGNOSTIC_TRUNCATED' }
+          }
+          if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Canonical music completed: diagnostic only, live project unchanged' -Quiet)) {
+            throw "CANONICAL_TONAL_REFIT_ARM_FAILED exit=$code"
+          }
+      - name: Run full Amount canonical control for Work witnesses
+        if: steps.replay_profile.outputs.canonical_tonal_refit == 'true' || steps.replay_profile.outputs.canonical_adaptive_dynamics == 'true'
+        shell: pwsh
+        run: |
+          $env:PATH="$env:GITHUB_WORKSPACE/6.8.3/msvc2022_64/bin;$env:PATH"
+          $env:RGSML_PLAYBACK_FIR_ROOT=Join-Path $env:GITHUB_WORKSPACE 'build-l3-package/generated/rgsml/fir'
+          $env:RGSML_L3_E2E_RATE='44100'
+          $env:QTEST_FUNCTION_TIMEOUT='4200000'
+          $env:RGSML_AM_PAR_REPLAY_MODE='serial'
+          $env:RGSML_L3_DYNAMICS_ORDER_AB='0'
+          $env:RGSML_L3_CANONICAL_MUSIC_DIAGNOSTIC='1'
+          $env:RGSML_L3_CANONICAL_SEED_LANES='1'
+          $env:RGSML_L3_CANONICAL_GAIN_HYPOTHESES='0'
+          $env:RGSML_L3_FULL_AMOUNT_CONTROL='1'
+          $env:RGSML_L3_CANONICAL_TONAL_REFIT='0'
+          $env:RGSML_L3_CANONICAL_HEADROOM_GAIN='0'
+          $env:RGSML_L3_CANONICAL_ROLE_COVERAGE='0'
+          $env:RGSML_L3_CANONICAL_COMPLEMENTS='0'
+          $env:RGSML_L3_CANONICAL_IDIR_MODE='standard'
+          $exe=@(Get-ChildItem build-l3-package -Filter rgsml_project_session_tests.exe -Recurse)
+          if ($exe.Count -ne 1) { throw 'FULL_AMOUNT_CONTROL_EXE_NOT_UNIQUE' }
+          $report=Join-Path $env:RUNNER_TEMP 'replay-full-amount-control.txt'
+          & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -maxwarnings 0 -o "$report,txt"
+          $code=$LASTEXITCODE
+          if (Test-Path -LiteralPath $report) {
+            Get-Content -LiteralPath $report -Tail 100 | Write-Host
+            if (Select-String -LiteralPath $report -SimpleMatch 'Maximum amount of warnings exceeded' -Quiet) { throw 'REPLAY_QT_DIAGNOSTIC_TRUNCATED' }
+          }
+          if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Canonical music completed: diagnostic only, live project unchanged' -Quiet)) {
+            throw "FULL_AMOUNT_CONTROL_ARM_FAILED exit=$code"
+          }
+      - name: Run full Amount adaptive Dynamics arm
+        if: steps.replay_profile.outputs.canonical_adaptive_dynamics == 'true'
+        shell: pwsh
+        run: |
+          $env:PATH="$env:GITHUB_WORKSPACE/6.8.3/msvc2022_64/bin;$env:PATH"
+          $env:RGSML_PLAYBACK_FIR_ROOT=Join-Path $env:GITHUB_WORKSPACE 'build-l3-package/generated/rgsml/fir'
+          $env:RGSML_L3_E2E_RATE='44100'
+          $env:QTEST_FUNCTION_TIMEOUT='4200000'
+          $env:RGSML_AM_PAR_REPLAY_MODE='serial'
+          $env:RGSML_L3_DYNAMICS_ORDER_AB='0'
+          $env:RGSML_L3_CANONICAL_MUSIC_DIAGNOSTIC='1'
+          $env:RGSML_L3_CANONICAL_SEED_LANES='1'
+          $env:RGSML_L3_CANONICAL_GAIN_HYPOTHESES='0'
+          $env:RGSML_L3_FULL_AMOUNT_CONTROL='1'
+          $env:RGSML_L3_ADAPTIVE_DYNAMICS='1'
+          $env:RGSML_L3_CANONICAL_TONAL_REFIT='0'
+          $env:RGSML_L3_CANONICAL_HEADROOM_GAIN='0'
+          $env:RGSML_L3_CANONICAL_ROLE_COVERAGE='0'
+          $env:RGSML_L3_CANONICAL_COMPLEMENTS='0'
+          $env:RGSML_L3_CANONICAL_IDIR_MODE='standard'
+          $exe=@(Get-ChildItem build-l3-package -Filter rgsml_project_session_tests.exe -Recurse)
+          if ($exe.Count -ne 1) { throw 'ADAPTIVE_DYNAMICS_EXE_NOT_UNIQUE' }
+          $report=Join-Path $env:RUNNER_TEMP 'replay-adaptive-dynamics.txt'
+          & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -maxwarnings 0 -o "$report,txt"
+          $code=$LASTEXITCODE
+          if (Test-Path -LiteralPath $report) {
+            Get-Content -LiteralPath $report -Tail 100 | Write-Host
+            if (Select-String -LiteralPath $report -SimpleMatch 'Maximum amount of warnings exceeded' -Quiet) { throw 'REPLAY_QT_DIAGNOSTIC_TRUNCATED' }
+          }
+          if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Canonical music completed: diagnostic only, live project unchanged' -Quiet)) {
+            throw "ADAPTIVE_DYNAMICS_ARM_FAILED exit=$code"
+          }
+      - name: Run full Amount gain-only Tonal control
+        if: steps.replay_profile.outputs.canonical_tonal_geometry == 'true'
+        shell: pwsh
+        run: |
+          $env:PATH="$env:GITHUB_WORKSPACE/6.8.3/msvc2022_64/bin;$env:PATH"
+          $env:RGSML_PLAYBACK_FIR_ROOT=Join-Path $env:GITHUB_WORKSPACE 'build-l3-package/generated/rgsml/fir'
+          $env:RGSML_L3_E2E_RATE='44100'
+          $env:QTEST_FUNCTION_TIMEOUT='4200000'
+          $env:RGSML_AM_PAR_REPLAY_MODE='serial'
+          $env:RGSML_L3_DYNAMICS_ORDER_AB='0'
+          $env:RGSML_L3_CANONICAL_MUSIC_DIAGNOSTIC='1'
+          $env:RGSML_L3_CANONICAL_SEED_LANES='1'
+          $env:RGSML_L3_CANONICAL_GAIN_HYPOTHESES='0'
+          $env:RGSML_L3_FULL_AMOUNT_CONTROL='1'
+          $env:RGSML_L3_TONAL_GEOMETRY='0'
+          $env:RGSML_L3_CANONICAL_TONAL_REFIT='1'
+          $env:RGSML_L3_CANONICAL_HEADROOM_GAIN='0'
+          $env:RGSML_L3_CANONICAL_ROLE_COVERAGE='0'
+          $env:RGSML_L3_CANONICAL_COMPLEMENTS='0'
+          $env:RGSML_L3_CANONICAL_IDIR_MODE='standard'
+          $exe=@(Get-ChildItem build-l3-package -Filter rgsml_project_session_tests.exe -Recurse)
+          if ($exe.Count -ne 1) { throw 'TONAL_GEOMETRY_CONTROL_EXE_NOT_UNIQUE' }
+          $report=Join-Path $env:RUNNER_TEMP 'replay-tonal-geometry-control.txt'
+          & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -maxwarnings 0 -o "$report,txt"
+          $code=$LASTEXITCODE
+          if (Test-Path -LiteralPath $report) {
+            Get-Content -LiteralPath $report -Tail 100 | Write-Host
+            if (Select-String -LiteralPath $report -SimpleMatch 'Maximum amount of warnings exceeded' -Quiet) { throw 'REPLAY_QT_DIAGNOSTIC_TRUNCATED' }
+          }
+          if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Canonical music completed: diagnostic only, live project unchanged' -Quiet)) {
+            throw "TONAL_GEOMETRY_CONTROL_ARM_FAILED exit=$code"
+          }
+      - name: Run full Amount Tonal geometry experiment
+        if: steps.replay_profile.outputs.canonical_tonal_geometry == 'true'
+        shell: pwsh
+        run: |
+          $env:PATH="$env:GITHUB_WORKSPACE/6.8.3/msvc2022_64/bin;$env:PATH"
+          $env:RGSML_PLAYBACK_FIR_ROOT=Join-Path $env:GITHUB_WORKSPACE 'build-l3-package/generated/rgsml/fir'
+          $env:RGSML_L3_E2E_RATE='44100'
+          $env:QTEST_FUNCTION_TIMEOUT='4200000'
+          $env:RGSML_AM_PAR_REPLAY_MODE='serial'
+          $env:RGSML_L3_DYNAMICS_ORDER_AB='0'
+          $env:RGSML_L3_CANONICAL_MUSIC_DIAGNOSTIC='1'
+          $env:RGSML_L3_CANONICAL_SEED_LANES='1'
+          $env:RGSML_L3_CANONICAL_GAIN_HYPOTHESES='0'
+          $env:RGSML_L3_FULL_AMOUNT_CONTROL='1'
+          $env:RGSML_L3_TONAL_GEOMETRY='1'
+          $env:RGSML_L3_CANONICAL_TONAL_REFIT='1'
+          $env:RGSML_L3_CANONICAL_HEADROOM_GAIN='0'
+          $env:RGSML_L3_CANONICAL_ROLE_COVERAGE='0'
+          $env:RGSML_L3_CANONICAL_COMPLEMENTS='0'
+          $env:RGSML_L3_CANONICAL_IDIR_MODE='standard'
+          $exe=@(Get-ChildItem build-l3-package -Filter rgsml_project_session_tests.exe -Recurse)
+          if ($exe.Count -ne 1) { throw 'TONAL_GEOMETRY_EXPERIMENT_EXE_NOT_UNIQUE' }
+          $report=Join-Path $env:RUNNER_TEMP 'replay-tonal-geometry.txt'
+          & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -maxwarnings 0 -o "$report,txt"
+          $code=$LASTEXITCODE
+          if (Test-Path -LiteralPath $report) {
+            Get-Content -LiteralPath $report -Tail 100 | Write-Host
+            if (Select-String -LiteralPath $report -SimpleMatch 'Maximum amount of warnings exceeded' -Quiet) { throw 'REPLAY_QT_DIAGNOSTIC_TRUNCATED' }
+          }
+          if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Canonical music completed: diagnostic only, live project unchanged' -Quiet)) {
+            throw "TONAL_GEOMETRY_EXPERIMENT_ARM_FAILED exit=$code"
+          }
+      - name: Run exact Work Dynamics witnesses at full Amount
+        if: steps.replay_profile.outputs.canonical_tonal_refit == 'true'
+        shell: pwsh
+        run: |
+          $env:PATH="$env:GITHUB_WORKSPACE/6.8.3/msvc2022_64/bin;$env:PATH"
+          $env:RGSML_PLAYBACK_FIR_ROOT=Join-Path $env:GITHUB_WORKSPACE 'build-l3-package/generated/rgsml/fir'
+          $env:RGSML_L3_E2E_RATE='44100'
+          $env:QTEST_FUNCTION_TIMEOUT='4200000'
+          $env:RGSML_AM_PAR_REPLAY_MODE='serial'
+          $env:RGSML_L3_DYNAMICS_ORDER_AB='0'
+          $env:RGSML_L3_CANONICAL_MUSIC_DIAGNOSTIC='1'
+          $env:RGSML_L3_CANONICAL_SEED_LANES='1'
+          $env:RGSML_L3_CANONICAL_GAIN_HYPOTHESES='0'
+          $env:RGSML_L3_WORK_DYNAMICS_WITNESS='1'
+          $env:RGSML_L3_CANONICAL_TONAL_REFIT='0'
+          $env:RGSML_L3_CANONICAL_HEADROOM_GAIN='0'
+          $env:RGSML_L3_CANONICAL_ROLE_COVERAGE='0'
+          $env:RGSML_L3_CANONICAL_COMPLEMENTS='0'
+          $env:RGSML_L3_CANONICAL_IDIR_MODE='standard'
+          $exe=@(Get-ChildItem build-l3-package -Filter rgsml_project_session_tests.exe -Recurse)
+          if ($exe.Count -ne 1) { throw 'WORK_DYNAMICS_WITNESS_EXE_NOT_UNIQUE' }
+          $report=Join-Path $env:RUNNER_TEMP 'replay-work-dynamics-witness.txt'
+          & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -maxwarnings 0 -o "$report,txt"
+          $code=$LASTEXITCODE
+          if (Test-Path -LiteralPath $report) {
+            Get-Content -LiteralPath $report -Tail 100 | Write-Host
+            if (Select-String -LiteralPath $report -SimpleMatch 'Maximum amount of warnings exceeded' -Quiet) { throw 'REPLAY_QT_DIAGNOSTIC_TRUNCATED' }
+          }
+          if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Work Dynamics completed: diagnostic only, live project unchanged' -Quiet)) {
+            throw "WORK_DYNAMICS_WITNESS_ARM_FAILED exit=$code"
+          }
+      - name: Run bounded ordinary gain recovery arm
+        if: steps.replay_profile.outputs.canonical_recovery == 'true'
+        shell: pwsh
+        run: |
+          $env:PATH="$env:GITHUB_WORKSPACE/6.8.3/msvc2022_64/bin;$env:PATH"
+          $env:RGSML_PLAYBACK_FIR_ROOT=Join-Path $env:GITHUB_WORKSPACE 'build-l3-package/generated/rgsml/fir'
+          $env:RGSML_L3_E2E_RATE='44100'
+          $env:QTEST_FUNCTION_TIMEOUT='4200000'
+          $env:RGSML_AM_PAR_REPLAY_MODE='serial'
+          $env:RGSML_L3_DYNAMICS_ORDER_AB='0'
+          $env:RGSML_L3_CANONICAL_MUSIC_DIAGNOSTIC='1'
+          $env:RGSML_L3_CANONICAL_SEED_LANES='1'
+          $env:RGSML_L3_CANONICAL_GAIN_HYPOTHESES='1'
+          $env:RGSML_L3_CANONICAL_HEADROOM_GAIN='0'
+          $env:RGSML_L3_CANONICAL_ROLE_COVERAGE='0'
+          $env:RGSML_L3_CANONICAL_COMPLEMENTS='0'
+          $env:RGSML_L3_CANONICAL_IDIR_MODE='standard'
+          $exe=@(Get-ChildItem build-l3-package -Filter rgsml_project_session_tests.exe -Recurse)
+          if ($exe.Count -ne 1) { throw 'CANONICAL_RECOVERY_EXE_NOT_UNIQUE' }
+          $report=Join-Path $env:RUNNER_TEMP 'replay-canonical-recovery.txt'
+          & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -maxwarnings 0 -o "$report,txt"
+          $code=$LASTEXITCODE
+          if (Test-Path -LiteralPath $report) {
+            Get-Content -LiteralPath $report -Tail 100 | Write-Host
+            if (Select-String -LiteralPath $report -SimpleMatch 'Maximum amount of warnings exceeded' -Quiet) { throw 'REPLAY_QT_DIAGNOSTIC_TRUNCATED' }
+          }
+          if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Canonical music completed: diagnostic only, live project unchanged' -Quiet)) {
+            throw "CANONICAL_RECOVERY_ARM_FAILED exit=$code"
+          }
+      - name: Run measured Fixed headroom gain arm
+        id: render_headroom
+        continue-on-error: ${{ steps.replay_profile.outputs.profile == 'canonical-live-quality' }}
+        if: steps.replay_profile.outputs.canonical_headroom == 'true'
+        shell: pwsh
+        run: |
+          $env:PATH="$env:GITHUB_WORKSPACE/6.8.3/msvc2022_64/bin;$env:PATH"
+          $env:RGSML_PLAYBACK_FIR_ROOT=Join-Path $env:GITHUB_WORKSPACE 'build-l3-package/generated/rgsml/fir'
+          $env:RGSML_L3_E2E_RATE='44100'
+          $env:QTEST_FUNCTION_TIMEOUT='4200000'
+          $env:RGSML_AM_PAR_REPLAY_MODE='serial'
+          $env:RGSML_L3_DYNAMICS_ORDER_AB='0'
+          $env:RGSML_L3_CANONICAL_MUSIC_DIAGNOSTIC='1'
+          $env:RGSML_L3_CANONICAL_SEED_LANES='1'
+          $env:RGSML_L3_CANONICAL_GAIN_HYPOTHESES='0'
+          $env:RGSML_L3_CANONICAL_HEADROOM_GAIN='1'
+          $env:RGSML_L3_CANONICAL_ROLE_COVERAGE='0'
+          $env:RGSML_L3_CANONICAL_COMPLEMENTS='0'
+          $env:RGSML_L3_CANONICAL_IDIR_MODE='standard'
+          $exe=@(Get-ChildItem build-l3-package -Filter rgsml_project_session_tests.exe -Recurse)
+          if ($exe.Count -ne 1) { throw 'CANONICAL_HEADROOM_EXE_NOT_UNIQUE' }
+          $report=Join-Path $env:RUNNER_TEMP 'replay-canonical-headroom.txt'
+          & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -maxwarnings 0 -o "$report,txt"
+          $code=$LASTEXITCODE
+          if (Test-Path -LiteralPath $report) {
+            Get-Content -LiteralPath $report -Tail 100 | Write-Host
+            if (Select-String -LiteralPath $report -SimpleMatch 'Maximum amount of warnings exceeded' -Quiet) { throw 'REPLAY_QT_DIAGNOSTIC_TRUNCATED' }
+          }
+          if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Canonical music completed: diagnostic only, live project unchanged' -Quiet)) {
+            throw "CANONICAL_HEADROOM_ARM_FAILED exit=$code"
+          }
+      - name: Run measured headroom-adjusted joint DSP hypothesis
+        id: render_joint_headroom
+        continue-on-error: ${{ steps.replay_profile.outputs.profile == 'canonical-live-quality' }}
+        if: steps.replay_profile.outputs.profile == 'canonical-live-quality'
+        shell: pwsh
+        run: |
+          $env:PATH="$env:GITHUB_WORKSPACE/6.8.3/msvc2022_64/bin;$env:PATH"
+          $env:RGSML_PLAYBACK_FIR_ROOT=Join-Path $env:GITHUB_WORKSPACE 'build-l3-package/generated/rgsml/fir'
+          $env:RGSML_L3_E2E_RATE='44100'
+          $env:QTEST_FUNCTION_TIMEOUT='4200000'
+          $env:RGSML_AM_PAR_REPLAY_MODE='serial'
+          $env:RGSML_L3_DYNAMICS_ORDER_AB='0'
+          $env:RGSML_L3_CANONICAL_MUSIC_DIAGNOSTIC='1'
+          $env:RGSML_L3_CANONICAL_SEED_LANES='1'
+          $env:RGSML_L3_CANONICAL_GAIN_HYPOTHESES='0'
+          $env:RGSML_L3_CANONICAL_HEADROOM_GAIN='1'
+          $env:RGSML_L3_CANONICAL_JOINT_HEADROOM='1'
+          $env:RGSML_L3_CANONICAL_ROLE_COVERAGE='0'
+          $env:RGSML_L3_CANONICAL_COMPLEMENTS='0'
+          $env:RGSML_L3_CANONICAL_IDIR_MODE='standard'
+          $exe=@(Get-ChildItem build-l3-package -Filter rgsml_project_session_tests.exe -Recurse)
+          if ($exe.Count -ne 1) { throw 'CANONICAL_JOINT_HEADROOM_EXE_NOT_UNIQUE' }
+          $report=Join-Path $env:RUNNER_TEMP 'replay-canonical-joint-headroom.txt'
+          & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -maxwarnings 0 -o "$report,txt"
+          $code=$LASTEXITCODE
+          if (Test-Path -LiteralPath $report) {
+            Get-Content -LiteralPath $report -Tail 100 | Write-Host
+            if (Select-String -LiteralPath $report -SimpleMatch 'Maximum amount of warnings exceeded' -Quiet) { throw 'REPLAY_QT_DIAGNOSTIC_TRUNCATED' }
+          }
+          if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Canonical music completed: diagnostic only, live project unchanged' -Quiet)) {
+            throw "CANONICAL_JOINT_HEADROOM_ARM_FAILED exit=$code"
+          }
+      - name: Run complementary DSP composition conditional on measured Fixed headroom
+        id: render_headroom_complement
+        continue-on-error: ${{ steps.replay_profile.outputs.profile == 'canonical-live-quality' }}
+        if: steps.replay_profile.outputs.canonical_headroom_complement == 'true'
+        shell: pwsh
+        run: |
+          $env:PATH="$env:GITHUB_WORKSPACE/6.8.3/msvc2022_64/bin;$env:PATH"
+          $env:RGSML_PLAYBACK_FIR_ROOT=Join-Path $env:GITHUB_WORKSPACE 'build-l3-package/generated/rgsml/fir'
+          $env:RGSML_L3_E2E_RATE='44100'
+          $env:QTEST_FUNCTION_TIMEOUT='4200000'
+          $env:RGSML_AM_PAR_REPLAY_MODE='serial'
+          $env:RGSML_L3_DYNAMICS_ORDER_AB='0'
+          $env:RGSML_L3_CANONICAL_MUSIC_DIAGNOSTIC='1'
+          $env:RGSML_L3_CANONICAL_SEED_LANES='1'
+          $env:RGSML_L3_CANONICAL_GAIN_HYPOTHESES='0'
+          $env:RGSML_L3_CANONICAL_HEADROOM_GAIN='1'
+          $env:RGSML_L3_CANONICAL_ROLE_COVERAGE='0'
+          $env:RGSML_L3_CANONICAL_COMPLEMENTS='2'
+          $env:RGSML_L3_CANONICAL_IDIR_MODE='standard'
+          $exe=@(Get-ChildItem build-l3-package -Filter rgsml_project_session_tests.exe -Recurse)
+          if ($exe.Count -ne 1) { throw 'CANONICAL_HEADROOM_COMPLEMENT_EXE_NOT_UNIQUE' }
+          $report=Join-Path $env:RUNNER_TEMP 'replay-canonical-headroom-complement.txt'
+          & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -maxwarnings 0 -o "$report,txt"
+          $code=$LASTEXITCODE
+          if (Test-Path -LiteralPath $report) {
+            Get-Content -LiteralPath $report -Tail 100 | Write-Host
+            if (Select-String -LiteralPath $report -SimpleMatch 'Maximum amount of warnings exceeded' -Quiet) { throw 'REPLAY_QT_DIAGNOSTIC_TRUNCATED' }
+          }
+          if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Canonical music completed: diagnostic only, live project unchanged' -Quiet)) {
+            throw "CANONICAL_HEADROOM_COMPLEMENT_ARM_FAILED exit=$code"
+          }
+      - name: Run coupled IDIR on identical measured headroom and complements
+        id: render_headroom_idir
+        if: steps.replay_profile.outputs.canonical_headroom_idir == 'true'
+        shell: pwsh
+        run: |
+          $env:PATH="$env:GITHUB_WORKSPACE/6.8.3/msvc2022_64/bin;$env:PATH"
+          $env:RGSML_PLAYBACK_FIR_ROOT=Join-Path $env:GITHUB_WORKSPACE 'build-l3-package/generated/rgsml/fir'
+          $env:RGSML_L3_E2E_RATE='44100'
+          $env:QTEST_FUNCTION_TIMEOUT='4200000'
+          $env:RGSML_AM_PAR_REPLAY_MODE='serial'
+          $env:RGSML_L3_DYNAMICS_ORDER_AB='0'
+          $env:RGSML_L3_CANONICAL_MUSIC_DIAGNOSTIC='1'
+          $env:RGSML_L3_CANONICAL_SEED_LANES='1'
+          $env:RGSML_L3_CANONICAL_GAIN_HYPOTHESES='0'
+          $env:RGSML_L3_CANONICAL_HEADROOM_GAIN='1'
+          $env:RGSML_L3_CANONICAL_ROLE_COVERAGE='0'
+          $env:RGSML_L3_CANONICAL_COMPLEMENTS='2'
+          $env:RGSML_L3_CANONICAL_IDIR_MODE='coupled-reserved'
+          $exe=@(Get-ChildItem build-l3-package -Filter rgsml_project_session_tests.exe -Recurse)
+          if ($exe.Count -ne 1) { throw 'CANONICAL_HEADROOM_IDIR_EXE_NOT_UNIQUE' }
+          $report=Join-Path $env:RUNNER_TEMP 'replay-canonical-headroom-idir.txt'
+          & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -maxwarnings 0 -o "$report,txt"
+          $code=$LASTEXITCODE
+          if (Test-Path -LiteralPath $report) {
+            Get-Content -LiteralPath $report -Tail 100 | Write-Host
+            if (Select-String -LiteralPath $report -SimpleMatch 'Maximum amount of warnings exceeded' -Quiet) { throw 'REPLAY_QT_DIAGNOSTIC_TRUNCATED' }
+          }
+          if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Canonical music completed: diagnostic only, live project unchanged' -Quiet)) {
+            throw "CANONICAL_HEADROOM_IDIR_ARM_FAILED exit=$code"
+          }
+      - name: Run standalone DSP role coverage arm
+        if: steps.replay_profile.outputs.canonical_coverage == 'true'
+        shell: pwsh
+        run: |
+          $env:PATH="$env:GITHUB_WORKSPACE/6.8.3/msvc2022_64/bin;$env:PATH"
+          $env:RGSML_PLAYBACK_FIR_ROOT=Join-Path $env:GITHUB_WORKSPACE 'build-l3-package/generated/rgsml/fir'
+          $env:RGSML_L3_E2E_RATE='44100'
+          $env:QTEST_FUNCTION_TIMEOUT='4200000'
+          $env:RGSML_AM_PAR_REPLAY_MODE='serial'
+          $env:RGSML_L3_DYNAMICS_ORDER_AB='0'
+          $env:RGSML_L3_CANONICAL_MUSIC_DIAGNOSTIC='1'
+          $env:RGSML_L3_CANONICAL_SEED_LANES='1'
+          $env:RGSML_L3_CANONICAL_GAIN_HYPOTHESES='0'
+          $env:RGSML_L3_CANONICAL_HEADROOM_GAIN='0'
+          $env:RGSML_L3_CANONICAL_ROLE_COVERAGE='1'
+          $env:RGSML_L3_CANONICAL_COMPLEMENTS='0'
+          $env:RGSML_L3_CANONICAL_IDIR_MODE='standard'
+          $exe=@(Get-ChildItem build-l3-package -Filter rgsml_project_session_tests.exe -Recurse)
+          if ($exe.Count -ne 1) { throw 'CANONICAL_COVERAGE_EXE_NOT_UNIQUE' }
+          $report=Join-Path $env:RUNNER_TEMP 'replay-canonical-coverage.txt'
+          & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -maxwarnings 0 -o "$report,txt"
+          $code=$LASTEXITCODE
+          if (Test-Path -LiteralPath $report) {
+            Get-Content -LiteralPath $report -Tail 100 | Write-Host
+            if (Select-String -LiteralPath $report -SimpleMatch 'Maximum amount of warnings exceeded' -Quiet) { throw 'REPLAY_QT_DIAGNOSTIC_TRUNCATED' }
+          }
+          if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Canonical music completed: diagnostic only, live project unchanged' -Quiet)) {
+            throw "CANONICAL_COVERAGE_ARM_FAILED exit=$code"
+          }
+      - name: Run measured complementary DSP composition arm
+        if: steps.replay_profile.outputs.canonical_complement == 'true'
+        shell: pwsh
+        run: |
+          $env:PATH="$env:GITHUB_WORKSPACE/6.8.3/msvc2022_64/bin;$env:PATH"
+          $env:RGSML_PLAYBACK_FIR_ROOT=Join-Path $env:GITHUB_WORKSPACE 'build-l3-package/generated/rgsml/fir'
+          $env:RGSML_L3_E2E_RATE='44100'
+          $env:QTEST_FUNCTION_TIMEOUT='4200000'
+          $env:RGSML_AM_PAR_REPLAY_MODE='serial'
+          $env:RGSML_L3_DYNAMICS_ORDER_AB='0'
+          $env:RGSML_L3_CANONICAL_MUSIC_DIAGNOSTIC='1'
+          $env:RGSML_L3_CANONICAL_SEED_LANES='1'
+          $env:RGSML_L3_CANONICAL_GAIN_HYPOTHESES='0'
+          $env:RGSML_L3_CANONICAL_HEADROOM_GAIN='0'
+          $env:RGSML_L3_CANONICAL_ROLE_COVERAGE='0'
+          $env:RGSML_L3_CANONICAL_COMPLEMENTS='2'
+          $env:RGSML_L3_CANONICAL_IDIR_MODE='standard'
+          $exe=@(Get-ChildItem build-l3-package -Filter rgsml_project_session_tests.exe -Recurse)
+          if ($exe.Count -ne 1) { throw 'CANONICAL_COMPLEMENT_EXE_NOT_UNIQUE' }
+          $report=Join-Path $env:RUNNER_TEMP 'replay-canonical-complement.txt'
+          & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -maxwarnings 0 -o "$report,txt"
+          $code=$LASTEXITCODE
+          if (Test-Path -LiteralPath $report) {
+            Get-Content -LiteralPath $report -Tail 100 | Write-Host
+            if (Select-String -LiteralPath $report -SimpleMatch 'Maximum amount of warnings exceeded' -Quiet) { throw 'REPLAY_QT_DIAGNOSTIC_TRUNCATED' }
+          }
+          if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Canonical music completed: diagnostic only, live project unchanged' -Quiet)) {
+            throw "CANONICAL_COMPLEMENT_ARM_FAILED exit=$code"
+          }
+      - name: Run canonical IDIR fine arm
+        id: render_idir_fine
+        continue-on-error: ${{ steps.replay_profile.outputs.profile == 'canonical-live-quality' }}
+        if: steps.replay_profile.outputs.canonical_idir == 'true'
+        shell: pwsh
+        run: |
+          $env:PATH="$env:GITHUB_WORKSPACE/6.8.3/msvc2022_64/bin;$env:PATH"
+          $env:RGSML_PLAYBACK_FIR_ROOT=Join-Path $env:GITHUB_WORKSPACE 'build-l3-package/generated/rgsml/fir'
+          $env:RGSML_L3_E2E_RATE='44100'
+          $env:QTEST_FUNCTION_TIMEOUT='4200000'
+          $env:RGSML_AM_PAR_REPLAY_MODE='serial'
+          $env:RGSML_L3_DYNAMICS_ORDER_AB='0'
+          $env:RGSML_L3_CANONICAL_MUSIC_DIAGNOSTIC='1'
+          $env:RGSML_L3_CANONICAL_SEED_LANES='1'
+          $env:RGSML_L3_CANONICAL_GAIN_HYPOTHESES='0'
+          $env:RGSML_L3_CANONICAL_HEADROOM_GAIN='0'
+          $env:RGSML_L3_CANONICAL_ROLE_COVERAGE='0'
+          $env:RGSML_L3_CANONICAL_COMPLEMENTS='0'
+          $env:RGSML_L3_CANONICAL_IDIR_MODE='fine'
+          $exe=@(Get-ChildItem build-l3-package -Filter rgsml_project_session_tests.exe -Recurse)
+          if ($exe.Count -ne 1) { throw 'CANONICAL_IDIR_FINE_EXE_NOT_UNIQUE' }
+          $report=Join-Path $env:RUNNER_TEMP 'replay-canonical-idir-fine.txt'
+          & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -maxwarnings 0 -o "$report,txt"
+          $code=$LASTEXITCODE
+          if (Test-Path -LiteralPath $report) {
+            Get-Content -LiteralPath $report -Tail 100 | Write-Host
+            if (Select-String -LiteralPath $report -SimpleMatch 'Maximum amount of warnings exceeded' -Quiet) { throw 'REPLAY_QT_DIAGNOSTIC_TRUNCATED' }
+          }
+          if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Canonical music completed: diagnostic only, live project unchanged' -Quiet)) {
+            throw "CANONICAL_IDIR_FINE_ARM_FAILED exit=$code"
+          }
+      - name: Run canonical IDIR coupled arm
+        id: render_idir_coupled
+        continue-on-error: ${{ steps.replay_profile.outputs.profile == 'canonical-live-quality' }}
+        if: steps.replay_profile.outputs.canonical_idir == 'true' || steps.replay_profile.outputs.canonical_idir_reserved == 'true'
+        shell: pwsh
+        run: |
+          $env:PATH="$env:GITHUB_WORKSPACE/6.8.3/msvc2022_64/bin;$env:PATH"
+          $env:RGSML_PLAYBACK_FIR_ROOT=Join-Path $env:GITHUB_WORKSPACE 'build-l3-package/generated/rgsml/fir'
+          $env:RGSML_L3_E2E_RATE='44100'
+          $env:QTEST_FUNCTION_TIMEOUT='4200000'
+          $env:RGSML_AM_PAR_REPLAY_MODE='serial'
+          $env:RGSML_L3_DYNAMICS_ORDER_AB='0'
+          $env:RGSML_L3_CANONICAL_MUSIC_DIAGNOSTIC='1'
+          $env:RGSML_L3_CANONICAL_SEED_LANES='1'
+          $env:RGSML_L3_CANONICAL_GAIN_HYPOTHESES='0'
+          $env:RGSML_L3_CANONICAL_HEADROOM_GAIN='0'
+          $env:RGSML_L3_CANONICAL_ROLE_COVERAGE='0'
+          $env:RGSML_L3_CANONICAL_COMPLEMENTS='0'
+          $env:RGSML_L3_CANONICAL_IDIR_MODE='coupled'
+          $exe=@(Get-ChildItem build-l3-package -Filter rgsml_project_session_tests.exe -Recurse)
+          if ($exe.Count -ne 1) { throw 'CANONICAL_IDIR_COUPLED_EXE_NOT_UNIQUE' }
+          $report=Join-Path $env:RUNNER_TEMP 'replay-canonical-idir-coupled.txt'
+          & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -maxwarnings 0 -o "$report,txt"
+          $code=$LASTEXITCODE
+          if (Test-Path -LiteralPath $report) {
+            Get-Content -LiteralPath $report -Tail 100 | Write-Host
+            if (Select-String -LiteralPath $report -SimpleMatch 'Maximum amount of warnings exceeded' -Quiet) { throw 'REPLAY_QT_DIAGNOSTIC_TRUNCATED' }
+          }
+          if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Canonical music completed: diagnostic only, live project unchanged' -Quiet)) {
+            throw "CANONICAL_IDIR_COUPLED_ARM_FAILED exit=$code"
+          }
+      - name: Run canonical IDIR reserved coupled arm
+        id: render_idir_reserved
+        continue-on-error: ${{ steps.replay_profile.outputs.profile == 'canonical-live-quality' }}
+        if: steps.replay_profile.outputs.canonical_idir_reserved == 'true'
+        shell: pwsh
+        run: |
+          $env:PATH="$env:GITHUB_WORKSPACE/6.8.3/msvc2022_64/bin;$env:PATH"
+          $env:RGSML_PLAYBACK_FIR_ROOT=Join-Path $env:GITHUB_WORKSPACE 'build-l3-package/generated/rgsml/fir'
+          $env:RGSML_L3_E2E_RATE='44100'
+          $env:QTEST_FUNCTION_TIMEOUT='4200000'
+          $env:RGSML_AM_PAR_REPLAY_MODE='serial'
+          $env:RGSML_L3_DYNAMICS_ORDER_AB='0'
+          $env:RGSML_L3_CANONICAL_MUSIC_DIAGNOSTIC='1'
+          $env:RGSML_L3_CANONICAL_SEED_LANES='1'
+          $env:RGSML_L3_CANONICAL_GAIN_HYPOTHESES='0'
+          $env:RGSML_L3_CANONICAL_HEADROOM_GAIN='0'
+          $env:RGSML_L3_CANONICAL_ROLE_COVERAGE='0'
+          $env:RGSML_L3_CANONICAL_COMPLEMENTS='0'
+          $env:RGSML_L3_CANONICAL_IDIR_MODE='coupled-reserved'
+          $exe=@(Get-ChildItem build-l3-package -Filter rgsml_project_session_tests.exe -Recurse)
+          if ($exe.Count -ne 1) { throw 'CANONICAL_IDIR_RESERVED_EXE_NOT_UNIQUE' }
+          $report=Join-Path $env:RUNNER_TEMP 'replay-canonical-idir-coupled-reserved.txt'
+          & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -maxwarnings 0 -o "$report,txt"
+          $code=$LASTEXITCODE
+          if (Test-Path -LiteralPath $report) {
+            Get-Content -LiteralPath $report -Tail 100 | Write-Host
+            if (Select-String -LiteralPath $report -SimpleMatch 'Maximum amount of warnings exceeded' -Quiet) { throw 'REPLAY_QT_DIAGNOSTIC_TRUNCATED' }
+          }
+          if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Canonical music completed: diagnostic only, live project unchanged' -Quiet)) {
+            throw "CANONICAL_IDIR_RESERVED_ARM_FAILED exit=$code"
+          }
+      - name: Run canonical measured peak repair arm
+        id: render_peak_repair
+        if: steps.replay_profile.outputs.canonical_peak_repair == 'true'
+        shell: pwsh
+        run: |
+          $env:PATH="$env:GITHUB_WORKSPACE/6.8.3/msvc2022_64/bin;$env:PATH"
+          $env:RGSML_PLAYBACK_FIR_ROOT=Join-Path $env:GITHUB_WORKSPACE 'build-l3-package/generated/rgsml/fir'
+          $env:RGSML_L3_E2E_RATE='44100'
+          $env:QTEST_FUNCTION_TIMEOUT='4200000'
+          $env:RGSML_AM_PAR_REPLAY_MODE='serial'
+          $env:RGSML_L3_DYNAMICS_ORDER_AB='0'
+          $env:RGSML_L3_CANONICAL_MUSIC_DIAGNOSTIC='1'
+          $env:RGSML_L3_CANONICAL_SEED_LANES='1'
+          $env:RGSML_L3_CANONICAL_GAIN_HYPOTHESES='0'
+          $env:RGSML_L3_CANONICAL_HEADROOM_GAIN='0'
+          $env:RGSML_L3_CANONICAL_ROLE_COVERAGE='0'
+          $env:RGSML_L3_CANONICAL_COMPLEMENTS='0'
+          $env:RGSML_L3_CANONICAL_IDIR_MODE='standard'
+          $env:RGSML_L3_CANONICAL_PEAK_REPAIRS='2'
+          $exe=@(Get-ChildItem build-l3-package -Filter rgsml_project_session_tests.exe -Recurse)
+          if ($exe.Count -ne 1) { throw 'CANONICAL_PEAK_REPAIR_EXE_NOT_UNIQUE' }
+          $report=Join-Path $env:RUNNER_TEMP 'replay-canonical-peak-repair.txt'
+          & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -maxwarnings 0 -o "$report,txt"
+          $code=$LASTEXITCODE
+          if (Test-Path -LiteralPath $report) {
+            Get-Content -LiteralPath $report -Tail 100 | Write-Host
+            if (Select-String -LiteralPath $report -SimpleMatch 'Maximum amount of warnings exceeded' -Quiet) { throw 'REPLAY_QT_DIAGNOSTIC_TRUNCATED' }
+          }
+          if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Canonical music completed: diagnostic only, live project unchanged' -Quiet)) {
+            throw "CANONICAL_PEAK_REPAIR_ARM_FAILED exit=$code"
+          }
+      - name: Run coupled IDIR on identical measured peak repairs
+        id: render_peak_repair_idir
+        if: steps.replay_profile.outputs.canonical_peak_repair_idir == 'true'
+        shell: pwsh
+        run: |
+          $env:PATH="$env:GITHUB_WORKSPACE/6.8.3/msvc2022_64/bin;$env:PATH"
+          $env:RGSML_PLAYBACK_FIR_ROOT=Join-Path $env:GITHUB_WORKSPACE 'build-l3-package/generated/rgsml/fir'
+          $env:RGSML_L3_E2E_RATE='44100'
+          $env:QTEST_FUNCTION_TIMEOUT='4200000'
+          $env:RGSML_AM_PAR_REPLAY_MODE='serial'
+          $env:RGSML_L3_DYNAMICS_ORDER_AB='0'
+          $env:RGSML_L3_CANONICAL_MUSIC_DIAGNOSTIC='1'
+          $env:RGSML_L3_CANONICAL_SEED_LANES='1'
+          $env:RGSML_L3_CANONICAL_GAIN_HYPOTHESES='0'
+          $env:RGSML_L3_CANONICAL_HEADROOM_GAIN='0'
+          $env:RGSML_L3_CANONICAL_ROLE_COVERAGE='0'
+          $env:RGSML_L3_CANONICAL_COMPLEMENTS='0'
+          $env:RGSML_L3_CANONICAL_IDIR_MODE='coupled-reserved'
+          $env:RGSML_L3_CANONICAL_PEAK_REPAIRS='2'
+          $exe=@(Get-ChildItem build-l3-package -Filter rgsml_project_session_tests.exe -Recurse)
+          if ($exe.Count -ne 1) { throw 'CANONICAL_PEAK_REPAIR_IDIR_EXE_NOT_UNIQUE' }
+          $report=Join-Path $env:RUNNER_TEMP 'replay-canonical-peak-repair-idir.txt'
+          & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -maxwarnings 0 -o "$report,txt"
+          $code=$LASTEXITCODE
+          if (Test-Path -LiteralPath $report) {
+            Get-Content -LiteralPath $report -Tail 100 | Write-Host
+            if (Select-String -LiteralPath $report -SimpleMatch 'Maximum amount of warnings exceeded' -Quiet) { throw 'REPLAY_QT_DIAGNOSTIC_TRUNCATED' }
+          }
+          if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Canonical music completed: diagnostic only, live project unchanged' -Quiet)) {
+            throw "CANONICAL_PEAK_REPAIR_IDIR_ARM_FAILED exit=$code"
+          }
+      - name: Compare full Amount Tonal geometry on the same gain-only anchor
+        if: steps.replay_profile.outputs.canonical_tonal_geometry == 'true'
+        shell: pwsh
+        run: |
+          $base=Join-Path $env:RUNNER_TEMP 'replay-tonal-geometry-control.txt'
+          $experiment=Join-Path $env:RUNNER_TEMP 'replay-tonal-geometry.txt'
+          $manifest=Join-Path $env:RUNNER_TEMP 'replay-provenance.json'
+          $comparison=Join-Path $env:RUNNER_TEMP 'replay-tonal-geometry-comparison.json'
+          foreach ($arm in @('control','experiment')) {
+            $inputReport=if ($arm -eq 'control') { $base } else { $experiment }
+            $outputReport=Join-Path $env:RUNNER_TEMP "replay-tonal-geometry-$arm-quality.json"
+            python ./tools/qualification/l3_canonical_quality_report.py --report "$inputReport" --json "$outputReport" --provenance "$manifest"
+            if ($LASTEXITCODE -ne 0) { throw 'TONAL_GEOMETRY_QUALITY_REPORT_FAILED' }
+          }
+          python ./tools/qualification/compare_l3_canonical_tonal_refit.py --baseline "$base" --experiment "$experiment" --provenance "$manifest" --output "$comparison"
+          if ($LASTEXITCODE -ne 0) { throw 'TONAL_GEOMETRY_COMPARISON_FAILED' }
+          Get-Content -LiteralPath $comparison >> $env:GITHUB_STEP_SUMMARY
+      - name: Compare full Amount adaptive Dynamics
+        if: steps.replay_profile.outputs.canonical_adaptive_dynamics == 'true'
+        shell: pwsh
+        run: |
+          $base=Join-Path $env:RUNNER_TEMP 'replay-full-amount-control.txt'
+          $experiment=Join-Path $env:RUNNER_TEMP 'replay-adaptive-dynamics.txt'
+          $manifest=Join-Path $env:RUNNER_TEMP 'replay-provenance.json'
+          $comparison=Join-Path $env:RUNNER_TEMP 'replay-adaptive-dynamics-comparison.json'
+          python ./tools/qualification/compare_l3_adaptive_dynamics.py --control "$base" --adaptive "$experiment" --provenance "$manifest" --output "$comparison"
+          if ($LASTEXITCODE -ne 0) { throw 'ADAPTIVE_DYNAMICS_COMPARISON_FAILED' }
+          Get-Content -LiteralPath $comparison >> $env:GITHUB_STEP_SUMMARY
+      - name: Validate native Work Dynamics witness evidence
+        if: steps.replay_profile.outputs.canonical_tonal_refit == 'true'
+        shell: pwsh
+        run: |
+          $report=Join-Path $env:RUNNER_TEMP 'replay-work-dynamics-witness.txt'
+          $manifest=Join-Path $env:RUNNER_TEMP 'replay-provenance.json'
+          $result=Join-Path $env:RUNNER_TEMP 'replay-work-dynamics-witness.json'
+          $control=Join-Path $env:RUNNER_TEMP 'replay-full-amount-control.txt'
+          $controlJson=Join-Path $env:RUNNER_TEMP 'replay-full-amount-control.json'
+          python ./tools/qualification/l3_canonical_quality_report.py --report "$control" --json "$controlJson" --provenance "$manifest"
+          if ($LASTEXITCODE -ne 0) { throw 'FULL_AMOUNT_CONTROL_REPORT_FAILED' }
+          python ./tools/qualification/l3_work_dynamics_report.py --report "$report" --provenance "$manifest" --control "$control" --output "$result"
+          if ($LASTEXITCODE -ne 0) { throw 'WORK_DYNAMICS_REPORT_FAILED' }
+          Get-Content -LiteralPath $result >> $env:GITHUB_STEP_SUMMARY
+      - name: Validate standalone canonical quality evidence
+        if: steps.replay_profile.outputs.quality == 'true'
+        shell: pwsh
+        run: |
+          $report=Join-Path $env:RUNNER_TEMP 'replay-canonical-music.txt'
+          $json=Join-Path $env:RUNNER_TEMP 'replay-canonical-quality.json'
+          $manifest=Join-Path $env:RUNNER_TEMP 'replay-provenance.json'
+          python ./tools/qualification/l3_canonical_quality_report.py --report "$report" --json "$json" --provenance "$manifest"
+          if ($LASTEXITCODE -ne 0) { throw 'CANONICAL_QUALITY_REPORT_CONTRACT_FAILED' }
+          $quality=Get-Content -LiteralPath $json -Raw | ConvertFrom-Json
+          "Canonical diagnostic outcome: $($quality.status)" >> $env:GITHUB_STEP_SUMMARY
+          "No M12/M13 publication authorized." >> $env:GITHUB_STEP_SUMMARY
+      - name: Reconcile focused topology witnesses on the single current Fixed control
+        if: steps.replay_profile.outputs.ordinary_topology == 'true'
+        shell: pwsh
+        run: |
+          $report=Join-Path $env:RUNNER_TEMP 'replay-canonical-music.txt'
+          $quality=Join-Path $env:RUNNER_TEMP 'replay-canonical-quality.json'
+          $output=Join-Path $env:RUNNER_TEMP 'replay-ordinary-topology.json'
+          python ./tools/qualification/l3_historical_quality_recovery.py --focused-topology "$report" --baseline "$quality" --output "$output"
+          if ($LASTEXITCODE -ne 0) { throw 'FOCUSED_TOPOLOGY_EVIDENCE_FAILED' }
+          Get-Content -LiteralPath $output -Raw | Write-Host
+          Get-Content -LiteralPath $output -Raw >> $env:GITHUB_STEP_SUMMARY
+      - name: Qualify canonical seed serial and parallel equivalence
+        if: steps.replay_profile.outputs.canonical_parallel == 'true'
+        shell: pwsh
+        run: |
+          $serial=Join-Path $env:RUNNER_TEMP 'replay-canonical-music.txt'
+          $parallel=Join-Path $env:RUNNER_TEMP 'replay-canonical-parallel.txt'
+          $json=Join-Path $env:RUNNER_TEMP 'replay-canonical-parallel-quality.json'
+          $manifest=Join-Path $env:RUNNER_TEMP 'replay-provenance.json'
+          python ./tools/qualification/l3_canonical_quality_report.py --report "$parallel" --json "$json" --provenance "$manifest"
+          if ($LASTEXITCODE -ne 0) { throw 'CANONICAL_PARALLEL_QUALITY_REPORT_FAILED' }
+          $parity=Join-Path $env:RUNNER_TEMP 'replay-canonical-seed-parity.json'
+          python ./tools/qualification/compare_l3_canonical_seed_parity.py --serial "$serial" --parallel "$parallel" --output "$parity"
+          $parityCode=$LASTEXITCODE
+          if (Test-Path -LiteralPath $parity) {
+            '## Canonical seed parity (dependent IDIR remains serial)' >> $env:GITHUB_STEP_SUMMARY
+            Get-Content -LiteralPath $parity >> $env:GITHUB_STEP_SUMMARY
+          }
+          if ($parityCode -ne 0) { throw 'CANONICAL_SEED_PARITY_NOT_QUALIFIED' }
+      - name: Benchmark actual Product AutoMatch serial versus AM-PAR
+        if: steps.replay_profile.outputs.canonical_product_parity == 'true'
+        shell: pwsh
+        run: |
+          $env:PATH="$env:GITHUB_WORKSPACE/6.8.3/msvc2022_64/bin;$env:PATH"
+          $env:RGSML_PLAYBACK_FIR_ROOT=Join-Path $env:GITHUB_WORKSPACE 'build-l3-package/generated/rgsml/fir'
+          $env:RGSML_L3_E2E_RATE='44100'
+          $env:QTEST_FUNCTION_TIMEOUT='4200000'
+          $env:RGSML_AM_PAR_REPLAY_MODE='serial'
+          $env:RGSML_L3_CANONICAL_MUSIC_DIAGNOSTIC='1'
+          $env:RGSML_L3_CANONICAL_VIEWMODEL='1'
+          $env:RGSML_L3_CANONICAL_PRODUCT_PARITY='1'
+          $exe=@(Get-ChildItem build-l3-package -Filter rgsml_project_session_tests.exe -Recurse)
+          if ($exe.Count -ne 1) { throw 'PRODUCT_PARITY_EXE_NOT_UNIQUE' }
+          $arms=@{}
+          foreach ($arm in @('serial','parallel')) {
+            $env:RGSML_AM_PAR_IDLE_QUALIFICATION=if ($arm -eq 'parallel') { '1' } else { '0' }
+            $report=Join-Path $env:RUNNER_TEMP "replay-product-parity-$arm.txt"
+            $wall=[System.Diagnostics.Stopwatch]::StartNew()
+            & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -maxwarnings 0 -o "$report,txt"
+            $exitCode=$LASTEXITCODE
+            $wall.Stop()
+            if ($exitCode -ne 0 -or !(Test-Path -LiteralPath $report)) {
+              if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report -Tail 100 | Write-Host }
+              throw "PRODUCT_PARITY_ARM_FAILED: $arm"
+            }
+            $result=@(Select-String -LiteralPath $report -Pattern 'Canonical Product parity result: (pcm=[a-f0-9]{64} scores=[^ ]+)$')
+            $lanes=@(Select-String -LiteralPath $report -Pattern 'Canonical Product parity concurrency: requested=([12]) companions=([0-9]+) fallbacks=([0-9]+)$')
+            $timing=@(Select-String -LiteralPath $report -Pattern 'Canonical Product parity timing: ([0-9]+:[0-9]{2}\.[0-9])$')
+            if ($result.Count -ne 1 -or $lanes.Count -ne 1 -or $timing.Count -ne 1) { throw "PRODUCT_PARITY_EVIDENCE_MISSING: $arm" }
+            if (!(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::nativeMeasuredWinnerUsesRealQtM12AndM13\(44k1\)' -Quiet)) { throw "PRODUCT_PARITY_QTTEST_PASS_MISSING: $arm" }
+            $elapsed=$timing[0].Matches[0].Groups[1].Value
+            $parts=$elapsed.Split(':')
+            $seconds=60.0*[double]::Parse($parts[0],[System.Globalization.CultureInfo]::InvariantCulture)+[double]::Parse($parts[1],[System.Globalization.CultureInfo]::InvariantCulture)
+            $arms[$arm]=@{
+              search_seconds=$seconds
+              full_harness_wall_seconds=$wall.Elapsed.TotalSeconds
+              result=$result[0].Matches[0].Groups[1].Value
+              requested=[int]$lanes[0].Matches[0].Groups[1].Value
+              companions=[int]$lanes[0].Matches[0].Groups[2].Value
+              fallbacks=[int]$lanes[0].Matches[0].Groups[3].Value
+              elapsed=$timing[0].Matches[0].Groups[1].Value
+            }
+          }
+          $status='qualified-product-parity'
+          if ($arms.serial.requested -ne 1 -or $arms.serial.companions -ne 0 -or $arms.serial.fallbacks -ne 0 -or $arms.parallel.requested -ne 2) { $status='invalid-lane-accounting' }
+          elseif ($arms.parallel.companions -eq 0) { $status='inconclusive-no-companion' }
+          elseif ($arms.serial.result -cne $arms.parallel.result) { $status='mismatch' }
+          $ratio=if ($arms.parallel.search_seconds -gt 0 -and $arms.serial.search_seconds -gt 0) { $arms.serial.search_seconds / $arms.parallel.search_seconds } else { $null }
+          # Historical same-WAV Product witness, CI64 M12 + independent M13.
+          # The comparison is descriptive: the legacy graph and budget differ.
+          # Numerical parity passing must never be confused with recovering quality.
+          $historical=@(16.947833894,5.904843781,5.713634546,1.091631810,55.081225438)
+          $domainNames=@('Total','Tonal','Dynamics','Stereo','Loudness')
+          $scoreText=($arms.serial.result -split ' scores=',2)[1]
+          $scores=@($scoreText -split ',')
+          if ($scores.Count -ne 5) { throw 'HISTORICAL_COMPARISON_SCORE_COUNT' }
+          $comparison=@()
+          $allRecovered=$true
+          for ($i=0; $i -lt 5; $i++) {
+            $value=0.0
+            $available=[double]::TryParse($scores[$i],[System.Globalization.NumberStyles]::Float,[System.Globalization.CultureInfo]::InvariantCulture,[ref]$value)
+            if ($available -and ([double]::IsNaN($value) -or [double]::IsInfinity($value))) { $available=$false }
+            $recovered=$available -and ($value+0.000001 -ge $historical[$i])
+            if (!$recovered) { $allRecovered=$false }
+            $comparison+=@{domain=$domainNames[$i];historical_pct=$historical[$i];current_pct=$(if($available){$value}else{$null});delta_pp=$(if($available){$value-$historical[$i]}else{$null});recovered=$recovered}
+          }
+          $historicalQuality=@{historical_run=64;historical_run_id=46307957075;historical_commit='010c2751dfe5368b697ac9b540066c3e2897b090';historical_attempts=48;current_policy='canonical ordinary chain, cap 16, protected P2';configuration='Total=80 Tonal=90 Dynamics=85 Stereo=95 Loudness=90 ceiling=0 dBTP';same_pinned_wav=$true;descriptive_only=$true;all_historical_scores_recovered=$allRecovered;domains=$comparison}
+          $evidence=@{status=$status;serial=$arms.serial;parallel=$arms.parallel;observed_search_speedup=$ratio;historical_quality=$historicalQuality;authorizes_default_parallel=$false} | ConvertTo-Json -Depth 7
+          $evidence | Set-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'replay-product-parity.json') -Encoding utf8
+          Write-Host $evidence
+          $evidence >> $env:GITHUB_STEP_SUMMARY
+          if ($status -ne 'qualified-product-parity') { throw "PRODUCT_PARITY_NOT_QUALIFIED: $status" }
+      - name: Compare equal-budget native tonal refit evidence
+        if: steps.replay_profile.outputs.canonical_tonal_refit == 'true'
+        shell: pwsh
+        run: |
+          $base=Join-Path $env:RUNNER_TEMP 'replay-canonical-music.txt'
+          $experiment=Join-Path $env:RUNNER_TEMP 'replay-canonical-tonal-refit.txt'
+          $manifest=Join-Path $env:RUNNER_TEMP 'replay-provenance.json'
+          $json=Join-Path $env:RUNNER_TEMP 'replay-canonical-tonal-refit-quality.json'
+          python ./tools/qualification/l3_canonical_quality_report.py --report "$experiment" --json "$json" --provenance "$manifest" --arm experiment
+          if ($LASTEXITCODE -ne 0) { throw 'CANONICAL_TONAL_REFIT_REPORT_FAILED' }
+          $comparison=Join-Path $env:RUNNER_TEMP 'replay-canonical-tonal-refit-comparison.json'
+          python ./tools/qualification/compare_l3_canonical_tonal_refit.py --baseline "$base" --experiment "$experiment" --provenance "$manifest" --output "$comparison"
+          $code=$LASTEXITCODE
+          if (Test-Path -LiteralPath $comparison) { Get-Content -LiteralPath $comparison >> $env:GITHUB_STEP_SUMMARY }
+          if ($code -ne 0) { throw "CANONICAL_TONAL_REFIT_COMPARISON_FAILED=$code" }
+      - name: Compare equal-budget ordinary gain recovery evidence
+        if: steps.replay_profile.outputs.canonical_recovery == 'true' && steps.replay_profile.outputs.canonical_suite != 'true'
+        shell: pwsh
+        run: |
+          $base=Join-Path $env:RUNNER_TEMP 'replay-canonical-music.txt'
+          $recovery=Join-Path $env:RUNNER_TEMP 'replay-canonical-recovery.txt'
+          $manifest=Join-Path $env:RUNNER_TEMP 'replay-provenance.json'
+          $json=Join-Path $env:RUNNER_TEMP 'replay-canonical-recovery-quality.json'
+          python ./tools/qualification/l3_canonical_quality_report.py --report "$recovery" --json "$json" --provenance "$manifest"
+          if ($LASTEXITCODE -ne 0) { throw 'CANONICAL_RECOVERY_QUALITY_REPORT_FAILED' }
+          $comparison=Join-Path $env:RUNNER_TEMP 'replay-canonical-recovery-comparison.json'
+          python ./tools/qualification/compare_l3_canonical_gain_recovery.py --baseline "$base" --recovery "$recovery" --provenance "$manifest" --output "$comparison"
+          $compareCode=$LASTEXITCODE
+          if (Test-Path -LiteralPath $comparison) {
+            '## Equal-budget ordinary gain recovery (diagnostic only)' >> $env:GITHUB_STEP_SUMMARY
+            Get-Content -LiteralPath $comparison >> $env:GITHUB_STEP_SUMMARY
+          }
+          if ($compareCode -ne 0) { throw 'CANONICAL_RECOVERY_COMPARISON_INCONCLUSIVE' }
+      - name: Compare measured Fixed headroom gain evidence
+        id: compare_headroom
+        continue-on-error: ${{ steps.replay_profile.outputs.profile == 'canonical-live-quality' }}
+        if: steps.replay_profile.outputs.canonical_headroom == 'true'
+        shell: pwsh
+        run: |
+          $base=Join-Path $env:RUNNER_TEMP 'replay-canonical-music.txt'
+          $experiment=Join-Path $env:RUNNER_TEMP 'replay-canonical-headroom.txt'
+          $manifest=Join-Path $env:RUNNER_TEMP 'replay-provenance.json'
+          $json=Join-Path $env:RUNNER_TEMP 'replay-canonical-headroom-quality.json'
+          python ./tools/qualification/l3_canonical_quality_report.py --report "$experiment" --json "$json" --provenance "$manifest" --arm experiment
+          if ($LASTEXITCODE -ne 0) { throw 'CANONICAL_HEADROOM_QUALITY_REPORT_FAILED' }
+          $comparison=Join-Path $env:RUNNER_TEMP 'replay-canonical-headroom-comparison.json'
+          python ./tools/qualification/compare_l3_canonical_headroom.py --baseline "$base" --experiment "$experiment" --provenance "$manifest" --output "$comparison"
+          $compareCode=$LASTEXITCODE
+          if (Test-Path -LiteralPath $comparison) {
+            '## Equal-budget Fixed headroom gain (diagnostic only)' >> $env:GITHUB_STEP_SUMMARY
+            Get-Content -LiteralPath $comparison >> $env:GITHUB_STEP_SUMMARY
+          }
+          if ($compareCode -ne 0) { throw 'CANONICAL_HEADROOM_COMPARISON_INCONCLUSIVE' }
+      - name: Compare isolated headroom-adjusted joint DSP hypothesis
+        id: compare_joint_headroom
+        continue-on-error: ${{ steps.replay_profile.outputs.profile == 'canonical-live-quality' }}
+        if: steps.replay_profile.outputs.profile == 'canonical-live-quality'
+        shell: pwsh
+        run: |
+          $base=Join-Path $env:RUNNER_TEMP 'replay-canonical-headroom.txt'
+          $experiment=Join-Path $env:RUNNER_TEMP 'replay-canonical-joint-headroom.txt'
+          $manifest=Join-Path $env:RUNNER_TEMP 'replay-provenance.json'
+          $json=Join-Path $env:RUNNER_TEMP 'replay-canonical-joint-headroom-quality.json'
+          python ./tools/qualification/l3_canonical_quality_report.py --report "$experiment" --json "$json" --provenance "$manifest" --arm experiment
+          if ($LASTEXITCODE -ne 0) { throw 'CANONICAL_JOINT_HEADROOM_QUALITY_REPORT_FAILED' }
+          $comparison=Join-Path $env:RUNNER_TEMP 'replay-canonical-joint-headroom-comparison.json'
+          python ./tools/qualification/compare_l3_canonical_joint_headroom.py --baseline "$base" --experiment "$experiment" --provenance "$manifest" --output "$comparison"
+          $code=$LASTEXITCODE
+          if (Test-Path -LiteralPath $comparison) { Get-Content -LiteralPath $comparison >> $env:GITHUB_STEP_SUMMARY }
+          if ($code -ne 0) { throw 'CANONICAL_JOINT_HEADROOM_COMPARISON_NOT_QUALIFIED' }
+      - name: Compare complement conditional on identical measured headroom seed screen
+        id: compare_headroom_complement
+        continue-on-error: ${{ steps.replay_profile.outputs.profile == 'canonical-live-quality' }}
+        if: steps.replay_profile.outputs.canonical_headroom_complement == 'true' && steps.replay_profile.outputs.canonical_headroom == 'true'
+        shell: pwsh
+        run: |
+          $base=Join-Path $env:RUNNER_TEMP 'replay-canonical-music.txt'
+          $headroom=Join-Path $env:RUNNER_TEMP 'replay-canonical-headroom.txt'
+          $combined=Join-Path $env:RUNNER_TEMP 'replay-canonical-headroom-complement.txt'
+          $manifest=Join-Path $env:RUNNER_TEMP 'replay-provenance.json'
+          $json=Join-Path $env:RUNNER_TEMP 'replay-canonical-headroom-complement-quality.json'
+          python ./tools/qualification/l3_canonical_quality_report.py --report "$combined" --json "$json" --provenance "$manifest" --arm experiment
+          if ($LASTEXITCODE -ne 0) { throw 'CANONICAL_HEADROOM_COMPLEMENT_QUALITY_REPORT_FAILED' }
+          $comparison=Join-Path $env:RUNNER_TEMP 'replay-canonical-headroom-complement-comparison.json'
+          python ./tools/qualification/compare_l3_canonical_headroom_complement.py --baseline "$base" --headroom "$headroom" --combined "$combined" --provenance "$manifest" --output "$comparison"
+          if ($LASTEXITCODE -ne 0) { throw 'CANONICAL_HEADROOM_COMPLEMENT_COMPARISON_INVALID' }
+          '## Complement conditional on measured headroom (diagnostic only)' >> $env:GITHUB_STEP_SUMMARY
+          Get-Content -LiteralPath $comparison >> $env:GITHUB_STEP_SUMMARY
+      - name: Compare equal-budget standalone DSP coverage evidence
+        if: steps.replay_profile.outputs.canonical_coverage == 'true' && steps.replay_profile.outputs.canonical_suite != 'true'
+        shell: pwsh
+        run: |
+          $base=Join-Path $env:RUNNER_TEMP 'replay-canonical-music.txt'
+          $coverage=Join-Path $env:RUNNER_TEMP 'replay-canonical-coverage.txt'
+          $manifest=Join-Path $env:RUNNER_TEMP 'replay-provenance.json'
+          $json=Join-Path $env:RUNNER_TEMP 'replay-canonical-coverage-quality.json'
+          python ./tools/qualification/l3_canonical_quality_report.py --report "$coverage" --json "$json" --provenance "$manifest"
+          if ($LASTEXITCODE -ne 0) { throw 'CANONICAL_COVERAGE_QUALITY_REPORT_FAILED' }
+          $comparison=Join-Path $env:RUNNER_TEMP 'replay-canonical-coverage-comparison.json'
+          python ./tools/qualification/compare_l3_canonical_role_coverage.py --baseline "$base" --coverage "$coverage" --provenance "$manifest" --output "$comparison"
+          $compareCode=$LASTEXITCODE
+          if (Test-Path -LiteralPath $comparison) {
+            '## Equal-budget standalone DSP coverage (diagnostic only)' >> $env:GITHUB_STEP_SUMMARY
+            Get-Content -LiteralPath $comparison >> $env:GITHUB_STEP_SUMMARY
+          }
+          if ($compareCode -ne 0) { throw 'CANONICAL_COVERAGE_COMPARISON_INCONCLUSIVE' }
+      - name: Compare equal-budget complementary DSP evidence
+        if: steps.replay_profile.outputs.canonical_complement == 'true' && steps.replay_profile.outputs.canonical_suite != 'true'
+        shell: pwsh
+        run: |
+          $base=Join-Path $env:RUNNER_TEMP 'replay-canonical-music.txt'
+          $experiment=Join-Path $env:RUNNER_TEMP 'replay-canonical-complement.txt'
+          $manifest=Join-Path $env:RUNNER_TEMP 'replay-provenance.json'
+          $json=Join-Path $env:RUNNER_TEMP 'replay-canonical-complement-quality.json'
+          python ./tools/qualification/l3_canonical_quality_report.py --report "$experiment" --json "$json" --provenance "$manifest"
+          if ($LASTEXITCODE -ne 0) { throw 'CANONICAL_COMPLEMENT_QUALITY_REPORT_FAILED' }
+          $comparison=Join-Path $env:RUNNER_TEMP 'replay-canonical-complement-comparison.json'
+          python ./tools/qualification/compare_l3_canonical_complements.py --baseline "$base" --experiment "$experiment" --provenance "$manifest" --output "$comparison"
+          $compareCode=$LASTEXITCODE
+          if (Test-Path -LiteralPath $comparison) {
+            '## Equal-budget complementary DSP composition (diagnostic only)' >> $env:GITHUB_STEP_SUMMARY
+            Get-Content -LiteralPath $comparison >> $env:GITHUB_STEP_SUMMARY
+          }
+          if ($compareCode -ne 0) { throw 'CANONICAL_COMPLEMENT_COMPARISON_INCONCLUSIVE' }
+      - name: Compare coupled IDIR with identical measured peak-repair control
+        if: steps.replay_profile.outputs.canonical_peak_repair_idir == 'true'
+        shell: pwsh
+        run: |
+          $base=Join-Path $env:RUNNER_TEMP 'replay-canonical-peak-repair.txt'
+          $experiment=Join-Path $env:RUNNER_TEMP 'replay-canonical-peak-repair-idir.txt'
+          $manifest=Join-Path $env:RUNNER_TEMP 'replay-provenance.json'
+          foreach ($file in @($base,$experiment,$manifest)) {
+            if (!(Test-Path -LiteralPath $file)) { throw "PEAK_REPAIR_IDIR_EVIDENCE_MISSING=$file" }
+          }
+          $json=Join-Path $env:RUNNER_TEMP 'replay-canonical-peak-repair-idir-quality.json'
+          python ./tools/qualification/l3_canonical_quality_report.py --report "$experiment" --json "$json" --provenance "$manifest" --arm experiment
+          if ($LASTEXITCODE -ne 0) { throw 'PEAK_REPAIR_IDIR_REPORT_FAILED' }
+          $comparison=Join-Path $env:RUNNER_TEMP 'replay-canonical-peak-repair-idir-comparison.json'
+          python ./tools/qualification/compare_l3_canonical_idir.py --baseline "$base" --experiment "$experiment" --mode peak-repair-coupled --provenance "$manifest" --output "$comparison"
+          $code=$LASTEXITCODE
+          if (Test-Path -LiteralPath $comparison) { Get-Content -LiteralPath $comparison >> $env:GITHUB_STEP_SUMMARY }
+          if ($code -ne 0) { throw "PEAK_REPAIR_IDIR_COMPARISON_FAILED=$code" }
+      - name: Compare coupled IDIR with identical measured headroom-complement control
+        if: steps.replay_profile.outputs.canonical_headroom_idir == 'true'
+        shell: pwsh
+        run: |
+          $base=Join-Path $env:RUNNER_TEMP 'replay-canonical-headroom-complement.txt'
+          $experiment=Join-Path $env:RUNNER_TEMP 'replay-canonical-headroom-idir.txt'
+          $manifest=Join-Path $env:RUNNER_TEMP 'replay-provenance.json'
+          foreach ($file in @($base,$experiment,$manifest)) {
+            if (!(Test-Path -LiteralPath $file)) { throw "HEADROOM_IDIR_EVIDENCE_MISSING=$file" }
+          }
+          $json=Join-Path $env:RUNNER_TEMP 'replay-canonical-headroom-idir-quality.json'
+          python ./tools/qualification/l3_canonical_quality_report.py --report "$experiment" --json "$json" --provenance "$manifest" --arm experiment
+          if ($LASTEXITCODE -ne 0) { throw 'HEADROOM_IDIR_REPORT_FAILED' }
+          $comparison=Join-Path $env:RUNNER_TEMP 'replay-canonical-headroom-idir-comparison.json'
+          python ./tools/qualification/compare_l3_canonical_idir.py --baseline "$base" --experiment "$experiment" --mode headroom-complement-coupled --provenance "$manifest" --output "$comparison"
+          $code=$LASTEXITCODE
+          if (Test-Path -LiteralPath $comparison) { Get-Content -LiteralPath $comparison >> $env:GITHUB_STEP_SUMMARY }
+          if ($code -ne 0) { throw "HEADROOM_IDIR_COMPARISON_FAILED=$code" }
+      - name: Compare isolated IDIR variants at equal budget
+        id: compare_idir
+        continue-on-error: ${{ steps.replay_profile.outputs.profile == 'canonical-live-quality' }}
+        if: steps.replay_profile.outputs.canonical_idir == 'true' && steps.replay_profile.outputs.canonical_suite != 'true'
+        shell: pwsh
+        run: |
+          $base=Join-Path $env:RUNNER_TEMP 'replay-canonical-music.txt'
+          $manifest=Join-Path $env:RUNNER_TEMP 'replay-provenance.json'
+          $failed=@()
+          foreach ($mode in @('fine','coupled')) {
+            $experiment=Join-Path $env:RUNNER_TEMP "replay-canonical-idir-$mode.txt"
+            $comparison=Join-Path $env:RUNNER_TEMP "replay-canonical-idir-$mode-comparison.json"
+            python ./tools/qualification/compare_l3_canonical_idir.py --baseline "$base" --experiment "$experiment" --mode $mode --provenance "$manifest" --output "$comparison"
+            $code=$LASTEXITCODE
+            if (Test-Path -LiteralPath $comparison) { Get-Content -LiteralPath $comparison >> $env:GITHUB_STEP_SUMMARY }
+            if ($code -ne 0) { $failed+=$mode }
+          }
+          if ($failed.Count -ne 0) { throw "CANONICAL_IDIR_COMPARISON_NOT_QUALIFIED=$($failed -join ',')" }
+      - name: Compare reserved versus unreserved coupled IDIR on identical seed screen
+        id: compare_idir_reserved
+        continue-on-error: ${{ steps.replay_profile.outputs.profile == 'canonical-live-quality' }}
+        if: steps.replay_profile.outputs.canonical_idir_reserved == 'true'
+        shell: pwsh
+        run: |
+          $base=Join-Path $env:RUNNER_TEMP 'replay-canonical-idir-coupled.txt'
+          $experiment=Join-Path $env:RUNNER_TEMP 'replay-canonical-idir-coupled-reserved.txt'
+          $manifest=Join-Path $env:RUNNER_TEMP 'replay-provenance.json'
+          $comparison=Join-Path $env:RUNNER_TEMP 'replay-canonical-idir-coupled-reserved-comparison.json'
+          python ./tools/qualification/compare_l3_canonical_idir.py --baseline "$base" --experiment "$experiment" --mode coupled-reserved --provenance "$manifest" --output "$comparison"
+          $code=$LASTEXITCODE
+          if (Test-Path -LiteralPath $comparison) { Get-Content -LiteralPath $comparison >> $env:GITHUB_STEP_SUMMARY }
+          if ($code -ne 0) { throw 'CANONICAL_IDIR_RESERVED_COMPARISON_NOT_QUALIFIED' }
+      - name: Compare measured peak repair with unchanged initial seed screen
+        if: steps.replay_profile.outputs.canonical_peak_repair == 'true' && steps.replay_profile.outputs.canonical_peak_repair_idir != 'true'
+        shell: pwsh
+        run: |
+          $base=Join-Path $env:RUNNER_TEMP 'replay-canonical-music.txt'
+          $experiment=Join-Path $env:RUNNER_TEMP 'replay-canonical-peak-repair.txt'
+          $manifest=Join-Path $env:RUNNER_TEMP 'replay-provenance.json'
+          $json=Join-Path $env:RUNNER_TEMP 'replay-canonical-peak-repair-quality.json'
+          python ./tools/qualification/l3_canonical_quality_report.py --report "$experiment" --json "$json" --provenance "$manifest" --arm experiment
+          if ($LASTEXITCODE -ne 0) { throw 'CANONICAL_PEAK_REPAIR_QUALITY_REPORT_FAILED' }
+          $comparison=Join-Path $env:RUNNER_TEMP 'replay-canonical-peak-repair-comparison.json'
+          python ./tools/qualification/compare_l3_canonical_peak_repair.py --baseline "$base" --experiment "$experiment" --provenance "$manifest" --output "$comparison"
+          $code=$LASTEXITCODE
+          if (Test-Path -LiteralPath $comparison) { Get-Content -LiteralPath $comparison >> $env:GITHUB_STEP_SUMMARY }
+          if ($code -ne 0) { throw 'CANONICAL_PEAK_REPAIR_COMPARISON_NOT_QUALIFIED' }
+      - name: Reconcile every combined quality comparison before qualification
+        if: always() && steps.replay_profile.outputs.profile == 'canonical-live-quality'
+        shell: pwsh
+        env:
+          RENDER_HEADROOM: ${{ steps.render_headroom.outcome }}
+          RENDER_JOINT: ${{ steps.render_joint_headroom.outcome }}
+          RENDER_COMPLEMENT: ${{ steps.render_headroom_complement.outcome }}
+          RENDER_FINE: ${{ steps.render_idir_fine.outcome }}
+          RENDER_COUPLED: ${{ steps.render_idir_coupled.outcome }}
+          RENDER_RESERVED: ${{ steps.render_idir_reserved.outcome }}
+          RESERVED_OUTCOME: ${{ steps.compare_idir_reserved.outcome }}
+          HEADROOM_OUTCOME: ${{ steps.compare_headroom.outcome }}
+          JOINT_OUTCOME: ${{ steps.compare_joint_headroom.outcome }}
+          COMPLEMENT_OUTCOME: ${{ steps.compare_headroom_complement.outcome }}
+          IDIR_OUTCOME: ${{ steps.compare_idir.outcome }}
+        run: |
+          $unqualified=@()
+          $arms=@('headroom','joint-headroom','headroom-complement','idir-fine','idir-coupled','idir-coupled-reserved')
+          '## Combined quality research disposition (not artistic acceptance)' >> $env:GITHUB_STEP_SUMMARY
+          foreach ($arm in $arms) {
+            $file=Join-Path $env:RUNNER_TEMP "replay-canonical-$arm-comparison.json"
+            if (!(Test-Path -LiteralPath $file)) {
+              "- $arm : missing report" >> $env:GITHUB_STEP_SUMMARY
+              $unqualified+=$arm
+              continue
+            }
+            $result=Get-Content -LiteralPath $file -Raw | ConvertFrom-Json
+            "- $arm : $($result.status)" >> $env:GITHUB_STEP_SUMMARY
+            if ($result.status -ne 'measured-comparison') { $unqualified+=$arm }
+          }
+          if ($env:RENDER_HEADROOM -ne 'success' -or $env:RENDER_JOINT -ne 'success' -or
+              $env:RENDER_COMPLEMENT -ne 'success' -or $env:RENDER_FINE -ne 'success' -or
+              $env:RENDER_COUPLED -ne 'success' -or $env:RENDER_RESERVED -ne 'success' -or
+              $env:RESERVED_OUTCOME -ne 'success' -or
+              $env:HEADROOM_OUTCOME -ne 'success' -or $env:JOINT_OUTCOME -ne 'success' -or
+              $env:COMPLEMENT_OUTCOME -ne 'success' -or $env:IDIR_OUTCOME -ne 'success' -or
+              $unqualified.Count -ne 0) { throw "CANONICAL_COMBINED_QUALITY_INCOMPLETE: $($unqualified -join ',')" }
+      - name: Compare all canonical quality experiments against common baseline
+        if: steps.replay_profile.outputs.canonical_suite == 'true'
+        shell: pwsh
+        run: |
+          $base=Join-Path $env:RUNNER_TEMP 'replay-canonical-music.txt'
+          $manifest=Join-Path $env:RUNNER_TEMP 'replay-provenance.json'
+          $recovery=Join-Path $env:RUNNER_TEMP 'replay-canonical-recovery.txt'
+          $coverage=Join-Path $env:RUNNER_TEMP 'replay-canonical-coverage.txt'
+          $complement=Join-Path $env:RUNNER_TEMP 'replay-canonical-complement.txt'
+          $fine=Join-Path $env:RUNNER_TEMP 'replay-canonical-idir-fine.txt'
+          $coupled=Join-Path $env:RUNNER_TEMP 'replay-canonical-idir-coupled.txt'
+          $output=Join-Path $env:RUNNER_TEMP 'replay-canonical-quality-suite.json'
+          python ./tools/qualification/compare_l3_canonical_quality_suite.py --baseline "$base" --recovery "$recovery" --coverage "$coverage" --complement "$complement" --fine "$fine" --coupled "$coupled" --provenance "$manifest" --output "$output"
+          $code=$LASTEXITCODE
+          if (Test-Path -LiteralPath $output) {
+            $suite=Get-Content -LiteralPath $output -Raw | ConvertFrom-Json
+            "Canonical quality suite: $($suite.status)" >> $env:GITHUB_STEP_SUMMARY
+            foreach ($arm in $suite.outcomes.PSObject.Properties) {
+              "- $($arm.Name): $($arm.Value.status)" >> $env:GITHUB_STEP_SUMMARY
+            }
+          }
+          if ($code -ne 0) { throw 'CANONICAL_QUALITY_SUITE_INCOMPATIBLE' }
+      - name: Compare legacy and canonical transition evidence
+        if: steps.replay_profile.outputs.transition_compare == 'true'
+        shell: pwsh
+        run: |
+          $report=Join-Path $env:RUNNER_TEMP 'replay-canonical-music.txt'
+          $legacy=Join-Path $env:RUNNER_TEMP 'replay-parallel.txt'
+          $comparison=Join-Path $env:RUNNER_TEMP 'replay-canonical-comparison.txt'
+          python ./tools/qualification/compare_l3_canonical_music.py --legacy "$legacy" --canonical "$report" | Tee-Object -FilePath $comparison
+          if ($LASTEXITCODE -ne 0) { throw 'CANONICAL_MUSIC_COMPARISON_CONTRACT_FAILED' }
+          Get-Content -LiteralPath $comparison >> $env:GITHUB_STEP_SUMMARY
+      - name: Consolidated historical same-WAV recovery arms
+        if: steps.replay_profile.outputs.historical_quality_recovery == 'true'
+        shell: pwsh
+        run: |
+          $env:PATH="$env:GITHUB_WORKSPACE/6.8.3/msvc2022_64/bin;$env:PATH"
+          $env:RGSML_PLAYBACK_FIR_ROOT=Join-Path $env:GITHUB_WORKSPACE 'build-l3-package/generated/rgsml/fir'
+          $env:RGSML_L3_E2E_RATE='44100'
+          $env:QTEST_FUNCTION_TIMEOUT='4200000'
+          $env:RGSML_AM_PAR_REPLAY_MODE='serial'
+          $env:RGSML_L3_CANONICAL_MUSIC_DIAGNOSTIC='1'
+          $env:RGSML_L3_CANONICAL_VIEWMODEL='0'
+          $env:RGSML_L3_CANONICAL_LIVE_OWNER='0'
+          $env:RGSML_L3_CANONICAL_PROTECTED_P2_OWNER='0'
+          $env:RGSML_L3_CANONICAL_SEED_LANES='1'
+          $env:RGSML_L3_FULL_AMOUNT_CONTROL='0'
+          $env:RGSML_L3_CANONICAL_IDIR_MODE='standard'
+          $exe=@(Get-ChildItem build-l3-package -Filter rgsml_project_session_tests.exe -Recurse)
+          if ($exe.Count -ne 1) { throw 'RECOVERY_EXE_NOT_UNIQUE' }
+          $manifest=Join-Path $env:RUNNER_TEMP 'replay-provenance.json'
+          $base=Join-Path $env:RUNNER_TEMP 'replay-canonical-quality.json'
+          $legacy=Join-Path $env:RUNNER_TEMP 'replay-serial.txt'
+          $outDir=New-Item -ItemType Directory -Force -Path (Join-Path $env:RUNNER_TEMP 'historical-quality-recovery')
+          $arms=@(
+            @{id='terminal-drive-16';terminal='drive';cap='16'},
+            @{id='input-gain-terminal-16';terminal='input';cap='16'},
+            @{id='ordinary-48';terminal='off';cap='48'}
+          )
+          $failed=@()
+          foreach ($arm in $arms) {
+            $env:RGSML_L3_RECOVERY_TERMINAL=$arm.terminal
+            $env:RGSML_L3_RECOVERY_TOPOLOGY_AB=if ($arm.id -eq 'ordinary-48') { '1' } else { '0' }
+            $env:RGSML_L3_CANONICAL_BUDGET_CONTROL=$arm.cap
+            $report=Join-Path $outDir.FullName ($arm.id+'.txt')
+            $json=Join-Path $outDir.FullName ($arm.id+'.json')
+            & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -maxwarnings 0 -o "$report,txt"
+            $code=$LASTEXITCODE
+            if ($code -ne 0 -or !(Test-Path -LiteralPath $report)) {
+              if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report -Tail 80 | Write-Host }
+              $failed+=$arm.id
+              continue
+            }
+            python ./tools/qualification/l3_canonical_quality_report.py --report "$report" --json "$json" --provenance "$manifest"
+            if ($LASTEXITCODE -ne 0) { $failed+=$arm.id }
+          }
+          Remove-Item Env:RGSML_L3_RECOVERY_TOPOLOGY_AB -ErrorAction SilentlyContinue
+          python ./tools/qualification/l3_historical_quality_recovery.py --baseline "$base" --legacy "$legacy" --directory "$($outDir.FullName)" --require-topology
+          $comparisonExit=$LASTEXITCODE
+          $summary=Join-Path $outDir.FullName 'comparison.json'
+          if (Test-Path -LiteralPath $summary) {
+            Get-Content -LiteralPath $summary -Raw | Write-Host
+            Get-Content -LiteralPath $summary -Raw >> $env:GITHUB_STEP_SUMMARY
+          }
+          if ($comparisonExit -ne 0 -or $failed.Count -gt 0) { throw "HISTORICAL_RECOVERY_INCOMPLETE: $($failed -join ',')" }
+      - name: Retain diagnostic reports only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: music-replay-diagnostics
+          path: |
+            ${{ runner.temp }}/replay-build.log
+            ${{ runner.temp }}/replay-provenance.json
+            ${{ runner.temp }}/replay-result.txt
+            ${{ runner.temp }}/replay-serial.txt
+            ${{ runner.temp }}/replay-parallel.txt
+            ${{ runner.temp }}/replay-comparison.txt
+            ${{ runner.temp }}/replay-dynamics-order-ab.txt
+            ${{ runner.temp }}/replay-component-residuals.txt
+            ${{ runner.temp }}/replay-canonical-music.txt
+            ${{ runner.temp }}/replay-canonical-music-debug.txt
+            ${{ runner.temp }}/replay-canonical-viewmodel.txt
+            ${{ runner.temp }}/replay-canonical-viewmodel-debug.txt
+            ${{ runner.temp }}/replay-protected-p2-owner.txt
+            ${{ runner.temp }}/replay-protected-p2-viewmodel.txt
+            ${{ runner.temp }}/replay-protected-p2-viewmodel-debug.txt
+            ${{ runner.temp }}/replay-canonical-parallel.txt
+            ${{ runner.temp }}/replay-canonical-parallel-quality.json
+            ${{ runner.temp }}/replay-canonical-seed-parity.json
+            ${{ runner.temp }}/replay-product-parity-serial.txt
+            ${{ runner.temp }}/replay-product-parity-parallel.txt
+            ${{ runner.temp }}/replay-product-parity.json
+            ${{ runner.temp }}/replay-canonical-quality.json
+            ${{ runner.temp }}/replay-ordinary-topology.json
+            ${{ runner.temp }}/replay-legacy-ordinary-apply.txt
+            ${{ runner.temp }}/replay-mixed-ordinary-endpoints.txt
+            ${{ runner.temp }}/replay-mixed-ordinary-endpoints.json
+            ${{ runner.temp }}/replay-canonical-comparison.txt
+            ${{ runner.temp }}/replay-canonical-recovery.txt
+            ${{ runner.temp }}/replay-canonical-recovery-quality.json
+            ${{ runner.temp }}/replay-canonical-recovery-comparison.json
+            ${{ runner.temp }}/replay-canonical-tonal-refit.txt
+            ${{ runner.temp }}/replay-work-dynamics-witness.txt
+            ${{ runner.temp }}/replay-full-amount-control.txt
+            ${{ runner.temp }}/replay-adaptive-dynamics.txt
+            ${{ runner.temp }}/replay-tonal-geometry-control.txt
+            ${{ runner.temp }}/replay-tonal-geometry.txt
+            ${{ runner.temp }}/replay-tonal-geometry-control-quality.json
+            ${{ runner.temp }}/replay-tonal-geometry-experiment-quality.json
+            ${{ runner.temp }}/replay-tonal-geometry-comparison.json
+            ${{ runner.temp }}/replay-adaptive-dynamics-comparison.json
+            ${{ runner.temp }}/replay-full-amount-control.json
+            ${{ runner.temp }}/replay-work-dynamics-witness.json
+            ${{ runner.temp }}/replay-canonical-tonal-refit-quality.json
+            ${{ runner.temp }}/replay-canonical-tonal-refit-comparison.json
+            ${{ runner.temp }}/replay-canonical-headroom.txt
+            ${{ runner.temp }}/replay-canonical-headroom-quality.json
+            ${{ runner.temp }}/replay-canonical-headroom-comparison.json
+            ${{ runner.temp }}/replay-canonical-joint-headroom.txt
+            ${{ runner.temp }}/replay-canonical-joint-headroom-quality.json
+            ${{ runner.temp }}/replay-canonical-joint-headroom-comparison.json
+            ${{ runner.temp }}/replay-canonical-headroom-complement.txt
+            ${{ runner.temp }}/replay-canonical-headroom-complement-quality.json
+            ${{ runner.temp }}/replay-canonical-headroom-complement-comparison.json
+            ${{ runner.temp }}/replay-canonical-headroom-idir.txt
+            ${{ runner.temp }}/replay-canonical-headroom-idir-quality.json
+            ${{ runner.temp }}/replay-canonical-headroom-idir-comparison.json
+            ${{ runner.temp }}/replay-canonical-coverage.txt
+            ${{ runner.temp }}/replay-canonical-coverage-quality.json
+            ${{ runner.temp }}/replay-canonical-coverage-comparison.json
+            ${{ runner.temp }}/replay-canonical-complement.txt
+            ${{ runner.temp }}/replay-canonical-complement-quality.json
+            ${{ runner.temp }}/replay-canonical-complement-comparison.json
+            ${{ runner.temp }}/replay-canonical-idir-fine.txt
+            ${{ runner.temp }}/replay-canonical-idir-coupled.txt
+            ${{ runner.temp }}/replay-canonical-idir-fine-comparison.json
+            ${{ runner.temp }}/replay-canonical-idir-coupled-comparison.json
+            ${{ runner.temp }}/replay-canonical-idir-coupled-reserved.txt
+            ${{ runner.temp }}/replay-canonical-idir-coupled-reserved-comparison.json
+            ${{ runner.temp }}/replay-canonical-peak-repair.txt
+            ${{ runner.temp }}/replay-canonical-peak-repair-quality.json
+            ${{ runner.temp }}/replay-canonical-peak-repair-comparison.json
+            ${{ runner.temp }}/replay-canonical-peak-repair-idir.txt
+            ${{ runner.temp }}/replay-canonical-peak-repair-idir-quality.json
+            ${{ runner.temp }}/replay-canonical-peak-repair-idir-comparison.json
+            ${{ runner.temp }}/replay-canonical-quality-suite.json
+            ${{ runner.temp }}/historical-quality-recovery/
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Remove local WAV copies
+        if: always()
+        shell: pwsh
+        run: |
+          $dir=Join-Path $env:RUNNER_TEMP 'rgs-replay'
+          if (Test-Path -LiteralPath $dir) { Remove-Item -LiteralPath $dir -Recurse -Force }
+
+  public_music_corpus:
+    needs: route
+    if: needs.route.outputs.run_public == 'true'
+    name: Public lossless Music Corpus (diagnostic, full Amount)
+    runs-on: windows-2022
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate licensed corpus loader and score reporting
+        shell: pwsh
+        run: |
+          python ./tools/qualification/test_l3_public_music_corpus.py
+          if ($LASTEXITCODE -ne 0) { throw 'PUBLIC_CORPUS_UNIT_TEST_FAILED' }
+          python ./tools/qualification/test_l3_public_music_idir_ab.py
+          if ($LASTEXITCODE -ne 0) { throw 'PUBLIC_CORPUS_IDIR_AB_UNIT_TEST_FAILED' }
+          python ./tools/qualification/test_l3_public_music_albumdb.py
+          if ($LASTEXITCODE -ne 0) { throw 'PUBLIC_CORPUS_ALBUMDB_UNIT_TEST_FAILED' }
+      - name: Install pinned lossless audio decoder for public corpus
+        shell: pwsh
+        run: |
+          python -m pip install --disable-pip-version-check --only-binary=:all: "imageio-ffmpeg==0.6.0"
+          if ($LASTEXITCODE -ne 0) { throw 'PUBLIC_CORPUS_FFMPEG_INSTALL_FAILED' }
+          $ffmpeg=(python -c "import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())").Trim()
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $ffmpeg -PathType Leaf)) { throw 'PUBLIC_CORPUS_FFMPEG_UNAVAILABLE' }
+          & $ffmpeg -version
+          if ($LASTEXITCODE -ne 0) { throw 'PUBLIC_CORPUS_FFMPEG_EXECUTION_FAILED' }
+          $decoders=(& $ffmpeg -hide_banner -decoders 2>&1 | Out-String)
+          if ($LASTEXITCODE -ne 0 -or $decoders -notmatch '(?m)^\s*A\S*\s+flac\s') { throw 'PUBLIC_CORPUS_FFMPEG_FLAC_DECODER_MISSING' }
+          "RGSML_PUBLIC_CORPUS_FFMPEG=$ffmpeg" >> $env:GITHUB_ENV
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Install Qt for independent native replay
+        shell: pwsh
+        run: |
+          python -m pip install --disable-pip-version-check "aqtinstall==3.3.0" "py7zr==1.1.0"
+          if ($LASTEXITCODE -ne 0) { throw 'QT_DEPENDENCY_FAILURE' }
+          python -m aqt install-qt windows desktop 6.8.3 win64_msvc2022_64 -m qtmultimedia
+          if ($LASTEXITCODE -ne 0) { throw 'QT_INSTALL_FAILURE' }
+      - name: Build exact Product engine and native replay harness
+        shell: pwsh
+        run: |
+          if ((git rev-parse HEAD).Trim() -ne $env:GITHUB_SHA) { throw 'PUBLIC_CORPUS_WRONG_CHECKOUT' }
+          $qt=Join-Path $env:GITHUB_WORKSPACE '6.8.3/msvc2022_64'
+          $log=Join-Path $env:RUNNER_TEMP 'public-corpus-build.log'
+          cmake -S . -B build-l3-package -G 'Visual Studio 17 2022' -A x64 -DRGSML_BUILD_TESTS=ON -DRGSML_WARNINGS_AS_ERRORS=ON -DRGSML_PROVENANCE_TYPE=CI "-DRGSML_PROVENANCE_RUN_NUMBER=$env:GITHUB_RUN_NUMBER" "-DRGSML_PROVENANCE_GIT_SHA=$env:GITHUB_SHA" "-DRGSML_QT_ROOT=$qt" *> $log
+          if ($LASTEXITCODE -ne 0) { Get-Content $log -Tail 80; throw 'CONFIGURE_FAILED' }
+          cmake --build build-l3-package --config Release --parallel 4 --target rgsml_project_session_tests *> $log
+          if ($LASTEXITCODE -ne 0) { Get-Content $log -Tail 100; throw 'BUILD_FAILED' }
+      - name: Run independent public corpus pairs
+        shell: pwsh
+        env:
+          RGSML_ENDPOINT_SWEEP: ${{ needs.route.outputs.profile == 'canonical-endpoints' }}
+          RGSML_ACTUAL_ENDPOINTS: ${{ needs.route.outputs.profile == 'canonical-actual-endpoints' }}
+        run: |
+          $env:PATH="$env:GITHUB_WORKSPACE/6.8.3/msvc2022_64/bin;$env:PATH"
+          $env:RGSML_PLAYBACK_FIR_ROOT=Join-Path $env:GITHUB_WORKSPACE 'build-l3-package/generated/rgsml/fir'
+          $exe=@(Get-ChildItem build-l3-package -Filter rgsml_project_session_tests.exe -Recurse)
+          if ($exe.Count -ne 1) { throw 'PUBLIC_CORPUS_EXE_NOT_UNIQUE' }
+          $cache=Join-Path $env:RUNNER_TEMP 'rgs-public-originals'
+          $corpus=Join-Path $env:RUNNER_TEMP 'rgs-public-wav'
+          $reports=Join-Path $env:RUNNER_TEMP 'rgs-public-reports'
+          $mode=@('--coupled-ab')
+          if ($env:RGSML_ENDPOINT_SWEEP -eq 'true') { $mode=@('--endpoint-sweep') }
+          if ($env:RGSML_ACTUAL_ENDPOINTS -eq 'true') {
+            $mode=@('--endpoint-sweep','--selected-pairs-only','--actual-product-case','album-masters-a-b','--actual-product-case','cross-genre-jazz-orchestral-reverse')
+          }
+          python ./tools/qualification/l3_public_music_corpus.py --cache "$cache" --corpus "$corpus" --reports "$reports" --exe "$($exe[0].FullName)" --ffmpeg "$env:RGSML_PUBLIC_CORPUS_FFMPEG" @mode
+          $code=$LASTEXITCODE
+          $manifest=Join-Path $reports 'manifest.json'
+          if (Test-Path -LiteralPath $manifest) {
+            $data=Get-Content -LiteralPath $manifest -Raw | ConvertFrom-Json
+            '## Public lossless corpus — diagnostic only; no quality floor' >> $env:GITHUB_STEP_SUMMARY
+            foreach ($excluded in $data.historical_exclusions) {
+              "- Historical excluded pair $($excluded.id): $($excluded.reason); CI run $($excluded.run_id) (not a current pass)" >> $env:GITHUB_STEP_SUMMARY
+            }
+            foreach ($case in $data.cases) {
+              "- $($case.id): harness=$($case.harness_pass), outcome=$($case.outcome), duration=$($case.elapsed_seconds)s, scores=$($case.scores | ConvertTo-Json -Compress -Depth 6)" >> $env:GITHUB_STEP_SUMMARY
+              if ($null -ne $case.minimum_four_domains_pct) { "  - simultaneous minimum=$($case.minimum_four_domains_pct)%; above 50 in all four=$($case.all_four_above_50_pct)" >> $env:GITHUB_STEP_SUMMARY }
+            }
+          }
+          $endpoints=Join-Path $reports 'endpoints.json'
+          if (Test-Path -LiteralPath $endpoints) {
+            $summary=Get-Content -LiteralPath $endpoints -Raw | ConvertFrom-Json
+            '## Observed endpoints — descriptive, not a theoretical limit or release qualification' >> $env:GITHUB_STEP_SUMMARY
+            "- Directional cases=$($summary.directional_cases); unique source tracks=$($summary.unique_sources); qualified fresh minima=$($summary.fresh_simultaneous_min_statistics_pct | ConvertTo-Json -Compress)" >> $env:GITHUB_STEP_SUMMARY
+            foreach ($case in $summary.cases) {
+              if ($null -ne $case.observed_endpoint) { "- $($case.id): best simultaneous trial minimum=$($case.observed_endpoint.simultaneous_min_pct)%; independent maxima=$($case.observed_endpoint.independent_max_pct | ConvertTo-Json -Compress)" >> $env:GITHUB_STEP_SUMMARY }
+            }
+          }
+          $actual=Join-Path $reports 'actual-product/actual-endpoints.json'
+          if (Test-Path -LiteralPath $actual) {
+            '## Actual Product endpoint — ordinary chain Apply and independent M13' >> $env:GITHUB_STEP_SUMMARY
+            $actualJson=Get-Content -LiteralPath $actual -Raw
+            Write-Host $actualJson
+            $actualJson >> $env:GITHUB_STEP_SUMMARY
+          }
+          $ab=Join-Path $reports 'idir-ab.json'
+          if (Test-Path -LiteralPath $ab) {
+            $comparison=Get-Content -LiteralPath $ab -Raw | ConvertFrom-Json
+            '## Public IDIR A/B — diagnostic only; no Product Apply authority' >> $env:GITHUB_STEP_SUMMARY
+            "- Status: $($comparison.status); eligible cases selected: $($comparison.selected -join ', ')" >> $env:GITHUB_STEP_SUMMARY
+            foreach ($case in $comparison.comparisons) {
+              "- $($case.id): $($case.status), equal actual attempts=$($case.equal_actual_attempts), fresh delta pp=$($case.achieved_delta_pp | ConvertTo-Json -Compress)" >> $env:GITHUB_STEP_SUMMARY
+            }
+          }
+          if ($code -ne 0) { throw 'PUBLIC_CORPUS_ACQUISITION_OR_HARNESS_FAILED' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-lossless-corpus-diagnostics
+          path: |
+            ${{ runner.temp }}/rgs-public-reports/
+            ${{ runner.temp }}/public-corpus-build.log
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Remove temporary source audio
+        if: always()
+        shell: pwsh
+        run: |
+          foreach ($name in @('rgs-public-originals','rgs-public-wav')) {
+            $dir=Join-Path $env:RUNNER_TEMP $name
+            if (Test-Path -LiteralPath $dir) { Remove-Item -LiteralPath $dir -Recurse -Force }
+          }
+
+  native_music_rates:
+    name: Native music ${{ matrix.rate }} Hz / ${{ matrix.arm }}
+    needs: route
+    if: needs.route.outputs.run_rates == 'true'
+    runs-on: windows-2022
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        rate: [48000, 88200, 96000, 176400, 192000]
+        arm: [ordinary, protected-p2]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate explicit native qualification profile and fixture tooling
+        shell: pwsh
+        env:
+          RGSML_MUSIC_DISPATCH_PROFILE: ${{ inputs.music_profile }}
+          RGSML_MUSIC_HEAD_MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          $actual=(git rev-parse HEAD).Trim()
+          if ($actual -ne $env:GITHUB_SHA) { throw 'NATIVE_MUSIC_WRONG_CHECKOUT' }
+          $selection=@(python ./tools/qualification/l3_music_replay_profile.py)
+          if ($LASTEXITCODE -ne 0 -or $selection -notcontains 'canonical_native_rates=true') { throw 'NATIVE_MUSIC_PROFILE_NOT_EXPLICIT' }
+          python ./tools/qualification/test_l3_native_music_rate_fixture.py
+          if ($LASTEXITCODE -ne 0) { throw 'NATIVE_MUSIC_FIXTURE_TEST_FAILED' }
+          python ./tools/qualification/test_l3_native_music_rate_evidence.py
+          if ($LASTEXITCODE -ne 0) { throw 'NATIVE_MUSIC_EVIDENCE_TEST_FAILED' }
+      - name: Derive exact rate fixture from pinned original stereo music
+        shell: pwsh
+        run: |
+          python -m pip install --disable-pip-version-check gdown==5.2.0 --only-binary=:all: imageio-ffmpeg==0.6.0
+          if ($LASTEXITCODE -ne 0) { throw 'NATIVE_MUSIC_DEPENDENCY_FAILED' }
+          $root=New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'native-music-audio')
+          $evidence=New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'native-music-evidence')
+          $source=Join-Path $root.FullName 'original-prepared.wav'
+          $reference=Join-Path $root.FullName 'original-reference.wav'
+          python -m gdown '1xwh6EGWoKR-8oJTEigH9H1oJqxGMN5l6' -O "$source"
+          if ($LASTEXITCODE -ne 0) { throw 'NATIVE_MUSIC_PREPARED_DOWNLOAD_FAILED' }
+          python -m gdown '134pyzJnIeiXYDhyQ8Um1_ludD3lpN3yZ' -O "$reference"
+          if ($LASTEXITCODE -ne 0) { throw 'NATIVE_MUSIC_REFERENCE_DOWNLOAD_FAILED' }
+          $ffmpeg=(python -c "import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())").Trim()
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $ffmpeg -PathType Leaf)) { throw 'NATIVE_MUSIC_CONVERTER_MISSING' }
+          $probe=Join-Path $evidence.FullName 'converter-probe.txt'
+          python ./tools/qualification/test_l3_native_music_real_src.py --ffmpeg "$ffmpeg" | Tee-Object -FilePath $probe
+          if ($LASTEXITCODE -ne 0) { throw 'NATIVE_MUSIC_REAL_SRC_PROBE_FAILED' }
+          foreach ($rate in @(44100,48000,88200,96000,176400,192000)) {
+            if (!(Select-String -LiteralPath $probe -SimpleMatch "NATIVE_SRC_PROBE_PASS Fs=$rate channels=2 frames=$rate" -Quiet)) { throw "NATIVE_MUSIC_SRC_PROBE_MISSING=$rate" }
+          }
+          $derived=Join-Path $root.FullName 'derived'
+          $manifest=Join-Path $evidence.FullName 'fixture.json'
+          python ./tools/qualification/l3_native_music_rate_fixture.py --prepared "$source" --reference "$reference" --output-dir "$derived" --manifest "$manifest" --ffmpeg "$ffmpeg" --rate ${{ matrix.rate }}
+          if ($LASTEXITCODE -ne 0) { throw 'NATIVE_MUSIC_FIXTURE_FAILED' }
+          "RGSML_L3_BENCH_SOURCE_WAV=$(Join-Path $derived 'prepared.wav')" >> $env:GITHUB_ENV
+          "RGSML_L3_BENCH_REFERENCE_WAV=$(Join-Path $derived 'reference.wav')" >> $env:GITHUB_ENV
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Install exact Qt
+        shell: pwsh
+        run: |
+          python -m pip install --disable-pip-version-check "aqtinstall==3.3.0" "py7zr==1.1.0"
+          if ($LASTEXITCODE -ne 0) { throw 'NATIVE_MUSIC_QT_DEPENDENCY_FAILED' }
+          python -m aqt install-qt windows desktop 6.8.3 win64_msvc2022_64 -m qtmultimedia
+          if ($LASTEXITCODE -ne 0) { throw 'NATIVE_MUSIC_QT_FAILED' }
+      - name: Build exact native ViewModel integration harness
+        shell: pwsh
+        run: |
+          $qt=Join-Path $env:GITHUB_WORKSPACE '6.8.3/msvc2022_64'
+          $log=Join-Path $env:RUNNER_TEMP 'native-music-evidence/build.log'
+          cmake -S . -B build-l3-package -G 'Visual Studio 17 2022' -A x64 -DRGSML_BUILD_TESTS=ON -DRGSML_WARNINGS_AS_ERRORS=ON -DRGSML_PROVENANCE_TYPE=CI "-DRGSML_PROVENANCE_RUN_NUMBER=$env:GITHUB_RUN_NUMBER" "-DRGSML_PROVENANCE_GIT_SHA=$env:GITHUB_SHA" "-DRGSML_QT_ROOT=$qt" *> $log
+          if ($LASTEXITCODE -ne 0) { Get-Content $log -Tail 100; throw 'NATIVE_MUSIC_CONFIGURE_FAILED' }
+          cmake --build build-l3-package --config Release --parallel 4 --target rgsml_project_session_tests *> $log
+          if ($LASTEXITCODE -ne 0) { Get-Content $log -Tail 100; throw 'NATIVE_MUSIC_BUILD_FAILED' }
+      - name: Execute actual Search Apply M13 and native export
+        shell: pwsh
+        run: |
+          $env:PATH="$env:GITHUB_WORKSPACE/6.8.3/msvc2022_64/bin;$env:PATH"
+          $env:RGSML_PLAYBACK_FIR_ROOT=Join-Path $env:GITHUB_WORKSPACE 'build-l3-package/generated/rgsml/fir'
+          $env:RGSML_L3_E2E_RATE='${{ matrix.rate }}'
+          $env:RGSML_L3_ALL_RATE_E2E='0'
+          $env:QTEST_FUNCTION_TIMEOUT='4200000'
+          $env:RGSML_AM_PAR_REPLAY_MODE='serial'
+          $env:RGSML_L3_CANONICAL_MUSIC_DIAGNOSTIC='1'
+          $env:RGSML_L3_CANONICAL_VIEWMODEL='1'
+          $protected='${{ matrix.arm }}' -eq 'protected-p2'
+          $env:RGSML_L3_CANONICAL_LIVE_OWNER=if ($protected) {'1'} else {'0'}
+          $env:RGSML_L3_CANONICAL_PROTECTED_P2_OWNER=if ($protected) {'1'} else {'0'}
+          $tags=@{'48000'='48k';'88200'='88k2';'96000'='96k';'176400'='176k4';'192000'='192k'}
+          $tag=$tags[$env:RGSML_L3_E2E_RATE]
+          if (!$tag) { throw 'NATIVE_MUSIC_UNKNOWN_RATE' }
+          $exe=@(Get-ChildItem build-l3-package -Filter rgsml_project_session_tests.exe -Recurse)
+          if ($exe.Count -ne 1) { throw 'NATIVE_MUSIC_EXE_NOT_UNIQUE' }
+          $dir=Join-Path $env:RUNNER_TEMP 'native-music-evidence'
+          $report=Join-Path $dir 'replay.txt'
+          & $exe[0].FullName "nativeMeasuredWinnerUsesRealQtM12AndM13:$tag" -maxwarnings 0 -o "$report,txt"
+          $code=$LASTEXITCODE
+          if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report -Tail 100 | Write-Host }
+          if ($code -ne 0) { throw "NATIVE_MUSIC_REPLAY_FAILED exit=$code" }
+          $argsList=@('--manifest',(Join-Path $dir 'fixture.json'),'--prepared',$env:RGSML_L3_BENCH_SOURCE_WAV,'--reference',$env:RGSML_L3_BENCH_REFERENCE_WAV,'--report',$report,'--executable',$exe[0].FullName,'--commit',$env:GITHUB_SHA,'--run-id',$env:GITHUB_RUN_ID,'--run-attempt',$env:GITHUB_RUN_ATTEMPT,'--rate',$env:RGSML_L3_E2E_RATE,'--output',(Join-Path $dir 'qualification.json'))
+          if ($protected) { $argsList+='--protected' }
+          python ./tools/qualification/l3_native_music_rate_evidence.py @argsList
+          if ($LASTEXITCODE -ne 0) { throw 'NATIVE_MUSIC_EVIDENCE_FAILED' }
+          Get-Content -LiteralPath (Join-Path $dir 'qualification.json') >> $env:GITHUB_STEP_SUMMARY
+      - name: Retain native rate evidence without audio
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-music-${{ matrix.rate }}-${{ matrix.arm }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/native-music-evidence/*.json
+            ${{ runner.temp }}/native-music-evidence/*.txt
+            ${{ runner.temp }}/native-music-evidence/*.log
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Remove private original and derived audio
+        if: always()
+        shell: pwsh
+        run: |
+          $dir=Join-Path $env:RUNNER_TEMP 'native-music-audio'
+          if (Test-Path -LiteralPath $dir) { Remove-Item -LiteralPath $dir -Recurse -Force }
+
+  native_music_rates_summary:
+    name: Reconcile complete native music architecture matrix
+    needs: [route, native_music_rates, music_replay]
+    if: needs.route.outputs.run_rates == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate reconciliation logic
+        run: python tools/qualification/test_l3_native_music_rate_matrix.py
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: native-music-*-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/native-music-matrix
+      - name: Reconcile exact matrix artifacts
+        run: |
+          python tools/qualification/l3_native_music_rate_matrix.py --root "$RUNNER_TEMP/native-music-matrix" --commit "$GITHUB_SHA" --run-id "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT" --output "$RUNNER_TEMP/native-music-matrix-summary.json"
+          cat "$RUNNER_TEMP/native-music-matrix-summary.json" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-music-matrix-summary-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/native-music-matrix-summary.json
+          if-no-files-found: error
+          retention-days: 14
+ })) {
+            throw 'L3_DIRECT_DETAIL_PROVENANCE_MISSING'
           }
           Copy-Item (Join-Path $direct '*.png') -Destination $shots
           Copy-Item (Join-Path $direct 'capture-geometry.txt') -Destination (Join-Path $shots 'direct-capture-geometry.txt')
