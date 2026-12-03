@@ -1,6 +1,7 @@
 #pragma once
 #include "l3_canonical_native_scheduled_search.hpp"
 #include "l3_canonical_existing_instance_native_search.hpp"
+#include "l3_canonical_mixed_ordinary_native_search.hpp"
 #include "l3_canonical_topology_recovery_ab.hpp"
 #include "l3_canonical_numeric_population_digest.hpp"
 #include "l3_native_qt_search_worker.hpp"
@@ -40,7 +41,8 @@ struct QtDiagnosticResult final {
     std::vector<OrdinaryTopologyWitness> topology_witnesses;
     std::optional<LegacyOrdinaryRecovery> recovered;
     std::string legacy_recovery_diagnostic;
-    bool existing_instance_search{};
+    bool existing_instance_search{},mixed_ordinary_search{};
+    std::size_t existing_seed_count{},additive_seed_count{};
     [[nodiscard]] bool uses_ordinary_instance_scope()const noexcept {
         return recovered.has_value()||existing_instance_search;
     }
@@ -72,6 +74,8 @@ struct QtDiagnosticResult final {
     const NativeQtProductSession* ordinary_session=nullptr) {
     QtDiagnosticResult out;
     out.existing_instance_search=experiment.existing_instance_ordinary;
+    out.mixed_ordinary_search=experiment.mixed_ordinary_search;
+    if(experiment.mixed_ordinary_search&&!experiment.existing_instance_ordinary)return out;
     if(experiment.existing_instance_ordinary&&
        (!qualify_live_owner_bridge||!ordinary_session||&ordinary_session->capture!=&captured||
         &ordinary_session->policy!=&policy||!permissions.allow_ordinary_additions||
@@ -166,7 +170,23 @@ struct QtDiagnosticResult final {
     }
     canonical_owner_trace("worker bounded search begin");
     const auto start=std::chrono::steady_clock::now();
-    if(experiment.existing_instance_ordinary) {
+    if(experiment.mixed_ordinary_search) {
+        auto run=run_mixed_ordinary_native_search(*baseline,owners,*pair.value(),*fixed,spec,
+            policy.exact_generation,policy.amount,policy.requested,policy.independent_ceiling_db_tp,
+            policy.file_based_lra_policy_attested,experiment.budget,permissions,allocate,protected_ids,
+            experiment.p2_coordinates,cancellation,parallel,preview);
+        if(run) {
+            out.existing_seed_count=run->stream.existing;
+            out.additive_seed_count=run->stream.additive;
+            if(run->experiment) {
+                out.search=NativeScheduledSearch{std::move(run->stream.entries),std::move(*run->experiment),{},{},{},gate.corrective,false};
+            }else if(run->stream.entries.empty()) {
+                out.search_ms=native_elapsed_ms(start);
+                out.phase=cancelled()?QtDiagnosticPhase::cancelled:QtDiagnosticPhase::completed;
+                return out;
+            }
+        }
+    }else if(experiment.existing_instance_ordinary) {
         auto run=run_existing_instance_native_search(*baseline,owners,*pair.value(),*fixed,spec,
             policy.exact_generation,policy.amount,policy.requested,policy.independent_ceiling_db_tp,
             policy.file_based_lra_policy_attested,experiment.budget,permissions,experiment.p2_coordinates,
