@@ -9,6 +9,7 @@ caps, normalized graphs, receipt order or peak memory after process exit.
 import argparse
 import ctypes
 from ctypes import wintypes
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -35,6 +36,16 @@ PROFILE = {
     "RGSML_AM_ENDPOINT_DIRECT_TEST": "0",
     "RGSML_L3_MIXED_ORDINARY_SEARCH": "1",
 }
+
+
+def tree_digest(root):
+    root = Path(root)
+    files = sorted((p for p in root.rglob("*") if p.is_file()),
+                   key=lambda p: p.relative_to(root).as_posix())
+    if not files:
+        raise ValueError("empty FIR root")
+    records = [(p.relative_to(root).as_posix(), sha256_file(p)) for p in files]
+    return hashlib.sha256(json.dumps(records, separators=(",", ":")).encode("utf-8")).hexdigest()
 
 
 def balanced_order(repeats):
@@ -99,7 +110,8 @@ def summarize(samples, expected_order):
     if [x["arm"] for x in samples] != expected_order:
         raise ValueError("incomplete or misordered collection")
     valid = all(x.get("evidence") and x["exit_code"] == 0 and not x["timed_out"]
-                and x["memory_samples"] > 0 for x in samples)
+                and x["memory_samples"] > 0 and x["observed_peak_working_set_bytes"] > 0
+                for x in samples)
     baseline = samples[0].get("evidence")
     parity = None
     if valid and baseline:
@@ -147,15 +159,22 @@ def main():
                   for arm, (commit, exe, _) in arms.items()}
     if provenance["A"]["executable_sha256"] == provenance["B"]["executable_sha256"]:
         raise ValueError("distinct builds must have distinct executable hashes")
-    env = {k: v for k, v in os.environ.items() if not k.startswith("RGSML_")}
+    fir_hashes = {arm: tree_digest(fir) for arm, (_, _, fir) in arms.items()}
+    if fir_hashes["A"] != fir_hashes["B"]:
+        raise ValueError("FIR coefficients differ across arms")
+    qt = Path(args.qt_bin).resolve()
+    qt_hashes = {name: sha256_file(qt / name) for name in
+                 ("Qt6Core.dll", "Qt6Gui.dll", "Qt6Widgets.dll", "Qt6Test.dll")}
+    env = {k: v for k, v in os.environ.items() if not k.upper().startswith("RGSML_")}
     env.update(PROFILE)
-    env["PATH"] = str(Path(args.qt_bin).resolve()) + os.pathsep + env.get("PATH", "")
+    env["PATH"] = str(qt) + os.pathsep + env.get("PATH", "")
     env.update(RGSML_L3_BENCH_SOURCE_WAV=str(prepared), RGSML_L3_BENCH_REFERENCE_WAV=str(reference))
     record = dict(schema="rgsml.engine-ab-serial-collection/1", order=order,
                   profile=PROFILE, case=CASE, wall_cap_seconds=args.wall_cap_seconds,
                   runner=dict(platform=platform.platform(), cpu=os.environ.get("PROCESSOR_IDENTIFIER"),
                               logical_processors=os.cpu_count(), host=platform.node()),
-                  provenance=provenance, samples=[])
+                  provenance=provenance, fir_tree_sha256=fir_hashes,
+                  qt_dll_sha256=qt_hashes, samples=[])
     def save():
         (output / "collection.json").write_text(json.dumps(record, indent=2, allow_nan=False) + "\n",
                                                 encoding="utf-8")
@@ -166,6 +185,9 @@ def main():
         if manifest(commit, exe, prepared, reference, "mixed-ordinary-endpoints",
                     args.run_id, args.run_attempt) != provenance[arm]:
             raise ValueError("benchmark inputs changed during collection")
+        if tree_digest(fir) != fir_hashes[arm] or any(sha256_file(qt / name) != digest
+                                                    for name, digest in qt_hashes.items()):
+            raise ValueError("FIR or Qt runtime changed during collection")
         report = output / f"{i+1:02d}-{arm}.txt"
         run_env = dict(env, RGSML_PLAYBACK_FIR_ROOT=str(fir))
         start = time.monotonic()
