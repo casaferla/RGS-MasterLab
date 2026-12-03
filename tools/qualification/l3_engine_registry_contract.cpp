@@ -40,6 +40,16 @@ int main() {
     assert(dispatch_registered_engine(*probe,work,other)==7);
     assert(dispatch_registered_engine(EngineSelection{},work,other)==42);
     assert(calls==5U);
+    assert(!resolve_engine("QualificationSeed",1U));
+    const auto seed=resolve_engine("QualificationSeed",1U,EngineScope::qualification);
+    assert(seed&&seed->id==EngineId::qualification_seed);
+    assert(!dispatch_registered_engine(*seed,work));
+    assert(!dispatch_registered_engine(*seed,work,other));
+    auto offer=[&]() -> std::optional<int> { ++calls; return 13; };
+    assert(dispatch_registered_engine(*seed,work,other,offer)==13);
+    assert(dispatch_registered_engine(*probe,work,other,offer)==7);
+    assert(dispatch_registered_engine(EngineSelection{},work,other,offer)==42);
+    assert(calls==8U);
     HostTrialBudget budget(7U);
     std::atomic<unsigned> admitted{0U};
     std::vector<std::thread> workers;
