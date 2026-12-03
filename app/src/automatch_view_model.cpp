@@ -426,7 +426,7 @@ QString AutoMatchViewModel::verification_diagnostics_text()const {
     if(canonical_selected()){
         const auto* evidence=canonicalAction_->numerical_evidence();
         const auto* diagnostic=canonicalAction_->diagnostic_for_qualification();
-        if(!processed||!evidence||!diagnostic||!diagnostic->search)return {};
+        if(!processed||!evidence||!diagnostic||(!diagnostic->search&&!diagnostic->recovered))return {};
         const auto view=processed->view();
         QString report=QStringLiteral("RGS MasterLab AutoMatch canonical numerical evidence (not formal qualification)\n");
         report+=QStringLiteral("PROCESSED native PCM SHA256: %1\n").arg(QString::fromStdString(evidence->pcm_sha256));
@@ -441,10 +441,12 @@ QString AutoMatchViewModel::verification_diagnostics_text()const {
 #else
         const bool amParRequested=false;
 #endif
-        const auto companions=diagnostic->search->experiment.search.companion_seed_completions;
-        report+=QStringLiteral("AM-PAR launch requested: %1; seed execution: %2\n")
-            .arg(amParRequested?QStringLiteral("yes"):QStringLiteral("no"))
-            .arg(companions>0U?QStringLiteral("companion used"):QStringLiteral("serial only"));
+        if(diagnostic->search){
+            const auto companions=diagnostic->search->experiment.search.companion_seed_completions;
+            report+=QStringLiteral("AM-PAR launch requested: %1; seed execution: %2\n")
+                .arg(amParRequested?QStringLiteral("yes"):QStringLiteral("no"))
+                .arg(companions>0U?QStringLiteral("companion used"):QStringLiteral("serial only"));
+        }else report+=QStringLiteral("Engine: retained legacy winner, ordinary topology replay\n");
         const auto* amount=canonicalAction_->measured_amount();
         if(!amount)return {};
         const auto domains=can::ProductUiProjection{*canonicalAction_}.achieved_match();

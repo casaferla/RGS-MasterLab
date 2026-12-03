@@ -26,6 +26,11 @@ namespace rgsml::app::l3_automatch::canonical {
     text+=QStringLiteral("\nOriginal PREPARED/REFERENCE analysis: %1; overlap %2 ms")
         .arg(diagnostic.original_pair_dedicated?QStringLiteral("companion used"):QStringLiteral("serial"))
         .arg(static_cast<double>(diagnostic.original_pair_overlap_us)/1000.0,0,'f',1);
+    if(diagnostic.recovered){
+        text+=QStringLiteral("\nLegacy optimization reused; %1 new ordinary DSP instances; translated and fresh independent replay passed.")
+            .arg(static_cast<qulonglong>(diagnostic.recovered->preview.additions().size()));
+        return text;
+    }
     if(!diagnostic.search)return text;
     const auto& run=diagnostic.search->experiment;
     std::size_t measured=0U,admissible=0U,seedCount=0U,complementCount=0U,repairCount=0U,tonalGainCount=0U,refinementCount=0U;
@@ -141,18 +146,27 @@ public:
             else if(!change.prior_bypass&&change.next_bypass)operation=QStringLiteral("Bypass");
             rows.append(operation+QStringLiteral(": ")+name);
         }
+        for(const auto& add:review->result().apply_preview->additions()){
+            auto name=QString::fromStdString(add.type);
+            if(name.startsWith(QStringLiteral("rgsml.dsp.")))name.remove(0,10);
+            name.replace(QLatin1Char('-'),QLatin1Char(' '));
+            rows.append(QStringLiteral("Add: ")+name);
+        }
         return rows.join(QLatin1Char('\n'));
     }
     [[nodiscard]] QString review_metrics_text()const {
         const auto* review=action_.review();
-        if(!review||!review->result().search)return {};
+        if(!review||!review->result().candidate_evidence())return {};
         const auto& diagnostic=review->result();
-        const auto& experiment=diagnostic.search->experiment;
-        if(!experiment.selected_evidence)return {};
-        const auto& evidence=*experiment.selected_evidence;
+        const auto& evidence=*diagnostic.candidate_evidence();
         if(!evidence.full_m16_peak||!evidence.independent_ceiling)return {};
         const auto peak=*evidence.full_m16_peak==0.0?QStringLiteral("-inf"):
             QString::number(20.0*std::log10(*evidence.full_m16_peak),'f',2);
+        if(diagnostic.recovered)return QStringLiteral("Full-output TP: %1 dBTP / limit %2\nLegacy winner | %3 new DSPs\nIndependent ordinary replay passed")
+            .arg(peak).arg(*evidence.independent_ceiling,0,'f',2)
+            .arg(static_cast<qulonglong>(diagnostic.recovered->preview.additions().size()));
+        if(!diagnostic.search)return {};
+        const auto& experiment=diagnostic.search->experiment;
         return QStringLiteral("Full-output TP: %1 dBTP / limit %2\nTrials: %3 | %4 s\nCanonical ordinary chain")
             .arg(peak).arg(*evidence.independent_ceiling,0,'f',2)
             .arg(static_cast<qulonglong>(experiment.total_attempts()))
