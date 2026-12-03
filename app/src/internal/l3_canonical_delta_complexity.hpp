@@ -12,8 +12,12 @@ struct DeltaComplexity final {std::uint32_t modules{},bands{};};
     if(!changes)return {};
     DeltaComplexity out;
     for(const auto& item:*changes) {
-        const auto i=*slot_index(item.slot);
-        if(!candidate.chain.instances()[i].active())continue;
+        const auto nodes=candidate.chain.instances();
+        const auto found=std::find_if(nodes.begin(),nodes.end(),[&](const auto& node){
+            return node.instance_id()==item.instance;
+        });
+        if(found==nodes.end()||slot_for_type(found->module_type_id())!=item.slot)return {};
+        if(!found->active())continue;
         ++out.modules;
         if(const auto* eq=std::get_if<dsp::ParametricEqParameters>(&item.after)) {
             const auto* old=std::get_if<dsp::ParametricEqParameters>(&item.before);
