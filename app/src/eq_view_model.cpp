@@ -137,11 +137,13 @@ EqViewModel::EqViewModel(
     MasteringChainState* chainState,
     MasteringPreviewController* previewController,
     IdGenerator idGenerator,
-    QObject* parent)
+    QObject* parent,
+    std::optional<dsp::ModuleInstanceId> targetInstance)
     : QObject(parent)
     , externalChainState_(chainState)
     , externalPreviewController_(previewController)
     , idGenerator_(std::move(idGenerator))
+    , targetInstance_(targetInstance)
 {
     if (!idGenerator_) {
         idGenerator_ = [] {
@@ -167,7 +169,7 @@ EqViewModel::EqViewModel(
 
     connect(&active_preview_controller(), &MasteringPreviewController::changed, this, &EqViewModel::changed);
 
-    const auto& authBands = active_chain_state().parametric_eq_parameters().bands();
+    const auto& authBands = committed_parameters().bands();
     if (!authBands.empty()) {
         committedBands_ = authBands;
         selectedIndex_ = 0;
@@ -181,7 +183,7 @@ EqViewModel::EqViewModel(
 
         auto paramsRes = dsp::ParametricEqParameters::create(committedBands_);
         Q_ASSERT(paramsRes);
-        static_cast<void>(active_chain_state().set_parametric_eq_parameters(*paramsRes.value()));
+        if(!targetInstance_)static_cast<void>(write_eq(*paramsRes.value()));
     }
 
     update_response_grid();
@@ -349,7 +351,7 @@ bool EqViewModel::is_default() const noexcept
 bool EqViewModel::bypass() const noexcept
 {
     const auto& state = active_chain_state();
-    const auto res = state.is_bypassed(state.eq_instance_id());
+    const auto res = state.is_bypassed(instance_id());
     return res ? *res.value() : false;
 }
 
@@ -467,12 +469,37 @@ void EqViewModel::setShowCombinedResponse(bool show)
 
 dsp::ModuleInstanceId EqViewModel::instance_id() const noexcept
 {
-    return active_chain_state().eq_instance_id();
+    return targetInstance_.value_or(active_chain_state().eq_instance_id());
+}
+
+bool EqViewModel::instance_current() const noexcept
+{
+    return active_chain_state().parameters_for_instance<dsp::ParametricEqParameters>(instance_id())!=nullptr;
+}
+
+bool EqViewModel::editor_authority_current() const noexcept
+{
+    // Reject a stale per-instance draft rather than writing another graph
+    // or silently replacing newer parameters on this UUID.
+    const auto* params=active_chain_state().parameters_for_instance<dsp::ParametricEqParameters>(instance_id());
+    return params&&(!targetInstance_||params->bands()==committedBands_);
 }
 
 const dsp::ParametricEqParameters& EqViewModel::committed_parameters() const noexcept
 {
-    return active_chain_state().parametric_eq_parameters();
+    const auto* params=active_chain_state().parameters_for_instance<dsp::ParametricEqParameters>(instance_id());
+    if(params)return *params;
+    static const auto empty=*dsp::ParametricEqParameters::create_legacy_default().value();
+    return empty; // inert display for a retired instance, never primary state
+}
+
+core::Status EqViewModel::write_eq(const dsp::ParametricEqParameters& params,std::optional<bool> bypass)
+{
+    auto& state=active_chain_state();
+    if(targetInstance_)return state.set_instance_state(*targetInstance_,params,bypass);
+    const auto status=state.set_parametric_eq_parameters(params);
+    if(!status||!bypass)return status;
+    return state.set_user_bypass(instance_id(),*bypass);
 }
 
 std::uint64_t EqViewModel::stale_results_discarded() const noexcept
@@ -497,7 +524,7 @@ void EqViewModel::selectBand(int index)
 
 void EqViewModel::addBand()
 {
-    if (committedBands_.size() >= 6U) {
+    if (!editor_authority_current()||committedBands_.size() >= 6U) {
         return;
     }
     const auto preState = capture_current_snapshot();
@@ -507,14 +534,12 @@ void EqViewModel::addBand()
     if (!newParam) {
         return;
     }
-    committedBands_.push_back(*newParam);
-    auto paramsRes = dsp::ParametricEqParameters::create(committedBands_);
-    if (!paramsRes) {
-        committedBands_.pop_back();
-        return;
-    }
+    auto candidateBands=committedBands_;
+    candidateBands.push_back(*newParam);
+    auto paramsRes=dsp::ParametricEqParameters::create(candidateBands);
+    if(!paramsRes||!write_eq(*paramsRes.value()))return;
     push_undo_snapshot(preState);
-    static_cast<void>(active_chain_state().set_parametric_eq_parameters(*paramsRes.value()));
+    committedBands_=std::move(candidateBands);
 
     selectedIndex_ = committedBands_.size() - 1U;
     draftBand_ = defaultDraft;
@@ -527,7 +552,7 @@ void EqViewModel::addBand()
 
 void EqViewModel::removeSelectedBand()
 {
-    if (committedBands_.size() <= 1U) {
+    if (!editor_authority_current()||committedBands_.size() <= 1U) {
         return;
     }
     const auto preState = capture_current_snapshot();
@@ -537,9 +562,9 @@ void EqViewModel::removeSelectedBand()
     if (!paramsRes) {
         return;
     }
+    if(!write_eq(*paramsRes.value()))return;
     push_undo_snapshot(preState);
     committedBands_ = std::move(candidateBands);
-    static_cast<void>(active_chain_state().set_parametric_eq_parameters(*paramsRes.value()));
 
     if (selectedIndex_ >= committedBands_.size()) {
         selectedIndex_ = committedBands_.size() - 1U;
@@ -610,14 +635,11 @@ void EqViewModel::setRouting(const QString& routingStr)
 
 void EqViewModel::setBypass(bool bypassVal)
 {
-    if (bypass() == bypassVal) {
-        return;
-    }
+    if (!editor_authority_current()||bypass() == bypassVal) return;
     const auto preState = capture_current_snapshot();
-    push_undo_snapshot(preState);
-
     auto& state = active_chain_state();
-    static_cast<void>(state.set_user_bypass(state.eq_instance_id(), bypassVal));
+    if(!state.set_user_bypass(instance_id(),bypassVal))return;
+    push_undo_snapshot(preState);
 
     emit changed();
     request_preview();
@@ -628,12 +650,12 @@ void EqViewModel::undo()
     if (undoStack_.empty()) {
         return;
     }
+    if(!editor_authority_current())return;
     const auto preState = capture_current_snapshot();
     const auto prevSnapshot = undoStack_.back();
+    if(!restore_snapshot(prevSnapshot))return;
     undoStack_.pop_back();
     redoStack_.push_back(preState);
-
-    restore_snapshot(prevSnapshot);
     emit changed();
     request_preview();
 }
@@ -643,18 +665,19 @@ void EqViewModel::redo()
     if (redoStack_.empty()) {
         return;
     }
+    if(!editor_authority_current())return;
     const auto preState = capture_current_snapshot();
     const auto nextSnapshot = redoStack_.back();
+    if(!restore_snapshot(nextSnapshot))return;
     redoStack_.pop_back();
     undoStack_.push_back(preState);
-
-    restore_snapshot(nextSnapshot);
     emit changed();
     request_preview();
 }
 
 void EqViewModel::resetToFlat()
 {
+    if(!editor_authority_current())return;
     if (is_canonical_flat(committedBands_) && !bypass()) {
         return; // Already canonical Flat AND not bypassed: true no-op
     }
@@ -667,15 +690,10 @@ void EqViewModel::resetToFlat()
         return;
     }
 
+    auto paramsRes=dsp::ParametricEqParameters::create({*flatParam});
+    if(!paramsRes||!write_eq(*paramsRes.value(),false))return;
     push_undo_snapshot(preState);
-
-    committedBands_ = { *flatParam };
-    auto paramsRes = dsp::ParametricEqParameters::create(committedBands_);
-    Q_ASSERT(paramsRes);
-
-    auto& state = active_chain_state();
-    static_cast<void>(state.set_parametric_eq_parameters(*paramsRes.value()));
-    static_cast<void>(state.set_user_bypass(state.eq_instance_id(), false));
+    committedBands_={*flatParam};
 
     selectedIndex_ = 0;
     draftBand_ = flatDraft;
@@ -688,18 +706,15 @@ void EqViewModel::resetToFlat()
 
 void EqViewModel::resetForNewSource()
 {
+    if(!instance_current())return;
     const auto defaultId = idGenerator_();
-    draftBand_ = make_default_band(defaultId);
-    auto firstBandParam = make_band_parameters(draftBand_, max_frequency_hz());
-    Q_ASSERT(firstBandParam.has_value());
-
-    committedBands_ = { *firstBandParam };
-    auto paramsRes = dsp::ParametricEqParameters::create(committedBands_);
-    Q_ASSERT(paramsRes);
-
-    auto& state = active_chain_state();
-    static_cast<void>(state.set_parametric_eq_parameters(*paramsRes.value()));
-    static_cast<void>(state.set_user_bypass(state.eq_instance_id(), false));
+    const auto nextDraft = make_default_band(defaultId);
+    const auto firstBandParam = make_band_parameters(nextDraft, max_frequency_hz());
+    if(!firstBandParam)return;
+    const auto paramsRes=dsp::ParametricEqParameters::create({*firstBandParam});
+    if(!paramsRes||!write_eq(*paramsRes.value(),false))return;
+    committedBands_={*firstBandParam};
+    draftBand_=nextDraft;
 
     selectedIndex_ = 0;
 
@@ -714,7 +729,7 @@ void EqViewModel::resetForNewSource()
 
 void EqViewModel::refreshFromAuthority()
 {
-    const auto& authBands = active_chain_state().parametric_eq_parameters().bands();
+    const auto& authBands = committed_parameters().bands();
     if (!authBands.empty()) {
         committedBands_ = authBands;
         selectedIndex_ = 0;
@@ -849,6 +864,7 @@ void EqViewModel::setDraftSlopeDbPerOct(int slope)
 
 bool EqViewModel::commitDraft()
 {
+    if(!editor_authority_current()||selectedIndex_>=committedBands_.size())return false;
     // Focus loss, Enter and graph release may commit a completely untouched
     // field. Compare the full draft before parsing rounded display text.
     if(selectedIndex_<committedBands_.size()&&
@@ -911,7 +927,7 @@ bool EqViewModel::commitDraft()
     const bool changedParameters=candidateBands!=committedBands_;
     if(changedParameters) {
         const auto preState=capture_current_snapshot();
-        const auto status=active_chain_state().set_parametric_eq_parameters(*candidateParamsRes.value());
+        const auto status=write_eq(*candidateParamsRes.value());
         if(!status)return false;
         push_undo_snapshot(preState);
         committedBands_=std::move(candidateBands);
@@ -1236,21 +1252,19 @@ EqViewModel::EqStateSnapshot EqViewModel::capture_current_snapshot() const
     };
 }
 
-void EqViewModel::restore_snapshot(const EqStateSnapshot& snapshot)
+bool EqViewModel::restore_snapshot(const EqStateSnapshot& snapshot)
 {
-    committedBands_ = snapshot.bands;
-    auto paramsRes = dsp::ParametricEqParameters::create(committedBands_);
-    Q_ASSERT(paramsRes);
-
-    auto& state = active_chain_state();
-    static_cast<void>(state.set_parametric_eq_parameters(*paramsRes.value()));
-    static_cast<void>(state.set_user_bypass(state.eq_instance_id(), snapshot.bypass));
+    if(snapshot.bands.empty())return false;
+    const auto paramsRes=dsp::ParametricEqParameters::create(snapshot.bands);
+    if(!paramsRes||!write_eq(*paramsRes.value(),snapshot.bypass))return false;
+    committedBands_=snapshot.bands;
 
     selectedIndex_ = std::min(snapshot.selectedIndex, committedBands_.empty() ? 0U : committedBands_.size() - 1U);
     draftBand_ = band_to_draft(committedBands_[selectedIndex_]);
 
     update_response_grid();
     update_validation_state();
+    return true;
 }
 
 void EqViewModel::update_validation_state()

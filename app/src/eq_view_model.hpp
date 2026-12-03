@@ -103,7 +103,8 @@ public:
         MasteringChainState* chainState = nullptr,
         MasteringPreviewController* previewController = nullptr,
         IdGenerator idGenerator = nullptr,
-        QObject* parent = nullptr);
+        QObject* parent = nullptr,
+        std::optional<dsp::ModuleInstanceId> targetInstance = std::nullopt);
 
     // Overload for backwards-compatibility with tests supplying (snapshotProvider, publisher, idGenerator)
     explicit EqViewModel(
@@ -163,6 +164,7 @@ public:
     void setShowCombinedResponse(bool show);
 
     [[nodiscard]] dsp::ModuleInstanceId instance_id() const noexcept;
+    [[nodiscard]] bool instance_current() const noexcept;
     [[nodiscard]] const dsp::ParametricEqParameters& committed_parameters() const noexcept;
     [[nodiscard]] std::uint64_t stale_results_discarded() const noexcept;
 
@@ -228,7 +230,10 @@ private:
     void request_preview();
     void push_undo_snapshot(EqStateSnapshot previousSnapshot);
     [[nodiscard]] EqStateSnapshot capture_current_snapshot() const;
-    void restore_snapshot(const EqStateSnapshot& snapshot);
+    [[nodiscard]] bool restore_snapshot(const EqStateSnapshot& snapshot);
+    [[nodiscard]] bool editor_authority_current() const noexcept;
+    [[nodiscard]] core::Status write_eq(const dsp::ParametricEqParameters& params,
+        std::optional<bool> bypass=std::nullopt);
 
     MasteringChainState* externalChainState_{nullptr};
     std::unique_ptr<MasteringChainState> ownedChainState_;
@@ -237,6 +242,7 @@ private:
     std::unique_ptr<MasteringPreviewController> ownedPreviewController_;
 
     IdGenerator idGenerator_;
+    std::optional<dsp::ModuleInstanceId> targetInstance_;
 
     std::vector<dsp::EqBandParameters> committedBands_;
     DraftBand draftBand_;
