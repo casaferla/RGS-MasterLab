@@ -1909,7 +1909,7 @@ ProjectSessionViewModel::capture_private_canonical_clean_checkpoint(
        live.value()->document().references.activeReferenceId!=referenceId_)
         return fail("L3_CANONICAL_CHECKPOINT_PROJECT_STALE");
     const auto& preview=transaction.typed().graphs().preview();
-    if(preview.expanded()&&(!adapterModel_||!adapterModel_->supports_expanded_ordinary_editors(
+    if(preview.uses_instance_graph()&&(!adapterModel_||!adapterModel_->supports_expanded_ordinary_editors(
         transaction.typed().staged_ordinary(),previewController_)))
         return fail("L3_CANONICAL_CHECKPOINT_EXPANDED_EDITOR_UNAVAILABLE");
     if(!canonical::product_delta_permitted(preview.rollback_ordinary(),preview.ordinary(),transaction.permissions()))

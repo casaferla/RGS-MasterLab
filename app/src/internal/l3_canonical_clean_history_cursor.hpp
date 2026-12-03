@@ -56,7 +56,7 @@ private:
     auto document=target.document();
     auto& carrier=document.chains[location->ordinary];
     carrier.revision=live.chain().revision()+1U;
-    if(transaction_.typed().graphs().preview().expanded()){
+    if(transaction_.typed().graphs().preview().uses_instance_graph()){
         const auto decoded=decode_ordinary_instance_graph_carrier(carrier,live.registry_snapshot());
         if(!decoded)return {};
         auto identity=ordinary_primary_identity_of(transaction_.typed().staged_ordinary());

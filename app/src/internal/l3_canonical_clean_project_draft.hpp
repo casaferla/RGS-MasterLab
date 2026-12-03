@@ -26,7 +26,7 @@ public:
         auto proposed=original;
         proposed.chains[location->ordinary]=carriers->ordinary_after;
         if(location->linked)proposed.chains[*location->linked]=carriers->linked_after;
-        if(typed.graphs().preview().expanded()){
+        if(typed.graphs().preview().uses_instance_graph()){
             if(location->linked||!clean_ordinary_project_scope(original))return {};
             const auto priorIdentity=read_ordinary_primary_identity(original.extensions);
             const auto identity=ordinary_primary_identity_of(typed.staged_ordinary());
@@ -43,7 +43,7 @@ public:
         }
         auto after=project::ProjectSnapshot::create(std::move(proposed),before.optional_entries());
         if(!after)return {};
-        if(typed.graphs().preview().expanded()&&!typed.staged_ordinary().additional_ordinary_bindings().empty()){
+        if(typed.graphs().preview().uses_instance_graph()&&!typed.staged_ordinary().additional_ordinary_bindings().empty()){
             const auto restored=stage_expanded_ordinary_project_restore(*after.value(),typed.staged_ordinary().registry_snapshot());
             if(!restored||!ordinary_primary_identity_equal(ordinary_primary_identity_of(*restored),
                 ordinary_primary_identity_of(typed.staged_ordinary()))||

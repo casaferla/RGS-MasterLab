@@ -24,9 +24,9 @@ struct ProjectTransitionCarriers final {
     const auto& base=p.rollback_ordinary();const auto& next=p.ordinary();const auto& legacy=p.legacy();
     const auto manual_id=typed.staged_ordinary().chain_id();
     if(linked_id==manual_id||!base.registry)return {};
-    const auto a=p.expanded()?encode_instance_graph_carrier(manual_id,base.chain,base.bindings,*base.registry):
+    const auto a=p.uses_instance_graph()?encode_instance_graph_carrier(manual_id,base.chain,base.bindings,*base.registry):
         encode_project_chain(manual_id,base.chain,base.bindings,*base.registry);
-    const auto b=p.expanded()?encode_instance_graph_carrier(manual_id,next.chain,next.bindings,*base.registry):
+    const auto b=p.uses_instance_graph()?encode_instance_graph_carrier(manual_id,next.chain,next.bindings,*base.registry):
         encode_project_chain(manual_id,next.chain,next.bindings,*base.registry);
     const auto c=encode_project_chain(linked_id,legacy.previous,legacy.previous_bindings,*base.registry);
     const auto d=encode_project_chain(linked_id,legacy.proposed,{},*base.registry);

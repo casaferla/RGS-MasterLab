@@ -82,6 +82,11 @@ public:
     [[nodiscard]] const std::vector<SlotDelta>& changes()const noexcept{return delta_;}
     [[nodiscard]] const std::vector<OrdinaryAddition>& additions()const noexcept{return additions_;}
     [[nodiscard]] bool expanded()const noexcept{return !additions_.empty();}
+    // An existing expanded graph still needs its instance-aware project
+    // carrier and editor admission even when this operation adds nothing.
+    [[nodiscard]] bool uses_instance_graph()const noexcept {
+        return expanded()||!inspect(baseline_.chain,baseline_.bindings).usable();
+    }
     [[nodiscard]] const std::string& fresh_pcm_sha256()const noexcept{return fresh_pcm_sha256_;}
     [[nodiscard]] constexpr bool authorizes_apply()const noexcept{return false;}
 private:
