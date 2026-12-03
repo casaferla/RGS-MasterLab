@@ -4,7 +4,7 @@ from pathlib import Path
 import unittest
 import tempfile
 
-from l3_engine_ab_collect import balanced_order, summarize, tree_digest
+from l3_engine_ab_collect import balanced_order, summarize, tree_digest, parse_host_summaries
 
 
 class MatchedCollectionTest(unittest.TestCase):
@@ -39,6 +39,21 @@ class MatchedCollectionTest(unittest.TestCase):
             (b / "coeff.bin").unlink()
             with self.assertRaises(ValueError):
                 tree_digest(b)
+
+    def test_host_accounting_and_missing_old_telemetry(self):
+        line = ("QINFO: AutoMatch host summary: engine=V1 terminal=verified_candidate "
+                "cap=10 reserve=1 evaluations=8 receipts=3 fresh=1 parallel=0")
+        sample, = parse_host_summaries(line)
+        self.assertEqual(sample["evaluations"], 8)
+        self.assertEqual(sample["terminal"], "verified_candidate")
+        self.assertFalse(sample["parallel_requested"])
+        self.assertEqual(parse_host_summaries("historical report"), [])
+        for bad in (line.replace("evaluations=8", "evaluations=10"),
+                    line.replace("fresh=1", "fresh=0"),
+                    line.replace("receipts=3", "receipts=9"),
+                    line.replace("cap=10", "cap=unknown")):
+            with self.assertRaises(ValueError):
+                parse_host_summaries(bad)
 
     def test_complete_collection_is_not_performance_qualification(self):
         result = summarize(self.samples, self.order)
