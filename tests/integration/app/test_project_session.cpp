@@ -744,14 +744,12 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
     const bool mixedOrdinarySmoke=!fullTrackBenchmark&&mixedOrdinaryMode;
     QVERIFY(!mixedOrdinaryMusic||(nativeRateHz==44100U&&
         qEnvironmentVariableIntValue("RGSML_L3_CANONICAL_MUSIC_DIAGNOSTIC")==1&&
-        qEnvironmentVariableIntValue("RGSML_L3_CANONICAL_VIEWMODEL")==1&&
-        qEnvironmentVariableIntValue("RGSML_L3_LEGACY_ORDINARY_RECOVERY")==1&&
-        qEnvironmentVariableIntValue("RGSML_AM_ENDPOINT_DIRECT_TEST")==1));
+        qEnvironmentVariableIntValue("RGSML_L3_CANONICAL_VIEWMODEL")==1));
     const bool existingInstanceSmoke=mixedOrdinarySmoke||
         qEnvironmentVariableIntValue("RGSML_L3_EXISTING_INSTANCE_SEARCH")==1;
     QVERIFY(!existingInstanceSmoke||(canonicalVmSmoke&&!stereoSmoke&&nativeRateHz==48000U&&
-        qEnvironmentVariableIntValue("RGSML_L3_LEGACY_ORDINARY_RECOVERY")==1&&
-        qEnvironmentVariableIntValue("RGSML_AM_ENDPOINT_DIRECT_TEST")==1));
+        (mixedOrdinaryMode||(qEnvironmentVariableIntValue("RGSML_L3_LEGACY_ORDINARY_RECOVERY")==1&&
+        qEnvironmentVariableIntValue("RGSML_AM_ENDPOINT_DIRECT_TEST")==1))));
     QVERIFY(!stereoSmoke||canonicalVmSmoke);
     const bool editorSmoke=qEnvironmentVariableIntValue("RGSML_L3_CANONICAL_EDITOR_SMOKE")==1;
     QVERIFY(!editorSmoke||(canonicalVmSmoke&&stereoSmoke&&nativeRateHz==48000U));
@@ -782,7 +780,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         auto baseRegistry=dsp::ModuleRegistry::create_dsp_package_v1();QVERIFY(baseRegistry);
         auto withDynamic=dsp::ModuleRegistry::with_dynamic_eq_offline(std::move(*baseRegistry.value()));QVERIFY(withDynamic);
         auto withTransient=dsp::ModuleRegistry::with_transient_shaper_offline(std::move(*withDynamic.value()));QVERIFY(withTransient);
-        const bool legacyOrdinaryRecovery=qEnvironmentVariableIntValue("RGSML_L3_LEGACY_ORDINARY_RECOVERY")==1;
+        const bool legacyOrdinaryRecovery=mixedOrdinaryMode||qEnvironmentVariableIntValue("RGSML_L3_LEGACY_ORDINARY_RECOVERY")==1;
         if(protectedP2Owner||recoveryP2||topologyRecovery||legacyOrdinaryRecovery||editorSmoke){
             // Match normal Product's actual factory capability. Keep six
             // initial instances; P2 is not preinstalled to rescue the test.
@@ -1020,7 +1018,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         namespace can=a::canonical;
         qInfo("Canonical VM checkpoint: before construction");
         // The large legacy action storage must not add to this already large QtTest frame.
-        const auto vmOwner=std::make_unique<app::AutoMatchViewModel>(controllers,fanout,session.selector,session.gold);
+        const auto vmOwner=std::make_unique<app::AutoMatchViewModel>(controllers,fanout,session.selector,session.gold,nullptr,mixedOrdinaryMode);
         auto& vm=*vmOwner;
         qInfo("Canonical VM checkpoint: constructed");
         vm.bind_offline_transport(session.transport);
@@ -1070,6 +1068,15 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         };
         QVERIFY(protectedTerminalCurrent());
         QVERIFY(vm.can_start()&&!vm.busy()&&!vm.can_adopt());
+        if(mixedOrdinaryMode){
+            const auto stable=fanout.current_owner_snapshot();QVERIFY(stable);
+            QVERIFY(!vm.startProduct(1.0,1.0,1.0,1.0,1.0));
+            QVERIFY(!vm.busy()&&!vm.can_adopt()&&ids()==initialIds);
+            QVERIFY(session.selector.processed_realization_snapshot()==initialPcm);
+            const auto unchanged=fanout.current_owner_snapshot();
+            QVERIFY(unchanged&&unchanged->epoch==stable->epoch);
+            qInfo("Direct ordinary Product: legacy Amount dispatch refused before owner acquisition");
+        }
         if(mixedOrdinaryMusic){
             QVERIFY(vm.endpoint_direct_mode()&&!canonicalVmSmoke&&!protectedP2Owner&&!canonicalProductEndpoint);
             const auto initialDigest=app::internal::native_pcm_sha256(initialPcm->view());
@@ -1193,7 +1200,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             // existing leased baseline already carries the primary IDs and
             // was independently restored by current_snapshot().
             QVERIFY(!QFileInfo::exists(baseline));
-            QVERIFY(session.project.private_canonical_clean_route_available());
+            QVERIFY(session.project.private_canonical_clean_route_available(mixedOrdinaryMode));
             QVERIFY2(vm.startDomain(3),qPrintable(vm.error_text()+QStringLiteral("\n")+vm.failure_diagnostics_text()));
             QTRY_VERIFY_WITH_TIMEOUT(!vm.busy(),180000);
             QVERIFY2(vm.can_adopt(),qPrintable(vm.status_text()+QStringLiteral(" / ")+vm.error_text()+QStringLiteral("\n")+vm.failure_diagnostics_text()));
