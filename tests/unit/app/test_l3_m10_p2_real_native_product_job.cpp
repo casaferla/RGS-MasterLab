@@ -1430,6 +1430,53 @@ private slots:
         QVERIFY(!canonical::product_delta_permitted(*base,candidate,consent));
         QVERIFY(!base->inventory.has_p2());
     }
+    void canonicalSequentialAdditionPreservesPreviouslyAcceptedInstances() {
+        const auto initial=canonical_fixture(false);QVERIFY(initial);
+        const auto gain=dsp::GainParameters::create(2.0);
+        const auto limiter=dsp::StreamingTruePeakLimiterParameters::create(-1.0,1.0,2);
+        const auto transient=dsp::TransientShaperParameters::create(1.0,-0.5);
+        QVERIFY(gain&&limiter&&transient);
+        const auto gainId=id("be000000-0000-4000-8000-000000000721");
+        const auto limiterId=id("be000000-0000-4000-8000-000000000722");
+        const auto transientId=id("be000000-0000-4000-8000-000000000723");
+        const auto gap=initial->chain.instances().size();
+        const std::vector<canonical::OrdinaryAddition> first{
+            {gap,gainId,"rgsml.dsp.gain",*gain.value()},
+            {gap,limiterId,"rgsml.dsp.streaming-true-peak-limiter",*limiter.value()}};
+        const auto accepted=canonical::stage_ordinary_additions(initial->registry,initial->chain,initial->bindings,first);
+        QVERIFY(accepted);
+        std::array<std::optional<dsp::ModuleInstanceId>,7> primary{};
+        for(std::size_t k=0;k<6U;++k)primary[k]=initial->bindings[k].instance_id;
+        primary[6]=limiterId;
+        const auto fixed=canonical::capture_additive_baseline(initial->registry,accepted->chain,accepted->bindings,primary);
+        QVERIFY(fixed&&fixed->inventory.has_p2());
+        const std::vector<canonical::OrdinaryAddition> second{
+            {fixed->chain.instances().size()-1U,transientId,"rgsml.dsp.transient-shaper",*transient.value()}};
+        const auto staged=canonical::stage_ordinary_additions(fixed->registry,fixed->chain,fixed->bindings,second);
+        QVERIFY(staged);
+        const canonical::CandidateDraft candidate{staged->registry,staged->chain,staged->bindings,
+            staged->before_identity,staged->after_identity};
+        canonical::SeedPermissions all;
+        all.allow_payload_change.fill(true);all.allow_activation.fill(true);
+        all.allow_ordinary_additions=true;
+        const auto dynamics=canonical::direct_endpoint_permissions(all,{false,true,false,false});
+        const auto loudness=canonical::direct_endpoint_permissions(all,{false,false,false,true});
+        QVERIFY(canonical::product_delta_permitted(*fixed,candidate,dynamics));
+        QVERIFY(!canonical::product_delta_permitted(*fixed,candidate,loudness));
+        QVERIFY(!canonical::product_delta_permitted(*initial,candidate,dynamics));
+        QCOMPARE(candidate.chain.instances().size(),fixed->chain.instances().size()+1U);
+        QVERIFY(candidate.chain.instances().back().instance_id()==limiterId);
+        QVERIFY(candidate.bindings.back()==fixed->bindings.back());
+        QVERIFY(candidate.bindings[gap]==fixed->bindings[gap]);
+        const auto rebuilt=canonical::reconstruct_ordinary_additions(fixed->registry,fixed->chain,fixed->bindings,
+            candidate.chain,candidate.bindings);
+        QVERIFY(rebuilt&&rebuilt->size()==1U&&rebuilt->front().instance==transientId);
+        auto tampered=candidate;tampered.bindings[gap].parameters=initial->bindings.front().parameters;
+        QVERIFY(!canonical::product_delta_permitted(*fixed,tampered,dynamics));
+        const std::vector<canonical::OrdinaryAddition> duplicate{
+            {fixed->chain.instances().size(),transientId,"rgsml.dsp.streaming-true-peak-limiter",*limiter.value()}};
+        QVERIFY(!canonical::stage_ordinary_additions(fixed->registry,fixed->chain,fixed->bindings,duplicate));
+    }
     void canonicalExpandedDeltaRequiresExplicitFamilyPermission() {
         const auto base=canonical_fixture();QVERIFY(base);
         const auto gain=dsp::GainParameters::create(2.0);QVERIFY(gain);
