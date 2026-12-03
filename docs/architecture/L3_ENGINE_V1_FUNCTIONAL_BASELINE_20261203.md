@@ -1,6 +1,6 @@
 # Engine V1 — functional baseline evidence, 2026-12-03
 
-Status: evidence recorded, **not yet frozen**. CI180 Product is PASS; CI181 normal-start activation is in progress. No claim of formal qualification, physical performance parity or high matching quality.
+Status: **functional Engine V1 source frozen** at f209c081f2c5666d61feffa53f8758fcb34f81da. CI180 Product and CI181 normal-start activation PASS. Performance envelope remains open. No claim of formal qualification, physical performance parity or high matching quality.
 
 ## Exact evidence
 
@@ -42,3 +42,9 @@ CI181 activation candidate `f209c081f2c5666d61feffa53f8758fcb34f81da` (10 commit
 - Pin the qualified source commit, retain CI180's archived manifest unmodified, and separately label carried-forward musical evidence versus freshly measured Product evidence. Capture the controlled positive existing/mixed Sequential fixtures and the negative musical Sequential result, including original pair, accepted Fixed and archive identity. A no-candidate result must not be relabeled as Apply.
 - For PE0/PE3 performance qualification, use an unchanged V1 build, pinned fixtures and identical region/rate/graph, resource profile, seed/order, caps and hardware context. Record actual evaluation calls, fresh replay reserve, wall time and process peak memory. Collect repeated serial and parallel trials with order counterbalanced; retain every trial, warm/cold state, failures and unsupported observations. Establish performance acceptance band from baseline variability before examining a refactored engine; do not use CI180's single runtime as a threshold. Reuse these runs for the later PE4 comparison rather than launching a separate redundant campaign. A qualified functional source pin is distinct from a complete performance envelope.
 - Only after functional activation passes, begin PE1 with the source-audited host/evaluator boundary. Keep shared official metrics, DSPs, ownership, protections and independent Apply outside replaceable engines; no tuning, main merge, FQ, or DLL interface.
+
+## Functional freeze — CI181 terminal PASS
+
+Qualified source: `f209c081f2c5666d61feffa53f8758fcb34f81da`, pinned by [checkpoint/l3-engine-v1-functional-20261203](https://github.com/casaferla/RGS-MasterLab/tree/checkpoint/l3-engine-v1-functional-20261203), exact ref identity independently verified. [CI181](https://github.com/casaferla/RGS-MasterLab/actions/runs/47194540824), workflow #193: routing 144568859217 and Product 144569037306 terminal SUCCESS. Every executed Product step PASS, including normal installed cold smoke, direct UI capture, seven ordinary DSP editors/bypass/archive, direct existing and shared mixed Sequential, six native rates/fallback, legacy compatibility. Music was intentionally skipped; CI180 musical observations remain carried-forward witnesses, not new CI181 measurements. Artifact [15771111768](https://github.com/casaferla/RGS-MasterLab/actions/runs/47194540824/artifacts/15771111768), name RGS-L3-Win64-INTEGRATED-NONFQ-193-f209c081f2c5666d61feffa53f8758fcb34f81da; diagnostics 15771985033. Executable digest for CI181 not yet independently inspected. Physical acceptance and FQ remain separate.
+
+Functional freeze permits PE1 source-preserving extraction. PE0 repeated runtime/memory envelope is still outstanding and must be obtained from the pinned V1 rather than from refactored builds; reuse it during PE3/PE4. No tuning or relaxed gates. Do not treat the modest musical Joint or negative musical Sequential as quality qualification.
