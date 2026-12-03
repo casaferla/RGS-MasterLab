@@ -35,7 +35,7 @@ template<class Evaluate,class Coordinates>
     const SeedPermissions& permissions,Evaluate&& evaluate,Coordinates&& coordinates,
     const std::atomic<bool>* cancellation=nullptr,SeedParallelContext* parallel=nullptr,
     const std::array<bool,4>& requested={},std::optional<double> independent_ceiling={},
-    std::optional<double> target_l01_db={}) {
+    std::optional<double> target_l01_db={},IncumbentPreview* preview=nullptr) {
     if(!valid_search_budget(budget)||!fixed.valid_measured()||
        (parallel&&parallel->controls.cancellation!=cancellation)||
        ((budget.peak_repair_attempts||budget.tonal_gain_attempts)&&(!independent_ceiling||!std::isfinite(*independent_ceiling)||*independent_ceiling>0.0)))return {};
@@ -55,14 +55,14 @@ template<class Evaluate,class Coordinates>
         // budget counter or incumbent. Count actual joined invocations
         // before any dependent IDIR qualification is allowed.
         out.parallel_seeds_requested=true;
-        auto batch=screen_canonical_seeds_parallel(stream,fixed,budget.seed_attempts,evaluate,*parallel);
+        auto batch=screen_canonical_seeds_parallel(stream,fixed,budget.seed_attempts,evaluate,*parallel,preview);
         if(!batch||batch->invocations>budget.seed_attempts)return {};
         out.qualification_attempts=batch->invocations;
         out.companion_seed_completions=batch->companion_completed;
         out.serial_seed_fallbacks=batch->serial_fallbacks;
         out.screen=std::move(batch->screen);
     }else{
-        auto screen=screen_canonical_seeds(stream,fixed,budget.seed_attempts,measure,cancellation);
+        auto screen=screen_canonical_seeds(stream,fixed,budget.seed_attempts,measure,cancellation,preview);
         if(!screen)return {};
         out.screen=std::move(*screen);
     }
@@ -150,9 +150,10 @@ template<class Evaluate,class Coordinates>
         previously_attempted.push_back(item.proposal.draft.candidate_identity);
     if(out.tonal_gain)for(const auto& item:out.tonal_gain->attempts)
         previously_attempted.push_back(item.proposal.draft.candidate_identity);
+    if(preview&&!stopped())preview->publish(*evidence,fixed,PreviewPhase::seed);
     const auto idir_started=std::chrono::steady_clock::now();
     auto refined=run_idir_experiment(baseline,*seed,*evidence,fixed,*approved,*policy,measure,
-        cancellation,previously_attempted);
+        cancellation,previously_attempted,preview);
     out.idir_wall_us=std::chrono::duration_cast<std::chrono::microseconds>(
         std::chrono::steady_clock::now()-idir_started).count();
     if(!refined||!refined->ledger.reconciled())return {};
