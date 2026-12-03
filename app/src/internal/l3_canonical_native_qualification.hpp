@@ -43,7 +43,7 @@ struct NativeDraftQualification final {
     QualificationPass pass=QualificationPass::candidate,std::string* failure_detail=nullptr)
 {
     if(failure_detail)failure_detail->clear();
-    const auto refuse=[&](const char* reason)->std::optional<NativeDraftQualification>{
+    const auto refuse=[&](std::string reason)->std::optional<NativeDraftQualification>{
         if(failure_detail)*failure_detail=reason;
         return {};
     };
@@ -116,12 +116,14 @@ struct NativeDraftQualification final {
     if(admission.status!=m07_frozen::NativeFragmentAdmission::accepted_complete)return refuse("native_fragment_admission");
     const auto population=assembler.complete_canonical_population();
     if(!population)return refuse("native_population");
-    auto target=m10_frozen::diagnostic_native_target_loss(fixed,*population,amount,assessed.corrective);
+    std::string target_refusal;
+    auto target=m10_frozen::diagnostic_native_target_loss(fixed,*population,amount,assessed.corrective,
+        failure_detail?&target_refusal:nullptr);
     auto proximity=m08_frozen::measure_native_gold_proximity(*population,requested,true);
     auto safety=audit_native_candidate_safety(fixed,originals,measured,candidate_owner,*population,
         amount,independent_ceiling);
     const auto residuals=native_binding_residuals(fixed,*population,amount,assessed.corrective);
-    if(!target.valid_measured())return refuse("native_target_cost");
+    if(!target.valid_measured())return refuse("native_target_cost: "+target_refusal);
     if(!proximity.canonical_population_current)return refuse("native_proximity_population");
     if(!residuals)return refuse("native_binding_residuals");
     if(cancellation&&cancellation->load(std::memory_order_acquire))return refuse("cancelled");
