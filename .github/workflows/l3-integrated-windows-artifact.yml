@@ -22,6 +22,7 @@ on:
           - historical-quality-recovery
           - ordinary-topology
           - legacy-ordinary-apply
+          - mixed-ordinary-endpoints
           - canonical-endpoints
           - canonical-actual-endpoints
           - canonical-recovery
@@ -761,6 +762,37 @@ jobs:
             $residualLines | Set-Content -LiteralPath $residualReport
             Copy-Item -LiteralPath $parallel -Destination (Join-Path $env:RUNNER_TEMP 'replay-result.txt')
           }
+      - name: Qualify changed-path musical Joint and subsequent Tonal Sequential
+        if: steps.replay_profile.outputs.mixed_ordinary_endpoints == 'true'
+        shell: pwsh
+        run: |
+          $env:PATH="$env:GITHUB_WORKSPACE/6.8.3/msvc2022_64/bin;$env:PATH"
+          $env:RGSML_PLAYBACK_FIR_ROOT=Join-Path $env:GITHUB_WORKSPACE 'build-l3-package/generated/rgsml/fir'
+          $env:RGSML_L3_E2E_RATE='44100'
+          $env:QTEST_FUNCTION_TIMEOUT='4500000'
+          $env:RGSML_AM_PAR_REPLAY_MODE='serial'
+          $env:RGSML_L3_CANONICAL_MUSIC_DIAGNOSTIC='1'
+          $env:RGSML_L3_CANONICAL_VIEWMODEL='1'
+          $env:RGSML_L3_FULL_AMOUNT_CONTROL='1'
+          $env:RGSML_L3_LEGACY_ORDINARY_RECOVERY='1'
+          $env:RGSML_AM_ENDPOINT_DIRECT_TEST='1'
+          $env:RGSML_L3_MIXED_ORDINARY_SEARCH='1'
+          $exe=@(Get-ChildItem build-l3-package -Filter rgsml_project_session_tests.exe -Recurse)
+          if ($exe.Count -ne 1) { throw 'MIXED_ORDINARY_MUSIC_EXE_NOT_UNIQUE' }
+          $report=Join-Path $env:RUNNER_TEMP 'replay-mixed-ordinary-endpoints.txt'
+          & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -maxwarnings 0 -o "$report,txt"
+          $code=$LASTEXITCODE
+          if (!(Test-Path -LiteralPath $report)) { throw "MIXED_ORDINARY_MUSIC_REPORT_MISSING exit=$code" }
+          Get-Content -LiteralPath $report -Tail 220 | Write-Host
+          if ($code -ne 0 -or !(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::nativeMeasuredWinnerUsesRealQtM12AndM13\(44k1\)' -Quiet)) { throw "MIXED_ORDINARY_MUSIC_QTTEST_FAILED exit=$code" }
+          foreach ($phase in @('Joint','Sequential-Tonal')) {
+            $outcome=@(Select-String -LiteralPath $report -Pattern "Mixed ordinary music ${phase}: outcome=(actual_numerical_pass|no_candidate|no_correction) (unchanged )?PCM=[a-f0-9]{64}")
+            if ($outcome.Count -ne 1) { throw "MIXED_ORDINARY_MUSIC_OUTCOME_MISSING=$phase" }
+            $outcome[0].Line >> $env:GITHUB_STEP_SUMMARY
+          }
+          if (!(Select-String -LiteralPath $report -Pattern 'Mixed ordinary music: archive reopened exact IDs bindings PCM=[a-f0-9]{64}' -Quiet)) { throw 'MIXED_ORDINARY_MUSIC_ARCHIVE_MISSING' }
+          if (Select-String -LiteralPath $report -SimpleMatch 'Maximum amount of warnings exceeded' -Quiet) { throw 'REPLAY_QT_DIAGNOSTIC_TRUNCATED' }
+          'A measured negative outcome is diagnostic evidence only, not an actual Apply qualification. No score threshold or protection relaxation.' >> $env:GITHUB_STEP_SUMMARY
       - name: Qualify recovered legacy winner on actual ordinary Product and archive
         if: steps.replay_profile.outputs.legacy_ordinary_apply == 'true'
         shell: pwsh
@@ -2086,6 +2118,7 @@ jobs:
             ${{ runner.temp }}/replay-canonical-quality.json
             ${{ runner.temp }}/replay-ordinary-topology.json
             ${{ runner.temp }}/replay-legacy-ordinary-apply.txt
+            ${{ runner.temp }}/replay-mixed-ordinary-endpoints.txt
             ${{ runner.temp }}/replay-canonical-comparison.txt
             ${{ runner.temp }}/replay-canonical-recovery.txt
             ${{ runner.temp }}/replay-canonical-recovery-quality.json
