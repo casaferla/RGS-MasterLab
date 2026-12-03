@@ -1073,6 +1073,8 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         if(mixedOrdinaryMode){
             const auto stable=fanout.current_owner_snapshot();QVERIFY(stable);
             QVERIFY(!vm.startProduct(1.0,1.0,1.0,1.0,1.0));
+            QVERIFY(!vm.start(1.0,1.0,1.0,1.0,1.0,0.0));
+            QVERIFY(!vm.start_canonical_for_qualification(1.0,1.0,1.0,1.0,1.0,0.0));
             QVERIFY(!vm.busy()&&!vm.can_adopt()&&ids()==initialIds);
             QVERIFY(session.selector.processed_realization_snapshot()==initialPcm);
             const auto unchanged=fanout.current_owner_snapshot();

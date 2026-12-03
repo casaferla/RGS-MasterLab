@@ -641,6 +641,12 @@ bool AutoMatchViewModel::start_impl(double total,double tonal,double dynamics,do
     double loudness,double ceiling,bool canonical,bool direct_endpoint)
 {
     if(!owner()||refreshing_||!can_start()||can_adopt())return false;
+    // The composition, not the caller, owns the route. Native research
+    // entry points must not bypass direct Product admission either.
+    if(direct_ordinary_product_&&(!direct_endpoint||!canonical)){
+        error_=QStringLiteral("Use the direct Joint or domain AutoMatch buttons.");
+        emit changed();return false;
+    }
     error_.clear();
     const std::array<double,4> values{tonal,dynamics,stereo,loudness};
     const auto valid=[](double v){return std::isfinite(v)&&v>=0.0&&v<=1.0;};
