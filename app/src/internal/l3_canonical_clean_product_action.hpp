@@ -76,11 +76,14 @@ public:
         if(!owner()||busy()||review()||!allocate||!valid_search_budget(experiment.budget)||
            session.expected.exact_existing_linked_snapshot||
            session.baseline.document().referenceMatch!=project::OpaqueJsonValue::empty_object()||
-           !current(session)||(experiment.recover_legacy_ordinary&&!permissions.allow_ordinary_additions))return false;
-        const auto owners=experiment.recover_legacy_ordinary?capture_legacy_ordinary_scope(session):
+           !current(session))return false;
+        const bool instanceScope=experiment.recover_legacy_ordinary||experiment.existing_instance_ordinary;
+        if((instanceScope&&!permissions.allow_ordinary_additions)||
+           (experiment.recover_legacy_ordinary&&experiment.existing_instance_ordinary))return false;
+        const auto owners=instanceScope?capture_legacy_ordinary_scope(session):
             capture_canonical_live_registry_scope(session.capture);
         if(!owners)return false;
-        const auto baseline=experiment.recover_legacy_ordinary?capture_legacy_ordinary_baseline(session,*owners):
+        const auto baseline=instanceScope?capture_legacy_ordinary_baseline(session,*owners):
             capture(owners->frozen_registry,owners->frozen_manual,owners->frozen_manual_bindings);
         if(!baseline||!product_permissions_admitted(baseline->inventory,permissions))return false;
         try {
@@ -119,7 +122,8 @@ public:
                 auto result=std::make_shared<const QtDiagnosticResult>(
                     run_qt_canonical_diagnostic(input->capture,input->policy,experiment,permissions,
                         std::move(allocate),input->protected_ids,stop.get(),
-                        parallel?&*parallel:nullptr,true,preview.get()));
+                        parallel?&*parallel:nullptr,true,preview.get(),
+                        experiment.existing_instance_ordinary?input.get():nullptr));
                 canonical_owner_trace("worker immutable result ready");
                 return result;
             });
@@ -255,7 +259,7 @@ private:
         const auto now=fanout_.current_owner_snapshot();
         const auto pcm=selector_.processed_realization_snapshot();
         const auto id=selector_.processed_realization_id();
-        const auto owners=review_->result().recovered?capture_legacy_ordinary_scope(*session_):
+        const auto owners=review_->result().uses_ordinary_instance_scope()?capture_legacy_ordinary_scope(*session_):
             capture_canonical_live_registry_scope(session_->capture);
         if(!snapshot||!now||!id||!owners)return fail(Phase::verification_incomplete,"L3_CANONICAL_READBACK_UNAVAILABLE");
         readback_=ActualProductReadback::capture(review_->transaction(),*snapshot.value(),product_.upstream.chain,
