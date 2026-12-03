@@ -21,6 +21,13 @@ namespace rgsml::app::l3_automatch::canonical {
     if(!qualification_context(owners,fixed,generation,amount,requested,independent_ceiling)||
        baseline.registry!=owners.frozen_registry||!baseline.matches(owners.frozen_manual,owners.frozen_manual_bindings)||
        !original_pair_matches_product_owner(originals,owners.current_owner))return {};
+    if(!baseline.inventory.usable())return {};
+    const auto& nodes=baseline.chain.instances();
+    for(std::size_t k=0;k<6U;++k)
+        if(!baseline.inventory.positions[k]||*baseline.inventory.positions[k]>=nodes.size()||
+           slot_for_type(nodes[*baseline.inventory.positions[k]].module_type_id())!=static_cast<Slot>(k))return {};
+    if(baseline.inventory.has_p2()&&(*baseline.inventory.positions[6]>=nodes.size()||
+       slot_for_type(nodes[*baseline.inventory.positions[6]].module_type_id())!=Slot::p2))return {};
     const auto empty=dsp::ProcessingChain::restore(*owners.frozen_registry,
         {dsp::ProcessingStage::MASTER,dsp::ChainSegment::REF_LINKED},1U,{});
     if(!empty)return {};
@@ -45,8 +52,12 @@ namespace rgsml::app::l3_automatch::canonical {
         static_cast<std::uint32_t>(rate.value()));
     if(!geometry)return {};
     const auto events=inspect_native_event_context(originals,fixed,owners.current_owner,generation);
-    const bool stereo_insertion=!baseline.chain.instances()[5].active()&&
-        (!baseline.inventory.has_p2()||!baseline.chain.instances()[6].active());
+    // Do not infer the preterminal population from primary slot positions
+    // when an additional active Stereo or P2 processor is present.
+    const bool stereo_insertion=std::none_of(nodes.begin(),nodes.end(),[](const auto& node){
+        const auto slot=slot_for_type(node.module_type_id());
+        return node.active()&&(slot==Slot::stereo||slot==Slot::p2);
+    });
     auto bank=m::derive_native_automatic_seed_bank(fixed,amount,requested,geometry->tonal,geometry->side,
         geometry->side_denominator,geometry->common_low,geometry->common_high,rate,
         static_cast<std::uint32_t>(format.channel_count()),independent_ceiling,
@@ -56,7 +67,7 @@ namespace rgsml::app::l3_automatch::canonical {
     // The residual is measured on Fixed. Replacing an already active
     // stereo curve would remove part of Fixed, invalidating this proxy.
     // Keep that case on the ordinary seed path.
-    if((tonal_refit||tonal_geometry)&&bank&&!bank->tonal.empty()&&!baseline.chain.instances()[1].active()) {
+    if((tonal_refit||tonal_geometry)&&bank&&!bank->tonal.empty()&&!nodes[*baseline.inventory.positions[1]].active()) {
         const auto population=m::native_tonal_fit_population(fixed,amount,requested,geometry->tonal);
         if(!population)return {};
         for(auto& prefix:bank->tonal) {
@@ -71,7 +82,7 @@ namespace rgsml::app::l3_automatch::canonical {
                 prefix.canonical_refitted_payload=fitted->payload;
         }
     }
-    if(adaptive_dynamics&&bank&&!bank->spectral.empty()&&!baseline.chain.instances()[2].active()) {
+    if(adaptive_dynamics&&bank&&!bank->spectral.empty()&&!nodes[*baseline.inventory.positions[2]].active()) {
         auto& prefix=bank->spectral.front();
         prefix.canonical_expansion_payload=adaptive_expansion_payload(prefix,
             static_cast<std::uint32_t>(rate.value()),static_cast<std::uint32_t>(format.channel_count()));
