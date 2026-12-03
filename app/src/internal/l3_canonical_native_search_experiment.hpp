@@ -3,6 +3,7 @@
 #include "l3_canonical_fresh_native_replay.hpp"
 #include "l3_canonical_search_final_choice.hpp"
 #include "l3_canonical_l01_target.hpp"
+#include "l3_canonical_host_trial_evaluator.hpp"
 #include <chrono>
 
 namespace rgsml::app::l3_automatch::canonical {
@@ -45,15 +46,8 @@ template<class Coordinates>
         fixed,fixed.measured_fixed,amount,assessment.corrective);
     const auto stopped=[&](){return cancellation&&cancellation->load(std::memory_order_acquire);};
     const auto measure=[&](const CandidateDraft& trial)->std::optional<NativeDraftQualification> {
-        if(stopped())return {};
-        const auto job=NativeDraftJob::recreate(baseline,trial,owners);
-        if(!job)return {};
-        auto observed=qualify_native_draft(*job,owners,originals,fixed,spec,generation,
-            amount,requested,independent_ceiling,file_based_lra_policy_attested,cancellation);
-        const auto ticket=qualification_ticket(*job,owners,generation,fixed.exact_fixed_ticket);
-        if(!observed||!ticket||observed->ticket!=*ticket||!observed->context||
-           !observed->context->matches(*context)||!job->still_current(owners))return {};
-        return observed;
+        return evaluate_host_native_trial(baseline,trial,owners,originals,fixed,spec,generation,
+            amount,requested,independent_ceiling,file_based_lra_policy_attested,*context,cancellation);
     };
     const auto target_l01=budget.tonal_gain_attempts?
         corrective_l01_target(fixed,amount,requested):std::nullopt;
