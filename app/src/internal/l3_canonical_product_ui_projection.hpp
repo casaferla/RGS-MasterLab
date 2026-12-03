@@ -26,7 +26,11 @@ namespace rgsml::app::l3_automatch::canonical {
     text+=QStringLiteral("\nOriginal PREPARED/REFERENCE analysis: %1; overlap %2 ms")
         .arg(diagnostic.original_pair_dedicated?QStringLiteral("companion used"):QStringLiteral("serial"))
         .arg(static_cast<double>(diagnostic.original_pair_overlap_us)/1000.0,0,'f',1);
-    if(diagnostic.existing_instance_search)
+    if(diagnostic.mixed_ordinary_search)
+        text+=QStringLiteral("\nEngine route: shared ordinary search; existing seeds=%1; additive seeds=%2")
+            .arg(static_cast<qulonglong>(diagnostic.existing_seed_count))
+            .arg(static_cast<qulonglong>(diagnostic.additive_seed_count));
+    else if(diagnostic.existing_instance_search)
         text+=QStringLiteral("\nEngine route: existing ordinary instances; no additions");
     if(!diagnostic.legacy_recovery_diagnostic.empty())
         text+=QStringLiteral("\nLegacy ordinary recovery: ")+QString::fromStdString(diagnostic.legacy_recovery_diagnostic);
