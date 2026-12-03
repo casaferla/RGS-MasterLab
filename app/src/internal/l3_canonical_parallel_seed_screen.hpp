@@ -1,5 +1,6 @@
 #pragma once
 #include "l3_canonical_seed_screen_plan.hpp"
+#include "l3_canonical_incumbent_preview.hpp"
 #include "l3_canonical_seed_batch_runtime.hpp"
 #include <atomic>
 #include <functional>
@@ -25,7 +26,7 @@ struct ParallelSeedScreen final {
 template<class Evaluate>
 [[nodiscard]] inline std::optional<ParallelSeedScreen> screen_canonical_seeds_parallel(
     const std::vector<SeedStreamEntry>& stream,const m10_frozen::TargetCost& fixed,
-    std::size_t limit,Evaluate&& evaluate,SeedParallelContext& parallel) {
+    std::size_t limit,Evaluate&& evaluate,SeedParallelContext& parallel,IncumbentPreview* preview=nullptr) {
     const auto plan=plan_seed_screen(stream,fixed,limit);
     if(!plan||!parallel.sample||!parallel.runtime.ready())return {};
     ParallelSeedScreen out;
@@ -75,6 +76,8 @@ template<class Evaluate>
                     std::move(observations[lane].evidence),
                     std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-started).count());
             }
+            if(preview&&out.screen.evidence&&!parallel.controls.cancelled())
+                preview->publish(*out.screen.evidence,fixed,PreviewPhase::seed);
         }catch(const offline::BatchCancelled&) {cancel();return out;}
     }
     if(parallel.controls.cancelled()){cancel();return out;}
