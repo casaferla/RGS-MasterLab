@@ -1,6 +1,6 @@
 # Engine V1 — functional baseline evidence, 2026-12-03
 
-Status: evidence recorded, **not yet frozen**. CI180 Product and CI181 normal-start activation are pending. No claim of formal qualification, physical performance parity or high matching quality.
+Status: evidence recorded, **not yet frozen**. CI180 Product is PASS; CI181 normal-start activation is in progress. No claim of formal qualification, physical performance parity or high matching quality.
 
 ## Exact evidence
 
@@ -29,3 +29,16 @@ Actual positive musical Joint and controlled Sequential positive witnesses, plus
 See [Pluggable Engine ADR](L3_ADR_AUTOMATCH_PLUGGABLE_ENGINE_20261203.md). Freeze after Product/default activation succeeds; then extract versioned host/engine interfaces without algorithm changes.
 
 Exact archived machine-readable evidence: [CI180 manifest](evidence/ci180-mixed-ordinary-endpoints.json), original 2622 bytes with CRLF, SHA256 `ab54c0e1915dcfb305f98597cf5e43f2f2f16d19e68025b46eaf2f1e525ea720`, Git blob `6bac06c50b153d701a2d2e3b7f68b6a72908e7b9`. Store the manifest only, not the WAVs. This avoids dependence on an expiring Actions artifact for future PE3 comparison.
+
+## Successor checkpoint — CI180 Product / CI181 activation
+
+CI180 Product job 144544328079 completed SUCCESS, including six native sample rates and blocked transport fallback, on the same candidate as the musical witness. Routing and Music Replay completed SUCCESS. Product artifact [15768737087](https://github.com/casaferla/RGS-MasterLab/actions/runs/47187694165/artifacts/15768737087) (NON-FQ). No physical listening claim.
+
+CI181 activation candidate `f209c081f2c5666d61feffa53f8758fcb34f81da` (10 commits, 13 files; fast-forward from dd1169d2f08e882f59df98308960bd903e0a3de1, zero divergence) is running [47194540824](https://github.com/casaferla/RGS-MasterLab/actions/runs/47194540824), workflow #193. Routing PASS, Product in progress, all music jobs skipped by the explicit product-only profile. The exact numerical source identity recorded by the predecessor permits carrying the CI180 functional music witness forward, but the normal-start Product gate must still pass before the qualified V1 source is pinned. Do not equate this checkpoint with PE0 complete.
+
+## PE0 evidence capture plan (pre-freeze, no solver changes)
+
+- When CI181 is terminal, verify exact candidate, all required Product steps and normal-start/explicit legacy recovery witnesses; record artifact provenance, executable hash and the engine/host source identity. If RED, diagnose only the failing step and keep the previous candidate; do not freeze or extract from an unqualified default.
+- Pin the qualified source commit, retain CI180's archived manifest unmodified, and separately label carried-forward musical evidence versus freshly measured Product evidence. Capture the controlled positive existing/mixed Sequential fixtures and the negative musical Sequential result, including original pair, accepted Fixed and archive identity. A no-candidate result must not be relabeled as Apply.
+- For PE0/PE3 performance qualification, use an unchanged V1 build, pinned fixtures and identical region/rate/graph, resource profile, seed/order, caps and hardware context. Record actual evaluation calls, fresh replay reserve, wall time and process peak memory. Collect repeated serial and parallel trials with order counterbalanced; retain every trial, warm/cold state, failures and unsupported observations. Establish performance acceptance band from baseline variability before examining a refactored engine; do not use CI180's single runtime as a threshold. Reuse these runs for the later PE4 comparison rather than launching a separate redundant campaign. A qualified functional source pin is distinct from a complete performance envelope.
+- Only after functional activation passes, begin PE1 with the source-audited host/evaluator boundary. Keep shared official metrics, DSPs, ownership, protections and independent Apply outside replaceable engines; no tuning, main merge, FQ, or DLL interface.
