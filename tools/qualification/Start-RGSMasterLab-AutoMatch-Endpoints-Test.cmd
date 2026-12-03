@@ -1,0 +1,22 @@
+@echo off
+setlocal
+rem Experimental ordinary-instance AutoMatch endpoint qualification.
+rem The normal EXE and existing AM-PAR launcher remain unchanged.
+set "RGSML_AM_ENDPOINT_DIRECT_TEST=1"
+set "RGSML_AM_ENDPOINT_BUTTON_TEST="
+set "RGSML_L3_LEGACY_ORDINARY_RECOVERY=1"
+set "RGSML_L3_EXISTING_INSTANCE_SEARCH="
+set "RGSML_L3_MIXED_ORDINARY_SEARCH=1"
+set "RGSML_AM_PAR_IDLE_QUALIFICATION="
+if /I "%~1"=="/parallel" set "RGSML_AM_PAR_IDLE_QUALIFICATION=1"
+if not "%~1"=="" if /I not "%~1"=="/parallel" (
+  echo Usage: %~nx0 [/parallel]
+  exit /b 2
+)
+if not exist "%~dp0bin\RGSMasterLab.exe" (
+  echo RGSMasterLab.exe not found. Extract the complete artifact first.
+  pause
+  exit /b 1
+)
+start "" "%~dp0bin\RGSMasterLab.exe"
+endlocal
