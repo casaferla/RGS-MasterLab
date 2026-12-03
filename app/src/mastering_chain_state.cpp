@@ -872,7 +872,8 @@ core::Result<MasteringChainState> MasteringChainState::prepare_ordinary_addition
         }
     }
     const auto bindings=after.execution_bindings();
-    if(!std::equal(bindings.begin(),bindings.end(),nextBindings.begin(),nextBindings.end()))
+    if(!after.additional_band_ids_current()||
+       !std::equal(bindings.begin(),bindings.end(),nextBindings.begin(),nextBindings.end()))
         return invalid("ORDINARY_ADDITIONS_STATE_BINDINGS_NOT_EXACT");
     return core::Result<MasteringChainState>::success(std::move(after));
 }
@@ -937,24 +938,11 @@ core::Result<MasteringChainState> MasteringChainState::prepare_explicit_manual_p
     // admission. No partial setter sequence, no duplicate DSP render.
     auto after=*this;
     after.chain_=std::move(*checked.value());
-    for(std::size_t i=0;i<newNodes.size();++i) {
-        const auto& payload=nextBindings[i].parameters;
-        if(const auto* gain=std::get_if<GainParameters>(&payload))
-            after.gain_params_=*gain;
-        else if(const auto* eq=std::get_if<ParametricEqParameters>(&payload))
-            after.eq_params_=*eq;
-        else if(const auto* dynamic=std::get_if<DynamicEqParameters>(&payload))
-            after.dynamic_eq_params_=*dynamic;
-        else if(const auto* transient=std::get_if<TransientShaperParameters>(&payload))
-            after.transient_shaper_params_=*transient;
-        else if(const auto* comp=std::get_if<CompressorParameters>(&payload))
-            after.compressor_params_=*comp;
-        else if(const auto* ms=std::get_if<StereoMsParameters>(&payload))
-            after.stereo_ms_params_=*ms;
-        else if(const auto* p2=
-                    std::get_if<StreamingTruePeakLimiterParameters>(&payload))
-            after.streaming_p2_preview_params_=*p2;
-    }
+    for(const auto& binding:nextBindings)
+        if(!after.store_instance_parameters(binding.instance_id,binding.parameters))
+            return invalid("DSP_PRESET_COMMIT_BINDING_ID_NOT_OWNED");
+    if(!after.additional_band_ids_current())
+        return invalid("DSP_PRESET_COMMIT_ADDITIONAL_BAND_ID_COLLISION");
     return core::Result<MasteringChainState>::success(std::move(after));
 }
 
@@ -968,6 +956,70 @@ Status MasteringChainState::apply_explicit_manual_preset_draft(
            "explicit_user_manual_preset_restore");!admitted)
         return admitted;
     *this=std::move(*after.value());
+    return Status::success();
+}
+
+bool MasteringChainState::store_instance_parameters(
+    const ModuleInstanceId& id,const ModuleParameterPayload& parameters)
+{
+    // Do not infer identity from the variant type. A second EQ must not
+    // overwrite the primary EQ (nor a second Gain overwrite Input Gain).
+    const auto current=execution_binding(id);
+    if(!current||current->parameters.index()!=parameters.index())return false;
+    if(id==gain_id_)gain_params_=std::get<GainParameters>(parameters);
+    else if(id==eq_id_)eq_params_=std::get<ParametricEqParameters>(parameters);
+    else if(id==compressor_id_)compressor_params_=std::get<CompressorParameters>(parameters);
+    else if(dynamic_eq_id_&&id==*dynamic_eq_id_)dynamic_eq_params_=std::get<DynamicEqParameters>(parameters);
+    else if(transient_shaper_id_&&id==*transient_shaper_id_)transient_shaper_params_=std::get<TransientShaperParameters>(parameters);
+    else if(stereo_ms_id_&&id==*stereo_ms_id_)stereo_ms_params_=std::get<StereoMsParameters>(parameters);
+    else if(streaming_p2_preview_id_&&id==*streaming_p2_preview_id_)streaming_p2_preview_params_=std::get<StreamingTruePeakLimiterParameters>(parameters);
+    else{
+        const auto found=std::find_if(additional_bindings_.begin(),additional_bindings_.end(),
+            [&](const auto& binding){return binding.instance_id==id;});
+        if(found==additional_bindings_.end())return false;
+        found->parameters=parameters;
+    }
+    return true;
+}
+
+bool MasteringChainState::additional_band_ids_current() const
+{
+    // Keep historical primary-only state semantics, but once additional
+    // ordinary nodes exist, no editor may reuse another module/band ID.
+    if(additional_bindings_.empty())return true;
+    const auto bindings=execution_bindings();
+    if(bindings.size()!=chain_.instances().size())return false;
+    std::vector<core::Uuid> ids{chain_id_};
+    const auto remember=[&](core::Uuid value){
+        if(value.is_nil()||std::find(ids.begin(),ids.end(),value)!=ids.end())return false;
+        ids.push_back(value);return true;
+    };
+    for(const auto& binding:bindings)
+        if(!remember(binding.instance_id.uuid()))return false;
+    for(const auto& binding:bindings){
+        if(const auto* eq=std::get_if<ParametricEqParameters>(&binding.parameters))
+            for(const auto& band:eq->bands())if(!remember(band.band_id()))return false;
+        if(const auto* eq=std::get_if<DynamicEqParameters>(&binding.parameters))
+            for(const auto& band:eq->bands())if(!remember(band.spec().band_id))return false;
+    }
+    return true;
+}
+
+Status MasteringChainState::set_instance_parameters(
+    const ModuleInstanceId& id,const ModuleParameterPayload& parameters)
+{
+    const auto current=execution_binding(id);
+    const auto node=chain_.find_instance(id);
+    if(!registry_||!current||!node||current->parameters.index()!=parameters.index()||
+       node.value()->get().owner()!=ModuleOwner::USER||
+       node.value()->get().link_state()!=ModuleLinkState::UNLINKED||
+       !registry_->create_module(node.value()->get().module_type_id(),parameters))
+        return Status::failure(Error{ErrorCode::InvalidState,"ORDINARY_INSTANCE_EDIT_INVALID"});
+    auto after=*this;
+    if(!after.store_instance_parameters(id,parameters)||!after.additional_band_ids_current())
+        return Status::failure(Error{ErrorCode::InvalidState,"ORDINARY_INSTANCE_EDIT_ID_COLLISION"});
+    if(const auto allowed=admit_m18_chain_mutation("ordinary_instance_parameters");!allowed)return allowed;
+    *this=std::move(after);
     return Status::success();
 }
 

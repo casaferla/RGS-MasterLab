@@ -208,6 +208,10 @@ public:
     [[nodiscard]] std::optional<dsp::ModuleExecutionBinding> execution_binding(
         const dsp::ModuleInstanceId& id) const;
     [[nodiscard]] std::vector<dsp::ModuleExecutionBinding> execution_bindings() const;
+    // Typed editor mutation for exactly the selected instance, sharing
+    // the same M18 owner gate used by primary DSP setters.
+    [[nodiscard]] core::Status set_instance_parameters(
+        const dsp::ModuleInstanceId& id,const dsp::ModuleParameterPayload& parameters);
 
     // Stages an additions-only ordinary graph against this precise base.
     // The returned value is not a Product Apply or project-open authority.
@@ -242,6 +246,9 @@ private:
     }
     [[nodiscard]] core::Status admit_m18_chain_mutation(
         const char* operation) const;
+    [[nodiscard]] bool store_instance_parameters(
+        const dsp::ModuleInstanceId& id,const dsp::ModuleParameterPayload& parameters);
+    [[nodiscard]] bool additional_band_ids_current() const;
     MasteringChainState(
         std::shared_ptr<const dsp::ModuleRegistry> registry,
         rgsml::core::Uuid chain_id,
