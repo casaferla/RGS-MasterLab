@@ -1476,7 +1476,8 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                     &app::ProjectSessionViewModel::autoMatchAmountsRestored,&vm,[&]{
                         boundaryObserved=true;
                         boundaryClosed=!vm.can_start()&&!vm.can_adopt()&&
-                            vm.achieved_match().isEmpty()&&vm.verification_diagnostics_text().isEmpty()&&
+                            vm.achieved_match().isEmpty()&&vm.search_preview_match().isEmpty()&&
+                            vm.verification_diagnostics_text().isEmpty()&&
                             vm.status_text()==QStringLiteral("PROJECT CHANGED / RESETTING");
                     },Qt::DirectConnection);
                 session.project.openProject(QUrl::fromLocalFile(smokePath));
@@ -1498,9 +1499,44 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             }
             return;
         }
+        QVERIFY(vm.search_preview_match().isEmpty());
+        bool sawCoherentPreview=false;
+        qulonglong previousPreviewRevision=0;
+        const auto previewObserver=QObject::connect(&vm,&app::AutoMatchViewModel::changed,&vm,[&]{
+            const auto rows=vm.search_preview_match();
+            if(rows.isEmpty())return;
+            QCOMPARE(rows.size(),qsizetype{5});
+            QVERIFY(vm.achieved_match().isEmpty());
+            const auto first=rows.front().toMap();
+            const auto revision=first.value(QStringLiteral("revision")).toULongLong();
+            const auto phase=first.value(QStringLiteral("phase")).toString();
+            QVERIFY(revision>0&&revision>=previousPreviewRevision);
+            QVERIFY(phase==QStringLiteral("seed")||phase==QStringLiteral("idir"));
+            double sum=0.0;
+            bool complete=true;
+            for(qsizetype i=0;i<rows.size();++i){
+                const auto row=rows[i].toMap();
+                QCOMPARE(row.value(QStringLiteral("revision")).toULongLong(),revision);
+                QCOMPARE(row.value(QStringLiteral("phase")).toString(),phase);
+                const bool available=row.value(QStringLiteral("available")).toBool();
+                QCOMPARE(row.contains(QStringLiteral("rawPercentage")),available);
+                if(available){
+                    const double pct=row.value(QStringLiteral("rawPercentage")).toDouble();
+                    QVERIFY(std::isfinite(pct));
+                    if(i>0)sum+=pct;
+                }else if(i>0)complete=false;
+            }
+            QCOMPARE(first.value(QStringLiteral("available")).toBool(),complete);
+            if(complete)QVERIFY(std::abs(first.value(QStringLiteral("rawPercentage")).toDouble()-sum/4.0)<1e-8);
+            previousPreviewRevision=revision;
+            sawCoherentPreview=true;
+        });
         QVERIFY(vm.startProduct(0.8,0.9,0.85,0.95,0.9));
         qInfo("Canonical VM checkpoint: second search dispatched");
         QTRY_VERIFY_WITH_TIMEOUT(!vm.busy(),900000);
+        QObject::disconnect(previewObserver);
+        QVERIFY(vm.search_preview_match().isEmpty());
+        if(fullTrackBenchmark)QVERIFY(sawCoherentPreview);
         qInfo("Canonical VM checkpoint: second search joined");
         QVERIFY2(vm.can_adopt(),qPrintable(vm.status_text()+QStringLiteral(" / ")+vm.error_text()));
         qInfo("Canonical VM checkpoint: review admitted");
