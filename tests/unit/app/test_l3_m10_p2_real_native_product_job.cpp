@@ -1,3 +1,4 @@
+#include "internal/l3_canonical_host_final_assessment.hpp"
 #include "internal/l3_canonical_host_engine_result_shape.hpp"
 #include "internal/l3_canonical_gain_hypotheses.hpp"
 #include "internal/l3_canonical_headroom_gain.hpp"
@@ -3083,8 +3084,36 @@ private slots:
             QVERIFY(claimed.screen.evidence->native_population==original.native_population);
             claimed.screen.evidence->ticket+="forged";
             QVERIFY(!canonical::restore_host_engine_evidence(claimed,stream,*original.context,store));
+            QVERIFY(integrated->search.screen.winner);
+            const auto& offered=*stream[*integrated->search.screen.winner].candidate;
+            const auto offeredCoordinates=canonical::seed_strength_coordinates(*base,offered,48000,allow);
+            QVERIFY(offeredCoordinates);
+            // A strategy with no IDIR ledger may propose a single measured
+            // candidate. The same host validates it without fabricated scores.
+            const canonical::EngineFinalProposal single{{offered,original.ticket},
+                {offered,original.ticket},*offeredCoordinates};
+            const auto accepted=canonical::assess_host_final_proposal(single,*base,owners,
+                *fixed,*original.context,allow,store);
+            QVERIFY(accepted);
+            QCOMPARE(accepted->anchor_total.total,accepted->candidate_total.total);
+            QVERIFY(!single.authorizes_apply());
+            const canonical::EngineFinalProposal forged{{offered,original.ticket},
+                {offered,"forged-ticket"},*offeredCoordinates};
+            QVERIFY(!canonical::assess_host_final_proposal(forged,*base,owners,
+                *fixed,*original.context,allow,store));
+            auto movedAnchor=*offeredCoordinates;
+            movedAnchor.bindings.front().reference_u+=0.01;
+            const canonical::EngineFinalProposal wrongAnchor{{offered,original.ticket},
+                {offered,original.ticket},movedAnchor};
+            QVERIFY(!canonical::assess_host_final_proposal(wrongAnchor,*base,owners,
+                *fixed,*original.context,allow,store));
+            canonical::SeedPermissions revoked;
+            QVERIFY(!canonical::assess_host_final_proposal(single,*base,owners,
+                *fixed,*original.context,revoked,store));
             store.clear();
             QVERIFY(store.size()==0U);
+            QVERIFY(!canonical::assess_host_final_proposal(single,*base,owners,
+                *fixed,*original.context,allow,store));
             const auto probe=canonical::resolve_engine("QualificationProbe",1U,canonical::EngineScope::qualification);
             QVERIFY(probe);
             std::size_t probeAnchorCalls=0U;
