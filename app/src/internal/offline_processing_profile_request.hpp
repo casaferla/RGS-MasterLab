@@ -1,6 +1,7 @@
 #pragma once
 #include "offline_processing_profile.hpp"
 #include <atomic>
+#include <initializer_list>
 
 namespace rgsml::app::offline {
 // Application-owned live request. A profile is a preference, not a lane
