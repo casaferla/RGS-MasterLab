@@ -1119,7 +1119,43 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             const auto initialNodes=session.masteringChainState->chain().instances();
             QVERIFY(initialNodes.front().active()&&initialNodes[1].active());
             QVERIFY(initialNodes.back().user_bypass()&&session.masteringChainState->streaming_p2_preview_instance_id());
+            // Unlike the physical Product, this fake originally wired
+            // prepare_pcm but NOT handoff_pcm. Applying while PROCESSED
+            // is selected must exercise the replacement sink, not evade it.
+            session.transport.set_pcm_prepare_handler([&session](
+                audio::AudioBufferView view,std::shared_ptr<const void> lease,
+                std::optional<core::RealizationId> id)->core::Status {
+                if(!lease||!id||!id->value||view.frame_count().value()<=0)
+                    return core::Status::failure(core::Error{core::ErrorCode::InvalidState,
+                        "DEFAULT_CHAIN_TEST_PREPARE_REQUIRES_PROCESSED"});
+                session.observed->state=core::PlaybackState::STOPPED;
+                session.observed->position=view.absolute_start_frame();
+                session.observed->duration=view.frame_count();
+                session.observed->audibleRealization={core::AudibleHandoffPhase::NEW,id};
+                return core::Status::success();
+            });
+            unsigned processedHandoffs=0U;
+            session.transport.set_pcm_handoff_handler([&session,&processedHandoffs](
+                audio::AudioBufferView view,std::shared_ptr<const void> lease,
+                std::optional<core::RealizationId> id)->core::Status {
+                const auto current=session.observed->snapshot();
+                if(!lease||!id||!id->value||!current||!current.value()->duration||
+                   current.value()->state!=core::PlaybackState::STOPPED||
+                   current.value()->audibleRealization.phase!=core::AudibleHandoffPhase::NEW||
+                   current.value()->audibleRealization.realizationId!=session.selector.processed_realization_id()||
+                   current.value()->audibleRealization.realizationId==id||
+                   current.value()->position<view.absolute_start_frame()||
+                   current.value()->position>view.absolute_end_frame()||
+                   view.frame_count().value()<=0)
+                    return core::Status::failure(core::Error{core::ErrorCode::InvalidState,
+                        "DEFAULT_CHAIN_TEST_HANDOFF_REQUIRES_CURRENT_PROCESSED"});
+                session.observed->duration=view.frame_count();
+                session.observed->audibleRealization={core::AudibleHandoffPhase::NEW,id};
+                ++processedHandoffs;
+                return core::Status::success();
+            });
             QVERIFY(session.selector.switch_to(app::AuditionTarget::PROCESSED));
+            QCOMPARE(session.observed->audibleRealization.realizationId,initialProcessedId);
             QVERIFY2(vm.startDomain(0),qPrintable(vm.error_text()));
             QTRY_VERIFY_WITH_TIMEOUT(!vm.busy(),180000);
             QVERIFY(ids()==initialIds&&session.masteringChainState->execution_bindings()==initialBindings);
@@ -1130,6 +1166,9 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                 QVERIFY2(vm.status_text()==QStringLiteral("NUMERICAL CHECK PASSED"),
                     qPrintable(vm.status_text()+QStringLiteral(" / ")+vm.error_text()+QStringLiteral("\n")+vm.failure_diagnostics_text()));
                 QVERIFY(vm.can_copy_verification_diagnostics());
+                QVERIFY(processedHandoffs>=1U);
+                QVERIFY(session.selector.processed_realization_id()!=initialProcessedId);
+                QCOMPARE(session.observed->audibleRealization.realizationId,session.selector.processed_realization_id());
                 qInfo("Physical-like default seven-DSP Tonal: actual numerical PASS");
             }else{
                 QVERIFY2(vm.status_text()==QStringLiteral("NO ADMISSIBLE CANDIDATE")||
