@@ -2946,7 +2946,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
     if(v2Replay) {
         namespace can=a::canonical;
         namespace m10=a::m10_frozen;
-        // One immutable full-track population for all three arms. No
+        // One immutable full-track population for all four arms. No
         // live Apply, no UI-dependent result, no historical proxy scores.
         qInfo("V2 AB checkpoint: native replay setup");
         const auto beforePcm=session.selector.processed_realization_snapshot();
@@ -2984,9 +2984,13 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         const a::m09_frozen::NativeP2CoordinatePolicy p2Policy{
             {T::additive_or_linear,-12.0,0.0,0.0,1.0},
             {T::additive_or_linear,-6.0,6.0,0.0,1.0}};
-        for(unsigned arm=0U;arm<3U;++arm) {
-            const char* label=arm==0U?"V1-8":arm==1U?"V1-16":"V2-16";
-            const auto engine=can::resolve_engine(arm==2U?"V2":"V1",1U,can::EngineScope::qualification);
+        std::vector<std::string> serialWitness;
+        long long serialWallMs=0;
+        for(unsigned arm=0U;arm<4U;++arm) {
+            const bool v2=arm>=2U;
+            const bool parallelArm=arm==3U;
+            const char* label=arm==0U?"V1-8":arm==1U?"V1-16":parallelArm?"V2-16-parallel":"V2-16";
+            const auto engine=can::resolve_engine(v2?"V2":"V1",1U,can::EngineScope::qualification);
             QVERIFY(engine);
             auto budget=arm==0U?can::SearchBudget{}:can::v2_seed_budget();
             budget.refinement.max_attempts=12U;
@@ -3000,8 +3004,8 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                 budget.total_attempts,budget.seed_attempts,budget.refinement.max_attempts,budget.reserved_fresh_attempts);
             can::SeedPermissions allow;allow.allow_payload_change.fill(true);allow.allow_activation.fill(true);
             allow.allow_ordinary_additions=true;
-            allow.allow_existing_activation=arm==2U;
-            allow.allow_existing_band_addition=arm==2U;
+            allow.allow_existing_activation=v2;
+            allow.allow_existing_band_addition=v2;
             unsigned serial=0U;
             const auto allocate=[&] {
                 core::Uuid::Bytes bytes{};bytes[0]=0xe7;
@@ -3012,11 +3016,25 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                 bytes[15]=static_cast<std::uint8_t>(n);
                 return core::Uuid{bytes};
             };
+            std::optional<can::SeedBatchRuntime> parallelRuntime;
+            std::optional<can::SeedParallelContext> parallelContext;
+            if(parallelArm){
+                const auto view=owners->current_prepared->view();
+                const auto envelope=rgsml::app::offline::analysis_pair_qualification_envelope(
+                    static_cast<std::uint64_t>(view.frame_count().value()),
+                    static_cast<std::uint64_t>(view.format().channel_count()));
+                QVERIFY(envelope);
+                parallelRuntime.emplace(*envelope);QVERIFY(parallelRuntime->begin());
+                parallelContext.emplace(can::SeedParallelContext{*parallelRuntime,{},[]{
+                    return rgsml::app::offline::current_resource_sample(true);
+                }});
+            }
             const auto started=std::chrono::steady_clock::now();
             const auto run=can::run_mixed_ordinary_native_search(*base,*owners,*pair.value(),*fixed,spec,
                 policy.exact_generation,policy.amount,policy.requested,policy.independent_ceiling_db_tp,
                 policy.file_based_lra_policy_attested,budget,allow,allocate,operation.value()->protected_ids,
-                p2Policy,nullptr,nullptr,nullptr,*engine);
+                p2Policy,nullptr,parallelContext?&*parallelContext:nullptr,nullptr,*engine);
+            const auto wallMs=static_cast<long long>(a::native_elapsed_ms(started));
             QVERIFY(run&&run->experiment&&!run->authorizes_apply());
             const auto& result=*run->experiment;
             const auto summary=result.host_summary();
@@ -3028,7 +3046,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                 static_cast<long long>(a::native_elapsed_ms(started)));
             QVERIFY(run->stream.entries.size()<=budget.seed_attempts);
             const auto complementCount=result.search.complements?result.search.complements->attempts.size():0U;
-            QVERIFY(complementCount<=(arm==2U?2U:0U));
+            QVERIFY(complementCount<=(v2?2U:0U));
             qInfo("V2 AB complement arm=%s attempts=%zu winner=%d idir_attempts=%zu",label,complementCount,
                 result.search.complements&&result.search.complements->winner?1:0,
                 result.search.refinement?result.search.refinement->ledger.attempts.size():0U);
@@ -3040,9 +3058,44 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                 if(attempt.accepted)++guidedAccepted;
             }
             QVERIFY(guidedAccepted<=guidedAdmitted&&guidedAdmitted<=guided);
-            QVERIFY(arm==2U||guided==0U);
+            QVERIFY(v2||guided==0U);
             qInfo("V2 AB M20 guidance arm=%s attempts=%zu admitted=%zu accepted=%zu",
                 label,guided,guidedAdmitted,guidedAccepted);
+            if(v2){
+                std::vector<std::string> witness{can::engine_terminal_name(summary.terminal),
+                    std::to_string(result.total_attempts()),std::to_string(summary.receipts),
+                    std::to_string(summary.fresh_attempts)};
+                for(const auto& entry:run->stream.entries){
+                    QVERIFY(entry.candidate);
+                    witness.push_back(can::music_report::graph_digest(entry.candidate->candidate_identity));
+                }
+                std::size_t joined=0U,companions=0U,fallbacks=0U;
+                if(result.search.refinement){
+                    const auto& ledger=result.search.refinement->ledger;
+                    QVERIFY(ledger.reconciled());
+                    joined=ledger.joined_attempts;companions=ledger.companion_completed;fallbacks=ledger.serial_fallbacks;
+                    for(const auto& attempt:ledger.attempts){
+                        witness.push_back(can::music_report::graph_digest(attempt.trial_identity));
+                        witness.push_back(std::to_string(attempt.accepted));
+                    }
+                }
+                if(result.host_verified_proposal_ready()){
+                    QVERIFY(result.fresh&&result.selected_candidate);
+                    witness.push_back(can::music_report::graph_digest(result.selected_candidate->candidate_identity));
+                    witness.push_back(result.fresh->evidence().fresh_pcm_sha256);
+                }
+                qInfo("V2 AB IDIR workers arm=%s joined=%zu companion=%zu fallback=%zu wall_ms=%lld",
+                    label,joined,companions,fallbacks,wallMs);
+                if(!parallelArm){
+                    QVERIFY(joined==0U&&companions==0U);
+                    serialWitness=std::move(witness);serialWallMs=wallMs;
+                }else{
+                    QVERIFY(parallelRuntime&&parallelRuntime->clean());
+                    QVERIFY(!serialWitness.empty()&&witness==serialWitness);
+                    qInfo("V2 AB parallel parity exact=1 idir_companion_witnessed=%d serial_ms=%lld parallel_ms=%lld",
+                        companions>0U?1:0,serialWallMs,wallMs);
+                }
+            }
             // Topology telemetry only: inspect actual seed drafts, not the
             // nominal generator family. No additional renders or scoring.
             const auto eqBands=[](const auto& binding)->std::size_t {
