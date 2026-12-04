@@ -83,6 +83,14 @@ template<class Evaluate>
             if(!ranks)return {};
             if(ranks->empty())break;
             auto block=ranks->front().slot;
+            // V2 only: start each pass with a routed residual of the
+            // weakest measured corrective domain, if one is reachable.
+            // Subsequent blocks retain the balanced residual order.
+            if(spectral_context&&policy.balanced_residual_priority&&block_count==0U){
+                const auto weak=weakest_domain_idir_slot(out.evidence.residuals,fixed,
+                    out.evidence.target,pending,summarize_attempt(out.evidence).domain_proximity);
+                if(weak)block=*weak;
+            }
             if(policy.reserve_second_pass&&policy.gain_coupled_second_pass&&pass>0U&&eligible[0]&&
                policy.max_attempts-out.ledger.attempts.size()>=4U){
                 const auto coupled=std::find_if(ranks->begin(),ranks->end(),[](const auto& rank){
