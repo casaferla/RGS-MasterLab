@@ -34,9 +34,11 @@ namespace rgsml::app::l3_automatch::canonical {
     const auto changes=draft_delta(baseline,candidate);
     if(!changes)return false;
     for(const auto& change:*changes){
-        // Current direct existing-instance path edits active processors
-        // only. Additional processors use the separate explicit add seam.
-        if(change.prior_bypass||change.next_bypass)return false;
+        // V1 keeps the previous guard. V2 can explicitly authorize
+        // activation, but never override a suspended/disabled instance
+        // or activate another family's payload outside the domain mask.
+        if(change.next_bypass||(change.prior_bypass&&!permissions.allow_existing_activation))return false;
+        if(change.prior_bypass&&!permissions.allow_activation[*slot_index(change.slot)])return false;
         if(change.slot==Slot::peq){
             const auto* before=std::get_if<dsp::ParametricEqParameters>(&change.before);
             const auto* after=std::get_if<dsp::ParametricEqParameters>(&change.after);
@@ -44,6 +46,8 @@ namespace rgsml::app::l3_automatch::canonical {
             for(std::size_t k=0;k<before->bands().size();++k){
                 const auto& a=before->bands()[k];
                 const auto& b=after->bands()[k];
+                // Activation makes even unchanged enabled bands audible.
+                if(change.prior_bypass&&b.enabled()&&!direct_endpoint_peq_routing_permitted(b.routing(),corrective))return false;
                 if(a==b)continue;
                 if(a.band_id()!=b.band_id()||a.routing()!=b.routing()||
                    !a.enabled()||!b.enabled()||
