@@ -3044,8 +3044,8 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                         if(prior.instance_id()!=node.instance_id())continue;
                         retained=true;
                         if(!prior.active()&&node.active())++activated;
-                        const auto before=eqBands(base->bindings[k]);
-                        if(count>before)retainedBandGrowth+=count-before;
+                        const auto priorBandCount=eqBands(base->bindings[k]);
+                        if(count>priorBandCount)retainedBandGrowth+=count-priorBandCount;
                         break;
                     }
                     if(!retained)++newNodes;
