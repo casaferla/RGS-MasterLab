@@ -10,6 +10,7 @@ namespace rgsml::app::l3_automatch::canonical {
 struct M20LocatedLoss final {
     double frequency_hz{},contribution{};
     dsp::EqRouting routing{dsp::EqRouting::STEREO};
+    double target_minus_current{}; // signed native residual, not an assumed gain in dB
 };
 [[nodiscard]] inline std::vector<M20LocatedLoss> m20_tonal_losses(
     const m11_frozen::NativeFixedPopulation& population,const NativeDraftQualification& measured,
@@ -46,7 +47,7 @@ struct M20LocatedLoss final {
             cell.binding_index>=15U&&cell.binding_index<=17U;
         if(!relevant||cell.contribution<=0.0)continue;
         const auto location=locate_native_residual_frequency(population,cell);
-        if(location)out.push_back({location->center_hz,cell.contribution});
+        if(location)out.push_back({location->center_hz,cell.contribution,dsp::EqRouting::STEREO,cell.target_minus_current});
     }
     return out;
 }
