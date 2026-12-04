@@ -83,20 +83,27 @@ template<class Evaluate>
             if(!ranks)return {};
             if(ranks->empty())break;
             auto block=ranks->front().slot;
+            std::optional<std::size_t> focused_domain;
             // V2 only: start each pass with a routed residual of the
             // weakest measured corrective domain, if one is reachable.
             // Subsequent blocks retain the balanced residual order.
             if(spectral_context&&policy.balanced_residual_priority&&block_count==0U){
+                const auto proximity=summarize_attempt(out.evidence).domain_proximity;
                 const auto weak=weakest_domain_idir_slot(out.evidence.residuals,fixed,
-                    out.evidence.target,pending,summarize_attempt(out.evidence).domain_proximity);
-                if(weak)block=*weak;
+                    out.evidence.target,pending,proximity);
+                if(weak){
+                    block=*weak;focused_domain=weakest_corrective_domain(fixed,proximity);
+                }
             }
             if(policy.reserve_second_pass&&policy.gain_coupled_second_pass&&pass>0U&&eligible[0]&&
                policy.max_attempts-out.ledger.attempts.size()>=4U){
                 const auto coupled=std::find_if(ranks->begin(),ranks->end(),[](const auto& rank){
                     return rank.slot!=Slot::input_gain&&rank.slot!=Slot::p2;
                 });
-                if(coupled!=ranks->end())block=coupled->slot;
+                if(coupled!=ranks->end()){
+                    if(block!=coupled->slot)focused_domain.reset();
+                    block=coupled->slot;
+                }
             }
             const auto index=slot_index(block);if(!index)return {};
             pending[*index]=false;
@@ -124,7 +131,7 @@ template<class Evaluate>
                     std::vector<std::size_t> preferred;
                     if(spectral_context&&(block==Slot::peq||block==Slot::dynamic_eq)){
                         const auto losses=m20_tonal_losses(*spectral_context,out.evidence,fixed,block,side_grid);
-                        preferred=m20_tonal_probe_order(out.incumbent,*current,losses,block,&m20_guided);
+                        preferred=m20_domain_probe_order(out.incumbent,*current,losses,block,focused_domain,&m20_guided);
                     }
                     auto work=next_slot_pair(baseline,out.incumbent,*current,block,step,cursor,seen,preferred);
                     if(!work)return {};
