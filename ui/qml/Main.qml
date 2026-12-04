@@ -2770,7 +2770,7 @@ ApplicationWindow {
                                         return false
                                 }
                                 return autoMatchActionUnderlight.visible ===
-                                    (adaptiveContextWorkspace.matching && root.autoMatchBreathing)
+                                    (adaptiveContextWorkspace.matching && !adaptiveContextWorkspace.directMatching && root.autoMatchBreathing)
                             }
                             function verifyAmountLayout() {
                                 if (!totalAmount.geometryValid(adaptiveContextWorkspace)
@@ -3098,7 +3098,7 @@ ApplicationWindow {
                                                 anchors.fill: parent
                                                 z: 1
                                                 clip: true
-                                                visible: adaptiveContextWorkspace.matching && root.autoMatchBreathing
+                                                visible: adaptiveContextWorkspace.matching && !adaptiveContextWorkspace.directMatching && root.autoMatchBreathing
                                                 opacity: root.autoMatchBreath * 0.78
                                                 Rectangle {
                                                     id: autoMatchActionUnderlightHalo
