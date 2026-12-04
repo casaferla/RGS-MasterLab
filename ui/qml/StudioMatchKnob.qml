@@ -187,9 +187,9 @@ Item {
             border.width: root.prominent ? 2 : 1
             border.color: root.directVisualState === "disabled" ? "#26343E"
                 : root.directVisualState === "pressed" ? "#324A5B"
-                : root.directVisualState === "active" ? root.accentColor
+                : root.directVisualState === "active" ? "#425A69"
                 : root.directHovered ? (root.prominent ? "#66DCFF" : "#527084")
-                : root.prominent ? root.accentColor : "#324A5B"
+                : "#324A5B"
             gradient: Gradient {
                 GradientStop { position: 0; color: root.directVisualState === "pressed" ? "#07131B"
                     : root.directVisualState === "disabled" ? "#17232C"
@@ -229,9 +229,9 @@ Item {
             height: width
             radius: width / 2
             color: "transparent"
-            border.width: 2
-            border.color: root.accentColor
-            opacity: root.breathingPhase * 0.65
+            border.width: root.prominent ? 3 : 2
+            border.color: Qt.lighter(root.accentColor, 1.4)
+            opacity: 0.12 + 0.88 * Math.max(0, Math.min(1, (root.breathingPhase - 0.42) / 0.58))
         }
     Canvas {
         id: dial
@@ -370,8 +370,8 @@ Item {
     Text {
         anchors.centerIn: parent
         objectName: "autoMatchCenterReadout"
-        width: parent.width * (root.directEndpoint ? 0.54 : 0.39)
-        height: parent.height * 0.36
+        width: parent.width * (root.directEndpoint ? 0.76 : 0.39)
+        height: parent.height * (root.directEndpoint ? 0.44 : 0.36)
         visible: root.pushControl || root.showAchieved
         horizontalAlignment: Text.AlignHCenter
         verticalAlignment: Text.AlignVCenter
