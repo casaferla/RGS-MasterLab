@@ -29,4 +29,38 @@ namespace rgsml::app::l3_automatch::canonical {
     });
     return result;
 }
+// Give the weakest measured corrective domain one scheduling opportunity
+// per pass. The ordinary balanced order and strict acceptance are unchanged.
+// Missing measurements never turn into fabricated zero proximity.
+[[nodiscard]] inline std::optional<Slot> weakest_domain_idir_slot(
+    const BindingResiduals& residuals,const m10_frozen::TargetCost& fixed,
+    const m10_frozen::TargetCost& current,const InteractionMask& eligible,
+    const std::array<std::optional<double>,4>& proximity) {
+    std::optional<std::size_t> weakest;
+    for(std::size_t d=0;d<proximity.size();++d){
+        if(!fixed.domain_loss[d])continue;
+        if(!proximity[d]||!std::isfinite(*proximity[d]))return {};
+        if(!weakest||*proximity[d]<*proximity[*weakest])weakest=d;
+    }
+    if(!weakest)return {};
+    const auto attribution=balanced_residual_attribution(residuals,fixed,current);
+    if(!attribution)return {};
+    std::array<double,7> weights{};
+    for(std::size_t i=0;i<attribution->contributions.size();++i){
+        if(static_cast<std::size_t>(m07_frozen::kBindings[i].domain)!=*weakest)continue;
+        const auto routes=residual_routes(m07_frozen::kBindings[i].binding_id);
+        std::size_t available=0U;
+        for(std::size_t k=0;k<routes.size();++k)if(routes[k]&&eligible[k])++available;
+        if(!available)continue;
+        const auto share=attribution->contributions[i]/static_cast<double>(available);
+        for(std::size_t k=0;k<routes.size();++k)if(routes[k]&&eligible[k])weights[k]+=share;
+    }
+    std::optional<Slot> selected;
+    double best=0.0;
+    for(std::size_t k=0;k<weights.size();++k){
+        if(!std::isfinite(weights[k]))return {};
+        if(weights[k]>best){best=weights[k];selected=static_cast<Slot>(k);}
+    }
+    return selected;
+}
 } // namespace rgsml::app::l3_automatch::canonical
