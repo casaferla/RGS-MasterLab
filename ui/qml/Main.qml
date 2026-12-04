@@ -1125,8 +1125,14 @@ ApplicationWindow {
                     + "\nDrag vertically or use the wheel / arrow keys in 1% steps."
                 accentColor: amountControl.hue
                 breathingPhase: root.autoMatchBreath
+                // The selected endpoint is the work request, not the
+                // currently evaluated DSP family. TOTAL remains idle on
+                // single-domain requests, including zero/absent preview.
                 breathingEnabled: amountControl.matching && root.autoMatchBreathing
-                    && (amountControl.amountIndex === 0 || (root.autoMatchDomainMask & (1 << (amountControl.amountIndex - 1))) !== 0)
+                    && (amountControl.directMode
+                        ? amountControl.amountStore.lastEndpointIndex === amountControl.amountIndex
+                            || (amountControl.amountStore.lastEndpointIndex === 0 && amountControl.amountIndex > 0)
+                        : amountControl.amountIndex === 0 || (root.autoMatchDomainMask & (1 << (amountControl.amountIndex - 1))) !== 0)
                 achievedAvailable: !amountControl.buttonMode && amountControl.achievedReport !== null
                 achievedScope: amountControl.amountIndex === 0 && achievedAvailable
                     && amountControl.achievedReport.requestedDomainCount !== undefined
@@ -2247,6 +2253,11 @@ ApplicationWindow {
                             enabled: !!root.appAutoMatchModel
                                 && root.appAutoMatchModel.canCopyVerificationDiagnostics === true
                             onTriggered: root.appAutoMatchModel.copyVerificationDiagnostics()
+                        }
+                        StudioMenuItem {
+                            text: "Copy AutoMatch diagnostics"
+                            enabled: root.autoMatchDiagnosticsAvailable
+                            onTriggered: root.appAutoMatchModel.copyFailureDiagnostics()
                         }
                         MenuSeparator { }
                         StudioMenuItem { text: "Preferences"; enabled: false }
