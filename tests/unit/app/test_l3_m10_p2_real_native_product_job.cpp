@@ -65,6 +65,7 @@
 #include "internal/l3_canonical_existing_instance_seeds.hpp"
 #include "internal/l3_canonical_existing_instance_native_search.hpp"
 #include "internal/l3_canonical_mixed_ordinary_native_search.hpp"
+#include "internal/l3_canonical_engine_v2_activation_seeds.hpp"
 #include "internal/l3_canonical_joint_requests.hpp"
 #include "internal/l3_canonical_native_scheduled_search.hpp"
 #include "internal/l3_canonical_d12_risk.hpp"
@@ -1697,6 +1698,45 @@ private slots:
         QVERIFY(!canonical::delta_complexity(*base,tampered));
         auto protectedBase=canonical_fixture(true);QVERIFY(protectedBase);
         QVERIFY(!canonical::ordinary_addition_family_seed(*protectedBase,bank,withP2,all,allocations,{}));
+    }
+    void canonicalV2ActivationPreservesIdentityPermissionsAndP2() {
+        using T=a::m10_frozen::Transform;
+        const auto base=canonical_fixture();QVERIFY(base);
+        canonical::SeedPermissions all;all.allow_payload_change.fill(true);all.allow_activation.fill(true);
+        all.allow_ordinary_additions=true;
+        const std::array<bool,4> loudness{false,false,false,true};
+        const a::m09_frozen::NativeP2CoordinatePolicy p2Policy{
+            {T::additive_or_linear,-12.0,0.0,-1.0,1.0},
+            {T::additive_or_linear,-6.0,6.0,0.0,1.0}};
+        const canonical::SearchBudget budget{};
+        const canonical::EngineSeedRequest request{*base,48000,loudness,0.0,budget,all,{},p2Policy};
+        QVERIFY(!canonical::build_v2_activation_seeds(request));
+        all.allow_existing_activation=true;
+        const auto stream=canonical::build_v2_activation_seeds(request);
+        QVERIFY(stream&&!stream->entries.empty()&&stream->additive==0U);
+        QVERIFY(canonical::valid_host_seed_output(request,*stream));
+        const auto& original=std::get<dsp::StreamingTruePeakLimiterParameters>(base->bindings.back().parameters);
+        bool coupled=false,drive=false;
+        for(const auto& entry:stream->entries){
+            const auto& candidate=*entry.candidate;
+            QVERIFY(candidate.chain.instances().back().active());
+            QCOMPARE(candidate.chain.instances().size(),base->chain.instances().size());
+            QVERIFY(candidate.chain.instances().back().instance_id()==base->chain.instances().back().instance_id());
+            const auto& p2=std::get<dsp::StreamingTruePeakLimiterParameters>(candidate.bindings.back().parameters);
+            QCOMPARE(p2.ceiling_db_tp(),original.ceiling_db_tp());
+            QCOMPARE(p2.margin_percent(),original.margin_percent());
+            drive|=candidate.bindings.back()!=base->bindings.back();
+            coupled|=candidate.bindings.front()!=base->bindings.front()&&candidate.bindings.back()!=base->bindings.back();
+            QVERIFY(canonical::direct_endpoint_candidate_permitted(*base,candidate,all,loudness));
+            auto old=all;old.allow_existing_activation=false;
+            QVERIFY(!canonical::direct_endpoint_candidate_permitted(*base,candidate,old,loudness));
+            for(std::size_t i=1;i+1<base->bindings.size();++i)
+                QVERIFY(candidate.bindings[i]==base->bindings[i]&&candidate.chain.instances()[i]==base->chain.instances()[i]);
+        }
+        QVERIFY(drive&&coupled);
+        all.allow_activation[6]=false;
+        const auto denied=canonical::build_v2_activation_seeds(request);
+        QVERIFY(denied&&denied->entries.empty());
     }
     void canonicalExistingInstanceSeedsRespectDomainIdentityAndP2() {
         using F=a::m09_frozen::NativeField;
