@@ -1,6 +1,7 @@
 #pragma once
 #include "l3_canonical_engine_v1_mixed_seeds.hpp"
 #include "l3_canonical_engine_v2_mixed_seeds.hpp"
+#include "l3_canonical_engine_v2_frequency.hpp"
 #include "l3_canonical_engine_qualification_existing_seeds.hpp"
 #include "l3_canonical_host_seed_output.hpp"
 #include "l3_canonical_native_bank.hpp"
@@ -55,7 +56,22 @@ struct MixedOrdinaryNativeSearch final {
     },[]()->std::optional<MixedOrdinarySeedStream>{return {};},[&]{
         return build_qualification_existing_seeds(seed_request,cancellation);
     },[&]{
-        return build_engine_v2_mixed_seeds(seed_request,allocate,derive_bank,cancellation);
+        // Capture the immutable M09 interval evidence while deriving the
+        // bank once. V1 and its allocation order stay unchanged.
+        std::vector<V2FrequencyAuthority> authority;
+        const auto v2_bank=[&](auto checked_allocate,const auto& protected_ids){
+            auto bank=derive_bank(checked_allocate,protected_ids);
+            if(bank){
+                const auto geometry=m09_frozen::derive_native_fixed_seed_geometry(fixed,originals,spec,
+                    static_cast<std::uint32_t>(rate));
+                if(geometry)authority=v2_bank_frequency_authority(*bank,*geometry);
+            }
+            return bank;
+        };
+        auto proposed=build_engine_v2_mixed_seeds(seed_request,allocate,v2_bank,cancellation);
+        if(!proposed||!extend_v2_frequency_inventories(seed_request,*proposed,authority,cancellation))
+            return std::optional<MixedOrdinarySeedStream>{};
+        return proposed;
     });
     if(!stream||!valid_host_seed_output(seed_request,*stream))return {};
     MixedOrdinaryNativeSearch out{std::move(*stream),{}};

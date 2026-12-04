@@ -1857,6 +1857,27 @@ private slots:
         QVERIFY(std::none_of(shape->bindings.begin(),shape->bindings.end(),[](const auto& item){
             return item.request.field==Field::frequency_hz;
         }));
+        // Synthetic interval fixture, not evidence about musical fit.
+        canonical::MixedOrdinarySeedStream frequencyStream;
+        frequencyStream.entries.push_back(p->entry);frequencyStream.anchors.push_back(*shape);
+        frequencyStream.existing=1U;
+        QVERIFY(canonical::extend_v2_frequency_inventories(t,frequencyStream,{}));
+        QCOMPARE(frequencyStream.anchors.front().bindings.size(),shape->bindings.size());
+        const std::array<canonical::V2FrequencyAuthority,1> authority{{
+            {canonical::Slot::peq,peq.value()->band_id(),{1000.0,1600.0}}}};
+        QVERIFY(canonical::extend_v2_frequency_inventories(t,frequencyStream,authority));
+        const auto& frequencyAnchor=frequencyStream.anchors.front();
+        const auto frequency=std::find_if(frequencyAnchor.bindings.begin(),frequencyAnchor.bindings.end(),[](const auto& item){
+            return item.request.field==Field::frequency_hz;
+        });
+        QVERIFY(frequency!=frequencyAnchor.bindings.end());
+        QCOMPARE(frequency->transform.lower(),1000.0);
+        QCOMPARE(frequency->transform.upper(),1600.0);
+        std::vector<double> frequencyValues;
+        for(const auto& item:frequencyAnchor.bindings)frequencyValues.push_back(item.initial_u);
+        frequencyValues[static_cast<std::size_t>(frequency-frequencyAnchor.bindings.begin())]=0.75;
+        const auto moved=canonical::decode_coordinates(*base,pc,frequencyAnchor,frequencyValues);
+        QVERIFY(moved&&canonical::direct_endpoint_candidate_permitted(*base,*moved,all,tonal));
         std::vector<double> shapeValues;
         for(const auto& item:shape->bindings)shapeValues.push_back(item.initial_u);
         const auto shapeIndex=static_cast<std::size_t>(hasShape-shape->bindings.begin());
