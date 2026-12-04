@@ -181,6 +181,10 @@ target_link_libraries(rgsml_project_session_tests PRIVATE
 # This is a test-only object format switch, not a DSP or FP option.
 if(MSVC)
     target_compile_options(rgsml_project_session_tests PRIVATE /bigobj)
+    # CI209 QtTest exception 0xc00000fd during full-track setup.
+    # Reserve 8 MiB for the large integration harness, not the Product.
+    # Keep compiler warnings, native gates and DSP options unchanged.
+    target_link_options(rgsml_project_session_tests PRIVATE /STACK:8388608)
 endif()
 rgsml_apply_project_warnings(rgsml_project_session_tests)
 add_test(NAME rgsml_project_session_tests COMMAND rgsml_project_session_tests

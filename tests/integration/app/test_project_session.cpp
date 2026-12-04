@@ -883,10 +883,13 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
     QVERIFY(initialSnapshot);
 
 
+    if(v2Replay)qInfo("V2 AB checkpoint: source selection begin");
     session.source.selectSource(QUrl::fromLocalFile(sourcePath));
     QVERIFY(session.source.has_source());
+    if(v2Replay)qInfo("V2 AB checkpoint: reference selection begin");
     session.gold.selectGold(QUrl::fromLocalFile(referencePath));
     QVERIFY(session.gold.has_gold());
+    if(v2Replay)qInfo("V2 AB checkpoint: source and reference selected");
     QCOMPARE(session.source.sample_rate_hz(),static_cast<qint64>(nativeRateHz));
     QVERIFY(session.gold.gold_resource());
     if(!fullTrackBenchmark)
@@ -2945,6 +2948,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         namespace m10=a::m10_frozen;
         // One immutable full-track population for all three arms. No
         // live Apply, no UI-dependent result, no historical proxy scores.
+        qInfo("V2 AB checkpoint: native replay setup");
         const auto beforePcm=session.selector.processed_realization_snapshot();
         const auto beforeBindings=session.masteringChainState->execution_bindings();
         const auto owners=can::capture_canonical_live_registry_scope(*captured);QVERIFY(owners);
@@ -2970,6 +2974,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         QVERIFY(fixed);
         const auto fixedDigest=can::numerical_population_digest(fixed->measured_fixed);
         QCOMPARE(fixedDigest.size(),std::size_t{64});
+        qInfo("V2 AB checkpoint: immutable Fixed measured");
         const auto fixedProximity=a::m08_frozen::measure_native_gold_proximity(fixed->measured_fixed,policy.requested,true);
         QVERIFY(fixedProximity.canonical_population_current);
         qInfo("V2 AB fixed sha256=%s graph=%s total_cap=32 amount=1 ceiling=0",
