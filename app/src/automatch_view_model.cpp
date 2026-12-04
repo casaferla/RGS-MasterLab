@@ -9,6 +9,7 @@
 #include <QGuiApplication>
 #include <QClipboard>
 #include <QScopedValueRollback>
+#include <QSettings>
 #include <cmath>
 #include <algorithm>
 #include <limits>
@@ -17,6 +18,10 @@ namespace rgsml::app {
 namespace a=l3_automatch;
 namespace can=a::canonical;
 namespace {
+constexpr auto processing_profile_setting="AutoMatch/ProcessingProfile";
+QSettings processing_profile_settings() {
+    return QSettings(QStringLiteral("RGS MasterLab"),QStringLiteral("RGS MasterLab"));
+}
 core::Uuid new_uuid() {
     const auto parsed=core::Uuid::parse(QUuid::createUuid().toString(QUuid::WithoutBraces).toStdString());
     return parsed?*parsed.value():core::Uuid{};
@@ -29,6 +34,12 @@ AutoMatchViewModel::AutoMatchViewModel(Action::Controllers product,const Action:
      canonicalAction_(std::make_unique<can::CleanProductAction>(product,fanout,selector,gold)),
      direct_ordinary_product_(direct_ordinary_product)
 {
+    if(endpoint_direct_mode()) {
+        auto settings=processing_profile_settings();
+        const auto key=settings.value(QString::fromLatin1(processing_profile_setting),QStringLiteral("auto")).toString();
+        if(const auto profile=offline::profile_from_storage(key.toStdString()))
+            (void)processing_profile_->restore(*profile);
+    }
     timer_.setInterval(100);
     connect(&timer_,&QTimer::timeout,this,&AutoMatchViewModel::refresh);
     connect(&product_.upstream.source,&SourceSelectionViewModel::sourceChanged,
@@ -75,9 +86,31 @@ void AutoMatchViewModel::bind_offline_transport(PlaybackTransportViewModel& tran
         offline_playback_->publish(false);
         const auto prior=direct_transport_stopped_;
         direct_transport_stopped_=false;
-        if(direct_ordinary_product_&&prior)emit changed();
+        if((direct_ordinary_product_&&prior)||endpoint_direct_mode())emit changed();
     });
     refresh_offline_playback();
+    if(processing_profiles_available())emit changed();
+}
+bool AutoMatchViewModel::processing_profiles_available()const noexcept {
+#if defined(_WIN32) && defined(_M_X64)
+    return endpoint_direct_mode()&&offline_transport_&&
+        qEnvironmentVariableIntValue("RGSML_AM_PAR_IDLE_QUALIFICATION")==1;
+#else
+    return false;
+#endif
+}
+QString AutoMatchViewModel::processing_profile_key()const {
+    const auto key=offline::profile_storage_key(processing_profile_->requested());
+    return QString::fromLatin1(key.data(),static_cast<qsizetype>(key.size()));
+}
+bool AutoMatchViewModel::toggleProcessingProfile(const QString& key) {
+    if(!owner()||!processing_profiles_available())return false;
+    const auto pressed=offline::profile_from_storage(key.toStdString());
+    if(!pressed||!processing_profile_->toggle(*pressed))return false;
+    auto settings=processing_profile_settings();
+    settings.setValue(QString::fromLatin1(processing_profile_setting),processing_profile_key());
+    emit changed();
+    return true;
 }
 void AutoMatchViewModel::refresh_offline_playback() {
     if(!owner())return;
@@ -720,6 +753,8 @@ bool AutoMatchViewModel::start_impl(double total,double tonal,double dynamics,do
         operation.value()->policy.qualify_independent_original_pair=true;
         operation.value()->policy.qualify_independent_analyzers=true;
         operation.value()->policy.qualify_independent_candidate_pairs=true;
+        if(canonical&&direct_endpoint&&processing_profiles_available())
+            operation.value()->policy.processing_profile=processing_profile_;
     }
 #endif
     if(canonical){

@@ -2,6 +2,7 @@
 #include "internal/l3_native_qt_product_action.hpp"
 #include "internal/l3_manual_match_transfer_project.hpp"
 #include "internal/l3_automatch_product_route.hpp"
+#include "internal/offline_processing_profile_request.hpp"
 #include <future>
 #include <QObject>
 #include <QString>
@@ -49,6 +50,8 @@ class AutoMatchViewModel final : public QObject {
     Q_PROPERTY(QStringList evaluatingDspTypes READ evaluating_dsp_types NOTIFY changed)
     Q_PROPERTY(int evaluatingDomainMask READ evaluating_domain_mask NOTIFY changed)
     Q_PROPERTY(bool breathingActive READ breathing_active NOTIFY changed)
+    Q_PROPERTY(bool processingProfilesAvailable READ processing_profiles_available NOTIFY changed)
+    Q_PROPERTY(QString processingProfileKey READ processing_profile_key NOTIFY changed)
 public:
     using Action=l3_automatch::NativeQtProductAction;
     AutoMatchViewModel(Action::Controllers product,const Action::Fanout& fanout,
@@ -102,6 +105,9 @@ public:
     [[nodiscard]] QStringList evaluating_dsp_types()const;
     [[nodiscard]] int evaluating_domain_mask()const;
     [[nodiscard]] bool breathing_active()const;
+    [[nodiscard]] bool processing_profiles_available()const noexcept;
+    [[nodiscard]] QString processing_profile_key()const;
+    Q_INVOKABLE bool toggleProcessingProfile(const QString& key);
     // All values are captured once before dispatch; the ceiling is the
     // independent AutoMatch/M16 safety limit, never the WAV Export setting.
     // Product presents only the five artistic amounts. The independent
@@ -153,6 +159,8 @@ private:
     bool direct_transport_stopped_{};
     std::shared_ptr<offline::PlaybackAdmission> offline_playback_=
         std::make_shared<offline::PlaybackAdmission>();
+    std::shared_ptr<offline::ProcessingProfileRequest> processing_profile_=
+        std::make_shared<offline::ProcessingProfileRequest>();
     void refresh_offline_playback();
     using TransferResult=core::Result<l3_automatch::ManualMatchTransferAudition>;
     std::shared_ptr<std::atomic<bool>> transfer_cancel_;

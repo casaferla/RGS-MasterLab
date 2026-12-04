@@ -3025,10 +3025,8 @@ ApplicationWindow {
                                             font.weight: Font.Bold
                                             elide: Text.ElideRight
                                         }
-                                        // PO-approved location; visual-only until the
-                                        // Resource Manager owns the profile request.
-                                        // No selected state, no action and no implicit
-                                        // activation of experimental parallel execution.
+                                        // Resource request controls. Enable only on a native
+                                        // AM-PAR route that consumes the live request.
                                         Row {
                                             id: processingProfileRow
                                             objectName: "processingProfileRow"
@@ -3039,15 +3037,17 @@ ApplicationWindow {
                                             Repeater {
                                                 id: processingProfileButtons
                                                 model: [
-                                                    { key: "profile-background", title: "Background" },
-                                                    { key: "profile-balanced", title: "Balanced" },
-                                                    { key: "profile-high-performance", title: "High Performance" }
+                                                    { key: "profile-background", storageKey: "background", title: "Background", hint: "One worker; reduced offline thread priority." },
+                                                    { key: "profile-balanced", storageKey: "balanced", title: "Balanced", hint: "Up to two workers; normal offline thread priority." },
+                                                    { key: "profile-high-performance", storageKey: "high-performance", title: "High Performance", hint: "Up to two workers; elevated offline thread priority." }
                                                 ]
                                                 delegate: Item {
                                                     id: profileSlot
                                                     required property var modelData
                                                     property alias profileButton: profilePlaceholder
                                                     property alias profileGlyph: profileIcon
+                                                    readonly property bool canSelect: adaptiveContextWorkspace.directMatching && !!root.appAutoMatchModel && root.appAutoMatchModel.processingProfilesAvailable
+                                                    readonly property bool requestedSelected: canSelect && root.appAutoMatchModel.processingProfileKey === modelData.storageKey
                                                     width: (processingProfileRow.width - 2 * processingProfileRow.spacing) / 3
                                                     height: processingProfileRow.height
                                                     StudioTooltipDwell {
@@ -3056,21 +3056,23 @@ ApplicationWindow {
                                                     }
                                                     ToolTip.visible: profileDwell.ready
                                                     ToolTip.delay: 0
-                                                    ToolTip.text: modelData.title + " — not available yet"
+                                                    ToolTip.text: modelData.title + (canSelect ? "\n" + modelData.hint + (requestedSelected ? "\nRequested. Click again for AUTO." : "\nClick to request at next safe batch.") : " — not available in this runtime")
                                                     Button {
                                                         id: profilePlaceholder
                                                         objectName: modelData.key + "Button"
                                                         anchors.fill: parent
-                                                        enabled: false
+                                                        enabled: profileSlot.canSelect
                                                         checkable: false
-                                                        activeFocusOnTab: false
+                                                        activeFocusOnTab: enabled
                                                         padding: 0
                                                         Accessible.name: modelData.title
-                                                        Accessible.description: "Processing profile not available yet"
+                                                        Accessible.description: profileSlot.requestedSelected ? "Requested resource profile; click again for AUTO" : profileSlot.canSelect ? "Request resource profile" : "Processing profile not available"
+                                                        onClicked: root.appAutoMatchModel.toggleProcessingProfile(profileSlot.modelData.storageKey)
                                                         background: Rectangle {
                                                             radius: 4
-                                                            color: "#101D27"
-                                                            border.color: "#30434E"
+                                                            color: profileSlot.requestedSelected ? "#203B48" : "#101D27"
+                                                            border.color: profileSlot.requestedSelected ? "#69CDEB" : "#30434E"
+                                                            border.width: profileSlot.requestedSelected ? 2 : 1
                                                         }
                                                         contentItem: Item {
                                                             StudioIcon {
