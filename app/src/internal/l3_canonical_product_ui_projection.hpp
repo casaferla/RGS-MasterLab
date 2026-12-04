@@ -41,6 +41,7 @@ namespace rgsml::app::l3_automatch::canonical {
     }
     if(!diagnostic.search)return text;
     const auto& run=diagnostic.search->experiment;
+    text+=QStringLiteral("\nHost terminal: ")+QString::fromLatin1(engine_terminal_name(run.host_summary().terminal));
     std::size_t measured=0U,admissible=0U,seedCount=0U,complementCount=0U,repairCount=0U,tonalGainCount=0U,refinementCount=0U;
     for(const auto& trial:run.search.screen.trials){
         ++seedCount;measured+=trial.measured?1U:0U;admissible+=trial.admissible?1U:0U;
@@ -127,7 +128,16 @@ public:
         case Phase::cancelling:return QStringLiteral("CANCELLING");
         case Phase::review_ready:return QStringLiteral("CANDIDATE READY");
         case Phase::no_correction:return QStringLiteral("NO CORRECTION REQUIRED");
-        case Phase::no_candidate:return QStringLiteral("NO ADMISSIBLE CANDIDATE");
+        case Phase::no_candidate:{
+            const auto* d=action_.diagnostic_for_qualification();
+            if(d&&d->search){
+                const auto outcome=d->search->experiment.host_summary().terminal;
+                if(outcome==EngineTerminal::no_improvement)return QStringLiteral("NO IMPROVING CANDIDATE");
+                if(outcome==EngineTerminal::no_proposal||outcome==EngineTerminal::fresh_rejected)
+                    return QStringLiteral("NO FINAL CANDIDATE");
+            }
+            return QStringLiteral("NO ADMISSIBLE CANDIDATE");
+        }
         case Phase::cancelled:return QStringLiteral("CANCELLED");
         case Phase::stale:return QStringLiteral("INPUT CHANGED");
         case Phase::failed:return QStringLiteral("SEARCH FAILED");
