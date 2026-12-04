@@ -1226,7 +1226,27 @@ private slots:
         const auto lowFirst=canonical::m20_tonal_probe_order(*center,*inventory,lowLoss);
         QVERIFY(highFirst.size()==2U&&highFirst.front()==1U);
         QVERIFY(lowFirst.size()==2U&&lowFirst.front()==0U);
-        QVERIFY(canonical::m20_tonal_probe_order(*center,*inventory,{})==lowFirst);
+        bool used=false;
+        QVERIFY(canonical::m20_tonal_probe_order(*center,*inventory,highLoss,canonical::Slot::peq,&used)==highFirst&&used);
+        QVERIFY(canonical::m20_tonal_probe_order(*center,*inventory,{},canonical::Slot::peq,&used)==lowFirst&&!used);
+        // Same spatial preference for dynamic EQ, not a dynamic gain model.
+        dsp::DynamicEqBandSpec lowSpec;lowSpec.band_id=lowId;
+        lowSpec.shape=dsp::DynamicEqBellShape{125.0,0.707};lowSpec.control.range_db=-2.0;
+        auto highSpec=lowSpec;highSpec.band_id=highId;highSpec.shape=dsp::DynamicEqBellShape{4000.0,0.707};
+        const auto lowDeq=dsp::DynamicEqBandParameters::create(lowSpec);
+        const auto highDeq=dsp::DynamicEqBandParameters::create(highSpec);
+        QVERIFY(lowDeq&&highDeq);
+        const auto deq=dsp::DynamicEqParameters::create({*lowDeq.value(),*highDeq.value()});QVERIFY(deq);
+        const canonical::SlotEdit deqEdit{canonical::Slot::dynamic_eq,base->bindings[2].instance_id,*deq.value(),false};
+        const auto deqCenter=canonical::draft(*base,std::span<const canonical::SlotEdit>{&deqEdit,1});QVERIFY(deqCenter);
+        const std::array<canonical::CoordinateRequest,2> deqRequests{{
+            {canonical::Slot::dynamic_eq,deqEdit.instance,F::range_db,lowId,{},{}},
+            {canonical::Slot::dynamic_eq,deqEdit.instance,F::range_db,highId,{},{}}}};
+        const auto deqInventory=canonical::coordinate_inventory(*base,*deqCenter,deqRequests,48000);QVERIFY(deqInventory);
+        const auto deqHigh=canonical::m20_tonal_probe_order(*deqCenter,*deqInventory,highLoss,canonical::Slot::dynamic_eq,&used);
+        QVERIFY(deqHigh.size()==2U&&deqHigh.front()==1U&&used);
+        const auto deqLow=canonical::m20_tonal_probe_order(*deqCenter,*deqInventory,lowLoss,canonical::Slot::dynamic_eq,&used);
+        QVERIFY(deqLow.size()==2U&&deqLow.front()==0U&&used);
         canonical::PairCursor cursor;
         const auto pair=canonical::next_slot_pair(*base,*center,*inventory,canonical::Slot::peq,
             0.125,cursor,{},highFirst);

@@ -93,7 +93,7 @@ template<class Evaluate>
             if(!current)return {};
             const auto remaining=static_cast<std::size_t>(passLimit)-out.ledger.attempts.size();
             std::optional<std::vector<CandidateDraft>> drafts;
-            bool gain_coupled=false;
+            bool gain_coupled=false,m20_guided=false;
             if(policy.coordinate_pair_blocks) {
                 if(policy.gain_coupled_second_pass&&pass>0U&&eligible[0]&&
                    block!=Slot::input_gain&&block!=Slot::p2&&remaining>=1U) {
@@ -111,9 +111,9 @@ template<class Evaluate>
                 // novel joint block fits; never dispatch a partial block.
                 if(!drafts) {
                     std::vector<std::size_t> preferred;
-                    if(spectral_context&&block==Slot::peq){
-                        const auto losses=m20_tonal_losses(*spectral_context,out.evidence,fixed);
-                        preferred=m20_tonal_probe_order(out.incumbent,*current,losses);
+                    if(spectral_context&&(block==Slot::peq||block==Slot::dynamic_eq)){
+                        const auto losses=m20_tonal_losses(*spectral_context,out.evidence,fixed,block);
+                        preferred=m20_tonal_probe_order(out.incumbent,*current,losses,block,&m20_guided);
                     }
                     auto work=next_slot_pair(baseline,out.incumbent,*current,block,step,cursor,seen,preferred);
                     if(!work)return {};
@@ -138,6 +138,7 @@ template<class Evaluate>
                 out.ledger.attempts.push_back({block,out.incumbent.candidate_identity,trial.candidate_identity});
                 auto& event=out.ledger.attempts.back();
                 event.gain_coupled=gain_coupled;
+                event.m20_guided=m20_guided;
                 event.pass_index=pass;
                 const auto trial_started=std::chrono::steady_clock::now();
                 const auto observation=std::invoke(evaluate,trial);

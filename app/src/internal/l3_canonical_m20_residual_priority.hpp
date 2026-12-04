@@ -10,12 +10,15 @@ namespace rgsml::app::l3_automatch::canonical {
 struct M20LocatedLoss final {double frequency_hz{},contribution{};};
 [[nodiscard]] inline std::vector<M20LocatedLoss> m20_tonal_losses(
     const m11_frozen::NativeFixedPopulation& population,const NativeDraftQualification& measured,
-    const m10_frozen::TargetCost& fixed) {
+    const m10_frozen::TargetCost& fixed,Slot role=Slot::peq) {
     std::vector<M20LocatedLoss> out;
+    if(role!=Slot::peq&&role!=Slot::dynamic_eq)return out;
     const auto ranked=rank_native_component_residuals(measured.components,measured.residuals,fixed,measured.target);
     if(!ranked)return out;
     for(const auto& cell:*ranked){
-        if(cell.binding_index!=0U||cell.contribution<=0.0)continue;
+        const bool relevant=role==Slot::peq?cell.binding_index==0U:
+            cell.binding_index>=15U&&cell.binding_index<=17U;
+        if(!relevant||cell.contribution<=0.0)continue;
         const auto location=locate_native_residual_frequency(population,cell);
         if(location)out.push_back({location->center_hz,cell.contribution});
     }
@@ -27,8 +30,10 @@ struct M20LocatedLoss final {double frequency_hz{},contribution{};};
 // Both directions still require real native qualification.
 [[nodiscard]] inline std::vector<std::size_t> m20_tonal_probe_order(
     const CandidateDraft& center,const CoordinateInventory& inventory,
-    std::span<const M20LocatedLoss> cells) {
-    auto order=ordered_slot_coordinates(inventory,Slot::peq);
+    std::span<const M20LocatedLoss> cells,Slot role=Slot::peq,bool* used=nullptr) {
+    if(used)*used=false;
+    auto order=ordered_slot_coordinates(inventory,role);
+    if(role!=Slot::peq&&role!=Slot::dynamic_eq)return order;
     if(cells.empty()||inventory.center_identity!=center.candidate_identity)return order;
     const auto fs=core::SampleRate::create(inventory.sample_rate);
     if(!fs)return order;
@@ -45,25 +50,55 @@ struct M20LocatedLoss final {double frequency_hz{},contribution{};};
         if(!req.band)continue;
         const auto pos=coordinate_instance_position(center,req);
         if(!pos)continue;
-        const auto* eq=std::get_if<dsp::ParametricEqParameters>(&center.bindings[*pos].parameters);
-        if(!eq)continue;
-        const auto band=std::find_if(eq->bands().begin(),eq->bands().end(),[&](const auto& item){
-            return item.band_id()==*req.band&&item.enabled()&&item.routing()==dsp::EqRouting::STEREO;
-        });
-        if(band==eq->bands().end())continue;
-        auto payload=band->payload();
-        if(auto* bell=std::get_if<dsp::BellPayload>(&payload))bell->gain_db=1.0;
-        else if(auto* shelf=std::get_if<dsp::ShelfPayload>(&payload))shelf->gain_db=1.0;
-        else continue;
-        const auto unit=dsp::EqBandParameters::create(band->band_id(),true,band->filter_type(),
-            band->routing(),std::move(payload));
+        // A DEQ unit static shape only identifies spectral locality.
+        // It is not a prediction of threshold, envelope or gain reduction.
+        std::optional<dsp::EqBandParameters> unit;
+        const auto& module=center.bindings[*pos].parameters;
+        if(role==Slot::peq){
+            const auto* eq=std::get_if<dsp::ParametricEqParameters>(&module);
+            if(!eq)continue;
+            const auto band=std::find_if(eq->bands().begin(),eq->bands().end(),[&](const auto& item){
+                return item.band_id()==*req.band&&item.enabled()&&item.routing()==dsp::EqRouting::STEREO;
+            });
+            if(band==eq->bands().end())continue;
+            auto payload=band->payload();
+            if(auto* bell=std::get_if<dsp::BellPayload>(&payload))bell->gain_db=1.0;
+            else if(auto* shelf=std::get_if<dsp::ShelfPayload>(&payload))shelf->gain_db=1.0;
+            else continue;
+            const auto result=dsp::EqBandParameters::create(band->band_id(),true,band->filter_type(),
+                band->routing(),std::move(payload));
+            if(result)unit=*result.value();
+        }else{
+            const auto* eq=std::get_if<dsp::DynamicEqParameters>(&module);
+            if(!eq)continue;
+            const auto band=std::find_if(eq->bands().begin(),eq->bands().end(),[&](const auto& item){
+                const auto& spec=item.spec();
+                return spec.band_id==*req.band&&spec.enabled&&spec.routing==dsp::EqRouting::STEREO;
+            });
+            if(band==eq->bands().end())continue;
+            const auto& spec=band->spec();
+            using D=dsp::DynamicEqFilterType;
+            const auto type=spec.filter_type==D::BELL?dsp::EqFilterType::BELL:
+                spec.filter_type==D::LOW_SHELF?dsp::EqFilterType::LOW_SHELF:dsp::EqFilterType::HIGH_SHELF;
+            const auto* bell=std::get_if<dsp::DynamicEqBellShape>(&spec.shape);
+            const auto* shelf=std::get_if<dsp::DynamicEqShelfShape>(&spec.shape);
+            if(!bell&&!shelf)continue;
+            const dsp::EqBandPayload payload=bell?
+                dsp::EqBandPayload{dsp::BellPayload{bell->frequency_hz,1.0,bell->q}}:
+                dsp::EqBandPayload{dsp::ShelfPayload{shelf->frequency_hz,1.0,shelf->shelf_slope}};
+            const auto result=dsp::EqBandParameters::create(spec.band_id,true,type,spec.routing,payload);
+            if(result)unit=*result.value();
+        }
         if(!unit)continue;
-        const auto response=dsp::evaluate_band_response(*unit.value(),frequencies,*fs.value());
+        const auto response=dsp::evaluate_band_response(*unit,frequencies,*fs.value());
         if(!response||response.value()->size()!=cells.size())continue;
         double overlap=0.0;
         for(std::size_t i=0;i<cells.size();++i)
             overlap+=cells[i].contribution*std::abs((*response.value())[i].magnitude_db);
-        if(std::isfinite(overlap))weight[index]=overlap;
+        if(std::isfinite(overlap)&&overlap>0.0){
+            weight[index]=overlap;
+            if(used)*used=true;
+        }
     }
     // Preserve the established coordinate order for equal evidence.
     std::stable_sort(order.begin(),order.end(),[&](auto left,auto right){return weight[left]>weight[right];});

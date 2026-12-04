@@ -16,6 +16,7 @@ struct IDIRAttempt final {
     std::int64_t elapsed_us{};
     bool gain_coupled{};
     std::uint32_t pass_index{}; // zero based, assigned by the experiment
+    bool m20_guided{}; // nonzero native spectral overlap used to order this pair
 };
 struct IDIRLedger final {
     IDIRStop stop{IDIRStop::invalid_input};
@@ -39,6 +40,7 @@ struct IDIRLedger final {
             previous_pass=a.pass_index;
             const auto slot=slot_index(a.block);
             if(!slot||(eligible_slot_mask&&!( *eligible_slot_mask&(1U<<*slot))))return false;
+            if(a.m20_guided&&(a.gain_coupled||(a.block!=Slot::peq&&a.block!=Slot::dynamic_eq)))return false;
             if((a.gain_coupled&&(a.block==Slot::input_gain||a.block==Slot::p2))||a.elapsed_us<0||a.center_identity.empty()||a.trial_identity.empty()||a.center_identity==a.trial_identity||
                (a.admissible&&!a.measured)||(a.accepted&&!a.admissible)||
                std::find(seen.begin(),seen.end(),a.trial_identity)!=seen.end())return false;
