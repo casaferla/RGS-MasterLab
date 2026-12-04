@@ -10,6 +10,8 @@ struct SeedPermissions final {
     // V2 research only until independently qualified; V1 direct scope
     // keeps its previous no-existing-activation contract.
     bool allow_existing_activation{false};
+    // Opt-in V2 authority for append-only growth inside an existing EQ.
+    bool allow_existing_band_addition{false};
 };
 // Direct Sequential scopes the mutation authority, not the numerical
 // reporting. Joint and historical Amount dispatch keep their own policy.

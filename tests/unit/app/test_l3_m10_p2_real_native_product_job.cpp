@@ -66,6 +66,7 @@
 #include "internal/l3_canonical_existing_instance_native_search.hpp"
 #include "internal/l3_canonical_mixed_ordinary_native_search.hpp"
 #include "internal/l3_canonical_engine_v2_activation_seeds.hpp"
+#include "internal/l3_canonical_engine_v2_band_growth.hpp"
 #include "internal/l3_canonical_joint_requests.hpp"
 #include "internal/l3_canonical_native_scheduled_search.hpp"
 #include "internal/l3_canonical_d12_risk.hpp"
@@ -1698,6 +1699,53 @@ private slots:
         QVERIFY(!canonical::delta_complexity(*base,tampered));
         auto protectedBase=canonical_fixture(true);QVERIFY(protectedBase);
         QVERIFY(!canonical::ordinary_addition_family_seed(*protectedBase,bank,withP2,all,allocations,{}));
+    }
+    void canonicalV2BandGrowthReusesTypedEqInstances() {
+        const auto initial=canonical_fixture();QVERIFY(initial);
+        const std::array<canonical::SlotEdit,2> edits{{
+            {canonical::Slot::peq,initial->bindings[1].instance_id,initial->bindings[1].parameters,false},
+            {canonical::Slot::dynamic_eq,initial->bindings[2].instance_id,initial->bindings[2].parameters,false}}};
+        const auto active=canonical::draft_by_instance(*initial,edits);QVERIFY(active);
+        const auto base=canonical::capture(initial->registry,active->chain,active->bindings);QVERIFY(base);
+        canonical::SeedPermissions all;all.allow_payload_change.fill(true);all.allow_activation.fill(true);
+        all.allow_ordinary_additions=true;
+        const std::array<bool,4> tonal{true,false,false,false},dynamics{false,true,false,false};
+        const canonical::SearchBudget budget{};
+        const canonical::EngineSeedRequest t{*base,48000,tonal,0.0,budget,all,{},{}};
+        const canonical::EngineSeedRequest d{*base,48000,dynamics,0.0,budget,all,{},{}};
+        const auto peq=dsp::EqBandParameters::create(uuid("be000000-0000-4000-8000-000000000851"),
+            true,dsp::EqFilterType::BELL,dsp::EqRouting::STEREO,dsp::BellPayload{1200.0,1.0,0.707});
+        QVERIFY(peq);
+        dsp::DynamicEqBandSpec spec;spec.band_id=uuid("be000000-0000-4000-8000-000000000852");
+        spec.shape=dsp::DynamicEqBellShape{65.0,0.707};spec.control.range_db=-2.0;
+        const auto deq=dsp::DynamicEqBandParameters::create(spec);QVERIFY(deq);
+        QVERIFY(!canonical::build_v2_band_growth_seed(t,base->bindings[1].instance_id,*peq.value()));
+        all.allow_existing_band_addition=true;
+        const auto p=canonical::build_v2_band_growth_seed(t,base->bindings[1].instance_id,*peq.value());
+        const auto q=canonical::build_v2_band_growth_seed(d,base->bindings[2].instance_id,*deq.value());
+        QVERIFY(p&&q);
+        const auto& pc=*p->entry.candidate;const auto& qc=*q->entry.candidate;
+        QCOMPARE(pc.chain.instances().size(),base->chain.instances().size());
+        QCOMPARE(qc.chain.instances().size(),base->chain.instances().size());
+        const auto& pb=std::get<dsp::ParametricEqParameters>(pc.bindings[1].parameters).bands();
+        const auto& qb=std::get<dsp::DynamicEqParameters>(qc.bindings[2].parameters).bands();
+        QCOMPARE(pb.size(),std::size_t{2});QCOMPARE(qb.size(),std::size_t{2});
+        QVERIFY(pb.front()==std::get<dsp::ParametricEqParameters>(base->bindings[1].parameters).bands().front());
+        QVERIFY(qb.front()==std::get<dsp::DynamicEqParameters>(base->bindings[2].parameters).bands().front());
+        for(std::size_t i=0;i<base->bindings.size();++i){
+            QVERIFY(pc.chain.instances()[i]==base->chain.instances()[i]);
+            QVERIFY(qc.chain.instances()[i]==base->chain.instances()[i]);
+            if(i!=1)QVERIFY(pc.bindings[i]==base->bindings[i]);
+            if(i!=2)QVERIFY(qc.bindings[i]==base->bindings[i]);
+        }
+        QVERIFY(!canonical::build_v2_band_growth_seed(d,base->bindings[1].instance_id,*peq.value()));
+        const auto old=all;all.allow_existing_band_addition=false;
+        QVERIFY(!canonical::direct_endpoint_candidate_permitted(*base,pc,all,tonal));
+        QVERIFY(!canonical::direct_endpoint_candidate_permitted(*base,qc,all,dynamics));
+        all=old;
+        const std::array<core::Uuid,1> collision{peq.value()->band_id()};
+        const canonical::EngineSeedRequest blocked{*base,48000,tonal,0.0,budget,all,collision,{}};
+        QVERIFY(!canonical::build_v2_band_growth_seed(blocked,base->bindings[1].instance_id,*peq.value()));
     }
     void canonicalV2ActivationPreservesIdentityPermissionsAndP2() {
         using T=a::m10_frozen::Transform;
