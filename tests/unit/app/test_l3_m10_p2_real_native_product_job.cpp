@@ -2664,7 +2664,7 @@ private slots:
         namespace o=rgsml::app::offline;
         const auto base=canonical_fixture();QVERIFY(base);
         std::vector<canonical::SeedStreamEntry> stream;
-        for(unsigned i=1;i<=8;++i){
+        for(unsigned i=1;i<=16;++i){
             const auto draft=canonical_gain_fixture_draft(*base,static_cast<double>(i)*0.25);
             QVERIFY(draft);stream.push_back({{},canonical::SeedDisposition::ready,*draft});
         }
@@ -2675,18 +2675,18 @@ private slots:
             canonical::SeedParallelContext ctx{runtime,{},[]{
                 const auto now=canonical::SeedBatchRuntime::Clock::now();
                 return std::optional{canonical::SeedBatchRuntime::Sample{now,{1024U,1024U},{0U,0U},true}};
-            },request,[]{return std::optional{o::CpuObservation{o::CpuClock::now(),16U,10000U}};}};
+            },request,[]{return std::optional{o::CpuObservation{o::CpuClock::now(),32U,10000U}};}};
             std::atomic<unsigned> calls{0U};
-            const auto result=canonical::screen_canonical_seeds_parallel(stream,canonical_loudness_cost(9.0),8U,
+            const auto result=canonical::screen_canonical_seeds_parallel(stream,canonical_loudness_cost(9.0),16U,
                 [&](const canonical::CandidateDraft& trial){
                     calls.fetch_add(1U,std::memory_order_relaxed);
                     return std::optional{canonical_scheduler_fixture_evidence(trial,1.0)};
                 },ctx);
             QVERIFY(result&&result->screen.winner&&*result->screen.winner==0U);
-            QCOMPARE(calls.load(),8U);
-            QCOMPARE(result->companion_completed,static_cast<std::size_t>(8U-8U/width));
+            QCOMPARE(calls.load(),16U);
+            QCOMPARE(result->companion_completed,static_cast<std::size_t>(16U-16U/width));
             QCOMPARE(result->serial_fallbacks,std::size_t{0});
-            for(std::size_t i=0;i<8U;++i)QCOMPARE(result->screen.trials[i].stream_index,i);
+            for(std::size_t i=0;i<16U;++i)QCOMPARE(result->screen.trials[i].stream_index,i);
             QVERIFY(runtime.clean());
         }
     }
@@ -4997,17 +4997,22 @@ private slots:
         LaneInputs in{P::automatic,CpuObservation{t,16,10000},8,8,true,false};
         auto d=decide_lanes(policy,in,t);
         QCOMPARE(d.lanes,8U);
-        QVERIFY(d.requested==P::automatic&&d.effective==P::high_performance);
+        QVERIFY(d.requested==P::automatic&&d.effective==P::balanced);
         in.memory_lanes=3;d=decide_lanes(policy,in,t);
-        QCOMPARE(d.lanes,3U);QVERIFY(d.effective==P::balanced);
+        QCOMPARE(d.lanes,3U);QVERIFY(d.effective==P::background);
         in.memory_lanes=2;d=decide_lanes(policy,in,t);
         QCOMPARE(d.lanes,2U);QVERIFY(d.effective==P::background);
         in.request=P::high_performance;d=decide_lanes(policy,in,t);
         QCOMPARE(d.lanes,2U);QVERIFY(d.requested==P::high_performance&&d.limit==LaneLimit::memory);
-        in.memory_lanes=8;in.request=P::background;
-        QCOMPARE(decide_lanes(policy,in,t).lanes,2U);
-        in.request=P::balanced;
+        in.memory_lanes=16;in.independent_jobs=16;in.cpu=CpuObservation{t,32,10000};
+        in.request=P::background;
         QCOMPARE(decide_lanes(policy,in,t).lanes,4U);
+        in.request=P::balanced;
+        QCOMPARE(decide_lanes(policy,in,t).lanes,8U);
+        in.request=P::high_performance;
+        QCOMPARE(decide_lanes(policy,in,t).lanes,16U);
+        in.request=P::automatic;
+        QCOMPARE(decide_lanes(policy,in,t).lanes,16U);
         in.request=P::high_performance;in.cpu=CpuObservation{t,8,2500};
         QCOMPARE(decide_lanes(policy,in,t).lanes,1U);
         in.playback_idle=false;d=decide_lanes(policy,in,t);
@@ -5019,7 +5024,7 @@ private slots:
         QCOMPARE(decide_lanes(policy,in,t).lanes,0U);
         in.request=P::automatic;in.cpu=CpuObservation{t,4,10000};
         d=decide_lanes(policy,in,t);
-        QCOMPARE(d.lanes,3U);QVERIFY(d.effective==P::balanced);
+        QCOMPARE(d.lanes,2U);QVERIFY(d.effective==P::background);
         policy.auto_high_idle_bps=10001;
         QVERIFY(decide_lanes(policy,in,t).limit==LaneLimit::invalid_policy);
     }
@@ -5082,10 +5087,10 @@ private slots:
         QVERIFY(toggle_profile(p,static_cast<P>(255))==p);
         QVERIFY(profile_name(P::automatic)=="AUTO");
         QVERIFY(profile_allows_companion(P::background));
-        QCOMPARE(profile_lane_cap(P::background),2U);
-        QCOMPARE(profile_lane_cap(P::balanced),4U);
-        QCOMPARE(profile_lane_cap(P::high_performance),8U);
-        QCOMPARE(profile_lane_cap(P::automatic),8U);
+        QCOMPARE(profile_lane_cap(P::background),4U);
+        QCOMPARE(profile_lane_cap(P::balanced),8U);
+        QCOMPARE(profile_lane_cap(P::high_performance),16U);
+        QCOMPARE(profile_lane_cap(P::automatic),16U);
         QVERIFY(profile_allows_companion(P::automatic));
         QVERIFY(profile_allows_companion(P::balanced));
         QVERIFY(profile_allows_companion(P::high_performance));
@@ -5127,8 +5132,8 @@ private slots:
             int rounding;
             bool overlapped;
         };
-        std::array<std::thread::id,8> prior{};
-        for(const std::size_t count:{1U,2U,4U,8U,4U,2U,1U}){
+        std::array<std::thread::id,OfflineBatchExecutor::max_lanes> prior{};
+        for(const std::size_t count:{1U,2U,4U,8U,16U,8U,4U,2U,1U}){
             std::atomic<std::size_t> arrived{0};
             std::vector<std::function<Receipt()>> jobs;
             for(std::size_t i=0;i<count;++i)jobs.emplace_back([&,i]{
@@ -5186,7 +5191,7 @@ private slots:
         QCOMPARE(valid.size(),std::size_t{2});
         QCOMPARE(valid[0],11);
         QCOMPARE(valid[1],22);
-        std::vector<std::function<int()>> oversized(9,[]{return 0;});
+        std::vector<std::function<int()>> oversized(OfflineBatchExecutor::max_lanes+1,[]{return 0;});
         QVERIFY_THROWS_EXCEPTION(std::invalid_argument, (void)executor.execute(oversized));
         oversized.clear();
         QVERIFY_THROWS_EXCEPTION(std::invalid_argument, (void)executor.execute(oversized));

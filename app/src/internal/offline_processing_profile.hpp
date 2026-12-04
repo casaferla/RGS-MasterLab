@@ -20,12 +20,14 @@ enum class ProcessingProfile : std::uint8_t { automatic, background, balanced, h
     if(!valid_profile(pressed)||pressed==ProcessingProfile::automatic)return selected;
     return pressed==selected?ProcessingProfile::automatic:pressed;
 }
-// Approved maxima, including the coordinator lane. Not an admission grant.
+// Maximum supported batch width, including the owner lane.
+inline constexpr std::uint32_t max_offline_lanes=16U;
+// Profile requests are caps, never an admission grant.
 [[nodiscard]] constexpr std::uint32_t profile_lane_cap(ProcessingProfile p) noexcept {
     switch(p){
-    case ProcessingProfile::background:return 2U;
-    case ProcessingProfile::balanced:return 4U;
-    case ProcessingProfile::automatic:case ProcessingProfile::high_performance:return 8U;
+    case ProcessingProfile::background:return 4U;
+    case ProcessingProfile::balanced:return 8U;
+    case ProcessingProfile::automatic:case ProcessingProfile::high_performance:return max_offline_lanes;
     }
     return 1U;
 }

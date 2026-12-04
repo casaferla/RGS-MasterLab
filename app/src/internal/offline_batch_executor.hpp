@@ -7,6 +7,7 @@
 #include "offline_batch_controls.hpp"
 #include "offline_batch_receipt.hpp"
 #include "offline_worker_priority.hpp"
+#include "offline_processing_profile.hpp"
 #include <array>
 #include <exception>
 #include <vector>
@@ -14,7 +15,7 @@
 namespace rgsml::app::offline {
 class OfflineBatchExecutor final {
 public:
-    static constexpr std::size_t max_lanes=8;
+    static constexpr std::size_t max_lanes=max_offline_lanes;
     OfflineBatchExecutor()=default;
     OfflineBatchExecutor(const OfflineBatchExecutor&)=delete;
     OfflineBatchExecutor& operator=(const OfflineBatchExecutor&)=delete;

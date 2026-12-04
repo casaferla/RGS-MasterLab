@@ -11,13 +11,13 @@ enum class LaneLimit : std::uint8_t {
     none, cancelled, playback, missing_cpu, memory, no_work, profile, cpu, recovery, invalid_policy
 };
 struct LanePolicy final {
-    std::uint32_t maximum{8},background_cap{2},balanced_cap{4};
+    std::uint32_t maximum{max_offline_lanes},background_cap{4},balanced_cap{8};
     std::uint32_t background_spare{2},balanced_spare{1},high_spare{1};
     std::uint32_t auto_high_idle_bps{7500},auto_balanced_idle_bps{4000};
 };
 [[nodiscard]] constexpr bool valid_lane_policy(const LanePolicy& p) noexcept {
-    return p.maximum<=8U&&p.background_cap<=p.balanced_cap&&
-        p.balanced_cap<=8U&&p.auto_balanced_idle_bps<=p.auto_high_idle_bps&&
+    return p.maximum<=max_offline_lanes&&p.background_cap<=p.balanced_cap&&
+        p.balanced_cap<=max_offline_lanes&&p.auto_balanced_idle_bps<=p.auto_high_idle_bps&&
         p.auto_high_idle_bps<=10000U;
 }
 struct LaneInputs final {
@@ -55,7 +55,7 @@ struct LaneDecision final {
             balanced>policy.background_cap&&cpu.idle_basis_points>=policy.auto_balanced_idle_bps?
                 ProcessingProfile::balanced:ProcessingProfile::background;
     }
-    std::uint32_t cap=(std::min)(policy.maximum,8U),spare=policy.high_spare;
+    std::uint32_t cap=(std::min)(policy.maximum,max_offline_lanes),spare=policy.high_spare;
     if(out.effective==ProcessingProfile::background){
         cap=(std::min)(cap,policy.background_cap);spare=policy.background_spare;
     }else if(out.effective==ProcessingProfile::balanced){

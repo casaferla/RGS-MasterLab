@@ -72,7 +72,7 @@ template<class Evaluate>
             sample=parallel.sample();
             const auto now=Clock::now();
             const auto cap=offline::profile_lane_cap(controls.worker_profile);
-            const auto jobs_left=static_cast<std::uint32_t>((std::min)(std::size_t{8},plan->indices.size()-offset));
+            const auto jobs_left=static_cast<std::uint32_t>((std::min)(offline::OfflineBatchExecutor::max_lanes,plan->indices.size()-offset));
             const auto memory=parallel.runtime.quote_width(sample,cap,now);
             const auto d=offline::decide_lanes(offline::LanePolicy{},
                 offline::LaneInputs{controls.worker_profile,cpu,memory,jobs_left,
