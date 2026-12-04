@@ -65,12 +65,13 @@ namespace rgsml::app::l3_automatch::canonical {
 [[nodiscard]] inline std::optional<MixedOrdinarySeedStream> merge_v2_seed_sources(
     const EngineSeedRequest& request,const MixedOrdinarySeedStream& ordinary,
     const MixedOrdinarySeedStream& reuse,const MixedOrdinarySeedStream& activation,
-    const std::atomic<bool>* cancellation=nullptr) {
-    const std::array<const MixedOrdinarySeedStream*,3> sources{&reuse,&activation,&ordinary};
+    const std::atomic<bool>* cancellation=nullptr,const MixedOrdinarySeedStream* paired=nullptr) {
+    const MixedOrdinarySeedStream empty;
+    const std::array<const MixedOrdinarySeedStream*,4> sources{&reuse,&activation,&ordinary,paired?paired:&empty};
     for(const auto* source:sources)if(!valid_host_seed_output(request,*source))return {};
     const auto stopped=[&]{return cancellation&&cancellation->load(std::memory_order_acquire);};
     MixedOrdinarySeedStream out;
-    std::array<std::size_t,3> offsets{};
+    std::array<std::size_t,4> offsets{};
     bool remaining=true;
     while(remaining&&out.entries.size()<request.budget.seed_attempts){
         remaining=false;
@@ -112,6 +113,8 @@ template<class DeriveBank>
         if(!proposed)return {};
         activation=std::move(*proposed);
     }
-    return merge_v2_seed_sources(request,*ordinary,*reuse,activation,cancellation);
+    const auto paired=build_v2_retained_pair_seeds(request,*reuse,activation,*ordinary,cancellation);
+    if(!paired)return {};
+    return merge_v2_seed_sources(request,*ordinary,*reuse,activation,cancellation,&*paired);
 }
 } // namespace rgsml::app::l3_automatch::canonical
