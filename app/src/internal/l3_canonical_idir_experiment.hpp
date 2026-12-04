@@ -6,6 +6,7 @@
 #include "l3_canonical_balanced_priorities.hpp"
 #include "l3_canonical_pair_cursor.hpp"
 #include "l3_canonical_m20_residual_priority.hpp"
+#include "l3_canonical_parallel_idir_batch.hpp"
 #include "l3_canonical_gain_coupled_proposals.hpp"
 #include "l3_canonical_incumbent_preview.hpp"
 #include <atomic>
@@ -31,7 +32,8 @@ template<class Evaluate>
     const IDIRPolicy& policy,Evaluate&& evaluate,const std::atomic<bool>* cancellation=nullptr,
     std::span<const m10_frozen::ExactCacheBytes> previously_attempted={},IncumbentPreview* preview=nullptr,
     const m11_frozen::NativeFixedPopulation* spectral_context=nullptr,
-    std::span<const m05m06_real::T01ConfiguredBand> side_grid={}) {
+    std::span<const m05m06_real::T01ConfiguredBand> side_grid={},
+    const IDIRBatchEvaluator& batch={}) {
     if(!valid_idir_policy(policy)||original.center_identity!=initial.candidate_identity)return {};
     auto current=idir_rebind_inventory(baseline,initial,original);
     if(!current)return {};
@@ -133,6 +135,17 @@ template<class Evaluate>
             std::optional<NativeDraftQualification> best_evidence;
             auto best_score=out.score;
             std::size_t best_index=0U;
+            std::optional<JoinedIDIRBatch> joined;
+            if(batch&&drafts->size()>1U){
+                joined=batch(*drafts);
+                if(cancelled()){out.ledger.stop=IDIRStop::cancelled;return out;}
+                if(!joined||joined->observations.size()!=drafts->size())return {};
+                ++out.ledger.joined_blocks;
+                out.ledger.joined_attempts+=drafts->size();
+                out.ledger.companion_completed+=joined->companion_completed;
+                out.ledger.serial_fallbacks+=joined->serial_fallbacks;
+            }
+            std::size_t joined_index=0U;
             for(const auto& trial:*drafts) {
                 if(cancelled()){out.ledger.stop=IDIRStop::cancelled;return out;}
                 seen.push_back(trial.candidate_identity);
@@ -141,10 +154,16 @@ template<class Evaluate>
                 event.gain_coupled=gain_coupled;
                 event.m20_guided=m20_guided;
                 event.pass_index=pass;
-                const auto trial_started=std::chrono::steady_clock::now();
-                const auto observation=std::invoke(evaluate,trial);
-                event.elapsed_us=std::chrono::duration_cast<std::chrono::microseconds>(
-                    std::chrono::steady_clock::now()-trial_started).count();
+                std::optional<NativeDraftQualification> observation;
+                if(joined){
+                    auto& item=joined->observations[joined_index++];
+                    observation=std::move(item.evidence);event.elapsed_us=item.elapsed_us;
+                }else{
+                    const auto trial_started=std::chrono::steady_clock::now();
+                    observation=std::invoke(evaluate,trial);
+                    event.elapsed_us=std::chrono::duration_cast<std::chrono::microseconds>(
+                        std::chrono::steady_clock::now()-trial_started).count();
+                }
                 if(cancelled()){out.ledger.stop=IDIRStop::cancelled;return out;}
                 if(!observation||observation->candidate_identity!=trial.candidate_identity)continue;
                 event.measured=observation->target.valid_measured();

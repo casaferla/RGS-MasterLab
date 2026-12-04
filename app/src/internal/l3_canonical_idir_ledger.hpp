@@ -24,12 +24,15 @@ struct IDIRLedger final {
     std::vector<IDIRAttempt> attempts;
     std::optional<std::uint32_t> eligible_slot_mask;
     std::size_t coupled_blocks_proposed{},coupled_blocks_dispatched{};
+    std::size_t joined_blocks{},joined_attempts{},companion_completed{},serial_fallbacks{};
     [[nodiscard]] std::size_t accepted_count()const noexcept {
         return static_cast<std::size_t>(std::count_if(attempts.begin(),attempts.end(),
             [](const auto& a){return a.accepted;}));
     }
     [[nodiscard]] bool reconciled()const {
         if(coupled_blocks_dispatched>coupled_blocks_proposed)return false;
+        if(companion_completed>joined_attempts||joined_blocks>joined_attempts/2U||
+           (stop!=IDIRStop::cancelled&&joined_attempts>attempts.size()))return false;
         if(eligible_slot_mask&&(*eligible_slot_mask==0U||(*eligible_slot_mask&~127U)))return false;
         if(eligible_slot_mask&&coupled_blocks_proposed&&!( *eligible_slot_mask&1U))return false;
         std::vector<m10_frozen::ExactCacheBytes> seen;

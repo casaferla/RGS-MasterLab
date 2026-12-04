@@ -1348,6 +1348,46 @@ private slots:
         QVERIFY(first->coordinate_pair.incumbent.candidate_identity==reversed->coordinate_pair.incumbent.candidate_identity);
         QVERIFY(!first->authorizes_apply());
     }
+    void canonicalJoinedIdirMatchesSerialCenterAndBudget() {
+        const auto base=canonical_fixture();QVERIFY(base);
+        const auto center=canonical_gain_fixture_draft(*base,3.0);QVERIFY(center);
+        const auto inventory=canonical_gain_fixture_inventory(*base,*center);QVERIFY(inventory);
+        const auto eval=[](const canonical::CandidateDraft& trial){
+            const auto gain=std::get<dsp::GainParameters>(trial.bindings[0].parameters).gain_db();
+            const auto delta=gain-4.5;
+            return std::optional{canonical_scheduler_fixture_evidence(trial,delta*delta)};
+        };
+        canonical::IDIRPolicy policy;policy.max_attempts=2U;policy.max_passes=1U;
+        policy.coordinate_pair_blocks=true;
+        const auto serial=canonical::run_idir_experiment(*base,*center,*eval(*center),
+            canonical_loudness_cost(20.25),*inventory,policy,eval);
+        QVERIFY(serial&&serial->ledger.attempts.size()==2U);
+        for(const bool memoryAllowed:{true,false}){
+            canonical::SeedBatchRuntime runtime({64U,64U});QVERIFY(runtime.begin());
+            canonical::SeedParallelContext ctx{runtime,{},[memoryAllowed]{
+                const auto now=canonical::SeedBatchRuntime::Clock::now();
+                const auto capacity=memoryAllowed?1024U:1U;
+                return std::optional{canonical::SeedBatchRuntime::Sample{now,{capacity,capacity},{0U,0U},true}};
+            }};
+            std::atomic<unsigned> calls{0U};
+            const canonical::IDIRBatchEvaluator batch=[&](std::span<const canonical::CandidateDraft> drafts){
+                return canonical::evaluate_joined_idir_batch(drafts,[&](const canonical::CandidateDraft& trial){
+                    calls.fetch_add(1U,std::memory_order_relaxed);return eval(trial);
+                },ctx);
+            };
+            const auto joined=canonical::run_idir_experiment(*base,*center,*eval(*center),
+                canonical_loudness_cost(20.25),*inventory,policy,eval,nullptr,{},nullptr,nullptr,{},batch);
+            QVERIFY(joined&&joined->ledger.reconciled()&&runtime.clean());
+            QCOMPARE(calls.load(),2U);
+            QCOMPARE(joined->ledger.joined_attempts,std::size_t{2});
+            QCOMPARE(joined->ledger.companion_completed,memoryAllowed?std::size_t{1}:std::size_t{0});
+            QVERIFY(joined->incumbent.candidate_identity==serial->incumbent.candidate_identity);
+            for(std::size_t i=0;i<2U;++i){
+                QVERIFY(joined->ledger.attempts[i].trial_identity==serial->ledger.attempts[i].trial_identity);
+                QCOMPARE(joined->ledger.attempts[i].accepted,serial->ledger.attempts[i].accepted);
+            }
+        }
+    }
     void canonicalIdirPairScheduleReportsBoundedSweep() {
         const auto base=canonical_fixture();QVERIFY(base);
         const auto center=canonical_gain_fixture_draft(*base,3.0);QVERIFY(center);

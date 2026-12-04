@@ -162,9 +162,19 @@ template<class Evaluate,class Coordinates>
     if(out.tonal_gain)for(const auto& item:out.tonal_gain->attempts)
         previously_attempted.push_back(item.proposal.draft.candidate_identity);
     if(preview&&!stopped())preview->publish(*evidence,fixed,PreviewPhase::seed);
+    // The host evaluator has an atomic render cap and synchronized
+    // receipts. Never call the serial measure counter from workers.
+    IDIRBatchEvaluator batch;
+    if(spectral_context&&parallel)batch=[&](std::span<const CandidateDraft> drafts)->std::optional<JoinedIDIRBatch>{
+        if(stopped()||drafts.size()>budget.total_attempts-budget.reserved_fresh_attempts-out.qualification_attempts)return {};
+        for(const auto& draft:drafts)if(!delta_permitted(baseline,draft,permissions))return {};
+        auto joined=evaluate_joined_idir_batch(drafts,evaluate,*parallel);
+        if(joined)out.qualification_attempts+=joined->observations.size();
+        return joined;
+    };
     const auto idir_started=std::chrono::steady_clock::now();
     auto refined=run_idir_experiment(baseline,*seed,*evidence,fixed,*approved,*policy,measure,
-        cancellation,previously_attempted,preview,spectral_context,side_grid);
+        cancellation,previously_attempted,preview,spectral_context,side_grid,batch);
     out.idir_wall_us=std::chrono::duration_cast<std::chrono::microseconds>(
         std::chrono::steady_clock::now()-idir_started).count();
     if(!refined||!refined->ledger.reconciled())return {};
