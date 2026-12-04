@@ -15,17 +15,25 @@ public:
         const m10_frozen::P2NativeProductWorkerScope& owners,
         const m11_frozen::NativeFixedPopulation& fixed,const std::string& generation,
         const m08_frozen::AmountConfig& amount,const std::array<bool,4>& requested,double ceiling,
-        const SeedPermissions& permissions) {
-        if(!product_delta_permitted(preview.rollback_ordinary(),preview.ordinary(),permissions)||
-           !project_owner_locators_match(project.document(),owners.current_owner)||
-           !preview.transaction_preflight_current(owners,fixed,generation,amount,requested,ceiling,
-            linked,linked_bindings,permissions,false))return {};
+        const SeedPermissions& permissions,std::string* failure_detail=nullptr) {
+        if(failure_detail)failure_detail->clear();
+        const auto refuse=[&](const char* reason)->std::optional<CleanApplyTransaction>{
+            if(failure_detail)*failure_detail=reason;
+            return {};
+        };
+        if(!product_delta_permitted(preview.rollback_ordinary(),preview.ordinary(),permissions))
+            return refuse("L3_CANONICAL_TRANSACTION_DELTA_REJECTED");
+        if(!project_owner_locators_match(project.document(),owners.current_owner))
+            return refuse("L3_CANONICAL_TRANSACTION_LOCATOR_MISMATCH");
+        if(!preview.transaction_preflight_current(owners,fixed,generation,amount,requested,ceiling,
+            linked,linked_bindings,permissions,false))
+            return refuse("L3_CANONICAL_TRANSACTION_PREFLIGHT_REJECTED");
         const auto graphs=TransitionGraphs::capture(preview);
-        if(!graphs)return {};
+        if(!graphs)return refuse("L3_CANONICAL_TRANSACTION_GRAPH_REJECTED");
         auto typed=TypedTransition::prepare(*graphs,live,linked,linked_bindings);
-        if(!typed)return {};
+        if(!typed)return refuse("L3_CANONICAL_TRANSACTION_TYPED_STATE_REJECTED");
         auto draft=CleanProjectDraft::prepare(project,*typed,linked_id);
-        if(!draft)return {};
+        if(!draft)return refuse("L3_CANONICAL_TRANSACTION_PROJECT_DRAFT_REJECTED");
         return CleanApplyTransaction{std::move(*typed),std::move(*draft),permissions};
     }
     [[nodiscard]] bool still_current(
