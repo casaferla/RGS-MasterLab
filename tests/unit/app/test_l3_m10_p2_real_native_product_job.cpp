@@ -5011,6 +5011,11 @@ private slots:
         QVERIFY(toggle_profile(p,P::automatic)==p);
         QVERIFY(toggle_profile(p,static_cast<P>(255))==p);
         QVERIFY(profile_name(P::automatic)=="AUTO");
+        QVERIFY(!profile_allows_companion(P::background));
+        QVERIFY(profile_allows_companion(P::automatic));
+        QVERIFY(profile_allows_companion(P::balanced));
+        QVERIFY(profile_allows_companion(P::high_performance));
+        QVERIFY(!profile_allows_companion(static_cast<P>(255)));
         ProcessingProfileRequest live;
         for(const auto requested:{P::background,P::balanced,P::high_performance}){
             QVERIFY(live.toggle(requested));

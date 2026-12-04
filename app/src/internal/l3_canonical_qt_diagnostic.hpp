@@ -107,7 +107,8 @@ struct QtDiagnosticResult final {
     // The launcher opts in; the worker independently checks RAM, commit,
     // playback admission and cancellation before using its companion.
     OriginalPairQualification original_pair{policy.qualify_independent_original_pair&&
-        policy.playback_admission&&policy.playback_admission->allows(),false,0,policy.playback_admission};
+        policy.playback_admission&&policy.playback_admission->allows(),false,0,policy.playback_admission,
+        policy.processing_profile?policy.processing_profile->requested():offline::ProcessingProfile::automatic};
     const auto pair=[&] {
         const CandidateActivity::Scope global{policy.candidate_activity,candidate_requested_domains(policy.requested)};
         return measure_product_qt_original_pair_native_worker(captured.current,

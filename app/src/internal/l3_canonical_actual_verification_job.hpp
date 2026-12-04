@@ -49,7 +49,8 @@ public:
         // Still remeasure both originals from scratch, independent of the
         // search evidence. No reuse of a search-era observation or digest.
         OriginalPairQualification pair{policy.qualify_independent_original_pair&&
-            policy.playback_admission&&policy.playback_admission->allows(),false,0,policy.playback_admission};
+            policy.playback_admission&&policy.playback_admission->allows(),false,0,policy.playback_admission,
+            policy.processing_profile?policy.processing_profile->requested():offline::ProcessingProfile::automatic};
         const auto started=std::chrono::steady_clock::now();
         const auto originals=measure_product_qt_original_pair_native_worker(capture.current,
             prepared_.borrow(),reference_.borrow(),capture.common_spec.common,

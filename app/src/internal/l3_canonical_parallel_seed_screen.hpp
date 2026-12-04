@@ -2,6 +2,7 @@
 #include "l3_canonical_seed_screen_plan.hpp"
 #include "l3_canonical_incumbent_preview.hpp"
 #include "l3_canonical_seed_batch_runtime.hpp"
+#include "offline_processing_profile_request.hpp"
 #include <atomic>
 #include <functional>
 
@@ -13,6 +14,7 @@ struct SeedParallelContext final {
     SeedBatchRuntime& runtime;
     offline::BatchControls controls;
     std::function<std::optional<SeedBatchRuntime::Sample>()> sample;
+    std::shared_ptr<const offline::ProcessingProfileRequest> processing_profile{};
 };
 struct TimedSeedObservation final {
     std::optional<NativeDraftQualification> evidence;
@@ -63,8 +65,15 @@ template<class Evaluate>
             });
         }
         try {
-            const auto sample=n==2U?parallel.sample():std::nullopt;
-            auto observations=parallel.runtime.execute(jobs,parallel.controls,sample,Clock::now());
+            // Snapshot only at a joined batch boundary. Never mutate a
+            // running candidate or its canonical reduction.
+            auto controls=parallel.controls;
+            if(parallel.processing_profile)
+                controls.worker_profile=parallel.processing_profile->requested();
+            const auto sample=n==2U&&offline::profile_allows_companion(controls.worker_profile)
+                ?parallel.sample():std::nullopt;
+            offline::ScopedWorkerPriority priority(controls.worker_profile);
+            auto observations=parallel.runtime.execute(jobs,controls,sample,Clock::now());
             if(parallel.controls.cancelled()){cancel();return out;}
             if(observations.size()!=n)return {};
             // No speculative winner: reduce only the entire joined batch

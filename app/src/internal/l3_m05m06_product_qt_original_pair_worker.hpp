@@ -1,4 +1,5 @@
 #pragma once
+#include "offline_worker_priority.hpp"
 // L3 M05/M06 Product Qt -> once-only full native PREPARED/REFERENCE.
 // The sole Qt-thread operation was ProductQtP2NativeAdmission::capture;
 // this worker reads only immutable PREPARED RenderResult, retained
@@ -40,6 +41,7 @@ struct OriginalPairQualification final {
     bool requested{},dedicated{};
     std::int64_t overlap_us{};
     std::shared_ptr<const offline::PlaybackAdmission> playback_admission;
+    offline::ProcessingProfile worker_profile{offline::ProcessingProfile::automatic};
 };
 [[nodiscard]] inline core::Result<OriginalPreparedReferenceNativeFacts>
 measure_product_qt_original_pair_native_worker(
@@ -86,14 +88,18 @@ measure_product_qt_original_pair_native_worker(
        !bind_product_native_fft_metadata(exact_reference_native_spec,captured.reference.sample_rate_hz))
         return fail("L3_PRODUCT_NATIVE_PAIR_FFT_METADATA_INVALID");
     if(qualification){qualification->dedicated=false;qualification->overlap_us=0;}
-    const auto observe_prepared=[&]{return observe_original_owned_full_source_once(
+    const auto observe_prepared=[&]{
+        offline::ScopedWorkerPriority priority(qualification?qualification->worker_profile:offline::ProcessingProfile::automatic);
+        return observe_original_owned_full_source_once(
         captured.source.prepared->buffer(),
         native_product_original_identity(
             stamp,OriginalProductRole::prepared),
         std::move(exact_prepared_native_spec),
         exact_m07_common_tonal,exact_m05_phase6_density_floor,
         prepared_ebu_trailing_attested,cancellation);};
-    const auto observe_gold=[&]{return measure_current_gold_full_native_worker(
+    const auto observe_gold=[&]{
+        offline::ScopedWorkerPriority priority(qualification?qualification->worker_profile:offline::ProcessingProfile::automatic);
+        return measure_current_gold_full_native_worker(
         captured.reference,stamp,std::move(exact_reference_native_spec),
         exact_m07_common_tonal,exact_m05_phase6_density_floor,
         reference_ebu_trailing_attested,cancellation);};
@@ -102,7 +108,8 @@ measure_product_qt_original_pair_native_worker(
     std::optional<Prepared> prepared_result;
     std::optional<Gold> gold_result;
 #if defined(_WIN32) && defined(_M_X64)
-    if(qualification&&qualification->requested&&std::thread::hardware_concurrency()>=2&&
+    if(qualification&&qualification->requested&&offline::profile_allows_companion(qualification->worker_profile)&&
+       std::thread::hardware_concurrency()>=2&&
        !exact_prepared_native_spec.serial_timing&&!exact_reference_native_spec.serial_timing&&
        captured.reference.full_frames>0) {
         const auto envelope=original_pair_qualification_envelope(

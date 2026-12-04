@@ -20,6 +20,11 @@ enum class ProcessingProfile : std::uint8_t { automatic, background, balanced, h
     if(!valid_profile(pressed)||pressed==ProcessingProfile::automatic)return selected;
     return pressed==selected?ProcessingProfile::automatic:pressed;
 }
+// Conservative two-lane Product cap: Background uses one lane.
+// This is an upper bound, not a resource grant.
+[[nodiscard]] constexpr bool profile_allows_companion(ProcessingProfile p) noexcept {
+    return valid_profile(p)&&p!=ProcessingProfile::background;
+}
 [[nodiscard]] constexpr std::string_view profile_name(ProcessingProfile p) noexcept {
     switch(p){
     case ProcessingProfile::automatic:return "AUTO";

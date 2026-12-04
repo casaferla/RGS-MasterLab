@@ -2,6 +2,7 @@
 #include "l3_native_qt_search_capture.hpp"
 #include "l3_m05m06_product_qt_original_pair_worker.hpp"
 #include "l3_native_automatch_worker.hpp"
+#include "offline_processing_profile_request.hpp"
 
 namespace rgsml::app::l3_automatch {
 struct NativeQtSearchPolicy final {
@@ -24,6 +25,8 @@ struct NativeQtSearchPolicy final {
     bool allow_mixed_direction_proposal{}; // candidate only; full M11/M16 unchanged
     bool allow_crest_probe{};
     std::shared_ptr<CandidateActivity> candidate_activity{};
+    // Live resource preference only. Not a numerical owner identity.
+    std::shared_ptr<const offline::ProcessingProfileRequest> processing_profile{};
 };
 struct NativeQtSearchWorkerResult final {
     std::shared_ptr<const OriginalPreparedReferenceNativeFacts> originals;

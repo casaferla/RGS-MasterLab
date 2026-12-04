@@ -116,7 +116,8 @@ public:
                             const auto playback=policy.playback_admission;
                             parallel.emplace(SeedParallelContext{*runtime,
                                 offline::BatchControls{stop.get(),playback.get(),true},
-                                [playback]{return offline::current_resource_sample(playback->allows());}});
+                                [playback]{return offline::current_resource_sample(playback->allows());},
+                                policy.processing_profile});
                         }
                     }
                 }
