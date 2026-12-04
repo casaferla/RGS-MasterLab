@@ -3037,9 +3037,9 @@ ApplicationWindow {
                                             Repeater {
                                                 id: processingProfileButtons
                                                 model: [
-                                                    { key: "profile-background", storageKey: "background", title: "Background", hint: "One worker; reduced offline thread priority." },
-                                                    { key: "profile-balanced", storageKey: "balanced", title: "Balanced", hint: "Up to two workers; normal offline thread priority." },
-                                                    { key: "profile-high-performance", storageKey: "high-performance", title: "High Performance", hint: "Up to two workers; elevated offline thread priority." }
+                                                    { key: "profile-background", storageKey: "background", title: "Background", hint: "Up to two workers; reduced offline thread priority." },
+                                                    { key: "profile-balanced", storageKey: "balanced", title: "Balanced", hint: "Up to four workers; normal offline thread priority." },
+                                                    { key: "profile-high-performance", storageKey: "high-performance", title: "High Performance", hint: "Up to eight workers; elevated offline thread priority." }
                                                 ]
                                                 delegate: Item {
                                                     id: profileSlot
