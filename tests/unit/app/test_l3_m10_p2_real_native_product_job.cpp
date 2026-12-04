@@ -2620,6 +2620,36 @@ private slots:
         QCOMPARE(result->screen.trials[0].stream_index,std::size_t{0});
         QCOMPARE(result->screen.trials[1].stream_index,std::size_t{1});
     }
+    void canonicalProfileSeedBatchesQualifyTwoFourEight() {
+        namespace o=rgsml::app::offline;
+        const auto base=canonical_fixture();QVERIFY(base);
+        std::vector<canonical::SeedStreamEntry> stream;
+        for(unsigned i=1;i<=8;++i){
+            const auto draft=canonical_gain_fixture_draft(*base,static_cast<double>(i)*0.25);
+            QVERIFY(draft);stream.push_back({{},canonical::SeedDisposition::ready,*draft});
+        }
+        for(const auto profile:{o::ProcessingProfile::background,o::ProcessingProfile::balanced,o::ProcessingProfile::high_performance,o::ProcessingProfile::automatic}){
+            const auto width=o::profile_lane_cap(profile);
+            canonical::SeedBatchRuntime runtime({64U,64U});QVERIFY(runtime.begin());
+            auto request=std::make_shared<o::ProcessingProfileRequest>(profile);
+            canonical::SeedParallelContext ctx{runtime,{},[]{
+                const auto now=canonical::SeedBatchRuntime::Clock::now();
+                return std::optional{canonical::SeedBatchRuntime::Sample{now,{1024U,1024U},{0U,0U},true}};
+            },request,[]{return std::optional{o::CpuObservation{o::CpuClock::now(),16U,10000U}};}};
+            std::atomic<unsigned> calls{0U};
+            const auto result=canonical::screen_canonical_seeds_parallel(stream,canonical_loudness_cost(9.0),8U,
+                [&](const canonical::CandidateDraft& trial){
+                    calls.fetch_add(1U,std::memory_order_relaxed);
+                    return std::optional{canonical_scheduler_fixture_evidence(trial,1.0)};
+                },ctx);
+            QVERIFY(result&&result->screen.winner&&*result->screen.winner==0U);
+            QCOMPARE(calls.load(),8U);
+            QCOMPARE(result->companion_completed,static_cast<std::size_t>(8U-8U/width));
+            QCOMPARE(result->serial_fallbacks,std::size_t{0});
+            for(std::size_t i=0;i<8U;++i)QCOMPARE(result->screen.trials[i].stream_index,i);
+            QVERIFY(runtime.clean());
+        }
+    }
     void canonicalParallelSeedResourceDenialFallsBackExactlyOnce() {
         const auto base=canonical_fixture();QVERIFY(base);
         const auto first=canonical_gain_fixture_draft(*base,1.0),second=canonical_gain_fixture_draft(*base,2.0);
@@ -5011,7 +5041,11 @@ private slots:
         QVERIFY(toggle_profile(p,P::automatic)==p);
         QVERIFY(toggle_profile(p,static_cast<P>(255))==p);
         QVERIFY(profile_name(P::automatic)=="AUTO");
-        QVERIFY(!profile_allows_companion(P::background));
+        QVERIFY(profile_allows_companion(P::background));
+        QCOMPARE(profile_lane_cap(P::background),2U);
+        QCOMPARE(profile_lane_cap(P::balanced),4U);
+        QCOMPARE(profile_lane_cap(P::high_performance),8U);
+        QCOMPARE(profile_lane_cap(P::automatic),8U);
         QVERIFY(profile_allows_companion(P::automatic));
         QVERIFY(profile_allows_companion(P::balanced));
         QVERIFY(profile_allows_companion(P::high_performance));
