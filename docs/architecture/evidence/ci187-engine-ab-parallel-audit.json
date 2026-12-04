@@ -1,0 +1,100 @@
+{
+  "schema": "rgsml.engine-ab-parallel-audit/1",
+  "run_id": 47227536910,
+  "artifact_id": 15787423271,
+  "artifact_zip_sha256": "6e4a0eedcba6233716544ee10f05b408af918d084df8f6c1042efdcbb8200931",
+  "raw_reports_hash_verified": true,
+  "mode": "parallel",
+  "order": [
+    "A",
+    "B",
+    "B",
+    "A"
+  ],
+  "runner": {
+    "platform": "Windows-2022Server-10.0.20348-SP0",
+    "cpu": "AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD",
+    "logical_processors": 4
+  },
+  "arms": {
+    "A": {
+      "commit": "f209c081f2c5666d61feffa53f8758fcb34f81da",
+      "executable_sha256": "8d0e975f042cd4323212745d7d4b2157c683e6073a20151acb4a28a26443888e",
+      "wall_ms": [
+        210906,
+        211140
+      ],
+      "peak_working_set_bytes": [
+        1212751872,
+        1268215808
+      ]
+    },
+    "B": {
+      "commit": "16fb929f643d8d5ae131d024076c8d8c23d15f06",
+      "executable_sha256": "7ec4b2a73f61f780171ac4ca875ddef185e23492a0876cb0ac6eae8e76e96afe",
+      "wall_ms": [
+        217156,
+        216406
+      ],
+      "peak_working_set_bytes": [
+        1211523072,
+        1198288896
+      ]
+    }
+  },
+  "wav_sha256": {
+    "prepared": "7b7c734f79c76e6e5b5559a54a37f932a898a8a9a3de3259d8ddf02f760b4f8d",
+    "reference": "59343c55dec42e08544280af2e019be66d6cf2cb4c6911b17253d1b4f4a9c5f7"
+  },
+  "fir_sha256": "8f663868299ac2b2b313f30cfc4134c29f12a7d230678ad58db0e984dbcbf149",
+  "common_observed_ledger": {
+    "Joint": {
+      "evaluations": 9,
+      "seed": 8,
+      "idir": 1,
+      "measured": 9,
+      "admissible": 4,
+      "fresh": 1,
+      "companions": 4,
+      "fallbacks": 0,
+      "idir_passes": 2,
+      "idir_accepted": 0,
+      "idir_stop_code": 1
+    },
+    "Sequential_Tonal": {
+      "evaluations": 6,
+      "seed": 6,
+      "idir": 0,
+      "measured": 6,
+      "admissible": 0,
+      "fresh": 0,
+      "companions": 3,
+      "fallbacks": 0
+    }
+  },
+  "host_cap_current": {
+    "total_attempts": 16,
+    "reserved_fresh": 1
+  },
+  "historical_cap_source_audit": "ci186-engine-ab-serial-audit.json",
+  "functional_witness_exact": true,
+  "observed_action_ledger_exact": true,
+  "final_pcm": "0673892eabfb1188c1cd47f44d51ace09346f86fd582c2376d99cc1fd1335cc1",
+  "median_wall_ms": {
+    "A": 211023,
+    "B": 216781
+  },
+  "median_working_set_bytes": {
+    "A": 1240483840,
+    "B": 1204905984
+  },
+  "wall_overhead_percent": 2.7286125209100343,
+  "memory_overhead_percent": -2.8680628358689453,
+  "provisional_bounds_percent": {
+    "wall": 5,
+    "memory": 10
+  },
+  "within_provisional_bounds": true,
+  "statistical_qualification": false,
+  "normalized_graph_receipt_order_qualified": false
+}
