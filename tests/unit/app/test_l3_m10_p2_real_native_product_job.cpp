@@ -1936,6 +1936,61 @@ private slots:
         QVERIFY(!canonical::build_v2_band_growth_seed(t,base->bindings[1].instance_id,
             std::span<const canonical::V2BandProposal>{}));
     }
+    void canonicalV2BankActivationUsesDefaultRetainedDsp() {
+        const auto base=canonical_fixture(false);QVERIFY(base);
+        const auto comp=dsp::CompressorParameters::create(dsp::CompressorDetectorMode::RMS,
+            dsp::CompressorChannelLink::LINKED_MAX,-20.0,1.5,6.0,30.0,200.0,50.0,5.0,100.0,0.0);
+        const auto ts=dsp::TransientShaperParameters::create(1.0,-0.5);
+        const auto ms=dsp::StereoMsParameters::create(0.0,0.5);
+        dsp::DynamicEqBandSpec spec;spec.band_id=uuid("be000000-0000-4000-8000-000000000871");
+        spec.shape=dsp::DynamicEqBellShape{65.0,0.707};spec.control.range_db=-2.0;
+        const auto band=dsp::DynamicEqBandParameters::create(spec);
+        QVERIFY(comp&&ts&&ms&&band);
+        const auto deq=dsp::DynamicEqParameters::create({*band.value()});QVERIFY(deq);
+        canonical::SeedPermissions all;all.allow_payload_change.fill(true);all.allow_activation.fill(true);
+        all.allow_ordinary_additions=true;all.allow_existing_activation=true;
+        const std::array<bool,4> domains{false,true,true,false};
+        const auto budget=canonical::v2_seed_budget();
+        const canonical::EngineSeedRequest request{*base,48000,domains,0.0,budget,all,{},{}};
+        const std::array<canonical::OrdinaryAddition,4> additions{{
+            {6U,id("be000000-0000-4000-8000-000000000872"),std::string(canonical::slot_types[2]),*deq.value()},
+            {6U,id("be000000-0000-4000-8000-000000000873"),std::string(canonical::slot_types[3]),*ts.value()},
+            {6U,id("be000000-0000-4000-8000-000000000874"),std::string(canonical::slot_types[4]),*comp.value()},
+            {6U,id("be000000-0000-4000-8000-000000000875"),std::string(canonical::slot_types[5]),*ms.value()}}};
+        canonical::MixedOrdinarySeedStream ordinary;
+        for(const auto& add:additions){
+            const auto graph=canonical::stage_ordinary_additions(base->registry,base->chain,base->bindings,
+                std::span<const canonical::OrdinaryAddition>{&add,1});QVERIFY(graph);
+            const canonical::CandidateDraft draft{graph->registry,graph->chain,graph->bindings,
+                graph->before_identity,graph->after_identity};
+            const auto anchor=canonical::ordinary_addition_inventory(*base,draft,48000,all,domains);
+            QVERIFY(anchor);
+            ordinary.entries.push_back({{},canonical::SeedDisposition::ready,draft});
+            ordinary.anchors.push_back(*anchor);++ordinary.additive;
+        }
+        const canonical::MixedOrdinarySeedStream neutral;
+        const auto proposed=canonical::build_v2_bank_activation_seeds(request,ordinary,neutral);
+        QVERIFY(proposed&&proposed->existing==4U&&proposed->additive==0U);
+        for(std::size_t j=0;j<proposed->entries.size();++j){
+            const auto& draft=*proposed->entries[j].candidate;
+            const auto k=j+2U;
+            QVERIFY(draft.chain.instances()[k].active());
+            QVERIFY(draft.bindings[k].instance_id==base->bindings[k].instance_id);
+            QVERIFY(draft.bindings[k]!=base->bindings[k]);
+            for(std::size_t i=0;i<base->bindings.size();++i)
+                if(i!=k)QVERIFY(draft.bindings[i]==base->bindings[i]&&draft.chain.instances()[i]==base->chain.instances()[i]);
+            QVERIFY(canonical::direct_endpoint_candidate_permitted(*base,draft,all,domains));
+        }
+        const auto& deqDraft=*proposed->entries.front().candidate;
+        const auto& retained=std::get<dsp::DynamicEqParameters>(deqDraft.bindings[2].parameters);
+        QVERIFY(retained.bands().front().spec().band_id==
+            std::get<dsp::DynamicEqParameters>(base->bindings[2].parameters).bands().front().spec().band_id);
+        QVERIFY(!canonical::v2_default_activation_payload(canonical::Slot::transient,
+            dsp::ModuleParameterPayload{*ts.value()},dsp::ModuleParameterPayload{*ts.value()}));
+        all.allow_activation[4]=false;
+        const auto denied=canonical::build_v2_bank_activation_seeds(request,ordinary,neutral);
+        QVERIFY(denied&&denied->existing==3U);
+    }
     void canonicalV2ActivationPreservesIdentityPermissionsAndP2() {
         using T=a::m10_frozen::Transform;
         const auto base=canonical_fixture();QVERIFY(base);

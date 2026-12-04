@@ -131,7 +131,9 @@ template<class DeriveBank>
     if(!reuse)return {};
     MixedOrdinarySeedStream activation;
     if(request.permissions.allow_existing_activation){
-        auto proposed=build_v2_activation_seeds(request,cancellation);
+        const auto neutral=build_v2_activation_seeds(request,cancellation);
+        if(!neutral)return {};
+        auto proposed=build_v2_bank_activation_seeds(request,*ordinary,*neutral,cancellation);
         if(!proposed)return {};
         activation=std::move(*proposed);
     }

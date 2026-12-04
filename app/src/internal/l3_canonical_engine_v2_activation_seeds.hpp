@@ -2,6 +2,7 @@
 #include "l3_canonical_engine_seed_contract.hpp"
 #include "l3_canonical_direct_endpoint_scope.hpp"
 #include "l3_canonical_coordinate_decode.hpp"
+#include "l3_canonical_host_seed_output.hpp"
 
 namespace rgsml::app::l3_automatch::canonical {
 // V2 research primitive, not registered/default Product dispatch.
@@ -88,6 +89,108 @@ namespace rgsml::app::l3_automatch::canonical {
         }
     }
     if(stopped())return {};
+    return out;
+}
+// A bypassed factory-default DSP is an unused processing opportunity.
+// Transfer an already authorized analytical payload as a separate
+// retained-graph hypothesis. Never replace a custom bypassed payload;
+// EQ identities and terminal ceiling/margin must remain user-owned.
+[[nodiscard]] inline std::optional<dsp::ModuleParameterPayload> v2_default_activation_payload(
+    Slot slot,const dsp::ModuleParameterPayload& original,const dsp::ModuleParameterPayload& hypothesis) {
+    switch(slot){
+    case Slot::transient:{
+        const auto initial=dsp::TransientShaperParameters::create_default();
+        if(initial&&original==dsp::ModuleParameterPayload{*initial.value()}&&
+           std::holds_alternative<dsp::TransientShaperParameters>(hypothesis))return hypothesis;
+        break;
+    }
+    case Slot::compressor:{
+        const auto initial=dsp::CompressorParameters::create_default();
+        if(initial&&original==dsp::ModuleParameterPayload{*initial.value()}&&
+           std::holds_alternative<dsp::CompressorParameters>(hypothesis))return hypothesis;
+        break;
+    }
+    case Slot::stereo:{
+        const auto initial=dsp::StereoMsParameters::create_default();
+        if(initial&&original==dsp::ModuleParameterPayload{*initial.value()}&&
+           std::holds_alternative<dsp::StereoMsParameters>(hypothesis))return hypothesis;
+        break;
+    }
+    case Slot::dynamic_eq:{
+        const auto* prior=std::get_if<dsp::DynamicEqParameters>(&original);
+        const auto* proposed=std::get_if<dsp::DynamicEqParameters>(&hypothesis);
+        if(!prior||prior->bands().size()!=1U||!proposed||proposed->bands().empty())break;
+        const auto& originalSpec=prior->bands().front().spec();
+        const auto initial=dsp::DynamicEqParameters::create_default(originalSpec.band_id);
+        if(!initial||*initial.value()!=*prior)break;
+        auto replacement=proposed->bands().front().spec();
+        if(!replacement.enabled||replacement.routing!=originalSpec.routing)break;
+        replacement.band_id=originalSpec.band_id;
+        const auto band=dsp::DynamicEqBandParameters::create(replacement);
+        if(!band)break;
+        const auto payload=dsp::DynamicEqParameters::create({*band.value()});
+        if(payload)return dsp::ModuleParameterPayload{*payload.value()};
+        break;
+    }
+    default:break;
+    }
+    return {};
+}
+[[nodiscard]] inline std::optional<MixedOrdinarySeedStream> build_v2_bank_activation_seeds(
+    const EngineSeedRequest& request,const MixedOrdinarySeedStream& ordinary,
+    const MixedOrdinarySeedStream& neutral,const std::atomic<bool>* cancellation=nullptr) {
+    if(!valid_host_seed_output(request,ordinary)||!valid_host_seed_output(request,neutral))return {};
+    MixedOrdinarySeedStream out;
+    if(!request.permissions.allow_existing_activation)return out;
+    const auto stopped=[&]{return cancellation&&cancellation->load(std::memory_order_acquire);};
+    const auto& base=request.baseline;
+    const auto allowed=direct_endpoint_permissions(request.permissions,request.corrective);
+    std::array<std::optional<AnchoredOrdinarySeed>,7> family;
+    const auto nodes=base.chain.instances();
+    for(const auto& item:ordinary.entries){
+        if(stopped())return {};
+        const auto& candidate=*item.candidate;
+        if(candidate.chain.instances().size()<=nodes.size())continue;
+        const auto additions=reconstruct_ordinary_additions(base.registry,base.chain,base.bindings,
+            candidate.chain,candidate.bindings);
+        if(!additions)return {};
+        for(const auto& addition:*additions){
+            const auto slot=slot_for_type(addition.type);
+            if(!slot)continue;
+            const auto k=*slot_index(*slot);
+            if(family[k]||!allowed.allow_activation[k]||!allowed.allow_payload_change[k])continue;
+            for(std::size_t i=0;i<nodes.size();++i){
+                if(stopped())return {};
+                const auto& node=nodes[i];
+                if(!node.user_bypass()||!node.enabled()||node.controller_suspended()||node.domain_suspended()||
+                   slot_for_type(node.module_type_id())!=slot)continue;
+                const auto payload=v2_default_activation_payload(*slot,base.bindings[i].parameters,addition.parameters);
+                if(!payload||*payload==base.bindings[i].parameters)continue;
+                const SlotEdit edit{*slot,node.instance_id(),*payload,false};
+                const auto draft=draft_by_instance(base,std::span<const SlotEdit>{&edit,1});
+                if(!draft||!direct_endpoint_candidate_permitted(base,*draft,allowed,request.corrective))continue;
+                const auto anchor=seed_strength_coordinates(base,*draft,request.sample_rate,allowed,
+                    request.p2_policy,request.corrective[3]);
+                if(!anchor)continue;
+                family[k]=AnchoredOrdinarySeed{{{},SeedDisposition::ready,*draft},*anchor};break;
+            }
+        }
+    }
+    const auto append=[&](const SeedStreamEntry& entry,const CoordinateInventory& anchor){
+        if(out.entries.size()>=request.budget.seed_attempts)return;
+        if(std::any_of(out.entries.begin(),out.entries.end(),[&](const auto& prior){
+            return prior.candidate->candidate_identity==entry.candidate->candidate_identity;
+        }))return;
+        out.entries.push_back(entry);out.anchors.push_back(anchor);++out.existing;
+    };
+    // One bank-derived candidate per available factory-default family;
+    // retain neutral and coupled Gain/P2 alternatives in the same cap.
+    for(const auto& proposal:family)if(proposal)append(proposal->entry,proposal->anchor);
+    for(std::size_t i=0;i<neutral.entries.size();++i){
+        if(stopped())return {};
+        append(neutral.entries[i],neutral.anchors[i]);
+    }
+    if(stopped()||!valid_host_seed_output(request,out))return {};
     return out;
 }
 } // namespace rgsml::app::l3_automatch::canonical
