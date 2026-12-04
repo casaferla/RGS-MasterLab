@@ -3069,6 +3069,20 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                     QVERIFY(entry.candidate);
                     witness.push_back(can::music_report::graph_digest(entry.candidate->candidate_identity));
                 }
+                if(result.search.complements){
+                    const auto& complement=*result.search.complements;
+                    QVERIFY(complement.joined_attempts<=complement.attempts.size());
+                    QVERIFY(complement.companion_completed<=complement.joined_attempts);
+                    if(!parallelArm)QVERIFY(complement.joined_attempts==0U);
+                    for(const auto& attempt:complement.attempts){
+                        witness.push_back(can::music_report::graph_digest(attempt.proposal.draft.candidate_identity));
+                        witness.push_back(std::to_string(attempt.trial.measured));
+                        witness.push_back(std::to_string(attempt.trial.admissible));
+                    }
+                    witness.push_back(complement.winner?std::to_string(*complement.winner):"no-complement-winner");
+                    qInfo("V2 AB complement workers arm=%s joined=%zu companion=%zu fallback=%zu",
+                        label,complement.joined_attempts,complement.companion_completed,complement.serial_fallbacks);
+                }
                 std::size_t joined=0U,companions=0U,fallbacks=0U;
                 if(result.search.refinement){
                     const auto& ledger=result.search.refinement->ledger;
