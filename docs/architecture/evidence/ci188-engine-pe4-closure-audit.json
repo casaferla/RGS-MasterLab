@@ -1,0 +1,39 @@
+{
+  "schema": "rgsml.pe4-closure-audit/1",
+  "run_id": 47234200384,
+  "workflow_number": 200,
+  "commit": "beaa63c1020d3d0d95e9ed96ac05b753e36da082",
+  "pinned_commit": "f209c081f2c5666d61feffa53f8758fcb34f81da",
+  "artifact_id": 15789587811,
+  "artifact_sha256": "4394f8ad4fc76c8cb3ec11e119e5c25fd158934c8a8f7321d3a35df233ccd9b0",
+  "parity_manifest_sha256": "98b5ad7abc1613a44efe7048db6a0ab32ff99f21dce31766879d59810216bc35",
+  "baseline_report_sha256": "b5e50590bad9a4e04055eca79bcd7866a2e65aabebfb882d3d75677274c1e839",
+  "candidate_report_sha256": "a179105b352b6efc4853abeb70791ba237a4b6c68057a490a9554d9c40f27db5",
+  "archive_and_report_hashes_verified": true,
+  "exact_ordered_fixture_trace": true,
+  "fixture": "canonicalNativeIdirRunsRealGainFixture:absent-P2",
+  "baseline_instrumentation": {
+    "fixture_sha256": "c3f746112ae0f4d5d9eab8bf3eb2ad5c2e3a4902cd0b3ced16d3f3550aa487e7",
+    "trace_header_sha256": "1e15d5c78cfbbcec1670ae46da1451a6f7b505598e349011e268fe7ac04c10ea"
+  },
+  "baseline_graph_sha256": "47bb66be23c670de00c1cf266e522abd32da7fbc96fe5cc93868302161edf3ed",
+  "ordered_trial_graph_sha256": [
+    "bc60dcf7e71f7e2b8f7021317b645b04bf8b8360a9ddb3306affeecf02a05b10",
+    "ddf24e9f5e24702cfb04fd6f4ffd4065834bcbe116056b6e4acb51ff564c51ab",
+    "dc282d649ced46d002d86ee901b76a41a12b6c0abb8b8e7ff1205519018adb9d",
+    "ccd88bfdbb5b45f2a3e202043386b3db9f91d57871b1ee438517a4f599ac0686"
+  ],
+  "seed_attempts": 2,
+  "idir_attempts": 2,
+  "idir_accepted": 1,
+  "idir_stop_code": 3,
+  "fresh_attempts": 1,
+  "selected_ticket": "canonical-native-fixed/canonical/c5019a75a439e78b624b2a093bb76e03a946cbe462efb916c27e0935c1cf4d0e",
+  "fresh_ticket": "canonical-native-fixed/canonical/504f194f4c3cfa3286c9aeaae57e5d962355dbbfe554eb6c94cce9c4b88be3cb",
+  "selected_and_fresh_population_sha256": "26f30f51aca59709686a204806c704361e514d736c2faa44f1b954a7a6902fe5",
+  "fresh_pcm_sha256": "7c3a2605b690582390e86e6cf1b30f9c3c681423114fd4dd299b1990adb9129f",
+  "product_pass": true,
+  "musical_normalized_graph_qualified": false,
+  "every_exploratory_receipt_identity_qualified": false,
+  "formal_release_qualified": false
+}
