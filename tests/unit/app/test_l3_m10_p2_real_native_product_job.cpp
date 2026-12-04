@@ -3537,16 +3537,19 @@ private slots:
         auto wrongSource=cleanDoc;
         wrongSource.resources.front().locatorHints.front().locator="other-source";
         const auto wrongSourceProject=project::ProjectSnapshot::create(wrongSource,extras);
+        std::string transactionFailure;
         QVERIFY(wrongSourceProject&&!canonical::CleanApplyTransaction::prepare(*staged,*wrongSourceProject.value(),
-            *typed,*linked.value(),{},linkedId,owners,*fixed,generation,amount,requested,0.0,allow));
+            *typed,*linked.value(),{},linkedId,owners,*fixed,generation,amount,requested,0.0,allow,&transactionFailure));
+        QCOMPARE(QString::fromStdString(transactionFailure),QStringLiteral("L3_CANONICAL_TRANSACTION_LOCATOR_MISMATCH"));
         auto wrongReference=cleanDoc;
         wrongReference.resources.back().locatorHints.front().locator="other-reference";
         const auto wrongReferenceProject=project::ProjectSnapshot::create(wrongReference,extras);
         QVERIFY(wrongReferenceProject&&!canonical::CleanApplyTransaction::prepare(*staged,*wrongReferenceProject.value(),
             *typed,*linked.value(),{},linkedId,owners,*fixed,generation,amount,requested,0.0,allow));
         const auto transaction=canonical::CleanApplyTransaction::prepare(*staged,*cleanBefore.value(),
-            *typed,*linked.value(),{},linkedId,owners,*fixed,generation,amount,requested,0.0,allow);
+            *typed,*linked.value(),{},linkedId,owners,*fixed,generation,amount,requested,0.0,allow,&transactionFailure);
         QVERIFY(transaction&&!transaction->authorizes_apply());
+        QVERIFY(transactionFailure.empty());
         core::PlaybackSnapshot idleTransport;
         idleTransport.state=core::PlaybackState::STOPPED;
         const auto checkpoint=canonical::CleanSessionCheckpoint::capture(*transaction,*cleanBefore.value(),
