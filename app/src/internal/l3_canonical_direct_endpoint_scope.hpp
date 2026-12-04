@@ -34,12 +34,11 @@ namespace rgsml::app::l3_automatch::canonical {
     }
     const auto changes=draft_delta(baseline,candidate);
     if(!changes)return false;
-    const auto protected_ids=seed_protected_ids(baseline,{});
-    if(!protected_ids)return false;
-    auto used=*protected_ids;
+    std::optional<std::vector<core::Uuid>> used;
     const auto new_band=[&](core::Uuid id){
-        if(id.is_nil()||std::find(used.begin(),used.end(),id)!=used.end())return false;
-        used.push_back(id);return true;
+        if(!used)used=seed_protected_ids(baseline,{});
+        if(!used||id.is_nil()||std::find(used->begin(),used->end(),id)!=used->end())return false;
+        used->push_back(id);return true;
     };
     for(const auto& change:*changes){
         // V1 keeps the previous guard. V2 can explicitly authorize

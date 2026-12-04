@@ -4872,6 +4872,8 @@ private slots:
         QCOMPARE(receipt.companion_completed,3U);
         QCOMPARE(receipt.inline_completed,1U);
         for(std::size_t i=0;i<result.size();++i)QCOMPARE(result[i],static_cast<int>(i)*2);
+        QVERIFY((BatchReceipt{16,15,15,1}).reconciled());
+        QVERIFY(!(BatchReceipt{17,16,16,1}).reconciled());
         QVERIFY(!(BatchReceipt{4,4,3,1}).reconciled());
         QVERIFY(!(BatchReceipt{4,3,4,0}).reconciled());
         QVERIFY(!(BatchReceipt{4,3,2,1}).reconciled());
