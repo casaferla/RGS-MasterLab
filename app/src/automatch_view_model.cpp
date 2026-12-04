@@ -28,11 +28,11 @@ core::Uuid new_uuid() {
 }
 }
 AutoMatchViewModel::AutoMatchViewModel(Action::Controllers product,const Action::Fanout& fanout,
-    AuditionSourceSelector& selector,const GoldSelectionViewModel& gold,QObject* parent,bool direct_ordinary_product)
+    AuditionSourceSelector& selector,const GoldSelectionViewModel& gold,QObject* parent,bool direct_ordinary_product,bool product_parallel_default)
     :QObject(parent),product_(product),fanout_(fanout),selector_(selector),gold_(gold),
      action_(product,fanout,selector,gold),
      canonicalAction_(std::make_unique<can::CleanProductAction>(product,fanout,selector,gold)),
-     direct_ordinary_product_(direct_ordinary_product)
+     direct_ordinary_product_(direct_ordinary_product),product_parallel_default_(product_parallel_default)
 {
     if(endpoint_direct_mode()) {
         auto settings=processing_profile_settings();
@@ -91,13 +91,17 @@ void AutoMatchViewModel::bind_offline_transport(PlaybackTransportViewModel& tran
     refresh_offline_playback();
     if(processing_profiles_available())emit changed();
 }
-bool AutoMatchViewModel::processing_profiles_available()const noexcept {
+bool AutoMatchViewModel::native_am_par_requested()const noexcept {
 #if defined(_WIN32) && defined(_M_X64)
-    return endpoint_direct_mode()&&offline_transport_&&
-        qEnvironmentVariableIntValue("RGSML_AM_PAR_IDLE_QUALIFICATION")==1;
+    bool explicitMode=false;
+    const auto requested=qEnvironmentVariableIntValue("RGSML_AM_PAR_IDLE_QUALIFICATION",&explicitMode);
+    return offline_transport_&&(explicitMode?requested==1:product_parallel_default_);
 #else
     return false;
 #endif
+}
+bool AutoMatchViewModel::processing_profiles_available()const noexcept {
+    return endpoint_direct_mode()&&native_am_par_requested();
 }
 QString AutoMatchViewModel::processing_profile_key()const {
     const auto key=offline::profile_storage_key(processing_profile_->requested());
@@ -513,7 +517,7 @@ QString AutoMatchViewModel::verification_diagnostics_text()const {
         // Identify the launch mode separately from actual companion work:
         // a requested AM-PAR run can legitimately fall back to serial.
 #if defined(_WIN32) && defined(_M_X64)
-        const bool amParRequested=qEnvironmentVariableIntValue("RGSML_AM_PAR_IDLE_QUALIFICATION")==1;
+        const bool amParRequested=native_am_par_requested();
 #else
         const bool amParRequested=false;
 #endif
@@ -757,10 +761,10 @@ bool AutoMatchViewModel::start_impl(double total,double tonal,double dynamics,do
     requested_domain_bits_=total>0.0?a::candidate_requested_domains(requested):0U;
     candidate_activity_=std::make_shared<a::CandidateActivity>();
     operation.value()->policy.candidate_activity=candidate_activity_;
-    // Ordinary Product remains serial. The separate physical-test
-    // launcher opts this process into idle-only two-lane qualification.
+    // The application composition admits native AM-PAR by default;
+    // an explicit serial qualification launcher still overrides it.
 #if defined(_WIN32) && defined(_M_X64)
-    if(offline_transport_&&qEnvironmentVariableIntValue("RGSML_AM_PAR_IDLE_QUALIFICATION")==1) {
+    if(native_am_par_requested()) {
         operation.value()->policy.qualify_independent_original_pair=true;
         operation.value()->policy.qualify_independent_analyzers=true;
         operation.value()->policy.qualify_independent_candidate_pairs=true;
