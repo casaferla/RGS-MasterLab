@@ -148,6 +148,12 @@ ApplicationWindow {
     readonly property bool autoMatchBreathing: !!appAutoMatchModel && appAutoMatchModel.breathingActive === true
     readonly property int autoMatchDomainMask: appAutoMatchModel && appAutoMatchModel.evaluatingDomainMask !== undefined
         ? appAutoMatchModel.evaluatingDomainMask : 0
+    // Direct endpoint activity is a request-level indicator. The
+    // separate candidateActivity mask still drives the DSP row glow.
+    function directEndpointBreath(requestedIndex, buttonIndex) {
+        return requestedIndex >= 0 && requestedIndex <= 4 && buttonIndex >= 0 && buttonIndex <= 4
+            && (requestedIndex === 0 || requestedIndex === buttonIndex)
+    }
     property real autoMatchBreath: 0.42
     SequentialAnimation on autoMatchBreath {
         running: root.autoMatchBreathing
@@ -981,6 +987,10 @@ ApplicationWindow {
                     && knobItem.formatEndpointDisplay(true, 0) === "0%"
                     && knobItem.formatEndpointDisplay(true, 37.2) === "37%"
                     && knobItem.formatEndpointDisplay(true, -4.7) === "-5%"
+                    && knobItem.formatEndpointDisplay(true, 100) === "100%"
+                    && knobItem.formatEndpointDisplay(true, -100) === "-100%"
+                    && knobItem.formatEndpointDisplay(true, 99.7) === "100%"
+                    && knobItem.formatEndpointDisplay(true, 0.4) === "0%"
                     && knobItem.resolveDirectState(true, false, false, false) === "rest"
                     && knobItem.resolveDirectState(true, false, false, true) === "hover"
                     && knobItem.resolveDirectState(true, true, false, true) === "pressed"
@@ -1130,8 +1140,7 @@ ApplicationWindow {
                 // single-domain requests, including zero/absent preview.
                 breathingEnabled: amountControl.matching && root.autoMatchBreathing
                     && (amountControl.directMode
-                        ? amountControl.amountStore.lastEndpointIndex === amountControl.amountIndex
-                            || (amountControl.amountStore.lastEndpointIndex === 0 && amountControl.amountIndex > 0)
+                        ? root.directEndpointBreath(amountControl.amountStore.lastEndpointIndex, amountControl.amountIndex)
                         : amountControl.amountIndex === 0 || (root.autoMatchDomainMask & (1 << (amountControl.amountIndex - 1))) !== 0)
                 achievedAvailable: !amountControl.buttonMode && amountControl.achievedReport !== null
                 achievedScope: amountControl.amountIndex === 0 && achievedAvailable
@@ -2846,6 +2855,9 @@ ApplicationWindow {
                                 try {
                                     if (root.endpointDirectMode) {
                                         if (!totalAmount.verifyDirectPushOnly()) return false
+                                        for (let req = -1; req <= 5; ++req)
+                                            for (let button = 0; button <= 4; ++button)
+                                                if (root.directEndpointBreath(req, button) !== (req >= 0 && req <= 4 && (req === 0 || req === button))) return false
                                         for (let i = 0; i < amountDomains.count; ++i) {
                                             const control = amountDomains.itemAt(i)
                                             if (!control || !control.verifyDirectPushOnly()) return false
