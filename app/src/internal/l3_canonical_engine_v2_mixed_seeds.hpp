@@ -35,10 +35,16 @@ namespace rgsml::app::l3_automatch::canonical {
                 if(stopped())return {};
                 if(out.entries.size()>=request.budget.seed_attempts)break;
                 if(!node.active()||slot_for_type(node.module_type_id())!=slot_for_type(add.type))continue;
+                std::vector<V2BandProposal> group;
                 if(const auto* eq=std::get_if<dsp::ParametricEqParameters>(&add.parameters))
-                    for(const auto& b:eq->bands())append(build_v2_band_growth_seed(request,node.instance_id(),b));
+                    for(const auto& band:eq->bands())group.emplace_back(band);
                 if(const auto* eq=std::get_if<dsp::DynamicEqParameters>(&add.parameters))
-                    for(const auto& b:eq->bands())append(build_v2_band_growth_seed(request,node.instance_id(),b));
+                    for(const auto& band:eq->bands())group.emplace_back(band);
+                // Try the complete residual-driven bank prefix as one
+                // measured hypothesis, retaining single-band alternatives.
+                if(group.size()>1U)append(build_v2_band_growth_seed(request,node.instance_id(),
+                    std::span<const V2BandProposal>{group}));
+                for(const auto& band:group)append(build_v2_band_growth_seed(request,node.instance_id(),band));
             }
         }
     }

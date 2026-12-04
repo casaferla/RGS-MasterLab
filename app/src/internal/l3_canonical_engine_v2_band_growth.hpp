@@ -7,8 +7,8 @@
 namespace rgsml::app::l3_automatch::canonical {
 using V2BandProposal=std::variant<dsp::EqBandParameters,dsp::DynamicEqBandParameters>;
 [[nodiscard]] inline std::optional<AnchoredOrdinarySeed> build_v2_band_growth_seed(
-    const EngineSeedRequest& request,dsp::ModuleInstanceId instance,const V2BandProposal& band) {
-    if(!valid_search_budget(request.budget)||!request.permissions.allow_existing_band_addition)return {};
+    const EngineSeedRequest& request,dsp::ModuleInstanceId instance,std::span<const V2BandProposal> proposals) {
+    if(!valid_search_budget(request.budget)||!request.permissions.allow_existing_band_addition||proposals.empty())return {};
     const auto& base=request.baseline;
     const auto ids=seed_protected_ids(base,request.project_ids);
     if(!ids)return {};
@@ -20,26 +20,38 @@ using V2BandProposal=std::variant<dsp::EqBandParameters,dsp::DynamicEqBandParame
     if(!slot)return {};
     const auto allowed=direct_endpoint_permissions(request.permissions,request.corrective);
     if(!allowed.allow_payload_change[*slot_index(*slot)])return {};
-    const auto fresh=[&](core::Uuid id){return !id.is_nil()&&std::find(ids->begin(),ids->end(),id)==ids->end();};
+    auto used=*ids;
+    const auto fresh=[&](core::Uuid id){
+        if(id.is_nil()||std::find(used.begin(),used.end(),id)!=used.end())return false;
+        used.push_back(id);return true;
+    };
     auto payload=base.bindings[i].parameters;
     if(*slot==Slot::peq){
         const auto* eq=std::get_if<dsp::ParametricEqParameters>(&payload);
-        const auto* proposed=std::get_if<dsp::EqBandParameters>(&band);
-        if(!eq||!proposed||!proposed->enabled()||!fresh(proposed->band_id())||
-           !direct_endpoint_peq_routing_permitted(proposed->routing(),request.corrective))return {};
+        if(!eq)return {};
         auto bands=eq->bands();
-        bands.push_back(*proposed);
+        if(proposals.size()>6U||bands.size()>6U-proposals.size())return {};
+        for(const auto& band:proposals){
+            const auto* proposed=std::get_if<dsp::EqBandParameters>(&band);
+            if(!proposed||!proposed->enabled()||!fresh(proposed->band_id())||
+               !direct_endpoint_peq_routing_permitted(proposed->routing(),request.corrective))return {};
+            bands.push_back(*proposed);
+        }
         auto next=dsp::ParametricEqParameters::create(std::move(bands));
         if(!next)return {};
         payload=std::move(*next.value());
     }else if(*slot==Slot::dynamic_eq){
         const auto* eq=std::get_if<dsp::DynamicEqParameters>(&payload);
-        const auto* proposed=std::get_if<dsp::DynamicEqBandParameters>(&band);
-        if(!eq||!proposed||!proposed->spec().enabled||!fresh(proposed->spec().band_id)||
-           proposed->spec().routing!=dsp::EqRouting::STEREO||
-           !proposed->validate_for_audio(static_cast<std::uint32_t>(request.sample_rate),2U))return {};
+        if(!eq)return {};
         auto bands=eq->bands();
-        bands.push_back(*proposed);
+        if(proposals.size()>6U||bands.size()>6U-proposals.size())return {};
+        for(const auto& band:proposals){
+            const auto* proposed=std::get_if<dsp::DynamicEqBandParameters>(&band);
+            if(!proposed||!proposed->spec().enabled||!fresh(proposed->spec().band_id)||
+               proposed->spec().routing!=dsp::EqRouting::STEREO||
+               !proposed->validate_for_audio(static_cast<std::uint32_t>(request.sample_rate),2U))return {};
+            bands.push_back(*proposed);
+        }
         auto next=dsp::DynamicEqParameters::create(std::move(bands));
         if(!next)return {};
         payload=std::move(*next.value());
@@ -51,5 +63,9 @@ using V2BandProposal=std::variant<dsp::EqBandParameters,dsp::DynamicEqBandParame
         request.p2_policy,request.corrective[3]);
     if(!anchor)return {};
     return AnchoredOrdinarySeed{{{},SeedDisposition::ready,*candidate},*anchor};
+}
+[[nodiscard]] inline std::optional<AnchoredOrdinarySeed> build_v2_band_growth_seed(
+    const EngineSeedRequest& request,dsp::ModuleInstanceId instance,const V2BandProposal& band) {
+    return build_v2_band_growth_seed(request,instance,std::span<const V2BandProposal>{&band,1U});
 }
 } // namespace rgsml::app::l3_automatch::canonical

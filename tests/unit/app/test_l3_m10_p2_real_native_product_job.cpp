@@ -1804,6 +1804,27 @@ private slots:
         const std::array<core::Uuid,1> collision{peq.value()->band_id()};
         const canonical::EngineSeedRequest blocked{*base,48000,tonal,0.0,budget,all,collision,{}};
         QVERIFY(!canonical::build_v2_band_growth_seed(blocked,base->bindings[1].instance_id,*peq.value()));
+        const auto second=dsp::EqBandParameters::create(uuid("be000000-0000-4000-8000-000000000853"),
+            true,dsp::EqFilterType::BELL,dsp::EqRouting::STEREO,dsp::BellPayload{3200.0,-1.0,0.707});
+        QVERIFY(second);
+        const std::array<canonical::V2BandProposal,2> group{*peq.value(),*second.value()};
+        const auto multi=canonical::build_v2_band_growth_seed(t,base->bindings[1].instance_id,
+            std::span<const canonical::V2BandProposal>{group});
+        QVERIFY(multi);
+        const auto& combined=*multi->entry.candidate;
+        const auto& bands=std::get<dsp::ParametricEqParameters>(combined.bindings[1].parameters).bands();
+        QCOMPARE(bands.size(),std::size_t{3});
+        QVERIFY(bands[0]==pb[0]&&bands[1]==*peq.value()&&bands[2]==*second.value());
+        QVERIFY(combined.chain.instances().size()==base->chain.instances().size());
+        QVERIFY(canonical::direct_endpoint_candidate_permitted(*base,combined,all,tonal));
+        const std::array<canonical::V2BandProposal,2> duplicate{*peq.value(),*peq.value()};
+        QVERIFY(!canonical::build_v2_band_growth_seed(t,base->bindings[1].instance_id,
+            std::span<const canonical::V2BandProposal>{duplicate}));
+        QVERIFY(!canonical::build_v2_band_growth_seed(blocked,base->bindings[1].instance_id,
+            std::span<const canonical::V2BandProposal>{group}));
+        const std::array<canonical::V2BandProposal,2> mixedType{*peq.value(),*deq.value()};
+        QVERIFY(!canonical::build_v2_band_growth_seed(t,base->bindings[1].instance_id,
+            std::span<const canonical::V2BandProposal>{mixedType}));
     }
     void canonicalV2ActivationPreservesIdentityPermissionsAndP2() {
         using T=a::m10_frozen::Transform;
