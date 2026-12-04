@@ -5,9 +5,11 @@
 #include "offline_processing_profile_request.hpp"
 #include <atomic>
 #include <functional>
+#include "offline_lane_policy.hpp"
+#include "offline_windows_cpu.hpp"
 
 namespace rgsml::app::l3_automatch::canonical {
-// All callbacks must be safe for two simultaneous independent jobs.
+// All callbacks must be safe for the admitted number of independent jobs.
 // Only the coordinator admits, counts and reduces results; neither
 // companion nor owner lane may mutate the incumbent or live Product.
 struct SeedParallelContext final {
@@ -15,6 +17,8 @@ struct SeedParallelContext final {
     offline::BatchControls controls;
     std::function<std::optional<SeedBatchRuntime::Sample>()> sample;
     std::shared_ptr<const offline::ProcessingProfileRequest> processing_profile{};
+    // Injectable CPU interval source for deterministic qualification.
+    std::function<std::optional<offline::CpuObservation>()> cpu_sample{};
 };
 struct TimedSeedObservation final {
     std::optional<NativeDraftQualification> evidence;
@@ -48,9 +52,35 @@ template<class Evaluate>
         out.screen.cancelled=true;
         out.screen.winner.reset();out.screen.evidence.reset();finish();
     };
-    for(std::size_t offset=0;offset<plan->indices.size();offset+=2U) {
+    for(std::size_t offset=0;offset<plan->indices.size();) {
         if(parallel.controls.cancelled()){cancel();return out;}
-        const auto n=(std::min)(std::size_t{2},plan->indices.size()-offset);
+        auto controls=parallel.controls;
+        std::size_t width=2U; // unchanged qualification route without a live profile
+        std::optional<SeedBatchRuntime::Sample> sample;
+        if(parallel.processing_profile) {
+            controls.worker_profile=parallel.processing_profile->requested();
+            std::optional<offline::CpuObservation> cpu;
+            if(parallel.cpu_sample)cpu=parallel.cpu_sample();
+            else if(controls.allows_companion()){
+                const auto before=offline::current_cpu_counters();
+                if(before){
+                    std::this_thread::sleep_for(offline::cpu_min_interval);
+                    const auto after=offline::current_cpu_counters();
+                    if(after)cpu=offline::cpu_interval(*before,*after);
+                }
+            }
+            sample=parallel.sample();
+            const auto now=Clock::now();
+            const auto cap=offline::profile_lane_cap(controls.worker_profile);
+            const auto jobs_left=static_cast<std::uint32_t>((std::min)(std::size_t{8},plan->indices.size()-offset));
+            const auto memory=parallel.runtime.quote_width(sample,cap,now);
+            const auto d=offline::decide_lanes(offline::LanePolicy{},
+                offline::LaneInputs{controls.worker_profile,cpu,memory,jobs_left,
+                    controls.allows_companion(),controls.cancelled()},now);
+            width=(std::max)(std::size_t{1},static_cast<std::size_t>(d.lanes));
+            controls.worker_profile=d.effective;
+        }
+        const auto n=(std::min)(width,plan->indices.size()-offset);
         std::vector<std::function<TimedSeedObservation()>> jobs;
         jobs.reserve(n);
         for(std::size_t lane=0;lane<n;++lane) {
@@ -65,13 +95,8 @@ template<class Evaluate>
             });
         }
         try {
-            // Snapshot only at a joined batch boundary. Never mutate a
-            // running candidate or its canonical reduction.
-            auto controls=parallel.controls;
-            if(parallel.processing_profile)
-                controls.worker_profile=parallel.processing_profile->requested();
-            const auto sample=n==2U&&offline::profile_allows_companion(controls.worker_profile)
-                ?parallel.sample():std::nullopt;
+            // No preference changes within an admitted batch.
+            if(!parallel.processing_profile&&n>1U)sample=parallel.sample();
             offline::ScopedWorkerPriority priority(controls.worker_profile);
             auto observations=parallel.runtime.execute(jobs,controls,sample,Clock::now());
             if(parallel.controls.cancelled()){cancel();return out;}
@@ -88,6 +113,7 @@ template<class Evaluate>
             if(preview&&out.screen.evidence&&!parallel.controls.cancelled())
                 preview->publish(*out.screen.evidence,fixed,PreviewPhase::seed);
         }catch(const offline::BatchCancelled&) {cancel();return out;}
+        offset+=n;
     }
     if(parallel.controls.cancelled()){cancel();return out;}
     finish();
