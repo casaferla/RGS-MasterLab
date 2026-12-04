@@ -133,4 +133,21 @@ struct M20LocatedLoss final {
     std::stable_sort(order.begin(),order.end(),[&](auto left,auto right){return weight[left]>weight[right];});
     return order;
 }
+// When Tonal or Stereo owns this block, prefer its authenticated
+// spectral route. If that route has no usable coordinate overlap,
+// fall back to the full measured ordering without inventing evidence.
+[[nodiscard]] inline std::vector<std::size_t> m20_domain_probe_order(
+    const CandidateDraft& center,const CoordinateInventory& inventory,
+    std::span<const M20LocatedLoss> cells,Slot role,
+    std::optional<std::size_t> domain,bool* used=nullptr) {
+    if(role==Slot::peq&&domain&&(*domain==0U||*domain==2U)){
+        const auto route=*domain==0U?dsp::EqRouting::STEREO:dsp::EqRouting::SIDE;
+        std::vector<M20LocatedLoss> focused;
+        for(const auto& cell:cells)if(cell.routing==route)focused.push_back(cell);
+        bool focused_used=false;
+        auto order=m20_tonal_probe_order(center,inventory,focused,role,&focused_used);
+        if(focused_used){if(used)*used=true;return order;}
+    }
+    return m20_tonal_probe_order(center,inventory,cells,role,used);
+}
 } // namespace rgsml::app::l3_automatch::canonical
