@@ -267,17 +267,19 @@ Item {
                 ctx.strokeStyle = color
                 const segments = Math.max(1, Math.ceil(48 * (to - from)))
                 const coreWidth = Math.max(2.0, size * 0.085)
-                const widths = root.editable || root.showAchieved || (root.directEndpoint && root.breathingEnabled)
+                const widths = root.directEndpoint || root.editable || root.showAchieved
                     ? [Math.max(coreWidth, size * 0.18),
                        Math.max(coreWidth, size * 0.13), coreWidth]
                     : [coreWidth]
-                const weights = root.editable || root.showAchieved || (root.directEndpoint && root.breathingEnabled) ? [0.13, 0.24, 1.0] : [0.23]
+                const weights = root.directEndpoint || root.editable || root.showAchieved ? [0.13, 0.24, 1.0] : [0.23]
                 for (let pass = 0; pass < widths.length; ++pass) {
                     ctx.lineWidth = widths[pass]
                     for (let i = 0; i < segments; ++i) {
                         const a = from + (to - from) * i / segments
                         const b = from + (to - from) * (i + 1) / segments
-                        ctx.globalAlpha = weights[pass] * (a + b) / 2
+                        // Direct endpoints encode magnitude by angle alone; never dim a
+                        // small verified result or a disabled Review/Apply control.
+                        ctx.globalAlpha = weights[pass] * (root.directEndpoint ? 1.0 : (a + b) / 2)
                         ctx.beginPath()
                         ctx.arc(cx, cy, r, start + sweep * a, start + sweep * b, false)
                         ctx.stroke()
