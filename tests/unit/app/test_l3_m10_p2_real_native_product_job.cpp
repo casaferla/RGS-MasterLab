@@ -1987,6 +1987,18 @@ private slots:
             std::get<dsp::DynamicEqParameters>(base->bindings[2].parameters).bands().front().spec().band_id);
         QVERIFY(!canonical::v2_default_activation_payload(canonical::Slot::transient,
             dsp::ModuleParameterPayload{*ts.value()},dsp::ModuleParameterPayload{*ts.value()}));
+        // All four families fit the tight screen: retain independent
+        // probes instead of spending two slots on DEQ placements.
+        auto tightBudget=budget;tightBudget.seed_attempts=4U;
+        const canonical::EngineSeedRequest tight{*base,48000,domains,0.0,tightBudget,all,{},{}};
+        const auto covered=canonical::merge_v2_seed_sources(tight,ordinary,neutral,*proposed,nullptr,nullptr,true);
+        QVERIFY(covered&&covered->existing==4U&&covered->additive==0U);
+        for(std::size_t family=2U;family<=5U;++family){
+            QVERIFY(std::any_of(covered->entries.begin(),covered->entries.end(),[&](const auto& entry){
+                return entry.candidate->chain.instances()[family].active()&&
+                    entry.candidate->bindings[family]!=base->bindings[family];
+            }));
+        }
         all.allow_activation[4]=false;
         const auto denied=canonical::build_v2_bank_activation_seeds(request,ordinary,neutral);
         QVERIFY(denied&&denied->existing==3U);

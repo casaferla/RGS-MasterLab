@@ -87,12 +87,82 @@ namespace rgsml::app::l3_automatch::canonical {
 [[nodiscard]] inline std::optional<MixedOrdinarySeedStream> merge_v2_seed_sources(
     const EngineSeedRequest& request,const MixedOrdinarySeedStream& ordinary,
     const MixedOrdinarySeedStream& reuse,const MixedOrdinarySeedStream& activation,
-    const std::atomic<bool>* cancellation=nullptr,const MixedOrdinarySeedStream* paired=nullptr) {
+    const std::atomic<bool>* cancellation=nullptr,const MixedOrdinarySeedStream* paired=nullptr,
+    bool cover_families=false) {
     const MixedOrdinarySeedStream empty;
     const std::array<const MixedOrdinarySeedStream*,4> sources{&reuse,&activation,&ordinary,paired?paired:&empty};
     for(const auto* source:sources)if(!valid_host_seed_output(request,*source))return {};
     const auto stopped=[&]{return cancellation&&cancellation->load(std::memory_order_acquire);};
     MixedOrdinarySeedStream out;
+    const auto append=[&](const MixedOrdinarySeedStream& source,std::size_t index){
+        if(out.entries.size()>=request.budget.seed_attempts)return false;
+        const auto& item=source.entries[index];
+        const auto& candidate=*item.candidate;
+        if(!direct_endpoint_candidate_permitted(request.baseline,candidate,request.permissions,request.corrective))return false;
+        if(std::any_of(out.entries.begin(),out.entries.end(),[&](const auto& prior){
+            return prior.candidate->candidate_identity==candidate.candidate_identity;
+        }))return false;
+        out.entries.push_back(item);out.anchors.push_back(source.anchors[index]);
+        if(candidate.chain.instances().size()==request.baseline.chain.instances().size())++out.existing;
+        else ++out.additive;
+        return true;
+    };
+    if(cover_families){
+        struct CoverageCandidate final {
+            const MixedOrdinarySeedStream* source;
+            std::size_t index;
+            std::array<bool,7> affected{},payload_changed{};
+            bool retained{};
+        };
+        std::vector<CoverageCandidate> pool;
+        const auto& base=request.baseline;
+        for(const auto* source:sources)for(std::size_t i=0;i<source->entries.size();++i){
+            if(stopped())return {};
+            const auto& draft=*source->entries[i].candidate;
+            if(!direct_endpoint_candidate_permitted(base,draft,request.permissions,request.corrective))continue;
+            CoverageCandidate item{source,i,{},{},draft.chain.instances().size()==base.chain.instances().size()};
+            for(std::size_t k=0;k<draft.bindings.size();++k){
+                const auto& node=draft.chain.instances()[k];
+                if(!node.active())continue;
+                const auto slot=slot_for_type(node.module_type_id());
+                if(!slot)return {};
+                const auto family=*slot_index(*slot);
+                const auto originals=base.chain.instances();
+                const auto prior=std::find_if(originals.begin(),originals.end(),[&](const auto& n){
+                    return n.instance_id()==node.instance_id();
+                });
+                if(prior==originals.end()){
+                    item.affected[family]=true;item.payload_changed[family]=true;continue;
+                }
+                const auto originalIndex=static_cast<std::size_t>(prior-originals.begin());
+                const bool changed=base.bindings[originalIndex]!=draft.bindings[k];
+                item.payload_changed[family]|=changed;
+                item.affected[family]|=changed||!prior->active();
+            }
+            pool.push_back(item);
+        }
+        // One independent hypothesis per available family, not a forced
+        // activation of every processor. Prefer meaningful retained
+        // payload changes, then additive alternatives, over neutral
+        // activations. Domain order interleaves Tonal/Dynamics/Stereo/
+        // Loudness before returning to other Dynamics processors.
+        constexpr std::array<std::size_t,7> familyOrder{1U,2U,5U,0U,3U,4U,6U};
+        std::array<bool,7> covered{};
+        for(const auto family:familyOrder){
+            if(stopped())return {};
+            if(covered[family]||out.entries.size()>=request.budget.seed_attempts)continue;
+            const CoverageCandidate* best=nullptr;
+            unsigned bestRank=0U;
+            for(const auto& item:pool){
+                if(!item.affected[family])continue;
+                const bool single=std::count(item.affected.begin(),item.affected.end(),true)==1;
+                const unsigned rank=(single?4U:0U)+(item.payload_changed[family]?2U:0U)+(item.retained?1U:0U);
+                if(!best||rank>bestRank){best=&item;bestRank=rank;}
+            }
+            if(best&&append(*best->source,best->index))
+                for(std::size_t k=0;k<covered.size();++k)covered[k]|=best->affected[k];
+        }
+    }
     std::array<std::size_t,4> offsets{};
     bool remaining=true;
     while(remaining&&out.entries.size()<request.budget.seed_attempts){
@@ -103,16 +173,7 @@ namespace rgsml::app::l3_automatch::canonical {
                 if(stopped())return {};
                 remaining=true;
                 const auto i=offsets[k]++;
-                const auto& item=source.entries[i];
-                const auto& draft=*item.candidate;
-                if(!direct_endpoint_candidate_permitted(request.baseline,draft,request.permissions,request.corrective))continue;
-                if(std::any_of(out.entries.begin(),out.entries.end(),[&](const auto& prior){
-                    return prior.candidate->candidate_identity==draft.candidate_identity;
-                }))continue;
-                out.entries.push_back(item);out.anchors.push_back(source.anchors[i]);
-                if(draft.chain.instances().size()==request.baseline.chain.instances().size())++out.existing;
-                else ++out.additive;
-                break;
+                if(append(source,i))break;
             }
         }
     }
@@ -139,7 +200,7 @@ template<class DeriveBank>
     }
     const auto paired=build_v2_retained_pair_seeds(request,*reuse,activation,*ordinary,cancellation);
     if(!paired)return {};
-    auto stream=merge_v2_seed_sources(request,*ordinary,*reuse,activation,cancellation,&*paired);
+    auto stream=merge_v2_seed_sources(request,*ordinary,*reuse,activation,cancellation,&*paired,true);
     if(!stream||!extend_v2_shape_inventories(request,*stream,cancellation))return {};
     return stream;
 }
