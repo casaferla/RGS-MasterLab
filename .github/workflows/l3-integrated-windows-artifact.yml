@@ -75,6 +75,7 @@ jobs:
           python tools/qualification/test_l3_engine_historical_ledger.py
           python tools/qualification/test_l3_engine_ab_retained_analysis.py
           python tools/qualification/test_l3_engine_ab_engineering_review.py
+          python tools/qualification/test_l3_engine_fixture_trace.py
           c++ -std=c++20 -pthread -Wall -Wextra -Werror -I app/src/internal tools/qualification/l3_engine_registry_contract.cpp -o "$RUNNER_TEMP/l3-engine-registry-contract"
           "$RUNNER_TEMP/l3-engine-registry-contract"
           python tools/qualification/test_l3_topology_safety.py
@@ -136,6 +137,39 @@ jobs:
           if (!(Select-String -LiteralPath $gateReport -Pattern 'PASS\s+:.*::canonicalExistingInstanceSeedsRespectDomainIdentityAndP2\(\)' -Quiet)) { throw 'L3_EARLY_SCOPE_GATE_FAILED' }
           cmake --build build-l3-package --config Release --parallel 4 --target rgsml_app rgsml_project_session_tests rgsml_l3_m12_project_carrier_tests rgsml_mastering_chain_state_tests rgsml_mastering_preview_controller_tests rgsml_dsp_module_adapter_tests rgsml_l3_m10_authoritative_candidate_cost_tests rgsml_l3_m10_p2_real_native_product_tests rgsml_numeric_focus_tests *> $log
           if ($LASTEXITCODE -ne 0) { Get-Content $log -Tail 100; throw 'L3_ARTIFACT_PRODUCT_BUILD_FAILURE' }
+      - name: Checkout frozen V1 for short deterministic PE4 witness
+        if: contains(github.event.head_commit.message, '[engine=fixture-parity]')
+        uses: actions/checkout@v4
+        with:
+          ref: f209c081f2c5666d61feffa53f8758fcb34f81da
+          path: engine-v1-fixture-pinned
+          persist-credentials: false
+      - name: Compare exact frozen V1 and current native fixture witnesses
+        if: contains(github.event.head_commit.message, '[engine=fixture-parity]')
+        shell: pwsh
+        run: |
+          $pinned='f209c081f2c5666d61feffa53f8758fcb34f81da'
+          $qt=Join-Path $env:GITHUB_WORKSPACE '6.8.3/msvc2022_64'
+          $env:PATH="$qt/bin;$env:PATH"
+          $log=Join-Path $env:RUNNER_TEMP 'l3-engine-fixture-baseline-build.log'
+          $report=Join-Path $env:RUNNER_TEMP 'l3-engine-fixture-baseline.txt'
+          $manifest=Join-Path $env:RUNNER_TEMP 'l3-engine-fixture-instrumentation.json'
+          python tools/qualification/l3_engine_fixture_trace.py instrument --root engine-v1-fixture-pinned --header tests/unit/app/l3_engine_fixture_trace.hpp --output "$manifest"
+          if ($LASTEXITCODE -ne 0) { throw 'PE4_BASELINE_INSTRUMENTATION_FAILED' }
+          git -C engine-v1-fixture-pinned diff --stat
+          cmake -S engine-v1-fixture-pinned -B build-engine-v1-fixture -G 'Visual Studio 17 2022' -A x64 -DRGSML_BUILD_TESTS=ON -DRGSML_WARNINGS_AS_ERRORS=ON -DRGSML_PROVENANCE_TYPE=CI "-DRGSML_PROVENANCE_RUN_NUMBER=$env:GITHUB_RUN_NUMBER" "-DRGSML_PROVENANCE_GIT_SHA=$pinned" "-DRGSML_QT_ROOT=$qt" *> $log
+          if ($LASTEXITCODE -ne 0) { Get-Content $log -Tail 80; throw 'PE4_BASELINE_CONFIGURE_FAILED' }
+          cmake --build build-engine-v1-fixture --config Release --parallel 4 --target rgsml_l3_m10_p2_real_native_product_tests *> $log
+          if ($LASTEXITCODE -ne 0) { Get-Content $log -Tail 100; throw 'PE4_BASELINE_BUILD_FAILED' }
+          $exe=@(Get-ChildItem build-engine-v1-fixture -Filter rgsml_l3_m10_p2_real_native_product_tests.exe -Recurse)
+          if ($exe.Count -ne 1) { throw 'PE4_BASELINE_TEST_EXE_NOT_UNIQUE' }
+          & $exe[0].FullName canonicalNativeIdirRunsRealGainFixture:absent-P2 -maxwarnings 0 -o "$report,txt"
+          if ($LASTEXITCODE -ne 0) { Get-Content $report -Tail 80; throw 'PE4_BASELINE_FIXTURE_FAILED' }
+          $result=Join-Path $env:RUNNER_TEMP 'l3-engine-fixture-parity.json'
+          python tools/qualification/l3_engine_fixture_trace.py compare --baseline "$report" --candidate (Join-Path $env:RUNNER_TEMP 'l3-early-mixed-gate.txt') --output "$result"
+          $code=$LASTEXITCODE
+          if (Test-Path -LiteralPath $result) { Get-Content -LiteralPath $result -Raw >> $env:GITHUB_STEP_SUMMARY }
+          if ($code -ne 0) { throw 'PE4_EXACT_NATIVE_WITNESS_FAILED' }
       - name: Run transfer carrier and native preview unit regressions
         shell: pwsh
         run: |
@@ -606,6 +640,11 @@ jobs:
           name: l3-windows-artifact-diagnostics
           path: |
             ${{ runner.temp }}/l3-artifact-build.log
+            ${{ runner.temp }}/l3-engine-fixture-baseline-build.log
+            ${{ runner.temp }}/l3-engine-fixture-baseline.txt
+            ${{ runner.temp }}/l3-engine-fixture-instrumentation.json
+            ${{ runner.temp }}/l3-engine-fixture-parity.json
+            ${{ runner.temp }}/l3-early-mixed-gate.txt
             ${{ runner.temp }}/l3-artifact-cold-out.log
             ${{ runner.temp }}/l3-artifact-cold-err.log
             ${{ runner.temp }}/l3-artifact-legacy-cold-out.log
