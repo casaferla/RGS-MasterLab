@@ -133,9 +133,19 @@ template<class Evaluate>
                         const auto losses=m20_tonal_losses(*spectral_context,out.evidence,fixed,block,side_grid);
                         preferred=m20_domain_probe_order(out.incumbent,*current,losses,block,focused_domain,&m20_guided);
                     }
-                    auto work=next_slot_pair(baseline,out.incumbent,*current,block,step,cursor,seen,preferred);
-                    if(!work)return {};
-                    drafts=std::move(work->drafts);
+                    // One experimental two/three-band direction pair in the
+                    // first Tonal-focused block. Keep the same render allowance;
+                    // retain ordinary coordinate search on later passes.
+                    if(spectral_context&&focused_domain==0U&&block==Slot::peq&&pass==0U&&remaining>=2U){
+                        const auto losses=m20_tonal_losses(*spectral_context,out.evidence,fixed,block,side_grid);
+                        auto vector=m20_tonal_vector_pair(baseline,out.incumbent,*current,losses,step,seen);
+                        if(vector.size()==2U){drafts=std::move(vector);m20_guided=true;}
+                    }
+                    if(!drafts){
+                        auto work=next_slot_pair(baseline,out.incumbent,*current,block,step,cursor,seen,preferred);
+                        if(!work)return {};
+                        drafts=std::move(work->drafts);
+                    }
                 }
                 examined_pair=examined_pair||!drafts->empty();
             }else drafts=idir_decode_block(baseline,out.incumbent,*current,block,step,remaining,seen);
