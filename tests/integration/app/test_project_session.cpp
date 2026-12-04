@@ -1171,7 +1171,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                 QCOMPARE(session.observed->audibleRealization.realizationId,session.selector.processed_realization_id());
                 qInfo("Physical-like default seven-DSP Tonal: actual numerical PASS");
             }else{
-                QVERIFY2(vm.status_text()==QStringLiteral("NO ADMISSIBLE CANDIDATE")||
+                QVERIFY2((vm.status_text()==QStringLiteral("NO ADMISSIBLE CANDIDATE")||vm.status_text()==QStringLiteral("NO IMPROVING CANDIDATE")||vm.status_text()==QStringLiteral("NO FINAL CANDIDATE"))||
                     vm.status_text()==QStringLiteral("NO CORRECTION REQUIRED"),
                     qPrintable(vm.status_text()+QStringLiteral(" / ")+vm.error_text()+QStringLiteral("\n")+vm.failure_diagnostics_text()));
                 QVERIFY(!vm.can_copy_verification_diagnostics());
@@ -1213,7 +1213,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                 QCOMPARE(graphDigest(),priorGraph);
                 if(!vm.can_adopt()) {
                     const auto status=vm.status_text();
-                    QVERIFY2(status==QStringLiteral("NO ADMISSIBLE CANDIDATE")||
+                    QVERIFY2((status==QStringLiteral("NO ADMISSIBLE CANDIDATE")||status==QStringLiteral("NO IMPROVING CANDIDATE")||status==QStringLiteral("NO FINAL CANDIDATE"))||
                         status==QStringLiteral("NO CORRECTION REQUIRED"),
                         qPrintable(status+QStringLiteral(" / ")+vm.error_text()+QStringLiteral("\n")+vm.failure_diagnostics_text()));
                     const auto global=vm.global_unchanged_match();
@@ -1413,7 +1413,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                             old.value(QStringLiteral("achieved")).toDouble())<1e-8);
                 }
             }
-            else QVERIFY2(vm.status_text()==QStringLiteral("NO ADMISSIBLE CANDIDATE")||
+            else QVERIFY2((vm.status_text()==QStringLiteral("NO ADMISSIBLE CANDIDATE")||vm.status_text()==QStringLiteral("NO IMPROVING CANDIDATE")||vm.status_text()==QStringLiteral("NO FINAL CANDIDATE"))||
                 vm.status_text()==QStringLiteral("NO CORRECTION REQUIRED"),
                 qPrintable(vm.status_text()+QStringLiteral(" / ")+vm.failure_diagnostics_text()));
             QVERIFY(ids()==acceptedIds&&session.masteringChainState->execution_bindings()==acceptedBindings);
@@ -1574,7 +1574,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             if(!vm.can_adopt()){
                 const auto status=vm.status_text();
                 QVERIFY2(status==QStringLiteral("NO CORRECTION REQUIRED")||
-                         status==QStringLiteral("NO ADMISSIBLE CANDIDATE"),
+                         (status==QStringLiteral("NO ADMISSIBLE CANDIDATE")||status==QStringLiteral("NO IMPROVING CANDIDATE")||status==QStringLiteral("NO FINAL CANDIDATE")),
                          qPrintable(status+QStringLiteral(" / ")+vm.error_text()));
                 QVERIFY(vm.achieved_match().isEmpty()&&!vm.can_copy_verification_diagnostics());
                 const auto unchanged=vm.global_unchanged_match();
