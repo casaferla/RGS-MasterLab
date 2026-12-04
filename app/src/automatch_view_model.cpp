@@ -553,6 +553,17 @@ QString AutoMatchViewModel::verification_diagnostics_text()const {
             const auto fixedRows=a::measured_ui_reporting(*amount,*diagnostic->fixed_proximity);
             if(fixedRows.size()==5)report+=QStringLiteral("Fixed scores [Total,Tonal,Dynamics,Stereo,Loudness]: %1\n").arg(rawScores(fixedRows));
         }
+        // Scoped objective scores above are not the global four-domain
+        // result. Both populations below are independently measured.
+        const a::m08_frozen::AmountConfig display{1.0,{1.0,1.0,1.0,1.0},0U};
+        const auto globalActual=a::measured_ui_reporting(display,evidence->global_reporting);
+        if(globalActual.size()==5)
+            report+=QStringLiteral("Global actual scores [Total,Tonal,Dynamics,Stereo,Loudness]: %1\n").arg(rawScores(globalActual));
+        if(diagnostic->fixed_global_proximity){
+            const auto globalFixed=a::measured_ui_reporting(display,*diagnostic->fixed_global_proximity);
+            if(globalFixed.size()==5)
+                report+=QStringLiteral("Global Fixed scores [Total,Tonal,Dynamics,Stereo,Loudness]: %1\n").arg(rawScores(globalFixed));
+        }
         report+=QStringLiteral("M13 originals: %1 ms; actual PROCESSED analysis: %2 ms; original companion: %3; overlap %4 us\n")
             .arg(static_cast<qlonglong>(evidence->original_pair_ms))
             .arg(static_cast<qlonglong>(evidence->actual_measurement_ms))
