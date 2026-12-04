@@ -30,7 +30,8 @@ template<class Evaluate>
     const m10_frozen::TargetCost& fixed,const CoordinateInventory& original,
     const IDIRPolicy& policy,Evaluate&& evaluate,const std::atomic<bool>* cancellation=nullptr,
     std::span<const m10_frozen::ExactCacheBytes> previously_attempted={},IncumbentPreview* preview=nullptr,
-    const m11_frozen::NativeFixedPopulation* spectral_context=nullptr) {
+    const m11_frozen::NativeFixedPopulation* spectral_context=nullptr,
+    std::span<const m05m06_real::T01ConfiguredBand> side_grid={}) {
     if(!valid_idir_policy(policy)||original.center_identity!=initial.candidate_identity)return {};
     auto current=idir_rebind_inventory(baseline,initial,original);
     if(!current)return {};
@@ -112,7 +113,7 @@ template<class Evaluate>
                 if(!drafts) {
                     std::vector<std::size_t> preferred;
                     if(spectral_context&&(block==Slot::peq||block==Slot::dynamic_eq)){
-                        const auto losses=m20_tonal_losses(*spectral_context,out.evidence,fixed,block);
+                        const auto losses=m20_tonal_losses(*spectral_context,out.evidence,fixed,block,side_grid);
                         preferred=m20_tonal_probe_order(out.incumbent,*current,losses,block,&m20_guided);
                     }
                     auto work=next_slot_pair(baseline,out.incumbent,*current,block,step,cursor,seen,preferred);

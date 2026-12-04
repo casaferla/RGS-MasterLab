@@ -1280,6 +1280,19 @@ private slots:
         QVERIFY(deqHigh.size()==2U&&deqHigh.front()==1U&&used);
         const auto deqLow=canonical::m20_tonal_probe_order(*deqCenter,*deqInventory,lowLoss,canonical::Slot::dynamic_eq,&used);
         QVERIFY(deqLow.size()==2U&&deqLow.front()==0U&&used);
+        // Same-frequency losses in different routes are not interchangeable.
+        const auto sideBand=dsp::EqBandParameters::create(highId,true,dsp::EqFilterType::BELL,
+            dsp::EqRouting::SIDE,dsp::BellPayload{125.0,1.0,0.707});
+        QVERIFY(sideBand);
+        const auto routedEq=dsp::ParametricEqParameters::create({*low.value(),*sideBand.value()});QVERIFY(routedEq);
+        const canonical::SlotEdit routedEdit{canonical::Slot::peq,edit.instance,*routedEq.value(),false};
+        const auto routedCenter=canonical::draft(*base,std::span<const canonical::SlotEdit>{&routedEdit,1});QVERIFY(routedCenter);
+        const auto routedInventory=canonical::coordinate_inventory(*base,*routedCenter,requests,48000);QVERIFY(routedInventory);
+        const std::array<canonical::M20LocatedLoss,1> sideLoss{{{125.0,2.0,dsp::EqRouting::SIDE}}};
+        const auto sideFirst=canonical::m20_tonal_probe_order(*routedCenter,*routedInventory,sideLoss,canonical::Slot::peq,&used);
+        QVERIFY(sideFirst.size()==2U&&sideFirst.front()==1U&&used);
+        const auto tonalFirst=canonical::m20_tonal_probe_order(*routedCenter,*routedInventory,lowLoss,canonical::Slot::peq,&used);
+        QVERIFY(tonalFirst.size()==2U&&tonalFirst.front()==0U&&used);
         canonical::PairCursor cursor;
         const auto pair=canonical::next_slot_pair(*base,*center,*inventory,canonical::Slot::peq,
             0.125,cursor,{},highFirst);

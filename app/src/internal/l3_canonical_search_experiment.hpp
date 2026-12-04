@@ -36,7 +36,8 @@ template<class Evaluate,class Coordinates>
     const std::atomic<bool>* cancellation=nullptr,SeedParallelContext* parallel=nullptr,
     const std::array<bool,4>& requested={},std::optional<double> independent_ceiling={},
     std::optional<double> target_l01_db={},IncumbentPreview* preview=nullptr,
-    const m11_frozen::NativeFixedPopulation* spectral_context=nullptr) {
+    const m11_frozen::NativeFixedPopulation* spectral_context=nullptr,
+    std::span<const m05m06_real::T01ConfiguredBand> side_grid={}) {
     if(!valid_search_budget(budget)||!fixed.valid_measured()||
        (parallel&&parallel->controls.cancellation!=cancellation)||
        ((budget.peak_repair_attempts||budget.tonal_gain_attempts)&&(!independent_ceiling||!std::isfinite(*independent_ceiling)||*independent_ceiling>0.0)))return {};
@@ -163,7 +164,7 @@ template<class Evaluate,class Coordinates>
     if(preview&&!stopped())preview->publish(*evidence,fixed,PreviewPhase::seed);
     const auto idir_started=std::chrono::steady_clock::now();
     auto refined=run_idir_experiment(baseline,*seed,*evidence,fixed,*approved,*policy,measure,
-        cancellation,previously_attempted,preview,spectral_context);
+        cancellation,previously_attempted,preview,spectral_context,side_grid);
     out.idir_wall_us=std::chrono::duration_cast<std::chrono::microseconds>(
         std::chrono::steady_clock::now()-idir_started).count();
     if(!refined||!refined->ledger.reconciled())return {};

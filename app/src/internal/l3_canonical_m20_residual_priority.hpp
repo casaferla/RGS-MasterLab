@@ -7,15 +7,41 @@
 namespace rgsml::app::l3_automatch::canonical {
 // Scheduling evidence only, not a new loss, target or M11 permission.
 // Only exact located M20 T01 cells enter; no fallback-grid invention.
-struct M20LocatedLoss final {double frequency_hz{},contribution{};};
+struct M20LocatedLoss final {
+    double frequency_hz{},contribution{};
+    dsp::EqRouting routing{dsp::EqRouting::STEREO};
+};
 [[nodiscard]] inline std::vector<M20LocatedLoss> m20_tonal_losses(
     const m11_frozen::NativeFixedPopulation& population,const NativeDraftQualification& measured,
-    const m10_frozen::TargetCost& fixed,Slot role=Slot::peq) {
+    const m10_frozen::TargetCost& fixed,Slot role=Slot::peq,
+    std::span<const m05m06_real::T01ConfiguredBand> side_grid={}) {
     std::vector<M20LocatedLoss> out;
     if(role!=Slot::peq&&role!=Slot::dynamic_eq)return out;
     const auto ranked=rank_native_component_residuals(measured.components,measured.residuals,fixed,measured.target);
     if(!ranked)return out;
     for(const auto& cell:*ranked){
+        // S03 is native multiband width; S04 correlation is not
+        // a direct estimate of a Side EQ's gain effect.
+        if(role==Slot::peq&&cell.binding_index<m07_frozen::kBindings.size()&&
+           m07_frozen::kBindings[cell.binding_index].binding_id=="rgsml.reference-match.binding.stereo.s03"){
+            if(!population.exact_independent_fixed_and_endpoint_safety_attested||
+               !population.original_definition_authority||population.exact_definition_authority_content.empty()||
+               cell.binding_index>=population.measured_fixed.size()||cell.contribution<=0.0)continue;
+            const auto& slot=population.measured_fixed[cell.binding_index];
+            const auto& binding=m07_frozen::kBindings[cell.binding_index];
+            const auto& indices=population.original_definition_authority->s03_s06.exact_canonical_band_indices;
+            if(slot.binding_id!=binding.binding_id||slot.source_feature_id!=binding.source_feature_id||
+               !slot.feature_authority_attested||slot.exact_feature_dependency.empty()||
+               side_grid.size()!=indices.size()||slot.configured.size()!=indices.size()||
+               cell.component_index>=indices.size())continue;
+            const auto k=cell.component_index;
+            if(side_grid[k].canonical_index!=indices[k]||
+               cell.selector!=std::to_string(indices[k])||
+               slot.configured[k].candidate_native.selector!=cell.selector)continue;
+            const auto location=residual_frequency(side_grid[k]);
+            if(location)out.push_back({location->center_hz,cell.contribution,dsp::EqRouting::SIDE});
+            continue;
+        }
         const bool relevant=role==Slot::peq?cell.binding_index==0U:
             cell.binding_index>=15U&&cell.binding_index<=17U;
         if(!relevant||cell.contribution<=0.0)continue;
@@ -58,7 +84,8 @@ struct M20LocatedLoss final {double frequency_hz{},contribution{};};
             const auto* eq=std::get_if<dsp::ParametricEqParameters>(&module);
             if(!eq)continue;
             const auto band=std::find_if(eq->bands().begin(),eq->bands().end(),[&](const auto& item){
-                return item.band_id()==*req.band&&item.enabled()&&item.routing()==dsp::EqRouting::STEREO;
+                return item.band_id()==*req.band&&item.enabled()&&
+                    (item.routing()==dsp::EqRouting::STEREO||item.routing()==dsp::EqRouting::SIDE);
             });
             if(band==eq->bands().end())continue;
             auto payload=band->payload();
@@ -93,8 +120,10 @@ struct M20LocatedLoss final {double frequency_hz{},contribution{};};
         const auto response=dsp::evaluate_band_response(*unit,frequencies,*fs.value());
         if(!response||response.value()->size()!=cells.size())continue;
         double overlap=0.0;
-        for(std::size_t i=0;i<cells.size();++i)
+        for(std::size_t i=0;i<cells.size();++i){
+            if(cells[i].routing!=unit->routing())continue;
             overlap+=cells[i].contribution*std::abs((*response.value())[i].magnitude_db);
+        }
         if(std::isfinite(overlap)&&overlap>0.0){
             weight[index]=overlap;
             if(used)*used=true;

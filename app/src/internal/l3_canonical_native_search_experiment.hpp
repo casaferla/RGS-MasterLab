@@ -13,6 +13,7 @@
 #include "l3_canonical_engine_v1_final_adapter.hpp"
 #include "l3_canonical_host_final_assessment.hpp"
 #include "l3_canonical_engine_run_summary.hpp"
+#include "l3_m09_native_fixed_seed_geometry.hpp"
 #include <chrono>
 
 namespace rgsml::app::l3_automatch::canonical {
@@ -96,11 +97,15 @@ template<class Coordinates>
     },[&]{
         return run_engine_qualification_seed(request,measure,cancellation);
     },[&]{
-        // V2 alone uses current native M20 cell residuals to prioritize
-        // already authorized PEQ coordinates. V1 control is untouched.
+        // Exact S03 grid resolution comes from the same immutable
+        // original/spec authority as M09. No index-only inference.
+        const auto geometry=m09_frozen::derive_native_fixed_seed_geometry(fixed,originals,spec,
+            static_cast<std::uint32_t>(owners.current_prepared->view().format().sample_rate().value()));
+        const auto side=geometry?std::span<const m05m06_real::T01ConfiguredBand>{geometry->side}:
+            std::span<const m05m06_real::T01ConfiguredBand>{};
         return run_search_experiment(request.baseline,request.stream,request.fixed,
             request.budget,request.permissions,measure,coordinates,cancellation,parallel,
-            request.corrective,request.independent_ceiling,request.target_l01_db,preview,&fixed);
+            request.corrective,request.independent_ceiling,request.target_l01_db,preview,&fixed,side);
     });
     if(!search||host_budget.denied()||
        (!search->cancelled&&!stopped()&&
