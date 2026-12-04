@@ -7,6 +7,9 @@ struct SeedPermissions final {
     std::array<bool,7> allow_payload_change{};
     std::array<bool,7> allow_activation{};
     bool allow_ordinary_additions{false};
+    // V2 research only until independently qualified; V1 direct scope
+    // keeps its previous no-existing-activation contract.
+    bool allow_existing_activation{false};
 };
 // Direct Sequential scopes the mutation authority, not the numerical
 // reporting. Joint and historical Amount dispatch keep their own policy.
