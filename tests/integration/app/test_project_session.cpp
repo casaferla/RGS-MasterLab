@@ -3084,6 +3084,52 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                     draft.chain.instances().size(),active,peq,deq,bands,evidence.full_m16_peak.value_or(-1.0));
                 can::music_report::proximity(label,evidence.proximity);
             }
+            // Exact per-family seed coverage: distinguish generation,
+            // native measurement, admission and a fresh-verified winner.
+            // Fixed playback alone does not count as a solver intervention.
+            const auto changedFamilies=[&](const can::CandidateDraft& graph){
+                std::array<bool,7> changed{};
+                for(std::size_t graphIndex=0;graphIndex<graph.bindings.size();++graphIndex){
+                    const auto& graphNode=graph.chain.instances()[graphIndex];
+                    const auto graphSlot=can::slot_for_type(graphNode.module_type_id());
+                    if(!graphSlot||!graphNode.active())continue;
+                    const auto graphFamily=*can::slot_index(*graphSlot);
+                    bool foundOriginal=false;
+                    for(std::size_t fixedIndex=0;fixedIndex<base->bindings.size();++fixedIndex){
+                        const auto& fixedNode=base->chain.instances()[fixedIndex];
+                        if(fixedNode.instance_id()!=graphNode.instance_id())continue;
+                        foundOriginal=true;
+                        if(!fixedNode.active()||base->bindings[fixedIndex]!=graph.bindings[graphIndex])
+                            changed[graphFamily]=true;
+                        break;
+                    }
+                    if(!foundOriginal)changed[graphFamily]=true;
+                }
+                return changed;
+            };
+            std::array<std::size_t,7> generatedCoverage{},measuredCoverage{},admittedCoverage{};
+            for(std::size_t seedIndex=0;seedIndex<run->stream.entries.size();++seedIndex){
+                const auto changed=changedFamilies(*run->stream.entries[seedIndex].candidate);
+                const auto observed=std::find_if(result.search.screen.trials.begin(),result.search.screen.trials.end(),
+                    [&](const auto& item){return item.stream_index==seedIndex;});
+                for(std::size_t familyIndex=0;familyIndex<changed.size();++familyIndex){
+                    if(!changed[familyIndex])continue;
+                    ++generatedCoverage[familyIndex];
+                    if(observed==result.search.screen.trials.end())continue;
+                    if(observed->measured)++measuredCoverage[familyIndex];
+                    if(observed->admissible)++admittedCoverage[familyIndex];
+                }
+            }
+            std::array<bool,7> verifiedCoverage{};
+            if(result.host_verified_proposal_ready()&&result.selected_candidate)
+                verifiedCoverage=changedFamilies(*result.selected_candidate);
+            for(std::size_t familyIndex=0;familyIndex<generatedCoverage.size();++familyIndex){
+                QVERIFY(admittedCoverage[familyIndex]<=measuredCoverage[familyIndex]);
+                QVERIFY(measuredCoverage[familyIndex]<=generatedCoverage[familyIndex]);
+                qInfo("V2 AB DSP coverage arm=%s family=%s generated=%zu measured=%zu admitted=%zu verified_winner=%d",
+                    label,std::string(can::slot_types[familyIndex]).c_str(),generatedCoverage[familyIndex],
+                    measuredCoverage[familyIndex],admittedCoverage[familyIndex],verifiedCoverage[familyIndex]?1:0);
+            }
             QVERIFY(base->matches(session.masteringChainState->chain(),session.masteringChainState->execution_bindings()));
             QVERIFY(session.selector.processed_realization_snapshot()==beforePcm);
             QVERIFY(session.masteringChainState->execution_bindings()==beforeBindings);
