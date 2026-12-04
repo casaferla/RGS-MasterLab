@@ -2988,6 +2988,11 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             budget.refinement.coordinate_pair_blocks=true;
             budget.refinement.balanced_residual_priority=true;
             QVERIFY(can::valid_search_budget(budget));
+            QCOMPARE(budget.total_attempts,32U);
+            QCOMPARE(budget.reserved_fresh_attempts,1U);
+            QCOMPARE(budget.seed_attempts,arm==0U?8U:16U);
+            qInfo("V2 AB budget arm=%s total=%u seed=%u idir=%u fresh_reserved=%u",label,
+                budget.total_attempts,budget.seed_attempts,budget.refinement.max_attempts,budget.reserved_fresh_attempts);
             can::SeedPermissions allow;allow.allow_payload_change.fill(true);allow.allow_activation.fill(true);
             allow.allow_ordinary_additions=true;
             allow.allow_existing_activation=arm==2U;
@@ -3016,6 +3021,39 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                 label,can::engine_terminal_name(summary.terminal),budget.seed_attempts,run->stream.entries.size(),
                 run->stream.existing,run->stream.additive,result.total_attempts(),summary.receipts,summary.fresh_attempts,
                 static_cast<long long>(a::native_elapsed_ms(started)));
+            QVERIFY(run->stream.entries.size()<=budget.seed_attempts);
+            // Topology telemetry only: inspect actual seed drafts, not the
+            // nominal generator family. No additional renders or scoring.
+            const auto eqBands=[](const auto& binding)->std::size_t {
+                if(const auto* eq=std::get_if<dsp::ParametricEqParameters>(&binding.parameters))return eq->bands().size();
+                if(const auto* eq=std::get_if<dsp::DynamicEqParameters>(&binding.parameters))return eq->bands().size();
+                return 0U;
+            };
+            for(std::size_t i=0;i<run->stream.entries.size();++i){
+                const auto& seed=run->stream.entries[i];
+                QVERIFY(seed.candidate);
+                const auto& draft=*seed.candidate;
+                std::size_t newNodes=0U,activated=0U,retainedBandGrowth=0U,active=0U,bands=0U;
+                for(std::size_t n=0;n<draft.bindings.size();++n){
+                    const auto& node=draft.chain.instances()[n];
+                    const auto count=eqBands(draft.bindings[n]);
+                    if(node.active()){++active;bands+=count;}
+                    bool retained=false;
+                    for(std::size_t k=0;k<base->bindings.size();++k){
+                        const auto& prior=base->chain.instances()[k];
+                        if(prior.instance_id()!=node.instance_id())continue;
+                        retained=true;
+                        if(!prior.active()&&node.active())++activated;
+                        const auto before=eqBands(base->bindings[k]);
+                        if(count>before)retainedBandGrowth+=count-before;
+                        break;
+                    }
+                    if(!retained)++newNodes;
+                }
+                qInfo("V2 AB seed arm=%s index=%zu graph=%s new_nodes=%zu activated_retained=%zu retained_band_growth=%zu active=%zu active_eq_bands=%zu",
+                    label,i,can::music_report::graph_digest(draft.candidate_identity).c_str(),
+                    newNodes,activated,retainedBandGrowth,active,bands);
+            }
             for(const auto& trial:result.search.screen.trials){
                 qInfo("V2 AB trial arm=%s index=%zu measured=%d admissible=%d",label,trial.stream_index,
                     trial.measured?1:0,trial.admissible?1:0);
