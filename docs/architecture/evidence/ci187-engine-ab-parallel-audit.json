@@ -96,5 +96,11 @@
   },
   "within_provisional_bounds": true,
   "statistical_qualification": false,
-  "normalized_graph_receipt_order_qualified": false
+  "normalized_graph_receipt_order_qualified": false,
+  "report_sha256": [
+    "c9c69794553c56b887a718874b463005259500e83701a70f00a99fd2b48bb801",
+    "129f2024b382bba221505c658fefd68eba00304502f9b86b8c5b580156487054",
+    "562ff1a70c6a20afb5ec20ba5e4c99ecac3e21d4c3659e76609864ff327e454d",
+    "a7c0339861e48d21fd846ec084cd3d6fdd89d91bb1e8b8bbcc40db9cd92a8e61"
+  ]
 }
