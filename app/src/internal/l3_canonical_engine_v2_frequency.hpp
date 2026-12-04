@@ -3,6 +3,8 @@
 #include "l3_canonical_direct_endpoint_scope.hpp"
 #include "l3_canonical_search_coordinates.hpp"
 #include "l3_canonical_coordinate_payload.hpp"
+#include "l3_canonical_engine_v2_retained_pairs.hpp"
+#include "l3_canonical_engine_v2_geometry.hpp"
 #include "l3_m09_native_family_inventory.hpp"
 
 namespace rgsml::app::l3_automatch::canonical {
@@ -78,5 +80,29 @@ struct V2FrequencyAuthority final {
     if(cancellation&&cancellation->load(std::memory_order_acquire))return false;
     stream.anchors=std::move(anchors);
     return valid_host_seed_output(request,stream);
+}
+// A post-screen complement has no original stream entry. Reconstruct
+// it from two exact admitted seed graphs, never grant new authority to
+// an arbitrary same-size candidate. Preserve the operation's bank
+// evidence and typed geometry on the combined center.
+[[nodiscard]] inline std::optional<CoordinateInventory> v2_complement_anchor(
+    const EngineSeedRequest& request,const MixedOrdinarySeedStream& source,
+    const CandidateDraft& selected,std::span<const V2FrequencyAuthority> authority,
+    const std::atomic<bool>* cancellation=nullptr) {
+    if(!valid_host_seed_output(request,source)||
+       selected.chain.instances().size()!=request.baseline.chain.instances().size())return {};
+    for(std::size_t j=1;j<source.entries.size();++j){
+        for(std::size_t i=0;i<j;++i){
+            if(cancellation&&cancellation->load(std::memory_order_acquire))return {};
+            const auto pair=build_v2_retained_pair(request,*source.entries[i].candidate,*source.entries[j].candidate);
+            if(!pair||pair->entry.candidate->candidate_identity!=selected.candidate_identity)continue;
+            MixedOrdinarySeedStream single;
+            single.entries.push_back(pair->entry);single.anchors.push_back(pair->anchor);single.existing=1U;
+            if(!extend_v2_shape_inventories(request,single,cancellation)||
+               !extend_v2_frequency_inventories(request,single,authority,cancellation))return {};
+            return single.anchors.front();
+        }
+    }
+    return {};
 }
 } // namespace rgsml::app::l3_automatch::canonical

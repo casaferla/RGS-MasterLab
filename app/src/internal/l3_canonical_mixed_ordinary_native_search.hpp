@@ -51,6 +51,7 @@ struct MixedOrdinaryNativeSearch final {
     };
     const EngineSeedRequest seed_request{baseline,rate,gate.corrective,independent_ceiling,
         budget,allowed,project_ids,p2_policy};
+    std::vector<V2FrequencyAuthority> authority;
     auto stream=dispatch_registered_engine(engine,[&]{
         return build_engine_v1_mixed_seeds(seed_request,allocate,derive_bank,cancellation);
     },[]()->std::optional<MixedOrdinarySeedStream>{return {};},[&]{
@@ -58,7 +59,6 @@ struct MixedOrdinaryNativeSearch final {
     },[&]{
         // Capture the immutable M09 interval evidence while deriving the
         // bank once. V1 and its allocation order stay unchanged.
-        std::vector<V2FrequencyAuthority> authority;
         const auto v2_bank=[&](auto checked_allocate,const auto& protected_ids){
             auto bank=derive_bank(checked_allocate,protected_ids);
             if(bank){
@@ -78,7 +78,11 @@ struct MixedOrdinaryNativeSearch final {
     if(out.stream.entries.empty())return out;
     out.experiment=run_native_search_experiment(baseline,out.stream.entries,owners,originals,fixed,spec,
         generation,amount,requested,independent_ceiling,file_based_lra_policy_attested,budget,allowed,
-        [&](const CandidateDraft& selected){return out.stream.anchor_for(selected);},cancellation,parallel,preview,engine);
+        [&](const CandidateDraft& selected)->std::optional<CoordinateInventory>{
+            if(auto anchor=out.stream.anchor_for(selected))return anchor;
+            if(engine.id!=EngineId::v2)return {};
+            return v2_complement_anchor(seed_request,out.stream,selected,authority,cancellation);
+        },cancellation,parallel,preview,engine);
     if(!out.experiment)return {};
     return out;
 }

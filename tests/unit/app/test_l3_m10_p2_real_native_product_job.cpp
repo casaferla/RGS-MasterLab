@@ -1809,6 +1809,12 @@ private slots:
         QVERIFY(pairDraft.bindings[2]==reuse->entries[1].candidate->bindings[2]);
         QVERIFY(paired->anchor.center_identity==pairDraft.candidate_identity);
         QVERIFY(canonical::direct_endpoint_candidate_permitted(*base,pairDraft,all,domains));
+        const auto recovered=canonical::v2_complement_anchor(request,*reuse,pairDraft,{});
+        QVERIFY(recovered&&recovered->center_identity==pairDraft.candidate_identity);
+        QVERIFY(recovered->bindings.size()>=paired->anchor.bindings.size());
+        QVERIFY(!canonical::v2_complement_anchor(request,*reuse,*reuse->entries[0].candidate,{}));
+        std::atomic<bool> anchorCancelled{true};
+        QVERIFY(!canonical::v2_complement_anchor(request,*reuse,pairDraft,{},&anchorCancelled));
         QVERIFY(!canonical::build_v2_retained_pair(request,*reuse->entries[0].candidate,*reuse->entries[0].candidate));
         QVERIFY(!canonical::build_v2_retained_pair(request,*reuse->entries[0].candidate,*ordinary.entries[1].candidate));
         const std::array<bool,4> dynamicsOnly{false,true,false,false};
