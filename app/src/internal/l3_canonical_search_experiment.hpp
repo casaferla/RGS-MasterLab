@@ -93,6 +93,17 @@ template<class Evaluate,class Coordinates>
         }
     }
     if(!seed||!evidence)return out;
+    // The host evaluator has an atomic render cap and synchronized
+    // receipts. Never call the serial measure counter from workers.
+    IDIRBatchEvaluator batch;
+    if(spectral_context&&parallel)batch=[&](std::span<const CandidateDraft> drafts)->std::optional<JoinedIDIRBatch>{
+        const auto limit=budget.total_attempts-budget.reserved_fresh_attempts;
+        if(stopped()||out.qualification_attempts>limit||drafts.size()>limit-out.qualification_attempts)return {};
+        for(const auto& draft:drafts)if(!delta_permitted(baseline,draft,permissions))return {};
+        auto joined=evaluate_joined_idir_batch(drafts,evaluate,*parallel);
+        if(joined)out.qualification_attempts+=joined->observations.size();
+        return joined;
+    };
     if(budget.complement_attempts) {
         // V2 must reconstruct a legal combined refinement anchor before
         // measuring the complement. An unrefinable candidate must not
@@ -104,7 +115,7 @@ template<class Evaluate,class Coordinates>
             return anchor&&anchor->center_identity==draft.candidate_identity;
         };
         out.complements=evaluate_seed_complements(baseline,stream,out.screen,fixed,permissions,
-            requested,budget.complement_attempts,measure,cancellation,admit,spectral_context!=nullptr);
+            requested,budget.complement_attempts,measure,cancellation,admit,spectral_context!=nullptr,batch);
         if(!out.complements)return {};
         if(stopped()||out.complements->cancelled) {
             out.cancelled=true;out.screen.winner.reset();out.screen.evidence.reset();return out;
@@ -162,16 +173,6 @@ template<class Evaluate,class Coordinates>
     if(out.tonal_gain)for(const auto& item:out.tonal_gain->attempts)
         previously_attempted.push_back(item.proposal.draft.candidate_identity);
     if(preview&&!stopped())preview->publish(*evidence,fixed,PreviewPhase::seed);
-    // The host evaluator has an atomic render cap and synchronized
-    // receipts. Never call the serial measure counter from workers.
-    IDIRBatchEvaluator batch;
-    if(spectral_context&&parallel)batch=[&](std::span<const CandidateDraft> drafts)->std::optional<JoinedIDIRBatch>{
-        if(stopped()||drafts.size()>budget.total_attempts-budget.reserved_fresh_attempts-out.qualification_attempts)return {};
-        for(const auto& draft:drafts)if(!delta_permitted(baseline,draft,permissions))return {};
-        auto joined=evaluate_joined_idir_batch(drafts,evaluate,*parallel);
-        if(joined)out.qualification_attempts+=joined->observations.size();
-        return joined;
-    };
     const auto idir_started=std::chrono::steady_clock::now();
     auto refined=run_idir_experiment(baseline,*seed,*evidence,fixed,*approved,*policy,measure,
         cancellation,previously_attempted,preview,spectral_context,side_grid,batch);
