@@ -39,11 +39,12 @@ public:
            !product_delta_permitted(preview.rollback_ordinary(),preview.ordinary(),permissions)||
            preview.ordinary().candidate_identity!=candidate.candidate_identity||
            evidence.candidate_identity!=candidate.candidate_identity)return refuse("L3_CANONICAL_REVIEW_DELTA_OR_EVIDENCE_INVALID");
+        std::string transaction_failure;
         const auto transaction=CleanApplyTransaction::prepare(preview,session->baseline,
             ordinary,preview.legacy().previous,{},session->linked_chain_id,*owners,
             *result->apply_fixed,policy.exact_generation,policy.amount,policy.requested,
-            policy.independent_ceiling_db_tp,permissions);
-        if(!transaction)return refuse("L3_CANONICAL_REVIEW_TRANSACTION_REJECTED");
+            policy.independent_ceiling_db_tp,permissions,&transaction_failure);
+        if(!transaction)return refuse(transaction_failure.empty()?"L3_CANONICAL_REVIEW_TRANSACTION_REJECTED":std::move(transaction_failure));
         const auto checkpoint=projectOwner.capture_private_canonical_clean_checkpoint(*transaction,*owners);
         if(!checkpoint)return refuse(checkpoint.error()->message());
         return CleanProductReview{std::move(session),std::move(result),permissions,
