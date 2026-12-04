@@ -32,6 +32,17 @@ struct SearchBudget final {
             budget.reserved_fresh_attempts<budget.total_attempts&&
         valid_idir_policy(budget.refinement);
 }
+// A bounded V2 Joint complement phase is charged to the same host cap.
+// Leave the original policy intact when no legal reserve fits.
+[[nodiscard]] inline SearchBudget v2_joint_complement_budget(SearchBudget budget) noexcept {
+    if(!valid_search_budget(budget)||budget.complement_attempts||budget.peak_repair_attempts||budget.tonal_gain_attempts)
+        return budget;
+    for(const std::uint32_t count:{2U,1U}){
+        auto proposed=budget;proposed.complement_attempts=count;
+        if(valid_search_budget(proposed))return proposed;
+    }
+    return budget;
+}
 [[nodiscard]] inline std::optional<IDIRPolicy> remaining_refinement_budget(
     const SearchBudget& budget,std::size_t attempted_seeds,std::size_t attempted_complements=0U,
     std::size_t attempted_repairs=0U,std::size_t attempted_tonal_gain=0U) {

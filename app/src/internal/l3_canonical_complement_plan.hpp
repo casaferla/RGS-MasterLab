@@ -2,6 +2,7 @@
 #include "l3_canonical_disjoint_seed_merge.hpp"
 #include "l3_canonical_seed_screen_reduce.hpp"
 #include <cmath>
+#include <functional>
 
 namespace rgsml::app::l3_automatch::canonical {
 // A ranked set of NEW hypotheses. An isolated seed's measured advantage
@@ -14,7 +15,8 @@ struct ComplementProposal final {
 [[nodiscard]] inline std::optional<std::vector<ComplementProposal>> plan_seed_complements(
     const Baseline& baseline,const std::vector<SeedStreamEntry>& stream,
     const SeedScreenResult& screen,const SeedPermissions& permissions,
-    const std::array<bool,4>& requested,std::size_t limit) {
+    const std::array<bool,4>& requested,std::size_t limit,
+    const std::function<bool(const CandidateDraft&)>& admit={}) {
     if(screen.cancelled||!limit||limit>2U||!screen.winner||!screen.evidence||
        *screen.winner>=stream.size()||!stream[*screen.winner].candidate||
        !std::any_of(requested.begin(),requested.end(),[](bool v){return v;}))return {};
@@ -46,7 +48,8 @@ struct ComplementProposal final {
         }
         if(!comparable||!std::isfinite(advantage)||advantage<=0.0)continue;
         auto merged=merge_disjoint_seed_drafts(baseline,parent,*stream[trial.stream_index].candidate,permissions);
-        if(!merged||std::find(seen_graphs.begin(),seen_graphs.end(),merged->candidate_identity)!=seen_graphs.end())continue;
+        if(!merged||std::find(seen_graphs.begin(),seen_graphs.end(),merged->candidate_identity)!=seen_graphs.end()||
+           (admit&&!admit(*merged)))continue;
         seen_graphs.push_back(merged->candidate_identity);
         proposals.push_back({*screen.winner,trial.stream_index,advantage,std::move(*merged)});
     }

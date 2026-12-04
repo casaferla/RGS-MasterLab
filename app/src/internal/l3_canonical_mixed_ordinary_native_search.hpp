@@ -49,8 +49,11 @@ struct MixedOrdinaryNativeSearch final {
         return derive_canonical_native_bank(baseline,owners,originals,fixed,spec,generation,
             amount,requested,independent_ceiling,checked_allocate,protected_ids);
     };
+    const auto effective_budget=engine.id==EngineId::v2&&
+        std::count(gate.corrective.begin(),gate.corrective.end(),true)>=2?
+        v2_joint_complement_budget(budget):budget;
     const EngineSeedRequest seed_request{baseline,rate,gate.corrective,independent_ceiling,
-        budget,allowed,project_ids,p2_policy};
+        effective_budget,allowed,project_ids,p2_policy};
     std::vector<V2FrequencyAuthority> authority;
     auto stream=dispatch_registered_engine(engine,[&]{
         return build_engine_v1_mixed_seeds(seed_request,allocate,derive_bank,cancellation);
@@ -77,7 +80,7 @@ struct MixedOrdinaryNativeSearch final {
     MixedOrdinaryNativeSearch out{std::move(*stream),{}};
     if(out.stream.entries.empty())return out;
     out.experiment=run_native_search_experiment(baseline,out.stream.entries,owners,originals,fixed,spec,
-        generation,amount,requested,independent_ceiling,file_based_lra_policy_attested,budget,allowed,
+        generation,amount,requested,independent_ceiling,file_based_lra_policy_attested,effective_budget,allowed,
         [&](const CandidateDraft& selected)->std::optional<CoordinateInventory>{
             if(auto anchor=out.stream.anchor_for(selected))return anchor;
             if(engine.id!=EngineId::v2)return {};

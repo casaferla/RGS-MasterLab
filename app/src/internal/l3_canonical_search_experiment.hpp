@@ -93,8 +93,17 @@ template<class Evaluate,class Coordinates>
     }
     if(!seed||!evidence)return out;
     if(budget.complement_attempts) {
+        // V2 must reconstruct a legal combined refinement anchor before
+        // measuring the complement. An unrefinable candidate must not
+        // displace the already measured seed winner.
+        std::function<bool(const CandidateDraft&)> admit;
+        if(spectral_context)admit=[&](const CandidateDraft& draft){
+            if(stopped())return false;
+            const auto anchor=std::invoke(coordinates,draft);
+            return anchor&&anchor->center_identity==draft.candidate_identity;
+        };
         out.complements=evaluate_seed_complements(baseline,stream,out.screen,fixed,permissions,
-            requested,budget.complement_attempts,measure,cancellation);
+            requested,budget.complement_attempts,measure,cancellation,admit);
         if(!out.complements)return {};
         if(stopped()||out.complements->cancelled) {
             out.cancelled=true;out.screen.winner.reset();out.screen.evidence.reset();return out;

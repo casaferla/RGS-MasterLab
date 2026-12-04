@@ -3027,6 +3027,11 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                 run->stream.existing,run->stream.additive,result.total_attempts(),summary.receipts,summary.fresh_attempts,
                 static_cast<long long>(a::native_elapsed_ms(started)));
             QVERIFY(run->stream.entries.size()<=budget.seed_attempts);
+            const auto complementCount=result.search.complements?result.search.complements->attempts.size():0U;
+            QVERIFY(complementCount<=(arm==2U?2U:0U));
+            qInfo("V2 AB complement arm=%s attempts=%zu winner=%d idir_attempts=%zu",label,complementCount,
+                result.search.complements&&result.search.complements->winner?1:0,
+                result.search.refinement?result.search.refinement->ledger.attempts.size():0U);
             // Topology telemetry only: inspect actual seed drafts, not the
             // nominal generator family. No additional renders or scoring.
             const auto eqBands=[](const auto& binding)->std::size_t {

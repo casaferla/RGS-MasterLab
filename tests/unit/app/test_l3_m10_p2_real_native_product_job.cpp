@@ -761,6 +761,16 @@ private slots:
         const std::array<bool,4> requested{false,true,false,true};
         const auto plan=canonical::plan_seed_complements(*base,stream,*screen,allow,requested,2U);
         QVERIFY(plan);QCOMPARE(plan->size(),std::size_t{1});
+        const auto filtered=canonical::plan_seed_complements(*base,stream,*screen,allow,requested,2U,
+            [](const canonical::CandidateDraft&){return false;});
+        QVERIFY(filtered&&filtered->empty());
+        auto jointBudget=canonical::v2_joint_complement_budget(canonical::v2_seed_budget());
+        QCOMPARE(jointBudget.total_attempts,32U);
+        QCOMPARE(jointBudget.seed_attempts,16U);
+        QCOMPARE(jointBudget.reserved_fresh_attempts,1U);
+        QCOMPARE(jointBudget.complement_attempts,2U);
+        const auto remaining=canonical::remaining_refinement_budget(jointBudget,16U,2U);
+        QVERIFY(remaining&&remaining->max_attempts==12U);
         QCOMPARE(plan->front().complement_index,std::size_t{1});
         QVERIFY(!plan->front().draft.authorizes_apply());
         std::size_t calls=0;
