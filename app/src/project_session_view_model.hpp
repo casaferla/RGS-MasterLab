@@ -288,6 +288,7 @@ public:
     void request_private_m12_audition_refresh();
     enum class M12AuditionPublication {not_connected,pending,ready,failed};
     [[nodiscard]] M12AuditionPublication private_m12_audition_publication() const;
+    [[nodiscard]] QString private_m12_audition_publication_detail() const;
     // M21 read-only provenance, independent of export consent. Linked
     // render revisions need not equal the structural MANUAL revision.
     [[nodiscard]] bool private_m21_processed_scope_current(
