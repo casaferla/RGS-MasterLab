@@ -68,6 +68,7 @@
 #include "internal/l3_canonical_native_scheduled_search.hpp"
 #include "internal/l3_canonical_d12_risk.hpp"
 #include "internal/l3_canonical_numeric_population_digest.hpp"
+#include "l3_engine_fixture_trace.hpp"
 #include "internal/l3_native_component_frequency.hpp"
 #include "internal/l3_canonical_native_seed_screen.hpp"
 #include "internal/l3_canonical_gain_fold.hpp"
@@ -3051,6 +3052,7 @@ private slots:
                 ++anchorCalls;return canonical::seed_strength_coordinates(*base,seed,48000,allow);
             });
         QVERIFY(integrated&&integrated->diagnostic_candidate_ready()&&!integrated->authorizes_apply());
+        QVERIFY(rgsml::tests::engine_fixture_trace::emit_witness(*base,stream,*integrated));
         QCOMPARE(anchorCalls,std::size_t{1});
         QCOMPARE(integrated->search.screen.trials.size(),std::size_t{2});
         QCOMPARE(integrated->fresh_attempts,std::size_t{1});
