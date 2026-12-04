@@ -1736,6 +1736,31 @@ private slots:
         }
         const auto reuse=canonical::build_v2_reuse_seeds(request,ordinary);
         QVERIFY(reuse&&reuse->existing==2U&&reuse->additive==0U);
+        // An early PEQ multiband bank has more than two legal reuse
+        // alternatives; still retain a DEQ alternative in a two-slot cap.
+        const auto extra=dsp::EqBandParameters::create(uuid("be000000-0000-4000-8000-000000000865"),
+            true,dsp::EqFilterType::BELL,dsp::EqRouting::STEREO,dsp::BellPayload{3100.0,-0.5,0.707});
+        QVERIFY(extra);
+        const auto multiPayload=dsp::ParametricEqParameters::create({*peq.value(),*extra.value()});
+        QVERIFY(multiPayload);
+        auto multibandAddition=additions[0];
+        multibandAddition.parameters=*multiPayload.value();
+        const auto multibandGraph=canonical::stage_ordinary_additions(base->registry,base->chain,base->bindings,
+            std::span<const canonical::OrdinaryAddition>{&multibandAddition,1});
+        QVERIFY(multibandGraph);
+        const canonical::CandidateDraft multibandDraft{multibandGraph->registry,multibandGraph->chain,
+            multibandGraph->bindings,multibandGraph->before_identity,multibandGraph->after_identity};
+        const auto multibandAnchor=canonical::ordinary_addition_inventory(*base,multibandDraft,48000,all,domains);
+        QVERIFY(multibandAnchor);
+        auto crowded=ordinary;
+        crowded.entries[0]={{},canonical::SeedDisposition::ready,multibandDraft};
+        crowded.anchors[0]=*multibandAnchor;
+        budget.seed_attempts=2U;
+        const auto balancedReuse=canonical::build_v2_reuse_seeds(request,crowded);
+        QVERIFY(balancedReuse&&balancedReuse->entries.size()==2U);
+        QVERIFY(balancedReuse->entries[0].candidate->bindings[1]!=base->bindings[1]);
+        QVERIFY(balancedReuse->entries[1].candidate->bindings[2]!=base->bindings[2]);
+        budget=canonical::v2_seed_budget();
         for(const auto& item:reuse->entries){
             const auto& draft=*item.candidate;
             QCOMPARE(draft.chain.instances().size(),base->chain.instances().size());

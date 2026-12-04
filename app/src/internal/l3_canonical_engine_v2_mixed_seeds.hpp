@@ -17,25 +17,35 @@ namespace rgsml::app::l3_automatch::canonical {
     if(!request.permissions.allow_existing_band_addition)return out;
     const auto stopped=[&]{return cancellation&&cancellation->load(std::memory_order_acquire);};
     const auto& base=request.baseline;
-    const auto append=[&](const std::optional<AnchoredOrdinarySeed>& proposal){
-        if(!proposal||out.entries.size()>=request.budget.seed_attempts)return;
-        if(std::any_of(out.entries.begin(),out.entries.end(),[&](const auto& entry){
-            return entry.candidate->candidate_identity==proposal->entry.candidate->candidate_identity;
+    // Keep PEQ and DEQ alternatives in distinct bounded pools until the
+    // final reuse stream is scheduled. A long PEQ bank or many retained
+    // PEQs cannot consume every slot before Dynamics is considered.
+    std::array<std::vector<AnchoredOrdinarySeed>,2> families;
+    const auto append=[&](std::size_t family,const std::optional<AnchoredOrdinarySeed>& proposal){
+        auto& candidates=families[family];
+        if(!proposal||candidates.size()>=request.budget.seed_attempts)return;
+        if(std::any_of(candidates.begin(),candidates.end(),[&](const auto& item){
+            return item.entry.candidate->candidate_identity==proposal->entry.candidate->candidate_identity;
         }))return;
-        out.entries.push_back(proposal->entry);out.anchors.push_back(proposal->anchor);++out.existing;
+        candidates.push_back(*proposal);
     };
     for(const auto& entry:ordinary.entries){
         if(stopped())return {};
-        if(out.entries.size()>=request.budget.seed_attempts)break;
+        if(std::all_of(families.begin(),families.end(),[&](const auto& pool){
+            return pool.size()>=request.budget.seed_attempts;
+        }))break;
         const auto& draft=*entry.candidate;
         if(draft.chain.instances().size()==base.chain.instances().size())continue;
         const auto additions=reconstruct_ordinary_additions(base.registry,base.chain,base.bindings,draft.chain,draft.bindings);
         if(!additions)return {};
         for(const auto& add:*additions){
+            const auto slot=slot_for_type(add.type);
+            if(slot!=Slot::peq&&slot!=Slot::dynamic_eq)continue;
+            const std::size_t family=slot==Slot::peq?0U:1U;
             for(const auto& node:base.chain.instances()){
                 if(stopped())return {};
-                if(out.entries.size()>=request.budget.seed_attempts)break;
-                if(!node.active()||slot_for_type(node.module_type_id())!=slot_for_type(add.type))continue;
+                if(families[family].size()>=request.budget.seed_attempts)break;
+                if(!node.active()||slot_for_type(node.module_type_id())!=slot)continue;
                 std::vector<V2BandProposal> group;
                 if(const auto* eq=std::get_if<dsp::ParametricEqParameters>(&add.parameters))
                     for(const auto& band:eq->bands())group.emplace_back(band);
@@ -48,10 +58,21 @@ namespace rgsml::app::l3_automatch::canonical {
                     if(stopped())return {};
                     const auto proposal=build_v2_band_growth_seed(request,node.instance_id(),
                         std::span<const V2BandProposal>{group.data(),count});
-                    if(proposal){append(proposal);break;}
+                    if(proposal){append(family,proposal);break;}
                 }
-                for(const auto& band:group)append(build_v2_band_growth_seed(request,node.instance_id(),band));
+                for(const auto& band:group){
+                    if(stopped())return {};
+                    if(families[family].size()>=request.budget.seed_attempts)break;
+                    append(family,build_v2_band_growth_seed(request,node.instance_id(),band));
+                }
             }
+        }
+    }
+    for(std::size_t i=0;i<request.budget.seed_attempts&&out.entries.size()<request.budget.seed_attempts;++i){
+        for(const auto& pool:families){
+            if(stopped())return {};
+            if(i>=pool.size()||out.entries.size()>=request.budget.seed_attempts)continue;
+            out.entries.push_back(pool[i].entry);out.anchors.push_back(pool[i].anchor);++out.existing;
         }
     }
     if(stopped()||!valid_host_seed_output(request,out))return {};
