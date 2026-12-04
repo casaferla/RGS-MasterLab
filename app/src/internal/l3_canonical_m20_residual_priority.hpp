@@ -1,0 +1,72 @@
+#pragma once
+#include "l3_canonical_coordinate_priority.hpp"
+#include "l3_canonical_native_qualification.hpp"
+#include "l3_native_component_frequency.hpp"
+#include <rgsml/dsp/parametric_eq_response.hpp>
+
+namespace rgsml::app::l3_automatch::canonical {
+// Scheduling evidence only, not a new loss, target or M11 permission.
+// Only exact located M20 T01 cells enter; no fallback-grid invention.
+struct M20LocatedLoss final {double frequency_hz{},contribution{};};
+[[nodiscard]] inline std::vector<M20LocatedLoss> m20_tonal_losses(
+    const m11_frozen::NativeFixedPopulation& population,const NativeDraftQualification& measured,
+    const m10_frozen::TargetCost& fixed) {
+    std::vector<M20LocatedLoss> out;
+    const auto ranked=rank_native_component_residuals(measured.components,measured.residuals,fixed,measured.target);
+    if(!ranked)return out;
+    for(const auto& cell:*ranked){
+        if(cell.binding_index!=0U||cell.contribution<=0.0)continue;
+        const auto location=locate_native_residual_frequency(population,cell);
+        if(location)out.push_back({location->center_hz,cell.contribution});
+    }
+    return out;
+}
+// Use the actual typed filter's unit-gain response as a spatial
+// sensitivity proxy. This ranks bands by overlap with measured residual
+// loss rather than assuming a narrow band corrects the whole spectrum.
+// Both directions still require real native qualification.
+[[nodiscard]] inline std::vector<std::size_t> m20_tonal_probe_order(
+    const CandidateDraft& center,const CoordinateInventory& inventory,
+    std::span<const M20LocatedLoss> cells) {
+    auto order=ordered_slot_coordinates(inventory,Slot::peq);
+    if(cells.empty()||inventory.center_identity!=center.candidate_identity)return order;
+    const auto fs=core::SampleRate::create(inventory.sample_rate);
+    if(!fs)return order;
+    std::vector<double> frequencies;
+    for(const auto& cell:cells){
+        if(!std::isfinite(cell.frequency_hz)||cell.frequency_hz<20.0||
+           cell.frequency_hz>(std::min)(20000.0,0.45*static_cast<double>(inventory.sample_rate))||
+           !std::isfinite(cell.contribution)||cell.contribution<0.0)return order;
+        frequencies.push_back(cell.frequency_hz);
+    }
+    std::vector<double> weight(inventory.bindings.size(),0.0);
+    for(const auto index:order){
+        const auto& req=inventory.bindings[index].request;
+        if(!req.band)continue;
+        const auto pos=coordinate_instance_position(center,req);
+        if(!pos)continue;
+        const auto* eq=std::get_if<dsp::ParametricEqParameters>(&center.bindings[*pos].parameters);
+        if(!eq)continue;
+        const auto band=std::find_if(eq->bands().begin(),eq->bands().end(),[&](const auto& item){
+            return item.band_id()==*req.band&&item.enabled()&&item.routing()==dsp::EqRouting::STEREO;
+        });
+        if(band==eq->bands().end())continue;
+        auto payload=band->payload();
+        if(auto* bell=std::get_if<dsp::BellPayload>(&payload))bell->gain_db=1.0;
+        else if(auto* shelf=std::get_if<dsp::ShelfPayload>(&payload))shelf->gain_db=1.0;
+        else continue;
+        const auto unit=dsp::EqBandParameters::create(band->band_id(),true,band->filter_type(),
+            band->routing(),std::move(payload));
+        if(!unit)continue;
+        const auto response=dsp::evaluate_band_response(*unit.value(),frequencies,*fs.value());
+        if(!response||response.value()->size()!=cells.size())continue;
+        double overlap=0.0;
+        for(std::size_t i=0;i<cells.size();++i)
+            overlap+=cells[i].contribution*std::abs((*response.value())[i].magnitude_db);
+        if(std::isfinite(overlap))weight[index]=overlap;
+    }
+    // Preserve the established coordinate order for equal evidence.
+    std::stable_sort(order.begin(),order.end(),[&](auto left,auto right){return weight[left]>weight[right];});
+    return order;
+}
+} // namespace rgsml::app::l3_automatch::canonical

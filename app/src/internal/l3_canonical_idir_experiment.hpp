@@ -5,6 +5,7 @@
 #include "l3_canonical_idir_priority.hpp"
 #include "l3_canonical_balanced_priorities.hpp"
 #include "l3_canonical_pair_cursor.hpp"
+#include "l3_canonical_m20_residual_priority.hpp"
 #include "l3_canonical_gain_coupled_proposals.hpp"
 #include "l3_canonical_incumbent_preview.hpp"
 #include <atomic>
@@ -28,7 +29,8 @@ template<class Evaluate>
     const Baseline& baseline,const CandidateDraft& initial,const NativeDraftQualification& measured,
     const m10_frozen::TargetCost& fixed,const CoordinateInventory& original,
     const IDIRPolicy& policy,Evaluate&& evaluate,const std::atomic<bool>* cancellation=nullptr,
-    std::span<const m10_frozen::ExactCacheBytes> previously_attempted={},IncumbentPreview* preview=nullptr) {
+    std::span<const m10_frozen::ExactCacheBytes> previously_attempted={},IncumbentPreview* preview=nullptr,
+    const m11_frozen::NativeFixedPopulation* spectral_context=nullptr) {
     if(!valid_idir_policy(policy)||original.center_identity!=initial.candidate_identity)return {};
     auto current=idir_rebind_inventory(baseline,initial,original);
     if(!current)return {};
@@ -108,7 +110,12 @@ template<class Evaluate>
                 // Fall back to an entire ordinary pair if no complete
                 // novel joint block fits; never dispatch a partial block.
                 if(!drafts) {
-                    auto work=next_slot_pair(baseline,out.incumbent,*current,block,step,cursor,seen);
+                    std::vector<std::size_t> preferred;
+                    if(spectral_context&&block==Slot::peq){
+                        const auto losses=m20_tonal_losses(*spectral_context,out.evidence,fixed);
+                        preferred=m20_tonal_probe_order(out.incumbent,*current,losses);
+                    }
+                    auto work=next_slot_pair(baseline,out.incumbent,*current,block,step,cursor,seen,preferred);
                     if(!work)return {};
                     drafts=std::move(work->drafts);
                 }

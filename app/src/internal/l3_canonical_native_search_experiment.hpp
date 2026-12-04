@@ -96,7 +96,11 @@ template<class Coordinates>
     },[&]{
         return run_engine_qualification_seed(request,measure,cancellation);
     },[&]{
-        return run_engine_v1_search(request,measure,coordinates,cancellation,parallel,preview);
+        // V2 alone uses current native M20 cell residuals to prioritize
+        // already authorized PEQ coordinates. V1 control is untouched.
+        return run_search_experiment(request.baseline,request.stream,request.fixed,
+            request.budget,request.permissions,measure,coordinates,cancellation,parallel,
+            request.corrective,request.independent_ceiling,request.target_l01_db,preview,&fixed);
     });
     if(!search||host_budget.denied()||
        (!search->cancelled&&!stopped()&&

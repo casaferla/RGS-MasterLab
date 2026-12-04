@@ -1193,6 +1193,37 @@ private slots:
         components[1].component_index=1U;components[1].mass=0.5;
         QVERIFY(!a::rank_native_component_residuals(components,residuals,fixed,current));
     }
+    void canonicalM20PriorityUsesMeasuredBandOverlap() {
+        const auto base=canonical_fixture();QVERIFY(base);
+        const auto lowId=uuid("be000000-0000-4000-8000-000000000602");
+        const auto highId=uuid("be000000-0000-4000-8000-000000000603");
+        const auto low=dsp::EqBandParameters::create(lowId,true,dsp::EqFilterType::BELL,
+            dsp::EqRouting::STEREO,dsp::BellPayload{125.0,1.0,0.707});
+        const auto high=dsp::EqBandParameters::create(highId,true,dsp::EqFilterType::BELL,
+            dsp::EqRouting::STEREO,dsp::BellPayload{4000.0,1.0,0.707});
+        QVERIFY(low&&high);
+        const auto eq=dsp::ParametricEqParameters::create({*low.value(),*high.value()});QVERIFY(eq);
+        const canonical::SlotEdit edit{canonical::Slot::peq,base->bindings[1].instance_id,*eq.value(),false};
+        const auto center=canonical::draft(*base,std::span<const canonical::SlotEdit>{&edit,1});QVERIFY(center);
+        using F=a::m09_frozen::NativeField;
+        const std::array<canonical::CoordinateRequest,2> requests{{
+            {canonical::Slot::peq,edit.instance,F::gain_db,lowId,{},{}},
+            {canonical::Slot::peq,edit.instance,F::gain_db,highId,{},{}}}};
+        const auto inventory=canonical::coordinate_inventory(*base,*center,requests,48000);QVERIFY(inventory);
+        const std::array<canonical::M20LocatedLoss,2> highLoss{{{125.0,0.1},{4000.0,2.0}}};
+        const std::array<canonical::M20LocatedLoss,2> lowLoss{{{125.0,2.0},{4000.0,0.1}}};
+        const auto highFirst=canonical::m20_tonal_probe_order(*center,*inventory,highLoss);
+        const auto lowFirst=canonical::m20_tonal_probe_order(*center,*inventory,lowLoss);
+        QVERIFY(highFirst.size()==2U&&highFirst.front()==1U);
+        QVERIFY(lowFirst.size()==2U&&lowFirst.front()==0U);
+        QVERIFY(canonical::m20_tonal_probe_order(*center,*inventory,{})==lowFirst);
+        canonical::PairCursor cursor;
+        const auto pair=canonical::next_slot_pair(*base,*center,*inventory,canonical::Slot::peq,
+            0.125,cursor,{},highFirst);
+        QVERIFY(pair&&pair->coordinate_index==std::optional<std::size_t>{1U}&&pair->drafts.size()==2U);
+        const std::array<std::size_t,2> invalid{1U,1U};
+        QVERIFY(!canonical::next_slot_pair(*base,*center,*inventory,canonical::Slot::peq,0.125,cursor,{},invalid));
+    }
     void canonicalPairCursorRotatesWithinSpectralSlot() {
         const auto base=canonical_fixture();QVERIFY(base);
         const auto bandId=uuid("be000000-0000-4000-8000-000000000601");

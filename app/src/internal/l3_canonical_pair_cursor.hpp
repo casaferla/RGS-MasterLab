@@ -11,10 +11,16 @@ struct PairWork final {
 };
 [[nodiscard]] inline std::optional<PairWork> next_slot_pair(
     const Baseline& baseline,const CandidateDraft& center,const CoordinateInventory& inventory,
-    Slot block,double step,PairCursor& cursor,const std::vector<m10_frozen::ExactCacheBytes>& seen) {
+    Slot block,double step,PairCursor& cursor,const std::vector<m10_frozen::ExactCacheBytes>& seen,
+    std::span<const std::size_t> preferred={}) {
     const auto slot=slot_index(block);
     if(!slot)return {};
-    const auto ordered=ordered_slot_coordinates(inventory,block);
+    auto ordered=ordered_slot_coordinates(inventory,block);
+    if(!preferred.empty()){
+        if(preferred.size()!=ordered.size()||
+           !std::is_permutation(preferred.begin(),preferred.end(),ordered.begin(),ordered.end()))return {};
+        ordered.assign(preferred.begin(),preferred.end());
+    }
     if(ordered.empty())return PairWork{};
     for(std::size_t n=0;n<ordered.size();++n) {
         const auto position=cursor.next[*slot]%ordered.size();
