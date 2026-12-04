@@ -1134,8 +1134,8 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                 session.observed->audibleRealization={core::AudibleHandoffPhase::NEW,id};
                 return core::Status::success();
             });
-            unsigned processedHandoffs=0U;
-            session.transport.set_pcm_handoff_handler([&session,&processedHandoffs](
+            const auto processedHandoffs=std::make_shared<unsigned>(0U);
+            session.transport.set_pcm_handoff_handler([&session,processedHandoffs](
                 audio::AudioBufferView view,std::shared_ptr<const void> lease,
                 std::optional<core::RealizationId> id)->core::Status {
                 const auto current=session.observed->snapshot();
@@ -1151,7 +1151,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                         "DEFAULT_CHAIN_TEST_HANDOFF_REQUIRES_CURRENT_PROCESSED"});
                 session.observed->duration=view.frame_count();
                 session.observed->audibleRealization={core::AudibleHandoffPhase::NEW,id};
-                ++processedHandoffs;
+                ++*processedHandoffs;
                 return core::Status::success();
             });
             QVERIFY(session.selector.switch_to(app::AuditionTarget::PROCESSED));
@@ -1166,7 +1166,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                 QVERIFY2(vm.status_text()==QStringLiteral("NUMERICAL CHECK PASSED"),
                     qPrintable(vm.status_text()+QStringLiteral(" / ")+vm.error_text()+QStringLiteral("\n")+vm.failure_diagnostics_text()));
                 QVERIFY(vm.can_copy_verification_diagnostics());
-                QVERIFY(processedHandoffs>=1U);
+                QVERIFY(*processedHandoffs>=1U);
                 QVERIFY(session.selector.processed_realization_id()!=initialProcessedId);
                 QCOMPARE(session.observed->audibleRealization.realizationId,session.selector.processed_realization_id());
                 qInfo("Physical-like default seven-DSP Tonal: actual numerical PASS");
