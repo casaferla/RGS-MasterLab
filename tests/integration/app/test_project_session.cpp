@@ -3091,6 +3091,13 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                     for(const auto& attempt:ledger.attempts){
                         witness.push_back(can::music_report::graph_digest(attempt.trial_identity));
                         witness.push_back(std::to_string(attempt.accepted));
+                        qInfo("V2 AB IDIR trial arm=%s slot=%u pass=%u measured=%d admitted=%d accepted=%d m20=%d",
+                            label,static_cast<unsigned>(attempt.block),attempt.pass_index,
+                            attempt.measured?1:0,attempt.admissible?1:0,attempt.accepted?1:0,attempt.m20_guided?1:0);
+                        if(attempt.observation)for(std::size_t d=0;d<4U;++d)
+                            qInfo("V2 AB IDIR domain arm=%s slot=%u domain=%zu raw_pct=%.17g",
+                                label,static_cast<unsigned>(attempt.block),d,
+                                100.0*attempt.observation->domain_proximity[d].value_or(std::numeric_limits<double>::quiet_NaN()));
                     }
                 }
                 if(result.host_verified_proposal_ready()){
