@@ -834,6 +834,37 @@ private slots:
         QVERIFY(ordinary&&ordinary->size()==1U&&ordinary->front().complement_index==2U);
         QVERIFY(balanced&&balanced->size()==1U&&balanced->front().complement_index==1U);
         QVERIFY(balanced->front().weakest_domain_advantage>0.0);
+        const auto eval=[](const canonical::CandidateDraft& trial){
+            return std::optional{canonical_scheduler_fixture_evidence(trial,0.5)};
+        };
+        const auto fixed=canonical_loudness_cost(9.0);
+        const auto serial=canonical::evaluate_seed_complements(*base,stream,*screen,fixed,allow,requested,2U,eval,nullptr,{},true);
+        QVERIFY(serial&&serial->attempts.size()==2U&&serial->winner&&serial->evidence);
+        for(const bool memoryAllowed:{true,false}){
+            canonical::SeedBatchRuntime runtime({64U,64U});QVERIFY(runtime.begin());
+            canonical::SeedParallelContext ctx{runtime,{},[memoryAllowed]{
+                const auto now=canonical::SeedBatchRuntime::Clock::now();
+                const auto capacity=memoryAllowed?1024U:1U;
+                return std::optional{canonical::SeedBatchRuntime::Sample{now,{capacity,capacity},{0U,0U},true}};
+            }};
+            std::atomic<unsigned> calls{0U};
+            const canonical::IDIRBatchEvaluator batch=[&](std::span<const canonical::CandidateDraft> drafts){
+                return canonical::evaluate_joined_idir_batch(drafts,[&](const canonical::CandidateDraft& trial){
+                    calls.fetch_add(1U,std::memory_order_relaxed);return eval(trial);
+                },ctx);
+            };
+            const auto joined=canonical::evaluate_seed_complements(*base,stream,*screen,fixed,allow,requested,2U,eval,nullptr,{},true,batch);
+            QVERIFY(joined&&joined->winner&&joined->evidence&&runtime.clean());
+            QCOMPARE(calls.load(),2U);
+            QCOMPARE(joined->joined_attempts,std::size_t{2});
+            QCOMPARE(joined->companion_completed,memoryAllowed?std::size_t{1}:std::size_t{0});
+            QCOMPARE(*joined->winner,*serial->winner);
+            QVERIFY(joined->evidence->candidate_identity==serial->evidence->candidate_identity);
+            for(std::size_t i=0;i<2U;++i){
+                QVERIFY(joined->attempts[i].proposal.draft.candidate_identity==serial->attempts[i].proposal.draft.candidate_identity);
+                QCOMPARE(joined->attempts[i].trial.admissible,serial->attempts[i].trial.admissible);
+            }
+        }
     }
     void canonicalDisjointSeedMergePreservesOrdinaryGraphAndConsent() {
         const auto base=canonical_fixture(false);QVERIFY(base);
