@@ -4,7 +4,7 @@
 #include "offline_analysis_pair_budget.hpp"
 
 namespace rgsml::app::l3_automatch::canonical {
-// Qualification-only two-lane owner coordinator. The estimate covers
+// Qualification-only bounded multi-lane owner coordinator. The estimate covers
 // transient full renders/analysis, not a production-wide retained-memory
 // contract. A denied or stale sample never permits a companion.
 class SeedBatchRuntime final {
@@ -23,6 +23,20 @@ public:
     [[nodiscard]] std::size_t serial_fallbacks()const noexcept{return serial_fallbacks_;}
     [[nodiscard]] bool clean()const noexcept{return std::this_thread::get_id()==owner_&&ledger_.outstanding()==0U;}
     [[nodiscard]] bool ready()const noexcept{return clean()&&begun_;}
+    // Preliminary quote only. Actual allocation still requires the
+    // ledger's fresh atomic reservation. No charge survives a clean batch.
+    [[nodiscard]] std::uint32_t quote_width(const std::optional<Sample>& s,
+        std::uint32_t cap,Clock::time_point now)const noexcept {
+        if(!ready()||!s||!s->audio_healthy||s->at>now||
+           now-s->at>offline::ResourceLedger::max_sample_age)return 0U;
+        const auto room=[](auto available,auto reserve,auto per)->std::uint64_t{
+            if(available<reserve)return 0U;
+            return per?(available-reserve)/per:(std::numeric_limits<std::uint64_t>::max)();
+        };
+        return static_cast<std::uint32_t>((std::min<std::uint64_t>)({cap,
+            room(s->available.ram,s->reserve.ram,per_lane_.ram),
+            room(s->available.commit,s->reserve.commit,per_lane_.commit)}));
+    }
     // Work products must not retain render PCM or native scratch. Caller
     // receives compact numerical observations only after all jobs join.
     template<class F>
@@ -30,12 +44,12 @@ public:
         std::optional<Sample> sample,Clock::time_point now)
         ->std::vector<std::invoke_result_t<F&>> {
         using R=std::invoke_result_t<F&>;
-        if(!ready()||jobs.empty()||jobs.size()>2U)throw std::logic_error("canonical seed batch shape");
+        if(!ready()||jobs.empty()||jobs.size()>offline::OfflineBatchExecutor::max_lanes)throw std::logic_error("canonical seed batch shape");
         controls.require_not_cancelled();
         if(jobs.size()==1U)return executor_.execute_with_controls(jobs,controls);
         offline::BatchAdmission admission(ledger_);
         const bool reserved=sample&&controls.allows_companion()&&ledger_.sample(*sample,now)&&
-            admission.reserve(per_lane_,2U,now);
+            admission.reserve(per_lane_,static_cast<std::uint32_t>(jobs.size()),now);
         const auto run_inline=[&]{
             ++serial_fallbacks_;
             auto single_controls=controls;
