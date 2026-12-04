@@ -1316,6 +1316,22 @@ private slots:
         bool used=false;
         QVERIFY(canonical::m20_tonal_probe_order(*center,*inventory,highLoss,canonical::Slot::peq,&used)==highFirst&&used);
         QVERIFY(canonical::m20_tonal_probe_order(*center,*inventory,{},canonical::Slot::peq,&used)==lowFirst&&!used);
+        const std::array<canonical::M20LocatedLoss,2> signedLoss{{
+            {125.0,2.0,dsp::EqRouting::STEREO,1.0},{4000.0,2.0,dsp::EqRouting::STEREO,-1.0}}};
+        const auto vector=canonical::m20_tonal_vector_pair(*base,*center,*inventory,signedLoss,0.125,{});
+        QCOMPARE(vector.size(),std::size_t{2});
+        const auto lowPlus=canonical::bind_coordinate(vector[0],requests[0],48000);
+        const auto highPlus=canonical::bind_coordinate(vector[0],requests[1],48000);
+        const auto lowMinus=canonical::bind_coordinate(vector[1],requests[0],48000);
+        const auto highMinus=canonical::bind_coordinate(vector[1],requests[1],48000);
+        QVERIFY(lowPlus&&highPlus&&lowMinus&&highMinus);
+        QVERIFY(lowPlus->initial_physical>1.0&&highPlus->initial_physical<1.0);
+        QVERIFY(lowMinus->initial_physical<1.0&&highMinus->initial_physical>1.0);
+        const std::vector<a::m10_frozen::ExactCacheBytes> seenVector{vector[0].candidate_identity};
+        const auto remainingVector=canonical::m20_tonal_vector_pair(*base,*center,*inventory,signedLoss,0.125,seenVector);
+        QCOMPARE(remainingVector.size(),std::size_t{1});
+        QVERIFY(remainingVector.front().candidate_identity==vector[1].candidate_identity);
+        QVERIFY(canonical::m20_tonal_vector_pair(*base,*center,*inventory,highLoss,0.125,{}).empty());
         // Same spatial preference for dynamic EQ, not a dynamic gain model.
         dsp::DynamicEqBandSpec lowSpec;lowSpec.band_id=lowId;
         lowSpec.shape=dsp::DynamicEqBellShape{125.0,0.707};lowSpec.control.range_db=-2.0;
