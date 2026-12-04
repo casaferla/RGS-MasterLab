@@ -664,7 +664,8 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
     using platform::windows::internal::M18OwnerMutationFanout;
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
-    const bool stereoSmoke=qEnvironmentVariableIntValue("RGSML_L3_CANONICAL_STEREO_SMOKE")==1;
+    const bool defaultChainSmoke=qEnvironmentVariableIntValue("RGSML_L3_DEFAULT_CHAIN_SEQUENTIAL_SMOKE")==1;
+    const bool stereoSmoke=defaultChainSmoke||qEnvironmentVariableIntValue("RGSML_L3_CANONICAL_STEREO_SMOKE")==1;
     // Physically separate PCM24 resources, with an EXACT 5:4 sample
     // ratio. Independent PCM16 rounding of source and reference can
     // alter very low-power protected tonal/temporal components.
@@ -682,8 +683,11 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             noiseState^=noiseState>>17U;
             noiseState^=noiseState<<5U;
             const double noise=2.0*static_cast<double>(noiseState)/4294967295.0-1.0;
+            // The physical-like Tonal row has a deliberately different
+            // spectral shape, not merely a level difference.
+            const double upper=defaultChainSmoke&&multiplier==5?0.065:0.04;
             const double v=envelope*(0.12*std::sin(tau*55.0*t)+
-                0.08*std::sin(tau*440.0*t)+0.04*std::sin(tau*2200.0*t)+0.065*noise);
+                0.08*std::sin(tau*440.0*t)+upper*std::sin(tau*2200.0*t)+0.065*noise);
             samples[i]=static_cast<std::int64_t>(std::llround(v*2097152.0))*multiplier;
         }
         // Keep the existing mono and legacy controls bit-identical.
@@ -734,9 +738,9 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         QVERIFY(sourceInfo.canonicalFilePath()!=referenceInfo.canonicalFilePath());
     }
     const auto sourcePath=fullTrackBenchmark?musicSource:
-        writeTone(QStringLiteral("l3-native-source.wav"),4);
+        writeTone(defaultChainSmoke?QStringLiteral("l3 default (Source) 44.wav"):QStringLiteral("l3-native-source.wav"),4);
     const auto referencePath=fullTrackBenchmark?musicReference:
-        writeTone(QStringLiteral("l3-native-reference.wav"),5);
+        writeTone(defaultChainSmoke?QStringLiteral("l3 default (Reference) 44.wav"):QStringLiteral("l3-native-reference.wav"),5);
     QVERIFY(!sourcePath.isEmpty()&&!referencePath.isEmpty());
     // Separate benchmark process: use the actual six ordinary slots
     // before acquiring M18 ownership. Never modify the legacy A/B fixture.
@@ -747,8 +751,10 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
     QVERIFY(!mixedOrdinaryMusic||(nativeRateHz==44100U&&
         qEnvironmentVariableIntValue("RGSML_L3_CANONICAL_MUSIC_DIAGNOSTIC")==1&&
         qEnvironmentVariableIntValue("RGSML_L3_CANONICAL_VIEWMODEL")==1));
-    const bool existingInstanceSmoke=mixedOrdinarySmoke||
+    const bool existingInstanceSmoke=(mixedOrdinarySmoke&&!defaultChainSmoke)||
         qEnvironmentVariableIntValue("RGSML_L3_EXISTING_INSTANCE_SEARCH")==1;
+    QVERIFY(!defaultChainSmoke||(canonicalVmSmoke&&mixedOrdinarySmoke&&stereoSmoke&&
+        nativeRateHz==44100U&&!existingInstanceSmoke));
     QVERIFY(!existingInstanceSmoke||(canonicalVmSmoke&&!stereoSmoke&&nativeRateHz==48000U&&
         (mixedOrdinaryMode||(qEnvironmentVariableIntValue("RGSML_L3_LEGACY_ORDINARY_RECOVERY")==1&&
         qEnvironmentVariableIntValue("RGSML_AM_ENDPOINT_DIRECT_TEST")==1))));
@@ -913,7 +919,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         session.eqViewModel->refreshFromAuthority();
         QVERIFY(session.masteringChainState->parametric_eq_parameters()==*neutralEq.value());
     }
-    if(protectedP2Owner||recoveryP2){
+    if(protectedP2Owner||recoveryP2||defaultChainSmoke){
         const auto terminalId=dsp::ModuleInstanceId::from_uuid(
             *core::Uuid::parse("e6200000-0000-4000-8000-000000000006").value());
         const auto settings=dsp::StreamingTruePeakLimiterParameters::create(recoveryP2?0.0:-1.0,0.0,2);
@@ -922,12 +928,17 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         session.adapterModel->refreshFromAuthority();
         QCOMPARE(session.masteringChainState->module_count(),std::size_t{7});
         QVERIFY(session.masteringChainState->chain().instances().back().active());
-        if(recoveryP2)QVERIFY(session.masteringChainState->set_user_bypass(*terminalId.value(),true));
+        if(recoveryP2||defaultChainSmoke)QVERIFY(session.masteringChainState->set_user_bypass(*terminalId.value(),true));
     }
     // This is deliberately a pure gain fixture. Preserve the MANUAL
     // nodes but make their bypass identity explicit before capture.
-    QVERIFY(session.masteringChainState->set_user_bypass(session.gainId,true));
-    QVERIFY(session.masteringChainState->set_user_bypass(session.eqId,true));
+    if(!defaultChainSmoke){
+        QVERIFY(session.masteringChainState->set_user_bypass(session.gainId,true));
+        QVERIFY(session.masteringChainState->set_user_bypass(session.eqId,true));
+    }else{
+        QVERIFY(session.masteringChainState->set_user_bypass(session.gainId,false));
+        QVERIFY(session.masteringChainState->set_user_bypass(session.eqId,false));
+    }
     if(existingInstanceSmoke) {
         const auto extraGainId=dsp::ModuleInstanceId::from_uuid(
             *core::Uuid::parse("e6200000-0000-4000-8000-000000000057").value());
@@ -1054,7 +1065,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             QObject::disconnect(connection);
             return notifications;
         };
-        QVERIFY(initialPcm&&initialPrepared&&initialIds.size()==((protectedP2Owner||existingInstanceSmoke)?7U:6U));
+        QVERIFY(initialPcm&&initialPrepared&&initialIds.size()==((protectedP2Owner||existingInstanceSmoke||defaultChainSmoke)?7U:6U));
         const auto initialProcessedId=session.selector.processed_realization_id();
         QVERIFY(initialProcessedId);
         const auto initialSmokeHash=canonicalVmSmoke?
@@ -1102,6 +1113,32 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             QVERIFY(!session.transport.is_playing()&&vm.can_start());
             QVERIFY(vm.direct_admission_text().isEmpty());
             qInfo("Direct ordinary Product: all five endpoints blocked while playing; owner and PCM unchanged");
+        }
+        if(defaultChainSmoke){
+            QVERIFY(vm.endpoint_direct_mode()&&initialIds.size()==7U);
+            const auto initialNodes=session.masteringChainState->chain().instances();
+            QVERIFY(initialNodes.front().active()&&initialNodes[1].active());
+            QVERIFY(initialNodes.back().user_bypass()&&session.masteringChainState->streaming_p2_preview_instance_id());
+            QVERIFY(session.selector.switch_to(app::AuditionTarget::PROCESSED));
+            QVERIFY2(vm.startDomain(0),qPrintable(vm.error_text()));
+            QTRY_VERIFY_WITH_TIMEOUT(!vm.busy(),180000);
+            QVERIFY(ids()==initialIds&&session.masteringChainState->execution_bindings()==initialBindings);
+            QVERIFY(session.selector.processed_realization_snapshot()==initialPcm);
+            if(vm.can_adopt()){
+                QVERIFY2(vm.adopt(),qPrintable(vm.error_text()));
+                QTRY_VERIFY_WITH_TIMEOUT(!vm.busy(),180000);
+                QVERIFY2(vm.status_text()==QStringLiteral("NUMERICAL CHECK PASSED"),
+                    qPrintable(vm.status_text()+QStringLiteral(" / ")+vm.error_text()+QStringLiteral("\n")+vm.failure_diagnostics_text()));
+                QVERIFY(vm.can_copy_verification_diagnostics());
+                qInfo("Physical-like default seven-DSP Tonal: actual numerical PASS");
+            }else{
+                QVERIFY2(vm.status_text()==QStringLiteral("NO ADMISSIBLE CANDIDATE")||
+                    vm.status_text()==QStringLiteral("NO CORRECTION REQUIRED"),
+                    qPrintable(vm.status_text()+QStringLiteral(" / ")+vm.error_text()+QStringLiteral("\n")+vm.failure_diagnostics_text()));
+                QVERIFY(!vm.can_copy_verification_diagnostics());
+                qInfo("Physical-like default seven-DSP Tonal: legitimate measured negative; Fixed retained");
+            }
+            return;
         }
         if(mixedOrdinaryMusic){
             QVERIFY(vm.endpoint_direct_mode()&&!canonicalVmSmoke&&!protectedP2Owner&&!canonicalProductEndpoint);
