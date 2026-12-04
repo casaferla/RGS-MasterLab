@@ -235,7 +235,10 @@ public:
             using P=ProjectSessionViewModel::M12AuditionPublication;
             const auto publication=project_owner().private_m12_audition_publication();
             if(publication==P::pending&&std::chrono::steady_clock::now()-publication_started_<180s)return;
-            if(publication!=P::ready){(void)fail(Phase::verification_incomplete,"L3_CANONICAL_PUBLICATION_UNAVAILABLE");return;}
+            if(publication!=P::ready){
+                (void)fail(Phase::verification_incomplete,std::string{"L3_CANONICAL_PUBLICATION_UNAVAILABLE / "}+
+                    project_owner().private_m12_audition_publication_detail().toStdString());return;
+            }
             if(!begin_verification())return;
         }
         // Retire stale evidence immediately, rather than finish an expensive
