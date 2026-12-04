@@ -740,8 +740,8 @@ ApplicationWindow {
                 + (match.elapsedTimeText ? " · " + match.elapsedTimeText : ""))
             else if (match.canAdopt) add("automatch", "INFO", "AutoMatch: " + state
                 + (match.elapsedTimeText ? " · " + match.elapsedTimeText : ""))
-            else if (state === "NO ADMISSIBLE CANDIDATE")
-                add("automatch", "WARNING", "AutoMatch: no admissible candidate; ordinary DSP chain unchanged")
+            else if (state === "NO ADMISSIBLE CANDIDATE" || state === "NO IMPROVING CANDIDATE" || state === "NO FINAL CANDIDATE")
+                add("automatch", "WARNING", "AutoMatch: " + state.toLowerCase() + "; ordinary DSP chain unchanged")
             else if (state === "CANCELLED")
                 add("automatch", "INFO", "AutoMatch: cancelled")
             else if (match.errorText && state !== "SEARCH FAILED" && state !== "INPUT CHANGED" && state !== "CHECK INCOMPLETE")
