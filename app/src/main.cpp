@@ -1306,7 +1306,8 @@ int main(int argc, char* argv[])
     const bool directOrdinaryProductCandidate=!p2PreviewOptIn&&!legacyAmountRequested&&
         (directOrdinaryProductDefault||directAutoMatchRequested);
     const auto autoMatchOwner=std::make_unique<rgsml::app::AutoMatchViewModel>(
-        m18Controllers,m18Fanout,auditionSelector,goldSelection,nullptr,directOrdinaryProductCandidate);
+        m18Controllers,m18Fanout,auditionSelector,goldSelection,nullptr,directOrdinaryProductCandidate,
+        directOrdinaryProductCandidate);
     auto& autoMatchViewModel=*autoMatchOwner;
     autoMatchViewModel.bind_offline_transport(playbackTransport);
     if(deploySmoke){
