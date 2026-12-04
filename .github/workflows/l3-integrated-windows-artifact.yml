@@ -925,7 +925,9 @@ jobs:
             if ($row.Count -ne 1) { throw "V2_AB_ARM_MISSING=$arm" }
             $row[0].Line >> $env:GITHUB_STEP_SUMMARY
           }
-          Select-String -LiteralPath $report -Pattern 'V2 AB fixed|V2 AB verified|Canonical music total role=(AB-fixed|V1-8|V1-16|V2-16)|Canonical music proximity role=(V1-8|V1-16|V2-16)' | ForEach-Object { $_.Line >> $env:GITHUB_STEP_SUMMARY }
+          # The raw log tail can omit the entire first comparison arm.
+          # Emit all compact results and coverage rows to both log and summary.
+          Select-String -LiteralPath $report -Pattern 'V2 AB fixed|V2 AB arm=|V2 AB verified|V2 AB DSP coverage|Canonical music total role=(AB-fixed|V1-8|V1-16|V2-16)|Canonical music proximity role=(V1-8|V1-16|V2-16)' | ForEach-Object { Write-Host $_.Line; $_.Line >> $env:GITHUB_STEP_SUMMARY }
           'Diagnostic matched inputs and total cap; actual calls may differ. No Product Apply or score threshold.' >> $env:GITHUB_STEP_SUMMARY
       - name: Qualify changed-path musical Joint and subsequent Tonal Sequential
         if: steps.replay_profile.outputs.mixed_ordinary_endpoints == 'true'
