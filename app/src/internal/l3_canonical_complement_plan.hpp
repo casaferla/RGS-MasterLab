@@ -11,12 +11,15 @@ struct ComplementProposal final {
     std::size_t parent_index{},complement_index{};
     double best_domain_advantage{};
     CandidateDraft draft;
+    // Scheduling only: measured donor advantage in the weakest
+    // requested domain(s) of the parent, not a joint predicted score.
+    double weakest_domain_advantage{};
 };
 [[nodiscard]] inline std::optional<std::vector<ComplementProposal>> plan_seed_complements(
     const Baseline& baseline,const std::vector<SeedStreamEntry>& stream,
     const SeedScreenResult& screen,const SeedPermissions& permissions,
     const std::array<bool,4>& requested,std::size_t limit,
-    const std::function<bool(const CandidateDraft&)>& admit={}) {
+    const std::function<bool(const CandidateDraft&)>& admit={},bool weakest_first=false) {
     if(screen.cancelled||!limit||limit>2U||!screen.winner||!screen.evidence||
        *screen.winner>=stream.size()||!stream[*screen.winner].candidate||
        !std::any_of(requested.begin(),requested.end(),[](bool v){return v;}))return {};
@@ -27,6 +30,13 @@ struct ComplementProposal final {
         return t.stream_index==*screen.winner;
     });
     if(winner==screen.trials.end()||!winner->measured||!winner->admissible||!winner->observation)return {};
+    std::optional<double> weakest;
+    for(std::size_t d=0;d<requested.size();++d){
+        if(!requested[d])continue;
+        const auto value=winner->observation->domain_proximity[d];
+        if(!value||!std::isfinite(*value))return std::vector<ComplementProposal>{};
+        if(!weakest||*value<*weakest)weakest=*value;
+    }
     std::vector<ComplementProposal> proposals;
     std::vector<std::size_t> seen_indices;
     std::vector<m10_frozen::ExactCacheBytes> seen_graphs;
@@ -38,22 +48,25 @@ struct ComplementProposal final {
         if(trial.stream_index==*screen.winner||!trial.measured||!trial.admissible||
            !trial.observation||!trial.balanced_target||!std::isfinite(*trial.balanced_target))continue;
         // No missing-domain imputation and no score extrapolation.
-        double advantage=0.0;
+        double advantage=0.0,weak_advantage=0.0;
         bool comparable=true;
         for(std::size_t d=0;d<requested.size();++d) {
             if(!requested[d])continue;
             const auto x=winner->observation->domain_proximity[d],y=trial.observation->domain_proximity[d];
             if(!x||!y||!std::isfinite(*x)||!std::isfinite(*y)){comparable=false;break;}
             advantage=(std::max)(advantage,*y-*x);
+            if(weakest&&*x==*weakest)weak_advantage=(std::max)(weak_advantage,*y-*x);
         }
         if(!comparable||!std::isfinite(advantage)||advantage<=0.0)continue;
         auto merged=merge_disjoint_seed_drafts(baseline,parent,*stream[trial.stream_index].candidate,permissions);
         if(!merged||std::find(seen_graphs.begin(),seen_graphs.end(),merged->candidate_identity)!=seen_graphs.end()||
            (admit&&!admit(*merged)))continue;
         seen_graphs.push_back(merged->candidate_identity);
-        proposals.push_back({*screen.winner,trial.stream_index,advantage,std::move(*merged)});
+        proposals.push_back({*screen.winner,trial.stream_index,advantage,std::move(*merged),weak_advantage});
     }
-    std::stable_sort(proposals.begin(),proposals.end(),[](const auto& a,const auto& b){
+    std::stable_sort(proposals.begin(),proposals.end(),[weakest_first](const auto& a,const auto& b){
+        if(weakest_first&&a.weakest_domain_advantage!=b.weakest_domain_advantage)
+            return a.weakest_domain_advantage>b.weakest_domain_advantage;
         if(a.best_domain_advantage!=b.best_domain_advantage)return a.best_domain_advantage>b.best_domain_advantage;
         return a.complement_index<b.complement_index;
     });

@@ -103,7 +103,7 @@ template<class Evaluate,class Coordinates>
             return anchor&&anchor->center_identity==draft.candidate_identity;
         };
         out.complements=evaluate_seed_complements(baseline,stream,out.screen,fixed,permissions,
-            requested,budget.complement_attempts,measure,cancellation,admit);
+            requested,budget.complement_attempts,measure,cancellation,admit,spectral_context!=nullptr);
         if(!out.complements)return {};
         if(stopped()||out.complements->cancelled) {
             out.cancelled=true;out.screen.winner.reset();out.screen.evidence.reset();return out;

@@ -802,6 +802,39 @@ private slots:
         screen->cancelled=true;
         QVERIFY(!canonical::plan_seed_complements(*base,stream,*screen,allow,requested,2U));
     }
+    void canonicalComplementPrioritizesWeakestRequestedDomain() {
+        const auto base=canonical_fixture(false);QVERIFY(base);
+        const auto gain=canonical_gain_fixture_draft(*base,0.5);QVERIFY(gain);
+        const auto transient=dsp::TransientShaperParameters::create(1.0,-0.5);QVERIFY(transient);
+        const auto ms=dsp::StereoMsParameters::create(0.0,0.5);QVERIFY(ms);
+        const canonical::SlotEdit trEdit{canonical::Slot::transient,base->bindings[3].instance_id,*transient.value(),false};
+        const canonical::SlotEdit msEdit{canonical::Slot::stereo,base->bindings[5].instance_id,*ms.value(),false};
+        const auto dynamics=canonical::draft(*base,std::span<const canonical::SlotEdit>{&trEdit,1});
+        const auto stereo=canonical::draft(*base,std::span<const canonical::SlotEdit>{&msEdit,1});
+        QVERIFY(dynamics&&stereo);
+        const std::vector<canonical::SeedStreamEntry> stream{
+            {{},canonical::SeedDisposition::ready,*gain},
+            {{},canonical::SeedDisposition::ready,*dynamics},
+            {{},canonical::SeedDisposition::ready,*stereo}};
+        auto screen=canonical::screen_canonical_seeds(stream,canonical_loudness_cost(9.0),3U,
+            [&](const canonical::CandidateDraft& trial){
+                return std::optional{canonical_scheduler_fixture_evidence(trial,
+                    trial.candidate_identity==gain->candidate_identity?1.0:2.0)};
+            });
+        QVERIFY(screen&&screen->winner&&*screen->winner==0U);
+        for(auto& row:screen->trials){
+            QVERIFY(row.observation&&row.admissible);
+            row.observation->domain_proximity[1]=row.stream_index==1U?0.3:0.1;
+            row.observation->domain_proximity[2]=row.stream_index==2U?0.9:0.5;
+        }
+        canonical::SeedPermissions allow;allow.allow_payload_change.fill(true);allow.allow_activation.fill(true);
+        const std::array<bool,4> requested{false,true,true,false};
+        const auto ordinary=canonical::plan_seed_complements(*base,stream,*screen,allow,requested,1U);
+        const auto balanced=canonical::plan_seed_complements(*base,stream,*screen,allow,requested,1U,{},true);
+        QVERIFY(ordinary&&ordinary->size()==1U&&ordinary->front().complement_index==2U);
+        QVERIFY(balanced&&balanced->size()==1U&&balanced->front().complement_index==1U);
+        QVERIFY(balanced->front().weakest_domain_advantage>0.0);
+    }
     void canonicalDisjointSeedMergePreservesOrdinaryGraphAndConsent() {
         const auto base=canonical_fixture(false);QVERIFY(base);
         canonical::SeedPermissions allow;allow.allow_payload_change.fill(true);allow.allow_activation.fill(true);

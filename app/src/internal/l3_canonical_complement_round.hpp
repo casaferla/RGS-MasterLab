@@ -22,11 +22,11 @@ template<class Evaluate>
     const SeedScreenResult& screen,const m10_frozen::TargetCost& fixed,
     const SeedPermissions& permissions,const std::array<bool,4>& requested,
     std::size_t limit,Evaluate&& evaluate,const std::atomic<bool>* cancellation=nullptr,
-    const std::function<bool(const CandidateDraft&)>& admit={}) {
+    const std::function<bool(const CandidateDraft&)>& admit={},bool weakest_first=false) {
     if(!fixed.valid_measured()||!screen.evidence)return {};
     const auto original=m10_frozen::balanced_native_target_loss(fixed,screen.evidence->target);
     if(!original)return {};
-    auto proposals=plan_seed_complements(baseline,stream,screen,permissions,requested,limit,admit);
+    auto proposals=plan_seed_complements(baseline,stream,screen,permissions,requested,limit,admit,weakest_first);
     if(!proposals)return {};
     ComplementRound out;
     SeedScreenResult reduced;
