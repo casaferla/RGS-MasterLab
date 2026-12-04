@@ -1999,6 +1999,29 @@ private slots:
                     entry.candidate->bindings[family]!=base->bindings[family];
             }));
         }
+        using Field=a::m09_frozen::NativeField;
+        for(const std::size_t k:{0U,2U}){
+            const auto& draft=*proposed->entries[k].candidate;
+            const auto inventory=canonical::v2_shape_inventory(request,draft,proposed->anchors[k]);
+            QVERIFY(inventory);
+            for(const auto field:{Field::attack_ms,Field::release_ms}){
+                QVERIFY(std::any_of(inventory->bindings.begin(),inventory->bindings.end(),[&](const auto& coordinate){
+                    return coordinate.request.field==field&&coordinate.request.instance==base->bindings[k+2U].instance_id;
+                }));
+            }
+            const auto timing=std::find_if(inventory->bindings.begin(),inventory->bindings.end(),[](const auto& coordinate){
+                return coordinate.request.field==Field::attack_ms;
+            });
+            QVERIFY(timing!=inventory->bindings.end());
+            std::vector<double> values;
+            for(const auto& coordinate:inventory->bindings)values.push_back(coordinate.initial_u);
+            const auto axis=static_cast<std::size_t>(timing-inventory->bindings.begin());
+            values[axis]=std::clamp(values[axis]+0.1,0.0,1.0);
+            const auto changed=canonical::decode_coordinates(*base,draft,*inventory,values);
+            QVERIFY(changed&&changed->candidate_identity!=draft.candidate_identity);
+            QVERIFY(canonical::direct_endpoint_candidate_permitted(*base,*changed,all,domains));
+            QCOMPARE(changed->chain.instances().size(),base->chain.instances().size());
+        }
         all.allow_activation[4]=false;
         const auto denied=canonical::build_v2_bank_activation_seeds(request,ordinary,neutral);
         QVERIFY(denied&&denied->existing==3U);

@@ -40,6 +40,29 @@ namespace rgsml::app::l3_automatch::canonical {
             requests.push_back(shape);break;
         }
     }
+    // Dynamics timing is a separate, bounded refinement dimension:
+    // keep the seed's strength coordinates, then offer attack/release
+    // across already admitted compressor and DEQ bands. Never authorize
+    // a new band, another instance, makeup gain, or a terminal edit.
+    for(const auto field:{F::attack_ms,F::release_ms,F::rms_ms,F::knee_db}){
+        for(const auto& item:initial.bindings){
+            if(requests.size()>=m10_frozen::kMaxActiveCoordinates)break;
+            const auto& req=item.request;
+            if(!((req.slot==Slot::compressor&&!req.band&&req.field==F::threshold_dbfs)||
+                (req.slot==Slot::dynamic_eq&&req.band&&req.field==F::range_db)))continue;
+            CoordinateRequest timing{req.slot,req.instance,field,req.band,{},{}};
+            if(std::any_of(requests.begin(),requests.end(),[&](const auto& prior){return same_coordinate(prior,timing);}))continue;
+            const auto pos=coordinate_instance_position(center,req);
+            if(!pos)return {};
+            const auto bound=bind_coordinate(center,timing,request.sample_rate);
+            if(!bound)continue;
+            const auto& payload=center.bindings[*pos].parameters;
+            const m09_frozen::NativePhysicalField unchanged{field,req.band,bound->initial_physical};
+            const auto decoded=apply_canonical_physical_fields(payload,
+                std::span<const m09_frozen::NativePhysicalField>{&unchanged,1});
+            if(decoded&&*decoded==payload)requests.push_back(timing);
+        }
+    }
     return search_coordinates(base,center,requests,request.sample_rate,allowed);
 }
 // Extend only the already scheduled V2 anchors. This does not spend a

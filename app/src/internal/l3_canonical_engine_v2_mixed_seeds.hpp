@@ -156,7 +156,7 @@ namespace rgsml::app::l3_automatch::canonical {
             for(const auto& item:pool){
                 if(!item.affected[family])continue;
                 const bool single=std::count(item.affected.begin(),item.affected.end(),true)==1;
-                const unsigned rank=(single?4U:0U)+(item.payload_changed[family]?2U:0U)+(item.retained?1U:0U);
+                const unsigned rank=(item.payload_changed[family]?4U:0U)+(single?2U:0U)+(item.retained?1U:0U);
                 if(!best||rank>bestRank){best=&item;bestRank=rank;}
             }
             if(best&&append(*best->source,best->index))
