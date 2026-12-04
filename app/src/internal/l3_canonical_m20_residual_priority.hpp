@@ -1,5 +1,6 @@
 #pragma once
 #include "l3_canonical_coordinate_priority.hpp"
+#include "l3_canonical_coordinate_decode.hpp"
 #include "l3_canonical_native_qualification.hpp"
 #include "l3_native_component_frequency.hpp"
 #include <rgsml/dsp/parametric_eq_response.hpp>
@@ -150,5 +151,82 @@ struct M20LocatedLoss final {
         if(focused_used){if(used)*used=true;return order;}
     }
     return m20_tonal_probe_order(center,inventory,cells,role,used);
+}
+// A bounded signed-residual hypothesis, not a predicted gain in dB.
+// Only already authorized stereo PEQ gain coordinates can participate.
+// Native admission and the existing objective decide both trial results.
+[[nodiscard]] inline std::vector<CandidateDraft> m20_tonal_vector_pair(
+    const Baseline& baseline,const CandidateDraft& center,const CoordinateInventory& inventory,
+    std::span<const M20LocatedLoss> cells,double step,
+    const std::vector<m10_frozen::ExactCacheBytes>& seen) {
+    std::vector<CandidateDraft> out;
+    if(inventory.center_identity!=center.candidate_identity||!std::isfinite(step)||
+       step<=0.0||step>0.25)return out;
+    const auto fs=core::SampleRate::create(inventory.sample_rate);
+    if(!fs)return out;
+    std::vector<double> frequencies,sign_mass;
+    for(const auto& cell:cells){
+        if(cell.routing!=dsp::EqRouting::STEREO)continue;
+        if(!std::isfinite(cell.frequency_hz)||cell.frequency_hz<20.0||
+           cell.frequency_hz>(std::min)(20000.0,0.45*static_cast<double>(inventory.sample_rate))||
+           !std::isfinite(cell.contribution)||cell.contribution<0.0||
+           !std::isfinite(cell.target_minus_current))return {};
+        if(cell.contribution==0.0||cell.target_minus_current==0.0)continue;
+        frequencies.push_back(cell.frequency_hz);
+        sign_mass.push_back(std::copysign(cell.contribution,cell.target_minus_current));
+    }
+    if(frequencies.empty())return out;
+    struct Direction final {std::size_t index;double projection;};
+    std::vector<Direction> directions;
+    using F=m09_frozen::NativeField;
+    for(std::size_t i=0;i<inventory.bindings.size();++i){
+        const auto& req=inventory.bindings[i].request;
+        if(req.slot!=Slot::peq||req.field!=F::gain_db||!req.band)continue;
+        const auto pos=coordinate_instance_position(center,req);
+        if(!pos)continue;
+        const auto* eq=std::get_if<dsp::ParametricEqParameters>(&center.bindings[*pos].parameters);
+        if(!eq)continue;
+        const auto band=std::find_if(eq->bands().begin(),eq->bands().end(),[&](const auto& item){
+            return item.band_id()==*req.band&&item.enabled()&&item.routing()==dsp::EqRouting::STEREO;
+        });
+        if(band==eq->bands().end())continue;
+        auto payload=band->payload();
+        if(auto* bell=std::get_if<dsp::BellPayload>(&payload))bell->gain_db=1.0;
+        else if(auto* shelf=std::get_if<dsp::ShelfPayload>(&payload))shelf->gain_db=1.0;
+        else continue;
+        const auto unit=dsp::EqBandParameters::create(band->band_id(),true,band->filter_type(),band->routing(),std::move(payload));
+        if(!unit)continue;
+        const auto response=dsp::evaluate_band_response(*unit.value(),frequencies,*fs.value());
+        if(!response||response.value()->size()!=frequencies.size())continue;
+        double projection=0.0;
+        for(std::size_t j=0;j<frequencies.size();++j)
+            projection+=sign_mass[j]*(*response.value())[j].magnitude_db;
+        if(std::isfinite(projection)&&std::abs(projection)>0.0)directions.push_back({i,projection});
+    }
+    if(directions.size()<2U)return out;
+    std::stable_sort(directions.begin(),directions.end(),[](const auto& a,const auto& b){
+        return std::abs(a.projection)>std::abs(b.projection);
+    });
+    if(directions.size()>3U)directions.resize(3U);
+    const auto strongest=std::abs(directions.front().projection);
+    for(const double sign:{1.0,-1.0}){
+        std::vector<double> next;
+        for(const auto& binding:inventory.bindings)next.push_back(binding.initial_u);
+        std::size_t changed=0U;
+        for(const auto& direction:directions){
+            const auto prior=next[direction.index];
+            // Relative projection scales the step; no unit conversion or
+            // extrapolated musical score is used.
+            const auto proposed=std::clamp(prior+sign*step*(direction.projection/strongest),0.0,1.0);
+            if(proposed!=prior){next[direction.index]=proposed;++changed;}
+        }
+        if(changed<2U)continue;
+        auto draft=decode_coordinates(baseline,center,inventory,next);
+        if(!draft||draft->candidate_identity==center.candidate_identity||
+           std::find(seen.begin(),seen.end(),draft->candidate_identity)!=seen.end()||
+           std::any_of(out.begin(),out.end(),[&](const auto& d){return d.candidate_identity==draft->candidate_identity;}))continue;
+        out.push_back(std::move(*draft));
+    }
+    return out;
 }
 } // namespace rgsml::app::l3_automatch::canonical
