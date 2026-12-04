@@ -155,6 +155,7 @@ public:
     [[nodiscard]] bool adopt_for_qualification(bool confirmed) {
         if(!owner()||!confirmed||!review()||!session_)return false;
         if(!current(*session_)){
+            terminal_diagnostic_=review_->result_owner();
             review_.reset();session_.reset();
             return fail(Phase::stale,"L3_CANONICAL_REVIEW_STALE");
         }
@@ -228,6 +229,7 @@ public:
             }catch(...){(void)fail(Phase::failed,"L3_CANONICAL_SEARCH_COMPLETION_EXCEPTION");}
         }
         if(phase_==Phase::review_ready&&session_&&!current(*session_)){
+            if(review_)terminal_diagnostic_=review_->result_owner();
             review_.reset();session_.reset();
             (void)fail(Phase::stale,"L3_CANONICAL_REVIEW_STALE");
         }
