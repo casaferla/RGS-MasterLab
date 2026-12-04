@@ -1196,6 +1196,29 @@ private slots:
         QVERIFY(priority&&priority->size()==1U&&priority->front().slot==canonical::Slot::stereo);
         QCOMPARE(priority->front().evidence_weight,4.0);
     }
+    void canonicalWeakestDomainPriorityUsesOnlyMeasuredCorrectiveResiduals() {
+        a::BindingResiduals residuals{};
+        auto fixed=canonical_loudness_cost(20.0),current=canonical_loudness_cost(5.0);
+        fixed.domain_loss[0]=4.0;fixed.j_target=12.0;fixed.effective_coverage[0]=1.0;
+        current.domain_loss[0]=2.0;current.j_target=3.5;current.effective_coverage[0]=1.0;
+        residuals[0].residual_mass=0.8;residuals[0].weighted_loss=1.5;
+        residuals[5].residual_mass=0.2;residuals[5].weighted_loss=0.5;
+        residuals[24].residual_mass=1.0;residuals[24].weighted_loss=5.0;
+        canonical::InteractionMask eligible{true,true,true,true,true,true,true};
+        std::array<std::optional<double>,4> proximity{0.01,std::nullopt,std::nullopt,0.5};
+        using S=canonical::Slot;
+        const auto choose=[&]{return canonical::weakest_domain_idir_slot(residuals,fixed,current,eligible,proximity);};
+        QVERIFY(choose()==S::peq);
+        eligible[1]=false;
+        QVERIFY(!choose()); // no fabricated substitute for unreachable Tonal
+        eligible[1]=true;
+        proximity[0]=0.7;
+        QVERIFY(choose()==S::input_gain);
+        proximity[0]=std::nullopt;
+        QVERIFY(!choose()); // missing corrective measurement is not zero
+        proximity[0]=std::numeric_limits<double>::quiet_NaN();
+        QVERIFY(!choose());
+    }
     void canonicalPairProposalsRespectBoundsAndCenter() {
         const auto base=canonical_fixture();QVERIFY(base);
         const auto center=canonical_gain_fixture_draft(*base,6.0);QVERIFY(center);
