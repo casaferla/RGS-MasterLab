@@ -20,10 +20,17 @@ enum class ProcessingProfile : std::uint8_t { automatic, background, balanced, h
     if(!valid_profile(pressed)||pressed==ProcessingProfile::automatic)return selected;
     return pressed==selected?ProcessingProfile::automatic:pressed;
 }
-// Conservative two-lane Product cap: Background uses one lane.
-// This is an upper bound, not a resource grant.
+// Approved maxima, including the coordinator lane. Not an admission grant.
+[[nodiscard]] constexpr std::uint32_t profile_lane_cap(ProcessingProfile p) noexcept {
+    switch(p){
+    case ProcessingProfile::background:return 2U;
+    case ProcessingProfile::balanced:return 4U;
+    case ProcessingProfile::automatic:case ProcessingProfile::high_performance:return 8U;
+    }
+    return 1U;
+}
 [[nodiscard]] constexpr bool profile_allows_companion(ProcessingProfile p) noexcept {
-    return valid_profile(p)&&p!=ProcessingProfile::background;
+    return profile_lane_cap(p)>=2U;
 }
 [[nodiscard]] constexpr std::string_view profile_name(ProcessingProfile p) noexcept {
     switch(p){
