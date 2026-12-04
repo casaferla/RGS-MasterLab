@@ -15,6 +15,12 @@ struct SearchBudget final {
     std::uint32_t peak_repair_attempts{}; // mutually exclusive experimental round
     std::uint32_t tonal_gain_attempts{}; // separate measured post-PEQ experiment
 };
+// Same host ceiling and fresh reservation as V1; the qualification
+// arm changes the exploration allocation, not the measurement contract.
+[[nodiscard]] inline SearchBudget v2_seed_budget(SearchBudget baseline={}) noexcept {
+    baseline.seed_attempts=16U;
+    return baseline;
+}
 [[nodiscard]] inline bool valid_search_budget(const SearchBudget& budget) noexcept {
     return budget.total_attempts>0U&&budget.total_attempts<=m10_frozen::kMaxRenderAnalyzeAttempts&&
         budget.seed_attempts>0U&&budget.seed_attempts<=32U&&budget.seed_attempts<budget.total_attempts&&

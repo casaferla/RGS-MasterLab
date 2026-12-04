@@ -3445,6 +3445,32 @@ private slots:
             }
             qInfo("QualificationSeed mixed generator: no V1 bank allocations; existing=2 additive=0; shared host attempts=%zu",
                 alternative->experiment->total_attempts());
+            // Explicit V2 qualification arm, same immutable native population.
+            // V1 remains the default Product engine and only publication path.
+            const auto v2Engine=canonical::resolve_engine("V2",1U,canonical::EngineScope::qualification);
+            QVERIFY(v2Engine);QVERIFY(!canonical::resolve_engine("V2",1U));
+            auto v2Budget=canonical::v2_seed_budget();
+            v2Budget.refinement=expandedBudget.refinement;
+            QVERIFY(canonical::valid_search_budget(v2Budget));
+            QCOMPARE(v2Budget.seed_attempts,16U);
+            auto v2Consent=mixedConsent;
+            v2Consent.allow_existing_activation=true;
+            v2Consent.allow_existing_band_addition=true;
+            const auto v2=canonical::run_mixed_ordinary_native_search(*expandedBase,expandedOwners,
+                *pair.value(),*expandedFixed,spec,expandedGeneration,amount,requested,0.0,true,
+                v2Budget,v2Consent,mixedAllocate,{},std::nullopt,nullptr,nullptr,nullptr,*v2Engine);
+            QVERIFY(v2&&v2->experiment&&!v2->stream.entries.empty());
+            const auto& v2Run=*v2->experiment;
+            QVERIFY(!v2->diagnostic_candidate_ready()&&!v2->authorizes_apply());
+            QVERIFY(v2Run.engine.id==canonical::EngineId::v2);
+            QVERIFY(v2Run.host_summary().reconciled());
+            QVERIFY(v2->stream.entries.size()<=16U&&v2Run.total_attempts()<=v2Budget.total_attempts);
+            QVERIFY(v2Run.host_trial_calls==v2Run.search.qualification_attempts);
+            QVERIFY(v2Run.host_verified_proposal_ready());
+            QCOMPARE(v2Run.fresh_attempts,std::size_t{1});
+            QVERIFY(v2Run.fresh->conformance().native_numerical_evidence_passed());
+            qInfo("V2 shared native qualification: seeds=%zu existing=%zu additive=%zu attempts=%zu fresh PASS, no Product publication",
+                v2->stream.entries.size(),v2->stream.existing,v2->stream.additive,v2Run.total_attempts());
         }
         // Same immutable input, seed stream, budget and native scoring.
         // This fixture's admission sample is synthetic, not an OS claim.

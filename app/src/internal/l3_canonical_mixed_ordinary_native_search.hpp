@@ -1,5 +1,6 @@
 #pragma once
 #include "l3_canonical_engine_v1_mixed_seeds.hpp"
+#include "l3_canonical_engine_v2_mixed_seeds.hpp"
 #include "l3_canonical_engine_qualification_existing_seeds.hpp"
 #include "l3_canonical_host_seed_output.hpp"
 #include "l3_canonical_native_bank.hpp"
@@ -31,8 +32,8 @@ struct MixedOrdinaryNativeSearch final {
     const std::atomic<bool>* cancellation=nullptr,SeedParallelContext* parallel=nullptr,
     IncumbentPreview* preview=nullptr,EngineSelection engine={}) {
     if(!registered_engine(engine)||
-       (engine.id!=EngineId::v1&&engine.id!=EngineId::qualification_seed)||
-       (engine.id!=EngineId::v1&&parallel))return {};
+       (!uses_shared_refinement(engine.id)&&engine.id!=EngineId::qualification_seed)||
+       (!uses_shared_refinement(engine.id)&&parallel))return {};
     const auto stopped=[&]{return cancellation&&cancellation->load(std::memory_order_acquire);};
     if(stopped()||!allocate||!permissions.allow_ordinary_additions||!file_based_lra_policy_attested||
        !valid_search_budget(budget)||budget.complement_attempts||budget.peak_repair_attempts||budget.tonal_gain_attempts||
@@ -53,6 +54,8 @@ struct MixedOrdinaryNativeSearch final {
         return build_engine_v1_mixed_seeds(seed_request,allocate,derive_bank,cancellation);
     },[]()->std::optional<MixedOrdinarySeedStream>{return {};},[&]{
         return build_qualification_existing_seeds(seed_request,cancellation);
+    },[&]{
+        return build_engine_v2_mixed_seeds(seed_request,allocate,derive_bank,cancellation);
     });
     if(!stream||!valid_host_seed_output(seed_request,*stream))return {};
     MixedOrdinaryNativeSearch out{std::move(*stream),{}};

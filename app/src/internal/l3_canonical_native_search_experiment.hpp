@@ -61,7 +61,7 @@ template<class Coordinates>
     bool file_based_lra_policy_attested,const SearchBudget& budget,const SeedPermissions& permissions,
     Coordinates&& coordinates,const std::atomic<bool>* cancellation=nullptr,SeedParallelContext* parallel=nullptr,
     IncumbentPreview* preview=nullptr,EngineSelection engine={}) {
-    if(!registered_engine(engine)||(engine.id!=EngineId::v1&&parallel))return {};
+    if(!registered_engine(engine)||(!uses_shared_refinement(engine.id)&&parallel))return {};
     if(!file_based_lra_policy_attested||!valid_search_budget(budget))return {};
     const auto context=qualification_context(owners,fixed,generation,amount,requested,independent_ceiling);
     if(!context)return {};
@@ -95,6 +95,8 @@ template<class Coordinates>
         return run_engine_qualification_probe(request,measure,cancellation);
     },[&]{
         return run_engine_qualification_seed(request,measure,cancellation);
+    },[&]{
+        return run_engine_v1_search(request,measure,coordinates,cancellation,parallel,preview);
     });
     if(!search||host_budget.denied()||
        (!search->cancelled&&!stopped()&&
@@ -105,7 +107,7 @@ template<class Coordinates>
     NativeSearchExperiment out{std::move(*search),{},{},0U,{},{},{},0,engine,host_budget.issued(),retained,budget.total_attempts,budget.reserved_fresh_attempts};
     if(out.search.cancelled||out.search.no_improvement)return out;
     if(engine.id==EngineId::qualification_probe)return out;
-    if(engine.id==EngineId::v1&&!out.search.refinement)return out;
+    if(uses_shared_refinement(engine.id)&&!out.search.refinement)return out;
     if(engine.id==EngineId::qualification_seed&&!out.search.screen.winner)return out;
     if(stopped()){out.search.cancelled=true;out.search.refinement.reset();out.search.original_anchor.reset();return out;}
     std::optional<CoordinateInventory> qualification_anchor;
@@ -115,7 +117,7 @@ template<class Coordinates>
         qualification_anchor=std::invoke(coordinates,*stream[i].candidate);
         if(!qualification_anchor){out.search.refinement_unavailable=true;return out;}
     }
-    const auto proposal=engine.id==EngineId::v1?adapt_v1_final_proposal(out.search,stream):
+    const auto proposal=uses_shared_refinement(engine.id)?adapt_v1_final_proposal(out.search,stream):
         adapt_qualification_seed_proposal(out.search,stream,*qualification_anchor);
     if(!proposal)return {};
     auto assessed=assess_host_final_proposal(*proposal,baseline,owners,fixed,*context,permissions,receipts);
@@ -124,6 +126,8 @@ template<class Coordinates>
         return choose_final_diagnostic(assessed->anchor_total,assessed->candidate_total);
     },[]()->std::optional<SearchFinalChoice>{return {};},[]()->std::optional<SearchFinalChoice>{
         return SearchFinalChoice::seed;
+    },[&]{
+        return choose_final_diagnostic(assessed->anchor_total,assessed->candidate_total);
     });
     if(!out.choice)return out;
     const bool refined=*out.choice==SearchFinalChoice::refined;
