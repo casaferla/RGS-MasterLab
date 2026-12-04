@@ -19,13 +19,18 @@ public:
     [[nodiscard]] static std::optional<CleanProductReview> stage(
         std::shared_ptr<const NativeQtProductSession> session,std::shared_ptr<const QtDiagnosticResult> result,
         const SeedPermissions& permissions,ProjectSessionViewModel& projectOwner,
-        const MasteringChainState& ordinary) {
+        const MasteringChainState& ordinary,std::string* failure_detail=nullptr) {
+        if(failure_detail)failure_detail->clear();
+        const auto refuse=[&](std::string code)->std::optional<CleanProductReview>{
+            if(failure_detail)*failure_detail=std::move(code);
+            return {};
+        };
         if(!session||!result||session->expected.exact_existing_linked_snapshot||
            session->baseline.document().referenceMatch!=project::OpaqueJsonValue::empty_object()||
-           !result->candidate_ready()||!result->candidate()||!result->candidate_evidence())return {};
+           !result->candidate_ready()||!result->candidate()||!result->candidate_evidence())return refuse("L3_CANONICAL_REVIEW_RESULT_INVALID");
         const auto owners=result->uses_ordinary_instance_scope()?capture_legacy_ordinary_scope(*session):
             capture_canonical_live_registry_scope(session->capture);
-        if(!owners)return {};
+        if(!owners)return refuse("L3_CANONICAL_REVIEW_OWNER_UNAVAILABLE");
         const auto& policy=session->policy;
         const auto& preview=*result->apply_preview;
         const auto& candidate=*result->candidate();
@@ -33,14 +38,14 @@ public:
         if(!product_delta_permitted(preview.rollback_ordinary(),candidate,permissions)||
            !product_delta_permitted(preview.rollback_ordinary(),preview.ordinary(),permissions)||
            preview.ordinary().candidate_identity!=candidate.candidate_identity||
-           evidence.candidate_identity!=candidate.candidate_identity)return {};
+           evidence.candidate_identity!=candidate.candidate_identity)return refuse("L3_CANONICAL_REVIEW_DELTA_OR_EVIDENCE_INVALID");
         const auto transaction=CleanApplyTransaction::prepare(preview,session->baseline,
             ordinary,preview.legacy().previous,{},session->linked_chain_id,*owners,
             *result->apply_fixed,policy.exact_generation,policy.amount,policy.requested,
             policy.independent_ceiling_db_tp,permissions);
-        if(!transaction)return {};
+        if(!transaction)return refuse("L3_CANONICAL_REVIEW_TRANSACTION_REJECTED");
         const auto checkpoint=projectOwner.capture_private_canonical_clean_checkpoint(*transaction,*owners);
-        if(!checkpoint)return {};
+        if(!checkpoint)return refuse(checkpoint.error()->message());
         return CleanProductReview{std::move(session),std::move(result),permissions,
             std::move(*checkpoint.value())};
     }
