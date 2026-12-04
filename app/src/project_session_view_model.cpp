@@ -3241,6 +3241,18 @@ ProjectSessionViewModel::private_m12_audition_publication() const
     return P::failed;
 }
 
+QString ProjectSessionViewModel::private_m12_audition_publication_detail() const
+{
+    if(QThread::currentThread()!=thread())return QStringLiteral("WRONG_OWNER_THREAD");
+    if(!previewController_||!previewController_->has_processed_publisher())
+        return QStringLiteral("PREVIEW_PUBLISHER_NOT_CONNECTED");
+    return QStringLiteral("preview=%1; generation=%2; exact_bindings=%3; error=%4")
+        .arg(previewController_->preview_status())
+        .arg(static_cast<qulonglong>(previewController_->preview_generation()))
+        .arg(previewController_->published_preview_matches_current_bindings()?QStringLiteral("yes"):QStringLiteral("no"))
+        .arg(previewController_->preview_error());
+}
+
 core::Result<project::ProjectSnapshot> ProjectSessionViewModel::capture_private_canonical_current_project(
     const l3_automatch::canonical::ActualProductReadback& readback)
 {
