@@ -25,6 +25,7 @@ on:
           - mixed-ordinary-endpoints
           - engine-ab-serial
           - engine-ab-parallel
+          - engine-v2-ab
           - canonical-endpoints
           - canonical-actual-endpoints
           - canonical-recovery
@@ -898,6 +899,34 @@ jobs:
           # The conventional single candidate gate below reuses this actual
           # candidate report; do not render a redundant fifth musical run.
           Copy-Item -LiteralPath (Join-Path $output '02-B.txt') -Destination (Join-Path $env:RUNNER_TEMP 'replay-mixed-ordinary-endpoints.txt')
+      - name: Compare V1 eight, V1 sixteen and V2 sixteen on one native population
+        if: steps.replay_profile.outputs.engine_v2_ab == 'true'
+        shell: pwsh
+        run: |
+          $env:PATH="$env:GITHUB_WORKSPACE/6.8.3/msvc2022_64/bin;$env:PATH"
+          $env:RGSML_PLAYBACK_FIR_ROOT=Join-Path $env:GITHUB_WORKSPACE 'build-l3-package/generated/rgsml/fir'
+          $env:RGSML_L3_E2E_RATE='44100'
+          $env:QTEST_FUNCTION_TIMEOUT='5400000'
+          $env:RGSML_AM_PAR_REPLAY_MODE='serial'
+          $env:RGSML_L3_CANONICAL_MUSIC_DIAGNOSTIC='1'
+          $env:RGSML_L3_FULL_AMOUNT_CONTROL='1'
+          $env:RGSML_L3_V2_RESEARCH_AB='1'
+          $exe=@(Get-ChildItem build-l3-package -Filter rgsml_project_session_tests.exe -Recurse)
+          if ($exe.Count -ne 1) { throw 'V2_AB_EXE_NOT_UNIQUE' }
+          $report=Join-Path $env:RUNNER_TEMP 'replay-engine-v2-ab.txt'
+          & $exe[0].FullName nativeMeasuredWinnerUsesRealQtM12AndM13:44k1 -maxwarnings 0 -o "$report,txt"
+          $code=$LASTEXITCODE
+          if (!(Test-Path -LiteralPath $report)) { throw "V2_AB_REPORT_MISSING exit=$code" }
+          Get-Content -LiteralPath $report -Tail 160 | Write-Host
+          if ($code -ne 0 -or !(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::nativeMeasuredWinnerUsesRealQtM12AndM13\(44k1\)' -Quiet)) { throw "V2_AB_QTTEST_FAILED exit=$code" }
+          if (!(Select-String -LiteralPath $report -SimpleMatch 'V2 AB complete: matched original and Fixed populations, no Product publication' -Quiet)) { throw 'V2_AB_INCOMPLETE' }
+          foreach ($arm in @('V1-8','V1-16','V2-16')) {
+            $row=@(Select-String -LiteralPath $report -Pattern "V2 AB arm=$arm terminal=")
+            if ($row.Count -ne 1) { throw "V2_AB_ARM_MISSING=$arm" }
+            $row[0].Line >> $env:GITHUB_STEP_SUMMARY
+          }
+          Select-String -LiteralPath $report -Pattern 'V2 AB fixed|V2 AB verified|Canonical music total role=(AB-fixed|V1-8|V1-16|V2-16)|Canonical music proximity role=(V1-8|V1-16|V2-16)' | ForEach-Object { $_.Line >> $env:GITHUB_STEP_SUMMARY }
+          'Diagnostic matched inputs and total cap; actual calls may differ. No Product Apply or score threshold.' >> $env:GITHUB_STEP_SUMMARY
       - name: Qualify changed-path musical Joint and subsequent Tonal Sequential
         if: steps.replay_profile.outputs.mixed_ordinary_endpoints == 'true'
         shell: pwsh
@@ -2254,6 +2283,7 @@ jobs:
           path: |
             ${{ runner.temp }}/replay-build.log
             ${{ runner.temp }}/replay-provenance.json
+            ${{ runner.temp }}/replay-engine-v2-ab.txt
             ${{ runner.temp }}/replay-result.txt
             ${{ runner.temp }}/replay-serial.txt
             ${{ runner.temp }}/replay-parallel.txt

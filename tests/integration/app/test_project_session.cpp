@@ -762,6 +762,10 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
     const bool editorSmoke=qEnvironmentVariableIntValue("RGSML_L3_CANONICAL_EDITOR_SMOKE")==1;
     QVERIFY(!editorSmoke||(canonicalVmSmoke&&stereoSmoke&&nativeRateHz==48000U));
     const bool canonicalMusic=(fullTrackBenchmark&&qEnvironmentVariableIntValue("RGSML_L3_CANONICAL_MUSIC_DIAGNOSTIC")==1)||canonicalVmSmoke;
+    const bool v2Replay=qEnvironmentVariableIntValue("RGSML_L3_V2_RESEARCH_AB")==1;
+    QVERIFY(!v2Replay||(fullTrackBenchmark&&canonicalMusic&&!canonicalVmSmoke&&!mixedOrdinaryMode&&
+        qEnvironmentVariableIntValue("RGSML_L3_CANONICAL_VIEWMODEL")!=1&&
+        qEnvironmentVariableIntValue("RGSML_L3_CANONICAL_LIVE_OWNER")!=1));
     const auto terminalRecovery=qEnvironmentVariable("RGSML_L3_RECOVERY_TERMINAL",QStringLiteral("off"));
     QVERIFY(terminalRecovery==QStringLiteral("off")||terminalRecovery==QStringLiteral("drive")||
         terminalRecovery==QStringLiteral("input"));
@@ -776,6 +780,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         qEnvironmentVariableIntValue("RGSML_L3_CANONICAL_VIEWMODEL")!=1&&
         qEnvironmentVariableIntValue("RGSML_L3_FULL_AMOUNT_CONTROL")!=1));
     const bool protectedP2Owner=qEnvironmentVariableIntValue("RGSML_L3_CANONICAL_PROTECTED_P2_OWNER")==1;
+    QVERIFY(!v2Replay||(!protectedP2Owner&&!recoveryP2&&!topologyRecovery));
     QVERIFY((!recoveryP2&&!topologyRecovery)||!protectedP2Owner);
     QVERIFY(!protectedP2Owner||(canonicalMusic&&fullTrackBenchmark&&
         qEnvironmentVariableIntValue("RGSML_L3_CANONICAL_LIVE_OWNER")==1));
@@ -788,7 +793,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         auto baseRegistry=dsp::ModuleRegistry::create_dsp_package_v1();QVERIFY(baseRegistry);
         auto withDynamic=dsp::ModuleRegistry::with_dynamic_eq_offline(std::move(*baseRegistry.value()));QVERIFY(withDynamic);
         auto withTransient=dsp::ModuleRegistry::with_transient_shaper_offline(std::move(*withDynamic.value()));QVERIFY(withTransient);
-        const bool legacyOrdinaryRecovery=mixedOrdinaryMode||qEnvironmentVariableIntValue("RGSML_L3_LEGACY_ORDINARY_RECOVERY")==1;
+        const bool legacyOrdinaryRecovery=v2Replay||mixedOrdinaryMode||qEnvironmentVariableIntValue("RGSML_L3_LEGACY_ORDINARY_RECOVERY")==1;
         if(protectedP2Owner||recoveryP2||topologyRecovery||legacyOrdinaryRecovery||editorSmoke){
             // Match normal Product's actual factory capability. Keep six
             // initial instances; P2 is not preinstalled to rescue the test.
@@ -919,20 +924,20 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         session.eqViewModel->refreshFromAuthority();
         QVERIFY(session.masteringChainState->parametric_eq_parameters()==*neutralEq.value());
     }
-    if(protectedP2Owner||recoveryP2||defaultChainSmoke){
+    if(protectedP2Owner||recoveryP2||defaultChainSmoke||v2Replay){
         const auto terminalId=dsp::ModuleInstanceId::from_uuid(
             *core::Uuid::parse("e6200000-0000-4000-8000-000000000006").value());
-        const auto settings=dsp::StreamingTruePeakLimiterParameters::create(recoveryP2?0.0:-1.0,0.0,2);
+        const auto settings=dsp::StreamingTruePeakLimiterParameters::create((recoveryP2||v2Replay)?0.0:-1.0,0.0,2);
         QVERIFY(terminalId&&settings);
         QVERIFY(session.masteringChainState->acquire_manual_p2(*terminalId.value(),*settings.value()));
         session.adapterModel->refreshFromAuthority();
         QCOMPARE(session.masteringChainState->module_count(),std::size_t{7});
         QVERIFY(session.masteringChainState->chain().instances().back().active());
-        if(recoveryP2||defaultChainSmoke)QVERIFY(session.masteringChainState->set_user_bypass(*terminalId.value(),true));
+        if(recoveryP2||defaultChainSmoke||v2Replay)QVERIFY(session.masteringChainState->set_user_bypass(*terminalId.value(),true));
     }
     // This is deliberately a pure gain fixture. Preserve the MANUAL
     // nodes but make their bypass identity explicit before capture.
-    if(!defaultChainSmoke){
+    if(!defaultChainSmoke&&!v2Replay){
         QVERIFY(session.masteringChainState->set_user_bypass(session.gainId,true));
         QVERIFY(session.masteringChainState->set_user_bypass(session.eqId,true));
     }else{
@@ -1019,6 +1024,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         qEnvironmentVariableIntValue("RGSML_L3_CANONICAL_VIEWMODEL")==1&&
         qEnvironmentVariableIntValue("RGSML_L3_CANONICAL_PRODUCT_PARITY")!=1));
     QVERIFY(!fullAmountControl||(canonicalMusic&&fullTrackBenchmark&&!canonicalVmSmoke&&!workWitness));
+    QVERIFY(!v2Replay||fullAmountControl);
     const auto amount=fullTrackBenchmark&&!workWitness&&!fullAmountControl?
         a::m08_frozen::AmountConfig{0.80,{0.90,0.85,0.95,0.90},1U}:
         a::m08_frozen::AmountConfig{1.0,{1.0,1.0,1.0,1.0},1U};
@@ -2934,6 +2940,115 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         differentAmount,policy.requested,0.0));
     QVERIFY(!a::build_current_native_qt_product_policy(*captured,
         policy.amount,policy.requested,0.1));
+    if(v2Replay) {
+        namespace can=a::canonical;
+        namespace m10=a::m10_frozen;
+        // One immutable full-track population for all three arms. No
+        // live Apply, no UI-dependent result, no historical proxy scores.
+        const auto beforePcm=session.selector.processed_realization_snapshot();
+        const auto beforeBindings=session.masteringChainState->execution_bindings();
+        const auto owners=can::capture_canonical_live_registry_scope(*captured);QVERIFY(owners);
+        const auto base=can::capture(owners->frozen_registry,owners->frozen_manual,owners->frozen_manual_bindings);
+        QVERIFY(base&&base->inventory.has_p2()&&base->chain.instances().size()==7U);
+        QVERIFY(base->chain.instances()[0].active()&&base->chain.instances()[1].active()&&
+            base->chain.instances().back().user_bypass());
+        const auto pair=a::measure_product_qt_original_pair_native_worker(captured->current,
+            captured->common_spec.prepared,captured->common_spec.reference,captured->common_spec.common,
+            policy.definitions.exact_density_floor,policy.file_based_lra_policy_attested,
+            policy.file_based_lra_policy_attested,nullptr,nullptr);
+        QVERIFY(pair);
+        auto spec=captured->common_spec.prepared;
+        QVERIFY(a::bind_product_native_fft_metadata(spec,nativeRateHz));
+        QVERIFY(a::bind_original_pair_profile_common(spec,*pair.value()));
+        const auto ticket=captured->current.job.ticket_identity();
+        const auto fixed=m10::measure_current_product_fixed(*owners,*pair.value(),spec,
+            policy.exact_generation,ticket,captured->linked_revision,policy.exact_current_endpoint_safety_attested,
+            policy.file_based_lra_policy_attested,[&](const a::M10P2FullNativeEvidence& measured){
+                return m10::build_current_native_definitions(policy.definitions,*pair.value(),measured,
+                    owners->current_owner,ticket,spec);
+            },nullptr);
+        QVERIFY(fixed);
+        const auto fixedDigest=can::numerical_population_digest(fixed->measured_fixed);
+        QCOMPARE(fixedDigest.size(),std::size_t{64});
+        const auto fixedProximity=a::m08_frozen::measure_native_gold_proximity(fixed->measured_fixed,policy.requested,true);
+        QVERIFY(fixedProximity.canonical_population_current);
+        qInfo("V2 AB fixed sha256=%s graph=%s total_cap=32 amount=1 ceiling=0",
+            fixedDigest.c_str(),can::music_report::graph_digest(base->graph_identity).c_str());
+        can::music_report::proximity("AB-fixed",fixedProximity);
+        using T=m10::Transform;
+        const a::m09_frozen::NativeP2CoordinatePolicy p2Policy{
+            {T::additive_or_linear,-12.0,0.0,0.0,1.0},
+            {T::additive_or_linear,-6.0,6.0,0.0,1.0}};
+        for(unsigned arm=0U;arm<3U;++arm) {
+            const char* label=arm==0U?"V1-8":arm==1U?"V1-16":"V2-16";
+            const auto engine=can::resolve_engine(arm==2U?"V2":"V1",1U,can::EngineScope::qualification);
+            QVERIFY(engine);
+            auto budget=arm==0U?can::SearchBudget{}:can::v2_seed_budget();
+            budget.refinement.max_attempts=12U;
+            budget.refinement.coordinate_pair_blocks=true;
+            budget.refinement.balanced_residual_priority=true;
+            QVERIFY(can::valid_search_budget(budget));
+            can::SeedPermissions allow;allow.allow_payload_change.fill(true);allow.allow_activation.fill(true);
+            allow.allow_ordinary_additions=true;
+            allow.allow_existing_activation=arm==2U;
+            allow.allow_existing_band_addition=arm==2U;
+            unsigned serial=0U;
+            const auto allocate=[&] {
+                core::Uuid::Bytes bytes{};bytes[0]=0xe7;
+                const auto n=++serial;
+                bytes[12]=static_cast<std::uint8_t>(n>>24U);
+                bytes[13]=static_cast<std::uint8_t>(n>>16U);
+                bytes[14]=static_cast<std::uint8_t>(n>>8U);
+                bytes[15]=static_cast<std::uint8_t>(n);
+                return core::Uuid{bytes};
+            };
+            const auto started=std::chrono::steady_clock::now();
+            const auto run=can::run_mixed_ordinary_native_search(*base,*owners,*pair.value(),*fixed,spec,
+                policy.exact_generation,policy.amount,policy.requested,policy.independent_ceiling_db_tp,
+                policy.file_based_lra_policy_attested,budget,allow,allocate,operation.value()->protected_ids,
+                p2Policy,nullptr,nullptr,nullptr,*engine);
+            QVERIFY(run&&run->experiment&&!run->authorizes_apply());
+            const auto& result=*run->experiment;
+            const auto summary=result.host_summary();
+            QVERIFY(summary.reconciled()&&result.total_attempts()<=budget.total_attempts);
+            QVERIFY(!result.search.cancelled&&!result.search.screen.trials.empty());
+            qInfo("V2 AB arm=%s terminal=%s seed_cap=%u seeds=%zu existing=%zu additive=%zu calls=%zu receipts=%zu fresh=%zu wall_ms=%lld",
+                label,can::engine_terminal_name(summary.terminal),budget.seed_attempts,run->stream.entries.size(),
+                run->stream.existing,run->stream.additive,result.total_attempts(),summary.receipts,summary.fresh_attempts,
+                static_cast<long long>(a::native_elapsed_ms(started)));
+            for(const auto& trial:result.search.screen.trials){
+                qInfo("V2 AB trial arm=%s index=%zu measured=%d admissible=%d",label,trial.stream_index,
+                    trial.measured?1:0,trial.admissible?1:0);
+                if(trial.observation)for(std::size_t d=0;d<4U;++d)
+                    qInfo("V2 AB trial domain arm=%s index=%zu domain=%zu raw_pct=%.17g",label,trial.stream_index,d,
+                        100.0*trial.observation->domain_proximity[d].value_or(std::numeric_limits<double>::quiet_NaN()));
+            }
+            if(result.host_verified_proposal_ready()){
+                QVERIFY(result.fresh&&result.selected_candidate&&result.selected_evidence);
+                const auto& evidence=result.fresh->evidence();
+                QVERIFY(result.fresh->conformance().native_numerical_evidence_passed()&&evidence.fresh_pcm_sha256.size()==64U);
+                const auto& draft=*result.selected_candidate;
+                QVERIFY(can::direct_endpoint_candidate_permitted(*base,draft,allow,policy.requested));
+                std::size_t active=0U,peq=0U,deq=0U,bands=0U;
+                for(std::size_t i=0;i<draft.bindings.size();++i){
+                    if(!draft.chain.instances()[i].active())continue;
+                    ++active;
+                    if(const auto* eq=std::get_if<dsp::ParametricEqParameters>(&draft.bindings[i].parameters)){++peq;bands+=eq->bands().size();}
+                    if(const auto* eq=std::get_if<dsp::DynamicEqParameters>(&draft.bindings[i].parameters)){++deq;bands+=eq->bands().size();}
+                }
+                qInfo("V2 AB verified arm=%s pcm=%s graph=%s nodes=%zu active=%zu peq=%zu deq=%zu bands=%zu peak_linear=%.17g",
+                    label,evidence.fresh_pcm_sha256.c_str(),can::music_report::graph_digest(draft.candidate_identity).c_str(),
+                    draft.chain.instances().size(),active,peq,deq,bands,evidence.full_m16_peak.value_or(-1.0));
+                can::music_report::proximity(label,evidence.proximity);
+            }
+            QVERIFY(base->matches(session.masteringChainState->chain(),session.masteringChainState->execution_bindings()));
+            QVERIFY(session.selector.processed_realization_snapshot()==beforePcm);
+            QVERIFY(session.masteringChainState->execution_bindings()==beforeBindings);
+        }
+        QVERIFY(a::native_qt_search_still_current_on_owner(controllers,fanout,session.selector,session.gold,*captured));
+        qInfo("V2 AB complete: matched original and Fixed populations, no Product publication");
+        return;
+    }
     if(workWitness) {
         namespace can=a::canonical;
         const auto beforePcm=session.selector.processed_realization_snapshot();

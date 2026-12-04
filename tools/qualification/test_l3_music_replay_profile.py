@@ -21,6 +21,16 @@ class ProfileTests(unittest.TestCase):
             self.assertEqual(value[key], "false")
         self.assertEqual(outputs("quality")["canonical_adaptive_dynamics"], "false")
 
+    def test_v2_ab_is_explicit_and_isolated(self):
+        profile = "engine-v2-ab"
+        value = outputs(resolve("push", head_message=f"qualification [music={profile}]"))
+        self.assertEqual(value, outputs(resolve("workflow_dispatch", profile)))
+        self.assertEqual(value["engine_v2_ab"], "true")
+        self.assertTrue(all(v == "false" for k, v in value.items()
+                            if k not in ("profile", "engine_v2_ab")))
+        self.assertEqual(routing(profile), dict(profile=profile, run_music="true",
+            run_public="false", run_rates="false"))
+
     def test_expensive_jobs_are_explicit_and_orthogonal(self):
         for profile in ("product-only", "public-corpus"):
             self.assertEqual(resolve("push", head_message=f"ci [music={profile}]"), profile)
