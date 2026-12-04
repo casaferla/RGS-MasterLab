@@ -1,0 +1,43 @@
+#pragma once
+#include "l3_canonical_engine_seed_contract.hpp"
+#include "l3_canonical_direct_endpoint_scope.hpp"
+#include "l3_canonical_coordinate_payload.hpp"
+
+namespace rgsml::app::l3_automatch::canonical {
+// Add typed shape coordinates only for bands already present in an
+// admitted strength inventory. Preserve its existing coordinates and
+// native bounds; no fabricated frequency interval or change of graph.
+[[nodiscard]] inline std::optional<CoordinateInventory> v2_shape_inventory(
+    const EngineSeedRequest& request,const CandidateDraft& center,const CoordinateInventory& initial) {
+    using F=m09_frozen::NativeField;
+    const auto& base=request.baseline;
+    const auto allowed=direct_endpoint_permissions(request.permissions,request.corrective);
+    if(initial.center_identity!=center.candidate_identity||initial.sample_rate!=request.sample_rate||
+       !direct_endpoint_candidate_permitted(base,center,allowed,request.corrective))return {};
+    std::vector<CoordinateRequest> requests;
+    for(const auto& item:initial.bindings)requests.push_back(item.request);
+    const auto validated=search_coordinates(base,center,requests,request.sample_rate,allowed);
+    if(!validated||validated->bindings.size()!=initial.bindings.size())return {};
+    for(const auto& item:initial.bindings){
+        const auto& req=item.request;
+        if(requests.size()>=m10_frozen::kMaxActiveCoordinates)break;
+        if(!req.band||!((req.slot==Slot::peq&&req.field==F::gain_db)||
+            (req.slot==Slot::dynamic_eq&&req.field==F::range_db)))continue;
+        const auto pos=coordinate_instance_position(center,req);
+        if(!pos)return {};
+        const auto& payload=center.bindings[*pos].parameters;
+        for(const auto field:{F::q,F::shelf_slope}){
+            CoordinateRequest shape{req.slot,req.instance,field,req.band,{},{}};
+            if(std::any_of(requests.begin(),requests.end(),[&](const auto& prior){return same_coordinate(prior,shape);}))continue;
+            const auto bound=bind_coordinate(center,shape,request.sample_rate);
+            if(!bound)continue;
+            const m09_frozen::NativePhysicalField unchanged{field,req.band,bound->initial_physical};
+            const auto decoded=apply_canonical_physical_fields(payload,
+                std::span<const m09_frozen::NativePhysicalField>{&unchanged,1});
+            if(!decoded||*decoded!=payload)continue;
+            requests.push_back(shape);break;
+        }
+    }
+    return search_coordinates(base,center,requests,request.sample_rate,allowed);
+}
+} // namespace rgsml::app::l3_automatch::canonical

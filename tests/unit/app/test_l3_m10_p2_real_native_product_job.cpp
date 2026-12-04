@@ -1832,6 +1832,23 @@ private slots:
         const auto q=canonical::build_v2_band_growth_seed(d,base->bindings[2].instance_id,*deq.value());
         QVERIFY(p&&q);
         const auto& pc=*p->entry.candidate;const auto& qc=*q->entry.candidate;
+        using Field=a::m09_frozen::NativeField;
+        const auto shape=canonical::v2_shape_inventory(t,pc,p->anchor);
+        QVERIFY(shape&&shape->center_identity==pc.candidate_identity);
+        const auto hasShape=std::find_if(shape->bindings.begin(),shape->bindings.end(),[&](const auto& item){
+            return item.request.field==Field::q&&item.request.band==peq.value()->band_id();
+        });
+        QVERIFY(hasShape!=shape->bindings.end());
+        QVERIFY(std::none_of(shape->bindings.begin(),shape->bindings.end(),[](const auto& item){
+            return item.request.field==Field::frequency_hz;
+        }));
+        std::vector<double> shapeValues;
+        for(const auto& item:shape->bindings)shapeValues.push_back(item.initial_u);
+        const auto shapeIndex=static_cast<std::size_t>(hasShape-shape->bindings.begin());
+        shapeValues[shapeIndex]=std::clamp(shapeValues[shapeIndex]+0.1,0.0,1.0);
+        const auto shaped=canonical::decode_coordinates(*base,pc,*shape,shapeValues);
+        QVERIFY(shaped&&shaped->candidate_identity!=pc.candidate_identity);
+        QVERIFY(canonical::direct_endpoint_candidate_permitted(*base,*shaped,all,tonal));
         QCOMPARE(pc.chain.instances().size(),base->chain.instances().size());
         QCOMPARE(qc.chain.instances().size(),base->chain.instances().size());
         const auto& pb=std::get<dsp::ParametricEqParameters>(pc.bindings[1].parameters).bands();
