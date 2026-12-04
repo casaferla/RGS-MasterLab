@@ -32,16 +32,21 @@ namespace rgsml::app::l3_automatch::canonical {
 // Give the weakest measured corrective domain one scheduling opportunity
 // per pass. The ordinary balanced order and strict acceptance are unchanged.
 // Missing measurements never turn into fabricated zero proximity.
-[[nodiscard]] inline std::optional<Slot> weakest_domain_idir_slot(
-    const BindingResiduals& residuals,const m10_frozen::TargetCost& fixed,
-    const m10_frozen::TargetCost& current,const InteractionMask& eligible,
-    const std::array<std::optional<double>,4>& proximity) {
+[[nodiscard]] inline std::optional<std::size_t> weakest_corrective_domain(
+    const m10_frozen::TargetCost& fixed,const std::array<std::optional<double>,4>& proximity) {
     std::optional<std::size_t> weakest;
     for(std::size_t d=0;d<proximity.size();++d){
         if(!fixed.domain_loss[d])continue;
         if(!proximity[d]||!std::isfinite(*proximity[d]))return {};
         if(!weakest||*proximity[d]<*proximity[*weakest])weakest=d;
     }
+    return weakest;
+}
+[[nodiscard]] inline std::optional<Slot> weakest_domain_idir_slot(
+    const BindingResiduals& residuals,const m10_frozen::TargetCost& fixed,
+    const m10_frozen::TargetCost& current,const InteractionMask& eligible,
+    const std::array<std::optional<double>,4>& proximity) {
+    const auto weakest=weakest_corrective_domain(fixed,proximity);
     if(!weakest)return {};
     const auto attribution=balanced_residual_attribution(residuals,fixed,current);
     if(!attribution)return {};
