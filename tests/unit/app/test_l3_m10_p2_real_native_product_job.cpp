@@ -1700,6 +1700,64 @@ private slots:
         auto protectedBase=canonical_fixture(true);QVERIFY(protectedBase);
         QVERIFY(!canonical::ordinary_addition_family_seed(*protectedBase,bank,withP2,all,allocations,{}));
     }
+    void canonicalV2MixedSourcesReuseBandsWithinSharedCap() {
+        const auto initial=canonical_fixture();QVERIFY(initial);
+        const std::array<canonical::SlotEdit,2> edits{{
+            {canonical::Slot::peq,initial->bindings[1].instance_id,initial->bindings[1].parameters,false},
+            {canonical::Slot::dynamic_eq,initial->bindings[2].instance_id,initial->bindings[2].parameters,false}}};
+        const auto active=canonical::draft_by_instance(*initial,edits);QVERIFY(active);
+        const auto base=canonical::capture(initial->registry,active->chain,active->bindings);QVERIFY(base);
+        canonical::SeedPermissions all;all.allow_payload_change.fill(true);all.allow_activation.fill(true);
+        all.allow_ordinary_additions=true;all.allow_existing_band_addition=true;
+        const std::array<bool,4> domains{true,true,false,false};
+        auto budget=canonical::v2_seed_budget();
+        const canonical::EngineSeedRequest request{*base,48000,domains,0.0,budget,all,{},{}};
+        const auto peq=dsp::EqBandParameters::create(uuid("be000000-0000-4000-8000-000000000861"),
+            true,dsp::EqFilterType::BELL,dsp::EqRouting::STEREO,dsp::BellPayload{1200.0,1.0,0.707});
+        QVERIFY(peq);
+        dsp::DynamicEqBandSpec spec;spec.band_id=uuid("be000000-0000-4000-8000-000000000862");
+        spec.shape=dsp::DynamicEqBellShape{65.0,0.707};spec.control.range_db=-2.0;
+        const auto deq=dsp::DynamicEqBandParameters::create(spec);QVERIFY(deq);
+        const auto p=dsp::ParametricEqParameters::create({*peq.value()});QVERIFY(p);
+        const auto q=dsp::DynamicEqParameters::create({*deq.value()});QVERIFY(q);
+        const std::array<canonical::OrdinaryAddition,2> additions{{
+            {6U,id("be000000-0000-4000-8000-000000000863"),"rgsml.dsp.parametric-eq",*p.value()},
+            {6U,id("be000000-0000-4000-8000-000000000864"),"rgsml.dsp.dynamic-eq",*q.value()}}};
+        canonical::MixedOrdinarySeedStream ordinary;
+        for(const auto& add:additions){
+            const auto graph=canonical::stage_ordinary_additions(base->registry,base->chain,base->bindings,
+                std::span<const canonical::OrdinaryAddition>{&add,1});QVERIFY(graph);
+            const canonical::CandidateDraft draft{graph->registry,graph->chain,graph->bindings,
+                graph->before_identity,graph->after_identity};
+            const auto anchor=canonical::ordinary_addition_inventory(*base,draft,48000,all,domains);
+            QVERIFY(anchor);
+            ordinary.entries.push_back({{},canonical::SeedDisposition::ready,draft});
+            ordinary.anchors.push_back(*anchor);++ordinary.additive;
+        }
+        const auto reuse=canonical::build_v2_reuse_seeds(request,ordinary);
+        QVERIFY(reuse&&reuse->existing==2U&&reuse->additive==0U);
+        for(const auto& item:reuse->entries){
+            const auto& draft=*item.candidate;
+            QCOMPARE(draft.chain.instances().size(),base->chain.instances().size());
+            QVERIFY(canonical::direct_endpoint_candidate_permitted(*base,draft,all,domains));
+            const auto complexity=canonical::delta_complexity(*base,draft);QVERIFY(complexity);
+        }
+        const canonical::MixedOrdinarySeedStream empty;
+        const auto mixed=canonical::merge_v2_seed_sources(request,ordinary,*reuse,empty);
+        QVERIFY(mixed&&mixed->entries.size()==4U&&mixed->existing==2U&&mixed->additive==2U);
+        QVERIFY(mixed->entries.front().candidate->candidate_identity==reuse->entries.front().candidate->candidate_identity);
+        const auto dedup=canonical::merge_v2_seed_sources(request,ordinary,*reuse,*reuse);
+        QVERIFY(dedup&&dedup->entries.size()==4U);
+        budget.seed_attempts=2U;
+        const auto bounded=canonical::merge_v2_seed_sources(request,ordinary,*reuse,empty);
+        QVERIFY(bounded&&bounded->entries.size()==2U&&bounded->existing==1U&&bounded->additive==1U);
+        std::atomic<bool> cancelled{true};
+        QVERIFY(!canonical::merge_v2_seed_sources(request,ordinary,*reuse,empty,&cancelled));
+        budget=canonical::v2_seed_budget();
+        all.allow_existing_band_addition=false;
+        const auto denied=canonical::build_v2_reuse_seeds(request,ordinary);
+        QVERIFY(denied&&denied->entries.empty());
+    }
     void canonicalV2BandGrowthReusesTypedEqInstances() {
         const auto initial=canonical_fixture();QVERIFY(initial);
         const std::array<canonical::SlotEdit,2> edits{{
