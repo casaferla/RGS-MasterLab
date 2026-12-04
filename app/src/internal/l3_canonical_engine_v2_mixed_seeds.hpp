@@ -2,6 +2,7 @@
 #include "l3_canonical_engine_v1_mixed_seeds.hpp"
 #include "l3_canonical_engine_v2_activation_seeds.hpp"
 #include "l3_canonical_engine_v2_band_growth.hpp"
+#include "l3_canonical_engine_v2_retained_pairs.hpp"
 #include "l3_canonical_host_seed_output.hpp"
 
 namespace rgsml::app::l3_automatch::canonical {

@@ -1742,6 +1742,22 @@ private slots:
             QVERIFY(canonical::direct_endpoint_candidate_permitted(*base,draft,all,domains));
             const auto complexity=canonical::delta_complexity(*base,draft);QVERIFY(complexity);
         }
+        // A measured joint hypothesis may reuse PEQ and DEQ together;
+        // it must reconstruct both edits on the same baseline.
+        const auto paired=canonical::build_v2_retained_pair(request,
+            *reuse->entries[0].candidate,*reuse->entries[1].candidate);
+        QVERIFY(paired&&paired->entry.candidate);
+        const auto& pairDraft=*paired->entry.candidate;
+        QCOMPARE(pairDraft.chain.instances().size(),base->chain.instances().size());
+        QVERIFY(pairDraft.bindings[1]==reuse->entries[0].candidate->bindings[1]);
+        QVERIFY(pairDraft.bindings[2]==reuse->entries[1].candidate->bindings[2]);
+        QVERIFY(paired->anchor.center_identity==pairDraft.candidate_identity);
+        QVERIFY(canonical::direct_endpoint_candidate_permitted(*base,pairDraft,all,domains));
+        QVERIFY(!canonical::build_v2_retained_pair(request,*reuse->entries[0].candidate,*reuse->entries[0].candidate));
+        QVERIFY(!canonical::build_v2_retained_pair(request,*reuse->entries[0].candidate,*ordinary.entries[1].candidate));
+        const std::array<bool,4> tonalOnly{true,false,false,false};
+        const canonical::EngineSeedRequest restricted{*base,48000,tonalOnly,0.0,budget,all,{},{}};
+        QVERIFY(!canonical::build_v2_retained_pair(restricted,*reuse->entries[0].candidate,*reuse->entries[1].candidate));
         const canonical::MixedOrdinarySeedStream empty;
         const auto mixed=canonical::merge_v2_seed_sources(request,ordinary,*reuse,empty);
         QVERIFY(mixed&&mixed->entries.size()==4U&&mixed->existing==2U&&mixed->additive==2U);
