@@ -200,8 +200,12 @@ public:
                 canonical_owner_trace("owner future ready");
                 auto done=search_.get();
                 canonical_owner_trace("owner immutable result acquired");
-                if(cancel_->load(std::memory_order_acquire)){phase_=stale_cancel_?Phase::stale:Phase::cancelled;return;}
-                if(!session_||!current(*session_)){phase_=Phase::stale;return;}
+                if(cancel_->load(std::memory_order_acquire)){
+                    if(stale_cancel_){terminal_diagnostic_=std::move(done);(void)fail(Phase::stale,"L3_CANONICAL_INPUT_CHANGED");}
+                    else phase_=Phase::cancelled;
+                    return;
+                }
+                if(!session_||!current(*session_)){terminal_diagnostic_=std::move(done);(void)fail(Phase::stale,"L3_CANONICAL_INPUT_CHANGED");return;}
                 if(!done)return (void)fail(Phase::failed,"L3_CANONICAL_SEARCH_EMPTY_RESULT");
                 if(done->phase!=QtDiagnosticPhase::completed){
                     terminal_diagnostic_=std::move(done);
@@ -212,9 +216,13 @@ public:
                     terminal_diagnostic_=std::move(done);phase_=Phase::no_candidate;return;
                 }
                 canonical_owner_trace("owner review staging begin");
-                review_=CleanProductReview::stage(session_,std::move(done),permissions_,project_owner(),product_.upstream.chain);
+                std::string review_failure;
+                review_=CleanProductReview::stage(session_,done,permissions_,project_owner(),product_.upstream.chain,&review_failure);
                 canonical_owner_trace("owner review staging returned");
-                if(!review_){(void)fail(Phase::stale,"L3_CANONICAL_REVIEW_STALE");return;}
+                if(!review_){
+                    terminal_diagnostic_=std::move(done);
+                    (void)fail(Phase::failed,review_failure.empty()?"L3_CANONICAL_REVIEW_STAGE_FAILED":std::move(review_failure));return;
+                }
                 phase_=Phase::review_ready;
             }catch(...){(void)fail(Phase::failed,"L3_CANONICAL_SEARCH_COMPLETION_EXCEPTION");}
         }
