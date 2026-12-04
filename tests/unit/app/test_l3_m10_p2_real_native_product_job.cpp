@@ -1825,6 +1825,29 @@ private slots:
         const std::array<canonical::V2BandProposal,2> mixedType{*peq.value(),*deq.value()};
         QVERIFY(!canonical::build_v2_band_growth_seed(t,base->bindings[1].instance_id,
             std::span<const canonical::V2BandProposal>{mixedType}));
+        // Dynamic EQ uses the same atomic append contract and preserves
+        // existing typed dynamics payloads, not just the module UUID.
+        auto secondDynamic=spec;
+        secondDynamic.band_id=uuid("be000000-0000-4000-8000-000000000854");
+        secondDynamic.shape=dsp::DynamicEqBellShape{180.0,0.707};
+        const auto deq2=dsp::DynamicEqBandParameters::create(secondDynamic);QVERIFY(deq2);
+        const std::array<canonical::V2BandProposal,2> dynamicGroup{*deq.value(),*deq2.value()};
+        const auto dynamicMulti=canonical::build_v2_band_growth_seed(d,base->bindings[2].instance_id,
+            std::span<const canonical::V2BandProposal>{dynamicGroup});
+        QVERIFY(dynamicMulti);
+        const auto& dynamicDraft=*dynamicMulti->entry.candidate;
+        const auto& dynamicBands=std::get<dsp::DynamicEqParameters>(dynamicDraft.bindings[2].parameters).bands();
+        QCOMPARE(dynamicBands.size(),std::size_t{3});
+        QVERIFY(dynamicBands[0]==qb[0]&&dynamicBands[1]==*deq.value()&&dynamicBands[2]==*deq2.value());
+        QVERIFY(canonical::direct_endpoint_candidate_permitted(*base,dynamicDraft,all,dynamics));
+        QVERIFY(!canonical::build_v2_band_growth_seed(t,base->bindings[2].instance_id,
+            std::span<const canonical::V2BandProposal>{dynamicGroup}));
+        const std::array<canonical::V2BandProposal,6> overflow{*peq.value(),*peq.value(),*peq.value(),
+            *peq.value(),*peq.value(),*peq.value()};
+        QVERIFY(!canonical::build_v2_band_growth_seed(t,base->bindings[1].instance_id,
+            std::span<const canonical::V2BandProposal>{overflow}));
+        QVERIFY(!canonical::build_v2_band_growth_seed(t,base->bindings[1].instance_id,
+            std::span<const canonical::V2BandProposal>{}));
     }
     void canonicalV2ActivationPreservesIdentityPermissionsAndP2() {
         using T=a::m10_frozen::Transform;

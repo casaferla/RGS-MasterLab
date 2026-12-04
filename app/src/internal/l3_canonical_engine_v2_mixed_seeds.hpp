@@ -40,10 +40,15 @@ namespace rgsml::app::l3_automatch::canonical {
                     for(const auto& band:eq->bands())group.emplace_back(band);
                 if(const auto* eq=std::get_if<dsp::DynamicEqParameters>(&add.parameters))
                     for(const auto& band:eq->bands())group.emplace_back(band);
-                // Try the complete residual-driven bank prefix as one
-                // measured hypothesis, retaining single-band alternatives.
-                if(group.size()>1U)append(build_v2_band_growth_seed(request,node.instance_id(),
-                    std::span<const V2BandProposal>{group}));
+                // Try the largest admissible residual-driven bank prefix.
+                // A partly filled instance or coordinate cap may reject
+                // the full group without ruling out a shorter legal prefix.
+                for(std::size_t count=group.size();count>1U;--count){
+                    if(stopped())return {};
+                    const auto proposal=build_v2_band_growth_seed(request,node.instance_id(),
+                        std::span<const V2BandProposal>{group.data(),count});
+                    if(proposal){append(proposal);break;}
+                }
                 for(const auto& band:group)append(build_v2_band_growth_seed(request,node.instance_id(),band));
             }
         }
