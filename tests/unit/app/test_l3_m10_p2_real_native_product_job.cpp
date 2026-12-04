@@ -23,6 +23,7 @@
 #include "internal/offline_lane_policy.hpp"
 #include "internal/offline_cpu_sampler.hpp"
 #include "internal/offline_processing_profile.hpp"
+#include "internal/offline_processing_profile_request.hpp"
 #include "internal/l3_m10_p2_real_native_product_job.hpp"
 #include "internal/l3_product_native_one_pass.hpp"
 #include "internal/l3_m05m06_owned_full_source_native_facts.hpp"
@@ -5010,6 +5011,27 @@ private slots:
         QVERIFY(toggle_profile(p,P::automatic)==p);
         QVERIFY(toggle_profile(p,static_cast<P>(255))==p);
         QVERIFY(profile_name(P::automatic)=="AUTO");
+        ProcessingProfileRequest live;
+        for(const auto requested:{P::background,P::balanced,P::high_performance}){
+            QVERIFY(live.toggle(requested));
+            QVERIFY(live.requested()==requested);
+            QVERIFY(profile_from_storage(profile_storage_key(requested))==requested);
+            QVERIFY(live.toggle(requested));
+            QVERIFY(live.requested()==P::automatic);
+        }
+        QVERIFY(live.restore(P::balanced));
+        QVERIFY(!live.restore(static_cast<P>(255)));
+        QVERIFY(!live.toggle(P::automatic));
+        QVERIFY(!profile_from_storage("unknown"));
+        QVERIFY(live.requested()==P::balanced);
+        ProcessingProfileRequest invalid(static_cast<P>(255));
+        QVERIFY(invalid.requested()==P::automatic);
+        std::atomic<bool> observed{false};
+        std::thread worker([&]{
+            observed.store(live.requested()==P::balanced,std::memory_order_release);
+        });
+        worker.join();
+        QVERIFY(observed.load(std::memory_order_acquire));
     }
     void offlineBatchExecutorQualifiesOneTwoFourEightLanes() {
         using namespace rgsml::app::offline;
