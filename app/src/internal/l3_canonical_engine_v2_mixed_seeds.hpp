@@ -137,6 +137,8 @@ template<class DeriveBank>
     }
     const auto paired=build_v2_retained_pair_seeds(request,*reuse,activation,*ordinary,cancellation);
     if(!paired)return {};
-    return merge_v2_seed_sources(request,*ordinary,*reuse,activation,cancellation,&*paired);
+    auto stream=merge_v2_seed_sources(request,*ordinary,*reuse,activation,cancellation,&*paired);
+    if(!stream||!extend_v2_shape_inventories(request,*stream,cancellation))return {};
+    return stream;
 }
 } // namespace rgsml::app::l3_automatch::canonical

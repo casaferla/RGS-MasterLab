@@ -2,6 +2,8 @@
 #include "l3_canonical_engine_seed_contract.hpp"
 #include "l3_canonical_direct_endpoint_scope.hpp"
 #include "l3_canonical_coordinate_payload.hpp"
+#include "l3_canonical_search_coordinates.hpp"
+#include "l3_canonical_host_seed_output.hpp"
 
 namespace rgsml::app::l3_automatch::canonical {
 // Add typed shape coordinates only for bands already present in an
@@ -39,5 +41,20 @@ namespace rgsml::app::l3_automatch::canonical {
         }
     }
     return search_coordinates(base,center,requests,request.sample_rate,allowed);
+}
+// Extend only the already scheduled V2 anchors. This does not spend a
+// seed render, change seed identity/order, or modify V1 refinement.
+[[nodiscard]] inline bool extend_v2_shape_inventories(const EngineSeedRequest& request,
+    MixedOrdinarySeedStream& stream,const std::atomic<bool>* cancellation=nullptr) {
+    if(!valid_host_seed_output(request,stream))return false;
+    auto anchors=stream.anchors;
+    for(std::size_t i=0;i<stream.entries.size();++i){
+        if(cancellation&&cancellation->load(std::memory_order_acquire))return false;
+        const auto shape=v2_shape_inventory(request,*stream.entries[i].candidate,anchors[i]);
+        if(shape)anchors[i]=*shape; // retain original legal anchor when no extension is available
+    }
+    if(cancellation&&cancellation->load(std::memory_order_acquire))return false;
+    stream.anchors=std::move(anchors);
+    return valid_host_seed_output(request,stream);
 }
 } // namespace rgsml::app::l3_automatch::canonical

@@ -1792,7 +1792,17 @@ private slots:
         const auto mixedPairs=canonical::merge_v2_seed_sources(request,ordinary,*reuse,empty,nullptr,&*pairs);
         QVERIFY(mixedPairs&&mixedPairs->entries.size()==5U&&mixedPairs->existing==3U&&mixedPairs->additive==2U);
         QVERIFY(canonical::valid_host_seed_output(request,*mixedPairs));
+        auto shapeStream=*mixedPairs;
+        QVERIFY(canonical::extend_v2_shape_inventories(request,shapeStream));
+        QCOMPARE(shapeStream.entries.size(),mixedPairs->entries.size());
+        for(std::size_t i=0;i<shapeStream.entries.size();++i){
+            QVERIFY(shapeStream.entries[i].candidate->candidate_identity==mixedPairs->entries[i].candidate->candidate_identity);
+            QVERIFY(shapeStream.anchors[i].bindings.size()>=mixedPairs->anchors[i].bindings.size());
+            QVERIFY(shapeStream.anchors[i].bindings.size()<=a::m10_frozen::kMaxActiveCoordinates);
+        }
+        QVERIFY(canonical::valid_host_seed_output(request,shapeStream));
         std::atomic<bool> pairCancelled{true};
+        QVERIFY(!canonical::extend_v2_shape_inventories(request,shapeStream,&pairCancelled));
         QVERIFY(!canonical::build_v2_retained_pair_seeds(request,*reuse,empty,ordinary,&pairCancelled));
         QVERIFY(mixed->entries.front().candidate->candidate_identity==reuse->entries.front().candidate->candidate_identity);
         const auto dedup=canonical::merge_v2_seed_sources(request,ordinary,*reuse,*reuse);
@@ -1835,6 +1845,11 @@ private slots:
         using Field=a::m09_frozen::NativeField;
         const auto shape=canonical::v2_shape_inventory(t,pc,p->anchor);
         QVERIFY(shape&&shape->center_identity==pc.candidate_identity);
+        const auto dynamicShape=canonical::v2_shape_inventory(d,qc,q->anchor);
+        QVERIFY(dynamicShape);
+        QVERIFY(std::any_of(dynamicShape->bindings.begin(),dynamicShape->bindings.end(),[&](const auto& item){
+            return item.request.field==Field::q&&item.request.band==deq.value()->spec().band_id;
+        }));
         const auto hasShape=std::find_if(shape->bindings.begin(),shape->bindings.end(),[&](const auto& item){
             return item.request.field==Field::q&&item.request.band==peq.value()->band_id();
         });
