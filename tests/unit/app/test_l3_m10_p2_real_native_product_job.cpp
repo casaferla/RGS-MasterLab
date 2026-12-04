@@ -1921,7 +1921,13 @@ private slots:
         QCOMPARE(dynamicBands.size(),std::size_t{3});
         QVERIFY(dynamicBands[0]==qb[0]&&dynamicBands[1]==*deq.value()&&dynamicBands[2]==*deq2.value());
         QVERIFY(canonical::direct_endpoint_candidate_permitted(*base,dynamicDraft,all,dynamics));
-        QVERIFY(!canonical::build_v2_band_growth_seed(t,base->bindings[2].instance_id,
+        // DEQ is authorized for Tonal AND Dynamics. Stereo-only is
+        // the actual negative control for the same typed payload.
+        QVERIFY(canonical::build_v2_band_growth_seed(t,base->bindings[2].instance_id,
+            std::span<const canonical::V2BandProposal>{dynamicGroup}));
+        const std::array<bool,4> stereoOnly{false,false,true,false};
+        const canonical::EngineSeedRequest stereoRequest{*base,48000,stereoOnly,0.0,budget,all,{},{}};
+        QVERIFY(!canonical::build_v2_band_growth_seed(stereoRequest,base->bindings[2].instance_id,
             std::span<const canonical::V2BandProposal>{dynamicGroup}));
         const std::array<canonical::V2BandProposal,6> overflow{*peq.value(),*peq.value(),*peq.value(),
             *peq.value(),*peq.value(),*peq.value()};
