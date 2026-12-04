@@ -1347,6 +1347,15 @@ private slots:
         QVERIFY(sideFirst.size()==2U&&sideFirst.front()==1U&&used);
         const auto tonalFirst=canonical::m20_tonal_probe_order(*routedCenter,*routedInventory,lowLoss,canonical::Slot::peq,&used);
         QVERIFY(tonalFirst.size()==2U&&tonalFirst.front()==0U&&used);
+        const std::array<canonical::M20LocatedLoss,2> mixedLoss{{
+            {125.0,0.1,dsp::EqRouting::STEREO},{125.0,20.0,dsp::EqRouting::SIDE}}};
+        const auto mixed=canonical::m20_tonal_probe_order(*routedCenter,*routedInventory,mixedLoss,canonical::Slot::peq,&used);
+        QVERIFY(mixed.size()==2U&&mixed.front()==1U&&used);
+        const auto focused=canonical::m20_domain_probe_order(*routedCenter,*routedInventory,mixedLoss,canonical::Slot::peq,0U,&used);
+        QVERIFY(focused.size()==2U&&focused.front()==0U&&used);
+        QVERIFY(canonical::m20_domain_probe_order(*routedCenter,*routedInventory,mixedLoss,canonical::Slot::peq,2U,&used)==mixed&&used);
+        QVERIFY(canonical::m20_domain_probe_order(*routedCenter,*routedInventory,sideLoss,canonical::Slot::peq,0U,&used)==sideFirst&&used);
+        QVERIFY(canonical::m20_domain_probe_order(*routedCenter,*routedInventory,mixedLoss,canonical::Slot::peq,std::nullopt,&used)==mixed&&used);
         canonical::PairCursor cursor;
         const auto pair=canonical::next_slot_pair(*base,*center,*inventory,canonical::Slot::peq,
             0.125,cursor,{},highFirst);
