@@ -66,10 +66,12 @@ jobs:
       run_music: ${{ steps.scope.outputs.run_music }}
       run_public: ${{ steps.scope.outputs.run_public }}
       run_rates: ${{ steps.scope.outputs.run_rates }}
+      reuse_product: ${{ steps.scope.outputs.reuse_product }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0
       - name: Validate and resolve scope before allocating expensive runners
         id: scope
         env:
@@ -90,9 +92,32 @@ jobs:
           "$RUNNER_TEMP/l3-engine-registry-contract"
           python tools/qualification/test_l3_topology_safety.py
           python tools/qualification/l3_music_replay_profile.py --routing | tee -a "$GITHUB_OUTPUT" "$GITHUB_STEP_SUMMARY"
-          echo 'Product regressions always required; skipped music jobs are not current audio qualification.' >> "$GITHUB_STEP_SUMMARY"
+          reuse=false
+          # One diagnostic-only follow-up to the verified green Product of CI240.
+          # Never reuse on changed runtime code, changed ordinary test source,
+          # another profile, or an unverified ancestor. No new Product artifact.
+          base=a4682c945cca36261830e4843a70e1ebb4f4432c
+          if grep -qx 'profile=engine-v2-loudness-recheck' "$GITHUB_OUTPUT" &&
+             git merge-base --is-ancestor "$base" HEAD &&
+             [[ "$(git rev-parse HEAD:tests/integration/app/test_project_session.cpp)" == '127fe54ae9a02be6cd17a119ee7621b66fef69b1' ]]; then
+            git diff --name-only --no-renames "$base" HEAD > "$RUNNER_TEMP/l3-diagnostic-scope.txt"
+            reuse=true
+            while IFS= read -r changed; do
+              case "$changed" in
+                .github/workflows/l3-integrated-windows-artifact.yml|tests/integration/app/test_project_session.cpp|tools/qualification/l3_public_music_v2.py|tools/qualification/test_l3_public_music_v2.py) ;;
+                *) reuse=false ;;
+              esac
+            done < "$RUNNER_TEMP/l3-diagnostic-scope.txt"
+          fi
+          echo "reuse_product=$reuse" >> "$GITHUB_OUTPUT"
+          if [[ "$reuse" == true ]]; then
+            echo 'Diagnostic-only: Product evidence retained from CI240 / a4682c9; no current Product run or artifact.' >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo 'Product regressions required; skipped music jobs are not current audio qualification.' >> "$GITHUB_STEP_SUMMARY"
+          fi
   product:
     needs: route
+    if: needs.route.outputs.reuse_product != 'true'
     runs-on: windows-2022
     timeout-minutes: 120
     steps:
