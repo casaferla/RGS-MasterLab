@@ -3161,7 +3161,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                 }else qInfo("V2 AB M20 predictor backoff arm=%s no_alternate=1",label);
             }else qInfo("V2 AB M20 predictor arm=%s no_alternate=1",label);
             const auto complementCount=result.search.complements?result.search.complements->attempts.size():0U;
-            QVERIFY(complementCount<=(v2?2U:0U));
+            QVERIFY(complementCount<=(v2?3U:0U));
             qInfo("V2 AB complement arm=%s attempts=%zu winner=%d idir_attempts=%zu",label,complementCount,
                 result.search.complements&&result.search.complements->winner?1:0,
                 result.search.refinement_attempts());
@@ -3214,6 +3214,15 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                             attempt.trial.observation&&attempt.trial.observation->stereo_pass?1:0);
                         qInfo("V2 AB complement stereo donor arm=%s index=%zu advantage_pct=%.17g transplant=%d",
                             label,complementIndex,100.0*p.stereo_advantage,p.stereo_transplant?1:0);
+                        if(p.coexistence_stereo_donor){
+                            QVERIFY(v2&&p.tonal_transplant&&p.stereo_transplant);
+                            QVERIFY(*p.coexistence_stereo_donor<run->stream.entries.size());
+                            QVERIFY(*p.coexistence_stereo_donor!=p.complement_index);
+                            qInfo("V2 AB complement coexistence arm=%s parent=%zu tonal_donor=%zu stereo_donor=%zu measured=%d admitted=%d",
+                                label,p.parent_index,p.complement_index,*p.coexistence_stereo_donor,
+                                attempt.trial.measured?1:0,attempt.trial.admissible?1:0);
+                            witness.push_back(std::to_string(*p.coexistence_stereo_donor));
+                        }
                         witness.push_back(std::to_string(p.stereo_transplant));
                         witness.push_back(std::to_string(p.tonal_transplant));
                         witness.push_back(can::music_report::graph_digest(attempt.proposal.draft.candidate_identity));
