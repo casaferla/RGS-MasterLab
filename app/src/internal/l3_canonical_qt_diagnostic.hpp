@@ -43,6 +43,7 @@ struct QtDiagnosticResult final {
     std::string legacy_recovery_diagnostic;
     bool existing_instance_search{},mixed_ordinary_search{};
     std::size_t existing_seed_count{},additive_seed_count{};
+    std::optional<m10_frozen::UnavailableObjectiveEvidence> fixed_objective_unavailable;
     [[nodiscard]] bool uses_ordinary_instance_scope()const noexcept {
         return recovered.has_value()||existing_instance_search;
     }
@@ -169,6 +170,8 @@ struct QtDiagnosticResult final {
     }
     if(gate.all_requested_targets_met){out.fixed_already_satisfies=true;out.phase=QtDiagnosticPhase::completed;return out;}
     if(!out.fixed_target->valid_measured()||!out.fixed_proximity->canonical_population_current){
+        if(out.fixed_proximity->canonical_population_current)
+            out.fixed_objective_unavailable=m10_frozen::classify_native_unavailable_objective(gate,*out.fixed_target);
         out.phase=QtDiagnosticPhase::fixed_unavailable;return out;
     }
     if(experiment.mixed_ordinary_search)
@@ -274,6 +277,9 @@ struct QtDiagnosticResult final {
     if(native_qt_fixed_only_no_correction(session,completed)){
         out.fixed_already_satisfies=true;out.phase=QtDiagnosticPhase::completed;return out;
     }
+    if(out.fixed_proximity->canonical_population_current)
+        out.fixed_objective_unavailable=m10_frozen::classify_native_unavailable_objective(gate,*out.fixed_target);
+    if(out.fixed_objective_unavailable){out.phase=QtDiagnosticPhase::fixed_unavailable;return out;}
     if(completed.result.phase!=NativeAutoMatchWorkerPhase::search_completed){
         out.phase=QtDiagnosticPhase::search_unavailable;return out;
     }
