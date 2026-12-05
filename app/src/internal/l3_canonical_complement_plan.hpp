@@ -18,13 +18,15 @@ struct ComplementProposal final {
     bool tonal_transplant{};
     double stereo_advantage{};
     bool stereo_transplant{};
+    std::optional<std::size_t> coexistence_stereo_donor;
 };
 [[nodiscard]] inline std::optional<std::vector<ComplementProposal>> plan_seed_complements(
     const Baseline& baseline,const std::vector<SeedStreamEntry>& stream,
     const SeedScreenResult& screen,const SeedPermissions& permissions,
     const std::array<bool,4>& requested,std::size_t limit,
     const std::function<bool(const CandidateDraft&)>& admit={},bool weakest_first=false) {
-    if(screen.cancelled||!limit||limit>2U||!screen.winner||!screen.evidence||
+    if(screen.cancelled||!limit||limit>3U||
+       (limit==3U&&(!weakest_first||!requested[0]||!requested[2]))||!screen.winner||!screen.evidence||
        *screen.winner>=stream.size()||!stream[*screen.winner].candidate||
        !std::any_of(requested.begin(),requested.end(),[](bool v){return v;}))return {};
     const auto& parent=*stream[*screen.winner].candidate;
@@ -118,7 +120,39 @@ struct ComplementProposal final {
             if(side->stereo_advantage>0.0)std::rotate(proposals.begin()+1,side,side+1);
         }
     }
-    if(proposals.size()>limit)proposals.erase(proposals.begin()+static_cast<std::ptrdiff_t>(limit),proposals.end());
+    // Keep the two existing alternatives. The optional third hypothesis
+    // uses TWO independently measured positive domain advantages on the
+    // same seed parent, not a sum of the donors' observed costs.
+    std::optional<ComplementProposal> coexistence;
+    if(limit==3U){
+        std::vector<const ComplementProposal*> tonal,side;
+        for(const auto& item:proposals){
+            if(item.tonal_advantage>0.0)tonal.push_back(&item);
+            if(item.stereo_advantage>0.0)side.push_back(&item);
+        }
+        std::stable_sort(tonal.begin(),tonal.end(),[](auto a,auto b){return a->tonal_advantage>b->tonal_advantage;});
+        std::stable_sort(side.begin(),side.end(),[](auto a,auto b){return a->stereo_advantage>b->stereo_advantage;});
+        for(const auto* t:tonal){
+            for(const auto* s:side){
+                if(t->complement_index==s->complement_index)continue;
+                auto joint=merge_v2_spectral_coexistence(baseline,parent,*stream[t->complement_index].candidate,
+                    *stream[s->complement_index].candidate,permissions,requested);
+                if(!joint||std::find(seen_graphs.begin(),seen_graphs.end(),joint->candidate_identity)!=seen_graphs.end()||
+                   std::any_of(proposals.begin(),proposals.end(),[&](const auto& p){return p.draft.candidate_identity==joint->candidate_identity;})||
+                   (admit&&!admit(*joint)))continue;
+                coexistence=ComplementProposal{*screen.winner,t->complement_index,
+                    (std::max)(t->best_domain_advantage,s->best_domain_advantage),std::move(*joint),
+                    (std::max)(t->weakest_domain_advantage,s->weakest_domain_advantage),
+                    t->tonal_advantage,true,s->stereo_advantage,true,s->complement_index};
+                break;
+            }
+            if(coexistence)break;
+        }
+    }
+    const auto single_limit=(std::min)(limit,std::size_t{2U});
+    if(proposals.size()>single_limit)
+        proposals.erase(proposals.begin()+static_cast<std::ptrdiff_t>(single_limit),proposals.end());
+    if(coexistence)proposals.push_back(std::move(*coexistence));
     return proposals;
 }
 } // namespace rgsml::app::l3_automatch::canonical
