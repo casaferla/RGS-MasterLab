@@ -14,6 +14,7 @@
 #include <sstream>
 #include "l3_m11_p03_protected_no_regression.hpp"
 #include "l3_m11_native_fixed_population.hpp"
+#include "l3_m11_native_fixed_assessment.hpp"
 #include "l3_m11_native_stereo_hard_safety.hpp"
 #include <array>
 #include <cstdint>
@@ -116,6 +117,48 @@ struct AuthoritativeCostResult final {
     if(failure_detail&&!result.valid_measured())
         *failure_detail="frozen target status="+std::to_string(static_cast<unsigned>(result.status));
     return result;
+}
+// A protected-only objective can be empty because a configured source
+// feature is unavailable, rather than because M11 proves a complete
+// match. Classify that boundary without relaxing any coverage, residual,
+// safety, or publication gate. Whole-vector residuals remain failures.
+struct UnavailableObjectiveDomain final {
+    std::size_t missing{},met{},residual{};
+    double coverage{};
+};
+using UnavailableObjectiveEvidence=std::array<UnavailableObjectiveDomain,4>;
+[[nodiscard]] inline std::optional<UnavailableObjectiveEvidence>
+classify_native_unavailable_objective(
+    const m11_frozen::NativeFixedTargetAssessment& gate,const TargetCost& target)
+{
+    if(!gate.valid_current||gate.all_requested_targets_met||
+       target.status!=TargetCostStatus::no_correction_required||target.j_target||
+       gate.features.size()!=m07_frozen::kBindings.size())return {};
+    UnavailableObjectiveEvidence evidence{};
+    bool any=false;
+    using Status=m11_frozen::FixedTargetStatus;
+    for(std::size_t d=0;d<4U;++d) {
+        if(target.domain_loss[d])return {};
+        if(!gate.corrective[d])continue;
+        if(!gate.requested[d]||!target.effective_coverage[d]||
+           !std::isfinite(*target.effective_coverage[d])||
+           *target.effective_coverage[d]<0.60||*target.effective_coverage[d]>1.0)return {};
+        any=true;
+        evidence[d].coverage=*target.effective_coverage[d];
+    }
+    for(std::size_t i=0;i<gate.features.size();++i) {
+        const auto d=static_cast<std::size_t>(m07_frozen::kBindings[i].domain);
+        if(!gate.corrective[d])continue;
+        auto& e=evidence[d];
+        const auto status=gate.features[i].status;
+        if(status==Status::unavailable)++e.missing;
+        else if(status==Status::met||status==Status::already_close)++e.met;
+        else ++e.residual;
+    }
+    if(!any)return {};
+    for(std::size_t d=0;d<4U;++d)
+        if(gate.corrective[d]&&(!evidence[d].missing||!evidence[d].met||evidence[d].residual))return {};
+    return evidence;
 }
 [[nodiscard]] inline AuthoritativeCostResult
 score_exact_candidate_population(const AuthoritativeCostInput& input)
