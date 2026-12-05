@@ -14,7 +14,19 @@ struct ComplementRound final {
     std::optional<NativeDraftQualification> evidence;
     bool cancelled{};
     std::size_t joined_attempts{},companion_completed{},serial_fallbacks{};
+    // V2 search may later refine a measured non-winning combination.
+    // These are a nomination and its actual receipt, not a new winner.
+    std::optional<std::size_t> tonal_alternate;
+    std::optional<NativeDraftQualification> tonal_alternate_evidence;
 };
+[[nodiscard]] inline bool eligible_tonal_complement_alternate(
+    const SeedScreenEntry& trial,double parent_tonal,double fixed_balanced) noexcept {
+    if(!trial.measured||!trial.admissible||!trial.observation||!trial.balanced_target||
+       !std::isfinite(*trial.balanced_target)||!std::isfinite(parent_tonal)||
+       !std::isfinite(fixed_balanced)||*trial.balanced_target>=fixed_balanced)return false;
+    const auto value=trial.observation->domain_proximity[0];
+    return value&&std::isfinite(*value)&&*value>0.0&&*value>parent_tonal;
+}
 // Evaluate independent proposals against the same seed, then reduce in
 // deterministic order. Strictly improve
 // the measured seed incumbent; a candidate's isolated domain advantage
@@ -30,6 +42,16 @@ template<class Evaluate>
     if(!fixed.valid_measured()||!screen.evidence)return {};
     const auto original=m10_frozen::balanced_native_target_loss(fixed,screen.evidence->target);
     if(!original)return {};
+    const auto fixed_balanced=m10_frozen::balanced_native_target_loss(fixed,fixed);
+    if(!fixed_balanced)return {};
+    std::optional<double> parent_tonal;
+    if(weakest_first&&requested[0]&&screen.winner){
+        const auto row=std::find_if(screen.trials.begin(),screen.trials.end(),[&](const auto& t){
+            return t.stream_index==*screen.winner;
+        });
+        if(row!=screen.trials.end()&&row->observation)
+            parent_tonal=row->observation->domain_proximity[0];
+    }
     auto proposals=plan_seed_complements(baseline,stream,screen,permissions,requested,limit,admit,weakest_first);
     if(!proposals)return {};
     ComplementRound out;
@@ -65,14 +87,28 @@ template<class Evaluate>
         }
         SeedScreenEntry trial{i,false,false,{}, {},elapsed};
         if(!stopped()) {
-            reduce_seed_observation(reduced,proposal.draft,fixed,trial,std::move(evidence),elapsed);
+            // Retain at most one exact additional native receipt. The
+            // primary reducer and its strict TOTAL decision are unchanged.
+            if(parent_tonal&&evidence){
+                reduce_seed_observation(reduced,proposal.draft,fixed,trial,evidence,elapsed);
+            }else{
+                reduce_seed_observation(reduced,proposal.draft,fixed,trial,std::move(evidence),elapsed);
+            }
             trial=std::move(reduced.trials.back());
             reduced.trials.pop_back();
+            if(parent_tonal&&evidence&&eligible_tonal_complement_alternate(trial,*parent_tonal,*fixed_balanced)&&
+               (!out.tonal_alternate||*trial.balanced_target<
+                    *out.attempts[*out.tonal_alternate].trial.balanced_target)){
+                out.tonal_alternate=i;out.tonal_alternate_evidence=std::move(evidence);
+            }
         }
         out.attempts.push_back({std::move(proposal),std::move(trial)});
         if(stopped()){out.cancelled=true;break;}
     }
     if(stopped())out.cancelled=true;
+    if(out.cancelled){
+        out.tonal_alternate.reset();out.tonal_alternate_evidence.reset();
+    }
     if(!out.cancelled&&reduced.winner) {
         out.winner=reduced.winner;out.evidence=std::move(reduced.evidence);
     }
