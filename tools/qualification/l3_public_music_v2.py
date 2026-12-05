@@ -50,6 +50,50 @@ def scores(report, role):
     return result
 
 
+def seed_safety_by_family(report, seed_rows, coverage):
+    """Count observed native safety flags, never infer an exclusive rejection cause."""
+    safety = rows(report, "V2 AB trial safety ")
+    memberships = rows(report, "V2 AB trial family ")
+    if not safety and not memberships:
+        return None  # pre-instrumentation report
+    trials = {int(t["index"]): t for t in seed_rows}
+    by_index = {}
+    for r in safety:
+        i = int(r["index"])
+        if (r.get("arm") != ARM or i in by_index or i not in trials
+                or trials[i]["measured"] != "1"
+                or any(r.get(k) not in ("0", "1") for k in ("peak_pass", "protected_pass", "stereo_pass"))):
+            raise ValueError("invalid native seed safety witness")
+        by_index[i] = r
+    family_sets = {r["family"]: set() for r in coverage}
+    for r in memberships:
+        i, family = int(r["index"]), r["family"]
+        if (r.get("arm") != ARM or family not in family_sets or i < 0
+                or i in family_sets[family]):
+            raise ValueError("invalid seed family membership")
+        family_sets[family].add(i)
+    result = {}
+    for c in coverage:
+        family = c["family"]
+        members = family_sets[family]
+        measured = {i for i in members if i in trials and trials[i]["measured"] == "1"}
+        admitted = {i for i in measured if trials[i]["admissible"] == "1"}
+        if (len(members), len(measured), len(admitted)) != tuple(int(c[k]) for k in ("generated", "measured", "admitted")):
+            raise ValueError("seed safety family coverage does not reconcile")
+        observed = measured & by_index.keys()
+        rejected = observed - admitted
+        result[family] = dict(
+            measured=len(measured), safety_observed=len(observed),
+            missing_safety=len(measured - observed),
+            rejected_observed=len(rejected),
+            peak_failed=sum(by_index[i]["peak_pass"] == "0" for i in rejected),
+            protected_failed=sum(by_index[i]["protected_pass"] == "0" for i in rejected),
+            stereo_failed=sum(by_index[i]["stereo_pass"] == "0" for i in rejected),
+            rejected_all_three_passed=sum(all(by_index[i][k] == "1" for k in
+                ("peak_pass", "protected_pass", "stereo_pass")) for i in rejected))
+    return result
+
+
 def attest(report, domain=None):
     fixed = one(report, "V2 AB fixed ")
     if not sha(fixed.get("sha256")) or not sha(fixed.get("graph")) or (
@@ -138,6 +182,7 @@ def attest(report, domain=None):
             raise ValueError("invalid DSP family evidence")
         if winner and not verified:
             raise ValueError("unverified DSP winner")
+    safety_by_family = seed_safety_by_family(report, seed_rows, coverage)
     if domain is not None and comp:
         raise ValueError("single-domain run entered Joint complement search")
     global_fresh = scores(report, "AB-fresh-global") if verified and domain is not None else None
@@ -148,7 +193,7 @@ def attest(report, domain=None):
                 fixed_scores=scores(report, "AB-fixed"), terminal=terminal,
                 fixed_digest=fixed["sha256"], fixed_graph=fixed["graph"],
                 fresh_identity=verified[0] if verified else None,
-                attempt_accounting=counts, runtime=runtime, dsp_coverage=coverage)
+                attempt_accounting=counts, runtime=runtime, dsp_coverage=coverage, seed_safety_by_family=safety_by_family)
 
 
 def run_cases(exe, corpus, reports, sources, errors, decoder, pairs, domain=None):
