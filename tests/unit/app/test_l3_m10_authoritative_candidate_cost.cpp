@@ -1,6 +1,7 @@
 #include "internal/l3_m10_authoritative_candidate_cost.hpp"
 #include <limits>
 #include "internal/l3_m11_native_fixed_assessment.hpp"
+#include "internal/l3_m08_native_gold_proximity.hpp"
 #include <QtTest/QTest>
 #include <array>
 #include <cmath>
@@ -71,6 +72,7 @@ private slots:
     void independentFixedRemovesOnlyProtectedResidualMass();
     void fixedWholeVectorNeedsOrthogonalAndAlreadyCloseGuards();
     void fixedDomainAssessmentKeepsConfiguredCoverageAndRequestedMask();
+    void closeLoudnessWithUnavailableFeatureIsNotMeasuredCorrection();
 };
 void M10AuthoritativeCostTest::
 currentNativeStereoSafetyVetoesBeforeMeasuredM10Cost() {
@@ -407,6 +409,47 @@ void M10AuthoritativeCostTest::fixedDomainAssessmentKeepsConfiguredCoverageAndRe
     QVERIFY(assessment.corrective[0]);
     fixed.exact_independent_fixed_and_endpoint_safety_attested=false;
     QVERIFY(!m11::assess_native_fixed_targets(fixed,in.amount,requested).valid_current);
+}
+void M10AuthoritativeCostTest::closeLoudnessWithUnavailableFeatureIsNotMeasuredCorrection() {
+    // Characterize the diagnostic gap observed on CI239/240. Missing
+    // support is not proof of no correction and not a zero-valued loss.
+    const auto in=source();
+    const std::array<bool,4> requested{false,false,false,true};
+    m11::NativeFixedPopulation complete;
+    complete.exact_independent_fixed_and_endpoint_safety_attested=true;
+    complete.measured_fixed=in.exact_pair_slots;
+    for(std::size_t i=0;i<complete.measured_fixed.size();++i){
+        if(m07::kBindings[i].domain!=m07::Domain::loudness)continue;
+        for(auto& c:complete.measured_fixed[i].configured){
+            c.reference=c.prepared;
+            c.current_candidate_z=c.prepared.z;
+        }
+    }
+    const auto all=m11::assess_native_fixed_targets(complete,in.amount,requested);
+    QVERIFY(all.valid_current&&all.all_requested_targets_met);
+    for(const auto missing_id:{"rgsml.reference-match.binding.loudness.l02",
+                               "rgsml.reference-match.binding.loudness.l03"}){
+        auto fixed=complete;
+        auto& slots=fixed.measured_fixed;
+        const auto missing=std::find_if(slots.begin(),slots.end(),[&](const auto& slot){
+            return slot.binding_id==missing_id;
+        });
+        QVERIFY(missing!=slots.end());
+        for(auto& c:missing->configured){
+            c.current_valid=false;c.paired_native_support=0.0;
+            c.prepared.z.reset();c.reference.z.reset();c.current_candidate_z.reset();
+        }
+        const auto proximity=m08::measure_native_gold_proximity(slots,requested,true);
+        QVERIFY(proximity.canonical_population_current);
+        QVERIFY(proximity.domains[3].effective_coverage);
+        QVERIFY(std::abs(*proximity.domains[3].effective_coverage-0.85)<1e-12);
+        const auto assessment=m11::assess_native_fixed_targets(fixed,in.amount,requested);
+        QVERIFY(assessment.valid_current&&!assessment.all_requested_targets_met);
+        QVERIFY(assessment.corrective[3]);
+        const auto cost=m10::diagnostic_native_target_loss(fixed,slots,in.amount,assessment.corrective);
+        QCOMPARE(cost.status,m10::TargetCostStatus::no_correction_required);
+        QVERIFY(!cost.valid_measured()&&!cost.j_target);
+    }
 }
 void M10AuthoritativeCostTest::
 noCorrectionNeedsIndependentFixedProofNotNoneTop8() {
