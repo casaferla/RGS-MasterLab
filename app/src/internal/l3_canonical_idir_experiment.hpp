@@ -111,13 +111,14 @@ template<class Evaluate>
             // subsequent fine pass, prioritize authenticated Tonal residuals.
             if(spectral_context&&policy.tonal_alternate_gain_first&&block_count==0U){
                 const auto proximity=summarize_attempt(out.evidence).domain_proximity;
-                if(pass==0U&&fixed.domain_loss[3]&&proximity[0]&&
-                   std::isfinite(*proximity[0])&&*proximity[0]>0.0&&
+                const auto focus=policy.alternate_focus_domain;
+                if(pass==0U&&fixed.domain_loss[3]&&proximity[focus]&&
+                   std::isfinite(*proximity[focus])&&*proximity[focus]>0.0&&
                    domain_idir_slot(out.evidence.residuals,fixed,out.evidence.target,pending,3U)&&pending[0]){
                     block=Slot::input_gain;focused_domain=3U;
                 }else if(pass>0U){
-                    const auto tonal=domain_idir_slot(out.evidence.residuals,fixed,out.evidence.target,pending,0U);
-                    if(tonal){block=*tonal;focused_domain=0U;}
+                    const auto spectral=domain_idir_slot(out.evidence.residuals,fixed,out.evidence.target,pending,focus);
+                    if(spectral){block=*spectral;focused_domain=focus;}
                 }
             }
             const auto index=slot_index(block);if(!index)return {};
