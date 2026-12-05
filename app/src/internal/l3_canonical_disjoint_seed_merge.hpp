@@ -30,9 +30,9 @@ namespace rgsml::app::l3_automatch::canonical {
     return result;
 }
 // V2-only alternative: transplant a measured pure stereo PEQ payload
-// into the current multidomain parent. An overlapping PEQ may be
-// replaced only if every change relative to Fixed is stereo Tonal;
-// do not erase SIDE bands, unrelated edits or new module identities.
+// into the current multidomain parent. On an already-active mixed PEQ,
+// preserve SIDE bands and replace only the STEREO routing payload.
+// Never erase unrelated edits or acquire new module identities.
 // This is a new render hypothesis, not a combination of receipts.
 [[nodiscard]] inline std::optional<CandidateDraft> merge_v2_tonal_transplant(
     const Baseline& baseline,const CandidateDraft& parent,const CandidateDraft& donor,
@@ -49,8 +49,38 @@ namespace rgsml::app::l3_automatch::canonical {
     if(existing!=changes.end()){
         if(existing->instance!=eq.instance)return {};
         const auto pure=reconstruct_delta(baseline,std::span<const SlotDelta>{&*existing,1U});
-        if(!pure||!direct_endpoint_candidate_permitted(baseline,*pure,permissions,tonal))return {};
-        *existing=eq;
+        if(!pure)return {};
+        if(direct_endpoint_candidate_permitted(baseline,*pure,permissions,tonal)){
+            *existing=eq;
+        }else{
+            // Preserve the parent's SIDE payload, including appended bands.
+            // Only already-active PEQ instances are eligible for this mixed
+            // routing operation; never acquire authority through activation.
+            if(!requested[2]||existing->prior_bypass||existing->next_bypass||
+               eq.prior_bypass||eq.next_bypass)return {};
+            const auto* fixed=std::get_if<dsp::ParametricEqParameters>(&existing->before);
+            const auto* parent_eq=std::get_if<dsp::ParametricEqParameters>(&existing->after);
+            const auto* donor_eq=std::get_if<dsp::ParametricEqParameters>(&eq.after);
+            if(!fixed||!parent_eq||!donor_eq||
+               existing->before!=eq.before||
+               parent_eq->bands().size()<fixed->bands().size()||
+               donor_eq->bands().size()<fixed->bands().size())return {};
+            std::vector<dsp::EqBandParameters> bands;
+            for(std::size_t i=0;i<fixed->bands().size();++i){
+                const auto routing=fixed->bands()[i].routing();
+                bands.push_back(routing==dsp::EqRouting::STEREO?
+                    donor_eq->bands()[i]:parent_eq->bands()[i]);
+            }
+            for(std::size_t i=fixed->bands().size();i<parent_eq->bands().size();++i)
+                if(parent_eq->bands()[i].routing()==dsp::EqRouting::SIDE)
+                    bands.push_back(parent_eq->bands()[i]);
+            for(std::size_t i=fixed->bands().size();i<donor_eq->bands().size();++i)
+                if(donor_eq->bands()[i].routing()==dsp::EqRouting::STEREO)
+                    bands.push_back(donor_eq->bands()[i]);
+            const auto payload=dsp::ParametricEqParameters::create(std::move(bands));
+            if(!payload)return {};
+            existing->after=*payload.value();
+        }
     }else changes.push_back(eq);
     const auto merged=reconstruct_delta(baseline,changes);
     if(!merged||!direct_endpoint_candidate_permitted(baseline,*merged,permissions,requested)||
