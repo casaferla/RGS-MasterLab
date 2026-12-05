@@ -163,14 +163,20 @@ struct PredictableTonalEffect final {
     audit.state=PredictiveTonalState::no_scored_seed;
     if(eligible.empty())return true;
     std::stable_sort(eligible.begin(),eligible.end(),[](const auto& a,const auto& b){return a.loss<b.loss;});
-    const auto& parent=eligible.front();
+    // Prefer a distinct, already improving bank hypothesis if one
+    // exists. Otherwise refine the best scheduled seed. This prevents
+    // a local minimum of a scheduled parent from starving exploration.
+    const auto novel_bank=std::find_if(eligible.begin(),eligible.end(),[&](const auto& candidate){
+        return candidate.source!=&stream&&candidate.loss+1e-9<*zero_loss;
+    });
+    const auto& parent=novel_bank!=eligible.end()?*novel_bank:eligible.front();
     const auto& seed=*parent.source->entries[parent.index].candidate;
     const auto& anchor=parent.source->anchors[parent.index];
     const auto effect=v2_predictable_tonal_effect(request.baseline,seed);
     if(!effect)return true;
     std::vector<double> values;
     for(const auto& c:anchor.bindings)values.push_back(c.initial_u);
-    double best=eligible.front().loss;
+    double best=parent.loss;
     audit.parent_loss=best;
     auto selected=seed;
     // Bounded gain, frequency and shape sweeps, exclusively on the
@@ -213,11 +219,19 @@ struct PredictableTonalEffect final {
         }
     }
     if(stopped())return false;
+    const auto already_scheduled=[&](const CandidateDraft& draft){
+        return std::any_of(stream.entries.begin(),stream.entries.end(),[&](const auto& entry){
+            return entry.candidate->candidate_identity==draft.candidate_identity;
+        });
+    };
+    if(already_scheduled(selected)&&parent.source!=&stream){
+        selected=seed;best=parent.loss;
+    }
     audit.best_loss=best;
     audit.state=PredictiveTonalState::no_proxy_improvement;
     if(!(best+1e-9<*zero_loss))return true;
     audit.state=PredictiveTonalState::duplicate;
-    if(std::any_of(stream.entries.begin(),stream.entries.end(),[&](const auto& entry){return entry.candidate->candidate_identity==selected.candidate_identity;}))return true;
+    if(already_scheduled(selected))return true;
     audit.state=PredictiveTonalState::invalid_candidate;
     const auto p=predict(selected);
     if(!p)return true;
