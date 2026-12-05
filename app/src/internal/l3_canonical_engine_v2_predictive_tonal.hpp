@@ -276,6 +276,50 @@ struct PredictableTonalEffect final {
     audit.state=PredictiveTonalState::inserted;
     return valid_host_seed_output(request,stream);
 }
+// A conservative Tonal hypothesis moves the changed gains toward
+// their actual Fixed values, NOT toward zero for an existing active band.
+// Newly introduced bands have zero audible gain at the neutral endpoint.
+// Retain shape, identity and authorization; this is not a safety pass.
+[[nodiscard]] inline std::optional<CandidateDraft> v2_backoff_tonal_gain(
+    const EngineSeedRequest& request,const CandidateDraft& center,
+    const CoordinateInventory& anchor,double fraction) {
+    if(!std::isfinite(fraction)||fraction<=0.0||fraction>=1.0)return {};
+    const auto effect=v2_predictable_tonal_effect(request.baseline,center);
+    if(!effect)return {};
+    using F=m09_frozen::NativeField;
+    std::vector<double> values;
+    bool changed=false;
+    for(const auto& item:anchor.bindings){
+        values.push_back(item.initial_u);
+        const auto& req=item.request;
+        if(req.slot!=Slot::peq||req.field!=F::gain_db||!req.band||
+           std::find(effect->tunable_bands.begin(),effect->tunable_bands.end(),*req.band)==effect->tunable_bands.end())continue;
+        double neutral=0.0;
+        const auto& base=request.baseline;
+        for(std::size_t k=0;k<base.bindings.size();++k){
+            if(base.bindings[k].instance_id!=req.instance||!base.chain.instances()[k].active())continue;
+            const auto* eq=std::get_if<dsp::ParametricEqParameters>(&base.bindings[k].parameters);
+            if(!eq)return {};
+            const auto band=std::find_if(eq->bands().begin(),eq->bands().end(),[&](const auto& b){return b.band_id()==*req.band;});
+            if(band!=eq->bands().end()&&band->enabled()){
+                const auto old=m09_frozen::read_native_physical_field(base.bindings[k].parameters,F::gain_db,req.band);
+                if(!old)return {};
+                neutral=*old;
+            }
+        }
+        const auto physical=neutral+fraction*(item.initial_physical-neutral);
+        if(physical==item.initial_physical)continue;
+        const auto u=item.transform.to_normalized(physical);
+        if(!u)return {};
+        values.back()=*u;changed=true;
+    }
+    if(!changed)return {};
+    const auto trial=decode_coordinates(request.baseline,center,anchor,values);
+    if(!trial||trial->candidate_identity==center.candidate_identity||
+       !direct_endpoint_candidate_permitted(request.baseline,*trial,request.permissions,request.corrective))return {};
+    return trial;
+}
+
 // A second independent alternative only for Joint with Loudness
 // authority. Keep the untrimmed PEQ candidate and at least one original
 // pure gain hypothesis; never expand the measured seed budget.
