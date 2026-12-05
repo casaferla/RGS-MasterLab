@@ -100,12 +100,12 @@ jobs:
           if grep -qx 'profile=engine-v2-loudness-recheck' "$GITHUB_OUTPUT" &&
              git merge-base --is-ancestor "$base" HEAD &&
              [[ "$(git rev-parse HEAD:tests/integration/app/test_project_session.cpp)" == '2680370cfe3deac03d91bdd7f3d32b04726b101d' ]] &&
-             [[ "$(git rev-parse HEAD:tests/unit/app/test_l3_m10_authoritative_candidate_cost.cpp)" == '3fea34a52e23253139cc2d9cfa66277abda03f14' ]]; then
+             [[ "$(git rev-parse HEAD:tests/unit/app/test_l3_m10_authoritative_candidate_cost.cpp)" == '406a9ea331fa961c7799b2671c1fcb5713a6c450' ]]; then
             git diff --name-only --no-renames "$base" HEAD > "$RUNNER_TEMP/l3-diagnostic-scope.txt"
             reuse=true
             while IFS= read -r changed; do
               case "$changed" in
-                .github/workflows/l3-integrated-windows-artifact.yml|tests/integration/app/test_project_session.cpp|tests/unit/app/test_l3_m10_authoritative_candidate_cost.cpp|tools/qualification/l3_public_music_v2.py|tools/qualification/test_l3_public_music_v2.py) ;;
+                .github/workflows/l3-integrated-windows-artifact.yml|tests/integration/app/test_project_session.cpp|tests/unit/app/test_l3_m10_authoritative_candidate_cost.cpp|tools/qualification/l3_public_music_v2.py|tools/qualification/l3_public_music_endpoints.py|tools/qualification/test_l3_public_music_v2.py) ;;
                 *) reuse=false ;;
               esac
             done < "$RUNNER_TEMP/l3-diagnostic-scope.txt"
