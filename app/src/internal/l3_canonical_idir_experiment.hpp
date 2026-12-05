@@ -130,8 +130,18 @@ template<class Evaluate>
             if(policy.coordinate_pair_blocks) {
                 if(policy.gain_coupled_second_pass&&pass>0U&&eligible[0]&&
                    block!=Slot::input_gain&&block!=Slot::p2&&remaining>=1U) {
+                    std::vector<std::size_t> preferred;
+                    bool spectralPriority=false;
+                    if(spectral_context&&(block==Slot::peq||block==Slot::dynamic_eq)){
+                        const auto losses=m20_tonal_losses(*spectral_context,out.evidence,fixed,block,side_grid);
+                        preferred=m20_domain_probe_order(out.incumbent,*current,losses,block,focused_domain,&spectralPriority);
+                    }
+                    // Fresh measured priorities outrank a stale positional
+                    // cursor. Unchanged or absent spectral evidence keeps
+                    // the original deterministic traversal.
                     auto joint=next_gain_coupled_block(baseline,out.incumbent,*current,
-                        block,step,cursor.next[*index],remaining,seen);
+                        block,step,spectralPriority?0U:cursor.next[*index],remaining,seen,
+                        spectralPriority?std::span<const std::size_t>{preferred}:std::span<const std::size_t>{});
                     if(!joint)return {};
                     out.ledger.coupled_blocks_proposed+=joint->proposed_blocks;
                     if(!joint->drafts.empty()) {
