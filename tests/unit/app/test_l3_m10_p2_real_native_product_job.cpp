@@ -840,6 +840,10 @@ private slots:
         QCOMPARE(canonical::idir_pass_attempt_limit(*alternate,0U),3U);
         const auto tight=canonical::remaining_alternate_policy(*split,split->primary.max_attempts);
         QVERIFY(tight&&!tight->gain_coupled_second_pass&&!tight->reserve_second_pass);
+        const auto side=canonical::remaining_alternate_policy(*split,5U,2U);
+        QVERIFY(side&&side->alternate_focus_domain==2U&&side->max_attempts==7U);
+        QVERIFY(!canonical::remaining_alternate_policy(*split,5U,1U));
+        QVERIFY(!canonical::remaining_alternate_policy(*split,5U,3U));
         policy.coordinate_pair_blocks=false;
         QVERIFY(!canonical::split_idir_for_alternate(policy));
     }
@@ -858,6 +862,14 @@ private slots:
         trial.observation->domain_proximity[0]=0.0;QVERIFY(!eligible());
         trial.observation->domain_proximity[0].reset();QVERIFY(!eligible());
         trial.observation->domain_proximity[0]=std::numeric_limits<double>::quiet_NaN();QVERIFY(!eligible());
+
+        trial.observation->domain_proximity[2]=0.15;
+        QVERIFY(canonical::eligible_spectral_complement_alternate(trial,2U,0.05,1.0));
+        QVERIFY(!canonical::eligible_spectral_complement_alternate(trial,2U,0.20,1.0));
+        QVERIFY(!canonical::eligible_spectral_complement_alternate(trial,1U,0.0,1.0));
+        QVERIFY(!canonical::eligible_spectral_complement_alternate(trial,4U,0.0,1.0));
+        trial.admissible=false;
+        QVERIFY(!canonical::eligible_spectral_complement_alternate(trial,2U,0.05,1.0));
     }
     void canonicalComplementPrioritizesWeakestRequestedDomain() {
         const auto base=canonical_fixture(false);QVERIFY(base);
