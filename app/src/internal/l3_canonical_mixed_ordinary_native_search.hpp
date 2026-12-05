@@ -74,7 +74,8 @@ struct MixedOrdinaryNativeSearch final {
         };
         auto proposed=build_engine_v2_mixed_seeds(seed_request,allocate,v2_bank,cancellation);
         if(!proposed||!extend_v2_frequency_inventories(seed_request,*proposed,authority,cancellation)||
-           !insert_v2_predictive_tonal_seed(seed_request,*proposed,fixed,amount,cancellation))
+           !insert_v2_predictive_tonal_seed(seed_request,*proposed,fixed,amount,cancellation)||
+           !insert_v2_m19_compensated_tonal_seed(seed_request,*proposed,fixed,amount,cancellation))
             return std::optional<MixedOrdinarySeedStream>{};
         return proposed;
     });
