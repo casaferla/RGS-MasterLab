@@ -383,7 +383,9 @@ struct PredictableTonalEffect final {
 // measurement, retaining one original pure gain and one pure EQ seed.
 [[nodiscard]] inline bool insert_v2_backoff_tonal_seed(
     const EngineSeedRequest& request,MixedOrdinarySeedStream& stream,
-    const std::atomic<bool>* cancellation=nullptr) {
+    const std::atomic<bool>* cancellation=nullptr,
+    const m11_frozen::NativeFixedPopulation* fixed=nullptr,
+    const m08_frozen::AmountConfig* amount=nullptr) {
     if(!valid_host_seed_output(request,stream))return false;
     const auto stopped=[&]{return cancellation&&cancellation->load(std::memory_order_acquire);};
     if(stopped())return false;
@@ -393,11 +395,50 @@ struct PredictableTonalEffect final {
     const auto& base=request.baseline;
     const auto& parent=*stream.entries[witness.stream_index].candidate;
     const auto& center=stream.anchors[witness.stream_index];
-    constexpr double fraction=0.5;
-    const auto trial=v2_backoff_tonal_gain(request,parent,center,fraction);
-    if(!trial||std::any_of(stream.entries.begin(),stream.entries.end(),[&](const auto& entry){
-        return entry.candidate->candidate_identity==trial->candidate_identity;
-    }))return true;
+    double fraction=0.5;
+    auto trial=v2_backoff_tonal_gain(request,parent,center,fraction);
+    const auto novel=[&](const CandidateDraft& draft){
+        return std::none_of(stream.entries.begin(),stream.entries.end(),[&](const auto& entry){
+            return entry.candidate->candidate_identity==draft.candidate_identity;
+        });
+    };
+    // Select one measured alternative from three cheap spectral
+    // projections. Prefer no predicted excess; break ties by Tonal
+    // loss. When all violate the proxy, minimize the worst excursion.
+    // The full-strength candidate remains independently scheduled.
+    if(fixed&&amount&&fixed->measured_fixed_tonal_spectrum&&fixed->original_definition_authority&&
+       !fixed->exact_definition_authority_content.empty()&&
+       m10_frozen::exact_original_native_definition_content(*fixed->original_definition_authority)==fixed->exact_definition_authority_content){
+        const auto& source=*fixed->measured_fixed_tonal_spectrum;
+        const auto& definitions=*fixed->original_definition_authority;
+        const auto& grid=definitions.t01.authoritative_primary_grid;
+        const auto common=definitions.t02_t06.exact_common;
+        const auto floor=definitions.t02_t06.exact_accepted_density_floor;
+        const auto zero=predict_m20_tonal(source,common,floor,grid);
+        const auto targets=zero?tonal_prediction_targets(*fixed,*amount,*zero):std::nullopt;
+        const auto zero_loss=targets?predictive_tonal_loss(*targets,*zero):std::nullopt;
+        if(targets&&zero_loss){
+            std::optional<double> best_excess,best_loss;
+            for(const double factor:{0.5,0.25,0.75}){
+                if(stopped())return false;
+                const auto draft=v2_backoff_tonal_gain(request,parent,center,factor);
+                if(!draft||!novel(*draft))continue;
+                const auto effect=v2_predictable_tonal_effect(base,*draft);
+                if(!effect)continue;
+                const auto projected=predict_m20_tonal(source,common,floor,grid,
+                    effect->next?&*effect->next:nullptr,effect->prior?&*effect->prior:nullptr);
+                if(!projected)continue;
+                const auto loss=predictive_tonal_loss(*targets,*projected);
+                const auto excess=predictive_tonal_max_guard_excess(*targets,*projected);
+                if(!loss||!excess||*loss>=*zero_loss)continue;
+                if(!best_excess||*excess+1e-9<*best_excess||
+                   (std::abs(*excess-*best_excess)<=1e-9&&*loss+1e-9<*best_loss)){
+                    best_excess=*excess;best_loss=*loss;fraction=factor;trial=*draft;
+                }
+            }
+        }
+    }
+    if(!trial||!novel(*trial))return true;
     std::vector<CoordinateRequest> coordinates;
     for(const auto& item:center.bindings)coordinates.push_back(item.request);
     const auto anchor=search_coordinates(base,*trial,coordinates,request.sample_rate,request.permissions);
