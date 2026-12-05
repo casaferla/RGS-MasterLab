@@ -2166,6 +2166,33 @@ private slots:
         const auto recovered=canonical::v2_full_tonal_bank_pool(t,tonalBank,bankAuthority);
         QVERIFY(recovered&&recovered->entries.size()==1U&&recovered->existing==1U);
         QVERIFY(recovered->entries.front().candidate->candidate_identity==p->entry.candidate->candidate_identity);
+        // Two legal EQ hypotheses overlap the same PEQ instance.
+        // Transplant only the pure Tonal donor, retaining actual gain.
+        const std::array<bool,4> jointDomains{true,true,true,true};
+        const canonical::EngineSeedRequest jointRequest{*base,48000,jointDomains,0.0,budget,all,{},{}};
+        const auto otherBand=dsp::EqBandParameters::create(uuid("be000000-0000-4000-8000-000000000855"),
+            true,dsp::EqFilterType::BELL,dsp::EqRouting::STEREO,dsp::BellPayload{2000.0,-0.5,0.707});
+        QVERIFY(otherBand);
+        const auto other=canonical::build_v2_band_growth_seed(jointRequest,base->bindings[1].instance_id,*otherBand.value());
+        const auto gain=canonical_gain_fixture_draft(*base,0.5);QVERIFY(other&&gain);
+        const auto parent=canonical::build_v2_retained_pair(jointRequest,*other->entry.candidate,*gain);QVERIFY(parent);
+        const auto transplant=canonical::merge_v2_tonal_transplant(*base,*parent->entry.candidate,*p->entry.candidate,all,jointDomains);
+        QVERIFY(transplant);
+        QVERIFY(transplant->bindings[0]==gain->bindings[0]);
+        QVERIFY(transplant->bindings[1]==p->entry.candidate->bindings[1]);
+        QVERIFY(!canonical::merge_disjoint_seed_drafts(*base,*parent->entry.candidate,*p->entry.candidate,all));
+        canonical::MixedOrdinarySeedStream transplantSource;
+        transplantSource.entries={parent->entry,p->entry};transplantSource.anchors={parent->anchor,p->anchor};transplantSource.existing=2U;
+        const auto transplantAnchor=canonical::v2_complement_anchor(jointRequest,transplantSource,*transplant,bankAuthority);
+        QVERIFY(transplantAnchor&&transplantAnchor->center_identity==transplant->candidate_identity);
+        const auto sideBand=dsp::EqBandParameters::create(uuid("be000000-0000-4000-8000-000000000856"),
+            true,dsp::EqFilterType::BELL,dsp::EqRouting::SIDE,dsp::BellPayload{2000.0,-0.5,0.707});
+        QVERIFY(sideBand);
+        const auto sideSeed=canonical::build_v2_band_growth_seed(jointRequest,base->bindings[1].instance_id,*sideBand.value());
+        QVERIFY(sideSeed);
+        const auto sideParent=canonical::build_v2_retained_pair(jointRequest,*sideSeed->entry.candidate,*gain);
+        QVERIFY(sideParent);
+        QVERIFY(!canonical::merge_v2_tonal_transplant(*base,*sideParent->entry.candidate,*p->entry.candidate,all,jointDomains));
         const auto half=canonical::v2_backoff_tonal_gain(t,*p->entry.candidate,p->anchor,0.5);
         QVERIFY(half);
         const auto& halfBands=std::get<dsp::ParametricEqParameters>(half->bindings[1].parameters).bands();
