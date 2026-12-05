@@ -378,4 +378,57 @@ struct PredictableTonalEffect final {
     witness.compensated_stream_index=index;witness.compensation_gain_db=*trim;
     return valid_host_seed_output(request,stream);
 }
+// Keep the full predicted candidate and its M19 alternative. Spend at
+// most one existing seed slot on a smaller correction with independent
+// measurement, retaining one original pure gain and one pure EQ seed.
+[[nodiscard]] inline bool insert_v2_backoff_tonal_seed(
+    const EngineSeedRequest& request,MixedOrdinarySeedStream& stream,
+    const std::atomic<bool>* cancellation=nullptr) {
+    if(!valid_host_seed_output(request,stream))return false;
+    const auto stopped=[&]{return cancellation&&cancellation->load(std::memory_order_acquire);};
+    if(stopped())return false;
+    if(!stream.predictive_tonal)return true;
+    auto& witness=*stream.predictive_tonal;
+    if(witness.stream_index>=stream.entries.size())return false;
+    const auto& base=request.baseline;
+    const auto& parent=*stream.entries[witness.stream_index].candidate;
+    const auto& center=stream.anchors[witness.stream_index];
+    constexpr double fraction=0.5;
+    const auto trial=v2_backoff_tonal_gain(request,parent,center,fraction);
+    if(!trial||std::any_of(stream.entries.begin(),stream.entries.end(),[&](const auto& entry){
+        return entry.candidate->candidate_identity==trial->candidate_identity;
+    }))return true;
+    std::vector<CoordinateRequest> coordinates;
+    for(const auto& item:center.bindings)coordinates.push_back(item.request);
+    const auto anchor=search_coordinates(base,*trial,coordinates,request.sample_rate,request.permissions);
+    if(!anchor)return true;
+    auto entry=stream.entries[witness.stream_index];entry.candidate=*trial;
+    std::size_t index=stream.entries.size();
+    if(index>=request.budget.seed_attempts){
+        std::vector<std::size_t> pure_eq,pure_gain;
+        for(std::size_t i=0;i<stream.entries.size();++i){
+            if(stopped())return false;
+            if(i==witness.stream_index||witness.compensated_stream_index==i)continue;
+            const auto& candidate=*stream.entries[i].candidate;
+            if(v2_predictable_tonal_effect(base,candidate))pure_eq.push_back(i);
+            const auto delta=draft_delta(base,candidate);
+            if(delta&&delta->size()==1U&&delta->front().slot==Slot::input_gain)pure_gain.push_back(i);
+        }
+        if(pure_eq.size()>1U)index=pure_eq.back();
+        else if(pure_gain.size()>1U)index=pure_gain.back();
+        else return true;
+    }
+    const auto additive=[&](const SeedStreamEntry& e){return e.candidate->chain.instances().size()>base.chain.instances().size();};
+    if(stopped())return false;
+    if(index==stream.entries.size()){
+        if(additive(entry))++stream.additive;else ++stream.existing;
+        stream.entries.push_back(std::move(entry));stream.anchors.push_back(*anchor);
+    }else{
+        if(additive(stream.entries[index]))--stream.additive;else --stream.existing;
+        if(additive(entry))++stream.additive;else ++stream.existing;
+        stream.entries[index]=std::move(entry);stream.anchors[index]=*anchor;
+    }
+    witness.backoff_stream_index=index;witness.backoff_fraction=fraction;
+    return valid_host_seed_output(request,stream);
+}
 } // namespace rgsml::app::l3_automatch::canonical
