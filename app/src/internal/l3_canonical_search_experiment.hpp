@@ -194,8 +194,10 @@ template<class Evaluate,class Coordinates>
     const CandidateDraft* alternate_seed=nullptr;
     const NativeDraftQualification* alternate_evidence=nullptr;
     if(spectral_context&&out.complements&&out.complements->tonal_alternate&&
-       out.complements->tonal_alternate_evidence){
+       out.complements->tonal_alternate_evidence&&out.complements->alternate_domain){
         const auto i=*out.complements->tonal_alternate;
+        const auto focus=*out.complements->alternate_domain;
+        if(focus!=0U&&focus!=2U)return {};
         if(i>=out.complements->attempts.size())return {};
         const auto& draft=out.complements->attempts[i].proposal.draft;
         const auto& receipt=*out.complements->tonal_alternate_evidence;
@@ -209,7 +211,8 @@ template<class Evaluate,class Coordinates>
                     for(const auto& item:proposed->bindings)alternate_requests.push_back(item.request);
                     alternate_anchor=search_coordinates(baseline,draft,alternate_requests,proposed->sample_rate,permissions);
                     if(alternate_anchor&&std::any_of(alternate_anchor->bindings.begin(),alternate_anchor->bindings.end(),
-                        [](const auto& item){return item.request.slot==Slot::peq;})){
+                        [focus](const auto& item){return item.request.slot==Slot::peq||
+                            (focus==2U&&item.request.slot==Slot::stereo);})){
                         alternate_seed=&draft;alternate_evidence=&receipt;
                         primary_policy=split->primary;
                     }
@@ -232,7 +235,8 @@ template<class Evaluate,class Coordinates>
             previously_attempted.push_back(attempt.trial_identity);
         // No preview of a weaker alternate: preview retains the current
         // primary until the alternate has won the measured comparison.
-        const auto alternate_policy=remaining_alternate_policy(*split,refined->ledger.attempts.size());
+        const auto alternate_policy=remaining_alternate_policy(*split,refined->ledger.attempts.size(),
+            *out.complements->alternate_domain);
         if(!alternate_policy)return {};
         auto alternate=run_idir_experiment(baseline,*alternate_seed,*alternate_evidence,fixed,
             *alternate_anchor,*alternate_policy,measure,cancellation,previously_attempted,
