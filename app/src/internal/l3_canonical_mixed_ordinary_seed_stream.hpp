@@ -9,6 +9,8 @@ struct AnchoredOrdinarySeed final {
 struct PredictiveTonalWitness final {
     std::size_t stream_index{};
     double initial_proxy_loss{},final_proxy_loss{},estimated_energy_change_db{};
+    std::optional<std::size_t> compensated_stream_index{};
+    std::optional<double> compensation_gain_db{};
 };
 struct MixedOrdinarySeedStream final {
     std::vector<SeedStreamEntry> entries;
