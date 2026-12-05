@@ -871,6 +871,16 @@ private slots:
         trial.admissible=false;
         QVERIFY(!canonical::eligible_spectral_complement_alternate(trial,2U,0.05,1.0));
     }
+    void canonicalCoexistencePrefersNearBestDynamicsPreservingTonalDonor() {
+        // Synthetic ranking fixture. Neither the ranking nor admission
+        // of a donor predicts the combined candidate's M11 outcome.
+        QVERIFY(canonical::coexistence_tonal_precedes(0.0424,0.0528,-0.0007,-0.0040,0.0528));
+        QVERIFY(!canonical::coexistence_tonal_precedes(0.0528,0.0424,-0.0040,-0.0007,0.0528));
+        QVERIFY(canonical::coexistence_tonal_precedes(0.0528,0.025,-0.0040,0.1,0.0528));
+        QVERIFY(!canonical::coexistence_tonal_precedes(0.025,0.0528,0.1,-0.0040,0.0528));
+        QVERIFY(canonical::coexistence_tonal_precedes(0.0528,0.0424,-0.001,-0.001,0.0528));
+        QVERIFY(!canonical::coexistence_tonal_precedes(0.0528,0.0528,-0.001,-0.001,0.0528));
+    }
     void canonicalComplementPrioritizesWeakestRequestedDomain() {
         const auto base=canonical_fixture(false);QVERIFY(base);
         const auto gain=canonical_gain_fixture_draft(*base,0.5);QVERIFY(gain);
