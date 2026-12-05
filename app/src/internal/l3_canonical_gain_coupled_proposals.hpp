@@ -66,9 +66,15 @@ struct GainCoupledWork final {
 [[nodiscard]] inline std::optional<GainCoupledWork> next_gain_coupled_block(
     const Baseline& baseline,const CandidateDraft& center,const CoordinateInventory& inventory,
     Slot block,double step,std::size_t start_position,std::size_t remaining,
-    const std::vector<m10_frozen::ExactCacheBytes>& seen) {
+    const std::vector<m10_frozen::ExactCacheBytes>& seen,
+    std::span<const std::size_t> preferred={}) {
     if(block==Slot::input_gain||block==Slot::p2)return {};
-    const auto ordered=ordered_slot_coordinates(inventory,block);
+    auto ordered=ordered_slot_coordinates(inventory,block);
+    if(!preferred.empty()){
+        if(preferred.size()!=ordered.size()||
+           !std::is_permutation(preferred.begin(),preferred.end(),ordered.begin(),ordered.end()))return {};
+        ordered.assign(preferred.begin(),preferred.end());
+    }
     GainCoupledWork out;out.next_position=start_position;
     if(ordered.empty())return out;
     for(std::size_t n=0;n<ordered.size();++n) {
