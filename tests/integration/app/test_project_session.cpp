@@ -3074,6 +3074,13 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                 const auto found=std::find_if(result.search.screen.trials.begin(),result.search.screen.trials.end(),
                     [&](const auto& t){return t.stream_index==p.stream_index;});
                 QVERIFY(found!=result.search.screen.trials.end());
+                if(found->observation){
+                    const auto& o=*found->observation;
+                    qInfo("V2 AB M20 predictor safety arm=%s index=%zu peak_pass=%d protected_pass=%d stereo_pass=%d peak_reason=%u protected_reason=%u peak_linear=%.17g",
+                        label,p.stream_index,o.peak_pass?1:0,o.protected_pass?1:0,o.stereo_pass?1:0,
+                        static_cast<unsigned>(o.peak_reason),static_cast<unsigned>(o.protected_reason.reason),
+                        o.full_m16_peak.value_or(std::numeric_limits<double>::quiet_NaN()));
+                }
                 qInfo("V2 AB M20 predictor arm=%s index=%zu initial_loss=%.17g final_loss=%.17g energy_db=%.17g measured=%d admitted=%d tonal_pct=%.17g",
                     label,p.stream_index,p.initial_proxy_loss,p.final_proxy_loss,p.estimated_energy_change_db,
                     found->measured?1:0,found->admissible?1:0,
@@ -3084,6 +3091,13 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                     const auto coupled=std::find_if(result.search.screen.trials.begin(),result.search.screen.trials.end(),
                         [&](const auto& t){return t.stream_index==*p.compensated_stream_index;});
                     QVERIFY(coupled!=result.search.screen.trials.end());
+                    if(coupled->observation){
+                        const auto& o=*coupled->observation;
+                        qInfo("V2 AB M20 predictor safety arm=%s index=%zu peak_pass=%d protected_pass=%d stereo_pass=%d peak_reason=%u protected_reason=%u peak_linear=%.17g",
+                            label,*p.compensated_stream_index,o.peak_pass?1:0,o.protected_pass?1:0,o.stereo_pass?1:0,
+                            static_cast<unsigned>(o.peak_reason),static_cast<unsigned>(o.protected_reason.reason),
+                            o.full_m16_peak.value_or(std::numeric_limits<double>::quiet_NaN()));
+                    }
                     qInfo("V2 AB M20 predictor M19 coupled arm=%s index=%zu gain_db=%.17g admitted=%d tonal_pct=%.17g loudness_pct=%.17g",
                         label,*p.compensated_stream_index,*p.compensation_gain_db,coupled->admissible?1:0,
                         coupled->observation?100.0*coupled->observation->domain_proximity[0].value_or(std::numeric_limits<double>::quiet_NaN()):std::numeric_limits<double>::quiet_NaN(),
