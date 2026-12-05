@@ -836,6 +836,10 @@ private slots:
         const auto alternate=canonical::remaining_alternate_policy(*split,5U);
         QVERIFY(alternate&&alternate->tonal_alternate_gain_first);
         QCOMPARE(alternate->max_attempts,7U);
+        QVERIFY(alternate->gain_coupled_second_pass&&alternate->reserve_second_pass);
+        QCOMPARE(canonical::idir_pass_attempt_limit(*alternate,0U),3U);
+        const auto tight=canonical::remaining_alternate_policy(*split,split->primary.max_attempts);
+        QVERIFY(tight&&!tight->gain_coupled_second_pass&&!tight->reserve_second_pass);
         policy.coordinate_pair_blocks=false;
         QVERIFY(!canonical::split_idir_for_alternate(policy));
     }
@@ -3042,6 +3046,14 @@ private slots:
             canonical::Slot::transient,0.0625,0U,4U,seen);
         QVERIFY(joint&&joint->drafts.size()==4U);
         QCOMPARE(joint->proposed_blocks,std::size_t{1});
+        const std::array<std::size_t,1> preferred{1U},invalid{0U};
+        const auto guided=canonical::next_gain_coupled_block(*base,*center,*inv,
+            canonical::Slot::transient,0.0625,0U,4U,seen,preferred);
+        QVERIFY(guided&&guided->drafts.size()==joint->drafts.size());
+        for(std::size_t i=0;i<joint->drafts.size();++i)
+            QVERIFY(guided->drafts[i].candidate_identity==joint->drafts[i].candidate_identity);
+        QVERIFY(!canonical::next_gain_coupled_block(*base,*center,*inv,
+            canonical::Slot::transient,0.0625,0U,4U,seen,invalid));
         const auto limited=canonical::next_gain_coupled_block(*base,*center,*inv,
             canonical::Slot::transient,0.0625,0U,3U,seen);
         QVERIFY(limited&&limited->drafts.empty());
