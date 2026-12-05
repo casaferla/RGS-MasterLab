@@ -1305,6 +1305,24 @@ private slots:
         QVERIFY(!canonical::bounded_predictive_gain_trim(1.0,1.0,0.0,0.0));
     }
     void canonicalM20PredictorUsesNativePsdAndScalarDefinitions() {
+        // A protected cell's native interval is not a weighted average.
+        // Predicted excursions beyond it add a separate proxy penalty.
+        a::m11_frozen::ProtectedComponent guard;
+        guard.required_in_frozen_k=true;guard.protected_by_m11_mask=true;guard.exact_current=true;
+        guard.frozen_deadband=0.5;
+        canonical::TonalPredictionCell guarded{0U,0U,0.0,0.0,1.0,1.0,guard};
+        const auto inside=canonical::predictive_tonal_guard_excess(guarded,0.25);
+        const auto outside=canonical::predictive_tonal_guard_excess(guarded,0.75);
+        QVERIFY(inside&&outside);QCOMPARE(*inside,0.0);QCOMPARE(*outside,0.25);
+        canonical::PredictedM20Tonal proxy;proxy.t01_db={0.75};
+        const std::array<canonical::TonalPredictionCell,1> guardedCells{guarded};
+        const auto guardedLoss=canonical::predictive_tonal_loss(guardedCells,proxy);
+        guarded.guard.reset();
+        const std::array<canonical::TonalPredictionCell,1> plainCells{guarded};
+        const auto plainLoss=canonical::predictive_tonal_loss(plainCells,proxy);
+        QVERIFY(guardedLoss&&plainLoss);
+        QVERIFY(std::abs(*guardedLoss-*plainLoss-1.0)<1e-12);
+
         const auto geometry=analysis::native_tonal_frame_geometry(48000U);QVERIFY(geometry);
         const auto common=analysis::native_tonal_measurement_bandwidth(48000U);QVERIFY(common);
         analysis::TonalStereoAnalysisResult source;
