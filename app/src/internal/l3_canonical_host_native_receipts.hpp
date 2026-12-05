@@ -30,6 +30,13 @@ namespace rgsml::app::l3_automatch::canonical {
         if(!result.refinement_evidence||
            !restore(*result.refinement_seed,*result.refinement_evidence))return false;
     }
+    if(result.discarded_refinement){
+        if(!result.complements||!result.complements->tonal_alternate||
+           !result.complements->tonal_alternate_evidence)return false;
+        const auto i=*result.complements->tonal_alternate;
+        if(i>=result.complements->attempts.size()||
+           !restore(result.complements->attempts[i].proposal.draft,*result.complements->tonal_alternate_evidence))return false;
+    }
     if(result.refinement&&!restore(result.refinement->incumbent,result.refinement->evidence))return false;
     return true;
 }
