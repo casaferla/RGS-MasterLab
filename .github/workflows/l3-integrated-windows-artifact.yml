@@ -111,9 +111,27 @@ jobs:
               esac
             done < "$RUNNER_TEMP/l3-diagnostic-scope.txt"
           fi
+          retained_product='CI240 / a4682c9'
+          # CI244 passed Product with the shared unavailable-objective fix.
+          # The new Sequential campaign changes only pinned test code and
+          # qualification tooling, and compiles that test in the corpus job.
+          base=ded379453386bf3a5775046a13f370c6bf407aba
+          if grep -qx 'profile=product-sequential-corpus' "$GITHUB_OUTPUT" &&
+             git merge-base --is-ancestor "$base" HEAD &&
+             [[ "$(git rev-parse HEAD:tests/integration/app/test_project_session.cpp)" == '1a2794c0b86f4f7981ee46f2606867ffa9f70851' ]]; then
+            git diff --name-only --no-renames "$base" HEAD > "$RUNNER_TEMP/l3-sequential-scope.txt"
+            reuse=true
+            while IFS= read -r changed; do
+              case "$changed" in
+                .github/workflows/l3-integrated-windows-artifact.yml|tests/integration/app/test_project_session.cpp|tools/qualification/l3_mixed_ordinary_endpoint_evidence.py|tools/qualification/l3_music_replay_profile.py|tools/qualification/l3_product_sequential_music.py|tools/qualification/test_l3_mixed_ordinary_endpoint_evidence.py|tools/qualification/test_l3_music_replay_profile.py) ;;
+                *) reuse=false ;;
+              esac
+            done < "$RUNNER_TEMP/l3-sequential-scope.txt"
+            retained_product='CI244 / ded3794'
+          fi
           echo "reuse_product=$reuse" >> "$GITHUB_OUTPUT"
           if [[ "$reuse" == true ]]; then
-            echo 'Diagnostic-only: Product evidence retained from CI240 / a4682c9; no current Product run or artifact.' >> "$GITHUB_STEP_SUMMARY"
+            echo "Diagnostic-only: Product evidence retained from $retained_product; no current Product run or artifact." >> "$GITHUB_STEP_SUMMARY"
           else
             echo 'Product regressions required; skipped music jobs are not current audio qualification.' >> "$GITHUB_STEP_SUMMARY"
           fi
