@@ -3253,6 +3253,20 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                 if(result.search.discarded_refinement){
                     const auto& discarded=*result.search.discarded_refinement;
                     QVERIFY(discarded.reconciled());
+                    QVERIFY(result.search.route_comparison);
+                    const auto& comparison=*result.search.route_comparison;
+                    QVERIFY(comparison.primary_attempts<=comparison.primary_cap&&comparison.alternate_attempts<=comparison.alternate_cap);
+                    QCOMPARE(comparison.primary_attempts+comparison.alternate_attempts,result.search.refinement_attempts());
+                    QVERIFY(comparison.primary_attempts+comparison.alternate_cap<=12U);
+                    const auto missing=std::numeric_limits<double>::quiet_NaN();
+                    qInfo("V2 AB IDIR alternate comparison arm=%s primary_cap=%u primary_used=%zu alternate_cap=%u alternate_used=%zu primary_cost=%.17g alternate_cost=%.17g",
+                        label,comparison.primary_cap,comparison.primary_attempts,comparison.alternate_cap,comparison.alternate_attempts,
+                        comparison.primary_total?comparison.primary_total->total:missing,
+                        comparison.alternate_total?comparison.alternate_total->total:missing);
+                    for(std::size_t domain=0;domain<4U;++domain)
+                        qInfo("V2 AB IDIR alternate comparison domain arm=%s domain=%zu primary_refined_pct=%.17g alternate_refined_pct=%.17g",
+                            label,domain,100.0*comparison.primary_proximity[domain].value_or(missing),
+                            100.0*comparison.alternate_proximity[domain].value_or(missing));
                     QVERIFY(result.search.refinement);
                     QCOMPARE(result.search.qualification_attempts,result.search.screen.trials.size()+complementCount+
                         result.search.refinement_attempts());
