@@ -933,7 +933,7 @@ jobs:
           Select-String -LiteralPath $report -Pattern 'V2 AB IDIR (trial|domain|safety) arm=' | ForEach-Object { Write-Host $_.Line }
           # The raw log tail can omit the entire first comparison arm.
           # Emit all compact results and coverage rows to both log and summary.
-          Select-String -LiteralPath $report -Pattern 'V2 AB fixed|V2 AB arm=|V2 AB verified|V2 AB DSP coverage|V2 AB complement|V2 AB M20 guidance|V2 AB M20 predictor|V2 AB IDIR workers|V2 AB parallel parity|Canonical music total role=(AB-fixed|V1-8|V1-16|V2-16)|Canonical music proximity role=(V1-8|V1-16|V2-16)' | ForEach-Object { Write-Host $_.Line; $_.Line >> $env:GITHUB_STEP_SUMMARY }
+          Select-String -LiteralPath $report -Pattern 'V2 AB fixed|V2 AB arm=|V2 AB verified|V2 AB DSP coverage|V2 AB complement|V2 AB M20 guidance|V2 AB M20 predictor|V2 AB IDIR workers|V2 AB IDIR eligibility|V2 AB parallel parity|Canonical music total role=(AB-fixed|V1-8|V1-16|V2-16)|Canonical music proximity role=(V1-8|V1-16|V2-16)' | ForEach-Object { Write-Host $_.Line; $_.Line >> $env:GITHUB_STEP_SUMMARY }
           'Diagnostic matched inputs and total cap; V2 serial/parallel must match exact search evidence. Timings are descriptive; no IDIR acceleration claim unless a companion is witnessed. No Product Apply or score threshold.' >> $env:GITHUB_STEP_SUMMARY
       - name: Qualify changed-path musical Joint and subsequent Tonal Sequential
         if: steps.replay_profile.outputs.mixed_ordinary_endpoints == 'true'
