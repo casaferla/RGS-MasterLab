@@ -1,5 +1,6 @@
 #pragma once
 #include "l3_canonical_delta_permissions.hpp"
+#include "l3_canonical_direct_endpoint_scope.hpp"
 #include <algorithm>
 namespace rgsml::app::l3_automatch::canonical {
 // A composition hypothesis, not a combination of measured scores.
@@ -27,5 +28,34 @@ namespace rgsml::app::l3_automatch::canonical {
     if(!result||!delta_permitted(baseline,*result,permissions)||
        result->candidate_identity==a.candidate_identity||result->candidate_identity==b.candidate_identity)return {};
     return result;
+}
+// V2-only alternative: transplant a measured pure stereo PEQ payload
+// into the current multidomain parent. An overlapping PEQ may be
+// replaced only if every change relative to Fixed is stereo Tonal;
+// do not erase SIDE bands, unrelated edits or new module identities.
+// This is a new render hypothesis, not a combination of receipts.
+[[nodiscard]] inline std::optional<CandidateDraft> merge_v2_tonal_transplant(
+    const Baseline& baseline,const CandidateDraft& parent,const CandidateDraft& donor,
+    const SeedPermissions& permissions,const std::array<bool,4>& requested) {
+    if(!requested[0]||!direct_endpoint_candidate_permitted(baseline,parent,permissions,requested)||
+       !direct_endpoint_candidate_permitted(baseline,donor,permissions,requested))return {};
+    const auto left=draft_delta(baseline,parent),right=draft_delta(baseline,donor);
+    if(!left||!right||right->size()!=1U||right->front().slot!=Slot::peq)return {};
+    const std::array<bool,4> tonal{true,false,false,false};
+    if(!direct_endpoint_candidate_permitted(baseline,donor,permissions,tonal))return {};
+    auto changes=*left;
+    const auto& eq=right->front();
+    auto existing=std::find_if(changes.begin(),changes.end(),[&](const auto& item){return item.slot==Slot::peq;});
+    if(existing!=changes.end()){
+        if(existing->instance!=eq.instance)return {};
+        const auto pure=reconstruct_delta(baseline,std::span<const SlotDelta>{&*existing,1U});
+        if(!pure||!direct_endpoint_candidate_permitted(baseline,*pure,permissions,tonal))return {};
+        *existing=eq;
+    }else changes.push_back(eq);
+    const auto merged=reconstruct_delta(baseline,changes);
+    if(!merged||!direct_endpoint_candidate_permitted(baseline,*merged,permissions,requested)||
+       merged->candidate_identity==parent.candidate_identity||
+       merged->candidate_identity==donor.candidate_identity)return {};
+    return merged;
 }
 } // namespace rgsml::app::l3_automatch::canonical
