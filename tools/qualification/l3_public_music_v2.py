@@ -208,6 +208,7 @@ def main():
     parser.add_argument("--ffmpeg", required=True)
     parser.add_argument("--both-directions", action="store_true")
     parser.add_argument("--domain", type=int, choices=range(4), help="isolate one endpoint on fresh owners")
+    parser.add_argument("--case", choices=sorted({p[0] for p in ENDPOINT_PAIRS}), help="explicit focused corpus pair")
     args = parser.parse_args()
     decoder = shutil.which(args.ffmpeg)
     if decoder is None:
@@ -216,9 +217,14 @@ def main():
     version = subprocess.run([str(decoder), "-version"], check=True,
                              capture_output=True, text=True).stdout.splitlines()[0]
     sources, errors = prepare(args.cache.resolve(), args.corpus.resolve(), str(decoder))
+    pairs = ENDPOINT_PAIRS if args.both_directions else PAIRS
+    if args.case is not None:
+        pairs = [p for p in pairs if p[0] == args.case]
+        if not pairs:
+            parser.error("case not in selected corpus direction")
     return 0 if run_cases(args.exe.resolve(), args.corpus.resolve(), args.reports.resolve(),
                           sources, errors, dict(version=version, sha256=digest(decoder)),
-                          ENDPOINT_PAIRS if args.both_directions else PAIRS, args.domain) else 1
+                          pairs, args.domain) else 1
 
 
 if __name__ == "__main__":
