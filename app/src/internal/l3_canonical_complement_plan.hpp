@@ -20,6 +20,16 @@ struct ComplementProposal final {
     bool stereo_transplant{};
     std::optional<std::size_t> coexistence_stereo_donor;
 };
+// Keep strong Tonal donors in the composition pool, but prefer a
+// measured Dynamics-preserving alternative within 75% of the strongest
+// Tonal advantage. This is proposal order only, never a safety estimate.
+[[nodiscard]] inline bool coexistence_tonal_precedes(double a_tonal,double b_tonal,
+    double a_dynamics,double b_dynamics,double strongest) noexcept {
+    const auto near=[strongest](double tonal){return tonal>=0.75*strongest;};
+    if(near(a_tonal)!=near(b_tonal))return near(a_tonal);
+    if(near(a_tonal)&&near(b_tonal)&&a_dynamics!=b_dynamics)return a_dynamics>b_dynamics;
+    return a_tonal>b_tonal;
+}
 [[nodiscard]] inline std::optional<std::vector<ComplementProposal>> plan_seed_complements(
     const Baseline& baseline,const std::vector<SeedStreamEntry>& stream,
     const SeedScreenResult& screen,const SeedPermissions& permissions,
@@ -131,6 +141,24 @@ struct ComplementProposal final {
             if(item.stereo_advantage>0.0)side.push_back(&item);
         }
         std::stable_sort(tonal.begin(),tonal.end(),[](auto a,auto b){return a->tonal_advantage>b->tonal_advantage;});
+        if(requested[1]&&!tonal.empty()){
+            const auto strongest=tonal.front()->tonal_advantage;
+            const auto dynamics=[&](const ComplementProposal* item){
+                const auto row=std::find_if(screen.trials.begin(),screen.trials.end(),[&](const auto& t){
+                    return t.stream_index==item->complement_index;
+                });
+                return row!=screen.trials.end()&&row->observation?
+                    row->observation->domain_proximity[1]:std::optional<double>{};
+            };
+            // All ranked proposals previously passed finite requested
+            // domain checks. Do not rank missing measurements as zero.
+            if(std::all_of(tonal.begin(),tonal.end(),[&](const auto* item){
+                const auto x=dynamics(item);return x&&std::isfinite(*x);
+            }))std::stable_sort(tonal.begin(),tonal.end(),[&](auto a,auto b){
+                return coexistence_tonal_precedes(a->tonal_advantage,b->tonal_advantage,
+                    *dynamics(a),*dynamics(b),strongest);
+            });
+        }
         std::stable_sort(side.begin(),side.end(),[](auto a,auto b){return a->stereo_advantage>b->stereo_advantage;});
         for(const auto* t:tonal){
             for(const auto* s:side){
