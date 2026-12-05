@@ -5,6 +5,7 @@
 #include "internal/l3_canonical_dynamics_augmentation.hpp"
 #include "internal/l3_canonical_tonal_joint_refit.hpp"
 #include "internal/l3_canonical_m20_tonal_prediction.hpp"
+#include "internal/l3_canonical_m19_predictive_gain.hpp"
 #include "internal/l3_canonical_measured_tonal_gain.hpp"
 #include "internal/l3_canonical_tonal_gain_round.hpp"
 #include "internal/l3_canonical_seed_archive.hpp"
@@ -1290,6 +1291,17 @@ private slots:
         QVERIFY(!a::rank_native_component_residuals(components,residuals,fixed,current));
         components[1].component_index=1U;components[1].mass=0.5;
         QVERIFY(!a::rank_native_component_residuals(components,residuals,fixed,current));
+    }
+    void canonicalM19PredictiveGainTrimUsesEnergyAndHeadroom() {
+        const auto attenuation=canonical::bounded_predictive_gain_trim(0.0,2.0,0.9,0.0);
+        QVERIFY(attenuation);QCOMPARE(*attenuation,-2.0);
+        const auto bounded=canonical::bounded_predictive_gain_trim(6.0,1.0,0.99,0.0);
+        QVERIFY(bounded);QCOMPARE(*bounded,0.0);
+        const auto correction=canonical::bounded_predictive_gain_trim(1.0,-0.5,0.5,0.0);
+        QVERIFY(correction);QCOMPARE(*correction,1.5);
+        const auto lower=canonical::bounded_predictive_gain_trim(-9.0,1.0,0.9,0.0);
+        QVERIFY(lower);QCOMPARE(*lower,-3.0);
+        QVERIFY(!canonical::bounded_predictive_gain_trim(1.0,1.0,0.0,0.0));
     }
     void canonicalM20PredictorUsesNativePsdAndScalarDefinitions() {
         const auto geometry=analysis::native_tonal_frame_geometry(48000U);QVERIFY(geometry);
