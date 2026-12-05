@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <cmath>
 #include <algorithm>
+#include <optional>
 
 namespace rgsml::app::l3_automatch::canonical {
 struct IDIRPolicy final {
@@ -38,6 +39,26 @@ struct IDIRPolicy final {
     // ordinary pair rather than starve the reserved joint experiment.
     if(p.gain_coupled_second_pass)return p.max_attempts-4U;
     return p.max_attempts-2U;
+}
+struct IDIRSplitPolicy final {
+    IDIRPolicy primary;
+    IDIRPolicy alternate;
+};
+// Reserve one complete ordinary pair for a distinct, already measured
+// alternate. Leave at least two ordinary pairs on the primary route.
+// Both routes consume the original IDIR allowance, not a new budget.
+[[nodiscard]] inline std::optional<IDIRSplitPolicy> split_idir_for_alternate(
+    const IDIRPolicy& policy) noexcept {
+    if(!valid_idir_policy(policy)||!policy.coordinate_pair_blocks||policy.max_attempts<6U)return {};
+    auto primary=policy,alternate=policy;
+    alternate.max_attempts=policy.max_attempts>=10U?4U:2U;
+    alternate.max_passes=1U;
+    alternate.gain_coupled_second_pass=false;
+    alternate.reserve_second_pass=false;
+    alternate.finer_second_pass=false;
+    primary.max_attempts-=alternate.max_attempts;
+    if(!valid_idir_policy(primary)||!valid_idir_policy(alternate))return {};
+    return IDIRSplitPolicy{primary,alternate};
 }
 enum class IDIRStop:std::uint8_t {
     invalid_input,converged,pass_limit,budget_exhausted,cancelled
