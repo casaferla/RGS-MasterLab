@@ -2,6 +2,7 @@
 #include "l3_canonical_engine_v1_mixed_seeds.hpp"
 #include "l3_canonical_engine_v2_mixed_seeds.hpp"
 #include "l3_canonical_engine_v2_frequency.hpp"
+#include "l3_canonical_engine_v2_predictive_tonal.hpp"
 #include "l3_canonical_engine_qualification_existing_seeds.hpp"
 #include "l3_canonical_host_seed_output.hpp"
 #include "l3_canonical_native_bank.hpp"
@@ -72,7 +73,8 @@ struct MixedOrdinaryNativeSearch final {
             return bank;
         };
         auto proposed=build_engine_v2_mixed_seeds(seed_request,allocate,v2_bank,cancellation);
-        if(!proposed||!extend_v2_frequency_inventories(seed_request,*proposed,authority,cancellation))
+        if(!proposed||!insert_v2_predictive_tonal_seed(seed_request,*proposed,fixed,amount,cancellation)||
+           !extend_v2_frequency_inventories(seed_request,*proposed,authority,cancellation))
             return std::optional<MixedOrdinarySeedStream>{};
         return proposed;
     });
