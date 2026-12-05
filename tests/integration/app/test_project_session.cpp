@@ -3186,6 +3186,14 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                     QVERIFY(complement.companion_completed<=complement.joined_attempts);
                     if(!parallelArm)QVERIFY(complement.joined_attempts==0U);
                     for(const auto& attempt:complement.attempts){
+                        const auto& p=attempt.proposal;
+                        const auto missing=std::numeric_limits<double>::quiet_NaN();
+                        qInfo("V2 AB M20 predictor complement arm=%s parent=%zu donor=%zu transplant=%d tonal_advantage_pct=%.17g measured=%d admitted=%d tonal_pct=%.17g loudness_pct=%.17g",
+                            label,p.parent_index,p.complement_index,p.tonal_transplant?1:0,100.0*p.tonal_advantage,
+                            attempt.trial.measured?1:0,attempt.trial.admissible?1:0,
+                            attempt.trial.observation?100.0*attempt.trial.observation->domain_proximity[0].value_or(missing):missing,
+                            attempt.trial.observation?100.0*attempt.trial.observation->domain_proximity[3].value_or(missing):missing);
+                        witness.push_back(std::to_string(p.tonal_transplant));
                         witness.push_back(can::music_report::graph_digest(attempt.proposal.draft.candidate_identity));
                         witness.push_back(std::to_string(attempt.trial.measured));
                         witness.push_back(std::to_string(attempt.trial.admissible));
