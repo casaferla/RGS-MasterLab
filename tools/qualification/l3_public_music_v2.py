@@ -55,8 +55,6 @@ def attest(report):
     if not sha(fixed.get("sha256")) or not sha(fixed.get("graph")) or (
             fixed.get("total_cap"), fixed.get("amount"), fixed.get("ceiling")) != ("32", "1", "0"):
         raise ValueError("wrong Fixed policy or identity")
-    if one(report, "V2 AB mode=").get("mode") is not None:
-        raise ValueError("unexpected mode format")
     modes = [line.split("V2 AB mode=", 1)[1].strip()
              for line in report.splitlines() if "V2 AB mode=" in line]
     if modes != ["parallel-only"]:
@@ -87,11 +85,16 @@ def attest(report):
         raise ValueError("unexpected trial arm")
     seed_rows = [t for t in trials if "measured" in t]
     indices = [int(t["index"]) for t in seed_rows]
-    if len(set(indices)) != len(indices) or any(i < 0 or i >= counts["seeds"] for i in indices):
+    if not indices or len(set(indices)) != len(indices) or any(i < 0 or i >= counts["seeds"] for i in indices):
         raise ValueError("ambiguous seed ledger")
     if any(t["measured"] not in ("0", "1") or t["admissible"] not in ("0", "1")
            or int(t["admissible"]) > int(t["measured"]) for t in seed_rows):
         raise ValueError("invalid admission ledger")
+    complement = one(report, "V2 AB complement arm=")
+    comp, idir = int(complement["attempts"]), int(complement["idir_attempts"])
+    if not 0 <= comp <= 3 or not 0 <= idir <= 12 or counts["calls"] != len(indices) + comp + idir + counts["fresh"]:
+        raise ValueError("candidate attempts do not reconcile")
+    counts.update(seed_trials=len(indices), complement_trials=comp, idir_trials=idir)
     verified = rows(report, "V2 AB verified ")
     fresh = {}
     if terminal == "verified_candidate":
