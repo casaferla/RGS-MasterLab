@@ -39,6 +39,18 @@ namespace rgsml::app::l3_automatch::canonical {
             .arg(static_cast<qulonglong>(diagnostic.recovered->preview.additions().size()));
         return text;
     }
+    if(diagnostic.fixed_objective_unavailable){
+        const std::array<QString,4> names{QStringLiteral("Tonal"),QStringLiteral("Dynamics"),
+            QStringLiteral("Stereo"),QStringLiteral("Loudness")};
+        text+=QStringLiteral("\nObjective unavailable: no measurable correction on supported features; missing source evidence. No candidate or Apply.");
+        for(std::size_t d=0;d<4U;++d){
+            const auto& e=(*diagnostic.fixed_objective_unavailable)[d];
+            if(!e.missing)continue;
+            text+=QStringLiteral("\n%1: coverage %2%; %3 satisfied, %4 unavailable")
+                .arg(names[d]).arg(100.0*e.coverage,0,'f',1)
+                .arg(static_cast<qulonglong>(e.met)).arg(static_cast<qulonglong>(e.missing));
+        }
+    }
     if(!diagnostic.search)return text;
     const auto& run=diagnostic.search->experiment;
     text+=QStringLiteral("\nHost terminal: ")+QString::fromLatin1(engine_terminal_name(run.host_summary().terminal));
@@ -140,7 +152,9 @@ public:
         }
         case Phase::cancelled:return QStringLiteral("CANCELLED");
         case Phase::stale:return QStringLiteral("INPUT CHANGED");
-        case Phase::failed:return QStringLiteral("SEARCH FAILED");
+        case Phase::failed:
+            return action_.error()=="L3_CANONICAL_OBJECTIVE_UNAVAILABLE"
+                ?QStringLiteral("OBJECTIVE UNAVAILABLE"):QStringLiteral("SEARCH FAILED");
         case Phase::awaiting_publication:return QStringLiteral("APPLIED / RENDERING");
         case Phase::verifying:return QStringLiteral("CHECKING RESULT");
         case Phase::numerical_pass:return QStringLiteral("NUMERICAL CHECK PASSED");
