@@ -43,6 +43,40 @@ class AttestationTests(unittest.TestCase):
             self.assertFalse(r["candidate_ready"])
             self.assertEqual(r["scores"], {})
 
+    def test_scoped_endpoint_preserves_global_fresh_scores(self):
+        report = fixture()
+        scoped = report + "\nV2 endpoint scope domain=0 requested_mask=1"
+        for line in report.splitlines():
+            if "role=AB-fixed " in line:
+                scoped += "\n" + line.replace("role=AB-fixed ", "role=AB-fixed-global ")
+            if f"role={ARM} " in line:
+                scoped += "\n" + line.replace(f"role={ARM} ", "role=AB-fresh-global ")
+        result = attest(scoped, 0)
+        self.assertEqual(result["fresh_global_scores"]["3"], 3.0)
+        self.assertEqual(result["fixed_global_scores"]["total"], 1.5)
+        with self.assertRaises(ValueError):
+            attest(scoped)
+        with self.assertRaises(ValueError):
+            attest(scoped, 2)
+        with self.assertRaises(ValueError):
+            attest(scoped.replace("role=AB-fresh-global ", "role=missing "), 0)
+
+    def test_fixed_already_satisfies_is_not_a_candidate(self):
+        lines = [line for line in fixture().splitlines()
+                 if "V2 AB fixed " in line or "role=AB-fixed " in line]
+        lines += [line.replace("role=AB-fixed ", "role=AB-fixed-global ")
+                  for line in list(lines) if "role=AB-fixed " in line]
+        lines += ["V2 endpoint scope domain=3 requested_mask=8",
+                  "V2 endpoint terminal=fixed_already_satisfies domain=3 calls=0"]
+        report = "\n".join(lines)
+        result = attest(report, 3)
+        self.assertEqual(result["attempt_accounting"]["calls"], 0)
+        self.assertFalse(result["candidate_ready"])
+        with self.assertRaises(ValueError):
+            attest(report.replace("calls=0", "calls=1"), 3)
+        with self.assertRaises(ValueError):
+            attest(report, 0)
+
     def test_invalid_witnesses(self):
         report = fixture()
         for bad in (
