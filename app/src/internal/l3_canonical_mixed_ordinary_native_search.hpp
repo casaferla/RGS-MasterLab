@@ -32,16 +32,20 @@ struct MixedOrdinaryNativeSearch final {
     m09_frozen::NativeOwnerAllocations::AllocateUuid allocate,std::span<const core::Uuid> project_ids,
     std::optional<m09_frozen::NativeP2CoordinatePolicy> p2_policy={},
     const std::atomic<bool>* cancellation=nullptr,SeedParallelContext* parallel=nullptr,
-    IncumbentPreview* preview=nullptr,EngineSelection engine={}) {
+    IncumbentPreview* preview=nullptr,EngineSelection engine={},const char** diagnostic_stage=nullptr) {
+    const auto stage=[&](const char* value){if(diagnostic_stage)*diagnostic_stage=value;};
+    stage("engine_selection");
     if(!registered_engine(engine)||
        (!uses_shared_refinement(engine.id)&&engine.id!=EngineId::qualification_seed)||
        (!uses_shared_refinement(engine.id)&&parallel))return {};
     const auto stopped=[&]{return cancellation&&cancellation->load(std::memory_order_acquire);};
+    stage("qualification_context");
     if(stopped()||!allocate||!permissions.allow_ordinary_additions||!file_based_lra_policy_attested||
        !valid_search_budget(budget)||budget.complement_attempts||budget.peak_repair_attempts||budget.tonal_gain_attempts||
        !qualification_context(owners,fixed,generation,amount,requested,independent_ceiling)||
        baseline.registry!=owners.frozen_registry||!baseline.matches(owners.frozen_manual,owners.frozen_manual_bindings)||
        !original_pair_matches_product_owner(originals,owners.current_owner))return {};
+    stage("fixed_targets");
     const auto gate=m11_frozen::assess_native_fixed_targets(fixed,amount,requested);
     if(!gate.valid_current||gate.all_requested_targets_met)return {};
     const auto rate=owners.current_prepared->view().format().sample_rate().value();
@@ -56,6 +60,7 @@ struct MixedOrdinaryNativeSearch final {
     const EngineSeedRequest seed_request{baseline,rate,gate.corrective,independent_ceiling,
         effective_budget,allowed,project_ids,p2_policy};
     std::vector<V2FrequencyAuthority> authority;
+    stage("seed_dispatch");
     auto stream=dispatch_registered_engine(engine,[&]{
         return build_engine_v1_mixed_seeds(seed_request,allocate,derive_bank,cancellation);
     },[]()->std::optional<MixedOrdinarySeedStream>{return {};},[&]{
@@ -74,15 +79,20 @@ struct MixedOrdinaryNativeSearch final {
             }
             return bank;
         };
+        stage("v2_mixed_seeds");
         auto proposed=build_engine_v2_mixed_seeds(seed_request,allocate,v2_bank,cancellation);
-        if(!proposed||!extend_v2_frequency_inventories(seed_request,*proposed,authority,cancellation))
+        if(!proposed)return std::optional<MixedOrdinarySeedStream>{};
+        stage("v2_frequency_inventories");
+        if(!extend_v2_frequency_inventories(seed_request,*proposed,authority,cancellation))
             return std::optional<MixedOrdinarySeedStream>{};
+        stage("v2_full_tonal_bank");
         MixedOrdinarySeedStream bank_pool;
         if(retained_bank){
             const auto full=v2_full_tonal_bank_pool(seed_request,*retained_bank,authority,cancellation);
             if(!full)return std::optional<MixedOrdinarySeedStream>{};
             bank_pool=*full;
         }
+        stage("v2_tonal_augmentation");
         if(!insert_v2_predictive_tonal_seed(seed_request,*proposed,fixed,amount,cancellation,
                 &bank_pool,retained_bank?retained_bank->tonal.size():0U)||
            !insert_v2_m19_compensated_tonal_seed(seed_request,*proposed,fixed,amount,cancellation)||
@@ -90,9 +100,12 @@ struct MixedOrdinaryNativeSearch final {
             return std::optional<MixedOrdinarySeedStream>{};
         return proposed;
     });
-    if(!stream||!valid_host_seed_output(seed_request,*stream))return {};
+    if(!stream)return {};
+    stage("host_seed_validation");
+    if(!valid_host_seed_output(seed_request,*stream))return {};
     MixedOrdinaryNativeSearch out{std::move(*stream),{}};
-    if(out.stream.entries.empty())return out;
+    if(out.stream.entries.empty()){stage("empty_seed_stream");return out;}
+    stage("native_search_experiment");
     out.experiment=run_native_search_experiment(baseline,out.stream.entries,owners,originals,fixed,spec,
         generation,amount,requested,independent_ceiling,file_based_lra_policy_attested,effective_budget,allowed,
         [&](const CandidateDraft& selected)->std::optional<CoordinateInventory>{
@@ -101,6 +114,7 @@ struct MixedOrdinaryNativeSearch final {
             return v2_complement_anchor(seed_request,out.stream,selected,authority,cancellation);
         },cancellation,parallel,preview,engine);
     if(!out.experiment)return {};
+    stage("completed");
     return out;
 }
 } // namespace rgsml::app::l3_automatch::canonical
