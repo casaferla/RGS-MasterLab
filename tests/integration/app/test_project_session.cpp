@@ -3011,6 +3011,8 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             qInfo("V2 endpoint scope domain=%zu requested_mask=%u",*v2Domain,1U<<static_cast<unsigned>(*v2Domain));
             const auto gate=a::m11_frozen::assess_native_fixed_targets(*fixed,policy.amount,policy.requested);
             QVERIFY(gate.valid_current);
+            qInfo("V2 endpoint M11 fixed gate all_met=%d corrective_mask=%u",gate.all_requested_targets_met?1:0,
+                (gate.corrective[0]?1U:0U)|(gate.corrective[1]?2U:0U)|(gate.corrective[2]?4U:0U)|(gate.corrective[3]?8U:0U));
             if(gate.all_requested_targets_met){
                 QVERIFY(base->matches(session.masteringChainState->chain(),session.masteringChainState->execution_bindings()));
                 QVERIFY(session.selector.processed_realization_snapshot()==beforePcm);
@@ -3074,10 +3076,13 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                 }});
             }
             const auto started=std::chrono::steady_clock::now();
+            const char* diagnosticStage="not_started";
             const auto run=can::run_mixed_ordinary_native_search(*base,*owners,*pair.value(),*fixed,spec,
                 policy.exact_generation,policy.amount,policy.requested,policy.independent_ceiling_db_tp,
                 policy.file_based_lra_policy_attested,budget,allow,allocate,operation.value()->protected_ids,
-                p2Policy,nullptr,parallelContext?&*parallelContext:nullptr,nullptr,*engine);
+                p2Policy,nullptr,parallelContext?&*parallelContext:nullptr,nullptr,*engine,&diagnosticStage);
+            qInfo("V2 AB search stage arm=%s stage=%s run=%d experiment=%d seeds=%zu",label,diagnosticStage,
+                run?1:0,run&&run->experiment?1:0,run?run->stream.entries.size():0U);
             const auto wallMs=static_cast<long long>(a::native_elapsed_ms(started));
             QVERIFY(run&&run->experiment&&!run->authorizes_apply());
             const auto& result=*run->experiment;
