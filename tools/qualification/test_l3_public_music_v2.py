@@ -77,6 +77,30 @@ class AttestationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             attest(report, 0)
 
+    def test_scoped_summary_uses_global_scores_and_retains_regressions(self):
+        from l3_public_music_endpoints import summarize
+        fixed = {"0": 0.0, "1": 10.0, "2": 20.0, "3": 30.0, "total": 15.0}
+        fresh = {"0": 20.0, "1": 7.0, "2": None, "3": 31.0, "total": 16.0}
+        record = dict(id="a-b", source="a", reference="b", category="fixture",
+                      harness_pass=True, candidate_ready=True,
+                      outcome="qualified_diagnostic_candidate",
+                      fixed_scores={"0": 0.0}, scores={"fresh": {"0": 50.0}},
+                      fixed_global_scores=fixed, fresh_global_scores=fresh)
+        rejected = dict(record, id="b-a", source="b", reference="a",
+                        candidate_ready=False, outcome="fixed_already_satisfies")
+        manifest = dict(schema="rgsml.public-corpus/1", diagnostic_only=True,
+                        requested_domain=0, cases=[record, rejected])
+        result = summarize(manifest)
+        self.assertEqual(result["score_scope"], "global")
+        self.assertEqual(result["isolated_requested_fresh_statistics_pct"]["median"], 50.0)
+        self.assertEqual(result["fresh_score_statistics_pct"]["Tonal"]["median"], 20.0)
+        self.assertEqual(result["global_delta_statistics_pp"]["Dynamics"]["median"], -3.0)
+        self.assertEqual(result["global_delta_statistics_pp"]["Stereo"]["n"], 0)
+        self.assertEqual(result["fresh_simultaneous_min_statistics_pct"]["n"], 0)
+        self.assertEqual(result["cases"][1]["global_delta_pp"], {})
+        with self.assertRaises(ValueError):
+            summarize(dict(manifest, cases=[dict(record, fresh_global_scores=None)]))
+
     def test_invalid_witnesses(self):
         report = fixture()
         for bad in (
