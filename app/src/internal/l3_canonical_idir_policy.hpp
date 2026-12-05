@@ -73,6 +73,12 @@ struct IDIRSplitPolicy final {
     p.max_attempts+=split.primary.max_attempts-static_cast<std::uint32_t>(primary_used);
     if(p.max_attempts>=4U){p.max_passes=2U;p.finer_second_pass=true;}
     p.tonal_alternate_gain_first=p.balanced_residual_priority;
+    // The alternate has an admitted PEQ. Reserve a complete factorial
+    // pair of PEQ/Gain directions only when the residual budget can also
+    // afford an initial ordinary pair. The host cap remains unchanged.
+    if(p.tonal_alternate_gain_first&&p.max_attempts>=6U){
+        p.gain_coupled_second_pass=true;p.reserve_second_pass=true;
+    }
     if(!valid_idir_policy(p))return {};
     return p;
 }
