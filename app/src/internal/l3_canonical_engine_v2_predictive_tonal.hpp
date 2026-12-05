@@ -1,0 +1,152 @@
+#pragma once
+#include "l3_canonical_m20_tonal_prediction.hpp"
+#include "l3_canonical_host_seed_output.hpp"
+#include "l3_canonical_coordinate_decode.hpp"
+#include "l3_m10_original_definition_authority.hpp"
+
+namespace rgsml::app::l3_automatch::canonical {
+// Restrict the initial predictor to a pure, added stereo EQ effect.
+// Do not model replacing an active curve, Side EQ or nonlinear edits as
+// if they were a linear transfer on the already measured Fixed output.
+[[nodiscard]] inline std::optional<dsp::ParametricEqParameters> v2_predictable_tonal_effect(
+    const Baseline& baseline,const CandidateDraft& draft) {
+    std::vector<dsp::EqBandParameters> bands;
+    const auto append=[&](const dsp::ParametricEqParameters& eq,const dsp::ParametricEqParameters* previous){
+        for(const auto& band:eq.bands()){
+            if(previous&&std::find(previous->bands().begin(),previous->bands().end(),band)!=previous->bands().end())continue;
+            if(previous&&std::any_of(previous->bands().begin(),previous->bands().end(),[&](const auto& b){return b.band_id()==band.band_id();}))return false;
+            if(!band.enabled())continue;
+            if(band.routing()!=dsp::EqRouting::STEREO)return false;
+            if(!std::get_if<dsp::BellPayload>(&band.payload())&&!std::get_if<dsp::ShelfPayload>(&band.payload()))return false;
+            bands.push_back(band);
+        }
+        if(previous)for(const auto& prior:previous->bands())
+            if(std::find(eq.bands().begin(),eq.bands().end(),prior)==eq.bands().end())return false;
+        return true;
+    };
+    if(draft.chain.instances().size()>baseline.chain.instances().size()){
+        const auto adds=reconstruct_ordinary_additions(baseline.registry,baseline.chain,baseline.bindings,draft.chain,draft.bindings);
+        if(!adds||adds->size()!=1U||slot_for_type(adds->front().type)!=Slot::peq)return {};
+        const auto* eq=std::get_if<dsp::ParametricEqParameters>(&adds->front().parameters);
+        if(!eq||!append(*eq,nullptr))return {};
+    }else{
+        const auto delta=draft_delta(baseline,draft);
+        if(!delta||delta->size()!=1U||delta->front().slot!=Slot::peq||delta->front().next_bypass)return {};
+        const auto& edit=delta->front();
+        const auto* eq=std::get_if<dsp::ParametricEqParameters>(&edit.after);
+        const auto* prior=std::get_if<dsp::ParametricEqParameters>(&edit.before);
+        if(!eq||!prior||!append(*eq,edit.prior_bypass?nullptr:prior))return {};
+    }
+    if(bands.empty())return {};
+    const auto effect=dsp::ParametricEqParameters::create(std::move(bands));
+    return effect?std::optional{*effect.value()}:std::nullopt;
+}
+
+// Exactly one alternate, drawn from the existing legal PEQ hypotheses.
+// Preserve the best original proxy parent and every non-PEQ family;
+// if full, spend a slot belonging to another pure PEQ hypothesis.
+// The proxy does not decide the measured winner.
+[[nodiscard]] inline bool insert_v2_predictive_tonal_seed(
+    const EngineSeedRequest& request,MixedOrdinarySeedStream& stream,
+    const m11_frozen::NativeFixedPopulation& fixed,const m08_frozen::AmountConfig& amount,
+    const std::atomic<bool>* cancellation=nullptr) {
+    if(!valid_host_seed_output(request,stream))return false;
+    const auto stopped=[&]{return cancellation&&cancellation->load(std::memory_order_acquire);};
+    if(stopped())return false;
+    if(!request.corrective[0]||!fixed.measured_fixed_tonal_spectrum||
+       !fixed.original_definition_authority||fixed.exact_definition_authority_content.empty()||
+       m10_frozen::exact_original_native_definition_content(*fixed.original_definition_authority)!=fixed.exact_definition_authority_content)return true;
+    const auto& source=*fixed.measured_fixed_tonal_spectrum;
+    const auto& definitions=*fixed.original_definition_authority;
+    if(source.sample_rate_hz!=request.sample_rate)return true;
+    const auto& grid=definitions.t01.authoritative_primary_grid;
+    const auto common=definitions.t02_t06.exact_common;
+    const auto floor=definitions.t02_t06.exact_accepted_density_floor;
+    const auto zero=predict_m20_tonal(source,common,floor,grid);
+    if(!zero)return true;
+    const auto target=tonal_prediction_targets(fixed,amount,*zero);
+    if(!target)return true;
+    const auto zero_loss=predictive_tonal_loss(*target,*zero);
+    if(!zero_loss)return true;
+    struct Scored final {std::size_t index;double loss;};
+    std::vector<Scored> eligible;
+    const auto predict=[&](const CandidateDraft& draft){
+        const auto eq=v2_predictable_tonal_effect(request.baseline,draft);
+        return eq?predict_m20_tonal(source,common,floor,grid,&*eq):std::nullopt;
+    };
+    for(std::size_t i=0;i<stream.entries.size();++i){
+        if(stopped())return false;
+        const auto p=predict(*stream.entries[i].candidate);
+        if(!p)continue;
+        const auto loss=predictive_tonal_loss(*target,*p);
+        if(loss)eligible.push_back({i,*loss});
+    }
+    if(eligible.empty()||(stream.entries.size()==request.budget.seed_attempts&&eligible.size()<2U))return true;
+    std::stable_sort(eligible.begin(),eligible.end(),[](const auto& a,const auto& b){return a.loss<b.loss;});
+    const auto parent=eligible.front().index;
+    const auto& seed=*stream.entries[parent].candidate;
+    const auto& anchor=stream.anchors[parent];
+    const auto effect=v2_predictable_tonal_effect(request.baseline,seed);
+    if(!effect)return true;
+    std::vector<double> values;
+    for(const auto& c:anchor.bindings)values.push_back(c.initial_u);
+    double best=eligible.front().loss;
+    auto selected=seed;
+    // At most two bounded gain sweeps, on exact authorized coordinates.
+    // No new frequency or Q authority; no render budget increase.
+    using F=m09_frozen::NativeField;
+    for(double step:{1.0,0.5}){
+        for(std::size_t i=0;i<anchor.bindings.size();++i){
+            if(stopped())return false;
+            const auto& c=anchor.bindings[i];
+            if(c.request.slot!=Slot::peq||c.request.field!=F::gain_db||!c.request.band||
+               std::none_of(effect->bands().begin(),effect->bands().end(),[&](const auto& b){return b.band_id()==*c.request.band;}))continue;
+            const auto prior=c.transform.from_normalized(values[i]);
+            if(!prior||std::abs(*prior)>3.0)continue;
+            auto next_values=values;
+            auto next_selected=selected;
+            auto next_best=best;
+            for(double sign:{-1.0,1.0}){
+                const auto physical=std::clamp(*prior+sign*step,-3.0,3.0);
+                if(physical==*prior)continue;
+                const auto u=c.transform.to_normalized(physical);
+                if(!u)continue;
+                auto trial_values=values;trial_values[i]=*u;
+                const auto trial=decode_coordinates(request.baseline,seed,anchor,trial_values);
+                if(!trial)continue;
+                const auto p=predict(*trial);
+                if(!p)continue;
+                const auto loss=predictive_tonal_loss(*target,*p);
+                if(loss&&*loss+1e-9<next_best){
+                    next_best=*loss;next_selected=*trial;next_values=std::move(trial_values);
+                }
+            }
+            best=next_best;selected=std::move(next_selected);values=std::move(next_values);
+        }
+    }
+    if(stopped())return false;
+    if(!(best+1e-9<eligible.front().loss&&best+1e-9<*zero_loss)||
+       std::any_of(stream.entries.begin(),stream.entries.end(),[&](const auto& entry){return entry.candidate->candidate_identity==selected.candidate_identity;}))return true;
+    const auto p=predict(selected);
+    if(!p)return true;
+    const auto energy=10.0*std::log10(p->common_energy/zero->common_energy);
+    if(!std::isfinite(energy)||!direct_endpoint_candidate_permitted(request.baseline,selected,request.permissions,request.corrective))return true;
+    std::vector<CoordinateRequest> requests;
+    for(const auto& c:anchor.bindings)requests.push_back(c.request);
+    const auto rebound=search_coordinates(request.baseline,selected,requests,request.sample_rate,request.permissions);
+    if(!rebound)return true;
+    auto entry=stream.entries[parent];entry.candidate=std::move(selected);
+    const auto additive=[&](const SeedStreamEntry& e){return e.candidate->chain.instances().size()>request.baseline.chain.instances().size();};
+    const auto index=stream.entries.size()<request.budget.seed_attempts?stream.entries.size():eligible.back().index;
+    if(index==stream.entries.size()){
+        if(additive(entry))++stream.additive;else ++stream.existing;
+        stream.entries.push_back(std::move(entry));stream.anchors.push_back(*rebound);
+    }else{
+        if(additive(stream.entries[index]))--stream.additive;else --stream.existing;
+        if(additive(entry))++stream.additive;else ++stream.existing;
+        stream.entries[index]=std::move(entry);stream.anchors[index]=*rebound;
+    }
+    stream.predictive_tonal=PredictiveTonalWitness{index,eligible.front().loss,best,energy};
+    return valid_host_seed_output(request,stream);
+}
+} // namespace rgsml::app::l3_automatch::canonical
