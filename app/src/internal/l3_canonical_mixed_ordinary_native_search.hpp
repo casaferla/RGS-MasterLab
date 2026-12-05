@@ -85,7 +85,8 @@ struct MixedOrdinaryNativeSearch final {
         }
         if(!insert_v2_predictive_tonal_seed(seed_request,*proposed,fixed,amount,cancellation,
                 &bank_pool,retained_bank?retained_bank->tonal.size():0U)||
-           !insert_v2_m19_compensated_tonal_seed(seed_request,*proposed,fixed,amount,cancellation))
+           !insert_v2_m19_compensated_tonal_seed(seed_request,*proposed,fixed,amount,cancellation)||
+           !insert_v2_backoff_tonal_seed(seed_request,*proposed,cancellation))
             return std::optional<MixedOrdinarySeedStream>{};
         return proposed;
     });
