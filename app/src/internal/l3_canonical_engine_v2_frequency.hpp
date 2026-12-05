@@ -4,6 +4,7 @@
 #include "l3_canonical_search_coordinates.hpp"
 #include "l3_canonical_coordinate_payload.hpp"
 #include "l3_canonical_engine_v2_retained_pairs.hpp"
+#include "l3_canonical_disjoint_seed_merge.hpp"
 #include "l3_canonical_engine_v2_geometry.hpp"
 #include "l3_m09_native_family_inventory.hpp"
 #include "l3_m09_native_fixed_seed_geometry.hpp"
@@ -95,8 +96,19 @@ struct V2FrequencyAuthority final {
     for(std::size_t j=1;j<source.entries.size();++j){
         for(std::size_t i=0;i<j;++i){
             if(cancellation&&cancellation->load(std::memory_order_acquire))return {};
-            const auto pair=build_v2_retained_pair(request,*source.entries[i].candidate,*source.entries[j].candidate);
-            if(!pair||pair->entry.candidate->candidate_identity!=selected.candidate_identity)continue;
+            const auto& left=*source.entries[i].candidate;
+            const auto& right=*source.entries[j].candidate;
+            auto pair=build_v2_retained_pair(request,left,right);
+            if(!pair||pair->entry.candidate->candidate_identity!=selected.candidate_identity){
+                auto transplanted=merge_v2_tonal_transplant(request.baseline,left,right,request.permissions,request.corrective);
+                if(!transplanted||transplanted->candidate_identity!=selected.candidate_identity)
+                    transplanted=merge_v2_tonal_transplant(request.baseline,right,left,request.permissions,request.corrective);
+                if(!transplanted||transplanted->candidate_identity!=selected.candidate_identity)continue;
+                const auto anchor=seed_strength_coordinates(request.baseline,*transplanted,request.sample_rate,
+                    request.permissions,request.p2_policy,request.corrective[3]);
+                if(!anchor)continue;
+                pair=AnchoredOrdinarySeed{{{},SeedDisposition::ready,*transplanted},*anchor};
+            }
             MixedOrdinarySeedStream single;
             single.entries.push_back(pair->entry);single.anchors.push_back(pair->anchor);single.existing=1U;
             if(!extend_v2_shape_inventories(request,single,cancellation)||
