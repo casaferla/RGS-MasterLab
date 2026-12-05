@@ -35,6 +35,24 @@ namespace rgsml::app::l3_automatch::canonical {
            }))return false;
     }
     if(result.refinement_seed&&!evidence_matches(*result.refinement_seed,*result.refinement_evidence))return false;
+    if(result.tonal_alternate_selected&&!result.discarded_refinement)return false;
+    if(result.discarded_refinement){
+        if(!result.refinement||!result.complements||!result.complements->tonal_alternate||
+           !result.discarded_refinement->reconciled()||
+           result.discarded_refinement->stop==IDIRStop::cancelled||
+           result.refinement_attempts()>budget.refinement.max_attempts)return false;
+        const auto i=*result.complements->tonal_alternate;
+        if(i>=result.complements->attempts.size()||
+           !result.complements->tonal_alternate_evidence||
+           !evidence_matches(result.complements->attempts[i].proposal.draft,*result.complements->tonal_alternate_evidence))return false;
+        if(result.tonal_alternate_selected&&(!result.refinement_seed||
+           result.refinement_seed->candidate_identity!=result.complements->attempts[i].proposal.draft.candidate_identity))return false;
+        for(const auto& attempted:result.discarded_refinement->attempts)
+            if(std::any_of(result.refinement->ledger.attempts.begin(),result.refinement->ledger.attempts.end(),
+                [&](const auto& kept){return attempted.trial_identity==kept.trial_identity;}))return false;
+        if(result.qualification_attempts!=result.screen.trials.size()+result.complements->attempts.size()+
+            result.refinement_attempts())return false;
+    }
     if(!result.refinement)return true;
     if(!result.refinement_seed&&!result.screen.winner)return false;
     const auto& seed=result.refinement_seed?*result.refinement_seed:*stream[*result.screen.winner].candidate;
