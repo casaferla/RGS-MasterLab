@@ -3215,10 +3215,11 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                 if(result.search.refinement){
                     const auto& ledger=result.search.refinement->ledger;
                     QVERIFY(ledger.reconciled());
+                    const auto eligibleMask=ledger.eligible_slot_mask.value_or(0U);
                     qInfo("V2 AB IDIR eligibility arm=%s mask=%u peq=%d deq=%d passes=%u stop=%u",
-                        label,static_cast<unsigned>(ledger.eligible_slot_mask),
-                        (ledger.eligible_slot_mask&(1U<<static_cast<unsigned>(can::Slot::peq)))?1:0,
-                        (ledger.eligible_slot_mask&(1U<<static_cast<unsigned>(can::Slot::dynamic_eq)))?1:0,
+                        label,static_cast<unsigned>(eligibleMask),
+                        (eligibleMask&(1U<<static_cast<unsigned>(can::Slot::peq)))?1:0,
+                        (eligibleMask&(1U<<static_cast<unsigned>(can::Slot::dynamic_eq)))?1:0,
                         static_cast<unsigned>(ledger.passes),static_cast<unsigned>(ledger.stop));
                     joined=ledger.joined_attempts;companions=ledger.companion_completed;fallbacks=ledger.serial_fallbacks;
                     for(std::size_t i=0;i<ledger.attempts.size();++i){
