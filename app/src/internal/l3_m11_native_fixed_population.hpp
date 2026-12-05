@@ -6,6 +6,7 @@
 #include "l3_m11_p03_protected_no_regression.hpp"
 #include "l3_m11_native_stereo_hard_safety.hpp"
 #include "l3_native_seed_measurement_carriers.hpp"
+#include <rgsml/analysis/tonal_stereo_analyzer.hpp>
 #include <cmath>
 #include <optional>
 #include <memory>
@@ -79,6 +80,9 @@ struct NativeFixedPopulation final {
     std::optional<m05m06_real::D03D04NativeSeries> measured_fixed_native_windows{};
     // Share the once-measured immutable matrix across all M10 cost copies.
     std::shared_ptr<const NativeSpectralSeedCarrier> measured_fixed_spectral_energy{};
+    // Research-only bounded M20 mean PSD and primary-band metadata.
+    // Shared across Fixed copies; no PCM or per-frame PSD history.
+    std::shared_ptr<const analysis::TonalStereoAnalysisResult> measured_fixed_tonal_spectrum{};
 };
 [[nodiscard]] inline std::optional<std::vector<ProtectedComponent>>
 bind_native_fixed_to_candidate(
