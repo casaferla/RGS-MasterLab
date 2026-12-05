@@ -104,6 +104,26 @@ class AttestationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             attest(report + "\nV2 AB search stage arm=V2-16-parallel stage=completed", 3)
 
+    def test_blocked_summary_never_creates_a_fresh_score(self):
+        from l3_public_music_endpoints import summarize
+        evidence = dict(missing=1, met=2, residual=0, coverage=0.85,
+                        unchanged_owner=True, quality_qualified=False)
+        row = dict(id="c-d", source="c", reference="d", category="fixture",
+                   harness_pass=True, candidate_ready=False, outcome="objective_unavailable",
+                   scores={}, blocked_objective=evidence,
+                   attempt_accounting={"calls": 0, "fresh": 0})
+        manifest = dict(schema="rgsml.public-corpus/1", diagnostic_only=True,
+                        requested_domain=3, cases=[row])
+        result = summarize(manifest)
+        self.assertEqual(result["objective_unavailable_count"], 1)
+        self.assertEqual(result["cases"][0]["blocked_objective"], evidence)
+        self.assertEqual(result["fresh_score_statistics_pct"]["Loudness"]["n"], 0)
+        self.assertEqual(result["fresh_simultaneous_min_statistics_pct"]["n"], 0)
+        with self.assertRaises(ValueError):
+            summarize(dict(manifest, cases=[dict(row, candidate_ready=True)]))
+        with self.assertRaises(ValueError):
+            summarize(dict(manifest, cases=[dict(row, blocked_objective=None)]))
+
     def test_scoped_summary_uses_global_scores_and_retains_regressions(self):
         from l3_public_music_endpoints import summarize
         fixed = {"0": 0.0, "1": 10.0, "2": 20.0, "3": 30.0, "total": 15.0}
