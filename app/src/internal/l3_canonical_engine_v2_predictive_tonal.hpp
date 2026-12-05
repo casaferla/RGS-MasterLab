@@ -3,6 +3,8 @@
 #include "l3_canonical_host_seed_output.hpp"
 #include "l3_canonical_direct_endpoint_scope.hpp"
 #include "l3_canonical_coordinate_decode.hpp"
+#include "l3_canonical_engine_v2_retained_pairs.hpp"
+#include "l3_canonical_m19_predictive_gain.hpp"
 #include "l3_m10_original_definition_authority.hpp"
 
 namespace rgsml::app::l3_automatch::canonical {
@@ -178,6 +180,64 @@ struct PredictableTonalEffect final {
         stream.entries[index]=std::move(entry);stream.anchors[index]=*rebound;
     }
     stream.predictive_tonal=PredictiveTonalWitness{index,eligible.front().loss,best,energy};
+    return valid_host_seed_output(request,stream);
+}
+// A second independent alternative only for Joint with Loudness
+// authority. Keep the untrimmed PEQ candidate and at least one original
+// pure gain hypothesis; never expand the measured seed budget.
+[[nodiscard]] inline bool insert_v2_m19_compensated_tonal_seed(
+    const EngineSeedRequest& request,MixedOrdinarySeedStream& stream,
+    const m11_frozen::NativeFixedPopulation& fixed,const m08_frozen::AmountConfig& amount,
+    const std::atomic<bool>* cancellation=nullptr) {
+    if(!valid_host_seed_output(request,stream))return false;
+    const auto stopped=[&]{return cancellation&&cancellation->load(std::memory_order_acquire);};
+    if(stopped())return false;
+    if(!stream.predictive_tonal||!request.corrective[0]||!request.corrective[3]||
+       !request.permissions.allow_payload_change[0])return true;
+    auto& witness=*stream.predictive_tonal;
+    if(witness.stream_index>=stream.entries.size())return false;
+    const auto& base=request.baseline;
+    const auto& tonal=*stream.entries[witness.stream_index].candidate;
+    if(tonal.chain.instances().size()!=base.chain.instances().size()||
+       !base.inventory.positions[0]||!base.chain.instances()[*base.inventory.positions[0]].active())return true;
+    const auto trim=m19_predictive_gain_trim(fixed,amount,request.corrective,
+        request.independent_ceiling,witness.estimated_energy_change_db);
+    if(!trim||std::abs(*trim)<0.05)return true;
+    const auto edit=canonical_gain_seed(base,*trim,GainDestination::input_gain,request.permissions);
+    if(!edit)return true;
+    const auto gain=draft(base,std::span<const SlotEdit>{&*edit,1});
+    if(!gain)return true;
+    const auto pair=build_v2_retained_pair(request,tonal,*gain);
+    if(!pair)return true;
+    const auto& candidate=*pair->entry.candidate;
+    if(std::any_of(stream.entries.begin(),stream.entries.end(),[&](const auto& entry){
+        return entry.candidate->candidate_identity==candidate.candidate_identity;
+    }))return true;
+    std::vector<CoordinateRequest> coordinates;
+    for(const auto& item:stream.anchors[witness.stream_index].bindings)coordinates.push_back(item.request);
+    for(const auto& item:pair->anchor.bindings){
+        if(item.request.slot!=Slot::input_gain)continue;
+        if(std::none_of(coordinates.begin(),coordinates.end(),[&](const auto& prior){return same_coordinate(prior,item.request);}))
+            coordinates.push_back(item.request);
+    }
+    const auto anchor=search_coordinates(base,candidate,coordinates,request.sample_rate,request.permissions);
+    if(!anchor)return true;
+    std::vector<std::size_t> pure_gain;
+    for(std::size_t i=0;i<stream.entries.size();++i){
+        if(stopped())return false;
+        const auto delta=draft_delta(base,*stream.entries[i].candidate);
+        if(delta&&delta->size()==1U&&delta->front().slot==Slot::input_gain)pure_gain.push_back(i);
+    }
+    if(stopped())return false;
+    std::size_t index=stream.entries.size();
+    if(index<request.budget.seed_attempts){
+        stream.entries.push_back(pair->entry);stream.anchors.push_back(*anchor);++stream.existing;
+    }else{
+        if(pure_gain.size()<2U)return true;
+        index=pure_gain.back();
+        stream.entries[index]=pair->entry;stream.anchors[index]=*anchor;
+    }
+    witness.compensated_stream_index=index;witness.compensation_gain_db=*trim;
     return valid_host_seed_output(request,stream);
 }
 } // namespace rgsml::app::l3_automatch::canonical
