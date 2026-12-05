@@ -3058,6 +3058,16 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                 static_cast<long long>(a::native_elapsed_ms(started)));
             QVERIFY(run->stream.entries.size()<=budget.seed_attempts);
             QVERIFY(v2||!run->stream.predictive_tonal);
+            const auto& audit=run->stream.predictive_audit;
+            if(v2){
+                const auto fallback=std::numeric_limits<double>::quiet_NaN();
+                qInfo("V2 AB M20 predictor audit arm=%s state=%u prefixes=%zu bank_proposals=%zu scored=%zu decoded=%zu improved=%zu zero_loss=%.17g parent_loss=%.17g best_loss=%.17g",
+                    label,static_cast<unsigned>(audit.state),audit.native_prefixes,audit.bank_proposals,
+                    audit.scored,audit.decoded,audit.improved,audit.zero_loss.value_or(fallback),
+                    audit.parent_loss.value_or(fallback),audit.best_loss.value_or(fallback));
+                QVERIFY((audit.state==can::PredictiveTonalState::inserted)==run->stream.predictive_tonal.has_value());
+                QVERIFY(audit.bank_proposals<=budget.seed_attempts);
+            }
             if(run->stream.predictive_tonal){
                 const auto& p=*run->stream.predictive_tonal;
                 QVERIFY(p.stream_index<run->stream.entries.size()&&p.final_proxy_loss<p.initial_proxy_loss);
