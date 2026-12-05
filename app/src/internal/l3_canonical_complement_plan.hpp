@@ -14,6 +14,8 @@ struct ComplementProposal final {
     // Scheduling only: measured donor advantage in the weakest
     // requested domain(s) of the parent, not a joint predicted score.
     double weakest_domain_advantage{};
+    double tonal_advantage{};
+    bool tonal_transplant{};
 };
 [[nodiscard]] inline std::optional<std::vector<ComplementProposal>> plan_seed_complements(
     const Baseline& baseline,const std::vector<SeedStreamEntry>& stream,
@@ -59,10 +61,17 @@ struct ComplementProposal final {
         }
         if(!comparable||!std::isfinite(advantage)||advantage<=0.0)continue;
         auto merged=merge_disjoint_seed_drafts(baseline,parent,*stream[trial.stream_index].candidate,permissions);
+        bool transplant=false;
+        const double tonal_advantage=requested[0]?
+            *trial.observation->domain_proximity[0]-*winner->observation->domain_proximity[0]:0.0;
+        if(!merged&&weakest_first&&tonal_advantage>0.0){
+            merged=merge_v2_tonal_transplant(baseline,parent,*stream[trial.stream_index].candidate,permissions,requested);
+            transplant=merged.has_value();
+        }
         if(!merged||std::find(seen_graphs.begin(),seen_graphs.end(),merged->candidate_identity)!=seen_graphs.end()||
            (admit&&!admit(*merged)))continue;
         seen_graphs.push_back(merged->candidate_identity);
-        proposals.push_back({*screen.winner,trial.stream_index,advantage,std::move(*merged),weak_advantage});
+        proposals.push_back({*screen.winner,trial.stream_index,advantage,std::move(*merged),weak_advantage,tonal_advantage,transplant});
     }
     std::stable_sort(proposals.begin(),proposals.end(),[weakest_first](const auto& a,const auto& b){
         if(weakest_first&&a.weakest_domain_advantage!=b.weakest_domain_advantage)
@@ -70,6 +79,16 @@ struct ComplementProposal final {
         if(a.best_domain_advantage!=b.best_domain_advantage)return a.best_domain_advantage>b.best_domain_advantage;
         return a.complement_index<b.complement_index;
     });
+    // In V2 reserve the second complement for a genuine Tonal donor
+    // when it is positive and distinct. Retain the usual weakest-domain
+    // first choice. Budget, measured admission and ranking stay intact.
+    if(weakest_first&&requested[0]&&limit>=2U&&proposals.size()>1U){
+        const auto best=std::max_element(proposals.begin(),proposals.end(),[](const auto& a,const auto& b){
+            return a.tonal_advantage<b.tonal_advantage;
+        });
+        if(best!=proposals.begin()&&best->tonal_advantage>0.0)
+            std::rotate(proposals.begin()+1,best,best+1);
+    }
     if(proposals.size()>limit)proposals.erase(proposals.begin()+static_cast<std::ptrdiff_t>(limit),proposals.end());
     return proposals;
 }
