@@ -52,7 +52,7 @@ struct MixedOrdinaryNativeSearch final {
     };
     const auto effective_budget=engine.id==EngineId::v2&&
         std::count(gate.corrective.begin(),gate.corrective.end(),true)>=2?
-        v2_joint_complement_budget(budget):budget;
+        v2_joint_complement_budget(budget,gate.corrective[0]&&gate.corrective[2]):budget;
     const EngineSeedRequest seed_request{baseline,rate,gate.corrective,independent_ceiling,
         effective_budget,allowed,project_ids,p2_policy};
     std::vector<V2FrequencyAuthority> authority;
