@@ -18,14 +18,21 @@ struct ComplementRound final {
     // These are a nomination and its actual receipt, not a new winner.
     std::optional<std::size_t> tonal_alternate;
     std::optional<NativeDraftQualification> tonal_alternate_evidence;
+    // Historical field names above are kept for the host adapter. The
+    // nominated route may now be Tonal (0) or Stereo (2).
+    std::optional<std::size_t> alternate_domain;
 };
+[[nodiscard]] inline bool eligible_spectral_complement_alternate(
+    const SeedScreenEntry& trial,std::size_t domain,double parent_proximity,double fixed_balanced) noexcept {
+    if(!trial.measured||!trial.admissible||!trial.observation||!trial.balanced_target||
+       (domain!=0U&&domain!=2U)||!std::isfinite(*trial.balanced_target)||!std::isfinite(parent_proximity)||
+       !std::isfinite(fixed_balanced)||*trial.balanced_target>=fixed_balanced)return false;
+    const auto value=trial.observation->domain_proximity[domain];
+    return value&&std::isfinite(*value)&&*value>0.0&&*value>parent_proximity;
+}
 [[nodiscard]] inline bool eligible_tonal_complement_alternate(
     const SeedScreenEntry& trial,double parent_tonal,double fixed_balanced) noexcept {
-    if(!trial.measured||!trial.admissible||!trial.observation||!trial.balanced_target||
-       !std::isfinite(*trial.balanced_target)||!std::isfinite(parent_tonal)||
-       !std::isfinite(fixed_balanced)||*trial.balanced_target>=fixed_balanced)return false;
-    const auto value=trial.observation->domain_proximity[0];
-    return value&&std::isfinite(*value)&&*value>0.0&&*value>parent_tonal;
+    return eligible_spectral_complement_alternate(trial,0U,parent_tonal,fixed_balanced);
 }
 // Evaluate independent proposals against the same seed, then reduce in
 // deterministic order. Strictly improve
@@ -44,17 +51,22 @@ template<class Evaluate>
     if(!original)return {};
     const auto fixed_balanced=m10_frozen::balanced_native_target_loss(fixed,fixed);
     if(!fixed_balanced)return {};
-    std::optional<double> parent_tonal;
-    if(weakest_first&&requested[0]&&screen.winner){
+    std::array<std::optional<double>,4> parent_proximity{};
+    if(weakest_first&&(requested[0]||requested[2])&&screen.winner){
         const auto row=std::find_if(screen.trials.begin(),screen.trials.end(),[&](const auto& t){
             return t.stream_index==*screen.winner;
         });
         if(row!=screen.trials.end()&&row->observation)
-            parent_tonal=row->observation->domain_proximity[0];
+            for(const auto domain:{0U,2U})if(requested[domain])
+                parent_proximity[domain]=row->observation->domain_proximity[domain];
     }
     auto proposals=plan_seed_complements(baseline,stream,screen,permissions,requested,limit,admit,weakest_first);
     if(!proposals)return {};
     ComplementRound out;
+    // At most two temporary exact receipts. Nominate a distinct alternate
+    // after the TOTAL reducer has selected its final complement winner.
+    std::vector<std::optional<NativeDraftQualification>> alternate_receipts;
+    std::vector<std::optional<std::size_t>> alternate_domains;
     SeedScreenResult reduced;
     reduced.evidence=screen.evidence;
     const auto stopped=[&]{return cancellation&&cancellation->load(std::memory_order_acquire);};
@@ -89,28 +101,39 @@ template<class Evaluate>
         if(!stopped()) {
             // Retain at most one exact additional native receipt. The
             // primary reducer and its strict TOTAL decision are unchanged.
-            if(parent_tonal&&evidence){
+            if((parent_proximity[0]||parent_proximity[2])&&evidence){
                 reduce_seed_observation(reduced,proposal.draft,fixed,trial,evidence,elapsed);
             }else{
                 reduce_seed_observation(reduced,proposal.draft,fixed,trial,std::move(evidence),elapsed);
             }
             trial=std::move(reduced.trials.back());
             reduced.trials.pop_back();
-            if(parent_tonal&&evidence&&eligible_tonal_complement_alternate(trial,*parent_tonal,*fixed_balanced)&&
-               (!out.tonal_alternate||*trial.balanced_target<
-                    *out.attempts[*out.tonal_alternate].trial.balanced_target)){
-                out.tonal_alternate=i;out.tonal_alternate_evidence=std::move(evidence);
-            }
         }
+        std::optional<std::size_t> nominated;
+        if(!stopped()&&evidence){
+            for(const auto domain:{0U,2U})
+                if(parent_proximity[domain]&&eligible_spectral_complement_alternate(
+                    trial,domain,*parent_proximity[domain],*fixed_balanced)&&
+                   (!nominated||*parent_proximity[domain]<*parent_proximity[*nominated]))
+                    nominated=domain;
+        }
+        alternate_domains.push_back(nominated);
+        alternate_receipts.push_back(nominated?std::move(evidence):std::nullopt);
         out.attempts.push_back({std::move(proposal),std::move(trial)});
         if(stopped()){out.cancelled=true;break;}
     }
     if(stopped())out.cancelled=true;
-    if(out.cancelled){
-        out.tonal_alternate.reset();out.tonal_alternate_evidence.reset();
-    }
     if(!out.cancelled&&reduced.winner) {
         out.winner=reduced.winner;out.evidence=std::move(reduced.evidence);
+    }
+    if(!out.cancelled){
+        for(std::size_t i=0;i<alternate_receipts.size();++i){
+            if(!alternate_receipts[i]||!alternate_domains[i]||(out.winner&&*out.winner==i))continue;
+            if(out.tonal_alternate&&*out.attempts[i].trial.balanced_target>=
+               *out.attempts[*out.tonal_alternate].trial.balanced_target)continue;
+            out.tonal_alternate=i;out.tonal_alternate_evidence=std::move(alternate_receipts[i]);
+            out.alternate_domain=alternate_domains[i];
+        }
     }
     return out;
 }
