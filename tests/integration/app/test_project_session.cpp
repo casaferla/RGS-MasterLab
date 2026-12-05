@@ -1028,10 +1028,21 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         qEnvironmentVariableIntValue("RGSML_L3_CANONICAL_PRODUCT_PARITY")!=1));
     QVERIFY(!fullAmountControl||(canonicalMusic&&fullTrackBenchmark&&!canonicalVmSmoke&&!workWitness));
     QVERIFY(!v2Replay||fullAmountControl);
-    const auto amount=fullTrackBenchmark&&!workWitness&&!fullAmountControl?
+    auto amount=fullTrackBenchmark&&!workWitness&&!fullAmountControl?
         a::m08_frozen::AmountConfig{0.80,{0.90,0.85,0.95,0.90},1U}:
         a::m08_frozen::AmountConfig{1.0,{1.0,1.0,1.0,1.0},1U};
-    const std::array<bool,4> requested{fullTrackBenchmark,fullTrackBenchmark,fullTrackBenchmark,true};
+    std::array<bool,4> requested{fullTrackBenchmark,fullTrackBenchmark,fullTrackBenchmark,true};
+    const auto v2DomainText=qEnvironmentVariable("RGSML_L3_V2_DOMAIN");
+    std::optional<std::size_t> v2Domain;
+    if(!v2DomainText.isEmpty()){
+        QVERIFY(v2Replay&&qEnvironmentVariableIntValue("RGSML_L3_V2_PARALLEL_ONLY")==1);
+        bool valid=false;
+        const auto domain=v2DomainText.toInt(&valid);
+        QVERIFY(valid&&domain>=0&&domain<4&&v2DomainText==QString::number(domain));
+        v2Domain=static_cast<std::size_t>(domain);
+        requested.fill(false);requested[*v2Domain]=true;
+        amount.domains.fill(0.0);amount.domains[*v2Domain]=1.0;
+    }
     if(fullTrackBenchmark&&!workWitness&&!fullAmountControl)
         qInfo("Music replay: Total=80 Tonal=90 Dynamics=85 Stereo=95 Loudness=90; source Fs=%u reference Fs=%lld; independent ceiling=0 dBTP",
             static_cast<unsigned>(nativeRateHz),
@@ -2986,12 +2997,29 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             predictionTargets?predictionTargets->size():0U,predictionTargets?1:0);
         // The real replay must actually supply usable spectral input;
         // a silent predictor fallback is not a successful qualification.
-        QVERIFY(predictedFixed&&predictionTargets&&!predictionTargets->empty());
+        if(policy.requested[0])QVERIFY(predictedFixed&&predictionTargets&&!predictionTargets->empty());
         const auto fixedProximity=a::m08_frozen::measure_native_gold_proximity(fixed->measured_fixed,policy.requested,true);
         QVERIFY(fixedProximity.canonical_population_current);
         qInfo("V2 AB fixed sha256=%s graph=%s total_cap=32 amount=1 ceiling=0",
             fixedDigest.c_str(),can::music_report::graph_digest(base->graph_identity).c_str());
         can::music_report::proximity("AB-fixed",fixedProximity);
+        if(v2Domain){
+            const auto global=a::m08_frozen::measure_native_gold_proximity(
+                fixed->measured_fixed,std::array<bool,4>{true,true,true,true},true);
+            QVERIFY(global.canonical_population_current);
+            can::music_report::proximity("AB-fixed-global",global);
+            qInfo("V2 endpoint scope domain=%zu requested_mask=%u",*v2Domain,1U<<static_cast<unsigned>(*v2Domain));
+            const auto gate=a::m11_frozen::assess_native_fixed_targets(*fixed,policy.amount,policy.requested);
+            QVERIFY(gate.valid_current);
+            if(gate.all_requested_targets_met){
+                QVERIFY(base->matches(session.masteringChainState->chain(),session.masteringChainState->execution_bindings()));
+                QVERIFY(session.selector.processed_realization_snapshot()==beforePcm);
+                QVERIFY(session.masteringChainState->execution_bindings()==beforeBindings);
+                QVERIFY(a::native_qt_search_still_current_on_owner(controllers,fanout,session.selector,session.gold,*captured));
+                qInfo("V2 endpoint terminal=fixed_already_satisfies domain=%zu calls=0",*v2Domain);
+                return;
+            }
+        }
         using T=m10::Transform;
         const a::m09_frozen::NativeP2CoordinatePolicy p2Policy{
             {T::additive_or_linear,-12.0,0.0,0.0,1.0},
@@ -3416,6 +3444,12 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                     label,evidence.fresh_pcm_sha256.c_str(),can::music_report::graph_digest(draft.candidate_identity).c_str(),
                     draft.chain.instances().size(),active,peq,deq,bands,evidence.full_m16_peak.value_or(-1.0));
                 can::music_report::proximity(label,evidence.proximity);
+                if(v2Domain){
+                    const auto global=a::m08_frozen::measure_native_gold_proximity(
+                        evidence.native_population,std::array<bool,4>{true,true,true,true},true);
+                    QVERIFY(global.canonical_population_current);
+                    can::music_report::proximity("AB-fresh-global",global);
+                }
             }
             // Exact per-family seed coverage: distinguish generation,
             // native measurement, admission and a fresh-verified winner.
