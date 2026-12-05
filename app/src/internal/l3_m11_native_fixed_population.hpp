@@ -6,12 +6,12 @@
 #include "l3_m11_p03_protected_no_regression.hpp"
 #include "l3_m11_native_stereo_hard_safety.hpp"
 #include "l3_native_seed_measurement_carriers.hpp"
-#include <rgsml/analysis/tonal_stereo_analyzer.hpp>
 #include <cmath>
 #include <optional>
 #include <memory>
 #include <vector>
 
+namespace rgsml::analysis { struct TonalStereoAnalysisResult; }
 namespace rgsml::app::l3_automatch::m10_frozen { struct P2OriginalRealNativeTriple; }
 namespace rgsml::app::l3_automatch::m11_frozen {
 
