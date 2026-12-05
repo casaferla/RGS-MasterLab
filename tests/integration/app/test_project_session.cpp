@@ -3185,7 +3185,8 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                     QVERIFY(complement.joined_attempts<=complement.attempts.size());
                     QVERIFY(complement.companion_completed<=complement.joined_attempts);
                     if(!parallelArm)QVERIFY(complement.joined_attempts==0U);
-                    for(const auto& attempt:complement.attempts){
+                    for(std::size_t complementIndex=0;complementIndex<complement.attempts.size();++complementIndex){
+                        const auto& attempt=complement.attempts[complementIndex];
                         const auto& p=attempt.proposal;
                         const auto missing=std::numeric_limits<double>::quiet_NaN();
                         qInfo("V2 AB M20 predictor complement arm=%s parent=%zu donor=%zu transplant=%d tonal_advantage_pct=%.17g measured=%d admitted=%d tonal_pct=%.17g loudness_pct=%.17g",
@@ -3193,6 +3194,14 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                             attempt.trial.measured?1:0,attempt.trial.admissible?1:0,
                             attempt.trial.observation?100.0*attempt.trial.observation->domain_proximity[0].value_or(missing):missing,
                             attempt.trial.observation?100.0*attempt.trial.observation->domain_proximity[3].value_or(missing):missing);
+                        qInfo("V2 AB complement decision arm=%s index=%zu selected=%d balanced_loss=%.17g dynamics_pct=%.17g stereo_pct=%.17g peak_pass=%d protected_pass=%d stereo_pass=%d",
+                            label,complementIndex,complement.winner&&*complement.winner==complementIndex?1:0,
+                            attempt.trial.balanced_target.value_or(missing),
+                            attempt.trial.observation?100.0*attempt.trial.observation->domain_proximity[1].value_or(missing):missing,
+                            attempt.trial.observation?100.0*attempt.trial.observation->domain_proximity[2].value_or(missing):missing,
+                            attempt.trial.observation&&attempt.trial.observation->peak_pass?1:0,
+                            attempt.trial.observation&&attempt.trial.observation->protected_pass?1:0,
+                            attempt.trial.observation&&attempt.trial.observation->stereo_pass?1:0);
                         witness.push_back(std::to_string(p.tonal_transplant));
                         witness.push_back(can::music_report::graph_digest(attempt.proposal.draft.candidate_identity));
                         witness.push_back(std::to_string(attempt.trial.measured));
@@ -3206,6 +3215,11 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                 if(result.search.refinement){
                     const auto& ledger=result.search.refinement->ledger;
                     QVERIFY(ledger.reconciled());
+                    qInfo("V2 AB IDIR eligibility arm=%s mask=%u peq=%d deq=%d passes=%u stop=%u",
+                        label,static_cast<unsigned>(ledger.eligible_slot_mask),
+                        (ledger.eligible_slot_mask&(1U<<static_cast<unsigned>(can::Slot::peq)))?1:0,
+                        (ledger.eligible_slot_mask&(1U<<static_cast<unsigned>(can::Slot::dynamic_eq)))?1:0,
+                        static_cast<unsigned>(ledger.passes),static_cast<unsigned>(ledger.stop));
                     joined=ledger.joined_attempts;companions=ledger.companion_completed;fallbacks=ledger.serial_fallbacks;
                     for(std::size_t i=0;i<ledger.attempts.size();++i){
                         const auto& attempt=ledger.attempts[i];
