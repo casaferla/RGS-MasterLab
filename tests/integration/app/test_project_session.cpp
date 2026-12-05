@@ -3212,6 +3212,9 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                             attempt.trial.observation&&attempt.trial.observation->peak_pass?1:0,
                             attempt.trial.observation&&attempt.trial.observation->protected_pass?1:0,
                             attempt.trial.observation&&attempt.trial.observation->stereo_pass?1:0);
+                        qInfo("V2 AB complement stereo donor arm=%s index=%zu advantage_pct=%.17g transplant=%d",
+                            label,complementIndex,100.0*p.stereo_advantage,p.stereo_transplant?1:0);
+                        witness.push_back(std::to_string(p.stereo_transplant));
                         witness.push_back(std::to_string(p.tonal_transplant));
                         witness.push_back(can::music_report::graph_digest(attempt.proposal.draft.candidate_identity));
                         witness.push_back(std::to_string(attempt.trial.measured));
