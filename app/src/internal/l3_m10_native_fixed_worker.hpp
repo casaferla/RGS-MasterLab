@@ -70,13 +70,33 @@ measure_native_fixed_independently(
     if(measured.value()->native.spectral_seed_carrier)
         spectral=std::make_shared<const NativeSpectralSeedCarrier>(
             std::move(*measured.value()->native.spectral_seed_carrier));
+    // Retain only the actual mean spectrum and the native scalar metric
+    // inputs. No correlation history, frame PSDs or duplicate FFT pass.
+    std::shared_ptr<const analysis::TonalStereoAnalysisResult> tonal_spectrum;
+    const auto& source=measured.value()->native.actual.tonal;
+    if(source.spectrum_state==analysis::TonalStereoMetricState::AVAILABLE&&
+       !source.mean_linear_psd.empty()&&source.selected_spectral_windows>0U){
+        analysis::TonalStereoAnalysisResult carrier;
+        carrier.scope_begin_frame=source.scope_begin_frame;
+        carrier.scope_frame_count=source.scope_frame_count;
+        carrier.sample_rate_hz=source.sample_rate_hz;
+        carrier.channel_count=source.channel_count;
+        carrier.frame_domain=source.frame_domain;
+        carrier.complete_spectral_windows=source.complete_spectral_windows;
+        carrier.selected_spectral_windows=source.selected_spectral_windows;
+        carrier.spectral_all_frames_fallback=source.spectral_all_frames_fallback;
+        carrier.spectrum_state=source.spectrum_state;
+        carrier.mean_linear_psd=source.mean_linear_psd;
+        carrier.primary_bands_1_12=source.primary_bands_1_12;
+        tonal_spectrum=std::make_shared<const analysis::TonalStereoAnalysisResult>(std::move(carrier));
+    }
     return m11_frozen::NativeFixedPopulation{std::move(*population),true,
         fixed_job.ticket_identity(),fixed_owner.resource_identity,
         fixed_owner.generation,exact_generation,*fixed_graph,
         std::move(authority),std::move(authority_content),
         measured.value()->m16_actual_p2_output.global_linear_peak(),
         stereo_required,std::move(stereo),std::move(native_windows),
-        std::move(spectral)};
+        std::move(spectral),std::move(tonal_spectrum)};
 }
 // Legacy callers with an already constructed candidate keep the
 // exact same-Fixed guard; the Product can measure Fixed BEFORE M09.
