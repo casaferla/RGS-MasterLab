@@ -28,6 +28,7 @@ on:
           - engine-v2-ab
           - engine-v2-corpus
           - engine-v2-domains
+          - engine-v2-loudness-recheck
           - canonical-endpoints
           - canonical-actual-endpoints
           - canonical-recovery
@@ -2461,6 +2462,7 @@ jobs:
         env:
           RGSML_V2_CORPUS: ${{ needs.route.outputs.profile == 'engine-v2-corpus' }}
           RGSML_V2_DOMAINS: ${{ needs.route.outputs.profile == 'engine-v2-domains' }}
+          RGSML_V2_LOUDNESS_RECHECK: ${{ needs.route.outputs.profile == 'engine-v2-loudness-recheck' }}
           RGSML_ENDPOINT_SWEEP: ${{ needs.route.outputs.profile == 'canonical-endpoints' }}
           RGSML_ACTUAL_ENDPOINTS: ${{ needs.route.outputs.profile == 'canonical-actual-endpoints' }}
         run: |
@@ -2476,7 +2478,12 @@ jobs:
           if ($env:RGSML_ACTUAL_ENDPOINTS -eq 'true') {
             $mode=@('--endpoint-sweep','--selected-pairs-only','--actual-product-case','album-masters-a-b','--actual-product-case','cross-genre-jazz-orchestral-reverse')
           }
-          if ($env:RGSML_V2_DOMAINS -eq "true") {
+          if ($env:RGSML_V2_LOUDNESS_RECHECK -eq "true") {
+            python ./tools/qualification/l3_public_music_v2.py --cache "$cache" --corpus "$corpus" --reports "$reports" --exe "$($exe[0].FullName)" --ffmpeg "$env:RGSML_PUBLIC_CORPUS_FFMPEG" --domain 3 --case album-masters-c-d
+            $code=$LASTEXITCODE
+            $detail=Join-Path $reports 'album-masters-c-d.txt'
+            if (Test-Path -LiteralPath $detail) { Get-Content -LiteralPath $detail -Tail 100 | Write-Host }
+          } elseif ($env:RGSML_V2_DOMAINS -eq "true") {
             $code=0
             $names=@('Tonal','Dynamics','Stereo','Loudness')
             '## V2 isolated domains — independent Fixed owners, not Sequential Apply' >> $env:GITHUB_STEP_SUMMARY
