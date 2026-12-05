@@ -63,18 +63,28 @@ struct MixedOrdinaryNativeSearch final {
     },[&]{
         // Capture the immutable M09 interval evidence while deriving the
         // bank once. V1 and its allocation order stay unchanged.
+        std::optional<m09_frozen::NativeFamilySeedBank> retained_bank;
         const auto v2_bank=[&](auto checked_allocate,const auto& protected_ids){
             auto bank=derive_bank(checked_allocate,protected_ids);
             if(bank){
                 const auto geometry=m09_frozen::derive_native_fixed_seed_geometry(fixed,originals,spec,
                     static_cast<std::uint32_t>(rate));
                 if(geometry)authority=v2_bank_frequency_authority(*bank,*geometry);
+                retained_bank=*bank;
             }
             return bank;
         };
         auto proposed=build_engine_v2_mixed_seeds(seed_request,allocate,v2_bank,cancellation);
-        if(!proposed||!extend_v2_frequency_inventories(seed_request,*proposed,authority,cancellation)||
-           !insert_v2_predictive_tonal_seed(seed_request,*proposed,fixed,amount,cancellation)||
+        if(!proposed||!extend_v2_frequency_inventories(seed_request,*proposed,authority,cancellation))
+            return std::optional<MixedOrdinarySeedStream>{};
+        MixedOrdinarySeedStream bank_pool;
+        if(retained_bank){
+            const auto full=v2_full_tonal_bank_pool(seed_request,*retained_bank,authority,cancellation);
+            if(!full)return std::optional<MixedOrdinarySeedStream>{};
+            bank_pool=*full;
+        }
+        if(!insert_v2_predictive_tonal_seed(seed_request,*proposed,fixed,amount,cancellation,
+                &bank_pool,retained_bank?retained_bank->tonal.size():0U)||
            !insert_v2_m19_compensated_tonal_seed(seed_request,*proposed,fixed,amount,cancellation))
             return std::optional<MixedOrdinarySeedStream>{};
         return proposed;
