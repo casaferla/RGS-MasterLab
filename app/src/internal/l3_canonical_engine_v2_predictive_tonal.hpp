@@ -109,11 +109,15 @@ struct PredictableTonalEffect final {
 [[nodiscard]] inline bool insert_v2_predictive_tonal_seed(
     const EngineSeedRequest& request,MixedOrdinarySeedStream& stream,
     const m11_frozen::NativeFixedPopulation& fixed,const m08_frozen::AmountConfig& amount,
-    const std::atomic<bool>* cancellation=nullptr) {
-    if(!valid_host_seed_output(request,stream))return false;
+    const std::atomic<bool>* cancellation=nullptr,
+    const MixedOrdinarySeedStream* bank_pool=nullptr,std::size_t native_prefixes=0U) {
+    if(!valid_host_seed_output(request,stream)||
+       (bank_pool&&!valid_host_seed_output(request,*bank_pool)))return false;
     const auto stopped=[&]{return cancellation&&cancellation->load(std::memory_order_acquire);};
     if(stopped())return false;
     auto& audit=stream.predictive_audit;
+    audit.native_prefixes=native_prefixes;
+    audit.bank_proposals=bank_pool?bank_pool->entries.size():0U;
     if(!request.corrective[0])return true;
     audit.state=PredictiveTonalState::missing_authority;
     if(!fixed.measured_fixed_tonal_spectrum||
@@ -134,29 +138,34 @@ struct PredictableTonalEffect final {
     const auto zero_loss=predictive_tonal_loss(*target,*zero);
     if(!zero_loss)return true;
     audit.zero_loss=zero_loss;
-    struct Scored final {std::size_t index;double loss;};
+    struct Scored final {const MixedOrdinarySeedStream* source;std::size_t index;double loss;};
     std::vector<Scored> eligible;
     const auto predict=[&](const CandidateDraft& draft){
         const auto eq=v2_predictable_tonal_effect(request.baseline,draft);
         return eq?predict_m20_tonal(source,common,floor,grid,
             eq->next?&*eq->next:nullptr,eq->prior?&*eq->prior:nullptr):std::nullopt;
     };
-    for(std::size_t i=0;i<stream.entries.size();++i){
-        if(stopped())return false;
-        const auto p=predict(*stream.entries[i].candidate);
-        if(!p)continue;
-        const auto loss=predictive_tonal_loss(*target,*p);
-        if(loss)eligible.push_back({i,*loss});
+    for(const auto* pool:std::array<const MixedOrdinarySeedStream*,2>{&stream,bank_pool}){
+        if(!pool)continue;
+        for(std::size_t i=0;i<pool->entries.size();++i){
+            if(stopped())return false;
+            const auto& candidate=*pool->entries[i].candidate;
+            if(std::any_of(eligible.begin(),eligible.end(),[&](const auto& e){
+                return e.source->entries[e.index].candidate->candidate_identity==candidate.candidate_identity;
+            }))continue;
+            const auto p=predict(candidate);
+            if(!p)continue;
+            const auto loss=predictive_tonal_loss(*target,*p);
+            if(loss)eligible.push_back({pool,i,*loss});
+        }
     }
     audit.scored=eligible.size();
     audit.state=PredictiveTonalState::no_scored_seed;
     if(eligible.empty())return true;
-    audit.state=PredictiveTonalState::no_budget_slot;
-    if(stream.entries.size()==request.budget.seed_attempts&&eligible.size()<2U)return true;
     std::stable_sort(eligible.begin(),eligible.end(),[](const auto& a,const auto& b){return a.loss<b.loss;});
-    const auto parent=eligible.front().index;
-    const auto& seed=*stream.entries[parent].candidate;
-    const auto& anchor=stream.anchors[parent];
+    const auto& parent=eligible.front();
+    const auto& seed=*parent.source->entries[parent.index].candidate;
+    const auto& anchor=parent.source->anchors[parent.index];
     const auto effect=v2_predictable_tonal_effect(request.baseline,seed);
     if(!effect)return true;
     std::vector<double> values;
@@ -206,7 +215,7 @@ struct PredictableTonalEffect final {
     if(stopped())return false;
     audit.best_loss=best;
     audit.state=PredictiveTonalState::no_proxy_improvement;
-    if(!(best+1e-9<eligible.front().loss&&best+1e-9<*zero_loss))return true;
+    if(!(best+1e-9<*zero_loss))return true;
     audit.state=PredictiveTonalState::duplicate;
     if(std::any_of(stream.entries.begin(),stream.entries.end(),[&](const auto& entry){return entry.candidate->candidate_identity==selected.candidate_identity;}))return true;
     audit.state=PredictiveTonalState::invalid_candidate;
@@ -218,9 +227,29 @@ struct PredictableTonalEffect final {
     for(const auto& c:anchor.bindings)requests.push_back(c.request);
     const auto rebound=search_coordinates(request.baseline,selected,requests,request.sample_rate,request.permissions);
     if(!rebound)return true;
-    auto entry=stream.entries[parent];entry.candidate=std::move(selected);
+    auto entry=parent.source->entries[parent.index];entry.candidate=std::move(selected);
     const auto additive=[&](const SeedStreamEntry& e){return e.candidate->chain.instances().size()>request.baseline.chain.instances().size();};
-    const auto index=stream.entries.size()<request.budget.seed_attempts?stream.entries.size():eligible.back().index;
+    std::size_t index=stream.entries.size();
+    if(index>=request.budget.seed_attempts){
+        audit.state=PredictiveTonalState::no_budget_slot;
+        // Prefer a redundant pure Tonal hypothesis, retaining the best
+        // original parent whenever possible. Otherwise replace only a
+        // duplicate pure Input Gain hypothesis, never a unique family.
+        for(auto it=eligible.rbegin();it!=eligible.rend();++it){
+            if(it->source!=&stream)continue;
+            if(parent.source==&stream&&it->index==parent.index)continue;
+            index=it->index;break;
+        }
+        if(index==stream.entries.size()){
+            std::vector<std::size_t> pure_gain;
+            for(std::size_t i=0;i<stream.entries.size();++i){
+                const auto changes=draft_delta(request.baseline,*stream.entries[i].candidate);
+                if(changes&&changes->size()==1U&&changes->front().slot==Slot::input_gain)pure_gain.push_back(i);
+            }
+            if(pure_gain.size()>1U)index=pure_gain.back();
+        }
+        if(index==stream.entries.size())return true;
+    }
     if(index==stream.entries.size()){
         if(additive(entry))++stream.additive;else ++stream.existing;
         stream.entries.push_back(std::move(entry));stream.anchors.push_back(*rebound);
@@ -229,7 +258,7 @@ struct PredictableTonalEffect final {
         if(additive(entry))++stream.additive;else ++stream.existing;
         stream.entries[index]=std::move(entry);stream.anchors[index]=*rebound;
     }
-    stream.predictive_tonal=PredictiveTonalWitness{index,eligible.front().loss,best,energy};
+    stream.predictive_tonal=PredictiveTonalWitness{index,*zero_loss,best,energy};
     audit.state=PredictiveTonalState::inserted;
     return valid_host_seed_output(request,stream);
 }
