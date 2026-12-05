@@ -118,23 +118,28 @@ struct PredictableTonalEffect final {
     for(const auto& c:anchor.bindings)values.push_back(c.initial_u);
     double best=eligible.front().loss;
     auto selected=seed;
-    // At most two bounded gain sweeps, on exact authorized coordinates.
-    // No new frequency or Q authority; no render budget increase.
+    // Bounded gain, frequency and shape sweeps, exclusively on the
+    // previously authenticated coordinates. No new render allowance.
     using F=m09_frozen::NativeField;
     for(double step:{1.0,0.5}){
         for(std::size_t i=0;i<anchor.bindings.size();++i){
             if(stopped())return false;
             const auto& c=anchor.bindings[i];
-            if(c.request.slot!=Slot::peq||c.request.field!=F::gain_db||!c.request.band||
+            if(c.request.slot!=Slot::peq||!c.request.band||
                std::find(effect->tunable_bands.begin(),effect->tunable_bands.end(),*c.request.band)==effect->tunable_bands.end())continue;
+            const auto field=c.request.field;
+            if(field!=F::gain_db&&field!=F::frequency_hz&&field!=F::q&&field!=F::shelf_slope)continue;
             const auto prior=c.transform.from_normalized(values[i]);
-            if(!prior||std::abs(*prior)>3.0)continue;
+            if(!prior||(field==F::gain_db&&std::abs(*prior)>3.0))continue;
             auto next_values=values;
             auto next_selected=selected;
             auto next_best=best;
             for(double sign:{-1.0,1.0}){
-                const auto physical=std::clamp(*prior+sign*step,-3.0,3.0);
-                if(physical==*prior)continue;
+                double physical=*prior;
+                if(field==F::gain_db)physical=std::clamp(*prior+sign*step,-3.0,3.0);
+                else if(field==F::frequency_hz)physical=*prior*std::exp2(sign*step/6.0);
+                else physical=*prior*std::exp2(sign*step/4.0);
+                if(physical==*prior||!std::isfinite(physical))continue;
                 const auto u=c.transform.to_normalized(physical);
                 if(!u)continue;
                 auto trial_values=values;trial_values[i]=*u;
