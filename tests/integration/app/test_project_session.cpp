@@ -3070,6 +3070,23 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             }
             if(run->stream.predictive_tonal){
                 const auto logProtectedCell=[&](std::size_t trial,const can::AttemptObservation& o){
+                    // Shadow rows retain exact measured Fixed/candidate
+                    // values and native allowance. Report every actual veto,
+                    // not the first canonical index alone.
+                    if(o.protection_shadow){
+                        std::size_t vetoes=0U;
+                        for(const auto& row:o.protection_shadow->rows){
+                            const auto& g=row.guard;
+                            if(!g.protected_by_m11_mask||!row.v1_excess||
+                               *row.v1_excess<=g.artistic_soft_margin)continue;
+                            ++vetoes;
+                            const auto& binding=a::m07_frozen::kBindings[row.binding_index];
+                            qInfo("V2 AB M20 predictor M11 veto arm=%s trial=%zu binding=%s component=%zu selector=%s fixed=%.17g reference=%.17g candidate=%.17g excess=%.17g margin=%.17g scale=%.17g",
+                                label,trial,std::string(binding.binding_id).c_str(),row.component_index,row.selector.c_str(),
+                                g.fixed_z,g.gold_z,g.candidate_z,*row.v1_excess,g.artistic_soft_margin,row.scale);
+                        }
+                        qInfo("V2 AB M20 predictor M11 veto count arm=%s trial=%zu count=%zu",label,trial,vetoes);
+                    }
                     const auto bad=o.protected_reason.first_bad_canonical_index;
                     if(!bad)return;
                     auto offset=*bad;
