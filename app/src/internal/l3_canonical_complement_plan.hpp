@@ -25,9 +25,9 @@ struct ComplementProposal final {
 // Tonal advantage. This is proposal order only, never a safety estimate.
 [[nodiscard]] inline bool coexistence_tonal_precedes(double a_tonal,double b_tonal,
     double a_dynamics,double b_dynamics,double strongest) noexcept {
-    const auto near=[strongest](double tonal){return tonal>=0.75*strongest;};
-    if(near(a_tonal)!=near(b_tonal))return near(a_tonal);
-    if(near(a_tonal)&&near(b_tonal)&&a_dynamics!=b_dynamics)return a_dynamics>b_dynamics;
+    const auto within_tonal_band=[strongest](double tonal){return tonal>=0.75*strongest;};
+    if(within_tonal_band(a_tonal)!=within_tonal_band(b_tonal))return within_tonal_band(a_tonal);
+    if(within_tonal_band(a_tonal)&&within_tonal_band(b_tonal)&&a_dynamics!=b_dynamics)return a_dynamics>b_dynamics;
     return a_tonal>b_tonal;
 }
 [[nodiscard]] inline std::optional<std::vector<ComplementProposal>> plan_seed_complements(
