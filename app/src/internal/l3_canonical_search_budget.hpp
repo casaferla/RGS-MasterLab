@@ -25,7 +25,7 @@ struct SearchBudget final {
     return budget.total_attempts>0U&&budget.total_attempts<=m10_frozen::kMaxRenderAnalyzeAttempts&&
         budget.seed_attempts>0U&&budget.seed_attempts<=32U&&budget.seed_attempts<budget.total_attempts&&
         budget.reserved_fresh_attempts==1U&&
-        budget.complement_attempts<=2U&&budget.peak_repair_attempts<=2U&&budget.tonal_gain_attempts<=2U&&
+        budget.complement_attempts<=3U&&budget.peak_repair_attempts<=2U&&budget.tonal_gain_attempts<=2U&&
         (static_cast<unsigned>(budget.complement_attempts>0U)+static_cast<unsigned>(budget.peak_repair_attempts>0U)+
          static_cast<unsigned>(budget.tonal_gain_attempts>0U)<=1U)&&
         budget.seed_attempts+budget.complement_attempts+budget.peak_repair_attempts+budget.tonal_gain_attempts+
@@ -34,10 +34,10 @@ struct SearchBudget final {
 }
 // A bounded V2 Joint complement phase is charged to the same host cap.
 // Leave the original policy intact when no legal reserve fits.
-[[nodiscard]] inline SearchBudget v2_joint_complement_budget(SearchBudget budget) noexcept {
+[[nodiscard]] inline SearchBudget v2_joint_complement_budget(SearchBudget budget,bool spectral_coexistence=false) noexcept {
     if(!valid_search_budget(budget)||budget.complement_attempts||budget.peak_repair_attempts||budget.tonal_gain_attempts)
         return budget;
-    for(const std::uint32_t count:{2U,1U}){
+    for(std::uint32_t count=spectral_coexistence?3U:2U;count>0U;--count){
         auto proposed=budget;proposed.complement_attempts=count;
         if(valid_search_budget(proposed))return proposed;
     }
