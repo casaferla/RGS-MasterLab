@@ -822,7 +822,20 @@ private slots:
             QCOMPARE(split->alternate.max_passes,1U);
             QVERIFY(!split->alternate.reserve_second_pass&&!split->alternate.gain_coupled_second_pass);
             QVERIFY(canonical::valid_idir_policy(split->primary)&&canonical::valid_idir_policy(split->alternate));
+            for(std::uint32_t used=0;used<=split->primary.max_attempts;++used){
+                const auto alternate=canonical::remaining_alternate_policy(*split,used);
+                QVERIFY(alternate);
+                QCOMPARE(alternate->max_attempts+used,count);
+                QCOMPARE(alternate->max_passes,alternate->max_attempts>=4U?2U:1U);
+                QVERIFY(canonical::valid_idir_policy(*alternate));
+            }
+            QVERIFY(!canonical::remaining_alternate_policy(*split,split->primary.max_attempts+1U));
         }
+        policy.balanced_residual_priority=true;
+        const auto split=canonical::split_idir_for_alternate(policy);QVERIFY(split);
+        const auto alternate=canonical::remaining_alternate_policy(*split,5U);
+        QVERIFY(alternate&&alternate->tonal_alternate_gain_first);
+        QCOMPARE(alternate->max_attempts,7U);
         policy.coordinate_pair_blocks=false;
         QVERIFY(!canonical::split_idir_for_alternate(policy));
     }
