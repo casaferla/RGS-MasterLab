@@ -3088,16 +3088,26 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                     const auto& ledger=result.search.refinement->ledger;
                     QVERIFY(ledger.reconciled());
                     joined=ledger.joined_attempts;companions=ledger.companion_completed;fallbacks=ledger.serial_fallbacks;
-                    for(const auto& attempt:ledger.attempts){
-                        witness.push_back(can::music_report::graph_digest(attempt.trial_identity));
+                    for(std::size_t i=0;i<ledger.attempts.size();++i){
+                        const auto& attempt=ledger.attempts[i];
+                        const auto graph=can::music_report::graph_digest(attempt.trial_identity);
+                        witness.push_back(graph);
                         witness.push_back(std::to_string(attempt.accepted));
-                        qInfo("V2 AB IDIR trial arm=%s slot=%u pass=%u measured=%d admitted=%d accepted=%d m20=%d",
-                            label,static_cast<unsigned>(attempt.block),attempt.pass_index,
-                            attempt.measured?1:0,attempt.admissible?1:0,attempt.accepted?1:0,attempt.m20_guided?1:0);
-                        if(attempt.observation)for(std::size_t d=0;d<4U;++d)
-                            qInfo("V2 AB IDIR domain arm=%s slot=%u domain=%zu raw_pct=%.17g",
-                                label,static_cast<unsigned>(attempt.block),d,
-                                100.0*attempt.observation->domain_proximity[d].value_or(std::numeric_limits<double>::quiet_NaN()));
+                        qInfo("V2 AB IDIR trial arm=%s index=%zu slot=%u pass=%u measured=%d admitted=%d accepted=%d m20=%d graph=%s",
+                            label,i,static_cast<unsigned>(attempt.block),attempt.pass_index,
+                            attempt.measured?1:0,attempt.admissible?1:0,attempt.accepted?1:0,attempt.m20_guided?1:0,graph.c_str());
+                        if(attempt.observation){
+                            const auto& observed=*attempt.observation;
+                            qInfo("V2 AB IDIR safety arm=%s index=%zu peak_pass=%d protected_pass=%d stereo_pass=%d peak_reason=%u protected_reason=%u peak_linear=%.17g ceiling_db_tp=%.17g",
+                                label,i,observed.peak_pass?1:0,observed.protected_pass?1:0,observed.stereo_pass?1:0,
+                                static_cast<unsigned>(observed.peak_reason),static_cast<unsigned>(observed.protected_reason.reason),
+                                observed.full_m16_peak.value_or(std::numeric_limits<double>::quiet_NaN()),
+                                observed.independent_ceiling.value_or(std::numeric_limits<double>::quiet_NaN()));
+                            for(std::size_t d=0;d<4U;++d)
+                                qInfo("V2 AB IDIR domain arm=%s index=%zu slot=%u domain=%zu raw_pct=%.17g",
+                                    label,i,static_cast<unsigned>(attempt.block),d,
+                                    100.0*observed.domain_proximity[d].value_or(std::numeric_limits<double>::quiet_NaN()));
+                        }
                     }
                 }
                 if(result.host_verified_proposal_ready()){
