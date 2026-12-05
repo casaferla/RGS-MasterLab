@@ -27,6 +27,7 @@ on:
           - engine-ab-parallel
           - engine-v2-ab
           - engine-v2-corpus
+          - engine-v2-domains
           - canonical-endpoints
           - canonical-actual-endpoints
           - canonical-recovery
@@ -2459,6 +2460,7 @@ jobs:
         shell: pwsh
         env:
           RGSML_V2_CORPUS: ${{ needs.route.outputs.profile == 'engine-v2-corpus' }}
+          RGSML_V2_DOMAINS: ${{ needs.route.outputs.profile == 'engine-v2-domains' }}
           RGSML_ENDPOINT_SWEEP: ${{ needs.route.outputs.profile == 'canonical-endpoints' }}
           RGSML_ACTUAL_ENDPOINTS: ${{ needs.route.outputs.profile == 'canonical-actual-endpoints' }}
         run: |
@@ -2474,7 +2476,31 @@ jobs:
           if ($env:RGSML_ACTUAL_ENDPOINTS -eq 'true') {
             $mode=@('--endpoint-sweep','--selected-pairs-only','--actual-product-case','album-masters-a-b','--actual-product-case','cross-genre-jazz-orchestral-reverse')
           }
-          if ($env:RGSML_V2_CORPUS -eq "true") {
+          if ($env:RGSML_V2_DOMAINS -eq "true") {
+            $code=0
+            $names=@('Tonal','Dynamics','Stereo','Loudness')
+            '## V2 isolated domains — independent Fixed owners, not Sequential Apply' >> $env:GITHUB_STEP_SUMMARY
+            foreach ($domain in 0..3) {
+              $domainReports=Join-Path $reports ("domain-"+$domain)
+              python ./tools/qualification/l3_public_music_v2.py --cache "$cache" --corpus "$corpus" --reports "$domainReports" --exe "$($exe[0].FullName)" --ffmpeg "$env:RGSML_PUBLIC_CORPUS_FFMPEG" --domain $domain
+              $domainCode=$LASTEXITCODE
+              if ($domainCode -ne 0) { $code=1 }
+              $summaryPath=Join-Path $domainReports 'endpoints.json'
+              "### $($names[$domain]) — harness exit=$domainCode" >> $env:GITHUB_STEP_SUMMARY
+              if (!(Test-Path -LiteralPath $summaryPath)) {
+                $code=1
+                'Missing endpoint summary' >> $env:GITHUB_STEP_SUMMARY
+                continue
+              }
+              $scoped=Get-Content -LiteralPath $summaryPath -Raw | ConvertFrom-Json
+              if ($null -eq $scoped.requested_domain -or $scoped.requested_domain -ne $domain -or $scoped.score_scope -ne 'global') { $code=1; continue }
+              "- Isolated score stats: $($scoped.isolated_requested_fresh_statistics_pct | ConvertTo-Json -Compress)" >> $env:GITHUB_STEP_SUMMARY
+              "- Global delta pp: $($scoped.global_delta_statistics_pp | ConvertTo-Json -Compress -Depth 6)" >> $env:GITHUB_STEP_SUMMARY
+              foreach ($case in $scoped.cases) {
+                "- $($case.id): $($case.outcome); global delta pp=$($case.global_delta_pp | ConvertTo-Json -Compress)" >> $env:GITHUB_STEP_SUMMARY
+              }
+            }
+          } elseif ($env:RGSML_V2_CORPUS -eq "true") {
             python ./tools/qualification/l3_public_music_v2.py --cache "$cache" --corpus "$corpus" --reports "$reports" --exe "$($exe[0].FullName)" --ffmpeg "$env:RGSML_PUBLIC_CORPUS_FFMPEG"
             $code=$LASTEXITCODE
           } else {
