@@ -36,6 +36,14 @@ namespace rgsml::app::l3_automatch::canonical {
     }
     if(result.refinement_seed&&!evidence_matches(*result.refinement_seed,*result.refinement_evidence))return false;
     if(result.tonal_alternate_selected&&!result.discarded_refinement)return false;
+    if(result.complements){
+        const auto& c=*result.complements;
+        if(c.tonal_alternate.has_value()!=c.alternate_domain.has_value()||
+           c.tonal_alternate.has_value()!=c.tonal_alternate_evidence.has_value())return false;
+        if(c.alternate_domain&&(*c.alternate_domain!=0U&&*c.alternate_domain!=2U))return false;
+        if(c.tonal_alternate&&(*c.tonal_alternate>=c.attempts.size()||
+           (c.winner&&*c.winner==*c.tonal_alternate)))return false;
+    }
     if(result.discarded_refinement){
         if(!result.refinement||!result.complements||!result.complements->tonal_alternate||
            !result.discarded_refinement->reconciled()||
