@@ -1,5 +1,5 @@
 import unittest
-from l3_mixed_ordinary_endpoint_evidence import attach_graph_evidence, parse_report, SEQUENTIAL_SEQUENCE
+from l3_mixed_ordinary_endpoint_evidence import attach_graph_evidence, parse_report, SEQUENTIAL_SEQUENCE, attach_sequential_deltas
 
 
 class EndpointEvidenceTests(unittest.TestCase):
@@ -54,6 +54,31 @@ class EndpointEvidenceTests(unittest.TestCase):
             parse_report(report.replace("Sequential-5-Tonal", "Sequential-5-Stereo"), SEQUENTIAL_SEQUENCE)
         with self.assertRaises(ValueError):
             parse_report(report.replace(",".join(["unavailable"]*5), "0,0,0,0,0"), SEQUENTIAL_SEQUENCE)
+
+    def test_sequential_deltas_preserve_regressions_and_missing_states(self):
+        def row(phase, values):
+            return dict(phase=phase, scores=dict(zip(
+                ("total", "tonal", "dynamics", "stereo", "loudness"), values)))
+        evidence = {"actions": [
+            row(SEQUENTIAL_SEQUENCE[0], (10, 20, 10, 5, 5)),
+            row(SEQUENTIAL_SEQUENCE[1], (12, 15, 30, 0, 3)),
+            row(SEQUENTIAL_SEQUENCE[2], (None, None, None, None, None)),
+            row(SEQUENTIAL_SEQUENCE[3], (20, 15, 30, 0, 35)),
+            row(SEQUENTIAL_SEQUENCE[4], (23, 30, 28, 0, 34)),
+        ]}
+        attach_sequential_deltas(evidence)
+        self.assertFalse(evidence["first_action_pre_state_measured"])
+        first, second, blocked, fourth, fifth = evidence["actions"]
+        self.assertIsNone(first["delta_from_previous_action_pp"]["tonal"])
+        self.assertEqual(second["delta_from_previous_action_pp"]["dynamics"], 20)
+        self.assertEqual(second["cross_domain_regressions_pp"],
+                         {"tonal": -5, "stereo": -5, "loudness": -2})
+        self.assertIsNone(blocked["delta_from_previous_action_pp"]["total"])
+        self.assertIsNone(fourth["delta_from_previous_action_pp"]["loudness"])
+        self.assertEqual(fourth["delta_from_first_observed_state_pp"]["loudness"], 30)
+        self.assertEqual(fifth["cross_domain_regressions_pp"], {"dynamics": -2, "loudness": -1})
+        self.assertEqual(evidence["cross_domain_regression_actions"],
+                         [SEQUENTIAL_SEQUENCE[1], SEQUENTIAL_SEQUENCE[4]])
 
     def test_typed_graph_and_timing_bound_to_pcm_outcomes(self):
         report = self.graph_report()
