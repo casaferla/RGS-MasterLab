@@ -1242,16 +1242,24 @@ private slots:
         std::array<std::optional<double>,4> proximity{0.01,std::nullopt,std::nullopt,0.5};
         using S=canonical::Slot;
         const auto choose=[&]{return canonical::weakest_domain_idir_slot(residuals,fixed,current,eligible,proximity);};
+        const auto reachable=[&]{return canonical::weakest_reachable_idir_domain(residuals,fixed,current,eligible,proximity);};
         QVERIFY(choose()==S::peq);
+        auto route=reachable();QVERIFY(route&&route->domain==0U&&route->slot==S::peq);
         eligible[1]=false;
-        QVERIFY(!choose()); // no fabricated substitute for unreachable Tonal
-        eligible[1]=true;
+        QVERIFY(!choose()); // strict historical helper remains unchanged
+        route=reachable();QVERIFY(route&&route->domain==3U&&route->slot==S::input_gain);
+        eligible.fill(false);
+        QVERIFY(!reachable());
+        eligible.fill(true);
         proximity[0]=0.7;
         QVERIFY(choose()==S::input_gain);
+        route=reachable();QVERIFY(route&&route->domain==3U&&route->slot==S::input_gain);
         proximity[0]=std::nullopt;
         QVERIFY(!choose()); // missing corrective measurement is not zero
+        QVERIFY(!reachable());
         proximity[0]=std::numeric_limits<double>::quiet_NaN();
         QVERIFY(!choose());
+        QVERIFY(!reachable());
     }
     void canonicalPairProposalsRespectBoundsAndCenter() {
         const auto base=canonical_fixture();QVERIFY(base);
