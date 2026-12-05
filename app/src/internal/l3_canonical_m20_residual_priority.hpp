@@ -135,6 +135,27 @@ struct M20LocatedLoss final {
     std::stable_sort(order.begin(),order.end(),[&](auto left,auto right){return weight[left]>weight[right];});
     return order;
 }
+// Inspect actual editable gain coordinates, not nominal module presence.
+[[nodiscard]] inline bool has_mixed_spectral_gain_coordinates(
+    const CandidateDraft& center,const CoordinateInventory& inventory) {
+    if(inventory.center_identity!=center.candidate_identity)return false;
+    bool tonal=false,side=false;
+    using F=m09_frozen::NativeField;
+    for(const auto& item:inventory.bindings){
+        const auto& req=item.request;
+        if(req.slot!=Slot::peq||req.field!=F::gain_db||!req.band)continue;
+        const auto pos=coordinate_instance_position(center,req);
+        if(!pos)continue;
+        const auto* eq=std::get_if<dsp::ParametricEqParameters>(&center.bindings[*pos].parameters);
+        if(!eq)continue;
+        for(const auto& band:eq->bands()){
+            if(band.band_id()!=*req.band||!band.enabled())continue;
+            tonal=tonal||band.routing()==dsp::EqRouting::STEREO;
+            side=side||band.routing()==dsp::EqRouting::SIDE;
+        }
+    }
+    return tonal&&side;
+}
 // When Tonal or Stereo owns this block, prefer its authenticated
 // spectral route. If that route has no usable coordinate overlap,
 // fall back to the full measured ordering without inventing evidence.
