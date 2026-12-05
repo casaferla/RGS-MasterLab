@@ -3013,6 +3013,35 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             QVERIFY(gate.valid_current);
             qInfo("V2 endpoint M11 fixed gate all_met=%d corrective_mask=%u",gate.all_requested_targets_met?1:0,
                 (gate.corrective[0]?1U:0U)|(gate.corrective[1]?2U:0U)|(gate.corrective[2]?4U:0U)|(gate.corrective[3]?8U:0U));
+            if(!gate.all_requested_targets_met){
+                std::string objectiveFailure;
+                const auto objective=m10::diagnostic_native_target_loss(*fixed,fixed->measured_fixed,
+                    policy.amount,gate.corrective,&objectiveFailure);
+                qInfo("V2 endpoint Fixed objective status=%u measured=%d detail=%s",
+                    static_cast<unsigned>(objective.status),objective.valid_measured()?1:0,objectiveFailure.c_str());
+                for(std::size_t d=0;d<4U;++d)
+                    qInfo("V2 endpoint Fixed objective domain=%zu loss=%.17g coverage=%.17g",d,
+                        objective.domain_loss[d].value_or(std::numeric_limits<double>::quiet_NaN()),
+                        objective.effective_coverage[d].value_or(std::numeric_limits<double>::quiet_NaN()));
+                if(!objective.valid_measured()){
+                    const auto guards=a::m11_frozen::bind_native_fixed_to_candidate(*fixed,fixed->measured_fixed,policy.amount);
+                    QVERIFY(guards);
+                    std::size_t k=0;
+                    for(std::size_t i=0;i<fixed->measured_fixed.size();++i){
+                        const auto& binding=a::m07_frozen::kBindings[i];
+                        for(const auto& component:fixed->measured_fixed[i].configured){
+                            QVERIFY(k<guards->size());
+                            const auto& guard=(*guards)[k++];
+                            if(!gate.corrective[static_cast<std::size_t>(binding.domain)])continue;
+                            qInfo("V2 endpoint Fixed objective binding=%s protected=%d required=%d support=%.17g P=%.17g G=%.17g F=%.17g",
+                                std::string(binding.binding_id).c_str(),guard.protected_by_m11_mask?1:0,
+                                guard.required_in_frozen_k?1:0,component.paired_native_support,
+                                guard.prepared_z,guard.gold_z,guard.fixed_z);
+                        }
+                    }
+                    QCOMPARE(k,guards->size());
+                }
+            }
             if(gate.all_requested_targets_met){
                 QVERIFY(base->matches(session.masteringChainState->chain(),session.masteringChainState->execution_bindings()));
                 QVERIFY(session.selector.processed_realization_snapshot()==beforePcm);
