@@ -152,7 +152,41 @@ def attach_graph_evidence(evidence, report):
     evidence["all_domains_comparable"] = all(a["scores"]["total"] is not None for a in evidence["actions"])
     # These are evidence flags, not release or V1-freeze authorization.
     evidence["actual_apply_witnesses"] = [a["phase"] for a in evidence["actions"] if a["applied"]]
+    if sequence == SEQUENTIAL_SEQUENCE:
+        attach_sequential_deltas(evidence)
     return evidence
+
+
+def attach_sequential_deltas(evidence):
+    """Signed score changes between adjacent measured states, not guessed Fixed."""
+    names = ("total", "tonal", "dynamics", "stereo", "loudness")
+    previous = None
+    first = None
+    regressions = []
+    for action in evidence["actions"]:
+        current = action["scores"]
+        domain = action["phase"].rsplit("-", 1)[1].lower()
+        if domain not in names[1:]:
+            raise ValueError("unknown Sequential domain")
+        # A first action has no measured pre-action baseline in this
+        # report. Never substitute zero or a different diagnostic owner.
+        delta = {k: (current[k] - previous[k] if previous is not None
+                     and current[k] is not None and previous[k] is not None else None)
+                 for k in names}
+        if first is None and any(current[k] is not None for k in names):
+            first = current
+        action["requested_domain"] = domain
+        action["delta_from_previous_action_pp"] = delta
+        action["delta_from_first_observed_state_pp"] = {
+            k: current[k] - first[k] if first is not None and current[k] is not None
+            and first[k] is not None else None for k in names}
+        action["cross_domain_regressions_pp"] = {
+            k: delta[k] for k in names[1:] if k != domain and delta[k] is not None and delta[k] < -1e-8}
+        if action["cross_domain_regressions_pp"]:
+            regressions.append(action["phase"])
+        previous = current
+    evidence["cross_domain_regression_actions"] = regressions
+    evidence["first_action_pre_state_measured"] = False
 
 
 def main():
