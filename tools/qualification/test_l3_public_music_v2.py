@@ -77,6 +77,33 @@ class AttestationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             attest(report, 0)
 
+    def test_unavailable_objective_is_attested_but_never_qualified(self):
+        lines = [line for line in fixture().splitlines()
+                 if "V2 AB fixed " in line or "role=AB-fixed " in line]
+        lines += [line.replace("role=AB-fixed ", "role=AB-fixed-global ")
+                  for line in list(lines) if "role=AB-fixed " in line]
+        lines += ["V2 endpoint scope domain=3 requested_mask=8",
+                  "V2 endpoint M11 fixed gate all_met=0 corrective_mask=8",
+                  "V2 endpoint Fixed objective status=1 measured=0 detail=frozen target status=1",
+                  "V2 endpoint blocked evidence domain=3 missing=1 met=2 residual=0 coverage=0.85 unchanged_owner=1",
+                  "V2 endpoint terminal=objective_unavailable domain=3 calls=0"]
+        report = "\n".join(lines)
+        result = attest(report, 3)
+        self.assertEqual(result["outcome"], "objective_unavailable")
+        self.assertFalse(result["candidate_ready"])
+        self.assertFalse(result["blocked_objective"]["quality_qualified"])
+        self.assertEqual(result["scores"], {})
+        self.assertEqual(result["attempt_accounting"], {"calls": 0, "fresh": 0})
+        for before, after in (("missing=1", "missing=0"), ("residual=0", "residual=1"),
+                              ("coverage=0.85", "coverage=0.59"), ("measured=0", "measured=1"),
+                              ("all_met=0", "all_met=1"), ("unchanged_owner=1", "unchanged_owner=0"),
+                              ("status=1", "status=2"), ("calls=0", "calls=1"),
+                              ("terminal=objective_unavailable", "terminal=fixed_already_satisfies")):
+            with self.subTest(before=before), self.assertRaises(ValueError):
+                attest(report.replace(before, after), 3)
+        with self.assertRaises(ValueError):
+            attest(report + "\nV2 AB search stage arm=V2-16-parallel stage=completed", 3)
+
     def test_scoped_summary_uses_global_scores_and_retains_regressions(self):
         from l3_public_music_endpoints import summarize
         fixed = {"0": 0.0, "1": 10.0, "2": 20.0, "3": 30.0, "total": 15.0}
