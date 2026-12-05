@@ -2984,6 +2984,9 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         qInfo("V2 AB M20 predictor fixed bins=%zu t01_cells=%zu target_cells=%zu available=%d",
             tonalSource.mean_linear_psd.size(),predictedFixed?predictedFixed->t01_db.size():0U,
             predictionTargets?predictionTargets->size():0U,predictionTargets?1:0);
+        // The real replay must actually supply usable spectral input;
+        // a silent predictor fallback is not a successful qualification.
+        QVERIFY(predictedFixed&&predictionTargets&&!predictionTargets->empty());
         const auto fixedProximity=a::m08_frozen::measure_native_gold_proximity(fixed->measured_fixed,policy.requested,true);
         QVERIFY(fixedProximity.canonical_population_current);
         qInfo("V2 AB fixed sha256=%s graph=%s total_cap=32 amount=1 ceiling=0",
