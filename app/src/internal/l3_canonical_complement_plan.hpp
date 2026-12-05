@@ -16,6 +16,8 @@ struct ComplementProposal final {
     double weakest_domain_advantage{};
     double tonal_advantage{};
     bool tonal_transplant{};
+    double stereo_advantage{};
+    bool stereo_transplant{};
 };
 [[nodiscard]] inline std::optional<std::vector<ComplementProposal>> plan_seed_complements(
     const Baseline& baseline,const std::vector<SeedStreamEntry>& stream,
@@ -68,13 +70,20 @@ struct ComplementProposal final {
             merged=merge_v2_tonal_transplant(baseline,parent,*stream[trial.stream_index].candidate,permissions,requested);
             transplant=merged.has_value();
         }
+        const double stereo_advantage=requested[2]?
+            *trial.observation->domain_proximity[2]-*winner->observation->domain_proximity[2]:0.0;
+        bool stereo_transplant=false;
+        if(!merged&&weakest_first&&stereo_advantage>0.0){
+            merged=merge_v2_stereo_transplant(baseline,parent,*stream[trial.stream_index].candidate,permissions,requested);
+            stereo_transplant=merged.has_value();
+        }
         if(!merged||std::find(seen_graphs.begin(),seen_graphs.end(),merged->candidate_identity)!=seen_graphs.end()||
            (admit&&!admit(*merged)))continue;
         // V2 defers deduplication between hypotheses until after ranking:
         // a compensated and an uncompensated donor can yield the same graph.
         // Do not discard the better measured donor just because it ran later.
         if(!weakest_first)seen_graphs.push_back(merged->candidate_identity);
-        proposals.push_back({*screen.winner,trial.stream_index,advantage,std::move(*merged),weak_advantage,tonal_advantage,transplant});
+        proposals.push_back({*screen.winner,trial.stream_index,advantage,std::move(*merged),weak_advantage,tonal_advantage,transplant,stereo_advantage,stereo_transplant});
     }
     std::stable_sort(proposals.begin(),proposals.end(),[weakest_first](const auto& a,const auto& b){
         if(weakest_first&&a.weakest_domain_advantage!=b.weakest_domain_advantage)
@@ -100,6 +109,14 @@ struct ComplementProposal final {
         });
         if(best!=proposals.begin()&&best->tonal_advantage>0.0)
             std::rotate(proposals.begin()+1,best,best+1);
+        else if(best==proposals.begin()&&best->tonal_advantage>0.0&&requested[2]){
+            // A second Tonal-only variant is less informative than an
+            // independently measured Stereo improvement when both fit.
+            const auto side=std::max_element(proposals.begin()+1,proposals.end(),[](const auto& a,const auto& b){
+                return a.stereo_advantage<b.stereo_advantage;
+            });
+            if(side->stereo_advantage>0.0)std::rotate(proposals.begin()+1,side,side+1);
+        }
     }
     if(proposals.size()>limit)proposals.erase(proposals.begin()+static_cast<std::ptrdiff_t>(limit),proposals.end());
     return proposals;
