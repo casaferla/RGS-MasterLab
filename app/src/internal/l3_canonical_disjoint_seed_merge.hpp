@@ -99,4 +99,54 @@ namespace rgsml::app::l3_automatch::canonical {
        merged->candidate_identity==donor.candidate_identity)return {};
     return merged;
 }
+// Recover the historical SIDE PEQ + Stereo Imager combination without
+// replacing a measured incumbent's Tonal PEQ, gain or terminal limiter.
+// Only an independently admissible stereo-only donor component is used.
+[[nodiscard]] inline std::optional<CandidateDraft> merge_v2_stereo_transplant(
+    const Baseline& baseline,const CandidateDraft& parent,const CandidateDraft& donor,
+    const SeedPermissions& permissions,const std::array<bool,4>& requested) {
+    if(!requested[2]||!direct_endpoint_candidate_permitted(baseline,parent,permissions,requested)||
+       !direct_endpoint_candidate_permitted(baseline,donor,permissions,requested))return {};
+    const auto left=draft_delta(baseline,parent),right=draft_delta(baseline,donor);
+    if(!left||!right||right->empty())return {};
+    const std::array<bool,4> stereo{false,false,true,false};
+    std::vector<SlotDelta> stereo_edits;
+    for(const auto& item:*right){
+        if(item.slot==Slot::peq||item.slot==Slot::stereo)stereo_edits.push_back(item);
+        else if(item.slot!=Slot::input_gain||!requested[3]||item.prior_bypass||item.next_bypass)return {};
+    }
+    if(stereo_edits.empty())return {};
+    const auto component=reconstruct_delta(baseline,stereo_edits);
+    if(!component||!direct_endpoint_candidate_permitted(baseline,*component,permissions,stereo))return {};
+    auto changes=*left;
+    for(const auto& edit:stereo_edits){
+        auto existing=std::find_if(changes.begin(),changes.end(),[&](const auto& item){return item.slot==edit.slot;});
+        if(existing==changes.end()){changes.push_back(edit);continue;}
+        if(existing->instance!=edit.instance)return {};
+        if(edit.slot==Slot::stereo){*existing=edit;continue;}
+        const auto pure=reconstruct_delta(baseline,std::span<const SlotDelta>{&*existing,1U});
+        if(!pure)return {};
+        if(direct_endpoint_candidate_permitted(baseline,*pure,permissions,stereo)){*existing=edit;continue;}
+        if(!requested[0]||existing->prior_bypass||existing->next_bypass||edit.prior_bypass||edit.next_bypass)return {};
+        const auto* fixed=std::get_if<dsp::ParametricEqParameters>(&existing->before);
+        const auto* incumbent=std::get_if<dsp::ParametricEqParameters>(&existing->after);
+        const auto* source=std::get_if<dsp::ParametricEqParameters>(&edit.after);
+        if(!fixed||!incumbent||!source||existing->before!=edit.before||
+           incumbent->bands().size()<fixed->bands().size()||source->bands().size()<fixed->bands().size())return {};
+        std::vector<dsp::EqBandParameters> bands;
+        for(std::size_t i=0;i<fixed->bands().size();++i)
+            bands.push_back(fixed->bands()[i].routing()==dsp::EqRouting::SIDE?source->bands()[i]:incumbent->bands()[i]);
+        for(std::size_t i=fixed->bands().size();i<incumbent->bands().size();++i)
+            if(incumbent->bands()[i].routing()==dsp::EqRouting::STEREO)bands.push_back(incumbent->bands()[i]);
+        for(std::size_t i=fixed->bands().size();i<source->bands().size();++i)
+            if(source->bands()[i].routing()==dsp::EqRouting::SIDE)bands.push_back(source->bands()[i]);
+        const auto payload=dsp::ParametricEqParameters::create(std::move(bands));
+        if(!payload)return {};
+        existing->after=*payload.value();
+    }
+    const auto merged=reconstruct_delta(baseline,changes);
+    if(!merged||!direct_endpoint_candidate_permitted(baseline,*merged,permissions,requested)||
+       merged->candidate_identity==parent.candidate_identity||merged->candidate_identity==donor.candidate_identity)return {};
+    return merged;
+}
 } // namespace rgsml::app::l3_automatch::canonical
