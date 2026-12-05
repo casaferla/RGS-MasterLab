@@ -2206,6 +2206,35 @@ private slots:
         mixedSource.entries={sideParent->entry,p->entry};mixedSource.anchors={sideParent->anchor,p->anchor};mixedSource.existing=2U;
         const auto mixedAnchor=canonical::v2_complement_anchor(jointRequest,mixedSource,*mixedTransplant,bankAuthority);
         QVERIFY(mixedAnchor&&mixedAnchor->center_identity==mixedTransplant->candidate_identity);
+        // M19 compensation may differ from the incumbent gain. The
+        // new hypothesis must retain the incumbent's exact gain payload.
+        const auto donorGain=canonical_gain_fixture_draft(*base,0.25);QVERIFY(donorGain);
+        const auto compensated=canonical::build_v2_retained_pair(jointRequest,*p->entry.candidate,*donorGain);
+        QVERIFY(compensated);
+        const auto recoveredMixed=canonical::merge_v2_tonal_transplant(*base,*sideParent->entry.candidate,*compensated->entry.candidate,all,jointDomains);
+        QVERIFY(recoveredMixed);
+        QVERIFY(recoveredMixed->candidate_identity==mixedTransplant->candidate_identity);
+        QVERIFY(recoveredMixed->bindings[0]==gain->bindings[0]);
+        canonical::MixedOrdinarySeedStream compensatedSource;
+        compensatedSource.entries={sideParent->entry,compensated->entry};
+        compensatedSource.anchors={sideParent->anchor,compensated->anchor};compensatedSource.existing=2U;
+        const auto compensatedAnchor=canonical::v2_complement_anchor(jointRequest,compensatedSource,*recoveredMixed,bankAuthority);
+        QVERIFY(compensatedAnchor&&compensatedAnchor->center_identity==recoveredMixed->candidate_identity);
+        const std::vector<canonical::SeedStreamEntry> donorStream{sideParent->entry,p->entry,compensated->entry};
+        auto donorScreen=canonical::screen_canonical_seeds(donorStream,canonical_loudness_cost(9.0),3U,
+            [&](const canonical::CandidateDraft& trial){
+                return std::optional{canonical_scheduler_fixture_evidence(trial,
+                    trial.candidate_identity==sideParent->entry.candidate->candidate_identity?1.0:2.0)};
+            });
+        QVERIFY(donorScreen&&donorScreen->winner&&*donorScreen->winner==0U);
+        for(auto& row:donorScreen->trials){
+            QVERIFY(row.observation&&row.admissible);
+            row.observation->domain_proximity={0.1+0.1*static_cast<double>(row.stream_index),0.4,0.4,0.4};
+        }
+        const auto donorPlan=canonical::plan_seed_complements(*base,donorStream,*donorScreen,all,jointDomains,2U,{},true);
+        QVERIFY(donorPlan&&donorPlan->size()==1U);
+        QCOMPARE(donorPlan->front().complement_index,std::size_t{2});
+        QVERIFY(donorPlan->front().draft.candidate_identity==mixedTransplant->candidate_identity);
         const auto half=canonical::v2_backoff_tonal_gain(t,*p->entry.candidate,p->anchor,0.5);
         QVERIFY(half);
         const auto& halfBands=std::get<dsp::ParametricEqParameters>(half->bindings[1].parameters).bands();
