@@ -747,6 +747,8 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
     const bool canonicalVmSmoke=!fullTrackBenchmark&&qEnvironmentVariableIntValue("RGSML_L3_CANONICAL_VIEWMODEL_SMOKE")==1;
     const bool mixedOrdinaryMode=qEnvironmentVariableIntValue("RGSML_L3_MIXED_ORDINARY_SEARCH")==1;
     const bool mixedOrdinaryMusic=fullTrackBenchmark&&mixedOrdinaryMode;
+    const bool sequentialMusic=qEnvironmentVariableIntValue("RGSML_L3_SEQUENTIAL_MUSIC")==1;
+    QVERIFY(!sequentialMusic||mixedOrdinaryMusic);
     const bool mixedOrdinarySmoke=!fullTrackBenchmark&&mixedOrdinaryMode;
     QVERIFY(!mixedOrdinaryMusic||(nativeRateHz==44100U&&
         qEnvironmentVariableIntValue("RGSML_L3_CANONICAL_MUSIC_DIAGNOSTIC")==1&&
@@ -1217,14 +1219,24 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             // One changed-path qualification on the pinned musical pair.
             // Joint and subsequent Sequential are distinct user actions,
             // not two independent legacy optimizer campaigns.
-            for(const auto domain:{-1,0}) {
+            // The opt-in Sequential campaign uses real accepted Product
+            // graphs across five user actions, not independent Fixed owners.
+            const std::vector<int> domainActions=sequentialMusic?
+                std::vector<int>{0,1,2,3,0}:std::vector<int>{-1,0};
+            const std::array<const char*,4> domainNames{"Tonal","Dynamics","Stereo","Loudness"};
+            std::size_t actionOrdinal=0U;
+            for(const auto domain:domainActions) {
+                ++actionOrdinal;
                 const auto beforeIds=ids();
                 const auto beforeBindings=session.masteringChainState->execution_bindings();
                 const auto beforeNodes=session.masteringChainState->chain().instances();
                 const std::vector<dsp::ModuleInstance> beforeInstances(beforeNodes.begin(),beforeNodes.end());
                 const auto beforePcm=session.selector.processed_realization_snapshot();QVERIFY(beforePcm);
                 const auto beforeDigest=app::internal::native_pcm_sha256(beforePcm->view());
-                const auto phaseName=domain<0?"Joint":"Sequential-Tonal";
+                const std::string phaseNameStorage=sequentialMusic?
+                    "Sequential-"+std::to_string(actionOrdinal)+"-"+domainNames[static_cast<std::size_t>(domain)]:
+                    (domain<0?"Joint":"Sequential-Tonal");
+                const auto* phaseName=phaseNameStorage.c_str();
                 const auto priorGraph=graphDigest();QCOMPARE(priorGraph.size(),qsizetype{64});
                 QVERIFY(domain<0?vm.startJoint():vm.startDomain(domain));
                 QTRY_VERIFY_WITH_TIMEOUT(!vm.busy(),1500000);
@@ -1233,6 +1245,15 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                 QCOMPARE(graphDigest(),priorGraph);
                 if(!vm.can_adopt()) {
                     const auto status=vm.status_text();
+                    if(sequentialMusic&&status==QStringLiteral("OBJECTIVE UNAVAILABLE")){
+                        QVERIFY(vm.error_text()==QStringLiteral("L3_CANONICAL_OBJECTIVE_UNAVAILABLE"));
+                        QVERIFY(!vm.can_copy_verification_diagnostics());
+                        qInfo("Mixed ordinary music %s: outcome=objective_unavailable unchanged PCM=%s scores=unavailable,unavailable,unavailable,unavailable,unavailable slots=%zu",
+                            phaseName,qPrintable(beforeDigest),beforeIds.size());
+                        qInfo("Mixed ordinary graph %s: before=%s after=%s elapsed=%s",phaseName,
+                            qPrintable(priorGraph),qPrintable(graphDigest()),qPrintable(vm.elapsed_time_text()));
+                        continue;
+                    }
                     QVERIFY2((status==QStringLiteral("NO ADMISSIBLE CANDIDATE")||status==QStringLiteral("NO IMPROVING CANDIDATE")||status==QStringLiteral("NO FINAL CANDIDATE"))||
                         status==QStringLiteral("NO CORRECTION REQUIRED"),
                         qPrintable(status+QStringLiteral(" / ")+vm.error_text()+QStringLiteral("\n")+vm.failure_diagnostics_text()));
