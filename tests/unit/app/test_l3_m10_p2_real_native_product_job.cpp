@@ -805,6 +805,22 @@ private slots:
         screen->cancelled=true;
         QVERIFY(!canonical::plan_seed_complements(*base,stream,*screen,allow,requested,2U));
     }
+    void canonicalTonalAlternateRequiresAdmittedMeasuredImprovement() {
+        canonical::SeedScreenEntry trial{};
+        trial.measured=true;trial.admissible=true;trial.balanced_target=0.8;
+        trial.observation.emplace();
+        trial.observation->domain_proximity[0]=0.05;
+        const auto eligible=[&]{return canonical::eligible_tonal_complement_alternate(trial,0.0,1.0);};
+        QVERIFY(eligible());
+        trial.admissible=false;QVERIFY(!eligible());
+        trial.admissible=true;trial.measured=false;QVERIFY(!eligible());
+        trial.measured=true;trial.balanced_target=1.0;QVERIFY(!eligible());
+        trial.balanced_target=0.8;
+        QVERIFY(!canonical::eligible_tonal_complement_alternate(trial,0.06,1.0));
+        trial.observation->domain_proximity[0]=0.0;QVERIFY(!eligible());
+        trial.observation->domain_proximity[0].reset();QVERIFY(!eligible());
+        trial.observation->domain_proximity[0]=std::numeric_limits<double>::quiet_NaN();QVERIFY(!eligible());
+    }
     void canonicalComplementPrioritizesWeakestRequestedDomain() {
         const auto base=canonical_fixture(false);QVERIFY(base);
         const auto gain=canonical_gain_fixture_draft(*base,0.5);QVERIFY(gain);
