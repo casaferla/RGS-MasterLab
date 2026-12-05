@@ -6,10 +6,15 @@ import math
 import re
 from pathlib import Path
 
+LEGACY_SEQUENCE = ("Joint", "Sequential-Tonal")
+SEQUENTIAL_SEQUENCE = ("Sequential-1-Tonal", "Sequential-2-Dynamics", "Sequential-3-Stereo",
+                       "Sequential-4-Loudness", "Sequential-5-Tonal")
+PHASE_PATTERN = r"(Joint|Sequential-Tonal|Sequential-[1-5]-(?:Tonal|Dynamics|Stereo|Loudness))"
+
 INITIAL = re.compile(r"Mixed ordinary music: initial PCM=([a-f0-9]{64}) slots=(\d+)$")
 ACTION = re.compile(
-    r"Mixed ordinary music (Joint|Sequential-Tonal): outcome="
-    r"(actual_numerical_pass|no_candidate|no_correction) "
+    r"Mixed ordinary music " + PHASE_PATTERN + r": outcome="
+    r"(actual_numerical_pass|no_candidate|no_correction|objective_unavailable) "
     r"(unchanged )?PCM=([a-f0-9]{64}) scores=([^\s]+) slots=(\d+)$"
 )
 ARCHIVE = re.compile(r"Mixed ordinary music: archive reopened exact IDs bindings PCM=([a-f0-9]{64})$")
@@ -36,7 +41,7 @@ def scores(value):
     return dict(zip(("total", "tonal", "dynamics", "stereo", "loudness"), parsed))
 
 
-def parse_report(report):
+def parse_report(report, sequence=LEGACY_SEQUENCE):
     """Check exact chronological witnesses, including unchanged PCM on failure.
 
     The test itself independently verifies M13, protections, graph bindings
@@ -46,7 +51,7 @@ def parse_report(report):
     actions = []
     archive = None
     for line in report.splitlines():
-        if "Mixed ordinary music:" in line or "Mixed ordinary music Joint:" in line or "Mixed ordinary music Sequential-Tonal:" in line:
+        if "Mixed ordinary music" in line:
             line = line.rstrip()
             match = INITIAL.search(line)
             if match:
@@ -58,10 +63,10 @@ def parse_report(report):
                 continue
             match = ACTION.search(line)
             if match:
-                if initial is None or archive is not None or len(actions) >= 2:
+                if initial is None or archive is not None or len(actions) >= len(sequence):
                     raise ValueError("misordered action witness")
                 phase, outcome, unchanged, pcm, raw, count = match.groups()
-                if phase != ("Joint", "Sequential-Tonal")[len(actions)]:
+                if phase != sequence[len(actions)]:
                     raise ValueError("wrong endpoint sequence")
                 prior = actions[-1] if actions else initial
                 slots = int(count)
@@ -72,15 +77,18 @@ def parse_report(report):
                     raise ValueError("inconsistent applied outcome")
                 if not applied and (not unchanged or pcm != prior["pcm"] or slots != prior["slots"]):
                     raise ValueError("negative endpoint changed Fixed")
+                parsed = scores(raw)
+                if outcome == "objective_unavailable" and (sequence == LEGACY_SEQUENCE or any(v is not None for v in parsed.values())):
+                    raise ValueError("unavailable objective cannot claim scores")
                 actions.append(dict(phase=phase, outcome=outcome, pcm=pcm, slots=slots,
-                                    scores=scores(raw), applied=applied))
+                                    scores=parsed, applied=applied))
                 continue
             match = ARCHIVE.search(line)
             if match:
-                if archive is not None or len(actions) != 2 or match[1] != actions[-1]["pcm"]:
+                if archive is not None or len(actions) != len(sequence) or match[1] != actions[-1]["pcm"]:
                     raise ValueError("archive does not match final accepted PCM")
                 archive = match[1]
-    if initial is None or len(actions) != 2 or archive is None:
+    if initial is None or len(actions) != len(sequence) or archive is None:
         raise ValueError("incomplete endpoint evidence")
     return dict(schema="rgsml.mixed-ordinary-endpoints/1", initial=initial, actions=actions,
                 archive_pcm=archive, both_applied=all(a["applied"] for a in actions))
@@ -88,7 +96,7 @@ def parse_report(report):
 
 GRAPH_INITIAL = re.compile(r"Mixed ordinary graph: initial SHA256=([a-f0-9]{64})$")
 GRAPH_ACTION = re.compile(
-    r"Mixed ordinary graph (Joint|Sequential-Tonal): before=([a-f0-9]{64}) "
+    r"Mixed ordinary graph " + PHASE_PATTERN + r": before=([a-f0-9]{64}) "
     r"after=([a-f0-9]{64}) elapsed=(\d+):([0-5]\d)\.(\d)$"
 )
 GRAPH_ARCHIVE = re.compile(
@@ -98,6 +106,9 @@ GRAPH_ARCHIVE = re.compile(
 
 
 def attach_graph_evidence(evidence, report):
+    sequence = tuple(action["phase"] for action in evidence["actions"])
+    if sequence not in (LEGACY_SEQUENCE, SEQUENTIAL_SEQUENCE):
+        raise ValueError("unknown graph sequence")
     """Bind the typed graph and wall clock to the already checked PCM sequence."""
     initial = None
     actions = []
@@ -114,7 +125,7 @@ def attach_graph_evidence(evidence, report):
             continue
         match = GRAPH_ACTION.search(line)
         if match:
-            if initial is None or archive is not None or len(actions) >= 2:
+            if initial is None or archive is not None or len(actions) >= len(sequence):
                 raise ValueError("misordered graph action")
             phase, before, after, minutes, seconds, tenths = match.groups()
             action = evidence["actions"][len(actions)]
@@ -128,16 +139,16 @@ def attach_graph_evidence(evidence, report):
             continue
         match = GRAPH_ARCHIVE.search(line)
         if match:
-            if archive is not None or len(actions) != 2 or match[1] != actions[-1]["after"]:
+            if archive is not None or len(actions) != len(sequence) or match[1] != actions[-1]["after"]:
                 raise ValueError("archive graph does not match last accepted action")
             archive = dict(before=match[1], reopened=match[2])
-    if initial is None or len(actions) != 2 or archive is None:
+    if initial is None or len(actions) != len(sequence) or archive is None:
         raise ValueError("incomplete typed graph evidence")
     evidence["initial"]["graph_sha256"] = initial
     for action, graph in zip(evidence["actions"], actions):
         action["graph"] = graph
     evidence["archive_graph"] = archive
-    evidence["schema"] = "rgsml.mixed-ordinary-endpoints/2"
+    evidence["schema"] = "rgsml.mixed-ordinary-endpoints/2" if sequence == LEGACY_SEQUENCE else "rgsml.product-sequential-endpoints/1"
     evidence["all_domains_comparable"] = all(a["scores"]["total"] is not None for a in evidence["actions"])
     # These are evidence flags, not release or V1-freeze authorization.
     evidence["actual_apply_witnesses"] = [a["phase"] for a in evidence["actions"] if a["applied"]]
