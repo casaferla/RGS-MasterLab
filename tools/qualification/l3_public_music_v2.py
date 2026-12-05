@@ -1,0 +1,196 @@
+"""Independent V2 parallel corpus replay; no historical V1 parser or Apply claim."""
+import argparse
+import json
+import math
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import time
+
+from l3_public_music_corpus import PAIRS, ENDPOINT_PAIRS, RATE, SECONDS, HISTORICAL_EXCLUSIONS, digest, prepare, pair_pcm_evidence
+from l3_public_music_endpoints import summarize
+
+ARM = "V2-16-parallel"
+DOMAINS = ("0", "1", "2", "3", "total")
+TERMINALS = {"verified_candidate", "fresh_rejected", "no_improvement",
+             "no_admissible_candidate", "no_proposal"}
+
+
+def rows(report, marker):
+    return [dict(re.findall(r"([a-zA-Z0-9_]+)=([^\s]+)", line.split(marker, 1)[1]))
+            for line in report.splitlines() if marker in line]
+
+
+def one(report, marker):
+    result = rows(report, marker)
+    if len(result) != 1:
+        raise ValueError("missing or duplicate " + marker)
+    return result[0]
+
+
+def sha(value):
+    return isinstance(value, str) and re.fullmatch(r"[a-f0-9]{64}", value) is not None
+
+
+def scores(report, role):
+    result = {}
+    for marker in ("Canonical music proximity ", "Canonical music total "):
+        for row in rows(report, marker):
+            if row.get("role") != role:
+                continue
+            key = row.get("domain", "total")
+            if key not in DOMAINS or key in result:
+                raise ValueError("unexpected or duplicate score coordinate")
+            value = float(row["raw_pct"])
+            result[key] = value if math.isfinite(value) else None
+    if set(result) != set(DOMAINS):
+        raise ValueError("incomplete score witness: " + role)
+    return result
+
+
+def attest(report):
+    fixed = one(report, "V2 AB fixed ")
+    if not sha(fixed.get("sha256")) or not sha(fixed.get("graph")) or (
+            fixed.get("total_cap"), fixed.get("amount"), fixed.get("ceiling")) != ("32", "1", "0"):
+        raise ValueError("wrong Fixed policy or identity")
+    if one(report, "V2 AB mode=").get("mode") is not None:
+        raise ValueError("unexpected mode format")
+    modes = [line.split("V2 AB mode=", 1)[1].strip()
+             for line in report.splitlines() if "V2 AB mode=" in line]
+    if modes != ["parallel-only"]:
+        raise ValueError("not a focused V2 parallel replay")
+    if report.count("V2 AB complete: matched original and Fixed populations, no Product publication") != 1:
+        raise ValueError("missing unchanged owner witness")
+    budget = one(report, "V2 AB budget ")
+    if any(budget.get(k) != v for k, v in
+           dict(arm=ARM, total="32", seed="16", idir="12", fresh_reserved="1").items()):
+        raise ValueError("wrong engine budget")
+    arm = one(report, "V2 AB arm=")
+    # arm= is part of the marker, so parse it separately.
+    arm_lines = [line.split("V2 AB arm=", 1)[1] for line in report.splitlines()
+                 if "V2 AB arm=" in line]
+    if len(arm_lines) != 1 or not arm_lines[0].startswith(ARM + " "):
+        raise ValueError("unexpected extra or non-V2 arm")
+    terminal = arm["terminal"]
+    if terminal not in TERMINALS or arm["seed_cap"] != "16":
+        raise ValueError("invalid native terminal")
+    counts = {k: int(arm[k]) for k in ("seeds", "existing", "additive", "calls", "receipts", "fresh", "wall_ms")}
+    if (any(v < 0 for v in counts.values()) or counts["seeds"] > 16 or
+            counts["existing"] + counts["additive"] != counts["seeds"] or
+            counts["calls"] > 32 or counts["fresh"] > 1 or
+            counts["receipts"] > counts["calls"] - counts["fresh"]):
+        raise ValueError("native budget does not reconcile")
+    trials = rows(report, "V2 AB trial ")
+    if any(t.get("arm") != ARM for t in trials):
+        raise ValueError("unexpected trial arm")
+    seed_rows = [t for t in trials if "measured" in t]
+    indices = [int(t["index"]) for t in seed_rows]
+    if len(set(indices)) != len(indices) or any(i < 0 or i >= counts["seeds"] for i in indices):
+        raise ValueError("ambiguous seed ledger")
+    if any(t["measured"] not in ("0", "1") or t["admissible"] not in ("0", "1")
+           or int(t["admissible"]) > int(t["measured"]) for t in seed_rows):
+        raise ValueError("invalid admission ledger")
+    verified = rows(report, "V2 AB verified ")
+    fresh = {}
+    if terminal == "verified_candidate":
+        if counts["fresh"] != 1 or len(verified) != 1 or verified[0].get("arm") != ARM or not (
+                sha(verified[0].get("pcm")) and sha(verified[0].get("graph"))):
+            raise ValueError("missing fresh native verification")
+        fresh = scores(report, ARM)
+    elif verified or rows(report, "Canonical music total role=" + ARM):
+        raise ValueError("unverified candidate claimed as a fresh score")
+    if terminal == "fresh_rejected" and counts["fresh"] != 1:
+        raise ValueError("missing rejected fresh attempt")
+    if terminal != "verified_candidate" and terminal != "fresh_rejected" and counts["fresh"]:
+        raise ValueError("unexpected fresh attempt")
+    runtime = one(report, "V2 AB parallel only ")
+    if runtime.get("runtime_clean") != "1":
+        raise ValueError("parallel runtime not reconciled")
+    coverage = rows(report, "V2 AB DSP coverage ")
+    if len(coverage) != 7 or len({c.get("family") for c in coverage}) != 7:
+        raise ValueError("incomplete DSP family evidence")
+    for row in coverage:
+        generated, measured, admitted, winner = (int(row[k]) for k in
+            ("generated", "measured", "admitted", "verified_winner"))
+        if row.get("arm") != ARM or not 0 <= admitted <= measured <= generated <= counts["seeds"] or winner not in (0, 1):
+            raise ValueError("invalid DSP family evidence")
+        if winner and not verified:
+            raise ValueError("unverified DSP winner")
+    outcome = "qualified_diagnostic_candidate" if verified else terminal
+    return dict(outcome=outcome, candidate_ready=bool(verified), scores={"fresh": fresh} if verified else {},
+                fixed_scores=scores(report, "AB-fixed"), terminal=terminal,
+                fixed_digest=fixed["sha256"], fixed_graph=fixed["graph"],
+                fresh_identity=verified[0] if verified else None,
+                attempt_accounting=counts, runtime=runtime, dsp_coverage=coverage)
+
+
+def run_cases(exe, corpus, reports, sources, errors, decoder, pairs):
+    reports.mkdir(parents=True, exist_ok=True)
+    manifest = dict(schema="rgsml.public-corpus/1", engine="V2", parallel=True,
+                    commit=os.environ.get("GITHUB_SHA"), executable_sha256=digest(exe),
+                    rate=RATE, seconds=SECONDS, sources=sources, acquisition_errors=errors,
+                    decoder=decoder, amount=[1, 1, 1, 1, 1], policy="Strict",
+                    diagnostic_only=True, idir_mode="v2-parallel",
+                    historical_exclusions=list(HISTORICAL_EXCLUSIONS), cases=[])
+    for case, source, reference, category in pairs:
+        record = dict(id=case, source=source, reference=reference, category=category)
+        manifest["cases"].append(record)
+        started = time.monotonic()
+        missing = [n for n in (source, reference) if n not in sources]
+        if missing:
+            record.update(harness_pass=False, outcome="acquisition_failed", missing_sources=missing, scores={})
+        else:
+            log = reports / (case + ".txt")
+            env = {k: v for k, v in os.environ.items()
+                   if not k.startswith(("RGSML_L3_", "RGSML_AM_"))}
+            env.update(RGSML_L3_BENCH_SOURCE_WAV=str(corpus / (source + ".wav")),
+                       RGSML_L3_BENCH_REFERENCE_WAV=str(corpus / (reference + ".wav")),
+                       RGSML_L3_E2E_RATE=str(RATE), QTEST_FUNCTION_TIMEOUT="4200000",
+                       RGSML_AM_PAR_REPLAY_MODE="serial",
+                       RGSML_L3_CANONICAL_MUSIC_DIAGNOSTIC="1",
+                       RGSML_L3_FULL_AMOUNT_CONTROL="1",
+                       RGSML_L3_V2_RESEARCH_AB="1", RGSML_L3_V2_PARALLEL_ONLY="1")
+            try:
+                record["pair_pcm"] = pair_pcm_evidence(corpus, sources, source, reference)
+                log.unlink(missing_ok=True)
+                run = subprocess.run([str(exe), "nativeMeasuredWinnerUsesRealQtM12AndM13:44k1",
+                                      "-maxwarnings", "0", "-o", str(log) + ",txt"],
+                                     env=env, timeout=4200)
+                record["exit_code"] = run.returncode
+                report = log.read_text(encoding="utf-8", errors="replace") if log.exists() else ""
+                record["report_sha256"] = digest(log) if log.is_file() else None
+                if run.returncode:
+                    raise ValueError("native V2 harness exit " + str(run.returncode))
+                record.update(attest(report), harness_pass=True)
+            except (OSError, EOFError, subprocess.TimeoutExpired, ValueError, KeyError) as error:
+                record.update(harness_pass=False, outcome="native_v2_harness_failed", error=str(error), scores={})
+        record["elapsed_seconds"] = round(time.monotonic() - started, 3)
+        (reports / "manifest.json").write_text(json.dumps(manifest, indent=2, allow_nan=False), encoding="utf-8")
+    (reports / "endpoints.json").write_text(json.dumps(summarize(manifest), indent=2, allow_nan=False), encoding="utf-8")
+    print(json.dumps(manifest, indent=2, allow_nan=False))
+    return not errors and all(c["harness_pass"] for c in manifest["cases"])
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    for name in ("cache", "corpus", "reports", "exe"):
+        parser.add_argument("--" + name, type=Path, required=True)
+    parser.add_argument("--ffmpeg", required=True)
+    parser.add_argument("--both-directions", action="store_true")
+    args = parser.parse_args()
+    decoder = shutil.which(args.ffmpeg)
+    if decoder is None:
+        raise ValueError("lossless decoder unavailable")
+    decoder = Path(decoder).resolve()
+    version = subprocess.run([str(decoder), "-version"], check=True,
+                             capture_output=True, text=True).stdout.splitlines()[0]
+    sources, errors = prepare(args.cache.resolve(), args.corpus.resolve(), str(decoder))
+    return 0 if run_cases(args.exe.resolve(), args.corpus.resolve(), args.reports.resolve(),
+                          sources, errors, dict(version=version, sha256=digest(decoder)),
+                          ENDPOINT_PAIRS if args.both_directions else PAIRS) else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
