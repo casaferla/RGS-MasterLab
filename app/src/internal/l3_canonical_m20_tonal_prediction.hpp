@@ -185,6 +185,24 @@ struct TonalPredictionCell final {
        projected.artistic_soft_margin<0.0)return {};
     return std::max(0.0,*candidate_excess-std::max(*fixed_excess,projected.artistic_soft_margin));
 }
+// Worst normalized predicted protected excursion, separate from the
+// average Tonal loss. Used to select a conservative hypothesis only.
+[[nodiscard]] inline std::optional<double> predictive_tonal_max_guard_excess(
+    std::span<const TonalPredictionCell> target,const PredictedM20Tonal& prediction) {
+    if(target.empty())return {};
+    double maximum=0.0;
+    for(const auto& cell:target){
+        if(!cell.guard)continue;
+        const auto z=predicted_tonal_cell(prediction,cell.binding,cell.component);
+        if(!z||!std::isfinite(*z)||!std::isfinite(cell.scale)||cell.scale<=0.0)return {};
+        const auto excess=predictive_tonal_guard_excess(cell,*z);
+        if(!excess)return {};
+        const auto normalized=*excess/cell.scale;
+        if(!std::isfinite(normalized))return {};
+        maximum=std::max(maximum,normalized);
+    }
+    return maximum;
+}
 [[nodiscard]] inline std::optional<double> predictive_tonal_loss(
     std::span<const TonalPredictionCell> target,const PredictedM20Tonal& prediction) {
     if(target.empty())return {};
