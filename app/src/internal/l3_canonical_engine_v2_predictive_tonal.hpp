@@ -4,6 +4,8 @@
 #include "l3_canonical_direct_endpoint_scope.hpp"
 #include "l3_canonical_coordinate_decode.hpp"
 #include "l3_canonical_engine_v2_retained_pairs.hpp"
+#include "l3_canonical_engine_v2_band_growth.hpp"
+#include "l3_canonical_engine_v2_frequency.hpp"
 #include "l3_canonical_m19_predictive_gain.hpp"
 #include "l3_m10_original_definition_authority.hpp"
 
@@ -67,6 +69,37 @@ struct PredictableTonalEffect final {
     }
     out.tunable_bands=std::move(tunable);
     return out;
+}
+
+// Recover every legal Tonal prefix from the measured native bank before
+// V1-style mixed scheduling can truncate it. Reuse the allocated IDs,
+// do not reallocate bands or fabricate frequency authority.
+[[nodiscard]] inline std::optional<MixedOrdinarySeedStream> v2_full_tonal_bank_pool(
+    const EngineSeedRequest& request,const m09_frozen::NativeFamilySeedBank& bank,
+    std::span<const V2FrequencyAuthority> authority,const std::atomic<bool>* cancellation=nullptr) {
+    MixedOrdinarySeedStream pool;
+    if(!request.corrective[0]||!request.permissions.allow_existing_band_addition)return pool;
+    const auto stopped=[&]{return cancellation&&cancellation->load(std::memory_order_acquire);};
+    for(const auto& prefix:bank.tonal){
+        if(stopped())return {};
+        std::vector<V2BandProposal> proposals;
+        for(const auto& band:prefix.payload.bands())if(band.enabled()&&band.routing()==dsp::EqRouting::STEREO)
+            proposals.emplace_back(band);
+        if(proposals.empty()||proposals.size()!=prefix.payload.bands().size())continue;
+        for(const auto& node:request.baseline.chain.instances()){
+            if(stopped())return {};
+            if(pool.entries.size()>=request.budget.seed_attempts)break;
+            if(!node.active()||slot_for_type(node.module_type_id())!=Slot::peq)continue;
+            const auto draft=build_v2_band_growth_seed(request,node.instance_id(),proposals);
+            if(!draft||std::any_of(pool.entries.begin(),pool.entries.end(),[&](const auto& entry){
+                return entry.candidate->candidate_identity==draft->entry.candidate->candidate_identity;
+            }))continue;
+            pool.entries.push_back(draft->entry);pool.anchors.push_back(draft->anchor);++pool.existing;
+        }
+    }
+    if(!extend_v2_shape_inventories(request,pool,cancellation)||
+       !extend_v2_frequency_inventories(request,pool,authority,cancellation))return {};
+    return pool;
 }
 
 // Exactly one alternate, drawn from the existing legal PEQ hypotheses.
