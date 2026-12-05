@@ -80,7 +80,10 @@ struct PredictableTonalEffect final {
     if(!valid_host_seed_output(request,stream))return false;
     const auto stopped=[&]{return cancellation&&cancellation->load(std::memory_order_acquire);};
     if(stopped())return false;
-    if(!request.corrective[0]||!fixed.measured_fixed_tonal_spectrum||
+    auto& audit=stream.predictive_audit;
+    if(!request.corrective[0])return true;
+    audit.state=PredictiveTonalState::missing_authority;
+    if(!fixed.measured_fixed_tonal_spectrum||
        !fixed.original_definition_authority||fixed.exact_definition_authority_content.empty()||
        m10_frozen::exact_original_native_definition_content(*fixed.original_definition_authority)!=fixed.exact_definition_authority_content)return true;
     const auto& source=*fixed.measured_fixed_tonal_spectrum;
@@ -90,11 +93,14 @@ struct PredictableTonalEffect final {
     const auto common=definitions.t02_t06.exact_common;
     const auto floor=definitions.t02_t06.exact_accepted_density_floor;
     const auto zero=predict_m20_tonal(source,common,floor,grid);
+    audit.state=PredictiveTonalState::unavailable_zero;
     if(!zero)return true;
     const auto target=tonal_prediction_targets(fixed,amount,*zero);
+    audit.state=PredictiveTonalState::unavailable_targets;
     if(!target)return true;
     const auto zero_loss=predictive_tonal_loss(*target,*zero);
     if(!zero_loss)return true;
+    audit.zero_loss=zero_loss;
     struct Scored final {std::size_t index;double loss;};
     std::vector<Scored> eligible;
     const auto predict=[&](const CandidateDraft& draft){
@@ -109,7 +115,11 @@ struct PredictableTonalEffect final {
         const auto loss=predictive_tonal_loss(*target,*p);
         if(loss)eligible.push_back({i,*loss});
     }
-    if(eligible.empty()||(stream.entries.size()==request.budget.seed_attempts&&eligible.size()<2U))return true;
+    audit.scored=eligible.size();
+    audit.state=PredictiveTonalState::no_scored_seed;
+    if(eligible.empty())return true;
+    audit.state=PredictiveTonalState::no_budget_slot;
+    if(stream.entries.size()==request.budget.seed_attempts&&eligible.size()<2U)return true;
     std::stable_sort(eligible.begin(),eligible.end(),[](const auto& a,const auto& b){return a.loss<b.loss;});
     const auto parent=eligible.front().index;
     const auto& seed=*stream.entries[parent].candidate;
@@ -119,6 +129,7 @@ struct PredictableTonalEffect final {
     std::vector<double> values;
     for(const auto& c:anchor.bindings)values.push_back(c.initial_u);
     double best=eligible.front().loss;
+    audit.parent_loss=best;
     auto selected=seed;
     // Bounded gain, frequency and shape sweeps, exclusively on the
     // previously authenticated coordinates. No new render allowance.
@@ -147,10 +158,12 @@ struct PredictableTonalEffect final {
                 auto trial_values=values;trial_values[i]=*u;
                 const auto trial=decode_coordinates(request.baseline,seed,anchor,trial_values);
                 if(!trial)continue;
+                ++audit.decoded;
                 const auto p=predict(*trial);
                 if(!p)continue;
                 const auto loss=predictive_tonal_loss(*target,*p);
                 if(loss&&*loss+1e-9<next_best){
+                    ++audit.improved;
                     next_best=*loss;next_selected=*trial;next_values=std::move(trial_values);
                 }
             }
@@ -158,8 +171,12 @@ struct PredictableTonalEffect final {
         }
     }
     if(stopped())return false;
-    if(!(best+1e-9<eligible.front().loss&&best+1e-9<*zero_loss)||
-       std::any_of(stream.entries.begin(),stream.entries.end(),[&](const auto& entry){return entry.candidate->candidate_identity==selected.candidate_identity;}))return true;
+    audit.best_loss=best;
+    audit.state=PredictiveTonalState::no_proxy_improvement;
+    if(!(best+1e-9<eligible.front().loss&&best+1e-9<*zero_loss))return true;
+    audit.state=PredictiveTonalState::duplicate;
+    if(std::any_of(stream.entries.begin(),stream.entries.end(),[&](const auto& entry){return entry.candidate->candidate_identity==selected.candidate_identity;}))return true;
+    audit.state=PredictiveTonalState::invalid_candidate;
     const auto p=predict(selected);
     if(!p)return true;
     const auto energy=10.0*std::log10(p->common_energy/zero->common_energy);
@@ -180,6 +197,7 @@ struct PredictableTonalEffect final {
         stream.entries[index]=std::move(entry);stream.anchors[index]=*rebound;
     }
     stream.predictive_tonal=PredictiveTonalWitness{index,eligible.front().loss,best,energy};
+    audit.state=PredictiveTonalState::inserted;
     return valid_host_seed_output(request,stream);
 }
 // A second independent alternative only for Joint with Loudness
