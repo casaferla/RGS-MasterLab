@@ -3160,9 +3160,15 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             QVERIFY(complementCount<=(v2?2U:0U));
             qInfo("V2 AB complement arm=%s attempts=%zu winner=%d idir_attempts=%zu",label,complementCount,
                 result.search.complements&&result.search.complements->winner?1:0,
-                result.search.refinement?result.search.refinement->ledger.attempts.size():0U);
+                result.search.refinement_attempts());
             std::size_t guided=0U,guidedAdmitted=0U,guidedAccepted=0U;
             if(result.search.refinement)for(const auto& attempt:result.search.refinement->ledger.attempts){
+                if(!attempt.m20_guided)continue;
+                ++guided;
+                if(attempt.admissible)++guidedAdmitted;
+                if(attempt.accepted)++guidedAccepted;
+            }
+            if(result.search.discarded_refinement)for(const auto& attempt:result.search.discarded_refinement->attempts){
                 if(!attempt.m20_guided)continue;
                 ++guided;
                 if(attempt.admissible)++guidedAdmitted;
@@ -3242,6 +3248,30 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                                     label,i,static_cast<unsigned>(attempt.block),d,
                                     100.0*observed.domain_proximity[d].value_or(std::numeric_limits<double>::quiet_NaN()));
                         }
+                    }
+                }
+                if(result.search.discarded_refinement){
+                    const auto& discarded=*result.search.discarded_refinement;
+                    QVERIFY(discarded.reconciled());
+                    QVERIFY(result.search.refinement);
+                    QCOMPARE(result.search.qualification_attempts,result.search.screen.trials.size()+complementCount+
+                        result.search.refinement_attempts());
+                    QVERIFY(result.search.refinement_attempts()<=12U);
+                    joined+=discarded.joined_attempts;companions+=discarded.companion_completed;fallbacks+=discarded.serial_fallbacks;
+                    witness.push_back(std::to_string(result.search.tonal_alternate_selected));
+                    qInfo("V2 AB IDIR alternate arm=%s selected=%d discarded_attempts=%zu kept_attempts=%zu discarded_mask=%u",
+                        label,result.search.tonal_alternate_selected?1:0,discarded.attempts.size(),
+                        result.search.refinement->ledger.attempts.size(),discarded.eligible_slot_mask.value_or(0U));
+                    for(std::size_t i=0;i<discarded.attempts.size();++i){
+                        const auto& attempt=discarded.attempts[i];
+                        const auto graph=can::music_report::graph_digest(attempt.trial_identity);
+                        witness.push_back(graph);witness.push_back(std::to_string(attempt.accepted));
+                        qInfo("V2 AB IDIR alternate trial arm=%s index=%zu slot=%u measured=%d admitted=%d accepted=%d m20=%d graph=%s",
+                            label,i,static_cast<unsigned>(attempt.block),attempt.measured?1:0,attempt.admissible?1:0,
+                            attempt.accepted?1:0,attempt.m20_guided?1:0,graph.c_str());
+                        if(attempt.observation)for(std::size_t domain=0;domain<4U;++domain)
+                            qInfo("V2 AB IDIR alternate domain arm=%s index=%zu domain=%zu raw_pct=%.17g",
+                                label,i,domain,100.0*attempt.observation->domain_proximity[domain].value_or(std::numeric_limits<double>::quiet_NaN()));
                     }
                 }
                 if(result.host_verified_proposal_ready()){
