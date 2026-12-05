@@ -70,7 +70,10 @@ struct ComplementProposal final {
         }
         if(!merged||std::find(seen_graphs.begin(),seen_graphs.end(),merged->candidate_identity)!=seen_graphs.end()||
            (admit&&!admit(*merged)))continue;
-        seen_graphs.push_back(merged->candidate_identity);
+        // V2 defers deduplication between hypotheses until after ranking:
+        // a compensated and an uncompensated donor can yield the same graph.
+        // Do not discard the better measured donor just because it ran later.
+        if(!weakest_first)seen_graphs.push_back(merged->candidate_identity);
         proposals.push_back({*screen.winner,trial.stream_index,advantage,std::move(*merged),weak_advantage,tonal_advantage,transplant});
     }
     std::stable_sort(proposals.begin(),proposals.end(),[weakest_first](const auto& a,const auto& b){
@@ -79,6 +82,15 @@ struct ComplementProposal final {
         if(a.best_domain_advantage!=b.best_domain_advantage)return a.best_domain_advantage>b.best_domain_advantage;
         return a.complement_index<b.complement_index;
     });
+    if(weakest_first){
+        std::vector<m10_frozen::ExactCacheBytes> ranked_graphs;
+        proposals.erase(std::remove_if(proposals.begin(),proposals.end(),[&](const auto& item){
+            const auto& identity=item.draft.candidate_identity;
+            if(std::find(ranked_graphs.begin(),ranked_graphs.end(),identity)!=ranked_graphs.end())return true;
+            ranked_graphs.push_back(identity);
+            return false;
+        }),proposals.end());
+    }
     // In V2 reserve the second complement for a genuine Tonal donor
     // when it is positive and distinct. Retain the usual weakest-domain
     // first choice. Budget, measured admission and ranking stay intact.
