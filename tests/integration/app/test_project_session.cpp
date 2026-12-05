@@ -3261,6 +3261,11 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                     const auto& discarded=*result.search.discarded_refinement;
                     QVERIFY(discarded.reconciled());
                     QVERIFY(result.search.route_comparison);
+                    QVERIFY(result.search.complements&&result.search.complements->alternate_domain);
+                    const auto focus=*result.search.complements->alternate_domain;
+                    QVERIFY(focus==0U||focus==2U);
+                    witness.push_back(std::to_string(focus));
+                    qInfo("V2 AB IDIR alternate focus arm=%s domain=%zu",label,focus);
                     const auto& comparison=*result.search.route_comparison;
                     QVERIFY(comparison.primary_attempts<=comparison.primary_cap&&comparison.alternate_attempts<=comparison.alternate_cap);
                     QCOMPARE(comparison.primary_attempts+comparison.alternate_attempts,result.search.refinement_attempts());
