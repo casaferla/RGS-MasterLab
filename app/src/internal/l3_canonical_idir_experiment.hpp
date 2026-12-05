@@ -111,7 +111,7 @@ template<class Evaluate>
             if(!current)return {};
             const auto remaining=static_cast<std::size_t>(passLimit)-out.ledger.attempts.size();
             std::optional<std::vector<CandidateDraft>> drafts;
-            bool gain_coupled=false,m20_guided=false;
+            bool gain_coupled=false,m20_guided=false,m20_vector=false;
             if(policy.coordinate_pair_blocks) {
                 if(policy.gain_coupled_second_pass&&pass>0U&&eligible[0]&&
                    block!=Slot::input_gain&&block!=Slot::p2&&remaining>=1U) {
@@ -139,7 +139,7 @@ template<class Evaluate>
                     if(spectral_context&&focused_domain==0U&&block==Slot::peq&&pass==0U&&remaining>=2U){
                         const auto losses=m20_tonal_losses(*spectral_context,out.evidence,fixed,block,side_grid);
                         auto vector=m20_tonal_vector_pair(baseline,out.incumbent,*current,losses,step,seen);
-                        if(vector.size()==2U){drafts=std::move(vector);m20_guided=true;}
+                        if(vector.size()==2U){drafts=std::move(vector);m20_guided=true;m20_vector=true;}
                     }
                     if(!drafts){
                         auto work=next_slot_pair(baseline,out.incumbent,*current,block,step,cursor,seen,preferred);
@@ -178,6 +178,7 @@ template<class Evaluate>
                 auto& event=out.ledger.attempts.back();
                 event.gain_coupled=gain_coupled;
                 event.m20_guided=m20_guided;
+                event.m20_vector=m20_vector;
                 event.pass_index=pass;
                 std::optional<NativeDraftQualification> observation;
                 if(joined){
