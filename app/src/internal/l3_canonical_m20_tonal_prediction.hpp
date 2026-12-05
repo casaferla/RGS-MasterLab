@@ -83,10 +83,11 @@ struct PredictedM20Tonal final {
     for(std::size_t i=0;i<grid.size();++i){
         const auto& g=grid[i];
         const auto band=std::find_if(predicted.primary_bands_1_12.begin(),predicted.primary_bands_1_12.end(),[&](const auto& b){
-            return b.band_index==g.canonical_index&&b.center_hz==g.center_hz&&b.low_hz==g.low_hz&&b.high_hz==g.high_hz;
+            return b.band_index==g.canonical_index;
         });
-        if(band==predicted.primary_bands_1_12.end()||!band->fully_supported||
-           g.low_hz<common.low_hz||g.high_hz>common.high_hz)return {};
+        if(band==predicted.primary_bands_1_12.end())continue;
+        if(band->center_hz!=g.center_hz||band->low_hz!=g.low_hz||band->high_hz!=g.high_hz)return {};
+        if(!band->fully_supported||g.low_hz<common.low_hz||g.high_hz>common.high_hz)continue;
         const auto fraction=band->measured_linear_energy/normalizer;
         if(fraction>=1e-12)out.t01_db[i]=10.0*std::log10(fraction);
     }
