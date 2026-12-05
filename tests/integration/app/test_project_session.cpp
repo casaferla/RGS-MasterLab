@@ -3423,9 +3423,16 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             for(const auto& trial:result.search.screen.trials){
                 qInfo("V2 AB trial arm=%s index=%zu measured=%d admissible=%d",label,trial.stream_index,
                     trial.measured?1:0,trial.admissible?1:0);
-                if(trial.observation)for(std::size_t d=0;d<4U;++d)
-                    qInfo("V2 AB trial domain arm=%s index=%zu domain=%zu raw_pct=%.17g",label,trial.stream_index,d,
-                        100.0*trial.observation->domain_proximity[d].value_or(std::numeric_limits<double>::quiet_NaN()));
+                if(trial.observation){
+                    const auto& o=*trial.observation;
+                    qInfo("V2 AB trial safety arm=%s index=%zu peak_pass=%d protected_pass=%d stereo_pass=%d peak_reason=%u protected_reason=%u peak_linear=%.17g",
+                        label,trial.stream_index,o.peak_pass?1:0,o.protected_pass?1:0,o.stereo_pass?1:0,
+                        static_cast<unsigned>(o.peak_reason),static_cast<unsigned>(o.protected_reason.reason),
+                        o.full_m16_peak.value_or(std::numeric_limits<double>::quiet_NaN()));
+                    for(std::size_t d=0;d<4U;++d)
+                        qInfo("V2 AB trial domain arm=%s index=%zu domain=%zu raw_pct=%.17g",label,trial.stream_index,d,
+                            100.0*o.domain_proximity[d].value_or(std::numeric_limits<double>::quiet_NaN()));
+                }
             }
             if(result.host_verified_proposal_ready()){
                 QVERIFY(result.fresh&&result.selected_candidate&&result.selected_evidence);
@@ -3482,6 +3489,8 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                 for(std::size_t familyIndex=0;familyIndex<changed.size();++familyIndex){
                     if(!changed[familyIndex])continue;
                     ++generatedCoverage[familyIndex];
+                    qInfo("V2 AB trial family arm=%s index=%zu family=%s",
+                        label,seedIndex,std::string(can::slot_types[familyIndex]).c_str());
                     if(observed==result.search.screen.trials.end())continue;
                     if(observed->measured)++measuredCoverage[familyIndex];
                     if(observed->admissible)++admittedCoverage[familyIndex];
