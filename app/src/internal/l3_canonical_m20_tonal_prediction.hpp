@@ -35,7 +35,8 @@ struct PredictedM20Tonal final {
     const analysis::TonalStereoAnalysisResult& source,
     m05m06_real::CommonTonalBandwidth common,double density_floor,
     std::span<const m05m06_real::T01ConfiguredBand> grid,
-    const dsp::ParametricEqParameters* eq=nullptr) {
+    const dsp::ParametricEqParameters* eq=nullptr,
+    const dsp::ParametricEqParameters* prior_eq=nullptr) {
     using State=analysis::TonalStereoMetricState;
     const auto fs=static_cast<double>(source.sample_rate_hz);
     if(source.spectrum_state!=State::AVAILABLE||!source.selected_spectral_windows||
@@ -51,8 +52,9 @@ struct PredictedM20Tonal final {
     const auto df=fs/static_cast<double>(nfft);
     auto predicted=source;
     for(double p:predicted.mean_linear_psd)if(!std::isfinite(p)||p<0.0)return {};
-    if(eq){
-        for(const auto& band:eq->bands())if(band.enabled()&&band.routing()!=dsp::EqRouting::STEREO)return {};
+    if(eq||prior_eq){
+        for(const auto* curve:{eq,prior_eq})if(curve)
+            for(const auto& band:curve->bands())if(band.enabled()&&band.routing()!=dsp::EqRouting::STEREO)return {};
         std::vector<double> frequencies;
         for(std::size_t k=0;k<predicted.mean_linear_psd.size();++k){
             const auto hz=static_cast<double>(k)*df;
@@ -61,10 +63,24 @@ struct PredictedM20Tonal final {
             // response range. Clamp just this edge approximation.
             frequencies.push_back(std::min(hz,0.45*fs));
         }
-        const auto response=dsp::evaluate_parametric_eq_response(*eq,frequencies,*rate.value());
-        if(!response||response.value()->size()!=frequencies.size())return {};
+        // A retained PEQ changes the measured spectrum by H_new/H_old,
+        // not H_new alone. Difference in dB avoids explicit division.
+        std::vector<double> delta(frequencies.size(),0.0);
+        const auto accumulate=[&](const dsp::ParametricEqParameters* curve,double sign){
+            if(!curve)return true;
+            const auto response=dsp::evaluate_parametric_eq_response(*curve,frequencies,*rate.value());
+            if(!response||response.value()->size()!=frequencies.size())return false;
+            for(std::size_t k=0;k<delta.size();++k){
+                const auto db=(*response.value())[k].magnitude_db;
+                // Do not invert a numerically singular or deep null.
+                if(!std::isfinite(db)||db<=-120.0)return false;
+                delta[k]+=sign*db;
+            }
+            return true;
+        };
+        if(!accumulate(eq,1.0)||!accumulate(prior_eq,-1.0))return {};
         for(std::size_t k=0;k<frequencies.size();++k){
-            const auto power=std::pow(10.0,(*response.value())[k].magnitude_db/10.0);
+            const auto power=std::pow(10.0,delta[k]/10.0);
             predicted.mean_linear_psd[k]*=power;
             if(!std::isfinite(power)||power<=0.0||!std::isfinite(predicted.mean_linear_psd[k]))return {};
         }
