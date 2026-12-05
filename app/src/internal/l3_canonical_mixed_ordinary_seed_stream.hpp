@@ -12,11 +12,21 @@ struct PredictiveTonalWitness final {
     std::optional<std::size_t> compensated_stream_index{};
     std::optional<double> compensation_gain_db{};
 };
+enum class PredictiveTonalState : std::uint8_t {
+    not_requested,missing_authority,unavailable_zero,unavailable_targets,
+    no_scored_seed,no_proxy_improvement,duplicate,no_budget_slot,invalid_candidate,inserted
+};
+struct PredictiveTonalAudit final {
+    PredictiveTonalState state{PredictiveTonalState::not_requested};
+    std::size_t native_prefixes{},bank_proposals{},scored{},decoded{},improved{};
+    std::optional<double> zero_loss{},parent_loss{},best_loss{};
+};
 struct MixedOrdinarySeedStream final {
     std::vector<SeedStreamEntry> entries;
     std::vector<CoordinateInventory> anchors;
     std::size_t existing{},additive{};
     std::optional<PredictiveTonalWitness> predictive_tonal{};
+    PredictiveTonalAudit predictive_audit{};
     [[nodiscard]] std::optional<CoordinateInventory> anchor_for(const CandidateDraft& seed)const {
         if(entries.size()!=anchors.size())return {};
         for(std::size_t i=0;i<entries.size();++i)
