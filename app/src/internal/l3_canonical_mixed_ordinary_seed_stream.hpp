@@ -6,10 +6,15 @@ struct AnchoredOrdinarySeed final {
     SeedStreamEntry entry;
     CoordinateInventory anchor;
 };
+struct PredictiveTonalWitness final {
+    std::size_t stream_index{};
+    double initial_proxy_loss{},final_proxy_loss{},estimated_energy_change_db{};
+};
 struct MixedOrdinarySeedStream final {
     std::vector<SeedStreamEntry> entries;
     std::vector<CoordinateInventory> anchors;
     std::size_t existing{},additive{};
+    std::optional<PredictiveTonalWitness> predictive_tonal{};
     [[nodiscard]] std::optional<CoordinateInventory> anchor_for(const CandidateDraft& seed)const {
         if(entries.size()!=anchors.size())return {};
         for(std::size_t i=0;i<entries.size();++i)
