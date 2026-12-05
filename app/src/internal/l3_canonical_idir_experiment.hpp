@@ -106,6 +106,20 @@ template<class Evaluate>
                     block=coupled->slot;
                 }
             }
+            // The alternate already owns measured spectral correction.
+            // First test loudness recovery at that unchanged PEQ; on the
+            // subsequent fine pass, prioritize authenticated Tonal residuals.
+            if(spectral_context&&policy.tonal_alternate_gain_first&&block_count==0U){
+                const auto proximity=summarize_attempt(out.evidence).domain_proximity;
+                if(pass==0U&&fixed.domain_loss[3]&&proximity[0]&&
+                   std::isfinite(*proximity[0])&&*proximity[0]>0.0&&
+                   domain_idir_slot(out.evidence.residuals,fixed,out.evidence.target,pending,3U)&&pending[0]){
+                    block=Slot::input_gain;focused_domain=3U;
+                }else if(pass>0U){
+                    const auto tonal=domain_idir_slot(out.evidence.residuals,fixed,out.evidence.target,pending,0U);
+                    if(tonal){block=*tonal;focused_domain=0U;}
+                }
+            }
             const auto index=slot_index(block);if(!index)return {};
             pending[*index]=false;
             current=idir_rebind_inventory(baseline,out.incumbent,original);
@@ -143,7 +157,8 @@ template<class Evaluate>
                         if(vector.size()==2U){drafts=std::move(vector);m20_guided=true;m20_vector=true;}
                     }
                     if(!drafts){
-                        auto work=next_slot_pair(baseline,out.incumbent,*current,block,step,cursor,seen,preferred);
+                        const auto probe_step=policy.tonal_alternate_gain_first&&block==Slot::peq&&pass==0U?step*0.5:step;
+                        auto work=next_slot_pair(baseline,out.incumbent,*current,block,probe_step,cursor,seen,preferred);
                         if(!work)return {};
                         drafts=std::move(work->drafts);
                     }
