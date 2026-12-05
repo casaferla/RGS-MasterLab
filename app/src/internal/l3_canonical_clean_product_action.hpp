@@ -210,8 +210,10 @@ public:
                 if(!session_||!current(*session_)){terminal_diagnostic_=std::move(done);(void)fail(Phase::stale,"L3_CANONICAL_INPUT_CHANGED");return;}
                 if(!done)return (void)fail(Phase::failed,"L3_CANONICAL_SEARCH_EMPTY_RESULT");
                 if(done->phase!=QtDiagnosticPhase::completed){
+                    const bool unavailable=done->fixed_objective_unavailable.has_value();
                     terminal_diagnostic_=std::move(done);
-                    (void)fail(Phase::failed,"L3_CANONICAL_SEARCH_UNAVAILABLE");return;
+                    (void)fail(Phase::failed,unavailable?"L3_CANONICAL_OBJECTIVE_UNAVAILABLE":
+                        "L3_CANONICAL_SEARCH_UNAVAILABLE");return;
                 }
                 if(done->fixed_already_satisfies){terminal_diagnostic_=std::move(done);phase_=Phase::no_correction;return;}
                 if(!done->candidate_ready()){
