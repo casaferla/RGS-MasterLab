@@ -5,6 +5,7 @@
 #include "internal/l3_canonical_dynamics_augmentation.hpp"
 #include "internal/l3_canonical_tonal_joint_refit.hpp"
 #include "internal/l3_canonical_m20_tonal_prediction.hpp"
+#include "internal/l3_canonical_engine_v2_predictive_tonal.hpp"
 #include "internal/l3_canonical_m19_predictive_gain.hpp"
 #include "internal/l3_canonical_measured_tonal_gain.hpp"
 #include "internal/l3_canonical_tonal_gain_round.hpp"
@@ -2131,6 +2132,22 @@ private slots:
         const auto p=canonical::build_v2_band_growth_seed(t,base->bindings[1].instance_id,*peq.value());
         const auto q=canonical::build_v2_band_growth_seed(d,base->bindings[2].instance_id,*deq.value());
         QVERIFY(p&&q);
+        // A complete measured-bank payload must survive independently
+        // of the scheduled mixed-stream cap and keep the typed band ID.
+        a::m09_frozen::NativeFamilySeedBank tonalBank;
+        const auto eqPayload=dsp::ParametricEqParameters::create({*peq.value()});QVERIFY(eqPayload);
+        tonalBank.tonal.push_back({*eqPayload.value(),{},{}});
+        const std::array<canonical::V2FrequencyAuthority,1> bankAuthority{{
+            {canonical::Slot::peq,peq.value()->band_id(),{1000.0,1600.0}}}};
+        const auto recovered=canonical::v2_full_tonal_bank_pool(t,tonalBank,bankAuthority);
+        QVERIFY(recovered&&recovered->entries.size()==1U&&recovered->existing==1U);
+        QVERIFY(recovered->entries.front().candidate->candidate_identity==p->entry.candidate->candidate_identity);
+        QVERIFY(std::any_of(recovered->anchors.front().bindings.begin(),recovered->anchors.front().bindings.end(),
+            [&](const auto& item){return item.request.field==a::m09_frozen::NativeField::frequency_hz&&item.request.band==peq.value()->band_id();}));
+        const auto unrelated=canonical::v2_full_tonal_bank_pool(d,tonalBank,bankAuthority);
+        QVERIFY(unrelated&&unrelated->entries.empty());
+        std::atomic<bool> bankCancelled{true};
+        QVERIFY(!canonical::v2_full_tonal_bank_pool(t,tonalBank,bankAuthority,&bankCancelled));
         const auto& pc=*p->entry.candidate;const auto& qc=*q->entry.candidate;
         using Field=a::m09_frozen::NativeField;
         const auto shape=canonical::v2_shape_inventory(t,pc,p->anchor);
