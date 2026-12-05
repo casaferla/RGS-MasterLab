@@ -2325,6 +2325,39 @@ private slots:
         QVERIFY(stereoPlan&&stereoPlan->size()==2U);
         QVERIFY(stereoPlan->front().tonal_transplant&&stereoPlan->back().stereo_transplant);
         QVERIFY(stereoPlan->back().draft.candidate_identity==stereoRecovered->candidate_identity);
+        const auto coexistenceBudget=canonical::v2_joint_complement_budget(canonical::v2_seed_budget(),true);
+        QCOMPARE(coexistenceBudget.complement_attempts,3U);
+        QCOMPARE(coexistenceBudget.total_attempts,32U);
+        QCOMPARE(coexistenceBudget.reserved_fresh_attempts,1U);
+        QVERIFY(canonical::valid_search_budget(coexistenceBudget));
+        const auto coexistence=canonical::merge_v2_spectral_coexistence(*base,*parent->entry.candidate,
+            *p->entry.candidate,*stereoDonor->entry.candidate,all,jointDomains);
+        QVERIFY(coexistence);
+        QVERIFY(coexistence->bindings[0]==gain->bindings[0]);
+        QVERIFY(coexistence->bindings[5]==msDraft->bindings[5]);
+        const auto& coexistenceBands=std::get<dsp::ParametricEqParameters>(coexistence->bindings[1].parameters).bands();
+        QCOMPARE(coexistenceBands.size(),fixedBands.size()+2U);
+        QVERIFY(coexistenceBands[fixedBands.size()]==*peq.value());
+        QVERIFY(coexistenceBands.back()==*sideBand.value());
+        QVERIFY(!canonical::merge_v2_spectral_coexistence(*base,*parent->entry.candidate,
+            *p->entry.candidate,*stereoDonor->entry.candidate,all,noStereo));
+        const canonical::EngineSeedRequest coexistenceRequest{*base,48000,jointDomains,0.0,coexistenceBudget,all,{},{}};
+        canonical::MixedOrdinarySeedStream coexistenceSource;
+        coexistenceSource.entries=stereoStream;
+        coexistenceSource.anchors={parent->anchor,p->anchor,stereoDonor->anchor};
+        coexistenceSource.existing=3U;
+        const auto coexistenceAnchor=canonical::v2_complement_anchor(coexistenceRequest,coexistenceSource,*coexistence,bankAuthority);
+        QVERIFY(coexistenceAnchor&&coexistenceAnchor->center_identity==coexistence->candidate_identity);
+        const auto coexistencePlan=canonical::plan_seed_complements(*base,stereoStream,*stereoScreen,all,jointDomains,3U,
+            [&](const canonical::CandidateDraft& candidate){
+                return canonical::v2_complement_anchor(coexistenceRequest,coexistenceSource,candidate,bankAuthority).has_value();
+            },true);
+        QVERIFY(coexistencePlan&&coexistencePlan->size()==3U);
+        QVERIFY(coexistencePlan->back().coexistence_stereo_donor);
+        QCOMPARE(*coexistencePlan->back().coexistence_stereo_donor,std::size_t{2});
+        QVERIFY(coexistencePlan->back().draft.candidate_identity==coexistence->candidate_identity);
+        for(std::size_t i=0;i<2U;++i)
+            QVERIFY((*coexistencePlan)[i].draft.candidate_identity==(*stereoPlan)[i].draft.candidate_identity);
         // M19 compensation may differ from the incumbent gain. The
         // new hypothesis must retain the incumbent's exact gain payload.
         const auto donorGain=canonical_gain_fixture_draft(*base,0.25);QVERIFY(donorGain);
