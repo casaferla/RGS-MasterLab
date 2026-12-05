@@ -225,8 +225,10 @@ template<class Evaluate,class Coordinates>
             previously_attempted.push_back(attempt.trial_identity);
         // No preview of a weaker alternate: preview retains the current
         // primary until the alternate has won the measured comparison.
+        const auto alternate_policy=remaining_alternate_policy(*split,refined->ledger.attempts.size());
+        if(!alternate_policy)return {};
         auto alternate=run_idir_experiment(baseline,*alternate_seed,*alternate_evidence,fixed,
-            *alternate_anchor,split->alternate,measure,cancellation,previously_attempted,
+            *alternate_anchor,*alternate_policy,measure,cancellation,previously_attempted,
             nullptr,spectral_context,side_grid,batch);
         if(!alternate||!alternate->ledger.reconciled())return {};
         if(stopped()||alternate->ledger.stop==IDIRStop::cancelled){
