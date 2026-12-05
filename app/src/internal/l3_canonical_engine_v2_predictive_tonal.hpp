@@ -6,23 +6,36 @@
 #include "l3_m10_original_definition_authority.hpp"
 
 namespace rgsml::app::l3_automatch::canonical {
-// Restrict the initial predictor to a pure, added stereo EQ effect.
-// Do not model replacing an active curve, Side EQ or nonlinear edits as
-// if they were a linear transfer on the already measured Fixed output.
-[[nodiscard]] inline std::optional<dsp::ParametricEqParameters> v2_predictable_tonal_effect(
+// Predict the incremental stereo transfer, preserving unchanged routes.
+// This is an LTI approximation on Fixed, never a statement about
+// downstream nonlinear stages or a qualification result.
+struct PredictableTonalEffect final {
+    std::optional<dsp::ParametricEqParameters> next,prior;
+    std::vector<core::Uuid> tunable_bands;
+};
+[[nodiscard]] inline std::optional<PredictableTonalEffect> v2_predictable_tonal_effect(
     const Baseline& baseline,const CandidateDraft& draft) {
-    std::vector<dsp::EqBandParameters> bands;
+    std::vector<dsp::EqBandParameters> next,prior;
+    std::vector<core::Uuid> tunable;
+    const auto linear=[](const auto& band){
+        return band.routing()==dsp::EqRouting::STEREO&&
+            (std::get_if<dsp::BellPayload>(&band.payload())||std::get_if<dsp::ShelfPayload>(&band.payload()));
+    };
     const auto append=[&](const dsp::ParametricEqParameters& eq,const dsp::ParametricEqParameters* previous){
         for(const auto& band:eq.bands()){
-            if(previous&&std::find(previous->bands().begin(),previous->bands().end(),band)!=previous->bands().end())continue;
-            if(previous&&std::any_of(previous->bands().begin(),previous->bands().end(),[&](const auto& b){return b.band_id()==band.band_id();}))return false;
+            if(previous&&std::find(previous->bands().begin(),previous->bands().end(),band)!=previous->bands().end()){
+                if(band.enabled()&&linear(band))tunable.push_back(band.band_id());
+                continue;
+            }
             if(!band.enabled())continue;
-            if(band.routing()!=dsp::EqRouting::STEREO)return false;
-            if(!std::get_if<dsp::BellPayload>(&band.payload())&&!std::get_if<dsp::ShelfPayload>(&band.payload()))return false;
-            bands.push_back(band);
+            if(!linear(band))return false;
+            next.push_back(band);tunable.push_back(band.band_id());
         }
-        if(previous)for(const auto& prior:previous->bands())
-            if(std::find(eq.bands().begin(),eq.bands().end(),prior)==eq.bands().end())return false;
+        if(previous)for(const auto& band:previous->bands()){
+            if(std::find(eq.bands().begin(),eq.bands().end(),band)!=eq.bands().end()||!band.enabled())continue;
+            if(!linear(band))return false;
+            prior.push_back(band);
+        }
         return true;
     };
     if(draft.chain.instances().size()>baseline.chain.instances().size()){
@@ -35,12 +48,23 @@ namespace rgsml::app::l3_automatch::canonical {
         if(!delta||delta->size()!=1U||delta->front().slot!=Slot::peq||delta->front().next_bypass)return {};
         const auto& edit=delta->front();
         const auto* eq=std::get_if<dsp::ParametricEqParameters>(&edit.after);
-        const auto* prior=std::get_if<dsp::ParametricEqParameters>(&edit.before);
-        if(!eq||!prior||!append(*eq,edit.prior_bypass?nullptr:prior))return {};
+        const auto* old=std::get_if<dsp::ParametricEqParameters>(&edit.before);
+        if(!eq||!old||!append(*eq,edit.prior_bypass?nullptr:old))return {};
     }
-    if(bands.empty())return {};
-    const auto effect=dsp::ParametricEqParameters::create(std::move(bands));
-    return effect?std::optional{*effect.value()}:std::nullopt;
+    if(next.empty()&&prior.empty())return {};
+    PredictableTonalEffect out;
+    if(!next.empty()){
+        const auto p=dsp::ParametricEqParameters::create(std::move(next));
+        if(!p)return {};
+        out.next=*p.value();
+    }
+    if(!prior.empty()){
+        const auto p=dsp::ParametricEqParameters::create(std::move(prior));
+        if(!p)return {};
+        out.prior=*p.value();
+    }
+    out.tunable_bands=std::move(tunable);
+    return out;
 }
 
 // Exactly one alternate, drawn from the existing legal PEQ hypotheses.
@@ -73,7 +97,8 @@ namespace rgsml::app::l3_automatch::canonical {
     std::vector<Scored> eligible;
     const auto predict=[&](const CandidateDraft& draft){
         const auto eq=v2_predictable_tonal_effect(request.baseline,draft);
-        return eq?predict_m20_tonal(source,common,floor,grid,&*eq):std::nullopt;
+        return eq?predict_m20_tonal(source,common,floor,grid,
+            eq->next?&*eq->next:nullptr,eq->prior?&*eq->prior:nullptr):std::nullopt;
     };
     for(std::size_t i=0;i<stream.entries.size();++i){
         if(stopped())return false;
@@ -101,7 +126,7 @@ namespace rgsml::app::l3_automatch::canonical {
             if(stopped())return false;
             const auto& c=anchor.bindings[i];
             if(c.request.slot!=Slot::peq||c.request.field!=F::gain_db||!c.request.band||
-               std::none_of(effect->bands().begin(),effect->bands().end(),[&](const auto& b){return b.band_id()==*c.request.band;}))continue;
+               std::find(effect->tunable_bands.begin(),effect->tunable_bands.end(),*c.request.band)==effect->tunable_bands.end())continue;
             const auto prior=c.transform.from_normalized(values[i]);
             if(!prior||std::abs(*prior)>3.0)continue;
             auto next_values=values;
