@@ -3223,6 +3223,34 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                                 attempt.trial.measured?1:0,attempt.trial.admissible?1:0);
                             witness.push_back(std::to_string(*p.coexistence_stereo_donor));
                         }
+                        if(attempt.trial.observation&&!attempt.trial.observation->protected_pass){
+                            const auto& observed=*attempt.trial.observation;
+                            qInfo("V2 AB complement protection arm=%s index=%zu reason=%u",
+                                label,complementIndex,static_cast<unsigned>(observed.protected_reason.reason));
+                            if(observed.protection_shadow){
+                                for(const auto& row:observed.protection_shadow->rows){
+                                    const auto& g=row.guard;
+                                    if(!g.protected_by_m11_mask||!row.v1_excess||
+                                       *row.v1_excess<=g.artistic_soft_margin||
+                                       row.binding_index>=a::m07_frozen::kBindings.size())continue;
+                                    const auto& binding=a::m07_frozen::kBindings[row.binding_index];
+                                    qInfo("V2 AB complement M11 veto arm=%s index=%zu binding=%s component=%zu selector=%s fixed=%.17g reference=%.17g candidate=%.17g excess=%.17g margin=%.17g",
+                                        label,complementIndex,std::string(binding.binding_id).c_str(),row.component_index,
+                                        row.selector.c_str(),g.fixed_z,g.gold_z,g.candidate_z,*row.v1_excess,g.artistic_soft_margin);
+                                }
+                            }
+                            if(observed.protected_reason.first_bad_canonical_index){
+                                auto offset=*observed.protected_reason.first_bad_canonical_index;
+                                for(const auto& slot:fixed->measured_fixed){
+                                    if(offset<slot.configured.size()){
+                                        qInfo("V2 AB complement protected cell arm=%s index=%zu binding=%s component=%zu selector=%s",
+                                            label,complementIndex,slot.binding_id.c_str(),offset,slot.configured[offset].candidate_native.selector.c_str());
+                                        break;
+                                    }
+                                    offset-=slot.configured.size();
+                                }
+                            }
+                        }
                         witness.push_back(std::to_string(p.stereo_transplant));
                         witness.push_back(std::to_string(p.tonal_transplant));
                         witness.push_back(can::music_report::graph_digest(attempt.proposal.draft.candidate_identity));
