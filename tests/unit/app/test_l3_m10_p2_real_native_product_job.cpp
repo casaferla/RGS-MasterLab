@@ -2160,6 +2160,22 @@ private slots:
         const auto recovered=canonical::v2_full_tonal_bank_pool(t,tonalBank,bankAuthority);
         QVERIFY(recovered&&recovered->entries.size()==1U&&recovered->existing==1U);
         QVERIFY(recovered->entries.front().candidate->candidate_identity==p->entry.candidate->candidate_identity);
+        const auto half=canonical::v2_backoff_tonal_gain(t,*p->entry.candidate,p->anchor,0.5);
+        QVERIFY(half);
+        const auto& halfBands=std::get<dsp::ParametricEqParameters>(half->bindings[1].parameters).bands();
+        QCOMPARE(halfBands.size(),std::size_t{2});
+        QVERIFY(halfBands.front()==std::get<dsp::ParametricEqParameters>(base->bindings[1].parameters).bands().front());
+        QVERIFY(halfBands.back().band_id()==peq.value()->band_id());
+        const auto& halfBell=std::get<dsp::BellPayload>(halfBands.back().payload());
+        QVERIFY(std::abs(halfBell.gain_db-0.5)<1e-12);
+        QCOMPARE(halfBell.frequency_hz,1200.0);
+        QVERIFY(!canonical::v2_backoff_tonal_gain(t,*p->entry.candidate,p->anchor,1.0));
+        auto reduced=*recovered;
+        reduced.predictive_tonal=canonical::PredictiveTonalWitness{0U,2.0,1.0,0.0};
+        QVERIFY(canonical::insert_v2_backoff_tonal_seed(t,reduced));
+        QCOMPARE(reduced.entries.size(),std::size_t{2});
+        QVERIFY(reduced.predictive_tonal->backoff_stream_index==1U);
+        QVERIFY(reduced.entries[1].candidate->candidate_identity==half->candidate_identity);
         QVERIFY(std::any_of(recovered->anchors.front().bindings.begin(),recovered->anchors.front().bindings.end(),
             [&](const auto& item){return item.request.field==a::m09_frozen::NativeField::frequency_hz&&item.request.band==peq.value()->band_id();}));
         const auto unrelated=canonical::v2_full_tonal_bank_pool(d,tonalBank,bankAuthority);
