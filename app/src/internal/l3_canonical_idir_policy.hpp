@@ -17,6 +17,7 @@ struct IDIRPolicy final {
     bool finer_second_pass{};
     bool gain_coupled_second_pass{};
     bool reserve_second_pass{};
+    bool tonal_alternate_gain_first{};
 };
 [[nodiscard]] inline bool valid_idir_policy(const IDIRPolicy& p) noexcept {
     return p.max_attempts>0U&&p.max_attempts<=m10_frozen::kMaxRenderAnalyzeAttempts&&
@@ -24,7 +25,8 @@ struct IDIRPolicy final {
         p.step>0.0&&p.step<=0.25&&std::isfinite(p.minimum_improvement)&&
         p.minimum_improvement>=0.0&&
         (!p.gain_coupled_second_pass||(p.coordinate_pair_blocks&&p.max_passes==2U))&&
-        (!p.reserve_second_pass||(p.coordinate_pair_blocks&&p.finer_second_pass&&p.max_passes==2U));
+        (!p.reserve_second_pass||(p.coordinate_pair_blocks&&p.finer_second_pass&&p.max_passes==2U))&&
+        (!p.tonal_alternate_gain_first||(p.coordinate_pair_blocks&&p.balanced_residual_priority));
 }
 [[nodiscard]] inline double idir_pass_step(const IDIRPolicy& p,std::uint32_t pass) noexcept {
     return p.finer_second_pass&&pass>0U?p.step*0.5:p.step;
@@ -59,6 +61,20 @@ struct IDIRSplitPolicy final {
     primary.max_attempts-=alternate.max_attempts;
     if(!valid_idir_policy(primary)||!valid_idir_policy(alternate))return {};
     return IDIRSplitPolicy{primary,alternate};
+}
+// Transfer only unspent primary attempts to the alternate. The original
+// refinement allowance is still the hard cap. A second fine pass becomes
+// possible when enough attempts remain; no further reserve is created.
+[[nodiscard]] inline std::optional<IDIRPolicy> remaining_alternate_policy(
+    const IDIRSplitPolicy& split,std::size_t primary_used) noexcept {
+    if(!valid_idir_policy(split.primary)||!valid_idir_policy(split.alternate)||
+       primary_used>split.primary.max_attempts)return {};
+    auto p=split.alternate;
+    p.max_attempts+=split.primary.max_attempts-static_cast<std::uint32_t>(primary_used);
+    if(p.max_attempts>=4U){p.max_passes=2U;p.finer_second_pass=true;}
+    p.tonal_alternate_gain_first=p.balanced_residual_priority;
+    if(!valid_idir_policy(p))return {};
+    return p;
 }
 enum class IDIRStop:std::uint8_t {
     invalid_input,converged,pass_limit,budget_exhausted,cancelled
