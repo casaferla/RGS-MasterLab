@@ -6,6 +6,7 @@
 #include "l3_canonical_engine_v2_retained_pairs.hpp"
 #include "l3_canonical_engine_v2_geometry.hpp"
 #include "l3_m09_native_family_inventory.hpp"
+#include "l3_m09_native_fixed_seed_geometry.hpp"
 
 namespace rgsml::app::l3_automatch::canonical {
 // Derived only from the authenticated native bank for this operation.
