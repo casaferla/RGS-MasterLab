@@ -109,13 +109,37 @@ def attest(report, domain=None):
     satisfied = rows(report, "V2 endpoint ")
     early = [r for r in satisfied if "terminal" in r]
     if early:
-        if (domain is None or early != [dict(terminal="fixed_already_satisfies", domain=str(domain), calls="0")]
-                or rows(report, "V2 AB arm=") or rows(report, "V2 AB verified ")):
-            raise ValueError("invalid fixed-satisfied endpoint")
-        return dict(outcome="fixed_already_satisfies", candidate_ready=False, scores={},
+        terminal = early[0].get("terminal")
+        if (domain is None or terminal not in ("fixed_already_satisfies", "objective_unavailable")
+                or early != [dict(terminal=terminal, domain=str(domain), calls="0")]
+                or rows(report, "V2 AB arm=") or rows(report, "V2 AB verified ")
+                or rows(report, "V2 AB search stage ") or rows(report, "V2 AB trial ")
+                or rows(report, "Canonical music total role=" + ARM)):
+            raise ValueError("invalid early endpoint")
+        blocked = None
+        if terminal == "objective_unavailable":
+            gate = one(report, "V2 endpoint M11 fixed gate ")
+            objective = [r for r in rows(report, "V2 endpoint Fixed objective ") if "status" in r]
+            evidence = one(report, "V2 endpoint blocked evidence ")
+            if (gate != dict(all_met="0", corrective_mask=str(1 << domain))
+                    or len(objective) != 1 or objective[0].get("status") != "1"
+                    or objective[0].get("measured") != "0"
+                    or evidence.get("domain") != str(domain)
+                    or evidence.get("unchanged_owner") != "1"):
+                raise ValueError("unproven unavailable objective")
+            missing, met, residual = (int(evidence[k]) for k in ("missing", "met", "residual"))
+            coverage = float(evidence["coverage"])
+            if missing < 1 or met < 1 or residual != 0 or not 0.60 <= coverage <= 1.0:
+                raise ValueError("invalid unavailable objective evidence")
+            blocked = dict(missing=missing, met=met, residual=residual, coverage=coverage,
+                           unchanged_owner=True, quality_qualified=False)
+        elif rows(report, "V2 endpoint blocked evidence "):
+            raise ValueError("blocked objective cannot satisfy Fixed")
+        return dict(outcome=terminal, candidate_ready=False, scores={},
                     fixed_scores=scores(report, "AB-fixed"), fixed_global_scores=fixed_global,
-                    terminal="fixed_already_satisfies", fixed_digest=fixed["sha256"],
-                    fixed_graph=fixed["graph"], attempt_accounting={"calls": 0, "fresh": 0})
+                    terminal=terminal, fixed_digest=fixed["sha256"],
+                    fixed_graph=fixed["graph"], blocked_objective=blocked,
+                    attempt_accounting={"calls": 0, "fresh": 0})
     modes = [line.split("V2 AB mode=", 1)[1].strip()
              for line in report.splitlines() if "V2 AB mode=" in line]
     if modes != ["parallel-only"]:
