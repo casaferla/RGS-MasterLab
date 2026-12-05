@@ -1,5 +1,5 @@
 import unittest
-from l3_mixed_ordinary_endpoint_evidence import attach_graph_evidence, parse_report
+from l3_mixed_ordinary_endpoint_evidence import attach_graph_evidence, parse_report, SEQUENTIAL_SEQUENCE
 
 
 class EndpointEvidenceTests(unittest.TestCase):
@@ -21,6 +21,39 @@ class EndpointEvidenceTests(unittest.TestCase):
             "Mixed ordinary graph Sequential-Tonal: before=" + "e"*64 + " after=" + "e"*64 + " elapsed=0:09.2",
             "Mixed ordinary graph: archive before=" + "e"*64 + " reopened=" + "f"*64 + " nodes bindings and PCM identical",
         ))
+
+    def test_five_sequential_actions_preserve_last_accepted_graph(self):
+        actions = []
+        graphs = ["Mixed ordinary graph: initial SHA256=" + "d"*64]
+        prior = "d"*64
+        for i, phase in enumerate(SEQUENTIAL_SEQUENCE):
+            if i == 0:
+                actions.append(self.joint.replace("Joint:", phase + ":"))
+                after = "e"*64
+            elif i == 3:
+                actions.append(self.sequential.replace("Sequential-Tonal:", phase + ":")
+                               .replace("no_candidate", "objective_unavailable")
+                               .replace("16.1625,5.45,6.1,-2.95,56.05", ",".join(["unavailable"]*5)))
+                after = prior
+            else:
+                actions.append(self.sequential.replace("Sequential-Tonal:", phase + ":"))
+                after = prior
+            graphs.append(f"Mixed ordinary graph {phase}: before={prior} after={after} elapsed=0:09.2")
+            prior = after
+        graphs.append("Mixed ordinary graph: archive before=" + prior + " reopened=" + "f"*64
+                      + " nodes bindings and PCM identical")
+        report = "\n".join([self.initial, *actions, self.archive, *graphs])
+        result = attach_graph_evidence(parse_report(report, SEQUENTIAL_SEQUENCE), report)
+        self.assertEqual(result["schema"], "rgsml.product-sequential-endpoints/1")
+        self.assertEqual(result["actual_apply_witnesses"], [SEQUENTIAL_SEQUENCE[0]])
+        self.assertIsNone(result["actions"][3]["scores"]["loudness"])
+        self.assertEqual(result["actions"][4]["graph"]["before"], "e"*64)
+        with self.assertRaises(ValueError):
+            parse_report(report)
+        with self.assertRaises(ValueError):
+            parse_report(report.replace("Sequential-5-Tonal", "Sequential-5-Stereo"), SEQUENTIAL_SEQUENCE)
+        with self.assertRaises(ValueError):
+            parse_report(report.replace(",".join(["unavailable"]*5), "0,0,0,0,0"), SEQUENTIAL_SEQUENCE)
 
     def test_typed_graph_and_timing_bound_to_pcm_outcomes(self):
         report = self.graph_report()
