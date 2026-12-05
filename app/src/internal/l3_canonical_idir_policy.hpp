@@ -18,6 +18,7 @@ struct IDIRPolicy final {
     bool gain_coupled_second_pass{};
     bool reserve_second_pass{};
     bool tonal_alternate_gain_first{};
+    std::size_t alternate_focus_domain{0U};
 };
 [[nodiscard]] inline bool valid_idir_policy(const IDIRPolicy& p) noexcept {
     return p.max_attempts>0U&&p.max_attempts<=m10_frozen::kMaxRenderAnalyzeAttempts&&
@@ -26,7 +27,8 @@ struct IDIRPolicy final {
         p.minimum_improvement>=0.0&&
         (!p.gain_coupled_second_pass||(p.coordinate_pair_blocks&&p.max_passes==2U))&&
         (!p.reserve_second_pass||(p.coordinate_pair_blocks&&p.finer_second_pass&&p.max_passes==2U))&&
-        (!p.tonal_alternate_gain_first||(p.coordinate_pair_blocks&&p.balanced_residual_priority));
+        (!p.tonal_alternate_gain_first||(p.coordinate_pair_blocks&&p.balanced_residual_priority))&&
+        (p.alternate_focus_domain==0U||(p.alternate_focus_domain==2U&&p.tonal_alternate_gain_first));
 }
 [[nodiscard]] inline double idir_pass_step(const IDIRPolicy& p,std::uint32_t pass) noexcept {
     return p.finer_second_pass&&pass>0U?p.step*0.5:p.step;
@@ -66,13 +68,14 @@ struct IDIRSplitPolicy final {
 // refinement allowance is still the hard cap. A second fine pass becomes
 // possible when enough attempts remain; no further reserve is created.
 [[nodiscard]] inline std::optional<IDIRPolicy> remaining_alternate_policy(
-    const IDIRSplitPolicy& split,std::size_t primary_used) noexcept {
+    const IDIRSplitPolicy& split,std::size_t primary_used,std::size_t focus_domain=0U) noexcept {
     if(!valid_idir_policy(split.primary)||!valid_idir_policy(split.alternate)||
        primary_used>split.primary.max_attempts)return {};
     auto p=split.alternate;
     p.max_attempts+=split.primary.max_attempts-static_cast<std::uint32_t>(primary_used);
     if(p.max_attempts>=4U){p.max_passes=2U;p.finer_second_pass=true;}
     p.tonal_alternate_gain_first=p.balanced_residual_priority;
+    p.alternate_focus_domain=focus_domain;
     // The alternate has an admitted PEQ. Reserve a complete factorial
     // pair of PEQ/Gain directions only when the residual budget can also
     // afford an initial ordinary pair. The host cap remains unchanged.
