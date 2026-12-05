@@ -11,6 +11,8 @@ struct PredictiveTonalWitness final {
     double initial_proxy_loss{},final_proxy_loss{},estimated_energy_change_db{};
     std::optional<std::size_t> compensated_stream_index{};
     std::optional<double> compensation_gain_db{};
+    std::optional<std::size_t> backoff_stream_index{};
+    std::optional<double> backoff_fraction{};
 };
 enum class PredictiveTonalState : std::uint8_t {
     not_requested,missing_authority,unavailable_zero,unavailable_targets,
