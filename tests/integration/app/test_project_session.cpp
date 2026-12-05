@@ -3069,6 +3069,19 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                 QVERIFY(audit.bank_proposals<=budget.seed_attempts);
             }
             if(run->stream.predictive_tonal){
+                const auto logProtectedCell=[&](std::size_t trial,const can::AttemptObservation& o){
+                    const auto bad=o.protected_reason.first_bad_canonical_index;
+                    if(!bad)return;
+                    auto offset=*bad;
+                    for(const auto& slot:fixed->measured_fixed){
+                        if(offset<slot.configured.size()){
+                            qInfo("V2 AB M20 predictor protected cell arm=%s trial=%zu binding=%s component=%zu selector=%s",
+                                label,trial,slot.binding_id.c_str(),offset,slot.configured[offset].candidate_native.selector.c_str());
+                            return;
+                        }
+                        offset-=slot.configured.size();
+                    }
+                };
                 const auto& p=*run->stream.predictive_tonal;
                 QVERIFY(p.stream_index<run->stream.entries.size()&&p.final_proxy_loss<p.initial_proxy_loss);
                 const auto found=std::find_if(result.search.screen.trials.begin(),result.search.screen.trials.end(),
@@ -3080,6 +3093,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                         label,p.stream_index,o.peak_pass?1:0,o.protected_pass?1:0,o.stereo_pass?1:0,
                         static_cast<unsigned>(o.peak_reason),static_cast<unsigned>(o.protected_reason.reason),
                         o.full_m16_peak.value_or(std::numeric_limits<double>::quiet_NaN()));
+                    logProtectedCell(p.stream_index,o);
                 }
                 qInfo("V2 AB M20 predictor arm=%s index=%zu initial_loss=%.17g final_loss=%.17g energy_db=%.17g measured=%d admitted=%d tonal_pct=%.17g",
                     label,p.stream_index,p.initial_proxy_loss,p.final_proxy_loss,p.estimated_energy_change_db,
@@ -3097,6 +3111,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                             label,*p.compensated_stream_index,o.peak_pass?1:0,o.protected_pass?1:0,o.stereo_pass?1:0,
                             static_cast<unsigned>(o.peak_reason),static_cast<unsigned>(o.protected_reason.reason),
                             o.full_m16_peak.value_or(std::numeric_limits<double>::quiet_NaN()));
+                        logProtectedCell(*p.compensated_stream_index,o);
                     }
                     qInfo("V2 AB M20 predictor M19 coupled arm=%s index=%zu gain_db=%.17g admitted=%d tonal_pct=%.17g loudness_pct=%.17g",
                         label,*p.compensated_stream_index,*p.compensation_gain_db,coupled->admissible?1:0,
