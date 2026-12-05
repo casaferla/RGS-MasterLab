@@ -81,7 +81,12 @@ def phase_timing(report):
 def summarize(manifest):
     if manifest.get("schema") != "rgsml.public-corpus/1" or not manifest.get("diagnostic_only"):
         raise ValueError("unsupported diagnostic corpus manifest")
+    requested = manifest.get("requested_domain")
+    if requested is not None and (type(requested) is not int or requested not in range(4)):
+        raise ValueError("invalid requested domain")
     cases, scores, joint_mins = [], {k: [] for k in (*DOMAINS, "total")}, []
+    isolated_scores = []
+    global_deltas = {k: [] for k in (*DOMAINS, "total")}
     statuses = {}
     seen = set()
     for c in manifest["cases"]:
@@ -92,7 +97,21 @@ def summarize(manifest):
         outcome = c.get("outcome", "unclassified_failure")
         statuses[outcome] = statuses.get(outcome, 0) + 1
         qualified = c.get("harness_pass") is True and c.get("candidate_ready") is True and outcome == "qualified_diagnostic_candidate"
-        fresh = c.get("scores", {}).get("fresh", {}) if qualified else {}
+        isolated = c.get("scores", {}).get("fresh", {}) if qualified else {}
+        fresh = (c.get("fresh_global_scores") or {}) if qualified and requested is not None else isolated
+        fixed = (c.get("fixed_global_scores") or {}) if requested is not None else c.get("fixed_scores", {})
+        delta = {}
+        if requested is not None and qualified:
+            if set(fresh) != set(scores) or set(fixed) != set(scores):
+                raise ValueError("missing scoped global score witnesses")
+            v = isolated.get(str(requested))
+            if v is not None and math.isfinite(v):
+                isolated_scores.append(v)
+            for k in scores:
+                before, after = fixed.get(k), fresh.get(k)
+                if before is not None and after is not None and math.isfinite(before) and math.isfinite(after):
+                    delta[k] = after - before
+                    global_deltas[k].append(delta[k])
         for d in scores:
             v = fresh.get(d)
             if v is not None and math.isfinite(v):
@@ -103,7 +122,10 @@ def summarize(manifest):
             joint_mins.append(minimum)
         cases.append(dict(id=key, source=c["source"], reference=c["reference"], category=c["category"],
                           outcome=outcome, harness_pass=c.get("harness_pass", False),
-                          verified_fresh_pct=fresh, fixed_pct=c.get("fixed_scores", {}),
+                          verified_fresh_pct=fresh, fixed_pct=fixed,
+                          isolated_requested_fresh_pct=isolated.get(str(requested)) if requested is not None else None,
+                          isolated_requested_fixed_pct=c.get("fixed_scores", {}).get(str(requested)) if requested is not None else None,
+                          global_delta_pp=delta,
                           fresh_simultaneous_min_pct=minimum,
                           observed_endpoint=c.get("observed_endpoint"),
                           phase_timing=c.get("phase_timing"),
@@ -114,6 +136,11 @@ def summarize(manifest):
     return dict(schema="rgsml.public-corpus-endpoints/1", commit=manifest.get("commit"),
                 executable_sha256=manifest.get("executable_sha256"), amount=manifest.get("amount"),
                 policy=manifest.get("policy"), idir_mode=manifest.get("idir_mode"),
+                requested_domain=requested,
+                score_scope="global" if requested is not None else "original",
+                isolated_requested_fresh_statistics_pct=stats(isolated_scores),
+                global_delta_statistics_pp={name: stats(global_deltas[k])
+                    for k, name in zip((*DOMAINS, "total"), (*NAMES, "Total"))},
                 directional_cases=len(cases), unique_sources=len({n for c in cases for n in (c["source"], c["reference"])}),
                 outcomes=statuses, fresh_score_statistics_pct={name: stats(scores[k])
                     for k, name in zip((*DOMAINS, "total"), (*NAMES, "Total"))},
