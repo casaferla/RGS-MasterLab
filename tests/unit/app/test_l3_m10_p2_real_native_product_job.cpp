@@ -2268,6 +2268,44 @@ private slots:
         mixedSource.entries={sideParent->entry,p->entry};mixedSource.anchors={sideParent->anchor,p->anchor};mixedSource.existing=2U;
         const auto mixedAnchor=canonical::v2_complement_anchor(jointRequest,mixedSource,*mixedTransplant,bankAuthority);
         QVERIFY(mixedAnchor&&mixedAnchor->center_identity==mixedTransplant->candidate_identity);
+        // Symmetric stereo donor recovery preserves the incumbent Tonal
+        // bands and input gain, including a donor Stereo Imager edit.
+        const auto msPayload=dsp::StereoMsParameters::create(0.0,0.5);QVERIFY(msPayload);
+        const canonical::SlotEdit msEdit{canonical::Slot::stereo,base->bindings[5].instance_id,*msPayload.value(),false};
+        const auto msDraft=canonical::draft(*base,std::span<const canonical::SlotEdit>{&msEdit,1});QVERIFY(msDraft);
+        const auto stereoDonor=canonical::build_v2_retained_pair(jointRequest,*sideSeed->entry.candidate,*msDraft);
+        QVERIFY(stereoDonor);
+        const auto stereoRecovered=canonical::merge_v2_stereo_transplant(*base,*parent->entry.candidate,*stereoDonor->entry.candidate,all,jointDomains);
+        QVERIFY(stereoRecovered);
+        QVERIFY(stereoRecovered->bindings[0]==gain->bindings[0]);
+        QVERIFY(stereoRecovered->bindings[5]==msDraft->bindings[5]);
+        const auto& stereoBands=std::get<dsp::ParametricEqParameters>(stereoRecovered->bindings[1].parameters).bands();
+        QCOMPARE(stereoBands.size(),fixedBands.size()+2U);
+        QVERIFY(stereoBands[fixedBands.size()]==*otherBand.value());
+        QVERIFY(stereoBands.back()==*sideBand.value());
+        QVERIFY(!canonical::merge_v2_stereo_transplant(*base,*parent->entry.candidate,*stereoDonor->entry.candidate,all,noStereo));
+        QVERIFY(!canonical::merge_v2_stereo_transplant(*base,*parent->entry.candidate,*p->entry.candidate,all,jointDomains));
+        canonical::MixedOrdinarySeedStream stereoSource;
+        stereoSource.entries={parent->entry,stereoDonor->entry};
+        stereoSource.anchors={parent->anchor,stereoDonor->anchor};stereoSource.existing=2U;
+        const auto stereoAnchor=canonical::v2_complement_anchor(jointRequest,stereoSource,*stereoRecovered,bankAuthority);
+        QVERIFY(stereoAnchor&&stereoAnchor->center_identity==stereoRecovered->candidate_identity);
+        const std::vector<canonical::SeedStreamEntry> stereoStream{parent->entry,p->entry,stereoDonor->entry};
+        auto stereoScreen=canonical::screen_canonical_seeds(stereoStream,canonical_loudness_cost(9.0),3U,
+            [&](const canonical::CandidateDraft& trial){
+                return std::optional{canonical_scheduler_fixture_evidence(trial,
+                    trial.candidate_identity==parent->entry.candidate->candidate_identity?1.0:2.0)};
+            });
+        QVERIFY(stereoScreen&&stereoScreen->winner&&*stereoScreen->winner==0U);
+        for(auto& row:stereoScreen->trials){
+            QVERIFY(row.observation&&row.admissible);
+            row.observation->domain_proximity={row.stream_index==1U?0.3:0.0,0.4,
+                row.stream_index==2U?0.2:0.1,0.4};
+        }
+        const auto stereoPlan=canonical::plan_seed_complements(*base,stereoStream,*stereoScreen,all,jointDomains,2U,{},true);
+        QVERIFY(stereoPlan&&stereoPlan->size()==2U);
+        QVERIFY(stereoPlan->front().tonal_transplant&&stereoPlan->back().stereo_transplant);
+        QVERIFY(stereoPlan->back().draft.candidate_identity==stereoRecovered->candidate_identity);
         // M19 compensation may differ from the incumbent gain. The
         // new hypothesis must retain the incumbent's exact gain payload.
         const auto donorGain=canonical_gain_fixture_draft(*base,0.25);QVERIFY(donorGain);
