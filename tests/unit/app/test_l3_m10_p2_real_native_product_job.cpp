@@ -4,6 +4,7 @@
 #include "internal/l3_canonical_headroom_gain.hpp"
 #include "internal/l3_canonical_dynamics_augmentation.hpp"
 #include "internal/l3_canonical_tonal_joint_refit.hpp"
+#include "internal/l3_canonical_m20_tonal_prediction.hpp"
 #include "internal/l3_canonical_measured_tonal_gain.hpp"
 #include "internal/l3_canonical_tonal_gain_round.hpp"
 #include "internal/l3_canonical_seed_archive.hpp"
@@ -1289,6 +1290,43 @@ private slots:
         QVERIFY(!a::rank_native_component_residuals(components,residuals,fixed,current));
         components[1].component_index=1U;components[1].mass=0.5;
         QVERIFY(!a::rank_native_component_residuals(components,residuals,fixed,current));
+    }
+    void canonicalM20PredictorUsesNativePsdAndScalarDefinitions() {
+        const auto geometry=analysis::native_tonal_frame_geometry(48000U);QVERIFY(geometry);
+        const auto common=analysis::native_tonal_measurement_bandwidth(48000U);QVERIFY(common);
+        analysis::TonalStereoAnalysisResult source;
+        source.sample_rate_hz=48000;source.channel_count=2U;
+        source.complete_spectral_windows=source.selected_spectral_windows=1U;
+        source.spectrum_state=analysis::TonalStereoMetricState::AVAILABLE;
+        source.mean_linear_psd.assign(static_cast<std::size_t>(geometry->fft/2U+1U),1e-6);
+        source.primary_bands_1_12=analysis::native_tonal_fractional_grid(48000U,12);
+        std::vector<a::m05m06_real::T01ConfiguredBand> grid;
+        for(const auto& b:source.primary_bands_1_12)
+            if(b.fully_supported&&b.low_hz>=common->low_hz&&b.high_hz<=common->high_hz)
+                grid.push_back({b.band_index,b.low_hz,b.center_hz,b.high_hz});
+        QVERIFY(!grid.empty());
+        const a::m05m06_real::CommonTonalBandwidth interval{common->low_hz,common->high_hz};
+        const auto fixed=canonical::predict_m20_tonal(source,interval,1e-15,grid);
+        QVERIFY(fixed&&fixed->t01_db.size()==grid.size());
+        for(const auto& scalar:fixed->t02_t06)QVERIFY(scalar.has_value());
+        QVERIFY(std::abs(*fixed->t02_t06[0])<1e-8);
+        QVERIFY(std::abs(*fixed->t02_t06[4])<1e-8);
+        double fractions=0.0;
+        for(const auto& z:fixed->t01_db){QVERIFY(z);fractions+=std::pow(10.0,*z/10.0);}
+        QVERIFY(std::abs(fractions-1.0)<1e-10);
+        const auto id=uuid("be000000-0000-4000-8000-000000000604");
+        const auto band=dsp::EqBandParameters::create(id,true,dsp::EqFilterType::HIGH_SHELF,
+            dsp::EqRouting::STEREO,dsp::ShelfPayload{4000.0,3.0,0.5});QVERIFY(band);
+        const auto eq=dsp::ParametricEqParameters::create({*band.value()});QVERIFY(eq);
+        const auto boosted=canonical::predict_m20_tonal(source,interval,1e-15,grid,eq.value());
+        QVERIFY(boosted&&boosted->common_energy>fixed->common_energy);
+        QVERIFY(boosted->t02_t06[1]&&*boosted->t02_t06[1]>*fixed->t02_t06[1]);
+        QVERIFY(boosted->t02_t06[0]&&*boosted->t02_t06[0]>*fixed->t02_t06[0]);
+        const auto side=dsp::EqBandParameters::create(id,true,dsp::EqFilterType::HIGH_SHELF,
+            dsp::EqRouting::SIDE,dsp::ShelfPayload{4000.0,3.0,0.5});QVERIFY(side);
+        const auto sideEq=dsp::ParametricEqParameters::create({*side.value()});QVERIFY(sideEq);
+        QVERIFY(!canonical::predict_m20_tonal(source,interval,1e-15,grid,sideEq.value()));
+        QCOMPARE(source.mean_linear_psd.front(),1e-6); // source immutable
     }
     void canonicalM20PriorityUsesMeasuredBandOverlap() {
         const auto base=canonical_fixture();QVERIFY(base);
