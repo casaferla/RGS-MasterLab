@@ -450,6 +450,28 @@ void M10AuthoritativeCostTest::closeLoudnessWithUnavailableFeatureIsNotMeasuredC
         const auto cost=m10::diagnostic_native_target_loss(fixed,paired_population,in.amount,assessment.corrective);
         QCOMPARE(cost.status,m10::TargetCostStatus::no_correction_required);
         QVERIFY(!cost.valid_measured()&&!cost.j_target);
+        const auto evidence=m10::classify_native_unavailable_objective(assessment,cost);
+        QVERIFY(evidence);
+        QCOMPARE((*evidence)[3].missing,std::size_t{1});
+        QCOMPARE((*evidence)[3].met,std::size_t{2});
+        QCOMPARE((*evidence)[3].residual,std::size_t{0});
+        QVERIFY(std::abs((*evidence)[3].coverage-0.85)<1e-12);
+        auto insufficient=cost;
+        insufficient.effective_coverage[3]=0.59;
+        QVERIFY(!m10::classify_native_unavailable_objective(assessment,insufficient));
+        auto invalid=assessment;
+        invalid.valid_current=false;
+        QVERIFY(!m10::classify_native_unavailable_objective(invalid,cost));
+        auto falsely_met=assessment;
+        falsely_met.all_requested_targets_met=true;
+        QVERIFY(!m10::classify_native_unavailable_objective(falsely_met,cost));
+        auto residual=assessment;
+        const auto index=static_cast<std::size_t>(std::distance(paired_population.begin(),missing));
+        residual.features[index].status=m11::FixedTargetStatus::residual;
+        QVERIFY(!m10::classify_native_unavailable_objective(residual,cost));
+        auto invented=cost;
+        invented.j_target=0.0;
+        QVERIFY(!m10::classify_native_unavailable_objective(assessment,invented));
     }
 }
 void M10AuthoritativeCostTest::
