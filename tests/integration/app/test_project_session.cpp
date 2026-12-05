@@ -3118,6 +3118,26 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                         coupled->observation?100.0*coupled->observation->domain_proximity[0].value_or(std::numeric_limits<double>::quiet_NaN()):std::numeric_limits<double>::quiet_NaN(),
                         coupled->observation?100.0*coupled->observation->domain_proximity[3].value_or(std::numeric_limits<double>::quiet_NaN()):std::numeric_limits<double>::quiet_NaN());
                 }else qInfo("V2 AB M20 predictor M19 coupled arm=%s no_alternate=1",label);
+                QVERIFY(p.backoff_stream_index.has_value()==p.backoff_fraction.has_value());
+                if(p.backoff_stream_index){
+                    QVERIFY(*p.backoff_stream_index<run->stream.entries.size()&&
+                        *p.backoff_stream_index!=p.stream_index&&p.compensated_stream_index!=p.backoff_stream_index);
+                    const auto trial=std::find_if(result.search.screen.trials.begin(),result.search.screen.trials.end(),
+                        [&](const auto& t){return t.stream_index==*p.backoff_stream_index;});
+                    QVERIFY(trial!=result.search.screen.trials.end());
+                    const auto missing=std::numeric_limits<double>::quiet_NaN();
+                    qInfo("V2 AB M20 predictor backoff arm=%s index=%zu fraction=%.17g measured=%d admitted=%d tonal_pct=%.17g",
+                        label,*p.backoff_stream_index,*p.backoff_fraction,trial->measured?1:0,trial->admissible?1:0,
+                        trial->observation?100.0*trial->observation->domain_proximity[0].value_or(missing):missing);
+                    if(trial->observation){
+                        const auto& o=*trial->observation;
+                        qInfo("V2 AB M20 predictor safety arm=%s index=%zu peak_pass=%d protected_pass=%d stereo_pass=%d peak_reason=%u protected_reason=%u peak_linear=%.17g",
+                            label,*p.backoff_stream_index,o.peak_pass?1:0,o.protected_pass?1:0,o.stereo_pass?1:0,
+                            static_cast<unsigned>(o.peak_reason),static_cast<unsigned>(o.protected_reason.reason),
+                            o.full_m16_peak.value_or(missing));
+                        logProtectedCell(*p.backoff_stream_index,o);
+                    }
+                }else qInfo("V2 AB M20 predictor backoff arm=%s no_alternate=1",label);
             }else qInfo("V2 AB M20 predictor arm=%s no_alternate=1",label);
             const auto complementCount=result.search.complements?result.search.complements->attempts.size():0U;
             QVERIFY(complementCount<=(v2?2U:0U));
