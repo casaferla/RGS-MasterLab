@@ -7,6 +7,7 @@
 #include "l3_canonical_complement_round.hpp"
 #include "l3_canonical_peak_repair_round.hpp"
 #include "l3_canonical_tonal_gain_round.hpp"
+#include "l3_canonical_search_final_choice.hpp"
 
 namespace rgsml::app::l3_automatch::canonical {
 struct SearchExperiment final {
@@ -23,6 +24,14 @@ struct SearchExperiment final {
     std::optional<NativeDraftQualification> refinement_evidence;
     std::optional<TonalGainRound> tonal_gain;
     std::optional<std::int64_t> idir_wall_us;
+    // The chosen route retains its original anchor. The other route's
+    // ledger remains visible and charged to the same operation.
+    std::optional<IDIRLedger> discarded_refinement;
+    bool tonal_alternate_selected{};
+    [[nodiscard]] std::size_t refinement_attempts()const noexcept {
+        return (refinement?refinement->ledger.attempts.size():0U)+
+            (discarded_refinement?discarded_refinement->attempts.size():0U);
+    }
     [[nodiscard]] constexpr bool authorizes_apply()const noexcept{return false;}
 };
 // Experimental search, not an authoritative M10 solver. A single measured
@@ -172,24 +181,93 @@ template<class Evaluate,class Coordinates>
         previously_attempted.push_back(item.proposal.draft.candidate_identity);
     if(out.tonal_gain)for(const auto& item:out.tonal_gain->attempts)
         previously_attempted.push_back(item.proposal.draft.candidate_identity);
+    auto primary_policy=*policy;
+    std::optional<CoordinateInventory> alternate_anchor;
+    std::optional<IDIRSplitPolicy> split;
+    const CandidateDraft* alternate_seed=nullptr;
+    const NativeDraftQualification* alternate_evidence=nullptr;
+    if(spectral_context&&out.complements&&out.complements->tonal_alternate&&
+       out.complements->tonal_alternate_evidence){
+        const auto i=*out.complements->tonal_alternate;
+        if(i>=out.complements->attempts.size())return {};
+        const auto& draft=out.complements->attempts[i].proposal.draft;
+        const auto& receipt=*out.complements->tonal_alternate_evidence;
+        if(draft.candidate_identity!=seed->candidate_identity&&receipt.candidate_identity==draft.candidate_identity&&
+           receipt.admissible_diagnostic()){
+            split=split_idir_for_alternate(*policy);
+            if(split){
+                const auto proposed=std::invoke(coordinates,draft);
+                if(proposed&&proposed->center_identity==draft.candidate_identity){
+                    std::vector<CoordinateRequest> alternate_requests;
+                    for(const auto& item:proposed->bindings)alternate_requests.push_back(item.request);
+                    alternate_anchor=search_coordinates(baseline,draft,alternate_requests,proposed->sample_rate,permissions);
+                    if(alternate_anchor&&std::any_of(alternate_anchor->bindings.begin(),alternate_anchor->bindings.end(),
+                        [](const auto& item){return item.request.slot==Slot::peq;})){
+                        alternate_seed=&draft;alternate_evidence=&receipt;
+                        primary_policy=split->primary;
+                    }
+                }
+            }
+        }
+    }
     if(preview&&!stopped())preview->publish(*evidence,fixed,PreviewPhase::seed);
     const auto idir_started=std::chrono::steady_clock::now();
-    auto refined=run_idir_experiment(baseline,*seed,*evidence,fixed,*approved,*policy,measure,
+    auto refined=run_idir_experiment(baseline,*seed,*evidence,fixed,*approved,primary_policy,measure,
         cancellation,previously_attempted,preview,spectral_context,side_grid,batch);
-    out.idir_wall_us=std::chrono::duration_cast<std::chrono::microseconds>(
-        std::chrono::steady_clock::now()-idir_started).count();
+    // The wall clock includes both routes, never only the selected one.
     if(!refined||!refined->ledger.reconciled())return {};
     if(stopped()||refined->ledger.stop==IDIRStop::cancelled) {
         out.cancelled=true;out.screen.winner.reset();out.screen.evidence.reset();
         out.refinement_seed.reset();out.refinement_evidence.reset();return out;
     }
+    if(alternate_seed&&alternate_evidence&&alternate_anchor&&split){
+        for(const auto& attempt:refined->ledger.attempts)
+            previously_attempted.push_back(attempt.trial_identity);
+        // No preview of a weaker alternate: preview retains the current
+        // primary until the alternate has won the measured comparison.
+        auto alternate=run_idir_experiment(baseline,*alternate_seed,*alternate_evidence,fixed,
+            *alternate_anchor,split->alternate,measure,cancellation,previously_attempted,
+            nullptr,spectral_context,side_grid,batch);
+        if(!alternate||!alternate->ledger.reconciled())return {};
+        if(stopped()||alternate->ledger.stop==IDIRStop::cancelled){
+            out.cancelled=true;out.screen.winner.reset();out.screen.evidence.reset();
+            out.refinement_seed.reset();out.refinement_evidence.reset();return out;
+        }
+        // Compare both routes using the unchanged full diagnostic cost,
+        // with each candidate bound to its own authenticated seed anchor.
+        const auto route_total=[&](const CandidateDraft& origin,const NativeDraftQualification& receipt,
+            const CoordinateInventory& inventory,const IDIRExperimentResult& route)
+            ->std::optional<CanonicalDiagnosticTotal>{
+            const auto start=canonical_diagnostic_total(baseline,origin,origin,receipt,*spectral_context,inventory);
+            const auto end=canonical_diagnostic_total(baseline,origin,route.incumbent,route.evidence,*spectral_context,inventory);
+            if(!start||!end)return {};
+            const auto choice=choose_final_diagnostic(*start,*end);
+            if(!choice)return {};
+            return *choice==SearchFinalChoice::refined?end:start;
+        };
+        const auto primary_total=route_total(*seed,*evidence,*approved,*refined);
+        const auto alternate_total=route_total(*alternate_seed,*alternate_evidence,*alternate_anchor,*alternate);
+        const auto choice=primary_total&&alternate_total?choose_final_diagnostic(*primary_total,*alternate_total):std::nullopt;
+        if(choice&&*choice==SearchFinalChoice::refined){
+            out.discarded_refinement=std::move(refined->ledger);
+            out.refinement_seed=*alternate_seed;out.refinement_evidence=*alternate_evidence;
+            out.tonal_alternate_selected=true;
+            refined=std::move(alternate);
+            // The final host adapter must see the selected route's anchor.
+            out.original_anchor=*alternate_anchor;
+            if(preview&&!stopped())preview->publish(refined->evidence,fixed,PreviewPhase::idir);
+        }else out.discarded_refinement=std::move(alternate->ledger);
+    }
+    out.idir_wall_us=std::chrono::duration_cast<std::chrono::microseconds>(
+        std::chrono::steady_clock::now()-idir_started).count();
     const auto fixed_balanced=m10_frozen::balanced_native_target_loss(fixed,fixed);
     if(!fixed_balanced)return {};
     out.no_improvement=!(refined->score.balanced_target<*fixed_balanced);
     // Keep the rejection ledger even if the resulting candidate does
     // not improve on Fixed. The native wrapper must not replay it.
-    out.refinement=std::move(*refined);out.original_anchor=*approved;
-    if(out.qualification_attempts!=out.screen.trials.size()+complement_count+repair_count+tonal_gain_count+out.refinement->ledger.attempts.size())return {};
+    out.refinement=std::move(*refined);
+    if(!out.original_anchor)out.original_anchor=*approved;
+    if(out.qualification_attempts!=out.screen.trials.size()+complement_count+repair_count+tonal_gain_count+out.refinement_attempts())return {};
     return out;
 }
 } // namespace rgsml::app::l3_automatch::canonical
