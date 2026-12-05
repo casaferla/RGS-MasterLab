@@ -125,6 +125,7 @@ struct PredictedM20Tonal final {
 struct TonalPredictionCell final {
     std::size_t binding{},component{};
     double baseline{},target{},weight{},scale{};
+    std::optional<m11_frozen::ProtectedComponent> guard{};
 };
 [[nodiscard]] inline std::optional<double> predicted_tonal_cell(
     const PredictedM20Tonal& p,std::size_t binding,std::size_t component) {
@@ -164,10 +165,25 @@ struct TonalPredictionCell final {
             const double weight=mass*part.paired_native_support/static_cast<double>(slot.configured.size())*
                 (guard.protected_by_m11_mask?4.0:1.0);
             if(!std::isfinite(target)||!std::isfinite(weight)||weight<=0.0)return {};
-            out.push_back({i,j,*z,target-*part.current_candidate_z,weight,binding.scale});
+            out.push_back({i,j,*z,target-*part.current_candidate_z,weight,binding.scale,
+                guard.protected_by_m11_mask?std::optional{guard}:std::nullopt});
         }
     }
     return out.empty()?std::nullopt:std::optional{std::move(out)};
+}
+// Use the very same M11 interval geometry for predicted Tonal cells.
+// Penalize only additional excess beyond the independently measured
+// Fixed observation; this proxy is NOT an M11 qualification result.
+[[nodiscard]] inline std::optional<double> predictive_tonal_guard_excess(
+    const TonalPredictionCell& cell,double predicted_z) {
+    if(!cell.guard)return 0.0;
+    auto projected=*cell.guard;
+    const auto fixed_excess=m11_frozen::protected_v1_excess(projected);
+    projected.candidate_z+=predicted_z-cell.baseline;
+    const auto candidate_excess=m11_frozen::protected_v1_excess(projected);
+    if(!fixed_excess||!candidate_excess||!std::isfinite(projected.artistic_soft_margin)||
+       projected.artistic_soft_margin<0.0)return {};
+    return std::max(0.0,*candidate_excess-std::max(*fixed_excess,projected.artistic_soft_margin));
 }
 [[nodiscard]] inline std::optional<double> predictive_tonal_loss(
     std::span<const TonalPredictionCell> target,const PredictedM20Tonal& prediction) {
@@ -178,7 +194,13 @@ struct TonalPredictionCell final {
         if(!z||!std::isfinite(*z)||!std::isfinite(cell.scale)||cell.scale<=0.0||
            !std::isfinite(cell.weight)||cell.weight<=0.0)return {};
         const double r=(*z-cell.baseline-cell.target)/cell.scale;
+        const auto excess=predictive_tonal_guard_excess(cell,*z);
+        if(!excess)return {};
+        const auto normalized_excess=*excess/cell.scale;
         sum+=cell.weight*2.0*(std::hypot(1.0,r)-1.0);
+        // A single predicted protected regression must not disappear
+        // inside the average of many improving 1/12-octave cells.
+        sum+=16.0*normalized_excess*normalized_excess;
         weight+=cell.weight;
     }
     if(!std::isfinite(sum)||!std::isfinite(weight)||weight<=0.0)return {};
