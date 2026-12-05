@@ -1322,6 +1322,14 @@ private slots:
         QVERIFY(boosted&&boosted->common_energy>fixed->common_energy);
         QVERIFY(boosted->t02_t06[1]&&*boosted->t02_t06[1]>*fixed->t02_t06[1]);
         QVERIFY(boosted->t02_t06[0]&&*boosted->t02_t06[0]>*fixed->t02_t06[0]);
+        const auto unchanged=canonical::predict_m20_tonal(source,interval,1e-15,grid,eq.value(),eq.value());
+        QVERIFY(unchanged);
+        QVERIFY(unchanged->t01_db==fixed->t01_db);
+        QCOMPARE(unchanged->common_energy,fixed->common_energy);
+        QVERIFY(unchanged->t02_t06==fixed->t02_t06);
+        const auto removed=canonical::predict_m20_tonal(source,interval,1e-15,grid,nullptr,eq.value());
+        QVERIFY(removed&&removed->common_energy<fixed->common_energy);
+        QVERIFY(removed->t02_t06[1]&&*removed->t02_t06[1]<*fixed->t02_t06[1]);
         const auto side=dsp::EqBandParameters::create(id,true,dsp::EqFilterType::HIGH_SHELF,
             dsp::EqRouting::SIDE,dsp::ShelfPayload{4000.0,3.0,0.5});QVERIFY(side);
         const auto sideEq=dsp::ParametricEqParameters::create({*side.value()});QVERIFY(sideEq);
