@@ -50,11 +50,28 @@ def scores(report, role):
     return result
 
 
-def attest(report):
+def attest(report, domain=None):
     fixed = one(report, "V2 AB fixed ")
     if not sha(fixed.get("sha256")) or not sha(fixed.get("graph")) or (
             fixed.get("total_cap"), fixed.get("amount"), fixed.get("ceiling")) != ("32", "1", "0"):
         raise ValueError("wrong Fixed policy or identity")
+    scopes = rows(report, "V2 endpoint scope ")
+    if domain is None:
+        if scopes:
+            raise ValueError("unexpected single-domain run in joint corpus")
+    elif domain not in range(4) or scopes != [dict(domain=str(domain), requested_mask=str(1 << domain))]:
+        raise ValueError("wrong endpoint scope")
+    fixed_global = scores(report, "AB-fixed-global") if domain is not None else None
+    satisfied = rows(report, "V2 endpoint ")
+    early = [r for r in satisfied if "terminal" in r]
+    if early:
+        if (domain is None or early != [dict(terminal="fixed_already_satisfies", domain=str(domain), calls="0")]
+                or rows(report, "V2 AB arm=") or rows(report, "V2 AB verified ")):
+            raise ValueError("invalid fixed-satisfied endpoint")
+        return dict(outcome="fixed_already_satisfies", candidate_ready=False, scores={},
+                    fixed_scores=scores(report, "AB-fixed"), fixed_global_scores=fixed_global,
+                    terminal="fixed_already_satisfies", fixed_digest=fixed["sha256"],
+                    fixed_graph=fixed["graph"], attempt_accounting={"calls": 0, "fresh": 0})
     modes = [line.split("V2 AB mode=", 1)[1].strip()
              for line in report.splitlines() if "V2 AB mode=" in line]
     if modes != ["parallel-only"]:
@@ -121,20 +138,26 @@ def attest(report):
             raise ValueError("invalid DSP family evidence")
         if winner and not verified:
             raise ValueError("unverified DSP winner")
+    if domain is not None and comp:
+        raise ValueError("single-domain run entered Joint complement search")
+    global_fresh = scores(report, "AB-fresh-global") if verified and domain is not None else None
+    if domain is not None and verified and fresh[str(domain)] is None:
+        raise ValueError("requested endpoint has no comparable fresh score")
     outcome = "qualified_diagnostic_candidate" if verified else terminal
-    return dict(outcome=outcome, candidate_ready=bool(verified), scores={"fresh": fresh} if verified else {},
+    return dict(fixed_global_scores=fixed_global, fresh_global_scores=global_fresh,outcome=outcome, candidate_ready=bool(verified), scores={"fresh": fresh} if verified else {},
                 fixed_scores=scores(report, "AB-fixed"), terminal=terminal,
                 fixed_digest=fixed["sha256"], fixed_graph=fixed["graph"],
                 fresh_identity=verified[0] if verified else None,
                 attempt_accounting=counts, runtime=runtime, dsp_coverage=coverage)
 
 
-def run_cases(exe, corpus, reports, sources, errors, decoder, pairs):
+def run_cases(exe, corpus, reports, sources, errors, decoder, pairs, domain=None):
     reports.mkdir(parents=True, exist_ok=True)
     manifest = dict(schema="rgsml.public-corpus/1", engine="V2", parallel=True,
                     commit=os.environ.get("GITHUB_SHA"), executable_sha256=digest(exe),
                     rate=RATE, seconds=SECONDS, sources=sources, acquisition_errors=errors,
-                    decoder=decoder, amount=[1, 1, 1, 1, 1], policy="Strict",
+                    decoder=decoder, amount=[1] + [int(domain is None or i == domain) for i in range(4)],
+                    requested_domain=domain, policy="Strict",
                     diagnostic_only=True, idir_mode="v2-parallel",
                     historical_exclusions=list(HISTORICAL_EXCLUSIONS), cases=[])
     for case, source, reference, category in pairs:
@@ -155,6 +178,8 @@ def run_cases(exe, corpus, reports, sources, errors, decoder, pairs):
                        RGSML_L3_CANONICAL_MUSIC_DIAGNOSTIC="1",
                        RGSML_L3_FULL_AMOUNT_CONTROL="1",
                        RGSML_L3_V2_RESEARCH_AB="1", RGSML_L3_V2_PARALLEL_ONLY="1")
+            if domain is not None:
+                env["RGSML_L3_V2_DOMAIN"] = str(domain)
             try:
                 record["pair_pcm"] = pair_pcm_evidence(corpus, sources, source, reference)
                 log.unlink(missing_ok=True)
@@ -166,7 +191,7 @@ def run_cases(exe, corpus, reports, sources, errors, decoder, pairs):
                 record["report_sha256"] = digest(log) if log.is_file() else None
                 if run.returncode:
                     raise ValueError("native V2 harness exit " + str(run.returncode))
-                record.update(attest(report), harness_pass=True)
+                record.update(attest(report, domain), harness_pass=True)
             except (OSError, EOFError, subprocess.TimeoutExpired, ValueError, KeyError) as error:
                 record.update(harness_pass=False, outcome="native_v2_harness_failed", error=str(error), scores={})
         record["elapsed_seconds"] = round(time.monotonic() - started, 3)
@@ -182,6 +207,7 @@ def main():
         parser.add_argument("--" + name, type=Path, required=True)
     parser.add_argument("--ffmpeg", required=True)
     parser.add_argument("--both-directions", action="store_true")
+    parser.add_argument("--domain", type=int, choices=range(4), help="isolate one endpoint on fresh owners")
     args = parser.parse_args()
     decoder = shutil.which(args.ffmpeg)
     if decoder is None:
@@ -192,7 +218,7 @@ def main():
     sources, errors = prepare(args.cache.resolve(), args.corpus.resolve(), str(decoder))
     return 0 if run_cases(args.exe.resolve(), args.corpus.resolve(), args.reports.resolve(),
                           sources, errors, dict(version=version, sha256=digest(decoder)),
-                          ENDPOINT_PAIRS if args.both_directions else PAIRS) else 1
+                          ENDPOINT_PAIRS if args.both_directions else PAIRS, args.domain) else 1
 
 
 if __name__ == "__main__":
