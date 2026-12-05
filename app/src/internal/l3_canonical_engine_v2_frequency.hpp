@@ -103,6 +103,10 @@ struct V2FrequencyAuthority final {
                 auto transplanted=merge_v2_tonal_transplant(request.baseline,left,right,request.permissions,request.corrective);
                 if(!transplanted||transplanted->candidate_identity!=selected.candidate_identity)
                     transplanted=merge_v2_tonal_transplant(request.baseline,right,left,request.permissions,request.corrective);
+                if(!transplanted||transplanted->candidate_identity!=selected.candidate_identity)
+                    transplanted=merge_v2_stereo_transplant(request.baseline,left,right,request.permissions,request.corrective);
+                if(!transplanted||transplanted->candidate_identity!=selected.candidate_identity)
+                    transplanted=merge_v2_stereo_transplant(request.baseline,right,left,request.permissions,request.corrective);
                 if(!transplanted||transplanted->candidate_identity!=selected.candidate_identity)continue;
                 const auto anchor=seed_strength_coordinates(request.baseline,*transplanted,request.sample_rate,
                     request.permissions,request.p2_policy,request.corrective[3]);
