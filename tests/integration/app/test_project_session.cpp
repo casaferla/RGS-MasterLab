@@ -3093,9 +3093,9 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                         const auto graph=can::music_report::graph_digest(attempt.trial_identity);
                         witness.push_back(graph);
                         witness.push_back(std::to_string(attempt.accepted));
-                        qInfo("V2 AB IDIR trial arm=%s index=%zu slot=%u pass=%u measured=%d admitted=%d accepted=%d m20=%d graph=%s",
+                        qInfo("V2 AB IDIR trial arm=%s index=%zu slot=%u pass=%u measured=%d admitted=%d accepted=%d m20=%d vector=%d graph=%s",
                             label,i,static_cast<unsigned>(attempt.block),attempt.pass_index,
-                            attempt.measured?1:0,attempt.admissible?1:0,attempt.accepted?1:0,attempt.m20_guided?1:0,graph.c_str());
+                            attempt.measured?1:0,attempt.admissible?1:0,attempt.accepted?1:0,attempt.m20_guided?1:0,attempt.m20_vector?1:0,graph.c_str());
                         if(attempt.observation){
                             const auto& observed=*attempt.observation;
                             qInfo("V2 AB IDIR safety arm=%s index=%zu peak_pass=%d protected_pass=%d stereo_pass=%d peak_reason=%u protected_reason=%u peak_linear=%.17g ceiling_db_tp=%.17g",
