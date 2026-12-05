@@ -1,6 +1,7 @@
 #pragma once
 #include "l3_canonical_m20_tonal_prediction.hpp"
 #include "l3_canonical_host_seed_output.hpp"
+#include "l3_canonical_direct_endpoint_scope.hpp"
 #include "l3_canonical_coordinate_decode.hpp"
 #include "l3_m10_original_definition_authority.hpp"
 
