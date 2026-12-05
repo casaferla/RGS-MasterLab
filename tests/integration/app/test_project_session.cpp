@@ -3044,29 +3044,17 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                     // source evidence is neither a failed render nor a full match.
                     // Do not enter search, fabricate zero loss or authorize Apply.
                     const auto d=*v2Domain;
-                    if(objective.status==m10::TargetCostStatus::no_correction_required&&
-                       !objective.j_target&&objective.effective_coverage[d]&&
-                       *objective.effective_coverage[d]>=0.60){
-                        using Status=a::m11_frozen::FixedTargetStatus;
-                        std::size_t missing=0,met=0,residual=0;
-                        QVERIFY(gate.features.size()==a::m07_frozen::kBindings.size());
-                        for(std::size_t i=0;i<gate.features.size();++i){
-                            if(static_cast<std::size_t>(a::m07_frozen::kBindings[i].domain)!=d)continue;
-                            const auto status=gate.features[i].status;
-                            if(status==Status::unavailable)++missing;
-                            else if(status==Status::met||status==Status::already_close)++met;
-                            else ++residual;
-                        }
-                        if(missing>0U&&met>0U&&residual==0U){
-                            QVERIFY(base->matches(session.masteringChainState->chain(),session.masteringChainState->execution_bindings()));
-                            QVERIFY(session.selector.processed_realization_snapshot()==beforePcm);
-                            QVERIFY(session.masteringChainState->execution_bindings()==beforeBindings);
-                            QVERIFY(a::native_qt_search_still_current_on_owner(controllers,fanout,session.selector,session.gold,*captured));
-                            qInfo("V2 endpoint blocked evidence domain=%zu missing=%zu met=%zu residual=%zu coverage=%.17g unchanged_owner=1",
-                                d,missing,met,residual,*objective.effective_coverage[d]);
-                            qInfo("V2 endpoint terminal=objective_unavailable domain=%zu calls=0",d);
-                            return;
-                        }
+                    if(const auto evidence=m10::classify_native_unavailable_objective(gate,objective)){
+                        const auto& e=(*evidence)[d];
+                        QVERIFY(e.missing>0U&&e.met>0U&&e.residual==0U);
+                        QVERIFY(base->matches(session.masteringChainState->chain(),session.masteringChainState->execution_bindings()));
+                        QVERIFY(session.selector.processed_realization_snapshot()==beforePcm);
+                        QVERIFY(session.masteringChainState->execution_bindings()==beforeBindings);
+                        QVERIFY(a::native_qt_search_still_current_on_owner(controllers,fanout,session.selector,session.gold,*captured));
+                        qInfo("V2 endpoint blocked evidence domain=%zu missing=%zu met=%zu residual=%zu coverage=%.17g unchanged_owner=1",
+                            d,e.missing,e.met,e.residual,e.coverage);
+                        qInfo("V2 endpoint terminal=objective_unavailable domain=%zu calls=0",d);
+                        return;
                     }
                 }
             }
