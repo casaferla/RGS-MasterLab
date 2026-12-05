@@ -2208,9 +2208,13 @@ private slots:
     }
     void canonicalV2BandGrowthReusesTypedEqInstances() {
         const auto initial=canonical_fixture();QVERIFY(initial);
-        const std::array<canonical::SlotEdit,2> edits{{
+        // This fixture tests edits on retained active instances, not
+        // bypass activation. The general fixture starts Stereo bypassed.
+        // Establish the active Stereo baseline before testing a donor.
+        const std::array<canonical::SlotEdit,3> edits{{
             {canonical::Slot::peq,initial->bindings[1].instance_id,initial->bindings[1].parameters,false},
-            {canonical::Slot::dynamic_eq,initial->bindings[2].instance_id,initial->bindings[2].parameters,false}}};
+            {canonical::Slot::dynamic_eq,initial->bindings[2].instance_id,initial->bindings[2].parameters,false},
+            {canonical::Slot::stereo,initial->bindings[5].instance_id,initial->bindings[5].parameters,false}}};
         const auto active=canonical::draft_by_instance(*initial,edits);QVERIFY(active);
         const auto base=canonical::capture(initial->registry,active->chain,active->bindings);QVERIFY(base);
         canonical::SeedPermissions all;all.allow_payload_change.fill(true);all.allow_activation.fill(true);
@@ -2285,6 +2289,9 @@ private slots:
         const auto msPayload=dsp::StereoMsParameters::create(0.0,0.5);QVERIFY(msPayload);
         const canonical::SlotEdit msEdit{canonical::Slot::stereo,base->bindings[5].instance_id,*msPayload.value(),false};
         const auto msDraft=canonical::draft(*base,std::span<const canonical::SlotEdit>{&msEdit,1});QVERIFY(msDraft);
+        QVERIFY(base->chain.instances()[5].active());
+        QVERIFY(!all.allow_existing_activation);
+        QVERIFY(canonical::direct_endpoint_candidate_permitted(*base,*msDraft,all,jointDomains));
         const auto stereoDonor=canonical::build_v2_retained_pair(jointRequest,*sideSeed->entry.candidate,*msDraft);
         QVERIFY(stereoDonor);
         const auto stereoRecovered=canonical::merge_v2_stereo_transplant(*base,*parent->entry.candidate,*stereoDonor->entry.candidate,all,jointDomains);
