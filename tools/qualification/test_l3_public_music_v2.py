@@ -101,6 +101,27 @@ class AttestationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             summarize(dict(manifest, cases=[dict(record, fresh_global_scores=None)]))
 
+    def test_seed_safety_by_family_does_not_infer_missing_causes(self):
+        report = fixture()
+        self.assertIsNone(attest(report)["seed_safety_by_family"])
+        report = report.replace("family=f0 generated=1 measured=1 admitted=1",
+                                "family=f0 generated=2 measured=2 admitted=1")
+        for i in range(7):
+            report += f"\nV2 AB trial family arm={ARM} index=0 family=f{i}"
+        report += f"\nV2 AB trial family arm={ARM} index=1 family=f0"
+        report += f"\nV2 AB trial safety arm={ARM} index=1 peak_pass=0 protected_pass=0 stereo_pass=1"
+        result = attest(report)["seed_safety_by_family"]
+        self.assertEqual(result["f0"]["rejected_observed"], 1)
+        self.assertEqual(result["f0"]["peak_failed"], 1)
+        self.assertEqual(result["f0"]["protected_failed"], 1)
+        self.assertEqual(result["f0"]["stereo_failed"], 0)
+        self.assertEqual(result["f0"]["missing_safety"], 1)
+        self.assertEqual(result["f1"]["missing_safety"], 1)
+        with self.assertRaises(ValueError):
+            attest(report + f"\nV2 AB trial family arm={ARM} index=1 family=f0")
+        with self.assertRaises(ValueError):
+            attest(report.replace("index=1 peak_pass=0", "index=9 peak_pass=0"))
+
     def test_invalid_witnesses(self):
         report = fixture()
         for bad in (
