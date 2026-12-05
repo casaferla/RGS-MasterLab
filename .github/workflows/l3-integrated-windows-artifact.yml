@@ -26,6 +26,7 @@ on:
           - engine-ab-serial
           - engine-ab-parallel
           - engine-v2-ab
+          - engine-v2-corpus
           - canonical-endpoints
           - canonical-actual-endpoints
           - canonical-recovery
@@ -75,6 +76,7 @@ jobs:
         run: |
           set -euo pipefail
           python tools/qualification/test_l3_music_replay_profile.py
+          python tools/qualification/test_l3_public_music_v2.py
           python tools/qualification/test_l3_mixed_ordinary_endpoint_evidence.py
           python tools/qualification/test_l3_engine_v1_musical_parity.py
           python tools/qualification/test_l3_engine_ab_collect.py
@@ -2456,6 +2458,7 @@ jobs:
       - name: Run independent public corpus pairs
         shell: pwsh
         env:
+          RGSML_V2_CORPUS: ${{ needs.route.outputs.profile == 'engine-v2-corpus' }}
           RGSML_ENDPOINT_SWEEP: ${{ needs.route.outputs.profile == 'canonical-endpoints' }}
           RGSML_ACTUAL_ENDPOINTS: ${{ needs.route.outputs.profile == 'canonical-actual-endpoints' }}
         run: |
@@ -2471,8 +2474,13 @@ jobs:
           if ($env:RGSML_ACTUAL_ENDPOINTS -eq 'true') {
             $mode=@('--endpoint-sweep','--selected-pairs-only','--actual-product-case','album-masters-a-b','--actual-product-case','cross-genre-jazz-orchestral-reverse')
           }
-          python ./tools/qualification/l3_public_music_corpus.py --cache "$cache" --corpus "$corpus" --reports "$reports" --exe "$($exe[0].FullName)" --ffmpeg "$env:RGSML_PUBLIC_CORPUS_FFMPEG" @mode
-          $code=$LASTEXITCODE
+          if ($env:RGSML_V2_CORPUS -eq "true") {
+            python ./tools/qualification/l3_public_music_v2.py --cache "$cache" --corpus "$corpus" --reports "$reports" --exe "$($exe[0].FullName)" --ffmpeg "$env:RGSML_PUBLIC_CORPUS_FFMPEG"
+            $code=$LASTEXITCODE
+          } else {
+            python ./tools/qualification/l3_public_music_corpus.py --cache "$cache" --corpus "$corpus" --reports "$reports" --exe "$($exe[0].FullName)" --ffmpeg "$env:RGSML_PUBLIC_CORPUS_FFMPEG" @mode
+            $code=$LASTEXITCODE
+          }
           $manifest=Join-Path $reports 'manifest.json'
           if (Test-Path -LiteralPath $manifest) {
             $data=Get-Content -LiteralPath $manifest -Raw | ConvertFrom-Json
