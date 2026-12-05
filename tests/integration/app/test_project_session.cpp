@@ -2996,9 +2996,13 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         const a::m09_frozen::NativeP2CoordinatePolicy p2Policy{
             {T::additive_or_linear,-12.0,0.0,0.0,1.0},
             {T::additive_or_linear,-6.0,6.0,0.0,1.0}};
+        // Full qualification is still the default for direct invocations.
+        // Focused CI explicitly opts into the single parallel V2 arm.
+        const bool focusedParallel=qEnvironmentVariableIntValue("RGSML_L3_V2_PARALLEL_ONLY")==1;
+        qInfo("V2 AB mode=%s",focusedParallel?"parallel-only":"full-parity");
         std::vector<std::string> serialWitness;
         long long serialWallMs=0;
-        for(unsigned arm=0U;arm<4U;++arm) {
+        for(unsigned arm=focusedParallel?3U:0U;arm<4U;++arm) {
             const bool v2=arm>=2U;
             const bool parallelArm=arm==3U;
             const char* label=arm==0U?"V1-8":arm==1U?"V1-16":parallelArm?"V2-16-parallel":"V2-16";
@@ -3300,9 +3304,15 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                     serialWitness=std::move(witness);serialWallMs=wallMs;
                 }else{
                     QVERIFY(parallelRuntime&&parallelRuntime->clean());
-                    QVERIFY(!serialWitness.empty()&&witness==serialWitness);
-                    qInfo("V2 AB parallel parity exact=1 idir_companion_witnessed=%d serial_ms=%lld parallel_ms=%lld",
-                        companions>0U?1:0,serialWallMs,wallMs);
+                    if(focusedParallel){
+                        QVERIFY(serialWitness.empty());
+                        qInfo("V2 AB parallel only runtime_clean=1 idir_companion_witnessed=%d parallel_ms=%lld",
+                            companions>0U?1:0,wallMs);
+                    }else{
+                        QVERIFY(!serialWitness.empty()&&witness==serialWitness);
+                        qInfo("V2 AB parallel parity exact=1 idir_companion_witnessed=%d serial_ms=%lld parallel_ms=%lld",
+                            companions>0U?1:0,serialWallMs,wallMs);
+                    }
                 }
             }
             // Topology telemetry only: inspect actual seed drafts, not the
