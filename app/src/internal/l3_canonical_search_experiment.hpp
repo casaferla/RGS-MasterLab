@@ -28,6 +28,13 @@ struct SearchExperiment final {
     // ledger remains visible and charged to the same operation.
     std::optional<IDIRLedger> discarded_refinement;
     bool tonal_alternate_selected{};
+    struct RouteComparison final {
+        std::uint32_t primary_cap{},alternate_cap{};
+        std::size_t primary_attempts{},alternate_attempts{};
+        std::optional<CanonicalDiagnosticTotal> primary_total,alternate_total;
+        std::array<std::optional<double>,4> primary_proximity,alternate_proximity;
+    };
+    std::optional<RouteComparison> route_comparison;
     [[nodiscard]] std::size_t refinement_attempts()const noexcept {
         return (refinement?refinement->ledger.attempts.size():0U)+
             (discarded_refinement?discarded_refinement->attempts.size():0U);
@@ -249,6 +256,9 @@ template<class Evaluate,class Coordinates>
         };
         const auto primary_total=route_total(*seed,*evidence,*approved,*refined);
         const auto alternate_total=route_total(*alternate_seed,*alternate_evidence,*alternate_anchor,*alternate);
+        out.route_comparison=SearchExperiment::RouteComparison{primary_policy.max_attempts,alternate_policy->max_attempts,
+            refined->ledger.attempts.size(),alternate->ledger.attempts.size(),primary_total,alternate_total,
+            summarize_attempt(refined->evidence).domain_proximity,summarize_attempt(alternate->evidence).domain_proximity};
         const auto choice=primary_total&&alternate_total?choose_final_diagnostic(*primary_total,*alternate_total):std::nullopt;
         if(choice&&*choice==SearchFinalChoice::refined){
             out.discarded_refinement=std::move(refined->ledger);
