@@ -1,6 +1,7 @@
 #pragma once
 #include "l3_m05_real_tonal_statistics.hpp"
 #include "l3_m20_t01_primary_binding.hpp"
+#include "l3_m11_native_fixed_assessment.hpp"
 #include <rgsml/dsp/parametric_eq_response.hpp>
 #include <algorithm>
 #include <bit>
@@ -100,5 +101,70 @@ struct PredictedM20Tonal final {
     if(!total||*total<=0.0)return {};
     out.common_energy=*total;
     return out;
+}
+// The score is a seed-generation proxy using frozen binding scales and
+// domain masses. A predicted movement on a protected cell is penalized,
+// never interpreted as an actual protection pass.
+struct TonalPredictionCell final {
+    std::size_t binding{},component{};
+    double baseline{},target{},weight{},scale{};
+};
+[[nodiscard]] inline std::optional<double> predicted_tonal_cell(
+    const PredictedM20Tonal& p,std::size_t binding,std::size_t component) {
+    if(binding==0U)return component<p.t01_db.size()?p.t01_db[component]:std::nullopt;
+    if(binding>5U||component!=0U)return {};
+    return p.t02_t06[binding-1U];
+}
+[[nodiscard]] inline std::optional<std::vector<TonalPredictionCell>> tonal_prediction_targets(
+    const m11_frozen::NativeFixedPopulation& fixed,const m08_frozen::AmountConfig& amount,
+    const PredictedM20Tonal& zero) {
+    if(!fixed.exact_independent_fixed_and_endpoint_safety_attested||
+       fixed.measured_fixed.size()!=m07_frozen::kBindings.size()||
+       fixed.measured_fixed[0].source_feature_id!=m07_frozen::kBindings[0].source_feature_id)return {};
+    const auto guards=m11_frozen::bind_native_fixed_to_candidate(fixed,fixed.measured_fixed,amount);
+    if(!guards)return {};
+    std::vector<TonalPredictionCell> out;
+    std::size_t offset=0U;
+    for(std::size_t i=0;i<6U;++i){
+        const auto& binding=m07_frozen::kBindings[i];
+        const auto& slot=fixed.measured_fixed[i];
+        const double mass=static_cast<double>(binding.domain_mass.numerator)/binding.domain_mass.denominator;
+        if(slot.configured.empty())return {};
+        for(std::size_t j=0;j<slot.configured.size();++j,++offset){
+            if(offset>=guards->size())return {};
+            const auto& part=slot.configured[j];const auto& guard=(*guards)[offset];
+            if(!guard.required_in_frozen_k)continue;
+            const auto z=predicted_tonal_cell(zero,i,j);
+            // Reject a mismatched native PSD/grid instead of fabricating
+            // a new reference population. Small numeric proxy drift is
+            // removed by evaluating changes relative to this zero anchor.
+            if(!z||!part.current_candidate_z||!std::isfinite(*z)||
+               std::abs(*z-*part.current_candidate_z)>0.05*binding.scale)return {};
+            const auto desired=m08_frozen::desired_for_component(amount,0U,part.prepared,part.reference);
+            if(!desired.value)return {};
+            const double target=guard.protected_by_m11_mask?*part.current_candidate_z:
+                desired.value->constraint_adjusted_z.value_or(desired.value->desired_z);
+            const double weight=mass*part.paired_native_support/static_cast<double>(slot.configured.size())*
+                (guard.protected_by_m11_mask?4.0:1.0);
+            if(!std::isfinite(target)||!std::isfinite(weight)||weight<=0.0)return {};
+            out.push_back({i,j,*z,target-*part.current_candidate_z,weight,binding.scale});
+        }
+    }
+    return out.empty()?std::nullopt:std::optional{std::move(out)};
+}
+[[nodiscard]] inline std::optional<double> predictive_tonal_loss(
+    std::span<const TonalPredictionCell> target,const PredictedM20Tonal& prediction) {
+    if(target.empty())return {};
+    double sum=0.0,weight=0.0;
+    for(const auto& cell:target){
+        const auto z=predicted_tonal_cell(prediction,cell.binding,cell.component);
+        if(!z||!std::isfinite(*z)||!std::isfinite(cell.scale)||cell.scale<=0.0||
+           !std::isfinite(cell.weight)||cell.weight<=0.0)return {};
+        const double r=(*z-cell.baseline-cell.target)/cell.scale;
+        sum+=cell.weight*2.0*(std::hypot(1.0,r)-1.0);
+        weight+=cell.weight;
+    }
+    if(!std::isfinite(sum)||!std::isfinite(weight)||weight<=0.0)return {};
+    return sum/weight;
 }
 } // namespace rgsml::app::l3_automatch::canonical
