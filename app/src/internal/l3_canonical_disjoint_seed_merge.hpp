@@ -149,4 +149,23 @@ namespace rgsml::app::l3_automatch::canonical {
        merged->candidate_identity==parent.candidate_identity||merged->candidate_identity==donor.candidate_identity)return {};
     return merged;
 }
+// Compose independently nominated Tonal and Stereo donor components
+// on the SAME retained parent. Never sum their observed scores. Exact
+// typed transplants preserve the parent's Gain, Dynamics and P2 edits.
+[[nodiscard]] inline std::optional<CandidateDraft> merge_v2_spectral_coexistence(
+    const Baseline& baseline,const CandidateDraft& parent,const CandidateDraft& tonal_donor,
+    const CandidateDraft& stereo_donor,const SeedPermissions& permissions,
+    const std::array<bool,4>& requested) {
+    if(!requested[0]||!requested[2]||
+       tonal_donor.candidate_identity==stereo_donor.candidate_identity||
+       parent.candidate_identity==tonal_donor.candidate_identity||
+       parent.candidate_identity==stereo_donor.candidate_identity)return {};
+    const auto tonal=merge_v2_tonal_transplant(baseline,parent,tonal_donor,permissions,requested);
+    if(!tonal)return {};
+    const auto combined=merge_v2_stereo_transplant(baseline,*tonal,stereo_donor,permissions,requested);
+    if(!combined||combined->candidate_identity==parent.candidate_identity||
+       combined->candidate_identity==tonal_donor.candidate_identity||
+       combined->candidate_identity==stereo_donor.candidate_identity)return {};
+    return combined;
+}
 } // namespace rgsml::app::l3_automatch::canonical
