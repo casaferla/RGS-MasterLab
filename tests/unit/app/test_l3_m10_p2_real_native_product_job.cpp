@@ -2348,6 +2348,10 @@ private slots:
         coexistenceSource.existing=3U;
         const auto coexistenceAnchor=canonical::v2_complement_anchor(coexistenceRequest,coexistenceSource,*coexistence,bankAuthority);
         QVERIFY(coexistenceAnchor&&coexistenceAnchor->center_identity==coexistence->candidate_identity);
+        QVERIFY(canonical::has_mixed_spectral_gain_coordinates(*coexistence,*coexistenceAnchor));
+        QVERIFY(!canonical::has_mixed_spectral_gain_coordinates(*p->entry.candidate,p->anchor));
+        QVERIFY(!canonical::has_mixed_spectral_gain_coordinates(*sideSeed->entry.candidate,sideSeed->anchor));
+        QVERIFY(!canonical::has_mixed_spectral_gain_coordinates(*coexistence,p->anchor));
         const auto coexistencePlan=canonical::plan_seed_complements(*base,stereoStream,*stereoScreen,all,jointDomains,3U,
             [&](const canonical::CandidateDraft& candidate){
                 return canonical::v2_complement_anchor(coexistenceRequest,coexistenceSource,candidate,bankAuthority).has_value();
