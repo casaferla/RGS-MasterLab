@@ -93,6 +93,17 @@ struct V2FrequencyAuthority final {
     const std::atomic<bool>* cancellation=nullptr) {
     if(!valid_host_seed_output(request,source)||
        selected.chain.instances().size()!=request.baseline.chain.instances().size())return {};
+    const auto combined_anchor=[&](const CandidateDraft& draft)->std::optional<CoordinateInventory>{
+        const auto anchor=seed_strength_coordinates(request.baseline,draft,request.sample_rate,
+            request.permissions,request.p2_policy,request.corrective[3]);
+        if(!anchor)return {};
+        MixedOrdinarySeedStream single;
+        single.entries.push_back({{},SeedDisposition::ready,draft});
+        single.anchors.push_back(*anchor);single.existing=1U;
+        if(!extend_v2_shape_inventories(request,single,cancellation)||
+           !extend_v2_frequency_inventories(request,single,authority,cancellation))return {};
+        return single.anchors.front();
+    };
     for(std::size_t j=1;j<source.entries.size();++j){
         for(std::size_t i=0;i<j;++i){
             if(cancellation&&cancellation->load(std::memory_order_acquire))return {};
@@ -118,6 +129,29 @@ struct V2FrequencyAuthority final {
             if(!extend_v2_shape_inventories(request,single,cancellation)||
                !extend_v2_frequency_inventories(request,single,authority,cancellation))return {};
             return single.anchors.front();
+        }
+    }
+    // Three-source authority is allowed only for a Joint Tonal/Stereo
+    // request. Reconstruct the exact same graph from original immutable
+    // seed entries; never accept an arbitrary newly asserted inventory.
+    if(request.corrective[0]&&request.corrective[2]&&request.budget.complement_attempts>=3U){
+        for(std::size_t p=0;p<source.entries.size();++p){
+            const auto& parent=*source.entries[p].candidate;
+            for(std::size_t t=0;t<source.entries.size();++t){
+                if(t==p)continue;
+                if(cancellation&&cancellation->load(std::memory_order_acquire))return {};
+                const auto tonal=merge_v2_tonal_transplant(request.baseline,parent,*source.entries[t].candidate,
+                    request.permissions,request.corrective);
+                if(!tonal)continue;
+                for(std::size_t s=0;s<source.entries.size();++s){
+                    if(s==p||s==t)continue;
+                    if(cancellation&&cancellation->load(std::memory_order_acquire))return {};
+                    const auto combined=merge_v2_stereo_transplant(request.baseline,*tonal,*source.entries[s].candidate,
+                        request.permissions,request.corrective);
+                    if(combined&&combined->candidate_identity==selected.candidate_identity)
+                        return combined_anchor(*combined);
+                }
+            }
         }
     }
     return {};
