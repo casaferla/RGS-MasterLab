@@ -3068,6 +3068,17 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                     label,p.stream_index,p.initial_proxy_loss,p.final_proxy_loss,p.estimated_energy_change_db,
                     found->measured?1:0,found->admissible?1:0,
                     found->observation?100.0*found->observation->domain_proximity[0].value_or(std::numeric_limits<double>::quiet_NaN()):std::numeric_limits<double>::quiet_NaN());
+                QVERIFY(p.compensated_stream_index.has_value()==p.compensation_gain_db.has_value());
+                if(p.compensated_stream_index){
+                    QVERIFY(*p.compensated_stream_index<run->stream.entries.size()&&*p.compensated_stream_index!=p.stream_index);
+                    const auto coupled=std::find_if(result.search.screen.trials.begin(),result.search.screen.trials.end(),
+                        [&](const auto& t){return t.stream_index==*p.compensated_stream_index;});
+                    QVERIFY(coupled!=result.search.screen.trials.end());
+                    qInfo("V2 AB M20 predictor M19 coupled arm=%s index=%zu gain_db=%.17g admitted=%d tonal_pct=%.17g loudness_pct=%.17g",
+                        label,*p.compensated_stream_index,*p.compensation_gain_db,coupled->admissible?1:0,
+                        coupled->observation?100.0*coupled->observation->domain_proximity[0].value_or(std::numeric_limits<double>::quiet_NaN()):std::numeric_limits<double>::quiet_NaN(),
+                        coupled->observation?100.0*coupled->observation->domain_proximity[3].value_or(std::numeric_limits<double>::quiet_NaN()):std::numeric_limits<double>::quiet_NaN());
+                }else qInfo("V2 AB M20 predictor M19 coupled arm=%s no_alternate=1",label);
             }else qInfo("V2 AB M20 predictor arm=%s no_alternate=1",label);
             const auto complementCount=result.search.complements?result.search.complements->attempts.size():0U;
             QVERIFY(complementCount<=(v2?2U:0U));
