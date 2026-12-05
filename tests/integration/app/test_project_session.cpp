@@ -2975,6 +2975,15 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         const auto fixedDigest=can::numerical_population_digest(fixed->measured_fixed);
         QCOMPARE(fixedDigest.size(),std::size_t{64});
         qInfo("V2 AB checkpoint: immutable Fixed measured");
+        QVERIFY(fixed->measured_fixed_tonal_spectrum&&fixed->original_definition_authority);
+        const auto& tonalSource=*fixed->measured_fixed_tonal_spectrum;
+        const auto& tonalDefs=*fixed->original_definition_authority;
+        const auto predictedFixed=can::predict_m20_tonal(tonalSource,tonalDefs.t02_t06.exact_common,
+            tonalDefs.t02_t06.exact_accepted_density_floor,tonalDefs.t01.authoritative_primary_grid);
+        const auto predictionTargets=predictedFixed?can::tonal_prediction_targets(*fixed,policy.amount,*predictedFixed):std::nullopt;
+        qInfo("V2 AB M20 predictor fixed bins=%zu t01_cells=%zu target_cells=%zu available=%d",
+            tonalSource.mean_linear_psd.size(),predictedFixed?predictedFixed->t01_db.size():0U,
+            predictionTargets?predictionTargets->size():0U,predictionTargets?1:0);
         const auto fixedProximity=a::m08_frozen::measure_native_gold_proximity(fixed->measured_fixed,policy.requested,true);
         QVERIFY(fixedProximity.canonical_population_current);
         qInfo("V2 AB fixed sha256=%s graph=%s total_cap=32 amount=1 ceiling=0",
@@ -3045,6 +3054,18 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                 run->stream.existing,run->stream.additive,result.total_attempts(),summary.receipts,summary.fresh_attempts,
                 static_cast<long long>(a::native_elapsed_ms(started)));
             QVERIFY(run->stream.entries.size()<=budget.seed_attempts);
+            QVERIFY(v2||!run->stream.predictive_tonal);
+            if(run->stream.predictive_tonal){
+                const auto& p=*run->stream.predictive_tonal;
+                QVERIFY(p.stream_index<run->stream.entries.size()&&p.final_proxy_loss<p.initial_proxy_loss);
+                const auto found=std::find_if(result.search.screen.trials.begin(),result.search.screen.trials.end(),
+                    [&](const auto& t){return t.stream_index==p.stream_index;});
+                QVERIFY(found!=result.search.screen.trials.end());
+                qInfo("V2 AB M20 predictor arm=%s index=%zu initial_loss=%.17g final_loss=%.17g energy_db=%.17g measured=%d admitted=%d tonal_pct=%.17g",
+                    label,p.stream_index,p.initial_proxy_loss,p.final_proxy_loss,p.estimated_energy_change_db,
+                    found->measured?1:0,found->admissible?1:0,
+                    found->observation?100.0*found->observation->domain_proximity[0].value_or(std::numeric_limits<double>::quiet_NaN()):std::numeric_limits<double>::quiet_NaN());
+            }else qInfo("V2 AB M20 predictor arm=%s no_alternate=1",label);
             const auto complementCount=result.search.complements?result.search.complements->attempts.size():0U;
             QVERIFY(complementCount<=(v2?2U:0U));
             qInfo("V2 AB complement arm=%s attempts=%zu winner=%d idir_attempts=%zu",label,complementCount,
