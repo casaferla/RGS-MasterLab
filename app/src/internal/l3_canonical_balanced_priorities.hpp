@@ -42,17 +42,16 @@ namespace rgsml::app::l3_automatch::canonical {
     }
     return weakest;
 }
-[[nodiscard]] inline std::optional<Slot> weakest_domain_idir_slot(
+[[nodiscard]] inline std::optional<Slot> domain_idir_slot(
     const BindingResiduals& residuals,const m10_frozen::TargetCost& fixed,
     const m10_frozen::TargetCost& current,const InteractionMask& eligible,
-    const std::array<std::optional<double>,4>& proximity) {
-    const auto weakest=weakest_corrective_domain(fixed,proximity);
-    if(!weakest)return {};
+    std::size_t domain) {
+    if(domain>=fixed.domain_loss.size()||!fixed.domain_loss[domain])return {};
     const auto attribution=balanced_residual_attribution(residuals,fixed,current);
     if(!attribution)return {};
     std::array<double,7> weights{};
     for(std::size_t i=0;i<attribution->contributions.size();++i){
-        if(static_cast<std::size_t>(m07_frozen::kBindings[i].domain)!=*weakest)continue;
+        if(static_cast<std::size_t>(m07_frozen::kBindings[i].domain)!=domain)continue;
         const auto routes=residual_routes(m07_frozen::kBindings[i].binding_id);
         std::size_t available=0U;
         for(std::size_t k=0;k<routes.size();++k)if(routes[k]&&eligible[k])++available;
@@ -67,5 +66,30 @@ namespace rgsml::app::l3_automatch::canonical {
         if(weights[k]>best){best=weights[k];selected=static_cast<Slot>(k);}
     }
     return selected;
+}
+[[nodiscard]] inline std::optional<Slot> weakest_domain_idir_slot(
+    const BindingResiduals& residuals,const m10_frozen::TargetCost& fixed,
+    const m10_frozen::TargetCost& current,const InteractionMask& eligible,
+    const std::array<std::optional<double>,4>& proximity) {
+    const auto weakest=weakest_corrective_domain(fixed,proximity);
+    return weakest?domain_idir_slot(residuals,fixed,current,eligible,*weakest):std::nullopt;
+}
+struct ReachableDomainPriority final {std::size_t domain;Slot slot;};
+// Scheduling only: when the globally weakest domain has no available
+// residual route, inspect the next weakest *measured* corrective domain.
+// Do not substitute a score or grant an unavailable coordinate.
+[[nodiscard]] inline std::optional<ReachableDomainPriority> weakest_reachable_idir_domain(
+    const BindingResiduals& residuals,const m10_frozen::TargetCost& fixed,
+    const m10_frozen::TargetCost& current,const InteractionMask& eligible,
+    const std::array<std::optional<double>,4>& proximity) {
+    if(!weakest_corrective_domain(fixed,proximity))return {};
+    std::vector<std::size_t> order;
+    for(std::size_t d=0;d<proximity.size();++d)if(fixed.domain_loss[d])order.push_back(d);
+    std::stable_sort(order.begin(),order.end(),[&](auto a,auto b){return *proximity[a]<*proximity[b];});
+    for(const auto domain:order){
+        const auto slot=domain_idir_slot(residuals,fixed,current,eligible,domain);
+        if(slot)return ReachableDomainPriority{domain,*slot};
+    }
+    return {};
 }
 } // namespace rgsml::app::l3_automatch::canonical
