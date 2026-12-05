@@ -1317,6 +1317,12 @@ private slots:
         canonical::PredictedM20Tonal proxy;proxy.t01_db={0.75};
         const std::array<canonical::TonalPredictionCell,1> guardedCells{guarded};
         const auto guardedLoss=canonical::predictive_tonal_loss(guardedCells,proxy);
+        const auto maxExcess=canonical::predictive_tonal_max_guard_excess(guardedCells,proxy);
+        QVERIFY(maxExcess);QCOMPARE(*maxExcess,0.25);
+        auto insideProxy=proxy;insideProxy.t01_db={0.25};
+        const auto safeExcess=canonical::predictive_tonal_max_guard_excess(guardedCells,insideProxy);
+        QVERIFY(safeExcess);QCOMPARE(*safeExcess,0.0);
+
         guarded.guard.reset();
         const std::array<canonical::TonalPredictionCell,1> plainCells{guarded};
         const auto plainLoss=canonical::predictive_tonal_loss(plainCells,proxy);
