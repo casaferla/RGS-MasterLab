@@ -32,13 +32,13 @@ class ProfileTests(unittest.TestCase):
             run_public="false", run_rates="false"))
 
     def test_expensive_jobs_are_explicit_and_orthogonal(self):
-        for profile in ("product-only", "public-corpus", "engine-v2-corpus", "engine-v2-domains"):
+        for profile in ("product-only", "public-corpus", "engine-v2-corpus", "engine-v2-domains", "engine-v2-loudness-recheck"):
             self.assertEqual(resolve("push", head_message=f"ci [music={profile}]"), profile)
             self.assertEqual(resolve("workflow_dispatch", profile), profile)
             self.assertTrue(all(v == "false" for k, v in outputs(profile).items() if k != "profile"))
         self.assertEqual(routing("product-only"), dict(profile="product-only",
             run_music="false", run_public="false", run_rates="false"))
-        for profile in ("public-corpus", "canonical-endpoints", "canonical-actual-endpoints", "engine-v2-corpus", "engine-v2-domains"):
+        for profile in ("public-corpus", "canonical-endpoints", "canonical-actual-endpoints", "engine-v2-corpus", "engine-v2-domains", "engine-v2-loudness-recheck"):
             self.assertEqual(routing(profile), dict(profile=profile,
                 run_music="false", run_public="true", run_rates="false"))
         for profile in ("quality", "historical-quality-recovery", "canonical-product-parity", "canonical-live-owner"):
