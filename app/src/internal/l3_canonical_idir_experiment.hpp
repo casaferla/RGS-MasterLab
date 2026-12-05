@@ -58,6 +58,7 @@ template<class Evaluate>
     out.ledger.eligible_slot_mask=eligibleMask;
     auto pending=eligible;
     PairCursor cursor;
+    const bool mixed_spectral=spectral_context&&has_mixed_spectral_gain_coordinates(initial,original);
     if(previously_attempted.size()>m10_frozen::kMaxRenderAnalyzeAttempts)return {};
     std::vector<m10_frozen::ExactCacheBytes> seen{initial.candidate_identity};
     for(const auto& prior:previously_attempted) {
@@ -101,7 +102,11 @@ template<class Evaluate>
                 const auto coupled=std::find_if(ranks->begin(),ranks->end(),[](const auto& rank){
                     return rank.slot!=Slot::input_gain&&rank.slot!=Slot::p2;
                 });
-                if(coupled!=ranks->end()){
+                // A mixed PEQ can address the weakest spectral domain
+                // directly. Do not replace that measured route with a
+                // different DSP solely because a factorial block is due.
+                if(coupled!=ranks->end()&&!(mixed_spectral&&block==Slot::peq&&
+                    focused_domain&&(*focused_domain==0U||*focused_domain==2U))){
                     if(block!=coupled->slot)focused_domain.reset();
                     block=coupled->slot;
                 }
@@ -169,6 +174,8 @@ template<class Evaluate>
                     }
                     if(!drafts){
                         const auto probe_step=policy.tonal_alternate_gain_first&&block==Slot::peq&&pass==0U?step*0.5:step;
+                        if(mixed_spectral&&block==Slot::peq&&m20_guided&&focused_domain&&
+                           (*focused_domain==0U||*focused_domain==2U))cursor.next[*index]=0U;
                         auto work=next_slot_pair(baseline,out.incumbent,*current,block,probe_step,cursor,seen,preferred);
                         if(!work)return {};
                         drafts=std::move(work->drafts);
