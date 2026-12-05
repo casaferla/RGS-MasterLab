@@ -40,11 +40,22 @@ namespace rgsml::app::l3_automatch::canonical {
     if(!requested[0]||!direct_endpoint_candidate_permitted(baseline,parent,permissions,requested)||
        !direct_endpoint_candidate_permitted(baseline,donor,permissions,requested))return {};
     const auto left=draft_delta(baseline,parent),right=draft_delta(baseline,donor);
-    if(!left||!right||right->size()!=1U||right->front().slot!=Slot::peq)return {};
+    if(!left||!right||right->empty()||right->size()>2U)return {};
     const std::array<bool,4> tonal{true,false,false,false};
-    if(!direct_endpoint_candidate_permitted(baseline,donor,permissions,tonal))return {};
+    // A predictive M19-compensated donor can supply its PEQ component,
+    // but its input gain must never replace or compound the parent's gain.
+    // The donor's measured score is only a scheduling hint for a new render.
+    const auto donor_peq=std::find_if(right->begin(),right->end(),[](const auto& item){return item.slot==Slot::peq;});
+    if(donor_peq==right->end())return {};
+    const auto& eq=*donor_peq;
+    if(right->size()==2U){
+        if(!requested[3]||std::count_if(right->begin(),right->end(),[](const auto& item){
+            return item.slot==Slot::input_gain&&!item.prior_bypass&&!item.next_bypass;
+        })!=1)return {};
+    }
+    const auto donor_tonal=reconstruct_delta(baseline,std::span<const SlotDelta>{&eq,1U});
+    if(!donor_tonal||!direct_endpoint_candidate_permitted(baseline,*donor_tonal,permissions,tonal))return {};
     auto changes=*left;
-    const auto& eq=right->front();
     auto existing=std::find_if(changes.begin(),changes.end(),[&](const auto& item){return item.slot==Slot::peq;});
     if(existing!=changes.end()){
         if(existing->instance!=eq.instance)return {};
