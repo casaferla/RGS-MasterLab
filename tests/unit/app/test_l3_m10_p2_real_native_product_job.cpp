@@ -805,6 +805,27 @@ private slots:
         screen->cancelled=true;
         QVERIFY(!canonical::plan_seed_complements(*base,stream,*screen,allow,requested,2U));
     }
+    void canonicalTwoCenterBudgetNeverAddsRenderAllowance() {
+        canonical::IDIRPolicy policy;
+        policy.coordinate_pair_blocks=true;
+        policy.finer_second_pass=true;
+        policy.gain_coupled_second_pass=true;
+        policy.reserve_second_pass=true;
+        for(std::uint32_t count=1U;count<=12U;++count){
+            policy.max_attempts=count;
+            const auto split=canonical::split_idir_for_alternate(policy);
+            if(count<6U){QVERIFY(!split);continue;}
+            QVERIFY(split);
+            QCOMPARE(split->primary.max_attempts+split->alternate.max_attempts,count);
+            QVERIFY(split->primary.max_attempts>=4U);
+            QVERIFY(split->alternate.max_attempts>=2U);
+            QCOMPARE(split->alternate.max_passes,1U);
+            QVERIFY(!split->alternate.reserve_second_pass&&!split->alternate.gain_coupled_second_pass);
+            QVERIFY(canonical::valid_idir_policy(split->primary)&&canonical::valid_idir_policy(split->alternate));
+        }
+        policy.coordinate_pair_blocks=false;
+        QVERIFY(!canonical::split_idir_for_alternate(policy));
+    }
     void canonicalTonalAlternateRequiresAdmittedMeasuredImprovement() {
         canonical::SeedScreenEntry trial{};
         trial.measured=true;trial.admissible=true;trial.balanced_target=0.8;
