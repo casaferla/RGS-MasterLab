@@ -33,7 +33,7 @@ inline constexpr EngineDescriptor engine_v2{{EngineId::v2,1U,EngineScope::qualif
     if(selection.id==EngineId::v1)return EngineDescriptor{selection,engine_v1.name,engine_v1.implementation_version};
     if(selection.id==EngineId::qualification_probe&&selection.scope==EngineScope::qualification)return engine_probe;
     if(selection.id==EngineId::qualification_seed&&selection.scope==EngineScope::qualification)return engine_seed;
-    if(selection.id==EngineId::v2&&selection.scope==EngineScope::qualification)return engine_v2;
+    if(selection.id==EngineId::v2)return EngineDescriptor{selection,engine_v2.name,engine_v2.implementation_version};
     return {};
 }
 [[nodiscard]] constexpr std::optional<EngineSelection> resolve_engine(
@@ -72,8 +72,8 @@ template<class V1,class Probe,class Seed>
     if(selection.id==EngineId::qualification_seed)return seed();
     return {};
 }
-// V2 is explicitly selected only by qualification callers; no implicit
-// migration of Product or the older probe strategies.
+// V2 requires explicit four-implementation dispatch. Product default
+// selection remains the responsibility of the application composition.
 template<class V1,class Probe,class Seed,class V2>
 [[nodiscard]] inline auto dispatch_registered_engine(EngineSelection selection,V1&& v1,Probe&& probe,Seed&& seed,V2&& v2)
     ->decltype(v1()) {
