@@ -18,6 +18,7 @@ def main():
         parser.add_argument("--" + name, type=Path, required=True)
     parser.add_argument("--ffmpeg", required=True)
     parser.add_argument("--case", required=True, choices=[p[0] for p in ENDPOINT_PAIRS])
+    parser.add_argument("--engine", choices=("V1", "V2"), default="V1")
     args = parser.parse_args()
     exe, corpus, reports = args.exe.resolve(), args.corpus.resolve(), args.reports.resolve()
     commit = os.environ.get("GITHUB_SHA", "")
@@ -31,7 +32,7 @@ def main():
     reports.mkdir(parents=True, exist_ok=True)
     record = dict(schema="rgsml.product-sequential-corpus/1", commit=commit,
                   executable_sha256=digest(exe), case=case, source=source, reference=reference,
-                  category=category, formal_qualification=False, engine="V1 Product",
+                  category=category, formal_qualification=False, engine=args.engine, scope="native-qualification",
                   sequence=list(SEQUENTIAL_SEQUENCE), acquisition_errors=errors)
     started = time.monotonic()
     try:
@@ -49,6 +50,8 @@ def main():
                    RGSML_L3_MIXED_ORDINARY_SEARCH="1",
                    RGSML_L3_SEQUENTIAL_MUSIC="1",
                    RGSML_L3_FULL_AMOUNT_CONTROL="1")
+        if args.engine == "V2":
+            env.update(RGSML_L3_SEQUENTIAL_V2="1", RGSML_AM_PAR_IDLE_QUALIFICATION="1")
         log = reports / (case + ".txt")
         log.unlink(missing_ok=True)
         run = subprocess.run([str(exe), "nativeMeasuredWinnerUsesRealQtM12AndM13:44k1",
@@ -62,6 +65,11 @@ def main():
         report = log.read_text(encoding="utf-8", errors="replace")
         if not re.search(r"PASS\s+:.*::nativeMeasuredWinnerUsesRealQtM12AndM13\(44k1\)", report):
             raise ValueError("missing native Product test pass")
+        dispatch = re.findall(r"Sequential native qualification dispatch: engine=V2 scope=qualification mask=(\d+) cap=(\d+) seeds=(\d+)", report)
+        if args.engine == "V2" and dispatch != [(str(m), "32", "16") for m in (1, 2, 4, 8, 1)]:
+            raise ValueError("V2 action selection or budget not attested")
+        if args.engine == "V1" and dispatch:
+            raise ValueError("unexpected V2 selection in V1 control")
         record["evidence"] = attach_graph_evidence(parse_report(report, SEQUENTIAL_SEQUENCE), report)
         record["harness_pass"] = True
     except (OSError, EOFError, ValueError, KeyError, subprocess.TimeoutExpired) as error:
