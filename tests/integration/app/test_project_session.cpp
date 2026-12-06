@@ -791,6 +791,11 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
     QVERIFY(!editorSmoke||(canonicalVmSmoke&&stereoSmoke&&nativeRateHz==48000U));
     const bool canonicalMusic=(fullTrackBenchmark&&qEnvironmentVariableIntValue("RGSML_L3_CANONICAL_MUSIC_DIAGNOSTIC")==1)||canonicalVmSmoke;
     const bool v2Replay=qEnvironmentVariableIntValue("RGSML_L3_V2_RESEARCH_AB")==1;
+    const bool matchedOnly=qEnvironmentVariableIntValue("RGSML_L3_KNOWN_SOLUTION_MATCHED_AB")==1;
+    const auto oracleCase=qEnvironmentVariable("RGSML_L3_KNOWN_SOLUTION_ORACLE");
+    QVERIFY(!(matchedOnly&&!oracleCase.isEmpty()));
+    QVERIFY((!matchedOnly&&oracleCase.isEmpty())||v2Replay);
+    QVERIFY(oracleCase.isEmpty()||oracleCase=="gain"||oracleCase=="stereo");
     QVERIFY(!v2Replay||(fullTrackBenchmark&&canonicalMusic&&!canonicalVmSmoke&&!mixedOrdinaryMode&&
         qEnvironmentVariableIntValue("RGSML_L3_CANONICAL_VIEWMODEL")!=1&&
         qEnvironmentVariableIntValue("RGSML_L3_CANONICAL_LIVE_OWNER")!=1));
@@ -3084,6 +3089,62 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         qInfo("V2 AB fixed sha256=%s graph=%s total_cap=32 amount=1 ceiling=0",
             fixedDigest.c_str(),can::music_report::graph_digest(base->graph_identity).c_str());
         can::music_report::proximity("AB-fixed",fixedProximity);
+        if(matchedOnly||!oracleCase.isEmpty()){
+            QVERIFY(!v2Domain);
+            const auto decodedSource=known_solution::decode(sourcePath);
+            const auto decodedReference=known_solution::decode(referencePath);
+            QVERIFY(decodedSource&&decodedReference&&beforePcm&&owners->current_prepared);
+            QVERIFY(known_solution::same_pcm(decodedSource->view(),owners->current_prepared->view()));
+            QVERIFY(known_solution::same_pcm(decodedSource->view(),beforePcm->view()));
+            const auto inputHash=app::internal::native_pcm_sha256(owners->current_prepared->view());
+            const auto fixedHash=app::internal::native_pcm_sha256(beforePcm->view());
+            const auto referenceHash=app::internal::native_pcm_sha256(decodedReference->view());
+            QVERIFY(inputHash.size()==64&&fixedHash.size()==64&&referenceHash.size()==64);
+            qInfo("Known solution replay PCM: source=%s fixed=%s reference=%s",
+                qPrintable(inputHash),qPrintable(fixedHash),qPrintable(referenceHash));
+            if(!oracleCase.isEmpty()){
+                // Separate invocation: no search or engine receives this
+                // known payload. Rebuild on the exact immutable Fixed graph.
+                const auto additions=known_solution::case_additions(oracleCase);
+                QVERIFY(additions&&additions->size()==1U);
+                const auto& add=additions->front();
+                const auto family=can::slot_for_type(add.type);
+                QVERIFY(family);
+                const auto position=base->inventory.positions[*can::slot_index(*family)];
+                QVERIFY(position);
+                const can::SlotEdit edit{*family,base->chain.instances()[*position].instance_id(),add.parameters,false};
+                const auto draft=can::draft_by_instance(*base,std::span<const can::SlotEdit>{&edit,1});
+                QVERIFY(draft);
+                const auto gate=a::m11_frozen::assess_native_fixed_targets(*fixed,policy.amount,policy.requested);
+                QVERIFY(gate.valid_current);
+                if(gate.all_requested_targets_met){
+                    qInfo("Known solution oracle: terminal=fixed_already_satisfies");
+                    return;
+                }
+                const auto job=can::NativeDraftJob::create(*base,*draft,*owners);
+                QVERIFY(job);
+                std::string refusal;
+                const auto witness=can::qualify_native_draft(*job,*owners,*pair.value(),*fixed,spec,
+                    policy.exact_generation,policy.amount,policy.requested,policy.independent_ceiling_db_tp,
+                    policy.file_based_lra_policy_attested,nullptr,can::QualificationPass::fresh_replay,&refusal);
+                if(!witness){
+                    qInfo("Known solution oracle: terminal=unavailable");
+                    qInfo("Known solution oracle refusal: %s",refusal.c_str());
+                }else{
+                    const bool exact=witness->fresh_pcm_sha256==referenceHash.toStdString();
+                    qInfo("Known solution oracle: terminal=%s exact_pcm=%d pcm=%s peak_pass=%d protected_pass=%d stereo_pass=%d",
+                        witness->admissible_diagnostic()?"admissible":"rejected",exact?1:0,witness->fresh_pcm_sha256.c_str(),
+                        witness->safety.peak.passes()?1:0,witness->safety.protected_k.is_admissible()?1:0,
+                        (!witness->safety.stereo_required||(witness->safety.stereo&&witness->safety.stereo->passes_hard_gate()))?1:0);
+                    can::music_report::proximity("AB-oracle",witness->proximity);
+                }
+                QVERIFY(base->matches(session.masteringChainState->chain(),session.masteringChainState->execution_bindings()));
+                QVERIFY(session.selector.processed_realization_snapshot()==beforePcm);
+                QVERIFY(a::native_qt_search_still_current_on_owner(controllers,fanout,session.selector,session.gold,*captured));
+                qInfo("Known solution oracle complete: no search or Product publication");
+                return;
+            }
+        }
         if(v2Domain){
             const auto global=a::m08_frozen::measure_native_gold_proximity(
                 fixed->measured_fixed,std::array<bool,4>{true,true,true,true},true);
@@ -3158,7 +3219,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         // Mission A: two blind arms on the same host, same native budget
         // and permissions; neither the historical 8-seed arm nor the
         // parallel parity rerun is necessary for the diagnostic question.
-        const bool matchedOnly=qEnvironmentVariableIntValue("RGSML_L3_KNOWN_SOLUTION_MATCHED_AB")==1;
+
         QVERIFY(!(focusedParallel&&matchedOnly));
         qInfo("V2 AB mode=%s",matchedOnly?"known-solution-matched":focusedParallel?"parallel-only":"full-parity");
         std::vector<std::string> serialWitness;
