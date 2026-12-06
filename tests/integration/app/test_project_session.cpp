@@ -751,6 +751,8 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
     QVERIFY(!sequentialMusic||mixedOrdinaryMusic);
     const bool sequentialV2=qEnvironmentVariableIntValue("RGSML_L3_SEQUENTIAL_V2")==1;
     QVERIFY(!sequentialV2||sequentialMusic);
+    const bool loudnessFirst=qEnvironmentVariableIntValue("RGSML_L3_SEQUENTIAL_LOUDNESS_FIRST")==1;
+    QVERIFY(!loudnessFirst||sequentialV2);
     const bool mixedOrdinarySmoke=!fullTrackBenchmark&&mixedOrdinaryMode;
     QVERIFY(!mixedOrdinaryMusic||(nativeRateHz==44100U&&
         qEnvironmentVariableIntValue("RGSML_L3_CANONICAL_MUSIC_DIAGNOSTIC")==1&&
@@ -1224,7 +1226,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             // The opt-in Sequential campaign uses real accepted Product
             // graphs across five user actions, not independent Fixed owners.
             const std::vector<int> domainActions=sequentialMusic?
-                std::vector<int>{0,1,2,3,0}:std::vector<int>{-1,0};
+                (loudnessFirst?std::vector<int>{3,0,1,2,0}:std::vector<int>{0,1,2,3,0}):std::vector<int>{-1,0};
             const std::array<const char*,4> domainNames{"Tonal","Dynamics","Stereo","Loudness"};
             std::size_t actionOrdinal=0U;
             for(const auto domain:domainActions) {
@@ -1254,6 +1256,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                             phaseName,qPrintable(beforeDigest),beforeIds.size());
                         qInfo("Mixed ordinary graph %s: before=%s after=%s elapsed=%s",phaseName,
                             qPrintable(priorGraph),qPrintable(graphDigest()),qPrintable(vm.elapsed_time_text()));
+                        qInfo("Mixed ordinary music negative diagnostics:\n%s",qPrintable(vm.failure_diagnostics_text()));
                         continue;
                     }
                     QVERIFY2((status==QStringLiteral("NO ADMISSIBLE CANDIDATE")||status==QStringLiteral("NO IMPROVING CANDIDATE")||status==QStringLiteral("NO FINAL CANDIDATE"))||
