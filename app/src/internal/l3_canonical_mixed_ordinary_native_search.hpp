@@ -7,6 +7,7 @@
 #include "l3_canonical_host_seed_output.hpp"
 #include "l3_canonical_native_bank.hpp"
 #include "l3_canonical_native_search_experiment.hpp"
+#include "l3_canonical_operating_headroom_experiment.hpp"
 #include <set>
 
 namespace rgsml::app::l3_automatch::canonical {
@@ -32,7 +33,8 @@ struct MixedOrdinaryNativeSearch final {
     m09_frozen::NativeOwnerAllocations::AllocateUuid allocate,std::span<const core::Uuid> project_ids,
     std::optional<m09_frozen::NativeP2CoordinatePolicy> p2_policy={},
     const std::atomic<bool>* cancellation=nullptr,SeedParallelContext* parallel=nullptr,
-    IncumbentPreview* preview=nullptr,EngineSelection engine={},const char** diagnostic_stage=nullptr) {
+    IncumbentPreview* preview=nullptr,EngineSelection engine={},const char** diagnostic_stage=nullptr,
+    OperatingHeadroomExperiment* headroom_experiment=nullptr) {
     const auto stage=[&](const char* value){if(diagnostic_stage)*diagnostic_stage=value;};
     stage("engine_selection");
     if(!registered_engine(engine)||
@@ -101,6 +103,16 @@ struct MixedOrdinaryNativeSearch final {
         return proposed;
     });
     if(!stream)return {};
+    if(headroom_experiment){
+        stage("operating_headroom_experiment");
+        // No wider endpoint authorization, no parallel experiment, no
+        // change to existing production calls. Four prefix render slots
+        // are reserved from both diagnostic arms' total 32-call budget.
+        if(parallel||preview||!std::all_of(requested.begin(),requested.end(),[](bool v){return v;})||
+           budget.total_attempts+OperatingHeadroomExperiment::prefix_cap!=32U||
+           !apply_operating_headroom_experiment(seed_request,*stream,
+               owners.current_prepared->view(),owners.maximum_block_frames,allocate,*headroom_experiment,cancellation))return {};
+    }
     stage("host_seed_validation");
     if(!valid_host_seed_output(seed_request,*stream))return {};
     MixedOrdinaryNativeSearch out{std::move(*stream),{}};
