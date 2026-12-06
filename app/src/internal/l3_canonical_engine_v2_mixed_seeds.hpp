@@ -118,9 +118,13 @@ namespace rgsml::app::l3_automatch::canonical {
             else ++out.additive;
         };
         append(ordinary.entries[i],ordinary.anchors[i]);
-        for(const double fraction:{0.25,0.5}){
+        // Keep the full and both partial strengths first; the extra
+        // nonboosting balance uses only a spare slot in this source.
+        const std::array alternatives{v2_stereo_strength_backoff(*payload,0.25),
+            v2_stereo_strength_backoff(*payload,0.5),v2_stereo_nonboosting_balance(*payload)};
+        for(const auto& weaker:alternatives){
             if(stopped())return {};
-            const auto weaker=v2_stereo_strength_backoff(*payload,fraction);
+            if(out.entries.size()>=request.budget.seed_attempts)break;
             if(!weaker)continue;
             auto add=additions->front();add.parameters=*weaker;
             const auto graph=stage_ordinary_additions(base.registry,base.chain,base.bindings,
