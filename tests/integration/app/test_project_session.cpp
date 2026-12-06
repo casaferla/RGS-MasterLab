@@ -15,6 +15,7 @@
 #include "internal/l3_native_qt_product_action.hpp"
 #include "l3_canonical_music_report.hpp"
 #include "l3_known_solution_generator.hpp"
+#include "l3_known_solution_headroom.hpp"
 #include "l3_work_dynamics_witness.hpp"
 #include "internal/l3_project_p2_draft_preference.hpp"
 #include "internal/l3_ordinary_expanded_project_draft.hpp"
@@ -720,7 +721,10 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         // Generator-only process. No session, engine, or native search
         // ever sees the typed oracle. The synthetic smoke is not music.
         QVERIFY(musicReference.isEmpty());
-        if(knownGenerate=="smoke"){
+        if(knownGenerate=="headroom-preflight"){
+            QVERIFY(!musicSource.isEmpty());
+            QVERIFY(known_solution::headroom_preflight(musicSource,nativeRateHz));
+        }else if(knownGenerate=="smoke"){
             QVERIFY(musicSource.isEmpty());
             const auto source=writeTone(QStringLiteral("known-solution-source.wav"),4);
             QVERIFY(!source.isEmpty());
