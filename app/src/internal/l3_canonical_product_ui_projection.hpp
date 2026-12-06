@@ -51,6 +51,11 @@ namespace rgsml::app::l3_automatch::canonical {
                 .arg(static_cast<qulonglong>(e.met)).arg(static_cast<qulonglong>(e.missing));
         }
     }
+    if(diagnostic.independently_measured_fixed_peak){
+        const auto peak=*diagnostic.independently_measured_fixed_peak;
+        if(std::isfinite(peak)&&peak>=0.0)
+            text+=QStringLiteral("\nFixed M16 linear peak: %1").arg(peak,0,'g',17);
+    }
     if(!diagnostic.search)return text;
     const auto& run=diagnostic.search->experiment;
     text+=QStringLiteral("\nHost terminal: ")+QString::fromLatin1(engine_terminal_name(run.host_summary().terminal));
