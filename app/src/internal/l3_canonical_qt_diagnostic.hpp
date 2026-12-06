@@ -75,7 +75,13 @@ struct QtDiagnosticResult final {
     const NativeQtProductSession* ordinary_session=nullptr) {
     QtDiagnosticResult out;
     const auto selected_engine=registered_engine(experiment.engine);
-    if(!selected_engine||experiment.engine.id!=EngineId::v1)return out; // probe is native-fixture only
+    // V2 remains a qualification engine. Admit it only on the explicit
+    // mixed ordinary owner bridge with the same fresh / Apply / M13 gates.
+    const bool native_v2=experiment.engine.id==EngineId::v2&&
+        experiment.engine.scope==EngineScope::qualification&&
+        qualify_live_owner_bridge&&ordinary_session&&experiment.mixed_ordinary_search&&
+        experiment.existing_instance_ordinary&&!experiment.recover_legacy_ordinary;
+    if(!selected_engine||(experiment.engine.id!=EngineId::v1&&!native_v2))return out;
     out.existing_instance_search=experiment.existing_instance_ordinary;
     out.mixed_ordinary_search=experiment.mixed_ordinary_search;
     if(experiment.mixed_ordinary_search&&!experiment.existing_instance_ordinary)return out;
