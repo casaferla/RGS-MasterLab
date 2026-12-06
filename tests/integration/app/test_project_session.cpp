@@ -1300,6 +1300,29 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                 const auto afterBindings=session.masteringChainState->execution_bindings();
                 const auto afterNodes=session.masteringChainState->chain().instances();
                 QVERIFY(afterIds.size()>=beforeIds.size()&&afterBindings.size()==afterIds.size());
+                // Independent explicit family oracle for all four buttons.
+                // Do not call direct_endpoint_permissions() here: the
+                // integration witness must detect errors in that policy too.
+                const auto familyAllowed=[domain](can::Slot slot){
+                    switch(domain){
+                    case 0:return slot==can::Slot::peq||slot==can::Slot::dynamic_eq;
+                    case 1:return slot==can::Slot::dynamic_eq||slot==can::Slot::transient||slot==can::Slot::compressor;
+                    case 2:return slot==can::Slot::peq||slot==can::Slot::stereo;
+                    case 3:return slot==can::Slot::input_gain||slot==can::Slot::p2;
+                    default:return domain==-1;
+                    }
+                };
+                for(std::size_t k=0;k<afterNodes.size();++k){
+                    const auto prior=std::find_if(beforeInstances.begin(),beforeInstances.end(),[&](const auto& node){
+                        return node.instance_id()==afterNodes[k].instance_id();
+                    });
+                    if(prior!=beforeInstances.end()){
+                        const auto priorIndex=static_cast<std::size_t>(prior-beforeInstances.begin());
+                        if(*prior==afterNodes[k]&&beforeBindings[priorIndex]==afterBindings[k])continue;
+                    }
+                    const auto slot=can::slot_for_type(afterNodes[k].module_type_id());
+                    QVERIFY2(slot&&familyAllowed(*slot),"Direct button changed an unrequested DSP family");
+                }
                 if(afterIds.size()==beforeIds.size()){
                     QVERIFY(afterIds==beforeIds);
                     if(domain==0)for(std::size_t k=0;k<afterNodes.size();++k) {
