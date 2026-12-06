@@ -132,10 +132,22 @@ jobs:
             done < "$RUNNER_TEMP/l3-sequential-scope.txt"
             retained_product='CI244 / ded3794'
           fi
-          # CI247 Product passed; the selected V2 corpus failed acquisition
-          # before executing a solver. Only qualification tooling may differ.
+          # CI247 Product passed; only qualification tooling may differ.
           base=a0dde7dcff05cbec4a09af15f03a6380f71584f6
-          if grep -Eq '^profile=product-sequential-v2(-loudness-first)?
+          profile_line=$(grep '^profile=' "$GITHUB_OUTPUT")
+          if [[ "$profile_line" == 'profile=product-sequential-v2' || "$profile_line" == 'profile=product-sequential-v2-loudness-first' ]] &&
+             git merge-base --is-ancestor "$base" HEAD; then
+            git diff --name-only --no-renames "$base" HEAD > "$RUNNER_TEMP/l3-v2-corpus-scope.txt"
+            reuse=true
+            while IFS= read -r changed; do
+              case "$changed" in
+                .github/workflows/l3-integrated-windows-artifact.yml|tools/qualification/l3_music_replay_profile.py|tools/qualification/test_l3_music_replay_profile.py|tools/qualification/l3_product_sequential_compare.py|tools/qualification/test_l3_product_sequential_compare.py|tools/qualification/l3_public_music_corpus.py|tools/qualification/test_l3_public_music_corpus.py|tools/qualification/l3_product_sequential_music.py) ;;
+                *) reuse=false ;;
+              esac
+            done < "$RUNNER_TEMP/l3-v2-corpus-scope.txt"
+            retained_product='CI247 / a0dde7d'
+          fi
+          echo "reuse_product=$reuse" >> "$GITHUB_OUTPUT"
           if [[ "$reuse" == true ]]; then
             echo "Diagnostic-only: Product evidence retained from $retained_product; no current Product run or artifact." >> "$GITHUB_STEP_SUMMARY"
           else
