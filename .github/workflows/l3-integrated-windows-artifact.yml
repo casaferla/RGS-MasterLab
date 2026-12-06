@@ -2572,7 +2572,7 @@ jobs:
           if ($exe.Count -ne 1) { throw 'FIXED_OBJECTIVE_TEST_EXE_NOT_UNIQUE' }
           & $exe[0].FullName -maxwarnings 0
           if ($LASTEXITCODE -ne 0) { throw 'FIXED_OBJECTIVE_TEST_FAILED' }
-      - name: Run Mission A-H native oracle guard comparison (0/3/4/6 dB)
+      - name: Run Mission A-H bounded blind V1/V2 comparison (0/3/4/6 dB)
         if: needs.route.outputs.profile == 'known-solution-pilot'
         shell: pwsh
         run: |
@@ -2587,7 +2587,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'KNOWN_SOLUTION_ACQUISITION_FAILED' }
           python tools/qualification/test_l3_known_solution_headroom.py
           if ($LASTEXITCODE -ne 0) { throw 'HEADROOM_CONTRACT_TEST_FAILED' }
-          python tools/qualification/l3_known_solution_headroom_oracle.py --exe "$($exe[0].FullName)" --source (Join-Path $corpus 'origami.wav') --reports "$reports"
+          python tools/qualification/l3_known_solution_headroom_blind.py --exe "$($exe[0].FullName)" --source (Join-Path $corpus 'origami.wav') --reports "$reports"
           $code=$LASTEXITCODE
           $manifest=Join-Path $reports 'manifest.json'
           if (Test-Path -LiteralPath $manifest) { Get-Content -LiteralPath $manifest -Raw >> $env:GITHUB_STEP_SUMMARY }
