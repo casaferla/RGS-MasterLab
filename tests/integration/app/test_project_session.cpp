@@ -3122,6 +3122,28 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             QVERIFY(inputHash.size()==64&&fixedHash.size()==64&&referenceHash.size()==64);
             qInfo("Known solution replay PCM: source=%s fixed=%s reference=%s",
                 qPrintable(inputHash),qPrintable(fixedHash),qPrintable(referenceHash));
+            const auto matchedGate=a::m11_frozen::assess_native_fixed_targets(*fixed,policy.amount,policy.requested);
+            QVERIFY(matchedGate.valid_current);
+            if(!matchedGate.all_requested_targets_met){
+                const auto objective=m10::diagnostic_native_target_loss(*fixed,fixed->measured_fixed,
+                    policy.amount,matchedGate.corrective);
+                if(const auto evidence=m10::classify_native_unavailable_objective(matchedGate,objective)){
+                    for(std::size_t domain=0;domain<4U;++domain){
+                        if(!matchedGate.corrective[domain])continue;
+                        const auto& e=(*evidence)[domain];
+                        qInfo("Known solution blocked objective: domain=%zu missing=%zu met=%zu residual=%zu coverage=%.17g",
+                            domain,e.missing,e.met,e.residual,e.coverage);
+                    }
+                    QVERIFY(base->matches(session.masteringChainState->chain(),session.masteringChainState->execution_bindings()));
+                    QVERIFY(session.selector.processed_realization_snapshot()==beforePcm);
+                    QVERIFY(session.masteringChainState->execution_bindings()==beforeBindings);
+                    QVERIFY(a::native_qt_search_still_current_on_owner(controllers,fanout,session.selector,session.gold,*captured));
+                    if(!oracleCase.isEmpty())qInfo("Known solution oracle: terminal=objective_unavailable");
+                    else qInfo("Known solution blind: terminal=objective_unavailable calls=0");
+                    qInfo("Known solution blocked complete: unchanged owner, no search or Product publication");
+                    return;
+                }
+            }
             if(!oracleCase.isEmpty()&&qEnvironmentVariableIntValue("RGSML_L3_KNOWN_SOLUTION_HEADROOM_ORACLE")==1){
                 // Same authenticated P/G/F as the ordinary oracle. Test-only
                 // known graphs; no permission change or solver hint.
