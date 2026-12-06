@@ -3290,6 +3290,13 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         // parallel parity rerun is necessary for the diagnostic question.
 
         QVERIFY(!(focusedParallel&&matchedOnly));
+        const auto headroomText=qEnvironmentVariable("RGSML_L3_KNOWN_SOLUTION_BLIND_HEADROOM");
+        bool headroomOk=false;
+        const double headroomDb=headroomText.isEmpty()?0.0:headroomText.toDouble(&headroomOk);
+        const bool headroomExperiment=!headroomText.isEmpty();
+        QVERIFY(!headroomExperiment||(headroomOk&&matchedOnly&&
+            (headroomDb==0.0||headroomDb==3.0||headroomDb==4.0||headroomDb==6.0)));
+
         qInfo("V2 AB mode=%s",matchedOnly?"known-solution-matched":focusedParallel?"parallel-only":"full-parity");
         std::vector<std::string> serialWitness;
         long long serialWallMs=0;
@@ -3300,11 +3307,12 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             const auto engine=can::resolve_engine(v2?"V2":"V1",1U,can::EngineScope::qualification);
             QVERIFY(engine);
             auto budget=arm==0U?can::SearchBudget{}:can::v2_seed_budget();
+            if(headroomExperiment)budget.total_attempts=28U;
             budget.refinement.max_attempts=12U;
             budget.refinement.coordinate_pair_blocks=true;
             budget.refinement.balanced_residual_priority=true;
             QVERIFY(can::valid_search_budget(budget));
-            QCOMPARE(budget.total_attempts,32U);
+            QCOMPARE(budget.total_attempts,headroomExperiment?28U:32U);
             QCOMPARE(budget.reserved_fresh_attempts,1U);
             QCOMPARE(budget.seed_attempts,arm==0U?8U:16U);
             qInfo("V2 AB budget arm=%s total=%u seed=%u idir=%u fresh_reserved=%u",label,
@@ -3340,10 +3348,12 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             }
             const auto started=std::chrono::steady_clock::now();
             const char* diagnosticStage="not_started";
+            can::OperatingHeadroomExperiment operatingHeadroom{headroomDb};
             const auto run=can::run_mixed_ordinary_native_search(*base,*owners,*pair.value(),*fixed,spec,
                 policy.exact_generation,policy.amount,policy.requested,policy.independent_ceiling_db_tp,
                 policy.file_based_lra_policy_attested,budget,allow,allocate,operation.value()->protected_ids,
-                p2Policy,nullptr,parallelContext?&*parallelContext:nullptr,nullptr,*engine,&diagnosticStage);
+                p2Policy,nullptr,parallelContext?&*parallelContext:nullptr,nullptr,*engine,&diagnosticStage,
+                headroomExperiment?&operatingHeadroom:nullptr);
             qInfo("V2 AB search stage arm=%s stage=%s run=%d experiment=%d seeds=%zu",label,diagnosticStage,
                 run?1:0,run&&run->experiment?1:0,run?run->stream.entries.size():0U);
             const auto wallMs=static_cast<long long>(a::native_elapsed_ms(started));
@@ -3357,6 +3367,13 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                 run->stream.existing,run->stream.additive,result.total_attempts(),summary.receipts,summary.fresh_attempts,
                 static_cast<long long>(a::native_elapsed_ms(started)));
             QVERIFY(run->stream.entries.size()<=budget.seed_attempts);
+            if(headroomExperiment){
+                QVERIFY(operatingHeadroom.prefix_attempts<=can::OperatingHeadroomExperiment::prefix_cap);
+                QVERIFY(result.total_attempts()+operatingHeadroom.prefix_attempts<=32U);
+                qInfo("Headroom blind: arm=%s attenuation=%.1f gain_authority=%d prefixes=%u replaced=%u native_calls=%zu combined_cap=32",
+                    label,headroomDb,operatingHeadroom.gain_authority?1:0,operatingHeadroom.prefix_attempts,
+                    operatingHeadroom.replaced,result.total_attempts());
+            }
             QVERIFY(v2||!run->stream.predictive_tonal);
             if(matchedOnly){
                 const auto reportAttempt=[&](const char* phase,std::size_t index,bool measured,bool admitted,
