@@ -20,6 +20,8 @@ PILOT_CASES = ("gain", "stereo")
 EXTENDED_CASES = ("peq", "side-eq", "dynamic-eq", "compressor", "transient",
                   "p2", "peq-compressor", "gain-stereo-p2")
 CASES = PILOT_CASES + EXTENDED_CASES
+REPAIR_CASES = ("peq-cut",)
+SUPPORTED_CASES = CASES + REPAIR_CASES
 TEST = "nativeMeasuredWinnerUsesRealQtM12AndM13:44k1"
 COMMON = {
     "RGSML_L3_E2E_RATE": "44100",
@@ -38,12 +40,12 @@ def env_for(mode, source, reference=None, case=None):
            if not k.startswith(("RGSML_L3_", "RGSML_AM_"))}
     env.update(COMMON)
     env["RGSML_L3_BENCH_SOURCE_WAV"] = str(source)
-    if mode == "generate" and case in CASES:
+    if mode == "generate" and case in SUPPORTED_CASES:
         env.update(RGSML_L3_KNOWN_SOLUTION_GENERATE=case,
                    RGSML_L3_KNOWN_SOLUTION_OUTPUT=str(reference))
     elif mode in ("oracle", "blind"):
         env.update(REPLAY, RGSML_L3_BENCH_REFERENCE_WAV=str(reference))
-        if mode == "oracle" and case in CASES:
+        if mode == "oracle" and case in SUPPORTED_CASES:
             env["RGSML_L3_KNOWN_SOLUTION_ORACLE"] = case
         elif mode == "blind" and case is None:
             env["RGSML_L3_KNOWN_SOLUTION_MATCHED_AB"] = "1"
@@ -323,9 +325,10 @@ def main():
     for key in ("exe", "source", "reports"):
         parser.add_argument("--" + key, required=True, type=Path)
     parser.add_argument("--suite", choices=("pilot", "extended", "all"), default="pilot")
+    parser.add_argument("--case", choices=SUPPORTED_CASES, help="single preregistered case, no implicit reruns")
     args = parser.parse_args()
     cases = {"pilot": PILOT_CASES, "extended": EXTENDED_CASES, "all": CASES}[args.suite]
-    return 0 if pilot(args.exe, args.source, args.reports, cases) else 1
+    return 0 if pilot(args.exe, args.source, args.reports, (args.case,) if args.case else cases) else 1
 
 
 if __name__ == "__main__":
