@@ -22,6 +22,34 @@ CONFIG = ("Canonical music policy bounded_input_gain_hypotheses=0 standalone_rol
 
 
 class CorpusTests(unittest.TestCase):
+    def test_acquire_retries_only_transient_transport_errors(self):
+        from urllib.error import HTTPError
+        from l3_public_music_corpus import acquire
+        import hashlib
+        payload = b"exact lossless fixture"
+        expected = hashlib.sha256(payload).hexdigest()
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "original.zip"
+            url = "https://example.invalid/original.zip"
+            transient = HTTPError(url, 504, "Gateway Time-out", {}, None)
+            with patch("l3_public_music_corpus.urlopen", side_effect=[transient, io.BytesIO(payload)]) as fetch, patch("l3_public_music_corpus.time.sleep") as sleep:
+                acquire(path, url, "sha256", expected)
+                self.assertEqual(fetch.call_count, 2)
+                sleep.assert_called_once_with(5)
+                self.assertEqual(path.read_bytes(), payload)
+            path.unlink()
+            with patch("l3_public_music_corpus.urlopen", return_value=io.BytesIO(b"wrong")) as fetch, patch("l3_public_music_corpus.time.sleep") as sleep:
+                with self.assertRaisesRegex(ValueError, "checksum"):
+                    acquire(path, url, "sha256", expected)
+                self.assertEqual(fetch.call_count, 1)
+                sleep.assert_not_called()
+            self.assertFalse(path.exists())
+            self.assertFalse(path.with_suffix(".zip.part").exists())
+            with patch("l3_public_music_corpus.urlopen", side_effect=HTTPError(url, 404, "Not Found", {}, None)) as fetch:
+                with self.assertRaises(HTTPError):
+                    acquire(path, url, "sha256", expected)
+                self.assertEqual(fetch.call_count, 1)
+
     def test_actual_product_endpoint_requires_independent_m13(self):
         sha = 'a' * 64
         base = ('Canonical Product endpoint configuration total=100 tonal=100 dynamics=100 stereo=100 loudness=100 ceiling_db_tp=0\n'
