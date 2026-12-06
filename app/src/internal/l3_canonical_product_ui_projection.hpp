@@ -163,6 +163,7 @@ public:
             const auto* d=action_.diagnostic_for_qualification();
             if(d&&d->search){
                 const auto outcome=d->search->experiment.host_summary().terminal;
+                if(outcome==EngineTerminal::verified_candidate)return QStringLiteral("CANDIDATE NOT STAGED");
                 if(outcome==EngineTerminal::no_improvement)return QStringLiteral("NO IMPROVING CANDIDATE");
                 if(outcome==EngineTerminal::no_proposal||outcome==EngineTerminal::fresh_rejected)
                     return QStringLiteral("NO FINAL CANDIDATE");
