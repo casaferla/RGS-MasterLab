@@ -17,6 +17,7 @@
 #include "l3_known_solution_generator.hpp"
 #include "l3_known_solution_headroom.hpp"
 #include "l3_known_solution_stereo_energy.hpp"
+#include "l3_known_solution_dynamics.hpp"
 #include "l3_work_dynamics_witness.hpp"
 #include "internal/l3_project_p2_draft_preference.hpp"
 #include "internal/l3_ordinary_expanded_project_draft.hpp"
@@ -3144,6 +3145,43 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                     qInfo("Known solution blocked complete: unchanged owner, no search or Product publication");
                     return;
                 }
+            }
+            if(!oracleCase.isEmpty()&&qEnvironmentVariableIntValue("RGSML_L3_KNOWN_SOLUTION_DYNAMICS")==1){
+                QVERIFY(oracleCase=="dynamic-eq"||oracleCase=="compressor"||oracleCase=="transient");
+                const auto proposals=known_solution::dynamics_proposals(oracleCase,*fixed,policy.amount,policy.requested);
+                QVERIFY(proposals.size()<=2U);
+                qInfo("Mission E proposals: count=%zu",proposals.size());
+                for(const auto& proposal:proposals){
+                    const auto position=base->inventory.positions[*can::slot_index(proposal.slot)];
+                    QVERIFY(position);
+                    const can::SlotEdit edit{proposal.slot,base->chain.instances()[*position].instance_id(),proposal.payload,false};
+                    const auto draft=can::draft_by_instance(*base,std::span<const can::SlotEdit>{&edit,1});
+                    QVERIFY(draft);
+                    const auto job=can::NativeDraftJob::create(*base,*draft,*owners);
+                    QVERIFY(job);
+                    std::string refusal;
+                    const auto witness=can::qualify_native_draft(*job,*owners,*pair.value(),*fixed,spec,
+                        policy.exact_generation,policy.amount,policy.requested,policy.independent_ceiling_db_tp,
+                        policy.file_based_lra_policy_attested,nullptr,can::QualificationPass::fresh_replay,&refusal);
+                    if(!witness){
+                        qInfo("Mission E result: role=%s terminal=unavailable",proposal.role);
+                        qInfo("Mission E refusal: role=%s reason=%s",proposal.role,refusal.c_str());
+                        continue;
+                    }
+                    qInfo("Mission E result: role=%s terminal=%s pcm=%s peak_pass=%d protected_pass=%d stereo_pass=%d",
+                        proposal.role,witness->admissible_diagnostic()?"admissible":"rejected",witness->fresh_pcm_sha256.c_str(),
+                        witness->safety.peak.passes()?1:0,witness->safety.protected_k.is_admissible()?1:0,
+                        (!witness->safety.stereo_required||(witness->safety.stereo&&witness->safety.stereo->passes_hard_gate()))?1:0);
+                    can::music_report::proximity(proposal.role,witness->proximity);
+                    reportKnownDistances(proposal.role,witness->proximity);
+                    can::music_report::observation(proposal.role,0U,can::summarize_attempt(*witness));
+                }
+                QVERIFY(base->matches(session.masteringChainState->chain(),session.masteringChainState->execution_bindings()));
+                QVERIFY(session.selector.processed_realization_snapshot()==beforePcm);
+                QVERIFY(session.masteringChainState->execution_bindings()==beforeBindings);
+                QVERIFY(a::native_qt_search_still_current_on_owner(controllers,fanout,session.selector,session.gold,*captured));
+                qInfo("Mission E complete: unchanged Fixed, no search");
+                return;
             }
             if(!oracleCase.isEmpty()&&qEnvironmentVariableIntValue("RGSML_L3_KNOWN_SOLUTION_STEREO_ENERGY")==1){
                 // Test-only experiment: same authenticated Fixed and Gold,
