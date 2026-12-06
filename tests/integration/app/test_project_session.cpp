@@ -3156,6 +3156,10 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                         (!witness->safety.stereo_required||(witness->safety.stereo&&witness->safety.stereo->passes_hard_gate()))?1:0);
                     can::music_report::proximity("AB-oracle",witness->proximity);
                     reportKnownDistances("AB-oracle",witness->proximity);
+                    // Capture the exact native veto reason and protection
+                    // evidence, not an inference from the aggregate score.
+                    const auto oracleObservation=can::summarize_attempt(*witness);
+                    can::music_report::observation("known-oracle",0U,oracleObservation);
                 }
                 QVERIFY(base->matches(session.masteringChainState->chain(),session.masteringChainState->execution_bindings()));
                 QVERIFY(session.selector.processed_realization_snapshot()==beforePcm);
