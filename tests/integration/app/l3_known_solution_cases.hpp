@@ -7,7 +7,7 @@
 namespace rgsml::tests::known_solution {
 namespace can=app::l3_automatch::canonical;
 [[nodiscard]] inline bool supported_case(const QString& name){
-    return name=="identity"||name=="gain"||name=="stereo"||name=="peq"||
+    return name=="identity"||name=="gain"||name=="stereo"||name=="peq"||name=="peq-cut"||
         name=="side-eq"||name=="dynamic-eq"||name=="compressor"||
         name=="transient"||name=="p2"||name=="peq-compressor"||name=="gain-stereo-p2";
 }
@@ -28,11 +28,11 @@ namespace can=app::l3_automatch::canonical;
         const auto gain=dsp::GainParameters::create(-2.0);
         if(!gain||!append(0,*gain.value()))return {};
     }
-    if(name=="peq"||name=="side-eq"||name=="peq-compressor"){
+    if(name=="peq"||name=="peq-cut"||name=="side-eq"||name=="peq-compressor"){
         const bool side=name=="side-eq";
         const auto band=dsp::EqBandParameters::create(*bandId.value(),true,dsp::EqFilterType::BELL,
             side?dsp::EqRouting::SIDE:dsp::EqRouting::STEREO,
-            dsp::BellPayload{side?250.0:1000.0,side?-1.5:1.5,1.0});
+            dsp::BellPayload{side?250.0:1000.0,(side||name=="peq-cut")?-1.5:1.5,1.0});
         if(!band)return {};
         const auto eq=dsp::ParametricEqParameters::create({*band.value()});
         if(!eq||!append(1,*eq.value()))return {};
