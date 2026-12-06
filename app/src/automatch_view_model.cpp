@@ -815,7 +815,7 @@ bool AutoMatchViewModel::start_impl(double total,double tonal,double dynamics,do
             permissions.allow_existing_activation=true;
             permissions.allow_existing_band_addition=true;
             qInfo("Sequential native qualification dispatch: engine=V2 scope=qualification mask=%u cap=%u seeds=%u",
-                static_cast<unsigned>(a::candidate_requested_domains(requested)),
+                static_cast<unsigned>(a::candidate_requested_domains(requested)>>a::candidate_domain_shift),
                 research.budget.total_attempts,research.budget.seed_attempts);
         }
         if(!canonicalAction_->begin(std::move(*operation.value()),research,permissions,[]{return new_uuid();})){
