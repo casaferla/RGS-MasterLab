@@ -54,10 +54,11 @@ class AutoMatchViewModel final : public QObject {
     Q_PROPERTY(QString processingProfileKey READ processing_profile_key NOTIFY changed)
 public:
     using Action=l3_automatch::NativeQtProductAction;
+    enum class EngineComposition {v1, v2_qualification, v2_product};
     AutoMatchViewModel(Action::Controllers product,const Action::Fanout& fanout,
         AuditionSourceSelector& selector,const GoldSelectionViewModel& gold,
         QObject* parent=nullptr,bool direct_ordinary_product=false,bool product_parallel_default=false,
-        bool v2_native_qualification=false);
+        EngineComposition engine_composition=EngineComposition::v1);
     ~AutoMatchViewModel() override;
     void bind_offline_transport(PlaybackTransportViewModel& transport);
     // Process-local route selection at composition time; never persisted
@@ -150,8 +151,8 @@ private:
     // Immutable composition-time selection, never an editable GUI setting.
     const bool direct_ordinary_product_;
     const bool product_parallel_default_;
-    // Native test composition only: no QML, environment or persisted selector.
-    const bool v2_native_qualification_;
+    // Immutable native composition; never selected by QML or project data.
+    const EngineComposition engine_composition_;
     [[nodiscard]] bool native_am_par_requested()const noexcept;
     const bool endpoint_button_mode_{qEnvironmentVariableIntValue("RGSML_AM_ENDPOINT_BUTTON_TEST")==1};
     const bool endpoint_direct_mode_{qEnvironmentVariableIntValue("RGSML_AM_ENDPOINT_DIRECT_TEST")==1};
