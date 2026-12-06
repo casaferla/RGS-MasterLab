@@ -3,6 +3,7 @@
 // Use the actual registered Product DSP, renderer and binary64 WAV
 // codec. The blind replay receives only input and generated WAV paths.
 #include "l3_known_solution_cases.hpp"
+#include "internal/offline_pcm_digest_qt.hpp"
 #include <rgsml/audio/audio_buffer.hpp>
 #include <rgsml/audio/wav_reader.hpp>
 #include <rgsml/audio/wav_writer.hpp>
@@ -105,6 +106,11 @@ namespace m10=app::l3_automatch::m10_frozen;
     const auto readback=decode(destination);
     if(!readback||!same_pcm(view,readback->view()))return false;
     const auto digest=core::sha256_hex(std::as_bytes(std::span{*identity}));
+    const auto sourceDigest=app::internal::native_pcm_sha256(prepared->view());
+    const auto referenceDigest=app::internal::native_pcm_sha256(readback->view());
+    if(sourceDigest.size()!=64||referenceDigest.size()!=64)return false;
+    qInfo("Known solution PCM: source=%s reference=%s",
+        qPrintable(sourceDigest),qPrintable(referenceDigest));
     qInfo("Known solution generated: case=%s graph=%s frames=%lld rate=%u exact_readback=1",
         qPrintable(caseName),digest.c_str(),static_cast<long long>(view.frame_count().value()),expectedRate);
     return true;
