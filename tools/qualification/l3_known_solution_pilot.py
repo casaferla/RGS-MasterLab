@@ -16,7 +16,10 @@ from l3_music_replay_provenance import sha256_file
 from l3_public_music_v2 import rows, one, sha, scores, TERMINALS
 
 ARMS = ("V1-16", "V2-16")
-CASES = ("gain", "stereo")
+PILOT_CASES = ("gain", "stereo")
+EXTENDED_CASES = ("peq", "side-eq", "dynamic-eq", "compressor", "transient",
+                  "p2", "peq-compressor", "gain-stereo-p2")
+CASES = PILOT_CASES + EXTENDED_CASES
 TEST = "nativeMeasuredWinnerUsesRealQtM12AndM13:44k1"
 COMMON = {
     "RGSML_L3_E2E_RATE": "44100",
@@ -220,7 +223,7 @@ def attest_blind(report, generation, oracle):
     return dict(fixed_scores=scores(report, "AB-fixed"), fixed_distances=fd, arms=result)
 
 
-def pilot(exe, source, reports):
+def pilot(exe, source, reports, cases=PILOT_CASES):
     exe, source, reports = (Path(p).resolve() for p in (exe, source, reports))
     if not exe.is_file() or not source.is_file() or reports.exists():
         raise ValueError("require existing executable/source and a new report directory")
@@ -233,7 +236,7 @@ def pilot(exe, source, reports):
                     executable_sha256=sha256_file(exe), source_sha256=identity,
                     source_geometry=geometry, cases=[])
     with tempfile.TemporaryDirectory(prefix="rgsml-known-solution-") as work:
-        for index, case in enumerate(CASES):
+        for index, case in enumerate(cases):
             record = dict(case=case, harness_pass=False)
             manifest["cases"].append(record)
             folder = Path(work) / str(index)
@@ -245,8 +248,11 @@ def pilot(exe, source, reports):
                 record.update(generation=witness, reference_sha256=sha256_file(reference))
                 oracle = run(exe, env_for("oracle", source, reference, case), reports / (case + "-oracle.txt"))
                 record["oracle"] = attest_oracle(oracle, witness)
-                blind = run(exe, env_for("blind", source, reference), reports / (case + "-blind.txt"))
-                record["blind"] = attest_blind(blind, witness, record["oracle"])
+                if record["oracle"]["witness"]["terminal"] == "fixed_already_satisfies":
+                    record["blind"] = dict(outcome="fixed_already_satisfies", arms={})
+                else:
+                    blind = run(exe, env_for("blind", source, reference), reports / (case + "-blind.txt"))
+                    record["blind"] = attest_blind(blind, witness, record["oracle"])
                 if sha256_file(source) != identity or sha256_file(reference) != record["reference_sha256"]:
                     raise ValueError("fixture changed between arms")
                 record["harness_pass"] = True
@@ -261,8 +267,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for key in ("exe", "source", "reports"):
         parser.add_argument("--" + key, required=True, type=Path)
+    parser.add_argument("--suite", choices=("pilot", "extended", "all"), default="pilot")
     args = parser.parse_args()
-    return 0 if pilot(args.exe, args.source, args.reports) else 1
+    cases = {"pilot": PILOT_CASES, "extended": EXTENDED_CASES, "all": CASES}[args.suite]
+    return 0 if pilot(args.exe, args.source, args.reports, cases) else 1
 
 
 if __name__ == "__main__":
