@@ -56,7 +56,8 @@ public:
     using Action=l3_automatch::NativeQtProductAction;
     AutoMatchViewModel(Action::Controllers product,const Action::Fanout& fanout,
         AuditionSourceSelector& selector,const GoldSelectionViewModel& gold,
-        QObject* parent=nullptr,bool direct_ordinary_product=false,bool product_parallel_default=false);
+        QObject* parent=nullptr,bool direct_ordinary_product=false,bool product_parallel_default=false,
+        bool v2_native_qualification=false);
     ~AutoMatchViewModel() override;
     void bind_offline_transport(PlaybackTransportViewModel& transport);
     // Process-local route selection at composition time; never persisted
@@ -149,6 +150,8 @@ private:
     // Immutable composition-time selection, never an editable GUI setting.
     const bool direct_ordinary_product_;
     const bool product_parallel_default_;
+    // Native test composition only: no QML, environment or persisted selector.
+    const bool v2_native_qualification_;
     [[nodiscard]] bool native_am_par_requested()const noexcept;
     const bool endpoint_button_mode_{qEnvironmentVariableIntValue("RGSML_AM_ENDPOINT_BUTTON_TEST")==1};
     const bool endpoint_direct_mode_{qEnvironmentVariableIntValue("RGSML_AM_ENDPOINT_DIRECT_TEST")==1};
