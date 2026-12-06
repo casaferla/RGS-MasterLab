@@ -162,17 +162,25 @@ def zip_wav(archive, basename):
     return archive.open(matches[0])
 
 
-def prepare(cache, out, ffmpeg):
+def prepare(cache, out, ffmpeg, selected=None):
     cache.mkdir(parents=True, exist_ok=True)
     out.mkdir(parents=True, exist_ok=True)
     sources, errors = {}, {}
     # Full masters are a separate same-album corpus, not synthetic extensions
     # of the short historical examples. Retain the CI135 rejection in the manifest.
     from l3_public_music_albumdb import prepare_masters
-    album_sources, album_errors = prepare_masters(cache, out)
-    sources.update(album_sources)
-    errors.update(album_errors)
+    if selected is not None:
+        selected = frozenset(selected)
+        known = set(BUCKLEY) | {"album_master_a", "album_master_b", "album_master_c", "album_master_d"}
+        if not selected or not selected <= known:
+            raise ValueError("invalid selected corpus sources")
+    if selected is None or any(name.startswith("album_master_") for name in selected):
+        album_sources, album_errors = prepare_masters(cache, out)
+        sources.update(album_sources)
+        errors.update(album_errors)
     for name, (filename, sha1, author_url) in BUCKLEY.items():
+        if selected is not None and name not in selected:
+            continue
         try:
             url = "https://commons.wikimedia.org/wiki/Special:FilePath/" + quote(filename.replace(" ", "_"), safe="")
             original = cache / (name + ".oga")
