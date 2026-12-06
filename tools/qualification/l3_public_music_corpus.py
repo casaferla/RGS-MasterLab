@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import subprocess
 import time
+from urllib.error import HTTPError, URLError
 from urllib.parse import quote
 from urllib.request import Request, urlopen
 import wave
@@ -84,20 +85,31 @@ def acquire(path, url, algorithm, expected, limit=100 * 1024 * 1024):
     if path.exists() and digest(path, algorithm) == expected:
         return
     temp = path.with_suffix(path.suffix + ".part")
-    try:
-        req = Request(url, headers={"User-Agent": "RGS-MasterLab-public-audio-qualification/1.0"})
-        with urlopen(req, timeout=90) as src, temp.open("wb") as dst:
-            total = 0
-            while chunk := src.read(1024 * 1024):
-                total += len(chunk)
-                if total > limit:
-                    raise ValueError("source exceeds bounded download")
-                dst.write(chunk)
-        if digest(temp, algorithm) != expected:
-            raise ValueError("upstream checksum mismatch: " + path.name)
-        temp.replace(path)
-    finally:
-        temp.unlink(missing_ok=True)
+    # Only transient transport failures are retryable. Never retry a checksum
+    # or size violation, substitute audio, or publish an incomplete download.
+    for attempt in range(3):
+        try:
+            req = Request(url, headers={"User-Agent": "RGS-MasterLab-public-audio-qualification/1.0"})
+            with urlopen(req, timeout=90) as src, temp.open("wb") as dst:
+                total = 0
+                while chunk := src.read(1024 * 1024):
+                    total += len(chunk)
+                    if total > limit:
+                        raise ValueError("source exceeds bounded download")
+                    dst.write(chunk)
+            if digest(temp, algorithm) != expected:
+                raise ValueError("upstream checksum mismatch: " + path.name)
+            temp.replace(path)
+            return
+        except (URLError, TimeoutError, ConnectionError) as error:
+            transient = not isinstance(error, HTTPError) or error.code in (408, 429, 500, 502, 503, 504)
+            if not transient or attempt == 2:
+                raise
+            print(f"Transient corpus acquisition failure: {path.name}; attempt {attempt+1}/3: {error}",
+                  flush=True)
+        finally:
+            temp.unlink(missing_ok=True)
+        time.sleep(5 * (2 ** attempt))
 
 
 def validate_wav_geometry(inp):
