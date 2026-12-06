@@ -1,0 +1,23 @@
+# Mission B — historical comparability audit (Chat 130, 2026-12-06)
+Status: initial evidence audit, writer only during CI268. No new historical replay authorized by this document.
+
+## Sources actually inspected
+- L3_ENGINE_V1_FUNCTIONAL_BASELINE_20261203.md and archived evidence/ci186-engine-ab-serial-audit.json, ci187-engine-ab-parallel-audit.json, ci188-engine-pe4-closure-audit.json.
+- L3_PRODUCT_BOUNDED_QUALITY_EXPLORATION_20261129.md and L3_QUALITY_FIRST_V3_20261129.md.
+- tools/qualification/l3_historical_quality_recovery.py, l3_engine_historical_ledger.py, l3_engine_ab_retained_analysis.py, l3_music_replay_provenance.py. These are existing parser/validation implementations, not new measurements.
+
+## Comparable anchors and limits
+| Witness | Conditions | Signed scores or evidence | Comparison limit |
+|---|---|---|---|
+| CI64 recorded historical anchor | legacy actual M13, historical recovery comparator expects 44.1k/0 dBTP, Amount global .80, Tonal .90, Dynamics .85, Stereo .95, Loudness .90 for diagnostic arms | T5.904843781 D5.713634546 S1.091631810 L55.081225438 Total16.947833894 | Historical scores embedded in comparator, raw CI64 report and exact legacy graph not yet independently retrieved. Do not equate diagnostic arm Amount assumptions with independently verified CI64 policy. |
+| CI180 V1 frozen musical Joint | pinned WAV pair, 44.1k stereo 8783999 frames, full Amount, 0 dBTP, six ordinary starting nodes, 8 seed / 1 IDIR / 1 fresh | T0.251354571 D-0.096201568 S4.565176490 L0.250461062 Total1.242697639, actual M13 PASS, peak -2.163 dBTP | One addition, exact output and graph hashes archived; exact DSP payload not established in inspected document. Sequential Tonal no_candidate, unchanged Fixed, not another successful Apply. |
+| CI186/187 pinned vs refactored V1 | same pinned WAV and FIR hashes, two counterbalanced samples per arm; observed ledger 8 seed/1 IDIR/1 fresh, 4 admissible; source cap 16/8/7/1 | exact functional output and same signed scores as CI180, serial +2.43% refactor wall overhead; parallel +2.73% | Not V1 vs V2 solver quality. Historical runtime cap not logged in original baseline; normalized graph receipt ordering not qualified. |
+| CI188 PE4 | synthetic Gain fixture, absent P2, ordered exact 2 seed /2 IDIR /1 fresh | exact graph-trace parity, Product PASS | Not musical comparison; no inference on Stereo or Dynamics. |
+| CI52 early bounded exploration | 18 attempts, 5 admitted, PEQ-only winner, Jtarget7.75340415109 vs Fixed7.77898070236 | raw target losses, not current signed score; gain+P2 width regressions around 1e-16 | Different pre-current objective/selection epoch. CI60 changed target/reporting; do not compare saturated old Achieved percentages. |
+| CI262/263/264 | same-track Origami known DSP transforms, both engines full Amount, 0 dBTP, 32/16/12/1 budget | exact native oracle vs blind measured candidate; complete telemetry from CI264 | Different WAV pair and task from historical music. Do not compare raw scores as if all reference distances were equal. |
+
+Historical music identity: PREPARED 7b7c734f79c76e6e5b5559a54a37f932a898a8a9a3de3259d8ddf02f760b4f8d, REFERENCE 59343c55dec42e08544280af2e019be66d6cf2cb4c6911b17253d1b4f4a9c5f7, FIR 8f663868299ac2b2b313f30cfc4134c29f12a7d230678ad58db0e984dbcbf149. CI180 initial graph fc1d0f740e4675db0f598fbcfc1fa1ff9d913c4f188c95bbd856c7080cd9b561; initial PCM d883b8db96ce9ad8f9631ae1a4f163e3b31f07265119ca6f777ef8d86b33b492; accepted PCM 0673892eabfb1188c1cd47f44d51ace09346f86fd582c2376d99cc1fd1335cc1. Use exact identities rather than similarity of labels.
+Historical V1 evidence establishes a reproducible functional path, not universal V1 superiority. Some historically reported Stereo 5–17% and Dynamics >7% observations remain unverified in the inspected exact source/archives; do not manufacture comparable rows. Next recover exact manifests/job logs for higher-scoring historical cases, matching WAV, Fixed, Amount, topology, guards, seed budget and selected graph before comparing. If missing, explicitly classify unavailable; only one decisive matched A/B if existing evidence cannot resolve a question. No new test purely to reproduce an old score.
+
+## Reuse for subsequent work
+Existing quality recovery parser already distinguishes changed Fixed, actual M13 vs diagnostic, topology guards, native TP and per-phase veto counts. Retained analysis parses actual action ledger and hashes raw reports, does not certify configured caps or performance by itself. Existing headroom/pool/history work must be checked before C–F. No production changes in this audit.
