@@ -2,7 +2,7 @@
 // Mission A test-only oracle generation. Never called by the search.
 // Use the actual registered Product DSP, renderer and binary64 WAV
 // codec. The blind replay receives only input and generated WAV paths.
-#include "internal/l3_canonical_ordinary_additions.hpp"
+#include "l3_known_solution_cases.hpp"
 #include <rgsml/audio/audio_buffer.hpp>
 #include <rgsml/audio/wav_reader.hpp>
 #include <rgsml/audio/wav_writer.hpp>
@@ -17,7 +17,6 @@
 #include <cmath>
 
 namespace rgsml::tests::known_solution {
-namespace can=app::l3_automatch::canonical;
 namespace m10=app::l3_automatch::m10_frozen;
 
 [[nodiscard]] inline std::optional<audio::AudioBuffer> decode(const QString& path) {
@@ -59,7 +58,7 @@ namespace m10=app::l3_automatch::m10_frozen;
     std::uint32_t expectedRate) {
     const QFileInfo src(source),dst(destination);
     if(!src.isAbsolute()||!src.isFile()||!dst.isAbsolute()||dst.exists()||
-       (caseName!="identity"&&caseName!="gain"&&caseName!="stereo"))return false;
+       !supported_case(caseName))return false;
     const auto prepared=decode(source);
     if(!prepared||prepared->view().format().sample_rate().value()!=expectedRate||
        !legal_pcm(prepared->view()))return false;
@@ -77,25 +76,10 @@ namespace m10=app::l3_automatch::m10_frozen;
     if(!empty)return false;
     auto chain=std::move(*empty.value());
     std::vector<dsp::ModuleExecutionBinding> bindings;
-    if(caseName!="identity"){
-        const auto uuid=core::Uuid::parse("e9300000-0000-4000-8000-000000000001");
-        if(!uuid)return false;
-        const auto instance=dsp::ModuleInstanceId::from_uuid(*uuid.value());
-        if(!instance)return false;
-        std::optional<dsp::ModuleParameterPayload> payload;
-        std::size_t family=0;
-        if(caseName=="gain"){
-            const auto gain=dsp::GainParameters::create(-2.0);
-            if(!gain)return false;
-            payload=*gain.value();
-        }else{
-            const auto stereo=dsp::StereoMsParameters::create(0.0,-2.0);
-            if(!stereo)return false;
-            payload=*stereo.value();family=5;
-        }
-        const can::OrdinaryAddition add{0U,*instance.value(),std::string(can::slot_types[family]),*payload};
-        auto staged=can::stage_ordinary_additions(registry,chain,bindings,
-            std::span<const can::OrdinaryAddition>{&add,1});
+    const auto additions=case_additions(caseName);
+    if(!additions)return false;
+    if(!additions->empty()){
+        auto staged=can::stage_ordinary_additions(registry,chain,bindings,*additions);
         if(!staged)return false;
         chain=std::move(staged->chain);bindings=std::move(staged->bindings);
     }
