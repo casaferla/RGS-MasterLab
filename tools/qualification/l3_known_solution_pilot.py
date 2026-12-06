@@ -22,6 +22,9 @@ EXTENDED_CASES = ("peq", "side-eq", "dynamic-eq", "compressor", "transient",
 CASES = PILOT_CASES + EXTENDED_CASES
 REPAIR_CASES = ("peq-cut",)
 SUPPORTED_CASES = CASES + REPAIR_CASES
+# Independent second-source campaign: comparable nonboost repair in place
+# of the failed standalone boost, never relabel the CI263 exclusion.
+SECOND_SOURCE_CASES = tuple("peq-cut" if case == "peq" else case for case in CASES)
 TEST = "nativeMeasuredWinnerUsesRealQtM12AndM13:44k1"
 COMMON = {
     "RGSML_L3_E2E_RATE": "44100",
@@ -324,10 +327,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for key in ("exe", "source", "reports"):
         parser.add_argument("--" + key, required=True, type=Path)
-    parser.add_argument("--suite", choices=("pilot", "extended", "all"), default="pilot")
+    parser.add_argument("--suite", choices=("pilot", "extended", "all", "second-source"), default="pilot")
     parser.add_argument("--case", choices=SUPPORTED_CASES, help="single preregistered case, no implicit reruns")
     args = parser.parse_args()
-    cases = {"pilot": PILOT_CASES, "extended": EXTENDED_CASES, "all": CASES}[args.suite]
+    cases = {"pilot": PILOT_CASES, "extended": EXTENDED_CASES, "all": CASES,
+             "second-source": SECOND_SOURCE_CASES}[args.suite]
     return 0 if pilot(args.exe, args.source, args.reports, (args.case,) if args.case else cases) else 1
 
 
