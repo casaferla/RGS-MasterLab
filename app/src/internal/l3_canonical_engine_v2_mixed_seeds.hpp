@@ -80,6 +80,70 @@ namespace rgsml::app::l3_automatch::canonical {
     return out;
 }
 
+// A Sequential Stereo baseline may have no retained M/S instance at all.
+// Preserve the original additive placement and allocated role identity,
+// but measure weaker continuous payloads as independent hypotheses.
+// Only a standalone M/S addition is eligible: never rewrite a composite
+// Side-EQ/Mono-Bass proposal or a categorical mute.
+[[nodiscard]] inline std::optional<MixedOrdinarySeedStream> build_v2_additive_stereo_backoff(
+    const EngineSeedRequest& request,const MixedOrdinarySeedStream& ordinary,
+    const std::atomic<bool>* cancellation=nullptr) {
+    if(!valid_host_seed_output(request,ordinary))return {};
+    const auto stopped=[&]{return cancellation&&cancellation->load(std::memory_order_acquire);};
+    if(stopped())return {};
+    if(!request.corrective[2]||std::count(request.corrective.begin(),request.corrective.end(),true)!=1||
+       request.budget.seed_attempts<3U)return ordinary;
+    const auto& base=request.baseline;
+    const auto allowed=direct_endpoint_permissions(request.permissions,request.corrective);
+    const auto protectedIds=seed_protected_ids(base,request.project_ids);
+    if(!protectedIds)return {};
+    for(std::size_t i=0;i<ordinary.entries.size();++i){
+        if(stopped())return {};
+        const auto& full=*ordinary.entries[i].candidate;
+        if(full.chain.instances().size()!=base.chain.instances().size()+1U)continue;
+        const auto additions=reconstruct_ordinary_additions(base.registry,base.chain,base.bindings,
+            full.chain,full.bindings);
+        if(!additions)return {};
+        if(additions->size()!=1U||slot_for_type(additions->front().type)!=Slot::stereo)continue;
+        const auto* payload=std::get_if<dsp::StereoMsParameters>(&additions->front().parameters);
+        if(!payload||payload->side_muted())continue;
+        MixedOrdinarySeedStream out;
+        const auto append=[&](const SeedStreamEntry& entry,const CoordinateInventory& anchor){
+            if(out.entries.size()>=request.budget.seed_attempts)return;
+            if(std::any_of(out.entries.begin(),out.entries.end(),[&](const auto& prior){
+                return prior.candidate->candidate_identity==entry.candidate->candidate_identity;
+            }))return;
+            out.entries.push_back(entry);out.anchors.push_back(anchor);
+            if(entry.candidate->chain.instances().size()==base.chain.instances().size())++out.existing;
+            else ++out.additive;
+        };
+        append(ordinary.entries[i],ordinary.anchors[i]);
+        for(const double fraction:{0.25,0.5}){
+            if(stopped())return {};
+            const auto weaker=v2_stereo_strength_backoff(*payload,fraction);
+            if(!weaker)continue;
+            auto add=additions->front();add.parameters=*weaker;
+            const auto graph=stage_ordinary_additions(base.registry,base.chain,base.bindings,
+                std::span<const OrdinaryAddition>{&add,1},*protectedIds);
+            if(!graph)continue;
+            const CandidateDraft draft{graph->registry,graph->chain,graph->bindings,
+                graph->before_identity,graph->after_identity};
+            if(!direct_endpoint_candidate_permitted(base,draft,allowed,request.corrective))continue;
+            const auto anchor=ordinary_addition_inventory(base,draft,request.sample_rate,allowed,
+                request.corrective,request.p2_policy);
+            if(anchor)append({ordinary.entries[i].request,SeedDisposition::ready,draft},*anchor);
+        }
+        if(out.entries.size()==1U)continue;
+        for(std::size_t j=0;j<ordinary.entries.size();++j){
+            if(stopped())return {};
+            append(ordinary.entries[j],ordinary.anchors[j]);
+        }
+        if(!valid_host_seed_output(request,out))return {};
+        return out;
+    }
+    return ordinary;
+}
+
 // Stable round robin by source. Reuse/activation receive slots before the
 // ordinary fallback, but no source can bypass graph/coordinate checks.
 // Candidate identity is exact graph identity; distinct placements remain
