@@ -199,6 +199,31 @@ namespace rgsml::app::l3_automatch::canonical {
     // One bank-derived candidate per available factory-default family;
     // retain neutral and coupled Gain/P2 alternatives in the same cap.
     for(const auto& proposal:family)if(proposal)append(proposal->entry,proposal->anchor);
+    // Stereo-only: reserve bounded weaker alternatives of the analytical
+    // retained M/S seed ahead of neutral axis probes. Joint ordering and
+    // custom active/bypassed user payloads are unchanged.
+    if(request.corrective[2]&&std::count(request.corrective.begin(),request.corrective.end(),true)==1&&family[5]){
+        const auto& full=*family[5]->entry.candidate;
+        for(std::size_t k=0;k<nodes.size();++k){
+            if(stopped())return {};
+            if(slot_for_type(nodes[k].module_type_id())!=Slot::stereo||!nodes[k].user_bypass()||
+               !full.chain.instances()[k].active()||full.bindings[k]==base.bindings[k])continue;
+            const auto* stereo=std::get_if<dsp::StereoMsParameters>(&full.bindings[k].parameters);
+            if(!stereo)continue;
+            for(const double fraction:{0.25,0.5}){
+                if(stopped())return {};
+                if(out.entries.size()>=request.budget.seed_attempts)break;
+                const auto weaker=v2_stereo_strength_backoff(*stereo,fraction);
+                if(!weaker)continue;
+                const SlotEdit edit{Slot::stereo,nodes[k].instance_id(),dsp::ModuleParameterPayload{*weaker},false};
+                const auto draft=draft_by_instance(base,std::span<const SlotEdit>{&edit,1});
+                if(!draft||!direct_endpoint_candidate_permitted(base,*draft,allowed,request.corrective))continue;
+                const auto anchor=seed_strength_coordinates(base,*draft,request.sample_rate,allowed,
+                    request.p2_policy,request.corrective[3]);
+                if(anchor)append({{},SeedDisposition::ready,*draft},*anchor);
+            }
+        }
+    }
     for(std::size_t i=0;i<neutral.entries.size();++i){
         if(stopped())return {};
         append(neutral.entries[i],neutral.anchors[i]);
