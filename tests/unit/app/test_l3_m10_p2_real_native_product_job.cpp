@@ -2629,6 +2629,49 @@ private slots:
         const auto denied=canonical::build_v2_bank_activation_seeds(request,ordinary,neutral);
         QVERIFY(denied&&denied->existing==3U);
     }
+    void canonicalV2AdditiveStereoBackoffReachesBoundedScreen() {
+        const auto base=canonical_fixture(false);QVERIFY(base);
+        const auto ms=dsp::StereoMsParameters::create(-1.0,1.0);QVERIFY(ms);
+        canonical::SeedPermissions all;all.allow_payload_change.fill(true);all.allow_activation.fill(true);
+        all.allow_ordinary_additions=true;all.allow_existing_activation=true;
+        const std::array<bool,4> stereo{false,false,true,false};
+        auto budget=canonical::v2_seed_budget();budget.seed_attempts=3U;
+        const canonical::EngineSeedRequest request{*base,48000,stereo,0.0,budget,all,{},{}};
+        const canonical::OrdinaryAddition add{6U,id("be000000-0000-4000-8000-000000000876"),
+            std::string(canonical::slot_types[5]),*ms.value()};
+        const auto graph=canonical::stage_ordinary_additions(base->registry,base->chain,base->bindings,
+            std::span<const canonical::OrdinaryAddition>{&add,1});QVERIFY(graph);
+        const canonical::CandidateDraft draft{graph->registry,graph->chain,graph->bindings,
+            graph->before_identity,graph->after_identity};
+        const auto anchor=canonical::ordinary_addition_inventory(*base,draft,48000,all,stereo);QVERIFY(anchor);
+        canonical::MixedOrdinarySeedStream ordinary;
+        ordinary.entries.push_back({{},canonical::SeedDisposition::ready,draft});
+        ordinary.anchors.push_back(*anchor);++ordinary.additive;
+        const auto backed=canonical::build_v2_additive_stereo_backoff(request,ordinary);
+        QVERIFY(backed&&backed->additive==3U&&backed->existing==0U);
+        const canonical::MixedOrdinarySeedStream empty;
+        const auto screen=canonical::merge_v2_seed_sources(request,*backed,empty,empty,nullptr,nullptr,true);
+        QVERIFY(screen&&screen->additive==3U);
+        constexpr std::array<double,3> strength{1.0,0.25,0.5};
+        for(std::size_t k=0;k<strength.size();++k){
+            const auto& candidate=*screen->entries[k].candidate;
+            const auto restored=canonical::reconstruct_ordinary_additions(base->registry,base->chain,base->bindings,
+                candidate.chain,candidate.bindings);
+            QVERIFY(restored&&restored->size()==1U);
+            const auto& edit=restored->front();
+            QVERIFY(edit.instance==add.instance);
+            const auto& payload=std::get<dsp::StereoMsParameters>(edit.parameters);
+            QCOMPARE(payload.mid_gain_db(),-strength[k]);
+            QCOMPARE(payload.side_gain_db(),strength[k]);
+            QVERIFY(canonical::direct_endpoint_candidate_permitted(*base,candidate,all,stereo));
+        }
+        auto tight=budget;tight.seed_attempts=2U;
+        const canonical::EngineSeedRequest small{*base,48000,stereo,0.0,tight,all,{},{}};
+        const auto unchanged=canonical::build_v2_additive_stereo_backoff(small,ordinary);
+        QVERIFY(unchanged&&unchanged->additive==1U);
+        std::atomic<bool> cancelled{true};
+        QVERIFY(!canonical::build_v2_additive_stereo_backoff(request,ordinary,&cancelled));
+    }
     void canonicalV2StereoStrengthBackoffPreservesTopology() {
         const auto full=dsp::StereoMsParameters::create(-1.0,1.0,false,dsp::MonoBassMode::LR24,120.0,40.0);
         QVERIFY(full);
