@@ -1,10 +1,11 @@
 """Mission A pilot: isolated native generator, oracle and blind A/B.
 No audio is written into report directories. No success threshold is invented.
-Exact PCM is sufficient for equivalence; otherwise leave equivalence undecided
-until a predeclared descriptor-resolution comparator is qualified.
+Exact PCM or official complete M08 frozen-close evidence can establish recovery.
+Without that evidence leave equivalence undecided.
 """
 import argparse
 import json
+import math
 import os
 from pathlib import Path
 import subprocess
@@ -83,6 +84,55 @@ def matched_pcm(report, generation):
     return fixed
 
 
+def frozen_distances(report, role):
+    """Native M08 deadbands and coverage, never inferred from score percentages."""
+    selected = [r for r in rows(report, "Known solution distance: ") if r.get("role") == role]
+    if not selected:
+        return None  # earlier pilot format
+    if [r.get("domain") for r in selected] != ["0", "1", "2", "3"]:
+        raise ValueError("incomplete or duplicate distance evidence: " + role)
+    result = []
+    for r in selected:
+        flags = ("requested", "current", "complete", "p_close", "c_close")
+        if any(r.get(k) not in ("0", "1") for k in flags):
+            raise ValueError("invalid native distance flags")
+        item = {k: r[k] == "1" for k in flags}
+        for key in ("coverage", "baseline", "candidate"):
+            value = float(r[key])
+            if math.isinf(value) or (math.isfinite(value) and (value < 0 or
+                    (key == "coverage" and value > 1))):
+                raise ValueError("invalid native distance")
+            item[key] = value if math.isfinite(value) else None
+        result.append(item)
+    return result
+
+
+def distance_recovery(fixed, candidate):
+    """Only compare complete, current, identical reference populations.
+    Partial progress is descriptive, not a significance or acceptance threshold.
+    """
+    if fixed is None or candidate is None:
+        return dict(status="equivalence_undetermined")
+    def available(row):
+        return (all(row[k] for k in ("requested", "current", "complete"))
+                and row["coverage"] is not None and row["coverage"] >= .60
+                and row["baseline"] is not None and row["candidate"] is not None)
+    if len(fixed) != 4 or len(candidate) != 4 or not all(available(r) for r in fixed + candidate):
+        return dict(status="equivalence_undetermined")
+    if any((f["coverage"], f["baseline"], f["p_close"]) !=
+           (c["coverage"], c["baseline"], c["p_close"]) for f, c in zip(fixed, candidate)):
+        return dict(status="equivalence_undetermined")
+    closer = [i for i, (f, c) in enumerate(zip(fixed, candidate)) if c["candidate"] < f["candidate"]]
+    farther = [i for i, (f, c) in enumerate(zip(fixed, candidate)) if c["candidate"] > f["candidate"]]
+    newly_close = [i for i, (f, c) in enumerate(zip(fixed, candidate)) if not f["c_close"] and c["c_close"]]
+    close = all(c["c_close"] for c in candidate)
+    status = ("already_within_native_deadbands" if close and all(f["c_close"] for f in fixed)
+              else "native_metric_equivalent" if close
+              else "partial_measured_recovery" if closer
+              else "no_measured_distance_reduction")
+    return dict(status=status, closer=closer, farther=farther, newly_close=newly_close)
+
+
 def attest_oracle(report, generation):
     fixed = matched_pcm(report, generation)
     if rows(report, "V2 AB arm="):
@@ -100,8 +150,11 @@ def attest_oracle(report, generation):
             raise ValueError("oracle safety/identity mismatch")
         if report.count("Known solution oracle complete: no search or Product publication") != 1:
             raise ValueError("missing oracle isolation witness")
+    fd = frozen_distances(report, "AB-fixed")
+    cd = frozen_distances(report, "AB-oracle")
     return dict(fixed=fixed, witness=row,
-                scores=scores(report, "AB-oracle") if terminal in ("admissible", "rejected") else {})
+                scores=scores(report, "AB-oracle") if terminal in ("admissible", "rejected") else {},
+                fixed_distances=fd, distances=cd, metric_recovery=distance_recovery(fd, cd))
 
 
 def attest_blind(report, generation, oracle):
@@ -147,14 +200,24 @@ def attest_blind(report, generation, oracle):
             exact = verified[0]["pcm"] == generation["reference"]
             outcome = "exact_pcm_recovered" if exact else "verified_candidate_equivalence_undetermined"
             fresh = scores(report, arm)
+            candidate_distances = frozen_distances(report, arm)
+            recovery = distance_recovery(frozen_distances(report, "AB-fixed"), candidate_distances)
+            if not exact and recovery["status"] != "equivalence_undetermined":
+                outcome = recovery["status"]
         else:
             if verified:
                 raise ValueError("fresh witness for negative terminal")
             exact, fresh = False, {}
+            candidate_distances = None
+            recovery = dict(status="equivalence_undetermined")
             outcome = "no_verified_candidate_equivalence_undetermined"
         result[arm] = dict(terminal=terminal, counts=counts, exact_pcm=exact,
-                           outcome=outcome, fresh_scores=fresh, fresh_identity=verified or None)
-    return dict(fixed_scores=scores(report, "AB-fixed"), arms=result)
+                           outcome=outcome, fresh_scores=fresh, fresh_identity=verified or None,
+                           distances=candidate_distances, metric_recovery=recovery)
+    fd = frozen_distances(report, "AB-fixed")
+    if fd != oracle.get("fixed_distances"):
+        raise ValueError("oracle and blind native distance evidence mismatch")
+    return dict(fixed_scores=scores(report, "AB-fixed"), fixed_distances=fd, arms=result)
 
 
 def pilot(exe, source, reports):
