@@ -3122,6 +3122,48 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             QVERIFY(inputHash.size()==64&&fixedHash.size()==64&&referenceHash.size()==64);
             qInfo("Known solution replay PCM: source=%s fixed=%s reference=%s",
                 qPrintable(inputHash),qPrintable(fixedHash),qPrintable(referenceHash));
+            if(!oracleCase.isEmpty()&&qEnvironmentVariableIntValue("RGSML_L3_KNOWN_SOLUTION_HEADROOM_ORACLE")==1){
+                // Same authenticated P/G/F as the ordinary oracle. Test-only
+                // known graphs; no permission change or solver hint.
+                QVERIFY(oracleCase=="stereo"||oracleCase=="dynamic-eq"||oracleCase=="compressor");
+                const auto gate=a::m11_frozen::assess_native_fixed_targets(*fixed,policy.amount,policy.requested);
+                QVERIFY(gate.valid_current&&!gate.all_requested_targets_met);
+                const auto nodes=base->chain.instances();
+                QVERIFY(!nodes.empty()&&can::slot_for_type(nodes.back().module_type_id())==can::Slot::p2&&!nodes.back().active());
+                for(const double h:{0.0,3.0,4.0,6.0}){
+                    auto additions=known_solution::headroom_graph(oracleCase,h,h);
+                    QVERIFY(additions);
+                    for(auto& add:*additions)add.original_gap=nodes.size()-1U;
+                    const auto job=can::NativeDraftJob::create_additions(*base,*additions,*owners,operation.value()->protected_ids);
+                    if(!job){
+                        qInfo("Headroom native oracle: case=%s attenuation=%.1f terminal=graph_refused",qPrintable(oracleCase),h);
+                        continue;
+                    }
+                    std::string refusal;
+                    const auto witness=can::qualify_native_draft(*job,*owners,*pair.value(),*fixed,spec,
+                        policy.exact_generation,policy.amount,policy.requested,policy.independent_ceiling_db_tp,
+                        policy.file_based_lra_policy_attested,nullptr,can::QualificationPass::fresh_replay,&refusal);
+                    if(!witness){
+                        qInfo("Headroom native oracle: case=%s attenuation=%.1f terminal=unavailable",qPrintable(oracleCase),h);
+                        qInfo("Headroom native oracle refusal: %s",refusal.c_str());
+                        continue;
+                    }
+                    const auto role=QString("AH-%1").arg(h,0,'f',0).toStdString();
+                    qInfo("Headroom native oracle: case=%s attenuation=%.1f terminal=%s exact_pcm=%d pcm=%s peak_pass=%d protected_pass=%d stereo_pass=%d",
+                        qPrintable(oracleCase),h,witness->admissible_diagnostic()?"admissible":"rejected",
+                        witness->fresh_pcm_sha256==referenceHash.toStdString()?1:0,witness->fresh_pcm_sha256.c_str(),
+                        witness->safety.peak.passes()?1:0,witness->safety.protected_k.is_admissible()?1:0,
+                        (!witness->safety.stereo_required||(witness->safety.stereo&&witness->safety.stereo->passes_hard_gate()))?1:0);
+                    can::music_report::proximity(role.c_str(),witness->proximity);
+                    reportKnownDistances(role.c_str(),witness->proximity);
+                    can::music_report::observation(role.c_str(),0U,can::summarize_attempt(*witness));
+                }
+                QVERIFY(base->matches(session.masteringChainState->chain(),session.masteringChainState->execution_bindings()));
+                QVERIFY(session.selector.processed_realization_snapshot()==beforePcm);
+                QVERIFY(a::native_qt_search_still_current_on_owner(controllers,fanout,session.selector,session.gold,*captured));
+                qInfo("Headroom native oracle complete: four conditions, unchanged Fixed, no search");
+                return;
+            }
             if(!oracleCase.isEmpty()){
                 // Separate invocation: no search or engine receives this
                 // known payload. Rebuild on the exact immutable Fixed graph.
