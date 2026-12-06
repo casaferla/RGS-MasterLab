@@ -18,6 +18,8 @@
 #include "l3_known_solution_headroom.hpp"
 #include "l3_known_solution_stereo_energy.hpp"
 #include "l3_known_solution_dynamics.hpp"
+#include "l3_global_spectral_eq_fit.hpp"
+#include "internal/l3_canonical_m19_predictive_gain.hpp"
 #include "l3_work_dynamics_witness.hpp"
 #include "internal/l3_project_p2_draft_preference.hpp"
 #include "internal/l3_ordinary_expanded_project_draft.hpp"
@@ -3145,6 +3147,78 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                     qInfo("Known solution blocked complete: unchanged owner, no search or Product publication");
                     return;
                 }
+            }
+            if(!oracleCase.isEmpty()&&qEnvironmentVariableIntValue("RGSML_L3_GLOBAL_SPECTRAL_EQ")==1){
+                QVERIFY(oracleCase=="peq-cut"||oracleCase=="peq-multi-cut");
+                const auto nodes=base->chain.instances();
+                QVERIFY(!nodes.empty()&&nodes.back().user_bypass());
+                QVERIFY(can::slot_for_type(nodes.back().module_type_id())==can::Slot::p2);
+                // Fixed output equals input PCM above; with only the
+                // default bypassed terminal following these additions,
+                // all linear response predictions share this insertion.
+                const auto gap=nodes.size()-1U;
+                for(const std::size_t cap:{6U,12U,24U,32U}){
+                    const auto role=std::string("D2-")+std::to_string(cap);
+                    const auto fit=known_solution::global_eq::fit(*fixed,policy.amount,cap);
+                    if(!fit){
+                        qInfo("Mission D2 result: role=%s terminal=prediction_unavailable",role.c_str());
+                        continue;
+                    }
+                    std::size_t active=0U;
+                    for(const auto& block:fit->blocks)active+=block.bands().size();
+                    QVERIFY(active<=cap&&fit->blocks.size()<=(cap+5U)/6U);
+                    const auto trim=can::m19_predictive_gain_trim(*fixed,policy.amount,policy.requested,
+                        policy.independent_ceiling_db_tp,fit->energy_delta_db);
+                    qInfo("Mission D2 fit: role=%s cap=%zu active=%zu blocks=%zu evaluations=%zu zero_loss=%.17g loss=%.17g penalty=%.17g guard_excess=%.17g energy_db=%.17g trim_available=%d trim_db=%.17g elapsed_ms=%lld",
+                        role.c_str(),cap,active,fit->blocks.size(),fit->evaluations,fit->zero_loss,fit->loss,fit->penalty,
+                        fit->guard_excess,fit->energy_delta_db,trim?1:0,trim.value_or(0.0),fit->elapsed_ms);
+                    if(!active){
+                        qInfo("Mission D2 result: role=%s terminal=no_nonzero_filter",role.c_str());
+                        continue;
+                    }
+                    std::vector<can::OrdinaryAddition> additions;
+                    const auto append=[&](can::Slot slot,const dsp::ModuleParameterPayload& payload){
+                        core::Uuid::Bytes bytes{};bytes[0]=0xee;bytes[6]=0x40;bytes[8]=0x80;
+                        bytes[15]=static_cast<std::uint8_t>(additions.size()+1U);
+                        const auto id=dsp::ModuleInstanceId::from_uuid(core::Uuid{bytes});
+                        if(!id)return false;
+                        additions.push_back({gap,*id.value(),std::string(can::slot_types[*can::slot_index(slot)]),payload});
+                        return true;
+                    };
+                    for(const auto& block:fit->blocks)QVERIFY(append(can::Slot::peq,block));
+                    if(trim&&*trim!=0.0){
+                        const auto gain=dsp::GainParameters::create(*trim);
+                        QVERIFY(gain&&append(can::Slot::input_gain,*gain.value()));
+                    }
+                    const auto job=can::NativeDraftJob::create_additions(*base,additions,*owners,operation.value()->protected_ids);
+                    if(!job){
+                        qInfo("Mission D2 result: role=%s terminal=graph_refused",role.c_str());
+                        continue;
+                    }
+                    std::string refusal;
+                    const auto witness=can::qualify_native_draft(*job,*owners,*pair.value(),*fixed,spec,
+                        policy.exact_generation,policy.amount,policy.requested,policy.independent_ceiling_db_tp,
+                        policy.file_based_lra_policy_attested,nullptr,can::QualificationPass::fresh_replay,&refusal);
+                    if(!witness){
+                        qInfo("Mission D2 result: role=%s terminal=unavailable",role.c_str());
+                        qInfo("Mission D2 refusal: role=%s reason=%s",role.c_str(),refusal.c_str());
+                        continue;
+                    }
+                    qInfo("Mission D2 result: role=%s terminal=%s pcm=%s peak_pass=%d protected_pass=%d stereo_pass=%d peak_linear=%.17g",
+                        role.c_str(),witness->admissible_diagnostic()?"admissible":"rejected",witness->fresh_pcm_sha256.c_str(),
+                        witness->safety.peak.passes()?1:0,witness->safety.protected_k.is_admissible()?1:0,
+                        (!witness->safety.stereo_required||(witness->safety.stereo&&witness->safety.stereo->passes_hard_gate()))?1:0,
+                        witness->full_m16_peak.value_or(-1.0));
+                    can::music_report::proximity(role.c_str(),witness->proximity);
+                    reportKnownDistances(role.c_str(),witness->proximity);
+                    can::music_report::observation(role.c_str(),0U,can::summarize_attempt(*witness));
+                }
+                QVERIFY(base->matches(session.masteringChainState->chain(),session.masteringChainState->execution_bindings()));
+                QVERIFY(session.selector.processed_realization_snapshot()==beforePcm);
+                QVERIFY(session.masteringChainState->execution_bindings()==beforeBindings);
+                QVERIFY(a::native_qt_search_still_current_on_owner(controllers,fanout,session.selector,session.gold,*captured));
+                qInfo("Mission D2 complete: four band caps, unchanged Fixed, no search");
+                return;
             }
             if(!oracleCase.isEmpty()&&qEnvironmentVariableIntValue("RGSML_L3_KNOWN_SOLUTION_DYNAMICS")==1){
                 QVERIFY(oracleCase=="dynamic-eq"||oracleCase=="compressor"||oracleCase=="transient");
