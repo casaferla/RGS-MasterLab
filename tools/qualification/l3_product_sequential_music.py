@@ -20,9 +20,12 @@ def main():
     parser.add_argument("--ffmpeg", required=True)
     parser.add_argument("--case", required=True, choices=[p[0] for p in ENDPOINT_PAIRS])
     parser.add_argument("--engine", choices=("V1", "V2"), default="V1")
+    parser.add_argument("--v2-product", action="store_true", help="explicit native Product scope, not research")
     parser.add_argument("--order", choices=("tonal-first", "loudness-first"), default="tonal-first")
     parser.add_argument("--headroom", action="store_true", help="require independent M16 before and after each action")
     args = parser.parse_args()
+    if args.v2_product and args.engine != "V2":
+        parser.error("Product V2 scope requires V2")
     if args.order == "loudness-first" and args.engine != "V2":
         parser.error("Loudness-first is an explicit V2 research arm")
     sequence = LOUDNESS_FIRST_SEQUENCE if args.order == "loudness-first" else SEQUENTIAL_SEQUENCE
@@ -39,7 +42,7 @@ def main():
     reports.mkdir(parents=True, exist_ok=True)
     record = dict(schema="rgsml.product-sequential-corpus/1", commit=commit,
                   executable_sha256=digest(exe), case=case, source=source, reference=reference,
-                  category=category, formal_qualification=False, engine=args.engine, scope="native-qualification",
+                  category=category, formal_qualification=False, engine=args.engine, scope="product" if args.v2_product else "native-qualification",
                   sequence=list(sequence), order=args.order, headroom_required=args.headroom, acquisition_errors=errors)
     started = time.monotonic()
     try:
@@ -59,6 +62,8 @@ def main():
                    RGSML_L3_FULL_AMOUNT_CONTROL="1")
         if args.engine == "V2":
             env.update(RGSML_L3_SEQUENTIAL_V2="1", RGSML_AM_PAR_IDLE_QUALIFICATION="1")
+        if args.v2_product:
+            env["RGSML_L3_SEQUENTIAL_V2_PRODUCT"] = "1"
         if args.order == "loudness-first":
             env["RGSML_L3_SEQUENTIAL_LOUDNESS_FIRST"] = "1"
         log = reports / (case + ".txt")
@@ -74,8 +79,8 @@ def main():
         report = log.read_text(encoding="utf-8", errors="replace")
         if not re.search(r"PASS\s+:.*::nativeMeasuredWinnerUsesRealQtM12AndM13\(44k1\)", report):
             raise ValueError("missing native Product test pass")
-        dispatch = re.findall(r"Sequential native qualification dispatch: engine=V2 scope=qualification mask=(\d+) cap=(\d+) seeds=(\d+)", report)
-        if args.engine == "V2" and dispatch != [(str(m), "32", "16") for m in masks]:
+        dispatch = re.findall(r"Sequential native qualification dispatch: engine=V2 scope=(\w+) mask=(\d+) cap=(\d+) seeds=(\d+)", report)
+        if args.engine == "V2" and dispatch != [("product" if args.v2_product else "qualification", str(m), "32", "16") for m in masks]:
             raise ValueError("V2 action selection or budget not attested")
         if args.engine == "V1" and dispatch:
             raise ValueError("unexpected V2 selection in V1 control")
