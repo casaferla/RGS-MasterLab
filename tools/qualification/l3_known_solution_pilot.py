@@ -218,7 +218,7 @@ def trial_equivalence(report, arm, fixed, counts):
                 unknown=unknown, unaccounted=counts["calls"]-len(seen))
 
 
-def attest_blind(report, generation, oracle):
+def attest_blind(report, generation, oracle, native_cap=32):
     if matched_pcm(report, generation) != oracle["fixed"]:
         raise ValueError("oracle and blind fixed identity mismatch")
     if "Known solution oracle:" in report or "Known solution generated:" in report:
@@ -234,7 +234,7 @@ def attest_blind(report, generation, oracle):
             raise ValueError("missing or duplicate matched arm")
     for row in budgets:
         if {k: row.get(k) for k in ("total", "seed", "idir", "fresh_reserved")} != {
-                "total": "32", "seed": "16", "idir": "12", "fresh_reserved": "1"}:
+                "total": str(native_cap), "seed": "16", "idir": "12", "fresh_reserved": "1"}:
             raise ValueError("wrong matched budget")
     for row in permissions:
         if any(row.get(k) != "1" for k in ("activation", "band_addition", "ordinary_addition", "serial")):
@@ -251,7 +251,7 @@ def attest_blind(report, generation, oracle):
         counts = {k: int(summary[k]) for k in ("seeds", "calls", "receipts", "fresh", "wall_ms")}
         if (terminal not in TERMINALS or summary.get("seed_cap") != "16"
                 or any(v < 0 for v in counts.values()) or counts["seeds"] > 16
-                or counts["calls"] > 32 or counts["fresh"] > 1
+                or counts["calls"] > native_cap or counts["fresh"] > 1
                 or counts["receipts"] > counts["calls"] - counts["fresh"]):
             raise ValueError("invalid arm accounting")
         verified = [row for row in rows(report, "V2 AB verified ") if row.get("arm") == arm]
