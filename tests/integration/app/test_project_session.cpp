@@ -749,6 +749,8 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
     const bool mixedOrdinaryMusic=fullTrackBenchmark&&mixedOrdinaryMode;
     const bool sequentialMusic=qEnvironmentVariableIntValue("RGSML_L3_SEQUENTIAL_MUSIC")==1;
     QVERIFY(!sequentialMusic||mixedOrdinaryMusic);
+    const bool sequentialV2=qEnvironmentVariableIntValue("RGSML_L3_SEQUENTIAL_V2")==1;
+    QVERIFY(!sequentialV2||sequentialMusic);
     const bool mixedOrdinarySmoke=!fullTrackBenchmark&&mixedOrdinaryMode;
     QVERIFY(!mixedOrdinaryMusic||(nativeRateHz==44100U&&
         qEnvironmentVariableIntValue("RGSML_L3_CANONICAL_MUSIC_DIAGNOSTIC")==1&&
@@ -1053,7 +1055,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         namespace can=a::canonical;
         qInfo("Canonical VM checkpoint: before construction");
         // The large legacy action storage must not add to this already large QtTest frame.
-        const auto vmOwner=std::make_unique<app::AutoMatchViewModel>(controllers,fanout,session.selector,session.gold,nullptr,mixedOrdinaryMode);
+        const auto vmOwner=std::make_unique<app::AutoMatchViewModel>(controllers,fanout,session.selector,session.gold,nullptr,mixedOrdinaryMode,sequentialV2,sequentialV2);
         auto& vm=*vmOwner;
         qInfo("Canonical VM checkpoint: constructed");
         vm.bind_offline_transport(session.transport);
