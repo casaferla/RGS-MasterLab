@@ -132,8 +132,8 @@ jobs:
             done < "$RUNNER_TEMP/l3-sequential-scope.txt"
             retained_product='CI244 / ded3794'
           fi
-          # CI247 Product passed; only qualification tooling may differ.
-          base=a0dde7dcff05cbec4a09af15f03a6380f71584f6
+          # CI253 Product passed; only qualification tooling may differ.
+          base=7ab27f6787300ee07c989163525b4e5ee9e79fda
           profile_line=$(grep '^profile=' "$GITHUB_OUTPUT")
           if [[ "$profile_line" == 'profile=product-sequential-v2' || "$profile_line" == 'profile=product-sequential-v2-loudness-first' ]] &&
              git merge-base --is-ancestor "$base" HEAD; then
@@ -145,7 +145,7 @@ jobs:
                 *) reuse=false ;;
               esac
             done < "$RUNNER_TEMP/l3-v2-corpus-scope.txt"
-            retained_product='CI247 / a0dde7d'
+            retained_product='CI253 / 7ab27f6'
           fi
           echo "reuse_product=$reuse" >> "$GITHUB_OUTPUT"
           if [[ "$reuse" == true ]]; then
