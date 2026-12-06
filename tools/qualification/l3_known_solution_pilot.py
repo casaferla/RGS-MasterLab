@@ -239,18 +239,23 @@ def trial_equivalence(report, arm, fixed, counts):
                 unknown=unknown, unaccounted=counts["calls"]-len(seen))
 
 
-def attest_blind(report, generation, oracle, native_cap=32):
-    if matched_pcm(report, generation) != oracle["fixed"]:
+def attest_blind(report, generation, oracle=None, native_cap=32):
+    # Corpus pairs have no known oracle. Native PCM readback and all
+    # matched-arm checks still apply; never infer a reachable solution.
+    fixed_identity = matched_pcm(report, generation)
+    if oracle is not None and fixed_identity != oracle["fixed"]:
         raise ValueError("oracle and blind fixed identity mismatch")
     if "Known solution oracle:" in report or "Known solution generated:" in report:
         raise ValueError("oracle/generator leaked into blind process")
-    if oracle["witness"]["terminal"] == "objective_unavailable":
+    blocked_terminal = (oracle is not None and oracle["witness"]["terminal"] == "objective_unavailable") or (
+        oracle is None and "Known solution blind: terminal=objective_unavailable calls=0" in report)
+    if blocked_terminal:
         terminal = one(report, "Known solution blind: ")
         if terminal != {"terminal":"objective_unavailable", "calls":"0"}:
             raise ValueError("blocked blind terminal mismatch")
         blocked = attest_blocked_objective(report)
         fd = frozen_distances(report, "AB-fixed")
-        if blocked != oracle.get("blocked_objective") or fd != oracle.get("fixed_distances"):
+        if oracle is not None and (blocked != oracle.get("blocked_objective") or fd != oracle.get("fixed_distances")):
             raise ValueError("oracle/blind unavailable-objective evidence differs")
         return dict(outcome="objective_unavailable", arms={}, blocked_objective=blocked,
                     fixed_scores=scores(report, "AB-fixed"), fixed_distances=fd)
@@ -309,7 +314,7 @@ def attest_blind(report, generation, oracle, native_cap=32):
                            trial_equivalence=trial_equivalence(report, arm,
                                frozen_distances(report, "AB-fixed"), counts))
     fd = frozen_distances(report, "AB-fixed")
-    if fd != oracle.get("fixed_distances"):
+    if oracle is not None and fd != oracle.get("fixed_distances"):
         raise ValueError("oracle and blind native distance evidence mismatch")
     return dict(fixed_scores=scores(report, "AB-fixed"), fixed_distances=fd, arms=result)
 
