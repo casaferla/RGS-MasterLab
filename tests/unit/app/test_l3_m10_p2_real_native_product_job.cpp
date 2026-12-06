@@ -2665,20 +2665,9 @@ private slots:
             QCOMPARE(payload.side_gain_db(),strength[k]);
             QVERIFY(canonical::direct_endpoint_candidate_permitted(*base,candidate,all,stereo));
         }
-        auto expanded=budget;expanded.seed_attempts=4U;
-        const canonical::EngineSeedRequest extra{*base,48000,stereo,0.0,expanded,all,{},{}};
-        const auto balanced=canonical::build_v2_additive_stereo_backoff(extra,ordinary);
-        QVERIFY(balanced&&balanced->additive==4U);
-        const auto recovered=canonical::reconstruct_ordinary_additions(base->registry,base->chain,base->bindings,
-            balanced->entries.back().candidate->chain,balanced->entries.back().candidate->bindings);
-        QVERIFY(recovered&&recovered->size()==1U);
-        const auto& attenuated=std::get<dsp::StereoMsParameters>(recovered->front().parameters);
-        QCOMPARE(attenuated.mid_gain_db(),-2.0);
-        QCOMPARE(attenuated.side_gain_db(),0.0);
-        QCOMPARE(attenuated.side_gain_db()-attenuated.mid_gain_db(),2.0);
         auto tight=budget;tight.seed_attempts=2U;
-        const canonical::EngineSeedRequest small{*base,48000,stereo,0.0,tight,all,{},{}};
-        const auto unchanged=canonical::build_v2_additive_stereo_backoff(small,ordinary);
+        const canonical::EngineSeedRequest tightRequest{*base,48000,stereo,0.0,tight,all,{},{}};
+        const auto unchanged=canonical::build_v2_additive_stereo_backoff(tightRequest,ordinary);
         QVERIFY(unchanged&&unchanged->additive==1U);
         std::atomic<bool> cancelled{true};
         QVERIFY(!canonical::build_v2_additive_stereo_backoff(request,ordinary,&cancelled));

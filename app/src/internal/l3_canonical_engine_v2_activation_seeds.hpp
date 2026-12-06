@@ -149,20 +149,6 @@ namespace rgsml::app::l3_automatch::canonical {
     if(!candidate||*candidate.value()==seed)return {};
     return *candidate.value();
 }
-// The same broadband Side/Mid ratio can be expressed without a
-// positive gain on either lane. This is a separate hypothesis, not a
-// guaranteed peak-safe transform: native M11/M16 remain authoritative.
-[[nodiscard]] inline std::optional<dsp::StereoMsParameters> v2_stereo_nonboosting_balance(
-    const dsp::StereoMsParameters& seed) {
-    if(seed.side_muted())return {};
-    const double common=std::max({0.0,seed.mid_gain_db(),seed.side_gain_db()});
-    if(!(common>0.0))return {};
-    const auto candidate=dsp::StereoMsParameters::create(
-        seed.mid_gain_db()-common,seed.side_gain_db()-common,false,
-        seed.mono_bass_mode(),seed.mono_bass_cutoff_hz(),seed.low_band_width_percent());
-    if(!candidate||*candidate.value()==seed)return {};
-    return *candidate.value();
-}
 [[nodiscard]] inline std::optional<MixedOrdinarySeedStream> build_v2_bank_activation_seeds(
     const EngineSeedRequest& request,const MixedOrdinarySeedStream& ordinary,
     const MixedOrdinarySeedStream& neutral,const std::atomic<bool>* cancellation=nullptr) {
