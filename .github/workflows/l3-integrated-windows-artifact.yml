@@ -84,6 +84,7 @@ jobs:
           python tools/qualification/test_l3_music_replay_profile.py
           python tools/qualification/test_l3_public_music_v2.py
           python tools/qualification/test_l3_mixed_ordinary_endpoint_evidence.py
+          python tools/qualification/test_l3_product_sequential_compare.py
           python tools/qualification/test_l3_engine_v1_musical_parity.py
           python tools/qualification/test_l3_engine_ab_collect.py
           python tools/qualification/test_l3_engine_historical_ledger.py
@@ -2539,7 +2540,9 @@ jobs:
           }
           if ($env:RGSML_PRODUCT_SEQUENTIAL -eq "true") {
             $engine=if ($env:RGSML_PRODUCT_SEQUENTIAL_V2 -eq "true") { 'V2' } else { 'V1' }
-            python ./tools/qualification/l3_product_sequential_music.py --cache "$cache" --corpus "$corpus" --reports "$reports" --exe "$($exe[0].FullName)" --ffmpeg "$env:RGSML_PUBLIC_CORPUS_FFMPEG" --case album-masters-a-b --engine $engine
+            $headroom=@()
+            if ($engine -eq 'V2') { $headroom=@('--headroom') }
+            python ./tools/qualification/l3_product_sequential_music.py --cache "$cache" --corpus "$corpus" --reports "$reports" --exe "$($exe[0].FullName)" --ffmpeg "$env:RGSML_PUBLIC_CORPUS_FFMPEG" --case album-masters-a-b --engine $engine @headroom
             $code=$LASTEXITCODE
             $detail=Join-Path $reports 'album-masters-a-b.txt'
             if (Test-Path -LiteralPath $detail) { Get-Content -LiteralPath $detail -Tail 100 | Write-Host }
