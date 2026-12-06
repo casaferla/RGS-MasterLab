@@ -1305,9 +1305,15 @@ int main(int argc, char* argv[])
     constexpr bool directOrdinaryProductDefault=true;
     const bool directOrdinaryProductCandidate=!p2PreviewOptIn&&!legacyAmountRequested&&
         (directOrdinaryProductDefault||directAutoMatchRequested);
+    using AutoMatchEngine=rgsml::app::AutoMatchViewModel::EngineComposition;
+#if defined(RGSML_PRODUCT_AUTOMATCH_V2)
+    const auto autoMatchEngine=directOrdinaryProductCandidate?AutoMatchEngine::v2_product:AutoMatchEngine::v1;
+#else
+    constexpr auto autoMatchEngine=AutoMatchEngine::v1;
+#endif
     const auto autoMatchOwner=std::make_unique<rgsml::app::AutoMatchViewModel>(
         m18Controllers,m18Fanout,auditionSelector,goldSelection,nullptr,directOrdinaryProductCandidate,
-        directOrdinaryProductCandidate);
+        directOrdinaryProductCandidate,autoMatchEngine);
     auto& autoMatchViewModel=*autoMatchOwner;
     autoMatchViewModel.bind_offline_transport(playbackTransport);
     if(deploySmoke){
