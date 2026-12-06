@@ -1,5 +1,9 @@
 # RGS MasterLab — OPERATING CONTRACT & HANDOFF BOOTSTRAP
 
+## 2026-12-06 — latest binding PO AutoMatch sequencing
+[Product convergence mandate A–G](L3_PO_PRODUCT_CONVERGENCE_MANDATE_20261206.md) supersedes further indefinite score tuning. Close current Stereo changes with finite qualification or explicit deferral; Mission A blind known-solution V1/V2 before B–G, then choose engine and close AutoMatch, remaining Product and Restore/Prepare. No arbitrary percentage gates; use predeclared questions, bounded budgets, closure criteria, reuse evidence and existing analyzers/harnesses, keep all guards and Single-Writer Epoch. No docs-only CI.
+
+
 ## 2026-12-02 — PO reiterates continuous operational overlap (Chat 116)
 While an active operational turn is available, never stop at a CI status-only answer: while focused CI runs, continue authorized coherent work on the no-CI writer; when the prior run is terminal and a coherent candidate is ready, promote it once by expected-SHA fast-forward. Red means diagnose and correct on writer, not idle or waive gates. Aim for approximately 40 commits; avoid artificial waiting or padding, and document coherent recovery exceptions. Preserve single-writer, immutable focused SHA, no force push, no FQ/main merge without PO. This instruction does not authorize parallel writers, overlapping promotions or pretend background work between turns.
 
