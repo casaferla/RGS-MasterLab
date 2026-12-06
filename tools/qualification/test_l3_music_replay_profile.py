@@ -31,6 +31,14 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual(routing(profile), dict(profile=profile, run_music="true",
             run_public="false", run_rates="false"))
 
+    def test_known_solution_pilot_is_diagnostic_only(self):
+        profile = "known-solution-pilot"
+        self.assertEqual(resolve("push", head_message=f"ci [music={profile}]"), profile)
+        self.assertEqual(resolve("workflow_dispatch", profile), profile)
+        self.assertEqual(routing(profile), dict(profile=profile, run_music="false",
+            run_public="true", run_rates="false"))
+        self.assertTrue(all(v == "false" for k, v in outputs(profile).items() if k != "profile"))
+
     def test_expensive_jobs_are_explicit_and_orthogonal(self):
         for profile in ("product-only", "public-corpus", "engine-v2-corpus", "engine-v2-domains", "engine-v2-loudness-recheck", "product-sequential-corpus", "product-sequential-v2", "product-sequential-v2-loudness-first"):
             self.assertEqual(resolve("push", head_message=f"ci [music={profile}]"), profile)
