@@ -3089,8 +3089,24 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         qInfo("V2 AB fixed sha256=%s graph=%s total_cap=32 amount=1 ceiling=0",
             fixedDigest.c_str(),can::music_report::graph_digest(base->graph_identity).c_str());
         can::music_report::proximity("AB-fixed",fixedProximity);
+        // Use the frozen M08 close-population evidence, not a new
+        // percentage cutoff or a proxy constructed from aggregate scores.
+        const auto reportKnownDistances=[](const char* role,const a::m08_frozen::NativeProximityPopulationResult& value){
+            const auto nan=std::numeric_limits<double>::quiet_NaN();
+            for(std::size_t domain=0;domain<value.distances.size();++domain){
+                const auto& d=value.distances[domain];
+                const auto& report=value.domains[domain];
+                qInfo("Known solution distance: role=%s domain=%zu requested=%d current=%d complete=%d p_close=%d c_close=%d coverage=%.17g baseline=%.17g candidate=%.17g",
+                    role,domain,report.requested?1:0,d.producer_current?1:0,
+                    d.required_candidate_components_present?1:0,
+                    d.prepared_already_within_frozen_close?1:0,d.candidate_within_frozen_close?1:0,
+                    report.effective_coverage.value_or(nan),
+                    d.baseline_to_gold_distance.value_or(nan),d.candidate_to_gold_distance.value_or(nan));
+            }
+        };
         if(matchedOnly||!oracleCase.isEmpty()){
             QVERIFY(!v2Domain);
+            reportKnownDistances("AB-fixed",fixedProximity);
             const auto decodedSource=known_solution::decode(sourcePath);
             const auto decodedReference=known_solution::decode(referencePath);
             QVERIFY(decodedSource&&decodedReference&&beforePcm&&owners->current_prepared);
@@ -3137,6 +3153,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                         witness->safety.peak.passes()?1:0,witness->safety.protected_k.is_admissible()?1:0,
                         (!witness->safety.stereo_required||(witness->safety.stereo&&witness->safety.stereo->passes_hard_gate()))?1:0);
                     can::music_report::proximity("AB-oracle",witness->proximity);
+                    reportKnownDistances("AB-oracle",witness->proximity);
                 }
                 QVERIFY(base->matches(session.masteringChainState->chain(),session.masteringChainState->execution_bindings()));
                 QVERIFY(session.selector.processed_realization_snapshot()==beforePcm);
@@ -3650,6 +3667,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                     label,evidence.fresh_pcm_sha256.c_str(),can::music_report::graph_digest(draft.candidate_identity).c_str(),
                     draft.chain.instances().size(),active,peq,deq,bands,evidence.full_m16_peak.value_or(-1.0));
                 can::music_report::proximity(label,evidence.proximity);
+                if(matchedOnly)reportKnownDistances(label,evidence.proximity);
                 if(v2Domain){
                     const auto global=a::m08_frozen::measure_native_gold_proximity(
                         evidence.native_population,std::array<bool,4>{true,true,true,true},true);
