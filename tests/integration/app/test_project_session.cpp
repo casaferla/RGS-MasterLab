@@ -3135,10 +3135,15 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         // Full qualification is still the default for direct invocations.
         // Focused CI explicitly opts into the single parallel V2 arm.
         const bool focusedParallel=qEnvironmentVariableIntValue("RGSML_L3_V2_PARALLEL_ONLY")==1;
-        qInfo("V2 AB mode=%s",focusedParallel?"parallel-only":"full-parity");
+        // Mission A: two blind arms on the same host, same native budget
+        // and permissions; neither the historical 8-seed arm nor the
+        // parallel parity rerun is necessary for the diagnostic question.
+        const bool matchedOnly=qEnvironmentVariableIntValue("RGSML_L3_KNOWN_SOLUTION_MATCHED_AB")==1;
+        QVERIFY(!(focusedParallel&&matchedOnly));
+        qInfo("V2 AB mode=%s",matchedOnly?"known-solution-matched":focusedParallel?"parallel-only":"full-parity");
         std::vector<std::string> serialWitness;
         long long serialWallMs=0;
-        for(unsigned arm=focusedParallel?3U:0U;arm<4U;++arm) {
+        for(unsigned arm=matchedOnly?1U:focusedParallel?3U:0U;arm<(matchedOnly?3U:4U);++arm) {
             const bool v2=arm>=2U;
             const bool parallelArm=arm==3U;
             const char* label=arm==0U?"V1-8":arm==1U?"V1-16":parallelArm?"V2-16-parallel":"V2-16";
@@ -3156,8 +3161,10 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                 budget.total_attempts,budget.seed_attempts,budget.refinement.max_attempts,budget.reserved_fresh_attempts);
             can::SeedPermissions allow;allow.allow_payload_change.fill(true);allow.allow_activation.fill(true);
             allow.allow_ordinary_additions=true;
-            allow.allow_existing_activation=v2;
-            allow.allow_existing_band_addition=v2;
+            allow.allow_existing_activation=matchedOnly||v2;
+            allow.allow_existing_band_addition=matchedOnly||v2;
+            if(matchedOnly)qInfo("Known solution matched policy: arm=%s activation=%d band_addition=%d ordinary_addition=%d serial=1",
+                label,allow.allow_existing_activation?1:0,allow.allow_existing_band_addition?1:0,allow.allow_ordinary_additions?1:0);
             unsigned serial=0U;
             const auto allocate=[&] {
                 core::Uuid::Bytes bytes{};bytes[0]=0xe7;
