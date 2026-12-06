@@ -4336,9 +4336,14 @@ private slots:
             qInfo("QualificationSeed mixed generator: no V1 bank allocations; existing=2 additive=0; shared host attempts=%zu",
                 alternative->experiment->total_attempts());
             // Explicit V2 qualification arm, same immutable native population.
-            // V1 remains the default Product engine and only publication path.
+            // Product registration is distinct from owner-review or Apply authority.
             const auto v2Engine=canonical::resolve_engine("V2",1U,canonical::EngineScope::qualification);
-            QVERIFY(v2Engine);QVERIFY(!canonical::resolve_engine("V2",1U));
+            QVERIFY(v2Engine);
+            const auto v2Product=canonical::resolve_engine("V2",1U);
+            QVERIFY(v2Product&&v2Product->id==canonical::EngineId::v2&&
+                v2Product->scope==canonical::EngineScope::product);
+            QVERIFY(v2Engine->scope==canonical::EngineScope::qualification);
+            QVERIFY(canonical::EngineSelection{}.id==canonical::EngineId::v1);
             auto v2Budget=canonical::v2_seed_budget();
             v2Budget.refinement=expandedBudget.refinement;
             QVERIFY(canonical::valid_search_budget(v2Budget));
