@@ -21,7 +21,7 @@ EXTENDED_CASES = ("peq", "side-eq", "dynamic-eq", "compressor", "transient",
                   "p2", "peq-compressor", "gain-stereo-p2")
 CASES = PILOT_CASES + EXTENDED_CASES
 REPAIR_CASES = ("peq-cut",)
-SUPPORTED_CASES = CASES + REPAIR_CASES
+SUPPORTED_CASES = CASES + REPAIR_CASES + ("peq-multi-cut",)
 # Independent second-source campaign: comparable nonboost repair in place
 # of the failed standalone boost, never relabel the CI263 exclusion.
 SECOND_SOURCE_CASES = tuple("peq-cut" if case == "peq" else case for case in CASES)
