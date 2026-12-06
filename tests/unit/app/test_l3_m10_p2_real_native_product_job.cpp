@@ -2629,6 +2629,28 @@ private slots:
         const auto denied=canonical::build_v2_bank_activation_seeds(request,ordinary,neutral);
         QVERIFY(denied&&denied->existing==3U);
     }
+    void canonicalV2StereoStrengthBackoffPreservesTopology() {
+        const auto full=dsp::StereoMsParameters::create(-1.0,1.0,false,dsp::MonoBassMode::LR24,120.0,40.0);
+        QVERIFY(full);
+        const auto half=canonical::v2_stereo_strength_backoff(*full.value(),0.5);
+        const auto quarter=canonical::v2_stereo_strength_backoff(*full.value(),0.25);
+        QVERIFY(half&&quarter);
+        QCOMPARE(half->mid_gain_db(),-0.5);
+        QCOMPARE(half->side_gain_db(),0.5);
+        QCOMPARE(half->low_band_width_percent(),70.0);
+        QCOMPARE(quarter->low_band_width_percent(),85.0);
+        QVERIFY(half->mono_bass_mode()==full.value()->mono_bass_mode());
+        QCOMPARE(half->mono_bass_cutoff_hz(),full.value()->mono_bass_cutoff_hz());
+        QVERIFY(!half->side_muted());
+        QVERIFY(!canonical::v2_stereo_strength_backoff(*full.value(),0.0));
+        QVERIFY(!canonical::v2_stereo_strength_backoff(*full.value(),1.0));
+        const auto mute=dsp::StereoMsParameters::create(0.0,0.0,true);
+        QVERIFY(mute);
+        QVERIFY(!canonical::v2_stereo_strength_backoff(*mute.value(),0.5));
+        const auto neutral=dsp::StereoMsParameters::create_default();
+        QVERIFY(neutral);
+        QVERIFY(!canonical::v2_stereo_strength_backoff(*neutral.value(),0.5));
+    }
     void canonicalV2ActivationPreservesIdentityPermissionsAndP2() {
         using T=a::m10_frozen::Transform;
         const auto base=canonical_fixture();QVERIFY(base);
