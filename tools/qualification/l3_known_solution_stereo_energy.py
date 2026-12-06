@@ -17,14 +17,17 @@ from l3_independent_stereo_report import reconcile
 ROLES = ("C-symmetric", "C-neutral")
 
 
-def attest(report, generation):
+def attest(report, generation, spectral=False):
     fixed = matched_pcm(report, generation)
     if "V2 AB arm=" in report or "V2 AB budget " in report:
         raise ValueError("Mission C must never execute search")
     if "Known solution blocked complete:" in report:
         return dict(fixed=fixed, terminal="objective_unavailable",
                     blocked=attest_blocked_objective(report), alternatives=[])
-    if report.count("Mission C complete: two alternatives, unchanged Fixed, no search") != 1:
+    completion = ("Mission D complete: one spectral alternative, unchanged Fixed, no search"
+                  if spectral else "Mission C complete: two alternatives, unchanged Fixed, no search")
+    roles = ("D-spectral",) if spectral else ROLES
+    if report.count(completion) != 1:
         raise ValueError("missing isolation witness")
     baseline = {k: float(v) for k, v in one(report, "Mission C baseline: ").items()}
     if set(baseline) != {"width", "target_width", "energy", "target_energy"} or not all(
@@ -32,10 +35,10 @@ def attest(report, generation):
             baseline["energy"], baseline["target_energy"]) <= 0:
         raise ValueError("invalid physical baseline")
     records = rows(report, "Mission C result: ")
-    if [r.get("role") for r in records] != list(ROLES):
+    if [r.get("role") for r in records] != list(roles):
         raise ValueError("missing or duplicate alternatives")
     seeds = rows(report, "Mission C seed: ")
-    if len({s["role"] for s in seeds}) != len(seeds) or not all(s["role"] in ROLES for s in seeds):
+    if len({s["role"] for s in seeds}) != len(seeds) or not all(s["role"] in roles for s in seeds):
         raise ValueError("invalid seed records")
     by_role = {s["role"]: s for s in seeds}
     result = []
@@ -48,6 +51,14 @@ def attest(report, generation):
             raise ValueError("seed/terminal mismatch")
         item = dict(role=role, terminal=terminal)
         if seed:
+            if spectral:
+                shape = one(report, "Mission D spectral: ")
+                item["spectral"] = {k: float(shape[k]) for k in ("center_hz", "shelf_db", "high_residual_db")}
+                item["spectral"]["cells"] = int(shape["cells"])
+                if (not all(math.isfinite(v) for v in item["spectral"].values()) or
+                        item["spectral"]["center_hz"] < 800 or not -3 <= item["spectral"]["shelf_db"] < 0 or
+                        item["spectral"]["high_residual_db"] <= 0 or item["spectral"]["cells"] < 3):
+                    raise ValueError("invalid spectral proposal witness")
             for k in ("mute", "limited"):
                 if seed[k] not in ("0", "1"):
                     raise ValueError("invalid seed flag")
@@ -101,10 +112,11 @@ def main():
     parser.add_argument("--exe", required=True, type=Path)
     parser.add_argument("--source", required=True, action="append", type=Path)
     parser.add_argument("--reports", required=True, type=Path)
+    parser.add_argument("--spectral", action="store_true")
     args = parser.parse_args()
     exe, reports = args.exe.resolve(), args.reports.resolve()
     reports.mkdir(parents=True, exist_ok=False)
-    result = dict(schema="rgsml.mission-c-energy/1", commit=os.environ.get("GITHUB_SHA"),
+    result = dict(schema="rgsml.mission-d-spectral/1" if args.spectral else "rgsml.mission-c-energy/1", commit=os.environ.get("GITHUB_SHA"),
                   executable_sha256=sha256_file(exe), cases=[], authorizes_apply=False)
     with tempfile.TemporaryDirectory(prefix="rgsml-mission-c-") as work:
         for i, original in enumerate(args.source):
@@ -119,9 +131,13 @@ def main():
                 ("widen", narrowed, original, dict(generation, source=generation["reference"],
                                                    reference=generation["source"])),
             ):
+                if args.spectral and direction != "widen":
+                    continue
                 env = env_for("oracle", source, reference, "stereo")
                 env["RGSML_L3_KNOWN_SOLUTION_STEREO_ENERGY"] = "1"
-                evidence = attest(run(exe, env, reports / f"{i}-{direction}.txt"), witness)
+                if args.spectral:
+                    env["RGSML_L3_KNOWN_SOLUTION_SPECTRAL_STEREO"] = "1"
+                evidence = attest(run(exe, env, reports / f"{i}-{direction}.txt"), witness, args.spectral)
                 if sha256_file(original) != original_hash or sha256_file(narrowed) != narrowed_hash:
                     raise ValueError("source or reference mutated")
                 result["cases"].append(dict(source_name=original.stem, direction=direction,
