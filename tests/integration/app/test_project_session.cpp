@@ -1249,6 +1249,13 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                 QCOMPARE(graphDigest(),priorGraph);
                 if(!vm.can_adopt()) {
                     const auto status=vm.status_text();
+                    // A host-verified proposal must not silently become
+                    // a musical no-candidate result at the live-owner seam.
+                    if(sequentialV2) {
+                        const auto failure=vm.failure_diagnostics_text();
+                        QVERIFY2(!failure.contains(QStringLiteral("Host terminal: verified_candidate")),
+                            qPrintable(status+QStringLiteral(" / ")+vm.error_text()+QStringLiteral("\n")+failure));
+                    }
                     if(sequentialMusic&&status==QStringLiteral("OBJECTIVE UNAVAILABLE")){
                         QVERIFY(vm.error_text()==QStringLiteral("L3_CANONICAL_OBJECTIVE_UNAVAILABLE"));
                         QVERIFY(!vm.can_copy_verification_diagnostics());
