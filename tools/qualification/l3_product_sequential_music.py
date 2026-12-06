@@ -1,4 +1,4 @@
-"""Opt-in real Product Sequential witness; one owner, five actions, no V2 claim."""
+"""Opt-in native Sequential witness; one owner, five actions, explicit engine and order."""
 import argparse
 import json
 import os
@@ -9,7 +9,8 @@ import subprocess
 import time
 
 from l3_public_music_corpus import ENDPOINT_PAIRS, RATE, digest, prepare, pair_pcm_evidence
-from l3_mixed_ordinary_endpoint_evidence import parse_report, attach_graph_evidence, SEQUENTIAL_SEQUENCE
+from l3_mixed_ordinary_endpoint_evidence import (parse_report, attach_graph_evidence, attach_headroom_evidence,
+                                                 SEQUENTIAL_SEQUENCE, LOUDNESS_FIRST_SEQUENCE)
 
 
 def main():
@@ -19,7 +20,13 @@ def main():
     parser.add_argument("--ffmpeg", required=True)
     parser.add_argument("--case", required=True, choices=[p[0] for p in ENDPOINT_PAIRS])
     parser.add_argument("--engine", choices=("V1", "V2"), default="V1")
+    parser.add_argument("--order", choices=("tonal-first", "loudness-first"), default="tonal-first")
+    parser.add_argument("--headroom", action="store_true", help="require independent M16 before and after each action")
     args = parser.parse_args()
+    if args.order == "loudness-first" and args.engine != "V2":
+        parser.error("Loudness-first is an explicit V2 research arm")
+    sequence = LOUDNESS_FIRST_SEQUENCE if args.order == "loudness-first" else SEQUENTIAL_SEQUENCE
+    masks = (8, 1, 2, 4, 1) if args.order == "loudness-first" else (1, 2, 4, 8, 1)
     exe, corpus, reports = args.exe.resolve(), args.corpus.resolve(), args.reports.resolve()
     commit = os.environ.get("GITHUB_SHA", "")
     if not re.fullmatch(r"[a-f0-9]{40}", commit):
@@ -33,7 +40,7 @@ def main():
     record = dict(schema="rgsml.product-sequential-corpus/1", commit=commit,
                   executable_sha256=digest(exe), case=case, source=source, reference=reference,
                   category=category, formal_qualification=False, engine=args.engine, scope="native-qualification",
-                  sequence=list(SEQUENTIAL_SEQUENCE), acquisition_errors=errors)
+                  sequence=list(sequence), order=args.order, headroom_required=args.headroom, acquisition_errors=errors)
     started = time.monotonic()
     try:
         if source not in sources or reference not in sources:
@@ -52,6 +59,8 @@ def main():
                    RGSML_L3_FULL_AMOUNT_CONTROL="1")
         if args.engine == "V2":
             env.update(RGSML_L3_SEQUENTIAL_V2="1", RGSML_AM_PAR_IDLE_QUALIFICATION="1")
+        if args.order == "loudness-first":
+            env["RGSML_L3_SEQUENTIAL_LOUDNESS_FIRST"] = "1"
         log = reports / (case + ".txt")
         log.unlink(missing_ok=True)
         run = subprocess.run([str(exe), "nativeMeasuredWinnerUsesRealQtM12AndM13:44k1",
@@ -66,11 +75,13 @@ def main():
         if not re.search(r"PASS\s+:.*::nativeMeasuredWinnerUsesRealQtM12AndM13\(44k1\)", report):
             raise ValueError("missing native Product test pass")
         dispatch = re.findall(r"Sequential native qualification dispatch: engine=V2 scope=qualification mask=(\d+) cap=(\d+) seeds=(\d+)", report)
-        if args.engine == "V2" and dispatch != [(str(m), "32", "16") for m in (1, 2, 4, 8, 1)]:
+        if args.engine == "V2" and dispatch != [(str(m), "32", "16") for m in masks]:
             raise ValueError("V2 action selection or budget not attested")
         if args.engine == "V1" and dispatch:
             raise ValueError("unexpected V2 selection in V1 control")
-        record["evidence"] = attach_graph_evidence(parse_report(report, SEQUENTIAL_SEQUENCE), report)
+        record["evidence"] = attach_graph_evidence(parse_report(report, sequence), report)
+        if args.headroom:
+            attach_headroom_evidence(record["evidence"], report)
         record["harness_pass"] = True
     except (OSError, EOFError, ValueError, KeyError, subprocess.TimeoutExpired) as error:
         record.update(harness_pass=False, error=str(error))
