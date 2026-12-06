@@ -34,8 +34,8 @@ def main():
     decoder = shutil.which(args.ffmpeg)
     if decoder is None:
         raise ValueError("lossless decoder unavailable")
-    sources, errors = prepare(args.cache.resolve(), corpus, decoder)
     case, source, reference, category = next(p for p in ENDPOINT_PAIRS if p[0] == args.case)
+    sources, errors = prepare(args.cache.resolve(), corpus, decoder, selected=(source, reference))
     reports.mkdir(parents=True, exist_ok=True)
     record = dict(schema="rgsml.product-sequential-corpus/1", commit=commit,
                   executable_sha256=digest(exe), case=case, source=source, reference=reference,
