@@ -16,6 +16,7 @@
 #include "l3_canonical_music_report.hpp"
 #include "l3_known_solution_generator.hpp"
 #include "l3_known_solution_headroom.hpp"
+#include "l3_known_solution_stereo_energy.hpp"
 #include "l3_work_dynamics_witness.hpp"
 #include "internal/l3_project_p2_draft_preference.hpp"
 #include "internal/l3_ordinary_expanded_project_draft.hpp"
@@ -3143,6 +3144,72 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                     qInfo("Known solution blocked complete: unchanged owner, no search or Product publication");
                     return;
                 }
+            }
+            if(!oracleCase.isEmpty()&&qEnvironmentVariableIntValue("RGSML_L3_KNOWN_SOLUTION_STEREO_ENERGY")==1){
+                // Test-only experiment: same authenticated Fixed and Gold,
+                // same native DSP and admission for the two alternatives.
+                QVERIFY(oracleCase=="stereo");
+                QVERIFY(known_solution::stereo_energy_seed_contract());
+                const auto sourceEnergy=known_solution::stereo_energy(beforePcm->view());
+                const auto targetEnergy=known_solution::stereo_energy(decodedReference->view());
+                QVERIFY(sourceEnergy&&targetEnergy);
+                const auto width=sourceEnergy->width(),targetWidth=targetEnergy->width();
+                QVERIFY(width&&targetWidth);
+                qInfo("Mission C baseline: width=%.17g target_width=%.17g energy=%.17g target_energy=%.17g",
+                    *width,*targetWidth,sourceEnergy->total(),targetEnergy->total());
+                const auto position=base->inventory.positions[*can::slot_index(can::Slot::stereo)];
+                QVERIFY(position);
+                for(const bool neutral:{false,true}){
+                    const char* role=neutral?"C-neutral":"C-symmetric";
+                    const auto seed=known_solution::stereo_energy_seed(*width,*targetWidth,neutral);
+                    if(!seed){
+                        qInfo("Mission C result: role=%s terminal=unreachable",role);
+                        continue;
+                    }
+                    qInfo("Mission C seed: role=%s mid_db=%.17g side_db=%.17g mute=%d limited=%d",
+                        role,seed->mid_db,seed->side_db,seed->mute?1:0,seed->limited?1:0);
+                    const auto payload=dsp::StereoMsParameters::create(seed->mid_db,seed->side_db,seed->mute);
+                    QVERIFY(payload);
+                    const can::SlotEdit edit{can::Slot::stereo,base->chain.instances()[*position].instance_id(),*payload.value(),false};
+                    const auto draft=can::draft_by_instance(*base,std::span<const can::SlotEdit>{&edit,1});
+                    QVERIFY(draft);
+                    const auto job=can::NativeDraftJob::create(*base,*draft,*owners);
+                    QVERIFY(job);
+                    std::string refusal;
+                    const auto witness=can::qualify_native_draft(*job,*owners,*pair.value(),*fixed,spec,
+                        policy.exact_generation,policy.amount,policy.requested,policy.independent_ceiling_db_tp,
+                        policy.file_based_lra_policy_attested,nullptr,can::QualificationPass::fresh_replay,&refusal);
+                    if(!witness){
+                        qInfo("Mission C result: role=%s terminal=unavailable",role);
+                        qInfo("Mission C refusal: role=%s reason=%s",role,refusal.c_str());
+                        continue;
+                    }
+                    // Measure full-track energy on a separately rendered
+                    // exact graph; never attribute unmatched PCM to witness.
+                    const auto req=render::RenderRequest::create(owners->current_prepared->view(),
+                        owners->current_prepared->view().absolute_range(),draft->chain,draft->bindings,owners->maximum_block_frames);
+                    QVERIFY(req);
+                    const auto pcm=render::render_preview(*req.value(),*owners->frozen_registry);
+                    QVERIFY(pcm);
+                    const auto digest=app::internal::native_pcm_sha256(pcm.value()->view()).toStdString();
+                    QCOMPARE(digest,witness->fresh_pcm_sha256);
+                    const auto actual=known_solution::stereo_energy(pcm.value()->view());
+                    QVERIFY(actual&&actual->width());
+                    qInfo("Mission C result: role=%s terminal=%s pcm=%s width=%.17g energy=%.17g energy_delta_db=%.17g peak_pass=%d protected_pass=%d stereo_pass=%d",
+                        role,witness->admissible_diagnostic()?"admissible":"rejected",digest.c_str(),*actual->width(),
+                        actual->total(),10.0*std::log10(actual->total()/sourceEnergy->total()),
+                        witness->safety.peak.passes()?1:0,witness->safety.protected_k.is_admissible()?1:0,
+                        (!witness->safety.stereo_required||(witness->safety.stereo&&witness->safety.stereo->passes_hard_gate()))?1:0);
+                    can::music_report::proximity(role,witness->proximity);
+                    reportKnownDistances(role,witness->proximity);
+                    can::music_report::observation(role,0U,can::summarize_attempt(*witness));
+                }
+                QVERIFY(base->matches(session.masteringChainState->chain(),session.masteringChainState->execution_bindings()));
+                QVERIFY(session.selector.processed_realization_snapshot()==beforePcm);
+                QVERIFY(session.masteringChainState->execution_bindings()==beforeBindings);
+                QVERIFY(a::native_qt_search_still_current_on_owner(controllers,fanout,session.selector,session.gold,*captured));
+                qInfo("Mission C complete: two alternatives, unchanged Fixed, no search");
+                return;
             }
             if(!oracleCase.isEmpty()&&qEnvironmentVariableIntValue("RGSML_L3_KNOWN_SOLUTION_HEADROOM_ORACLE")==1){
                 // Same authenticated P/G/F as the ordinary oracle. Test-only
