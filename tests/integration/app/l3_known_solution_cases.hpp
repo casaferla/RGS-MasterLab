@@ -8,7 +8,7 @@ namespace rgsml::tests::known_solution {
 namespace can=app::l3_automatch::canonical;
 [[nodiscard]] inline bool supported_case(const QString& name){
     return name=="identity"||name=="gain"||name=="stereo"||name=="peq"||name=="peq-cut"||
-        name=="side-eq"||name=="dynamic-eq"||name=="compressor"||
+        name=="side-eq"||name=="dynamic-eq"||name=="compressor"||name=="peq-multi-cut"||
         name=="transient"||name=="p2"||name=="peq-compressor"||name=="gain-stereo-p2";
 }
 [[nodiscard]] inline std::optional<std::vector<can::OrdinaryAddition>> case_additions(const QString& name){
@@ -36,6 +36,25 @@ namespace can=app::l3_automatch::canonical;
         if(!band)return {};
         const auto eq=dsp::ParametricEqParameters::create({*band.value()});
         if(!eq||!append(1,*eq.value()))return {};
+    }
+    // D2 complex target, independent of the fitting dictionary. Cuts
+    // only: avoid intentionally overloading the known reference.
+    if(name=="peq-multi-cut"){
+        constexpr std::array<double,12> hz{70,115,190,315,520,850,1400,2250,3650,5650,8500,12500};
+        std::vector<dsp::EqBandParameters> bands;
+        for(std::size_t i=0;i<hz.size();++i){
+            core::Uuid::Bytes bytes{};bytes[0]=0xed;bytes[6]=0x40;bytes[8]=0x80;
+            bytes[15]=static_cast<std::uint8_t>(i+1U);
+            const auto band=dsp::EqBandParameters::create(core::Uuid{bytes},true,dsp::EqFilterType::BELL,
+                dsp::EqRouting::STEREO,dsp::BellPayload{hz[i],i%2U?-1.5:-2.5,i%2U?2.5:3.5});
+            if(!band)return {};
+            bands.push_back(*band.value());
+            if(bands.size()==6U){
+                const auto eq=dsp::ParametricEqParameters::create(std::move(bands));
+                if(!eq||!append(1,*eq.value()))return {};
+                bands.clear();
+            }
+        }
     }
     if(name=="dynamic-eq"){
         dsp::DynamicEqBandSpec spec;spec.band_id=*bandId.value();
