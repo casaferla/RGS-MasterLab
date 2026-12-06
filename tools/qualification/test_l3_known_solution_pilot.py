@@ -5,7 +5,7 @@ from unittest.mock import patch
 from pathlib import Path
 
 from l3_known_solution_pilot import (env_for, attest_generation, matched_pcm, attest_oracle,
-                                     frozen_distances, distance_recovery, trial_equivalence)
+                                     frozen_distances, distance_recovery, trial_equivalence, attest_blocked_objective)
 
 A, B, C = "a"*64, "b"*64, "c"*64
 GEN = dict(source=A, reference=B, graph=C, frames=44100*120)
@@ -93,6 +93,17 @@ class KnownSolutionPilot(unittest.TestCase):
             attest_generation(report.replace(B,A), "gain")
         with self.assertRaises(ValueError):
             attest_generation(report.replace("exact_readback=1","exact_readback=0"), "gain")
+
+    def test_unavailable_objective_requires_native_evidence(self):
+        evidence = ("Known solution blocked objective: domain=1 missing=1 met=6 residual=0 coverage=0.7\n"
+                    "Known solution blocked complete: unchanged owner, no search or Product publication\n")
+        self.assertEqual(len(attest_blocked_objective(evidence)),1)
+        for bad in (evidence.replace("missing=1","missing=0"),
+                    evidence.replace("residual=0","residual=1"),
+                    evidence.replace("coverage=0.7","coverage=0.59"),
+                    evidence+"V2 AB budget arm=V1-16\n"):
+            with self.assertRaises(ValueError):
+                attest_blocked_objective(bad)
 
     def test_immutable_fixed_and_oracle_failure_classification(self):
         self.assertEqual(matched_pcm(PCM+FIXED,GEN)["sha256"],A)
