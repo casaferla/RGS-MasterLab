@@ -60,7 +60,7 @@ namespace can=app::l3_automatch::canonical;
         if(!stereo||!append(5,*stereo.value()))return {};
     }
     if(name=="p2"||name=="gain-stereo-p2"){
-        const auto p2=dsp::StreamingTruePeakLimiterParameters::create(-3.0,2.0,2);
+        const auto p2=dsp::StreamingTruePeakLimiterParameters::create(0.0,5.0,2);
         if(!p2||!append(6,*p2.value()))return {};
     }
     if(out.empty()!=(name=="identity"))return {};
