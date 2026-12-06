@@ -93,6 +93,15 @@ qt_add_executable(rgsml_app
     src/windows_window_chrome_helper.hpp
 )
 
+# Developer-only engine choice. No setting, hot swap or project migration.
+set(RGSML_PRODUCT_AUTOMATCH_ENGINE "V1" CACHE STRING "AutoMatch Product engine: V1 or V2")
+set_property(CACHE RGSML_PRODUCT_AUTOMATCH_ENGINE PROPERTY STRINGS V1 V2)
+if(RGSML_PRODUCT_AUTOMATCH_ENGINE STREQUAL "V2")
+    target_compile_definitions(rgsml_app PRIVATE RGSML_PRODUCT_AUTOMATCH_V2=1)
+elseif(NOT RGSML_PRODUCT_AUTOMATCH_ENGINE STREQUAL "V1")
+    message(FATAL_ERROR "Unsupported RGSML_PRODUCT_AUTOMATCH_ENGINE")
+endif()
+
 set_target_properties(rgsml_app PROPERTIES
     OUTPUT_NAME RGSMasterLab
     WIN32_EXECUTABLE TRUE
