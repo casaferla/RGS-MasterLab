@@ -13,7 +13,10 @@ using namespace rgsml::app::l3_automatch::canonical;
 
 static_assert(registered_engine(EngineSelection{})->name=="V1");
 static_assert(resolve_engine("V1",1U).has_value());
-static_assert(!resolve_engine("V2",1U).has_value());
+static_assert(resolve_engine("V2",1U).has_value());
+static_assert(resolve_engine("V2",1U)->scope==EngineScope::product);
+static_assert(resolve_engine("V2",1U,EngineScope::qualification)->scope==EngineScope::qualification);
+static_assert(!resolve_engine("V2",2U).has_value());
 static_assert(!resolve_engine("V1",2U).has_value());
 static_assert(!resolve_engine("",1U).has_value());
 static_assert(!registered_engine({static_cast<EngineId>(255U),1U}).has_value());
@@ -51,6 +54,15 @@ int main() {
     assert(dispatch_registered_engine(*probe,work,other,offer)==7);
     assert(dispatch_registered_engine(EngineSelection{},work,other,offer)==42);
     assert(calls==8U);
+    const auto v2=resolve_engine("V2",1U);
+    const auto v2Research=resolve_engine("V2",1U,EngineScope::qualification);
+    assert(v2&&v2Research);
+    assert(!dispatch_registered_engine(*v2,work));
+    assert(!dispatch_registered_engine(*v2,work,other,offer));
+    auto v2Work=[&]() -> std::optional<int> { ++calls; return 22; };
+    assert(dispatch_registered_engine(*v2,work,other,offer,v2Work)==22);
+    assert(dispatch_registered_engine(*v2Research,work,other,offer,v2Work)==22);
+    assert(calls==10U);
     HostTrialBudget budget(7U);
     std::atomic<unsigned> admitted{0U};
     std::vector<std::thread> workers;
