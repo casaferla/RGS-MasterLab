@@ -9,6 +9,8 @@ from pathlib import Path
 LEGACY_SEQUENCE = ("Joint", "Sequential-Tonal")
 SEQUENTIAL_SEQUENCE = ("Sequential-1-Tonal", "Sequential-2-Dynamics", "Sequential-3-Stereo",
                        "Sequential-4-Loudness", "Sequential-5-Tonal")
+LOUDNESS_FIRST_SEQUENCE = ("Sequential-1-Loudness", "Sequential-2-Tonal", "Sequential-3-Dynamics",
+                           "Sequential-4-Stereo", "Sequential-5-Tonal")
 PHASE_PATTERN = r"(Joint|Sequential-Tonal|Sequential-[1-5]-(?:Tonal|Dynamics|Stereo|Loudness))"
 
 INITIAL = re.compile(r"Mixed ordinary music: initial PCM=([a-f0-9]{64}) slots=(\d+)$")
@@ -107,7 +109,7 @@ GRAPH_ARCHIVE = re.compile(
 
 def attach_graph_evidence(evidence, report):
     sequence = tuple(action["phase"] for action in evidence["actions"])
-    if sequence not in (LEGACY_SEQUENCE, SEQUENTIAL_SEQUENCE):
+    if sequence not in (LEGACY_SEQUENCE, SEQUENTIAL_SEQUENCE, LOUDNESS_FIRST_SEQUENCE):
         raise ValueError("unknown graph sequence")
     """Bind the typed graph and wall clock to the already checked PCM sequence."""
     initial = None
@@ -152,7 +154,7 @@ def attach_graph_evidence(evidence, report):
     evidence["all_domains_comparable"] = all(a["scores"]["total"] is not None for a in evidence["actions"])
     # These are evidence flags, not release or V1-freeze authorization.
     evidence["actual_apply_witnesses"] = [a["phase"] for a in evidence["actions"] if a["applied"]]
-    if sequence == SEQUENTIAL_SEQUENCE:
+    if sequence in (SEQUENTIAL_SEQUENCE, LOUDNESS_FIRST_SEQUENCE):
         attach_sequential_deltas(evidence)
     return evidence
 
@@ -187,6 +189,61 @@ def attach_sequential_deltas(evidence):
         previous = current
     evidence["cross_domain_regression_actions"] = regressions
     evidence["first_action_pre_state_measured"] = False
+
+
+def attach_headroom_evidence(evidence, report):
+    """Use only the independent M16 results associated with each action."""
+    actions = evidence["actions"]
+    current = None
+    index = 0
+    for line in report.splitlines():
+        match = ACTION.search(line.rstrip())
+        if match:
+            if index >= len(actions) or match[1] != actions[index]["phase"]:
+                raise ValueError("unexpected headroom action")
+            current = actions[index]
+            current["fixed_peak_linear"] = None
+            current["actual_peak_linear"] = None
+            current["seed_safety"] = None
+            index += 1
+            continue
+        if current is None:
+            continue
+        for label, key in (("Fixed M16 linear peak: ", "fixed_peak_linear"),
+                           ("Actual M16 linear peak: ", "actual_peak_linear")):
+            match = re.search(re.escape(label) + r"([^\s]+)$", line.rstrip())
+            if match:
+                value = float(match[1])
+                if current[key] is not None or not math.isfinite(value) or value < 0:
+                    raise ValueError("invalid or duplicate independent peak")
+                current[key] = value
+        safety = re.search(r"Seed safety: observed=(\d+) peak_rejected=(\d+) protected_rejected=(\d+) stereo_rejected=(\d+)$", line.rstrip())
+        if safety:
+            counts = list(map(int, safety.groups()))
+            if current["seed_safety"] is not None or any(n > counts[0] for n in counts[1:]):
+                raise ValueError("invalid seed rejection evidence")
+            current["seed_safety"] = dict(zip(("observed", "peak_rejected", "protected_rejected", "stereo_rejected"), counts))
+    if index != len(actions):
+        raise ValueError("incomplete headroom evidence")
+    previous = None
+    for action in actions:
+        fixed = action["fixed_peak_linear"]
+        actual = action["actual_peak_linear"]
+        if fixed is None:
+            raise ValueError("missing independently measured Fixed peak")
+        if action["applied"] != (actual is not None):
+            raise ValueError("actual peak disagrees with Apply")
+        # M16 is independently remeasured; tolerate only tiny numerical
+        # variation. The ceiling remains unchanged, even if Fixed exceeds it.
+        if previous is not None and not math.isclose(fixed, previous, rel_tol=1e-8, abs_tol=1e-10):
+            raise ValueError("M16 continuity disagrees with retained graph")
+        after = actual if action["applied"] else fixed
+        action["headroom_before_db"] = -20*math.log10(fixed) if fixed > 0 else None
+        action["headroom_after_db"] = -20*math.log10(after) if after > 0 else None
+        action["headroom_delta_db"] = (action["headroom_after_db"] - action["headroom_before_db"]
+            if action["headroom_after_db"] is not None and action["headroom_before_db"] is not None else None)
+        previous = after
+    return evidence
 
 
 def main():
