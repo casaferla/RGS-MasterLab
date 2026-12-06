@@ -3308,6 +3308,47 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                 static_cast<long long>(a::native_elapsed_ms(started)));
             QVERIFY(run->stream.entries.size()<=budget.seed_attempts);
             QVERIFY(v2||!run->stream.predictive_tonal);
+            if(matchedOnly){
+                const auto reportAttempt=[&](const char* phase,std::size_t index,bool measured,bool admitted,
+                    const std::optional<can::AttemptObservation>& observation){
+                    qInfo("Known solution trial: arm=%s phase=%s index=%zu measured=%d admitted=%d observed=%d peak_pass=%d protected_pass=%d stereo_pass=%d",
+                        label,phase,index,measured?1:0,admitted?1:0,observation?1:0,
+                        observation&&observation->peak_pass?1:0,observation&&observation->protected_pass?1:0,
+                        observation&&observation->stereo_pass?1:0);
+                    if(!observation)return;
+                    const auto nan=std::numeric_limits<double>::quiet_NaN();
+                    for(std::size_t domain=0;domain<observation->native_distances.size();++domain){
+                        const auto& d=observation->native_distances[domain];
+                        qInfo("Known solution trial distance: arm=%s phase=%s index=%zu domain=%zu requested=%d current=%d complete=%d p_close=%d c_close=%d coverage=%.17g baseline=%.17g candidate=%.17g",
+                            label,phase,index,domain,policy.requested[domain]?1:0,
+                            observation->native_population_current&&d.producer_current?1:0,
+                            d.required_candidate_components_present?1:0,
+                            d.prepared_already_within_frozen_close?1:0,d.candidate_within_frozen_close?1:0,
+                            observation->native_coverage[domain].value_or(nan),
+                            d.baseline_to_gold_distance.value_or(nan),d.candidate_to_gold_distance.value_or(nan));
+                    }
+                };
+                for(const auto& trial:result.search.screen.trials)
+                    reportAttempt("seed",trial.stream_index,trial.measured,trial.admissible,trial.observation);
+                if(result.search.complements){
+                    const auto& trials=result.search.complements->attempts;
+                    for(std::size_t i=0;i<trials.size();++i)
+                        reportAttempt("complement",i,trials[i].trial.measured,trials[i].trial.admissible,trials[i].trial.observation);
+                }
+                const auto reportIDIR=[&](const char* phase,const can::IDIRLedger& ledger){
+                    for(std::size_t i=0;i<ledger.attempts.size();++i){
+                        const auto& trial=ledger.attempts[i];
+                        reportAttempt(phase,i,trial.measured,trial.admissible,trial.observation);
+                    }
+                };
+                if(result.search.refinement)reportIDIR("idir",result.search.refinement->ledger);
+                if(result.search.discarded_refinement)reportIDIR("idir_discarded",*result.search.discarded_refinement);
+                if(result.fresh){
+                    const auto& e=result.fresh->evidence();
+                    reportAttempt("fresh",0U,e.target.valid_measured(),
+                        result.host_verified_proposal_ready(),can::summarize_attempt(e));
+                }
+            }
             const auto& audit=run->stream.predictive_audit;
             if(v2){
                 const auto fallback=std::numeric_limits<double>::quiet_NaN();
