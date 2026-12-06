@@ -1320,6 +1320,7 @@ int main(int argc, char* argv[])
         const auto mode=autoMatchViewModel.endpoint_direct_mode()?"direct":
             autoMatchViewModel.endpoint_button_mode()?"toggle":"legacy-amount";
         std::fprintf(stdout,"AUTOMATCH_PRODUCT_STARTUP_MODE=%s\n",mode);
+        std::fprintf(stdout,"AUTOMATCH_PRODUCT_ENGINE=%s\n",autoMatchEngine==AutoMatchEngine::v2_product?"V2":"V1");
         std::fflush(stdout);
     }
     // CI #120 qualified the real canonical owner lifecycle. Clean ordinary
