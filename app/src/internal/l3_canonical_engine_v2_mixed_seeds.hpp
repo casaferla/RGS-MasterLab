@@ -264,7 +264,9 @@ template<class DeriveBank>
     }
     const auto paired=build_v2_retained_pair_seeds(request,*reuse,activation,*ordinary,cancellation);
     if(!paired)return {};
-    auto stream=merge_v2_seed_sources(request,*ordinary,*reuse,activation,cancellation,&*paired,true);
+    const auto stereoOrdinary=build_v2_additive_stereo_backoff(request,*ordinary,cancellation);
+    if(!stereoOrdinary)return {};
+    auto stream=merge_v2_seed_sources(request,*stereoOrdinary,*reuse,activation,cancellation,&*paired,true);
     if(!stream||!extend_v2_shape_inventories(request,*stream,cancellation))return {};
     return stream;
 }
