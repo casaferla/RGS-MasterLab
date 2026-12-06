@@ -193,7 +193,8 @@ jobs:
           if ($actual -ne $env:GITHUB_SHA) { throw 'L3_ARTIFACT_WRONG_CHECKOUT' }
           $qt=Join-Path $env:GITHUB_WORKSPACE '6.8.3/msvc2022_64'
           $log=Join-Path $env:RUNNER_TEMP 'l3-artifact-build.log'
-          cmake -S . -B build-l3-package -G 'Visual Studio 17 2022' -A x64 -DRGSML_BUILD_TESTS=ON -DRGSML_WARNINGS_AS_ERRORS=ON -DRGSML_PROVENANCE_TYPE=CI "-DRGSML_PROVENANCE_RUN_NUMBER=$env:GITHUB_RUN_NUMBER" "-DRGSML_PROVENANCE_GIT_SHA=$actual" "-DRGSML_QT_ROOT=$qt" *> $log
+          $productEngine=if ('${{ needs.route.outputs.profile }}' -eq 'product-sequential-v2') { 'V2' } else { 'V1' }
+          cmake -S . -B build-l3-package -G 'Visual Studio 17 2022' -A x64 -DRGSML_BUILD_TESTS=ON -DRGSML_WARNINGS_AS_ERRORS=ON -DRGSML_PROVENANCE_TYPE=CI "-DRGSML_PRODUCT_AUTOMATCH_ENGINE=$productEngine" "-DRGSML_PROVENANCE_RUN_NUMBER=$env:GITHUB_RUN_NUMBER" "-DRGSML_PROVENANCE_GIT_SHA=$actual" "-DRGSML_QT_ROOT=$qt" *> $log
           if ($LASTEXITCODE -ne 0) { Get-Content $log -Tail 80; throw 'L3_ARTIFACT_CONFIGURE_FAILURE' }
           # Fail early on the actual changed-path native fixture, reusing
           # this same configured build tree for the remaining Product targets.
@@ -346,6 +347,8 @@ jobs:
           if (Test-Path -LiteralPath $err) { Get-Content $err -Tail 80 }
           if ($p.ExitCode -ne 0) { throw "L3_ARTIFACT_COLD_SMOKE_FAILURE=$($p.ExitCode)" }
           if (!(Select-String -LiteralPath $out -SimpleMatch 'AUTOMATCH_PRODUCT_STARTUP_MODE=direct' -Quiet)) { throw 'L3_DIRECT_DEFAULT_STARTUP_MISSING' }
+          $expectedEngine=if ('${{ needs.route.outputs.profile }}' -eq 'product-sequential-v2') { 'V2' } else { 'V1' }
+          if (!(Select-String -LiteralPath $out -SimpleMatch "AUTOMATCH_PRODUCT_ENGINE=$expectedEngine" -Quiet)) { throw 'L3_PRODUCT_ENGINE_STARTUP_MISSING' }
           # The same short deployment smoke also exercises explicit legacy
           # recovery. No second screenshot session or musical search.
           $legacyOut=Join-Path $env:RUNNER_TEMP 'l3-artifact-legacy-cold-out.log'
@@ -425,7 +428,8 @@ jobs:
         shell: pwsh
         run: |
           $stage=Join-Path $env:GITHUB_WORKSPACE 'build-l3-package/stage/L3-INTEGRATED-NONFQ'
-          @("commit=$env:GITHUB_SHA","run=$env:GITHUB_RUN_ID","configuration=Release","qualification=NONFQ","physical_playback=NOT_RUN") |
+          $productEngine=if ('${{ needs.route.outputs.profile }}' -eq 'product-sequential-v2') { 'V2' } else { 'V1' }
+          @("commit=$env:GITHUB_SHA","run=$env:GITHUB_RUN_ID","configuration=Release","automatch_engine=$productEngine","qualification=NONFQ","physical_playback=NOT_RUN") |
             Set-Content (Join-Path $stage 'L3_ARTIFACT_PROVENANCE.txt') -Encoding utf8
           Copy-Item -LiteralPath 'docs/architecture/L3_WINDOWS_PHYSICAL_ACCEPTANCE_20261126.md' -Destination (Join-Path $stage 'L3_PHYSICAL_ACCEPTANCE.md')
           Copy-Item -LiteralPath 'tools/qualification/Start-RGSMasterLab-AM-PAR-Test.cmd' -Destination $stage
@@ -2559,6 +2563,7 @@ jobs:
             $engine=if ($env:RGSML_PRODUCT_SEQUENTIAL_V2 -eq "true") { 'V2' } else { 'V1' }
             $headroom=@()
             if ($engine -eq 'V2') { $headroom=@('--headroom') }
+            if ('${{ needs.route.outputs.profile }}' -eq 'product-sequential-v2') { $headroom+=@('--v2-product') }
             if ($env:RGSML_PRODUCT_LOUDNESS_FIRST -eq 'true') { $headroom+=@('--order','loudness-first') }
             $case=if ($engine -eq 'V2') { 'cross-genre-jazz-orchestral' } else { 'album-masters-a-b' }
             python ./tools/qualification/l3_product_sequential_music.py --cache "$cache" --corpus "$corpus" --reports "$reports" --exe "$($exe[0].FullName)" --ffmpeg "$env:RGSML_PUBLIC_CORPUS_FFMPEG" --case $case --engine $engine @headroom
