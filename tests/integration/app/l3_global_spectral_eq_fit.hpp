@@ -1,0 +1,163 @@
+#pragma once
+// Mission D2 diagnostic: exact existing single-band responses, cascade
+// power prediction, bounded whole-curve coordinate refit. No Product
+// module, schema, owner, guard or selection changes.
+#include "internal/l3_canonical_m20_tonal_prediction.hpp"
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <optional>
+#include <vector>
+
+namespace rgsml::tests::known_solution::global_eq {
+namespace can=app::l3_automatch::canonical;
+namespace a=app::l3_automatch;
+struct Band final {
+    core::Uuid id;
+    double hz{},gain{},q{};
+};
+[[nodiscard]] inline auto payload(const Band& b){
+    return dsp::EqBandParameters::create(b.id,true,dsp::EqFilterType::BELL,
+        dsp::EqRouting::STEREO,dsp::BellPayload{b.hz,b.gain,b.q});
+}
+struct Fit final {
+    std::size_t cap{},evaluations{};
+    std::vector<dsp::ParametricEqParameters> blocks;
+    double zero_loss{},loss{},penalty{},energy_delta_db{},guard_excess{};
+    long long elapsed_ms{};
+};
+[[nodiscard]] inline std::optional<Fit> fit(
+    const a::m11_frozen::NativeFixedPopulation& fixed,
+    const a::m08_frozen::AmountConfig& amount,std::size_t cap){
+    if(cap!=6U&&cap!=12U&&cap!=24U&&cap!=32U)return {};
+    if(!fixed.measured_fixed_tonal_spectrum||!fixed.original_definition_authority)return {};
+    const auto& source=*fixed.measured_fixed_tonal_spectrum;
+    const auto& defs=*fixed.original_definition_authority;
+    const auto& grid=defs.t01.authoritative_primary_grid;
+    const auto common=defs.t02_t06.exact_common;
+    const auto floor=defs.t02_t06.exact_accepted_density_floor;
+    const auto zero=can::predict_m20_tonal(source,common,floor,grid);
+    if(!zero)return {};
+    const auto targets=can::tonal_prediction_targets(fixed,amount,*zero);
+    if(!targets)return {};
+    const auto zeroLoss=can::predictive_tonal_loss(*targets,*zero);
+    const auto rate=core::SampleRate::create(source.sample_rate_hz);
+    if(!zeroLoss||!rate||source.mean_linear_psd.size()<3U)return {};
+    const auto started=std::chrono::steady_clock::now();
+    const double fs=static_cast<double>(source.sample_rate_hz);
+    const double df=fs/static_cast<double>(2U*(source.mean_linear_psd.size()-1U));
+    std::vector<double> frequencies;
+    for(std::size_t k=0;k<source.mean_linear_psd.size();++k){
+        const auto hz=static_cast<double>(k)*df;
+        if(hz-df/2.0>=common.high_hz)break;
+        frequencies.push_back((std::min)(hz,0.45*fs));
+    }
+    if(frequencies.empty())return {};
+    std::vector<double> centers;
+    for(std::size_t i=0;i<grid.size();++i)
+        if(zero->t01_db[i]&&grid[i].center_hz>=common.low_hz&&grid[i].center_hz<=common.high_hz)
+            centers.push_back(grid[i].center_hz);
+    if(centers.size()<cap)return {};
+    const double spacing=std::log2(centers.back()/centers.front())/static_cast<double>(cap-1U);
+    const double q=(std::clamp)(1.0/(2.0*std::sinh(std::log(2.0)*spacing/2.0)),0.35,4.0);
+    std::vector<Band> bands;
+    for(std::size_t i=0;i<cap;++i){
+        core::Uuid::Bytes bytes{};bytes[0]=0xec;bytes[6]=0x40;bytes[8]=0x80;
+        bytes[15]=static_cast<std::uint8_t>(i+1U);
+        bands.push_back({core::Uuid{bytes},centers[i*(centers.size()-1U)/(cap-1U)],0.0,q});
+    }
+    std::vector<double> cascade(frequencies.size(),0.0);
+    std::vector<std::vector<double>> response(cap,cascade);
+    auto evaluate=[&](const std::vector<double>& db){
+        auto shaped=source;
+        for(std::size_t k=0;k<db.size();++k){
+            const auto power=std::pow(10.0,db[k]/10.0);
+            if(!std::isfinite(power)||power<=0.0)return std::optional<can::PredictedM20Tonal>{};
+            shaped.mean_linear_psd[k]*=power;
+        }
+        return can::predict_m20_tonal(shaped,common,floor,grid);
+    };
+    double best=*zeroLoss,penalty=0.0;
+    std::size_t evaluations=0;
+    // Complexity regularization is a diagnostic proxy choice, not a
+    // publication threshold. Report the unpenalized loss separately.
+    constexpr double lambda=0.0001;
+    auto try_band=[&](std::size_t index,const Band& trial){
+        const auto p=payload(trial);
+        if(!p)return;
+        const auto r=dsp::evaluate_band_response(*p.value(),frequencies,*rate.value());
+        if(!r||r.value()->size()!=cascade.size())return;
+        auto next=cascade;
+        std::vector<double> fresh;
+        fresh.reserve(next.size());
+        for(std::size_t k=0;k<next.size();++k){
+            const double v=(*r.value())[k].magnitude_db;
+            if(!std::isfinite(v))return;
+            fresh.push_back(v);
+            next[k]+=v-response[index][k];
+        }
+        const auto pred=evaluate(next);
+        ++evaluations;
+        if(!pred)return;
+        const auto loss=can::predictive_tonal_loss(*targets,*pred);
+        const double nextPenalty=penalty+lambda*(std::abs(trial.gain)-std::abs(bands[index].gain));
+        if(!loss||!std::isfinite(nextPenalty)||*loss+nextPenalty+1e-12>=best+penalty)return;
+        best=*loss;penalty=nextPenalty;
+        bands[index]=trial;response[index]=std::move(fresh);cascade=std::move(next);
+    };
+    // Each coordinate uses the residual of the entire current cascade.
+    // Revisit ALL gains, then bounded local center and Q refinements,
+    // then refit gains again. No audio rendering in the optimizer.
+    const auto sweep=[&](double step){
+        for(std::size_t i=0;i<bands.size();++i){
+            const auto anchor=bands[i];
+            for(double sign:{-1.0,1.0}){
+                auto trial=anchor;
+                trial.gain=(std::clamp)(anchor.gain+sign*step,-3.0,3.0);
+                if(trial.gain!=anchor.gain)try_band(i,trial);
+            }
+        }
+    };
+    for(double step:{2.0,1.0,0.5,0.25})sweep(step);
+    for(std::size_t i=0;i<bands.size();++i){
+        if(bands[i].gain==0.0)continue;
+        const auto anchor=bands[i];
+        for(double sign:{-1.0,1.0}){
+            auto trial=anchor;
+            trial.hz=(std::clamp)(anchor.hz*std::exp2(sign/12.0),common.low_hz,common.high_hz);
+            try_band(i,trial);
+            trial=anchor;
+            trial.q=(std::clamp)(anchor.q*std::exp2(sign/2.0),0.35,4.0);
+            try_band(i,trial);
+        }
+    }
+    for(double step:{0.5,0.25,0.125})sweep(step);
+    const auto final=evaluate(cascade);
+    if(!final)return {};
+    const auto loss=can::predictive_tonal_loss(*targets,*final);
+    const auto excess=can::predictive_tonal_max_guard_excess(*targets,*final);
+    if(!loss||!excess||!(final->common_energy>0.0)||!(zero->common_energy>0.0))return {};
+    Fit result;
+    result.cap=cap;result.evaluations=evaluations;result.zero_loss=*zeroLoss;
+    result.loss=*loss;result.penalty=penalty;result.guard_excess=*excess;
+    result.energy_delta_db=10.0*std::log10(final->common_energy/zero->common_energy);
+    std::vector<dsp::EqBandParameters> block;
+    auto flush=[&](){
+        if(block.empty())return true;
+        const auto eq=dsp::ParametricEqParameters::create(std::move(block));
+        if(!eq)return false;
+        result.blocks.push_back(*eq.value());block.clear();return true;
+    };
+    for(const auto& band:bands){
+        if(band.gain==0.0)continue;
+        const auto p=payload(band);
+        if(!p)return {};
+        block.push_back(*p.value());
+        if(block.size()==6U&&!flush())return {};
+    }
+    if(!flush())return {};
+    result.elapsed_ms=std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now()-started).count();
+    return result;
+}
+} // namespace rgsml::tests::known_solution::global_eq
