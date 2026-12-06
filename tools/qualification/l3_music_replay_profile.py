@@ -12,6 +12,7 @@ PROFILES = {
     "engine-v2-loudness-recheck": (False, False, False, False),
     "product-sequential-corpus": (False, False, False, False),
     "product-sequential-v2": (False, False, False, False),
+    "product-sequential-v2-loudness-first": (False, False, False, False),
     "legacy-parity": (False, True, True, False),
     "dynamics-order": (False, False, True, True),
     "transition": (True, True, True, True),
@@ -111,7 +112,7 @@ def routing(profile):
     """Select expensive jobs once, before allocating any Windows runner."""
     if profile not in PROFILES:
         raise ValueError("unknown CI profile")
-    public = profile in ("public-corpus", "canonical-endpoints", "canonical-actual-endpoints", "engine-v2-corpus", "engine-v2-domains", "engine-v2-loudness-recheck", "product-sequential-corpus", "product-sequential-v2")
+    public = profile in ("public-corpus", "canonical-endpoints", "canonical-actual-endpoints", "engine-v2-corpus", "engine-v2-domains", "engine-v2-loudness-recheck", "product-sequential-corpus", "product-sequential-v2", "product-sequential-v2-loudness-first")
     return {
         "profile": profile,
         "run_music": str(profile != "product-only" and not public).lower(),
