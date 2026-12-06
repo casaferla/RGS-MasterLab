@@ -5,7 +5,7 @@ from unittest.mock import patch
 from pathlib import Path
 
 from l3_known_solution_pilot import (env_for, attest_generation, matched_pcm, attest_oracle,
-                                     frozen_distances, distance_recovery)
+                                     frozen_distances, distance_recovery, trial_equivalence)
 
 A, B, C = "a"*64, "b"*64, "c"*64
 GEN = dict(source=A, reference=B, graph=C, frames=44100*120)
@@ -34,6 +34,25 @@ class KnownSolutionPilot(unittest.TestCase):
         self.assertEqual(distance_recovery(fixed, equivalent)["status"], "equivalence_undetermined")
         self.assertEqual(distance_recovery(fixed, fixed)["status"], "no_measured_distance_reduction")
         self.assertEqual(distance_recovery(fixed, None)["status"], "equivalence_undetermined")
+
+    def test_equivalent_rejected_trial_requires_complete_native_evidence(self):
+        fixed = [dict(requested=True, current=True, complete=True, p_close=False,
+                      c_close=False, coverage=.9, baseline=.2, candidate=.2)
+                 for _ in range(4)]
+        header = "Known solution trial: arm=V1-16 phase=seed index=0 measured=1 admitted=0 observed=1 peak_pass=1 protected_pass=0 stereo_pass=1"
+        evidence = "\n".join(f"Known solution trial distance: arm=V1-16 phase=seed index=0 domain={d} requested=1 current=1 complete=1 p_close=0 c_close=1 coverage=0.9 baseline=0.2 candidate=0.01"
+                             for d in range(4))
+        result = trial_equivalence(header+"\n"+evidence, "V1-16", fixed, {"calls":1})
+        self.assertEqual(result["status"], "equivalent_guard_rejected")
+        self.assertEqual(result["guard_rejected"], [("seed",0)])
+        self.assertTrue(result["complete"])
+        result = trial_equivalence(header+"\n"+evidence.replace("c_close=1","c_close=0"),
+                                   "V1-16", fixed, {"calls":2})
+        self.assertEqual(result["status"], "inconclusive")
+        self.assertFalse(result["complete"])
+        result = trial_equivalence(header+"\n"+evidence.replace("c_close=1","c_close=0"),
+                                   "V1-16", fixed, {"calls":1})
+        self.assertEqual(result["status"], "no_equivalent_measured")
 
     def test_distance_evidence_requires_all_four_native_rows(self):
         report = "\n".join(f"Known solution distance: role=AB-oracle domain={d} requested=1 current=1 complete=1 p_close=0 c_close=1 coverage=0.9 baseline=0.2 candidate=0.01"
