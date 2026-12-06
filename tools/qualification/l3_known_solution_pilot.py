@@ -141,13 +141,33 @@ def distance_recovery(fixed, candidate):
     return dict(status=status, closer=closer, farther=farther, newly_close=newly_close)
 
 
+def attest_blocked_objective(report):
+    if report.count("Known solution blocked complete: unchanged owner, no search or Product publication") != 1:
+        raise ValueError("missing blocked-objective isolation witness")
+    if "V2 AB arm=" in report or "V2 AB budget " in report:
+        raise ValueError("blocked objective executed search")
+    records = rows(report, "Known solution blocked objective: ")
+    seen = set()
+    for row in records:
+        domain = int(row["domain"])
+        coverage = float(row["coverage"])
+        if (domain not in range(4) or domain in seen or int(row["missing"]) <= 0
+                or int(row["met"]) <= 0 or int(row["residual"]) != 0
+                or not math.isfinite(coverage) or not .60 <= coverage <= 1):
+            raise ValueError("invalid native unavailable-objective witness")
+        seen.add(domain)
+    if not seen:
+        raise ValueError("empty blocked objective")
+    return records
+
+
 def attest_oracle(report, generation):
     fixed = matched_pcm(report, generation)
     if rows(report, "V2 AB arm="):
         raise ValueError("oracle executed search")
     row = one(report, "Known solution oracle: ")
     terminal = row.get("terminal")
-    if terminal not in ("admissible", "rejected", "unavailable", "fixed_already_satisfies"):
+    if terminal not in ("admissible", "rejected", "unavailable", "fixed_already_satisfies", "objective_unavailable"):
         raise ValueError("invalid oracle terminal")
     if terminal in ("admissible", "rejected"):
         if (row.get("exact_pcm") not in ("0", "1") or not sha(row.get("pcm"))
@@ -162,7 +182,8 @@ def attest_oracle(report, generation):
     cd = frozen_distances(report, "AB-oracle")
     return dict(fixed=fixed, witness=row,
                 scores=scores(report, "AB-oracle") if terminal in ("admissible", "rejected") else {},
-                fixed_distances=fd, distances=cd, metric_recovery=distance_recovery(fd, cd))
+                fixed_distances=fd, distances=cd, metric_recovery=distance_recovery(fd, cd),
+                blocked_objective=attest_blocked_objective(report) if terminal=="objective_unavailable" else None)
 
 
 def trial_equivalence(report, arm, fixed, counts):
@@ -223,6 +244,16 @@ def attest_blind(report, generation, oracle, native_cap=32):
         raise ValueError("oracle and blind fixed identity mismatch")
     if "Known solution oracle:" in report or "Known solution generated:" in report:
         raise ValueError("oracle/generator leaked into blind process")
+    if oracle["witness"]["terminal"] == "objective_unavailable":
+        terminal = one(report, "Known solution blind: ")
+        if terminal != {"terminal":"objective_unavailable", "calls":"0"}:
+            raise ValueError("blocked blind terminal mismatch")
+        blocked = attest_blocked_objective(report)
+        fd = frozen_distances(report, "AB-fixed")
+        if blocked != oracle.get("blocked_objective") or fd != oracle.get("fixed_distances"):
+            raise ValueError("oracle/blind unavailable-objective evidence differs")
+        return dict(outcome="objective_unavailable", arms={}, blocked_objective=blocked,
+                    fixed_scores=scores(report, "AB-fixed"), fixed_distances=fd)
     if report.count("V2 AB mode=known-solution-matched") != 1:
         raise ValueError("not a matched-only experiment")
     if report.count("V2 AB complete: matched original and Fixed populations, no Product publication") != 1:
