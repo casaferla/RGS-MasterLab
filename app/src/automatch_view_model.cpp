@@ -28,11 +28,13 @@ core::Uuid new_uuid() {
 }
 }
 AutoMatchViewModel::AutoMatchViewModel(Action::Controllers product,const Action::Fanout& fanout,
-    AuditionSourceSelector& selector,const GoldSelectionViewModel& gold,QObject* parent,bool direct_ordinary_product,bool product_parallel_default)
+    AuditionSourceSelector& selector,const GoldSelectionViewModel& gold,QObject* parent,bool direct_ordinary_product,bool product_parallel_default,
+    bool v2_native_qualification)
     :QObject(parent),product_(product),fanout_(fanout),selector_(selector),gold_(gold),
      action_(product,fanout,selector,gold),
      canonicalAction_(std::make_unique<can::CleanProductAction>(product,fanout,selector,gold)),
-     direct_ordinary_product_(direct_ordinary_product),product_parallel_default_(product_parallel_default)
+     direct_ordinary_product_(direct_ordinary_product),product_parallel_default_(product_parallel_default),
+     v2_native_qualification_(v2_native_qualification)
 {
     if(endpoint_direct_mode()) {
         auto settings=processing_profile_settings();
@@ -797,6 +799,24 @@ bool AutoMatchViewModel::start_impl(double total,double tonal,double dynamics,do
             research=*admitted;
         }else if(legacyRecovery){
             research.recover_legacy_ordinary=true;
+        }
+        if(v2_native_qualification_){
+            if(!direct_ordinary_product_||!direct_endpoint||!mixedOrdinary){
+                error_=QStringLiteral("V2 native qualification requires the ordinary direct endpoint.");
+                emit changed();return false;
+            }
+            const auto engine=can::resolve_engine("V2",1U,can::EngineScope::qualification);
+            if(!engine){error_=QStringLiteral("V2 qualification engine unavailable.");emit changed();return false;}
+            research.engine=*engine;
+            research.budget=can::v2_seed_budget();
+            research.budget.refinement.max_attempts=12U;
+            research.budget.refinement.coordinate_pair_blocks=true;
+            research.budget.refinement.balanced_residual_priority=true;
+            permissions.allow_existing_activation=true;
+            permissions.allow_existing_band_addition=true;
+            qInfo("Sequential native qualification dispatch: engine=V2 scope=qualification mask=%u cap=%u seeds=%u",
+                static_cast<unsigned>(a::candidate_requested_domains(requested)),
+                research.budget.total_attempts,research.budget.seed_attempts);
         }
         if(!canonicalAction_->begin(std::move(*operation.value()),research,permissions,[]{return new_uuid();})){
             error_=QStringLiteral("Canonical AutoMatch search could not start.");emit changed();return false;
