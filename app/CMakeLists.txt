@@ -94,7 +94,7 @@ qt_add_executable(rgsml_app
 )
 
 # Developer-only engine choice. No setting, hot swap or project migration.
-set(RGSML_PRODUCT_AUTOMATCH_ENGINE "V1" CACHE STRING "AutoMatch Product engine: V1 or V2")
+set(RGSML_PRODUCT_AUTOMATCH_ENGINE "V2" CACHE STRING "AutoMatch Product engine: V1 or V2")
 set_property(CACHE RGSML_PRODUCT_AUTOMATCH_ENGINE PROPERTY STRINGS V1 V2)
 if(RGSML_PRODUCT_AUTOMATCH_ENGINE STREQUAL "V2")
     target_compile_definitions(rgsml_app PRIVATE RGSML_PRODUCT_AUTOMATCH_V2=1)
