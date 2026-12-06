@@ -22,6 +22,21 @@ CONFIG = ("Canonical music policy bounded_input_gain_hypotheses=0 standalone_rol
 
 
 class CorpusTests(unittest.TestCase):
+    def test_selected_cross_genre_never_contacts_albumdb(self):
+        from l3_public_music_corpus import prepare
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with patch("l3_public_music_albumdb.prepare_masters") as album, patch(
+                    "l3_public_music_corpus.acquire", side_effect=OSError("offline")) as fetch:
+                sources, errors = prepare(root / "cache", root / "wav", "ffmpeg",
+                                          selected=("origami", "eyes"))
+                album.assert_not_called()
+                self.assertEqual(fetch.call_count, 2)
+                self.assertEqual(sources, {})
+                self.assertEqual(set(errors), {"origami", "eyes"})
+            with self.assertRaises(ValueError):
+                prepare(root / "cache", root / "wav", "ffmpeg", selected=("unknown",))
+
     def test_acquire_retries_only_transient_transport_errors(self):
         from urllib.error import HTTPError
         from l3_public_music_corpus import acquire
