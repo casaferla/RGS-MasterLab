@@ -7,7 +7,7 @@
 namespace rgsml::tests::known_solution {
 [[nodiscard]] inline std::optional<std::vector<can::OrdinaryAddition>> headroom_graph(
     const QString& name,double attenuation,double recovery) {
-    if((name!="peq"&&name!="dynamic-eq"&&name!="compressor")||
+    if((name!="peq"&&name!="dynamic-eq"&&name!="compressor"&&name!="stereo")||
        !(attenuation==0.0||attenuation==3.0||attenuation==4.0||attenuation==6.0)||
        !std::isfinite(recovery)||recovery<0.0||recovery>attenuation)return {};
     auto middle=case_additions(name);
