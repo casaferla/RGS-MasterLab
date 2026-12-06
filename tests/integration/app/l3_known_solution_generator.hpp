@@ -91,8 +91,14 @@ namespace m10=app::l3_automatch::m10_frozen;
         chain,bindings,*block.value());
     if(!request)return false;
     const auto rendered=render::render_preview(*request.value(),*registry);
-    if(!rendered||!legal_pcm(rendered.value()->view())||
-       same_pcm(prepared->view(),rendered.value()->view())!=(caseName=="identity"))return false;
+    if(!rendered){qInfo("Known solution generation refusal: render_failed");return false;}
+    if(!legal_pcm(rendered.value()->view())){
+        qInfo("Known solution generation refusal: illegal_rendered_pcm");
+        return false;
+    }
+    if(same_pcm(prepared->view(),rendered.value()->view())!=(caseName=="identity")){
+        qInfo("Known solution generation refusal: identity_mismatch");return false;
+    }
     const auto outref=platform::windows::WindowsResourceWriter::make_write_reference(
         destination.toUtf8().toStdString(),"known-solution-reference.wav");
     if(!outref)return false;
