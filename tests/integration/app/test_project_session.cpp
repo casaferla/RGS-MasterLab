@@ -795,7 +795,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
     const auto oracleCase=qEnvironmentVariable("RGSML_L3_KNOWN_SOLUTION_ORACLE");
     QVERIFY(!(matchedOnly&&!oracleCase.isEmpty()));
     QVERIFY((!matchedOnly&&oracleCase.isEmpty())||v2Replay);
-    QVERIFY(oracleCase.isEmpty()||oracleCase=="gain"||oracleCase=="stereo");
+    QVERIFY(oracleCase.isEmpty()||(known_solution::supported_case(oracleCase)&&oracleCase!="identity"));
     QVERIFY(!v2Replay||(fullTrackBenchmark&&canonicalMusic&&!canonicalVmSmoke&&!mixedOrdinaryMode&&
         qEnvironmentVariableIntValue("RGSML_L3_CANONICAL_VIEWMODEL")!=1&&
         qEnvironmentVariableIntValue("RGSML_L3_CANONICAL_LIVE_OWNER")!=1));
@@ -3122,14 +3122,16 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                 // Separate invocation: no search or engine receives this
                 // known payload. Rebuild on the exact immutable Fixed graph.
                 const auto additions=known_solution::case_additions(oracleCase);
-                QVERIFY(additions&&additions->size()==1U);
-                const auto& add=additions->front();
-                const auto family=can::slot_for_type(add.type);
-                QVERIFY(family);
-                const auto position=base->inventory.positions[*can::slot_index(*family)];
-                QVERIFY(position);
-                const can::SlotEdit edit{*family,base->chain.instances()[*position].instance_id(),add.parameters,false};
-                const auto draft=can::draft_by_instance(*base,std::span<const can::SlotEdit>{&edit,1});
+                QVERIFY(additions&&!additions->empty());
+                std::vector<can::SlotEdit> edits;
+                for(const auto& add:*additions){
+                    const auto family=can::slot_for_type(add.type);
+                    QVERIFY(family);
+                    const auto position=base->inventory.positions[*can::slot_index(*family)];
+                    QVERIFY(position);
+                    edits.push_back({*family,base->chain.instances()[*position].instance_id(),add.parameters,false});
+                }
+                const auto draft=can::draft_by_instance(*base,edits);
                 QVERIFY(draft);
                 const auto gate=a::m11_frozen::assess_native_fixed_targets(*fixed,policy.amount,policy.requested);
                 QVERIFY(gate.valid_current);
