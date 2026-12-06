@@ -44,6 +44,7 @@ struct QtDiagnosticResult final {
     bool existing_instance_search{},mixed_ordinary_search{};
     std::size_t existing_seed_count{},additive_seed_count{};
     std::optional<m10_frozen::UnavailableObjectiveEvidence> fixed_objective_unavailable;
+    std::optional<double> independently_measured_fixed_peak;
     [[nodiscard]] bool uses_ordinary_instance_scope()const noexcept {
         return recovered.has_value()||existing_instance_search;
     }
@@ -152,6 +153,7 @@ struct QtDiagnosticResult final {
     const auto gate=m11_frozen::assess_native_fixed_targets(*fixed,policy.amount,policy.requested);
     if(!gate.valid_current){out.phase=QtDiagnosticPhase::fixed_unavailable;return out;}
     out.fixed_population_digest=numerical_population_digest(fixed->measured_fixed);
+    out.independently_measured_fixed_peak=fixed->measured_m16_linear_peak;
     out.fixed_target=m10_frozen::diagnostic_native_target_loss(*fixed,fixed->measured_fixed,policy.amount,gate.corrective);
     out.fixed_proximity=m08_frozen::measure_native_gold_proximity(fixed->measured_fixed,policy.requested,true);
     out.fixed_global_proximity=m08_frozen::measure_native_gold_proximity(fixed->measured_fixed,{true,true,true,true},true);
@@ -277,6 +279,7 @@ struct QtDiagnosticResult final {
     const auto gate=m11_frozen::assess_native_fixed_targets(fixed,policy.amount,policy.requested);
     if(!gate.valid_current){out.phase=QtDiagnosticPhase::fixed_unavailable;return out;}
     out.fixed_population_digest=numerical_population_digest(fixed.measured_fixed);
+    out.independently_measured_fixed_peak=fixed.measured_m16_linear_peak;
     out.fixed_target=m10_frozen::diagnostic_native_target_loss(fixed,fixed.measured_fixed,policy.amount,gate.corrective);
     out.fixed_proximity=m08_frozen::measure_native_gold_proximity(fixed.measured_fixed,policy.requested,true);
     out.fixed_global_proximity=m08_frozen::measure_native_gold_proximity(fixed.measured_fixed,{true,true,true,true},true);
