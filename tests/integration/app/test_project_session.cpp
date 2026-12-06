@@ -3159,9 +3159,19 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                     *width,*targetWidth,sourceEnergy->total(),targetEnergy->total());
                 const auto position=base->inventory.positions[*can::slot_index(can::Slot::stereo)];
                 QVERIFY(position);
+                const bool spectral=qEnvironmentVariableIntValue("RGSML_L3_KNOWN_SOLUTION_SPECTRAL_STEREO")==1;
                 for(const bool neutral:{false,true}){
-                    const char* role=neutral?"C-neutral":"C-symmetric";
-                    const auto seed=known_solution::stereo_energy_seed(*width,*targetWidth,neutral);
+                    if(spectral&&!neutral)continue;
+                    const char* role=spectral?"D-spectral":neutral?"C-neutral":"C-symmetric";
+                    std::optional<known_solution::SpectralStereoSeed> coordinated;
+                    auto seed=known_solution::stereo_energy_seed(*width,*targetWidth,neutral);
+                    if(spectral){
+                        const auto geometry=a::m09_frozen::derive_native_fixed_seed_geometry(*fixed,*pair.value(),spec,nativeRateHz);
+                        if(geometry)coordinated=known_solution::spectral_stereo_seed(*fixed,policy.amount,*geometry,*width,*targetWidth);
+                        seed=coordinated?std::optional<known_solution::StereoEnergySeed>{coordinated->broadband}:std::nullopt;
+                        if(coordinated)qInfo("Mission D spectral: center_hz=%.17g shelf_db=%.17g high_residual_db=%.17g cells=%zu",
+                            coordinated->center_hz,coordinated->shelf_db,coordinated->high_residual_db,coordinated->supported_high_cells);
+                    }
                     if(!seed){
                         qInfo("Mission C result: role=%s terminal=unreachable",role);
                         continue;
@@ -3170,8 +3180,14 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                         role,seed->mid_db,seed->side_db,seed->mute?1:0,seed->limited?1:0);
                     const auto payload=dsp::StereoMsParameters::create(seed->mid_db,seed->side_db,seed->mute);
                     QVERIFY(payload);
-                    const can::SlotEdit edit{can::Slot::stereo,base->chain.instances()[*position].instance_id(),*payload.value(),false};
-                    const auto draft=can::draft_by_instance(*base,std::span<const can::SlotEdit>{&edit,1});
+                    std::vector<can::SlotEdit> edits;
+                    if(coordinated){
+                        const auto eqPosition=base->inventory.positions[*can::slot_index(can::Slot::peq)];
+                        QVERIFY(eqPosition);
+                        edits.push_back({can::Slot::peq,base->chain.instances()[*eqPosition].instance_id(),coordinated->side_eq,false});
+                    }
+                    edits.push_back({can::Slot::stereo,base->chain.instances()[*position].instance_id(),*payload.value(),false});
+                    const auto draft=can::draft_by_instance(*base,edits);
                     QVERIFY(draft);
                     const auto job=can::NativeDraftJob::create(*base,*draft,*owners);
                     QVERIFY(job);
@@ -3208,7 +3224,8 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                 QVERIFY(session.selector.processed_realization_snapshot()==beforePcm);
                 QVERIFY(session.masteringChainState->execution_bindings()==beforeBindings);
                 QVERIFY(a::native_qt_search_still_current_on_owner(controllers,fanout,session.selector,session.gold,*captured));
-                qInfo("Mission C complete: two alternatives, unchanged Fixed, no search");
+                if(spectral)qInfo("Mission D complete: one spectral alternative, unchanged Fixed, no search");
+                else qInfo("Mission C complete: two alternatives, unchanged Fixed, no search");
                 return;
             }
             if(!oracleCase.isEmpty()&&qEnvironmentVariableIntValue("RGSML_L3_KNOWN_SOLUTION_HEADROOM_ORACLE")==1){
