@@ -3165,7 +3165,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                         continue;
                     }
                     std::size_t active=0U;
-                    for(const auto& block:fit->blocks)active+=block.bands().size();
+                    for(const auto& eqBlock:fit->blocks)active+=eqBlock.bands().size();
                     QVERIFY(active<=cap&&fit->blocks.size()<=(cap+5U)/6U);
                     const auto trim=can::m19_predictive_gain_trim(*fixed,policy.amount,policy.requested,
                         policy.independent_ceiling_db_tp,fit->energy_delta_db);
@@ -3185,7 +3185,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                         additions.push_back({gap,*id.value(),std::string(can::slot_types[*can::slot_index(slot)]),payload});
                         return true;
                     };
-                    for(const auto& block:fit->blocks)QVERIFY(append(can::Slot::peq,block));
+                    for(const auto& eqBlock:fit->blocks)QVERIFY(append(can::Slot::peq,eqBlock));
                     if(trim&&*trim!=0.0){
                         const auto gain=dsp::GainParameters::create(*trim);
                         QVERIFY(gain&&append(can::Slot::input_gain,*gain.value()));
