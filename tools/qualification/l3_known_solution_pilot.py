@@ -160,6 +160,59 @@ def attest_oracle(report, generation):
                 fixed_distances=fd, distances=cd, metric_recovery=distance_recovery(fd, cd))
 
 
+def trial_equivalence(report, arm, fixed, counts):
+    """Distinguish a measured equivalent rejected by guards from no witness.
+    A missing/failed measurement or unaccounted trial cannot prove absence.
+    """
+    attempts = [r for r in rows(report, "Known solution trial: ") if r.get("arm") == arm]
+    distances = [r for r in rows(report, "Known solution trial distance: ") if r.get("arm") == arm]
+    if not attempts and not distances:
+        return dict(status="not_instrumented")
+    def key(r):
+        return r["phase"], int(r["index"])
+    by_key = {}
+    for d in distances:
+        by_key.setdefault(key(d), []).append(d)
+    seen, unknown, equivalent, guard_rejected, other_rejected = set(), [], [], [], []
+    for trial in attempts:
+        k = key(trial)
+        if k in seen:
+            raise ValueError("duplicate attempt evidence")
+        seen.add(k)
+        flags = ("measured", "admitted", "observed", "peak_pass", "protected_pass", "stereo_pass")
+        if any(trial.get(f) not in ("0", "1") for f in flags):
+            raise ValueError("invalid trial evidence")
+        raw = by_key.pop(k, [])
+        if bool(raw) != (trial["observed"] == "1"):
+            raise ValueError("trial distance observation mismatch")
+        if trial["measured"] != "1" or not raw:
+            unknown.append(k)
+            continue
+        # Reuse the exact same four-domain parser and comparison.
+        synthetic = "\n".join("Known solution distance: role=trial " +
+            " ".join(f"{n}={v}" for n, v in d.items() if n not in ("arm", "phase", "index"))
+            for d in raw)
+        recovery = distance_recovery(fixed, frozen_distances(synthetic, "trial"))
+        if recovery["status"] == "equivalence_undetermined":
+            unknown.append(k)
+        elif recovery["status"] in ("native_metric_equivalent", "already_within_native_deadbands"):
+            equivalent.append(k)
+            if trial["admitted"] == "0":
+                if any(trial[f] == "0" for f in ("peak_pass", "protected_pass", "stereo_pass")):
+                    guard_rejected.append(k)
+                else:
+                    other_rejected.append(k)
+    if by_key or len(seen) > counts["calls"]:
+        raise ValueError("unreconciled trial distance ledger")
+    complete = len(seen) == counts["calls"] and not unknown
+    status = ("equivalent_guard_rejected" if guard_rejected else
+              "equivalent_observed" if equivalent else
+              "no_equivalent_measured" if complete else "inconclusive")
+    return dict(status=status, complete=complete, measured_equivalent=equivalent,
+                guard_rejected=guard_rejected, other_rejected=other_rejected,
+                unknown=unknown, unaccounted=counts["calls"]-len(seen))
+
+
 def attest_blind(report, generation, oracle):
     if matched_pcm(report, generation) != oracle["fixed"]:
         raise ValueError("oracle and blind fixed identity mismatch")
@@ -216,7 +269,9 @@ def attest_blind(report, generation, oracle):
             outcome = "no_verified_candidate_equivalence_undetermined"
         result[arm] = dict(terminal=terminal, counts=counts, exact_pcm=exact,
                            outcome=outcome, fresh_scores=fresh, fresh_identity=verified or None,
-                           distances=candidate_distances, metric_recovery=recovery)
+                           distances=candidate_distances, metric_recovery=recovery,
+                           trial_equivalence=trial_equivalence(report, arm,
+                               frozen_distances(report, "AB-fixed"), counts))
     fd = frozen_distances(report, "AB-fixed")
     if fd != oracle.get("fixed_distances"):
         raise ValueError("oracle and blind native distance evidence mismatch")
