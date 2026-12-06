@@ -14,6 +14,7 @@
 #include "internal/l3_native_qt_search_handoff.hpp"
 #include "internal/l3_native_qt_product_action.hpp"
 #include "l3_canonical_music_report.hpp"
+#include "l3_known_solution_generator.hpp"
 #include "l3_work_dynamics_witness.hpp"
 #include "internal/l3_project_p2_draft_preference.hpp"
 #include "internal/l3_ordinary_expanded_project_draft.hpp"
@@ -665,7 +666,8 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
     const bool defaultChainSmoke=qEnvironmentVariableIntValue("RGSML_L3_DEFAULT_CHAIN_SEQUENTIAL_SMOKE")==1;
-    const bool stereoSmoke=defaultChainSmoke||qEnvironmentVariableIntValue("RGSML_L3_CANONICAL_STEREO_SMOKE")==1;
+    const auto knownGenerate=qEnvironmentVariable("RGSML_L3_KNOWN_SOLUTION_GENERATE");
+    const bool stereoSmoke=!knownGenerate.isEmpty()||defaultChainSmoke||qEnvironmentVariableIntValue("RGSML_L3_CANONICAL_STEREO_SMOKE")==1;
     // Physically separate PCM24 resources, with an EXACT 5:4 sample
     // ratio. Independent PCM16 rounding of source and reference can
     // alter very low-power protected tonal/temporal components.
@@ -714,6 +716,24 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
     };
     const auto musicSource=qEnvironmentVariable("RGSML_L3_BENCH_SOURCE_WAV");
     const auto musicReference=qEnvironmentVariable("RGSML_L3_BENCH_REFERENCE_WAV");
+    if(!knownGenerate.isEmpty()){
+        // Generator-only process. No session, engine, or native search
+        // ever sees the typed oracle. The synthetic smoke is not music.
+        QVERIFY(musicReference.isEmpty());
+        if(knownGenerate=="smoke"){
+            QVERIFY(musicSource.isEmpty());
+            const auto source=writeTone(QStringLiteral("known-solution-source.wav"),4);
+            QVERIFY(!source.isEmpty());
+            for(const auto& name:{QStringLiteral("identity"),QStringLiteral("gain"),QStringLiteral("stereo")})
+                QVERIFY(known_solution::generate(source,dir.filePath(name+".wav"),name,nativeRateHz));
+        }else{
+            QVERIFY(!musicSource.isEmpty());
+            const auto destination=qEnvironmentVariable("RGSML_L3_KNOWN_SOLUTION_OUTPUT");
+            QVERIFY(!destination.isEmpty());
+            QVERIFY(known_solution::generate(musicSource,destination,knownGenerate,nativeRateHz));
+        }
+        return;
+    }
     const bool fullTrackBenchmark=!musicSource.isEmpty()||!musicReference.isEmpty();
     const auto replayMode=qEnvironmentVariable("RGSML_AM_PAR_REPLAY_MODE",QStringLiteral("parallel"));
     const bool rateQualification=!fullTrackBenchmark&&qEnvironmentVariableIntValue("RGSML_AM_PAR_RATE_QUALIFICATION")==1;
