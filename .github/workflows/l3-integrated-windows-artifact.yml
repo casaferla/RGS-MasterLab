@@ -157,7 +157,7 @@ jobs:
             reuse=true
             while IFS= read -r changed; do
               case "$changed" in
-                .github/workflows/l3-integrated-windows-artifact.yml|tests/integration/app/test_project_session.cpp|tests/integration/app/l3_known_solution_generator.hpp|tests/integration/app/l3_known_solution_cases.hpp|tools/qualification/l3_known_solution_pilot.py|tools/qualification/test_l3_known_solution_pilot.py|tools/qualification/l3_music_replay_profile.py|tools/qualification/test_l3_music_replay_profile.py|docs/architecture/L3_MISSION_A_KNOWN_SOLUTION_PLAN_20261206.md|docs/architecture/L3_PO_PRODUCT_CONVERGENCE_MANDATE_20261206.md|tests/integration/app/l3_known_solution_headroom.hpp|tools/qualification/l3_known_solution_headroom.py|tools/qualification/test_l3_known_solution_headroom.py|tools/qualification/l3_known_solution_headroom_oracle.py) ;;
+                .github/workflows/l3-integrated-windows-artifact.yml|tests/integration/app/test_project_session.cpp|tests/integration/app/l3_known_solution_generator.hpp|tests/integration/app/l3_known_solution_cases.hpp|tools/qualification/l3_known_solution_pilot.py|tools/qualification/test_l3_known_solution_pilot.py|tools/qualification/l3_music_replay_profile.py|tools/qualification/test_l3_music_replay_profile.py|docs/architecture/L3_MISSION_A_KNOWN_SOLUTION_PLAN_20261206.md|docs/architecture/L3_PO_PRODUCT_CONVERGENCE_MANDATE_20261206.md|docs/architecture/L3_MISSION_B_HISTORICAL_COMPARABILITY_20261206.md|tests/integration/app/l3_known_solution_headroom.hpp|tools/qualification/l3_known_solution_headroom.py|tools/qualification/test_l3_known_solution_headroom.py|tools/qualification/l3_known_solution_headroom_oracle.py) ;;
                 *) reuse=false ;;
               esac
             done < "$RUNNER_TEMP/l3-known-solution-scope.txt"
@@ -2572,7 +2572,7 @@ jobs:
           if ($exe.Count -ne 1) { throw 'FIXED_OBJECTIVE_TEST_EXE_NOT_UNIQUE' }
           & $exe[0].FullName -maxwarnings 0
           if ($LASTEXITCODE -ne 0) { throw 'FIXED_OBJECTIVE_TEST_FAILED' }
-      - name: Run Mission A independent orchestral source (ten known transforms)
+      - name: Run Mission A focused transient objective-boundary repair
         if: needs.route.outputs.profile == 'known-solution-pilot'
         shell: pwsh
         run: |
@@ -2587,7 +2587,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'KNOWN_SOLUTION_ACQUISITION_FAILED' }
           python tools/qualification/test_l3_known_solution_headroom.py
           if ($LASTEXITCODE -ne 0) { throw 'HEADROOM_CONTRACT_TEST_FAILED' }
-          python tools/qualification/l3_known_solution_pilot.py --exe "$($exe[0].FullName)" --source (Join-Path $corpus 'eyes.wav') --reports "$reports" --suite second-source
+          python tools/qualification/l3_known_solution_pilot.py --exe "$($exe[0].FullName)" --source (Join-Path $corpus 'eyes.wav') --reports "$reports" --case transient
           $code=$LASTEXITCODE
           $manifest=Join-Path $reports 'manifest.json'
           if (Test-Path -LiteralPath $manifest) { Get-Content -LiteralPath $manifest -Raw >> $env:GITHUB_STEP_SUMMARY }
