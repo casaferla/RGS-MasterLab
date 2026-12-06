@@ -1,4 +1,8 @@
 # L3 — Architecture first; independent musical quality baseline
+
+## 2026-12-06 — latest binding PO AutoMatch sequencing
+[Product convergence mandate A–G](L3_PO_PRODUCT_CONVERGENCE_MANDATE_20261206.md) supersedes further indefinite score tuning. Close current Stereo changes with finite qualification or explicit deferral; Mission A blind known-solution V1/V2 before B–G, then choose engine and close AutoMatch, remaining Product and Restore/Prepare. No arbitrary percentage gates; use predeclared questions, bounded budgets, closure criteria, reuse evidence and existing analyzers/harnesses, keep all guards and Single-Writer Epoch. No docs-only CI.
+
 2026-12-02 — Chat 116. PO proposes architectural closure first and independent varied audio tests, then optimization of achievable percentages. This supersedes research-first sequencing, not safety contracts, release gates or the explicit decision gate for UI redesign.
 
 ## A. Finish architecture at current solver refinement
