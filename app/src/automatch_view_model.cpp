@@ -29,12 +29,12 @@ core::Uuid new_uuid() {
 }
 AutoMatchViewModel::AutoMatchViewModel(Action::Controllers product,const Action::Fanout& fanout,
     AuditionSourceSelector& selector,const GoldSelectionViewModel& gold,QObject* parent,bool direct_ordinary_product,bool product_parallel_default,
-    bool v2_native_qualification)
+    EngineComposition engine_composition)
     :QObject(parent),product_(product),fanout_(fanout),selector_(selector),gold_(gold),
      action_(product,fanout,selector,gold),
      canonicalAction_(std::make_unique<can::CleanProductAction>(product,fanout,selector,gold)),
      direct_ordinary_product_(direct_ordinary_product),product_parallel_default_(product_parallel_default),
-     v2_native_qualification_(v2_native_qualification)
+     engine_composition_(engine_composition)
 {
     if(endpoint_direct_mode()) {
         auto settings=processing_profile_settings();
@@ -801,13 +801,15 @@ bool AutoMatchViewModel::start_impl(double total,double tonal,double dynamics,do
         }else if(legacyRecovery){
             research.recover_legacy_ordinary=true;
         }
-        if(v2_native_qualification_){
+        if(engine_composition_!=EngineComposition::v1){
             if(!direct_ordinary_product_||!direct_endpoint||!mixedOrdinary){
-                error_=QStringLiteral("V2 native qualification requires the ordinary direct endpoint.");
+                error_=QStringLiteral("V2 requires the ordinary direct endpoint.");
                 emit changed();return false;
             }
-            const auto engine=can::resolve_engine("V2",1U,can::EngineScope::qualification);
-            if(!engine){error_=QStringLiteral("V2 qualification engine unavailable.");emit changed();return false;}
+            const auto scope=engine_composition_==EngineComposition::v2_product?can::EngineScope::product:
+                can::EngineScope::qualification;
+            const auto engine=can::resolve_engine("V2",1U,scope);
+            if(!engine){error_=QStringLiteral("V2 engine unavailable.");emit changed();return false;}
             research.engine=*engine;
             research.budget=can::v2_seed_budget();
             research.budget.refinement.max_attempts=12U;
@@ -815,7 +817,8 @@ bool AutoMatchViewModel::start_impl(double total,double tonal,double dynamics,do
             research.budget.refinement.balanced_residual_priority=true;
             permissions.allow_existing_activation=true;
             permissions.allow_existing_band_addition=true;
-            qInfo("Sequential native qualification dispatch: engine=V2 scope=qualification mask=%u cap=%u seeds=%u",
+            qInfo("Sequential native qualification dispatch: engine=V2 scope=%s mask=%u cap=%u seeds=%u",
+                scope==can::EngineScope::product?"product":"qualification",
                 static_cast<unsigned>(a::candidate_requested_domains(requested)>>a::candidate_domain_shift),
                 research.budget.total_attempts,research.budget.seed_attempts);
         }
