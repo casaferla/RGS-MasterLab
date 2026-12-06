@@ -30,6 +30,7 @@ on:
           - engine-v2-domains
           - engine-v2-loudness-recheck
           - product-sequential-corpus
+          - product-sequential-v2
           - canonical-endpoints
           - canonical-actual-endpoints
           - canonical-recovery
@@ -2519,7 +2520,8 @@ jobs:
           RGSML_V2_CORPUS: ${{ needs.route.outputs.profile == 'engine-v2-corpus' }}
           RGSML_V2_DOMAINS: ${{ needs.route.outputs.profile == 'engine-v2-domains' }}
           RGSML_V2_LOUDNESS_RECHECK: ${{ needs.route.outputs.profile == 'engine-v2-loudness-recheck' }}
-          RGSML_PRODUCT_SEQUENTIAL: ${{ needs.route.outputs.profile == 'product-sequential-corpus' }}
+          RGSML_PRODUCT_SEQUENTIAL: ${{ needs.route.outputs.profile == 'product-sequential-corpus' || needs.route.outputs.profile == 'product-sequential-v2' }}
+          RGSML_PRODUCT_SEQUENTIAL_V2: ${{ needs.route.outputs.profile == 'product-sequential-v2' }}
           RGSML_ENDPOINT_SWEEP: ${{ needs.route.outputs.profile == 'canonical-endpoints' }}
           RGSML_ACTUAL_ENDPOINTS: ${{ needs.route.outputs.profile == 'canonical-actual-endpoints' }}
         run: |
@@ -2536,7 +2538,8 @@ jobs:
             $mode=@('--endpoint-sweep','--selected-pairs-only','--actual-product-case','album-masters-a-b','--actual-product-case','cross-genre-jazz-orchestral-reverse')
           }
           if ($env:RGSML_PRODUCT_SEQUENTIAL -eq "true") {
-            python ./tools/qualification/l3_product_sequential_music.py --cache "$cache" --corpus "$corpus" --reports "$reports" --exe "$($exe[0].FullName)" --ffmpeg "$env:RGSML_PUBLIC_CORPUS_FFMPEG" --case album-masters-a-b
+            $engine=if ($env:RGSML_PRODUCT_SEQUENTIAL_V2 -eq "true") { 'V2' } else { 'V1' }
+            python ./tools/qualification/l3_product_sequential_music.py --cache "$cache" --corpus "$corpus" --reports "$reports" --exe "$($exe[0].FullName)" --ffmpeg "$env:RGSML_PUBLIC_CORPUS_FFMPEG" --case album-masters-a-b --engine $engine
             $code=$LASTEXITCODE
             $detail=Join-Path $reports 'album-masters-a-b.txt'
             if (Test-Path -LiteralPath $detail) { Get-Content -LiteralPath $detail -Tail 100 | Write-Host }
