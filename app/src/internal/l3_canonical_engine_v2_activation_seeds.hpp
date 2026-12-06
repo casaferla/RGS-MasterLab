@@ -136,6 +136,19 @@ namespace rgsml::app::l3_automatch::canonical {
     }
     return {};
 }
+// Back off a continuous M/S hypothesis before screening, not after a
+// rejected seed. Preserve the crossover topology and never interpolate a
+// categorical Side mute. Every alternative still requires native M11/M16.
+[[nodiscard]] inline std::optional<dsp::StereoMsParameters> v2_stereo_strength_backoff(
+    const dsp::StereoMsParameters& seed,double fraction) {
+    if(!(fraction>0.0&&fraction<1.0)||seed.side_muted())return {};
+    const auto candidate=dsp::StereoMsParameters::create(
+        fraction*seed.mid_gain_db(),fraction*seed.side_gain_db(),false,
+        seed.mono_bass_mode(),seed.mono_bass_cutoff_hz(),
+        100.0+fraction*(seed.low_band_width_percent()-100.0));
+    if(!candidate||*candidate.value()==seed)return {};
+    return *candidate.value();
+}
 [[nodiscard]] inline std::optional<MixedOrdinarySeedStream> build_v2_bank_activation_seeds(
     const EngineSeedRequest& request,const MixedOrdinarySeedStream& ordinary,
     const MixedOrdinarySeedStream& neutral,const std::atomic<bool>* cancellation=nullptr) {
