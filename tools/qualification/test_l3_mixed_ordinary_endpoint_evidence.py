@@ -1,5 +1,5 @@
 import unittest
-from l3_mixed_ordinary_endpoint_evidence import attach_graph_evidence, parse_report, SEQUENTIAL_SEQUENCE, attach_sequential_deltas
+from l3_mixed_ordinary_endpoint_evidence import attach_graph_evidence, parse_report, SEQUENTIAL_SEQUENCE, attach_sequential_deltas, LOUDNESS_FIRST_SEQUENCE, attach_headroom_evidence
 
 
 class EndpointEvidenceTests(unittest.TestCase):
@@ -79,6 +79,42 @@ class EndpointEvidenceTests(unittest.TestCase):
         self.assertEqual(fifth["cross_domain_regressions_pp"], {"dynamics": -2, "loudness": -1})
         self.assertEqual(evidence["cross_domain_regression_actions"],
                          [SEQUENTIAL_SEQUENCE[1], SEQUENTIAL_SEQUENCE[4]])
+
+    def test_loudness_first_measured_headroom_and_veto_counts(self):
+        actions = []
+        graphs = ["Mixed ordinary graph: initial SHA256=" + "d"*64]
+        prior = "d"*64
+        for i, phase in enumerate(LOUDNESS_FIRST_SEQUENCE):
+            if i == 0:
+                row = self.joint.replace("Joint:", phase + ":")
+                row += "\nFixed M16 linear peak: 0.5\nActual M16 linear peak: 1.0"
+                after = "e"*64
+            else:
+                row = self.sequential.replace("Sequential-Tonal:", phase + ":")
+                row += "\nFixed M16 linear peak: 1.0"
+                after = prior
+            row += "\nSeed safety: observed=4 peak_rejected=3 protected_rejected=2 stereo_rejected=1"
+            actions.append(row)
+            graphs.append(f"Mixed ordinary graph {phase}: before={prior} after={after} elapsed=0:09.2")
+            prior = after
+        graphs.append("Mixed ordinary graph: archive before=" + prior + " reopened=" + "f"*64
+                      + " nodes bindings and PCM identical")
+        report = "\n".join([self.initial, *actions, self.archive, *graphs])
+        result = attach_headroom_evidence(
+            attach_graph_evidence(parse_report(report, LOUDNESS_FIRST_SEQUENCE), report), report)
+        first, second = result["actions"][:2]
+        self.assertAlmostEqual(first["headroom_before_db"], 6.020599913279624)
+        self.assertEqual(first["headroom_after_db"], 0.0)
+        self.assertAlmostEqual(first["headroom_delta_db"], -6.020599913279624)
+        self.assertEqual(second["seed_safety"]["peak_rejected"], 3)
+        self.assertIsNone(second["actual_peak_linear"])
+        self.assertEqual(second["headroom_after_db"], 0.0)
+        for bad in (report.replace("observed=4 peak_rejected=3", "observed=2 peak_rejected=3"),
+                    report.replace("Actual M16 linear peak: 1.0", "Actual M16 linear peak: 0.9"),
+                    report.replace("Fixed M16 linear peak: 0.5", "Fixed M16 linear peak: nan"),
+                    report.replace("Fixed M16 linear peak: 0.5", "")):
+            with self.assertRaises(ValueError):
+                attach_headroom_evidence(parse_report(bad, LOUDNESS_FIRST_SEQUENCE), bad)
 
     def test_typed_graph_and_timing_bound_to_pcm_outcomes(self):
         report = self.graph_report()
