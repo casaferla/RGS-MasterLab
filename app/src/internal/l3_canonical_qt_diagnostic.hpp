@@ -45,13 +45,24 @@ struct QtDiagnosticResult final {
     std::size_t existing_seed_count{},additive_seed_count{};
     std::optional<m10_frozen::UnavailableObjectiveEvidence> fixed_objective_unavailable;
     std::optional<double> independently_measured_fixed_peak;
+    bool native_v2_owner_bridge{};
+    // Host verification is not Apply authority. V2 can enter the existing
+    // typed owner-review path only when explicitly admitted by this worker.
+    [[nodiscard]] bool proposal_ready_for_owner_review()const noexcept {
+        if(!search)return false;
+        const auto& run=search->experiment;
+        if(run.diagnostic_candidate_ready())return true;
+        return native_v2_owner_bridge&&existing_instance_search&&mixed_ordinary_search&&
+            run.engine.id==EngineId::v2&&run.engine.scope==EngineScope::qualification&&
+            run.host_summary().reconciled()&&run.host_verified_proposal_ready();
+    }
     [[nodiscard]] bool uses_ordinary_instance_scope()const noexcept {
         return recovered.has_value()||existing_instance_search;
     }
     [[nodiscard]] bool candidate_ready()const noexcept {
         return phase==QtDiagnosticPhase::completed&&apply_fixed&&apply_preview&&
             (recovered?recovered->fresh.conformance().native_numerical_evidence_passed():
-             search&&search->experiment.diagnostic_candidate_ready());
+             proposal_ready_for_owner_review());
     }
     [[nodiscard]] const CandidateDraft* candidate()const noexcept {
         if(recovered)return &recovered->candidate;
@@ -91,6 +102,7 @@ struct QtDiagnosticResult final {
         &ordinary_session->policy!=&policy||!permissions.allow_ordinary_additions||
         experiment.recover_legacy_ordinary))return out;
     if(!experiment.existing_instance_ordinary&&ordinary_session)return out;
+    out.native_v2_owner_bridge=native_v2;
     const auto cancelled=[&](){return cancellation&&cancellation->load(std::memory_order_acquire);};
     if(cancelled()){out.phase=QtDiagnosticPhase::cancelled;return out;}
     if(!captured.execution_registry||!captured.current.job.fixed_only()||
@@ -238,7 +250,7 @@ struct QtDiagnosticResult final {
             policy.exact_generation,policy.amount,policy.requested,policy.independent_ceiling_db_tp,
             policy.file_based_lra_policy_attested,std::move(allocate),protected_ids,cancellation);
     if(cancelled()){out.search.reset();out.phase=QtDiagnosticPhase::cancelled;return out;}
-    if(qualify_live_owner_bridge&&out.search&&out.search->experiment.diagnostic_candidate_ready()) {
+    if(qualify_live_owner_bridge&&out.proposal_ready_for_owner_review()) {
         canonical_owner_trace("worker Apply preview begin");
         const auto& candidate=out.search->experiment;
         const auto empty=dsp::ProcessingChain::restore(*owners.frozen_registry,
