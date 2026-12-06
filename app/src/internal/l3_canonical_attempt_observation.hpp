@@ -15,10 +15,19 @@ struct AttemptObservation final {
     std::optional<m11_frozen::NativeStereoSafetyResult> stereo_reason{};
     std::optional<m11_frozen::NativeStereoRawSafety> stereo_raw{};
     m11_frozen::NoRegressionResult protected_reason{};
+    // Preserve native close-population evidence even for rejected
+    // exploratory trials. Reporting only; never consulted by selection.
+    std::array<m08_frozen::DomainDistanceEvidence,4> native_distances{};
+    std::array<std::optional<double>,4> native_coverage{};
+    bool native_population_current{};
 };
 [[nodiscard]] inline AttemptObservation summarize_attempt(const NativeDraftQualification& evidence) {
     AttemptObservation out;
     out.raw_target=evidence.target.j_target;
+    out.native_population_current=evidence.proximity.canonical_population_current;
+    out.native_distances=evidence.proximity.distances;
+    for(std::size_t i=0;i<out.native_coverage.size();++i)
+        out.native_coverage[i]=evidence.proximity.domains[i].effective_coverage;
     out.full_m16_peak=evidence.full_m16_peak;
     out.domain_target=evidence.target.domain_loss;
     for(std::size_t i=0;i<out.domain_proximity.size();++i)
