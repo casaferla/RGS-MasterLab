@@ -516,6 +516,26 @@ jobs:
           }
           if (Select-String -LiteralPath $report -SimpleMatch 'Maximum amount of warnings exceeded' -Quiet) { throw 'L3_COMPATIBILITY_TRUNCATED' }
           Copy-Item -LiteralPath $report -Destination $bench
+      - name: Qualify known solution native generator smoke
+        shell: pwsh
+        run: |
+          $stage=Join-Path $env:GITHUB_WORKSPACE 'build-l3-package/stage/L3-INTEGRATED-NONFQ'
+          $bench=Join-Path $stage 'benchmark'
+          $env:PATH="$bench;$stage/bin;$env:PATH"
+          $env:RGSML_PLAYBACK_FIR_ROOT=Join-Path $stage 'bin/resources/fir'
+          $env:RGSML_L3_E2E_RATE='44100'
+          $env:RGSML_L3_KNOWN_SOLUTION_GENERATE='smoke'
+          $env:QTEST_FUNCTION_TIMEOUT='600000'
+          $report=Join-Path $env:RUNNER_TEMP 'l3-known-solution-generator-smoke.txt'
+          & (Join-Path $bench 'rgsml_project_session_tests.exe') 'nativeMeasuredWinnerUsesRealQtM12AndM13:44k1' -maxwarnings 0 -o "$report,txt"
+          $code=$LASTEXITCODE
+          if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report -Tail 100 | Write-Host }
+          if ($code -ne 0 -or !(Test-Path -LiteralPath $report)) { throw "L3_KNOWN_GENERATOR_FAILURE exit=$code" }
+          foreach ($case in @('identity','gain','stereo')) {
+            $pattern='Known solution generated: case='+$case+' graph=[0-9a-f]{64} frames=[0-9]+ rate=44100 exact_readback=1'
+            if (!(Select-String -LiteralPath $report -Pattern $pattern -Quiet)) { throw "L3_KNOWN_GENERATOR_WITNESS_MISSING=$case" }
+          }
+          Copy-Item -LiteralPath $report -Destination $bench
       - name: Qualify short native AutoMatch ViewModel lifecycle at six rates
         shell: pwsh
         run: |
