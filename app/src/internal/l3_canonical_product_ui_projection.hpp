@@ -60,9 +60,23 @@ namespace rgsml::app::l3_automatch::canonical {
     const auto& run=diagnostic.search->experiment;
     text+=QStringLiteral("\nHost terminal: ")+QString::fromLatin1(engine_terminal_name(run.host_summary().terminal));
     std::size_t measured=0U,admissible=0U,seedCount=0U,complementCount=0U,repairCount=0U,tonalGainCount=0U,refinementCount=0U;
+    // Counts overlap: one rejected seed can violate several independent
+    // gates. An absent observation is not evidence that a gate passed.
+    std::size_t seedObserved=0U,seedPeakRejected=0U,seedProtectedRejected=0U,seedStereoRejected=0U;
     for(const auto& trial:run.search.screen.trials){
         ++seedCount;measured+=trial.measured?1U:0U;admissible+=trial.admissible?1U:0U;
+        if(!trial.observation)continue;
+        ++seedObserved;
+        if(!trial.admissible){
+            const auto& o=*trial.observation;
+            seedPeakRejected+=o.peak_pass?0U:1U;
+            seedProtectedRejected+=o.protected_pass?0U:1U;
+            seedStereoRejected+=o.stereo_pass?0U:1U;
+        }
     }
+    text+=QStringLiteral("\nSeed safety: observed=%1 peak_rejected=%2 protected_rejected=%3 stereo_rejected=%4")
+        .arg(static_cast<qulonglong>(seedObserved)).arg(static_cast<qulonglong>(seedPeakRejected))
+        .arg(static_cast<qulonglong>(seedProtectedRejected)).arg(static_cast<qulonglong>(seedStereoRejected));
     if(run.search.complements)for(const auto& item:run.search.complements->attempts){
         ++complementCount;measured+=item.trial.measured?1U:0U;admissible+=item.trial.admissible?1U:0U;
     }
