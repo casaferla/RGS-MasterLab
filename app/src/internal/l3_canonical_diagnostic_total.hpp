@@ -42,7 +42,7 @@ struct CanonicalDiagnosticTotal final {
     const auto count=delta_complexity(baseline,candidate);
     const auto penalty=canonical_margin_penalties(fixed,measured.native_population,context.amount);
     if(!score||!count||!penalty)return {};
-    const auto c=m10_frozen::complexity_cost(count->modules,count->bands);
+    const auto c=canonical_delta_complexity_cost(*count);
     if(!c)return {};
     double total=score->diagnostic_j+0.01*(*c);
     for(double p:*penalty)total+=p;
