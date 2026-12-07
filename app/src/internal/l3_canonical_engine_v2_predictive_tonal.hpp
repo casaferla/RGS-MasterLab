@@ -205,6 +205,7 @@ struct PredictableTonalEffect final {
         const auto global=v2_global_tonal_candidate(request,stream,fixed,amount,
             bank_pool->global_tonal_dictionary,cancellation);
         if(global&&global->entry.candidate){
+            audit.global_ready=true;
             global_pool.entries.push_back(global->entry);
             global_pool.anchors.push_back(global->anchor);
             if(global->entry.candidate->chain.instances().size()>request.baseline.chain.instances().size())
@@ -351,6 +352,7 @@ struct PredictableTonalEffect final {
         stream.entries[index]=std::move(entry);stream.anchors[index]=*rebound;
     }
     stream.predictive_tonal=PredictiveTonalWitness{index,*zero_loss,best,energy};
+    audit.global_inserted=parent.source==&global_pool;
     audit.state=PredictiveTonalState::inserted;
     return valid_host_seed_output(request,stream);
 }
