@@ -44,7 +44,7 @@ struct MixedOrdinaryNativeSearch final {
     const auto stopped=[&]{return cancellation&&cancellation->load(std::memory_order_acquire);};
     stage("qualification_context");
     if(stopped()||!allocate||!permissions.allow_ordinary_additions||!file_based_lra_policy_attested||
-       !valid_search_budget(budget)||budget.complement_attempts||budget.peak_repair_attempts||budget.tonal_gain_attempts||
+       !valid_search_budget(budget)||budget.complement_attempts||budget.peak_repair_attempts||budget.tonal_gain_attempts||budget.mbeq_repair_attempts||
        !qualification_context(owners,fixed,generation,amount,requested,independent_ceiling)||
        baseline.registry!=owners.frozen_registry||!baseline.matches(owners.frozen_manual,owners.frozen_manual_bindings)||
        !original_pair_matches_product_owner(originals,owners.current_owner))return {};
@@ -57,7 +57,7 @@ struct MixedOrdinaryNativeSearch final {
         return derive_canonical_native_bank(baseline,owners,originals,fixed,spec,generation,
             amount,requested,independent_ceiling,checked_allocate,protected_ids);
     };
-    const auto effective_budget=engine.id==EngineId::v2&&
+    auto effective_budget=engine.id==EngineId::v2&&
         std::count(gate.corrective.begin(),gate.corrective.end(),true)>=2?
         v2_joint_complement_budget(budget,gate.corrective[0]&&gate.corrective[2]):budget;
     const EngineSeedRequest seed_request{baseline,rate,gate.corrective,independent_ceiling,
@@ -127,6 +127,15 @@ struct MixedOrdinaryNativeSearch final {
            budget.total_attempts+OperatingHeadroomExperiment::prefix_cap!=32U||
            !apply_operating_headroom_experiment(seed_request,*stream,
                owners.current_prepared->view(),owners.maximum_block_frames,allocate,*headroom_experiment,cancellation))return {};
+    }
+    // Reserve repair capacity only when an actual MBEQ seed exists.
+    // The total cap and independent fresh reserve are never enlarged.
+    if(engine.id==EngineId::v2&&!headroom_experiment&&
+       stream->mbeq_audit.state==MbeqSeedState::inserted){
+        for(std::uint32_t count:{2U,1U}){
+            auto proposal=effective_budget;proposal.mbeq_repair_attempts=count;
+            if(valid_search_budget(proposal)){effective_budget=proposal;break;}
+        }
     }
     stage("host_seed_validation");
     if(!valid_host_seed_output(seed_request,*stream))return {};
