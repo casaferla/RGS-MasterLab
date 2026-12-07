@@ -38,7 +38,7 @@ struct Fit final {
     const auto stopped=[&]{return cancellation&&cancellation->load(std::memory_order_acquire);};
     const auto cap=owner_band_ids.size();
     constexpr bool conservative=true;
-    if(stopped()||(cap!=6U&&cap!=24U&&cap!=32U))return {};
+    if(stopped()||cap==0U||cap>32U)return {};
     std::set<core::Uuid> unique;
     for(const auto& id:owner_band_ids)if(id.is_nil()||!unique.insert(id).second)return {};
     if(!fixed.measured_fixed_tonal_spectrum||!fixed.original_definition_authority||
@@ -72,11 +72,28 @@ struct Fit final {
            (!conservative||grid[i].center_hz>=200.0))
             centers.push_back(grid[i].center_hz);
     if(centers.size()<cap)return {};
-    const double spacing=std::log2(centers.back()/centers.front())/static_cast<double>(cap-1U);
-    const double q=(std::clamp)(1.0/(2.0*std::sinh(std::log(2.0)*spacing/2.0)),0.35,4.0);
+    // Residual module capacity can be any integer 1..32. The original
+    // unrestricted 6/24/32 fits retain the same spacing and initialization.
     std::vector<Band> bands;
-    for(std::size_t i=0;i<cap;++i){
-        bands.push_back({owner_band_ids[i],centers[i*(centers.size()-1U)/(cap-1U)],0.0,q});
+    if(cap==1U){
+        // Pick the strongest weighted corrective T01 residual, never
+        // a protected cell; the full M20 objective still decides gains.
+        std::optional<double> hz;
+        double priority=0.0;
+        for(const auto& cell:*targets){
+            if(cell.binding!=0U||cell.guard||cell.component>=grid.size())continue;
+            const auto f=grid[cell.component].center_hz;
+            if(std::find(centers.begin(),centers.end(),f)==centers.end()||cell.scale<=0.0)continue;
+            const auto p=cell.weight*std::abs(cell.target/cell.scale);
+            if(std::isfinite(p)&&p>priority){hz=f;priority=p;}
+        }
+        if(!hz)return {};
+        bands.push_back({owner_band_ids.front(),*hz,0.0,1.4});
+    }else{
+        const double spacing=std::log2(centers.back()/centers.front())/static_cast<double>(cap-1U);
+        const double q=(std::clamp)(1.0/(2.0*std::sinh(std::log(2.0)*spacing/2.0)),0.35,4.0);
+        for(std::size_t i=0;i<cap;++i)
+            bands.push_back({owner_band_ids[i],centers[i*(centers.size()-1U)/(cap-1U)],0.0,q});
     }
     std::vector<double> cascade(frequencies.size(),0.0);
     std::vector<std::vector<double>> response(cap,cascade);
