@@ -3902,11 +3902,11 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             const auto repairCount=result.search.mbeq_repairs?result.search.mbeq_repairs->attempts.size():0U;
             QVERIFY(repairCount<=(v2?2U:0U));
             if(v2){
-                const auto& audit=run->stream.mbeq_audit;
+                const auto& mbeqAudit=run->stream.mbeq_audit;
                 qInfo("V2 AB MBEQ proposal arm=%s state=%u index=%lld capacity=%zu active=%zu strength=%.17g zero=%.17g proxy=%.17g reused=%d free=%zu",
-                    label,static_cast<unsigned>(audit.state),audit.stream_index?static_cast<long long>(*audit.stream_index):-1LL,
-                    audit.capacity,audit.active_bands,audit.strength,audit.zero_loss,audit.proxy_cost,
-                    audit.reused_existing?1:0,audit.reuse_capacity);
+                    label,static_cast<unsigned>(mbeqAudit.state),mbeqAudit.stream_index?static_cast<long long>(*mbeqAudit.stream_index):-1LL,
+                    mbeqAudit.capacity,mbeqAudit.active_bands,mbeqAudit.strength,mbeqAudit.zero_loss,mbeqAudit.proxy_cost,
+                    mbeqAudit.reused_existing?1:0,mbeqAudit.reuse_capacity);
                 qInfo("V2 AB MBEQ repair arm=%s attempts=%zu winner=%d",label,repairCount,
                     result.search.mbeq_repairs&&result.search.mbeq_repairs->winner?1:0);
                 if(result.search.mbeq_repairs)for(const auto& item:result.search.mbeq_repairs->attempts)
