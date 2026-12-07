@@ -1444,6 +1444,110 @@ private slots:
         QVERIFY(!mb::project_d10(absent,amount,proposal,0.5));
         QVERIFY(!mb::select_d10(absent,amount,proposal,&cancelled));
     }
+    void multibandV2NativeFitKnownPeq() {
+        namespace m10=a::m10_frozen;
+        namespace mb=canonical::mbeq_v2;
+        const auto base=canonical_fixture(false);QVERIFY(base);
+        const auto fs=core::SampleRate::create(48000);
+        const auto frames=core::FrameCount::create(48000*12);
+        const auto block=core::FrameCount::create(4096);
+        QVERIFY(fs&&frames&&block);
+        const auto format=audio::AudioFormat::create(*fs.value(),audio::ChannelLayout::MONO_C);
+        QVERIFY(format);
+        auto source=audio::AudioBuffer::create(*format.value(),audio::FrameDomainId::SOURCE_PROCESSING_RATE,
+            core::FrameIndex{0},*frames.value());
+        QVERIFY(source);
+        const auto samples=source.value()->mutable_view().channel(0);
+        QVERIFY(samples);
+        // Broadband deterministic signal and varying envelope. Oracle is
+        // the actual PEQ renderer, not the MBEQ predictor or its target grid.
+        std::uint32_t rng=0x5d0c29a1U;
+        for(std::size_t i=0;i<samples.value()->size();++i){
+            rng=1664525U*rng+1013904223U;
+            const double noise=2.0*static_cast<double>(rng)/4294967295.0-1.0;
+            const double t=static_cast<double>(i)/48000.0;
+            const double env=0.72+0.25*std::sin(2.0*std::numbers::pi*0.8*t);
+            (*samples.value())[i]=env*(0.17*noise+
+                0.07*std::sin(2.0*std::numbers::pi*55.0*t)+
+                0.04*std::sin(2.0*std::numbers::pi*440.0*t));
+        }
+        const auto empty=dsp::ProcessingChain::restore(*base->registry,base->chain.context(),1U,{});
+        QVERIFY(empty);
+        const auto clean=render::RenderRequest::create(source.value()->view(),source.value()->view().absolute_range(),
+            *empty.value(),{},*block.value());QVERIFY(clean);
+        auto pcm=render::render_preview(*clean.value(),*base->registry);QVERIFY(pcm);
+        const auto prepared=std::make_shared<const render::RenderResult>(std::move(*pcm.value()));
+        const auto oracleBand=dsp::EqBandParameters::create(uuid("be000000-0000-4000-8000-000000000790"),
+            true,dsp::EqFilterType::BELL,dsp::EqRouting::STEREO,dsp::BellPayload{3000.0,-3.0,1.4});
+        QVERIFY(oracleBand);
+        const auto oracleEq=dsp::ParametricEqParameters::create({*oracleBand.value()});QVERIFY(oracleEq);
+        const canonical::SlotEdit edit{canonical::Slot::peq,base->bindings[1].instance_id,*oracleEq.value(),false};
+        const auto oracle=canonical::draft(*base,std::span<const canonical::SlotEdit>{&edit,1});QVERIFY(oracle);
+        const auto goldRequest=render::RenderRequest::create(source.value()->view(),source.value()->view().absolute_range(),
+            oracle->chain,oracle->bindings,*block.value());QVERIFY(goldRequest);
+        const auto gold=render::render_preview(*goldRequest.value(),*base->registry);QVERIFY(gold);
+        const a::OfflineProductOwnerStamp stamp{81U,82U,83U,"mbeq-native-fit","source","mbeq-native-fit","reference"};
+        const auto common=a::build_current_native_common_analysis_spec(48000,48000,true);
+        QVERIFY(common);
+        const auto pair=a::measure_original_prepared_reference_native_once(prepared->buffer(),
+            a::native_product_original_identity(stamp,a::OriginalProductRole::prepared),common->prepared,
+            gold.value()->buffer(),a::native_product_original_identity(stamp,a::OriginalProductRole::reference),
+            common->reference,common->common,1e-12,true,true,true);
+        QVERIFY(pair);
+        auto spec=common->prepared;
+        QVERIFY(a::bind_product_native_fft_metadata(spec,48000U));
+        QVERIFY(a::bind_original_pair_profile_common(spec,*pair.value()));
+        m10::NativeDefinitionPolicy definitions;
+        definitions.exact_density_floor=1e-12;
+        definitions.exact_current_registry_and_phase6_policy_attested=true;
+        for(std::size_t i=0;i<definitions.records.size();++i){
+            const auto& binding=a::m07_frozen::kBindings[i];
+            definitions.records[i]={std::string(binding.binding_id),std::string(binding.source_feature_id),
+                "mbeq-native-fit-"+std::to_string(i)};
+        }
+        definitions.records[9].exact_dependency=definitions.records[8].exact_dependency;
+        const m10::P2NativeProductWorkerScope owners{stamp,prepared,base->registry,
+            base->chain,base->bindings,*block.value(),true};
+        const std::string generation="mbeq-native-fit-generation",fixedTicket="mbeq-native-fit-fixed";
+        const auto fixed=m10::measure_current_product_fixed(owners,*pair.value(),spec,generation,
+            fixedTicket,1U,true,true,[&](const a::M10P2FullNativeEvidence& measured){
+                return m10::build_current_native_definitions(definitions,*pair.value(),measured,stamp,fixedTicket,spec);
+            });
+        QVERIFY(fixed);
+        QVERIFY(fixed->measured_fixed_tonal_spectrum&&fixed->measured_fixed_spectral_energy);
+        const a::m08_frozen::AmountConfig amount{1.0,{1.0,1.0,1.0,1.0},1U};
+        std::vector<core::Uuid> ids;
+        for(std::size_t i=0;i<32U;++i){
+            core::Uuid::Bytes bytes{};bytes[0]=0xfa;bytes[6]=0x40;bytes[8]=0x80;
+            bytes[15]=static_cast<std::uint8_t>(i+1U);ids.emplace_back(bytes);
+        }
+        // Solver receives only authenticated Fixed and owner IDs, never
+        // the oracle graph or parameters.
+        const auto fit=mb::fit(*fixed,amount,std::span<const core::Uuid>{ids}.first(6U));
+        QVERIFY2(fit,"authenticated native MBEQ fit unavailable");
+        qInfo("MBEQ native known PEQ fit: zero=%.12g fit=%.12g guard=%.12g calls=%zu",
+            fit->zero_loss,fit->loss,fit->guard_excess,fit->evaluations);
+        QVERIFY(fit->payload&&fit->loss<fit->zero_loss&&!fit->authorizes_apply());
+        const auto projection=mb::project_d10(*fixed,amount,*fit,0.5);
+        QVERIFY2(projection,"authenticated native D10 projection unavailable");
+        QVERIFY(std::isfinite(projection->tonal_loss)&&std::isfinite(projection->max_d10_excess));
+        const auto adaptive=mb::adaptive_proposal(*fixed,amount,ids);
+        QVERIFY2(adaptive,"known-PEQ adaptive proposal unavailable");
+        QVERIFY(!adaptive->authorizes_apply()&&adaptive->proxy_cost<adaptive->fitted.zero_loss);
+        QVERIFY(adaptive->projected.tonal_excess<=1e-9&&adaptive->projected.max_d10_excess<=1e-9);
+        for(const auto& band:adaptive->parameters.bands())
+            QVERIFY(std::find(ids.begin(),ids.end(),band.band_id())!=ids.end());
+        auto forged=*fixed;
+        QVERIFY(!forged.exact_definition_authority_content.empty());
+        forged.exact_definition_authority_content.back()^=0x01;
+        QVERIFY(!mb::adaptive_proposal(forged,amount,ids));
+        auto duplicate=ids;duplicate.back()=duplicate.front();
+        QVERIFY(!mb::adaptive_proposal(*fixed,amount,duplicate));
+        const std::atomic<bool> cancelled{true};
+        QVERIFY(!mb::adaptive_proposal(*fixed,amount,ids,&cancelled));
+        qInfo("MBEQ native adaptive cap=%zu active=%zu strength=%.6g cost=%.12g; proposal only",
+            adaptive->fitted.cap,adaptive->parameters.bands().size(),adaptive->projected.strength,adaptive->proxy_cost);
+    }
     void canonicalM20PredictorUsesNativePsdAndScalarDefinitions() {
         // A protected cell's native interval is not a weighted average.
         // Predicted excursions beyond it add a separate proxy penalty.
