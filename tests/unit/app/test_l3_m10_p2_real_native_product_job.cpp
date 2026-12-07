@@ -5,6 +5,7 @@
 #include "internal/l3_canonical_dynamics_augmentation.hpp"
 #include "internal/l3_canonical_tonal_joint_refit.hpp"
 #include "internal/l3_canonical_m20_tonal_prediction.hpp"
+#include "internal/l3_canonical_mbeq_v2_d10.hpp"
 #include "internal/l3_canonical_engine_v2_predictive_tonal.hpp"
 #include "internal/l3_canonical_m19_predictive_gain.hpp"
 #include "internal/l3_canonical_measured_tonal_gain.hpp"
@@ -1387,6 +1388,61 @@ private slots:
         const auto lower=canonical::bounded_predictive_gain_trim(-9.0,1.0,0.9,0.0);
         QVERIFY(lower);QCOMPARE(*lower,-3.0);
         QVERIFY(!canonical::bounded_predictive_gain_trim(1.0,1.0,0.0,0.0));
+    }
+    void multibandV2TypedStrengthAndEvidenceGuards() {
+        namespace mb=canonical::mbeq_v2;
+        std::vector<core::Uuid> ids;
+        std::vector<dsp::EqBandParameters> bands;
+        for(std::size_t i=0;i<32U;++i){
+            core::Uuid::Bytes bytes{};bytes[0]=0xfa;bytes[6]=0x40;bytes[8]=0x80;
+            bytes[15]=static_cast<std::uint8_t>(i+1U);
+            ids.emplace_back(bytes);
+            const auto band=mb::payload({ids.back(),300.0+100.0*static_cast<double>(i),
+                i%2U?1.0:-2.0,1.4});
+            QVERIFY(band);bands.push_back(*band.value());
+        }
+        const auto typed=dsp::MultiBandEqParameters::create(bands);QVERIFY(typed);
+        const auto scaled=mb::scaled_payload(*typed.value(),0.5);QVERIFY(scaled);
+        QCOMPARE(scaled->bands().size(),std::size_t{32});
+        for(std::size_t i=0;i<bands.size();++i){
+            const auto& original=bands[i];const auto& next=scaled->bands()[i];
+            QVERIFY(original.band_id()==next.band_id());
+            QVERIFY(original.routing()==next.routing()&&original.enabled()==next.enabled());
+            const auto old=std::get<dsp::BellPayload>(original.payload());
+            const auto now=std::get<dsp::BellPayload>(next.payload());
+            QCOMPARE(now.frequency_hz,old.frequency_hz);
+            QCOMPARE(now.q,old.q);
+            QCOMPARE(now.gain_db,old.gain_db*0.5);
+        }
+        QVERIFY(!mb::scaled_payload(*typed.value(),0.0));
+        QVERIFY(!mb::scaled_payload(*typed.value(),1.1));
+        QVERIFY(!mb::scaled_payload(*typed.value(),std::numeric_limits<double>::quiet_NaN()));
+        const auto rate=core::SampleRate::create(48000);QVERIFY(rate);
+        const std::vector<double> hz{20.0,100.0,1000.0,4000.0,16000.0};
+        const auto direct=dsp::evaluate_multiband_eq_response(*scaled,hz,*rate.value());QVERIFY(direct);
+        std::vector<double> cascade(hz.size(),0.0);
+        for(std::size_t first=0;first<scaled->bands().size();first+=6U){
+            const auto last=(std::min)(first+6U,scaled->bands().size());
+            const auto block=dsp::ParametricEqParameters::create(
+                {scaled->bands().begin()+static_cast<std::ptrdiff_t>(first),
+                 scaled->bands().begin()+static_cast<std::ptrdiff_t>(last)});
+            QVERIFY(block);
+            const auto response=dsp::evaluate_parametric_eq_response(*block.value(),hz,*rate.value());QVERIFY(response);
+            for(std::size_t i=0;i<hz.size();++i)cascade[i]+=(*response.value())[i].magnitude_db;
+        }
+        for(std::size_t i=0;i<hz.size();++i)
+            QVERIFY(std::abs(cascade[i]-(*direct.value())[i].magnitude_db)<1e-8);
+        const a::m11_frozen::NativeFixedPopulation absent;
+        const a::m08_frozen::AmountConfig amount{1.0,{1.0,1.0,1.0,1.0},1U};
+        QVERIFY(!mb::fit(absent,amount,ids));
+        auto duplicate=ids;duplicate.back()=duplicate.front();
+        QVERIFY(!mb::fit(absent,amount,duplicate));
+        const std::atomic<bool> cancelled{true};
+        QVERIFY(!mb::fit(absent,amount,ids,&cancelled));
+        mb::Fit proposal;proposal.cap=32U;proposal.payload=*typed.value();
+        QVERIFY(!proposal.authorizes_apply());
+        QVERIFY(!mb::project_d10(absent,amount,proposal,0.5));
+        QVERIFY(!mb::select_d10(absent,amount,proposal,&cancelled));
     }
     void canonicalM20PredictorUsesNativePsdAndScalarDefinitions() {
         // A protected cell's native interval is not a weighted average.
