@@ -3,6 +3,7 @@ add_library(rgsml_dsp STATIC
     src/gain_parameters.cpp
     src/gain_module.cpp
     src/parametric_eq_parameters.cpp
+    src/multiband_eq_parameters.cpp
     src/dynamic_eq_parameters.cpp
     src/internal/dynamic_eq_c01_coefficients.cpp
     src/internal/dynamic_eq_c01_engine.cpp
