@@ -989,8 +989,8 @@ QStringList AutoMatchViewModel::evaluating_dsp_types()const {
     if(!searching)return out;
     const auto mask=activity_snapshot_;
     for(std::size_t i=0;i<a::candidate_activity_types.size();++i) {
-        if(!(mask&(std::uint32_t{1}<<i)))continue;
         const auto type=a::candidate_activity_types[i];
+        if(!(mask&a::candidate_activity_bit(type)))continue;
         out.append(QString::fromLatin1(type.data(),static_cast<qsizetype>(type.size())));
     }
     return out;
