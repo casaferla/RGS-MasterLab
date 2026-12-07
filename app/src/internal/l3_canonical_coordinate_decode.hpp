@@ -58,14 +58,8 @@ namespace rgsml::app::l3_automatch::canonical {
     std::vector<SlotEdit> edits;
     for(std::size_t i=0;i<fields.size();++i){
         const auto& node=center.chain.instances()[i];
-        const auto slot=slot_for_type(node.module_type_id());
-        if(!slot){
-            // Preserve a previously installed MBEQ in every other
-            // same-size refinement; never silently grant edit authority.
-            if(node.module_type_id()==multiband_eq_type&&fields[i].empty()&&
-               center.bindings[i]==baseline.bindings[i]&&node==baseline.chain.instances()[i])continue;
-            return {};
-        }
+        const auto slot=ordinary_edit_slot(node.module_type_id());
+        if(!slot)return {};
         auto payload=center.bindings[i].parameters;
         if(!fields[i].empty()){
             auto proposed=apply_canonical_physical_fields(payload,fields[i]);
