@@ -1632,6 +1632,7 @@ private slots:
         allow.allow_existing_band_addition=true;
         const std::array<bool,4> tonal{true,false,false,false};
         const canonical::EngineSeedRequest request{*retained,48000,tonal,0.0,budget,allow,{},{}};
+        QCOMPARE(canonical::v2_mbeq_reuse_capacity(request),std::size_t{31});
         const auto reuse=canonical::stage_v2_mbeq_reuse(request,*residual.value());
         QVERIFY(reuse&&reuse->entry.candidate);
         const auto& candidate=*reuse->entry.candidate;
@@ -1644,6 +1645,23 @@ private slots:
         QVERIFY(delta&&delta->size()==1U&&delta->front().instance==instance);
         const auto& payload=std::get<dsp::MultiBandEqParameters>(delta->front().after);
         QVERIFY(payload.bands().size()==2U&&payload.bands().front()==*user.value());
+        const auto mbeqBit=a::candidate_activity_bit(canonical::multiband_eq_type);
+        const auto tonalBit=a::candidate_domain_bit(0U),stereoBit=a::candidate_domain_bit(2U);
+        QVERIFY(mbeqBit!=0U&&mbeqBit!=a::candidate_activity_bit("rgsml.dsp.parametric-eq"));
+        QVERIFY((mbeqBit&a::candidate_domain_mask)==0U);
+        QCOMPARE(a::candidate_activity_for_payload(canonical::multiband_eq_type,payload),mbeqBit|tonalBit|stereoBit);
+        QCOMPARE(a::candidate_activity_for_edit(canonical::multiband_eq_type,*userEq.value(),true,payload,true),mbeqBit|tonalBit);
+        const auto activity=std::make_shared<a::CandidateActivity>();
+        {
+            a::CandidateActivity::Scope scope{activity,mbeqBit|tonalBit};
+            QCOMPARE(activity->mask(),mbeqBit|tonalBit);
+            {
+                a::CandidateActivity::Scope companion{activity,stereoBit|mbeqBit};
+                QCOMPARE(activity->mask(),mbeqBit|tonalBit|stereoBit);
+            }
+            QCOMPARE(activity->mask(),mbeqBit|tonalBit);
+        }
+        QCOMPARE(activity->mask(),0U);
         const auto count=canonical::delta_complexity(*retained,candidate);
         QVERIFY(count&&count->mbeq&&count->bands==1U);
         const auto rebuilt=canonical::reconstruct_delta(*retained,*delta);
@@ -1695,6 +1713,22 @@ private slots:
         const auto fullBase=canonical::capture_additive_baseline(base->registry,fullGraph->chain,fullGraph->bindings,primary);
         QVERIFY(fullBase);
         const canonical::EngineSeedRequest fullRequest{*fullBase,48000,tonal,0.0,budget,allow,{},{}};
+        QCOMPARE(canonical::v2_mbeq_reuse_capacity(fullRequest),std::size_t{0});
+        auto almost=full;almost.pop_back();
+        const auto almostEq=dsp::MultiBandEqParameters::create(almost);QVERIFY(almostEq);
+        auto almostAdd=add;almostAdd.parameters=*almostEq.value();
+        const auto almostGraph=canonical::stage_ordinary_additions(base->registry,base->chain,base->bindings,
+            std::span<const canonical::OrdinaryAddition>{&almostAdd,1});QVERIFY(almostGraph);
+        const auto almostBase=canonical::capture_additive_baseline(base->registry,almostGraph->chain,almostGraph->bindings,primary);
+        QVERIFY(almostBase);
+        const canonical::EngineSeedRequest almostRequest{*almostBase,48000,tonal,0.0,budget,allow,{},{}};
+        QCOMPARE(canonical::v2_mbeq_reuse_capacity(almostRequest),std::size_t{1});
+        const auto lastBand=canonical::stage_v2_mbeq_reuse(almostRequest,*residual.value());
+        QVERIFY(lastBand&&lastBand->entry.candidate);
+        const auto lastDelta=canonical::draft_delta(*almostBase,*lastBand->entry.candidate);
+        QVERIFY(lastDelta&&lastDelta->size()==1U);
+        const auto& lastPayload=std::get<dsp::MultiBandEqParameters>(lastDelta->front().after);
+        QVERIFY(lastPayload.bands().size()==32U&&std::equal(almost.begin(),almost.end(),lastPayload.bands().begin()));
         QVERIFY(!canonical::stage_v2_mbeq_reuse(fullRequest,*residual.value()));
         const auto fallback=canonical::stage_v2_mbeq_seed(fullRequest,*residual.value(),
             id("be000000-0000-4000-8000-000000000795"));
@@ -1790,6 +1824,14 @@ private slots:
         QVERIFY(std::isfinite(projection->tonal_loss)&&std::isfinite(projection->max_d10_excess));
         const auto adaptive=mb::adaptive_proposal(*fixed,amount,ids);
         QVERIFY2(adaptive,"known-PEQ adaptive proposal unavailable");
+        const auto restricted=mb::adaptive_proposal(*fixed,amount,ids,nullptr,6U);
+        QVERIFY(restricted&&restricted->fitted.cap<=6U&&restricted->parameters.bands().size()<=6U);
+        QVERIFY(restricted->proxy_cost<restricted->fitted.zero_loss);
+        const auto single=mb::fit(*fixed,amount,std::span<const core::Uuid>{ids}.first(1U));
+        QVERIFY(single&&single->cap==1U);
+        if(single->payload)QVERIFY(single->payload->bands().size()==1U);
+        QVERIFY(!mb::adaptive_proposal(*fixed,amount,ids,nullptr,0U));
+        QVERIFY(!mb::adaptive_proposal(*fixed,amount,ids,nullptr,33U));
         QVERIFY(!adaptive->authorizes_apply()&&adaptive->proxy_cost<adaptive->fitted.zero_loss);
         QVERIFY(adaptive->projected.tonal_excess<=1e-9&&adaptive->projected.max_d10_excess<=1e-9);
         for(const auto& band:adaptive->parameters.bands())
