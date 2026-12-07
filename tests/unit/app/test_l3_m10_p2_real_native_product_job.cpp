@@ -1844,6 +1844,25 @@ private slots:
             const auto total=canonical::canonical_diagnostic_total(*base,candidate,candidate,*observed,*fixed,stream.anchors.front());
             QVERIFY(total&&total->delta.mbeq&&total->delta.bands==stream.mbeq_audit.active_bands);
         }
+        // Complete the same host search with one actual MBEQ seed,
+        // measured IDIR and independent fresh replay. This intentionally
+        // does not claim Product publication or full mixed-pool victory.
+        const auto engine=canonical::resolve_engine("V2",1U,canonical::EngineScope::qualification);
+        QVERIFY(engine);
+        const auto full=canonical::run_native_search_experiment(*base,stream.entries,owners,*pair.value(),*fixed,
+            spec,generation,amount,requested,0.0,true,budget,allow,
+            [&](const canonical::CandidateDraft& selected){return stream.anchor_for(selected);},
+            nullptr,nullptr,nullptr,*engine);
+        QVERIFY(full);
+        QVERIFY(full->host_summary().reconciled());
+        QVERIFY(full->host_verified_proposal_ready());
+        QCOMPARE(full->fresh_attempts,std::size_t{1});
+        QVERIFY(full->fresh&&full->fresh->conformance().native_numerical_evidence_passed());
+        QVERIFY(full->selected_candidate&&full->total&&full->total->delta.mbeq);
+        QVERIFY(full->total_attempts()<=budget.total_attempts&&!full->authorizes_apply());
+        qInfo("MBEQ native full host route: attempts=%zu fresh PASS J=%.12g",
+            full->total_attempts(),full->total->raw_target);
+
 
     }
     void canonicalM20PredictorUsesNativePsdAndScalarDefinitions() {
