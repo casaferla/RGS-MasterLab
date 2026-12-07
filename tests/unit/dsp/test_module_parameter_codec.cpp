@@ -177,7 +177,7 @@ void ModuleParameterCodecTest::multibandEqStrictRoundTrip()
         R"(,{"bandId":"00000000-0000-4000-8000-000000000033","enabled":true,"filterType":"BELL","routing":"STEREO","frequencyHz":1000,"gainDb":0,"q":1})");
     const auto tooMany = decode_multiband_eq_parameters_json(oversized);
     QVERIFY(!tooMany);
-    QCOMPARE(tooMany.error()->code, rgsml::core::ErrorCode::OutOfRange);
+    QVERIFY(tooMany.error()->code() == rgsml::core::ErrorCode::OutOfRange);
     QVERIFY(!decode_multiband_eq_parameters_json(R"({"bands":[]})"));
     // Frozen PEQ bytes unchanged for the same six-band payload.
     bands.erase(bands.begin()+6,bands.end());
