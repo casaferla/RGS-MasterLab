@@ -139,6 +139,7 @@ private slots:
     void ownedP2AndGainRoundtripUpdateAndSuspend();
     void extraOrdinaryInstancesUseExistingTypedCarrier();
     void expandedOrdinaryProjectArchivePreservesPrimaryIdsAndExactBindings();
+    void multibandEqArchivePreserves32BandIdentity();
     void legacyCorrectionBridgePreservesOrderedDuplicateDSPsAndNativePCM();
 };
 void M12NativeProjectCarrierTest::extraOrdinaryInstancesUseExistingTypedCarrier() {
@@ -274,6 +275,69 @@ void M12NativeProjectCarrierTest::legacyCorrectionBridgePreservesOrderedDuplicat
         for(std::size_t k=0;k<a.value()->size();++k)
             QCOMPARE(std::bit_cast<std::uint64_t>((*a.value())[k]),std::bit_cast<std::uint64_t>((*b.value())[k]));
     }
+}
+
+void M12NativeProjectCarrierTest::multibandEqArchivePreserves32BandIdentity() {
+    namespace can=app::l3_automatch::canonical;
+    auto oldRegistry=dsp::ModuleRegistry::create_dsp_package_v1();QVERIFY(oldRegistry);
+    auto registry=dsp::ModuleRegistry::with_multiband_eq(*oldRegistry.value());QVERIFY(registry);
+    const auto primaryGain=id("de000000-0000-4000-8000-000000000001");
+    const auto primaryEq=id("de000000-0000-4000-8000-000000000002");
+    const auto compressor=id("de000000-0000-4000-8000-000000000003");
+    const auto extraEq=id("de000000-0000-4000-8000-000000000004");
+    const auto chainId=uuid("de000000-0000-4000-8000-000000000006");
+    auto live=app::MasteringChainState::create_default(*registry.value(),chainId,primaryGain,primaryEq,compressor);
+    QVERIFY(live);
+    auto owner=live.value()->registry_snapshot();QVERIFY(owner);
+    std::vector<dsp::EqBandParameters> bands;
+    for(std::size_t i=0;i<32U;++i){
+        core::Uuid::Bytes bytes{};bytes[0]=0xde;bytes[6]=0x40;bytes[8]=0x80;
+        bytes[14]=0x01;bytes[15]=static_cast<std::uint8_t>(i+1U);
+        const auto band=dsp::EqBandParameters::create(core::Uuid{bytes},i%3U!=0U,
+            dsp::EqFilterType::BELL,i%2U==0U?dsp::EqRouting::STEREO:dsp::EqRouting::MID,
+            dsp::BellPayload{100.0+100.0*static_cast<double>(i),-1.0,0.707});
+        QVERIFY(band);bands.push_back(*band.value());
+    }
+    const auto eq=dsp::MultiBandEqParameters::create(bands);QVERIFY(eq);
+    const auto priorBindings=live.value()->execution_bindings();
+    const auto prior=can::encode_instance_graph_carrier(chainId,live.value()->chain(),priorBindings,*owner);QVERIFY(prior);
+    project::ProjectDocument doc;
+    doc.projectId=uuid("de000000-0000-4000-8000-000000000008");
+    doc.displayName="MBEQ ordinary archive";
+    doc.sourceResourceId=uuid("de000000-0000-4000-8000-000000000009");
+    doc.resources.push_back({doc.sourceResourceId,"AUDIO",
+        {{"rgsml.windows.local-file","C:/source.wav","source.wav"}},std::nullopt});
+    doc.pipeline.masteringChainId=chainId;doc.chains.push_back(*prior);
+    const auto before=project::ProjectSnapshot::create(doc);QVERIFY(before);
+    const std::vector<can::OrdinaryAddition> additions{
+        {2U,extraEq,std::string(can::multiband_eq_type),*eq.value()}};
+    const auto stage=can::stage_ordinary_additions(owner,live.value()->chain(),priorBindings,additions);
+    QVERIFY(stage);
+    const auto draft=can::prepare_expanded_ordinary_additions_project(*before.value(),*live.value(),
+        stage->chain,stage->bindings);
+    QVERIFY(draft&&!draft->authorizes_project_commit());
+    const auto& modules=draft->after.document().chains.front().modules;
+    QCOMPARE(modules.size(),std::size_t{4});
+    QVERIFY(modules[2].typeId==can::multiband_eq_type);
+    QVERIFY(modules[2].parameterSchemaId==std::optional<std::string>{"rgsml.dsp.multiband-eq.parameters/1.0.0"});
+    QVERIFY(live.value()->execution_bindings()==priorBindings);
+    const auto zipped=std::make_shared<M12ZipStorage>();
+    QVERIFY(project::ProjectRepository::save_create_new(draft->after,
+        std::make_unique<M12ZipEndpoint>(zipped),
+        [zipped]()->core::Result<std::unique_ptr<core::IResourceReader>>{
+            return core::Result<std::unique_ptr<core::IResourceReader>>::success(std::make_unique<M12ZipEndpoint>(zipped));}));
+    const auto reopened=project::ProjectRepository::open(std::make_unique<M12ZipEndpoint>(zipped));
+    QVERIFY(reopened);
+    QVERIFY(m::m12_exact_project_snapshot_equal(draft->after,*reopened.value()));
+    auto state=can::stage_expanded_ordinary_project_restore(*reopened.value(),owner);
+    QVERIFY(state);
+    QVERIFY(state->execution_bindings()==stage->bindings);
+    const auto restored=state->execution_binding(extraEq);QVERIFY(restored);
+    const auto* typed=std::get_if<dsp::MultiBandEqParameters>(&restored->parameters);
+    QVERIFY(typed&&typed->bands()==bands);
+    QCOMPARE(state->eq_instance_id(),primaryEq);
+    const auto unsupported=std::make_shared<const dsp::ModuleRegistry>(*oldRegistry.value());
+    QVERIFY(!can::stage_expanded_ordinary_project_restore(*reopened.value(),unsupported));
 }
 
 void M12NativeProjectCarrierTest::expandedOrdinaryProjectArchivePreservesPrimaryIdsAndExactBindings() {
