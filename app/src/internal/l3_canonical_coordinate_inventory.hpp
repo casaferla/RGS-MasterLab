@@ -25,6 +25,20 @@ struct CoordinateInventory final {
            std::any_of(baseline.bindings.begin(),baseline.bindings.end(),[&](const auto& b){
                return b.instance_id==request.instance;
            }))return {};
+        // For a same-size MBEQ reuse only new residual bands may enter
+        // the search inventory. Pre-existing user coordinates remain frozen.
+        if(center.chain.instances().size()==baseline.chain.instances().size()){
+            const auto prior=std::find_if(baseline.bindings.begin(),baseline.bindings.end(),[&](const auto& binding){
+                return binding.instance_id==request.instance;
+            });
+            if(prior!=baseline.bindings.end()){
+                if(const auto* eq=std::get_if<dsp::MultiBandEqParameters>(&prior->parameters)){
+                    if(!request.band||std::any_of(eq->bands().begin(),eq->bands().end(),[&](const auto& band){
+                        return band.band_id()==*request.band;
+                    }))return {};
+                }
+            }
+        }
         const auto bound=bind_coordinate(center,request,sample_rate);
         if(!bound)return {};
         out.bindings.push_back(*bound);
