@@ -162,13 +162,17 @@ struct AdaptiveProposal final {
 [[nodiscard]] inline std::optional<AdaptiveProposal> adaptive_proposal(
     const a::m11_frozen::NativeFixedPopulation& fixed,
     const a::m08_frozen::AmountConfig& amount,std::span<const core::Uuid> owner_band_ids,
-    const std::atomic<bool>* cancellation=nullptr) {
-    if(owner_band_ids.size()!=32U)return {};
+    const std::atomic<bool>* cancellation=nullptr,std::size_t capacity=32U) {
+    if(owner_band_ids.size()!=32U||capacity==0U||capacity>32U)return {};
     const std::set<core::Uuid> unique(owner_band_ids.begin(),owner_band_ids.end());
     if(unique.size()!=owner_band_ids.size()||
        std::any_of(owner_band_ids.begin(),owner_band_ids.end(),[](const auto& id){return id.is_nil();}))return {};
     std::optional<AdaptiveProposal> best;
-    for(const std::size_t cap:{6U,24U,32U}){
+    std::array<std::size_t,3> caps{(std::min)(6U,static_cast<unsigned>(capacity)),(std::min)(24U,static_cast<unsigned>(capacity)),capacity};
+    std::size_t prior=0U;
+    for(const auto cap:caps){
+        if(cap==prior)continue;
+        prior=cap;
         if(cancellation&&cancellation->load(std::memory_order_acquire))return {};
         const auto candidate=fit(fixed,amount,owner_band_ids.first(cap),cancellation);
         if(!candidate||!candidate->payload)continue;
