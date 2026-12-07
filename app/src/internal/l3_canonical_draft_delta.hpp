@@ -18,7 +18,9 @@ struct SlotDelta final {
         const auto& old_payload=baseline.bindings[i].parameters;
         const auto& new_payload=candidate.bindings[i].parameters;
         if(old_payload==new_payload&&prior.user_bypass()==next.user_bypass())continue;
-        const auto role=slot_for_type(prior.module_type_id());
+        const auto role=ordinary_edit_slot(prior.module_type_id());
+        if(prior.module_type_id()==multiband_eq_type&&
+           !valid_mbeq_append_delta(old_payload,new_payload,prior.user_bypass(),next.user_bypass()))return {};
         if(!role)return {};
         result.push_back({*role,prior.instance_id(),old_payload,new_payload,
             prior.user_bypass(),next.user_bypass()});
@@ -35,7 +37,7 @@ struct SlotDelta final {
         const auto found=std::find_if(nodes.begin(),nodes.end(),[&](const auto& node){
             return node.instance_id()==item.instance;
         });
-        if(found==nodes.end()||slot_for_type(found->module_type_id())!=item.slot)return {};
+        if(found==nodes.end()||ordinary_edit_slot(found->module_type_id())!=item.slot)return {};
         const auto index=static_cast<std::size_t>(found-nodes.begin());
         if(index>=baseline.bindings.size()||baseline.bindings[index].instance_id!=item.instance||
            baseline.bindings[index].parameters!=item.before||found->user_bypass()!=item.prior_bypass)return {};
