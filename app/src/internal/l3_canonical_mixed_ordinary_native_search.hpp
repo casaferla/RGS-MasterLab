@@ -3,6 +3,7 @@
 #include "l3_canonical_engine_v2_mixed_seeds.hpp"
 #include "l3_canonical_engine_v2_frequency.hpp"
 #include "l3_canonical_engine_v2_predictive_tonal.hpp"
+#include "l3_canonical_engine_v2_mbeq_seed.hpp"
 #include "l3_canonical_engine_qualification_existing_seeds.hpp"
 #include "l3_canonical_host_seed_output.hpp"
 #include "l3_canonical_native_bank.hpp"
@@ -82,7 +83,16 @@ struct MixedOrdinaryNativeSearch final {
             return bank;
         };
         stage("v2_mixed_seeds");
-        auto proposed=build_engine_v2_mixed_seeds(seed_request,allocate,v2_bank,cancellation);
+        // Share one owner allocation collision ledger across the entire
+        // V2 operation, including unscheduled M09/PEQ hypotheses.
+        const auto protected_ids=seed_protected_ids(baseline,project_ids);
+        if(!protected_ids)return std::optional<MixedOrdinarySeedStream>{};
+        std::set<core::Uuid> issued(protected_ids->begin(),protected_ids->end());
+        const auto operation_allocate=[&](){
+            const auto next=allocate();
+            return !next.is_nil()&&issued.insert(next).second?next:core::Uuid{};
+        };
+        auto proposed=build_engine_v2_mixed_seeds(seed_request,operation_allocate,v2_bank,cancellation);
         if(!proposed)return std::optional<MixedOrdinarySeedStream>{};
         stage("v2_frequency_inventories");
         if(!extend_v2_frequency_inventories(seed_request,*proposed,authority,cancellation))
@@ -100,6 +110,11 @@ struct MixedOrdinaryNativeSearch final {
            !insert_v2_m19_compensated_tonal_seed(seed_request,*proposed,fixed,amount,cancellation)||
            !insert_v2_backoff_tonal_seed(seed_request,*proposed,cancellation,&fixed,&amount))
             return std::optional<MixedOrdinarySeedStream>{};
+        // Diagnostic headroom experiments retain their predeclared arms.
+        // Ordinary V2 uses the same candidate qualification and budget.
+        stage("v2_mbeq_augmentation");
+        if(!headroom_experiment&&!insert_v2_mbeq_seed(seed_request,*proposed,fixed,amount,
+            operation_allocate,cancellation))return std::optional<MixedOrdinarySeedStream>{};
         return proposed;
     });
     if(!stream)return {};
