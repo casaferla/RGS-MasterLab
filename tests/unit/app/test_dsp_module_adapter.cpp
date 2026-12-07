@@ -957,6 +957,38 @@ void DspModuleAdapterTest::testRemoveAdditionalOrdinaryOnlyByExactIdentity()
     QVERIFY(model.requestRemoveOrdinaryModule(str(extra2)));
     QCOMPARE(model.modules().size(),3);
     QVERIFY(state.execution_bindings()==base.value()->execution_bindings());
+
+    // Eight extra nodes are allowed; a ninth is rejected by the
+    // persistent owner even if the private graph was structurally valid.
+    std::vector<can::OrdinaryAddition> many;
+    for(std::size_t i=0;i<can::kMaxAdditionalOrdinaryProcessors+1U;++i){
+        core::Uuid::Bytes bytes{};bytes[0]=0xae;bytes[6]=0x40;bytes[8]=0x80;
+        bytes[14]=2;bytes[15]=static_cast<std::uint8_t>(i+1U);
+        const auto extra=dsp::ModuleInstanceId::from_uuid(core::Uuid{bytes});QVERIFY(extra);
+        many.push_back({2U,*extra.value(),"rgsml.dsp.gain",*gain.value()});
+    }
+    const auto nine=can::stage_ordinary_additions(state.registry_snapshot(),
+        state.chain(),state.execution_bindings(),many);QVERIFY(nine);
+    QVERIFY(!state.prepare_ordinary_additions_state(nine->chain,nine->bindings));
+    const auto ninth=many.back();many.pop_back();
+    const auto eight=can::stage_ordinary_additions(state.registry_snapshot(),
+        state.chain(),state.execution_bindings(),many);QVERIFY(eight);
+    auto full=state.prepare_ordinary_additions_state(eight->chain,eight->bindings);QVERIFY(full);
+    QCOMPARE(full.value()->additional_ordinary_bindings().size(),can::kMaxAdditionalOrdinaryProcessors);
+    const auto extra=can::stage_ordinary_additions(full.value()->registry_snapshot(),
+        full.value()->chain(),full.value()->execution_bindings(),
+        std::span<const can::OrdinaryAddition>{&ninth,1});QVERIFY(extra);
+    QVERIFY(!full.value()->prepare_ordinary_additions_state(extra->chain,extra->bindings));
+    QVERIFY(full.value()->set_user_bypass(many.front().instance,true));
+    const auto bypassed=can::stage_ordinary_additions(full.value()->registry_snapshot(),
+        full.value()->chain(),full.value()->execution_bindings(),
+        std::span<const can::OrdinaryAddition>{&ninth,1});QVERIFY(bypassed);
+    QVERIFY(!full.value()->prepare_ordinary_additions_state(bypassed->chain,bypassed->bindings));
+    const auto fewer=full.value()->prepare_ordinary_removal_state(many.front().instance);QVERIFY(fewer);
+    const auto room=can::stage_ordinary_additions(fewer.value()->registry_snapshot(),
+        fewer.value()->chain(),fewer.value()->execution_bindings(),
+        std::span<const can::OrdinaryAddition>{&ninth,1});QVERIFY(room);
+    QVERIFY(fewer.value()->prepare_ordinary_additions_state(room->chain,room->bindings));
 }
 
 void DspModuleAdapterTest::testAdditionalOrdinaryGainAndEqReuseIndependentEditors()
