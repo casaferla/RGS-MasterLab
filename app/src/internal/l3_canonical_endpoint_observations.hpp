@@ -46,6 +46,8 @@ inline void accumulate_endpoint(ObservedEndpoint& out,bool admissible,
         accumulate_endpoint(out,item.trial.admissible,item.trial.observation);
     if(run.peak_repairs)for(const auto& item:run.peak_repairs->attempts)
         accumulate_endpoint(out,item.trial.admissible,item.trial.observation);
+    if(run.mbeq_repairs)for(const auto& item:run.mbeq_repairs->attempts)
+        accumulate_endpoint(out,item.trial.admissible,item.trial.observation);
     if(run.tonal_gain)for(const auto& item:run.tonal_gain->attempts)
         accumulate_endpoint(out,item.trial.admissible,item.trial.observation);
     if(run.refinement)for(const auto& trial:run.refinement->ledger.attempts)
