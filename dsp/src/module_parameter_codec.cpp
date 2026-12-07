@@ -9,6 +9,8 @@
 #include <cmath>
 #include <cstdint>
 #include <string>
+#include <set>
+#include <type_traits>
 #include <string_view>
 #include <variant>
 #include <vector>
@@ -147,10 +149,10 @@ Result<GainParameters> decode_gain_parameters_json(std::string_view json_text)
     return GainParameters::create(raw_gain);
 }
 
-Result<std::string> encode_parametric_eq_parameters_json(const ParametricEqParameters& params)
+static Result<std::string> encode_ordered_eq_bands_json(const std::vector<EqBandParameters>& bands)
 {
     json bands_array = json::array();
-    for (const auto& band : params.bands()) {
+    for (const auto& band : bands) {
         json b;
         b["bandId"] = band.band_id().to_string();
         b["enabled"] = band.enabled();
@@ -186,23 +188,45 @@ Result<std::string> encode_parametric_eq_parameters_json(const ParametricEqParam
     return Result<std::string>::success(root.dump());
 }
 
-Result<ParametricEqParameters> decode_parametric_eq_parameters_json(std::string_view json_text)
+template<class Parameters>
+static Result<Parameters> decode_ordered_eq_bands_json(std::string_view json_text)
 {
-    json root = json::parse(json_text, nullptr, false);
+    constexpr bool multiband=std::is_same_v<Parameters,MultiBandEqParameters>;
+    constexpr std::size_t capacity=multiband?MultiBandEqParameters::maximum_bands:6U;
+    bool duplicate=false;
+    json root;
+    if constexpr(multiband){
+        // Keep legacy PEQ parse behaviour unchanged. The new schema
+        // rejects duplicate keys even if JSON would otherwise overwrite them.
+        std::vector<std::set<std::string>> object_keys;
+        const json::parser_callback_t track=[&](int,json::parse_event_t event,json& parsed){
+            if(event==json::parse_event_t::object_start)object_keys.emplace_back();
+            else if(event==json::parse_event_t::object_end){
+                if(object_keys.empty())duplicate=true;else object_keys.pop_back();
+            }else if(event==json::parse_event_t::key){
+                if(object_keys.empty()||!object_keys.back().insert(parsed.get<std::string>()).second)
+                    duplicate=true;
+            }
+            return true;
+        };
+        root=json::parse(json_text,track,false);
+        if(duplicate)return Result<Parameters>::failure(codec_error(
+            ErrorCode::InvalidArgument,"STRICT_SCHEMA_VIOLATION","MBEQ JSON contains duplicate object keys."));
+    }else root=json::parse(json_text,nullptr,false);
     if (root.is_discarded()) {
-        return Result<ParametricEqParameters>::failure(codec_error(
+        return Result<Parameters>::failure(codec_error(
             ErrorCode::InvalidArgument,
             "INVALID_JSON_SYNTAX",
             "Failed to parse Parametric EQ parameters JSON text."));
     }
     if (!root.is_object()) {
-        return Result<ParametricEqParameters>::failure(codec_error(
+        return Result<Parameters>::failure(codec_error(
             ErrorCode::InvalidArgument,
             "INVALID_JSON_STRUCTURE",
             "Parametric EQ parameters JSON root must be an object."));
     }
     if (root.size() != 1U || !root.contains("bands")) {
-        return Result<ParametricEqParameters>::failure(codec_error(
+        return Result<Parameters>::failure(codec_error(
             ErrorCode::InvalidArgument,
             "STRICT_SCHEMA_VIOLATION",
             "Parametric EQ parameters JSON object must contain exactly the 'bands' key."));
@@ -210,16 +234,17 @@ Result<ParametricEqParameters> decode_parametric_eq_parameters_json(std::string_
 
     const auto& bands_val = root["bands"];
     if (!bands_val.is_array()) {
-        return Result<ParametricEqParameters>::failure(codec_error(
+        return Result<Parameters>::failure(codec_error(
             ErrorCode::InvalidArgument,
             "INVALID_PARAMETER_TYPE",
             "'bands' field must be a JSON array."));
     }
 
-    if (bands_val.empty() || bands_val.size() > 6U) {
-        return Result<ParametricEqParameters>::failure(codec_error(
+    if (bands_val.empty() || bands_val.size() > capacity) {
+        return Result<Parameters>::failure(codec_error(
             ErrorCode::OutOfRange,
             "INVALID_BAND_COUNT",
+            multiband?"MBEQ bands array must contain between 1 and 32 elements.":
             "Parametric EQ bands array must contain between 1 and 6 elements."));
     }
 
@@ -228,7 +253,7 @@ Result<ParametricEqParameters> decode_parametric_eq_parameters_json(std::string_
 
     for (const auto& band_json : bands_val) {
         if (!band_json.is_object()) {
-            return Result<ParametricEqParameters>::failure(codec_error(
+            return Result<Parameters>::failure(codec_error(
                 ErrorCode::InvalidArgument,
                 "INVALID_JSON_STRUCTURE",
                 "Each band in 'bands' array must be a JSON object."));
@@ -236,7 +261,7 @@ Result<ParametricEqParameters> decode_parametric_eq_parameters_json(std::string_
 
         if (!band_json.contains("bandId") || !band_json.contains("enabled")
             || !band_json.contains("filterType") || !band_json.contains("routing")) {
-            return Result<ParametricEqParameters>::failure(codec_error(
+            return Result<Parameters>::failure(codec_error(
                 ErrorCode::InvalidArgument,
                 "STRICT_SCHEMA_VIOLATION",
                 "Band JSON object is missing required common fields."));
@@ -244,7 +269,7 @@ Result<ParametricEqParameters> decode_parametric_eq_parameters_json(std::string_
 
         if (!band_json["bandId"].is_string() || !band_json["enabled"].is_boolean()
             || !band_json["filterType"].is_string() || !band_json["routing"].is_string()) {
-            return Result<ParametricEqParameters>::failure(codec_error(
+            return Result<Parameters>::failure(codec_error(
                 ErrorCode::InvalidArgument,
                 "INVALID_PARAMETER_TYPE",
                 "Band common fields contain invalid types."));
@@ -252,7 +277,7 @@ Result<ParametricEqParameters> decode_parametric_eq_parameters_json(std::string_
 
         auto band_id_res = rgsml::core::Uuid::parse(band_json["bandId"].get<std::string_view>());
         if (!band_id_res) {
-            return Result<ParametricEqParameters>::failure(codec_error(
+            return Result<Parameters>::failure(codec_error(
                 ErrorCode::InvalidArgument,
                 "INVALID_UUID",
                 "bandId is not a valid UUID."));
@@ -262,13 +287,13 @@ Result<ParametricEqParameters> decode_parametric_eq_parameters_json(std::string_
 
         auto filter_res = string_to_filter_type(band_json["filterType"].get<std::string_view>());
         if (!filter_res) {
-            return Result<ParametricEqParameters>::failure(*filter_res.error());
+            return Result<Parameters>::failure(*filter_res.error());
         }
         const auto filter_type = *filter_res.value();
 
         auto routing_res = string_to_routing(band_json["routing"].get<std::string_view>());
         if (!routing_res) {
-            return Result<ParametricEqParameters>::failure(*routing_res.error());
+            return Result<Parameters>::failure(*routing_res.error());
         }
         const auto routing = *routing_res.value();
 
@@ -278,14 +303,14 @@ Result<ParametricEqParameters> decode_parametric_eq_parameters_json(std::string_
         case EqFilterType::BELL: {
             if (band_json.size() != 7U || !band_json.contains("frequencyHz")
                 || !band_json.contains("gainDb") || !band_json.contains("q")) {
-                return Result<ParametricEqParameters>::failure(codec_error(
+                return Result<Parameters>::failure(codec_error(
                     ErrorCode::InvalidArgument,
                     "STRICT_SCHEMA_VIOLATION",
                     "BELL band JSON object must contain exactly {bandId, enabled, filterType, routing, frequencyHz, gainDb, q}."));
             }
             if (!band_json["frequencyHz"].is_number() || !band_json["gainDb"].is_number()
                 || !band_json["q"].is_number()) {
-                return Result<ParametricEqParameters>::failure(codec_error(
+                return Result<Parameters>::failure(codec_error(
                     ErrorCode::InvalidArgument,
                     "INVALID_PARAMETER_TYPE",
                     "BELL band numeric fields must be numbers."));
@@ -299,13 +324,13 @@ Result<ParametricEqParameters> decode_parametric_eq_parameters_json(std::string_
         case EqFilterType::NOTCH: {
             if (band_json.size() != 6U || !band_json.contains("frequencyHz")
                 || !band_json.contains("q")) {
-                return Result<ParametricEqParameters>::failure(codec_error(
+                return Result<Parameters>::failure(codec_error(
                     ErrorCode::InvalidArgument,
                     "STRICT_SCHEMA_VIOLATION",
                     "NOTCH band JSON object must contain exactly {bandId, enabled, filterType, routing, frequencyHz, q}."));
             }
             if (!band_json["frequencyHz"].is_number() || !band_json["q"].is_number()) {
-                return Result<ParametricEqParameters>::failure(codec_error(
+                return Result<Parameters>::failure(codec_error(
                     ErrorCode::InvalidArgument,
                     "INVALID_PARAMETER_TYPE",
                     "NOTCH band numeric fields must be numbers."));
@@ -319,14 +344,14 @@ Result<ParametricEqParameters> decode_parametric_eq_parameters_json(std::string_
         case EqFilterType::HIGH_SHELF: {
             if (band_json.size() != 7U || !band_json.contains("frequencyHz")
                 || !band_json.contains("gainDb") || !band_json.contains("shelfSlope")) {
-                return Result<ParametricEqParameters>::failure(codec_error(
+                return Result<Parameters>::failure(codec_error(
                     ErrorCode::InvalidArgument,
                     "STRICT_SCHEMA_VIOLATION",
                     "SHELF band JSON object must contain exactly {bandId, enabled, filterType, routing, frequencyHz, gainDb, shelfSlope}."));
             }
             if (!band_json["frequencyHz"].is_number() || !band_json["gainDb"].is_number()
                 || !band_json["shelfSlope"].is_number()) {
-                return Result<ParametricEqParameters>::failure(codec_error(
+                return Result<Parameters>::failure(codec_error(
                     ErrorCode::InvalidArgument,
                     "INVALID_PARAMETER_TYPE",
                     "SHELF band numeric fields must be numbers."));
@@ -341,20 +366,20 @@ Result<ParametricEqParameters> decode_parametric_eq_parameters_json(std::string_
         case EqFilterType::LOW_PASS: {
             if (band_json.size() != 6U || !band_json.contains("frequencyHz")
                 || !band_json.contains("slopeDbPerOctave")) {
-                return Result<ParametricEqParameters>::failure(codec_error(
+                return Result<Parameters>::failure(codec_error(
                     ErrorCode::InvalidArgument,
                     "STRICT_SCHEMA_VIOLATION",
                     "PASS band JSON object must contain exactly {bandId, enabled, filterType, routing, frequencyHz, slopeDbPerOctave}."));
             }
             if (!band_json["frequencyHz"].is_number() || !band_json["slopeDbPerOctave"].is_number_integer()) {
-                return Result<ParametricEqParameters>::failure(codec_error(
+                return Result<Parameters>::failure(codec_error(
                     ErrorCode::InvalidArgument,
                     "INVALID_PARAMETER_TYPE",
                     "PASS band frequency must be number and slopeDbPerOctave must be integer."));
             }
             auto slope_res = integer_to_slope(band_json["slopeDbPerOctave"].get<std::int64_t>());
             if (!slope_res) {
-                return Result<ParametricEqParameters>::failure(*slope_res.error());
+                return Result<Parameters>::failure(*slope_res.error());
             }
             payload = PassPayload{
                 .frequency_hz = band_json["frequencyHz"].get<double>(),
@@ -366,13 +391,30 @@ Result<ParametricEqParameters> decode_parametric_eq_parameters_json(std::string_
         auto band_param_res = EqBandParameters::create(
             band_id, enabled, filter_type, routing, std::move(payload));
         if (!band_param_res) {
-            return Result<ParametricEqParameters>::failure(*band_param_res.error());
+            return Result<Parameters>::failure(*band_param_res.error());
         }
 
         bands.push_back(std::move(*band_param_res.value()));
     }
 
-    return ParametricEqParameters::create(std::move(bands));
+    return Parameters::create(std::move(bands));
+}
+
+Result<std::string> encode_parametric_eq_parameters_json(const ParametricEqParameters& params)
+{
+    return encode_ordered_eq_bands_json(params.bands());
+}
+Result<ParametricEqParameters> decode_parametric_eq_parameters_json(std::string_view json_text)
+{
+    return decode_ordered_eq_bands_json<ParametricEqParameters>(json_text);
+}
+Result<std::string> encode_multiband_eq_parameters_json(const MultiBandEqParameters& params)
+{
+    return encode_ordered_eq_bands_json(params.bands());
+}
+Result<MultiBandEqParameters> decode_multiband_eq_parameters_json(std::string_view json_text)
+{
+    return decode_ordered_eq_bands_json<MultiBandEqParameters>(json_text);
 }
 
 Result<std::string> encode_compressor_parameters_json(const CompressorParameters& params)
