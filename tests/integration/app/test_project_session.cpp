@@ -3167,7 +3167,8 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                         qInfo("Mission D2R result: role=%s terminal=%s",role.c_str(),terminal);
                     };
                     const bool predictive=qEnvironmentVariableIntValue("RGSML_L3_GLOBAL_SPECTRAL_PREDICTIVE")==1;
-                    const std::vector<std::size_t> caps=predictive?
+                    const bool finishing=predictive&&qEnvironmentVariableIntValue("RGSML_L3_GLOBAL_SPECTRAL_FINISH")==1;
+                    const std::vector<std::size_t> caps=predictive&&!finishing?
                         std::vector<std::size_t>{6U,24U,32U}:std::vector<std::size_t>{24U,32U};
                     for(const std::size_t cap:caps){
                         const auto prefix=std::string("D2R-")+std::to_string(cap);
@@ -3186,8 +3187,16 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                             if(!energy){
                                 skipped(role,"prediction_unavailable");return {};
                             }
-                            const auto gainTrim=can::m19_predictive_gain_trim(*fixed,policy.amount,
+                            auto gainTrim=can::m19_predictive_gain_trim(*fixed,policy.amount,
                                 policy.requested,policy.independent_ceiling_db_tp,*energy);
+                            // CI280 isolated a +0.22623 dBTP residual on
+                            // the full 32-cap graph. Reuse its exact EQ,
+                            // trim scalar gain only, with a small reserve.
+                            // This is a fixed-pair diagnostic, not Product policy.
+                            if(finishing&&cap==32U){
+                                if(!gainTrim){skipped(role,"prediction_unavailable");return {};}
+                                *gainTrim-=0.35;
+                            }
                             std::vector<can::OrdinaryAddition> additions;
                             const auto append=[&](can::Slot slot,const dsp::ModuleParameterPayload& payload){
                                 core::Uuid::Bytes bytes{};bytes[0]=0xee;bytes[6]=0x40;bytes[8]=0x80;
@@ -3246,8 +3255,11 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                             return witness;
                         };
                         if(predictive){
-                            const auto predicted=fit?ge::select_d10(*fixed,policy.amount,*fit):std::nullopt;
-                            if(predicted){
+                            const auto predicted=fit?(finishing?
+                                ge::project_d10(*fixed,policy.amount,*fit,cap==24U?0.95:1.0):
+                                ge::select_d10(*fixed,policy.amount,*fit)):std::nullopt;
+                            if(predicted&&predicted->tonal_excess<=1e-9&&predicted->max_d10_excess<=1e-9&&
+                               predicted->tonal_loss+1e-9<fit->zero_loss){
                                 const auto role=prefix+(predicted->strength==1.0?"-full":"-backoff");
                                 qInfo("Mission D2P selection: role=%s strength=%.17g loss=%.17g zero_loss=%.17g tonal_excess=%.17g d10_excess=%.17g protected_count=%zu",
                                     role.c_str(),predicted->strength,predicted->tonal_loss,fit->zero_loss,
@@ -3299,7 +3311,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                             skipped(prefix+"-backoff-stereo","not_applicable");
                         }
                     }
-                    QVERIFY(calls<=(predictive?3U:8U));
+                    QVERIFY(calls<=(finishing?2U:predictive?3U:8U));
                     QVERIFY(base->matches(session.masteringChainState->chain(),session.masteringChainState->execution_bindings()));
                     QVERIFY(session.selector.processed_realization_snapshot()==beforePcm);
                     QVERIFY(session.masteringChainState->execution_bindings()==beforeBindings);
