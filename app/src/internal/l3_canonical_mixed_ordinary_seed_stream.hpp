@@ -33,6 +33,8 @@ struct MbeqSeedAudit final {
     std::optional<std::size_t> stream_index{};
     std::size_t capacity{},active_bands{};
     double strength{},zero_loss{},proxy_cost{};
+    bool reused_existing{};
+    std::size_t reuse_capacity{};
 };
 struct MixedOrdinarySeedStream final {
     std::vector<SeedStreamEntry> entries;
