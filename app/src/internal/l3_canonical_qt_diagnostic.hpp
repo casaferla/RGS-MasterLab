@@ -46,6 +46,7 @@ struct QtDiagnosticResult final {
     std::optional<m10_frozen::UnavailableObjectiveEvidence> fixed_objective_unavailable;
     std::optional<double> independently_measured_fixed_peak;
     bool native_v2_owner_bridge{};
+    std::optional<MbeqSeedAudit> mbeq_seed_audit;
     // Host verification is not Apply authority. V2 can enter the existing
     // typed owner-review path only when explicitly admitted by this worker.
     [[nodiscard]] bool proposal_ready_for_owner_review()const noexcept {
@@ -207,6 +208,7 @@ struct QtDiagnosticResult final {
         if(run) {
             out.existing_seed_count=run->stream.existing;
             out.additive_seed_count=run->stream.additive;
+            if(experiment.engine.id==EngineId::v2)out.mbeq_seed_audit=run->stream.mbeq_audit;
             if(run->experiment) {
                 const auto summary=run->experiment->host_summary();
                 if(!summary.reconciled())return out;
