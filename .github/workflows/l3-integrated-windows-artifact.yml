@@ -245,6 +245,24 @@ jobs:
           if (!(Select-String -LiteralPath $gateReport -Pattern 'PASS\s+:.*::canonicalExistingInstanceSeedsRespectDomainIdentityAndP2\(\)' -Quiet)) { throw 'L3_EARLY_SCOPE_GATE_FAILED' }
           cmake --build build-l3-package --config Release --parallel 4 --target rgsml_app rgsml_project_session_tests rgsml_l3_m12_project_carrier_tests rgsml_mastering_chain_state_tests rgsml_mastering_preview_controller_tests rgsml_dsp_module_adapter_tests rgsml_l3_m10_authoritative_candidate_cost_tests rgsml_l3_m10_p2_real_native_product_tests rgsml_numeric_focus_tests *> $log
           if ($LASTEXITCODE -ne 0) { Get-Content $log -Tail 100; throw 'L3_ARTIFACT_PRODUCT_BUILD_FAILURE' }
+      - name: Verify shared PEQ and MBEQ DSP kernel
+        if: contains(github.event.head_commit.message, '[dsp=mbeq]')
+        shell: pwsh
+        run: |
+          $env:PATH="$env:GITHUB_WORKSPACE/6.8.3/msvc2022_64/bin;$env:PATH"
+          $log=Join-Path $env:RUNNER_TEMP 'l3-unit-mbeq-build.log'
+          cmake --build build-l3-package --config Release --parallel 4 --target rgsml_parametric_eq_tests rgsml_parametric_eq_response_tests *> $log
+          if ($LASTEXITCODE -ne 0) { Get-Content $log -Tail 100; throw 'L3_MBEQ_DSP_BUILD_FAILURE' }
+          foreach ($name in @('rgsml_parametric_eq_tests','rgsml_parametric_eq_response_tests')) {
+            $exe=@(Get-ChildItem build-l3-package -Filter "$name.exe" -Recurse)
+            if ($exe.Count -ne 1) { throw 'L3_MBEQ_DSP_EXE_MISSING' }
+            $report=Join-Path $env:RUNNER_TEMP "l3-unit-$name.txt"
+            & $exe[0].FullName -o "$report,txt"
+            $code=$LASTEXITCODE
+            if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report -Tail 60 | Write-Host }
+            if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Totals:.* 0 failed,' -Quiet)) { throw "L3_MBEQ_DSP_TEST_FAILURE=$name/$code" }
+            if ($name -eq 'rgsml_parametric_eq_tests' -and !(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::multibandEqCapacityAndCascadeEquivalence\(\)' -Quiet)) { throw 'L3_MBEQ_NATIVE_EQUIVALENCE_MISSING' }
+          }
       - name: Checkout frozen V1 for short deterministic PE4 witness
         if: contains(github.event.head_commit.message, '[engine=fixture-parity]')
         uses: actions/checkout@v4
