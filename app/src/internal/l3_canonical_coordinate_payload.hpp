@@ -32,6 +32,28 @@ namespace rgsml::app::l3_automatch::canonical {
         if(!result)return {};
         return dsp::ModuleParameterPayload{*result.value()};
     }
+    if(const auto* eq=std::get_if<dsp::MultiBandEqParameters>(&seed)) {
+        auto bands=eq->bands();
+        std::size_t matched=0U;
+        for(auto& band:bands) {
+            for(const auto& field:fields) {
+                if(!field.band_id||*field.band_id!=band.band_id())continue;
+                if(field.field!=NativeField::gain_db||!band.enabled()||
+                   band.routing()!=dsp::EqRouting::STEREO||band.filter_type()!=dsp::EqFilterType::BELL)return {};
+                const auto* prior=std::get_if<dsp::BellPayload>(&band.payload());
+                if(!prior||!std::isfinite(field.value)||field.value< -3.0||field.value>3.0)return {};
+                auto next=*prior;next.gain_db=field.value;
+                const auto changed=dsp::EqBandParameters::create(band.band_id(),band.enabled(),
+                    band.filter_type(),band.routing(),next);
+                if(!changed)return {};
+                band=*changed.value();++matched;
+            }
+        }
+        if(matched!=fields.size())return {};
+        const auto result=dsp::MultiBandEqParameters::create(std::move(bands));
+        if(!result)return {};
+        return dsp::ModuleParameterPayload{*result.value()};
+    }
     if(const auto* dynamic=std::get_if<dsp::DynamicEqParameters>(&seed)) {
         auto bands=dynamic->bands();
         std::size_t matched=0U;
