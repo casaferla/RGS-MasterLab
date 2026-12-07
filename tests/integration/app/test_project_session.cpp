@@ -431,6 +431,7 @@ private slots:
     void stereo_ms_four_module_project_roundtrip_and_atomic_rejection();
     void product_default_stereo_ms_project_save_open_save_identity();
     void expanded_ordinary_editors_save_open_and_atomic_rejection();
+    void ordinary_extra_removal_owner_undo_redo_and_reopen();
     void all_expanded_ordinary_editor_families_archive_roundtrip();
     void product_manual_match_dsps_project_roundtrip();
     void product_manual_match_transfer_transaction_data();
@@ -14045,6 +14046,97 @@ void ProjectSessionTest::all_expanded_ordinary_editor_families_archive_roundtrip
     unavailable.project.openProject(QUrl::fromLocalFile(first));
     QVERIFY(!unavailable.project.error_message().isEmpty());
     QVERIFY(unavailable.masteringChainState->execution_bindings()==before);
+}
+
+void ProjectSessionTest::ordinary_extra_removal_owner_undo_redo_and_reopen()
+{
+    namespace can=app::l3_automatch::canonical;
+    QTemporaryDir dir;QVERIFY(dir.isValid());
+    const auto source=wav(dir,QStringLiteral("ordinary-removal.wav"),57);
+    QVERIFY(!source.isEmpty());
+    Session author;
+    author.source.selectSource(QUrl::fromLocalFile(source));QVERIFY(author.source.has_source());
+    auto& live=*author.masteringChainState;
+    const auto uuid=[](const char* s){return *core::Uuid::parse(s).value();};
+    const auto id=[&](const char* s){return *dsp::ModuleInstanceId::from_uuid(uuid(s)).value();};
+    const auto firstId=id("de310000-0000-4000-8000-000000000001");
+    const auto secondId=id("de310000-0000-4000-8000-000000000002");
+    const auto gain=dsp::GainParameters::create(2.0);QVERIFY(gain);
+    const auto prior=live.execution_bindings();
+    const std::vector<can::OrdinaryAddition> additions{
+        {2U,firstId,"rgsml.dsp.gain",*gain.value()},
+        {3U,secondId,"rgsml.dsp.gain",*gain.value()}};
+    const auto stage=can::stage_ordinary_additions(live.registry_snapshot(),live.chain(),prior,additions);
+    QVERIFY(stage);
+    auto expanded=live.prepare_ordinary_additions_state(stage->chain,stage->bindings);QVERIFY(expanded);
+    live.adopt_chain_after_authorized_project_open(std::move(*expanded.value()));
+    author.adapterModel->refreshFromAuthority();
+    QVERIFY(live.set_user_bypass(firstId,true));
+    const auto withExtras=live.execution_bindings();
+    const auto path=dir.filePath(QStringLiteral("ordinary-removal-before.rgsml"));
+    author.project.saveProjectAs(QUrl::fromLocalFile(path));
+    QVERIFY2(QFileInfo::exists(path),qPrintable(author.project.error_message()));
+    Session target;
+    target.previewController->set_snapshot_provider([&target]{return target.selector.prepared_realization_snapshot();});
+    target.previewController->set_publisher([&target](render::RenderResult result){
+        return target.selector.set_processed_realization(std::move(result));});
+    target.previewController->set_accepted_processed_provider([&target]{
+        return target.selector.processed_realization_snapshot();});
+    target.project.openProject(QUrl::fromLocalFile(path));
+    QVERIFY2(target.project.error_message().isEmpty(),qPrintable(target.project.error_message()));
+    auto& chain=*target.masteringChainState;
+    auto& model=*target.adapterModel;
+    QVERIFY(chain.execution_bindings()==withExtras);
+    const auto str=[](const auto& value){return QString::fromStdString(value.to_string());};
+    QVERIFY(!model.canRemoveOrdinaryModule(str(firstId))); // no Product mutation lease
+    bool deny=true;
+    int grants=0;
+    // Exact session transaction with explicit injected lease denial/grant.
+    // The full M18 physical-export owner remains a separate Product witness.
+    target.masteringChainState->set_private_m18_chain_mutation_admission(
+        [](const char*){return core::Status::success();});
+    target.project.set_private_m18_project_save_batch_begin([&]{
+        using R=core::Result<std::shared_ptr<const void>>;
+        if(deny)return R::failure(core::Error{core::ErrorCode::InvalidState,"test lease denied"});
+        ++grants;
+        return R::success(std::make_shared<const int>(grants));
+    });
+    target.transport.stop();
+    QVERIFY(model.canRemoveOrdinaryModule(str(firstId)));
+    QVERIFY(!model.canRemoveOrdinaryModule(str(target.gainId)));
+    const auto revision=chain.chain().revision();
+    QVERIFY(!model.requestRemoveOrdinaryModule(str(firstId)));
+    QCOMPARE(chain.chain().revision(),revision);
+    QVERIFY(chain.execution_bindings()==withExtras);
+    deny=false;
+    QVERIFY(model.requestRemoveOrdinaryModule(str(firstId)));
+    QCOMPARE(grants,1);
+    QCOMPARE(chain.chain().revision(),revision+1U);
+    QVERIFY(!chain.execution_binding(firstId)&&chain.execution_binding(secondId));
+    QVERIFY(model.canChangeOrdinaryRemovalHistory(false));
+    QVERIFY(!model.canChangeOrdinaryRemovalHistory(true));
+    QVERIFY(model.requestChangeOrdinaryRemovalHistory(false));
+    QCOMPARE(chain.chain().revision(),revision+2U);
+    QVERIFY(chain.execution_bindings()==withExtras);
+    QVERIFY(*chain.is_bypassed(firstId).value());
+    QVERIFY(model.canChangeOrdinaryRemovalHistory(true));
+    QVERIFY(model.requestChangeOrdinaryRemovalHistory(true));
+    QCOMPARE(chain.chain().revision(),revision+3U);
+    QVERIFY(!chain.execution_binding(firstId)&&chain.execution_binding(secondId));
+    QVERIFY(model.requestRemoveOrdinaryModule(str(secondId)));
+    QVERIFY(chain.execution_bindings()==prior);
+    QCOMPARE(chain.additional_ordinary_bindings().size(),std::size_t{0});
+    const auto finalPath=dir.filePath(QStringLiteral("ordinary-removal-after.rgsml"));
+    target.project.saveProjectAs(QUrl::fromLocalFile(finalPath));
+    QVERIFY2(QFileInfo::exists(finalPath),qPrintable(target.project.error_message()));
+    const auto disk=load_project(finalPath);QVERIFY(disk);
+    const auto primary=can::read_ordinary_primary_identity(disk.value()->document().extensions);
+    QVERIFY(primary&&!primary.value()->has_value());
+    Session reopened;
+    reopened.project.openProject(QUrl::fromLocalFile(finalPath));
+    QVERIFY2(reopened.project.error_message().isEmpty(),qPrintable(reopened.project.error_message()));
+    QVERIFY(reopened.masteringChainState->execution_bindings()==prior);
+    QVERIFY(!reopened.adapterModel->canChangeOrdinaryRemovalHistory(false));
 }
 
 void ProjectSessionTest::expanded_ordinary_editors_save_open_and_atomic_rejection()
