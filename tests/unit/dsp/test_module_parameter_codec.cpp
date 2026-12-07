@@ -27,6 +27,7 @@ private slots:
     void gainRejections();
     void gainNegativeZeroCanonicalization();
     void eqRoundTripAllFilterTypes();
+    void multibandEqStrictRoundTrip();
     void eqRejectionsAndMalformedJson();
     void genericModuleParameterCodecApi();
     void stereoMsRoundTripAndNonEffectivePersistence();
@@ -133,6 +134,61 @@ void ModuleParameterCodecTest::eqRoundTripAllFilterTypes()
     auto decoded = decode_parametric_eq_parameters_json(*encoded.value());
     QVERIFY(decoded);
     QCOMPARE(*decoded.value(), *orig_eq.value());
+}
+
+void ModuleParameterCodecTest::multibandEqStrictRoundTrip()
+{
+    std::vector<EqBandParameters> bands;
+    for(std::size_t i=0;i<32U;++i){
+        Uuid::Bytes bytes{};bytes[0]=0xbc;bytes[6]=0x40;bytes[8]=0x80;
+        bytes[15]=static_cast<std::uint8_t>(i+1U);
+        const auto band=EqBandParameters::create(Uuid{bytes},i%3U!=0U,
+            EqFilterType::BELL,EqRouting::STEREO,
+            BellPayload{100.0+100.0*static_cast<double>(i),i%2U==0U?0.25:-0.5,0.707});
+        QVERIFY(band);bands.push_back(*band.value());
+    }
+    const auto full=MultiBandEqParameters::create(bands);
+    QVERIFY(full);
+    const auto encoded=encode_multiband_eq_parameters_json(*full.value());
+    QVERIFY(encoded);
+    const auto decoded=decode_multiband_eq_parameters_json(*encoded.value());
+    QVERIFY(decoded);
+    QVERIFY(*decoded.value()==*full.value());
+    const auto again=encode_multiband_eq_parameters_json(*decoded.value());
+    QVERIFY(again);
+    QCOMPARE(*again.value(),*encoded.value());
+    QVERIFY(!decode_parametric_eq_parameters_json(*encoded.value()));
+    // Frozen PEQ bytes unchanged for the same six-band payload.
+    bands.erase(bands.begin()+6,bands.end());
+    const auto peq=ParametricEqParameters::create(bands);
+    const auto mbeq=MultiBandEqParameters::create(bands);
+    QVERIFY(peq&&mbeq);
+    const auto oldJson=encode_parametric_eq_parameters_json(*peq.value());
+    const auto newJson=encode_multiband_eq_parameters_json(*mbeq.value());
+    QVERIFY(oldJson&&newJson);
+    QCOMPARE(*oldJson.value(),*newJson.value());
+    QVERIFY(!decode_multiband_eq_parameters_json(R"({"bands":[],"bands":[]})"));
+    const std::string one=R"({"bands":[{"bandId":"00000000-0000-4000-8000-000000000001","enabled":true,"filterType":"BELL","routing":"STEREO","frequencyHz":1000,"gainDb":0,"q":1}]})";
+    QVERIFY(decode_multiband_eq_parameters_json(one));
+    auto duplicate=one;
+    const auto index=duplicate.find("\"gainDb\":0");
+    QVERIFY(index!=std::string::npos);
+    duplicate.insert(index,"\"gainDb\":1,");
+    QVERIFY(!decode_multiband_eq_parameters_json(duplicate));
+    auto nil=one;
+    const auto id=std::string("00000000-0000-4000-8000-000000000001");
+    const auto position=nil.find(id);
+    QVERIFY(position!=std::string::npos);
+    nil.replace(position,id.size(),"00000000-0000-0000-0000-000000000000");
+    QVERIFY(!decode_multiband_eq_parameters_json(nil));
+    auto extra=one;
+    extra.insert(extra.find("\"q\":1"),"\"unknown\":1,");
+    QVERIFY(!decode_multiband_eq_parameters_json(extra));
+    auto repeated=one;
+    const auto first=one.find('[')+1U;
+    const auto end=one.rfind(']');
+    repeated.insert(end,","+one.substr(first,end-first));
+    QVERIFY(!decode_multiband_eq_parameters_json(repeated));
 }
 
 void ModuleParameterCodecTest::eqRejectionsAndMalformedJson()
