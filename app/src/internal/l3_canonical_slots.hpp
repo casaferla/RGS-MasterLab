@@ -15,6 +15,11 @@ inline constexpr std::array<std::string_view,7> slot_types{
         if(slot_types[i]==type)return static_cast<Slot>(i);
     return {};
 }
+// Variable ordinary topology is distinct from the seven legacy primary slots.
+inline constexpr std::string_view multiband_eq_type="rgsml.dsp.multiband-eq";
+[[nodiscard]] constexpr bool ordinary_streaming_type(std::string_view type) noexcept {
+    return slot_for_type(type).has_value()||type==multiband_eq_type;
+}
 [[nodiscard]] constexpr std::optional<std::size_t> slot_index(Slot s) noexcept {
     const auto i=static_cast<std::size_t>(s);
     return i<slot_types.size()?std::optional<std::size_t>{i}:std::nullopt;

@@ -21,6 +21,7 @@ using namespace rgsml::dsp;
 
 constexpr auto kGainTypeId = "rgsml.dsp.gain";
 constexpr auto kEqTypeId = "rgsml.dsp.parametric-eq";
+constexpr auto kMbeqTypeId = "rgsml.dsp.multiband-eq";
 constexpr auto kCompressorTypeId = "rgsml.dsp.compressor";
 constexpr auto kStereoMsTypeId = "rgsml.dsp.stereo-ms";
 constexpr auto kStreamingP2TypeId = "rgsml.dsp.streaming-true-peak-limiter";
@@ -848,12 +849,14 @@ core::Result<MasteringChainState> MasteringChainState::restore_ordinary_instance
     std::size_t cursor=0;
     for(std::size_t i=0;i<nodes.size();++i){
         const auto& node=nodes[i];const auto& binding=bindings[i];
-        if(!can::slot_for_type(node.module_type_id())||
+        if(!can::ordinary_streaming_type(node.module_type_id())||
            node.owner()!=ModuleOwner::USER||node.provenance()!=ModuleProvenance::MANUAL||
            node.link_state()!=ModuleLinkState::UNLINKED||node.semantic_node_id()||
            !remember(node.instance_id().uuid())||
            !registry->create_module(node.module_type_id(),binding.parameters))return invalid();
         if(const auto* eq=std::get_if<ParametricEqParameters>(&binding.parameters))
+            for(const auto& band:eq->bands())if(!remember(band.band_id()))return invalid();
+        if(const auto* eq=std::get_if<MultiBandEqParameters>(&binding.parameters))
             for(const auto& band:eq->bands())if(!remember(band.band_id()))return invalid();
         if(const auto* eq=std::get_if<DynamicEqParameters>(&binding.parameters))
             for(const auto& band:eq->bands())if(!remember(band.spec().band_id))return invalid();
@@ -990,6 +993,7 @@ core::Result<MasteringChainState> MasteringChainState::prepare_explicit_manual_p
         const bool typed=
             (type==kGainTypeId&&std::holds_alternative<GainParameters>(payload))||
             (type==kEqTypeId&&std::holds_alternative<ParametricEqParameters>(payload))||
+            (type==kMbeqTypeId&&std::holds_alternative<MultiBandEqParameters>(payload))||
             (type==kCompressorTypeId&&std::holds_alternative<CompressorParameters>(payload))||
             (type==kDynamicEqTypeId&&std::holds_alternative<DynamicEqParameters>(payload))||
             (type==kTransientTypeId&&std::holds_alternative<TransientShaperParameters>(payload))||
@@ -1069,6 +1073,8 @@ bool MasteringChainState::additional_band_ids_current() const
         if(!remember(binding.instance_id.uuid()))return false;
     for(const auto& binding:bindings){
         if(const auto* eq=std::get_if<ParametricEqParameters>(&binding.parameters))
+            for(const auto& band:eq->bands())if(!remember(band.band_id()))return false;
+        if(const auto* eq=std::get_if<MultiBandEqParameters>(&binding.parameters))
             for(const auto& band:eq->bands())if(!remember(band.band_id()))return false;
         if(const auto* eq=std::get_if<DynamicEqParameters>(&binding.parameters))
             for(const auto& band:eq->bands())if(!remember(band.spec().band_id))return false;

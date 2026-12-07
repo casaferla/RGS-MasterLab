@@ -70,6 +70,8 @@ struct StagedOrdinaryAdditions final {
     const auto remember_bands=[&](const dsp::ModuleParameterPayload& payload,bool require_fresh) {
         if(const auto* eq=std::get_if<dsp::ParametricEqParameters>(&payload))
             for(const auto& band:eq->bands())if(!remember(band.band_id(),require_fresh))return false;
+        if(const auto* eq=std::get_if<dsp::MultiBandEqParameters>(&payload))
+            for(const auto& band:eq->bands())if(!remember(band.band_id(),require_fresh))return false;
         if(const auto* eq=std::get_if<dsp::DynamicEqParameters>(&payload))
             for(const auto& band:eq->bands())if(!remember(band.spec().band_id,require_fresh))return false;
         return true;
@@ -78,7 +80,7 @@ struct StagedOrdinaryAdditions final {
         if(prior[i].owner()!=dsp::ModuleOwner::USER||
            prior[i].provenance()!=dsp::ModuleProvenance::MANUAL||
            prior[i].link_state()!=dsp::ModuleLinkState::UNLINKED||
-           prior[i].semantic_node_id()||!slot_for_type(prior[i].module_type_id())||
+           prior[i].semantic_node_id()||!ordinary_streaming_type(prior[i].module_type_id())||
            !remember(prior[i].instance_id().uuid(),false)||
            !remember_bands(bindings[i].parameters,false))return reject("ADDITIONS_BASELINE_NODE_INVALID");
     }
@@ -91,12 +93,12 @@ struct StagedOrdinaryAdditions final {
         while(cursor<additions.size()&&additions[cursor].original_gap==gap) {
             const auto& add=additions[cursor++];
             const auto role=slot_for_type(add.type);
-            if(!role)return reject("ADDITIONS_UNKNOWN_STREAMING_TYPE");
+            if(!ordinary_streaming_type(add.type))return reject("ADDITIONS_UNKNOWN_STREAMING_TYPE");
             if(!remember(add.instance.uuid(),true))return reject("ADDITIONS_INSTANCE_ID_COLLISION");
             if(!remember_bands(add.parameters,true))return reject("ADDITIONS_BAND_ID_COLLISION");
             // Existing P2 remains untouched. At most one newly proposed
             // streaming limiter, and only at the terminal gap.
-            if(*role==Slot::p2&&(gap!=prior.size()||
+            if(role==Slot::p2&&(gap!=prior.size()||
                std::any_of(prior.begin(),prior.end(),[](const auto& n){return slot_for_type(n.module_type_id())==Slot::p2;})||
                cursor!=additions.size()))return reject("ADDITIONS_STREAMING_LIMITER_PLACEMENT_CONFLICT");
             auto instance=dsp::ModuleInstance::create_manual(add.instance,add.type);

@@ -60,6 +60,8 @@ struct BoundGainTrial final {
                 &&std::holds_alternative<dsp::GainParameters>(payload))
         || (type=="rgsml.dsp.parametric-eq"
                 &&std::holds_alternative<dsp::ParametricEqParameters>(payload))
+        || (type=="rgsml.dsp.multiband-eq"
+                &&std::holds_alternative<dsp::MultiBandEqParameters>(payload))
         || (type=="rgsml.dsp.dynamic-eq"
                 &&std::holds_alternative<dsp::DynamicEqParameters>(payload))
         || (type=="rgsml.dsp.transient-shaper"

@@ -69,6 +69,7 @@ class MasteringChainStateTest final : public QObject {
 private slots:
     void defaultTopologyAndCanonicalOrder();
     void ordinaryAdditionalInstancesHaveIndependentPayloadsAndEdits();
+    void multibandEqOrdinaryOwnerAndExactIdentity();
     void ordinaryAdditionStateRejectsChangedBaseAndProtectedIdentity();
     void productP2SlotAcquisitionAndReleaseAreAtomic();
     void manualMatchDspsRequireRealFactoriesAndRetainTypedBindings();
@@ -99,6 +100,71 @@ void m18TerminalStateAuthorityCannotSelfUninstallOrCrossThread();
     void terminalPrivateWorkerStagesOnlyCurrentOwnedOutput();
     void terminalPrivateEndToEndRenderInstallAndRollback();
 };
+
+void MasteringChainStateTest::multibandEqOrdinaryOwnerAndExactIdentity()
+{
+    namespace can=app::l3_automatch::canonical;
+    namespace m10=app::l3_automatch::m10_frozen;
+    auto baseline=ModuleRegistry::create_dsp_package_v1();QVERIFY(baseline);
+    auto registry=ModuleRegistry::with_multiband_eq(*baseline.value());QVERIFY(registry);
+    const auto gain=test_instance_id("ad420000-0000-4000-8000-000000000001");
+    const auto peq=test_instance_id("ad420000-0000-4000-8000-000000000002");
+    const auto comp=test_instance_id("ad420000-0000-4000-8000-000000000003");
+    const auto stereo=test_instance_id("ad420000-0000-4000-8000-000000000004");
+    const auto mb=test_instance_id("ad420000-0000-4000-8000-000000000005");
+    const auto chainId=test_uuid("ad420000-0000-4000-8000-000000000010");
+    auto state=MasteringChainState::create_product_default(*registry.value(),chainId,gain,peq,comp,stereo);
+    QVERIFY(state);
+    QCOMPARE(state.value()->module_count(),std::size_t{4}); // no default insertion
+    QVERIFY(!can::slot_for_type(can::multiband_eq_type)); // legacy seven-slot ABI untouched
+    std::vector<EqBandParameters> bands;
+    for(std::size_t i=0;i<32U;++i){
+        Uuid::Bytes bytes{};bytes[0]=0xad;bytes[1]=0x42;bytes[6]=0x40;bytes[8]=0x80;
+        bytes[14]=0x01;bytes[15]=static_cast<std::uint8_t>(i+1U);
+        auto band=EqBandParameters::create(Uuid{bytes},i%3U!=0U,EqFilterType::BELL,
+            EqRouting::STEREO,BellPayload{100.0+100.0*static_cast<double>(i),-1.0,1.0});
+        QVERIFY(band);bands.push_back(*band.value());
+    }
+    const auto params=MultiBandEqParameters::create(bands);QVERIFY(params);
+    const auto prior=state.value()->execution_bindings();
+    const auto reg=state.value()->registry_snapshot();
+    const std::vector<can::OrdinaryAddition> additions{{2U,mb,std::string(can::multiband_eq_type),*params.value()}};
+    const auto staged=can::stage_ordinary_additions(reg,state.value()->chain(),prior,additions);
+    QVERIFY(staged);QVERIFY(!staged->authorizes_apply());
+    QVERIFY(staged->before_identity!=staged->after_identity);
+    auto owner=state.value()->prepare_ordinary_additions_state(staged->chain,staged->bindings);
+    QVERIFY(owner);
+    QCOMPARE(owner.value()->module_count(),std::size_t{5});
+    QVERIFY(owner.value()->execution_binding(mb)->parameters==ModuleParameterPayload{*params.value()});
+    QVERIFY(owner.value()->execution_binding(peq)==state.value()->execution_binding(peq));
+    QVERIFY(state.value()->execution_bindings()==prior);
+    const auto before=m10::exact_native_graph_content(owner.value()->chain(),owner.value()->execution_bindings(),*reg);
+    QVERIFY(before);
+    auto editedBand=EqBandParameters::create(bands.front().band_id(),true,EqFilterType::BELL,
+        EqRouting::STEREO,BellPayload{100.0,-2.0,1.0});
+    QVERIFY(editedBand);bands.front()=*editedBand.value();
+    const auto edited=MultiBandEqParameters::create(bands);QVERIFY(edited);
+    QVERIFY(owner.value()->set_instance_parameters(mb,*edited.value()));
+    const auto after=m10::exact_native_graph_content(owner.value()->chain(),owner.value()->execution_bindings(),*reg);
+    QVERIFY(after&&*after!=*before);
+    QVERIFY(!owner.value()->set_instance_parameters(mb,state.value()->parametric_eq_parameters()));
+    const auto collision=MultiBandEqParameters::create(state.value()->parametric_eq_parameters().bands());
+    QVERIFY(collision);QVERIFY(!owner.value()->set_instance_parameters(mb,*collision.value()));
+    const std::vector<can::OrdinaryAddition> bad{{2U,mb,std::string(can::multiband_eq_type),*collision.value()}};
+    QVERIFY(!can::stage_ordinary_additions(reg,state.value()->chain(),prior,bad));
+    const std::vector<core::Uuid> protectedIds{bands.back().band_id()};
+    QVERIFY(!can::stage_ordinary_additions(reg,state.value()->chain(),prior,additions,protectedIds));
+    QVERIFY(owner.value()->set_user_bypass(mb,true));
+    QVERIFY(*owner.value()->is_bypassed(mb).value());
+    const MasteringChainState::OrdinaryPrimaryIds primary{gain,peq,comp,std::nullopt,std::nullopt,stereo,std::nullopt};
+    auto restored=MasteringChainState::restore_ordinary_instance_graph(
+        reg,chainId,owner.value()->chain(),owner.value()->execution_bindings(),primary,{});
+    QVERIFY(restored);
+    QVERIFY(restored.value()->execution_bindings()==owner.value()->execution_bindings());
+    QVERIFY(*restored.value()->is_bypassed(mb).value());
+    QVERIFY(!MasteringChainState::restore_ordinary_instance_graph(
+        reg,chainId,owner.value()->chain(),owner.value()->execution_bindings(),primary,protectedIds));
+}
 
 void MasteringChainStateTest::ordinaryAdditionalInstancesHaveIndependentPayloadsAndEdits()
 {
