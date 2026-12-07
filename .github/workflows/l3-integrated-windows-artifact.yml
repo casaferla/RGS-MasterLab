@@ -165,7 +165,8 @@ jobs:
           fi
           # CI278 Product and Replay passed with the exact D2-R native
           # harness already compiled. Reuse ONLY for this diagnostic
-          # follow-up with unchanged runtime and test tree.
+          # follow-up with unchanged runtime, restricted diagnostic
+          # test changes compiled independently by the corpus job.
           base=f04137047546ab1d3c4167df15301c9f864e43a2
           if grep -qx 'profile=known-solution-pilot' "$GITHUB_OUTPUT" &&
              git merge-base --is-ancestor "$base" HEAD; then
@@ -173,7 +174,7 @@ jobs:
             reuse=true
             while IFS= read -r changed; do
               case "$changed" in
-                .github/workflows/l3-integrated-windows-artifact.yml|docs/architecture/ACTIVE_OPERATOR_STATE.md|docs/architecture/L3_MISSION_B_HISTORICAL_COMPARABILITY_20261206.md) ;;
+                .github/workflows/l3-integrated-windows-artifact.yml|docs/architecture/ACTIVE_OPERATOR_STATE.md|docs/architecture/L3_MISSION_B_HISTORICAL_COMPARABILITY_20261206.md|tests/integration/app/l3_global_spectral_eq_fit.hpp|tests/integration/app/l3_global_spectral_d10_proxy.hpp|tests/integration/app/test_project_session.cpp|tools/qualification/l3_global_spectral_eq.py) ;;
                 *) reuse=false ;;
               esac
             done < "$RUNNER_TEMP/l3-d2r-scope.txt"
@@ -2588,7 +2589,7 @@ jobs:
           if ($exe.Count -ne 1) { throw 'FIXED_OBJECTIVE_TEST_EXE_NOT_UNIQUE' }
           & $exe[0].FullName -maxwarnings 0
           if ($LASTEXITCODE -ne 0) { throw 'FIXED_OBJECTIVE_TEST_FAILED' }
-      - name: Run Mission D2-R measured stereo and protected repair
+      - name: Run Mission D2-P constrained predictive finalists
         if: needs.route.outputs.profile == 'known-solution-pilot'
         shell: pwsh
         run: |
@@ -2603,7 +2604,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'HEADROOM_CONTRACT_TEST_FAILED' }
           python -c "import sys,json; from pathlib import Path; sys.path.insert(0,'tools/qualification'); from l3_public_music_corpus import prepare; s,e=prepare(Path(sys.argv[1]),Path(sys.argv[2]),sys.argv[3],selected=['origami','eyes']); print(json.dumps(dict(sources=s,errors=e),indent=2)); sys.exit(0 if set(s)=={'origami','eyes'} and not e else 1)" "$cache" "$corpus" "$env:RGSML_PUBLIC_CORPUS_FFMPEG"
           if ($LASTEXITCODE -ne 0) { throw 'D2_ACQUISITION_FAILED' }
-          python tools/qualification/l3_global_spectral_eq.py --exe "$($exe[0].FullName)" --source (Join-Path $corpus 'origami.wav') --reference (Join-Path $corpus 'eyes.wav') --reports "$reports" --repair
+          python tools/qualification/l3_global_spectral_eq.py --exe "$($exe[0].FullName)" --source (Join-Path $corpus 'origami.wav') --reference (Join-Path $corpus 'eyes.wav') --reports "$reports" --repair --predictive
           $code=$LASTEXITCODE
           $manifest=Join-Path $reports 'manifest.json'
           if (Test-Path -LiteralPath $manifest) { Get-Content -LiteralPath $manifest -Raw >> $env:GITHUB_STEP_SUMMARY }
