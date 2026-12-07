@@ -3252,7 +3252,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                         double factor=1.0;
                         bool backoffAvailable=bestMeasured!=nullptr;
                         if(bestMeasured&&!bestMeasured->admissible_diagnostic()){
-                            for(const auto* attempt:{parent?&*parent:nullptr,repaired?&*repaired:nullptr}){
+                            for(const auto* attempt:std::array<const can::NativeDraftQualification*,2>{parent?&*parent:nullptr,repaired?&*repaired:nullptr}){
                                 if(!attempt||attempt->safety.protected_k.is_admissible())continue;
                                 const auto bound=ge::protected_backoff(*attempt);
                                 if(!bound){backoffAvailable=false;break;}
