@@ -204,11 +204,13 @@ void ParametricEqTest::multibandEqCapacityAndCascadeEquivalence()
                 left[i]=0.22*std::sin(static_cast<double>(i)*0.119);
                 right[i]=0.19*std::cos(static_cast<double>(i)*0.071);
             }
-            const auto input=make_buffer(layout,0,left,right);
-            auto output=make_buffer(layout,0,left,right);
+            const auto input=make_buffer(spec.audio_format,0,left,right);
+            auto output=make_buffer(spec.audio_format,0,left,right);
             QVERIFY(input&&output);
             const DspProcessContext ctx{frame_range(0,static_cast<std::int64_t>(n)),true,true};
-            QVERIFY(module.value()->get()->process(input.value()->view(),output.value()->mutable_view(),ctx));
+            const auto processed=module.value()->get()->process(
+                input.value()->view(),output.value()->mutable_view(),ctx);
+            QVERIFY2(processed,processed?"":processed.error()->message().c_str());
             auto currentL=left,currentR=right;
             const std::vector<double> hz{0.,50.,200.,1000.,4000.,10000.};
             const auto curve=evaluate_multiband_eq_response(*params.value(),hz,*rate.value());
@@ -226,8 +228,8 @@ void ParametricEqTest::multibandEqCapacityAndCascadeEquivalence()
                 QVERIFY(requirements);
                 settling+=requirements.value()->effective_tail_frames.value();
                 QVERIFY(eq->prepare(spec));
-                auto blockInput=make_buffer(layout,0,currentL,currentR);
-                auto blockOutput=make_buffer(layout,0,currentL,currentR);
+                auto blockInput=make_buffer(spec.audio_format,0,currentL,currentR);
+                auto blockOutput=make_buffer(spec.audio_format,0,currentL,currentR);
                 QVERIFY(blockInput&&blockOutput);
                 QVERIFY(eq->process(blockInput.value()->view(),blockOutput.value()->mutable_view(),ctx));
                 const auto l=*blockOutput.value()->view().channel(0).value();
@@ -253,8 +255,8 @@ void ParametricEqTest::multibandEqCapacityAndCascadeEquivalence()
                 const auto hi=static_cast<std::ptrdiff_t>(end);
                 std::vector<double> chunkL(left.begin()+lo,left.begin()+hi);
                 std::vector<double> chunkR(right.begin()+lo,right.begin()+hi);
-                auto chunkIn=make_buffer(layout,static_cast<std::int64_t>(start),chunkL,chunkR);
-                auto chunkOut=make_buffer(layout,static_cast<std::int64_t>(start),chunkL,chunkR);
+                auto chunkIn=make_buffer(spec.audio_format,static_cast<std::int64_t>(start),chunkL,chunkR);
+                auto chunkOut=make_buffer(spec.audio_format,static_cast<std::int64_t>(start),chunkL,chunkR);
                 QVERIFY(chunkIn&&chunkOut);
                 QVERIFY(module.value()->get()->process(chunkIn.value()->view(),chunkOut.value()->mutable_view(),
                     DspProcessContext{frame_range(static_cast<std::int64_t>(start),static_cast<std::int64_t>(end)),
