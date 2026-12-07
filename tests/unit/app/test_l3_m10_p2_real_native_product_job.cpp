@@ -1704,10 +1704,12 @@ private slots:
         const auto secondOwner=staged.value()->prepare_ordinary_additions_state(
             secondGraph->chain,secondGraph->bindings);
         QVERIFY(secondOwner);
-        QVERIFY(secondOwner.value()->execution_binding(instance)==
-            staged.value()->execution_binding(instance));
+        const auto secondMbeq=secondOwner.value()->execution_binding(instance);
+        const auto firstMbeq=staged.value()->execution_binding(instance);
+        QVERIFY(secondMbeq&&firstMbeq);
+        QVERIFY(*secondMbeq==*firstMbeq);
         QVERIFY(secondOwner.value()->execution_binding(secondId));
-        QVERIFY(staged.value()->execution_binding(secondId)==nullptr);
+        QVERIFY(!staged.value()->execution_binding(secondId));
 
         const std::array<double,1> neutral{0.5};
         const auto changed=canonical::decode_coordinates(*retained,candidate,reuse->anchor,neutral);
