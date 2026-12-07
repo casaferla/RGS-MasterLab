@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <vector>
+#include <span>
 
 namespace rgsml::dsp::internal {
 
@@ -43,6 +44,9 @@ struct ParametricEqCoefficients final {
 
     friend bool operator==(const ParametricEqCoefficients&, const ParametricEqCoefficients&) = default;
 };
+
+[[nodiscard]] rgsml::core::Result<ParametricEqCoefficients> compute_eq_band_coefficients(
+    std::span<const EqBandParameters> bands,double sample_rate_hz);
 
 [[nodiscard]] rgsml::core::Result<ParametricEqCoefficients> compute_parametric_eq_coefficients(
     const ParametricEqParameters& params,
