@@ -121,6 +121,22 @@ namespace rgsml::app::l3_automatch::canonical {
     return {};
 }
 
+// The maximum free capacity among eligible active modules is a fitting
+// constraint, not a limit on the number of ordinary DSP instances.
+[[nodiscard]] inline std::size_t v2_mbeq_reuse_capacity(const EngineSeedRequest& request) {
+    const auto& base=request.baseline;
+    if(!request.corrective[0]||!request.permissions.allow_existing_band_addition||
+       !request.permissions.allow_payload_change[1])return 0U;
+    std::size_t capacity=0U;
+    const auto nodes=base.chain.instances();
+    for(std::size_t i=0;i<nodes.size();++i){
+        if(!nodes[i].active()||nodes[i].module_type_id()!=multiband_eq_type)continue;
+        const auto* eq=std::get_if<dsp::MultiBandEqParameters>(&base.bindings[i].parameters);
+        if(eq&&eq->bands().size()<32U)
+            capacity=(std::max)(capacity,32U-eq->bands().size());
+    }
+    return capacity;
+}
 // One proposal, same host render budget, same strict native screen.
 // Failed prediction/graph staging retains all original alternatives.
 [[nodiscard]] inline bool insert_v2_mbeq_seed(
@@ -163,12 +179,21 @@ namespace rgsml::app::l3_automatch::canonical {
         if(!id){audit.state=MbeqSeedState::allocation_refused;return !stopped();}
         ids.push_back(*id);
     }
-    const auto proposal=mbeq_v2::adaptive_proposal(fixed,amount,ids,cancellation);
-    if(stopped())return false;
-    if(!proposal){audit.state=MbeqSeedState::no_prediction;return true;}
-    auto seed=stage_v2_mbeq_reuse(request,proposal->parameters,cancellation);
+    // First fit to actual residual capacity. No additional DSP is
+    // created when an independently screened corrective reuse is viable.
+    const auto capacity=v2_mbeq_reuse_capacity(request);
+    std::optional<mbeq_v2::AdaptiveProposal> proposal;
+    std::optional<AnchoredOrdinarySeed> seed;
+    if(capacity){
+        proposal=mbeq_v2::adaptive_proposal(fixed,amount,ids,cancellation,capacity);
+        if(stopped())return false;
+        if(proposal)seed=stage_v2_mbeq_reuse(request,proposal->parameters,cancellation);
+    }
     if(stopped())return false;
     if(!seed){
+        proposal=mbeq_v2::adaptive_proposal(fixed,amount,ids,cancellation);
+        if(stopped())return false;
+        if(!proposal){audit.state=MbeqSeedState::no_prediction;return true;}
         const auto instanceId=next();
         if(!instanceId){audit.state=MbeqSeedState::allocation_refused;return !stopped();}
         const auto instance=dsp::ModuleInstanceId::from_uuid(*instanceId);
