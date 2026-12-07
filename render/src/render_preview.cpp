@@ -36,6 +36,7 @@ namespace {
 
 constexpr auto kGainTypeId = "rgsml.dsp.gain";
 constexpr auto kEqTypeId = "rgsml.dsp.parametric-eq";
+constexpr auto kMbeqTypeId = "rgsml.dsp.multiband-eq";
 constexpr auto kDynamicEqTypeId = "rgsml.dsp.dynamic-eq";
 constexpr auto kTransientTypeId = "rgsml.dsp.transient-shaper";
 constexpr auto kCompressorTypeId = "rgsml.dsp.compressor";
@@ -659,13 +660,14 @@ rgsml::core::Result<RenderResult> render_preview(
             // M15-B2c: Stereo/M-S uses only its exact immutable typed binding.
             // Never call the generic default factory for this module.
             const bool is_gain = (instance.module_type_id() == kGainTypeId);
+            const bool is_mbeq = (instance.module_type_id() == kMbeqTypeId);
             const bool is_eq = (instance.module_type_id() == kEqTypeId);
             const bool is_dynamic_eq = (instance.module_type_id() == kDynamicEqTypeId);
             const bool is_transient = (instance.module_type_id() == kTransientTypeId);
             const bool is_compressor = (instance.module_type_id() == kCompressorTypeId);
             const bool is_stereo_ms = (instance.module_type_id() == kStereoMsTypeId);
             const bool is_streaming_p2 = (instance.module_type_id() == kStreamingTruePeakTypeId);
-            const bool is_parameterized = is_gain || is_eq || is_dynamic_eq || is_transient || is_compressor
+            const bool is_parameterized = is_gain || is_eq || is_mbeq || is_dynamic_eq || is_transient || is_compressor
                 || is_stereo_ms || is_streaming_p2;
 
             if (!instance.active() && is_streaming_p2) {
@@ -726,6 +728,23 @@ rgsml::core::Result<RenderResult> render_preview(
                             std::string{descriptor.value()->get().parameter_schema_id().value_or("rgsml.dsp.gain.parameters/1.0.0")},
                             ModuleExecutionDisposition::BYPASS_IDENTITY,
                             GainExecutionSignaturePayload{gain_params->gain_db()}});
+                    } else if (is_mbeq) {
+                        const auto* params = std::get_if<rgsml::dsp::MultiBandEqParameters>(&binding->parameters);
+                        if (!params || !descriptor.value()->get().algorithm_version() ||
+                            !descriptor.value()->get().parameter_schema_id())
+                            return rgsml::core::Result<RenderResult>::failure(render_error(
+                                rgsml::core::ErrorCode::InvalidArgument, "MBEQ_TYPED_SIGNATURE_INVALID",
+                                "MBEQ requires typed parameters and exact descriptor identity."));
+                        std::vector<EqBandSignaturePayload> enabled_bands;
+                        for (const auto& band : params->bands())
+                            if (band.enabled())
+                                enabled_bands.push_back({band.filter_type(),band.routing(),band.payload()});
+                        signatures.push_back(ModuleExecutionSignature{
+                            instance.instance_id(),std::string{kMbeqTypeId},
+                            std::string{*descriptor.value()->get().algorithm_version()},
+                            std::string{*descriptor.value()->get().parameter_schema_id()},
+                            ModuleExecutionDisposition::BYPASS_IDENTITY,
+                            ParametricEqExecutionSignaturePayload{std::move(enabled_bands)}});
                     } else if (is_eq) {
                         const auto* eq_params = std::get_if<rgsml::dsp::ParametricEqParameters>(&binding->parameters);
                         std::vector<EqBandSignaturePayload> enabled_bands;
@@ -940,6 +959,23 @@ rgsml::core::Result<RenderResult> render_preview(
                     std::string{descriptor.value()->get().parameter_schema_id().value_or("rgsml.dsp.gain.parameters/1.0.0")},
                     ModuleExecutionDisposition::PROCESSED,
                     GainExecutionSignaturePayload{gain_params->gain_db()}});
+            } else if (is_mbeq) {
+                const auto* params = std::get_if<rgsml::dsp::MultiBandEqParameters>(&binding->parameters);
+                if (!params || !descriptor.value()->get().algorithm_version() ||
+                    !descriptor.value()->get().parameter_schema_id())
+                    return rgsml::core::Result<RenderResult>::failure(render_error(
+                        rgsml::core::ErrorCode::InvalidArgument, "MBEQ_TYPED_SIGNATURE_INVALID",
+                        "MBEQ requires typed parameters and exact descriptor identity."));
+                std::vector<EqBandSignaturePayload> enabled_bands;
+                for (const auto& band : params->bands())
+                    if (band.enabled())
+                        enabled_bands.push_back({band.filter_type(),band.routing(),band.payload()});
+                signatures.push_back(ModuleExecutionSignature{
+                    instance.instance_id(),std::string{kMbeqTypeId},
+                    std::string{*descriptor.value()->get().algorithm_version()},
+                    std::string{*descriptor.value()->get().parameter_schema_id()},
+                    ModuleExecutionDisposition::PROCESSED,
+                    ParametricEqExecutionSignaturePayload{std::move(enabled_bands)}});
             } else if (is_eq) {
                 const auto* eq_params = std::get_if<rgsml::dsp::ParametricEqParameters>(&binding->parameters);
                 std::vector<EqBandSignaturePayload> enabled_bands;

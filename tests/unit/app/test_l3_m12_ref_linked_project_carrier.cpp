@@ -336,6 +336,58 @@ void M12NativeProjectCarrierTest::multibandEqArchivePreserves32BandIdentity() {
     const auto* typed=std::get_if<dsp::MultiBandEqParameters>(&restored->parameters);
     QVERIFY(typed&&typed->bands()==bands);
     QCOMPARE(state->eq_instance_id(),primaryEq);
+    // Real RenderPreview (not a surrogate filter) must preserve PCM and
+    // execution signatures across archive reload, with exact bypass identity.
+    const auto sr=core::SampleRate::create(48000);
+    const auto fmt=audio::AudioFormat::create(*sr.value(),audio::ChannelLayout::STEREO_LR);
+    const auto frames=core::FrameCount::create(4096);
+    const auto block=core::FrameCount::create(257);
+    QVERIFY(sr&&fmt&&frames&&block);
+    auto input=audio::AudioBuffer::create(*fmt.value(),audio::FrameDomainId::SOURCE_PROCESSING_RATE,
+        core::FrameIndex{0},*frames.value());QVERIFY(input);
+    for(std::size_t ch=0;ch<2;++ch){
+        const auto samples=input.value()->mutable_view().channel(ch);QVERIFY(samples);
+        for(std::size_t k=0;k<samples.value()->size();++k)
+            (*samples.value())[k]=0.15*std::sin(2.0*std::numbers::pi*
+                (220.0+110.0*static_cast<double>(ch))*static_cast<double>(k)/48000.0);
+    }
+    const auto view=input.value()->view();
+    const auto renderGraph=[&](const auto& graph,const auto& bindings){
+        using R=core::Result<render::RenderResult>;
+        const auto req=render::RenderRequest::create(view,view.absolute_range(),graph,bindings,*block.value());
+        if(!req)return R::failure(*req.error());
+        return render::render_preview(*req.value(),*owner);
+    };
+    const auto original=renderGraph(live.value()->chain(),priorBindings);QVERIFY(original);
+    const auto active=renderGraph(stage->chain,stage->bindings);QVERIFY(active);
+    const auto replay=renderGraph(state->chain(),state->execution_bindings());QVERIFY(replay);
+    QVERIFY(active.value()->signatures()==replay.value()->signatures());
+    QCOMPARE(active.value()->signatures().size(),std::size_t{4});
+    const auto& sig=active.value()->signatures()[2];
+    QVERIFY(sig.type_id==can::multiband_eq_type);
+    const auto* effective=std::get_if<render::ParametricEqExecutionSignaturePayload>(&sig.payload);
+    QVERIFY(effective);
+    QCOMPARE(effective->enabled_bands.size(),std::size_t{21});
+    QVERIFY(state->set_user_bypass(extraEq,true));
+    const auto bypass=renderGraph(state->chain(),state->execution_bindings());QVERIFY(bypass);
+    bool changed=false;
+    for(std::size_t ch=0;ch<2;++ch){
+        const auto a=active.value()->view().channel(ch),r=replay.value()->view().channel(ch);
+        const auto o=original.value()->view().channel(ch),b=bypass.value()->view().channel(ch);
+        QVERIFY(a&&r&&o&&b);
+        for(std::size_t k=0;k<a.value()->size();++k){
+            QCOMPARE(std::bit_cast<std::uint64_t>((*a.value())[k]),std::bit_cast<std::uint64_t>((*r.value())[k]));
+            QCOMPARE(std::bit_cast<std::uint64_t>((*o.value())[k]),std::bit_cast<std::uint64_t>((*b.value())[k]));
+            changed=changed||((*a.value())[k]!=(*o.value())[k]);
+        }
+    }
+    QVERIFY(changed);
+    auto missing=stage->bindings;
+    missing.erase(missing.begin()+2);
+    QVERIFY(!render::RenderRequest::create(view,view.absolute_range(),stage->chain,missing,*block.value()));
+    auto wrong=stage->bindings;
+    wrong[2].parameters=live.value()->parametric_eq_parameters();
+    QVERIFY(!render::RenderRequest::create(view,view.absolute_range(),stage->chain,wrong,*block.value()));
     const auto unsupported=std::make_shared<const dsp::ModuleRegistry>(*oldRegistry.value());
     QVERIFY(!can::stage_expanded_ordinary_project_restore(*reopened.value(),unsupported));
 }
