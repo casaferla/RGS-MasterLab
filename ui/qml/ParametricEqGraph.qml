@@ -74,7 +74,8 @@ Rectangle {
 
     // Only the six-band PEQ uses identity colors. MBEQ uses numbered,
     // neutral handles and one fixed selection accent, never a cyclic palette.
-    readonly property bool multiBand: root.viewModel && root.viewModel.maximumBandCount > 6
+    readonly property bool multiBand: !!root.viewModel
+        && typeof root.viewModel.maximumBandCount === "number" && root.viewModel.maximumBandCount > 6
     readonly property string multiBandSelectionHex: "#2ED3FF"
     readonly property color multiBandNeutral: "#A6B2BF"
 

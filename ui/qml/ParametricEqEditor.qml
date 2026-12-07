@@ -24,12 +24,13 @@ Rectangle {
         "#4F7CFF", // 5 Cobalt Blue
         "#F5F8FC"  // 6 Neutral White
     ]
-    readonly property bool multiBand: root.viewModel && root.viewModel.maximumBandCount > 6
+    readonly property bool multiBand: !!root.viewModel
+        && typeof root.viewModel.maximumBandCount === "number" && root.viewModel.maximumBandCount > 6
     // MBEQ has no per-band hue; the shared accent follows the selection.
     readonly property color selectedBandHue: root.multiBand ? "#2ED3FF" : bandColors[
         root.viewModel ? Math.max(0, root.viewModel.selectedIndex) % bandColors.length : 0]
     readonly property bool whiteSelectedBand:
-        !root.multiBand && root.viewModel && root.viewModel.selectedIndex % bandColors.length === 5
+        !root.multiBand && !!root.viewModel && root.viewModel.selectedIndex % bandColors.length === 5
 
     function getFilterAbbrev(token) {
         if (token === "BELL") return "BELL"

@@ -79,13 +79,13 @@ Rectangle {
         id: topologyHistoryMenu
         MenuItem {
             text: "Undo DSP removal"
-            enabled: root.adapterModel && typeof root.adapterModel.canChangeOrdinaryRemovalHistory === "function"
+            enabled: !!root.adapterModel && typeof root.adapterModel.canChangeOrdinaryRemovalHistory === "function"
                 && root.removalCapabilityGeneration >= 0 && root.adapterModel.canChangeOrdinaryRemovalHistory(false)
             onTriggered: Qt.callLater(function() { root.adapterModel.requestChangeOrdinaryRemovalHistory(false) })
         }
         MenuItem {
             text: "Redo DSP removal"
-            enabled: root.adapterModel && typeof root.adapterModel.canChangeOrdinaryRemovalHistory === "function"
+            enabled: !!root.adapterModel && typeof root.adapterModel.canChangeOrdinaryRemovalHistory === "function"
                 && root.removalCapabilityGeneration >= 0 && root.adapterModel.canChangeOrdinaryRemovalHistory(true)
             onTriggered: Qt.callLater(function() { root.adapterModel.requestChangeOrdinaryRemovalHistory(true) })
         }
@@ -638,7 +638,7 @@ Rectangle {
 
                             // Fixed lower-right hit area. It does not compete
                             // with the 16px title track or the error indicator.
-                            AbstractButton {
+                            Button {
                                 id: removeModuleButton
                                 objectName: "dspChainRemoveButton_" + rowItem.modelIndex
                                 // Keep the 24px reservation even when the
@@ -652,7 +652,8 @@ Rectangle {
                                 width: 24
                                 height: 24
                                 hoverEnabled: true
-                                focusPolicy: Qt.StrongFocus
+                                activeFocusOnTab: true
+                                padding: 0
                                 Accessible.name: "Remove DSP module"
                                 background: Rectangle {
                                     radius: 3
