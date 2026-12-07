@@ -72,7 +72,13 @@ Rectangle {
         return maxGain - ((y - plotY) / plotH) * (maxGain - minGain)
     }
 
-    // Frozen Band Color Tokens (1:1 with band selector buttons)
+    // Only the six-band PEQ uses identity colors. MBEQ uses numbered,
+    // neutral handles and one fixed selection accent, never a cyclic palette.
+    readonly property bool multiBand: root.viewModel && root.viewModel.maximumBandCount > 6
+    readonly property string multiBandSelectionHex: "#2ED3FF"
+    readonly property color multiBandNeutral: "#A6B2BF"
+
+    // Frozen PEQ Band Color Tokens (1:1 with band selector buttons)
     readonly property var bandColors: [
         "#2ED3FF", // Band 1 Cyan
         "#2FD98F", // Band 2 Emerald
@@ -313,7 +319,7 @@ Rectangle {
                 if (points.length < 2) return
 
                 const selectedBandIdx = root.viewModel.selectedIndex
-                const bandHex = root.bandColors[selectedBandIdx % root.bandColors.length]
+                const bandHex = root.multiBand ? root.multiBandSelectionHex : root.bandColors[selectedBandIdx % root.bandColors.length]
 
                 const zeroY = root.gainToY(0) - root.plotY
                 const fillAlpha = isBypassed ? "#10" + bandHex.substring(1) : "#24" + bandHex.substring(1)
@@ -386,6 +392,7 @@ Rectangle {
             y: handleY - handleCircle.height / 2
             width: isSelected ? 24 : 20
             height: isSelected ? 24 : 20
+            z: root.multiBand && isSelected ? 1 : 0
 
             // Hover ring
             Rectangle {
@@ -404,7 +411,9 @@ Rectangle {
                 anchors.fill: parent
                 radius: width / 2
                 color: !isEnabled ? "#992A3A49" : "#FF0E2233"
-                border.color: !isEnabled ? "#99566676" : root.bandColors[index % root.bandColors.length]
+                border.color: !isEnabled ? "#99566676" : (root.multiBand
+                    ? (isSelected ? root.multiBandSelectionHex : root.multiBandNeutral)
+                    : root.bandColors[index % root.bandColors.length])
                 border.width: isSelected ? 3 : 2
 
                 // Outer selection white ring emphasis (retaining identity border color underneath)
