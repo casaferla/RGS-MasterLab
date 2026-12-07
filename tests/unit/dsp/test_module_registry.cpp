@@ -1,6 +1,7 @@
 #include "test_support.hpp"
 
 #include <rgsml/core/error.hpp>
+#include <rgsml/core/uuid.hpp>
 #include <rgsml/dsp/compressor_parameters.hpp>
 #include <rgsml/dsp/gain_parameters.hpp>
 #include <rgsml/dsp/module_registry.hpp>
@@ -116,6 +117,7 @@ private slots:
     void validatesOrderGraphAndFactoryIdentity();
     void testOnlyFactoryResolution();
     void configuredModuleCreation();
+    void multibandEqExplicitTypedRegistration();
 };
 
 void ModuleRegistryTest::emptyLookupAndUnavailableCatalog()
@@ -311,6 +313,41 @@ void ModuleRegistryTest::testOnlyFactoryResolution()
     QCOMPARE(
         error_category(*rejected.error()),
         std::string_view{"MODULE_IMPLEMENTATION_UNAVAILABLE"});
+}
+
+void ModuleRegistryTest::multibandEqExplicitTypedRegistration()
+{
+    const std::string_view type = "rgsml.dsp.multiband-eq";
+    auto baseline = ModuleRegistry::create_dsp_package_v1();
+    QVERIFY(baseline);
+    QVERIFY(!baseline.value()->find_descriptor(type));
+    const auto count = baseline.value()->factory_count();
+    auto extended = ModuleRegistry::with_multiband_eq(*baseline.value());
+    QVERIFY(extended);
+    QVERIFY(!baseline.value()->find_descriptor(type));
+    QCOMPARE(extended.value()->factory_count(), count + 1U);
+    const auto descriptor = extended.value()->find_descriptor(type);
+    QVERIFY(descriptor);
+    QCOMPARE(descriptor.value()->get().parameter_schema_id(),
+             std::optional<std::string_view>{"rgsml.dsp.multiband-eq.parameters/1.0.0"});
+    QVERIFY(!extended.value()->create_module(type));
+    const auto id = core::Uuid::parse("00000000-0000-4000-8000-000000000033");
+    QVERIFY(id);
+    const auto band = EqBandParameters::create(*id.value(), true,
+        EqFilterType::BELL, EqRouting::STEREO, BellPayload{1000.0, -1.0, 1.0});
+    QVERIFY(band);
+    const auto params = MultiBandEqParameters::create({*band.value()});
+    QVERIFY(params);
+    const ModuleParameterPayload payload{*params.value()};
+    auto module = extended.value()->create_module(type, payload);
+    QVERIFY(module);
+    QCOMPARE((*module.value())->descriptor().type_id(), type);
+    QVERIFY(!baseline.value()->create_module(type, payload));
+    QVERIFY(!extended.value()->create_module("rgsml.dsp.parametric-eq", payload));
+    const auto peq = ParametricEqParameters::create({*band.value()});
+    QVERIFY(peq);
+    QVERIFY(!extended.value()->create_module(type, ModuleParameterPayload{*peq.value()}));
+    QVERIFY(!ModuleRegistry::with_multiband_eq(*extended.value()));
 }
 
 void ModuleRegistryTest::configuredModuleCreation()

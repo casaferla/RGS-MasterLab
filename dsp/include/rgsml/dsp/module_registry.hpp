@@ -58,6 +58,11 @@ public:
     [[nodiscard]] static rgsml::core::Result<ModuleRegistry>
     with_transient_shaper_offline(ModuleRegistry baseline);
 
+    // Explicit caller-owned MASTER registration; not in frozen package v1.
+    // Typed payload required; no implicit band identities or parameters.
+    [[nodiscard]] static rgsml::core::Result<ModuleRegistry>
+    with_multiband_eq(ModuleRegistry baseline);
+
     [[nodiscard]] std::span<const ModuleDescriptor> descriptors() const noexcept;
     [[nodiscard]] rgsml::core::Result<std::reference_wrapper<const ModuleDescriptor>>
     find_descriptor(std::string_view type_id) const;

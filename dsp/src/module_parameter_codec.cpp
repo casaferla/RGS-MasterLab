@@ -25,6 +25,7 @@ using rgsml::core::Result;
 
 constexpr auto kGainSchemaId = "rgsml.dsp.gain.parameters/1.0.0";
 constexpr auto kEqSchemaId = "rgsml.dsp.parametric-eq.parameters/1.0.0";
+constexpr auto kMbeqSchemaId = "rgsml.dsp.multiband-eq.parameters/1.0.0";
 constexpr auto kCompressorSchemaId = "rgsml.dsp.compressor.parameters/1.0.0";
 constexpr auto kStereoMsSchemaId = "rgsml.dsp.stereo-ms.parameters/1.0.0";
 constexpr auto kTruePeakLimiterSchemaId = "rgsml.dsp.true-peak-limiter.parameters/1.0.0";
@@ -864,6 +865,8 @@ Result<std::string> encode_module_parameters_json(const ModuleParameterPayload& 
                 return encode_gain_parameters_json(params);
             } else if constexpr (std::is_same_v<T, ParametricEqParameters>) {
                 return encode_parametric_eq_parameters_json(params);
+            } else if constexpr (std::is_same_v<T, MultiBandEqParameters>) {
+                return encode_multiband_eq_parameters_json(params);
             } else if constexpr (std::is_same_v<T, CompressorParameters>) {
                 return encode_compressor_parameters_json(params);
             } else if constexpr (std::is_same_v<T, StereoMsParameters>) {
@@ -908,6 +911,12 @@ Result<ModuleParameterPayload> decode_module_parameters_json(
             return Result<ModuleParameterPayload>::failure(*gain_res.error());
         }
         return Result<ModuleParameterPayload>::success(ModuleParameterPayload{std::move(*gain_res.value())});
+    }
+    if (schema_id == kMbeqSchemaId) {
+        auto p = decode_multiband_eq_parameters_json(json_text);
+        if (!p) return Result<ModuleParameterPayload>::failure(*p.error());
+        return Result<ModuleParameterPayload>::success(
+            ModuleParameterPayload{std::move(*p.value())});
     }
     if (schema_id == kEqSchemaId) {
         auto eq_res = decode_parametric_eq_parameters_json(json_text);

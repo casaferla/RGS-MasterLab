@@ -169,6 +169,18 @@ void ModuleParameterCodecTest::multibandEqStrictRoundTrip()
     QVERIFY(again);
     QCOMPARE(*again.value(),*encoded.value());
     QVERIFY(!decode_parametric_eq_parameters_json(*encoded.value()));
+    const auto generic = decode_module_parameters_json(
+        "rgsml.dsp.multiband-eq.parameters/1.0.0", *encoded.value());
+    QVERIFY(generic);
+    const auto* typed = std::get_if<MultiBandEqParameters>(generic.value());
+    QVERIFY(typed && *typed == *full.value());
+    const auto genericEncoded = encode_module_parameters_json(*generic.value());
+    QVERIFY(genericEncoded);
+    QCOMPARE(*genericEncoded.value(), *encoded.value());
+    QVERIFY(!decode_module_parameters_json(
+        "rgsml.dsp.multiband-eq.parameters/2.0.0", *encoded.value()));
+    QVERIFY(!decode_module_parameters_json(
+        "rgsml.dsp.parametric-eq.parameters/1.0.0", *encoded.value()));
     // A distinct 33rd identity must fail on capacity, not on duplicates.
     auto oversized = *encoded.value();
     const auto endArray = oversized.rfind(']');

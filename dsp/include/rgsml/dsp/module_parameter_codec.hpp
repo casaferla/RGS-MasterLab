@@ -69,8 +69,7 @@ decode_streaming_true_peak_limiter_parameters_json(std::string_view json_text);
 [[nodiscard]] rgsml::core::Result<TruePeakLimiterParameters> decode_true_peak_limiter_parameters_json(
     std::string_view json_text);
 
-// Separate typed codec; generic module dispatch is enabled only with the
-// complete ordinary Product carrier/registry integration.
+// Separate typed schema; the generic codec preserves this distinct payload.
 [[nodiscard]] core::Result<std::string> encode_multiband_eq_parameters_json(
     const MultiBandEqParameters& params);
 [[nodiscard]] core::Result<MultiBandEqParameters> decode_multiband_eq_parameters_json(

@@ -10,6 +10,7 @@
 #include <rgsml/dsp/gain_module.hpp>
 #include <rgsml/dsp/gain_parameters.hpp>
 #include <rgsml/dsp/parametric_eq_module.hpp>
+#include <rgsml/dsp/multiband_eq_module.hpp>
 #include <rgsml/dsp/parametric_eq_parameters.hpp>
 #include <rgsml/dsp/stereo_ms_module.hpp>
 #include <rgsml/dsp/stereo_ms_parameters.hpp>
@@ -51,6 +52,7 @@ constexpr auto kGainTypeId = "rgsml.dsp.gain";
 constexpr auto kDynamicEqTypeId = "rgsml.dsp.dynamic-eq";
 constexpr auto kTransientTypeId = "rgsml.dsp.transient-shaper";
 constexpr auto kEqTypeId = "rgsml.dsp.parametric-eq";
+constexpr auto kMbeqTypeId = "rgsml.dsp.multiband-eq";
 constexpr auto kCompressorTypeId = "rgsml.dsp.compressor";
 constexpr auto kStereoMsTypeId = "rgsml.dsp.stereo-ms";
 constexpr auto kLimiterTypeId = "rgsml.dsp.true-peak-limiter";
@@ -149,6 +151,23 @@ public:
             Error{ErrorCode::InvalidArgument,
                 "Transient Shaper offline needs typed two-control binding.",
                 {{"category","TRANSIENT_SHAPER_TYPED_BINDING_REQUIRED"}}});
+    }
+private:
+    ModuleDescriptor descriptor_;
+};
+
+class MultiBandEqTypedFactory final : public IModuleFactory {
+public:
+    explicit MultiBandEqTypedFactory(ModuleDescriptor descriptor)
+        : descriptor_(std::move(descriptor)) {}
+    [[nodiscard]] std::string_view module_type_id() const noexcept override {
+        return descriptor_.type_id();
+    }
+    [[nodiscard]] Result<std::unique_ptr<IModule>> create() const override {
+        return Result<std::unique_ptr<IModule>>::failure(
+            Error{ErrorCode::InvalidArgument,
+                "MBEQ requires explicit typed band identities and parameters.",
+                {{"category","MBEQ_TYPED_BINDING_REQUIRED"}}});
     }
 private:
     ModuleDescriptor descriptor_;
@@ -676,6 +695,22 @@ Result<ModuleRegistry> ModuleRegistry::with_transient_shaper_offline(
     return create(std::move(registrations));
 }
 
+Result<ModuleRegistry> ModuleRegistry::with_multiband_eq(ModuleRegistry baseline)
+{
+    auto descriptor = ModuleDescriptor::create(make_spec(
+        kMbeqTypeId, {ModuleCategory::FILTER_EQ}, {ProcessingStage::MASTER},
+        {ChainSegment::MANUAL, ChainSegment::REF_LINKED}, true,
+        PlacementClass::INLINE_CHAIN, std::nullopt, {}, false, false,
+        "1.0.0", "rgsml.dsp.multiband-eq.parameters/1.0.0"));
+    if (!descriptor)
+        return Result<ModuleRegistry>::failure(*descriptor.error());
+    auto registrations = std::move(baseline.registrations_);
+    auto value = std::move(*descriptor.value());
+    auto factory = std::make_shared<MultiBandEqTypedFactory>(value);
+    registrations.push_back(ModuleRegistration{std::move(value), std::move(factory)});
+    return create(std::move(registrations));
+}
+
 Result<ModuleRegistry> ModuleRegistry::with_streaming_true_peak_preview(
     ModuleRegistry baseline)
 {
@@ -875,6 +910,17 @@ ModuleRegistry::create_module(
             if (!module) {
                 return Result<std::unique_ptr<IModule>>::failure(*module.error());
             }
+            std::unique_ptr<IModule> result = std::move(*module.value());
+            return Result<std::unique_ptr<IModule>>::success(std::move(result));
+        }
+
+        if (type_id == kMbeqTypeId) {
+            const auto* params = std::get_if<MultiBandEqParameters>(&payload);
+            if (!params) return Result<std::unique_ptr<IModule>>::failure(registry_error(
+                ErrorCode::InvalidArgument, "MODULE_PARAMETER_PAYLOAD_MISMATCH",
+                "MBEQ requires MultiBandEqParameters payload."));
+            auto module = MultiBandEqModule::create(iterator->descriptor, *params);
+            if (!module) return Result<std::unique_ptr<IModule>>::failure(*module.error());
             std::unique_ptr<IModule> result = std::move(*module.value());
             return Result<std::unique_ptr<IModule>>::success(std::move(result));
         }

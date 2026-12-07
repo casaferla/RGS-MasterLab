@@ -251,9 +251,9 @@ jobs:
         run: |
           $env:PATH="$env:GITHUB_WORKSPACE/6.8.3/msvc2022_64/bin;$env:PATH"
           $log=Join-Path $env:RUNNER_TEMP 'l3-unit-mbeq-build.log'
-          cmake --build build-l3-package --config Release --parallel 4 --target rgsml_parametric_eq_tests rgsml_parametric_eq_response_tests rgsml_module_parameter_codec_tests *> $log
+          cmake --build build-l3-package --config Release --parallel 4 --target rgsml_parametric_eq_tests rgsml_parametric_eq_response_tests rgsml_module_parameter_codec_tests rgsml_dsp_module_registry_tests *> $log
           if ($LASTEXITCODE -ne 0) { Get-Content $log -Tail 100; throw 'L3_MBEQ_DSP_BUILD_FAILURE' }
-          foreach ($name in @('rgsml_parametric_eq_tests','rgsml_parametric_eq_response_tests','rgsml_module_parameter_codec_tests')) {
+          foreach ($name in @('rgsml_parametric_eq_tests','rgsml_parametric_eq_response_tests','rgsml_module_parameter_codec_tests','rgsml_dsp_module_registry_tests')) {
             $exe=@(Get-ChildItem build-l3-package -Filter "$name.exe" -Recurse)
             if ($exe.Count -ne 1) { throw 'L3_MBEQ_DSP_EXE_MISSING' }
             $report=Join-Path $env:RUNNER_TEMP "l3-unit-$name.txt"
@@ -263,6 +263,7 @@ jobs:
             if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Totals:.* 0 failed,' -Quiet)) { throw "L3_MBEQ_DSP_TEST_FAILURE=$name/$code" }
             if ($name -eq 'rgsml_parametric_eq_tests' -and !(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::multibandEqCapacityAndCascadeEquivalence\(\)' -Quiet)) { throw 'L3_MBEQ_NATIVE_EQUIVALENCE_MISSING' }
             if ($name -eq 'rgsml_module_parameter_codec_tests' -and !(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::multibandEqStrictRoundTrip\(\)' -Quiet)) { throw 'L3_MBEQ_CODEC_ROUNDTRIP_MISSING' }
+            if ($name -eq 'rgsml_dsp_module_registry_tests' -and !(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::multibandEqExplicitTypedRegistration\(\)' -Quiet)) { throw 'L3_MBEQ_TYPED_REGISTRATION_MISSING' }
           }
       - name: Checkout frozen V1 for short deterministic PE4 witness
         if: contains(github.event.head_commit.message, '[engine=fixture-parity]')
