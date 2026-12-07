@@ -75,6 +75,7 @@ public:
         OrdinaryRemovalAvailability available={},
         OrdinaryRemovalHistoryAvailability historyAvailable={},
         OrdinaryRemovalHistoryHandler historyHandler={});
+    Q_INVOKABLE bool isOrdinaryRemovalTarget(const QString& instanceId) const;
     Q_INVOKABLE bool canRemoveOrdinaryModule(const QString& instanceId) const;
     Q_INVOKABLE bool requestRemoveOrdinaryModule(const QString& instanceId);
     Q_INVOKABLE bool canChangeOrdinaryRemovalHistory(bool redo) const;
@@ -108,6 +109,7 @@ public:
 signals:
     void changed();
     void ordinaryRemovalRejected(const QString& reason);
+    void ordinaryRemovalAvailabilityChanged();
 
 private:
     void rebuild_adapters_from_authority();

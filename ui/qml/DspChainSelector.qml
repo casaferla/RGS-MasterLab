@@ -31,7 +31,9 @@ Rectangle {
     property int removalCapabilityGeneration: 0
     Connections {
         target: root.adapterModel
+        ignoreUnknownSignals: true
         function onChanged() { root.removalCapabilityGeneration += 1 }
+        function onOrdinaryRemovalAvailabilityChanged() { root.removalCapabilityGeneration += 1 }
     }
 
     Dialog {
@@ -326,10 +328,15 @@ Rectangle {
                         && rowItem.modelIndex < root.chainModules.length)
                         ? root.chainModules[rowItem.modelIndex] : null
                     readonly property bool isSelected: root.adapterModel ? (root.adapterModel.selectedInstanceId === (moduleAdapter ? moduleAdapter.instanceId : "")) : (root.selectedIndex === rowItem.modelIndex)
-                    readonly property bool canRemove: {
+                    readonly property bool removalTarget: {
                         const generation = root.removalCapabilityGeneration
                         return generation >= 0 && !!moduleAdapter && !!root.adapterModel
-                            && typeof root.adapterModel.canRemoveOrdinaryModule === "function"
+                            && typeof root.adapterModel.isOrdinaryRemovalTarget === "function"
+                            && root.adapterModel.isOrdinaryRemovalTarget(moduleAdapter.instanceId)
+                    }
+                    readonly property bool canRemove: {
+                        const generation = root.removalCapabilityGeneration
+                        return generation >= 0 && rowItem.removalTarget
                             && root.adapterModel.canRemoveOrdinaryModule(moduleAdapter.instanceId)
                     }
                     readonly property bool isDefaultState: moduleAdapter ? (moduleAdapter.configurationState === "Default") : true
@@ -597,7 +604,7 @@ Rectangle {
                                 objectName: "dspChainStateText_" + rowItem.modelIndex
                                 anchors.left: parent.left
                                 anchors.right: parent.right
-                                anchors.rightMargin: rowItem.canRemove ? 24 : 0
+                                anchors.rightMargin: rowItem.removalTarget ? 24 : 0
                                 // The former 21px well clipped the second
                                 // line of Streaming TP Limiter. Keep 52px rows:
                                 // title [8,24], status [25,51], 1px bottom.
@@ -610,7 +617,7 @@ Rectangle {
                                 elide: Text.ElideNone
                                 maximumLineCount: 2
                                 clip: true
-                                text: rowItem.canRemove ? root.compactOrdinaryState(rowItem.moduleAdapter)
+                                text: rowItem.removalTarget ? root.compactOrdinaryState(rowItem.moduleAdapter)
                                     : root.readableState(rowItem.moduleAdapter)
                                 color: rowItem.isBypassed ? "#8196A8" : "#7A8E9E"
                                 font.family: "Segoe UI"
@@ -637,7 +644,7 @@ Rectangle {
                                 // Keep the 24px reservation even when the
                                 // control is hidden. Hover on the button
                                 // itself holds visibility when leaving rowMouse.
-                                visible: rowItem.canRemove && (rowItem.isSelected ||
+                                visible: rowItem.removalTarget && (rowItem.isSelected ||
                                     rowItem.activeFocus || rowMouse.containsMouse || hovered || activeFocus)
                                 enabled: rowItem.canRemove && !rowItem.candidateEvaluating
                                 anchors.right: parent.right
@@ -658,7 +665,7 @@ Rectangle {
                                         width: 15
                                         height: 15
                                         kind: "remove-dsp"
-                                        strokeColor: removeModuleButton.hovered ? "#F27683" : "#A6B2BF"
+                                        strokeColor: !removeModuleButton.enabled ? "#607181" : removeModuleButton.hovered ? "#F27683" : "#A6B2BF"
                                     }
                                 }
                                 onClicked: {
@@ -667,7 +674,7 @@ Rectangle {
                                     removeModuleConfirmation.targetName = rowItem.moduleAdapter.displayName
                                     removeModuleConfirmation.open()
                                 }
-                                ToolTip.text: "Remove DSP module"
+                                ToolTip.text: removeModuleButton.enabled ? "Remove DSP module" : "Stop playback and finish the current operation before removing a DSP"
                                 ToolTip.visible: hovered && removeDwell.ready
                                 ToolTip.delay: 0
                                 StudioTooltipDwell { id: removeDwell; anchors.fill: parent }

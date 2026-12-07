@@ -337,14 +337,19 @@ void DspChainAdapterModel::bindOrdinaryRemovalHandler(OrdinaryRemovalHandler han
     emit changed();
 }
 
-bool DspChainAdapterModel::canRemoveOrdinaryModule(const QString& instanceId) const
+bool DspChainAdapterModel::isOrdinaryRemovalTarget(const QString& instanceId) const
 {
     if(!ordinaryRemovalHandler_||!chainState_)return false;
-    if(ordinaryRemovalAvailable_&&!ordinaryRemovalAvailable_())return false;
     const auto uuid=core::Uuid::parse(instanceId.toStdString());
     if(!uuid)return false;
     const auto id=dsp::ModuleInstanceId::from_uuid(*uuid.value());
     return id&&chainState_->is_removable_ordinary_addition(*id.value());
+}
+
+bool DspChainAdapterModel::canRemoveOrdinaryModule(const QString& instanceId) const
+{
+    return isOrdinaryRemovalTarget(instanceId)&&
+        (!ordinaryRemovalAvailable_||ordinaryRemovalAvailable_());
 }
 
 bool DspChainAdapterModel::requestRemoveOrdinaryModule(const QString& instanceId)

@@ -646,9 +646,10 @@ ProjectSessionViewModel::ProjectSessionViewModel(
                 return owner->change_ordinary_removal_history(redo);
             });
         // Availability follows owner and transport, not only adapter rebuild.
-        connect(this,&ProjectSessionViewModel::changed,adapterModel_,&DspChainAdapterModel::changed);
+        connect(this,&ProjectSessionViewModel::changed,adapterModel_,
+            &DspChainAdapterModel::ordinaryRemovalAvailabilityChanged);
         if(playback_)connect(playback_,&PlaybackTransportViewModel::playbackChanged,
-            adapterModel_,&DspChainAdapterModel::changed);
+            adapterModel_,&DspChainAdapterModel::ordinaryRemovalAvailabilityChanged);
     }
     if(previewController_) {
         const QPointer<ProjectSessionViewModel> owner(this);
