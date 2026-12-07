@@ -1542,6 +1542,89 @@ private slots:
         pool.predictive_tonal->backoff_stream_index=1U;
         QVERIFY(!canonical::v2_mbeq_budget_slot(jointRequest,pool));
     }
+    void multibandV2RetainedAppendOnlyReuse() {
+        namespace mb=canonical::mbeq_v2;
+        using F=a::m09_frozen::NativeField;
+        const auto base=canonical_fixture(true,true);QVERIFY(base);
+        const auto instance=id("be000000-0000-4000-8000-000000000798");
+        const auto user=dsp::EqBandParameters::create(uuid("be000000-0000-4000-8000-000000000797"),
+            true,dsp::EqFilterType::BELL,dsp::EqRouting::SIDE,dsp::BellPayload{1000.0,1.0,1.0});
+        QVERIFY(user);
+        const auto userEq=dsp::MultiBandEqParameters::create({*user.value()});QVERIFY(userEq);
+        const canonical::OrdinaryAddition add{base->chain.instances().size()-1U,instance,
+            std::string(canonical::multiband_eq_type),*userEq.value()};
+        const auto installed=canonical::stage_ordinary_additions(base->registry,base->chain,base->bindings,
+            std::span<const canonical::OrdinaryAddition>{&add,1});QVERIFY(installed);
+        std::array<std::optional<dsp::ModuleInstanceId>,7> primary{};
+        for(std::size_t k=0;k<primary.size();++k)if(base->inventory.positions[k])
+            primary[k]=base->bindings[*base->inventory.positions[k]].instance_id;
+        const auto retained=canonical::capture_additive_baseline(base->registry,installed->chain,installed->bindings,primary);
+        QVERIFY(retained);
+        const auto fresh=mb::payload({uuid("be000000-0000-4000-8000-000000000796"),3000.0,-2.0,1.4});
+        QVERIFY(fresh);
+        const auto residual=dsp::MultiBandEqParameters::create({*fresh.value()});QVERIFY(residual);
+        canonical::SearchBudget budget;budget.total_attempts=7U;budget.seed_attempts=4U;
+        budget.refinement.max_attempts=2U;
+        canonical::SeedPermissions allow;allow.allow_ordinary_additions=true;
+        allow.allow_payload_change[1]=allow.allow_activation[1]=true;
+        allow.allow_existing_band_addition=true;
+        const std::array<bool,4> tonal{true,false,false,false};
+        const canonical::EngineSeedRequest request{*retained,48000,tonal,0.0,budget,allow,{},{}};
+        const auto reuse=canonical::stage_v2_mbeq_reuse(request,*residual.value());
+        QVERIFY(reuse&&reuse->entry.candidate);
+        const auto& candidate=*reuse->entry.candidate;
+        QCOMPARE(candidate.chain.instances().size(),retained->chain.instances().size());
+        QVERIFY(std::equal(candidate.chain.instances().begin(),candidate.chain.instances().end(),retained->chain.instances().begin()));
+        QCOMPARE(reuse->anchor.bindings.size(),std::size_t{1});
+        QVERIFY(reuse->anchor.bindings.front().request.instance==instance);
+        QVERIFY(reuse->anchor.bindings.front().request.band==fresh.value()->band_id());
+        const auto delta=canonical::draft_delta(*retained,candidate);
+        QVERIFY(delta&&delta->size()==1U&&delta->front().instance==instance);
+        const auto& payload=std::get<dsp::MultiBandEqParameters>(delta->front().after);
+        QVERIFY(payload.bands().size()==2U&&payload.bands().front()==*user.value());
+        const auto count=canonical::delta_complexity(*retained,candidate);
+        QVERIFY(count&&count->mbeq&&count->bands==1U);
+        const auto rebuilt=canonical::reconstruct_delta(*retained,*delta);
+        QVERIFY(rebuilt&&rebuilt->candidate_identity==candidate.candidate_identity);
+        const std::array<double,1> neutral{0.5};
+        const auto changed=canonical::decode_coordinates(*retained,candidate,reuse->anchor,neutral);
+        QVERIFY(changed&&changed->candidate_identity!=candidate.candidate_identity);
+        const auto changedDelta=canonical::draft_delta(*retained,*changed);
+        QVERIFY(changedDelta&&changedDelta->size()==1U);
+        const auto& next=std::get<dsp::MultiBandEqParameters>(changedDelta->front().after);
+        QVERIFY(next.bands().front()==*user.value());
+        QCOMPARE(std::get<dsp::BellPayload>(next.bands().back().payload()).gain_db,0.0);
+        const canonical::CoordinateRequest forbidden{canonical::Slot::peq,instance,F::gain_db,user.value()->band_id(),{},{}};
+        QVERIFY(!canonical::search_coordinates(*retained,candidate,
+            std::span<const canonical::CoordinateRequest>{&forbidden,1},48000,allow));
+        auto revoked=allow;revoked.allow_existing_band_addition=false;
+        QVERIFY(!canonical::product_delta_permitted(*retained,candidate,revoked));
+        const canonical::EngineSeedRequest denied{*retained,48000,tonal,0.0,budget,revoked,{},{}};
+        QVERIFY(!canonical::stage_v2_mbeq_reuse(denied,*residual.value()));
+        const std::array<bool,4> stereo{false,false,true,false};
+        QVERIFY(!canonical::direct_endpoint_candidate_permitted(*retained,candidate,allow,stereo));
+        QVERIFY(!canonical::stage_v2_mbeq_reuse(request,*userEq.value()));
+        // Preserve the full module unchanged; new residual does not fit.
+        std::vector<dsp::EqBandParameters> full;
+        for(std::size_t i=0;i<32U;++i){
+            core::Uuid::Bytes bytes{};bytes[0]=0xfc;bytes[6]=0x40;bytes[8]=0x80;
+            bytes[15]=static_cast<std::uint8_t>(i+1U);
+            const auto band=mb::payload({core::Uuid{bytes},300.0+100.0*static_cast<double>(i),1.0,1.0});
+            QVERIFY(band);full.push_back(*band.value());
+        }
+        const auto fullEq=dsp::MultiBandEqParameters::create(full);QVERIFY(fullEq);
+        auto fullAdd=add;fullAdd.parameters=*fullEq.value();
+        const auto fullGraph=canonical::stage_ordinary_additions(base->registry,base->chain,base->bindings,
+            std::span<const canonical::OrdinaryAddition>{&fullAdd,1});QVERIFY(fullGraph);
+        const auto fullBase=canonical::capture_additive_baseline(base->registry,fullGraph->chain,fullGraph->bindings,primary);
+        QVERIFY(fullBase);
+        const canonical::EngineSeedRequest fullRequest{*fullBase,48000,tonal,0.0,budget,allow,{},{}};
+        QVERIFY(!canonical::stage_v2_mbeq_reuse(fullRequest,*residual.value()));
+        const auto fallback=canonical::stage_v2_mbeq_seed(fullRequest,*residual.value(),
+            id("be000000-0000-4000-8000-000000000795"));
+        QVERIFY(fallback&&fallback->entry.candidate&&fallback->entry.candidate->chain.instances().size()==
+            fullBase->chain.instances().size()+1U);
+    }
     void multibandV2NativeFitKnownPeq() {
         namespace m10=a::m10_frozen;
         namespace mb=canonical::mbeq_v2;
