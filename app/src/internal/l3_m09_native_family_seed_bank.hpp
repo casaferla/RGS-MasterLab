@@ -64,6 +64,8 @@ struct NativeFamilySeedBank final {
     std::optional<NativeCrestProbe> crest_probe{};
     bool standalone_preterminal_observation_required{};
     ExactBytes standalone_preterminal_graph{};
+    // Owner-allocated dictionary retained for the V2 global alternative.
+    std::vector<NativeEqAtom> global_tonal_dictionary{};
 };
 struct NativeRoleAllocation final {
     IntentRole role;
@@ -179,6 +181,7 @@ native_family_role_payload(const NativeFamilySeedBank& bank,
     NativeFamilySeedBank bank;
     if(channels<1U||channels>2U)return bank;
     bank.exact_tonal_grid.assign(tonal_grid.begin(),tonal_grid.end());
+    bank.global_tonal_dictionary.assign(tonal_dictionary.begin(),tonal_dictionary.end());
     bank.tonal=derive_native_tonal_prefixes(fixed,amount,requested,
         tonal_grid,tonal_dictionary,rate,true);
     if(fixed.measured_fixed_spectral_energy&&
