@@ -20,7 +20,6 @@ struct SearchExperiment final {
     bool parallel_seeds_requested{};
     std::size_t companion_seed_completions{},serial_seed_fallbacks{};
     std::optional<ComplementRound> complements;
-    std::optional<MbeqRepairRound> mbeq_repairs;
     std::optional<PeakRepairRound> peak_repairs;
     std::optional<CandidateDraft> refinement_seed;
     std::optional<NativeDraftQualification> refinement_evidence;
@@ -37,6 +36,7 @@ struct SearchExperiment final {
         std::array<std::optional<double>,4> primary_proximity,alternate_proximity;
     };
     std::optional<RouteComparison> route_comparison;
+    std::optional<MbeqRepairRound> mbeq_repairs;
     [[nodiscard]] std::size_t refinement_attempts()const noexcept {
         return (refinement?refinement->ledger.attempts.size():0U)+
             (discarded_refinement?discarded_refinement->attempts.size():0U);
