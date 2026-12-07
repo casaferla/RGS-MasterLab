@@ -7,6 +7,7 @@
 #include "internal/l3_canonical_m20_tonal_prediction.hpp"
 #include "internal/l3_canonical_mbeq_v2_d10.hpp"
 #include "internal/l3_canonical_engine_v2_mbeq_seed.hpp"
+#include "internal/l3_canonical_mbeq_repair.hpp"
 #include "internal/l3_canonical_engine_v2_predictive_tonal.hpp"
 #include "internal/l3_canonical_m19_predictive_gain.hpp"
 #include "internal/l3_canonical_measured_tonal_gain.hpp"
@@ -1541,6 +1542,67 @@ private slots:
         QCOMPARE(canonical::v2_mbeq_budget_slot(jointRequest,pool),std::optional<std::size_t>{1U});
         pool.predictive_tonal->backoff_stream_index=1U;
         QVERIFY(!canonical::v2_mbeq_budget_slot(jointRequest,pool));
+    }
+    void multibandV2MeasuredVetoRepairPlan() {
+        namespace mb=canonical::mbeq_v2;
+        const auto base=canonical_fixture(true,true);QVERIFY(base);
+        const auto instance=id("be000000-0000-4000-8000-000000000793");
+        const auto band=mb::payload({uuid("be000000-0000-4000-8000-000000000792"),3000.0,-2.0,1.4});
+        QVERIFY(band);
+        const auto eq=dsp::MultiBandEqParameters::create({*band.value()});QVERIFY(eq);
+        canonical::SearchBudget budget;budget.total_attempts=7U;budget.seed_attempts=4U;
+        budget.refinement.max_attempts=2U;
+        canonical::SeedPermissions allow;allow.allow_ordinary_additions=true;
+        allow.allow_payload_change[1]=allow.allow_activation[1]=true;
+        const std::array<bool,4> tonal{true,false,false,false};
+        const canonical::EngineSeedRequest request{*base,48000,tonal,0.0,budget,allow,{},{}};
+        const auto parent=canonical::stage_v2_mbeq_seed(request,*eq.value(),instance);
+        QVERIFY(parent&&parent->entry.candidate);
+        // Controlled synthetic observation of a rejected strict gate.
+        // This verifies the planner, NOT an actual measured musical veto.
+        canonical::SeedScreenEntry trial{0U,true,false,{}};
+        canonical::AttemptObservation obs;
+        obs.native_population_current=true;obs.raw_target=0.1;
+        obs.peak_pass=true;obs.protected_pass=false;obs.stereo_pass=true;
+        trial.observation=obs;
+        const std::vector<canonical::SeedStreamEntry> stream{parent->entry};
+        canonical::SeedScreenResult screen;screen.trials.push_back(trial);
+        const auto plans=canonical::plan_mbeq_repairs(*base,stream,screen,48000,allow,tonal,2U);
+        QVERIFY(plans&&plans->size()==2U);
+        for(std::size_t i=0;i<plans->size();++i){
+            const auto& p=(*plans)[i];
+            QCOMPARE(p.parent_index,0U);
+            QCOMPARE(p.strength,i==0U?0.5:0.25);
+            QVERIFY(p.draft.candidate_identity!=parent->entry.candidate->candidate_identity);
+            QVERIFY(p.anchor.center_identity==p.draft.candidate_identity);
+            const auto adds=canonical::reconstruct_ordinary_additions(base->registry,base->chain,base->bindings,
+                p.draft.chain,p.draft.bindings);
+            QVERIFY(adds&&adds->size()==1U&&adds->front().instance==instance);
+            const auto& payload=std::get<dsp::MultiBandEqParameters>(adds->front().parameters);
+            QVERIFY(payload.bands().size()==1U&&payload.bands().front().band_id()==band.value()->band_id());
+            const auto& bell=std::get<dsp::BellPayload>(payload.bands().front().payload());
+            QCOMPARE(bell.gain_db,-2.0*p.strength);
+            QCOMPARE(bell.frequency_hz,3000.0);
+            QCOMPARE(bell.q,1.4);
+            QVERIFY(p.draft.chain.instances().back()==base->chain.instances().back());
+            QVERIFY(!p.draft.authorizes_apply());
+        }
+        QVERIFY((*plans)[0].draft.candidate_identity!=(*plans)[1].draft.candidate_identity);
+        const std::array<bool,4> stereo{false,false,true,false};
+        QVERIFY(!canonical::propose_mbeq_repair(*base,*parent->entry.candidate,trial,48000,allow,stereo,0.5));
+        auto revoked=allow;revoked.allow_payload_change[1]=false;
+        QVERIFY(!canonical::propose_mbeq_repair(*base,*parent->entry.candidate,trial,48000,revoked,tonal,0.5));
+        auto noMeasurement=trial;noMeasurement.measured=false;
+        QVERIFY(!canonical::propose_mbeq_repair(*base,*parent->entry.candidate,noMeasurement,48000,allow,tonal,0.5));
+        auto successful=trial;successful.admissible=true;
+        QVERIFY(!canonical::propose_mbeq_repair(*base,*parent->entry.candidate,successful,48000,allow,tonal,0.5));
+        auto noVeto=trial;noVeto.observation->protected_pass=true;
+        QVERIFY(!canonical::propose_mbeq_repair(*base,*parent->entry.candidate,noVeto,48000,allow,tonal,0.5));
+        auto missingPopulation=trial;missingPopulation.observation->native_population_current=false;
+        QVERIFY(!canonical::propose_mbeq_repair(*base,*parent->entry.candidate,missingPopulation,48000,allow,tonal,0.5));
+        QVERIFY(!canonical::propose_mbeq_repair(*base,*parent->entry.candidate,trial,48000,allow,tonal,1.0));
+        auto duplicate=screen;duplicate.trials.push_back(trial);
+        QVERIFY(!canonical::plan_mbeq_repairs(*base,stream,duplicate,48000,allow,tonal,2U));
     }
     void multibandV2RetainedAppendOnlyReuse() {
         namespace mb=canonical::mbeq_v2;
