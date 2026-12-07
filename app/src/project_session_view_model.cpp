@@ -647,7 +647,7 @@ ProjectSessionViewModel::ProjectSessionViewModel(
             });
         // Availability follows owner and transport, not only adapter rebuild.
         connect(this,&ProjectSessionViewModel::changed,adapterModel_,&DspChainAdapterModel::changed);
-        if(playback_)connect(playback_,&PlaybackTransportViewModel::changed,
+        if(playback_)connect(playback_,&PlaybackTransportViewModel::playbackChanged,
             adapterModel_,&DspChainAdapterModel::changed);
     }
     if(previewController_) {

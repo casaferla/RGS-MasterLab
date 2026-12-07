@@ -30,6 +30,7 @@ namespace rgsml::app::l3_automatch::canonical {
 // Private topology staging: reuse the existing ordinary ModuleInstance,
 // typed binding, registry and graph identity. Position is a gap in the
 // original graph, not an index mutated by an earlier insertion.
+inline constexpr std::size_t kMaxAdditionalOrdinaryProcessors=8U;
 struct OrdinaryAddition final {
     std::size_t original_gap{};
     dsp::ModuleInstanceId instance;

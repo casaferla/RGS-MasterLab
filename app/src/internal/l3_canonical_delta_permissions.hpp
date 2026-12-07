@@ -41,7 +41,6 @@ namespace rgsml::app::l3_automatch::canonical {
 // not consume the additional ordinary processor allowance. Bypassed
 // additions still occupy space. Existing oversized archives remain valid;
 // no new additional processor may grow them further.
-inline constexpr std::size_t kMaxAdditionalOrdinaryProcessors=8U;
 [[nodiscard]] inline bool ordinary_additions_within_product_limit(
     const Baseline& baseline,std::span<const OrdinaryAddition> adds) noexcept {
     const auto primary=std::count_if(baseline.inventory.positions.begin(),

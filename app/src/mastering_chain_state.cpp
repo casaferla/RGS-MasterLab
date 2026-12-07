@@ -931,7 +931,7 @@ core::Result<MasteringChainState> MasteringChainState::prepare_ordinary_addition
     // The persistent owner repeats the cumulative limit independently of
     // the engine. A new optional P2 is a protected primary role, not an
     // additional processor. Old oversized projects are not truncated.
-    constexpr std::size_t additional_limit=8U;
+    constexpr auto additional_limit=can::kMaxAdditionalOrdinaryProcessors;
     const auto additional_count=static_cast<std::size_t>(std::count_if(
         additions.begin(),additions.end(),[](const auto& add){return add.type!=kStreamingP2TypeId;}));
     if(additional_count&&(additional_bindings_.size()>additional_limit||

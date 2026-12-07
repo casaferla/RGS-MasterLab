@@ -349,7 +349,10 @@ bool DspChainAdapterModel::canRemoveOrdinaryModule(const QString& instanceId) co
 
 bool DspChainAdapterModel::requestRemoveOrdinaryModule(const QString& instanceId)
 {
-    if(!canRemoveOrdinaryModule(instanceId))return false;
+    if(!canRemoveOrdinaryModule(instanceId)){
+        emit ordinaryRemovalRejected(QStringLiteral("The selected DSP is no longer removable. Stop playback and check the current project."));
+        return false;
+    }
     const auto uuid=core::Uuid::parse(instanceId.toStdString());
     const auto id=dsp::ModuleInstanceId::from_uuid(*uuid.value());
     // Copy the callback: the owner may synchronously rebuild the adapters.
