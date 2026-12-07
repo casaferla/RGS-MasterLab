@@ -49,7 +49,7 @@ struct DeltaComplexity final {std::uint32_t modules{},bands{};bool mbeq{};};
         const auto found=std::find_if(nodes.begin(),nodes.end(),[&](const auto& node){
             return node.instance_id()==item.instance;
         });
-        if(found==nodes.end()||slot_for_type(found->module_type_id())!=item.slot)return {};
+        if(found==nodes.end()||ordinary_edit_slot(found->module_type_id())!=item.slot)return {};
         if(!found->active())continue;
         ++out.modules;
         if(const auto* eq=std::get_if<dsp::ParametricEqParameters>(&item.after)) {
@@ -60,6 +60,12 @@ struct DeltaComplexity final {std::uint32_t modules{},bands{};bool mbeq{};};
                 if(item.prior_bypass||std::none_of(old->bands().begin(),old->bands().end(),[&](const auto& b){return b==band;}))
                     ++out.bands;
             }
+        }
+        if(const auto* eq=std::get_if<dsp::MultiBandEqParameters>(&item.after)){
+            const auto* old=std::get_if<dsp::MultiBandEqParameters>(&item.before);
+            if(!old||!valid_mbeq_append_delta(item.before,item.after,item.prior_bypass,item.next_bypass))return {};
+            out.mbeq=true;
+            out.bands+=static_cast<std::uint32_t>(eq->bands().size()-old->bands().size());
         }
         if(const auto* deq=std::get_if<dsp::DynamicEqParameters>(&item.after)) {
             const auto* old=std::get_if<dsp::DynamicEqParameters>(&item.before);
