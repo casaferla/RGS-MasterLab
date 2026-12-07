@@ -1,4 +1,5 @@
 #include "eq_view_model.hpp"
+#include "internal/l3_canonical_ordinary_additions.hpp"
 
 #include <rgsml/audio/audio_buffer.hpp>
 #include <rgsml/core/uuid.hpp>
@@ -53,6 +54,7 @@ class EqViewModelTest final : public QObject {
 
 private slots:
     void testInvalidTextDraftAndCommitRejection();
+    void multibandSelectedEditorOwns32BandsWithoutPrimaryMutation();
     void testMonoPreparedRoutingRejection();
     void testAllSixFilterTypesAndApplicability();
     void testStableBandIds();
@@ -88,6 +90,72 @@ private slots:
     void testAttachingToExistingAuthorityPreservesState();
     void testResetToFlatWhenBypassedClearsBypass();
 };
+
+void EqViewModelTest::multibandSelectedEditorOwns32BandsWithoutPrimaryMutation()
+{
+    namespace can=app::l3_automatch::canonical;
+    const auto uuid=[](const char* s){return *core::Uuid::parse(s).value();};
+    const auto id=[&](const char* s){return *dsp::ModuleInstanceId::from_uuid(uuid(s)).value();};
+    auto base=dsp::ModuleRegistry::create_dsp_package_v1();QVERIFY(base);
+    auto registry=dsp::ModuleRegistry::with_multiband_eq(*base.value());QVERIFY(registry);
+    const auto gain=id("df000000-0000-4000-8000-000000000001");
+    const auto peq=id("df000000-0000-4000-8000-000000000002");
+    const auto comp=id("df000000-0000-4000-8000-000000000003");
+    const auto mb=id("df000000-0000-4000-8000-000000000004");
+    auto live=MasteringChainState::create_default(*registry.value(),
+        uuid("df000000-0000-4000-8000-000000000005"),gain,peq,comp);QVERIFY(live);
+    std::vector<dsp::EqBandParameters> bands;
+    for(std::size_t i=0;i<32U;++i){
+        core::Uuid::Bytes bytes{};bytes[0]=0xdf;bytes[6]=0x40;bytes[8]=0x80;
+        bytes[14]=1;bytes[15]=static_cast<std::uint8_t>(i+1U);
+        const auto band=dsp::EqBandParameters::create(core::Uuid{bytes},true,
+            dsp::EqFilterType::BELL,dsp::EqRouting::STEREO,
+            dsp::BellPayload{100.0+100.0*static_cast<double>(i),-1.0,0.707});
+        QVERIFY(band);bands.push_back(*band.value());
+    }
+    const auto params=dsp::MultiBandEqParameters::create(bands);QVERIFY(params);
+    const std::vector<can::OrdinaryAddition> additions{{2U,mb,std::string(can::multiband_eq_type),*params.value()}};
+    const auto staged=can::stage_ordinary_additions(live.value()->registry_snapshot(),
+        live.value()->chain(),live.value()->execution_bindings(),additions);QVERIFY(staged);
+    auto owner=live.value()->prepare_ordinary_additions_state(staged->chain,staged->bindings);QVERIFY(owner);
+    MasteringPreviewController preview(owner.value());
+    EqViewModel primary(owner.value(),&preview);
+    EqViewModel editor(owner.value(),&preview,{},nullptr,mb);
+    const auto primaryBefore=owner.value()->execution_binding(peq);
+    QCOMPARE(primary.maximum_band_count(),6);
+    QVERIFY(editor.is_multiband()&&editor.instance_current());
+    QCOMPARE(editor.maximum_band_count(),32);
+    QCOMPARE(editor.band_count(),32);
+    QVERIFY(!editor.add_available());
+    editor.addBand();QCOMPARE(editor.band_count(),32);
+    const auto generation=editor.preview_generation();
+    editor.selectBand(31);
+    QCOMPARE(editor.selected_index(),31);
+    QCOMPARE(editor.preview_generation(),generation);
+    QVERIFY(!editor.combined_response_points().empty());
+    const auto lastId=editor.selected_band_id();
+    editor.setDraftGain(-4.0);
+    QVERIFY(editor.commitDraft());
+    QCOMPARE(editor.selected_band_id(),lastId);
+    const auto* edited=owner.value()->parameters_for_instance<dsp::MultiBandEqParameters>(mb);
+    QVERIFY(edited&&edited->bands().size()==32U);
+    for(std::size_t i=0;i<31U;++i)QVERIFY(edited->bands()[i]==bands[i]);
+    QVERIFY(edited->bands().back()!=bands.back());
+    editor.undo();
+    QVERIFY(owner.value()->parameters_for_instance<dsp::MultiBandEqParameters>(mb)->bands()==bands);
+    editor.redo();
+    QCOMPARE(editor.gain(),-4.0);
+    editor.removeSelectedBand();
+    QCOMPARE(editor.band_count(),31);
+    QVERIFY(editor.add_available());
+    editor.addBand();
+    QCOMPARE(editor.band_count(),32);
+    QVERIFY(!editor.add_available());
+    QVERIFY(owner.value()->execution_binding(peq)==primaryBefore);
+    editor.setBypass(true);
+    QVERIFY(*owner.value()->is_bypassed(mb).value());
+    QVERIFY(!*owner.value()->is_bypassed(peq).value());
+}
 
 void EqViewModelTest::testInvalidTextDraftAndCommitRejection()
 {
