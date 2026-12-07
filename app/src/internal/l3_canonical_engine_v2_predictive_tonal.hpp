@@ -1,5 +1,6 @@
 #pragma once
 #include "l3_canonical_m20_tonal_prediction.hpp"
+#include "l3_canonical_global_tonal_seed.hpp"
 #include "l3_canonical_host_seed_output.hpp"
 #include "l3_canonical_direct_endpoint_scope.hpp"
 #include "l3_canonical_coordinate_decode.hpp"
@@ -78,6 +79,7 @@ struct PredictableTonalEffect final {
     const EngineSeedRequest& request,const m09_frozen::NativeFamilySeedBank& bank,
     std::span<const V2FrequencyAuthority> authority,const std::atomic<bool>* cancellation=nullptr) {
     MixedOrdinarySeedStream pool;
+    if(request.corrective[0])pool.global_tonal_dictionary=bank.global_tonal_dictionary;
     if(!request.corrective[0]||!request.permissions.allow_existing_band_addition)return pool;
     const auto stopped=[&]{return cancellation&&cancellation->load(std::memory_order_acquire);};
     for(const auto& prefix:bank.tonal){
@@ -102,7 +104,60 @@ struct PredictableTonalEffect final {
     return pool;
 }
 
-// Exactly one alternate, drawn from the existing legal PEQ hypotheses.
+// A global candidate reuses a Product-allocated ordinary PEQ instance
+// from a scheduled pure Tonal addition, or grows an existing active
+// PEQ within its remaining capacity. Never manufacture an owner ID.
+[[nodiscard]] inline std::optional<AnchoredOrdinarySeed> v2_global_tonal_candidate(
+    const EngineSeedRequest& request,const MixedOrdinarySeedStream& stream,
+    const m11_frozen::NativeFixedPopulation& fixed,const m08_frozen::AmountConfig& amount,
+    std::span<const m09_frozen::NativeEqAtom> dictionary,const std::atomic<bool>* cancellation) {
+    if(dictionary.empty()||!request.corrective[0])return {};
+    const auto& base=request.baseline;
+    const auto allowed=direct_endpoint_permissions(request.permissions,request.corrective);
+    if(request.permissions.allow_ordinary_additions){
+        const auto ids=seed_protected_ids(base,request.project_ids);
+        if(!ids)return {};
+        for(const auto& item:stream.entries){
+            if(cancellation&&cancellation->load(std::memory_order_acquire))return {};
+            if(!item.candidate||item.candidate->chain.instances().size()!=base.chain.instances().size()+1U)continue;
+            const auto effect=v2_predictable_tonal_effect(base,*item.candidate);
+            if(!effect)continue;
+            auto adds=reconstruct_ordinary_additions(base.registry,base.chain,base.bindings,
+                item.candidate->chain,item.candidate->bindings);
+            if(!adds||adds->size()!=1U||slot_for_type(adds->front().type)!=Slot::peq)continue;
+            const auto eq=fit_global_tonal_seed(fixed,amount,dictionary,6U,cancellation);
+            if(!eq)break;
+            adds->front().parameters=*eq;
+            const auto staged=stage_ordinary_additions(base.registry,base.chain,base.bindings,*adds,*ids);
+            if(!staged)break;
+            CandidateDraft draft{staged->registry,staged->chain,staged->bindings,
+                staged->before_identity,staged->after_identity};
+            if(!direct_endpoint_candidate_permitted(base,draft,allowed,request.corrective))break;
+            const auto anchor=ordinary_addition_inventory(base,draft,request.sample_rate,allowed,
+                request.corrective,request.p2_policy);
+            if(anchor)return AnchoredOrdinarySeed{{{},SeedDisposition::ready,draft},*anchor};
+            break;
+        }
+    }
+    if(!request.permissions.allow_existing_band_addition)return {};
+    const auto nodes=base.chain.instances();
+    for(std::size_t i=0;i<nodes.size();++i){
+        if(cancellation&&cancellation->load(std::memory_order_acquire))return {};
+        if(!nodes[i].active()||slot_for_type(nodes[i].module_type_id())!=Slot::peq)continue;
+        const auto* old=std::get_if<dsp::ParametricEqParameters>(&base.bindings[i].parameters);
+        if(!old||old->bands().size()>=6U)continue;
+        const auto eq=fit_global_tonal_seed(fixed,amount,dictionary,6U-old->bands().size(),cancellation);
+        if(!eq)continue;
+        std::vector<V2BandProposal> proposals;
+        for(const auto& band:eq->bands())proposals.emplace_back(band);
+        const auto seed=build_v2_band_growth_seed(request,nodes[i].instance_id(),proposals);
+        if(seed)return seed;
+    }
+    return {};
+}
+
+// Exactly one alternate, drawn from the existing legal PEQ hypotheses
+// or the new conservative global fit.
 // Preserve the best original proxy parent and every non-PEQ family;
 // if full, spend a slot belonging to another pure PEQ hypothesis.
 // The proxy does not decide the measured winner.
@@ -145,7 +200,20 @@ struct PredictableTonalEffect final {
         return eq?predict_m20_tonal(source,common,floor,grid,
             eq->next?&*eq->next:nullptr,eq->prior?&*eq->prior:nullptr):std::nullopt;
     };
-    for(const auto* pool:std::array<const MixedOrdinarySeedStream*,2>{&stream,bank_pool}){
+    MixedOrdinarySeedStream global_pool;
+    if(bank_pool){
+        const auto global=v2_global_tonal_candidate(request,stream,fixed,amount,
+            bank_pool->global_tonal_dictionary,cancellation);
+        if(global&&global->entry.candidate){
+            global_pool.entries.push_back(global->entry);
+            global_pool.anchors.push_back(global->anchor);
+            if(global->entry.candidate->chain.instances().size()>request.baseline.chain.instances().size())
+                global_pool.additive=1U;
+            else global_pool.existing=1U;
+        }
+    }
+    if(stopped())return false;
+    for(const auto* pool:std::array<const MixedOrdinarySeedStream*,3>{&stream,bank_pool,&global_pool}){
         if(!pool)continue;
         for(std::size_t i=0;i<pool->entries.size();++i){
             if(stopped())return false;
@@ -169,7 +237,11 @@ struct PredictableTonalEffect final {
     const auto novel_bank=std::find_if(eligible.begin(),eligible.end(),[&](const auto& candidate){
         return candidate.source!=&stream&&candidate.loss+1e-9<*zero_loss;
     });
-    const auto& parent=novel_bank!=eligible.end()?*novel_bank:eligible.front();
+    const auto global_parent=std::find_if(eligible.begin(),eligible.end(),[&](const auto& candidate){
+        return candidate.source==&global_pool&&candidate.loss+1e-9<*zero_loss;
+    });
+    const auto& parent=global_parent!=eligible.end()?*global_parent:
+        novel_bank!=eligible.end()?*novel_bank:eligible.front();
     const auto& seed=*parent.source->entries[parent.index].candidate;
     const auto& anchor=parent.source->anchors[parent.index];
     const auto effect=v2_predictable_tonal_effect(request.baseline,seed);
@@ -182,7 +254,9 @@ struct PredictableTonalEffect final {
     // Bounded gain, frequency and shape sweeps, exclusively on the
     // previously authenticated coordinates. No new render allowance.
     using F=m09_frozen::NativeField;
-    for(double step:{1.0,0.5}){
+    // D2 already fitted every band jointly with a low-frequency proposal
+    // constraint. Do not undo that conservative seed before native measurement.
+    if(parent.source!=&global_pool)for(double step:{1.0,0.5}){
         for(std::size_t i=0;i<anchor.bindings.size();++i){
             if(stopped())return false;
             const auto& c=anchor.bindings[i];
@@ -249,9 +323,13 @@ struct PredictableTonalEffect final {
         // Prefer a redundant pure Tonal hypothesis, retaining the best
         // original parent whenever possible. Otherwise replace only a
         // duplicate pure Input Gain hypothesis, never a unique family.
+        const auto best_scheduled=std::find_if(eligible.begin(),eligible.end(),[&](const auto& candidate){
+            return candidate.source==&stream;
+        });
         for(auto it=eligible.rbegin();it!=eligible.rend();++it){
             if(it->source!=&stream)continue;
             if(parent.source==&stream&&it->index==parent.index)continue;
+            if(parent.source==&global_pool&&best_scheduled!=eligible.end()&&it->index==best_scheduled->index)continue;
             index=it->index;break;
         }
         if(index==stream.entries.size()){
