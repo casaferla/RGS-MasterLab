@@ -167,11 +167,15 @@ EqViewModel::EqViewModel(
         externalPreviewController_->set_chain_state(externalChainState_);
     }
 
+    // Capture the typed editor identity once. A retired MBEQ editor must
+    // never fall back to the primary PEQ or adopt a different DSP type.
+    multiband_ = targetInstance_ &&
+        active_chain_state().parameters_for_instance<dsp::MultiBandEqParameters>(*targetInstance_) != nullptr;
     connect(&active_preview_controller(), &MasteringPreviewController::changed, this, &EqViewModel::changed);
 
-    const auto& authBands = committed_parameters().bands();
-    if (!authBands.empty()) {
-        committedBands_ = authBands;
+    const auto* authBands = authoritative_bands();
+    if (authBands && !authBands->empty()) {
+        committedBands_ = *authBands;
         selectedIndex_ = 0;
         draftBand_ = band_to_draft(committedBands_[0]);
     } else {
@@ -181,7 +185,7 @@ EqViewModel::EqViewModel(
         Q_ASSERT(firstBandParam.has_value());
         committedBands_.push_back(*firstBandParam);
 
-        auto paramsRes = dsp::ParametricEqParameters::create(committedBands_);
+        auto paramsRes = make_eq_payload(committedBands_);
         Q_ASSERT(paramsRes);
         if(!targetInstance_)static_cast<void>(write_eq(*paramsRes.value()));
     }
@@ -317,9 +321,14 @@ bool EqViewModel::slope_applicable() const noexcept
         || draftBand_.filter_type == dsp::EqFilterType::LOW_PASS;
 }
 
+int EqViewModel::maximum_band_count() const noexcept
+{
+    return multiband_ ? static_cast<int>(dsp::MultiBandEqParameters::maximum_bands) : 6;
+}
+
 bool EqViewModel::add_available() const noexcept
 {
-    return committedBands_.size() < 6U;
+    return committedBands_.size() < static_cast<std::size_t>(maximum_band_count());
 }
 
 bool EqViewModel::remove_available() const noexcept
@@ -474,15 +483,15 @@ dsp::ModuleInstanceId EqViewModel::instance_id() const noexcept
 
 bool EqViewModel::instance_current() const noexcept
 {
-    return active_chain_state().parameters_for_instance<dsp::ParametricEqParameters>(instance_id())!=nullptr;
+    return authoritative_bands()!=nullptr;
 }
 
 bool EqViewModel::editor_authority_current() const noexcept
 {
     // Reject a stale per-instance draft rather than writing another graph
     // or silently replacing newer parameters on this UUID.
-    const auto* params=active_chain_state().parameters_for_instance<dsp::ParametricEqParameters>(instance_id());
-    return params&&(!targetInstance_||params->bands()==committedBands_);
+    const auto* bands=authoritative_bands();
+    return bands&&(!targetInstance_||*bands==committedBands_);
 }
 
 const dsp::ParametricEqParameters& EqViewModel::committed_parameters() const noexcept
@@ -493,11 +502,39 @@ const dsp::ParametricEqParameters& EqViewModel::committed_parameters() const noe
     return empty; // inert display for a retired instance, never primary state
 }
 
-core::Status EqViewModel::write_eq(const dsp::ParametricEqParameters& params,std::optional<bool> bypass)
+const std::vector<dsp::EqBandParameters>* EqViewModel::authoritative_bands() const noexcept
+{
+    const auto& state=active_chain_state();
+    if(multiband_) {
+        const auto* params=state.parameters_for_instance<dsp::MultiBandEqParameters>(instance_id());
+        return params?&params->bands():nullptr;
+    }
+    const auto* params=state.parameters_for_instance<dsp::ParametricEqParameters>(instance_id());
+    return params?&params->bands():nullptr;
+}
+
+core::Result<dsp::ModuleParameterPayload> EqViewModel::make_eq_payload(
+    const std::vector<dsp::EqBandParameters>& bands) const
+{
+    using R=core::Result<dsp::ModuleParameterPayload>;
+    if(multiband_) {
+        const auto p=dsp::MultiBandEqParameters::create(bands);
+        if(!p)return R::failure(*p.error());
+        return R::success(dsp::ModuleParameterPayload{*p.value()});
+    }
+    const auto p=dsp::ParametricEqParameters::create(bands);
+    if(!p)return R::failure(*p.error());
+    return R::success(dsp::ModuleParameterPayload{*p.value()});
+}
+
+core::Status EqViewModel::write_eq(const dsp::ModuleParameterPayload& params,std::optional<bool> bypass)
 {
     auto& state=active_chain_state();
     if(targetInstance_)return state.set_instance_state(*targetInstance_,params,bypass);
-    const auto status=state.set_parametric_eq_parameters(params);
+    const auto* peq=std::get_if<dsp::ParametricEqParameters>(&params);
+    if(!peq)return core::Status::failure(core::Error{core::ErrorCode::InvalidArgument,
+        "Primary PEQ editor requires six-band PEQ parameters."});
+    const auto status=state.set_parametric_eq_parameters(*peq);
     if(!status||!bypass)return status;
     return state.set_user_bypass(instance_id(),*bypass);
 }
@@ -524,7 +561,7 @@ void EqViewModel::selectBand(int index)
 
 void EqViewModel::addBand()
 {
-    if (!editor_authority_current()||committedBands_.size() >= 6U) {
+    if (!editor_authority_current()||committedBands_.size() >= static_cast<std::size_t>(maximum_band_count())) {
         return;
     }
     const auto preState = capture_current_snapshot();
@@ -536,7 +573,7 @@ void EqViewModel::addBand()
     }
     auto candidateBands=committedBands_;
     candidateBands.push_back(*newParam);
-    auto paramsRes=dsp::ParametricEqParameters::create(candidateBands);
+    auto paramsRes=make_eq_payload(candidateBands);
     if(!paramsRes||!write_eq(*paramsRes.value()))return;
     push_undo_snapshot(preState);
     committedBands_=std::move(candidateBands);
@@ -558,7 +595,7 @@ void EqViewModel::removeSelectedBand()
     const auto preState = capture_current_snapshot();
     auto candidateBands = committedBands_;
     candidateBands.erase(candidateBands.begin() + selectedIndex_);
-    auto paramsRes = dsp::ParametricEqParameters::create(candidateBands);
+    auto paramsRes = make_eq_payload(candidateBands);
     if (!paramsRes) {
         return;
     }
@@ -690,7 +727,7 @@ void EqViewModel::resetToFlat()
         return;
     }
 
-    auto paramsRes=dsp::ParametricEqParameters::create({*flatParam});
+    auto paramsRes=make_eq_payload({*flatParam});
     if(!paramsRes||!write_eq(*paramsRes.value(),false))return;
     push_undo_snapshot(preState);
     committedBands_={*flatParam};
@@ -711,7 +748,7 @@ void EqViewModel::resetForNewSource()
     const auto nextDraft = make_default_band(defaultId);
     const auto firstBandParam = make_band_parameters(nextDraft, max_frequency_hz());
     if(!firstBandParam)return;
-    const auto paramsRes=dsp::ParametricEqParameters::create({*firstBandParam});
+    const auto paramsRes=make_eq_payload({*firstBandParam});
     if(!paramsRes||!write_eq(*paramsRes.value(),false))return;
     committedBands_={*firstBandParam};
     draftBand_=nextDraft;
@@ -729,9 +766,9 @@ void EqViewModel::resetForNewSource()
 
 void EqViewModel::refreshFromAuthority()
 {
-    const auto& authBands = committed_parameters().bands();
-    if (!authBands.empty()) {
-        committedBands_ = authBands;
+    const auto* authBands = authoritative_bands();
+    if (authBands && !authBands->empty()) {
+        committedBands_ = *authBands;
         selectedIndex_ = 0;
         draftBand_ = band_to_draft(committedBands_[0]);
     } else {
@@ -919,7 +956,7 @@ bool EqViewModel::commitDraft()
     auto candidateBands = committedBands_;
     candidateBands[selectedIndex_] = *bandParamOpt;
 
-    auto candidateParamsRes = dsp::ParametricEqParameters::create(candidateBands);
+    auto candidateParamsRes = make_eq_payload(candidateBands);
     if (!candidateParamsRes) {
         return false;
     }
@@ -1222,7 +1259,11 @@ void EqViewModel::update_response_grid()
     }
 
     // B. Combined Whole-EQ Response across committed bands (using authoritative DSP API)
-    auto combinedPtsRes = dsp::evaluate_parametric_eq_response(committed_parameters(), uniqueFreqs, current_sample_rate());
+    const auto* multi=multiband_?active_chain_state().parameters_for_instance<dsp::MultiBandEqParameters>(instance_id()):nullptr;
+    if(multiband_&&!multi)return;
+    auto combinedPtsRes = multi
+        ? dsp::evaluate_multiband_eq_response(*multi, uniqueFreqs, current_sample_rate())
+        : dsp::evaluate_parametric_eq_response(committed_parameters(), uniqueFreqs, current_sample_rate());
     if (combinedPtsRes) {
         for (const auto& pt : *combinedPtsRes.value()) {
             QVariantMap pointMap;
@@ -1255,7 +1296,7 @@ EqViewModel::EqStateSnapshot EqViewModel::capture_current_snapshot() const
 bool EqViewModel::restore_snapshot(const EqStateSnapshot& snapshot)
 {
     if(snapshot.bands.empty())return false;
-    const auto paramsRes=dsp::ParametricEqParameters::create(snapshot.bands);
+    const auto paramsRes=make_eq_payload(snapshot.bands);
     if(!paramsRes||!write_eq(*paramsRes.value(),snapshot.bypass))return false;
     committedBands_=snapshot.bands;
 

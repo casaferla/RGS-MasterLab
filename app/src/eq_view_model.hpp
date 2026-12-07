@@ -25,6 +25,7 @@ namespace rgsml::app {
 class EqViewModel final : public QObject {
     Q_OBJECT
     Q_PROPERTY(int bandCount READ band_count NOTIFY changed)
+    Q_PROPERTY(int maximumBandCount READ maximum_band_count CONSTANT)
     Q_PROPERTY(int selectedIndex READ selected_index NOTIFY changed)
     Q_PROPERTY(QString selectedBandId READ selected_band_id NOTIFY changed)
     Q_PROPERTY(bool enabled READ enabled NOTIFY changed)
@@ -122,6 +123,8 @@ public:
 
     // Property getters
     [[nodiscard]] int band_count() const noexcept;
+    [[nodiscard]] int maximum_band_count() const noexcept;
+    [[nodiscard]] bool is_multiband() const noexcept { return multiband_; }
     [[nodiscard]] int selected_index() const noexcept;
     [[nodiscard]] QString selected_band_id() const;
     [[nodiscard]] bool enabled() const noexcept;
@@ -235,7 +238,10 @@ private:
     [[nodiscard]] EqStateSnapshot capture_current_snapshot() const;
     [[nodiscard]] bool restore_snapshot(const EqStateSnapshot& snapshot);
     [[nodiscard]] bool editor_authority_current() const noexcept;
-    [[nodiscard]] core::Status write_eq(const dsp::ParametricEqParameters& params,
+    [[nodiscard]] const std::vector<dsp::EqBandParameters>* authoritative_bands() const noexcept;
+    [[nodiscard]] core::Result<dsp::ModuleParameterPayload> make_eq_payload(
+        const std::vector<dsp::EqBandParameters>& bands) const;
+    [[nodiscard]] core::Status write_eq(const dsp::ModuleParameterPayload& params,
         std::optional<bool> bypass=std::nullopt);
 
     MasteringChainState* externalChainState_{nullptr};
@@ -246,6 +252,7 @@ private:
 
     IdGenerator idGenerator_;
     std::optional<dsp::ModuleInstanceId> targetInstance_;
+    bool multiband_{false};
 
     std::vector<dsp::EqBandParameters> committedBands_;
     DraftBand draftBand_;
