@@ -157,7 +157,7 @@ jobs:
             reuse=true
             while IFS= read -r changed; do
               case "$changed" in
-                .github/workflows/l3-integrated-windows-artifact.yml|tests/integration/app/test_project_session.cpp|tests/integration/app/l3_known_solution_generator.hpp|tests/integration/app/l3_known_solution_cases.hpp|tools/qualification/l3_known_solution_pilot.py|tools/qualification/test_l3_known_solution_pilot.py|tools/qualification/l3_music_replay_profile.py|tools/qualification/test_l3_music_replay_profile.py|docs/architecture/L3_MISSION_A_KNOWN_SOLUTION_PLAN_20261206.md|docs/architecture/L3_PO_PRODUCT_CONVERGENCE_MANDATE_20261206.md|docs/architecture/L3_MISSION_B_HISTORICAL_COMPARABILITY_20261206.md|tests/integration/app/l3_known_solution_headroom.hpp|tools/qualification/l3_known_solution_headroom.py|tools/qualification/test_l3_known_solution_headroom.py|tools/qualification/l3_known_solution_headroom_oracle.py|tests/integration/app/l3_known_solution_stereo_energy.hpp|tools/qualification/l3_known_solution_stereo_energy.py|tests/integration/app/l3_known_solution_dynamics.hpp|tools/qualification/l3_known_solution_dynamics.py|tools/qualification/l3_known_solution_pareto_archive.py|tools/qualification/l3_mission_g_matched_corpus.py|tests/integration/app/l3_global_spectral_eq_fit.hpp|tools/qualification/l3_global_spectral_eq.py) ;;
+                .github/workflows/l3-integrated-windows-artifact.yml|tests/integration/app/test_project_session.cpp|tests/integration/app/l3_known_solution_generator.hpp|tests/integration/app/l3_known_solution_cases.hpp|tools/qualification/l3_known_solution_pilot.py|tools/qualification/test_l3_known_solution_pilot.py|tools/qualification/l3_music_replay_profile.py|tools/qualification/test_l3_music_replay_profile.py|docs/architecture/L3_MISSION_A_KNOWN_SOLUTION_PLAN_20261206.md|docs/architecture/L3_PO_PRODUCT_CONVERGENCE_MANDATE_20261206.md|docs/architecture/L3_MISSION_B_HISTORICAL_COMPARABILITY_20261206.md|tests/integration/app/l3_known_solution_headroom.hpp|tools/qualification/l3_known_solution_headroom.py|tools/qualification/test_l3_known_solution_headroom.py|tools/qualification/l3_known_solution_headroom_oracle.py|tests/integration/app/l3_known_solution_stereo_energy.hpp|tools/qualification/l3_known_solution_stereo_energy.py|tests/integration/app/l3_known_solution_dynamics.hpp|tools/qualification/l3_known_solution_dynamics.py|tools/qualification/l3_known_solution_pareto_archive.py|tools/qualification/l3_mission_g_matched_corpus.py|tests/integration/app/l3_global_spectral_eq_fit.hpp|tests/integration/app/l3_global_spectral_eq_repair.hpp|tools/qualification/l3_global_spectral_eq.py) ;;
                 *) reuse=false ;;
               esac
             done < "$RUNNER_TEMP/l3-known-solution-scope.txt"
@@ -2572,7 +2572,7 @@ jobs:
           if ($exe.Count -ne 1) { throw 'FIXED_OBJECTIVE_TEST_EXE_NOT_UNIQUE' }
           & $exe[0].FullName -maxwarnings 0
           if ($LASTEXITCODE -ne 0) { throw 'FIXED_OBJECTIVE_TEST_FAILED' }
-      - name: Run Mission D2 transfer to different songs
+      - name: Run Mission D2-R measured stereo and protected repair
         if: needs.route.outputs.profile == 'known-solution-pilot'
         shell: pwsh
         run: |
@@ -2587,7 +2587,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'HEADROOM_CONTRACT_TEST_FAILED' }
           python -c "import sys,json; from pathlib import Path; sys.path.insert(0,'tools/qualification'); from l3_public_music_corpus import prepare; s,e=prepare(Path(sys.argv[1]),Path(sys.argv[2]),sys.argv[3],selected=['origami','eyes']); print(json.dumps(dict(sources=s,errors=e),indent=2)); sys.exit(0 if set(s)=={'origami','eyes'} and not e else 1)" "$cache" "$corpus" "$env:RGSML_PUBLIC_CORPUS_FFMPEG"
           if ($LASTEXITCODE -ne 0) { throw 'D2_ACQUISITION_FAILED' }
-          python tools/qualification/l3_global_spectral_eq.py --exe "$($exe[0].FullName)" --source (Join-Path $corpus 'origami.wav') --reference (Join-Path $corpus 'eyes.wav') --reports "$reports"
+          python tools/qualification/l3_global_spectral_eq.py --exe "$($exe[0].FullName)" --source (Join-Path $corpus 'origami.wav') --reference (Join-Path $corpus 'eyes.wav') --reports "$reports" --repair
           $code=$LASTEXITCODE
           $manifest=Join-Path $reports 'manifest.json'
           if (Test-Path -LiteralPath $manifest) { Get-Content -LiteralPath $manifest -Raw >> $env:GITHUB_STEP_SUMMARY }
