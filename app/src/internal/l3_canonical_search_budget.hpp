@@ -14,6 +14,7 @@ struct SearchBudget final {
     std::uint32_t complement_attempts{}; // opt-in, within total cap
     std::uint32_t peak_repair_attempts{}; // mutually exclusive experimental round
     std::uint32_t tonal_gain_attempts{}; // separate measured post-PEQ experiment
+    std::uint32_t mbeq_repair_attempts{}; // V2 measured-veto backoff, within same cap
 };
 // Same host ceiling and fresh reservation as V1; the qualification
 // arm changes the exploration allocation, not the measurement contract.
@@ -28,7 +29,9 @@ struct SearchBudget final {
         budget.complement_attempts<=3U&&budget.peak_repair_attempts<=2U&&budget.tonal_gain_attempts<=2U&&
         (static_cast<unsigned>(budget.complement_attempts>0U)+static_cast<unsigned>(budget.peak_repair_attempts>0U)+
          static_cast<unsigned>(budget.tonal_gain_attempts>0U)<=1U)&&
-        budget.seed_attempts+budget.complement_attempts+budget.peak_repair_attempts+budget.tonal_gain_attempts+
+        budget.mbeq_repair_attempts<=2U&&
+        (!budget.mbeq_repair_attempts||(!budget.peak_repair_attempts&&!budget.tonal_gain_attempts))&&
+        budget.seed_attempts+budget.complement_attempts+budget.peak_repair_attempts+budget.tonal_gain_attempts+budget.mbeq_repair_attempts+
             budget.reserved_fresh_attempts<budget.total_attempts&&
         valid_idir_policy(budget.refinement);
 }
@@ -45,10 +48,11 @@ struct SearchBudget final {
 }
 [[nodiscard]] inline std::optional<IDIRPolicy> remaining_refinement_budget(
     const SearchBudget& budget,std::size_t attempted_seeds,std::size_t attempted_complements=0U,
-    std::size_t attempted_repairs=0U,std::size_t attempted_tonal_gain=0U) {
+    std::size_t attempted_repairs=0U,std::size_t attempted_tonal_gain=0U,std::size_t attempted_mbeq_repairs=0U) {
     if(!valid_search_budget(budget)||attempted_seeds>budget.seed_attempts||
        attempted_complements>budget.complement_attempts||attempted_repairs>budget.peak_repair_attempts||attempted_tonal_gain>budget.tonal_gain_attempts)return {};
-    const auto remaining=budget.total_attempts-budget.reserved_fresh_attempts-attempted_seeds-attempted_complements-attempted_repairs-attempted_tonal_gain;
+    if(attempted_mbeq_repairs>budget.mbeq_repair_attempts)return {};
+    const auto remaining=budget.total_attempts-budget.reserved_fresh_attempts-attempted_seeds-attempted_complements-attempted_repairs-attempted_tonal_gain-attempted_mbeq_repairs;
     auto policy=budget.refinement;
     policy.max_attempts=static_cast<std::uint32_t>((std::min)(remaining,
         static_cast<std::size_t>(policy.max_attempts)));
