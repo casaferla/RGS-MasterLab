@@ -22,6 +22,8 @@ struct DeltaComplexity final {std::uint32_t modules{},bands{};};
             ++out.modules;
             if(const auto* eq=std::get_if<dsp::ParametricEqParameters>(&add.parameters))
                 for(const auto& band:eq->bands())if(band.enabled())++out.bands;
+            if(const auto* eq=std::get_if<dsp::MultiBandEqParameters>(&add.parameters))
+                for(const auto& band:eq->bands())if(band.enabled())++out.bands;
             if(const auto* deq=std::get_if<dsp::DynamicEqParameters>(&add.parameters))
                 for(const auto& band:deq->bands())if(band.spec().enabled)++out.bands;
         }

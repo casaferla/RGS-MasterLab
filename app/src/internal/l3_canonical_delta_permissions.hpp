@@ -49,7 +49,10 @@ namespace rgsml::app::l3_automatch::canonical {
         const auto identity=m10_frozen::exact_native_graph_content(candidate.chain,candidate.bindings,*baseline.registry);
         if(!adds||!identity||*identity!=candidate.candidate_identity)return false;
         for(const auto& add:*adds){
-            const auto slot=slot_for_type(add.type);
+            // MBEQ is an optional additional tonal processor, not a new
+            // primary slot. Its authority derives from the existing EQ family.
+            const auto slot=add.type==multiband_eq_type
+                ?std::optional<Slot>{Slot::peq}:slot_for_type(add.type);
             if(!slot)return false;
             const auto index=*slot_index(*slot);
             if(!permissions.allow_activation[index]||!permissions.allow_payload_change[index])return false;

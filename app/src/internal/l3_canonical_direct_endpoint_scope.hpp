@@ -24,6 +24,17 @@ namespace rgsml::app::l3_automatch::canonical {
             candidate.chain,candidate.bindings);
         if(!adds)return false;
         for(const auto& add:*adds){
+            if(add.type==multiband_eq_type){
+                // The V2 predictor currently models stereo bell responses only.
+                // Do not infer Side, Left, Right or dynamics authority from
+                // the fact that the general typed module can render them.
+                const auto* eq=std::get_if<dsp::MultiBandEqParameters>(&add.parameters);
+                if(!corrective[0]||!eq)return false;
+                for(const auto& band:eq->bands())
+                    if(!band.enabled()||band.routing()!=dsp::EqRouting::STEREO||
+                       band.filter_type()!=dsp::EqFilterType::BELL)return false;
+                continue;
+            }
             if(slot_for_type(add.type)!=Slot::peq)continue;
             const auto* eq=std::get_if<dsp::ParametricEqParameters>(&add.parameters);
             if(!eq)return false;
