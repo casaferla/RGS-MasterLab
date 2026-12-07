@@ -7,6 +7,7 @@
 #include <rgsml/dsp/gain_parameters.hpp>
 #include <rgsml/dsp/module_parameter_payload.hpp>
 #include <rgsml/dsp/parametric_eq_parameters.hpp>
+#include <rgsml/dsp/multiband_eq_parameters.hpp>
 #include <rgsml/dsp/stereo_ms_parameters.hpp>
 #include <rgsml/dsp/true_peak_limiter_parameters.hpp>
 
@@ -66,6 +67,13 @@ decode_streaming_true_peak_limiter_parameters_json(std::string_view json_text);
 [[nodiscard]] rgsml::core::Result<StereoMsParameters> decode_stereo_ms_parameters_json(
     std::string_view json_text);
 [[nodiscard]] rgsml::core::Result<TruePeakLimiterParameters> decode_true_peak_limiter_parameters_json(
+    std::string_view json_text);
+
+// Separate typed codec; generic module dispatch is enabled only with the
+// complete ordinary Product carrier/registry integration.
+[[nodiscard]] core::Result<std::string> encode_multiband_eq_parameters_json(
+    const MultiBandEqParameters& params);
+[[nodiscard]] core::Result<MultiBandEqParameters> decode_multiband_eq_parameters_json(
     std::string_view json_text);
 
 }  // namespace rgsml::dsp
