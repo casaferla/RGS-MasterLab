@@ -61,7 +61,8 @@ namespace rgsml::app::l3_automatch::canonical {
     const auto complements=result.complements?result.complements->attempts.size():0U;
     const auto peak=result.peak_repairs?result.peak_repairs->attempts.size():0U;
     const auto gain=result.tonal_gain?result.tonal_gain->attempts.size():0U;
-    if(!result.cancelled&&result.qualification_attempts!=result.screen.trials.size()+complements+peak+gain+repairs+
+    if((budget.mbeq_repair_attempts||result.mbeq_repairs)&&!result.cancelled&&
+       result.qualification_attempts!=result.screen.trials.size()+complements+peak+gain+repairs+
        result.refinement_attempts())return false;
     if(result.tonal_alternate_selected&&!result.discarded_refinement)return false;
     if(result.complements){
