@@ -163,6 +163,22 @@ jobs:
             done < "$RUNNER_TEMP/l3-known-solution-scope.txt"
             retained_product='CI267 / 3217acd'
           fi
+          # CI278 Product and Replay passed with the exact D2-R native
+          # harness already compiled. Reuse ONLY for this diagnostic
+          # follow-up with unchanged runtime and test tree.
+          base=f04137047546ab1d3c4167df15301c9f864e43a2
+          if grep -qx 'profile=known-solution-pilot' "$GITHUB_OUTPUT" &&
+             git merge-base --is-ancestor "$base" HEAD; then
+            git diff --name-only --no-renames "$base" HEAD > "$RUNNER_TEMP/l3-d2r-scope.txt"
+            reuse=true
+            while IFS= read -r changed; do
+              case "$changed" in
+                .github/workflows/l3-integrated-windows-artifact.yml|docs/architecture/ACTIVE_OPERATOR_STATE.md|docs/architecture/L3_MISSION_B_HISTORICAL_COMPARABILITY_20261206.md) ;;
+                *) reuse=false ;;
+              esac
+            done < "$RUNNER_TEMP/l3-d2r-scope.txt"
+            retained_product='CI278 / f041370'
+          fi
           echo "reuse_product=$reuse" >> "$GITHUB_OUTPUT"
           if [[ "$reuse" == true ]]; then
             echo "Diagnostic-only: Product evidence retained from $retained_product; no current Product run or artifact." >> "$GITHUB_STEP_SUMMARY"
