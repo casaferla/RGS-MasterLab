@@ -3,7 +3,16 @@
 #include "l3_canonical_ordinary_additions.hpp"
 #include "l3_m10_frozen_total_cost.hpp"
 namespace rgsml::app::l3_automatch::canonical {
-struct DeltaComplexity final {std::uint32_t modules{},bands{};};
+struct DeltaComplexity final {std::uint32_t modules{},bands{};bool mbeq{};};
+// Preserve the frozen M10 normalization and all legacy rejection rules.
+// MBEQ's typed ordinary payload can have 32 bands; extrapolate the same
+// positive per-band cost rather than silently rejecting >12 or saturating
+// the penalty. This is canonical ordinary diagnostics, not frozen M10.
+[[nodiscard]] inline std::optional<double> canonical_delta_complexity_cost(const DeltaComplexity& count) {
+    if(!count.mbeq)return m10_frozen::complexity_cost(count.modules,count.bands);
+    return 0.5*static_cast<double>(count.modules)/8.0+
+           0.5*static_cast<double>(count.bands)/12.0;
+}
 // Provisional ownership hypothesis: charge active changed modules and
 // active bands that were changed/added/activated by the candidate, not
 // unchanged user bands. This is diagnostic, not approved M09 ownership.
@@ -22,12 +31,14 @@ struct DeltaComplexity final {std::uint32_t modules{},bands{};};
             ++out.modules;
             if(const auto* eq=std::get_if<dsp::ParametricEqParameters>(&add.parameters))
                 for(const auto& band:eq->bands())if(band.enabled())++out.bands;
-            if(const auto* eq=std::get_if<dsp::MultiBandEqParameters>(&add.parameters))
+            if(const auto* eq=std::get_if<dsp::MultiBandEqParameters>(&add.parameters)){
+                out.mbeq=true;
                 for(const auto& band:eq->bands())if(band.enabled())++out.bands;
+            }
             if(const auto* deq=std::get_if<dsp::DynamicEqParameters>(&add.parameters))
                 for(const auto& band:deq->bands())if(band.spec().enabled)++out.bands;
         }
-        if(!m10_frozen::complexity_cost(out.modules,out.bands))return {};
+        if(!canonical_delta_complexity_cost(out))return {};
         return out;
     }
     const auto changes=draft_delta(baseline,candidate);
@@ -60,7 +71,7 @@ struct DeltaComplexity final {std::uint32_t modules{},bands{};};
             }
         }
     }
-    if(!m10_frozen::complexity_cost(out.modules,out.bands))return {};
+    if(!canonical_delta_complexity_cost(out))return {};
     return out;
 }
 } // namespace rgsml::app::l3_automatch::canonical
