@@ -39,6 +39,49 @@ namespace rgsml::app::l3_automatch::canonical {
     if(!decoded||decoded->candidate_identity!=draft.candidate_identity)return {};
     return AnchoredOrdinarySeed{{{},SeedDisposition::ready,draft},*anchor};
 }
+// Reuse a suitable active module before allocating another module.
+// The residual fit models an incremental response on Fixed, so append
+// it verbatim instead of overwriting already audible correction.
+[[nodiscard]] inline std::optional<AnchoredOrdinarySeed> stage_v2_mbeq_reuse(
+    const EngineSeedRequest& request,const dsp::MultiBandEqParameters& residual,
+    const std::atomic<bool>* cancellation=nullptr) {
+    const auto& base=request.baseline;
+    const auto allowed=direct_endpoint_permissions(request.permissions,request.corrective);
+    if(!request.corrective[0]||!allowed.allow_ordinary_additions||
+       !allowed.allow_payload_change[1]||!allowed.allow_existing_band_addition)return {};
+    const auto protected_ids=seed_protected_ids(base,request.project_ids);
+    if(!protected_ids)return {};
+    for(const auto& band:residual.bands())
+        if(std::find(protected_ids->begin(),protected_ids->end(),band.band_id())!=protected_ids->end())return {};
+    // Prefer the last suitable active MBEQ: closest to the terminal
+    // insertion position, without moving any existing processor.
+    const auto nodes=base.chain.instances();
+    for(std::size_t k=nodes.size();k>0U;--k){
+        if(cancellation&&cancellation->load(std::memory_order_acquire))return {};
+        const auto i=k-1U;const auto& node=nodes[i];
+        if(!node.active()||node.module_type_id()!=multiband_eq_type)continue;
+        const auto* old=std::get_if<dsp::MultiBandEqParameters>(&base.bindings[i].parameters);
+        if(!old||residual.bands().size()>32U-old->bands().size())continue;
+        auto bands=old->bands();
+        bands.insert(bands.end(),residual.bands().begin(),residual.bands().end());
+        const auto combined=dsp::MultiBandEqParameters::create(std::move(bands));
+        if(!combined)continue;
+        const SlotEdit edit{Slot::peq,node.instance_id(),*combined.value(),false};
+        const auto draft=draft_by_instance(base,std::span<const SlotEdit>{&edit,1});
+        if(!draft||!direct_endpoint_candidate_permitted(base,*draft,allowed,request.corrective))continue;
+        std::vector<CoordinateRequest> requests;
+        for(const auto& b:residual.bands())
+            requests.push_back({Slot::peq,node.instance_id(),m09_frozen::NativeField::gain_db,b.band_id(),{},{}});
+        const auto anchor=search_coordinates(base,*draft,requests,request.sample_rate,allowed);
+        if(!anchor)continue;
+        std::vector<double> center;
+        for(const auto& c:anchor->bindings)center.push_back(c.initial_u);
+        const auto decoded=decode_coordinates(base,*draft,*anchor,center);
+        if(!decoded||decoded->candidate_identity!=draft->candidate_identity)continue;
+        return AnchoredOrdinarySeed{{{},SeedDisposition::ready,*draft},*anchor};
+    }
+    return {};
+}
 // Preserve one original pure Tonal hypothesis and any PEQ witness
 // referenced by the subsequent measured repair/backoff diagnostics.
 // Never remove a unique Dynamics/Stereo/Loudness or composite seed.
@@ -114,10 +157,6 @@ namespace rgsml::app::l3_automatch::canonical {
         const auto id=allocate();
         return !id.is_nil()&&used.insert(id).second?std::optional{id}:std::nullopt;
     };
-    const auto instanceId=next();
-    if(!instanceId){audit.state=MbeqSeedState::allocation_refused;return !stopped();}
-    const auto instance=dsp::ModuleInstanceId::from_uuid(*instanceId);
-    if(!instance){audit.state=MbeqSeedState::allocation_refused;return true;}
     std::vector<core::Uuid> ids;
     for(std::size_t i=0;i<32U;++i){
         const auto id=next();
@@ -127,16 +166,26 @@ namespace rgsml::app::l3_automatch::canonical {
     const auto proposal=mbeq_v2::adaptive_proposal(fixed,amount,ids,cancellation);
     if(stopped())return false;
     if(!proposal){audit.state=MbeqSeedState::no_prediction;return true;}
-    const auto seed=stage_v2_mbeq_seed(request,proposal->parameters,*instance.value());
+    auto seed=stage_v2_mbeq_reuse(request,proposal->parameters,cancellation);
+    if(stopped())return false;
+    if(!seed){
+        const auto instanceId=next();
+        if(!instanceId){audit.state=MbeqSeedState::allocation_refused;return !stopped();}
+        const auto instance=dsp::ModuleInstanceId::from_uuid(*instanceId);
+        if(!instance){audit.state=MbeqSeedState::allocation_refused;return true;}
+        seed=stage_v2_mbeq_seed(request,proposal->parameters,*instance.value());
+    }
     if(!seed){audit.state=MbeqSeedState::invalid_graph;return true;}
+    const auto existing=[&](const SeedStreamEntry& entry){
+        return entry.candidate->chain.instances().size()==request.baseline.chain.instances().size();
+    };
     if(*slot==stream.entries.size()){
-        stream.entries.push_back(seed->entry);stream.anchors.push_back(seed->anchor);++stream.additive;
+        stream.entries.push_back(seed->entry);stream.anchors.push_back(seed->anchor);
     }else{
-        if(stream.entries[*slot].candidate->chain.instances().size()==request.baseline.chain.instances().size()){
-            --stream.existing;++stream.additive;
-        }
+        if(existing(stream.entries[*slot]))--stream.existing;else --stream.additive;
         stream.entries[*slot]=seed->entry;stream.anchors[*slot]=seed->anchor;
     }
+    if(existing(seed->entry))++stream.existing;else ++stream.additive;
     audit={MbeqSeedState::inserted,*slot,proposal->fitted.cap,proposal->parameters.bands().size(),
         proposal->projected.strength,proposal->fitted.zero_loss,proposal->proxy_cost};
     return valid_host_seed_output(request,stream);
