@@ -86,13 +86,118 @@ def attest(report, generation):
     return dict(fixed=fixed, terminal="measured_or_classified", fixed_distances=baseline, alternatives=out)
 
 
+REPAIR_ROLES = tuple(f"D2R-{cap}-{stage}" for cap in (24, 32)
+                     for stage in ("full", "stereo", "backoff", "backoff-stereo"))
+
+
+def attest_repair(report, generation):
+    fixed = matched_pcm(report, generation)
+    if "V2 AB arm=" in report or "V2 AB budget " in report:
+        raise ValueError("unexpected solver search")
+    if "Known solution blocked complete:" in report:
+        return dict(fixed=fixed, terminal="objective_unavailable",
+                    blocked=attest_blocked_objective(report), alternatives=[])
+    import re
+    completion = re.findall(r"Mission D2R complete: calls=(\d+) unchanged Fixed, no search", report)
+    if len(completion) != 1 or not 0 <= int(completion[0]) <= 8:
+        raise ValueError("missing bounded repair completion")
+    results = rows(report, "Mission D2R result: ")
+    proposals = rows(report, "Mission D2R proposal: ")
+    by_role = {r["role"]: r for r in proposals}
+    if ([r["role"] for r in results] != list(REPAIR_ROLES)
+            or len(by_role) != len(proposals) or not set(by_role) <= set(REPAIR_ROLES)):
+        raise ValueError("missing or duplicate repair stage")
+    baseline = frozen_distances(report, "AB-fixed")
+    out = []
+    actual_calls = 0
+    for row in results:
+        role, terminal = row["role"], row["terminal"]
+        cap = int(role.split("-")[1])
+        item = dict(role=role, cap=cap, terminal=terminal)
+        proposal = by_role.get(role)
+        if proposal is not None:
+            v = {k: int(proposal[k]) for k in ("cap", "active", "trim_available", "stereo")}
+            v.update({k: float(proposal[k]) for k in ("strength", "energy_db", "trim_db", "cutoff", "width")})
+            stereo_stage = role.endswith("-stereo")
+            reduced_stage = "-backoff" in role
+            if (not all(math.isfinite(x) for x in v.values()) or v["cap"] != cap
+                    or not 1 <= v["active"] <= cap
+                    or not 0.05 <= v["strength"] <= 1.0
+                    or (v["strength"] < 1.0) != reduced_stage
+                    or v["trim_available"] not in (0, 1) or not -3 <= v["trim_db"] <= 3
+                    or v["stereo"] != int(stereo_stage)
+                    or (stereo_stage and (v["cutoff"] not in (120, 200, 300) or not 0 <= v["width"] < 100))
+                    or (not stereo_stage and (v["cutoff"] != 0 or v["width"] != 100))):
+                raise ValueError("invalid bounded repair proposal")
+            item["proposal"] = v
+        if terminal in ("admissible", "rejected"):
+            actual_calls += 1
+            if proposal is None:
+                raise ValueError("missing measured proposal")
+            flags = ("peak_pass", "protected_pass", "stereo_pass")
+            peak = float(row["peak_linear"])
+            if not sha(row.get("pcm")) or not math.isfinite(peak) or peak < 0 or any(row.get(k) not in ("0", "1") for k in flags):
+                raise ValueError("missing native evidence")
+            if (terminal == "admissible") != all(row[k] == "1" for k in flags):
+                raise ValueError("native guard mismatch")
+            def select(marker):
+                return [x for x in rows(report, marker) if x.get("phase") == role and x.get("index") == "0"]
+            headers = select("Canonical music stereo safety ")
+            if len(headers) != 1:
+                raise ValueError("missing Stereo evidence")
+            raw = reconcile(headers[0], select("Canonical music stereo broadband "),
+                            select("Canonical music stereo cutoff "))
+            if raw is not None and (raw["reason"] == 0) != (row["stereo_pass"] == "1"):
+                raise ValueError("independent stereo verdict mismatch")
+            shadows = select("Canonical music protection shadow ")
+            if len(shadows) != 1 or shadows[0].get("available") != "1":
+                raise ValueError("missing protected ledger")
+            protected_rows = select("Canonical music protection row ")
+            if len(protected_rows) != int(shadows[0]["rows"]):
+                raise ValueError("incomplete protected ledger")
+            vetoes = []
+            for p in protected_rows:
+                if p.get("protected") != "1":
+                    continue
+                excess, margin = float(p["excess"]), float(p["margin"])
+                if not math.isfinite(excess) or not math.isfinite(margin):
+                    raise ValueError("invalid protected ledger")
+                if excess > margin:
+                    vetoes.append(dict(binding=int(p["binding"]), selector=p["selector"],
+                                       fixed=float(p["f"]), candidate=float(p["c"]),
+                                       gold=float(p["g"]), excess=excess, margin=margin))
+            if bool(vetoes) == (row["protected_pass"] == "1"):
+                raise ValueError("protected ledger verdict mismatch")
+            distances = frozen_distances(report, role)
+            item.update(pcm=row["pcm"], peak_linear=peak,
+                        guards={k: row[k] == "1" for k in flags},
+                        stereo=raw, scores=scores(report, role), distances=distances,
+                        protected_vetoes=vetoes, metric=distance_recovery(baseline, distances))
+        elif terminal == "unavailable":
+            actual_calls += 1
+            matches = [line for line in report.splitlines() if f"Mission D2R refusal: role={role} " in line]
+            if len(matches) != 1 or proposal is None:
+                raise ValueError("missing native refusal")
+            item["refusal"] = matches[0].split("reason=", 1)[-1]
+        elif terminal not in ("graph_refused", "prediction_unavailable", "parent_unavailable", "not_applicable", "not_needed"):
+            raise ValueError("unknown repair terminal")
+        out.append(item)
+    if actual_calls != int(completion[0]):
+        raise ValueError("repair call count mismatch")
+    return dict(fixed=fixed, terminal="measured_or_classified", fixed_distances=baseline,
+                native_calls=actual_calls, alternatives=out)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--exe", required=True, type=Path)
     parser.add_argument("--source", required=True, type=Path)
     parser.add_argument("--reports", required=True, type=Path)
     parser.add_argument("--reference", type=Path, help="independent different-song reference, no generator")
+    parser.add_argument("--repair", action="store_true", help="bounded measured D2-R, requires distinct-song reference")
     args = parser.parse_args()
+    if args.repair and args.reference is None:
+        parser.error('--repair requires --reference')
     exe, source, reports = (p.resolve() for p in (args.exe, args.source, args.reports))
     reports.mkdir(parents=True, exist_ok=False)
     identity = sha256_file(source)
@@ -104,11 +209,15 @@ def main():
         ref_hash = sha256_file(reference)
         env = env_for("blind", source, reference)
         env["RGSML_L3_GLOBAL_SPECTRAL_EQ"] = "1"
+        if args.repair:
+            env["RGSML_L3_GLOBAL_SPECTRAL_REPAIR"] = "1"
+            result["schema"] = "rgsml.mission-d2-repair/1"
+            result["band_caps"] = (24, 32)
         report = run(exe, env, reports / "different-song-fit.txt")
         pcm = one(report, "Known solution replay PCM: ")
         if set(pcm) != {"source", "fixed", "reference"} or not all(sha(x) for x in pcm.values()) or pcm["source"] != pcm["fixed"] or pcm["source"] == pcm["reference"]:
             raise ValueError("invalid distinct-song native PCM witness")
-        evidence = attest(report, dict(source=pcm["source"], reference=pcm["reference"]))
+        evidence = (attest_repair if args.repair else attest)(report, dict(source=pcm["source"], reference=pcm["reference"]))
         if sha256_file(source) != identity or sha256_file(reference) != ref_hash:
             raise ValueError("input mutation")
         result["cases"].append(dict(case="different-song", native_pcm=pcm, reference_sha256=ref_hash, **evidence))
