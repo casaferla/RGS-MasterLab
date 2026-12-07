@@ -24,6 +24,16 @@ struct PredictiveTonalAudit final {
     std::optional<double> zero_loss{},parent_loss{},best_loss{};
     bool global_ready{},global_inserted{};
 };
+enum class MbeqSeedState : std::uint8_t {
+    not_requested,unavailable_factory,no_budget_slot,allocation_refused,
+    no_prediction,invalid_graph,inserted
+};
+struct MbeqSeedAudit final {
+    MbeqSeedState state{MbeqSeedState::not_requested};
+    std::optional<std::size_t> stream_index{};
+    std::size_t capacity{},active_bands{};
+    double strength{},zero_loss{},proxy_cost{};
+};
 struct MixedOrdinarySeedStream final {
     std::vector<SeedStreamEntry> entries;
     std::vector<CoordinateInventory> anchors;
@@ -31,6 +41,7 @@ struct MixedOrdinarySeedStream final {
     std::optional<PredictiveTonalWitness> predictive_tonal{};
     PredictiveTonalAudit predictive_audit{};
     std::vector<m09_frozen::NativeEqAtom> global_tonal_dictionary{};
+    MbeqSeedAudit mbeq_audit{};
     [[nodiscard]] std::optional<CoordinateInventory> anchor_for(const CandidateDraft& seed)const {
         if(entries.size()!=anchors.size())return {};
         for(std::size_t i=0;i<entries.size();++i)
