@@ -1509,6 +1509,38 @@ private slots:
         QVERIFY(!canonical::stage_v2_mbeq_seed(collision,*eq.value(),instance));
         auto forged=seed->anchor;forged.bindings[0].reference_u=0.1;
         QVERIFY(!canonical::decode_coordinates(*base,draft,forged,center));
+        // A full mixed budget must retain the only Loudness seed and
+        // the primary PEQ witness; MBEQ may replace redundant Tonal.
+        auto mixedAllow=allow;mixedAllow.allow_payload_change[0]=true;
+        mixedAllow.allow_activation[0]=true;mixedAllow.allow_existing_activation=true;
+        const std::array<bool,4> joint{true,false,false,true};
+        const canonical::EngineSeedRequest jointRequest{*base,48000,joint,0.0,budget,mixedAllow,{},{}};
+        canonical::MixedOrdinarySeedStream pool;
+        for(double gain:{-1.0,-2.0,-3.0}){
+            const auto one=dsp::EqBandParameters::create(bands.front().band_id(),true,
+                dsp::EqFilterType::BELL,dsp::EqRouting::STEREO,dsp::BellPayload{3000.0,gain,1.4});
+            QVERIFY(one);
+            const auto typed=dsp::ParametricEqParameters::create({*one.value()});QVERIFY(typed);
+            const canonical::SlotEdit edit{canonical::Slot::peq,base->bindings[1].instance_id,*typed.value(),false};
+            const auto candidate=canonical::draft(*base,std::span<const canonical::SlotEdit>{&edit,1});
+            QVERIFY(candidate);
+            const canonical::CoordinateRequest coordinate{canonical::Slot::peq,base->bindings[1].instance_id,
+                F::gain_db,bands.front().band_id(),{},{}};
+            const auto anchor=canonical::search_coordinates(*base,*candidate,
+                std::span<const canonical::CoordinateRequest>{&coordinate,1},48000,mixedAllow);
+            QVERIFY(anchor);
+            pool.entries.push_back({{},canonical::SeedDisposition::ready,*candidate});
+            pool.anchors.push_back(*anchor);++pool.existing;
+        }
+        const auto gainCandidate=canonical_gain_fixture_draft(*base,1.0);QVERIFY(gainCandidate);
+        const auto gainAnchor=canonical_gain_fixture_inventory(*base,*gainCandidate);QVERIFY(gainAnchor);
+        pool.entries.push_back({{},canonical::SeedDisposition::ready,*gainCandidate});
+        pool.anchors.push_back(*gainAnchor);++pool.existing;
+        pool.predictive_tonal=canonical::PredictiveTonalWitness{2U,2.0,1.0,0.0};
+        QVERIFY(canonical::valid_host_seed_output(jointRequest,pool));
+        QCOMPARE(canonical::v2_mbeq_budget_slot(jointRequest,pool),std::optional<std::size_t>{1U});
+        pool.predictive_tonal->backoff_stream_index=1U;
+        QVERIFY(!canonical::v2_mbeq_budget_slot(jointRequest,pool));
     }
     void multibandV2NativeFitKnownPeq() {
         namespace m10=a::m10_frozen;
