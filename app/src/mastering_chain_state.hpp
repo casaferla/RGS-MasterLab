@@ -266,6 +266,14 @@ public:
         std::span<const dsp::ModuleExecutionBinding> next_bindings,
         std::span<const core::Uuid> protected_project_ids={}) const;
 
+    // Only an additional ordinary UUID is removable. No primary slot,
+    // service, linked or terminal instance is admitted by this predicate.
+    [[nodiscard]] bool is_removable_ordinary_addition(const dsp::ModuleInstanceId& id) const noexcept;
+    // Private nonpublishing draft: the Project owner must still validate,
+    // authorize and journal the topology transaction before adoption.
+    [[nodiscard]] core::Result<MasteringChainState> prepare_ordinary_removal_state(
+        const dsp::ModuleInstanceId& id) const;
+
     // User-requested MANUAL preset restoration: one actual owner-gated
     // transaction, never an L3 automatic replacement or M12 receipt.
     // A complete, current, validated draft must be staged beforehand.

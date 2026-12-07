@@ -952,6 +952,43 @@ core::Result<MasteringChainState> MasteringChainState::prepare_ordinary_addition
     return core::Result<MasteringChainState>::success(std::move(after));
 }
 
+bool MasteringChainState::is_removable_ordinary_addition(const dsp::ModuleInstanceId& id) const noexcept
+{
+    const auto found=std::find_if(additional_bindings_.begin(),additional_bindings_.end(),
+        [&](const auto& b){return b.instance_id==id;});
+    if(found==additional_bindings_.end())return false;
+    const auto node=chain_.find_instance(id);
+    if(!node||!registry_)return false;
+    const auto& n=node.value()->get();
+    const auto type=n.module_type_id();
+    return n.owner()==ModuleOwner::USER&&n.provenance()==ModuleProvenance::MANUAL&&
+        n.link_state()==ModuleLinkState::UNLINKED&&!n.semantic_node_id()&&
+        type!=kStreamingP2TypeId&&l3_automatch::canonical::ordinary_streaming_type(type);
+}
+
+core::Result<MasteringChainState> MasteringChainState::prepare_ordinary_removal_state(
+    const dsp::ModuleInstanceId& id) const
+{
+    using R=core::Result<MasteringChainState>;
+    const auto fail=[](const char* reason){return R::failure(Error{ErrorCode::InvalidState,reason});};
+    if(!is_removable_ordinary_addition(id))return fail("ORDINARY_REMOVE_PROTECTED_OR_STALE_ID");
+    const auto before=execution_bindings();
+    if(before.size()!=chain_.instances().size()||!additional_band_ids_current()||
+       !l3_automatch::m10_frozen::exact_native_graph_content(chain_,before,*registry_))
+        return fail("ORDINARY_REMOVE_INVALID_BASE");
+    auto after=*this;
+    const auto status=after.chain_.remove(id);
+    if(!status)return R::failure(*status.error());
+    const auto removed=std::erase_if(after.additional_bindings_,[&](const auto& b){return b.instance_id==id;});
+    if(removed!=1U)return fail("ORDINARY_REMOVE_BINDING_NOT_UNIQUE");
+    auto expected=before;
+    if(std::erase_if(expected,[&](const auto& b){return b.instance_id==id;})!=1U||
+       after.execution_bindings()!=expected||!after.additional_band_ids_current()||
+       !l3_automatch::m10_frozen::exact_native_graph_content(after.chain_,expected,*registry_))
+        return fail("ORDINARY_REMOVE_REMAINING_BINDINGS_NOT_EXACT");
+    return R::success(std::move(after));
+}
+
 core::Result<MasteringChainState> MasteringChainState::prepare_explicit_manual_preset_state(
     const dsp::ProcessingChain& nextChain,
     std::span<const ModuleExecutionBinding> nextBindings) const

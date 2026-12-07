@@ -13,6 +13,7 @@
 #include <QString>
 #include <QVariantList>
 
+#include <functional>
 #include <memory>
 #include <vector>
 
@@ -64,6 +65,13 @@ public:
     Q_INVOKABLE void setSelectedIndex(int index);
     Q_INVOKABLE void selectModuleByInstanceId(const QString& instanceId);
 
+    // Explicit owner hook, deliberately absent until the complete topology
+    // transaction (project, preview and Undo) is installed and qualified.
+    using OrdinaryRemovalHandler=std::function<core::Status(const dsp::ModuleInstanceId&)>;
+    void bindOrdinaryRemovalHandler(OrdinaryRemovalHandler handler);
+    Q_INVOKABLE bool canRemoveOrdinaryModule(const QString& instanceId) const;
+    Q_INVOKABLE bool requestRemoveOrdinaryModule(const QString& instanceId);
+
     // Call after canonical Product owner is constructed, before Main QML.
     // Three independent non-processing GUI rows, never project DSP instances.
     void bindAnalysisStatusViewModel(QObject* statusVm);
@@ -91,6 +99,7 @@ public:
 
 signals:
     void changed();
+    void ordinaryRemovalRejected(const QString& reason);
 
 private:
     void rebuild_adapters_from_authority();
@@ -118,6 +127,7 @@ private:
     bool legacyMonitorRowVisible_{true};
     QObject* analysisStatusViewModel_{nullptr};
     MasteringChainState* chainState_{nullptr};
+    OrdinaryRemovalHandler ordinaryRemovalHandler_;
     QString workflowContext_;
 
     std::vector<std::unique_ptr<DspModuleAdapter>> moduleAdapters_;

@@ -575,6 +575,18 @@ Canvas {
             rect(4.0, 4.0, 10.0, 10.0)
         } else if (kind === "restore") {
             rect(5.5, 3.5, 9.0, 9.0); rect(3.5, 5.5, 9.0, 9.0)
+        } else if (kind === "remove-dsp") {
+            // Compact trash glyph, intentionally unlit and neutral.
+            ctx.save()
+            ctx.shadowBlur = 0
+            ctx.lineWidth = 1.65
+            line(3.0, 5.0, 15.0, 5.0)
+            ctx.beginPath(); ctx.moveTo(6.7, 5.0); ctx.lineTo(6.7, 3.0)
+            ctx.lineTo(11.3, 3.0); ctx.lineTo(11.3, 5.0); ctx.stroke()
+            ctx.beginPath(); ctx.moveTo(4.5, 5.0); ctx.lineTo(5.3, 15.5)
+            ctx.lineTo(12.7, 15.5); ctx.lineTo(13.5, 5.0); ctx.stroke()
+            line(7.5, 8.0, 7.5, 12.5); line(10.5, 8.0, 10.5, 12.5)
+            ctx.restore()
         } else if (kind === "close") {
             line(4.0, 4.0, 14.0, 14.0); line(14.0, 4.0, 4.0, 14.0)
         } else if (kind === "folder-open") {

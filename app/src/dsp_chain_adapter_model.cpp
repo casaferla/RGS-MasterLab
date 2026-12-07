@@ -326,6 +326,36 @@ void DspChainAdapterModel::selectModuleByInstanceId(const QString& instanceId)
     }
 }
 
+void DspChainAdapterModel::bindOrdinaryRemovalHandler(OrdinaryRemovalHandler handler)
+{
+    ordinaryRemovalHandler_=std::move(handler);
+    emit changed();
+}
+
+bool DspChainAdapterModel::canRemoveOrdinaryModule(const QString& instanceId) const
+{
+    if(!ordinaryRemovalHandler_||!chainState_)return false;
+    const auto uuid=core::Uuid::parse(instanceId.toStdString());
+    if(!uuid)return false;
+    const auto id=dsp::ModuleInstanceId::from_uuid(*uuid.value());
+    return id&&chainState_->is_removable_ordinary_addition(*id.value());
+}
+
+bool DspChainAdapterModel::requestRemoveOrdinaryModule(const QString& instanceId)
+{
+    if(!canRemoveOrdinaryModule(instanceId))return false;
+    const auto uuid=core::Uuid::parse(instanceId.toStdString());
+    const auto id=dsp::ModuleInstanceId::from_uuid(*uuid.value());
+    // Copy the callback: the owner may synchronously rebuild the adapters.
+    const auto handler=ordinaryRemovalHandler_;
+    const auto status=handler(*id.value());
+    if(!status){
+        emit ordinaryRemovalRejected(QString::fromStdString(status.error()->message()));
+        return false;
+    }
+    return true;
+}
+
 void DspChainAdapterModel::setLegacyMonitorRowVisible(bool visible)
 {
     if(legacyMonitorRowVisible_==visible)return;

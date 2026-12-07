@@ -26,6 +26,13 @@ Rectangle {
     property var moduleActivationHandler: null
     // Delegate lifecycle invalidates all original-index row handles.
     property int rowGeneration: 0
+    // QML method calls do not provide dependency notifications. The model
+    // owns the current removal capability and announces every owner change.
+    property int removalCapabilityGeneration: 0
+    Connections {
+        target: root.adapterModel
+        function onChanged() { root.removalCapabilityGeneration += 1 }
+    }
 
     // Fit the fixed-width chain row without truncating semantic words.
     // Diagnostic/ownership detail stays in the stationary-hover tooltip;
@@ -244,6 +251,12 @@ Rectangle {
                         && rowItem.modelIndex < root.chainModules.length)
                         ? root.chainModules[rowItem.modelIndex] : null
                     readonly property bool isSelected: root.adapterModel ? (root.adapterModel.selectedInstanceId === (moduleAdapter ? moduleAdapter.instanceId : "")) : (root.selectedIndex === rowItem.modelIndex)
+                    readonly property bool canRemove: {
+                        const generation = root.removalCapabilityGeneration
+                        return generation >= 0 && !!moduleAdapter && !!root.adapterModel
+                            && typeof root.adapterModel.canRemoveOrdinaryModule === "function"
+                            && root.adapterModel.canRemoveOrdinaryModule(moduleAdapter.instanceId)
+                    }
                     readonly property bool isDefaultState: moduleAdapter ? (moduleAdapter.configurationState === "Default") : true
                     // Non-processing analysis/utility services with no
                     // Bypass capability are ALWAYS lit, not fake Manual.
@@ -501,6 +514,7 @@ Rectangle {
                                 objectName: "dspChainStateText_" + rowItem.modelIndex
                                 anchors.left: parent.left
                                 anchors.right: parent.right
+                                anchors.rightMargin: rowItem.canRemove ? 24 : 0
                                 // The former 21px well clipped the second
                                 // line of Streaming TP Limiter. Keep 52px rows:
                                 // title [8,24], status [25,51], 1px bottom.
@@ -529,6 +543,47 @@ Rectangle {
                                     canShow: !!rowItem.moduleAdapter
                                         && rowItem.moduleAdapter.stateText.length > 0
                                 }
+                            }
+
+                            // Fixed lower-right hit area. It does not compete
+                            // with the 16px title track or the error indicator.
+                            AbstractButton {
+                                id: removeModuleButton
+                                objectName: "dspChainRemoveButton_" + rowItem.modelIndex
+                                visible: rowItem.canRemove
+                                enabled: rowItem.canRemove && !rowItem.candidateEvaluating
+                                anchors.right: parent.right
+                                y: 25
+                                width: 24
+                                height: 24
+                                hoverEnabled: true
+                                focusPolicy: Qt.StrongFocus
+                                Accessible.name: "Remove DSP module"
+                                background: Rectangle {
+                                    radius: 3
+                                    color: removeModuleButton.hovered || removeModuleButton.activeFocus
+                                        ? "#26394A" : "transparent"
+                                }
+                                contentItem: Item {
+                                    StudioIcon {
+                                        anchors.centerIn: parent
+                                        width: 15
+                                        height: 15
+                                        kind: "remove-dsp"
+                                        strokeColor: removeModuleButton.hovered ? "#F27683" : "#A6B2BF"
+                                    }
+                                }
+                                onClicked: {
+                                    if (!rowItem.canRemove || !rowItem.moduleAdapter) return
+                                    const id = rowItem.moduleAdapter.instanceId
+                                    // Only the owner handles confirmation and
+                                    // destructive commit; never remove a row here.
+                                    root.adapterModel.requestRemoveOrdinaryModule(id)
+                                }
+                                ToolTip.text: "Remove DSP module"
+                                ToolTip.visible: hovered && removeDwell.ready
+                                ToolTip.delay: 0
+                                StudioTooltipDwell { id: removeDwell; anchors.fill: parent }
                             }
                         }
 
