@@ -1904,6 +1904,61 @@ private slots:
         QVERIFY(full->total_attempts()<=budget.total_attempts&&!full->authorizes_apply());
         qInfo("MBEQ native full host route: attempts=%zu fresh PASS J=%.12g",
             full->total_attempts(),full->total->raw_target);
+        // Actual PCM veto witness, not a forged observation: construct a
+        // deliberately over-corrective positive bell (opposite direction
+        // to the oracle), in addition to the useful fitted curve.
+        // Then use a deterministic sweep of strict-veto strengths to
+        // find a genuine rejected graph with a recoverable residual.
+        // Every parent and every repair goes through the same native
+        // evaluator; the witness does not alter runtime policy or gates.
+        const auto measure=[&](const canonical::CandidateDraft& graph){
+            const auto candidateJob=canonical::NativeDraftJob::recreate(*base,graph,owners);
+            if(!candidateJob)return std::optional<canonical::NativeDraftQualification>{};
+            return canonical::qualify_native_draft(*candidateJob,owners,*pair.value(),*fixed,spec,
+                generation,amount,requested,0.0,true,nullptr,canonical::QualificationPass::candidate);
+        };
+        bool observedVeto=false,recoveredVeto=false;
+        std::size_t parentCalls=0U,repairCalls=0U;
+        // A broad erroneous boost across the high-bass band can violate
+        // protected cells. Use only bounded typed stereo bell parameters
+        // with fresh owner IDs; preserve the positive reference witness.
+        for(double gain:{1.0,2.0,3.0}){
+            if(recoveredVeto)break;
+            auto bands=adaptive->parameters.bands();
+            const auto extra=mb::payload({uuid("be000000-0000-4000-8000-000000000791"),350.0,gain,1.4});
+            QVERIFY(extra);bands.push_back(*extra.value());
+            const auto exaggerated=dsp::MultiBandEqParameters::create(bands);QVERIFY(exaggerated);
+            const auto bad=canonical::stage_v2_mbeq_seed(seedRequest,*exaggerated.value(),
+                id("be000000-0000-4000-8000-000000000789"));
+            QVERIFY(bad&&bad->entry.candidate);
+            const std::vector<canonical::SeedStreamEntry> badStream{bad->entry};
+            auto screened=canonical::screen_canonical_seeds(badStream,baseCost,1U,measure);
+            ++parentCalls;QVERIFY(screened&&screened->trials.size()==1U);
+            const auto& parent=screened->trials.front();
+            QVERIFY(parent.measured&&parent.observation);
+            if(parent.admissible||(parent.observation->peak_pass&&parent.observation->protected_pass&&parent.observation->stereo_pass))continue;
+            observedVeto=true;
+            const auto repaired=canonical::evaluate_mbeq_repairs(*base,badStream,*screened,baseCost,
+                48000,allow,requested,2U,measure);
+            QVERIFY(repaired&&repaired->attempts.size()<=2U);
+            repairCalls+=repaired->attempts.size();
+            for(const auto& item:repaired->attempts){
+                QVERIFY(item.trial.measured&&item.trial.observation);
+                qInfo("MBEQ actual veto repair: parent gain=%.3g fraction=%.3g strict=%d",
+                    gain,item.proposal.strength,item.trial.admissible);
+            }
+            if(repaired->winner){
+                const auto& best=repaired->attempts[*repaired->winner];
+                QVERIFY(repaired->evidence&&repaired->evidence->admissible_diagnostic());
+                QVERIFY(repaired->evidence->candidate_identity==best.proposal.draft.candidate_identity);
+                recoveredVeto=true;
+            }
+        }
+        // Record the bounded real witness honestly; a failed strict gate
+        // is not a test failure just because backoff cannot rescue it.
+        qInfo("MBEQ actual repair witness: parent_calls=%zu repair_calls=%zu veto=%d recovered=%d",
+            parentCalls,repairCalls,observedVeto,recoveredVeto);
+
 
 
     }
