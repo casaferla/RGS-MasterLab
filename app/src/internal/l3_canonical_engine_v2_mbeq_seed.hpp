@@ -212,7 +212,7 @@ namespace rgsml::app::l3_automatch::canonical {
     }
     if(existing(seed->entry))++stream.existing;else ++stream.additive;
     audit={MbeqSeedState::inserted,*slot,proposal->fitted.cap,proposal->parameters.bands().size(),
-        proposal->projected.strength,proposal->fitted.zero_loss,proposal->proxy_cost};
+        proposal->projected.strength,proposal->fitted.zero_loss,proposal->proxy_cost,existing(seed->entry),capacity};
     return valid_host_seed_output(request,stream);
 }
 } // namespace rgsml::app::l3_automatch::canonical
