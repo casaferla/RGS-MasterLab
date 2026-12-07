@@ -2,6 +2,7 @@
 #include "l3_canonical_draft_delta.hpp"
 #include "l3_canonical_seed_permissions.hpp"
 #include "l3_canonical_ordinary_additions.hpp"
+#include "l3_canonical_seed_protected_ids.hpp"
 
 namespace rgsml::app::l3_automatch::canonical {
 // Private exact-identity validation for same-size expanded drafts. No
@@ -16,6 +17,7 @@ namespace rgsml::app::l3_automatch::canonical {
     if(before.size()!=after.size()||baseline.bindings.size()!=before.size()||
        candidate.bindings.size()!=after.size())return false;
     std::vector<SlotEdit> edits;
+    std::optional<std::vector<core::Uuid>> used;
     for(std::size_t i=0;i<before.size();++i){
         auto expected=before[i];
         expected.set_user_bypass(after[i].user_bypass());
@@ -24,10 +26,20 @@ namespace rgsml::app::l3_automatch::canonical {
         const bool bypass_changed=before[i].user_bypass()!=after[i].user_bypass();
         if(!payload_changed&&!bypass_changed)continue;
         const auto role=ordinary_edit_slot(after[i].module_type_id());
-        if(after[i].module_type_id()==multiband_eq_type&&
-           (!permissions.allow_existing_band_addition||
-            !valid_mbeq_append_delta(baseline.bindings[i].parameters,candidate.bindings[i].parameters,
-                before[i].user_bypass(),after[i].user_bypass())))return {};
+        if(after[i].module_type_id()==multiband_eq_type){
+            if(!permissions.allow_existing_band_addition||
+               !valid_mbeq_append_delta(baseline.bindings[i].parameters,candidate.bindings[i].parameters,
+                   before[i].user_bypass(),after[i].user_bypass()))return false;
+            if(!used)used=seed_protected_ids(baseline,{});
+            if(!used)return false;
+            const auto& prior=std::get<dsp::MultiBandEqParameters>(baseline.bindings[i].parameters);
+            const auto& next=std::get<dsp::MultiBandEqParameters>(candidate.bindings[i].parameters);
+            for(std::size_t k=prior.bands().size();k<next.bands().size();++k){
+                const auto id=next.bands()[k].band_id();
+                if(std::find(used->begin(),used->end(),id)!=used->end())return false;
+                used->push_back(id);
+            }
+        }
         if(!role||after[i].user_bypass())return false;
         const auto k=*slot_index(*role);
         if((payload_changed&&!permissions.allow_payload_change[k])||
