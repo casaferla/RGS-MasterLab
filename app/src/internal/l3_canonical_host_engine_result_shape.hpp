@@ -35,6 +35,34 @@ namespace rgsml::app::l3_automatch::canonical {
            }))return false;
     }
     if(result.refinement_seed&&!evidence_matches(*result.refinement_seed,*result.refinement_evidence))return false;
+    const auto repairs=result.mbeq_repairs?result.mbeq_repairs->attempts.size():0U;
+    if(repairs>budget.mbeq_repair_attempts)return false;
+    if(result.mbeq_repairs){
+        const auto& round=*result.mbeq_repairs;
+        if(round.cancelled||round.winner.has_value()!=round.evidence.has_value())return false;
+        for(std::size_t i=0;i<round.attempts.size();++i){
+            const auto& item=round.attempts[i];const auto& p=item.proposal;
+            if(p.parent_index>=stream.size()||!stream[p.parent_index].candidate||
+               item.trial.stream_index!=i||(item.trial.admissible&&!item.trial.measured)||
+               (p.strength!=0.5&&p.strength!=0.25)||p.anchor.center_identity!=p.draft.candidate_identity||
+               p.draft.candidate_identity.empty()||
+               std::none_of(result.screen.trials.begin(),result.screen.trials.end(),[&](const auto& t){
+                   return t.stream_index==p.parent_index&&t.measured&&!t.admissible&&t.observation&&
+                       t.observation->native_population_current&&
+                       (!t.observation->peak_pass||!t.observation->protected_pass||!t.observation->stereo_pass);
+               }))return false;
+            for(const auto& seed:stream)if(seed.candidate&&
+                seed.candidate->candidate_identity==p.draft.candidate_identity)return false;
+            for(std::size_t j=0;j<i;++j)if(round.attempts[j].proposal.draft.candidate_identity==p.draft.candidate_identity)return false;
+        }
+        if(round.winner&&(*round.winner>=repairs||!round.attempts[*round.winner].trial.admissible||
+            !evidence_matches(round.attempts[*round.winner].proposal.draft,*round.evidence)))return false;
+    }
+    const auto complements=result.complements?result.complements->attempts.size():0U;
+    const auto peak=result.peak_repairs?result.peak_repairs->attempts.size():0U;
+    const auto gain=result.tonal_gain?result.tonal_gain->attempts.size():0U;
+    if(!result.cancelled&&result.qualification_attempts!=result.screen.trials.size()+complements+peak+gain+repairs+
+       result.refinement_attempts())return false;
     if(result.tonal_alternate_selected&&!result.discarded_refinement)return false;
     if(result.complements){
         const auto& c=*result.complements;
@@ -58,7 +86,7 @@ namespace rgsml::app::l3_automatch::canonical {
         for(const auto& attempted:result.discarded_refinement->attempts)
             if(std::any_of(result.refinement->ledger.attempts.begin(),result.refinement->ledger.attempts.end(),
                 [&](const auto& kept){return attempted.trial_identity==kept.trial_identity;}))return false;
-        if(result.qualification_attempts!=result.screen.trials.size()+result.complements->attempts.size()+
+        if(result.qualification_attempts!=result.screen.trials.size()+result.complements->attempts.size()+repairs+
             result.refinement_attempts())return false;
     }
     if(!result.refinement)return true;
