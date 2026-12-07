@@ -5,6 +5,7 @@
 #include "dsp_chain_adapter_model.hpp"
 #include "dsp_preset_controller.hpp"
 #include "eq_view_model.hpp"
+#include "internal/l3_canonical_ordinary_additions.hpp"
 #include "gain_view_model.hpp"
 #include "gold_selection_view_model.hpp"
 #include "live_spectrum_view_model.hpp"
@@ -486,6 +487,40 @@ int main(int argc, char* argv[])
                 masteringChainStateRes.error()->message().c_str());
             return EXIT_FAILURE;
         }
+    }
+    // Explicit screenshot-only bootstrap. A real typed additional
+    // ordinary module is installed before the live owner epoch, never
+    // in the default project or as a synthetic QML adapter.
+    const auto mbeqShotDir=qEnvironmentVariable("RGSML_MBEQ_SCREENSHOT_DIR");
+    const auto mbeqShotCount=qEnvironmentVariableIntValue("RGSML_MBEQ_SCREENSHOT_BANDS");
+    if(!mbeqShotDir.isEmpty()){
+        namespace can=rgsml::app::l3_automatch::canonical;
+        namespace dsp=rgsml::dsp;
+        if((mbeqShotCount!=6&&mbeqShotCount!=32)||p2PreviewOptIn||manualMatchSmoke)return EXIT_FAILURE;
+        const auto newUuid=[](){
+            return *rgsml::core::Uuid::parse(QUuid::createUuid().toString(QUuid::WithoutBraces).toStdString()).value();
+        };
+        auto& base=*masteringChainStateRes.value();
+        const auto instance=dsp::ModuleInstanceId::from_uuid(newUuid());
+        std::vector<dsp::EqBandParameters> bands;
+        for(int i=0;i<mbeqShotCount;++i){
+            const auto t=static_cast<double>(i)/(mbeqShotCount-1);
+            const auto band=dsp::EqBandParameters::create(newUuid(),true,dsp::EqFilterType::BELL,
+                dsp::EqRouting::STEREO,dsp::BellPayload{60.0*std::pow(200.0,t),
+                    1.7*std::sin(12.0*t)-0.25,1.4});
+            if(!band)return EXIT_FAILURE;
+            bands.push_back(*band.value());
+        }
+        const auto payload=dsp::MultiBandEqParameters::create(bands);
+        if(!instance||!payload)return EXIT_FAILURE;
+        const can::OrdinaryAddition add{base.instances().size()-(base.streaming_p2_preview_instance_id()?1U:0U),
+            *instance.value(),std::string(can::multiband_eq_type),*payload.value()};
+        const auto graph=can::stage_ordinary_additions(base.registry_snapshot(),base.chain(),
+            base.execution_bindings(),std::span<const can::OrdinaryAddition>{&add,1});
+        if(!graph)return EXIT_FAILURE;
+        auto staged=base.prepare_ordinary_additions_state(graph->chain,graph->bindings);
+        if(!staged)return EXIT_FAILURE;
+        masteringChainStateRes=std::move(staged);
     }
     auto masteringChainState = std::move(*masteringChainStateRes.value());
     // M17 has its own real MASTER/TERMINAL DSP segment, distinct from
@@ -2448,6 +2483,74 @@ int main(int argc, char* argv[])
         });
     }
 
+    // Grab genuine Product framebuffers of a selected extra MBEQ,
+    // including the native floating window and the live chain row.
+    if(!mbeqShotDir.isEmpty()){
+        if(engine.rootObjects().isEmpty())return EXIT_FAILURE;
+        auto* win=qobject_cast<QQuickWindow*>(engine.rootObjects().first());
+        if(!win)return EXIT_FAILURE;
+        win->setWidth(1184);win->setHeight(688);win->show();
+        QTimer::singleShot(900,&application,[win,&application,&dspChainAdapterModel,mbeqShotDir,mbeqShotCount]{
+            int selected=-1;
+            for(int i=0;i<dspChainAdapterModel.modules().size();++i){
+                dspChainAdapterModel.setSelectedIndex(i);
+                const auto* m=dspChainAdapterModel.selected_module();
+                if(m&&m->type_id()==QStringLiteral("rgsml.dsp.multiband-eq")){selected=i;break;}
+            }
+            const auto settle=[](){QEventLoop loop;QTimer::singleShot(450,&loop,&QEventLoop::quit);loop.exec();};
+            settle();
+            const auto* module=dspChainAdapterModel.selected_module();
+            auto* eq=module?module->eq_view_model():nullptr;
+            const auto findVisual=[](auto&& self,QQuickItem* item,const QString& name)->QQuickItem*{
+                if(!item)return nullptr;
+                if(item->objectName()==name&&item->isVisible())return item;
+                for(auto* child:item->childItems())if(auto* found=self(self,child,name))return found;
+                return nullptr;
+            };
+            auto* editor=findVisual(findVisual,win->contentItem(),QStringLiteral("parametricEqEditor"));
+            bool ok=selected>=0&&module&&eq&&eq->is_multiband()&&eq->band_count()==mbeqShotCount&&editor;
+            if(ok){
+                eq->selectBand(mbeqShotCount-1);
+                settle();
+                ok=eq->selected_index()==mbeqShotCount-1;
+            }
+            const auto save=[&](QQuickWindow* window,const QString& name){
+                const auto image=window->grabWindow();
+                return !image.isNull()&&image.save(mbeqShotDir+"/"+name+".png","PNG");
+            };
+            if(ok)ok=save(win,QStringLiteral("mbeq-%1-bands").arg(mbeqShotCount));
+            if(ok&&mbeqShotCount==32){
+                // Keep selection; make the real row visible in its scroll
+                // viewport and record actual visible state + trash control.
+                auto* row=findVisual(findVisual,win->contentItem(),QStringLiteral("dspChainRow_%1").arg(selected));
+                auto* scroll=findVisual(findVisual,win->contentItem(),QStringLiteral("dspChainUnifiedScroll"));
+                if(row&&scroll){
+                    auto* flick=qvariant_cast<QObject*>(scroll->property("contentItem"));
+                    if(flick&&flick->property("contentY").isValid())
+                        flick->setProperty("contentY",(std::max)(0.0,row->y()-60.0));
+                }
+                settle();
+                auto* trash=findVisual(findVisual,win->contentItem(),QStringLiteral("dspChainRemoveButton_%1").arg(selected));
+                auto* state=findVisual(findVisual,win->contentItem(),QStringLiteral("dspChainStateText_%1").arg(selected));
+                ok=row&&trash&&state&&trash->isEnabled()&&save(win,QStringLiteral("mbeq-chain"));
+                if(ok){
+                    const auto instance=module->instance_id();
+                    ok=QMetaObject::invokeMethod(win,"detachSelectedModule");
+                    settle();
+                    QQuickWindow* floating=nullptr;
+                    for(auto* window:QGuiApplication::allWindows()){
+                        auto* quick=qobject_cast<QQuickWindow*>(window);
+                        if(quick&&quick!=win&&quick->isVisible()&&
+                           quick->property("moduleInstanceId").toString()==instance){floating=quick;break;}
+                    }
+                    ok=ok&&floating&&findVisual(findVisual,floating->contentItem(),QStringLiteral("parametricEqEditor"))&&
+                        save(floating,QStringLiteral("mbeq-undocked"));
+                }
+            }
+            std::fprintf(stdout,"MBEQ_REAL_PRODUCT_SCREENSHOT bands=%d result=%s\n",mbeqShotCount,ok?"PASS":"FAIL");
+            application.exit(ok?EXIT_SUCCESS:EXIT_FAILURE);
+        });
+    }
     // Explicit CI-only capture of the actual Product, not a recreated mockup.
     const auto contextShotDir=qEnvironmentVariable("RGSML_CONTEXT_SCREENSHOT_DIR");
     if(!contextShotDir.isEmpty() && !engine.rootObjects().isEmpty()) {
