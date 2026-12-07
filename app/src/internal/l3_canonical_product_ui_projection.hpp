@@ -83,6 +83,10 @@ namespace rgsml::app::l3_automatch::canonical {
     if(run.search.peak_repairs)for(const auto& item:run.search.peak_repairs->attempts){
         ++repairCount;measured+=item.trial.measured?1U:0U;admissible+=item.trial.admissible?1U:0U;
     }
+    std::size_t mbeqRepairCount=0U;
+    if(run.search.mbeq_repairs)for(const auto& item:run.search.mbeq_repairs->attempts){
+        ++mbeqRepairCount;measured+=item.trial.measured?1U:0U;admissible+=item.trial.admissible?1U:0U;
+    }
     if(run.search.tonal_gain)for(const auto& item:run.search.tonal_gain->attempts){
         ++tonalGainCount;measured+=item.trial.measured?1U:0U;admissible+=item.trial.admissible?1U:0U;
     }
@@ -93,6 +97,9 @@ namespace rgsml::app::l3_automatch::canonical {
     text+=QStringLiteral("\nTrials: %1 total calls incl. fresh; ledger: %2 seed / %3 complement / %4 IDIR")
         .arg(q(run.total_attempts())).arg(q(seedCount)).arg(q(complementCount)).arg(q(refinementCount));
     text+=QStringLiteral("\nAdditional phases: %1 peak repair / %2 tonal gain").arg(q(repairCount)).arg(q(tonalGainCount));
+    if(run.search.mbeq_repairs)
+        text+=QStringLiteral("\nMBEQ measured repair: %1 trials; winner=%2")
+            .arg(q(mbeqRepairCount)).arg(run.search.mbeq_repairs->winner?QStringLiteral("yes"):QStringLiteral("no"));
     text+=QStringLiteral("\nLedger outcomes: %1 measured, %2 admissible; fresh replay calls: %3")
         .arg(q(measured)).arg(q(admissible)).arg(q(run.fresh_attempts));
     text+=QStringLiteral("\nParallel seed companions: %1; serial fallbacks: %2")
@@ -189,7 +196,8 @@ public:
         for(const auto& change:review->result().apply_preview->changes()){
             const auto index=slot_index(change.slot);
             if(!index)return {};
-            const auto type=slot_types[*index];
+            const auto type=std::holds_alternative<dsp::MultiBandEqParameters>(change.after)
+                ?multiband_eq_type:slot_types[*index];
             auto name=QString::fromLatin1(type.data(),static_cast<qsizetype>(type.size()));
             if(name.startsWith(QStringLiteral("rgsml.dsp.")))name.remove(0,10);
             name.replace(QLatin1Char('-'),QLatin1Char(' '));
