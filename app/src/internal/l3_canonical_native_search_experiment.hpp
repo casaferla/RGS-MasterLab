@@ -62,7 +62,8 @@ template<class Coordinates>
     bool file_based_lra_policy_attested,const SearchBudget& budget,const SeedPermissions& permissions,
     Coordinates&& coordinates,const std::atomic<bool>* cancellation=nullptr,SeedParallelContext* parallel=nullptr,
     IncumbentPreview* preview=nullptr,EngineSelection engine={}) {
-    if(!registered_engine(engine)||(!uses_shared_refinement(engine.id)&&parallel))return {};
+    if(!registered_engine(engine)||(!uses_shared_refinement(engine.id)&&parallel)||
+       (budget.mbeq_repair_attempts&&engine.id!=EngineId::v2))return {};
     if(!file_based_lra_policy_attested||!valid_search_budget(budget))return {};
     const auto context=qualification_context(owners,fixed,generation,amount,requested,independent_ceiling);
     if(!context)return {};
