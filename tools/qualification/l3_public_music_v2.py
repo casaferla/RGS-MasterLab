@@ -94,6 +94,44 @@ def seed_safety_by_family(report, seed_rows, coverage):
     return result
 
 
+def attest_mbeq(report, seed_rows, counts, verified, repair_summary, repair_trials):
+    proposals = rows(report, "V2 AB MBEQ proposal ")
+    coverage = rows(report, "V2 AB MBEQ coverage ")
+    memberships = rows(report, "V2 AB MBEQ seed ")
+    if not proposals and not coverage and not memberships and not repair_summary:
+        return None  # pre-MBEQ report, not evidence of absence
+    if len(proposals) != 1 or len(coverage) != 1 or len(repair_summary) != 1:
+        raise ValueError("incomplete MBEQ witness")
+    p, c = proposals[0], coverage[0]
+    if p.get("arm") != ARM or c.get("arm") != ARM:
+        raise ValueError("wrong MBEQ arm")
+    by_index = {int(t["index"]): t for t in seed_rows}
+    members = [int(r["index"]) for r in memberships]
+    if (any(r.get("arm") != ARM for r in memberships) or len(set(members)) != len(members)
+            or any(i < 0 or i >= counts["seeds"] for i in members)):
+        raise ValueError("ambiguous MBEQ seed membership")
+    measured = sum(i in by_index and by_index[i]["measured"] == "1" for i in members)
+    admitted = sum(i in by_index and by_index[i]["admissible"] == "1" for i in members)
+    if (len(members), measured, admitted) != tuple(int(c[k]) for k in ("generated", "measured", "admitted")):
+        raise ValueError("MBEQ coverage does not reconcile")
+    if c["verified_winner"] not in ("0", "1") or (c["verified_winner"] == "1" and not verified):
+        raise ValueError("unverified MBEQ winner")
+    index, capacity, active, free = (int(p[k]) for k in ("index", "capacity", "active", "free"))
+    strength, zero, proxy = (float(p[k]) for k in ("strength", "zero", "proxy"))
+    if not all(math.isfinite(x) for x in (strength, zero, proxy)) or not 0 <= free <= 32 or p["reused"] not in ("0", "1"):
+        raise ValueError("invalid MBEQ prediction audit")
+    if index >= 0:
+        if index not in members or not 1 <= active <= capacity <= 32 or not 0 < strength <= 1 or not 0 <= proxy < zero:
+            raise ValueError("invalid scheduled MBEQ prediction")
+        if p["reused"] == "1" and capacity > free:
+            raise ValueError("MBEQ fit exceeds retained free capacity")
+    elif index != -1 or active or capacity or members or repair_trials:
+        raise ValueError("unscheduled MBEQ claimed trial evidence")
+    if any(int(r["parent"]) not in members for r in repair_trials):
+        raise ValueError("repair parent is not an MBEQ seed")
+    return dict(proposal=p, coverage=c, repair=repair_summary[0], repair_trials=repair_trials)
+
+
 def attest(report, domain=None):
     fixed = one(report, "V2 AB fixed ")
     if not sha(fixed.get("sha256")) or not sha(fixed.get("graph")) or (
@@ -177,9 +215,32 @@ def attest(report, domain=None):
         raise ValueError("invalid admission ledger")
     complement = one(report, "V2 AB complement arm=")
     comp, idir = int(complement["attempts"]), int(complement["idir_attempts"])
-    if not 0 <= comp <= 3 or not 0 <= idir <= 12 or counts["calls"] != len(indices) + comp + idir + counts["fresh"]:
+    repair_rows = rows(report, "V2 AB MBEQ repair ")
+    # The trial marker is a longer prefix; exclude its rows from the summary.
+    repair_summary = [r for r in repair_rows if "attempts" in r]
+    repair_trials = rows(report, "V2 AB MBEQ repair trial ")
+    repair = 0
+    if repair_summary:
+        if len(repair_summary) != 1 or repair_summary[0].get("arm") != ARM:
+            raise ValueError("ambiguous MBEQ repair summary")
+        repair = int(repair_summary[0]["attempts"])
+        if not 0 <= repair <= 2 or repair != len(repair_trials):
+            raise ValueError("MBEQ repair calls do not reconcile")
+        if repair_summary[0].get("winner") not in ("0", "1"):
+            raise ValueError("invalid MBEQ repair winner")
+        for r in repair_trials:
+            if (r.get("arm") != ARM or int(r["parent"]) not in indices or
+                    float(r["strength"]) not in (0.25, 0.5) or
+                    r["measured"] not in ("0", "1") or r["admitted"] not in ("0", "1") or
+                    int(r["admitted"]) > int(r["measured"])):
+                raise ValueError("invalid MBEQ repair trial")
+        if repair_summary[0]["winner"] == "1" and not any(r["admitted"] == "1" for r in repair_trials):
+            raise ValueError("unadmitted MBEQ repair winner")
+    elif repair_trials:
+        raise ValueError("missing MBEQ repair summary")
+    if not 0 <= comp <= 3 or not 0 <= idir <= 12 or counts["calls"] != len(indices) + comp + repair + idir + counts["fresh"]:
         raise ValueError("candidate attempts do not reconcile")
-    counts.update(seed_trials=len(indices), complement_trials=comp, idir_trials=idir)
+    counts.update(seed_trials=len(indices), complement_trials=comp, idir_trials=idir, mbeq_repair_trials=repair)
     verified = rows(report, "V2 AB verified ")
     fresh = {}
     if terminal == "verified_candidate":
@@ -217,7 +278,8 @@ def attest(report, domain=None):
                 fixed_scores=scores(report, "AB-fixed"), terminal=terminal,
                 fixed_digest=fixed["sha256"], fixed_graph=fixed["graph"],
                 fresh_identity=verified[0] if verified else None,
-                attempt_accounting=counts, runtime=runtime, dsp_coverage=coverage, seed_safety_by_family=safety_by_family)
+                attempt_accounting=counts, runtime=runtime, dsp_coverage=coverage, seed_safety_by_family=safety_by_family,
+                mbeq=attest_mbeq(report, seed_rows, counts, bool(verified), repair_summary, repair_trials))
 
 
 def run_cases(exe, corpus, reports, sources, errors, decoder, pairs, domain=None):
