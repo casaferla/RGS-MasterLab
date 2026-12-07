@@ -3899,6 +3899,20 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             }else qInfo("V2 AB M20 predictor arm=%s no_alternate=1",label);
             const auto complementCount=result.search.complements?result.search.complements->attempts.size():0U;
             QVERIFY(complementCount<=(v2?3U:0U));
+            const auto repairCount=result.search.mbeq_repairs?result.search.mbeq_repairs->attempts.size():0U;
+            QVERIFY(repairCount<=(v2?2U:0U));
+            if(v2){
+                const auto& audit=run->stream.mbeq_audit;
+                qInfo("V2 AB MBEQ proposal arm=%s state=%u index=%lld capacity=%zu active=%zu strength=%.17g zero=%.17g proxy=%.17g reused=%d free=%zu",
+                    label,static_cast<unsigned>(audit.state),audit.stream_index?static_cast<long long>(*audit.stream_index):-1LL,
+                    audit.capacity,audit.active_bands,audit.strength,audit.zero_loss,audit.proxy_cost,
+                    audit.reused_existing?1:0,audit.reuse_capacity);
+                qInfo("V2 AB MBEQ repair arm=%s attempts=%zu winner=%d",label,repairCount,
+                    result.search.mbeq_repairs&&result.search.mbeq_repairs->winner?1:0);
+                if(result.search.mbeq_repairs)for(const auto& item:result.search.mbeq_repairs->attempts)
+                    qInfo("V2 AB MBEQ repair trial arm=%s parent=%zu strength=%.17g measured=%d admitted=%d",
+                        label,item.proposal.parent_index,item.proposal.strength,item.trial.measured?1:0,item.trial.admissible?1:0);
+            }
             qInfo("V2 AB complement arm=%s attempts=%zu winner=%d idir_attempts=%zu",label,complementCount,
                 result.search.complements&&result.search.complements->winner?1:0,
                 result.search.refinement_attempts());
@@ -4167,6 +4181,35 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                     QVERIFY(global.canonical_population_current);
                     can::music_report::proximity("AB-fresh-global",global);
                 }
+            }
+            if(v2){
+                const auto changedMbeq=[&](const can::CandidateDraft& graph){
+                    for(std::size_t k=0;k<graph.bindings.size();++k){
+                        const auto& node=graph.chain.instances()[k];
+                        if(!node.active()||node.module_type_id()!=can::multiband_eq_type)continue;
+                        const auto prior=std::find_if(base->bindings.begin(),base->bindings.end(),[&](const auto& binding){
+                            return binding.instance_id==node.instance_id();
+                        });
+                        if(prior==base->bindings.end()||*prior!=graph.bindings[k]||
+                           !base->chain.instances()[static_cast<std::size_t>(prior-base->bindings.begin())].active())return true;
+                    }
+                    return false;
+                };
+                std::size_t generated=0U,measured=0U,admitted=0U;
+                for(std::size_t i=0;i<run->stream.entries.size();++i){
+                    if(!changedMbeq(*run->stream.entries[i].candidate))continue;
+                    ++generated;
+                    const auto trial=std::find_if(result.search.screen.trials.begin(),result.search.screen.trials.end(),
+                        [&](const auto& row){return row.stream_index==i;});
+                    if(trial!=result.search.screen.trials.end()){
+                        measured+=trial->measured?1U:0U;admitted+=trial->admissible?1U:0U;
+                    }
+                    qInfo("V2 AB MBEQ seed arm=%s index=%zu",label,i);
+                }
+                QVERIFY(admitted<=measured&&measured<=generated);
+                qInfo("V2 AB MBEQ coverage arm=%s generated=%zu measured=%zu admitted=%zu verified_winner=%d",
+                    label,generated,measured,admitted,result.host_verified_proposal_ready()&&result.selected_candidate&&
+                    changedMbeq(*result.selected_candidate)?1:0);
             }
             // Exact per-family seed coverage: distinguish generation,
             // native measurement, admission and a fresh-verified winner.
