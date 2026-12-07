@@ -7,13 +7,13 @@
 #include <string_view>
 #include <utility>
 namespace rgsml::app::l3_automatch {
-inline constexpr std::array<std::string_view,7> candidate_activity_types{
+inline constexpr std::array<std::string_view,8> candidate_activity_types{
     "rgsml.dsp.gain","rgsml.dsp.parametric-eq","rgsml.dsp.dynamic-eq",
     "rgsml.dsp.transient-shaper","rgsml.dsp.compressor","rgsml.dsp.stereo-ms",
-    "rgsml.dsp.streaming-true-peak-limiter"};
+    "rgsml.dsp.streaming-true-peak-limiter","rgsml.dsp.multiband-eq"};
 [[nodiscard]] constexpr std::uint32_t candidate_activity_bit(std::string_view type) noexcept {
     for(std::size_t i=0;i<candidate_activity_types.size();++i)
-        if(candidate_activity_types[i]==type)return std::uint32_t{1}<<i;
+        if(candidate_activity_types[i]==type)return std::uint32_t{1}<<(i==7U?11U:i);
     return 0U;
 }
 // Domain bits are independent of module bits. M08 domain order is
