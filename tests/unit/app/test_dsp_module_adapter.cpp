@@ -26,6 +26,7 @@ class DspModuleAdapterTest final : public QObject {
 private slots:
     void testAdapterInventoryAndOrder();
     void testAdditionalOrdinaryGainAndEqReuseIndependentEditors();
+    void testRemoveAdditionalOrdinaryOnlyByExactIdentity();
     void testAdditionalFourOrdinaryFamiliesUseExactEditors();
     void testReadOnlyTruePeakAnalysisDoesNotEnterProcessingChain();
     void testRealTerminalLimiterInInventoryButNotAudible();
@@ -881,6 +882,81 @@ void DspModuleAdapterTest::testAdditionalFourOrdinaryFamiliesUseExactEditors()
     QVERIFY(stereoEditor->setDraftSideGainDb(-4.0));
     QVERIFY(!stereoEditor->commitDraft());
     QVERIFY(state.execution_bindings()==before);
+}
+
+void DspModuleAdapterTest::testRemoveAdditionalOrdinaryOnlyByExactIdentity()
+{
+    namespace can=l3_automatch::canonical;
+    auto registry=dsp::ModuleRegistry::create_dsp_package_v1();QVERIFY(registry);
+    const auto uuid=[](const char* value){return *core::Uuid::parse(value).value();};
+    const auto id=[&](const char* value){return *dsp::ModuleInstanceId::from_uuid(uuid(value)).value();};
+    const auto gainId=id("ae430000-0000-4000-8000-000000000001");
+    const auto eqId=id("ae430000-0000-4000-8000-000000000002");
+    const auto compId=id("ae430000-0000-4000-8000-000000000003");
+    const auto extra1=id("ae430000-0000-4000-8000-000000000004");
+    const auto extra2=id("ae430000-0000-4000-8000-000000000005");
+    auto base=MasteringChainState::create_default(*registry.value(),
+        uuid("ae430000-0000-4000-8000-000000000010"),gainId,eqId,compId);
+    QVERIFY(base);
+    const auto gain=dsp::GainParameters::create(4.0);QVERIFY(gain);
+    const std::vector<can::OrdinaryAddition> additions{
+        {2U,extra1,"rgsml.dsp.gain",*gain.value()},
+        {3U,extra2,"rgsml.dsp.gain",*gain.value()}};
+    const auto staged=can::stage_ordinary_additions(base.value()->registry_snapshot(),
+        base.value()->chain(),base.value()->execution_bindings(),additions);QVERIFY(staged);
+    auto expanded=base.value()->prepare_ordinary_additions_state(staged->chain,staged->bindings);QVERIFY(expanded);
+    auto& state=*expanded.value();
+    MasteringPreviewController preview(&state);
+    GainViewModel gainVM(&state,&preview);
+    EqViewModel eqVM(&state,&preview);
+    CompressorViewModel compVM(&state,&preview);
+    DspChainAdapterModel model(&gainVM,&eqVM,&compVM,&state);
+    const auto str=[](const auto& value){return QString::fromStdString(value.to_string());};
+    QVERIFY(!model.canRemoveOrdinaryModule(str(extra1))); // no installed Product owner
+    QVERIFY(!state.prepare_ordinary_removal_state(gainId));
+    QVERIFY(!state.prepare_ordinary_removal_state(eqId));
+    QVERIFY(!state.prepare_ordinary_removal_state(compId));
+    const auto before=state.execution_bindings();
+    auto draft=state.prepare_ordinary_removal_state(extra1);QVERIFY(draft);
+    QVERIFY(state.execution_bindings()==before); // stage is nonpublishing
+    QVERIFY(draft.value()->execution_binding(extra2)==state.execution_binding(extra2));
+    QVERIFY(!draft.value()->execution_binding(extra1));
+    QCOMPARE(draft.value()->chain().revision(),state.chain().revision()+1U);
+    int calls=0;
+    bool admit=false;
+    // Isolated qualification hook only: actual ProjectSession publication
+    // and Undo/Redo must be separately installed and qualified.
+    model.bindOrdinaryRemovalHandler([&](const dsp::ModuleInstanceId& requested){
+        ++calls;
+        if(!admit)return core::Status::failure(core::Error{core::ErrorCode::InvalidState,"test owner deny"});
+        auto next=state.prepare_ordinary_removal_state(requested);
+        if(!next)return core::Status::failure(*next.error());
+        state.adopt_chain_after_authorized_project_open(std::move(*next.value()));
+        model.refreshFromAuthority();
+        return core::Status::success();
+    });
+    QVERIFY(model.canRemoveOrdinaryModule(str(extra1)));
+    QVERIFY(model.canRemoveOrdinaryModule(str(extra2)));
+    QVERIFY(!model.canRemoveOrdinaryModule(str(gainId)));
+    QVERIFY(!model.requestRemoveOrdinaryModule(str(eqId)));
+    QVERIFY(!model.requestRemoveOrdinaryModule(QStringLiteral("not-a-uuid")));
+    QCOMPARE(calls,0);
+    QSignalSpy rejected(&model,&DspChainAdapterModel::ordinaryRemovalRejected);
+    QVERIFY(!model.requestRemoveOrdinaryModule(str(extra1)));
+    QCOMPARE(rejected.size(),1);
+    QVERIFY(state.execution_bindings()==before);
+    admit=true;
+    QVERIFY(model.requestRemoveOrdinaryModule(str(extra1)));
+    QCOMPARE(calls,2);
+    QVERIFY(!model.canRemoveOrdinaryModule(str(extra1)));
+    QVERIFY(!model.requestRemoveOrdinaryModule(str(extra1))); // retired UUID
+    QVERIFY(model.canRemoveOrdinaryModule(str(extra2)));
+    QCOMPARE(model.modules().size(),4);
+    QVERIFY(state.execution_binding(gainId)==base.value()->execution_binding(gainId));
+    QVERIFY(state.execution_binding(extra2)==draft.value()->execution_binding(extra2));
+    QVERIFY(model.requestRemoveOrdinaryModule(str(extra2)));
+    QCOMPARE(model.modules().size(),3);
+    QVERIFY(state.execution_bindings()==base.value()->execution_bindings());
 }
 
 void DspModuleAdapterTest::testAdditionalOrdinaryGainAndEqReuseIndependentEditors()
