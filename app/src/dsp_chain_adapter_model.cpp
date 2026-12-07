@@ -81,7 +81,7 @@ void DspChainAdapterModel::rebuild_adapters_from_authority()
                 if(extra){extra->setParent(gainAdapter.get());extra.release();}
                 connect(gainAdapter.get(), &DspModuleAdapter::changed, this, &DspChainAdapterModel::changed);
                 moduleAdapters_.push_back(std::move(gainAdapter));
-            } else if (typeId == "rgsml.dsp.parametric-eq") {
+            } else if (typeId == "rgsml.dsp.parametric-eq" || typeId == "rgsml.dsp.multiband-eq") {
                 std::unique_ptr<EqViewModel> extra;
                 auto* editor=eqViewModel_;
                 if(instance.instance_id()!=chainState_->eq_instance_id()){
@@ -434,7 +434,8 @@ bool DspChainAdapterModel::supports_expanded_ordinary_editors(
     for(const auto& binding:candidate.additional_ordinary_bindings()){
         if(std::holds_alternative<dsp::GainParameters>(binding.parameters)){
             if((p2PreviewController_?p2PreviewController_:gainViewModel_->preview_controller())!=preview)return false;
-        }else if(std::holds_alternative<dsp::ParametricEqParameters>(binding.parameters)){
+        }else if(std::holds_alternative<dsp::ParametricEqParameters>(binding.parameters)||
+                 std::holds_alternative<dsp::MultiBandEqParameters>(binding.parameters)){
             if((p2PreviewController_?p2PreviewController_:eqViewModel_->preview_controller())!=preview)return false;
         }else if(std::holds_alternative<dsp::CompressorParameters>(binding.parameters)){
             if((p2PreviewController_?p2PreviewController_:compressorViewModel_->preview_controller())!=preview)return false;

@@ -280,12 +280,14 @@ QString ParametricEqModuleAdapter::instance_id() const
 
 QString ParametricEqModuleAdapter::type_id() const
 {
-    return QStringLiteral("rgsml.dsp.parametric-eq");
+    return eqViewModel_ && eqViewModel_->is_multiband()
+        ? QStringLiteral("rgsml.dsp.multiband-eq") : QStringLiteral("rgsml.dsp.parametric-eq");
 }
 
 QString ParametricEqModuleAdapter::display_name() const
 {
-    return QStringLiteral("Parametric EQ");
+    return eqViewModel_ && eqViewModel_->is_multiband()
+        ? QStringLiteral("Multi-Band EQ") : QStringLiteral("Parametric EQ");
 }
 
 QString ParametricEqModuleAdapter::workspace_context_label() const

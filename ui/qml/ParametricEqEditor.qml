@@ -24,10 +24,11 @@ Rectangle {
         "#4F7CFF", // 5 Cobalt Blue
         "#F5F8FC"  // 6 Neutral White
     ]
+    readonly property bool multiBand: root.viewModel && root.viewModel.maximumBandCount > 6
     readonly property color selectedBandHue: bandColors[
-        root.viewModel ? Math.max(0, Math.min(5, root.viewModel.selectedIndex)) : 0]
+        root.viewModel ? Math.max(0, root.viewModel.selectedIndex) % bandColors.length : 0]
     readonly property bool whiteSelectedBand:
-        root.viewModel && root.viewModel.selectedIndex === 5
+        root.viewModel && root.viewModel.selectedIndex % bandColors.length === 5
 
     function getFilterAbbrev(token) {
         if (token === "BELL") return "BELL"
@@ -178,8 +179,58 @@ Rectangle {
                 anchors.rightMargin: 12
                 spacing: 4
 
+                // Keep the original PEQ six-button strip intact. MBEQ uses
+                // one compact selector, with bounded navigation, not 32 buttons.
+                StudioButton {
+                    objectName: "mbEqPreviousBand"
+                    visible: root.multiBand
+                    text: "‹"
+                    minimumControlWidth: 42
+                    enabled: root.multiBand && root.viewModel.selectedIndex > 0
+                    onClicked: root.viewModel.selectBand(root.viewModel.selectedIndex - 1)
+                    Accessible.name: "Previous MBEQ band"
+                    ToolTip.text: "Select the previous band"
+                    ToolTip.visible: hovered && previousDwell.ready
+                    ToolTip.delay: 0
+                    StudioTooltipDwell { id: previousDwell; anchors.fill: parent }
+                }
+
+                ComboBox {
+                    objectName: "mbEqBandSelector"
+                    visible: root.multiBand
+                    Layout.preferredWidth: 250
+                    Layout.preferredHeight: 32
+                    model: root.multiBand ? root.viewModel.bandSummaries.map((band, index) =>
+                        (index + 1) + "  " + root.getFilterAbbrev(band.filter) + "  " +
+                        band.routing + (band.enabled ? "" : " (disabled)")) : []
+                    currentIndex: root.multiBand ? root.viewModel.selectedIndex : -1
+                    onActivated: function(index) { if (root.multiBand) root.viewModel.selectBand(index) }
+                    Accessible.name: "Select MBEQ band"
+                }
+
+                StudioButton {
+                    objectName: "mbEqNextBand"
+                    visible: root.multiBand
+                    text: "›"
+                    minimumControlWidth: 42
+                    enabled: root.multiBand && root.viewModel.selectedIndex + 1 < root.viewModel.bandCount
+                    onClicked: root.viewModel.selectBand(root.viewModel.selectedIndex + 1)
+                    Accessible.name: "Next MBEQ band"
+                    ToolTip.text: "Select the next band"
+                    ToolTip.visible: hovered && nextDwell.ready
+                    ToolTip.delay: 0
+                    StudioTooltipDwell { id: nextDwell; anchors.fill: parent }
+                }
+
+                Text {
+                    visible: root.multiBand
+                    color: "#F5F8FC"
+                    font.pixelSize: 13
+                    text: root.multiBand ? (root.viewModel.selectedIndex + 1) + " / " + root.viewModel.bandCount : ""
+                }
+
                 Repeater {
-                    model: root.viewModel ? root.viewModel.bandCount : 0
+                    model: root.viewModel && !root.multiBand ? root.viewModel.bandCount : 0
                     delegate: StudioButton {
                         required property int index
 
