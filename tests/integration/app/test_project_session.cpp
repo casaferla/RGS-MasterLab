@@ -3148,8 +3148,8 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                     return;
                 }
             }
-            if(!oracleCase.isEmpty()&&qEnvironmentVariableIntValue("RGSML_L3_GLOBAL_SPECTRAL_EQ")==1){
-                QVERIFY(oracleCase=="peq-cut"||oracleCase=="peq-multi-cut");
+            if(qEnvironmentVariableIntValue("RGSML_L3_GLOBAL_SPECTRAL_EQ")==1){
+                QVERIFY(matchedOnly||oracleCase=="peq-cut"||oracleCase=="peq-multi-cut");
                 const auto nodes=base->chain.instances();
                 QVERIFY(!nodes.empty()&&nodes.back().user_bypass());
                 QVERIFY(can::slot_for_type(nodes.back().module_type_id())==can::Slot::p2);
