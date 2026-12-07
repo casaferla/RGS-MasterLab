@@ -26,7 +26,12 @@ existing_instance_coordinates(const Baseline& baseline,std::int64_t sample_rate,
     for(std::size_t i=0;i<nodes.size();++i) {
         const auto& node=nodes[i];
         const auto slot=slot_for_type(node.module_type_id());
-        if(!slot)return {};
+        // Until the separate MBEQ predictive coordinate path is installed,
+        // retain its exact existing filters and permit other DSP probes.
+        if(!slot){
+            if(node.module_type_id()==multiband_eq_type)continue;
+            return {};
+        }
         if(!node.active()||!allowed.allow_payload_change[*slot_index(*slot)])continue;
         const auto& payload=baseline.bindings[i].parameters;
         const auto add=[&](F field,std::optional<core::Uuid> band={}) {

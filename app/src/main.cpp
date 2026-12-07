@@ -411,6 +411,15 @@ int main(int argc, char* argv[])
             std::move(*moduleRegistry.value()));
         if(!moduleRegistry)return EXIT_FAILURE;
     }
+    // MBEQ is an optional ordinary capability, not a new default node.
+    // The existing PEQ and every primary slot remain unchanged.
+    moduleRegistry=rgsml::dsp::ModuleRegistry::with_multiband_eq(
+        std::move(*moduleRegistry.value()));
+    if(!moduleRegistry) {
+        std::fprintf(stderr,"MBEQ registry bootstrap refused: %s\n",
+            moduleRegistry.error()->message().c_str());
+        return EXIT_FAILURE;
+    }
     const auto chainUuid = *rgsml::core::Uuid::parse(QUuid::createUuid().toString(QUuid::WithoutBraces).toStdString()).value();
     const auto gainUuid = *rgsml::core::Uuid::parse(QUuid::createUuid().toString(QUuid::WithoutBraces).toStdString()).value();
     const auto eqUuid = *rgsml::core::Uuid::parse(QUuid::createUuid().toString(QUuid::WithoutBraces).toStdString()).value();

@@ -29,6 +29,8 @@ namespace rgsml::app::l3_automatch::canonical {
         if(!add(item.instance_id.uuid()))return {};
         if(const auto* eq=std::get_if<dsp::ParametricEqParameters>(&item.parameters))
             for(const auto& band:eq->bands())if(!add(band.band_id()))return {};
+        if(const auto* eq=std::get_if<dsp::MultiBandEqParameters>(&item.parameters))
+            for(const auto& band:eq->bands())if(!add(band.band_id()))return {};
         if(const auto* eq=std::get_if<dsp::DynamicEqParameters>(&item.parameters))
             for(const auto& band:eq->bands())if(!add(band.spec().band_id))return {};
     }

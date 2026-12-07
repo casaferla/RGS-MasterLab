@@ -1656,6 +1656,11 @@ void ProjectSessionViewModel::openProject(const QUrl& selectedFile)
        manualOptInRegistry->has_factory("rgsml.dsp.dynamic-eq") &&
        manualOptInRegistry->has_factory("rgsml.dsp.transient-shaper"))
         restoreRegistry=manualOptInRegistry.get();
+    // Preserve the actual owner's typed MBEQ capability across every
+    // ordinary project open, including legacy projects without MBEQ.
+    // A session lacking this capability must still fail closed.
+    if(manualOptInRegistry&&manualOptInRegistry->has_factory("rgsml.dsp.multiband-eq"))
+        restoreRegistry=manualOptInRegistry.get();
     std::optional<dsp::ModuleRegistry> extendedRegistry;
     const bool needsMatchFactories=std::any_of(doc.chains.begin(),doc.chains.end(),
         [](const project::Chain& chain) {

@@ -52,7 +52,14 @@ struct Baseline final {
            node.link_state()!=dsp::ModuleLinkState::UNLINKED||node.semantic_node_id()||
            !binding_matches_instance(node,bindings[i]))return {};
         const auto slot=slot_for_type(node.module_type_id());
-        if(!slot)return {};
+        if(!slot){
+            // A typed MBEQ is a variable ordinary addition, never a
+            // replacement for the explicitly identified primary PEQ.
+            if(node.module_type_id()==multiband_eq_type&&
+                std::none_of(primary.begin(),primary.end(),[&](const auto& id){
+                    return id&&*id==node.instance_id();}))continue;
+            return {};
+        }
         const auto k=*slot_index(*slot);
         if(primary[k]&&node.instance_id()==*primary[k]){
             if(inventory.positions[k])return {};
