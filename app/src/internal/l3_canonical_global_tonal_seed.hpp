@@ -2,6 +2,7 @@
 #include "l3_canonical_m20_tonal_prediction.hpp"
 #include "l3_m09_native_eq_atom.hpp"
 #include <atomic>
+#include <limits>
 
 namespace rgsml::app::l3_automatch::canonical {
 // D2 bounded global refit on the owner's existing native dictionary.
