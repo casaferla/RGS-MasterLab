@@ -189,7 +189,17 @@ namespace rgsml::app::l3_automatch::canonical {
                 const auto& node=draft.chain.instances()[k];
                 if(!node.active())continue;
                 const auto slot=slot_for_type(node.module_type_id());
-                if(!slot)return {};
+                if(!slot){
+                    // An unchanged optional MBEQ is not a primary family
+                    // hypothesis and must not invalidate the entire pool.
+                    if(node.module_type_id()!=multiband_eq_type)return {};
+                    const auto prior=std::find_if(base.bindings.begin(),base.bindings.end(),[&](const auto& b){
+                        return b.instance_id==node.instance_id();
+                    });
+                    if(prior==base.bindings.end()||*prior!=draft.bindings[k]||
+                       base.chain.instances()[static_cast<std::size_t>(prior-base.bindings.begin())]!=node)return {};
+                    continue;
+                }
                 const auto family=*slot_index(*slot);
                 const auto originals=base.chain.instances();
                 const auto prior=std::find_if(originals.begin(),originals.end(),[&](const auto& n){
