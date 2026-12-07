@@ -149,4 +149,48 @@ struct D10Projection final {
     }
     return best;
 }
+// The capacity is a hypothesis choice, not a graph count limit. Evaluate
+// increasingly expressive fits on the same immutable Fixed. Use the same
+// owner IDs across alternatives. Every result remains only a proposal.
+struct AdaptiveProposal final {
+    Fit fitted;
+    D10Projection projected;
+    dsp::MultiBandEqParameters parameters;
+    double proxy_cost{};
+    [[nodiscard]] constexpr bool authorizes_apply()const noexcept{return false;}
+};
+[[nodiscard]] inline std::optional<AdaptiveProposal> adaptive_proposal(
+    const a::m11_frozen::NativeFixedPopulation& fixed,
+    const a::m08_frozen::AmountConfig& amount,std::span<const core::Uuid> owner_band_ids,
+    const std::atomic<bool>* cancellation=nullptr) {
+    if(owner_band_ids.size()!=32U)return {};
+    const std::set<core::Uuid> unique(owner_band_ids.begin(),owner_band_ids.end());
+    if(unique.size()!=owner_band_ids.size()||
+       std::any_of(owner_band_ids.begin(),owner_band_ids.end(),[](const auto& id){return id.is_nil();}))return {};
+    std::optional<AdaptiveProposal> best;
+    for(const std::size_t cap:{6U,24U,32U}){
+        if(cancellation&&cancellation->load(std::memory_order_acquire))return {};
+        const auto candidate=fit(fixed,amount,owner_band_ids.first(cap),cancellation);
+        if(!candidate||!candidate->payload)continue;
+        const auto projection=select_d10(fixed,amount,*candidate,cancellation);
+        if(!projection)continue;
+        const auto scaled=scaled_payload(*candidate->payload,projection->strength);
+        if(!scaled)continue;
+        // The fit already carries a small gain regularizer. Recompute it
+        // on the scaled payload, not the unscaled trial; equal proxy cost
+        // retains the fewer active bands, without a new hard score gate.
+        double cost=projection->tonal_loss;
+        for(const auto& band:scaled->bands()){
+            const auto* bell=std::get_if<dsp::BellPayload>(&band.payload());
+            if(!bell)return {};
+            cost+=0.0001*std::abs(bell->gain_db);
+        }
+        if(!std::isfinite(cost)||cost>=candidate->zero_loss)continue;
+        if(!best||cost<best->proxy_cost||
+           (cost==best->proxy_cost&&scaled->bands().size()<best->parameters.bands().size()))
+            best=AdaptiveProposal{*candidate,*projection,*scaled,cost};
+    }
+    if(cancellation&&cancellation->load(std::memory_order_acquire))return {};
+    return best;
+}
 } // namespace rgsml::app::l3_automatch::canonical::mbeq_v2
