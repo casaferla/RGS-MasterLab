@@ -43,13 +43,13 @@ Rectangle {
         property string targetName: ""
         modal: true
         title: "Remove DSP module"
+        width: 360
         standardButtons: Dialog.Yes | Dialog.No
         anchors.centerIn: Overlay.overlay
         contentItem: Label {
             text: "Remove " + removeModuleConfirmation.targetName +
                 " from the DSP chain? Its settings will be removed. You can undo the last removal from the DSP CHAIN context menu."
             wrapMode: Text.WordWrap
-            implicitWidth: 320
         }
         onAccepted: {
             const id = targetInstanceId
@@ -65,9 +65,10 @@ Rectangle {
         property string reason: ""
         modal: true
         title: "DSP removal unavailable"
+        width: 360
         standardButtons: Dialog.Ok
         anchors.centerIn: Overlay.overlay
-        contentItem: Label { text: removalError.reason; wrapMode: Text.WordWrap; implicitWidth: 320 }
+        contentItem: Label { text: removalError.reason; wrapMode: Text.WordWrap }
     }
     Connections {
         target: root.adapterModel

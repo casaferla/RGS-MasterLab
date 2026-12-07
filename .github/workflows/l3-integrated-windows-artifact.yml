@@ -219,7 +219,7 @@ jobs:
         run: |
           python tools/qualification/ui/verify_stationary_tooltips.py
           if ($LASTEXITCODE -ne 0) { throw 'STATIONARY_TOOLTIP_POLICY_FAILED' }
-      - name: Build actual Product Release with exact CI provenance
+      - name: Configure exact Product Release provenance and run early QML focus gate
         shell: pwsh
         run: |
           $actual=(git rev-parse HEAD).Trim()
@@ -230,6 +230,26 @@ jobs:
           cmake -S . -B build-l3-package -G 'Visual Studio 17 2022' -A x64 -DRGSML_BUILD_TESTS=ON -DRGSML_WARNINGS_AS_ERRORS=ON -DRGSML_PROVENANCE_TYPE=CI "-DRGSML_PROVENANCE_RUN_NUMBER=$env:GITHUB_RUN_NUMBER" "-DRGSML_PROVENANCE_GIT_SHA=$actual" "-DRGSML_QT_ROOT=$qt" *> $log
           if ($LASTEXITCODE -ne 0) { Get-Content $log -Tail 80; throw 'L3_ARTIFACT_CONFIGURE_FAILURE' }
           if (!(Select-String -LiteralPath 'build-l3-package/CMakeCache.txt' -SimpleMatch 'RGSML_PRODUCT_AUTOMATCH_ENGINE:STRING=V2' -Quiet)) { throw 'L3_V2_DEFAULT_CACHE_MISSING' }
+          # Run the existing actual QML qualification before compiling the
+          # native solver and full Product. Same build tree; no duplicate test.
+          cmake --build build-l3-package --config Release --parallel 4 --target rgsml_numeric_focus_tests *> $log
+          if ($LASTEXITCODE -ne 0) { Get-Content $log -Tail 100; throw 'L3_NUMERIC_FOCUS_BUILD_FAILURE' }
+          $env:PATH="$env:GITHUB_WORKSPACE/6.8.3/msvc2022_64/bin;$env:PATH"
+          $exe=@(Get-ChildItem build-l3-package -Filter 'rgsml_numeric_focus_tests.exe' -Recurse)
+          if ($exe.Count -ne 1) { throw 'NUMERIC_FOCUS_TEST_EXECUTABLE_MISSING' }
+          $report=Join-Path $env:RUNNER_TEMP 'numeric-focus.txt'
+          & $exe[0].FullName -o "$report,txt"
+          $code=$LASTEXITCODE
+          if (Test-Path -LiteralPath $report) {
+            Get-Content -LiteralPath $report -Tail 100 | Write-Host
+            if (Select-String -LiteralPath $report -SimpleMatch 'Maximum amount of warnings exceeded' -Quiet) { throw 'REPLAY_QT_DIAGNOSTIC_TRUNCATED' }
+          }
+          if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Totals:.* 0 failed,' -Quiet)) { throw 'NUMERIC_FOCUS_REGRESSION_FAILED' }
+          if (!(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::directAutoMatchPushHasNoRotaryOrToggleMutation\(' -Quiet)) { throw 'DIRECT_PUSH_INTERACTION_WITNESS_MISSING' }
+      - name: Build actual Product Release with exact CI provenance
+        shell: pwsh
+        run: |
+          $log=Join-Path $env:RUNNER_TEMP 'l3-artifact-build.log'
           # Fail early on the actual changed-path native fixture, reusing
           # this same configured build tree for the remaining Product targets.
           cmake --build build-l3-package --config Release --parallel 4 --target rgsml_l3_m10_p2_real_native_product_tests *> $log
@@ -243,7 +263,7 @@ jobs:
           if (Test-Path -LiteralPath $gateReport) { Get-Content -LiteralPath $gateReport -Tail 100 | Write-Host }
           if ($gateCode -ne 0 -or !(Test-Path -LiteralPath $gateReport) -or !(Select-String -LiteralPath $gateReport -Pattern 'PASS\s+:.*::canonicalNativeIdirRunsRealGainFixture\(absent-P2\)' -Quiet)) { throw "L3_EARLY_MIXED_GATE_FAILED=$gateCode" }
           if (!(Select-String -LiteralPath $gateReport -Pattern 'PASS\s+:.*::canonicalExistingInstanceSeedsRespectDomainIdentityAndP2\(\)' -Quiet)) { throw 'L3_EARLY_SCOPE_GATE_FAILED' }
-          cmake --build build-l3-package --config Release --parallel 4 --target rgsml_app rgsml_project_session_tests rgsml_l3_m12_project_carrier_tests rgsml_mastering_chain_state_tests rgsml_mastering_preview_controller_tests rgsml_dsp_module_adapter_tests rgsml_l3_m10_authoritative_candidate_cost_tests rgsml_l3_m10_p2_real_native_product_tests rgsml_numeric_focus_tests *> $log
+          cmake --build build-l3-package --config Release --parallel 4 --target rgsml_app rgsml_project_session_tests rgsml_l3_m12_project_carrier_tests rgsml_mastering_chain_state_tests rgsml_mastering_preview_controller_tests rgsml_dsp_module_adapter_tests rgsml_l3_m10_authoritative_candidate_cost_tests rgsml_l3_m10_p2_real_native_product_tests *> $log
           if ($LASTEXITCODE -ne 0) { Get-Content $log -Tail 100; throw 'L3_ARTIFACT_PRODUCT_BUILD_FAILURE' }
       - name: Verify shared PEQ and MBEQ DSP kernel
         if: contains(github.event.head_commit.message, '[dsp=mbeq]')
@@ -382,21 +402,6 @@ jobs:
           foreach ($case in $cases) {
             if (!(Select-String -LiteralPath $report -Pattern ('PASS\s+:.*::'+$case+'\(') -Quiet)) { throw "AM_PAR_UNIT_MISSING=$case" }
           }
-      - name: Qualify actual numeric field click and keyboard focus
-        shell: pwsh
-        run: |
-          $env:PATH="$env:GITHUB_WORKSPACE/6.8.3/msvc2022_64/bin;$env:PATH"
-          $exe=@(Get-ChildItem build-l3-package -Filter 'rgsml_numeric_focus_tests.exe' -Recurse)
-          if ($exe.Count -ne 1) { throw 'NUMERIC_FOCUS_TEST_EXECUTABLE_MISSING' }
-          $report=Join-Path $env:RUNNER_TEMP 'numeric-focus.txt'
-          & $exe[0].FullName -o "$report,txt"
-          $code=$LASTEXITCODE
-          if (Test-Path -LiteralPath $report) {
-            Get-Content -LiteralPath $report -Tail 100 | Write-Host
-            if (Select-String -LiteralPath $report -SimpleMatch 'Maximum amount of warnings exceeded' -Quiet) { throw 'REPLAY_QT_DIAGNOSTIC_TRUNCATED' }
-          }
-          if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Totals:.* 0 failed,' -Quiet)) { throw 'NUMERIC_FOCUS_REGRESSION_FAILED' }
-          if (!(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::directAutoMatchPushHasNoRotaryOrToggleMutation\(' -Quiet)) { throw 'DIRECT_PUSH_INTERACTION_WITNESS_MISSING' }
       - name: Install complete standalone Windows Product
         shell: pwsh
         run: |
