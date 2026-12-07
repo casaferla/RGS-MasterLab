@@ -90,7 +90,7 @@ REPAIR_ROLES = tuple(f"D2R-{cap}-{stage}" for cap in (24, 32)
                      for stage in ("full", "stereo", "backoff", "backoff-stereo"))
 
 
-def attest_repair(report, generation, predictive=False):
+def attest_repair(report, generation, predictive=False, finishing=False):
     fixed = matched_pcm(report, generation)
     if "V2 AB arm=" in report or "V2 AB budget " in report:
         raise ValueError("unexpected solver search")
@@ -99,12 +99,12 @@ def attest_repair(report, generation, predictive=False):
                     blocked=attest_blocked_objective(report), alternatives=[])
     import re
     completion = re.findall(r"Mission D2R complete: calls=(\d+) unchanged Fixed, no search", report)
-    if len(completion) != 1 or not 0 <= int(completion[0]) <= (3 if predictive else 8):
+    if len(completion) != 1 or not 0 <= int(completion[0]) <= (2 if finishing else 3 if predictive else 8):
         raise ValueError("missing bounded repair completion")
     results = rows(report, "Mission D2R result: ")
     proposals = rows(report, "Mission D2R proposal: ")
     by_role = {r["role"]: r for r in proposals}
-    expected = tuple(f"D2R-{cap}-{stage}" for cap in (6, 24, 32)
+    expected = tuple(f"D2R-{cap}-{stage}" for cap in ((24, 32) if finishing else (6, 24, 32))
                      for stage in ("full", "stereo", "backoff", "backoff-stereo")) if predictive else REPAIR_ROLES
     if ([r["role"] for r in results] != list(expected)
             or len(by_role) != len(proposals) or not set(by_role) <= set(expected)):
@@ -232,7 +232,10 @@ def main():
     parser.add_argument("--reference", type=Path, help="independent different-song reference, no generator")
     parser.add_argument("--repair", action="store_true", help="bounded measured D2-R, requires distinct-song reference")
     parser.add_argument("--predictive", action="store_true", help="D2-P constrained predictive finalists, requires --repair")
+    parser.add_argument("--finish", action="store_true", help="two fixed-pair residual repairs from CI280")
     args = parser.parse_args()
+    if args.finish and not args.predictive:
+        parser.error("--finish requires --predictive")
     if args.predictive and not args.repair:
         parser.error('--predictive requires --repair')
     if args.repair and args.reference is None:
@@ -256,12 +259,29 @@ def main():
             env["RGSML_L3_GLOBAL_SPECTRAL_PREDICTIVE"] = "1"
             result["schema"] = "rgsml.mission-d2-predictive/1"
             result["band_caps"] = (6, 24, 32)
+        if args.finish:
+            if identity != "b27db4a2975d48463635f8df33e90f3cc2f15ca26ea1740c9c4a7513e7032890" or ref_hash != "c8520edf3ff08c757f964ebf8470df2dddede1b1d4f13383a7c9c399f211a262":
+                raise ValueError("CI280 fixture identity mismatch")
+            env["RGSML_L3_GLOBAL_SPECTRAL_FINISH"] = "1"
+            result["schema"] = "rgsml.mission-d2-final-repair/1"
+            result["band_caps"] = (24, 32)
         report = run(exe, env, reports / "different-song-fit.txt")
         pcm = one(report, "Known solution replay PCM: ")
         if set(pcm) != {"source", "fixed", "reference"} or not all(sha(x) for x in pcm.values()) or pcm["source"] != pcm["fixed"] or pcm["source"] == pcm["reference"]:
             raise ValueError("invalid distinct-song native PCM witness")
         generation = dict(source=pcm["source"], reference=pcm["reference"])
-        evidence = attest_repair(report, generation, args.predictive) if args.repair else attest(report, generation)
+        evidence = attest_repair(report, generation, args.predictive, args.finish) if args.repair else attest(report, generation)
+        if args.finish:
+            if pcm["source"] != "6d4490adaa782047d0939e8b662818174b6623f9a3c10a6b2fdc75d520dfdfac" or pcm["reference"] != "1799b3ee7d4df9ecf46c3dc079ee5abcb2997ab51f7965406ef6c09624c14084":
+                raise ValueError("CI280 PCM mismatch")
+            for item in evidence.get("alternatives", []):
+                if "proposal" not in item:
+                    continue
+                p = item["proposal"]
+                if item["cap"] == 24 and abs(p["strength"] - .95) > 1e-12:
+                    raise ValueError("unexpected T01 repair")
+                if item["cap"] == 32 and (p["strength"] != 1 or abs(p["trim_db"] - (-1.6219149701464162 - .35)) > 1e-8 or p["active"] != 31):
+                    raise ValueError("unexpected peak repair")
         if sha256_file(source) != identity or sha256_file(reference) != ref_hash:
             raise ValueError("input mutation")
         result["cases"].append(dict(case="different-song", native_pcm=pcm, reference_sha256=ref_hash, **evidence))
