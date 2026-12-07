@@ -1,3 +1,8 @@
+## 2026-12-07 — Chat 133 single-writer takeover; CI288 early QML recovery
+- CI288 run 47877304896 exact e890dca431bd033dacad28204b94dea3aa46702e terminal failure. Product early QML compilation succeeds; retained artifact 16084513916 numeric-focus.txt: 6 pass, 1 fail, 3219 ms. New extraDspRemovalControlKeepsStatusGeometryAndRequiresConfirmation fails combined QObject lookup at line 407 before geometry/click assertions; glow and prior checks pass. Individual absent object not proven.
+- e81d8907280e248a9a4959331412ef6872b735a5 uses authoritative rowAt() handles and recursive visual childItems for actual Repeater controls, selector-scoped dialog lookup and separate missing-control assertions; preserves real clicks, geometry, reject/accept and exact UUID checks. No Product QML or weakened gate. Qt runtime not locally available, candidate unqualified.
+- Promote coherent five-commit recovery including previous V2 adaptive preproduction once, Product-only, with exact focused lease e890dca... . No V3/main/FQ. Next positive authenticated fit and candidate anchoring/host admission on writer; no repeated music campaign.
+
 ## 2026-12-07 — CI288 running; MBEQ V2 additive scope and adaptive proposal preproduction
 - CI288 run 47877304896 exact focused SHA e890dca431bd033dacad28204b94dea3aa46702e, six commits, Product-only. No positive authenticated fit witness or automatic V2 MBEQ seed integration yet.
 - ce32027e5e8ac99f32d4e07071b6735466736a98 maps additional typed MBEQ to existing EQ-family permissions without changing the seven primary slot identities; direct endpoint additionally requires Tonal and enabled stereo bell bands for this specific predictor; count active MBEQ bands in existing delta-complexity scoring. No new V1 seed.
