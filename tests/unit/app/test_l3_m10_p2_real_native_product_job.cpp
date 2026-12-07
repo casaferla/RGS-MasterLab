@@ -6,6 +6,7 @@
 #include "internal/l3_canonical_tonal_joint_refit.hpp"
 #include "internal/l3_canonical_m20_tonal_prediction.hpp"
 #include "internal/l3_canonical_mbeq_v2_d10.hpp"
+#include "internal/l3_canonical_engine_v2_mbeq_seed.hpp"
 #include "internal/l3_canonical_engine_v2_predictive_tonal.hpp"
 #include "internal/l3_canonical_m19_predictive_gain.hpp"
 #include "internal/l3_canonical_measured_tonal_gain.hpp"
@@ -152,7 +153,7 @@ static_assert(std::is_same_v<
         native_worker_scope()),
     a::m10_frozen::P2NativeProductWorkerScope>);
 namespace canonical=a::canonical;
-[[nodiscard]] std::shared_ptr<const dsp::ModuleRegistry> canonical_fixture_registry() {
+[[nodiscard]] std::shared_ptr<const dsp::ModuleRegistry> canonical_fixture_registry(bool include_mbeq=false) {
     auto base=dsp::ModuleRegistry::create_dsp_package_v1();
     if(!base)return {};
     auto dynamic=dsp::ModuleRegistry::with_dynamic_eq_offline(std::move(*base.value()));
@@ -161,10 +162,15 @@ namespace canonical=a::canonical;
     if(!transient)return {};
     auto p2=dsp::ModuleRegistry::with_streaming_true_peak_preview(std::move(*transient.value()));
     if(!p2)return {};
+    if(include_mbeq){
+        auto mbeq=dsp::ModuleRegistry::with_multiband_eq(std::move(*p2.value()));
+        if(!mbeq)return {};
+        return std::make_shared<const dsp::ModuleRegistry>(std::move(*mbeq.value()));
+    }
     return std::make_shared<const dsp::ModuleRegistry>(std::move(*p2.value()));
 }
-[[nodiscard]] std::optional<canonical::Baseline> canonical_fixture(bool include_p2=true) {
-    const auto registry=canonical_fixture_registry();
+[[nodiscard]] std::optional<canonical::Baseline> canonical_fixture(bool include_p2=true,bool include_mbeq=false) {
+    const auto registry=canonical_fixture_registry(include_mbeq);
     if(!registry)return {};
     const auto gain=dsp::GainParameters::create(0.0);
     const auto eq=dsp::ParametricEqParameters::create_legacy_default();
@@ -1443,6 +1449,66 @@ private slots:
         QVERIFY(!proposal.authorizes_apply());
         QVERIFY(!mb::project_d10(absent,amount,proposal,0.5));
         QVERIFY(!mb::select_d10(absent,amount,proposal,&cancelled));
+    }
+    void multibandV2FullOrdinarySeedAnchor() {
+        namespace mb=canonical::mbeq_v2;
+        using F=a::m09_frozen::NativeField;
+        const auto base=canonical_fixture(true,true);QVERIFY(base);
+        const auto instance=id("be000000-0000-4000-8000-000000000799");
+        std::vector<dsp::EqBandParameters> bands;
+        for(std::size_t i=0;i<32U;++i){
+            core::Uuid::Bytes bytes{};bytes[0]=0xfa;bytes[6]=0x40;bytes[8]=0x80;
+            bytes[15]=static_cast<std::uint8_t>(i+1U);
+            const auto band=mb::payload({core::Uuid{bytes},300.0+100.0*static_cast<double>(i),
+                i%2U?1.0:-2.0,1.4});
+            QVERIFY(band);bands.push_back(*band.value());
+        }
+        const auto eq=dsp::MultiBandEqParameters::create(bands);QVERIFY(eq);
+        canonical::SearchBudget budget;budget.total_attempts=7U;budget.seed_attempts=4U;
+        budget.refinement.max_attempts=2U;
+        canonical::SeedPermissions allow;allow.allow_ordinary_additions=true;
+        allow.allow_payload_change[1]=allow.allow_activation[1]=true;
+        const std::array<bool,4> tonal{true,false,false,false};
+        const canonical::EngineSeedRequest request{*base,48000,tonal,0.0,budget,allow,{},{}};
+        const auto seed=canonical::stage_v2_mbeq_seed(request,*eq.value(),instance);
+        QVERIFY(seed&&seed->entry.candidate);
+        const auto& draft=*seed->entry.candidate;
+        QCOMPARE(seed->anchor.bindings.size(),std::size_t{32});
+        QCOMPARE(draft.chain.instances().size(),base->chain.instances().size()+1U);
+        QVERIFY(draft.chain.instances().back()==base->chain.instances().back());
+        const auto count=canonical::delta_complexity(*base,draft);
+        QVERIFY(count&&count->mbeq);
+        QCOMPARE(count->bands,32U);QCOMPARE(count->modules,1U);
+        const auto cost=canonical::canonical_delta_complexity_cost(*count);
+        QVERIFY(cost&&*cost>1.0);
+        QVERIFY(!a::m10_frozen::complexity_cost(1U,32U));
+        std::vector<double> center;
+        for(const auto& coord:seed->anchor.bindings){
+            QVERIFY(coord.request.instance==instance&&coord.request.field==F::gain_db);
+            center.push_back(coord.initial_u);
+        }
+        center[0]=0.5;
+        const auto changed=canonical::decode_coordinates(*base,draft,seed->anchor,center);
+        QVERIFY(changed&&changed->candidate_identity!=draft.candidate_identity);
+        const auto additions=canonical::reconstruct_ordinary_additions(base->registry,base->chain,base->bindings,
+            changed->chain,changed->bindings);
+        QVERIFY(additions&&additions->size()==1U);
+        const auto* decoded=std::get_if<dsp::MultiBandEqParameters>(&additions->front().parameters);
+        QVERIFY(decoded&&decoded->bands().size()==32U);
+        QCOMPARE(std::get<dsp::BellPayload>(decoded->bands().front().payload()).gain_db,0.0);
+        for(std::size_t i=1;i<bands.size();++i)QVERIFY(decoded->bands()[i]==bands[i]);
+        QVERIFY(canonical::direct_endpoint_candidate_permitted(*base,*changed,allow,tonal));
+        const std::array<bool,4> stereo{false,false,true,false};
+        const canonical::EngineSeedRequest wrongDomain{*base,48000,stereo,0.0,budget,allow,{},{}};
+        QVERIFY(!canonical::stage_v2_mbeq_seed(wrongDomain,*eq.value(),instance));
+        auto denied=allow;denied.allow_payload_change[1]=false;
+        const canonical::EngineSeedRequest deniedRequest{*base,48000,tonal,0.0,budget,denied,{},{}};
+        QVERIFY(!canonical::stage_v2_mbeq_seed(deniedRequest,*eq.value(),instance));
+        const std::array<core::Uuid,1> protectedIds{instance.uuid()};
+        const canonical::EngineSeedRequest collision{*base,48000,tonal,0.0,budget,allow,protectedIds,{}};
+        QVERIFY(!canonical::stage_v2_mbeq_seed(collision,*eq.value(),instance));
+        auto forged=seed->anchor;forged.bindings[0].reference_u=0.1;
+        QVERIFY(!canonical::decode_coordinates(*base,draft,forged,center));
     }
     void multibandV2NativeFitKnownPeq() {
         namespace m10=a::m10_frozen;
