@@ -391,6 +391,9 @@ Window {
         presetController: null
     }
     readonly property bool rowsReady: selector.rowGeneration >= 2 && !!selector.rowAt(0) && !!selector.rowAt(1)
+    readonly property Item primaryRow: rowsReady ? selector.rowAt(0) : null
+    readonly property Item extraRow: rowsReady ? selector.rowAt(1) : null
+    readonly property Item chainSelector: selector
 }
 )qml",QUrl{QStringLiteral("qrc:/rgsml/tests/extra-dsp-removal.qml")});
     QScopedPointer<QObject> owner{component.create()};
@@ -398,13 +401,35 @@ Window {
     auto* window=qobject_cast<QQuickWindow*>(owner.data());QVERIFY(window);
     window->show();window->requestActivate();
     QTRY_VERIFY(owner->property("rowsReady").toBool());
-    auto* originalButton=window->findChild<QQuickItem*>(QStringLiteral("dspChainRemoveButton_0"));
-    auto* button=window->findChild<QQuickItem*>(QStringLiteral("dspChainRemoveButton_1"));
-    auto* state=window->findChild<QQuickItem*>(QStringLiteral("dspChainStateText_1"));
-    auto* originalState=window->findChild<QQuickItem*>(QStringLiteral("dspChainStateText_0"));
-    auto* title=window->findChild<QQuickItem*>(QStringLiteral("dspChainModuleTitle_1"));
-    auto* dialog=window->findChild<QObject*>(QStringLiteral("dspChainRemoveConfirmation"));
-    QVERIFY(originalButton&&button&&state&&originalState&&title&&dialog);
+    // Repeater delegates belong to the visual tree, not necessarily the
+    // window's QObject ownership tree. Start at the authoritative rowAt()
+    // handles and walk childItems(), retaining the actual production controls.
+    auto* primaryRow=owner->property("primaryRow").value<QQuickItem*>();
+    auto* extraRow=owner->property("extraRow").value<QQuickItem*>();
+    auto* selector=owner->property("chainSelector").value<QQuickItem*>();
+    QVERIFY(primaryRow);
+    QVERIFY(extraRow);
+    QVERIFY(selector);
+    const auto visualFind=[](auto&& self,QQuickItem* root,const QString& name)->QQuickItem* {
+        if (!root) return nullptr;
+        if (root->objectName()==name) return root;
+        for (auto* child:root->childItems())
+            if (auto* found=self(self,child,name)) return found;
+        return nullptr;
+    };
+    auto* originalButton=visualFind(visualFind,primaryRow,QStringLiteral("dspChainRemoveButton_0"));
+    auto* button=visualFind(visualFind,extraRow,QStringLiteral("dspChainRemoveButton_1"));
+    auto* state=visualFind(visualFind,extraRow,QStringLiteral("dspChainStateText_1"));
+    auto* originalState=visualFind(visualFind,primaryRow,QStringLiteral("dspChainStateText_0"));
+    auto* title=visualFind(visualFind,extraRow,QStringLiteral("dspChainModuleTitle_1"));
+    auto* dialog=selector->findChild<QObject*>(QStringLiteral("dspChainRemoveConfirmation"));
+    if (!dialog) dialog=window->findChild<QObject*>(QStringLiteral("dspChainRemoveConfirmation"));
+    QVERIFY2(originalButton,"primary remove control missing");
+    QVERIFY2(button,"extra remove control missing");
+    QVERIFY2(state,"extra status missing");
+    QVERIFY2(originalState,"primary status missing");
+    QVERIFY2(title,"extra title missing");
+    QVERIFY2(dialog,"confirmation dialog missing");
     QTRY_VERIFY(button->isVisible()&&button->isEnabled());
     QVERIFY(!originalButton->isVisible());
     QCOMPARE(state->property("text").toString(),QStringLiteral("Bypass · Manual"));
