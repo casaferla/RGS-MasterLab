@@ -23,7 +23,11 @@ namespace rgsml::app::l3_automatch::canonical {
         const bool payload_changed=baseline.bindings[i]!=candidate.bindings[i];
         const bool bypass_changed=before[i].user_bypass()!=after[i].user_bypass();
         if(!payload_changed&&!bypass_changed)continue;
-        const auto role=slot_for_type(after[i].module_type_id());
+        const auto role=ordinary_edit_slot(after[i].module_type_id());
+        if(after[i].module_type_id()==multiband_eq_type&&
+           (!permissions.allow_existing_band_addition||
+            !valid_mbeq_append_delta(baseline.bindings[i].parameters,candidate.bindings[i].parameters,
+                before[i].user_bypass(),after[i].user_bypass())))return {};
         if(!role||after[i].user_bypass())return false;
         const auto k=*slot_index(*role);
         if((payload_changed&&!permissions.allow_payload_change[k])||
