@@ -1,4 +1,5 @@
 #include <rgsml/dsp/parametric_eq_module.hpp>
+#include <rgsml/dsp/multiband_eq_module.hpp>
 
 #include <rgsml/audio/audio_format.hpp>
 #include <rgsml/core/error.hpp>
@@ -41,7 +42,7 @@ constexpr auto kEqParameterSchema = "rgsml.dsp.parametric-eq.parameters/1.0.0";
 
 [[nodiscard]] rgsml::core::Status validate_spec(
     const DspProcessSpec& spec,
-    const ParametricEqParameters& parameters)
+    std::span<const EqBandParameters> bands)
 {
     const double sr = static_cast<double>(spec.audio_format.sample_rate().value());
     if (!valid_domain(spec.frame_domain_id)
@@ -64,7 +65,7 @@ constexpr auto kEqParameterSchema = "rgsml.dsp.parametric-eq.parameters/1.0.0";
     }
 
     if (layout == rgsml::audio::ChannelLayout::MONO_C) {
-        for (const auto& band : parameters.bands()) {
+        for (const auto& band : bands) {
             if (band.enabled() && band.routing() != EqRouting::STEREO) {
                 return rgsml::core::Status::failure(eq_error(
                     rgsml::core::ErrorCode::InvalidArgument,
@@ -127,7 +128,10 @@ struct BandRuntimeState final {
 
 struct ParametricEqModule::Impl final {
     const ModuleDescriptor* descriptor;
-    ParametricEqParameters parameters;
+    std::variant<ParametricEqParameters,MultiBandEqParameters> parameters;
+    [[nodiscard]] const std::vector<EqBandParameters>& bands() const noexcept {
+        return std::visit([](const auto& p)->const std::vector<EqBandParameters>& {return p.bands();},parameters);
+    }
     std::optional<DspProcessSpec> prepared_spec;
     std::vector<BandRuntimeState> band_states;
     std::vector<BandRuntimeState> backup_band_states;
@@ -173,7 +177,7 @@ ParametricEqModule::~ParametricEqModule() = default;
 
 const ParametricEqParameters& ParametricEqModule::parameters() const noexcept
 {
-    return impl_->parameters;
+    return std::get<ParametricEqParameters>(impl_->parameters);
 }
 
 const ModuleDescriptor& ParametricEqModule::descriptor() const noexcept
@@ -184,14 +188,14 @@ const ModuleDescriptor& ParametricEqModule::descriptor() const noexcept
 rgsml::core::Result<DspRuntimeRequirements> ParametricEqModule::runtime_requirements(
     const DspProcessSpec& spec) const
 {
-    const auto valid = validate_spec(spec, impl_->parameters);
+    const auto valid = validate_spec(spec, impl_->bands());
     if (!valid) {
         return rgsml::core::Result<DspRuntimeRequirements>::failure(*valid.error());
     }
 
     const double sr = static_cast<double>(spec.audio_format.sample_rate().value());
-    auto coeffs = internal::compute_parametric_eq_coefficients(
-        impl_->parameters, sr);
+    auto coeffs = internal::compute_eq_band_coefficients(
+        impl_->bands(), sr);
     if (!coeffs) {
         return rgsml::core::Result<DspRuntimeRequirements>::failure(*coeffs.error());
     }
@@ -212,14 +216,14 @@ rgsml::core::Result<DspRuntimeRequirements> ParametricEqModule::runtime_requirem
 
 rgsml::core::Status ParametricEqModule::prepare(const DspProcessSpec& spec)
 {
-    const auto valid = validate_spec(spec, impl_->parameters);
+    const auto valid = validate_spec(spec, impl_->bands());
     if (!valid) {
         return valid;
     }
 
     const double sr = static_cast<double>(spec.audio_format.sample_rate().value());
-    auto coeffs = internal::compute_parametric_eq_coefficients(
-        impl_->parameters, sr);
+    auto coeffs = internal::compute_eq_band_coefficients(
+        impl_->bands(), sr);
     if (!coeffs) {
         return rgsml::core::Status::failure(*coeffs.error());
     }
@@ -483,6 +487,46 @@ rgsml::core::Status ParametricEqModule::process(
             "DSP_PROCESS_FAILURE",
             "Parametric EQ-v1 contained an implementation failure at its public boundary."));
     }
+}
+
+MultiBandEqModule::MultiBandEqModule(std::unique_ptr<ParametricEqModule> kernel) noexcept
+    : kernel_(std::move(kernel)) {}
+MultiBandEqModule::~MultiBandEqModule() = default;
+
+core::Result<std::unique_ptr<MultiBandEqModule>> MultiBandEqModule::create(
+    const ModuleDescriptor& descriptor,MultiBandEqParameters parameters)
+{
+    using R=core::Result<std::unique_ptr<MultiBandEqModule>>;
+    if(descriptor.type_id()!="rgsml.dsp.multiband-eq"||
+       descriptor.algorithm_version()!=std::optional<std::string_view>{"1.0.0"}||
+       descriptor.parameter_schema_id()!=std::optional<std::string_view>{"rgsml.dsp.multiband-eq.parameters/1.0.0"})
+        return R::failure(eq_error(core::ErrorCode::UnsupportedOperation,
+            "MODULE_IMPLEMENTATION_UNAVAILABLE","Descriptor does not identify MBEQ-v1."));
+    try {
+        auto impl=std::make_unique<ParametricEqModule::Impl>(ParametricEqModule::Impl{
+            &descriptor,std::move(parameters),std::nullopt,{},{},0,{},{}});
+        auto kernel=std::unique_ptr<ParametricEqModule>{new ParametricEqModule{std::move(impl)}};
+        return R::success(std::unique_ptr<MultiBandEqModule>{new MultiBandEqModule{std::move(kernel)}});
+    } catch(...) {
+        return R::failure(eq_error(core::ErrorCode::InvalidState,
+            "MODULE_IMPLEMENTATION_UNAVAILABLE","MBEQ-v1 construction failed."));
+    }
+}
+const MultiBandEqParameters& MultiBandEqModule::parameters() const noexcept
+{
+    return std::get<MultiBandEqParameters>(kernel_->impl_->parameters);
+}
+const ModuleDescriptor& MultiBandEqModule::descriptor() const noexcept {return kernel_->descriptor();}
+core::Result<DspRuntimeRequirements> MultiBandEqModule::runtime_requirements(const DspProcessSpec& spec) const
+{
+    return kernel_->runtime_requirements(spec);
+}
+core::Status MultiBandEqModule::prepare(const DspProcessSpec& spec) {return kernel_->prepare(spec);}
+void MultiBandEqModule::reset() noexcept {kernel_->reset();}
+core::Status MultiBandEqModule::process(audio::AudioBufferView input,
+    audio::MutableAudioBufferView output,const DspProcessContext& context)
+{
+    return kernel_->process(input,output,context);
 }
 
 }  // namespace rgsml::dsp
