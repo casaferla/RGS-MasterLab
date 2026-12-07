@@ -29,6 +29,7 @@ struct MixedOrdinarySeedStream final {
     std::size_t existing{},additive{};
     std::optional<PredictiveTonalWitness> predictive_tonal{};
     PredictiveTonalAudit predictive_audit{};
+    std::vector<m09_frozen::NativeEqAtom> global_tonal_dictionary{};
     [[nodiscard]] std::optional<CoordinateInventory> anchor_for(const CandidateDraft& seed)const {
         if(entries.size()!=anchors.size())return {};
         for(std::size_t i=0;i<entries.size();++i)
