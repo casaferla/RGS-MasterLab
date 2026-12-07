@@ -338,6 +338,9 @@ jobs:
             }
           }
           if ($failures.Count -ne 0) { throw "L3_TRANSFER_UNIT_FAILURE: $($failures -join '; ')" }
+          if ('${{ contains(github.event.head_commit.message, '[dsp=remove]') }}' -eq 'true') {
+            if (!(Select-String -LiteralPath (Join-Path $env:RUNNER_TEMP 'l3-unit-rgsml_dsp_module_adapter_tests.txt') -Pattern 'PASS\s+:.*::testRemoveAdditionalOrdinaryOnlyByExactIdentity\(\)' -Quiet)) { throw 'L3_ORDINARY_REMOVE_WITNESS_MISSING' }
+          }
           if ('${{ contains(github.event.head_commit.message, '[dsp=mbeq-owner]') }}' -eq 'true') {
             if (!(Select-String -LiteralPath (Join-Path $env:RUNNER_TEMP 'l3-unit-rgsml_mastering_chain_state_tests.txt') -Pattern 'PASS\s+:.*::multibandEqOrdinaryOwnerAndExactIdentity\(\)' -Quiet)) { throw 'L3_MBEQ_OWNER_WITNESS_MISSING' }
             if (!(Select-String -LiteralPath (Join-Path $env:RUNNER_TEMP 'l3-unit-rgsml_l3_m12_project_carrier_tests.txt') -Pattern 'PASS\s+:.*::multibandEqArchivePreserves32BandIdentity\(\)' -Quiet)) { throw 'L3_MBEQ_ARCHIVE_RENDER_WITNESS_MISSING' }
