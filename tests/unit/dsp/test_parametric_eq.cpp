@@ -6,6 +6,8 @@
 #include <rgsml/dsp/module_registry.hpp>
 #include <rgsml/dsp/parametric_eq_module.hpp>
 #include <rgsml/dsp/parametric_eq_parameters.hpp>
+#include <rgsml/dsp/multiband_eq_module.hpp>
+#include <rgsml/dsp/parametric_eq_response.hpp>
 
 #include <QtTest/QTest>
 
@@ -64,6 +66,7 @@ class ParametricEqTest final : public QObject {
 
 private slots:
     void parameterValidationAndRanges();
+    void multibandEqCapacityAndCascadeEquivalence();
     void routingAndMidSideMath();
     void canonicalChunkSizesInvariance();
     void deterministicRaggedPartitionInvariance();
@@ -133,6 +136,136 @@ void ParametricEqTest::parameterValidationAndRanges()
     dup_bands.push_back(*EqBandParameters::create(valid_uuid, true, EqFilterType::BELL, EqRouting::STEREO, BellPayload{1000.0, 0.0, 0.707}).value());
     dup_bands.push_back(*EqBandParameters::create(valid_uuid, true, EqFilterType::BELL, EqRouting::STEREO, BellPayload{2000.0, 0.0, 0.707}).value());
     QVERIFY(!ParametricEqParameters::create(dup_bands));
+}
+
+void ParametricEqTest::multibandEqCapacityAndCascadeEquivalence()
+{
+    auto registry=ModuleRegistry::create_dsp_package_v1();
+    QVERIFY(registry);
+    const auto descriptor=ModuleDescriptor::create(ModuleDescriptorSpec{
+        .type_id="rgsml.dsp.multiband-eq",
+        .display_name_key="rgsml.dsp.multiband-eq.name",
+        .categories={ModuleCategory::FILTER_EQ},
+        .allowed_stages={ProcessingStage::MASTER},
+        .allowed_segments={ChainSegment::MANUAL},
+        .duplicable=true,
+        .bypassable=true,
+        .placement_class=PlacementClass::INLINE_CHAIN,
+        .terminal_slot=std::nullopt,
+        .must_precede={},
+        .must_follow={},
+        .recommended_before={},
+        .recommended_after={},
+        .must_be_last=false,
+        .single_active_instance=false,
+        .algorithm_version="1.0.0",
+        .parameter_schema_id="rgsml.dsp.multiband-eq.parameters/1.0.0"});
+    QVERIFY(descriptor);
+    QVERIFY(!MultiBandEqParameters::create({}));
+    for(bool mixed:{false,true}){
+        std::vector<EqBandParameters> bands;
+        constexpr std::array<EqRouting,5> routings{EqRouting::STEREO,EqRouting::MID,
+            EqRouting::SIDE,EqRouting::LEFT,EqRouting::RIGHT};
+        for(std::size_t i=0;i<33U;++i){
+            core::Uuid::Bytes bytes{};bytes[0]=0xbc;bytes[6]=0x40;bytes[8]=0x80;
+            bytes[15]=static_cast<std::uint8_t>(i+1U);
+            const auto band=EqBandParameters::create(core::Uuid{bytes},i%7U!=0U,
+                EqFilterType::BELL,mixed?routings[i%routings.size()]:EqRouting::STEREO,
+                BellPayload{100.0*std::exp2(static_cast<double>(i)/6.0),
+                    i%2U==0U?0.8:-0.6,1.3});
+            QVERIFY(band);bands.push_back(*band.value());
+        }
+        QVERIFY(!MultiBandEqParameters::create(bands));
+        bands.pop_back();
+        const auto params=MultiBandEqParameters::create(bands);
+        QVERIFY(params);
+        QVERIFY(params.value()->bands()==bands);
+        QVERIFY(!ParametricEqParameters::create(bands));
+        QVERIFY(!MultiBandEqParameters::create({bands.front(),bands.front()}));
+        const auto nil=EqBandParameters::create(core::Uuid{},true,EqFilterType::BELL,
+            EqRouting::STEREO,BellPayload{});
+        QVERIFY(nil);
+        QVERIFY(!MultiBandEqParameters::create({*nil.value()}));
+        QVERIFY(!MultiBandEqModule::create(eq_descriptor(*registry.value()),*params.value()));
+        for(const double fs:{44100.0,96000.0}){
+            const auto rate=core::SampleRate::create(static_cast<std::int64_t>(fs));
+            QVERIFY(rate);
+            auto module=MultiBandEqModule::create(*descriptor.value(),*params.value());
+            QVERIFY(module);
+            QVERIFY(module.value()->get()->parameters()==*params.value());
+            constexpr std::size_t n=2048U;
+            const auto layout=rgsml::audio::ChannelLayout::STEREO_LR;
+            const DspProcessSpec spec{format(layout,fs),
+                rgsml::audio::FrameDomainId::SOURCE_PROCESSING_RATE,
+                frame_count(static_cast<std::int64_t>(n))};
+            QVERIFY(module.value()->get()->prepare(spec));
+            std::vector<double> left(n),right(n);
+            for(std::size_t i=0;i<n;++i){
+                left[i]=0.22*std::sin(static_cast<double>(i)*0.119);
+                right[i]=0.19*std::cos(static_cast<double>(i)*0.071);
+            }
+            const auto input=make_buffer(layout,0,left,right);
+            auto output=make_buffer(layout,0,left,right);
+            QVERIFY(input&&output);
+            const DspProcessContext ctx{frame_range(0,static_cast<std::int64_t>(n)),true,true};
+            QVERIFY(module.value()->get()->process(input.value()->view(),output.value()->mutable_view(),ctx));
+            auto currentL=left,currentR=right;
+            const std::vector<double> hz{0.,50.,200.,1000.,4000.,10000.};
+            const auto curve=evaluate_multiband_eq_response(*params.value(),hz,*rate.value());
+            QVERIFY(curve);
+            std::vector<std::complex<double>> expected(hz.size(),{1.0,0.0});
+            std::int64_t settling=0;
+            for(std::size_t start=0;start<bands.size();start+=6U){
+                const auto end=(std::min)(bands.size(),start+6U);
+                const auto block=ParametricEqParameters::create(std::vector<EqBandParameters>(
+                    bands.begin()+static_cast<std::ptrdiff_t>(start),
+                    bands.begin()+static_cast<std::ptrdiff_t>(end)));
+                QVERIFY(block);
+                auto eq=make_eq_module(*registry.value(),*block.value());
+                const auto requirements=eq->runtime_requirements(spec);
+                QVERIFY(requirements);
+                settling+=requirements.value()->effective_tail_frames.value();
+                QVERIFY(eq->prepare(spec));
+                auto blockInput=make_buffer(layout,0,currentL,currentR);
+                auto blockOutput=make_buffer(layout,0,currentL,currentR);
+                QVERIFY(blockInput&&blockOutput);
+                QVERIFY(eq->process(blockInput.value()->view(),blockOutput.value()->mutable_view(),ctx));
+                const auto l=*blockOutput.value()->view().channel(0).value();
+                const auto r=*blockOutput.value()->view().channel(1).value();
+                currentL.assign(l.begin(),l.end());currentR.assign(r.begin(),r.end());
+                const auto response=evaluate_parametric_eq_response(*block.value(),hz,*rate.value());
+                QVERIFY(response);
+                for(std::size_t j=0;j<hz.size();++j)expected[j]*=(*response.value())[j].transfer_function;
+            }
+            const auto requirements=module.value()->get()->runtime_requirements(spec);
+            QVERIFY(requirements);
+            QCOMPARE(requirements.value()->effective_tail_frames.value(),settling);
+            const auto actualL=*output.value()->view().channel(0).value();
+            const auto actualR=*output.value()->view().channel(1).value();
+            QVERIFY(std::equal(actualL.begin(),actualL.end(),currentL.begin(),currentL.end()));
+            QVERIFY(std::equal(actualR.begin(),actualR.end(),currentR.begin(),currentR.end()));
+            for(std::size_t j=0;j<hz.size();++j)
+                QVERIFY(std::abs((*curve.value())[j].transfer_function-expected[j])<1e-12);
+            module.value()->get()->reset();
+            for(std::size_t start=0;start<n;start+=127U){
+                const auto end=(std::min)(n,start+127U);
+                const auto lo=static_cast<std::ptrdiff_t>(start);
+                const auto hi=static_cast<std::ptrdiff_t>(end);
+                std::vector<double> chunkL(left.begin()+lo,left.begin()+hi);
+                std::vector<double> chunkR(right.begin()+lo,right.begin()+hi);
+                auto chunkIn=make_buffer(layout,static_cast<std::int64_t>(start),chunkL,chunkR);
+                auto chunkOut=make_buffer(layout,static_cast<std::int64_t>(start),chunkL,chunkR);
+                QVERIFY(chunkIn&&chunkOut);
+                QVERIFY(module.value()->get()->process(chunkIn.value()->view(),chunkOut.value()->mutable_view(),
+                    DspProcessContext{frame_range(static_cast<std::int64_t>(start),static_cast<std::int64_t>(end)),
+                        start==0U,end==n}));
+                const auto l=*chunkOut.value()->view().channel(0).value();
+                const auto r=*chunkOut.value()->view().channel(1).value();
+                QVERIFY(std::equal(l.begin(),l.end(),currentL.begin()+lo,currentL.begin()+hi));
+                QVERIFY(std::equal(r.begin(),r.end(),currentR.begin()+lo,currentR.begin()+hi));
+            }
+        }
+    }
 }
 
 void ParametricEqTest::routingAndMidSideMath()
