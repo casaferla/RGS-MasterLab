@@ -1679,6 +1679,35 @@ private slots:
             staged.value()->execution_binding(instance)->parameters==delta->front().after);
         QVERIFY(staged.value()->execution_binding(base->bindings[1].instance_id)==
             live.value()->execution_binding(base->bindings[1].instance_id));
+        // Rebase a subsequent Dynamics endpoint on the accepted Tonal MBEQ.
+        // Its ordinary addition must not rewrite either retained band or identity.
+        const auto secondBaseline=canonical::capture_additive_baseline(
+            candidate.registry,candidate.chain,candidate.bindings,primary);
+        QVERIFY(secondBaseline);
+        const auto secondTransient=dsp::TransientShaperParameters::create(1.0,-0.5);
+        QVERIFY(secondTransient);
+        const auto secondId=id("be000000-0000-4000-8000-000000000793");
+        const canonical::OrdinaryAddition secondAdd{candidate.chain.instances().size()-1U,
+            secondId,"rgsml.dsp.transient-shaper",*secondTransient.value()};
+        const auto secondGraph=canonical::stage_ordinary_additions(secondBaseline->registry,
+            secondBaseline->chain,secondBaseline->bindings,
+            std::span<const canonical::OrdinaryAddition>{&secondAdd,1});
+        QVERIFY(secondGraph);
+        const canonical::CandidateDraft secondCandidate{secondGraph->registry,secondGraph->chain,
+            secondGraph->bindings,secondGraph->before_identity,secondGraph->after_identity};
+        canonical::SeedPermissions secondAllow;
+        secondAllow.allow_payload_change.fill(true);secondAllow.allow_activation.fill(true);
+        secondAllow.allow_ordinary_additions=true;
+        const std::array<bool,4> dynamicsOnly{false,true,false,false};
+        QVERIFY(canonical::direct_endpoint_candidate_permitted(*secondBaseline,secondCandidate,
+            secondAllow,dynamicsOnly));
+        const auto secondOwner=staged.value()->prepare_ordinary_additions_state(
+            secondGraph->chain,secondGraph->bindings);
+        QVERIFY(secondOwner);
+        QVERIFY(secondOwner.value()->execution_binding(instance)==
+            staged.value()->execution_binding(instance));
+        QVERIFY(secondOwner.value()->execution_binding(secondId));
+        QVERIFY(staged.value()->execution_binding(secondId)==nullptr);
 
         const std::array<double,1> neutral{0.5};
         const auto changed=canonical::decode_coordinates(*retained,candidate,reuse->anchor,neutral);
