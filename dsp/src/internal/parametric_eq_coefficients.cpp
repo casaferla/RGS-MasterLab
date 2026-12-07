@@ -81,8 +81,8 @@ constexpr double kPi = std::numbers::pi;
 
 }  // namespace
 
-Result<ParametricEqCoefficients> compute_parametric_eq_coefficients(
-    const ParametricEqParameters& params,
+Result<ParametricEqCoefficients> compute_eq_band_coefficients(
+    std::span<const EqBandParameters> bands,
     double sample_rate_hz)
 {
     if (!std::isfinite(sample_rate_hz) || sample_rate_hz <= 0.0) {
@@ -93,10 +93,10 @@ Result<ParametricEqCoefficients> compute_parametric_eq_coefficients(
     }
 
     ParametricEqCoefficients result;
-    result.bands.reserve(params.bands().size());
+    result.bands.reserve(bands.size());
     std::int64_t total_settling = 0;
 
-    for (const auto& band : params.bands()) {
+    for (const auto& band : bands) {
         BandCoefficients band_coeffs;
         band_coeffs.band_id = band.band_id();
         band_coeffs.enabled = band.enabled();
@@ -313,6 +313,12 @@ Result<ParametricEqCoefficients> compute_parametric_eq_coefficients(
 
     result.total_settling_frames = total_settling;
     return Result<ParametricEqCoefficients>::success(std::move(result));
+}
+
+Result<ParametricEqCoefficients> compute_parametric_eq_coefficients(
+    const ParametricEqParameters& params,double sample_rate_hz)
+{
+    return compute_eq_band_coefficients(params.bands(),sample_rate_hz);
 }
 
 }  // namespace rgsml::dsp::internal
