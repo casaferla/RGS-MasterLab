@@ -37,6 +37,23 @@ namespace rgsml::app::l3_automatch::canonical {
     const auto exact=m10_frozen::exact_native_graph_content(candidate.chain,candidate.bindings,*baseline.registry);
     return exact&&*exact==rebuilt->candidate_identity;
 }
+// Product topology policy: original slots (including optional P2) do
+// not consume the additional ordinary processor allowance. Bypassed
+// additions still occupy space. Existing oversized archives remain valid;
+// no new additional processor may grow them further.
+inline constexpr std::size_t kMaxAdditionalOrdinaryProcessors=8U;
+[[nodiscard]] inline bool ordinary_additions_within_product_limit(
+    const Baseline& baseline,std::span<const OrdinaryAddition> adds) noexcept {
+    const auto primary=std::count_if(baseline.inventory.positions.begin(),
+        baseline.inventory.positions.end(),[](const auto& p){return p.has_value();});
+    const auto count=baseline.chain.instances().size();
+    if(!baseline.inventory.usable()||count<static_cast<std::size_t>(primary))return false;
+    const auto prior=count-static_cast<std::size_t>(primary);
+    const auto new_count=static_cast<std::size_t>(std::count_if(adds.begin(),adds.end(),
+        [](const auto& add){return slot_for_type(add.type)!=Slot::p2;}));
+    return new_count==0U||(prior<=kMaxAdditionalOrdinaryProcessors&&
+        new_count<=kMaxAdditionalOrdinaryProcessors-prior);
+}
 // Same explicit family permissions for every streaming DSP. The graph
 // still preserves existing nodes and enforces registry placement rules.
 [[nodiscard]] inline bool delta_permitted(const Baseline& baseline,const CandidateDraft& candidate,
@@ -47,7 +64,8 @@ namespace rgsml::app::l3_automatch::canonical {
         const auto adds=reconstruct_ordinary_additions(baseline.registry,baseline.chain,baseline.bindings,
             candidate.chain,candidate.bindings);
         const auto identity=m10_frozen::exact_native_graph_content(candidate.chain,candidate.bindings,*baseline.registry);
-        if(!adds||!identity||*identity!=candidate.candidate_identity)return false;
+        if(!adds||!identity||*identity!=candidate.candidate_identity||
+           !ordinary_additions_within_product_limit(baseline,*adds))return false;
         for(const auto& add:*adds){
             const auto slot=slot_for_type(add.type);
             if(!slot)return false;

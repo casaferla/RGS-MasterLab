@@ -928,6 +928,15 @@ core::Result<MasteringChainState> MasteringChainState::prepare_ordinary_addition
     const auto reconstructed=can::reconstruct_ordinary_additions(registry_,chain_,before,nextChain,nextBindings,ids);
     if(!reconstructed)return invalid("ORDINARY_ADDITIONS_STATE_EXACT_RECONSTRUCTION_FAILED");
     const auto& additions=*reconstructed;
+    // The persistent owner repeats the cumulative limit independently of
+    // the engine. A new optional P2 is a protected primary role, not an
+    // additional processor. Old oversized projects are not truncated.
+    constexpr std::size_t additional_limit=8U;
+    const auto additional_count=static_cast<std::size_t>(std::count_if(
+        additions.begin(),additions.end(),[](const auto& add){return add.type!=kStreamingP2TypeId;}));
+    if(additional_count&&(additional_bindings_.size()>additional_limit||
+       additional_count>additional_limit-additional_bindings_.size()))
+        return invalid("ORDINARY_ADDITIONS_CUMULATIVE_LIMIT");
     auto staged=can::stage_ordinary_additions(registry_,chain_,before,additions,ids);
     if(!staged)return invalid("ORDINARY_ADDITIONS_STATE_EXACT_RECONSTRUCTION_FAILED");
 

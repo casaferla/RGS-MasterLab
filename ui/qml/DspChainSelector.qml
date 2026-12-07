@@ -55,6 +55,21 @@ Rectangle {
         return state
     }
 
+    // Compact ONLY removable ordinary rows; retain the full state in
+    // stateHint and do not alter any primary/terminal/service label.
+    function compactOrdinaryState(moduleAdapter) {
+        if (!moduleAdapter) return ""
+        let state = moduleAdapter.stateText || ""
+        const bypass = moduleAdapter.bypassSupported && moduleAdapter.bypass
+        if (state === "Manual Edit") state = "Manual"
+        else if (state === "Flat Default") state = "Flat · Default"
+        else if (state === "Width 100% Default") state = "Width 100%"
+        else if (/^[+-]?[0-9.]+ dB (Manual|Default)$/.test(state))
+            state = state.replace(/ (Manual|Default)$/, "")
+        if (bypass && state !== "Bypass") state = "Bypass · " + state
+        return state
+    }
+
     // Preserve immutable M17 DSP identity. Explain the distinction between
     // ON intent and an authenticated, audible post-limiter installation in
     // the existing stationary-hover tooltip; do not overload the narrow row.
@@ -527,7 +542,8 @@ Rectangle {
                                 elide: Text.ElideNone
                                 maximumLineCount: 2
                                 clip: true
-                                text: root.readableState(rowItem.moduleAdapter)
+                                text: rowItem.canRemove ? root.compactOrdinaryState(rowItem.moduleAdapter)
+                                    : root.readableState(rowItem.moduleAdapter)
                                 color: rowItem.isBypassed ? "#8196A8" : "#7A8E9E"
                                 font.family: "Segoe UI"
                                 font.pixelSize: 9
@@ -550,7 +566,11 @@ Rectangle {
                             AbstractButton {
                                 id: removeModuleButton
                                 objectName: "dspChainRemoveButton_" + rowItem.modelIndex
-                                visible: rowItem.canRemove
+                                // Keep the 24px reservation even when the
+                                // control is hidden. Hover on the button
+                                // itself holds visibility when leaving rowMouse.
+                                visible: rowItem.canRemove && (rowItem.isSelected ||
+                                    rowItem.activeFocus || rowMouse.containsMouse || hovered || activeFocus)
                                 enabled: rowItem.canRemove && !rowItem.candidateEvaluating
                                 anchors.right: parent.right
                                 y: 25
