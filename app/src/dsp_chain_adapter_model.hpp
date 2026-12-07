@@ -68,9 +68,17 @@ public:
     // Explicit owner hook, deliberately absent until the complete topology
     // transaction (project, preview and Undo) is installed and qualified.
     using OrdinaryRemovalHandler=std::function<core::Status(const dsp::ModuleInstanceId&)>;
-    void bindOrdinaryRemovalHandler(OrdinaryRemovalHandler handler);
+    using OrdinaryRemovalAvailability=std::function<bool()>;
+    using OrdinaryRemovalHistoryAvailability=std::function<bool(bool)>;
+    using OrdinaryRemovalHistoryHandler=std::function<core::Status(bool)>;
+    void bindOrdinaryRemovalHandler(OrdinaryRemovalHandler handler,
+        OrdinaryRemovalAvailability available={},
+        OrdinaryRemovalHistoryAvailability historyAvailable={},
+        OrdinaryRemovalHistoryHandler historyHandler={});
     Q_INVOKABLE bool canRemoveOrdinaryModule(const QString& instanceId) const;
     Q_INVOKABLE bool requestRemoveOrdinaryModule(const QString& instanceId);
+    Q_INVOKABLE bool canChangeOrdinaryRemovalHistory(bool redo) const;
+    Q_INVOKABLE bool requestChangeOrdinaryRemovalHistory(bool redo);
 
     // Call after canonical Product owner is constructed, before Main QML.
     // Three independent non-processing GUI rows, never project DSP instances.
@@ -128,6 +136,9 @@ private:
     QObject* analysisStatusViewModel_{nullptr};
     MasteringChainState* chainState_{nullptr};
     OrdinaryRemovalHandler ordinaryRemovalHandler_;
+    OrdinaryRemovalAvailability ordinaryRemovalAvailable_;
+    OrdinaryRemovalHistoryAvailability ordinaryRemovalHistoryAvailable_;
+    OrdinaryRemovalHistoryHandler ordinaryRemovalHistoryHandler_;
     QString workflowContext_;
 
     std::vector<std::unique_ptr<DspModuleAdapter>> moduleAdapters_;

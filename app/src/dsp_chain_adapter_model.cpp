@@ -326,15 +326,21 @@ void DspChainAdapterModel::selectModuleByInstanceId(const QString& instanceId)
     }
 }
 
-void DspChainAdapterModel::bindOrdinaryRemovalHandler(OrdinaryRemovalHandler handler)
+void DspChainAdapterModel::bindOrdinaryRemovalHandler(OrdinaryRemovalHandler handler,
+    OrdinaryRemovalAvailability available,OrdinaryRemovalHistoryAvailability historyAvailable,
+    OrdinaryRemovalHistoryHandler historyHandler)
 {
     ordinaryRemovalHandler_=std::move(handler);
+    ordinaryRemovalAvailable_=std::move(available);
+    ordinaryRemovalHistoryAvailable_=std::move(historyAvailable);
+    ordinaryRemovalHistoryHandler_=std::move(historyHandler);
     emit changed();
 }
 
 bool DspChainAdapterModel::canRemoveOrdinaryModule(const QString& instanceId) const
 {
     if(!ordinaryRemovalHandler_||!chainState_)return false;
+    if(ordinaryRemovalAvailable_&&!ordinaryRemovalAvailable_())return false;
     const auto uuid=core::Uuid::parse(instanceId.toStdString());
     if(!uuid)return false;
     const auto id=dsp::ModuleInstanceId::from_uuid(*uuid.value());
@@ -349,6 +355,24 @@ bool DspChainAdapterModel::requestRemoveOrdinaryModule(const QString& instanceId
     // Copy the callback: the owner may synchronously rebuild the adapters.
     const auto handler=ordinaryRemovalHandler_;
     const auto status=handler(*id.value());
+    if(!status){
+        emit ordinaryRemovalRejected(QString::fromStdString(status.error()->message()));
+        return false;
+    }
+    return true;
+}
+
+bool DspChainAdapterModel::canChangeOrdinaryRemovalHistory(bool redo) const
+{
+    return ordinaryRemovalHistoryAvailable_&&ordinaryRemovalHistoryHandler_&&
+        ordinaryRemovalHistoryAvailable_(redo);
+}
+
+bool DspChainAdapterModel::requestChangeOrdinaryRemovalHistory(bool redo)
+{
+    if(!canChangeOrdinaryRemovalHistory(redo))return false;
+    const auto handler=ordinaryRemovalHistoryHandler_;
+    const auto status=handler(redo);
     if(!status){
         emit ordinaryRemovalRejected(QString::fromStdString(status.error()->message()));
         return false;

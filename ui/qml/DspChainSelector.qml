@@ -34,6 +34,61 @@ Rectangle {
         function onChanged() { root.removalCapabilityGeneration += 1 }
     }
 
+    Dialog {
+        id: removeModuleConfirmation
+        objectName: "dspChainRemoveConfirmation"
+        property string targetInstanceId: ""
+        property string targetName: ""
+        modal: true
+        title: "Remove DSP module"
+        standardButtons: Dialog.Yes | Dialog.No
+        anchors.centerIn: Overlay.overlay
+        contentItem: Label {
+            text: "Remove " + removeModuleConfirmation.targetName +
+                " from the DSP chain? Its settings will be removed. You can undo the last removal from the DSP CHAIN context menu."
+            wrapMode: Text.WordWrap
+            implicitWidth: 320
+        }
+        onAccepted: {
+            const id = targetInstanceId
+            Qt.callLater(function() {
+                if (root.adapterModel) root.adapterModel.requestRemoveOrdinaryModule(id)
+            })
+        }
+    }
+
+    Dialog {
+        id: removalError
+        objectName: "dspChainRemovalError"
+        property string reason: ""
+        modal: true
+        title: "DSP removal unavailable"
+        standardButtons: Dialog.Ok
+        anchors.centerIn: Overlay.overlay
+        contentItem: Label { text: removalError.reason; wrapMode: Text.WordWrap; implicitWidth: 320 }
+    }
+    Connections {
+        target: root.adapterModel
+        ignoreUnknownSignals: true
+        function onOrdinaryRemovalRejected(reason) { removalError.reason = reason; removalError.open() }
+    }
+
+    Menu {
+        id: topologyHistoryMenu
+        MenuItem {
+            text: "Undo DSP removal"
+            enabled: root.adapterModel && typeof root.adapterModel.canChangeOrdinaryRemovalHistory === "function"
+                && root.removalCapabilityGeneration >= 0 && root.adapterModel.canChangeOrdinaryRemovalHistory(false)
+            onTriggered: Qt.callLater(function() { root.adapterModel.requestChangeOrdinaryRemovalHistory(false) })
+        }
+        MenuItem {
+            text: "Redo DSP removal"
+            enabled: root.adapterModel && typeof root.adapterModel.canChangeOrdinaryRemovalHistory === "function"
+                && root.removalCapabilityGeneration >= 0 && root.adapterModel.canChangeOrdinaryRemovalHistory(true)
+            onTriggered: Qt.callLater(function() { root.adapterModel.requestChangeOrdinaryRemovalHistory(true) })
+        }
+    }
+
     // Fit the fixed-width chain row without truncating semantic words.
     // Diagnostic/ownership detail stays in the stationary-hover tooltip;
     // this is presentation only and never changes the real M17 state.
@@ -190,6 +245,11 @@ Rectangle {
         color: "#0F2030"
         border.color: "#1E354A"
         border.width: 1
+
+        TapHandler {
+            acceptedButtons: Qt.RightButton
+            onTapped: topologyHistoryMenu.popup()
+        }
 
         RowLayout {
             anchors.fill: parent
@@ -389,7 +449,15 @@ Rectangle {
                     }
 
                     Keys.onPressed: function(event) {
-                        if (event.key === Qt.Key_Return || event.key === Qt.Key_Space) {
+                        if ((event.modifiers & Qt.ControlModifier) &&
+                            (event.key === Qt.Key_Z || event.key === Qt.Key_Y) &&
+                            root.adapterModel && typeof root.adapterModel.canChangeOrdinaryRemovalHistory === "function") {
+                            const redo = event.key === Qt.Key_Y || !!(event.modifiers & Qt.ShiftModifier)
+                            if (root.adapterModel.canChangeOrdinaryRemovalHistory(redo)) {
+                                Qt.callLater(function() { root.adapterModel.requestChangeOrdinaryRemovalHistory(redo) })
+                                event.accepted = true
+                            }
+                        } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Space) {
                             if (root.moduleActivationHandler && moduleAdapter)
                                 root.moduleActivationHandler(moduleAdapter)
                             else if (root.adapterModel && moduleAdapter)
@@ -595,10 +663,9 @@ Rectangle {
                                 }
                                 onClicked: {
                                     if (!rowItem.canRemove || !rowItem.moduleAdapter) return
-                                    const id = rowItem.moduleAdapter.instanceId
-                                    // Only the owner handles confirmation and
-                                    // destructive commit; never remove a row here.
-                                    root.adapterModel.requestRemoveOrdinaryModule(id)
+                                    removeModuleConfirmation.targetInstanceId = rowItem.moduleAdapter.instanceId
+                                    removeModuleConfirmation.targetName = rowItem.moduleAdapter.displayName
+                                    removeModuleConfirmation.open()
                                 }
                                 ToolTip.text: "Remove DSP module"
                                 ToolTip.visible: hovered && removeDwell.ready

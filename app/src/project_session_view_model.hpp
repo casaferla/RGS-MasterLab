@@ -366,6 +366,12 @@ private:
     void publish_error(const core::Error& error);
     void clear_error();
     void invalidate_private_canonical_history() noexcept;
+    [[nodiscard]] bool ordinary_topology_edit_available() const;
+    [[nodiscard]] core::Status remove_ordinary_dsp(const dsp::ModuleInstanceId& id);
+    [[nodiscard]] bool ordinary_removal_history_available(bool redo) const;
+    [[nodiscard]] core::Status change_ordinary_removal_history(bool redo);
+    [[nodiscard]] core::Status commit_ordinary_topology_change(
+        MasteringChainState replacement,bool history_step,bool redo);
     void on_source_changed();
     void on_gold_changed();
     void on_region_changed();
@@ -399,6 +405,16 @@ private:
     // revision or a DSP parameter counter. Invalidates M13 worker
     // results across Undo/Redo and identical-source Project reopen.
     std::uint64_t m12ProductOwnershipEpoch_{1U};
+    // One exact, session-local topology Undo/Redo record. Any subsequent
+    // unrelated owner/graph/project change makes it inapplicable.
+    struct OrdinaryRemovalHistory final {
+        std::shared_ptr<const MasteringChainState> before,after,expected;
+        project::ProjectSnapshot expectedProject;
+        std::shared_ptr<const render::RenderResult> prepared;
+        std::uint64_t epoch{};
+        bool removed{true};
+    };
+    std::optional<OrdinaryRemovalHistory> ordinaryRemovalHistory_;
     std::shared_ptr<const l3_automatch::canonical::CleanHistoryCursor> canonicalHistory_;
     std::uint64_t canonicalHistoryEpoch_{};
     std::shared_ptr<const render::RenderResult> canonicalHistoryPrepared_;
