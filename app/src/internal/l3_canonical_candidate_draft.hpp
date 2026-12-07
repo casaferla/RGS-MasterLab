@@ -1,5 +1,6 @@
 #pragma once
 #include "l3_canonical_baseline.hpp"
+#include "l3_canonical_mbeq_reuse_authority.hpp"
 #include <limits>
 #include <algorithm>
 namespace rgsml::app::l3_automatch::canonical {
@@ -49,7 +50,7 @@ struct CandidateDraft final {
         const auto found=std::find_if(nodes.begin(),nodes.end(),[&](const auto& node){
             return node.instance_id()==edit.instance;
         });
-        if(found==nodes.end()||slot_for_type(found->module_type_id())!=edit.slot)return {};
+        if(found==nodes.end()||ordinary_edit_slot(found->module_type_id())!=edit.slot)return {};
         const auto i=static_cast<std::size_t>(found-nodes.begin());
         if(seen[i])return {};
         seen[i]=true;
@@ -59,6 +60,8 @@ struct CandidateDraft final {
         const dsp::ModuleExecutionBinding next{edit.instance,edit.payload};
         if(!binding_matches_instance(node,next)||
            !baseline.registry->create_module(node.module_type_id(),next.parameters))return {};
+        if(node.module_type_id()==multiband_eq_type&&
+           !valid_mbeq_append_delta(bindings[i].parameters,next.parameters,node.user_bypass(),edit.bypass))return {};
         if(edit.slot==Slot::p2){
             const auto& old=std::get<dsp::StreamingTruePeakLimiterParameters>(bindings[i].parameters);
             const auto& proposed=std::get<dsp::StreamingTruePeakLimiterParameters>(next.parameters);
