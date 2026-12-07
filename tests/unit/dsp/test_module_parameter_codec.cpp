@@ -134,6 +134,17 @@ void ModuleParameterCodecTest::eqRoundTripAllFilterTypes()
     auto decoded = decode_parametric_eq_parameters_json(*encoded.value());
     QVERIFY(decoded);
     QCOMPARE(*decoded.value(), *orig_eq.value());
+
+    // The new schema must preserve every existing discriminated shape and
+    // mixed routing, including inactive filters, in exactly the same order.
+    const auto multi = MultiBandEqParameters::create(bands);
+    QVERIFY(multi);
+    const auto multiJson = encode_multiband_eq_parameters_json(*multi.value());
+    QVERIFY(multiJson);
+    QCOMPARE(*multiJson.value(), *encoded.value());
+    const auto multiRead = decode_multiband_eq_parameters_json(*multiJson.value());
+    QVERIFY(multiRead);
+    QVERIFY(*multiRead.value() == *multi.value());
 }
 
 void ModuleParameterCodecTest::multibandEqStrictRoundTrip()
@@ -158,6 +169,16 @@ void ModuleParameterCodecTest::multibandEqStrictRoundTrip()
     QVERIFY(again);
     QCOMPARE(*again.value(),*encoded.value());
     QVERIFY(!decode_parametric_eq_parameters_json(*encoded.value()));
+    // A distinct 33rd identity must fail on capacity, not on duplicates.
+    auto oversized = *encoded.value();
+    const auto endArray = oversized.rfind(']');
+    QVERIFY(endArray != std::string::npos);
+    oversized.insert(endArray,
+        R"(,{"bandId":"00000000-0000-4000-8000-000000000033","enabled":true,"filterType":"BELL","routing":"STEREO","frequencyHz":1000,"gainDb":0,"q":1})");
+    const auto tooMany = decode_multiband_eq_parameters_json(oversized);
+    QVERIFY(!tooMany);
+    QCOMPARE(tooMany.error()->code, rgsml::core::ErrorCode::OutOfRange);
+    QVERIFY(!decode_multiband_eq_parameters_json(R"({"bands":[]})"));
     // Frozen PEQ bytes unchanged for the same six-band payload.
     bands.erase(bands.begin()+6,bands.end());
     const auto peq=ParametricEqParameters::create(bands);
