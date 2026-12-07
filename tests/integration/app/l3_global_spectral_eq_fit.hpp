@@ -28,7 +28,7 @@ struct Fit final {
 };
 [[nodiscard]] inline std::optional<Fit> fit(
     const a::m11_frozen::NativeFixedPopulation& fixed,
-    const a::m08_frozen::AmountConfig& amount,std::size_t cap){
+    const a::m08_frozen::AmountConfig& amount,std::size_t cap,bool conservative=false){
     if(cap!=6U&&cap!=12U&&cap!=24U&&cap!=32U)return {};
     if(!fixed.measured_fixed_tonal_spectrum||!fixed.original_definition_authority)return {};
     const auto& source=*fixed.measured_fixed_tonal_spectrum;
@@ -55,7 +55,8 @@ struct Fit final {
     if(frequencies.empty())return {};
     std::vector<double> centers;
     for(std::size_t i=0;i<grid.size();++i)
-        if(zero->t01_db[i]&&grid[i].center_hz>=common.low_hz&&grid[i].center_hz<=common.high_hz)
+        if(zero->t01_db[i]&&grid[i].center_hz>=common.low_hz&&grid[i].center_hz<=common.high_hz&&
+           (!conservative||grid[i].center_hz>=200.0))
             centers.push_back(grid[i].center_hz);
     if(centers.size()<cap)return {};
     const double spacing=std::log2(centers.back()/centers.front())/static_cast<double>(cap-1U);
@@ -68,6 +69,9 @@ struct Fit final {
     }
     std::vector<double> cascade(frequencies.size(),0.0);
     std::vector<std::vector<double>> response(cap,cascade);
+    const std::vector<double> bassHz{0.,20.,40.,60.,80.,100.,120.,160.,200.};
+    std::vector<double> bass(bassHz.size(),0.0);
+    std::vector<std::vector<double>> bassResponse(cap,bass);
     auto evaluate=[&](const std::vector<double>& db){
         auto shaped=source;
         for(std::size_t k=0;k<db.size();++k){
@@ -96,14 +100,34 @@ struct Fit final {
             fresh.push_back(v);
             next[k]+=v-response[index][k];
         }
+        auto bassNext=bass;
+        std::vector<double> bassFresh;
+        if(conservative){
+            const auto low=dsp::evaluate_band_response(*p.value(),bassHz,*rate.value());
+            if(!low||low.value()->size()!=bass.size())return;
+            for(std::size_t k=0;k<bass.size();++k){
+                const double v=(*low.value())[k].magnitude_db;
+                if(!std::isfinite(v))return;
+                bassFresh.push_back(v);
+                bassNext[k]+=v-bassResponse[index][k];
+            }
+            const auto bounds=std::minmax_element(bassNext.begin(),bassNext.end());
+            // A proposed response constraint only, not a stereo gate.
+            if(*bounds.second-*bounds.first>0.10)return;
+        }
         const auto pred=evaluate(next);
         ++evaluations;
         if(!pred)return;
+        if(conservative){
+            const auto excess=can::predictive_tonal_max_guard_excess(*targets,*pred);
+            if(!excess||*excess>1e-9)return;
+        }
         const auto loss=can::predictive_tonal_loss(*targets,*pred);
         const double nextPenalty=penalty+lambda*(std::abs(trial.gain)-std::abs(bands[index].gain));
         if(!loss||!std::isfinite(nextPenalty)||*loss+nextPenalty+1e-12>=best+penalty)return;
         best=*loss;penalty=nextPenalty;
         bands[index]=trial;response[index]=std::move(fresh);cascade=std::move(next);
+        if(conservative){bass=std::move(bassNext);bassResponse[index]=std::move(bassFresh);}
     };
     // Each coordinate uses the residual of the entire current cascade.
     // Revisit ALL gains, then bounded local center and Q refinements,
@@ -124,7 +148,7 @@ struct Fit final {
         const auto anchor=bands[i];
         for(double sign:{-1.0,1.0}){
             auto trial=anchor;
-            trial.hz=(std::clamp)(anchor.hz*std::exp2(sign/12.0),common.low_hz,common.high_hz);
+            trial.hz=(std::clamp)(anchor.hz*std::exp2(sign/12.0),conservative?(std::max)(200.0,common.low_hz):common.low_hz,common.high_hz);
             try_band(i,trial);
             trial=anchor;
             trial.q=(std::clamp)(anchor.q*std::exp2(sign/2.0),0.35,4.0);
