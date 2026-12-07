@@ -56,6 +56,24 @@ namespace rgsml::app::l3_automatch::canonical {
         if(std::isfinite(peak)&&peak>=0.0)
             text+=QStringLiteral("\nFixed M16 linear peak: %1").arg(peak,0,'g',17);
     }
+    if(diagnostic.mbeq_seed_audit){
+        const auto& audit=*diagnostic.mbeq_seed_audit;
+        const char* state="unknown";
+        switch(audit.state){
+        case MbeqSeedState::not_requested:state="not requested";break;
+        case MbeqSeedState::unavailable_factory:state="factory unavailable";break;
+        case MbeqSeedState::no_budget_slot:state="no budget slot";break;
+        case MbeqSeedState::allocation_refused:state="allocation refused";break;
+        case MbeqSeedState::no_prediction:state="no admissible prediction";break;
+        case MbeqSeedState::invalid_graph:state="invalid graph";break;
+        case MbeqSeedState::inserted:state="scheduled";break;
+        }
+        text+=QStringLiteral("\nMBEQ proposal: %1").arg(QString::fromLatin1(state));
+        if(audit.state==MbeqSeedState::inserted)
+            text+=QStringLiteral("; capacity=%1; active=%2; strength=%3; predictive cost=%4 -> %5")
+                .arg(static_cast<qulonglong>(audit.capacity)).arg(static_cast<qulonglong>(audit.active_bands))
+                .arg(audit.strength,0,'f',2).arg(audit.zero_loss,0,'g',8).arg(audit.proxy_cost,0,'g',8);
+    }
     if(!diagnostic.search)return text;
     const auto& run=diagnostic.search->experiment;
     text+=QStringLiteral("\nHost terminal: ")+QString::fromLatin1(engine_terminal_name(run.host_summary().terminal));
