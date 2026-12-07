@@ -1513,7 +1513,7 @@ private slots:
     void multibandV2NativeFitKnownPeq() {
         namespace m10=a::m10_frozen;
         namespace mb=canonical::mbeq_v2;
-        const auto base=canonical_fixture(false);QVERIFY(base);
+        const auto base=canonical_fixture(false,true);QVERIFY(base);
         const auto fs=core::SampleRate::create(48000);
         const auto frames=core::FrameCount::create(48000*12);
         const auto block=core::FrameCount::create(4096);
@@ -1613,6 +1613,47 @@ private slots:
         QVERIFY(!mb::adaptive_proposal(*fixed,amount,ids,&cancelled));
         qInfo("MBEQ native adaptive cap=%zu active=%zu strength=%.6g cost=%.12g; proposal only",
             adaptive->fitted.cap,adaptive->parameters.bands().size(),adaptive->projected.strength,adaptive->proxy_cost);
+        // Schedule the same algorithm with the ordinary V2 host adapter,
+        // render its actual candidate once and obtain native evidence.
+        // A genuine veto is not a successful Apply and cannot be waived.
+        const std::array<bool,4> requested{true,false,false,false};
+        const auto gate=a::m11_frozen::assess_native_fixed_targets(*fixed,amount,requested);
+        QVERIFY(gate.valid_current&&!gate.all_requested_targets_met&&gate.corrective[0]);
+        canonical::SearchBudget budget;budget.total_attempts=7U;budget.seed_attempts=4U;
+        budget.refinement.max_attempts=2U;
+        canonical::SeedPermissions allow;allow.allow_ordinary_additions=true;
+        allow.allow_payload_change[1]=allow.allow_activation[1]=true;
+        const canonical::EngineSeedRequest seedRequest{*base,48000,gate.corrective,0.0,budget,allow,{},{}};
+        canonical::MixedOrdinarySeedStream stream;
+        unsigned serial=0U;
+        const auto allocator=[&]{
+            core::Uuid::Bytes bytes{};bytes[0]=0xfb;bytes[6]=0x40;bytes[8]=0x80;
+            bytes[15]=static_cast<std::uint8_t>(++serial);return core::Uuid{bytes};
+        };
+        QVERIFY(canonical::insert_v2_mbeq_seed(seedRequest,stream,*fixed,amount,allocator));
+        QVERIFY(stream.mbeq_audit.state==canonical::MbeqSeedState::inserted&&stream.mbeq_audit.stream_index==0U);
+        QCOMPARE(stream.entries.size(),std::size_t{1});
+        QCOMPARE(stream.additive,std::size_t{1});
+        QCOMPARE(serial,33U);
+        QVERIFY(canonical::valid_host_seed_output(seedRequest,stream));
+        const auto& candidate=*stream.entries.front().candidate;
+        const auto job=canonical::NativeDraftJob::recreate(*base,candidate,owners);
+        QVERIFY(job);
+        std::string refusal;
+        const auto observed=canonical::qualify_native_draft(*job,owners,*pair.value(),*fixed,spec,
+            generation,amount,requested,0.0,true,nullptr,canonical::QualificationPass::candidate,&refusal);
+        QVERIFY2(observed,refusal.c_str());
+        QVERIFY(observed->target.valid_measured()&&observed->proximity.canonical_population_current);
+        QVERIFY(observed->candidate_identity==candidate.candidate_identity&&!observed->authorizes_apply());
+        const auto baseCost=m10::diagnostic_native_target_loss(*fixed,fixed->measured_fixed,amount,gate.corrective);
+        QVERIFY(baseCost.valid_measured());
+        qInfo("MBEQ real candidate: fixed_J=%.12g candidate_J=%.12g strict=%d",
+            *baseCost.j_target,*observed->target.j_target,observed->admissible_diagnostic());
+        if(observed->admissible_diagnostic()){
+            const auto total=canonical::canonical_diagnostic_total(*base,candidate,candidate,*observed,*fixed,stream.anchors.front());
+            QVERIFY(total&&total->delta.mbeq&&total->delta.bands==stream.mbeq_audit.active_bands);
+        }
+
     }
     void canonicalM20PredictorUsesNativePsdAndScalarDefinitions() {
         // A protected cell's native interval is not a weighted average.
