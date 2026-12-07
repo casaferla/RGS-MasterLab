@@ -57,6 +57,16 @@ namespace rgsml::app::l3_automatch::canonical {
         // or activate another family's payload outside the domain mask.
         if(change.next_bypass||(change.prior_bypass&&!permissions.allow_existing_activation))return false;
         if(change.prior_bypass&&!permissions.allow_activation[*slot_index(change.slot)])return false;
+        if(std::holds_alternative<dsp::MultiBandEqParameters>(change.before)||
+           std::holds_alternative<dsp::MultiBandEqParameters>(change.after)){
+            if(change.slot!=Slot::peq||!corrective[0]||!permissions.allow_existing_band_addition||
+               !valid_mbeq_append_delta(change.before,change.after,change.prior_bypass,change.next_bypass))return false;
+            const auto& before=std::get<dsp::MultiBandEqParameters>(change.before);
+            const auto& after=std::get<dsp::MultiBandEqParameters>(change.after);
+            for(std::size_t k=before.bands().size();k<after.bands().size();++k)
+                if(!new_band(after.bands()[k].band_id()))return false;
+            continue;
+        }
         if(change.slot==Slot::peq){
             const auto* before=std::get_if<dsp::ParametricEqParameters>(&change.before);
             const auto* after=std::get_if<dsp::ParametricEqParameters>(&change.after);
