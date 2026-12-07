@@ -26,6 +26,12 @@ namespace rgsml::app::l3_automatch::canonical {
         if(i>=stream.size()||!stream[i].candidate||!result.screen.evidence||
            !restore(*stream[i].candidate,*result.screen.evidence))return false;
     }
+    if(result.mbeq_repairs&&result.mbeq_repairs->winner){
+        auto& round=*result.mbeq_repairs;
+        const auto i=*round.winner;
+        if(i>=round.attempts.size()||!round.evidence||
+           !restore(round.attempts[i].proposal.draft,*round.evidence))return false;
+    }
     if(result.refinement_seed) {
         if(!result.refinement_evidence||
            !restore(*result.refinement_seed,*result.refinement_evidence))return false;
