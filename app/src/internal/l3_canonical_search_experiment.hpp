@@ -6,6 +6,7 @@
 #include "l3_canonical_idir_experiment.hpp"
 #include "l3_canonical_complement_round.hpp"
 #include "l3_canonical_peak_repair_round.hpp"
+#include "l3_canonical_mbeq_repair.hpp"
 #include "l3_canonical_tonal_gain_round.hpp"
 #include "l3_canonical_search_final_choice.hpp"
 
@@ -19,6 +20,7 @@ struct SearchExperiment final {
     bool parallel_seeds_requested{};
     std::size_t companion_seed_completions{},serial_seed_fallbacks{};
     std::optional<ComplementRound> complements;
+    std::optional<MbeqRepairRound> mbeq_repairs;
     std::optional<PeakRepairRound> peak_repairs;
     std::optional<CandidateDraft> refinement_seed;
     std::optional<NativeDraftQualification> refinement_evidence;
@@ -108,7 +110,7 @@ template<class Evaluate,class Coordinates>
             seed=&*out.refinement_seed;evidence=&*out.refinement_evidence;
         }
     }
-    if(!seed||!evidence)return out;
+    if((!seed||!evidence)&&!budget.mbeq_repair_attempts)return out;
     // The host evaluator has an atomic render cap and synchronized
     // receipts. Never call the serial measure counter from workers.
     IDIRBatchEvaluator batch;
@@ -120,7 +122,7 @@ template<class Evaluate,class Coordinates>
         if(joined)out.qualification_attempts+=joined->observations.size();
         return joined;
     };
-    if(budget.complement_attempts) {
+    if(budget.complement_attempts&&seed&&evidence) {
         // V2 must reconstruct a legal combined refinement anchor before
         // measuring the complement. An unrefinable candidate must not
         // displace the already measured seed winner.
@@ -144,7 +146,7 @@ template<class Evaluate,class Coordinates>
             seed=&*out.refinement_seed;evidence=&*out.refinement_evidence;
         }
     }
-    if(budget.tonal_gain_attempts&&target_l01_db&&requested[0]&&requested[3]) {
+    if(seed&&evidence&&budget.tonal_gain_attempts&&target_l01_db&&requested[0]&&requested[3]) {
         out.tonal_gain=evaluate_tonal_gain_probes(baseline,stream,out.screen,fixed,permissions,
             *independent_ceiling,*target_l01_db,budget.tonal_gain_attempts,measure,cancellation);
         if(!out.tonal_gain)return {};
@@ -159,11 +161,43 @@ template<class Evaluate,class Coordinates>
             seed=&*out.refinement_seed;evidence=&*out.refinement_evidence;
         }
     }
+    // V2 only: recover a measured strict veto using independent render
+    // calls charged to the same host ledger. A rejected parent is never
+    // reused as evidence; repair must beat the best measured incumbent.
+    if(budget.mbeq_repair_attempts){
+        if(!spectral_context||!spectral_context->measured_fixed_tonal_spectrum)return {};
+        out.mbeq_repairs=evaluate_mbeq_repairs(baseline,stream,out.screen,fixed,
+            spectral_context->measured_fixed_tonal_spectrum->sample_rate_hz,permissions,requested,
+            budget.mbeq_repair_attempts,measure,cancellation);
+        if(!out.mbeq_repairs)return {};
+        if(stopped()||out.mbeq_repairs->cancelled){
+            out.cancelled=true;out.screen.winner.reset();out.screen.evidence.reset();
+            out.refinement_seed.reset();out.refinement_evidence.reset();return out;
+        }
+        if(out.mbeq_repairs->winner){
+            const auto idx=*out.mbeq_repairs->winner;
+            if(idx>=out.mbeq_repairs->attempts.size()||!out.mbeq_repairs->evidence)return {};
+            const auto next=m10_frozen::balanced_native_target_loss(fixed,out.mbeq_repairs->evidence->target);
+            const auto prior=evidence?m10_frozen::balanced_native_target_loss(fixed,evidence->target):std::nullopt;
+            if(!next||(evidence&&!prior))return {};
+            if(!prior||*next<*prior){
+                out.refinement_seed=out.mbeq_repairs->attempts[idx].proposal.draft;
+                out.refinement_evidence=*out.mbeq_repairs->evidence;
+                seed=&*out.refinement_seed;evidence=&*out.refinement_evidence;
+            }
+        }
+    }
+    const auto mbeq_repair_count=out.mbeq_repairs?out.mbeq_repairs->attempts.size():0U;
+    if(!seed||!evidence)return out;
     const auto tonal_gain_count=out.tonal_gain?out.tonal_gain->attempts.size():0U;
     const auto complement_count=out.complements?out.complements->attempts.size():0U;
     const auto repair_count=out.peak_repairs?out.peak_repairs->attempts.size():0U;
-    const auto anchor=std::invoke(coordinates,*seed);
-    const auto policy=remaining_refinement_budget(budget,out.screen.trials.size(),complement_count,repair_count,tonal_gain_count);
+    auto anchor=std::invoke(coordinates,*seed);
+    if(!anchor&&out.mbeq_repairs&&out.mbeq_repairs->winner){
+        const auto& repair=out.mbeq_repairs->attempts[*out.mbeq_repairs->winner].proposal;
+        if(repair.draft.candidate_identity==seed->candidate_identity)anchor=repair.anchor;
+    }
+    const auto policy=remaining_refinement_budget(budget,out.screen.trials.size(),complement_count,repair_count,tonal_gain_count,mbeq_repair_count);
     if(!policy)return {};
     if(!anchor){out.refinement_unavailable=true;return out;}
     if(anchor->center_identity!=seed->candidate_identity)return {};
@@ -187,6 +221,8 @@ template<class Evaluate,class Coordinates>
     if(out.peak_repairs)for(const auto& item:out.peak_repairs->attempts)
         previously_attempted.push_back(item.proposal.draft.candidate_identity);
     if(out.tonal_gain)for(const auto& item:out.tonal_gain->attempts)
+        previously_attempted.push_back(item.proposal.draft.candidate_identity);
+    if(out.mbeq_repairs)for(const auto& item:out.mbeq_repairs->attempts)
         previously_attempted.push_back(item.proposal.draft.candidate_identity);
     auto primary_policy=*policy;
     std::optional<CoordinateInventory> alternate_anchor;
@@ -283,7 +319,7 @@ template<class Evaluate,class Coordinates>
     // not improve on Fixed. The native wrapper must not replay it.
     out.refinement=std::move(*refined);
     if(!out.original_anchor)out.original_anchor=*approved;
-    if(out.qualification_attempts!=out.screen.trials.size()+complement_count+repair_count+tonal_gain_count+out.refinement_attempts())return {};
+    if(out.qualification_attempts!=out.screen.trials.size()+complement_count+repair_count+tonal_gain_count+mbeq_repair_count+out.refinement_attempts())return {};
     return out;
 }
 } // namespace rgsml::app::l3_automatch::canonical
