@@ -1586,6 +1586,20 @@ private slots:
         QVERIFY(count&&count->mbeq&&count->bands==1U);
         const auto rebuilt=canonical::reconstruct_delta(*retained,*delta);
         QVERIFY(rebuilt&&rebuilt->candidate_identity==candidate.candidate_identity);
+        // The real owner stores the changed extra binding, not primary PEQ.
+        const auto primaryState=canonical_fixture_typed_state(*base,
+            uuid("be000000-0000-4000-8000-000000000794"));
+        QVERIFY(primaryState);
+        const auto live=primaryState->prepare_ordinary_additions_state(installed->chain,installed->bindings);
+        QVERIFY(live&&retained->matches(live.value()->chain(),live.value()->execution_bindings()));
+        const auto staged=live.value()->prepare_explicit_manual_preset_state(candidate.chain,candidate.bindings);
+        QVERIFY(staged&&staged.value()->execution_bindings()==candidate.bindings);
+        QVERIFY(live.value()->execution_bindings()==retained->bindings);
+        QVERIFY(staged.value()->execution_binding(instance)&&
+            staged.value()->execution_binding(instance)->parameters==delta->front().after);
+        QVERIFY(staged.value()->execution_binding(base->bindings[1].instance_id)==
+            live.value()->execution_binding(base->bindings[1].instance_id));
+
         const std::array<double,1> neutral{0.5};
         const auto changed=canonical::decode_coordinates(*retained,candidate,reuse->anchor,neutral);
         QVERIFY(changed&&changed->candidate_identity!=candidate.candidate_identity);
