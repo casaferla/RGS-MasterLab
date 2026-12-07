@@ -258,12 +258,13 @@ jobs:
           $gate=@(Get-ChildItem build-l3-package -Filter 'rgsml_l3_m10_p2_real_native_product_tests.exe' -Recurse)
           if ($gate.Count -ne 1) { throw 'L3_NATIVE_GATE_EXECUTABLE_MISSING' }
           $gateReport=Join-Path $env:RUNNER_TEMP 'l3-early-mixed-gate.txt'
-          & $gate[0].FullName canonicalNativeIdirRunsRealGainFixture:absent-P2 canonicalExistingInstanceSeedsRespectDomainIdentityAndP2 multibandV2TypedStrengthAndEvidenceGuards -maxwarnings 0 -o "$gateReport,txt"
+          & $gate[0].FullName canonicalNativeIdirRunsRealGainFixture:absent-P2 canonicalExistingInstanceSeedsRespectDomainIdentityAndP2 multibandV2TypedStrengthAndEvidenceGuards multibandV2NativeFitKnownPeq -maxwarnings 0 -o "$gateReport,txt"
           $gateCode=$LASTEXITCODE
           if (Test-Path -LiteralPath $gateReport) { Get-Content -LiteralPath $gateReport -Tail 100 | Write-Host }
           if ($gateCode -ne 0 -or !(Test-Path -LiteralPath $gateReport) -or !(Select-String -LiteralPath $gateReport -Pattern 'PASS\s+:.*::canonicalNativeIdirRunsRealGainFixture\(absent-P2\)' -Quiet)) { throw "L3_EARLY_MIXED_GATE_FAILED=$gateCode" }
           if (!(Select-String -LiteralPath $gateReport -Pattern 'PASS\s+:.*::canonicalExistingInstanceSeedsRespectDomainIdentityAndP2\(\)' -Quiet)) { throw 'L3_EARLY_SCOPE_GATE_FAILED' }
           if (!(Select-String -LiteralPath $gateReport -Pattern 'PASS\s+:.*::multibandV2TypedStrengthAndEvidenceGuards\(\)' -Quiet)) { throw 'L3_MBEQ_V2_TYPED_PREDICTION_WITNESS_MISSING' }
+          if (!(Select-String -LiteralPath $gateReport -Pattern 'PASS\s+:.*::multibandV2NativeFitKnownPeq\(\)' -Quiet)) { throw 'L3_MBEQ_V2_AUTHENTICATED_FIT_WITNESS_MISSING' }
           cmake --build build-l3-package --config Release --parallel 4 --target rgsml_app rgsml_project_session_tests rgsml_l3_m12_project_carrier_tests rgsml_mastering_chain_state_tests rgsml_mastering_preview_controller_tests rgsml_dsp_module_adapter_tests rgsml_l3_m10_authoritative_candidate_cost_tests rgsml_l3_m10_p2_real_native_product_tests *> $log
           if ($LASTEXITCODE -ne 0) { Get-Content $log -Tail 100; throw 'L3_ARTIFACT_PRODUCT_BUILD_FAILURE' }
       - name: Verify shared PEQ and MBEQ DSP kernel
