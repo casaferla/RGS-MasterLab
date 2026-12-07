@@ -169,6 +169,27 @@ class AttestationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             attest(report.replace("index=1 peak_pass=0", "index=9 peak_pass=0"))
 
+    def test_mbeq_repair_accounting_and_coverage(self):
+        report = fixture().replace("calls=5", "calls=6")
+        report += f"\nV2 AB MBEQ proposal arm={ARM} state=6 index=1 capacity=6 active=4 strength=1 zero=0.1 proxy=0.02 reused=0 free=0"
+        report += f"\nV2 AB MBEQ repair arm={ARM} attempts=1 winner=1"
+        report += f"\nV2 AB MBEQ repair trial arm={ARM} parent=1 strength=0.5 measured=1 admitted=1"
+        report += f"\nV2 AB MBEQ seed arm={ARM} index=1"
+        report += f"\nV2 AB MBEQ coverage arm={ARM} generated=1 measured=1 admitted=0 verified_winner=1"
+        result = attest(report)
+        self.assertEqual(result["attempt_accounting"]["mbeq_repair_trials"], 1)
+        self.assertEqual(result["mbeq"]["coverage"]["verified_winner"], "1")
+        self.assertIsNone(attest(fixture())["mbeq"])
+        for old, new in (("calls=6", "calls=5"), ("attempts=1 winner=1", "attempts=2 winner=1"),
+                         ("parent=1", "parent=0"), ("strength=0.5 measured", "strength=0.9 measured"),
+                         ("active=4", "active=7"), ("proxy=0.02", "proxy=0.2"),
+                         ("reused=0 free=0", "reused=1 free=2"),
+                         ("measured=1 admitted=0 verified_winner=1", "measured=1 admitted=1 verified_winner=1")):
+            with self.subTest(old=old), self.assertRaises(ValueError):
+                attest(report.replace(old, new))
+        with self.assertRaises(ValueError):
+            attest(report + f"\nV2 AB MBEQ seed arm={ARM} index=1")
+
     def test_invalid_witnesses(self):
         report = fixture()
         for bad in (
