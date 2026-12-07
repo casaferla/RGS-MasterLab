@@ -20,6 +20,7 @@
 #include "l3_known_solution_dynamics.hpp"
 #include "l3_global_spectral_eq_fit.hpp"
 #include "l3_global_spectral_eq_repair.hpp"
+#include "l3_global_spectral_d10_proxy.hpp"
 #include "internal/l3_canonical_m19_predictive_gain.hpp"
 #include "l3_work_dynamics_witness.hpp"
 #include "internal/l3_project_p2_draft_preference.hpp"
@@ -3165,9 +3166,12 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                     const auto skipped=[](const std::string& role,const char* terminal){
                         qInfo("Mission D2R result: role=%s terminal=%s",role.c_str(),terminal);
                     };
-                    for(const std::size_t cap:{24U,32U}){
+                    const bool predictive=qEnvironmentVariableIntValue("RGSML_L3_GLOBAL_SPECTRAL_PREDICTIVE")==1;
+                    const std::vector<std::size_t> caps=predictive?
+                        std::vector<std::size_t>{6U,24U,32U}:std::vector<std::size_t>{24U,32U};
+                    for(const std::size_t cap:caps){
                         const auto prefix=std::string("D2R-")+std::to_string(cap);
-                        const auto fit=ge::fit(*fixed,policy.amount,cap);
+                        const auto fit=ge::fit(*fixed,policy.amount,cap,predictive);
                         const auto runStage=[&](const std::string& role,double factor,
                             const std::optional<dsp::StereoMsParameters>& repair)
                             ->std::optional<can::NativeDraftQualification>{
@@ -3241,6 +3245,29 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                             can::music_report::observation(role.c_str(),0U,can::summarize_attempt(*witness));
                             return witness;
                         };
+                        if(predictive){
+                            const auto predicted=fit?ge::select_d10(*fixed,policy.amount,*fit):std::nullopt;
+                            if(predicted){
+                                const auto role=prefix+(predicted->strength==1.0?"-full":"-backoff");
+                                qInfo("Mission D2P selection: role=%s strength=%.17g loss=%.17g zero_loss=%.17g tonal_excess=%.17g d10_excess=%.17g protected_count=%zu",
+                                    role.c_str(),predicted->strength,predicted->tonal_loss,fit->zero_loss,
+                                    predicted->tonal_excess,predicted->max_d10_excess,predicted->protected_count);
+                                for(const auto& cell:predicted->protected_values)
+                                    qInfo("Mission D2P D10: role=%s component=%zu predicted=%.17g",role.c_str(),cell.first,cell.second);
+                                if(predicted->strength==1.0)(void)runStage(prefix+"-full",1.0,{});
+                                else skipped(prefix+"-full","not_applicable");
+                                skipped(prefix+"-stereo","not_applicable");
+                                if(predicted->strength<1.0)(void)runStage(prefix+"-backoff",predicted->strength,{});
+                                else skipped(prefix+"-backoff","not_applicable");
+                                skipped(prefix+"-backoff-stereo","not_applicable");
+                            }else{
+                                skipped(prefix+"-full","prediction_unavailable");
+                                skipped(prefix+"-stereo","not_applicable");
+                                skipped(prefix+"-backoff","not_applicable");
+                                skipped(prefix+"-backoff-stereo","not_applicable");
+                            }
+                            continue;
+                        }
                         const auto parent=runStage(prefix+"-full",1.0,{});
                         std::optional<can::NativeDraftQualification> repaired;
                         if(parent){
@@ -3272,7 +3299,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                             skipped(prefix+"-backoff-stereo","not_applicable");
                         }
                     }
-                    QVERIFY(calls<=8U);
+                    QVERIFY(calls<=(predictive?3U:8U));
                     QVERIFY(base->matches(session.masteringChainState->chain(),session.masteringChainState->execution_bindings()));
                     QVERIFY(session.selector.processed_realization_snapshot()==beforePcm);
                     QVERIFY(session.masteringChainState->execution_bindings()==beforeBindings);
