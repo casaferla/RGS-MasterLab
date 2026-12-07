@@ -19,6 +19,7 @@
 #include "l3_known_solution_stereo_energy.hpp"
 #include "l3_known_solution_dynamics.hpp"
 #include "l3_global_spectral_eq_fit.hpp"
+#include "l3_global_spectral_eq_repair.hpp"
 #include "internal/l3_canonical_m19_predictive_gain.hpp"
 #include "l3_work_dynamics_witness.hpp"
 #include "internal/l3_project_p2_draft_preference.hpp"
@@ -3157,6 +3158,128 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                 // default bypassed terminal following these additions,
                 // all linear response predictions share this insertion.
                 const auto gap=nodes.size()-1U;
+                if(qEnvironmentVariableIntValue("RGSML_L3_GLOBAL_SPECTRAL_REPAIR")==1){
+                    QVERIFY(matchedOnly);
+                    namespace ge=known_solution::global_eq;
+                    std::size_t calls=0U;
+                    const auto skipped=[](const std::string& role,const char* terminal){
+                        qInfo("Mission D2R result: role=%s terminal=%s",role.c_str(),terminal);
+                    };
+                    for(const std::size_t cap:{24U,32U}){
+                        const auto prefix=std::string("D2R-")+std::to_string(cap);
+                        const auto fit=ge::fit(*fixed,policy.amount,cap);
+                        const auto runStage=[&](const std::string& role,double factor,
+                            const std::optional<dsp::StereoMsParameters>& repair)
+                            ->std::optional<can::NativeDraftQualification>{
+                            if(!fit||fit->blocks.empty()){
+                                skipped(role,"prediction_unavailable");return {};
+                            }
+                            const auto cascade=ge::scaled_cascade(*fit,factor);
+                            if(!cascade){
+                                skipped(role,"prediction_unavailable");return {};
+                            }
+                            const auto energy=ge::cascade_energy_db(*fixed,*cascade);
+                            if(!energy){
+                                skipped(role,"prediction_unavailable");return {};
+                            }
+                            const auto gainTrim=can::m19_predictive_gain_trim(*fixed,policy.amount,
+                                policy.requested,policy.independent_ceiling_db_tp,*energy);
+                            std::vector<can::OrdinaryAddition> additions;
+                            const auto append=[&](can::Slot slot,const dsp::ModuleParameterPayload& payload){
+                                core::Uuid::Bytes bytes{};bytes[0]=0xee;bytes[6]=0x40;bytes[8]=0x80;
+                                bytes[15]=static_cast<std::uint8_t>(additions.size()+1U);
+                                const auto id=dsp::ModuleInstanceId::from_uuid(core::Uuid{bytes});
+                                if(!id)return false;
+                                additions.push_back({gap,*id.value(),std::string(can::slot_types[*can::slot_index(slot)]),payload});
+                                return true;
+                            };
+                            std::size_t active=0U;
+                            for(const auto& eqBlock:*cascade){
+                                active+=eqBlock.bands().size();
+                                if(!append(can::Slot::peq,eqBlock)){
+                                    skipped(role,"graph_refused");return {};
+                                }
+                            }
+                            if(active==0U||active>cap){
+                                skipped(role,"prediction_unavailable");return {};
+                            }
+                            if(gainTrim&&*gainTrim!=0.0){
+                                const auto gain=dsp::GainParameters::create(*gainTrim);
+                                if(!gain||!append(can::Slot::input_gain,*gain.value())){
+                                    skipped(role,"graph_refused");return {};
+                                }
+                            }
+                            if(repair&&!append(can::Slot::stereo,*repair)){
+                                skipped(role,"graph_refused");return {};
+                            }
+                            qInfo("Mission D2R proposal: role=%s cap=%zu active=%zu strength=%.17g energy_db=%.17g trim_available=%d trim_db=%.17g stereo=%d cutoff=%.17g width=%.17g",
+                                role.c_str(),cap,active,factor,*energy,gainTrim?1:0,gainTrim.value_or(0.0),
+                                repair?1:0,repair?repair->mono_bass_cutoff_hz():0.0,
+                                repair?repair->low_band_width_percent():100.0);
+                            const auto job=can::NativeDraftJob::create_additions(*base,additions,*owners,operation.value()->protected_ids);
+                            if(!job){
+                                skipped(role,"graph_refused");return {};
+                            }
+                            std::string refusal;
+                            ++calls;
+                            auto witness=can::qualify_native_draft(*job,*owners,*pair.value(),*fixed,spec,
+                                policy.exact_generation,policy.amount,policy.requested,policy.independent_ceiling_db_tp,
+                                policy.file_based_lra_policy_attested,nullptr,can::QualificationPass::fresh_replay,&refusal);
+                            if(!witness){
+                                skipped(role,"unavailable");
+                                qInfo("Mission D2R refusal: role=%s reason=%s",role.c_str(),refusal.c_str());
+                                return {};
+                            }
+                            qInfo("Mission D2R result: role=%s terminal=%s pcm=%s peak_pass=%d protected_pass=%d stereo_pass=%d peak_linear=%.17g",
+                                role.c_str(),witness->admissible_diagnostic()?"admissible":"rejected",
+                                witness->fresh_pcm_sha256.c_str(),witness->safety.peak.passes()?1:0,
+                                witness->safety.protected_k.is_admissible()?1:0,
+                                (!witness->safety.stereo_required||(witness->safety.stereo&&witness->safety.stereo->passes_hard_gate()))?1:0,
+                                witness->full_m16_peak.value_or(-1.0));
+                            can::music_report::proximity(role.c_str(),witness->proximity);
+                            reportKnownDistances(role.c_str(),witness->proximity);
+                            can::music_report::observation(role.c_str(),0U,can::summarize_attempt(*witness));
+                            return witness;
+                        };
+                        const auto parent=runStage(prefix+"-full",1.0,{});
+                        std::optional<can::NativeDraftQualification> repaired;
+                        if(parent){
+                            const auto correction=ge::low_end_repair(*parent);
+                            if(correction)repaired=runStage(prefix+"-stereo",1.0,correction);
+                            else skipped(prefix+"-stereo","not_applicable");
+                        }else skipped(prefix+"-stereo","parent_unavailable");
+                        const auto* bestMeasured=repaired?&*repaired:parent?&*parent:nullptr;
+                        double factor=1.0;
+                        bool backoffAvailable=bestMeasured!=nullptr;
+                        if(bestMeasured&&!bestMeasured->admissible_diagnostic()){
+                            for(const auto* attempt:{parent?&*parent:nullptr,repaired?&*repaired:nullptr}){
+                                if(!attempt||attempt->safety.protected_k.is_admissible())continue;
+                                const auto bound=ge::protected_backoff(*attempt);
+                                if(!bound){backoffAvailable=false;break;}
+                                factor=(std::min)(factor,*bound);
+                            }
+                            // When only a physical gate remains, make a
+                            // single bounded half-strength alternative.
+                            if(factor>=1.0)factor=0.5;
+                        }
+                        if(backoffAvailable&&factor<1.0&&bestMeasured&&!bestMeasured->admissible_diagnostic()){
+                            const auto reduced=runStage(prefix+"-backoff",factor,{});
+                            const auto correction=reduced?ge::low_end_repair(*reduced):std::nullopt;
+                            if(correction)(void)runStage(prefix+"-backoff-stereo",factor,correction);
+                            else skipped(prefix+"-backoff-stereo",reduced?"not_applicable":"parent_unavailable");
+                        }else{
+                            skipped(prefix+"-backoff",backoffAvailable?"not_needed":"parent_unavailable");
+                            skipped(prefix+"-backoff-stereo","not_applicable");
+                        }
+                    }
+                    QVERIFY(calls<=8U);
+                    QVERIFY(base->matches(session.masteringChainState->chain(),session.masteringChainState->execution_bindings()));
+                    QVERIFY(session.selector.processed_realization_snapshot()==beforePcm);
+                    QVERIFY(session.masteringChainState->execution_bindings()==beforeBindings);
+                    QVERIFY(a::native_qt_search_still_current_on_owner(controllers,fanout,session.selector,session.gold,*captured));
+                    qInfo("Mission D2R complete: calls=%zu unchanged Fixed, no search",calls);
+                    return;
+                }
                 for(const std::size_t cap:{6U,12U,24U,32U}){
                     const auto role=std::string("D2-")+std::to_string(cap);
                     const auto fit=known_solution::global_eq::fit(*fixed,policy.amount,cap);
