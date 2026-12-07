@@ -18,6 +18,7 @@ private slots:
     void sharedNumericFocusAndReplacement();
     void eqGraphCoordinatesAgree();
     void autoMatchGlowTracksRolesWithoutSelectingRows();
+    void extraDspRemovalControlKeepsStatusGeometryAndRequiresConfirmation();
     void directAutoMatchPushHasNoRotaryOrToggleMutation();
 };
 
@@ -317,6 +318,121 @@ Window {
     QTRY_VERIFY(owner->property("tonalGlow").toDouble()<0.01&&owner->property("stereoGlow").toDouble()<0.01);
     QCOMPARE(owner->property("tonalValue").toDouble(),80.0);
     QCOMPARE(owner->property("stereoValue").toDouble(),95.0);
+}
+
+void NumericFocusTest::extraDspRemovalControlKeepsStatusGeometryAndRequiresConfirmation()
+{
+    QQmlEngine engine;
+    engine.addImportPath(QLibraryInfo::path(QLibraryInfo::QmlImportsPath));
+    QQmlComponent component{&engine};
+    component.setData(R"qml(
+import QtQuick
+import QtQuick.Window
+import Rgsml.Ui 1.0
+Window {
+    id: win
+    width: 580; height: 320
+    visible: false
+    property bool removalAvailable: true
+    property int removalCalls: 0
+    property string removedId: ""
+    property string selectedId: "extra"
+    QtObject {
+        id: primary
+        property string instanceId: "primary"
+        property string typeId: "rgsml.dsp.parametric-eq"
+        property string editorContentKey: "PARAMETRIC_EQ"
+        property string displayName: "Parametric EQ"
+        property string configurationState: "Manual"
+        property string stateText: "Manual Edit"
+        property string familyAccent: "#6683A1"
+        property bool bypassSupported: true
+        property bool bypass: true
+        property bool nonProcessingService: false
+        property bool hasError: false
+    }
+    QtObject {
+        id: extra
+        property string instanceId: "extra"
+        property string typeId: "rgsml.dsp.multiband-eq"
+        property string editorContentKey: "PARAMETRIC_EQ"
+        property string displayName: "Multi-Band EQ"
+        property string configurationState: "Manual"
+        property string stateText: "Manual Edit"
+        property string familyAccent: "#6683A1"
+        property bool bypassSupported: true
+        property bool bypass: true
+        property bool nonProcessingService: false
+        property bool hasError: false
+    }
+    QtObject {
+        id: chain
+        property var modules: [primary, extra]
+        property int selectedIndex: win.selectedId === "extra" ? 1 : 0
+        property string selectedInstanceId: win.selectedId
+        signal changed()
+        signal ordinaryRemovalAvailabilityChanged()
+        signal ordinaryRemovalRejected(string reason)
+        function isOrdinaryRemovalTarget(id) { return id === "extra" }
+        function canRemoveOrdinaryModule(id) { return isOrdinaryRemovalTarget(id) && win.removalAvailable }
+        function requestRemoveOrdinaryModule(id) {
+            win.removalCalls += 1
+            win.removedId = id
+            return true
+        }
+        function selectModuleByInstanceId(id) { win.selectedId = id }
+        function canChangeOrdinaryRemovalHistory(redo) { return false }
+    }
+    onRemovalAvailableChanged: chain.ordinaryRemovalAvailabilityChanged()
+    DspChainSelector {
+        id: selector
+        width: 180; anchors.top: parent.top; anchors.bottom: parent.bottom
+        adapterModel: chain
+        presetController: null
+    }
+    readonly property bool rowsReady: selector.rowGeneration >= 2 && !!selector.rowAt(0) && !!selector.rowAt(1)
+}
+)qml",QUrl{QStringLiteral("qrc:/rgsml/tests/extra-dsp-removal.qml")});
+    QScopedPointer<QObject> owner{component.create()};
+    QVERIFY2(owner,qPrintable(component.errorString()));
+    auto* window=qobject_cast<QQuickWindow*>(owner.data());QVERIFY(window);
+    window->show();window->requestActivate();
+    QTRY_VERIFY(owner->property("rowsReady").toBool());
+    auto* originalButton=window->findChild<QQuickItem*>(QStringLiteral("dspChainRemoveButton_0"));
+    auto* button=window->findChild<QQuickItem*>(QStringLiteral("dspChainRemoveButton_1"));
+    auto* state=window->findChild<QQuickItem*>(QStringLiteral("dspChainStateText_1"));
+    auto* originalState=window->findChild<QQuickItem*>(QStringLiteral("dspChainStateText_0"));
+    auto* title=window->findChild<QQuickItem*>(QStringLiteral("dspChainModuleTitle_1"));
+    auto* dialog=window->findChild<QObject*>(QStringLiteral("dspChainRemoveConfirmation"));
+    QVERIFY(originalButton&&button&&state&&originalState&&title&&dialog);
+    QTRY_VERIFY(button->isVisible()&&button->isEnabled());
+    QVERIFY(!originalButton->isVisible());
+    QCOMPARE(state->property("text").toString(),QStringLiteral("Bypass · Manual"));
+    QCOMPARE(originalState->property("text").toString(),QStringLiteral("Bypass · Manual Edit"));
+    QCOMPARE(button->width(),24.0);
+    const auto width=state->width();
+    const auto titleWidth=title->width();
+    QVERIFY(width>0.0);
+    QVERIFY(state->x()+width<=button->x()+0.01);
+    QVERIFY(owner->setProperty("removalAvailable",false));
+    QTRY_VERIFY(!button->isEnabled());
+    QCOMPARE(state->width(),width);
+    QCOMPARE(title->width(),titleWidth);
+    QVERIFY(owner->setProperty("removalAvailable",true));
+    QTRY_VERIFY(button->isEnabled());
+    const auto centre=[button]{return button->mapToScene(QPointF(button->width()/2.0,button->height()/2.0)).toPoint();};
+    QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,centre());
+    QTRY_VERIFY(dialog->property("visible").toBool());
+    QCOMPARE(owner->property("removalCalls").toInt(),0);
+    QVERIFY(QMetaObject::invokeMethod(dialog,"reject"));
+    QTRY_VERIFY(!dialog->property("visible").toBool());
+    QCOMPARE(owner->property("removalCalls").toInt(),0);
+    QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,centre());
+    QTRY_VERIFY(dialog->property("visible").toBool());
+    QVERIFY(QMetaObject::invokeMethod(dialog,"accept"));
+    QTRY_COMPARE(owner->property("removalCalls").toInt(),1);
+    QCOMPARE(owner->property("removedId").toString(),QStringLiteral("extra"));
+    QCOMPARE(owner->property("selectedId").toString(),QStringLiteral("extra"));
 }
 
 void NumericFocusTest::directAutoMatchPushHasNoRotaryOrToggleMutation()
