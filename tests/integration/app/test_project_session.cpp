@@ -3643,6 +3643,8 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                     audit.parent_loss.value_or(fallback),audit.best_loss.value_or(fallback));
                 QVERIFY((audit.state==can::PredictiveTonalState::inserted)==run->stream.predictive_tonal.has_value());
                 QVERIFY(audit.bank_proposals<=budget.seed_attempts);
+                QVERIFY(!audit.global_inserted||(audit.global_ready&&run->stream.predictive_tonal));
+                qInfo("V2 AB D2 global Tonal arm=%s ready=%d inserted=%d",label,audit.global_ready?1:0,audit.global_inserted?1:0);
             }
             if(run->stream.predictive_tonal){
                 const auto logProtectedCell=[&](std::size_t trial,const can::AttemptObservation& o){
