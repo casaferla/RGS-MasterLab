@@ -73,6 +73,10 @@ namespace rgsml::app::l3_automatch::canonical {
             text+=QStringLiteral("; capacity=%1; active=%2; strength=%3; predictive cost=%4 -> %5")
                 .arg(static_cast<qulonglong>(audit.capacity)).arg(static_cast<qulonglong>(audit.active_bands))
                 .arg(audit.strength,0,'f',2).arg(audit.zero_loss,0,'g',8).arg(audit.proxy_cost,0,'g',8);
+        if(audit.state==MbeqSeedState::inserted)
+            text+=QStringLiteral("; placement=%1; prior free capacity=%2")
+                .arg(audit.reused_existing?QStringLiteral("reused"):QStringLiteral("new module"))
+                .arg(static_cast<qulonglong>(audit.reuse_capacity));
     }
     if(!diagnostic.search)return text;
     const auto& run=diagnostic.search->experiment;
