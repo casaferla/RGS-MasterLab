@@ -40,7 +40,8 @@ struct CoordinateBinding final {
     for(std::size_t i=0;i<nodes.size();++i){
         const auto& node=nodes[i];
         if(node.instance_id()!=request.instance)continue;
-        if(position||slot_for_type(node.module_type_id())!=request.slot||
+        const bool mbeq=node.module_type_id()==multiband_eq_type;
+        if(position||(mbeq?request.slot!=Slot::peq:slot_for_type(node.module_type_id())!=request.slot)||
            node.owner()!=dsp::ModuleOwner::USER||node.provenance()!=dsp::ModuleProvenance::MANUAL||
            node.link_state()!=dsp::ModuleLinkState::UNLINKED||node.semantic_node_id()||
            !binding_matches_instance(node,center.bindings[i]))return {};
@@ -63,6 +64,25 @@ struct CoordinateBinding final {
     if(!node.active()||node.instance_id()!=request.instance||
        (request.slot==Slot::p2)!=request.p2_policy.has_value())return {};
     const auto& payload=center.bindings[i].parameters;
+    // MBEQ strength coordinates are separate from legacy PEQ frequency/Q
+    // authority. The global fit fixes shape; only the gains of enabled
+    // stereo bell bands are available to measured refinement.
+    if(const auto* eq=std::get_if<dsp::MultiBandEqParameters>(&payload)){
+        if(node.module_type_id()!=multiband_eq_type||request.slot!=Slot::peq||
+           request.field!=F::gain_db||!request.band||request.frequency_bounds||request.p2_policy)return {};
+        const auto band=std::find_if(eq->bands().begin(),eq->bands().end(),[&](const auto& candidate){
+            return candidate.band_id()==*request.band;
+        });
+        if(band==eq->bands().end()||!band->enabled()||band->routing()!=dsp::EqRouting::STEREO||
+           band->filter_type()!=dsp::EqFilterType::BELL)return {};
+        const auto* bell=std::get_if<dsp::BellPayload>(&band->payload());
+        if(!bell)return {};
+        const auto transform=m10_frozen::CoordinateTransform::create(m10_frozen::Transform::additive_or_linear,-3.0,3.0);
+        if(!transform)return {};
+        const auto u=transform->to_normalized(bell->gain_db),ref=transform->to_normalized(0.0);
+        if(!u||!ref)return {};
+        return CoordinateBinding{request,*transform,bell->gain_db,*u,*ref,1.0};
+    }
     const auto rule=m09_frozen::native_automatic_coordinate_rule(payload,request.field,request.band,
         request.frequency_bounds,sample_rate,request.p2_policy?&*request.p2_policy:nullptr);
     const auto physical=m09_frozen::read_native_physical_field(payload,request.field,request.band);
