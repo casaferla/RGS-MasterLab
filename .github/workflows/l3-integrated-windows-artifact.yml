@@ -502,6 +502,32 @@ jobs:
           foreach ($file in @('manual-dynamic-eq.png','manual-dynamic-eq-dynamics.png','manual-dynamic-eq-activity.png','manual-dynamic-eq-activity-dynamics.png','manual-transient-shaper.png')) {
             if (!(Test-Path -LiteralPath (Join-Path $shots $file))) { throw "L3_MANUAL_MATCH_SCREENSHOT_MISSING=$file" }
           }
+      - name: Capture actual optional MBEQ editors and extra DSP chain
+        shell: pwsh
+        run: |
+          $stage=Join-Path $env:GITHUB_WORKSPACE 'build-l3-package/stage/L3-INTEGRATED-NONFQ'
+          $shots=Join-Path $env:RUNNER_TEMP 'l3-context-shots'
+          $env:RGSML_CONTEXT_SCREENSHOT_DIR=''
+          $env:RGSML_MANUAL_MATCH_SCREENSHOT_DIR=''
+          $env:RGSML_MBEQ_SCREENSHOT_DIR=$shots
+          $env:QT_QUICK_BACKEND='software'
+          try {
+            foreach ($bands in @(6,32)) {
+              $env:RGSML_MBEQ_SCREENSHOT_BANDS=[string]$bands
+              $out=Join-Path $env:RUNNER_TEMP "mbeq-shot-$bands-out.log"
+              $err=Join-Path $env:RUNNER_TEMP "mbeq-shot-$bands-err.log"
+              $p=Start-Process -FilePath (Join-Path $stage 'bin/RGSMasterLab.exe') -PassThru -Wait -RedirectStandardOutput $out -RedirectStandardError $err
+              Get-Content -LiteralPath $out -Tail 30
+              Get-Content -LiteralPath $err -Tail 60
+              if ($p.ExitCode -ne 0 -or !(Select-String -LiteralPath $out -SimpleMatch "MBEQ_REAL_PRODUCT_SCREENSHOT bands=$bands result=PASS" -Quiet)) { throw "L3_MBEQ_SCREENSHOT_FAILED=$bands" }
+            }
+            foreach ($file in @('mbeq-6-bands.png','mbeq-32-bands.png','mbeq-chain.png','mbeq-undocked.png')) {
+              if (!(Test-Path -LiteralPath (Join-Path $shots $file))) { throw "L3_MBEQ_SCREENSHOT_MISSING=$file" }
+            }
+          } finally {
+            Remove-Item Env:RGSML_MBEQ_SCREENSHOT_DIR -ErrorAction SilentlyContinue
+            Remove-Item Env:RGSML_MBEQ_SCREENSHOT_BANDS -ErrorAction SilentlyContinue
+          }
       - name: Upload actual Product screenshots
         uses: actions/upload-artifact@v4
         with:
