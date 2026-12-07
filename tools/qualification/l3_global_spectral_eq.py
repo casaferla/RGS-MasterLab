@@ -90,7 +90,7 @@ REPAIR_ROLES = tuple(f"D2R-{cap}-{stage}" for cap in (24, 32)
                      for stage in ("full", "stereo", "backoff", "backoff-stereo"))
 
 
-def attest_repair(report, generation):
+def attest_repair(report, generation, predictive=False):
     fixed = matched_pcm(report, generation)
     if "V2 AB arm=" in report or "V2 AB budget " in report:
         raise ValueError("unexpected solver search")
@@ -99,22 +99,48 @@ def attest_repair(report, generation):
                     blocked=attest_blocked_objective(report), alternatives=[])
     import re
     completion = re.findall(r"Mission D2R complete: calls=(\d+) unchanged Fixed, no search", report)
-    if len(completion) != 1 or not 0 <= int(completion[0]) <= 8:
+    if len(completion) != 1 or not 0 <= int(completion[0]) <= (3 if predictive else 8):
         raise ValueError("missing bounded repair completion")
     results = rows(report, "Mission D2R result: ")
     proposals = rows(report, "Mission D2R proposal: ")
     by_role = {r["role"]: r for r in proposals}
-    if ([r["role"] for r in results] != list(REPAIR_ROLES)
-            or len(by_role) != len(proposals) or not set(by_role) <= set(REPAIR_ROLES)):
+    expected = tuple(f"D2R-{cap}-{stage}" for cap in (6, 24, 32)
+                     for stage in ("full", "stereo", "backoff", "backoff-stereo")) if predictive else REPAIR_ROLES
+    if ([r["role"] for r in results] != list(expected)
+            or len(by_role) != len(proposals) or not set(by_role) <= set(expected)):
         raise ValueError("missing or duplicate repair stage")
     baseline = frozen_distances(report, "AB-fixed")
     out = []
     actual_calls = 0
+    selections = rows(report, "Mission D2P selection: ") if predictive else []
+    projected_rows = rows(report, "Mission D2P D10: ") if predictive else []
+    selected = {r["role"]: r for r in selections}
+    if predictive and (len(selected) != len(selections) or not set(selected) <= set(expected)
+                       or len({r.split("-")[1] for r in selected}) != len(selected)
+                       or any(r.endswith("-stereo") for r in selected)
+                       or any(r["role"] not in selected for r in projected_rows)):
+        raise ValueError("invalid predictive selection inventory")
     for row in results:
         role, terminal = row["role"], row["terminal"]
         cap = int(role.split("-")[1])
         item = dict(role=role, cap=cap, terminal=terminal)
         proposal = by_role.get(role)
+        if predictive:
+            selection = selected.get(role)
+            if (proposal is not None or terminal in ("admissible", "rejected", "unavailable")) and selection is None:
+                raise ValueError("native proposal without predictive selection")
+            if selection is not None:
+                pred = {k: float(selection[k]) for k in ("strength", "loss", "zero_loss", "tonal_excess", "d10_excess")}
+                pred["protected_count"] = int(selection["protected_count"])
+                cells = [p for p in projected_rows if p["role"] == role]
+                values = {int(p["component"]): float(p["predicted"]) for p in cells}
+                if (not all(math.isfinite(x) for x in pred.values()) or not 0.1 <= pred["strength"] <= 1
+                        or not 0 <= pred["loss"] < pred["zero_loss"]
+                        or not 0 <= pred["tonal_excess"] <= 1e-9 or not 0 <= pred["d10_excess"] <= 1e-9
+                        or len(cells) != len(values) or len(values) != pred["protected_count"]
+                        or not all(math.isfinite(x) for x in values.values())):
+                    raise ValueError("invalid predictive guard witness")
+                item["prediction"] = dict(**pred, protected_values=values)
         if proposal is not None:
             v = {k: int(proposal[k]) for k in ("cap", "active", "trim_available", "stereo")}
             v.update({k: float(proposal[k]) for k in ("strength", "energy_db", "trim_db", "cutoff", "width")})
@@ -129,6 +155,8 @@ def attest_repair(report, generation):
                     or (stereo_stage and (v["cutoff"] not in (120, 200, 300) or not 0 <= v["width"] < 100))
                     or (not stereo_stage and (v["cutoff"] != 0 or v["width"] != 100))):
                 raise ValueError("invalid bounded repair proposal")
+            if predictive and v["strength"] != item["prediction"]["strength"]:
+                raise ValueError("proposal and prediction strength mismatch")
             item["proposal"] = v
         if terminal in ("admissible", "rejected"):
             actual_calls += 1
@@ -168,6 +196,14 @@ def attest_repair(report, generation):
                                        gold=float(p["g"]), excess=excess, margin=margin))
             if bool(vetoes) == (row["protected_pass"] == "1"):
                 raise ValueError("protected ledger verdict mismatch")
+            if predictive:
+                actual = {int(p["component"]): float(p["c"]) for p in protected_rows
+                          if p["binding"] == "15" and p["protected"] == "1"}
+                predicted_values = item["prediction"]["protected_values"]
+                if set(actual) != set(predicted_values) or not all(math.isfinite(v) for v in actual.values()):
+                    raise ValueError("D10 population changed")
+                item["d10_actual"] = actual
+                item["d10_max_error_db"] = max((abs(actual[k]-predicted_values[k]) for k in actual), default=0.0)
             distances = frozen_distances(report, role)
             item.update(pcm=row["pcm"], peak_linear=peak,
                         guards={k: row[k] == "1" for k in flags},
@@ -195,7 +231,10 @@ def main():
     parser.add_argument("--reports", required=True, type=Path)
     parser.add_argument("--reference", type=Path, help="independent different-song reference, no generator")
     parser.add_argument("--repair", action="store_true", help="bounded measured D2-R, requires distinct-song reference")
+    parser.add_argument("--predictive", action="store_true", help="D2-P constrained predictive finalists, requires --repair")
     args = parser.parse_args()
+    if args.predictive and not args.repair:
+        parser.error('--predictive requires --repair')
     if args.repair and args.reference is None:
         parser.error('--repair requires --reference')
     exe, source, reports = (p.resolve() for p in (args.exe, args.source, args.reports))
@@ -213,11 +252,16 @@ def main():
             env["RGSML_L3_GLOBAL_SPECTRAL_REPAIR"] = "1"
             result["schema"] = "rgsml.mission-d2-repair/1"
             result["band_caps"] = (24, 32)
+        if args.predictive:
+            env["RGSML_L3_GLOBAL_SPECTRAL_PREDICTIVE"] = "1"
+            result["schema"] = "rgsml.mission-d2-predictive/1"
+            result["band_caps"] = (6, 24, 32)
         report = run(exe, env, reports / "different-song-fit.txt")
         pcm = one(report, "Known solution replay PCM: ")
         if set(pcm) != {"source", "fixed", "reference"} or not all(sha(x) for x in pcm.values()) or pcm["source"] != pcm["fixed"] or pcm["source"] == pcm["reference"]:
             raise ValueError("invalid distinct-song native PCM witness")
-        evidence = (attest_repair if args.repair else attest)(report, dict(source=pcm["source"], reference=pcm["reference"]))
+        generation = dict(source=pcm["source"], reference=pcm["reference"])
+        evidence = attest_repair(report, generation, args.predictive) if args.repair else attest(report, generation)
         if sha256_file(source) != identity or sha256_file(reference) != ref_hash:
             raise ValueError("input mutation")
         result["cases"].append(dict(case="different-song", native_pcm=pcm, reference_sha256=ref_hash, **evidence))
