@@ -17,6 +17,9 @@ namespace rgsml::app::l3_automatch {
     if(type=="rgsml.dsp.parametric-eq") {
         if(const auto* eq=std::get_if<dsp::ParametricEqParameters>(&payload))
             for(const auto& band:eq->bands())if(band.enabled())bits|=candidate_eq_domain(band.routing());
+    } else if(type=="rgsml.dsp.multiband-eq") {
+        if(const auto* eq=std::get_if<dsp::MultiBandEqParameters>(&payload))
+            for(const auto& band:eq->bands())if(band.enabled())bits|=candidate_eq_domain(band.routing());
     } else if(type=="rgsml.dsp.dynamic-eq"||type=="rgsml.dsp.compressor"||type=="rgsml.dsp.transient-shaper")
         bits|=candidate_domain_bit(1U);
     else if(type=="rgsml.dsp.stereo-ms")bits|=candidate_domain_bit(2U);
@@ -30,11 +33,8 @@ namespace rgsml::app::l3_automatch {
 [[nodiscard]] inline std::uint32_t candidate_activity_for_edit(
     std::string_view type,const dsp::ModuleParameterPayload& before,bool before_active,
     const dsp::ModuleParameterPayload& after,bool after_active) noexcept {
-    if(type!="rgsml.dsp.parametric-eq")return candidate_activity_for_payload(type,after);
+    if(type!="rgsml.dsp.parametric-eq"&&type!="rgsml.dsp.multiband-eq")return candidate_activity_for_payload(type,after);
     auto bits=candidate_activity_bit(type);
-    const auto* old_eq=std::get_if<dsp::ParametricEqParameters>(&before);
-    const auto* new_eq=std::get_if<dsp::ParametricEqParameters>(&after);
-    if(!old_eq||!new_eq)return bits;
     const auto changed=[&](const auto& source,bool source_active,const auto& other,bool other_active) {
         if(!source_active)return;
         for(const auto& band:source.bands()) {
@@ -44,8 +44,15 @@ namespace rgsml::app::l3_automatch {
                 bits|=candidate_eq_domain(band.routing());
         }
     };
-    changed(*old_eq,before_active,*new_eq,after_active);
-    changed(*new_eq,after_active,*old_eq,before_active);
+    const auto compare=[&]<class Eq>() {
+        const auto* old_eq=std::get_if<Eq>(&before);
+        const auto* new_eq=std::get_if<Eq>(&after);
+        if(!old_eq||!new_eq)return;
+        changed(*old_eq,before_active,*new_eq,after_active);
+        changed(*new_eq,after_active,*old_eq,before_active);
+    };
+    if(type=="rgsml.dsp.multiband-eq")compare.template operator()<dsp::MultiBandEqParameters>();
+    else compare.template operator()<dsp::ParametricEqParameters>();
     return bits;
 }
 } // namespace rgsml::app::l3_automatch
