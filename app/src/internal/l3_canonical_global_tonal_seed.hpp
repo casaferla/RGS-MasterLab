@@ -11,7 +11,7 @@ namespace rgsml::app::l3_automatch::canonical {
 // NOT an estimate of actual Stereo width or an admission decision.
 [[nodiscard]] inline std::optional<double> global_tonal_low_ripple(
     const dsp::ParametricEqParameters& eq,core::SampleRate rate) {
-    constexpr std::array<double,8> hz{0.,20.,40.,60.,80.,120.,160.,200.};
+    const std::vector<double> hz{0.,20.,40.,60.,80.,120.,160.,200.};
     const auto response=dsp::evaluate_parametric_eq_response(eq,hz,rate);
     if(!response||response.value()->size()!=hz.size())return {};
     double lo=std::numeric_limits<double>::infinity(),hi=-lo;
