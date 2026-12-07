@@ -22,6 +22,7 @@ struct PredictiveTonalAudit final {
     PredictiveTonalState state{PredictiveTonalState::not_requested};
     std::size_t native_prefixes{},bank_proposals{},scored{},decoded{},improved{};
     std::optional<double> zero_loss{},parent_loss{},best_loss{};
+    bool global_ready{},global_inserted{};
 };
 struct MixedOrdinarySeedStream final {
     std::vector<SeedStreamEntry> entries;
