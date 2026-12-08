@@ -2856,7 +2856,7 @@ ApplicationWindow {
                                     && restoreWorkspaceButton.visible && masteringWorkspaceButton.visible
                                     && restoreWorkspaceButton.selected === !matching
                                     && masteringWorkspaceButton.selected === matching
-                                    && root.accent === (matching ? workspaceAccentTheme.amPrimary : workspaceAccentTheme.rpPrimary)
+                                    && Qt.colorEqual(root.accent, matching ? workspaceAccentTheme.amPrimary : workspaceAccentTheme.rpPrimary)
                                     && pos.x >= fit.x + fitSourceButton.width
                                     && pos.y >= 0 && pos.y + permanentWorkspaceSelector.height <= realControlStrip.height + 0.5
                                     && Math.abs(pos.x + permanentWorkspaceSelector.width
@@ -3193,7 +3193,7 @@ ApplicationWindow {
                                                     }
                                                 }
                                             }
-                                            objectName: adaptiveContextWorkspace.matching ? "autoMatchStartButton" : "openPrepareAdviceDialog"
+                                            objectName: "autoMatchStartButton"
                                             ToolTip.text: adaptiveContextWorkspace.matching ? "Start AutoMatch directly using the five amounts." : "View sample-rate and available RAM guidance."
                                             ToolTip.visible: adaptiveActionDwell.ready
                                             ToolTip.delay: 0
@@ -3359,11 +3359,18 @@ ApplicationWindow {
                                 Item { Layout.fillHeight: true }
                                 StudioButton {
                                     id: rpGuidanceButton
-                                    objectName: "rpSampleRateRamGuidance"
+                                    objectName: "openPrepareAdviceDialog"
                                     text: "Sample rate / RAM…"
                                     Layout.fillWidth: true
                                     accentColor: workspaceAccentTheme.rpPrimary
                                     enabled: !!root.appMemoryAdvisor
+                                    ToolTip.text: "View sample-rate and available RAM guidance."
+                                    ToolTip.visible: rpGuidanceDwell.ready
+                                    ToolTip.delay: 0
+                                    StudioTooltipDwell {
+                                        id: rpGuidanceDwell
+                                        anchors.fill: parent
+                                    }
                                     onClicked: prepareAdviceDialog.open()
                                 }
                             }

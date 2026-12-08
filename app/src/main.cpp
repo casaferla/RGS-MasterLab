@@ -2625,11 +2625,16 @@ int main(int argc, char* argv[])
                 const bool panelOk=std::abs(panel->height()-236.0)<=0.5
                     && std::abs(panel->width()-250.0)<=0.5;
                 const bool shellOk=invokeCheck("verifyWorkspaceShellGeometry");
+                const bool enlargedOk=!name.startsWith(QStringLiteral("enlarged-"))
+                    || (win->width()==1440 && win->height()==900);
+                const auto shellRecord=QStringLiteral("%1 workspace-shell=%2\n")
+                    .arg(name).arg(shellOk ? QStringLiteral("PASS") : QStringLiteral("FAIL")).toUtf8();
+                const bool shellLogged=manifest.write(shellRecord)==shellRecord.size();
                 const bool amountLayoutOk=invokeCheck("verifyAmountLayout");
                 const auto layoutRecord=QStringLiteral("%1 amount-layout=%2\n")
                     .arg(name).arg(amountLayoutOk ? QStringLiteral("PASS") : QStringLiteral("FAIL")).toUtf8();
                 const bool layoutLogged=manifest.write(layoutRecord)==layoutRecord.size();
-                const bool saved=logged && layoutLogged && minimumOk && panelOk && shellOk && amountLayoutOk && !image.isNull()
+                const bool saved=logged && layoutLogged && shellLogged && minimumOk && enlargedOk && panelOk && shellOk && amountLayoutOk && !image.isNull()
                     && image.save(contextShotDir+"/"+name+".png","PNG");
                 if(!saved)return false;
                 if(name==QStringLiteral("minimum-automatch-direct")) {
