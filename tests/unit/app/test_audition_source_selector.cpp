@@ -1,5 +1,6 @@
 #include "audition_region_view_model.hpp"
 #include "internal/m18_product_controller_binding.hpp"
+#include "internal/rp_raw_dc_owner_request.hpp"
 #include "audition_source_selector.hpp"
 #include "gold_selection_view_model.hpp"
 #include "playback_transport_view_model.hpp"
@@ -185,6 +186,7 @@ class AuditionSourceSelectorTest final : public QObject {
 private slots:
     void availabilityCuesSwitchingAndFallbackAreTruthful();
     void rpRawDcObservationUsesDecodedSource();
+    void rpRawDcOwnerRequestUsesSelectedMetadata();
     void m18GoldClearFallbackRequiresSingleMutationAdmission();
     void m18GoldClearFallbackToProcessedUsesOneAdmission();
     void m18SelectorAdmissionAndPublicationAreNonReentrant();
@@ -771,6 +773,43 @@ m18RealAuditionGoldRegionControllersShareOneProductEpoch()
     QVERIFY(!gold.has_gold());
     // No GUI export action or consent was installed by this binding.
     QVERIFY(!owner->capture(id));
+}
+
+void AuditionSourceSelectorTest::rpRawDcOwnerRequestUsesSelectedMetadata()
+{
+    using app::internal::capture_raw_dc_owner_request;
+    app::SourceSelectionViewModel sourceOwner;
+    QVERIFY(!capture_raw_dc_owner_request(sourceOwner,7,11,13));
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const auto path=write_valid_wav(directory,QStringLiteral("rp-owner-source.wav"),1,96000U,2U);
+    QVERIFY(!path.isEmpty());
+    sourceOwner.selectSource(QUrl::fromLocalFile(path));
+    QVERIFY(sourceOwner.has_source());
+    const auto captured=capture_raw_dc_owner_request(sourceOwner,7,11,13);
+    QVERIFY(captured);
+    const auto& request=*captured.value();
+    QCOMPARE(request.native_format.sample_rate().value(),std::int64_t{96000});
+    QVERIFY(request.native_format.channel_layout()==audio::ChannelLayout::STEREO_LR);
+    QCOMPARE(request.source_range.end().value(),std::int64_t{32});
+    QVERIFY(request.scope_origin==dsp::DcAnalysisScopeOrigin::full_source);
+    QVERIFY(request.resource.same_resource_identity(reference_for(path)));
+    const auto selection=core::FrameRange::create(core::FrameIndex{2},core::FrameIndex{8});
+    QVERIFY(selection);
+    const auto region=capture_raw_dc_owner_request(sourceOwner,7,11,14,*selection.value());
+    QVERIFY(region);
+    QVERIFY(region.value()->analysis_range==*selection.value());
+    QVERIFY(region.value()->scope_origin==dsp::DcAnalysisScopeOrigin::explicit_selection);
+    QVERIFY(!capture_raw_dc_owner_request(sourceOwner,0,11,14));
+    const auto outside=core::FrameRange::create(core::FrameIndex{0},core::FrameIndex{33});
+    QVERIFY(outside);
+    QVERIFY(!capture_raw_dc_owner_request(sourceOwner,7,11,14,*outside.value()));
+    bool foreignRefused=false;
+    std::thread worker([&]{
+        foreignRefused=!capture_raw_dc_owner_request(sourceOwner,7,11,14);
+    });
+    worker.join();
+    QVERIFY(foreignRefused);
 }
 
 void AuditionSourceSelectorTest::rpRawDcObservationUsesDecodedSource()
