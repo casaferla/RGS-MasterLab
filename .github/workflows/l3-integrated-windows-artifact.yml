@@ -626,6 +626,9 @@ jobs:
             $pattern='PASS\s+:.*::'+[regex]::Escape($case)+'\(\)'
             if (!(Select-String -LiteralPath $report -Pattern $pattern -Quiet)) { throw "L3_COMPATIBILITY_ROW_MISSING=$case" }
           }
+          foreach ($kind in @('Gain','MBEQ')) {
+            if (!(Select-String -LiteralPath $report -SimpleMatch "Ordinary removal transaction: $kind remove/undo/redo/save/reopen PASS" -Quiet)) { throw "L3_ORDINARY_REMOVAL_RECEIPT_MISSING=$kind" }
+          }
           if (Select-String -LiteralPath $report -SimpleMatch 'Maximum amount of warnings exceeded' -Quiet) { throw 'L3_COMPATIBILITY_TRUNCATED' }
           Copy-Item -LiteralPath $report -Destination $bench
       - name: Qualify known solution native generator smoke
@@ -884,6 +887,7 @@ jobs:
             ${{ runner.temp }}/mbeq-shot-*-out.log
             ${{ runner.temp }}/mbeq-shot-*-err.log
             ${{ runner.temp }}/l3-context-shots/mbeq-*.png
+            ${{ runner.temp }}/l3-project-compatibility.txt
             ${{ runner.temp }}/l3-transfer-six-rates.txt
             ${{ runner.temp }}/l3-p2-slot-project-roundtrip.txt
             ${{ runner.temp }}/l3-canonical-viewmodel-smoke-*.txt
