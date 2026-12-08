@@ -847,6 +847,13 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             QVERIFY(withP2);
             withTransient=std::move(withP2);
         }
+        // V2 music must expose the same optional MBEQ capability as Product.
+        // Do not install a default MBEQ node or change legacy V1 fixtures.
+        if(v2Replay){
+            auto withMbeq=dsp::ModuleRegistry::with_multiband_eq(std::move(*withTransient.value()));
+            QVERIFY(withMbeq);
+            withTransient=std::move(withMbeq);
+        }
         auto ordinary=app::MasteringChainState::create_product_default(*withTransient.value(),
             session.chainId,session.gainId,session.eqId,session.compId,stereo);QVERIFY(ordinary);
         const auto de=dsp::DynamicEqParameters::create_default(*core::Uuid::parse("e6200000-0000-4000-8000-000000000004").value());
@@ -856,6 +863,10 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         session.masteringChainState->adopt_chain_after_authorized_project_open(std::move(*extended.value()));
         session.adapterModel->refreshFromAuthority();
         QCOMPARE(session.masteringChainState->module_count(),std::size_t{6});
+        if(v2Replay){
+            QVERIFY(session.masteringChainState->registry_snapshot()->has_factory(a::canonical::multiband_eq_type));
+            qInfo("V2 music owner: optional MBEQ factory present, six initial instances");
+        }
         if(legacyOrdinaryRecovery){
             QVERIFY(a::canonical::ordinary_streaming_registry_complete(*session.masteringChainState->registry_snapshot()));
             QVERIFY(!session.masteringChainState->streaming_p2_preview_instance_id());
