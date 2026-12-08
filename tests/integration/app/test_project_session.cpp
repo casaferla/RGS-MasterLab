@@ -677,6 +677,9 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
     const bool mbeqApplySmoke=qEnvironmentVariableIntValue("RGSML_L3_MBEQ_PRODUCT_APPLY_SMOKE")==1;
+    const bool mbeqJointSmoke=qEnvironmentVariableIntValue("RGSML_L3_MBEQ_PRODUCT_JOINT_SMOKE")==1;
+    QVERIFY(!mbeqJointSmoke||mbeqApplySmoke);
+    const unsigned fixtureSeconds=mbeqJointSmoke?72U:12U;
     const bool defaultChainSmoke=qEnvironmentVariableIntValue("RGSML_L3_DEFAULT_CHAIN_SEQUENTIAL_SMOKE")==1;
     const auto knownGenerate=qEnvironmentVariable("RGSML_L3_KNOWN_SOLUTION_GENERATE");
     const bool stereoSmoke=!knownGenerate.isEmpty()||defaultChainSmoke||mbeqApplySmoke||qEnvironmentVariableIntValue("RGSML_L3_CANONICAL_STEREO_SMOKE")==1;
@@ -684,7 +687,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
     // ratio. Independent PCM16 rounding of source and reference can
     // alter very low-power protected tonal/temporal components.
     const auto writeTone=[&](const QString& name,std::int64_t multiplier) {
-        std::vector<std::int64_t> samples(static_cast<std::size_t>(nativeRateHz)*12U);
+        std::vector<std::int64_t> samples(static_cast<std::size_t>(nativeRateHz)*fixtureSeconds);
         // Exact shared deterministic broadband excitation, including the
         // 8–16 kHz slope and low-power fractional-octave bands. Pure
         // low-frequency tones cannot attest all requested tonal features.
@@ -692,7 +695,13 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         for(std::size_t i=0;i<samples.size();++i) {
             const double t=static_cast<double>(i)/static_cast<double>(nativeRateHz);
             constexpr double tau=6.2831853071795864769;
-            const double envelope=0.7+0.3*std::sin(tau*0.8*t);
+            // Long Joint fixture: active duration for D02 plus varied
+            // envelope and real attack events for microdynamics. Short
+            // positive Tonal regression remains byte-identical.
+            const double envelope=mbeqJointSmoke?
+                (0.50+0.20*std::sin(tau*0.08*t)+0.10*std::sin(tau*0.8*t)
+                    +0.18*std::exp(-std::fmod(t,0.5)/0.045)):
+                0.7+0.3*std::sin(tau*0.8*t);
             noiseState^=noiseState<<13U;
             noiseState^=noiseState>>17U;
             noiseState^=noiseState<<5U;
@@ -970,8 +979,8 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         QVERIFY(benchmarkSourceFrames>0);
         QVERIFY(referenceWav.frame_count().value()>0);
     }else {
-        QCOMPARE(benchmarkSourceFrames,static_cast<std::int64_t>(nativeRateHz)*12);
-        QCOMPARE(referenceWav.frame_count().value(),static_cast<std::int64_t>(nativeRateHz)*12);
+        QCOMPARE(benchmarkSourceFrames,static_cast<std::int64_t>(nativeRateHz)*fixtureSeconds);
+        QCOMPARE(referenceWav.frame_count().value(),static_cast<std::int64_t>(nativeRateHz)*fixtureSeconds);
         QCOMPARE(sourceWav.audio_format().channel_count(),stereoSmoke?2U:1U);
         QCOMPARE(referenceWav.audio_format().channel_count(),stereoSmoke?2U:1U);
         QCOMPARE(sourceWav.encoded_sample_format(),audio::WavSampleFormat::PCM_S24);
@@ -1012,6 +1021,39 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
     }else{
         QVERIFY(session.masteringChainState->set_user_bypass(session.gainId,false));
         QVERIFY(session.masteringChainState->set_user_bypass(session.eqId,false));
+    }
+    if(mbeqJointSmoke){
+        // Independent populated-owner Joint fixture, not an AutoMatch
+        // publication receipt. The short fixture separately proves real
+        // initial Apply and subsequent Sequential on its accepted graph.
+        namespace can=a::canonical;
+        std::vector<dsp::EqBandParameters> bands;
+        for(std::size_t i=0;i<27U;++i){
+            core::Uuid::Bytes bytes{};bytes[0]=0xec;bytes[6]=0x40;bytes[8]=0x80;
+            bytes[15]=static_cast<std::uint8_t>(i+1U);
+            const auto band=dsp::EqBandParameters::create(core::Uuid{bytes},true,
+                dsp::EqFilterType::BELL,dsp::EqRouting::STEREO,
+                dsp::BellPayload{80.0*std::pow(150.0,static_cast<double>(i)/26.0),-0.12,1.4});
+            QVERIFY(band);bands.push_back(*band.value());
+        }
+        const auto eq=dsp::MultiBandEqParameters::create(bands);QVERIFY(eq);
+        const auto instance=dsp::ModuleInstanceId::from_uuid(
+            *core::Uuid::parse("e6200000-0000-4000-8000-000000000075").value());
+        QVERIFY(instance);
+        auto& currentState=*session.masteringChainState;
+        const can::OrdinaryAddition add{currentState.chain().instances().size()-1U,*instance.value(),
+            std::string(can::multiband_eq_type),*eq.value()};
+        const auto graph=can::stage_ordinary_additions(currentState.registry_snapshot(),currentState.chain(),
+            currentState.execution_bindings(),std::span<const can::OrdinaryAddition>{&add,1});
+        QVERIFY(graph);
+        auto staged=currentState.prepare_ordinary_additions_state(graph->chain,graph->bindings);
+        QVERIFY(staged);
+        QVERIFY(session.adapterModel->supports_expanded_ordinary_editors(*staged.value(),session.previewController.get()));
+        currentState.adopt_chain_after_authorized_project_open(std::move(*staged.value()));
+        session.adapterModel->refreshFromAuthority();
+        QVERIFY(M18ProductCompleteBinding::reconcile_after_product_mutation(controllers,fanout));
+        QCOMPARE(currentState.module_count(),std::size_t{8});
+        qInfo("MBEQ Joint fixture: 72s varied stereo, retained typed 27-band owner");
     }
     if(existingInstanceSmoke) {
         const auto extraGainId=dsp::ModuleInstanceId::from_uuid(
@@ -1154,7 +1196,8 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             QObject::disconnect(connection);
             return notifications;
         };
-        QVERIFY(initialPcm&&initialPrepared&&initialIds.size()==((protectedP2Owner||existingInstanceSmoke||defaultChainSmoke||mbeqApplySmoke)?7U:6U));
+        QVERIFY(initialPcm&&initialPrepared&&initialIds.size()==(mbeqJointSmoke?8U:
+            (protectedP2Owner||existingInstanceSmoke||defaultChainSmoke||mbeqApplySmoke)?7U:6U));
         const auto initialProcessedId=session.selector.processed_realization_id();
         QVERIFY(initialProcessedId);
         const auto initialSmokeHash=canonicalVmSmoke?
@@ -1204,7 +1247,14 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             qInfo("Direct ordinary Product: all five endpoints blocked while playing; owner and PCM unchanged");
         }
         if(mbeqApplySmoke){
-            QVERIFY(vm.endpoint_direct_mode()&&initialIds.size()==7U);
+            QVERIFY(vm.endpoint_direct_mode()&&initialIds.size()==(mbeqJointSmoke?8U:7U));
+            std::size_t bands=0U;
+            if(mbeqJointSmoke){
+                for(const auto& binding:initialBindings)
+                    if(const auto* eq=std::get_if<dsp::MultiBandEqParameters>(&binding.parameters))
+                        bands+=eq->bands().size();
+                QCOMPARE(bands,std::size_t{27});
+            }else{
             QVERIFY2(vm.startDomain(0),qPrintable(vm.error_text()));
             QTRY_VERIFY_WITH_TIMEOUT(!vm.busy(),600000);
             QVERIFY(ids()==initialIds&&session.masteringChainState->execution_bindings()==initialBindings);
@@ -1233,7 +1283,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             const auto report=vm.verification_diagnostics_text();
             QVERIFY(report.contains(QStringLiteral("Canonical actual numerical: 27 bindings, proximity, M16, protected and stereo PASS")));
             QVERIFY(report.contains(QStringLiteral("PROCESSED native PCM SHA256: ")+digest));
-            std::size_t modules=0U,bands=0U;
+            std::size_t modules=0U;
             for(const auto& binding:accepted){
                 const auto* eq=std::get_if<dsp::MultiBandEqParameters>(&binding.parameters);
                 if(!eq)continue;
@@ -1265,7 +1315,10 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             // Every previously accepted MBEQ band is immutable; only an
             // independently qualified Tonal residual may append new IDs.
             if(!modules)return;
-            for(const int domain:{0,-1}){
+            }
+            // Joint needs a genuinely supported four-domain fixture;
+            // the 12s oracle remains a strictly positive Tonal regression.
+            for(const int domain:{mbeqJointSmoke?-1:0}){
                 const auto beforeBindings=session.masteringChainState->execution_bindings();
                 const auto beforeIds=ids();
                 const auto nodes=session.masteringChainState->chain().instances();
@@ -1283,11 +1336,12 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                         status==QStringLiteral("NO IMPROVING CANDIDATE")||
                         status==QStringLiteral("NO FINAL CANDIDATE")||
                         status==QStringLiteral("NO CORRECTION REQUIRED")||
-                        status==QStringLiteral("OBJECTIVE UNAVAILABLE"),
+                        (!mbeqJointSmoke&&status==QStringLiteral("OBJECTIVE UNAVAILABLE")),
                         qPrintable(status+QStringLiteral(" / ")+vm.error_text()+QStringLiteral("\n")+vm.failure_diagnostics_text()));
                     QVERIFY2(!vm.failure_diagnostics_text().contains(QStringLiteral("Host terminal: verified_candidate")),
                         qPrintable(vm.failure_diagnostics_text()));
                     qInfo("MBEQ retained Product %s: outcome=unchanged prior_bands_exact=1",label);
+                    qInfo("%s",qPrintable(vm.failure_diagnostics_text()));
                     continue;
                 }
                 QVERIFY2(vm.adopt(),qPrintable(vm.error_text()));
@@ -1334,7 +1388,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                 app::ProjectSessionViewModel::M12AuditionPublication::ready,180000);
             const auto finalReadback=session.selector.processed_realization_snapshot();QVERIFY(finalReadback);
             QCOMPARE(app::internal::native_pcm_sha256(finalReadback->view()),finalDigest);
-            qInfo("MBEQ retained Product archive: exact IDs bindings PCM PASS");
+            qInfo("MBEQ retained Product archive: exact IDs bindings PCM PASS route=%s",mbeqJointSmoke?"Joint":"Sequential-Tonal");
             return;
         }
         if(defaultChainSmoke){
