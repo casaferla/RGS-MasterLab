@@ -676,9 +676,10 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
     using platform::windows::internal::M18OwnerMutationFanout;
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
+    const bool mbeqApplySmoke=qEnvironmentVariableIntValue("RGSML_L3_MBEQ_PRODUCT_APPLY_SMOKE")==1;
     const bool defaultChainSmoke=qEnvironmentVariableIntValue("RGSML_L3_DEFAULT_CHAIN_SEQUENTIAL_SMOKE")==1;
     const auto knownGenerate=qEnvironmentVariable("RGSML_L3_KNOWN_SOLUTION_GENERATE");
-    const bool stereoSmoke=!knownGenerate.isEmpty()||defaultChainSmoke||qEnvironmentVariableIntValue("RGSML_L3_CANONICAL_STEREO_SMOKE")==1;
+    const bool stereoSmoke=!knownGenerate.isEmpty()||defaultChainSmoke||mbeqApplySmoke||qEnvironmentVariableIntValue("RGSML_L3_CANONICAL_STEREO_SMOKE")==1;
     // Physically separate PCM24 resources, with an EXACT 5:4 sample
     // ratio. Independent PCM16 rounding of source and reference can
     // alter very low-power protected tonal/temporal components.
@@ -773,9 +774,14 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
     }
     const auto sourcePath=fullTrackBenchmark?musicSource:
         writeTone(defaultChainSmoke?QStringLiteral("l3 default (Source) 44.wav"):QStringLiteral("l3-native-source.wav"),4);
-    const auto referencePath=fullTrackBenchmark?musicReference:
+    const auto referencePath=fullTrackBenchmark?musicReference:mbeqApplySmoke?
+        dir.filePath(QStringLiteral("mbeq-product-oracle.wav")):
         writeTone(defaultChainSmoke?QStringLiteral("l3 default (Reference) 44.wav"):QStringLiteral("l3-native-reference.wav"),5);
     QVERIFY(!sourcePath.isEmpty()&&!referencePath.isEmpty());
+    if(mbeqApplySmoke){
+        QVERIFY(!fullTrackBenchmark&&!defaultChainSmoke&&nativeRateHz==48000U);
+        QVERIFY(known_solution::generate(sourcePath,referencePath,QStringLiteral("peq-multi-cut"),nativeRateHz));
+    }
     // Separate benchmark process: use the actual six ordinary slots
     // before acquiring M18 ownership. Never modify the legacy A/B fixture.
     const bool canonicalVmSmoke=!fullTrackBenchmark&&qEnvironmentVariableIntValue("RGSML_L3_CANONICAL_VIEWMODEL_SMOKE")==1;
@@ -793,7 +799,8 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
     QVERIFY(!mixedOrdinaryMusic||(nativeRateHz==44100U&&
         qEnvironmentVariableIntValue("RGSML_L3_CANONICAL_MUSIC_DIAGNOSTIC")==1&&
         qEnvironmentVariableIntValue("RGSML_L3_CANONICAL_VIEWMODEL")==1));
-    const bool existingInstanceSmoke=(mixedOrdinarySmoke&&!defaultChainSmoke)||
+    QVERIFY(!mbeqApplySmoke||(canonicalVmSmoke&&mixedOrdinarySmoke));
+    const bool existingInstanceSmoke=(mixedOrdinarySmoke&&!defaultChainSmoke&&!mbeqApplySmoke)||
         qEnvironmentVariableIntValue("RGSML_L3_EXISTING_INSTANCE_SEARCH")==1;
     QVERIFY(!defaultChainSmoke||(canonicalVmSmoke&&mixedOrdinarySmoke&&stereoSmoke&&
         nativeRateHz==44100U&&!existingInstanceSmoke));
@@ -852,7 +859,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         }
         // V2 music must expose the same optional MBEQ capability as Product.
         // Do not install a default MBEQ node or change legacy V1 fixtures.
-        if(v2Replay){
+        if(v2Replay||mbeqApplySmoke){
             auto withMbeq=dsp::ModuleRegistry::with_multiband_eq(std::move(*withTransient.value()));
             QVERIFY(withMbeq);
             withTransient=std::move(withMbeq);
@@ -866,7 +873,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         session.masteringChainState->adopt_chain_after_authorized_project_open(std::move(*extended.value()));
         session.adapterModel->refreshFromAuthority();
         QCOMPARE(session.masteringChainState->module_count(),std::size_t{6});
-        if(v2Replay){
+        if(v2Replay||mbeqApplySmoke){
             QVERIFY(session.masteringChainState->registry_snapshot()->has_factory(a::canonical::multiband_eq_type));
             qInfo("V2 music owner: optional MBEQ factory present, six initial instances");
         }
@@ -968,7 +975,8 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         QCOMPARE(sourceWav.audio_format().channel_count(),stereoSmoke?2U:1U);
         QCOMPARE(referenceWav.audio_format().channel_count(),stereoSmoke?2U:1U);
         QCOMPARE(sourceWav.encoded_sample_format(),audio::WavSampleFormat::PCM_S24);
-        QCOMPARE(referenceWav.encoded_sample_format(),audio::WavSampleFormat::PCM_S24);
+        QCOMPARE(referenceWav.encoded_sample_format(),mbeqApplySmoke?
+            audio::WavSampleFormat::IEEE_F64:audio::WavSampleFormat::PCM_S24);
     }
     if(canonicalMusic) {
         // Source commit resets every ordinary DSP, including a newly
@@ -985,20 +993,20 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         session.eqViewModel->refreshFromAuthority();
         QVERIFY(session.masteringChainState->parametric_eq_parameters()==*neutralEq.value());
     }
-    if(protectedP2Owner||recoveryP2||defaultChainSmoke||v2Replay){
+    if(protectedP2Owner||recoveryP2||defaultChainSmoke||v2Replay||mbeqApplySmoke){
         const auto terminalId=dsp::ModuleInstanceId::from_uuid(
             *core::Uuid::parse("e6200000-0000-4000-8000-000000000006").value());
-        const auto settings=dsp::StreamingTruePeakLimiterParameters::create((recoveryP2||v2Replay)?0.0:-1.0,0.0,2);
+        const auto settings=dsp::StreamingTruePeakLimiterParameters::create((recoveryP2||v2Replay||mbeqApplySmoke)?0.0:-1.0,0.0,2);
         QVERIFY(terminalId&&settings);
         QVERIFY(session.masteringChainState->acquire_manual_p2(*terminalId.value(),*settings.value()));
         session.adapterModel->refreshFromAuthority();
         QCOMPARE(session.masteringChainState->module_count(),std::size_t{7});
         QVERIFY(session.masteringChainState->chain().instances().back().active());
-        if(recoveryP2||defaultChainSmoke||v2Replay)QVERIFY(session.masteringChainState->set_user_bypass(*terminalId.value(),true));
+        if(recoveryP2||defaultChainSmoke||v2Replay||mbeqApplySmoke)QVERIFY(session.masteringChainState->set_user_bypass(*terminalId.value(),true));
     }
     // This is deliberately a pure gain fixture. Preserve the MANUAL
     // nodes but make their bypass identity explicit before capture.
-    if(!defaultChainSmoke&&!v2Replay){
+    if(!defaultChainSmoke&&!v2Replay&&!mbeqApplySmoke){
         QVERIFY(session.masteringChainState->set_user_bypass(session.gainId,true));
         QVERIFY(session.masteringChainState->set_user_bypass(session.eqId,true));
     }else{
@@ -1110,9 +1118,9 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         qInfo("Canonical VM checkpoint: before construction");
         // The large legacy action storage must not add to this already large QtTest frame.
         using EngineComposition=app::AutoMatchViewModel::EngineComposition;
-        const auto engineComposition=sequentialV2Product?EngineComposition::v2_product:
+        const auto engineComposition=(sequentialV2Product||mbeqApplySmoke)?EngineComposition::v2_product:
             sequentialV2?EngineComposition::v2_qualification:EngineComposition::v1;
-        const auto vmOwner=std::make_unique<app::AutoMatchViewModel>(controllers,fanout,session.selector,session.gold,nullptr,mixedOrdinaryMode,sequentialV2,engineComposition);
+        const auto vmOwner=std::make_unique<app::AutoMatchViewModel>(controllers,fanout,session.selector,session.gold,nullptr,mixedOrdinaryMode,sequentialV2||mbeqApplySmoke,engineComposition);
         auto& vm=*vmOwner;
         qInfo("Canonical VM checkpoint: constructed");
         vm.bind_offline_transport(session.transport);
@@ -1146,7 +1154,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             QObject::disconnect(connection);
             return notifications;
         };
-        QVERIFY(initialPcm&&initialPrepared&&initialIds.size()==((protectedP2Owner||existingInstanceSmoke||defaultChainSmoke)?7U:6U));
+        QVERIFY(initialPcm&&initialPrepared&&initialIds.size()==((protectedP2Owner||existingInstanceSmoke||defaultChainSmoke||mbeqApplySmoke)?7U:6U));
         const auto initialProcessedId=session.selector.processed_realization_id();
         QVERIFY(initialProcessedId);
         const auto initialSmokeHash=canonicalVmSmoke?
@@ -1194,6 +1202,65 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             QVERIFY(!session.transport.is_playing()&&vm.can_start());
             QVERIFY(vm.direct_admission_text().isEmpty());
             qInfo("Direct ordinary Product: all five endpoints blocked while playing; owner and PCM unchanged");
+        }
+        if(mbeqApplySmoke){
+            QVERIFY(vm.endpoint_direct_mode()&&initialIds.size()==7U);
+            QVERIFY2(vm.startDomain(0),qPrintable(vm.error_text()));
+            QTRY_VERIFY_WITH_TIMEOUT(!vm.busy(),600000);
+            QVERIFY(ids()==initialIds&&session.masteringChainState->execution_bindings()==initialBindings);
+            QVERIFY(session.selector.processed_realization_snapshot()==initialPcm);
+            if(!vm.can_adopt()){
+                const auto status=vm.status_text();
+                QVERIFY2(status==QStringLiteral("NO ADMISSIBLE CANDIDATE")||
+                    status==QStringLiteral("NO IMPROVING CANDIDATE")||
+                    status==QStringLiteral("NO FINAL CANDIDATE")||
+                    status==QStringLiteral("NO CORRECTION REQUIRED"),
+                    qPrintable(status+QStringLiteral(" / ")+vm.error_text()+QStringLiteral("\n")+vm.failure_diagnostics_text()));
+                QVERIFY2(!vm.failure_diagnostics_text().contains(QStringLiteral("Host terminal: verified_candidate")),
+                    qPrintable(vm.failure_diagnostics_text()));
+                qInfo("MBEQ Product Apply witness: outcome=no_candidate");
+                qInfo("%s",qPrintable(vm.failure_diagnostics_text()));
+                return;
+            }
+            QVERIFY2(vm.adopt(),qPrintable(vm.error_text()));
+            QTRY_VERIFY_WITH_TIMEOUT(!vm.busy(),360000);
+            QVERIFY2(vm.status_text()==QStringLiteral("NUMERICAL CHECK PASSED"),
+                qPrintable(vm.status_text()+QStringLiteral(" / ")+vm.error_text()+QStringLiteral("\n")+vm.failure_diagnostics_text()));
+            const auto accepted=session.masteringChainState->execution_bindings();
+            const auto acceptedIds=ids();
+            const auto actual=session.selector.processed_realization_snapshot();QVERIFY(actual&&actual!=initialPcm);
+            const auto digest=app::internal::native_pcm_sha256(actual->view());QCOMPARE(digest.size(),qsizetype{64});
+            const auto report=vm.verification_diagnostics_text();
+            QVERIFY(report.contains(QStringLiteral("Canonical actual numerical: 27 bindings, proximity, M16, protected and stereo PASS")));
+            QVERIFY(report.contains(QStringLiteral("PROCESSED native PCM SHA256: ")+digest));
+            std::size_t modules=0U,bands=0U;
+            for(const auto& binding:accepted){
+                const auto* eq=std::get_if<dsp::MultiBandEqParameters>(&binding.parameters);
+                if(!eq)continue;
+                ++modules;bands+=eq->bands().size();
+                const auto key=QString::fromStdString(binding.instance_id.to_string());
+                session.adapterModel->selectModuleByInstanceId(key);
+                const auto* editor=session.adapterModel->selected_module();
+                QVERIFY(editor&&editor->instance_id()==key&&!editor->linked_read_only());
+                QVERIFY(editor->eq_view_model()&&editor->eq_view_model()->is_multiband());
+                QCOMPARE(editor->eq_view_model()->band_count(),static_cast<int>(eq->bands().size()));
+            }
+            const auto archive=dir.filePath(QStringLiteral("mbeq-product-apply.rgsml"));
+            session.project.saveProjectAs(QUrl::fromLocalFile(archive));
+            QVERIFY2(QFileInfo::exists(archive),qPrintable(session.project.error_message()));
+            session.project.openProject(QUrl::fromLocalFile(archive));
+            QVERIFY2(session.project.error_message().isEmpty(),qPrintable(session.project.error_message()));
+            QVERIFY(ids()==acceptedIds&&session.masteringChainState->execution_bindings()==accepted);
+            QVERIFY(M18ProductCompleteBinding::reconcile_after_product_mutation(controllers,fanout));
+            session.previewController->request_preview();
+            QTRY_VERIFY_WITH_TIMEOUT(session.project.private_m12_audition_publication()==
+                app::ProjectSessionViewModel::M12AuditionPublication::ready,180000);
+            const auto reopened=session.selector.processed_realization_snapshot();QVERIFY(reopened);
+            QCOMPARE(app::internal::native_pcm_sha256(reopened->view()),digest);
+            qInfo("MBEQ Product Apply witness: outcome=%s modules=%zu bands=%zu archive_pcm_exact=1",
+                modules?"mbeq_applied":"other_dsp_applied",modules,bands);
+            qInfo("%s",qPrintable(report));
+            return;
         }
         if(defaultChainSmoke){
             QVERIFY(vm.endpoint_direct_mode()&&initialIds.size()==7U);
