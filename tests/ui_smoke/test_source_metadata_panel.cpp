@@ -4044,8 +4044,10 @@ void SourceMetadataPanelSmokeTest::referenceTerminologyOnRealMain()
     QVERIFY(openSourceShortcut->property("enabled").toBool());
     QVERIFY2(checkLabel("menuClearGold","Clear Reference"),
         "Real Main file menu must show Clear Reference");
-    QVERIFY2(checkLabel("adaptiveModeToggle_Gold","Reference / AutoMatch"),
-        "Real Main tab must show Reference / AutoMatch");
+    QVERIFY2(checkLabel("adaptiveModeToggle_Gold","MASTERING"),
+        "Real Main workspace selector must show MASTERING");
+    QVERIFY2(checkLabel("adaptiveModeToggle_Restoration","RESTORE / PREPARE"),
+        "Real Main workspace selector must show RESTORE / PREPARE");
     QVERIFY2(checkLabel("auditionGoldButton","REFERENCE"),
         "Real Main audition control must show REFERENCE");
     qobject_cast<QQuickWindow*>(root)->close();
@@ -4675,9 +4677,17 @@ void SourceMetadataPanelSmokeTest::emptyReadyErrorAndWindowLifecycle()
         QStringLiteral("adaptiveModeToggle_Gold")); // internal ID unchanged
     QVERIFY(referenceContextTab);
     QCOMPARE(referenceContextTab->property("text").toString(),
-             QStringLiteral("Reference / AutoMatch"));
-    QVERIFY2(referenceContextTab->property("implicitWidth").toReal()>=166,
-             "Reference/AutoMatch needs enough width at minimum UI scale");
+             QStringLiteral("MASTERING"));
+    QCOMPARE(referenceContextTab->property("subtitle").toString(),
+             QStringLiteral("PREPARED → PROCESSED"));
+    QVERIFY2(referenceContextTab->property("width").toReal()>=186
+             && referenceContextTab->property("height").toReal()>=42,
+             "Workspace selector must retain the premium face at minimum UI scale");
+    auto* restoreContextTab=root->findChild<QObject*>(QStringLiteral("adaptiveModeToggle_Restoration"));
+    auto* workspaceSelector=root->findChild<QObject*>(QStringLiteral("permanentWorkspaceSelector"));
+    QVERIFY(restoreContextTab && workspaceSelector);
+    QCOMPARE(restoreContextTab->property("subtitle").toString(),QStringLiteral("RAW → PREPARED"));
+    QCOMPARE(restoreContextTab->property("height"),referenceContextTab->property("height"));
     auto* referenceStatus = root->findChild<QObject*>(
         QStringLiteral("goldReferenceStatus")); // internal ID unchanged
     QVERIFY(referenceStatus);
@@ -4755,7 +4765,8 @@ void SourceMetadataPanelSmokeTest::emptyReadyErrorAndWindowLifecycle()
             right=pos.x()+item->width();
         }
     };
-    checkRow("controlStrip",{playPause,stop,transportTimeModule,zoomOut,continuousZoom,zoomIn,fitSource});
+    checkRow("controlStrip",{playPause,stop,transportTimeModule,zoomOut,continuousZoom,zoomIn,fitSource,preparedTarget,processedTarget,goldTarget});
+    checkRow("applicationHeader",{workspaceSelector});
     checkRow("auditionRegionControls",{segmentFields[0],segmentFields[1],segmentFields[2],segmentFields[3],
         segmentFields[4],segmentFields[5],segmentFields[6],segmentFields[7],fitRegion,loopRegion,clearRegion});
 
@@ -6070,7 +6081,8 @@ void SourceMetadataPanelSmokeTest::emptyReadyErrorAndWindowLifecycle()
     QTest::qWait(50);
     QCoreApplication::processEvents();
     QCOMPARE(window->size(), QSize(compactW, compactH));
-    checkRow("controlStrip",{playPause,stop,transportTimeModule,zoomOut,continuousZoom,zoomIn,fitSource});
+    checkRow("controlStrip",{playPause,stop,transportTimeModule,zoomOut,continuousZoom,zoomIn,fitSource,preparedTarget,processedTarget,goldTarget});
+    checkRow("applicationHeader",{workspaceSelector});
     checkRow("auditionRegionControls",{segmentFields[0],segmentFields[1],segmentFields[2],segmentFields[3],
         segmentFields[4],segmentFields[5],segmentFields[6],segmentFields[7],fitRegion,loopRegion,clearRegion});
     auto* amWorkspace=root->findChild<QObject*>(QStringLiteral("adaptiveContextWorkspace"));

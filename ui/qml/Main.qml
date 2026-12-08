@@ -1821,7 +1821,7 @@ ApplicationWindow {
                 visible: root.displayedWaveform.ready && root.displayedWaveform.sourceFrameCount > 0
                 activeFocusOnTab: visible
                 enabled: !root.monitorExclusive
-                KeyNavigation.backtab: referenceOpenButton
+                KeyNavigation.backtab: clearRegionButton
                 KeyNavigation.tab: restoreWorkspaceButton
                 Accessible.role: Accessible.Pane
                 Accessible.name: (root.referenceWaveformActive ? "Reference" : "Source")
@@ -2098,7 +2098,7 @@ ApplicationWindow {
                         && root.activeAuditionRegion.controlsEnabled
                         && root.activeAuditionRegion.hasRegion
                     KeyNavigation.backtab: loopRegionCheckBox
-                    KeyNavigation.tab: sourceOpenButton
+                    KeyNavigation.tab: waveformOverview
                     onClicked: {
                         if(!root.monitorExclusive)root.activeAuditionRegion.requestClearRegion()
                     }
@@ -2758,7 +2758,7 @@ ApplicationWindow {
                             text: sourceSelection.hasSource ? "Replace Source" : "Open Source"
                             iconKind: "source-import"; tone: "primary"
                             Layout.preferredWidth: 110; Layout.preferredHeight: 32
-                            KeyNavigation.backtab: clearRegionButton
+                            KeyNavigation.backtab: masteringWorkspaceButton
                             KeyNavigation.tab: referenceOpenButton
                             onClicked: sourceDialog.open()
                             Accessible.name: text
@@ -2773,7 +2773,7 @@ ApplicationWindow {
                             contentPadding: 8
                             Layout.preferredWidth: 154; Layout.preferredHeight: 32
                             KeyNavigation.backtab: sourceOpenButton
-                            KeyNavigation.tab: waveformOverview
+                            KeyNavigation.tab: playPauseButton
                             onClicked: goldDialog.open()
                             Accessible.name: text
                         }

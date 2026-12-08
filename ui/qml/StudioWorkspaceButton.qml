@@ -14,12 +14,17 @@ Button {
     implicitWidth: 186
     implicitHeight: 42
     padding: 0
+    topInset: 0
+    bottomInset: 0
+    leftInset: 0
+    rightInset: 0
     activeFocusOnTab: true
     hoverEnabled: true
     Accessible.description: selected ? "Active workspace" : "Available workspace"
     function verifyFace() {
-        return titleLabel.contentWidth <= titleLabel.width + 0.5
-            && subtitleLabel.contentWidth <= subtitleLabel.width + 0.5
+        return !titleLabel.truncated && !subtitleLabel.truncated
+            && titleLabel.implicitWidth <= titleLabel.width + 0.5
+            && subtitleLabel.implicitWidth <= subtitleLabel.width + 0.5
             && workspaceGlyph.visible && workspaceGlyph.kind === iconKind
             && engagedRail.visible === selected && face.width === width
             && face.height === height && subtitleLabel.visible
