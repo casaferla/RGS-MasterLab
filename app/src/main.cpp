@@ -2542,7 +2542,10 @@ int main(int argc, char* argv[])
                 std::fprintf(stdout,"MBEQ_CAPTURE chain row=%d trash=%d state=%d enabled=%d target=%d authority=%d\n",
                     row?1:0,trash?1:0,state?1:0,trash&&trash->isEnabled()?1:0,
                     removalTarget?1:0,removalAllowed?1:0);
-                ok=row&&trash&&state&&removalTarget&&!removalAllowed&&!trash->isEnabled()&&
+                auto* glyph=findVisual(findVisual,win->contentItem(),QStringLiteral("dspChainModuleIcon_%1").arg(selected));
+                const bool distinctGlyph=glyph&&glyph->property("kind").toString()==QStringLiteral("module-multiband-eq");
+                std::fprintf(stdout,"MBEQ_CAPTURE dedicated_glyph=%d\n",distinctGlyph?1:0);
+                ok=row&&trash&&state&&removalTarget&&!removalAllowed&&!trash->isEnabled()&&distinctGlyph&&
                     save(win,QStringLiteral("mbeq-chain"));
                 if(ok){
                     const auto instance=module->instance_id();
