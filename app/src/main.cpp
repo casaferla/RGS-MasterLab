@@ -2623,7 +2623,7 @@ int main(int argc, char* argv[])
                 const bool minimumOk=!name.startsWith(QStringLiteral("minimum-"))
                     || (win->width()==1184 && win->height()==688);
                 const bool panelOk=std::abs(panel->height()-236.0)<=0.5
-                    && std::abs(panel->width()-250.0)<=0.5;
+                    && std::abs(panel->width()-245.0)<=0.5;
                 const bool shellOk=invokeCheck("verifyWorkspaceShellGeometry");
                 const bool enlargedOk=!name.startsWith(QStringLiteral("enlarged-"))
                     || (win->width()==1440 && win->height()==900);

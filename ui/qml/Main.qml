@@ -40,7 +40,7 @@ ApplicationWindow {
         readonly property color glow: primary
     }
     readonly property color accent: workspaceAccentTheme.primary
-    readonly property int fixedContextColumnWidth: 250
+    readonly property int fixedContextColumnWidth: 245
     readonly property int fixedChainWidth: 164
     readonly property int fixedContextHeight: 236
     readonly property int fixedLeftColumnWidth: fixedContextColumnWidth + fixedChainWidth + 6
