@@ -1195,6 +1195,17 @@ set_tests_properties(rgsml_stereo_ms_parameters_tests PROPERTIES
     LABELS "dsp;stereo_ms;parameters"
 )
 
+qt_add_executable(rgsml_dc_observation_tests
+    unit/dsp/test_dc_observation.cpp
+)
+target_link_libraries(rgsml_dc_observation_tests PRIVATE rgsml_dsp Qt6::Test)
+rgsml_apply_project_warnings(rgsml_dc_observation_tests)
+add_test(NAME rgsml_dc_observation_tests COMMAND rgsml_dc_observation_tests)
+set_tests_properties(rgsml_dc_observation_tests PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
+    LABELS "dsp;rp;dc"
+)
+
 qt_add_executable(rgsml_dc_correction_tests
     unit/dsp/test_dc_correction.cpp
 )
