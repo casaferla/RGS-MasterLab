@@ -559,7 +559,7 @@ jobs:
           }
           if (Test-Path -LiteralPath $err) { Get-Content -LiteralPath $err -Tail 80 | Write-Host }
           if ($p.ExitCode -ne 0) { throw "L3_DIRECT_DEFAULT_CONTEXT_CAPTURE_FAILED=$($p.ExitCode)" }
-          foreach ($file in @('minimum-dsp-0.png','minimum-dsp-1.png','minimum-dsp-2.png','minimum-dsp-3.png','minimum-dsp-4.png','minimum-dsp-5.png','minimum-prepare.png','processing-profile-icons-native.png','capture-geometry.txt','minimum-automatch-direct.png','minimum-automatch-direct-detail.png')) {
+          foreach ($file in @('minimum-dsp-0.png','minimum-dsp-1.png','minimum-dsp-2.png','minimum-dsp-3.png','minimum-dsp-4.png','minimum-dsp-5.png','minimum-prepare.png','processing-profile-icons-native.png','capture-geometry.txt','minimum-automatch-direct.png','minimum-automatch-direct-detail.png','minimum-automatch-direct-workspace-detail.png','minimum-prepare-workspace-detail.png')) {
             if (!(Test-Path -LiteralPath (Join-Path $shots $file))) { throw "L3_CONTEXT_CAPTURE_MISSING=$file" }
           }
           $geometry=Get-Content -LiteralPath (Join-Path $shots 'capture-geometry.txt')

@@ -26,6 +26,7 @@ Button {
             && titleLabel.implicitWidth <= titleLabel.width + 0.5
             && subtitleLabel.implicitWidth <= subtitleLabel.width + 0.5
             && workspaceGlyph.visible && workspaceGlyph.kind === iconKind
+            && workspaceGlyph.width === 30 && workspaceGlyph.height === 30
             && engagedRail.visible === selected && face.width === width
             && face.height === height && subtitleLabel.visible
     }
@@ -78,7 +79,8 @@ Button {
             anchors.left: parent.left
             anchors.leftMargin: 10
             anchors.verticalCenter: parent.verticalCenter
-            width: 25; height: 25
+            objectName: control.objectName + "Glyph"
+            width: 30; height: 30
             kind: control.iconKind
             strokeColor: control.selected ? control.accentBright : Qt.alpha(control.accentColor, 0.66)
             strokeWidth: 1.5

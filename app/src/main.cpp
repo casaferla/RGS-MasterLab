@@ -2645,6 +2645,18 @@ int main(int argc, char* argv[])
                 const bool saved=logged && layoutLogged && shellLogged && detailsLogged && detailsInvoked
                     && minimumOk && enlargedOk && panelOk && shellOk && amountLayoutOk && imageSaved;
                 if(!imageSaved)return false;
+                if(name==QStringLiteral("minimum-automatch-direct") || name==QStringLiteral("minimum-prepare")) {
+                    // Exact framebuffer detail of the two actual header controls.
+                    auto* selector=win->findChild<QQuickItem*>(QStringLiteral("permanentWorkspaceSelector"));
+                    if(!selector)return false;
+                    const auto logical=selector->mapRectToScene(selector->boundingRect()).adjusted(-2,-2,2,2);
+                    const double sx=static_cast<double>(image.width())/win->width();
+                    const double sy=static_cast<double>(image.height())/win->height();
+                    const QRect pixels=QRectF(logical.x()*sx,logical.y()*sy,logical.width()*sx,logical.height()*sy).toAlignedRect();
+                    if(pixels.isEmpty()||!image.rect().contains(pixels))return false;
+                    const auto file=contextShotDir+QStringLiteral("/")+name+QStringLiteral("-workspace-detail.png");
+                    if(!image.copy(pixels).save(file,"PNG"))return false;
+                }
                 if(name==QStringLiteral("minimum-automatch-direct")) {
                     // Crop the exact same captured framebuffer, never redraw
                     // or substitute a mockup. Map logical scene coordinates
