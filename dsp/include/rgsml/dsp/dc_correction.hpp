@@ -1,0 +1,36 @@
+#pragma once
+
+#include <rgsml/audio/audio_buffer_view.hpp>
+#include <rgsml/core/result.hpp>
+#include <array>
+#include <span>
+
+namespace rgsml::dsp {
+
+// L4-M01 isolated frozen subtraction primitive. Explicit, channel-specific
+// offsets only. No detector, proposal, registry publication or UI authority.
+class DcCorrectionParameters final {
+public:
+    [[nodiscard]] static core::Result<DcCorrectionParameters> create(
+        audio::ChannelLayout layout, std::span<const double> stored_offsets);
+    [[nodiscard]] audio::ChannelLayout layout() const noexcept { return layout_; }
+    [[nodiscard]] double stored_offset(std::size_t channel) const noexcept {
+        return offsets_[channel];
+    }
+    friend bool operator==(const DcCorrectionParameters&, const DcCorrectionParameters&) = default;
+private:
+    DcCorrectionParameters(audio::ChannelLayout layout, std::array<double,2> offsets)
+        : layout_(layout), offsets_(offsets) {}
+    audio::ChannelLayout layout_;
+    std::array<double,2> offsets_;
+};
+
+// Caller must establish full-source finite preflight and authorize scope.
+// This stateless block primitive additionally refuses invalid block samples
+// before writing anything. Absolute SOURCE_PROCESSING_RATE half-open scope;
+// outside identity, no smoothing/limiting/normalization, no hidden analysis.
+[[nodiscard]] core::Status subtract_stored_dc(
+    const DcCorrectionParameters& parameters, core::FrameRange processing_scope,
+    audio::AudioBufferView input, audio::MutableAudioBufferView output);
+
+} // namespace rgsml::dsp
