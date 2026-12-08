@@ -48,3 +48,9 @@ on the same musical pair simply to maximize its percentage. Decide whether
 a distinct additional corpus or actual Product Sequential owner lifecycle
 is needed only from the first measured evidence. V3 generalization remains
 deferred.
+
+## CI297 — diagnostic outcome and corrective rerun (Chat 134)
+
+Product failed at the actual MBEQ screenshot step; its retained diagnostics did not include capture-specific output. Exact failing predicate is not established. Strengthen capture with the actual visible MBEQ-specific selector and bounded diagnostic receipts; preserve all four required screenshots and partial output on failure.
+
+Corpus job succeeded on 8f911148b48131b88a0e7038abd136a371bd8613, artifact 16115518723. All three cases had MBEQ state=1 (unavailable_factory), generated/measured/admitted=0. Thus this is a harness execution success, NOT MBEQ musical qualification. Source audit confirms V2 replay's six-instance fixture omitted the optional MBEQ factory already exposed by Product. Add that same typed capability only in V2 replay without installing any default node, and assert presence. Repeat the same preregistered corpus once with identical budgets and guards because the requested treatment was absent, not to tune scores. A-B fresh Tonal/Dynamics/Stereo/Loudness/Total 15.2963/.9421/-1.2455/87.3659/25.5897%; C-D fresh rejected; cross-genre 9.3821/.1236/.5254/80.6209/22.6630%. No MBEQ claim. The writer also includes a typed retained-MBEQ subsequent Dynamics regression, not yet tested. No V3/main/FQ.
