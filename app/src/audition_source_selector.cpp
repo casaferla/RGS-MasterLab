@@ -356,14 +356,31 @@ void AuditionSourceSelector::set_reference_loop_provider(SourceLoopProvider prov
     referenceLoopProvider_ = std::move(provider);
 }
 
-core::Status AuditionSourceSelector::source_committed(
-    const core::ResourceReference& source)
+std::optional<dsp::RawDcObservation> AuditionSourceSelector::raw_dc_observation(
+    const dsp::RawDcObservationRequest& current) const
 {
+    if(QThread::currentThread()!=thread()||m18SourceAdmissionActive_||
+       m18SourcePublicationActive_||!source_||!prepared_||
+       !source_->same_resource_identity(current.resource)||!rawDcObservation_||
+       !rawDcObservation_->matches_current_request(current))
+        return std::nullopt;
+    return rawDcObservation_;
+}
+
+core::Status AuditionSourceSelector::source_committed(
+    const core::ResourceReference& source,
+    const dsp::RawDcObservationRequest* raw_dc_request)
+{
+    if(raw_dc_request&&QThread::currentThread()!=thread())
+        return unavailable("RP_RAW_DC_REQUIRES_OWNER_THREAD");
     if(const auto admission=admit_m18_source_mutation("source_committed");
        !admission)return admission;
     M18ScopedAuditionMutation lifetime{
         m18MutationAdmission_?&m18SourcePublicationActive_:nullptr};
     (void)lifetime;
+    // An admitted source replacement retires the previous diagnostic even
+    // if later transport/decoding work fails. Refused admission is a no-op.
+    rawDcObservation_.reset();
     if(const auto retired=retire_private_transfer_audition();!retired)return retired;
     offlineProcessedAuthority_.reset();
     if(sourceEpoch_==std::numeric_limits<std::uint64_t>::max())
@@ -396,7 +413,7 @@ core::Status AuditionSourceSelector::source_committed(
         }
     }
 
-    auto materialized = materialize_prepared(source);
+    auto materialized = materialize_prepared(source,raw_dc_request);
     if (!materialized) {
         fail_closed(*materialized.error());
         return materialized;
@@ -1002,7 +1019,8 @@ core::Status AuditionSourceSelector::prepare_realization(
 }
 
 core::Status AuditionSourceSelector::materialize_prepared(
-    const core::ResourceReference& source)
+    const core::ResourceReference& source,
+    const dsp::RawDcObservationRequest* raw_dc_request)
 {
     auto resource = platform::windows::WindowsResourceReader::open_read_only(source);
     if (!resource) return core::Status::failure(*resource.error());
@@ -1035,6 +1053,16 @@ core::Status AuditionSourceSelector::materialize_prepared(
     auto closed = (*reader.value())->close();
     if (!closed) return closed;
 
+    // This is the actual complete decoded RAW, before RESTORE_PREP.
+    // Diagnostic failure must not turn a valid source into a failed
+    // restoration or enable any processing. The request's extent and
+    // format must be independently captured, never inferred from this view.
+    std::optional<dsp::RawDcObservation> diagnostic;
+    if(raw_dc_request&&source.same_resource_identity(raw_dc_request->resource)){
+        auto observed=dsp::observe_raw_dc_mean(decoded.value()->view(),*raw_dc_request);
+        if(observed)diagnostic=std::move(*observed.value());
+    }
+
     auto registry = dsp::ModuleRegistry::create_dsp_package_v1();
     if (!registry) return core::Status::failure(*registry.error());
     auto chain = dsp::ProcessingChain::create(
@@ -1050,6 +1078,7 @@ core::Status AuditionSourceSelector::materialize_prepared(
     auto rendered = render::render_preview(*request.value(), *registry.value());
     if (!rendered) return core::Status::failure(*rendered.error());
     prepared_ = std::make_shared<const render::RenderResult>(std::move(*rendered.value()));
+    rawDcObservation_=std::move(diagnostic);
     emit changed();
     return core::Status::success();
 }

@@ -5,6 +5,7 @@
 #include <rgsml/core/realization_identity.hpp>
 #include <rgsml/core/resource_reference.hpp>
 #include <rgsml/core/result.hpp>
+#include <rgsml/dsp/dc_observation.hpp>
 #include <rgsml/render/render_result.hpp>
 
 #include <QObject>
@@ -141,7 +142,12 @@ public:
     void set_research_p2_seamless_target_switch(bool enabled) noexcept
     { researchP2SeamlessTargetSwitch_ = enabled; }
     [[nodiscard]] core::Status source_committed(
-        const core::ResourceReference& source);
+        const core::ResourceReference& source,
+        const dsp::RawDcObservationRequest* raw_dc_request = nullptr);
+    // Private diagnostic readback only: current must be freshly captured by
+    // the real owner. No source/transport/plan mutation and no QML exposure.
+    [[nodiscard]] std::optional<dsp::RawDcObservation> raw_dc_observation(
+        const dsp::RawDcObservationRequest& current) const;
     [[nodiscard]] core::Status set_prepared_realization(
         render::RenderResult realization);
     [[nodiscard]] core::Status set_processed_realization(
@@ -193,7 +199,8 @@ private:
         std::shared_ptr<const void> lifetime = nullptr,
         std::optional<core::RealizationId> realizationId = std::nullopt);
     [[nodiscard]] core::Status materialize_prepared(
-        const core::ResourceReference& source);
+        const core::ResourceReference& source,
+        const dsp::RawDcObservationRequest* raw_dc_request);
     [[nodiscard]] core::Status retire_private_transfer_audition();
     void fail_closed(const core::Error& error);
     void publish_error(QString message);
@@ -213,6 +220,7 @@ private:
     BeforeIndependentAudition independentAuditionPreflight_;
     BeforeIndependentAudition beforeIndependentAudition_;
     std::optional<core::ResourceReference> source_;
+    std::optional<dsp::RawDcObservation> rawDcObservation_;
     std::shared_ptr<const render::RenderResult> prepared_;
     std::shared_ptr<const render::RenderResult> processed_;
     std::optional<core::RealizationId> processedRealizationId_;

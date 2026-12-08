@@ -184,6 +184,7 @@ class AuditionSourceSelectorTest final : public QObject {
 
 private slots:
     void availabilityCuesSwitchingAndFallbackAreTruthful();
+    void rpRawDcObservationUsesDecodedSource();
     void m18GoldClearFallbackRequiresSingleMutationAdmission();
     void m18GoldClearFallbackToProcessedUsesOneAdmission();
     void m18SelectorAdmissionAndPublicationAreNonReentrant();
@@ -770,6 +771,47 @@ m18RealAuditionGoldRegionControllersShareOneProductEpoch()
     QVERIFY(!gold.has_gold());
     // No GUI export action or consent was installed by this binding.
     QVERIFY(!owner->capture(id));
+}
+
+void AuditionSourceSelectorTest::rpRawDcObservationUsesDecodedSource()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const auto path=write_valid_wav(directory,QStringLiteral("rp-raw-dc.wav"),1);
+    QVERIFY(!path.isEmpty());
+    const auto reference=reference_for(path);
+    const auto rate=core::SampleRate::create(48000);
+    QVERIFY(rate);
+    const auto format=audio::AudioFormat::create(*rate.value(),audio::ChannelLayout::MONO_C);
+    const auto full=core::FrameRange::create(core::FrameIndex{0},core::FrameIndex{64});
+    const auto support=core::FrameRange::create(core::FrameIndex{0},core::FrameIndex{8});
+    QVERIFY(format&&full&&support);
+    dsp::RawDcObservationRequest request{reference,7,11,13,*format.value(),
+        *full.value(),*support.value(),dsp::DcAnalysisScopeOrigin::explicit_selection};
+    auto service=std::make_unique<FakePlaybackService>();
+    app::PlaybackTransportViewModel transport{std::move(service)};
+    app::AuditionSourceSelector selector{&transport};
+    QVERIFY(selector.source_committed(reference,&request));
+    const auto observation=selector.raw_dc_observation(request);
+    QVERIFY(observation&&observation->measurement().means_fs[0]);
+    QVERIFY(!observation->measurement().means_fs[1]);
+    QCOMPARE(*observation->measurement().means_fs[0],4.5/32768.0);
+    const auto prepared=selector.prepared_realization_snapshot();
+    QVERIFY(prepared);
+    QCOMPARE(prepared->view().channel(0).value()->front(),1.0/32768.0);
+    QCOMPARE(prepared->view().channel(0).value()->back(),64.0/32768.0);
+    auto stale=request;
+    ++stale.source_generation;
+    QVERIFY(!selector.raw_dc_observation(stale));
+    // Ordinary source replacement at the same path must invalidate the
+    // old observation, and legacy source selection must remain unchanged.
+    QVERIFY(selector.source_committed(reference));
+    QVERIFY(!selector.raw_dc_observation(request));
+    auto mismatch=request;
+    mismatch.source_range=*core::FrameRange::create(core::FrameIndex{0},core::FrameIndex{65}).value();
+    QVERIFY(selector.source_committed(reference,&mismatch));
+    QVERIFY(!selector.raw_dc_observation(mismatch));
+    QVERIFY(selector.prepared_available());
 }
 
 void AuditionSourceSelectorTest::availabilityCuesSwitchingAndFallbackAreTruthful()
