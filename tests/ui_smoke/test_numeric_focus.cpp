@@ -417,6 +417,13 @@ Window {
             if (auto* found=self(self,child,name)) return found;
         return nullptr;
     };
+    auto* originalIcon=visualFind(visualFind,primaryRow,QStringLiteral("dspChainModuleIcon_0"));
+    auto* extraIcon=visualFind(visualFind,extraRow,QStringLiteral("dspChainModuleIcon_1"));
+    QVERIFY(originalIcon&&extraIcon);
+    QCOMPARE(originalIcon->property("kind").toString(),QStringLiteral("module-eq"));
+    QCOMPARE(extraIcon->property("kind").toString(),QStringLiteral("module-multiband-eq"));
+    QCOMPARE(originalIcon->width(),16.0);
+    QCOMPARE(extraIcon->width(),16.0);
     auto* originalButton=visualFind(visualFind,primaryRow,QStringLiteral("dspChainRemoveButton_0"));
     auto* button=visualFind(visualFind,extraRow,QStringLiteral("dspChainRemoveButton_1"));
     auto* state=visualFind(visualFind,extraRow,QStringLiteral("dspChainStateText_1"));
