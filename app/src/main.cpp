@@ -2507,8 +2507,10 @@ int main(int argc, char* argv[])
                 for(auto* child:item->childItems())if(auto* found=self(self,child,name))return found;
                 return nullptr;
             };
-            auto* editor=findVisual(findVisual,win->contentItem(),QStringLiteral("parametricEqEditor"));
+            auto* editor=findVisual(findVisual,win->contentItem(),QStringLiteral("mbEqBandSelector"));
             bool ok=selected>=0&&module&&eq&&eq->is_multiband()&&eq->band_count()==mbeqShotCount&&editor;
+            std::fprintf(stdout,"MBEQ_CAPTURE selection=%d module=%d eq=%d bands=%d selector=%d\n",
+                selected,module?1:0,eq?1:0,eq?eq->band_count():0,editor?1:0);
             if(ok){
                 eq->selectBand(mbeqShotCount-1);
                 settle();
@@ -2532,6 +2534,8 @@ int main(int argc, char* argv[])
                 settle();
                 auto* trash=findVisual(findVisual,win->contentItem(),QStringLiteral("dspChainRemoveButton_%1").arg(selected));
                 auto* state=findVisual(findVisual,win->contentItem(),QStringLiteral("dspChainStateText_%1").arg(selected));
+                std::fprintf(stdout,"MBEQ_CAPTURE chain row=%d trash=%d state=%d enabled=%d\n",
+                    row?1:0,trash?1:0,state?1:0,trash&&trash->isEnabled()?1:0);
                 ok=row&&trash&&state&&trash->isEnabled()&&save(win,QStringLiteral("mbeq-chain"));
                 if(ok){
                     const auto instance=module->instance_id();
@@ -2543,8 +2547,10 @@ int main(int argc, char* argv[])
                         if(quick&&quick!=win&&quick->isVisible()&&
                            quick->property("moduleInstanceId").toString()==instance){floating=quick;break;}
                     }
-                    ok=ok&&floating&&findVisual(findVisual,floating->contentItem(),QStringLiteral("parametricEqEditor"))&&
-                        save(floating,QStringLiteral("mbeq-undocked"));
+                    auto* floatingSelector=floating?findVisual(findVisual,floating->contentItem(),QStringLiteral("mbEqBandSelector")):nullptr;
+                    std::fprintf(stdout,"MBEQ_CAPTURE floating invoked=%d window=%d selector=%d\n",
+                        ok?1:0,floating?1:0,floatingSelector?1:0);
+                    ok=ok&&floating&&floatingSelector&&save(floating,QStringLiteral("mbeq-undocked"));
                 }
             }
             std::fprintf(stdout,"MBEQ_REAL_PRODUCT_SCREENSHOT bands=%d result=%s\n",mbeqShotCount,ok?"PASS":"FAIL");
