@@ -442,10 +442,16 @@ Window {
     QCOMPARE(state->property("text").toString(),QStringLiteral("Bypass · Manual"));
     QCOMPARE(originalState->property("text").toString(),QStringLiteral("Bypass · Manual Edit"));
     QCOMPARE(button->width(),24.0);
+    QCOMPARE(button->height(),24.0);
+    QCOMPARE(button->parentItem(),extraRow);
+    QCOMPARE(extraRow->width()-button->x()-button->width(),1.0);
+    QCOMPARE(extraRow->height()-button->y()-button->height(),1.0);
     const auto width=state->width();
     const auto titleWidth=title->width();
     QVERIFY(width>0.0);
-    QVERIFY(state->x()+width<=button->x()+0.01);
+    const auto statusRight=state->mapToItem(extraRow,QPointF(width,0.0)).x();
+    QVERIFY(statusRight<=button->x()+0.01);
+    QVERIFY(button->x()-statusRight<=1.01);
     QVERIFY(owner->setProperty("removalAvailable",false));
     QTRY_VERIFY(!button->isEnabled());
     QCOMPARE(state->width(),width);
