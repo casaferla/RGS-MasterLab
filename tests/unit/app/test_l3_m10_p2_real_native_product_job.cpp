@@ -1632,6 +1632,20 @@ private slots:
         allow.allow_existing_band_addition=true;
         const std::array<bool,4> tonal{true,false,false,false};
         const canonical::EngineSeedRequest request{*retained,48000,tonal,0.0,budget,allow,{},{}};
+        auto activationPermissions=allow;
+        activationPermissions.allow_existing_activation=true;
+        const canonical::EngineSeedRequest activationRequest{*retained,48000,tonal,0.0,budget,activationPermissions,{},{}};
+        const auto activation=canonical::build_v2_activation_seeds(activationRequest);
+        QVERIFY(activation);
+        QVERIFY(canonical::valid_host_seed_output(activationRequest,*activation));
+        for(const auto& entry:activation->entries){
+            const auto& graph=*entry.candidate;
+            const auto prior=std::find_if(retained->bindings.begin(),retained->bindings.end(),
+                [&](const auto& binding){return binding.instance_id==instance;});
+            const auto next=std::find_if(graph.bindings.begin(),graph.bindings.end(),
+                [&](const auto& binding){return binding.instance_id==instance;});
+            QVERIFY(prior!=retained->bindings.end()&&next!=graph.bindings.end()&&*prior==*next);
+        }
         QCOMPARE(canonical::v2_mbeq_reuse_capacity(request),std::size_t{31});
         const auto reuse=canonical::stage_v2_mbeq_reuse(request,*residual.value());
         QVERIFY(reuse&&reuse->entry.candidate);
