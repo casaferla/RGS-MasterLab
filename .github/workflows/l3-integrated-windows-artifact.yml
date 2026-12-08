@@ -881,6 +881,9 @@ jobs:
             ${{ runner.temp }}/l3-artifact-cold-err.log
             ${{ runner.temp }}/l3-artifact-legacy-cold-out.log
             ${{ runner.temp }}/l3-artifact-legacy-cold-err.log
+            ${{ runner.temp }}/mbeq-shot-*-out.log
+            ${{ runner.temp }}/mbeq-shot-*-err.log
+            ${{ runner.temp }}/l3-context-shots/mbeq-*.png
             ${{ runner.temp }}/l3-transfer-six-rates.txt
             ${{ runner.temp }}/l3-p2-slot-project-roundtrip.txt
             ${{ runner.temp }}/l3-canonical-viewmodel-smoke-*.txt
