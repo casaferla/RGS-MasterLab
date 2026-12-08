@@ -47,6 +47,8 @@ Window {
         }
     }
     property bool detached: false
+    // Presentation suspension is not redock; preserve window/editor identity.
+    property bool workspaceVisible: true
     signal redockRequested(string moduleInstanceId)
     // Retained as no-op compatibility interfaces for existing fixtures.
     signal headerDragged(real globalX, real globalY)
@@ -55,7 +57,7 @@ Window {
     property bool wasMovedByGrip: false
 
     title: moduleTitle + " — RGS MasterLab"
-    visible: detached && editorTarget !== null
+    visible: detached && workspaceVisible && editorTarget !== null
     flags: Qt.Window
     // An owned transient Qt window remains above Main even when Main
     // is focused. Independent top-level DSP windows follow native Z order.
@@ -74,7 +76,7 @@ Window {
         if (detached) redockRequested(moduleInstanceId)
     }
     function focusExisting() {
-        if (!detached) return
+        if (!detached || !workspaceVisible) return
         if (visibility === Window.Minimized) showNormal()
         raise()
         requestActivate()

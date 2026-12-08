@@ -523,6 +523,7 @@ ApplicationWindow {
     function detachByGrip(globalX,globalY) { }
 
     function detachSelectedModule() {
+        if (!root.masteringWorkspace) return
         const module=root.statusDspModule
         if (!module || !module.instanceId || !root.dockedEditorHost) return
         const existing=root.floatingWindowFor(module.instanceId)
@@ -555,7 +556,8 @@ ApplicationWindow {
                 editorKind:module.editorContentKey,
                 dockReferenceWidth:dockW,
                 dockReferenceHeight:dockH,
-                detached:true
+                detached:true,
+                workspaceVisible: Qt.binding(function() { return root.masteringWorkspace })
             })
             if (!floatingWin) {
                 host.detachedWindow=false
@@ -629,6 +631,7 @@ ApplicationWindow {
         root.dockFloatingById(root.selectedDspInstanceId)
     }
     function activateOrFocusModule(module) {
+        if (!root.masteringWorkspace) return
         if (!module || !dspChainAdapterModel) return
         dspChainAdapterModel.selectModuleByInstanceId(module.instanceId)
         root.updateSelectedDockState()
@@ -2175,6 +2178,7 @@ ApplicationWindow {
         familyAccent: root.primaryDetachedModule
             ? root.primaryDetachedModule.familyAccent : "#718092"
         detached: root.primaryDetached
+        workspaceVisible: root.masteringWorkspace
         onRedockRequested: function(id) { root.dockFloatingById(id) }
     }
     Component {

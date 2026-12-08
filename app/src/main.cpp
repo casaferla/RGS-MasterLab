@@ -60,6 +60,7 @@
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQuickWindow>
+#include <QPointer>
 #include <QScreen>
 #include <QQuickItem>
 #include <QVariant>
@@ -2721,6 +2722,63 @@ int main(int argc, char* argv[])
             const auto workspaceRecord=QStringLiteral("workspace-presentation-roundtrip=%1\n")
                 .arg(roundTrip?QStringLiteral("PASS"):QStringLiteral("FAIL")).toUtf8();
             ok=(manifest.write(workspaceRecord)==workspaceRecord.size())&&roundTrip&&ok;
+            // Exercise the real primary and secondary floating hosts. A
+            // workspace switch must suspend their presentation, not redock,
+            // recreate, mutate DSP, or lose the currently selected module.
+            const auto settleWorkspace=[](){
+                QEventLoop settle; QTimer::singleShot(350,&settle,&QEventLoop::quit); settle.exec();
+            };
+            const auto findFloating=[&](const QString& id)->QQuickWindow*{
+                for(auto* candidate:QGuiApplication::allWindows()){
+                    auto* quick=qobject_cast<QQuickWindow*>(candidate);
+                    if(quick && quick!=win && quick->property("moduleInstanceId").toString()==id
+                        && quick->property("detached").toBool())return quick;
+                }
+                return nullptr;
+            };
+            dspChainAdapterModel.setSelectedIndex(0);
+            const auto firstId=dspChainAdapterModel.selected_module()
+                ?dspChainAdapterModel.selected_module()->instance_id():QString{};
+            const bool firstRequested=QMetaObject::invokeMethod(win,"detachSelectedModule");
+            settleWorkspace();
+            QPointer<QQuickWindow> firstFloating=findFloating(firstId);
+            dspChainAdapterModel.setSelectedIndex(1);
+            const auto secondId=dspChainAdapterModel.selected_module()
+                ?dspChainAdapterModel.selected_module()->instance_id():QString{};
+            const bool secondRequested=QMetaObject::invokeMethod(win,"detachSelectedModule");
+            settleWorkspace();
+            QPointer<QQuickWindow> secondFloating=findFloating(secondId);
+            const auto floatingBefore=readWorkspace();
+            const bool bothVisible=firstRequested && secondRequested && !firstId.isEmpty()
+                && firstId!=secondId && firstFloating && secondFloating
+                && firstFloating!=secondFloating && firstFloating->isVisible() && secondFloating->isVisible();
+            panel->setProperty("activeContextMode",QStringLiteral("PREPARE_RESTORATION"));
+            settleWorkspace();
+            const bool suspended=firstFloating && secondFloating
+                && !firstFloating->isVisible() && !secondFloating->isVisible()
+                && firstFloating->property("detached").toBool() && secondFloating->property("detached").toBool()
+                && readWorkspace()==floatingBefore;
+            panel->setProperty("activeContextMode",QStringLiteral("GOLD_AUTOMATCH"));
+            settleWorkspace();
+            const bool resumed=firstFloating && secondFloating
+                && firstFloating.data()==findFloating(firstId) && secondFloating.data()==findFloating(secondId)
+                && firstFloating->isVisible() && secondFloating->isVisible()
+                && !floatingBefore.isEmpty() && readWorkspace()==floatingBefore;
+            // Close through real native onClosing/redock, then verify the
+            // selected ordinary editor returns to the existing main slot.
+            if(secondFloating)secondFloating->close();
+            settleWorkspace();
+            if(firstFloating)firstFloating->close();
+            settleWorkspace();
+            dspChainAdapterModel.setSelectedIndex(0);
+            settleWorkspace();
+            const bool redocked=!findFloating(firstId) && !findFloating(secondId)
+                && invokeCheck("verifyWorkspaceShellGeometry");
+            const bool floatingOk=bothVisible&&suspended&&resumed&&redocked;
+            const auto floatingRecord=QStringLiteral("workspace-floating-roundtrip=%1 visible=%2 suspended=%3 resumed=%4 redocked=%5\n")
+                .arg(floatingOk?QStringLiteral("PASS"):QStringLiteral("FAIL"))
+                .arg(bothVisible).arg(suspended).arg(resumed).arg(redocked).toUtf8();
+            ok=(manifest.write(floatingRecord)==floatingRecord.size())&&floatingOk&&ok;
             const auto available=win->screen()?win->screen()->availableGeometry():QRect{};
             const auto screenRecord=QStringLiteral("screen-available=%1x%2 dpr=%3\n")
                 .arg(available.width()).arg(available.height()).arg(win->devicePixelRatio()).toUtf8();
