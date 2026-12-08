@@ -571,7 +571,7 @@ jobs:
             throw 'L3_DIRECT_DETAIL_PROVENANCE_MISSING'
           }
           if ($geometry -notcontains 'workspace-presentation-roundtrip=PASS') { throw 'L3_WORKSPACE_ROUNDTRIP_MISSING' }
-          if ($geometry -notcontains 'workspace-floating-roundtrip=PASS') { throw 'L3_WORKSPACE_ROUNDTRIP_MISSING' }
+          if ($geometry -notcontains 'workspace-floating-roundtrip=PASS') { throw 'L3_WORKSPACE_FLOATING_ROUNDTRIP_MISSING' }
           foreach ($context in @('minimum-automatch-direct','minimum-mastering-pair','minimum-prepare','minimum-mastering-return')) {
             if (!(Test-Path -LiteralPath (Join-Path $shots "$context.png"))) { throw "L3_WORKSPACE_PAIR_MISSING=$context" }
             if ($geometry -notcontains "$context workspace-shell=PASS") { throw "L3_WORKSPACE_SHELL_WITNESS_MISSING=$context" }

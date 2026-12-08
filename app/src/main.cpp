@@ -2751,7 +2751,7 @@ int main(int argc, char* argv[])
             const auto floatingBefore=readWorkspace();
             const bool bothVisible=firstRequested && secondRequested && !firstId.isEmpty()
                 && firstId!=secondId && firstFloating && secondFloating
-                && firstFloating!=secondFloating && firstFloating->isVisible() && secondFloating->isVisible();
+                && firstFloating.data()!=secondFloating.data() && firstFloating->isVisible() && secondFloating->isVisible();
             panel->setProperty("activeContextMode",QStringLiteral("PREPARE_RESTORATION"));
             settleWorkspace();
             const bool suspended=firstFloating && secondFloating
@@ -2775,7 +2775,7 @@ int main(int argc, char* argv[])
             const bool redocked=!findFloating(firstId) && !findFloating(secondId)
                 && invokeCheck("verifyWorkspaceShellGeometry");
             const bool floatingOk=bothVisible&&suspended&&resumed&&redocked;
-            const auto floatingRecord=QStringLiteral("workspace-floating-roundtrip=%1 visible=%2 suspended=%3 resumed=%4 redocked=%5\n")
+            const auto floatingRecord=QStringLiteral("workspace-floating-roundtrip=%1\nworkspace-floating-detail visible=%2 suspended=%3 resumed=%4 redocked=%5\n")
                 .arg(floatingOk?QStringLiteral("PASS"):QStringLiteral("FAIL"))
                 .arg(bothVisible).arg(suspended).arg(resumed).arg(redocked).toUtf8();
             ok=(manifest.write(floatingRecord)==floatingRecord.size())&&floatingOk&&ok;
