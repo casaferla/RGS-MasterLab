@@ -61,6 +61,7 @@ qt_add_qml_module(rgsml_ui
         resources/RGS_MasterLab_40x40.png
         resources/RGS_MasterLab_64x64.png
         resources/RGS_MasterLab_96x96.png
+        resources/RGS_MasterLab_Wordmark_3x.png
     SOURCES
         src/internal/waveform_geometry.cpp
         src/internal/waveform_geometry.hpp

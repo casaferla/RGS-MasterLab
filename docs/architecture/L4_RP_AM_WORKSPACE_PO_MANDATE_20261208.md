@@ -98,3 +98,5 @@ RP: approvato disegno alternativo traccia irregolare a sinistra → traccia rego
 ## PO header wordmark refinement
 
 Align left and right ends of RGS MasterLab and Reference Guided Sound through native font metrics and optical tracking (subpixel fit), preserving the subtitle, emblem, header height and identity. Replace flat gold rule with symmetric five-stop faded core and soft halo, same visual grammar as AutoMatch underlight, always static gold. Locate and preserve archived high-resolution originals; live wordmark now a reusable resolution-independent source, not a raster substitute. Verify actual header geometry and pixels in Product, including enlarged/high-DPI when supported.
+
+PO follow-up approves using the original raster wordmark rather than drawing it in QML. Supersedes provisional vector source: use the actual archived horizontal IconaTesto art's already aligned title/tagline and luminous separator; transparent 3× derivative 492×120, display 164×40, no header height change. Maintain other brand assets unchanged and verify actual Product rendering/optical fit.

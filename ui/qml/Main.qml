@@ -2234,7 +2234,6 @@ ApplicationWindow {
                 StudioBrandLockup {
                     id: headerBrandLockup
                     objectName: "headerBrandLockup"
-                    titleColor: root.textPrimary
                     Layout.alignment: Qt.AlignVCenter
                     Layout.preferredWidth: implicitWidth
                     Layout.preferredHeight: implicitHeight
