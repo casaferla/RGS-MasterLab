@@ -1796,7 +1796,8 @@ ApplicationWindow {
                     : (root.monitorExclusive || auditionSelector.sourcePlayheadVisible
                         ? root.warning : "transparent")
                 overrangeColor: root.error
-                regionColor: "#2A87A95C"
+                regionColor: workspaceAccentTheme.mastering || root.referenceWaveformActive
+                    ? "#2A87A95C" : Qt.alpha(workspaceAccentTheme.primary, 0.16)
                 regionHandleColor: "#E6EEF0"
                 visible: root.displayedWaveform.ready && root.displayedWaveform.sourceFrameCount > 0
                 activeFocusOnTab: visible
@@ -1870,6 +1871,9 @@ ApplicationWindow {
                     compact: false
                     primary: true
                     accentColor: root.accent
+                    useWorkspaceAccent: !workspaceAccentTheme.mastering
+                    accentBright: workspaceAccentTheme.mastering ? "#66DCFF" : workspaceAccentTheme.bright
+                    accentDark: workspaceAccentTheme.mastering ? "#20566B" : workspaceAccentTheme.dark
                     iconKind: (root.monitorExclusive
                         ? root.masterTransportPlaying : playbackTransport.isPlaying)
                         ? "pause" : "play"
@@ -1929,7 +1933,7 @@ ApplicationWindow {
                         }
                     }
                 }
-                StudioIconButton { id: zoomOutButton; objectName: "waveformZoomOutButton"; iconKind: "zoom-out"; enabled: root.displayedWaveform.canNavigate && !root.displayedWaveform.fullFit; KeyNavigation.backtab: stopButton; KeyNavigation.tab: zoomControl; onClicked: root.displayedWaveform.zoomOut(); Accessible.name: "Zoom out Source waveform" }
+                StudioIconButton { id: zoomOutButton; accentColor: root.accent; objectName: "waveformZoomOutButton"; iconKind: "zoom-out"; enabled: root.displayedWaveform.canNavigate && !root.displayedWaveform.fullFit; KeyNavigation.backtab: stopButton; KeyNavigation.tab: zoomControl; onClicked: root.displayedWaveform.zoomOut(); Accessible.name: "Zoom out Source waveform" }
                 Slider {
                     id: zoomControl
                     objectName: "waveformZoomControl"
@@ -1945,8 +1949,8 @@ ApplicationWindow {
                     background: Rectangle { x: zoomControl.leftPadding; y: zoomControl.topPadding + zoomControl.availableHeight / 2 - height / 2; width: zoomControl.availableWidth; height: 6; radius: 3; color: "#253642" }
                     handle: Rectangle { x: zoomControl.leftPadding + zoomControl.visualPosition * (zoomControl.availableWidth - width); y: zoomControl.topPadding + zoomControl.availableHeight / 2 - height / 2; width: 14; height: 14; radius: 7; color: zoomControl.enabled ? "#DDE6F3" : "#586773"; border.color: zoomControl.activeFocus ? root.accent : "#253642"; border.width: zoomControl.activeFocus ? 2 : 1 }
                 }
-                StudioIconButton { id: zoomInButton; objectName: "waveformZoomInButton"; iconKind: "zoom-in"; enabled: root.displayedWaveform.canNavigate && root.displayedWaveform.zoomPosition < 1.0; KeyNavigation.backtab: zoomControl; KeyNavigation.tab: fitSourceButton; onClicked: root.displayedWaveform.zoomIn(); Accessible.name: "Zoom in Source waveform" }
-                StudioIconButton { id: fitSourceButton; objectName: "waveformFitSourceButton"; iconKind: "fit-source"; enabled: root.displayedWaveform.canNavigate && !root.displayedWaveform.fullFit; KeyNavigation.backtab: zoomInButton; KeyNavigation.tab: restoreWorkspaceButton; onClicked: root.displayedWaveform.fitSource(); Accessible.name: "Fit complete Source waveform" }
+                StudioIconButton { id: zoomInButton; accentColor: root.accent; objectName: "waveformZoomInButton"; iconKind: "zoom-in"; enabled: root.displayedWaveform.canNavigate && root.displayedWaveform.zoomPosition < 1.0; KeyNavigation.backtab: zoomControl; KeyNavigation.tab: fitSourceButton; onClicked: root.displayedWaveform.zoomIn(); Accessible.name: "Zoom in Source waveform" }
+                StudioIconButton { id: fitSourceButton; accentColor: root.accent; objectName: "waveformFitSourceButton"; iconKind: "fit-source"; enabled: root.displayedWaveform.canNavigate && !root.displayedWaveform.fullFit; KeyNavigation.backtab: zoomInButton; KeyNavigation.tab: restoreWorkspaceButton; onClicked: root.displayedWaveform.fitSource(); Accessible.name: "Fit complete Source waveform" }
                 Item { objectName: "controlStripElasticCenter"; Layout.fillWidth: true }
                 RowLayout {
                     id: permanentWorkspaceSelector
@@ -1961,6 +1965,7 @@ ApplicationWindow {
                         minimumControlWidth: 138
                         selected: !adaptiveContextWorkspace.matching
                         accentColor: workspaceAccentTheme.rpPrimary
+                        useWorkspaceAccent: true
                         selectedFamilyFill: true
                         KeyNavigation.backtab: fitSourceButton
                         KeyNavigation.tab: masteringWorkspaceButton
@@ -1981,6 +1986,7 @@ ApplicationWindow {
                         minimumControlWidth: 100
                         selected: adaptiveContextWorkspace.matching
                         accentColor: workspaceAccentTheme.amPrimary
+                        useWorkspaceAccent: true
                         KeyNavigation.backtab: restoreWorkspaceButton
                         KeyNavigation.tab: auditionStartEditor.firstField
                         ToolTip.text: "PREPARED + REFERENCE → PROCESSED workspace. Workspace selection does not change the audition signal."
@@ -2044,6 +2050,9 @@ ApplicationWindow {
                     Label { id: regionStartLabel; text: "START"; color: root.textSecondary; font.pixelSize: 9; font.weight: Font.DemiBold; Layout.alignment: Qt.AlignVCenter }
                     SegmentedTimeEditor {
                         compact: true
+                        useWorkspaceAccent: !workspaceAccentTheme.mastering
+                        accentColor: root.accent
+                        accentDark: workspaceAccentTheme.mastering ? "#00A8D8" : workspaceAccentTheme.primary
                         id: auditionStartEditor; objectName: "auditionRegionStartEditor"; objectPrefix: "auditionRegionStart"; endpointName: root.monitorExclusive ? "Master Region start" : "Audition Region start"
                         enabled: !root.monitorExclusive
                             && root.activeAuditionRegion.controlsEnabled
@@ -2070,6 +2079,9 @@ ApplicationWindow {
                     Label { id: regionEndLabel; text: "END"; color: root.textSecondary; font.pixelSize: 9; font.weight: Font.DemiBold; Layout.alignment: Qt.AlignVCenter }
                     SegmentedTimeEditor {
                         compact: true
+                        useWorkspaceAccent: !workspaceAccentTheme.mastering
+                        accentColor: root.accent
+                        accentDark: workspaceAccentTheme.mastering ? "#00A8D8" : workspaceAccentTheme.primary
                         id: auditionEndEditor; objectName: "auditionRegionEndEditor"; objectPrefix: "auditionRegionEnd"; endpointName: root.monitorExclusive ? "Master Region end exclusive" : "Audition Region end exclusive"
                         enabled: !root.monitorExclusive
                             && root.activeAuditionRegion.controlsEnabled
@@ -2089,11 +2101,13 @@ ApplicationWindow {
                         onNudgeForwardRequested: if(root.monitorExclusive)root.nudgeSharedMasterRegion("end",1); else root.activeAuditionRegion.nudgeEndForward()
                     }
                 }
-                StudioButton { id: fitRegionButton; objectName: "waveformFitRegionButton"; text: "Fit Region"; iconKind: "fit-region"; minimumControlWidth: 80; enabled: !root.monitorExclusive && root.activeAuditionRegion.controlsEnabled && root.activeAuditionRegion.hasRegion; KeyNavigation.backtab: auditionEndEditor.lastField; KeyNavigation.tab: loopRegionCheckBox; onClicked: root.displayedWaveform.fitRegion(); Accessible.name: "Fit Audition Region in waveform" }
+                StudioButton { id: fitRegionButton; accentColor: root.accent; objectName: "waveformFitRegionButton"; text: "Fit Region"; iconKind: "fit-region"; minimumControlWidth: 80; enabled: !root.monitorExclusive && root.activeAuditionRegion.controlsEnabled && root.activeAuditionRegion.hasRegion; KeyNavigation.backtab: auditionEndEditor.lastField; KeyNavigation.tab: loopRegionCheckBox; onClicked: root.displayedWaveform.fitRegion(); Accessible.name: "Fit Audition Region in waveform" }
                 Rectangle { Layout.preferredWidth: 1; Layout.preferredHeight: 20; color: root.border }
                 StudioToggle {
                     id: loopRegionCheckBox; objectName: "auditionRegionLoopCheckBox"
                     text: "Loop Region"
+                    accentColor: root.accent
+                    useFamilyAccent: !workspaceAccentTheme.mastering
                     checked: !root.monitorExclusive
                         && root.activeAuditionRegion.loopEnabled
                     enabled: !root.monitorExclusive
@@ -2109,7 +2123,7 @@ ApplicationWindow {
                 Rectangle { Layout.preferredWidth: 1; Layout.preferredHeight: 20; color: root.border }
                 StudioButton {
                     id: clearRegionButton; objectName: "auditionRegionClearButton"
-                    text: "Clear Region"; iconKind: "clear-region"; minimumControlWidth: 80
+                    text: "Clear Region"; accentColor: root.accent; iconKind: "clear-region"; minimumControlWidth: 80
                     enabled: !root.monitorExclusive
                         && root.activeAuditionRegion.controlsEnabled
                         && root.activeAuditionRegion.hasRegion
@@ -2852,6 +2866,10 @@ ApplicationWindow {
                                     && Math.abs(compactWaveformProxy.width - width) <= 0.5
                                     && Math.abs(compactChainProxy.width - root.fixedChainWidth) <= 0.5
                                     && Math.abs(compactBottomLeft.width - root.fixedLeftColumnWidth) <= 0.5
+                                    && Qt.colorEqual(playPauseButton.accentColor, root.accent)
+                                    && Qt.colorEqual(auditionStartEditor.accentColor, root.accent)
+                                    && Qt.colorEqual(auditionEndEditor.accentColor, root.accent)
+                                    && Qt.colorEqual(loopRegionCheckBox.accentColor, root.accent)
                                     && permanentWorkspaceSelector.visible
                                     && restoreWorkspaceButton.visible && masteringWorkspaceButton.visible
                                     && restoreWorkspaceButton.selected === !matching

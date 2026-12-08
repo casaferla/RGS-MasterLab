@@ -7,6 +7,8 @@ Button {
     property bool selected: false
     // Family fill is opt-in: no changes to Gain/EQ/Compressor selectors.
     property bool selectedFamilyFill: false
+    // Used only by explicit workspace selectors; retain existing DSP styles.
+    property bool useWorkspaceAccent: false
     property string tone: "secondary"
     property color accentColor: tone === "gold" ? "#F2B632" : "#00C8FF"
     property int minimumControlWidth: 80
@@ -54,14 +56,14 @@ Button {
                     ? Qt.alpha(control.accentColor, 0.22)
                  : control.selected ? "#0A3443"
                  : control.down ? "#26000000"
-                 : control.hovered ? "#1400C8FF" : "#0E1F2E"
+                 : control.hovered ? (control.useWorkspaceAccent ? Qt.alpha(control.accentColor, 0.08) : "#1400C8FF") : "#0E1F2E"
             border.width: 1
             border.color: !control.enabled ? "#2C5A78"
                         : control.tone === "gold" && control.selected ? "#F2B632"
                         : control.selected ? control.accentColor
                         : control.hovered && control.selectedFamilyFill
                             ? Qt.alpha(control.accentColor, 0.55)
-                        : control.hovered ? "#5900C8FF" : "#2C5A78"
+                        : control.hovered ? (control.useWorkspaceAccent ? Qt.alpha(control.accentColor, 0.35) : "#5900C8FF") : "#2C5A78"
         }
     }
 }

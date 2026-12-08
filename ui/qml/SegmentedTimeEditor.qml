@@ -5,6 +5,9 @@ Item {
     id: root
 
     property string endpointName: "Region"
+    property bool useWorkspaceAccent: false
+    property color accentColor: "#00C8FF"
+    property color accentDark: "#00A8D8"
     property string objectPrefix: "regionTime"
     property string hoursText: "00"
     property string minutesText: "00"
@@ -62,7 +65,7 @@ Item {
         Binding { target: segment; property: "rightPadding"; value: 3; when: root.compact }
         color: enabled ? "#E6EAF0" : "#6E7E8D"
         selectedTextColor: "#07131B"
-        selectionColor: "#00C8FF"
+        selectionColor: root.accentColor
         placeholderTextColor: "#6E7E8D"
         font.family: "Consolas"
         font.pixelSize: 16
@@ -81,14 +84,14 @@ Item {
                 radius: 8
                 color: "transparent"
                 border.width: segment.activeFocus ? 1 : 0
-                border.color: "#00C8FF"
+                border.color: root.accentColor
             }
             Rectangle {
                 anchors.fill: parent
                 radius: 6
-                color: segment.enabled ? (segment.activeFocus ? "#0A202A" : segment.hovered ? "#10242E" : "#09151D") : "#0B141B"
+                color: segment.enabled ? (segment.activeFocus ? (root.useWorkspaceAccent ? Qt.alpha(root.accentColor, 0.10) : "#0A202A") : segment.hovered ? "#10242E" : "#09151D") : "#0B141B"
                 border.width: 1
-                border.color: segment.activeFocus ? "#00A8D8" : segment.hovered ? "#3A566B" : "#2A3F4F"
+                border.color: segment.activeFocus ? root.accentDark : segment.hovered ? "#3A566B" : "#2A3F4F"
                 opacity: segment.enabled ? 1.0 : 0.4
             }
         }

@@ -86,3 +86,7 @@ G1 pre-promotion review: use Qt.colorEqual for value-type color comparison; pres
 ## Chat 135 — PO follow-up: preserve minimum-window editor width
 
 PO asked whether 250px instead of 245px could compromise existing DSP editor minimum geometry; approved conservative 245px. At 1184 logical px baseline formula min((1184−32)*0.36,420)=414.72, less 164px chain + 6 gap gives nominal 244.72px. New fixed left width 415 = 245 + 6 + 164, nominal 0.28px delta from original minimum, rather than 5.28px. Panel height remains 236; chain/cards unchanged. Update actual screenshot assertion to 245px. CI314 remains immutable at 250px, writer-only new candidate not yet compiled or screenshot-qualified. PO mandate amended accordingly.
+
+## Chat 135 — writer-only shared-control accent propagation
+
+After approved 245px correction, opt-in workspace accent applied to shared Transport primary face/hover/focus/inner edge, zoom icon focus, Region segmented selection/focus/loop/button focus, RP waveform selection tint and workspace selector hover. Preserve existing AM values and default standalone component styling; reference waveform, channel semantics, clipping/error/warning, cue and AutoMatch domain colors remain untouched. Existing family-specific editor colors not globally replaced. New shared-control color assertions in the genuine screenshot harness. Full editor/chain role audit and real RP content/owner binding remain G2/G3 work. This lot is not yet compiled or CI-qualified. CI314 runs previous immutable 250px candidate. No concurrent CI or new audio behavior.
