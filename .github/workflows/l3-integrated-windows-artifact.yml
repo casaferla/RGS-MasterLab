@@ -184,7 +184,7 @@ jobs:
           # RP isolated DSP development: qualify current native SHA only.
           # Compare cumulative changes from last integrated green Product.
           rp=false
-          rp_base=08c0f2b33a4db106ea919b2216a6eaadfb5ac786
+          rp_base=cc1174edc0436cb1cb21fc8f72870512c6b15a5d
           if [[ "$GITHUB_EVENT_NAME" == push && "$RGSML_MUSIC_HEAD_MESSAGE" == *'[rp=focused]'* ]] &&
              grep -qx 'profile=product-only' "$GITHUB_OUTPUT" &&
              grep -qx 'run_music=false' "$GITHUB_OUTPUT" &&
@@ -192,12 +192,12 @@ jobs:
              grep -qx 'run_rates=false' "$GITHUB_OUTPUT" &&
              git merge-base --is-ancestor "$rp_base" HEAD &&
              [[ "$(git rev-parse HEAD:dsp/CMakeLists.txt)" == '988ade913a0c9a1fd085aac551100c24aa90f5fc' ]] &&
-             [[ "$(git rev-parse HEAD:tests/CMakeLists.txt)" == 'b61cfbc779194281e495e131962e202d098861f9' ]]; then
+             [[ "$(git rev-parse HEAD:tests/CMakeLists.txt)" == '28516f849a91b9c5ce369670da898e25f125e3d0' ]]; then
             git diff --name-only --no-renames "$rp_base" HEAD > "$RUNNER_TEMP/rp-focused-scope.txt"
             rp=true
             while IFS= read -r changed; do
               case "$changed" in
-                .github/workflows/l3-integrated-windows-artifact.yml|docs/architecture/ACTIVE_OPERATOR_STATE.md|docs/architecture/L4_RP_OPERATIONAL_ENTRY_20261208.md|dsp/CMakeLists.txt|tests/CMakeLists.txt|dsp/include/rgsml/dsp/dc_observation.hpp|dsp/src/dc_observation.cpp|tests/unit/dsp/test_dc_observation.cpp|dsp/include/rgsml/dsp/dc_correction.hpp|dsp/src/dc_correction.cpp|tests/unit/dsp/test_dc_correction.cpp) ;;
+                .github/workflows/l3-integrated-windows-artifact.yml|docs/architecture/ACTIVE_OPERATOR_STATE.md|docs/architecture/L4_RP_OPERATIONAL_ENTRY_20261208.md|docs/architecture/L4_RP_AM_WORKSPACE_PO_MANDATE_20261208.md|dsp/CMakeLists.txt|tests/CMakeLists.txt|dsp/include/rgsml/dsp/dc_observation.hpp|dsp/src/dc_observation.cpp|tests/unit/dsp/test_dc_observation.cpp|dsp/include/rgsml/dsp/dc_correction.hpp|dsp/src/dc_correction.cpp|tests/unit/dsp/test_dc_correction.cpp) ;;
                 *) rp=false ;;
               esac
             done < "$RUNNER_TEMP/rp-focused-scope.txt"
