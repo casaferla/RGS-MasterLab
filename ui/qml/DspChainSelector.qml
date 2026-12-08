@@ -155,6 +155,9 @@ Rectangle {
     // never resized or hidden with bypass / scrolling / DPI.
     function moduleIconKind(moduleAdapter) {
         if(!moduleAdapter)return ""
+        // MBEQ shares PEQ's editor, not its module identity or pictogram.
+        if(moduleAdapter.typeId === "rgsml.dsp.multiband-eq")
+            return "module-multiband-eq"
         switch(moduleAdapter.editorContentKey) {
         case "INPUT_GAIN": return "module-gain"
         case "PARAMETRIC_EQ": return "module-eq"
