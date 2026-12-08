@@ -2534,9 +2534,16 @@ int main(int argc, char* argv[])
                 settle();
                 auto* trash=findVisual(findVisual,win->contentItem(),QStringLiteral("dspChainRemoveButton_%1").arg(selected));
                 auto* state=findVisual(findVisual,win->contentItem(),QStringLiteral("dspChainStateText_%1").arg(selected));
-                std::fprintf(stdout,"MBEQ_CAPTURE chain row=%d trash=%d state=%d enabled=%d\n",
-                    row?1:0,trash?1:0,state?1:0,trash&&trash->isEnabled()?1:0);
-                ok=row&&trash&&state&&trash->isEnabled()&&save(win,QStringLiteral("mbeq-chain"));
+                // The screenshot-only bootstrap has no loaded source or
+                // current project. Its real mutation authority must refuse
+                // removal, while retaining the visible extra-module affordance.
+                const bool removalTarget=dspChainAdapterModel.isOrdinaryRemovalTarget(module->instance_id());
+                const bool removalAllowed=dspChainAdapterModel.canRemoveOrdinaryModule(module->instance_id());
+                std::fprintf(stdout,"MBEQ_CAPTURE chain row=%d trash=%d state=%d enabled=%d target=%d authority=%d\n",
+                    row?1:0,trash?1:0,state?1:0,trash&&trash->isEnabled()?1:0,
+                    removalTarget?1:0,removalAllowed?1:0);
+                ok=row&&trash&&state&&removalTarget&&!removalAllowed&&!trash->isEnabled()&&
+                    save(win,QStringLiteral("mbeq-chain"));
                 if(ok){
                     const auto instance=module->instance_id();
                     ok=QMetaObject::invokeMethod(win,"detachSelectedModule");
