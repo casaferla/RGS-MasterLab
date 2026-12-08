@@ -2622,12 +2622,14 @@ int main(int argc, char* argv[])
                 const bool logged=manifest.write(geometry)==geometry.size();
                 const bool minimumOk=!name.startsWith(QStringLiteral("minimum-"))
                     || (win->width()==1184 && win->height()==688);
-                const bool panelOk=std::abs(panel->height()-236.0)<=1.0;
+                const bool panelOk=std::abs(panel->height()-236.0)<=0.5
+                    && std::abs(panel->width()-250.0)<=0.5;
+                const bool shellOk=invokeCheck("verifyWorkspaceShellGeometry");
                 const bool amountLayoutOk=invokeCheck("verifyAmountLayout");
                 const auto layoutRecord=QStringLiteral("%1 amount-layout=%2\n")
                     .arg(name).arg(amountLayoutOk ? QStringLiteral("PASS") : QStringLiteral("FAIL")).toUtf8();
                 const bool layoutLogged=manifest.write(layoutRecord)==layoutRecord.size();
-                const bool saved=logged && layoutLogged && minimumOk && panelOk && amountLayoutOk && !image.isNull()
+                const bool saved=logged && layoutLogged && minimumOk && panelOk && shellOk && amountLayoutOk && !image.isNull()
                     && image.save(contextShotDir+"/"+name+".png","PNG");
                 if(!saved)return false;
                 if(name==QStringLiteral("minimum-automatch-direct")) {
@@ -2674,6 +2676,11 @@ int main(int argc, char* argv[])
             }
             panel->setProperty("activeContextMode",QStringLiteral("PREPARE_RESTORATION"));
             ok=capture(QStringLiteral("minimum-prepare"))&&ok;
+            panel->setProperty("activeContextMode",QStringLiteral("GOLD_AUTOMATCH"));
+            win->resize(1440,900);
+            ok=capture(QStringLiteral("enlarged-mastering"))&&ok;
+            panel->setProperty("activeContextMode",QStringLiteral("PREPARE_RESTORATION"));
+            ok=capture(QStringLiteral("enlarged-prepare"))&&ok;
             panel->setProperty("activeContextMode",QStringLiteral("GOLD_AUTOMATCH"));
             if(win->screen() && win->screen()->availableGeometry().width()>=1440
                && win->screen()->availableGeometry().height()>=900) {

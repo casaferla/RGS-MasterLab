@@ -23,7 +23,27 @@ ApplicationWindow {
     readonly property color border: "#2A3947"
     readonly property color textPrimary: "#E6EEF0"
     readonly property color textSecondary: "#8A97A3"
-    readonly property color accent: "#00C8FF"
+    // G1: central workspace accent, preserving the existing Mastering hue.
+    // Semantic warning/error, channel and domain colors are not theme tokens.
+    QtObject {
+        id: workspaceAccentTheme
+        readonly property color amPrimary: "#00C8FF"
+        readonly property color amBright: "#65E4FF"
+        readonly property color amDark: "#106079"
+        readonly property color rpPrimary: "#F4A340"
+        readonly property color rpBright: "#FFD18A"
+        readonly property color rpDark: "#80501C"
+        readonly property bool mastering: adaptiveContextWorkspace.matching
+        readonly property color primary: mastering ? amPrimary : rpPrimary
+        readonly property color bright: mastering ? amBright : rpBright
+        readonly property color dark: mastering ? amDark : rpDark
+        readonly property color glow: primary
+    }
+    readonly property color accent: workspaceAccentTheme.primary
+    readonly property int fixedContextColumnWidth: 250
+    readonly property int fixedChainWidth: 164
+    readonly property int fixedContextHeight: 236
+    readonly property int fixedLeftColumnWidth: fixedContextColumnWidth + fixedChainWidth + 6
     readonly property color warning: "#F2B632"
     // The reference waveform is an independently cached WAV summary.
     readonly property bool referenceWaveformActive:
@@ -1849,6 +1869,7 @@ ApplicationWindow {
                     objectName: "playPauseButton"
                     compact: false
                     primary: true
+                    accentColor: root.accent
                     iconKind: (root.monitorExclusive
                         ? root.masterTransportPlaying : playbackTransport.isPlaying)
                         ? "pause" : "play"
@@ -1866,6 +1887,7 @@ ApplicationWindow {
                 TransportButton {
                     id: stopButton
                     objectName: "stopButton"
+                    accentColor: root.accent
                     compact: false
                     iconKind: "stop"
                     enabled: root.monitorExclusive
@@ -1924,8 +1946,56 @@ ApplicationWindow {
                     handle: Rectangle { x: zoomControl.leftPadding + zoomControl.visualPosition * (zoomControl.availableWidth - width); y: zoomControl.topPadding + zoomControl.availableHeight / 2 - height / 2; width: 14; height: 14; radius: 7; color: zoomControl.enabled ? "#DDE6F3" : "#586773"; border.color: zoomControl.activeFocus ? root.accent : "#253642"; border.width: zoomControl.activeFocus ? 2 : 1 }
                 }
                 StudioIconButton { id: zoomInButton; objectName: "waveformZoomInButton"; iconKind: "zoom-in"; enabled: root.displayedWaveform.canNavigate && root.displayedWaveform.zoomPosition < 1.0; KeyNavigation.backtab: zoomControl; KeyNavigation.tab: fitSourceButton; onClicked: root.displayedWaveform.zoomIn(); Accessible.name: "Zoom in Source waveform" }
-                StudioIconButton { id: fitSourceButton; objectName: "waveformFitSourceButton"; iconKind: "fit-source"; enabled: root.displayedWaveform.canNavigate && !root.displayedWaveform.fullFit; KeyNavigation.backtab: zoomInButton; KeyNavigation.tab: auditionStartEditor.firstField; onClicked: root.displayedWaveform.fitSource(); Accessible.name: "Fit complete Source waveform" }
+                StudioIconButton { id: fitSourceButton; objectName: "waveformFitSourceButton"; iconKind: "fit-source"; enabled: root.displayedWaveform.canNavigate && !root.displayedWaveform.fullFit; KeyNavigation.backtab: zoomInButton; KeyNavigation.tab: restoreWorkspaceButton; onClicked: root.displayedWaveform.fitSource(); Accessible.name: "Fit complete Source waveform" }
                 Item { objectName: "controlStripElasticCenter"; Layout.fillWidth: true }
+                RowLayout {
+                    id: permanentWorkspaceSelector
+                    objectName: "permanentWorkspaceSelector"
+                    spacing: 4
+                    Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
+                    StudioSegmentButton {
+                        id: restoreWorkspaceButton
+                        objectName: "adaptiveModeToggle_Restoration"
+                        text: "RESTORE / PREPARE"
+                        Accessible.name: "Restore / Prepare workspace"
+                        minimumControlWidth: 138
+                        selected: !adaptiveContextWorkspace.matching
+                        accentColor: workspaceAccentTheme.rpPrimary
+                        selectedFamilyFill: true
+                        KeyNavigation.backtab: fitSourceButton
+                        KeyNavigation.tab: masteringWorkspaceButton
+                        ToolTip.text: "RAW → PREPARED workspace. Workspace selection does not change the audition signal."
+                        ToolTip.visible: adaptiveModeToggle_RestorationDwell.ready
+                        ToolTip.delay: 0
+                        StudioTooltipDwell {
+                            id: adaptiveModeToggle_RestorationDwell
+                            anchors.fill: parent
+                        }
+                        onClicked: adaptiveContextWorkspace.activeContextMode = "PREPARE_RESTORATION"
+                    }
+                    StudioSegmentButton {
+                        id: masteringWorkspaceButton
+                        objectName: "adaptiveModeToggle_Gold"
+                        text: "MASTERING"
+                        Accessible.name: "Mastering workspace"
+                        minimumControlWidth: 100
+                        selected: adaptiveContextWorkspace.matching
+                        accentColor: workspaceAccentTheme.amPrimary
+                        KeyNavigation.backtab: restoreWorkspaceButton
+                        KeyNavigation.tab: auditionStartEditor.firstField
+                        ToolTip.text: "PREPARED + REFERENCE → PROCESSED workspace. Workspace selection does not change the audition signal."
+                        ToolTip.visible: adaptiveModeToggle_GoldDwell.ready
+                        ToolTip.delay: 0
+                        StudioTooltipDwell {
+                            id: adaptiveModeToggle_GoldDwell
+                            anchors.fill: parent
+                        }
+                        onClicked: {
+                            prepareAdviceDialog.close()
+                            adaptiveContextWorkspace.activeContextMode = "GOLD_AUTOMATCH"
+                        }
+                    }
+                }
             }
         }
 
@@ -1983,7 +2053,7 @@ ApplicationWindow {
                         minutesText: root.monitorExclusive ? masterParts[1] : root.activeAuditionRegion.startMinutes
                         secondsText: root.monitorExclusive ? masterParts[2] : root.activeAuditionRegion.startSeconds
                         fractionText: root.monitorExclusive ? masterParts[3] : root.activeAuditionRegion.startFraction
-                        previousTabItem: fitSourceButton; nextTabItem: auditionEndEditor.firstField
+                        previousTabItem: masteringWorkspaceButton; nextTabItem: auditionEndEditor.firstField
                         onCommitRequested: function(hours, minutes, seconds, fraction) {
                             if(root.monitorExclusive)root.updateSharedMasterRegion("start",hours,minutes,seconds,fraction)
                             else root.activeAuditionRegion.commitStartSegments(hours,minutes,seconds,fraction)
@@ -2713,7 +2783,9 @@ ApplicationWindow {
                 Rectangle {
                     id: compactBottomLeft
                     objectName: "compactBottomLeft"
-                    Layout.preferredWidth: Math.min((root.width - 32) * 0.36, 420)
+                    Layout.minimumWidth: root.fixedLeftColumnWidth
+                    Layout.preferredWidth: root.fixedLeftColumnWidth
+                    Layout.maximumWidth: root.fixedLeftColumnWidth
                     Layout.fillHeight: true
                     color: "transparent"
 
@@ -2742,9 +2814,9 @@ ApplicationWindow {
                             id: adaptiveContextWorkspace
                             objectName: "adaptiveContextWorkspace"
                             Layout.fillWidth: true
-                            Layout.minimumHeight: 236
-                            Layout.preferredHeight: 236
-                            Layout.maximumHeight: 236
+                            Layout.minimumHeight: root.fixedContextHeight
+                            Layout.preferredHeight: root.fixedContextHeight
+                            Layout.maximumHeight: root.fixedContextHeight
                             color: root.panel
                             border.color: root.border
                             radius: 5
@@ -2772,7 +2844,34 @@ ApplicationWindow {
                                 return autoMatchActionUnderlight.visible ===
                                     (adaptiveContextWorkspace.matching && !adaptiveContextWorkspace.directMatching && root.autoMatchBreathing)
                             }
+                            function verifyWorkspaceShellGeometry() {
+                                const pos = permanentWorkspaceSelector.mapToItem(realControlStrip, 0, 0)
+                                const fit = fitSourceButton.mapToItem(realControlStrip, 0, 0)
+                                return Math.abs(width - root.fixedContextColumnWidth) <= 0.5
+                                    && Math.abs(height - root.fixedContextHeight) <= 0.5
+                                    && Math.abs(compactWaveformProxy.width - width) <= 0.5
+                                    && Math.abs(compactChainProxy.width - root.fixedChainWidth) <= 0.5
+                                    && Math.abs(compactBottomLeft.width - root.fixedLeftColumnWidth) <= 0.5
+                                    && permanentWorkspaceSelector.visible
+                                    && restoreWorkspaceButton.visible && masteringWorkspaceButton.visible
+                                    && restoreWorkspaceButton.selected === !matching
+                                    && masteringWorkspaceButton.selected === matching
+                                    && root.accent === (matching ? workspaceAccentTheme.amPrimary : workspaceAccentTheme.rpPrimary)
+                                    && pos.x >= fit.x + fitSourceButton.width
+                                    && pos.y >= 0 && pos.y + permanentWorkspaceSelector.height <= realControlStrip.height + 0.5
+                                    && Math.abs(pos.x + permanentWorkspaceSelector.width
+                                        - (realControlStrip.width - root.upperStripHorizontalPadding)) <= 1
+                            }
                             function verifyAmountLayout() {
+                                if (!verifyWorkspaceShellGeometry() || !realRegionPanel.verifyRegionLayout()) return false
+                                if (!matching) {
+                                    // RP G1 is an honest shell, not a certified restoration engine.
+                                    const guide = rpGuidanceButton.mapToItem(adaptiveContextWorkspace, 0, 0)
+                                    return rpWorkspaceContent.visible && !amWorkspaceContent.visible
+                                        && guide.x >= 0 && guide.y >= 0
+                                        && guide.x + rpGuidanceButton.width <= width + 0.5
+                                        && guide.y + rpGuidanceButton.height <= height + 0.5
+                                }
                                 if (!totalAmount.geometryValid(adaptiveContextWorkspace)
                                     || amountDomains.count !== 4
                                     || !realRegionPanel.verifyRegionLayout()) return false
@@ -2937,61 +3036,18 @@ ApplicationWindow {
                                 }
                             }
 
+                            // Retain the same AM objects and their bindings while RP is visible.
                             ColumnLayout {
+                                id: amWorkspaceContent
+                                visible: adaptiveContextWorkspace.matching
                                 anchors.fill: parent
                                 anchors.margins: 6
-                                spacing: 2
+                                spacing: adaptiveContextWorkspace.directMatching ? 4 : 2
                                 RowLayout {
                                     Layout.fillWidth: true
-                                    Layout.minimumHeight: 24
-                                    Layout.preferredHeight: 24
-                                    Layout.maximumHeight: 24
-                                    spacing: 4
-                                    StudioSegmentButton {
-                                        objectName: "adaptiveModeToggle_Restoration"
-                                        ToolTip.text: "Switch to the RAW → PREPARED workspace. Restoration controls are not active yet."
-                                        ToolTip.visible: adaptiveModeToggle_RestorationDwell.ready
-                                        ToolTip.delay: 0
-                                        StudioTooltipDwell {
-                                            id: adaptiveModeToggle_RestorationDwell
-                                            anchors.fill: parent
-                                        }
-                                        text: "Prepare"
-                                        selected: !adaptiveContextWorkspace.matching
-                                        minimumControlWidth: 0
-                                        Layout.fillWidth: true
-                                        Layout.fillHeight: true
-                                        onClicked: {
-                                            autoMatchAmounts.closeResults()
-                                            adaptiveContextWorkspace.activeContextMode = "PREPARE_RESTORATION"
-                                        }
-                                    }
-                                    StudioSegmentButton {
-                                        objectName: "adaptiveModeToggle_Gold"
-                                        ToolTip.text: "Switch to reference-guided mastering: PREPARED + REFERENCE → PROCESSED."
-                                        ToolTip.visible: adaptiveModeToggle_GoldDwell.ready
-                                        ToolTip.delay: 0
-                                        StudioTooltipDwell {
-                                            id: adaptiveModeToggle_GoldDwell
-                                            anchors.fill: parent
-                                        }
-                                        text: "AutoMatch"
-                                        selected: adaptiveContextWorkspace.matching
-                                        minimumControlWidth: 0
-                                        Layout.fillWidth: true
-                                        Layout.fillHeight: true
-                                        onClicked: {
-                                            prepareAdviceDialog.close()
-                                            adaptiveContextWorkspace.activeContextMode = "GOLD_AUTOMATCH"
-                                        }
-                                    }
-                                }
-
-                                RowLayout {
-                                    Layout.fillWidth: true
-                                    Layout.minimumHeight: 94
-                                    Layout.preferredHeight: 94
-                                    Layout.maximumHeight: 94
+                                    Layout.minimumHeight: adaptiveContextWorkspace.directMatching ? 104 : 94
+                                    Layout.preferredHeight: adaptiveContextWorkspace.directMatching ? 104 : 94
+                                    Layout.maximumHeight: adaptiveContextWorkspace.directMatching ? 104 : 94
                                     spacing: 8
                                     AmountControl {
                                         id: totalAmount
@@ -3002,9 +3058,9 @@ ApplicationWindow {
                                         knobName: "totalMatchAmountKnob"
                                         amountLabel: "Total Match"
                                         labelAbove: false
-                                        dialSize: 66
-                                        boxWidth: 62
-                                        Layout.preferredWidth: 68
+                                        dialSize: adaptiveContextWorkspace.directMatching ? 74 : 66
+                                        boxWidth: adaptiveContextWorkspace.directMatching ? 74 : 62
+                                        Layout.preferredWidth: adaptiveContextWorkspace.directMatching ? 76 : 68
                                         Layout.fillHeight: true
                                     }
                                     Item {
@@ -3273,6 +3329,44 @@ ApplicationWindow {
                                     }
                                 }
                             }
+                            ColumnLayout {
+                                id: rpWorkspaceContent
+                                objectName: "rpWorkspaceContent"
+                                visible: !adaptiveContextWorkspace.matching
+                                anchors.fill: parent
+                                anchors.margins: 10
+                                spacing: 8
+                                Label {
+                                    text: "RESTORE / PREPARE"
+                                    color: workspaceAccentTheme.rpPrimary
+                                    font.pixelSize: 12
+                                    font.weight: Font.DemiBold
+                                    Layout.fillWidth: true
+                                }
+                                Label {
+                                    text: "RAW → PREPARED"
+                                    color: root.textPrimary
+                                    font.pixelSize: 12
+                                    Layout.fillWidth: true
+                                }
+                                Label {
+                                    text: "Restoration DSP controls are not yet connected. No restoration action is performed by switching workspace."
+                                    color: root.textSecondary
+                                    font.pixelSize: 11
+                                    wrapMode: Text.WordWrap
+                                    Layout.fillWidth: true
+                                }
+                                Item { Layout.fillHeight: true }
+                                StudioButton {
+                                    id: rpGuidanceButton
+                                    objectName: "rpSampleRateRamGuidance"
+                                    text: "Sample rate / RAM…"
+                                    Layout.fillWidth: true
+                                    accentColor: workspaceAccentTheme.rpPrimary
+                                    enabled: !!root.appMemoryAdvisor
+                                    onClicked: prepareAdviceDialog.open()
+                                }
+                            }
                         }
                     }
 
@@ -3281,9 +3375,9 @@ ApplicationWindow {
                         id: compactChainProxy
                         objectName: "compactChainContainer"
                         target: realDspWorkspace.chainSelector
-                        Layout.minimumWidth: 164
-                        Layout.preferredWidth: 164
-                        Layout.maximumWidth: 164
+                        Layout.minimumWidth: root.fixedChainWidth
+                        Layout.preferredWidth: root.fixedChainWidth
+                        Layout.maximumWidth: root.fixedChainWidth
                         Layout.fillHeight: true
                     }
                 }
@@ -3307,7 +3401,7 @@ ApplicationWindow {
                         y: Math.max(8, parent.height - height - 30)
                         width: Math.min(520, parent.width - 24)
                         height: Math.min(380, parent.height - 48)
-                        visible: autoMatchAmounts.resultsRequested && !!root.appAutoMatchModel
+                        visible: adaptiveContextWorkspace.matching && autoMatchAmounts.resultsRequested && !!root.appAutoMatchModel
                             && (root.appAutoMatchModel.canAdopt || root.appAutoMatchModel.transferBusy
                                 || root.appAutoMatchModel.transferReady)
                         z: 3
