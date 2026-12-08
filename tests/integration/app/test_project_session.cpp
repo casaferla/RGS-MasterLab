@@ -1260,6 +1260,81 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             qInfo("MBEQ Product Apply witness: outcome=%s modules=%zu bands=%zu archive_pcm_exact=1",
                 modules?"mbeq_applied":"other_dsp_applied",modules,bands);
             qInfo("%s",qPrintable(report));
+            // CI302 established this positive blind witness. Repeating
+            // the endpoint is a lifecycle regression, not a score target.
+            // Every previously accepted MBEQ band is immutable; only an
+            // independently qualified Tonal residual may append new IDs.
+            if(!modules)return;
+            for(const int domain:{0,-1}){
+                const auto beforeBindings=session.masteringChainState->execution_bindings();
+                const auto beforeIds=ids();
+                const auto nodes=session.masteringChainState->chain().instances();
+                const std::vector<dsp::ModuleInstance> beforeNodes(nodes.begin(),nodes.end());
+                const auto beforePcm=session.selector.processed_realization_snapshot();QVERIFY(beforePcm);
+                vm.refresh();
+                QVERIFY2(domain==0?vm.startDomain(0):vm.startJoint(),qPrintable(vm.error_text()));
+                QTRY_VERIFY_WITH_TIMEOUT(!vm.busy(),600000);
+                QVERIFY(ids()==beforeIds&&session.masteringChainState->execution_bindings()==beforeBindings);
+                QVERIFY(session.selector.processed_realization_snapshot()==beforePcm);
+                const auto* label=domain==0?"Sequential-Tonal":"Joint";
+                if(!vm.can_adopt()){
+                    const auto status=vm.status_text();
+                    QVERIFY2(status==QStringLiteral("NO ADMISSIBLE CANDIDATE")||
+                        status==QStringLiteral("NO IMPROVING CANDIDATE")||
+                        status==QStringLiteral("NO FINAL CANDIDATE")||
+                        status==QStringLiteral("NO CORRECTION REQUIRED")||
+                        status==QStringLiteral("OBJECTIVE UNAVAILABLE"),
+                        qPrintable(status+QStringLiteral(" / ")+vm.error_text()+QStringLiteral("\n")+vm.failure_diagnostics_text()));
+                    QVERIFY2(!vm.failure_diagnostics_text().contains(QStringLiteral("Host terminal: verified_candidate")),
+                        qPrintable(vm.failure_diagnostics_text()));
+                    qInfo("MBEQ retained Product %s: outcome=unchanged prior_bands_exact=1",label);
+                    continue;
+                }
+                QVERIFY2(vm.adopt(),qPrintable(vm.error_text()));
+                QTRY_VERIFY_WITH_TIMEOUT(!vm.busy(),360000);
+                QVERIFY2(vm.status_text()==QStringLiteral("NUMERICAL CHECK PASSED"),
+                    qPrintable(vm.status_text()+QStringLiteral(" / ")+vm.error_text()+QStringLiteral("\n")+vm.failure_diagnostics_text()));
+                const auto next=session.masteringChainState->execution_bindings();
+                const auto nextNodes=session.masteringChainState->chain().instances();
+                std::size_t preserved=0U,appended=0U;
+                for(std::size_t i=0;i<beforeBindings.size();++i){
+                    const auto* prior=std::get_if<dsp::MultiBandEqParameters>(&beforeBindings[i].parameters);
+                    if(!prior)continue;
+                    const auto found=std::find_if(next.begin(),next.end(),[&](const auto& binding){
+                        return binding.instance_id==beforeBindings[i].instance_id;
+                    });
+                    QVERIFY(found!=next.end());
+                    const auto k=static_cast<std::size_t>(found-next.begin());
+                    QVERIFY(nextNodes[k]==beforeNodes[i]);
+                    const auto* now=std::get_if<dsp::MultiBandEqParameters>(&found->parameters);
+                    QVERIFY(now&&now->bands().size()>=prior->bands().size()&&now->bands().size()<=32U);
+                    QVERIFY(std::equal(prior->bands().begin(),prior->bands().end(),now->bands().begin()));
+                    preserved+=prior->bands().size();appended+=now->bands().size()-prior->bands().size();
+                }
+                QVERIFY(preserved>=bands);
+                const auto pcm=session.selector.processed_realization_snapshot();QVERIFY(pcm&&pcm!=beforePcm);
+                const auto hash=app::internal::native_pcm_sha256(pcm->view());
+                QVERIFY(vm.verification_diagnostics_text().contains(QStringLiteral("PROCESSED native PCM SHA256: ")+hash));
+                qInfo("MBEQ retained Product %s: outcome=applied prior_bands_exact=1 preserved=%zu appended=%zu",
+                    label,preserved,appended);
+            }
+            const auto finalBindings=session.masteringChainState->execution_bindings();
+            const auto finalIds=ids();
+            const auto finalPcm=session.selector.processed_realization_snapshot();QVERIFY(finalPcm);
+            const auto finalDigest=app::internal::native_pcm_sha256(finalPcm->view());
+            const auto finalArchive=dir.filePath(QStringLiteral("mbeq-product-retained.rgsml"));
+            session.project.saveProjectAs(QUrl::fromLocalFile(finalArchive));
+            QVERIFY2(QFileInfo::exists(finalArchive),qPrintable(session.project.error_message()));
+            session.project.openProject(QUrl::fromLocalFile(finalArchive));
+            QVERIFY2(session.project.error_message().isEmpty(),qPrintable(session.project.error_message()));
+            QVERIFY(ids()==finalIds&&session.masteringChainState->execution_bindings()==finalBindings);
+            QVERIFY(M18ProductCompleteBinding::reconcile_after_product_mutation(controllers,fanout));
+            session.previewController->request_preview();
+            QTRY_VERIFY_WITH_TIMEOUT(session.project.private_m12_audition_publication()==
+                app::ProjectSessionViewModel::M12AuditionPublication::ready,180000);
+            const auto finalReadback=session.selector.processed_realization_snapshot();QVERIFY(finalReadback);
+            QCOMPARE(app::internal::native_pcm_sha256(finalReadback->view()),finalDigest);
+            qInfo("MBEQ retained Product archive: exact IDs bindings PCM PASS");
             return;
         }
         if(defaultChainSmoke){
