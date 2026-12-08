@@ -3430,6 +3430,8 @@ core::Result<project::ProjectSnapshot> ProjectSessionViewModel::capture_private_
     const l3_automatch::canonical::ActualProductReadback& readback)
 {
     using R=core::Result<project::ProjectSnapshot>;
+    const auto& evidenceEpochProbe=m18CanonicalReadbackEpochProbe_?
+        m18CanonicalReadbackEpochProbe_:m18CanonicalEpochProbe_;
     const auto fail=[] {return R::failure(core::Error{core::ErrorCode::InvalidState,
         "L3_CANONICAL_ACTUAL_PROJECT_READBACK_STALE"});};
     if(QThread::currentThread()!=thread()||m18ProjectOperationActive_||
@@ -3440,7 +3442,7 @@ core::Result<project::ProjectSnapshot> ProjectSessionViewModel::capture_private_
        !masteringChainState_||!previewController_||
        !canonicalHistory_||!canonicalHistory_->applied()||
        canonicalHistoryEpoch_!=m12ProductOwnershipEpoch_||
-       !m18CanonicalEpochProbe_||!m18CanonicalEpochProbe_(readback.publication_epoch())||
+       !evidenceEpochProbe||!evidenceEpochProbe(readback.publication_epoch())||
        previewController_->private_m12_product_preview_ticket()||
        previewController_->private_manual_transfer_preview_ticket()||
        !previewController_->snapshot_provider()||
@@ -3451,7 +3453,7 @@ core::Result<project::ProjectSnapshot> ProjectSessionViewModel::capture_private_
     if(!snapshot||!readback.transaction().staged_after_matches(*snapshot.value(),*masteringChainState_,
         canonicalHistory_->linked_graph(),{})||
         !canonicalHistory_->matches(*snapshot.value(),*masteringChainState_,canonicalHistory_->linked_graph(),{})||
-        !m18CanonicalEpochProbe_(readback.publication_epoch())||
+        !evidenceEpochProbe(readback.publication_epoch())||
         !private_m21_processed_scope_current(readback.actual()))return fail();
     return snapshot;
 }

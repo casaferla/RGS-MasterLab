@@ -152,6 +152,13 @@ public:
         if(QThread::currentThread()!=thread()||m18ProjectOperationActive_)return;
         m18CanonicalEpochProbe_=std::move(probe);
     }
+    // Read-only evidence probe: pure audition switches may preserve PCM evidence.
+    // Never use this probe for checkpoint, Apply, Undo or export authorization.
+    void set_private_canonical_readback_epoch_probe(M18CanonicalEpochProbe probe)
+    {
+        if(QThread::currentThread()!=thread()||m18ProjectOperationActive_)return;
+        m18CanonicalReadbackEpochProbe_=std::move(probe);
+    }
     [[nodiscard]] bool m18_open_batch_installed() const noexcept
     {return static_cast<bool>(m18ProjectOpenBatchBegin_);}
     [[nodiscard]] bool m18_save_batch_installed() const noexcept
@@ -395,6 +402,7 @@ private:
     M18ProjectSaveAdmission m18ProjectSaveAdmission_;
     M18ProjectSaveBatchBegin m18ProjectSaveBatchBegin_;
     M18CanonicalEpochProbe m18CanonicalEpochProbe_;
+    M18CanonicalEpochProbe m18CanonicalReadbackEpochProbe_;
     // Owner-thread only, scoped to one Open/Save command including
     // synchronous signals and filesystem readback. With any M18 policy
     // installed, nested Project operations fail before another admission.

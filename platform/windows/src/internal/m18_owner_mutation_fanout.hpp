@@ -116,14 +116,15 @@ public:
 
     // Read-only, weak-lifetime owner epoch probe for synchronous
     // canonical ProjectSession preflight. It cannot grant a write lease.
-    [[nodiscard]] std::function<bool(std::uint64_t)> canonical_epoch_probe() const {
-        return [weak=std::weak_ptr<Shared>{shared_}](std::uint64_t expected) {
+    [[nodiscard]] std::function<bool(std::uint64_t)> canonical_epoch_probe(bool readbackOnly=false) const {
+        return [weak=std::weak_ptr<Shared>{shared_},readbackOnly](std::uint64_t expected) {
             const auto state=weak.lock();
             return state&&expected&&std::this_thread::get_id()==state->ownerThread&&
                 !state->retired.load(std::memory_order_acquire)&&!state->admitting&&
                 !state->projectOpenActive.load(std::memory_order_acquire)&&
                 !state->sourceCommitActive.load(std::memory_order_acquire)&&
-                state->epoch==expected&&state->authority&&state->identity.valid()&&
+                (state->epoch==expected||(readbackOnly&&expected<=state->epoch&&
+                    state->lastNonAuditionEpoch<=expected))&&state->authority&&state->identity.valid()&&
                 state->authority->can_install_full_product_guards(state->epoch,state->identity);
         };
     }

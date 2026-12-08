@@ -81,6 +81,7 @@ struct M18ProductUpstreamBinding final {
         c.project.set_private_m18_project_open_batch_begin(f.project_open_batch());
         c.project.set_private_m18_project_save_batch_begin(f.project_save_batch());
         c.project.set_private_canonical_epoch_probe(f.canonical_epoch_probe());
+        c.project.set_private_canonical_readback_epoch_probe(f.canonical_epoch_probe(true));
         c.source.set_private_m18_source_batch_begin(f.source_commit_batch());
         c.rate.set_private_m18_rate_mutation_admission(f.rate_admission());
         c.chain.set_private_m18_chain_mutation_admission(f.status_admission());
@@ -109,6 +110,7 @@ private:
         c.chain.set_private_m18_chain_mutation_admission({});
         c.rate.set_private_m18_rate_mutation_admission({});
         c.source.set_private_m18_source_batch_begin({});
+        c.project.set_private_canonical_readback_epoch_probe({});
         c.project.set_private_canonical_epoch_probe({});
         c.project.set_private_m18_project_save_batch_begin({});
         c.project.set_private_m18_project_open_batch_begin({});

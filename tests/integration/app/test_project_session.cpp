@@ -4935,6 +4935,22 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                 QVERIFY(session.selector.processed_realization_snapshot()==actual&&session.selector.processed_realization_id()==actualId);
                 QVERIFY(session.selector.prepared_realization_snapshot()==prepared);
                 qInfo("Canonical actual numerical: 27 bindings, proximity, M16, protected and stereo PASS; provisional only");
+                // A/B/reference listening does not replace the exact PCM or graph.
+                // The strict transaction epoch remains retired; only readback may survive.
+                for(const auto target:{app::AuditionTarget::PROCESSED,app::AuditionTarget::PREPARED,
+                                       app::AuditionTarget::GOLD,app::AuditionTarget::PROCESSED}) {
+                    QVERIFY(session.selector.switch_to(target));
+                    action.poll();
+                    QVERIFY(action.phase()==Phase::numerical_pass);
+                    QVERIFY(action.numerical_evidence()&&action.numerical_evidence()->pcm_sha256==measuredDigest);
+                    QCOMPARE(ui.achieved_match(),achievedUi);
+                    QVERIFY(session.project.private_canonical_actual_readback_current(*readback));
+                    QVERIFY(session.selector.processed_realization_snapshot()==actual&&session.selector.processed_realization_id()==actualId);
+                    QVERIFY(session.selector.prepared_realization_snapshot()==prepared);
+                }
+                QVERIFY(!fanout.canonical_epoch_probe()(readback->publication_epoch()));
+                QVERIFY(fanout.canonical_epoch_probe(true)(readback->publication_epoch()));
+                qInfo("Canonical audition closure: exact PCM and five scores retained across A/B/reference");
                 // A later artistic amount edit is a preference, not a DSP mutation.
                 const QVariantList nextAmounts{61,73,0,89,97};
                 QVERIFY(session.project.setAutoMatchAmounts(nextAmounts));
