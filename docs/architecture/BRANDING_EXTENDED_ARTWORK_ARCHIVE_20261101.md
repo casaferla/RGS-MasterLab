@@ -26,3 +26,7 @@ Attachments were labeled `.png` by their uploading names but contain JPEG/JFIF b
 ## Other archive
 RGS ContentBox operational handoff: https://docs.google.com/document/d/1D3jbgKd4DMVxdFG8ZMYwsnPPNguzb13tFOPLqPhICkM/edit — indexed this same manifest and names.
 Original binary images remain stored in personal Library rather than in the public GitHub repository or public CI artifacts.
+
+## 2026-12-08 — PO compact header typography correction
+
+The live header is not a baked variant of the archived JPEG artwork: Main composes the 40px badge and a QML wordmark separately. PO requests aligned right edges for RGS MasterLab / Reference Guided Sound and a softer luminous gold separator consistent with existing underlight. Canonical scalable compact wordmark source is now `ui/qml/StudioBrandLockup.qml`, referenced by Main and registered in the UI resource module. The archived November originals remain immutable and are NOT claimed to contain the revised wordmark; any revised high-resolution banner derivative must be exported separately from approved artwork rather than replacing original JPEGs. Existing 40/64/96px badge and Windows ICO untouched (no typography outside the badge in these runtime raster assets). Static gold gradient independent of workspace accent.

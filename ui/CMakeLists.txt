@@ -45,6 +45,7 @@ qt_add_qml_module(rgsml_ui
         qml/StudioTooltipDwell.qml
         qml/StudioSegmentButton.qml
         qml/StudioWorkspaceButton.qml
+        qml/StudioBrandLockup.qml
         qml/StudioToggle.qml
         qml/TruePeakMeterEditor.qml
         qml/TruePeakLimiterEditor.qml

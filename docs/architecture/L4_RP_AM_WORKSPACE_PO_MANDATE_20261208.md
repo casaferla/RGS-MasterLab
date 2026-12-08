@@ -94,3 +94,7 @@ Il PO approva esplicitamente l'inversione delle righe 1 e 3 del mandato iniziale
 ## Revisione PO icone Workspace
 
 RP: approvato disegno alternativo traccia irregolare a sinistra → traccia regolare a destra, sparkle di riparazione. AM: scartati i fader per somiglianza PEQ, approvata proposta 2 disco → disco master, a condizione di mantenere tutti i dettagli del disegno ingrandito: cerchio e foro centrale a sinistra, arco di solco, freccia, cerchio/solco concentrico/foro centrale a destra, sparkle. Nessuna forma d'onda AM. Ottimizzare contrasto e spessori per pixel reali; slot icona 30px proposto al posto di 25, senza cambiare pulsanti 186×42 né header 48; verifica screenshot effettivo, non mockup. Glow AM sulla faccia del pulsante, non sui minuti anelli.
+
+## PO header wordmark refinement
+
+Align left and right ends of RGS MasterLab and Reference Guided Sound through native font metrics and optical tracking (subpixel fit), preserving the subtitle, emblem, header height and identity. Replace flat gold rule with symmetric five-stop faded core and soft halo, same visual grammar as AutoMatch underlight, always static gold. Locate and preserve archived high-resolution originals; live wordmark now a reusable resolution-independent source, not a raster substitute. Verify actual header geometry and pixels in Product, including enlarged/high-DPI when supported.

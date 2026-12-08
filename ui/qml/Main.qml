@@ -2231,35 +2231,13 @@ ApplicationWindow {
                         opacity: 0.8
                     }
                 }
-                Column {
+                StudioBrandLockup {
                     id: headerBrandLockup
                     objectName: "headerBrandLockup"
+                    titleColor: root.textPrimary
                     Layout.alignment: Qt.AlignVCenter
-                    Layout.preferredWidth: Math.max(brandTitle.implicitWidth,
-                                                    brandSubtitle.implicitWidth)
-                    spacing: 1
-                    Label {
-                        id: brandTitle
-                        text: "RGS MasterLab"
-                        color: root.textPrimary
-                        font.family: "Segoe UI"
-                        font.pixelSize: 18
-                        font.weight: Font.DemiBold
-                    }
-                    Rectangle {
-                        objectName: "headerBrandGoldDivider"
-                        width: headerBrandLockup.width
-                        height: 2
-                        radius: 1
-                        color: "#F0B73B"
-                    }
-                    Label {
-                        id: brandSubtitle
-                        text: "Reference Guided Sound"
-                        color: "#A8D7F4"
-                        font.family: "Segoe UI"
-                        font.pixelSize: 12
-                    }
+                    Layout.preferredWidth: implicitWidth
+                    Layout.preferredHeight: implicitHeight
                 }
 
                 MenuBar {
@@ -2907,6 +2885,7 @@ ApplicationWindow {
                                     selector: rect(permanentWorkspaceSelector, applicationHeader),
                                     auditionSelector: rect(auditionTargetSelector, realControlStrip),
                                     sourceImport: rect(sourceOpenButton, root.contentItem),
+                                    brand: headerBrandLockup.visualDiagnostics(),
                                     fit: rect(fitSourceButton, realControlStrip),
                                     selected: [restoreWorkspaceButton.selected,masteringWorkspaceButton.selected],
                                     accents: [String(root.accent),String(playPauseButton.accentColor),String(auditionStartEditor.accentColor),String(auditionEndEditor.accentColor),String(loopRegionCheckBox.accentColor)],
@@ -2944,6 +2923,7 @@ ApplicationWindow {
                                     && restoreWorkspaceButton.selected === !matching
                                     && masteringWorkspaceButton.selected === matching
                                     && Qt.colorEqual(root.accent, matching ? workspaceAccentTheme.amPrimary : workspaceAccentTheme.rpPrimary)
+                                    && headerBrandLockup.verifyBrandGeometry()
                                     && pos.x >= menuPos.x + desktopMenu.width
                                     && pos.y >= 0 && pos.y + permanentWorkspaceSelector.height <= applicationHeader.height + 0.5
                                     && Math.abs(pos.x + permanentWorkspaceSelector.width - (applicationHeader.width - 12)) <= 1
