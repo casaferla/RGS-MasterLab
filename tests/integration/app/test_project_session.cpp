@@ -4080,7 +4080,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                             100.0*comparison.alternate_proximity[domain].value_or(missing));
                     QVERIFY(result.search.refinement);
                     QCOMPARE(result.search.qualification_attempts,result.search.screen.trials.size()+complementCount+
-                        result.search.refinement_attempts());
+                        repairCount+result.search.refinement_attempts());
                     QVERIFY(result.search.refinement_attempts()<=12U);
                     joined+=discarded.joined_attempts;companions+=discarded.companion_completed;fallbacks+=discarded.serial_fallbacks;
                     witness.push_back(std::to_string(result.search.tonal_alternate_selected));
