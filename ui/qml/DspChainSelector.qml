@@ -608,7 +608,9 @@ Rectangle {
                                 objectName: "dspChainStateText_" + rowItem.modelIndex
                                 anchors.left: parent.left
                                 anchors.right: parent.right
-                                anchors.rightMargin: rowItem.removalTarget ? 24 : 0
+                                // Text layout ends 14px from the tile edge; the 24px corner
+                                // hit area ends 1px from the edge, so reserve only the overlap.
+                                anchors.rightMargin: rowItem.removalTarget ? 11 : 0
                                 // The former 21px well clipped the second
                                 // line of Streaming TP Limiter. Keep 52px rows:
                                 // title [8,24], status [25,51], 1px bottom.
@@ -640,50 +642,7 @@ Rectangle {
                                 }
                             }
 
-                            // Fixed lower-right hit area. It does not compete
-                            // with the 16px title track or the error indicator.
-                            Button {
-                                id: removeModuleButton
-                                objectName: "dspChainRemoveButton_" + rowItem.modelIndex
-                                // Keep the 24px reservation even when the
-                                // control is hidden. Hover on the button
-                                // itself holds visibility when leaving rowMouse.
-                                visible: rowItem.removalTarget && (rowItem.isSelected ||
-                                    rowItem.activeFocus || rowMouse.containsMouse || hovered || activeFocus)
-                                enabled: rowItem.canRemove && !rowItem.candidateEvaluating
-                                anchors.right: parent.right
-                                y: 25
-                                width: 24
-                                height: 24
-                                hoverEnabled: true
-                                activeFocusOnTab: true
-                                padding: 0
-                                Accessible.name: "Remove DSP module"
-                                background: Rectangle {
-                                    radius: 3
-                                    color: removeModuleButton.hovered || removeModuleButton.activeFocus
-                                        ? "#26394A" : "transparent"
-                                }
-                                contentItem: Item {
-                                    StudioIcon {
-                                        anchors.centerIn: parent
-                                        width: 15
-                                        height: 15
-                                        kind: "remove-dsp"
-                                        strokeColor: !removeModuleButton.enabled ? "#607181" : removeModuleButton.hovered ? "#F27683" : "#A6B2BF"
-                                    }
-                                }
-                                onClicked: {
-                                    if (!rowItem.canRemove || !rowItem.moduleAdapter) return
-                                    removeModuleConfirmation.targetInstanceId = rowItem.moduleAdapter.instanceId
-                                    removeModuleConfirmation.targetName = rowItem.moduleAdapter.displayName
-                                    removeModuleConfirmation.open()
-                                }
-                                ToolTip.text: removeModuleButton.enabled ? "Remove DSP module" : "Stop playback and finish the current operation before removing a DSP"
-                                ToolTip.visible: hovered && removeDwell.ready
-                                ToolTip.delay: 0
-                                StudioTooltipDwell { id: removeDwell; anchors.fill: parent }
-                            }
+
                         }
 
                                                 // Error indicator reserves its slot even when hidden.
@@ -702,6 +661,55 @@ Rectangle {
                                 color: "#F27683"
                             }
                         }
+                    }
+                    // Anchor directly to the tile, not the inner text layout.
+                    // Preserve the full hit area and move the glyph into the corner.
+                    Button {
+                        id: removeModuleButton
+                        objectName: "dspChainRemoveButton_" + rowItem.modelIndex
+                        // Keep the 24px reservation even when the
+                        // control is hidden. Hover on the button
+                        // itself holds visibility when leaving rowMouse.
+                        visible: rowItem.removalTarget && (rowItem.isSelected ||
+                            rowItem.activeFocus || rowMouse.containsMouse || hovered || activeFocus)
+                        enabled: rowItem.canRemove && !rowItem.candidateEvaluating
+                        anchors.right: rowItem.right
+                        anchors.rightMargin: 1
+                        anchors.bottom: rowItem.bottom
+                        anchors.bottomMargin: 1
+                        z: 2
+                        width: 24
+                        height: 24
+                        hoverEnabled: true
+                        activeFocusOnTab: true
+                        padding: 0
+                        Accessible.name: "Remove DSP module"
+                        background: Rectangle {
+                            radius: 3
+                            color: removeModuleButton.hovered || removeModuleButton.activeFocus
+                                ? "#26394A" : "transparent"
+                        }
+                        contentItem: Item {
+                            StudioIcon {
+                                anchors.centerIn: parent
+                                anchors.horizontalCenterOffset: 1.5
+                                anchors.verticalCenterOffset: 1.5
+                                width: 15
+                                height: 15
+                                kind: "remove-dsp"
+                                strokeColor: !removeModuleButton.enabled ? "#607181" : removeModuleButton.hovered ? "#F27683" : "#A6B2BF"
+                            }
+                        }
+                        onClicked: {
+                            if (!rowItem.canRemove || !rowItem.moduleAdapter) return
+                            removeModuleConfirmation.targetInstanceId = rowItem.moduleAdapter.instanceId
+                            removeModuleConfirmation.targetName = rowItem.moduleAdapter.displayName
+                            removeModuleConfirmation.open()
+                        }
+                        ToolTip.text: removeModuleButton.enabled ? "Remove DSP module" : "Stop playback and finish the current operation before removing a DSP"
+                        ToolTip.visible: hovered && removeDwell.ready
+                        ToolTip.delay: 0
+                        StudioTooltipDwell { id: removeDwell; anchors.fill: parent }
                     }
                 }
     }
