@@ -1,6 +1,7 @@
 #include "audition_region_view_model.hpp"
 #include "internal/m18_product_controller_binding.hpp"
 #include "internal/rp_raw_dc_owner_request.hpp"
+#include "internal/rp_pcm_memory_policy.hpp"
 #include "audition_source_selector.hpp"
 #include "gold_selection_view_model.hpp"
 #include "playback_transport_view_model.hpp"
@@ -187,6 +188,7 @@ private slots:
     void availabilityCuesSwitchingAndFallbackAreTruthful();
     void rpRawDcObservationUsesDecodedSource();
     void rpImmutableRawRetentionUsesActualDecode();
+    void rpNativePcmMemoryProjectionCountsOnlyNewBytes();
     void rpRawDcOwnerRequestUsesSelectedMetadata();
     void rpRawDcBoundProductSourceGeneration();
     void m18GoldClearFallbackRequiresSingleMutationAdmission();
@@ -862,6 +864,57 @@ void AuditionSourceSelectorTest::rpRawDcOwnerRequestUsesSelectedMetadata()
     });
     worker.join();
     QVERIFY(foreignRefused);
+}
+
+void AuditionSourceSelectorTest::rpNativePcmMemoryProjectionCountsOnlyNewBytes()
+{
+    using namespace app::internal;
+    using Kind=audio::MonitoringMemoryAdviceKind;
+    constexpr std::uint64_t mib=1024ULL*1024;
+    for(const auto rate:{44100U,48000U,88200U,96000U,176400U,192000U}){
+        for(const auto layout:{audio::ChannelLayout::MONO_C,audio::ChannelLayout::STEREO_LR}){
+            const auto frames=core::FrameCount::create(static_cast<std::int64_t>(rate)*600);
+            QVERIFY(frames);
+            const auto bytes=static_cast<std::uint64_t>(rate)*600U*8U*
+                (layout==audio::ChannelLayout::MONO_C?1U:2U);
+            const audio::MonitoringMemoryObservation available{8ULL*1024*mib,6ULL*1024*mib,256*mib};
+            const auto start=project_rp_pcm_memory(*frames.value(),layout,RpPcmPhase::before_source_decode,available);
+            const auto decoded=project_rp_pcm_memory(*frames.value(),layout,RpPcmPhase::decoded_raw_resident,available);
+            const auto replace=project_rp_pcm_memory(*frames.value(),layout,RpPcmPhase::before_prepared_replacement,available);
+            QVERIFY(start&&decoded&&replace);
+            QCOMPARE(start.value()->one_native_pcm_bytes,bytes);
+            QCOMPARE(start.value()->new_native_pcm_bytes,2*bytes);
+            QCOMPARE(start.value()->resident_native_pcm_bytes,std::uint64_t{0});
+            QCOMPARE(decoded.value()->resident_native_pcm_bytes,bytes);
+            QCOMPARE(decoded.value()->new_native_pcm_bytes,bytes);
+            QCOMPARE(replace.value()->resident_native_pcm_bytes,2*bytes);
+            QCOMPARE(replace.value()->new_native_pcm_bytes,bytes);
+            QCOMPARE(replace.value()->known_peak_native_pcm_bytes,3*bytes);
+            QVERIFY(replace.value()->kind==decoded.value()->kind);
+            QVERIFY(start.value()->kind==audio::classify_monitoring_memory(2*bytes,available));
+        }
+    }
+    const auto frames=core::FrameCount::create(32*mib); // mono buffer = 256 MiB
+    QVERIFY(frames);
+    const auto before=project_rp_pcm_memory(*frames.value(),audio::ChannelLayout::MONO_C,
+        RpPcmPhase::before_source_decode,{1024*mib,768*mib,0});
+    const auto after=project_rp_pcm_memory(*frames.value(),audio::ChannelLayout::MONO_C,
+        RpPcmPhase::decoded_raw_resident,{1024*mib,768*mib,0});
+    QVERIFY(before&&after);
+    QVERIFY(before.value()->kind==Kind::DISCOURAGED_INSUFFICIENT_HEADROOM);
+    QVERIFY(after.value()->kind==Kind::CAUTION_LIMITED_HEADROOM);
+    QCOMPARE(after.value()->safe_budget_before_new_pcm_bytes,256*mib);
+    const auto unknown=project_rp_pcm_memory(*frames.value(),audio::ChannelLayout::MONO_C,
+        RpPcmPhase::decoded_raw_resident,{1024*mib,0,0});
+    QVERIFY(unknown&&unknown.value()->kind==Kind::UNKNOWN);
+    const auto huge=core::FrameCount::create(std::numeric_limits<std::int64_t>::max());
+    QVERIFY(huge);
+    QVERIFY(!project_rp_pcm_memory(*huge.value(),audio::ChannelLayout::STEREO_LR,
+        RpPcmPhase::before_source_decode,{}));
+    const auto overflowPeak=core::FrameCount::create(std::numeric_limits<std::int64_t>::max()/8);
+    QVERIFY(overflowPeak);
+    QVERIFY(!project_rp_pcm_memory(*overflowPeak.value(),audio::ChannelLayout::MONO_C,
+        RpPcmPhase::before_prepared_replacement,{}));
 }
 
 void AuditionSourceSelectorTest::rpImmutableRawRetentionUsesActualDecode()

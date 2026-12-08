@@ -184,7 +184,7 @@ jobs:
           # RP isolated DSP development: qualify current native SHA only.
           # Compare cumulative changes from last integrated green Product.
           rp=false
-          rp_base=2de3f9b876184a7cc44ca875d0755f106fc75ee4
+          rp_base=ebf39d0ea1a81de2e21fc6d7e0312be872f36fff
           if [[ "$GITHUB_EVENT_NAME" == push && "$RGSML_MUSIC_HEAD_MESSAGE" == *'[rp=focused]'* ]] &&
              grep -qx 'profile=product-only' "$GITHUB_OUTPUT" &&
              grep -qx 'run_music=false' "$GITHUB_OUTPUT" &&
@@ -291,7 +291,7 @@ jobs:
           $code=$LASTEXITCODE
           if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report -Tail 100 | Write-Host }
           if ($code -ne 0 -or !(Test-Path -LiteralPath $report)) { throw "RP_OWNER_TEST_FAILURE=$code" }
-          foreach ($marker in @('rpRawDcObservationUsesDecodedSource','rpRawDcOwnerRequestUsesSelectedMetadata','rpRawDcBoundProductSourceGeneration','rpImmutableRawRetentionUsesActualDecode')) {
+          foreach ($marker in @('rpRawDcObservationUsesDecodedSource','rpRawDcOwnerRequestUsesSelectedMetadata','rpRawDcBoundProductSourceGeneration','rpImmutableRawRetentionUsesActualDecode','rpNativePcmMemoryProjectionCountsOnlyNewBytes')) {
             if (!(Select-String -LiteralPath $report -Pattern "PASS\s+:.*::$marker\(" -Quiet)) { throw "RP_OWNER_WITNESS_MISSING=$marker" }
           }
       - name: Build actual Product Release with exact CI provenance
