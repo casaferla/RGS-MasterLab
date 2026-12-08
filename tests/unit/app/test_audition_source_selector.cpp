@@ -186,6 +186,7 @@ class AuditionSourceSelectorTest final : public QObject {
 private slots:
     void availabilityCuesSwitchingAndFallbackAreTruthful();
     void rpRawDcObservationUsesDecodedSource();
+    void rpImmutableRawRetentionUsesActualDecode();
     void rpRawDcOwnerRequestUsesSelectedMetadata();
     void rpRawDcBoundProductSourceGeneration();
     void m18GoldClearFallbackRequiresSingleMutationAdmission();
@@ -861,6 +862,60 @@ void AuditionSourceSelectorTest::rpRawDcOwnerRequestUsesSelectedMetadata()
     });
     worker.join();
     QVERIFY(foreignRefused);
+}
+
+void AuditionSourceSelectorTest::rpImmutableRawRetentionUsesActualDecode()
+{
+    using Retention=app::AuditionSourceSelector::RawRetention;
+    for(const auto rate:{44100U,48000U,88200U,96000U,176400U,192000U}){
+        for(const auto channels:{1U,2U}){
+            QTemporaryDir directory;
+            QVERIFY(directory.isValid());
+            const auto path=write_valid_wav(directory,QStringLiteral("rp-raw.wav"),1,rate,
+                static_cast<std::uint16_t>(channels));
+            QVERIFY(!path.isEmpty());
+            auto service=std::make_unique<FakePlaybackService>();
+            app::PlaybackTransportViewModel transport{std::move(service)};
+            app::AuditionSourceSelector selector{&transport};
+            QVERIFY(!selector.raw_source_snapshot());
+            QVERIFY(selector.source_committed(reference_for(path),nullptr,Retention::retain_immutable));
+            const auto first=selector.raw_source_snapshot();
+            const auto prepared=selector.prepared_realization_snapshot();
+            QVERIFY(first&&first->pcm&&prepared);
+            QVERIFY(first->resource.same_resource_identity(reference_for(path)));
+            QVERIFY(first->selector_source_epoch!=0);
+            QVERIFY(first->pcm->view().format()==prepared->view().format());
+            QVERIFY(first->pcm->view().absolute_range()==prepared->view().absolute_range());
+            QCOMPARE(first->pcm->view().format().sample_rate().value(),static_cast<std::int64_t>(rate));
+            for(std::size_t channel=0;channel<channels;++channel){
+                const auto raw=first->pcm->view().channel(channel);
+                const auto prep=prepared->view().channel(channel);
+                QVERIFY(raw&&prep);
+                QCOMPARE(raw.value()->size(),prep.value()->size());
+                for(std::size_t i=0;i<raw.value()->size();++i)
+                    QCOMPARE((*raw.value())[i],(*prep.value())[i]);
+            }
+            QCOMPARE(first->pcm->view().channel(0).value()->front(),1.0/32768.0);
+            bool foreignRefused=false;
+            std::thread worker([&]{foreignRefused=!selector.raw_source_snapshot();});
+            worker.join();
+            QVERIFY(foreignRefused);
+            // Replacing the same path must create a different RAW owner.
+            QVERIFY(QFile::remove(path));
+            QCOMPARE(write_valid_wav(directory,QStringLiteral("rp-raw.wav"),7,rate,
+                static_cast<std::uint16_t>(channels)),path);
+            QVERIFY(selector.source_committed(reference_for(path),nullptr,Retention::retain_immutable));
+            const auto second=selector.raw_source_snapshot();
+            QVERIFY(second&&second->pcm&&second->pcm!=first->pcm);
+            QVERIFY(second->selector_source_epoch>first->selector_source_epoch);
+            QCOMPARE(second->pcm->view().channel(0).value()->front(),7.0/32768.0);
+            QCOMPARE(first->pcm->view().channel(0).value()->front(),1.0/32768.0);
+            QVERIFY(selector.source_committed(reference_for(path)));
+            QVERIFY(!selector.raw_source_snapshot()); // legacy default
+            QVERIFY(selector.prepared_available());
+            QVERIFY(!selector.active_target());
+        }
+    }
 }
 
 void AuditionSourceSelectorTest::rpRawDcObservationUsesDecodedSource()

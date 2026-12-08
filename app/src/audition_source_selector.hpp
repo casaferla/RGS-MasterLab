@@ -141,9 +141,23 @@ public:
     // never enabled by saved Product projects or M17 terminal sessions.
     void set_research_p2_seamless_target_switch(bool enabled) noexcept
     { researchP2SeamlessTargetSwitch_ = enabled; }
+    // Explicit retention policy: default does not change legacy memory use.
+    // RAW must own the actual immutable pre-restoration decode, not an
+    // alias to a potentially modified PREPARED realization or a re-opened file.
+    enum class RawRetention { discard_after_prepare, retain_immutable };
+    struct RawSourceSnapshot final {
+        core::ResourceReference resource;
+        std::uint64_t selector_source_epoch;
+        std::shared_ptr<const audio::AudioBuffer> pcm;
+    };
     [[nodiscard]] core::Status source_committed(
         const core::ResourceReference& source,
-        const dsp::RawDcObservationRequest* raw_dc_request = nullptr);
+        const dsp::RawDcObservationRequest* raw_dc_request = nullptr,
+        RawRetention raw_retention = RawRetention::discard_after_prepare);
+    // Private owner-thread readback; retaining a snapshot does not confer
+    // permission to publish/modify audio. External M18 freshness must still
+    // be checked by the actual Product owner before any future action.
+    [[nodiscard]] std::optional<RawSourceSnapshot> raw_source_snapshot() const;
     // Private diagnostic readback only: current must be freshly captured by
     // the real owner. No source/transport/plan mutation and no QML exposure.
     [[nodiscard]] std::optional<dsp::RawDcObservation> raw_dc_observation(
@@ -200,7 +214,8 @@ private:
         std::optional<core::RealizationId> realizationId = std::nullopt);
     [[nodiscard]] core::Status materialize_prepared(
         const core::ResourceReference& source,
-        const dsp::RawDcObservationRequest* raw_dc_request);
+        const dsp::RawDcObservationRequest* raw_dc_request,
+        RawRetention raw_retention);
     [[nodiscard]] core::Status retire_private_transfer_audition();
     void fail_closed(const core::Error& error);
     void publish_error(QString message);
@@ -221,6 +236,7 @@ private:
     BeforeIndependentAudition beforeIndependentAudition_;
     std::optional<core::ResourceReference> source_;
     std::optional<dsp::RawDcObservation> rawDcObservation_;
+    std::optional<RawSourceSnapshot> rawSource_;
     std::shared_ptr<const render::RenderResult> prepared_;
     std::shared_ptr<const render::RenderResult> processed_;
     std::optional<core::RealizationId> processedRealizationId_;

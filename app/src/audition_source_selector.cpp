@@ -367,11 +367,24 @@ std::optional<dsp::RawDcObservation> AuditionSourceSelector::raw_dc_observation(
     return rawDcObservation_;
 }
 
+std::optional<AuditionSourceSelector::RawSourceSnapshot>
+AuditionSourceSelector::raw_source_snapshot() const
+{
+    if(QThread::currentThread()!=thread()||m18SourceAdmissionActive_||
+       m18SourcePublicationActive_||!source_||!prepared_||!rawSource_||
+       rawSource_->selector_source_epoch!=sourceEpoch_||
+       !rawSource_->resource.same_resource_identity(*source_))
+        return std::nullopt;
+    return rawSource_;
+}
+
 core::Status AuditionSourceSelector::source_committed(
     const core::ResourceReference& source,
-    const dsp::RawDcObservationRequest* raw_dc_request)
+    const dsp::RawDcObservationRequest* raw_dc_request,
+    RawRetention raw_retention)
 {
-    if(raw_dc_request&&QThread::currentThread()!=thread())
+    if((raw_dc_request||raw_retention==RawRetention::retain_immutable)
+        &&QThread::currentThread()!=thread())
         return unavailable("RP_RAW_DC_REQUIRES_OWNER_THREAD");
     if(const auto admission=admit_m18_source_mutation("source_committed");
        !admission)return admission;
@@ -381,6 +394,7 @@ core::Status AuditionSourceSelector::source_committed(
     // An admitted source replacement retires the previous diagnostic even
     // if later transport/decoding work fails. Refused admission is a no-op.
     rawDcObservation_.reset();
+    rawSource_.reset();
     if(const auto retired=retire_private_transfer_audition();!retired)return retired;
     offlineProcessedAuthority_.reset();
     if(sourceEpoch_==std::numeric_limits<std::uint64_t>::max())
@@ -413,7 +427,7 @@ core::Status AuditionSourceSelector::source_committed(
         }
     }
 
-    auto materialized = materialize_prepared(source,raw_dc_request);
+    auto materialized = materialize_prepared(source,raw_dc_request,raw_retention);
     if (!materialized) {
         fail_closed(*materialized.error());
         return materialized;
@@ -1020,7 +1034,8 @@ core::Status AuditionSourceSelector::prepare_realization(
 
 core::Status AuditionSourceSelector::materialize_prepared(
     const core::ResourceReference& source,
-    const dsp::RawDcObservationRequest* raw_dc_request)
+    const dsp::RawDcObservationRequest* raw_dc_request,
+    RawRetention raw_retention)
 {
     auto resource = platform::windows::WindowsResourceReader::open_read_only(source);
     if (!resource) return core::Status::failure(*resource.error());
@@ -1077,7 +1092,15 @@ core::Status AuditionSourceSelector::materialize_prepared(
     if (!request) return core::Status::failure(*request.error());
     auto rendered = render::render_preview(*request.value(), *registry.value());
     if (!rendered) return core::Status::failure(*rendered.error());
+    // Move the existing decoded buffer only after successful native render.
+    // No second decode or PCM copy. Additional resident RAW memory is
+    // deliberately opt-in until the Product memory admission is designed.
+    std::optional<RawSourceSnapshot> retained;
+    if(raw_retention==RawRetention::retain_immutable)
+        retained=RawSourceSnapshot{source,sourceEpoch_,
+            std::make_shared<const audio::AudioBuffer>(std::move(*decoded.value()))};
     prepared_ = std::make_shared<const render::RenderResult>(std::move(*rendered.value()));
+    rawSource_=std::move(retained);
     rawDcObservation_=std::move(diagnostic);
     emit changed();
     return core::Status::success();
