@@ -40,7 +40,13 @@ namespace rgsml::app::l3_automatch::canonical {
         if(stopped())return {};
         const auto& node=nodes[i];
         const auto slot=slot_for_type(node.module_type_id());
-        if(!slot)return {};
+        if(!slot){
+            // MBEQ has separate append-only Tonal authority. An existing
+            // optional instance is neither a primary-slot activation
+            // hypothesis nor an unknown graph type.
+            if(node.module_type_id()==multiband_eq_type)continue;
+            return {};
+        }
         const auto k=*slot_index(*slot);
         if(!node.user_bypass()||!node.enabled()||node.controller_suspended()||
            node.domain_suspended()||!allowed.allow_activation[k]||
