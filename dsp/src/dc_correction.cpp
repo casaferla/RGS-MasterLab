@@ -1,6 +1,7 @@
 #include <rgsml/dsp/dc_correction.hpp>
 #include <rgsml/core/error.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 
@@ -93,6 +94,40 @@ core::Status subtract_stored_dc(const DcCorrectionParameters& parameters,
         }
     }
     return core::Status::success();
+}
+
+core::Result<audio::AudioBuffer> materialize_stored_dc_window(
+    const DcCorrectionParameters& parameters,core::FrameRange processing_scope,
+    audio::AudioBufferView source,core::FrameRange expected,
+    core::FrameRange window,core::FrameCount maximum_block_frames)
+{
+    using R=core::Result<audio::AudioBuffer>;
+    if(window.begin()<expected.begin()||window.end()>expected.end()||
+       window.end()<=window.begin()||maximum_block_frames.value()<=0)
+        return R::failure(core::Error{core::ErrorCode::InvalidArgument,
+            "DC realization requires contained nonempty window and positive block size"});
+    const auto checked=preflight_stored_dc(parameters,processing_scope,source,expected);
+    if(!checked)return R::failure(*checked.error());
+    const auto length=window.length();
+    if(!length)return R::failure(*length.error());
+    auto output=audio::AudioBuffer::create(source.format(),
+        audio::FrameDomainId::SOURCE_PROCESSING_RATE,window.begin(),*length.value());
+    if(!output)return output;
+    auto frame=window.begin().value();
+    while(frame<window.end().value()){
+        const auto count=core::FrameCount::create(std::min(
+            maximum_block_frames.value(),window.end().value()-frame));
+        if(!count)return R::failure(*count.error());
+        const auto input=source.subview(core::FrameIndex{frame},*count.value());
+        auto destination=output.value()->mutable_view().subview(core::FrameIndex{frame},*count.value());
+        if(!input)return R::failure(*input.error());
+        if(!destination)return R::failure(*destination.error());
+        const auto status=subtract_stored_dc(parameters,processing_scope,
+            *input.value(),*destination.value());
+        if(!status)return R::failure(*status.error());
+        frame+=count.value()->value();
+    }
+    return output;
 }
 
 } // namespace rgsml::dsp

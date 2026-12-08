@@ -1,6 +1,6 @@
 #pragma once
 
-#include <rgsml/audio/audio_buffer_view.hpp>
+#include <rgsml/audio/audio_buffer.hpp>
 #include <rgsml/core/result.hpp>
 #include <array>
 #include <span>
@@ -41,5 +41,14 @@ private:
 [[nodiscard]] core::Status subtract_stored_dc(
     const DcCorrectionParameters& parameters, core::FrameRange processing_scope,
     audio::AudioBufferView input, audio::MutableAudioBufferView output);
+
+// Isolated explicit correction realization. Validate the entire immutable
+// source before allocating output; return only the requested native window.
+// The processing scope is independent of the preview/render window.
+// No owner consent, automatic offset selection, registry or persistence.
+[[nodiscard]] core::Result<audio::AudioBuffer> materialize_stored_dc_window(
+    const DcCorrectionParameters& parameters, core::FrameRange processing_scope,
+    audio::AudioBufferView complete_source, core::FrameRange expected_source_range,
+    core::FrameRange output_window, core::FrameCount maximum_block_frames);
 
 } // namespace rgsml::dsp

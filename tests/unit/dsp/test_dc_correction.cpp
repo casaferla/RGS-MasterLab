@@ -17,6 +17,7 @@ private slots:
     void sixRatesScopeAndChunkIdentity();
     void monoIdentityAndInvalidInput();
     void fullSourcePreflight();
+    void explicitWindowMatchesCompleteRealization();
 };
 
 void DcCorrectionTest::explicitParameters() {
@@ -115,6 +116,57 @@ void DcCorrectionTest::fullSourcePreflight() {
         refusal=preflight_stored_dc(*p.value(),scope,view.as_const(),full);
         QVERIFY(!refusal);
         QCOMPARE(refusal.error()->code(),core::ErrorCode::InvalidAudioSample);
+    }
+}
+
+void DcCorrectionTest::explicitWindowMatchesCompleteRealization()
+{
+    const std::array<double,2> offsets{0.125,-0.25};
+    const std::array<double,7> left{-0.0,0.125,0.625,-0.375,1.5,-1.5,-0.0};
+    const std::array<double,7> right{0.0,-0.25,0.25,-0.75,-1.5,1.5,0.0};
+    const std::array<double,7> expectedL{-0.0,0.125,0.5,-0.5,1.375,-1.625,-0.0};
+    const std::array<double,7> expectedR{0.0,-0.25,0.5,-0.5,-1.25,1.75,0.0};
+    const auto full=frame_range(0,7),scope=frame_range(2,6);
+    for(const std::int64_t rate:{44100,48000,88200,96000,176400,192000}){
+        for(const auto layout:{ChannelLayout::MONO_C,ChannelLayout::STEREO_LR}){
+            const auto fmt=format(layout,rate);
+            const auto n=layout==ChannelLayout::MONO_C?1U:2U;
+            const auto p=DcCorrectionParameters::create(layout,
+                std::span<const double>{offsets.data(),n});
+            QVERIFY(p);
+            auto input=layout==ChannelLayout::MONO_C?make_buffer(fmt,0,left):make_buffer(fmt,0,left,right);
+            auto expected=layout==ChannelLayout::MONO_C?make_buffer(fmt,0,expectedL):make_buffer(fmt,0,expectedL,expectedR);
+            QVERIFY(input&&expected);
+            const auto before=bits(input.value()->view());
+            auto realized=materialize_stored_dc_window(*p.value(),scope,input.value()->view(),
+                full,full,frame_count(3));
+            QVERIFY(realized);
+            QCOMPARE(bits(realized.value()->view()),bits(expected.value()->view()));
+            for(const auto window:{frame_range(0,2),frame_range(1,5),frame_range(4,7),frame_range(6,7)}){
+                const auto length=window.length();
+                QVERIFY(length);
+                for(const auto block:{1,2,16}){
+                    auto preview=materialize_stored_dc_window(*p.value(),scope,input.value()->view(),
+                        full,window,frame_count(block));
+                    QVERIFY(preview);
+                    const auto slice=realized.value()->view().subview(window.begin(),*length.value());
+                    QVERIFY(slice);
+                    QVERIFY(preview.value()->view().absolute_range()==window);
+                    QCOMPARE(bits(preview.value()->view()),bits(*slice.value()));
+                }
+            }
+            QCOMPARE(bits(input.value()->view()),before);
+            QVERIFY(!materialize_stored_dc_window(*p.value(),scope,input.value()->view(),
+                full,frame_range(0,8),frame_count(3)));
+            QVERIFY(!materialize_stored_dc_window(*p.value(),scope,input.value()->view(),
+                full,frame_range(0,2),frame_count(0)));
+            auto invalid=input.value()->mutable_view();
+            invalid.channel(n-1U).value()->back()=std::numeric_limits<double>::quiet_NaN();
+            const auto refused=materialize_stored_dc_window(*p.value(),scope,invalid.as_const(),
+                full,frame_range(0,2),frame_count(1));
+            QVERIFY(!refused);
+            QCOMPARE(refused.error()->code(),core::ErrorCode::InvalidAudioSample);
+        }
     }
 }
 
