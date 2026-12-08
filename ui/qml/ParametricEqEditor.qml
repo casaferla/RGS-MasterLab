@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Controls.Basic as Basic
 import QtQuick.Layouts
 
 Rectangle {
@@ -197,7 +198,8 @@ Rectangle {
                     StudioTooltipDwell { id: previousDwell; anchors.fill: parent }
                 }
 
-                ComboBox {
+                Basic.ComboBox {
+                    id: mbEqBandSelector
                     objectName: "mbEqBandSelector"
                     visible: root.multiBand
                     Layout.preferredWidth: 250
@@ -208,6 +210,78 @@ Rectangle {
                     currentIndex: root.multiBand ? root.viewModel.selectedIndex : -1
                     onActivated: function(index) { if (root.multiBand) root.viewModel.selectBand(index) }
                     Accessible.name: "Select MBEQ band"
+                    font.family: "Segoe UI"
+                    font.pixelSize: 12
+                    leftPadding: 12
+                    rightPadding: 34
+                    contentItem: Text {
+                        text: mbEqBandSelector.displayText
+                        font: mbEqBandSelector.font
+                        color: "#DDE6F3"
+                        verticalAlignment: Text.AlignVCenter
+                        elide: Text.ElideRight
+                    }
+                    background: Rectangle {
+                        radius: 6
+                        color: mbEqBandSelector.down ? "#0B151E"
+                            : mbEqBandSelector.hovered ? "#132433" : "#0E1A24"
+                        border.width: 1
+                        border.color: mbEqBandSelector.activeFocus || mbEqBandSelector.popup.visible
+                            ? "#00C8FF" : "#2A3F4F"
+                    }
+                    indicator: Canvas {
+                        x: mbEqBandSelector.width - width - 12
+                        y: (mbEqBandSelector.height - height) / 2
+                        width: 12
+                        height: 8
+                        onPaint: {
+                            const ctx = getContext("2d")
+                            ctx.reset()
+                            ctx.strokeStyle = "#DDE6F3"
+                            ctx.lineWidth = 1.6
+                            ctx.lineCap = "round"
+                            ctx.lineJoin = "round"
+                            ctx.beginPath()
+                            ctx.moveTo(1,1); ctx.lineTo(6,6); ctx.lineTo(11,1)
+                            ctx.stroke()
+                        }
+                    }
+                    delegate: Basic.ItemDelegate {
+                        required property int index
+                        required property string modelData
+                        width: mbEqBandSelector.width - 2
+                        height: 30
+                        highlighted: mbEqBandSelector.highlightedIndex === index
+                        contentItem: Text {
+                            text: modelData
+                            font: mbEqBandSelector.font
+                            color: index === mbEqBandSelector.currentIndex ? "#2ED3FF" : "#DDE6F3"
+                            verticalAlignment: Text.AlignVCenter
+                            elide: Text.ElideRight
+                        }
+                        background: Rectangle {
+                            color: parent.highlighted || parent.hovered ? "#173B50" : "#0E1A24"
+                            radius: 3
+                        }
+                    }
+                    popup: Basic.Popup {
+                        y: mbEqBandSelector.height + 2
+                        width: mbEqBandSelector.width
+                        implicitHeight: Math.min(contentItem.implicitHeight + 4, 244)
+                        padding: 2
+                        contentItem: ListView {
+                            clip: true
+                            implicitHeight: contentHeight
+                            model: mbEqBandSelector.popup.visible ? mbEqBandSelector.delegateModel : null
+                            currentIndex: mbEqBandSelector.highlightedIndex
+                            ScrollBar.vertical: ScrollBar { }
+                        }
+                        background: Rectangle {
+                            color: "#0E1A24"
+                            border.color: "#2C5A78"
+                            radius: 6
+                        }
+                    }
                 }
 
                 StudioButton {
