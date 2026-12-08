@@ -288,6 +288,24 @@ jobs:
           foreach ($marker in @('explicitParameters','sixRatesScopeAndChunkIdentity','monoIdentityAndInvalidInput')) {
             if (!(Select-String -LiteralPath $report -Pattern "PASS\s+:.*::$marker\(" -Quiet)) { throw "RP_DC_WITNESS_MISSING=$marker" }
           }
+      - name: Verify RP DC descriptive observation
+        if: contains(github.event.head_commit.message, '[rp=dc]')
+        shell: pwsh
+        run: |
+          $env:PATH="$env:GITHUB_WORKSPACE/6.8.3/msvc2022_64/bin;$env:PATH"
+          $log=Join-Path $env:RUNNER_TEMP 'rp-dc-observation-build.log'
+          cmake --build build-l3-package --config Release --parallel 4 --target rgsml_dc_observation_tests *> $log
+          if ($LASTEXITCODE -ne 0) { Get-Content $log -Tail 100; throw 'RP_DC_OBSERVATION_BUILD_FAILURE' }
+          $exe=@(Get-ChildItem build-l3-package -Filter 'rgsml_dc_observation_tests.exe' -Recurse)
+          if ($exe.Count -ne 1) { throw 'RP_DC_OBSERVATION_EXE_MISSING' }
+          $report=Join-Path $env:RUNNER_TEMP 'rp-dc-observation.txt'
+          & $exe[0].FullName -o "$report,txt"
+          $code=$LASTEXITCODE
+          if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report -Tail 60 | Write-Host }
+          if ($code -ne 0 -or !(Test-Path -LiteralPath $report)) { throw "RP_DC_OBSERVATION_FAILURE=$code" }
+          foreach ($marker in @('sixRatesAndDeclaredSupport','finiteExtremeAndCancellation','invalidSupportAndGlobalNonfinite')) {
+            if (!(Select-String -LiteralPath $report -Pattern "PASS\s+:.*::$marker\(" -Quiet)) { throw "RP_DC_OBSERVATION_WITNESS_MISSING=$marker" }
+          }
       - name: Verify shared PEQ and MBEQ DSP kernel
         if: contains(github.event.head_commit.message, '[dsp=mbeq]')
         shell: pwsh
@@ -961,6 +979,8 @@ jobs:
             ${{ runner.temp }}/l3-mbeq-product-joint.txt
             ${{ runner.temp }}/rp-dc-native.txt
             ${{ runner.temp }}/rp-dc-build.log
+            ${{ runner.temp }}/rp-dc-observation.txt
+            ${{ runner.temp }}/rp-dc-observation-build.log
             ${{ runner.temp }}/l3-mixed-ordinary-sequential.txt
             ${{ runner.temp }}/am-par-rates-summary.txt
             ${{ runner.temp }}/am-par-rates/*.txt
