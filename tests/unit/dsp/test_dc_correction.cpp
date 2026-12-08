@@ -1,0 +1,89 @@
+#include "../render/render_test_support.hpp"
+#include <rgsml/dsp/dc_correction.hpp>
+#include <QtTest/QTest>
+#include <array>
+#include <limits>
+
+namespace rgsml::tests {
+namespace {
+using namespace render_support;
+using namespace dsp;
+using audio::ChannelLayout;
+
+class DcCorrectionTest final : public QObject {
+    Q_OBJECT
+private slots:
+    void explicitParameters();
+    void sixRatesScopeAndChunkIdentity();
+    void monoIdentityAndInvalidInput();
+};
+
+void DcCorrectionTest::explicitParameters() {
+    const std::array<double,2> edge{-0.25,0.25};
+    QVERIFY(DcCorrectionParameters::create(ChannelLayout::STEREO_LR,edge));
+    QVERIFY(!DcCorrectionParameters::create(ChannelLayout::MONO_C,edge));
+    for(double bad:{-0.25001,0.25001,std::numeric_limits<double>::quiet_NaN(),
+        std::numeric_limits<double>::infinity()}){
+        const std::array<double,1> value{bad};
+        QVERIFY(!DcCorrectionParameters::create(ChannelLayout::MONO_C,value));
+    }
+}
+
+void DcCorrectionTest::sixRatesScopeAndChunkIdentity() {
+    const std::array<double,2> offsets{0.125,-0.25};
+    const auto p=DcCorrectionParameters::create(ChannelLayout::STEREO_LR,offsets);
+    QVERIFY(p);
+    const std::array<double,7> left{-0.0,0.125,0.625,-0.375,1.5,-1.5,-0.0};
+    const std::array<double,7> right{0.0,-0.25,0.25,-0.75,-1.5,1.5,0.0};
+    const std::array<double,7> expectedL{-0.0,0.125,0.5,-0.5,1.375,-1.625,-0.0};
+    const std::array<double,7> expectedR{0.0,-0.25,0.5,-0.5,-1.25,1.75,0.0};
+    for(const std::int64_t rate:{44100,48000,88200,96000,176400,192000}){
+        const auto fmt=format(ChannelLayout::STEREO_LR,rate);
+        auto input=make_buffer(fmt,10,left,right);
+        auto full=make_buffer(fmt,10,left,right);
+        auto chunk=make_buffer(fmt,10,left,right);
+        auto expected=make_buffer(fmt,10,expectedL,expectedR);
+        QVERIFY(input&&full&&chunk&&expected);
+        const auto original=bits(input.value()->view());
+        const auto scope=frame_range(12,16);
+        QVERIFY(subtract_stored_dc(*p.value(),scope,input.value()->view(),full.value()->mutable_view()));
+        for(const auto start:{10,13,16}){
+            const auto count=frame_count(start==16?1:3);
+            auto in=input.value()->view().subview(core::FrameIndex{start},count);
+            auto out=chunk.value()->mutable_view().subview(core::FrameIndex{start},count);
+            QVERIFY(in&&out);
+            QVERIFY(subtract_stored_dc(*p.value(),scope,*in.value(),*out.value()));
+        }
+        QCOMPARE(bits(full.value()->view()),bits(expected.value()->view()));
+        QCOMPARE(bits(chunk.value()->view()),bits(full.value()->view()));
+        QCOMPARE(bits(input.value()->view()),original);
+    }
+}
+
+void DcCorrectionTest::monoIdentityAndInvalidInput() {
+    const std::array<double,1> zero{-0.0};
+    const auto p=DcCorrectionParameters::create(ChannelLayout::MONO_C,zero);
+    QVERIFY(p);
+    const std::array<double,3> samples{-0.0,1.5,-2.0};
+    const std::array<double,3> sentinel{0.25,0.5,0.75};
+    auto input=make_buffer(ChannelLayout::MONO_C,0,samples);
+    auto output=make_buffer(ChannelLayout::MONO_C,0,sentinel);
+    QVERIFY(input&&output);
+    const auto scope=frame_range(1,2);
+    QVERIFY(subtract_stored_dc(*p.value(),scope,input.value()->view(),output.value()->mutable_view()));
+    QCOMPARE(bits(input.value()->view()),bits(output.value()->view()));
+    const auto original=bits(output.value()->view());
+    auto in=input.value()->mutable_view();
+    in.channel(0).value()->front()=std::numeric_limits<double>::quiet_NaN();
+    // Even outside the processing scope the nonfinite block is refused.
+    QVERIFY(!subtract_stored_dc(*p.value(),scope,in.as_const(),output.value()->mutable_view()));
+    QCOMPARE(bits(output.value()->view()),original);
+    in.channel(0).value()->front()=0.0;
+    QVERIFY(!subtract_stored_dc(*p.value(),scope,in.as_const(),in));
+}
+
+} // namespace
+} // namespace rgsml::tests
+
+QTEST_APPLESS_MAIN(rgsml::tests::DcCorrectionTest)
+#include "test_dc_correction.moc"
