@@ -25,6 +25,15 @@ private:
     std::array<double,2> offsets_;
 };
 
+// Isolated full-source preflight for an explicit correction. The source
+// owner supplies an independently known complete native extent and must
+// establish source identity, freshness and user authorization separately.
+// Success describes these bytes only: it is not an authorization or a
+// reusable receipt for subsequently changed PCM.
+[[nodiscard]] core::Status preflight_stored_dc(
+    const DcCorrectionParameters& parameters, core::FrameRange processing_scope,
+    audio::AudioBufferView complete_source, core::FrameRange expected_source_range);
+
 // Caller must establish full-source finite preflight and authorize scope.
 // This stateless block primitive additionally refuses invalid block samples
 // before writing anything. Absolute SOURCE_PROCESSING_RATE half-open scope;

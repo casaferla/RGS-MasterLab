@@ -37,6 +37,26 @@ core::Result<DcCorrectionParameters> DcCorrectionParameters::create(
     return Result::success(DcCorrectionParameters{layout,offsets});
 }
 
+core::Status preflight_stored_dc(const DcCorrectionParameters& parameters,
+    core::FrameRange processing_scope,audio::AudioBufferView source,
+    core::FrameRange expected) {
+    if(source.format().channel_layout()!=parameters.layout()||
+       source.timebase().frame_domain_id()!=audio::FrameDomainId::SOURCE_PROCESSING_RATE||
+       expected.begin().value()!=0||source.absolute_range()!=expected||
+       processing_scope.begin()<expected.begin()||
+       processing_scope.end()>expected.end()||
+       processing_scope.end()<processing_scope.begin())
+        return invalid("DC correction preflight requires complete native source and contained scope");
+    for(std::size_t c=0;c<source.format().channel_count();++c){
+        const auto channel=source.channel(c);
+        if(!channel)return invalid("DC correction preflight missing source channel");
+        for(const auto sample:*channel.value())
+            if(!std::isfinite(sample))
+                return core::Status::failure(core::Error{core::ErrorCode::InvalidAudioSample,"Nonfinite PCM anywhere in DC source"});
+    }
+    return core::Status::success();
+}
+
 core::Status subtract_stored_dc(const DcCorrectionParameters& parameters,
     core::FrameRange processing_scope,audio::AudioBufferView input,
     audio::MutableAudioBufferView output) {

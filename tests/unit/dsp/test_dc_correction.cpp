@@ -16,6 +16,7 @@ private slots:
     void explicitParameters();
     void sixRatesScopeAndChunkIdentity();
     void monoIdentityAndInvalidInput();
+    void fullSourcePreflight();
 };
 
 void DcCorrectionTest::explicitParameters() {
@@ -80,6 +81,41 @@ void DcCorrectionTest::monoIdentityAndInvalidInput() {
     QCOMPARE(bits(output.value()->view()),original);
     in.channel(0).value()->front()=0.0;
     QVERIFY(!subtract_stored_dc(*p.value(),scope,in.as_const(),in));
+}
+
+void DcCorrectionTest::fullSourcePreflight() {
+    const std::array<double,2> offsets{0.125,-0.25};
+    const auto p=DcCorrectionParameters::create(ChannelLayout::STEREO_LR,offsets);
+    QVERIFY(p);
+    const std::array<double,1> monoOffset{0.125};
+    const auto mono=DcCorrectionParameters::create(ChannelLayout::MONO_C,monoOffset);
+    QVERIFY(mono);
+    const std::array<double,5> left{-0.0,0.125,0.625,-0.375,1.5};
+    const std::array<double,5> right{0.0,-0.25,0.25,-0.75,-1.5};
+    const auto full=frame_range(0,5),scope=frame_range(1,4);
+    for(const std::int64_t rate:{44100,48000,88200,96000,176400,192000}){
+        auto src=make_buffer(format(ChannelLayout::STEREO_LR,rate),0,left,right);
+        QVERIFY(src);
+        const auto before=bits(src.value()->view());
+        QVERIFY(preflight_stored_dc(*p.value(),scope,src.value()->view(),full));
+        QCOMPARE(bits(src.value()->view()),before);
+        QVERIFY(!preflight_stored_dc(*mono.value(),scope,src.value()->view(),full));
+        QVERIFY(!preflight_stored_dc(*p.value(),frame_range(1,6),src.value()->view(),full));
+        QVERIFY(!preflight_stored_dc(*p.value(),scope,src.value()->view(),frame_range(0,6)));
+        const auto crop=src.value()->view().subview(core::FrameIndex{1},frame_count(3));
+        QVERIFY(crop);
+        QVERIFY(!preflight_stored_dc(*p.value(),scope,*crop.value(),full));
+        auto view=src.value()->mutable_view();
+        view.channel(1).value()->back()=std::numeric_limits<double>::infinity();
+        auto refusal=preflight_stored_dc(*p.value(),scope,view.as_const(),full);
+        QVERIFY(!refusal);
+        QCOMPARE(refusal.error()->code(),core::ErrorCode::InvalidAudioSample);
+        view.channel(1).value()->back()=right.back();
+        view.channel(0).value()->front()=std::numeric_limits<double>::quiet_NaN();
+        refusal=preflight_stored_dc(*p.value(),scope,view.as_const(),full);
+        QVERIFY(!refusal);
+        QCOMPARE(refusal.error()->code(),core::ErrorCode::InvalidAudioSample);
+    }
 }
 
 } // namespace
