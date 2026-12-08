@@ -67,6 +67,12 @@ rgsml_assert_target_dependencies(
     TARGET rgsml_dsp
     FORBIDDEN_LAYERS QT QML PLATFORM UI PROJECT RENDER)
 
+if(MSVC)
+    set_source_files_properties(src/dc_correction.cpp PROPERTIES COMPILE_OPTIONS "/fp:strict")
+elseif(CMAKE_CXX_COMPILER_ID MATCHES "^(GNU|Clang|AppleClang)$")
+    set_source_files_properties(src/dc_correction.cpp PROPERTIES COMPILE_OPTIONS "-fno-fast-math;-ffp-contract=off")
+endif()
+
 # M17 strict-FP arithmetic remains source-scoped. Do not change existing DSP
 # numerical compilation policies or the protected M16 analysis implementation.
 if(MSVC)
