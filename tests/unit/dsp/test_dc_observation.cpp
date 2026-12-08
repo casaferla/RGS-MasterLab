@@ -16,6 +16,7 @@ private slots:
     void sixRatesAndDeclaredSupport();
     void finiteExtremeAndCancellation();
     void invalidSupportAndGlobalNonfinite();
+    void rawRequestProvenanceAndFreshness();
 };
 
 void DcObservationTest::sixRatesAndDeclaredSupport() {
@@ -80,6 +81,64 @@ void DcObservationTest::invalidSupportAndGlobalNonfinite() {
     QVERIFY(!invalid);
     QCOMPARE(invalid.error()->code(),core::ErrorCode::InvalidAudioSample);
 }
+void DcObservationTest::rawRequestProvenanceAndFreshness() {
+    const auto a=core::ResourceReference::create("test","opaque:raw",true,false,"a");
+    const auto renamed=core::ResourceReference::create("test","opaque:raw",true,false,"renamed");
+    const auto other=core::ResourceReference::create("test","opaque:other",true,false);
+    const auto unreadable=core::ResourceReference::create("test","opaque:raw",false,true);
+    QVERIFY(a&&renamed&&other&&unreadable);
+    const std::array<double,5> samples{-9.0,0.5,0.75,0.25,8.0};
+    for(const std::int64_t rate:{44100,48000,88200,96000,176400,192000}){
+        const auto fmt=format(ChannelLayout::MONO_C,rate);
+        auto src=make_buffer(fmt,0,samples);
+        QVERIFY(src);
+        const auto full=frame_range(0,5),support=frame_range(1,4);
+        const RawDcObservationRequest request{*a.value(),7,11,13,fmt,full,support,
+            DcAnalysisScopeOrigin::explicit_selection};
+        const auto observed=observe_raw_dc_mean(src.value()->view(),request);
+        QVERIFY(observed);
+        const auto& result=*observed.value();
+        QVERIFY(result.matches_current_request(request));
+        QVERIFY(result.measurement().means_fs[0]);
+        QCOMPARE(*result.measurement().means_fs[0],0.5);
+        QVERIFY(!result.measurement().means_fs[1]);
+        auto current=request;
+        current.resource=*renamed.value();
+        QVERIFY(result.matches_current_request(current));
+        current.resource=*other.value();
+        QVERIFY(!result.matches_current_request(current));
+        current=request; ++current.owner_epoch;
+        QVERIFY(!result.matches_current_request(current));
+        current=request; ++current.source_generation;
+        QVERIFY(!result.matches_current_request(current));
+        current=request; ++current.request_revision;
+        QVERIFY(!result.matches_current_request(current));
+        current=request; current.analysis_range=frame_range(2,5);
+        QVERIFY(!result.matches_current_request(current));
+        current=request; current.scope_origin=DcAnalysisScopeOrigin::full_source;
+        QVERIFY(!result.matches_current_request(current));
+        QVERIFY(!observe_raw_dc_mean(src.value()->view(),current));
+        current.analysis_range=full;
+        QVERIFY(observe_raw_dc_mean(src.value()->view(),current));
+        current.scope_origin=DcAnalysisScopeOrigin::explicit_selection;
+        const auto selectedFull=observe_raw_dc_mean(src.value()->view(),current);
+        QVERIFY(selectedFull);
+        current.scope_origin=DcAnalysisScopeOrigin::full_source;
+        QVERIFY(!selectedFull.value()->matches_current_request(current));
+        current=request; current.request_revision=0;
+        QVERIFY(!observe_raw_dc_mean(src.value()->view(),current));
+        current=request; current.resource=*unreadable.value();
+        QVERIFY(!observe_raw_dc_mean(src.value()->view(),current));
+        current=request; current.native_format=format(ChannelLayout::STEREO_LR,rate);
+        QVERIFY(!observe_raw_dc_mean(src.value()->view(),current));
+        current=request; current.source_range=frame_range(0,6);
+        QVERIFY(!observe_raw_dc_mean(src.value()->view(),current));
+        auto mutableSource=src.value()->mutable_view();
+        mutableSource.channel(0).value()->front()=std::numeric_limits<double>::quiet_NaN();
+        QVERIFY(!observe_raw_dc_mean(mutableSource.as_const(),request));
+    }
+}
+
 } // namespace
 } // namespace rgsml::tests
 

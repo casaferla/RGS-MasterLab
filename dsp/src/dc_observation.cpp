@@ -61,4 +61,47 @@ core::Result<DcMeanObservation> observe_dc_mean(
     return Result::success(result);
 }
 
+namespace {
+bool valid_raw_request(const RawDcObservationRequest& r) noexcept {
+    if(!r.resource.permissions().can_read()||r.owner_epoch==0||
+       r.source_generation==0||r.request_revision==0||
+       r.source_range.begin().value()!=0||
+       r.analysis_range.begin()<r.source_range.begin()||
+       r.analysis_range.end()>r.source_range.end()||
+       r.analysis_range.end()<=r.analysis_range.begin())
+        return false;
+    switch(r.scope_origin){
+    case DcAnalysisScopeOrigin::full_source:
+        return r.analysis_range==r.source_range;
+    case DcAnalysisScopeOrigin::explicit_selection:
+        return true;
+    }
+    return false;
+}
+}
+
+bool RawDcObservation::matches_current_request(
+    const RawDcObservationRequest& current) const noexcept {
+    return valid_raw_request(current)&&
+        request_.resource.same_resource_identity(current.resource)&&
+        request_.owner_epoch==current.owner_epoch&&
+        request_.source_generation==current.source_generation&&
+        request_.request_revision==current.request_revision&&
+        request_.native_format==current.native_format&&
+        request_.source_range==current.source_range&&
+        request_.analysis_range==current.analysis_range&&
+        request_.scope_origin==current.scope_origin;
+}
+
+core::Result<RawDcObservation> observe_raw_dc_mean(
+    audio::AudioBufferView complete_raw,const RawDcObservationRequest& request) {
+    using R=core::Result<RawDcObservation>;
+    if(!valid_raw_request(request)||complete_raw.format()!=request.native_format)
+        return R::failure(core::Error{core::ErrorCode::InvalidArgument,
+            "RAW DC observation provenance or format mismatch"});
+    auto measured=observe_dc_mean(complete_raw,request.source_range,request.analysis_range);
+    if(!measured)return R::failure(*measured.error());
+    return R::success(RawDcObservation{request,std::move(*measured.value())});
+}
+
 } // namespace rgsml::dsp
