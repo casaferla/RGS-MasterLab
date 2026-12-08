@@ -270,6 +270,24 @@ jobs:
           if (!(Select-String -LiteralPath $gateReport -Pattern 'PASS\s+:.*::multibandV2MeasuredVetoRepairPlan\(\)' -Quiet)) { throw 'L3_MBEQ_V2_MEASURED_VETO_REPAIR_PLAN_WITNESS_MISSING' }
           cmake --build build-l3-package --config Release --parallel 4 --target rgsml_app rgsml_project_session_tests rgsml_l3_m12_project_carrier_tests rgsml_mastering_chain_state_tests rgsml_mastering_preview_controller_tests rgsml_dsp_module_adapter_tests rgsml_l3_m10_authoritative_candidate_cost_tests rgsml_l3_m10_p2_real_native_product_tests *> $log
           if ($LASTEXITCODE -ne 0) { Get-Content $log -Tail 100; throw 'L3_ARTIFACT_PRODUCT_BUILD_FAILURE' }
+      - name: Verify RP DC correction kernel
+        if: contains(github.event.head_commit.message, '[rp=dc]')
+        shell: pwsh
+        run: |
+          $env:PATH="$env:GITHUB_WORKSPACE/6.8.3/msvc2022_64/bin;$env:PATH"
+          $log=Join-Path $env:RUNNER_TEMP 'rp-dc-build.log'
+          cmake --build build-l3-package --config Release --parallel 4 --target rgsml_dc_correction_tests *> $log
+          if ($LASTEXITCODE -ne 0) { Get-Content $log -Tail 100; throw 'RP_DC_BUILD_FAILURE' }
+          $exe=@(Get-ChildItem build-l3-package -Filter 'rgsml_dc_correction_tests.exe' -Recurse)
+          if ($exe.Count -ne 1) { throw 'RP_DC_TEST_EXECUTABLE_MISSING' }
+          $report=Join-Path $env:RUNNER_TEMP 'rp-dc-native.txt'
+          & $exe[0].FullName -o "$report,txt"
+          $code=$LASTEXITCODE
+          if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report -Tail 60 | Write-Host }
+          if ($code -ne 0 -or !(Test-Path -LiteralPath $report)) { throw "RP_DC_TEST_FAILURE=$code" }
+          foreach ($marker in @('explicitParameters','sixRatesScopeAndChunkIdentity','monoIdentityAndInvalidInput')) {
+            if (!(Select-String -LiteralPath $report -Pattern "PASS\s+:.*::$marker\(" -Quiet)) { throw "RP_DC_WITNESS_MISSING=$marker" }
+          }
       - name: Verify shared PEQ and MBEQ DSP kernel
         if: contains(github.event.head_commit.message, '[dsp=mbeq]')
         shell: pwsh
@@ -941,6 +959,8 @@ jobs:
             ${{ runner.temp }}/l3-existing-instance-sequential.txt
             ${{ runner.temp }}/l3-mbeq-product-apply.txt
             ${{ runner.temp }}/l3-mbeq-product-joint.txt
+            ${{ runner.temp }}/rp-dc-native.txt
+            ${{ runner.temp }}/rp-dc-build.log
             ${{ runner.temp }}/l3-mixed-ordinary-sequential.txt
             ${{ runner.temp }}/am-par-rates-summary.txt
             ${{ runner.temp }}/am-par-rates/*.txt
