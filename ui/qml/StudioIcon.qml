@@ -545,6 +545,20 @@ Canvas {
             ctx.lineWidth = 2.5
             line(7.4, 16.5, 16.6, 7.5)
             ctx.restore()
+        } else if (kind === "workspace-restore") {
+            // Repair: interrupted waveform joined into a clean continuous trace.
+            ctx.beginPath(); ctx.moveTo(1.7,9); ctx.lineTo(3.4,9); ctx.lineTo(5.1,4.7);
+            ctx.lineTo(6.6,12.9); ctx.stroke()
+            ctx.beginPath(); ctx.moveTo(9.2,9); ctx.lineTo(11,9); ctx.lineTo(12.7,6);
+            ctx.lineTo(14.3,11.3); ctx.lineTo(16.3,9); ctx.stroke()
+            line(7.7,2.4,7.7,5.8); line(6,4.1,9.4,4.1)
+            line(8.7,13.2,8.7,16); line(7.3,14.6,10.1,14.6)
+        } else if (kind === "workspace-mastering") {
+            // Three precision faders: distinct from EQ family and domain icons.
+            line(4,2.3,4,5.2); line(4,8.5,4,15.7)
+            line(9,2.3,9,10.2); line(9,13.5,9,15.7)
+            line(14,2.3,14,7.7); line(14,11,14,15.7)
+            rect(2.2,5.2,3.6,3.3); rect(7.2,10.2,3.6,3.3); rect(12.2,7.7,3.6,3.3)
         } else if (kind === "source-import" || kind === "reference-import") {
             // Source/Reference load family: a precision audio-page glyph
             // with the SAME waveform core; a stacked page marks Reference.

@@ -1822,7 +1822,7 @@ ApplicationWindow {
                 activeFocusOnTab: visible
                 enabled: !root.monitorExclusive
                 KeyNavigation.backtab: referenceOpenButton
-                KeyNavigation.tab: auditionTargetSelector.firstTarget
+                KeyNavigation.tab: restoreWorkspaceButton
                 Accessible.role: Accessible.Pane
                 Accessible.name: (root.referenceWaveformActive ? "Reference" : "Source")
                     + (root.displayedWaveform.channelCount === 2
@@ -1900,7 +1900,7 @@ ApplicationWindow {
                         ? !!root.appTerminalMonitorViewModel
                             && root.appTerminalMonitorViewModel.monitorControllable
                         : (playbackTransport.canPlay || playbackTransport.canPause)
-                    KeyNavigation.backtab: auditionTargetSelector.lastTarget
+                    KeyNavigation.backtab: referenceOpenButton
                     KeyNavigation.tab: stopButton
                     onClicked: root.toggleCurrentTransport()
                     Accessible.name: root.monitorExclusive
@@ -1969,58 +1969,9 @@ ApplicationWindow {
                     handle: Rectangle { x: zoomControl.leftPadding + zoomControl.visualPosition * (zoomControl.availableWidth - width); y: zoomControl.topPadding + zoomControl.availableHeight / 2 - height / 2; width: 14; height: 14; radius: 7; color: zoomControl.enabled ? "#DDE6F3" : "#586773"; border.color: zoomControl.activeFocus ? root.accent : "#253642"; border.width: zoomControl.activeFocus ? 2 : 1 }
                 }
                 StudioIconButton { id: zoomInButton; accentColor: root.accent; objectName: "waveformZoomInButton"; iconKind: "zoom-in"; enabled: root.displayedWaveform.canNavigate && root.displayedWaveform.zoomPosition < 1.0; KeyNavigation.backtab: zoomControl; KeyNavigation.tab: fitSourceButton; onClicked: root.displayedWaveform.zoomIn(); Accessible.name: "Zoom in Source waveform" }
-                StudioIconButton { id: fitSourceButton; accentColor: root.accent; objectName: "waveformFitSourceButton"; iconKind: "fit-source"; enabled: root.displayedWaveform.canNavigate && !root.displayedWaveform.fullFit; KeyNavigation.backtab: zoomInButton; KeyNavigation.tab: restoreWorkspaceButton; onClicked: root.displayedWaveform.fitSource(); Accessible.name: "Fit complete Source waveform" }
+                StudioIconButton { id: fitSourceButton; accentColor: root.accent; objectName: "waveformFitSourceButton"; iconKind: "fit-source"; enabled: root.displayedWaveform.canNavigate && !root.displayedWaveform.fullFit; KeyNavigation.backtab: zoomInButton; KeyNavigation.tab: auditionTargetSelector.firstTarget; onClicked: root.displayedWaveform.fitSource(); Accessible.name: "Fit complete Source waveform" }
                 Item { objectName: "controlStripElasticCenter"; Layout.fillWidth: true }
-                RowLayout {
-                    id: permanentWorkspaceSelector
-                    objectName: "permanentWorkspaceSelector"
-                    spacing: 4
-                    Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
-                    StudioSegmentButton {
-                        id: restoreWorkspaceButton
-                        objectName: "adaptiveModeToggle_Restoration"
-                        text: "RESTORE / PREPARE"
-                        Accessible.name: "Restore / Prepare workspace"
-                        minimumControlWidth: 138
-                        selected: !adaptiveContextWorkspace.matching
-                        accentColor: workspaceAccentTheme.rpPrimary
-                        useWorkspaceAccent: true
-                        selectedFamilyFill: true
-                        KeyNavigation.backtab: fitSourceButton
-                        KeyNavigation.tab: masteringWorkspaceButton
-                        ToolTip.text: "RAW → PREPARED workspace. Workspace selection does not change the audition signal."
-                        ToolTip.visible: adaptiveModeToggle_RestorationDwell.ready
-                        ToolTip.delay: 0
-                        StudioTooltipDwell {
-                            id: adaptiveModeToggle_RestorationDwell
-                            anchors.fill: parent
-                        }
-                        onClicked: adaptiveContextWorkspace.activeContextMode = "PREPARE_RESTORATION"
-                    }
-                    StudioSegmentButton {
-                        id: masteringWorkspaceButton
-                        objectName: "adaptiveModeToggle_Gold"
-                        text: "MASTERING"
-                        Accessible.name: "Mastering workspace"
-                        minimumControlWidth: 100
-                        selected: adaptiveContextWorkspace.matching
-                        accentColor: workspaceAccentTheme.amPrimary
-                        useWorkspaceAccent: true
-                        KeyNavigation.backtab: restoreWorkspaceButton
-                        KeyNavigation.tab: auditionStartEditor.firstField
-                        ToolTip.text: "PREPARED + REFERENCE → PROCESSED workspace. Workspace selection does not change the audition signal."
-                        ToolTip.visible: adaptiveModeToggle_GoldDwell.ready
-                        ToolTip.delay: 0
-                        StudioTooltipDwell {
-                            id: adaptiveModeToggle_GoldDwell
-                            anchors.fill: parent
-                        }
-                        onClicked: {
-                            prepareAdviceDialog.close()
-                            adaptiveContextWorkspace.activeContextMode = "GOLD_AUTOMATCH"
-                        }
-                    }
-                }
+                AuditionSourceSelector { id: auditionTargetSelector; enabled: true; masteringWorkspace: root.masteringWorkspace; targetSwitchHandler: function(target) { return root.requestAuditionTarget(target) }; objectName: "headerAuditionTargetSelector"; Layout.preferredWidth: implicitWidth; Layout.alignment: Qt.AlignVCenter; previousTabItem: fitSourceButton; nextTabItem: auditionStartEditor.firstField }
             }
         }
 
@@ -2081,7 +2032,7 @@ ApplicationWindow {
                         minutesText: root.monitorExclusive ? masterParts[1] : root.activeAuditionRegion.startMinutes
                         secondsText: root.monitorExclusive ? masterParts[2] : root.activeAuditionRegion.startSeconds
                         fractionText: root.monitorExclusive ? masterParts[3] : root.activeAuditionRegion.startFraction
-                        previousTabItem: masteringWorkspaceButton; nextTabItem: auditionEndEditor.firstField
+                        previousTabItem: auditionTargetSelector.lastTarget; nextTabItem: auditionEndEditor.firstField
                         onCommitRequested: function(hours, minutes, seconds, fraction) {
                             if(root.monitorExclusive)root.updateSharedMasterRegion("start",hours,minutes,seconds,fraction)
                             else root.activeAuditionRegion.commitStartSegments(hours,minutes,seconds,fraction)
@@ -2526,7 +2477,61 @@ ApplicationWindow {
                 }
 
                 Item { Layout.fillWidth: true }
-                AuditionSourceSelector { id: auditionTargetSelector; enabled: true; masteringWorkspace: root.masteringWorkspace; targetSwitchHandler: function(target) { return root.requestAuditionTarget(target) }; objectName: "headerAuditionTargetSelector"; Layout.preferredWidth: implicitWidth; Layout.alignment: Qt.AlignVCenter; previousTabItem: waveformOverview; nextTabItem: playPauseButton }
+                RowLayout {
+                    id: permanentWorkspaceSelector
+                    objectName: "permanentWorkspaceSelector"
+                    spacing: 6
+                    Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
+                    StudioWorkspaceButton {
+                        id: restoreWorkspaceButton
+                        objectName: "adaptiveModeToggle_Restoration"
+                        text: "RESTORE / PREPARE"
+                        Accessible.name: "Restore / Prepare workspace"
+                        Layout.preferredWidth: 186
+                        subtitle: "RAW → PREPARED"
+                        iconKind: "workspace-restore"
+                        accentBright: workspaceAccentTheme.rpBright
+                        accentDark: workspaceAccentTheme.rpDark
+                        selected: !adaptiveContextWorkspace.matching
+                        accentColor: workspaceAccentTheme.rpPrimary
+                        KeyNavigation.backtab: waveformOverview
+                        KeyNavigation.tab: masteringWorkspaceButton
+                        ToolTip.text: "RAW → PREPARED workspace. Workspace selection does not change the audition signal."
+                        ToolTip.visible: adaptiveModeToggle_RestorationDwell.ready
+                        ToolTip.delay: 0
+                        StudioTooltipDwell {
+                            id: adaptiveModeToggle_RestorationDwell
+                            anchors.fill: parent
+                        }
+                        onClicked: adaptiveContextWorkspace.activeContextMode = "PREPARE_RESTORATION"
+                    }
+                    StudioWorkspaceButton {
+                        id: masteringWorkspaceButton
+                        objectName: "adaptiveModeToggle_Gold"
+                        text: "MASTERING"
+                        Accessible.name: "Mastering workspace"
+                        Layout.preferredWidth: 186
+                        subtitle: "PREPARED → PROCESSED"
+                        iconKind: "workspace-mastering"
+                        accentBright: workspaceAccentTheme.amBright
+                        accentDark: workspaceAccentTheme.amDark
+                        selected: adaptiveContextWorkspace.matching
+                        accentColor: workspaceAccentTheme.amPrimary
+                        KeyNavigation.backtab: restoreWorkspaceButton
+                        KeyNavigation.tab: sourceOpenButton
+                        ToolTip.text: "PREPARED + REFERENCE → PROCESSED workspace. Workspace selection does not change the audition signal."
+                        ToolTip.visible: adaptiveModeToggle_GoldDwell.ready
+                        ToolTip.delay: 0
+                        StudioTooltipDwell {
+                            id: adaptiveModeToggle_GoldDwell
+                            anchors.fill: parent
+                        }
+                        onClicked: {
+                            prepareAdviceDialog.close()
+                            adaptiveContextWorkspace.activeContextMode = "GOLD_AUTOMATCH"
+                        }
+                    }
+                }
             }
         }
 
@@ -2899,7 +2904,9 @@ ApplicationWindow {
                                     rpEditorVisible: rpEditorSurface.visible,
                                     left: rect(compactBottomLeft, root.contentItem),
                                     strip: rect(realControlStrip, root.contentItem),
-                                    selector: rect(permanentWorkspaceSelector, realControlStrip),
+                                    selector: rect(permanentWorkspaceSelector, applicationHeader),
+                                    auditionSelector: rect(auditionTargetSelector, realControlStrip),
+                                    sourceImport: rect(sourceOpenButton, root.contentItem),
                                     fit: rect(fitSourceButton, realControlStrip),
                                     selected: [restoreWorkspaceButton.selected,masteringWorkspaceButton.selected],
                                     accents: [String(root.accent),String(playPauseButton.accentColor),String(auditionStartEditor.accentColor),String(auditionEndEditor.accentColor),String(loopRegionCheckBox.accentColor)],
@@ -2912,7 +2919,12 @@ ApplicationWindow {
                                 })
                             }
                             function verifyWorkspaceShellGeometry() {
-                                const pos = permanentWorkspaceSelector.mapToItem(realControlStrip, 0, 0)
+                                const pos = permanentWorkspaceSelector.mapToItem(applicationHeader, 0, 0)
+                                const auditionPos = auditionTargetSelector.mapToItem(realControlStrip, 0, 0)
+                                const menuPos = desktopMenu.mapToItem(applicationHeader, 0, 0)
+                                const sourcePos = sourceOpenButton.mapToItem(root.contentItem, 0, 0)
+                                const headerPos = applicationHeader.mapToItem(root.contentItem, 0, 0)
+                                const transportPos = realControlStrip.mapToItem(root.contentItem, 0, 0)
                                 const fit = fitSourceButton.mapToItem(realControlStrip, 0, 0)
                                 return Math.abs(width - root.fixedContextColumnWidth) <= 0.5
                                     && Math.abs(height - root.fixedContextHeight) <= 0.5
@@ -2932,10 +2944,17 @@ ApplicationWindow {
                                     && restoreWorkspaceButton.selected === !matching
                                     && masteringWorkspaceButton.selected === matching
                                     && Qt.colorEqual(root.accent, matching ? workspaceAccentTheme.amPrimary : workspaceAccentTheme.rpPrimary)
-                                    && pos.x >= fit.x + fitSourceButton.width
-                                    && pos.y >= 0 && pos.y + permanentWorkspaceSelector.height <= realControlStrip.height + 0.5
-                                    && Math.abs(pos.x + permanentWorkspaceSelector.width
-                                        - (realControlStrip.width - root.upperStripHorizontalPadding)) <= 1
+                                    && pos.x >= menuPos.x + desktopMenu.width
+                                    && pos.y >= 0 && pos.y + permanentWorkspaceSelector.height <= applicationHeader.height + 0.5
+                                    && Math.abs(pos.x + permanentWorkspaceSelector.width - (applicationHeader.width - 12)) <= 1
+                                    && restoreWorkspaceButton.height >= 42 && masteringWorkspaceButton.height >= 42
+                                    && restoreWorkspaceButton.verifyFace() && masteringWorkspaceButton.verifyFace()
+                                    && auditionTargetSelector.visible
+                                    && auditionPos.x >= fit.x + fitSourceButton.width
+                                    && auditionPos.y >= 0 && auditionPos.y + auditionTargetSelector.height <= realControlStrip.height + 0.5
+                                    && Math.abs(auditionPos.x + auditionTargetSelector.width - (realControlStrip.width - root.upperStripHorizontalPadding)) <= 1
+                                    && headerPos.y + applicationHeader.height <= sourcePos.y + 0.5
+                                    && sourcePos.y + sourceOpenButton.height <= transportPos.y + 0.5
                             }
                             function verifyAmountLayout() {
                                 if (!verifyWorkspaceShellGeometry() || !realRegionPanel.verifyRegionLayout()) return false
