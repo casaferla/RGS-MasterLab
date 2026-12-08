@@ -566,31 +566,30 @@ Canvas {
             ctx.quadraticCurveTo(7.3,3.8,7.3,1.2); ctx.closePath(); ctx.fill()
             ctx.restore()
         } else if (kind === "workspace-mastering") {
-            // PO approved option 2: disc -> finished master disc.
-            // Retain every detail of the enlarged design, including the
-            // original groove arc and the finished disc's concentric ring.
-            // Keep the core strokes crisp; outer button/rail supplies glow.
+            // PO diagonal refinement: use the square canvas corners.
+            // Retain original groove, two centre holes, arrow and sparkle.
+            // Both 4.2 radius discs are larger than the prior 3.6/3.3.
             ctx.save()
             ctx.shadowBlur = 0
-            ctx.lineWidth = 1.15
-            ctx.globalAlpha = 0.72
-            ctx.beginPath(); ctx.arc(4.2,9.4,3.6,0,Math.PI*2); ctx.stroke()
-            ctx.beginPath(); ctx.arc(4.2,9.4,0.9,0,Math.PI*2); ctx.stroke()
-            ctx.lineWidth = 0.85
-            ctx.beginPath(); ctx.arc(4.2,9.4,2.4,-2.5,-Math.PI/2); ctx.stroke()
-            ctx.globalAlpha = 1
-            ctx.lineWidth = 1.1
-            line(8.5,9.4,10.1,9.4); line(9.1,8.3,10.2,9.4); line(10.2,9.4,9.1,10.5)
-            ctx.beginPath(); ctx.arc(14.1,9.4,3.3,0,Math.PI*2); ctx.stroke()
+            ctx.lineWidth = 0.9
+            ctx.globalAlpha = 0.65
+            ctx.beginPath(); ctx.arc(4.9,4.9,4.2,0,Math.PI*2); ctx.stroke()
             ctx.lineWidth = 0.7
-            ctx.beginPath(); ctx.arc(14.1,9.4,2.15,0,Math.PI*2); ctx.stroke()
-            ctx.lineWidth = 0.85
-            ctx.beginPath(); ctx.arc(14.1,9.4,0.75,0,Math.PI*2); ctx.stroke()
-            ctx.beginPath(); ctx.moveTo(15.7,0.6);
-            ctx.quadraticCurveTo(15.7,3.2,17.9,3.2);
-            ctx.quadraticCurveTo(15.7,3.2,15.7,5.8);
-            ctx.quadraticCurveTo(15.7,3.2,13.4,3.2);
-            ctx.quadraticCurveTo(15.7,3.2,15.7,0.6); ctx.closePath(); ctx.fill()
+            ctx.beginPath(); ctx.arc(4.9,4.9,1,0,Math.PI*2); ctx.stroke()
+            ctx.beginPath(); ctx.arc(4.9,4.9,2.8,-2.7,-Math.PI/2); ctx.stroke()
+            ctx.globalAlpha = 1
+            ctx.lineWidth = 0.8
+            line(8.2,8.2,9.8,9.8); line(9.8,8.4,9.8,9.8); line(9.8,9.8,8.4,9.8)
+            ctx.beginPath(); ctx.arc(13.1,13.1,4.2,0,Math.PI*2); ctx.stroke()
+            ctx.lineWidth = 0.6
+            ctx.beginPath(); ctx.arc(13.1,13.1,2.9,0,Math.PI*2); ctx.stroke()
+            ctx.lineWidth = 0.7
+            ctx.beginPath(); ctx.arc(13.1,13.1,1,0,Math.PI*2); ctx.stroke()
+            ctx.beginPath(); ctx.moveTo(14.6,0.6);
+            ctx.quadraticCurveTo(14.6,3,17,3);
+            ctx.quadraticCurveTo(14.6,3,14.6,5.4);
+            ctx.quadraticCurveTo(14.6,3,12.2,3);
+            ctx.quadraticCurveTo(14.6,3,14.6,0.6); ctx.closePath(); ctx.fill()
             ctx.restore()
         } else if (kind === "source-import" || kind === "reference-import") {
             // Source/Reference load family: a precision audio-page glyph

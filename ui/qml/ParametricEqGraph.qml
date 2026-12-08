@@ -264,18 +264,39 @@ Rectangle {
         // Response Curve Canvas
         Canvas {
             id: curveCanvas
+            objectName: "eqResponseCurveCanvas"
             anchors.fill: parent
+            readonly property var responseModel: root.viewModel
+            readonly property real responseMaximumFrequency: root.maxFreq
+            // Witness set by actual paint, not inferred from the toggle.
+            property bool overallStrokePainted: false
+            property var paintedResponseModel: null
+            // A replacement/reparented host may not receive the new model's
+            // earlier changed() signal. Repaint on its own lifecycle as well.
+            function refreshResponse() {
+                if (available && visible) requestPaint()
+            }
+            onResponseModelChanged: refreshResponse()
+            onResponseMaximumFrequencyChanged: refreshResponse()
+            onAvailableChanged: refreshResponse()
+            onVisibleChanged: refreshResponse()
+            onWidthChanged: refreshResponse()
+            onHeightChanged: refreshResponse()
+            Component.onCompleted: refreshResponse()
 
             Connections {
-                target: root.viewModel
-                function onChanged() { curveCanvas.requestPaint() }
+                target: curveCanvas.responseModel
+                function onChanged() { curveCanvas.refreshResponse() }
             }
 
             onPaint: {
                 const ctx = getContext("2d")
                 ctx.clearRect(0, 0, width, height)
+                overallStrokePainted = false
+                paintedResponseModel = null
 
                 if (!root.viewModel) return
+                paintedResponseModel = root.viewModel
 
                 const isBypassed = root.viewModel.bypass
 
@@ -311,6 +332,7 @@ Rectangle {
                             else ctx.lineTo(px, py)
                         }
                         ctx.stroke()
+                        overallStrokePainted = true
                     }
                 }
 

@@ -2700,6 +2700,23 @@ int main(int argc, char* argv[])
                     ok=false;continue;
                 }
                 ok=capture(QStringLiteral("minimum-dsp-%1").arg(i))&&ok;
+                if(i==1){
+                    // The initial PEQ Overall state is ON. Do not toggle it
+                    // to force a paint; require the actual canvas witness.
+                    const auto findVisible=[](auto&& self,QQuickItem* item)->QQuickItem*{
+                        if(!item||!item->isVisible())return nullptr;
+                        if(item->objectName()==QStringLiteral("eqResponseCurveCanvas"))return item;
+                        for(auto* child:item->childItems())
+                            if(auto* found=self(self,child))return found;
+                        return nullptr;
+                    };
+                    auto* canvas=findVisible(findVisible,win->contentItem());
+                    const bool overallOk=canvas&&canvas->property("overallStrokePainted").toBool()
+                        && canvas->property("paintedResponseModel").value<QObject*>()==module->eq_view_model();
+                    const auto overallRecord=QStringLiteral("peq-initial-overall-paint=%1\n")
+                        .arg(overallOk?QStringLiteral("PASS"):QStringLiteral("FAIL")).toUtf8();
+                    ok=(manifest.write(overallRecord)==overallRecord.size())&&overallOk&&ok;
+                }
             }
             // Compare the same selected module/geometry and a presentation-only
             // round trip. This is a no-source witness, not physical audio proof.
