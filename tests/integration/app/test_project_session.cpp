@@ -259,7 +259,8 @@ struct Session final {
     std::unique_ptr<app::DspChainAdapterModel> adapterModel;
     app::ProjectSessionViewModel project;
 
-    explicit Session(app::ProjectSessionViewModel::UuidFactory uuidFactory = {}, bool nativeManualEditors = false)
+    explicit Session(app::ProjectSessionViewModel::UuidFactory uuidFactory = {}, bool nativeManualEditors = false,
+                     bool optionalMbeq = false)
         : observed(new FakePlaybackService()),
           transport(std::unique_ptr<core::IAudioPlaybackService>(observed)),
           source(), selector(&transport), gold(&selector), region(&transport),
@@ -268,8 +269,10 @@ struct Session final {
           gainId(*dsp::ModuleInstanceId::from_uuid(*core::Uuid::parse("10000000-0000-4000-8000-000000000010").value()).value()),
           eqId(*dsp::ModuleInstanceId::from_uuid(*core::Uuid::parse("10000000-0000-4000-8000-000000000020").value()).value()),
           compId(*dsp::ModuleInstanceId::from_uuid(*core::Uuid::parse("10000000-0000-4000-8000-000000000030").value()).value()),
-          masteringChainState([this] {
+          masteringChainState([this,optionalMbeq] {
               auto registry = dsp::ModuleRegistry::create_dsp_package_v1();
+              if(optionalMbeq)
+                  registry=dsp::ModuleRegistry::with_multiband_eq(std::move(*registry.value()));
               auto state = app::MasteringChainState::create_default(*registry.value(), chainId, gainId, eqId, compId);
               return std::make_unique<app::MasteringChainState>(std::move(*state.value()));
           }()),
@@ -14105,10 +14108,13 @@ void ProjectSessionTest::all_expanded_ordinary_editor_families_archive_roundtrip
 void ProjectSessionTest::ordinary_extra_removal_owner_undo_redo_and_reopen()
 {
     namespace can=app::l3_automatch::canonical;
+    // Preserve the original Gain/Gain regression and exercise the same
+    // transaction with a distinct real typed MBEQ as the first addition.
+    for(const bool useMbeq:{false,true}){
     QTemporaryDir dir;QVERIFY(dir.isValid());
     const auto source=wav(dir,QStringLiteral("ordinary-removal.wav"),57);
     QVERIFY(!source.isEmpty());
-    Session author;
+    Session author({},false,useMbeq);
     author.source.selectSource(QUrl::fromLocalFile(source));QVERIFY(author.source.has_source());
     auto& live=*author.masteringChainState;
     const auto uuid=[](const char* s){return *core::Uuid::parse(s).value();};
@@ -14117,8 +14123,18 @@ void ProjectSessionTest::ordinary_extra_removal_owner_undo_redo_and_reopen()
     const auto secondId=id("de310000-0000-4000-8000-000000000002");
     const auto gain=dsp::GainParameters::create(2.0);QVERIFY(gain);
     const auto prior=live.execution_bindings();
+    dsp::ModuleParameterPayload firstPayload=*gain.value();
+    std::string firstType="rgsml.dsp.gain";
+    if(useMbeq){
+        const auto band=dsp::EqBandParameters::create(
+            uuid("de310000-0000-4000-8000-000000000003"),true,
+            dsp::EqFilterType::BELL,dsp::EqRouting::STEREO,dsp::BellPayload{1200.0,2.0,1.0});
+        QVERIFY(band);
+        const auto eq=dsp::MultiBandEqParameters::create({*band.value()});QVERIFY(eq);
+        firstPayload=*eq.value();firstType=std::string(can::multiband_eq_type);
+    }
     const std::vector<can::OrdinaryAddition> additions{
-        {2U,firstId,"rgsml.dsp.gain",*gain.value()},
+        {2U,firstId,firstType,firstPayload},
         {3U,secondId,"rgsml.dsp.gain",*gain.value()}};
     const auto stage=can::stage_ordinary_additions(live.registry_snapshot(),live.chain(),prior,additions);
     QVERIFY(stage);
@@ -14130,7 +14146,7 @@ void ProjectSessionTest::ordinary_extra_removal_owner_undo_redo_and_reopen()
     const auto path=dir.filePath(QStringLiteral("ordinary-removal-before.rgsml"));
     author.project.saveProjectAs(QUrl::fromLocalFile(path));
     QVERIFY2(QFileInfo::exists(path),qPrintable(author.project.error_message()));
-    Session target;
+    Session target({},false,useMbeq);
     target.previewController->set_snapshot_provider([&target]{return target.selector.prepared_realization_snapshot();});
     target.previewController->set_publisher([&target](render::RenderResult result){
         return target.selector.set_processed_realization(std::move(result));});
@@ -14158,6 +14174,12 @@ void ProjectSessionTest::ordinary_extra_removal_owner_undo_redo_and_reopen()
     target.transport.stop();
     QVERIFY(model.canRemoveOrdinaryModule(str(firstId)));
     QVERIFY(!model.canRemoveOrdinaryModule(str(target.gainId)));
+    if(useMbeq){
+        model.selectModuleByInstanceId(str(firstId));
+        const auto* editor=model.selected_module();
+        QVERIFY(editor&&editor->eq_view_model()&&editor->eq_view_model()->is_multiband());
+        QCOMPARE(editor->eq_view_model()->band_count(),1);
+    }
     const auto revision=chain.chain().revision();
     QVERIFY(!model.requestRemoveOrdinaryModule(str(firstId)));
     QCOMPARE(chain.chain().revision(),revision);
@@ -14186,11 +14208,14 @@ void ProjectSessionTest::ordinary_extra_removal_owner_undo_redo_and_reopen()
     const auto disk=load_project(finalPath);QVERIFY(disk);
     const auto primary=can::read_ordinary_primary_identity(disk.value()->document().extensions);
     QVERIFY(primary&&!primary.value()->has_value());
-    Session reopened;
+    Session reopened({},false,useMbeq);
     reopened.project.openProject(QUrl::fromLocalFile(finalPath));
     QVERIFY2(reopened.project.error_message().isEmpty(),qPrintable(reopened.project.error_message()));
     QVERIFY(reopened.masteringChainState->execution_bindings()==prior);
     QVERIFY(!reopened.adapterModel->canChangeOrdinaryRemovalHistory(false));
+    qInfo("Ordinary removal transaction: %s remove/undo/redo/save/reopen PASS",
+        useMbeq?"MBEQ":"Gain");
+    }
 }
 
 void ProjectSessionTest::expanded_ordinary_editors_save_open_and_atomic_rejection()
