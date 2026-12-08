@@ -187,6 +187,7 @@ private slots:
     void availabilityCuesSwitchingAndFallbackAreTruthful();
     void rpRawDcObservationUsesDecodedSource();
     void rpRawDcOwnerRequestUsesSelectedMetadata();
+    void rpRawDcBoundProductSourceGeneration();
     void m18GoldClearFallbackRequiresSingleMutationAdmission();
     void m18GoldClearFallbackToProcessedUsesOneAdmission();
     void m18SelectorAdmissionAndPublicationAreNonReentrant();
@@ -773,6 +774,56 @@ m18RealAuditionGoldRegionControllersShareOneProductEpoch()
     QVERIFY(!gold.has_gold());
     // No GUI export action or consent was installed by this binding.
     QVERIFY(!owner->capture(id));
+}
+
+void AuditionSourceSelectorTest::rpRawDcBoundProductSourceGeneration()
+{
+    using namespace platform::windows::internal;
+    using app::internal::capture_raw_dc_product_request;
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const auto path=write_valid_wav(directory,QStringLiteral("rp-bound-source.wav"),1);
+    QVERIFY(!path.isEmpty());
+    auto service=std::make_unique<FakePlaybackService>();
+    app::PlaybackTransportViewModel transport{std::move(service)};
+    app::AuditionSourceSelector selector{&transport};
+    app::SourceSelectionViewModel sourceOwner;
+    const M18ProductExportIdentity identity{11U,12U,13U,0U,48000U,2U};
+    auto authority=std::make_shared<M18ProductEpochTicketAuthority>(150U,identity);
+    M18OwnerMutationFanout fanout{authority,150U,identity};
+    QVERIFY(!capture_raw_dc_product_request(sourceOwner,fanout,1U));
+    sourceOwner.set_private_m18_source_batch_begin(fanout.source_commit_batch());
+    sourceOwner.set_private_m18_checked_source_committed_handler(
+        [&](const core::ResourceReference& resource)->core::Status {
+            auto captured=capture_raw_dc_product_request(sourceOwner,fanout,1U);
+            if(!captured)return core::Status::failure(*captured.error());
+            return selector.source_committed(resource,captured.value());
+        });
+    sourceOwner.selectSource(QUrl::fromLocalFile(path));
+    QVERIFY(sourceOwner.has_source());
+    const auto first=capture_raw_dc_product_request(sourceOwner,fanout,1U);
+    QVERIFY(first);
+    QCOMPARE(first.value()->source_generation,std::uint64_t{12});
+    QCOMPARE(first.value()->owner_epoch,std::uint64_t{151});
+    const auto measured=selector.raw_dc_observation(*first.value());
+    QVERIFY(measured&&measured->measurement().means_fs[0]);
+    QCOMPARE(*measured->measurement().means_fs[0],32.5/32768.0);
+    // Same filename and geometry are not the same source generation.
+    sourceOwner.selectSource(QUrl::fromLocalFile(path));
+    QVERIFY(sourceOwner.has_source());
+    const auto second=capture_raw_dc_product_request(sourceOwner,fanout,1U);
+    QVERIFY(second);
+    QCOMPARE(second.value()->source_generation,std::uint64_t{13});
+    QVERIFY(!selector.raw_dc_observation(*first.value()));
+    QVERIFY(selector.raw_dc_observation(*second.value()));
+    const auto snapshot=fanout.current_owner_snapshot();
+    QVERIFY(snapshot);
+    QVERIFY(fanout.reconcile_current_rate_and_chain(*snapshot,1U,48000U,2U));
+    const auto reconciled=capture_raw_dc_product_request(sourceOwner,fanout,1U);
+    QVERIFY(reconciled);
+    QCOMPARE(reconciled.value()->source_generation,second.value()->source_generation);
+    QVERIFY(reconciled.value()->owner_epoch!=second.value()->owner_epoch);
+    QVERIFY(!selector.raw_dc_observation(*reconciled.value()));
 }
 
 void AuditionSourceSelectorTest::rpRawDcOwnerRequestUsesSelectedMetadata()
