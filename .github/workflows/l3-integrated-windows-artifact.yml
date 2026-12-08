@@ -551,8 +551,14 @@ jobs:
           $env:RGSML_L3_MIXED_ORDINARY_SEARCH='0'
           $env:QT_QUICK_BACKEND='software'
           # No opt-in argument: qualify the actual normal executable default.
-          $p=Start-Process -FilePath (Join-Path $stage 'bin/RGSMasterLab.exe') -PassThru -Wait
-          if ($p.ExitCode -ne 0) { throw 'L3_DIRECT_DEFAULT_CONTEXT_CAPTURE_FAILED' }
+          $out=Join-Path $env:RUNNER_TEMP 'l3-context-out.log'
+          $err=Join-Path $env:RUNNER_TEMP 'l3-context-err.log'
+          $p=Start-Process -FilePath (Join-Path $stage 'bin/RGSMasterLab.exe') -PassThru -Wait -RedirectStandardOutput $out -RedirectStandardError $err
+          if (Test-Path -LiteralPath (Join-Path $shots 'capture-geometry.txt')) {
+            Get-Content -LiteralPath (Join-Path $shots 'capture-geometry.txt') | Write-Host
+          }
+          if (Test-Path -LiteralPath $err) { Get-Content -LiteralPath $err -Tail 80 | Write-Host }
+          if ($p.ExitCode -ne 0) { throw "L3_DIRECT_DEFAULT_CONTEXT_CAPTURE_FAILED=$($p.ExitCode)" }
           foreach ($file in @('minimum-dsp-0.png','minimum-dsp-1.png','minimum-dsp-2.png','minimum-dsp-3.png','minimum-dsp-4.png','minimum-dsp-5.png','minimum-prepare.png','processing-profile-icons-native.png','capture-geometry.txt','minimum-automatch-direct.png','minimum-automatch-direct-detail.png')) {
             if (!(Test-Path -LiteralPath (Join-Path $shots $file))) { throw "L3_CONTEXT_CAPTURE_MISSING=$file" }
           }
@@ -563,6 +569,14 @@ jobs:
           }
           if (!($geometry | Where-Object { $_ -match '^direct-detail exact-framebuffer crop=[0-9]+,[0-9]+,[1-9][0-9]*,[1-9][0-9]*$' })) {
             throw 'L3_DIRECT_DETAIL_PROVENANCE_MISSING'
+          }
+          foreach ($context in @('minimum-automatch-direct','minimum-prepare')) {
+            if ($geometry -notcontains "$context workspace-shell=PASS") { throw "L3_WORKSPACE_SHELL_WITNESS_MISSING=$context" }
+          }
+          if ($geometry -notcontains 'enlarged=SKIPPED_INSUFFICIENT_SCREEN_GEOMETRY') {
+            foreach ($context in @('enlarged-mastering','enlarged-prepare')) {
+              if (!(Test-Path -LiteralPath (Join-Path $shots "$context.png")) -or $geometry -notcontains "$context workspace-shell=PASS") { throw "L3_ENLARGED_WORKSPACE_WITNESS_MISSING=$context" }
+            }
           }
           if ($geometry -notcontains 'maximized=SKIPPED_INSUFFICIENT_SCREEN_GEOMETRY') {
             foreach ($file in @('maximized-automatch-direct.png','maximized-prepare.png')) {
@@ -1014,6 +1028,12 @@ jobs:
             ${{ runner.temp }}/mbeq-shot-*-out.log
             ${{ runner.temp }}/mbeq-shot-*-err.log
             ${{ runner.temp }}/l3-context-shots/mbeq-*.png
+            ${{ runner.temp }}/l3-context-shots/minimum-*.png
+            ${{ runner.temp }}/l3-context-shots/enlarged-*.png
+            ${{ runner.temp }}/l3-context-shots/maximized-*.png
+            ${{ runner.temp }}/l3-context-shots/capture-geometry.txt
+            ${{ runner.temp }}/l3-context-out.log
+            ${{ runner.temp }}/l3-context-err.log
             ${{ runner.temp }}/l3-project-compatibility.txt
             ${{ runner.temp }}/l3-transfer-six-rates.txt
             ${{ runner.temp }}/l3-p2-slot-project-roundtrip.txt

@@ -2808,7 +2808,9 @@ ApplicationWindow {
                         spacing: 6
 
                         ColumnLayout {
-                            Layout.fillWidth: true
+                            Layout.minimumWidth: root.fixedContextColumnWidth
+                            Layout.preferredWidth: root.fixedContextColumnWidth
+                            Layout.maximumWidth: root.fixedContextColumnWidth
                             Layout.fillHeight: true
                             spacing: 6
 
@@ -2857,6 +2859,34 @@ ApplicationWindow {
                                 }
                                 return autoMatchActionUnderlight.visible ===
                                     (adaptiveContextWorkspace.matching && !adaptiveContextWorkspace.directMatching && root.autoMatchBreathing)
+                            }
+                            function workspaceShellDiagnostics() {
+                                function rect(item, relative) {
+                                    const p = item.mapToItem(relative, 0, 0)
+                                    return [p.x, p.y, item.width, item.height, item.visible]
+                                }
+                                const domains = []
+                                for (let i = 0; i < amountDomains.count; ++i) {
+                                    const domain = amountDomains.itemAt(i)
+                                    if (domain) domains.push([rect(domain, adaptiveContextWorkspace), domain.geometryValid(adaptiveContextWorkspace)])
+                                }
+                                return JSON.stringify({
+                                    mode: activeContextMode, panel: [width,height],
+                                    waveform: rect(compactWaveformProxy, root.contentItem),
+                                    chain: rect(compactChainProxy, root.contentItem),
+                                    left: rect(compactBottomLeft, root.contentItem),
+                                    strip: rect(realControlStrip, root.contentItem),
+                                    selector: rect(permanentWorkspaceSelector, realControlStrip),
+                                    fit: rect(fitSourceButton, realControlStrip),
+                                    selected: [restoreWorkspaceButton.selected,masteringWorkspaceButton.selected],
+                                    accents: [String(root.accent),String(playPauseButton.accentColor),String(auditionStartEditor.accentColor),String(auditionEndEditor.accentColor),String(loopRegionCheckBox.accentColor)],
+                                    regionValid: realRegionPanel.verifyRegionLayout(),
+                                    total: [rect(totalAmount, adaptiveContextWorkspace), totalAmount.geometryValid(adaptiveContextWorkspace)],
+                                    domains: domains,
+                                    actions: rect(directMatchActions, adaptiveContextWorkspace),
+                                    status: rect(directMatchStatus, adaptiveContextWorkspace),
+                                    profiles: rect(processingProfileRow, adaptiveContextWorkspace)
+                                })
                             }
                             function verifyWorkspaceShellGeometry() {
                                 const pos = permanentWorkspaceSelector.mapToItem(realControlStrip, 0, 0)

@@ -2634,9 +2634,17 @@ int main(int argc, char* argv[])
                 const auto layoutRecord=QStringLiteral("%1 amount-layout=%2\n")
                     .arg(name).arg(amountLayoutOk ? QStringLiteral("PASS") : QStringLiteral("FAIL")).toUtf8();
                 const bool layoutLogged=manifest.write(layoutRecord)==layoutRecord.size();
-                const bool saved=logged && layoutLogged && shellLogged && minimumOk && enlargedOk && panelOk && shellOk && amountLayoutOk && !image.isNull()
-                    && image.save(contextShotDir+"/"+name+".png","PNG");
-                if(!saved)return false;
+                QVariant detailValue;
+                const bool detailsInvoked=QMetaObject::invokeMethod(panel,"workspaceShellDiagnostics",Q_RETURN_ARG(QVariant,detailValue));
+                const auto details=QStringLiteral("%1 details=%2 minimum=%3 enlarged=%4 panel=%5\n")
+                    .arg(name,detailsInvoked?detailValue.toString():QStringLiteral("UNAVAILABLE"))
+                    .arg(minimumOk).arg(enlargedOk).arg(panelOk).toUtf8();
+                const bool detailsLogged=manifest.write(details)==details.size();
+                // Preserve genuine framebuffer evidence even on failed assertions.
+                const bool imageSaved=!image.isNull() && image.save(contextShotDir+"/"+name+".png","PNG");
+                const bool saved=logged && layoutLogged && shellLogged && detailsLogged && detailsInvoked
+                    && minimumOk && enlargedOk && panelOk && shellOk && amountLayoutOk && imageSaved;
+                if(!imageSaved)return false;
                 if(name==QStringLiteral("minimum-automatch-direct")) {
                     // Crop the exact same captured framebuffer, never redraw
                     // or substitute a mockup. Map logical scene coordinates
@@ -2652,9 +2660,10 @@ int main(int argc, char* argv[])
                         return false;
                     const auto detail=QStringLiteral("direct-detail exact-framebuffer crop=%1,%2,%3,%4\n")
                         .arg(pixels.x()).arg(pixels.y()).arg(pixels.width()).arg(pixels.height()).toUtf8();
-                    return manifest.write(detail)==detail.size();
+                    const bool cropLogged=manifest.write(detail)==detail.size();
+                    return cropLogged&&saved;
                 }
-                return true;
+                return saved;
             };
             // Qualify the candidate direct composition and every ordinary
             // Product context in the SAME real window. The screenshot gate
@@ -2682,13 +2691,21 @@ int main(int argc, char* argv[])
             panel->setProperty("activeContextMode",QStringLiteral("PREPARE_RESTORATION"));
             ok=capture(QStringLiteral("minimum-prepare"))&&ok;
             panel->setProperty("activeContextMode",QStringLiteral("GOLD_AUTOMATCH"));
-            win->resize(1440,900);
-            ok=capture(QStringLiteral("enlarged-mastering"))&&ok;
-            panel->setProperty("activeContextMode",QStringLiteral("PREPARE_RESTORATION"));
-            ok=capture(QStringLiteral("enlarged-prepare"))&&ok;
-            panel->setProperty("activeContextMode",QStringLiteral("GOLD_AUTOMATCH"));
-            if(win->screen() && win->screen()->availableGeometry().width()>=1440
-               && win->screen()->availableGeometry().height()>=900) {
+            const auto available=win->screen()?win->screen()->availableGeometry():QRect{};
+            const auto screenRecord=QStringLiteral("screen-available=%1x%2 dpr=%3\n")
+                .arg(available.width()).arg(available.height()).arg(win->devicePixelRatio()).toUtf8();
+            ok=(manifest.write(screenRecord)==screenRecord.size())&&ok;
+            if(available.width()>=1440 && available.height()>=900) {
+                win->resize(1440,900);
+                ok=capture(QStringLiteral("enlarged-mastering"))&&ok;
+                panel->setProperty("activeContextMode",QStringLiteral("PREPARE_RESTORATION"));
+                ok=capture(QStringLiteral("enlarged-prepare"))&&ok;
+                panel->setProperty("activeContextMode",QStringLiteral("GOLD_AUTOMATCH"));
+            } else {
+                const auto skipped=QByteArrayLiteral("enlarged=SKIPPED_INSUFFICIENT_SCREEN_GEOMETRY\n");
+                ok=(manifest.write(skipped)==skipped.size())&&ok;
+            }
+            if(available.width()>=1440 && available.height()>=900) {
                 win->showMaximized();
                 ok=capture(autoMatchViewModel.endpoint_direct_mode()
                     ?QStringLiteral("maximized-automatch-direct")
