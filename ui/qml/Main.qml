@@ -2500,7 +2500,7 @@ ApplicationWindow {
                         StudioMenuItem { text: root.monitorExclusive ? "Stop Master" : "Stop"
                             enabled: stopButton.enabled; onTriggered: root.stopCurrentTransport() }
                         StudioMenuItem { text: "Listen to Master"
-                            enabled: root.canListenMaster
+                            enabled: root.masteringWorkspace && root.canListenMaster
                             onTriggered: root.listenToPreparedMaster() }
                         StudioMenuItem { text: "Return to Source"
                             enabled: root.m17ReturnAvailable
@@ -2643,38 +2643,8 @@ ApplicationWindow {
                     LayoutItemProxy {
                         id: standardDspEditorHostProxy
                         anchors.fill: parent
-                        visible: root.masteringWorkspace && !root.editorDetached
+                        visible: !root.editorDetached
                         target: root.dockedEditorHost
-                    }
-                    Rectangle {
-                        id: rpEditorSurface
-                        objectName: "rpEditorSurface"
-                        anchors.fill: parent
-                        visible: !root.masteringWorkspace
-                        color: root.surface
-                        border.color: root.border
-                        radius: 6
-                        Column {
-                            anchors.centerIn: parent
-                            width: Math.min(parent.width - 24, 380)
-                            spacing: 10
-                            Label {
-                                width: parent.width
-                                text: "RESTORE / PREPARE"
-                                font.pixelSize: 16
-                                font.weight: Font.DemiBold
-                                color: workspaceAccentTheme.rpPrimary
-                                horizontalAlignment: Text.AlignHCenter
-                            }
-                            Label {
-                                width: parent.width
-                                text: "Restoration editors will be available when their native processing is connected. Mastering settings and detached editors are retained."
-                                color: root.textSecondary
-                                wrapMode: Text.WordWrap
-                                horizontalAlignment: Text.AlignHCenter
-                                font.pixelSize: 12
-                            }
-                        }
                     }
                     // Placeholder occupies exactly the same geometry with
                     // or without a detached editor: NO unrelated reflow.
@@ -3798,8 +3768,38 @@ ApplicationWindow {
                         id: compactDspEditorHostProxy
                         objectName: "compactBottomRight"
                         anchors.fill: parent
-                        visible: !root.editorDetached
+                        visible: root.masteringWorkspace && !root.editorDetached
                         target: root.dockedEditorHost
+                    }
+                    Rectangle {
+                        id: rpEditorSurface
+                        objectName: "rpEditorSurface"
+                        anchors.fill: parent
+                        visible: !root.masteringWorkspace
+                        color: root.surface
+                        border.color: root.border
+                        radius: 6
+                        Column {
+                            anchors.centerIn: parent
+                            width: Math.min(parent.width - 24, 380)
+                            spacing: 10
+                            Label {
+                                width: parent.width
+                                text: "RESTORE / PREPARE"
+                                font.pixelSize: 16
+                                font.weight: Font.DemiBold
+                                color: workspaceAccentTheme.rpPrimary
+                                horizontalAlignment: Text.AlignHCenter
+                            }
+                            Label {
+                                width: parent.width
+                                text: "Restoration editors will be available when their native processing is connected. Mastering settings and detached editors are retained."
+                                color: root.textSecondary
+                                wrapMode: Text.WordWrap
+                                horizontalAlignment: Text.AlignHCenter
+                                font.pixelSize: 12
+                            }
+                        }
                     }
                     // Placeholder occupies exactly the same geometry with
                     // or without a detached editor: NO unrelated reflow.
