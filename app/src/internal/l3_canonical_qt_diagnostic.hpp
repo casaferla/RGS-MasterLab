@@ -201,10 +201,12 @@ struct QtDiagnosticResult final {
     canonical_owner_trace("worker bounded search begin");
     const auto start=std::chrono::steady_clock::now();
     if(experiment.mixed_ordinary_search) {
+        const char* mixedStage="not_entered";
         auto run=run_mixed_ordinary_native_search(*baseline,owners,*pair.value(),*fixed,spec,
             policy.exact_generation,policy.amount,policy.requested,policy.independent_ceiling_db_tp,
             policy.file_based_lra_policy_attested,experiment.budget,permissions,allocate,protected_ids,
-            experiment.p2_coordinates,cancellation,parallel,preview,experiment.engine);
+            experiment.p2_coordinates,cancellation,parallel,preview,experiment.engine,&mixedStage);
+        if(!run)qInfo("Canonical mixed search refused: stage=%s",mixedStage);
         if(run) {
             out.existing_seed_count=run->stream.existing;
             out.additive_seed_count=run->stream.additive;
