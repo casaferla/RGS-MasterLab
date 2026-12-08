@@ -2688,9 +2688,27 @@ int main(int argc, char* argv[])
                 }
                 ok=capture(QStringLiteral("minimum-dsp-%1").arg(i))&&ok;
             }
+            // Compare the same selected module/geometry and a presentation-only
+            // round trip. This is a no-source witness, not physical audio proof.
+            dspChainAdapterModel.setSelectedIndex(0);
+            ok=capture(QStringLiteral("minimum-mastering-pair"))&&ok;
+            const auto readWorkspace=[&]() {
+                QVariant value;
+                if(!QMetaObject::invokeMethod(win,"workspacePresentationWitness",Q_RETURN_ARG(QVariant,value)))
+                    return QString{};
+                return value.toString();
+            };
+            const auto beforeWorkspace=readWorkspace();
             panel->setProperty("activeContextMode",QStringLiteral("PREPARE_RESTORATION"));
             ok=capture(QStringLiteral("minimum-prepare"))&&ok;
+            const auto duringWorkspace=readWorkspace();
             panel->setProperty("activeContextMode",QStringLiteral("GOLD_AUTOMATCH"));
+            ok=capture(QStringLiteral("minimum-mastering-return"))&&ok;
+            const auto afterWorkspace=readWorkspace();
+            const bool roundTrip=!beforeWorkspace.isEmpty()&&beforeWorkspace==duringWorkspace&&beforeWorkspace==afterWorkspace;
+            const auto workspaceRecord=QStringLiteral("workspace-presentation-roundtrip=%1\n")
+                .arg(roundTrip?QStringLiteral("PASS"):QStringLiteral("FAIL")).toUtf8();
+            ok=(manifest.write(workspaceRecord)==workspaceRecord.size())&&roundTrip&&ok;
             const auto available=win->screen()?win->screen()->availableGeometry():QRect{};
             const auto screenRecord=QStringLiteral("screen-available=%1x%2 dpr=%3\n")
                 .arg(available.width()).arg(available.height()).arg(win->devicePixelRatio()).toUtf8();

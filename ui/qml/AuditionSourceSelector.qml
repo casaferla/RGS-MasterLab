@@ -8,6 +8,7 @@ Item {
     property Item previousTabItem
     // Main coordinates safe terminal Return before target selection.
     property var targetSwitchHandler: null
+    property bool masteringWorkspace: true
     property Item nextTabItem
     property alias firstTarget: preparedButton
     property alias lastTarget: goldButton
@@ -52,14 +53,16 @@ Item {
                 text: "PROCESSED"
                 minimumControlWidth: 98
                 contentPadding: 10
-                enabled: auditionSelector.processedAvailable
+                enabled: root.masteringWorkspace && auditionSelector.processedAvailable
                 selected: auditionSelector.activeTarget === "PROCESSED"
                 accentColor: "#9A73FF"
                 onClicked: root.targetSwitchHandler ? root.targetSwitchHandler("PROCESSED") : auditionSelector.selectProcessed()
                 KeyNavigation.backtab: preparedButton
                 KeyNavigation.tab: goldButton
                 Accessible.name: "Audition Processed realization"
-                Accessible.description: enabled ? (selected ? "Selected" : "Available audition target") : "Unavailable audition target"
+                Accessible.description: !root.masteringWorkspace && selected
+                    ? "Currently retained audition signal; return to Mastering to select again"
+                    : enabled ? (selected ? "Selected" : "Available audition target") : "Unavailable audition target"
             }
             StudioButton {
                 id: goldButton
@@ -68,14 +71,16 @@ Item {
                 tone: "gold"
                 minimumControlWidth: 112
                 contentPadding: 10
-                enabled: auditionSelector.goldAvailable
+                enabled: root.masteringWorkspace && auditionSelector.goldAvailable
                 selected: auditionSelector.activeTarget === "GOLD"
                 accentColor: "#F2B632"
                 onClicked: root.targetSwitchHandler ? root.targetSwitchHandler("GOLD") : auditionSelector.selectGold()
                 KeyNavigation.backtab: processedButton
                 KeyNavigation.tab: root.nextTabItem
                 Accessible.name: "Audition Reference"
-                Accessible.description: enabled ? (selected ? "Selected" : "Available audition target") : "Unavailable audition target"
+                Accessible.description: !root.masteringWorkspace && selected
+                    ? "Currently retained audition signal; return to Mastering to select again"
+                    : enabled ? (selected ? "Selected" : "Available audition target") : "Unavailable audition target"
             }
         }
     }

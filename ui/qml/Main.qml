@@ -40,6 +40,22 @@ ApplicationWindow {
         readonly property color glow: primary
     }
     readonly property color accent: workspaceAccentTheme.primary
+    readonly property bool masteringWorkspace: workspaceAccentTheme.mastering
+    // Presentation only. This never invokes an audio or project mutation.
+    readonly property string retainedAuditionTarget:
+        auditionSelector.activeTarget === "GOLD" ? "REFERENCE" : String(auditionSelector.activeTarget)
+    function workspacePresentationWitness() {
+        return JSON.stringify({
+            audition: auditionSelector.activeTarget,
+            selectedDsp: root.selectedDspInstanceId,
+            detached: root.detachedModuleInstanceId,
+            amounts: autoMatchAmounts.amountValues.slice(),
+            source: sourceSelection.displayName,
+            reference: goldSelection.displayName,
+            loop: root.activeAuditionRegion.loopEnabled,
+            monitorExclusive: root.monitorExclusive
+        })
+    }
     readonly property int fixedContextColumnWidth: 245
     readonly property int fixedChainWidth: 164
     readonly property int fixedContextHeight: 236
@@ -267,6 +283,9 @@ ApplicationWindow {
     // REFERENCE/PREPARED, then restore that same PCM without a new render.
     property bool restorePreviewAfterComparison: false
     function requestAuditionTarget(target) {
+        // RAW audition has not been installed. Preserve the current actual
+        // signal on workspace change; do not silently substitute PREPARED.
+        if (!root.masteringWorkspace && target !== "PREPARED") return false
         if (root.monitorExclusive) {
             // An anonymous Master monitor is a DIFFERENT device owner;
             // never carry a pending direct-Preview A/B restore across it.
@@ -2315,8 +2334,8 @@ ApplicationWindow {
                         StudioMenuItem { objectName: "menuOpenProject"; text: "Open Project…"; enabled: !root.monitorExclusive; onTriggered: projectOpenDialog.open() }
                         MenuSeparator { }
                         StudioMenuItem { objectName: "menuOpenSource"; text: (sourceSelection.hasSource ? "Replace Source" : "Open Source") + "\tCtrl+O"; enabled: !root.monitorExclusive; onTriggered: sourceDialog.open() }
-                        StudioMenuItem { objectName: "menuOpenGold"; text: goldSelection.hasGold ? "Replace Reference" : "Open Reference"; enabled: !root.monitorExclusive; onTriggered: goldDialog.open() }
-                        StudioMenuItem { objectName: "menuClearGold"; text: "Clear Reference"; enabled: !root.monitorExclusive && goldSelection.hasGold; onTriggered: goldSelection.clearGold() }
+                        StudioMenuItem { objectName: "menuOpenGold"; text: goldSelection.hasGold ? "Replace Reference" : "Open Reference"; enabled: root.masteringWorkspace && !root.monitorExclusive; onTriggered: goldDialog.open() }
+                        StudioMenuItem { objectName: "menuClearGold"; text: "Clear Reference"; enabled: root.masteringWorkspace && !root.monitorExclusive && goldSelection.hasGold; onTriggered: goldSelection.clearGold() }
                         MenuSeparator { }
                         StudioMenuItem { objectName: "menuSaveProjectAs"; text: "Save Project As…"; enabled: projectSession.canSaveProject; onTriggered: projectSaveDialog.open() }
                         StudioMenuItem {
@@ -2394,7 +2413,7 @@ ApplicationWindow {
                                             + part.slice(1)
                                     }).join("")
                                 text: editorAdapter ? editorAdapter.displayName : ""
-                                enabled: editorAdapter !== null
+                                enabled: root.masteringWorkspace && editorAdapter !== null
                                     && editorAdapter !== undefined
                                     && editorKey.length > 0
                                 onTriggered: {
@@ -2413,7 +2432,7 @@ ApplicationWindow {
                             objectName: "menuDockUndockSelectedModule"
                             text: root.editorDetached ? "Dock selected module"
                                                       : "Undock selected module"
-                            enabled: !!root.statusDspModule
+                            enabled: root.masteringWorkspace && !!root.statusDspModule
                             onTriggered: {
                                 if (root.editorDetached)
                                     root.returnCurrentEditorToDock()
@@ -2425,7 +2444,7 @@ ApplicationWindow {
                         StudioMenuItem {
                             objectName: "menuAutoMatch"
                             text: "AutoMatch"
-                            enabled: root.endpointDirectMode || (!!root.appAutoMatchModel && root.appAutoMatchModel.canStart && autoMatchAmounts.canDispatchAmounts)
+                            enabled: root.masteringWorkspace && (root.endpointDirectMode || (!!root.appAutoMatchModel && root.appAutoMatchModel.canStart && autoMatchAmounts.canDispatchAmounts))
                             onTriggered: {
                                 adaptiveContextWorkspace.activeContextMode = "GOLD_AUTOMATCH"
                                 if (!root.endpointDirectMode) autoMatchAmounts.startSearch()
@@ -2436,25 +2455,25 @@ ApplicationWindow {
                         StudioMenuItem {
                             objectName: "menuAutoMatchUndo"
                             text: "Undo match"
-                            enabled: !!root.appAutoMatchModel && root.appAutoMatchModel.canUndo && !root.monitorExclusive
+                            enabled: root.masteringWorkspace && !!root.appAutoMatchModel && root.appAutoMatchModel.canUndo && !root.monitorExclusive
                             onTriggered: root.appAutoMatchModel.undo()
                         }
                         StudioMenuItem {
                             objectName: "menuAutoMatchRedo"
                             text: "Redo match"
-                            enabled: !!root.appAutoMatchModel && root.appAutoMatchModel.canRedo && !root.monitorExclusive
+                            enabled: root.masteringWorkspace && !!root.appAutoMatchModel && root.appAutoMatchModel.canRedo && !root.monitorExclusive
                             onTriggered: root.appAutoMatchModel.redo()
                         }
                         StudioMenuItem {
                             objectName: "menuAutoMatchResume"
                             text: "Resume prior match"
-                            enabled: !!root.appAutoMatchModel && root.appAutoMatchModel.canResume && !root.monitorExclusive
+                            enabled: root.masteringWorkspace && !!root.appAutoMatchModel && root.appAutoMatchModel.canResume && !root.monitorExclusive
                             onTriggered: root.appAutoMatchModel.resume()
                         }
                         StudioMenuItem {
                             objectName: "menuTransferLinkedDsp"
                             text: "Transfer linked DSP…"
-                            enabled: !!root.appAutoMatchModel && root.appAutoMatchModel.canBeginTransfer
+                            enabled: root.masteringWorkspace && !!root.appAutoMatchModel && root.appAutoMatchModel.canBeginTransfer
                                 && !!root.statusDspModule && root.statusDspModule.linkedReadOnly && root.statusDspModule.editorContentKey !== "STREAMING_TRUE_PEAK_LIMITER"
                                 && !root.monitorExclusive
                             onTriggered: {
@@ -2507,7 +2526,7 @@ ApplicationWindow {
                 }
 
                 Item { Layout.fillWidth: true }
-                AuditionSourceSelector { id: auditionTargetSelector; enabled: true; targetSwitchHandler: function(target) { return root.requestAuditionTarget(target) }; objectName: "headerAuditionTargetSelector"; Layout.preferredWidth: implicitWidth; Layout.alignment: Qt.AlignVCenter; previousTabItem: waveformOverview; nextTabItem: playPauseButton }
+                AuditionSourceSelector { id: auditionTargetSelector; enabled: true; masteringWorkspace: root.masteringWorkspace; targetSwitchHandler: function(target) { return root.requestAuditionTarget(target) }; objectName: "headerAuditionTargetSelector"; Layout.preferredWidth: implicitWidth; Layout.alignment: Qt.AlignVCenter; previousTabItem: waveformOverview; nextTabItem: playPauseButton }
             }
         }
 
@@ -2624,8 +2643,38 @@ ApplicationWindow {
                     LayoutItemProxy {
                         id: standardDspEditorHostProxy
                         anchors.fill: parent
-                        visible: !root.editorDetached
+                        visible: root.masteringWorkspace && !root.editorDetached
                         target: root.dockedEditorHost
+                    }
+                    Rectangle {
+                        id: rpEditorSurface
+                        objectName: "rpEditorSurface"
+                        anchors.fill: parent
+                        visible: !root.masteringWorkspace
+                        color: root.surface
+                        border.color: root.border
+                        radius: 6
+                        Column {
+                            anchors.centerIn: parent
+                            width: Math.min(parent.width - 24, 380)
+                            spacing: 10
+                            Label {
+                                width: parent.width
+                                text: "RESTORE / PREPARE"
+                                font.pixelSize: 16
+                                font.weight: Font.DemiBold
+                                color: workspaceAccentTheme.rpPrimary
+                                horizontalAlignment: Text.AlignHCenter
+                            }
+                            Label {
+                                width: parent.width
+                                text: "Restoration editors will be available when their native processing is connected. Mastering settings and detached editors are retained."
+                                color: root.textSecondary
+                                wrapMode: Text.WordWrap
+                                horizontalAlignment: Text.AlignHCenter
+                                font.pixelSize: 12
+                            }
+                        }
                     }
                     // Placeholder occupies exactly the same geometry with
                     // or without a detached editor: NO unrelated reflow.
@@ -2741,7 +2790,7 @@ ApplicationWindow {
                         }
                         StudioButton {
                             id: referenceOpenButton; objectName: "referenceOpenButton"
-                            enabled: !root.monitorExclusive
+                            enabled: root.masteringWorkspace && !root.monitorExclusive
                             text: goldSelection.hasGold ? "Replace Reference" : "Open Reference"
                             iconKind: "reference-import"
                             iconStrokeColor: root.warning
@@ -2873,7 +2922,11 @@ ApplicationWindow {
                                 return JSON.stringify({
                                     mode: activeContextMode, panel: [width,height],
                                     waveform: rect(compactWaveformProxy, root.contentItem),
-                                    chain: rect(compactChainProxy, root.contentItem),
+                                    chain: rect(compactChainSlot, root.contentItem),
+                                    masteringChainVisible: compactChainProxy.visible,
+                                    masteringEditorVisible: compactDspEditorHostProxy.visible,
+                                    rpChainVisible: rpChainSurface.visible,
+                                    rpEditorVisible: rpEditorSurface.visible,
                                     left: rect(compactBottomLeft, root.contentItem),
                                     strip: rect(realControlStrip, root.contentItem),
                                     selector: rect(permanentWorkspaceSelector, realControlStrip),
@@ -2894,7 +2947,11 @@ ApplicationWindow {
                                 return Math.abs(width - root.fixedContextColumnWidth) <= 0.5
                                     && Math.abs(height - root.fixedContextHeight) <= 0.5
                                     && Math.abs(compactWaveformProxy.width - width) <= 0.5
-                                    && Math.abs(compactChainProxy.width - root.fixedChainWidth) <= 0.5
+                                    && Math.abs(compactChainSlot.width - root.fixedChainWidth) <= 0.5
+                                    && compactChainProxy.visible === matching
+                                    && rpChainSurface.visible === !matching
+                                    && rpEditorSurface.visible === !matching
+                                    && compactDspEditorHostProxy.visible === (matching && !root.editorDetached)
                                     && Math.abs(compactBottomLeft.width - root.fixedLeftColumnWidth) <= 0.5
                                     && Qt.colorEqual(playPauseButton.accentColor, root.accent)
                                     && Qt.colorEqual(auditionStartEditor.accentColor, root.accent)
@@ -3398,11 +3455,18 @@ ApplicationWindow {
                                     Layout.fillWidth: true
                                 }
                                 Label {
-                                    text: "Restoration DSP controls are not yet connected. No restoration action is performed by switching workspace."
+                                    text: "Restoration DSP controls and RAW audition are not yet connected. Workspace selection does not change the audio."
                                     color: root.textSecondary
                                     font.pixelSize: 11
                                     wrapMode: Text.WordWrap
                                     Layout.fillWidth: true
+                                }
+                                Label {
+                                    text: "Audition: " + root.retainedAuditionTarget
+                                    color: root.textSecondary
+                                    font.pixelSize: 10
+                                    Layout.fillWidth: true
+                                    elide: Text.ElideRight
                                 }
                                 Item { Layout.fillHeight: true }
                                 StudioButton {
@@ -3426,14 +3490,46 @@ ApplicationWindow {
                     }
 
                     // Right Edge of Left Context Area: Vertical Single-Column DSP Chain (frozen 164 px)
-                    LayoutItemProxy {
-                        id: compactChainProxy
-                        objectName: "compactChainContainer"
-                        target: realDspWorkspace.chainSelector
+                    Item {
+                        id: compactChainSlot
                         Layout.minimumWidth: root.fixedChainWidth
                         Layout.preferredWidth: root.fixedChainWidth
                         Layout.maximumWidth: root.fixedChainWidth
                         Layout.fillHeight: true
+                        LayoutItemProxy {
+                            id: compactChainProxy
+                            objectName: "compactChainContainer"
+                            anchors.fill: parent
+                            visible: root.masteringWorkspace
+                            target: realDspWorkspace.chainSelector
+                        }
+                        Rectangle {
+                            id: rpChainSurface
+                            objectName: "rpChainSurface"
+                            anchors.fill: parent
+                            visible: !root.masteringWorkspace
+                            color: root.panel
+                            border.color: root.border
+                            radius: 5
+                            Label {
+                                anchors.top: parent.top
+                                anchors.left: parent.left
+                                anchors.margins: 8
+                                text: "RP DSP CHAIN"
+                                color: workspaceAccentTheme.rpPrimary
+                                font.pixelSize: 10
+                                font.weight: Font.DemiBold
+                            }
+                            Label {
+                                anchors.centerIn: parent
+                                width: parent.width - 16
+                                text: "Restoration chain not connected"
+                                color: root.textSecondary
+                                horizontalAlignment: Text.AlignHCenter
+                                wrapMode: Text.WordWrap
+                                font.pixelSize: 11
+                            }
+                        }
                     }
                 }
                 }
@@ -3710,7 +3806,7 @@ ApplicationWindow {
                     Rectangle {
                         objectName: "compactEditorDockDropZone"
                         anchors.fill: parent
-                        visible: root.editorDetached
+                        visible: root.masteringWorkspace && root.editorDetached
                         radius: 6
                         color: "#0B1622"
                         border.width: 1
