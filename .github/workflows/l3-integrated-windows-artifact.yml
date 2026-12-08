@@ -768,6 +768,11 @@ jobs:
           $receipt=@(Select-String -LiteralPath $report -SimpleMatch 'MBEQ Product Apply witness: outcome=')
           if ($receipt.Count -ne 1) { throw 'MBEQ_PRODUCT_APPLY_RECEIPT_MISSING_OR_DUPLICATED' }
           $receipt[0].Line >> $env:GITHUB_STEP_SUMMARY
+          if (!(Select-String -LiteralPath $report -SimpleMatch 'MBEQ Product Apply witness: outcome=mbeq_applied' -Quiet)) { throw 'MBEQ_POSITIVE_REGRESSION_WITNESS_MISSING' }
+          foreach ($marker in @('MBEQ retained Product Sequential-Tonal: outcome=','MBEQ retained Product Joint: outcome=','MBEQ retained Product archive: exact IDs bindings PCM PASS')) {
+            if (!(Select-String -LiteralPath $report -SimpleMatch $marker -Quiet)) { throw "MBEQ_RETAINED_PRODUCT_RECEIPT_MISSING=$marker" }
+            (Select-String -LiteralPath $report -SimpleMatch $marker)[0].Line >> $env:GITHUB_STEP_SUMMARY
+          }
           Copy-Item -LiteralPath $report -Destination $bench
       - name: Qualify seven ordinary DSP editor bypass and archive state
         shell: pwsh
