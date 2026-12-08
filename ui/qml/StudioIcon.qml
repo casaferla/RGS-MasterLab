@@ -168,6 +168,27 @@ Canvas {
             line(8.2, 9.0, 10.0, 8.0)
             line(10.0, 8.0, 13.0, 10.0)
             line(13.0, 10.0, 16.0, 10.0)
+        } else if (kind === "module-multiband-eq") {
+            // Multi-band response with alternating peaks and valleys.
+            // Same 18-unit vector grid, family ink and phosphor renderer
+            // as PEQ; intentionally not the three-fader PEQ silhouette.
+            ctx.beginPath()
+            ctx.moveTo(1.7, 11.6)
+            ctx.lineTo(4.5, 5.2)
+            ctx.lineTo(7.5, 12.7)
+            ctx.lineTo(10.5, 4.0)
+            ctx.lineTo(13.5, 9.3)
+            ctx.lineTo(16.3, 6.7)
+            ctx.stroke()
+            // Discrete band control points identify an editable EQ curve.
+            ctx.save()
+            ctx.beginPath()
+            for (const p of [[4.5,5.2],[7.5,12.7],[10.5,4.0],[13.5,9.3]]) {
+                ctx.moveTo(p[0]+1.25,p[1])
+                ctx.arc(p[0],p[1],1.25,0,Math.PI*2)
+            }
+            ctx.fill()
+            ctx.restore()
         } else if (kind === "module-eq") {
             // Three VERTICAL mixing faders, staggered per source artwork.
             line(3.5, 2.0, 3.5, 9.2)
