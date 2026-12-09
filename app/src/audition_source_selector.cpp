@@ -1,6 +1,7 @@
 #include "internal/rp_pcm_memory_policy.hpp"
 #include "internal/rp_pcm_lifetime_tracker.hpp"
 #include "audition_source_selector.hpp"
+#include "internal/rp_native_wav_decode.hpp"
 
 #include "playback_transport_view_model.hpp"
 #include <QThread>
@@ -1214,31 +1215,8 @@ core::Status AuditionSourceSelector::materialize_prepared(
     internal::RpPcmLease rawLease;
     if(const auto allowed=admit_raw_phase(internal::RpPcmPhase::before_source_decode,rawLease);!allowed)
         return allowed;
-    auto decoded = audio::AudioBuffer::create(
-        info.audio_format(), audio::FrameDomainId::SOURCE_PROCESSING_RATE,
-        core::FrameIndex{0}, info.frame_count());
-    if (!decoded) return core::Status::failure(*decoded.error());
-
-    std::int64_t completed = 0;
-    while (completed < info.frame_count().value()) {
-        const auto countValue = std::min(
-            kRealizationBlockFrames, info.frame_count().value() - completed);
-        auto count = core::FrameCount::create(countValue);
-        if (!count) return core::Status::failure(*count.error());
-        auto destination = decoded.value()->mutable_view().subview(
-            core::FrameIndex{completed}, *count.value());
-        if (!destination) return core::Status::failure(*destination.error());
-        auto read = (*reader.value())->read_frames(
-            core::FrameIndex{completed}, *destination.value());
-        if (!read || read.value()->value() != countValue) {
-            return read
-                ? unavailable("Prepared realization decode returned a short block.")
-                : core::Status::failure(*read.error());
-        }
-        completed += countValue;
-    }
-    auto closed = (*reader.value())->close();
-    if (!closed) return closed;
+    auto decoded=internal::rp_decode_native_wav(**reader.value(),*block.value());
+    if(!decoded)return core::Status::failure(*decoded.error());
 
     // This is the actual complete decoded RAW, before RESTORE_PREP.
     // Diagnostic failure must not turn a valid source into a failed
