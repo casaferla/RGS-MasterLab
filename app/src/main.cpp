@@ -1733,8 +1733,8 @@ int main(int argc, char* argv[])
         QTimer::singleShot(0,&application,[&application,&sourceSelection,&auditionSelector,&rpRawSession,&rpEvidenceDirectory]{
             const auto& directory=*rpEvidenceDirectory;
             constexpr qint32 frames=48000;
-            constexpr qint32 payload=frames*4;
             const auto createWav=[&](const QString& name,qint16 left,qint16 right){
+                constexpr qint32 payload=frames*4;
                 const auto path=directory.filePath(name);
                 QFile file(path);
                 if(!file.open(QIODevice::WriteOnly|QIODevice::NewOnly))return QString{};

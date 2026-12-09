@@ -184,3 +184,7 @@ Writer adds --rgsml-rp-raw-evidence (requires --rgsml-rp-raw-preview). Uses two 
 
 ## Chat 136 — CI327 green; physical RAW evidence delivery
 CI327 exact b621d499b7acdbb079a788f844ff99a34bcf13cc run 48287890656 Product, RP owner, SOURCE preflight, installed smoke PASS. Writer local physical evidence fixture lifetime now outlives native readers/workers; records collected/remaining reservations, includes packaged Start-RGSMasterLab-RP-RAW-Test.cmd and checklist in installed artifact. Requires real Windows output device. CI only compiles and packages the harness; actual physical test NOT_RUN until operator evidence, default remains discard. No solver/V3/main branch/FQ. Product-only + RP owner requested. After green, collect physical report; further develop RAW audition authority without changing current PREPARED/PROCESSED/REFERENCE semantics.
+
+
+## Chat 136 — CI328 compile repair (2026-12-09)
+CI328 exact 9000fcd42f2e871f55b0ffd4f811eff6aa0e98b8 run 48297361199 failed Product Release compile, diagnostic artifact 16282182231 (bounded build report): main.cpp(1736,30) MSVC C4189 payload initialized but not referenced, C2220 warnings as errors. RP owner 53 passed, Source Selection 21 passed; no failure in these suites. Move constexpr payload inside actual fixture writer lambda, preserve exact WAV bytes; remove unnecessary escaped pipeline from quoted PowerShell launcher by casting New-Item result to void. No weakening warning policy, no solver/retention default changes. Physical witness still NOT_RUN. Product-only + RP owner repair. No main/FQ/V3.
