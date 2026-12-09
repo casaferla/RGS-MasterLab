@@ -1752,7 +1752,7 @@ void AuditionSourceSelectorTest::rpDcRepairWorkerLifecycle()
         now+=std::chrono::milliseconds{1};
         return L::Sample{now,{8*1024*mib,6*1024*mib},{1024*mib,1024*mib},true};
     };
-    selector.set_private_m18_mutation_admission([](const char*){return core::Status::success();});
+    selector.set_private_m18_mutation_admission(fanout.status_admission());
     source.set_private_m18_source_batch_begin(fanout.source_commit_batch());
     source.set_private_m18_checked_source_committed_handler([&](const core::ResourceReference& ref){
         const auto acquire=[&](const Selector::RawAllocationRequest& request){
@@ -1819,21 +1819,27 @@ void AuditionSourceSelectorTest::rpDcRepairWorkerLifecycle()
     QTRY_VERIFY((dc.poll(true),!dc.busy()));
     const auto liveOffer=dc.current_offer();
     QVERIFY(liveOffer);
-    QVERIFY(!dc.commit_ready_inactive(*offer,true));
-    QVERIFY(!dc.commit_ready_inactive(*liveOffer,false));
+    QVERIFY(!dc.commit_ready_exclusive_inactive(*offer,true));
+    QVERIFY(!dc.commit_ready_exclusive_inactive(*liveOffer,false));
     QVERIFY(dc.current());
-    bool reentryRefused=false;
+    const auto epoch=fanout.current_owner_snapshot();
+    QVERIFY(epoch);
+    bool reentryRefused=false,nestedMutationRefused=false;
     const auto listener=QObject::connect(&selector,&Selector::changed,&selector,[&]{
         dc.discard(); // must not erase the in-use candidate
-        reentryRefused=!dc.commit_ready_inactive(*liveOffer,true)&&!dc.current();
+        reentryRefused=!dc.commit_ready_exclusive_inactive(*liveOffer,true)&&!dc.current();
+        nestedMutationRefused=!fanout.status_admission()("gain_parameters");
     });
-    QVERIFY(dc.commit_ready_inactive(*liveOffer,true));
+    QVERIFY(dc.commit_ready_exclusive_inactive(*liveOffer,true));
     QObject::disconnect(listener);
-    QVERIFY(reentryRefused);
+    QVERIFY(reentryRefused&&nestedMutationRefused);
+    QCOMPARE(fanout.current_owner_snapshot()->epoch,epoch->epoch+1U);
+    QCOMPARE(fanout.current_owner_snapshot()->identity.source_generation,
+        epoch->identity.source_generation);
     QVERIFY(dc.state()==State::applied&&!dc.current());
     QVERIFY(dc.current_applied());
     QCOMPARE(dc.current_applied()->changed_samples()[0],std::uint64_t{6});
-    QVERIFY(!dc.commit_ready_inactive(*liveOffer,true));
+    QVERIFY(!dc.commit_ready_exclusive_inactive(*liveOffer,true));
     QCOMPARE((*selector.prepared_realization_snapshot()->view().channel(0).value())[2],2.0/32768.0);
     source.selectSource(QUrl::fromLocalFile(path));
     QVERIFY(!dc.current_applied());

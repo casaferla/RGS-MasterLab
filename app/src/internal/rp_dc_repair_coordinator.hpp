@@ -138,6 +138,17 @@ public:
     // authorize this exact offer and coordinate all Product consumers.
     // No Main/QML call site until the complete ProjectSession gate exists.
     [[nodiscard]] core::Status commit_ready_inactive(const OfferIdentity& offer,bool ownerAuthorized) {
+        return commit_ready_impl(offer,ownerAuthorized,false);
+    }
+    // Exclusive M18 variant for the future Product owner. The prior
+    // selector-only seam is retained for isolated native qualification.
+    [[nodiscard]] core::Status commit_ready_exclusive_inactive(
+        const OfferIdentity& offer,bool ownerAuthorized) {
+        return commit_ready_impl(offer,ownerAuthorized,true);
+    }
+private:
+    [[nodiscard]] core::Status commit_ready_impl(const OfferIdentity& offer,bool ownerAuthorized,
+        bool exclusive) {
         const auto fail=[](const char* reason){return core::Status::failure(core::Error{
             core::ErrorCode::InvalidState,reason});};
         if(!owner()||commitActive_||!ownerAuthorized||!matches_offer(offer))
@@ -148,8 +159,11 @@ public:
             ~Scope(){active=false;}
         } scope{commitActive_};
         std::optional<Candidate::AppliedReceipt> evidence;
-        auto installed=candidate_->commit_inactive_for_owner(selector_,source_,fanout_,
-            completed_->value,offer.revision(),&evidence);
+        auto installed=exclusive?
+            candidate_->commit_exclusive_inactive_for_owner(selector_,source_,fanout_,
+                completed_->value,offer.revision(),&evidence):
+            candidate_->commit_inactive_for_owner(selector_,source_,fanout_,
+                completed_->value,offer.revision(),&evidence);
         if(!installed)return installed;
         // The successful selector now owns the carrier. Release the
         // worker result and predecessor; presentation keeps weak evidence.
@@ -159,6 +173,7 @@ public:
         (void)resources_.collect();
         return core::Status::success();
     }
+public:
     [[nodiscard]] const Candidate::AppliedReceipt* current_applied()const {
         if(!owner()||commitActive_||state_!=State::applied||!applied_||
            !applied_->current(selector_,source_,fanout_))return nullptr;
