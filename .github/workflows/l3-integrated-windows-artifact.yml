@@ -221,6 +221,10 @@ jobs:
     if: needs.route.outputs.reuse_product != 'true' && needs.route.outputs.rp_focused != 'true'
     runs-on: windows-2022
     timeout-minutes: 120
+    env:
+      SCCACHE_GHA_ENABLED: "true"
+      SCCACHE_GHA_VERSION: "rgsml-l3-product-msvc2022-qt683-strict-ninja-v1"
+      SCCACHE_IGNORE_SERVER_IO_ERROR: "true"
     steps:
       - uses: actions/checkout@v4
         with:
@@ -228,13 +232,27 @@ jobs:
       - uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: x64
-      - name: Install Qt 6.8.3
+      - name: Install sccache
+        uses: mozilla-actions/sccache-action@v0.0.11
+        with:
+          version: "v0.16.0"
+      - name: Expose GHA cache runtime credentials
+        uses: actions/github-script@v7
+        with:
+          script: |
+            core.exportVariable('ACTIONS_RESULTS_URL', process.env.ACTIONS_RESULTS_URL || '');
+            core.exportVariable('ACTIONS_RUNTIME_TOKEN', process.env.ACTIONS_RUNTIME_TOKEN || '');
+      - name: Install Qt 6.8.3 and Ninja
         shell: pwsh
         run: |
-          python -m pip install --disable-pip-version-check "aqtinstall==3.3.0" "py7zr==1.1.0"
+          python -m pip install --disable-pip-version-check "aqtinstall==3.3.0" "py7zr==1.1.0" ninja
           if ($LASTEXITCODE -ne 0) { throw 'L3_ARTIFACT_DEPENDENCY_FAILURE' }
           python -m aqt install-qt windows desktop 6.8.3 win64_msvc2022_64 -m qtmultimedia
           if ($LASTEXITCODE -ne 0) { throw 'L3_ARTIFACT_QT_FAILURE' }
+          ninja --version
+          if ($LASTEXITCODE -ne 0) { throw 'L3_NINJA_UNAVAILABLE' }
+          sccache --zero-stats
+          if ($LASTEXITCODE -ne 0) { throw 'L3_SCCACHE_UNAVAILABLE' }
       - name: Validate native music qualification harness before Product build
         shell: pwsh
         run: |
@@ -257,9 +275,21 @@ jobs:
           $qt=Join-Path $env:GITHUB_WORKSPACE '6.8.3/msvc2022_64'
           $log=Join-Path $env:RUNNER_TEMP 'l3-artifact-build.log'
           $productEngine='V2'
-          cmake -S . -B build-l3-package -G 'Visual Studio 17 2022' -A x64 -DRGSML_BUILD_TESTS=ON -DRGSML_WARNINGS_AS_ERRORS=ON -DRGSML_PROVENANCE_TYPE=CI "-DRGSML_PROVENANCE_RUN_NUMBER=$env:GITHUB_RUN_NUMBER" "-DRGSML_PROVENANCE_GIT_SHA=$actual" "-DRGSML_QT_ROOT=$qt" *> $log
+          cmake -S . -B build-l3-package -G 'Ninja Multi-Config' -DCMAKE_CONFIGURATION_TYPES=Release -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_POLICY_DEFAULT_CMP0141=NEW -DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache -DRGSML_BUILD_TESTS=ON -DRGSML_WARNINGS_AS_ERRORS=ON -DRGSML_PROVENANCE_TYPE=CI "-DRGSML_PROVENANCE_RUN_NUMBER=$env:GITHUB_RUN_NUMBER" "-DRGSML_PROVENANCE_GIT_SHA=$actual" "-DRGSML_QT_ROOT=$qt" *> $log
           if ($LASTEXITCODE -ne 0) { Get-Content $log -Tail 80; throw 'L3_ARTIFACT_CONFIGURE_FAILURE' }
           if (!(Select-String -LiteralPath 'build-l3-package/CMakeCache.txt' -SimpleMatch 'RGSML_PRODUCT_AUTOMATCH_ENGINE:STRING=V2' -Quiet)) { throw 'L3_V2_DEFAULT_CACHE_MISSING' }
+          # Reuse the previously qualified Ninja/MSVC strict-FP witness.
+          # No full-build cache or prior Product artifact is restored.
+          $commands=Get-Content build-l3-package/compile_commands.json -Raw | ConvertFrom-Json
+          foreach ($source in @('true_peak_itu4x_channel_stream.cpp','true_peak_full_resource.cpp','true_peak_limiter_module.cpp')) {
+            $matchesForSource=@($commands | Where-Object { $_.file.Replace([char]92,[char]47).EndsWith("/" + $source,[System.StringComparison]::OrdinalIgnoreCase) })
+            if ($matchesForSource.Count -lt 1) { throw "L3_NINJA_STRICT_FP_MISSING=$source" }
+            foreach ($entry in $matchesForSource) {
+              $command=[string]$entry.command
+              if ($command -notmatch '(?i)(?<!\w)/fp:strict(?![\w-])' -or $command -match '(?i)/fp:(fast|contract)\b') { throw "L3_NINJA_STRICT_FP_INVALID=$source" }
+            }
+            Write-Host "L3_NINJA_STRICT_FP_CONFIRMED=$source"
+          }
           # Run the existing actual QML qualification before compiling the
           # native solver and full Product. Same build tree; no duplicate test.
           cmake --build build-l3-package --config Release --parallel 4 --target rgsml_numeric_focus_tests *> $log
@@ -1059,6 +1089,18 @@ jobs:
           path: build-l3-package/stage/L3-INTEGRATED-NONFQ/
           if-no-files-found: error
           retention-days: 14
+      - name: Record Product compiler cache statistics
+        if: always()
+        shell: pwsh
+        run: |
+          $report=Join-Path $env:RUNNER_TEMP 'l3-product-sccache.txt'
+          sccache --show-stats | Tee-Object -FilePath $report
+          if ($LASTEXITCODE -ne 0) {
+            Write-Warning 'Product compiler cache statistics unavailable; no cache gain claim.'
+          } else {
+            '### Product compiler cache statistics' >> $env:GITHUB_STEP_SUMMARY
+            Get-Content -LiteralPath $report >> $env:GITHUB_STEP_SUMMARY
+          }
       - name: Retain diagnostic logs
         if: always()
         uses: actions/upload-artifact@v4
@@ -1066,6 +1108,7 @@ jobs:
           name: l3-windows-artifact-diagnostics
           path: |
             ${{ runner.temp }}/l3-artifact-build.log
+            ${{ runner.temp }}/l3-product-sccache.txt
             ${{ runner.temp }}/l3-engine-fixture-baseline-build.log
             ${{ runner.temp }}/l3-engine-fixture-baseline.txt
             ${{ runner.temp }}/l3-engine-fixture-instrumentation.json
