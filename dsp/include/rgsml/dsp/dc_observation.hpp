@@ -5,6 +5,7 @@
 #include <rgsml/core/resource_reference.hpp>
 #include <cstdint>
 #include <array>
+#include <atomic>
 #include <optional>
 
 namespace rgsml::dsp {
@@ -28,6 +29,9 @@ struct DcMeanObservation final {
     audio::AudioBufferView complete_source,
     core::FrameRange expected_source_range,
     core::FrameRange analysis_range);
+[[nodiscard]] core::Result<DcMeanObservation> observe_dc_mean_cancellable(
+    audio::AudioBufferView complete_source,core::FrameRange expected_source_range,
+    core::FrameRange analysis_range,const std::atomic<bool>* cancellation);
 
 // Runtime-only RAW diagnostic stamp. Not a persisted module identity or
 // evidence of physical bias. The owner must supply the actual immutable

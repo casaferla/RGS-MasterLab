@@ -151,8 +151,8 @@ public:
         timings.sample_verify=verified-decoded;
         if(controls.cancelled())return fail("RP_DC_CANDIDATE_CANCELLED");
         using Observation=core::Result<dsp::DcMeanObservation>;
-        const auto measure=[this](audio::AudioBufferView signal){
-            return dsp::observe_dc_mean(signal,request_.source_range,request_.analysis_range);
+        const auto measure=[this,&controls](audio::AudioBufferView signal){
+            return dsp::observe_dc_mean_cancellable(signal,request_.source_range,request_.analysis_range,controls.cancellation);
         };
         offline::BatchReceipt observed{};
         auto observations=[&]()->std::optional<std::pair<Observation,Observation>>{

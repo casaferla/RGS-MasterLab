@@ -15,6 +15,7 @@ class DcObservationTest final : public QObject {
 private slots:
     void sixRatesAndDeclaredSupport();
     void finiteExtremeAndCancellation();
+    void cooperativeCancellationPreservesObservation();
     void invalidSupportAndGlobalNonfinite();
     void rawRequestProvenanceAndFreshness();
 };
@@ -38,6 +39,25 @@ void DcObservationTest::sixRatesAndDeclaredSupport() {
         QCOMPARE(*m.means_fs[1],-0.5);
         QCOMPARE(bits(src.value()->view()),initial);
     }
+}
+
+void DcObservationTest::cooperativeCancellationPreservesObservation()
+{
+    const std::array<double,3> samples{1.0,0x1p-54,-1.0};
+    auto input=make_buffer(ChannelLayout::MONO_C,0,samples);
+    QVERIFY(input);
+    const auto full=frame_range(0,3);
+    std::atomic<bool> cancel{true};
+    const auto refused=observe_dc_mean_cancellable(input.value()->view(),full,full,&cancel);
+    QVERIFY(!refused);
+    QCOMPARE(refused.error()->message(),std::string("DC_OBSERVATION_CANCELLED"));
+    cancel.store(false);
+    const auto controlled=observe_dc_mean_cancellable(input.value()->view(),full,full,&cancel);
+    const auto serial=observe_dc_mean(input.value()->view(),full,full);
+    QVERIFY(controlled&&serial);
+    QVERIFY(controlled.value()->means_fs==serial.value()->means_fs);
+    QCOMPARE(std::bit_cast<std::uint64_t>(*controlled.value()->means_fs[0]),
+        std::bit_cast<std::uint64_t>(*serial.value()->means_fs[0]));
 }
 
 void DcObservationTest::finiteExtremeAndCancellation() {

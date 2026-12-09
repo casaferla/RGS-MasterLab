@@ -9,10 +9,18 @@ namespace rgsml::dsp {
 core::Result<DcMeanObservation> observe_dc_mean(
     audio::AudioBufferView source, core::FrameRange expected,
     core::FrameRange support) {
+    return observe_dc_mean_cancellable(source,expected,support,nullptr);
+}
+core::Result<DcMeanObservation> observe_dc_mean_cancellable(
+    audio::AudioBufferView source,core::FrameRange expected,core::FrameRange support,
+    const std::atomic<bool>* cancellation) {
     using Result=core::Result<DcMeanObservation>;
     const auto fail=[](core::ErrorCode code,const char* message){
         return Result::failure(core::Error{code,message});
     };
+    const auto cancelled=[&]{return cancellation&&cancellation->load(std::memory_order_acquire);};
+    const auto cancel=[&]{return fail(core::ErrorCode::InvalidState,"DC_OBSERVATION_CANCELLED");};
+    if(cancelled())return cancel();
     if(source.timebase().frame_domain_id()!=audio::FrameDomainId::SOURCE_PROCESSING_RATE||
        expected.begin().value()!=0||source.absolute_range()!=expected||
        support.begin()<expected.begin()||support.end()>expected.end()||
@@ -30,6 +38,7 @@ core::Result<DcMeanObservation> observe_dc_mean(
         const auto plane=source.channel(c);
         if(!plane)return Result::failure(*plane.error());
         for(std::size_t i=0;i<plane.value()->size();++i){
+            if((i%4096U)==0U&&cancelled())return cancel();
             const auto v=(*plane.value())[i];
             if(!std::isfinite(v))
                 return fail(core::ErrorCode::InvalidAudioSample,"Nonfinite PCM anywhere in source");
@@ -43,8 +52,9 @@ core::Result<DcMeanObservation> observe_dc_mean(
         // Scaled Neumaier summation. |normalized sample| <= 1, so even
         // extreme finite PCM does not overflow a naive unscaled sum.
         double sum=0.0, compensation=0.0;
-        for(const auto v:samples){
-            const auto normalized=v/scale[c];
+        for(std::size_t i=0;i<samples.size();++i){
+            if((i%4096U)==0U&&cancelled())return cancel();
+            const auto normalized=samples[i]/scale[c];
             const auto next=sum+normalized;
             compensation+=std::abs(sum)>=std::abs(normalized)?
                 (sum-next)+normalized:(normalized-next)+sum;
@@ -58,6 +68,7 @@ core::Result<DcMeanObservation> observe_dc_mean(
             return fail(core::ErrorCode::InvalidAudioSample,"Nonfinite derived DC observation");
         result.means_fs[c]=mean==0.0?0.0:mean;
     }
+    if(cancelled())return cancel();
     return Result::success(result);
 }
 
