@@ -23,6 +23,8 @@ public:
         const Fanout& fanout,std::uint64_t revision,
         const dsp::DcCorrectionParameters& parameters,core::FrameRange scope)
     {
+        if(QThread::currentThread()!=selector.thread()||QThread::currentThread()!=source.thread())
+            return R::failure(core::Error{core::ErrorCode::InvalidState,"RP_DC_CANDIDATE_WRONG_OWNER"});
         const auto request=capture_raw_dc_product_request(source,fanout,revision,scope);
         const auto raw=selector.raw_source_snapshot();
         const auto prepared=selector.prepared_realization_snapshot();
@@ -243,6 +245,7 @@ public:
     // well as RAW and M18; no stale overwrite of a newer accepted repair.
     [[nodiscard]] bool current(const Selector& selector,const SourceSelectionViewModel& source,
         const Fanout& fanout,const Materialization& value)const {
+        if(QThread::currentThread()!=selector.thread()||QThread::currentThread()!=source.thread())return false;
         const auto raw=selector.raw_source_snapshot();
         const auto request=capture_raw_dc_product_request(source,fanout,request_.request_revision,request_.analysis_range);
         return raw&&request&&raw->pcm==raw_.pcm&&value.raw_.pcm==raw_.pcm&&

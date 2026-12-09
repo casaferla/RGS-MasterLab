@@ -1691,11 +1691,23 @@ void AuditionSourceSelectorTest::rpDcRepairWorkerLifecycle()
     QVERIFY(dc.state()==State::ready);
     QVERIFY(dc.current());
     QVERIFY(dc.current_batch_receipt()&&dc.current_batch_receipt()->reconciled());
+    const auto offer=dc.current_offer();
+    QVERIFY(offer&&dc.matches_offer(*offer));
+    QCOMPARE(offer->revision(),dc.revision());
     QCOMPARE(dc.current()->changed_samples()[0],std::uint64_t{6});
     QVERIFY(selector.prepared_realization_snapshot()==prior);
     QVERIFY(!start(true,true,false));
     dc.discard();
     QVERIFY(!dc.current());
+    QVERIFY(!dc.matches_offer(*offer));
+    QCOMPARE(resources.outstanding(),std::size_t{2}); // offer is weak
+    QVERIFY(start(true,true,false));
+    QTRY_VERIFY((dc.poll(true),!dc.busy()));
+    QVERIFY(dc.current());
+    QVERIFY(!dc.matches_offer(*offer));
+    const auto nextOffer=dc.current_offer();
+    QVERIFY(nextOffer&&dc.matches_offer(*nextOffer));
+    dc.discard();
     QCOMPARE(resources.outstanding(),std::size_t{2});
     QVERIFY(start(true,true,false));
     dc.discard();

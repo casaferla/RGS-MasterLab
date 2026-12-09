@@ -106,6 +106,30 @@ public:
            !candidate_->current(selector_,source_,fanout_,completed_->value))return nullptr;
         return &completed_->value;
     }
+    // A confirmation must name the exact offered PCM and monotonically
+    // assigned request. This weak handle is not an allocation owner or
+    // permission to publish; Product must still establish its own consent
+    // and complete owner transaction under the appropriate M18 lease.
+    class OfferIdentity final {
+    public:
+        [[nodiscard]] std::uint64_t revision()const noexcept{return revision_;}
+    private:
+        friend class RpDcRepairCoordinator;
+        OfferIdentity(std::uint64_t revision,const std::shared_ptr<const render::RenderResult>& pcm)
+            :revision_(revision),pcm_(pcm){}
+        std::uint64_t revision_;
+        std::weak_ptr<const render::RenderResult> pcm_;
+    };
+    [[nodiscard]] std::optional<OfferIdentity> current_offer()const {
+        const auto* value=current();
+        if(!value)return {};
+        return OfferIdentity{revision_,value->prepared_candidate()};
+    }
+    [[nodiscard]] bool matches_offer(const OfferIdentity& offer)const {
+        const auto* value=current();
+        const auto offered=offer.pcm_.lock();
+        return value&&offered&&offer.revision_==revision_&&offered==value->prepared_candidate();
+    }
     [[nodiscard]] std::optional<offline::BatchReceipt> current_batch_receipt()const {
         if(!current()||!completed_->companion)return {};
         return completed_->receipt;
