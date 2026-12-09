@@ -64,7 +64,7 @@ private:
     RpDcReopenSourceDispatch(const AuditionSourceSelector& selector,
         const SourceSelectionViewModel& source,const RpDcReopenArchiveRequest& request,Snapshot archive,const RpDcReopenJob::Staged& staged)
         :selector_(&selector),source_(&source),request_(request),archive_(std::move(archive)),staged_(staged){}
-    static core::Error error(const char* reason){return {core::ErrorCode::InvalidState,reason};}
+    static core::Error error(const char* reason){return core::Error{core::ErrorCode::InvalidState,reason};}
     const AuditionSourceSelector* selector_;
     const SourceSelectionViewModel* source_;
     RpDcReopenArchiveRequest request_;
