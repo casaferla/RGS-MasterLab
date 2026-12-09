@@ -384,6 +384,7 @@ class ProjectSessionTest final : public QObject {
 private slots:
     void source_save_open_existing_fail();
     void rpRuntimePreparedCannotSaveAsUnrepairedSource();
+    void rpProjectReplacementRequiresOrdinaryParkedOwner();
     void m12LinkedTicketCannotSaveManualOnlyAndOrdinaryOpenRevokes();
     void m13FreshProtectedPopulationUsesActualNotPredictedCandidate();
     void m12RealProductAtomicMaterializationUndoRedoAndSaveAs_data();
@@ -12567,6 +12568,36 @@ m12LinkedTicketCannotSaveManualOnlyAndOrdinaryOpenRevokes()
     QCOMPARE(reopened.value()->document().chains.size(),std::size_t{1});
     QCOMPARE(reopened.value()->document().chains.front().segment,
              std::string("MANUAL"));
+}
+
+void ProjectSessionTest::rpProjectReplacementRequiresOrdinaryParkedOwner()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const auto path=wav(directory,QStringLiteral("rp-project-preflight.wav"),1);
+    QVERIFY(!path.isEmpty());
+    Session session;
+    session.source.selectSource(QUrl::fromLocalFile(path));
+    const auto prepared=session.selector.prepared_realization_snapshot();
+    QVERIFY(prepared);
+    session.previewController->set_snapshot_provider([&session]{
+        return session.selector.prepared_realization_snapshot();
+    });
+    QVERIFY(!session.project.private_rp_prepared_replacement_available(prepared));
+    using Token=core::Result<std::shared_ptr<const void>>;
+    const auto unused=[]()->Token{
+        return Token::failure(core::Error{core::ErrorCode::InvalidState,"test lease not acquired"});
+    };
+    session.project.set_private_m18_project_open_batch_begin(unused);
+    session.project.set_private_m18_project_save_batch_begin(unused);
+    session.project.set_private_canonical_epoch_probe([](std::uint64_t){return false;});
+    QVERIFY(!session.project.private_rp_prepared_replacement_available(prepared));
+    // The local read-only preflight requires an empty sink; this does not
+    // grant a physical batch or consent, which the eventual action needs.
+    QVERIFY(session.transport.stop_and_clear());
+    QVERIFY(session.project.private_rp_prepared_replacement_available(prepared));
+    QVERIFY(!session.project.private_rp_prepared_replacement_available({}));
+    QVERIFY(session.selector.prepared_realization_snapshot()==prepared);
 }
 
 void ProjectSessionTest::rpRuntimePreparedCannotSaveAsUnrepairedSource()

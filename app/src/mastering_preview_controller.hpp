@@ -141,6 +141,8 @@ public:
     // Restricted ordinary-RP consumer seam. Called on the Product owner
     // after an authorized exact PREPARED replacement and before requesting
     // a new preview. Never silently retire linked/transfer ticket owners.
+    [[nodiscard]] bool private_rp_can_replace_prepared(
+        const std::shared_ptr<const render::RenderResult>& predecessor) const;
     [[nodiscard]] bool private_rp_retire_previous_prepared_preview(
         const std::shared_ptr<const render::RenderResult>& predecessor,
         const std::shared_ptr<const render::RenderResult>& replacement);

@@ -171,6 +171,10 @@ public:
         masterOutputRateState_ = state;
     }
     [[nodiscard]] bool can_save_project() const;
+    // Restricted ordinary session only, before a physical RP mutation.
+    // No implicit dismantling of REF_LINKED or transferred projects.
+    [[nodiscard]] bool private_rp_prepared_replacement_available(
+        const std::shared_ptr<const render::RenderResult>& predecessor) const;
     [[nodiscard]] bool is_committing_project_open() const noexcept { return isCommittingProjectOpen_; }
     [[nodiscard]] QString error_message() const { return errorMessage_; }
     [[nodiscard]] bool degraded() const noexcept { return degraded_; }

@@ -687,6 +687,33 @@ void ProjectSessionViewModel::set_reference_region_view_model(
             this,&ProjectSessionViewModel::on_reference_region_changed);
 }
 
+bool ProjectSessionViewModel::private_rp_prepared_replacement_available(
+    const std::shared_ptr<const render::RenderResult>& predecessor) const
+{
+    if(QThread::currentThread()!=thread()||m18ProjectOperationActive_||
+       isCommittingProjectOpen_||degraded_||!source_||!source_->source_resource()||
+       !previewController_||!masteringChainState_||!playback_||
+       !predecessor||predecessor->runtime_restore_candidate()||
+       !m18ProjectOpenBatchBegin_||!m18ProjectSaveBatchBegin_||
+       !m18CanonicalEpochProbe_||
+       manualTransferHistory_||m12RetiredReplayIdentity_||
+       !m12UndoHistory_.empty()||!m12RedoHistory_.empty()||
+       !manualEditUndo_.empty()||!manualEditRedo_.empty()||
+       m12ProductOwnershipEpoch_==(std::numeric_limits<std::uint64_t>::max)())
+        return false;
+    if(opened_&&(!sessionChainMaterialized_||
+       l3_automatch::m12_frozen::assess_current_product_ref_linked_open_safety(
+           opened_->document())!=l3_automatch::m12_frozen::ProjectOpenLinkedSafety::
+               ordinary_project_without_ref_linked||
+       opened_->document().referenceMatch!=project::OpaqueJsonValue::empty_object()))
+        return false;
+    const auto transport=playback_->playback_snapshot();
+    return transport&&transport.value()->state==core::PlaybackState::NO_SOURCE&&
+        transport.value()->audibleRealization.phase==core::AudibleHandoffPhase::UNAVAILABLE&&
+        !transport.value()->audibleRealization.realizationId&&
+        previewController_->private_rp_can_replace_prepared(predecessor);
+}
+
 bool ProjectSessionViewModel::can_save_project() const
 {
     // A runtime repair changes the source-derived PCM, not the original

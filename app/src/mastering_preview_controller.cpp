@@ -361,6 +361,17 @@ void MasteringPreviewController::invalidate_preview_for_ticket_change()
     previewError_.clear();
 }
 
+bool MasteringPreviewController::private_rp_can_replace_prepared(
+    const std::shared_ptr<const render::RenderResult>& predecessor) const
+{
+    if(QThread::currentThread()!=thread()||!predecessor||!snapshotProvider_||
+       m12ReplayTicket_||transferTicket_||snapshotProvider_()!=predecessor||
+       previewGeneration_==(std::numeric_limits<std::uint64_t>::max)())return false;
+    const auto pending=pendingPreviewPreparedOwner_.lock();
+    const auto accepted=acceptedPreviewPreparedOwner_.lock();
+    return (!pending||pending==predecessor)&&(!accepted||accepted==predecessor);
+}
+
 bool MasteringPreviewController::private_rp_retire_previous_prepared_preview(
     const std::shared_ptr<const render::RenderResult>& predecessor,
     const std::shared_ptr<const render::RenderResult>& replacement)
