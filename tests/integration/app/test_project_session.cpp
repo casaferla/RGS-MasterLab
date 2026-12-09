@@ -12834,6 +12834,27 @@ void ProjectSessionTest::rpDcPrototypeArchiveRoundtrip()
         QCOMPARE(resources.collect(),std::size_t{0});
     }
     QCOMPARE(resources.collect(),std::size_t{2});
+    {
+        Session fresh;
+        QVERIFY(!RpDcReopenArchiveRequest::capture_for_selector(fresh.selector,exactArchive,*block.value()));
+        fresh.selector.set_private_m18_mutation_admission([](const char*){
+            return core::Status::success();});
+        const auto bound=RpDcReopenArchiveRequest::capture_for_selector(fresh.selector,exactArchive,*block.value());
+        const auto equalButDifferent=RpDcReopenArchiveRequest::capture_for_selector(fresh.selector,
+            std::make_shared<const project::ProjectSnapshot>(*reopened.value()),*block.value());
+        QVERIFY(bound&&equalButDifferent);
+        RpDcReopenCoordinator coordinator{resources};
+        const auto a=sample(),b=sample();
+        QVERIFY(bound.value()->start_for_owner(coordinator,71U,ordinary->chain_revision(),true,true,
+            RpDcReopenCoordinator::Profile::balanced,a,a.at,b,b.at));
+        QTRY_VERIFY((coordinator.poll(71U,true),!coordinator.busy()));
+        QVERIFY(bound.value()->current_for_owner(coordinator,71U,coordinator.revision()));
+        QVERIFY(!equalButDifferent.value()->current_for_owner(coordinator,71U,coordinator.revision()));
+        QVERIFY(!bound.value()->current_for_owner(coordinator,72U,coordinator.revision()));
+        QVERIFY(!bound.value()->current_for_owner(coordinator,71U,coordinator.revision()+1U));
+        coordinator.discard();
+        QCOMPARE(resources.outstanding(),std::size_t{0});
+    }
     // Do not open the non-issuing test archive as if the repair had
     // already been reconstructed, or mutate the current live source.
     const auto sourceOwner=session.source.source_resource()->reference();

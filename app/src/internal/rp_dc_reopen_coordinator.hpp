@@ -30,7 +30,8 @@ public:
     [[nodiscard]] bool start(const Job& job,std::uint64_t liveOwnerEpoch,
         std::uint64_t chainRevision,bool mayStart,bool transportIdle,Profile profile,
         std::optional<Ledger::Sample> rawSample,Ledger::Clock::time_point rawNow,
-        std::optional<Ledger::Sample> preparedSample,Ledger::Clock::time_point preparedNow)
+        std::optional<Ledger::Sample> preparedSample,Ledger::Clock::time_point preparedNow,
+        std::shared_ptr<const void> archiveOwner={})
     {
         if(!owner()||busy()||state_==State::ready)return false;
         clear();
@@ -55,6 +56,7 @@ public:
                     if(!staged||cancel->load(std::memory_order_acquire))return {};
                     return std::move(*staged.value());
                 });
+            archiveOwner_=std::move(archiveOwner);
             epoch_=liveOwnerEpoch;++revision_;state_=State::running;
             return true;
         }catch(...){clear();(void)resources_.collect();state_=State::failed;return false;}
@@ -90,8 +92,9 @@ public:
     }
     [[nodiscard]] const Job::Staged* current(std::uint64_t liveOwnerEpoch,std::uint64_t revision,
         core::Uuid sourceId,const core::ResourceReference& resource,std::uint64_t prospectiveEpoch,
-        const Recipe& recipe)const {
+        const Recipe& recipe,const std::shared_ptr<const void>& archiveOwner={})const {
         if(!owner()||state_!=State::ready||epoch_!=liveOwnerEpoch||revision_!=revision||!staged_||
+           archiveOwner_!=archiveOwner||
            !staged_->matches(sourceId,resource,prospectiveEpoch,recipe))return nullptr;
         return &*staged_;
     }
@@ -100,10 +103,11 @@ private:
     const std::thread::id owner_=std::this_thread::get_id();
     std::uint64_t epoch_{},revision_{};
     State state_{State::idle};
+    std::shared_ptr<const void> archiveOwner_;
     std::shared_ptr<std::atomic<bool>> cancel_;
     std::optional<Job::Staged> staged_;
     std::future<std::optional<Job::Staged>> future_;
     [[nodiscard]] bool owner()const noexcept{return std::this_thread::get_id()==owner_;}
-    void clear()noexcept{staged_.reset();cancel_.reset();epoch_=0;}
+    void clear()noexcept{staged_.reset();archiveOwner_.reset();cancel_.reset();epoch_=0;}
 };
 } // namespace rgsml::app::internal

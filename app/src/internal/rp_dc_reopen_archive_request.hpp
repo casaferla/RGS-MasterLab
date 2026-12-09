@@ -1,6 +1,7 @@
 #pragma once
 #include "rp_dc_project_carrier.hpp"
 #include "rp_dc_reopen_job.hpp"
+#include "rp_dc_reopen_coordinator.hpp"
 #include "project_external_reference.hpp"
 #include <rgsml/audio/source_resource.hpp>
 
@@ -26,7 +27,36 @@ public:
         return R::success(RpDcReopenArchiveRequest{std::move(archive),*ref.value(),prospectiveEpoch,
             *recipe.value(),std::move(*job.value())});
     }
+    // Derive the prospective selector epoch from its real owner rather
+    // than allowing a Product caller to guess an epoch from RAW availability.
+    [[nodiscard]] static R capture_for_selector(const AuditionSourceSelector& selector,
+        std::shared_ptr<const project::ProjectSnapshot> archive,core::FrameCount block) {
+        if(QThread::currentThread()!=selector.thread()||!selector.m18MutationAdmission_||
+           selector.m18SourceAdmissionActive_||selector.m18SourcePublicationActive_||
+           selector.sourceEpoch_==(std::numeric_limits<std::uint64_t>::max)())
+            return R::failure(core::Error{core::ErrorCode::InvalidState,"RP_REOPEN_SELECTOR_CAPTURE_DENIED"});
+        return capture(std::move(archive),selector.sourceEpoch_+1U,block);
+    }
     [[nodiscard]] const RpDcReopenJob& job()const noexcept{return job_;}
+    // Bind asynchronous readback to the exact archive owner at dispatch
+    // as well as at adoption. A byte-identical independently opened archive
+    // cannot borrow a worker result, even if its recipe and epoch coincide.
+    [[nodiscard]] bool start_for_owner(RpDcReopenCoordinator& coordinator,
+        std::uint64_t liveOwnerEpoch,std::uint64_t chainRevision,bool mayStart,bool transportIdle,
+        RpDcReopenCoordinator::Profile profile,
+        std::optional<RpDcReopenCoordinator::Ledger::Sample> rawSample,
+        RpDcReopenCoordinator::Ledger::Clock::time_point rawNow,
+        std::optional<RpDcReopenCoordinator::Ledger::Sample> preparedSample,
+        RpDcReopenCoordinator::Ledger::Clock::time_point preparedNow)const {
+        return coordinator.start(job_,liveOwnerEpoch,chainRevision,mayStart,transportIdle,
+            profile,rawSample,rawNow,preparedSample,preparedNow,archive_);
+    }
+    [[nodiscard]] const RpDcReopenJob::Staged* current_for_owner(
+        const RpDcReopenCoordinator& coordinator,std::uint64_t liveOwnerEpoch,
+        std::uint64_t revision)const {
+        return coordinator.current(liveOwnerEpoch,revision,archive_->document().sourceResourceId,
+            source_,epoch_,recipe_,archive_);
+    }
     [[nodiscard]] bool matches(const std::shared_ptr<const project::ProjectSnapshot>& archive,
         const RpDcReopenJob::Staged& staged)const {
         return archive&&archive==archive_&&staged.matches(archive_->document().sourceResourceId,
