@@ -1617,9 +1617,17 @@ void AuditionSourceSelectorTest::rpDcCompanionAdmissionChargesSameLedger()
     const auto first=sample();
     auto serial=session.acquire_dc_repair(request,false,first,now);
     QVERIFY(serial);
+    const auto serialCharge=session.charged_for_owner();
+    QVERIFY(serialCharge);
+    QCOMPARE(serialCharge->ram,64U*8U+RpProductRawSession::phase_extra_margin);
+    QCOMPARE(serialCharge->commit,serialCharge->ram);
     const auto second=sample();
     auto pair=session.acquire_dc_repair(request,true,second,now);
     QVERIFY(pair);
+    const auto both=session.charged_for_owner();
+    QVERIFY(both);
+    QCOMPARE(both->ram-serialCharge->ram,serialCharge->ram+RpProductRawSession::phase_extra_margin);
+    QCOMPARE(both->commit,both->ram);
     QCOMPARE(session.outstanding(),std::size_t{2});
     const auto third=sample();
     QVERIFY(!session.acquire_dc_repair(request,true,std::nullopt,now));
@@ -1628,8 +1636,12 @@ void AuditionSourceSelectorTest::rpDcCompanionAdmissionChargesSameLedger()
     QVERIFY(!session.acquire_dc_repair(wrong,true,third,now));
     serial.reset();
     QCOMPARE(session.collect(),std::size_t{1});
+    QVERIFY(session.charged_for_owner());
+    QCOMPARE(session.charged_for_owner()->ram,both->ram-serialCharge->ram);
     pair.reset();
     QCOMPARE(session.collect(),std::size_t{1});
+    QCOMPARE(session.charged_for_owner()->ram,std::uint64_t{0});
+    QCOMPARE(session.charged_for_owner()->commit,std::uint64_t{0});
 }
 
 void AuditionSourceSelectorTest::rpDcRepairWorkerLifecycle()

@@ -74,6 +74,11 @@ public:
         const auto n=coordinator_.collect();publish();return n;
     }
     [[nodiscard]] std::size_t outstanding()const noexcept{return ledger_.outstanding();}
+    // Owner-thread diagnostic only: reports charged envelopes, not RSS.
+    [[nodiscard]] std::optional<Ledger::Envelope> charged_for_owner()const noexcept {
+        if(std::this_thread::get_id()!=owner_)return {};
+        return ledger_.charged();
+    }
 private:
     Ledger ledger_;
     RpRawAllocationCoordinator coordinator_;
