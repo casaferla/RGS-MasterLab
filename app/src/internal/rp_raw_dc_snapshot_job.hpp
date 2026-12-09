@@ -1,5 +1,6 @@
 #pragma once
 #include "../audition_source_selector.hpp"
+#include "rp_raw_dc_owner_request.hpp"
 
 namespace rgsml::app::internal {
 
@@ -34,23 +35,60 @@ public:
         return R::success(RpRawDcSnapshotJob{*raw,request});
     }
 
-    // Worker-only value calculation, independent of the current selection.
-    // The captured shared owner keeps the PCM and its lease alive.
-    [[nodiscard]] core::Result<dsp::RawDcObservation> measure() const {
-        return dsp::observe_raw_dc_mean(raw_.pcm->view(),request_);
+    // Actual Product capture derives the request from current independent
+    // source metadata and M18 authority, never from the PCM being measured.
+    [[nodiscard]] static core::Result<RpRawDcSnapshotJob> capture_product(
+        const AuditionSourceSelector& selector,const SourceSelectionViewModel& sourceOwner,
+        const platform::windows::internal::M18OwnerMutationFanout& fanout,
+        std::uint64_t revision,std::optional<core::FrameRange> selection=std::nullopt)
+    {
+        const auto request=capture_raw_dc_product_request(sourceOwner,fanout,revision,selection);
+        if(!request)return core::Result<RpRawDcSnapshotJob>::failure(*request.error());
+        return capture(selector,*request.value());
     }
 
-    // Owner readback, not a mutation admission or a reusable correction
-    // receipt. Caller must freshly capture current from actual M18 authority
-    // and use the exact result returned by this job's measure().
+    // Bind a measurement to the actual captured PCM, rather than accepting
+    // an arbitrary observation with the same metadata. A result itself keeps
+    // the measured owner alive until owner readback or discard.
+    class Measurement final {
+    public:
+        [[nodiscard]] const dsp::RawDcObservation& observation() const noexcept {
+            return observation_;
+        }
+    private:
+        friend class RpRawDcSnapshotJob;
+        Measurement(Snapshot raw,dsp::RawDcObservation observed)
+            :raw_(std::move(raw)),observation_(std::move(observed)){}
+        Snapshot raw_;
+        dsp::RawDcObservation observation_;
+    };
+
+    // Worker-only calculation, no access to the current selector or M18.
+    [[nodiscard]] core::Result<Measurement> measure() const {
+        auto observed=dsp::observe_raw_dc_mean(raw_.pcm->view(),request_);
+        if(!observed)return core::Result<Measurement>::failure(*observed.error());
+        return core::Result<Measurement>::success(Measurement{raw_,std::move(*observed.value())});
+    }
+
+    // Owner readback, not a mutation admission or a correction receipt.
     [[nodiscard]] bool current(const AuditionSourceSelector& selector,
-        const Request& currentRequest,const dsp::RawDcObservation& observation) const {
+        const Request& currentRequest,const Measurement& measured) const {
         const auto now=selector.raw_source_snapshot();
-        return now&&now->pcm==raw_.pcm&&
+        return now&&now->pcm==raw_.pcm&&measured.raw_.pcm==raw_.pcm&&
             now->selector_source_epoch==raw_.selector_source_epoch&&
+            measured.raw_.selector_source_epoch==raw_.selector_source_epoch&&
             now->resource.same_resource_identity(raw_.resource)&&
-            observation.matches_current_request(request_)&&
-            observation.matches_current_request(currentRequest);
+            measured.observation_.matches_current_request(request_)&&
+            measured.observation_.matches_current_request(currentRequest);
+    }
+
+    [[nodiscard]] bool current_product(const AuditionSourceSelector& selector,
+        const SourceSelectionViewModel& sourceOwner,
+        const platform::windows::internal::M18OwnerMutationFanout& fanout,
+        std::uint64_t revision,const Measurement& measured,
+        std::optional<core::FrameRange> selection=std::nullopt) const {
+        const auto request=capture_raw_dc_product_request(sourceOwner,fanout,revision,selection);
+        return request&&current(selector,*request.value(),measured);
     }
 private:
     RpRawDcSnapshotJob(Snapshot raw,Request request)

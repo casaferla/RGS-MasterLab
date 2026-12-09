@@ -193,6 +193,7 @@ private slots:
     void availabilityCuesSwitchingAndFallbackAreTruthful();
     void rpRawDcObservationUsesDecodedSource();
     void rpRawDcSnapshotJobRejectsStaleOwnerAndRequest();
+    void rpRawDcSnapshotJobUsesBoundProductAuthority();
     void rpImmutableRawRetentionUsesActualDecode();
     void rpNativePcmMemoryProjectionCountsOnlyNewBytes();
     void rpPcmPhaseAdmissionUsesFreshSharedLedger();
@@ -1466,6 +1467,50 @@ void AuditionSourceSelectorTest::rpImmutableRawRetentionUsesActualDecode()
     }
 }
 
+void AuditionSourceSelectorTest::rpRawDcSnapshotJobUsesBoundProductAuthority()
+{
+    using namespace platform::windows::internal;
+    using Selector=app::AuditionSourceSelector;
+    using Job=app::internal::RpRawDcSnapshotJob;
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const auto path=write_valid_wav(directory,QStringLiteral("rp-bound-dc-job.wav"),1);
+    QVERIFY(!path.isEmpty());
+    auto service=std::make_unique<FakePlaybackService>();
+    app::PlaybackTransportViewModel transport{std::move(service)};
+    Selector selector{&transport};
+    app::SourceSelectionViewModel sourceOwner;
+    const M18ProductExportIdentity identity{11U,12U,13U,0U,48000U,2U};
+    auto authority=std::make_shared<M18ProductEpochTicketAuthority>(150U,identity);
+    M18OwnerMutationFanout fanout{authority,150U,identity};
+    QVERIFY(!Job::capture_product(selector,sourceOwner,fanout,1U));
+    sourceOwner.set_private_m18_source_batch_begin(fanout.source_commit_batch());
+    sourceOwner.set_private_m18_checked_source_committed_handler(
+        [&](const core::ResourceReference& resource){
+            return selector.source_committed(resource,nullptr,Selector::RawRetention::retain_immutable);
+        });
+    sourceOwner.selectSource(QUrl::fromLocalFile(path));
+    QVERIFY(sourceOwner.has_source());
+    const auto job=Job::capture_product(selector,sourceOwner,fanout,1U);
+    QVERIFY(job);
+    const auto measured=job.value()->measure();
+    QVERIFY(measured);
+    QVERIFY(job.value()->current_product(selector,sourceOwner,fanout,1U,*measured.value()));
+    QCOMPARE(*measured.value()->observation().measurement().means_fs[0],32.5/32768.0);
+    QVERIFY(!job.value()->current_product(selector,sourceOwner,fanout,2U,*measured.value()));
+    const auto snapshot=fanout.current_owner_snapshot();
+    QVERIFY(snapshot);
+    QVERIFY(fanout.reconcile_current_rate_and_chain(*snapshot,1U,48000U,2U));
+    QVERIFY(!job.value()->current_product(selector,sourceOwner,fanout,1U,*measured.value()));
+    const auto recaptured=Job::capture_product(selector,sourceOwner,fanout,1U);
+    QVERIFY(recaptured);
+    const auto fresh=recaptured.value()->measure();
+    QVERIFY(fresh&&recaptured.value()->current_product(selector,sourceOwner,fanout,1U,*fresh.value()));
+    sourceOwner.selectSource(QUrl::fromLocalFile(path));
+    QVERIFY(sourceOwner.has_source());
+    QVERIFY(!recaptured.value()->current_product(selector,sourceOwner,fanout,1U,*fresh.value()));
+}
+
 void AuditionSourceSelectorTest::rpRawDcSnapshotJobRejectsStaleOwnerAndRequest()
 {
     using Selector=app::AuditionSourceSelector;
@@ -1493,7 +1538,7 @@ void AuditionSourceSelectorTest::rpRawDcSnapshotJobRejectsStaleOwnerAndRequest()
     auto invalid=request;
     invalid.scope_origin=dsp::DcAnalysisScopeOrigin::full_source;
     QVERIFY(!Job::capture(selector,invalid));
-    std::optional<dsp::RawDcObservation> measured;
+    std::optional<Job::Measurement> measured;
     bool foreignCaptureRefused=false,foreignReadbackRefused=false;
     std::thread worker([&]{
         foreignCaptureRefused=!Job::capture(selector,request);
@@ -1505,8 +1550,8 @@ void AuditionSourceSelectorTest::rpRawDcSnapshotJobRejectsStaleOwnerAndRequest()
     });
     worker.join();
     QVERIFY(foreignCaptureRefused&&foreignReadbackRefused);
-    QVERIFY(measured&&measured->measurement().means_fs[0]);
-    QCOMPARE(*measured->measurement().means_fs[0],4.5/32768.0);
+    QVERIFY(measured&&measured->observation().measurement().means_fs[0]);
+    QCOMPARE(*measured->observation().measurement().means_fs[0],4.5/32768.0);
     QVERIFY(job.value()->current(selector,request,*measured));
     auto newer=request;
     ++newer.request_revision;
@@ -1518,12 +1563,15 @@ void AuditionSourceSelectorTest::rpRawDcSnapshotJobRejectsStaleOwnerAndRequest()
     QVERIFY(selector.set_prepared_realization(realization(0,64)));
     auto repeated=job.value()->measure();
     QVERIFY(repeated);
-    QCOMPARE(*repeated.value()->measurement().means_fs[0],4.5/32768.0);
+    QCOMPARE(*repeated.value()->observation().measurement().means_fs[0],4.5/32768.0);
     QVERIFY(job.value()->current(selector,request,*measured));
     // Same path, new native owner: old PCM remains measurable, but cannot
     // publish as current even if a stale caller repeats the old stamp.
     QVERIFY(selector.source_committed(resource,nullptr,Selector::RawRetention::retain_immutable));
     QVERIFY(!job.value()->current(selector,request,*measured));
+    const auto newJob=Job::capture(selector,request);
+    QVERIFY(newJob);
+    QVERIFY(!newJob.value()->current(selector,request,*measured));
     QVERIFY(job.value()->measure());
     QVERIFY(selector.source_committed(resource));
     QVERIFY(!Job::capture(selector,request));
