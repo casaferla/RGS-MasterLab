@@ -194,6 +194,13 @@ int main(int argc, char* argv[])
         qInstallMessageHandler(smokeMessageHandler);
     }
 
+    // The local evidence fixture directory outlives every native reader
+    // and PCM owner, including asynchronous waveform/analysis workers.
+    std::unique_ptr<QTemporaryDir> rpEvidenceDirectory;
+    if(rpRawEvidence){
+        rpEvidenceDirectory=std::make_unique<QTemporaryDir>();
+        if(!rpEvidenceDirectory->isValid())return EXIT_FAILURE;
+    }
     // Outlive the playback service and all Product PCM owners.
     rgsml::app::internal::RpProductRawSession rpRawSession{rpRawPreview};
     rgsml::analysis::LiveSpectrumAnalyzer spectrumAnalyzer;
@@ -1723,8 +1730,8 @@ int main(int argc, char* argv[])
     // No playback, project save or external source mutation.
     if(rpRawEvidence){
         if(engine.rootObjects().isEmpty())return EXIT_FAILURE;
-        QTimer::singleShot(0,&application,[&application,&sourceSelection,&auditionSelector,&rpRawSession]{
-            QTemporaryDir directory;
+        QTimer::singleShot(0,&application,[&application,&sourceSelection,&auditionSelector,&rpRawSession,&rpEvidenceDirectory]{
+            const auto& directory=*rpEvidenceDirectory;
             constexpr qint32 frames=48000;
             constexpr qint32 payload=frames*4;
             const auto createWav=[&](const QString& name,qint16 left,qint16 right){
@@ -1792,7 +1799,8 @@ int main(int argc, char* argv[])
             std::fprintf(stdout,"RP_RAW_ACTUAL_REPLACEMENT=%s\n",replaced?"PASS":"FAIL");
             reportMemory("retained-old");
             oldRaw.reset();oldPrepared.reset();
-            (void)rpRawSession.collect();
+            const auto collected=rpRawSession.collect();
+            std::fprintf(stdout,"RP_RAW_COLLECTION released=%zu remaining=%zu\n",collected,rpRawSession.outstanding());
             reportMemory("after-collection");
             std::fflush(stdout);
             application.exit(replaced?EXIT_SUCCESS:EXIT_FAILURE);
