@@ -1,6 +1,7 @@
 #include "project_session_view_model.hpp"
 #include "internal/rp_ordinary_project_commit.hpp"
 #include "internal/rp_dc_project_carrier.hpp"
+#include "internal/rp_dc_reopen_archive_request.hpp"
 #include "automatch_view_model.hpp"
 #include "internal/l3_m12_product_preview_worker_ticket.hpp"
 #include "internal/l3_manual_match_transfer_project.hpp"
@@ -12775,6 +12776,32 @@ void ProjectSessionTest::rpDcPrototypeArchiveRoundtrip()
     QVERIFY(reopened);
     const auto decoded=RpDcProjectCarrier::decode_prototype(reopened.value()->document());
     QVERIFY(decoded);
+    const auto exactArchive=std::make_shared<const project::ProjectSnapshot>(*reopened.value());
+    const auto request=RpDcReopenArchiveRequest::capture(exactArchive,2U,*block.value());
+    QVERIFY(request);
+    QVERIFY(!RpDcReopenArchiveRequest::capture({},2U,*block.value()));
+    RpProductRawSession resources;
+    using L=app::offline::ResourceLedger;
+    constexpr std::uint64_t mib=1024ULL*1024;
+    auto now=L::Clock::now();
+    const auto sample=[&]{
+        now+=std::chrono::milliseconds{1};
+        return L::Sample{now,{8*1024*mib,6*1024*mib},{1024*mib,1024*mib},true};
+    };
+    const auto first=sample(),second=sample();
+    auto pair=resources.acquire_reopen_pair(request.value()->job().raw_allocation_request(),
+        request.value()->job().prepared_allocation_request(),first,first.at,second,second.at);
+    QVERIFY(pair);
+    {
+        const auto staged=request.value()->job().materialize(pair->raw,pair->prepared,ordinary->chain_revision());
+        QVERIFY(staged);
+        QVERIFY(request.value()->matches(exactArchive,*staged.value()));
+        const auto differentArchiveOwner=std::make_shared<const project::ProjectSnapshot>(*reopened.value());
+        QVERIFY(!request.value()->matches(differentArchiveOwner,*staged.value()));
+        pair.reset();
+        QCOMPARE(resources.collect(),std::size_t{0});
+    }
+    QCOMPARE(resources.collect(),std::size_t{2});
     // Do not open the non-issuing test archive as if the repair had
     // already been reconstructed, or mutate the current live source.
     const auto sourceOwner=session.source.source_resource()->reference();

@@ -14,7 +14,7 @@ namespace rgsml::app::internal {
     const auto resource=std::find_if(document.resources.begin(),document.resources.end(),
         [id](const project::Resource& item){return item.resourceId==id;});
     if(resource==document.resources.end())return Out::failure(core::Error{
-        core::ErrorCode::InvalidArgument,"Invalid project field",{{"field","resourceId"}}});
+        core::ErrorCode::InvalidArgument,"Project operation requires a local .rgsml path",{{"field","resourceId"}}});
     const auto hint=std::find_if(resource->locatorHints.begin(),resource->locatorHints.end(),
         [](const project::LocatorHint& item){
             return item.providerId==platform::windows::WindowsResourceReader::provider_id();
