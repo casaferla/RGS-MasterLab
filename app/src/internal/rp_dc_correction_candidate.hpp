@@ -2,6 +2,7 @@
 #include "rp_raw_dc_owner_request.hpp"
 #include "rp_pcm_lifetime_tracker.hpp"
 #include "offline_batch_executor.hpp"
+#include "rp_changed_coverage.hpp"
 #include <functional>
 #include <chrono>
 #include "../audition_source_selector.hpp"
@@ -52,6 +53,7 @@ public:
         // Candidate only; no selector/ProjectSession mutation authority.
         [[nodiscard]] const std::shared_ptr<const render::RenderResult>& prepared_candidate()const noexcept{return prepared_;}
         [[nodiscard]] const std::array<std::uint64_t,2>& changed_samples()const noexcept{return changed_;}
+        [[nodiscard]] const std::array<RpChangedCoverage,2>& changed_coverage()const noexcept{return coverage_;}
         [[nodiscard]] const dsp::DcMeanObservation& before()const noexcept{return before_;}
         [[nodiscard]] const dsp::DcMeanObservation& after()const noexcept{return after_;}
         [[nodiscard]] const PhaseTimings& timings()const noexcept{return timings_;}
@@ -60,10 +62,11 @@ public:
         Materialization(Selector::RawSourceSnapshot raw,std::shared_ptr<const render::RenderResult> predecessor,
             Request request,dsp::DcCorrectionParameters parameters,std::shared_ptr<const render::RenderResult> prepared,
             std::array<std::uint64_t,2> changed,dsp::DcMeanObservation before,dsp::DcMeanObservation after,
-            PhaseTimings timings)
+            PhaseTimings timings,std::array<RpChangedCoverage,2> coverage)
             :raw_(std::move(raw)),predecessor_(std::move(predecessor)),request_(std::move(request)),
              parameters_(parameters),prepared_(std::move(prepared)),
-             pcm_(prepared_,&prepared_->buffer()),changed_(changed),before_(before),after_(after),timings_(timings){}
+             pcm_(prepared_,&prepared_->buffer()),changed_(changed),before_(before),after_(after),
+             timings_(timings),coverage_(std::move(coverage)){}
         Selector::RawSourceSnapshot raw_;
         std::shared_ptr<const render::RenderResult> predecessor_;
         Request request_;
@@ -73,6 +76,7 @@ public:
         std::array<std::uint64_t,2> changed_;
         dsp::DcMeanObservation before_,after_;
         PhaseTimings timings_;
+        std::array<RpChangedCoverage,2> coverage_;
     };
     // Worker uses only captured immutable values. The caller must acquire
     // the corresponding lease from the owner coordinator BEFORE this call.
@@ -122,6 +126,7 @@ public:
         if(controls.cancelled())return fail("RP_DC_CANDIDATE_CANCELLED");
         const auto view=output.value()->view();
         std::array<std::uint64_t,2> changed{};
+        std::array<RpChangedCoverage,2> coverage;
         for(std::size_t channel=0;channel<input.format().channel_count();++channel){
             const auto x=input.channel(channel),y=view.channel(channel);
             if(!x||!y||x.value()->size()!=y.value()->size())return fail("RP_DC_CANDIDATE_GEOMETRY");
@@ -136,8 +141,10 @@ public:
                     n<request_.analysis_range.end().value()?original-offset:original;
                 if(!std::isfinite(actual)||std::bit_cast<std::uint64_t>(expected)!=
                     std::bit_cast<std::uint64_t>(actual))return fail("RP_DC_CANDIDATE_NUMERICAL_VERIFY_FAILED");
-                if(std::bit_cast<std::uint64_t>(original)!=std::bit_cast<std::uint64_t>(actual))
+                if(std::bit_cast<std::uint64_t>(original)!=std::bit_cast<std::uint64_t>(actual)){
                     ++changed[channel];
+                    coverage[channel].append_changed(n);
+                }
             }
         }
         const auto verified=Clock::now();
@@ -177,7 +184,7 @@ public:
         timings.carrier=Clock::now()-observedAt;
         if(controls.cancelled())return fail("RP_DC_CANDIDATE_CANCELLED");
         auto result=Out::success(Materialization{raw_,predecessor_,request_,parameters_,std::move(prepared),
-            changed,*observations->first.value(),*observations->second.value(),timings});
+            changed,*observations->first.value(),*observations->second.value(),timings,std::move(coverage)});
         if(receipt)*receipt=observed;
         return result;
     }
@@ -189,6 +196,7 @@ public:
         [[nodiscard]] std::uint64_t revision()const noexcept{return revision_;}
         [[nodiscard]] core::FrameRange region()const noexcept{return region_;}
         [[nodiscard]] const std::array<std::uint64_t,2>& changed_samples()const noexcept{return changed_;}
+        [[nodiscard]] const std::array<RpChangedCoverage,2>& changed_coverage()const noexcept{return coverage_;}
         [[nodiscard]] const std::array<std::optional<double>,2>& before_means()const noexcept{return before_;}
         [[nodiscard]] const std::array<std::optional<double>,2>& after_means()const noexcept{return after_;}
         [[nodiscard]] bool current(const Selector& selector,const SourceSelectionViewModel& source,
@@ -212,13 +220,14 @@ public:
              selector_epoch_(raw.selector_source_epoch),source_generation_(request.source_generation),
              revision_(request.request_revision),region_(request.analysis_range),
              changed_(value.changed_samples()),before_(value.before().means_fs),
-             after_(value.after().means_fs){}
+             after_(value.after().means_fs),coverage_(value.changed_coverage()){}
         std::weak_ptr<const audio::AudioBuffer> raw_;
         std::weak_ptr<const render::RenderResult> prepared_;
         std::uint64_t selector_epoch_,source_generation_,revision_;
         core::FrameRange region_;
         std::array<std::uint64_t,2> changed_;
         std::array<std::optional<double>,2> before_,after_;
+        std::array<RpChangedCoverage,2> coverage_;
     };
     // Owner-only experimental transaction. A caller must bind the explicit
     // confirmation to this request revision and exact verified candidate;

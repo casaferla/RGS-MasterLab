@@ -202,6 +202,7 @@ private slots:
     void rpDcCorrectionCandidateReservesAndVerifiesWithoutPublication();
     void rpDcInactiveCommitRejectsStaleAndRetainsOwner();
     void rpDcCompanionAdmissionChargesSameLedger();
+    void rpChangedCoverageBoundsFragmentedRepairs();
     void rpDcRepairWorkerLifecycle();
     void rpImmutableRawRetentionUsesActualDecode();
     void rpNativePcmMemoryProjectionCountsOnlyNewBytes();
@@ -1651,6 +1652,26 @@ void AuditionSourceSelectorTest::rpDcCorrectionCandidateReservesAndVerifiesWitho
     QCOMPARE(session.collect(),std::size_t{1});
 }
 
+void AuditionSourceSelectorTest::rpChangedCoverageBoundsFragmentedRepairs()
+{
+    using app::internal::RpChangedCoverage;
+    RpChangedCoverage coverage;
+    QVERIFY(coverage.complete()&&coverage.runs().empty());
+    coverage.append_changed(2);
+    coverage.append_changed(3);
+    coverage.append_changed(7);
+    QCOMPARE(coverage.count(),std::uint64_t{3});
+    QCOMPARE(coverage.runs().size(),std::size_t{2});
+    QCOMPARE(coverage.runs()[0].begin,std::int64_t{2});
+    QCOMPARE(coverage.runs()[0].end,std::int64_t{4});
+    RpChangedCoverage fragmented;
+    for(std::size_t i=0;i<RpChangedCoverage::capacity+1;++i)
+        fragmented.append_changed(static_cast<std::int64_t>(2*i));
+    QVERIFY(!fragmented.complete());
+    QCOMPARE(fragmented.runs().size(),RpChangedCoverage::capacity);
+    QCOMPARE(fragmented.count(),static_cast<std::uint64_t>(RpChangedCoverage::capacity+1));
+}
+
 void AuditionSourceSelectorTest::rpDcCompanionAdmissionChargesSameLedger()
 {
     using namespace app::internal;
@@ -1891,6 +1912,13 @@ void AuditionSourceSelectorTest::rpDcInactiveCommitRejectsStaleAndRetainsOwner()
     QCOMPARE(receipt->revision(),std::uint64_t{1});
     QVERIFY(receipt->region()==*scope.value());
     QVERIFY(receipt->changed_samples()==result.value()->changed_samples());
+    const auto& coverage=receipt->changed_coverage();
+    QVERIFY(coverage[0].complete()&&coverage[1].complete());
+    QCOMPARE(coverage[0].count(),std::uint64_t{6});
+    QCOMPARE(coverage[0].runs().size(),std::size_t{1});
+    QCOMPARE(coverage[0].runs()[0].begin,std::int64_t{2});
+    QCOMPARE(coverage[0].runs()[0].end,std::int64_t{8});
+    QVERIFY(coverage[1].runs().empty());
     QVERIFY(receipt->before_means()==result.value()->before().means_fs);
     QVERIFY(receipt->after_means()==result.value()->after().means_fs);
     QVERIFY(selector.prepared_realization_snapshot()==result.value()->prepared_candidate());
