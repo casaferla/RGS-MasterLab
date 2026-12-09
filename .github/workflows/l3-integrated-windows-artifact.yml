@@ -291,7 +291,7 @@ jobs:
           $code=$LASTEXITCODE
           if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report -Tail 100 | Write-Host }
           if ($code -ne 0 -or !(Test-Path -LiteralPath $report)) { throw "RP_OWNER_TEST_FAILURE=$code" }
-          foreach ($marker in @('rpRawDcObservationUsesDecodedSource','rpRawDcOwnerRequestUsesSelectedMetadata','rpRawDcBoundProductSourceGeneration','rpImmutableRawRetentionUsesActualDecode','rpNativePcmMemoryProjectionCountsOnlyNewBytes','rpPcmPhaseAdmissionUsesFreshSharedLedger','rpRawAllocationPolicyGuardsActualDecodeAndRender','rpPcmLeaseSurvivesActualSharedOwners','rpActualSelectorPublishesLeasedRawAndPrepared','rpRawCoordinatorRefusesUnknownOrInsufficientResources')) {
+          foreach ($marker in @('rpRawDcObservationUsesDecodedSource','rpRawDcOwnerRequestUsesSelectedMetadata','rpRawDcBoundProductSourceGeneration','rpImmutableRawRetentionUsesActualDecode','rpNativePcmMemoryProjectionCountsOnlyNewBytes','rpPcmPhaseAdmissionUsesFreshSharedLedger','rpRawAllocationPolicyGuardsActualDecodeAndRender','rpPcmLeaseSurvivesActualSharedOwners','rpActualSelectorPublishesLeasedRawAndPrepared','rpRawCoordinatorRefusesUnknownOrInsufficientResources','rpProductRawPreviewCheckedSourceLifecycle')) {
             if (!(Select-String -LiteralPath $report -Pattern "PASS\s+:.*::$marker\(" -Quiet)) { throw "RP_OWNER_WITNESS_MISSING=$marker" }
           }
       - name: Verify RP SOURCE candidate preflight and legacy selection lifecycle
@@ -518,6 +518,8 @@ jobs:
           python tools/qualification/playback_src/verify_installed_16_firs.py --fir-root (Join-Path $stage 'bin/resources/fir')
           if ($LASTEXITCODE -ne 0) { throw 'L3_ARTIFACT_FIR_PIN_FAILURE' }
       - name: Cold smoke actual installed Product
+        env:
+          RGSML_RP_OWNER_GATE: ${{ contains(github.event.head_commit.message, '[rp=owner]') }}
         shell: pwsh
         run: |
           $stage=Join-Path $env:GITHUB_WORKSPACE 'build-l3-package/stage/L3-INTEGRATED-NONFQ'
@@ -551,6 +553,15 @@ jobs:
             Remove-Item Env:RGSML_AM_ENDPOINT_DIRECT_TEST -ErrorAction SilentlyContinue
             Remove-Item Env:RGSML_AM_ENDPOINT_BUTTON_TEST -ErrorAction SilentlyContinue
             Remove-Item Env:RGSML_AUTOMATCH_CANONICAL_PREVIEW -ErrorAction SilentlyContinue
+          }
+          if (!(Select-String -LiteralPath $out -SimpleMatch 'RP_RAW_PRODUCT_MODE=legacy-discard' -Quiet)) { throw 'RP_RAW_UNEXPECTED_DEFAULT' }
+          if ($env:RGSML_RP_OWNER_GATE -eq 'true') {
+            $rpOut=Join-Path $env:RUNNER_TEMP 'rp-preview-cold-out.log'
+            $rpErr=Join-Path $env:RUNNER_TEMP 'rp-preview-cold-err.log'
+            $p=Start-Process -FilePath $exe -ArgumentList @('--rgsml-deploy-smoke','--rgsml-rp-raw-preview') -PassThru -Wait -RedirectStandardOutput $rpOut -RedirectStandardError $rpErr
+            if (Test-Path -LiteralPath $rpOut) { Get-Content $rpOut -Tail 40 }
+            if (Test-Path -LiteralPath $rpErr) { Get-Content $rpErr -Tail 80 }
+            if ($p.ExitCode -ne 0 -or !(Select-String -LiteralPath $rpOut -SimpleMatch 'RP_RAW_PRODUCT_MODE=explicit-preview' -Quiet)) { throw 'RP_RAW_PREVIEW_STARTUP_FAILED' }
           }
           Write-Host 'L3_STANDALONE_COLD_SMOKE=PASS'
       - name: Capture actual direct AutoMatch and all ordinary Product contexts

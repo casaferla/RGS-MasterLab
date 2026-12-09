@@ -5,6 +5,7 @@
 #include "internal/rp_pcm_phase_admission.hpp"
 #include "internal/rp_pcm_lifetime_tracker.hpp"
 #include "internal/rp_raw_allocation_coordinator.hpp"
+#include "internal/rp_product_raw_session.hpp"
 #include "audition_source_selector.hpp"
 #include "gold_selection_view_model.hpp"
 #include "playback_transport_view_model.hpp"
@@ -195,6 +196,7 @@ private slots:
     void rpPcmPhaseAdmissionUsesFreshSharedLedger();
     void rpPcmLeaseSurvivesActualSharedOwners();
     void rpActualSelectorPublishesLeasedRawAndPrepared();
+    void rpProductRawPreviewCheckedSourceLifecycle();
     void rpRawCoordinatorRefusesUnknownOrInsufficientResources();
     void rpRawAllocationPolicyGuardsActualDecodeAndRender();
     void rpRawDcOwnerRequestUsesSelectedMetadata();
@@ -1094,6 +1096,71 @@ void AuditionSourceSelectorTest::rpRawCoordinatorRefusesUnknownOrInsufficientRes
     RpRawAllocationCoordinator real{realLedger};
     QVERIFY(!real.acquire_current(request,scratch,false));
     QCOMPARE(realLedger.outstanding(),std::size_t{0});
+}
+
+void AuditionSourceSelectorTest::rpProductRawPreviewCheckedSourceLifecycle()
+{
+    using namespace app::internal;
+    using Selector=app::AuditionSourceSelector;
+    using L=app::offline::ResourceLedger;
+    constexpr std::uint64_t mib=1024ULL*1024;
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const auto first=write_valid_wav(directory,QStringLiteral("rp-product-first.wav"),1);
+    const auto second=write_valid_wav(directory,QStringLiteral("rp-product-second.wav"),7);
+    QVERIFY(!first.isEmpty()&&!second.isEmpty());
+    RpProductRawSession rp;
+    auto service=std::make_unique<FakePlaybackService>();
+    app::PlaybackTransportViewModel transport{std::move(service)};
+    Selector selector{&transport};
+    app::SourceSelectionViewModel source;
+    selector.set_private_m18_mutation_admission([](const char*){return core::Status::success();});
+    unsigned batches=0;
+    source.set_private_m18_source_batch_begin([&]()->core::Result<std::shared_ptr<const void>>{
+        ++batches;
+        return core::Result<std::shared_ptr<const void>>::success(std::make_shared<const int>(1));
+    });
+    auto now=L::Clock::now();
+    bool unknown=false;
+    const auto observe=[&]()->std::optional<L::Sample>{
+        now+=std::chrono::milliseconds{1};
+        if(unknown)return {};
+        return L::Sample{now,{8*1024*mib,6*1024*mib},{1024*mib,1024*mib},true};
+    };
+    source.set_private_m18_source_candidate_preflight([&](const audio::SourceResource& candidate){
+        const auto sample=observe();
+        return rp.preflight(candidate,sample,now);
+    });
+    source.set_private_m18_checked_source_committed_handler([&](const core::ResourceReference& ref){
+        return selector.source_committed(ref,nullptr,Selector::RawRetention::retain_immutable,{},
+            [&](const Selector::RawAllocationRequest& request){
+                const auto sample=observe();
+                return rp.acquire(request,sample,now);
+            });
+    });
+    source.selectSource(QUrl::fromLocalFile(first));
+    QVERIFY(source.has_source()&&selector.prepared_available());
+    auto old=selector.raw_source_snapshot();
+    QVERIFY(old&&old->pcm);
+    QCOMPARE(rp.outstanding(),std::size_t{2});
+    unknown=true;
+    source.selectSource(QUrl::fromLocalFile(second));
+    QCOMPARE(batches,1U);
+    QCOMPARE(source.display_name(),QStringLiteral("rp-product-first.wav"));
+    QVERIFY(selector.raw_source_snapshot()&&selector.raw_source_snapshot()->pcm==old->pcm);
+    unknown=false;
+    source.selectSource(QUrl::fromLocalFile(second));
+    QCOMPARE(batches,2U);
+    QCOMPARE(source.display_name(),QStringLiteral("rp-product-second.wav"));
+    QVERIFY(source.error_message().isEmpty());
+    const auto next=selector.raw_source_snapshot();
+    QVERIFY(next&&next->pcm!=old->pcm);
+    QCOMPARE(next->pcm->view().channel(0).value()->front(),7.0/32768.0);
+    QCOMPARE(old->pcm->view().channel(0).value()->front(),1.0/32768.0);
+    QCOMPARE(rp.outstanding(),std::size_t{3});
+    old.reset();
+    QCOMPARE(rp.collect(),std::size_t{1});
+    QCOMPARE(rp.outstanding(),std::size_t{2});
 }
 
 void AuditionSourceSelectorTest::rpActualSelectorPublishesLeasedRawAndPrepared()

@@ -38,6 +38,8 @@
 // not an unrelated standalone PreviewController unit target.
 #include "internal/l3_product_qt_owner_admission.hpp"
 #include "internal/m18_product_complete_binding.hpp"
+#include "internal/rp_product_raw_session.hpp"
+#include "internal/offline_playback_admission.hpp"
 #include "terminal_monitor_view_model.hpp"
 #include "terminal_limiter_state.hpp"
 #include "terminal_limiter_view_model.hpp"
@@ -133,6 +135,12 @@ int main(int argc, char* argv[])
     const bool p2PreviewOptIn = researchBundleOptIn
         || application.arguments().contains(
             QStringLiteral("--rgsml-p2-i2-preview"));
+    const bool rpRawPreview=application.arguments().contains(
+        QStringLiteral("--rgsml-rp-raw-preview"));
+    if(rpRawPreview&&p2PreviewOptIn){
+        std::fprintf(stderr,"RP_RAW_PREVIEW_RESEARCH_P2_CONFLICT\n");
+        return EXIT_FAILURE;
+    }
     const bool directAutoMatchRequested=application.arguments().contains(
         QStringLiteral("--rgsml-automatch-direct-product"));
     const bool legacyAmountRequested=application.arguments().contains(
@@ -233,6 +241,7 @@ int main(int argc, char* argv[])
     rgsml::app::MasterOutputRateState masterOutputRate;
     rgsml::app::PrepareMemoryAdviceViewModel prepareRateAdvisor{
         &sourceSelection, windowsPlayback};
+    rgsml::app::internal::RpProductRawSession rpRawSession;
     rgsml::app::AuditionSourceSelector auditionSelector{&playbackTransport};
     if (p2PreviewOptIn)
         auditionSelector.set_research_p2_seamless_target_switch(true);
@@ -1252,7 +1261,7 @@ int main(int argc, char* argv[])
          &auditionSelector, &goldSelection, &dspChainAdapterModel,
          &projectSession, &stereoMsViewModel, &compressorViewModel,
          &staticTruePeak, &liveTruePeak, &terminalProductActivation,
-         &masterOutputRate](
+         &masterOutputRate,&rpRawSession,rpRawPreview,&playbackTransport](
             const rgsml::core::ResourceReference& source)
                 ->rgsml::core::Status {
             liveTruePeak.invalidate();
@@ -1274,7 +1283,14 @@ int main(int argc, char* argv[])
                     rgsml::core::ErrorCode::InvalidState,
                     "M18_PRODUCT_SOURCE_RATE_MUTATION_REFUSED"});
             auditionRegion.source_committed(*frameCount.value(),*rate.value());
-            auto prepared=auditionSelector.source_committed(source);
+            using Selector=rgsml::app::AuditionSourceSelector;
+            auto prepared=rpRawPreview?
+                auditionSelector.source_committed(source,nullptr,Selector::RawRetention::retain_immutable,{},
+                    [&rpRawSession,&playbackTransport](const Selector::RawAllocationRequest& request){
+                        return rpRawSession.acquire_current(request,
+                            rgsml::app::offline::transport_idle_for_concurrency(playbackTransport.playback_snapshot()));
+                    }):
+                auditionSelector.source_committed(source);
             if(!prepared)return prepared;
             // The terminal M17 device handoff and QML displays may only
             // observe an accepted fresh SOURCE. Consent is never minted here.
@@ -1303,6 +1319,13 @@ int main(int argc, char* argv[])
                 sourceSelection.channel_count());
             return rgsml::core::Status::success();
         });
+    if(rpRawPreview){
+        sourceSelection.set_private_m18_source_candidate_preflight(
+            [&rpRawSession,&playbackTransport](const rgsml::audio::SourceResource& candidate){
+                return rpRawSession.preflight_current(candidate,
+                    rgsml::app::offline::transport_idle_for_concurrency(playbackTransport.playback_snapshot()));
+            });
+    }
     // M18 Product authority: install once, before QML can issue Export.
     // No SOURCE is selected at startup. The supported seed rate below is
     // only a valid, UNCONSENTED identity; it grants NO right to export.
@@ -1362,6 +1385,7 @@ int main(int argc, char* argv[])
     auto& autoMatchViewModel=*autoMatchOwner;
     autoMatchViewModel.bind_offline_transport(playbackTransport);
     if(deploySmoke){
+        std::fprintf(stdout,"RP_RAW_PRODUCT_MODE=%s\n",rpRawPreview?"explicit-preview":"legacy-discard");
         const auto mode=autoMatchViewModel.endpoint_direct_mode()?"direct":
             autoMatchViewModel.endpoint_button_mode()?"toggle":"legacy-amount";
         std::fprintf(stdout,"AUTOMATCH_PRODUCT_STARTUP_MODE=%s\n",mode);
@@ -1407,6 +1431,13 @@ int main(int argc, char* argv[])
             m21AnalysisCoordinator.tick();
         });
     m21AnalysisPollTimer.start();
+    QTimer rpRawCollectionTimer;
+    if(rpRawPreview){
+        rpRawCollectionTimer.setInterval(250);
+        QObject::connect(&rpRawCollectionTimer,&QTimer::timeout,&application,
+            [&rpRawSession]{(void)rpRawSession.collect();});
+        rpRawCollectionTimer.start();
+    }
     // Master listening is a service behind M17 and Main transport, not a
     // separate Product selector row. Keep native monitor ownership intact.
     dspChainAdapterModel.setLegacyMonitorRowVisible(false);
