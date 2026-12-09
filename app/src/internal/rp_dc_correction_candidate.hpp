@@ -194,6 +194,8 @@ public:
     class AppliedReceipt final {
     public:
         [[nodiscard]] std::uint64_t revision()const noexcept{return revision_;}
+        [[nodiscard]] std::uint64_t request_epoch()const noexcept{return request_epoch_;}
+        [[nodiscard]] std::uint64_t source_generation()const noexcept{return source_generation_;}
         [[nodiscard]] core::FrameRange region()const noexcept{return region_;}
         [[nodiscard]] const std::array<std::uint64_t,2>& changed_samples()const noexcept{return changed_;}
         [[nodiscard]] const std::array<RpChangedCoverage,2>& changed_coverage()const noexcept{return coverage_;}
@@ -218,12 +220,12 @@ public:
             const Materialization& value) noexcept
             :raw_(raw.pcm),prepared_(value.prepared_candidate()),
              selector_epoch_(raw.selector_source_epoch),source_generation_(request.source_generation),
-             revision_(request.request_revision),region_(request.analysis_range),
+             revision_(request.request_revision),request_epoch_(request.owner_epoch),region_(request.analysis_range),
              changed_(value.changed_samples()),before_(value.before().means_fs),
              after_(value.after().means_fs),coverage_(value.changed_coverage()){}
         std::weak_ptr<const audio::AudioBuffer> raw_;
         std::weak_ptr<const render::RenderResult> prepared_;
-        std::uint64_t selector_epoch_,source_generation_,revision_;
+        std::uint64_t selector_epoch_,source_generation_,revision_,request_epoch_;
         core::FrameRange region_;
         std::array<std::uint64_t,2> changed_;
         std::array<std::optional<double>,2> before_,after_;

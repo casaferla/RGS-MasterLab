@@ -5,6 +5,7 @@
 #include "internal/rp_dc_analysis_coordinator.hpp"
 #include "internal/rp_dc_correction_candidate.hpp"
 #include "internal/rp_dc_repair_coordinator.hpp"
+#include "internal/rp_dc_restoration_projection.hpp"
 #include "internal/rp_pcm_memory_policy.hpp"
 #include "internal/rp_pcm_phase_admission.hpp"
 #include "internal/rp_pcm_lifetime_tracker.hpp"
@@ -1921,6 +1922,17 @@ void AuditionSourceSelectorTest::rpDcInactiveCommitRejectsStaleAndRetainsOwner()
     QVERIFY(coverage[1].runs().empty());
     QVERIFY(receipt->before_means()==result.value()->before().means_fs);
     QVERIFY(receipt->after_means()==result.value()->after().means_fs);
+    const auto projection=RpDcRestorationProjection::from_current(*receipt,selector,source,fanout);
+    QVERIFY(projection);
+    QVERIFY(projection->module()==RpRestorationModule::dc_offset);
+    QVERIFY(projection->applied_kind()==RpEvidenceKind::applied);
+    QVERIFY(projection->residual_kind()==RpEvidenceKind::residual);
+    QVERIFY(projection->residual_tap()==RpEvidenceTap::stage_output);
+    QVERIFY(projection->requested_scope_with_changed_channels().region==*scope.value());
+    QVERIFY(projection->requested_scope_with_changed_channels().channels[0]);
+    QVERIFY(!projection->requested_scope_with_changed_channels().channels[1]);
+    QCOMPARE(projection->actual_coverage()[0].runs()[0].end,std::int64_t{8});
+    QVERIFY(projection->residual_means()==receipt->after_means());
     QVERIFY(selector.prepared_realization_snapshot()==result.value()->prepared_candidate());
     QVERIFY(!selector.processed_available());
     QVERIFY(!selector.processed_realization_id());
@@ -1937,6 +1949,7 @@ void AuditionSourceSelectorTest::rpDcInactiveCommitRejectsStaleAndRetainsOwner()
     QVERIFY(selector.prepared_realization_snapshot()==result.value()->prepared_candidate());
     QVERIFY(selector.set_prepared_realization(realization(0,64)));
     QVERIFY(!receipt->current(selector,source,fanout));
+    QVERIFY(!RpDcRestorationProjection::from_current(*receipt,selector,source,fanout));
 }
 
 void AuditionSourceSelectorTest::rpRestorationObservationDoesNotClaimRepair()
