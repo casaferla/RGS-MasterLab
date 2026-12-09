@@ -127,7 +127,23 @@ public:
         if(receipt)*receipt=observed;
         return result;
     }
-    // No installation here. Freshness includes the old PREPARED owner as
+    // Owner-only experimental transaction. A caller must bind the explicit
+    // confirmation to this request revision and exact verified candidate;
+    // not yet a Product route or an automatic repair decision.
+    [[nodiscard]] core::Status commit_inactive_for_owner(Selector& selector,
+        const SourceSelectionViewModel& source,const Fanout& fanout,
+        const Materialization& value,std::uint64_t confirmed_revision)const {
+        if(QThread::currentThread()!=selector.thread()||
+           confirmed_revision!=request_.request_revision||
+           confirmed_revision==0||!value.prepared_candidate()||
+           (value.changed_samples()[0]==0&&value.changed_samples()[1]==0)||
+           !current(selector,source,fanout,value))
+            return core::Status::failure(core::Error{core::ErrorCode::InvalidState,
+                "RP_DC_COMMIT_CONFIRMATION_OR_FRESHNESS"});
+        return selector.install_inactive_rp_prepared_candidate(raw_,predecessor_,
+            value.prepared_candidate());
+    }
+    // Freshness includes the old PREPARED owner as
     // well as RAW and M18; no stale overwrite of a newer accepted repair.
     [[nodiscard]] bool current(const Selector& selector,const SourceSelectionViewModel& source,
         const Fanout& fanout,const Materialization& value)const {

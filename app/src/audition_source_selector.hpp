@@ -20,7 +20,7 @@
 namespace rgsml::app {
 
 class PlaybackTransportViewModel;
-namespace internal { enum class RpPcmPhase; class RpPcmAllocationLease; }
+namespace internal { enum class RpPcmPhase; class RpPcmAllocationLease; class RpDcCorrectionCandidate; }
 
 enum class AuditionTarget {
     PREPARED,
@@ -225,6 +225,15 @@ signals:
     void changed();
 
 private:
+    friend class internal::RpDcCorrectionCandidate;
+    // Restricted first repair transaction: no active device/target, exact
+    // RAW/predecessor and already verified shared candidate. A Product owner
+    // must independently establish consent and coordinate ProjectSession
+    // before ever calling this seam; no QML entry point.
+    [[nodiscard]] core::Status install_inactive_rp_prepared_candidate(
+        const RawSourceSnapshot& expected_raw,
+        const std::shared_ptr<const render::RenderResult>& predecessor,
+        const std::shared_ptr<const render::RenderResult>& candidate);
     // A GOLD clear is one Product epoch; its fallback to PREPARED or
     // PROCESSED must not request a second independent admission.
     [[nodiscard]] core::Status switch_to_after_authorized_mutation(

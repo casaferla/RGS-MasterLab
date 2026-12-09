@@ -199,6 +199,7 @@ private slots:
     void rpDcAnalysisCoordinatorExplicitLifecycle();
     void rpRestorationObservationDoesNotClaimRepair();
     void rpDcCorrectionCandidateReservesAndVerifiesWithoutPublication();
+    void rpDcInactiveCommitRejectsStaleAndRetainsOwner();
     void rpImmutableRawRetentionUsesActualDecode();
     void rpNativePcmMemoryProjectionCountsOnlyNewBytes();
     void rpPcmPhaseAdmissionUsesFreshSharedLedger();
@@ -1574,6 +1575,80 @@ void AuditionSourceSelectorTest::rpDcCorrectionCandidateReservesAndVerifiesWitho
     QCOMPARE((*retainedCandidate->view().channel(0).value())[2],2.0/32768.0);
     retainedCandidate.reset();
     QCOMPARE(session.collect(),std::size_t{1});
+}
+
+void AuditionSourceSelectorTest::rpDcInactiveCommitRejectsStaleAndRetainsOwner()
+{
+    using namespace app::internal;
+    using namespace platform::windows::internal;
+    using Selector=app::AuditionSourceSelector;
+    using Candidate=RpDcCorrectionCandidate;
+    using L=app::offline::ResourceLedger;
+    constexpr std::uint64_t mib=1024ULL*1024;
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const auto path=write_valid_wav(directory,QStringLiteral("rp-dc-commit.wav"),1);
+    QVERIFY(!path.isEmpty());
+    auto service=std::make_unique<FakePlaybackService>();
+    app::PlaybackTransportViewModel transport{std::move(service)};
+    Selector selector{&transport};
+    app::SourceSelectionViewModel source;
+    const M18ProductExportIdentity identity{11U,12U,13U,0U,48000U,2U};
+    auto authority=std::make_shared<M18ProductEpochTicketAuthority>(150U,identity);
+    M18OwnerMutationFanout fanout{authority,150U,identity};
+    RpProductRawSession session;
+    auto now=L::Clock::now();
+    const auto acquire=[&](const Selector::RawAllocationRequest& request){
+        now+=std::chrono::milliseconds{1};
+        return session.acquire(request,L::Sample{now,{8*1024*mib,6*1024*mib},
+            {1024*mib,1024*mib},true},now);
+    };
+    bool deny=false;
+    selector.set_private_m18_mutation_admission([&](const char*){
+        return deny?core::Status::failure(core::Error{core::ErrorCode::InvalidState,"test denial"}):
+            core::Status::success();
+    });
+    source.set_private_m18_source_batch_begin(fanout.source_commit_batch());
+    source.set_private_m18_checked_source_committed_handler([&](const core::ResourceReference& ref){
+        return selector.source_committed(ref,nullptr,Selector::RawRetention::retain_immutable,{},acquire);
+    });
+    source.selectSource(QUrl::fromLocalFile(path));
+    QVERIFY(source.has_source());
+    QCOMPARE(session.outstanding(),std::size_t{2});
+    const std::array<double,1> offsets{1.0/32768.0};
+    const auto parameters=dsp::DcCorrectionParameters::create(audio::ChannelLayout::MONO_C,offsets);
+    const auto scope=core::FrameRange::create(core::FrameIndex{2},core::FrameIndex{8});
+    const auto block=core::FrameCount::create(3);
+    QVERIFY(parameters&&scope&&block);
+    auto captured=Candidate::capture(selector,source,fanout,1U,*parameters.value(),*scope.value());
+    QVERIFY(captured);
+    QVERIFY(!captured.value()->materialize({},*block.value()));
+    auto lease=acquire(captured.value()->allocation_request());
+    QVERIFY(lease);
+    QCOMPARE(session.outstanding(),std::size_t{3});
+    auto result=captured.value()->materialize(lease,*block.value());
+    QVERIFY(result);
+    const auto raw=selector.raw_source_snapshot();
+    QVERIFY(raw);
+    const auto predecessor=selector.prepared_realization_snapshot();
+    QVERIFY(selector.set_processed_realization(realization(0,64)));
+    const auto oldProcessed=selector.processed_realization_snapshot();
+    QVERIFY(oldProcessed);
+    QVERIFY(!captured.value()->commit_inactive_for_owner(selector,source,fanout,*result.value(),2U));
+    QVERIFY(selector.prepared_realization_snapshot()==predecessor);
+    deny=true;
+    QVERIFY(!captured.value()->commit_inactive_for_owner(selector,source,fanout,*result.value(),1U));
+    QVERIFY(selector.prepared_realization_snapshot()==predecessor);
+    QVERIFY(selector.processed_realization_snapshot()==oldProcessed);
+    deny=false;
+    QVERIFY(captured.value()->commit_inactive_for_owner(selector,source,fanout,*result.value(),1U));
+    QVERIFY(selector.prepared_realization_snapshot()==result.value()->prepared_candidate());
+    QVERIFY(!selector.processed_available());
+    QVERIFY(!selector.processed_realization_id());
+    QVERIFY(selector.raw_source_snapshot()->pcm==raw->pcm);
+    QCOMPARE((*raw->pcm->view().channel(0).value())[2],3.0/32768.0);
+    QCOMPARE((*selector.prepared_realization_snapshot()->view().channel(0).value())[2],2.0/32768.0);
+    QVERIFY(!captured.value()->commit_inactive_for_owner(selector,source,fanout,*result.value(),1U));
 }
 
 void AuditionSourceSelectorTest::rpRestorationObservationDoesNotClaimRepair()

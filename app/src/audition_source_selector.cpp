@@ -458,6 +458,45 @@ core::Status AuditionSourceSelector::source_committed(
     return core::Status::success();
 }
 
+core::Status AuditionSourceSelector::install_inactive_rp_prepared_candidate(
+    const RawSourceSnapshot& expected_raw,
+    const std::shared_ptr<const render::RenderResult>& predecessor,
+    const std::shared_ptr<const render::RenderResult>& candidate)
+{
+    if(QThread::currentThread()!=thread()||!m18MutationAdmission_||
+       m18SourceAdmissionActive_||m18SourcePublicationActive_||!playback_||
+       activeTarget_||privateTransferAudition_||!predecessor||!candidate||
+       predecessor==candidate||prepared_!=predecessor)
+        return unavailable("RP_PREPARED_INSTALL_OWNER_OR_TARGET");
+    const auto raw=raw_source_snapshot();
+    if(!raw||raw->pcm!=expected_raw.pcm||
+       raw->selector_source_epoch!=expected_raw.selector_source_epoch||
+       !raw->resource.same_resource_identity(expected_raw.resource)||
+       candidate->view().format()!=raw->pcm->view().format()||
+       candidate->render_window()!=raw->pcm->view().absolute_range()||
+       candidate->frame_domain_id()!=audio::FrameDomainId::SOURCE_PROCESSING_RATE||
+       candidate->chain_revision()!=predecessor->chain_revision()||
+       !candidate->signatures().empty())
+        return unavailable("RP_PREPARED_INSTALL_STALE_OR_GEOMETRY");
+    const auto sink=playback_->playback_snapshot();
+    if(!sink||sink.value()->state!=core::PlaybackState::NO_SOURCE||
+       sink.value()->audibleRealization.phase!=core::AudibleHandoffPhase::UNAVAILABLE||
+       sink.value()->audibleRealization.realizationId)
+        return unavailable("RP_PREPARED_INSTALL_DEVICE_NOT_EMPTY");
+    if(const auto admitted=admit_m18_source_mutation("set_prepared");!admitted)return admitted;
+    M18ScopedAuditionMutation lifetime{&m18SourcePublicationActive_};
+    (void)lifetime;
+    // All following owner changes are nonallocating shared-owner moves.
+    // No PCM handoff, no new PROCESSED ID, no RAW/REFERENCE replacement.
+    offlineProcessedAuthority_.reset();
+    processed_.reset();
+    processedRealizationId_.reset();
+    prepared_=candidate;
+    statusText_.clear();
+    emit changed();
+    return core::Status::success();
+}
+
 core::Status AuditionSourceSelector::set_prepared_realization(
     render::RenderResult realization)
 {
