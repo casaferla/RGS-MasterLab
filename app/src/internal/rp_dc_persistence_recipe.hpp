@@ -40,6 +40,25 @@ public:
     [[nodiscard]] const dsp::DcCorrectionParameters& parameters()const noexcept{return parameters_;}
     [[nodiscard]] const QString& raw_digest()const noexcept{return raw_;}
     [[nodiscard]] const QString& prepared_digest()const noexcept{return prepared_;}
+    // Called on offline worker, after reservation and independent
+    // authentication of source resource/consent by the Project owner.
+    // Hash mismatch is never repaired by estimating a new offset.
+    [[nodiscard]] core::Result<audio::AudioBuffer> reconstruct(
+        audio::AudioBufferView raw,core::FrameCount block,
+        const std::atomic<bool>* cancellation=nullptr)const {
+        using Out=core::Result<audio::AudioBuffer>;
+        const auto refuse=[](const char* reason){return Out::failure(core::Error{
+            core::ErrorCode::InvalidState,reason});};
+        if(raw.format()!=format_||raw.absolute_range()!=full_||
+           rp_native_pcm_sha256_v1(raw,cancellation)!=raw_)
+            return refuse("RP_DC_REPLAY_RAW_MISMATCH_OR_CANCELLED");
+        auto pcm=dsp::materialize_stored_dc_window_cancellable(parameters_,scope_,raw,
+            full_,full_,block,cancellation);
+        if(!pcm)return Out::failure(*pcm.error());
+        if(rp_native_pcm_sha256_v1(pcm.value()->view(),cancellation)!=prepared_)
+            return refuse("RP_DC_REPLAY_PREPARED_MISMATCH_OR_CANCELLED");
+        return pcm;
+    }
     [[nodiscard]] core::Result<project::OpaqueJsonValue> encode()const {
         QJsonArray offsets;
         for(std::size_t c=0;c<format_.channel_count();++c)

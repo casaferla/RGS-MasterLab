@@ -648,6 +648,7 @@ target_include_directories(rgsml_audition_source_selector_tests
 target_link_libraries(rgsml_audition_source_selector_tests
     PRIVATE
         rgsml_render
+        rgsml_project
         rgsml_platform
         Qt6::Core
         Qt6::Test
