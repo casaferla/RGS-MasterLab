@@ -1206,6 +1206,7 @@ void AuditionSourceSelectorTest::rpProductRawPreviewCheckedSourceLifecycle()
     source.selectSource(QUrl::fromLocalFile(second));
     QCOMPARE(batches,1U);
     QCOMPARE(source.display_name(),QStringLiteral("rp-product-first.wav"));
+    QVERIFY(source.error_message().contains(QStringLiteral("RAW memory check refused")));
     QVERIFY(selector.raw_source_snapshot()&&selector.raw_source_snapshot()->pcm==old->pcm);
     unknown=false;
     source.selectSource(QUrl::fromLocalFile(second));

@@ -115,6 +115,15 @@ private:
     }
 }
 
+[[nodiscard]] QString user_message(const core::Error& error)
+{
+    if(error.message()=="RP_RAW_SOURCE_PREFLIGHT_REFUSED")
+        return QStringLiteral("RAW memory check refused. Stop playback, free memory and retry the Source.");
+    if(error.message()=="RP_RAW_ALLOCATION_LEASE_REFUSED")
+        return QStringLiteral("RAW/PREPARED memory reservation refused during preparation. Free memory and reopen the Source.");
+    return user_message(error.code());
+}
+
 }  // namespace
 
 SourceSelectionViewModel::SourceSelectionViewModel(QObject* parent)
@@ -437,7 +446,7 @@ void SourceSelectionViewModel::fail_closed_checked_source_commit(
     channelCount_=0;
     frameCount_=0;
     durationLabel_.clear();
-    const auto message=user_message(error.code());
+    const auto message=user_message(error);
     const bool hadDifferentError=errorMessage_!=message;
     errorMessage_=message;
     emit sourceChanged();
@@ -457,7 +466,7 @@ void SourceSelectionViewModel::publish_error(const QString& message)
 
 void SourceSelectionViewModel::publish_error(const core::Error& error)
 {
-    publish_error(user_message(error.code()));
+    publish_error(user_message(error));
 }
 
 }  // namespace rgsml::app

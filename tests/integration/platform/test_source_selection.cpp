@@ -183,7 +183,7 @@ void SourceSelectionTest::rpSourcePreflightDenialPreservesCurrentSelection()
             model.selectSource(QUrl::fromLocalFile(first));
             if(throwCheck)throw std::runtime_error("preflight");
             return allow?core::Status::success():core::Status::failure(core::Error{
-                core::ErrorCode::InvalidState,"RP_TEST_MEMORY_REFUSED"});
+                core::ErrorCode::InvalidState,"RP_RAW_SOURCE_PREFLIGHT_REFUSED"});
         });
     model.selectSource(QUrl::fromLocalFile(second));
     QCOMPARE(checks,1U);
@@ -192,6 +192,7 @@ void SourceSelectionTest::rpSourcePreflightDenialPreservesCurrentSelection()
     QCOMPARE(changed.count(),0);
     QVERIFY(model.has_source());
     QCOMPARE(model.display_name(),QStringLiteral("rp-current.wav"));
+    QVERIFY(model.error_message().contains(QStringLiteral("RAW memory check refused")));
     throwCheck=true;
     model.selectSource(QUrl::fromLocalFile(second));
     QCOMPARE(checks,2U);

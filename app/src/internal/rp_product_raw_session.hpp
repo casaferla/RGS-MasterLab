@@ -20,6 +20,9 @@ public:
     [[nodiscard]] core::Status preflight(const audio::SourceResource& source,
         std::optional<Ledger::Sample> observation,Ledger::Clock::time_point now)
     {
+        if(std::this_thread::get_id()!=owner_)
+            return core::Status::failure(core::Error{core::ErrorCode::InvalidState,
+                "RP_RAW_SESSION_WRONG_OWNER_THREAD"});
         const auto& info=source.wav_info();
         constexpr auto scratch=2*phase_extra_margin+max_decode_payload;
         const bool admitted=ready_&&coordinator_.preflight(info.frame_count(),info.audio_format().channel_layout(),
@@ -39,7 +42,7 @@ public:
         const AuditionSourceSelector::RawAllocationRequest& request,
         std::optional<Ledger::Sample> observation,Ledger::Clock::time_point now)
     {
-        if(!ready_)return {};
+        if(std::this_thread::get_id()!=owner_||!ready_)return {};
         auto lease=coordinator_.acquire(request,Ledger::Envelope{phase_extra_margin,phase_extra_margin},
             observation,now);
         publish(); // before the caller can allocate or dispatch a worker
@@ -52,6 +55,7 @@ public:
         return acquire(request,sample,Ledger::Clock::now());
     }
     [[nodiscard]] std::size_t collect() noexcept{
+        if(std::this_thread::get_id()!=owner_)return 0;
         const auto n=coordinator_.collect();publish();return n;
     }
     [[nodiscard]] std::size_t outstanding()const noexcept{return ledger_.outstanding();}
@@ -60,6 +64,7 @@ private:
     RpRawAllocationCoordinator coordinator_;
     bool ready_;
     const bool publishToWorkers_;
+    const std::thread::id owner_=std::this_thread::get_id();
     void publish() const noexcept {
         if(publishToWorkers_)offline::publish_product_rp_retained_margin(ledger_.charged());
     }

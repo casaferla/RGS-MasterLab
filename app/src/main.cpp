@@ -185,6 +185,8 @@ int main(int argc, char* argv[])
         qInstallMessageHandler(smokeMessageHandler);
     }
 
+    // Outlive the playback service and all Product PCM owners.
+    rgsml::app::internal::RpProductRawSession rpRawSession{rpRawPreview};
     rgsml::analysis::LiveSpectrumAnalyzer spectrumAnalyzer;
     spectrumAnalyzer.start();
 
@@ -241,7 +243,6 @@ int main(int argc, char* argv[])
     rgsml::app::MasterOutputRateState masterOutputRate;
     rgsml::app::PrepareMemoryAdviceViewModel prepareRateAdvisor{
         &sourceSelection, windowsPlayback};
-    rgsml::app::internal::RpProductRawSession rpRawSession{rpRawPreview};
     rgsml::app::AuditionSourceSelector auditionSelector{&playbackTransport};
     if (p2PreviewOptIn)
         auditionSelector.set_research_p2_seamless_target_switch(true);
