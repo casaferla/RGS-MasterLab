@@ -185,6 +185,10 @@ public:
     // the real owner. No source/transport/plan mutation and no QML exposure.
     [[nodiscard]] std::optional<dsp::RawDcObservation> raw_dc_observation(
         const dsp::RawDcObservationRequest& current) const;
+    // Explicit owner-only transition before capturing a repair candidate.
+    // Park only a stopped native RAW/PREPARED audition; never interrupt
+    // playback, a private candidate, REFERENCE, or a terminal/MASTER owner.
+    [[nodiscard]] core::Status park_stopped_restore_audition();
     [[nodiscard]] core::Status set_prepared_realization(
         render::RenderResult realization);
     [[nodiscard]] core::Status set_processed_realization(

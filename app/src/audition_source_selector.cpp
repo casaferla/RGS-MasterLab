@@ -458,6 +458,53 @@ core::Status AuditionSourceSelector::source_committed(
     return core::Status::success();
 }
 
+core::Status AuditionSourceSelector::park_stopped_restore_audition()
+{
+    if(QThread::currentThread()!=thread()||!m18MutationAdmission_||
+       m18SourceAdmissionActive_||m18SourcePublicationActive_||!playback_||
+       privateTransferAudition_||!raw_available()||!prepared_)
+        return unavailable("RP_PARK_RESTORE_OWNER");
+    const auto sink=playback_->playback_snapshot();
+    if(!sink)return core::Status::failure(*sink.error());
+    if(!activeTarget_){
+        if(sink.value()->state==core::PlaybackState::NO_SOURCE&&
+           sink.value()->audibleRealization.phase==core::AudibleHandoffPhase::UNAVAILABLE&&
+           !sink.value()->audibleRealization.realizationId)
+            return core::Status::success();
+        return unavailable("RP_PARK_RESTORE_UNKNOWN_DEVICE");
+    }
+    if((*activeTarget_!=AuditionTarget::RAW&&*activeTarget_!=AuditionTarget::PREPARED)||
+       sink.value()->state!=core::PlaybackState::STOPPED||
+       sink.value()->audibleRealization.realizationId)
+        return unavailable("RP_PARK_RESTORE_REQUIRES_STOPPED_NATIVE_AUDITION");
+    const auto cue=playback_->source_display_snapshot();
+    const auto range=prepared_->render_window();
+    if(!cue||cue.value()->position<range.begin()||cue.value()->position>range.end())
+        return unavailable("RP_PARK_RESTORE_CUE");
+    const auto saved=cue.value()->position;
+    // Use existing audited switch admission before retiring the stopped
+    // device. Capture future repair requests AFTER this epoch transition.
+    if(const auto admitted=admit_m18_source_mutation("switch_target");!admitted)return admitted;
+    M18ScopedAuditionMutation lifetime{&m18SourcePublicationActive_};
+    (void)lifetime;
+    const auto cleared=playback_->stop_and_clear();
+    if(!cleared){fail_closed(*cleared.error());return cleared;}
+    const auto after=playback_->playback_snapshot();
+    if(!after||after.value()->state!=core::PlaybackState::NO_SOURCE||
+       after.value()->audibleRealization.phase!=core::AudibleHandoffPhase::UNAVAILABLE||
+       after.value()->audibleRealization.realizationId){
+        const core::Error error{core::ErrorCode::InvalidState,"RP_PARK_RESTORE_DEVICE_READBACK"};
+        fail_closed(error);return core::Status::failure(error);
+    }
+    sourceDerivedCue_=saved;
+    activeTarget_.reset();
+    offlineProcessedAuthority_.reset();
+    playback_->set_source_derived_active(false);
+    statusText_.clear();
+    emit changed();
+    return core::Status::success();
+}
+
 core::Status AuditionSourceSelector::install_inactive_rp_prepared_candidate(
     const RawSourceSnapshot& expected_raw,
     const std::shared_ptr<const render::RenderResult>& predecessor,

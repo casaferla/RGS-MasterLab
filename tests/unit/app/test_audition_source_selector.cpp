@@ -209,6 +209,7 @@ private slots:
     void rpPcmLeaseSurvivesActualSharedOwners();
     void rpActualSelectorPublishesLeasedRawAndPrepared();
     void rpRawAuditionUsesExactOwnerAndSourceCue();
+    void rpParkRestoreRequiresStoppedNativeAudition();
     void rpProductRawPreviewCheckedSourceLifecycle();
     void rpRetainedMarginFollowsRealPcmLifetime();
     void rpRawCoordinatorRefusesUnknownOrInsufficientResources();
@@ -1234,6 +1235,63 @@ void AuditionSourceSelectorTest::rpProductRawPreviewCheckedSourceLifecycle()
     old.reset();
     QCOMPARE(rp.collect(),std::size_t{1});
     QCOMPARE(rp.outstanding(),std::size_t{2});
+}
+
+void AuditionSourceSelectorTest::rpParkRestoreRequiresStoppedNativeAudition()
+{
+    using Selector=app::AuditionSourceSelector;
+    using Target=app::AuditionTarget;
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const auto path=write_valid_wav(directory,QStringLiteral("rp-park.wav"),1,48000,2);
+    QVERIFY(!path.isEmpty());
+    auto service=std::make_unique<FakePlaybackService>();
+    auto* observed=service.get();
+    app::PlaybackTransportViewModel transport{std::move(service)};
+    transport.set_pcm_prepare_handler([&](audio::AudioBufferView view,
+        std::shared_ptr<const void>,std::optional<core::RealizationId> id){
+        observed->state=core::PlaybackState::STOPPED;
+        observed->position=view.absolute_start_frame();
+        observed->duration=*core::FrameCount::create(view.absolute_end_frame().value()).value();
+        observed->loop.reset();
+        observed->audibleRealization=id?core::AudibleRealizationState{core::AudibleHandoffPhase::NEW,id}:
+            core::AudibleRealizationState{};
+        return core::Status::success();
+    });
+    Selector selector{&transport};
+    unsigned admissions=0;
+    selector.set_private_m18_mutation_admission([&](const char*){
+        ++admissions;return core::Status::success();
+    });
+    QVERIFY(selector.source_committed(reference_for(path),nullptr,Selector::RawRetention::retain_immutable,
+        [](const Selector::RawAllocationRequest&){return core::Status::success();}));
+    const auto prepared=selector.prepared_realization_snapshot();
+    QVERIFY(selector.switch_to(Target::PREPARED));
+    transport.playOrResume();
+    observed->position=core::FrameIndex{8};
+    const auto before=admissions;
+    QVERIFY(!selector.park_stopped_restore_audition());
+    QCOMPARE(admissions,before);
+    QVERIFY(selector.active_target()==Target::PREPARED);
+    // Model an actual stopped native device at the same cue.
+    observed->state=core::PlaybackState::STOPPED;
+    QVERIFY(selector.park_stopped_restore_audition());
+    QCOMPARE(admissions,before+1U);
+    QVERIFY(!selector.active_target());
+    QCOMPARE(selector.source_derived_cue().value(),std::int64_t{8});
+    QVERIFY(selector.prepared_realization_snapshot()==prepared);
+    QVERIFY(selector.raw_available());
+    QCOMPARE(observed->state,core::PlaybackState::NO_SOURCE);
+    QVERIFY(selector.park_stopped_restore_audition());
+    QCOMPARE(admissions,before+1U);
+    QVERIFY(selector.switch_to(Target::RAW));
+    QCOMPARE(observed->position.value(),std::int64_t{8});
+    QVERIFY(selector.set_processed_realization(realization(0,32)));
+    QVERIFY(selector.switch_to(Target::PROCESSED));
+    const auto masterAdmissions=admissions;
+    QVERIFY(!selector.park_stopped_restore_audition());
+    QCOMPARE(admissions,masterAdmissions);
+    QVERIFY(selector.active_target()==Target::PROCESSED);
 }
 
 void AuditionSourceSelectorTest::rpRawAuditionUsesExactOwnerAndSourceCue()
