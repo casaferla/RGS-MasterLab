@@ -1,5 +1,6 @@
 #include "project_session_view_model.hpp"
 #include "internal/rp_ordinary_project_commit.hpp"
+#include "internal/rp_dc_project_carrier.hpp"
 #include "automatch_view_model.hpp"
 #include "internal/l3_m12_product_preview_worker_ticket.hpp"
 #include "internal/l3_manual_match_transfer_project.hpp"
@@ -385,6 +386,7 @@ class ProjectSessionTest final : public QObject {
 private slots:
     void source_save_open_existing_fail();
     void rpRuntimePreparedCannotSaveAsUnrepairedSource();
+    void rpDcPrototypeArchiveRoundtrip();
     void rpProjectReplacementRequiresOrdinaryParkedOwner();
     void rpRestorePhysicalEpochAdmitsOnePreparedChild();
     void rpOrdinaryProjectCommitRetiresPreviewWithOneEpoch();
@@ -12727,6 +12729,61 @@ void ProjectSessionTest::rpProjectReplacementRequiresOrdinaryParkedOwner()
     QVERIFY(session.project.private_rp_prepared_replacement_available(prepared));
     QVERIFY(!session.project.private_rp_prepared_replacement_available({}));
     QVERIFY(session.selector.prepared_realization_snapshot()==prepared);
+}
+
+void ProjectSessionTest::rpDcPrototypeArchiveRoundtrip()
+{
+    using namespace app::internal;
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const auto path=wav(directory,QStringLiteral("rp-recipe.wav"),1);
+    QVERIFY(!path.isEmpty());
+    Session session;
+    session.source.selectSource(QUrl::fromLocalFile(path));
+    QVERIFY(session.source.has_source());
+    const auto ordinary=session.selector.prepared_realization_snapshot();
+    QVERIFY(ordinary);
+    const auto raw=ordinary->view(); // empty ordinary repair chain
+    const auto full=raw.absolute_range();
+    const auto block=core::FrameCount::create(7);
+    std::array<double,2> offsets{1.0/32768.0,1.0/65536.0};
+    const auto params=dsp::DcCorrectionParameters::create(raw.format().channel_layout(),
+        std::span<const double>(offsets.data(),raw.format().channel_count()));
+    QVERIFY(block&&params);
+    const auto corrected=dsp::materialize_stored_dc_window(*params.value(),full,raw,full,full,*block.value());
+    QVERIFY(corrected);
+    const auto recipe=RpDcPersistenceRecipe::create(raw.format(),full,full,*params.value(),
+        rp_native_pcm_sha256_v1(raw),rp_native_pcm_sha256_v1(corrected.value()->view()));
+    QVERIFY(recipe);
+    const auto originalPath=directory.filePath(QStringLiteral("ordinary.rgsml"));
+    session.project.saveProjectAs(QUrl::fromLocalFile(originalPath));
+    const auto original=load_project(originalPath);
+    QVERIFY(original);
+    QVERIFY(!RpDcProjectCarrier::has_prototype(original.value()->document()));
+    const auto chain=core::Uuid::parse("ae390000-0000-4000-8000-000000000001");
+    const auto instance=core::Uuid::parse("ae390000-0000-4000-8000-000000000002");
+    QVERIFY(chain&&instance);
+    const auto carrier=RpDcProjectCarrier::encode_prototype(*original.value(),*chain.value(),*instance.value(),*recipe.value());
+    QVERIFY(carrier);
+    QVERIFY(RpDcProjectCarrier::has_prototype(carrier.value()->document()));
+    QVERIFY(!RpDcProjectCarrier::encode_prototype(*carrier.value(),*chain.value(),*instance.value(),*recipe.value()));
+    QCOMPARE(carrier.value()->document().chains.size(),original.value()->document().chains.size()+1U);
+    QVERIFY(carrier.value()->document().pipeline.masteringChainId==original.value()->document().pipeline.masteringChainId);
+    const auto archive=directory.filePath(QStringLiteral("restore-prototype.rgsml"));
+    QVERIFY(write_project(archive,*carrier.value()));
+    const auto reopened=load_project(archive);
+    QVERIFY(reopened);
+    const auto decoded=RpDcProjectCarrier::decode_prototype(reopened.value()->document());
+    QVERIFY(decoded);
+    const auto restored=decoded.value()->reconstruct(raw,*block.value());
+    QVERIFY(restored);
+    QCOMPARE(rp_native_pcm_sha256_v1(restored.value()->view()),recipe.value()->prepared_digest());
+    auto wrong=reopened.value()->document();
+    wrong.sourceResourceId=*chain.value();
+    QVERIFY(!RpDcProjectCarrier::decode_prototype(wrong));
+    wrong=reopened.value()->document();
+    wrong.chains.back().modules.front().userBypass=true;
+    QVERIFY(!RpDcProjectCarrier::decode_prototype(wrong));
 }
 
 void ProjectSessionTest::rpRuntimePreparedCannotSaveAsUnrepairedSource()
