@@ -3,6 +3,7 @@
 // smaller of system and process limit reported by GlobalMemoryStatusEx.
 // Not a guarantee of future allocations; no guessed Linux commit.
 #include "offline_resource_ledger.hpp"
+#include <atomic>
 #if defined(_WIN32)
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -48,10 +49,31 @@ struct MemoryHeadroom final {
     sample.reserve.commit+=retained.commit;
     return sample;
 }
-[[nodiscard]] inline std::optional<ResourceLedger::Sample> current_resource_sample(
+// Process-local, single Product GUI-owner publication. Workers only read
+// a conservative scalar max(RAM,commit); one atomic gives a coherent pair.
+// Includes retained old snapshots until actual destruction. Zero in legacy
+// mode. This is an inter-ledger margin, not a shared global allocation ledger.
+inline std::atomic<ResourceLedger::Bytes> product_rp_retained_margin{0};
+inline void publish_product_rp_retained_margin(ResourceLedger::Envelope charged) noexcept {
+    product_rp_retained_margin.store(std::max(charged.ram,charged.commit),
+        std::memory_order_release);
+}
+[[nodiscard]] inline std::optional<ResourceLedger::Sample> apply_product_rp_retained_margin(
+    ResourceLedger::Sample sample) noexcept {
+    const auto bytes=product_rp_retained_margin.load(std::memory_order_acquire);
+    return with_retained_envelope(sample,{bytes,bytes});
+}
+// The RP owner has its own live charges in its ledger already. Do not
+// add its publication again when taking its own observations.
+[[nodiscard]] inline std::optional<ResourceLedger::Sample> current_resource_sample_unadjusted(
     bool audio_healthy) noexcept {
     const auto at=ResourceLedger::Clock::now();
     const auto m=current_memory_headroom();
     return m?make_resource_sample(*m,at,audio_healthy):std::nullopt;
+}
+[[nodiscard]] inline std::optional<ResourceLedger::Sample> current_resource_sample(
+    bool audio_healthy) noexcept {
+    const auto sample=current_resource_sample_unadjusted(audio_healthy);
+    return sample?apply_product_rp_retained_margin(*sample):std::nullopt;
 }
 } // namespace rgsml::app::offline

@@ -197,6 +197,7 @@ private slots:
     void rpPcmLeaseSurvivesActualSharedOwners();
     void rpActualSelectorPublishesLeasedRawAndPrepared();
     void rpProductRawPreviewCheckedSourceLifecycle();
+    void rpRetainedMarginFollowsRealPcmLifetime();
     void rpRawCoordinatorRefusesUnknownOrInsufficientResources();
     void rpRawAllocationPolicyGuardsActualDecodeAndRender();
     void rpRawDcOwnerRequestUsesSelectedMetadata();
@@ -1096,6 +1097,64 @@ void AuditionSourceSelectorTest::rpRawCoordinatorRefusesUnknownOrInsufficientRes
     RpRawAllocationCoordinator real{realLedger};
     QVERIFY(!real.acquire_current(request,scratch,false));
     QCOMPARE(realLedger.outstanding(),std::size_t{0});
+}
+
+void AuditionSourceSelectorTest::rpRetainedMarginFollowsRealPcmLifetime()
+{
+    using namespace app::internal;
+    using Selector=app::AuditionSourceSelector;
+    using L=app::offline::ResourceLedger;
+    constexpr std::uint64_t mib=1024ULL*1024;
+    struct ResetMargin final {
+        ~ResetMargin(){app::offline::publish_product_rp_retained_margin({0,0});}
+    } reset;
+    app::offline::publish_product_rp_retained_margin({0,0});
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const auto path=write_valid_wav(directory,QStringLiteral("rp-margin.wav"),1);
+    QVERIFY(!path.isEmpty());
+    const auto ref=reference_for(path);
+    RpProductRawSession rp{true};
+    auto service=std::make_unique<FakePlaybackService>();
+    app::PlaybackTransportViewModel transport{std::move(service)};
+    Selector selector{&transport};
+    selector.set_private_m18_mutation_admission([](const char*){return core::Status::success();});
+    auto now=L::Clock::now();
+    const auto base=[&]{
+        return L::Sample{now,{8*1024*mib,6*1024*mib},{1024*mib,1024*mib},true};
+    };
+    const auto provider=[&](const Selector::RawAllocationRequest& request){
+        now+=std::chrono::milliseconds{1};
+        return rp.acquire(request,base(),now);
+    };
+    QVERIFY(selector.source_committed(ref,nullptr,Selector::RawRetention::retain_immutable,{},provider));
+    const auto original=base();
+    const auto first=app::offline::apply_product_rp_retained_margin(original);
+    QVERIFY(first);
+    QVERIFY(first->reserve.ram>original.reserve.ram+128*mib);
+    QCOMPARE(first->reserve.ram,first->reserve.commit);
+    auto raw=selector.raw_source_snapshot();
+    auto prepared=selector.prepared_realization_snapshot();
+    QVERIFY(raw&&prepared);
+    QVERIFY(selector.source_committed(ref,nullptr,Selector::RawRetention::retain_immutable,{},provider));
+    const auto replaced=app::offline::apply_product_rp_retained_margin(original);
+    QVERIFY(replaced);
+    QCOMPARE(replaced->reserve.ram-original.reserve.ram,2*(first->reserve.ram-original.reserve.ram));
+    raw.reset();
+    prepared.reset();
+    QCOMPARE(rp.collect(),std::size_t{2});
+    const auto collected=app::offline::apply_product_rp_retained_margin(original);
+    QVERIFY(collected);
+    QCOMPARE(collected->reserve.ram,first->reserve.ram);
+    QVERIFY(selector.source_committed(ref));
+    QCOMPARE(rp.collect(),std::size_t{2});
+    const auto cleared=app::offline::apply_product_rp_retained_margin(original);
+    QVERIFY(cleared);
+    QCOMPARE(cleared->reserve.ram,original.reserve.ram);
+    auto overflow=original;
+    overflow.reserve.ram=(std::numeric_limits<L::Bytes>::max)();
+    app::offline::publish_product_rp_retained_margin({1,1});
+    QVERIFY(!app::offline::apply_product_rp_retained_margin(overflow));
 }
 
 void AuditionSourceSelectorTest::rpProductRawPreviewCheckedSourceLifecycle()
