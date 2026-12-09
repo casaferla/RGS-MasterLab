@@ -1,5 +1,6 @@
 #pragma once
 #include "rp_raw_dc_snapshot_job.hpp"
+#include "rp_restoration_record.hpp"
 #include "offline_fp_context.hpp"
 #include "offline_worker_priority.hpp"
 #include <chrono>
@@ -77,6 +78,12 @@ public:
         if(!owner()||state_!=State::measured||!job_||!measurement_||
            !job_->current_product(selector_,source_,fanout_,revision_,*measurement_))return nullptr;
         return &measurement_->observation().measurement();
+    }
+    // Each projection is reauthenticated against the live owner; cached
+    // presentation records alone are never authority to repair or publish.
+    [[nodiscard]] std::optional<RpRestorationObservation> current_record()const {
+        if(!current_measurement())return {};
+        return RpRestorationObservation::from_dc(measurement_->observation());
     }
 private:
     const AuditionSourceSelector& selector_;

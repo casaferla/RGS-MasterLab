@@ -196,6 +196,7 @@ private slots:
     void rpRawDcSnapshotJobRejectsStaleOwnerAndRequest();
     void rpRawDcSnapshotJobUsesBoundProductAuthority();
     void rpDcAnalysisCoordinatorExplicitLifecycle();
+    void rpRestorationObservationDoesNotClaimRepair();
     void rpImmutableRawRetentionUsesActualDecode();
     void rpNativePcmMemoryProjectionCountsOnlyNewBytes();
     void rpPcmPhaseAdmissionUsesFreshSharedLedger();
@@ -1469,6 +1470,44 @@ void AuditionSourceSelectorTest::rpImmutableRawRetentionUsesActualDecode()
     }
 }
 
+void AuditionSourceSelectorTest::rpRestorationObservationDoesNotClaimRepair()
+{
+    using namespace app::internal;
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const auto path=write_valid_wav(directory,QStringLiteral("rp-record.wav"),1,96000U,2U);
+    QVERIFY(!path.isEmpty());
+    const auto ref=reference_for(path);
+    auto service=std::make_unique<FakePlaybackService>();
+    app::PlaybackTransportViewModel transport{std::move(service)};
+    app::AuditionSourceSelector selector{&transport};
+    using R=app::AuditionSourceSelector::RawRetention;
+    QVERIFY(selector.source_committed(ref,nullptr,R::retain_immutable));
+    const auto raw=selector.raw_source_snapshot();
+    QVERIFY(raw&&raw->pcm);
+    const auto full=raw->pcm->view().absolute_range();
+    const auto support=core::FrameRange::create(core::FrameIndex{2},core::FrameIndex{8});
+    QVERIFY(support);
+    dsp::RawDcObservationRequest request{ref,5,7,9,raw->pcm->view().format(),full,
+        *support.value(),dsp::DcAnalysisScopeOrigin::explicit_selection};
+    const auto measured=dsp::observe_raw_dc_mean(raw->pcm->view(),request);
+    QVERIFY(measured);
+    const auto record=RpRestorationObservation::from_dc(*measured.value());
+    QVERIFY(record);
+    QVERIFY(record->kind()==RpEvidenceKind::observation);
+    QVERIFY(record->tap()==RpEvidenceTap::raw);
+    QVERIFY(record->module()==RpRestorationModule::dc_offset);
+    QVERIFY(record->scope().resource.same_resource_identity(ref));
+    QCOMPARE(record->scope().owner_epoch,std::uint64_t{5});
+    QCOMPARE(record->scope().source_generation,std::uint64_t{7});
+    QCOMPARE(record->scope().request_revision,std::uint64_t{9});
+    QVERIFY(record->scope().source_range==full);
+    QVERIFY(record->scope().region==*support.value());
+    QVERIFY(record->scope().channels[0]&&record->scope().channels[1]);
+    QVERIFY(record->dc_mean_fs()==measured.value()->measurement().means_fs);
+    QVERIFY(selector.prepared_available());
+}
+
 void AuditionSourceSelectorTest::rpDcAnalysisCoordinatorExplicitLifecycle()
 {
     using namespace platform::windows::internal;
@@ -1505,10 +1544,14 @@ void AuditionSourceSelectorTest::rpDcAnalysisCoordinatorExplicitLifecycle()
     QVERIFY(dc.state()==State::measured);
     QVERIFY(dc.current_measurement()&&dc.current_measurement()->means_fs[0]);
     QCOMPARE(*dc.current_measurement()->means_fs[0],32.5/32768.0);
+    const auto record=dc.current_record();
+    QVERIFY(record&&record->kind()==app::internal::RpEvidenceKind::observation);
+    QCOMPARE(record->scope().region.end().value(),std::int64_t{64});
     QVERIFY(selector.prepared_available());
     QCOMPARE(selector.prepared_realization_snapshot()->view().channel(0).value()->front(),1.0/32768.0);
     sourceOwner.selectSource(QUrl::fromLocalFile(path));
     QVERIFY(!dc.current_measurement());
+    QVERIFY(!dc.current_record());
     QVERIFY(dc.poll());
     QVERIFY(dc.state()==State::stale);
     QVERIFY(dc.start(true));

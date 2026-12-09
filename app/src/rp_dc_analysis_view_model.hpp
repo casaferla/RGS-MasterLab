@@ -39,15 +39,16 @@ public:
         return {};
     }
     [[nodiscard]] QString measurement_text()const {
-        const auto* measurement=coordinator_.current_measurement();
-        if(!measurement)return {};
+        const auto record=coordinator_.current_record();
+        if(!record)return {};
         QStringList lines;
-        for(std::size_t channel=0;channel<measurement->means_fs.size();++channel){
-            if(!measurement->means_fs[channel])continue;
-            const auto label=measurement->format.channel_count()==1?
+        const auto& means=record->dc_mean_fs();
+        for(std::size_t channel=0;channel<means.size();++channel){
+            if(!means[channel])continue;
+            const auto label=record->scope().native_format.channel_count()==1?
                 QStringLiteral("C"):channel==0?QStringLiteral("L"):QStringLiteral("R");
             lines.push_back(label+QStringLiteral(": ")+
-                QString::number(*measurement->means_fs[channel],'g',7)+QStringLiteral(" FS"));
+                QString::number(*means[channel],'g',7)+QStringLiteral(" FS"));
         }
         return lines.join(QStringLiteral("   "));
     }
