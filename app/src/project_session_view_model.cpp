@@ -1,4 +1,5 @@
 #include "project_session_view_model.hpp"
+#include "internal/rp_project_restore_marker.hpp"
 #include "internal/l3_project_p2_draft_preference.hpp"
 #include "internal/l3_ordinary_expanded_project_draft.hpp"
 #include "internal/l3_canonical_inventory.hpp"
@@ -1555,6 +1556,11 @@ void ProjectSessionViewModel::openProject(const QUrl& selectedFile)
     auto opened = project::ProjectRepository::open(std::move(*reader.value()));
     if (!opened) { publish_error(*opened.error()); return; }
     const auto& doc = opened.value()->document();
+    if(internal::rp_has_nonissuing_prototype(doc)){
+        publish_error(core::Error{core::ErrorCode::UnsupportedOperation,
+            "RP_PROTOTYPE_ARCHIVE_NOT_ADMITTED"});
+        return;
+    }
     // A saved REF_LINKED plan may be reopened only with a live Product
     // owner, a physical exclusive Project batch and the real PCM Preview
     // controller. All native DSP schemas and factories are preflighted

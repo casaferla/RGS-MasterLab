@@ -12775,6 +12775,15 @@ void ProjectSessionTest::rpDcPrototypeArchiveRoundtrip()
     QVERIFY(reopened);
     const auto decoded=RpDcProjectCarrier::decode_prototype(reopened.value()->document());
     QVERIFY(decoded);
+    // Do not open the non-issuing test archive as if the repair had
+    // already been reconstructed, or mutate the current live source.
+    const auto sourceOwner=session.source.source_resource()->reference();
+    const auto preparedOwner=session.selector.prepared_realization_snapshot();
+    session.project.openProject(QUrl::fromLocalFile(archive));
+    QCOMPARE(session.project.error_message(),QStringLiteral("RP_PROTOTYPE_ARCHIVE_NOT_ADMITTED"));
+    QVERIFY(session.source.source_resource()->reference().same_resource_identity(sourceOwner));
+    QVERIFY(session.selector.prepared_realization_snapshot()==preparedOwner);
+    QVERIFY(session.project.can_save_project());
     const auto restored=decoded.value()->reconstruct(raw,*block.value());
     QVERIFY(restored);
     QCOMPARE(rp_native_pcm_sha256_v1(restored.value()->view()),recipe.value()->prepared_digest());

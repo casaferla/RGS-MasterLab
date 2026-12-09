@@ -1,5 +1,6 @@
 #pragma once
 #include "rp_dc_persistence_recipe.hpp"
+#include "rp_project_restore_marker.hpp"
 #include <rgsml/project/project_snapshot.hpp>
 #include <algorithm>
 
@@ -12,12 +13,7 @@ public:
     using Recipe=RpDcPersistenceRecipe;
     static constexpr std::string_view type_id="rgsml.dsp.dc-offset";
     [[nodiscard]] static bool has_prototype(const project::ProjectDocument& doc){
-        for(const auto& chain:doc.chains)for(const auto& module:chain.modules){
-            if(module.typeId!=type_id)continue;
-            const auto o=QJsonDocument::fromJson(QByteArray::fromStdString(module.parameters.canonical_utf8()));
-            if(o.isObject()&&o.object().contains(QStringLiteral("rpDcPrototype")))return true;
-        }
-        return false;
+        return rp_has_nonissuing_prototype(doc);
     }
     [[nodiscard]] static core::Result<project::ProjectSnapshot> encode_prototype(
         const project::ProjectSnapshot& prior,core::Uuid chainId,core::Uuid instanceId,const Recipe& recipe){
