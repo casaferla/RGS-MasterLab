@@ -61,15 +61,15 @@ private:
 core::Status AuditionSourceSelector::admit_m18_source_mutation(
     const char* operation) const
 {
-    if(m18SourceAdmissionActive_||m18SourcePublicationActive_)
-        return core::Status::failure(core::Error{
-            core::ErrorCode::InvalidState,
-            "M18_SOURCE_MUTATION_REENTRANT_EPOCH_DENIED"});
     if(!m18MutationAdmission_)return core::Status::success();
     if(QThread::currentThread()!=thread())
         return core::Status::failure(core::Error{
             core::ErrorCode::InvalidState,
             "M18_SOURCE_MUTATION_REQUIRES_QT_OWNER_THREAD"});
+    if(m18SourceAdmissionActive_||m18SourcePublicationActive_)
+        return core::Status::failure(core::Error{
+            core::ErrorCode::InvalidState,
+            "M18_SOURCE_MUTATION_REENTRANT_EPOCH_DENIED"});
     m18SourceAdmissionActive_=true;
     M18ScopedAuditionMutation scoped{&m18SourceAdmissionActive_};
     try{return m18MutationAdmission_(operation);}
@@ -390,12 +390,14 @@ core::Status AuditionSourceSelector::source_committed(
         return unavailable("RP_RAW_DC_REQUIRES_OWNER_THREAD");
     if(raw_admission&&raw_retention!=RawRetention::retain_immutable)
         return unavailable("RP_RAW_ALLOCATION_POLICY_REQUIRES_RETENTION");
+    if(raw_admission&&!m18MutationAdmission_)
+        return unavailable("RP_RAW_ALLOCATION_POLICY_REQUIRES_M18_OWNER");
     if(m18MutationAdmission_&&raw_retention==RawRetention::retain_immutable&&!raw_admission)
         return unavailable("RP_RAW_RETENTION_REQUIRES_ALLOCATION_POLICY");
     if(const auto admission=admit_m18_source_mutation("source_committed");
        !admission)return admission;
     M18ScopedAuditionMutation lifetime{
-        (m18MutationAdmission_||raw_admission)?&m18SourcePublicationActive_:nullptr};
+        m18MutationAdmission_?&m18SourcePublicationActive_:nullptr};
     (void)lifetime;
     // An admitted source replacement retires the previous diagnostic even
     // if later transport/decoding work fails. Refused admission is a no-op.
