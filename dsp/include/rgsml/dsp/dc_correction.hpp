@@ -3,6 +3,7 @@
 #include <rgsml/audio/audio_buffer.hpp>
 #include <rgsml/core/result.hpp>
 #include <array>
+#include <atomic>
 #include <span>
 
 namespace rgsml::dsp {
@@ -50,5 +51,14 @@ private:
     const DcCorrectionParameters& parameters, core::FrameRange processing_scope,
     audio::AudioBufferView complete_source, core::FrameRange expected_source_range,
     core::FrameRange output_window, core::FrameCount maximum_block_frames);
+
+// Same explicit native subtraction, with cooperative cancellation during
+// full-source preflight and between bounded output blocks. An aborted
+// operation returns no PCM, never a partial realization.
+[[nodiscard]] core::Result<audio::AudioBuffer> materialize_stored_dc_window_cancellable(
+    const DcCorrectionParameters& parameters, core::FrameRange processing_scope,
+    audio::AudioBufferView complete_source, core::FrameRange expected_source_range,
+    core::FrameRange output_window, core::FrameCount maximum_block_frames,
+    const std::atomic<bool>* cancellation);
 
 } // namespace rgsml::dsp

@@ -18,6 +18,7 @@ private slots:
     void monoIdentityAndInvalidInput();
     void fullSourcePreflight();
     void explicitWindowMatchesCompleteRealization();
+    void cancellableRealizationPreservesNativeBits();
 };
 
 void DcCorrectionTest::explicitParameters() {
@@ -117,6 +118,31 @@ void DcCorrectionTest::fullSourcePreflight() {
         QVERIFY(!refusal);
         QCOMPARE(refusal.error()->code(),core::ErrorCode::InvalidAudioSample);
     }
+}
+
+void DcCorrectionTest::cancellableRealizationPreservesNativeBits()
+{
+    const std::array<double,1> offsets{0.125};
+    const auto p=DcCorrectionParameters::create(ChannelLayout::MONO_C,offsets);
+    QVERIFY(p);
+    const std::array<double,5> samples{-0.0,0.5,-0.5,0.25,0.0};
+    auto input=make_buffer(ChannelLayout::MONO_C,0,samples);
+    QVERIFY(input);
+    const auto full=frame_range(0,5),scope=frame_range(1,4);
+    const auto before=bits(input.value()->view());
+    std::atomic<bool> cancel{true};
+    const auto refused=materialize_stored_dc_window_cancellable(*p.value(),scope,input.value()->view(),
+        full,full,frame_count(3),&cancel);
+    QVERIFY(!refused);
+    QCOMPARE(refused.error()->message(),std::string("DC_CORRECTION_CANCELLED"));
+    cancel.store(false);
+    const auto controlled=materialize_stored_dc_window_cancellable(*p.value(),scope,input.value()->view(),
+        full,full,frame_count(3),&cancel);
+    const auto serial=materialize_stored_dc_window(*p.value(),scope,input.value()->view(),
+        full,full,frame_count(3));
+    QVERIFY(controlled&&serial);
+    QCOMPARE(bits(controlled.value()->view()),bits(serial.value()->view()));
+    QCOMPARE(bits(input.value()->view()),before);
 }
 
 void DcCorrectionTest::explicitWindowMatchesCompleteRealization()

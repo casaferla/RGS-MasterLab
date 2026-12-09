@@ -38,9 +38,17 @@ core::Result<DcCorrectionParameters> DcCorrectionParameters::create(
     return Result::success(DcCorrectionParameters{layout,offsets});
 }
 
-core::Status preflight_stored_dc(const DcCorrectionParameters& parameters,
+namespace {
+bool cancelled(const std::atomic<bool>* token) noexcept {
+    return token&&token->load(std::memory_order_acquire);
+}
+core::Error cancellation_error(){
+    return core::Error{core::ErrorCode::InvalidState,"DC_CORRECTION_CANCELLED"};
+}
+core::Status preflight_dc_impl(const DcCorrectionParameters& parameters,
     core::FrameRange processing_scope,audio::AudioBufferView source,
-    core::FrameRange expected) {
+    core::FrameRange expected,const std::atomic<bool>* cancellation) {
+    if(cancelled(cancellation))return core::Status::failure(cancellation_error());
     if(source.format().channel_layout()!=parameters.layout()||
        source.timebase().frame_domain_id()!=audio::FrameDomainId::SOURCE_PROCESSING_RATE||
        expected.begin().value()!=0||source.absolute_range()!=expected||
@@ -51,11 +59,20 @@ core::Status preflight_stored_dc(const DcCorrectionParameters& parameters,
     for(std::size_t c=0;c<source.format().channel_count();++c){
         const auto channel=source.channel(c);
         if(!channel)return invalid("DC correction preflight missing source channel");
-        for(const auto sample:*channel.value())
-            if(!std::isfinite(sample))
+        for(std::size_t i=0;i<channel.value()->size();++i){
+            if((i%4096U)==0U&&cancelled(cancellation))return core::Status::failure(cancellation_error());
+            if(!std::isfinite((*channel.value())[i]))
                 return core::Status::failure(core::Error{core::ErrorCode::InvalidAudioSample,"Nonfinite PCM anywhere in DC source"});
+        }
     }
-    return core::Status::success();
+    return cancelled(cancellation)?core::Status::failure(cancellation_error()):core::Status::success();
+}
+} // namespace
+
+core::Status preflight_stored_dc(const DcCorrectionParameters& parameters,
+    core::FrameRange processing_scope,audio::AudioBufferView source,
+    core::FrameRange expected) {
+    return preflight_dc_impl(parameters,processing_scope,source,expected,nullptr);
 }
 
 core::Status subtract_stored_dc(const DcCorrectionParameters& parameters,
@@ -101,12 +118,23 @@ core::Result<audio::AudioBuffer> materialize_stored_dc_window(
     audio::AudioBufferView source,core::FrameRange expected,
     core::FrameRange window,core::FrameCount maximum_block_frames)
 {
+    return materialize_stored_dc_window_cancellable(parameters,processing_scope,source,
+        expected,window,maximum_block_frames,nullptr);
+}
+
+core::Result<audio::AudioBuffer> materialize_stored_dc_window_cancellable(
+    const DcCorrectionParameters& parameters,core::FrameRange processing_scope,
+    audio::AudioBufferView source,core::FrameRange expected,
+    core::FrameRange window,core::FrameCount maximum_block_frames,
+    const std::atomic<bool>* cancellation)
+{
     using R=core::Result<audio::AudioBuffer>;
+    if(cancelled(cancellation))return R::failure(cancellation_error());
     if(window.begin()<expected.begin()||window.end()>expected.end()||
        window.end()<=window.begin()||maximum_block_frames.value()<=0)
         return R::failure(core::Error{core::ErrorCode::InvalidArgument,
             "DC realization requires contained nonempty window and positive block size"});
-    const auto checked=preflight_stored_dc(parameters,processing_scope,source,expected);
+    const auto checked=preflight_dc_impl(parameters,processing_scope,source,expected,cancellation);
     if(!checked)return R::failure(*checked.error());
     const auto length=window.length();
     if(!length)return R::failure(*length.error());
@@ -114,9 +142,12 @@ core::Result<audio::AudioBuffer> materialize_stored_dc_window(
         audio::FrameDomainId::SOURCE_PROCESSING_RATE,window.begin(),*length.value());
     if(!output)return output;
     auto frame=window.begin().value();
+    const auto block=cancellation?std::min<std::int64_t>(maximum_block_frames.value(),4096):
+        maximum_block_frames.value();
     while(frame<window.end().value()){
+        if(cancelled(cancellation))return R::failure(cancellation_error());
         const auto count=core::FrameCount::create(std::min(
-            maximum_block_frames.value(),window.end().value()-frame));
+            block,window.end().value()-frame));
         if(!count)return R::failure(*count.error());
         const auto input=source.subview(core::FrameIndex{frame},*count.value());
         auto destination=output.value()->mutable_view().subview(core::FrameIndex{frame},*count.value());
@@ -127,6 +158,7 @@ core::Result<audio::AudioBuffer> materialize_stored_dc_window(
         if(!status)return R::failure(*status.error());
         frame+=count.value()->value();
     }
+    if(cancelled(cancellation))return R::failure(cancellation_error());
     return output;
 }
 

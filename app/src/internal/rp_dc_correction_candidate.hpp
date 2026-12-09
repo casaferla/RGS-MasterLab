@@ -118,8 +118,8 @@ public:
         const auto preflight=Clock::now();
         timings.predecessor_verify=preflight-begin;
         if(controls.cancelled())return fail("RP_DC_CANDIDATE_CANCELLED");
-        auto output=dsp::materialize_stored_dc_window(parameters_,request_.analysis_range,
-            input,request_.source_range,request_.source_range,block);
+        auto output=dsp::materialize_stored_dc_window_cancellable(parameters_,request_.analysis_range,
+            input,request_.source_range,request_.source_range,block,controls.cancellation);
         if(!output)return Out::failure(*output.error());
         const auto decoded=Clock::now();
         timings.materialize=decoded-preflight;
