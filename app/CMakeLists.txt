@@ -148,6 +148,12 @@ target_link_libraries(rgsml_app
         Qt6::Quick
 )
 
+# CI339: the template-heavy AutoMatch TU exceeds ordinary COFF section
+# limits under Ninja/MSVC. Use the same extended object format as the
+# existing native integration targets. No floating-point or DSP changes.
+if(MSVC)
+    target_compile_options(rgsml_app PRIVATE /bigobj)
+endif()
 rgsml_apply_project_warnings(rgsml_app)
 
 # Developer-run and FQ binaries must receive the same verified external
