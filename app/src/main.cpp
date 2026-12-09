@@ -91,6 +91,11 @@
 
 namespace {
 
+// Shared fixture geometry at namespace scope avoids MSVC's local constexpr
+// unused-variable diagnostic for constants referenced only inside nested lambdas.
+constexpr qint32 kRpRawEvidenceFrames=48000;
+constexpr qint32 kRpRawEvidencePayloadBytes=kRpRawEvidenceFrames*4;
+
 bool smokeWarningObserved = false;
 
 void smokeMessageHandler(QtMsgType type, const QMessageLogContext&, const QString& message)
@@ -1732,22 +1737,20 @@ int main(int argc, char* argv[])
         if(engine.rootObjects().isEmpty())return EXIT_FAILURE;
         QTimer::singleShot(0,&application,[&application,&sourceSelection,&auditionSelector,&rpRawSession,&rpEvidenceDirectory]{
             const auto& directory=*rpEvidenceDirectory;
-            constexpr qint32 frames=48000;
             const auto createWav=[&](const QString& name,qint16 left,qint16 right){
-                constexpr qint32 payload=frames*4;
                 const auto path=directory.filePath(name);
                 QFile file(path);
                 if(!file.open(QIODevice::WriteOnly|QIODevice::NewOnly))return QString{};
                 QDataStream out(&file);
                 out.setByteOrder(QDataStream::LittleEndian);
                 if(out.writeRawData("RIFF",4)!=4)return QString{};
-                out<<quint32(36+payload);
+                out<<quint32(36+kRpRawEvidencePayloadBytes);
                 if(out.writeRawData("WAVEfmt ",8)!=8)return QString{};
                 out<<quint32(16)<<quint16(1)<<quint16(2)<<quint32(48000)
                    <<quint32(192000)<<quint16(4)<<quint16(16);
                 if(out.writeRawData("data",4)!=4)return QString{};
-                out<<quint32(payload);
-                for(qint32 i=0;i<frames;++i)out<<left<<right;
+                out<<quint32(kRpRawEvidencePayloadBytes);
+                for(qint32 i=0;i<kRpRawEvidenceFrames;++i)out<<left<<right;
                 if(out.status()!=QDataStream::Ok||!file.flush())return QString{};
                 file.close();return path;
             };
@@ -1755,8 +1758,8 @@ int main(int argc, char* argv[])
                 if(!raw||!raw->pcm||!prepared)return false;
                 const auto a=raw->pcm->view(),b=prepared->view();
                 if(a.format()!=b.format()||a.format().sample_rate().value()!=48000||
-                   a.format().channel_count()!=2||a.frame_count().value()!=frames||
-                   b.frame_count().value()!=frames)return false;
+                   a.format().channel_count()!=2||a.frame_count().value()!=kRpRawEvidenceFrames||
+                   b.frame_count().value()!=kRpRawEvidenceFrames)return false;
                 for(std::size_t channel=0;channel<2;++channel){
                     const auto x=a.channel(channel),y=b.channel(channel);
                     if(!x||!y)return false;

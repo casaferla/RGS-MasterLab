@@ -188,3 +188,7 @@ CI327 exact b621d499b7acdbb079a788f844ff99a34bcf13cc run 48287890656 Product, RP
 
 ## Chat 136 — CI328 compile repair (2026-12-09)
 CI328 exact 9000fcd42f2e871f55b0ffd4f811eff6aa0e98b8 run 48297361199 failed Product Release compile, diagnostic artifact 16282182231 (bounded build report): main.cpp(1736,30) MSVC C4189 payload initialized but not referenced, C2220 warnings as errors. RP owner 53 passed, Source Selection 21 passed; no failure in these suites. Move constexpr payload inside actual fixture writer lambda, preserve exact WAV bytes; remove unnecessary escaped pipeline from quoted PowerShell launcher by casting New-Item result to void. No weakening warning policy, no solver/retention default changes. Physical witness still NOT_RUN. Product-only + RP owner repair. No main/FQ/V3.
+
+
+## Chat 136 — CI329 compile repair (2026-12-09)
+CI329 exact 25f5762dfb9e9c24ff275925a043a1548c90e45c run 48301186700 failed Product build. Bounded diagnostics artifact 16283783286: main.cpp(1735,30) C4189 frames local initialized but not referenced, C2220. RAW Owner 53 PASS, SOURCE Selection 21 PASS, early mixed 9 PASS, numeric 7 PASS. Prior fix moved only payload; now both fixture geometry constants moved to anonymous namespace, no local constexpr dependency across nested lambdas. Same WAV bytes and sample comparison, warnings-as-errors preserved. Physical evidence NOT_RUN, default unchanged. Product-only + RP owner repair; no solver/V3/main branch/FQ.
