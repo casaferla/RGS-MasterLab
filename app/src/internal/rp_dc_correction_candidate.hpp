@@ -252,6 +252,37 @@ public:
         if(installed&&receipt)*receipt=evidence;
         return installed;
     }
+    // Restricted native integration with the physical M18 owner. Validate
+    // all existing candidate/selector predicates before revoking the epoch;
+    // the checked child then repeats selector checks within the lease.
+    // Product must still bind consumer invalidation and explicit consent.
+    [[nodiscard]] core::Status commit_exclusive_inactive_for_owner(Selector& selector,
+        const SourceSelectionViewModel& source,const Fanout& fanout,
+        const Materialization& value,std::uint64_t confirmed_revision,
+        std::optional<AppliedReceipt>* receipt=nullptr)const {
+        if(receipt)receipt->reset();
+        if(QThread::currentThread()!=selector.thread()||
+           confirmed_revision!=request_.request_revision||!confirmed_revision||
+           !value.prepared_candidate()||
+           (value.changed_samples()[0]==0&&value.changed_samples()[1]==0)||
+           !current(selector,source,fanout,value))
+            return core::Status::failure(core::Error{core::ErrorCode::InvalidState,
+                "RP_DC_EXCLUSIVE_COMMIT_CONFIRMATION_OR_FRESHNESS"});
+        const auto ready=selector.preflight_inactive_rp_prepared_candidate(raw_,predecessor_,
+            value.prepared_candidate());
+        if(!ready)return ready;
+        const auto snapshot=fanout.current_owner_snapshot();
+        if(!snapshot||snapshot->epoch!=request_.owner_epoch)
+            return core::Status::failure(core::Error{core::ErrorCode::InvalidState,
+                "RP_DC_EXCLUSIVE_COMMIT_EPOCH_STALE"});
+        const AppliedReceipt evidence{raw_,request_,value};
+        const auto installed=fanout.with_exclusive_restore_commit(*snapshot,[&]{
+            return selector.install_inactive_rp_prepared_candidate(raw_,predecessor_,
+                value.prepared_candidate());
+        });
+        if(installed&&receipt)*receipt=evidence;
+        return installed;
+    }
     // Freshness includes the old PREPARED owner as
     // well as RAW and M18; no stale overwrite of a newer accepted repair.
     [[nodiscard]] bool current(const Selector& selector,const SourceSelectionViewModel& source,

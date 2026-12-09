@@ -234,6 +234,10 @@ private:
     // RAW/predecessor and already verified shared candidate. A Product owner
     // must independently establish consent and coordinate ProjectSession
     // before ever calling this seam; no QML entry point.
+    [[nodiscard]] core::Status preflight_inactive_rp_prepared_candidate(
+        const RawSourceSnapshot& expected_raw,
+        const std::shared_ptr<const render::RenderResult>& predecessor,
+        const std::shared_ptr<const render::RenderResult>& candidate) const;
     [[nodiscard]] core::Status install_inactive_rp_prepared_candidate(
         const RawSourceSnapshot& expected_raw,
         const std::shared_ptr<const render::RenderResult>& predecessor,
