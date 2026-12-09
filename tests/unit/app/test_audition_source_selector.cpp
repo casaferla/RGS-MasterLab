@@ -7,6 +7,7 @@
 #include "internal/rp_dc_repair_coordinator.hpp"
 #include "internal/rp_dc_restoration_projection.hpp"
 #include "internal/rp_dc_persistence_recipe.hpp"
+#include "internal/rp_dc_reopen_job.hpp"
 #include "internal/rp_pcm_memory_policy.hpp"
 #include "internal/rp_pcm_phase_admission.hpp"
 #include "internal/rp_pcm_lifetime_tracker.hpp"
@@ -203,6 +204,7 @@ private slots:
     void rpRestorationObservationDoesNotClaimRepair();
     void rpDcCorrectionCandidateReservesAndVerifiesWithoutPublication();
     void rpDcRecipeNativeRateAndLayoutMatrix();
+    void rpDcReopenStagesNativePairWithoutPublication();
     void rpDcInactiveCommitRejectsStaleAndRetainsOwner();
     void rpDcExclusiveCommitUsesPhysicalFanout();
     void rpDcCompanionAdmissionChargesSameLedger();
@@ -1654,6 +1656,76 @@ void AuditionSourceSelectorTest::rpDcCorrectionCandidateReservesAndVerifiesWitho
     QCOMPARE((*retainedCandidate->view().channel(0).value())[2],2.0/32768.0);
     retainedCandidate.reset();
     QCOMPARE(session.collect(),std::size_t{1});
+}
+
+void AuditionSourceSelectorTest::rpDcReopenStagesNativePairWithoutPublication()
+{
+    using namespace app::internal;
+    using L=app::offline::ResourceLedger;
+    constexpr std::uint64_t mib=1024ULL*1024;
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const auto path=write_valid_wav(directory,QStringLiteral("rp-reopen.wav"),1);
+    const auto altered=write_valid_wav(directory,QStringLiteral("rp-reopen-altered.wav"),2);
+    QVERIFY(!path.isEmpty()&&!altered.isEmpty());
+    const auto ref=reference_for(path);
+    auto service=std::make_unique<FakePlaybackService>();
+    app::PlaybackTransportViewModel transport{std::move(service)};
+    app::AuditionSourceSelector selector{&transport};
+    QVERIFY(selector.source_committed(ref,nullptr,app::AuditionSourceSelector::RawRetention::retain_immutable));
+    const auto original=selector.raw_source_snapshot();
+    const auto prior=selector.prepared_realization_snapshot();
+    QVERIFY(original&&prior);
+    const auto raw=original->pcm->view();
+    const auto full=raw.absolute_range();
+    const auto block=core::FrameCount::create(7);
+    const auto scope=core::FrameRange::create(core::FrameIndex{2},core::FrameIndex{8});
+    const std::array<double,1> offsets{1.0/32768.0};
+    const auto params=dsp::DcCorrectionParameters::create(raw.format().channel_layout(),offsets);
+    QVERIFY(block&&scope&&params);
+    const auto corrected=dsp::materialize_stored_dc_window(*params.value(),*scope.value(),raw,full,full,*block.value());
+    QVERIFY(corrected);
+    const auto recipe=RpDcPersistenceRecipe::create(raw.format(),full,*scope.value(),*params.value(),
+        rp_native_pcm_sha256_v1(raw),rp_native_pcm_sha256_v1(corrected.value()->view()));
+    const auto sourceId=core::Uuid::parse("ae390000-0000-4000-8000-000000000003");
+    QVERIFY(recipe&&sourceId);
+    const auto nextEpoch=original->selector_source_epoch+1U;
+    const auto job=RpDcReopenJob::capture(*sourceId.value(),ref,nextEpoch,*recipe.value(),*block.value());
+    QVERIFY(job);
+    RpProductRawSession session;
+    auto now=L::Clock::now();
+    const auto acquire=[&](const app::AuditionSourceSelector::RawAllocationRequest& request){
+        now+=std::chrono::milliseconds{1};
+        return session.acquire(request,L::Sample{now,{8*1024*mib,6*1024*mib},
+            {1024*mib,1024*mib},true},now);
+    };
+    auto rawLease=acquire(job.value()->raw_allocation_request());
+    auto preparedLease=acquire(job.value()->prepared_allocation_request());
+    QVERIFY(rawLease&&preparedLease);
+    QVERIFY(!job.value()->materialize(rawLease,rawLease,0));
+    {
+        auto staged=job.value()->materialize(rawLease,preparedLease,0);
+        QVERIFY(staged);
+        QVERIFY(staged.value()->matches(*sourceId.value(),ref,nextEpoch,*recipe.value()));
+        QVERIFY(!staged.value()->matches(*sourceId.value(),ref,nextEpoch+1U,*recipe.value()));
+        QCOMPARE(rp_native_pcm_sha256_v1(staged.value()->raw()->view()),recipe.value()->raw_digest());
+        QCOMPARE(rp_native_pcm_sha256_v1(staged.value()->prepared()->view()),recipe.value()->prepared_digest());
+        QVERIFY(selector.raw_source_snapshot()->pcm==original->pcm);
+        QVERIFY(selector.prepared_realization_snapshot()==prior);
+        rawLease.reset();preparedLease.reset();
+        QCOMPARE(session.collect(),std::size_t{0});
+    }
+    QCOMPARE(session.collect(),std::size_t{2});
+    QVERIFY(QFile::remove(path));
+    QVERIFY(QFile::copy(altered,path));
+    rawLease=acquire(job.value()->raw_allocation_request());
+    preparedLease=acquire(job.value()->prepared_allocation_request());
+    QVERIFY(rawLease&&preparedLease);
+    QVERIFY(!job.value()->materialize(rawLease,preparedLease,0));
+    QVERIFY(selector.raw_source_snapshot()->pcm==original->pcm);
+    QVERIFY(selector.prepared_realization_snapshot()==prior);
+    rawLease.reset();preparedLease.reset();
+    QCOMPARE(session.collect(),std::size_t{2});
 }
 
 void AuditionSourceSelectorTest::rpDcRecipeNativeRateAndLayoutMatrix()
