@@ -51,6 +51,29 @@ public:
             request.format.channel_layout(),phase,scratch,observation,now);
         return reservation?tracker_.adopt(*reservation,now):RpPcmLease{};
     }
+    // Nonallocating quote: account for existing snapshot owners and
+    // both OS reserve axes before changing SOURCE identity.
+    [[nodiscard]] bool preflight(core::FrameCount frames,audio::ChannelLayout layout,
+        Ledger::Envelope scratch,std::optional<Ledger::Sample> observation,
+        Ledger::Clock::time_point now)
+    {
+        if(std::this_thread::get_id()!=owner_||!observation)return false;
+        (void)tracker_.collect();
+        if(!ledger_.sample(*observation,now)||!observation->audio_healthy)return false;
+        const auto prior=ledger_.charged();
+        const auto used=std::max(prior.ram,prior.commit);
+        const auto extra=std::max(scratch.ram,scratch.commit);
+        constexpr auto max=(std::numeric_limits<Ledger::Bytes>::max)();
+        if(extra>max-used)return false;
+        const auto p=project_rp_pcm_memory(frames,layout,RpPcmPhase::before_source_decode,
+            {observation->available.ram,observation->available.commit,used+extra});
+        using Kind=audio::MonitoringMemoryAdviceKind;
+        if(!p||(p.value()->kind!=Kind::CAUTION_LIMITED_HEADROOM&&
+                p.value()->kind!=Kind::RECOMMENDED_MEMORY_ONLY))return false;
+        const auto bytes=p.value()->new_native_pcm_bytes;
+        if(scratch.ram>max-bytes||scratch.commit>max-bytes)return false;
+        return ledger_.max_admissible_lanes({bytes+scratch.ram,bytes+scratch.commit},1,now)==1;
+    }
     // Real Windows observation adapter; caller still attests idle audio
     // and accounts for non-payload scratch and other unreserved work.
     [[nodiscard]] RpPcmLease acquire_current(
