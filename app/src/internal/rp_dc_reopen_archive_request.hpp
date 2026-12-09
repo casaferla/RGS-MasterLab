@@ -62,17 +62,23 @@ public:
         return archive&&archive==archive_&&staged.matches(archive_->document().sourceResourceId,
             source_,epoch_,recipe_);
     }
+    [[nodiscard]] bool matches_probed_for_owner(const AuditionSourceSelector& selector,
+        const audio::SourceResource& probed)const {
+        return QThread::currentThread()==selector.thread()&&selector.m18MutationAdmission_&&
+            !selector.m18SourceAdmissionActive_&&!selector.m18SourcePublicationActive_&&
+            selector.sourceEpoch_!=(std::numeric_limits<std::uint64_t>::max)()&&
+            selector.sourceEpoch_+1U==epoch_&&probed.reference().permissions().can_read()&&
+            probed.reference().same_resource_identity(source_)&&
+            probed.wav_info().audio_format()==recipe_.format()&&
+            probed.wav_info().frame_count().value()==recipe_.full().end().value();
+    }
     // Native checked-dispatch seam only. The actual Product Project batch
     // must independently establish fresh owner epoch, consent, exclusive
     // SOURCE admission, consumer retirement and the empty DEVICE.
     [[nodiscard]] core::Status adopt_inactive_for_owner(AuditionSourceSelector& selector,
         const std::shared_ptr<const project::ProjectSnapshot>& archive,
         const audio::SourceResource& probed,const RpDcReopenJob::Staged& staged)const {
-        if(QThread::currentThread()!=selector.thread()||!matches(archive,staged)||
-           !probed.reference().permissions().can_read()||
-           !probed.reference().same_resource_identity(source_)||
-           probed.wav_info().audio_format()!=recipe_.format()||
-           probed.wav_info().frame_count().value()!=recipe_.full().end().value())
+        if(!matches_probed_for_owner(selector,probed)||!matches(archive,staged))
             return core::Status::failure(core::Error{core::ErrorCode::InvalidState,
                 "RP_REOPEN_ARCHIVE_ADOPTION_MISMATCH"});
         return selector.install_inactive_rp_reopen_pair(source_,epoch_,staged.raw(),staged.prepared());

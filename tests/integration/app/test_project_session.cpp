@@ -2,6 +2,7 @@
 #include "internal/rp_ordinary_project_commit.hpp"
 #include "internal/rp_dc_project_carrier.hpp"
 #include "internal/rp_dc_reopen_archive_request.hpp"
+#include "internal/rp_dc_reopen_source_dispatch.hpp"
 #include "automatch_view_model.hpp"
 #include "internal/l3_m12_product_preview_worker_ticket.hpp"
 #include "internal/l3_manual_match_transfer_project.hpp"
@@ -12852,9 +12853,43 @@ void ProjectSessionTest::rpDcPrototypeArchiveRoundtrip()
         QVERIFY(!equalButDifferent.value()->current_for_owner(coordinator,71U,coordinator.revision()));
         QVERIFY(!bound.value()->current_for_owner(coordinator,72U,coordinator.revision()));
         QVERIFY(!bound.value()->current_for_owner(coordinator,71U,coordinator.revision()+1U));
+        const auto revision=coordinator.revision();
+        QVERIFY(!RpDcReopenSourceDispatch::capture(fresh.selector,*bound.value(),exactArchive,coordinator,72U,revision));
+        auto dispatch=RpDcReopenSourceDispatch::capture(fresh.selector,*bound.value(),exactArchive,
+            coordinator,71U,revision);
+        QVERIFY(dispatch);
+        const auto* ready=bound.value()->current_for_owner(coordinator,71U,revision);
+        const auto expectedRaw=ready->raw();
+        const auto expectedPrepared=ready->prepared();
         coordinator.discard();
-        QCOMPARE(resources.outstanding(),std::size_t{0});
+        // Exercise the real SOURCE selection/checked callback, not a second
+        // decode in its selector. The fixture batch token is not physical M18.
+        int batches=0;
+        fresh.source.set_private_m18_source_batch_begin([&]{
+            ++batches;
+            return core::Result<std::shared_ptr<const void>>::success(std::make_shared<const int>(1));
+        });
+        fresh.source.set_private_m18_source_candidate_preflight([&](const audio::SourceResource& candidate){
+            return dispatch.value()->preflight(fresh.selector,candidate);
+        });
+        fresh.source.set_private_m18_checked_source_committed_handler([&](const core::ResourceReference& resource){
+            return dispatch.value()->consume(fresh.selector,fresh.source,resource);
+        });
+        QVERIFY(fresh.transport.stop_and_clear());
+        fresh.source.selectSource(QUrl::fromLocalFile(path));
+        QVERIFY(fresh.source.has_source());
+        QCOMPARE(batches,1);
+        const auto currentRaw=fresh.selector.raw_source_snapshot();
+        QVERIFY(currentRaw&&currentRaw->pcm==expectedRaw);
+        QVERIFY(fresh.selector.prepared_realization_snapshot()==expectedPrepared);
+        // A second picker cannot reuse the offered pair or start a new batch.
+        fresh.source.selectSource(QUrl::fromLocalFile(path));
+        QCOMPARE(batches,1);
+        QVERIFY(fresh.source.has_source());
+        QVERIFY(fresh.selector.prepared_realization_snapshot()==expectedPrepared);
+        QCOMPARE(resources.outstanding(),std::size_t{2});
     }
+    QCOMPARE(resources.collect(),std::size_t{2});
     // Do not open the non-issuing test archive as if the repair had
     // already been reconstructed, or mutate the current live source.
     const auto sourceOwner=session.source.source_resource()->reference();

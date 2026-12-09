@@ -1,0 +1,70 @@
+#pragma once
+#include "rp_dc_reopen_archive_request.hpp"
+#include "../source_selection_view_model.hpp"
+
+namespace rgsml::app::internal {
+// Scoped one-use offer for the existing checked SOURCE commit cascade.
+// Construct only from current asynchronous readback, immediately before
+// the physical Project Open transaction. No persistent registration, no
+// alternate M18 dispatcher and no automatic use on ordinary SOURCE picks.
+// The Product must keep this offer local to that transaction and enforce
+// the outer Project lease/consumer retirement; it is not that lease.
+class RpDcReopenSourceDispatch final {
+public:
+    using R=core::Result<RpDcReopenSourceDispatch>;
+    using Snapshot=std::shared_ptr<const project::ProjectSnapshot>;
+    RpDcReopenSourceDispatch(const RpDcReopenSourceDispatch&)=delete;
+    RpDcReopenSourceDispatch& operator=(const RpDcReopenSourceDispatch&)=delete;
+    RpDcReopenSourceDispatch(RpDcReopenSourceDispatch&&)=default;
+    RpDcReopenSourceDispatch& operator=(RpDcReopenSourceDispatch&&)=delete;
+    [[nodiscard]] static R capture(const AuditionSourceSelector& selector,
+        const RpDcReopenArchiveRequest& request,const Snapshot& archive,
+        const RpDcReopenCoordinator& coordinator,std::uint64_t liveOwnerEpoch,
+        std::uint64_t revision) {
+        if(QThread::currentThread()!=selector.thread()||!selector.m18_mutation_admission_installed())
+            return R::failure(error("RP_REOPEN_DISPATCH_OWNER"));
+        const auto* staged=request.current_for_owner(coordinator,liveOwnerEpoch,revision);
+        if(!staged||!request.matches(archive,*staged))
+            return R::failure(error("RP_REOPEN_DISPATCH_STALE"));
+        return R::success(RpDcReopenSourceDispatch{selector,request,archive,*staged});
+    }
+    [[nodiscard]] core::Status preflight(const AuditionSourceSelector& selector,
+        const audio::SourceResource& candidate) {
+        if(QThread::currentThread()!=selector.thread()||&selector!=selector_)
+            return core::Status::failure(error("RP_REOPEN_DISPATCH_OWNER"));
+        if(!staged_||checked_||!request_.matches_probed_for_owner(selector,candidate)){
+            staged_.reset();
+            return core::Status::failure(error("RP_REOPEN_DISPATCH_PREFLIGHT_REFUSED"));
+        }
+        checked_=true;
+        return core::Status::success();
+    }
+    [[nodiscard]] core::Status consume(AuditionSourceSelector& selector,
+        const SourceSelectionViewModel& source,const core::ResourceReference& committed) {
+        if(QThread::currentThread()!=selector.thread()||QThread::currentThread()!=source.thread()||
+           &selector!=selector_)
+            return core::Status::failure(error("RP_REOPEN_DISPATCH_OWNER"));
+        // Clear the offer before any M18 callback/Qt signal. Even a failed
+        // physical child admission consumes it; no implicit retry/fallback
+        // to uncorrected PREPARED and no additional PCM allocation.
+        auto staged=std::move(staged_);
+        staged_.reset();
+        const auto* probed=source.source_resource();
+        if(!checked_||!staged||!source.m18_source_batch_installed()||
+           !source.m18_checked_source_committed_installed()||!probed||
+           !probed->reference().same_resource_identity(committed))
+            return core::Status::failure(error("RP_REOPEN_DISPATCH_SOURCE_MISMATCH"));
+        return request_.adopt_inactive_for_owner(selector,archive_,*probed,*staged);
+    }
+private:
+    RpDcReopenSourceDispatch(const AuditionSourceSelector& selector,
+        const RpDcReopenArchiveRequest& request,Snapshot archive,const RpDcReopenJob::Staged& staged)
+        :selector_(&selector),request_(request),archive_(std::move(archive)),staged_(staged){}
+    static core::Error error(const char* reason){return {core::ErrorCode::InvalidState,reason};}
+    const AuditionSourceSelector* selector_;
+    RpDcReopenArchiveRequest request_;
+    Snapshot archive_;
+    std::optional<RpDcReopenJob::Staged> staged_;
+    bool checked_{false};
+};
+} // namespace rgsml::app::internal
