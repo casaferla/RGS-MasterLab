@@ -1559,6 +1559,7 @@ void AuditionSourceSelectorTest::rpDcCorrectionCandidateReservesAndVerifiesWitho
             QCOMPARE(receipt.jobs,std::uint32_t{2});
             const auto& timing=parallel.value()->timings();
             using Duration=Candidate::PhaseTimings::Duration;
+            QVERIFY(timing.predecessor_verify>=Duration::zero());
             QVERIFY(timing.materialize>=Duration::zero());
             QVERIFY(timing.sample_verify>=Duration::zero());
             QVERIFY(timing.observe>=Duration::zero());
@@ -1671,6 +1672,13 @@ void AuditionSourceSelectorTest::rpDcInactiveCommitRejectsStaleAndRetainsOwner()
     QCOMPARE((*raw->pcm->view().channel(0).value())[2],3.0/32768.0);
     QCOMPARE((*selector.prepared_realization_snapshot()->view().channel(0).value())[2],2.0/32768.0);
     QVERIFY(!captured.value()->commit_inactive_for_owner(selector,source,fanout,*result.value(),1U));
+    const auto next=Candidate::capture(selector,source,fanout,2U,*parameters.value(),*scope.value());
+    QVERIFY(next);
+    auto nextLease=acquire(next.value()->allocation_request());
+    QVERIFY(nextLease);
+    const auto repeated=next.value()->materialize(nextLease,*block.value());
+    QVERIFY(!repeated);
+    QVERIFY(selector.prepared_realization_snapshot()==result.value()->prepared_candidate());
     QVERIFY(selector.set_prepared_realization(realization(0,64)));
     QVERIFY(!receipt->current(selector,source,fanout));
 }

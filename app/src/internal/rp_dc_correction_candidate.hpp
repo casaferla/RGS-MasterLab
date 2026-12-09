@@ -42,7 +42,7 @@ public:
     }
     struct PhaseTimings final {
         using Duration=std::chrono::steady_clock::duration;
-        Duration materialize{},sample_verify{},observe{},carrier{};
+        Duration predecessor_verify{},materialize{},sample_verify{},observe{},carrier{};
     };
     class Materialization final {
     public:
@@ -92,11 +92,31 @@ public:
         PhaseTimings timings{};
         const auto begin=Clock::now();
         const auto input=raw_.pcm->view();
+        // This vertical slice always derives its correction from RAW.
+        // Never overwrite an earlier repair by treating a changed
+        // PREPARED predecessor as an empty chain. Future stage-aware
+        // plans will use an explicit stage-input identity instead.
+        const auto prior=predecessor_->view();
+        for(std::size_t channel=0;channel<input.format().channel_count();++channel){
+            const auto x=input.channel(channel),y=prior.channel(channel);
+            if(!x||!y||x.value()->size()!=y.value()->size())
+                return fail("RP_DC_PREDECESSOR_GEOMETRY");
+            for(std::size_t i=0;i<x.value()->size();++i){
+                if((i%4096U)==0U&&controls.cancelled())
+                    return fail("RP_DC_CANDIDATE_CANCELLED");
+                if(std::bit_cast<std::uint64_t>((*x.value())[i])!=
+                   std::bit_cast<std::uint64_t>((*y.value())[i]))
+                    return fail("RP_DC_PREDECESSOR_ALREADY_REPAIRED");
+            }
+        }
+        const auto preflight=Clock::now();
+        timings.predecessor_verify=preflight-begin;
+        if(controls.cancelled())return fail("RP_DC_CANDIDATE_CANCELLED");
         auto output=dsp::materialize_stored_dc_window(parameters_,request_.analysis_range,
             input,request_.source_range,request_.source_range,block);
         if(!output)return Out::failure(*output.error());
         const auto decoded=Clock::now();
-        timings.materialize=decoded-begin;
+        timings.materialize=decoded-preflight;
         if(controls.cancelled())return fail("RP_DC_CANDIDATE_CANCELLED");
         const auto view=output.value()->view();
         std::array<std::uint64_t,2> changed{};
