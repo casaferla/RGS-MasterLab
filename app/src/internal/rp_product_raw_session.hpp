@@ -48,6 +48,21 @@ public:
         publish(); // before the caller can allocate or dispatch a worker
         return lease;
     }
+    // A companion adds private stack/scratch overhead, not another full
+    // PCM. Charge it to the same replacement reservation before dispatch.
+    // These conservative margins are provisional estimates, not measured
+    // allocation bounds; if a requested pair cannot fit, refuse the job.
+    [[nodiscard]] RpPcmLease acquire_dc_repair(
+        const AuditionSourceSelector::RawAllocationRequest& request,
+        bool companion,std::optional<Ledger::Sample> observation,Ledger::Clock::time_point now)
+    {
+        if(std::this_thread::get_id()!=owner_||!ready_||
+           request.phase!=RpPcmPhase::before_prepared_replacement)return {};
+        const auto margin=phase_extra_margin*(companion?2U:1U);
+        auto lease=coordinator_.acquire(request,Ledger::Envelope{margin,margin},observation,now);
+        publish();
+        return lease;
+    }
     [[nodiscard]] RpPcmLease acquire_current(
         const AuditionSourceSelector::RawAllocationRequest& request,bool idle)
     {

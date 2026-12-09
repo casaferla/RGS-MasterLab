@@ -200,6 +200,7 @@ private slots:
     void rpRestorationObservationDoesNotClaimRepair();
     void rpDcCorrectionCandidateReservesAndVerifiesWithoutPublication();
     void rpDcInactiveCommitRejectsStaleAndRetainsOwner();
+    void rpDcCompanionAdmissionChargesSameLedger();
     void rpImmutableRawRetentionUsesActualDecode();
     void rpNativePcmMemoryProjectionCountsOnlyNewBytes();
     void rpPcmPhaseAdmissionUsesFreshSharedLedger();
@@ -1587,6 +1588,45 @@ void AuditionSourceSelectorTest::rpDcCorrectionCandidateReservesAndVerifiesWitho
     QVERIFY(retainedCandidate);
     QCOMPARE((*retainedCandidate->view().channel(0).value())[2],2.0/32768.0);
     retainedCandidate.reset();
+    QCOMPARE(session.collect(),std::size_t{1});
+}
+
+void AuditionSourceSelectorTest::rpDcCompanionAdmissionChargesSameLedger()
+{
+    using namespace app::internal;
+    using L=app::offline::ResourceLedger;
+    constexpr std::uint64_t mib=1024ULL*1024;
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const auto path=write_valid_wav(directory,QStringLiteral("rp-dc-admission.wav"),1);
+    QVERIFY(!path.isEmpty());
+    const auto rate=core::SampleRate::create(48000);
+    const auto format=audio::AudioFormat::create(*rate.value(),audio::ChannelLayout::MONO_C);
+    const auto frames=core::FrameCount::create(64);
+    QVERIFY(format&&frames);
+    const app::AuditionSourceSelector::RawAllocationRequest request{
+        reference_for(path),1U,*format.value(),*frames.value(),RpPcmPhase::before_prepared_replacement,0U};
+    RpProductRawSession session;
+    auto now=L::Clock::now();
+    const auto sample=[&]{
+        now+=std::chrono::milliseconds{1};
+        return L::Sample{now,{8*1024*mib,6*1024*mib},{1024*mib,1024*mib},true};
+    };
+    const auto first=sample();
+    auto serial=session.acquire_dc_repair(request,false,first,now);
+    QVERIFY(serial);
+    const auto second=sample();
+    auto pair=session.acquire_dc_repair(request,true,second,now);
+    QVERIFY(pair);
+    QCOMPARE(session.outstanding(),std::size_t{2});
+    const auto third=sample();
+    QVERIFY(!session.acquire_dc_repair(request,true,std::nullopt,now));
+    auto wrong=request;
+    wrong.phase=RpPcmPhase::before_source_decode;
+    QVERIFY(!session.acquire_dc_repair(wrong,true,third,now));
+    serial.reset();
+    QCOMPARE(session.collect(),std::size_t{1});
+    pair.reset();
     QCOMPARE(session.collect(),std::size_t{1});
 }
 
