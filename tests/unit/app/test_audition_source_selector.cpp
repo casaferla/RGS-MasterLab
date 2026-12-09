@@ -2,6 +2,7 @@
 #include "internal/m18_product_controller_binding.hpp"
 #include "internal/rp_raw_dc_owner_request.hpp"
 #include "internal/rp_pcm_memory_policy.hpp"
+#include "internal/rp_pcm_phase_admission.hpp"
 #include "audition_source_selector.hpp"
 #include "gold_selection_view_model.hpp"
 #include "playback_transport_view_model.hpp"
@@ -189,6 +190,7 @@ private slots:
     void rpRawDcObservationUsesDecodedSource();
     void rpImmutableRawRetentionUsesActualDecode();
     void rpNativePcmMemoryProjectionCountsOnlyNewBytes();
+    void rpPcmPhaseAdmissionUsesFreshSharedLedger();
     void rpRawDcOwnerRequestUsesSelectedMetadata();
     void rpRawDcBoundProductSourceGeneration();
     void m18GoldClearFallbackRequiresSingleMutationAdmission();
@@ -915,6 +917,60 @@ void AuditionSourceSelectorTest::rpNativePcmMemoryProjectionCountsOnlyNewBytes()
     QVERIFY(overflowPeak);
     QVERIFY(!project_rp_pcm_memory(*overflowPeak.value(),audio::ChannelLayout::MONO_C,
         RpPcmPhase::before_prepared_replacement,{}));
+}
+
+void AuditionSourceSelectorTest::rpPcmPhaseAdmissionUsesFreshSharedLedger()
+{
+    using namespace app::internal;
+    using L=app::offline::ResourceLedger;
+    constexpr std::uint64_t mib=1024ULL*1024;
+    const auto frames=core::FrameCount::create(32*mib);
+    QVERIFY(frames);
+    L ledger;
+    QVERIFY(ledger.begin(1));
+    const auto now=L::Clock::now();
+    const L::Envelope scratch{64*mib,128*mib};
+    const auto reserve=[&](RpPcmPhase phase,std::optional<L::Envelope> extra,
+                           std::optional<L::Sample> sample,L::Clock::time_point at){
+        return reserve_rp_pcm_phase(ledger,*frames.value(),audio::ChannelLayout::MONO_C,
+            phase,extra,sample,at);
+    };
+    const L::Sample good{now,{8*1024*mib,6*1024*mib},{1024*mib,1024*mib},true};
+    QVERIFY(!reserve(RpPcmPhase::before_source_decode,scratch,std::nullopt,now));
+    QVERIFY(!reserve(RpPcmPhase::before_source_decode,std::nullopt,good,now));
+    QVERIFY(!reserve(RpPcmPhase::before_source_decode,scratch,good,now+std::chrono::seconds{2}));
+    QCOMPARE(ledger.outstanding(),std::size_t{0});
+    const auto start=reserve(RpPcmPhase::before_source_decode,scratch,good,now);
+    QVERIFY(start);
+    QCOMPARE(start->projection.new_native_pcm_bytes,512*mib);
+    QCOMPARE(start->charged_bytes.ram,576*mib);
+    QCOMPARE(start->charged_bytes.commit,640*mib);
+    QCOMPARE(ledger.charged().ram,576*mib);
+    auto next=good;
+    next.at+=std::chrono::milliseconds{1};
+    const auto decoded=reserve(RpPcmPhase::decoded_raw_resident,scratch,next,next.at);
+    QVERIFY(decoded);
+    QCOMPARE(decoded->projection.resident_native_pcm_bytes,256*mib);
+    QCOMPARE(decoded->charged_bytes.ram,320*mib);
+    QCOMPARE(decoded->charged_bytes.commit,384*mib);
+    QCOMPARE(decoded->projection.observation.reserved_other_prepare_bytes,768*mib);
+    QCOMPARE(ledger.outstanding(),std::size_t{2});
+    QVERIFY(ledger.abandon(start->ticket));
+    QVERIFY(ledger.abandon(decoded->ticket));
+    QCOMPARE(ledger.charged().ram,std::uint64_t{0});
+    next.at+=std::chrono::milliseconds{1};
+    next.available.commit=1100*mib;
+    QVERIFY(!reserve(RpPcmPhase::before_prepared_replacement,scratch,next,next.at));
+    QCOMPARE(ledger.outstanding(),std::size_t{0});
+    next.at+=std::chrono::milliseconds{1};
+    next.available.commit=6*1024*mib;
+    next.audio_healthy=false;
+    QVERIFY(!reserve(RpPcmPhase::before_source_decode,scratch,next,next.at));
+    QCOMPARE(ledger.outstanding(),std::size_t{0});
+    ledger.drain();
+    next.at+=std::chrono::milliseconds{1};
+    next.audio_healthy=true;
+    QVERIFY(!reserve(RpPcmPhase::before_source_decode,scratch,next,next.at));
 }
 
 void AuditionSourceSelectorTest::rpImmutableRawRetentionUsesActualDecode()

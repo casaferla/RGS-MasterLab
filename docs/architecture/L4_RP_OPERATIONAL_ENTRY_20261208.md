@@ -138,3 +138,7 @@ PO tested historical pair TOTAL -> Stereo -> Dynamics. Overall was selected but 
 
 ## Deferred Engine V3 entry pointer — Chat 136 (2026-12-08)
 Before opening Engine V3, recover [Predictive Multi-DSP Coordination (PMDC)](L3_ENGINE_V3_PREDICTIVE_MULTI_DSP_COORDINATION_20261208.md), including PMDC-0 and the linked CI319/M21 evidence. Preserve current L4 priority and exact V2 baseline; research brief NON-FROZEN, no implementation authorization, no objective or solver change. Include this entry pointer in the L4-to-V3 handoff.
+
+
+## Chat 136 — CI322 green; RP phase memory admission foundation (2026-12-09)
+CI322 exact d8d23ed631f158afb12a22207cdf62e7f571abbf run 48188855924 Product and Music Replay quality PASS; physical audition regression retest pending. New owner-side RP phase reservation reuses caller ResourceLedger and fresh shared OS sample contract, explicit scratch RAM/commit and existing charges; only new native PCM charged, advisory and independent per-axis ledger constraints both required, no permission for unknown/stale/unhealthy or overbudget. Test start/decoded/replacement accounting, existing charges, scratch, refusal and release of unused reservation; gate [rp=owner]. This is an isolated logical reservation seam, not Product shared ledger wiring, OS allocation guarantee, actual scratch bound or automatic RAW retention. Next integrate real owner and actual phase allocation lifetime, including retained owners and concurrent workers; no main/FQ/V3 or solver change.
