@@ -2469,8 +2469,8 @@ ApplicationWindow {
                     StudioWorkspaceButton {
                         id: restoreWorkspaceButton
                         objectName: "adaptiveModeToggle_Restoration"
-                        text: "RESTORE / PREPARE"
-                        Accessible.name: "Restore / Prepare workspace"
+                        text: "RESTORE"
+                        Accessible.name: "Restore workspace"
                         Layout.preferredWidth: 186
                         subtitle: "RAW → PREPARED"
                         iconKind: "workspace-restore"
@@ -2926,6 +2926,7 @@ ApplicationWindow {
                                     && Qt.colorEqual(loopRegionCheckBox.accentColor, root.accent)
                                     && permanentWorkspaceSelector.visible
                                     && restoreWorkspaceButton.visible && masteringWorkspaceButton.visible
+                                    && restoreWorkspaceButton.text === "RESTORE"
                                     && restoreWorkspaceButton.selected === !matching
                                     && masteringWorkspaceButton.selected === matching
                                     && Qt.colorEqual(root.accent, matching ? workspaceAccentTheme.amPrimary : workspaceAccentTheme.rpPrimary)
@@ -3418,7 +3419,7 @@ ApplicationWindow {
                                 anchors.margins: 10
                                 spacing: 8
                                 Label {
-                                    text: "RESTORE / PREPARE"
+                                    text: "AUTORESTORE"
                                     color: workspaceAccentTheme.rpPrimary
                                     font.pixelSize: 12
                                     font.weight: Font.DemiBold
@@ -3431,7 +3432,7 @@ ApplicationWindow {
                                     Layout.fillWidth: true
                                 }
                                 Label {
-                                    text: "Restoration DSP controls and RAW audition are not yet connected. Workspace selection does not change the audio."
+                                    text: "Restoration processing is not yet connected. RAW audition requires the current retained RAW. Workspace selection does not change the audio."
                                     color: root.textSecondary
                                     font.pixelSize: 11
                                     wrapMode: Text.WordWrap
@@ -3491,7 +3492,7 @@ ApplicationWindow {
                                 anchors.top: parent.top
                                 anchors.left: parent.left
                                 anchors.margins: 8
-                                text: "RP DSP CHAIN"
+                                text: "RESTORATION CHAIN"
                                 color: workspaceAccentTheme.rpPrimary
                                 font.pixelSize: 10
                                 font.weight: Font.DemiBold
@@ -3791,7 +3792,7 @@ ApplicationWindow {
                             spacing: 10
                             Label {
                                 width: parent.width
-                                text: "RESTORE / PREPARE"
+                                text: "RESTORE"
                                 font.pixelSize: 16
                                 font.weight: Font.DemiBold
                                 color: workspaceAccentTheme.rpPrimary
@@ -3799,7 +3800,7 @@ ApplicationWindow {
                             }
                             Label {
                                 width: parent.width
-                                text: "Restoration editors will be available when their native processing is connected. Mastering settings and detached editors are retained."
+                                text: "Restoration diagnostics are not yet connected. Mastering settings and detached editors are retained."
                                 color: root.textSecondary
                                 wrapMode: Text.WordWrap
                                 horizontalAlignment: Text.AlignHCenter
