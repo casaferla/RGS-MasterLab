@@ -2,6 +2,7 @@
 #include "internal/m18_product_controller_binding.hpp"
 #include "internal/rp_raw_dc_owner_request.hpp"
 #include "internal/rp_raw_dc_snapshot_job.hpp"
+#include "internal/rp_dc_analysis_coordinator.hpp"
 #include "internal/rp_pcm_memory_policy.hpp"
 #include "internal/rp_pcm_phase_admission.hpp"
 #include "internal/rp_pcm_lifetime_tracker.hpp"
@@ -194,6 +195,7 @@ private slots:
     void rpRawDcObservationUsesDecodedSource();
     void rpRawDcSnapshotJobRejectsStaleOwnerAndRequest();
     void rpRawDcSnapshotJobUsesBoundProductAuthority();
+    void rpDcAnalysisCoordinatorExplicitLifecycle();
     void rpImmutableRawRetentionUsesActualDecode();
     void rpNativePcmMemoryProjectionCountsOnlyNewBytes();
     void rpPcmPhaseAdmissionUsesFreshSharedLedger();
@@ -1465,6 +1467,65 @@ void AuditionSourceSelectorTest::rpImmutableRawRetentionUsesActualDecode()
             QVERIFY(!selector.active_target());
         }
     }
+}
+
+void AuditionSourceSelectorTest::rpDcAnalysisCoordinatorExplicitLifecycle()
+{
+    using namespace platform::windows::internal;
+    using Selector=app::AuditionSourceSelector;
+    using Coordinator=app::internal::RpDcAnalysisCoordinator;
+    using State=Coordinator::State;
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const auto path=write_valid_wav(directory,QStringLiteral("rp-dc-coordinator.wav"),1);
+    QVERIFY(!path.isEmpty());
+    auto service=std::make_unique<FakePlaybackService>();
+    app::PlaybackTransportViewModel transport{std::move(service)};
+    Selector selector{&transport};
+    app::SourceSelectionViewModel sourceOwner;
+    const M18ProductExportIdentity identity{11U,12U,13U,0U,48000U,2U};
+    auto authority=std::make_shared<M18ProductEpochTicketAuthority>(150U,identity);
+    M18OwnerMutationFanout fanout{authority,150U,identity};
+    Coordinator dc{selector,sourceOwner,fanout};
+    QVERIFY(!dc.start(true));
+    QVERIFY(dc.state()==State::refused);
+    sourceOwner.set_private_m18_source_batch_begin(fanout.source_commit_batch());
+    sourceOwner.set_private_m18_checked_source_committed_handler(
+        [&](const core::ResourceReference& resource){
+            return selector.source_committed(resource,nullptr,Selector::RawRetention::retain_immutable);
+        });
+    sourceOwner.selectSource(QUrl::fromLocalFile(path));
+    QVERIFY(dc.available());
+    QVERIFY(!dc.start(false));
+    QVERIFY(!dc.current_measurement());
+    QVERIFY(dc.start(true));
+    QVERIFY(dc.busy()&&dc.state()==State::running);
+    QVERIFY(!dc.start(true));
+    QTRY_VERIFY((dc.poll(),!dc.busy()));
+    QVERIFY(dc.state()==State::measured);
+    QVERIFY(dc.current_measurement()&&dc.current_measurement()->means_fs[0]);
+    QCOMPARE(*dc.current_measurement()->means_fs[0],32.5/32768.0);
+    QVERIFY(selector.prepared_available());
+    QCOMPARE(selector.prepared_realization_snapshot()->view().channel(0).value()->front(),1.0/32768.0);
+    sourceOwner.selectSource(QUrl::fromLocalFile(path));
+    QVERIFY(!dc.current_measurement());
+    QVERIFY(dc.poll());
+    QVERIFY(dc.state()==State::stale);
+    QVERIFY(dc.start(true));
+    sourceOwner.selectSource(QUrl::fromLocalFile(path));
+    QTRY_VERIFY((dc.poll(),!dc.busy()));
+    QVERIFY(dc.state()==State::stale);
+    QVERIFY(!dc.current_measurement());
+    QVERIFY(dc.start(true));
+    dc.discard();
+    QVERIFY(dc.state()==State::discarding);
+    QTRY_VERIFY((dc.poll(),!dc.busy()));
+    QVERIFY(dc.state()==State::idle);
+    QVERIFY(dc.start(true));
+    QTRY_VERIFY((dc.poll(),!dc.busy()));
+    QVERIFY(dc.current_measurement());
+    dc.discard();
+    QVERIFY(dc.state()==State::idle&&!dc.current_measurement());
 }
 
 void AuditionSourceSelectorTest::rpRawDcSnapshotJobUsesBoundProductAuthority()

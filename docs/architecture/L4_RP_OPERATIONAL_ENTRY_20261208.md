@@ -210,3 +210,7 @@ During the same immutable CI332, bind measured value to exact captured PCM in a 
 
 ## PO decision 9 December — AutoRestore, no standalone Prepare
 See L4_AUTORESTORE_PO_DIRECTION_20261209.md. Architecture C selected explicitly: RAW -> AutoRestore -> PREPARED -> Mastering/AutoMatch; no separate technical or artistic Prepare. M10/M11 standalone conditioning superseded, historical IDs retained. This overrides earlier conditioning direction; O1 and all repair-specific authority/physical evidence gates unchanged. Adopt AutoRestore working name, RESTORE workspace. CI332 green; qualify pending DC snapshot/owner commits and visible naming change together. No new automatic eligibility or persistent identity. No V3/main/FQ.
+
+
+## Chat 136 — CI333 green; AutoRestore O1 single-flight dispatch
+CI333 exact 8aec6f8e8258f3826a3fa9b0d6c6d361b3d84f34 run 48347502882 Product/RP owner/SOURCE preflight/installed smoke PASS. Writer adds explicit owner coordinator, one std::async worker, exact Product capture/readback, inherited FP context, background priority, no GUI compute fallback, no automatic retry. Stale source or M18 result rejected; completed diagnostics rechecked at readback. Discard waits for existing noninterruptible O1 scan to return; shutdown joins. Tests no source/admission denial, single-flight, successful measurement without audio change, stale completed and in-flight replacement, discard/recovery. Not yet compiled, no actual Main or GUI wiring in this commit; O1 only, no correction/threshold. No solver/V3/main/FQ.
