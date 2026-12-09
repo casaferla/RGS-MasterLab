@@ -2,6 +2,7 @@
 #include "rp_dc_project_carrier.hpp"
 #include "rp_dc_reopen_job.hpp"
 #include "project_external_reference.hpp"
+#include <rgsml/audio/source_resource.hpp>
 
 namespace rgsml::app::internal {
 // Bind the staged native pair to ONE exact immutable archive snapshot.
@@ -30,6 +31,21 @@ public:
         const RpDcReopenJob::Staged& staged)const {
         return archive&&archive==archive_&&staged.matches(archive_->document().sourceResourceId,
             source_,epoch_,recipe_);
+    }
+    // Native checked-dispatch seam only. The actual Product Project batch
+    // must independently establish fresh owner epoch, consent, exclusive
+    // SOURCE admission, consumer retirement and the empty DEVICE.
+    [[nodiscard]] core::Status adopt_inactive_for_owner(AuditionSourceSelector& selector,
+        const std::shared_ptr<const project::ProjectSnapshot>& archive,
+        const audio::SourceResource& probed,const RpDcReopenJob::Staged& staged)const {
+        if(QThread::currentThread()!=selector.thread()||!matches(archive,staged)||
+           !probed.reference().permissions().can_read()||
+           !probed.reference().same_resource_identity(source_)||
+           probed.wav_info().audio_format()!=recipe_.format()||
+           probed.wav_info().frame_count().value()!=recipe_.full().end().value())
+            return core::Status::failure(core::Error{core::ErrorCode::InvalidState,
+                "RP_REOPEN_ARCHIVE_ADOPTION_MISMATCH"});
+        return selector.install_inactive_rp_reopen_pair(source_,epoch_,staged.raw(),staged.prepared());
     }
 private:
     RpDcReopenArchiveRequest(std::shared_ptr<const project::ProjectSnapshot> archive,

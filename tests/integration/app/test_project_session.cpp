@@ -12777,7 +12777,7 @@ void ProjectSessionTest::rpDcPrototypeArchiveRoundtrip()
     const auto decoded=RpDcProjectCarrier::decode_prototype(reopened.value()->document());
     QVERIFY(decoded);
     const auto exactArchive=std::make_shared<const project::ProjectSnapshot>(*reopened.value());
-    const auto request=RpDcReopenArchiveRequest::capture(exactArchive,2U,*block.value());
+    const auto request=RpDcReopenArchiveRequest::capture(exactArchive,1U,*block.value());
     QVERIFY(request);
     QVERIFY(!RpDcReopenArchiveRequest::capture({},2U,*block.value()));
     RpProductRawSession resources;
@@ -12798,6 +12798,38 @@ void ProjectSessionTest::rpDcPrototypeArchiveRoundtrip()
         QVERIFY(request.value()->matches(exactArchive,*staged.value()));
         const auto differentArchiveOwner=std::make_shared<const project::ProjectSnapshot>(*reopened.value());
         QVERIFY(!request.value()->matches(differentArchiveOwner,*staged.value()));
+        // Exercise the real selector with a separate empty owner. This
+        // is not a Project Open or a physical M18 integration witness.
+        Session fresh;
+        QVERIFY(fresh.transport.stop_and_clear());
+        const auto& probed=*session.source.source_resource();
+        const auto adopt=[&](const auto& owner){
+            return request.value()->adopt_inactive_for_owner(fresh.selector,owner,probed,*staged.value());
+        };
+        QVERIFY(!adopt(exactArchive)); // no M18 guard
+        bool allow=false;
+        int admissions=0;
+        fresh.selector.set_private_m18_mutation_admission([&](const char* operation){
+            ++admissions;
+            return allow&&std::string_view{operation}=="source_committed"?
+                core::Status::success():core::Status::failure(core::Error{
+                    core::ErrorCode::InvalidState,"TEST_RP_REOPEN_ADMISSION_DENIED"});
+        });
+        QVERIFY(!adopt(differentArchiveOwner));
+        QCOMPARE(admissions,0);
+        QVERIFY(!adopt(exactArchive));
+        QCOMPARE(admissions,1);
+        QVERIFY(!fresh.selector.raw_available()&&!fresh.selector.prepared_available());
+        allow=true;
+        QVERIFY(adopt(exactArchive));
+        QCOMPARE(admissions,2);
+        const auto installedRaw=fresh.selector.raw_source_snapshot();
+        QVERIFY(installedRaw&&installedRaw->pcm==staged.value()->raw());
+        QCOMPARE(installedRaw->selector_source_epoch,std::uint64_t{1});
+        QVERIFY(fresh.selector.prepared_realization_snapshot()==staged.value()->prepared());
+        QVERIFY(!fresh.selector.active_target()&&!fresh.selector.processed_available());
+        QVERIFY(!adopt(exactArchive)); // prospective epoch consumed
+        QCOMPARE(admissions,2);
         pair.reset();
         QCOMPARE(resources.collect(),std::size_t{0});
     }

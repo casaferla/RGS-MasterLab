@@ -459,6 +459,64 @@ core::Status AuditionSourceSelector::source_committed(
     return core::Status::success();
 }
 
+core::Status AuditionSourceSelector::install_inactive_rp_reopen_pair(
+    const core::ResourceReference& source,std::uint64_t prospectiveEpoch,
+    const std::shared_ptr<const audio::AudioBuffer>& raw,
+    const std::shared_ptr<const render::RenderResult>& prepared)
+{
+    if(QThread::currentThread()!=thread()||!m18MutationAdmission_||
+       m18SourceAdmissionActive_||m18SourcePublicationActive_||!playback_||
+       privateTransferAudition_||!source.permissions().can_read()||!raw||!prepared||
+       sourceEpoch_==(std::numeric_limits<std::uint64_t>::max)()||
+       prospectiveEpoch!=sourceEpoch_+1U)
+        return unavailable("RP_REOPEN_SELECTOR_OWNER_OR_EPOCH");
+    const auto view=raw->view();
+    if(view.absolute_range().begin()!=core::FrameIndex{0}||
+       view.frame_count().value()<=0||
+       prepared->frame_domain_id()!=audio::FrameDomainId::SOURCE_PROCESSING_RATE||
+       prepared->view().format()!=view.format()||
+       prepared->render_window()!=view.absolute_range()||
+       prepared->view().absolute_range()!=view.absolute_range()||
+       !prepared->runtime_restore_candidate()||!prepared->signatures().empty())
+        return unavailable("RP_REOPEN_SELECTOR_NATIVE_PAIR");
+    const auto sink=playback_->playback_snapshot();
+    if(!sink||sink.value()->state!=core::PlaybackState::NO_SOURCE||
+       sink.value()->audibleRealization.phase!=core::AudibleHandoffPhase::UNAVAILABLE||
+       sink.value()->audibleRealization.realizationId)
+        return unavailable("RP_REOPEN_SELECTOR_DEVICE_NOT_EMPTY");
+    // Match ordinary SOURCE/REFERENCE separation, but refuse ambiguous
+    // file identity rather than changing the old independent reference.
+    if(gold_){
+        if(source.same_resource_identity(*gold_))
+            return unavailable("RP_REOPEN_SELECTOR_REFERENCE_COLLISION");
+        const auto same=platform::windows::same_underlying_local_file(source,*gold_);
+        if(!same||*same.value())
+            return unavailable("RP_REOPEN_SELECTOR_REFERENCE_COLLISION");
+    }
+    // Prepare the small owner metadata before consuming the actual child
+    // admission. The existing physical Project/SOURCE lease must allow
+    // exactly the ordinary selector SOURCE commit operation.
+    auto nextSource=source;
+    RawSourceSnapshot nextRaw{source,prospectiveEpoch,raw};
+    if(const auto admitted=admit_m18_source_mutation("source_committed");!admitted)return admitted;
+    M18ScopedAuditionMutation lifetime{&m18SourcePublicationActive_};
+    (void)lifetime;
+    rawDcObservation_.reset();
+    offlineProcessedAuthority_.reset();
+    processed_.reset();
+    processedRealizationId_.reset();
+    activeTarget_.reset();
+    sourceDerivedCue_=core::FrameIndex{0};
+    sourceEpoch_=prospectiveEpoch;
+    source_=std::move(nextSource);
+    rawSource_=std::move(nextRaw);
+    prepared_=prepared;
+    playback_->set_source_derived_active(false);
+    statusText_.clear();
+    emit changed();
+    return core::Status::success();
+}
+
 core::Status AuditionSourceSelector::park_stopped_restore_audition()
 {
     if(QThread::currentThread()!=thread()||!m18MutationAdmission_||

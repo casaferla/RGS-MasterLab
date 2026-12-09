@@ -20,7 +20,7 @@
 namespace rgsml::app {
 
 class PlaybackTransportViewModel;
-namespace internal { enum class RpPcmPhase; class RpPcmAllocationLease; class RpDcCorrectionCandidate; }
+namespace internal { enum class RpPcmPhase; class RpPcmAllocationLease; class RpDcCorrectionCandidate; class RpDcReopenArchiveRequest; }
 
 enum class AuditionTarget {
     PREPARED,
@@ -230,6 +230,14 @@ signals:
 
 private:
     friend class internal::RpDcCorrectionCandidate;
+    friend class internal::RpDcReopenArchiveRequest;
+    // Restricted prospective SOURCE adoption. Caller owns the exact archive,
+    // both verified leased PCM owners and the checked physical Project/SOURCE batch.
+    // No disk decode, DSP render, DEVICE activation or public QML entry point.
+    [[nodiscard]] core::Status install_inactive_rp_reopen_pair(
+        const core::ResourceReference& source,std::uint64_t prospectiveEpoch,
+        const std::shared_ptr<const audio::AudioBuffer>& raw,
+        const std::shared_ptr<const render::RenderResult>& prepared);
     // Restricted first repair transaction: no active device/target, exact
     // RAW/predecessor and already verified shared candidate. A Product owner
     // must independently establish consent and coordinate ProjectSession
