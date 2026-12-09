@@ -59,6 +59,22 @@ public:
             return refuse("RP_DC_REPLAY_PREPARED_MISMATCH_OR_CANCELLED");
         return pcm;
     }
+    // Production candidate handoff must keep the actual reservation
+    // alive after the worker finishes, not just while reconstruction runs.
+    [[nodiscard]] core::Result<std::shared_ptr<const render::RenderResult>> reconstruct_leased(
+        audio::AudioBufferView raw,core::FrameCount block,std::uint64_t predecessorRevision,
+        const RpPcmLease& lease,const std::atomic<bool>* cancellation=nullptr)const {
+        using Out=core::Result<std::shared_ptr<const render::RenderResult>>;
+        if(!lease)return Out::failure(core::Error{core::ErrorCode::InvalidState,"RP_DC_REPLAY_LEASE_REQUIRED"});
+        auto pcm=reconstruct(raw,block,cancellation);
+        if(!pcm)return Out::failure(*pcm.error());
+        auto carrier=render::RenderResult::wrap_native_prepared_candidate(
+            std::move(*pcm.value()),format_,full_,predecessorRevision);
+        if(!carrier)return Out::failure(*carrier.error());
+        if(cancellation&&cancellation->load(std::memory_order_acquire))
+            return Out::failure(core::Error{core::ErrorCode::InvalidState,"RP_DC_REPLAY_CANCELLED"});
+        return Out::success(attach_rp_pcm_lease(std::move(*carrier.value()),lease));
+    }
     [[nodiscard]] core::Result<project::OpaqueJsonValue> encode()const {
         QJsonArray offsets;
         for(std::size_t c=0;c<format_.channel_count();++c)

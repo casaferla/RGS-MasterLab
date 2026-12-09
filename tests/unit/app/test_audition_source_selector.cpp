@@ -2025,6 +2025,22 @@ void AuditionSourceSelectorTest::rpDcInactiveCommitRejectsStaleAndRetainsOwner()
     QVERIFY(wrongOutput&&!wrongOutput.value()->reconstruct(raw->pcm->view(),*block.value()));
     std::atomic<bool> replayCancelled{true};
     QVERIFY(!decoded.value()->reconstruct(raw->pcm->view(),*block.value(),&replayCancelled));
+    QVERIFY(!decoded.value()->reconstruct_leased(raw->pcm->view(),*block.value(),predecessor->chain_revision(),{}));
+    const auto liveBefore=session.outstanding();
+    auto replayLease=acquire(captured.value()->allocation_request());
+    QVERIFY(replayLease);
+    {
+        const auto restored=decoded.value()->reconstruct_leased(raw->pcm->view(),*block.value(),
+            predecessor->chain_revision(),replayLease);
+        QVERIFY(restored&&*restored.value());
+        QVERIFY((*restored.value())->runtime_restore_candidate());
+        QCOMPARE(rp_native_pcm_sha256_v1((*restored.value())->view()),receipt->prepared_digest());
+        replayLease.reset();
+        QCOMPARE(session.collect(),std::size_t{0});
+        QCOMPARE(session.outstanding(),liveBefore+1U);
+    }
+    QCOMPARE(session.collect(),std::size_t{1});
+    QCOMPARE(session.outstanding(),liveBefore);
     auto altered=QJsonDocument::fromJson(QByteArray::fromStdString(encoded.value()->canonical_utf8())).object();
     altered.insert(QStringLiteral("schema"),QStringLiteral("rgsml.restore.dc-recipe/2"));
     const auto bad=project::OpaqueJsonValue::parse(QJsonDocument(altered).toJson(QJsonDocument::Compact).toStdString());
