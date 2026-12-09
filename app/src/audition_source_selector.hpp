@@ -20,7 +20,7 @@
 namespace rgsml::app {
 
 class PlaybackTransportViewModel;
-namespace internal { enum class RpPcmPhase; }
+namespace internal { enum class RpPcmPhase; class RpPcmAllocationLease; }
 
 enum class AuditionTarget {
     PREPARED,
@@ -160,6 +160,9 @@ public:
         std::uint64_t known_phase_payload_scratch_bytes;
     };
     using RawAllocationAdmission=std::function<core::Status(const RawAllocationRequest&)>;
+    // Lease must cover the actual allocation lifetime, including retained
+    // snapshots. The owner coordinator, not the selector, owns the ledger.
+    using RawAllocationLeaseProvider=std::function<std::shared_ptr<const internal::RpPcmAllocationLease>(const RawAllocationRequest&)>;
     struct RawSourceSnapshot final {
         core::ResourceReference resource;
         std::uint64_t selector_source_epoch;
@@ -169,7 +172,8 @@ public:
         const core::ResourceReference& source,
         const dsp::RawDcObservationRequest* raw_dc_request = nullptr,
         RawRetention raw_retention = RawRetention::discard_after_prepare,
-        RawAllocationAdmission raw_admission = {});
+        RawAllocationAdmission raw_admission = {},
+        RawAllocationLeaseProvider raw_lease_provider = {});
     // Private owner-thread readback; retaining a snapshot does not confer
     // permission to publish/modify audio. External M18 freshness must still
     // be checked by the actual Product owner before any future action.
@@ -232,7 +236,8 @@ private:
         const core::ResourceReference& source,
         const dsp::RawDcObservationRequest* raw_dc_request,
         RawRetention raw_retention,
-        const RawAllocationAdmission& raw_admission);
+        const RawAllocationAdmission& raw_admission,
+        const RawAllocationLeaseProvider& raw_lease_provider);
     [[nodiscard]] core::Status retire_private_transfer_audition();
     void fail_closed(const core::Error& error);
     void publish_error(QString message);

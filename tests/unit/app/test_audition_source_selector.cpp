@@ -4,6 +4,7 @@
 #include "internal/rp_pcm_memory_policy.hpp"
 #include "internal/rp_pcm_phase_admission.hpp"
 #include "internal/rp_pcm_lifetime_tracker.hpp"
+#include "internal/rp_raw_allocation_coordinator.hpp"
 #include "audition_source_selector.hpp"
 #include "gold_selection_view_model.hpp"
 #include "playback_transport_view_model.hpp"
@@ -193,6 +194,7 @@ private slots:
     void rpNativePcmMemoryProjectionCountsOnlyNewBytes();
     void rpPcmPhaseAdmissionUsesFreshSharedLedger();
     void rpPcmLeaseSurvivesActualSharedOwners();
+    void rpActualSelectorPublishesLeasedRawAndPrepared();
     void rpRawAllocationPolicyGuardsActualDecodeAndRender();
     void rpRawDcOwnerRequestUsesSelectedMetadata();
     void rpRawDcBoundProductSourceGeneration();
@@ -1046,6 +1048,61 @@ void AuditionSourceSelectorTest::rpPcmLeaseSurvivesActualSharedOwners()
     QVERIFY(stale);
     QVERIFY(!tracker.adopt(*stale,next.at+std::chrono::seconds{2}));
     QCOMPARE(ledger.outstanding(),std::size_t{0});
+}
+
+void AuditionSourceSelectorTest::rpActualSelectorPublishesLeasedRawAndPrepared()
+{
+    using namespace app::internal;
+    using Selector=app::AuditionSourceSelector;
+    using L=app::offline::ResourceLedger;
+    constexpr std::uint64_t mib=1024ULL*1024;
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const auto path=write_valid_wav(directory,QStringLiteral("rp-leased.wav"),1,96000,2);
+    QVERIFY(!path.isEmpty());
+    const auto resource=reference_for(path);
+    L ledger;
+    QVERIFY(ledger.begin(1));
+    RpRawAllocationCoordinator coordinator{ledger};
+    auto service=std::make_unique<FakePlaybackService>();
+    app::PlaybackTransportViewModel transport{std::move(service)};
+    Selector selector{&transport};
+    selector.set_private_m18_mutation_admission([](const char*){return core::Status::success();});
+    auto now=L::Clock::now();
+    bool denyPrepared=true;
+    const auto provider=[&](const Selector::RawAllocationRequest& request)->RpPcmLease{
+        now+=std::chrono::milliseconds{1};
+        if(denyPrepared&&request.phase==RpPcmPhase::decoded_raw_resident)return {};
+        return coordinator.acquire(request,L::Envelope{128,128},
+            L::Sample{now,{8*1024*mib,6*1024*mib},{1024*mib,1024*mib},true},now);
+    };
+    using R=Selector::RawRetention;
+    QVERIFY(!selector.source_committed(resource,nullptr,R::retain_immutable,{},provider));
+    QVERIFY(!selector.raw_source_snapshot()&&!selector.prepared_available());
+    QCOMPARE(coordinator.collect(),std::size_t{1});
+    QCOMPARE(ledger.outstanding(),std::size_t{0});
+    denyPrepared=false;
+    QVERIFY(selector.source_committed(resource,nullptr,R::retain_immutable,{},provider));
+    auto raw=selector.raw_source_snapshot();
+    auto prepared=selector.prepared_realization_snapshot();
+    QVERIFY(raw&&raw->pcm&&prepared);
+    QCOMPARE(ledger.outstanding(),std::size_t{2});
+    QCOMPARE(raw->pcm->view().channel(0).value()->front(),prepared->view().channel(0).value()->front());
+    QVERIFY(selector.source_committed(resource,nullptr,R::retain_immutable,{},provider));
+    QCOMPARE(ledger.outstanding(),std::size_t{4});
+    auto next=selector.raw_source_snapshot();
+    QVERIFY(next&&next->pcm!=raw->pcm);
+    next.reset();
+    raw.reset();
+    QCOMPARE(coordinator.collect(),std::size_t{1});
+    std::thread worker([pcm=std::move(prepared)]()mutable{pcm.reset();});
+    worker.join();
+    QCOMPARE(coordinator.collect(),std::size_t{1});
+    QCOMPARE(ledger.outstanding(),std::size_t{2});
+    QVERIFY(selector.source_committed(resource));
+    QCOMPARE(coordinator.collect(),std::size_t{2});
+    QCOMPARE(ledger.outstanding(),std::size_t{0});
+    QVERIFY(!selector.raw_source_snapshot()&&selector.prepared_available());
 }
 
 void AuditionSourceSelectorTest::rpRawAllocationPolicyGuardsActualDecodeAndRender()

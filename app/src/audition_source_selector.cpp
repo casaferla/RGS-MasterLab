@@ -1,4 +1,5 @@
 #include "internal/rp_pcm_memory_policy.hpp"
+#include "internal/rp_pcm_lifetime_tracker.hpp"
 #include "audition_source_selector.hpp"
 
 #include "playback_transport_view_model.hpp"
@@ -383,16 +384,17 @@ core::Status AuditionSourceSelector::source_committed(
     const core::ResourceReference& source,
     const dsp::RawDcObservationRequest* raw_dc_request,
     RawRetention raw_retention,
-    RawAllocationAdmission raw_admission)
+    RawAllocationAdmission raw_admission,
+    RawAllocationLeaseProvider raw_lease_provider)
 {
-    if((raw_dc_request||raw_admission||raw_retention==RawRetention::retain_immutable)
+    if((raw_dc_request||raw_admission||raw_lease_provider||raw_retention==RawRetention::retain_immutable)
         &&QThread::currentThread()!=thread())
         return unavailable("RP_RAW_DC_REQUIRES_OWNER_THREAD");
-    if(raw_admission&&raw_retention!=RawRetention::retain_immutable)
+    if((raw_admission||raw_lease_provider)&&raw_retention!=RawRetention::retain_immutable)
         return unavailable("RP_RAW_ALLOCATION_POLICY_REQUIRES_RETENTION");
-    if(raw_admission&&!m18MutationAdmission_)
+    if((raw_admission||raw_lease_provider)&&!m18MutationAdmission_)
         return unavailable("RP_RAW_ALLOCATION_POLICY_REQUIRES_M18_OWNER");
-    if(m18MutationAdmission_&&raw_retention==RawRetention::retain_immutable&&!raw_admission)
+    if(m18MutationAdmission_&&raw_retention==RawRetention::retain_immutable&&!raw_admission&&!raw_lease_provider)
         return unavailable("RP_RAW_RETENTION_REQUIRES_ALLOCATION_POLICY");
     if(const auto admission=admit_m18_source_mutation("source_committed");
        !admission)return admission;
@@ -435,7 +437,7 @@ core::Status AuditionSourceSelector::source_committed(
         }
     }
 
-    auto materialized = materialize_prepared(source,raw_dc_request,raw_retention,raw_admission);
+    auto materialized = materialize_prepared(source,raw_dc_request,raw_retention,raw_admission,raw_lease_provider);
     if (!materialized) {
         fail_closed(*materialized.error());
         return materialized;
@@ -1044,7 +1046,8 @@ core::Status AuditionSourceSelector::materialize_prepared(
     const core::ResourceReference& source,
     const dsp::RawDcObservationRequest* raw_dc_request,
     RawRetention raw_retention,
-    const RawAllocationAdmission& raw_admission)
+    const RawAllocationAdmission& raw_admission,
+    const RawAllocationLeaseProvider& raw_lease_provider)
 {
     auto resource = platform::windows::WindowsResourceReader::open_read_only(source);
     if (!resource) return core::Status::failure(*resource.error());
@@ -1054,15 +1057,29 @@ core::Status AuditionSourceSelector::materialize_prepared(
     const auto block=core::FrameCount::create(kRealizationBlockFrames);
     if(!block)return core::Status::failure(*block.error());
     const auto knownDecodeScratch=(*reader.value())->read_payload_scratch_upper_bound(*block.value());
-    const auto admit_raw_phase=[&](internal::RpPcmPhase phase)->core::Status {
-        if(!raw_admission)return core::Status::success();
+    const auto admit_raw_phase=[&](internal::RpPcmPhase phase,
+        internal::RpPcmLease& lease)->core::Status {
+        if(!raw_admission&&!raw_lease_provider)return core::Status::success();
         if(!knownDecodeScratch)return unavailable("RP_RAW_DECODE_SCRATCH_UNAVAILABLE");
         const auto scratch=phase==internal::RpPcmPhase::before_source_decode?*knownDecodeScratch:0U;
-        try{return raw_admission(RawAllocationRequest{source,sourceEpoch_,
-            info.audio_format(),info.frame_count(),phase,scratch});}
-        catch(...){return unavailable("RP_RAW_ALLOCATION_POLICY_THROWN");}
+        const RawAllocationRequest allocation{source,sourceEpoch_,
+            info.audio_format(),info.frame_count(),phase,scratch};
+        try{
+            if(raw_admission){
+                const auto admitted=raw_admission(allocation);
+                if(!admitted)return admitted;
+            }
+            if(raw_lease_provider){
+                lease=raw_lease_provider(allocation);
+                if(!lease)return unavailable("RP_RAW_ALLOCATION_LEASE_REFUSED");
+            }
+            return core::Status::success();
+        }catch(...){return unavailable("RP_RAW_ALLOCATION_POLICY_THROWN");}
     };
-    if(const auto allowed=admit_raw_phase(internal::RpPcmPhase::before_source_decode);!allowed)
+    // Lease declarations precede their allocations so early returns destroy
+    // payloads before releasing the corresponding allocation marker.
+    internal::RpPcmLease rawLease;
+    if(const auto allowed=admit_raw_phase(internal::RpPcmPhase::before_source_decode,rawLease);!allowed)
         return allowed;
     auto decoded = audio::AudioBuffer::create(
         info.audio_format(), audio::FrameDomainId::SOURCE_PROCESSING_RATE,
@@ -1112,7 +1129,8 @@ core::Status AuditionSourceSelector::materialize_prepared(
         *chain.value(), std::vector<dsp::ModuleExecutionBinding>{},
         *core::FrameCount::create(kRealizationBlockFrames).value());
     if (!request) return core::Status::failure(*request.error());
-    if(const auto allowed=admit_raw_phase(internal::RpPcmPhase::decoded_raw_resident);!allowed)
+    internal::RpPcmLease preparedLease;
+    if(const auto allowed=admit_raw_phase(internal::RpPcmPhase::decoded_raw_resident,preparedLease);!allowed)
         return allowed;
     auto rendered = render::render_preview(*request.value(), *registry.value());
     if (!rendered) return core::Status::failure(*rendered.error());
@@ -1120,10 +1138,17 @@ core::Status AuditionSourceSelector::materialize_prepared(
     // No second decode or PCM copy. Additional resident RAW memory is
     // deliberately opt-in until the Product memory admission is designed.
     std::optional<RawSourceSnapshot> retained;
-    if(raw_retention==RawRetention::retain_immutable)
-        retained=RawSourceSnapshot{source,sourceEpoch_,
-            std::make_shared<const audio::AudioBuffer>(std::move(*decoded.value()))};
-    prepared_ = std::make_shared<const render::RenderResult>(std::move(*rendered.value()));
+    std::shared_ptr<const render::RenderResult> preparedOwner;
+    try {
+        if(raw_retention==RawRetention::retain_immutable)
+            retained=RawSourceSnapshot{source,sourceEpoch_,rawLease?
+                internal::attach_rp_pcm_lease(std::move(*decoded.value()),rawLease):
+                std::make_shared<const audio::AudioBuffer>(std::move(*decoded.value()))};
+        preparedOwner=preparedLease?
+            internal::attach_rp_pcm_lease(std::move(*rendered.value()),preparedLease):
+            std::make_shared<const render::RenderResult>(std::move(*rendered.value()));
+    }catch(...){return unavailable("RP_RAW_PREPARED_OWNER_ALLOCATION_FAILED");}
+    prepared_=std::move(preparedOwner);
     rawSource_=std::move(retained);
     rawDcObservation_=std::move(diagnostic);
     emit changed();

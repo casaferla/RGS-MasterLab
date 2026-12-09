@@ -11,7 +11,8 @@ namespace rgsml::app::internal {
 enum class RpPcmPhase {
     before_source_decode,
     decoded_raw_resident,
-    before_prepared_replacement
+    before_prepared_replacement,
+    before_raw_decode_only // independent RAW owner reservation, not the full operation quote
 };
 
 struct RpPcmMemoryProjection final {
@@ -48,6 +49,7 @@ project_rp_pcm_memory(core::FrameCount frames, audio::ChannelLayout layout,
     std::uint64_t residentCount=0,newCount=0;
     switch(phase){
     case RpPcmPhase::before_source_decode: newCount=2;break;
+    case RpPcmPhase::before_raw_decode_only: newCount=1;break;
     case RpPcmPhase::decoded_raw_resident: residentCount=1;newCount=1;break;
     case RpPcmPhase::before_prepared_replacement: residentCount=2;newCount=1;break;
     default:return fail(core::ErrorCode::InvalidArgument,"RP_PCM_PHASE_INVALID");

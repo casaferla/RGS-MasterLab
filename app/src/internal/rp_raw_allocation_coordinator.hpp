@@ -1,0 +1,56 @@
+#pragma once
+#include "audition_source_selector.hpp"
+#include "rp_pcm_lifetime_tracker.hpp"
+
+namespace rgsml::app::internal {
+
+// Actual selector lease provider. The caller supplies the owner ledger,
+// fresh observations and explicit non-payload scratch/concurrency reserve.
+// No application-wide authority is fabricated here. Existing live ledger
+// charges may conservatively overlap fresh OS residency measurements.
+class RpRawAllocationCoordinator final {
+public:
+    using Ledger=offline::ResourceLedger;
+    explicit RpRawAllocationCoordinator(Ledger& ledger) noexcept
+        : ledger_(ledger),tracker_(ledger),owner_(std::this_thread::get_id()){}
+    [[nodiscard]] RpPcmLease acquire(
+        const AuditionSourceSelector::RawAllocationRequest& request,
+        std::optional<Ledger::Envelope> otherScratch,
+        std::optional<Ledger::Sample> observation,Ledger::Clock::time_point now)
+    {
+        if(std::this_thread::get_id()!=owner_||!otherScratch)return {};
+        (void)tracker_.collect();
+        const auto known=request.known_phase_payload_scratch_bytes;
+        constexpr auto max=(std::numeric_limits<Ledger::Bytes>::max)();
+        if(known>max-otherScratch->ram||known>max-otherScratch->commit)return {};
+        const Ledger::Envelope scratch{known+otherScratch->ram,known+otherScratch->commit};
+        const auto phase=request.phase==RpPcmPhase::before_source_decode?
+            RpPcmPhase::before_raw_decode_only:request.phase;
+        if(phase!=RpPcmPhase::before_raw_decode_only&&phase!=RpPcmPhase::decoded_raw_resident)return {};
+        // Before decode, retain the original two-buffer feasibility quote
+        // as a conservative early refusal, then reserve only the RAW owner.
+        if(phase==RpPcmPhase::before_raw_decode_only){
+            if(!observation)return {};
+            const auto prior=ledger_.charged();
+            const auto used=std::max(prior.ram,prior.commit);
+            const auto extra=std::max(scratch.ram,scratch.commit);
+            if(extra>max-used)return {};
+            const auto quote=project_rp_pcm_memory(request.frames,request.format.channel_layout(),
+                RpPcmPhase::before_source_decode,{observation->available.ram,
+                    observation->available.commit,used+extra});
+            using Kind=audio::MonitoringMemoryAdviceKind;
+            if(!quote||(quote.value()->kind!=Kind::CAUTION_LIMITED_HEADROOM&&
+                        quote.value()->kind!=Kind::RECOMMENDED_MEMORY_ONLY))return {};
+        }
+        const auto reservation=reserve_rp_pcm_phase(ledger_,request.frames,
+            request.format.channel_layout(),phase,scratch,observation,now);
+        return reservation?tracker_.adopt(*reservation,now):RpPcmLease{};
+    }
+    [[nodiscard]] std::size_t collect() noexcept{return tracker_.collect();}
+private:
+    Ledger& ledger_;
+    RpPcmLifetimeTracker tracker_;
+    const std::thread::id owner_;
+};
+
+} // namespace rgsml::app::internal
