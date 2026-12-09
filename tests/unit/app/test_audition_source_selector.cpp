@@ -202,6 +202,7 @@ private slots:
     void rpDcAnalysisCoordinatorExplicitLifecycle();
     void rpRestorationObservationDoesNotClaimRepair();
     void rpDcCorrectionCandidateReservesAndVerifiesWithoutPublication();
+    void rpDcRecipeNativeRateAndLayoutMatrix();
     void rpDcInactiveCommitRejectsStaleAndRetainsOwner();
     void rpDcExclusiveCommitUsesPhysicalFanout();
     void rpDcCompanionAdmissionChargesSameLedger();
@@ -1653,6 +1654,66 @@ void AuditionSourceSelectorTest::rpDcCorrectionCandidateReservesAndVerifiesWitho
     QCOMPARE((*retainedCandidate->view().channel(0).value())[2],2.0/32768.0);
     retainedCandidate.reset();
     QCOMPARE(session.collect(),std::size_t{1});
+}
+
+void AuditionSourceSelectorTest::rpDcRecipeNativeRateAndLayoutMatrix()
+{
+    using namespace app::internal;
+    const auto full=core::FrameRange::create(core::FrameIndex{0},core::FrameIndex{64});
+    const auto scope=core::FrameRange::create(core::FrameIndex{2},core::FrameIndex{43});
+    const auto frames=core::FrameCount::create(64);
+    const auto one=core::FrameCount::create(1),odd=core::FrameCount::create(7);
+    QVERIFY(full&&scope&&frames&&one&&odd);
+    for(const auto rate:{44100,48000,88200,96000,176400,192000}){
+        const auto sr=core::SampleRate::create(rate);
+        QVERIFY(sr);
+        for(const auto layout:{audio::ChannelLayout::MONO_C,audio::ChannelLayout::STEREO_LR}){
+            const auto format=audio::AudioFormat::create(*sr.value(),layout);
+            QVERIFY(format);
+            auto buffer=audio::AudioBuffer::create(*format.value(),audio::FrameDomainId::SOURCE_PROCESSING_RATE,
+                core::FrameIndex{0},*frames.value());
+            QVERIFY(buffer);
+            auto mutableView=buffer.value()->mutable_view();
+            for(std::size_t channel=0;channel<format.value()->channel_count();++channel){
+                const auto plane=mutableView.channel(channel);
+                QVERIFY(plane);
+                for(std::size_t i=0;i<plane.value()->size();++i)
+                    (*plane.value())[i]=i==0?-0.0:static_cast<double>(i+channel)/128.0;
+            }
+            const auto raw=buffer.value()->view();
+            const auto rawHash=rp_native_pcm_sha256_v1(raw);
+            const std::array<double,2> offsets{0.03125,-0.015625};
+            const auto params=dsp::DcCorrectionParameters::create(layout,
+                std::span<const double>(offsets.data(),format.value()->channel_count()));
+            QVERIFY(params);
+            const auto corrected=dsp::materialize_stored_dc_window(*params.value(),*scope.value(),raw,
+                *full.value(),*full.value(),*one.value());
+            QVERIFY(corrected);
+            const auto recipe=RpDcPersistenceRecipe::create(*format.value(),*full.value(),*scope.value(),
+                *params.value(),rawHash,rp_native_pcm_sha256_v1(corrected.value()->view()));
+            QVERIFY(recipe);
+            const auto json=recipe.value()->encode();
+            QVERIFY(json);
+            const auto decoded=RpDcPersistenceRecipe::decode(*json.value());
+            QVERIFY(decoded);
+            const auto replay=decoded.value()->reconstruct(raw,*odd.value());
+            QVERIFY(replay);
+            QCOMPARE(rp_native_pcm_sha256_v1(replay.value()->view()),recipe.value()->prepared_digest());
+            QCOMPARE(rp_native_pcm_sha256_v1(raw),rawHash);
+            const auto object=QJsonDocument::fromJson(QByteArray::fromStdString(json.value()->canonical_utf8())).object();
+            const auto reject=[&](QString key,QJsonValue value){
+                auto altered=object;altered.insert(key,value);
+                const auto invalid=project::OpaqueJsonValue::parse(QJsonDocument(altered).toJson(QJsonDocument::Compact).toStdString());
+                return invalid&&!RpDcPersistenceRecipe::decode(*invalid.value());
+            };
+            QVERIFY(reject(QStringLiteral("begin"),QStringLiteral("-1")));
+            QVERIFY(reject(QStringLiteral("end"),QStringLiteral("65")));
+            QVERIFY(reject(QStringLiteral("frames"),QStringLiteral("064")));
+            QVERIFY(reject(QStringLiteral("offsetBits"),QJsonArray{QStringLiteral("7ff8000000000000")}));
+            QVERIFY(reject(QStringLiteral("raw"),QString(64,QLatin1Char('G'))));
+            QVERIFY(reject(QStringLiteral("extra"),true));
+        }
+    }
 }
 
 void AuditionSourceSelectorTest::rpChangedCoverageBoundsFragmentedRepairs()
