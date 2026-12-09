@@ -191,6 +191,7 @@ private slots:
     void rpImmutableRawRetentionUsesActualDecode();
     void rpNativePcmMemoryProjectionCountsOnlyNewBytes();
     void rpPcmPhaseAdmissionUsesFreshSharedLedger();
+    void rpRawAllocationPolicyGuardsActualDecodeAndRender();
     void rpRawDcOwnerRequestUsesSelectedMetadata();
     void rpRawDcBoundProductSourceGeneration();
     void m18GoldClearFallbackRequiresSingleMutationAdmission();
@@ -971,6 +972,66 @@ void AuditionSourceSelectorTest::rpPcmPhaseAdmissionUsesFreshSharedLedger()
     next.at+=std::chrono::milliseconds{1};
     next.audio_healthy=true;
     QVERIFY(!reserve(RpPcmPhase::before_source_decode,scratch,next,next.at));
+}
+
+void AuditionSourceSelectorTest::rpRawAllocationPolicyGuardsActualDecodeAndRender()
+{
+    using Selector=app::AuditionSourceSelector;
+    using Phase=app::internal::RpPcmPhase;
+    using Retention=Selector::RawRetention;
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const auto path=write_valid_wav(directory,QStringLiteral("rp-raw-admission.wav"),1,96000,2);
+    QVERIFY(!path.isEmpty());
+    const auto resource=reference_for(path);
+    auto service=std::make_unique<FakePlaybackService>();
+    app::PlaybackTransportViewModel transport{std::move(service)};
+    Selector selector{&transport};
+    selector.set_private_m18_mutation_admission([](const char*){
+        return core::Status::success();
+    });
+    const auto denied=[]{
+        return core::Status::failure(core::Error{core::ErrorCode::InvalidState,"RP_TEST_MEMORY_REFUSED"});
+    };
+    QVERIFY(!selector.source_committed(resource,nullptr,Retention::retain_immutable));
+    QVERIFY(!selector.prepared_available());
+    for(const auto blocked:{Phase::before_source_decode,Phase::decoded_raw_resident}){
+        unsigned calls=0;
+        bool geometry=true,reentryRefused=true;
+        const auto status=selector.source_committed(resource,nullptr,Retention::retain_immutable,
+            [&](const Selector::RawAllocationRequest& request){
+                ++calls;
+                geometry=geometry&&request.resource.same_resource_identity(resource)&&
+                    request.selector_source_epoch!=0&&request.format.sample_rate().value()==96000&&
+                    request.frames.value()==64;
+                reentryRefused=reentryRefused&&!selector.source_committed(resource);
+                return request.phase==blocked?denied():core::Status::success();
+            });
+        QVERIFY(!status);
+        QVERIFY(geometry&&reentryRefused);
+        QCOMPARE(calls,blocked==Phase::before_source_decode?1U:2U);
+        QVERIFY(!selector.raw_source_snapshot()&&!selector.prepared_available());
+        QVERIFY(!selector.active_target());
+    }
+    const auto thrown=selector.source_committed(resource,nullptr,Retention::retain_immutable,
+        [](const Selector::RawAllocationRequest&)->core::Status{throw 1;});
+    QVERIFY(!thrown&&!selector.raw_source_snapshot()&&!selector.prepared_available());
+    std::vector<Phase> phases;
+    std::uint64_t epoch=0;
+    bool sameEpoch=true;
+    QVERIFY(selector.source_committed(resource,nullptr,Retention::retain_immutable,
+        [&](const Selector::RawAllocationRequest& request){
+            if(phases.empty())epoch=request.selector_source_epoch;
+            sameEpoch=sameEpoch&&epoch==request.selector_source_epoch;
+            phases.push_back(request.phase);
+            return core::Status::success();
+        }));
+    QVERIFY(sameEpoch&&phases==std::vector<Phase>({Phase::before_source_decode,Phase::decoded_raw_resident}));
+    const auto raw=selector.raw_source_snapshot();
+    QVERIFY(raw&&raw->pcm&&selector.prepared_available());
+    QCOMPARE(raw->selector_source_epoch,epoch);
+    QVERIFY(selector.source_committed(resource));
+    QVERIFY(!selector.raw_source_snapshot()&&selector.prepared_available());
 }
 
 void AuditionSourceSelectorTest::rpImmutableRawRetentionUsesActualDecode()

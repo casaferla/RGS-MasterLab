@@ -20,6 +20,7 @@
 namespace rgsml::app {
 
 class PlaybackTransportViewModel;
+namespace internal { enum class RpPcmPhase; }
 
 enum class AuditionTarget {
     PREPARED,
@@ -145,6 +146,17 @@ public:
     // RAW must own the actual immutable pre-restoration decode, not an
     // alias to a potentially modified PREPARED realization or a re-opened file.
     enum class RawRetention { discard_after_prepare, retain_immutable };
+    // Synchronous owner policy at the real allocation boundary. The reader's
+    // exact geometry is supplied; this callback is not a PCM/lease owner.
+    // A caller must separately account for scratch and live reservations.
+    struct RawAllocationRequest final {
+        core::ResourceReference resource;
+        std::uint64_t selector_source_epoch;
+        audio::AudioFormat format;
+        core::FrameCount frames;
+        internal::RpPcmPhase phase;
+    };
+    using RawAllocationAdmission=std::function<core::Status(const RawAllocationRequest&)>;
     struct RawSourceSnapshot final {
         core::ResourceReference resource;
         std::uint64_t selector_source_epoch;
@@ -153,7 +165,8 @@ public:
     [[nodiscard]] core::Status source_committed(
         const core::ResourceReference& source,
         const dsp::RawDcObservationRequest* raw_dc_request = nullptr,
-        RawRetention raw_retention = RawRetention::discard_after_prepare);
+        RawRetention raw_retention = RawRetention::discard_after_prepare,
+        RawAllocationAdmission raw_admission = {});
     // Private owner-thread readback; retaining a snapshot does not confer
     // permission to publish/modify audio. External M18 freshness must still
     // be checked by the actual Product owner before any future action.
@@ -215,7 +228,8 @@ private:
     [[nodiscard]] core::Status materialize_prepared(
         const core::ResourceReference& source,
         const dsp::RawDcObservationRequest* raw_dc_request,
-        RawRetention raw_retention);
+        RawRetention raw_retention,
+        const RawAllocationAdmission& raw_admission);
     [[nodiscard]] core::Status retire_private_transfer_audition();
     void fail_closed(const core::Error& error);
     void publish_error(QString message);

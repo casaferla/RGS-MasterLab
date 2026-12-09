@@ -1,3 +1,4 @@
+#include "internal/rp_pcm_memory_policy.hpp"
 #include "audition_source_selector.hpp"
 
 #include "playback_transport_view_model.hpp"
@@ -60,15 +61,15 @@ private:
 core::Status AuditionSourceSelector::admit_m18_source_mutation(
     const char* operation) const
 {
+    if(m18SourceAdmissionActive_||m18SourcePublicationActive_)
+        return core::Status::failure(core::Error{
+            core::ErrorCode::InvalidState,
+            "M18_SOURCE_MUTATION_REENTRANT_EPOCH_DENIED"});
     if(!m18MutationAdmission_)return core::Status::success();
     if(QThread::currentThread()!=thread())
         return core::Status::failure(core::Error{
             core::ErrorCode::InvalidState,
             "M18_SOURCE_MUTATION_REQUIRES_QT_OWNER_THREAD"});
-    if(m18SourceAdmissionActive_||m18SourcePublicationActive_)
-        return core::Status::failure(core::Error{
-            core::ErrorCode::InvalidState,
-            "M18_SOURCE_MUTATION_REENTRANT_EPOCH_DENIED"});
     m18SourceAdmissionActive_=true;
     M18ScopedAuditionMutation scoped{&m18SourceAdmissionActive_};
     try{return m18MutationAdmission_(operation);}
@@ -381,15 +382,20 @@ AuditionSourceSelector::raw_source_snapshot() const
 core::Status AuditionSourceSelector::source_committed(
     const core::ResourceReference& source,
     const dsp::RawDcObservationRequest* raw_dc_request,
-    RawRetention raw_retention)
+    RawRetention raw_retention,
+    RawAllocationAdmission raw_admission)
 {
-    if((raw_dc_request||raw_retention==RawRetention::retain_immutable)
+    if((raw_dc_request||raw_admission||raw_retention==RawRetention::retain_immutable)
         &&QThread::currentThread()!=thread())
         return unavailable("RP_RAW_DC_REQUIRES_OWNER_THREAD");
+    if(raw_admission&&raw_retention!=RawRetention::retain_immutable)
+        return unavailable("RP_RAW_ALLOCATION_POLICY_REQUIRES_RETENTION");
+    if(m18MutationAdmission_&&raw_retention==RawRetention::retain_immutable&&!raw_admission)
+        return unavailable("RP_RAW_RETENTION_REQUIRES_ALLOCATION_POLICY");
     if(const auto admission=admit_m18_source_mutation("source_committed");
        !admission)return admission;
     M18ScopedAuditionMutation lifetime{
-        m18MutationAdmission_?&m18SourcePublicationActive_:nullptr};
+        (m18MutationAdmission_||raw_admission)?&m18SourcePublicationActive_:nullptr};
     (void)lifetime;
     // An admitted source replacement retires the previous diagnostic even
     // if later transport/decoding work fails. Refused admission is a no-op.
@@ -427,7 +433,7 @@ core::Status AuditionSourceSelector::source_committed(
         }
     }
 
-    auto materialized = materialize_prepared(source,raw_dc_request,raw_retention);
+    auto materialized = materialize_prepared(source,raw_dc_request,raw_retention,raw_admission);
     if (!materialized) {
         fail_closed(*materialized.error());
         return materialized;
@@ -1035,13 +1041,22 @@ core::Status AuditionSourceSelector::prepare_realization(
 core::Status AuditionSourceSelector::materialize_prepared(
     const core::ResourceReference& source,
     const dsp::RawDcObservationRequest* raw_dc_request,
-    RawRetention raw_retention)
+    RawRetention raw_retention,
+    const RawAllocationAdmission& raw_admission)
 {
     auto resource = platform::windows::WindowsResourceReader::open_read_only(source);
     if (!resource) return core::Status::failure(*resource.error());
     auto reader = audio::WavReader::open(std::move(*resource.value()));
     if (!reader) return core::Status::failure(*reader.error());
     const auto info = (*reader.value())->info();
+    const auto admit_raw_phase=[&](internal::RpPcmPhase phase)->core::Status {
+        if(!raw_admission)return core::Status::success();
+        try{return raw_admission(RawAllocationRequest{source,sourceEpoch_,
+            info.audio_format(),info.frame_count(),phase});}
+        catch(...){return unavailable("RP_RAW_ALLOCATION_POLICY_THROWN");}
+    };
+    if(const auto allowed=admit_raw_phase(internal::RpPcmPhase::before_source_decode);!allowed)
+        return allowed;
     auto decoded = audio::AudioBuffer::create(
         info.audio_format(), audio::FrameDomainId::SOURCE_PROCESSING_RATE,
         core::FrameIndex{0}, info.frame_count());
@@ -1090,6 +1105,8 @@ core::Status AuditionSourceSelector::materialize_prepared(
         *chain.value(), std::vector<dsp::ModuleExecutionBinding>{},
         *core::FrameCount::create(kRealizationBlockFrames).value());
     if (!request) return core::Status::failure(*request.error());
+    if(const auto allowed=admit_raw_phase(internal::RpPcmPhase::decoded_raw_resident);!allowed)
+        return allowed;
     auto rendered = render::render_preview(*request.value(), *registry.value());
     if (!rendered) return core::Status::failure(*rendered.error());
     // Move the existing decoded buffer only after successful native render.
