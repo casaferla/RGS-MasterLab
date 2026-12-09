@@ -12854,8 +12854,8 @@ void ProjectSessionTest::rpDcPrototypeArchiveRoundtrip()
         QVERIFY(!bound.value()->current_for_owner(coordinator,72U,coordinator.revision()));
         QVERIFY(!bound.value()->current_for_owner(coordinator,71U,coordinator.revision()+1U));
         const auto revision=coordinator.revision();
-        QVERIFY(!RpDcReopenSourceDispatch::capture(fresh.selector,*bound.value(),exactArchive,coordinator,72U,revision));
-        auto dispatch=RpDcReopenSourceDispatch::capture(fresh.selector,*bound.value(),exactArchive,
+        QVERIFY(!RpDcReopenSourceDispatch::capture(fresh.selector,fresh.source,*bound.value(),exactArchive,coordinator,72U,revision));
+        auto dispatch=RpDcReopenSourceDispatch::capture(fresh.selector,fresh.source,*bound.value(),exactArchive,
             coordinator,71U,revision);
         QVERIFY(dispatch);
         const auto* ready=bound.value()->current_for_owner(coordinator,71U,revision);
@@ -12870,11 +12870,14 @@ void ProjectSessionTest::rpDcPrototypeArchiveRoundtrip()
             return core::Result<std::shared_ptr<const void>>::success(std::make_shared<const int>(1));
         });
         fresh.source.set_private_m18_source_candidate_preflight([&](const audio::SourceResource& candidate){
-            return dispatch.value()->preflight(fresh.selector,candidate);
+            return dispatch.value()->preflight(fresh.selector,fresh.source,candidate);
         });
         fresh.source.set_private_m18_checked_source_committed_handler([&](const core::ResourceReference& resource){
             return dispatch.value()->consume(fresh.selector,fresh.source,resource);
         });
+        const auto& originalSource=*session.source.source_resource();
+        QVERIFY(!dispatch.value()->preflight(fresh.selector,fresh.source,originalSource));
+        QVERIFY(!dispatch.value()->consume(fresh.selector,fresh.source,originalSource.reference()));
         QVERIFY(fresh.transport.stop_and_clear());
         fresh.source.selectSource(QUrl::fromLocalFile(path));
         QVERIFY(fresh.source.has_source());

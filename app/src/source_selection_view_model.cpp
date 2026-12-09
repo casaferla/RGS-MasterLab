@@ -338,6 +338,7 @@ core::Status SourceSelectionViewModel::adopt_probed_source(
         // on refusal and prevent callbacks from replacing their own gate.
         M18ScopedSourcePublication checking{&m18SourceAdmitting_};
         try {
+            M18ScopedSourcePublication callback{&rpCandidatePreflightActive_};
             const auto admitted=m18SourceCandidatePreflight_(candidate);
             if(!admitted)return admitted;
         }catch(...){return core::Status::failure(core::Error{
@@ -397,6 +398,7 @@ core::Status SourceSelectionViewModel::adopt_probed_source(
             core::ErrorCode::InvalidState,
             "M18_SOURCE_PRODUCT_DISPATCHER_THROWN"});
         try {
+            M18ScopedSourcePublication callback{&rpCheckedDispatchActive_};
             dispatched=m18CheckedSourceCommittedHandler_(
                 source_->reference());
         }catch(...) {}

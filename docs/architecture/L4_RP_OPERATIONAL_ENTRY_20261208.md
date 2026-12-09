@@ -311,3 +311,6 @@ Writer: derive prospective SOURCE selector epoch from actual guarded selector ow
 
 
 Writer: one-use scoped Restore reopen offer bridges exact current asynchronous archive readback and the existing status-bearing SourceSelection checked dispatcher. Preflight checks prospective selector epoch and probed metadata before starting SOURCE batch; consume clears offer before admission, moves only shared owners, refuses stale or repeated use, no fallback to uncorrected PREPARED. Actual native SourceSelection fixture uses checked callback and test batch token, verifies same leased PCM owners/no second decode and repeated picker refusal. Not yet wired to actual Main/physical Project batch; fixture is explicitly not a physical lease witness. No persistent format admission or public Open path.
+
+
+Writer: restrict one-use reopen offer to exact SourceSelection and selector owners and the actual scoped candidate-preflight and checked-dispatch callback phases; merely having callbacks installed no longer permits invoking the offer out of phase. SourceSelection's ordinary physical admission and callback ordering are unchanged, flags are RAII and private. Native fixture checks direct out-of-phase preflight/consume refuse before genuine checked adoption. No Main/Project activation.

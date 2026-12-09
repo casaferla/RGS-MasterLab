@@ -18,19 +18,22 @@ public:
     RpDcReopenSourceDispatch(RpDcReopenSourceDispatch&&)=default;
     RpDcReopenSourceDispatch& operator=(RpDcReopenSourceDispatch&&)=delete;
     [[nodiscard]] static R capture(const AuditionSourceSelector& selector,
-        const RpDcReopenArchiveRequest& request,const Snapshot& archive,
+        const SourceSelectionViewModel& source,const RpDcReopenArchiveRequest& request,const Snapshot& archive,
         const RpDcReopenCoordinator& coordinator,std::uint64_t liveOwnerEpoch,
         std::uint64_t revision) {
-        if(QThread::currentThread()!=selector.thread()||!selector.m18_mutation_admission_installed())
+        if(QThread::currentThread()!=selector.thread()||QThread::currentThread()!=source.thread()||
+           !selector.m18_mutation_admission_installed())
             return R::failure(error("RP_REOPEN_DISPATCH_OWNER"));
         const auto* staged=request.current_for_owner(coordinator,liveOwnerEpoch,revision);
         if(!staged||!request.matches(archive,*staged))
             return R::failure(error("RP_REOPEN_DISPATCH_STALE"));
-        return R::success(RpDcReopenSourceDispatch{selector,request,archive,*staged});
+        return R::success(RpDcReopenSourceDispatch{selector,source,request,archive,*staged});
     }
     [[nodiscard]] core::Status preflight(const AuditionSourceSelector& selector,
-        const audio::SourceResource& candidate) {
-        if(QThread::currentThread()!=selector.thread()||&selector!=selector_)
+        const SourceSelectionViewModel& source,const audio::SourceResource& candidate) {
+        if(QThread::currentThread()!=selector.thread()||QThread::currentThread()!=source.thread()||
+           &selector!=selector_||&source!=source_||!source.rpCandidatePreflightActive_||
+           !source.m18SourceAdmitting_||source.m18SourcePublishing_)
             return core::Status::failure(error("RP_REOPEN_DISPATCH_OWNER"));
         if(!staged_||checked_||!request_.matches_probed_for_owner(selector,candidate)){
             staged_.reset();
@@ -42,7 +45,8 @@ public:
     [[nodiscard]] core::Status consume(AuditionSourceSelector& selector,
         const SourceSelectionViewModel& source,const core::ResourceReference& committed) {
         if(QThread::currentThread()!=selector.thread()||QThread::currentThread()!=source.thread()||
-           &selector!=selector_)
+           &selector!=selector_||&source!=source_||!source.rpCheckedDispatchActive_||
+           !source.m18SourcePublishing_||source.m18SourceAdmitting_)
             return core::Status::failure(error("RP_REOPEN_DISPATCH_OWNER"));
         // Clear the offer before any M18 callback/Qt signal. Even a failed
         // physical child admission consumes it; no implicit retry/fallback
@@ -58,10 +62,11 @@ public:
     }
 private:
     RpDcReopenSourceDispatch(const AuditionSourceSelector& selector,
-        const RpDcReopenArchiveRequest& request,Snapshot archive,const RpDcReopenJob::Staged& staged)
-        :selector_(&selector),request_(request),archive_(std::move(archive)),staged_(staged){}
+        const SourceSelectionViewModel& source,const RpDcReopenArchiveRequest& request,Snapshot archive,const RpDcReopenJob::Staged& staged)
+        :selector_(&selector),source_(&source),request_(request),archive_(std::move(archive)),staged_(staged){}
     static core::Error error(const char* reason){return {core::ErrorCode::InvalidState,reason};}
     const AuditionSourceSelector* selector_;
+    const SourceSelectionViewModel* source_;
     RpDcReopenArchiveRequest request_;
     Snapshot archive_;
     std::optional<RpDcReopenJob::Staged> staged_;

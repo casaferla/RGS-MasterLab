@@ -17,6 +17,7 @@
 namespace rgsml::app {
 
 class PlaybackTransportViewModel;
+namespace internal { class RpDcReopenSourceDispatch; }
 class SourceSelectionViewModel final : public QObject {
     Q_OBJECT
     Q_PROPERTY(bool hasSource READ has_source NOTIFY sourceChanged)
@@ -108,6 +109,7 @@ signals:
     void errorChanged();
 
 private:
+    friend class internal::RpDcReopenSourceDispatch;
     [[nodiscard]] core::Status admit_m18_source_mutation(
         const char* operation) const;
     void publish_error(const QString& message);
@@ -133,6 +135,10 @@ private:
     // Inert until a shared M18 owner gate is explicitly installed.
     mutable bool m18SourceAdmitting_{false};
     bool m18SourcePublishing_{false};
+    // Distinguish the actual checked callbacks from other admission and
+    // synchronous notification phases. Only scoped restore offers inspect these.
+    bool rpCandidatePreflightActive_{false};
+    bool rpCheckedDispatchActive_{false};
     SourceCommittedHandler sourceCommittedHandler_;
     M18CheckedSourceCommittedHandler m18CheckedSourceCommittedHandler_;
 };
