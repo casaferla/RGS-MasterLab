@@ -8,6 +8,7 @@
 #include "internal/rp_dc_restoration_projection.hpp"
 #include "internal/rp_dc_persistence_recipe.hpp"
 #include "internal/rp_dc_reopen_job.hpp"
+#include "internal/rp_dc_reopen_coordinator.hpp"
 #include "internal/rp_pcm_memory_policy.hpp"
 #include "internal/rp_pcm_phase_admission.hpp"
 #include "internal/rp_pcm_lifetime_tracker.hpp"
@@ -1727,6 +1728,33 @@ void AuditionSourceSelectorTest::rpDcReopenStagesNativePairWithoutPublication()
         QCOMPARE(healthySession.collect(),std::size_t{0});
     }
     QCOMPARE(healthySession.collect(),std::size_t{2});
+    {
+        using Coordinator=RpDcReopenCoordinator;
+        using State=Coordinator::State;
+        Coordinator coordinator{healthySession};
+        const auto start=[&](bool admitted){
+            const auto a=sample(),b=sample();
+            return coordinator.start(*job.value(),150U,0,admitted,true,Coordinator::Profile::balanced,
+                a,a.at,b,b.at);
+        };
+        QVERIFY(!start(false));
+        QVERIFY(start(true));
+        QVERIFY(!start(true));
+        QTRY_VERIFY((coordinator.poll(150U,true),!coordinator.busy()));
+        QVERIFY(coordinator.state()==State::ready);
+        const auto rev=coordinator.revision();
+        QVERIFY(coordinator.current(150U,rev,*sourceId.value(),ref,nextEpoch,*recipe.value()));
+        QVERIFY(!coordinator.current(151U,rev,*sourceId.value(),ref,nextEpoch,*recipe.value()));
+        QVERIFY(!coordinator.current(150U,rev+1U,*sourceId.value(),ref,nextEpoch,*recipe.value()));
+        QVERIFY(coordinator.poll(151U,true));
+        QVERIFY(coordinator.state()==State::stale);
+        QCOMPARE(healthySession.outstanding(),std::size_t{0});
+        QVERIFY(start(true));
+        coordinator.discard();
+        QTRY_VERIFY((coordinator.poll(150U,true),!coordinator.busy()));
+        QVERIFY(coordinator.state()==State::idle);
+        QCOMPARE(healthySession.outstanding(),std::size_t{0});
+    }
     QVERIFY(QFile::remove(path));
     QVERIFY(QFile::copy(altered,path));
     const auto good3=sample(),good4=sample();
