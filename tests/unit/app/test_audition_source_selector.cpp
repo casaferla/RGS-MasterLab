@@ -196,6 +196,7 @@ private slots:
     void rpPcmPhaseAdmissionUsesFreshSharedLedger();
     void rpPcmLeaseSurvivesActualSharedOwners();
     void rpActualSelectorPublishesLeasedRawAndPrepared();
+    void rpRawAuditionUsesExactOwnerAndSourceCue();
     void rpProductRawPreviewCheckedSourceLifecycle();
     void rpRetainedMarginFollowsRealPcmLifetime();
     void rpRawCoordinatorRefusesUnknownOrInsufficientResources();
@@ -1221,6 +1222,76 @@ void AuditionSourceSelectorTest::rpProductRawPreviewCheckedSourceLifecycle()
     old.reset();
     QCOMPARE(rp.collect(),std::size_t{1});
     QCOMPARE(rp.outstanding(),std::size_t{2});
+}
+
+void AuditionSourceSelectorTest::rpRawAuditionUsesExactOwnerAndSourceCue()
+{
+    using Selector=app::AuditionSourceSelector;
+    using Target=app::AuditionTarget;
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const auto path=write_valid_wav(directory,QStringLiteral("rp-audition.wav"),1,48000,2);
+    QVERIFY(!path.isEmpty());
+    auto service=std::make_unique<FakePlaybackService>();
+    auto* observed=service.get();
+    app::PlaybackTransportViewModel transport{std::move(service)};
+    std::shared_ptr<const void> installedOwner;
+    double installedFirst=0.0;
+    transport.set_pcm_prepare_handler([&](audio::AudioBufferView view,
+        std::shared_ptr<const void> owner,std::optional<core::RealizationId> id){
+        installedOwner=std::move(owner);
+        installedFirst=view.channel(0).value()->front();
+        observed->state=core::PlaybackState::STOPPED;
+        observed->position=view.absolute_start_frame();
+        observed->duration=*core::FrameCount::create(view.absolute_end_frame().value()).value();
+        observed->loop.reset();
+        observed->audibleRealization=id?core::AudibleRealizationState{core::AudibleHandoffPhase::NEW,id}:
+            core::AudibleRealizationState{};
+        return core::Status::success();
+    });
+    Selector selector{&transport};
+    unsigned admissions=0;
+    selector.set_private_m18_mutation_admission([&](const char*){
+        ++admissions;return core::Status::success();
+    });
+    QVERIFY(!selector.switch_to(Target::RAW));
+    QCOMPARE(admissions,0U);
+    const auto resource=reference_for(path);
+    QVERIFY(selector.source_committed(resource,nullptr,Selector::RawRetention::retain_immutable,
+        [](const Selector::RawAllocationRequest&){return core::Status::success();}));
+    auto raw=selector.raw_source_snapshot();
+    QVERIFY(raw&&raw->pcm);
+    QVERIFY(selector.set_processed_realization(realization(0,32)));
+    const auto id=selector.processed_realization_id();
+    const auto loop=*core::FrameRange::create(core::FrameIndex{2},core::FrameIndex{20}).value();
+    selector.set_source_loop_provider([&]{return std::optional{loop};});
+    QVERIFY(selector.switch_to(Target::PREPARED));
+    transport.playOrResume();
+    observed->position=core::FrameIndex{8};
+    QVERIFY(selector.switch_to(Target::RAW));
+    QCOMPARE(selector.active_target(),std::optional{Target::RAW});
+    QCOMPARE(selector.active_target_label(),QStringLiteral("RAW"));
+    QVERIFY(installedOwner.get()==raw->pcm.get());
+    QCOMPARE(installedFirst,1.0/32768.0);
+    QCOMPARE(observed->position.value(),std::int64_t{8});
+    QCOMPARE(observed->state,core::PlaybackState::PLAYING);
+    QVERIFY(observed->loop==std::optional{loop});
+    QVERIFY(!observed->audibleRealization.realizationId);
+    QCOMPARE(selector.processed_realization_id(),id);
+    QVERIFY(!selector.capture_terminal_activation_intent());
+    const auto before=admissions;
+    QVERIFY(selector.switch_to(Target::RAW));
+    QCOMPARE(admissions,before);
+    QVERIFY(selector.switch_to(Target::PROCESSED));
+    QCOMPARE(observed->audibleRealization.realizationId,id);
+    QVERIFY(selector.switch_to(Target::PREPARED));
+    QVERIFY(selector.source_committed(resource));
+    QVERIFY(!selector.raw_available());
+    QVERIFY(selector.switch_to(Target::PREPARED));
+    const auto beforeRefusal=admissions;
+    QVERIFY(!selector.switch_to(Target::RAW));
+    QCOMPARE(admissions,beforeRefusal);
+    QCOMPARE(selector.active_target(),std::optional{Target::PREPARED});
 }
 
 void AuditionSourceSelectorTest::rpActualSelectorPublishesLeasedRawAndPrepared()

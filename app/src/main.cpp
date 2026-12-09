@@ -1118,6 +1118,9 @@ int main(int argc, char* argv[])
                 return rgsml::render::AuditionTarget::PREPARED;
             }
             switch (*target) {
+            case rgsml::app::AuditionTarget::RAW:
+                // No compressor telemetry belongs to RAW. PREPARED here
+                // is the existing non-PROCESSED telemetry suppression.
             case rgsml::app::AuditionTarget::PREPARED:
                 return rgsml::render::AuditionTarget::PREPARED;
             case rgsml::app::AuditionTarget::PROCESSED:

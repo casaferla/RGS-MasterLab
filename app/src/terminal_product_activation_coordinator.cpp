@@ -206,7 +206,8 @@ void TerminalProductActivationCoordinator::begin_activation()
     // PREPARED and REFERENCE are comparison targets, not M17 failures.
     // Render Master requests an exact PROCESSED owner first. The existing
     // sink and M18 admission guards remain authoritative.
-    if(selector_->active_target()==AuditionTarget::PREPARED
+    if(selector_->active_target()==AuditionTarget::RAW
+       ||selector_->active_target()==AuditionTarget::PREPARED
        ||selector_->active_target()==AuditionTarget::GOLD) {
         if(!selector_->processed_available()) {
             view_->clearAudioError();

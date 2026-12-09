@@ -35,6 +35,8 @@ constexpr std::int64_t kRealizationBlockFrames = 4096;
         return QStringLiteral("PROCESSED");
     case AuditionTarget::GOLD:
         return QStringLiteral("GOLD");
+    case AuditionTarget::RAW:
+        return QStringLiteral("RAW");
     }
     return QStringLiteral("NONE");
 }
@@ -367,6 +369,15 @@ std::optional<dsp::RawDcObservation> AuditionSourceSelector::raw_dc_observation(
        !rawDcObservation_->matches_current_request(current))
         return std::nullopt;
     return rawDcObservation_;
+}
+
+bool AuditionSourceSelector::raw_available() const noexcept
+{
+    // This private predicate is also needed during an authorized owner
+    // mutation, when external raw_source_snapshot() must remain blocked.
+    return QThread::currentThread()==thread()&&source_&&prepared_&&rawSource_&&
+        rawSource_->pcm&&rawSource_->selector_source_epoch==sourceEpoch_&&
+        rawSource_->resource.same_resource_identity(*source_);
 }
 
 std::optional<AuditionSourceSelector::RawSourceSnapshot>
@@ -720,6 +731,10 @@ core::Status AuditionSourceSelector::switch_to(AuditionTarget target)
         return core::Status::failure(core::Error{
             core::ErrorCode::InvalidState,
             "M18_AUDITION_SWITCH_WRONG_OWNER_THREAD"});
+    // RAW is only admitted for a guarded, current immutable source.
+    // In particular a missing RAW is not a reason to clear PREPARED.
+    if(target==AuditionTarget::RAW&&(!raw_available()||!m18MutationAdmission_))
+        return unavailable("RP_RAW_AUDITION_REQUIRES_CURRENT_GUARDED_RAW");
     if(m18MutationAdmission_) {
         if(activeTarget_==target)return core::Status::success();
         if((target==AuditionTarget::PREPARED &&!prepared_)
@@ -764,7 +779,8 @@ core::Status AuditionSourceSelector::switch_to_after_authorized_mutation(
 {
     if(const auto retired=retire_private_transfer_audition();!retired)return retired;
     offlineProcessedAuthority_.reset();
-    if ((target == AuditionTarget::PREPARED && !prepared_)
+    if ((target == AuditionTarget::RAW && !raw_available())
+        || (target == AuditionTarget::PREPARED && !prepared_)
         || (target == AuditionTarget::PROCESSED && !processed_)
         || (target == AuditionTarget::GOLD && !gold_)) {
         return unavailable("The requested audition target has no authoritative realization.");
@@ -787,8 +803,9 @@ core::Status AuditionSourceSelector::switch_to_after_authorized_mutation(
     // an M16 proof, or touch the terminal/REFERENCE route. If the new source
     // is structurally incompatible, preserve the legacy stop/reprepare path.
     if (researchP2SeamlessTargetSwitch_ && wasPlaying && activeTarget_
-        && *activeTarget_ != AuditionTarget::GOLD
-        && target != AuditionTarget::GOLD && prepared_ && processed_) {
+        && (*activeTarget_ == AuditionTarget::PREPARED || *activeTarget_ == AuditionTarget::PROCESSED)
+        && (target == AuditionTarget::PREPARED || target == AuditionTarget::PROCESSED)
+        && prepared_ && processed_) {
         const auto current = *activeTarget_ == AuditionTarget::PREPARED
             ? prepared_ : processed_;
         const auto incoming = target == AuditionTarget::PREPARED
@@ -863,6 +880,11 @@ core::Status AuditionSourceSelector::switch_to_after_authorized_mutation(
         if (preparedStatus && goldCue_.value() > 0) {
             preparedStatus = playback_->seek_target_frame(goldCue_);
         }
+    } else if(target==AuditionTarget::RAW) {
+        playback_->set_source_derived_active(true);
+        const auto owner=rawSource_->pcm;
+        const auto view=owner->view();
+        preparedStatus=prepare_source_pcm(view,view.absolute_range(),owner,std::nullopt);
     } else {
         playback_->set_source_derived_active(true);
         const auto& real =
@@ -1017,7 +1039,15 @@ core::Status AuditionSourceSelector::prepare_realization(
     std::shared_ptr<const void> lifetime,
     std::optional<core::RealizationId> realizationId)
 {
-    const auto range = realization.render_window();
+    return prepare_source_pcm(realization.view(),realization.render_window(),
+        std::move(lifetime),realizationId);
+}
+
+core::Status AuditionSourceSelector::prepare_source_pcm(
+    audio::AudioBufferView view,core::FrameRange range,
+    std::shared_ptr<const void> lifetime,
+    std::optional<core::RealizationId> realizationId)
+{
     if (sourceDerivedCue_.value() == range.end().value()) {
         sourceDerivedCue_ = range.begin();
     }
@@ -1025,7 +1055,7 @@ core::Status AuditionSourceSelector::prepare_realization(
         return unavailable("Source cue is outside the available realization range.");
     }
     auto prepared = playback_->prepare_pcm(
-        realization.view(), std::move(lifetime), realizationId);
+        view, std::move(lifetime), realizationId);
     if (!prepared) {
         return prepared;
     }

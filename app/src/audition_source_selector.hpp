@@ -26,6 +26,7 @@ enum class AuditionTarget {
     PREPARED,
     PROCESSED,
     GOLD,
+    RAW, // separate native source PCM, never a MASTER realization
 };
 
 class AuditionSourceSelector final : public QObject {
@@ -50,6 +51,7 @@ public:
         QObject* parent = nullptr);
     ~AuditionSourceSelector() noexcept override;
 
+    [[nodiscard]] bool raw_available() const noexcept;
     [[nodiscard]] bool prepared_available() const noexcept;
     [[nodiscard]] bool processed_available() const noexcept;
     [[nodiscard]] bool gold_available() const noexcept;
@@ -232,6 +234,10 @@ private:
         const render::RenderResult& realization,
         std::shared_ptr<const void> lifetime = nullptr,
         std::optional<core::RealizationId> realizationId = std::nullopt);
+    [[nodiscard]] core::Status prepare_source_pcm(
+        audio::AudioBufferView view, core::FrameRange range,
+        std::shared_ptr<const void> lifetime,
+        std::optional<core::RealizationId> realizationId);
     [[nodiscard]] core::Status materialize_prepared(
         const core::ResourceReference& source,
         const dsp::RawDcObservationRequest* raw_dc_request,
