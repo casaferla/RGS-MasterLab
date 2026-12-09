@@ -1,6 +1,8 @@
 #pragma once
 #include "rp_raw_dc_owner_request.hpp"
 #include "rp_pcm_lifetime_tracker.hpp"
+#include "offline_batch_executor.hpp"
+#include <functional>
 #include "../audition_source_selector.hpp"
 #include <rgsml/dsp/dc_correction.hpp>
 #include <bit>
@@ -60,8 +62,15 @@ public:
     };
     // Worker uses only captured immutable values. The caller must acquire
     // the corresponding lease from the owner coordinator BEFORE this call.
+    // Optional reuse of AM-PAR's generic executor for two independent,
+    // already-admitted read-only verification scans. The caller must own
+    // this executor on its offline coordinator thread, reserve all batch
+    // overhead and choose controls before dispatch. No second PCM is
+    // allocated by the verification batch. Default remains serial.
     [[nodiscard]] core::Result<Materialization> materialize(const RpPcmLease& lease,
-        core::FrameCount block)const {
+        core::FrameCount block,offline::OfflineBatchExecutor* verification_executor=nullptr,
+        const offline::BatchControls& controls={},offline::BatchReceipt* receipt=nullptr)const {
+        if(receipt)*receipt={};
         using Out=core::Result<Materialization>;
         const auto fail=[](const char* reason){return Out::failure(core::Error{
             core::ErrorCode::InvalidState,reason});};
@@ -87,12 +96,28 @@ public:
                     ++changed[channel];
             }
         }
-        auto before=dsp::observe_dc_mean(input,request_.source_range,request_.analysis_range);
-        auto after=dsp::observe_dc_mean(view,request_.source_range,request_.analysis_range);
-        if(!before||!after)return fail("RP_DC_CANDIDATE_OBSERVATION_FAILED");
+        using Observation=core::Result<dsp::DcMeanObservation>;
+        const auto measure=[this](audio::AudioBufferView signal){
+            return dsp::observe_dc_mean(signal,request_.source_range,request_.analysis_range);
+        };
+        offline::BatchReceipt observed{};
+        auto observations=[&]()->std::pair<Observation,Observation>{
+            if(!verification_executor)return {measure(input),measure(view)};
+            // Both views remain immutable and alive until the synchronous
+            // batch drains. Each measurement preserves its own reduction
+            // order; there is no split or reassociation of the DC sum.
+            std::vector<std::function<Observation()>> jobs;
+            jobs.emplace_back([&]{return measure(input);});
+            jobs.emplace_back([&]{return measure(view);});
+            auto ordered=verification_executor->execute_with_controls(jobs,controls,&observed);
+            return {std::move(ordered[0]),std::move(ordered[1])};
+        }();
+        if(!observations.first||!observations.second)return fail("RP_DC_CANDIDATE_OBSERVATION_FAILED");
         auto pcm=attach_rp_pcm_lease(std::move(*output.value()),lease);
-        return Out::success(Materialization{raw_,predecessor_,request_,parameters_,std::move(pcm),
-            changed,*before.value(),*after.value()});
+        auto result=Out::success(Materialization{raw_,predecessor_,request_,parameters_,std::move(pcm),
+            changed,*observations.first.value(),*observations.second.value()});
+        if(receipt)*receipt=observed;
+        return result;
     }
     // No installation here. Freshness includes the old PREPARED owner as
     // well as RAW and M18; no stale overwrite of a newer accepted repair.

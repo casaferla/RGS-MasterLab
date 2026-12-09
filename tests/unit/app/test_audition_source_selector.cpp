@@ -1531,6 +1531,30 @@ void AuditionSourceSelectorTest::rpDcCorrectionCandidateReservesAndVerifiesWitho
         }
         QVERIFY(result.value()->before().means_fs[0]&&result.value()->after().means_fs[0]);
         QCOMPARE(*result.value()->before().means_fs[0]-*result.value()->after().means_fs[0],offsets[0]);
+        // Qualification-only offline batch. The second candidate has its
+        // own lease; the two read-only verification jobs share its views.
+        auto parallelLease=acquire(captured.value()->allocation_request());
+        QVERIFY(parallelLease);
+        {
+            app::offline::OfflineBatchExecutor executor;
+            app::offline::BatchReceipt receipt;
+            auto parallel=captured.value()->materialize(parallelLease,*block.value(),&executor,{},&receipt);
+            QVERIFY(parallel);
+            QVERIFY(receipt.reconciled());
+            QCOMPARE(receipt.jobs,std::uint32_t{2});
+            QVERIFY(captured.value()->current(selector,source,fanout,*parallel.value()));
+            QVERIFY(parallel.value()->changed_samples()==result.value()->changed_samples());
+            QVERIFY(parallel.value()->before().means_fs==result.value()->before().means_fs);
+            QVERIFY(parallel.value()->after().means_fs==result.value()->after().means_fs);
+            const auto ps=parallel.value()->pcm()->view().channel(0);
+            QVERIFY(ps);
+            QCOMPARE(ps.value()->size(),samples.value()->size());
+            for(std::size_t i=0;i<ps.value()->size();++i)
+                QCOMPARE(std::bit_cast<std::uint64_t>((*ps.value())[i]),
+                         std::bit_cast<std::uint64_t>((*samples.value())[i]));
+        }
+        parallelLease.reset();
+        QCOMPARE(session.collect(),std::size_t{1});
         QCOMPARE((*selector.prepared_realization_snapshot()->view().channel(0).value())[2],3.0/32768.0);
         QVERIFY(selector.set_prepared_realization(realization(0,64)));
         QVERIFY(!captured.value()->current(selector,source,fanout,*result.value()));
