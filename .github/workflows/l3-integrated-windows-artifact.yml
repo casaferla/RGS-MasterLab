@@ -291,7 +291,7 @@ jobs:
           $code=$LASTEXITCODE
           if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report -Tail 100 | Write-Host }
           if ($code -ne 0 -or !(Test-Path -LiteralPath $report)) { throw "RP_OWNER_TEST_FAILURE=$code" }
-          foreach ($marker in @('rpRawDcObservationUsesDecodedSource','rpRawDcOwnerRequestUsesSelectedMetadata','rpRawDcBoundProductSourceGeneration','rpImmutableRawRetentionUsesActualDecode','rpNativePcmMemoryProjectionCountsOnlyNewBytes','rpPcmPhaseAdmissionUsesFreshSharedLedger','rpRawAllocationPolicyGuardsActualDecodeAndRender','rpPcmLeaseSurvivesActualSharedOwners','rpActualSelectorPublishesLeasedRawAndPrepared','rpRawCoordinatorRefusesUnknownOrInsufficientResources','rpProductRawPreviewCheckedSourceLifecycle','rpRetainedMarginFollowsRealPcmLifetime','rpRawAuditionUsesExactOwnerAndSourceCue','rpParkRestoreRequiresStoppedNativeAudition','rpRawDcSnapshotJobRejectsStaleOwnerAndRequest','rpRawDcSnapshotJobUsesBoundProductAuthority','rpDcAnalysisCoordinatorExplicitLifecycle','rpRestorationObservationDoesNotClaimRepair','rpDcCorrectionCandidateReservesAndVerifiesWithoutPublication','rpDcInactiveCommitRejectsStaleAndRetainsOwner','rpDcCompanionAdmissionChargesSameLedger','rpChangedCoverageBoundsFragmentedRepairs','rpDcRepairWorkerLifecycle')) {
+          foreach ($marker in @('rpRawDcObservationUsesDecodedSource','rpRawDcOwnerRequestUsesSelectedMetadata','rpRawDcBoundProductSourceGeneration','rpImmutableRawRetentionUsesActualDecode','rpNativePcmMemoryProjectionCountsOnlyNewBytes','rpPcmPhaseAdmissionUsesFreshSharedLedger','rpRawAllocationPolicyGuardsActualDecodeAndRender','rpPcmLeaseSurvivesActualSharedOwners','rpActualSelectorPublishesLeasedRawAndPrepared','rpRawCoordinatorRefusesUnknownOrInsufficientResources','rpProductRawPreviewCheckedSourceLifecycle','rpRetainedMarginFollowsRealPcmLifetime','rpRawAuditionUsesExactOwnerAndSourceCue','rpParkRestoreRequiresStoppedNativeAudition','rpRawDcSnapshotJobRejectsStaleOwnerAndRequest','rpRawDcSnapshotJobUsesBoundProductAuthority','rpDcAnalysisCoordinatorExplicitLifecycle','rpRestorationObservationDoesNotClaimRepair','rpDcCorrectionCandidateReservesAndVerifiesWithoutPublication','rpDcInactiveCommitRejectsStaleAndRetainsOwner','rpDcExclusiveCommitUsesPhysicalFanout','rpDcCompanionAdmissionChargesSameLedger','rpChangedCoverageBoundsFragmentedRepairs','rpDcRepairWorkerLifecycle')) {
             if (!(Select-String -LiteralPath $report -Pattern "PASS\s+:.*::$marker\(" -Quiet)) { throw "RP_OWNER_WITNESS_MISSING=$marker" }
           }
       - name: Verify RP SOURCE candidate preflight and legacy selection lifecycle
@@ -468,6 +468,25 @@ jobs:
           if ('${{ contains(github.event.head_commit.message, '[dsp=mbeq-owner]') }}' -eq 'true') {
             if (!(Select-String -LiteralPath (Join-Path $env:RUNNER_TEMP 'l3-unit-rgsml_mastering_chain_state_tests.txt') -Pattern 'PASS\s+:.*::multibandEqOrdinaryOwnerAndExactIdentity\(\)' -Quiet)) { throw 'L3_MBEQ_OWNER_WITNESS_MISSING' }
             if (!(Select-String -LiteralPath (Join-Path $env:RUNNER_TEMP 'l3-unit-rgsml_l3_m12_project_carrier_tests.txt') -Pattern 'PASS\s+:.*::multibandEqArchivePreserves32BandIdentity\(\)' -Quiet)) { throw 'L3_MBEQ_ARCHIVE_RENDER_WITNESS_MISSING' }
+          }
+      - name: Verify RP physical owner and ordinary ProjectSession safeguards
+        if: contains(github.event.head_commit.message, '[rp=owner]')
+        shell: pwsh
+        run: |
+          $env:PATH="$env:GITHUB_WORKSPACE/6.8.3/msvc2022_64/bin;$env:PATH"
+          $env:RGSML_PLAYBACK_FIR_ROOT=Join-Path $env:GITHUB_WORKSPACE 'build-l3-package/generated/rgsml/fir'
+          $previewReport=Join-Path $env:RUNNER_TEMP 'l3-unit-rgsml_mastering_preview_controller_tests.txt'
+          if (!(Select-String -LiteralPath $previewReport -Pattern 'PASS\s+:.*::testRpRetiresPreviousPreparedPreviewOnly\(' -Quiet)) { throw 'RP_PREVIEW_RETIREMENT_WITNESS_MISSING' }
+          $exe=@(Get-ChildItem build-l3-package -Filter 'rgsml_project_session_tests.exe' -Recurse)
+          if ($exe.Count -ne 1) { throw 'RP_PROJECT_TEST_EXECUTABLE_MISSING' }
+          $report=Join-Path $env:RUNNER_TEMP 'rp-project-owner.txt'
+          $cases=@('rpRuntimePreparedCannotSaveAsUnrepairedSource','rpProjectReplacementRequiresOrdinaryParkedOwner','rpRestorePhysicalEpochAdmitsOnePreparedChild')
+          & $exe[0].FullName @cases -o "$report,txt"
+          $code=$LASTEXITCODE
+          if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report -Tail 100 | Write-Host }
+          if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Totals:.* 0 failed,' -Quiet)) { throw "RP_PROJECT_OWNER_FAILED=$code" }
+          foreach ($marker in $cases) {
+            if (!(Select-String -LiteralPath $report -Pattern "PASS\s+:.*::$marker\(" -Quiet)) { throw "RP_PROJECT_OWNER_WITNESS_MISSING=$marker" }
           }
       - name: Qualify AutoMatch recovery coordinates and per-trial diagnostics
         shell: pwsh
