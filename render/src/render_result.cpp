@@ -25,6 +25,21 @@ RenderResult::RenderResult(
 {
 }
 
+core::Result<RenderResult> RenderResult::wrap_native_prepared_candidate(
+    audio::AudioBuffer&& buffer, audio::AudioFormat expected_format,
+    core::FrameRange expected_range, std::uint64_t predecessor_chain_revision)
+{
+    using R=core::Result<RenderResult>;
+    const auto view=buffer.view();
+    if(view.format()!=expected_format||view.absolute_range()!=expected_range||
+       expected_range.begin().value()!=0||expected_range.end()<=expected_range.begin()||
+       view.timebase().frame_domain_id()!=audio::FrameDomainId::SOURCE_PROCESSING_RATE)
+        return R::failure(core::Error{core::ErrorCode::InvalidArgument,
+            "RP_PREPARED_CANDIDATE_GEOMETRY"});
+    return R::success(RenderResult{std::move(buffer),expected_range,
+        audio::FrameDomainId::SOURCE_PROCESSING_RATE,predecessor_chain_revision,{}});
+}
+
 bool RenderResult::adopt_linked_activity(
     std::unique_ptr<linked_activity::LinkedActivityRenderCapture> capture,
     std::string_view exact_plan_checksum) noexcept

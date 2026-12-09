@@ -328,6 +328,13 @@ public:
     RenderResult& operator=(const RenderResult&) = delete;
     ~RenderResult() = default;
 
+    // Wrap an already materialized full native repair candidate, without a
+    // second render or PCM copy. Geometry only: this is not evidence of
+    // repair consent, source authority, or a MASTER execution signature.
+    [[nodiscard]] static core::Result<RenderResult> wrap_native_prepared_candidate(
+        audio::AudioBuffer&& buffer, audio::AudioFormat expected_format,
+        core::FrameRange expected_range, std::uint64_t predecessor_chain_revision);
+
     [[nodiscard]] bool adopt_linked_activity(
         std::unique_ptr<linked_activity::LinkedActivityRenderCapture> capture,
         std::string_view exact_plan_checksum) noexcept;

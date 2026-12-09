@@ -42,20 +42,24 @@ public:
     class Materialization final {
     public:
         [[nodiscard]] const std::shared_ptr<const audio::AudioBuffer>& pcm()const noexcept{return pcm_;}
+        // Candidate only; no selector/ProjectSession mutation authority.
+        [[nodiscard]] const std::shared_ptr<const render::RenderResult>& prepared_candidate()const noexcept{return prepared_;}
         [[nodiscard]] const std::array<std::uint64_t,2>& changed_samples()const noexcept{return changed_;}
         [[nodiscard]] const dsp::DcMeanObservation& before()const noexcept{return before_;}
         [[nodiscard]] const dsp::DcMeanObservation& after()const noexcept{return after_;}
     private:
         friend class RpDcCorrectionCandidate;
         Materialization(Selector::RawSourceSnapshot raw,std::shared_ptr<const render::RenderResult> predecessor,
-            Request request,dsp::DcCorrectionParameters parameters,std::shared_ptr<const audio::AudioBuffer> pcm,
+            Request request,dsp::DcCorrectionParameters parameters,std::shared_ptr<const render::RenderResult> prepared,
             std::array<std::uint64_t,2> changed,dsp::DcMeanObservation before,dsp::DcMeanObservation after)
             :raw_(std::move(raw)),predecessor_(std::move(predecessor)),request_(std::move(request)),
-             parameters_(parameters),pcm_(std::move(pcm)),changed_(changed),before_(before),after_(after){}
+             parameters_(parameters),prepared_(std::move(prepared)),
+             pcm_(prepared_,&prepared_->buffer()),changed_(changed),before_(before),after_(after){}
         Selector::RawSourceSnapshot raw_;
         std::shared_ptr<const render::RenderResult> predecessor_;
         Request request_;
         dsp::DcCorrectionParameters parameters_;
+        std::shared_ptr<const render::RenderResult> prepared_;
         std::shared_ptr<const audio::AudioBuffer> pcm_;
         std::array<std::uint64_t,2> changed_;
         dsp::DcMeanObservation before_,after_;
@@ -113,8 +117,12 @@ public:
             return {std::move(ordered[0]),std::move(ordered[1])};
         }();
         if(!observations.first||!observations.second)return fail("RP_DC_CANDIDATE_OBSERVATION_FAILED");
-        auto pcm=attach_rp_pcm_lease(std::move(*output.value()),lease);
-        auto result=Out::success(Materialization{raw_,predecessor_,request_,parameters_,std::move(pcm),
+        auto carrier=render::RenderResult::wrap_native_prepared_candidate(
+            std::move(*output.value()),request_.native_format,request_.source_range,
+            predecessor_->chain_revision());
+        if(!carrier)return Out::failure(*carrier.error());
+        auto prepared=attach_rp_pcm_lease(std::move(*carrier.value()),lease);
+        auto result=Out::success(Materialization{raw_,predecessor_,request_,parameters_,std::move(prepared),
             changed,*observations.first.value(),*observations.second.value()});
         if(receipt)*receipt=observed;
         return result;

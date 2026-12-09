@@ -1517,10 +1517,18 @@ void AuditionSourceSelectorTest::rpDcCorrectionCandidateReservesAndVerifiesWitho
     auto lease=acquire(captured.value()->allocation_request());
     QVERIFY(lease);
     QCOMPARE(session.outstanding(),std::size_t{3});
+    std::shared_ptr<const render::RenderResult> retainedCandidate;
     {
         auto result=captured.value()->materialize(lease,*block.value());
         QVERIFY(result);
         QVERIFY(captured.value()->current(selector,source,fanout,*result.value()));
+        retainedCandidate=result.value()->prepared_candidate();
+        QVERIFY(retainedCandidate);
+        QVERIFY(&retainedCandidate->buffer()==result.value()->pcm().get());
+        QVERIFY(retainedCandidate->render_window()==selector.prepared_realization_snapshot()->render_window());
+        QVERIFY(retainedCandidate->frame_domain_id()==audio::FrameDomainId::SOURCE_PROCESSING_RATE);
+        QVERIFY(retainedCandidate->signatures().empty());
+        QCOMPARE(retainedCandidate->chain_revision(),selector.prepared_realization_snapshot()->chain_revision());
         QCOMPARE(result.value()->changed_samples()[0],std::uint64_t{6});
         QCOMPARE(result.value()->changed_samples()[1],std::uint64_t{0});
         const auto samples=result.value()->pcm()->view().channel(0);
@@ -1561,6 +1569,10 @@ void AuditionSourceSelectorTest::rpDcCorrectionCandidateReservesAndVerifiesWitho
         lease.reset();
         QCOMPARE(session.collect(),std::size_t{0});
     }
+    QCOMPARE(session.collect(),std::size_t{0}); // carrier still owns the lease
+    QVERIFY(retainedCandidate);
+    QCOMPARE((*retainedCandidate->view().channel(0).value())[2],2.0/32768.0);
+    retainedCandidate.reset();
     QCOMPARE(session.collect(),std::size_t{1});
 }
 
