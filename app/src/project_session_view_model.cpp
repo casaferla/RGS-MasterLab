@@ -1,5 +1,6 @@
 #include "project_session_view_model.hpp"
 #include "internal/rp_project_restore_marker.hpp"
+#include "internal/rp_dc_project_carrier.hpp"
 #include "internal/project_external_reference.hpp"
 #include "internal/l3_project_p2_draft_preference.hpp"
 #include "internal/l3_ordinary_expanded_project_draft.hpp"
@@ -85,6 +86,16 @@ private:
     return platform::windows::WindowsResourceReader::make_read_reference(
         {path.constData(), static_cast<std::size_t>(path.size())},
         {name.constData(), static_cast<std::size_t>(name.size())});
+}
+
+[[nodiscard]] core::Result<project::ProjectSnapshot> read_local_project_archive(const QUrl& selectedFile)
+{
+    using R=core::Result<project::ProjectSnapshot>;
+    const auto reference=read_reference(selectedFile);
+    if(!reference)return R::failure(*reference.error());
+    auto reader=platform::windows::WindowsResourceReader::open_read_only(*reference.value());
+    if(!reader)return R::failure(*reader.error());
+    return project::ProjectRepository::open(std::move(*reader.value()));
 }
 
 [[nodiscard]] core::Result<core::ResourceReference> external_reference(
@@ -1516,6 +1527,35 @@ ProjectSessionViewModel::begin_m18_project_save() const
     return R::success(std::shared_ptr<const void>{});
 }
 
+core::Result<std::shared_ptr<const project::ProjectSnapshot>>
+ProjectSessionViewModel::capture_private_rp_reopen_archive(const QUrl& selectedFile)
+{
+    using R=core::Result<std::shared_ptr<const project::ProjectSnapshot>>;
+    if(QThread::currentThread()!=thread()||m18ProjectOperationActive_||
+       isCommittingProjectOpen_||!m18ProjectOpenBatchBegin_||
+       m18ProjectMutationAdmission_||!m18ProjectSaveBatchBegin_)
+        return R::failure(core::Error{core::ErrorCode::InvalidState,
+            "RP_REOPEN_PROJECT_CAPTURE_OWNER"});
+    M18ScopedProjectOperation operation{&m18ProjectOperationActive_};
+    auto opened=read_local_project_archive(selectedFile);
+    if(!opened)return R::failure(*opened.error());
+    const auto& doc=opened.value()->document();
+    // Bound the development route to the known prototype alone. Do not
+    // accidentally claim support for REF_LINKED or an opaque repair recipe.
+    const auto recipe=internal::RpDcProjectCarrier::decode_prototype(doc);
+    if(!recipe)return R::failure(*recipe.error());
+    if(doc.referenceMatch!=project::OpaqueJsonValue::empty_object())
+        return R::failure(core::Error{core::ErrorCode::UnsupportedOperation,
+            "RP_REOPEN_PROJECT_CAPTURE_REFERENCE_MATCH"});
+    try {
+        return R::success(std::make_shared<const project::ProjectSnapshot>(
+            std::move(*opened.value())));
+    }catch(...){
+        return R::failure(core::Error{core::ErrorCode::InvalidState,
+            "RP_REOPEN_PROJECT_CAPTURE_ALLOCATION"});
+    }
+}
+
 core::Status ProjectSessionViewModel::adopt_project_source(audio::SourceResource candidate,
     const std::shared_ptr<const void>& projectBatch,
     internal::RpDcReopenSourceDispatch* reopen)
@@ -1560,12 +1600,8 @@ void ProjectSessionViewModel::openProject(const QUrl& selectedFile)
             "M18_PROJECT_OPEN_REQUIRES_OWN_MUTATION_ADMISSION"});
         return;
     }
-    auto reference = read_reference(selectedFile);
-    if (!reference) { publish_error(*reference.error()); return; }
-    auto reader = platform::windows::WindowsResourceReader::open_read_only(*reference.value());
-    if (!reader) { publish_error(*reader.error()); return; }
-    auto opened = project::ProjectRepository::open(std::move(*reader.value()));
-    if (!opened) { publish_error(*opened.error()); return; }
+    auto opened=read_local_project_archive(selectedFile);
+    if(!opened){publish_error(*opened.error());return;}
     const auto& doc = opened.value()->document();
     if(internal::rp_has_nonissuing_prototype(doc)){
         publish_error(core::Error{core::ErrorCode::UnsupportedOperation,

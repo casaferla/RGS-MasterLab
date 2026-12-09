@@ -12777,7 +12777,31 @@ void ProjectSessionTest::rpDcPrototypeArchiveRoundtrip()
     QVERIFY(reopened);
     const auto decoded=RpDcProjectCarrier::decode_prototype(reopened.value()->document());
     QVERIFY(decoded);
-    const auto exactArchive=std::make_shared<const project::ProjectSnapshot>(*reopened.value());
+    // Exercise the Project owner's read-only archive capture, not a
+    // second open that could substitute an identically shaped archive.
+    Session archiveOwner;
+    const auto url=QUrl::fromLocalFile(archive);
+    QVERIFY(!archiveOwner.project.capture_private_rp_reopen_archive(url));
+    int openAdmissions=0,saveAdmissions=0;
+    archiveOwner.project.set_private_m18_project_open_batch_begin([&]{
+        ++openAdmissions;
+        return core::Result<std::shared_ptr<const void>>::success(std::make_shared<const int>(1));
+    });
+    archiveOwner.project.set_private_m18_project_save_batch_begin([&]{
+        ++saveAdmissions;
+        return core::Result<std::shared_ptr<const void>>::success(std::make_shared<const int>(1));
+    });
+    QVERIFY(!archiveOwner.project.capture_private_rp_reopen_archive(QUrl::fromLocalFile(originalPath)));
+    const auto captured=archiveOwner.project.capture_private_rp_reopen_archive(url);
+    const auto capturedAgain=archiveOwner.project.capture_private_rp_reopen_archive(url);
+    QVERIFY(captured&&capturedAgain);
+    const auto exactArchive=*captured.value();
+    QVERIFY(exactArchive!=*capturedAgain.value());
+    QVERIFY(RpDcProjectCarrier::has_prototype(exactArchive->document()));
+    QVERIFY(!archiveOwner.source.has_source()&&!archiveOwner.selector.prepared_available());
+    QVERIFY(!archiveOwner.project.private_rp_reopen_source_dispatch());
+    QCOMPARE(openAdmissions,0);
+    QCOMPARE(saveAdmissions,0);
     const auto request=RpDcReopenArchiveRequest::capture(exactArchive,1U,*block.value());
     QVERIFY(request);
     QVERIFY(!RpDcReopenArchiveRequest::capture({},2U,*block.value()));

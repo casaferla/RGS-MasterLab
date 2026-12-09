@@ -317,3 +317,6 @@ Writer: restrict one-use reopen offer to exact SourceSelection and selector owne
 
 
 Chat 138: CI343 Product PASS; promoted previous four commits to CI344 (not yet qualified). Writer fixes explicit Error construction (static inspection, no compilation yet). Added bounded Project-owned SOURCE child offer scope and actual Main checked SOURCE/preflight dispatch branches. Ordinary Project Open passes null and retains existing behavior; prototype still rejected, no route yet supplies non-null offer. No double decode/admission in future scoped path; actual Project transaction and exact snapshot validation still to wire. No claim of atomic full Project open. Product name AutoHeal adopted; internal RP/RESTORE_PREP identifiers and existing schemas unchanged.
+
+
+Writer: factor a common local archive loader from ordinary Project Open; add a read-only guarded Project-owner prototype capture returning one immutable shared ProjectSnapshot moved from the actual archive reader (no optional-entry duplication), refusing nonprototype and referenceMatch payload. Test separate exact owner identities, missing batch guards, nonprototype rejection, no SOURCE/PCM/physical mutation admission. No public activation or SaveAs. The real Project Open preflight/lease/consumer retirement and issuing format still pending.

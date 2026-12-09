@@ -178,6 +178,11 @@ public:
     // No implicit dismantling of REF_LINKED or transferred projects.
     [[nodiscard]] bool private_rp_prepared_replacement_available(
         const std::shared_ptr<const render::RenderResult>& predecessor) const;
+    // Read-only, non-issuing development archive capture on the Project owner.
+    // The returned exact snapshot may be shared with a prospective worker;
+    // it does not authorize opening it or mint a physical mutation lease.
+    [[nodiscard]] core::Result<std::shared_ptr<const project::ProjectSnapshot>>
+    capture_private_rp_reopen_archive(const QUrl& selectedFile);
     [[nodiscard]] bool is_committing_project_open() const noexcept { return isCommittingProjectOpen_; }
     // Borrowed only while the real Project-owned SOURCE child is executing.
     // No QML exposure, no registration outside the synchronous transaction.
