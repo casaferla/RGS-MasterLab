@@ -314,3 +314,6 @@ Writer: one-use scoped Restore reopen offer bridges exact current asynchronous a
 
 
 Writer: restrict one-use reopen offer to exact SourceSelection and selector owners and the actual scoped candidate-preflight and checked-dispatch callback phases; merely having callbacks installed no longer permits invoking the offer out of phase. SourceSelection's ordinary physical admission and callback ordering are unchanged, flags are RAII and private. Native fixture checks direct out-of-phase preflight/consume refuse before genuine checked adoption. No Main/Project activation.
+
+
+Chat 138: CI343 Product PASS; promoted previous four commits to CI344 (not yet qualified). Writer fixes explicit Error construction (static inspection, no compilation yet). Added bounded Project-owned SOURCE child offer scope and actual Main checked SOURCE/preflight dispatch branches. Ordinary Project Open passes null and retains existing behavior; prototype still rejected, no route yet supplies non-null offer. No double decode/admission in future scoped path; actual Project transaction and exact snapshot validation still to wire. No claim of atomic full Project open. Product name AutoHeal adopted; internal RP/RESTORE_PREP identifiers and existing schemas unchanged.

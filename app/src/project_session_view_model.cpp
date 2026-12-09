@@ -1516,6 +1516,28 @@ ProjectSessionViewModel::begin_m18_project_save() const
     return R::success(std::shared_ptr<const void>{});
 }
 
+core::Status ProjectSessionViewModel::adopt_project_source(audio::SourceResource candidate,
+    const std::shared_ptr<const void>& projectBatch,
+    internal::RpDcReopenSourceDispatch* reopen)
+{
+    if(reopen&&(QThread::currentThread()!=thread()||!m18ProjectOperationActive_||
+       !isCommittingProjectOpen_||!m18ProjectOpenBatchBegin_||!projectBatch||
+       rpReopenSourceDispatch_||!source_->m18_source_batch_installed()||
+       !source_->m18_checked_source_committed_installed()))
+        return core::Status::failure(core::Error{core::ErrorCode::InvalidState,
+            "RP_REOPEN_PROJECT_SOURCE_SCOPE"});
+    struct ScopedOffer final {
+        internal::RpDcReopenSourceDispatch*& slot;
+        explicit ScopedOffer(internal::RpDcReopenSourceDispatch*& target,
+            internal::RpDcReopenSourceDispatch* offer):slot(target){slot=offer;}
+        ~ScopedOffer(){slot=nullptr;}
+        ScopedOffer(const ScopedOffer&)=delete;
+        ScopedOffer& operator=(const ScopedOffer&)=delete;
+    } offerScope{rpReopenSourceDispatch_,reopen};
+    (void)offerScope;
+    return source_->adopt_probed_source(std::move(candidate));
+}
+
 void ProjectSessionViewModel::openProject(const QUrl& selectedFile)
 {
     // With any M18 Product policy, even invalid-file diagnostics must
@@ -1821,7 +1843,7 @@ void ProjectSessionViewModel::openProject(const QUrl& selectedFile)
         previewController_->set_private_m12_product_preview_ticket({});
 
     const auto adoptedSource=
-        source_->adopt_probed_source(std::move(*sourceCandidate.value()));
+        adopt_project_source(std::move(*sourceCandidate.value()),projectMutationBatch);
     if(!adoptedSource) {
         isCommittingProjectOpen_=false;
         publish_error(*adoptedSource.error());

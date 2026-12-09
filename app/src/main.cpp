@@ -39,6 +39,7 @@
 #include "internal/l3_product_qt_owner_admission.hpp"
 #include "internal/m18_product_complete_binding.hpp"
 #include "internal/rp_product_raw_session.hpp"
+#include "internal/rp_dc_reopen_source_dispatch.hpp"
 #include "rp_dc_analysis_view_model.hpp"
 #include "internal/offline_process_memory.hpp"
 #include "internal/offline_playback_admission.hpp"
@@ -1310,7 +1311,13 @@ int main(int argc, char* argv[])
                     "M18_PRODUCT_SOURCE_RATE_MUTATION_REFUSED"});
             auditionRegion.source_committed(*frameCount.value(),*rate.value());
             using Selector=rgsml::app::AuditionSourceSelector;
-            auto prepared=rpRawPreview?
+            auto* reopen=projectSession.private_rp_reopen_source_dispatch();
+            if(reopen&&!rpRawPreview)
+                return rgsml::core::Status::failure(rgsml::core::Error{
+                    rgsml::core::ErrorCode::InvalidState,"RP_REOPEN_REQUIRES_RAW_PREVIEW"});
+            auto prepared=reopen?
+                reopen->consume(auditionSelector,sourceSelection,source):
+                rpRawPreview?
                 auditionSelector.source_committed(source,nullptr,Selector::RawRetention::retain_immutable,{},
                     [&rpRawSession,&playbackTransport](const Selector::RawAllocationRequest& request){
                         return rpRawSession.acquire_current(request,
@@ -1347,7 +1354,10 @@ int main(int argc, char* argv[])
         });
     if(rpRawPreview){
         sourceSelection.set_private_m18_source_candidate_preflight(
-            [&rpRawSession,&playbackTransport](const rgsml::audio::SourceResource& candidate){
+            [&rpRawSession,&playbackTransport,&projectSession,&auditionSelector,&sourceSelection](
+                const rgsml::audio::SourceResource& candidate){
+                if(auto* reopen=projectSession.private_rp_reopen_source_dispatch())
+                    return reopen->preflight(auditionSelector,sourceSelection,candidate);
                 return rpRawSession.preflight_current(candidate,
                     rgsml::app::offline::transport_idle_for_concurrency(playbackTransport.playback_snapshot()));
             });

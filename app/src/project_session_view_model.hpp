@@ -22,10 +22,12 @@
 #include <utility>
 #include <vector>
 
+namespace rgsml::audio { class SourceResource; }
 namespace rgsml::dsp { class ModuleRegistry; }
 namespace rgsml::render { class RenderResult; }
 namespace rgsml::app {
-namespace internal { class RpOrdinaryProjectCommit; }
+namespace internal { class RpOrdinaryProjectCommit; class RpDcReopenSourceDispatch; }
+
 namespace l3_automatch {
 struct NativeAutoMatchWorkerResult;
 struct ManualMatchTransferCapture;
@@ -177,6 +179,13 @@ public:
     [[nodiscard]] bool private_rp_prepared_replacement_available(
         const std::shared_ptr<const render::RenderResult>& predecessor) const;
     [[nodiscard]] bool is_committing_project_open() const noexcept { return isCommittingProjectOpen_; }
+    // Borrowed only while the real Project-owned SOURCE child is executing.
+    // No QML exposure, no registration outside the synchronous transaction.
+    [[nodiscard]] internal::RpDcReopenSourceDispatch* private_rp_reopen_source_dispatch() const noexcept {
+        if(QThread::currentThread()!=thread()||!m18ProjectOperationActive_||
+           !isCommittingProjectOpen_)return nullptr;
+        return rpReopenSourceDispatch_;
+    }
     [[nodiscard]] QString error_message() const { return errorMessage_; }
     [[nodiscard]] bool degraded() const noexcept { return degraded_; }
     [[nodiscard]] QString status_text() const { return statusText_; }
@@ -369,6 +378,9 @@ signals:
 
 private:
     friend class internal::RpOrdinaryProjectCommit;
+    [[nodiscard]] core::Status adopt_project_source(audio::SourceResource candidate,
+        const std::shared_ptr<const void>& projectBatch,
+        internal::RpDcReopenSourceDispatch* reopen=nullptr);
     [[nodiscard]] core::Status admit_m18_project_mutation(
         const char* operation) const;
     [[nodiscard]] core::Result<std::shared_ptr<const void>>
@@ -415,6 +427,7 @@ private:
     bool m18ProjectOperationActive_{false};
     UuidFactory uuidFactory_;
     bool isCommittingProjectOpen_{false};
+    internal::RpDcReopenSourceDispatch* rpReopenSourceDispatch_{nullptr};
     // Product session-local M12 ownership epoch. Not a project schema
     // revision or a DSP parameter counter. Invalidates M13 worker
     // results across Undo/Redo and identical-source Project reopen.
