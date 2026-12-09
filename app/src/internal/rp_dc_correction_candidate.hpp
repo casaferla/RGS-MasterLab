@@ -1,0 +1,127 @@
+#pragma once
+#include "rp_raw_dc_owner_request.hpp"
+#include "rp_pcm_lifetime_tracker.hpp"
+#include "../audition_source_selector.hpp"
+#include <rgsml/dsp/dc_correction.hpp>
+#include <bit>
+#include <cmath>
+
+namespace rgsml::app::internal {
+// Development candidate only: explicit offsets, no measurement-to-offset
+// mapping, no user consent or PREPARED publication. A real caller must
+// establish authorization independently before dispatching a repair.
+class RpDcCorrectionCandidate final {
+public:
+    using Selector=AuditionSourceSelector;
+    using Fanout=platform::windows::internal::M18OwnerMutationFanout;
+    using Request=dsp::RawDcObservationRequest;
+    using R=core::Result<RpDcCorrectionCandidate>;
+    [[nodiscard]] static R capture(const Selector& selector,const SourceSelectionViewModel& source,
+        const Fanout& fanout,std::uint64_t revision,
+        const dsp::DcCorrectionParameters& parameters,core::FrameRange scope)
+    {
+        const auto request=capture_raw_dc_product_request(source,fanout,revision,scope);
+        const auto raw=selector.raw_source_snapshot();
+        const auto prepared=selector.prepared_realization_snapshot();
+        if(!request||!raw||!raw->pcm||!prepared||
+           !raw->resource.same_resource_identity(request.value()->resource)||
+           raw->pcm->view().format()!=request.value()->native_format||
+           raw->pcm->view().absolute_range()!=request.value()->source_range||
+           prepared->view().format()!=request.value()->native_format||
+           prepared->view().absolute_range()!=request.value()->source_range||
+           parameters.layout()!=request.value()->native_format.channel_layout())
+            return R::failure(core::Error{core::ErrorCode::InvalidState,"RP_DC_CANDIDATE_CAPTURE_REFUSED"});
+        return R::success(RpDcCorrectionCandidate{*raw,prepared,*request.value(),parameters});
+    }
+    [[nodiscard]] Selector::RawAllocationRequest allocation_request()const {
+        return {raw_.resource,raw_.selector_source_epoch,request_.native_format,
+            raw_.pcm->view().frame_count(),RpPcmPhase::before_prepared_replacement,0};
+    }
+    class Materialization final {
+    public:
+        [[nodiscard]] const std::shared_ptr<const audio::AudioBuffer>& pcm()const noexcept{return pcm_;}
+        [[nodiscard]] const std::array<std::uint64_t,2>& changed_samples()const noexcept{return changed_;}
+        [[nodiscard]] const dsp::DcMeanObservation& before()const noexcept{return before_;}
+        [[nodiscard]] const dsp::DcMeanObservation& after()const noexcept{return after_;}
+    private:
+        friend class RpDcCorrectionCandidate;
+        Materialization(Selector::RawSourceSnapshot raw,std::shared_ptr<const render::RenderResult> predecessor,
+            Request request,dsp::DcCorrectionParameters parameters,std::shared_ptr<const audio::AudioBuffer> pcm,
+            std::array<std::uint64_t,2> changed,dsp::DcMeanObservation before,dsp::DcMeanObservation after)
+            :raw_(std::move(raw)),predecessor_(std::move(predecessor)),request_(std::move(request)),
+             parameters_(parameters),pcm_(std::move(pcm)),changed_(changed),before_(before),after_(after){}
+        Selector::RawSourceSnapshot raw_;
+        std::shared_ptr<const render::RenderResult> predecessor_;
+        Request request_;
+        dsp::DcCorrectionParameters parameters_;
+        std::shared_ptr<const audio::AudioBuffer> pcm_;
+        std::array<std::uint64_t,2> changed_;
+        dsp::DcMeanObservation before_,after_;
+    };
+    // Worker uses only captured immutable values. The caller must acquire
+    // the corresponding lease from the owner coordinator BEFORE this call.
+    [[nodiscard]] core::Result<Materialization> materialize(const RpPcmLease& lease,
+        core::FrameCount block)const {
+        using Out=core::Result<Materialization>;
+        const auto fail=[](const char* reason){return Out::failure(core::Error{
+            core::ErrorCode::InvalidState,reason});};
+        if(!lease)return fail("RP_DC_CANDIDATE_LEASE_REQUIRED");
+        const auto input=raw_.pcm->view();
+        auto output=dsp::materialize_stored_dc_window(parameters_,request_.analysis_range,
+            input,request_.source_range,request_.source_range,block);
+        if(!output)return Out::failure(*output.error());
+        const auto view=output.value()->view();
+        std::array<std::uint64_t,2> changed{};
+        for(std::size_t channel=0;channel<input.format().channel_count();++channel){
+            const auto x=input.channel(channel),y=view.channel(channel);
+            if(!x||!y||x.value()->size()!=y.value()->size())return fail("RP_DC_CANDIDATE_GEOMETRY");
+            const auto offset=parameters_.stored_offset(channel);
+            for(std::size_t i=0;i<x.value()->size();++i){
+                const auto n=static_cast<std::int64_t>(i);
+                const auto original=(*x.value())[i],actual=(*y.value())[i];
+                const auto expected=offset!=0.0&&n>=request_.analysis_range.begin().value()&&
+                    n<request_.analysis_range.end().value()?original-offset:original;
+                if(!std::isfinite(actual)||std::bit_cast<std::uint64_t>(expected)!=
+                    std::bit_cast<std::uint64_t>(actual))return fail("RP_DC_CANDIDATE_NUMERICAL_VERIFY_FAILED");
+                if(std::bit_cast<std::uint64_t>(original)!=std::bit_cast<std::uint64_t>(actual))
+                    ++changed[channel];
+            }
+        }
+        auto before=dsp::observe_dc_mean(input,request_.source_range,request_.analysis_range);
+        auto after=dsp::observe_dc_mean(view,request_.source_range,request_.analysis_range);
+        if(!before||!after)return fail("RP_DC_CANDIDATE_OBSERVATION_FAILED");
+        auto pcm=attach_rp_pcm_lease(std::move(*output.value()),lease);
+        return Out::success(Materialization{raw_,predecessor_,request_,parameters_,std::move(pcm),
+            changed,*before.value(),*after.value()});
+    }
+    // No installation here. Freshness includes the old PREPARED owner as
+    // well as RAW and M18; no stale overwrite of a newer accepted repair.
+    [[nodiscard]] bool current(const Selector& selector,const SourceSelectionViewModel& source,
+        const Fanout& fanout,const Materialization& value)const {
+        const auto raw=selector.raw_source_snapshot();
+        const auto request=capture_raw_dc_product_request(source,fanout,request_.request_revision,request_.analysis_range);
+        return raw&&request&&raw->pcm==raw_.pcm&&value.raw_.pcm==raw_.pcm&&
+            raw->selector_source_epoch==raw_.selector_source_epoch&&
+            value.raw_.selector_source_epoch==raw_.selector_source_epoch&&
+            selector.prepared_realization_snapshot()==predecessor_&&value.predecessor_==predecessor_&&
+            value.parameters_==parameters_&&value.request_.analysis_range==request_.analysis_range&&
+            value.request_.request_revision==request_.request_revision&&
+            value.request_.owner_epoch==request_.owner_epoch&&
+            value.request_.source_generation==request_.source_generation&&
+            request.value()->owner_epoch==request_.owner_epoch&&
+            request.value()->source_generation==request_.source_generation&&
+            request.value()->resource.same_resource_identity(request_.resource)&&
+            request.value()->native_format==request_.native_format&&
+            request.value()->source_range==request_.source_range;
+    }
+private:
+    RpDcCorrectionCandidate(Selector::RawSourceSnapshot raw,
+        std::shared_ptr<const render::RenderResult> predecessor,Request request,
+        dsp::DcCorrectionParameters parameters)
+        :raw_(std::move(raw)),predecessor_(std::move(predecessor)),request_(std::move(request)),parameters_(parameters){}
+    Selector::RawSourceSnapshot raw_;
+    std::shared_ptr<const render::RenderResult> predecessor_;
+    Request request_;
+    dsp::DcCorrectionParameters parameters_;
+};
+} // namespace rgsml::app::internal

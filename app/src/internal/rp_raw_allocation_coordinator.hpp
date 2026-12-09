@@ -26,7 +26,8 @@ public:
         const Ledger::Envelope scratch{known+otherScratch->ram,known+otherScratch->commit};
         const auto phase=request.phase==RpPcmPhase::before_source_decode?
             RpPcmPhase::before_raw_decode_only:request.phase;
-        if(phase!=RpPcmPhase::before_raw_decode_only&&phase!=RpPcmPhase::decoded_raw_resident)return {};
+        if(phase!=RpPcmPhase::before_raw_decode_only&&phase!=RpPcmPhase::decoded_raw_resident&&
+           phase!=RpPcmPhase::before_prepared_replacement)return {};
         // Before decode, retain the original two-buffer feasibility quote
         // as a conservative early refusal, then reserve only the RAW owner.
         if(phase==RpPcmPhase::before_raw_decode_only){
