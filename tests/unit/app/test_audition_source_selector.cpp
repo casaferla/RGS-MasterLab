@@ -3,6 +3,7 @@
 #include "internal/rp_raw_dc_owner_request.hpp"
 #include "internal/rp_pcm_memory_policy.hpp"
 #include "internal/rp_pcm_phase_admission.hpp"
+#include "internal/rp_pcm_lifetime_tracker.hpp"
 #include "audition_source_selector.hpp"
 #include "gold_selection_view_model.hpp"
 #include "playback_transport_view_model.hpp"
@@ -191,6 +192,7 @@ private slots:
     void rpImmutableRawRetentionUsesActualDecode();
     void rpNativePcmMemoryProjectionCountsOnlyNewBytes();
     void rpPcmPhaseAdmissionUsesFreshSharedLedger();
+    void rpPcmLeaseSurvivesActualSharedOwners();
     void rpRawAllocationPolicyGuardsActualDecodeAndRender();
     void rpRawDcOwnerRequestUsesSelectedMetadata();
     void rpRawDcBoundProductSourceGeneration();
@@ -972,6 +974,78 @@ void AuditionSourceSelectorTest::rpPcmPhaseAdmissionUsesFreshSharedLedger()
     next.at+=std::chrono::milliseconds{1};
     next.audio_healthy=true;
     QVERIFY(!reserve(RpPcmPhase::before_source_decode,scratch,next,next.at));
+}
+
+void AuditionSourceSelectorTest::rpPcmLeaseSurvivesActualSharedOwners()
+{
+    using namespace app::internal;
+    using L=app::offline::ResourceLedger;
+    constexpr std::uint64_t mib=1024ULL*1024;
+    L ledger;
+    QVERIFY(ledger.begin(1));
+    RpPcmLifetimeTracker tracker{ledger};
+    const auto now=L::Clock::now();
+    const auto frames=core::FrameCount::create(32);
+    const auto rate=core::SampleRate::create(48000);
+    QVERIFY(frames&&rate);
+    const auto format=audio::AudioFormat::create(*rate.value(),audio::ChannelLayout::STEREO_LR);
+    QVERIFY(format);
+    const L::Sample good{now,{8*1024*mib,6*1024*mib},{1024*mib,1024*mib},true};
+    const auto reserved=reserve_rp_pcm_phase(ledger,*frames.value(),
+        audio::ChannelLayout::STEREO_LR,RpPcmPhase::before_source_decode,
+        L::Envelope{64,64},good,now);
+    QVERIFY(reserved);
+    auto lease=tracker.adopt(*reserved,now);
+    QVERIFY(lease);
+    QCOMPARE(ledger.outstanding(),std::size_t{1});
+    auto a=audio::AudioBuffer::create(*format.value(),
+        audio::FrameDomainId::SOURCE_PROCESSING_RATE,core::FrameIndex{0},*frames.value());
+    auto b=audio::AudioBuffer::create(*format.value(),
+        audio::FrameDomainId::SOURCE_PROCESSING_RATE,core::FrameIndex{0},*frames.value());
+    QVERIFY(a&&b);
+    auto raw=attach_rp_pcm_lease(std::move(*a.value()),lease);
+    auto prepared=attach_rp_pcm_lease(std::move(*b.value()),lease);
+    QVERIFY(raw&&prepared);
+    QCOMPARE(raw->view().frame_count().value(),std::int64_t{32});
+    lease.reset();
+    raw.reset();
+    QCOMPARE(tracker.collect(),std::size_t{0});
+    QCOMPARE(ledger.charged().ram,reserved->charged_bytes.ram);
+    std::size_t workerReleased=99;
+    std::thread worker([&tracker,&workerReleased,pcm=std::move(prepared)]()mutable{
+        pcm.reset();
+        workerReleased=tracker.collect();
+    });
+    worker.join();
+    QCOMPARE(workerReleased,std::size_t{0});
+    QCOMPARE(ledger.outstanding(),std::size_t{1});
+    QCOMPARE(tracker.collect(),std::size_t{1});
+    QCOMPARE(ledger.outstanding(),std::size_t{0});
+    QCOMPARE(ledger.charged().ram,std::uint64_t{0});
+    QCOMPARE(tracker.collect(),std::size_t{0});
+
+    // An allocation scope that fails before publication releases only
+    // after unwinding, even if no PCM owner was constructed.
+    auto next=good;
+    next.at+=std::chrono::milliseconds{1};
+    const auto failed=reserve_rp_pcm_phase(ledger,*frames.value(),
+        audio::ChannelLayout::STEREO_LR,RpPcmPhase::before_source_decode,
+        L::Envelope{64,64},next,next.at);
+    QVERIFY(failed);
+    {
+        const auto scoped=tracker.adopt(*failed,next.at);
+        QVERIFY(scoped);
+        QCOMPARE(tracker.collect(),std::size_t{0});
+    }
+    QCOMPARE(tracker.collect(),std::size_t{1});
+    QCOMPARE(ledger.outstanding(),std::size_t{0});
+    next.at+=std::chrono::milliseconds{1};
+    const auto stale=reserve_rp_pcm_phase(ledger,*frames.value(),
+        audio::ChannelLayout::STEREO_LR,RpPcmPhase::before_source_decode,
+        L::Envelope{64,64},next,next.at);
+    QVERIFY(stale);
+    QVERIFY(!tracker.adopt(*stale,next.at+std::chrono::seconds{2}));
+    QCOMPARE(ledger.outstanding(),std::size_t{0});
 }
 
 void AuditionSourceSelectorTest::rpRawAllocationPolicyGuardsActualDecodeAndRender()
