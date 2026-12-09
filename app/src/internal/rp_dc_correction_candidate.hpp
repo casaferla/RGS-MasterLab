@@ -127,12 +127,53 @@ public:
         if(receipt)*receipt=observed;
         return result;
     }
+    // Receipt of an actual successful selector install, not a proposed
+    // repair or a persistent ProjectSession record. Weak owners ensure that
+    // presentation cannot extend the PCM reservation lifetime.
+    class AppliedReceipt final {
+    public:
+        [[nodiscard]] std::uint64_t revision()const noexcept{return revision_;}
+        [[nodiscard]] core::FrameRange region()const noexcept{return region_;}
+        [[nodiscard]] const std::array<std::uint64_t,2>& changed_samples()const noexcept{return changed_;}
+        [[nodiscard]] const std::array<std::optional<double>,2>& before_means()const noexcept{return before_;}
+        [[nodiscard]] const std::array<std::optional<double>,2>& after_means()const noexcept{return after_;}
+        [[nodiscard]] bool current(const Selector& selector,const SourceSelectionViewModel& source,
+            const Fanout& fanout)const {
+            if(QThread::currentThread()!=selector.thread())return false;
+            const auto raw=selector.raw_source_snapshot();
+            const auto stamp=capture_raw_dc_product_request(source,fanout,revision_,region_);
+            const auto rawOwner=raw_.lock();
+            const auto preparedOwner=prepared_.lock();
+            return raw&&stamp&&rawOwner&&preparedOwner&&raw->pcm==rawOwner&&
+                raw->selector_source_epoch==selector_epoch_&&
+                stamp.value()->source_generation==source_generation_&&
+                stamp.value()->resource.same_resource_identity(raw->resource)&&
+                selector.prepared_realization_snapshot()==preparedOwner;
+        }
+    private:
+        friend class RpDcCorrectionCandidate;
+        AppliedReceipt(const Selector::RawSourceSnapshot& raw,const Request& request,
+            const Materialization& value) noexcept
+            :raw_(raw.pcm),prepared_(value.prepared_candidate()),
+             selector_epoch_(raw.selector_source_epoch),source_generation_(request.source_generation),
+             revision_(request.request_revision),region_(request.analysis_range),
+             changed_(value.changed_samples()),before_(value.before().means_fs),
+             after_(value.after().means_fs){}
+        std::weak_ptr<const audio::AudioBuffer> raw_;
+        std::weak_ptr<const render::RenderResult> prepared_;
+        std::uint64_t selector_epoch_,source_generation_,revision_;
+        core::FrameRange region_;
+        std::array<std::uint64_t,2> changed_;
+        std::array<std::optional<double>,2> before_,after_;
+    };
     // Owner-only experimental transaction. A caller must bind the explicit
     // confirmation to this request revision and exact verified candidate;
     // not yet a Product route or an automatic repair decision.
     [[nodiscard]] core::Status commit_inactive_for_owner(Selector& selector,
         const SourceSelectionViewModel& source,const Fanout& fanout,
-        const Materialization& value,std::uint64_t confirmed_revision)const {
+        const Materialization& value,std::uint64_t confirmed_revision,
+        std::optional<AppliedReceipt>* receipt=nullptr)const {
+        if(receipt)receipt->reset();
         if(QThread::currentThread()!=selector.thread()||
            confirmed_revision!=request_.request_revision||
            confirmed_revision==0||!value.prepared_candidate()||
@@ -140,8 +181,11 @@ public:
            !current(selector,source,fanout,value))
             return core::Status::failure(core::Error{core::ErrorCode::InvalidState,
                 "RP_DC_COMMIT_CONFIRMATION_OR_FRESHNESS"});
-        return selector.install_inactive_rp_prepared_candidate(raw_,predecessor_,
+        const AppliedReceipt evidence{raw_,request_,value};
+        const auto installed=selector.install_inactive_rp_prepared_candidate(raw_,predecessor_,
             value.prepared_candidate());
+        if(installed&&receipt)*receipt=evidence;
+        return installed;
     }
     // Freshness includes the old PREPARED owner as
     // well as RAW and M18; no stale overwrite of a newer accepted repair.

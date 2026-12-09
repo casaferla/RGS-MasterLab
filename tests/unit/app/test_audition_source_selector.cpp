@@ -1634,14 +1634,24 @@ void AuditionSourceSelectorTest::rpDcInactiveCommitRejectsStaleAndRetainsOwner()
     QVERIFY(selector.set_processed_realization(realization(0,64)));
     const auto oldProcessed=selector.processed_realization_snapshot();
     QVERIFY(oldProcessed);
-    QVERIFY(!captured.value()->commit_inactive_for_owner(selector,source,fanout,*result.value(),2U));
+    std::optional<Candidate::AppliedReceipt> receipt;
+    QVERIFY(!captured.value()->commit_inactive_for_owner(selector,source,fanout,*result.value(),2U,&receipt));
+    QVERIFY(!receipt);
     QVERIFY(selector.prepared_realization_snapshot()==predecessor);
     deny=true;
-    QVERIFY(!captured.value()->commit_inactive_for_owner(selector,source,fanout,*result.value(),1U));
+    QVERIFY(!captured.value()->commit_inactive_for_owner(selector,source,fanout,*result.value(),1U,&receipt));
+    QVERIFY(!receipt);
     QVERIFY(selector.prepared_realization_snapshot()==predecessor);
     QVERIFY(selector.processed_realization_snapshot()==oldProcessed);
     deny=false;
-    QVERIFY(captured.value()->commit_inactive_for_owner(selector,source,fanout,*result.value(),1U));
+    QVERIFY(captured.value()->commit_inactive_for_owner(selector,source,fanout,*result.value(),1U,&receipt));
+    QVERIFY(receipt);
+    QVERIFY(receipt->current(selector,source,fanout));
+    QCOMPARE(receipt->revision(),std::uint64_t{1});
+    QVERIFY(receipt->region()==*scope.value());
+    QVERIFY(receipt->changed_samples()==result.value()->changed_samples());
+    QVERIFY(receipt->before_means()==result.value()->before().means_fs);
+    QVERIFY(receipt->after_means()==result.value()->after().means_fs);
     QVERIFY(selector.prepared_realization_snapshot()==result.value()->prepared_candidate());
     QVERIFY(!selector.processed_available());
     QVERIFY(!selector.processed_realization_id());
@@ -1649,6 +1659,8 @@ void AuditionSourceSelectorTest::rpDcInactiveCommitRejectsStaleAndRetainsOwner()
     QCOMPARE((*raw->pcm->view().channel(0).value())[2],3.0/32768.0);
     QCOMPARE((*selector.prepared_realization_snapshot()->view().channel(0).value())[2],2.0/32768.0);
     QVERIFY(!captured.value()->commit_inactive_for_owner(selector,source,fanout,*result.value(),1U));
+    QVERIFY(selector.set_prepared_realization(realization(0,64)));
+    QVERIFY(!receipt->current(selector,source,fanout));
 }
 
 void AuditionSourceSelectorTest::rpRestorationObservationDoesNotClaimRepair()
