@@ -1792,6 +1792,30 @@ void AuditionSourceSelectorTest::rpDcRepairWorkerLifecycle()
     source.selectSource(QUrl::fromLocalFile(path));
     QTRY_VERIFY((dc.poll(true),!dc.busy()));
     QVERIFY(dc.state()==State::stale&&!dc.current());
+    QVERIFY(start(true,true,false));
+    QTRY_VERIFY((dc.poll(true),!dc.busy()));
+    const auto liveOffer=dc.current_offer();
+    QVERIFY(liveOffer);
+    QVERIFY(!dc.commit_ready_inactive(*offer,true));
+    QVERIFY(!dc.commit_ready_inactive(*liveOffer,false));
+    QVERIFY(dc.current());
+    bool reentryRefused=false;
+    const auto listener=QObject::connect(&selector,&Selector::changed,&selector,[&]{
+        dc.discard(); // must not erase the in-use candidate
+        reentryRefused=!dc.commit_ready_inactive(*liveOffer,true)&&!dc.current();
+    });
+    QVERIFY(dc.commit_ready_inactive(*liveOffer,true));
+    QObject::disconnect(listener);
+    QVERIFY(reentryRefused);
+    QVERIFY(dc.state()==State::applied&&!dc.current());
+    QVERIFY(dc.current_applied());
+    QCOMPARE(dc.current_applied()->changed_samples()[0],std::uint64_t{6});
+    QVERIFY(!dc.commit_ready_inactive(*liveOffer,true));
+    QCOMPARE((*selector.prepared_realization_snapshot()->view().channel(0).value())[2],2.0/32768.0);
+    source.selectSource(QUrl::fromLocalFile(path));
+    QVERIFY(!dc.current_applied());
+    QVERIFY(dc.poll(true));
+    QVERIFY(dc.state()==State::stale);
 }
 
 void AuditionSourceSelectorTest::rpDcInactiveCommitRejectsStaleAndRetainsOwner()

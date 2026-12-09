@@ -15,8 +15,8 @@ public:
     using Fanout=Candidate::Fanout;
     using Ledger=offline::ResourceLedger;
     using Profile=offline::ProcessingProfile;
-    enum class State {idle,running,ready,stale,refused,failed,discarding};
-    RpDcRepairCoordinator(const Selector& selector,const SourceSelectionViewModel& source,
+    enum class State {idle,running,ready,applied,stale,refused,failed,discarding};
+    RpDcRepairCoordinator(Selector& selector,const SourceSelectionViewModel& source,
         const Fanout& fanout,RpProductRawSession& resources)
         :selector_(selector),source_(source),fanout_(fanout),resources_(resources){}
     RpDcRepairCoordinator(const RpDcRepairCoordinator&)=delete;
@@ -33,8 +33,9 @@ public:
         Profile profile,bool requestCompanion,std::optional<Ledger::Sample> sample,
         Ledger::Clock::time_point now)
     {
-        if(!owner()||busy()||state_==State::ready)return false;
+        if(!owner()||commitActive_||busy()||state_==State::ready)return false;
         clear_candidate();
+        applied_.reset();
         if(!mayStart||!transportIdle||!offline::valid_profile(profile)||
            !sample||!sample->audio_healthy||revision_==(std::numeric_limits<std::uint64_t>::max)()){
             state_=State::refused;return false;
@@ -71,7 +72,8 @@ public:
         }catch(...){clear_candidate();(void)resources_.collect();state_=State::failed;return false;}
     }
     void discard() {
-        if(!owner())return;
+        if(!owner()||commitActive_)return;
+        applied_.reset();
         if(busy()){
             control_->cancelled.store(true,std::memory_order_release);
             state_=State::discarding;return;
@@ -79,7 +81,7 @@ public:
         clear_candidate();(void)resources_.collect();state_=State::idle;
     }
     bool poll(bool transportIdle) {
-        if(!owner())return false;
+        if(!owner()||commitActive_)return false;
         const auto previous=state_;
         if(control_)control_->playback.publish(transportIdle);
         if(busy()&&!transportIdle){
@@ -97,12 +99,14 @@ public:
             }catch(...){clear_candidate();state_=State::failed;}
         }else if(!busy()&&state_==State::ready&&!current()){
             clear_candidate();state_=State::stale;
+        }else if(state_==State::applied&&!current_applied()){
+            applied_.reset();state_=State::stale;
         }
         (void)resources_.collect();
         return previous!=state_;
     }
     [[nodiscard]] const Candidate::Materialization* current()const {
-        if(!owner()||state_!=State::ready||!completed_||!candidate_||
+        if(!owner()||commitActive_||state_!=State::ready||!completed_||!candidate_||
            !candidate_->current(selector_,source_,fanout_,completed_->value))return nullptr;
         return &completed_->value;
     }
@@ -130,6 +134,36 @@ public:
         const auto offered=offer.pcm_.lock();
         return value&&offered&&offer.revision_==revision_&&offered==value->prepared_candidate();
     }
+    // Experimental selector transaction only. External owner must first
+    // authorize this exact offer and coordinate all Product consumers.
+    // No Main/QML call site until the complete ProjectSession gate exists.
+    [[nodiscard]] core::Status commit_ready_inactive(const OfferIdentity& offer,bool ownerAuthorized) {
+        const auto fail=[](const char* reason){return core::Status::failure(core::Error{
+            core::ErrorCode::InvalidState,reason});};
+        if(!owner()||commitActive_||!ownerAuthorized||!matches_offer(offer))
+            return fail("RP_DC_WORKER_COMMIT_NOT_AUTHORIZED_OR_STALE");
+        struct Scope final {
+            bool& active;
+            explicit Scope(bool& flag):active(flag){active=true;}
+            ~Scope(){active=false;}
+        } scope{commitActive_};
+        std::optional<Candidate::AppliedReceipt> evidence;
+        auto installed=candidate_->commit_inactive_for_owner(selector_,source_,fanout_,
+            completed_->value,offer.revision(),&evidence);
+        if(!installed)return installed;
+        // The successful selector now owns the carrier. Release the
+        // worker result and predecessor; presentation keeps weak evidence.
+        applied_=std::move(evidence);
+        clear_candidate();
+        state_=State::applied;
+        (void)resources_.collect();
+        return core::Status::success();
+    }
+    [[nodiscard]] const Candidate::AppliedReceipt* current_applied()const {
+        if(!owner()||commitActive_||state_!=State::applied||!applied_||
+           !applied_->current(selector_,source_,fanout_))return nullptr;
+        return &*applied_;
+    }
     [[nodiscard]] std::optional<offline::BatchReceipt> current_batch_receipt()const {
         if(!current()||!completed_->companion)return {};
         return completed_->receipt;
@@ -144,16 +178,18 @@ private:
         offline::BatchReceipt receipt;
         bool companion;
     };
-    const Selector& selector_;
+    Selector& selector_;
     const SourceSelectionViewModel& source_;
     const Fanout& fanout_;
     RpProductRawSession& resources_;
     const QThread* owner_=QThread::currentThread();
     std::uint64_t revision_{};
     State state_{State::idle};
+    bool commitActive_{};
     std::optional<Candidate> candidate_;
     std::shared_ptr<Control> control_;
     std::optional<Completed> completed_;
+    std::optional<Candidate::AppliedReceipt> applied_;
     std::future<std::optional<Completed>> future_;
     [[nodiscard]] bool owner()const noexcept {
         return QThread::currentThread()==owner_&&selector_.thread()==owner_&&source_.thread()==owner_;
