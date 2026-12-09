@@ -6,6 +6,7 @@
 #include "internal/rp_dc_correction_candidate.hpp"
 #include "internal/rp_dc_repair_coordinator.hpp"
 #include "internal/rp_dc_restoration_projection.hpp"
+#include "internal/rp_dc_persistence_recipe.hpp"
 #include "internal/rp_pcm_memory_policy.hpp"
 #include "internal/rp_pcm_phase_admission.hpp"
 #include "internal/rp_pcm_lifetime_tracker.hpp"
@@ -2002,6 +2003,23 @@ void AuditionSourceSelectorTest::rpDcInactiveCommitRejectsStaleAndRetainsOwner()
     QCOMPARE(receipt->raw_digest(),rp_native_pcm_sha256_v1(raw->pcm->view()));
     QCOMPARE(receipt->prepared_digest(),rp_native_pcm_sha256_v1(selector.prepared_realization_snapshot()->view()));
     QVERIFY(receipt->raw_digest()!=receipt->prepared_digest());
+    const auto recipe=RpDcPersistenceRecipe::from_current(*receipt,selector,source,fanout);
+    QVERIFY(recipe);
+    const auto encoded=recipe.value()->encode();
+    QVERIFY(encoded);
+    const auto decoded=RpDcPersistenceRecipe::decode(*encoded.value());
+    QVERIFY(decoded);
+    QVERIFY(decoded.value()->parameters()==receipt->parameters());
+    QVERIFY(decoded.value()->scope()==receipt->region());
+    QVERIFY(decoded.value()->format()==raw->pcm->view().format());
+    QCOMPARE(decoded.value()->raw_digest(),receipt->raw_digest());
+    QCOMPARE(decoded.value()->prepared_digest(),receipt->prepared_digest());
+    const auto reencoded=decoded.value()->encode();
+    QVERIFY(reencoded&&*reencoded.value()==*encoded.value());
+    auto altered=QJsonDocument::fromJson(QByteArray::fromStdString(encoded.value()->canonical_utf8())).object();
+    altered.insert(QStringLiteral("schema"),QStringLiteral("rgsml.restore.dc-recipe/2"));
+    const auto bad=project::OpaqueJsonValue::parse(QJsonDocument(altered).toJson(QJsonDocument::Compact).toStdString());
+    QVERIFY(bad&&!RpDcPersistenceRecipe::decode(*bad.value()));
     std::atomic<bool> hashCancelled{true};
     QVERIFY(rp_native_pcm_sha256_v1(raw->pcm->view(),&hashCancelled).isEmpty());
     // Reconstruct from the actual stored repair input, not by estimating
@@ -2056,6 +2074,7 @@ void AuditionSourceSelectorTest::rpDcInactiveCommitRejectsStaleAndRetainsOwner()
     QVERIFY(selector.set_prepared_realization(realization(0,64)));
     QVERIFY(!receipt->current(selector,source,fanout));
     QVERIFY(!RpDcRestorationProjection::from_current(*receipt,selector,source,fanout));
+    QVERIFY(!RpDcPersistenceRecipe::from_current(*receipt,selector,source,fanout));
 }
 
 void AuditionSourceSelectorTest::rpRestorationObservationDoesNotClaimRepair()
