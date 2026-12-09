@@ -106,11 +106,16 @@ bool RawDcObservation::matches_current_request(
 
 core::Result<RawDcObservation> observe_raw_dc_mean(
     audio::AudioBufferView complete_raw,const RawDcObservationRequest& request) {
+    return observe_raw_dc_mean_cancellable(complete_raw,request,nullptr);
+}
+core::Result<RawDcObservation> observe_raw_dc_mean_cancellable(
+    audio::AudioBufferView complete_raw,const RawDcObservationRequest& request,
+    const std::atomic<bool>* cancellation) {
     using R=core::Result<RawDcObservation>;
     if(!valid_raw_request(request)||complete_raw.format()!=request.native_format)
         return R::failure(core::Error{core::ErrorCode::InvalidArgument,
             "RAW DC observation provenance or format mismatch"});
-    auto measured=observe_dc_mean(complete_raw,request.source_range,request.analysis_range);
+    auto measured=observe_dc_mean_cancellable(complete_raw,request.source_range,request.analysis_range,cancellation);
     if(!measured)return R::failure(*measured.error());
     return R::success(RawDcObservation{request,std::move(*measured.value())});
 }

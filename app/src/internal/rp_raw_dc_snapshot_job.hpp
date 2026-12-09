@@ -64,8 +64,8 @@ public:
     };
 
     // Worker-only calculation, no access to the current selector or M18.
-    [[nodiscard]] core::Result<Measurement> measure() const {
-        auto observed=dsp::observe_raw_dc_mean(raw_.pcm->view(),request_);
+    [[nodiscard]] core::Result<Measurement> measure(const std::atomic<bool>* cancellation=nullptr) const {
+        auto observed=dsp::observe_raw_dc_mean_cancellable(raw_.pcm->view(),request_,cancellation);
         if(!observed)return core::Result<Measurement>::failure(*observed.error());
         return core::Result<Measurement>::success(Measurement{raw_,std::move(*observed.value())});
     }

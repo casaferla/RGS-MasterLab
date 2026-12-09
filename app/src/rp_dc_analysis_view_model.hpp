@@ -34,7 +34,7 @@ public:
         case State::stale:return QStringLiteral("DC: source/owner changed · analyze again");
         case State::refused:return QStringLiteral("DC: analysis not admitted");
         case State::failed:return QStringLiteral("DC: measurement failed");
-        case State::discarding:return QStringLiteral("DC: discarding after scan");
+        case State::discarding:return QStringLiteral("DC: cancelling analysis");
         }
         return {};
     }

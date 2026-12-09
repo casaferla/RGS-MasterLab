@@ -62,6 +62,8 @@ public:
 private:
     friend core::Result<RawDcObservation> observe_raw_dc_mean(
         audio::AudioBufferView, const RawDcObservationRequest&);
+    friend core::Result<RawDcObservation> observe_raw_dc_mean_cancellable(
+        audio::AudioBufferView,const RawDcObservationRequest&,const std::atomic<bool>*);
     RawDcObservation(RawDcObservationRequest request, DcMeanObservation measurement)
         : request_(std::move(request)), measurement_(std::move(measurement)) {}
     RawDcObservationRequest request_;
@@ -72,5 +74,8 @@ private:
 // cannot prove it is RAW; authenticating the tap is the caller's obligation.
 [[nodiscard]] core::Result<RawDcObservation> observe_raw_dc_mean(
     audio::AudioBufferView complete_raw, const RawDcObservationRequest& request);
+[[nodiscard]] core::Result<RawDcObservation> observe_raw_dc_mean_cancellable(
+    audio::AudioBufferView complete_raw,const RawDcObservationRequest& request,
+    const std::atomic<bool>* cancellation);
 
 } // namespace rgsml::dsp

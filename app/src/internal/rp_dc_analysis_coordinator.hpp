@@ -12,7 +12,8 @@ namespace rgsml::app::internal {
 // One explicit full-RAW O1 diagnostic at a time. No automatic retry,
 // correction, QObject access in worker, or fallback computation on GUI.
 // Only the Qt owner calls these methods. Future joins on destruction;
-// the PCM scan is not interruptible yet; cancel means discard on return.
+// cancellation is cooperative inside the native scan; results are still
+// discarded on the owner after the worker drains.
 class RpDcAnalysisCoordinator final {
 public:
     using Job=RpRawDcSnapshotJob;
@@ -21,6 +22,10 @@ public:
     RpDcAnalysisCoordinator(const AuditionSourceSelector& selector,
         const SourceSelectionViewModel& source,const Fanout& fanout)
         :selector_(selector),source_(source),fanout_(fanout){}
+    ~RpDcAnalysisCoordinator(){
+        if(cancellation_)cancellation_->store(true,std::memory_order_release);
+        if(future_.valid())future_.wait();
+    }
     [[nodiscard]] bool busy()const noexcept{return future_.valid();}
     [[nodiscard]] State state()const noexcept{return state_;}
     [[nodiscard]] bool available()const noexcept {
@@ -38,11 +43,12 @@ public:
             if(!captured||!context){state_=State::refused;return false;}
             job_=std::move(*captured.value());
             auto copy=*job_;
-            future_=std::async(std::launch::async,[copy=std::move(copy),context]{
+            cancellation_=std::make_shared<std::atomic<bool>>(false);
+            future_=std::async(std::launch::async,[copy=std::move(copy),context,cancellation=cancellation_]{
                 offline::ScopedWorkerPriority priority(offline::ProcessingProfile::background);
                 offline::ScopedFloatingPointContext fp(*context);
                 if(!fp.active())return std::optional<Job::Measurement>{};
-                auto value=copy.measure();
+                auto value=copy.measure(cancellation.get());
                 return value?std::optional<Job::Measurement>{std::move(*value.value())}:
                     std::optional<Job::Measurement>{};
             });
@@ -51,7 +57,10 @@ public:
     }
     void discard() {
         if(!owner())return;
-        if(busy()){state_=State::discarding;return;}
+        if(busy()){
+            cancellation_->store(true,std::memory_order_release);
+            state_=State::discarding;return;
+        }
         clear_result();state_=State::idle;
     }
     // Returns true only for a state change. Reauthenticates already
@@ -94,10 +103,11 @@ private:
     State state_{State::idle};
     std::optional<Job> job_;
     std::optional<Job::Measurement> measurement_;
+    std::shared_ptr<std::atomic<bool>> cancellation_;
     std::future<std::optional<Job::Measurement>> future_;
     [[nodiscard]] bool owner()const noexcept {
         return QThread::currentThread()==owner_&&selector_.thread()==owner_&&source_.thread()==owner_;
     }
-    void clear_result() noexcept {measurement_.reset();job_.reset();}
+    void clear_result() noexcept {measurement_.reset();job_.reset();cancellation_.reset();}
 };
 } // namespace rgsml::app::internal
