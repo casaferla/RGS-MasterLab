@@ -2951,6 +2951,7 @@ ApplicationWindow {
                                     // RP G1 is an honest shell, not a certified restoration engine.
                                     const guide = rpGuidanceButton.mapToItem(adaptiveContextWorkspace, 0, 0)
                                     return rpWorkspaceContent.visible && !amWorkspaceContent.visible
+                                        && rpWorkspaceHeading.visible && rpWorkspaceHeading.text === "AUTOHEAL"
                                         && guide.x >= 0 && guide.y >= 0
                                         && guide.x + rpGuidanceButton.width <= width + 0.5
                                         && guide.y + rpGuidanceButton.height <= height + 0.5
@@ -3422,7 +3423,8 @@ ApplicationWindow {
                                 anchors.margins: 10
                                 spacing: 8
                                 Label {
-                                    text: "AUTORESTORE"
+                                    id: rpWorkspaceHeading
+                                    text: "AUTOHEAL"
                                     color: workspaceAccentTheme.rpPrimary
                                     font.pixelSize: 12
                                     font.weight: Font.DemiBold
