@@ -1,6 +1,7 @@
 #include "audition_region_view_model.hpp"
 #include "internal/m18_product_controller_binding.hpp"
 #include "internal/rp_raw_dc_owner_request.hpp"
+#include "internal/rp_raw_dc_snapshot_job.hpp"
 #include "internal/rp_pcm_memory_policy.hpp"
 #include "internal/rp_pcm_phase_admission.hpp"
 #include "internal/rp_pcm_lifetime_tracker.hpp"
@@ -191,6 +192,7 @@ class AuditionSourceSelectorTest final : public QObject {
 private slots:
     void availabilityCuesSwitchingAndFallbackAreTruthful();
     void rpRawDcObservationUsesDecodedSource();
+    void rpRawDcSnapshotJobRejectsStaleOwnerAndRequest();
     void rpImmutableRawRetentionUsesActualDecode();
     void rpNativePcmMemoryProjectionCountsOnlyNewBytes();
     void rpPcmPhaseAdmissionUsesFreshSharedLedger();
@@ -1462,6 +1464,69 @@ void AuditionSourceSelectorTest::rpImmutableRawRetentionUsesActualDecode()
             QVERIFY(!selector.active_target());
         }
     }
+}
+
+void AuditionSourceSelectorTest::rpRawDcSnapshotJobRejectsStaleOwnerAndRequest()
+{
+    using Selector=app::AuditionSourceSelector;
+    using Job=app::internal::RpRawDcSnapshotJob;
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const auto path=write_valid_wav(directory,QStringLiteral("rp-dc-job.wav"),1);
+    QVERIFY(!path.isEmpty());
+    const auto resource=reference_for(path);
+    auto service=std::make_unique<FakePlaybackService>();
+    app::PlaybackTransportViewModel transport{std::move(service)};
+    Selector selector{&transport};
+    const auto rate=core::SampleRate::create(48000);
+    QVERIFY(rate);
+    const auto format=audio::AudioFormat::create(*rate.value(),audio::ChannelLayout::MONO_C);
+    const auto full=core::FrameRange::create(core::FrameIndex{0},core::FrameIndex{64});
+    const auto support=core::FrameRange::create(core::FrameIndex{0},core::FrameIndex{8});
+    QVERIFY(format&&full&&support);
+    dsp::RawDcObservationRequest request{resource,7,11,13,*format.value(),
+        *full.value(),*support.value(),dsp::DcAnalysisScopeOrigin::explicit_selection};
+    QVERIFY(!Job::capture(selector,request));
+    QVERIFY(selector.source_committed(resource,nullptr,Selector::RawRetention::retain_immutable));
+    const auto job=Job::capture(selector,request);
+    QVERIFY(job);
+    auto invalid=request;
+    invalid.scope_origin=dsp::DcAnalysisScopeOrigin::full_source;
+    QVERIFY(!Job::capture(selector,invalid));
+    std::optional<dsp::RawDcObservation> measured;
+    bool foreignCaptureRefused=false,foreignReadbackRefused=false;
+    std::thread worker([&]{
+        foreignCaptureRefused=!Job::capture(selector,request);
+        auto result=job.value()->measure();
+        if(result){
+            measured=std::move(*result.value());
+            foreignReadbackRefused=!job.value()->current(selector,request,*measured);
+        }
+    });
+    worker.join();
+    QVERIFY(foreignCaptureRefused&&foreignReadbackRefused);
+    QVERIFY(measured&&measured->measurement().means_fs[0]);
+    QCOMPARE(*measured->measurement().means_fs[0],4.5/32768.0);
+    QVERIFY(job.value()->current(selector,request,*measured));
+    auto newer=request;
+    ++newer.request_revision;
+    QVERIFY(!job.value()->current(selector,newer,*measured));
+    newer=request;
+    ++newer.owner_epoch;
+    QVERIFY(!job.value()->current(selector,newer,*measured));
+    // PREPARED can be a different realization. Observation remains RAW.
+    QVERIFY(selector.set_prepared_realization(realization(0,64)));
+    auto repeated=job.value()->measure();
+    QVERIFY(repeated);
+    QCOMPARE(*repeated.value()->measurement().means_fs[0],4.5/32768.0);
+    QVERIFY(job.value()->current(selector,request,*measured));
+    // Same path, new native owner: old PCM remains measurable, but cannot
+    // publish as current even if a stale caller repeats the old stamp.
+    QVERIFY(selector.source_committed(resource,nullptr,Selector::RawRetention::retain_immutable));
+    QVERIFY(!job.value()->current(selector,request,*measured));
+    QVERIFY(job.value()->measure());
+    QVERIFY(selector.source_committed(resource));
+    QVERIFY(!Job::capture(selector,request));
 }
 
 void AuditionSourceSelectorTest::rpRawDcObservationUsesDecodedSource()
