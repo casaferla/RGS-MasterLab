@@ -1,4 +1,5 @@
 #include "project_session_view_model.hpp"
+#include "internal/rp_ordinary_project_commit.hpp"
 #include "automatch_view_model.hpp"
 #include "internal/l3_m12_product_preview_worker_ticket.hpp"
 #include "internal/l3_manual_match_transfer_project.hpp"
@@ -386,6 +387,7 @@ private slots:
     void rpRuntimePreparedCannotSaveAsUnrepairedSource();
     void rpProjectReplacementRequiresOrdinaryParkedOwner();
     void rpRestorePhysicalEpochAdmitsOnePreparedChild();
+    void rpOrdinaryProjectCommitRetiresPreviewWithOneEpoch();
     void m12LinkedTicketCannotSaveManualOnlyAndOrdinaryOpenRevokes();
     void m13FreshProtectedPopulationUsesActualNotPredictedCandidate();
     void m12RealProductAtomicMaterializationUndoRedoAndSaveAs_data();
@@ -12569,6 +12571,92 @@ m12LinkedTicketCannotSaveManualOnlyAndOrdinaryOpenRevokes()
     QCOMPARE(reopened.value()->document().chains.size(),std::size_t{1});
     QCOMPARE(reopened.value()->document().chains.front().segment,
              std::string("MANUAL"));
+}
+
+void ProjectSessionTest::rpOrdinaryProjectCommitRetiresPreviewWithOneEpoch()
+{
+    using namespace app::internal;
+    using namespace platform::windows::internal;
+    using L=app::offline::ResourceLedger;
+    using Selector=app::AuditionSourceSelector;
+    constexpr std::uint64_t mib=1024ULL*1024;
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const auto path=wav(directory,QStringLiteral("rp-ordinary-commit.wav"),1);
+    QVERIFY(!path.isEmpty());
+    const M18ProductExportIdentity identity{11U,12U,13U,0U,48000U,2U};
+    auto authority=std::make_shared<M18ProductEpochTicketAuthority>(150U,identity);
+    M18OwnerMutationFanout fanout{authority,150U,identity};
+    RpProductRawSession resources;
+    Session session;
+    auto now=L::Clock::now();
+    const auto sample=[&]{
+        now+=std::chrono::milliseconds{1};
+        return L::Sample{now,{8*1024*mib,6*1024*mib},{1024*mib,1024*mib},true};
+    };
+    session.selector.set_private_m18_mutation_admission(fanout.status_admission());
+    session.source.set_private_m18_source_batch_begin(fanout.source_commit_batch());
+    session.source.set_private_m18_checked_source_committed_handler([&](const core::ResourceReference& ref){
+        const auto acquire=[&](const Selector::RawAllocationRequest& request){
+            const auto observation=sample();
+            return resources.acquire(request,observation,now);
+        };
+        return session.selector.source_committed(ref,nullptr,Selector::RawRetention::retain_immutable,{},acquire);
+    });
+    session.project.set_private_m18_project_open_batch_begin(fanout.project_open_batch());
+    session.project.set_private_m18_project_save_batch_begin(fanout.project_save_batch());
+    session.project.set_private_canonical_epoch_probe(fanout.canonical_epoch_probe());
+    session.previewController->set_snapshot_provider([&]{return session.selector.prepared_realization_snapshot();});
+    session.previewController->set_publisher([&](render::RenderResult result){
+        return session.selector.set_processed_realization(std::move(result));
+    });
+    session.previewController->set_accepted_processed_provider([&]{return session.selector.processed_realization_snapshot();});
+    session.source.selectSource(QUrl::fromLocalFile(path));
+    QVERIFY(session.source.has_source()&&session.selector.raw_available());
+    QVERIFY(!session.selector.active_target());
+    session.previewController->request_preview();
+    QTRY_COMPARE_WITH_TIMEOUT(session.previewController->preview_status(),QStringLiteral("READY"),10000);
+    QVERIFY(session.previewController->published_preview_matches_current_bindings());
+    const auto raw=session.selector.raw_source_snapshot();
+    const auto before=session.selector.prepared_realization_snapshot();
+    const auto previousProcessed=session.selector.processed_realization_snapshot();
+    QVERIFY(raw&&before&&previousProcessed);
+    const std::array<double,1> offsets{1.0/32768.0};
+    const auto parameters=dsp::DcCorrectionParameters::create(audio::ChannelLayout::MONO_C,offsets);
+    const auto range=core::FrameRange::create(core::FrameIndex{2},core::FrameIndex{8});
+    const auto block=core::FrameCount::create(3);
+    QVERIFY(parameters&&range&&block);
+    RpDcRepairCoordinator repair{session.selector,session.source,fanout,resources};
+    const auto observation=sample();
+    QVERIFY(repair.start(*parameters.value(),*range.value(),*block.value(),true,true,
+        app::offline::ProcessingProfile::balanced,true,observation,now));
+    QTRY_VERIFY((repair.poll(true),!repair.busy()));
+    const auto offer=repair.current_offer();
+    const auto epoch=fanout.current_owner_snapshot();
+    QVERIFY(offer&&epoch);
+    QVERIFY(!RpOrdinaryProjectCommit::commit(session.project,repair,*offer,false));
+    QCOMPARE(fanout.current_owner_snapshot()->epoch,epoch->epoch);
+    unsigned notifications=0;
+    bool coherent=true;
+    const auto listener=QObject::connect(&session.selector,&Selector::changed,&session.selector,[&]{
+        ++notifications;
+        coherent=coherent&&session.selector.prepared_realization_snapshot()!=before&&
+            !session.selector.processed_available()&&
+            session.previewController->preview_status()==QStringLiteral("IDLE")&&
+            !session.project.can_save_project()&&repair.current_applied()!=nullptr;
+    });
+    QVERIFY(RpOrdinaryProjectCommit::commit(session.project,repair,*offer,true));
+    QObject::disconnect(listener);
+    QCOMPARE(notifications,1U);
+    QVERIFY(coherent&&!session.project.degraded());
+    QCOMPARE(fanout.current_owner_snapshot()->epoch,epoch->epoch+1U);
+    QCOMPARE(fanout.current_owner_snapshot()->identity.source_generation,epoch->identity.source_generation);
+    QCOMPARE(fanout.current_owner_snapshot()->identity.project_generation,epoch->identity.project_generation);
+    QVERIFY(session.selector.raw_source_snapshot()->pcm==raw->pcm);
+    QVERIFY(!session.previewController->published_preview_is_exact_owner(previousProcessed));
+    QVERIFY(repair.current_applied());
+    QVERIFY(!RpOrdinaryProjectCommit::commit(session.project,repair,*offer,true));
+    QCOMPARE(fanout.current_owner_snapshot()->epoch,epoch->epoch+1U);
 }
 
 void ProjectSessionTest::rpRestorePhysicalEpochAdmitsOnePreparedChild()

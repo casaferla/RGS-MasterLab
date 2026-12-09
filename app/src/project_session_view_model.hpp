@@ -25,6 +25,7 @@
 namespace rgsml::dsp { class ModuleRegistry; }
 namespace rgsml::render { class RenderResult; }
 namespace rgsml::app {
+namespace internal { class RpOrdinaryProjectCommit; }
 namespace l3_automatch {
 struct NativeAutoMatchWorkerResult;
 struct ManualMatchTransferCapture;
@@ -367,6 +368,7 @@ signals:
     void changed();
 
 private:
+    friend class internal::RpOrdinaryProjectCommit;
     [[nodiscard]] core::Status admit_m18_project_mutation(
         const char* operation) const;
     [[nodiscard]] core::Result<std::shared_ptr<const void>>

@@ -5,6 +5,7 @@
 #include <limits>
 
 namespace rgsml::app::internal {
+class RpOrdinaryProjectCommit;
 // Owner-only asynchronous candidate preparation. No GUI mutation, no
 // automatic repair or final publication. Existing Product coordinator
 // must establish a mutually exclusive offline admission before start.
@@ -147,8 +148,9 @@ public:
         return commit_ready_impl(offer,ownerAuthorized,true);
     }
 private:
+    friend class RpOrdinaryProjectCommit;
     [[nodiscard]] core::Status commit_ready_impl(const OfferIdentity& offer,bool ownerAuthorized,
-        bool exclusive) {
+        bool exclusive,const std::function<void()>& reconcile={}) {
         const auto fail=[](const char* reason){return core::Status::failure(core::Error{
             core::ErrorCode::InvalidState,reason});};
         if(!owner()||commitActive_||!ownerAuthorized||!matches_offer(offer))
@@ -161,7 +163,7 @@ private:
         std::optional<Candidate::AppliedReceipt> evidence;
         auto installed=exclusive?
             candidate_->commit_exclusive_inactive_for_owner(selector_,source_,fanout_,
-                completed_->value,offer.revision(),&evidence):
+                completed_->value,offer.revision(),&evidence,reconcile):
             candidate_->commit_inactive_for_owner(selector_,source_,fanout_,
                 completed_->value,offer.revision(),&evidence);
         if(!installed)return installed;

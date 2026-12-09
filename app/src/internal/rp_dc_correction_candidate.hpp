@@ -259,7 +259,8 @@ public:
     [[nodiscard]] core::Status commit_exclusive_inactive_for_owner(Selector& selector,
         const SourceSelectionViewModel& source,const Fanout& fanout,
         const Materialization& value,std::uint64_t confirmed_revision,
-        std::optional<AppliedReceipt>* receipt=nullptr)const {
+        std::optional<AppliedReceipt>* receipt=nullptr,
+        const std::function<void()>& reconcile={})const {
         if(receipt)receipt->reset();
         if(QThread::currentThread()!=selector.thread()||
            confirmed_revision!=request_.request_revision||!confirmed_revision||
@@ -277,8 +278,12 @@ public:
                 "RP_DC_EXCLUSIVE_COMMIT_EPOCH_STALE"});
         const AppliedReceipt evidence{raw_,request_,value};
         const auto installed=fanout.with_exclusive_restore_commit(*snapshot,[&]{
-            return selector.install_inactive_rp_prepared_candidate(raw_,predecessor_,
+            const auto child=selector.install_inactive_rp_prepared_candidate(raw_,predecessor_,
                 value.prepared_candidate());
+            // Only the restricted Project adapter supplies a reconciliation
+            // callback. It must not throw, admit writes or pump events.
+            if(child&&reconcile)reconcile();
+            return child;
         });
         if(installed&&receipt)*receipt=evidence;
         return installed;
