@@ -1,5 +1,6 @@
 #include "project_session_view_model.hpp"
 #include "internal/rp_project_restore_marker.hpp"
+#include "internal/project_external_reference.hpp"
 #include "internal/l3_project_p2_draft_preference.hpp"
 #include "internal/l3_ordinary_expanded_project_draft.hpp"
 #include "internal/l3_canonical_inventory.hpp"
@@ -87,21 +88,9 @@ private:
 }
 
 [[nodiscard]] core::Result<core::ResourceReference> external_reference(
-    const project::ProjectDocument& document, core::Uuid id)
+    const project::ProjectDocument& document,core::Uuid id)
 {
-    const auto resource = std::find_if(document.resources.begin(), document.resources.end(),
-        [id](const project::Resource& item) { return item.resourceId == id; });
-    if (resource == document.resources.end()) return core::Result<core::ResourceReference>::failure(
-        invalid("resourceId"));
-    const auto hint = std::find_if(resource->locatorHints.begin(), resource->locatorHints.end(),
-        [](const project::LocatorHint& item) {
-            return item.providerId == platform::windows::WindowsResourceReader::provider_id();
-        });
-    if (hint == resource->locatorHints.end()) return core::Result<core::ResourceReference>::failure(
-        core::Error{core::ErrorCode::UnsupportedOperation,
-            "No supported Windows local-file locator", {{"field", "locatorHints"}}});
-    return platform::windows::WindowsResourceReader::make_read_reference(
-        hint->locator, hint->displayName);
+    return internal::project_external_reference(document,id);
 }
 
 [[nodiscard]] core::Result<audio::SourceResource> probe(
