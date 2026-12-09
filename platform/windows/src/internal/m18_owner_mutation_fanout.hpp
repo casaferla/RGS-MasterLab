@@ -36,6 +36,9 @@ class M18OwnerMutationFanout final {
         // Bounded owner-thread diagnostic only; never part of admission.
         std::array<char,96> lastOperation{};
         bool admitting{false};
+        // Only the synchronous, physical restore transaction below can
+        // admit one selector replacement while the outer owner is held.
+        bool restoreChildPending{false};
         // Owner-thread-only generation of the most recent M17 terminal
         // verification/retention event. A parameter-only MANUAL change
         // may leave chain().revision() unchanged, so the old verified
@@ -312,6 +315,48 @@ public:
         return state->authority->capture(verifiedCurrentIdentity);
     }
 
+    // Restricted ordinary Restore transaction. The exact captured epoch
+    // must still be current BEFORE acquiring the physical writer. The
+    // callback may perform one checked "set_prepared" child only; all
+    // other mutations, including nested Restore, are refused. No event
+    // loop pumping or asynchronous callback; this is not user consent.
+    // Once acquired the old M17 verification stays revoked even if the
+    // action fails. No SOURCE or Project identity is changed.
+    [[nodiscard]] core::Status with_exclusive_restore_commit(
+        OwnerSnapshot expected,const std::function<core::Status()>& action) const
+    {
+        const auto state=shared_;
+        if(!action||!state||!can_install_full_product_guards()||
+           expected.epoch!=state->epoch||expected.identity!=state->identity||
+           state->epoch==(std::numeric_limits<std::uint64_t>::max)()||
+           state->identity.master_generation==(std::numeric_limits<std::uint64_t>::max)())
+            return reject("M18_RESTORE_COMMIT_REQUIRES_EXACT_OWNER");
+        state->admitting=true;
+        struct Unwind final {
+            Shared& state;
+            ~Unwind(){state.restoreChildPending=false;state.admitting=false;}
+        } unwind{*state};
+        auto next=state->identity;
+        ++next.master_generation;
+        const auto epoch=state->epoch+1U;
+        auto physical=state->authority->try_begin_product_mutation(
+            state->epoch,epoch,next,false);
+        if(!physical)return core::Status::failure(*physical.error());
+        state->identity=next;
+        state->epoch=epoch;
+        state->lastNonAuditionEpoch=epoch;
+        state->verifiedM17Epoch=0;
+        remember_operation(*state,"restore_commit");
+        state->restoreChildPending=true;
+        try{
+            const auto result=action();
+            if(!result)return result;
+            if(state->restoreChildPending)
+                return reject("M18_RESTORE_COMMIT_CHILD_NOT_CONSUMED");
+            return core::Status::success();
+        }catch(...){return reject("M18_RESTORE_COMMIT_ACTION_FAILED");}
+    }
+
     [[nodiscard]] StatusAdmission status_admission() const {
         return [weak=std::weak_ptr<Shared>{shared_}](
             const char* operation)->core::Status {
@@ -324,10 +369,15 @@ public:
                 return reject("M18_FANOUT_INVALID_PRODUCT_AUTHORITY");
             if(state->retired.load(std::memory_order_acquire))
                 return reject("M18_FANOUT_PRODUCT_OWNER_RETIRED");
-            if(state->admitting)
-                return reject("M18_FANOUT_REENTRANT_MUTATION");
             if(!operation ||!*operation)
                 return reject("M18_FANOUT_OPERATION_REQUIRED");
+            if(state->admitting){
+                if(state->restoreChildPending&&std::string_view{operation}=="set_prepared"){
+                    state->restoreChildPending=false;
+                    return core::Status::success();
+                }
+                return reject("M18_FANOUT_REENTRANT_MUTATION");
+            }
             if(state->projectOpenActive.load(std::memory_order_acquire)) {
                 // The external Project operation already owns the single
                 // exclusive barrier. Do not advance or withdraw a second

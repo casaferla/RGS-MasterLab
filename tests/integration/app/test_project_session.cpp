@@ -385,6 +385,7 @@ private slots:
     void source_save_open_existing_fail();
     void rpRuntimePreparedCannotSaveAsUnrepairedSource();
     void rpProjectReplacementRequiresOrdinaryParkedOwner();
+    void rpRestorePhysicalEpochAdmitsOnePreparedChild();
     void m12LinkedTicketCannotSaveManualOnlyAndOrdinaryOpenRevokes();
     void m13FreshProtectedPopulationUsesActualNotPredictedCandidate();
     void m12RealProductAtomicMaterializationUndoRedoAndSaveAs_data();
@@ -12568,6 +12569,46 @@ m12LinkedTicketCannotSaveManualOnlyAndOrdinaryOpenRevokes()
     QCOMPARE(reopened.value()->document().chains.size(),std::size_t{1});
     QCOMPARE(reopened.value()->document().chains.front().segment,
              std::string("MANUAL"));
+}
+
+void ProjectSessionTest::rpRestorePhysicalEpochAdmitsOnePreparedChild()
+{
+    using namespace platform::windows::internal;
+    const M18ProductExportIdentity identity{11U,12U,13U,0U,48000U,2U};
+    auto authority=std::make_shared<M18ProductEpochTicketAuthority>(150U,identity);
+    M18OwnerMutationFanout fanout{authority,150U,identity};
+    const auto prior=fanout.current_owner_snapshot();
+    QVERIFY(prior);
+    bool called=false,child=false,nestedRefused=false,otherRefused=false,
+        duplicateRefused=false,exportUnavailable=false;
+    const auto admit=fanout.status_admission();
+    const auto apply=[&]{
+        called=true;
+        child=static_cast<bool>(admit("set_prepared"));
+        duplicateRefused=!admit("set_prepared");
+        otherRefused=!admit("gain_parameters");
+        const auto now=fanout.current_owner_snapshot();
+        nestedRefused=now&&!fanout.with_exclusive_restore_commit(*now,[]{
+            return core::Status::success();
+        });
+        exportUnavailable=!fanout.can_install_full_product_guards();
+        return core::Status::success();
+    };
+    QVERIFY(fanout.with_exclusive_restore_commit(*prior,apply));
+    QVERIFY(called&&child&&nestedRefused&&otherRefused&&duplicateRefused&&exportUnavailable);
+    const auto after=fanout.current_owner_snapshot();
+    QVERIFY(after);
+    QCOMPARE(after->epoch,prior->epoch+1U);
+    QCOMPARE(after->identity.source_generation,prior->identity.source_generation);
+    QCOMPARE(after->identity.project_generation,prior->identity.project_generation);
+    QCOMPARE(after->identity.master_generation,prior->identity.master_generation+1U);
+    QVERIFY(!fanout.m17_verified_epoch_current());
+    called=false;
+    QVERIFY(!fanout.with_exclusive_restore_commit(*prior,apply));
+    QVERIFY(!called);
+    QVERIFY(!fanout.with_exclusive_restore_commit(*after,[]{return core::Status::success();}));
+    QVERIFY(fanout.can_install_full_product_guards());
+    QVERIFY(admit("gain_parameters"));
 }
 
 void ProjectSessionTest::rpProjectReplacementRequiresOrdinaryParkedOwner()
