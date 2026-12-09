@@ -1996,6 +1996,20 @@ void AuditionSourceSelectorTest::rpDcInactiveCommitRejectsStaleAndRetainsOwner()
     QVERIFY(receipt->current(selector,source,fanout));
     QCOMPARE(receipt->revision(),std::uint64_t{1});
     QVERIFY(receipt->region()==*scope.value());
+    QVERIFY(receipt->parameters()==*parameters.value());
+    // Reconstruct from the actual stored repair input, not by estimating
+    // offsets again from the residual or descriptive before measurement.
+    const auto full=raw->pcm->view().absolute_range();
+    const auto replay=dsp::materialize_stored_dc_window(receipt->parameters(),
+        receipt->region(),raw->pcm->view(),full,full,*block.value());
+    QVERIFY(replay);
+    const auto replayChannel=replay.value()->view().channel(0);
+    const auto appliedChannel=selector.prepared_realization_snapshot()->view().channel(0);
+    QVERIFY(replayChannel&&appliedChannel);
+    QCOMPARE(replayChannel.value()->size(),appliedChannel.value()->size());
+    for(std::size_t i=0;i<replayChannel.value()->size();++i)
+        QCOMPARE(std::bit_cast<std::uint64_t>((*replayChannel.value())[i]),
+                 std::bit_cast<std::uint64_t>((*appliedChannel.value())[i]));
     QVERIFY(receipt->changed_samples()==result.value()->changed_samples());
     const auto& coverage=receipt->changed_coverage();
     QVERIFY(coverage[0].complete()&&coverage[1].complete());
