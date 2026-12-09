@@ -39,6 +39,7 @@
 #include "internal/l3_product_qt_owner_admission.hpp"
 #include "internal/m18_product_complete_binding.hpp"
 #include "internal/rp_product_raw_session.hpp"
+#include "internal/offline_process_memory.hpp"
 #include "internal/offline_playback_admission.hpp"
 #include "terminal_monitor_view_model.hpp"
 #include "terminal_limiter_state.hpp"
@@ -52,6 +53,8 @@
 
 #include <QGuiApplication>
 #include <QFile>
+#include <QDataStream>
+#include <QTemporaryDir>
 #include <QDateTime>
 #include <QStringList>
 #include <filesystem>
@@ -137,6 +140,12 @@ int main(int argc, char* argv[])
             QStringLiteral("--rgsml-p2-i2-preview"));
     const bool rpRawPreview=application.arguments().contains(
         QStringLiteral("--rgsml-rp-raw-preview"));
+    const bool rpRawEvidence=application.arguments().contains(
+        QStringLiteral("--rgsml-rp-raw-evidence"));
+    if(rpRawEvidence&&!rpRawPreview){
+        std::fprintf(stderr,"RP_RAW_EVIDENCE_REQUIRES_PREVIEW\n");
+        return EXIT_FAILURE;
+    }
     if(rpRawPreview&&p2PreviewOptIn){
         std::fprintf(stderr,"RP_RAW_PREVIEW_RESEARCH_P2_CONFLICT\n");
         return EXIT_FAILURE;
@@ -1709,9 +1718,90 @@ int main(int argc, char* argv[])
         Qt::QueuedConnection);
     engine.loadFromModule("Rgsml.Ui", "Main");
 
+    // Explicit, local Windows evidence harness. Requires a usable native
+    // output device; never counted as a headless CI or formal audio proof.
+    // No playback, project save or external source mutation.
+    if(rpRawEvidence){
+        if(engine.rootObjects().isEmpty())return EXIT_FAILURE;
+        QTimer::singleShot(0,&application,[&application,&sourceSelection,&auditionSelector,&rpRawSession]{
+            QTemporaryDir directory;
+            constexpr qint32 frames=48000;
+            constexpr qint32 payload=frames*4;
+            const auto createWav=[&](const QString& name,qint16 left,qint16 right){
+                const auto path=directory.filePath(name);
+                QFile file(path);
+                if(!file.open(QIODevice::WriteOnly|QIODevice::NewOnly))return QString{};
+                QDataStream out(&file);
+                out.setByteOrder(QDataStream::LittleEndian);
+                if(out.writeRawData("RIFF",4)!=4)return QString{};
+                out<<quint32(36+payload);
+                if(out.writeRawData("WAVEfmt ",8)!=8)return QString{};
+                out<<quint32(16)<<quint16(1)<<quint16(2)<<quint32(48000)
+                   <<quint32(192000)<<quint16(4)<<quint16(16);
+                if(out.writeRawData("data",4)!=4)return QString{};
+                out<<quint32(payload);
+                for(qint32 i=0;i<frames;++i)out<<left<<right;
+                if(out.status()!=QDataStream::Ok||!file.flush())return QString{};
+                file.close();return path;
+            };
+            const auto verify=[&](const auto& raw,const auto& prepared,qint16 left,qint16 right){
+                if(!raw||!raw->pcm||!prepared)return false;
+                const auto a=raw->pcm->view(),b=prepared->view();
+                if(a.format()!=b.format()||a.format().sample_rate().value()!=48000||
+                   a.format().channel_count()!=2||a.frame_count().value()!=frames||
+                   b.frame_count().value()!=frames)return false;
+                for(std::size_t channel=0;channel<2;++channel){
+                    const auto x=a.channel(channel),y=b.channel(channel);
+                    if(!x||!y)return false;
+                    const auto target=static_cast<double>(channel==0?left:right)/32768.0;
+                    for(std::size_t i=0;i<x.value()->size();++i)
+                        if((*x.value())[i]!=target||(*y.value())[i]!=target)return false;
+                }
+                return true;
+            };
+            const auto reportMemory=[](const char* stage){
+                const auto memory=rgsml::app::offline::observe_process_memory();
+                if(memory)std::fprintf(stdout,"RP_RAW_PROCESS_MEMORY %s working_set=%llu private_commit=%llu\n",
+                    stage,static_cast<unsigned long long>(memory->working_set),
+                    static_cast<unsigned long long>(memory->private_commit));
+            };
+            if(!directory.isValid()){application.exit(EXIT_FAILURE);return;}
+            const auto first=createWav(QStringLiteral("rp-evidence-first.wav"),1024,-2048);
+            const auto second=createWav(QStringLiteral("rp-evidence-second.wav"),3072,-4096);
+            if(first.isEmpty()||second.isEmpty()){application.exit(EXIT_FAILURE);return;}
+            reportMemory("before");
+            sourceSelection.selectSource(QUrl::fromLocalFile(first));
+            auto oldRaw=auditionSelector.raw_source_snapshot();
+            auto oldPrepared=auditionSelector.prepared_realization_snapshot();
+            const bool firstOk=sourceSelection.has_source()&&sourceSelection.error_message().isEmpty()&&
+                verify(oldRaw,oldPrepared,1024,-2048)&&rpRawSession.outstanding()==2;
+            std::fprintf(stdout,"RP_RAW_ACTUAL_FIRST=%s\n",firstOk?"PASS":"FAIL");
+            reportMemory("first");
+            if(!firstOk){
+                std::fprintf(stderr,"RP_RAW_SOURCE_OPEN_ERROR=%s\n",
+                    sourceSelection.error_message().toUtf8().constData());
+                application.exit(EXIT_FAILURE);return;
+            }
+            sourceSelection.selectSource(QUrl::fromLocalFile(second));
+            const auto newRaw=auditionSelector.raw_source_snapshot();
+            const auto newPrepared=auditionSelector.prepared_realization_snapshot();
+            const bool replaced=sourceSelection.has_source()&&sourceSelection.error_message().isEmpty()&&
+                newRaw&&oldRaw&&newRaw->pcm!=oldRaw->pcm&&
+                verify(newRaw,newPrepared,3072,-4096)&&verify(oldRaw,oldPrepared,1024,-2048)&&
+                rpRawSession.outstanding()>=4;
+            std::fprintf(stdout,"RP_RAW_ACTUAL_REPLACEMENT=%s\n",replaced?"PASS":"FAIL");
+            reportMemory("retained-old");
+            oldRaw.reset();oldPrepared.reset();
+            (void)rpRawSession.collect();
+            reportMemory("after-collection");
+            std::fflush(stdout);
+            application.exit(replaced?EXIT_SUCCESS:EXIT_FAILURE);
+        });
+    }
+
     // An explicit real-Main M17/M18 geometry probe must run its delayed
     // physical-layout checks, not exit through the zero-delay deploy smoke.
-    if (deploySmoke && !p2GuiSmoke && !m17MainEvidence && !manualMatchSmoke
+    if (deploySmoke && !p2GuiSmoke && !m17MainEvidence && !manualMatchSmoke && !rpRawEvidence
         && !engine.rootObjects().isEmpty()) {
         QTimer::singleShot(0, &application, &QCoreApplication::quit);
     }
