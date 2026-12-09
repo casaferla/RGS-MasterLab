@@ -63,6 +63,37 @@ public:
         publish();
         return lease;
     }
+    struct ReopenPair final {
+        RpPcmLease raw,prepared;
+    };
+    // Two distinct fresh observations, one ledger and two retained leases.
+    // No PCM may be allocated until BOTH reservations are live. If the
+    // second admission fails, retire the unused first charge immediately.
+    [[nodiscard]] std::optional<ReopenPair> acquire_reopen_pair(
+        const AuditionSourceSelector::RawAllocationRequest& raw,
+        const AuditionSourceSelector::RawAllocationRequest& prepared,
+        std::optional<Ledger::Sample> rawSample,Ledger::Clock::time_point rawNow,
+        std::optional<Ledger::Sample> preparedSample,Ledger::Clock::time_point preparedNow)
+    {
+        if(std::this_thread::get_id()!=owner_||!ready_||
+           raw.phase!=RpPcmPhase::before_source_decode||
+           prepared.phase!=RpPcmPhase::before_prepared_replacement||
+           !raw.selector_source_epoch||raw.selector_source_epoch!=prepared.selector_source_epoch||
+           raw.format!=prepared.format||raw.frames!=prepared.frames||
+           !raw.resource.same_resource_identity(prepared.resource)||
+           !raw.resource.permissions().can_read()||!prepared.resource.permissions().can_read()||
+           !rawSample||!preparedSample||preparedSample->at<=rawSample->at||
+           preparedNow<rawNow)return {};
+        auto first=acquire(raw,rawSample,rawNow);
+        if(!first)return {};
+        auto second=acquire(prepared,preparedSample,preparedNow);
+        if(!second){
+            first.reset();
+            (void)collect();
+            return {};
+        }
+        return ReopenPair{std::move(first),std::move(second)};
+    }
     [[nodiscard]] RpPcmLease acquire_current(
         const AuditionSourceSelector::RawAllocationRequest& request,bool idle)
     {

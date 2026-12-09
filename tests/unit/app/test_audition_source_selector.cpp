@@ -1694,13 +1694,24 @@ void AuditionSourceSelectorTest::rpDcReopenStagesNativePairWithoutPublication()
     QVERIFY(job);
     RpProductRawSession session;
     auto now=L::Clock::now();
-    const auto acquire=[&](const app::AuditionSourceSelector::RawAllocationRequest& request){
+    const auto sample=[&]{
         now+=std::chrono::milliseconds{1};
-        return session.acquire(request,L::Sample{now,{8*1024*mib,6*1024*mib},
-            {1024*mib,1024*mib},true},now);
+        return L::Sample{now,{8*1024*mib,6*1024*mib},{1024*mib,1024*mib},true};
     };
-    auto rawLease=acquire(job.value()->raw_allocation_request());
-    auto preparedLease=acquire(job.value()->prepared_allocation_request());
+    const auto rawRequest=job.value()->raw_allocation_request();
+    const auto preparedRequest=job.value()->prepared_allocation_request();
+    const auto first=sample();
+    auto denied=sample();denied.audio_healthy=false;
+    QVERIFY(!session.acquire_reopen_pair(rawRequest,preparedRequest,first,first.at,denied,denied.at));
+    QCOMPARE(session.outstanding(),std::size_t{0});
+    // A pressure event requires cooldown, so use a separate isolated
+    // fixture ledger for successful pair admission, not a bypass in Product.
+    RpProductRawSession healthySession;
+    const auto good1=sample(),good2=sample();
+    auto pair=healthySession.acquire_reopen_pair(rawRequest,preparedRequest,good1,good1.at,good2,good2.at);
+    QVERIFY(pair);
+    auto rawLease=std::move(pair->raw);
+    auto preparedLease=std::move(pair->prepared);
     QVERIFY(rawLease&&preparedLease);
     QVERIFY(!job.value()->materialize(rawLease,rawLease,0));
     {
@@ -1713,19 +1724,21 @@ void AuditionSourceSelectorTest::rpDcReopenStagesNativePairWithoutPublication()
         QVERIFY(selector.raw_source_snapshot()->pcm==original->pcm);
         QVERIFY(selector.prepared_realization_snapshot()==prior);
         rawLease.reset();preparedLease.reset();
-        QCOMPARE(session.collect(),std::size_t{0});
+        QCOMPARE(healthySession.collect(),std::size_t{0});
     }
-    QCOMPARE(session.collect(),std::size_t{2});
+    QCOMPARE(healthySession.collect(),std::size_t{2});
     QVERIFY(QFile::remove(path));
     QVERIFY(QFile::copy(altered,path));
-    rawLease=acquire(job.value()->raw_allocation_request());
-    preparedLease=acquire(job.value()->prepared_allocation_request());
+    const auto good3=sample(),good4=sample();
+    pair=healthySession.acquire_reopen_pair(rawRequest,preparedRequest,good3,good3.at,good4,good4.at);
+    QVERIFY(pair);
+    rawLease=std::move(pair->raw);preparedLease=std::move(pair->prepared);
     QVERIFY(rawLease&&preparedLease);
     QVERIFY(!job.value()->materialize(rawLease,preparedLease,0));
     QVERIFY(selector.raw_source_snapshot()->pcm==original->pcm);
     QVERIFY(selector.prepared_realization_snapshot()==prior);
     rawLease.reset();preparedLease.reset();
-    QCOMPARE(session.collect(),std::size_t{2});
+    QCOMPARE(healthySession.collect(),std::size_t{2});
 }
 
 void AuditionSourceSelectorTest::rpDcRecipeNativeRateAndLayoutMatrix()
