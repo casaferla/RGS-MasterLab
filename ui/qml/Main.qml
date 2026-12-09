@@ -163,6 +163,7 @@ ApplicationWindow {
     // Capture application context objects under unambiguous names before
     // passing them into components that expose same-named properties.
     readonly property var appGainViewModel: typeof gainViewModel !== "undefined" ? gainViewModel : null
+    readonly property var appRpDcModel: typeof rpDcAnalysisViewModel !== "undefined" ? rpDcAnalysisViewModel : null
     readonly property var appEqViewModel: typeof eqViewModel !== "undefined" ? eqViewModel : null
     readonly property var appTerminalLimiterViewModel: typeof terminalLimiterViewModel !== "undefined"
         ? terminalLimiterViewModel : null
@@ -2953,6 +2954,8 @@ ApplicationWindow {
                                         && guide.x >= 0 && guide.y >= 0
                                         && guide.x + rpGuidanceButton.width <= width + 0.5
                                         && guide.y + rpGuidanceButton.height <= height + 0.5
+                                        && rpAnalyzeDc.enabled === (!!root.appRpDcModel && root.appRpDcModel.canAnalyze)
+                                        && (auditionSelector.rawAvailable || !rpAnalyzeDc.enabled)
                                 }
                                 if (!totalAmount.geometryValid(adaptiveContextWorkspace)
                                     || amountDomains.count !== 4
@@ -3432,18 +3435,41 @@ ApplicationWindow {
                                     Layout.fillWidth: true
                                 }
                                 Label {
-                                    text: "Restoration processing is not yet connected. RAW audition requires the current retained RAW. Workspace selection does not change the audio."
+                                    text: root.appRpDcModel ? root.appRpDcModel.statusText : "DC analysis unavailable"
                                     color: root.textSecondary
                                     font.pixelSize: 11
                                     wrapMode: Text.WordWrap
                                     Layout.fillWidth: true
                                 }
                                 Label {
-                                    text: "Audition: " + root.retainedAuditionTarget
+                                    text: root.appRpDcModel && root.appRpDcModel.measurementText.length > 0
+                                        ? root.appRpDcModel.measurementText : "Audition: " + root.retainedAuditionTarget
                                     color: root.textSecondary
                                     font.pixelSize: 10
                                     Layout.fillWidth: true
                                     elide: Text.ElideRight
+                                }
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 4
+                                    StudioButton {
+                                        id: rpAnalyzeDc
+                                        objectName: "rpAnalyzeDcButton"
+                                        text: "Analyze DC"
+                                        Layout.fillWidth: true
+                                        accentColor: workspaceAccentTheme.rpPrimary
+                                        enabled: !!root.appRpDcModel && root.appRpDcModel.canAnalyze
+                                        onClicked: root.appRpDcModel.analyze()
+                                        Accessible.name: "Analyze full RAW DC mean"
+                                    }
+                                    StudioButton {
+                                        text: "Clear"
+                                        Layout.fillWidth: true
+                                        accentColor: workspaceAccentTheme.rpPrimary
+                                        enabled: !!root.appRpDcModel
+                                        onClicked: root.appRpDcModel.discard()
+                                        Accessible.name: "Discard DC measurement"
+                                    }
                                 }
                                 Item { Layout.fillHeight: true }
                                 StudioButton {

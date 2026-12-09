@@ -39,6 +39,7 @@
 #include "internal/l3_product_qt_owner_admission.hpp"
 #include "internal/m18_product_complete_binding.hpp"
 #include "internal/rp_product_raw_session.hpp"
+#include "rp_dc_analysis_view_model.hpp"
 #include "internal/offline_process_memory.hpp"
 #include "internal/offline_playback_admission.hpp"
 #include "terminal_monitor_view_model.hpp"
@@ -1441,6 +1442,8 @@ int main(int argc, char* argv[])
     // The 250ms owner loop never performs PCM I/O or numerical DSP;
     // each completion is reauthenticated under the current M18 owner.
     // AnalysisReadouts is DEVELOPMENT-only; Phase-6 release stays gated.
+    rgsml::app::internal::RpDcAnalysisCoordinator rpDcCoordinator{
+        auditionSelector,sourceSelection,m18Fanout};
     rgsml::app::internal::M21PrivateProductAnalysisCoordinator
         m21AnalysisCoordinator{
             m18Controllers,m18Fanout,auditionSelector,goldSelection,
@@ -1448,7 +1451,19 @@ int main(int argc, char* argv[])
             [&previewController] {
                 return previewController.published_preview_matches_current_bindings();
             },
-            [&autoMatchViewModel] {return !autoMatchViewModel.busy();}};
+            [&autoMatchViewModel,&rpDcCoordinator] {
+                return !autoMatchViewModel.busy()&&!rpDcCoordinator.busy();}};
+    rgsml::app::RpDcAnalysisViewModel rpDcViewModel{rpDcCoordinator,
+        [&autoMatchViewModel,&m21AnalysisCoordinator,&playbackTransport,&m18ExportViewModel]{
+            return !autoMatchViewModel.busy()&&!m21AnalysisCoordinator.busy()&&
+                !m18ExportViewModel.export_in_progress()&&
+                rgsml::app::offline::transport_idle_for_concurrency(playbackTransport.playback_snapshot());
+        }};
+    QTimer rpDcPollTimer;
+    rpDcPollTimer.setInterval(125);
+    QObject::connect(&rpDcPollTimer,&QTimer::timeout,&rpDcViewModel,
+        &rgsml::app::RpDcAnalysisViewModel::refresh);
+    rpDcPollTimer.start();
     QTimer m21AnalysisPollTimer;
     m21AnalysisPollTimer.setInterval(250);
     QObject::connect(&m21AnalysisPollTimer,&QTimer::timeout,
@@ -1626,6 +1641,8 @@ int main(int argc, char* argv[])
         });
     QQmlApplicationEngine engine;
     engine.addImportPath(QLibraryInfo::path(QLibraryInfo::QmlImportsPath));
+    engine.rootContext()->setContextProperty(
+        QStringLiteral("rpDcAnalysisViewModel"),&rpDcViewModel);
     engine.rootContext()->setContextProperty(
         QStringLiteral("m18ProductExportViewModel"),&m18ExportViewModel);
     engine.rootContext()->setContextProperty(
