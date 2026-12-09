@@ -689,6 +689,13 @@ void ProjectSessionViewModel::set_reference_region_view_model(
 
 bool ProjectSessionViewModel::can_save_project() const
 {
+    // A runtime repair changes the source-derived PCM, not the original
+    // file. Until its exact recipe is serializable, refuse SaveAs rather
+    // than create a project that reopens with different audio.
+    if(previewController_&&previewController_->snapshot_provider()){
+        const auto prepared=previewController_->snapshot_provider()();
+        if(prepared&&prepared->runtime_restore_candidate())return false;
+    }
     // The I2 fifth MANUAL module now has a distinct typed JSON codec and
     // opt-in restore path. SaveAs preflights the exact complete chain before
     // any on-disk project publication; legacy sessions remain unchanged.
@@ -3720,6 +3727,14 @@ void ProjectSessionViewModel::saveProjectAs(const QUrl& selectedFile)
     M18ScopedProjectOperation singleWriter{
         m18Guarded?&m18ProjectOperationActive_:nullptr};
     Q_UNUSED(singleWriter);
+    if(previewController_&&previewController_->snapshot_provider()){
+        const auto prepared=previewController_->snapshot_provider()();
+        if(prepared&&prepared->runtime_restore_candidate()){
+            publish_error(core::Error{core::ErrorCode::UnsupportedOperation,
+                "RP_RUNTIME_RESTORE_REQUIRES_PROJECT_PERSISTENCE"});
+            return;
+        }
+    }
     // The fifth P2 DSP is now serialized by current_snapshot with strict
     // typed algorithm/schema identity, under the existing M18 SaveAs batch.
     // A malformed, absent or incoherent P2 module fails before file creation.

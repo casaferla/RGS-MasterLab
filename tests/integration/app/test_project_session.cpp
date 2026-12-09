@@ -383,6 +383,7 @@ class ProjectSessionTest final : public QObject {
     Q_OBJECT
 private slots:
     void source_save_open_existing_fail();
+    void rpRuntimePreparedCannotSaveAsUnrepairedSource();
     void m12LinkedTicketCannotSaveManualOnlyAndOrdinaryOpenRevokes();
     void m13FreshProtectedPopulationUsesActualNotPredictedCandidate();
     void m12RealProductAtomicMaterializationUndoRedoAndSaveAs_data();
@@ -12566,6 +12567,40 @@ m12LinkedTicketCannotSaveManualOnlyAndOrdinaryOpenRevokes()
     QCOMPARE(reopened.value()->document().chains.size(),std::size_t{1});
     QCOMPARE(reopened.value()->document().chains.front().segment,
              std::string("MANUAL"));
+}
+
+void ProjectSessionTest::rpRuntimePreparedCannotSaveAsUnrepairedSource()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const auto path=wav(directory,QStringLiteral("rp-save-guard.wav"),1);
+    QVERIFY(!path.isEmpty());
+    Session session;
+    session.source.selectSource(QUrl::fromLocalFile(path));
+    QVERIFY(session.source.has_source());
+    const auto ordinary=session.selector.prepared_realization_snapshot();
+    QVERIFY(ordinary&&!ordinary->runtime_restore_candidate());
+    session.previewController->set_snapshot_provider([&session]{
+        return session.selector.prepared_realization_snapshot();
+    });
+    QVERIFY(session.project.can_save_project());
+    const auto view=ordinary->view();
+    auto pcm=audio::AudioBuffer::create(view.format(),audio::FrameDomainId::SOURCE_PROCESSING_RATE,
+        view.absolute_start_frame(),view.frame_count());
+    QVERIFY(pcm);
+    auto candidate=render::RenderResult::wrap_native_prepared_candidate(std::move(*pcm.value()),
+        view.format(),view.absolute_range(),ordinary->chain_revision());
+    QVERIFY(candidate&&candidate.value()->runtime_restore_candidate());
+    QVERIFY(session.selector.set_prepared_realization(std::move(*candidate.value())));
+    QVERIFY(!session.project.can_save_project());
+    const auto blocked=directory.filePath(QStringLiteral("blocked.rgsml"));
+    session.project.saveProjectAs(QUrl::fromLocalFile(blocked));
+    QVERIFY(!QFileInfo::exists(blocked));
+    QCOMPARE(session.project.error_message(),QStringLiteral("RP_RUNTIME_RESTORE_REQUIRES_PROJECT_PERSISTENCE"));
+    session.source.selectSource(QUrl::fromLocalFile(path));
+    QVERIFY(session.selector.prepared_realization_snapshot());
+    QVERIFY(!session.selector.prepared_realization_snapshot()->runtime_restore_candidate());
+    QVERIFY(session.project.can_save_project());
 }
 
 void ProjectSessionTest::source_save_open_existing_fail()

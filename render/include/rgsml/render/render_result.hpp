@@ -335,6 +335,10 @@ public:
         audio::AudioBuffer&& buffer, audio::AudioFormat expected_format,
         core::FrameRange expected_range, std::uint64_t predecessor_chain_revision);
 
+    // Runtime repair provenance, NOT consent or persisted reconstruction.
+    // The existing Project serializer cannot silently save this PCM as RAW.
+    [[nodiscard]] bool runtime_restore_candidate() const noexcept {return runtimeRestoreCandidate_;}
+
     [[nodiscard]] bool adopt_linked_activity(
         std::unique_ptr<linked_activity::LinkedActivityRenderCapture> capture,
         std::string_view exact_plan_checksum) noexcept;
@@ -375,6 +379,7 @@ private:
         std::optional<CompressorTelemetrySidecar> compressor_telemetry_sidecar = std::nullopt,
         std::vector<StereoMsStageOutputSidecar> stereo_ms_stage_output_sidecars = {}) noexcept;
 
+    bool runtimeRestoreCandidate_{false};
     std::optional<LinkedDspActivitySidecar> linked_activity_sidecar_;
     rgsml::audio::AudioBuffer buffer_;
     rgsml::core::FrameRange render_window_;

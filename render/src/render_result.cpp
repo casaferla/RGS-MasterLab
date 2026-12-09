@@ -36,8 +36,10 @@ core::Result<RenderResult> RenderResult::wrap_native_prepared_candidate(
        view.timebase().frame_domain_id()!=audio::FrameDomainId::SOURCE_PROCESSING_RATE)
         return R::failure(core::Error{core::ErrorCode::InvalidArgument,
             "RP_PREPARED_CANDIDATE_GEOMETRY"});
-    return R::success(RenderResult{std::move(buffer),expected_range,
-        audio::FrameDomainId::SOURCE_PROCESSING_RATE,predecessor_chain_revision,{}});
+    RenderResult candidate{std::move(buffer),expected_range,
+        audio::FrameDomainId::SOURCE_PROCESSING_RATE,predecessor_chain_revision,{}};
+    candidate.runtimeRestoreCandidate_=true;
+    return R::success(std::move(candidate));
 }
 
 bool RenderResult::adopt_linked_activity(
