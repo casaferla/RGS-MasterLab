@@ -3,6 +3,7 @@
 #include "rp_pcm_lifetime_tracker.hpp"
 #include "offline_batch_executor.hpp"
 #include "rp_changed_coverage.hpp"
+#include "rp_native_pcm_digest.hpp"
 #include <functional>
 #include <chrono>
 #include "../audition_source_selector.hpp"
@@ -45,7 +46,7 @@ public:
     }
     struct PhaseTimings final {
         using Duration=std::chrono::steady_clock::duration;
-        Duration predecessor_verify{},materialize{},sample_verify{},observe{},carrier{};
+        Duration predecessor_verify{},materialize{},sample_verify{},observe{},digest{},carrier{};
     };
     class Materialization final {
     public:
@@ -57,16 +58,20 @@ public:
         [[nodiscard]] const dsp::DcMeanObservation& before()const noexcept{return before_;}
         [[nodiscard]] const dsp::DcMeanObservation& after()const noexcept{return after_;}
         [[nodiscard]] const PhaseTimings& timings()const noexcept{return timings_;}
+        [[nodiscard]] const QString& raw_digest()const noexcept{return rawDigest_;}
+        [[nodiscard]] const QString& prepared_digest()const noexcept{return preparedDigest_;}
     private:
         friend class RpDcCorrectionCandidate;
         Materialization(Selector::RawSourceSnapshot raw,std::shared_ptr<const render::RenderResult> predecessor,
             Request request,dsp::DcCorrectionParameters parameters,std::shared_ptr<const render::RenderResult> prepared,
             std::array<std::uint64_t,2> changed,dsp::DcMeanObservation before,dsp::DcMeanObservation after,
-            PhaseTimings timings,std::array<RpChangedCoverage,2> coverage)
+            PhaseTimings timings,std::array<RpChangedCoverage,2> coverage,
+            QString rawDigest,QString preparedDigest)
             :raw_(std::move(raw)),predecessor_(std::move(predecessor)),request_(std::move(request)),
              parameters_(parameters),prepared_(std::move(prepared)),
              pcm_(prepared_,&prepared_->buffer()),changed_(changed),before_(before),after_(after),
-             timings_(timings),coverage_(std::move(coverage)){}
+             timings_(timings),coverage_(std::move(coverage)),
+             rawDigest_(std::move(rawDigest)),preparedDigest_(std::move(preparedDigest)){}
         Selector::RawSourceSnapshot raw_;
         std::shared_ptr<const render::RenderResult> predecessor_;
         Request request_;
@@ -77,6 +82,7 @@ public:
         dsp::DcMeanObservation before_,after_;
         PhaseTimings timings_;
         std::array<RpChangedCoverage,2> coverage_;
+        QString rawDigest_,preparedDigest_;
     };
     // Worker uses only captured immutable values. The caller must acquire
     // the corresponding lease from the owner coordinator BEFORE this call.
@@ -176,15 +182,22 @@ public:
         timings.observe=observedAt-verified;
         if(!observations||controls.cancelled())return fail("RP_DC_CANDIDATE_CANCELLED");
         if(!observations->first||!observations->second)return fail("RP_DC_CANDIDATE_OBSERVATION_FAILED");
+        auto rawDigest=rp_native_pcm_sha256_v1(input,controls.cancellation);
+        auto preparedDigest=rp_native_pcm_sha256_v1(view,controls.cancellation);
+        if(rawDigest.isEmpty()||preparedDigest.isEmpty()||controls.cancelled())
+            return fail("RP_DC_CANDIDATE_DIGEST_UNAVAILABLE");
+        const auto hashedAt=Clock::now();
+        timings.digest=hashedAt-observedAt;
         auto carrier=render::RenderResult::wrap_native_prepared_candidate(
             std::move(*output.value()),request_.native_format,request_.source_range,
             predecessor_->chain_revision());
         if(!carrier)return Out::failure(*carrier.error());
         auto prepared=attach_rp_pcm_lease(std::move(*carrier.value()),lease);
-        timings.carrier=Clock::now()-observedAt;
+        timings.carrier=Clock::now()-hashedAt;
         if(controls.cancelled())return fail("RP_DC_CANDIDATE_CANCELLED");
         auto result=Out::success(Materialization{raw_,predecessor_,request_,parameters_,std::move(prepared),
-            changed,*observations->first.value(),*observations->second.value(),timings,std::move(coverage)});
+            changed,*observations->first.value(),*observations->second.value(),timings,std::move(coverage),
+            std::move(rawDigest),std::move(preparedDigest)});
         if(receipt)*receipt=observed;
         return result;
     }
@@ -201,6 +214,8 @@ public:
         // Persisting it requires independent source content identity
         // and a versioned project codec; this value alone grants neither.
         [[nodiscard]] const dsp::DcCorrectionParameters& parameters()const noexcept{return parameters_;}
+        [[nodiscard]] const QString& raw_digest()const noexcept{return rawDigest_;}
+        [[nodiscard]] const QString& prepared_digest()const noexcept{return preparedDigest_;}
         [[nodiscard]] const std::array<std::uint64_t,2>& changed_samples()const noexcept{return changed_;}
         [[nodiscard]] const std::array<RpChangedCoverage,2>& changed_coverage()const noexcept{return coverage_;}
         [[nodiscard]] const std::array<std::optional<double>,2>& before_means()const noexcept{return before_;}
@@ -226,7 +241,8 @@ public:
              selector_epoch_(raw.selector_source_epoch),source_generation_(request.source_generation),
              revision_(request.request_revision),request_epoch_(request.owner_epoch),region_(request.analysis_range),
              parameters_(value.parameters_),changed_(value.changed_samples()),before_(value.before().means_fs),
-             after_(value.after().means_fs),coverage_(value.changed_coverage()){}
+             after_(value.after().means_fs),coverage_(value.changed_coverage()),
+             rawDigest_(value.raw_digest()),preparedDigest_(value.prepared_digest()){}
         std::weak_ptr<const audio::AudioBuffer> raw_;
         std::weak_ptr<const render::RenderResult> prepared_;
         std::uint64_t selector_epoch_,source_generation_,revision_,request_epoch_;
@@ -235,6 +251,7 @@ public:
         std::array<std::uint64_t,2> changed_;
         std::array<std::optional<double>,2> before_,after_;
         std::array<RpChangedCoverage,2> coverage_;
+        QString rawDigest_,preparedDigest_;
     };
     // Owner-only experimental transaction. A caller must bind the explicit
     // confirmation to this request revision and exact verified candidate;

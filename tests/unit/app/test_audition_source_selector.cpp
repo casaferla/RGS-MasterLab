@@ -1997,12 +1997,20 @@ void AuditionSourceSelectorTest::rpDcInactiveCommitRejectsStaleAndRetainsOwner()
     QCOMPARE(receipt->revision(),std::uint64_t{1});
     QVERIFY(receipt->region()==*scope.value());
     QVERIFY(receipt->parameters()==*parameters.value());
+    QCOMPARE(receipt->raw_digest().size(),qsizetype{64});
+    QCOMPARE(receipt->prepared_digest().size(),qsizetype{64});
+    QCOMPARE(receipt->raw_digest(),rp_native_pcm_sha256_v1(raw->pcm->view()));
+    QCOMPARE(receipt->prepared_digest(),rp_native_pcm_sha256_v1(selector.prepared_realization_snapshot()->view()));
+    QVERIFY(receipt->raw_digest()!=receipt->prepared_digest());
+    std::atomic<bool> hashCancelled{true};
+    QVERIFY(rp_native_pcm_sha256_v1(raw->pcm->view(),&hashCancelled).isEmpty());
     // Reconstruct from the actual stored repair input, not by estimating
     // offsets again from the residual or descriptive before measurement.
     const auto full=raw->pcm->view().absolute_range();
     const auto replay=dsp::materialize_stored_dc_window(receipt->parameters(),
         receipt->region(),raw->pcm->view(),full,full,*block.value());
     QVERIFY(replay);
+    QCOMPARE(rp_native_pcm_sha256_v1(replay.value()->view()),receipt->prepared_digest());
     const auto replayChannel=replay.value()->view().channel(0);
     const auto appliedChannel=selector.prepared_realization_snapshot()->view().channel(0);
     QVERIFY(replayChannel&&appliedChannel);
