@@ -112,6 +112,7 @@ private slots:
     void testFourDispositionPermutations();
     void testStaleJobRejection();
     void testStaleSourceSwitchRejectedEvenWithoutNewGeneration();
+    void testRpRetiresPreviousPreparedPreviewOnly();
     void testStaleManualEditRejectedWithoutNewGeneration();
     void testPreviewDestructionDrainsWorkerWithoutPublishing();
     void testPreviewExecutorReplacementDuringRender();
@@ -848,6 +849,46 @@ void MasteringPreviewControllerTest::testStaleSourceSwitchRejectedEvenWithoutNew
     QCOMPARE(publishCount, 0);
     QCOMPARE(controller.preview_status(),QStringLiteral("IDLE"));
     QCOMPARE(controller.preview_error(),QStringLiteral("PREVIEW_PREPARED_OWNER_CHANGED"));
+}
+
+void MasteringPreviewControllerTest::testRpRetiresPreviousPreparedPreviewOnly()
+{
+    auto registry=dsp::ModuleRegistry::create_dsp_package_v1();
+    QVERIFY(registry);
+    const auto uuid=[](const char* x){return *core::Uuid::parse(x).value();};
+    const auto id=[&](const char* x){return *dsp::ModuleInstanceId::from_uuid(uuid(x)).value();};
+    auto state=MasteringChainState::create_default(*registry.value(),
+        uuid("ae380000-0000-4000-8000-000000000001"),
+        id("ae380000-0000-4000-8000-000000000002"),
+        id("ae380000-0000-4000-8000-000000000003"));
+    QVERIFY(state);
+    const auto original=make_unit_prepared_result();
+    const auto replacement=make_unit_prepared_result(*core::SampleRate::create(48000).value(),0.25);
+    std::shared_ptr<render::RenderResult> selected=original,published;
+    MasteringPreviewController controller{state.value(),[&selected]{return selected;},
+        [&published](render::RenderResult result){
+            published=std::make_shared<render::RenderResult>(std::move(result));
+            return core::Status::success();
+        }};
+    controller.set_accepted_processed_provider([&published]{return published;});
+    controller.request_preview();
+    QTRY_COMPARE_WITH_TIMEOUT(controller.preview_status(),QStringLiteral("READY"),10000);
+    QVERIFY(controller.published_preview_matches_current_bindings());
+    const auto old=published;
+    const auto generation=controller.preview_generation();
+    QVERIFY(!controller.private_rp_retire_previous_prepared_preview(original,replacement));
+    QCOMPARE(controller.preview_generation(),generation);
+    selected=replacement;
+    QVERIFY(!controller.published_preview_matches_current_bindings());
+    QVERIFY(controller.private_rp_retire_previous_prepared_preview(original,replacement));
+    QCOMPARE(controller.preview_generation(),generation+1U);
+    QCOMPARE(controller.preview_status(),QStringLiteral("IDLE"));
+    QVERIFY(!controller.published_preview_is_exact_owner(old));
+    controller.request_preview();
+    QTRY_COMPARE_WITH_TIMEOUT(controller.preview_status(),QStringLiteral("READY"),10000);
+    QVERIFY(published!=old&&controller.published_preview_matches_current_bindings());
+    QVERIFY(!controller.private_rp_retire_previous_prepared_preview(original,replacement));
+    QVERIFY(controller.published_preview_matches_current_bindings());
 }
 
 void MasteringPreviewControllerTest::testStaleManualEditRejectedWithoutNewGeneration()

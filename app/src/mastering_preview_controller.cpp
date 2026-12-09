@@ -361,6 +361,29 @@ void MasteringPreviewController::invalidate_preview_for_ticket_change()
     previewError_.clear();
 }
 
+bool MasteringPreviewController::private_rp_retire_previous_prepared_preview(
+    const std::shared_ptr<const render::RenderResult>& predecessor,
+    const std::shared_ptr<const render::RenderResult>& replacement)
+{
+    if(QThread::currentThread()!=thread()||!predecessor||!replacement||
+       predecessor==replacement||!snapshotProvider_||m12ReplayTicket_||transferTicket_||
+       snapshotProvider_()!=replacement||
+       previewGeneration_==(std::numeric_limits<std::uint64_t>::max)())
+        return false;
+    // Do not cancel a successor generation or unrelated owner. Empty
+    // weak owners are legal when no preview has yet been requested.
+    const auto pending=pendingPreviewPreparedOwner_.lock();
+    const auto accepted=acceptedPreviewPreparedOwner_.lock();
+    if((pending&&pending!=predecessor)||(accepted&&accepted!=predecessor))
+        return false;
+    invalidate_preview_for_ticket_change();
+    pendingPreviewPreparedOwner_.reset();
+    acceptedPreviewPreparedOwner_.reset();
+    acceptedLinkedPcmDigest_.clear();
+    emit changed();
+    return true;
+}
+
 void MasteringPreviewController::set_private_m12_product_preview_ticket(
     std::shared_ptr<const l3_automatch::m12_frozen::
         M12ImmutableProductPreviewTicket> ticket)
