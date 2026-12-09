@@ -1051,10 +1051,15 @@ core::Status AuditionSourceSelector::materialize_prepared(
     auto reader = audio::WavReader::open(std::move(*resource.value()));
     if (!reader) return core::Status::failure(*reader.error());
     const auto info = (*reader.value())->info();
+    const auto block=core::FrameCount::create(kRealizationBlockFrames);
+    if(!block)return core::Status::failure(*block.error());
+    const auto knownDecodeScratch=(*reader.value())->read_payload_scratch_upper_bound(*block.value());
     const auto admit_raw_phase=[&](internal::RpPcmPhase phase)->core::Status {
         if(!raw_admission)return core::Status::success();
+        if(!knownDecodeScratch)return unavailable("RP_RAW_DECODE_SCRATCH_UNAVAILABLE");
+        const auto scratch=phase==internal::RpPcmPhase::before_source_decode?*knownDecodeScratch:0U;
         try{return raw_admission(RawAllocationRequest{source,sourceEpoch_,
-            info.audio_format(),info.frame_count(),phase});}
+            info.audio_format(),info.frame_count(),phase,scratch});}
         catch(...){return unavailable("RP_RAW_ALLOCATION_POLICY_THROWN");}
     };
     if(const auto allowed=admit_raw_phase(internal::RpPcmPhase::before_source_decode);!allowed)

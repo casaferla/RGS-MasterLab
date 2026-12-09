@@ -745,6 +745,23 @@ const WavStreamInfo& WavReader::info() const noexcept
     return info_;
 }
 
+std::optional<std::uint64_t> WavReader::read_payload_scratch_upper_bound(
+    core::FrameCount maximum_read_frames) const noexcept
+{
+    const auto count=std::min(maximum_read_frames.value(),info_.frame_count().value());
+    const auto channels=info_.audio_format().channel_count();
+    if(count<0||!channels||channels>2||!info_.block_align_bytes())return {};
+    const auto n=static_cast<std::uint64_t>(count);
+    const auto native=static_cast<std::uint64_t>(channels)*sizeof(double);
+    constexpr auto max=(std::numeric_limits<std::uint64_t>::max)();
+    if(n>max/native)return {};
+    const auto staging=n*native;
+    const auto encoded=static_cast<std::uint64_t>(std::min(count,kReadFramesPerBatch))*
+        info_.block_align_bytes();
+    if(encoded>max-staging)return {};
+    return staging+encoded;
+}
+
 core::Result<core::FrameCount> WavReader::read_frames(
     core::FrameIndex absoluteStart,
     MutableAudioBufferView destination)
@@ -798,13 +815,12 @@ core::Result<core::FrameCount> WavReader::read_frames(
         stagingChannels[channel] = *plane.value();
     }
 
-    constexpr std::int64_t kFramesPerBatch = 256;
     const auto channelCount = info_.audio_format().channel_count();
     const auto sampleBytes = bytes_per_sample(info_.encoded_sample_format());
     std::int64_t decodedFrames = 0;
     while (decodedFrames < framesToRead) {
         const auto batchFrames = std::min(
-            framesToRead - decodedFrames, kFramesPerBatch);
+            framesToRead - decodedFrames, kReadFramesPerBatch);
         auto batchByteCount = checked_multiply_u64(
             static_cast<std::uint64_t>(batchFrames),
             info_.block_align_bytes());

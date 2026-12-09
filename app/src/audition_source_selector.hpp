@@ -155,6 +155,9 @@ public:
         audio::AudioFormat format;
         core::FrameCount frames;
         internal::RpPcmPhase phase;
+        // Bounded PCM/encoded payload only; caller must also reserve all
+        // other scratch/IO/allocator and concurrent work envelopes.
+        std::uint64_t known_phase_payload_scratch_bytes;
     };
     using RawAllocationAdmission=std::function<core::Status(const RawAllocationRequest&)>;
     struct RawSourceSnapshot final {

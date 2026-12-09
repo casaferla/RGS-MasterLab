@@ -1077,7 +1077,8 @@ void AuditionSourceSelectorTest::rpRawAllocationPolicyGuardsActualDecodeAndRende
                 ++calls;
                 geometry=geometry&&request.resource.same_resource_identity(resource)&&
                     request.selector_source_epoch!=0&&request.format.sample_rate().value()==96000&&
-                    request.frames.value()==32;
+                    request.frames.value()==32&&request.known_phase_payload_scratch_bytes==
+                        (request.phase==Phase::before_source_decode?640U:0U);
                 reentryRefused=reentryRefused&&!selector.source_committed(resource);
                 return request.phase==blocked?denied():core::Status::success();
             });
