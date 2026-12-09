@@ -40,6 +40,10 @@ public:
     // an invalid M17/Audition handoff; legacy M17 remains unchanged.
     using M18CheckedSourceCommittedHandler = std::function<
         core::Status(const core::ResourceReference&)>;
+    // Read-only candidate preflight before beginning a new SOURCE batch.
+    // It may refuse resource pressure without replacing the current SOURCE.
+    // It cannot grant an allocation or waive the later actual WAV checks.
+    using M18SourceCandidatePreflight=std::function<core::Status(const audio::SourceResource&)>;
 
     explicit SourceSelectionViewModel(QObject* parent = nullptr);
 
@@ -86,6 +90,10 @@ public:
     [[nodiscard]] bool m18_source_one_shot_installed() const noexcept
     {return static_cast<bool>(m18SourceMutationAdmission_);}
     [[nodiscard]] core::Status adopt_probed_source(audio::SourceResource candidate);
+    void set_private_m18_source_candidate_preflight(M18SourceCandidatePreflight preflight) {
+        if(QThread::currentThread()!=thread()||m18SourceAdmitting_||m18SourcePublishing_)return;
+        m18SourceCandidatePreflight_=std::move(preflight);
+    }
 
     void set_playback_transport(PlaybackTransportViewModel* playback) noexcept;
     void set_source_committed_handler(SourceCommittedHandler handler);
@@ -119,6 +127,7 @@ private:
     PlaybackTransportViewModel* playbackTransport_{nullptr};
     M18SourceMutationAdmission m18SourceMutationAdmission_;
     M18SourceBatchBegin m18SourceBatchBegin_;
+    M18SourceCandidatePreflight m18SourceCandidatePreflight_;
     // Scoped across the Product admission and the SOURCE committed
     // handler, audio transport preparation and Qt NOTIFY publication.
     // Inert until a shared M18 owner gate is explicitly installed.

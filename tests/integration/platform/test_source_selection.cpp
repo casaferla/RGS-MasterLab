@@ -64,6 +64,7 @@ class SourceSelectionTest final : public QObject {
 private slots:
     void initialSuccessCancelFailureRetry();
     void m18SourceAuthoritySettersRejectForeignThreadRemoval();
+    void rpSourcePreflightDenialPreservesCurrentSelection();
     void m18SourceMutationDeniedBeforeSelectionAndAcrossThreads();
     void m18SourceGateCannotUninstallOrNestedSelectDuringAdmission();
     void m18SourcePublicationRejectsReentrantQtListeners();
@@ -146,6 +147,66 @@ void SourceSelectionTest::initialSuccessCancelFailureRetry()
     QCOMPARE(model.display_name(), QStringLiteral("Retry RF64.wav"));
     QCOMPARE(model.container_label(), QStringLiteral("RF64/WAVE"));
     QCOMPARE(model.sample_format_label(), QStringLiteral("IEEE float 64-bit"));
+    QVERIFY(model.error_message().isEmpty());
+}
+
+void SourceSelectionTest::rpSourcePreflightDenialPreservesCurrentSelection()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const auto first=write_file(directory,QStringLiteral("rp-current.wav"),
+        to_byte_array(audio_golden::kRiffPcm16Mono));
+    const auto second=write_file(directory,QStringLiteral("rp-candidate.wav"),
+        to_byte_array(audio_golden::kRiffPcm16Mono));
+    QVERIFY(!first.isEmpty()&&!second.isEmpty());
+    app::SourceSelectionViewModel model;
+    model.selectSource(QUrl::fromLocalFile(first));
+    QVERIFY(model.has_source());
+    QSignalSpy changed{&model,&app::SourceSelectionViewModel::sourceChanged};
+    unsigned batches=0,dispatches=0,checks=0;
+    bool allow=false,throwCheck=false,geometry=true;
+    model.set_private_m18_checked_source_committed_handler(
+        [&](const core::ResourceReference&){
+            ++dispatches;return core::Status::success();
+        });
+    model.set_private_m18_source_batch_begin(
+        [&]()->core::Result<std::shared_ptr<const void>>{
+            ++batches;
+            return core::Result<std::shared_ptr<const void>>::success(std::make_shared<const int>(1));
+        });
+    model.set_private_m18_source_candidate_preflight(
+        [&](const audio::SourceResource& candidate)->core::Status{
+            ++checks;
+            geometry=geometry&&candidate.wav_info().frame_count().value()==3&&
+                candidate.wav_info().audio_format().sample_rate().value()==44100;
+            model.set_private_m18_source_candidate_preflight({});
+            model.selectSource(QUrl::fromLocalFile(first));
+            if(throwCheck)throw std::runtime_error("preflight");
+            return allow?core::Status::success():core::Status::failure(core::Error{
+                core::ErrorCode::InvalidState,"RP_TEST_MEMORY_REFUSED"});
+        });
+    model.selectSource(QUrl::fromLocalFile(second));
+    QCOMPARE(checks,1U);
+    QCOMPARE(batches,0U);
+    QCOMPARE(dispatches,0U);
+    QCOMPARE(changed.count(),0);
+    QVERIFY(model.has_source());
+    QCOMPARE(model.display_name(),QStringLiteral("rp-current.wav"));
+    throwCheck=true;
+    model.selectSource(QUrl::fromLocalFile(second));
+    QCOMPARE(checks,2U);
+    QCOMPARE(batches,0U);
+    QCOMPARE(changed.count(),0);
+    QCOMPARE(model.display_name(),QStringLiteral("rp-current.wav"));
+    throwCheck=false;
+    allow=true;
+    model.selectSource(QUrl::fromLocalFile(second));
+    QCOMPARE(checks,3U);
+    QCOMPARE(batches,1U);
+    QCOMPARE(dispatches,1U);
+    QCOMPARE(changed.count(),1);
+    QVERIFY(geometry);
+    QCOMPARE(model.display_name(),QStringLiteral("rp-candidate.wav"));
     QVERIFY(model.error_message().isEmpty());
 }
 

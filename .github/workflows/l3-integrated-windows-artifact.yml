@@ -294,6 +294,21 @@ jobs:
           foreach ($marker in @('rpRawDcObservationUsesDecodedSource','rpRawDcOwnerRequestUsesSelectedMetadata','rpRawDcBoundProductSourceGeneration','rpImmutableRawRetentionUsesActualDecode','rpNativePcmMemoryProjectionCountsOnlyNewBytes','rpPcmPhaseAdmissionUsesFreshSharedLedger','rpRawAllocationPolicyGuardsActualDecodeAndRender','rpPcmLeaseSurvivesActualSharedOwners','rpActualSelectorPublishesLeasedRawAndPrepared','rpRawCoordinatorRefusesUnknownOrInsufficientResources')) {
             if (!(Select-String -LiteralPath $report -Pattern "PASS\s+:.*::$marker\(" -Quiet)) { throw "RP_OWNER_WITNESS_MISSING=$marker" }
           }
+      - name: Verify RP SOURCE candidate preflight and legacy selection lifecycle
+        if: contains(github.event.head_commit.message, '[rp=owner]')
+        shell: pwsh
+        run: |
+          $env:PATH="$env:GITHUB_WORKSPACE/6.8.3/msvc2022_64/bin;$env:PATH"
+          $log=Join-Path $env:RUNNER_TEMP 'rp-source-selection-build.log'
+          cmake --build build-l3-package --config Release --parallel 4 --target rgsml_source_selection_tests *> $log
+          if ($LASTEXITCODE -ne 0) { Get-Content $log -Tail 100; throw 'RP_SOURCE_SELECTION_BUILD_FAILURE' }
+          $exe=@(Get-ChildItem build-l3-package -Filter 'rgsml_source_selection_tests.exe' -Recurse)
+          if ($exe.Count -ne 1) { throw 'RP_SOURCE_SELECTION_EXE_MISSING' }
+          $report=Join-Path $env:RUNNER_TEMP 'rp-source-selection.txt'
+          & $exe[0].FullName -o "$report,txt"
+          $code=$LASTEXITCODE
+          if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report -Tail 100 | Write-Host }
+          if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::rpSourcePreflightDenialPreservesCurrentSelection\(' -Quiet)) { throw 'RP_SOURCE_PREFLIGHT_WITNESS_FAILED' }
       - name: Build actual Product Release with exact CI provenance
         shell: pwsh
         run: |
@@ -1054,6 +1069,8 @@ jobs:
             ${{ runner.temp }}/rp-dc-observation.txt
             ${{ runner.temp }}/rp-owner-dc.txt
             ${{ runner.temp }}/rp-owner-build.log
+            ${{ runner.temp }}/rp-source-selection.txt
+            ${{ runner.temp }}/rp-source-selection-build.log
             ${{ runner.temp }}/rp-dc-observation-build.log
             ${{ runner.temp }}/l3-mixed-ordinary-sequential.txt
             ${{ runner.temp }}/am-par-rates-summary.txt
