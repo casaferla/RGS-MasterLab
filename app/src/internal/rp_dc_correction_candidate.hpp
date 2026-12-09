@@ -3,6 +3,7 @@
 #include "rp_pcm_lifetime_tracker.hpp"
 #include "offline_batch_executor.hpp"
 #include <functional>
+#include <chrono>
 #include "../audition_source_selector.hpp"
 #include <rgsml/dsp/dc_correction.hpp>
 #include <bit>
@@ -39,6 +40,10 @@ public:
         return {raw_.resource,raw_.selector_source_epoch,request_.native_format,
             raw_.pcm->view().frame_count(),RpPcmPhase::before_prepared_replacement,0};
     }
+    struct PhaseTimings final {
+        using Duration=std::chrono::steady_clock::duration;
+        Duration materialize{},sample_verify{},observe{},carrier{};
+    };
     class Materialization final {
     public:
         [[nodiscard]] const std::shared_ptr<const audio::AudioBuffer>& pcm()const noexcept{return pcm_;}
@@ -47,14 +52,16 @@ public:
         [[nodiscard]] const std::array<std::uint64_t,2>& changed_samples()const noexcept{return changed_;}
         [[nodiscard]] const dsp::DcMeanObservation& before()const noexcept{return before_;}
         [[nodiscard]] const dsp::DcMeanObservation& after()const noexcept{return after_;}
+        [[nodiscard]] const PhaseTimings& timings()const noexcept{return timings_;}
     private:
         friend class RpDcCorrectionCandidate;
         Materialization(Selector::RawSourceSnapshot raw,std::shared_ptr<const render::RenderResult> predecessor,
             Request request,dsp::DcCorrectionParameters parameters,std::shared_ptr<const render::RenderResult> prepared,
-            std::array<std::uint64_t,2> changed,dsp::DcMeanObservation before,dsp::DcMeanObservation after)
+            std::array<std::uint64_t,2> changed,dsp::DcMeanObservation before,dsp::DcMeanObservation after,
+            PhaseTimings timings)
             :raw_(std::move(raw)),predecessor_(std::move(predecessor)),request_(std::move(request)),
              parameters_(parameters),prepared_(std::move(prepared)),
-             pcm_(prepared_,&prepared_->buffer()),changed_(changed),before_(before),after_(after){}
+             pcm_(prepared_,&prepared_->buffer()),changed_(changed),before_(before),after_(after),timings_(timings){}
         Selector::RawSourceSnapshot raw_;
         std::shared_ptr<const render::RenderResult> predecessor_;
         Request request_;
@@ -63,6 +70,7 @@ public:
         std::shared_ptr<const audio::AudioBuffer> pcm_;
         std::array<std::uint64_t,2> changed_;
         dsp::DcMeanObservation before_,after_;
+        PhaseTimings timings_;
     };
     // Worker uses only captured immutable values. The caller must acquire
     // the corresponding lease from the owner coordinator BEFORE this call.
@@ -79,10 +87,17 @@ public:
         const auto fail=[](const char* reason){return Out::failure(core::Error{
             core::ErrorCode::InvalidState,reason});};
         if(!lease)return fail("RP_DC_CANDIDATE_LEASE_REQUIRED");
+        if(controls.cancelled())return fail("RP_DC_CANDIDATE_CANCELLED");
+        using Clock=std::chrono::steady_clock;
+        PhaseTimings timings{};
+        const auto begin=Clock::now();
         const auto input=raw_.pcm->view();
         auto output=dsp::materialize_stored_dc_window(parameters_,request_.analysis_range,
             input,request_.source_range,request_.source_range,block);
         if(!output)return Out::failure(*output.error());
+        const auto decoded=Clock::now();
+        timings.materialize=decoded-begin;
+        if(controls.cancelled())return fail("RP_DC_CANDIDATE_CANCELLED");
         const auto view=output.value()->view();
         std::array<std::uint64_t,2> changed{};
         for(std::size_t channel=0;channel<input.format().channel_count();++channel){
@@ -90,6 +105,9 @@ public:
             if(!x||!y||x.value()->size()!=y.value()->size())return fail("RP_DC_CANDIDATE_GEOMETRY");
             const auto offset=parameters_.stored_offset(channel);
             for(std::size_t i=0;i<x.value()->size();++i){
+                // Bound cancellation checks without changing the PCM
+                // subtraction or numerical verification order.
+                if((i%4096U)==0U&&controls.cancelled())return fail("RP_DC_CANDIDATE_CANCELLED");
                 const auto n=static_cast<std::int64_t>(i);
                 const auto original=(*x.value())[i],actual=(*y.value())[i];
                 const auto expected=offset!=0.0&&n>=request_.analysis_range.begin().value()&&
@@ -100,30 +118,44 @@ public:
                     ++changed[channel];
             }
         }
+        const auto verified=Clock::now();
+        timings.sample_verify=verified-decoded;
+        if(controls.cancelled())return fail("RP_DC_CANDIDATE_CANCELLED");
         using Observation=core::Result<dsp::DcMeanObservation>;
         const auto measure=[this](audio::AudioBufferView signal){
             return dsp::observe_dc_mean(signal,request_.source_range,request_.analysis_range);
         };
         offline::BatchReceipt observed{};
-        auto observations=[&]()->std::pair<Observation,Observation>{
-            if(!verification_executor)return {measure(input),measure(view)};
+        auto observations=[&]()->std::optional<std::pair<Observation,Observation>>{
+            if(!verification_executor){
+                auto before=measure(input);
+                if(controls.cancelled())return {};
+                return std::pair<Observation,Observation>{std::move(before),measure(view)};
+            }
             // Both views remain immutable and alive until the synchronous
             // batch drains. Each measurement preserves its own reduction
             // order; there is no split or reassociation of the DC sum.
             std::vector<std::function<Observation()>> jobs;
             jobs.emplace_back([&]{return measure(input);});
             jobs.emplace_back([&]{return measure(view);});
-            auto ordered=verification_executor->execute_with_controls(jobs,controls,&observed);
-            return {std::move(ordered[0]),std::move(ordered[1])};
+            try{
+                auto ordered=verification_executor->execute_with_controls(jobs,controls,&observed);
+                return std::pair<Observation,Observation>{std::move(ordered[0]),std::move(ordered[1])};
+            }catch(const offline::BatchCancelled&){return {};}
         }();
-        if(!observations.first||!observations.second)return fail("RP_DC_CANDIDATE_OBSERVATION_FAILED");
+        const auto observedAt=Clock::now();
+        timings.observe=observedAt-verified;
+        if(!observations||controls.cancelled())return fail("RP_DC_CANDIDATE_CANCELLED");
+        if(!observations->first||!observations->second)return fail("RP_DC_CANDIDATE_OBSERVATION_FAILED");
         auto carrier=render::RenderResult::wrap_native_prepared_candidate(
             std::move(*output.value()),request_.native_format,request_.source_range,
             predecessor_->chain_revision());
         if(!carrier)return Out::failure(*carrier.error());
         auto prepared=attach_rp_pcm_lease(std::move(*carrier.value()),lease);
+        timings.carrier=Clock::now()-observedAt;
+        if(controls.cancelled())return fail("RP_DC_CANDIDATE_CANCELLED");
         auto result=Out::success(Materialization{raw_,predecessor_,request_,parameters_,std::move(prepared),
-            changed,*observations.first.value(),*observations.second.value()});
+            changed,*observations->first.value(),*observations->second.value(),timings});
         if(receipt)*receipt=observed;
         return result;
     }

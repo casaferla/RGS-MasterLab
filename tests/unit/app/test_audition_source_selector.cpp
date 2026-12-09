@@ -1544,6 +1544,12 @@ void AuditionSourceSelectorTest::rpDcCorrectionCandidateReservesAndVerifiesWitho
         // own lease; the two read-only verification jobs share its views.
         auto parallelLease=acquire(captured.value()->allocation_request());
         QVERIFY(parallelLease);
+        std::atomic<bool> cancelled{true};
+        app::offline::BatchControls cancelledControls;
+        cancelledControls.cancellation=&cancelled;
+        app::offline::BatchReceipt cancelledReceipt;
+        QVERIFY(!captured.value()->materialize(parallelLease,*block.value(),nullptr,cancelledControls,&cancelledReceipt));
+        QCOMPARE(cancelledReceipt.jobs,std::uint32_t{0});
         {
             app::offline::OfflineBatchExecutor executor;
             app::offline::BatchReceipt receipt;
@@ -1551,6 +1557,12 @@ void AuditionSourceSelectorTest::rpDcCorrectionCandidateReservesAndVerifiesWitho
             QVERIFY(parallel);
             QVERIFY(receipt.reconciled());
             QCOMPARE(receipt.jobs,std::uint32_t{2});
+            const auto& timing=parallel.value()->timings();
+            using Duration=Candidate::PhaseTimings::Duration;
+            QVERIFY(timing.materialize>=Duration::zero());
+            QVERIFY(timing.sample_verify>=Duration::zero());
+            QVERIFY(timing.observe>=Duration::zero());
+            QVERIFY(timing.carrier>=Duration::zero());
             QVERIFY(captured.value()->current(selector,source,fanout,*parallel.value()));
             QVERIFY(parallel.value()->changed_samples()==result.value()->changed_samples());
             QVERIFY(parallel.value()->before().means_fs==result.value()->before().means_fs);
