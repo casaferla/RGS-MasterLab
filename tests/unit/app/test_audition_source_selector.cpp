@@ -195,6 +195,7 @@ private slots:
     void rpPcmPhaseAdmissionUsesFreshSharedLedger();
     void rpPcmLeaseSurvivesActualSharedOwners();
     void rpActualSelectorPublishesLeasedRawAndPrepared();
+    void rpRawCoordinatorRefusesUnknownOrInsufficientResources();
     void rpRawAllocationPolicyGuardsActualDecodeAndRender();
     void rpRawDcOwnerRequestUsesSelectedMetadata();
     void rpRawDcBoundProductSourceGeneration();
@@ -1048,6 +1049,51 @@ void AuditionSourceSelectorTest::rpPcmLeaseSurvivesActualSharedOwners()
     QVERIFY(stale);
     QVERIFY(!tracker.adopt(*stale,next.at+std::chrono::seconds{2}));
     QCOMPARE(ledger.outstanding(),std::size_t{0});
+}
+
+void AuditionSourceSelectorTest::rpRawCoordinatorRefusesUnknownOrInsufficientResources()
+{
+    using namespace app::internal;
+    using Selector=app::AuditionSourceSelector;
+    using L=app::offline::ResourceLedger;
+    constexpr std::uint64_t mib=1024ULL*1024;
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const auto path=write_valid_wav(directory,QStringLiteral("rp-lease-pressure.wav"),1,48000,1);
+    QVERIFY(!path.isEmpty());
+    const auto frames=core::FrameCount::create(32*mib);
+    const auto rate=core::SampleRate::create(48000);
+    QVERIFY(frames&&rate);
+    const auto format=audio::AudioFormat::create(*rate.value(),audio::ChannelLayout::MONO_C);
+    QVERIFY(format);
+    const Selector::RawAllocationRequest request{reference_for(path),1,*format.value(),
+        *frames.value(),RpPcmPhase::before_source_decode,128};
+    L ledger;
+    QVERIFY(ledger.begin(1));
+    RpRawAllocationCoordinator coordinator{ledger};
+    auto now=L::Clock::now();
+    const L::Envelope scratch{128,128};
+    QVERIFY(!coordinator.acquire(request,scratch,std::nullopt,now));
+    const L::Sample good{now,{8*1024*mib,6*1024*mib},{1024*mib,1024*mib},true};
+    QVERIFY(!coordinator.acquire(request,std::nullopt,good,now));
+    QVERIFY(!coordinator.acquire(request,scratch,good,now+std::chrono::seconds{2}));
+    QCOMPARE(ledger.outstanding(),std::size_t{0});
+    auto low=good;
+    low.at+=std::chrono::milliseconds{1};
+    low.available.commit=768*mib;
+    QVERIFY(!coordinator.acquire(request,scratch,low,low.at));
+    QCOMPARE(ledger.max_admissible_lanes({1,1},1,low.at),std::uint32_t{0});
+    QCOMPARE(ledger.outstanding(),std::size_t{0});
+    auto recovery=good;
+    recovery.at=low.at+std::chrono::milliseconds{1};
+    QVERIFY(!coordinator.acquire(request,scratch,recovery,recovery.at));
+    QCOMPARE(ledger.outstanding(),std::size_t{0});
+    // Real OS probe must not turn a false audio-idle attestation into a grant.
+    L realLedger;
+    QVERIFY(realLedger.begin(1));
+    RpRawAllocationCoordinator real{realLedger};
+    QVERIFY(!real.acquire_current(request,scratch,false));
+    QCOMPARE(realLedger.outstanding(),std::size_t{0});
 }
 
 void AuditionSourceSelectorTest::rpActualSelectorPublishesLeasedRawAndPrepared()

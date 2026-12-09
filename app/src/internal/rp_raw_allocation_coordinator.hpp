@@ -40,11 +40,26 @@ public:
                     observation->available.commit,used+extra});
             using Kind=audio::MonitoringMemoryAdviceKind;
             if(!quote||(quote.value()->kind!=Kind::CAUTION_LIMITED_HEADROOM&&
-                        quote.value()->kind!=Kind::RECOMMENDED_MEMORY_ONLY))return {};
+                        quote.value()->kind!=Kind::RECOMMENDED_MEMORY_ONLY)){
+                // Do not hide a fresh pressure observation from the shared
+                // ledger merely because the more conservative quote failed.
+                (void)ledger_.sample(*observation,now);
+                return {};
+            }
         }
         const auto reservation=reserve_rp_pcm_phase(ledger_,request.frames,
             request.format.channel_layout(),phase,scratch,observation,now);
         return reservation?tracker_.adopt(*reservation,now):RpPcmLease{};
+    }
+    // Real Windows observation adapter; caller still attests idle audio
+    // and accounts for non-payload scratch and other unreserved work.
+    [[nodiscard]] RpPcmLease acquire_current(
+        const AuditionSourceSelector::RawAllocationRequest& request,
+        std::optional<Ledger::Envelope> otherScratch,bool audioHealthy)
+    {
+        if(std::this_thread::get_id()!=owner_)return {};
+        const auto observation=offline::current_resource_sample(audioHealthy);
+        return acquire(request,otherScratch,observation,Ledger::Clock::now());
     }
     [[nodiscard]] std::size_t collect() noexcept{return tracker_.collect();}
 private:
