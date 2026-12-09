@@ -283,9 +283,11 @@ ApplicationWindow {
     // REFERENCE/PREPARED, then restore that same PCM without a new render.
     property bool restorePreviewAfterComparison: false
     function requestAuditionTarget(target) {
-        // RAW audition has not been installed. Preserve the current actual
-        // signal on workspace change; do not silently substitute PREPARED.
-        if (!root.masteringWorkspace && target !== "PREPARED") return false
+        // Workspace changes remain presentation-only: retain the exact
+        // active signal until an explicit, available target is selected.
+        if (!root.masteringWorkspace && target !== "PREPARED" && target !== "RAW") return false
+        if (root.masteringWorkspace && target === "RAW") return false
+        if (target === "RAW" && !auditionSelector.rawAvailable) return false
         if (root.monitorExclusive) {
             // An anonymous Master monitor is a DIFFERENT device owner;
             // never carry a pending direct-Preview A/B restore across it.
@@ -300,7 +302,8 @@ ApplicationWindow {
            &&root.appTerminalLimiterViewModel.audioStatus
                 ==="ACTIVE · AUDITION UNQUALIFIED")
             root.restorePreviewAfterComparison=true
-        if(target==="PREPARED") auditionSelector.selectPrepared()
+        if(target==="RAW") auditionSelector.selectRaw()
+        else if(target==="PREPARED") auditionSelector.selectPrepared()
         else if(target==="PROCESSED") auditionSelector.selectProcessed()
         else if(target==="GOLD") auditionSelector.selectGold()
         else return false
@@ -2933,6 +2936,7 @@ ApplicationWindow {
                                     && restoreWorkspaceButton.height >= 42 && masteringWorkspaceButton.height >= 42
                                     && restoreWorkspaceButton.verifyFace() && masteringWorkspaceButton.verifyFace()
                                     && auditionTargetSelector.visible
+                                    && auditionTargetSelector.verifyWorkspaceTargets()
                                     && auditionPos.x >= fit.x + fitSourceButton.width
                                     && auditionPos.y >= 0 && auditionPos.y + auditionTargetSelector.height <= realControlStrip.height + 0.5
                                     && Math.abs(auditionPos.x + auditionTargetSelector.width - (realControlStrip.width - root.upperStripHorizontalPadding)) <= 1

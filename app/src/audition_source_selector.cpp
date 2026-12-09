@@ -993,6 +993,13 @@ core::Status AuditionSourceSelector::restore_manual_processed_after_terminal(
     return core::Status::success();
 }
 
+void AuditionSourceSelector::selectRaw()
+{
+    if(QThread::currentThread()!=thread())return;
+    auto result=switch_to(AuditionTarget::RAW);
+    if(!result)publish_error(QString::fromStdString(result.error()->message()));
+}
+
 void AuditionSourceSelector::selectPrepared()
 {
     if(m18MutationAdmission_ &&QThread::currentThread()!=thread())return;

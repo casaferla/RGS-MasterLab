@@ -10,8 +10,23 @@ Item {
     property var targetSwitchHandler: null
     property bool masteringWorkspace: true
     property Item nextTabItem
-    property alias firstTarget: preparedButton
-    property alias lastTarget: goldButton
+    readonly property Item firstTarget: masteringWorkspace ? preparedButton : rawButton
+    readonly property Item lastTarget: masteringWorkspace ? goldButton : preparedButton
+    readonly property string currentTarget: String(auditionSelector.activeTarget)
+    readonly property bool retainedOutsideWorkspace: masteringWorkspace
+        ? currentTarget === "RAW"
+        : currentTarget === "PROCESSED" || currentTarget === "GOLD"
+
+    function verifyWorkspaceTargets() {
+        return rawButton.visible === !masteringWorkspace
+            && preparedButton.visible
+            && processedButton.visible === masteringWorkspace
+            && goldButton.visible === masteringWorkspace
+            && rawButton.enabled === (!masteringWorkspace && auditionSelector.rawAvailable)
+            && preparedButton.enabled === auditionSelector.preparedAvailable
+            && firstTarget === (masteringWorkspace ? preparedButton : rawButton)
+            && lastTarget === (masteringWorkspace ? goldButton : preparedButton)
+    }
 
     implicitWidth: content.implicitWidth
     implicitHeight: 32
@@ -27,11 +42,31 @@ Item {
             font.family: "Segoe UI"
             font.pixelSize: 11
             font.weight: Font.DemiBold
-            text: "AUDITION TARGET"
+            text: root.retainedOutsideWorkspace
+                ? "AUDITION: " + (root.currentTarget === "GOLD" ? "REFERENCE" : root.currentTarget)
+                : "AUDITION TARGET"
+            Accessible.description: root.retainedOutsideWorkspace
+                ? "Retained audition from the other workspace" : "Choose audition target"
         }
 
         Row {
             spacing: 2
+            StudioButton {
+                id: rawButton
+                objectName: "auditionRawButton"
+                text: "RAW"
+                minimumControlWidth: 92
+                contentPadding: 10
+                visible: !root.masteringWorkspace
+                enabled: !root.masteringWorkspace && auditionSelector.rawAvailable
+                selected: auditionSelector.activeTarget === "RAW"
+                accentColor: "#F4A340"
+                onClicked: root.targetSwitchHandler ? root.targetSwitchHandler("RAW") : auditionSelector.selectRaw()
+                KeyNavigation.backtab: root.previousTabItem
+                KeyNavigation.tab: preparedButton
+                Accessible.name: "Audition original native RAW audio"
+                Accessible.description: enabled ? (selected ? "Selected" : "Available audition target") : "RAW unavailable"
+            }
             StudioButton {
                 id: preparedButton
                 objectName: "auditionPreparedButton"
@@ -40,10 +75,10 @@ Item {
                 contentPadding: 10
                 enabled: auditionSelector.preparedAvailable
                 selected: auditionSelector.activeTarget === "PREPARED"
-                accentColor: "#00C8FF"
+                accentColor: root.masteringWorkspace ? "#00C8FF" : "#F4A340"
                 onClicked: root.targetSwitchHandler ? root.targetSwitchHandler("PREPARED") : auditionSelector.selectPrepared()
-                KeyNavigation.backtab: root.previousTabItem
-                KeyNavigation.tab: processedButton
+                KeyNavigation.backtab: root.masteringWorkspace ? root.previousTabItem : rawButton
+                KeyNavigation.tab: root.masteringWorkspace ? processedButton : root.nextTabItem
                 Accessible.name: "Audition Prepared realization"
                 Accessible.description: enabled ? (selected ? "Selected" : "Available audition target") : "Unavailable audition target"
             }
@@ -53,6 +88,7 @@ Item {
                 text: "PROCESSED"
                 minimumControlWidth: 98
                 contentPadding: 10
+                visible: root.masteringWorkspace
                 enabled: root.masteringWorkspace && auditionSelector.processedAvailable
                 selected: auditionSelector.activeTarget === "PROCESSED"
                 accentColor: "#9A73FF"
@@ -71,6 +107,7 @@ Item {
                 tone: "gold"
                 minimumControlWidth: 112
                 contentPadding: 10
+                visible: root.masteringWorkspace
                 enabled: root.masteringWorkspace && auditionSelector.goldAvailable
                 selected: auditionSelector.activeTarget === "GOLD"
                 accentColor: "#F2B632"

@@ -31,6 +31,7 @@ enum class AuditionTarget {
 
 class AuditionSourceSelector final : public QObject {
     Q_OBJECT
+    Q_PROPERTY(bool rawAvailable READ raw_available NOTIFY changed)
     Q_PROPERTY(bool preparedAvailable READ prepared_available NOTIFY changed)
     Q_PROPERTY(bool processedAvailable READ processed_available NOTIFY changed)
     Q_PROPERTY(bool goldAvailable READ gold_available NOTIFY changed)
@@ -215,6 +216,7 @@ public:
     [[nodiscard]] bool private_transfer_audition_active() const noexcept {
         return static_cast<bool>(privateTransferAudition_);
     }
+    Q_INVOKABLE void selectRaw();
     Q_INVOKABLE void selectPrepared();
     Q_INVOKABLE void selectProcessed();
     Q_INVOKABLE void selectGold();
