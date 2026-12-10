@@ -396,7 +396,7 @@ private:
     friend class internal::RpOrdinaryProjectCommit;
     // Native archive already loaded by the public entry; never reacquire
     // the Project-operation guard or reread the selected path here.
-    [[nodiscard]] bool open_loaded_ordinary_project(project::ProjectSnapshot opened,
+    [[nodiscard]] bool open_loaded_ordinary_project(project::ProjectSnapshot* ordinary,
         const internal::RpDcReopenSourceDispatch* preflightOnly=nullptr);
     [[nodiscard]] core::Status adopt_project_source(audio::SourceResource candidate,
         const std::shared_ptr<const void>& projectBatch,

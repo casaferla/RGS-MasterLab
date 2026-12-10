@@ -347,3 +347,6 @@ Chat 138: CI346 Product PASS verified exact 0d8aff9; promoted +4/-0 d380b5b, CI3
 
 
 Writer: native Project preflight for exact owner/epoch/offer, reusing actual ordinary Open output preferences, SOURCE/GOLD probes, region geometry and MASTER factory/editor validation on transient validated repair-stripped document. Stops explicitly before physical mutation lease, does not consume offer or publish. Public prototype refusal unchanged. Native fixture tests wrong owner/epoch, repeated read-only preflight and no SOURCE/PCM/lease acquisition. Snapshot copy currently retained for common preflight implementation (optimize before enabling large production archives); no new commit route or activation. Uncompiled/unqualified.
+
+
+Writer follow-up: common loaded Project preflight now borrows the exact immutable offer archive; only the ordinary mutable path may move its snapshot into opened_. Exclusive-input guard and early preflight return preserve separation. No extra optional-entry archive copy (small transient ProjectDocument projection still copied), no additional PCM. Uncompiled/unqualified.

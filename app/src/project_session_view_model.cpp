@@ -1606,7 +1606,7 @@ void ProjectSessionViewModel::openProject(const QUrl& selectedFile)
     }
     auto opened=read_local_project_archive(selectedFile);
     if(!opened){publish_error(*opened.error());return;}
-    (void)open_loaded_ordinary_project(std::move(*opened.value()));
+    (void)open_loaded_ordinary_project(opened.value());
 }
 
 bool ProjectSessionViewModel::preflight_private_rp_reopen(
@@ -1616,14 +1616,19 @@ bool ProjectSessionViewModel::preflight_private_rp_reopen(
        offer.source_!=source_||!offer.archive_||!offer.selector_)
         return false;
     M18ScopedProjectOperation operation{&m18ProjectOperationActive_};
-    // The local snapshot copy is used only for preflight in this native
-    // development route. The offer retains the exact authoritative archive.
-    return open_loaded_ordinary_project(*offer.archive_,&offer);
+    // Borrow the exact immutable archive, including optional entries.
+    // No additional archive or PCM copy is needed for preflight.
+    return open_loaded_ordinary_project(nullptr,&offer);
 }
 
-bool ProjectSessionViewModel::open_loaded_ordinary_project(project::ProjectSnapshot opened,
+bool ProjectSessionViewModel::open_loaded_ordinary_project(project::ProjectSnapshot* ordinary,
     const internal::RpDcReopenSourceDispatch* preflightOnly)
 {
+    // Exactly one input: a movable ordinary archive or an immutable
+    // guarded Restore offer. The latter must return before any lease.
+    if((ordinary!=nullptr)==(preflightOnly!=nullptr)||
+       (preflightOnly&&!preflightOnly->archive_))return false;
+    const auto& opened=preflightOnly?*preflightOnly->archive_:*ordinary;
     std::optional<project::ProjectDocument> ordinaryProjection;
     if(preflightOnly){
         auto projection=internal::RpDcProjectCarrier::ordinary_preflight_document(opened.document());
@@ -2091,7 +2096,7 @@ bool ProjectSessionViewModel::open_loaded_ordinary_project(project::ProjectSnaps
     // Publish the validated WAV preference only after the entire
     // Project/source/chain commit succeeded under the M18 physical lease.
     m18OutputPreference_=std::move(*m18Choice.value());
-    opened_.emplace(std::move(opened));
+    opened_.emplace(std::move(*ordinary));
     // The previous controller's Undo/Redo must never be applicable
     // across a different Project Open, even with identical SOURCE WAV.
     m12UndoHistory_.clear();
