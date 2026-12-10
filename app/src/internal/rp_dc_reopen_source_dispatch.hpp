@@ -29,6 +29,19 @@ public:
             return R::failure(error("RP_REOPEN_DISPATCH_STALE"));
         return R::success(RpDcReopenSourceDispatch{selector,source,request,archive,*staged});
     }
+    // Pre-lease check for the Project owner, distinct from the actual
+    // checked SOURCE callback. This is read-only and does not consume
+    // the offer. Validate the exact immutable archive and already probed
+    // SOURCE before the outer batch can retire the previous session.
+    [[nodiscard]] bool ready_for_project(const AuditionSourceSelector& selector,
+        const SourceSelectionViewModel& source,const Snapshot& archive,
+        const audio::SourceResource& candidate)const {
+        return QThread::currentThread()==selector.thread()&&QThread::currentThread()==source.thread()&&
+            &selector==selector_&&&source==source_&&staged_&&!checked_&&!installed_&&
+            request_.matches(archive,*staged_)&&request_.matches_probed_for_owner(selector,candidate);
+    }
+    // A consumed offer alone is not evidence that adoption succeeded.
+    [[nodiscard]] bool installed()const noexcept{return installed_;}
     [[nodiscard]] core::Status preflight(const AuditionSourceSelector& selector,
         const SourceSelectionViewModel& source,const audio::SourceResource& candidate) {
         if(QThread::currentThread()!=selector.thread()||QThread::currentThread()!=source.thread()||
@@ -58,7 +71,9 @@ public:
            !source.m18_checked_source_committed_installed()||!probed||
            !probed->reference().same_resource_identity(committed))
             return core::Status::failure(error("RP_REOPEN_DISPATCH_SOURCE_MISMATCH"));
-        return request_.adopt_inactive_for_owner(selector,archive_,*probed,*staged);
+        const auto status=request_.adopt_inactive_for_owner(selector,archive_,*probed,*staged);
+        installed_=static_cast<bool>(status);
+        return status;
     }
 private:
     RpDcReopenSourceDispatch(const AuditionSourceSelector& selector,
@@ -71,5 +86,6 @@ private:
     Snapshot archive_;
     std::optional<RpDcReopenJob::Staged> staged_;
     bool checked_{false};
+    bool installed_{false};
 };
 } // namespace rgsml::app::internal

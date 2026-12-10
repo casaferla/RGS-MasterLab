@@ -12900,12 +12900,19 @@ void ProjectSessionTest::rpDcPrototypeArchiveRoundtrip()
             return dispatch.value()->consume(fresh.selector,fresh.source,resource);
         });
         const auto& originalSource=*session.source.source_resource();
+        QVERIFY(dispatch.value()->ready_for_project(fresh.selector,fresh.source,exactArchive,originalSource));
+        QVERIFY(!dispatch.value()->ready_for_project(fresh.selector,fresh.source,
+            std::make_shared<const project::ProjectSnapshot>(*reopened.value()),originalSource));
+        QVERIFY(!dispatch.value()->ready_for_project(session.selector,fresh.source,exactArchive,originalSource));
+        QVERIFY(!dispatch.value()->installed());
         QVERIFY(!dispatch.value()->preflight(fresh.selector,fresh.source,originalSource));
         QVERIFY(!dispatch.value()->consume(fresh.selector,fresh.source,originalSource.reference()));
         QVERIFY(fresh.transport.stop_and_clear());
         fresh.source.selectSource(QUrl::fromLocalFile(path));
         QVERIFY(fresh.source.has_source());
         QCOMPARE(batches,1);
+        QVERIFY(dispatch.value()->installed());
+        QVERIFY(!dispatch.value()->ready_for_project(fresh.selector,fresh.source,exactArchive,originalSource));
         const auto currentRaw=fresh.selector.raw_source_snapshot();
         QVERIFY(currentRaw&&currentRaw->pcm==expectedRaw);
         QVERIFY(fresh.selector.prepared_realization_snapshot()==expectedPrepared);

@@ -323,3 +323,6 @@ Writer: factor a common local archive loader from ordinary Project Open; add a r
 
 
 Chat 138: CI344 failed solely at observed build diagnostic C3445 in rp_dc_reopen_source_dispatch.hpp:67, corrected in prior writer 4cb37e8. Promoted exact 6e3bb83 (+4/-0), CI345 run 48477698717 queued/in progress. New writer: split public path/read/operation guard from the existing synchronous ordinary Project transaction, moving the already loaded snapshot into private owner method. No new caller, no additional disk read, no change to prototype refusal or ordinary lease/preflight order. Prepares subsequent exact archive reuse without duplicating Open implementation; not yet a Restore activation. Uncompiled/unqualified.
+
+
+Writer: provide nonconsuming pre-lease ready_for_project check against exact archive, exact Qt owners and already-probed SOURCE; distinguish successful adoption from merely consumed/failed offer. Native fixture checks substituted archive/owner refusal and successful/duplicate consumption. Future actual Project commit must independently reauthenticate live M18 epoch and archive/file currentness; no new public route or permission granted.
