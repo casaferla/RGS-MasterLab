@@ -12962,6 +12962,9 @@ void ProjectSessionTest::rpDcPrototypeArchiveRoundtrip()
         QVERIFY(!start(epoch,false));
         QVERIFY(!start(epoch+1U,true));
         QVERIFY(start(epoch,true));
+        QFile competingArchive(archive),competingSource(path);
+        QVERIFY(!competingArchive.open(QIODevice::ReadWrite));
+        QVERIFY(!competingSource.open(QIODevice::ReadWrite));
         QTRY_VERIFY((reopenSession.poll(epoch,true),!reopenSession.busy()));
         QVERIFY(reopenSession.state()==RpDcReopenCoordinator::State::ready);
         QVERIFY(!reopenSession.take_offer(epoch,false,true));
@@ -12974,6 +12977,8 @@ void ProjectSessionTest::rpDcPrototypeArchiveRoundtrip()
         QVERIFY(offer.value()->belongs_to_project(archiveOwner.project,epoch));
         QVERIFY(!offer.value()->belongs_to_project(session.project,epoch));
         QVERIFY(!offer.value()->belongs_to_project(archiveOwner.project,epoch+1U));
+        QVERIFY(!competingArchive.open(QIODevice::ReadWrite));
+        QVERIFY(!competingSource.open(QIODevice::ReadWrite));
         QCOMPARE(openAdmissions,0);
         QCOMPARE(saveAdmissions,0);
     }

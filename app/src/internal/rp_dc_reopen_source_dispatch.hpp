@@ -1,5 +1,6 @@
 #pragma once
 #include "rp_dc_reopen_archive_request.hpp"
+#include "rp_reopen_file_guard.hpp"
 #include "../source_selection_view_model.hpp"
 
 namespace rgsml::app { class ProjectSessionViewModel; }
@@ -39,14 +40,14 @@ public:
         const SourceSelectionViewModel& source,const Snapshot& archive,
         const audio::SourceResource& candidate)const {
         return QThread::currentThread()==selector.thread()&&QThread::currentThread()==source.thread()&&
-            &selector==selector_&&&source==source_&&staged_&&!checked_&&!installed_&&
+            &selector==selector_&&&source==source_&&staged_&&!checked_&&!installed_&&files_current()&&
             request_.matches(archive,*staged_)&&request_.matches_probed_for_owner(selector,candidate);
     }
     // A consumed offer alone is not evidence that adoption succeeded.
     [[nodiscard]] bool installed()const noexcept{return installed_;}
     [[nodiscard]] bool belongs_to_project(const ProjectSessionViewModel& project,
         std::uint64_t epoch)const noexcept {
-        return project_==&project&&epoch_==epoch&&staged_&&!checked_&&!installed_;
+        return project_==&project&&epoch_==epoch&&staged_&&!checked_&&!installed_&&files_current();
     }
     [[nodiscard]] core::Status preflight(const AuditionSourceSelector& selector,
         const SourceSelectionViewModel& source,const audio::SourceResource& candidate) {
@@ -54,7 +55,7 @@ public:
            &selector!=selector_||&source!=source_||!source.rpCandidatePreflightActive_||
            !source.m18SourceAdmitting_||source.m18SourcePublishing_)
             return core::Status::failure(error("RP_REOPEN_DISPATCH_OWNER"));
-        if(!staged_||checked_||!request_.matches_probed_for_owner(selector,candidate)){
+        if(!staged_||checked_||!files_current()||!request_.matches_probed_for_owner(selector,candidate)){
             staged_.reset();
             return core::Status::failure(error("RP_REOPEN_DISPATCH_PREFLIGHT_REFUSED"));
         }
@@ -73,7 +74,7 @@ public:
         auto staged=std::move(staged_);
         staged_.reset();
         const auto* probed=source.source_resource();
-        if(!checked_||!staged||!source.m18_source_batch_installed()||
+        if(!checked_||!staged||!files_current()||!source.m18_source_batch_installed()||
            !source.m18_checked_source_committed_installed()||!probed||
            !probed->reference().same_resource_identity(committed))
             return core::Status::failure(error("RP_REOPEN_DISPATCH_SOURCE_MISMATCH"));
@@ -86,7 +87,13 @@ private:
     friend class rgsml::app::ProjectSessionViewModel;
     // The prospective Project owner is bound only by its native session,
     // never by a standalone SOURCE fixture or by a public picker.
-    void bind_project(const ProjectSessionViewModel& project)noexcept{project_=&project;}
+    void bind_project(const ProjectSessionViewModel& project,RpReopenFileGuard::Ptr archive,
+        RpReopenFileGuard::Ptr source)noexcept{
+        project_=&project;archiveGuard_=std::move(archive);sourceGuard_=std::move(source);
+    }
+    [[nodiscard]] bool files_current()const noexcept {
+        return !project_||(archiveGuard_&&sourceGuard_&&archiveGuard_->current()&&sourceGuard_->current());
+    }
     RpDcReopenSourceDispatch(const AuditionSourceSelector& selector,
         const SourceSelectionViewModel& source,const RpDcReopenArchiveRequest& request,Snapshot archive,const RpDcReopenJob::Staged& staged,std::uint64_t epoch)
         :selector_(&selector),source_(&source),request_(request),archive_(std::move(archive)),staged_(staged),epoch_(epoch){}
@@ -97,6 +104,7 @@ private:
     Snapshot archive_;
     std::optional<RpDcReopenJob::Staged> staged_;
     const ProjectSessionViewModel* project_{nullptr};
+    RpReopenFileGuard::Ptr archiveGuard_,sourceGuard_;
     std::uint64_t epoch_{};
     bool checked_{false};
     bool installed_{false};

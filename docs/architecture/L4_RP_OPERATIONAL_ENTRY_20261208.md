@@ -335,3 +335,6 @@ Chat 138: CI345 verified Product PASS; promoted exact 0d8aff9 (+3/-0), CI346 run
 
 
 Writer: preserve exact prospective Product epoch and actual Project owner in a one-use dispatch offer when it leaves the asynchronous session. Standalone SOURCE fixture offers cannot authorize a Project operation; wrong Project owner or epoch refused. Retain the immutable snapshot in the offer, no public getter, no extra archive copy. Currentness must still be independently rechecked before a physical lease. No actual Project activation.
+
+
+Writer: restricted native Windows read guards deny concurrent write/delete opens on archive and SOURCE throughout owner capture, asynchronous reconstruction and one-use Project offer. Path/file identity, size and last-write metadata rechecked on tick/readback/preflight/consume. No general immutable filesystem guarantee (existing writable mappings, external kernel operations not proven); no public activation. Native tests exercise ordinary competing ReadWrite refusal during worker and offer lifetime. Guard destruction follows worker join; no sleep or polling in worker. Unqualified Windows behavior until Product CI.

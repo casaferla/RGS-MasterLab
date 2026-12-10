@@ -29,12 +29,25 @@ public:
     {
         if(!owner()||busy()||archive_||!mayStart||!idle||!project_.private_rp_reopen_epoch_current(epoch))
             return false;
+        if(!selectedFile.isLocalFile())return false;
+        const auto fileRef=platform::windows::WindowsResourceReader::make_read_reference(
+            selectedFile.toLocalFile().toUtf8().toStdString(),"");
+        if(!fileRef)return false;
+        auto archiveGuard=RpReopenFileGuard::acquire(*fileRef.value());
+        if(!archiveGuard)return false;
         auto archive=project_.capture_private_rp_reopen_archive(selectedFile);
         if(!archive)return false;
+        const auto& doc=(*archive.value())->document();
+        const auto sourceRef=project_external_reference(doc,doc.sourceResourceId);
+        if(!sourceRef)return false;
+        auto sourceGuard=RpReopenFileGuard::acquire(*sourceRef.value());
+        if(!sourceGuard||!archiveGuard->current()||!sourceGuard->current())return false;
         auto request=RpDcReopenArchiveRequest::capture_for_selector(selector_,*archive.value(),block);
         if(!request||!project_.private_rp_reopen_epoch_current(epoch))return false;
         if(!request.value()->start_for_owner(coordinator_,epoch,chainRevision,mayStart,idle,
                 profile,rawSample,rawNow,preparedSample,preparedNow))return false;
+        archiveGuard_=std::move(archiveGuard);
+        sourceGuard_=std::move(sourceGuard);
         archive_=std::move(*archive.value());
         request_.emplace(std::move(*request.value()));
         epoch_=epoch;
@@ -42,7 +55,7 @@ public:
     }
     bool poll(std::uint64_t liveEpoch,bool idle) {
         if(!owner())return false;
-        const bool current=epoch_&&liveEpoch==epoch_&&project_.private_rp_reopen_epoch_current(epoch_);
+        const bool current=epoch_&&liveEpoch==epoch_&&project_.private_rp_reopen_epoch_current(epoch_)&&files_current();
         const bool changed=coordinator_.poll(current?epoch_:0,idle);
         if(!busy()&&coordinator_.state()!=Coordinator::State::ready)clear();
         return changed;
@@ -54,17 +67,19 @@ public:
     }
     [[nodiscard]] Offer::R take_offer(std::uint64_t liveEpoch,bool mayCommit,bool idle) {
         if(!owner()||!archive_||!request_||!mayCommit||!idle||
-           liveEpoch!=epoch_||!project_.private_rp_reopen_epoch_current(epoch_))
+           liveEpoch!=epoch_||!project_.private_rp_reopen_epoch_current(epoch_)||!files_current())
             return Offer::R::failure(core::Error{core::ErrorCode::InvalidState,
                 "RP_REOPEN_PROJECT_SESSION_STALE_OR_DENIED"});
         auto offer=Offer::capture(selector_,source_,*request_,archive_,coordinator_,epoch_,coordinator_.revision());
-        if(offer){offer.value()->bind_project(project_);coordinator_.discard();clear();}
+        if(offer){offer.value()->bind_project(project_,archiveGuard_,sourceGuard_);coordinator_.discard();clear();}
         return offer;
     }
 private:
     ProjectSessionViewModel& project_;
     AuditionSourceSelector& selector_;
     SourceSelectionViewModel& source_;
+    // Guards outlive the worker, including cooperative destructor join.
+    RpReopenFileGuard::Ptr archiveGuard_,sourceGuard_;
     Coordinator coordinator_;
     std::shared_ptr<const project::ProjectSnapshot> archive_;
     std::optional<RpDcReopenArchiveRequest> request_;
@@ -73,6 +88,9 @@ private:
         return QThread::currentThread()==project_.thread()&&project_.thread()==selector_.thread()&&
             project_.thread()==source_.thread();
     }
-    void clear()noexcept{request_.reset();archive_.reset();epoch_=0;}
+    [[nodiscard]] bool files_current()const noexcept {
+        return archiveGuard_&&sourceGuard_&&archiveGuard_->current()&&sourceGuard_->current();
+    }
+    void clear()noexcept{request_.reset();archive_.reset();archiveGuard_.reset();sourceGuard_.reset();epoch_=0;}
 };
 } // namespace rgsml::app::internal
