@@ -2181,25 +2181,36 @@ void AuditionSourceSelectorTest::rpDehumStructuralP1P3()
             {EqFilterType::BELL,100.0,100.0,-60.0,false},
             {EqFilterType::BELL,150.0,5.0,-1.0,true}};
         for(const auto route:{EqRouting::STEREO,EqRouting::LEFT,EqRouting::RIGHT,EqRouting::MID,EqRouting::SIDE})
-            QVERIFY(dehum_p1_p3_structurally_valid(route,legal,rate));
+            QVERIFY(dehum_p1_p3_structurally_valid(route,legal,rate,audio::ChannelLayout::STEREO_LR));
+        QVERIFY(dehum_p1_p3_structurally_valid(EqRouting::STEREO,legal,rate,audio::ChannelLayout::MONO_C));
+        for(const auto route:{EqRouting::LEFT,EqRouting::RIGHT,EqRouting::MID,EqRouting::SIDE})
+            QVERIFY(!dehum_p1_p3_structurally_valid(route,legal,rate,audio::ChannelLayout::MONO_C));
+        const auto upper=std::min(20000.0,0.45*rate);
+        auto edge=legal;
+        edge[0].frequency_hz=20.0;edge[1].frequency_hz=upper;
+        QVERIFY(dehum_p1_p3_structurally_valid(EqRouting::STEREO,edge,rate,audio::ChannelLayout::STEREO_LR));
+        edge[1].frequency_hz=std::nextafter(upper,upper+1.0);
+        QVERIFY(!dehum_p1_p3_structurally_valid(EqRouting::STEREO,edge,rate,audio::ChannelLayout::STEREO_LR));
+        edge=legal;edge[1].frequency_hz=std::nextafter(20.0,0.0);
+        QVERIFY(!dehum_p1_p3_structurally_valid(EqRouting::STEREO,edge,rate,audio::ChannelLayout::STEREO_LR));
         auto bad=legal;
         bad[1].q=100.01;
-        QVERIFY(!dehum_p1_p3_structurally_valid(EqRouting::STEREO,bad,rate));
+        QVERIFY(!dehum_p1_p3_structurally_valid(EqRouting::STEREO,bad,rate,audio::ChannelLayout::STEREO_LR));
         bad=legal;bad[1].depth_db=-60.01;
-        QVERIFY(!dehum_p1_p3_structurally_valid(EqRouting::STEREO,bad,rate));
+        QVERIFY(!dehum_p1_p3_structurally_valid(EqRouting::STEREO,bad,rate,audio::ChannelLayout::STEREO_LR));
         bad=legal;bad[1].depth_db.reset();
-        QVERIFY(!dehum_p1_p3_structurally_valid(EqRouting::STEREO,bad,rate));
+        QVERIFY(!dehum_p1_p3_structurally_valid(EqRouting::STEREO,bad,rate,audio::ChannelLayout::STEREO_LR));
         bad=legal;bad[0].depth_db=-20.0;
-        QVERIFY(!dehum_p1_p3_structurally_valid(EqRouting::STEREO,bad,rate));
+        QVERIFY(!dehum_p1_p3_structurally_valid(EqRouting::STEREO,bad,rate,audio::ChannelLayout::STEREO_LR));
         bad=legal;bad[1].frequency_hz=rate/2.0;
-        QVERIFY(!dehum_p1_p3_structurally_valid(EqRouting::STEREO,bad,rate));
+        QVERIFY(!dehum_p1_p3_structurally_valid(EqRouting::STEREO,bad,rate,audio::ChannelLayout::STEREO_LR));
         bad=legal;bad[1].shape=EqFilterType::LOW_SHELF;
-        QVERIFY(!dehum_p1_p3_structurally_valid(EqRouting::STEREO,bad,rate));
+        QVERIFY(!dehum_p1_p3_structurally_valid(EqRouting::STEREO,bad,rate,audio::ChannelLayout::STEREO_LR));
         bad.assign(12,legal[1]);
-        QVERIFY(dehum_p1_p3_structurally_valid(EqRouting::STEREO,bad,rate));
+        QVERIFY(dehum_p1_p3_structurally_valid(EqRouting::STEREO,bad,rate,audio::ChannelLayout::STEREO_LR));
         bad.push_back(legal[1]);
-        QVERIFY(!dehum_p1_p3_structurally_valid(EqRouting::STEREO,bad,rate));
-        QVERIFY(!dehum_p1_p3_structurally_valid(static_cast<EqRouting>(255),legal,rate));
+        QVERIFY(!dehum_p1_p3_structurally_valid(EqRouting::STEREO,bad,rate,audio::ChannelLayout::STEREO_LR));
+        QVERIFY(!dehum_p1_p3_structurally_valid(static_cast<EqRouting>(255),legal,rate,audio::ChannelLayout::STEREO_LR));
     }
 }
 
