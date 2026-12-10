@@ -8,6 +8,7 @@
 #include "../../../dsp/src/internal/dehum_robust_interval.hpp"
 #include "../../../dsp/src/internal/noise_reference_grid.hpp"
 #include "../../../dsp/src/internal/noise_reference_kernel.hpp"
+#include "../../../dsp/src/internal/impulse_reference_ls.hpp"
 #include <bit>
 #include <numbers>
 
@@ -82,6 +83,7 @@ private slots:
     void dehumRobustIntervalReference();
     void noiseReferenceCanonicalGrid();
     void noiseReferenceFullTapAndProfile();
+    void impulseReferenceLeastSquares();
     void multibandEqCapacityAndCascadeEquivalence();
     void routingAndMidSideMath();
     void canonicalChunkSizesInvariance();
@@ -92,6 +94,33 @@ private slots:
     void rejectsInvalidAndNonFinite();
     void rejectionAtomicityAndPreparedState();
 };
+
+void ParametricEqTest::impulseReferenceLeastSquares()
+{
+    using namespace rgsml::dsp::internal;
+    const std::array<double,8> a{1.,2.,3.,1.,-1.,2.,2.,-1.};
+    const std::array<double,4> b{0.,5.,-4.,5.}; // exact A*[2,-1]
+    const auto fit=impulse_reference_least_squares(a,4,2,b,1e-10,64);
+    QVERIFY(fit);
+    QVERIFY(std::abs((*fit)[0]-2.)<1e-12);
+    QVERIFY(std::abs((*fit)[1]+1.)<1e-12);
+    const auto again=impulse_reference_least_squares(a,4,2,b,1e-10,64);
+    QVERIFY(again&&*again==*fit);
+    const std::array<double,6> duplicate{1.,1.,2.,2.,3.,3.};
+    const std::array<double,3> rhs{1.,2.,3.};
+    QVERIFY(!impulse_reference_least_squares(duplicate,3,2,rhs,1e-10,64));
+    const std::array<double,4> diagonal{1.,0.,0.,1e-6};
+    const std::array<double,2> target{1.,1e-6};
+    QVERIFY(!impulse_reference_least_squares(diagonal,2,2,target,1e-5,64));
+    const auto small=impulse_reference_least_squares(diagonal,2,2,target,1e-7,64);
+    QVERIFY(small&&std::abs((*small)[0]-1.)<1e-12&&std::abs((*small)[1]-1.)<1e-12);
+    QVERIFY(!impulse_reference_least_squares(a,4,2,b,1e-10,1));
+    QVERIFY(!impulse_reference_least_squares(a,4,2,b,0.,64));
+    auto invalid=a;invalid[0]=std::numeric_limits<double>::quiet_NaN();
+    QVERIFY(!impulse_reference_least_squares(invalid,4,2,b,1e-10,64));
+    std::atomic<bool> cancel{true};
+    QVERIFY(!impulse_reference_least_squares(a,4,2,b,1e-10,64,&cancel));
+}
 
 void ParametricEqTest::noiseReferenceFullTapAndProfile()
 {

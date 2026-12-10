@@ -437,6 +437,7 @@ jobs:
             if ($name -eq 'rgsml_parametric_eq_tests' -and !(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::dehumRobustIntervalReference\(\)' -Quiet)) { throw 'RP_DEHUM_INTERVAL_WITNESS_MISSING' }
             if ($name -eq 'rgsml_parametric_eq_tests' -and !(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::noiseReferenceCanonicalGrid\(\)' -Quiet)) { throw 'RP_NOISE_GRID_WITNESS_MISSING' }
             if ($name -eq 'rgsml_parametric_eq_tests' -and !(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::noiseReferenceFullTapAndProfile\(\)' -Quiet)) { throw 'RP_NOISE_REFERENCE_WITNESS_MISSING' }
+            if ($name -eq 'rgsml_parametric_eq_tests' -and !(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::impulseReferenceLeastSquares\(\)' -Quiet)) { throw 'RP_IMPULSE_LS_WITNESS_MISSING' }
             if ($name -eq 'rgsml_module_parameter_codec_tests' -and !(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::multibandEqStrictRoundTrip\(\)' -Quiet)) { throw 'L3_MBEQ_CODEC_ROUNDTRIP_MISSING' }
             if ($name -eq 'rgsml_dsp_module_registry_tests' -and !(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::multibandEqExplicitTypedRegistration\(\)' -Quiet)) { throw 'L3_MBEQ_TYPED_REGISTRATION_MISSING' }
           }
