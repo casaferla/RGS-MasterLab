@@ -104,6 +104,7 @@ private slots:
     void dehumReferenceNominalSpectralPeaks();
     void dehumReferenceConditionalSpectralPeaks();
     void dehumReferenceDisjointSpectralSets();
+    void dehumReferenceExactBandProjection();
     void dehumRobustIntervalReference();
     void noiseReferenceCanonicalGrid();
     void noiseReferenceFullTapAndProfile();
@@ -569,6 +570,42 @@ void ParametricEqTest::dehumRobustIntervalReference()
 
 
 
+
+
+void ParametricEqTest::dehumReferenceExactBandProjection()
+{
+    using namespace rgsml::dsp::internal;
+    using F=DehumReferenceFrequency;
+    const auto f=dehum_reference_frequency_from_binary64(49.125);
+    QVERIFY((f&&*f==F{393,8}));
+    const auto p=dehum_reference_frequency_from_binary64(std::nextafter(50.,51.));
+    QVERIFY(p&&dehum_reference_frequency_binary64(*p)==std::nextafter(50.,51.));
+    QVERIFY(!dehum_reference_frequency_from_binary64(std::numeric_limits<double>::denorm_min()));
+    QVERIFY(!dehum_reference_frequency_from_binary64(-1.));
+    QVERIFY(!dehum_reference_frequency_from_binary64(0.));
+    QVERIFY(!dehum_reference_frequency_from_binary64((std::numeric_limits<double>::max)()));
+    for(unsigned n=1;n<1000;++n){
+        const double x=static_cast<double>(n)/32.;
+        const auto exact=dehum_reference_frequency_from_binary64(x);
+        QVERIFY(exact&&dehum_reference_frequency_binary64(*exact)==x);
+    }
+    const std::array<DehumReferenceSearchBand,3> bands{{
+        {1,49.125,50.5},{3,50.5,60.},{5,99.125,100.5}}};
+    const std::array<std::size_t,2> selected{1,5};
+    const auto out=dehum_reference_project_disjoint_bands(bands,selected,44100);
+    QVERIFY(out&&out->size()==2U);
+    QVERIFY(((*out)[0].low==F{393,8}&&(*out)[0].high==F{101,2}));
+    QVERIFY(((*out)[1].low==F{793,8}&&(*out)[1].high==F{201,2}));
+    const std::array<std::size_t,2> touching{1,3},reversed{5,1},duplicate{1,1},missing{1,4};
+    QVERIFY(!dehum_reference_project_disjoint_bands(bands,touching,44100));
+    QVERIFY(!dehum_reference_project_disjoint_bands(bands,reversed,44100));
+    QVERIFY(!dehum_reference_project_disjoint_bands(bands,duplicate,44100));
+    QVERIFY(!dehum_reference_project_disjoint_bands(bands,missing,44100));
+    auto invalid=bands;invalid[1].high=22050.;
+    QVERIFY(!dehum_reference_project_disjoint_bands(invalid,selected,44100));
+    std::atomic<bool> cancel{true};
+    QVERIFY(!dehum_reference_project_disjoint_bands(bands,selected,44100,&cancel));
+}
 
 void ParametricEqTest::dehumReferenceDisjointSpectralSets()
 {

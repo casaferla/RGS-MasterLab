@@ -230,4 +230,67 @@ dehum_reference_disjoint_sets(std::span<const DehumReferenceSearchBand> bands,
         return result;
     }catch(...){return {};}
 }
+
+// HE2 -> GH1 exact dyadic coordinates, bounded to existing uint64
+// rational representation. If a positive binary64 coordinate cannot
+// be represented exactly, withhold rather than snap or round it.
+[[nodiscard]] inline std::optional<DehumReferenceFrequency>
+dehum_reference_frequency_from_binary64(double x) noexcept
+{
+    if(!std::isfinite(x)||x<=0.)return {};
+    const auto bits=std::bit_cast<std::uint64_t>(x);
+    const auto exponent=static_cast<int>((bits>>52)&0x7ffU);
+    auto n=bits&((std::uint64_t{1}<<52)-1);
+    if(exponent!=0)n|=std::uint64_t{1}<<52;
+    if(n==0)return {};
+    int shift=exponent==0?-1074:exponent-1075;
+    const auto zeros=static_cast<int>(std::countr_zero(n));
+    n>>=zeros;shift+=zeros;
+    constexpr auto max=(std::numeric_limits<std::uint64_t>::max)();
+    if(shift>=0){
+        if(shift>=64||n>(max>>shift))return {};
+        return DehumReferenceFrequency{n<<shift,1};
+    }
+    if(shift<=-64)return {};
+    return DehumReferenceFrequency{n,std::uint64_t{1}<<(-shift)};
+}
+[[nodiscard]] inline std::optional<std::vector<DehumReferenceFrequencyBand>>
+dehum_reference_project_disjoint_bands(
+    std::span<const DehumReferenceSearchBand> bands,
+    std::span<const std::size_t> selected_probe_indices,std::uint64_t fs,
+    const std::atomic<bool>* cancellation=nullptr)
+{
+    const auto stopped=[cancellation]{return cancellation&&cancellation->load(std::memory_order_acquire);};
+    if(stopped()||!dehum_reference_technical_frequency_band(fs)||selected_probe_indices.empty())return {};
+    // Validate the entire supplied canonical band series even if not selected.
+    const auto nyquist=static_cast<double>(fs)/2.;
+    for(std::size_t i=0;i<bands.size();++i)
+        if(stopped()||!std::isfinite(bands[i].low)||!std::isfinite(bands[i].high)||
+           bands[i].low<=0.||bands[i].high<=bands[i].low||bands[i].high>=nyquist||
+           (i!=0&&(bands[i].probe_index<=bands[i-1].probe_index||
+             bands[i].low<=bands[i-1].low||bands[i].high<=bands[i-1].high)))return {};
+    try{
+        std::vector<DehumReferenceFrequencyBand> out;
+        out.reserve(selected_probe_indices.size());
+        std::size_t cursor=0;
+        std::optional<double> prior_end;
+        for(const auto index:selected_probe_indices){
+            if(stopped())return {};
+            while(cursor<bands.size()&&bands[cursor].probe_index<index){
+                if(stopped())return {};
+                ++cursor;
+            }
+            if(cursor==bands.size()||bands[cursor].probe_index!=index||
+               (prior_end&&bands[cursor].low<=*prior_end))return {};
+            const auto lo=dehum_reference_frequency_from_binary64(bands[cursor].low);
+            const auto hi=dehum_reference_frequency_from_binary64(bands[cursor].high);
+            if(!lo||!hi)return {};
+            out.push_back({*lo,*hi});
+            prior_end=bands[cursor].high;
+            ++cursor;
+        }
+        if(stopped())return {};
+        return out;
+    }catch(...){return {};}
+}
 }
