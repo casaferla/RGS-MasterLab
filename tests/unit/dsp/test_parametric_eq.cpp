@@ -6,6 +6,7 @@
 #include "../../../dsp/src/internal/impulse_reference_geometry.hpp"
 #include "../../../dsp/src/internal/dehum_reference_selection.hpp"
 #include "../../../dsp/src/internal/dehum_reference_search_budget.hpp"
+#include "../../../dsp/src/internal/dehum_reference_frequency.hpp"
 #include "../../../dsp/src/internal/dehum_robust_interval.hpp"
 #include "../../../dsp/src/internal/noise_reference_grid.hpp"
 #include "../../../dsp/src/internal/noise_reference_kernel.hpp"
@@ -87,6 +88,7 @@ private slots:
     void dehumReferenceCertifiedSubsetSelection();
     void dehumReferenceBoundedSearchCounting();
     void dehumReferenceCanonicalBankOrdinals();
+    void dehumReferenceExactHarmonicIntersection();
     void dehumRobustIntervalReference();
     void noiseReferenceCanonicalGrid();
     void noiseReferenceFullTapAndProfile();
@@ -541,6 +543,51 @@ void ParametricEqTest::dehumRobustIntervalReference()
 }
 
 
+
+
+void ParametricEqTest::dehumReferenceExactHarmonicIntersection()
+{
+    using namespace rgsml::dsp::internal;
+    using F=DehumReferenceFrequency;
+    using B=DehumReferenceFrequencyBand;
+    const F nyquist{22050,1};
+    const B f0{{40,1},{70,1}};
+    const std::array<B,2> bands{{{{49,1},{51,1}},{{99,1},{101,1}}}};
+    const std::array<std::uint64_t,2> k12{1,2},k13{1,3},k23{2,3};
+    const auto a=dehum_reference_harmonic_intersection(bands,k12,f0,nyquist);
+    QVERIFY(a&&a->compatible);
+    QVERIFY((a->compatible->low==F{99,2}));
+    QVERIFY((a->compatible->high==F{101,2}));
+    for(const auto& k:{k13,k23}){
+        const auto b=dehum_reference_harmonic_intersection(bands,k,f0,nyquist);
+        QVERIFY(b&&!b->compatible);
+    }
+    const std::array<B,2> points{{{{100,2},{50,1}},{{150,1},{150,1}}}};
+    const auto point=dehum_reference_harmonic_intersection(points,k13,f0,nyquist);
+    QVERIFY(point&&point->compatible);
+    QVERIFY((point->compatible->low==F{50,1}));
+    QVERIFY(point->compatible->low==point->compatible->high);
+    const std::array<std::uint64_t,2> bad{1,1};
+    QVERIFY(!dehum_reference_harmonic_intersection(bands,bad,f0,nyquist));
+    const std::array<B,2> touching{{{{49,1},{51,1}},{{51,1},{52,1}}}};
+    QVERIFY(!dehum_reference_harmonic_intersection(touching,k12,f0,nyquist));
+    const std::array<B,2> invalid{{{{1,1},{2,1}},{{3,1},{1,0}}}};
+    QVERIFY(!dehum_reference_harmonic_intersection(invalid,k12,f0,nyquist));
+    const auto max=std::numeric_limits<std::uint64_t>::max();
+    QVERIFY(dehum_frequency_compare({max,max-1},{max-1,max-2})<0);
+    QVERIFY(dehum_frequency_compare({max-1,max},{max-2,max-1})>0);
+    QVERIFY(dehum_frequency_compare({max,max},{1,1})==0);
+    QVERIFY(!dehum_frequency_divide({1,max},2));
+    const auto reduced=dehum_frequency_divide({max,max},2);
+    QVERIFY((reduced&&*reduced==F{1,2}));
+    for(std::uint64_t n=1;n<=10;++n)
+        for(std::uint64_t m=1;m<=10;++m)
+            for(std::uint64_t p=1;p<=10;++p)
+                for(std::uint64_t q=1;q<=10;++q){
+                    const int expected=n*q<p*m?-1:n*q>p*m?1:0;
+                    QCOMPARE(dehum_frequency_compare({n,m},{p,q}),expected);
+                }
+}
 
 void ParametricEqTest::dehumReferenceCanonicalBankOrdinals()
 {
