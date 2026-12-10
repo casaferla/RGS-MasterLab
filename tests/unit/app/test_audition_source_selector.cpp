@@ -29,6 +29,7 @@
 #include <rgsml/dsp/compressor_parameters.hpp>
 #include <rgsml/dsp/dehum_p1_p3_preflight.hpp>
 #include <rgsml/dsp/dehum_t1_geometry.hpp>
+#include <rgsml/dsp/declip_h10_geometry.hpp>
 #include <rgsml/dsp/module_registry.hpp>
 #include <rgsml/dsp/processing_chain.hpp>
 #include <rgsml/platform/windows/windows_resource_reader.hpp>
@@ -215,6 +216,7 @@ private slots:
     void rpDcExclusiveCommitUsesPhysicalFanout();
     void rpDehumStructuralP1P3();
     void rpDehumT1Geometry();
+    void rpDeclipH10Geometry();
     void rpDehumScratchSharesExistingLedger();
     void rpDehumH1AsyncStereoLifecycle();
     void rpDcCompanionAdmissionChargesSameLedger();
@@ -2173,6 +2175,49 @@ void AuditionSourceSelectorTest::rpDehumScratchSharesExistingLedger()
     serial.reset();
     QCOMPARE(session.collect(),std::size_t{1});
     QCOMPARE(session.outstanding(),std::size_t{0});
+}
+
+void AuditionSourceSelectorTest::rpDeclipH10Geometry()
+{
+    using dsp::DeclipH10GeometryIndex;
+    using dsp::DeclipH10Region;
+    using P=dsp::DeclipH10Polarity;
+    const std::vector<DeclipH10Region> input{
+        {1,8,12,P::positive},{0,20,22,P::negative},
+        {0,8,12,P::positive},{0,12,15,P::negative}};
+    const auto index=DeclipH10GeometryIndex::build(100,2,input);
+    QVERIFY(index);
+    QCOMPARE(index->regions().size(),std::size_t{4});
+    QCOMPARE(input[0].channel,std::size_t{1});
+    QCOMPARE(index->regions()[0].begin,std::int64_t{8});
+    const auto first=index->context(0,20);
+    QVERIFY(first);
+    QCOMPARE(first->dependency_begin,std::int64_t{0});
+    QCOMPARE(first->dependency_end,std::int64_t{32});
+    QCOMPARE(first->left_begin,std::int64_t{0});
+    QCOMPARE(first->right_end,std::int64_t{12});
+    const auto middle=index->context(1,20);
+    QVERIFY(middle);
+    QCOMPARE(middle->left_begin,std::int64_t{12});
+    QCOMPARE(middle->right_end,std::int64_t{20});
+    const auto independent=index->context(3,20);
+    QVERIFY(independent);
+    QCOMPARE(independent->left_begin,std::int64_t{0});
+    QCOMPARE(independent->right_end,std::int64_t{32});
+    auto bad=input;
+    bad.push_back(input[2]);
+    QVERIFY(!DeclipH10GeometryIndex::build(100,2,bad));
+    bad=input;bad[3].begin=11;
+    QVERIFY(!DeclipH10GeometryIndex::build(100,2,bad));
+    bad=input;bad[3].polarity=static_cast<P>(255);
+    QVERIFY(!DeclipH10GeometryIndex::build(100,2,bad));
+    QVERIFY(!DeclipH10GeometryIndex::build(100,1,input));
+    QVERIFY(!index->context(0,-1));
+    QVERIFY(!index->context(4,20));
+    const auto large=index->context(0,(std::numeric_limits<std::int64_t>::max)());
+    QVERIFY(large&&large->dependency_end==100);
+    const auto empty=DeclipH10GeometryIndex::build(100,2,{});
+    QVERIFY(empty&&empty->regions().empty()); // geometric empty only, no carrier authority
 }
 
 void AuditionSourceSelectorTest::rpDehumT1Geometry()
