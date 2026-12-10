@@ -98,6 +98,7 @@ private slots:
     void dehumReferenceCompleteHarmonicGrids();
     void dehumReferenceExactBinary64Centres();
     void dehumReferencePhysicalPlanGroup();
+    void dehumReferenceCompleteHarmonicPlans();
     void dehumRobustIntervalReference();
     void noiseReferenceCanonicalGrid();
     void noiseReferenceFullTapAndProfile();
@@ -558,6 +559,47 @@ void ParametricEqTest::dehumRobustIntervalReference()
 
 
 
+
+
+void ParametricEqTest::dehumReferenceCompleteHarmonicPlans()
+{
+    using namespace rgsml::dsp;
+    using namespace rgsml::dsp::internal;
+    using B=DehumReferenceFrequencyBand;
+    const std::array<B,2> bands{{{{49,1},{51,1}},{{99,1},{101,1}}}};
+    const std::array<std::uint64_t,4> k{1,2,3,4};
+    const B f0{{1,1},{100,1}};
+    const std::array<DehumReferenceShapeOption,1> options{{{EqFilterType::NOTCH,20.,{}}}};
+    const std::array<EqRouting,1> routes{EqRouting::STEREO};
+    const std::array<DehumT1Geometry,1> scopes{{{100,0,100,0,0}}};
+    const auto plans=dehum_reference_materialize_harmonic(bands,k,f0,44100,
+        audio::ChannelLayout::MONO_C,100,2,options,routes,scopes,2,6,6,18);
+    QVERIFY(plans&&plans->assignments==6U&&plans->grid_nodes==6U&&plans->plans.size()==18U);
+    for(std::size_t i=0;i<18;++i){
+        const auto& p=plans->plans[i];
+        QCOMPARE(p.ordinal,i);
+        QCOMPARE(p.assignment_ordinal,i<9?std::size_t{0}:std::size_t{4});
+        QCOMPARE(p.grid_ordinal,(i%9)/3);
+        QCOMPARE(p.plan.provenance.ordinal,i%3);
+        const auto& twin=plans->plans[(i+9)%18];
+        QVERIFY(p.assignment!=twin.assignment);
+        QVERIFY(p.plan.sections.size()==twin.plan.sections.size());
+        for(std::size_t j=0;j<p.plan.sections.size();++j)
+            QCOMPARE(p.plan.sections[j].frequency_hz,twin.plan.sections[j].frequency_hz);
+    }
+    QVERIFY(!dehum_reference_materialize_harmonic(bands,k,f0,44100,
+        audio::ChannelLayout::MONO_C,100,2,options,routes,scopes,2,6,6,17));
+    const std::array<std::uint64_t,2> incompatible{1,3};
+    const auto empty=dehum_reference_materialize_harmonic(bands,incompatible,f0,44100,
+        audio::ChannelLayout::MONO_C,100,2,options,routes,scopes,2,2,1,1);
+    QVERIFY(empty&&empty->assignments==1U&&empty->grid_nodes==0U&&empty->plans.empty());
+    auto invalid=options;invalid[0].q=1.;
+    QVERIFY(!dehum_reference_materialize_harmonic(bands,incompatible,f0,44100,
+        audio::ChannelLayout::MONO_C,100,2,invalid,routes,scopes,2,2,1,1));
+    std::atomic<bool> cancel{true};
+    QVERIFY(!dehum_reference_materialize_harmonic(bands,k,f0,44100,
+        audio::ChannelLayout::MONO_C,100,2,options,routes,scopes,2,6,6,18,&cancel));
+}
 
 void ParametricEqTest::dehumReferencePhysicalPlanGroup()
 {
