@@ -9,6 +9,7 @@
 #include "internal/rp_dc_correction_candidate.hpp"
 #include "internal/rp_dc_repair_coordinator.hpp"
 #include "internal/rp_dc_restoration_projection.hpp"
+#include "internal/rp_applied_visual_coverage.hpp"
 #include "internal/rp_dc_persistence_recipe.hpp"
 #include "internal/rp_dc_reopen_job.hpp"
 #include "internal/rp_dc_reopen_coordinator.hpp"
@@ -2549,6 +2550,16 @@ void AuditionSourceSelectorTest::rpDcInactiveCommitRejectsStaleAndRetainsOwner()
     QVERIFY(!projection->requested_scope_with_changed_channels().channels[1]);
     QCOMPARE(projection->actual_coverage()[0].runs()[0].end,std::int64_t{8});
     QVERIFY(projection->residual_means()==receipt->after_means());
+    const auto visual=rp_dc_applied_visual_coverage(*receipt,selector,source,fanout);
+    QVERIFY(visual);
+    QCOMPARE(visual->source_begin,std::int64_t{0});
+    QCOMPARE(visual->source_end,std::int64_t{64});
+    QCOMPARE(visual->runs.size(),std::size_t{1});
+    QVERIFY(visual->runs[0].module==RpRestorationModule::dc_offset);
+    QCOMPARE(visual->runs[0].channel,std::size_t{0});
+    QCOMPARE(visual->runs[0].begin,std::int64_t{2});
+    QCOMPARE(visual->runs[0].end,std::int64_t{8});
+    QVERIFY(visual->channel_complete[0]);
     QVERIFY(selector.prepared_realization_snapshot()==result.value()->prepared_candidate());
     QVERIFY(!selector.processed_available());
     QVERIFY(!selector.processed_realization_id());
@@ -2566,6 +2577,7 @@ void AuditionSourceSelectorTest::rpDcInactiveCommitRejectsStaleAndRetainsOwner()
     QVERIFY(selector.set_prepared_realization(realization(0,64)));
     QVERIFY(!receipt->current(selector,source,fanout));
     QVERIFY(!RpDcRestorationProjection::from_current(*receipt,selector,source,fanout));
+    QVERIFY(!rp_dc_applied_visual_coverage(*receipt,selector,source,fanout));
     QVERIFY(!RpDcPersistenceRecipe::from_current(*receipt,selector,source,fanout));
 }
 
