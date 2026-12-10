@@ -91,6 +91,7 @@ private slots:
     void dehumReferenceExactHarmonicIntersection();
     void dehumReferenceHarmonicAssignmentSearch();
     void dehumReferenceExactFrequencyGrid();
+    void dehumReferenceTechnicalFrequencyGrids();
     void dehumRobustIntervalReference();
     void noiseReferenceCanonicalGrid();
     void noiseReferenceFullTapAndProfile();
@@ -548,6 +549,41 @@ void ParametricEqTest::dehumRobustIntervalReference()
 
 
 
+
+
+void ParametricEqTest::dehumReferenceTechnicalFrequencyGrids()
+{
+    using namespace rgsml::dsp::internal;
+    using F=DehumReferenceFrequency;
+    using B=DehumReferenceFrequencyBand;
+    const std::array<B,4> bands{{{{1,1},{19,1}},{{19,1},{21,1}},{{50,1},{51,1}},{{19844,1},{19846,1}}}};
+    // Touching observed closed bands are invalid, even outside the filter envelope.
+    QVERIFY(!dehum_reference_independent_grids(bands,44100,2,20));
+    auto disjoint=bands;disjoint[0].high={18,1};
+    const auto grids=dehum_reference_independent_grids(disjoint,44100,2,9);
+    QVERIFY(grids&&grids->size()==4U&&(*grids)[0].empty());
+    QVERIFY(((*grids)[1]==std::vector<F>{{20,1},{41,2},{21,1}}));
+    QVERIFY(((*grids)[2]==std::vector<F>{{50,1},{101,2},{51,1}}));
+    QVERIFY(((*grids)[3]==std::vector<F>{{19844,1},{39689,2},{19845,1}}));
+    QVERIFY(!dehum_reference_independent_grids(disjoint,44100,2,8));
+    QVERIFY(!dehum_reference_independent_grids(disjoint,32000,2,20));
+    const std::array<std::uint64_t,4> k{1,2,1984,1985};
+    const auto centres=dehum_reference_harmonic_centres(k,{10,1},44100);
+    QVERIFY(centres&&centres->size()==4U);
+    QVERIFY(!(*centres)[0]&&!(*centres)[3]);
+    QVERIFY(((*centres)[1]&&*(*centres)[1]==F{20,1}));
+    QVERIFY(((*centres)[2]&&*(*centres)[2]==F{19840,1}));
+    const auto at48=dehum_reference_harmonic_centres(k,{10,1},48000);
+    QVERIFY((at48&&(*at48)[3]&&*(*at48)[3]==F{19850,1}));
+    for(const auto fs:{44100ULL,48000ULL,88200ULL,96000ULL,176400ULL,192000ULL}){
+        const auto technical=dehum_reference_technical_frequency_band(fs);
+        QVERIFY((technical&&technical->low==F{20,1}));
+        QVERIFY((technical->high==F{fs==44100ULL?19845ULL:20000ULL,1}));
+    }
+    std::atomic<bool> cancel{true};
+    QVERIFY(!dehum_reference_independent_grids(disjoint,44100,2,20,&cancel));
+    QVERIFY(!dehum_reference_harmonic_centres(k,{10,1},44100,&cancel));
+}
 
 void ParametricEqTest::dehumReferenceExactFrequencyGrid()
 {

@@ -439,6 +439,7 @@ jobs:
             if ($name -eq 'rgsml_parametric_eq_tests' -and !(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::dehumReferenceExactHarmonicIntersection\(\)' -Quiet)) { throw 'RP_DEHUM_EXACT_HARMONIC_INTERSECTION_WITNESS_MISSING' }
             if ($name -eq 'rgsml_parametric_eq_tests' -and !(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::dehumReferenceHarmonicAssignmentSearch\(\)' -Quiet)) { throw 'RP_DEHUM_HARMONIC_ASSIGNMENT_WITNESS_MISSING' }
             if ($name -eq 'rgsml_parametric_eq_tests' -and !(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::dehumReferenceExactFrequencyGrid\(\)' -Quiet)) { throw 'RP_DEHUM_EXACT_GRID_WITNESS_MISSING' }
+            if ($name -eq 'rgsml_parametric_eq_tests' -and !(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::dehumReferenceTechnicalFrequencyGrids\(\)' -Quiet)) { throw 'RP_DEHUM_TECHNICAL_GRID_WITNESS_MISSING' }
             if ($name -eq 'rgsml_parametric_eq_tests' -and !(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::dehumRobustIntervalReference\(\)' -Quiet)) { throw 'RP_DEHUM_INTERVAL_WITNESS_MISSING' }
             if ($name -eq 'rgsml_parametric_eq_tests' -and !(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::noiseReferenceCanonicalGrid\(\)' -Quiet)) { throw 'RP_NOISE_GRID_WITNESS_MISSING' }
             if ($name -eq 'rgsml_parametric_eq_tests' -and !(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::noiseReferenceFullTapAndProfile\(\)' -Quiet)) { throw 'RP_NOISE_REFERENCE_WITNESS_MISSING' }

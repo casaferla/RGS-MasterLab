@@ -256,4 +256,83 @@ dehum_reference_frequency_grid(DehumReferenceFrequencyBand band,
         return result;
     }catch(...){return {};}
 }
+
+// GH1 technical filter envelope, distinct from observed bands.
+[[nodiscard]] inline std::optional<DehumReferenceFrequencyBand>
+dehum_reference_technical_frequency_band(std::uint64_t fs) noexcept
+{
+    switch(fs){
+        case 44100:case 48000:case 88200:case 96000:case 176400:case 192000:break;
+        default:return {};
+    }
+    const auto bound=dehum_frequency_reduce({fs*9,20});
+    const DehumReferenceFrequency ceiling{20000,1};
+    return DehumReferenceFrequencyBand{{20,1},
+        dehum_frequency_compare(bound,ceiling)<0?bound:ceiling};
+}
+[[nodiscard]] inline std::optional<std::vector<std::vector<DehumReferenceFrequency>>>
+dehum_reference_independent_grids(
+    std::span<const DehumReferenceFrequencyBand> bands,std::uint64_t fs,
+    std::uint64_t divisions,std::size_t grid_cap,
+    const std::atomic<bool>* cancellation=nullptr)
+{
+    const auto stopped=[cancellation]{
+        return cancellation&&cancellation->load(std::memory_order_acquire);
+    };
+    const auto technical=dehum_reference_technical_frequency_band(fs);
+    if(stopped()||!technical||bands.empty()||divisions==0||grid_cap==0||
+       bands.size()>grid_cap)return {};
+    const DehumReferenceFrequency nyquist{fs,2};
+    for(std::size_t i=0;i<bands.size();++i)
+        if(stopped()||!dehum_frequency_band_valid(bands[i],nyquist)||
+           (i!=0&&dehum_frequency_compare(bands[i-1].high,bands[i].low)>=0))return {};
+    try{
+        std::vector<std::vector<DehumReferenceFrequency>> result;
+        result.reserve(bands.size());
+        std::size_t used=0;
+        for(auto band:bands){
+            if(stopped())return {};
+            if(dehum_frequency_compare(band.low,technical->low)<0)band.low=technical->low;
+            if(dehum_frequency_compare(band.high,technical->high)>0)band.high=technical->high;
+            if(dehum_frequency_compare(band.low,band.high)>0){result.emplace_back();continue;}
+            if(used==grid_cap)return {};
+            auto nodes=dehum_reference_frequency_grid(band,divisions,grid_cap-used,cancellation);
+            if(!nodes)return {};
+            used+=nodes->size();
+            result.push_back(std::move(*nodes));
+        }
+        if(stopped())return {};
+        return result;
+    }catch(...){return {};}
+}
+// For one explicit harmonic hypothesis/grid point, retain line positions
+// even when a centre lies outside the technical envelope. No snapping.
+[[nodiscard]] inline std::optional<std::vector<std::optional<DehumReferenceFrequency>>>
+dehum_reference_harmonic_centres(
+    std::span<const std::uint64_t> assignment,DehumReferenceFrequency f0,
+    std::uint64_t fs,const std::atomic<bool>* cancellation=nullptr)
+{
+    const auto stopped=[cancellation]{
+        return cancellation&&cancellation->load(std::memory_order_acquire);
+    };
+    const auto technical=dehum_reference_technical_frequency_band(fs);
+    if(stopped()||!technical||assignment.empty()||!dehum_frequency_valid(f0)||
+       dehum_frequency_compare(f0,{fs,2})>=0)return {};
+    for(std::size_t i=0;i<assignment.size();++i)
+        if(stopped()||assignment[i]==0||(i!=0&&assignment[i]<=assignment[i-1]))return {};
+    try{
+        std::vector<std::optional<DehumReferenceFrequency>> result;
+        result.reserve(assignment.size());
+        for(const auto k:assignment){
+            if(stopped())return {};
+            const auto centre=dehum_frequency_multiply(f0,k);
+            if(!centre)return {};
+            if(dehum_frequency_compare(*centre,technical->low)<0||
+               dehum_frequency_compare(*centre,technical->high)>0)result.push_back(std::nullopt);
+            else result.push_back(centre);
+        }
+        if(stopped())return {};
+        return result;
+    }catch(...){return {};}
+}
 }
