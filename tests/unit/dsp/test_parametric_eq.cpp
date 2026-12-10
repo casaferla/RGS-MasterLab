@@ -92,6 +92,7 @@ private slots:
     void dehumReferenceHarmonicAssignmentSearch();
     void dehumReferenceExactFrequencyGrid();
     void dehumReferenceTechnicalFrequencyGrids();
+    void dehumReferenceExactBinary64Centres();
     void dehumRobustIntervalReference();
     void noiseReferenceCanonicalGrid();
     void noiseReferenceFullTapAndProfile();
@@ -550,6 +551,45 @@ void ParametricEqTest::dehumRobustIntervalReference()
 
 
 
+
+
+void ParametricEqTest::dehumReferenceExactBinary64Centres()
+{
+    using namespace rgsml::dsp::internal;
+    using F=DehumReferenceFrequency;
+    const auto bits=[](F f){
+        const auto value=dehum_reference_frequency_binary64(f);
+        return value?std::bit_cast<std::uint64_t>(*value):std::uint64_t{0};
+    };
+    QCOMPARE(bits({1,3}),std::uint64_t{0x3fd5555555555555ULL});
+    QCOMPARE(bits({2,3}),std::uint64_t{0x3fe5555555555555ULL});
+    QCOMPARE(bits({9007199254740993ULL,1}),std::uint64_t{0x4340000000000000ULL});
+    QCOMPARE(bits({9007199254740995ULL,1}),std::uint64_t{0x4340000000000002ULL});
+    const auto max=(std::numeric_limits<std::uint64_t>::max)();
+    QCOMPARE(bits({max,1}),std::uint64_t{0x43f0000000000000ULL});
+    QCOMPARE(bits({1,max}),std::uint64_t{0x3bf0000000000000ULL});
+    QCOMPARE(bits({max,max}),std::uint64_t{0x3ff0000000000000ULL});
+    QVERIFY(!dehum_reference_frequency_binary64({0,1}));
+    QVERIFY(!dehum_reference_frequency_binary64({1,0}));
+    // Both integer operands exactly representable here: one native division
+    // under the test suite's RN environment is an independent small oracle.
+    for(std::uint64_t n=1;n<=64;++n)
+        for(std::uint64_t d=1;d<=64;++d)
+            QCOMPARE(bits({n,d}),std::bit_cast<std::uint64_t>(static_cast<double>(n)/static_cast<double>(d)));
+    const std::vector<std::vector<F>> grids{{{20,1},{41,2}}, {}, {{19845,1}}};
+    const auto out=dehum_reference_binary64_centres(grids,44100);
+    QVERIFY((out&&*out==std::vector<std::vector<double>>{{20.,20.5},{},{19845.}}));
+    const std::vector<std::vector<F>> out_of_range{{{19846,1}}};
+    QVERIFY(!dehum_reference_binary64_centres(out_of_range,44100));
+    QVERIFY(dehum_reference_binary64_centres(out_of_range,48000));
+    const std::vector<std::vector<F>> collision{{{50,1},{5000000000000000001ULL,100000000000000000ULL}}};
+    QVERIFY(dehum_frequency_compare(collision[0][0],collision[0][1])<0);
+    QVERIFY(!dehum_reference_binary64_centres(collision,44100));
+    const std::vector<std::vector<F>> cross_collision{{collision[0][0]},{collision[0][1]}};
+    QVERIFY(!dehum_reference_binary64_centres(cross_collision,44100));
+    std::atomic<bool> cancel{true};
+    QVERIFY(!dehum_reference_binary64_centres(grids,44100,&cancel));
+}
 
 void ParametricEqTest::dehumReferenceTechnicalFrequencyGrids()
 {

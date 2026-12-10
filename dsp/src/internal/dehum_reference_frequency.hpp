@@ -1,6 +1,7 @@
 #pragma once
 #include <algorithm>
 #include <atomic>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -330,6 +331,90 @@ dehum_reference_harmonic_centres(
             if(dehum_frequency_compare(*centre,technical->low)<0||
                dehum_frequency_compare(*centre,technical->high)>0)result.push_back(std::nullopt);
             else result.push_back(centre);
+        }
+        if(stopped())return {};
+        return result;
+    }catch(...){return {};}
+}
+
+// Exact nearest-even conversion of the bounded positive rational domain.
+// Build binary64 bits using integer quotient/remainder, not two rounded
+// integer-to-double conversions followed by division. No FP mode reliance.
+[[nodiscard]] inline std::optional<double>
+dehum_reference_frequency_binary64(DehumReferenceFrequency a) noexcept
+{
+    static_assert(sizeof(double)==sizeof(std::uint64_t)&&
+        std::numeric_limits<double>::is_iec559&&std::numeric_limits<double>::digits==53);
+    if(!dehum_frequency_valid(a))return {};
+    const auto q=a.numerator/a.denominator;
+    auto r=a.numerator%a.denominator;
+    const auto fraction_bit=[&]()->std::uint64_t{
+        // Compute 2*r modulo denominator without overflowing uint64.
+        if(r>=a.denominator-r){r-=a.denominator-r;return 1;}
+        r+=r;return 0;
+    };
+    int exponent=0;
+    std::uint64_t significand=1;
+    bool guard=false,sticky=false;
+    if(q!=0){
+        exponent=static_cast<int>(std::bit_width(q))-1;
+        const auto next_bit=[&](int position)->std::uint64_t{
+            return position>=0?(q>>static_cast<unsigned>(position))&1U:fraction_bit();
+        };
+        for(int i=1;i<=52;++i)significand=(significand<<1)|next_bit(exponent-i);
+        const int guard_pos=exponent-53;
+        guard=next_bit(guard_pos)!=0;
+        sticky=r!=0;
+        if(guard_pos>0){
+            const auto mask=(std::uint64_t{1}<<static_cast<unsigned>(guard_pos))-1;
+            sticky=sticky||(q&mask)!=0;
+        }
+    }else{
+        do{--exponent;}while(fraction_bit()==0);
+        for(int i=0;i<52;++i)significand=(significand<<1)|fraction_bit();
+        guard=fraction_bit()!=0;
+        sticky=r!=0;
+    }
+    if(guard&&(sticky||(significand&1U)!=0))++significand;
+    if(significand==(std::uint64_t{1}<<53)){significand>>=1;++exponent;}
+    constexpr auto mask=(std::uint64_t{1}<<52)-1;
+    const auto bits=(static_cast<std::uint64_t>(exponent+1023)<<52)|(significand&mask);
+    return std::bit_cast<double>(bits);
+}
+
+// One explicit hypothesis's available frequency choices. Reject conversion
+// collisions inside a line or between ordered original lines; never dedup.
+[[nodiscard]] inline std::optional<std::vector<std::vector<double>>>
+dehum_reference_binary64_centres(
+    std::span<const std::vector<DehumReferenceFrequency>> lines,std::uint64_t fs,
+    const std::atomic<bool>* cancellation=nullptr)
+{
+    const auto stopped=[cancellation]{
+        return cancellation&&cancellation->load(std::memory_order_acquire);
+    };
+    const auto technical=dehum_reference_technical_frequency_band(fs);
+    if(stopped()||!technical||lines.empty())return {};
+    const auto low=dehum_reference_frequency_binary64(technical->low);
+    const auto high=dehum_reference_frequency_binary64(technical->high);
+    if(!low||!high)return {};
+    try{
+        std::vector<std::vector<double>> result;
+        result.reserve(lines.size());
+        std::optional<double> previous;
+        for(const auto& line:lines){
+            if(stopped())return {};
+            result.emplace_back();
+            auto& out=result.back();
+            out.reserve(line.size());
+            for(const auto centre:line){
+                if(stopped()||!dehum_frequency_valid(centre)||
+                   dehum_frequency_compare(centre,technical->low)<0||
+                   dehum_frequency_compare(centre,technical->high)>0)return {};
+                const auto value=dehum_reference_frequency_binary64(centre);
+                if(!value||*value<*low||*value>*high||(previous&&*value<=*previous))return {};
+                out.push_back(*value);
+                previous=*value;
+            }
         }
         if(stopped())return {};
         return result;
