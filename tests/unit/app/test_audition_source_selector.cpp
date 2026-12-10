@@ -3,6 +3,7 @@
 #include "internal/rp_raw_dc_owner_request.hpp"
 #include "internal/rp_raw_dc_snapshot_job.hpp"
 #include "internal/rp_dc_analysis_coordinator.hpp"
+#include "internal/rp_dehum_observation.hpp"
 #include "internal/rp_dc_correction_candidate.hpp"
 #include "internal/rp_dc_repair_coordinator.hpp"
 #include "internal/rp_dc_restoration_projection.hpp"
@@ -202,6 +203,7 @@ private slots:
     void rpRawDcSnapshotJobRejectsStaleOwnerAndRequest();
     void rpRawDcSnapshotJobUsesBoundProductAuthority();
     void rpDcAnalysisCoordinatorExplicitLifecycle();
+    void rpDehumH1ExplicitSpectralObservation();
     void rpRestorationObservationDoesNotClaimRepair();
     void rpDcCorrectionCandidateReservesAndVerifiesWithoutPublication();
     void rpDcRecipeNativeRateAndLayoutMatrix();
@@ -2312,6 +2314,48 @@ void AuditionSourceSelectorTest::rpRestorationObservationDoesNotClaimRepair()
     QVERIFY(record->scope().channels[0]&&record->scope().channels[1]);
     QVERIFY(record->dc_mean_fs()==measured.value()->measurement().means_fs);
     QVERIFY(selector.prepared_available());
+}
+
+void AuditionSourceSelectorTest::rpDehumH1ExplicitSpectralObservation()
+{
+    using namespace app::internal;
+    const auto rate=core::SampleRate::create(48000);
+    const auto format=audio::AudioFormat::create(*rate.value(),audio::ChannelLayout::STEREO_LR);
+    const auto frames=core::FrameCount::create(4800);
+    auto pcm=audio::AudioBuffer::create(*format.value(),audio::FrameDomainId::SOURCE_PROCESSING_RATE,
+        core::FrameIndex{0},*frames.value());
+    QVERIFY(pcm);
+    auto writable=pcm.value()->mutable_view();
+    auto left=writable.channel(0),right=writable.channel(1);
+    QVERIFY(left&&right);
+    for(std::size_t i=0;i<left.value()->size();++i){
+        (*left.value())[i]=0.1*std::cos(2.0*std::numbers::pi*50.0*static_cast<double>(i)/48000.0);
+        (*right.value())[i]=0.2*std::cos(2.0*std::numbers::pi*60.0*static_cast<double>(i)/48000.0);
+    }
+    const auto input=pcm.value()->view();
+    const auto full=input.absolute_range();
+    const auto before=rp_native_pcm_sha256_v1(input);
+    const std::array<double,2> frequencies{50.0,60.0};
+    const auto serial=observe_dehum_lines(input,full,full,frequencies);
+    QVERIFY(serial);
+    QCOMPARE(serial.value()->inverse_support_seconds_hz,10.0);
+    QVERIFY(std::abs(serial.value()->channels[0]->lines[0].hann_projection_fs-0.1)<1e-12);
+    QVERIFY(std::abs(serial.value()->channels[1]->lines[1].hann_projection_fs-0.2)<1e-12);
+    app::offline::OfflineBatchExecutor executor;
+    app::offline::BatchReceipt receipt;
+    const auto parallel=observe_dehum_lines(input,full,full,frequencies,&executor,{},&receipt);
+    QVERIFY(parallel&&receipt.reconciled());
+    QVERIFY(serial.value()->channels==parallel.value()->channels);
+    QCOMPARE(rp_native_pcm_sha256_v1(input),before);
+    const std::array<double,1> invalid{24000.0};
+    QVERIFY(!observe_dehum_lines(input,full,full,invalid));
+    std::atomic<bool> cancel{true};
+    const app::offline::BatchControls controls{&cancel};
+    QVERIFY(!observe_dehum_lines(input,full,full,frequencies,&executor,controls));
+    // The identical PCM can be a deliberate musical tone; the record
+    // exposes only measured projections, never cause or action.
+    const auto musical=observe_dehum_lines(input,full,full,frequencies);
+    QVERIFY(musical&&musical.value()->channels==serial.value()->channels);
 }
 
 void AuditionSourceSelectorTest::rpDcAnalysisCoordinatorExplicitLifecycle()
