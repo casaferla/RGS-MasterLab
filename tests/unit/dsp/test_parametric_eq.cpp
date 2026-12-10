@@ -99,6 +99,7 @@ private slots:
     void dehumReferenceExactBinary64Centres();
     void dehumReferencePhysicalPlanGroup();
     void dehumReferenceCompleteHarmonicPlans();
+    void dehumReferenceCompleteIndependentPlans();
     void dehumRobustIntervalReference();
     void noiseReferenceCanonicalGrid();
     void noiseReferenceFullTapAndProfile();
@@ -560,6 +561,48 @@ void ParametricEqTest::dehumRobustIntervalReference()
 
 
 
+
+
+void ParametricEqTest::dehumReferenceCompleteIndependentPlans()
+{
+    using namespace rgsml::dsp;
+    using namespace rgsml::dsp::internal;
+    using B=DehumReferenceFrequencyBand;
+    const std::array<B,3> bands{{{{10,1},{11,1}},{{49,1},{51,1}},{{99,1},{101,1}}}};
+    const std::array<DehumReferenceShapeOption,1> options{{{EqFilterType::NOTCH,20.,{}}}};
+    const std::array<EqRouting,1> routes{EqRouting::STEREO};
+    const std::array<DehumT1Geometry,1> scopes{{{100,0,100,0,0}}};
+    const auto plans=dehum_reference_materialize_independent(bands,44100,
+        audio::ChannelLayout::MONO_C,100,2,options,routes,scopes,2,3,9,15);
+    QVERIFY(plans&&plans->grid_work_upper==9U&&plans->grid_nodes==6U&&plans->plans.size()==15U);
+    for(std::size_t i=0;i<15;++i){
+        const auto& p=plans->plans[i];
+        QCOMPARE(p.provenance.ordinal,i);
+        if(i<6){
+            QCOMPARE(p.sections.size(),std::size_t{1});
+            QCOMPARE(p.provenance.choices[0].line_index,i<3?std::size_t{1}:std::size_t{2});
+            QCOMPARE(p.sections[0].frequency_hz,static_cast<double>(i<3?49+i:99+i-3));
+        }else{
+            QCOMPARE(p.sections.size(),std::size_t{2});
+            QCOMPARE(p.sections[0].frequency_hz,static_cast<double>(49+(i-6)/3));
+            QCOMPARE(p.sections[1].frequency_hz,static_cast<double>(99+(i-6)%3));
+        }
+    }
+    QVERIFY(!dehum_reference_materialize_independent(bands,44100,
+        audio::ChannelLayout::MONO_C,100,2,options,routes,scopes,2,3,8,15));
+    QVERIFY(!dehum_reference_materialize_independent(bands,44100,
+        audio::ChannelLayout::MONO_C,100,2,options,routes,scopes,2,3,9,14));
+    const std::array<B,1> outside{{{{10,1},{11,1}}}};
+    const auto empty=dehum_reference_materialize_independent(outside,44100,
+        audio::ChannelLayout::MONO_C,100,2,options,routes,scopes,2,1,3,3);
+    QVERIFY(empty&&empty->grid_work_upper==3U&&empty->grid_nodes==0U&&empty->plans.empty());
+    auto invalid=options;invalid[0].depth_db=-1.;
+    QVERIFY(!dehum_reference_materialize_independent(outside,44100,
+        audio::ChannelLayout::MONO_C,100,2,invalid,routes,scopes,2,1,3,3));
+    std::atomic<bool> cancel{true};
+    QVERIFY(!dehum_reference_materialize_independent(bands,44100,
+        audio::ChannelLayout::MONO_C,100,2,options,routes,scopes,2,3,9,15,&cancel));
+}
 
 void ParametricEqTest::dehumReferenceCompleteHarmonicPlans()
 {

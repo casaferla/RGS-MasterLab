@@ -176,4 +176,52 @@ dehum_reference_materialize_harmonic(
         return result;
     }catch(...){return {};}
 }
+
+// Independent GH1/GH2 path. Fundamental and harmonic assignment are
+// inapplicable, not synthesized. Local bank ordinals are globally unique
+// within this single explicit group. No implicit mode switching.
+struct DehumReferenceIndependentPlans final {
+    std::size_t grid_work_upper,grid_nodes;
+    std::vector<DehumReferencePhysicalPlan> plans;
+};
+[[nodiscard]] inline std::optional<DehumReferenceIndependentPlans>
+dehum_reference_materialize_independent(
+    std::span<const DehumReferenceFrequencyBand> bands,
+    std::uint64_t fs,audio::ChannelLayout layout,std::int64_t source_frames,
+    std::uint64_t divisions,std::span<const DehumReferenceShapeOption> options,
+    std::span<const EqRouting> routes,std::span<const DehumT1Geometry> scopes,
+    std::size_t section_cap,std::size_t band_cap,std::size_t grid_cap,std::size_t plan_cap,
+    const std::atomic<bool>* cancellation=nullptr)
+{
+    const auto stopped=[cancellation]{return cancellation&&cancellation->load(std::memory_order_acquire);};
+    if(!dehum_reference_configuration_valid(fs,layout,source_frames,options,routes,
+        scopes,section_cap,plan_cap,cancellation)||bands.empty()||band_cap==0||
+        bands.size()>band_cap||divisions==0||grid_cap==0)return {};
+    // GH2 permits a conservative grid-work bound from original bands.
+    // Charge before clipping to the filter envelope, separately from
+    // the actual number of available centre nodes.
+    const auto cap=std::min(grid_cap,plan_cap);
+    std::size_t upper=0;
+    const DehumReferenceFrequency nyquist{fs,2};
+    for(std::size_t i=0;i<bands.size();++i){
+        if(stopped()||!dehum_frequency_band_valid(bands[i],nyquist)||
+           (i!=0&&dehum_frequency_compare(bands[i-1].high,bands[i].low)>=0))return {};
+        const bool point=dehum_frequency_compare(bands[i].low,bands[i].high)==0;
+        if(!point&&divisions>=cap-upper)return {};
+        const auto n=point?std::size_t{1}:static_cast<std::size_t>(divisions)+1;
+        if(n>cap-upper)return {};
+        upper+=n;
+    }
+    const auto lines=dehum_reference_independent_grids(bands,fs,divisions,cap,cancellation);
+    if(!lines||stopped())return {};
+    std::size_t actual=0;
+    for(const auto& line:*lines){
+        if(stopped()||line.size()>upper-actual)return {};
+        actual+=line.size();
+    }
+    auto plans=dehum_reference_materialize_group(*lines,fs,layout,source_frames,
+        options,routes,scopes,section_cap,plan_cap,cancellation);
+    if(!plans||stopped())return {};
+    return DehumReferenceIndependentPlans{upper,actual,std::move(*plans)};
+}
 }
