@@ -81,6 +81,35 @@ constexpr double kPi = std::numbers::pi;
 
 }  // namespace
 
+Result<SectionCoefficients> make_bell_section(
+    double frequency_hz,double gain_db,double q,double sample_rate_hz)
+{
+    const double w0 = 2.0 * kPi * frequency_hz / sample_rate_hz;
+    const double A = std::pow(10.0, gain_db / 40.0);
+    const double alpha = std::sin(w0) / (2.0 * q);
+     const double b0 = 1.0 + alpha * A;
+    const double b1 = -2.0 * std::cos(w0);
+    const double b2 = 1.0 - alpha * A;
+    const double a0 = 1.0 + alpha / A;
+    const double a1 = -2.0 * std::cos(w0);
+    const double a2 = 1.0 - alpha / A;
+     return make_section(b0, b1, b2, a0, a1, a2);
+}
+
+Result<SectionCoefficients> make_notch_section(
+    double frequency_hz,double q,double sample_rate_hz)
+{
+    const double w0 = 2.0 * kPi * frequency_hz / sample_rate_hz;
+    const double alpha = std::sin(w0) / (2.0 * q);
+     const double b0 = 1.0;
+    const double b1 = -2.0 * std::cos(w0);
+    const double b2 = 1.0;
+    const double a0 = 1.0 + alpha;
+    const double a1 = -2.0 * std::cos(w0);
+    const double a2 = 1.0 - alpha;
+     return make_section(b0, b1, b2, a0, a1, a2);
+}
+
 Result<ParametricEqCoefficients> compute_eq_band_coefficients(
     std::span<const EqBandParameters> bands,
     double sample_rate_hz)
@@ -119,18 +148,7 @@ Result<ParametricEqCoefficients> compute_eq_band_coefficients(
                     "FREQUENCY_EXCEEDS_NYQUIST_GUARD",
                     "Frequency exceeds 0.45 * Fs limit."));
             }
-            const double w0 = 2.0 * kPi * p.frequency_hz / sample_rate_hz;
-            const double A = std::pow(10.0, p.gain_db / 40.0);
-            const double alpha = std::sin(w0) / (2.0 * p.q);
-
-            const double b0 = 1.0 + alpha * A;
-            const double b1 = -2.0 * std::cos(w0);
-            const double b2 = 1.0 - alpha * A;
-            const double a0 = 1.0 + alpha / A;
-            const double a1 = -2.0 * std::cos(w0);
-            const double a2 = 1.0 - alpha / A;
-
-            auto sec = make_section(b0, b1, b2, a0, a1, a2);
+            auto sec = make_bell_section(p.frequency_hz,p.gain_db,p.q,sample_rate_hz);
             if (!sec) {
                 return Result<ParametricEqCoefficients>::failure(*sec.error());
             }
@@ -146,17 +164,7 @@ Result<ParametricEqCoefficients> compute_eq_band_coefficients(
                     "FREQUENCY_EXCEEDS_NYQUIST_GUARD",
                     "Frequency exceeds 0.45 * Fs limit."));
             }
-            const double w0 = 2.0 * kPi * p.frequency_hz / sample_rate_hz;
-            const double alpha = std::sin(w0) / (2.0 * p.q);
-
-            const double b0 = 1.0;
-            const double b1 = -2.0 * std::cos(w0);
-            const double b2 = 1.0;
-            const double a0 = 1.0 + alpha;
-            const double a1 = -2.0 * std::cos(w0);
-            const double a2 = 1.0 - alpha;
-
-            auto sec = make_section(b0, b1, b2, a0, a1, a2);
+            auto sec = make_notch_section(p.frequency_hz,p.q,sample_rate_hz);
             if (!sec) {
                 return Result<ParametricEqCoefficients>::failure(*sec.error());
             }

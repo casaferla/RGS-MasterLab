@@ -45,6 +45,13 @@ struct ParametricEqCoefficients final {
     friend bool operator==(const ParametricEqCoefficients&, const ParametricEqCoefficients&) = default;
 };
 
+// Private arithmetic factories: callers establish their own parameter
+// authority. PEQ retains its original validator and exact expression graph.
+[[nodiscard]] rgsml::core::Result<SectionCoefficients> make_bell_section(
+    double frequency_hz,double gain_db,double q,double sample_rate_hz);
+[[nodiscard]] rgsml::core::Result<SectionCoefficients> make_notch_section(
+    double frequency_hz,double q,double sample_rate_hz);
+
 [[nodiscard]] rgsml::core::Result<ParametricEqCoefficients> compute_eq_band_coefficients(
     std::span<const EqBandParameters> bands,double sample_rate_hz);
 
