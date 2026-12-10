@@ -102,6 +102,7 @@ private slots:
     void dehumReferenceCompleteHarmonicPlans();
     void dehumReferenceCompleteIndependentPlans();
     void dehumReferenceNominalSpectralPeaks();
+    void dehumReferenceConditionalSpectralPeaks();
     void dehumRobustIntervalReference();
     void noiseReferenceCanonicalGrid();
     void noiseReferenceFullTapAndProfile();
@@ -565,6 +566,44 @@ void ParametricEqTest::dehumRobustIntervalReference()
 
 
 
+
+
+void ParametricEqTest::dehumReferenceConditionalSpectralPeaks()
+{
+    using namespace rgsml::dsp::internal;
+    using K=DehumConditionalPeakKind;
+    const std::array<double,3> f{49.,50.,51.};
+    for(unsigned code=0;code<4096U;++code){
+        auto remaining=code;
+        std::array<double,3> a{},r{};
+        for(auto& x:a){x=remaining%4U;remaining/=4U;}
+        for(auto& x:r){x=remaining%4U;remaining/=4U;}
+        const auto out=dehum_reference_conditional_peaks(f,a,r,44100,3);
+        QVERIFY(out&&out->size()==3U);
+        const double lower=std::max(0.,a[1]-r[1]),upper=a[1]+r[1];
+        const double adjacent_upper=std::max(a[0]+r[0],a[2]+r[2]);
+        const double adjacent_lower=std::max({0.,a[0]-r[0],a[2]-r[2]});
+        const auto expected=lower>adjacent_upper?K::strict:upper<=adjacent_lower?K::not_strict:K::unresolved;
+        QVERIFY((*out)[0].kind==K::edge_unassessed&&(*out)[2].kind==K::edge_unassessed);
+        QVERIFY((*out)[1].kind==expected);
+        QVERIFY((*out)[1].search_band.has_value()==(expected==K::strict));
+    }
+    const auto tiny=std::numeric_limits<double>::denorm_min();
+    const auto huge=(std::numeric_limits<double>::max)();
+    QVERIFY(dehum_reference_compare_one_to_three(huge,huge,tiny,0.)<0);
+    QVERIFY(dehum_reference_compare_one_to_three(huge,huge,huge,huge)<0);
+    QVERIFY(dehum_reference_compare_one_to_three(2*tiny,tiny,tiny,0.)==0);
+    QVERIFY(dehum_reference_compare_one_to_three(1.,.5,.25,.25)==0);
+    QVERIFY(dehum_reference_compare_one_to_three(1.,.5,.25,tiny)>0);
+    const std::array<double,3> a{1.,2.,1.},r{0.,1.,0.};
+    const auto unresolved=dehum_reference_conditional_peaks(f,a,r,44100,3);
+    QVERIFY(unresolved&&(*unresolved)[1].kind==K::unresolved);
+    auto invalid=r;invalid[0]=-1.;
+    QVERIFY(!dehum_reference_conditional_peaks(f,a,invalid,44100,3));
+    QVERIFY(!dehum_reference_conditional_peaks(f,a,{},44100,3));
+    std::atomic<bool> cancel{true};
+    QVERIFY(!dehum_reference_conditional_peaks(f,a,r,44100,3,&cancel));
+}
 
 void ParametricEqTest::dehumReferenceNominalSpectralPeaks()
 {

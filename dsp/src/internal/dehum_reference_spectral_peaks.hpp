@@ -1,6 +1,7 @@
 #pragma once
 #include "dehum_reference_frequency.hpp"
 #include <cmath>
+#include <array>
 
 namespace rgsml::dsp::internal {
 // HE1 nominal (explicit radius-zero) reference only. These names are
@@ -42,6 +43,95 @@ dehum_reference_nominal_peaks(
                 if(strict)record.search_band=std::pair{frequencies[i-1],frequencies[i+1]};
             }
             result.push_back(record);
+        }
+        if(stopped())return {};
+        return result;
+    }catch(...){return {};}
+}
+
+// HE1 exact comparisons on represented nonnegative binary64 values.
+// Integer units of 2^-1074: 34 limbs cover the sum of three maximum
+// finite binary64 values, including carry. No FP addition/subtraction,
+// overflow or rounded interval endpoint is used for classification.
+using DehumReferenceDyadicSum=std::array<std::uint64_t,34>;
+inline void dehum_reference_dyadic_add(DehumReferenceDyadicSum& sum,double x) noexcept
+{
+    const auto bits=std::bit_cast<std::uint64_t>(x);
+    const auto exponent=static_cast<unsigned>((bits>>52)&0x7ffU);
+    const auto fraction=bits&((std::uint64_t{1}<<52)-1);
+    const auto mantissa=exponent==0?fraction:fraction|(std::uint64_t{1}<<52);
+    const auto shift=exponent==0?0U:exponent-1U;
+    auto word=static_cast<std::size_t>(shift/64U);
+    const auto offset=shift%64U;
+    const auto lo=mantissa<<offset;
+    const auto hi=offset==0?std::uint64_t{0}:mantissa>>(64U-offset);
+    const auto add_word=[&](std::size_t index,std::uint64_t value){
+        while(value!=0&&index<sum.size()){
+            const auto prior=sum[index];
+            sum[index]+=value;
+            value=sum[index]<prior?1U:0U;
+            ++index;
+        }
+    };
+    add_word(word,lo);
+    add_word(word+1,hi);
+}
+[[nodiscard]] inline int dehum_reference_compare_one_to_three(
+    double a,double b,double c,double d) noexcept
+{
+    DehumReferenceDyadicSum lhs{},rhs{};
+    dehum_reference_dyadic_add(lhs,a);
+    dehum_reference_dyadic_add(rhs,b);
+    dehum_reference_dyadic_add(rhs,c);
+    dehum_reference_dyadic_add(rhs,d);
+    for(std::size_t i=lhs.size();i>0;--i)
+        if(lhs[i-1]!=rhs[i-1])return lhs[i-1]<rhs[i-1]?-1:1;
+    return 0;
+}
+enum class DehumConditionalPeakKind { edge_unassessed,not_strict,strict,unresolved };
+struct DehumConditionalPeakRecord final {
+    std::size_t probe_index;
+    double frequency,amplitude,radius;
+    DehumConditionalPeakKind kind;
+    std::optional<std::pair<double,double>> search_band;
+};
+// Explicit supplied radii, not a provider, certificate, or confidence.
+// A zero radius is only nominal unless justified outside this function.
+[[nodiscard]] inline std::optional<std::vector<DehumConditionalPeakRecord>>
+dehum_reference_conditional_peaks(
+    std::span<const double> frequencies,std::span<const double> amplitudes,
+    std::span<const double> radii,std::uint64_t fs,std::size_t probe_cap,
+    const std::atomic<bool>* cancellation=nullptr)
+{
+    const auto stopped=[cancellation]{return cancellation&&cancellation->load(std::memory_order_acquire);};
+    if(stopped()||radii.size()!=amplitudes.size())return {};
+    const auto nominal=dehum_reference_nominal_peaks(frequencies,amplitudes,fs,probe_cap,cancellation);
+    if(!nominal)return {};
+    for(double r:radii)if(stopped()||!std::isfinite(r)||r<0.)return {};
+    try{
+        std::vector<DehumConditionalPeakRecord> result;
+        result.reserve(frequencies.size());
+        for(std::size_t i=0;i<frequencies.size();++i){
+            if(stopped())return {};
+            DehumConditionalPeakRecord item{i,frequencies[i],amplitudes[i],radii[i],
+                DehumConditionalPeakKind::edge_unassessed,{}};
+            if(i!=0&&i+1<frequencies.size()){
+                const auto a=amplitudes[i],r=radii[i];
+                const auto strict_against=[&](std::size_t j){
+                    return dehum_reference_compare_one_to_three(a,r,amplitudes[j],radii[j])>0;
+                };
+                const auto not_strict_against=[&](std::size_t j){
+                    return (a==0.&&r==0.)||
+                        dehum_reference_compare_one_to_three(amplitudes[j],radii[j],a,r)>=0;
+                };
+                if(strict_against(i-1)&&strict_against(i+1)){
+                    item.kind=DehumConditionalPeakKind::strict;
+                    item.search_band=std::pair{frequencies[i-1],frequencies[i+1]};
+                }else if(not_strict_against(i-1)||not_strict_against(i+1)){
+                    item.kind=DehumConditionalPeakKind::not_strict;
+                }else item.kind=DehumConditionalPeakKind::unresolved;
+            }
+            result.push_back(item);
         }
         if(stopped())return {};
         return result;
