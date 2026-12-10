@@ -209,4 +209,60 @@ std::optional<DeclipRawGuardReference> declip_hermite_raw_guard_reference(
     if(left.empty()||right.empty())return {};
     return raw_guard(left,right,prediction,peak_ratio,energy_ratio,cancel);
 }
+
+std::optional<std::vector<double>> declip_hermite_prediction_reference(
+    std::span<const double> left,std::span<const double> right,std::size_t length,
+    const std::atomic<bool>* cancel)
+{
+    if(stopped(cancel)||!declip_reference_rn_environment()||left.empty()||right.empty()||
+       length==0||length==(std::numeric_limits<std::size_t>::max)()||
+       !finite_samples(left)||!finite_samples(right))return {};
+    const auto distance=length+1;
+    if constexpr(std::numeric_limits<std::size_t>::digits>53)
+        if(distance>9007199254740992ULL)return {};
+    const double D=static_cast<double>(distance);
+    Checked rn;
+    const auto x0=left.back(),x1=right.front();
+    double m0=0.0,m1=0.0;
+    if(left.size()>=3){
+        const auto a=rn.mul(3.0,x0);
+        const auto b=rn.mul(4.0,left[left.size()-2]);
+        const auto c=rn.sub(a,b);
+        const auto e=rn.add(c,left[left.size()-3]);
+        m0=rn.div(e,2.0);
+    }else if(left.size()==2)m0=rn.sub(x0,left.front());
+    if(right.size()>=3){
+        const auto a=rn.mul(-3.0,x1);
+        const auto b=rn.mul(4.0,right[1]);
+        const auto c=rn.add(a,b);
+        const auto e=rn.sub(c,right[2]);
+        m1=rn.div(e,2.0);
+    }else if(right.size()==2)m1=rn.sub(right[1],x1);
+    if(!rn.ok)return {};
+    try{
+        std::vector<double> out;
+        out.reserve(length);
+        for(std::size_t j=0;j<length;++j){
+            if(stopped(cancel))return {};
+            const auto t=rn.div(static_cast<double>(j+1),D);
+            const auto t2=rn.mul(t,t);
+            const auto t3=rn.mul(t2,t);
+            const auto two3=rn.mul(2.0,t3);
+            const auto three2=rn.mul(3.0,t2);
+            const auto h00=rn.add(rn.sub(two3,three2),1.0);
+            const auto h10=rn.add(rn.sub(t3,rn.mul(2.0,t2)),t);
+            const auto h01=rn.add(rn.mul(-2.0,t3),three2);
+            const auto h11=rn.sub(t3,t2);
+            double sum=0.0;
+            sum=rn.add(sum,rn.mul(h00,x0));
+            sum=rn.add(sum,rn.mul(rn.mul(h10,D),m0));
+            sum=rn.add(sum,rn.mul(h01,x1));
+            sum=rn.add(sum,rn.mul(rn.mul(h11,D),m1));
+            if(!rn.ok)return {};
+            out.push_back(sum);
+        }
+        if(stopped(cancel))return {};
+        return out;
+    }catch(...){return {};}
+}
 }

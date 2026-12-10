@@ -92,6 +92,7 @@ private slots:
     void declipCheckedRnPreventiveArithmetic();
     void declipBurgCommonWindowReference();
     void declipRawPredictionGuards();
+    void declipHermiteFullRegionReference();
     void multibandEqCapacityAndCascadeEquivalence();
     void routingAndMidSideMath();
     void canonicalChunkSizesInvariance();
@@ -103,6 +104,41 @@ private slots:
     void rejectionAtomicityAndPreparedState();
 };
 
+
+
+void ParametricEqTest::declipHermiteFullRegionReference()
+{
+    using namespace rgsml::dsp::internal;
+    const std::array<double,3> left{0.0,0.0625,0.3125};
+    const std::array<double,3> right{0.75,0.75,0.75};
+    for(std::size_t count:{1U,2U,3U}){
+        const auto l=std::span<const double>(left).last(count);
+        const auto h=declip_hermite_prediction_reference(l,right,3);
+        QVERIFY(h&&h->size()==3U);
+        const double slope=count==1?0.0:count==2?0.25:0.34375;
+        // Exact dyadic u, independently evaluated polynomial.
+        for(std::size_t j=0;j<3;++j){
+            const double u=static_cast<double>(j+1)/4.0;
+            const double expected=0.3125+(0.75-0.3125)*(3*u*u-2*u*u*u)
+                +4*slope*u*(1-u)*(1-u);
+            QCOMPARE((*h)[j],expected);
+        }
+    }
+    const std::array<double,2> l{0.125,0.25},r{0.75,0.875};
+    const auto h=declip_hermite_prediction_reference(l,r,2);
+    QVERIFY(h&&h->size()==2U);
+    QVERIFY(std::abs((*h)[0]-11.0/27.0)<1e-14);
+    QVERIFY(std::abs((*h)[1]-16.0/27.0)<1e-14);
+    QVERIFY(!declip_hermite_prediction_reference({},r,2));
+    QVERIFY(!declip_hermite_prediction_reference(l,r,0));
+    std::atomic<bool> cancel{true};
+    QVERIFY(!declip_hermite_prediction_reference(l,r,2,&cancel));
+    const std::array<double,3> huge{0.,0.,(std::numeric_limits<double>::max)()};
+    std::feclearexcept(FE_ALL_EXCEPT);
+    QVERIFY(!declip_hermite_prediction_reference(huge,r,2));
+    QCOMPARE(std::fetestexcept(FE_OVERFLOW|FE_INVALID|FE_DIVBYZERO),0);
+    std::feclearexcept(FE_ALL_EXCEPT);
+}
 
 void ParametricEqTest::declipRawPredictionGuards()
 {

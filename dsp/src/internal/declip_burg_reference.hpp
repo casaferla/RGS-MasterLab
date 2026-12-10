@@ -38,4 +38,9 @@ struct DeclipRawGuardReference final {
    std::span<const double> actual_left,std::span<const double> actual_right,
    std::span<const double> full_prediction,double peak_ratio,double energy_ratio,
    const std::atomic<bool>* cancellation=nullptr);
+
+// Full-R mathematical Hermite prediction, no safety/eligibility authority.
+[[nodiscard]] std::optional<std::vector<double>> declip_hermite_prediction_reference(
+   std::span<const double> chronological_left,std::span<const double> chronological_right,
+   std::size_t length,const std::atomic<bool>* cancellation=nullptr);
 }
