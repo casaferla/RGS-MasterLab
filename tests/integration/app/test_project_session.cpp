@@ -12977,6 +12977,12 @@ void ProjectSessionTest::rpDcPrototypeArchiveRoundtrip()
         QVERIFY(offer.value()->belongs_to_project(archiveOwner.project,epoch));
         QVERIFY(!offer.value()->belongs_to_project(session.project,epoch));
         QVERIFY(!offer.value()->belongs_to_project(archiveOwner.project,epoch+1U));
+        QVERIFY(!archiveOwner.project.preflight_private_rp_reopen(*offer.value(),epoch+1U));
+        QVERIFY(!session.project.preflight_private_rp_reopen(*offer.value(),epoch));
+        QVERIFY(archiveOwner.project.preflight_private_rp_reopen(*offer.value(),epoch));
+        QVERIFY(archiveOwner.project.preflight_private_rp_reopen(*offer.value(),epoch));
+        QVERIFY(!offer.value()->installed());
+        QVERIFY(!archiveOwner.source.has_source()&&!archiveOwner.selector.prepared_available());
         QVERIFY(!competingArchive.open(QIODevice::ReadWrite));
         QVERIFY(!competingSource.open(QIODevice::ReadWrite));
         QCOMPARE(openAdmissions,0);

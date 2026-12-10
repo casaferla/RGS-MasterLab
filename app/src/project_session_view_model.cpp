@@ -1,6 +1,7 @@
 #include "project_session_view_model.hpp"
 #include "internal/rp_project_restore_marker.hpp"
 #include "internal/rp_dc_project_carrier.hpp"
+#include "internal/rp_dc_reopen_source_dispatch.hpp"
 #include "internal/project_external_reference.hpp"
 #include "internal/l3_project_p2_draft_preference.hpp"
 #include "internal/l3_ordinary_expanded_project_draft.hpp"
@@ -1608,9 +1609,28 @@ void ProjectSessionViewModel::openProject(const QUrl& selectedFile)
     (void)open_loaded_ordinary_project(std::move(*opened.value()));
 }
 
-bool ProjectSessionViewModel::open_loaded_ordinary_project(project::ProjectSnapshot opened)
+bool ProjectSessionViewModel::preflight_private_rp_reopen(
+    const internal::RpDcReopenSourceDispatch& offer,std::uint64_t epoch)
 {
-    const auto& doc=opened.document();
+    if(!private_rp_reopen_epoch_current(epoch)||!offer.belongs_to_project(*this,epoch)||
+       offer.source_!=source_||!offer.archive_||!offer.selector_)
+        return false;
+    M18ScopedProjectOperation operation{&m18ProjectOperationActive_};
+    // The local snapshot copy is used only for preflight in this native
+    // development route. The offer retains the exact authoritative archive.
+    return open_loaded_ordinary_project(*offer.archive_,&offer);
+}
+
+bool ProjectSessionViewModel::open_loaded_ordinary_project(project::ProjectSnapshot opened,
+    const internal::RpDcReopenSourceDispatch* preflightOnly)
+{
+    std::optional<project::ProjectDocument> ordinaryProjection;
+    if(preflightOnly){
+        auto projection=internal::RpDcProjectCarrier::ordinary_preflight_document(opened.document());
+        if(!projection||has_future_semantics(*projection.value()))return false;
+        ordinaryProjection.emplace(std::move(*projection.value()));
+    }
+    const auto& doc=ordinaryProjection?*ordinaryProjection:opened.document();
     if(internal::rp_has_nonissuing_prototype(doc)){
         publish_error(core::Error{core::ErrorCode::UnsupportedOperation,
             "RP_PROTOTYPE_ARCHIVE_NOT_ADMITTED"});
@@ -1798,6 +1818,16 @@ bool ProjectSessionViewModel::open_loaded_ordinary_project(project::ProjectSnaps
         publish_error(core::Error{core::ErrorCode::UnsupportedOperation,
             "EXPANDED_ORDINARY_PROJECT_REQUIRES_ALL_WRITABLE_EDITORS"});
         return false;
+    }
+
+    // The development AutoHeal preflight deliberately ends BEFORE the
+    // physical Project lease. It neither consumes the offer nor permits
+    // SOURCE/DEVICE/MASTER or Project publication. Use the same parsed
+    // output preferences, region checks and MASTER factories as ordinary Open.
+    if(preflightOnly){
+        return !linkedRequested&&!transferRequested&&
+            preflightOnly->ready_for_project(*preflightOnly->selector_,*source_,
+                preflightOnly->archive_,*sourceCandidate.value());
     }
 
     // Source/Gold/MASTER/chain/project identity all change below this

@@ -344,3 +344,6 @@ Writer static follow-up: explicitly materialize QString from QStringDecoder (avo
 
 
 Chat 138: CI346 Product PASS verified exact 0d8aff9; promoted +4/-0 d380b5b, CI347 run 48484691316. Writer: change private loaded Project transaction to return explicit success/failure on all exits, keeping public void Open ABI, error publication and ordering unchanged. No new caller or Restore activation; enables a later native coordinator to distinguish full transaction success from consumed SOURCE offer. Uncompiled/unqualified.
+
+
+Writer: native Project preflight for exact owner/epoch/offer, reusing actual ordinary Open output preferences, SOURCE/GOLD probes, region geometry and MASTER factory/editor validation on transient validated repair-stripped document. Stops explicitly before physical mutation lease, does not consume offer or publish. Public prototype refusal unchanged. Native fixture tests wrong owner/epoch, repeated read-only preflight and no SOURCE/PCM/lease acquisition. Snapshot copy currently retained for common preflight implementation (optimize before enabling large production archives); no new commit route or activation. Uncompiled/unqualified.

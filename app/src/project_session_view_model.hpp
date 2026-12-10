@@ -190,6 +190,10 @@ public:
             !isCommittingProjectOpen_&&m18ProjectOpenBatchBegin_&&m18ProjectSaveBatchBegin_&&
             !m18ProjectMutationAdmission_&&m18CanonicalEpochProbe_&&epoch&&m18CanonicalEpochProbe_(epoch);
     }
+    // Native nonpublishing preflight of the complete ordinary Project
+    // envelope against the exact, guarded AutoHeal reconstruction offer.
+    [[nodiscard]] bool preflight_private_rp_reopen(
+        const internal::RpDcReopenSourceDispatch& offer,std::uint64_t epoch);
     [[nodiscard]] bool is_committing_project_open() const noexcept { return isCommittingProjectOpen_; }
     // Borrowed only while the real Project-owned SOURCE child is executing.
     // No QML exposure, no registration outside the synchronous transaction.
@@ -392,7 +396,8 @@ private:
     friend class internal::RpOrdinaryProjectCommit;
     // Native archive already loaded by the public entry; never reacquire
     // the Project-operation guard or reread the selected path here.
-    [[nodiscard]] bool open_loaded_ordinary_project(project::ProjectSnapshot opened);
+    [[nodiscard]] bool open_loaded_ordinary_project(project::ProjectSnapshot opened,
+        const internal::RpDcReopenSourceDispatch* preflightOnly=nullptr);
     [[nodiscard]] core::Status adopt_project_source(audio::SourceResource candidate,
         const std::shared_ptr<const void>& projectBatch,
         internal::RpDcReopenSourceDispatch* reopen=nullptr);
