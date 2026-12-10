@@ -25,6 +25,7 @@
 
 #include <rgsml/audio/audio_buffer.hpp>
 #include <rgsml/dsp/compressor_parameters.hpp>
+#include <rgsml/dsp/dehum_p1_p3_preflight.hpp>
 #include <rgsml/dsp/module_registry.hpp>
 #include <rgsml/dsp/processing_chain.hpp>
 #include <rgsml/platform/windows/windows_resource_reader.hpp>
@@ -209,6 +210,7 @@ private slots:
     void rpDcReopenStagesNativePairWithoutPublication();
     void rpDcInactiveCommitRejectsStaleAndRetainsOwner();
     void rpDcExclusiveCommitUsesPhysicalFanout();
+    void rpDehumStructuralP1P3();
     void rpDcCompanionAdmissionChargesSameLedger();
     void rpChangedCoverageBoundsFragmentedRepairs();
     void rpDcRepairWorkerLifecycle();
@@ -2021,6 +2023,40 @@ void AuditionSourceSelectorTest::rpDcRepairWorkerLifecycle()
     QVERIFY(!dc.current_applied());
     QVERIFY(dc.poll(true));
     QVERIFY(dc.state()==State::stale);
+}
+
+void AuditionSourceSelectorTest::rpDehumStructuralP1P3()
+{
+    using dsp::DehumSectionPreflight;
+    using dsp::EqFilterType;
+    using dsp::EqRouting;
+    using dsp::dehum_p1_p3_structurally_valid;
+    for(const double rate:{44100.0,48000.0,88200.0,96000.0,176400.0,192000.0}){
+        const std::vector<DehumSectionPreflight> legal{
+            {EqFilterType::NOTCH,50.0,5.0,std::nullopt,true},
+            {EqFilterType::BELL,100.0,100.0,-60.0,false},
+            {EqFilterType::BELL,150.0,5.0,-1.0,true}};
+        for(const auto route:{EqRouting::STEREO,EqRouting::LEFT,EqRouting::RIGHT,EqRouting::MID,EqRouting::SIDE})
+            QVERIFY(dehum_p1_p3_structurally_valid(route,legal,rate));
+        auto bad=legal;
+        bad[1].q=100.01;
+        QVERIFY(!dehum_p1_p3_structurally_valid(EqRouting::STEREO,bad,rate));
+        bad=legal;bad[1].depth_db=-60.01;
+        QVERIFY(!dehum_p1_p3_structurally_valid(EqRouting::STEREO,bad,rate));
+        bad=legal;bad[1].depth_db.reset();
+        QVERIFY(!dehum_p1_p3_structurally_valid(EqRouting::STEREO,bad,rate));
+        bad=legal;bad[0].depth_db=-20.0;
+        QVERIFY(!dehum_p1_p3_structurally_valid(EqRouting::STEREO,bad,rate));
+        bad=legal;bad[1].frequency_hz=rate/2.0;
+        QVERIFY(!dehum_p1_p3_structurally_valid(EqRouting::STEREO,bad,rate));
+        bad=legal;bad[1].shape=EqFilterType::LOW_SHELF;
+        QVERIFY(!dehum_p1_p3_structurally_valid(EqRouting::STEREO,bad,rate));
+        bad.assign(12,legal[1]);
+        QVERIFY(dehum_p1_p3_structurally_valid(EqRouting::STEREO,bad,rate));
+        bad.push_back(legal[1]);
+        QVERIFY(!dehum_p1_p3_structurally_valid(EqRouting::STEREO,bad,rate));
+        QVERIFY(!dehum_p1_p3_structurally_valid(static_cast<EqRouting>(255),legal,rate));
+    }
 }
 
 void AuditionSourceSelectorTest::rpDcExclusiveCommitUsesPhysicalFanout()
