@@ -10,6 +10,7 @@ qt_add_executable(rgsml_app
     src/audition_source_selector.cpp
     src/audition_source_selector.hpp
     src/rp_dc_analysis_view_model.hpp
+    src/rp_dehum_h1_readout_view_model.hpp
     src/compressor_view_model.cpp
     src/compressor_view_model.hpp
     src/dsp_module_adapter.cpp

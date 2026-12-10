@@ -164,6 +164,7 @@ ApplicationWindow {
     // passing them into components that expose same-named properties.
     readonly property var appGainViewModel: typeof gainViewModel !== "undefined" ? gainViewModel : null
     readonly property var appRpDcModel: typeof rpDcAnalysisViewModel !== "undefined" ? rpDcAnalysisViewModel : null
+    readonly property var appRpH1Readout: typeof rpDehumH1ReadoutViewModel !== "undefined" ? rpDehumH1ReadoutViewModel : null
     readonly property var appEqViewModel: typeof eqViewModel !== "undefined" ? eqViewModel : null
     readonly property var appTerminalLimiterViewModel: typeof terminalLimiterViewModel !== "undefined"
         ? terminalLimiterViewModel : null
@@ -3472,6 +3473,24 @@ ApplicationWindow {
                                         onClicked: root.appRpDcModel.discard()
                                         Accessible.name: "Discard DC measurement"
                                     }
+                                }
+                                Label {
+                                    objectName: "rpDehumH1Status"
+                                    visible: !!root.appRpH1Readout
+                                    text: root.appRpH1Readout ? root.appRpH1Readout.statusText : ""
+                                    color: root.textSecondary
+                                    font.pixelSize: 11
+                                    Layout.fillWidth: true
+                                    elide: Text.ElideRight
+                                }
+                                Label {
+                                    objectName: "rpDehumH1Measurement"
+                                    visible: !!root.appRpH1Readout && text.length > 0
+                                    text: root.appRpH1Readout ? root.appRpH1Readout.measurementText : ""
+                                    color: root.textSecondary
+                                    font.pixelSize: 10
+                                    Layout.fillWidth: true
+                                    wrapMode: Text.WordWrap
                                 }
                                 Item { Layout.fillHeight: true }
                                 StudioButton {

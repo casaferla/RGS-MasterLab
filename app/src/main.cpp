@@ -42,6 +42,7 @@
 #include "internal/rp_dc_reopen_source_dispatch.hpp"
 #include "rp_dc_analysis_view_model.hpp"
 #include "internal/rp_dehum_h1_projection.hpp"
+#include "rp_dehum_h1_readout_view_model.hpp"
 #include "internal/offline_process_memory.hpp"
 #include "internal/offline_playback_admission.hpp"
 #include "terminal_monitor_view_model.hpp"
@@ -1486,6 +1487,14 @@ int main(int argc, char* argv[])
     QObject::connect(&rpDcPollTimer,&QTimer::timeout,&rpDcViewModel,
         &rgsml::app::RpDcAnalysisViewModel::refresh);
     rpDcPollTimer.start();
+    rgsml::app::RpDehumH1ReadoutViewModel rpH1Readout{rpH1Coordinator};
+    QTimer rpH1ReadoutTimer;
+    rpH1ReadoutTimer.setInterval(125);
+    if(rpRawPreview){
+        QObject::connect(&rpH1ReadoutTimer,&QTimer::timeout,&rpH1Readout,
+            &rgsml::app::RpDehumH1ReadoutViewModel::refresh);
+        rpH1ReadoutTimer.start();
+    }
     QTimer m21AnalysisPollTimer;
     m21AnalysisPollTimer.setInterval(250);
     QObject::connect(&m21AnalysisPollTimer,&QTimer::timeout,
@@ -1665,6 +1674,9 @@ int main(int argc, char* argv[])
     engine.addImportPath(QLibraryInfo::path(QLibraryInfo::QmlImportsPath));
     engine.rootContext()->setContextProperty(
         QStringLiteral("rpDcAnalysisViewModel"),&rpDcViewModel);
+    engine.rootContext()->setContextProperty(
+        QStringLiteral("rpDehumH1ReadoutViewModel"),
+        static_cast<QObject*>(rpRawPreview?&rpH1Readout:nullptr));
     engine.rootContext()->setContextProperty(
         QStringLiteral("m18ProductExportViewModel"),&m18ExportViewModel);
     engine.rootContext()->setContextProperty(
