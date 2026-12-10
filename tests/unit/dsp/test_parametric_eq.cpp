@@ -10,6 +10,8 @@
 #include "../../../dsp/src/internal/noise_reference_kernel.hpp"
 #include "../../../dsp/src/internal/impulse_reference_ls.hpp"
 #include "../../../dsp/src/internal/impulse_reference_kernel.hpp"
+#include "../../../dsp/src/internal/declip_checked_rn.hpp"
+#include <cfenv>
 #include <bit>
 #include <numbers>
 
@@ -86,6 +88,7 @@ private slots:
     void noiseReferenceFullTapAndProfile();
     void impulseReferenceLeastSquares();
     void impulseReferenceSelectedOnlyReconstruction();
+    void declipCheckedRnPreventiveArithmetic();
     void multibandEqCapacityAndCascadeEquivalence();
     void routingAndMidSideMath();
     void canonicalChunkSizesInvariance();
@@ -96,6 +99,36 @@ private slots:
     void rejectsInvalidAndNonFinite();
     void rejectionAtomicityAndPreparedState();
 };
+
+void ParametricEqTest::declipCheckedRnPreventiveArithmetic()
+{
+    using namespace rgsml::dsp::internal;
+    QVERIFY(declip_reference_rn_environment());
+    const double hi=(std::numeric_limits<double>::max)();
+    const double tiny=std::numeric_limits<double>::denorm_min();
+    const auto flags=FE_OVERFLOW|FE_INVALID|FE_DIVBYZERO;
+    std::feclearexcept(FE_ALL_EXCEPT);
+    const auto add=declip_checked_add(hi,0x1p969);
+    QVERIFY(add&&*add==hi);
+    QVERIFY(!declip_checked_add(hi,0x1p970));
+    QVERIFY(!declip_checked_add(-hi,-hi));
+    QVERIFY(!declip_checked_sub(hi,-hi));
+    QVERIFY(!declip_checked_mul(hi,2.0));
+    QVERIFY(!declip_checked_div(hi,0.5));
+    QVERIFY(!declip_checked_div(0.0,0.0));
+    QVERIFY(!declip_checked_div(1.0,-0.0));
+    QVERIFY(!declip_checked_mul(1.0,std::numeric_limits<double>::infinity()));
+    const auto keep=declip_checked_mul(hi,1.0);
+    QVERIFY(keep&&*keep==hi);
+    const auto gradual=declip_checked_mul(tiny,1.0);
+    QVERIFY(gradual&&*gradual==tiny);
+    const auto z=declip_checked_mul(-0.0,1.0);
+    QVERIFY(z&&std::signbit(*z));
+    const auto q=declip_checked_div(1.0,3.0);
+    QVERIFY(q&&*q==1.0/3.0);
+    QCOMPARE(std::fetestexcept(flags),0);
+    std::feclearexcept(FE_ALL_EXCEPT);
+}
 
 void ParametricEqTest::impulseReferenceSelectedOnlyReconstruction()
 {
