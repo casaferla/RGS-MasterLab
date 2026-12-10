@@ -4,6 +4,7 @@
 #include <QStringDecoder>
 #include <QByteArrayView>
 #include <memory>
+#include <utility>
 #if defined(_WIN32)
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -33,7 +34,7 @@ public:
            !resource.permissions().can_read()||resource.permissions().can_write())return {};
         const auto& locator=resource.locator();
         QStringDecoder decoder{QStringDecoder::Utf8};
-        const auto path=decoder.decode(QByteArrayView{locator.data(),static_cast<qsizetype>(locator.size())});
+        const QString path=decoder.decode(QByteArrayView{locator.data(),static_cast<qsizetype>(locator.size())});
         if(decoder.hasError()||path.contains(QChar::Null)||path.size()<3||
            !path.at(0).isLetter()||path.at(1)!=QLatin1Char(':')||
            path.at(2)!=QLatin1Char('/')||path!=QDir::cleanPath(path))return {};

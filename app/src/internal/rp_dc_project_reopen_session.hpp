@@ -43,7 +43,8 @@ public:
         auto sourceGuard=RpReopenFileGuard::acquire(*sourceRef.value());
         if(!sourceGuard||!archiveGuard->current()||!sourceGuard->current())return false;
         auto request=RpDcReopenArchiveRequest::capture_for_selector(selector_,*archive.value(),block);
-        if(!request||!project_.private_rp_reopen_epoch_current(epoch))return false;
+        if(!request||!project_.private_rp_reopen_epoch_current(epoch)||
+           !archiveGuard->current()||!sourceGuard->current())return false;
         if(!request.value()->start_for_owner(coordinator_,epoch,chainRevision,mayStart,idle,
                 profile,rawSample,rawNow,preparedSample,preparedNow))return false;
         archiveGuard_=std::move(archiveGuard);

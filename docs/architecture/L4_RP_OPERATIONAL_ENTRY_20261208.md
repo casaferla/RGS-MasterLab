@@ -338,3 +338,6 @@ Writer: preserve exact prospective Product epoch and actual Project owner in a o
 
 
 Writer: restricted native Windows read guards deny concurrent write/delete opens on archive and SOURCE throughout owner capture, asynchronous reconstruction and one-use Project offer. Path/file identity, size and last-write metadata rechecked on tick/readback/preflight/consume. No general immutable filesystem guarantee (existing writable mappings, external kernel operations not proven); no public activation. Native tests exercise ordinary competing ReadWrite refusal during worker and offer lifetime. Guard destruction follows worker join; no sleep or polling in worker. Unqualified Windows behavior until Product CI.
+
+
+Writer static follow-up: explicitly materialize QString from QStringDecoder (avoid Qt lazy conversion proxy), include utility explicitly and recheck both file guards after job capture before dispatch. Not compiled yet.
