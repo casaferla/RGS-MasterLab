@@ -1789,7 +1789,11 @@ int main(int argc, char* argv[])
     // No playback, project save or external source mutation.
     if(rpRawEvidence){
         if(engine.rootObjects().isEmpty())return EXIT_FAILURE;
+        auto* evidenceWindow=qobject_cast<QQuickWindow*>(engine.rootObjects().first());
+        if(!evidenceWindow)return EXIT_FAILURE;
+        const auto evidenceShotDir=qEnvironmentVariable("RGSML_RP_H1_PHYSICAL_SHOT_DIR");
         QTimer::singleShot(0,&application,[&application,&sourceSelection,&auditionSelector,&rpRawSession,&rpEvidenceDirectory,
+            evidenceWindow,evidenceShotDir,&rpH1Readout,
             rpH1Evidence,&rpH1Coordinator,&rpDcCoordinator,&m21AnalysisCoordinator,
             &autoMatchViewModel,&m18ExportViewModel,&playbackTransport,&privateTerminalRenderer,&privateProductSession,&terminalMonitorViewModel]{
             const auto& directory=*rpEvidenceDirectory;
@@ -1887,15 +1891,26 @@ int main(int argc, char* argv[])
                 std::fprintf(stdout,"RP_H1_ACTUAL_ADMISSION=REFUSED\n");
                 application.exit(EXIT_FAILURE);return;
             }
+            if(!evidenceShotDir.isEmpty()){
+                evidenceWindow->setWidth(1184);evidenceWindow->setHeight(688);
+                auto* panel=evidenceWindow->findChild<QQuickItem*>(QStringLiteral("adaptiveContextWorkspace"));
+                if(!panel){rpH1Coordinator.discard();application.exit(EXIT_FAILURE);return;}
+                panel->setProperty("activeContextMode",QStringLiteral("PREPARE_RESTORATION"));
+            }
             auto* timer=new QTimer(&application);
             timer->setInterval(125);
             QObject::connect(timer,&QTimer::timeout,&application,
                 [timer,&application,&rpH1Coordinator,&rpRawSession,&auditionSelector,&playbackTransport,
-                 newPrepared,newRaw,baseline,verify,ticks=0]() mutable{
+                 evidenceWindow,evidenceShotDir,&rpH1Readout,
+                 newPrepared,newRaw,baseline,verify,ticks=0,settleTicks=0]() mutable{
                     const bool stillIdle=rgsml::app::offline::transport_idle_for_concurrency(
                         playbackTransport.playback_snapshot());
                     (void)rpH1Coordinator.poll(stillIdle);
                     if(rpH1Coordinator.busy()&&++ticks<240)return;
+                    if(!evidenceShotDir.isEmpty()&&rpH1Coordinator.current()&&stillIdle&&settleTicks++<3){
+                        rpH1Readout.refresh();
+                        return; // settle real QML/framebuffer without nested event loop
+                    }
                     timer->stop();
                     const auto projection=rgsml::app::internal::RpDehumH1Projection::from_current(rpH1Coordinator);
                     const auto receipt=rpH1Coordinator.current_batch_receipt();
@@ -1907,12 +1922,30 @@ int main(int argc, char* argv[])
                     if(receipt)std::fprintf(stdout,"RP_H1_BATCH jobs=%u submitted=%u companion_completed=%u inline=%u\n",
                         static_cast<unsigned>(receipt->jobs),static_cast<unsigned>(receipt->submitted),
                         static_cast<unsigned>(receipt->companion_completed),static_cast<unsigned>(receipt->inline_completed));
+                    bool guiOk=true;
+                    if(!evidenceShotDir.isEmpty()){
+                        auto* panel=evidenceWindow->findChild<QQuickItem*>(QStringLiteral("adaptiveContextWorkspace"));
+                        auto* status=evidenceWindow->findChild<QQuickItem*>(QStringLiteral("rpDehumH1Status"));
+                        auto* measurement=evidenceWindow->findChild<QQuickItem*>(QStringLiteral("rpDehumH1Measurement"));
+                        QVariant geometry;
+                        const auto image=evidenceWindow->grabWindow();
+                        const bool saved=!image.isNull()&&image.save(
+                            evidenceShotDir+QStringLiteral("/minimum-autoheal-h1-measured.png"),"PNG");
+                        guiOk=measured&&stillIdle&&saved&&panel&&status&&measurement&&
+                            evidenceWindow->width()==1184&&evidenceWindow->height()==688&&
+                            status->isVisible()&&measurement->isVisible()&&
+                            status->property("text").toString()==rpH1Readout.status_text()&&
+                            measurement->property("text").toString()==rpH1Readout.measurement_text()&&
+                            !rpH1Readout.measurement_text().isEmpty()&&
+                            QMetaObject::invokeMethod(panel,"verifyAmountLayout",Q_RETURN_ARG(QVariant,geometry))&&geometry.toBool();
+                        std::fprintf(stdout,"RP_H1_MEASURED_GUI_LAYOUT=%s\n",guiOk?"PASS":"FAIL");
+                    }
                     rpH1Coordinator.discard();
                     const bool released=!rpH1Coordinator.busy()&&rpRawSession.outstanding()==baseline;
                     std::fprintf(stdout,"RP_H1_ACTUAL_PREPARED=%s\n",measured?"PASS":"FAIL");
                     std::fprintf(stdout,"RP_H1_ACTUAL_RESOURCE_RELEASE=%s\n",released?"PASS":"FAIL");
                     std::fflush(stdout);
-                    application.exit(measured&&released?EXIT_SUCCESS:EXIT_FAILURE);
+                    application.exit(measured&&released&&guiOk?EXIT_SUCCESS:EXIT_FAILURE);
                 });
             timer->start();
         });
