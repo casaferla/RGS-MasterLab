@@ -41,6 +41,7 @@
 #include "internal/rp_product_raw_session.hpp"
 #include "internal/rp_dc_reopen_source_dispatch.hpp"
 #include "rp_dc_analysis_view_model.hpp"
+#include "internal/rp_dehum_h1_projection.hpp"
 #include "internal/offline_process_memory.hpp"
 #include "internal/offline_playback_admission.hpp"
 #include "terminal_monitor_view_model.hpp"
@@ -149,6 +150,12 @@ int main(int argc, char* argv[])
         QStringLiteral("--rgsml-rp-raw-preview"));
     const bool rpRawEvidence=application.arguments().contains(
         QStringLiteral("--rgsml-rp-raw-evidence"));
+    const bool rpH1Evidence=application.arguments().contains(
+        QStringLiteral("--rgsml-rp-h1-evidence"));
+    if(rpH1Evidence&&!rpRawEvidence){
+        std::fprintf(stderr,"RP_H1_EVIDENCE_REQUIRES_RAW_EVIDENCE\n");
+        return EXIT_FAILURE;
+    }
     if(rpRawEvidence&&!rpRawPreview){
         std::fprintf(stderr,"RP_RAW_EVIDENCE_REQUIRES_PREVIEW\n");
         return EXIT_FAILURE;
@@ -1454,6 +1461,8 @@ int main(int argc, char* argv[])
     // AnalysisReadouts is DEVELOPMENT-only; Phase-6 release stays gated.
     rgsml::app::internal::RpDcAnalysisCoordinator rpDcCoordinator{
         auditionSelector,sourceSelection,m18Fanout};
+    rgsml::app::internal::RpDehumH1Coordinator rpH1Coordinator{
+        auditionSelector,sourceSelection,m18Fanout,rpRawSession};
     rgsml::app::internal::M21PrivateProductAnalysisCoordinator
         m21AnalysisCoordinator{
             m18Controllers,m18Fanout,auditionSelector,goldSelection,
@@ -1461,11 +1470,11 @@ int main(int argc, char* argv[])
             [&previewController] {
                 return previewController.published_preview_matches_current_bindings();
             },
-            [&autoMatchViewModel,&rpDcCoordinator] {
-                return !autoMatchViewModel.busy()&&!rpDcCoordinator.busy();}};
+            [&autoMatchViewModel,&rpDcCoordinator,&rpH1Coordinator] {
+                return !autoMatchViewModel.busy()&&!rpDcCoordinator.busy()&&!rpH1Coordinator.busy();}};
     rgsml::app::RpDcAnalysisViewModel rpDcViewModel{rpDcCoordinator,
-        [&autoMatchViewModel,&m21AnalysisCoordinator,&playbackTransport,&m18ExportViewModel]{
-            return !autoMatchViewModel.busy()&&!m21AnalysisCoordinator.busy()&&
+        [&autoMatchViewModel,&m21AnalysisCoordinator,&playbackTransport,&m18ExportViewModel,&rpH1Coordinator]{
+            return !rpH1Coordinator.busy()&&!autoMatchViewModel.busy()&&!m21AnalysisCoordinator.busy()&&
                 !m18ExportViewModel.export_in_progress()&&
                 rgsml::app::offline::transport_idle_for_concurrency(playbackTransport.playback_snapshot());
         }};
@@ -1765,7 +1774,9 @@ int main(int argc, char* argv[])
     // No playback, project save or external source mutation.
     if(rpRawEvidence){
         if(engine.rootObjects().isEmpty())return EXIT_FAILURE;
-        QTimer::singleShot(0,&application,[&application,&sourceSelection,&auditionSelector,&rpRawSession,&rpEvidenceDirectory]{
+        QTimer::singleShot(0,&application,[&application,&sourceSelection,&auditionSelector,&rpRawSession,&rpEvidenceDirectory,
+            rpH1Evidence,&rpH1Coordinator,&rpDcCoordinator,&m21AnalysisCoordinator,
+            &autoMatchViewModel,&m18ExportViewModel,&playbackTransport]{
             const auto& directory=*rpEvidenceDirectory;
             const auto createWav=[&](const QString& name,qint16 left,qint16 right){
                 const auto path=directory.filePath(name);
@@ -1836,7 +1847,53 @@ int main(int argc, char* argv[])
             std::fprintf(stdout,"RP_RAW_COLLECTION released=%zu remaining=%zu\n",collected,rpRawSession.outstanding());
             reportMemory("after-collection");
             std::fflush(stdout);
-            application.exit(replaced?EXIT_SUCCESS:EXIT_FAILURE);
+            if(!replaced||!rpH1Evidence){
+                application.exit(replaced?EXIT_SUCCESS:EXIT_FAILURE);return;
+            }
+            // Explicit physical diagnostic fixture only. Frequencies and
+            // support below are test inputs, not Product policy/defaults.
+            const bool idle=rgsml::app::offline::transport_idle_for_concurrency(
+                playbackTransport.playback_snapshot());
+            const bool admitted=!rpDcCoordinator.busy()&&!m21AnalysisCoordinator.busy()&&
+                !autoMatchViewModel.busy()&&!m18ExportViewModel.export_in_progress();
+            const auto baseline=rpRawSession.outstanding();
+            const std::array<double,2> requested{50.0,60.0};
+            using L=rgsml::app::offline::ResourceLedger;
+            const auto sample=rgsml::app::offline::current_resource_sample_unadjusted(idle);
+            if(!newPrepared||!rpH1Coordinator.start(newPrepared->view().absolute_range(),65536,
+                requested,admitted,idle,rgsml::app::offline::ProcessingProfile::balanced,true,
+                sample,L::Clock::now())){
+                std::fprintf(stdout,"RP_H1_ACTUAL_ADMISSION=REFUSED\n");
+                application.exit(EXIT_FAILURE);return;
+            }
+            auto* timer=new QTimer(&application);
+            timer->setInterval(125);
+            QObject::connect(timer,&QTimer::timeout,&application,
+                [timer,&application,&rpH1Coordinator,&rpRawSession,&auditionSelector,&playbackTransport,
+                 newPrepared,newRaw,baseline,verify,ticks=0]() mutable{
+                    const bool stillIdle=rgsml::app::offline::transport_idle_for_concurrency(
+                        playbackTransport.playback_snapshot());
+                    (void)rpH1Coordinator.poll(stillIdle);
+                    if(rpH1Coordinator.busy()&&++ticks<240)return;
+                    timer->stop();
+                    const auto projection=rgsml::app::internal::RpDehumH1Projection::from_current(rpH1Coordinator);
+                    const auto receipt=rpH1Coordinator.current_batch_receipt();
+                    const bool measured=projection&&receipt&&receipt->reconciled()&&receipt->jobs==2U&&
+                        projection->scope().region==newPrepared->view().absolute_range()&&
+                        projection->frequency_count()==2U&&
+                        auditionSelector.prepared_realization_snapshot()==newPrepared&&
+                        verify(newRaw,newPrepared,3072,-4096)&&rpRawSession.outstanding()==baseline+1U;
+                    if(receipt)std::fprintf(stdout,"RP_H1_BATCH jobs=%u submitted=%u companion_completed=%u inline=%u\n",
+                        static_cast<unsigned>(receipt->jobs),static_cast<unsigned>(receipt->submitted),
+                        static_cast<unsigned>(receipt->companion_completed),static_cast<unsigned>(receipt->inline_completed));
+                    rpH1Coordinator.discard();
+                    const bool released=!rpH1Coordinator.busy()&&rpRawSession.outstanding()==baseline;
+                    std::fprintf(stdout,"RP_H1_ACTUAL_PREPARED=%s\n",measured?"PASS":"FAIL");
+                    std::fprintf(stdout,"RP_H1_ACTUAL_RESOURCE_RELEASE=%s\n",released?"PASS":"FAIL");
+                    std::fflush(stdout);
+                    application.exit(measured&&released?EXIT_SUCCESS:EXIT_FAILURE);
+                });
+            timer->start();
         });
     }
 
