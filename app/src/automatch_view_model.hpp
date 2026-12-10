@@ -5,6 +5,9 @@
 #include "internal/offline_processing_profile_request.hpp"
 #include <future>
 #include <QObject>
+#include <atomic>
+#include <memory>
+#include <utility>
 #include <QString>
 #include <QStringList>
 #include <QTimer>
@@ -61,6 +64,10 @@ public:
         EngineComposition engine_composition=EngineComposition::v1);
     ~AutoMatchViewModel() override;
     void bind_offline_transport(PlaybackTransportViewModel& transport);
+    // Internal composition only; never supplied by QML or project data.
+    void bind_rp_diagnostic_activity(std::shared_ptr<const std::atomic<bool>> activity) {
+        if(owner())rpDiagnosticActivity_=std::move(activity);
+    }
     // Process-local route selection at composition time; never persisted
     // and never set by QML. Preview refuses even historic linked owners.
     void enable_canonical_product_preview() noexcept;
@@ -137,6 +144,10 @@ public:
 signals:
     void changed();
 private:
+    std::shared_ptr<const std::atomic<bool>> rpDiagnosticActivity_;
+    [[nodiscard]] bool rp_diagnostic_active()const noexcept {
+        return rpDiagnosticActivity_&&rpDiagnosticActivity_->load(std::memory_order_acquire);
+    }
     [[nodiscard]] bool owner()const;
     bool start_impl(double total,double tonal,double dynamics,double stereo,double loudness,double ceiling,bool canonical,bool direct_endpoint=false);
     [[nodiscard]] bool canonical_selected()const noexcept{return canonicalSelected_;}

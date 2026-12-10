@@ -2070,6 +2070,8 @@ void AuditionSourceSelectorTest::rpDehumH1AsyncStereoLifecycle()
     source.selectSource(QUrl::fromLocalFile(path));
     QVERIFY(source.has_source());
     Coordinator h1{selector,source,fanout,resources};
+    const auto activity=h1.activity_signal();
+    QVERIFY(activity&&!activity->load());
     const auto prepared=selector.prepared_realization_snapshot();
     QVERIFY(prepared);
     QCOMPARE(prepared->view().format().channel_count(),std::size_t{2});
@@ -2087,10 +2089,10 @@ void AuditionSourceSelectorTest::rpDehumH1AsyncStereoLifecycle()
     QVERIFY(!start(true,false,true));
     const auto baseline=resources.outstanding();
     QVERIFY(start(true,true,false));
-    QVERIFY(h1.busy());
+    QVERIFY(h1.busy()&&activity->load());
     QVERIFY(!start(true,true,true));
     QTRY_VERIFY((h1.poll(true),!h1.busy()));
-    QVERIFY(h1.state()==State::measured&&h1.current());
+    QVERIFY(h1.state()==State::measured&&h1.current()&&!activity->load());
     QCOMPARE(h1.current()->channels().size(),std::size_t{2});
     const auto projection=RpDehumH1Projection::from_current(h1);
     QVERIFY(projection);
@@ -2120,7 +2122,9 @@ void AuditionSourceSelectorTest::rpDehumH1AsyncStereoLifecycle()
     h1.discard();
     QVERIFY(start(true,true,true));
     h1.discard();
+    QVERIFY(activity->load()); // held until future is drained
     QTRY_VERIFY((h1.poll(true),!h1.busy()));
+    QVERIFY(!activity->load());
     QVERIFY(h1.state()==State::idle&&!h1.current());
     QCOMPARE(resources.outstanding(),baseline);
     QVERIFY(start(true,true,true));
@@ -2131,7 +2135,7 @@ void AuditionSourceSelectorTest::rpDehumH1AsyncStereoLifecycle()
     QVERIFY(start(true,true,true));
     source.selectSource(QUrl::fromLocalFile(path));
     QTRY_VERIFY((h1.poll(true),!h1.busy()));
-    QVERIFY(h1.state()==State::stale&&!h1.current());
+    QVERIFY(h1.state()==State::stale&&!h1.current()&&!activity->load());
     QVERIFY(!RpDehumH1Projection::from_current(h1));
 }
 

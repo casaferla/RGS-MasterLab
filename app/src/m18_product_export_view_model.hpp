@@ -3,6 +3,9 @@
 // it cannot mint consent tickets, mutate verified PCM or publish a WAV.
 #include "internal/m18_private_product_export_action.hpp"
 #include <QObject>
+#include <atomic>
+#include <memory>
+#include <utility>
 #include <QString>
 #include <QTimer>
 #include <QUrl>
@@ -30,6 +33,10 @@ public:
         QObject* parent=nullptr);
 
     [[nodiscard]] bool can_export() const;
+    // Internal composition only; never supplied by QML or project data.
+    void bind_rp_diagnostic_activity(std::shared_ptr<const std::atomic<bool>> activity) {
+        if(owner_thread())rpDiagnosticActivity_=std::move(activity);
+    }
     [[nodiscard]] QString export_readiness_reason() const;
     [[nodiscard]] bool can_cancel() const;
     [[nodiscard]] bool can_acknowledge() const;
@@ -52,6 +59,10 @@ public:
 signals:
     void changed();
 private:
+    std::shared_ptr<const std::atomic<bool>> rpDiagnosticActivity_;
+    [[nodiscard]] bool rp_diagnostic_active()const noexcept {
+        return rpDiagnosticActivity_&&rpDiagnosticActivity_->load(std::memory_order_acquire);
+    }
     void poll();
     [[nodiscard]] bool owner_thread() const noexcept;
     Action* action_;

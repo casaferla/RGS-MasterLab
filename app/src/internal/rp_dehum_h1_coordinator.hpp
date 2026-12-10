@@ -24,9 +24,12 @@ public:
     ~RpDehumH1Coordinator(){
         if(control_)control_->cancelled.store(true,std::memory_order_release);
         if(future_.valid())future_.wait();
+        active_->store(false,std::memory_order_release);
     }
     [[nodiscard]] bool busy()const noexcept{return future_.valid();}
     [[nodiscard]] State state()const noexcept{return state_;}
+    // Lifetime-safe read-only signal for other owner-thread Product endpoints.
+    [[nodiscard]] std::shared_ptr<const std::atomic<bool>> activity_signal()const noexcept{return active_;}
     [[nodiscard]] bool start(core::FrameRange scope,std::size_t fftSize,
         std::span<const double> frequencies,bool mayStart,bool transportIdle,
         Profile profile,bool requestCompanion,std::optional<Ledger::Sample> sample,
@@ -55,6 +58,7 @@ public:
             control_->playback.publish(transportIdle);
             auto copy=*job_;
             std::vector<double> requested(frequencies.begin(),frequencies.end());
+            active_->store(true,std::memory_order_release);
             future_=std::async(std::launch::async,
                 [copy=std::move(copy),lease=std::move(lease),control=control_,context,
                  fftSize,requested=std::move(requested),profile,companion]() mutable -> std::optional<Completed>{
@@ -69,7 +73,7 @@ public:
                     return Completed{std::move(lease),std::move(*result),receipt,companion};
                 });
             state_=State::running;return true;
-        }catch(...){clear();(void)resources_.collect();state_=State::failed;return false;}
+        }catch(...){active_->store(false,std::memory_order_release);clear();(void)resources_.collect();state_=State::failed;return false;}
     }
     void discard(){
         if(!owner())return;
@@ -106,6 +110,7 @@ public:
                 state_=terminal==State::discarding?State::idle:
                     terminal==State::stale?State::stale:State::failed;
             }
+            active_->store(false,std::memory_order_release);
         }else if(!busy()&&state_==State::measured&&!current()){
             clear();state_=State::stale;
         }
@@ -139,6 +144,7 @@ private:
     const Fanout& fanout_;
     RpProductRawSession& resources_;
     const QThread* owner_=QThread::currentThread();
+    const std::shared_ptr<std::atomic<bool>> active_=std::make_shared<std::atomic<bool>>(false);
     std::uint64_t revision_{};
     State state_{State::idle};
     std::optional<Job> job_;

@@ -1463,6 +1463,8 @@ int main(int argc, char* argv[])
         auditionSelector,sourceSelection,m18Fanout};
     rgsml::app::internal::RpDehumH1Coordinator rpH1Coordinator{
         auditionSelector,sourceSelection,m18Fanout,rpRawSession};
+    autoMatchViewModel.bind_rp_diagnostic_activity(rpH1Coordinator.activity_signal());
+    m18ExportViewModel.bind_rp_diagnostic_activity(rpH1Coordinator.activity_signal());
     rgsml::app::internal::M21PrivateProductAnalysisCoordinator
         m21AnalysisCoordinator{
             m18Controllers,m18Fanout,auditionSelector,goldSelection,
@@ -1855,7 +1857,9 @@ int main(int argc, char* argv[])
             const bool idle=rgsml::app::offline::transport_idle_for_concurrency(
                 playbackTransport.playback_snapshot());
             const bool admitted=!rpDcCoordinator.busy()&&!m21AnalysisCoordinator.busy()&&
-                !autoMatchViewModel.busy()&&!m18ExportViewModel.export_in_progress();
+                !autoMatchViewModel.busy()&&!autoMatchViewModel.can_adopt()&&
+                !autoMatchViewModel.transfer_ready()&&!autoMatchViewModel.transfer_listening()&&
+                !m18ExportViewModel.export_in_progress();
             const auto baseline=rpRawSession.outstanding();
             const std::array<double,2> requested{50.0,60.0};
             using L=rgsml::app::offline::ResourceLedger;
