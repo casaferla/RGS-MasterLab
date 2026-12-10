@@ -420,4 +420,71 @@ dehum_reference_binary64_centres(
         return result;
     }catch(...){return {};}
 }
+
+// GH1 complete bounded harmonic grid expansion. Preserve the ordinal of
+// each original assignment, even when some earlier assignments were
+// incompatible, and the index of the exact fundamental grid point.
+struct DehumReferenceHarmonicGridNode final {
+    std::size_t assignment_ordinal,grid_ordinal;
+    std::vector<std::uint64_t> assignment;
+    DehumReferenceFrequency fundamental;
+    std::vector<std::vector<DehumReferenceFrequency>> lines;
+};
+struct DehumReferenceHarmonicGridSearch final {
+    std::size_t assignment_count,grid_count;
+    std::vector<DehumReferenceHarmonicGridNode> nodes;
+};
+[[nodiscard]] inline std::optional<DehumReferenceHarmonicGridSearch>
+dehum_reference_harmonic_grids(
+    std::span<const DehumReferenceFrequencyBand> bands,
+    std::span<const std::uint64_t> allowed_indices,
+    DehumReferenceFrequencyBand fundamental,std::uint64_t fs,
+    std::uint64_t divisions,std::size_t assignment_cap,std::size_t grid_cap,
+    const std::atomic<bool>* cancellation=nullptr)
+{
+    const auto stopped=[cancellation]{
+        return cancellation&&cancellation->load(std::memory_order_acquire);
+    };
+    if(stopped()||!dehum_reference_technical_frequency_band(fs)||
+       divisions==0||grid_cap==0)return {};
+    const auto hypotheses=dehum_reference_harmonic_hypotheses(bands,allowed_indices,
+        fundamental,{fs,2},assignment_cap,cancellation);
+    if(!hypotheses)return {};
+    // Count ALL compatible fundamental nodes before allocating the grid.
+    std::size_t count=0;
+    for(const auto& hypothesis:hypotheses->compatible){
+        if(stopped())return {};
+        const auto singleton=hypothesis.interval.low==hypothesis.interval.high;
+        if(!singleton&&divisions>=grid_cap-count)return {};
+        const auto n=singleton?std::size_t{1}:static_cast<std::size_t>(divisions)+1;
+        if(n>grid_cap-count)return {};
+        count+=n;
+    }
+    try{
+        DehumReferenceHarmonicGridSearch result{hypotheses->assignment_count,count,{}};
+        result.nodes.reserve(count);
+        for(const auto& hypothesis:hypotheses->compatible){
+            if(stopped())return {};
+            const auto grid=dehum_reference_frequency_grid(hypothesis.interval,divisions,
+                grid_cap-result.nodes.size(),cancellation);
+            if(!grid)return {};
+            for(std::size_t j=0;j<grid->size();++j){
+                if(stopped())return {};
+                const auto centre=dehum_reference_harmonic_centres(
+                    hypothesis.indices,(*grid)[j],fs,cancellation);
+                if(!centre)return {};
+                DehumReferenceHarmonicGridNode node{hypothesis.assignment_ordinal,j,
+                    hypothesis.indices,(*grid)[j],{}};
+                node.lines.reserve(centre->size());
+                for(const auto& value:*centre){
+                    node.lines.emplace_back();
+                    if(value)node.lines.back().push_back(*value);
+                }
+                result.nodes.push_back(std::move(node));
+            }
+        }
+        if(stopped()||result.nodes.size()!=count)return {};
+        return result;
+    }catch(...){return {};}
+}
 }

@@ -95,6 +95,7 @@ private slots:
     void dehumReferenceHarmonicAssignmentSearch();
     void dehumReferenceExactFrequencyGrid();
     void dehumReferenceTechnicalFrequencyGrids();
+    void dehumReferenceCompleteHarmonicGrids();
     void dehumReferenceExactBinary64Centres();
     void dehumReferencePhysicalPlanGroup();
     void dehumRobustIntervalReference();
@@ -647,6 +648,47 @@ void ParametricEqTest::dehumReferenceExactBinary64Centres()
     QVERIFY(!dehum_reference_binary64_centres(cross_collision,44100));
     std::atomic<bool> cancel{true};
     QVERIFY(!dehum_reference_binary64_centres(grids,44100,&cancel));
+}
+
+
+void ParametricEqTest::dehumReferenceCompleteHarmonicGrids()
+{
+    using namespace rgsml::dsp::internal;
+    using F=DehumReferenceFrequency;
+    using B=DehumReferenceFrequencyBand;
+    const std::array<B,2> bands{{{{49,1},{51,1}},{{99,1},{101,1}}}};
+    const std::array<std::uint64_t,4> k{1,2,3,4};
+    const B f0{{1,1},{100,1}};
+    const auto out=dehum_reference_harmonic_grids(bands,k,f0,44100,2,6,6);
+    QVERIFY(out&&out->assignment_count==6U&&out->grid_count==6U&&out->nodes.size()==6U);
+    const std::array<F,3> first{{{99,2},{50,1},{101,2}}};
+    const std::array<F,3> second{{{99,4},{25,1},{101,4}}};
+    for(std::size_t j=0;j<3;++j){
+        const auto& a=out->nodes[j];
+        const auto& b=out->nodes[j+3];
+        QVERIFY(a.assignment_ordinal==0U&&b.assignment_ordinal==4U);
+        QVERIFY(a.grid_ordinal==j&&b.grid_ordinal==j);
+        QVERIFY(a.fundamental==first[j]&&b.fundamental==second[j]);
+        QVERIFY(a.lines==b.lines); // duplicate physical banks, distinct hypotheses
+        QVERIFY(a.assignment!=b.assignment);
+        QVERIFY(a.lines.size()==2U&&a.lines[0].size()==1U&&a.lines[1].size()==1U);
+    }
+    QVERIFY(!dehum_reference_harmonic_grids(bands,k,f0,44100,2,6,5));
+    QVERIFY(!dehum_reference_harmonic_grids(bands,k,f0,44100,2,5,6));
+    const std::array<B,2> points{{{{50,1},{50,1}},{{100,1},{100,1}}}};
+    const auto single=dehum_reference_harmonic_grids(points,k,f0,44100,200,6,2);
+    QVERIFY(single&&single->grid_count==2U&&single->nodes.size()==2U);
+    const std::array<std::uint64_t,2> invalid_k{1,3};
+    const auto empty=dehum_reference_harmonic_grids(bands,invalid_k,f0,44100,2,2,1);
+    QVERIFY(empty&&empty->assignment_count==1U&&empty->grid_count==0&&empty->nodes.empty());
+    const std::array<B,2> low_bands{{{{10,1},{10,1}},{{20,1},{20,1}}}};
+    const std::array<std::uint64_t,2> low_k{1,2};
+    const auto low=dehum_reference_harmonic_grids(low_bands,low_k,f0,44100,2,2,1);
+    QVERIFY(low&&low->nodes.size()==1U);
+    QVERIFY(low->nodes[0].lines[0].empty());
+    QVERIFY((low->nodes[0].lines[1]==std::vector<F>{{20,1}}));
+    std::atomic<bool> cancel{true};
+    QVERIFY(!dehum_reference_harmonic_grids(bands,k,f0,44100,2,6,6,&cancel));
 }
 
 void ParametricEqTest::dehumReferenceTechnicalFrequencyGrids()
