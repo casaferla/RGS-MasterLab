@@ -2,6 +2,7 @@
 #include "internal/m18_product_controller_binding.hpp"
 #include "internal/rp_raw_dc_owner_request.hpp"
 #include "internal/rp_raw_dc_snapshot_job.hpp"
+#include "internal/rp_dehum_h1_snapshot_job.hpp"
 #include "internal/rp_dc_analysis_coordinator.hpp"
 #include "internal/rp_dc_correction_candidate.hpp"
 #include "internal/rp_dc_repair_coordinator.hpp"
@@ -2073,6 +2074,12 @@ void AuditionSourceSelectorTest::rpDcExclusiveCommitUsesPhysicalFanout()
     const auto raw=selector.raw_source_snapshot();
     const auto prior=selector.prepared_realization_snapshot();
     QVERIFY(before&&raw&&prior);
+    const std::vector<double> frequencies{6000.0,12000.0};
+    const auto full=prior->view().absolute_range();
+    const auto h1Prior=RpDehumH1SnapshotJob::capture(selector,source,fanout,1U,full);
+    QVERIFY(h1Prior);
+    const auto measuredPrior=h1Prior->measure(64,frequencies);
+    QVERIFY(measuredPrior&&h1Prior->current(selector,source,fanout,1U,*measuredPrior));
     std::optional<Candidate::AppliedReceipt> receipt;
     QVERIFY(!captured.value()->commit_exclusive_inactive_for_owner(
         selector,source,fanout,*result.value(),2U,&receipt));
@@ -2094,6 +2101,29 @@ void AuditionSourceSelectorTest::rpDcExclusiveCommitUsesPhysicalFanout()
     QCOMPARE(after->identity.master_generation,before->identity.master_generation+1U);
     QVERIFY(selector.raw_source_snapshot()->pcm==raw->pcm);
     QVERIFY(selector.prepared_realization_snapshot()==result.value()->prepared_candidate());
+    QVERIFY(!h1Prior->current(selector,source,fanout,1U,*measuredPrior));
+    const auto fresh=RpDehumH1SnapshotJob::capture(selector,source,fanout,2U,full);
+    QVERIFY(fresh);
+    const auto currentPrepared=selector.prepared_realization_snapshot();
+    const auto digestBefore=rp_native_pcm_sha256_v1(currentPrepared->view());
+    const auto measured=fresh->measure(64,frequencies);
+    QVERIFY(measured&&fresh->current(selector,source,fanout,2U,*measured));
+    QVERIFY(!fresh->current(selector,source,fanout,3U,*measured));
+    QCOMPARE(measured->channels().size(),std::size_t{1});
+    const auto direct=analysis::observe_dehum_h1(*currentPrepared->view().channel(0).value(),0,48000,64,frequencies);
+    QVERIFY(direct);
+    QCOMPARE(measured->channels()[0].bins[0].one_sided_psd,direct->bins[0].one_sided_psd);
+    QVERIFY(measured->channels()[0].bins[0].one_sided_psd!=measuredPrior->channels()[0].bins[0].one_sided_psd);
+    QCOMPARE(rp_native_pcm_sha256_v1(currentPrepared->view()),digestBefore);
+    QCOMPARE(rp_native_pcm_sha256_v1(raw->pcm->view()),receipt->raw_digest());
+    app::offline::OfflineBatchExecutor executor;
+    app::offline::BatchReceipt batch;
+    const auto batched=fresh->measure(64,frequencies,&executor,{},&batch);
+    QVERIFY(batched&&batch.reconciled());
+    QCOMPARE(batched->channels()[0].bins[0].one_sided_psd,direct->bins[0].one_sided_psd);
+    std::atomic<bool> cancelled{true};
+    QVERIFY(!fresh->measure(64,frequencies,nullptr,{&cancelled}));
+
     QVERIFY(!captured.value()->commit_exclusive_inactive_for_owner(
         selector,source,fanout,*result.value(),1U));
     QCOMPARE(fanout.current_owner_snapshot()->epoch,after->epoch);
