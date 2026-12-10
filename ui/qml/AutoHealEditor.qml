@@ -4,6 +4,8 @@ import QtQuick.Layouts
 
 Rectangle {
     id: editor
+    property bool detached: false
+    signal dockToggleRequested()
     property var waveformModel: null
     property var dcModel: null
     property var h1Model: null
@@ -37,6 +39,12 @@ Rectangle {
                 text: "DIAGNOSTICS"
                 color: editor.secondary
                 font.pixelSize: 10
+            }
+            StudioButton {
+                objectName: "autoHealDockToggle"
+                text: editor.detached ? "Dock" : "Undock"
+                accentColor: editor.accent
+                onClicked: editor.dockToggleRequested()
             }
         }
         Label {

@@ -41,6 +41,14 @@ ApplicationWindow {
     }
     readonly property color accent: workspaceAccentTheme.primary
     readonly property bool masteringWorkspace: workspaceAccentTheme.mastering
+    property bool autoHealDetached: false
+    function detachAutoHealEditor() {
+        if (root.masteringWorkspace || root.autoHealDetached) return
+        root.autoHealDetached = true
+    }
+    function dockAutoHealEditor() {
+        root.autoHealDetached = false
+    }
     // Presentation only. This never invokes an audio or project mutation.
     readonly property string retainedAuditionTarget:
         auditionSelector.activeTarget === "GOLD" ? "REFERENCE" : String(auditionSelector.activeTarget)
@@ -3900,11 +3908,66 @@ ApplicationWindow {
                         visible: root.masteringWorkspace && !root.editorDetached
                         target: root.dockedEditorHost
                     }
-                    AutoHealEditor {
+                    Item {
                         id: rpEditorSurface
                         objectName: "rpEditorSurface"
                         anchors.fill: parent
                         visible: !root.masteringWorkspace
+                        function verifyLayout() {
+                            if (root.autoHealDetached) return rpFloatingWindow.visible && rpUnifiedEditor.verifyLayout()
+                            return rpUnifiedEditor.parent === rpEditorSurface && rpUnifiedEditor.verifyLayout()
+                        }
+                        Rectangle {
+                            anchors.fill: parent
+                            visible: root.autoHealDetached
+                            color: root.surface
+                            border.color: root.border
+                            radius: 6
+                            Column {
+                                anchors.centerIn: parent
+                                spacing: 8
+                                Label {
+                                    text: "AutoHeal is in a separate window"
+                                    color: root.textSecondary
+                                    font.pixelSize: 12
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                }
+                                StudioButton {
+                                    text: "Dock"
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    accentColor: workspaceAccentTheme.rpPrimary
+                                    onClicked: root.dockAutoHealEditor()
+                                }
+                            }
+                        }
+                    }
+                    Window {
+                        id: rpFloatingWindow
+                        objectName: "autoHealFloatingWindow"
+                        title: "RGS MasterLab · AutoHeal"
+                        width: 720
+                        height: 440
+                        minimumWidth: 480
+                        minimumHeight: 300
+                        color: root.surface
+                        transientParent: root
+                        visible: root.autoHealDetached && !root.masteringWorkspace
+                        onClosing: function(close) {
+                            close.accepted = false
+                            root.dockAutoHealEditor()
+                        }
+                    }
+                    AutoHealEditor {
+                        id: rpUnifiedEditor
+                        objectName: "autoHealUnifiedEditor"
+                        parent: root.autoHealDetached ? rpFloatingWindow.contentItem : rpEditorSurface
+                        anchors.fill: parent
+                        visible: !root.masteringWorkspace
+                        detached: root.autoHealDetached
+                        onDockToggleRequested: {
+                            if (root.autoHealDetached) root.dockAutoHealEditor()
+                            else root.detachAutoHealEditor()
+                        }
                         waveformModel: typeof autoHealWaveform !== "undefined" ? autoHealWaveform : null
                         dcModel: root.appRpDcModel
                         h1Model: root.appRpH1Readout
