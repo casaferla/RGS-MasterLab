@@ -709,7 +709,7 @@ void ParametricEqTest::dehumReferenceCumulativeGH()
     using namespace rgsml::dsp::internal;
     const std::array<double,6> f{49.,50.,51.,99.,100.,101.},a{0.,2.,0.,0.,1.,0.},zero{};
     const std::array<DehumReferenceSeriesInput,1> input{{{a,zero}}};
-    const DehumReferenceSearchBudget budget{{100,9,3,8,100,36,36},{36,0,0,0,0,0,0}};
+    const DehumReferenceSearchBudget budget{{100,9,3,9,100,36,36},{36,0,0,0,0,0,0}};
     const auto he=dehum_reference_compose_he2(f,input,1,1,44100,2,budget);
     QVERIFY(he);
     const DehumReferenceBranch independent{std::nullopt,2,2,
@@ -735,7 +735,9 @@ void ParametricEqTest::dehumReferenceCumulativeGH()
         }
     auto small=*he;small.budget.caps[6]=35;
     QVERIFY(!dehum_reference_compose_gh(small,branches,44100,audio::ChannelLayout::MONO_C,100));
-    small=*he;small.budget.caps[3]=7;
+    small=*he;// The last independent branch requires two residual line slots,
+    // even though it charges only one assignment. Python GH rejects cap 8.
+    small.budget.caps[3]=8;
     QVERIFY(!dehum_reference_compose_gh(small,branches,44100,audio::ChannelLayout::MONO_C,100));
     small=*he;small.budget.caps[5]=35;
     QVERIFY(!dehum_reference_compose_gh(small,branches,44100,audio::ChannelLayout::MONO_C,100));
