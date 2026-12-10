@@ -3,6 +3,7 @@
 #include "../../../dsp/src/internal/parametric_eq_coefficients.hpp"
 #include "../../../dsp/src/internal/dehum_reference_kernel.hpp"
 #include "../../../dsp/src/internal/noise_reference_gain.hpp"
+#include "../../../dsp/src/internal/impulse_reference_geometry.hpp"
 #include <bit>
 #include <numbers>
 
@@ -72,6 +73,7 @@ private slots:
     void parameterValidationAndRanges();
     void dehumReferenceExplicitBankAndCrop();
     void noiseReferencePooledGainAndMask();
+    void impulseReferenceDependencyComponents();
     void multibandEqCapacityAndCascadeEquivalence();
     void routingAndMidSideMath();
     void canonicalChunkSizesInvariance();
@@ -82,6 +84,37 @@ private slots:
     void rejectsInvalidAndNonFinite();
     void rejectionAtomicityAndPreparedState();
 };
+
+void ParametricEqTest::impulseReferenceDependencyComponents()
+{
+    using namespace rgsml::dsp::internal;
+    const std::array<ImpulseReferenceRecord,4> records{{{0,10,12},{0,14,15},{0,30,31},{1,10,11}}};
+    const std::array<ImpulseReferenceDomain,2> domains{{{0,0,64},{1,0,64}}};
+    const std::array<std::uint8_t,4> selected{1,0,1,1};
+    const auto joint=impulse_reference_components(64,2,records,domains,selected,4,4,4,40,false);
+    QVERIFY(joint);
+    QCOMPARE(joint->size(),std::size_t{3});
+    QCOMPARE((*joint)[0].first_record,std::size_t{0});
+    QCOMPARE((*joint)[0].end_record,std::size_t{2}); // nuisance included, not selected
+    QCOMPARE((*joint)[0].begin,std::int64_t{10});
+    QCOMPARE((*joint)[0].end,std::int64_t{15});
+    QCOMPARE((*joint)[0].left_support,std::int64_t{10});
+    QCOMPARE((*joint)[0].right_support,std::int64_t{15});
+    QVERIFY(!impulse_reference_components(64,2,records,domains,selected,4,4,4,40,true));
+    const std::array<std::uint8_t,4> isolated{0,0,1,1};
+    const auto single=impulse_reference_components(64,2,records,domains,isolated,4,4,4,40,true);
+    QVERIFY(single&&single->size()==2U);
+    auto partial=domains;partial[0].begin=11;
+    QVERIFY(!impulse_reference_components(64,2,records,partial,selected,4,4,4,40,false));
+    auto overlap=records;overlap[1].begin=11;
+    QVERIFY(!impulse_reference_components(64,2,overlap,domains,selected,4,4,4,40,false));
+    QVERIFY(!impulse_reference_components(64,2,records,domains,selected,4,4,1,40,false));
+    QVERIFY(!impulse_reference_components(64,2,records,domains,selected,4,4,4,4,false));
+    const std::array<std::uint8_t,4> empty{0,0,0,0};
+    const auto neutral=impulse_reference_components(64,2,records,domains,empty,4,4,4,40,false);
+    QVERIFY(neutral&&neutral->empty());
+    QVERIFY(!impulse_reference_components(64,2,overlap,domains,empty,4,4,4,40,false));
+}
 
 void ParametricEqTest::noiseReferencePooledGainAndMask()
 {
