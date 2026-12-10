@@ -9,6 +9,7 @@
 #include "../../../dsp/src/internal/dehum_reference_search_budget.hpp"
 #include "../../../dsp/src/internal/dehum_reference_frequency.hpp"
 #include "../../../dsp/src/internal/dehum_reference_plan.hpp"
+#include "../../../dsp/src/internal/dehum_reference_spectral_peaks.hpp"
 #include "../../../dsp/src/internal/dehum_robust_interval.hpp"
 #include "../../../dsp/src/internal/noise_reference_grid.hpp"
 #include "../../../dsp/src/internal/noise_reference_kernel.hpp"
@@ -100,6 +101,7 @@ private slots:
     void dehumReferencePhysicalPlanGroup();
     void dehumReferenceCompleteHarmonicPlans();
     void dehumReferenceCompleteIndependentPlans();
+    void dehumReferenceNominalSpectralPeaks();
     void dehumRobustIntervalReference();
     void noiseReferenceCanonicalGrid();
     void noiseReferenceFullTapAndProfile();
@@ -562,6 +564,49 @@ void ParametricEqTest::dehumRobustIntervalReference()
 
 
 
+
+
+void ParametricEqTest::dehumReferenceNominalSpectralPeaks()
+{
+    using namespace rgsml::dsp::internal;
+    const std::array<double,7> f{40.,48.,49.,51.,60.,72.,80.};
+    for(unsigned code=0;code<2187U;++code){
+        auto remaining=code;
+        std::array<double,7> a{};
+        for(auto& value:a){value=static_cast<double>(remaining%3U);remaining/=3U;}
+        const auto out=dehum_reference_nominal_peaks(f,a,44100,7);
+        QVERIFY(out&&out->size()==7U);
+        for(std::size_t i=0;i<f.size();++i){
+            const auto& r=(*out)[i];
+            QCOMPARE(r.probe_index,i);
+            QCOMPARE(r.frequency,f[i]);QCOMPARE(r.amplitude,a[i]);
+            if(i==0||i==f.size()-1){
+                QVERIFY(r.kind==DehumNominalPeakKind::edge_unassessed&&!r.search_band);
+            }else{
+                const bool strict=a[i]>std::max(a[i-1],a[i+1]);
+                QVERIFY(r.kind==(strict?DehumNominalPeakKind::strict:DehumNominalPeakKind::not_strict));
+                QVERIFY(r.search_band.has_value()==strict);
+                if(strict){
+                    QCOMPARE(r.search_band->first,f[i-1]);
+                    QCOMPARE(r.search_band->second,f[i+1]);
+                }
+            }
+        }
+    }
+    const std::array<double,7> a{0.,1.,0.,1.,0.,0.,1.};
+    const auto out=dehum_reference_nominal_peaks(f,a,44100,7);
+    QVERIFY(out&&(*out)[1].search_band&&(*out)[3].search_band);
+    QCOMPARE((*out)[1].search_band->second,(*out)[3].search_band->first); // touching alternatives preserved
+    QVERIFY(!dehum_reference_nominal_peaks(f,a,44100,6));
+    auto bad=f;bad[6]=22050.;
+    QVERIFY(!dehum_reference_nominal_peaks(bad,a,44100,7));
+    bad=f;bad[2]=bad[1];
+    QVERIFY(!dehum_reference_nominal_peaks(bad,a,44100,7));
+    auto invalid=a;invalid[0]=std::numeric_limits<double>::quiet_NaN();
+    QVERIFY(!dehum_reference_nominal_peaks(f,invalid,44100,7));
+    std::atomic<bool> cancel{true};
+    QVERIFY(!dehum_reference_nominal_peaks(f,a,44100,7,&cancel));
+}
 
 void ParametricEqTest::dehumReferenceCompleteIndependentPlans()
 {
