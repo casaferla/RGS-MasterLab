@@ -5,6 +5,7 @@
 #include "../../../dsp/src/internal/noise_reference_gain.hpp"
 #include "../../../dsp/src/internal/impulse_reference_geometry.hpp"
 #include "../../../dsp/src/internal/dehum_reference_selection.hpp"
+#include "../../../dsp/src/internal/dehum_reference_search_budget.hpp"
 #include "../../../dsp/src/internal/dehum_robust_interval.hpp"
 #include "../../../dsp/src/internal/noise_reference_grid.hpp"
 #include "../../../dsp/src/internal/noise_reference_kernel.hpp"
@@ -84,6 +85,7 @@ private slots:
     void noiseReferencePooledGainAndMask();
     void impulseReferenceDependencyComponents();
     void dehumReferenceCertifiedSubsetSelection();
+    void dehumReferenceBoundedSearchCounting();
     void dehumRobustIntervalReference();
     void noiseReferenceCanonicalGrid();
     void noiseReferenceFullTapAndProfile();
@@ -535,6 +537,53 @@ void ParametricEqTest::dehumRobustIntervalReference()
                 QVERIFY(actual->lower<=exact&&actual->upper>=exact);
             }
         }
+}
+
+
+void ParametricEqTest::dehumReferenceBoundedSearchCounting()
+{
+    using namespace rgsml::dsp::internal;
+    // Independent exhaustive subset oracle on every five-line weight vector.
+    for(unsigned code=0;code<243U;++code){
+        auto remaining=code;
+        std::array<std::size_t,5> weights{};
+        for(auto& weight:weights){weight=remaining%3U;remaining/=3U;}
+        for(std::size_t cap=1;cap<=5;++cap){
+            std::size_t expected=0;
+            for(unsigned mask=1;mask<32U;++mask){
+                if(static_cast<std::size_t>(std::popcount(mask))>cap)continue;
+                std::size_t ways=1;
+                for(std::size_t i=0;i<weights.size();++i)
+                    if(mask&(1U<<i))ways*=weights[i];
+                expected+=ways;
+            }
+            expected*=6;
+            const auto actual=dehum_reference_bank_count(weights,cap,2,3,std::max(expected,std::size_t{1}));
+            QVERIFY(actual&&*actual==expected);
+            if(expected>1)QVERIFY(!dehum_reference_bank_count(weights,cap,2,3,expected-1));
+        }
+    }
+    std::array<std::size_t,13> ones{};ones.fill(1);
+    const auto full=dehum_reference_bank_count(ones,12,1,1,8190);
+    QVERIFY(full&&*full==8190U);
+    QVERIFY(!dehum_reference_bank_count(ones,12,1,1,8189));
+    const std::array<std::size_t,2> extreme{(std::numeric_limits<std::size_t>::max)(),1};
+    QVERIFY(!dehum_reference_bank_count(extreme,2,1,1,(std::numeric_limits<std::size_t>::max)()));
+    QVERIFY(!dehum_reference_bank_count(ones,13,1,1,10000));
+    DehumReferenceSearchBudget budget{{4,5,6,7,8,9,10},{}};
+    QVERIFY(budget.charge({1,1,1,1,1,1,1}));
+    const auto before=budget.used;
+    for(std::size_t i=0;i<7;++i){
+        DehumReferenceWorkCounts delta{};delta[i]=budget.caps[i];
+        QVERIFY(!budget.charge(delta));
+        QVERIFY(budget.used==before);
+    }
+    QVERIFY(budget.charge({3,4,5,6,7,8,9}));
+    QVERIFY(budget.used==budget.caps);
+    QVERIFY(!budget.charge({0,0,0,0,0,0,1}));
+    QVERIFY(budget.used==budget.caps);
+    DehumReferenceSearchBudget invalid{};
+    QVERIFY(!invalid.charge({}));
 }
 
 void ParametricEqTest::dehumReferenceCertifiedSubsetSelection()
