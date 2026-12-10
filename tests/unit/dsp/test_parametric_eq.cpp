@@ -109,6 +109,7 @@ private slots:
     void dehumReferenceExactBandProjection();
     void dehumReferenceCumulativeHE2();
     void dehumReferenceCumulativeGH();
+    void dehumReferenceCompleteGQReceipts();
     void dehumHE1RecoveredProjection();
     void dehumHE1BoundedMultiSupportScan();
     void dehumRobustIntervalReference();
@@ -656,6 +657,51 @@ void ParametricEqTest::dehumHE1RecoveredProjection()
 }
 
 
+
+
+void ParametricEqTest::dehumReferenceCompleteGQReceipts()
+{
+    using namespace rgsml::dsp;
+    using namespace rgsml::dsp::internal;
+    const std::array<double,3> f{49.,50.,51.},a{0.,2.,0.},zero{};
+    const std::array<DehumReferenceSeriesInput,1> input{{{a,zero}}};
+    const DehumReferenceSearchBudget budget{{100,4,1,1,3,3,3},{12,0,0,0,0,0,0}};
+    const auto he=dehum_reference_compose_he2(f,input,1,1,44100,1,budget);
+    QVERIFY(he);
+    const std::array<DehumReferenceBranch,1> branches{{
+        {std::nullopt,2,1,{{EqFilterType::NOTCH,20.,{}}},
+         {EqRouting::STEREO},{{100,0,100,0,0}}}}};
+    const auto search=dehum_reference_compose_gh(*he,branches,44100,audio::ChannelLayout::MONO_C,100);
+    QVERIFY(search&&search->plans.size()==3U);
+    std::array<DehumReferenceComparison,3> receipts{{
+        {0,true,true,true,-2.},{1,true,true,true,-2.},{2,true,true,{},std::nullopt}}};
+    const auto evaluate=[&](std::span<const DehumReferenceComparison> rows){
+        return dehum_reference_reconcile_receipts(*search,rows,true,true,true,true);
+    };
+    auto selected=evaluate(receipts);
+    QVERIFY(selected&&selected->winner_ordinal==0U&&selected->unresolved);
+    std::reverse(receipts.begin(),receipts.end());
+    selected=evaluate(receipts);
+    QVERIFY(selected&&selected->winner_ordinal==0U&&selected->unresolved);
+    QVERIFY(!evaluate(std::span<const DehumReferenceComparison>(receipts).first(2)));
+    auto malformed=receipts;malformed[0].ordinal=malformed[1].ordinal;
+    QVERIFY(!evaluate(malformed));
+    malformed=receipts;malformed[0].ordinal=3;
+    QVERIFY(!evaluate(malformed));
+    QVERIFY(!dehum_reference_reconcile_receipts(*search,receipts,true,true,true,false));
+    QVERIFY(!dehum_reference_reconcile_receipts(*search,receipts,false,true,true,true));
+    QVERIFY(!dehum_reference_reconcile_receipts(*search,receipts,true,false,true,true));
+    QVERIFY(!dehum_reference_reconcile_receipts(*search,receipts,true,true,false,true));
+    auto damaged=*search;damaged.budget.used[6]=2;
+    QVERIFY(!dehum_reference_reconcile_receipts(damaged,receipts,true,true,true,true));
+    damaged=*search;damaged.plans[1].ordinal=0;
+    QVERIFY(!dehum_reference_reconcile_receipts(damaged,receipts,true,true,true,true));
+    std::atomic<bool> cancel{true};
+    QVERIFY(!dehum_reference_reconcile_receipts(*search,receipts,true,true,true,true,&cancel));
+    for(auto& row:receipts){row.technical={};row.spectral={};row.local={};row.certified_upper={};}
+    selected=evaluate(receipts);
+    QVERIFY(selected&&!selected->winner_ordinal&&selected->unresolved);
+}
 
 void ParametricEqTest::dehumReferenceCumulativeGH()
 {

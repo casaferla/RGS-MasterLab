@@ -2,6 +2,7 @@
 #include "dehum_reference_spectral_peaks.hpp"
 #include "dehum_reference_search_budget.hpp"
 #include "dehum_reference_plan.hpp"
+#include "dehum_reference_selection.hpp"
 
 namespace rgsml::dsp::internal {
 // GQ1 private HE2 stage: explicit series in support-major/channel-minor
@@ -146,5 +147,32 @@ dehum_reference_compose_gh(DehumReferenceHE2Search search,
         if(stopped()||!out.budget.charge({0,0,0,0,0,0,out.plans.size()}))return {};
         return out;
     }catch(...){return {};}
+}
+
+// GQ1 complete receipt reconciliation for a single PRIVATE integrated
+// study. These booleans are supplied premises, not authentication.
+// No best-so-far result, no nominal score promoted to certified upper.
+// No worker or this helper may issue an owner publication.
+[[nodiscard]] inline std::optional<DehumReferenceSelection>
+dehum_reference_reconcile_receipts(
+    const DehumReferenceIntegratedSearch& search,
+    std::span<const DehumReferenceComparison> receipts,
+    bool exact_study_binding,bool complete,bool policy_present,bool current,
+    const std::atomic<bool>* cancellation=nullptr)
+{
+    const auto stopped=[cancellation]{return cancellation&&cancellation->load(std::memory_order_acquire);};
+    if(stopped()||!exact_study_binding||!complete||!policy_present||!current)return {};
+    auto budget=search.budget;
+    if(!budget.charge({})||budget.used[5]!=search.plans.size()||
+       budget.used[6]!=search.plans.size()||receipts.size()!=search.plans.size())return {};
+    for(std::size_t i=0;i<search.plans.size();++i)
+        if(stopped()||search.plans[i].ordinal!=i)return {};
+    // Existing S-A/S-B selector checks every receipt exactly once,
+    // handles UNKNOWN separately from FAIL, uses strict negative bound,
+    // and breaks ties by canonical ordinal, never completion order.
+    auto selected=select_dehum_reference(receipts,search.plans.size(),
+        exact_study_binding,complete,policy_present,stopped());
+    if(!selected||stopped())return {};
+    return selected;
 }
 }
