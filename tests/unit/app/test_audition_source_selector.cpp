@@ -28,6 +28,7 @@
 #include <rgsml/audio/audio_buffer.hpp>
 #include <rgsml/dsp/compressor_parameters.hpp>
 #include <rgsml/dsp/dehum_p1_p3_preflight.hpp>
+#include <rgsml/dsp/dehum_t1_geometry.hpp>
 #include <rgsml/dsp/module_registry.hpp>
 #include <rgsml/dsp/processing_chain.hpp>
 #include <rgsml/platform/windows/windows_resource_reader.hpp>
@@ -213,6 +214,7 @@ private slots:
     void rpDcInactiveCommitRejectsStaleAndRetainsOwner();
     void rpDcExclusiveCommitUsesPhysicalFanout();
     void rpDehumStructuralP1P3();
+    void rpDehumT1Geometry();
     void rpDehumScratchSharesExistingLedger();
     void rpDehumH1AsyncStereoLifecycle();
     void rpDcCompanionAdmissionChargesSameLedger();
@@ -2167,6 +2169,27 @@ void AuditionSourceSelectorTest::rpDehumScratchSharesExistingLedger()
     serial.reset();
     QCOMPARE(session.collect(),std::size_t{1});
     QCOMPARE(session.outstanding(),std::size_t{0});
+}
+
+void AuditionSourceSelectorTest::rpDehumT1Geometry()
+{
+    using dsp::dehum_t1_geometry_valid;
+    QVERIFY(dehum_t1_geometry_valid({100,0,100,0,0}));
+    QVERIFY(dehum_t1_geometry_valid({100,0,4,0,2}));
+    QVERIFY(dehum_t1_geometry_valid({100,96,100,2,0}));
+    QVERIFY(dehum_t1_geometry_valid({100,10,14,2,2}));
+    QVERIFY(dehum_t1_geometry_valid({100,10,15,2,2}));
+    QVERIFY(!dehum_t1_geometry_valid({100,10,13,2,2}));
+    QVERIFY(!dehum_t1_geometry_valid({100,10,15,1,2}));
+    QVERIFY(!dehum_t1_geometry_valid({100,0,10,2,2}));
+    QVERIFY(!dehum_t1_geometry_valid({100,90,100,2,2}));
+    QVERIFY(!dehum_t1_geometry_valid({100,10,15,0,2}));
+    QVERIFY(!dehum_t1_geometry_valid({100,10,15,2,-1}));
+    QVERIFY(!dehum_t1_geometry_valid({100,-1,15,0,2}));
+    QVERIFY(!dehum_t1_geometry_valid({100,10,101,2,0}));
+    QVERIFY(!dehum_t1_geometry_valid({100,10,10,2,2}));
+    constexpr auto max=(std::numeric_limits<std::int64_t>::max)();
+    QVERIFY(!dehum_t1_geometry_valid({max,1,max-1,max,max}));
 }
 
 void AuditionSourceSelectorTest::rpDehumStructuralP1P3()
