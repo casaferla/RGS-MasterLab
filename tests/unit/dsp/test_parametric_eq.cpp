@@ -113,6 +113,7 @@ private slots:
     void dehumReferenceCompleteGQReceipts();
     void dehumReferenceGQScanComposition();
     void dehumReferenceGQ2NativeMatrix();
+    void dehumReferenceGQNominalEvaluation();
     void dehumHE1RecoveredProjection();
     void dehumHE1BoundedMultiSupportScan();
     void dehumRobustIntervalReference();
@@ -663,6 +664,58 @@ void ParametricEqTest::dehumHE1RecoveredProjection()
 
 
 
+
+
+void ParametricEqTest::dehumReferenceGQNominalEvaluation()
+{
+    using namespace rgsml::dsp;
+    using namespace rgsml::dsp::internal;
+    using namespace rgsml::analysis::internal;
+    using namespace rgsml::app::internal;
+    constexpr std::size_t n=22050;
+    std::vector<double> x(n),hum(n);
+    for(std::size_t i=0;i<n;++i){
+        const auto time=static_cast<double>(i)/44100.;
+        hum[i]=.04*std::sin(2.*std::numbers::pi*50.*time);
+        x[i]=hum[i]+.01*std::cos(2.*std::numbers::pi*311.*time);
+    }
+    const std::array<std::span<const double>,1> input{x},oracle{hum};
+    const std::array<DehumHE1Support,1> supports{{{0,n}}};
+    const std::array<double,3> f{49.,50.,51.},zero{};
+    const std::array<std::span<const double>,1> radii{zero};
+    const std::array<DehumReferenceBranch,1> branches{{
+        {std::nullopt,2,1,{{EqFilterType::NOTCH,20.,{}}},
+         {EqRouting::STEREO},{{static_cast<std::int64_t>(n),0,static_cast<std::int64_t>(n),0,0}}}}};
+    const DehumReferenceWorkCounts caps{3*n,4,1,1,3,3,3};
+    const auto search=dehum_gq_reference_search(input,supports,44100,f,radii,1,branches,caps);
+    QVERIFY(search&&search->plans.size()==3U);
+    const auto study=dehum_gq_reference_nominal_study(*search,input,oracle,44100,0.,3*n);
+    QVERIFY(study&&study->records.size()==3U&&study->unknown_receipts.size()==3U&&study->nominal_best);
+    const auto selected=dehum_reference_reconcile_receipts(*search,study->unknown_receipts,true,true,true,true);
+    QVERIFY(selected&&!selected->winner_ordinal&&selected->unresolved);
+    double best=0.;
+    std::optional<std::size_t> winner;
+    for(const auto& record:study->records){
+        const auto& p=search->plans[record.ordinal].plan;
+        const auto y=dehum_reference_crop(input,44100.,p.routing,p.sections,p.region,0,n);
+        QVERIFY(y);
+        // Independent nominal difference-of-squared-error identity.
+        double error_difference=0.;
+        for(std::size_t i=0;i<n;++i){
+            const auto residual=(*y)[0][i]-(x[i]-hum[i]);
+            error_difference+=residual*residual-hum[i]*hum[i];
+        }
+        QVERIFY(std::abs(error_difference-record.score)<1e-10);
+        if(record.score<best){best=record.score;winner=record.ordinal;}
+    }
+    QVERIFY(study->nominal_best==winner);
+    QVERIFY(!dehum_gq_reference_nominal_study(*search,input,oracle,44100,0.,3*n-1));
+    QVERIFY(!dehum_gq_reference_nominal_study(*search,input,oracle,44100,-1.,3*n));
+    auto damaged=*search;damaged.plans[2].ordinal=1;
+    QVERIFY(!dehum_gq_reference_nominal_study(damaged,input,oracle,44100,0.,3*n));
+    std::atomic<bool> cancel{true};
+    QVERIFY(!dehum_gq_reference_nominal_study(*search,input,oracle,44100,0.,3*n,&cancel));
+}
 
 void ParametricEqTest::dehumReferenceGQ2NativeMatrix()
 {

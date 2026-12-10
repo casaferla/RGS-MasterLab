@@ -1,6 +1,7 @@
 #pragma once
 #include "../../../analysis/src/internal/dehum_he1_reference.hpp"
 #include "../../../dsp/src/internal/dehum_reference_orchestration.hpp"
+#include "../../../dsp/src/internal/dehum_reference_kernel.hpp"
 #include <limits>
 
 namespace rgsml::app::internal {
@@ -60,6 +61,86 @@ dehum_gq_reference_search(
         auto result=dehum_reference_compose_gh(std::move(*he),branches,fs,layout,frames,cancellation);
         if(stopped())return {};
         return result;
+    }catch(...){return {};}
+}
+
+// Private GQ2 nominal study: evaluate all reserved plans on the same
+// immutable complete native tap. Each buffer is discarded after its
+// descriptive comparison. No numerical enclosure, certificate, eligibility,
+// publication, or actual host resource admission is implied.
+struct DehumGQNominalRecord final {
+    std::size_t ordinal;
+    double score;
+};
+struct DehumGQNominalStudy final {
+    std::vector<DehumGQNominalRecord> records;
+    std::vector<dsp::internal::DehumReferenceComparison> unknown_receipts;
+    std::optional<std::size_t> nominal_best;
+};
+[[nodiscard]] inline std::optional<DehumGQNominalStudy>
+dehum_gq_reference_nominal_study(
+    const dsp::internal::DehumReferenceIntegratedSearch& search,
+    std::span<const std::span<const double>> input,
+    std::span<const std::span<const double>> supplied_hum,
+    std::uint64_t fs,double radius,std::size_t sample_comparison_cap,
+    const std::atomic<bool>* cancellation=nullptr)
+{
+    using namespace dsp::internal;
+    const auto stopped=[cancellation]{return cancellation&&cancellation->load(std::memory_order_acquire);};
+    if(stopped()||(input.size()!=1&&input.size()!=2)||supplied_hum.size()!=input.size()||
+       input.front().empty()||!std::isfinite(radius)||radius<0.||sample_comparison_cap==0||
+       !dehum_reference_technical_frequency_band(fs))return {};
+    const auto frames=input.front().size();
+    if(frames>static_cast<std::uint64_t>((std::numeric_limits<std::int64_t>::max)())||
+       frames>sample_comparison_cap/input.size())return {};
+    const auto per_plan=frames*input.size();
+    if(search.plans.size()>sample_comparison_cap/per_plan)return {};
+    auto budget=search.budget;
+    if(!budget.charge({})||budget.used[5]!=search.plans.size()||
+       budget.used[6]!=search.plans.size())return {};
+    const auto n=static_cast<std::int64_t>(frames);
+    const auto layout=input.size()==1?audio::ChannelLayout::MONO_C:audio::ChannelLayout::STEREO_LR;
+    for(std::size_t i=0;i<search.plans.size();++i){
+        if(stopped())return {};
+        const auto& p=search.plans[i];
+        if(p.ordinal!=i||p.plan.sections.empty()||p.plan.region.source_frames!=n||
+           !dehum_t1_geometry_valid(p.plan.region)||
+           !dehum_p1_p3_structurally_valid(p.plan.routing,p.plan.sections,static_cast<double>(fs),layout))return {};
+    }
+    for(std::size_t ch=0;ch<input.size();++ch){
+        if(input[ch].size()!=frames||supplied_hum[ch].size()!=frames)return {};
+        for(std::size_t i=0;i<frames;++i)
+            if(stopped()||!std::isfinite(input[ch][i])||!std::isfinite(supplied_hum[ch][i]))return {};
+    }
+    try{
+        DehumGQNominalStudy out;
+        out.records.reserve(search.plans.size());
+        out.unknown_receipts.reserve(search.plans.size());
+        double best=0.;
+        for(const auto& item:search.plans){
+            if(stopped())return {};
+            const auto& plan=item.plan;
+            const auto y=dehum_reference_crop(input,static_cast<double>(fs),plan.routing,
+                plan.sections,plan.region,0,n,cancellation);
+            if(!y||y->size()!=input.size())return {};
+            double norm_sq=0.,dot=0.;
+            for(std::size_t ch=0;ch<input.size();++ch){
+                if((*y)[ch].size()!=frames)return {};
+                for(std::size_t i=0;i<frames;++i){
+                    if(stopped())return {};
+                    const double delta=(*y)[ch][i]-input[ch][i];
+                    norm_sq+=delta*delta;
+                    dot+=supplied_hum[ch][i]*delta;
+                }
+            }
+            const double score=norm_sq+2.*dot+2.*radius*std::sqrt(norm_sq);
+            if(!std::isfinite(norm_sq)||!std::isfinite(dot)||!std::isfinite(score))return {};
+            out.records.push_back({item.ordinal,score});
+            out.unknown_receipts.push_back({item.ordinal,{},{},{},{}});
+            if(score<best){best=score;out.nominal_best=item.ordinal;}
+        }
+        if(stopped())return {};
+        return out;
     }catch(...){return {};}
 }
 }
