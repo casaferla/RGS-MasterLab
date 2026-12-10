@@ -748,7 +748,9 @@ jobs:
           Copy-Item -LiteralPath 'docs/architecture/L3_DIRECT_ENDPOINT_PHYSICAL_TEST_20261203.md' -Destination (Join-Path $stage 'AUTOMATCH_ENDPOINTS_PHYSICAL_TEST.md')
           Copy-Item -LiteralPath 'tools/qualification/Start-RGSMasterLab-RP-RAW-Test.cmd' -Destination $stage
           Copy-Item -LiteralPath 'docs/architecture/L4_RP_RAW_PHYSICAL_TEST_20261209.md' -Destination (Join-Path $stage 'RP_RAW_PHYSICAL_TEST.md')
-          foreach ($relative in @('Start-RGSMasterLab-AM-PAR-Test.cmd','AM_PAR_PHYSICAL_TEST.md','Start-RGSMasterLab-AutoMatch-Endpoints-Test.cmd','AUTOMATCH_ENDPOINTS_PHYSICAL_TEST.md','Start-RGSMasterLab-RP-RAW-Test.cmd','RP_RAW_PHYSICAL_TEST.md')) {
+          Copy-Item -LiteralPath 'tools/qualification/Start-RGSMasterLab-RP-H1-Test.cmd' -Destination $stage
+          Copy-Item -LiteralPath 'docs/architecture/L4_AUTOHEAL_H1_PHYSICAL_TEST_20261210.md' -Destination (Join-Path $stage 'RP_H1_PHYSICAL_TEST.md')
+          foreach ($relative in @('Start-RGSMasterLab-AM-PAR-Test.cmd','AM_PAR_PHYSICAL_TEST.md','Start-RGSMasterLab-AutoMatch-Endpoints-Test.cmd','AUTOMATCH_ENDPOINTS_PHYSICAL_TEST.md','Start-RGSMasterLab-RP-RAW-Test.cmd','RP_RAW_PHYSICAL_TEST.md','Start-RGSMasterLab-RP-H1-Test.cmd','RP_H1_PHYSICAL_TEST.md')) {
             if (!(Test-Path -LiteralPath (Join-Path $stage $relative))) { throw "AM_PAR_ARTIFACT_MISSING=$relative" }
           }
       - name: Stage independent optional local music benchmark
