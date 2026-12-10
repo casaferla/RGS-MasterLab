@@ -431,6 +431,7 @@ jobs:
             if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Totals:.* 0 failed,' -Quiet)) { throw "L3_MBEQ_DSP_TEST_FAILURE=$name/$code" }
             if ($name -eq 'rgsml_parametric_eq_tests' -and !(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::multibandEqCapacityAndCascadeEquivalence\(\)' -Quiet)) { throw 'L3_MBEQ_NATIVE_EQUIVALENCE_MISSING' }
             if ($name -eq 'rgsml_parametric_eq_tests' -and !(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::dehumReferenceExplicitBankAndCrop\(\)' -Quiet)) { throw 'RP_DEHUM_REFERENCE_WITNESS_MISSING' }
+            if ($name -eq 'rgsml_parametric_eq_tests' -and !(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::noiseReferencePooledGainAndMask\(\)' -Quiet)) { throw 'RP_NOISE_GAIN_REFERENCE_WITNESS_MISSING' }
             if ($name -eq 'rgsml_module_parameter_codec_tests' -and !(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::multibandEqStrictRoundTrip\(\)' -Quiet)) { throw 'L3_MBEQ_CODEC_ROUNDTRIP_MISSING' }
             if ($name -eq 'rgsml_dsp_module_registry_tests' -and !(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::multibandEqExplicitTypedRegistration\(\)' -Quiet)) { throw 'L3_MBEQ_TYPED_REGISTRATION_MISSING' }
           }

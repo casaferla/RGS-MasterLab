@@ -2,6 +2,7 @@
 #include "../../oracles/parametric_eq/parametric_eq_oracle.hpp"
 #include "../../../dsp/src/internal/parametric_eq_coefficients.hpp"
 #include "../../../dsp/src/internal/dehum_reference_kernel.hpp"
+#include "../../../dsp/src/internal/noise_reference_gain.hpp"
 #include <bit>
 #include <numbers>
 
@@ -70,6 +71,7 @@ class ParametricEqTest final : public QObject {
 private slots:
     void parameterValidationAndRanges();
     void dehumReferenceExplicitBankAndCrop();
+    void noiseReferencePooledGainAndMask();
     void multibandEqCapacityAndCascadeEquivalence();
     void routingAndMidSideMath();
     void canonicalChunkSizesInvariance();
@@ -80,6 +82,40 @@ private slots:
     void rejectsInvalidAndNonFinite();
     void rejectionAtomicityAndPreparedState();
 };
+
+void ParametricEqTest::noiseReferencePooledGainAndMask()
+{
+    using namespace rgsml::dsp::internal;
+    QCOMPARE(*noise_reference_gain(0.0,100.0,0.2,1.0),1.0);
+    QCOMPARE(*noise_reference_gain(2.0,0.0,0.2,1.0),1.0);
+    QCOMPARE(*noise_reference_gain(2.0,2.0,0.25,1.0),0.25);
+    QCOMPARE(*noise_reference_gain(2.0,1.0,0.25,1.0),0.5);
+    QCOMPARE(*noise_reference_gain(2.0,1.0,0.75,1.0),0.75);
+    QCOMPARE(*noise_reference_gain(2.0,1.0,0.25,0.5),0.75);
+    QCOMPARE(*noise_reference_gain(1.0,(std::numeric_limits<double>::max)(),0.0,1.0),0.0);
+    QVERIFY(!noise_reference_gain(0.0,-1.0,1.0,0.0));
+    QVERIFY(!noise_reference_gain(0.0,0.0,1.1,0.0));
+    QVERIFY(!noise_reference_gain(0.0,0.0,1.0,-0.1));
+    QVERIFY(!noise_reference_gain(std::numeric_limits<double>::infinity(),0.0,1.0,0.0));
+    for(double fs:{44100.,48000.,88200.,96000.,176400.,192000.}){
+        QCOMPARE(*dehiss_reference_weight(0.0,fs,4000.0,8000.0),0.0);
+        QCOMPARE(*dehiss_reference_weight(4000.0,fs,4000.0,8000.0),0.0);
+        QVERIFY(std::abs(*dehiss_reference_weight(6000.0,fs,4000.0,8000.0)-0.5)<1e-14);
+        QCOMPARE(*dehiss_reference_weight(8000.0,fs,4000.0,8000.0),1.0);
+        QCOMPARE(*dehiss_reference_weight(fs/2.0,fs,4000.0,8000.0),1.0);
+        QVERIFY(!dehiss_reference_weight(0.0,fs,8000.0,8000.0));
+        QVERIFY(!dehiss_reference_weight(0.0,fs,4000.0,fs));
+        for(double e:{0.,0.125,1.,2.,32.})for(double p:{0.,0.125,1.,2.,64.})
+            for(double gmin:{0.,0.25,0.5,1.})for(double weight:{0.,0.25,0.5,1.}){
+                const auto actual=noise_reference_gain(e,p,gmin,weight);
+                QVERIFY(actual);
+                const long double g0=e==0.0?1.0L:std::max(static_cast<long double>(gmin),
+                    1.0L-static_cast<long double>(p)/static_cast<long double>(e));
+                const long double expected=1.0L-static_cast<long double>(weight)*(1.0L-g0);
+                QVERIFY(std::abs(static_cast<long double>(*actual)-expected)<1e-14L);
+            }
+    }
+}
 
 void ParametricEqTest::dehumReferenceExplicitBankAndCrop()
 {
