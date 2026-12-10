@@ -341,3 +341,6 @@ Writer: restricted native Windows read guards deny concurrent write/delete opens
 
 
 Writer static follow-up: explicitly materialize QString from QStringDecoder (avoid Qt lazy conversion proxy), include utility explicitly and recheck both file guards after job capture before dispatch. Not compiled yet.
+
+
+Chat 138: CI346 Product PASS verified exact 0d8aff9; promoted +4/-0 d380b5b, CI347 run 48484691316. Writer: change private loaded Project transaction to return explicit success/failure on all exits, keeping public void Open ABI, error publication and ordering unchanged. No new caller or Restore activation; enables a later native coordinator to distinguish full transaction success from consumed SOURCE offer. Uncompiled/unqualified.

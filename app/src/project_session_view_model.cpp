@@ -1605,16 +1605,16 @@ void ProjectSessionViewModel::openProject(const QUrl& selectedFile)
     }
     auto opened=read_local_project_archive(selectedFile);
     if(!opened){publish_error(*opened.error());return;}
-    open_loaded_ordinary_project(std::move(*opened.value()));
+    (void)open_loaded_ordinary_project(std::move(*opened.value()));
 }
 
-void ProjectSessionViewModel::open_loaded_ordinary_project(project::ProjectSnapshot opened)
+bool ProjectSessionViewModel::open_loaded_ordinary_project(project::ProjectSnapshot opened)
 {
     const auto& doc=opened.document();
     if(internal::rp_has_nonissuing_prototype(doc)){
         publish_error(core::Error{core::ErrorCode::UnsupportedOperation,
             "RP_PROTOTYPE_ARCHIVE_NOT_ADMITTED"});
-        return;
+        return false;
     }
     // A saved REF_LINKED plan may be reopened only with a live Product
     // owner, a physical exclusive Project batch and the real PCM Preview
@@ -1635,19 +1635,19 @@ void ProjectSessionViewModel::open_loaded_ordinary_project(project::ProjectSnaps
         publish_error(core::Error{
             core::ErrorCode::InvalidState,
             "L3_M12_PROJECT_OPEN_REQUIRES_EXCLUSIVE_PRODUCT_REPLAY"});
-        return;
+        return false;
     }
     // Fail-closed preflight before transport/Source/chain mutation.
     auto rate = project::MasterOutputRatePreference::read(doc.output);
-    if (!rate) { publish_error(*rate.error()); return; }
+    if (!rate) { publish_error(*rate.error()); return false; }
     // A malformed or partially persisted M18 format/seed is a Project
     // preflight error, BEFORE any source, playback or DSP mutation.
     auto m18Choice=project::M18MasterWavPreferenceCodec::read(doc.output);
-    if(!m18Choice) {publish_error(*m18Choice.error());return;}
+    if(!m18Choice) {publish_error(*m18Choice.error());return false;}
     auto amountChoice=l3_automatch::read_project_amounts(doc.extensions);
-    if(!amountChoice){publish_error(*amountChoice.error());return;}
+    if(!amountChoice){publish_error(*amountChoice.error());return false;}
     auto p2DraftChoice=l3_automatch::read_project_p2_draft(doc.extensions);
-    if(!p2DraftChoice){publish_error(*p2DraftChoice.error());return;}
+    if(!p2DraftChoice){publish_error(*p2DraftChoice.error());return false;}
     // An installed MANUAL terminal has one authoritative payload. An
     // archive cannot ambiguously supply a second dormant payload for it.
     if(p2DraftChoice.value()->has_value()&&std::any_of(doc.chains.begin(),doc.chains.end(),
@@ -1658,16 +1658,16 @@ void ProjectSessionViewModel::open_loaded_ordinary_project(project::ProjectSnaps
                 });
         })) {
         publish_error(core::Error{core::ErrorCode::InvalidArgument,"L3_PROJECT_P2_DRAFT_CONFLICT"});
-        return;
+        return false;
     }
     auto sourceRef = external_reference(doc, doc.sourceResourceId);
-    if (!sourceRef) { publish_error(*sourceRef.error()); return; }
+    if (!sourceRef) { publish_error(*sourceRef.error()); return false; }
     auto sourceCandidate = probe(*sourceRef.value());
-    if (!sourceCandidate) { publish_error(*sourceCandidate.error()); return; }
+    if (!sourceCandidate) { publish_error(*sourceCandidate.error()); return false; }
     if (rate.value()->has_value() &&
         !MasterOutputRateState::supported(
             sourceCandidate.value()->wav_info().audio_format().sample_rate().value())) {
-        publish_error(invalid("output.targetMasterOutputRateHz/source")); return;
+        publish_error(invalid("output.targetMasterOutputRateHz/source")); return false;
     }
     std::optional<audio::SourceResource> goldCandidate;
     std::optional<core::Uuid> goldResourceId;
@@ -1676,16 +1676,16 @@ void ProjectSessionViewModel::open_loaded_ordinary_project(project::ProjectSnaps
             [&](const project::Reference& item) {
                 return item.referenceId == *doc.references.activeReferenceId;
             });
-        if (ref == doc.references.items.end()) { publish_error(invalid("references")); return; }
+        if (ref == doc.references.items.end()) { publish_error(invalid("references")); return false; }
         goldResourceId = ref->resourceId;
         auto goldRef = external_reference(doc, *goldResourceId);
-        if (!goldRef) { publish_error(*goldRef.error()); return; }
+        if (!goldRef) { publish_error(*goldRef.error()); return false; }
         auto distinct = platform::windows::same_underlying_local_file(
             *sourceRef.value(), *goldRef.value());
-        if (!distinct) { publish_error(*distinct.error()); return; }
-        if (*distinct.value()) { publish_error(invalid("sameFileSourceGold")); return; }
+        if (!distinct) { publish_error(*distinct.error()); return false; }
+        if (*distinct.value()) { publish_error(invalid("sameFileSourceGold")); return false; }
         auto candidate = probe(*goldRef.value());
-        if (!candidate) { publish_error(*candidate.error()); return; }
+        if (!candidate) { publish_error(*candidate.error()); return false; }
         goldCandidate.emplace(std::move(*candidate.value()));
     }
     std::optional<core::FrameRange> regionCandidate;
@@ -1701,12 +1701,12 @@ void ProjectSessionViewModel::open_loaded_ordinary_project(project::ProjectSnaps
         const auto range = core::FrameRange::create(
             core::FrameIndex{persisted.startFrame},
             core::FrameIndex{persisted.endFrameExclusive});
-        if(!range) {publish_error(*range.error());return;}
+        if(!range) {publish_error(*range.error());return false;}
         if(persisted.frameDomain=="SOURCE") {
             if(persisted.resourceId!=doc.sourceResourceId
                ||persisted.endFrameExclusive>
                    sourceCandidate.value()->wav_info().frame_count().value()) {
-                publish_error(invalid("timeSelections.auditionRegions"));return;
+                publish_error(invalid("timeSelections.auditionRegions"));return false;
             }
             regionCandidate=*range.value();
             persistedSourceRegionId=persisted.regionId;
@@ -1716,16 +1716,16 @@ void ProjectSessionViewModel::open_loaded_ordinary_project(project::ProjectSnaps
                ||persisted.resourceId!=*goldResourceId
                ||persisted.endFrameExclusive>
                    goldCandidate->wav_info().frame_count().value()) {
-                publish_error(invalid("timeSelections.auditionRegions"));return;
+                publish_error(invalid("timeSelections.auditionRegions"));return false;
             }
             referenceRegionCandidate=*range.value();
             persistedReferenceRegionId=persisted.regionId;
             referenceLoop=persisted.loopEnabled;
-        } else {publish_error(invalid("timeSelections.auditionRegions"));return;}
+        } else {publish_error(invalid("timeSelections.auditionRegions"));return false;}
     }
 
     auto registryRes = dsp::ModuleRegistry::create_dsp_package_v1();
-    if (!registryRes) { publish_error(*registryRes.error()); return; }
+    if (!registryRes) { publish_error(*registryRes.error()); return false; }
     // A saved P2 project can be opened only in an explicitly opted-in I2
     // session. The original v1 registry never silently admits P2.
     const dsp::ModuleRegistry* restoreRegistry = &*registryRes.value();
@@ -1737,7 +1737,7 @@ void ProjectSessionViewModel::open_loaded_ordinary_project(project::ProjectSnaps
             publish_error(core::Error{
                 core::ErrorCode::InvalidState,
                 "P2 restore requires the active opt-in Product registry"});
-            return;
+            return false;
         }
         restoreRegistry = optInRegistry.get();
     }
@@ -1774,30 +1774,30 @@ void ProjectSessionViewModel::open_loaded_ordinary_project(project::ProjectSnaps
            || !currentRegistry->has_factory("rgsml.dsp.transient-shaper")) {
             publish_error(core::Error{core::ErrorCode::UnsupportedOperation,
                 "Manual Dynamic EQ / Transient Shaper requires the enabled Product integration"});
-            return;
+            return false;
         }
         extendedRegistry=*restoreRegistry;
         if(!extendedRegistry->has_factory("rgsml.dsp.dynamic-eq")) {
             auto next=dsp::ModuleRegistry::with_dynamic_eq_offline(std::move(*extendedRegistry));
-            if(!next){publish_error(*next.error());return;}
+            if(!next){publish_error(*next.error());return false;}
             extendedRegistry=std::move(*next.value());
         }
         if(!extendedRegistry->has_factory("rgsml.dsp.transient-shaper")) {
             auto next=dsp::ModuleRegistry::with_transient_shaper_offline(std::move(*extendedRegistry));
-            if(!next){publish_error(*next.error());return;}
+            if(!next){publish_error(*next.error());return false;}
             extendedRegistry=std::move(*next.value());
         }
         restoreRegistry=&*extendedRegistry;
     }
     auto chainCandidate = validate_mastering_chain(doc, *restoreRegistry, uuidFactory_);
-    if (!chainCandidate) { publish_error(*chainCandidate.error()); return; }
+    if (!chainCandidate) { publish_error(*chainCandidate.error()); return false; }
     if(chainCandidate.value()->chainState&&
        !chainCandidate.value()->chainState->additional_ordinary_bindings().empty()&&
        (!masteringChainState_||!adapterModel_||
         !adapterModel_->supports_expanded_ordinary_editors(*chainCandidate.value()->chainState,previewController_))){
         publish_error(core::Error{core::ErrorCode::UnsupportedOperation,
             "EXPANDED_ORDINARY_PROJECT_REQUIRES_ALL_WRITABLE_EDITORS"});
-        return;
+        return false;
     }
 
     // Source/Gold/MASTER/chain/project identity all change below this
@@ -1814,27 +1814,27 @@ void ProjectSessionViewModel::open_loaded_ordinary_project(project::ProjectSnaps
             publish_error(core::Error{
                 core::ErrorCode::InvalidState,
                 "M18_PROJECT_BATCH_AMBIGUOUS_OR_WRONG_OWNER_THREAD"});
-            return;
+            return false;
         }
         try {
             auto token=m18ProjectOpenBatchBegin_();
-            if(!token) {publish_error(*token.error());return;}
+            if(!token) {publish_error(*token.error());return false;}
             if(!*token.value()) {
                 publish_error(core::Error{
                     core::ErrorCode::InvalidState,
                     "M18_PROJECT_BATCH_MISSING_EXCLUSIVE_LEASE"});
-                return;
+                return false;
             }
             projectMutationBatch=std::move(*token.value());
         } catch(...) {
             publish_error(core::Error{
                 core::ErrorCode::InvalidState,
                 "M18_PROJECT_BATCH_ADMISSION_THROWN"});
-            return;
+            return false;
         }
     } else {
         const auto admission=admit_m18_project_mutation("open_project");
-        if(!admission) {publish_error(*admission.error());return;}
+        if(!admission) {publish_error(*admission.error());return false;}
     }
     Q_UNUSED(projectMutationBatch); // RAII lifetime extends to function exit.
     std::shared_ptr<const
@@ -1845,27 +1845,27 @@ void ProjectSessionViewModel::open_loaded_ordinary_project(project::ProjectSnaps
         if(!projectMutationBatch||!chainCandidate.value()->chainState) {
             publish_error(core::Error{core::ErrorCode::InvalidState,
                 "L3_M12_PROJECT_OPEN_NO_REAL_OWNER_OR_MANUAL_CHAIN"});
-            return;
+            return false;
         }
         if(transferRequested) {
             auto base=l3_automatch::recover_transferred_manual_edit_base(opened);
-            if(!base){publish_error(*base.error());return;}
+            if(!base){publish_error(*base.error());return false;}
             auto recovered=l3_automatch::recover_manual_match_transfer_before(*base.value());
-            if(!recovered){publish_error(*recovered.error());return;}
+            if(!recovered){publish_error(*recovered.error());return false;}
             auto prior=validate_mastering_chain(recovered.value()->document(),*restoreRegistry,uuidFactory_);
-            if(!prior){publish_error(*prior.error());return;}
+            if(!prior){publish_error(*prior.error());return false;}
             if(!prior.value()->chainState){
-                publish_error(core::Error{core::ErrorCode::InvalidState,"MANUAL_MATCH_REOPEN_PRIOR_CHAIN_ABSENT"});return;
+                publish_error(core::Error{core::ErrorCode::InvalidState,"MANUAL_MATCH_REOPEN_PRIOR_CHAIN_ABSENT"});return false;
             }
             auto preflight=l3_automatch::prepare_manual_match_transfer_reopen(
                 opened,*prior.value()->chainState,*chainCandidate.value()->chainState);
-            if(!preflight){publish_error(*preflight.error());return;}
+            if(!preflight){publish_error(*preflight.error());return false;}
             reopeningTransfer.emplace(std::move(*preflight.value()));
         } else {
             auto preflight=l3_automatch::m12_frozen::
                 prepare_m12_product_reopen_preflight(
                     doc,*chainCandidate.value()->chainState,true);
-            if(!preflight) {publish_error(*preflight.error());return;}
+            if(!preflight) {publish_error(*preflight.error());return false;}
             reopeningReplay=std::move(preflight.value()->replay);
         }
     }
@@ -1874,7 +1874,7 @@ void ProjectSessionViewModel::open_loaded_ordinary_project(project::ProjectSnaps
     if (!stopped) {
         isCommittingProjectOpen_ = false;
         publish_error(*stopped.error());
-        return;
+        return false;
     }
     // An already accepted calculated master belongs to the PREVIOUS
     // Project identity. An ordinary Project pointing to the SAME SOURCE
@@ -1891,7 +1891,7 @@ void ProjectSessionViewModel::open_loaded_ordinary_project(project::ProjectSnaps
     if(!adoptedSource) {
         isCommittingProjectOpen_=false;
         publish_error(*adoptedSource.error());
-        return;
+        return false;
     }
     if (masterOutputRateState_) {
         // The production SOURCE callback reset the authority on commit.
@@ -1913,7 +1913,7 @@ void ProjectSessionViewModel::open_loaded_ordinary_project(project::ProjectSnaps
                 publish_error(core::Error{
                     core::ErrorCode::InvalidState,
                     "PROJECT_SOURCE_RATE_EPOCH_MUTATION_REFUSED"});
-                return;
+                return false;
             }
         }
         if (rate.value()->has_value()) {
@@ -1929,7 +1929,7 @@ void ProjectSessionViewModel::open_loaded_ordinary_project(project::ProjectSnaps
                 publish_error(core::Error{
                     core::ErrorCode::InvalidState,
                     "PROJECT_MASTER_RATE_MUTATION_REFUSED"});
-                return;
+                return false;
             }
         }
     }
@@ -1938,7 +1938,7 @@ void ProjectSessionViewModel::open_loaded_ordinary_project(project::ProjectSnaps
         if (!accepted) {
             isCommittingProjectOpen_ = false;
             publish_error(*accepted.error());
-            return;
+            return false;
         }
     } else if (gold_->has_gold()) {
         gold_->clearGold();
@@ -1949,13 +1949,13 @@ void ProjectSessionViewModel::open_loaded_ordinary_project(project::ProjectSnaps
         if (!accepted) {
             isCommittingProjectOpen_ = false;
             publish_error(*accepted.error());
-            return;
+            return false;
         }
         accepted=region_->restore_project_loop_preference(sourceLoop);
         if(!accepted) {
             isCommittingProjectOpen_=false;
             publish_error(*accepted.error());
-            return;
+            return false;
         }
     }
     if(referenceRegionCandidate) {
@@ -1963,13 +1963,13 @@ void ProjectSessionViewModel::open_loaded_ordinary_project(project::ProjectSnaps
         if(!accepted) {
             isCommittingProjectOpen_=false;
             publish_error(*accepted.error());
-            return;
+            return false;
         }
         accepted=referenceRegion_->restore_project_loop_preference(referenceLoop);
         if(!accepted) {
             isCommittingProjectOpen_=false;
             publish_error(*accepted.error());
-            return;
+            return false;
         }
     }
 
@@ -2010,7 +2010,7 @@ void ProjectSessionViewModel::open_loaded_ordinary_project(project::ProjectSnaps
                 isCommittingProjectOpen_=false;
                 publish_error(core::Error{core::ErrorCode::InvalidState,
                     "MANUAL_MATCH_REOPEN_PREPARED_BIND_FAILED"});
-                return;
+                return false;
             }
         } else {
         auto ticket=currentPrepared
@@ -2034,7 +2034,7 @@ void ProjectSessionViewModel::open_loaded_ordinary_project(project::ProjectSnaps
                     M12ImmutableProductPreviewTicket>());
             isCommittingProjectOpen_=false;
             publish_error(*ticket.error());
-            return;
+            return false;
         }
         previewController_->set_private_m12_product_preview_ticket(
             std::make_shared<const l3_automatch::m12_frozen::
@@ -2097,7 +2097,7 @@ void ProjectSessionViewModel::open_loaded_ordinary_project(project::ProjectSnaps
                 std::make_shared<const l3_automatch::m12_frozen::M12ImmutableProductPreviewTicket>());
             publish_error(core::Error{core::ErrorCode::InvalidState,
                 "MANUAL_MATCH_REOPEN_READBACK_MISMATCH"});
-            return;
+            return false;
         }
         statusText_=QStringLiteral("Project reopened: MANUAL TRANSFER / NOT_VERIFIED.");
     } else if(linkedRequested) {
@@ -2119,7 +2119,7 @@ void ProjectSessionViewModel::open_loaded_ordinary_project(project::ProjectSnaps
                 "REF_LINKED reopen quarantined: Product readback mismatch.");
             publish_error(core::Error{core::ErrorCode::InvalidState,
                 "L3_M12_PROJECT_OPEN_REF_LINKED_READBACK_MISMATCH"});
-            return;
+            return false;
         }
         m12ExactReplayReadback_=std::move(*readback.value());
         statusText_=QStringLiteral(
@@ -2134,6 +2134,7 @@ void ProjectSessionViewModel::open_loaded_ordinary_project(project::ProjectSnaps
     emit autoMatchAmountsChanged();
     emit autoMatchAmountsRestored();
     clear_error();
+    return true;
 }
 
 core::Result<std::shared_ptr<const l3_automatch::canonical::CleanSessionCheckpoint>>
