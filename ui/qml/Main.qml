@@ -41,6 +41,11 @@ ApplicationWindow {
     }
     readonly property color accent: workspaceAccentTheme.primary
     readonly property bool masteringWorkspace: workspaceAccentTheme.mastering
+    // PO approved 2026-12-10: module identity palette only, not outcome.
+    readonly property var autoHealModuleColors: Object.freeze({
+        dc_offset: "#83B5DA", dehum: "#C2A0E9", declip: "#E5BC72",
+        denoise: "#86BFA5", dehiss: "#8FC5D0", declick: "#D9949F", decrackle: "#B7B6DC"
+    })
     property bool autoHealDetached: false
     function detachAutoHealEditor() {
         if (root.masteringWorkspace || root.autoHealDetached) return
@@ -2982,6 +2987,7 @@ ApplicationWindow {
                                         && (auditionSelector.rawAvailable || !rpAnalyzeDc.enabled)
                                         && verifyH1ReadoutLayout()
                                         && rpEditorSurface.verifyLayout()
+                                        && rpChainSurface.verifyRows()
                                 }
                                 if (!totalAmount.geometryValid(adaptiveContextWorkspace)
                                     || amountDomains.count !== 4
@@ -3565,6 +3571,20 @@ ApplicationWindow {
                         Rectangle {
                             id: rpChainSurface
                             objectName: "rpChainSurface"
+                            function verifyRows() {
+                                if (rpModuleRows.count !== 7) return false
+                                let bottom = 0
+                                for (let i = 0; i < rpModuleRows.count; ++i) {
+                                    const row = rpModuleRows.itemAt(i)
+                                    if (!row || !row.visible) return false
+                                    const pos = row.mapToItem(rpChainSurface, 0, 0)
+                                    if (pos.x < 0 || pos.y < bottom - 0.5 || row.width <= 0
+                                        || row.height <= 0 || pos.x + row.width > width + 0.5
+                                        || pos.y + row.height > height + 0.5) return false
+                                    bottom = pos.y + row.height
+                                }
+                                return true
+                            }
                             anchors.fill: parent
                             visible: !root.masteringWorkspace
                             color: root.panel
@@ -3587,14 +3607,15 @@ ApplicationWindow {
                                 anchors.bottomMargin: 6
                                 spacing: 4
                                 Repeater {
+                                    id: rpModuleRows
                                     model: [
-                                        { name: "DC Offset", state: root.appRpDcModel ? root.appRpDcModel.statusText : "Unavailable", tint: "#83B5DA" },
-                                        { name: "Dehum", state: root.appRpH1Readout ? root.appRpH1Readout.statusText : "Not enabled", tint: "#C2A0E9" },
-                                        { name: "Declip", state: "Not available", tint: "#E5BC72" },
-                                        { name: "Denoise", state: "Not available", tint: "#86BFA5" },
-                                        { name: "Dehiss", state: "Not available", tint: "#8FC5D0" },
-                                        { name: "Declick", state: "Not available", tint: "#D9949F" },
-                                        { name: "Decrackle", state: "Not available", tint: "#B7B6DC" }
+                                        { name: "DC Offset", state: root.appRpDcModel ? root.appRpDcModel.statusText : "Unavailable", tint: root.autoHealModuleColors.dc_offset },
+                                        { name: "Dehum", state: root.appRpH1Readout ? root.appRpH1Readout.statusText : "Not enabled", tint: root.autoHealModuleColors.dehum },
+                                        { name: "Declip", state: "Not available", tint: root.autoHealModuleColors.declip },
+                                        { name: "Denoise", state: "Not available", tint: root.autoHealModuleColors.denoise },
+                                        { name: "Dehiss", state: "Not available", tint: root.autoHealModuleColors.dehiss },
+                                        { name: "Declick", state: "Not available", tint: root.autoHealModuleColors.declick },
+                                        { name: "Decrackle", state: "Not available", tint: root.autoHealModuleColors.decrackle }
                                     ]
                                     delegate: Rectangle {
                                         required property var modelData

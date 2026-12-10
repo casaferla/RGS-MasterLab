@@ -3062,6 +3062,42 @@ int main(int argc, char* argv[])
             const auto settleWorkspace=[](){
                 QEventLoop settle; QTimer::singleShot(350,&settle,&QEventLoop::quit); settle.exec();
             };
+            // Single editor: real window transfer, suspension, close-to-dock.
+            panel->setProperty("activeContextMode",QStringLiteral("PREPARE_RESTORATION"));
+            settleWorkspace();
+            QPointer<QQuickItem> unified=win->findChild<QQuickItem*>(QStringLiteral("autoHealUnifiedEditor"));
+            auto* dockHost=win->findChild<QQuickItem*>(QStringLiteral("rpEditorSurface"));
+            const bool initialDock=unified&&dockHost&&unified->parentItem()==dockHost&&unified->window()==win;
+            const auto beforeHeal=readWorkspace();
+            const bool detachHeal=QMetaObject::invokeMethod(win,"detachAutoHealEditor");
+            settleWorkspace();
+            QPointer<QQuickWindow> healWindow=unified?unified->window():nullptr;
+            const bool floatingHeal=initialDock&&detachHeal&&healWindow&&healWindow.data()!=win&&
+                healWindow->objectName()==QStringLiteral("autoHealFloatingWindow")&&healWindow->isVisible()&&
+                unified->parentItem()==healWindow->contentItem()&&invokeCheck("verifyAmountLayout");
+            bool healShot=false;
+            if(floatingHeal){
+                const auto shot=healWindow->grabWindow();
+                healShot=!shot.isNull()&&shot.save(contextShotDir+QStringLiteral("/minimum-autoheal-undocked.png"),"PNG");
+            }
+            panel->setProperty("activeContextMode",QStringLiteral("GOLD_AUTOMATCH"));
+            settleWorkspace();
+            const bool healSuspended=healWindow&&!healWindow->isVisible()&&win->property("autoHealDetached").toBool();
+            panel->setProperty("activeContextMode",QStringLiteral("PREPARE_RESTORATION"));
+            settleWorkspace();
+            const bool healResumed=unified&&healWindow&&unified->window()==healWindow.data()&&healWindow->isVisible();
+            if(healWindow&&healWindow.data()!=win)healWindow->close();
+            settleWorkspace();
+            const bool healDocked=unified&&unified->window()==win&&unified->parentItem()==dockHost&&
+                !win->property("autoHealDetached").toBool()&&healWindow&&!healWindow->isVisible()&&
+                !beforeHeal.isEmpty()&&readWorkspace()==beforeHeal&&invokeCheck("verifyAmountLayout");
+            const bool healRoundTrip=floatingHeal&&healShot&&healSuspended&&healResumed&&healDocked;
+            const auto healRecord=QStringLiteral("autoheal-dock-roundtrip=%1\n")
+                .arg(healRoundTrip?QStringLiteral("PASS"):QStringLiteral("FAIL")).toUtf8();
+            ok=(manifest.write(healRecord)==healRecord.size())&&healRoundTrip&&ok;
+            ok=capture(QStringLiteral("minimum-autoheal-redocked"))&&ok;
+            panel->setProperty("activeContextMode",QStringLiteral("GOLD_AUTOMATCH"));
+            settleWorkspace();
             const auto findFloating=[&](const QString& id)->QQuickWindow*{
                 for(auto* candidate:QGuiApplication::allWindows()){
                     auto* quick=qobject_cast<QQuickWindow*>(candidate);
