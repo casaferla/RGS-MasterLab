@@ -84,6 +84,10 @@ public:
     [[nodiscard]] bool full_original_q0_family_ready() const noexcept {
         return privateOriginalFirFamilyReady_;
     }
+    // Internal Product composition, independent of persisted parameters.
+    void bind_rp_diagnostic_activity(std::shared_ptr<const std::atomic<bool>> activity);
+    // Includes a cancelled worker that has not drained, regardless of UI state.
+    [[nodiscard]] bool native_work_outstanding() const;
     [[nodiscard]] core::Status request_private(core::SampleRate outputRate);
     // M18 PREPRODUCTION ONLY: refuse render-epoch withdrawal if a worker
     // holds an authorized file commit. Does not replace the legacy M17
@@ -171,7 +175,9 @@ private:
     QString status_{QStringLiteral("IDLE")};
     QString error_;
     std::optional<core::Error> lastError_;
-    std::mutex mutex_;
+    std::shared_ptr<const std::atomic<bool>> rpDiagnosticActivity_;
+    std::atomic<bool> workerActive_{false};
+    mutable std::mutex mutex_;
     std::condition_variable cv_;
     std::optional<Job> pending_;
     std::filesystem::path privateOriginalFirRoot_;

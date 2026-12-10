@@ -130,6 +130,17 @@ bool TerminalPrivateRenderController::remember_existing_original_q0_folder(
     set_original_q0_fir_root(candidate);
     return privateOriginalFirFamilyReady_;
 }
+void TerminalPrivateRenderController::bind_rp_diagnostic_activity(
+    std::shared_ptr<const std::atomic<bool>> activity)
+{
+    if(QThread::currentThread()==thread())rpDiagnosticActivity_=std::move(activity);
+}
+bool TerminalPrivateRenderController::native_work_outstanding() const
+{
+    if(QThread::currentThread()!=thread())return true;
+    std::lock_guard lock(mutex_);
+    return pending_.has_value()||workerActive_.load(std::memory_order_acquire);
+}
 core::Status TerminalPrivateRenderController::request_private(core::SampleRate rate) {
     // The worker never starts a new M17 prepare nor reads gate internals.
     // Check QObject affinity before querying non-atomic Product guard.
@@ -137,6 +148,9 @@ core::Status TerminalPrivateRenderController::request_private(core::SampleRate r
         return core::Status::failure(core::Error{
             core::ErrorCode::InvalidState,
             "M18_RENDER_PREPARE_REQUIRES_QT_OWNER_THREAD"});
+    if(rpDiagnosticActivity_&&rpDiagnosticActivity_->load(std::memory_order_acquire))
+        return core::Status::failure(core::Error{
+            core::ErrorCode::InvalidState,"RP_DIAGNOSTIC_RENDER_BUSY"});
     // First authorization BEFORE clearing the M17 stage, advancing the
     // renderer serial or touching any pending job. In an M18-aware Product,
     // BUSY means no mutation whatsoever. Unconfigured M17 keeps the exact
@@ -208,10 +222,17 @@ core::Status TerminalPrivateRenderController::request_private(core::SampleRate r
 }
 void TerminalPrivateRenderController::worker_loop() {
     for(;;) {
+        // Declared before the job so the activity remains true through
+        // destruction of the worker's local scratch and snapshot owners.
+        struct DrainMarker final {
+            std::atomic<bool>& active;
+            ~DrainMarker(){active.store(false,std::memory_order_release);}
+        } drained{workerActive_};
         std::optional<Job> job;
         {std::unique_lock lock(mutex_);
          cv_.wait(lock,[this]{return stopping_||pending_.has_value();});
          if(stopping_)return;
+         workerActive_.store(true,std::memory_order_release);
          job.swap(pending_);}
         if(!job)continue;
         const auto started=std::chrono::steady_clock::now();
