@@ -257,6 +257,21 @@ int main(int argc, char* argv[])
                 source, std::move(lifetime), realizationId);
         });
     rgsml::ui::WaveformPresentation waveformPresentation;
+    // AutoHeal shares only the immutable SOURCE summary, not the
+    // interactive viewport, region, playhead or seek handler.
+    rgsml::ui::WaveformPresentation autoHealWaveform;
+    QObject::connect(&waveformPresentation,&rgsml::ui::WaveformPresentation::changed,
+        &autoHealWaveform,[&waveformPresentation,&autoHealWaveform]{
+            const auto state=waveformPresentation.state_token();
+            if(waveformPresentation.ready()){
+                const auto summary=waveformPresentation.summary();
+                if(autoHealWaveform.summary()!=summary)autoHealWaveform.publish_ready(summary);
+            }else if(autoHealWaveform.state_token()!=state){
+                if(state==QStringLiteral("BUILDING"))autoHealWaveform.publish_building();
+                else if(state==QStringLiteral("FAILED"))autoHealWaveform.publish_failed(waveformPresentation.status_text());
+                else autoHealWaveform.publish_empty();
+            }
+        });
     rgsml::app::AuditionRegionViewModel auditionRegion{&playbackTransport};
     rgsml::app::SourceWaveformViewModel sourceWaveform{
         &waveformPresentation};
@@ -1702,6 +1717,8 @@ int main(int argc, char* argv[])
     engine.rootContext()->setContextProperty(
         QStringLiteral("sourceWaveform"),
         &waveformPresentation);
+    engine.rootContext()->setContextProperty(
+        QStringLiteral("autoHealWaveform"),&autoHealWaveform);
     engine.rootContext()->setContextProperty(
         QStringLiteral("referenceWaveform"),
         &referenceWaveformPresentation);
