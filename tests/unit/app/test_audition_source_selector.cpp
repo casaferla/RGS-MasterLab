@@ -5,6 +5,7 @@
 #include "internal/rp_dc_analysis_coordinator.hpp"
 #include "internal/rp_dehum_observation.hpp"
 #include "internal/rp_dehum_analysis_coordinator.hpp"
+#include "internal/rp_dehum_structural_probe.hpp"
 #include "internal/rp_dc_correction_candidate.hpp"
 #include "internal/rp_dc_repair_coordinator.hpp"
 #include "internal/rp_dc_restoration_projection.hpp"
@@ -206,6 +207,7 @@ private slots:
     void rpDcAnalysisCoordinatorExplicitLifecycle();
     void rpDehumH1ExplicitSpectralObservation();
     void rpDehumH1OwnerLifecycle();
+    void rpDehumP1P3TechnicalStructureOnly();
     void rpRestorationObservationDoesNotClaimRepair();
     void rpDcCorrectionCandidateReservesAndVerifiesWithoutPublication();
     void rpDcRecipeNativeRateAndLayoutMatrix();
@@ -2358,6 +2360,45 @@ void AuditionSourceSelectorTest::rpDehumH1ExplicitSpectralObservation()
     // exposes only measured projections, never cause or action.
     const auto musical=observe_dehum_lines(input,full,full,frequencies);
     QVERIFY(musical&&musical.value()->channels==serial.value()->channels);
+}
+
+void AuditionSourceSelectorTest::rpDehumP1P3TechnicalStructureOnly()
+{
+    using namespace app::internal;
+    using Shape=dsp::EqFilterType;
+    using Routing=dsp::EqRouting;
+    std::array<RpDehumSectionProbe,2> records{{
+        {Shape::NOTCH,50.0,5.0,std::nullopt,true},
+        {Shape::BELL,100.0,100.0,-60.0,false}}};
+    for(double fs:{44100.0,48000.0,88200.0,96000.0,176400.0,192000.0})
+        for(auto route:{Routing::STEREO,Routing::LEFT,Routing::RIGHT,Routing::MID,Routing::SIDE})
+            QVERIFY(dehum_technical_structure_valid(records,route,fs));
+    records[1].depth_db=-1.0;
+    QVERIFY(dehum_technical_structure_valid(records,Routing::STEREO,48000.0));
+    records[1].depth_db=0.0;
+    QVERIFY(!dehum_technical_structure_valid(records,Routing::STEREO,48000.0));
+    records[1].depth_db=-60.0;
+    records[0].depth_db=-1.0;
+    QVERIFY(!dehum_technical_structure_valid(records,Routing::STEREO,48000.0));
+    records[0].depth_db.reset();
+    records[1].q=100.01;
+    QVERIFY(!dehum_technical_structure_valid(records,Routing::STEREO,48000.0));
+    records[1].q=100.0;
+    records[1].frequency_hz=24000.0;
+    QVERIFY(!dehum_technical_structure_valid(records,Routing::STEREO,48000.0));
+    records[1].frequency_hz=100.0;
+    records[1].shape=Shape::LOW_SHELF;
+    QVERIFY(!dehum_technical_structure_valid(records,Routing::STEREO,48000.0));
+    records[1].shape=Shape::BELL;
+    std::vector<RpDehumSectionProbe> many(12,records[1]);
+    QVERIFY(dehum_technical_structure_valid(many,Routing::STEREO,48000.0));
+    many.push_back(records[1]);
+    QVERIFY(!dehum_technical_structure_valid(many,Routing::STEREO,48000.0));
+    // Public PEQ must keep its historical parameter ranges.
+    const auto id=core::Uuid::parse("ae390000-0000-4000-8000-000000000003");
+    QVERIFY(id);
+    QVERIFY(!dsp::EqBandParameters::create(*id.value(),true,Shape::BELL,Routing::STEREO,
+        dsp::BellPayload{100.0,-60.0,100.0}));
 }
 
 void AuditionSourceSelectorTest::rpDehumH1OwnerLifecycle()
