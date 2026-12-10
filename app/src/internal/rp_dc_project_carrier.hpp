@@ -44,6 +44,20 @@ public:
         doc.chains.push_back(std::move(chain));
         return project::ProjectSnapshot::create(std::move(doc),prior.optional_entries());
     }
+    // Only a transient projection for existing ordinary MASTER validation.
+    // The original archive remains authoritative; never write, publish or
+    // use this projection to silently open a repair archive as uncorrected.
+    [[nodiscard]] static core::Result<project::ProjectDocument> ordinary_preflight_document(
+        const project::ProjectDocument& doc){
+        using Out=core::Result<project::ProjectDocument>;
+        const auto recipe=decode_prototype(doc);
+        if(!recipe)return Out::failure(*recipe.error());
+        auto ordinary=doc;
+        const auto repair=*ordinary.pipeline.repairChainId;
+        std::erase_if(ordinary.chains,[&](const auto& chain){return chain.chainId==repair;});
+        ordinary.pipeline.repairChainId.reset();
+        return Out::success(std::move(ordinary));
+    }
     [[nodiscard]] static Recipe::R decode_prototype(const project::ProjectDocument& doc){
         const auto refuse=[](const char* reason){return Recipe::R::failure(core::Error{core::ErrorCode::InvalidArgument,reason});};
         if(!doc.pipeline.repairChainId||doc.pipeline.conditioningChainId||doc.sourceResourceId.is_nil())

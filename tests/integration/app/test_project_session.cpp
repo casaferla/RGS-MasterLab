@@ -12777,6 +12777,13 @@ void ProjectSessionTest::rpDcPrototypeArchiveRoundtrip()
     QVERIFY(reopened);
     const auto decoded=RpDcProjectCarrier::decode_prototype(reopened.value()->document());
     QVERIFY(decoded);
+    const auto ordinaryProjection=RpDcProjectCarrier::ordinary_preflight_document(reopened.value()->document());
+    QVERIFY(ordinaryProjection);
+    QVERIFY(!ordinaryProjection.value()->pipeline.repairChainId);
+    QVERIFY(!RpDcProjectCarrier::has_prototype(*ordinaryProjection.value()));
+    QCOMPARE(ordinaryProjection.value()->chains.size(),original.value()->document().chains.size());
+    QVERIFY(ordinaryProjection.value()->pipeline.masteringChainId==original.value()->document().pipeline.masteringChainId);
+    QVERIFY(RpDcProjectCarrier::has_prototype(reopened.value()->document()));
     // Exercise the Project owner's read-only archive capture, not a
     // second open that could substitute an identically shaped archive.
     Session archiveOwner;
@@ -12792,6 +12799,19 @@ void ProjectSessionTest::rpDcPrototypeArchiveRoundtrip()
         return core::Result<std::shared_ptr<const void>>::success(std::make_shared<const int>(1));
     });
     QVERIFY(!archiveOwner.project.capture_private_rp_reopen_archive(QUrl::fromLocalFile(originalPath)));
+    auto unknownDoc=reopened.value()->document();
+    const auto unknownPlans=project::OpaqueJsonValue::parse("[{}]");
+    QVERIFY(unknownPlans);
+    unknownDoc.plans=*unknownPlans.value();
+    const auto unknownArchive=project::ProjectSnapshot::create(std::move(unknownDoc),
+        reopened.value()->optional_entries());
+    QVERIFY(unknownArchive);
+    const auto unknownPath=directory.filePath(QStringLiteral("restore-unknown-plans.rgsml"));
+    QVERIFY(write_project(unknownPath,*unknownArchive.value()));
+    const auto refused=archiveOwner.project.capture_private_rp_reopen_archive(QUrl::fromLocalFile(unknownPath));
+    QVERIFY(!refused);
+    QCOMPARE(QString::fromStdString(refused.error()->message()),
+        QStringLiteral("RP_REOPEN_PROJECT_CAPTURE_UNSUPPORTED_SEMANTICS"));
     const auto captured=archiveOwner.project.capture_private_rp_reopen_archive(url);
     const auto capturedAgain=archiveOwner.project.capture_private_rp_reopen_archive(url);
     QVERIFY(captured&&capturedAgain);

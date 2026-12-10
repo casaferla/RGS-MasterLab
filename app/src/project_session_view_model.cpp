@@ -1542,11 +1542,14 @@ ProjectSessionViewModel::capture_private_rp_reopen_archive(const QUrl& selectedF
     const auto& doc=opened.value()->document();
     // Bound the development route to the known prototype alone. Do not
     // accidentally claim support for REF_LINKED or an opaque repair recipe.
-    const auto recipe=internal::RpDcProjectCarrier::decode_prototype(doc);
-    if(!recipe)return R::failure(*recipe.error());
+    const auto ordinary=internal::RpDcProjectCarrier::ordinary_preflight_document(doc);
+    if(!ordinary)return R::failure(*ordinary.error());
     if(doc.referenceMatch!=project::OpaqueJsonValue::empty_object())
         return R::failure(core::Error{core::ErrorCode::UnsupportedOperation,
             "RP_REOPEN_PROJECT_CAPTURE_REFERENCE_MATCH"});
+    if(has_future_semantics(*ordinary.value()))
+        return R::failure(core::Error{core::ErrorCode::UnsupportedOperation,
+            "RP_REOPEN_PROJECT_CAPTURE_UNSUPPORTED_SEMANTICS"});
     try {
         return R::success(std::make_shared<const project::ProjectSnapshot>(
             std::move(*opened.value())));

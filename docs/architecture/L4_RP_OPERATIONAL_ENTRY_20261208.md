@@ -326,3 +326,6 @@ Chat 138: CI344 failed solely at observed build diagnostic C3445 in rp_dc_reopen
 
 
 Writer: provide nonconsuming pre-lease ready_for_project check against exact archive, exact Qt owners and already-probed SOURCE; distinguish successful adoption from merely consumed/failed offer. Native fixture checks substituted archive/owner refusal and successful/duplicate consumption. Future actual Project commit must independently reauthenticate live M18 epoch and archive/file currentness; no new public route or permission granted.
+
+
+Writer: transient ordinary MASTER validation projection removes only exact validated prototype repair chain from a copied ProjectDocument, not from the immutable archive or optional entries. Reuse existing future-semantics gate at read-only capture to refuse unknown plans/other unsupported processing rather than silently degrade during a later repair reopen. Existing prototype public refusal unchanged. Native tests compare projection with ordinary chain geometry and reject a prototype with opaque plans; no publishing, ID/schema issuance, or activation.
