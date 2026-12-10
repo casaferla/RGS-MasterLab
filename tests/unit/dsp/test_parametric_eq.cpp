@@ -107,6 +107,7 @@ private slots:
     void dehumReferenceDisjointSpectralSets();
     void dehumReferenceExactBandProjection();
     void dehumHE1RecoveredProjection();
+    void dehumHE1BoundedMultiSupportScan();
     void dehumRobustIntervalReference();
     void noiseReferenceCanonicalGrid();
     void noiseReferenceFullTapAndProfile();
@@ -574,6 +575,41 @@ void ParametricEqTest::dehumRobustIntervalReference()
 
 
 
+
+
+void ParametricEqTest::dehumHE1BoundedMultiSupportScan()
+{
+    using namespace rgsml::analysis::internal;
+    const std::array<double,8> l{0.,.1,.2,.3,-.4,.2,.1,0.};
+    const std::array<double,8> r{.3,-.2,0.,.1,.2,.5,.1,-.2};
+    const std::array<std::span<const double>,2> stereo{l,r};
+    const std::array<double,3> f{49.125,50.,50.875};
+    const std::array<DehumHE1Support,2> supports{{{2,6},{0,3}}};
+    const auto scan=dehum_he1_scan(stereo,supports,44100,f,42);
+    QVERIFY(scan&&scan->terms==42U&&scan->series.size()==4U);
+    for(std::size_t i=0;i<4;++i){
+        const auto s=i/2,c=i%2;
+        const auto& row=scan->series[i];
+        QCOMPARE(row.support_ordinal,s);
+        QCOMPARE(row.channel,c);
+        const auto expected=dehum_he1_projection(stereo[c],supports[s].begin,supports[s].end,
+            44100,f,42);
+        QVERIFY(expected&&row.amplitudes==*expected);
+    }
+    QVERIFY(!dehum_he1_scan(stereo,supports,44100,f,41));
+    auto duplicate=supports;duplicate[1]=duplicate[0];
+    QVERIFY(!dehum_he1_scan(stereo,duplicate,44100,f,42));
+    auto invalid=r;invalid[7]=std::numeric_limits<double>::quiet_NaN();
+    const std::array<std::span<const double>,2> bad{l,invalid};
+    QVERIFY(!dehum_he1_scan(bad,supports,44100,f,42));
+    const std::array<std::span<const double>,2> uneven{l,std::span<const double>(r).first(7)};
+    QVERIFY(!dehum_he1_scan(uneven,supports,44100,f,42));
+    const std::array<std::span<const double>,1> mono{l};
+    const auto one=dehum_he1_scan(mono,supports,44100,f,21);
+    QVERIFY(one&&one->terms==21U&&one->series.size()==2U);
+    std::atomic<bool> cancel{true};
+    QVERIFY(!dehum_he1_scan(stereo,supports,44100,f,42,&cancel));
+}
 
 void ParametricEqTest::dehumHE1RecoveredProjection()
 {
