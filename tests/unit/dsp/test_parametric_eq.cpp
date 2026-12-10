@@ -7,6 +7,7 @@
 #include "../../../dsp/src/internal/dehum_reference_selection.hpp"
 #include "../../../dsp/src/internal/dehum_reference_search_budget.hpp"
 #include "../../../dsp/src/internal/dehum_reference_frequency.hpp"
+#include "../../../dsp/src/internal/dehum_reference_plan.hpp"
 #include "../../../dsp/src/internal/dehum_robust_interval.hpp"
 #include "../../../dsp/src/internal/noise_reference_grid.hpp"
 #include "../../../dsp/src/internal/noise_reference_kernel.hpp"
@@ -93,6 +94,7 @@ private slots:
     void dehumReferenceExactFrequencyGrid();
     void dehumReferenceTechnicalFrequencyGrids();
     void dehumReferenceExactBinary64Centres();
+    void dehumReferencePhysicalPlanGroup();
     void dehumRobustIntervalReference();
     void noiseReferenceCanonicalGrid();
     void noiseReferenceFullTapAndProfile();
@@ -552,6 +554,60 @@ void ParametricEqTest::dehumRobustIntervalReference()
 
 
 
+
+
+void ParametricEqTest::dehumReferencePhysicalPlanGroup()
+{
+    using namespace rgsml::dsp;
+    using namespace rgsml::dsp::internal;
+    using F=DehumReferenceFrequency;
+    const std::vector<std::vector<F>> lines{{{49,1},{50,1}}, {}, {{100,1}}};
+    const std::array<DehumReferenceShapeOption,2> options{{
+        {EqFilterType::NOTCH,20.,{}},{EqFilterType::BELL,60.,-18.}}};
+    const std::array<EqRouting,2> routes{EqRouting::STEREO,EqRouting::MID};
+    const std::array<DehumT1Geometry,2> scopes{{{100,0,100,0,0},{100,10,90,2,2}}};
+    const auto plans=dehum_reference_materialize_group(lines,44100,audio::ChannelLayout::STEREO_LR,
+        100,options,routes,scopes,2,56);
+    QVERIFY(plans&&plans->size()==56U);
+    for(std::size_t i=0;i<plans->size();++i){
+        const auto& p=(*plans)[i];
+        QCOMPARE(p.provenance.ordinal,i);
+        QVERIFY(dehum_p1_p3_structurally_valid(p.routing,p.sections,44100.,audio::ChannelLayout::STEREO_LR));
+        QVERIFY(dehum_t1_geometry_valid(p.region));
+        for(std::size_t j=0;j<p.sections.size();++j){
+            const auto c=p.provenance.choices[j];
+            const auto& s=p.sections[j];
+            QVERIFY(c.line_index!=1U&&s.enabled);
+            QCOMPARE(s.frequency_hz,static_cast<double>(lines[c.line_index][c.choice_index/2].numerator));
+            QVERIFY(s.shape==options[c.choice_index%2].shape);
+            QCOMPARE(s.q,options[c.choice_index%2].q);
+            QVERIFY(s.depth_db==options[c.choice_index%2].depth_db);
+        }
+    }
+    QVERIFY((*plans)[0].sections.size()==1U&&(*plans)[0].sections[0].frequency_hz==49.);
+    QVERIFY((*plans)[24].sections.size()==2U);
+    QVERIFY((*plans)[55].sections[0].frequency_hz==50.);
+    QVERIFY(!dehum_reference_materialize_group(lines,44100,audio::ChannelLayout::STEREO_LR,
+        100,options,routes,scopes,2,55));
+    QVERIFY(!dehum_reference_materialize_group(lines,44100,audio::ChannelLayout::MONO_C,
+        100,options,routes,scopes,2,56));
+    const std::vector<std::vector<F>> empty(2);
+    const auto none=dehum_reference_materialize_group(empty,44100,audio::ChannelLayout::STEREO_LR,
+        100,options,routes,scopes,2,56);
+    QVERIFY(none&&none->empty());
+    auto invalid=options;invalid[1].depth_db=0.;
+    QVERIFY(!dehum_reference_materialize_group(empty,44100,audio::ChannelLayout::STEREO_LR,
+        100,invalid,routes,scopes,2,56));
+    auto duplicate=options;duplicate[1]=duplicate[0];
+    QVERIFY(!dehum_reference_materialize_group(empty,44100,audio::ChannelLayout::STEREO_LR,
+        100,duplicate,routes,scopes,2,56));
+    auto bad_scope=scopes;bad_scope[1].source_frames=101;
+    QVERIFY(!dehum_reference_materialize_group(empty,44100,audio::ChannelLayout::STEREO_LR,
+        100,options,routes,bad_scope,2,56));
+    std::atomic<bool> cancel{true};
+    QVERIFY(!dehum_reference_materialize_group(lines,44100,audio::ChannelLayout::STEREO_LR,
+        100,options,routes,scopes,2,56,&cancel));
+}
 
 void ParametricEqTest::dehumReferenceExactBinary64Centres()
 {
