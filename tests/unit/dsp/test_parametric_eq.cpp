@@ -11,6 +11,7 @@
 #include "../../../dsp/src/internal/dehum_reference_plan.hpp"
 #include "../../../dsp/src/internal/dehum_reference_spectral_peaks.hpp"
 #include "../../../dsp/src/internal/dehum_reference_orchestration.hpp"
+#include "../../../app/src/internal/rp_dehum_gq_reference.hpp"
 #include "../../../analysis/src/internal/dehum_he1_reference.hpp"
 #include "../../../dsp/src/internal/dehum_robust_interval.hpp"
 #include "../../../dsp/src/internal/noise_reference_grid.hpp"
@@ -110,6 +111,7 @@ private slots:
     void dehumReferenceCumulativeHE2();
     void dehumReferenceCumulativeGH();
     void dehumReferenceCompleteGQReceipts();
+    void dehumReferenceGQScanComposition();
     void dehumHE1RecoveredProjection();
     void dehumHE1BoundedMultiSupportScan();
     void dehumRobustIntervalReference();
@@ -658,6 +660,44 @@ void ParametricEqTest::dehumHE1RecoveredProjection()
 
 
 
+
+
+void ParametricEqTest::dehumReferenceGQScanComposition()
+{
+    using namespace rgsml::dsp;
+    using namespace rgsml::dsp::internal;
+    using namespace rgsml::analysis::internal;
+    using rgsml::app::internal::dehum_gq_reference_search;
+    constexpr std::size_t n=22050;
+    std::vector<double> x(n);
+    for(std::size_t i=0;i<n;++i)x[i]=.04*std::sin(2.*std::numbers::pi*50.*static_cast<double>(i)/44100.);
+    const std::array<std::span<const double>,1> input{x};
+    const std::array<DehumHE1Support,1> supports{{{0,n}}};
+    const std::array<double,3> f{49.,50.,51.},zero{};
+    const std::array<std::span<const double>,1> radii{zero};
+    const std::array<DehumReferenceBranch,1> branches{{
+        {std::nullopt,2,1,{{EqFilterType::NOTCH,20.,{}}},
+         {EqRouting::STEREO},{{static_cast<std::int64_t>(n),0,static_cast<std::int64_t>(n),0,0}}}}};
+    const DehumReferenceWorkCounts caps{3*n,4,1,1,3,3,3};
+    const auto result=dehum_gq_reference_search(input,supports,44100,f,radii,1,branches,caps);
+    QVERIFY(result&&result->plans.size()==3U&&result->budget.used==caps);
+    for(std::size_t i=0;i<3;++i){
+        QCOMPARE(result->plans[i].ordinal,i);
+        QCOMPARE(result->plans[i].plan.sections[0].frequency_hz,49.+static_cast<double>(i));
+    }
+    for(std::size_t i=0;i<caps.size();++i){
+        auto small=caps;--small[i];
+        QVERIFY(!dehum_gq_reference_search(input,supports,44100,f,radii,1,branches,small));
+    }
+    QVERIFY(!dehum_gq_reference_search(input,supports,44100,f,{},1,branches,caps));
+    auto invalid=branches;invalid[0].divisions=0;
+    QVERIFY(!dehum_gq_reference_search(input,supports,44100,f,radii,1,invalid,caps));
+    std::fill(x.begin(),x.end(),0.);
+    const auto empty=dehum_gq_reference_search(input,supports,44100,f,radii,1,branches,caps);
+    QVERIFY(empty&&empty->plans.empty()&&empty->budget.used[0]==3*n);
+    std::atomic<bool> cancel{true};
+    QVERIFY(!dehum_gq_reference_search(input,supports,44100,f,radii,1,branches,caps,&cancel));
+}
 
 void ParametricEqTest::dehumReferenceCompleteGQReceipts()
 {
