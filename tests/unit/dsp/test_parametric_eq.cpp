@@ -9,6 +9,7 @@
 #include "../../../dsp/src/internal/noise_reference_grid.hpp"
 #include "../../../dsp/src/internal/noise_reference_kernel.hpp"
 #include "../../../dsp/src/internal/impulse_reference_ls.hpp"
+#include "../../../dsp/src/internal/impulse_reference_kernel.hpp"
 #include <bit>
 #include <numbers>
 
@@ -84,6 +85,7 @@ private slots:
     void noiseReferenceCanonicalGrid();
     void noiseReferenceFullTapAndProfile();
     void impulseReferenceLeastSquares();
+    void impulseReferenceSelectedOnlyReconstruction();
     void multibandEqCapacityAndCascadeEquivalence();
     void routingAndMidSideMath();
     void canonicalChunkSizesInvariance();
@@ -94,6 +96,46 @@ private slots:
     void rejectsInvalidAndNonFinite();
     void rejectionAtomicityAndPreparedState();
 };
+
+void ParametricEqTest::impulseReferenceSelectedOnlyReconstruction()
+{
+    using namespace rgsml::dsp::internal;
+    const auto equal=[](double a,double b){return std::bit_cast<std::uint64_t>(a)==std::bit_cast<std::uint64_t>(b);};
+    const std::array<ImpulseReferenceRecord,3> records{{{0,16,17},{0,18,19},{0,35,36}}};
+    const std::array<ImpulseReferenceDomain,1> domains{{{0,0,64}}};
+    const std::array<std::uint8_t,3> selected{1,0,1},empty{0,0,0};
+    ImpulseReferenceParameters params{2,12,2,4,8,1e-4,1e-10,128,10000,false};
+    for(double fs:{44100.,48000.,88200.,96000.,176400.,192000.}){
+        std::vector<double> left(64),right(64,-0.0);
+        for(std::size_t i=0;i<left.size();++i)left[i]=0.2*std::cos(0.27*static_cast<double>(i));
+        const auto clean=left;
+        left[16]=10.;left[18]=-9.;left[35]=8.;left[0]=-0.0;
+        const std::array<std::span<const double>,2> input{left,right};
+        const auto full=impulse_reference_crop(input,fs,records,domains,selected,params,0,64);
+        const auto crop=impulse_reference_crop(input,fs,records,domains,selected,params,12,40);
+        const auto neutral=impulse_reference_crop(input,fs,records,domains,empty,params,0,64);
+        QVERIFY(full&&crop&&neutral);
+        for(std::size_t i=0;i<64;++i){
+            QVERIFY(equal((*full)[1][i],right[i]));
+            QVERIFY(equal((*neutral)[0][i],left[i]));
+            if(i!=16&&i!=35)QVERIFY(equal((*full)[0][i],left[i]));
+            if(i>=12&&i<40)QVERIFY(equal((*crop)[0][i-12],(*full)[0][i]));
+        }
+        QVERIFY(std::abs((*full)[0][16]-clean[16])<0.03);
+        QVERIFY(std::abs((*full)[0][35]-clean[35])<0.03);
+        // No known masked amplitude may influence the fit or RHS.
+        left[16]=-20.;left[18]=30.;left[35]=-40.;
+        const auto changed=impulse_reference_crop(input,fs,records,domains,selected,params,0,64);
+        QVERIFY(changed&&equal((*changed)[0][16],(*full)[0][16])&&equal((*changed)[0][35],(*full)[0][35]));
+        QVERIFY(equal((*changed)[0][18],30.));
+        auto single=params;single.singleton_record=true;
+        QVERIFY(!impulse_reference_crop(input,fs,records,domains,selected,single,0,64));
+        auto limited=params;limited.matrix_element_cap=1;
+        QVERIFY(!impulse_reference_crop(input,fs,records,domains,selected,limited,0,64));
+        left.back()=std::numeric_limits<double>::quiet_NaN();
+        QVERIFY(!impulse_reference_crop(input,fs,records,domains,empty,params,0,1));
+    }
+}
 
 void ParametricEqTest::impulseReferenceLeastSquares()
 {
