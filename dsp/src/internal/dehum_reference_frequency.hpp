@@ -182,4 +182,78 @@ dehum_reference_harmonic_hypotheses(
         return out;
     }catch(...){return {};}
 }
+
+// GH1 exact bounded rational helpers. A nonrepresentable intermediate
+// withholds the whole request; never substitute a rounded grid point.
+[[nodiscard]] inline std::optional<DehumReferenceFrequency>
+dehum_frequency_multiply(DehumReferenceFrequency a,std::uint64_t k) noexcept
+{
+    if(!dehum_frequency_valid(a)||k==0)return {};
+    a=dehum_frequency_reduce(a);
+    const auto g=std::gcd(a.denominator,k);
+    a.denominator/=g;k/=g;
+    if(k>(std::numeric_limits<std::uint64_t>::max)()/a.numerator)return {};
+    a.numerator*=k;
+    return a;
+}
+[[nodiscard]] inline std::optional<DehumReferenceFrequency>
+dehum_frequency_add(DehumReferenceFrequency a,DehumReferenceFrequency b) noexcept
+{
+    if(!dehum_frequency_valid(a)||!dehum_frequency_valid(b))return {};
+    a=dehum_frequency_reduce(a);b=dehum_frequency_reduce(b);
+    const auto g=std::gcd(a.denominator,b.denominator);
+    const auto am=b.denominator/g,bm=a.denominator/g;
+    constexpr auto max=(std::numeric_limits<std::uint64_t>::max)();
+    if(a.numerator>max/am||b.numerator>max/bm)return {};
+    const auto an=a.numerator*am,bn=b.numerator*bm;
+    if(an>max-bn)return {};
+    auto n=an+bn;
+    const auto reduce=std::gcd(n,g);
+    n/=reduce;
+    const auto den=a.denominator/reduce;
+    if(den>max/am)return {};
+    return dehum_frequency_reduce({n,den*am});
+}
+[[nodiscard]] inline std::optional<std::vector<DehumReferenceFrequency>>
+dehum_reference_frequency_grid(DehumReferenceFrequencyBand band,
+    std::uint64_t divisions,std::size_t node_cap,const std::atomic<bool>* cancellation=nullptr)
+{
+    const auto stopped=[cancellation]{
+        return cancellation&&cancellation->load(std::memory_order_acquire);
+    };
+    if(stopped()||divisions==0||node_cap==0||!dehum_frequency_valid(band.low)||
+       !dehum_frequency_valid(band.high)||dehum_frequency_compare(band.low,band.high)>0)return {};
+    const auto low=dehum_frequency_reduce(band.low),high=dehum_frequency_reduce(band.high);
+    try{
+        if(low==high)return std::vector<DehumReferenceFrequency>{low};
+        if(divisions>=node_cap)return {};
+        std::vector<DehumReferenceFrequency> result;
+        result.reserve(static_cast<std::size_t>(divisions)+1);
+        result.push_back(low);
+        for(std::uint64_t j=1;j<divisions;++j){
+            if(stopped())return {};
+            // Exact convex combination ((m-j)L+jU)/m.
+            // Reduce weights before multiplying numerators.
+            const auto term=[](DehumReferenceFrequency x,std::uint64_t k,std::uint64_t m)
+                ->std::optional<DehumReferenceFrequency>{
+                auto g=std::gcd(k,m);k/=g;m/=g;
+                x=dehum_frequency_reduce(x);
+                g=std::gcd(x.numerator,m);x.numerator/=g;m/=g;
+                g=std::gcd(x.denominator,k);x.denominator/=g;k/=g;
+                constexpr auto max=(std::numeric_limits<std::uint64_t>::max)();
+                if(x.numerator>max/k||x.denominator>max/m)return {};
+                return DehumReferenceFrequency{x.numerator*k,x.denominator*m};
+            };
+            const auto a=term(low,divisions-j,divisions),b=term(high,j,divisions);
+            if(!a||!b)return {};
+            const auto point=dehum_frequency_add(*a,*b);
+            if(!point||dehum_frequency_compare(result.back(),*point)>=0||
+               dehum_frequency_compare(*point,high)>=0)return {};
+            result.push_back(*point);
+        }
+        if(stopped())return {};
+        result.push_back(high);
+        return result;
+    }catch(...){return {};}
+}
 }

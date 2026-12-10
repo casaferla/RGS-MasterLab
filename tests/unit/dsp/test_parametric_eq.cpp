@@ -90,6 +90,7 @@ private slots:
     void dehumReferenceCanonicalBankOrdinals();
     void dehumReferenceExactHarmonicIntersection();
     void dehumReferenceHarmonicAssignmentSearch();
+    void dehumReferenceExactFrequencyGrid();
     void dehumRobustIntervalReference();
     void noiseReferenceCanonicalGrid();
     void noiseReferenceFullTapAndProfile();
@@ -546,6 +547,40 @@ void ParametricEqTest::dehumRobustIntervalReference()
 
 
 
+
+
+void ParametricEqTest::dehumReferenceExactFrequencyGrid()
+{
+    using namespace rgsml::dsp::internal;
+    using F=DehumReferenceFrequency;
+    using B=DehumReferenceFrequencyBand;
+    const auto grid=dehum_reference_frequency_grid(B{{99,2},{101,2}},2,3);
+    QVERIFY((grid&&*grid==std::vector<F>{{99,2},{50,1},{101,2}}));
+    const auto singleton=dehum_reference_frequency_grid(B{{100,2},{50,1}},100,1);
+    QVERIFY((singleton&&*singleton==std::vector<F>{{50,1}}));
+    QVERIFY(!dehum_reference_frequency_grid(B{{99,2},{101,2}},2,2));
+    QVERIFY(!dehum_reference_frequency_grid(B{{2,1},{1,1}},1,2));
+    QVERIFY(!dehum_reference_frequency_grid(B{{1,1},{2,1}},0,2));
+    std::atomic<bool> cancel{true};
+    QVERIFY(!dehum_reference_frequency_grid(B{{1,1},{2,1}},1,2,&cancel));
+    const auto max=(std::numeric_limits<std::uint64_t>::max)();
+    QVERIFY(!dehum_frequency_multiply({max,1},2));
+    const auto product=dehum_frequency_multiply({1,max},max);
+    QVERIFY((product&&*product==F{1,1}));
+    QVERIFY(!dehum_frequency_add({max,1},{1,1}));
+    QVERIFY(!dehum_reference_frequency_grid(B{{1,max},{2,max}},2,3));
+    for(std::uint64_t lo=1;lo<=8;++lo)
+        for(std::uint64_t hi=lo+1;hi<=10;++hi)
+            for(std::uint64_t m=1;m<=12;++m){
+                const auto nodes=dehum_reference_frequency_grid(B{{lo,3},{hi,3}},m,13);
+                QVERIFY(nodes&&nodes->size()==m+1);
+                for(std::uint64_t j=0;j<=m;++j){
+                    const auto n=(*nodes)[static_cast<std::size_t>(j)];
+                    // Small independent cross-product oracle.
+                    QCOMPARE(n.numerator*(3*m),n.denominator*(lo*(m-j)+hi*j));
+                }
+            }
+}
 
 void ParametricEqTest::dehumReferenceHarmonicAssignmentSearch()
 {
