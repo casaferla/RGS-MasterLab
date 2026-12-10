@@ -414,7 +414,7 @@ jobs:
             if (!(Select-String -LiteralPath $report -Pattern "PASS\s+:.*::$marker\(" -Quiet)) { throw "RP_DC_OBSERVATION_WITNESS_MISSING=$marker" }
           }
       - name: Verify shared PEQ and MBEQ DSP kernel
-        if: contains(github.event.head_commit.message, '[dsp=mbeq]')
+        if: contains(github.event.head_commit.message, '[dsp=mbeq]') || contains(github.event.head_commit.message, '[rp=math]')
         shell: pwsh
         run: |
           $env:PATH="$env:GITHUB_WORKSPACE/6.8.3/msvc2022_64/bin;$env:PATH"
@@ -430,6 +430,7 @@ jobs:
             if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report -Tail 60 | Write-Host }
             if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Totals:.* 0 failed,' -Quiet)) { throw "L3_MBEQ_DSP_TEST_FAILURE=$name/$code" }
             if ($name -eq 'rgsml_parametric_eq_tests' -and !(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::multibandEqCapacityAndCascadeEquivalence\(\)' -Quiet)) { throw 'L3_MBEQ_NATIVE_EQUIVALENCE_MISSING' }
+            if ($name -eq 'rgsml_parametric_eq_tests' -and !(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::dehumReferenceExplicitBankAndCrop\(\)' -Quiet)) { throw 'RP_DEHUM_REFERENCE_WITNESS_MISSING' }
             if ($name -eq 'rgsml_module_parameter_codec_tests' -and !(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::multibandEqStrictRoundTrip\(\)' -Quiet)) { throw 'L3_MBEQ_CODEC_ROUNDTRIP_MISSING' }
             if ($name -eq 'rgsml_dsp_module_registry_tests' -and !(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::multibandEqExplicitTypedRegistration\(\)' -Quiet)) { throw 'L3_MBEQ_TYPED_REGISTRATION_MISSING' }
           }

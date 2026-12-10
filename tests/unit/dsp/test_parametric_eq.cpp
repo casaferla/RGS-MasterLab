@@ -1,6 +1,9 @@
 #include "../render/render_test_support.hpp"
 #include "../../oracles/parametric_eq/parametric_eq_oracle.hpp"
 #include "../../../dsp/src/internal/parametric_eq_coefficients.hpp"
+#include "../../../dsp/src/internal/dehum_reference_kernel.hpp"
+#include <bit>
+#include <numbers>
 
 #include <rgsml/core/error.hpp>
 #include <rgsml/dsp/module_registry.hpp>
@@ -66,6 +69,7 @@ class ParametricEqTest final : public QObject {
 
 private slots:
     void parameterValidationAndRanges();
+    void dehumReferenceExplicitBankAndCrop();
     void multibandEqCapacityAndCascadeEquivalence();
     void routingAndMidSideMath();
     void canonicalChunkSizesInvariance();
@@ -76,6 +80,64 @@ private slots:
     void rejectsInvalidAndNonFinite();
     void rejectionAtomicityAndPreparedState();
 };
+
+void ParametricEqTest::dehumReferenceExplicitBankAndCrop()
+{
+    using namespace rgsml::dsp::internal;
+    const auto bit_equal=[](double a,double b){return std::bit_cast<std::uint64_t>(a)==std::bit_cast<std::uint64_t>(b);};
+    std::vector<double> left(128),right(128);
+    for(std::size_t i=0;i<left.size();++i){
+        left[i]=0.1*std::sin(static_cast<double>(i)*0.13);
+        right[i]=-0.2*std::cos(static_cast<double>(i)*0.07);
+    }
+    left[0]=-0.0;right[0]=-0.0;
+    const std::array<std::span<const double>,2> stereo{left,right};
+    const std::array<std::span<const double>,1> mono{left};
+    const std::array<DehumSectionPreflight,2> bank{{
+        {EqFilterType::NOTCH,1000.0,100.0,std::nullopt,true},
+        {EqFilterType::BELL,2000.0,5.0,-60.0,true}}};
+    auto disabled=bank;
+    for(auto& section:disabled)section.enabled=false;
+    const DehumT1Geometry full{128,0,128,0,0},local{128,10,110,8,8};
+    for(double fs:{44100.,48000.,88200.,96000.,176400.,192000.}){
+        // Independent complex-frequency evaluation, no product tolerance.
+        const auto bell=make_bell_section(2000.0,-60.0,5.0,fs);
+        const auto notch=make_notch_section(1000.0,100.0,fs);
+        QVERIFY(bell&&notch);
+        const auto response=[&](const BiquadCoefficients& x,double f){
+            const auto z=std::polar(1.0,-2.0*std::numbers::pi*f/fs);
+            return std::abs((x.b0+x.b1*z+x.b2*z*z)/(1.0+x.a1*z+x.a2*z*z));
+        };
+        QVERIFY(std::abs(response(bell.value()->coeffs,2000.)-0.001)<1e-8);
+        QVERIFY(response(notch.value()->coeffs,1000.)<1e-8);
+        for(const auto routing:{EqRouting::STEREO,EqRouting::LEFT,EqRouting::RIGHT,EqRouting::MID,EqRouting::SIDE}){
+            const auto whole=dehum_reference_crop(stereo,fs,routing,bank,full,0,128);
+            const auto partial=dehum_reference_crop(stereo,fs,routing,bank,local,0,128);
+            const auto crop=dehum_reference_crop(stereo,fs,routing,bank,local,7,115);
+            const auto neutral=dehum_reference_crop(stereo,fs,routing,disabled,full,0,128);
+            QVERIFY(whole&&partial&&crop&&neutral);
+            for(std::size_t ch=0;ch<2;++ch)for(std::size_t n=0;n<128;++n){
+                QVERIFY(bit_equal((*neutral)[ch][n],stereo[ch][n]));
+                if(n<=10||n>=109||(routing==EqRouting::LEFT&&ch==1)||(routing==EqRouting::RIGHT&&ch==0))
+                    QVERIFY(bit_equal((*partial)[ch][n],stereo[ch][n]));
+                if(n>=17&&n<=102)
+                    QVERIFY(bit_equal((*partial)[ch][n],(*whole)[ch][n]));
+                if(n>=7&&n<115)QVERIFY(bit_equal((*crop)[ch][n-7],(*partial)[ch][n]));
+            }
+        }
+        const auto one=dehum_reference_crop(mono,fs,EqRouting::STEREO,bank,local,0,128);
+        const auto two=dehum_reference_crop(stereo,fs,EqRouting::STEREO,bank,local,0,128);
+        QVERIFY(one&&two);
+        for(std::size_t i=0;i<128;++i)QVERIFY(bit_equal((*one)[0][i],(*two)[0][i]));
+        QVERIFY(!dehum_reference_crop(mono,fs,EqRouting::LEFT,bank,full,0,128));
+    }
+    auto malformed=disabled;malformed[0].q=101.0;
+    QVERIFY(!dehum_reference_crop(stereo,48000.,EqRouting::MID,malformed,full,0,128));
+    std::atomic<bool> cancel{true};
+    QVERIFY(!dehum_reference_crop(stereo,48000.,EqRouting::STEREO,bank,full,0,128,&cancel));
+    left.back()=std::numeric_limits<double>::quiet_NaN();
+    QVERIFY(!dehum_reference_crop(stereo,48000.,EqRouting::STEREO,disabled,full,0,1));
+}
 
 void ParametricEqTest::parameterValidationAndRanges()
 {
