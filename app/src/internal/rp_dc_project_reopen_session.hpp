@@ -58,7 +58,7 @@ public:
             return Offer::R::failure(core::Error{core::ErrorCode::InvalidState,
                 "RP_REOPEN_PROJECT_SESSION_STALE_OR_DENIED"});
         auto offer=Offer::capture(selector_,source_,*request_,archive_,coordinator_,epoch_,coordinator_.revision());
-        if(offer){coordinator_.discard();clear();}
+        if(offer){offer.value()->bind_project(project_);coordinator_.discard();clear();}
         return offer;
     }
 private:

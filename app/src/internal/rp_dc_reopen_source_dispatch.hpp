@@ -2,7 +2,9 @@
 #include "rp_dc_reopen_archive_request.hpp"
 #include "../source_selection_view_model.hpp"
 
+namespace rgsml::app { class ProjectSessionViewModel; }
 namespace rgsml::app::internal {
+class RpDcProjectReopenSession;
 // Scoped one-use offer for the existing checked SOURCE commit cascade.
 // Construct only from current asynchronous readback, immediately before
 // the physical Project Open transaction. No persistent registration, no
@@ -27,7 +29,7 @@ public:
         const auto* staged=request.current_for_owner(coordinator,liveOwnerEpoch,revision);
         if(!staged||!request.matches(archive,*staged))
             return R::failure(error("RP_REOPEN_DISPATCH_STALE"));
-        return R::success(RpDcReopenSourceDispatch{selector,source,request,archive,*staged});
+        return R::success(RpDcReopenSourceDispatch{selector,source,request,archive,*staged,liveOwnerEpoch});
     }
     // Pre-lease check for the Project owner, distinct from the actual
     // checked SOURCE callback. This is read-only and does not consume
@@ -42,6 +44,10 @@ public:
     }
     // A consumed offer alone is not evidence that adoption succeeded.
     [[nodiscard]] bool installed()const noexcept{return installed_;}
+    [[nodiscard]] bool belongs_to_project(const ProjectSessionViewModel& project,
+        std::uint64_t epoch)const noexcept {
+        return project_==&project&&epoch_==epoch&&staged_&&!checked_&&!installed_;
+    }
     [[nodiscard]] core::Status preflight(const AuditionSourceSelector& selector,
         const SourceSelectionViewModel& source,const audio::SourceResource& candidate) {
         if(QThread::currentThread()!=selector.thread()||QThread::currentThread()!=source.thread()||
@@ -76,15 +82,22 @@ public:
         return status;
     }
 private:
+    friend class RpDcProjectReopenSession;
+    friend class rgsml::app::ProjectSessionViewModel;
+    // The prospective Project owner is bound only by its native session,
+    // never by a standalone SOURCE fixture or by a public picker.
+    void bind_project(const ProjectSessionViewModel& project)noexcept{project_=&project;}
     RpDcReopenSourceDispatch(const AuditionSourceSelector& selector,
-        const SourceSelectionViewModel& source,const RpDcReopenArchiveRequest& request,Snapshot archive,const RpDcReopenJob::Staged& staged)
-        :selector_(&selector),source_(&source),request_(request),archive_(std::move(archive)),staged_(staged){}
+        const SourceSelectionViewModel& source,const RpDcReopenArchiveRequest& request,Snapshot archive,const RpDcReopenJob::Staged& staged,std::uint64_t epoch)
+        :selector_(&selector),source_(&source),request_(request),archive_(std::move(archive)),staged_(staged),epoch_(epoch){}
     static core::Error error(const char* reason){return core::Error{core::ErrorCode::InvalidState,reason};}
     const AuditionSourceSelector* selector_;
     const SourceSelectionViewModel* source_;
     RpDcReopenArchiveRequest request_;
     Snapshot archive_;
     std::optional<RpDcReopenJob::Staged> staged_;
+    const ProjectSessionViewModel* project_{nullptr};
+    std::uint64_t epoch_{};
     bool checked_{false};
     bool installed_{false};
 };

@@ -12971,6 +12971,9 @@ void ProjectSessionTest::rpDcPrototypeArchiveRoundtrip()
         QVERIFY(offer);
         QVERIFY(!reopenSession.take_offer(epoch,true,true));
         QVERIFY(!offer.value()->installed());
+        QVERIFY(offer.value()->belongs_to_project(archiveOwner.project,epoch));
+        QVERIFY(!offer.value()->belongs_to_project(session.project,epoch));
+        QVERIFY(!offer.value()->belongs_to_project(archiveOwner.project,epoch+1U));
         QCOMPARE(openAdmissions,0);
         QCOMPARE(saveAdmissions,0);
     }

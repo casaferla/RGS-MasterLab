@@ -332,3 +332,6 @@ Writer: transient ordinary MASTER validation projection removes only exact valid
 
 
 Chat 138: CI345 verified Product PASS; promoted exact 0d8aff9 (+3/-0), CI346 run 48481365130 in progress. Writer: bridge real Project read-only archive capture, guarded selector request, two-buffer async coordinator and one-use offer under independently reauthenticated Project canonical epoch. Native fixture confirms denied/stale start/readback, no Project/SOURCE mutation, one-use offer and lease retirement. No non-null Project commit caller or QML/format admission yet; actual offline admission remains caller responsibility. Uncompiled/unqualified.
+
+
+Writer: preserve exact prospective Product epoch and actual Project owner in a one-use dispatch offer when it leaves the asynchronous session. Standalone SOURCE fixture offers cannot authorize a Project operation; wrong Project owner or epoch refused. Retain the immutable snapshot in the offer, no public getter, no extra archive copy. Currentness must still be independently rechecked before a physical lease. No actual Project activation.
