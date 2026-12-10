@@ -3,6 +3,7 @@
 #include "internal/rp_raw_dc_owner_request.hpp"
 #include "internal/rp_raw_dc_snapshot_job.hpp"
 #include "internal/rp_dehum_h1_snapshot_job.hpp"
+#include "internal/rp_dehum_h1_coordinator.hpp"
 #include "internal/rp_dc_analysis_coordinator.hpp"
 #include "internal/rp_dc_correction_candidate.hpp"
 #include "internal/rp_dc_repair_coordinator.hpp"
@@ -212,6 +213,7 @@ private slots:
     void rpDcExclusiveCommitUsesPhysicalFanout();
     void rpDehumStructuralP1P3();
     void rpDehumScratchSharesExistingLedger();
+    void rpDehumH1AsyncStereoLifecycle();
     void rpDcCompanionAdmissionChargesSameLedger();
     void rpChangedCoverageBoundsFragmentedRepairs();
     void rpDcRepairWorkerLifecycle();
@@ -2024,6 +2026,100 @@ void AuditionSourceSelectorTest::rpDcRepairWorkerLifecycle()
     QVERIFY(!dc.current_applied());
     QVERIFY(dc.poll(true));
     QVERIFY(dc.state()==State::stale);
+}
+
+void AuditionSourceSelectorTest::rpDehumH1AsyncStereoLifecycle()
+{
+    using namespace app::internal;
+    using namespace platform::windows::internal;
+    using L=app::offline::ResourceLedger;
+    using Coordinator=RpDehumH1Coordinator;
+    using State=Coordinator::State;
+    using Profile=Coordinator::Profile;
+    using Selector=app::AuditionSourceSelector;
+    constexpr std::uint64_t mib=1024ULL*1024;
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const auto path=write_valid_wav(directory,QStringLiteral("rp-dehum-h1-stereo.wav"),1,48000,2);
+    QVERIFY(!path.isEmpty());
+    auto service=std::make_unique<FakePlaybackService>();
+    app::PlaybackTransportViewModel transport{std::move(service)};
+    Selector selector{&transport};
+    app::SourceSelectionViewModel source;
+    const M18ProductExportIdentity identity{11U,12U,13U,0U,48000U,2U};
+    auto authority=std::make_shared<M18ProductEpochTicketAuthority>(150U,identity);
+    M18OwnerMutationFanout fanout{authority,150U,identity};
+    RpProductRawSession resources;
+    auto now=L::Clock::now();
+    const auto sample=[&]{
+        now+=std::chrono::milliseconds{1};
+        return L::Sample{now,{8*1024*mib,6*1024*mib},{1024*mib,1024*mib},true};
+    };
+    selector.set_private_m18_mutation_admission(fanout.status_admission());
+    source.set_private_m18_source_batch_begin(fanout.source_commit_batch());
+    source.set_private_m18_checked_source_committed_handler([&](const core::ResourceReference& ref){
+        const auto acquire=[&](const Selector::RawAllocationRequest& request){
+            const auto observation=sample();
+            return resources.acquire(request,observation,now);
+        };
+        return selector.source_committed(ref,nullptr,Selector::RawRetention::retain_immutable,{},acquire);
+    });
+    source.selectSource(QUrl::fromLocalFile(path));
+    QVERIFY(source.has_source());
+    Coordinator h1{selector,source,fanout,resources};
+    const auto prepared=selector.prepared_realization_snapshot();
+    QVERIFY(prepared);
+    QCOMPARE(prepared->view().format().channel_count(),std::size_t{2});
+    const auto full=prepared->view().absolute_range();
+    const auto digest=rp_native_pcm_sha256_v1(prepared->view());
+    const auto raw=selector.raw_source_snapshot();
+    QVERIFY(raw&&raw->pcm);
+    const auto rawDigest=rp_native_pcm_sha256_v1(raw->pcm->view());
+    const std::vector<double> frequencies{3000.0,6000.0};
+    const auto start=[&](bool admitted,bool idle,bool pair){
+        const auto observation=sample();
+        return h1.start(full,64,frequencies,admitted,idle,Profile::balanced,pair,observation,now);
+    };
+    QVERIFY(!start(false,true,true));
+    QVERIFY(!start(true,false,true));
+    const auto baseline=resources.outstanding();
+    QVERIFY(start(true,true,false));
+    QVERIFY(h1.busy());
+    QVERIFY(!start(true,true,true));
+    QTRY_VERIFY((h1.poll(true),!h1.busy()));
+    QVERIFY(h1.state()==State::measured&&h1.current());
+    QCOMPARE(h1.current()->channels().size(),std::size_t{2});
+    const auto left=h1.current()->channels()[0].bins[0].one_sided_psd;
+    const auto right=h1.current()->channels()[1].bins[0].one_sided_psd;
+    QCOMPARE(resources.outstanding(),baseline+1U);
+    h1.discard();
+    QCOMPARE(resources.outstanding(),baseline);
+    QVERIFY(start(true,true,true));
+    QTRY_VERIFY((h1.poll(true),!h1.busy()));
+    QVERIFY(h1.current());
+    const auto receipt=h1.current_batch_receipt();
+    QVERIFY(receipt&&receipt->reconciled());
+    QCOMPARE(receipt->jobs,2U);
+    QCOMPARE(h1.current()->channels()[0].bins[0].one_sided_psd,left);
+    QCOMPARE(h1.current()->channels()[1].bins[0].one_sided_psd,right);
+    QCOMPARE(rp_native_pcm_sha256_v1(prepared->view()),digest);
+    QCOMPARE(rp_native_pcm_sha256_v1(raw->pcm->view()),rawDigest);
+    QVERIFY(selector.prepared_realization_snapshot()==prepared);
+    h1.discard();
+    QVERIFY(start(true,true,true));
+    h1.discard();
+    QTRY_VERIFY((h1.poll(true),!h1.busy()));
+    QVERIFY(h1.state()==State::idle&&!h1.current());
+    QCOMPARE(resources.outstanding(),baseline);
+    QVERIFY(start(true,true,true));
+    (void)h1.poll(false);
+    QTRY_VERIFY((h1.poll(false),!h1.busy()));
+    QVERIFY(h1.state()==State::idle&&!h1.current());
+    QCOMPARE(resources.outstanding(),baseline);
+    QVERIFY(start(true,true,true));
+    source.selectSource(QUrl::fromLocalFile(path));
+    QTRY_VERIFY((h1.poll(true),!h1.busy()));
+    QVERIFY(h1.state()==State::stale&&!h1.current());
 }
 
 void AuditionSourceSelectorTest::rpDehumScratchSharesExistingLedger()
