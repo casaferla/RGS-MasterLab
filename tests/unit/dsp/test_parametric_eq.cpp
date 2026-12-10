@@ -86,6 +86,7 @@ private slots:
     void impulseReferenceDependencyComponents();
     void dehumReferenceCertifiedSubsetSelection();
     void dehumReferenceBoundedSearchCounting();
+    void dehumReferenceCanonicalBankOrdinals();
     void dehumRobustIntervalReference();
     void noiseReferenceCanonicalGrid();
     void noiseReferenceFullTapAndProfile();
@@ -539,6 +540,41 @@ void ParametricEqTest::dehumRobustIntervalReference()
         }
 }
 
+
+
+void ParametricEqTest::dehumReferenceCanonicalBankOrdinals()
+{
+    using namespace rgsml::dsp::internal;
+    const std::array<std::size_t,4> weights{2,0,1,2};
+    const auto plans=dehum_reference_bank_ordinals(weights,2,2,2,52);
+    QVERIFY(plans&&plans->size()==52U);
+    // Independent literal list of size-ordered subsets and Cartesian choices.
+    const std::vector<std::vector<DehumReferenceBankChoice>> expected{
+        {{0,0}},{{0,1}},{{2,0}},{{3,0}},{{3,1}},
+        {{0,0},{2,0}},{{0,1},{2,0}},
+        {{0,0},{3,0}},{{0,0},{3,1}},{{0,1},{3,0}},{{0,1},{3,1}},
+        {{2,0},{3,0}},{{2,0},{3,1}}
+    };
+    std::size_t ordinal=0;
+    for(const auto& bank:expected)
+        for(std::size_t r=0;r<2;++r)
+            for(std::size_t s=0;s<2;++s){
+                const auto& item=(*plans)[ordinal];
+                QCOMPARE(item.ordinal,ordinal);
+                QVERIFY(item.choices==bank);
+                QCOMPARE(item.route_index,r);
+                QCOMPARE(item.scope_index,s);
+                ++ordinal;
+            }
+    const auto repeated=dehum_reference_bank_ordinals(weights,2,2,2,52);
+    QVERIFY(repeated&&*repeated==*plans);
+    QVERIFY(!dehum_reference_bank_ordinals(weights,2,2,2,51));
+    const std::array<std::size_t,3> none{};
+    const auto empty=dehum_reference_bank_ordinals(none,2,1,1,1);
+    QVERIFY(empty&&empty->empty());
+    std::atomic<bool> cancel{true};
+    QVERIFY(!dehum_reference_bank_ordinals(weights,2,2,2,52,&cancel));
+}
 
 void ParametricEqTest::dehumReferenceBoundedSearchCounting()
 {
