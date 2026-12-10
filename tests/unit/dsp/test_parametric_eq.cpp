@@ -4,6 +4,7 @@
 #include "../../../dsp/src/internal/dehum_reference_kernel.hpp"
 #include "../../../dsp/src/internal/noise_reference_gain.hpp"
 #include "../../../dsp/src/internal/impulse_reference_geometry.hpp"
+#include "../../../dsp/src/internal/impulse_reference_observation.hpp"
 #include "../../../dsp/src/internal/dehum_reference_selection.hpp"
 #include "../../../dsp/src/internal/dehum_reference_search_budget.hpp"
 #include "../../../dsp/src/internal/dehum_reference_frequency.hpp"
@@ -86,6 +87,7 @@ private slots:
     void dehumReferenceExplicitBankAndCrop();
     void noiseReferencePooledGainAndMask();
     void impulseReferenceDependencyComponents();
+    void impulseObservationOverlappingPreflight();
     void dehumReferenceCertifiedSubsetSelection();
     void dehumReferenceBoundedSearchCounting();
     void dehumReferenceCanonicalBankOrdinals();
@@ -912,6 +914,33 @@ void ParametricEqTest::dehumReferenceCertifiedSubsetSelection()
     const std::array<DehumReferenceComparison,0> empty{};
     result=select(empty);
     QVERIFY(result&&!result->winner_ordinal&&!result->unresolved);
+}
+
+
+void ParametricEqTest::impulseObservationOverlappingPreflight()
+{
+    using namespace rgsml::dsp::internal;
+    const std::array<double,8> x{0.,1.,-1.,2.,3.,4.,5.,6.};
+    const std::array<ImpulseObservationHypothesis,4> regions{{{1,2},{1,4},{2,5},{5,7}}};
+    const auto work=impulse_observation_preflight(x,regions,4,9);
+    QVERIFY(work&&work->hypotheses==4U&&work->residual_terms==9U);
+    QVERIFY(!impulse_observation_preflight(x,regions,3,9));
+    QVERIFY(!impulse_observation_preflight(x,regions,4,8));
+    auto duplicate=regions;duplicate[1]=duplicate[0];
+    QVERIFY(!impulse_observation_preflight(x,duplicate,4,9));
+    auto unordered=regions;std::swap(unordered[0],unordered[1]);
+    QVERIFY(!impulse_observation_preflight(x,unordered,4,9));
+    auto edge=regions;edge[0].begin=0;
+    QVERIFY(!impulse_observation_preflight(x,edge,4,9));
+    edge=regions;edge[3].end=x.size();
+    QVERIFY(!impulse_observation_preflight(x,edge,4,10));
+    auto invalid=x;invalid[0]=std::numeric_limits<double>::quiet_NaN();
+    QVERIFY(!impulse_observation_preflight(invalid,{},4,9));
+    const auto empty=impulse_observation_preflight(x,{},4,9);
+    QVERIFY(empty&&empty->hypotheses==0&&empty->residual_terms==0);
+    QVERIFY(!impulse_observation_preflight(x,{},0,9));
+    std::atomic<bool> cancel{true};
+    QVERIFY(!impulse_observation_preflight(x,regions,4,9,&cancel));
 }
 
 void ParametricEqTest::impulseReferenceDependencyComponents()
