@@ -6,6 +6,7 @@
 #include "../../../dsp/src/internal/impulse_reference_geometry.hpp"
 #include "../../../dsp/src/internal/impulse_reference_observation.hpp"
 #include "../../../dsp/src/internal/dehum_reference_selection.hpp"
+#include "../../../dsp/src/internal/dc_reference_exact_sum.hpp"
 #include "../../../dsp/src/internal/dehum_reference_search_budget.hpp"
 #include "../../../dsp/src/internal/dehum_reference_frequency.hpp"
 #include "../../../dsp/src/internal/dehum_reference_plan.hpp"
@@ -114,6 +115,7 @@ private slots:
     void dehumReferenceGQScanComposition();
     void dehumReferenceGQ2NativeMatrix();
     void dehumReferenceGQNominalEvaluation();
+    void dcReferenceExactContributionReducer();
     void dehumHE1RecoveredProjection();
     void dehumHE1BoundedMultiSupportScan();
     void dehumRobustIntervalReference();
@@ -665,6 +667,60 @@ void ParametricEqTest::dehumHE1RecoveredProjection()
 
 
 
+
+
+void ParametricEqTest::dcReferenceExactContributionReducer()
+{
+    using rgsml::dsp::internal::DcReferenceExactSum;
+    using M=DcReferenceExactSum::Magnitude;
+    const auto tiny=std::numeric_limits<double>::denorm_min();
+    const auto huge=(std::numeric_limits<double>::max)();
+    DcReferenceExactSum all;
+    const std::array<double,5> samples{huge,tiny,-huge,1.,-1.};
+    for(double x:samples)QVERIFY(all.add(x,5));
+    M one{};one[0]=1;
+    QVERIFY((all.sum_units()==DcReferenceExactSum::SignedUnits{false,one}));
+    QCOMPARE(all.count(),std::uint64_t{5});
+    QVERIFY(!all.add(0.,5));
+    QVERIFY(!all.add(std::numeric_limits<double>::infinity(),6));
+    QVERIFY(!all.add(std::numeric_limits<double>::quiet_NaN(),6));
+    QCOMPARE(all.count(),std::uint64_t{5});
+    QVERIFY((all.sum_units()==DcReferenceExactSum::SignedUnits{false,one}));
+    for(std::size_t split=0;split<=samples.size();++split){
+        DcReferenceExactSum l,r;
+        for(std::size_t i=0;i<split;++i)QVERIFY(l.add(samples[i],5));
+        for(std::size_t i=samples.size();i>split;--i)QVERIFY(r.add(samples[i-1],5));
+        const auto before=l.sum_units();
+        QVERIFY(!l.merge(r,4));
+        QVERIFY(l.sum_units()==before);
+        QVERIFY(l.merge(r,5));
+        QCOMPARE(l.count(),all.count());
+        QVERIFY(l.sum_units()==all.sum_units());
+    }
+    DcReferenceExactSum negative;
+    QVERIFY(negative.add(-tiny,2));QVERIFY(negative.add(-0.,2));
+    QVERIFY((negative.sum_units()==DcReferenceExactSum::SignedUnits{true,one}));
+    DcReferenceExactSum zero;
+    QVERIFY(zero.add(-0.,2));QVERIFY(zero.add(0.,2));
+    QVERIFY((zero.sum_units()==DcReferenceExactSum::SignedUnits{false,M{}}));
+    // Carry across all 1074 low bits when subtracting one subnormal.
+    DcReferenceExactSum borrow;
+    QVERIFY(borrow.add(1.,2));QVERIFY(borrow.add(-tiny,2));
+    const auto v=borrow.sum_units();
+    QVERIFY(!v.negative);
+    for(std::size_t i=0;i<16;++i)QCOMPARE(v.magnitude[i],(std::numeric_limits<std::uint64_t>::max)());
+    QCOMPARE(v.magnitude[16],(std::uint64_t{1}<<50)-1);
+    for(std::size_t i=17;i<v.magnitude.size();++i)QCOMPARE(v.magnitude[i],std::uint64_t{0});
+    // Exact 2^k units for each binary64 power, no floating partial sum.
+    for(int e=-1074;e<=1023;++e){
+        DcReferenceExactSum single;
+        QVERIFY(single.add(std::ldexp(1.,e),1));
+        M expected{};
+        const auto shift=static_cast<unsigned>(e+1074);
+        expected[shift/64U]=std::uint64_t{1}<<(shift%64U);
+        QVERIFY((single.sum_units()==DcReferenceExactSum::SignedUnits{false,expected}));
+    }
+}
 
 void ParametricEqTest::dehumReferenceGQNominalEvaluation()
 {

@@ -456,6 +456,7 @@ jobs:
             if ($name -eq 'rgsml_parametric_eq_tests' -and !(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::dehumReferenceGQScanComposition\(\)' -Quiet)) { throw 'RP_DEHUM_GQ_SCAN_COMPOSITION_WITNESS_MISSING' }
             if ($name -eq 'rgsml_parametric_eq_tests' -and !(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::dehumReferenceGQ2NativeMatrix\(\)' -Quiet)) { throw 'RP_DEHUM_GQ2_NATIVE_MATRIX_WITNESS_MISSING' }
             if ($name -eq 'rgsml_parametric_eq_tests' -and !(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::dehumReferenceGQNominalEvaluation\(\)' -Quiet)) { throw 'RP_DEHUM_GQ_NOMINAL_EVAL_WITNESS_MISSING' }
+            if ($name -eq 'rgsml_parametric_eq_tests' -and !(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::dcReferenceExactContributionReducer\(\)' -Quiet)) { throw 'RP_DC_EXACT_CONTRIBUTION_REDUCER_WITNESS_MISSING' }
             if ($name -eq 'rgsml_parametric_eq_tests' -and !(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::dehumHE1RecoveredProjection\(\)' -Quiet)) { throw 'RP_DEHUM_HE1_PROJECTION_WITNESS_MISSING' }
             if ($name -eq 'rgsml_parametric_eq_tests' -and !(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::dehumHE1BoundedMultiSupportScan\(\)' -Quiet)) { throw 'RP_DEHUM_HE1_SCAN_WITNESS_MISSING' }
             if ($name -eq 'rgsml_parametric_eq_tests' -and !(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::dehumRobustIntervalReference\(\)' -Quiet)) { throw 'RP_DEHUM_INTERVAL_WITNESS_MISSING' }
