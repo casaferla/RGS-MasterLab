@@ -3448,13 +3448,13 @@ ApplicationWindow {
                                 anchors.margins: 7
                                 spacing: 4
                                 readonly property var modules: [
-                                    { label: "DC OFFSET", glyph: "ah-dc-offset", tint: root.autoHealModuleColors.dc_offset },
-                                    { label: "DEHUM", glyph: "ah-dehum", tint: root.autoHealModuleColors.dehum },
-                                    { label: "DECLIP", glyph: "ah-declip", tint: root.autoHealModuleColors.declip },
-                                    { label: "DENOISE", glyph: "ah-denoise", tint: root.autoHealModuleColors.denoise },
-                                    { label: "DEHISS", glyph: "ah-dehiss", tint: root.autoHealModuleColors.dehiss },
-                                    { label: "DECLICK", glyph: "ah-declick", tint: root.autoHealModuleColors.declick },
-                                    { label: "DECRACKLE", glyph: "ah-decrackle", tint: root.autoHealModuleColors.decrackle }
+                                    { label: "DC", fullName: "DC OFFSET", glyph: "ah-dc-offset", tint: root.autoHealModuleColors.dc_offset },
+                                    { label: "HUM", fullName: "DEHUM", glyph: "ah-dehum", tint: root.autoHealModuleColors.dehum },
+                                    { label: "CLIP", fullName: "DECLIP", glyph: "ah-declip", tint: root.autoHealModuleColors.declip },
+                                    { label: "NOISE", fullName: "DENOISE", glyph: "ah-denoise", tint: root.autoHealModuleColors.denoise },
+                                    { label: "HISS", fullName: "DEHISS", glyph: "ah-dehiss", tint: root.autoHealModuleColors.dehiss },
+                                    { label: "CLICK", fullName: "DECLICK", glyph: "ah-declick", tint: root.autoHealModuleColors.declick },
+                                    { label: "CRACKLE", fullName: "DECRACKLE", glyph: "ah-decrackle", tint: root.autoHealModuleColors.decrackle }
                                 ]
                                 function verifyIndicators() {
                                     if (ahTopIndicators.count !== 4 || ahBottomIndicators.count !== 3
@@ -3509,6 +3509,7 @@ ApplicationWindow {
                                             width: Math.floor((rpWorkspaceContent.width-6)/4)
                                             height: 70
                                             label: modelData.label
+                                            fullName: modelData.fullName
                                             glyph: modelData.glyph
                                             moduleTint: modelData.tint
                                         }
@@ -3526,6 +3527,7 @@ ApplicationWindow {
                                             width: Math.floor((rpWorkspaceContent.width-6)/4)
                                             height: 70
                                             label: modelData.label
+                                            fullName: modelData.fullName
                                             glyph: modelData.glyph
                                             moduleTint: modelData.tint
                                         }

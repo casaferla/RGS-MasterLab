@@ -7,6 +7,7 @@ Item {
     id: root
     property string glyph: ""
     property string label: ""
+    property string fullName: label
     property color moduleTint: "#83B5DA"
     property string activity: "inactive"
     readonly property bool processing: activity === "processing"
@@ -17,7 +18,7 @@ Item {
     implicitHeight: 69
     activeFocusOnTab: false
     Accessible.role: Accessible.StaticText
-    Accessible.name: label + ": " + (processing ? "processing" : applied ? "applied" : "inactive")
+    Accessible.name: fullName + ": " + (processing ? "processing" : applied ? "applied" : "inactive")
     SequentialAnimation on breath {
         running: root.processing && root.visible
         loops: Animation.Infinite
