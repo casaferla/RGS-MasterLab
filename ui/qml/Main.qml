@@ -3511,8 +3511,12 @@ ApplicationWindow {
                                     elide: Text.ElideRight
                                     wrapMode: Text.WordWrap
                                     ToolTip.text: text
-                                    ToolTip.visible: rpH1MeasurementHover.hovered
-                                    HoverHandler { id: rpH1MeasurementHover }
+                                    ToolTip.visible: rpH1MeasurementDwell.ready
+                                    ToolTip.delay: 0
+                                    StudioTooltipDwell {
+                                        id: rpH1MeasurementDwell
+                                        anchors.fill: parent
+                                    }
                                 }
                                 Item { Layout.fillHeight: true }
                                 StudioButton {
