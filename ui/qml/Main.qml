@@ -3571,14 +3571,62 @@ ApplicationWindow {
                                 font.pixelSize: 10
                                 font.weight: Font.DemiBold
                             }
-                            Label {
-                                anchors.centerIn: parent
-                                width: parent.width - 16
-                                text: "Restoration chain not connected"
-                                color: root.textSecondary
-                                horizontalAlignment: Text.AlignHCenter
-                                wrapMode: Text.WordWrap
-                                font.pixelSize: 11
+                            ColumnLayout {
+                                anchors.fill: parent
+                                anchors.topMargin: 30
+                                anchors.leftMargin: 6
+                                anchors.rightMargin: 6
+                                anchors.bottomMargin: 6
+                                spacing: 4
+                                Repeater {
+                                    model: [
+                                        { name: "DC Offset", state: root.appRpDcModel ? root.appRpDcModel.statusText : "Unavailable", tint: "#83B5DA" },
+                                        { name: "Dehum", state: root.appRpH1Readout ? root.appRpH1Readout.statusText : "Not enabled", tint: "#C2A0E9" },
+                                        { name: "Declip", state: "Not available", tint: "#E5BC72" },
+                                        { name: "Denoise", state: "Not available", tint: "#86BFA5" },
+                                        { name: "Dehiss", state: "Not available", tint: "#8FC5D0" },
+                                        { name: "Declick", state: "Not available", tint: "#D9949F" },
+                                        { name: "Decrackle", state: "Not available", tint: "#B7B6DC" }
+                                    ]
+                                    delegate: Rectangle {
+                                        required property var modelData
+                                        Layout.fillWidth: true
+                                        Layout.fillHeight: true
+                                        Layout.minimumHeight: 25
+                                        color: root.surface
+                                        border.color: root.border
+                                        radius: 3
+                                        RowLayout {
+                                            anchors.fill: parent
+                                            anchors.margins: 4
+                                            spacing: 5
+                                            Rectangle {
+                                                Layout.preferredWidth: 3
+                                                Layout.fillHeight: true
+                                                color: modelData.tint
+                                                radius: 1
+                                            }
+                                            ColumnLayout {
+                                                Layout.fillWidth: true
+                                                spacing: 0
+                                                Label {
+                                                    Layout.fillWidth: true
+                                                    text: modelData.name
+                                                    color: root.textPrimary
+                                                    font.pixelSize: 10
+                                                    elide: Text.ElideRight
+                                                }
+                                                Label {
+                                                    Layout.fillWidth: true
+                                                    text: modelData.state
+                                                    color: root.textSecondary
+                                                    font.pixelSize: 9
+                                                    elide: Text.ElideRight
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
