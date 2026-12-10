@@ -12987,8 +12987,37 @@ void ProjectSessionTest::rpDcPrototypeArchiveRoundtrip()
         QVERIFY(!competingSource.open(QIODevice::ReadWrite));
         QCOMPARE(openAdmissions,0);
         QCOMPARE(saveAdmissions,0);
+        // Native empty-owner Project transaction, not a physical M18 witness.
+        archiveOwner.previewController->set_snapshot_provider([&]{
+            return archiveOwner.selector.prepared_realization_snapshot();});
+        archiveOwner.source.set_private_m18_source_batch_begin([]{
+            return core::Result<std::shared_ptr<const void>>::success(std::make_shared<const int>(1));});
+        archiveOwner.source.set_private_m18_source_candidate_preflight([&](const audio::SourceResource& candidate){
+            auto* active=archiveOwner.project.private_rp_reopen_source_dispatch();
+            return active?active->preflight(archiveOwner.selector,archiveOwner.source,candidate):
+                core::Status::failure(core::Error{core::ErrorCode::InvalidState,"TEST_NO_OFFER"});});
+        archiveOwner.source.set_private_m18_checked_source_committed_handler([&](const core::ResourceReference& resource){
+            auto* active=archiveOwner.project.private_rp_reopen_source_dispatch();
+            if(!active)return core::Status::failure(core::Error{core::ErrorCode::InvalidState,"TEST_NO_OFFER"});
+            const auto* probed=archiveOwner.source.source_resource();
+            archiveOwner.region.source_committed(probed->wav_info().frame_count(),probed->wav_info().audio_format().sample_rate());
+            return active->consume(archiveOwner.selector,archiveOwner.source,resource);
+        });
+        QVERIFY(!archiveOwner.project.commit_private_rp_reopen(*offer.value(),epoch,false));
+        QVERIFY(!archiveOwner.project.commit_private_rp_reopen(*offer.value(),epoch+1U,true));
+        QCOMPARE(openAdmissions,0);
+        QVERIFY(archiveOwner.project.commit_private_rp_reopen(*offer.value(),epoch,true));
+        QCOMPARE(openAdmissions,1);
+        QVERIFY(offer.value()->installed_pair_current());
+        QVERIFY(archiveOwner.source.has_source()&&archiveOwner.selector.raw_available());
+        QCOMPARE(rp_native_pcm_sha256_v1(archiveOwner.selector.prepared_realization_snapshot()->view()),
+            recipe.value()->prepared_digest());
+        QVERIFY(!archiveOwner.project.can_save_project());
+        QVERIFY(!archiveOwner.project.commit_private_rp_reopen(*offer.value(),epoch,true));
+        QCOMPARE(openAdmissions,1);
+        QCOMPARE(saveAdmissions,0);
     }
-    QCOMPARE(resources.collect(),std::size_t{2});
+    QCOMPARE(resources.outstanding(),std::size_t{2});
     // Do not open the non-issuing test archive as if the repair had
     // already been reconstructed, or mutate the current live source.
     const auto sourceOwner=session.source.source_resource()->reference();

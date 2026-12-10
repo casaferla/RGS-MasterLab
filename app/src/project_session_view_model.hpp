@@ -194,6 +194,10 @@ public:
     // envelope against the exact, guarded AutoHeal reconstruction offer.
     [[nodiscard]] bool preflight_private_rp_reopen(
         const internal::RpDcReopenSourceDispatch& offer,std::uint64_t epoch);
+    // Native development commit, restricted to an initially empty owner.
+    // No public picker, issuing archive, or implicit permission.
+    [[nodiscard]] bool commit_private_rp_reopen(
+        internal::RpDcReopenSourceDispatch& offer,std::uint64_t epoch,bool explicitOwnerChoice);
     [[nodiscard]] bool is_committing_project_open() const noexcept { return isCommittingProjectOpen_; }
     // Borrowed only while the real Project-owned SOURCE child is executing.
     // No QML exposure, no registration outside the synchronous transaction.
@@ -397,7 +401,7 @@ private:
     // Native archive already loaded by the public entry; never reacquire
     // the Project-operation guard or reread the selected path here.
     [[nodiscard]] bool open_loaded_ordinary_project(project::ProjectSnapshot* ordinary,
-        const internal::RpDcReopenSourceDispatch* preflightOnly=nullptr);
+        internal::RpDcReopenSourceDispatch* reopen=nullptr,bool preflightOnly=true);
     [[nodiscard]] core::Status adopt_project_source(audio::SourceResource candidate,
         const std::shared_ptr<const void>& projectBatch,
         internal::RpDcReopenSourceDispatch* reopen=nullptr);
@@ -448,6 +452,7 @@ private:
     UuidFactory uuidFactory_;
     bool isCommittingProjectOpen_{false};
     internal::RpDcReopenSourceDispatch* rpReopenSourceDispatch_{nullptr};
+    bool rpReopenQuarantined_{false};
     // Product session-local M12 ownership epoch. Not a project schema
     // revision or a DSP parameter counter. Invalidates M13 worker
     // results across Undo/Redo and identical-source Project reopen.

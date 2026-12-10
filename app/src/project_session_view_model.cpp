@@ -718,6 +718,7 @@ bool ProjectSessionViewModel::private_rp_prepared_replacement_available(
 
 bool ProjectSessionViewModel::can_save_project() const
 {
+    if(rpReopenQuarantined_||(opened_&&internal::rp_has_nonissuing_prototype(opened_->document())))return false;
     // A runtime repair changes the source-derived PCM, not the original
     // file. Until its exact recipe is serializable, refuse SaveAs rather
     // than create a project that reopens with different audio.
@@ -1618,19 +1619,38 @@ bool ProjectSessionViewModel::preflight_private_rp_reopen(
     M18ScopedProjectOperation operation{&m18ProjectOperationActive_};
     // Borrow the exact immutable archive, including optional entries.
     // No additional archive or PCM copy is needed for preflight.
-    return open_loaded_ordinary_project(nullptr,&offer);
+    return open_loaded_ordinary_project(nullptr,const_cast<internal::RpDcReopenSourceDispatch*>(&offer),true);
+}
+
+bool ProjectSessionViewModel::commit_private_rp_reopen(
+    internal::RpDcReopenSourceDispatch& offer,std::uint64_t epoch,bool explicitOwnerChoice)
+{
+    if(!explicitOwnerChoice||!private_rp_reopen_epoch_current(epoch)||
+       !offer.belongs_to_project(*this,epoch)||offer.source_!=source_||
+       !offer.archive_||!offer.selector_||!previewController_||
+       !previewController_->snapshot_provider()||!masteringChainState_||!playback_||
+       source_->has_source()||opened_||offer.selector_->prepared_available()||
+       offer.selector_->gold_available()||gold_->has_gold()||rpReopenQuarantined_||
+       previewController_->snapshot_provider()()||
+       previewController_->has_private_m12_product_preview_ticket()||
+       previewController_->private_manual_transfer_preview_ticket()||
+       !source_->m18_source_batch_installed()||!source_->m18_checked_source_committed_installed())
+        return false;
+    // The first native witness deliberately excludes replacing an existing
+    // project and restoring independent REFERENCE. Do not claim rollback
+    // across existing Product consumers before they are qualified.
+    if(offer.archive_->document().references.activeReferenceId)return false;
+    M18ScopedProjectOperation operation{&m18ProjectOperationActive_};
+    return open_loaded_ordinary_project(nullptr,&offer,false);
 }
 
 bool ProjectSessionViewModel::open_loaded_ordinary_project(project::ProjectSnapshot* ordinary,
-    const internal::RpDcReopenSourceDispatch* preflightOnly)
+    internal::RpDcReopenSourceDispatch* reopen,bool preflightOnly)
 {
-    // Exactly one input: a movable ordinary archive or an immutable
-    // guarded Restore offer. The latter must return before any lease.
-    if((ordinary!=nullptr)==(preflightOnly!=nullptr)||
-       (preflightOnly&&!preflightOnly->archive_))return false;
-    const auto& opened=preflightOnly?*preflightOnly->archive_:*ordinary;
+    if((ordinary!=nullptr)==(reopen!=nullptr)||(reopen&&!reopen->archive_))return false;
+    const auto& opened=reopen?*reopen->archive_:*ordinary;
     std::optional<project::ProjectDocument> ordinaryProjection;
-    if(preflightOnly){
+    if(reopen){
         auto projection=internal::RpDcProjectCarrier::ordinary_preflight_document(opened.document());
         if(!projection||has_future_semantics(*projection.value()))return false;
         ordinaryProjection.emplace(std::move(*projection.value()));
@@ -1829,10 +1849,17 @@ bool ProjectSessionViewModel::open_loaded_ordinary_project(project::ProjectSnaps
     // physical Project lease. It neither consumes the offer nor permits
     // SOURCE/DEVICE/MASTER or Project publication. Use the same parsed
     // output preferences, region checks and MASTER factories as ordinary Open.
-    if(preflightOnly){
-        return !linkedRequested&&!transferRequested&&
-            preflightOnly->ready_for_project(*preflightOnly->selector_,*source_,
-                preflightOnly->archive_,*sourceCandidate.value());
+    std::optional<project::ProjectSnapshot> repairPublication;
+    if(reopen){
+        if(linkedRequested||transferRequested||
+           !reopen->ready_for_project(*reopen->selector_,*source_,reopen->archive_,*sourceCandidate.value()))
+            return false;
+        if(preflightOnly)return true;
+        // Allocate the retained project snapshot before the physical lease.
+        // Never publish the repair-stripped validation projection.
+        repairPublication.emplace(opened);
+        if(!m18CanonicalEpochProbe_||!m18CanonicalEpochProbe_(reopen->epoch_)||
+           !reopen->belongs_to_project(*this,reopen->epoch_))return false;
     }
 
     // Source/Gold/MASTER/chain/project identity all change below this
@@ -1904,6 +1931,10 @@ bool ProjectSessionViewModel::open_loaded_ordinary_project(project::ProjectSnaps
             reopeningReplay=std::move(preflight.value()->replay);
         }
     }
+    // A native repair transaction that reaches destructive mutation is
+    // quarantined until the complete Project publication succeeds.
+    // The ordinary recovery path can replace this state; no rollback claim.
+    if(reopen)rpReopenQuarantined_=true;
     isCommittingProjectOpen_ = true;
     auto stopped = playback_->stop_and_clear();
     if (!stopped) {
@@ -1922,10 +1953,16 @@ bool ProjectSessionViewModel::open_loaded_ordinary_project(project::ProjectSnaps
         previewController_->set_private_m12_product_preview_ticket({});
 
     const auto adoptedSource=
-        adopt_project_source(std::move(*sourceCandidate.value()),projectMutationBatch);
+        adopt_project_source(std::move(*sourceCandidate.value()),projectMutationBatch,reopen);
     if(!adoptedSource) {
         isCommittingProjectOpen_=false;
         publish_error(*adoptedSource.error());
+        return false;
+    }
+    if(reopen&&(!reopen->installed()||!reopen->installed_pair_current())){
+        isCommittingProjectOpen_=false;
+        (void)playback_->stop_and_clear();
+        publish_error(core::Error{core::ErrorCode::InvalidState,"RP_REOPEN_PROJECT_PAIR_NOT_INSTALLED"});
         return false;
     }
     if (masterOutputRateState_) {
@@ -2077,7 +2114,7 @@ bool ProjectSessionViewModel::open_loaded_ordinary_project(project::ProjectSnaps
                     std::move(*ticket.value())));
         }
     }
-    if (previewController_) {
+    if (previewController_&&!reopen) {
         previewController_->request_preview();
     }
 
@@ -2096,7 +2133,8 @@ bool ProjectSessionViewModel::open_loaded_ordinary_project(project::ProjectSnaps
     // Publish the validated WAV preference only after the entire
     // Project/source/chain commit succeeded under the M18 physical lease.
     m18OutputPreference_=std::move(*m18Choice.value());
-    opened_.emplace(std::move(*ordinary));
+    if(reopen)opened_.emplace(std::move(*repairPublication));
+    else opened_.emplace(std::move(*ordinary));
     // The previous controller's Undo/Redo must never be applicable
     // across a different Project Open, even with identical SOURCE WAV.
     m12UndoHistory_.clear();
@@ -2164,6 +2202,8 @@ bool ProjectSessionViewModel::open_loaded_ordinary_project(project::ProjectSnaps
             "Project opened in degraded mode; unsupported processing is not active.")
             :QStringLiteral("Project opened.");
     }
+    if(reopen)statusText_=QStringLiteral("AutoHeal reopened (native development; saving disabled).");
+    rpReopenQuarantined_=false;
     autoMatchAmounts_=std::move(*amountChoice.value());
     ++m12ProductOwnershipEpoch_;
     emit autoMatchAmountsChanged();
@@ -3851,6 +3891,10 @@ void ProjectSessionViewModel::saveProjectAs(const QUrl& selectedFile)
     M18ScopedProjectOperation singleWriter{
         m18Guarded?&m18ProjectOperationActive_:nullptr};
     Q_UNUSED(singleWriter);
+    if(rpReopenQuarantined_||(opened_&&internal::rp_has_nonissuing_prototype(opened_->document()))){
+        publish_error(core::Error{core::ErrorCode::UnsupportedOperation,"RP_PROTOTYPE_ARCHIVE_NOT_ISSUING"});
+        return;
+    }
     if(previewController_&&previewController_->snapshot_provider()){
         const auto prepared=previewController_->snapshot_provider()();
         if(prepared&&prepared->runtime_restore_candidate()){

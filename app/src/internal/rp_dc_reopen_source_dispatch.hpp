@@ -45,6 +45,13 @@ public:
     }
     // A consumed offer alone is not evidence that adoption succeeded.
     [[nodiscard]] bool installed()const noexcept{return installed_;}
+    [[nodiscard]] bool installed_pair_current()const {
+        if(!installed_||QThread::currentThread()!=selector_->thread())return false;
+        const auto raw=selector_->raw_source_snapshot();
+        const auto prepared=selector_->prepared_realization_snapshot();
+        return raw&&raw->pcm&&raw->pcm==installedRaw_.lock()&&
+            prepared&&prepared==installedPrepared_.lock();
+    }
     [[nodiscard]] bool belongs_to_project(const ProjectSessionViewModel& project,
         std::uint64_t epoch)const noexcept {
         return project_==&project&&epoch_==epoch&&staged_&&!checked_&&!installed_&&files_current();
@@ -80,6 +87,7 @@ public:
             return core::Status::failure(error("RP_REOPEN_DISPATCH_SOURCE_MISMATCH"));
         const auto status=request_.adopt_inactive_for_owner(selector,archive_,*probed,*staged);
         installed_=static_cast<bool>(status);
+        if(installed_){installedRaw_=staged->raw();installedPrepared_=staged->prepared();}
         return status;
     }
 private:
@@ -106,6 +114,8 @@ private:
     const ProjectSessionViewModel* project_{nullptr};
     RpReopenFileGuard::Ptr archiveGuard_,sourceGuard_;
     std::uint64_t epoch_{};
+    std::weak_ptr<const audio::AudioBuffer> installedRaw_;
+    std::weak_ptr<const render::RenderResult> installedPrepared_;
     bool checked_{false};
     bool installed_{false};
 };
