@@ -355,4 +355,29 @@ std::optional<std::vector<double>> declip_crop_staged_region_reference(
         return out;
     }catch(...){return {};}
 }
+
+std::optional<DeclipHermiteStageReference> declip_hermite_stage_reference(
+    std::span<const double> left,std::span<const double> right,std::size_t length,
+    double peak_ratio,double energy_ratio,const std::atomic<bool>* cancel)
+{
+    if(stopped(cancel)||!declip_reference_rn_environment()||length==0||
+       !std::isfinite(peak_ratio)||peak_ratio<0.0||
+       !std::isfinite(energy_ratio)||energy_ratio<0.0||
+       !finite_samples(left)||!finite_samples(right))return {};
+    DeclipHermiteStageReference result;
+    if(left.empty()||right.empty()){
+        if(stopped(cancel))return {};
+        result.missing_endpoint=true;
+        return result;
+    }
+    auto prediction=declip_hermite_prediction_reference(left,right,length,cancel);
+    if(stopped(cancel))return {};
+    if(!prediction)return result; // no claim of a specific failure cause
+    result.prediction_evaluated=true;
+    result.guard=declip_hermite_raw_guard_reference(left,right,*prediction,peak_ratio,energy_ratio,cancel);
+    if(stopped(cancel))return {};
+    if(result.guard&&result.guard->peak_pass&&result.guard->energy_pass)
+        result.safe_prediction=std::move(prediction);
+    return result;
+}
 }

@@ -64,4 +64,18 @@ struct DeclipReferenceInterval final { std::size_t start,end; };
     std::span<const double> node_input,DeclipReferenceInterval original_region,
     std::span<const double> staged_full_region,DeclipReferenceInterval scope,
     DeclipReferenceInterval window,const std::atomic<bool>* cancellation=nullptr);
+
+// Private mathematical Hermite stage, only after an independent caller has
+// established the need for this path. No inference of fallback permission.
+// Absent endpoint is distinct from failure to evaluate a numerical stage.
+struct DeclipHermiteStageReference final {
+    bool missing_endpoint=false;
+    bool prediction_evaluated=false;
+    std::optional<DeclipRawGuardReference> guard;
+    std::optional<std::vector<double>> safe_prediction;
+};
+[[nodiscard]] std::optional<DeclipHermiteStageReference> declip_hermite_stage_reference(
+    std::span<const double> chronological_left,std::span<const double> chronological_right,
+    std::size_t length,double peak_ratio,double energy_ratio,
+    const std::atomic<bool>* cancellation=nullptr);
 }

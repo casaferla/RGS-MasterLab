@@ -95,6 +95,7 @@ private slots:
     void declipHermiteFullRegionReference();
     void declipFusionAndAmountReference();
     void declipFullRegionScatterReference();
+    void declipHermiteGuardedStageReference();
     void multibandEqCapacityAndCascadeEquivalence();
     void routingAndMidSideMath();
     void canonicalChunkSizesInvariance();
@@ -109,6 +110,32 @@ private slots:
 
 
 
+
+
+void ParametricEqTest::declipHermiteGuardedStageReference()
+{
+    using namespace rgsml::dsp::internal;
+    const std::array<double,1> left{0.25},right{0.75};
+    const auto safe=declip_hermite_stage_reference(left,right,3,2.0,2.0);
+    QVERIFY(safe&&!safe->missing_endpoint&&safe->prediction_evaluated);
+    QVERIFY(safe->guard&&safe->guard->peak_pass&&safe->guard->energy_pass&&safe->safe_prediction);
+    const auto raw=declip_hermite_prediction_reference(left,right,3);
+    QVERIFY(raw&&*raw==*safe->safe_prediction);
+    const auto unsafe=declip_hermite_stage_reference(left,right,3,0.5,2.0);
+    QVERIFY(unsafe&&unsafe->prediction_evaluated&&unsafe->guard&&!unsafe->guard->peak_pass);
+    QVERIFY(!unsafe->safe_prediction);
+    const auto missing=declip_hermite_stage_reference({},right,3,2.0,2.0);
+    QVERIFY(missing&&missing->missing_endpoint&&!missing->prediction_evaluated&&!missing->guard&&!missing->safe_prediction);
+    const std::array<double,3> huge{0.,0.,(std::numeric_limits<double>::max)()};
+    std::feclearexcept(FE_ALL_EXCEPT);
+    const auto unknown=declip_hermite_stage_reference(huge,right,3,2.0,2.0);
+    QVERIFY(unknown&&!unknown->missing_endpoint&&!unknown->prediction_evaluated&&!unknown->guard&&!unknown->safe_prediction);
+    QCOMPARE(std::fetestexcept(FE_OVERFLOW|FE_INVALID|FE_DIVBYZERO),0);
+    std::feclearexcept(FE_ALL_EXCEPT);
+    QVERIFY(!declip_hermite_stage_reference(left,right,3,-1.0,2.0));
+    std::atomic<bool> cancel{true};
+    QVERIFY(!declip_hermite_stage_reference(left,right,3,2.0,2.0,&cancel));
+}
 
 void ParametricEqTest::declipFullRegionScatterReference()
 {
