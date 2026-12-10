@@ -2973,6 +2973,7 @@ ApplicationWindow {
                                         && rpAnalyzeDc.enabled === (!!root.appRpDcModel && root.appRpDcModel.canAnalyze)
                                         && (auditionSelector.rawAvailable || !rpAnalyzeDc.enabled)
                                         && verifyH1ReadoutLayout()
+                                        && rpEditorSurface.verifyLayout()
                                 }
                                 if (!totalAmount.geometryValid(adaptiveContextWorkspace)
                                     || amountDomains.count !== 4
@@ -3851,35 +3852,19 @@ ApplicationWindow {
                         visible: root.masteringWorkspace && !root.editorDetached
                         target: root.dockedEditorHost
                     }
-                    Rectangle {
+                    AutoHealEditor {
                         id: rpEditorSurface
                         objectName: "rpEditorSurface"
                         anchors.fill: parent
                         visible: !root.masteringWorkspace
-                        color: root.surface
-                        border.color: root.border
-                        radius: 6
-                        Column {
-                            anchors.centerIn: parent
-                            width: Math.min(parent.width - 24, 380)
-                            spacing: 10
-                            Label {
-                                width: parent.width
-                                text: "RESTORE"
-                                font.pixelSize: 16
-                                font.weight: Font.DemiBold
-                                color: workspaceAccentTheme.rpPrimary
-                                horizontalAlignment: Text.AlignHCenter
-                            }
-                            Label {
-                                width: parent.width
-                                text: "Restoration diagnostics are not yet connected. Mastering settings and detached editors are retained."
-                                color: root.textSecondary
-                                wrapMode: Text.WordWrap
-                                horizontalAlignment: Text.AlignHCenter
-                                font.pixelSize: 12
-                            }
-                        }
+                        waveformModel: typeof autoHealWaveform !== "undefined" ? autoHealWaveform : null
+                        dcModel: root.appRpDcModel
+                        h1Model: root.appRpH1Readout
+                        accent: workspaceAccentTheme.rpPrimary
+                        foreground: root.textPrimary
+                        secondary: root.textSecondary
+                        panelColor: root.panel
+                        borderColor: root.border
                     }
                     // Placeholder occupies exactly the same geometry with
                     // or without a detached editor: NO unrelated reflow.
