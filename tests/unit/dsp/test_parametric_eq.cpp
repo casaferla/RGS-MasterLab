@@ -10,6 +10,7 @@
 #include "../../../dsp/src/internal/dehum_reference_frequency.hpp"
 #include "../../../dsp/src/internal/dehum_reference_plan.hpp"
 #include "../../../dsp/src/internal/dehum_reference_spectral_peaks.hpp"
+#include "../../../analysis/src/internal/dehum_he1_reference.hpp"
 #include "../../../dsp/src/internal/dehum_robust_interval.hpp"
 #include "../../../dsp/src/internal/noise_reference_grid.hpp"
 #include "../../../dsp/src/internal/noise_reference_kernel.hpp"
@@ -105,6 +106,7 @@ private slots:
     void dehumReferenceConditionalSpectralPeaks();
     void dehumReferenceDisjointSpectralSets();
     void dehumReferenceExactBandProjection();
+    void dehumHE1RecoveredProjection();
     void dehumRobustIntervalReference();
     void noiseReferenceCanonicalGrid();
     void noiseReferenceFullTapAndProfile();
@@ -571,6 +573,48 @@ void ParametricEqTest::dehumRobustIntervalReference()
 
 
 
+
+
+void ParametricEqTest::dehumHE1RecoveredProjection()
+{
+    using rgsml::analysis::internal::dehum_he1_projection;
+    const std::array<double,3> f{49.125,50.,50.875};
+    for(const auto fs:{44100ULL,48000ULL,88200ULL,96000ULL,176400ULL,192000ULL}){
+        const std::size_t n=static_cast<std::size_t>(fs/20);
+        std::vector<double> x(n+4,0.);
+        for(std::size_t j=0;j<n;++j)
+            x[j+2]=.04*std::sin(2.*std::numbers::pi*50.*static_cast<double>(j)/static_cast<double>(fs))
+                   +.015*std::cos(2.*std::numbers::pi*87.3*static_cast<double>(j)/static_cast<double>(fs));
+        const auto result=dehum_he1_projection(x,2,n+2,fs,f,n*f.size());
+        QVERIFY(result&&result->size()==f.size());
+        // Independent nominal complex-sum oracle, sin^2 periodic Hann,
+        // unscaled input and negative exponent, not the historic loop.
+        for(std::size_t k=0;k<f.size();++k){
+            std::complex<double> sum{};
+            double ws=0.;
+            for(std::size_t j=0;j<n;++j){
+                const auto i=static_cast<double>(j);
+                const double s=std::sin(std::numbers::pi*i/static_cast<double>(n));
+                const double window=s*s;
+                ws+=window;
+                sum+=window*x[j+2]*std::polar(1.,-2.*std::numbers::pi*f[k]*i/static_cast<double>(fs));
+            }
+            const auto expected=2.*std::abs(sum)/ws;
+            QVERIFY(std::abs((*result)[k]-expected)<=2e-14);
+        }
+        QVERIFY(!dehum_he1_projection(x,2,n+2,fs,f,n*f.size()-1));
+        x[0]=std::numeric_limits<double>::quiet_NaN();
+        QVERIFY(!dehum_he1_projection(x,2,n+2,fs,f,n*f.size()));
+    }
+    const std::array<double,4> silent{};
+    const auto zero=dehum_he1_projection(silent,0,4,44100,f,12);
+    QVERIFY((zero&&*zero==std::vector<double>{0.,0.,0.}));
+    QVERIFY(!dehum_he1_projection(silent,0,4,32000,f,12));
+    auto bad=f;bad[2]=bad[1];
+    QVERIFY(!dehum_he1_projection(silent,0,4,44100,bad,12));
+    std::atomic<bool> cancel{true};
+    QVERIFY(!dehum_he1_projection(silent,0,4,44100,f,12,&cancel));
+}
 
 void ParametricEqTest::dehumReferenceExactBandProjection()
 {
