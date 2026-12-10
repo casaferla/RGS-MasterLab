@@ -356,3 +356,6 @@ Chat 138: CI347 PASS; promoted +3/-0 602f71a, CI348 run 48486300500. Writer nati
 
 
 Writer follow-up: remove const_cast on private preflight, explicit final pair readback via preview provider; on destructive native failure stop transport under still-held Project lease and keep SaveAs quarantine. Test also direct SaveAs refusal and real PCM destruction before resource-ledger collection; no claim of rollback or live replacement. Uncompiled/unqualified.
+
+
+Chat 138 CI348 PASS verified 602f71a; promoted +2/-0 4a24f42, CI349 run 48499718184. New writer adds native physical M18 fanout witness for restricted empty-owner archive reopen, checked actual Project/SOURCE batch, callback sees exclusive lease, exactly one epoch and Project/SOURCE/MASTER generation transition, RAW/PREPARED digest exact, SaveAs refused, duplicate refused, actual PCM retirement. Fake device and native fixture, NOT full Product UI/physical audio witness or live replacement. No new issuing format. Parallel Dehum H1 start and P1-P3 authority recorded in L4_AUTOHEAL_DEHUM_ENTRY_20261210.md. Uncompiled/unqualified.

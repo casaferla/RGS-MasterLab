@@ -13025,6 +13025,60 @@ void ProjectSessionTest::rpDcPrototypeArchiveRoundtrip()
     QCOMPARE(resources.outstanding(),std::size_t{2});
     archiveOwnerStorage.reset();
     QCOMPARE(resources.collect(),std::size_t{2});
+    {
+        // Real physical M18 owner lease; still a native development
+        // witness using a fake audio sink, not the Windows device GUI.
+        using namespace platform::windows::internal;
+        const M18ProductExportIdentity identity{11U,12U,13U,0U,48000U,2U};
+        auto authority=std::make_shared<M18ProductEpochTicketAuthority>(150U,identity);
+        M18OwnerMutationFanout fanout{authority,150U,identity};
+        Session physical;
+        physical.selector.set_private_m18_mutation_admission(fanout.status_admission());
+        physical.source.set_private_m18_source_batch_begin(fanout.source_commit_batch());
+        physical.project.set_private_m18_project_open_batch_begin(fanout.project_open_batch());
+        physical.project.set_private_m18_project_save_batch_begin(fanout.project_save_batch());
+        physical.project.set_private_canonical_epoch_probe(fanout.canonical_epoch_probe());
+        physical.previewController->set_snapshot_provider([&]{
+            return physical.selector.prepared_realization_snapshot();});
+        physical.source.set_private_m18_source_candidate_preflight([&](const audio::SourceResource& candidate){
+            auto* active=physical.project.private_rp_reopen_source_dispatch();
+            return active?active->preflight(physical.selector,physical.source,candidate):
+                core::Status::failure(core::Error{core::ErrorCode::InvalidState,"TEST_NO_PHYSICAL_OFFER"});});
+        bool underLease=false;
+        physical.source.set_private_m18_checked_source_committed_handler([&](const core::ResourceReference& resource){
+            auto* active=physical.project.private_rp_reopen_source_dispatch();
+            const auto snap=fanout.current_owner_snapshot();
+            underLease=snap&&snap->epoch==151U&&!fanout.can_install_full_product_guards();
+            if(!active)return core::Status::failure(core::Error{core::ErrorCode::InvalidState,"TEST_NO_PHYSICAL_OFFER"});
+            const auto* probed=physical.source.source_resource();
+            physical.region.source_committed(probed->wav_info().frame_count(),probed->wav_info().audio_format().sample_rate());
+            return active->consume(physical.selector,physical.source,resource);
+        });
+        RpDcProjectReopenSession physicalReopen{physical.project,physical.selector,physical.source,resources};
+        const auto a=sample(),b=sample();
+        QVERIFY(physicalReopen.start(url,*block.value(),150U,ordinary->chain_revision(),true,true,
+            RpDcProjectReopenSession::Profile::balanced,a,a.at,b,b.at));
+        QTRY_VERIFY((physicalReopen.poll(150U,true),!physicalReopen.busy()));
+        auto offer=physicalReopen.take_offer(150U,true,true);
+        QVERIFY(offer);
+        QVERIFY(!physical.project.commit_private_rp_reopen(*offer.value(),150U,false));
+        QCOMPARE(fanout.current_owner_snapshot()->epoch,150U);
+        QVERIFY(physical.project.commit_private_rp_reopen(*offer.value(),150U,true));
+        QVERIFY(underLease&&offer.value()->installed_pair_current());
+        const auto after=fanout.current_owner_snapshot();
+        QVERIFY(after);
+        QCOMPARE(after->epoch,151U);
+        QCOMPARE(after->identity.source_generation,identity.source_generation+1U);
+        QCOMPARE(after->identity.project_generation,identity.project_generation+1U);
+        QCOMPARE(after->identity.master_generation,identity.master_generation+1U);
+        QVERIFY(!physical.project.can_save_project());
+        QVERIFY(!physical.selector.processed_available());
+        QCOMPARE(rp_native_pcm_sha256_v1(physical.selector.raw_source_snapshot()->pcm->view()),recipe.value()->raw_digest());
+        QCOMPARE(rp_native_pcm_sha256_v1(physical.selector.prepared_realization_snapshot()->view()),recipe.value()->prepared_digest());
+        QVERIFY(!physical.project.commit_private_rp_reopen(*offer.value(),150U,true));
+        QCOMPARE(fanout.current_owner_snapshot()->epoch,151U);
+    }
+    QCOMPARE(resources.collect(),std::size_t{2});
     // Do not open the non-issuing test archive as if the repair had
     // already been reconstructed, or mutate the current live source.
     const auto sourceOwner=session.source.source_resource()->reference();
