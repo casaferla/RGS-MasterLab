@@ -6,6 +6,7 @@
 #include "../../../dsp/src/internal/impulse_reference_geometry.hpp"
 #include "../../../dsp/src/internal/dehum_reference_selection.hpp"
 #include "../../../dsp/src/internal/dehum_robust_interval.hpp"
+#include "../../../dsp/src/internal/noise_reference_grid.hpp"
 #include <bit>
 #include <numbers>
 
@@ -78,6 +79,7 @@ private slots:
     void impulseReferenceDependencyComponents();
     void dehumReferenceCertifiedSubsetSelection();
     void dehumRobustIntervalReference();
+    void noiseReferenceCanonicalGrid();
     void multibandEqCapacityAndCascadeEquivalence();
     void routingAndMidSideMath();
     void canonicalChunkSizesInvariance();
@@ -88,6 +90,49 @@ private slots:
     void rejectsInvalidAndNonFinite();
     void rejectionAtomicityAndPreparedState();
 };
+
+void ParametricEqTest::noiseReferenceCanonicalGrid()
+{
+    using namespace rgsml::dsp::internal;
+    for(std::int64_t window:{4,8,12,16,20,32})for(std::int64_t tap=1;tap<=41;++tap){
+        const auto grid=NoiseReferenceGrid::create(tap,window);
+        QVERIFY(grid);
+        QCOMPARE(grid->hop(),window/4);
+        QCOMPARE(grid->first_index(),std::int64_t{-3});
+        for(std::int64_t n=0;n<tap;++n){
+            std::int64_t count=0;
+            double norm=0.0;
+            for(auto j=grid->first_index();j<=grid->last_index();++j){
+                const auto f=grid->frame(j);
+                QVERIFY(f&&f->read_begin>=0&&f->read_end<=tap);
+                if(n>=f->read_begin&&n<f->read_end){
+                    ++count;
+                    const auto m=n-f->start;
+                    const double win=(1.0-std::cos(2.0*std::numbers::pi*
+                        static_cast<double>(m)/static_cast<double>(window)))/2.0;
+                    norm+=win*win;
+                }
+            }
+            QCOMPARE(count,std::int64_t{4});
+            QVERIFY(std::abs(norm-1.5)<1e-14);
+        }
+        QVERIFY(!grid->frame(-4));
+        QVERIFY(!grid->frame(grid->last_index()+1));
+    }
+    const auto grid=NoiseReferenceGrid::create(64,12);
+    QVERIFY(grid);
+    const std::array<std::int64_t,3> valid{3,6,12};
+    QVERIFY(grid->profile_support_valid(3,24,valid));
+    const std::array<std::int64_t,2> duplicate{3,3},noncanonical{4,6},partial{3,15},padding{-3,0};
+    QVERIFY(!grid->profile_support_valid(3,24,duplicate));
+    QVERIFY(!grid->profile_support_valid(3,24,noncanonical));
+    QVERIFY(!grid->profile_support_valid(3,24,partial));
+    QVERIFY(!grid->profile_support_valid(0,24,padding));
+    QVERIFY(!grid->profile_support_valid(0,24,{}));
+    QVERIFY(!NoiseReferenceGrid::create(0,4));
+    QVERIFY(!NoiseReferenceGrid::create(64,6));
+    QVERIFY(!NoiseReferenceGrid::create((std::numeric_limits<std::int64_t>::max)(),4));
+}
 
 void ParametricEqTest::dehumRobustIntervalReference()
 {
