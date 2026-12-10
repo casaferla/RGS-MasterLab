@@ -320,3 +320,6 @@ Chat 138: CI343 Product PASS; promoted previous four commits to CI344 (not yet q
 
 
 Writer: factor a common local archive loader from ordinary Project Open; add a read-only guarded Project-owner prototype capture returning one immutable shared ProjectSnapshot moved from the actual archive reader (no optional-entry duplication), refusing nonprototype and referenceMatch payload. Test separate exact owner identities, missing batch guards, nonprototype rejection, no SOURCE/PCM/physical mutation admission. No public activation or SaveAs. The real Project Open preflight/lease/consumer retirement and issuing format still pending.
+
+
+Chat 138: CI344 failed solely at observed build diagnostic C3445 in rp_dc_reopen_source_dispatch.hpp:67, corrected in prior writer 4cb37e8. Promoted exact 6e3bb83 (+4/-0), CI345 run 48477698717 queued/in progress. New writer: split public path/read/operation guard from the existing synchronous ordinary Project transaction, moving the already loaded snapshot into private owner method. No new caller, no additional disk read, no change to prototype refusal or ordinary lease/preflight order. Prepares subsequent exact archive reuse without duplicating Open implementation; not yet a Restore activation. Uncompiled/unqualified.

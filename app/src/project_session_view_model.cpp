@@ -1602,7 +1602,12 @@ void ProjectSessionViewModel::openProject(const QUrl& selectedFile)
     }
     auto opened=read_local_project_archive(selectedFile);
     if(!opened){publish_error(*opened.error());return;}
-    const auto& doc = opened.value()->document();
+    open_loaded_ordinary_project(std::move(*opened.value()));
+}
+
+void ProjectSessionViewModel::open_loaded_ordinary_project(project::ProjectSnapshot opened)
+{
+    const auto& doc=opened.document();
     if(internal::rp_has_nonissuing_prototype(doc)){
         publish_error(core::Error{core::ErrorCode::UnsupportedOperation,
             "RP_PROTOTYPE_ARCHIVE_NOT_ADMITTED"});
@@ -1840,7 +1845,7 @@ void ProjectSessionViewModel::openProject(const QUrl& selectedFile)
             return;
         }
         if(transferRequested) {
-            auto base=l3_automatch::recover_transferred_manual_edit_base(*opened.value());
+            auto base=l3_automatch::recover_transferred_manual_edit_base(opened);
             if(!base){publish_error(*base.error());return;}
             auto recovered=l3_automatch::recover_manual_match_transfer_before(*base.value());
             if(!recovered){publish_error(*recovered.error());return;}
@@ -1850,7 +1855,7 @@ void ProjectSessionViewModel::openProject(const QUrl& selectedFile)
                 publish_error(core::Error{core::ErrorCode::InvalidState,"MANUAL_MATCH_REOPEN_PRIOR_CHAIN_ABSENT"});return;
             }
             auto preflight=l3_automatch::prepare_manual_match_transfer_reopen(
-                *opened.value(),*prior.value()->chainState,*chainCandidate.value()->chainState);
+                opened,*prior.value()->chainState,*chainCandidate.value()->chainState);
             if(!preflight){publish_error(*preflight.error());return;}
             reopeningTransfer.emplace(std::move(*preflight.value()));
         } else {
@@ -2053,7 +2058,7 @@ void ProjectSessionViewModel::openProject(const QUrl& selectedFile)
     // Publish the validated WAV preference only after the entire
     // Project/source/chain commit succeeded under the M18 physical lease.
     m18OutputPreference_=std::move(*m18Choice.value());
-    opened_.emplace(std::move(*opened.value()));
+    opened_.emplace(std::move(opened));
     // The previous controller's Undo/Redo must never be applicable
     // across a different Project Open, even with identical SOURCE WAV.
     m12UndoHistory_.clear();
