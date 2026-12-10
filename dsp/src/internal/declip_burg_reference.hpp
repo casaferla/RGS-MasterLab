@@ -23,4 +23,19 @@ struct DeclipBurgReference final {
 [[nodiscard]] std::optional<std::vector<double>> declip_burg_predict_reference(
     std::span<const double> oriented_raw_context,const DeclipBurgReference& model,
     std::size_t length,const std::atomic<bool>* cancellation=nullptr);
+
+// O05/O06/O07/O09 raw full-region guard study. Nullopt means the
+// required scalars could not be evaluated; no issued status or policy.
+struct DeclipRawGuardReference final {
+   double context_peak,context_mean_square,prediction_peak,prediction_mean_square;
+   double peak_bound,energy_bound;
+   bool peak_pass,energy_pass;
+};
+[[nodiscard]] std::optional<DeclipRawGuardReference> declip_lpc_raw_guard_reference(
+   std::span<const double> actual_side,std::span<const double> full_prediction,
+   double peak_ratio,double energy_ratio,const std::atomic<bool>* cancellation=nullptr);
+[[nodiscard]] std::optional<DeclipRawGuardReference> declip_hermite_raw_guard_reference(
+   std::span<const double> actual_left,std::span<const double> actual_right,
+   std::span<const double> full_prediction,double peak_ratio,double energy_ratio,
+   const std::atomic<bool>* cancellation=nullptr);
 }

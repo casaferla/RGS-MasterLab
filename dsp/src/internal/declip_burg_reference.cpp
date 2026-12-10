@@ -155,4 +155,58 @@ std::optional<std::vector<double>> declip_burg_predict_reference(
         return prediction;
     }catch(...){return {};}
 }
+
+namespace {
+struct RawMoments final { double peak,mean_square; };
+std::optional<RawMoments> raw_moments(std::span<const double> a,
+    std::span<const double> b,const std::atomic<bool>* cancel) noexcept {
+    if(a.empty()||b.size()>(std::numeric_limits<std::size_t>::max)()-a.size())return {};
+    const auto count=a.size()+b.size();
+    // Reject unrepresentable count rather than changing the approved divisor.
+    if constexpr(std::numeric_limits<std::size_t>::digits>53)
+        if(count>9007199254740992ULL)return {};
+    Checked rn;
+    double peak=0.0,squares=0.0;
+    for(const auto part:{a,b}){
+        for(const auto x:part){
+            if(stopped(cancel)||!std::isfinite(x))return {};
+            peak=std::max(peak,std::abs(x));
+            const auto term=rn.mul(x,x);
+            squares=rn.add(squares,term);
+            if(!rn.ok)return {};
+        }
+    }
+    const auto mean=rn.div(squares,static_cast<double>(count));
+    if(!rn.ok||stopped(cancel))return {};
+    return RawMoments{peak,mean};
+}
+std::optional<DeclipRawGuardReference> raw_guard(
+    std::span<const double> a,std::span<const double> b,std::span<const double> prediction,
+    double peak_ratio,double energy_ratio,const std::atomic<bool>* cancel) noexcept {
+    if(stopped(cancel)||!declip_reference_rn_environment()||
+       !std::isfinite(peak_ratio)||peak_ratio<0.0||
+       !std::isfinite(energy_ratio)||energy_ratio<0.0)return {};
+    const auto context=raw_moments(a,b,cancel);
+    const auto pred=raw_moments(prediction,{},cancel);
+    if(!context||!pred)return {};
+    Checked rn;
+    const auto peak_bound=rn.mul(peak_ratio,context->peak);
+    const auto energy_bound=rn.mul(energy_ratio,context->mean_square);
+    if(!rn.ok||stopped(cancel))return {};
+    return DeclipRawGuardReference{context->peak,context->mean_square,pred->peak,
+        pred->mean_square,peak_bound,energy_bound,pred->peak<=peak_bound,
+        pred->mean_square<=energy_bound};
+}
+}
+std::optional<DeclipRawGuardReference> declip_lpc_raw_guard_reference(
+    std::span<const double> actual,std::span<const double> prediction,
+    double peak_ratio,double energy_ratio,const std::atomic<bool>* cancel) {
+    return raw_guard(actual,{},prediction,peak_ratio,energy_ratio,cancel);
+}
+std::optional<DeclipRawGuardReference> declip_hermite_raw_guard_reference(
+    std::span<const double> left,std::span<const double> right,std::span<const double> prediction,
+    double peak_ratio,double energy_ratio,const std::atomic<bool>* cancel) {
+    if(left.empty()||right.empty())return {};
+    return raw_guard(left,right,prediction,peak_ratio,energy_ratio,cancel);
+}
 }

@@ -91,6 +91,7 @@ private slots:
     void impulseReferenceSelectedOnlyReconstruction();
     void declipCheckedRnPreventiveArithmetic();
     void declipBurgCommonWindowReference();
+    void declipRawPredictionGuards();
     void multibandEqCapacityAndCascadeEquivalence();
     void routingAndMidSideMath();
     void canonicalChunkSizesInvariance();
@@ -101,6 +102,46 @@ private slots:
     void rejectsInvalidAndNonFinite();
     void rejectionAtomicityAndPreparedState();
 };
+
+
+void ParametricEqTest::declipRawPredictionGuards()
+{
+    using namespace rgsml::dsp::internal;
+    const std::array<double,2> raw{0.125,0.375};
+    const std::array<double,1> pred{0.625};
+    const auto g=declip_lpc_raw_guard_reference(raw,pred,2.0,4.0);
+    QVERIFY(g&&g->peak_pass&&!g->energy_pass);
+    QCOMPARE(g->context_mean_square,5.0/64.0);
+    QCOMPARE(g->prediction_mean_square,25.0/64.0);
+    QCOMPARE(g->energy_bound,20.0/64.0);
+    const std::array<double,3> repeated{0.625,0.625,0.625};
+    const auto repeat=declip_lpc_raw_guard_reference(raw,repeated,2.0,4.0);
+    QVERIFY(repeat&&repeat->prediction_mean_square==g->prediction_mean_square&&!repeat->energy_pass);
+    const auto equal=declip_lpc_raw_guard_reference(raw,raw,1.0,1.0);
+    QVERIFY(equal&&equal->peak_pass&&equal->energy_pass);
+    const std::array<double,1> zero{-0.0},one{1.0};
+    const auto neutral=declip_lpc_raw_guard_reference(zero,zero,1.0,1.0);
+    const auto nonzero=declip_lpc_raw_guard_reference(zero,one,1.0,1.0);
+    QVERIFY(neutral&&neutral->peak_pass&&neutral->energy_pass);
+    QVERIFY(nonzero&&!nonzero->peak_pass&&!nonzero->energy_pass);
+    const std::array<double,2> right{0.5,-0.5};
+    const auto hermite=declip_hermite_raw_guard_reference(raw,right,pred,2.0,4.0);
+    QVERIFY(hermite&&hermite->peak_pass&&hermite->energy_pass);
+    QCOMPARE(hermite->context_peak,0.5);
+    QCOMPARE(hermite->context_mean_square,21.0/128.0);
+    QVERIFY(!declip_hermite_raw_guard_reference(raw,{},pred,2.0,4.0));
+    QVERIFY(!declip_lpc_raw_guard_reference(raw,{},2.0,4.0));
+    QVERIFY(!declip_lpc_raw_guard_reference(raw,pred,-1.0,4.0));
+    std::atomic<bool> cancel{true};
+    QVERIFY(!declip_lpc_raw_guard_reference(raw,pred,2.0,4.0,&cancel));
+    const std::array<double,1> huge{(std::numeric_limits<double>::max)()};
+    std::feclearexcept(FE_ALL_EXCEPT);
+    QVERIFY(!declip_lpc_raw_guard_reference(raw,huge,2.0,4.0));
+    const std::array<double,1> two{2.0};
+    QVERIFY(!declip_lpc_raw_guard_reference(two,pred,(std::numeric_limits<double>::max)(),1.0));
+    QCOMPARE(std::fetestexcept(FE_OVERFLOW|FE_INVALID|FE_DIVBYZERO),0);
+    std::feclearexcept(FE_ALL_EXCEPT);
+}
 
 void ParametricEqTest::declipBurgCommonWindowReference()
 {
