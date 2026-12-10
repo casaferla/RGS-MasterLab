@@ -63,6 +63,20 @@ public:
         publish();
         return lease;
     }
+    // Bounded scratch estimate, not measured RSS. Independent channel
+    // jobs share the existing RP ledger, including retained PCM owners.
+    [[nodiscard]] RpPcmLease acquire_diagnostic_scratch(std::size_t probes,
+        std::uint32_t lanes,std::optional<Ledger::Sample> observation,Ledger::Clock::time_point now)
+    {
+        if(std::this_thread::get_id()!=owner_||!ready_||!probes||lanes<1U||lanes>2U)return {};
+        constexpr auto max=(std::numeric_limits<Ledger::Bytes>::max)();
+        const auto margin=phase_extra_margin*lanes;
+        if(probes>(max-margin)/128U)return {};
+        const auto bytes=margin+static_cast<Ledger::Bytes>(probes)*128U;
+        auto lease=coordinator_.acquire_scratch({bytes,bytes},observation,now);
+        publish();
+        return lease;
+    }
     struct ReopenPair final {
         RpPcmLease raw,prepared;
     };

@@ -52,6 +52,18 @@ public:
             request.format.channel_layout(),phase,scratch,observation,now);
         return reservation?tracker_.adopt(*reservation,now):RpPcmLease{};
     }
+    // Scratch-only admission for immutable diagnostic jobs. The same
+    // ledger/tracker accounts for retained PCM and the actual worker
+    // lifetime; do not pretend a diagnostic allocates another full PCM.
+    [[nodiscard]] RpPcmLease acquire_scratch(Ledger::Envelope need,
+        std::optional<Ledger::Sample> observation,Ledger::Clock::time_point now)
+    {
+        if(std::this_thread::get_id()!=owner_||!observation||
+           !ledger_.sample(*observation,now)||!observation->audio_healthy)return {};
+        (void)tracker_.collect();
+        const auto ticket=ledger_.reserve(need,now);
+        return ticket?tracker_.adopt_ticket(*ticket,now):RpPcmLease{};
+    }
     // Nonallocating quote: account for existing snapshot owners and
     // both OS reserve axes before changing SOURCE identity.
     [[nodiscard]] bool preflight(core::FrameCount frames,audio::ChannelLayout layout,

@@ -8,6 +8,8 @@
 #include <functional>
 #include <numbers>
 #include <optional>
+#include <span>
+#include <vector>
 
 namespace rgsml::app::internal {
 // H1 nonpublishing measurement primitive, not a calibrated detector.
