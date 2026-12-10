@@ -20,6 +20,7 @@ public:
     class Measurement final {
     public:
         [[nodiscard]] const std::vector<ChannelResult>& channels()const noexcept{return channels_;}
+        [[nodiscard]] const Request& stamp()const noexcept{return stamp_;}
     private:
         friend class RpDehumH1SnapshotJob;
         Measurement(std::shared_ptr<const render::RenderResult> owner,

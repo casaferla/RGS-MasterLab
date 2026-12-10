@@ -4,6 +4,7 @@
 #include "internal/rp_raw_dc_snapshot_job.hpp"
 #include "internal/rp_dehum_h1_snapshot_job.hpp"
 #include "internal/rp_dehum_h1_coordinator.hpp"
+#include "internal/rp_dehum_h1_projection.hpp"
 #include "internal/rp_dc_analysis_coordinator.hpp"
 #include "internal/rp_dc_correction_candidate.hpp"
 #include "internal/rp_dc_repair_coordinator.hpp"
@@ -2089,6 +2090,15 @@ void AuditionSourceSelectorTest::rpDehumH1AsyncStereoLifecycle()
     QTRY_VERIFY((h1.poll(true),!h1.busy()));
     QVERIFY(h1.state()==State::measured&&h1.current());
     QCOMPARE(h1.current()->channels().size(),std::size_t{2});
+    const auto projection=RpDehumH1Projection::from_current(h1);
+    QVERIFY(projection);
+    QVERIFY(projection->module()==RpRestorationModule::dehum);
+    QVERIFY(projection->kind()==RpEvidenceKind::observation);
+    QVERIFY(projection->tap()==RpEvidenceTap::stage_input);
+    QVERIFY(projection->scope().region==full);
+    QVERIFY(projection->scope().channels[0]&&projection->scope().channels[1]);
+    QCOMPARE(projection->frequency_count(),frequencies.size());
+    QCOMPARE(projection->bin_spacing_hz(),750.0);
     const auto left=h1.current()->channels()[0].bins[0].one_sided_psd;
     const auto right=h1.current()->channels()[1].bins[0].one_sided_psd;
     QCOMPARE(resources.outstanding(),baseline+1U);
@@ -2120,6 +2130,7 @@ void AuditionSourceSelectorTest::rpDehumH1AsyncStereoLifecycle()
     source.selectSource(QUrl::fromLocalFile(path));
     QTRY_VERIFY((h1.poll(true),!h1.busy()));
     QVERIFY(h1.state()==State::stale&&!h1.current());
+    QVERIFY(!RpDehumH1Projection::from_current(h1));
 }
 
 void AuditionSourceSelectorTest::rpDehumScratchSharesExistingLedger()
