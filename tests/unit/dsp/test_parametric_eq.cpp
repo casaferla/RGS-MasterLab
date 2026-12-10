@@ -5,6 +5,7 @@
 #include "../../../dsp/src/internal/noise_reference_gain.hpp"
 #include "../../../dsp/src/internal/impulse_reference_geometry.hpp"
 #include "../../../dsp/src/internal/dehum_reference_selection.hpp"
+#include "../../../dsp/src/internal/dehum_robust_interval.hpp"
 #include <bit>
 #include <numbers>
 
@@ -76,6 +77,7 @@ private slots:
     void noiseReferencePooledGainAndMask();
     void impulseReferenceDependencyComponents();
     void dehumReferenceCertifiedSubsetSelection();
+    void dehumRobustIntervalReference();
     void multibandEqCapacityAndCascadeEquivalence();
     void routingAndMidSideMath();
     void canonicalChunkSizesInvariance();
@@ -86,6 +88,40 @@ private slots:
     void rejectsInvalidAndNonFinite();
     void rejectionAtomicityAndPreparedState();
 };
+
+void ParametricEqTest::dehumRobustIntervalReference()
+{
+    using namespace rgsml::dsp::internal;
+    const std::array<double,2> x{1.0,0.0},y{0.0,0.0},h{1.0,0.0};
+    const auto b=dehum_robust_interval(x,y,h,0.25);
+    QVERIFY(b&&b->lower<=-1.5&&b->upper>=-0.5&&b->upper<0.0);
+    const auto zero=dehum_robust_interval(x,x,h,100.0);
+    QVERIFY(zero&&zero->lower==0.0&&zero->upper==0.0);
+    const auto uncertain=dehum_robust_interval(x,y,h,1.0);
+    QVERIFY(uncertain&&uncertain->lower<=-3.0&&uncertain->upper>=1.0);
+    const std::array<double,2> signedZero{-0.0,0.0};
+    const auto z=dehum_robust_interval(signedZero,y,h,1.0);
+    QVERIFY(z&&z->lower==0.0&&z->upper==0.0);
+    QVERIFY(!dehum_robust_interval(x,y,h,-0.1));
+    QVERIFY(!dehum_robust_interval(x,y,h,std::numeric_limits<double>::infinity()));
+    auto bad=h;bad[1]=std::numeric_limits<double>::quiet_NaN();
+    QVERIFY(!dehum_robust_interval(x,y,bad,0.0));
+    const std::array<double,2> extreme{(std::numeric_limits<double>::max)(),0.0};
+    QVERIFY(!dehum_robust_interval(extreme,y,h,0.0));
+    // Dyadic exact arithmetic witnesses in a small range, independently
+    // evaluate all allowed endpoint disturbances on one coordinate.
+    for(double a:{-2.,-0.5,0.,0.5,2.})for(double v:{-1.,-0.25,0.,0.25,1.})
+        for(double estimate:{-1.,0.,1.})for(double r:{0.,0.25,1.}){
+            const std::array<double,1> xx{a},yy{v},hh{estimate};
+            const auto actual=dehum_robust_interval(xx,yy,hh,r);
+            QVERIFY(actual);
+            const auto delta=v-a;
+            for(double trueHum:{estimate-r,estimate+r}){
+                const auto exact=delta*delta+2.0*trueHum*delta;
+                QVERIFY(actual->lower<=exact&&actual->upper>=exact);
+            }
+        }
+}
 
 void ParametricEqTest::dehumReferenceCertifiedSubsetSelection()
 {
