@@ -2960,15 +2960,14 @@ ApplicationWindow {
                                     && sourcePos.y + sourceOpenButton.height <= transportPos.y + 0.5
                             }
                             function verifyH1ReadoutLayout() {
-                                if (matching) return !rpDehumH1Status.visible && !rpDehumH1Measurement.visible
-                                if (!root.appRpH1Readout) return !rpDehumH1Status.visible && !rpDehumH1Measurement.visible
+                                if (matching || !root.appRpH1Readout)
+                                    return !rpDehumH1Status.visible && !rpDehumH1Measurement.visible
                                 if (!rpDehumH1Status.visible || rpDehumH1Status.width <= 0) return false
-                                const guide = rpGuidanceButton.mapToItem(adaptiveContextWorkspace, 0, 0)
-                                const controls = [rpDehumH1Status, rpDehumH1Measurement]
-                                for (const control of controls) {
+                                const guide = rpGuidanceButton.mapToItem(rpChainSurface, 0, 0)
+                                for (const control of [rpDehumH1Status, rpDehumH1Measurement]) {
                                     if (!control.visible) continue
-                                    const pos = control.mapToItem(adaptiveContextWorkspace, 0, 0)
-                                    if (pos.x < 0 || pos.y < 0 || pos.x + control.width > width + 0.5
+                                    const pos = control.mapToItem(rpChainSurface, 0, 0)
+                                    if (pos.x < 0 || pos.y < 0 || pos.x + control.width > rpChainSurface.width + 0.5
                                         || pos.y + control.height > guide.y + 0.5) return false
                                 }
                                 return true
@@ -2976,14 +2975,9 @@ ApplicationWindow {
                             function verifyAmountLayout() {
                                 if (!verifyWorkspaceShellGeometry() || !realRegionPanel.verifyRegionLayout()) return false
                                 if (!matching) {
-                                    // RP G1 is an honest shell, not a certified restoration engine.
-                                    const guide = rpGuidanceButton.mapToItem(adaptiveContextWorkspace, 0, 0)
                                     return rpWorkspaceContent.visible && !amWorkspaceContent.visible
-                                        && rpWorkspaceHeading.visible && rpWorkspaceHeading.text === "AUTOHEAL"
-                                        && guide.x >= 0 && guide.y >= 0
-                                        && guide.x + rpGuidanceButton.width <= width + 0.5
-                                        && guide.y + rpGuidanceButton.height <= height + 0.5
-                                        && rpAnalyzeDc.enabled === (!!root.appRpDcModel && root.appRpDcModel.canAnalyze)
+                                        && rpWorkspaceHeading.text === "AUTO HEAL"
+                                        && rpWorkspaceContent.verifyIndicators()
                                         && (auditionSelector.rawAvailable || !rpAnalyzeDc.enabled)
                                         && verifyH1ReadoutLayout()
                                         && rpEditorSurface.verifyLayout()
@@ -3451,20 +3445,136 @@ ApplicationWindow {
                                 objectName: "rpWorkspaceContent"
                                 visible: !adaptiveContextWorkspace.matching
                                 anchors.fill: parent
-                                anchors.margins: 10
-                                spacing: 8
-                                Label {
+                                anchors.margins: 7
+                                spacing: 4
+                                readonly property var modules: [
+                                    { label: "DC OFFSET", glyph: "ah-dc-offset", tint: root.autoHealModuleColors.dc_offset },
+                                    { label: "DEHUM", glyph: "ah-dehum", tint: root.autoHealModuleColors.dehum },
+                                    { label: "DECLIP", glyph: "ah-declip", tint: root.autoHealModuleColors.declip },
+                                    { label: "DENOISE", glyph: "ah-denoise", tint: root.autoHealModuleColors.denoise },
+                                    { label: "DEHISS", glyph: "ah-dehiss", tint: root.autoHealModuleColors.dehiss },
+                                    { label: "DECLICK", glyph: "ah-declick", tint: root.autoHealModuleColors.declick },
+                                    { label: "DECRACKLE", glyph: "ah-decrackle", tint: root.autoHealModuleColors.decrackle }
+                                ]
+                                function verifyIndicators() {
+                                    if (ahTopIndicators.count !== 4 || ahBottomIndicators.count !== 3
+                                        || rpWorkspaceHeading.enabled || !rpWorkspaceHeading.visible) return false
+                                    const rows = [ahTopIndicators, ahBottomIndicators]
+                                    let previousBottom = rpWorkspaceHeading.mapToItem(rpWorkspaceContent, 0, 0).y + rpWorkspaceHeading.height
+                                    for (const repeater of rows) {
+                                        let right = 0
+                                        let bottom = previousBottom
+                                        for (let i=0; i<repeater.count; ++i) {
+                                            const cell = repeater.itemAt(i)
+                                            if (!cell || !cell.visible || cell.activeFocusOnTab
+                                                || cell.activity !== "inactive" || cell.diameter <= 0) return false
+                                            const pos = cell.mapToItem(rpWorkspaceContent, 0, 0)
+                                            if (pos.x < right-0.5 || pos.y < previousBottom-0.5
+                                                || pos.x+cell.width > width+0.5 || pos.y+cell.height > height+0.5) return false
+                                            right = pos.x+cell.width
+                                            bottom = Math.max(bottom,pos.y+cell.height)
+                                        }
+                                        previousBottom = bottom
+                                    }
+                                    return true
+                                }
+                                StudioButton {
                                     id: rpWorkspaceHeading
-                                    text: "AUTOHEAL"
-                                    color: workspaceAccentTheme.rpPrimary
-                                    font.pixelSize: 12
-                                    font.weight: Font.DemiBold
+                                    objectName: "autoHealStart"
+                                    text: "AUTO HEAL"
                                     Layout.fillWidth: true
+                                    Layout.preferredHeight: 34
+                                    Layout.minimumHeight: 34
+                                    accentColor: workspaceAccentTheme.rpPrimary
+                                    // No command endpoint until full engine admission is authorized.
+                                    enabled: false
+                                    Accessible.name: "Auto Heal — not available yet"
                                 }
                                 Label {
                                     text: "RAW → PREPARED"
-                                    color: root.textPrimary
-                                    font.pixelSize: 12
+                                    color: root.textSecondary
+                                    font.pixelSize: 10
+                                    horizontalAlignment: Text.AlignHCenter
+                                    Layout.fillWidth: true
+                                }
+                                Row {
+                                    Layout.alignment: Qt.AlignHCenter
+                                    Layout.preferredHeight: 70
+                                    spacing: 2
+                                    Repeater {
+                                        id: ahTopIndicators
+                                        model: rpWorkspaceContent.modules.slice(0,4)
+                                        delegate: AutoHealIndicator {
+                                            required property var modelData
+                                            width: Math.floor((rpWorkspaceContent.width-6)/4)
+                                            height: 70
+                                            label: modelData.label
+                                            glyph: modelData.glyph
+                                            moduleTint: modelData.tint
+                                        }
+                                    }
+                                }
+                                Row {
+                                    Layout.alignment: Qt.AlignHCenter
+                                    Layout.preferredHeight: 70
+                                    spacing: 2
+                                    Repeater {
+                                        id: ahBottomIndicators
+                                        model: rpWorkspaceContent.modules.slice(4,7)
+                                        delegate: AutoHealIndicator {
+                                            required property var modelData
+                                            width: Math.floor((rpWorkspaceContent.width-6)/4)
+                                            height: 70
+                                            label: modelData.label
+                                            glyph: modelData.glyph
+                                            moduleTint: modelData.tint
+                                        }
+                                    }
+                                }
+                                Item { Layout.fillHeight: true }
+                            }
+                        }
+                    }
+
+                    // Right Edge of Left Context Area: Vertical Single-Column DSP Chain (frozen 164 px)
+                    Item {
+                        id: compactChainSlot
+                        Layout.minimumWidth: root.fixedChainWidth
+                        Layout.preferredWidth: root.fixedChainWidth
+                        Layout.maximumWidth: root.fixedChainWidth
+                        Layout.fillHeight: true
+                        LayoutItemProxy {
+                            id: compactChainProxy
+                            objectName: "compactChainContainer"
+                            anchors.fill: parent
+                            visible: root.masteringWorkspace
+                            target: realDspWorkspace.chainSelector
+                        }
+                        Rectangle {
+                            id: rpChainSurface
+                            objectName: "rpChainSurface"
+                            function verifyRows() {
+                                const guide = rpGuidanceButton.mapToItem(rpChainSurface,0,0)
+                                return rpDiagnostics.visible && guide.x >= 0 && guide.y >= 0
+                                    && guide.x+rpGuidanceButton.width <= width+0.5
+                                    && guide.y+rpGuidanceButton.height <= height+0.5
+                                    && rpAnalyzeDc.enabled === (!!root.appRpDcModel && root.appRpDcModel.canAnalyze)
+                            }
+                            anchors.fill: parent
+                            visible: !root.masteringWorkspace
+                            color: root.panel
+                            border.color: root.border
+                            radius: 5
+                            ColumnLayout {
+                                id: rpDiagnostics
+                                anchors.fill: parent
+                                anchors.margins: 7
+                                spacing: 4
+                                Label {
+                                    text: "DIAGNOSTICS"
+                                    color: workspaceAccentTheme.rpPrimary
+                                    font.pixelSize: 10
+                                    font.weight: Font.DemiBold
                                     Layout.fillWidth: true
                                 }
                                 Label {
@@ -3549,112 +3659,6 @@ ApplicationWindow {
                                         anchors.fill: parent
                                     }
                                     onClicked: prepareAdviceDialog.open()
-                                }
-                            }
-                        }
-                    }
-
-                    // Right Edge of Left Context Area: Vertical Single-Column DSP Chain (frozen 164 px)
-                    Item {
-                        id: compactChainSlot
-                        Layout.minimumWidth: root.fixedChainWidth
-                        Layout.preferredWidth: root.fixedChainWidth
-                        Layout.maximumWidth: root.fixedChainWidth
-                        Layout.fillHeight: true
-                        LayoutItemProxy {
-                            id: compactChainProxy
-                            objectName: "compactChainContainer"
-                            anchors.fill: parent
-                            visible: root.masteringWorkspace
-                            target: realDspWorkspace.chainSelector
-                        }
-                        Rectangle {
-                            id: rpChainSurface
-                            objectName: "rpChainSurface"
-                            function verifyRows() {
-                                if (rpModuleRows.count !== 7) return false
-                                let bottom = 0
-                                for (let i = 0; i < rpModuleRows.count; ++i) {
-                                    const row = rpModuleRows.itemAt(i)
-                                    if (!row || !row.visible) return false
-                                    const pos = row.mapToItem(rpChainSurface, 0, 0)
-                                    if (pos.x < 0 || pos.y < bottom - 0.5 || row.width <= 0
-                                        || row.height <= 0 || pos.x + row.width > width + 0.5
-                                        || pos.y + row.height > height + 0.5) return false
-                                    bottom = pos.y + row.height
-                                }
-                                return true
-                            }
-                            anchors.fill: parent
-                            visible: !root.masteringWorkspace
-                            color: root.panel
-                            border.color: root.border
-                            radius: 5
-                            Label {
-                                anchors.top: parent.top
-                                anchors.left: parent.left
-                                anchors.margins: 8
-                                text: "RESTORATION CHAIN"
-                                color: workspaceAccentTheme.rpPrimary
-                                font.pixelSize: 10
-                                font.weight: Font.DemiBold
-                            }
-                            ColumnLayout {
-                                anchors.fill: parent
-                                anchors.topMargin: 30
-                                anchors.leftMargin: 6
-                                anchors.rightMargin: 6
-                                anchors.bottomMargin: 6
-                                spacing: 4
-                                Repeater {
-                                    id: rpModuleRows
-                                    model: [
-                                        { name: "DC Offset", state: root.appRpDcModel ? root.appRpDcModel.statusText : "Unavailable", tint: root.autoHealModuleColors.dc_offset },
-                                        { name: "Dehum", state: root.appRpH1Readout ? root.appRpH1Readout.statusText : "Not enabled", tint: root.autoHealModuleColors.dehum },
-                                        { name: "Declip", state: "Not available", tint: root.autoHealModuleColors.declip },
-                                        { name: "Denoise", state: "Not available", tint: root.autoHealModuleColors.denoise },
-                                        { name: "Dehiss", state: "Not available", tint: root.autoHealModuleColors.dehiss },
-                                        { name: "Declick", state: "Not available", tint: root.autoHealModuleColors.declick },
-                                        { name: "Decrackle", state: "Not available", tint: root.autoHealModuleColors.decrackle }
-                                    ]
-                                    delegate: Rectangle {
-                                        required property var modelData
-                                        Layout.fillWidth: true
-                                        Layout.fillHeight: true
-                                        Layout.minimumHeight: 25
-                                        color: root.surface
-                                        border.color: root.border
-                                        radius: 3
-                                        RowLayout {
-                                            anchors.fill: parent
-                                            anchors.margins: 4
-                                            spacing: 5
-                                            Rectangle {
-                                                Layout.preferredWidth: 3
-                                                Layout.fillHeight: true
-                                                color: modelData.tint
-                                                radius: 1
-                                            }
-                                            ColumnLayout {
-                                                Layout.fillWidth: true
-                                                spacing: 0
-                                                Label {
-                                                    Layout.fillWidth: true
-                                                    text: modelData.name
-                                                    color: root.textPrimary
-                                                    font.pixelSize: 10
-                                                    elide: Text.ElideRight
-                                                }
-                                                Label {
-                                                    Layout.fillWidth: true
-                                                    text: modelData.state
-                                                    color: root.textSecondary
-                                                    font.pixelSize: 9
-                                                    elide: Text.ElideRight
-                                                }
-                                            }
-                                        }
-                                    }
                                 }
                             }
                         }
