@@ -11,6 +11,7 @@
 #include "../../../dsp/src/internal/impulse_reference_ls.hpp"
 #include "../../../dsp/src/internal/impulse_reference_kernel.hpp"
 #include "../../../dsp/src/internal/declip_checked_rn.hpp"
+#include "../../../dsp/src/internal/declip_burg_reference.hpp"
 #include <cfenv>
 #include <bit>
 #include <numbers>
@@ -89,6 +90,7 @@ private slots:
     void impulseReferenceLeastSquares();
     void impulseReferenceSelectedOnlyReconstruction();
     void declipCheckedRnPreventiveArithmetic();
+    void declipBurgCommonWindowReference();
     void multibandEqCapacityAndCascadeEquivalence();
     void routingAndMidSideMath();
     void canonicalChunkSizesInvariance();
@@ -99,6 +101,38 @@ private slots:
     void rejectsInvalidAndNonFinite();
     void rejectionAtomicityAndPreparedState();
 };
+
+void ParametricEqTest::declipBurgCommonWindowReference()
+{
+    using namespace rgsml::dsp::internal;
+    const std::array<double,4> y{1.,-1.,1.,-1.};
+    const auto model=declip_burg_centered_reference(y,2,1.0,1.0);
+    QVERIFY(model&&model->coefficients.size()==3U&&model->reflections.size()==2U);
+    QVERIFY(std::abs(model->reflections[0]-6.0/7.0)<1e-14);
+    QVERIFY(std::abs(model->reflections[1]+4.0/53.0)<1e-14);
+    QVERIFY(std::abs(model->coefficients[1]-42.0/53.0)<1e-14);
+    QVERIFY(std::abs(model->coefficients[2]+4.0/53.0)<1e-14);
+    QVERIFY(!declip_burg_centered_reference(y,2,1.0,6.0/7.0));
+    const std::array<double,2> raw{0.125,0.375};
+    const auto side=declip_burg_side_reference(raw,1,2,0.25,0.015625,1.0,false);
+    QVERIFY(side&&side->mean==0.25&&side->lambda==0.0078125);
+    const auto reversed=declip_burg_side_reference(raw,1,2,0.25,0.015625,1.0,true);
+    QVERIFY(reversed&&reversed->mean==side->mean&&reversed->lambda==side->lambda);
+    const auto prediction=declip_burg_predict_reference(raw,*side,3);
+    QVERIFY(prediction&&prediction->size()==3U);
+    QCOMPARE((*prediction)[0],side->mean-side->coefficients[1]*(raw.back()-side->mean));
+    QVERIFY(!declip_burg_side_reference(raw,1,3,0.25,0.015625,1.0,false));
+    QVERIFY(!declip_burg_side_reference(raw,1,2,0.25,0.016,1.0,false));
+    const std::array<double,4> constant{0.125,0.125,0.125,0.125};
+    QVERIFY(!declip_burg_side_reference(constant,1,2,0.25,0.015625,1.0,false));
+    const std::array<double,2> huge{(std::numeric_limits<double>::max)(),(std::numeric_limits<double>::max)()};
+    std::feclearexcept(FE_ALL_EXCEPT);
+    QVERIFY(!declip_burg_side_reference(huge,1,2,0.25,0.015625,1.0,false));
+    QCOMPARE(std::fetestexcept(FE_OVERFLOW|FE_INVALID|FE_DIVBYZERO),0);
+    std::feclearexcept(FE_ALL_EXCEPT);
+    std::atomic<bool> cancel{true};
+    QVERIFY(!declip_burg_centered_reference(y,2,1.0,1.0,&cancel));
+}
 
 void ParametricEqTest::declipCheckedRnPreventiveArithmetic()
 {

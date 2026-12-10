@@ -1,0 +1,158 @@
+#include "declip_burg_reference.hpp"
+#include "declip_checked_rn.hpp"
+#include <algorithm>
+#include <cmath>
+#include <limits>
+
+namespace rgsml::dsp::internal {
+namespace {
+bool stopped(const std::atomic<bool>* flag) noexcept {
+    return flag&&flag->load(std::memory_order_acquire);
+}
+bool finite_samples(std::span<const double> values) noexcept {
+    return std::all_of(values.begin(),values.end(),[](double x){return std::isfinite(x);});
+}
+struct Checked final {
+    bool ok=true;
+    double get(std::optional<double> value) noexcept {
+        if(!value){ok=false;return 0.0;}
+        return *value;
+    }
+    double add(double a,double b) noexcept {return ok?get(declip_checked_add(a,b)):0.0;}
+    double sub(double a,double b) noexcept {return ok?get(declip_checked_sub(a,b)):0.0;}
+    double mul(double a,double b) noexcept {return ok?get(declip_checked_mul(a,b)):0.0;}
+    double div(double a,double b) noexcept {return ok?get(declip_checked_div(a,b)):0.0;}
+};
+bool valid_limit(double limit) noexcept {
+    return std::isfinite(limit)&&limit>0.0&&limit<=1.0;
+}
+}
+std::optional<DeclipBurgReference> declip_burg_centered_reference(
+    std::span<const double> centered,std::size_t p,double lambda,
+    double limit,const std::atomic<bool>* cancel)
+{
+    if(stopped(cancel)||!declip_reference_rn_environment()||p==0||p>=centered.size()||
+       !std::isfinite(lambda)||lambda<0.0||!valid_limit(limit)||!finite_samples(centered))return {};
+    try{
+        std::vector<double> forward(centered.begin(),centered.end()),backward=forward;
+        DeclipBurgReference result{0.0,lambda,{1.0},{}};
+        result.reflections.reserve(p);
+        Checked rn;
+        for(std::size_t m=1;m<=p;++m){
+            if(stopped(cancel))return {};
+            const auto pairs=forward.size()-1;
+            double cross=0.0,energy=0.0;
+            for(std::size_t q=0;q<pairs;++q){
+                if(stopped(cancel))return {};
+                const double f=forward[q+1],b=backward[q];
+                const auto fb=rn.mul(f,b);
+                cross=rn.add(cross,fb);
+                const auto ff=rn.mul(f,f);
+                const auto bb=rn.mul(b,b);
+                const auto pair_energy=rn.add(ff,bb);
+                energy=rn.add(energy,pair_energy);
+                if(!rn.ok)return {};
+            }
+            const auto numerator=rn.mul(-2.0,cross);
+            const auto denominator=rn.add(energy,lambda);
+            if(!rn.ok||denominator<=0.0)return {};
+            const auto k=rn.div(numerator,denominator);
+            if(!rn.ok||std::abs(k)>=limit)return {};
+            std::vector<double> next_f(pairs),next_b(pairs),next_a(m+1,0.0);
+            next_a[0]=1.0;next_a[m]=k;
+            for(std::size_t i=1;i<m;++i){
+                const auto term=rn.mul(k,result.coefficients[m-i]);
+                next_a[i]=rn.add(result.coefficients[i],term);
+                if(!rn.ok)return {};
+            }
+            for(std::size_t q=0;q<pairs;++q){
+                if(stopped(cancel))return {};
+                const auto kb=rn.mul(k,backward[q]);
+                const auto kf=rn.mul(k,forward[q+1]);
+                next_f[q]=rn.add(forward[q+1],kb);
+                next_b[q]=rn.add(backward[q],kf);
+                if(!rn.ok)return {};
+            }
+            forward=std::move(next_f);backward=std::move(next_b);
+            result.coefficients=std::move(next_a);
+            result.reflections.push_back(k);
+        }
+        if(stopped(cancel))return {};
+        return result;
+    }catch(...){return {};}
+}
+std::optional<DeclipBurgReference> declip_burg_side_reference(
+    std::span<const double> chronological,std::size_t p,std::size_t ratio,
+    double ridge,double floor,double limit,bool reverse_for_fit,
+    const std::atomic<bool>* cancel)
+{
+    if(stopped(cancel)||!declip_reference_rn_environment()||
+       p==0||p>=chronological.size()||ratio==0||ratio>chronological.size()/p||
+       !std::isfinite(ridge)||ridge<0.0||!std::isfinite(floor)||floor<0.0||
+       !valid_limit(limit)||!finite_samples(chronological))return {};
+    try{
+        Checked rn;
+        double sum=0.0;
+        for(const auto x:chronological){
+            if(stopped(cancel))return {};
+            sum=rn.add(sum,x);
+            if(!rn.ok)return {};
+        }
+        const auto n=static_cast<double>(chronological.size());
+        const auto mean=rn.div(sum,n);
+        std::vector<double> centered;
+        centered.reserve(chronological.size());
+        for(const auto x:chronological){
+            if(stopped(cancel))return {};
+            centered.push_back(rn.sub(x,mean));
+            if(!rn.ok)return {};
+        }
+        if(reverse_for_fit)std::reverse(centered.begin(),centered.end());
+        double squares=0.0;
+        for(const auto x:centered){
+            const auto square=rn.mul(x,x);
+            squares=rn.add(squares,square);
+            if(!rn.ok)return {};
+        }
+        const auto ms=rn.div(squares,n);
+        if(!rn.ok||ms<floor)return {};
+        const auto scaled=rn.mul(ridge,n);
+        const auto lambda=rn.mul(scaled,std::max(ms,floor));
+        if(!rn.ok)return {};
+        auto result=declip_burg_centered_reference(centered,p,lambda,limit,cancel);
+        if(result)result->mean=mean;
+        return result;
+    }catch(...){return {};}
+}
+std::optional<std::vector<double>> declip_burg_predict_reference(
+    std::span<const double> context,const DeclipBurgReference& model,
+    std::size_t length,const std::atomic<bool>* cancel)
+{
+    if(stopped(cancel)||!declip_reference_rn_environment()||length==0||
+       model.coefficients.size()<2||model.coefficients[0]!=1.0||
+       !std::isfinite(model.mean)||!finite_samples(model.coefficients)||!finite_samples(context))return {};
+    const auto p=model.coefficients.size()-1;
+    if(context.size()<p||length>(std::numeric_limits<std::size_t>::max)()-p)return {};
+    try{
+        Checked rn;
+        std::vector<double> history(context.end()-static_cast<std::ptrdiff_t>(p),context.end());
+        history.reserve(p+length);
+        std::vector<double> prediction;prediction.reserve(length);
+        for(std::size_t j=0;j<length;++j){
+            if(stopped(cancel))return {};
+            double acc=0.0;
+            for(std::size_t k=1;k<=p;++k){
+                const auto centered=rn.sub(history[history.size()-k],model.mean);
+                const auto term=rn.mul(model.coefficients[k],centered);
+                acc=rn.add(acc,term);
+                if(!rn.ok)return {};
+            }
+            const auto value=rn.sub(model.mean,acc);
+            if(!rn.ok)return {};
+            history.push_back(value);prediction.push_back(value);
+        }
+        if(stopped(cancel))return {};
+        return prediction;
+    }catch(...){return {};}
+}
+}
