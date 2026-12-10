@@ -1920,8 +1920,34 @@ int main(int argc, char* argv[])
 
     // An explicit real-Main M17/M18 geometry probe must run its delayed
     // physical-layout checks, not exit through the zero-delay deploy smoke.
+    const auto h1LayoutDir=qEnvironmentVariable("RGSML_RP_H1_LAYOUT_DIR");
+    const bool h1LayoutSmoke=deploySmoke&&rpRawPreview&&!rpRawEvidence&&!h1LayoutDir.isEmpty();
+    if(h1LayoutSmoke){
+        if(engine.rootObjects().isEmpty())return EXIT_FAILURE;
+        auto* window=qobject_cast<QQuickWindow*>(engine.rootObjects().first());
+        if(!window)return EXIT_FAILURE;
+        window->setWidth(1184);window->setHeight(688);
+        QTimer::singleShot(400,&application,[window,&application,&rpH1Readout,h1LayoutDir]{
+            auto* panel=window->findChild<QQuickItem*>(QStringLiteral("adaptiveContextWorkspace"));
+            if(!panel){application.exit(EXIT_FAILURE);return;}
+            panel->setProperty("activeContextMode",QStringLiteral("PREPARE_RESTORATION"));
+            QEventLoop settle;QTimer::singleShot(350,&settle,&QEventLoop::quit);settle.exec();
+            QVariant check;
+            auto* status=window->findChild<QQuickItem*>(QStringLiteral("rpDehumH1Status"));
+            auto* measurement=window->findChild<QQuickItem*>(QStringLiteral("rpDehumH1Measurement"));
+            const auto shot=window->grabWindow();
+            const bool saved=!shot.isNull()&&shot.save(h1LayoutDir+QStringLiteral("/minimum-autoheal-h1-idle.png"),"PNG");
+            const bool ok=window->width()==1184&&window->height()==688&&status&&status->isVisible()&&
+                status->property("text").toString()==rpH1Readout.status_text()&&
+                measurement&&!measurement->isVisible()&&
+                QMetaObject::invokeMethod(panel,"verifyAmountLayout",Q_RETURN_ARG(QVariant,check))&&
+                check.toBool()&&saved;
+            std::fprintf(stdout,"RP_H1_IDLE_GUI_LAYOUT=%s\n",ok?"PASS":"FAIL");
+            application.exit(ok?EXIT_SUCCESS:EXIT_FAILURE);
+        });
+    }
     if (deploySmoke && !p2GuiSmoke && !m17MainEvidence && !manualMatchSmoke && !rpRawEvidence
-        && !engine.rootObjects().isEmpty()) {
+        && !h1LayoutSmoke && !engine.rootObjects().isEmpty()) {
         QTimer::singleShot(0, &application, &QCoreApplication::quit);
     }
     // Exercise real native adapters and the two actual QML editor trees

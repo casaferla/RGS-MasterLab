@@ -621,10 +621,16 @@ jobs:
           if ($env:RGSML_RP_OWNER_GATE -eq 'true') {
             $rpOut=Join-Path $env:RUNNER_TEMP 'rp-preview-cold-out.log'
             $rpErr=Join-Path $env:RUNNER_TEMP 'rp-preview-cold-err.log'
-            $p=Start-Process -FilePath $exe -ArgumentList @('--rgsml-deploy-smoke','--rgsml-rp-raw-preview') -PassThru -Wait -RedirectStandardOutput $rpOut -RedirectStandardError $rpErr
+            $h1Shots=Join-Path $env:RUNNER_TEMP 'l3-context-shots'
+            New-Item -ItemType Directory -Force $h1Shots | Out-Null
+            $env:RGSML_RP_H1_LAYOUT_DIR=$h1Shots
+            try {
+              $p=Start-Process -FilePath $exe -ArgumentList @('--rgsml-deploy-smoke','--rgsml-rp-raw-preview') -PassThru -Wait -RedirectStandardOutput $rpOut -RedirectStandardError $rpErr
+            } finally { Remove-Item Env:RGSML_RP_H1_LAYOUT_DIR -ErrorAction SilentlyContinue }
             if (Test-Path -LiteralPath $rpOut) { Get-Content $rpOut -Tail 40 }
             if (Test-Path -LiteralPath $rpErr) { Get-Content $rpErr -Tail 80 }
             if ($p.ExitCode -ne 0 -or !(Select-String -LiteralPath $rpOut -SimpleMatch 'RP_RAW_PRODUCT_MODE=explicit-preview' -Quiet)) { throw 'RP_RAW_PREVIEW_STARTUP_FAILED' }
+            if (!(Select-String -LiteralPath $rpOut -SimpleMatch 'RP_H1_IDLE_GUI_LAYOUT=PASS' -Quiet) -or !(Test-Path -LiteralPath (Join-Path $h1Shots 'minimum-autoheal-h1-idle.png'))) { throw 'RP_H1_GUI_WITNESS_MISSING' }
           }
           Write-Host 'L3_STANDALONE_COLD_SMOKE=PASS'
       - name: Capture actual direct AutoMatch and all ordinary Product contexts

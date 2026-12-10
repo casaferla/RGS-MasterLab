@@ -2946,6 +2946,20 @@ ApplicationWindow {
                                     && headerPos.y + applicationHeader.height <= sourcePos.y + 0.5
                                     && sourcePos.y + sourceOpenButton.height <= transportPos.y + 0.5
                             }
+                            function verifyH1ReadoutLayout() {
+                                if (matching) return !rpDehumH1Status.visible && !rpDehumH1Measurement.visible
+                                if (!root.appRpH1Readout) return !rpDehumH1Status.visible && !rpDehumH1Measurement.visible
+                                if (!rpDehumH1Status.visible || rpDehumH1Status.width <= 0) return false
+                                const guide = rpGuidanceButton.mapToItem(adaptiveContextWorkspace, 0, 0)
+                                const controls = [rpDehumH1Status, rpDehumH1Measurement]
+                                for (const control of controls) {
+                                    if (!control.visible) continue
+                                    const pos = control.mapToItem(adaptiveContextWorkspace, 0, 0)
+                                    if (pos.x < 0 || pos.y < 0 || pos.x + control.width > width + 0.5
+                                        || pos.y + control.height > guide.y + 0.5) return false
+                                }
+                                return true
+                            }
                             function verifyAmountLayout() {
                                 if (!verifyWorkspaceShellGeometry() || !realRegionPanel.verifyRegionLayout()) return false
                                 if (!matching) {
@@ -2958,6 +2972,7 @@ ApplicationWindow {
                                         && guide.y + rpGuidanceButton.height <= height + 0.5
                                         && rpAnalyzeDc.enabled === (!!root.appRpDcModel && root.appRpDcModel.canAnalyze)
                                         && (auditionSelector.rawAvailable || !rpAnalyzeDc.enabled)
+                                        && verifyH1ReadoutLayout()
                                 }
                                 if (!totalAmount.geometryValid(adaptiveContextWorkspace)
                                     || amountDomains.count !== 4
@@ -3475,6 +3490,7 @@ ApplicationWindow {
                                     }
                                 }
                                 Label {
+                                    id: rpDehumH1Status
                                     objectName: "rpDehumH1Status"
                                     visible: !!root.appRpH1Readout
                                     text: root.appRpH1Readout ? root.appRpH1Readout.statusText : ""
@@ -3484,13 +3500,19 @@ ApplicationWindow {
                                     elide: Text.ElideRight
                                 }
                                 Label {
+                                    id: rpDehumH1Measurement
                                     objectName: "rpDehumH1Measurement"
                                     visible: !!root.appRpH1Readout && text.length > 0
                                     text: root.appRpH1Readout ? root.appRpH1Readout.measurementText : ""
                                     color: root.textSecondary
                                     font.pixelSize: 10
                                     Layout.fillWidth: true
+                                    maximumLineCount: 2
+                                    elide: Text.ElideRight
                                     wrapMode: Text.WordWrap
+                                    ToolTip.text: text
+                                    ToolTip.visible: rpH1MeasurementHover.hovered
+                                    HoverHandler { id: rpH1MeasurementHover }
                                 }
                                 Item { Layout.fillHeight: true }
                                 StudioButton {
