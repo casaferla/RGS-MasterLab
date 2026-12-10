@@ -10,6 +10,7 @@
 #include "../../../dsp/src/internal/dehum_reference_frequency.hpp"
 #include "../../../dsp/src/internal/dehum_reference_plan.hpp"
 #include "../../../dsp/src/internal/dehum_reference_spectral_peaks.hpp"
+#include "../../../dsp/src/internal/dehum_reference_orchestration.hpp"
 #include "../../../analysis/src/internal/dehum_he1_reference.hpp"
 #include "../../../dsp/src/internal/dehum_robust_interval.hpp"
 #include "../../../dsp/src/internal/noise_reference_grid.hpp"
@@ -106,6 +107,7 @@ private slots:
     void dehumReferenceConditionalSpectralPeaks();
     void dehumReferenceDisjointSpectralSets();
     void dehumReferenceExactBandProjection();
+    void dehumReferenceCumulativeHE2();
     void dehumHE1RecoveredProjection();
     void dehumHE1BoundedMultiSupportScan();
     void dehumRobustIntervalReference();
@@ -650,6 +652,37 @@ void ParametricEqTest::dehumHE1RecoveredProjection()
     QVERIFY(!dehum_he1_projection(silent,0,4,44100,bad,12));
     std::atomic<bool> cancel{true};
     QVERIFY(!dehum_he1_projection(silent,0,4,44100,f,12,&cancel));
+}
+
+
+void ParametricEqTest::dehumReferenceCumulativeHE2()
+{
+    using namespace rgsml::dsp::internal;
+    const std::array<double,6> f{49.,50.,51.,99.,100.,101.};
+    const std::array<double,6> two{0.,2.,0.,0.,1.,0.},one{0.,2.,0.,0.,0.,0.},zero{};
+    const std::array<DehumReferenceSeriesInput,4> input{{{two,zero},{one,zero},{zero,zero},{two,zero}}};
+    const DehumReferenceSearchBudget budget{{100,23,7,10,10,10,10},{72,0,0,0,0,0,0}};
+    const auto out=dehum_reference_compose_he2(f,input,2,2,44100,2,budget);
+    QVERIFY(out&&out->series.size()==4U);
+    const DehumReferenceWorkCounts expected{72,23,7,0,0,0,0};
+    QVERIFY(out->budget.used==expected);
+    const std::vector<std::vector<std::size_t>> both{{1},{4},{1,4}};
+    QVERIFY(out->series[0].sets==both&&out->series[3].sets==both);
+    QVERIFY(out->series[2].sets.empty()&&out->series[2].peaks.size()==6U);
+    for(std::size_t i=0;i<4;++i){
+        QCOMPARE(out->series[i].support_ordinal,i/2);
+        QCOMPARE(out->series[i].channel,i%2);
+    }
+    auto small=budget;small.caps[1]=22;
+    QVERIFY(!dehum_reference_compose_he2(f,input,2,2,44100,2,small));
+    small=budget;small.caps[2]=6;
+    QVERIFY(!dehum_reference_compose_he2(f,input,2,2,44100,2,small));
+    auto invalid=input;invalid[3].radii={};
+    QVERIFY(!dehum_reference_compose_he2(f,invalid,2,2,44100,2,budget));
+    QVERIFY(!dehum_reference_compose_he2(f,input,4,2,44100,2,budget));
+    QVERIFY(budget.used[1]==0U&&budget.used[2]==0U);
+    std::atomic<bool> cancel{true};
+    QVERIFY(!dehum_reference_compose_he2(f,input,2,2,44100,2,budget,&cancel));
 }
 
 void ParametricEqTest::dehumReferenceExactBandProjection()
