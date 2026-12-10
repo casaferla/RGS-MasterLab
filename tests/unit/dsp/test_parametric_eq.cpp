@@ -93,6 +93,7 @@ private slots:
     void declipBurgCommonWindowReference();
     void declipRawPredictionGuards();
     void declipHermiteFullRegionReference();
+    void declipFusionAndAmountReference();
     void multibandEqCapacityAndCascadeEquivalence();
     void routingAndMidSideMath();
     void canonicalChunkSizesInvariance();
@@ -105,6 +106,45 @@ private slots:
 };
 
 
+
+
+void ParametricEqTest::declipFusionAndAmountReference()
+{
+    using namespace rgsml::dsp::internal;
+    // Bounded fixture only: cos(real binary64 argument) rounded once.
+    // 100-decimal-digit offline reference, no runtime libm certification.
+    const auto cos64=+[](double theta) noexcept -> std::optional<double>{
+        if(theta==0x1.921fb54442d18p-1)return 0x1.6a09e667f3bcdp-1;
+        if(theta==0x1.921fb54442d18p+0)return 0x1.1a62633145c07p-54;
+        if(theta==0x1.2d97c7f3321d2p+1)return -0x1.6a09e667f3bccp-1;
+        return {};
+    };
+    const std::array<double,3> f{1.,2.,3.},b{10.,20.,30.};
+    const auto fused=declip_fusion_reference(f,b,cos64);
+    QVERIFY(fused&&fused->size()==3U);
+    QVERIFY(std::abs((*fused)[0]-(31.0-29.0/std::sqrt(2.0))/2.0)<1e-14);
+    QCOMPARE((*fused)[1],11.0);
+    QVERIFY(std::abs((*fused)[2]-(13.0+7.0/std::sqrt(2.0))/2.0)<1e-14);
+    QVERIFY(!declip_fusion_reference(f,b,nullptr));
+    const auto bad=+[](double) noexcept -> std::optional<double>{return 1.1;};
+    QVERIFY(!declip_fusion_reference(f,b,bad));
+    const std::array<double,2> no_fixture{1.,2.};
+    QVERIFY(!declip_fusion_reference(no_fixture,no_fixture,cos64));
+    const std::array<double,3> original{1.,-2.,-0.0},repair{3.,2.,-0.0};
+    const auto mixed=declip_positive_amount_reference(original,repair,25.0);
+    QVERIFY(mixed&&mixed->size()==3U);
+    QCOMPARE((*mixed)[0],1.5);
+    QCOMPARE((*mixed)[1],-1.0);
+    QVERIFY(std::signbit((*mixed)[2]));
+    const std::array<double,1> positive{1.0},negative_zero{-0.0};
+    const auto full=declip_positive_amount_reference(positive,negative_zero,100.0);
+    QVERIFY(full&&(*full)[0]==0.0&&!std::signbit((*full)[0]));
+    QVERIFY(!declip_positive_amount_reference(original,repair,0.0));
+    QVERIFY(!declip_positive_amount_reference(original,repair,101.0));
+    std::atomic<bool> cancel{true};
+    QVERIFY(!declip_fusion_reference(f,b,cos64,&cancel));
+    QVERIFY(!declip_positive_amount_reference(original,repair,25.0,&cancel));
+}
 
 void ParametricEqTest::declipHermiteFullRegionReference()
 {

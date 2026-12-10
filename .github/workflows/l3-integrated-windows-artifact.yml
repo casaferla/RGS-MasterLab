@@ -443,6 +443,7 @@ jobs:
             if ($name -eq 'rgsml_parametric_eq_tests' -and !(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::declipBurgCommonWindowReference\(\)' -Quiet)) { throw 'RP_DECLIP_BURG_WITNESS_MISSING' }
             if ($name -eq 'rgsml_parametric_eq_tests' -and !(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::declipRawPredictionGuards\(\)' -Quiet)) { throw 'RP_DECLIP_RAW_GUARD_WITNESS_MISSING' }
             if ($name -eq 'rgsml_parametric_eq_tests' -and !(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::declipHermiteFullRegionReference\(\)' -Quiet)) { throw 'RP_DECLIP_HERMITE_WITNESS_MISSING' }
+            if ($name -eq 'rgsml_parametric_eq_tests' -and !(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::declipFusionAndAmountReference\(\)' -Quiet)) { throw 'RP_DECLIP_FUSION_AMOUNT_WITNESS_MISSING' }
             if ($name -eq 'rgsml_module_parameter_codec_tests' -and !(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::multibandEqStrictRoundTrip\(\)' -Quiet)) { throw 'L3_MBEQ_CODEC_ROUNDTRIP_MISSING' }
             if ($name -eq 'rgsml_dsp_module_registry_tests' -and !(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::multibandEqExplicitTypedRegistration\(\)' -Quiet)) { throw 'L3_MBEQ_TYPED_REGISTRATION_MISSING' }
           }

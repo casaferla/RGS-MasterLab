@@ -265,4 +265,66 @@ std::optional<std::vector<double>> declip_hermite_prediction_reference(
         return out;
     }catch(...){return {};}
 }
+
+std::optional<std::vector<double>> declip_fusion_reference(
+    std::span<const double> forward,std::span<const double> backward,
+    DeclipCos64Reference cos64,const std::atomic<bool>* cancel)
+{
+    if(stopped(cancel)||!declip_reference_rn_environment()||!cos64||forward.empty()||
+       forward.size()!=backward.size()||forward.size()==(std::numeric_limits<std::size_t>::max)()||
+       !finite_samples(forward)||!finite_samples(backward))return {};
+    const auto distance=forward.size()+1;
+    if constexpr(std::numeric_limits<std::size_t>::digits>53)
+        if(distance>9007199254740992ULL)return {};
+    constexpr double pi64=0x1.921fb54442d18p+1;
+    try{
+        Checked rn;
+        std::vector<double> out;
+        out.reserve(forward.size());
+        for(std::size_t j=0;j<forward.size();++j){
+            if(stopped(cancel))return {};
+            const auto u=rn.div(static_cast<double>(j+1),static_cast<double>(distance));
+            const auto theta=rn.mul(pi64,u);
+            if(!rn.ok)return {};
+            const auto cosine=cos64(theta);
+            if(!cosine||!std::isfinite(*cosine)||*cosine < -1.0||*cosine > 1.0||
+               !declip_reference_rn_environment()||stopped(cancel))return {};
+            const auto wf=rn.mul(0.5,rn.add(1.0,*cosine));
+            const auto wb=rn.sub(1.0,wf);
+            const auto f=rn.mul(wf,forward[j]);
+            const auto b=rn.mul(wb,backward[backward.size()-1-j]);
+            const auto sample=rn.add(f,b);
+            if(!rn.ok)return {};
+            out.push_back(sample);
+        }
+        if(stopped(cancel))return {};
+        return out;
+    }catch(...){return {};}
+}
+std::optional<std::vector<double>> declip_positive_amount_reference(
+    std::span<const double> original,std::span<const double> repair,double amount,
+    const std::atomic<bool>* cancel)
+{
+    if(stopped(cancel)||!declip_reference_rn_environment()||original.empty()||
+       original.size()!=repair.size()||!std::isfinite(amount)||amount<=0.0||
+       amount>100.0||!finite_samples(original)||!finite_samples(repair))return {};
+    try{
+        Checked rn;
+        const auto a=rn.div(amount,100.0);
+        const auto complement=rn.sub(1.0,a);
+        if(!rn.ok||a<=0.0)return {};
+        std::vector<double> out;
+        out.reserve(original.size());
+        for(std::size_t j=0;j<original.size();++j){
+            if(stopped(cancel))return {};
+            const auto o=rn.mul(complement,original[j]);
+            const auto r=rn.mul(a,repair[j]);
+            const auto sample=rn.add(o,r);
+            if(!rn.ok)return {};
+            out.push_back(sample);
+        }
+        if(stopped(cancel))return {};
+        return out;
+    }catch(...){return {};}
+}
 }

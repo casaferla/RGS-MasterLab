@@ -43,4 +43,16 @@ struct DeclipRawGuardReference final {
 [[nodiscard]] std::optional<std::vector<double>> declip_hermite_prediction_reference(
    std::span<const double> chronological_left,std::span<const double> chronological_right,
    std::size_t length,const std::atomic<bool>* cancellation=nullptr);
+
+// Caller-supplied cos64 must round the real cosine of the supplied binary64
+// argument to RN. No evaluator is certified or selected by this reference.
+using DeclipCos64Reference=std::optional<double>(*)(double) noexcept;
+[[nodiscard]] std::optional<std::vector<double>> declip_fusion_reference(
+    std::span<const double> forward_chronological,std::span<const double> backward_forecast_order,
+    DeclipCos64Reference cos64,const std::atomic<bool>* cancellation=nullptr);
+// Positive Amount arithmetic only; preflight/neutral/crop and authorization
+// belong to a separate caller. Never bypass the literal graph at Amount100.
+[[nodiscard]] std::optional<std::vector<double>> declip_positive_amount_reference(
+    std::span<const double> original_full_region,std::span<const double> repair_full_region,
+    double amount_percent,const std::atomic<bool>* cancellation=nullptr);
 }
