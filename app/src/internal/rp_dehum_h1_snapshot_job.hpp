@@ -49,6 +49,22 @@ public:
         return RpDehumH1SnapshotJob{*request.value(),raw->selector_source_epoch,prepared};
     }
 
+    [[nodiscard]] std::size_t channel_count()const noexcept {
+        return prepared_->view().format().channel_count();
+    }
+    [[nodiscard]] std::optional<std::size_t> support_frames()const {
+        const auto length=request_.analysis_range.length();
+        if(!length||length.value()->value()<3||
+           static_cast<std::uint64_t>(length.value()->value())>(std::numeric_limits<std::size_t>::max)())return {};
+        return static_cast<std::size_t>(length.value()->value());
+    }
+    [[nodiscard]] bool owner_current(const Selector& selector,const SourceSelectionViewModel& source,
+        const Fanout& fanout,std::uint64_t revision)const
+    {
+        const auto now=capture(selector,source,fanout,revision,request_.analysis_range);
+        return now&&now->prepared_==prepared_&&now->selector_epoch_==selector_epoch_&&same(now->request_,request_);
+    }
+
     // Worker only. Caller must already hold scratch admission for each
     // requested lane and results, and own the optional AM-PAR executor.
     // No implicit frequency list or automatic support/window selection.
@@ -95,9 +111,7 @@ public:
     [[nodiscard]] bool current(const Selector& selector,const SourceSelectionViewModel& source,
         const Fanout& fanout,std::uint64_t revision,const Measurement& result)const
     {
-        const auto now=capture(selector,source,fanout,revision,request_.analysis_range);
-        return now&&now->prepared_==prepared_&&result.owner_==prepared_&&
-            now->selector_epoch_==selector_epoch_&&same(now->request_,request_)&&
+        return owner_current(selector,source,fanout,revision)&&result.owner_==prepared_&&
             same(result.stamp_,request_);
     }
 private:

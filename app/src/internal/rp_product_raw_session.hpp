@@ -79,10 +79,10 @@ public:
         // Window + windowed PCM, bit reversal, twiddles, complex output.
         constexpr B perFft=sizeof(std::size_t)+3*sizeof(double);
         if(fftSize>max/perFft||support>max/(2*sizeof(double))||
-           frequencies>max/(3*sizeof(double)*channels))return {};
+           frequencies>max/(sizeof(double)*(3*channels+1)))return {};
         const B fftBytes=static_cast<B>(fftSize)*perFft;
         const B windowBytes=static_cast<B>(support)*2*sizeof(double);
-        const B resultBytes=static_cast<B>(frequencies)*3*sizeof(double)*channels;
+        const B resultBytes=static_cast<B>(frequencies)*sizeof(double)*(3*channels+1);
         const B lanes=companion?static_cast<B>(channels):1U;
         if(fftBytes>max-windowBytes||fftBytes+windowBytes>max-phase_extra_margin)return {};
         const B laneBytes=fftBytes+windowBytes+phase_extra_margin;
