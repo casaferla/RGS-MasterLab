@@ -112,6 +112,7 @@ private slots:
     void dehumReferenceCumulativeGH();
     void dehumReferenceCompleteGQReceipts();
     void dehumReferenceGQScanComposition();
+    void dehumReferenceGQ2NativeMatrix();
     void dehumHE1RecoveredProjection();
     void dehumHE1BoundedMultiSupportScan();
     void dehumRobustIntervalReference();
@@ -661,6 +662,70 @@ void ParametricEqTest::dehumHE1RecoveredProjection()
 
 
 
+
+
+void ParametricEqTest::dehumReferenceGQ2NativeMatrix()
+{
+    using namespace rgsml::dsp;
+    using namespace rgsml::dsp::internal;
+    using namespace rgsml::analysis::internal;
+    using rgsml::app::internal::dehum_gq_reference_search;
+    const DehumReferenceWorkCounts caps{4000000,120,40,200,300,1000,1000};
+    std::size_t configs=0,plans=0;
+    for(const auto fs:{44100ULL,48000ULL,88200ULL,96000ULL,176400ULL,192000ULL})
+        for(std::size_t channels=1;channels<=2;++channels)
+            for(const bool harmonic:{true,false}){
+                const auto n=static_cast<std::size_t>(fs/2);
+                const std::uint64_t f0=harmonic?50:60;
+                const double base=static_cast<double>(f0);
+                const double rate=static_cast<double>(fs);
+                // Deterministic noise-free variant of GQ2 scene; count
+                // oracle independently executed with unchanged Python v0.27.
+                std::vector<std::vector<double>> pcm(channels,std::vector<double>(n));
+                for(std::size_t c=0;c<channels;++c)
+                    for(std::size_t i=0;i<n;++i){
+                        const auto time=static_cast<double>(i)/rate;
+                        const auto ch=static_cast<double>(c);
+                        pcm[c][i]=.04*std::sin(2.*std::numbers::pi*(base+.2)*time+.3+ch*.3)
+                            +.015*std::sin(2.*std::numbers::pi*2.*(base+.2)*time+.5-ch*.2)
+                            +.035*std::sin(2.*std::numbers::pi*(base+7.)*time+ch*.6)
+                            +.06*std::sin(2.*std::numbers::pi*311.*time);
+                    }
+                std::vector<std::span<const double>> input;
+                for(const auto& ch:pcm)input.push_back(ch);
+                const std::array<DehumHE1Support,1> supports{{{0,n}}};
+                const std::array<double,6> f{base-1.,base,base+1.,2.*base-1.,2.*base,2.*base+1.},zero{};
+                const std::vector<std::span<const double>> radii(channels,std::span<const double>(zero));
+                DehumReferenceBranch branch{std::nullopt,2,2,
+                    {{EqFilterType::NOTCH,20.,{}},{EqFilterType::BELL,60.,-18.}},
+                    {EqRouting::STEREO},{{static_cast<std::int64_t>(n),0,static_cast<std::int64_t>(n),0,0}}};
+                if(harmonic)branch.harmonic=DehumReferenceHarmonicBranch{{{f0-1,1},{f0+1,1}},{1,2}};
+                const std::array<DehumReferenceBranch,1> branches{branch};
+                const auto result=dehum_gq_reference_search(input,supports,fs,f,radii,2,branches,caps);
+                const auto count=channels*(harmonic?36U:60U);
+                QVERIFY(result&&result->plans.size()==count);
+                const DehumReferenceWorkCounts expected{channels*n*6,channels*9,channels*3,
+                    channels*(harmonic?5U:3U),channels*(harmonic?9U:12U),count,count};
+                QVERIFY(result->budget.used==expected);
+                std::vector<DehumReferenceComparison> unknown;
+                for(std::size_t i=0;i<count;++i){
+                    const auto& p=result->plans[i];
+                    QCOMPARE(p.ordinal,i);
+                    QCOMPARE(p.channel,i/(count/channels));
+                    QCOMPARE(p.support_ordinal,std::size_t{0});
+                    QCOMPARE(p.branch_ordinal,std::size_t{0});
+                    QVERIFY(p.fundamental.has_value()==harmonic);
+                    QVERIFY(!p.plan.sections.empty()&&p.plan.sections.size()<=2U);
+                    unknown.push_back({i,{},{}, {},{}});
+                }
+                std::reverse(unknown.begin(),unknown.end());
+                const auto selection=dehum_reference_reconcile_receipts(*result,unknown,true,true,true,true);
+                QVERIFY(selection&&!selection->winner_ordinal&&selection->unresolved);
+                ++configs;plans+=count;
+            }
+    QCOMPARE(configs,std::size_t{24});
+    QCOMPARE(plans,std::size_t{1728});
+}
 
 void ParametricEqTest::dehumReferenceGQScanComposition()
 {
