@@ -41,8 +41,13 @@ public:
     [[nodiscard]] RpPcmLease adopt(const RpPcmPhaseReservation& reservation,
         Ledger::Clock::time_point now)
     {
+        return adopt_ticket(reservation.ticket,now);
+    }
+    // Same lifetime mechanism for explicitly reserved non-PCM diagnostic
+    // scratch. Ticket must originate from this exact owner ledger.
+    [[nodiscard]] RpPcmLease adopt_ticket(Ledger::Ticket ticket,Ledger::Clock::time_point now)
+    {
         if(std::this_thread::get_id()!=owner_)return {};
-        const auto ticket=reservation.ticket;
         try {
             auto done=std::make_shared<std::atomic<bool>>(false);
             auto lease=std::make_shared<const RpPcmAllocationLease>(done);

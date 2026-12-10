@@ -63,6 +63,35 @@ public:
         publish();
         return lease;
     }
+    // Explicit H1 scratch estimate; charge all simultaneous channel FFTs
+    // and retained result bins to the same RP ledger. No new PCM owner.
+    // 64 MiB per lane is the existing provisional non-payload margin,
+    // not a measured OS allocation guarantee.
+    [[nodiscard]] RpPcmLease acquire_dehum_h1_scratch(std::size_t support,
+        std::size_t fftSize,std::size_t frequencies,std::size_t channels,
+        bool companion,std::optional<Ledger::Sample> observation,Ledger::Clock::time_point now)
+    {
+        if(std::this_thread::get_id()!=owner_||!ready_||support<3||
+           fftSize<support||(fftSize&(fftSize-1))!=0||
+           !frequencies||channels<1||channels>2)return {};
+        using B=Ledger::Bytes;
+        constexpr B max=(std::numeric_limits<B>::max)();
+        // Window + windowed PCM, bit reversal, twiddles, complex output.
+        constexpr B perFft=sizeof(std::size_t)+3*sizeof(double);
+        if(fftSize>max/perFft||support>max/(2*sizeof(double))||
+           frequencies>max/(3*sizeof(double)*channels))return {};
+        const B fftBytes=static_cast<B>(fftSize)*perFft;
+        const B windowBytes=static_cast<B>(support)*2*sizeof(double);
+        const B resultBytes=static_cast<B>(frequencies)*3*sizeof(double)*channels;
+        const B lanes=companion?static_cast<B>(channels):1U;
+        if(fftBytes>max-windowBytes||fftBytes+windowBytes>max-phase_extra_margin)return {};
+        const B laneBytes=fftBytes+windowBytes+phase_extra_margin;
+        if(laneBytes>(max-resultBytes)/lanes)return {};
+        const B total=laneBytes*lanes+resultBytes;
+        auto lease=coordinator_.acquire_diagnostic_scratch({total,total},observation,now);
+        publish();
+        return lease;
+    }
     struct ReopenPair final {
         RpPcmLease raw,prepared;
     };

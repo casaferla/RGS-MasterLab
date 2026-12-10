@@ -211,6 +211,7 @@ private slots:
     void rpDcInactiveCommitRejectsStaleAndRetainsOwner();
     void rpDcExclusiveCommitUsesPhysicalFanout();
     void rpDehumStructuralP1P3();
+    void rpDehumScratchSharesExistingLedger();
     void rpDcCompanionAdmissionChargesSameLedger();
     void rpChangedCoverageBoundsFragmentedRepairs();
     void rpDcRepairWorkerLifecycle();
@@ -2023,6 +2024,42 @@ void AuditionSourceSelectorTest::rpDcRepairWorkerLifecycle()
     QVERIFY(!dc.current_applied());
     QVERIFY(dc.poll(true));
     QVERIFY(dc.state()==State::stale);
+}
+
+void AuditionSourceSelectorTest::rpDehumScratchSharesExistingLedger()
+{
+    using namespace app::internal;
+    using L=app::offline::ResourceLedger;
+    constexpr std::uint64_t mib=1024ULL*1024;
+    RpProductRawSession session;
+    auto now=L::Clock::now();
+    const auto sample=[&](std::uint64_t available){
+        now+=std::chrono::milliseconds{1};
+        return L::Sample{now,{available,available},{mib,mib},true};
+    };
+    auto fresh=sample(1024*mib);
+    auto serial=session.acquire_dehum_h1_scratch(4096,4096,12,2,false,fresh,now);
+    QVERIFY(serial);
+    const auto serialBytes=session.charged_for_owner()->ram;
+    QCOMPARE(session.outstanding(),std::size_t{1});
+    QVERIFY(serialBytes>RpProductRawSession::phase_extra_margin);
+    fresh=sample(1024*mib);
+    auto pair=session.acquire_dehum_h1_scratch(4096,4096,12,2,true,fresh,now);
+    QVERIFY(pair);
+    QCOMPARE(session.outstanding(),std::size_t{2});
+    const auto both=session.charged_for_owner()->ram;
+    QVERIFY(both>2*serialBytes);
+    fresh=sample(both+mib);
+    QVERIFY(!session.acquire_dehum_h1_scratch(4096,4096,12,2,true,fresh,now));
+    auto workerHeld=pair;
+    pair.reset();
+    QCOMPARE(session.collect(),std::size_t{0});
+    workerHeld.reset();
+    QCOMPARE(session.collect(),std::size_t{1});
+    QCOMPARE(session.charged_for_owner()->ram,serialBytes);
+    serial.reset();
+    QCOMPARE(session.collect(),std::size_t{1});
+    QCOMPARE(session.outstanding(),std::size_t{0});
 }
 
 void AuditionSourceSelectorTest::rpDehumStructuralP1P3()

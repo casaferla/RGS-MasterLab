@@ -52,6 +52,17 @@ public:
             request.format.channel_layout(),phase,scratch,observation,now);
         return reservation?tracker_.adopt(*reservation,now):RpPcmLease{};
     }
+    // Scratch-only admission for immutable diagnostic taps. No duplicate
+    // charge for RAW/PREPARED buffers already retained by their owners.
+    [[nodiscard]] RpPcmLease acquire_diagnostic_scratch(Ledger::Envelope need,
+        std::optional<Ledger::Sample> observation,Ledger::Clock::time_point now)
+    {
+        if(std::this_thread::get_id()!=owner_||!observation)return {};
+        (void)tracker_.collect();
+        if(!ledger_.sample(*observation,now)||!observation->audio_healthy)return {};
+        const auto ticket=ledger_.reserve(need,now);
+        return ticket?tracker_.adopt_ticket(*ticket,now):RpPcmLease{};
+    }
     // Nonallocating quote: account for existing snapshot owners and
     // both OS reserve axes before changing SOURCE identity.
     [[nodiscard]] bool preflight(core::FrameCount frames,audio::ChannelLayout layout,
