@@ -7,6 +7,7 @@
 #include "../../../dsp/src/internal/dehum_reference_selection.hpp"
 #include "../../../dsp/src/internal/dehum_robust_interval.hpp"
 #include "../../../dsp/src/internal/noise_reference_grid.hpp"
+#include "../../../dsp/src/internal/noise_reference_kernel.hpp"
 #include <bit>
 #include <numbers>
 
@@ -80,6 +81,7 @@ private slots:
     void dehumReferenceCertifiedSubsetSelection();
     void dehumRobustIntervalReference();
     void noiseReferenceCanonicalGrid();
+    void noiseReferenceFullTapAndProfile();
     void multibandEqCapacityAndCascadeEquivalence();
     void routingAndMidSideMath();
     void canonicalChunkSizesInvariance();
@@ -90,6 +92,54 @@ private slots:
     void rejectsInvalidAndNonFinite();
     void rejectionAtomicityAndPreparedState();
 };
+
+void ParametricEqTest::noiseReferenceFullTapAndProfile()
+{
+    using namespace rgsml::dsp::internal;
+    const auto equal=[](double a,double b){return std::bit_cast<std::uint64_t>(a)==std::bit_cast<std::uint64_t>(b);};
+    for(double fs:{44100.,48000.,88200.,96000.,176400.,192000.}){
+        for(std::int64_t window:{4,8,12,20}){
+            std::vector<double> left(37),right(37);
+            for(std::size_t n=0;n<left.size();++n){
+                left[n]=0.25*std::cos(static_cast<double>(n)*0.4);
+                right[n]=left[n]*0.5;
+            }
+            left[0]=-0.0;right[0]=-0.0;
+            const std::array<std::span<const double>,2> stereo{left,right};
+            const std::array<std::span<const double>,1> mono{left};
+            const std::array<std::int64_t,2> starts{0,window/4};
+            const auto profile=noise_reference_profile(stereo,fs,window,0,37,starts,20);
+            const auto mp=noise_reference_profile(mono,fs,window,0,37,starts,20);
+            QVERIFY(profile&&mp);
+            for(std::size_t k=0;k<profile->size();++k)
+                QVERIFY(std::abs((*profile)[k]-1.25*(*mp)[k])<1e-12);
+            const std::vector<double> saturated(profile->size(),1000.0),zero(profile->size(),0.0);
+            for(const auto band:{std::optional<NoiseReferenceBand>{},std::optional<NoiseReferenceBand>{{4000.,8000.}}}){
+                const auto full=noise_reference_crop(stereo,fs,window,saturated,0.5,band,0,37,20);
+                const auto crop=noise_reference_crop(stereo,fs,window,saturated,0.5,band,3,33,20);
+                const auto neutral=noise_reference_crop(stereo,fs,window,zero,0.0,band,0,37,20);
+                QVERIFY(full&&crop&&neutral);
+                for(std::size_t ch=0;ch<2;++ch)for(std::size_t n=0;n<37;++n){
+                    QVERIFY(equal((*neutral)[ch][n],stereo[ch][n]));
+                    if(!band)QVERIFY(std::abs((*full)[ch][n]-0.5*stereo[ch][n])<1e-13);
+                    if(n>=3&&n<33)QVERIFY(equal((*crop)[ch][n-3],(*full)[ch][n]));
+                }
+            }
+            const auto shortInput=std::array<std::span<const double>,1>{std::span<const double>{left}.first(1)};
+            QVERIFY(noise_reference_crop(shortInput,fs,window,saturated,0.5,std::nullopt,0,1,20));
+            QVERIFY(!noise_reference_crop(stereo,fs,window,saturated,1.0,std::nullopt,0,37,window-1));
+            const std::array<std::int64_t,2> duplicate{0,0};
+            QVERIFY(!noise_reference_profile(stereo,fs,window,0,37,duplicate,20));
+            left.back()=std::numeric_limits<double>::quiet_NaN();
+            QVERIFY(!noise_reference_crop(stereo,fs,window,zero,1.0,std::nullopt,0,1,20));
+        }
+    }
+    const std::array<double,1> x{0.125};
+    const std::array<std::span<const double>,1> input{x};
+    const std::array<double,3> profile{1.,1.,1.};
+    std::atomic<bool> cancel{true};
+    QVERIFY(!noise_reference_crop(input,48000.,4,profile,0.0,std::nullopt,0,1,4,&cancel));
+}
 
 void ParametricEqTest::noiseReferenceCanonicalGrid()
 {

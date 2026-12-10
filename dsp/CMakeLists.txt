@@ -31,6 +31,7 @@ add_library(rgsml_dsp STATIC
     src/internal/dehum_reference_kernel.cpp
     src/internal/dehum_robust_interval.cpp
     src/internal/noise_reference_gain.cpp
+    src/internal/noise_reference_kernel.cpp
     src/module_descriptor.cpp
     src/module_registry.cpp
     src/processing_chain.cpp
@@ -72,9 +73,9 @@ rgsml_assert_target_dependencies(
     FORBIDDEN_LAYERS QT QML PLATFORM UI PROJECT RENDER)
 
 if(MSVC)
-    set_source_files_properties(src/dc_correction.cpp src/dc_observation.cpp src/internal/dehum_reference_kernel.cpp src/internal/dehum_robust_interval.cpp src/internal/noise_reference_gain.cpp PROPERTIES COMPILE_OPTIONS "/fp:strict")
+    set_source_files_properties(src/dc_correction.cpp src/dc_observation.cpp src/internal/dehum_reference_kernel.cpp src/internal/dehum_robust_interval.cpp src/internal/noise_reference_gain.cpp src/internal/noise_reference_kernel.cpp PROPERTIES COMPILE_OPTIONS "/fp:strict")
 elseif(CMAKE_CXX_COMPILER_ID MATCHES "^(GNU|Clang|AppleClang)$")
-    set_source_files_properties(src/dc_correction.cpp src/dc_observation.cpp src/internal/dehum_reference_kernel.cpp src/internal/dehum_robust_interval.cpp src/internal/noise_reference_gain.cpp PROPERTIES COMPILE_OPTIONS "-fno-fast-math;-ffp-contract=off")
+    set_source_files_properties(src/dc_correction.cpp src/dc_observation.cpp src/internal/dehum_reference_kernel.cpp src/internal/dehum_robust_interval.cpp src/internal/noise_reference_gain.cpp src/internal/noise_reference_kernel.cpp PROPERTIES COMPILE_OPTIONS "-fno-fast-math;-ffp-contract=off")
 endif()
 
 # M17 strict-FP arithmetic remains source-scoped. Do not change existing DSP
