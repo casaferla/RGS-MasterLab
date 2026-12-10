@@ -1,3 +1,4 @@
+#include <rgsml/analysis/dehum_h1.hpp>
 #include <rgsml/analysis/fft.hpp>
 #include <rgsml/analysis/hann.hpp>
 #include <rgsml/analysis/log_binning.hpp>
@@ -8,6 +9,8 @@
 
 #include <QTest>
 
+#include <atomic>
+#include <limits>
 #include <cmath>
 #include <complex>
 #include <numbers>
@@ -16,6 +19,40 @@ class RgsmlAnalysisTest : public QObject {
     Q_OBJECT
 
 private slots:
+    void dehumH1DescriptiveSupportAndRefusal()
+    {
+        constexpr std::size_t n = 1024;
+        constexpr double fs = 48000.0;
+        constexpr double f = fs * 2.0 / static_cast<double>(n);
+        std::vector<double> pcm(n);
+        for (std::size_t i = 0; i < n; ++i) {
+            pcm[i] = 0.25 * std::cos(2.0 * std::numbers::pi * 2.0 *
+                                      static_cast<double>(i) / static_cast<double>(n));
+        }
+        const auto original = pcm;
+        const std::vector<double> frequencies{f, f + 1.0, fs * 30.0 / static_cast<double>(n)};
+        const auto measured = rgsml::analysis::observe_dehum_h1(pcm, 17, fs, n, frequencies);
+        QVERIFY(measured.has_value());
+        QCOMPARE(measured->absolute_begin, std::size_t(17));
+        QCOMPARE(measured->frame_count, n);
+        QCOMPARE(measured->bin_spacing_hz, fs / static_cast<double>(n));
+        QCOMPARE(measured->bins.size(), frequencies.size());
+        QCOMPARE(measured->bins[1].requested_hz, f + 1.0);
+        QCOMPARE(measured->bins[1].measured_bin_hz, f);
+        QCOMPARE(measured->bins[0].one_sided_psd, measured->bins[1].one_sided_psd);
+        const double expected = 0.25 * 0.25 * static_cast<double>(n) / (3.0 * fs);
+        QVERIFY(std::abs(measured->bins[0].one_sided_psd - expected) < 1e-12);
+        QVERIFY(measured->bins[2].one_sided_psd < 1e-20);
+        QVERIFY(pcm == original);
+        std::atomic<bool> cancelled{true};
+        QVERIFY(!rgsml::analysis::observe_dehum_h1(pcm, 17, fs, n, frequencies, &cancelled));
+        const std::vector<double> invalid{fs / 2.0};
+        QVERIFY(!rgsml::analysis::observe_dehum_h1(pcm, 17, fs, n, invalid));
+        QVERIFY(!rgsml::analysis::observe_dehum_h1(pcm, 17, fs, n - 1, frequencies));
+        pcm[0] = std::numeric_limits<double>::quiet_NaN();
+        QVERIFY(!rgsml::analysis::observe_dehum_h1(pcm, 17, fs, n, frequencies));
+    }
+
     void testStandardRateConfigs()
     {
         auto cfg44 = rgsml::analysis::SpectrumConfig::compute(44100, 2);

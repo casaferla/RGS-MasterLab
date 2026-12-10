@@ -363,6 +363,20 @@ jobs:
           if (!(Select-String -LiteralPath $gateReport -Pattern 'PASS\s+:.*::multibandV2MeasuredVetoRepairPlan\(\)' -Quiet)) { throw 'L3_MBEQ_V2_MEASURED_VETO_REPAIR_PLAN_WITNESS_MISSING' }
           cmake --build build-l3-package --config Release --parallel 4 --target rgsml_app rgsml_project_session_tests rgsml_l3_m12_project_carrier_tests rgsml_mastering_chain_state_tests rgsml_mastering_preview_controller_tests rgsml_dsp_module_adapter_tests rgsml_l3_m10_authoritative_candidate_cost_tests rgsml_l3_m10_p2_real_native_product_tests *> $log
           if ($LASTEXITCODE -ne 0) { Get-Content $log -Tail 100; throw 'L3_ARTIFACT_PRODUCT_BUILD_FAILURE' }
+      - name: Verify Dehum H1 descriptive native measurement
+        shell: pwsh
+        run: |
+          $env:PATH="$env:GITHUB_WORKSPACE/6.8.3/msvc2022_64/bin;$env:PATH"
+          $log=Join-Path $env:RUNNER_TEMP 'rp-dehum-h1-build.log'
+          cmake --build build-l3-package --config Release --parallel 4 --target rgsml_analysis_tests *> $log
+          if ($LASTEXITCODE -ne 0) { Get-Content $log -Tail 100; throw 'RP_DEHUM_H1_BUILD_FAILURE' }
+          $exe=@(Get-ChildItem build-l3-package -Filter 'rgsml_analysis_tests.exe' -Recurse)
+          if ($exe.Count -ne 1) { throw 'RP_DEHUM_H1_EXE_MISSING' }
+          $report=Join-Path $env:RUNNER_TEMP 'rp-dehum-h1.txt'
+          & $exe[0].FullName dehumH1DescriptiveSupportAndRefusal -o "$report,txt"
+          $code=$LASTEXITCODE
+          if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report -Tail 60 | Write-Host }
+          if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::dehumH1DescriptiveSupportAndRefusal\(' -Quiet)) { throw 'RP_DEHUM_H1_WITNESS_MISSING' }
       - name: Verify RP DC correction kernel
         if: contains(github.event.head_commit.message, '[rp=dc]')
         shell: pwsh
