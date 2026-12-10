@@ -193,7 +193,7 @@ public:
     // Native nonpublishing preflight of the complete ordinary Project
     // envelope against the exact, guarded AutoHeal reconstruction offer.
     [[nodiscard]] bool preflight_private_rp_reopen(
-        const internal::RpDcReopenSourceDispatch& offer,std::uint64_t epoch);
+        internal::RpDcReopenSourceDispatch& offer,std::uint64_t epoch);
     // Native development commit, restricted to an initially empty owner.
     // No public picker, issuing archive, or implicit permission.
     [[nodiscard]] bool commit_private_rp_reopen(

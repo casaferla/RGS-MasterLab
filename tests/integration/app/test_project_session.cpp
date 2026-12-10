@@ -12787,10 +12787,13 @@ void ProjectSessionTest::rpDcPrototypeArchiveRoundtrip()
     QVERIFY(RpDcProjectCarrier::has_prototype(reopened.value()->document()));
     // Exercise the Project owner's read-only archive capture, not a
     // second open that could substitute an identically shaped archive.
-    Session archiveOwner;
+    RpProductRawSession resources;
+    int openAdmissions=0,saveAdmissions=0;
+    std::uint64_t epoch=91U;
+    auto archiveOwnerStorage=std::make_unique<Session>();
+    auto& archiveOwner=*archiveOwnerStorage;
     const auto url=QUrl::fromLocalFile(archive);
     QVERIFY(!archiveOwner.project.capture_private_rp_reopen_archive(url));
-    int openAdmissions=0,saveAdmissions=0;
     archiveOwner.project.set_private_m18_project_open_batch_begin([&]{
         ++openAdmissions;
         return core::Result<std::shared_ptr<const void>>::success(std::make_shared<const int>(1));
@@ -12826,7 +12829,6 @@ void ProjectSessionTest::rpDcPrototypeArchiveRoundtrip()
     const auto request=RpDcReopenArchiveRequest::capture(exactArchive,1U,*block.value());
     QVERIFY(request);
     QVERIFY(!RpDcReopenArchiveRequest::capture({},2U,*block.value()));
-    RpProductRawSession resources;
     using L=app::offline::ResourceLedger;
     constexpr std::uint64_t mib=1024ULL*1024;
     auto now=L::Clock::now();
@@ -12946,7 +12948,6 @@ void ProjectSessionTest::rpDcPrototypeArchiveRoundtrip()
     }
     QCOMPARE(resources.collect(),std::size_t{2});
     {
-        std::uint64_t epoch=91U;
         archiveOwner.project.set_private_canonical_epoch_probe([&](std::uint64_t expected){
             return expected==epoch;
         });
@@ -13013,11 +13014,17 @@ void ProjectSessionTest::rpDcPrototypeArchiveRoundtrip()
         QCOMPARE(rp_native_pcm_sha256_v1(archiveOwner.selector.prepared_realization_snapshot()->view()),
             recipe.value()->prepared_digest());
         QVERIFY(!archiveOwner.project.can_save_project());
+        const auto prohibited=directory.filePath(QStringLiteral("prototype-must-not-issue.rgsml"));
+        archiveOwner.project.saveProjectAs(QUrl::fromLocalFile(prohibited));
+        QVERIFY(!QFileInfo::exists(prohibited));
+        QCOMPARE(archiveOwner.project.error_message(),QStringLiteral("RP_PROTOTYPE_ARCHIVE_NOT_ISSUING"));
         QVERIFY(!archiveOwner.project.commit_private_rp_reopen(*offer.value(),epoch,true));
         QCOMPARE(openAdmissions,1);
         QCOMPARE(saveAdmissions,0);
     }
     QCOMPARE(resources.outstanding(),std::size_t{2});
+    archiveOwnerStorage.reset();
+    QCOMPARE(resources.collect(),std::size_t{2});
     // Do not open the non-issuing test archive as if the repair had
     // already been reconstructed, or mutate the current live source.
     const auto sourceOwner=session.source.source_resource()->reference();

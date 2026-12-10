@@ -353,3 +353,6 @@ Writer follow-up: common loaded Project preflight now borrows the exact immutabl
 
 
 Chat 138: CI347 PASS; promoted +3/-0 602f71a, CI348 run 48486300500. Writer native development commit restricted to EMPTY Project owner, no active REFERENCE, exact offer/current epoch, explicit choice, existing guarded SOURCE callbacks, preview provider and M18 Project batch. Common preflight then lease then checked native pair, exact installed PCM weak owner readback; retain original prototype archive (one snapshot copy allocated before lease) not repair-stripped projection. No preview launch in restricted route. Quarantine after destructive entry until success; Save/SaveAs blocked for prototype/quarantine. Test native empty owner fixture with fake batch tokens, not physical M18; verifies consent, stale and duplicate rejection, digest and blocked save. No public activation, replacement of live Project, consumer retirement qualification, issuing schema, or complete rollback claim. Uncompiled/unqualified.
+
+
+Writer follow-up: remove const_cast on private preflight, explicit final pair readback via preview provider; on destructive native failure stop transport under still-held Project lease and keep SaveAs quarantine. Test also direct SaveAs refusal and real PCM destruction before resource-ledger collection; no claim of rollback or live replacement. Uncompiled/unqualified.

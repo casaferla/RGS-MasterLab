@@ -1611,7 +1611,7 @@ void ProjectSessionViewModel::openProject(const QUrl& selectedFile)
 }
 
 bool ProjectSessionViewModel::preflight_private_rp_reopen(
-    const internal::RpDcReopenSourceDispatch& offer,std::uint64_t epoch)
+    internal::RpDcReopenSourceDispatch& offer,std::uint64_t epoch)
 {
     if(!private_rp_reopen_epoch_current(epoch)||!offer.belongs_to_project(*this,epoch)||
        offer.source_!=source_||!offer.archive_||!offer.selector_)
@@ -1619,7 +1619,7 @@ bool ProjectSessionViewModel::preflight_private_rp_reopen(
     M18ScopedProjectOperation operation{&m18ProjectOperationActive_};
     // Borrow the exact immutable archive, including optional entries.
     // No additional archive or PCM copy is needed for preflight.
-    return open_loaded_ordinary_project(nullptr,const_cast<internal::RpDcReopenSourceDispatch*>(&offer),true);
+    return open_loaded_ordinary_project(nullptr,&offer,true);
 }
 
 bool ProjectSessionViewModel::commit_private_rp_reopen(
@@ -1641,7 +1641,13 @@ bool ProjectSessionViewModel::commit_private_rp_reopen(
     // across existing Product consumers before they are qualified.
     if(offer.archive_->document().references.activeReferenceId)return false;
     M18ScopedProjectOperation operation{&m18ProjectOperationActive_};
-    return open_loaded_ordinary_project(nullptr,&offer,false);
+    try {
+        return open_loaded_ordinary_project(nullptr,&offer,false);
+    }catch(...){
+        isCommittingProjectOpen_=false;
+        publish_error(core::Error{core::ErrorCode::InvalidState,"RP_REOPEN_PROJECT_TRANSACTION_THROWN"});
+        return false;
+    }
 }
 
 bool ProjectSessionViewModel::open_loaded_ordinary_project(project::ProjectSnapshot* ordinary,
@@ -1934,6 +1940,18 @@ bool ProjectSessionViewModel::open_loaded_ordinary_project(project::ProjectSnaps
     // A native repair transaction that reaches destructive mutation is
     // quarantined until the complete Project publication succeeds.
     // The ordinary recovery path can replace this state; no rollback claim.
+    struct RepairFailureScope final {
+        bool enabled;
+        bool& quarantined;
+        bool& committing;
+        PlaybackTransportViewModel* transport;
+        ~RepairFailureScope(){
+            if(enabled&&quarantined){
+                committing=false;
+                try{(void)transport->stop_and_clear();}catch(...){}
+            }
+        }
+    } repairFailure{reopen!=nullptr,rpReopenQuarantined_,isCommittingProjectOpen_,playback_};
     if(reopen)rpReopenQuarantined_=true;
     isCommittingProjectOpen_ = true;
     auto stopped = playback_->stop_and_clear();
@@ -2113,6 +2131,11 @@ bool ProjectSessionViewModel::open_loaded_ordinary_project(project::ProjectSnaps
                 M12ImmutableProductPreviewTicket>(
                     std::move(*ticket.value())));
         }
+    }
+    if(reopen&&(!reopen->installed_pair_current()||
+       previewController_->snapshot_provider()()!=reopen->selector_->prepared_realization_snapshot())){
+        publish_error(core::Error{core::ErrorCode::InvalidState,"RP_REOPEN_PROJECT_FINAL_PAIR_MISMATCH"});
+        return false;
     }
     if (previewController_&&!reopen) {
         previewController_->request_preview();
