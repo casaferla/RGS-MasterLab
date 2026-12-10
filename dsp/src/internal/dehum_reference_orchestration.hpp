@@ -1,6 +1,7 @@
 #pragma once
 #include "dehum_reference_spectral_peaks.hpp"
 #include "dehum_reference_search_budget.hpp"
+#include "dehum_reference_plan.hpp"
 
 namespace rgsml::dsp::internal {
 // GQ1 private HE2 stage: explicit series in support-major/channel-minor
@@ -47,14 +48,102 @@ dehum_reference_compose_he2(std::span<const double> frequencies,
             }
             const auto remaining_cells=out.budget.caps[1]-out.budget.used[1];
             const auto remaining_sets=out.budget.caps[2]-out.budget.used[2];
-            if(remaining_cells==0||remaining_sets==0)return {};
+            if(remaining_cells==0||(remaining_sets==0&&!row.bands.empty()))return {};
             auto sets=dehum_reference_disjoint_sets(row.bands,set_cardinality,
-                remaining_cells,remaining_sets,cancellation);
+                remaining_cells,std::max(remaining_sets,std::size_t{1}),cancellation);
             if(!sets||!out.budget.charge({0,sets->cells,sets->sets.size(),0,0,0,0}))return {};
             row.sets=std::move(sets->sets);
             out.series.push_back(std::move(row));
         }
         if(stopped())return {};
+        return out;
+    }catch(...){return {};}
+}
+
+// GQ1 explicit branch configuration. Presence of harmonic fields selects
+// harmonic mode; independent is explicit absence, never an auto-switch.
+struct DehumReferenceHarmonicBranch final {
+    DehumReferenceFrequencyBand fundamental;
+    std::vector<std::uint64_t> indices;
+};
+struct DehumReferenceBranch final {
+    std::optional<DehumReferenceHarmonicBranch> harmonic;
+    std::uint64_t divisions;
+    std::size_t section_cap;
+    std::vector<DehumReferenceShapeOption> options;
+    std::vector<EqRouting> routes;
+    std::vector<DehumT1Geometry> scopes;
+};
+struct DehumReferenceIntegratedPlan final {
+    std::size_t ordinal,support_ordinal,channel,branch_ordinal,local_ordinal;
+    std::vector<std::size_t> probes;
+    std::vector<std::uint64_t> assignment;
+    std::optional<DehumReferenceFrequency> fundamental;
+    DehumReferencePhysicalPlan plan;
+};
+struct DehumReferenceIntegratedSearch final {
+    DehumReferenceSearchBudget budget;
+    std::vector<DehumReferenceIntegratedPlan> plans;
+};
+[[nodiscard]] inline std::optional<DehumReferenceIntegratedSearch>
+dehum_reference_compose_gh(DehumReferenceHE2Search search,
+    std::span<const DehumReferenceBranch> branches,std::uint64_t fs,
+    audio::ChannelLayout layout,std::int64_t source_frames,
+    const std::atomic<bool>* cancellation=nullptr)
+{
+    const auto stopped=[cancellation]{return cancellation&&cancellation->load(std::memory_order_acquire);};
+    if(stopped()||branches.empty()||!search.budget.charge({}))return {};
+    // Validate even unused branches, including empty strict projection.
+    for(const auto& b:branches){
+        if(stopped()||b.divisions==0||!dehum_reference_configuration_valid(fs,layout,
+            source_frames,b.options,b.routes,b.scopes,b.section_cap,search.budget.caps[5],cancellation))return {};
+        if(b.harmonic){
+            const auto& hh=*b.harmonic;
+            if(hh.indices.empty()||!dehum_frequency_band_valid(hh.fundamental,{fs,2}))return {};
+            for(std::size_t i=0;i<hh.indices.size();++i)
+                if(stopped()||hh.indices[i]==0||(i!=0&&hh.indices[i]<=hh.indices[i-1]))return {};
+        }
+    }
+    try{
+        DehumReferenceIntegratedSearch out{search.budget,{}};
+        for(const auto& row:search.series)
+            for(const auto& set:row.sets){
+                if(stopped())return {};
+                const auto bands=dehum_reference_project_disjoint_bands(row.bands,set,fs,cancellation);
+                if(!bands)return {};
+                for(std::size_t bindex=0;bindex<branches.size();++bindex){
+                    if(stopped())return {};
+                    const auto& b=branches[bindex];
+                    const auto assignments=out.budget.caps[3]-out.budget.used[3];
+                    const auto cap=std::min(out.budget.caps[4]-out.budget.used[4],
+                                            out.budget.caps[5]-out.budget.used[5]);
+                    if(assignments==0||cap==0)return {};
+                    if(b.harmonic){
+                        const auto& hh=*b.harmonic;
+                        auto p=dehum_reference_materialize_harmonic(*bands,hh.indices,hh.fundamental,
+                            fs,layout,source_frames,b.divisions,b.options,b.routes,b.scopes,
+                            b.section_cap,assignments,cap,cap,cancellation);
+                        if(!p||!out.budget.charge({0,0,0,p->assignments,p->grid_nodes,p->plans.size(),0}))return {};
+                        for(auto& local:p->plans){
+                            if(stopped())return {};
+                            out.plans.push_back({out.plans.size(),row.support_ordinal,row.channel,bindex,
+                                local.ordinal,set,std::move(local.assignment),local.fundamental,std::move(local.plan)});
+                        }
+                    }else{
+                        auto p=dehum_reference_materialize_independent(*bands,fs,layout,source_frames,
+                            b.divisions,b.options,b.routes,b.scopes,b.section_cap,assignments,cap,cap,cancellation);
+                        // Python GH independent mode charges one assignment and
+                        // original-band grid work, not the clipped node count.
+                        if(!p||!out.budget.charge({0,0,0,1,p->grid_work_upper,p->plans.size(),0}))return {};
+                        for(auto& local:p->plans){
+                            if(stopped())return {};
+                            out.plans.push_back({out.plans.size(),row.support_ordinal,row.channel,bindex,
+                                local.provenance.ordinal,set,{},std::nullopt,std::move(local)});
+                        }
+                    }
+                }
+            }
+        if(stopped()||!out.budget.charge({0,0,0,0,0,0,out.plans.size()}))return {};
         return out;
     }catch(...){return {};}
 }

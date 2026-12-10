@@ -108,6 +108,7 @@ private slots:
     void dehumReferenceDisjointSpectralSets();
     void dehumReferenceExactBandProjection();
     void dehumReferenceCumulativeHE2();
+    void dehumReferenceCumulativeGH();
     void dehumHE1RecoveredProjection();
     void dehumHE1BoundedMultiSupportScan();
     void dehumRobustIntervalReference();
@@ -654,6 +655,58 @@ void ParametricEqTest::dehumHE1RecoveredProjection()
     QVERIFY(!dehum_he1_projection(silent,0,4,44100,f,12,&cancel));
 }
 
+
+
+void ParametricEqTest::dehumReferenceCumulativeGH()
+{
+    using namespace rgsml::dsp;
+    using namespace rgsml::dsp::internal;
+    const std::array<double,6> f{49.,50.,51.,99.,100.,101.},a{0.,2.,0.,0.,1.,0.},zero{};
+    const std::array<DehumReferenceSeriesInput,1> input{{{a,zero}}};
+    const DehumReferenceSearchBudget budget{{100,9,3,8,100,36,36},{36,0,0,0,0,0,0}};
+    const auto he=dehum_reference_compose_he2(f,input,1,1,44100,2,budget);
+    QVERIFY(he);
+    const DehumReferenceBranch independent{std::nullopt,2,2,
+        {{EqFilterType::NOTCH,20.,{}}},{EqRouting::STEREO},{{100,0,100,0,0}}};
+    auto harmonic=independent;
+    harmonic.harmonic=DehumReferenceHarmonicBranch{{{49,1},{51,1}},{1,2}};
+    const std::array<DehumReferenceBranch,2> branches{harmonic,independent};
+    const auto out=dehum_reference_compose_gh(*he,branches,44100,audio::ChannelLayout::MONO_C,100);
+    QVERIFY(out&&out->plans.size()==36U);
+    const DehumReferenceWorkCounts expected{36,9,3,8,21,36,36};
+    QVERIFY(out->budget.used==expected);
+    const std::array<std::size_t,6> sizes{3,3,3,3,9,15};
+    std::size_t ordinal=0;
+    for(std::size_t group=0;group<sizes.size();++group)
+        for(std::size_t local=0;local<sizes[group];++local){
+            const auto& p=out->plans[ordinal];
+            QCOMPARE(p.ordinal,ordinal++);
+            QCOMPARE(p.branch_ordinal,group%2);
+            QCOMPARE(p.local_ordinal,local);
+            QVERIFY(p.probes==he->series[0].sets[group/2]);
+            QVERIFY(p.fundamental.has_value()==(group%2==0));
+            QVERIFY(p.assignment.empty()==(group%2!=0));
+        }
+    auto small=*he;small.budget.caps[6]=35;
+    QVERIFY(!dehum_reference_compose_gh(small,branches,44100,audio::ChannelLayout::MONO_C,100));
+    small=*he;small.budget.caps[3]=7;
+    QVERIFY(!dehum_reference_compose_gh(small,branches,44100,audio::ChannelLayout::MONO_C,100));
+    small=*he;small.budget.caps[5]=35;
+    QVERIFY(!dehum_reference_compose_gh(small,branches,44100,audio::ChannelLayout::MONO_C,100));
+    const std::array<DehumReferenceSeriesInput,2> trailing_empty{{{a,zero},{zero,zero}}};
+    auto empty_budget=budget;empty_budget.caps[1]=10;
+    const auto trailing=dehum_reference_compose_he2(f,trailing_empty,2,1,44100,2,empty_budget);
+    QVERIFY(trailing&&trailing->series[1].sets.empty()&&trailing->budget.used[2]==3U);
+    const std::array<DehumReferenceSeriesInput,1> silent{{{zero,zero}}};
+    const auto empty=dehum_reference_compose_he2(f,silent,1,1,44100,2,budget);
+    QVERIFY(empty);
+    auto invalid=branches;invalid[1].divisions=0;
+    QVERIFY(!dehum_reference_compose_gh(*empty,invalid,44100,audio::ChannelLayout::MONO_C,100));
+    const auto none=dehum_reference_compose_gh(*empty,branches,44100,audio::ChannelLayout::MONO_C,100);
+    QVERIFY(none&&none->plans.empty());
+    std::atomic<bool> cancel{true};
+    QVERIFY(!dehum_reference_compose_gh(*he,branches,44100,audio::ChannelLayout::MONO_C,100,&cancel));
+}
 
 void ParametricEqTest::dehumReferenceCumulativeHE2()
 {
