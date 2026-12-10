@@ -4,6 +4,7 @@
 #include "../../../dsp/src/internal/dehum_reference_kernel.hpp"
 #include "../../../dsp/src/internal/noise_reference_gain.hpp"
 #include "../../../dsp/src/internal/impulse_reference_geometry.hpp"
+#include "../../../dsp/src/internal/dehum_reference_selection.hpp"
 #include <bit>
 #include <numbers>
 
@@ -74,6 +75,7 @@ private slots:
     void dehumReferenceExplicitBankAndCrop();
     void noiseReferencePooledGainAndMask();
     void impulseReferenceDependencyComponents();
+    void dehumReferenceCertifiedSubsetSelection();
     void multibandEqCapacityAndCascadeEquivalence();
     void routingAndMidSideMath();
     void canonicalChunkSizesInvariance();
@@ -84,6 +86,43 @@ private slots:
     void rejectsInvalidAndNonFinite();
     void rejectionAtomicityAndPreparedState();
 };
+
+void ParametricEqTest::dehumReferenceCertifiedSubsetSelection()
+{
+    using namespace rgsml::dsp::internal;
+    const auto select=[](auto&& list){
+        return select_dehum_reference(list,list.size(),true,true,true,false);
+    };
+    const std::array<DehumReferenceComparison,5> plans{{
+        {0,true,true,true,-2.0},
+        {1,true,true,true,-2.0},
+        {2,true,true,std::nullopt,-100.0},
+        {3,true,false,true,-100.0},
+        {4,true,true,true,0.0}}};
+    auto result=select(plans);
+    QVERIFY(result&&result->winner_ordinal&&*result->winner_ordinal==0U&&result->unresolved);
+    auto reverse=plans;std::reverse(reverse.begin(),reverse.end());
+    result=select(reverse);
+    QVERIFY(result&&result->winner_ordinal&&*result->winner_ordinal==0U&&result->unresolved);
+    auto bad=plans;bad[4].ordinal=0;
+    QVERIFY(!select(bad));
+    bad=plans;bad[4].certified_upper=std::numeric_limits<double>::quiet_NaN();
+    QVERIFY(!select(bad));
+    QVERIFY(!select_dehum_reference(plans,6,true,true,true,false));
+    QVERIFY(!select_dehum_reference(plans,5,false,true,true,false));
+    QVERIFY(!select_dehum_reference(plans,5,true,false,true,false));
+    QVERIFY(!select_dehum_reference(plans,5,true,true,false,false));
+    QVERIFY(!select_dehum_reference(plans,5,true,true,true,true));
+    const std::array<DehumReferenceComparison,2> noBenefit{{{0,true,true,true,-0.0},{1,true,true,true,1.0}}};
+    result=select(noBenefit);
+    QVERIFY(result&&!result->winner_ordinal&&!result->unresolved);
+    auto unresolved=noBenefit;unresolved[0].certified_upper.reset();
+    result=select(unresolved);
+    QVERIFY(result&&!result->winner_ordinal&&result->unresolved);
+    const std::array<DehumReferenceComparison,0> empty{};
+    result=select(empty);
+    QVERIFY(result&&!result->winner_ordinal&&!result->unresolved);
+}
 
 void ParametricEqTest::impulseReferenceDependencyComponents()
 {
