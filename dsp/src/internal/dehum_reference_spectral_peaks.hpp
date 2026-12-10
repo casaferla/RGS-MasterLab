@@ -137,4 +137,97 @@ dehum_reference_conditional_peaks(
         return result;
     }catch(...){return {};}
 }
+
+// HE2 projection from one canonical series of strict-peak bands. Band
+// indices are private positions in that series, not persistent IDs.
+struct DehumReferenceSearchBand final {
+    std::size_t probe_index;
+    double low,high;
+};
+struct DehumReferenceDisjointSets final {
+    std::size_t cells;
+    std::vector<std::vector<std::size_t>> sets;
+};
+[[nodiscard]] inline std::optional<DehumReferenceDisjointSets>
+dehum_reference_disjoint_sets(std::span<const DehumReferenceSearchBand> bands,
+    std::size_t cardinality_cap,std::size_t cell_cap,std::size_t set_cap,
+    const std::atomic<bool>* cancellation=nullptr)
+{
+    const auto stopped=[cancellation]{return cancellation&&cancellation->load(std::memory_order_acquire);};
+    if(stopped()||cardinality_cap==0||cell_cap==0||set_cap==0)return {};
+    const auto p=bands.size(),k=std::min(p,cardinality_cap);
+    constexpr auto max=(std::numeric_limits<std::size_t>::max)();
+    if(p==max||k==max||p+1>cell_cap/(k+1))return {};
+    const auto cols=k+1,cells=(p+1)*cols;
+    for(std::size_t i=0;i<p;++i){
+        if(stopped()||!std::isfinite(bands[i].low)||!std::isfinite(bands[i].high)||
+           bands[i].low<=0.||bands[i].high<=bands[i].low||
+           (i!=0&&(bands[i].probe_index<=bands[i-1].probe_index||
+             bands[i].low<=bands[i-1].low||bands[i].high<=bands[i-1].high)))return {};
+    }
+    try{
+        std::vector<std::size_t> next(p);
+        for(std::size_t i=0;i<p;++i){
+            if(stopped())return {};
+            // Closed bands must be strictly separated: touching excluded.
+            const auto first=bands.begin()+static_cast<std::ptrdiff_t>(i+1);
+            const auto hit=std::upper_bound(first,bands.end(),bands[i].high,
+                [](double end,const DehumReferenceSearchBand& candidate){return end<candidate.low;});
+            next[i]=static_cast<std::size_t>(hit-bands.begin());
+        }
+        std::vector<std::size_t> dp(cells,0);
+        const auto at=[&](std::size_t i,std::size_t j)->std::size_t&{return dp[i*cols+j];};
+        for(std::size_t i=0;i<=p;++i)at(i,0)=1;
+        for(std::size_t i=p;i>0;--i){
+            if(stopped())return {};
+            const auto row=i-1;
+            for(std::size_t j=1;j<=k;++j){
+                if(stopped())return {};
+                const auto a=at(row+1,j),b=at(next[row],j-1);
+                if(a>set_cap||b>set_cap-a)return {};
+                at(row,j)=a+b;
+            }
+        }
+        std::size_t total=0;
+        for(std::size_t j=1;j<=k;++j){
+            if(at(0,j)>set_cap-total)return {};
+            total+=at(0,j);
+        }
+        DehumReferenceDisjointSets result{cells,{}};
+        result.sets.reserve(total);
+        // Iterative feasible-prefix DFS, size ascending then lexicographic.
+        // Return original probe indices, preserve each alternative.
+        for(std::size_t size=1;size<=k;++size){
+            if(stopped())return {};
+            if(at(0,size)==0)continue;
+            std::vector<std::size_t> prefix,cursor{0};
+            prefix.reserve(size);cursor.reserve(size+1);
+            while(!cursor.empty()){
+                if(stopped())return {};
+                if(prefix.size()==size){
+                    std::vector<std::size_t> selected;
+                    selected.reserve(size);
+                    for(auto i:prefix)selected.push_back(bands[i].probe_index);
+                    if(result.sets.size()>=total)return {};
+                    result.sets.push_back(std::move(selected));
+                    cursor.pop_back();prefix.pop_back();
+                    continue;
+                }
+                auto& i=cursor.back();
+                if(i==p){
+                    cursor.pop_back();
+                    if(!prefix.empty())prefix.pop_back();
+                    continue;
+                }
+                const auto candidate=i++;
+                const auto remaining=size-prefix.size()-1;
+                if(at(next[candidate],remaining)==0)continue;
+                prefix.push_back(candidate);
+                cursor.push_back(next[candidate]);
+            }
+        }
+        if(stopped()||result.sets.size()!=total)return {};
+        return result;
+    }catch(...){return {};}
+}
 }

@@ -103,6 +103,7 @@ private slots:
     void dehumReferenceCompleteIndependentPlans();
     void dehumReferenceNominalSpectralPeaks();
     void dehumReferenceConditionalSpectralPeaks();
+    void dehumReferenceDisjointSpectralSets();
     void dehumRobustIntervalReference();
     void noiseReferenceCanonicalGrid();
     void noiseReferenceFullTapAndProfile();
@@ -567,6 +568,55 @@ void ParametricEqTest::dehumRobustIntervalReference()
 
 
 
+
+
+void ParametricEqTest::dehumReferenceDisjointSpectralSets()
+{
+    using namespace rgsml::dsp::internal;
+    const std::array<DehumReferenceSearchBand,4> bands{{
+        {1,40.,49.},{3,49.,60.},{5,61.,70.},{7,71.,80.}}};
+    const auto actual=dehum_reference_disjoint_sets(bands,3,20,11);
+    const std::vector<std::vector<std::size_t>> expected{
+        {1},{3},{5},{7},{1,5},{1,7},{3,5},{3,7},{5,7},{1,5,7},{3,5,7}};
+    QVERIFY(actual&&actual->cells==20U&&actual->sets==expected);
+    QVERIFY(!dehum_reference_disjoint_sets(bands,3,19,11));
+    QVERIFY(!dehum_reference_disjoint_sets(bands,3,20,10));
+    for(unsigned code=0;code<243U;++code){
+        auto remaining=code;
+        std::array<DehumReferenceSearchBand,5> input{};
+        double low=10.;
+        for(std::size_t i=0;i<input.size();++i){
+            low+=1.+static_cast<double>(remaining%3U);remaining/=3U;
+            input[i]={2*i+1,low,low+2.};
+        }
+        for(std::size_t cap=1;cap<=5;++cap){
+            std::vector<std::vector<std::size_t>> oracle;
+            for(unsigned mask=1;mask<32U;++mask){
+                if(static_cast<std::size_t>(std::popcount(mask))>cap)continue;
+                std::vector<std::size_t> chosen;
+                std::optional<double> end;
+                bool valid=true;
+                for(std::size_t i=0;i<input.size();++i)if(mask&(1U<<i)){
+                    if(end&&input[i].low<=*end){valid=false;break;}
+                    chosen.push_back(input[i].probe_index);end=input[i].high;
+                }
+                if(valid)oracle.push_back(std::move(chosen));
+            }
+            std::sort(oracle.begin(),oracle.end(),[](const auto& a,const auto& b){
+                return a.size()!=b.size()?a.size()<b.size():a<b;
+            });
+            const auto out=dehum_reference_disjoint_sets(input,cap,36,oracle.size());
+            QVERIFY(out&&out->sets==oracle);
+            QVERIFY(!dehum_reference_disjoint_sets(input,cap,36,oracle.size()-1));
+        }
+    }
+    const auto empty=dehum_reference_disjoint_sets({},3,1,1);
+    QVERIFY(empty&&empty->cells==1U&&empty->sets.empty());
+    auto invalid=bands;invalid[1].probe_index=invalid[0].probe_index;
+    QVERIFY(!dehum_reference_disjoint_sets(invalid,3,20,11));
+    std::atomic<bool> cancel{true};
+    QVERIFY(!dehum_reference_disjoint_sets(bands,3,20,11,&cancel));
+}
 
 void ParametricEqTest::dehumReferenceConditionalSpectralPeaks()
 {
