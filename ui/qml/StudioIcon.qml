@@ -141,6 +141,52 @@ Canvas {
                 ctx.fill()
             }
             ctx.restore()
+        } else if (kind === "ah-dc-offset" || kind === "ah-dehum" || kind === "ah-declip"
+                   || kind === "ah-denoise" || kind === "ah-dehiss" || kind === "ah-declick"
+                   || kind === "ah-decrackle") {
+            // PO AutoHeal GUI 10 Dec 2026: same vector pack, 18-unit optical
+            // grid, rounded fine strokes; glyphs are indicators, not actions.
+            ctx.save()
+            ctx.lineWidth = 1.15
+            if (kind === "ah-dc-offset") {
+                for (let x=2; x<9; x+=2) line(x,12,x+1,12)
+                ctx.beginPath(); ctx.moveTo(2,7); ctx.lineTo(7,7)
+                ctx.quadraticCurveTo(10,7,11,12); ctx.lineTo(16,12); ctx.stroke()
+            } else if (kind === "ah-dehum") {
+                ctx.beginPath(); ctx.moveTo(2,9)
+                ctx.bezierCurveTo(4,1,6,1,8,9)
+                ctx.bezierCurveTo(10,17,12,17,14,9)
+                ctx.quadraticCurveTo(15,5,16,6); ctx.stroke()
+                line(2,13,6,13); line(6,13,9,16); line(9,16,12,13); line(12,13,16,13)
+            } else if (kind === "ah-declip") {
+                ctx.beginPath(); ctx.moveTo(2,15); ctx.lineTo(7,6)
+                ctx.lineTo(11,6); ctx.lineTo(16,15); ctx.stroke()
+                ctx.beginPath(); ctx.setLineDash([1.2,1.3]); ctx.moveTo(7,6)
+                ctx.quadraticCurveTo(9,1,11,6); ctx.stroke(); ctx.setLineDash([])
+            } else if (kind === "ah-denoise") {
+                for (const p of [[2,9],[3,5],[5,7],[5,12],[7,4],[7,14],[8,9]]) {
+                    ctx.beginPath(); ctx.arc(p[0],p[1],0.48,0,Math.PI*2); ctx.fill()
+                }
+                ctx.beginPath(); ctx.moveTo(9,9)
+                ctx.bezierCurveTo(11,3,12,3,13,9)
+                ctx.bezierCurveTo(14,15,15,15,16,9); ctx.stroke()
+            } else if (kind === "ah-dehiss") {
+                line(2,15,16,15)
+                for(let i=0;i<6;++i) line(3+i*2.35,13,3+i*2.35,12-i*1.9)
+                line(3,10,15,2)
+            } else if (kind === "ah-declick") {
+                ctx.beginPath(); ctx.moveTo(2,12); ctx.lineTo(6,11.5); ctx.lineTo(9,2)
+                ctx.lineTo(10,16); ctx.lineTo(13,10); ctx.lineTo(16,9.5); ctx.stroke()
+                ctx.beginPath(); ctx.setLineDash([1.2,1.3]); ctx.moveTo(2,12)
+                ctx.lineTo(16,9.5); ctx.stroke(); ctx.setLineDash([])
+            } else {
+                ctx.beginPath(); ctx.moveTo(2,12); ctx.lineTo(4,4); ctx.lineTo(6,14)
+                ctx.lineTo(8,3); ctx.lineTo(10,15); ctx.lineTo(12,5); ctx.lineTo(14,13)
+                ctx.lineTo(16,9); ctx.stroke()
+                ctx.beginPath(); ctx.setLineDash([1.2,1.3]); ctx.moveTo(2,11)
+                ctx.lineTo(16,10); ctx.stroke(); ctx.setLineDash([])
+            }
+            ctx.restore()
         } else if (kind === "module-gain") {
             // ONE luminous horizontal GAIN fader, distinct from EQ's
             // three vertical sliders. Preserve 18x18 scale, single-track

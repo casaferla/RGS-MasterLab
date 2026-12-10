@@ -7,6 +7,7 @@ qt_add_qml_module(rgsml_ui
         qml/AnalysisStatusEditor.qml
         qml/AuditionSourceSelector.qml
         qml/AutoHealEditor.qml
+        qml/AutoHealIndicator.qml
         qml/CompressorEditor.qml
         qml/DspChainSelector.qml
         qml/DspPresetHeaderActions.qml
