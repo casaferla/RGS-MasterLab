@@ -94,6 +94,7 @@ private slots:
     void declipRawPredictionGuards();
     void declipHermiteFullRegionReference();
     void declipFusionAndAmountReference();
+    void declipFullRegionScatterReference();
     void multibandEqCapacityAndCascadeEquivalence();
     void routingAndMidSideMath();
     void canonicalChunkSizesInvariance();
@@ -107,6 +108,42 @@ private slots:
 
 
 
+
+
+void ParametricEqTest::declipFullRegionScatterReference()
+{
+    using namespace rgsml::dsp::internal;
+    const std::array<double,8> input{-0.0,1.0,2.0,3.0,4.0,5.0,-0.0,7.0};
+    const std::array<double,4> staged{20.0,30.0,-0.0,50.0};
+    const DeclipReferenceInterval region{2,6},scope{3,5};
+    const auto full=declip_crop_staged_region_reference(input,region,staged,scope,{0,8});
+    QVERIFY(full&&full->size()==8U);
+    for(std::size_t n=0;n<input.size();++n){
+        const auto expected=n>=3&&n<5?staged[n-2]:input[n];
+        QCOMPARE(std::bit_cast<std::uint64_t>((*full)[n]),std::bit_cast<std::uint64_t>(expected));
+    }
+    // Exhaust every window; clipping changes emission, never fit/staged indexing.
+    for(std::size_t a=0;a<=input.size();++a)
+        for(std::size_t b=a;b<=input.size();++b){
+            const auto part=declip_crop_staged_region_reference(input,region,staged,scope,{a,b});
+            QVERIFY(part&&part->size()==b-a);
+            for(std::size_t n=a;n<b;++n)
+                QCOMPARE(std::bit_cast<std::uint64_t>((*part)[n-a]),std::bit_cast<std::uint64_t>((*full)[n]));
+        }
+    const auto none=declip_crop_staged_region_reference(input,region,staged,{0,2},{0,8});
+    QVERIFY(none&&none->size()==input.size());
+    for(std::size_t n=0;n<input.size();++n)
+        QCOMPARE(std::bit_cast<std::uint64_t>((*none)[n]),std::bit_cast<std::uint64_t>(input[n]));
+    QVERIFY(!declip_crop_staged_region_reference(input,region,std::span<const double>(staged).first(3),scope,{0,8}));
+    QVERIFY(!declip_crop_staged_region_reference(input,{5,2},staged,scope,{0,8}));
+    QVERIFY(!declip_crop_staged_region_reference(input,region,staged,{0,9},{0,8}));
+    auto corrupt=input;corrupt.back()=std::numeric_limits<double>::quiet_NaN();
+    QVERIFY(!declip_crop_staged_region_reference(corrupt,region,staged,scope,{0,1}));
+    auto bad=staged;bad.back()=std::numeric_limits<double>::infinity();
+    QVERIFY(!declip_crop_staged_region_reference(input,region,bad,scope,{0,1}));
+    std::atomic<bool> cancel{true};
+    QVERIFY(!declip_crop_staged_region_reference(input,region,staged,scope,{0,8},&cancel));
+}
 
 void ParametricEqTest::declipFusionAndAmountReference()
 {

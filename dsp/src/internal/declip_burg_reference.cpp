@@ -327,4 +327,32 @@ std::optional<std::vector<double>> declip_positive_amount_reference(
         return out;
     }catch(...){return {};}
 }
+
+std::optional<std::vector<double>> declip_crop_staged_region_reference(
+    std::span<const double> input,DeclipReferenceInterval region,
+    std::span<const double> staged,DeclipReferenceInterval scope,
+    DeclipReferenceInterval window,const std::atomic<bool>* cancel)
+{
+    const auto contained=[n=input.size()](DeclipReferenceInterval range){
+        return range.start<=range.end&&range.end<=n;
+    };
+    if(stopped(cancel)||!contained(region)||!contained(scope)||!contained(window)||
+       region.start==region.end||staged.size()!=region.end-region.start)return {};
+    // Validate whole explicit mathematical input, not merely the crop.
+    for(const auto x:input)if(stopped(cancel)||!std::isfinite(x))return {};
+    for(const auto x:staged)if(stopped(cancel)||!std::isfinite(x))return {};
+    const auto first=std::max({region.start,scope.start,window.start});
+    const auto last=std::min({region.end,scope.end,window.end});
+    try{
+        std::vector<double> out;
+        out.reserve(window.end-window.start);
+        for(std::size_t n=window.start;n<window.end;++n){
+            if(stopped(cancel))return {};
+            // Exact copy, no arithmetic outside the staged intersection.
+            out.push_back(n>=first&&n<last?staged[n-region.start]:input[n]);
+        }
+        if(stopped(cancel))return {};
+        return out;
+    }catch(...){return {};}
+}
 }

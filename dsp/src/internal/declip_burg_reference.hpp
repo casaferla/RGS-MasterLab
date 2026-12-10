@@ -55,4 +55,13 @@ using DeclipCos64Reference=std::optional<double>(*)(double) noexcept;
 [[nodiscard]] std::optional<std::vector<double>> declip_positive_amount_reference(
     std::span<const double> original_full_region,std::span<const double> repair_full_region,
     double amount_percent,const std::atomic<bool>* cancellation=nullptr);
+
+// R10/D3 mathematical scatter only, one immutable node-input channel.
+// All spans/coordinates explicit; not an authenticated carrier, scope,
+// eligibility, consent, publication or Amount0 preflight implementation.
+struct DeclipReferenceInterval final { std::size_t start,end; };
+[[nodiscard]] std::optional<std::vector<double>> declip_crop_staged_region_reference(
+    std::span<const double> node_input,DeclipReferenceInterval original_region,
+    std::span<const double> staged_full_region,DeclipReferenceInterval scope,
+    DeclipReferenceInterval window,const std::atomic<bool>* cancellation=nullptr);
 }
