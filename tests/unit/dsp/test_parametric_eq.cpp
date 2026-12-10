@@ -89,6 +89,7 @@ private slots:
     void dehumReferenceBoundedSearchCounting();
     void dehumReferenceCanonicalBankOrdinals();
     void dehumReferenceExactHarmonicIntersection();
+    void dehumReferenceHarmonicAssignmentSearch();
     void dehumRobustIntervalReference();
     void noiseReferenceCanonicalGrid();
     void noiseReferenceFullTapAndProfile();
@@ -544,6 +545,46 @@ void ParametricEqTest::dehumRobustIntervalReference()
 
 
 
+
+
+void ParametricEqTest::dehumReferenceHarmonicAssignmentSearch()
+{
+    using namespace rgsml::dsp::internal;
+    using B=DehumReferenceFrequencyBand;
+    const B f0{{1,1},{100,1}};
+    const DehumReferenceFrequency nyquist{22050,1};
+    const std::array<B,2> bands{{{{49,1},{51,1}},{{99,1},{101,1}}}};
+    const std::array<std::uint64_t,4> k{1,2,3,4};
+    const auto actual=dehum_reference_harmonic_hypotheses(bands,k,f0,nyquist,6);
+    QVERIFY(actual&&actual->assignment_count==6U);
+    QCOMPARE(actual->compatible.size(),std::size_t{2});
+    QCOMPARE(actual->compatible[0].assignment_ordinal,std::size_t{0});
+    QCOMPARE(actual->compatible[1].assignment_ordinal,std::size_t{4});
+    QVERIFY((actual->compatible[0].indices==std::vector<std::uint64_t>{1,2}));
+    QVERIFY((actual->compatible[1].indices==std::vector<std::uint64_t>{2,4}));
+    const auto repeat=dehum_reference_harmonic_hypotheses(bands,k,f0,nyquist,6);
+    QVERIFY(repeat&&repeat->compatible==actual->compatible);
+    QVERIFY(!dehum_reference_harmonic_hypotheses(bands,k,f0,nyquist,5));
+    const std::array<std::uint64_t,1> short_k{1};
+    const auto empty=dehum_reference_harmonic_hypotheses(bands,short_k,f0,nyquist,2);
+    QVERIFY(empty&&empty->assignment_count==0&&empty->compatible.empty());
+    const std::array<std::uint64_t,2> invalid{2,1};
+    QVERIFY(!dehum_reference_harmonic_hypotheses(bands,invalid,f0,nyquist,2));
+    std::atomic<bool> cancel{true};
+    QVERIFY(!dehum_reference_harmonic_hypotheses(bands,k,f0,nyquist,6,&cancel));
+    for(std::size_t n=1;n<=12;++n)
+        for(std::size_t b=1;b<=n+1;++b){
+            std::size_t expected=0;
+            for(unsigned mask=1;mask<(1U<<n);++mask)
+                if(static_cast<std::size_t>(std::popcount(mask))==b)++expected;
+            const auto cap=std::max({b,expected,std::size_t{1}});
+            const auto count=dehum_reference_assignment_count(n,b,cap);
+            QVERIFY(count&&*count==expected);
+            if(expected>b)QVERIFY(!dehum_reference_assignment_count(n,b,expected-1));
+        }
+    const auto max=(std::numeric_limits<std::size_t>::max)();
+    QVERIFY(!dehum_reference_assignment_count(max,2,max));
+}
 
 void ParametricEqTest::dehumReferenceExactHarmonicIntersection()
 {

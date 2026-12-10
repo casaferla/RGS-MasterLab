@@ -1,9 +1,14 @@
 #pragma once
+#include <algorithm>
+#include <atomic>
+#include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <numeric>
 #include <optional>
 #include <span>
+#include <utility>
+#include <vector>
 
 namespace rgsml::dsp::internal {
 // GH1 bounded exact positive rational reference domain. No implicit
@@ -51,7 +56,7 @@ dehum_frequency_divide(DehumReferenceFrequency a,std::uint64_t k) noexcept
     a=dehum_frequency_reduce(a);
     const auto g=std::gcd(a.numerator,k);
     a.numerator/=g;k/=g;
-    if(k>std::numeric_limits<std::uint64_t>::max()/a.denominator)return {};
+    if(k>(std::numeric_limits<std::uint64_t>::max)()/a.denominator)return {};
     a.denominator*=k;
     return a;
 }
@@ -92,5 +97,89 @@ dehum_reference_harmonic_intersection(
     if(dehum_frequency_compare(fundamental.low,fundamental.high)>0)
         return DehumReferenceHarmonicIntersection{};
     return DehumReferenceHarmonicIntersection{fundamental};
+}
+
+// GH2 pre-count of every assignment, including incompatible ones.
+// B>K gives zero, but B itself is bounded by the declared cap.
+[[nodiscard]] inline std::optional<std::size_t> dehum_reference_assignment_count(
+    std::size_t n,std::size_t b,std::size_t cap) noexcept
+{
+    if(b==0||cap==0||b>cap)return {};
+    if(b>n)return std::size_t{0};
+    const auto k=std::min(b,n-b);
+    std::size_t count=1;
+    for(std::size_t i=1;i<=k;++i){
+        auto numerator=n-k+i;
+        auto denominator=i;
+        auto g=std::gcd(numerator,denominator);
+        numerator/=g;denominator/=g;
+        g=std::gcd(count,denominator);
+        const auto reduced=count/g;
+        denominator/=g;
+        if(denominator!=1||reduced>cap/numerator)return {};
+        count=reduced*numerator;
+    }
+    return count;
+}
+struct DehumReferenceHarmonicHypothesis final {
+    std::size_t assignment_ordinal;
+    std::vector<std::uint64_t> indices;
+    DehumReferenceFrequencyBand interval;
+    bool operator==(const DehumReferenceHarmonicHypothesis&) const = default;
+};
+struct DehumReferenceHarmonicSearch final {
+    std::size_t assignment_count;
+    std::vector<DehumReferenceHarmonicHypothesis> compatible;
+};
+[[nodiscard]] inline std::optional<DehumReferenceHarmonicSearch>
+dehum_reference_harmonic_hypotheses(
+    std::span<const DehumReferenceFrequencyBand> bands,
+    std::span<const std::uint64_t> allowed_indices,
+    DehumReferenceFrequencyBand fundamental,DehumReferenceFrequency nyquist,
+    std::size_t assignment_cap,const std::atomic<bool>* cancellation=nullptr)
+{
+    const auto stopped=[cancellation]{
+        return cancellation&&cancellation->load(std::memory_order_acquire);
+    };
+    if(stopped()||!dehum_frequency_band_valid(fundamental,nyquist))return {};
+    const auto count=dehum_reference_assignment_count(allowed_indices.size(),bands.size(),assignment_cap);
+    if(!count)return {};
+    for(std::size_t i=0;i<bands.size();++i){
+        if(stopped()||!dehum_frequency_band_valid(bands[i],nyquist)||
+           (i!=0&&dehum_frequency_compare(bands[i-1].high,bands[i].low)>=0))return {};
+    }
+    for(std::size_t i=0;i<allowed_indices.size();++i){
+        if(stopped()||allowed_indices[i]==0||
+           (i!=0&&allowed_indices[i]<=allowed_indices[i-1]))return {};
+    }
+    try{
+        DehumReferenceHarmonicSearch out{*count,{}};
+        if(*count==0){if(stopped())return {};return out;}
+        std::vector<std::size_t> positions(bands.size());
+        std::iota(positions.begin(),positions.end(),std::size_t{0});
+        std::vector<std::uint64_t> assignment(bands.size());
+        for(std::size_t ordinal=0;ordinal<*count;++ordinal){
+            if(stopped())return {};
+            for(std::size_t i=0;i<positions.size();++i)assignment[i]=allowed_indices[positions[i]];
+            const auto hit=dehum_reference_harmonic_intersection(bands,assignment,fundamental,nyquist);
+            if(!hit)return {};
+            if(hit->compatible)out.compatible.push_back({ordinal,assignment,*hit->compatible});
+            if(ordinal+1==*count)break;
+            bool advanced=false;
+            for(std::size_t i=positions.size();i>0;--i){
+                const auto p=i-1;
+                const auto last=allowed_indices.size()-(positions.size()-p);
+                if(positions[p]<last){
+                    ++positions[p];
+                    for(std::size_t j=p+1;j<positions.size();++j)positions[j]=positions[j-1]+1;
+                    advanced=true;
+                    break;
+                }
+            }
+            if(!advanced)return {};
+        }
+        if(stopped())return {};
+        return out;
+    }catch(...){return {};}
 }
 }
