@@ -3,6 +3,7 @@
 #include "internal/rp_dc_project_carrier.hpp"
 #include "internal/rp_dc_reopen_archive_request.hpp"
 #include "internal/rp_dc_reopen_source_dispatch.hpp"
+#include "internal/rp_dc_project_reopen_session.hpp"
 #include "automatch_view_model.hpp"
 #include "internal/l3_m12_product_preview_worker_ticket.hpp"
 #include "internal/l3_manual_match_transfer_project.hpp"
@@ -12942,6 +12943,36 @@ void ProjectSessionTest::rpDcPrototypeArchiveRoundtrip()
         QVERIFY(fresh.source.has_source());
         QVERIFY(fresh.selector.prepared_realization_snapshot()==expectedPrepared);
         QCOMPARE(resources.outstanding(),std::size_t{2});
+    }
+    QCOMPARE(resources.collect(),std::size_t{2});
+    {
+        std::uint64_t epoch=91U;
+        archiveOwner.project.set_private_canonical_epoch_probe([&](std::uint64_t expected){
+            return expected==epoch;
+        });
+        archiveOwner.selector.set_private_m18_mutation_admission([](const char*){
+            return core::Status::success();});
+        RpDcProjectReopenSession reopenSession{archiveOwner.project,archiveOwner.selector,
+            archiveOwner.source,resources};
+        const auto a=sample(),b=sample();
+        const auto start=[&](std::uint64_t ownerEpoch,bool admit){
+            return reopenSession.start(url,*block.value(),ownerEpoch,ordinary->chain_revision(),admit,true,
+                RpDcProjectReopenSession::Profile::balanced,a,a.at,b,b.at);
+        };
+        QVERIFY(!start(epoch,false));
+        QVERIFY(!start(epoch+1U,true));
+        QVERIFY(start(epoch,true));
+        QTRY_VERIFY((reopenSession.poll(epoch,true),!reopenSession.busy()));
+        QVERIFY(reopenSession.state()==RpDcReopenCoordinator::State::ready);
+        QVERIFY(!reopenSession.take_offer(epoch,false,true));
+        QVERIFY(!reopenSession.take_offer(epoch+1U,true,true));
+        QVERIFY(!archiveOwner.source.has_source()&&!archiveOwner.selector.prepared_available());
+        auto offer=reopenSession.take_offer(epoch,true,true);
+        QVERIFY(offer);
+        QVERIFY(!reopenSession.take_offer(epoch,true,true));
+        QVERIFY(!offer.value()->installed());
+        QCOMPARE(openAdmissions,0);
+        QCOMPARE(saveAdmissions,0);
     }
     QCOMPARE(resources.collect(),std::size_t{2});
     // Do not open the non-issuing test archive as if the repair had

@@ -329,3 +329,6 @@ Writer: provide nonconsuming pre-lease ready_for_project check against exact arc
 
 
 Writer: transient ordinary MASTER validation projection removes only exact validated prototype repair chain from a copied ProjectDocument, not from the immutable archive or optional entries. Reuse existing future-semantics gate at read-only capture to refuse unknown plans/other unsupported processing rather than silently degrade during a later repair reopen. Existing prototype public refusal unchanged. Native tests compare projection with ordinary chain geometry and reject a prototype with opaque plans; no publishing, ID/schema issuance, or activation.
+
+
+Chat 138: CI345 verified Product PASS; promoted exact 0d8aff9 (+3/-0), CI346 run 48481365130 in progress. Writer: bridge real Project read-only archive capture, guarded selector request, two-buffer async coordinator and one-use offer under independently reauthenticated Project canonical epoch. Native fixture confirms denied/stale start/readback, no Project/SOURCE mutation, one-use offer and lease retirement. No non-null Project commit caller or QML/format admission yet; actual offline admission remains caller responsibility. Uncompiled/unqualified.

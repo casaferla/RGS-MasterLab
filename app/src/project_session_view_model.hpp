@@ -183,6 +183,13 @@ public:
     // it does not authorize opening it or mint a physical mutation lease.
     [[nodiscard]] core::Result<std::shared_ptr<const project::ProjectSnapshot>>
     capture_private_rp_reopen_archive(const QUrl& selectedFile);
+    // Read-only epoch reauthentication for prospective AutoHeal archive
+    // reconstruction; no physical mutation admission or consent.
+    [[nodiscard]] bool private_rp_reopen_epoch_current(std::uint64_t epoch)const {
+        return QThread::currentThread()==thread()&&!m18ProjectOperationActive_&&
+            !isCommittingProjectOpen_&&m18ProjectOpenBatchBegin_&&m18ProjectSaveBatchBegin_&&
+            !m18ProjectMutationAdmission_&&m18CanonicalEpochProbe_&&epoch&&m18CanonicalEpochProbe_(epoch);
+    }
     [[nodiscard]] bool is_committing_project_open() const noexcept { return isCommittingProjectOpen_; }
     // Borrowed only while the real Project-owned SOURCE child is executing.
     // No QML exposure, no registration outside the synchronous transaction.
