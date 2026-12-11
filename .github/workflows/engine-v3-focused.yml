@@ -43,11 +43,26 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'V3_NATIVE_BUILD_FAILED' }
           & "$env:RUNNER_TEMP/v3-engine-registry.exe"
           if ($LASTEXITCODE -ne 0) { throw 'V3_NATIVE_CONTRACT_FAILED' }
+      - name: Build and execute V3 prediction contract (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          c++ -std=c++20 -Wall -Wextra -Werror -I app/src/internal tools/qualification/engine_v3/test_prediction_contract.cpp -o "$RUNNER_TEMP/v3-prediction-contract"
+          "$RUNNER_TEMP/v3-prediction-contract"
+      - name: Build and execute V3 prediction contract (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          cl.exe /nologo /std:c++20 /EHsc /W4 /WX /Iapp/src/internal tools/qualification/engine_v3/test_prediction_contract.cpp /Fe:"$env:RUNNER_TEMP/v3-prediction-contract.exe"
+          if ($LASTEXITCODE -ne 0) { throw 'V3_PREDICTION_BUILD_FAILED' }
+          & "$env:RUNNER_TEMP/v3-prediction-contract.exe"
+          if ($LASTEXITCODE -ne 0) { throw 'V3_PREDICTION_CONTRACT_FAILED' }
       - name: Record verified source and gate scope
         shell: bash
         run: |
           mkdir -p v3-evidence
-          printf 'source=%s\nrunner=%s\ngate=existing-registry-budget-receipts-portable\nstatus=PASS\nnonrelease=true\n' "$GITHUB_SHA" "$RUNNER_OS" > v3-evidence/receipt.txt
+          printf 'source=%s\nrunner=%s\ngate=existing-registry-budget-receipts-and-v3-prediction-contract\nstatus=PASS\nnonrelease=true\n' "$GITHUB_SHA" "$RUNNER_OS" > v3-evidence/receipt.txt
       - uses: actions/upload-artifact@v4
         with:
           name: v3-portable-${{ matrix.os }}-${{ github.sha }}
