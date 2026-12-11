@@ -1,6 +1,6 @@
 #pragma once
 #include "attempt_observation.hpp"
-#include "l3_canonical_engine_run_summary.hpp"
+#include "../l3_canonical_engine_run_summary.hpp"
 
 namespace rgsml::app::l3_automatch::engine_v3 {
 
