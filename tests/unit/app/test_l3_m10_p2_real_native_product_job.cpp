@@ -1,6 +1,7 @@
 #include "internal/l3_canonical_host_final_assessment.hpp"
 #include "internal/engine_v3/host_binding_receipt_projection.hpp"
 #include "internal/engine_v3/native_coordinated_gain_round.hpp"
+#include "internal/engine_v3/host_gain_residual_nomination.hpp"
 #include "internal/l3_canonical_host_engine_result_shape.hpp"
 #include "internal/l3_canonical_gain_hypotheses.hpp"
 #include "internal/l3_canonical_headroom_gain.hpp"
@@ -1880,11 +1881,17 @@ private slots:
         const std::array<double,2> displacements{-1.0,1.0};
         canonical::SearchBudget budget;budget.total_attempts=6U;budget.seed_attempts=4U;
         QVERIFY(canonical::valid_search_budget(budget));
+        std::string fixedFailure;
+        const auto cost=m10::diagnostic_native_target_loss(*fixed,fixed->measured_fixed,amount,assessment.corrective,&fixedFailure);
+        qInfo("V3_JOINT_FIXED_COST status=%u dynamics_coverage=%.12g loudness_coverage=%.12g detail=%s",
+            static_cast<unsigned>(cost.status),assessment.coverage[1].value_or(-1.0),
+            assessment.coverage[3].value_or(-1.0),fixedFailure.c_str());
+        std::string jointFailure;
         // No oracle graph, payload, score or receipt reaches this call.
         const auto result=v3::run_native_coordinated_gain_round(*base,*center,*inv,0U,1U,
-            displacements,{},owners,*pair.value(),*fixed,spec,generation,amount,requested,0.0,true,budget,allow);
+            displacements,{},owners,*pair.value(),*fixed,spec,generation,amount,requested,0.0,true,budget,allow,nullptr,&jointFailure);
         if(assessment.all_requested_targets_met){QVERIFY(!result);return;}
-        QVERIFY(result);
+        QVERIFY2(result,jointFailure.c_str());
         QVERIFY(!result->authorizes_apply());
         if(!assessment.corrective[1]||!assessment.corrective[3]){
             QVERIFY(!result->measured&&result->plan.pairs.empty());

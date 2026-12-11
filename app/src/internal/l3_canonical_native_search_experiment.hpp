@@ -61,16 +61,22 @@ template<class Coordinates>
     const std::array<bool,4>& requested,double independent_ceiling,
     bool file_based_lra_policy_attested,const SearchBudget& budget,const SeedPermissions& permissions,
     Coordinates&& coordinates,const std::atomic<bool>* cancellation=nullptr,SeedParallelContext* parallel=nullptr,
-    IncumbentPreview* preview=nullptr,EngineSelection engine={}) {
+    IncumbentPreview* preview=nullptr,EngineSelection engine={},std::string* failure_detail=nullptr) {
+    if(failure_detail)failure_detail->clear();
+    const auto refuse=[&](const std::string& reason)->std::optional<NativeSearchExperiment>{
+        if(failure_detail)*failure_detail=reason;
+        return {};
+    };
     if(!registered_engine(engine)||(!uses_shared_refinement(engine.id)&&parallel)||
-       (budget.mbeq_repair_attempts&&engine.id!=EngineId::v2))return {};
-    if(!file_based_lra_policy_attested||!valid_search_budget(budget))return {};
+       (budget.mbeq_repair_attempts&&engine.id!=EngineId::v2))return refuse("engine_or_policy");
+    if(!file_based_lra_policy_attested||!valid_search_budget(budget))return refuse("budget_or_lra_policy");
     const auto context=qualification_context(owners,fixed,generation,amount,requested,independent_ceiling);
-    if(!context)return {};
+    if(!context)return refuse("qualification_context");
     const auto assessment=m11_frozen::assess_native_fixed_targets(fixed,amount,requested);
-    if(!assessment.valid_current||assessment.all_requested_targets_met)return {};
+    if(!assessment.valid_current||assessment.all_requested_targets_met)return refuse("fixed_target_assessment");
+    std::string fixed_detail;
     const auto fixed_target=m10_frozen::diagnostic_native_target_loss(
-        fixed,fixed.measured_fixed,amount,assessment.corrective);
+        fixed,fixed.measured_fixed,amount,assessment.corrective,failure_detail?&fixed_detail:nullptr);
     const auto stopped=[&](){return cancellation&&cancellation->load(std::memory_order_acquire);};
     HostTrialBudget host_budget(budget.total_attempts-budget.reserved_fresh_attempts);
     HostReceiptStore<NativeDraftQualification> receipts(budget.total_attempts-budget.reserved_fresh_attempts);
@@ -108,11 +114,14 @@ template<class Coordinates>
             request.budget,request.permissions,measure,coordinates,cancellation,parallel,
             request.corrective,request.independent_ceiling,request.target_l01_db,preview,&fixed,side);
     });
-    if(!search||host_budget.denied()||
-       (!search->cancelled&&!stopped()&&
-        (host_budget.issued()!=search->qualification_attempts||
-         !valid_host_engine_result_shape(*search,stream,budget)||
-         !restore_host_engine_evidence(*search,stream,*context,receipts))))return {};
+    if(!search)return refuse(!fixed_target.valid_measured()?
+        "fixed_target: "+fixed_detail:"strategy_result_unavailable");
+    if(host_budget.denied())return refuse("host_budget_denied");
+    if(!search->cancelled&&!stopped()){
+        if(host_budget.issued()!=search->qualification_attempts)return refuse("host_claim_count");
+        if(!valid_host_engine_result_shape(*search,stream,budget))return refuse("host_result_shape");
+        if(!restore_host_engine_evidence(*search,stream,*context,receipts))return refuse("host_receipt_restore");
+    }
     const auto retained=receipts.size();
     NativeSearchExperiment out{std::move(*search),{},{},0U,{},{},{},0,engine,host_budget.issued(),retained,budget.total_attempts,budget.reserved_fresh_attempts};
     if(out.search.cancelled||out.search.no_improvement)return out;
@@ -123,13 +132,13 @@ template<class Coordinates>
     std::optional<CoordinateInventory> qualification_anchor;
     if(engine.id==EngineId::qualification_seed) {
         const auto i=*out.search.screen.winner;
-        if(i>=stream.size()||!stream[i].candidate)return {};
+        if(i>=stream.size()||!stream[i].candidate)return refuse("winner_stream_identity");
         qualification_anchor=std::invoke(coordinates,*stream[i].candidate);
         if(!qualification_anchor){out.search.refinement_unavailable=true;return out;}
     }
     const auto proposal=uses_shared_refinement(engine.id)?adapt_v1_final_proposal(out.search,stream):
         adapt_qualification_seed_proposal(out.search,stream,*qualification_anchor);
-    if(!proposal)return {};
+    if(!proposal)return refuse("final_proposal");
     auto assessed=assess_host_final_proposal(*proposal,baseline,owners,fixed,*context,permissions,receipts);
     if(!assessed)return out;
     out.choice=dispatch_registered_engine(engine,[&]{
@@ -145,13 +154,13 @@ template<class Coordinates>
     const auto final_evidence=refined?assessed->candidate_evidence:assessed->anchor_evidence;
     const auto& final_total=refined?assessed->candidate_total:assessed->anchor_total;
     const auto fixed_balanced=m10_frozen::balanced_native_target_loss(fixed_target,fixed_target);
-    if(!fixed_balanced)return {};
+    if(!fixed_balanced)return refuse("fixed_balanced_target");
     if(!(final_total.balanced_target<*fixed_balanced)){out.search.no_improvement=true;out.choice.reset();return out;}
     out.selected_candidate=final_draft;out.selected_evidence=*final_evidence;out.total=final_total;
     // Release exploratory evidence before the independent replay.
     assessed.reset();
     receipts.clear();
-    if(out.total_attempts()>=budget.total_attempts)return {};
+    if(out.total_attempts()>=budget.total_attempts)return refuse("fresh_budget");
     ++out.fresh_attempts;
     const auto fresh_started=std::chrono::steady_clock::now();
     out.fresh=FreshNativeReplay::execute(baseline,final_draft,*final_evidence,owners,originals,
