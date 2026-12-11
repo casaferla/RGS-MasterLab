@@ -11,12 +11,19 @@ namespace rgsml::app {
 // cannot launch a worker, choose a frequency or authorize a repair.
 class RpDehumH1ReadoutViewModel final : public QObject {
     Q_OBJECT
+    Q_PROPERTY(int insightState READ insight_state NOTIFY changed)
     Q_PROPERTY(QString statusText READ status_text NOTIFY changed)
     Q_PROPERTY(QString measurementText READ measurement_text NOTIFY changed)
 public:
     using Coordinator=internal::RpDehumH1Coordinator;
     explicit RpDehumH1ReadoutViewModel(const Coordinator& coordinator,QObject* parent=nullptr)
         :QObject(parent),coordinator_(coordinator){}
+    // Same presentation vocabulary as DC; never a health verdict.
+    [[nodiscard]] int insight_state()const {
+        if(QThread::currentThread()!=thread())return 0;
+        if(coordinator_.current_analysis_pending())return 1;
+        return coordinator_.current()?2:0;
+    }
     [[nodiscard]] QString status_text()const {
         using State=Coordinator::State;
         if(QThread::currentThread()!=thread())return {};
@@ -66,13 +73,15 @@ public:
     void refresh(){
         if(QThread::currentThread()!=thread())return;
         const auto status=status_text(),measurement=measurement_text();
-        if(status==lastStatus_&&measurement==lastMeasurement_)return;
-        lastStatus_=status;lastMeasurement_=measurement;emit changed();
+        const auto insight=insight_state();
+        if(status==lastStatus_&&measurement==lastMeasurement_&&insight==lastInsight_)return;
+        lastStatus_=status;lastMeasurement_=measurement;lastInsight_=insight;emit changed();
     }
 signals:
     void changed();
 private:
     const Coordinator& coordinator_;
     QString lastStatus_,lastMeasurement_;
+    int lastInsight_{};
 };
 } // namespace rgsml::app
