@@ -2,6 +2,10 @@
 #include "engine_v3/gain_moment_prediction.hpp"
 #include "engine_v3/ms_moment_prediction.hpp"
 #include "engine_v3/native_spectral_transfer.hpp"
+#include "engine_v3/dynamic_control_prediction.hpp"
+#include <rgsml/dsp/compressor_module.hpp>
+#include <rgsml/dsp/dynamic_eq_module.hpp>
+#include <rgsml/dsp/transient_shaper_module.hpp>
 #include <rgsml/dsp/parametric_eq_module.hpp>
 #include <rgsml/dsp/multiband_eq_module.hpp>
 #include <numbers>
@@ -61,6 +65,9 @@ private slots:
     void stereoBroadbandSixRates();
     void eqComplexSixRates();
     void crossoverComplexSixRates();
+    void compressorControlSixRates();
+    void dynamicEqControlSixRates();
+    void transientControlSixRates();
 };
 
 void EngineV3NativeMomentsTest::gainSixRates() {
@@ -260,6 +267,163 @@ void EngineV3NativeMomentsTest::crossoverComplexSixRates(){
                 auto module=StereoMsModule::create(descriptor.value()->get(),*params.value());
                 QVERIFY(module);verify_tone(**module.value(),fmt,512U,*h);
             }
+    }
+}
+
+
+constexpr std::size_t dynamic_frames=1024U;
+std::vector<double> dynamic_signal(bool right){
+    std::vector<double> x(dynamic_frames);
+    for(std::size_t i=0;i<x.size();++i){
+        const auto t=static_cast<double>(i);
+        const double amplitude=i<128U?0.0:i<512U?0.8:i<768U?0.05:0.4;
+        x[i]=amplitude*(right?0.57*std::cos(0.13*t):std::sin(0.081*t));
+    }
+    return x;
+}
+bool control_near(double a,double b){
+    return std::abs(a-b)<=1e-10*(1.0+std::max(std::abs(a),std::abs(b)));
+}
+
+void EngineV3NativeMomentsTest::compressorControlSixRates(){
+    const auto registry=ModuleRegistry::create_dsp_package_v1();QVERIFY(registry);
+    const auto desc=registry.value()->find_descriptor("rgsml.dsp.compressor");QVERIFY(desc);
+    const auto l=dynamic_signal(false),r=dynamic_signal(true);
+    for(auto rate:rates)
+        for(auto mode:{CompressorDetectorMode::PEAK,CompressorDetectorMode::RMS})
+            for(auto link:{CompressorChannelLink::LINKED_MAX,CompressorChannelLink::LINKED_MEAN,
+                           CompressorChannelLink::DUAL_MONO}){
+                const auto fmt=format(audio::ChannelLayout::STEREO_LR,rate);
+                const auto fs=static_cast<std::uint32_t>(rate);
+                const auto params=CompressorParameters::create(mode,link,-18.0,4.0,6.0,
+                    0.3,25.0,1.0,0.0,65.0,2.0);
+                QVERIFY(params);
+                auto module=CompressorModule::create(desc.value()->get(),*params.value());
+                QVERIFY(module);
+                auto input=make_buffer(fmt,0,l,r),output=make_buffer(fmt,0,l,r);
+                QVERIFY(input);QVERIFY(output);
+                const auto n=static_cast<std::int64_t>(dynamic_frames);
+                const DspProcessSpec spec{fmt,audio::FrameDomainId::SOURCE_PROCESSING_RATE,frame_count(n)};
+                QVERIFY((*module.value())->prepare(spec));
+                auto trace=(*module.value())->process_diagnostic_traces(input.value()->view(),
+                    output.value()->mutable_view(),DspProcessContext{frame_range(0,n),true,true});
+                QVERIFY(trace);QCOMPARE(trace.value()->size(),dynamic_frames);
+                const v3::CompressorCurve curve{-18.0,4.0,6.0,{0.3,25.0}};
+                const auto kind=link==CompressorChannelLink::LINKED_MAX?v3::DetectorLink::maximum:
+                    link==CompressorChannelLink::LINKED_MEAN?v3::DetectorLink::power_mean:
+                        v3::DetectorLink::dual_mono;
+                std::array<double,2> power{},reduction{};
+                for(std::size_t i=0;i<dynamic_frames;++i){
+                    const std::array<double,2> samples{l[i],r[i]};
+                    std::array<double,2> magnitude{std::abs(l[i]),std::abs(r[i])};
+                    if(mode==CompressorDetectorMode::RMS)
+                        for(std::size_t ch=0;ch<2U;++ch){
+                            const auto d=v3::compressor_rms_step(samples[ch],power[ch],1.0,fs);
+                            QVERIFY(d.has_value());power[ch]=d->power;magnitude[ch]=d->magnitude;
+                        }
+                    const auto linked=v3::link_magnitudes(magnitude,2U,kind);QVERIFY(linked.has_value());
+                    const auto& obs=(*trace.value())[i];
+                    QVERIFY(control_near(magnitude[0],obs.detector_magnitude_ch0));
+                    QVERIFY(control_near(magnitude[1],obs.detector_magnitude_ch1));
+                    QVERIFY(control_near((*linked)[0],obs.linked_detector_ch0));
+                    QVERIFY(control_near((*linked)[1],obs.linked_detector_ch1));
+                    for(std::size_t ch=0;ch<2U;++ch){
+                        const auto target=v3::compressor_target((*linked)[ch],curve);QVERIFY(target.has_value());
+                        const auto next=v3::held_reduction(reduction[ch],*target,curve.ballistics,fs,1U);
+                        QVERIFY(next.has_value());reduction[ch]=*next;
+                        const auto gain=v3::compressor_mix_gain(*next,65.0,2.0);QVERIFY(gain.has_value());
+                        QVERIFY(control_near(*target,ch==0U?obs.target_reduction_db_ch0:obs.target_reduction_db_ch1));
+                        QVERIFY(control_near(*next,ch==0U?obs.smoothed_reduction_db_ch0:obs.smoothed_reduction_db_ch1));
+                        const auto pcm=*output.value()->view().channel(ch).value();
+                        QVERIFY(control_near(samples[ch]*(*gain),pcm[i]));
+                    }
+                }
+            }
+}
+struct DeqSink final:dsp::internal::IC01ActivitySink{
+    std::array<dsp::internal::C01FrameActivitySample,dynamic_frames> data{};
+    bool received{};
+    void on_successful_block(std::uint64_t first,
+        std::span<const dsp::internal::C01FrameActivitySample> observed)noexcept override{
+        if(first!=0U||received||observed.size()!=data.size())return;
+        std::copy(observed.begin(),observed.end(),data.begin());received=true;
+    }
+};
+void EngineV3NativeMomentsTest::dynamicEqControlSixRates(){
+    ModuleDescriptorSpec ds{};
+    ds.type_id="rgsml.dsp.dynamic-eq";ds.display_name_key="rgsml.dsp.dynamic-eq.display-name";
+    ds.categories={ModuleCategory::FILTER_EQ};
+    ds.allowed_stages={ProcessingStage::RESTORE_PREP,ProcessingStage::MASTER};
+    ds.allowed_segments={ChainSegment::MANUAL,ChainSegment::DNA_LINKED,ChainSegment::REF_LINKED};
+    ds.duplicable=true;ds.bypassable=true;ds.placement_class=PlacementClass::INLINE_CHAIN;
+    ds.algorithm_version="1.0.0";ds.parameter_schema_id="rgsml.dsp.dynamic-eq.parameters/1.0.0";
+    const auto desc=ModuleDescriptor::create(std::move(ds));QVERIFY(desc);
+    const auto uuid=core::Uuid::parse("11111111-1111-4111-8111-111111111111");QVERIFY(uuid);
+    const auto l=dynamic_signal(false),r=dynamic_signal(true);
+    for(auto rate:rates)
+        for(auto range:{-6.0,6.0}){
+            DynamicEqBandSpec bs;
+            bs.band_id=*uuid.value();bs.control={1.0,range,-45.0,4.0,1.0,0.3,25.0};
+            const auto band=DynamicEqBandParameters::create(bs);QVERIFY(band);
+            const auto params=DynamicEqParameters::create({*band.value()});QVERIFY(params);
+            auto module=DynamicEqModule::create(*desc.value(),*params.value());QVERIFY(module);
+            // Heap allocation keeps the large fixed observation storage off
+            // the Windows test-thread stack. Callback itself is allocation-free.
+            auto sink=std::make_unique<DeqSink>();
+            QVERIFY((*module.value())->set_activity_sink(sink.get()));
+            const auto fmt=format(audio::ChannelLayout::STEREO_LR,rate);
+            auto input=make_buffer(fmt,0,l,r),output=make_buffer(fmt,0,l,r);
+            QVERIFY(input);QVERIFY(output);
+            const auto n=static_cast<std::int64_t>(dynamic_frames);
+            const DspProcessSpec spec{fmt,audio::FrameDomainId::SOURCE_PROCESSING_RATE,frame_count(n)};
+            QVERIFY((*module.value())->prepare(spec));
+            QVERIFY((*module.value())->process(input.value()->view(),output.value()->mutable_view(),
+                DspProcessContext{frame_range(0,n),true,true}));
+            QVERIFY(sink->received);
+            const v3::DynamicEqCurve curve{1.0,range,-45.0,4.0,{0.3,25.0}};
+            double previous=0.0;
+            bool nonzero=false;
+            for(const auto& f:sink->data){
+                QCOMPARE(f.band_count,std::size_t{1});
+                const auto& obs=f.bands[0];
+                // Conditional on measured linked power. Not a validation of
+                // a predicted DEQ detector or time-varying filter output.
+                const auto p=v3::dynamic_eq_held_power(obs.linked_power,previous,curve,
+                    static_cast<std::uint32_t>(rate),1U);QVERIFY(p.has_value());
+                previous=p->next_magnitude_db;
+                QVERIFY(control_near(p->target_magnitude_db,obs.unsigned_target_db));
+                QVERIFY(control_near(p->effective_gain_db,obs.effective_gain_db));
+                QVERIFY(control_near(previous,std::abs(obs.applied_dynamic_gain_db)));
+                nonzero=nonzero||previous>0.0;
+            }
+            QVERIFY(nonzero);
+            QVERIFY((*module.value())->set_activity_sink(nullptr));
+        }
+}
+void EngineV3NativeMomentsTest::transientControlSixRates(){
+    const auto reg=ModuleRegistry::create_dsp_package_v1();QVERIFY(reg);
+    const auto desc=reg.value()->find_descriptor("rgsml.dsp.transient-shaper");QVERIFY(desc);
+    const auto l=dynamic_signal(false),r=dynamic_signal(true);
+    for(auto rate:rates){
+        const auto params=TransientShaperParameters::create(8.0,-4.0);QVERIFY(params);
+        auto module=TransientShaperModule::create(desc.value()->get(),*params.value());QVERIFY(module);
+        const auto fmt=format(audio::ChannelLayout::STEREO_LR,rate);
+        auto input=make_buffer(fmt,0,l,r),output=make_buffer(fmt,0,l,r);QVERIFY(input);QVERIFY(output);
+        const auto n=static_cast<std::int64_t>(dynamic_frames);
+        const DspProcessSpec spec{fmt,audio::FrameDomainId::SOURCE_PROCESSING_RATE,frame_count(n)};
+        QVERIFY((*module.value())->prepare(spec));
+        QVERIFY((*module.value())->process(input.value()->view(),output.value()->mutable_view(),
+            DspProcessContext{frame_range(0,n),true,true}));
+        v3::TransientState state{};
+        const auto out_l=*output.value()->view().channel(0).value();
+        const auto out_r=*output.value()->view().channel(1).value();
+        for(std::size_t i=0;i<dynamic_frames;++i){
+            const auto p=v3::transient_control_step(std::max(std::abs(l[i]),std::abs(r[i])),
+                state,8.0,-4.0,static_cast<std::uint32_t>(rate));
+            QVERIFY(p.has_value());state=p->state;
+            QVERIFY(control_near(p->linear_gain*l[i],out_l[i]));
+            QVERIFY(control_near(p->linear_gain*r[i],out_r[i]));
+        }
     }
 }
 
