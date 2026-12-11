@@ -1999,6 +1999,8 @@ int main(int argc, char* argv[])
                         auto* panel=evidenceWindow->findChild<QQuickItem*>(QStringLiteral("adaptiveContextWorkspace"));
                         auto* status=evidenceWindow->findChild<QQuickItem*>(QStringLiteral("rpDehumH1Status"));
                         auto* measurement=evidenceWindow->findChild<QQuickItem*>(QStringLiteral("rpDehumH1Measurement"));
+                        auto* insight=evidenceWindow->findChild<QQuickItem*>(QStringLiteral("autoHealMathInsightDiagram"));
+                        auto* insightStatus=evidenceWindow->findChild<QQuickItem*>(QStringLiteral("autoHealMathInsightStatus"));
                         QVariant geometry;
                         const auto image=evidenceWindow->grabWindow();
                         const bool saved=!image.isNull()&&image.save(
@@ -2006,6 +2008,9 @@ int main(int argc, char* argv[])
                         guiOk=measured&&stillIdle&&saved&&panel&&status&&measurement&&
                             evidenceWindow->width()==1184&&evidenceWindow->height()==688&&
                             status->isVisible()&&measurement->isVisible()&&
+                            insight&&insightStatus&&insight->isVisible()&&insightStatus->isVisible()&&
+                            insight->property("source").toUrl().fileName()==QStringLiteral("DH-01.svg")&&
+                            insightStatus->property("text").toString()==QStringLiteral("HUM · OBSERVATION")&&
                             status->property("text").toString()==rpH1Readout.status_text()&&
                             measurement->property("text").toString()==rpH1Readout.measurement_text()&&
                             !rpH1Readout.measurement_text().isEmpty()&&
