@@ -3,6 +3,7 @@
 #include <future>
 #include <functional>
 #include <limits>
+#include <memory>
 
 namespace rgsml::app::internal {
 // Private explicit study coordinator. The caller must independently own
@@ -87,7 +88,7 @@ public:
                 [copy=std::move(copy),scratch=std::move(*scratch),search=std::move(search),
                  hum=std::move(hum),gate=std::move(gate),control=control_,context,
                  radius,sampleCap,premises,profile,width,parallelSafe]() mutable
-                    ->std::optional<RpDehumGQNativeStudy>{
+                    ->std::unique_ptr<RpDehumGQNativeStudy>{
                     offline::ScopedWorkerPriority priority(profile);
                     offline::ScopedFloatingPointContext fp(*context);
                     if(!fp.active())return {};
@@ -95,9 +96,14 @@ public:
                     offline::OfflineBatchExecutor executor;
                     std::array<std::span<const double>,2> planes{};
                     for(std::size_t ch=0;ch<hum->size();++ch)planes[ch]=(*hum)[ch];
-                    return dehum_gq_native_study(std::move(copy),std::move(scratch),*search,
+                    auto result=dehum_gq_native_study(std::move(copy),std::move(scratch),*search,
                         Planes(planes).first(hum->size()),radius,sampleCap,premises,
                         gate,executor,controls,width,parallelSafe);
+                    if(!result||controls.cancelled())return {};
+                    // MSVC future's stored value is move-assigned. Keep
+                    // the leased payload nonassignable and transfer only
+                    // a unique owner, without copying buffers or leases.
+                    return std::make_unique<RpDehumGQNativeStudy>(std::move(*result));
                 });
             state_=State::running;return true;
         }catch(...){
@@ -147,7 +153,7 @@ public:
                 else if(!result){clear();state_=State::failed;}
                 else if(!result->current(selector_,source_,fanout_,revision_)){
                     clear();state_=State::stale;
-                }else{completed_.emplace(std::move(*result));state_=State::ready;}
+                }else{completed_=std::move(result);state_=State::ready;}
             }catch(...){
                 const auto terminal=state_;clear();
                 state_=terminal==State::discarding?State::idle:
@@ -179,8 +185,8 @@ private:
     State state_{State::idle};
     std::optional<Tap> tap_;
     std::shared_ptr<Control> control_;
-    std::optional<RpDehumGQNativeStudy> completed_;
-    std::future<std::optional<RpDehumGQNativeStudy>> future_;
+    std::unique_ptr<RpDehumGQNativeStudy> completed_;
+    std::future<std::unique_ptr<RpDehumGQNativeStudy>> future_;
     [[nodiscard]] bool owner()const noexcept{
         return QThread::currentThread()==owner_&&selector_.thread()==owner_&&source_.thread()==owner_;
     }
