@@ -116,6 +116,7 @@ private slots:
     void dehumReferenceGQ2NativeMatrix();
     void dehumReferenceGQNominalEvaluation();
     void dcReferenceExactContributionReducer();
+    void dcReferenceExactMeanProjection();
     void dehumHE1RecoveredProjection();
     void dehumHE1BoundedMultiSupportScan();
     void dehumRobustIntervalReference();
@@ -668,6 +669,90 @@ void ParametricEqTest::dehumHE1RecoveredProjection()
 
 
 
+
+
+void ParametricEqTest::dcReferenceExactMeanProjection()
+{
+    using rgsml::dsp::internal::DcReferenceExactSum;
+    struct Case {std::vector<std::uint64_t> input;std::uint64_t expected;};
+    // Independent Python Fraction.from_float exact mean then binary64
+    // conversion. These literal witnesses include signed underflow,
+    // normal/subnormal boundary, ties, carry and extreme cancellation.
+    const std::vector<Case> cases{
+        {{0x0000000000000001ULL,0x0000000000000000ULL},0x0000000000000000ULL},
+        {{0x8000000000000001ULL,0x0000000000000000ULL},0x8000000000000000ULL},
+        {{0x0000000000000001ULL,0x0000000000000002ULL},0x0000000000000002ULL},
+        {{0x0000000000000002ULL,0x0000000000000003ULL},0x0000000000000002ULL},
+        {{0x000fffffffffffffULL,0x0010000000000000ULL},0x0010000000000000ULL},
+        {{0x0010000000000000ULL,0x0010000000000001ULL},0x0010000000000000ULL},
+        {{0x3ff0000000000000ULL,0x3ff0000000000001ULL},0x3ff0000000000000ULL},
+        {{0x3ff0000000000001ULL,0x3ff0000000000002ULL},0x3ff0000000000002ULL},
+        {{0x7fefffffffffffffULL,0x7fefffffffffffffULL},0x7fefffffffffffffULL},
+        {{0x7fefffffffffffffULL,0x7fefffffffffffffULL,0x0000000000000000ULL},0x7fe5555555555555ULL},
+        {{0x7fefffffffffffffULL,0xffefffffffffffffULL,0x0000000000000001ULL},0x0000000000000000ULL},
+        {{0x7fefffffffffffffULL,0xffefffffffffffffULL,0x8000000000000003ULL},0x8000000000000001ULL},
+        {{0x3ff0000000000000ULL,0x3ff0000000000000ULL,0x0000000000000000ULL},0x3fe5555555555555ULL},
+        {{0x7fefffffffffffffULL,0xffefffffffffffffULL},0x0000000000000000ULL},
+        {{0x8000000000000000ULL,0x0000000000000000ULL},0x0000000000000000ULL},
+        {{0x7feffffffffffffeULL,0x7fefffffffffffffULL},0x7feffffffffffffeULL},
+        {{0x3ff0000000000000ULL,0xbff0000000000000ULL,1,1,1},1},
+        {{0x3fefffffffffffffULL,0x3ff0000000000000ULL},0x3ff0000000000000ULL},
+        {{0x0010000000000000ULL,0x800fffffffffffffULL},0x0000000000000000ULL}
+    };
+    DcReferenceExactSum empty;
+    QVERIFY(!empty.mean_binary64());
+    for(const auto& item:cases){
+        for(std::size_t split=0;split<=item.input.size();++split){
+            DcReferenceExactSum l,r;
+            for(std::size_t i=0;i<split;++i)QVERIFY(l.add(std::bit_cast<double>(item.input[i]),item.input.size()));
+            for(std::size_t i=item.input.size();i>split;--i)
+                QVERIFY(r.add(std::bit_cast<double>(item.input[i-1]),item.input.size()));
+            QVERIFY(l.merge(r,item.input.size()));
+            const auto mean=l.mean_binary64();
+            QVERIFY(mean);
+            QCOMPARE(std::bit_cast<std::uint64_t>(*mean),item.expected);
+        }
+    }
+    // Exercise every power-of-two exponent and both signs. Exact single
+    // sample identity except signed zero (canonical positive by DM1).
+    for(int e=-1074;e<=1023;++e)
+        for(const double sign:{-1.,1.}){
+            const auto x=sign*std::ldexp(1.,e);
+            DcReferenceExactSum a;
+            QVERIFY(a.add(x,1));
+            const auto mean=a.mean_binary64();
+            QVERIFY(mean);
+            QCOMPARE(std::bit_cast<std::uint64_t>(*mean),std::bit_cast<std::uint64_t>(x));
+        }
+    // Build count UINT64_MAX through logarithmic exact merges, not
+    // billions of iterations. Also verify the cap and a repeated
+    // negative subnormal at a huge denominator.
+    DcReferenceExactSum all,block;
+    QVERIFY(block.add(0.,1));
+    constexpr auto max=(std::numeric_limits<std::uint64_t>::max)();
+    for(unsigned i=0;i<63;++i){
+        QVERIFY(all.merge(block,max));
+        auto duplicate=block;
+        QVERIFY(block.merge(duplicate,max));
+    }
+    QVERIFY(all.merge(block,max));
+    QCOMPARE(all.count(),max);
+    QVERIFY(all.mean_binary64()&&std::bit_cast<std::uint64_t>(*all.mean_binary64())==0U);
+    QVERIFY(!all.add(0.,max));
+    DcReferenceExactSum diluted;
+    QVERIFY(diluted.add(-std::numeric_limits<double>::denorm_min(),max));
+    QVERIFY(diluted.merge(block,max));
+    QVERIFY(diluted.mean_binary64()&&std::bit_cast<std::uint64_t>(*diluted.mean_binary64())==0x8000000000000000ULL);
+    DcReferenceExactSum negative;
+    QVERIFY(negative.add(-std::numeric_limits<double>::denorm_min(),max));
+    for(unsigned i=0;i<63;++i){
+        auto copy=negative;
+        QVERIFY(negative.merge(copy,max));
+    }
+    QVERIFY(negative.merge(block,max)==false);
+    QCOMPARE(negative.count(),std::uint64_t{1}<<63);
+    QVERIFY(negative.mean_binary64()&&std::bit_cast<std::uint64_t>(*negative.mean_binary64())==0x8000000000000001ULL);
+}
 
 void ParametricEqTest::dcReferenceExactContributionReducer()
 {

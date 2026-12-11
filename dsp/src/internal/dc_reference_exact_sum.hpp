@@ -68,6 +68,72 @@ public:
         }
         return {order<0,out};
     }
+    // Exact K/n in units of 2^-1074, then a single nearest-even rounding.
+    // No floating operations, division intermediates or rounding-mode
+    // dependence. A nonzero negative underflow preserves its sign.
+    [[nodiscard]] std::optional<double> mean_binary64() const noexcept
+    {
+        if(count_==0)return {};
+        const auto signed_sum=sum_units();
+        const auto& magnitude=signed_sum.magnitude;
+        constexpr auto sign_mask=std::uint64_t{1}<<63;
+        constexpr auto fraction_mask=(std::uint64_t{1}<<52)-1;
+        const auto sign=signed_sum.negative?sign_mask:std::uint64_t{0};
+        const auto bit=[](const Magnitude& x,std::size_t i){
+            return (x[i/64U]>>(i%64U))&std::uint64_t{1};
+        };
+        Magnitude quotient{};
+        std::uint64_t remainder=0;
+        // Exact unsigned division by count; avoid overflow in 2*r+b.
+        for(std::size_t i=magnitude.size()*64U;i>0;--i){
+            const auto pos=i-1;
+            const auto incoming=bit(magnitude,pos);
+            bool emit=false;
+            if(remainder>=count_-remainder){
+                remainder-=count_-remainder;
+                remainder+=incoming;
+                emit=true;
+            }else{
+                remainder+=remainder;
+                remainder+=incoming;
+                if(remainder==count_){remainder=0;emit=true;}
+            }
+            if(emit)quotient[pos/64U]|=std::uint64_t{1}<<(pos%64U);
+        }
+        std::size_t width=0;
+        for(std::size_t i=quotient.size();i>0;--i)
+            if(quotient[i-1]!=0){
+                width=(i-1)*64U+static_cast<std::size_t>(std::bit_width(quotient[i-1]));
+                break;
+            }
+        const auto round_fraction=[&](std::uint64_t significand){
+            const auto complement=count_-remainder;
+            return remainder>complement||(remainder==complement&&(significand&1U)!=0);
+        };
+        if(width<=52){
+            auto units=quotient[0];
+            if(round_fraction(units))++units;
+            // 2^52 units is exactly minimum normal, same encoding.
+            return std::bit_cast<double>(sign|units);
+        }
+        auto top=width-1;
+        const auto shift=top-52;
+        std::uint64_t significand=0;
+        for(std::size_t i=0;i<53;++i)
+            significand=(significand<<1)|bit(quotient,top-i);
+        bool round_up=false;
+        if(shift==0)round_up=round_fraction(significand);
+        else if(bit(quotient,shift-1)!=0){
+            bool sticky=remainder!=0;
+            for(std::size_t i=0;i<shift-1&&!sticky;++i)sticky=bit(quotient,i)!=0;
+            round_up=sticky||(significand&1U)!=0;
+        }
+        if(round_up)++significand;
+        if(significand==(std::uint64_t{1}<<53)){significand>>=1;++top;}
+        const auto exponent=top-51;
+        if(exponent>=2047)return {}; // impossible for a valid finite mean
+        return std::bit_cast<double>(sign|(static_cast<std::uint64_t>(exponent)<<52)|(significand&fraction_mask));
+    }
 private:
     static bool add_magnitude(Magnitude& a,const Magnitude& b) noexcept
     {
