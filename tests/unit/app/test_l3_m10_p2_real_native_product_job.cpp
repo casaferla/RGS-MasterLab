@@ -4860,6 +4860,49 @@ private slots:
             QVERIFY(pilotUnpaired->candidate_identity==matched->gain_only.candidate_identity);
             QVERIFY(pilotPaired->candidate_identity==matched->translated.candidate_identity);
             QVERIFY(pilotUnpaired->ticket!=pilotPaired->ticket);
+            // Separate preregistered rescue/control arm, not retroactively
+            // counted in the three-claim matched comparison. Known fixture
+            // reference is pure +2 dB. Retain the compressor instance and
+            // legal automatic coordinate authority; ratio=1 neutralizes GR.
+            const std::array<canonical::CoordinateRequest,1> rescueReq{{
+                {canonical::Slot::compressor,pilotEdits[1].instance,PilotField::ratio,{},{},{}}}};
+            const auto rescueInventory=canonical::search_coordinates(*base,matched->translated,
+                rescueReq,48000,pilotPermissions);QVERIFY(rescueInventory);
+            const auto neutralRatio=rescueInventory->bindings[0].transform.to_normalized(1.0);QVERIFY(neutralRatio);
+            const std::array<double,1> rescueU{*neutralRatio};
+            const auto neutral=canonical::decode_coordinates(*base,matched->translated,*rescueInventory,rescueU);
+            QVERIFY(neutral&&canonical::delta_permitted(*base,*neutral,pilotPermissions));
+            const auto gainOracle=canonical_gain_fixture_draft(*base,2.0);QVERIFY(gainOracle);
+            QVERIFY(neutral->candidate_identity!=gainOracle->candidate_identity);
+            const auto& neutralComp=std::get<dsp::CompressorParameters>(neutral->bindings[4].parameters);
+            QCOMPARE(neutralComp.ratio(),1.0);
+            QVERIFY(neutral->chain.instances()[4].active());
+            canonical::HostTrialBudget rescueBudget(2U);
+            const auto measureRescue=[&](const canonical::CandidateDraft& d,const char* tag){
+                if(!rescueBudget.try_claim()||!canonical::delta_permitted(*base,d,pilotPermissions))
+                    return std::optional<canonical::NativeDraftQualification>{};
+                auto receipt=canonical::evaluate_host_native_trial(*base,d,owners,*pair.value(),*fixed,spec,
+                    generation,amount,requested,0.0,true,*original.context);
+                if(receipt){
+                    const auto obs=canonical::summarize_attempt(*receipt);
+                    qInfo("V3_RESCUE_NATIVE case=%s measured=1 admitted=%d peak_pass=%d protected_pass=%d L01=%.12g M16=%.12g Jtarget=%.12g",
+                        tag,receipt->admissible_diagnostic()?1:0,obs.peak_pass?1:0,obs.protected_pass?1:0,
+                        obs.measured_l01_db.value_or(std::numeric_limits<double>::quiet_NaN()),
+                        obs.full_m16_peak.value_or(std::numeric_limits<double>::quiet_NaN()),
+                        obs.raw_target.value_or(std::numeric_limits<double>::quiet_NaN()));
+                }else qInfo("V3_RESCUE_NATIVE case=%s measured=0",tag);
+                return receipt;
+            };
+            const auto rescued=measureRescue(*neutral,"neutral-compressor");
+            const auto oracle=measureRescue(*gainOracle,"gain-oracle");
+            QCOMPARE(rescueBudget.issued(),std::size_t{2});QVERIFY(!rescueBudget.denied());
+            QVERIFY(rescued&&oracle);
+            QVERIFY(rescued->target.valid_measured()&&oracle->target.valid_measured());
+            // Known solution is a diagnostic control, not tuning to a
+            // particular outcome. Retain actual admission independently.
+            QVERIFY(rescued->candidate_identity==neutral->candidate_identity);
+            QVERIFY(oracle->candidate_identity==gainOracle->candidate_identity);
+            QVERIFY(rescued->ticket!=oracle->ticket);
             // No requirement that either proposal wins or passes all vetoes.
             canonical::SearchExperiment claimed;
             claimed.screen=integrated->search.screen;
