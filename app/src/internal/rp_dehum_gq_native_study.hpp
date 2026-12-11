@@ -22,6 +22,7 @@ public:
         return tap_.current(selector,source,fanout,revision)?&study_.result():nullptr;
     }
 private:
+    friend class RpDehumAP2Request;
     RpDehumGQNativeTap tap_;
     DehumGQLeasedStudy study_;
 };

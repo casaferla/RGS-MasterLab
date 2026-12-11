@@ -2167,6 +2167,37 @@ void AuditionSourceSelectorTest::rpDehumH1AsyncStereoLifecycle()
             QVERIFY(gq.current_plan(ordinal)==&plans->plans[ordinal]);
         QVERIFY(!gq.current_plan(plans->plans.size()));
         QCOMPARE(resources.outstanding(),existing+1U);
+        // Private synthetic authorization only. No causal inference or
+        // real review admission follows from these UNKNOWN receipts.
+        const auto rev=gq.revision();
+        QVERIFY(!gq.capture_ap2_request(0,rev,false,true,true));
+        QVERIFY(!gq.capture_ap2_request(0,rev,true,false,true));
+        QVERIFY(!gq.capture_ap2_request(0,rev,true,true,false));
+        QVERIFY(!gq.capture_ap2_request(0,rev+1,true,true,true));
+        QVERIFY(!gq.capture_ap2_request(plans->plans.size(),rev,true,true,true));
+        auto request=gq.capture_ap2_request(0,rev,true,true,true);
+        QVERIFY(request);
+        const auto ap2Sample=sample();
+        auto ap2=resources.acquire_dehum_ap2_scratch(frames,2,frames,0,ap2Sample,now);
+        QVERIFY(ap2);
+        auto pair=request->build(std::move(*ap2),0,0,.5,2*frames,4*frames,4*frames);
+        QVERIFY(pair&&pair->current(selector,source,fanout,rev));
+        QVERIFY(!pair->current(selector,source,fanout,rev+1));
+        QCOMPARE(resources.outstanding(),existing+2U);
+        gq.invalidate();
+        QVERIFY(!pair->current(selector,source,fanout,rev));
+        QCOMPARE(resources.outstanding(),existing+2U); // request retains GQ2
+        const auto staleSample=sample();
+        auto staleTicket=resources.acquire_dehum_ap2_scratch(frames,2,frames,0,staleSample,now);
+        QVERIFY(staleTicket);
+        QVERIFY(!request->build(std::move(*staleTicket),0,0,.5,2*frames,4*frames,4*frames));
+        QCOMPARE(resources.collect(),std::size_t{1});
+        request.reset();pair.reset();
+        QCOMPARE(resources.collect(),std::size_t{2});
+        QCOMPARE(resources.outstanding(),existing);
+        QVERIFY(launch(true,true));
+        QTRY_VERIFY((gq.poll(true),!gq.busy()));
+        QVERIFY(gq.current());
         QVERIFY(!launch(true,true));
         gq.discard();
         QVERIFY(!gq.current_search()&&!gq.current_profile()&&!gq.current_radius()&&!gq.current_plan(0));

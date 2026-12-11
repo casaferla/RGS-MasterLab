@@ -1,0 +1,83 @@
+#pragma once
+#include "rp_dehum_gq_native_study.hpp"
+#include "rp_dehum_ap2_leased_pair.hpp"
+
+namespace rgsml::app::internal {
+// Private AP2 result, currentness checked only on the owner thread.
+// Explicit review authorization at capture is not consent or permission
+// to operate the transport. Invalidate the study on any external change.
+class RpDehumAP2NativePair final {
+public:
+    RpDehumAP2NativePair(const RpDehumAP2NativePair&)=delete;
+    RpDehumAP2NativePair& operator=(const RpDehumAP2NativePair&)=delete;
+    RpDehumAP2NativePair(RpDehumAP2NativePair&&)=default;
+    RpDehumAP2NativePair& operator=(RpDehumAP2NativePair&&)=delete;
+    [[nodiscard]] const dsp::internal::DehumReferenceMonitoringPair* current(
+        const RpDehumGQNativeTap::Selector& selector,const SourceSelectionViewModel& source,
+        const RpDehumGQNativeTap::Fanout& fanout,std::uint64_t revision)const
+    {
+        if(!live_||!live_->load(std::memory_order_acquire)||
+           !tap_.current(selector,source,fanout,revision))return nullptr;
+        return &pair_.monitoring();
+    }
+private:
+    friend class RpDehumAP2Request;
+    RpDehumAP2NativePair(RpDehumGQNativeTap tap,std::shared_ptr<const std::atomic<bool>> live,
+        DehumAP2LeasedPair pair)
+        :tap_(std::move(tap)),live_(std::move(live)),pair_(std::move(pair)){}
+    RpDehumGQNativeTap tap_;
+    std::shared_ptr<const std::atomic<bool>> live_;
+    DehumAP2LeasedPair pair_;
+};
+// Captured on the owner thread; owns the exact already-admitted study
+// and plan bank. Build can run on a worker; no owner calls during build.
+// Revocation is checked before and after rendering; caller supplies the
+// worker cancellation mechanism and exclusive offline admission.
+class RpDehumAP2Request final {
+public:
+    RpDehumAP2Request(const RpDehumAP2Request&)=delete;
+    RpDehumAP2Request& operator=(const RpDehumAP2Request&)=delete;
+    RpDehumAP2Request(RpDehumAP2Request&&)=default;
+    RpDehumAP2Request& operator=(RpDehumAP2Request&&)=delete;
+    [[nodiscard]] std::optional<RpDehumAP2NativePair> build(
+        RpProductRawSession::DehumAP2Scratch scratch,
+        std::size_t leftContext,std::size_t rightContext,double commonGain,
+        std::size_t renderCap,std::size_t validationCap,std::size_t projectionCap,
+        const std::atomic<bool>* cancellation=nullptr)const
+    {
+        const auto stopped=[&]{
+            return !live_||!live_->load(std::memory_order_acquire)||
+                (cancellation&&cancellation->load(std::memory_order_acquire));
+        };
+        if(stopped()||!study_||!search_)return {};
+        const auto view=tap_.native_view();
+        const auto channels=view.format().channel_count();
+        if(channels<1||channels>2||view.absolute_range()!=tap_.stamp().source_range)return {};
+        std::array<std::span<const double>,2> planes{};
+        for(std::size_t ch=0;ch<channels;++ch){
+            const auto channel=view.channel(ch);
+            if(!channel)return {};
+            planes[ch]=*channel.value();
+        }
+        auto pair=DehumAP2LeasedPair::build(std::move(scratch),*search_,study_->study_.result(),
+            ordinal_,std::span<const std::span<const double>>(planes).first(channels),
+            static_cast<std::uint64_t>(view.format().sample_rate().value()),
+            leftContext,rightContext,commonGain,true,true,true,
+            renderCap,validationCap,projectionCap,cancellation);
+        if(!pair||stopped())return {};
+        return RpDehumAP2NativePair{tap_,live_,std::move(*pair)};
+    }
+private:
+    friend class RpDehumGQCoordinator;
+    RpDehumAP2Request(RpDehumGQNativeTap tap,std::shared_ptr<const RpDehumGQNativeStudy> study,
+        std::shared_ptr<const dsp::internal::DehumReferenceIntegratedSearch> search,
+        std::shared_ptr<const std::atomic<bool>> live,std::size_t ordinal)
+        :tap_(std::move(tap)),study_(std::move(study)),search_(std::move(search)),
+         live_(std::move(live)),ordinal_(ordinal){}
+    RpDehumGQNativeTap tap_;
+    std::shared_ptr<const RpDehumGQNativeStudy> study_;
+    std::shared_ptr<const dsp::internal::DehumReferenceIntegratedSearch> search_;
+    std::shared_ptr<const std::atomic<bool>> live_;
+    std::size_t ordinal_;
+};
+}

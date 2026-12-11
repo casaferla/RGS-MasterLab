@@ -1,5 +1,6 @@
 #pragma once
 #include "rp_dehum_gq_native_study.hpp"
+#include "rp_dehum_ap2_native_request.hpp"
 #include <future>
 #include <functional>
 #include <limits>
@@ -85,6 +86,7 @@ public:
             // until the associated result is destroyed. No re-generation
             // of a plan from a score, ordinal or changed policy.
             search_=search;hum_=hum;radius_=radius;
+            review_lifetime_=std::make_shared<std::atomic<bool>>(true);
             control_=std::make_shared<Control>();
             control_->playback.publish(transportIdle);
             auto copy=*tap_;
@@ -193,6 +195,18 @@ public:
            search_->plans[ordinal].ordinal!=ordinal||result->receipts[ordinal].ordinal!=ordinal)return nullptr;
         return &search_->plans[ordinal];
     }
+    // The explicit external premises must be bound to this exact
+    // study revision and ordinal; the coordinator never issues them.
+    [[nodiscard]] std::optional<RpDehumAP2Request> capture_ap2_request(
+        std::size_t ordinal,std::uint64_t expectedRevision,bool exactReviewBinding,
+        bool privateRenderAuthorized,bool privateReviewAuthorized)const
+    {
+        if(!owner()||expectedRevision!=revision_||!exactReviewBinding||
+           !privateRenderAuthorized||!privateReviewAuthorized||
+           !current_plan(ordinal)||!tap_||!review_lifetime_||
+           !review_lifetime_->load(std::memory_order_acquire))return {};
+        return RpDehumAP2Request{*tap_,completed_,search_,review_lifetime_,ordinal};
+    }
 private:
     struct Control final {
         std::atomic<bool> cancelled{false};
@@ -211,13 +225,15 @@ private:
     std::shared_ptr<const Hum> hum_;
     std::optional<double> radius_;
     std::shared_ptr<Control> control_;
-    std::unique_ptr<RpDehumGQNativeStudy> completed_;
+    std::shared_ptr<const RpDehumGQNativeStudy> completed_;
+    std::shared_ptr<std::atomic<bool>> review_lifetime_;
     std::future<std::unique_ptr<RpDehumGQNativeStudy>> future_;
     [[nodiscard]] bool owner()const noexcept{
         return QThread::currentThread()==owner_&&selector_.thread()==owner_&&source_.thread()==owner_;
     }
     void clear()noexcept{
-        completed_.reset();tap_.reset();search_.reset();hum_.reset();radius_.reset();control_.reset();
+        if(review_lifetime_)review_lifetime_->store(false,std::memory_order_release);
+        review_lifetime_.reset();completed_.reset();tap_.reset();search_.reset();hum_.reset();radius_.reset();control_.reset();
     }
 };
 }
