@@ -160,7 +160,7 @@ jobs:
       matrix:
         os: [ubuntu-24.04, windows-2022]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 35
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
         with:
@@ -215,6 +215,39 @@ jobs:
           pattern='^rgsml_(engine_v3_native_moments|gain|stereo_ms_module|parametric_eq|parametric_eq_response|compressor|dsp_dynamic_eq_imodule|dsp_transient_shaper_imodule)_tests$'
           ctest --test-dir build-v3-native -C Release --show-only=json-v1 -R "$pattern" | python -c 'import json,sys; names={t["name"] for t in json.load(sys.stdin)["tests"]}; expected={"rgsml_engine_v3_native_moments_tests","rgsml_gain_tests","rgsml_stereo_ms_module_tests","rgsml_parametric_eq_tests","rgsml_parametric_eq_response_tests","rgsml_compressor_tests","rgsml_dsp_dynamic_eq_imodule_tests","rgsml_dsp_transient_shaper_imodule_tests"}; assert names==expected, names'
           ctest --test-dir build-v3-native -C Release --verbose --output-on-failure --no-tests=error -R "$pattern"
+      - name: Build native AutoMatch receipt projection fixture (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $log=Join-Path $env:RUNNER_TEMP 'v3-host-build.log'
+          cmake --build build-v3-native --config Release --parallel 2 --target rgsml_l3_m10_p2_real_native_product_tests *> $log
+          if ($LASTEXITCODE -ne 0) { Get-Content $log -Tail 100; throw 'V3_HOST_BUILD_FAILED' }
+      - name: Execute scoped actual AutoMatch receipt projection (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          $manifest=ctest --test-dir build-v3-native -C Release --show-only=json-v1 -R '^rgsml_l3_m10_p2_real_native_product_tests${{ matrix.os }}-${{ github.sha }}
+          path: build-v3-native/Testing/Temporary/LastTest.log
+          if-no-files-found: ignore
+ | Out-String | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $manifest.tests.Count -ne 1 -or $manifest.tests[0].name -ne 'rgsml_l3_m10_p2_real_native_product_tests') { throw 'V3_HOST_TARGET_MISSING' }
+          $exe=$manifest.tests[0].command[0]
+          if (!(Test-Path $exe)) { throw 'V3_HOST_EXECUTABLE_MISSING' }
+          $env:PATH="$env:GITHUB_WORKSPACE/6.8.3/msvc2022_64/bin;$env:PATH"
+          $report=Join-Path $env:GITHUB_WORKSPACE 'build-v3-native/v3-host-receipt-qtest.txt'
+          & $exe 'canonicalNativeIdirRunsRealGainFixture:absent-P2' -o "$report,txt"
+          $code=$LASTEXITCODE
+          if (Test-Path $report) { Get-Content $report }
+          if ($code -ne 0 -or !(Test-Path $report)) { throw 'V3_HOST_RECEIPT_WITNESS_FAILED' }
+          if (!(Select-String -Quiet -SimpleMatch 'PASS   : rgsml::tests::P2RealNativeProductTest::canonicalNativeIdirRunsRealGainFixture(absent-P2)' $report)) { throw 'V3_HOST_FIXTURE_NOT_EXECUTED' }
+      - uses: actions/upload-artifact@v4
+        if: always() && runner.os == 'Windows'
+        with:
+          name: v3-host-receipt-${{ github.sha }}
+          path: build-v3-native/v3-host-receipt-qtest.txt
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         if: always()
         with:
