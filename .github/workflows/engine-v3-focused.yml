@@ -124,20 +124,20 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'V3_P2_NATIVE_BUILD_FAILED' }
           & "$env:RUNNER_TEMP/v3-p2-native.exe"
           if ($LASTEXITCODE -ne 0) { throw 'V3_P2_NATIVE_WITNESS_FAILED' }
-      - name: Build and execute residual and finite-window contracts (Linux)
+      - name: Build and execute residual, finite-window and group calibration contracts (Linux)
         if: runner.os == 'Linux'
         shell: bash
         run: |
           set -euo pipefail
-          for test in residual_observation finite_window_prediction; do
+          for test in residual_observation finite_window_prediction group_calibration; do
             c++ -std=c++20 -Wall -Wextra -Werror -I app/src/internal "tools/qualification/engine_v3/test_${test}.cpp" -o "$RUNNER_TEMP/v3-${test}"
             "$RUNNER_TEMP/v3-${test}"
           done
-      - name: Build and execute residual and finite-window contracts (Windows)
+      - name: Build and execute residual, finite-window and group calibration contracts (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          foreach ($test in @('residual_observation','finite_window_prediction')) {
+          foreach ($test in @('residual_observation','finite_window_prediction','group_calibration')) {
             cl.exe /nologo /std:c++20 /EHsc /W4 /WX /Iapp/src/internal "tools/qualification/engine_v3/test_${test}.cpp" /Fe:"$env:RUNNER_TEMP/v3-${test}.exe"
             if ($LASTEXITCODE -ne 0) { throw "V3_BUILD_FAILED: $test" }
             & "$env:RUNNER_TEMP/v3-${test}.exe"
@@ -147,7 +147,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p v3-evidence
-          printf 'source=%s\nrunner=%s\ngate=existing-registry-budget-receipts-v3-contract-local-moments-complex-spectrum-dynamic-control-p2-music-residual-finite-window\nstatus=PASS\nnonrelease=true\n' "$GITHUB_SHA" "$RUNNER_OS" > v3-evidence/receipt.txt
+          printf 'source=%s\nrunner=%s\ngate=existing-registry-budget-receipts-v3-contract-local-moments-complex-spectrum-dynamic-control-p2-music-residual-finite-window-group-calibration\nstatus=PASS\nnonrelease=true\n' "$GITHUB_SHA" "$RUNNER_OS" > v3-evidence/receipt.txt
       - uses: actions/upload-artifact@v4
         with:
           name: v3-portable-${{ matrix.os }}-${{ github.sha }}
@@ -214,7 +214,7 @@ jobs:
           set -euo pipefail
           pattern='^rgsml_(engine_v3_native_moments|gain|stereo_ms_module|parametric_eq|parametric_eq_response|compressor|dsp_dynamic_eq_imodule|dsp_transient_shaper_imodule)_tests$'
           ctest --test-dir build-v3-native -C Release --show-only=json-v1 -R "$pattern" | python -c 'import json,sys; names={t["name"] for t in json.load(sys.stdin)["tests"]}; expected={"rgsml_engine_v3_native_moments_tests","rgsml_gain_tests","rgsml_stereo_ms_module_tests","rgsml_parametric_eq_tests","rgsml_parametric_eq_response_tests","rgsml_compressor_tests","rgsml_dsp_dynamic_eq_imodule_tests","rgsml_dsp_transient_shaper_imodule_tests"}; assert names==expected, names'
-          ctest --test-dir build-v3-native -C Release --output-on-failure --no-tests=error -R "$pattern"
+          ctest --test-dir build-v3-native -C Release --verbose --output-on-failure --no-tests=error -R "$pattern"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
