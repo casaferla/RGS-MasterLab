@@ -100,4 +100,48 @@ dehum_reference_audition(
         return out;
     }catch(...){return {};}
 }
+
+ // Monitoring-only PCM; never a candidate for materialization. Explicit
+ // projection cap counts both arms and all channels, separate from the
+ // full-tap validation cap. Neither cap represents a host memory lease.
+struct DehumReferenceMonitoringPair final {
+    std::size_t begin,end;
+    std::uint64_t native_rate;
+    double common_gain;
+    std::vector<std::vector<double>> a,b;
+};
+[[nodiscard]] inline std::optional<DehumReferenceMonitoringPair>
+dehum_reference_monitoring_pair(
+    std::span<const std::span<const double>> x,
+    std::span<const std::span<const double>> y,std::uint64_t fs,
+    std::size_t scope_begin,std::size_t scope_end,
+    std::size_t left_context,std::size_t right_context,
+    double common_gain,bool private_review_authorized,
+    std::size_t sample_cap,std::size_t projection_cap,
+    const std::atomic<bool>* cancellation=nullptr)
+{
+    const auto stopped=[cancellation]{return cancellation&&cancellation->load(std::memory_order_acquire);};
+    if(stopped()||projection_cap==0||(x.size()!=1&&x.size()!=2)||
+       x.front().empty()||scope_begin>=scope_end||scope_end>x.front().size())return {};
+    const auto n=x.front().size();
+    const auto begin=left_context>scope_begin?std::size_t{0}:scope_begin-left_context;
+    const auto end=right_context>n-scope_end?n:scope_end+right_context;
+    if(end-begin>projection_cap/(2*x.size()))return {};
+    auto crop=dehum_reference_audition(x,y,fs,scope_begin,scope_end,left_context,
+        right_context,common_gain,private_review_authorized,sample_cap,cancellation);
+    if(!crop)return {};
+    // The crop already owns a separate copy. Scale only that copy, not
+    // either immutable input, and withhold the entire result on failure.
+    for(auto* arm:{&crop->a,&crop->b})
+        for(auto& channel:*arm)
+            for(auto& sample:channel){
+                if(stopped())return {};
+                const auto projected=dehum_audition_detail::project_sample(sample,common_gain);
+                if(!projected)return {};
+                sample=*projected;
+            }
+    if(stopped())return {};
+    return DehumReferenceMonitoringPair{crop->begin,crop->end,crop->native_rate,
+        crop->common_gain,std::move(crop->a),std::move(crop->b)};
+}
 }

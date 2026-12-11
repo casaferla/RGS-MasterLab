@@ -742,8 +742,38 @@ void ParametricEqTest::dehumReferenceCommonGainAudition()
     QVERIFY(!project_sample(std::numeric_limits<double>::infinity(),.5));
     QVERIFY(!project_sample(.5,0.));
     QVERIFY(!project_sample(.5,1.01));
+    for(auto fs:{44100ULL,48000ULL,88200ULL,96000ULL,176400ULL,192000ULL}){
+        const auto m=dehum_reference_monitoring_pair(x,y,fs,1,3,1,1,.5,true,20,16);
+        QVERIFY(m&&m->begin==0U&&m->end==4U&&m->native_rate==fs);
+        QCOMPARE(m->common_gain,.5);
+        for(std::size_t c=0;c<2;++c)
+            for(std::size_t i=0;i<4;++i){
+                QCOMPARE(std::bit_cast<std::uint64_t>(m->a[c][i]),
+                    std::bit_cast<std::uint64_t>(x[c][i]*.5));
+                QCOMPARE(std::bit_cast<std::uint64_t>(m->b[c][i]),
+                    std::bit_cast<std::uint64_t>(y[c][i]*.5));
+            }
+        QCOMPARE(left[1],2.);
+        QCOMPARE(fixed[1],1.5);
+        QCOMPARE(std::bit_cast<std::uint64_t>(left[0]),sign);
+    }
+    const auto full=dehum_reference_monitoring_pair(x,y,44100,0,5,0,0,.5,true,20,20);
+    QVERIFY(full&&full->begin==0U&&full->end==5U);
+    QVERIFY(!dehum_reference_monitoring_pair(x,y,44100,1,3,1,1,.5,true,20,15));
+    QVERIFY(!dehum_reference_monitoring_pair(x,y,44100,1,3,1,1,.5,true,19,16));
+    QVERIFY(!dehum_reference_monitoring_pair(x,y,44100,1,3,1,1,.5,false,20,16));
+    QVERIFY(!dehum_reference_monitoring_pair(x,y,44100,1,3,1,1,1.,true,20,16));
+    QVERIFY(!dehum_reference_monitoring_pair(x,bad,44100,1,3,1,1,.5,true,20,16));
+    const std::array<double,3> near_zero{-tiny,3.*tiny,5.*tiny};
+    const std::array<std::span<const double>,1> nz{near_zero};
+    const auto quiet=dehum_reference_monitoring_pair(nz,nz,44100,0,3,0,0,.5,true,6,6);
+    QVERIFY(quiet);
+    QCOMPARE(std::bit_cast<std::uint64_t>(quiet->a[0][0]),sign);
+    QCOMPARE(std::bit_cast<std::uint64_t>(quiet->a[0][1]),std::uint64_t{2});
+    QCOMPARE(std::bit_cast<std::uint64_t>(quiet->b[0][2]),std::uint64_t{2});
     std::atomic<bool> cancel{true};
     QVERIFY(!dehum_reference_audition(x,y,44100,1,3,1,1,.5,true,20,&cancel));
+    QVERIFY(!dehum_reference_monitoring_pair(x,y,44100,1,3,1,1,.5,true,20,16,&cancel));
 }
 
 void ParametricEqTest::dehumReferenceExactImpact()
