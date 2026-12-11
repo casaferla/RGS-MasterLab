@@ -3461,6 +3461,15 @@ ApplicationWindow {
                                     { label: "CLICK", fullName: "DECLICK", glyph: "ah-declick", tint: root.autoHealModuleColors.declick },
                                     { label: "CRACKLE", fullName: "DECRACKLE", glyph: "ah-decrackle", tint: root.autoHealModuleColors.decrackle }
                                 ]
+                                // Existing 4+3 indicators only. A current diagnostic
+                                // may light its module; an observation is not applied.
+                                function activityFor(label) {
+                                    if (label === "DC" && root.appRpDcModel
+                                            && root.appRpDcModel.insightState === 1) return "processing"
+                                    if (label === "HUM" && root.appRpH1Readout
+                                            && root.appRpH1Readout.insightState === 1) return "processing"
+                                    return "inactive"
+                                }
                                 function verifyIndicators() {
                                     if (ahTopIndicators.count !== 4 || ahBottomIndicators.count !== 3
                                         || rpWorkspaceHeading.enabled || !rpWorkspaceHeading.visible) return false
@@ -3472,7 +3481,7 @@ ApplicationWindow {
                                         for (let i=0; i<repeater.count; ++i) {
                                             const cell = repeater.itemAt(i)
                                             if (!cell || !cell.visible || cell.activeFocusOnTab
-                                                || cell.activity !== "inactive" || cell.diameter <= 0) return false
+                                                || cell.activity !== activityFor(cell.label) || cell.diameter <= 0) return false
                                             const pos = cell.mapToItem(rpWorkspaceContent, 0, 0)
                                             if (pos.x < right-0.5 || pos.y < previousBottom-0.5
                                                 || pos.x+cell.width > width+0.5 || pos.y+cell.height > height+0.5) return false
@@ -3516,7 +3525,9 @@ ApplicationWindow {
                                             label: modelData.label
                                             fullName: modelData.fullName
                                             glyph: modelData.glyph
-                                            moduleTint: modelData.tint
+                                            objectName: "autoHealIndicator_" + modelData.label
+                                            activity: rpWorkspaceContent.activityFor(modelData.label)
+                                            moduleTint: activity === "processing" ? workspaceAccentTheme.rpPrimary : modelData.tint
                                         }
                                     }
                                 }
@@ -3534,7 +3545,9 @@ ApplicationWindow {
                                             label: modelData.label
                                             fullName: modelData.fullName
                                             glyph: modelData.glyph
-                                            moduleTint: modelData.tint
+                                            objectName: "autoHealIndicator_" + modelData.label
+                                            activity: rpWorkspaceContent.activityFor(modelData.label)
+                                            moduleTint: activity === "processing" ? workspaceAccentTheme.rpPrimary : modelData.tint
                                         }
                                     }
                                 }
