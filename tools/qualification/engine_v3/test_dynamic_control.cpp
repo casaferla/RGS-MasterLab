@@ -32,7 +32,7 @@ int main(){
             assert(close(*closed,iter));
         }
         const auto silence=compressor_rms_step(0.0,0.0,10.0,rate);
-        assert(silence&&silence->power==0.0&&close(silence->magnitude,1e-15));
+        assert(silence&&silence->power==0.0&&std::abs(silence->magnitude/1e-15-1.0)<1e-14);
         const auto rms=compressor_rms_step(0.5,0.0,10.0,rate);
         assert(rms&&rms->power>0.0&&close(rms->magnitude*rms->magnitude,rms->power));
         for(auto range:{-6.0,0.0,6.0}){

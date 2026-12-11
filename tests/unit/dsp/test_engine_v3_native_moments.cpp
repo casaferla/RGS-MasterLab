@@ -10,6 +10,9 @@
 #include <rgsml/dsp/multiband_eq_module.hpp>
 #include <numbers>
 #include <string>
+#include <memory>
+#include <utility>
+#include <vector>
 
 #include <rgsml/dsp/gain_module.hpp>
 #include <rgsml/dsp/gain_parameters.hpp>
@@ -272,12 +275,12 @@ void EngineV3NativeMomentsTest::crossoverComplexSixRates(){
 
 
 constexpr std::size_t dynamic_frames=1024U;
-std::vector<double> dynamic_signal(bool right){
+std::vector<double> dynamic_signal(bool right_channel){
     std::vector<double> x(dynamic_frames);
     for(std::size_t i=0;i<x.size();++i){
         const auto t=static_cast<double>(i);
         const double amplitude=i<128U?0.0:i<512U?0.8:i<768U?0.05:0.4;
-        x[i]=amplitude*(right?0.57*std::cos(0.13*t):std::sin(0.081*t));
+        x[i]=amplitude*(right_channel?0.57*std::cos(0.13*t):std::sin(0.081*t));
     }
     return x;
 }
