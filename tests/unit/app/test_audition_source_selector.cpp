@@ -2084,6 +2084,11 @@ void AuditionSourceSelectorTest::rpDehumH1AsyncStereoLifecycle()
     QVERIFY(prepared);
     QCOMPARE(prepared->view().format().channel_count(),std::size_t{2});
     const auto full=prepared->view().absolute_range();
+    const auto identityWitness=Coordinator::Job::capture(selector,source,fanout,41U,full);
+    QVERIFY(identityWitness);
+    QCOMPARE(identityWitness->owner_mismatch(selector,source,fanout,41U),0U);
+    QCOMPARE(identityWitness->owner_mismatch(selector,source,fanout,42U),64U);
+    QCOMPARE(identityWitness->owner_mismatch(selector,source,fanout,0U),1U);
     const auto digest=rp_native_pcm_sha256_v1(prepared->view());
     const auto raw=selector.raw_source_snapshot();
     QVERIFY(raw&&raw->pcm);
@@ -2284,6 +2289,8 @@ void AuditionSourceSelectorTest::rpDehumH1AsyncStereoLifecycle()
     source.selectSource(QUrl::fromLocalFile(path));
     QTRY_VERIFY((h1.poll(true),!h1.busy()));
     QVERIFY(h1.state()==State::stale&&!h1.current()&&!activity->load());
+    QVERIFY(h1.stale_reason()!=0U);
+    QVERIFY(identityWitness->owner_mismatch(selector,source,fanout,41U)!=0U);
     QVERIFY(!RpDehumH1Projection::from_current(h1));
     QVERIFY(!tap->current(selector,source,fanout,41U));
     QCOMPARE(rp_native_pcm_sha256_v1(tap->native_view()),digest);
