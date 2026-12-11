@@ -2295,10 +2295,10 @@ void AuditionSourceSelectorTest::rpDehumH1AsyncStereoLifecycle()
     QVERIFY(!start(true,false,true));
     const auto baseline=resources.outstanding();
     QVERIFY(start(true,true,false));
-    QVERIFY(h1.busy()&&activity->load());
+    QVERIFY(h1.busy()&&activity->load()&&h1.current_analysis_pending());
     QVERIFY(!start(true,true,true));
     QTRY_VERIFY((h1.poll(true),!h1.busy()));
-    QVERIFY(h1.state()==State::measured&&h1.current()&&!activity->load());
+    QVERIFY(h1.state()==State::measured&&h1.current()&&!activity->load()&&!h1.current_analysis_pending());
     QCOMPARE(h1.current()->channels().size(),std::size_t{2});
     const auto projection=RpDehumH1Projection::from_current(h1);
     QVERIFY(projection);
@@ -2328,6 +2328,7 @@ void AuditionSourceSelectorTest::rpDehumH1AsyncStereoLifecycle()
     h1.discard();
     QVERIFY(start(true,true,true));
     h1.discard();
+    QVERIFY(!h1.current_analysis_pending());
     QVERIFY(activity->load()); // held until future is drained
     QTRY_VERIFY((h1.poll(true),!h1.busy()));
     QVERIFY(!activity->load());
@@ -2339,7 +2340,9 @@ void AuditionSourceSelectorTest::rpDehumH1AsyncStereoLifecycle()
     QVERIFY(h1.state()==State::idle&&!h1.current());
     QCOMPARE(resources.outstanding(),baseline);
     QVERIFY(start(true,true,true));
+    QVERIFY(h1.current_analysis_pending());
     source.selectSource(QUrl::fromLocalFile(path));
+    QVERIFY(!h1.current_analysis_pending());
     QTRY_VERIFY((h1.poll(true),!h1.busy()));
     QVERIFY(h1.state()==State::stale&&!h1.current()&&!activity->load());
     QVERIFY(h1.stale_reason()!=0U);
@@ -3095,10 +3098,10 @@ void AuditionSourceSelectorTest::rpDcAnalysisCoordinatorExplicitLifecycle()
     QVERIFY(!dc.start(false));
     QVERIFY(!dc.current_measurement());
     QVERIFY(dc.start(true));
-    QVERIFY(dc.busy()&&dc.state()==State::running);
+    QVERIFY(dc.busy()&&dc.state()==State::running&&dc.current_analysis_pending());
     QVERIFY(!dc.start(true));
     QTRY_VERIFY((dc.poll(),!dc.busy()));
-    QVERIFY(dc.state()==State::measured);
+    QVERIFY(dc.state()==State::measured&&!dc.current_analysis_pending());
     QVERIFY(dc.current_measurement()&&dc.current_measurement()->means_fs[0]);
     QCOMPARE(*dc.current_measurement()->means_fs[0],32.5/32768.0);
     const auto record=dc.current_record();
@@ -3112,13 +3115,15 @@ void AuditionSourceSelectorTest::rpDcAnalysisCoordinatorExplicitLifecycle()
     QVERIFY(dc.poll());
     QVERIFY(dc.state()==State::stale);
     QVERIFY(dc.start(true));
+    QVERIFY(dc.current_analysis_pending());
     sourceOwner.selectSource(QUrl::fromLocalFile(path));
+    QVERIFY(!dc.current_analysis_pending());
     QTRY_VERIFY((dc.poll(),!dc.busy()));
     QVERIFY(dc.state()==State::stale);
     QVERIFY(!dc.current_measurement());
     QVERIFY(dc.start(true));
     dc.discard();
-    QVERIFY(dc.state()==State::discarding);
+    QVERIFY(dc.state()==State::discarding&&!dc.current_analysis_pending());
     QTRY_VERIFY((dc.poll(),!dc.busy()));
     QVERIFY(dc.state()==State::idle);
     QVERIFY(dc.start(true));
