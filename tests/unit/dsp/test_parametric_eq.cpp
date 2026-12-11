@@ -14,6 +14,7 @@
 #include "../../../dsp/src/internal/dehum_reference_plan.hpp"
 #include "../../../dsp/src/internal/dehum_reference_spectral_peaks.hpp"
 #include "../../../dsp/src/internal/dehum_reference_orchestration.hpp"
+#include "../../../dsp/src/internal/dehum_reference_impact_geometry.hpp"
 #include "../../../app/src/internal/rp_dehum_gq_reference.hpp"
 #include "../../../analysis/src/internal/dehum_he1_reference.hpp"
 #include "../../../dsp/src/internal/dehum_robust_interval.hpp"
@@ -121,6 +122,7 @@ private slots:
     void dcReferenceExactMeanProjection();
     void dcReferenceExactSupportMeasurement();
     void dcReferenceConditionalBiasInterval();
+    void dehumReferenceImpactNativeGeometry();
     void dehumHE1RecoveredProjection();
     void dehumHE1BoundedMultiSupportScan();
     void dehumRobustIntervalReference();
@@ -676,6 +678,43 @@ void ParametricEqTest::dehumHE1RecoveredProjection()
 
 
 
+
+
+void ParametricEqTest::dehumReferenceImpactNativeGeometry()
+{
+    using namespace rgsml::dsp::internal;
+    const std::array<DehumReferenceImpactScale,3> scales{{{4,3,.5,.25},{12,5,1.,1.},{1,1,0.,0.}}};
+    const auto geometry=dehum_reference_impact_geometry(10,scales,.75,16);
+    QVERIFY(geometry&&geometry->windows.size()==16U&&geometry->scales.size()==3U);
+    const std::vector<DehumReferenceImpactWindow> expected{
+        {0,0,4},{0,3,7},{0,6,10},{0,9,10},{1,0,10},{1,5,10},
+        {2,0,1},{2,1,2},{2,2,3},{2,3,4},{2,4,5},{2,5,6},
+        {2,6,7},{2,7,8},{2,8,9},{2,9,10}};
+    QVERIFY(geometry->windows==expected);
+    QCOMPARE(geometry->global_peak_limit,.75);
+    for(std::size_t s=0;s<scales.size();++s)
+        for(std::size_t n=0;n<10;++n)
+            QVERIFY(std::any_of(geometry->windows.begin(),geometry->windows.end(),
+                [&](const auto& w){return w.scale==s&&w.begin<=n&&n<w.end;}));
+    QVERIFY(!dehum_reference_impact_geometry(10,scales,.75,15));
+    QVERIFY(!dehum_reference_impact_geometry(0,scales,.75,16));
+    QVERIFY(!dehum_reference_impact_geometry(10,{},.75,16));
+    QVERIFY(!dehum_reference_impact_geometry(10,scales,-1.,16));
+    auto invalid=scales;invalid[2].hop=2;
+    QVERIFY(!dehum_reference_impact_geometry(10,invalid,.75,16));
+    invalid=scales;invalid[2].hop=0;
+    QVERIFY(!dehum_reference_impact_geometry(10,invalid,.75,16));
+    invalid=scales;invalid[2].mean_square_limit=std::numeric_limits<double>::quiet_NaN();
+    QVERIFY(!dehum_reference_impact_geometry(10,invalid,.75,16));
+    constexpr auto max=(std::numeric_limits<std::size_t>::max)();
+    const std::array<DehumReferenceImpactScale,1> huge{{{max,max-1,0.,0.}}};
+    const auto bounded=dehum_reference_impact_geometry(max,huge,0.,2);
+    QVERIFY(bounded&&bounded->windows.size()==2U);
+    QVERIFY((bounded->windows[0]==DehumReferenceImpactWindow{0,0,max}));
+    QVERIFY((bounded->windows[1]==DehumReferenceImpactWindow{0,max-1,max}));
+    std::atomic<bool> cancel{true};
+    QVERIFY(!dehum_reference_impact_geometry(10,scales,.75,16,&cancel));
+}
 
 void ParametricEqTest::dcReferenceConditionalBiasInterval()
 {
