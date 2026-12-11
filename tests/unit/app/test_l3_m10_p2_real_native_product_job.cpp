@@ -5927,6 +5927,17 @@ private slots:
         auto jointAllow=allow;jointAllow.allow_existing_activation=true;
         const std::array<bool,4> jointMask{false,true,false,true},loudnessOnly{false,false,false,true};
         const std::array<double,2> directions{-1.0,1.0};
+        // Fixed-topology qualification requires P2 permissions off,
+        // even when that existing instance is bypassed and unchanged.
+        QVERIFY(base->inventory.has_p2());
+        QVERIFY(!canonical::product_permissions_admitted(base->inventory,jointAllow));
+        const auto overbroad=v3::plan_coordinated_gain_round(*base,*center,*inv,0U,1U,directions,
+            jointAllow,jointMask,{},3U);
+        QVERIFY(overbroad&&overbroad->pairs.empty()&&overbroad->unavailable==2U);
+        jointAllow.allow_payload_change[6]=false;
+        jointAllow.allow_activation[6]=false;
+        QVERIFY(canonical::product_permissions_admitted(base->inventory,jointAllow));
+        QVERIFY(canonical::direct_endpoint_candidate_permitted(*base,*center,jointAllow,jointMask));
         const auto round=v3::plan_coordinated_gain_round(*base,*center,*inv,0U,1U,directions,
             jointAllow,jointMask,{},3U);
         QVERIFY(round&&round->pairs.size()==1U&&round->planned_claims()==2U&&round->deferred==1U);
