@@ -246,6 +246,11 @@ jobs:
           if ($code -ne 0 -or !(Test-Path $report)) { throw 'V3_HOST_RECEIPT_WITNESS_FAILED' }
           if (!(Select-String -Quiet -SimpleMatch 'PASS   : rgsml::tests::P2RealNativeProductTest::canonicalNativeIdirRunsRealGainFixture(absent-P2)' $report)) { throw 'V3_HOST_FIXTURE_NOT_EXECUTED' }
           if (!(Select-String -Quiet -SimpleMatch 'PASS   : rgsml::tests::P2RealNativeProductTest::v3TranslatedGainThresholdProposalPreservesPermissions()' $report)) { throw 'V3_COEDIT_FIXTURE_NOT_EXECUTED' }
+          $pilotRows=@(Select-String -SimpleMatch 'V3_MATCHED_NATIVE case=' $report)
+          if ($pilotRows.Count -ne 3) { throw 'V3_MATCHED_NATIVE_ROWS_MISSING' }
+          foreach ($case in @('anchor','gain-only','translated')) {
+            if (!(Select-String -Quiet -SimpleMatch "V3_MATCHED_NATIVE case=$case measured=1" $report)) { throw "V3_MATCHED_NATIVE_MEASUREMENT_MISSING: $case" }
+          }
       - uses: actions/upload-artifact@v4
         if: always() && runner.os == 'Windows'
         with:
