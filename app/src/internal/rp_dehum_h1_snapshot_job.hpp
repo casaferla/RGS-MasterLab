@@ -65,8 +65,26 @@ public:
     [[nodiscard]] bool owner_current(const Selector& selector,const SourceSelectionViewModel& source,
         const Fanout& fanout,std::uint64_t revision)const
     {
+        return owner_mismatch(selector,source,fanout,revision)==0;
+    }
+    // Same exact predicate, decomposed only for diagnostic evidence.
+    // No epoch or identity mismatch is made acceptable.
+    [[nodiscard]] unsigned owner_mismatch(const Selector& selector,const SourceSelectionViewModel& source,
+        const Fanout& fanout,std::uint64_t revision)const
+    {
         const auto now=capture(selector,source,fanout,revision,request_.analysis_range);
-        return now&&now->prepared_==prepared_&&now->selector_epoch_==selector_epoch_&&same(now->request_,request_);
+        if(!now)return 1U;
+        const auto& a=now->request_;const auto& b=request_;
+        unsigned mask=0;
+        if(now->prepared_!=prepared_)mask|=2U;
+        if(now->selector_epoch_!=selector_epoch_)mask|=4U;
+        if(!a.resource.same_resource_identity(b.resource))mask|=8U;
+        if(a.owner_epoch!=b.owner_epoch)mask|=16U;
+        if(a.source_generation!=b.source_generation)mask|=32U;
+        if(a.request_revision!=b.request_revision)mask|=64U;
+        if(a.native_format!=b.native_format||a.source_range!=b.source_range||
+           a.analysis_range!=b.analysis_range||a.scope_origin!=b.scope_origin)mask|=128U;
+        return mask;
     }
 
     // Worker only. Caller must already hold scratch admission for each

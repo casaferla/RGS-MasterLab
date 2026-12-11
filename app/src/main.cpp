@@ -1811,7 +1811,7 @@ int main(int argc, char* argv[])
         const auto evidenceShotDir=qEnvironmentVariable("RGSML_RP_H1_PHYSICAL_SHOT_DIR");
         QTimer::singleShot(0,&application,[&application,&sourceSelection,&auditionSelector,&rpRawSession,&rpEvidenceDirectory,
             evidenceWindow,evidenceShotDir,&rpH1Readout,
-            rpH1Evidence,&rpH1Coordinator,&rpDcCoordinator,&m21AnalysisCoordinator,
+            rpH1Evidence,&rpH1Coordinator,&rpDcCoordinator,&m21AnalysisCoordinator,&m18Fanout,
             &autoMatchViewModel,&m18ExportViewModel,&playbackTransport,&privateTerminalRenderer,&privateProductSession,&terminalMonitorViewModel]{
             const auto& directory=*rpEvidenceDirectory;
             const auto createWav=[&](const QString& name,qint16 left,qint16 right){
@@ -1886,6 +1886,48 @@ int main(int argc, char* argv[])
             if(!replaced||!rpH1Evidence){
                 application.exit(replaced?EXIT_SUCCESS:EXIT_FAILURE);return;
             }
+            // The real Product emits queued M18 reconciliation on SOURCE,
+            // preview and project changes. Do not start a diagnostic on
+            // the transitional epoch or count a retiring old RAW charge
+            // as its baseline. Wait on the owner event loop for the same
+            // replacement tap and three consecutive stable snapshots.
+            if(!evidenceShotDir.isEmpty()){
+                evidenceWindow->setWidth(1184);evidenceWindow->setHeight(688);
+                auto* panel=evidenceWindow->findChild<QQuickItem*>(QStringLiteral("adaptiveContextWorkspace"));
+                if(!panel){application.exit(EXIT_FAILURE);return;}
+                panel->setProperty("activeContextMode",QStringLiteral("PREPARE_RESTORATION"));
+            }
+            using H1Job=rgsml::app::internal::RpDehumH1SnapshotJob;
+            auto* settleTimer=new QTimer(&application);
+            settleTimer->setInterval(125);
+            QObject::connect(settleTimer,&QTimer::timeout,&application,
+                [settleTimer,&application,&sourceSelection,&auditionSelector,&rpRawSession,&m18Fanout,
+                 &rpH1Coordinator,&rpDcCoordinator,&m21AnalysisCoordinator,&autoMatchViewModel,
+                 &m18ExportViewModel,&playbackTransport,&privateTerminalRenderer,&privateProductSession,
+                 &terminalMonitorViewModel,evidenceWindow,evidenceShotDir,&rpH1Readout,
+                 newPrepared,newRaw,verify,previous=std::optional<H1Job>{},stable=0,settleAttempts=0]() mutable{
+                (void)rpRawSession.collect();
+                const auto snapshot=H1Job::capture(auditionSelector,sourceSelection,m18Fanout,1U,
+                    newPrepared->view().absolute_range());
+                const auto raw=auditionSelector.raw_source_snapshot();
+                const bool sameTap=raw&&raw->pcm==newRaw->pcm&&
+                    auditionSelector.prepared_realization_snapshot()==newPrepared;
+                const auto mismatch=previous?previous->owner_mismatch(auditionSelector,sourceSelection,m18Fanout,1U):1U;
+                if(snapshot&&sameTap&&rpRawSession.outstanding()==2U){
+                    stable=mismatch==0?stable+1:1;
+                }else stable=0;
+                previous=snapshot;
+                if(stable<3){
+                    if(++settleAttempts<80)return;
+                    settleTimer->stop();
+                    std::fprintf(stdout,"RP_H1_SETTLE=FAIL mismatch=%u same_tap=%u outstanding=%zu\n",
+                        mismatch,sameTap?1U:0U,rpRawSession.outstanding());
+                    application.exit(EXIT_FAILURE);return;
+                }
+                settleTimer->stop();
+                settleTimer->deleteLater();
+                std::fprintf(stdout,"RP_H1_SETTLE=PASS attempts=%d outstanding=%zu\n",
+                    settleAttempts+1,rpRawSession.outstanding());
             // Explicit physical diagnostic fixture only. Frequencies and
             // support below are test inputs, not Product policy/defaults.
             const bool idle=rgsml::app::offline::transport_idle_for_concurrency(
@@ -1907,12 +1949,6 @@ int main(int argc, char* argv[])
                 sample,L::Clock::now())){
                 std::fprintf(stdout,"RP_H1_ACTUAL_ADMISSION=REFUSED\n");
                 application.exit(EXIT_FAILURE);return;
-            }
-            if(!evidenceShotDir.isEmpty()){
-                evidenceWindow->setWidth(1184);evidenceWindow->setHeight(688);
-                auto* panel=evidenceWindow->findChild<QQuickItem*>(QStringLiteral("adaptiveContextWorkspace"));
-                if(!panel){rpH1Coordinator.discard();application.exit(EXIT_FAILURE);return;}
-                panel->setProperty("activeContextMode",QStringLiteral("PREPARE_RESTORATION"));
             }
             auto* timer=new QTimer(&application);
             timer->setInterval(125);
@@ -1979,6 +2015,7 @@ int main(int argc, char* argv[])
                     std::fprintf(stdout,"RP_H1_FINAL state=%u busy=%u projection=%u receipt=%u idle=%u outstanding=%zu baseline=%zu\n",
                         static_cast<unsigned>(rpH1Coordinator.state()),rpH1Coordinator.busy()?1U:0U,
                         projection?1U:0U,receipt?1U:0U,stillIdle?1U:0U,rpRawSession.outstanding(),baseline);
+                    std::fprintf(stdout,"RP_H1_STALE_MASK=%u\n",rpH1Coordinator.stale_reason());
                     rpH1Coordinator.discard();
                     const bool released=!rpH1Coordinator.busy()&&rpRawSession.outstanding()==baseline;
                     std::fprintf(stdout,"RP_H1_ACTUAL_PREPARED=%s\n",measured?"PASS":"FAIL");
@@ -1987,6 +2024,8 @@ int main(int argc, char* argv[])
                     application.exit(measured&&released&&guiOk?EXIT_SUCCESS:EXIT_FAILURE);
                 });
             timer->start();
+            });
+            settleTimer->start();
         });
     }
 

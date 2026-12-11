@@ -28,6 +28,7 @@ public:
     }
     [[nodiscard]] bool busy()const noexcept{return future_.valid();}
     [[nodiscard]] State state()const noexcept{return state_;}
+    [[nodiscard]] unsigned stale_reason()const noexcept{return stale_reason_;}
     // Owner-side diagnostic snapshot; progress is descriptive, not PASS.
     struct WorkerProgress final {unsigned stage,started,finished;};
     [[nodiscard]] WorkerProgress worker_progress()const noexcept{
@@ -44,7 +45,7 @@ public:
         Ledger::Clock::time_point now)
     {
         if(!owner()||busy())return false;
-        clear();
+        clear();stale_reason_=0;
         (void)resources_.collect();
         if(!mayStart||!transportIdle||!offline::valid_profile(profile)||
            !sample||!sample->audio_healthy||revision_==(std::numeric_limits<std::uint64_t>::max)()){
@@ -102,9 +103,13 @@ public:
             control_->cancelled.store(true,std::memory_order_release);
             state_=State::discarding;
         }
-        if(busy()&&state_==State::running&&(!job_||!job_->owner_current(selector_,source_,fanout_,revision_))){
-            control_->cancelled.store(true,std::memory_order_release);
-            state_=State::stale;
+        if(busy()&&state_==State::running){
+            const auto mismatch=job_?job_->owner_mismatch(selector_,source_,fanout_,revision_):1U;
+            if(mismatch){
+                stale_reason_=mismatch;
+                control_->cancelled.store(true,std::memory_order_release);
+                state_=State::stale;
+            }
         }
         if(busy()&&future_.wait_for(std::chrono::seconds{0})==std::future_status::ready){
             try{
@@ -113,6 +118,8 @@ public:
                 else if(state_==State::stale){clear();}
                 else if(!result){clear();state_=State::failed;}
                 else if(!job_||!job_->current(selector_,source_,fanout_,revision_,result->value)){
+                    stale_reason_=job_?job_->owner_mismatch(selector_,source_,fanout_,revision_):1U;
+                    if(!stale_reason_)stale_reason_=256U;
                     clear();state_=State::stale;
                 }else{completed_=std::move(result);state_=State::measured;}
             }catch(...){
@@ -123,6 +130,8 @@ public:
             }
             active_->store(false,std::memory_order_release);
         }else if(!busy()&&state_==State::measured&&!current()){
+            stale_reason_=job_?job_->owner_mismatch(selector_,source_,fanout_,revision_):1U;
+            if(!stale_reason_)stale_reason_=256U;
             clear();state_=State::stale;
         }
         (void)resources_.collect();
@@ -159,6 +168,7 @@ private:
     const std::shared_ptr<std::atomic<bool>> active_=std::make_shared<std::atomic<bool>>(false);
     std::uint64_t revision_{};
     State state_{State::idle};
+    unsigned stale_reason_{};
     std::optional<Job> job_;
     std::shared_ptr<Control> control_;
     std::optional<Completed> completed_;
