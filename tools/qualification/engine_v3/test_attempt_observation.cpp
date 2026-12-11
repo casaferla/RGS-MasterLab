@@ -1,4 +1,4 @@
-#include "engine_v3/attempt_observation.hpp"
+#include "engine_v3/host_attempt_reconciliation.hpp"
 #include <cassert>
 #ifdef NDEBUG
 #error V3 attempt observation requires active assertions
@@ -30,4 +30,18 @@ int main(){
     fresh=f;fresh.candidate=id(8);assert(!summarize_attempts(rows,4U,4U,fresh));
     fresh={F::failed,id(10),{},{},id(1)};assert(summarize_attempts(rows,4U,4U,fresh));
     assert(summarize_attempts(rows,4U,4U,{}));
+    namespace host=rgsml::app::l3_automatch::canonical;
+    host::EngineRunSummary summary{{},host::EngineTerminal::verified_candidate,5U,1U,4U,2U,1U,false};
+    assert(summary.reconciled());
+    assert(reconcile_host_attempts(summary,rows,f));
+    auto mismatch=summary;mismatch.receipts=1U;
+    assert(!reconcile_host_attempts(mismatch,rows,f));
+    mismatch=summary;mismatch.fresh_attempts=0U;
+    assert(!reconcile_host_attempts(mismatch,rows,f));
+    mismatch=summary;mismatch.terminal=host::EngineTerminal::fresh_rejected;
+    assert(!reconcile_host_attempts(mismatch,rows,f));
+    assert(reconcile_host_attempts(mismatch,rows,fresh));
+    mismatch.terminal=host::EngineTerminal::cancelled;
+    assert(!reconcile_host_attempts(mismatch,rows,f));
+    assert(reconcile_host_attempts(mismatch,rows,fresh));
 }
