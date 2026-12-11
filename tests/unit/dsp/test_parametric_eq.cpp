@@ -458,8 +458,8 @@ void ParametricEqTest::impulseReferenceLeastSquares()
     const std::array<double,4> diagonal{1.,0.,0.,1e-6};
     const std::array<double,2> target{1.,1e-6};
     QVERIFY(!impulse_reference_least_squares(diagonal,2,2,target,1e-5,64));
-    const auto small=impulse_reference_least_squares(diagonal,2,2,target,1e-7,64);
-    QVERIFY(small&&std::abs((*small)[0]-1.)<1e-12&&std::abs((*small)[1]-1.)<1e-12);
+    const auto small_case=impulse_reference_least_squares(diagonal,2,2,target,1e-7,64);
+    QVERIFY(small_case&&std::abs((*small_case)[0]-1.)<1e-12&&std::abs((*small_case)[1]-1.)<1e-12);
     QVERIFY(!impulse_reference_least_squares(a,4,2,b,1e-10,1));
     QVERIFY(!impulse_reference_least_squares(a,4,2,b,0.,64));
     auto invalid=a;invalid[0]=std::numeric_limits<double>::quiet_NaN();
@@ -716,9 +716,9 @@ void ParametricEqTest::dehumReferenceStrictBenefit()
     check(x,y,h,std::nextafter(.5,1.),true,false);
     check(x,y,clean,0.,true,false);
     check(x,x,h,huge,false,false);
-    const std::array<double,1> small{tiny},big{huge},opposite{-huge};
-    check(small,y,small,0.,true,true);
-    check(small,y,small,tiny,true,false);
+    const std::array<double,1> small_case{tiny},big{huge},opposite{-huge};
+    check(small_case,y,small_case,0.,true,true);
+    check(small_case,y,small_case,tiny,true,false);
     check(big,opposite,big,0.,true,false);
     check(big,y,big,huge*.25,true,true);
     check(big,y,big,huge*.5,true,false);
@@ -737,7 +737,7 @@ void ParametricEqTest::dehumReferenceStrictBenefit()
     projection(x,y,h,.5,{});
     projection(x,y,h,std::nextafter(.5,0.),0xbca0000000000000ULL);
     projection(xx,yy,hh,.5,0xbfe2bec333018866ULL);
-    projection(small,y,small,0.,{});
+    projection(small_case,y,small_case,0.,{});
     projection(big,y,big,0.,0xffefffffffffffffULL);
     projection(x,x,h,0.,{});
     projection(x,y,clean,0.,{});
@@ -755,8 +755,8 @@ void ParametricEqTest::dehumReferenceStrictBenefit()
     general(x,y,h,.75,.5);
     general(x,y,clean,.5,2.);
     general(x,x,h,huge,0.);
-    general(small,y,small,0.,0.);
-    general(small,y,clean,0.,tiny);
+    general(small_case,y,small_case,0.,0.);
+    general(small_case,y,clean,0.,tiny);
     general(big,y,clean,0.,{});
     const std::array<std::span<const double>,2> px{x,x},py{y,y},ph{h,h};
     const auto planar=dehum_reference_strict_benefit_planar(px,py,ph,.5,2,true,nullptr,true);
@@ -1770,8 +1770,8 @@ void ParametricEqTest::dehumReferenceGQScanComposition()
         QCOMPARE(result->plans[i].plan.sections[0].frequency_hz,49.+static_cast<double>(i));
     }
     for(std::size_t i=0;i<caps.size();++i){
-        auto small=caps;--small[i];
-        QVERIFY(!dehum_gq_reference_search(input,supports,44100,f,radii,1,branches,small));
+        auto small_case=caps;--small_case[i];
+        QVERIFY(!dehum_gq_reference_search(input,supports,44100,f,radii,1,branches,small_case));
     }
     QVERIFY(!dehum_gq_reference_search(input,supports,44100,f,{},1,branches,caps));
     auto invalid=branches;invalid[0].divisions=0;
@@ -1899,14 +1899,14 @@ void ParametricEqTest::dehumReferenceCumulativeGH()
             QVERIFY(p.fundamental.has_value()==(group%2==0));
             QVERIFY(p.assignment.empty()==(group%2!=0));
         }
-    auto small=*he;small.budget.caps[6]=35;
-    QVERIFY(!dehum_reference_compose_gh(small,branches,44100,audio::ChannelLayout::MONO_C,100));
-    small=*he;// The last independent branch requires two residual line slots,
+    auto small_case=*he;small_case.budget.caps[6]=35;
+    QVERIFY(!dehum_reference_compose_gh(small_case,branches,44100,audio::ChannelLayout::MONO_C,100));
+    small_case=*he;// The last independent branch requires two residual line slots,
     // even though it charges only one assignment. Python GH rejects cap 8.
-    small.budget.caps[3]=8;
-    QVERIFY(!dehum_reference_compose_gh(small,branches,44100,audio::ChannelLayout::MONO_C,100));
-    small=*he;small.budget.caps[5]=35;
-    QVERIFY(!dehum_reference_compose_gh(small,branches,44100,audio::ChannelLayout::MONO_C,100));
+    small_case.budget.caps[3]=8;
+    QVERIFY(!dehum_reference_compose_gh(small_case,branches,44100,audio::ChannelLayout::MONO_C,100));
+    small_case=*he;small_case.budget.caps[5]=35;
+    QVERIFY(!dehum_reference_compose_gh(small_case,branches,44100,audio::ChannelLayout::MONO_C,100));
     const std::array<DehumReferenceSeriesInput,2> trailing_empty{{{a,zero},{zero,zero}}};
     auto empty_budget=budget;empty_budget.caps[1]=10;
     const auto trailing=dehum_reference_compose_he2(f,trailing_empty,2,1,44100,2,empty_budget);
@@ -1940,10 +1940,10 @@ void ParametricEqTest::dehumReferenceCumulativeHE2()
         QCOMPARE(out->series[i].support_ordinal,i/2);
         QCOMPARE(out->series[i].channel,i%2);
     }
-    auto small=budget;small.caps[1]=22;
-    QVERIFY(!dehum_reference_compose_he2(f,input,2,2,44100,2,small));
-    small=budget;small.caps[2]=6;
-    QVERIFY(!dehum_reference_compose_he2(f,input,2,2,44100,2,small));
+    auto small_case=budget;small_case.caps[1]=22;
+    QVERIFY(!dehum_reference_compose_he2(f,input,2,2,44100,2,small_case));
+    small_case=budget;small_case.caps[2]=6;
+    QVERIFY(!dehum_reference_compose_he2(f,input,2,2,44100,2,small_case));
     auto invalid=input;invalid[3].radii={};
     QVERIFY(!dehum_reference_compose_he2(f,invalid,2,2,44100,2,budget));
     QVERIFY(!dehum_reference_compose_he2(f,input,4,2,44100,2,budget));
