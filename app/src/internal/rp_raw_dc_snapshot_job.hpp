@@ -47,6 +47,22 @@ public:
         return capture(selector,*request.value());
     }
 
+    // Presentation-only pending job identity. A current input does not
+    // imply a completed observation or correction authority.
+    [[nodiscard]] bool owner_current(const AuditionSourceSelector& selector,
+        const SourceSelectionViewModel& sourceOwner,
+        const platform::windows::internal::M18OwnerMutationFanout& fanout,
+        std::uint64_t revision) const {
+        const auto now=capture_product(selector,sourceOwner,fanout,revision);
+        if(!now)return false;
+        const auto& a=*now.value();const auto& b=request_;const auto& c=a.request_;
+        return a.raw_.pcm==raw_.pcm&&a.raw_.selector_source_epoch==raw_.selector_source_epoch&&
+            c.resource.same_resource_identity(b.resource)&&c.owner_epoch==b.owner_epoch&&
+            c.source_generation==b.source_generation&&c.request_revision==b.request_revision&&
+            c.native_format==b.native_format&&c.source_range==b.source_range&&
+            c.analysis_range==b.analysis_range&&c.scope_origin==b.scope_origin;
+    }
+
     // Bind a measurement to the actual captured PCM, rather than accepting
     // an arbitrary observation with the same metadata. A result itself keeps
     // the measured owner alive until owner readback or discard.
