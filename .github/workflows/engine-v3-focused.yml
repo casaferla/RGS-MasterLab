@@ -246,12 +246,13 @@ jobs:
           if (!(Test-Path $exe)) { throw 'V3_HOST_EXECUTABLE_MISSING' }
           $env:PATH="$env:GITHUB_WORKSPACE/6.8.3/msvc2022_64/bin;$env:PATH"
           $report=Join-Path $env:GITHUB_WORKSPACE 'build-v3-native/v3-host-receipt-qtest.txt'
-          & $exe 'canonicalNativeIdirRunsRealGainFixture:absent-P2' 'v3TranslatedGainThresholdProposalPreservesPermissions' -o "$report,txt"
+          & $exe 'canonicalNativeIdirRunsRealGainFixture:absent-P2' 'v3TranslatedGainThresholdProposalPreservesPermissions' 'v3NativeJointKnownGainCompressor' -o "$report,txt"
           $code=$LASTEXITCODE
           if (Test-Path $report) { Get-Content $report }
           if ($code -ne 0 -or !(Test-Path $report)) { throw 'V3_HOST_RECEIPT_WITNESS_FAILED' }
           if (!(Select-String -Quiet -SimpleMatch 'PASS   : rgsml::tests::P2RealNativeProductTest::canonicalNativeIdirRunsRealGainFixture(absent-P2)' $report)) { throw 'V3_HOST_FIXTURE_NOT_EXECUTED' }
           if (!(Select-String -Quiet -SimpleMatch 'PASS   : rgsml::tests::P2RealNativeProductTest::v3TranslatedGainThresholdProposalPreservesPermissions()' $report)) { throw 'V3_COEDIT_FIXTURE_NOT_EXECUTED' }
+          if (!(Select-String -Quiet -SimpleMatch 'PASS   : rgsml::tests::P2RealNativeProductTest::v3NativeJointKnownGainCompressor()' $report)) { throw 'V3_JOINT_FIXTURE_NOT_EXECUTED' }
           $rescueRows=@(Select-String -SimpleMatch 'V3_RESCUE_NATIVE case=' $report)
           if ($rescueRows.Count -ne 2) { throw 'V3_RESCUE_NATIVE_ROWS_MISSING' }
           foreach ($case in @('neutral-compressor','gain-oracle')) {
