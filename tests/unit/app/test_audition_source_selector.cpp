@@ -2154,9 +2154,12 @@ void AuditionSourceSelectorTest::rpDehumH1AsyncStereoLifecycle()
         auto plans=std::make_shared<const GQ::Search>(*search);
         auto hum=std::make_shared<const std::vector<std::vector<double>>>(
             std::vector<std::vector<double>>{zeros,zeros});
-        const auto launch=[&](bool admitted,bool idle){
+        const auto launch=[&](bool admitted,bool idle,bool known=false){
             const auto fresh=sample();
-            return gq.start(plans,hum,0.,6*frames,premises,gates,true,admitted,idle,
+            const auto gate=known?GQ::Gate{[](const auto&,auto,auto)->std::optional<DehumGQStudyGates>{
+                return DehumGQStudyGates{true,true,true};
+            }}:GQ::Gate{gates};
+            return gq.start(plans,hum,0.,6*frames,premises,gate,true,admitted,idle,
                 Profile::balanced,3,0,4096,fresh,now);
         };
         QVERIFY(!launch(false,true));
@@ -2175,6 +2178,21 @@ void AuditionSourceSelectorTest::rpDehumH1AsyncStereoLifecycle()
         // Private synthetic authorization only. No causal inference or
         // real review admission follows from these UNKNOWN receipts.
         const auto rev=gq.revision();
+        using ReviewRoute=DehumReferenceReviewRoute;
+        using ReviewState=DehumReferenceReviewState;
+        DehumReferenceReviewPremises review{};
+        review.complete=review.current=review.exact_binding=review.candidate_present=true;
+        review.private_render_verified=review.review_authorized=true;
+        review.independent_risk_policy=review.risk_admissible=true;
+        review.technical=review.spectral=review.local=true;
+        review.exact_human_intent=review.independent_impact_policy=true;
+        review.impact=true;
+        // External synthetic all-pass cannot upgrade the actual UNKNOWN gates.
+        QVERIFY(gq.classify_current_review(0,rev,ReviewRoute::explicit_intent,review)==ReviewState::abstain);
+        QVERIFY(gq.classify_current_review(0,rev+1,ReviewRoute::explicit_intent,review)==ReviewState::withhold);
+        QVERIFY(gq.classify_current_review(plans->plans.size(),rev,ReviewRoute::explicit_intent,review)==ReviewState::withhold);
+        std::atomic<bool> reviewCancel{true};
+        QVERIFY(gq.classify_current_review(0,rev,ReviewRoute::explicit_intent,review,&reviewCancel)==ReviewState::withhold);
         QVERIFY(!gq.capture_ap2_request(0,rev,false,true,true));
         QVERIFY(!gq.capture_ap2_request(0,rev,true,false,true));
         QVERIFY(!gq.capture_ap2_request(0,rev,true,true,false));
@@ -2191,6 +2209,7 @@ void AuditionSourceSelectorTest::rpDehumH1AsyncStereoLifecycle()
         QCOMPARE(resources.outstanding(),existing+2U);
         gq.invalidate();
         QVERIFY(!pair->current(selector,source,fanout,rev));
+        QVERIFY(gq.classify_current_review(0,rev,ReviewRoute::explicit_intent,review)==ReviewState::withhold);
         QCOMPARE(resources.outstanding(),existing+2U); // request retains GQ2
         const auto staleSample=sample();
         auto staleTicket=resources.acquire_dehum_ap2_scratch(frames,2,frames,0,staleSample,now);
@@ -2204,6 +2223,16 @@ void AuditionSourceSelectorTest::rpDehumH1AsyncStereoLifecycle()
         QTRY_VERIFY((gq.poll(true),!gq.busy()));
         QVERIFY(gq.current());
         QVERIFY(!launch(true,true));
+        gq.discard();
+        QVERIFY(launch(true,true,true));
+        QTRY_VERIFY((gq.poll(true),!gq.busy()));
+        QVERIFY(gq.current());
+        const auto newRev=gq.revision();
+        QVERIFY(gq.classify_current_review(0,rev,ReviewRoute::explicit_intent,review)==ReviewState::withhold);
+        QVERIFY(gq.classify_current_review(0,newRev,ReviewRoute::explicit_intent,review)==ReviewState::review_required);
+        review.exact_human_intent=false;
+        QVERIFY(gq.classify_current_review(0,newRev,ReviewRoute::explicit_intent,review)==ReviewState::abstain);
+        QVERIFY(gq.classify_current_review(0,newRev,ReviewRoute::certified,review)==ReviewState::abstain);
         gq.discard();
         QVERIFY(!gq.current_search()&&!gq.current_profile()&&!gq.current_radius()&&!gq.current_plan(0));
         QCOMPARE(resources.outstanding(),existing);
@@ -2330,6 +2359,8 @@ void AuditionSourceSelectorTest::rpDehumH1AsyncStereoLifecycle()
         QVERIFY(gq.current()&&gq.state()==GQ::State::ready);
         source.selectSource(QUrl::fromLocalFile(path));
         QVERIFY(!gq.current()); // refuse readback even before owner poll
+        QVERIFY(gq.classify_current_review(0,gq.revision(),DehumReferenceReviewRoute::explicit_intent,
+            DehumReferenceReviewPremises{})==DehumReferenceReviewState::withhold);
         QVERIFY(!gq.current_search()&&!gq.current_profile()&&!gq.current_radius()&&!gq.current_plan(0));
         QVERIFY(!replacement->current(selector,source,fanout,42U));
         (void)resources.collect();
