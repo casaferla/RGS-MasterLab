@@ -141,7 +141,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for test in residual_observation finite_window_prediction group_calibration attempt_observation; do
+          for test in residual_observation finite_window_prediction group_calibration attempt_observation rms_translation; do
             c++ -std=c++20 -Wall -Wextra -Werror -I app/src/internal "tools/qualification/engine_v3/test_${test}.cpp" -o "$RUNNER_TEMP/v3-${test}"
             "$RUNNER_TEMP/v3-${test}"
           done
@@ -149,7 +149,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          foreach ($test in @('residual_observation','finite_window_prediction','group_calibration','attempt_observation')) {
+          foreach ($test in @('residual_observation','finite_window_prediction','group_calibration','attempt_observation','rms_translation')) {
             cl.exe /nologo /std:c++20 /EHsc /W4 /WX /Iapp/src/internal "tools/qualification/engine_v3/test_${test}.cpp" /Fe:"$env:RUNNER_TEMP/v3-${test}.exe"
             if ($LASTEXITCODE -ne 0) { throw "V3_BUILD_FAILED: $test" }
             & "$env:RUNNER_TEMP/v3-${test}.exe"

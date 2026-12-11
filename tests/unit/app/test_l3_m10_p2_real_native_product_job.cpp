@@ -4830,6 +4830,23 @@ private slots:
                         obs.stereo_pass?1:0,obs.measured_l01_db.value_or(std::numeric_limits<double>::quiet_NaN()),
                         obs.full_m16_peak.value_or(std::numeric_limits<double>::quiet_NaN()),
                         obs.raw_target.value_or(std::numeric_limits<double>::quiet_NaN()));
+                    // Preserve the actual strict policy and expose the existing
+                    // authenticated shadow rows. Requested-domain changes do
+                    // not themselves waive protected components.
+                    if(obs.protection_shadow){
+                        const auto& shadow=*obs.protection_shadow;
+                        for(std::size_t binding=0;binding<shadow.strict_vetoes.size();++binding){
+                            if(shadow.strict_vetoes[binding]==0U)continue;
+                            const auto& id=a::m07_frozen::kBindings[binding].binding_id;
+                            qInfo("V3_MATCHED_VETO case=%s binding=%s count=%zu",
+                                tag,std::string(id).c_str(),shadow.strict_vetoes[binding]);
+                        }
+                        for(std::size_t domain=0;domain<4U;++domain)
+                            qInfo("V3_MATCHED_DOMAIN case=%s domain=%zu target=%.12g max_protection_ratio=%.12g",
+                                tag,domain,obs.domain_target[domain].value_or(std::numeric_limits<double>::quiet_NaN()),
+                                shadow.max_ratio[domain]);
+                    }else qInfo("V3_MATCHED_VETO case=%s shadow=unavailable reason=%u",
+                        tag,static_cast<unsigned>(obs.protected_reason.reason));
                 }else qInfo("V3_MATCHED_NATIVE case=%s measured=0",tag);
                 return measured;
             };
