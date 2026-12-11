@@ -1,6 +1,7 @@
 #pragma once
 #include "rp_dehum_gq_native_study.hpp"
 #include "rp_dehum_ap2_native_request.hpp"
+#include "rp_dehum_gq_review_receipt.hpp"
 #include <future>
 #include <functional>
 #include <limits>
@@ -194,6 +195,26 @@ public:
         if(!result||ordinal>=search_->plans.size()||ordinal>=result->receipts.size()||
            search_->plans[ordinal].ordinal!=ordinal||result->receipts[ordinal].ordinal!=ordinal)return nullptr;
         return &search_->plans[ordinal];
+    }
+    // Owner-thread prospective classification only. External premises
+    // must independently bind the current revision and ordinal; the
+    // coordinator supplies no risk, impact, render or human authority.
+    [[nodiscard]] dsp::internal::DehumReferenceReviewState classify_current_review(
+        std::size_t ordinal,std::uint64_t expectedRevision,
+        dsp::internal::DehumReferenceReviewRoute route,
+        const dsp::internal::DehumReferenceReviewPremises& premises,
+        const std::atomic<bool>* cancellation=nullptr)const
+    {
+        using State=dsp::internal::DehumReferenceReviewState;
+        if(!owner()||expectedRevision!=revision_||!review_lifetime_||
+           !review_lifetime_->load(std::memory_order_acquire))return State::withhold;
+        const auto* result=current();
+        if(!result||!current_plan(ordinal))return State::withhold;
+        const auto state=dehum_gq_reference_review_receipt(*search_,*result,ordinal,
+            route,premises,cancellation);
+        if(current()!=result||!review_lifetime_->load(std::memory_order_acquire)||
+           (cancellation&&cancellation->load(std::memory_order_acquire)))return State::withhold;
+        return state;
     }
     // The explicit external premises must be bound to this exact
     // study revision and ordinal; the coordinator never issues them.
