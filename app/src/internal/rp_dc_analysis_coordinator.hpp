@@ -28,6 +28,10 @@ public:
     }
     [[nodiscard]] bool busy()const noexcept{return future_.valid();}
     [[nodiscard]] State state()const noexcept{return state_;}
+    [[nodiscard]] bool current_analysis_pending()const {
+        return owner()&&state_==State::running&&busy()&&job_&&
+            job_->owner_current(selector_,source_,fanout_,revision_);
+    }
     [[nodiscard]] bool available()const noexcept {
         return owner()&&selector_.raw_available()&&source_.has_source();
     }
