@@ -21,6 +21,7 @@
 #include "internal/rp_dehum_gq_leased_study.hpp"
 #include "internal/rp_dehum_gq_native_tap.hpp"
 #include "internal/rp_dehum_gq_native_study.hpp"
+#include "internal/rp_dehum_gq_coordinator.hpp"
 #include "audition_source_selector.hpp"
 #include "gold_selection_view_model.hpp"
 #include "playback_transport_view_model.hpp"
@@ -2139,6 +2140,43 @@ void AuditionSourceSelectorTest::rpDehumH1AsyncStereoLifecycle()
         result.reset();
         QCOMPARE(resources.collect(),std::size_t{1});
         QCOMPARE(resources.outstanding(),existing);
+        // Same immutable native owner and plan/profile owners, now
+        // executed by the explicit asynchronous study coordinator.
+        using GQ=RpDehumGQCoordinator;
+        GQ gq{selector,source,fanout,resources};
+        const auto active=gq.activity_signal();
+        auto plans=std::make_shared<const GQ::Search>(*search);
+        auto hum=std::make_shared<const std::vector<std::vector<double>>>(
+            std::vector<std::vector<double>>{zeros,zeros});
+        const auto launch=[&](bool admitted,bool idle){
+            const auto fresh=sample();
+            return gq.start(plans,hum,0.,6*frames,premises,gates,true,admitted,idle,
+                Profile::balanced,3,0,4096,fresh,now);
+        };
+        QVERIFY(!launch(false,true));
+        QVERIFY(!launch(true,false));
+        QVERIFY(launch(true,true));
+        QVERIFY(gq.busy()&&active->load());
+        QVERIFY(!launch(true,true));
+        QTRY_VERIFY((gq.poll(true),!gq.busy()));
+        QVERIFY(gq.state()==GQ::State::ready&&gq.current()&&!active->load());
+        QVERIFY(gq.current()->selection.unresolved&&!gq.current()->selection.winner_ordinal);
+        QCOMPARE(resources.outstanding(),existing+1U);
+        QVERIFY(!launch(true,true));
+        gq.discard();
+        QCOMPARE(resources.outstanding(),existing);
+        QVERIFY(launch(true,true));
+        gq.discard();
+        QVERIFY(active->load());
+        QTRY_VERIFY((gq.poll(true),!gq.busy()));
+        QVERIFY(gq.state()==GQ::State::idle&&!gq.current()&&!active->load());
+        QCOMPARE(resources.outstanding(),existing);
+        QVERIFY(launch(true,true));
+        (void)gq.poll(false);
+        QTRY_VERIFY((gq.poll(false),!gq.busy()));
+        QVERIFY(gq.state()==GQ::State::idle&&!gq.current()&&!active->load());
+        QCOMPARE(resources.outstanding(),existing);
+        QCOMPARE(rp_native_pcm_sha256_v1(prepared->view()),digest);
     }
     const std::vector<double> frequencies{3000.0,6000.0};
     const auto start=[&](bool admitted,bool idle,bool pair){

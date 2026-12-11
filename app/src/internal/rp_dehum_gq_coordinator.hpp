@@ -1,0 +1,176 @@
+#pragma once
+#include "rp_dehum_gq_native_study.hpp"
+#include <future>
+#include <functional>
+#include <limits>
+
+namespace rgsml::app::internal {
+// Private explicit study coordinator. The caller must independently own
+// exclusive offline admission and bind the supplied profile, plans, gate
+// policy and their provenance to the exact tap. No production permission,
+// H1 trigger, owner mutation, preview playback or automatic application.
+class RpDehumGQCoordinator final {
+public:
+    using Tap=RpDehumGQNativeTap;
+    using Selector=Tap::Selector;
+    using Fanout=Tap::Fanout;
+    using Ledger=offline::ResourceLedger;
+    using Profile=offline::ProcessingProfile;
+    using Search=dsp::internal::DehumReferenceIntegratedSearch;
+    using Plan=dsp::internal::DehumReferenceIntegratedPlan;
+    using Planes=std::span<const std::span<const double>>;
+    using Gate=std::function<std::optional<DehumGQStudyGates>(const Plan&,Planes,Planes)>;
+    enum class State {idle,running,ready,stale,refused,failed,discarding};
+    RpDehumGQCoordinator(const Selector& selector,const SourceSelectionViewModel& source,
+        const Fanout& fanout,RpProductRawSession& resources)
+        :selector_(selector),source_(source),fanout_(fanout),resources_(resources){}
+    RpDehumGQCoordinator(const RpDehumGQCoordinator&)=delete;
+    RpDehumGQCoordinator& operator=(const RpDehumGQCoordinator&)=delete;
+    ~RpDehumGQCoordinator(){
+        if(control_)control_->cancelled.store(true,std::memory_order_release);
+        if(future_.valid())future_.wait();
+        // Destroy any unconsumed completed result before clearing activity.
+        future_={};
+        clear();
+        active_->store(false,std::memory_order_release);
+        (void)resources_.collect();
+    }
+    [[nodiscard]] bool busy()const noexcept{return future_.valid();}
+    [[nodiscard]] State state()const noexcept{return state_;}
+    [[nodiscard]] std::uint64_t revision()const noexcept{return revision_;}
+    [[nodiscard]] std::shared_ptr<const std::atomic<bool>> activity_signal()const noexcept{return active_;}
+    // Existing immutable plan/profile owners are retained, not copied.
+    // The supplied gate must own its captures and be reentrant. Caller
+    // budgets gate scratch and retained result bytes before dispatch.
+    [[nodiscard]] bool start(std::shared_ptr<const Search> search,
+        std::shared_ptr<const std::vector<std::vector<double>>> hum,
+        double radius,std::size_t sampleCap,const DehumGQStudyPremises& premises,
+        Gate gate,bool parallelSafe,bool mayStart,bool transportIdle,Profile profile,
+        std::size_t lanes,Ledger::Bytes gateScratch,Ledger::Bytes retained,
+        std::optional<Ledger::Sample> sample,Ledger::Clock::time_point now)
+    {
+        if(!owner()||busy()||state_==State::ready)return false;
+        clear();(void)resources_.collect();
+        if(!mayStart||!transportIdle||!parallelSafe||!gate||!search||!hum||
+           !premises.exact_study_binding||!premises.complete||!premises.current||!premises.policy_present||
+           !offline::valid_profile(profile)||lanes==0||lanes>offline::profile_lane_cap(profile)||
+           !sample||!sample->audio_healthy||revision_==(std::numeric_limits<std::uint64_t>::max)()){
+            state_=State::refused;return false;
+        }
+        try{
+            auto captured=Tap::capture(selector_,source_,fanout_,++revision_);
+            const auto context=offline::FloatingPointContext::capture();
+            if(!captured||!context){state_=State::refused;return false;}
+            const auto view=captured->native_view();
+            const auto channels=view.format().channel_count();
+            const auto first=view.channel(0);
+            if(!first||channels<1||channels>2||hum->size()!=channels||
+               !std::isfinite(radius)||radius<0.||sampleCap==0){
+                state_=State::refused;return false;
+            }
+            const auto frames=first.value()->size();
+            for(const auto& plane:*hum)if(plane.size()!=frames){state_=State::refused;return false;}
+            if(frames==0||frames>sampleCap/channels||search->plans.empty()||
+               search->plans.size()>sampleCap/(frames*channels)){
+                state_=State::refused;return false;
+            }
+            const auto width=std::min(lanes,search->plans.size());
+            auto scratch=resources_.acquire_dehum_gq_scratch(frames,channels,
+                search->plans.size(),width,gateScratch,retained,sample,now);
+            if(!scratch){state_=State::refused;return false;}
+            tap_=std::move(captured);
+            control_=std::make_shared<Control>();
+            control_->playback.publish(transportIdle);
+            auto copy=*tap_;
+            active_->store(true,std::memory_order_release);
+            future_=std::async(std::launch::async,
+                [copy=std::move(copy),scratch=std::move(*scratch),search=std::move(search),
+                 hum=std::move(hum),gate=std::move(gate),control=control_,context,
+                 radius,sampleCap,premises,profile,width,parallelSafe]() mutable
+                    ->std::optional<RpDehumGQNativeStudy>{
+                    offline::ScopedWorkerPriority priority(profile);
+                    offline::ScopedFloatingPointContext fp(*context);
+                    if(!fp.active())return {};
+                    offline::BatchControls controls{&control->cancelled,&control->playback,true,profile};
+                    offline::OfflineBatchExecutor executor;
+                    std::array<std::span<const double>,2> planes{};
+                    for(std::size_t ch=0;ch<hum->size();++ch)planes[ch]=(*hum)[ch];
+                    return dehum_gq_native_study(std::move(copy),std::move(scratch),*search,
+                        Planes(planes).first(hum->size()),radius,sampleCap,premises,
+                        gate,executor,controls,width,parallelSafe);
+                });
+            state_=State::running;return true;
+        }catch(...){
+            clear();active_->store(false,std::memory_order_release);
+            (void)resources_.collect();state_=State::failed;return false;
+        }
+    }
+    void discard(){
+        if(!owner())return;
+        if(busy()){
+            control_->cancelled.store(true,std::memory_order_release);
+            state_=State::discarding;return;
+        }
+        clear();(void)resources_.collect();state_=State::idle;
+    }
+    bool poll(bool transportIdle){
+        if(!owner())return false;
+        const auto previous=state_;
+        if(control_)control_->playback.publish(transportIdle);
+        if(busy()&&state_==State::running){
+            if(!transportIdle){
+                control_->cancelled.store(true,std::memory_order_release);
+                state_=State::discarding;
+            }else if(!tap_||!tap_->current(selector_,source_,fanout_,revision_)){
+                control_->cancelled.store(true,std::memory_order_release);
+                state_=State::stale;
+            }
+        }
+        if(busy()&&future_.wait_for(std::chrono::seconds{0})==std::future_status::ready){
+            try{
+                auto result=future_.get();
+                if(state_==State::discarding){clear();state_=State::idle;}
+                else if(state_==State::stale){clear();}
+                else if(!result){clear();state_=State::failed;}
+                else if(!result->current(selector_,source_,fanout_,revision_)){
+                    clear();state_=State::stale;
+                }else{completed_.emplace(std::move(*result));state_=State::ready;}
+            }catch(...){
+                const auto terminal=state_;clear();
+                state_=terminal==State::discarding?State::idle:
+                    terminal==State::stale?State::stale:State::failed;
+            }
+            active_->store(false,std::memory_order_release);
+        }else if(!busy()&&state_==State::ready&&!current()){
+            clear();state_=State::stale;
+        }
+        (void)resources_.collect();
+        return previous!=state_;
+    }
+    [[nodiscard]] const DehumGQConditionalStudy* current()const {
+        if(!owner()||state_!=State::ready||!completed_)return nullptr;
+        return completed_->current(selector_,source_,fanout_,revision_);
+    }
+private:
+    struct Control final {
+        std::atomic<bool> cancelled{false};
+        offline::PlaybackAdmission playback;
+    };
+    const Selector& selector_;
+    const SourceSelectionViewModel& source_;
+    const Fanout& fanout_;
+    RpProductRawSession& resources_;
+    const QThread* owner_=QThread::currentThread();
+    const std::shared_ptr<std::atomic<bool>> active_=std::make_shared<std::atomic<bool>>(false);
+    std::uint64_t revision_{};
+    State state_{State::idle};
+    std::optional<Tap> tap_;
+    std::shared_ptr<Control> control_;
+    std::optional<RpDehumGQNativeStudy> completed_;
+    std::future<std::optional<RpDehumGQNativeStudy>> future_;
+    [[nodiscard]] bool owner()const noexcept{
+        return QThread::currentThread()==owner_&&selector_.thread()==owner_&&source_.thread()==owner_;
+    }
+    void clear()noexcept{completed_.reset();tap_.reset();control_.reset();}
+};
+}
