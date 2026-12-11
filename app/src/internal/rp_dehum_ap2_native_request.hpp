@@ -1,6 +1,7 @@
 #pragma once
 #include "rp_dehum_gq_native_study.hpp"
 #include "rp_dehum_ap2_leased_pair.hpp"
+#include "../../../dsp/src/internal/dehum_reference_review.hpp"
 
 namespace rgsml::app::internal {
 // Private AP2 result, currentness checked only on the owner thread.
@@ -8,6 +9,11 @@ namespace rgsml::app::internal {
 // to operate the transport. Invalidate the study on any external change.
 class RpDehumAP2NativePair final {
 public:
+    struct ClassifiedOrigin final {
+        dsp::internal::DehumReferenceReviewRoute route;
+        std::size_t ordinal;
+        std::uint64_t revision;
+    };
     RpDehumAP2NativePair(const RpDehumAP2NativePair&)=delete;
     RpDehumAP2NativePair& operator=(const RpDehumAP2NativePair&)=delete;
     RpDehumAP2NativePair(RpDehumAP2NativePair&&)=default;
@@ -20,14 +26,24 @@ public:
            !tap_.current(selector,source,fanout,revision))return nullptr;
         return &pair_.monitoring();
     }
+    // Provenance only: a classified origin is not authenticated policy,
+    // a live transport grant, consent, or permission to publish PCM.
+    [[nodiscard]] std::optional<ClassifiedOrigin> current_classified_origin(
+        const RpDehumGQNativeTap::Selector& selector,const SourceSelectionViewModel& source,
+        const RpDehumGQNativeTap::Fanout& fanout,std::uint64_t revision)const
+    {
+        if(!route_||!current(selector,source,fanout,revision))return {};
+        return ClassifiedOrigin{*route_,pair_.ordinal(),revision};
+    }
 private:
     friend class RpDehumAP2Request;
     RpDehumAP2NativePair(RpDehumGQNativeTap tap,std::shared_ptr<const std::atomic<bool>> live,
-        DehumAP2LeasedPair pair)
-        :tap_(std::move(tap)),live_(std::move(live)),pair_(std::move(pair)){}
+        DehumAP2LeasedPair pair,std::optional<dsp::internal::DehumReferenceReviewRoute> route)
+        :tap_(std::move(tap)),live_(std::move(live)),pair_(std::move(pair)),route_(route){}
     RpDehumGQNativeTap tap_;
     std::shared_ptr<const std::atomic<bool>> live_;
     DehumAP2LeasedPair pair_;
+    std::optional<dsp::internal::DehumReferenceReviewRoute> route_;
 };
 // Captured on the owner thread; owns the exact already-admitted study
 // and plan bank. Build can run on a worker; no owner calls during build.
@@ -65,7 +81,7 @@ public:
             leftContext,rightContext,commonGain,true,true,true,
             renderCap,validationCap,projectionCap,cancellation);
         if(!pair||stopped())return {};
-        return RpDehumAP2NativePair{tap_,live_,std::move(*pair)};
+        return RpDehumAP2NativePair{tap_,live_,std::move(*pair),route_};
     }
 private:
     friend class RpDehumGQCoordinator;
@@ -79,5 +95,8 @@ private:
     std::shared_ptr<const dsp::internal::DehumReferenceIntegratedSearch> search_;
     std::shared_ptr<const std::atomic<bool>> live_;
     std::size_t ordinal_;
+    // Set only by the coordinator after exact prospective classification.
+    // Diagnostic scratch requests deliberately retain no classified route.
+    std::optional<dsp::internal::DehumReferenceReviewRoute> route_;
 };
 }
