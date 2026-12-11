@@ -2161,9 +2161,14 @@ void AuditionSourceSelectorTest::rpDehumH1AsyncStereoLifecycle()
         QTRY_VERIFY((gq.poll(true),!gq.busy()));
         QVERIFY(gq.state()==GQ::State::ready&&gq.current()&&!active->load());
         QVERIFY(gq.current()->selection.unresolved&&!gq.current()->selection.winner_ordinal);
+        QVERIFY(gq.current_search()==plans.get()&&gq.current_profile()==hum.get()&&gq.current_radius()==0.);
+        for(std::size_t ordinal=0;ordinal<plans->plans.size();++ordinal)
+            QVERIFY(gq.current_plan(ordinal)==&plans->plans[ordinal]);
+        QVERIFY(!gq.current_plan(plans->plans.size()));
         QCOMPARE(resources.outstanding(),existing+1U);
         QVERIFY(!launch(true,true));
         gq.discard();
+        QVERIFY(!gq.current_search()&&!gq.current_profile()&&!gq.current_radius()&&!gq.current_plan(0));
         QCOMPARE(resources.outstanding(),existing);
         QVERIFY(launch(true,true));
         gq.discard();
@@ -2286,6 +2291,7 @@ void AuditionSourceSelectorTest::rpDehumH1AsyncStereoLifecycle()
         QVERIFY(gq.current()&&gq.state()==GQ::State::ready);
         source.selectSource(QUrl::fromLocalFile(path));
         QVERIFY(!gq.current()); // refuse readback even before owner poll
+        QVERIFY(!gq.current_search()&&!gq.current_profile()&&!gq.current_radius()&&!gq.current_plan(0));
         QVERIFY(!replacement->current(selector,source,fanout,42U));
         (void)resources.collect();
         const auto retained=resources.outstanding();

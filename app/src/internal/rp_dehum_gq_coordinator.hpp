@@ -20,6 +20,7 @@ public:
     using Search=dsp::internal::DehumReferenceIntegratedSearch;
     using Plan=dsp::internal::DehumReferenceIntegratedPlan;
     using Planes=std::span<const std::span<const double>>;
+    using Hum=std::vector<std::vector<double>>;
     using Gate=std::function<std::optional<DehumGQStudyGates>(const Plan&,Planes,Planes)>;
     enum class State {idle,running,ready,stale,refused,failed,discarding};
     RpDehumGQCoordinator(const Selector& selector,const SourceSelectionViewModel& source,
@@ -44,7 +45,7 @@ public:
     // The supplied gate must own its captures and be reentrant. Caller
     // budgets gate scratch and retained result bytes before dispatch.
     [[nodiscard]] bool start(std::shared_ptr<const Search> search,
-        std::shared_ptr<const std::vector<std::vector<double>>> hum,
+        std::shared_ptr<const Hum> hum,
         double radius,std::size_t sampleCap,const DehumGQStudyPremises& premises,
         Gate gate,bool parallelSafe,bool mayStart,bool transportIdle,Profile profile,
         std::size_t lanes,Ledger::Bytes gateScratch,Ledger::Bytes retained,
@@ -80,6 +81,10 @@ public:
                 search->plans.size(),width,gateScratch,retained,sample,now);
             if(!scratch){state_=State::refused;return false;}
             tap_=std::move(captured);
+            // Retain the exact already-admitted immutable input owners
+            // until the associated result is destroyed. No re-generation
+            // of a plan from a score, ordinal or changed policy.
+            search_=search;hum_=hum;radius_=radius;
             control_=std::make_shared<Control>();
             control_->playback.publish(transportIdle);
             auto copy=*tap_;
@@ -167,8 +172,26 @@ public:
         return previous!=state_;
     }
     [[nodiscard]] const DehumGQConditionalStudy* current()const {
-        if(!owner()||state_!=State::ready||!completed_)return nullptr;
+        if(!owner()||state_!=State::ready||!completed_||!search_||!hum_||!radius_)return nullptr;
         return completed_->current(selector_,source_,fanout_,revision_);
+    }
+    // Borrowed, owner-thread study provenance only. Every accessor
+    // rechecks the native owner and revision. Not independent evidence,
+    // a candidate offer, review authorization or a persistent handle.
+    [[nodiscard]] const Search* current_search()const {
+        return current()?search_.get():nullptr;
+    }
+    [[nodiscard]] const Hum* current_profile()const {
+        return current()?hum_.get():nullptr;
+    }
+    [[nodiscard]] std::optional<double> current_radius()const {
+        return current()?radius_:std::nullopt;
+    }
+    [[nodiscard]] const Plan* current_plan(std::size_t ordinal)const {
+        const auto* result=current();
+        if(!result||ordinal>=search_->plans.size()||ordinal>=result->receipts.size()||
+           search_->plans[ordinal].ordinal!=ordinal||result->receipts[ordinal].ordinal!=ordinal)return nullptr;
+        return &search_->plans[ordinal];
     }
 private:
     struct Control final {
@@ -184,12 +207,17 @@ private:
     std::uint64_t revision_{};
     State state_{State::idle};
     std::optional<Tap> tap_;
+    std::shared_ptr<const Search> search_;
+    std::shared_ptr<const Hum> hum_;
+    std::optional<double> radius_;
     std::shared_ptr<Control> control_;
     std::unique_ptr<RpDehumGQNativeStudy> completed_;
     std::future<std::unique_ptr<RpDehumGQNativeStudy>> future_;
     [[nodiscard]] bool owner()const noexcept{
         return QThread::currentThread()==owner_&&selector_.thread()==owner_&&source_.thread()==owner_;
     }
-    void clear()noexcept{completed_.reset();tap_.reset();control_.reset();}
+    void clear()noexcept{
+        completed_.reset();tap_.reset();search_.reset();hum_.reset();radius_.reset();control_.reset();
+    }
 };
 }
