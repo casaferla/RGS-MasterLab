@@ -15,6 +15,7 @@
 #include "../../../dsp/src/internal/dehum_reference_spectral_peaks.hpp"
 #include "../../../dsp/src/internal/dehum_reference_orchestration.hpp"
 #include "../../../dsp/src/internal/dehum_reference_impact_geometry.hpp"
+#include "../../../dsp/src/internal/dehum_reference_impact.hpp"
 #include "../../../app/src/internal/rp_dehum_gq_reference.hpp"
 #include "../../../analysis/src/internal/dehum_he1_reference.hpp"
 #include "../../../dsp/src/internal/dehum_robust_interval.hpp"
@@ -123,6 +124,7 @@ private slots:
     void dcReferenceExactSupportMeasurement();
     void dcReferenceConditionalBiasInterval();
     void dehumReferenceImpactNativeGeometry();
+    void dehumReferenceExactImpact();
     void dehumHE1RecoveredProjection();
     void dehumHE1BoundedMultiSupportScan();
     void dehumRobustIntervalReference();
@@ -679,6 +681,52 @@ void ParametricEqTest::dehumHE1RecoveredProjection()
 
 
 
+
+
+void ParametricEqTest::dehumReferenceExactImpact()
+{
+    using namespace rgsml::dsp::internal;
+    const std::array<double,4> zero{},changed{0.,0.,0.,1.};
+    const std::array<std::span<const double>,2> x{zero,zero},y{changed,zero};
+    const std::array<DehumReferenceImpactScale,2> scales{{{4,4,1.,.25},{2,2,1.,.25}}};
+    const auto result=dehum_reference_impact(x,y,scales,1.,3,24);
+    QVERIFY(result&&result->global_peak_pass&&!result->all_pass);
+    QCOMPARE(result->sample_comparisons,std::size_t{24});
+    QCOMPARE(result->rows.size(),std::size_t{6});
+    QVERIFY(result->rows[0].peak_pass&&result->rows[0].mean_square_pass);
+    QVERIFY(result->rows[4].peak_pass&&!result->rows[4].mean_square_pass);
+    QVERIFY(result->rows[5].peak_pass&&result->rows[5].mean_square_pass);
+    auto equal=scales;equal[1].mean_square_limit=.5;
+    const auto pass=dehum_reference_impact(x,y,equal,1.,3,24);
+    QVERIFY(pass&&pass->all_pass);
+    const auto global=dehum_reference_impact(x,y,equal,.5,3,24);
+    QVERIFY(global&&!global->global_peak_pass&&!global->all_pass);
+    QVERIFY(!dehum_reference_impact(x,y,scales,1.,2,24));
+    QVERIFY(!dehum_reference_impact(x,y,scales,1.,3,23));
+    const auto tiny=std::numeric_limits<double>::denorm_min();
+    const auto huge=(std::numeric_limits<double>::max)();
+    const std::array<DehumReferenceImpactScale,1> extremes{{{1,1,huge,huge}}};
+    const std::array<double,1> low{-huge},high{huge};
+    const std::array<std::span<const double>,1> a{low},b{high};
+    const auto extreme=dehum_reference_impact(a,b,extremes,huge,1,2);
+    QVERIFY(extreme&&!extreme->global_peak_pass&&!extreme->rows[0].mean_square_pass);
+    const std::array<double,1> sub{tiny},nil{0.};
+    const std::array<std::span<const double>,1> c{nil},e{sub};
+    const std::array<DehumReferenceImpactScale,1> strict{{{1,1,tiny,0.}}};
+    const auto subnormal=dehum_reference_impact(c,e,strict,tiny,1,2);
+    QVERIFY(subnormal&&subnormal->global_peak_pass&&subnormal->rows[0].peak_pass&&
+        !subnormal->rows[0].mean_square_pass);
+    const std::array<double,1> minus{-tiny},one{1.};
+    const std::array<std::span<const double>,1> f{minus},g{one};
+    const std::array<DehumReferenceImpactScale,1> rounded_trap{{{1,1,1.,1.}}};
+    const auto trap=dehum_reference_impact(f,g,rounded_trap,1.,1,2);
+    QVERIFY(trap&&!trap->global_peak_pass&&!trap->rows[0].peak_pass&&!trap->rows[0].mean_square_pass);
+    const std::array<double,1> inf{std::numeric_limits<double>::infinity()};
+    const std::array<std::span<const double>,1> bad{inf};
+    QVERIFY(!dehum_reference_impact(c,bad,strict,tiny,1,2));
+    std::atomic<bool> cancel{true};
+    QVERIFY(!dehum_reference_impact(x,y,scales,1.,3,24,&cancel));
+}
 
 void ParametricEqTest::dehumReferenceImpactNativeGeometry()
 {
