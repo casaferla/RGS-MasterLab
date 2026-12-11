@@ -216,6 +216,24 @@ public:
            (cancellation&&cancellation->load(std::memory_order_acquire)))return State::withhold;
         return state;
     }
+    // The classified review path is deliberately separate from the
+    // low-level private scratch request. No fallback to a different
+    // route or ordinal, and no implication of playback or consent.
+    [[nodiscard]] std::optional<RpDehumAP2Request> capture_classified_ap2_request(
+        std::size_t ordinal,std::uint64_t expectedRevision,
+        dsp::internal::DehumReferenceReviewRoute route,
+        const dsp::internal::DehumReferenceReviewPremises& premises,
+        const std::atomic<bool>* cancellation=nullptr)const
+    {
+        using ReviewState=dsp::internal::DehumReferenceReviewState;
+        if(classify_current_review(ordinal,expectedRevision,route,premises,cancellation)
+           !=ReviewState::review_required)return {};
+        if(cancellation&&cancellation->load(std::memory_order_acquire))return {};
+        return capture_ap2_request(ordinal,expectedRevision,premises.exact_binding,
+            premises.private_render_verified,premises.review_authorized);
+    }
+    // Low-level private diagnostic scratch only: a constructed pair
+    // does not establish a classified review route or transport authority.
     // The explicit external premises must be bound to this exact
     // study revision and ordinal; the coordinator never issues them.
     [[nodiscard]] std::optional<RpDehumAP2Request> capture_ap2_request(
