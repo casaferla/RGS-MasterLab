@@ -3946,25 +3946,46 @@ ApplicationWindow {
                         }
                         Rectangle {
                             anchors.fill: parent
+                            objectName: "autoHealEditorDockDropZone"
                             visible: root.autoHealDetached
-                            color: root.surface
-                            border.color: root.border
                             radius: 6
+                            color: "#0B1622"
+                            border.width: 1
+                            border.color: "#27465F"
                             Column {
                                 anchors.centerIn: parent
-                                spacing: 8
-                                Label {
-                                    text: "AutoHeal is in a separate window"
-                                    color: root.textSecondary
-                                    font.pixelSize: 12
+                                spacing: 10
+                                StudioIcon {
+                                    objectName: "autoHealCenterDockIcon"
                                     anchors.horizontalCenter: parent.horizontalCenter
+                                    width: 64
+                                    height: 64
+                                    kind: "dock-large"
+                                    strokeColor: workspaceAccentTheme.rpPrimary
+                                    strokeWidth: 1.5
                                 }
-                                StudioButton {
+                                Text {
+                                    anchors.horizontalCenter: parent.horizontalCenter
                                     text: "Dock"
-                                    anchors.horizontalCenter: parent.horizontalCenter
-                                    accentColor: workspaceAccentTheme.rpPrimary
-                                    onClicked: root.dockAutoHealEditor()
+                                    font.family: "Segoe UI"
+                                    font.pixelSize: 15
+                                    font.weight: Font.DemiBold
+                                    color: "#BFEAF6"
                                 }
+                            }
+                            MouseArea {
+                                objectName: "autoHealCentralDockButton"
+                                anchors.fill: parent
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: root.dockAutoHealEditor()
+                                Accessible.name: "Dock this floating module"
+                                StudioTooltipDwell {
+                                    id: autoHealCenterDockTooltipDwell
+                                    anchors.fill: parent
+                                }
+                                ToolTip.text: "Dock floating module"
+                                ToolTip.visible: autoHealCenterDockTooltipDwell.ready
+                                ToolTip.delay: 0
                             }
                         }
                     }
