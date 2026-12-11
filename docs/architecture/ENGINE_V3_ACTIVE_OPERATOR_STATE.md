@@ -84,3 +84,5 @@
 
 ## CI013 terminal failure / include fix
 Run 48864560669 exact e698cbb78eebe7364117dcf6199d47bea5591b3c terminal failure: three jobs green; Windows job 150264198183 passed all eight existing DSP tests then failed building the added host target, MSVC C1083 native_binding_ledger.hpp:2 cannot resolve l3_native_binding_residual_audit.hpp. Host test has app/src include root, unlike dedicated portable/DSP gates using app/src/internal. Fix all three V3 headers referring to parent l3 headers using explicit ../ relative includes; no target-wide include broadening, warning suppression, objective or DSP change. No native host witness executed. Writer retains P2 callback preproduction. Next focused gate repeats unchanged host scope and adds bounded P2 witness if verified ready.
+
+CI014: include path correction + 48-case complete pinned P2 callback diagnostic registered on both strict FP portable gates. All previous regressions and scoped Windows host fixture retained. No score/ceiling changes or Product claim. P2 test uses modeled upstream input, not actual native upstream chain. No production writes.
