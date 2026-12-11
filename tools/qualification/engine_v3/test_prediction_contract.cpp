@@ -15,7 +15,7 @@ constexpr Fingerprint id(std::uint8_t marker) {
 }
 
 constexpr PredictionContext fixture() {
-    return {id(1U), id(2U), id(3U), id(4U),
+    return {id(1U), id(2U), id(3U), id(4U), id(11U), id(12U),
             44100U, 44100U, 2U, 2U, 3U};
 }
 
@@ -88,6 +88,8 @@ int main() {
     q = p; q.context.fixed_graph = {}; assert(!q.valid());
     q = p; q.context.metric_definitions = {}; assert(!q.valid());
     q = p; q.context.stage_input_pcm = {}; assert(!q.valid());
+    q = p; q.context.target_policy = {}; assert(!q.valid());
+    q = p; q.context.stage_boundary = {}; assert(!q.valid());
     q = p; q.context.frames = 0U; assert(!q.valid());
     q = p; q.context.channels = 3U; assert(!q.valid());
     q = p; q.context.sample_rate = 0U; assert(!q.valid());
@@ -97,6 +99,8 @@ int main() {
     q = p; q.context.fixed_graph = id(10U); assert(q.valid() && !same_quantity_context(p, q));
     q = p; q.context.metric_definitions = id(10U); assert(q.valid() && !same_quantity_context(p, q));
     q = p; q.context.stage_input_pcm = id(10U); assert(q.valid() && !same_quantity_context(p, q));
+    q = p; q.context.target_policy = id(10U); assert(q.valid() && !same_quantity_context(p, q));
+    q = p; q.context.stage_boundary = id(10U); assert(q.valid() && !same_quantity_context(p, q));
     q = p; q.context.sample_rate = 48000U; assert(q.valid() && !same_quantity_context(p, q));
     q = p; q.context.channels = 1U; assert(q.valid() && !same_quantity_context(p, q));
     q = p; q.context.frames += 1U; assert(q.valid() && !same_quantity_context(p, q));

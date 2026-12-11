@@ -30,6 +30,8 @@ struct PredictionContext final {
     Fingerprint fixed_graph{};
     Fingerprint metric_definitions{};
     Fingerprint stage_input_pcm{};
+    Fingerprint target_policy{}; // Amount, requested domains, protection policy and ceiling
+    Fingerprint stage_boundary{}; // reset/history/lookahead/boundary semantics
     std::uint32_t sample_rate{};
     std::uint64_t frames{};
     std::uint32_t channels{};
@@ -39,6 +41,7 @@ struct PredictionContext final {
     [[nodiscard]] constexpr bool valid() const noexcept {
         return present(original_pair) && present(fixed_graph) &&
                present(metric_definitions) && present(stage_input_pcm) &&
+               present(target_policy) && present(stage_boundary) &&
                supported_rate(sample_rate) && frames > 0U &&
                (channels == 1U || channels == 2U) &&
                insertion_index <= fixed_module_count;
@@ -61,6 +64,7 @@ enum class Quantity : std::uint8_t {
 
 // IDs are internal provisional carriers; they do not mint official metrics.
 // The eventual host adapter must map them to the frozen metric definitions.
+// A cell estimates an absolute local quantity; do not silently mix with deltas.
 struct FeatureKey final {
     std::uint32_t binding{};
     std::uint32_t component{};
