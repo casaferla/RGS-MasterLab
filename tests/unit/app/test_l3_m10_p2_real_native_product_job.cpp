@@ -1,6 +1,6 @@
 #include "internal/l3_canonical_host_final_assessment.hpp"
 #include "internal/engine_v3/host_binding_receipt_projection.hpp"
-#include "internal/engine_v3/coordinated_gain_round.hpp"
+#include "internal/engine_v3/native_coordinated_gain_round.hpp"
 #include "internal/l3_canonical_host_engine_result_shape.hpp"
 #include "internal/l3_canonical_gain_hypotheses.hpp"
 #include "internal/l3_canonical_headroom_gain.hpp"
@@ -4815,6 +4815,16 @@ private slots:
             pilotPermissions.allow_payload_change.fill(true);pilotPermissions.allow_activation.fill(true);
             const auto pilotInventory=canonical::search_coordinates(*base,*pilotCenter,pilotReq,48000,pilotPermissions);
             QVERIFY(pilotInventory);
+            // Actual Fixed is Loudness-only; the qualification adapter
+            // must not acquire Dynamics edit authority even though the
+            // caller supplied broad research permissions.
+            auto jointPermission=pilotPermissions;jointPermission.allow_existing_activation=true;
+            const std::array<double,2> blockedDirections{-1.0,1.0};
+            const auto blockedNative=v3diag::run_native_coordinated_gain_round(*base,*pilotCenter,
+                *pilotInventory,0U,1U,blockedDirections,{},owners,*pair.value(),*fixed,spec,
+                generation,amount,requested,0.0,true,canonical::SearchBudget{},jointPermission);
+            QVERIFY(blockedNative&&!blockedNative->measured&&blockedNative->plan.pairs.empty()&&
+                blockedNative->plan.unavailable==blockedDirections.size());
             const auto matched=v3diag::matched_gain_threshold_drafts(*base,*pilotCenter,*pilotInventory,0U,1U,1.0,pilotPermissions);
             QVERIFY(matched);
             canonical::HostTrialBudget pilotBudget(3U);
