@@ -113,6 +113,19 @@ public:
         }
         clear();(void)resources_.collect();state_=State::idle;
     }
+    // Explicit owner invalidation for externally bound profile/plan/
+    // policy changes, even when the PCM itself has not changed. This
+    // endpoint does not authenticate those dependencies or issue consent.
+    // In-flight work must drain before admission can be granted again.
+    void invalidate(){
+        if(!owner())return;
+        if(busy()){
+            control_->cancelled.store(true,std::memory_order_release);
+            if(state_!=State::discarding)state_=State::stale;
+            return;
+        }
+        clear();(void)resources_.collect();state_=State::stale;
+    }
     bool poll(bool transportIdle){
         if(!owner())return false;
         const auto previous=state_;

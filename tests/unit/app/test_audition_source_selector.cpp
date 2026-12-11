@@ -2176,6 +2176,19 @@ void AuditionSourceSelectorTest::rpDehumH1AsyncStereoLifecycle()
         QTRY_VERIFY((gq.poll(false),!gq.busy()));
         QVERIFY(gq.state()==GQ::State::idle&&!gq.current()&&!active->load());
         QCOMPARE(resources.outstanding(),existing);
+        QVERIFY(launch(true,true));
+        gq.invalidate();
+        QVERIFY(gq.state()==GQ::State::stale&&active->load()&&!gq.current());
+        QVERIFY(!launch(true,true));
+        QTRY_VERIFY((gq.poll(true),!gq.busy()));
+        QVERIFY(gq.state()==GQ::State::stale&&!gq.current()&&!active->load());
+        QCOMPARE(resources.outstanding(),existing);
+        QVERIFY(launch(true,true));
+        QTRY_VERIFY((gq.poll(true),!gq.busy()));
+        QVERIFY(gq.current());
+        gq.invalidate();
+        QVERIFY(gq.state()==GQ::State::stale&&!gq.current()&&!active->load());
+        QCOMPARE(resources.outstanding(),existing);
         QCOMPARE(rp_native_pcm_sha256_v1(prepared->view()),digest);
     }
     const std::vector<double> frequencies{3000.0,6000.0};
@@ -2239,6 +2252,62 @@ void AuditionSourceSelectorTest::rpDehumH1AsyncStereoLifecycle()
     QCOMPARE(rp_native_pcm_sha256_v1(tap->native_view()),digest);
     const auto replacement=RpDehumGQNativeTap::capture(selector,source,fanout,42U);
     QVERIFY(replacement&&replacement->current(selector,source,fanout,42U));
+    {
+        using namespace dsp::internal;
+        using GQ=RpDehumGQCoordinator;
+        const auto frames=replacement->native_view().channel(0).value()->size();
+        const auto n=static_cast<std::int64_t>(frames);
+        const std::array<double,3> f{49.,50.,51.},amplitude{0.,2.,0.},zero{};
+        const std::array<DehumReferenceSeriesInput,1> series{{{amplitude,zero}}};
+        const DehumReferenceSearchBudget budget{{100,4,1,1,3,3,3},{12,0,0,0,0,0,0}};
+        const auto he=dehum_reference_compose_he2(f,series,1,1,48000,1,budget);
+        QVERIFY(he);
+        const std::array<DehumReferenceBranch,1> branches{{
+            {std::nullopt,2,1,{{dsp::EqFilterType::NOTCH,20.,{}}},
+             {dsp::EqRouting::STEREO},{{n,0,n,0,0}}}}};
+        const auto search=dehum_reference_compose_gh(*he,branches,48000,audio::ChannelLayout::STEREO_LR,n);
+        QVERIFY(search&&search->plans.size()==3U);
+        auto plans=std::make_shared<const GQ::Search>(*search);
+        const auto hum=std::make_shared<const std::vector<std::vector<double>>>(
+            std::vector<std::vector<double>>(2,std::vector<double>(frames,0.)));
+        const DehumGQStudyPremises premises{true,true,true,true,false};
+        const auto gates=[](const auto&,auto,auto)->std::optional<DehumGQStudyGates>{
+            return DehumGQStudyGates{{},{},{}};
+        };
+        GQ gq{selector,source,fanout,resources};
+        const auto active=gq.activity_signal();
+        const auto launch=[&]{
+            const auto fresh=sample();
+            return gq.start(plans,hum,0.,6*frames,premises,gates,true,true,true,
+                Profile::balanced,3,0,4096,fresh,now);
+        };
+        QVERIFY(launch());
+        QTRY_VERIFY((gq.poll(true),!gq.busy()));
+        QVERIFY(gq.current()&&gq.state()==GQ::State::ready);
+        source.selectSource(QUrl::fromLocalFile(path));
+        QVERIFY(!gq.current()); // refuse readback even before owner poll
+        QVERIFY(!replacement->current(selector,source,fanout,42U));
+        (void)resources.collect();
+        const auto retained=resources.outstanding();
+        (void)gq.poll(true);
+        QVERIFY(gq.state()==GQ::State::stale&&!gq.current());
+        QCOMPARE(resources.outstanding()+1U,retained);
+        const auto held=RpDehumGQNativeTap::capture(selector,source,fanout,43U);
+        QVERIFY(held);
+        const auto heldDigest=rp_native_pcm_sha256_v1(held->native_view());
+        QVERIFY(launch());
+        source.selectSource(QUrl::fromLocalFile(path)); // before result handoff
+        QVERIFY(!gq.current());
+        QTRY_VERIFY((gq.poll(true),!gq.busy()));
+        QVERIFY(gq.state()==GQ::State::stale&&!gq.current()&&!active->load());
+        QVERIFY(!held->current(selector,source,fanout,43U));
+        QCOMPARE(rp_native_pcm_sha256_v1(held->native_view()),heldDigest);
+        QVERIFY(launch());
+        QTRY_VERIFY((gq.poll(true),!gq.busy()));
+        QVERIFY(gq.state()==GQ::State::ready&&gq.current());
+        gq.discard();
+        QVERIFY(!gq.current()&&!active->load());
+    }
 }
 
 void AuditionSourceSelectorTest::rpDehumScratchSharesExistingLedger()
