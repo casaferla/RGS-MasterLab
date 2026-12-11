@@ -28,7 +28,7 @@ inline std::optional<Units> delta(double x,double y) noexcept {
 }
 // Exact base-2^32 schoolbook product-add. Each intermediate is
 // bounded by (2^32-1)^2+2*(2^32-1)=2^64-1.
-template<std::size_t A,std::size_t B> inline bool add_product(Energy& out,
+template<std::size_t N,std::size_t A,std::size_t B> inline bool add_product(std::array<std::uint32_t,N>& out,
     const std::array<std::uint32_t,A>& a,const std::array<std::uint32_t,B>& b) noexcept {
     std::size_t an=A,bn=B;
     while(an&&a[an-1]==0)--an;

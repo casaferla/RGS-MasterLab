@@ -19,6 +19,7 @@
 #include "../../../dsp/src/internal/dehum_reference_audition.hpp"
 #include "../../../dsp/src/internal/dehum_reference_review.hpp"
 #include "../../../dsp/src/internal/dehum_reference_transfer.hpp"
+#include "../../../dsp/src/internal/dehum_reference_strict_benefit.hpp"
 #include "../../../app/src/internal/rp_dehum_gq_reference.hpp"
 #include "../../../analysis/src/internal/dehum_he1_reference.hpp"
 #include "../../../dsp/src/internal/dehum_robust_interval.hpp"
@@ -131,6 +132,7 @@ private slots:
     void dehumReferenceCommonGainAudition();
     void dehumReferenceReviewRoutes();
     void dehumReferenceTransferBound();
+    void dehumReferenceStrictBenefit();
     void dehumHE1RecoveredProjection();
     void dehumHE1BoundedMultiSupportScan();
     void dehumRobustIntervalReference();
@@ -689,6 +691,47 @@ void ParametricEqTest::dehumHE1RecoveredProjection()
 
 
 
+
+void ParametricEqTest::dehumReferenceStrictBenefit()
+{
+    using namespace rgsml::dsp::internal;
+    const auto tiny=std::numeric_limits<double>::denorm_min();
+    const auto huge=(std::numeric_limits<double>::max)();
+    const std::array<double,1> x{1.},y{0.},h{1.},clean{0.};
+    const auto check=[&](std::span<const double> a,std::span<const double> b,
+        std::span<const double> hum,double r,bool delta_present,bool strict){
+        const auto out=dehum_reference_strict_benefit(a,b,hum,r,a.size(),true);
+        QVERIFY(out);
+        QCOMPARE(out->nonzero_delta,delta_present);
+        QCOMPARE(out->strictly_negative_upper,strict);
+    };
+    check(x,y,h,0.,true,true);
+    check(x,y,h,std::nextafter(.5,0.),true,true);
+    check(x,y,h,.5,true,false);
+    check(x,y,h,std::nextafter(.5,1.),true,false);
+    check(x,y,clean,0.,true,false);
+    check(x,x,h,huge,false,false);
+    const std::array<double,1> small{tiny},big{huge},opposite{-huge};
+    check(small,y,small,0.,true,true);
+    check(small,y,small,tiny,true,false);
+    check(big,opposite,big,0.,true,false);
+    check(big,y,big,huge*.25,true,true);
+    check(big,y,big,huge*.5,true,false);
+    const std::array<double,2> xx{1.,-1.},yy{0.,0.},hh{1.,-1.};
+    check(xx,yy,hh,.5,true,true);
+    check(xx,yy,hh,1.,true,false);
+    // Opposite signed cross terms exactly cancel.
+    const std::array<double,2> mixed{1.,1.};
+    check(xx,yy,mixed,0.,true,false);
+    QVERIFY(!dehum_reference_strict_benefit(x,y,h,0.,1,false));
+    QVERIFY(!dehum_reference_strict_benefit(x,y,h,0.,0,true));
+    QVERIFY(!dehum_reference_strict_benefit(x,y,h,-tiny,1,true));
+    QVERIFY(!dehum_reference_strict_benefit(x,y,hh,0.,1,true));
+    const std::array<double,1> invalid{std::numeric_limits<double>::quiet_NaN()};
+    QVERIFY(!dehum_reference_strict_benefit(x,y,invalid,0.,1,true));
+    std::atomic<bool> cancel{true};
+    QVERIFY(!dehum_reference_strict_benefit(x,y,h,0.,1,true,&cancel));
+}
 
 void ParametricEqTest::dehumReferenceTransferBound()
 {
