@@ -2208,6 +2208,7 @@ void AuditionSourceSelectorTest::rpDehumH1AsyncStereoLifecycle()
         QVERIFY(ap2);
         auto pair=request->build(std::move(*ap2),0,0,.5,2*frames,4*frames,4*frames);
         QVERIFY(pair&&pair->current(selector,source,fanout,rev));
+        QVERIFY(!pair->current_classified_origin(selector,source,fanout,rev));
         QVERIFY(!pair->current(selector,source,fanout,rev+1));
         QCOMPARE(resources.outstanding(),existing+2U);
         gq.invalidate();
@@ -2244,6 +2245,9 @@ void AuditionSourceSelectorTest::rpDehumH1AsyncStereoLifecycle()
         QVERIFY(classifiedTicket);
         auto classifiedPair=classifiedRequest->build(std::move(*classifiedTicket),0,0,.5,2*frames,4*frames,4*frames);
         QVERIFY(classifiedPair&&classifiedPair->current(selector,source,fanout,newRev));
+        const auto origin=classifiedPair->current_classified_origin(selector,source,fanout,newRev);
+        QVERIFY(origin&&origin->route==ReviewRoute::explicit_intent&&origin->ordinal==0U&&origin->revision==newRev);
+        QVERIFY(!classifiedPair->current_classified_origin(selector,source,fanout,rev));
         QCOMPARE(resources.outstanding(),existing+2U);
         review.exact_human_intent=false;
         QVERIFY(gq.classify_current_review(0,newRev,ReviewRoute::explicit_intent,review)==ReviewState::abstain);
@@ -2253,6 +2257,7 @@ void AuditionSourceSelectorTest::rpDehumH1AsyncStereoLifecycle()
         // which also revokes the already retained request and pair.
         gq.invalidate();
         QVERIFY(!classifiedPair->current(selector,source,fanout,newRev));
+        QVERIFY(!classifiedPair->current_classified_origin(selector,source,fanout,newRev));
         QVERIFY(!gq.capture_classified_ap2_request(0,newRev,ReviewRoute::explicit_intent,review));
         classifiedRequest.reset();classifiedPair.reset();
         QCOMPARE(resources.collect(),std::size_t{2});
