@@ -29,6 +29,12 @@ translated_gain_threshold_proposal(
     const auto tp=c::coordinate_instance_position(center,t.request);
     if(!gp||!tp||*gp>=*tp||!center.chain.instances()[*gp].active()||
        !center.chain.instances()[*tp].active())return {};
+    // Mirror the existing frozen automatic-use compressor contract.
+    // DSP support for PEAK is not authority to edit it automatically.
+    const auto* comp=std::get_if<dsp::CompressorParameters>(&center.bindings[*tp].parameters);
+    if(!comp||comp->detector_mode()!=dsp::CompressorDetectorMode::RMS||
+       comp->channel_link()==dsp::CompressorChannelLink::DUAL_MONO||
+       comp->makeup_gain_db()!=0.0||comp->ratio()>2.0)return {};
     std::vector<c::CoordinateRequest> requests;
     std::vector<double> values;
     for(const auto& item:inventory.bindings){

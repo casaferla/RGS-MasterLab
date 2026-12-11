@@ -4800,7 +4800,7 @@ private slots:
             // same gain displacement, same native evaluator and cap.
             // These are exploratory observations, not a selected master.
             const auto pilotGain=dsp::GainParameters::create(1.0);
-            const auto pilotComp=dsp::CompressorParameters::create(dsp::CompressorDetectorMode::PEAK,
+            const auto pilotComp=dsp::CompressorParameters::create(dsp::CompressorDetectorMode::RMS,
                 dsp::CompressorChannelLink::LINKED_MAX,-20.0,1.5,6.0,1.0,50.0,10.0,0.0,100.0,0.0);
             QVERIFY(pilotGain&&pilotComp);
             const std::array<canonical::SlotEdit,2> pilotEdits{{
@@ -5853,6 +5853,14 @@ private slots:
         QVERIFY(!v3::translated_gain_threshold_proposal(*base,*center,*inv,0U,1U,0.0,allow));
         QVERIFY(!v3::translated_gain_threshold_proposal(*base,*center,*inv,0U,1U,100.0,allow));
         QVERIFY(!v3::translated_gain_threshold_proposal(*base,*center,*inv,1U,0U,-1.0,allow));
+        // Native automatic-use decoder deliberately refuses PEAK.
+        const auto peakComp=dsp::CompressorParameters::create(dsp::CompressorDetectorMode::PEAK,
+            dsp::CompressorChannelLink::LINKED_MAX,-20.0,1.5,6.0,30.0,200.0,50.0,5.0,100.0,0.0);
+        QVERIFY(peakComp);
+        auto peakEdits=edits;peakEdits[1].payload=*peakComp.value();
+        const auto peakCenter=canonical::draft(*base,peakEdits);QVERIFY(peakCenter);
+        const auto peakInv=canonical::search_coordinates(*base,*peakCenter,reqs,48000,allow);QVERIFY(peakInv);
+        QVERIFY(!v3::translated_gain_threshold_proposal(*base,*peakCenter,*peakInv,0U,1U,-1.0,allow));
         auto tampered=*inv;tampered.bindings[0].initial_u=0.1;
         QVERIFY(!v3::translated_gain_threshold_proposal(*base,*center,tampered,0U,1U,-1.0,allow));
         allow.allow_payload_change[4]=false;
