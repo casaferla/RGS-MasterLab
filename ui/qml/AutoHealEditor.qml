@@ -14,6 +14,17 @@ Rectangle {
     property color secondary: "#8A97A3"
     property color panelColor: "#081218"
     property color borderColor: "#2A3947"
+    // Typed read-only owner projections, never status-text parsing.
+    readonly property int dcInsight: dcModel && dcModel.insightState !== undefined ? dcModel.insightState : 0
+    readonly property int humInsight: h1Model && h1Model.insightState !== undefined ? h1Model.insightState : 0
+    // Active work takes precedence. If both observations remain current,
+    // HUM is the initial diagnostic focus, not a claim of recency.
+    // Conflicting pending owners withhold rather than invent a sequence.
+    readonly property string insightKey: dcInsight === 1 && humInsight === 1 ? ""
+        : humInsight === 1 ? "DH-01" : dcInsight === 1 ? "DC-01"
+        : humInsight === 2 ? "DH-01" : dcInsight === 2 ? "DC-01" : ""
+    readonly property int insightState: insightKey === "DH-01" ? humInsight
+        : insightKey === "DC-01" ? dcInsight : 0
     // Same editor shell, fixed header and utility slots as Mastering.
     // The top rule and dock icon use the Restore workspace accent.
     color: "#0F2236"
@@ -34,7 +45,10 @@ Rectangle {
     }
     function verifyLayout() {
         return width > 0 && height > 0 && overview.width > 0 && overview.height > 0
-            && overview.y + overview.height <= details.y + 0.5
+            && diagnosticRow.y + diagnosticRow.height <= details.y + 0.5
+            && insightPanel.width > 0 && insightPanel.height > 0
+            && overview.x + overview.width <= insightPanel.x + 0.5
+            && (editor.insightKey.length > 0 || insightImage.source.toString().length === 0)
             && !overview.enabled && (!waveformModel || !waveformModel.ready || waveformModel.fullFit)
             && header.height === 40 && utility.width === 44 && utility.height === 40
             && dockIcon.width === 18 && dockIcon.height === 18
@@ -131,11 +145,19 @@ Rectangle {
             font.pixelSize: 10
             Layout.fillWidth: true
         }
+        RowLayout {
+            id: diagnosticRow
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            Layout.minimumHeight: 65
+            spacing: 8
         Rectangle {
             id: overview
             objectName: "autoHealStaticWaveform"
             Layout.fillWidth: true
             Layout.fillHeight: true
+            Layout.minimumWidth: 70
+            Layout.preferredWidth: 160
             Layout.minimumHeight: 65
             color: editor.panelColor
             border.color: editor.borderColor
@@ -162,6 +184,70 @@ Rectangle {
                 wrapMode: Text.WordWrap
                 horizontalAlignment: Text.AlignHCenter
                 font.pixelSize: 11
+            }
+        }
+            Rectangle {
+                id: insightPanel
+                objectName: "autoHealMathInsightPanel"
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.minimumWidth: 90
+                Layout.preferredWidth: 240
+                Layout.minimumHeight: 65
+                color: editor.panelColor
+                border.color: editor.borderColor
+                radius: 4
+                clip: true
+                ColumnLayout {
+                    anchors.fill: parent
+                    anchors.margins: 5
+                    spacing: 2
+                    Label {
+                        Layout.fillWidth: true
+                        text: "MATH INSIGHT"
+                        color: editor.secondary
+                        font.pixelSize: 10
+                        elide: Text.ElideRight
+                    }
+                    Label {
+                        objectName: "autoHealMathInsightStatus"
+                        Layout.fillWidth: true
+                        text: editor.insightKey === "DH-01"
+                            ? (editor.insightState === 1 ? "HUM · ANALYSIS" : "HUM · OBSERVATION")
+                            : editor.insightKey === "DC-01"
+                                ? (editor.insightState === 1 ? "DC · ANALYSIS" : "DC · OBSERVATION")
+                                : "Unavailable"
+                        color: editor.insightState === 1 ? editor.accent : editor.secondary
+                        font.pixelSize: 10
+                        elide: Text.ElideRight
+                    }
+                    Item {
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        Image {
+                            id: insightImage
+                            objectName: "autoHealMathInsightDiagram"
+                            anchors.fill: parent
+                            fillMode: Image.PreserveAspectFit
+                            source: editor.insightKey === "DH-01" ? "../resources/autoheal/v1.5/DH-01.svg"
+                                : editor.insightKey === "DC-01" ? "../resources/autoheal/v1.5/DC-01.svg" : ""
+                            visible: editor.insightKey.length > 0 && status === Image.Ready
+                            Accessible.name: editor.insightKey === "DH-01"
+                                ? "Conceptual Hann-weighted diagnostic projection"
+                                : "Conceptual arithmetic mean per channel"
+                        }
+                        Label {
+                            anchors.centerIn: parent
+                            width: parent.width
+                            visible: !insightImage.visible
+                            text: editor.insightKey.length > 0 ? "Diagram unavailable" : "No current mathematical operation"
+                            color: editor.secondary
+                            font.pixelSize: 10
+                            wrapMode: Text.WordWrap
+                            horizontalAlignment: Text.AlignHCenter
+                        }
+                    }
+                }
             }
         }
         Label {
