@@ -23,6 +23,7 @@
 #include "../../../dsp/src/internal/dehum_reference_qo_search.hpp"
 #include "../../../dsp/src/internal/dehum_reference_qo_bound.hpp"
 #include "../../../app/src/internal/rp_dehum_gq_reference.hpp"
+#include "../../../app/src/internal/rp_dehum_gq_review_receipt.hpp"
 #include "../../../analysis/src/internal/dehum_he1_reference.hpp"
 #include "../../../dsp/src/internal/dehum_robust_interval.hpp"
 #include "../../../dsp/src/internal/noise_reference_grid.hpp"
@@ -1526,6 +1527,42 @@ void ParametricEqTest::dehumReferenceGQConditionalEvaluation()
     const auto unknown=dehum_gq_reference_conditional_study(*search,pcm,pcm,44100,0.,3*n,absent,gates);
     QVERIFY(unknown&&calls==3U&&unknown->selection.unresolved&&!unknown->selection.winner_ordinal);
     for(const auto& row:unknown->receipts)QVERIFY(!row.certified_upper);
+    // Actual GQ2 receipt binding: synthetic external permissions
+    // only, not authentic risk/impact policy or human consent.
+    {
+        using R=DehumReferenceReviewRoute;
+        using S=DehumReferenceReviewState;
+        DehumReferenceReviewPremises p{};
+        p.complete=p.current=p.exact_binding=p.candidate_present=true;
+        p.private_render_verified=p.review_authorized=true;
+        p.independent_risk_policy=p.risk_admissible=true;
+        p.technical=p.spectral=p.local=true;
+        p.certified_selector_winner=p.independent_causal_evidence=true;
+        p.certified_upper=study->receipts[*winner].certified_upper;
+        p.exact_human_intent=p.independent_impact_policy=true;
+        p.impact=true;
+        const auto classify=[&](const auto& bank,std::size_t ord,R route){
+            return dehum_gq_reference_review_receipt(*search,bank,ord,route,p);
+        };
+        QVERIFY(classify(*study,*winner,R::certified)==S::review_required);
+        QVERIFY(classify(*study,(*winner+1)%3,R::certified)==S::abstain);
+        QVERIFY(classify(*unknown,*winner,R::certified)==S::abstain);
+        QVERIFY(classify(*unknown,*winner,R::explicit_intent)==S::review_required);
+        auto missing=*study;missing.receipts[*winner].local.reset();
+        const auto reselection=dehum_reference_reconcile_receipts(*search,missing.receipts,true,true,true,true);
+        QVERIFY(reselection);missing.selection=*reselection;
+        QVERIFY(classify(missing,*winner,R::explicit_intent)==S::abstain);
+        p.technical=false;
+        QVERIFY(classify(*study,*winner,R::certified)==S::abstain);
+        p.technical=true;p.certified_upper=-12345.;
+        QVERIFY(classify(*study,*winner,R::certified)==S::abstain);
+        p.exact_binding=false;
+        QVERIFY(classify(*study,*winner,R::explicit_intent)==S::withhold);
+        p.exact_binding=true;
+        auto incomplete=*study;incomplete.candidate_digests.pop_back();
+        QVERIFY(classify(incomplete,*winner,R::explicit_intent)==S::withhold);
+        QVERIFY(dehum_gq_reference_review_receipt(*search,*study,*winner,R::explicit_intent,p,&hash_cancel)==S::withhold);
+    }
     // Actual existing AM-PAR executor. Stateless gate for parallel jobs;
     // no mutation of the canonical serial callback's counter.
     rgsml::app::offline::OfflineBatchExecutor executor;
