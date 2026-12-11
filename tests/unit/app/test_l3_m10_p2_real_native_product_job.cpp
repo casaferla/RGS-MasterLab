@@ -1,6 +1,6 @@
 #include "internal/l3_canonical_host_final_assessment.hpp"
 #include "internal/engine_v3/host_binding_receipt_projection.hpp"
-#include "internal/engine_v3/matched_gain_threshold_drafts.hpp"
+#include "internal/engine_v3/coordinated_gain_round.hpp"
 #include "internal/l3_canonical_host_engine_result_shape.hpp"
 #include "internal/l3_canonical_gain_hypotheses.hpp"
 #include "internal/l3_canonical_headroom_gain.hpp"
@@ -5913,6 +5913,25 @@ private slots:
         QVERIFY(!v3::translated_gain_threshold_proposal(*base,*center,*inv,0U,1U,0.0,allow));
         QVERIFY(!v3::translated_gain_threshold_proposal(*base,*center,*inv,0U,1U,100.0,allow));
         QVERIFY(!v3::translated_gain_threshold_proposal(*base,*center,*inv,1U,0U,-1.0,allow));
+        // Explicit joint authority only; P2 remains unchanged.
+        auto jointAllow=allow;jointAllow.allow_existing_activation=true;
+        const std::array<bool,4> jointMask{false,true,false,true},loudnessOnly{false,false,false,true};
+        const std::array<double,2> directions{-1.0,1.0};
+        const auto round=v3::plan_coordinated_gain_round(*base,*center,*inv,0U,1U,directions,
+            jointAllow,jointMask,{},3U);
+        QVERIFY(round&&round->pairs.size()==1U&&round->planned_claims()==2U&&round->deferred==1U);
+        QCOMPARE(round->unavailable,std::size_t{0});QVERIFY(!round->authorizes_apply());
+        const auto blocked=v3::plan_coordinated_gain_round(*base,*center,*inv,0U,1U,directions,
+            jointAllow,loudnessOnly,{},4U);
+        QVERIFY(blocked&&blocked->pairs.empty()&&blocked->unavailable==2U);
+        const std::array<a::m10_frozen::ExactCacheBytes,1> seen{round->pairs[0].drafts.translated.candidate_identity};
+        const auto unique=v3::plan_coordinated_gain_round(*base,*center,*inv,0U,1U,directions,
+            jointAllow,jointMask,seen,4U);
+        QVERIFY(unique&&unique->pairs.size()==1U&&unique->unavailable==1U);
+        QCOMPARE(unique->pairs[0].delta_db,1.0);
+        const std::array<double,2> repeated{1.0,1.0};
+        QVERIFY(!v3::plan_coordinated_gain_round(*base,*center,*inv,0U,1U,repeated,
+            jointAllow,jointMask,{},4U));
         // Native automatic-use decoder deliberately refuses PEAK.
         const auto peakComp=dsp::CompressorParameters::create(dsp::CompressorDetectorMode::PEAK,
             dsp::CompressorChannelLink::LINKED_MAX,-20.0,1.5,6.0,30.0,200.0,50.0,5.0,100.0,0.0);
