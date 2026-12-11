@@ -4,6 +4,7 @@
 #include "engine_v3/native_spectral_transfer.hpp"
 #include "engine_v3/dynamic_control_prediction.hpp"
 #include "engine_v3/finite_window_prediction.hpp"
+#include "engine_v3/native_binding_ledger.hpp"
 #include <QDebug>
 #include <rgsml/dsp/compressor_module.hpp>
 #include <rgsml/dsp/dynamic_eq_module.hpp>
@@ -75,6 +76,7 @@ private slots:
     void transientControlSixRates();
     void finiteWindowChainResidualSixRates();
     void coupledGainTransientCompressorSixRates();
+    void nativeBindingLedger();
 };
 
 void EngineV3NativeMomentsTest::gainSixRates() {
@@ -582,6 +584,53 @@ void EngineV3NativeMomentsTest::coupledGainTransientCompressorSixRates(){
                     <<" max_reduction_db="<<max_reduction<<" sample_peak="<<actual_peak
                     <<" max_pcm_error="<<max_error;
             }
+}
+
+
+void EngineV3NativeMomentsTest::nativeBindingLedger(){
+    namespace m07=rgsml::app::l3_automatch::m07_frozen;
+    namespace m08=rgsml::app::l3_automatch::m08_frozen;
+    namespace m11=rgsml::app::l3_automatch::m11_frozen;
+    m11::NativeFixedPopulation fixed;
+    fixed.exact_independent_fixed_and_endpoint_safety_attested=true;
+    for(const auto& b:m07::kBindings){
+        m08::AuthenticatedPairSlot slot{std::string(b.binding_id),std::string(b.source_feature_id),
+            "synthetic-definition",true,{}};
+        const auto n=b.component_share==m07::ComponentShare::thirds?3U:
+            b.component_share==m07::ComponentShare::configured_n?2U:1U;
+        for(unsigned j=0;j<n;++j)slot.configured.push_back({true,1.0,{12.0},{9.0},12.0,true});
+        fixed.measured_fixed.push_back(std::move(slot));
+    }
+    fixed.measured_fixed[6].configured[1].current_valid=false;
+    fixed.measured_fixed[6].configured[1].paired_native_support=0.0;
+    fixed.measured_fixed[6].configured[1].prepared.z.reset();
+    fixed.measured_fixed[6].configured[1].reference.z.reset();
+    fixed.measured_fixed[6].configured[1].current_candidate_z.reset();
+    auto candidate=fixed.measured_fixed;
+    candidate[0].configured[0].current_candidate_z=11.0;
+    candidate[6].configured[0].current_candidate_z=10.0;
+    const m08::AmountConfig amount{0.5,{1.0,1.0,1.0,1.0},1U};
+    const std::array<bool,4> requested{true,true,false,true},corrective{true,true,false,false};
+    const auto ledger=v3::build_native_binding_ledger(fixed,candidate,amount,requested,corrective);
+    QVERIFY(ledger);QVERIFY(ledger->authoritative_cost.valid_measured());QVERIFY(ledger->binding_loss);
+    QVERIFY(!ledger->authorizes_apply());
+    const auto& first=ledger->rows.front();
+    QCOMPARE(first.binding_id,candidate[0].binding_id);
+    QCOMPARE(*first.reference_minus_fixed,-3.0);
+    QCOMPARE(*first.reference_minus_candidate,-2.0);
+    QCOMPARE(*first.desired_minus_candidate,-0.5);
+    QCOMPARE(*first.standardized_target_residual,0.5);
+    bool saw_missing=false,saw_unrequested=false,saw_requested_not_corrective=false;
+    for(const auto& row:ledger->rows){
+        if(!row.valid_current){saw_missing=true;QVERIFY(!row.desired_minus_candidate);}
+        if(row.domain==m07::Domain::stereo){saw_unrequested=true;QVERIFY(!row.requested&&!row.corrective);}
+        if(row.domain==m07::Domain::loudness){saw_requested_not_corrective=true;QVERIFY(row.requested&&!row.corrective);}
+    }
+    QVERIFY(saw_missing&&saw_unrequested&&saw_requested_not_corrective);
+    candidate[0].exact_feature_dependency="mismatch";
+    QVERIFY(!v3::build_native_binding_ledger(fixed,candidate,amount,requested,corrective));
+    candidate=fixed.measured_fixed;
+    QVERIFY(!v3::build_native_binding_ledger(fixed,candidate,amount,requested,{true,true,true,false}));
 }
 
 } // namespace
