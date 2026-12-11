@@ -18,6 +18,7 @@
 #include "../../../dsp/src/internal/dehum_reference_impact.hpp"
 #include "../../../dsp/src/internal/dehum_reference_audition.hpp"
 #include "../../../dsp/src/internal/dehum_reference_review.hpp"
+#include "../../../dsp/src/internal/dehum_reference_transfer.hpp"
 #include "../../../app/src/internal/rp_dehum_gq_reference.hpp"
 #include "../../../analysis/src/internal/dehum_he1_reference.hpp"
 #include "../../../dsp/src/internal/dehum_robust_interval.hpp"
@@ -129,6 +130,7 @@ private slots:
     void dehumReferenceExactImpact();
     void dehumReferenceCommonGainAudition();
     void dehumReferenceReviewRoutes();
+    void dehumReferenceTransferBound();
     void dehumHE1RecoveredProjection();
     void dehumHE1BoundedMultiSupportScan();
     void dehumRobustIntervalReference();
@@ -687,6 +689,51 @@ void ParametricEqTest::dehumHE1RecoveredProjection()
 
 
 
+
+void ParametricEqTest::dehumReferenceTransferBound()
+{
+    using namespace rgsml::dsp::internal;
+    using namespace dehum_impact_exact_detail;
+    const DehumReferenceTransferPremises all{true,true,true,true,true};
+    const auto tiny=std::numeric_limits<double>::denorm_min();
+    const auto huge=(std::numeric_limits<double>::max)();
+    const auto check=[&](double k,double rho,double eta,double expected){
+        const auto out=dehum_reference_transfer_bound(k,rho,eta,all);
+        QVERIFY(out&&out->finite_upper);
+        QCOMPARE(std::bit_cast<std::uint64_t>(*out->finite_upper),
+            std::bit_cast<std::uint64_t>(expected));
+        const auto cap=mean_square_bound(expected,1);
+        QVERIFY(cap&&compare(out->exact_units,*cap)<=0);
+        if(expected>0.){
+            const auto prior=mean_square_bound(std::nextafter(expected,0.),1);
+            QVERIFY(prior&&compare(out->exact_units,*prior)>0);
+        }
+    };
+    check(.5,.25,.125,.25);
+    check(0.,huge,-0.,0.);
+    check(tiny,tiny,0.,tiny);
+    check(.5,tiny,0.,tiny);
+    check(1.,1.,tiny,std::nextafter(1.,2.));
+    check(1.,huge,0.,huge);
+    check(.5,huge,0.,huge*.5);
+    check(1.,std::nextafter((std::numeric_limits<double>::min)(),0.),
+        tiny,(std::numeric_limits<double>::min)());
+    const auto overflow=dehum_reference_transfer_bound(1.,huge,tiny,all);
+    QVERIFY(overflow&&!overflow->finite_upper);
+    const auto huge_product=dehum_reference_transfer_bound(huge,huge,huge,all);
+    QVERIFY(huge_product&&!huge_product->finite_upper);
+    for(unsigned mask=0;mask<32U;++mask){
+        const DehumReferenceTransferPremises p{(mask&1U)!=0,(mask&2U)!=0,
+            (mask&4U)!=0,(mask&8U)!=0,(mask&16U)!=0};
+        QCOMPARE(dehum_reference_transfer_bound(1.,1.,0.,p).has_value(),mask==31U);
+    }
+    for(double invalid:{-tiny,std::numeric_limits<double>::infinity(),
+            std::numeric_limits<double>::quiet_NaN()}){
+        QVERIFY(!dehum_reference_transfer_bound(invalid,1.,0.,all));
+        QVERIFY(!dehum_reference_transfer_bound(1.,invalid,0.,all));
+        QVERIFY(!dehum_reference_transfer_bound(1.,1.,invalid,all));
+    }
+}
 
 void ParametricEqTest::dehumReferenceReviewRoutes()
 {
