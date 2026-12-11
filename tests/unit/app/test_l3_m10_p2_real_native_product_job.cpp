@@ -1,6 +1,6 @@
 #include "internal/l3_canonical_host_final_assessment.hpp"
 #include "internal/engine_v3/host_binding_receipt_projection.hpp"
-#include "internal/engine_v3/translated_gain_threshold_proposal.hpp"
+#include "internal/engine_v3/matched_gain_threshold_drafts.hpp"
 #include "internal/l3_canonical_host_engine_result_shape.hpp"
 #include "internal/l3_canonical_gain_hypotheses.hpp"
 #include "internal/l3_canonical_headroom_gain.hpp"
@@ -4796,6 +4796,54 @@ private slots:
             QVERIFY(ambiguous.retain(original));QVERIFY(ambiguous.retain(original));
             QVERIFY(!v3diag::project_host_binding_ledger(ambiguous,*original.context,*fixed,
                 original.candidate_identity,original.ticket));
+            // PMDC matched pilot: same independently measured Fixed,
+            // same gain displacement, same native evaluator and cap.
+            // These are exploratory observations, not a selected master.
+            const auto pilotGain=dsp::GainParameters::create(1.0);
+            const auto pilotComp=dsp::CompressorParameters::create(dsp::CompressorDetectorMode::PEAK,
+                dsp::CompressorChannelLink::LINKED_MAX,-20.0,1.5,6.0,1.0,50.0,10.0,0.0,100.0,0.0);
+            QVERIFY(pilotGain&&pilotComp);
+            const std::array<canonical::SlotEdit,2> pilotEdits{{
+                {canonical::Slot::input_gain,base->bindings[0].instance_id,*pilotGain.value(),false},
+                {canonical::Slot::compressor,base->bindings[4].instance_id,*pilotComp.value(),false}}};
+            const auto pilotCenter=canonical::draft(*base,pilotEdits);QVERIFY(pilotCenter);
+            using PilotField=a::m09_frozen::NativeField;
+            const std::array<canonical::CoordinateRequest,2> pilotReq{{
+                {canonical::Slot::input_gain,pilotEdits[0].instance,PilotField::gain_db,{},{},{}},
+                {canonical::Slot::compressor,pilotEdits[1].instance,PilotField::threshold_dbfs,{},{},{}}}};
+            canonical::SeedPermissions pilotPermissions;
+            pilotPermissions.allow_payload_change.fill(true);pilotPermissions.allow_activation.fill(true);
+            const auto pilotInventory=canonical::search_coordinates(*base,*pilotCenter,pilotReq,48000,pilotPermissions);
+            QVERIFY(pilotInventory);
+            const auto matched=v3diag::matched_gain_threshold_drafts(*base,*pilotCenter,*pilotInventory,0U,1U,1.0,pilotPermissions);
+            QVERIFY(matched);
+            canonical::HostTrialBudget pilotBudget(3U);
+            const auto pilotMeasure=[&](const canonical::CandidateDraft& d,const char* tag){
+                if(!pilotBudget.try_claim()||!canonical::delta_permitted(*base,d,pilotPermissions))
+                    return std::optional<canonical::NativeDraftQualification>{};
+                auto measured=canonical::evaluate_host_native_trial(*base,d,owners,*pair.value(),*fixed,spec,
+                    generation,amount,requested,0.0,true,*original.context);
+                if(measured){
+                    const auto obs=canonical::summarize_attempt(*measured);
+                    qInfo("V3_MATCHED_NATIVE case=%s measured=1 admitted=%d peak_pass=%d protected_pass=%d stereo_pass=%d L01=%.12g M16=%.12g Jtarget=%.12g",
+                        tag,measured->admissible_diagnostic()?1:0,obs.peak_pass?1:0,obs.protected_pass?1:0,
+                        obs.stereo_pass?1:0,obs.measured_l01_db.value_or(std::numeric_limits<double>::quiet_NaN()),
+                        obs.full_m16_peak.value_or(std::numeric_limits<double>::quiet_NaN()),
+                        obs.raw_target.value_or(std::numeric_limits<double>::quiet_NaN()));
+                }else qInfo("V3_MATCHED_NATIVE case=%s measured=0",tag);
+                return measured;
+            };
+            const auto pilotBase=pilotMeasure(*pilotCenter,"anchor");
+            const auto pilotUnpaired=pilotMeasure(matched->gain_only,"gain-only");
+            const auto pilotPaired=pilotMeasure(matched->translated,"translated");
+            QCOMPARE(pilotBudget.issued(),std::size_t{3});QVERIFY(!pilotBudget.denied());
+            QVERIFY(pilotBase&&pilotUnpaired&&pilotPaired);
+            QVERIFY(pilotBase->target.valid_measured()&&pilotUnpaired->target.valid_measured()&&pilotPaired->target.valid_measured());
+            QVERIFY(pilotBase->candidate_identity==pilotCenter->candidate_identity);
+            QVERIFY(pilotUnpaired->candidate_identity==matched->gain_only.candidate_identity);
+            QVERIFY(pilotPaired->candidate_identity==matched->translated.candidate_identity);
+            QVERIFY(pilotUnpaired->ticket!=pilotPaired->ticket);
+            // No requirement that either proposal wins or passes all vetoes.
             canonical::SearchExperiment claimed;
             claimed.screen=integrated->search.screen;
             claimed.screen.evidence->target.j_target=12345.0;
