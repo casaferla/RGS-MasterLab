@@ -3,6 +3,8 @@
 #include "engine_v3/ms_moment_prediction.hpp"
 #include "engine_v3/native_spectral_transfer.hpp"
 #include "engine_v3/dynamic_control_prediction.hpp"
+#include "engine_v3/finite_window_prediction.hpp"
+#include <QDebug>
 #include <rgsml/dsp/compressor_module.hpp>
 #include <rgsml/dsp/dynamic_eq_module.hpp>
 #include <rgsml/dsp/transient_shaper_module.hpp>
@@ -71,6 +73,7 @@ private slots:
     void compressorControlSixRates();
     void dynamicEqControlSixRates();
     void transientControlSixRates();
+    void finiteWindowChainResidualSixRates();
 };
 
 void EngineV3NativeMomentsTest::gainSixRates() {
@@ -426,6 +429,94 @@ void EngineV3NativeMomentsTest::transientControlSixRates(){
             QVERIFY(p.has_value());state=p->state;
             QVERIFY(control_near(p->linear_gain*l[i],out_l[i]));
             QVERIFY(control_near(p->linear_gain*r[i],out_r[i]));
+        }
+    }
+}
+
+
+void EngineV3NativeMomentsTest::finiteWindowChainResidualSixRates(){
+    const auto registry=ModuleRegistry::create_dsp_package_v1();QVERIFY(registry);
+    const auto ed=registry.value()->find_descriptor("rgsml.dsp.parametric-eq");QVERIFY(ed);
+    const auto sd=registry.value()->find_descriptor("rgsml.dsp.stereo-ms");QVERIFY(sd);
+    const auto u1=core::Uuid::parse("11111111-1111-4111-8111-111111111111");
+    const auto u2=core::Uuid::parse("22222222-2222-4222-8222-222222222222");
+    QVERIFY(u1&&u2);
+    constexpr std::size_t n=8192U;
+    for(auto rate:rates){
+        const auto fmt=format(audio::ChannelLayout::STEREO_LR,rate);
+        const auto fs=static_cast<std::uint32_t>(rate);
+        const auto b1=EqBandParameters::create(*u1.value(),true,EqFilterType::BELL,
+            EqRouting::LEFT,BellPayload{static_cast<double>(rate)/128.0,12.0,8.0});
+        const auto b2=EqBandParameters::create(*u2.value(),true,EqFilterType::BELL,
+            EqRouting::SIDE,BellPayload{static_cast<double>(rate)/32.0,-9.0,4.0});
+        QVERIFY(b1&&b2);
+        const auto eq=ParametricEqParameters::create({*b1.value(),*b2.value()});QVERIFY(eq);
+        const auto stereo=StereoMsParameters::create(-2.0,5.0,false,MonoBassMode::LR24,120.0,25.0);
+        QVERIFY(stereo);
+        for(unsigned fixture:{0U,1U}){
+            std::vector<double> l(n),r(n);
+            for(std::size_t i=0;i<n;++i){
+                const auto t=static_cast<double>(i);
+                const double envelope=fixture==0U?1.0:
+                    (i<256U?0.0:i<1024U?0.8:i<4096U?0.03:0.4);
+                l[i]=envelope*(0.2*std::sin(0.048*t)+0.13*std::cos(0.19*t));
+                r[i]=envelope*(0.17*std::cos(0.051*t)-0.07*std::sin(0.21*t));
+            }
+            if(fixture==1U){l[255]=0.7;r[1023]=-0.5;}
+            auto in=make_buffer(fmt,0,l,r),mid=make_buffer(fmt,0,l,r),out=make_buffer(fmt,0,l,r);
+            QVERIFY(in&&mid&&out);
+            auto first=ParametricEqModule::create(ed.value()->get(),*eq.value());
+            auto second=StereoMsModule::create(sd.value()->get(),*stereo.value());
+            QVERIFY(first&&second);
+            const auto count=static_cast<std::int64_t>(n);
+            const DspProcessSpec spec{fmt,audio::FrameDomainId::SOURCE_PROCESSING_RATE,frame_count(count)};
+            QVERIFY((*first.value())->prepare(spec));QVERIFY((*second.value())->prepare(spec));
+            const DspProcessContext ctx{frame_range(0,count),true,true};
+            QVERIFY((*first.value())->process(in.value()->view(),mid.value()->mutable_view(),ctx));
+            QVERIFY((*second.value())->process(mid.value()->view(),out.value()->mutable_view(),ctx));
+            const auto ml=*mid.value()->view().channel(0).value(),mr=*mid.value()->view().channel(1).value();
+            const auto ol=*out.value()->view().channel(0).value(),orr=*out.value()->view().channel(1).value();
+            for(auto window:{v3::AnalysisWindow::rectangular,v3::AnalysisWindow::periodic_hann})
+                for(std::size_t length:{256U,1024U}){
+                    double first_error=0.0,second_error=0.0,chain_error=0.0,chain_max=0.0;
+                    std::size_t samples=0U;
+                    for(std::size_t offset:{0U,256U,3072U,6144U})
+                        for(std::size_t bin:{2U,5U,8U,16U}){
+                            const v3::WindowBin grid{fs,length,bin,window};
+                            const auto a=v3::window_phasor(grid,std::span<const double>(l).subspan(offset,length),
+                                std::span<const double>(r).subspan(offset,length));
+                            const auto b=v3::window_phasor(grid,ml.subspan(offset,length),mr.subspan(offset,length));
+                            const auto c=v3::window_phasor(grid,ol.subspan(offset,length),orr.subspan(offset,length));
+                            QVERIFY(a&&b&&c);
+                            const auto h1=v3::eq_transfer_at(*eq.value(),grid.frequency_hz(),fmt.sample_rate());
+                            const auto h2=v3::stereo_ms_transfer_at(*stereo.value(),grid.frequency_hz(),fmt.sample_rate());
+                            QVERIFY(h1&&h2);
+                            const auto total=v3::compose(*h2,*h1);QVERIFY(total);
+                            const auto p1=v3::predict_window_bin(grid,*h1,*a);
+                            const auto p2=v3::predict_window_bin(grid,*h2,*b);
+                            const auto pc=v3::predict_window_bin(grid,*total,*a);
+                            QVERIFY(p1&&p2&&pc);
+                            const auto e1=v3::window_residual(*p1,grid,*b);
+                            const auto e2=v3::window_residual(*p2,grid,*c);
+                            const auto ec=v3::window_residual(*pc,grid,*c);
+                            QVERIFY(e1&&e2&&ec);
+                            first_error+=std::abs(e1->actual_total-e1->predicted_total);
+                            second_error+=std::abs(e2->actual_total-e2->predicted_total);
+                            const double err=std::abs(ec->actual_total-ec->predicted_total);
+                            chain_error+=err;chain_max=std::max(chain_max,err);
+                            ++samples;
+                        }
+                    QCOMPARE(samples,std::size_t{16});
+                    QVERIFY(std::isfinite(chain_error)&&std::isfinite(first_error)&&std::isfinite(second_error));
+                    // Require actual nonzero residual, NOT any arbitrary acceptance ceiling.
+                    QVERIFY(chain_max>1e-12);
+                    qInfo().nospace()<<"V3_WINDOW_RESIDUAL rate="<<rate<<" fixture="<<fixture
+                        <<" window="<<static_cast<unsigned>(window)<<" length="<<length
+                        <<" observations="<<samples<<" eq_mae="<<first_error/static_cast<double>(samples)
+                        <<" ms_conditional_mae="<<second_error/static_cast<double>(samples)
+                        <<" chain_mae="<<chain_error/static_cast<double>(samples)
+                        <<" chain_max="<<chain_max;
+                }
         }
     }
 }
