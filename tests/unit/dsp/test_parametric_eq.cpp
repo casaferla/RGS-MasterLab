@@ -779,8 +779,9 @@ void ParametricEqTest::dehumReferenceGQ2NativeMatrix()
     using namespace rgsml::dsp::internal;
     using namespace rgsml::analysis::internal;
     using rgsml::app::internal::dehum_gq_reference_search;
+    using rgsml::app::internal::dehum_gq_reference_nominal_study;
     const DehumReferenceWorkCounts caps{4000000,120,40,200,300,1000,1000};
-    std::size_t configs=0,plans=0;
+    std::size_t configs=0,plans=0,rendered=0,compared_samples=0;
     for(const auto fs:{44100ULL,48000ULL,88200ULL,96000ULL,176400ULL,192000ULL})
         for(std::size_t channels=1;channels<=2;++channels)
             for(const bool harmonic:{true,false}){
@@ -791,17 +792,19 @@ void ParametricEqTest::dehumReferenceGQ2NativeMatrix()
                 // Deterministic noise-free variant of GQ2 scene; count
                 // oracle independently executed with unchanged Python v0.27.
                 std::vector<std::vector<double>> pcm(channels,std::vector<double>(n));
+                std::vector<std::vector<double>> hum=pcm;
                 for(std::size_t c=0;c<channels;++c)
                     for(std::size_t i=0;i<n;++i){
                         const auto time=static_cast<double>(i)/rate;
                         const auto ch=static_cast<double>(c);
-                        pcm[c][i]=.04*std::sin(2.*std::numbers::pi*(base+.2)*time+.3+ch*.3)
-                            +.015*std::sin(2.*std::numbers::pi*2.*(base+.2)*time+.5-ch*.2)
-                            +.035*std::sin(2.*std::numbers::pi*(base+7.)*time+ch*.6)
+                        hum[c][i]=.04*std::sin(2.*std::numbers::pi*(base+.2)*time+.3+ch*.3)
+                            +.015*std::sin(2.*std::numbers::pi*2.*(base+.2)*time+.5-ch*.2);
+                        pcm[c][i]=hum[c][i]+.035*std::sin(2.*std::numbers::pi*(base+7.)*time+ch*.6)
                             +.06*std::sin(2.*std::numbers::pi*311.*time);
                     }
-                std::vector<std::span<const double>> input;
+                std::vector<std::span<const double>> input,oracle;
                 for(const auto& ch:pcm)input.push_back(ch);
+                for(const auto& ch:hum)oracle.push_back(ch);
                 const std::array<DehumHE1Support,1> supports{{{0,n}}};
                 const std::array<double,6> f{base-1.,base,base+1.,2.*base-1.,2.*base,2.*base+1.},zero{};
                 const std::vector<std::span<const double>> radii(channels,std::span<const double>(zero));
@@ -816,7 +819,12 @@ void ParametricEqTest::dehumReferenceGQ2NativeMatrix()
                 const DehumReferenceWorkCounts expected{channels*n*6,channels*9,channels*3,
                     channels*(harmonic?5U:3U),channels*(harmonic?9U:12U),count,count};
                 QVERIFY(result->budget.used==expected);
-                std::vector<DehumReferenceComparison> unknown;
+                const auto sample_cap=count*channels*n;
+                const auto study=dehum_gq_reference_nominal_study(*result,input,oracle,fs,0.,sample_cap);
+                QVERIFY(study&&study->records.size()==count&&study->unknown_receipts.size()==count);
+                rendered+=study->records.size();compared_samples+=sample_cap;
+                double minimum=0.;std::optional<std::size_t> nominal_best;
+                auto unknown=study->unknown_receipts;
                 for(std::size_t i=0;i<count;++i){
                     const auto& p=result->plans[i];
                     QCOMPARE(p.ordinal,i);
@@ -825,8 +833,14 @@ void ParametricEqTest::dehumReferenceGQ2NativeMatrix()
                     QCOMPARE(p.branch_ordinal,std::size_t{0});
                     QVERIFY(p.fundamental.has_value()==harmonic);
                     QVERIFY(!p.plan.sections.empty()&&p.plan.sections.size()<=2U);
-                    unknown.push_back({i,{},{}, {},{}});
+                    const auto& record=study->records[i];
+                    QCOMPARE(record.ordinal,i);
+                    QVERIFY(std::isfinite(record.score));
+                    if(record.score<minimum){minimum=record.score;nominal_best=i;}
+                    QVERIFY(unknown[i].ordinal==i&&!unknown[i].technical&&!unknown[i].spectral
+                        &&!unknown[i].local&&!unknown[i].certified_upper);
                 }
+                QVERIFY(study->nominal_best==nominal_best);
                 std::reverse(unknown.begin(),unknown.end());
                 const auto selection=dehum_reference_reconcile_receipts(*result,unknown,true,true,true,true);
                 QVERIFY(selection&&!selection->winner_ordinal&&selection->unresolved);
@@ -834,6 +848,9 @@ void ParametricEqTest::dehumReferenceGQ2NativeMatrix()
             }
     QCOMPARE(configs,std::size_t{24});
     QCOMPARE(plans,std::size_t{1728});
+    QCOMPARE(rendered,plans);
+    QCOMPARE(compared_samples,std::size_t{154728000});
+    qInfo("GQ2_NATIVE_NOMINAL_RENDER_MATRIX: 24 configurations, 1728 renders, 154728000 channel-frame comparisons, no certified winner");
 }
 
 void ParametricEqTest::dehumReferenceGQScanComposition()
