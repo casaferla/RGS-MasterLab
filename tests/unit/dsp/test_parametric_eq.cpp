@@ -719,6 +719,29 @@ void ParametricEqTest::dehumReferenceCommonGainAudition()
     auto damaged=fixed;damaged.back()=std::numeric_limits<double>::quiet_NaN();
     const std::array<std::span<const double>,2> bad{damaged,right};
     QVERIFY(!dehum_reference_audition(x,bad,44100,1,3,1,1,.5,true,20));
+    // Monitoring-only projection of the represented sample/gain pair.
+    using dehum_audition_detail::project_sample;
+    const auto tiny=std::numeric_limits<double>::denorm_min();
+    const auto sign=std::uint64_t{1}<<63;
+    const auto verify=[](double sample,double gain,std::uint64_t expected){
+        const auto v=project_sample(sample,gain);
+        QVERIFY(v.has_value());
+        QCOMPARE(std::bit_cast<std::uint64_t>(*v),expected);
+    };
+    verify(2.,.5,0x3ff0000000000000ULL);
+    verify(-1.5,.5,0xbfe8000000000000ULL);
+    verify(-0.,.5,sign);
+    verify(tiny,.5,0U);
+    verify(-tiny,.5,sign);
+    verify(3.*tiny,.5,2U);
+    verify(5.*tiny,.5,2U);
+    verify(std::nextafter((std::numeric_limits<double>::min)(),0.),1.,0x000fffffffffffffULL);
+    verify((std::numeric_limits<double>::min)(),1.,0x0010000000000000ULL);
+    verify(std::nextafter(1.,2.),.5,0x3fe0000000000001ULL);
+    QVERIFY(!project_sample(std::nextafter(1.,2.),std::nextafter(1.,0.)));
+    QVERIFY(!project_sample(std::numeric_limits<double>::infinity(),.5));
+    QVERIFY(!project_sample(.5,0.));
+    QVERIFY(!project_sample(.5,1.01));
     std::atomic<bool> cancel{true};
     QVERIFY(!dehum_reference_audition(x,y,44100,1,3,1,1,.5,true,20,&cancel));
 }

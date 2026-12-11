@@ -1,11 +1,47 @@
 #pragma once
 #include "dehum_reference_impact.hpp"
+#include <bit>
 
 namespace rgsml::dsp::internal {
 // AP2 private projection of an actual full-tap pair. Unscaled PCM
 // crops are preserved bitwise, gain is explicit metadata. The exact
 // gain*x overload comparison is performed before issuing the pair.
 // No playback, consent, render, independent gain or owner authority.
+namespace dehum_audition_detail {
+// Private study projection: round the exact common-gain product once
+// to binary64, independently of ambient FP rounding/FTZ. No transport.
+[[nodiscard]] inline std::optional<double> project_sample(double sample,double gain) noexcept {
+    using namespace dehum_impact_exact_detail;
+    if(!std::isfinite(sample)||!std::isfinite(gain)||gain<=0.||gain>1.)return {};
+    const auto a=delta(0.,sample),b=delta(0.,gain);
+    Energy p{},unity{};
+    unity[2148/32]=std::uint32_t{1}<<(2148%32);
+    if(!a||!b||!add_product(p,*a,*b)||compare(p,unity)>0)return {};
+    const auto sign=std::bit_cast<std::uint64_t>(sample)&(std::uint64_t{1}<<63);
+    const auto bit=[&p](std::size_t i) noexcept {
+        return ((p[i/32]>>(i%32))&std::uint32_t{1})!=0;
+    };
+    std::size_t high=2149;
+    while(high!=0&&!bit(high-1))--high;
+    if(high==0)return std::bit_cast<double>(sign);
+    --high;
+    const bool normal=high>=1126;
+    const auto shift=normal?high-52:std::size_t{1074};
+    std::uint64_t sig=0;
+    if(high>=shift)
+        for(std::size_t i=high+1;i>shift;--i)
+            sig=(sig<<1)|static_cast<std::uint64_t>(bit(i-1));
+    bool sticky=false;
+    for(std::size_t i=0;i<shift-1&&!sticky;++i)sticky=bit(i);
+    if(bit(shift-1)&&(sticky||(sig&1U)!=0))++sig;
+    if(!normal)return std::bit_cast<double>(sign|sig);
+    auto exponent=static_cast<std::uint64_t>(high-1125);
+    if(sig==(std::uint64_t{1}<<53)){sig>>=1;++exponent;}
+    const auto fraction=sig&((std::uint64_t{1}<<52)-1);
+    return std::bit_cast<double>(sign|(exponent<<52)|fraction);
+}
+}
+
 struct DehumReferenceAudition final {
     std::size_t begin,end;
     std::uint64_t native_rate;
