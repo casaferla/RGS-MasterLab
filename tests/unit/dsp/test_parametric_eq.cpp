@@ -8,6 +8,7 @@
 #include "../../../dsp/src/internal/dehum_reference_selection.hpp"
 #include "../../../dsp/src/internal/dc_reference_exact_sum.hpp"
 #include "../../../dsp/src/internal/dc_reference_measure.hpp"
+#include "../../../dsp/src/internal/dc_reference_bias_interval.hpp"
 #include "../../../dsp/src/internal/dehum_reference_search_budget.hpp"
 #include "../../../dsp/src/internal/dehum_reference_frequency.hpp"
 #include "../../../dsp/src/internal/dehum_reference_plan.hpp"
@@ -119,6 +120,7 @@ private slots:
     void dcReferenceExactContributionReducer();
     void dcReferenceExactMeanProjection();
     void dcReferenceExactSupportMeasurement();
+    void dcReferenceConditionalBiasInterval();
     void dehumHE1RecoveredProjection();
     void dehumHE1BoundedMultiSupportScan();
     void dehumRobustIntervalReference();
@@ -673,6 +675,62 @@ void ParametricEqTest::dehumHE1RecoveredProjection()
 
 
 
+
+
+void ParametricEqTest::dcReferenceConditionalBiasInterval()
+{
+    using namespace rgsml::dsp::internal;
+    const std::array<double,5> x{.25,.25,.5,.5,.5};
+    const std::array<std::span<const double>,1> source{x};
+    const std::array<DcReferenceSupport,2> supports{{{0,0,2},{0,2,5}}};
+    const auto measured=dc_reference_measure(source,44100,supports,2,5);
+    QVERIFY(measured&&measured->observations.size()==2U);
+    const std::array<std::optional<bool>,4> pass{true,true,true,true};
+    const std::array<DcReferenceResidualBounds,2> bounds{{
+        {supports[0],-.125,.125},{supports[1],.125,.375}}};
+    const auto out=dc_reference_bias_interval(measured->observations,bounds,0,pass);
+    QVERIFY(out&&out->state==DcReferenceBiasState::conditional_nonzero&&out->lower&&out->upper);
+    DcReferenceExactSum anchor;QVERIFY(anchor.add(.125,1));
+    const auto lo=dc_reference_bias_endpoint(anchor,0.);
+    DcReferenceExactSum high;QVERIFY(high.add(.375,1));
+    const auto hi=dc_reference_bias_endpoint(high,0.);
+    QVERIFY(lo&&hi);
+    QVERIFY(dc_reference_compare_bias(*lo,*out->lower)==0);
+    QVERIFY(dc_reference_compare_bias(*hi,*out->upper)==0);
+    auto wide=bounds;wide[0].upper=.25;wide[1].upper=.5;
+    const auto zero=dc_reference_bias_interval(measured->observations,wide,0,pass);
+    QVERIFY(zero&&zero->state==DcReferenceBiasState::zero_compatible);
+    auto disjoint=bounds;disjoint[1].lower=-1.;disjoint[1].upper=0.;
+    const auto bad=dc_reference_bias_interval(measured->observations,disjoint,0,pass);
+    QVERIFY(bad&&bad->state==DcReferenceBiasState::inconsistent);
+    for(auto& p:wide){p.lower=-1.;p.upper=1.;}
+    for(unsigned i=0;i<81;++i){
+        auto premises=pass;auto code=i;
+        for(auto& p:premises){const auto k=code%3;code/=3;p=k==0?std::optional<bool>{}:std::optional<bool>{k==2};}
+        const auto result=dc_reference_bias_interval(measured->observations,wide,0,premises);
+        QVERIFY(result);
+        QVERIFY(result->state==(i==80?DcReferenceBiasState::zero_compatible:DcReferenceBiasState::unavailable));
+    }
+    auto malformed=bounds;malformed[1].lower=1.;
+    auto missing=pass;missing[0]={};
+    QVERIFY(!dc_reference_bias_interval(measured->observations,malformed,0,missing));
+    QVERIFY(!dc_reference_bias_interval(measured->observations,bounds,1,pass));
+    const auto empty=dc_reference_bias_interval({}, {},0,pass);
+    QVERIFY(empty&&empty->state==DcReferenceBiasState::unavailable);
+    const auto tiny=std::numeric_limits<double>::denorm_min();
+    DcReferenceExactSum third;QVERIFY(third.add(tiny,3));QVERIFY(third.add(0.,3));QVERIFY(third.add(0.,3));
+    QVERIFY(third.mean_binary64()==0.);
+    const auto exact=dc_reference_bias_endpoint(third,0.);
+    const DcReferenceBiasEndpoint z{{false,{}},1};
+    QVERIFY(exact&&dc_reference_compare_bias(*exact,z)==1);
+    DcReferenceExactSum extreme;
+    const auto huge=(std::numeric_limits<double>::max)();
+    QVERIFY(extreme.add(huge,1));
+    const auto twice=dc_reference_bias_endpoint(extreme,-huge);
+    QVERIFY(twice&&dc_reference_compare_bias(*twice,*hi)==1);
+    std::atomic<bool> cancel{true};
+    QVERIFY(!dc_reference_bias_interval(measured->observations,bounds,0,pass,&cancel));
+}
 
 void ParametricEqTest::dcReferenceExactSupportMeasurement()
 {
