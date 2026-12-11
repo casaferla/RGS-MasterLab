@@ -228,10 +228,7 @@ jobs:
         env:
           QT_QPA_PLATFORM: offscreen
         run: |
-          $manifest=ctest --test-dir build-v3-native -C Release --show-only=json-v1 -R '^rgsml_l3_m10_p2_real_native_product_tests${{ matrix.os }}-${{ github.sha }}
-          path: build-v3-native/Testing/Temporary/LastTest.log
-          if-no-files-found: ignore
- | Out-String | ConvertFrom-Json
+          $manifest=ctest --test-dir build-v3-native -C Release --show-only=json-v1 -R '^rgsml_l3_m10_p2_real_native_product_tests$' | Out-String | ConvertFrom-Json
           if ($LASTEXITCODE -ne 0 -or $manifest.tests.Count -ne 1 -or $manifest.tests[0].name -ne 'rgsml_l3_m10_p2_real_native_product_tests') { throw 'V3_HOST_TARGET_MISSING' }
           $exe=$manifest.tests[0].command[0]
           if (!(Test-Path $exe)) { throw 'V3_HOST_EXECUTABLE_MISSING' }
