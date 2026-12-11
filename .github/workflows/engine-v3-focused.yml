@@ -124,20 +124,20 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'V3_P2_NATIVE_BUILD_FAILED' }
           & "$env:RUNNER_TEMP/v3-p2-native.exe"
           if ($LASTEXITCODE -ne 0) { throw 'V3_P2_NATIVE_WITNESS_FAILED' }
-      - name: Build and execute residual, finite-window and group calibration contracts (Linux)
+      - name: Build and execute residual, finite-window, group calibration and host attempt contracts (Linux)
         if: runner.os == 'Linux'
         shell: bash
         run: |
           set -euo pipefail
-          for test in residual_observation finite_window_prediction group_calibration; do
+          for test in residual_observation finite_window_prediction group_calibration attempt_observation; do
             c++ -std=c++20 -Wall -Wextra -Werror -I app/src/internal "tools/qualification/engine_v3/test_${test}.cpp" -o "$RUNNER_TEMP/v3-${test}"
             "$RUNNER_TEMP/v3-${test}"
           done
-      - name: Build and execute residual, finite-window and group calibration contracts (Windows)
+      - name: Build and execute residual, finite-window, group calibration and host attempt contracts (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          foreach ($test in @('residual_observation','finite_window_prediction','group_calibration')) {
+          foreach ($test in @('residual_observation','finite_window_prediction','group_calibration','attempt_observation')) {
             cl.exe /nologo /std:c++20 /EHsc /W4 /WX /Iapp/src/internal "tools/qualification/engine_v3/test_${test}.cpp" /Fe:"$env:RUNNER_TEMP/v3-${test}.exe"
             if ($LASTEXITCODE -ne 0) { throw "V3_BUILD_FAILED: $test" }
             & "$env:RUNNER_TEMP/v3-${test}.exe"
@@ -147,7 +147,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p v3-evidence
-          printf 'source=%s\nrunner=%s\ngate=existing-registry-budget-receipts-v3-contract-local-moments-complex-spectrum-dynamic-control-p2-music-residual-finite-window-group-calibration\nstatus=PASS\nnonrelease=true\n' "$GITHUB_SHA" "$RUNNER_OS" > v3-evidence/receipt.txt
+          printf 'source=%s\nrunner=%s\ngate=existing-registry-budget-receipts-v3-contract-local-moments-complex-spectrum-dynamic-control-p2-music-residual-finite-window-group-calibration-attempt-reconciliation\nstatus=PASS\nnonrelease=true\n' "$GITHUB_SHA" "$RUNNER_OS" > v3-evidence/receipt.txt
       - uses: actions/upload-artifact@v4
         with:
           name: v3-portable-${{ matrix.os }}-${{ github.sha }}
