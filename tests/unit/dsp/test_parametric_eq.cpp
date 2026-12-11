@@ -7,6 +7,7 @@
 #include "../../../dsp/src/internal/impulse_reference_observation.hpp"
 #include "../../../dsp/src/internal/dehum_reference_selection.hpp"
 #include "../../../dsp/src/internal/dc_reference_exact_sum.hpp"
+#include "../../../dsp/src/internal/dc_reference_measure.hpp"
 #include "../../../dsp/src/internal/dehum_reference_search_budget.hpp"
 #include "../../../dsp/src/internal/dehum_reference_frequency.hpp"
 #include "../../../dsp/src/internal/dehum_reference_plan.hpp"
@@ -117,6 +118,7 @@ private slots:
     void dehumReferenceGQNominalEvaluation();
     void dcReferenceExactContributionReducer();
     void dcReferenceExactMeanProjection();
+    void dcReferenceExactSupportMeasurement();
     void dehumHE1RecoveredProjection();
     void dehumHE1BoundedMultiSupportScan();
     void dehumRobustIntervalReference();
@@ -670,6 +672,52 @@ void ParametricEqTest::dehumHE1RecoveredProjection()
 
 
 
+
+
+void ParametricEqTest::dcReferenceExactSupportMeasurement()
+{
+    using namespace rgsml::dsp::internal;
+    const auto huge=(std::numeric_limits<double>::max)();
+    const auto tiny=std::numeric_limits<double>::denorm_min();
+    const std::array<double,5> left{huge,-huge,3*tiny,.75,.75};
+    const std::array<double,5> right{-1.,-1.,-.5,-.5,-0.};
+    const std::array<std::span<const double>,2> stereo{left,right};
+    const std::array<DcReferenceSupport,4> supports{{{0,0,3},{0,2,5},{0,3,5},{1,0,4}}};
+    for(auto rate:{44100ULL,48000ULL,88200ULL,96000ULL,176400ULL,192000ULL}){
+        const auto result=dc_reference_measure(stereo,rate,supports,4,12);
+        QVERIFY(result&&result->contributions==12U&&result->observations.size()==4U);
+        QCOMPARE(result->observations[0].rounded_mean,tiny);
+        QCOMPARE(result->observations[1].rounded_mean,.5);
+        QCOMPARE(result->observations[2].rounded_mean,.75);
+        QCOMPARE(result->observations[3].rounded_mean,-.75);
+        for(std::size_t i=0;i<supports.size();++i){
+            const auto& record=result->observations[i];
+            QVERIFY(record.support==supports[i]);
+            QCOMPARE(record.sum.count(),static_cast<std::uint64_t>(supports[i].end-supports[i].begin));
+        }
+    }
+    QVERIFY(!dc_reference_measure(stereo,44100,supports,3,12));
+    QVERIFY(!dc_reference_measure(stereo,44100,supports,4,11));
+    QVERIFY(!dc_reference_measure(stereo,32000,supports,4,12));
+    auto invalid=supports;invalid[1]=invalid[0];
+    QVERIFY(!dc_reference_measure(stereo,44100,invalid,4,12));
+    invalid=supports;std::swap(invalid[0],invalid[1]);
+    QVERIFY(!dc_reference_measure(stereo,44100,invalid,4,12));
+    invalid=supports;invalid[3].end=6;
+    QVERIFY(!dc_reference_measure(stereo,44100,invalid,4,12));
+    const auto empty=dc_reference_measure(stereo,44100,{},1,1);
+    QVERIFY(empty&&empty->observations.empty()&&empty->contributions==0U);
+    auto damaged=right;damaged.back()=std::numeric_limits<double>::infinity();
+    const std::array<std::span<const double>,2> invalid_source{left,damaged};
+    QVERIFY(!dc_reference_measure(invalid_source,44100,supports,4,12));
+    QVERIFY(!dc_reference_measure(invalid_source,44100,{},1,1));
+    const std::array<std::span<const double>,1> mono{left};
+    const auto m=dc_reference_measure(mono,44100,std::span<const DcReferenceSupport>(supports).first(3),3,8);
+    QVERIFY(m&&m->observations.size()==3U);
+    QVERIFY(!dc_reference_measure(mono,44100,supports,4,12));
+    std::atomic<bool> cancel{true};
+    QVERIFY(!dc_reference_measure(stereo,44100,supports,4,12,&cancel));
+}
 
 void ParametricEqTest::dcReferenceExactMeanProjection()
 {
