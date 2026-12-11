@@ -17,6 +17,7 @@
 #include "../../../dsp/src/internal/dehum_reference_impact_geometry.hpp"
 #include "../../../dsp/src/internal/dehum_reference_impact.hpp"
 #include "../../../dsp/src/internal/dehum_reference_audition.hpp"
+#include "../../../dsp/src/internal/dehum_reference_review.hpp"
 #include "../../../app/src/internal/rp_dehum_gq_reference.hpp"
 #include "../../../analysis/src/internal/dehum_he1_reference.hpp"
 #include "../../../dsp/src/internal/dehum_robust_interval.hpp"
@@ -127,6 +128,7 @@ private slots:
     void dehumReferenceImpactNativeGeometry();
     void dehumReferenceExactImpact();
     void dehumReferenceCommonGainAudition();
+    void dehumReferenceReviewRoutes();
     void dehumHE1RecoveredProjection();
     void dehumHE1BoundedMultiSupportScan();
     void dehumRobustIntervalReference();
@@ -685,6 +687,72 @@ void ParametricEqTest::dehumHE1RecoveredProjection()
 
 
 
+
+void ParametricEqTest::dehumReferenceReviewRoutes()
+{
+    using namespace rgsml::dsp::internal;
+    using R=DehumReferenceReviewRoute;
+    using S=DehumReferenceReviewState;
+    DehumReferenceReviewPremises base{};
+    base.complete=base.current=base.exact_binding=base.candidate_present=true;
+    base.private_render_verified=base.review_authorized=true;
+    base.independent_risk_policy=base.risk_admissible=true;
+    base.technical=base.spectral=base.local=true;
+    base.certified_selector_winner=base.independent_causal_evidence=true;
+    base.certified_upper=-.125;
+    base.exact_human_intent=base.independent_impact_policy=true;
+    base.impact=true;
+    for(auto route:{R::certified,R::explicit_intent}){
+        for(unsigned mask=0;mask<32U;++mask){
+            auto p=base;
+            p.complete=(mask&1U)!=0;
+            p.current=(mask&2U)!=0;
+            p.exact_binding=(mask&4U)!=0;
+            p.cancelled=(mask&8U)!=0;
+            p.candidate_present=(mask&16U)!=0;
+            const auto expected=(mask&15U)!=7U?S::withhold:
+                p.candidate_present?S::review_required:S::no_candidate;
+            QVERIFY(classify_dehum_reference_review(route,p)==expected);
+        }
+        for(unsigned mask=0;mask<32U;++mask){
+            auto p=base;
+            p.private_render_verified=(mask&1U)!=0;
+            p.review_authorized=(mask&2U)!=0;
+            p.independent_risk_policy=(mask&4U)!=0;
+            p.risk_admissible=(mask&8U)!=0;
+            p.contrary_evidence=(mask&16U)!=0;
+            QVERIFY(classify_dehum_reference_review(route,p)==
+                (mask==15U?S::review_required:S::abstain));
+        }
+        const std::array<std::optional<bool>,3> vals{std::nullopt,false,true};
+        for(auto tech:vals)for(auto spec:vals)for(auto loc:vals){
+            auto p=base;p.technical=tech;p.spectral=spec;p.local=loc;
+            const auto expected=tech==true&&spec==true&&loc==true?
+                S::review_required:S::abstain;
+            QVERIFY(classify_dehum_reference_review(route,p)==expected);
+        }
+    }
+    auto p=base;p.certified_upper.reset();
+    QVERIFY(classify_dehum_reference_review(R::certified,p)==S::abstain);
+    QVERIFY(classify_dehum_reference_review(R::explicit_intent,p)==S::review_required);
+    p.certified_upper=0.;
+    QVERIFY(classify_dehum_reference_review(R::certified,p)==S::abstain);
+    p.certified_upper=std::numeric_limits<double>::quiet_NaN();
+    QVERIFY(classify_dehum_reference_review(R::certified,p)==S::abstain);
+    p=base;p.independent_causal_evidence=false;
+    QVERIFY(classify_dehum_reference_review(R::certified,p)==S::abstain);
+    p=base;p.certified_selector_winner=false;
+    QVERIFY(classify_dehum_reference_review(R::certified,p)==S::abstain);
+    p=base;p.exact_human_intent=false;
+    QVERIFY(classify_dehum_reference_review(R::explicit_intent,p)==S::abstain);
+    QVERIFY(classify_dehum_reference_review(R::certified,p)==S::review_required);
+    p=base;p.independent_impact_policy=false;
+    QVERIFY(classify_dehum_reference_review(R::explicit_intent,p)==S::abstain);
+    p=base;p.impact.reset();
+    QVERIFY(classify_dehum_reference_review(R::explicit_intent,p)==S::abstain);
+    p.impact=false;
+    QVERIFY(classify_dehum_reference_review(R::explicit_intent,p)==S::abstain);
+}
 
 void ParametricEqTest::dehumReferenceCommonGainAudition()
 {
