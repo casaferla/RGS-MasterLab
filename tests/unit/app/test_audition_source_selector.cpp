@@ -19,6 +19,7 @@
 #include "internal/rp_raw_allocation_coordinator.hpp"
 #include "internal/rp_product_raw_session.hpp"
 #include "internal/rp_dehum_gq_leased_study.hpp"
+#include "internal/rp_dehum_gq_native_tap.hpp"
 #include "audition_source_selector.hpp"
 #include "gold_selection_view_model.hpp"
 #include "playback_transport_view_model.hpp"
@@ -2084,6 +2085,17 @@ void AuditionSourceSelectorTest::rpDehumH1AsyncStereoLifecycle()
     const auto raw=selector.raw_source_snapshot();
     QVERIFY(raw&&raw->pcm);
     const auto rawDigest=rp_native_pcm_sha256_v1(raw->pcm->view());
+    const auto tap=RpDehumGQNativeTap::capture(selector,source,fanout,41U);
+    QVERIFY(tap&&tap->current(selector,source,fanout,41U));
+    QVERIFY(!tap->current(selector,source,fanout,42U));
+    QVERIFY(!RpDehumGQNativeTap::capture(selector,source,fanout,0U));
+    QVERIFY(tap->native_view().absolute_range()==full);
+    QCOMPARE(rp_native_pcm_sha256_v1(tap->native_view()),digest);
+    for(std::size_t ch=0;ch<2;++ch){
+        const auto captured=tap->native_view().channel(ch);
+        const auto actual=prepared->view().channel(ch);
+        QVERIFY(captured&&actual&&captured.value()->data()==actual.value()->data());
+    }
     const std::vector<double> frequencies{3000.0,6000.0};
     const auto start=[&](bool admitted,bool idle,bool pair){
         const auto observation=sample();
@@ -2141,6 +2153,10 @@ void AuditionSourceSelectorTest::rpDehumH1AsyncStereoLifecycle()
     QTRY_VERIFY((h1.poll(true),!h1.busy()));
     QVERIFY(h1.state()==State::stale&&!h1.current()&&!activity->load());
     QVERIFY(!RpDehumH1Projection::from_current(h1));
+    QVERIFY(!tap->current(selector,source,fanout,41U));
+    QCOMPARE(rp_native_pcm_sha256_v1(tap->native_view()),digest);
+    const auto replacement=RpDehumGQNativeTap::capture(selector,source,fanout,42U);
+    QVERIFY(replacement&&replacement->current(selector,source,fanout,42U));
 }
 
 void AuditionSourceSelectorTest::rpDehumScratchSharesExistingLedger()
