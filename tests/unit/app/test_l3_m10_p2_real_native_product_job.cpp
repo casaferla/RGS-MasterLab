@@ -1,5 +1,6 @@
 #include "internal/l3_canonical_host_final_assessment.hpp"
 #include "internal/engine_v3/host_binding_receipt_projection.hpp"
+#include "internal/engine_v3/translated_gain_threshold_proposal.hpp"
 #include "internal/l3_canonical_host_engine_result_shape.hpp"
 #include "internal/l3_canonical_gain_hypotheses.hpp"
 #include "internal/l3_canonical_headroom_gain.hpp"
@@ -5771,6 +5772,44 @@ private slots:
         QVERIFY(!canonical::decode_coordinates(*base,*center,stale,u));
         stale=*inv;stale.bindings[0].initial_physical+=1.0;
         QVERIFY(!canonical::decode_coordinates(*base,*center,stale,u));
+    }
+    void v3TranslatedGainThresholdProposalPreservesPermissions() {
+        namespace v3=a::engine_v3;
+        const auto base=canonical_fixture();QVERIFY(base);
+        const auto gain=dsp::GainParameters::create(3.0);
+        const auto comp=dsp::CompressorParameters::create(dsp::CompressorDetectorMode::RMS,
+            dsp::CompressorChannelLink::LINKED_MAX,-20.0,1.5,6.0,30.0,200.0,50.0,5.0,100.0,0.0);
+        QVERIFY(gain&&comp);
+        const std::array<canonical::SlotEdit,2> edits{{
+            {canonical::Slot::input_gain,base->bindings[0].instance_id,*gain.value(),false},
+            {canonical::Slot::compressor,base->bindings[4].instance_id,*comp.value(),false}}};
+        const auto center=canonical::draft(*base,edits);QVERIFY(center);
+        using F=a::m09_frozen::NativeField;
+        const std::array<canonical::CoordinateRequest,2> reqs{{
+            {canonical::Slot::input_gain,edits[0].instance,F::gain_db,{},{},{}},
+            {canonical::Slot::compressor,edits[1].instance,F::threshold_dbfs,{},{},{}}}};
+        canonical::SeedPermissions allow;allow.allow_payload_change.fill(true);allow.allow_activation.fill(true);
+        const auto inv=canonical::search_coordinates(*base,*center,reqs,48000,allow);QVERIFY(inv);
+        for(double delta:{-1.0,1.0}){
+            const auto draft=v3::translated_gain_threshold_proposal(*base,*center,*inv,0U,1U,delta,allow);
+            QVERIFY(draft);
+            QVERIFY(std::abs(std::get<dsp::GainParameters>(draft->bindings[0].parameters).gain_db()-(3.0+delta))<1e-12);
+            const auto& next=std::get<dsp::CompressorParameters>(draft->bindings[4].parameters);
+            QVERIFY(std::abs(next.threshold_dbfs()-(-20.0+delta))<1e-12);
+            QCOMPARE(next.ratio(),comp.value()->ratio());
+            for(std::size_t i=0;i<draft->bindings.size();++i){
+                QVERIFY(draft->chain.instances()[i]==center->chain.instances()[i]);
+                if(i!=0U&&i!=4U)QVERIFY(draft->bindings[i]==center->bindings[i]);
+            }
+        }
+        QVERIFY(!v3::translated_gain_threshold_proposal(*base,*center,*inv,0U,1U,0.0,allow));
+        QVERIFY(!v3::translated_gain_threshold_proposal(*base,*center,*inv,0U,1U,100.0,allow));
+        QVERIFY(!v3::translated_gain_threshold_proposal(*base,*center,*inv,1U,0U,-1.0,allow));
+        auto tampered=*inv;tampered.bindings[0].initial_u=0.1;
+        QVERIFY(!v3::translated_gain_threshold_proposal(*base,*center,tampered,0U,1U,-1.0,allow));
+        allow.allow_payload_change[4]=false;
+        QVERIFY(!v3::translated_gain_threshold_proposal(*base,*center,*inv,0U,1U,-1.0,allow));
+        QVERIFY(base->matches(base->chain,base->bindings));
     }
     void canonicalGainCoupledProbesPreserveCenterAndOrdinaryIds() {
         const auto base=canonical_fixture(false);QVERIFY(base);
