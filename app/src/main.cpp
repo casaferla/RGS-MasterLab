@@ -2001,6 +2001,8 @@ int main(int argc, char* argv[])
                         auto* measurement=evidenceWindow->findChild<QQuickItem*>(QStringLiteral("rpDehumH1Measurement"));
                         auto* insight=evidenceWindow->findChild<QQuickItem*>(QStringLiteral("autoHealMathInsightDiagram"));
                         auto* insightStatus=evidenceWindow->findChild<QQuickItem*>(QStringLiteral("autoHealMathInsightStatus"));
+                        auto* humIndicator=evidenceWindow->findChild<QQuickItem*>(QStringLiteral("autoHealIndicator_HUM"));
+                        auto* dcContext=evidenceWindow->findChild<QQuickItem*>(QStringLiteral("autoHealMathInsightContext"));
                         QVariant geometry;
                         const auto image=evidenceWindow->grabWindow();
                         const bool saved=!image.isNull()&&image.save(
@@ -2011,6 +2013,9 @@ int main(int argc, char* argv[])
                             insight&&insightStatus&&insight->isVisible()&&insightStatus->isVisible()&&
                             insight->property("source").toUrl().fileName()==QStringLiteral("DH-01.svg")&&
                             insightStatus->property("text").toString()==QStringLiteral("HUM · OBSERVATION")&&
+                            humIndicator&&humIndicator->isVisible()&&
+                            humIndicator->property("activity").toString()==QStringLiteral("inactive")&&
+                            dcContext&&!dcContext->isVisible()&&
                             status->property("text").toString()==rpH1Readout.status_text()&&
                             measurement->property("text").toString()==rpH1Readout.measurement_text()&&
                             !rpH1Readout.measurement_text().isEmpty()&&
@@ -2051,11 +2056,23 @@ int main(int argc, char* argv[])
             QVariant check;
             auto* status=window->findChild<QQuickItem*>(QStringLiteral("rpDehumH1Status"));
             auto* measurement=window->findChild<QQuickItem*>(QStringLiteral("rpDehumH1Measurement"));
+            auto* insight=window->findChild<QQuickItem*>(QStringLiteral("autoHealMathInsightDiagram"));
+            auto* insightStatus=window->findChild<QQuickItem*>(QStringLiteral("autoHealMathInsightStatus"));
+            auto* dcContext=window->findChild<QQuickItem*>(QStringLiteral("autoHealMathInsightContext"));
+            auto* humIndicator=window->findChild<QQuickItem*>(QStringLiteral("autoHealIndicator_HUM"));
+            auto* dcIndicator=window->findChild<QQuickItem*>(QStringLiteral("autoHealIndicator_DC"));
             const auto shot=window->grabWindow();
             const bool saved=!shot.isNull()&&shot.save(h1LayoutDir+QStringLiteral("/minimum-autoheal-h1-idle.png"),"PNG");
             const bool ok=window->width()==1184&&window->height()==688&&status&&status->isVisible()&&
                 status->property("text").toString()==rpH1Readout.status_text()&&
                 measurement&&!measurement->isVisible()&&
+                insight&&!insight->isVisible()&&insight->property("source").toUrl().isEmpty()&&
+                insightStatus&&insightStatus->isVisible()&&
+                insightStatus->property("text").toString()==QStringLiteral("Unavailable")&&
+                dcContext&&!dcContext->isVisible()&&
+                humIndicator&&dcIndicator&&humIndicator->isVisible()&&dcIndicator->isVisible()&&
+                humIndicator->property("activity").toString()==QStringLiteral("inactive")&&
+                dcIndicator->property("activity").toString()==QStringLiteral("inactive")&&
                 QMetaObject::invokeMethod(panel,"verifyAmountLayout",Q_RETURN_ARG(QVariant,check))&&
                 check.toBool()&&saved;
             std::fprintf(stdout,"RP_H1_IDLE_GUI_LAYOUT=%s\n",ok?"PASS":"FAIL");
