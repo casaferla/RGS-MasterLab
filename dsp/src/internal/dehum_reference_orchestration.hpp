@@ -3,6 +3,7 @@
 #include "dehum_reference_search_budget.hpp"
 #include "dehum_reference_plan.hpp"
 #include "dehum_reference_selection.hpp"
+#include "dehum_reference_strict_benefit.hpp"
 
 namespace rgsml::dsp::internal {
 // GQ1 private HE2 stage: explicit series in support-major/channel-minor
@@ -147,6 +148,49 @@ dehum_reference_compose_gh(DehumReferenceHE2Search search,
         if(stopped()||!out.budget.charge({0,0,0,0,0,0,out.plans.size()}))return {};
         return out;
     }catch(...){return {};}
+}
+
+// Private RE1/S-B receipt adapter. The caller supplies the actual full
+// native pair and independently justified evidence and hard-gate inputs.
+// No provenance or owner authentication, rendering, policy issuance,
+// nominal-to-certified promotion, or publication is performed here.
+struct DehumReferenceReceiptPremises final {
+    bool exact_study_binding,complete,current,actual_pair_verified,independent_bound;
+    std::optional<bool> technical,spectral,local;
+};
+[[nodiscard]] inline std::optional<DehumReferenceComparison>
+dehum_reference_pair_receipt(std::size_t ordinal,
+    std::span<const std::span<const double>> x,
+    std::span<const std::span<const double>> y,
+    std::span<const std::span<const double>> estimated_hum,
+    double radius,std::size_t sample_cap,
+    const DehumReferenceReceiptPremises& premises,
+    const std::atomic<bool>* cancellation=nullptr)
+{
+    const auto stopped=[cancellation]{return cancellation&&cancellation->load(std::memory_order_acquire);};
+    if(stopped()||!premises.exact_study_binding||!premises.complete||!premises.current||
+       !premises.actual_pair_verified||(x.size()!=1&&x.size()!=2)||
+       x.size()!=y.size()||x.size()!=estimated_hum.size()||x.front().empty()||
+       x.front().size()>sample_cap/x.size()||!std::isfinite(radius)||radius<0.)return {};
+    const auto frames=x.front().size();
+    for(std::size_t ch=0;ch<x.size();++ch)
+        if(x[ch].size()!=frames||y[ch].size()!=frames||estimated_hum[ch].size()!=frames)return {};
+    DehumReferenceComparison result{ordinal,premises.technical,premises.spectral,premises.local,{}};
+    if(!premises.independent_bound){
+        // No independently justified radius/profile: retain UNKNOWN,
+        // never infer a zero radius or certify a nominal result.
+        for(std::size_t ch=0;ch<x.size();++ch)
+            for(std::size_t i=0;i<frames;++i)
+                if(stopped()||!std::isfinite(x[ch][i])||!std::isfinite(y[ch][i])||
+                   !std::isfinite(estimated_hum[ch][i]))return {};
+        if(stopped())return {};
+        return result;
+    }
+    const auto exact=dehum_reference_strict_benefit_planar(x,y,estimated_hum,radius,
+        sample_cap,true,cancellation,true);
+    if(!exact||stopped())return {};
+    result.certified_upper=exact->finite_upper;
+    return result; // conditional mathematical study receipt only
 }
 
 // GQ1 complete receipt reconciliation for a single PRIVATE integrated

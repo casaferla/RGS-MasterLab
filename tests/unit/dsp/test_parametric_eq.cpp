@@ -1498,6 +1498,48 @@ void ParametricEqTest::dehumReferenceCompleteGQReceipts()
     QVERIFY(!dehum_reference_reconcile_receipts(damaged,receipts,true,true,true,true));
     std::atomic<bool> cancel{true};
     QVERIFY(!dehum_reference_reconcile_receipts(*search,receipts,true,true,true,true,&cancel));
+    // Integrate the exact numerical receipt with the existing selector,
+    // using actual full-origin renders of the same immutable study tap.
+    std::array<double,100> hum{};
+    for(std::size_t i=0;i<hum.size();++i)
+        hum[i]=.25*std::sin(2.*std::numbers::pi_v<double>*50.*static_cast<double>(i)/44100.);
+    const std::array<std::span<const double>,1> pcm{hum};
+    const DehumReferenceReceiptPremises admitted{true,true,true,true,true,true,true,true};
+    std::array<DehumReferenceComparison,3> measured{};
+    std::optional<std::size_t> best_ordinal;
+    double best_upper=0.;
+    for(const auto& item:search->plans){
+        const auto& p=item.plan;
+        const auto rendered=dehum_reference_crop(pcm,44100.,p.routing,p.sections,p.region,0,100);
+        QVERIFY(rendered&&rendered->size()==1U);
+        const std::array<std::span<const double>,1> output{(*rendered)[0]};
+        const auto receipt=dehum_reference_pair_receipt(item.ordinal,pcm,output,pcm,
+            0.,100,admitted);
+        QVERIFY(receipt&&receipt->certified_upper);
+        const auto direct=dehum_reference_strict_benefit(hum,(*rendered)[0],hum,0.,100,true,nullptr,true);
+        QVERIFY(direct&&direct->finite_upper==receipt->certified_upper);
+        measured[item.ordinal]=*receipt;
+        if(*receipt->certified_upper<best_upper){
+            best_upper=*receipt->certified_upper;best_ordinal=item.ordinal;
+        }
+    }
+    QVERIFY(best_ordinal.has_value());
+    const auto scored=evaluate(measured);
+    QVERIFY(scored&&scored->winner_ordinal==best_ordinal&&!scored->unresolved);
+    std::reverse(measured.begin(),measured.end());
+    const auto reversed=evaluate(measured);
+    QVERIFY(reversed&&reversed->winner_ordinal==best_ordinal&&!reversed->unresolved);
+    const auto no_op=dehum_reference_pair_receipt(0,pcm,pcm,pcm,0.,100,admitted);
+    QVERIFY(no_op&&no_op->certified_upper==0.);
+    auto absent=admitted;absent.independent_bound=false;
+    const auto unknown=dehum_reference_pair_receipt(0,pcm,pcm,pcm,0.,100,absent);
+    QVERIFY(unknown&&!unknown->certified_upper);
+    absent=admitted;absent.current=false;
+    QVERIFY(!dehum_reference_pair_receipt(0,pcm,pcm,pcm,0.,100,absent));
+    absent=admitted;absent.actual_pair_verified=false;
+    QVERIFY(!dehum_reference_pair_receipt(0,pcm,pcm,pcm,0.,100,absent));
+    QVERIFY(!dehum_reference_pair_receipt(0,pcm,pcm,pcm,0.,99,admitted));
+    QVERIFY(!dehum_reference_pair_receipt(0,pcm,pcm,pcm,0.,100,admitted,&cancel));
     for(auto& row:receipts){row.technical={};row.spectral={};row.local={};row.certified_upper={};}
     selected=evaluate(receipts);
     QVERIFY(selected&&!selected->winner_ordinal&&selected->unresolved);
