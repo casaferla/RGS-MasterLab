@@ -720,6 +720,23 @@ void ParametricEqTest::dehumReferenceStrictBenefit()
     const std::array<double,2> xx{1.,-1.},yy{0.,0.},hh{1.,-1.};
     check(xx,yy,hh,.5,true,true);
     check(xx,yy,hh,1.,true,false);
+    const auto projection=[](std::span<const double> a,std::span<const double> b,
+        std::span<const double> hum,double r,std::optional<std::uint64_t> expected){
+        const auto out=dehum_reference_strict_benefit(a,b,hum,r,a.size(),true,nullptr,true);
+        QVERIFY(out);
+        QCOMPARE(out->finite_negative_upper.has_value(),expected.has_value());
+        if(expected)QCOMPARE(std::bit_cast<std::uint64_t>(*out->finite_negative_upper),*expected);
+    };
+    projection(x,y,h,0.,0xbff0000000000000ULL);
+    projection(x,y,h,.25,0xbfe0000000000000ULL);
+    projection(x,y,h,.5,{});
+    projection(x,y,h,std::nextafter(.5,0.),0xbca0000000000000ULL);
+    projection(xx,yy,hh,.5,0xbfe2bec333018866ULL);
+    projection(small,y,small,0.,{});
+    projection(big,y,big,0.,0xffefffffffffffffULL);
+    projection(x,x,h,0.,{});
+    projection(x,y,clean,0.,{});
+    QVERIFY(!dehum_reference_strict_benefit(x,y,h,0.,1,true)->finite_negative_upper);
     // Opposite signed cross terms exactly cancel.
     const std::array<double,2> mixed{1.,1.};
     check(xx,yy,mixed,0.,true,false);
