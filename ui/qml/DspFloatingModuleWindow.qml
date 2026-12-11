@@ -10,6 +10,10 @@ Window {
     id: root
     objectName: "dspFloatingModuleWindow"
     property Item editorTarget: null
+    // AutoHeal uses the same native shell, with its existing single
+    // editor explicitly reparented instead of the Mastering proxy.
+    property bool directEditorParenting: false
+    readonly property alias directEditorSurface: directSurface
     property string moduleInstanceId: ""
     property string moduleTitle: "Module"
     property color familyAccent: "#718092"
@@ -20,6 +24,7 @@ Window {
     // Extra fixed-size header and controls need a real per-module minimum.
     readonly property int safeEditorWidth: {
         switch (editorKind) {
+        case "AUTOHEAL": return 480
         case "INPUT_GAIN": return 700
         case "PARAMETRIC_EQ":
         case "DYNAMIC_EQ": return 940
@@ -34,6 +39,7 @@ Window {
     }
     readonly property int safeEditorHeight: {
         switch (editorKind) {
+        case "AUTOHEAL": return 300
         case "INPUT_GAIN": return 500
         case "PARAMETRIC_EQ":
         case "DYNAMIC_EQ": return 620
@@ -98,12 +104,19 @@ Window {
             color: root.familyAccent
         }
     }
+    Item {
+        id: directSurface
+        objectName: "directFloatingEditorSurface"
+        anchors.fill: parent
+        anchors.margins: 10
+        visible: root.directEditorParenting
+    }
     LayoutItemProxy {
         id: floatingProxy
         objectName: "dspFloatingEditorProxy"
         anchors.fill: parent
         anchors.margins: 10
-        visible: root.detached && root.editorTarget !== null
-        target: root.editorTarget
+        visible: !root.directEditorParenting && root.detached && root.editorTarget !== null
+        target: root.directEditorParenting ? null : root.editorTarget
     }
 }

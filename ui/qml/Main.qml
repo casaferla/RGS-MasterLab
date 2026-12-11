@@ -47,9 +47,14 @@ ApplicationWindow {
         denoise: "#86BFA5", dehiss: "#8FC5D0", declick: "#D9949F", decrackle: "#B7B6DC"
     })
     property bool autoHealDetached: false
+    property real autoHealDockReferenceWidth: 0
+    property real autoHealDockReferenceHeight: 0
     function detachAutoHealEditor() {
         if (root.masteringWorkspace || root.autoHealDetached) return
+        root.autoHealDockReferenceWidth = Math.max(0, Math.ceil(rpUnifiedEditor.width))
+        root.autoHealDockReferenceHeight = Math.max(0, Math.ceil(rpUnifiedEditor.height))
         root.autoHealDetached = true
+        Qt.callLater(function() { rpFloatingWindow.focusExisting() })
     }
     function dockAutoHealEditor() {
         root.autoHealDetached = false
@@ -3989,26 +3994,25 @@ ApplicationWindow {
                             }
                         }
                     }
-                    Window {
+                    DspFloatingModuleWindow {
                         id: rpFloatingWindow
                         objectName: "autoHealFloatingWindow"
-                        title: "RGS MasterLab · AutoHeal"
-                        width: 720
-                        height: 440
-                        minimumWidth: 480
-                        minimumHeight: 300
-                        color: root.surface
-                        transientParent: root
-                        visible: root.autoHealDetached && !root.masteringWorkspace
-                        onClosing: function(close) {
-                            close.accepted = false
-                            root.dockAutoHealEditor()
-                        }
+                        editorTarget: rpUnifiedEditor
+                        directEditorParenting: true
+                        moduleInstanceId: "AUTOHEAL"
+                        moduleTitle: "AutoHeal"
+                        editorKind: "AUTOHEAL"
+                        familyAccent: workspaceAccentTheme.rpPrimary
+                        dockReferenceWidth: root.autoHealDockReferenceWidth
+                        dockReferenceHeight: root.autoHealDockReferenceHeight
+                        detached: root.autoHealDetached
+                        workspaceVisible: !root.masteringWorkspace
+                        onRedockRequested: function(id) { root.dockAutoHealEditor() }
                     }
                     AutoHealEditor {
                         id: rpUnifiedEditor
                         objectName: "autoHealUnifiedEditor"
-                        parent: root.autoHealDetached ? rpFloatingWindow.contentItem : rpEditorSurface
+                        parent: root.autoHealDetached ? rpFloatingWindow.directEditorSurface : rpEditorSurface
                         anchors.fill: parent
                         visible: !root.masteringWorkspace
                         detached: root.autoHealDetached

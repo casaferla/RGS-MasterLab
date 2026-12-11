@@ -3133,9 +3133,15 @@ int main(int argc, char* argv[])
             const bool detachHeal=QMetaObject::invokeMethod(win,"detachAutoHealEditor");
             settleWorkspace();
             QPointer<QQuickWindow> healWindow=unified?unified->window():nullptr;
+            auto* healFloatingSurface=healWindow
+                ?healWindow->findChild<QQuickItem*>(QStringLiteral("directFloatingEditorSurface")):nullptr;
             const bool floatingHeal=initialDock&&detachHeal&&healWindow&&healWindow.data()!=win&&
                 healWindow->objectName()==QStringLiteral("autoHealFloatingWindow")&&healWindow->isVisible()&&
-                unified->parentItem()==healWindow->contentItem()&&invokeCheck("verifyAmountLayout");
+                healFloatingSurface&&unified->parentItem()==healFloatingSurface&&
+                healFloatingSurface->window()==healWindow.data()&&healWindow->transientParent()==nullptr&&
+                healWindow->minimumWidth()>=static_cast<int>(win->property("autoHealDockReferenceWidth").toDouble())+20&&
+                healWindow->minimumHeight()>=static_cast<int>(win->property("autoHealDockReferenceHeight").toDouble())+20&&
+                invokeCheck("verifyAmountLayout");
             bool healShot=false;
             if(floatingHeal){
                 const auto shot=healWindow->grabWindow();
