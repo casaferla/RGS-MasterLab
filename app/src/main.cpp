@@ -1928,7 +1928,7 @@ int main(int argc, char* argv[])
                         if(!timedOut){
                             timedOut=true;
                             const auto progress=rpH1Coordinator.worker_progress();
-                            std::fprintf(stdout,"RP_H1_TIMEOUT state=%u stage=%u started=%u finished=%u idle=%u outstanding=%zu baseline=%zu\\n",
+                            std::fprintf(stdout,"RP_H1_TIMEOUT state=%u stage=%u started=%u finished=%u idle=%u outstanding=%zu baseline=%zu\n",
                                 static_cast<unsigned>(rpH1Coordinator.state()),progress.stage,progress.started,progress.finished,
                                 stillIdle?1U:0U,rpRawSession.outstanding(),baseline);
                             rpH1Coordinator.discard(); // request cooperative cancellation, not completed release
@@ -1939,7 +1939,7 @@ int main(int argc, char* argv[])
                     }
                     if(timedOut){
                         const auto progress=rpH1Coordinator.worker_progress();
-                        std::fprintf(stdout,"RP_H1_TIMEOUT_DRAIN=%s stage=%u started=%u finished=%u outstanding=%zu baseline=%zu\\n",
+                        std::fprintf(stdout,"RP_H1_TIMEOUT_DRAIN=%s stage=%u started=%u finished=%u outstanding=%zu baseline=%zu\n",
                             !rpH1Coordinator.busy()&&rpRawSession.outstanding()==baseline?"PASS":"FAIL",
                             progress.stage,progress.started,progress.finished,rpRawSession.outstanding(),baseline);
                     }
@@ -1976,7 +1976,7 @@ int main(int argc, char* argv[])
                             QMetaObject::invokeMethod(panel,"verifyAmountLayout",Q_RETURN_ARG(QVariant,geometry))&&geometry.toBool();
                         std::fprintf(stdout,"RP_H1_MEASURED_GUI_LAYOUT=%s\n",guiOk?"PASS":"FAIL");
                     }
-                    std::fprintf(stdout,"RP_H1_FINAL state=%u busy=%u projection=%u receipt=%u idle=%u outstanding=%zu baseline=%zu\\n",
+                    std::fprintf(stdout,"RP_H1_FINAL state=%u busy=%u projection=%u receipt=%u idle=%u outstanding=%zu baseline=%zu\n",
                         static_cast<unsigned>(rpH1Coordinator.state()),rpH1Coordinator.busy()?1U:0U,
                         projection?1U:0U,receipt?1U:0U,stillIdle?1U:0U,rpRawSession.outstanding(),baseline);
                     rpH1Coordinator.discard();
