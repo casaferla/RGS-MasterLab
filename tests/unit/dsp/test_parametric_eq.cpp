@@ -1497,6 +1497,7 @@ void ParametricEqTest::dehumReferenceGQConditionalEvaluation()
         return DehumGQStudyGates{true,true,true};
     };
     for(std::size_t lanes:{1U,4U,8U,16U}){
+        playback.publish(true);
         const DehumGQStudyDispatch dispatch{executor,
             {&parallel_cancel,&playback,true,Profile::high_performance},lanes,true,true};
         const auto parallel=dehum_gq_reference_conditional_study(*search,pcm,pcm,
@@ -1515,19 +1516,75 @@ void ParametricEqTest::dehumReferenceGQConditionalEvaluation()
         QCOMPARE(total,std::size_t{3});
         QCOMPARE(parallel->batches.size(),lanes==1?std::size_t{3}:std::size_t{1});
     }
+    // Full requested widths and a nondivisible tail on a genuine GH
+    // family. Short tap bounds the synthetic witness runtime.
+    constexpr std::size_t short_n=32,wide_count=17;
+    auto wide_budget=budget;
+    wide_budget.caps[4]=wide_budget.caps[5]=wide_budget.caps[6]=wide_count;
+    const auto wide_he=dehum_reference_compose_he2(f,series,1,1,44100,1,wide_budget);
+    QVERIFY(wide_he);
+    auto wide_branches=branches;
+    wide_branches[0].divisions=16;
+    wide_branches[0].scopes={{short_n,0,short_n,0,0}};
+    const auto wide=dehum_reference_compose_gh(*wide_he,wide_branches,44100,
+        audio::ChannelLayout::MONO_C,short_n);
+    QVERIFY(wide&&wide->plans.size()==wide_count);
+    const std::array<std::span<const double>,1> short_pcm{std::span<const double>(hum).first(short_n)};
+    const auto baseline=dehum_gq_reference_conditional_study(*wide,short_pcm,short_pcm,
+        44100,0.,wide_count*short_n,admitted,pass);
+    QVERIFY(baseline&&baseline->receipts.size()==wide_count);
+    for(std::size_t lanes:{1U,4U,8U,16U}){
+        playback.publish(true);
+        const DehumGQStudyDispatch dispatch{executor,
+            {&parallel_cancel,&playback,true,Profile::high_performance},lanes,true,true};
+        const auto trial=dehum_gq_reference_conditional_study(*wide,short_pcm,short_pcm,
+            44100,0.,wide_count*short_n,admitted,pass,&parallel_cancel,&dispatch);
+        QVERIFY(trial&&trial->selection.winner_ordinal==baseline->selection.winner_ordinal&&
+            trial->selection.unresolved==baseline->selection.unresolved);
+        QCOMPARE(trial->receipts.size(),wide_count);
+        QCOMPARE(trial->batches.size(),(wide_count+lanes-1)/lanes);
+        std::size_t offset=0,companions=0;
+        for(const auto& batch:trial->batches){
+            QVERIFY(batch.reconciled());
+            QCOMPARE(static_cast<std::size_t>(batch.jobs),std::min(lanes,wide_count-offset));
+            offset+=batch.jobs;companions+=batch.companion_completed;
+        }
+        QCOMPARE(offset,wide_count);
+        if(lanes==1)QCOMPARE(companions,std::size_t{0});
+        for(std::size_t i=0;i<wide_count;++i){
+            const auto& actual=trial->receipts[i];const auto& expected=baseline->receipts[i];
+            QVERIFY(actual.ordinal==i&&actual.certified_upper==expected.certified_upper&&
+                actual.technical==expected.technical&&actual.spectral==expected.spectral&&actual.local==expected.local);
+        }
+        qInfo("GQ2_AM_PAR: admitted width %zu, completed companion jobs %zu",lanes,companions);
+    }
+    playback.publish(true);
     const auto dispatch_ok=DehumGQStudyDispatch{executor,
         {&parallel_cancel,&playback,true,Profile::background},4,true,true};
     auto denied=dispatch_ok;denied.admitted_lanes=8;
     QVERIFY(!dehum_gq_reference_conditional_study(*search,pcm,pcm,44100,0.,3*n,admitted,pass,&parallel_cancel,&denied));
-    denied=dispatch_ok;denied.independent_scratch_admission=false;
-    QVERIFY(!dehum_gq_reference_conditional_study(*search,pcm,pcm,44100,0.,3*n,admitted,pass,&parallel_cancel,&denied));
-    denied=dispatch_ok;denied.parallel_safe_gates=false;
-    QVERIFY(!dehum_gq_reference_conditional_study(*search,pcm,pcm,44100,0.,3*n,admitted,pass,&parallel_cancel,&denied));
+    auto no_scratch=dispatch_ok;no_scratch.independent_scratch_admission=false;
+    QVERIFY(!dehum_gq_reference_conditional_study(*search,pcm,pcm,44100,0.,3*n,admitted,pass,&parallel_cancel,&no_scratch));
+    auto unsafe_gates=dispatch_ok;unsafe_gates.parallel_safe_gates=false;
+    QVERIFY(!dehum_gq_reference_conditional_study(*search,pcm,pcm,44100,0.,3*n,admitted,pass,&parallel_cancel,&unsafe_gates));
     playback.publish(false);
     QVERIFY(!dehum_gq_reference_conditional_study(*search,pcm,pcm,44100,0.,3*n,admitted,pass,&parallel_cancel,&dispatch_ok));
     playback.publish(true);
     parallel_cancel.store(true,std::memory_order_release);
     QVERIFY(!dehum_gq_reference_conditional_study(*search,pcm,pcm,44100,0.,3*n,admitted,pass,&parallel_cancel,&dispatch_ok));
+    parallel_cancel.store(false,std::memory_order_release);
+    playback.publish(true);
+    const auto lose_idle=[&](const auto&,auto,auto)->std::optional<DehumGQStudyGates>{
+        playback.publish(false); // test-only concurrent invalidation
+        return DehumGQStudyGates{true,true,true};
+    };
+    QVERIFY(!dehum_gq_reference_conditional_study(*search,pcm,pcm,44100,0.,3*n,
+        admitted,lose_idle,&parallel_cancel,&dispatch_ok));
+    playback.publish(true);
+    const auto recovered=dehum_gq_reference_conditional_study(*search,pcm,pcm,44100,0.,3*n,
+        admitted,pass,&parallel_cancel,&dispatch_ok);
+    QVERIFY(recovered&&recovered->selection.winner_ordinal==study->selection.winner_ordinal);
+
     const auto reject=[](const auto&,auto,auto)->std::optional<DehumGQStudyGates>{
         return DehumGQStudyGates{true,false,true};
     };
