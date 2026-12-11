@@ -2527,10 +2527,10 @@ void AuditionSourceSelectorTest::rpDehumScratchSharesExistingLedger()
     fresh=sample(2048*mib);
     auto regionalAP2=session.acquire_dehum_ap2_scratch(n,1,length,0,fresh,now);
     QVERIFY(regionalAP2);
-    auto pair=DehumAP2LeasedPair::build(std::move(*regionalAP2),*regional,recorded,0,
+    auto regionalPair=DehumAP2LeasedPair::build(std::move(*regionalAP2),*regional,recorded,0,
         original,44100,3,5,.5,true,true,true,n,2*n,2*length);
-    QVERIFY(pair&&pair->monitoring().begin==lo&&pair->monitoring().end==hi);
-    const auto& arms=pair->monitoring();
+    QVERIFY(regionalPair&&regionalPair->monitoring().begin==lo&&regionalPair->monitoring().end==hi);
+    const auto& arms=regionalPair->monitoring();
     QCOMPARE(arms.a[0].size(),length);
     QCOMPARE(arms.b[0].size(),length);
     for(std::size_t i=0;i<length;++i){
@@ -2539,7 +2539,7 @@ void AuditionSourceSelectorTest::rpDehumScratchSharesExistingLedger()
     }
     regionalAP2.reset();
     QCOMPARE(session.collect(),std::size_t{0});
-    pair.reset();
+    regionalPair.reset();
     QCOMPARE(session.collect(),std::size_t{1});
     auto altered=signal;
     altered[0]+=.125; // even a change outside listening context refuses
