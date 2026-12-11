@@ -1472,6 +1472,16 @@ void ParametricEqTest::dehumReferenceGQConditionalEvaluation()
     const auto study=dehum_gq_reference_conditional_study(*search,pcm,pcm,44100,0.,3*n,admitted,gates);
     QVERIFY(study&&study->receipts.size()==3U&&study->evaluated_samples==3*n&&calls==3U);
     QVERIFY(study->selection.winner_ordinal&&!study->selection.unresolved);
+    QVERIFY(study->native_rate==44100U&&study->frames==n&&study->channels==1U);
+    QVERIFY(study->candidate_digests.size()==study->receipts.size());
+    const auto input_hash=rp_native_planar_pcm_sha256_v1(pcm);
+    QVERIFY(input_hash&&study->input_digest==*input_hash);
+    const auto bytes=QByteArrayView(reinterpret_cast<const char*>(hum.data()),static_cast<qsizetype>(n*sizeof(double)));
+    const auto direct_hash=QCryptographicHash::hash(bytes,QCryptographicHash::Sha256);
+    QVERIFY(QByteArray(reinterpret_cast<const char*>(input_hash->data()),32)==direct_hash);
+    std::atomic<bool> hash_cancel{true};
+    QVERIFY(!rp_native_planar_pcm_sha256_v1(pcm,&hash_cancel));
+
     double best=0.;std::optional<std::size_t> winner;
     for(const auto& row:study->receipts){
         const auto& p=search->plans[row.ordinal].plan;
@@ -1479,6 +1489,9 @@ void ParametricEqTest::dehumReferenceGQConditionalEvaluation()
         QVERIFY(y);
         const auto direct=dehum_reference_strict_benefit(hum,(*y)[0],hum,0.,n,true,nullptr,true);
         QVERIFY(direct&&direct->finite_upper&&direct->finite_upper==row.certified_upper);
+        const std::array<std::span<const double>,1> candidate{(*y)[0]};
+        const auto digest=rp_native_planar_pcm_sha256_v1(candidate);
+        QVERIFY(digest&&*digest==study->candidate_digests[row.ordinal]);
         if(*row.certified_upper<best){best=*row.certified_upper;winner=row.ordinal;}
     }
     QVERIFY(winner&&study->selection.winner_ordinal==winner);
@@ -1506,6 +1519,7 @@ void ParametricEqTest::dehumReferenceGQConditionalEvaluation()
             parallel->selection.unresolved==study->selection.unresolved&&
             parallel->evaluated_samples==study->evaluated_samples);
         QCOMPARE(parallel->receipts.size(),study->receipts.size());
+        QVERIFY(parallel->input_digest==study->input_digest&&parallel->candidate_digests==study->candidate_digests);
         for(std::size_t i=0;i<parallel->receipts.size();++i){
             const auto& r=parallel->receipts[i];const auto& serial=study->receipts[i];
             QVERIFY(r.ordinal==serial.ordinal&&r.technical==serial.technical&&
@@ -1542,6 +1556,7 @@ void ParametricEqTest::dehumReferenceGQConditionalEvaluation()
         QVERIFY(trial&&trial->selection.winner_ordinal==baseline->selection.winner_ordinal&&
             trial->selection.unresolved==baseline->selection.unresolved);
         QCOMPARE(trial->receipts.size(),wide_count);
+        QVERIFY(trial->candidate_digests==baseline->candidate_digests&&trial->input_digest==baseline->input_digest);
         QCOMPARE(trial->batches.size(),(wide_count+lanes-1)/lanes);
         std::size_t offset=0,companions=0;
         for(const auto& batch:trial->batches){

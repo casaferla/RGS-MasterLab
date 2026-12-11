@@ -3,6 +3,9 @@
 #include <QCryptographicHash>
 #include <QString>
 #include <algorithm>
+#include <array>
+#include <cstdint>
+#include <optional>
 #include <atomic>
 #include <bit>
 #include <limits>
@@ -38,5 +41,39 @@ namespace rgsml::app::internal {
     }
     if(cancelled())return {};
     return QString::fromLatin1(hash.result().toHex());
+}
+// Same v1 byte order as the AudioBufferView digest, without a buffer
+// copy or a Qt string per retained record. Geometry is separate.
+using RpNativePcmDigest=std::array<std::uint8_t,32>;
+[[nodiscard]] inline std::optional<RpNativePcmDigest> rp_native_planar_pcm_sha256_v1(
+    std::span<const std::span<const double>> planes,
+    const std::atomic<bool>* cancellation=nullptr)
+{
+    if constexpr(std::endian::native!=std::endian::little||
+                 sizeof(double)!=8||!std::numeric_limits<double>::is_iec559)return {};
+    const auto stopped=[cancellation]{return cancellation&&cancellation->load(std::memory_order_acquire);};
+    if(stopped()||(planes.size()!=1&&planes.size()!=2)||planes.front().empty()||
+       planes.front().size()>(std::numeric_limits<std::size_t>::max)()/sizeof(double))return {};
+    try{
+        QCryptographicHash hash(QCryptographicHash::Sha256);
+        for(const auto plane:planes){
+            if(plane.size()!=planes.front().size())return {};
+            const auto bytes=std::as_bytes(plane);
+            for(std::size_t offset=0;offset<bytes.size();){
+                if(stopped())return {};
+                const auto count=std::min(std::size_t{64U*1024U},bytes.size()-offset);
+                hash.addData(QByteArrayView(reinterpret_cast<const char*>(bytes.data()+offset),
+                    static_cast<qsizetype>(count)));
+                offset+=count;
+            }
+        }
+        if(stopped())return {};
+        const auto digest=hash.result();
+        if(digest.size()!=32)return {};
+        RpNativePcmDigest out{};
+        for(std::size_t i=0;i<out.size();++i)
+            out[i]=static_cast<std::uint8_t>(digest.at(static_cast<qsizetype>(i)));
+        return out;
+    }catch(...){return {};}
 }
 } // namespace rgsml::app::internal

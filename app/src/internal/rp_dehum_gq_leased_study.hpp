@@ -35,7 +35,7 @@ template<class GateProvider>
     if(input.empty()||!scratch.covers(input.front().size(),input.size(),search.plans.size(),lanes))return {};
     // Minimum retained element payload. The caller also reserves any
     // extra capacity/allocator overhead; provisional lane margins remain.
-    constexpr auto bytes_per_plan=sizeof(dsp::internal::DehumReferenceComparison)+sizeof(offline::BatchReceipt);
+    constexpr auto bytes_per_plan=sizeof(dsp::internal::DehumReferenceComparison)+sizeof(offline::BatchReceipt)+sizeof(RpNativePcmDigest);
     if(search.plans.size()>scratch.retained_receipt_bytes()/bytes_per_plan)return {};
     const DehumGQStudyDispatch dispatch{executor,controls,lanes,true,parallel_safe_gates};
     auto study=dehum_gq_reference_conditional_study(search,input,hum,fs,radius,sample_cap,

@@ -5,6 +5,7 @@
 #include "offline_batch_executor.hpp"
 #include <functional>
 #include <limits>
+#include "rp_native_pcm_digest.hpp"
 
 namespace rgsml::app::internal {
 // Private synchronous composition only. No H1 trigger, owner authority,
@@ -161,6 +162,10 @@ struct DehumGQConditionalStudy final {
     dsp::internal::DehumReferenceSelection selection;
     std::size_t evaluated_samples;
     std::vector<offline::BatchReceipt> batches;
+    std::uint64_t native_rate;
+    std::size_t frames,channels;
+    RpNativePcmDigest input_digest;
+    std::vector<RpNativePcmDigest> candidate_digests;
 };
 // Caller owns the existing executor and must have independently admitted
 // scratch for every requested lane. Explicit study premise only, not a
@@ -223,10 +228,17 @@ dehum_gq_reference_conditional_study(
             if(stopped()||!std::isfinite(input[ch][i])||!std::isfinite(supplied_hum[ch][i]))return {};
     }
     try{
-        DehumGQConditionalStudy out{{},{},0,{}};
+        const auto input_digest=rp_native_planar_pcm_sha256_v1(input,cancellation);
+        if(!input_digest||stopped())return {};
+        DehumGQConditionalStudy out{{},{},0,{},fs,frames,input.size(),*input_digest,{}};
         out.receipts.reserve(search.plans.size());
+        out.candidate_digests.reserve(search.plans.size());
+        struct Evaluated final {
+            DehumReferenceComparison receipt;
+            RpNativePcmDigest digest;
+        };
         const auto evaluate=[&](const DehumReferenceIntegratedPlan& item)
-            ->std::optional<DehumReferenceComparison>{
+            ->std::optional<Evaluated>{
             if(stopped())return {};
             const auto& plan=item.plan;
             const auto y=dehum_reference_crop(input,static_cast<double>(fs),plan.routing,
@@ -248,11 +260,14 @@ dehum_gq_reference_conditional_study(
             const auto receipt=dehum_reference_pair_receipt(item.ordinal,input,pair,supplied_hum,
                 radius,per_plan,p,cancellation);
             if(!receipt||stopped())return {};
-            return receipt;
+            const auto digest=rp_native_planar_pcm_sha256_v1(pair,cancellation);
+            if(!digest||stopped())return {};
+            return Evaluated{*receipt,*digest};
         };
-        const auto accept=[&](const std::optional<DehumReferenceComparison>& receipt)->bool{
-            if(!receipt||stopped()||receipt->ordinal!=out.receipts.size())return false;
-            out.receipts.push_back(*receipt);
+        const auto accept=[&](const std::optional<Evaluated>& evaluated)->bool{
+            if(!evaluated||stopped()||evaluated->receipt.ordinal!=out.receipts.size())return false;
+            out.receipts.push_back(evaluated->receipt);
+            out.candidate_digests.push_back(evaluated->digest);
             out.evaluated_samples+=per_plan;
             return true;
         };
@@ -266,7 +281,7 @@ dehum_gq_reference_conditional_study(
             for(std::size_t begin=0;begin<search.plans.size();){
                 if(stopped())return {};
                 const auto width=std::min(dispatch->admitted_lanes,search.plans.size()-begin);
-                using Result=std::optional<DehumReferenceComparison>;
+                using Result=std::optional<Evaluated>;
                 std::vector<std::function<Result()>> jobs;
                 jobs.reserve(width);
                 for(std::size_t i=0;i<width;++i)
@@ -281,7 +296,8 @@ dehum_gq_reference_conditional_study(
         }
         const auto selected=dehum_reference_reconcile_receipts(search,out.receipts,
             premises.exact_study_binding,premises.complete,premises.policy_present,premises.current,cancellation);
-        if(!selected||stopped()||out.evaluated_samples!=search.plans.size()*per_plan)return {};
+        if(!selected||stopped()||out.evaluated_samples!=search.plans.size()*per_plan||
+           out.candidate_digests.size()!=out.receipts.size())return {};
         out.selection=*selected;
         return out;
     }catch(...){return {};}
