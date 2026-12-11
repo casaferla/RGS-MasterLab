@@ -114,6 +114,8 @@ jobs:
           "$RUNNER_TEMP/v3-p2-native"
           c++ -std=c++20 -O2 -Wall -Wextra -Werror -ffp-contract=off -fno-fast-math -frounding-math -DRESEARCH_EASED_TAIL -DRESEARCH_P2_RECOVERY -DRESEARCH_P2_CACHE -I . -I app/src/internal tools/qualification/engine_v3/test_p2_coupled_callback.cpp -o "$RUNNER_TEMP/v3-p2-coupled"
           "$RUNNER_TEMP/v3-p2-coupled"
+          c++ -std=c++20 -O2 -Wall -Wextra -Werror -ffp-contract=off -fno-fast-math -frounding-math -DRESEARCH_EASED_TAIL -DRESEARCH_P2_RECOVERY -DRESEARCH_P2_CACHE -DRESEARCH_P2_PERF_COUNTERS -I . -I app/src/internal tools/qualification/engine_v3/test_p2_stress_residual.cpp -o "$RUNNER_TEMP/v3-p2-stress"
+          "$RUNNER_TEMP/v3-p2-stress"
       - name: Build and execute V3 P2 music model (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
@@ -130,6 +132,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'V3_P2_COUPLED_BUILD_FAILED' }
           & "$env:RUNNER_TEMP/v3-p2-coupled.exe"
           if ($LASTEXITCODE -ne 0) { throw 'V3_P2_COUPLED_WITNESS_FAILED' }
+          cl.exe /nologo /std:c++20 /EHsc /W4 /WX /fp:strict /DRESEARCH_EASED_TAIL /DRESEARCH_P2_RECOVERY /DRESEARCH_P2_CACHE /DRESEARCH_P2_PERF_COUNTERS /I. /Iapp/src/internal tools/qualification/engine_v3/test_p2_stress_residual.cpp /Fe:"$env:RUNNER_TEMP/v3-p2-stress.exe"
+          if ($LASTEXITCODE -ne 0) { throw 'V3_P2_STRESS_BUILD_FAILED' }
+          & "$env:RUNNER_TEMP/v3-p2-stress.exe"
+          if ($LASTEXITCODE -ne 0) { throw 'V3_P2_STRESS_WITNESS_FAILED' }
       - name: Build and execute residual, finite-window, group calibration and host attempt contracts (Linux)
         if: runner.os == 'Linux'
         shell: bash
@@ -153,7 +159,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p v3-evidence
-          printf 'source=%s\nrunner=%s\ngate=existing-registry-budget-receipts-v3-contract-local-moments-complex-spectrum-dynamic-control-p2-music-full-callback-residual-finite-window-group-calibration-attempt-reconciliation\nstatus=PASS\nnonrelease=true\n' "$GITHUB_SHA" "$RUNNER_OS" > v3-evidence/receipt.txt
+          printf 'source=%s\nrunner=%s\ngate=existing-registry-budget-receipts-v3-contract-local-moments-complex-spectrum-dynamic-control-p2-music-full-callback-stress-residual-finite-window-group-calibration-attempt-reconciliation\nstatus=PASS\nnonrelease=true\n' "$GITHUB_SHA" "$RUNNER_OS" > v3-evidence/receipt.txt
       - uses: actions/upload-artifact@v4
         with:
           name: v3-portable-${{ matrix.os }}-${{ github.sha }}
