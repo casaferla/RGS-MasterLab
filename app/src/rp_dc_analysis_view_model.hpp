@@ -10,6 +10,7 @@ namespace rgsml::app {
 // Development diagnostic, not a health verdict or automatic repair.
 class RpDcAnalysisViewModel final : public QObject {
     Q_OBJECT
+    Q_PROPERTY(int insightState READ insight_state NOTIFY changed)
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
     Q_PROPERTY(bool canAnalyze READ can_analyze NOTIFY changed)
     Q_PROPERTY(QString statusText READ status_text NOTIFY changed)
@@ -19,6 +20,13 @@ public:
     explicit RpDcAnalysisViewModel(Coordinator& coordinator,std::function<bool()> mayStart,
         QObject* parent=nullptr)
         :QObject(parent),coordinator_(coordinator),mayStart_(std::move(mayStart)){}
+    // Presentation only: 0 unavailable, 1 current pending analysis,
+    // 2 current completed observation. Never repair/activation.
+    [[nodiscard]] int insight_state()const {
+        if(QThread::currentThread()!=thread())return 0;
+        if(coordinator_.current_analysis_pending())return 1;
+        return coordinator_.current_measurement()?2:0;
+    }
     [[nodiscard]] bool busy()const {return coordinator_.busy();}
     [[nodiscard]] bool can_analyze()const {
         return !busy()&&coordinator_.available()&&mayStart_&&mayStart_();
@@ -65,8 +73,9 @@ public:
         (void)coordinator_.poll();
         const auto s=status_text(),m=measurement_text();
         const auto can=can_analyze(),b=busy();
-        if(s==lastStatus_&&m==lastMeasurement_&&can==lastCan_&&b==lastBusy_)return;
-        lastStatus_=s;lastMeasurement_=m;lastCan_=can;lastBusy_=b;emit changed();
+        const auto insight=insight_state();
+        if(s==lastStatus_&&m==lastMeasurement_&&can==lastCan_&&b==lastBusy_&&insight==lastInsight_)return;
+        lastStatus_=s;lastMeasurement_=m;lastCan_=can;lastBusy_=b;lastInsight_=insight;emit changed();
     }
 signals:
     void changed();
@@ -75,5 +84,6 @@ private:
     std::function<bool()> mayStart_;
     QString lastStatus_,lastMeasurement_;
     bool lastCan_{},lastBusy_{};
+    int lastInsight_{};
 };
 } // namespace rgsml::app
