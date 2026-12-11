@@ -20,6 +20,7 @@
 #include "../../../dsp/src/internal/dehum_reference_review.hpp"
 #include "../../../dsp/src/internal/dehum_reference_transfer.hpp"
 #include "../../../dsp/src/internal/dehum_reference_strict_benefit.hpp"
+#include "../../../dsp/src/internal/dehum_reference_qo_search.hpp"
 #include "../../../app/src/internal/rp_dehum_gq_reference.hpp"
 #include "../../../analysis/src/internal/dehum_he1_reference.hpp"
 #include "../../../dsp/src/internal/dehum_robust_interval.hpp"
@@ -124,6 +125,7 @@ private slots:
     void dehumReferenceGQ2NativeMatrix();
     void dehumReferenceGQNominalEvaluation();
     void dehumReferenceGQConditionalEvaluation();
+    void dehumReferenceQORestrictedSearch();
     void dcReferenceExactContributionReducer();
     void dcReferenceExactMeanProjection();
     void dcReferenceExactSupportMeasurement();
@@ -1290,6 +1292,74 @@ void ParametricEqTest::dcReferenceExactContributionReducer()
         expected[shift/64U]=std::uint64_t{1}<<(shift%64U);
         QVERIFY((single.sum_units()==DcReferenceExactSum::SignedUnits{false,expected}));
     }
+}
+
+void ParametricEqTest::dehumReferenceQORestrictedSearch()
+{
+    using namespace rgsml::dsp::internal;
+    const DehumQOReferencePremises all{true,true,true,true,true,true};
+    const auto missing=[](std::size_t,std::size_t)->std::optional<DehumQOReferenceBound>{return {};};
+    // Exhaustive finite vectors; independently supplied exact minimum
+    // of each range is a symbolic oracle, not a physical Q enclosure.
+    const std::array<double,5> alphabet{-2.,-1.,0.,1.,2.};
+    for(std::size_t code=0;code<3125U;++code){
+        std::array<double,5> values{};auto k=code;
+        std::optional<std::size_t> winner;double best=0.;
+        for(std::size_t i=0;i<values.size();++i){
+            values[i]=alphabet[k%5];k/=5;
+            if(values[i]<best){best=values[i];winner=i;}
+        }
+        const auto eval=[&](std::size_t i)->std::optional<double>{return values[i];};
+        const auto proof=[&](std::size_t b,std::size_t e)->std::optional<DehumQOReferenceBound>{
+            return DehumQOReferenceBound{*std::min_element(values.begin()+b,values.begin()+e),true,true,true};
+        };
+        const auto result=dehum_qo_reference_search(values.size(),values.size(),all,eval,proof);
+        QVERIFY(result&&result->winner==winner);
+        std::array<unsigned,5> coverage{};
+        for(const auto& row:result->evaluated){
+            QCOMPARE(row.upper,values[row.ordinal]);++coverage[row.ordinal];
+        }
+        for(const auto& row:result->pruned){
+            QVERIFY(row.begin<row.end&&row.end<=values.size());
+            for(auto i=row.begin;i<row.end;++i){
+                ++coverage[i];
+                QVERIFY(values[i]>=row.lower);
+                QVERIFY(row.lower>row.incumbent_upper||
+                    (row.exact_equality&&row.lower==row.incumbent_upper&&i>row.incumbent));
+            }
+        }
+        for(auto seen:coverage)QCOMPARE(seen,1U);
+        const auto exhaustive=dehum_qo_reference_search(values.size(),values.size(),all,eval,missing);
+        QVERIFY(exhaustive&&exhaustive->winner==winner&&exhaustive->evaluated.size()==values.size()&&
+            exhaustive->pruned.empty());
+        const auto limited=dehum_qo_reference_search(values.size(),1,all,eval,proof);
+        if(limited)QVERIFY(limited->winner==winner);
+    }
+    const auto equal=[](std::size_t)->std::optional<double>{return -1.;};
+    const auto enclosure=[](std::size_t,std::size_t)->std::optional<DehumQOReferenceBound>{
+        return DehumQOReferenceBound{-1.,true,true,false};
+    };
+    const auto ties=dehum_qo_reference_search(5,5,all,equal,enclosure);
+    QVERIFY(ties&&ties->winner==0U&&ties->evaluated.size()==5U&&ties->pruned.empty());
+    const auto unproven=[](std::size_t,std::size_t)->std::optional<DehumQOReferenceBound>{
+        return DehumQOReferenceBound{9.,true,false,false};
+    };
+    const auto fallback=dehum_qo_reference_search(5,5,all,equal,unproven);
+    QVERIFY(fallback&&fallback->winner==0U&&fallback->evaluated.size()==5U);
+    QVERIFY(!dehum_qo_reference_search(5,1,all,equal,missing));
+    auto unknown=all;unknown.independently_all_pass=false;
+    QVERIFY(!dehum_qo_reference_search(5,5,unknown,equal,missing));
+    const auto invalid=[](std::size_t,std::size_t)->std::optional<DehumQOReferenceBound>{
+        return DehumQOReferenceBound{std::numeric_limits<double>::quiet_NaN(),true,true,true};
+    };
+    QVERIFY(!dehum_qo_reference_search(5,5,all,equal,invalid));
+    std::atomic<bool> cancel{false};
+    const auto interrupt=[&](std::size_t)->std::optional<double>{
+        cancel.store(true,std::memory_order_release);return -1.;
+    };
+    QVERIFY(!dehum_qo_reference_search(5,5,all,interrupt,missing,&cancel));
+    const auto empty=dehum_qo_reference_search(0,1,all,equal,missing);
+    QVERIFY(empty&&!empty->winner&&empty->evaluated.empty()&&empty->pruned.empty());
 }
 
 void ParametricEqTest::dehumReferenceGQConditionalEvaluation()
