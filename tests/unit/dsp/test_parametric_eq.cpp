@@ -1495,6 +1495,33 @@ void ParametricEqTest::dehumReferenceGQConditionalEvaluation()
         if(*row.certified_upper<best){best=*row.certified_upper;winner=row.ordinal;}
     }
     QVERIFY(winner&&study->selection.winner_ordinal==winner);
+    for(std::size_t ordinal=0;ordinal<search->plans.size();++ordinal){
+        const auto verified=dehum_gq_reference_rematerialize(*search,*study,ordinal,pcm,44100,true,true,n);
+        QVERIFY(verified&&verified->size()==1U);
+        const auto& plan=search->plans[ordinal].plan;
+        const auto direct=dehum_reference_crop(pcm,44100.,plan.routing,plan.sections,plan.region,0,n);
+        QVERIFY(direct&&(*verified)[0].size()==n);
+        for(std::size_t i=0;i<n;++i)
+            QCOMPARE(std::bit_cast<std::uint64_t>((*verified)[0][i]),std::bit_cast<std::uint64_t>((*direct)[0][i]));
+    }
+    QVERIFY(!dehum_gq_reference_rematerialize(*search,*study,*winner,pcm,44100,false,true,n));
+    QVERIFY(!dehum_gq_reference_rematerialize(*search,*study,*winner,pcm,44100,true,false,n));
+    QVERIFY(!dehum_gq_reference_rematerialize(*search,*study,*winner,pcm,48000,true,true,n));
+    QVERIFY(!dehum_gq_reference_rematerialize(*search,*study,*winner,pcm,44100,true,true,n-1));
+    QVERIFY(!dehum_gq_reference_rematerialize(*search,*study,3,pcm,44100,true,true,n));
+    QVERIFY(!dehum_gq_reference_rematerialize(*search,*study,*winner,pcm,44100,true,true,n,&hash_cancel));
+    auto altered_input=hum;altered_input[0]=std::nextafter(altered_input[0],1.);
+    const std::array<std::span<const double>,1> changed{altered_input};
+    QVERIFY(!dehum_gq_reference_rematerialize(*search,*study,*winner,changed,44100,true,true,n));
+    auto altered_study=*study;altered_study.candidate_digests[*winner][0]^=1U;
+    QVERIFY(!dehum_gq_reference_rematerialize(*search,altered_study,*winner,pcm,44100,true,true,n));
+    altered_study=*study;altered_study.receipts.pop_back();
+    QVERIFY(!dehum_gq_reference_rematerialize(*search,altered_study,*winner,pcm,44100,true,true,n));
+    altered_study=*study;altered_study.selection.winner_ordinal.reset();
+    QVERIFY(!dehum_gq_reference_rematerialize(*search,altered_study,*winner,pcm,44100,true,true,n));
+    auto wrong_plan=*search;
+    wrong_plan.plans[*winner].plan=search->plans[(*winner+1)%search->plans.size()].plan;
+    QVERIFY(!dehum_gq_reference_rematerialize(wrong_plan,*study,*winner,pcm,44100,true,true,n));
     auto absent=admitted;absent.independent_bound=false;calls=0;
     const auto unknown=dehum_gq_reference_conditional_study(*search,pcm,pcm,44100,0.,3*n,absent,gates);
     QVERIFY(unknown&&calls==3U&&unknown->selection.unresolved&&!unknown->selection.winner_ordinal);

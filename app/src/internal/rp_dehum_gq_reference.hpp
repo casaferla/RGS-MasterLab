@@ -302,4 +302,55 @@ dehum_gq_reference_conditional_study(
         return out;
     }catch(...){return {};}
 }
+
+// Private rematerialization only. Both native sample identities must
+// match the complete recorded GQ2 study, including exact geometry.
+// The caller supplies the original retained search and independent
+// permission to render, and must admit memory before this call.
+// Matching hashes establish PCM identity, not causal evidence,
+// hard-gate policy, review authority, consent or stage publication.
+[[nodiscard]] inline std::optional<std::vector<std::vector<double>>>
+dehum_gq_reference_rematerialize(
+    const dsp::internal::DehumReferenceIntegratedSearch& search,
+    const DehumGQConditionalStudy& study,std::size_t ordinal,
+    std::span<const std::span<const double>> input,std::uint64_t fs,
+    bool exact_current_study_binding,bool private_render_authorized,
+    std::size_t sample_cap,const std::atomic<bool>* cancellation=nullptr)
+{
+    using namespace dsp::internal;
+    const auto stopped=[cancellation]{return cancellation&&cancellation->load(std::memory_order_acquire);};
+    if(stopped()||!exact_current_study_binding||!private_render_authorized||
+       (input.size()!=1&&input.size()!=2)||input.front().empty()||
+       study.native_rate!=fs||study.channels!=input.size()||study.frames!=input.front().size()||
+       !dehum_reference_technical_frequency_band(fs)||study.frames>sample_cap/input.size()||
+       study.frames>static_cast<std::uint64_t>((std::numeric_limits<std::int64_t>::max)())||
+       study.receipts.size()!=search.plans.size()||
+       study.candidate_digests.size()!=search.plans.size()||ordinal>=search.plans.size())return {};
+    const auto per_plan=study.frames*study.channels;
+    if(search.plans.size()>(std::numeric_limits<std::size_t>::max)()/per_plan||
+       study.evaluated_samples!=search.plans.size()*per_plan)return {};
+    const auto selected=dehum_reference_reconcile_receipts(search,study.receipts,
+        true,true,true,true,cancellation);
+    if(!selected||stopped()||selected->winner_ordinal!=study.selection.winner_ordinal||
+       selected->unresolved!=study.selection.unresolved)return {};
+    for(std::size_t i=0;i<study.receipts.size();++i)
+        if(stopped()||study.receipts[i].ordinal!=i)return {};
+    const auto input_digest=rp_native_planar_pcm_sha256_v1(input,cancellation);
+    if(!input_digest||stopped()||*input_digest!=study.input_digest)return {};
+    const auto& plan=search.plans[ordinal].plan;
+    const auto n=static_cast<std::int64_t>(study.frames);
+    if(plan.region.source_frames!=n||plan.sections.empty())return {};
+    auto candidate=dehum_reference_crop(input,static_cast<double>(fs),plan.routing,
+        plan.sections,plan.region,0,n,cancellation);
+    if(!candidate||stopped()||candidate->size()!=study.channels)return {};
+    std::array<std::span<const double>,2> planes{};
+    for(std::size_t ch=0;ch<study.channels;++ch){
+        if((*candidate)[ch].size()!=study.frames)return {};
+        planes[ch]=(*candidate)[ch];
+    }
+    const auto digest=rp_native_planar_pcm_sha256_v1(
+        std::span<const std::span<const double>>(planes).first(study.channels),cancellation);
+    if(!digest||stopped()||*digest!=study.candidate_digests[ordinal])return {};
+    return candidate;
+}
 }
