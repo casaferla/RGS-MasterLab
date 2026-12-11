@@ -1486,6 +1486,48 @@ void ParametricEqTest::dehumReferenceGQConditionalEvaluation()
     const auto unknown=dehum_gq_reference_conditional_study(*search,pcm,pcm,44100,0.,3*n,absent,gates);
     QVERIFY(unknown&&calls==3U&&unknown->selection.unresolved&&!unknown->selection.winner_ordinal);
     for(const auto& row:unknown->receipts)QVERIFY(!row.certified_upper);
+    // Actual existing AM-PAR executor. Stateless gate for parallel jobs;
+    // no mutation of the canonical serial callback's counter.
+    rgsml::app::offline::OfflineBatchExecutor executor;
+    rgsml::app::offline::PlaybackAdmission playback;
+    playback.publish(true);
+    std::atomic<bool> parallel_cancel{false};
+    using Profile=rgsml::app::offline::ProcessingProfile;
+    const auto pass=[](const auto&,auto,auto)->std::optional<DehumGQStudyGates>{
+        return DehumGQStudyGates{true,true,true};
+    };
+    for(std::size_t lanes:{1U,4U,8U,16U}){
+        const DehumGQStudyDispatch dispatch{executor,
+            {&parallel_cancel,&playback,true,Profile::high_performance},lanes,true,true};
+        const auto parallel=dehum_gq_reference_conditional_study(*search,pcm,pcm,
+            44100,0.,3*n,admitted,pass,&parallel_cancel,&dispatch);
+        QVERIFY(parallel&&parallel->selection.winner_ordinal==study->selection.winner_ordinal&&
+            parallel->selection.unresolved==study->selection.unresolved&&
+            parallel->evaluated_samples==study->evaluated_samples);
+        QCOMPARE(parallel->receipts.size(),study->receipts.size());
+        for(std::size_t i=0;i<parallel->receipts.size();++i){
+            const auto& r=parallel->receipts[i];const auto& serial=study->receipts[i];
+            QVERIFY(r.ordinal==serial.ordinal&&r.technical==serial.technical&&
+                r.spectral==serial.spectral&&r.local==serial.local&&r.certified_upper==serial.certified_upper);
+        }
+        std::size_t total=0;
+        for(const auto& batch:parallel->batches){QVERIFY(batch.reconciled());total+=batch.jobs;}
+        QCOMPARE(total,std::size_t{3});
+        QCOMPARE(parallel->batches.size(),lanes==1?std::size_t{3}:std::size_t{1});
+    }
+    const auto dispatch_ok=DehumGQStudyDispatch{executor,
+        {&parallel_cancel,&playback,true,Profile::background},4,true,true};
+    auto denied=dispatch_ok;denied.admitted_lanes=8;
+    QVERIFY(!dehum_gq_reference_conditional_study(*search,pcm,pcm,44100,0.,3*n,admitted,pass,&parallel_cancel,&denied));
+    denied=dispatch_ok;denied.independent_scratch_admission=false;
+    QVERIFY(!dehum_gq_reference_conditional_study(*search,pcm,pcm,44100,0.,3*n,admitted,pass,&parallel_cancel,&denied));
+    denied=dispatch_ok;denied.parallel_safe_gates=false;
+    QVERIFY(!dehum_gq_reference_conditional_study(*search,pcm,pcm,44100,0.,3*n,admitted,pass,&parallel_cancel,&denied));
+    playback.publish(false);
+    QVERIFY(!dehum_gq_reference_conditional_study(*search,pcm,pcm,44100,0.,3*n,admitted,pass,&parallel_cancel,&dispatch_ok));
+    playback.publish(true);
+    parallel_cancel.store(true,std::memory_order_release);
+    QVERIFY(!dehum_gq_reference_conditional_study(*search,pcm,pcm,44100,0.,3*n,admitted,pass,&parallel_cancel,&dispatch_ok));
     const auto reject=[](const auto&,auto,auto)->std::optional<DehumGQStudyGates>{
         return DehumGQStudyGates{true,false,true};
     };

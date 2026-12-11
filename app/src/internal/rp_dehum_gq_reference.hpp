@@ -2,6 +2,8 @@
 #include "../../../analysis/src/internal/dehum_he1_reference.hpp"
 #include "../../../dsp/src/internal/dehum_reference_orchestration.hpp"
 #include "../../../dsp/src/internal/dehum_reference_kernel.hpp"
+#include "offline_batch_executor.hpp"
+#include <functional>
 #include <limits>
 
 namespace rgsml::app::internal {
@@ -158,6 +160,17 @@ struct DehumGQConditionalStudy final {
     std::vector<dsp::internal::DehumReferenceComparison> receipts;
     dsp::internal::DehumReferenceSelection selection;
     std::size_t evaluated_samples;
+    std::vector<offline::BatchReceipt> batches;
+};
+// Caller owns the existing executor and must have independently admitted
+// scratch for every requested lane. Explicit study premise only, not a
+// ResourceLedger lease. The gate callback must be reentrant, read-only
+// with respect to the tap and deterministic for a particular ordinal.
+struct DehumGQStudyDispatch final {
+    offline::OfflineBatchExecutor& executor;
+    offline::BatchControls controls;
+    std::size_t admitted_lanes;
+    bool independent_scratch_admission,parallel_safe_gates;
 };
 template<class GateProvider>
 [[nodiscard]] inline std::optional<DehumGQConditionalStudy>
@@ -167,10 +180,20 @@ dehum_gq_reference_conditional_study(
     std::span<const std::span<const double>> supplied_hum,
     std::uint64_t fs,double radius,std::size_t sample_comparison_cap,
     const DehumGQStudyPremises& premises,GateProvider&& gates,
-    const std::atomic<bool>* cancellation=nullptr)
+    const std::atomic<bool>* cancellation=nullptr,const DehumGQStudyDispatch* dispatch=nullptr)
 {
     using namespace dsp::internal;
-    const auto stopped=[cancellation]{return cancellation&&cancellation->load(std::memory_order_acquire);};
+    if(dispatch&&(!dispatch->independent_scratch_admission||!dispatch->parallel_safe_gates||
+       !offline::valid_profile(dispatch->controls.worker_profile)||
+       dispatch->admitted_lanes==0||
+       dispatch->admitted_lanes>offline::OfflineBatchExecutor::max_lanes||
+       dispatch->admitted_lanes>offline::profile_lane_cap(dispatch->controls.worker_profile)||
+       dispatch->controls.cancellation!=cancellation||
+       !dispatch->controls.require_idle||!dispatch->controls.allows_companion()))return {};
+    const auto stopped=[cancellation,dispatch]{
+        return (cancellation&&cancellation->load(std::memory_order_acquire))||
+            (dispatch&&!dispatch->controls.allows_companion());
+    };
     if(stopped()||!premises.exact_study_binding||!premises.complete||!premises.current||
        !premises.policy_present||(input.size()!=1&&input.size()!=2)||
        supplied_hum.size()!=input.size()||input.front().empty()||
@@ -200,9 +223,10 @@ dehum_gq_reference_conditional_study(
             if(stopped()||!std::isfinite(input[ch][i])||!std::isfinite(supplied_hum[ch][i]))return {};
     }
     try{
-        DehumGQConditionalStudy out{{},{},0};
+        DehumGQConditionalStudy out{{},{},0,{}};
         out.receipts.reserve(search.plans.size());
-        for(const auto& item:search.plans){
+        const auto evaluate=[&](const DehumReferenceIntegratedPlan& item)
+            ->std::optional<DehumReferenceComparison>{
             if(stopped())return {};
             const auto& plan=item.plan;
             const auto y=dehum_reference_crop(input,static_cast<double>(fs),plan.routing,
@@ -224,8 +248,36 @@ dehum_gq_reference_conditional_study(
             const auto receipt=dehum_reference_pair_receipt(item.ordinal,input,pair,supplied_hum,
                 radius,per_plan,p,cancellation);
             if(!receipt||stopped())return {};
+            return receipt;
+        };
+        const auto accept=[&](const std::optional<DehumReferenceComparison>& receipt)->bool{
+            if(!receipt||stopped()||receipt->ordinal!=out.receipts.size())return false;
             out.receipts.push_back(*receipt);
             out.evaluated_samples+=per_plan;
+            return true;
+        };
+        if(!dispatch){
+            for(const auto& item:search.plans)
+                if(!accept(evaluate(item)))return {};
+        }else{
+            // Same executor and caller-admitted lane ceiling for every
+            // batch. No inner dispatch; each job owns its full-origin
+            // rendering state. Canonical reduction only after drain.
+            for(std::size_t begin=0;begin<search.plans.size();){
+                if(stopped())return {};
+                const auto width=std::min(dispatch->admitted_lanes,search.plans.size()-begin);
+                using Result=std::optional<DehumReferenceComparison>;
+                std::vector<std::function<Result()>> jobs;
+                jobs.reserve(width);
+                for(std::size_t i=0;i<width;++i)
+                    jobs.emplace_back([&,ordinal=begin+i]{return evaluate(search.plans[ordinal]);});
+                offline::BatchReceipt batch;
+                const auto results=dispatch->executor.execute_with_controls(jobs,dispatch->controls,&batch);
+                if(stopped()||results.size()!=width||batch.jobs!=width||!batch.reconciled())return {};
+                for(const auto& receipt:results)if(!accept(receipt))return {};
+                out.batches.push_back(batch);
+                begin+=width;
+            }
         }
         const auto selected=dehum_reference_reconcile_receipts(search,out.receipts,
             premises.exact_study_binding,premises.complete,premises.policy_present,premises.current,cancellation);
