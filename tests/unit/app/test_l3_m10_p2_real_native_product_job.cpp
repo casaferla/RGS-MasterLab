@@ -1,4 +1,5 @@
 #include "internal/l3_canonical_host_final_assessment.hpp"
+#include "internal/engine_v3/host_binding_receipt_projection.hpp"
 #include "internal/l3_canonical_host_engine_result_shape.hpp"
 #include "internal/l3_canonical_gain_hypotheses.hpp"
 #include "internal/l3_canonical_headroom_gain.hpp"
@@ -4777,6 +4778,23 @@ private slots:
             const auto& original=*integrated->search.screen.evidence;
             canonical::HostReceiptStore<canonical::NativeDraftQualification> store(1U);
             QVERIFY(store.retain(original));
+            // V3 diagnostic-only projection from an actual native receipt.
+            // No additional render: reuse the existing qualified gain seed.
+            namespace v3diag=rgsml::app::l3_automatch::engine_v3;
+            const auto view=v3diag::project_host_binding_ledger(store,*original.context,*fixed,
+                original.candidate_identity,original.ticket);
+            QVERIFY(view);QVERIFY(!view->authorizes_apply());
+            QVERIFY(view->ledger.authoritative_cost.j_target==original.target.j_target);
+            QCOMPARE(view->active_components.size(),original.components.size());
+            QVERIFY(!v3diag::project_host_binding_ledger(store,*original.context,*fixed,
+                original.candidate_identity,original.ticket+"forged"));
+            auto staleContext=*original.context;++staleContext.amount.independent_amount_revision;
+            QVERIFY(!v3diag::project_host_binding_ledger(store,staleContext,*fixed,
+                original.candidate_identity,original.ticket));
+            canonical::HostReceiptStore<canonical::NativeDraftQualification> ambiguous(2U);
+            QVERIFY(ambiguous.retain(original));QVERIFY(ambiguous.retain(original));
+            QVERIFY(!v3diag::project_host_binding_ledger(ambiguous,*original.context,*fixed,
+                original.candidate_identity,original.ticket));
             canonical::SearchExperiment claimed;
             claimed.screen=integrated->search.screen;
             claimed.screen.evidence->target.j_target=12345.0;
