@@ -2494,6 +2494,72 @@ void AuditionSourceSelectorTest::rpDehumScratchSharesExistingLedger()
         premises,pass,executor,controls,3,true));
     QCOMPARE(session.collect(),std::size_t{1});
     QCOMPARE(session.outstanding(),std::size_t{0});
+
+    // Nonzero full-origin candidate with a partial T1 region, including
+    // both ramps, and explicit asymmetric listening context. The
+    // monitoring crop must not be used as filter initial state.
+    auto regional_branches=branches;
+    regional_branches[0].scopes={{n,8,24,2,2}};
+    const auto regional=dehum_reference_compose_gh(*he,regional_branches,44100,
+        audio::ChannelLayout::MONO_C,n);
+    QVERIFY(regional&&regional->plans.size()==3U);
+    std::array<double,n> signal{};
+    for(std::size_t i=0;i<n;++i)signal[i]=.125+static_cast<double>(i)/256.;
+    const std::array<std::span<const double>,1> original{signal};
+    fresh=sample(2048*mib);
+    auto regionalTicket=session.acquire_dehum_gq_scratch(n,1,3,3,0,retained,fresh,now);
+    QVERIFY(regionalTicket);
+    playback.publish(true);
+    auto regionalStudy=dehum_gq_leased_study(std::move(*regionalTicket),*regional,original,original,44100,
+        0.,3*n,premises,pass,executor,controls,3,true);
+    QVERIFY(regionalStudy);
+    const auto& recorded=regionalStudy->result();
+    const auto& plan=regional->plans[0].plan;
+    const auto full=dehum_reference_crop(original,44100.,plan.routing,plan.sections,plan.region,0,n);
+    QVERIFY(full&&full->size()==1U&&(*full)[0].size()==n);
+    bool different=false;
+    for(std::size_t i=0;i<n;++i){
+        if(i<8||i>=24)QCOMPARE((*full)[0][i],signal[i]);
+        else if((*full)[0][i]!=signal[i])different=true;
+    }
+    QVERIFY(different);
+    constexpr std::size_t lo=5,hi=29,length=hi-lo;
+    fresh=sample(2048*mib);
+    auto regionalAP2=session.acquire_dehum_ap2_scratch(n,1,length,0,fresh,now);
+    QVERIFY(regionalAP2);
+    auto pair=DehumAP2LeasedPair::build(std::move(*regionalAP2),*regional,recorded,0,
+        original,44100,3,5,.5,true,true,true,n,2*n,2*length);
+    QVERIFY(pair&&pair->monitoring().begin==lo&&pair->monitoring().end==hi);
+    const auto& arms=pair->monitoring();
+    QCOMPARE(arms.a[0].size(),length);
+    QCOMPARE(arms.b[0].size(),length);
+    for(std::size_t i=0;i<length;++i){
+        QCOMPARE(arms.a[0][i],.5*signal[lo+i]);
+        QCOMPARE(arms.b[0][i],.5*(*full)[0][lo+i]);
+    }
+    regionalAP2.reset();
+    QCOMPARE(session.collect(),std::size_t{0});
+    pair.reset();
+    QCOMPARE(session.collect(),std::size_t{1});
+    auto altered=signal;
+    altered[0]+=.125; // even a change outside listening context refuses
+    const std::array<std::span<const double>,1> changed{altered};
+    fresh=sample(2048*mib);
+    auto changedTicket=session.acquire_dehum_ap2_scratch(n,1,length,0,fresh,now);
+    QVERIFY(changedTicket);
+    QVERIFY(!DehumAP2LeasedPair::build(std::move(*changedTicket),*regional,recorded,0,
+        changed,44100,3,5,.5,true,true,true,n,2*n,2*length));
+    QCOMPARE(session.collect(),std::size_t{1});
+    fresh=sample(2048*mib);
+    auto capTicket=session.acquire_dehum_ap2_scratch(n,1,length,0,fresh,now);
+    QVERIFY(capTicket);
+    QVERIFY(!DehumAP2LeasedPair::build(std::move(*capTicket),*regional,recorded,0,
+        original,44100,3,5,.5,true,true,true,n,2*n,2*length-1));
+    QCOMPARE(session.collect(),std::size_t{1});
+    regionalTicket.reset();
+    regionalStudy.reset();
+    QCOMPARE(session.collect(),std::size_t{1});
+    QCOMPARE(session.outstanding(),std::size_t{0});
 }
 
 void AuditionSourceSelectorTest::rpDeclipH10Geometry()
