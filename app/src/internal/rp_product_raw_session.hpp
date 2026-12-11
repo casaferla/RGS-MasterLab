@@ -1,5 +1,6 @@
 #pragma once
 #include "rp_raw_allocation_coordinator.hpp"
+#include "offline_processing_profile.hpp"
 #include <rgsml/audio/source_resource.hpp>
 
 namespace rgsml::app::internal {
@@ -91,6 +92,53 @@ public:
         auto lease=coordinator_.acquire_diagnostic_scratch({total,total},observation,now);
         publish();
         return lease;
+    }
+    // GQ2 scratch reservation on the existing RP ledger. The input tap
+    // and plan/profile owners are already retained by the caller. Count
+    // two full planar buffers per simultaneous lane (including the
+    // vector fill temporary), explicit gate scratch, retained receipts
+    // and the existing provisional per-lane margin. Not measured RSS.
+    class DehumGQScratch final {
+    public:
+        [[nodiscard]] bool covers(std::size_t frames,std::size_t channels,
+            std::size_t plans,std::size_t lanes) const noexcept {
+            return lease_&&frames==frames_&&channels==channels_&&plans==plans_&&
+                lanes>0&&lanes<=lanes_;
+        }
+        [[nodiscard]] const RpPcmLease& lifetime()const noexcept{return lease_;}
+        [[nodiscard]] Ledger::Bytes bytes()const noexcept{return bytes_;}
+    private:
+        friend class RpProductRawSession;
+        DehumGQScratch(RpPcmLease lease,std::size_t frames,std::size_t channels,
+            std::size_t plans,std::size_t lanes,Ledger::Bytes bytes)
+            :lease_(std::move(lease)),frames_(frames),channels_(channels),plans_(plans),
+             lanes_(lanes),bytes_(bytes){}
+        RpPcmLease lease_;
+        std::size_t frames_,channels_,plans_,lanes_;
+        Ledger::Bytes bytes_;
+    };
+    [[nodiscard]] std::optional<DehumGQScratch> acquire_dehum_gq_scratch(
+        std::size_t frames,std::size_t channels,std::size_t plans,std::size_t lanes,
+        Ledger::Bytes gateScratchPerLane,Ledger::Bytes retainedReceiptBytes,
+        std::optional<Ledger::Sample> observation,Ledger::Clock::time_point now)
+    {
+        if(std::this_thread::get_id()!=owner_||!ready_||frames==0||
+           channels<1||channels>2||plans==0||lanes==0||lanes>plans||
+           lanes>offline::max_offline_lanes||retainedReceiptBytes==0)return {};
+        using B=Ledger::Bytes;
+        constexpr B max=(std::numeric_limits<B>::max)();
+        const B perFrame=2*sizeof(double)*static_cast<B>(channels);
+        if(frames>max/perFrame||gateScratchPerLane>max-phase_extra_margin)return {};
+        const B payload=static_cast<B>(frames)*perFrame;
+        const B extra=gateScratchPerLane+phase_extra_margin;
+        if(payload>max-extra)return {};
+        const B perLane=payload+extra;
+        if(perLane>(max-retainedReceiptBytes)/lanes)return {};
+        const B total=perLane*lanes+retainedReceiptBytes;
+        auto lease=coordinator_.acquire_diagnostic_scratch({total,total},observation,now);
+        publish();
+        if(!lease)return {};
+        return DehumGQScratch{std::move(lease),frames,channels,plans,lanes,total};
     }
     struct ReopenPair final {
         RpPcmLease raw,prepared;

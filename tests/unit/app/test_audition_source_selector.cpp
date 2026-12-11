@@ -2176,6 +2176,39 @@ void AuditionSourceSelectorTest::rpDehumScratchSharesExistingLedger()
     serial.reset();
     QCOMPARE(session.collect(),std::size_t{1});
     QCOMPARE(session.outstanding(),std::size_t{0});
+    // Same owner ledger, H1 and GQ2 simultaneously reserved.
+    fresh=sample(2048*mib);
+    auto h1=session.acquire_dehum_h1_scratch(4096,4096,12,2,false,fresh,now);
+    QVERIFY(h1);
+    const auto prior=session.charged_for_owner()->ram;
+    fresh=sample(2048*mib);
+    constexpr std::uint64_t retained=4096,gate=8192;
+    auto gq=session.acquire_dehum_gq_scratch(4096,2,17,4,gate,retained,fresh,now);
+    QVERIFY(gq&&gq->covers(4096,2,17,4)&&gq->covers(4096,2,17,1));
+    QVERIFY(!gq->covers(4096,2,17,8)&&!gq->covers(4097,2,17,4)&&
+        !gq->covers(4096,1,17,4)&&!gq->covers(4096,2,18,4));
+    const auto expected=4*(4096ULL*2*2*sizeof(double)+gate+
+        RpProductRawSession::phase_extra_margin)+retained;
+    QCOMPARE(gq->bytes(),expected);
+    QCOMPARE(session.charged_for_owner()->ram,prior+expected);
+    QCOMPARE(session.charged_for_owner()->commit,prior+expected);
+    fresh=sample(prior+expected+mib);
+    QVERIFY(!session.acquire_dehum_gq_scratch(4096,2,17,4,gate,retained,fresh,now));
+    fresh=sample(2048*mib);
+    QVERIFY(!session.acquire_dehum_gq_scratch(4096,2,17,17,gate,retained,fresh,now));
+    QVERIFY(!session.acquire_dehum_gq_scratch(4096,2,3,4,gate,retained,fresh,now));
+    QVERIFY(!session.acquire_dehum_gq_scratch(4096,2,17,4,gate,0,fresh,now));
+    QVERIFY(!session.acquire_dehum_gq_scratch(4096,2,17,4,
+        (std::numeric_limits<std::uint64_t>::max)(),retained,fresh,now));
+    auto worker=gq->lifetime();
+    gq.reset();
+    QCOMPARE(session.collect(),std::size_t{0});
+    worker.reset();
+    QCOMPARE(session.collect(),std::size_t{1});
+    QCOMPARE(session.charged_for_owner()->ram,prior);
+    h1.reset();
+    QCOMPARE(session.collect(),std::size_t{1});
+    QCOMPARE(session.outstanding(),std::size_t{0});
 }
 
 void AuditionSourceSelectorTest::rpDeclipH10Geometry()
