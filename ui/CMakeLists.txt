@@ -59,6 +59,7 @@ qt_add_qml_module(rgsml_ui
         qml/TransportButton.qml
     RESOURCES
         resources/autoheal/v1.5/DC-01.svg
+        resources/autoheal/v1.5/DC-03.svg
         resources/autoheal/v1.5/DH-01.svg
         resources/app_icon_canonical.jpg
         resources/RGS_ML_C_header_64.png
