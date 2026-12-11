@@ -18,6 +18,7 @@
 #include "internal/rp_pcm_lifetime_tracker.hpp"
 #include "internal/rp_raw_allocation_coordinator.hpp"
 #include "internal/rp_product_raw_session.hpp"
+#include "internal/rp_dehum_gq_leased_study.hpp"
 #include "audition_source_selector.hpp"
 #include "gold_selection_view_model.hpp"
 #include "playback_transport_view_model.hpp"
@@ -2207,6 +2208,53 @@ void AuditionSourceSelectorTest::rpDehumScratchSharesExistingLedger()
     QCOMPARE(session.collect(),std::size_t{1});
     QCOMPARE(session.charged_for_owner()->ram,prior);
     h1.reset();
+    QCOMPARE(session.collect(),std::size_t{1});
+    QCOMPARE(session.outstanding(),std::size_t{0});
+
+    // Actual short full-origin GQ2 dispatch, charged on the same ledger.
+    using namespace dsp::internal;
+    constexpr std::size_t n=32;
+    const std::array<double,3> f{49.,50.,51.},amplitude{0.,2.,0.},zero{};
+    const std::array<DehumReferenceSeriesInput,1> series{{{amplitude,zero}}};
+    const DehumReferenceSearchBudget budget{{100,4,1,1,3,3,3},{12,0,0,0,0,0,0}};
+    const auto he=dehum_reference_compose_he2(f,series,1,1,44100,1,budget);
+    QVERIFY(he);
+    const std::array<DehumReferenceBranch,1> branches{{
+        {std::nullopt,2,1,{{dsp::EqFilterType::NOTCH,20.,{}}},
+         {dsp::EqRouting::STEREO},{{n,0,n,0,0}}}}};
+    const auto search=dehum_reference_compose_gh(*he,branches,44100,audio::ChannelLayout::MONO_C,n);
+    QVERIFY(search&&search->plans.size()==3U);
+    const std::array<double,n> silence{};
+    const std::array<std::span<const double>,1> pcm{silence};
+    const DehumGQStudyPremises premises{true,true,true,true,true};
+    app::offline::OfflineBatchExecutor executor;
+    app::offline::PlaybackAdmission playback;
+    const app::offline::BatchControls controls{nullptr,&playback,true,
+        app::offline::ProcessingProfile::background};
+    const auto pass=[](const auto&,auto,auto)->std::optional<DehumGQStudyGates>{
+        return DehumGQStudyGates{true,true,true};
+    };
+    fresh=sample(2048*mib);
+    auto ticket=session.acquire_dehum_gq_scratch(n,1,3,3,0,retained,fresh,now);
+    QVERIFY(ticket);
+    const auto charged=ticket->bytes();
+    playback.publish(true);
+    auto study=dehum_gq_leased_study(std::move(*ticket),*search,pcm,pcm,44100,0.,3*n,
+        premises,pass,executor,controls,3,true);
+    QVERIFY(study&&study->result().receipts.size()==3U&&study->result().batches.size()==1U);
+    QVERIFY(!study->result().selection.winner_ordinal&&!study->result().selection.unresolved);
+    ticket.reset();
+    QCOMPARE(session.collect(),std::size_t{0});
+    QCOMPARE(session.charged_for_owner()->ram,charged);
+    study.reset();
+    QCOMPARE(session.collect(),std::size_t{1});
+    QCOMPARE(session.outstanding(),std::size_t{0});
+    fresh=sample(2048*mib);
+    auto too_small=session.acquire_dehum_gq_scratch(n,1,3,3,0,1,fresh,now);
+    QVERIFY(too_small);
+    playback.publish(true);
+    QVERIFY(!dehum_gq_leased_study(std::move(*too_small),*search,pcm,pcm,44100,0.,3*n,
+        premises,pass,executor,controls,3,true));
     QCOMPARE(session.collect(),std::size_t{1});
     QCOMPARE(session.outstanding(),std::size_t{0});
 }

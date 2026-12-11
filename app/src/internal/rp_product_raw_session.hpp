@@ -100,6 +100,10 @@ public:
     // and the existing provisional per-lane margin. Not measured RSS.
     class DehumGQScratch final {
     public:
+        DehumGQScratch(const DehumGQScratch&)=delete;
+        DehumGQScratch& operator=(const DehumGQScratch&)=delete;
+        DehumGQScratch(DehumGQScratch&&) noexcept=default;
+        DehumGQScratch& operator=(DehumGQScratch&&) noexcept=default;
         [[nodiscard]] bool covers(std::size_t frames,std::size_t channels,
             std::size_t plans,std::size_t lanes) const noexcept {
             return lease_&&frames==frames_&&channels==channels_&&plans==plans_&&
@@ -107,15 +111,16 @@ public:
         }
         [[nodiscard]] const RpPcmLease& lifetime()const noexcept{return lease_;}
         [[nodiscard]] Ledger::Bytes bytes()const noexcept{return bytes_;}
+        [[nodiscard]] Ledger::Bytes retained_receipt_bytes()const noexcept{return retained_;}
     private:
         friend class RpProductRawSession;
         DehumGQScratch(RpPcmLease lease,std::size_t frames,std::size_t channels,
-            std::size_t plans,std::size_t lanes,Ledger::Bytes bytes)
+            std::size_t plans,std::size_t lanes,Ledger::Bytes bytes,Ledger::Bytes retained)
             :lease_(std::move(lease)),frames_(frames),channels_(channels),plans_(plans),
-             lanes_(lanes),bytes_(bytes){}
+             lanes_(lanes),bytes_(bytes),retained_(retained){}
         RpPcmLease lease_;
         std::size_t frames_,channels_,plans_,lanes_;
-        Ledger::Bytes bytes_;
+        Ledger::Bytes bytes_,retained_;
     };
     [[nodiscard]] std::optional<DehumGQScratch> acquire_dehum_gq_scratch(
         std::size_t frames,std::size_t channels,std::size_t plans,std::size_t lanes,
@@ -138,7 +143,7 @@ public:
         auto lease=coordinator_.acquire_diagnostic_scratch({total,total},observation,now);
         publish();
         if(!lease)return {};
-        return DehumGQScratch{std::move(lease),frames,channels,plans,lanes,total};
+        return DehumGQScratch{std::move(lease),frames,channels,plans,lanes,total,retainedReceiptBytes};
     }
     struct ReopenPair final {
         RpPcmLease raw,prepared;
