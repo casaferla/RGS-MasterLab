@@ -29,6 +29,10 @@ public:
     [[nodiscard]] bool busy()const noexcept{return future_.valid();}
     [[nodiscard]] State state()const noexcept{return state_;}
     [[nodiscard]] unsigned stale_reason()const noexcept{return stale_reason_;}
+    [[nodiscard]] bool current_analysis_pending()const {
+        return owner()&&state_==State::running&&busy()&&job_&&
+            job_->owner_current(selector_,source_,fanout_,revision_);
+    }
     // Owner-side diagnostic snapshot; progress is descriptive, not PASS.
     struct WorkerProgress final {unsigned stage,started,finished;};
     [[nodiscard]] WorkerProgress worker_progress()const noexcept{
