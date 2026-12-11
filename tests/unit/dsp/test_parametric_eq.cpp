@@ -1341,6 +1341,36 @@ void ParametricEqTest::dehumReferenceQOTransferBound()
     QVERIFY(!epsilon(10.,30.,0.,1.,1.));
     QVERIFY(!epsilon(10.,30.,20.,-1.,1.));
     QVERIFY(!epsilon(10.,30.,20.,1.,std::numeric_limits<double>::quiet_NaN()));
+    const DehumQOScorePremises score_all{true,true,true,true,true};
+    const auto lower=[&](double shifted,double change,double hum,double r,double eps){
+        return dehum_qo_reference_score_lower(shifted,change,hum,r,eps,score_all);
+    };
+    QVERIFY(lower(3.,2.,4.,.5,1.)==-11.);
+    QVERIFY(lower(.5,.25,2.,1.,1.)==-4.);
+    QVERIFY(lower(3.,2.,2.,.5,1.)==1.);
+    QVERIFY(lower(2.,0.,1.,0.,1.)==0.);
+    QVERIFY(lower(tiny,0.,0.,0.,0.)==0.);
+    QVERIFY(lower(0.,0.,tiny,0.,0.)==-tiny);
+    QVERIFY(lower(huge,0.,0.,0.,0.)==huge);
+    QVERIFY(!lower(0.,0.,huge,0.,0.));
+    QVERIFY(!lower(1.,1.,1.,-tiny,0.));
+    QVERIFY(!lower(1.,1.,1.,0.,std::numeric_limits<double>::infinity()));
+    // Exact dyadic scalar oracle, with independent clamping and sign.
+    for(double shifted:{0.,.25,.5,1.,2.})
+        for(double change:{0.,.5,1.})
+            for(double hum:{0.,.5,1.,2.})
+                for(double r:{0.,.25,1.})
+                    for(double eps:{0.,.25,1.}){
+                        const auto u=std::max(0.,shifted-eps);
+                        const auto v=std::max(0.,change-eps);
+                        const double exact=u*u-hum*hum+2.*r*v;
+                        QVERIFY(lower(shifted,change,hum,r,eps)==exact);
+                    }
+    for(unsigned mask=0;mask<32U;++mask){
+        const DehumQOScorePremises p{(mask&1U)!=0,(mask&2U)!=0,
+            (mask&4U)!=0,(mask&8U)!=0,(mask&16U)!=0};
+        QCOMPARE(dehum_qo_reference_score_lower(1.,1.,1.,0.,0.,p).has_value(),mask==31U);
+    }
 }
 
 void ParametricEqTest::dehumReferenceQORestrictedSearch()

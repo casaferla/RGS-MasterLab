@@ -67,4 +67,61 @@ struct DehumQOTransferPremises final {
     if(!scaled)return {};
     return product_upper(target_norm_upper,*scaled);
 }
+
+// QO1 score lower bound using independently enclosed norms and epsilon.
+// Positive terms use lower endpoints; the subtracted norm and epsilon
+// use upper endpoints. R is the same scoring radius (or a justified
+// lower bound thereof). No actual DSP or independent proof is issued.
+struct DehumQOScorePremises final {
+    bool exact_study_binding,fixed_scoring_domain,norm_bounds_justified,
+        radius_lower_justified,epsilon_upper_justified;
+};
+[[nodiscard]] inline std::optional<double> dehum_qo_reference_score_lower(
+    double shifted_norm_lower,double delta_norm_lower,double hum_norm_upper,
+    double radius_lower,double epsilon_upper,const DehumQOScorePremises& p) noexcept
+{
+    using namespace dehum_qo_detail;
+    if(!p.exact_study_binding||!p.fixed_scoring_domain||!p.norm_bounds_justified||
+       !p.radius_lower_justified||!p.epsilon_upper_justified||
+       !nonnegative(shifted_norm_lower)||!nonnegative(delta_norm_lower)||
+       !nonnegative(hum_norm_upper)||!nonnegative(radius_lower)||
+       !nonnegative(epsilon_upper))return {};
+    const auto u=delta(epsilon_upper,std::max(epsilon_upper,shifted_norm_lower));
+    const auto v=delta(epsilon_upper,std::max(epsilon_upper,delta_norm_lower));
+    const auto hum=delta(0.,hum_norm_upper),r=delta(0.,radius_lower);
+    Energy positive{},negative{};
+    if(!u||!v||!hum||!r||!add_product(positive,*u,*u)||
+       !add_product(positive,*r,*v)||!add_product(positive,*r,*v)||
+       !add_product(negative,*hum,*hum))return {};
+    const auto order=compare(positive,negative);
+    if(order==0)return 0.;
+    const auto& large=order>0?positive:negative;
+    const auto& small=order>0?negative:positive;
+    Energy magnitude{};
+    std::uint64_t borrow=0;
+    for(std::size_t i=0;i<magnitude.size();++i){
+        const auto sub=std::uint64_t(small[i])+borrow;
+        magnitude[i]=static_cast<std::uint32_t>(std::uint64_t(large[i])-sub);
+        borrow=std::uint64_t(large[i])<sub?1U:0U;
+    }
+    if(borrow!=0)return {};
+    if(order<0){
+        const auto upper=upward([&](std::uint64_t bits)->std::optional<bool>{
+            const auto q=mean_square_bound(std::bit_cast<double>(bits),1);
+            if(!q)return {};
+            return compare(*q,magnitude)>=0;
+        });
+        if(!upper)return {}; // No finite negative lower enclosure.
+        return -*upper;
+    }
+    // Largest nonnegative finite binary64 no greater than the exact L.
+    std::uint64_t lo=0,hi=max_finite_bits;
+    while(lo<hi){
+        const auto mid=lo+(hi-lo+1)/2;
+        const auto q=mean_square_bound(std::bit_cast<double>(mid),1);
+        if(!q)return {};
+        if(compare(*q,magnitude)<=0)lo=mid;else hi=mid-1;
+    }
+    return std::bit_cast<double>(lo);
+}
 }
