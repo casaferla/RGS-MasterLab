@@ -20,6 +20,7 @@
 #include "internal/rp_product_raw_session.hpp"
 #include "internal/rp_dehum_gq_leased_study.hpp"
 #include "internal/rp_dehum_gq_native_tap.hpp"
+#include "internal/rp_dehum_gq_native_study.hpp"
 #include "audition_source_selector.hpp"
 #include "gold_selection_view_model.hpp"
 #include "playback_transport_view_model.hpp"
@@ -2095,6 +2096,49 @@ void AuditionSourceSelectorTest::rpDehumH1AsyncStereoLifecycle()
         const auto captured=tap->native_view().channel(ch);
         const auto actual=prepared->view().channel(ch);
         QVERIFY(captured&&actual&&captured.value()->data()==actual.value()->data());
+    }
+    {
+        using namespace dsp::internal;
+        const auto frames=tap->native_view().channel(0).value()->size();
+        const auto n=static_cast<std::int64_t>(frames);
+        const std::array<double,3> f{49.,50.,51.},amplitude{0.,2.,0.},zero{};
+        const std::array<DehumReferenceSeriesInput,1> series{{{amplitude,zero}}};
+        const DehumReferenceSearchBudget budget{{100,4,1,1,3,3,3},{12,0,0,0,0,0,0}};
+        const auto he=dehum_reference_compose_he2(f,series,1,1,48000,1,budget);
+        QVERIFY(he);
+        const std::array<DehumReferenceBranch,1> branches{{
+            {std::nullopt,2,1,{{dsp::EqFilterType::NOTCH,20.,{}}},
+             {dsp::EqRouting::STEREO},{{n,0,n,0,0}}}}};
+        const auto search=dehum_reference_compose_gh(*he,branches,48000,audio::ChannelLayout::STEREO_LR,n);
+        QVERIFY(search&&search->plans.size()==3U);
+        // No independently justified hum evidence: zero placeholders
+        // are not a zero-radius certificate and all receipts are UNKNOWN.
+        const std::vector<double> zeros(frames,0.);
+        const std::array<std::span<const double>,2> profile{zeros,zeros};
+        const DehumGQStudyPremises premises{true,true,true,true,false};
+        app::offline::OfflineBatchExecutor executor;
+        app::offline::PlaybackAdmission playback;
+        const app::offline::BatchControls controls{nullptr,&playback,true,Profile::balanced};
+        const auto gates=[](const auto&,auto,auto)->std::optional<DehumGQStudyGates>{
+            return DehumGQStudyGates{{},{},{}};
+        };
+        const auto existing=resources.outstanding();
+        const auto observation=sample();
+        auto ticket=resources.acquire_dehum_gq_scratch(frames,2,3,3,0,4096,observation,now);
+        QVERIFY(ticket);
+        playback.publish(true);
+        auto result=dehum_gq_native_study(*tap,std::move(*ticket),*search,profile,0.,
+            6*frames,premises,gates,executor,controls,3,true);
+        QVERIFY(result);
+        const auto* offered=result->current(selector,source,fanout,41U);
+        QVERIFY(offered&&offered->receipts.size()==3U&&offered->selection.unresolved&&
+            !offered->selection.winner_ordinal);
+        QVERIFY(!result->current(selector,source,fanout,42U));
+        QCOMPARE(resources.outstanding(),existing+1U);
+        QCOMPARE(rp_native_pcm_sha256_v1(prepared->view()),digest);
+        result.reset();
+        QCOMPARE(resources.collect(),std::size_t{1});
+        QCOMPARE(resources.outstanding(),existing);
     }
     const std::vector<double> frequencies{3000.0,6000.0};
     const auto start=[&](bool admitted,bool idle,bool pair){
