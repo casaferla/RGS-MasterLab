@@ -737,6 +737,29 @@ void ParametricEqTest::dehumReferenceStrictBenefit()
     projection(x,x,h,0.,{});
     projection(x,y,clean,0.,{});
     QVERIFY(!dehum_reference_strict_benefit(x,y,h,0.,1,true)->finite_negative_upper);
+    const auto general=[](std::span<const double> a,std::span<const double> b,
+        std::span<const double> hum,double r,std::optional<double> expected){
+        const auto out=dehum_reference_strict_benefit(a,b,hum,r,a.size(),true,nullptr,true);
+        QVERIFY(out);
+        QCOMPARE(out->finite_upper.has_value(),expected.has_value());
+        if(expected)QCOMPARE(std::bit_cast<std::uint64_t>(*out->finite_upper),
+            std::bit_cast<std::uint64_t>(*expected));
+    };
+    general(x,y,h,0.,-1.);
+    general(x,y,h,.5,0.);
+    general(x,y,h,.75,.5);
+    general(x,y,clean,.5,2.);
+    general(x,x,h,huge,0.);
+    general(small,y,small,0.,0.);
+    general(small,y,clean,0.,tiny);
+    general(big,y,clean,0.,{});
+    const std::array<std::span<const double>,2> px{x,x},py{y,y},ph{h,h};
+    const auto planar=dehum_reference_strict_benefit_planar(px,py,ph,.5,2,true,nullptr,true);
+    QVERIFY(planar&&planar->finite_upper&&planar->strictly_negative_upper);
+    QCOMPARE(std::bit_cast<std::uint64_t>(*planar->finite_upper),std::uint64_t{0xbfe2bec333018866ULL});
+    QVERIFY(!dehum_reference_strict_benefit_planar(px,py,ph,.5,1,true));
+    const std::array<std::span<const double>,2> ragged{x,xx};
+    QVERIFY(!dehum_reference_strict_benefit_planar(px,py,ragged,.5,2,true));
     // Opposite signed cross terms exactly cancel.
     const std::array<double,2> mixed{1.,1.};
     check(xx,yy,mixed,0.,true,false);
