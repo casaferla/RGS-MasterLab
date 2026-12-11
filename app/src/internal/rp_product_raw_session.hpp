@@ -145,6 +145,53 @@ public:
         if(!lease)return {};
         return DehumGQScratch{std::move(lease),frames,channels,plans,lanes,total,retainedReceiptBytes};
     }
+    // Separate AP2 charge: one full-origin candidate, its allocation
+    // temporary and both monitoring arms. Already retained input and
+    // GQ2 receipts are not charged twice. Conservative per-job margin.
+    class DehumAP2Scratch final {
+    public:
+        DehumAP2Scratch(const DehumAP2Scratch&)=delete;
+        DehumAP2Scratch& operator=(const DehumAP2Scratch&)=delete;
+        DehumAP2Scratch(DehumAP2Scratch&&) noexcept=default;
+        DehumAP2Scratch& operator=(DehumAP2Scratch&&)=delete;
+        [[nodiscard]] bool covers(std::size_t frames,std::size_t channels,
+            std::size_t listeningFrames)const noexcept{
+            return lease_&&frames==frames_&&channels==channels_&&
+                listeningFrames>0&&listeningFrames<=listening_;
+        }
+        [[nodiscard]] Ledger::Bytes bytes()const noexcept{return bytes_;}
+    private:
+        friend class RpProductRawSession;
+        DehumAP2Scratch(RpPcmLease lease,std::size_t frames,std::size_t channels,
+            std::size_t listening,Ledger::Bytes bytes)
+            :lease_(std::move(lease)),frames_(frames),channels_(channels),
+             listening_(listening),bytes_(bytes){}
+        RpPcmLease lease_;
+        std::size_t frames_,channels_,listening_;
+        Ledger::Bytes bytes_;
+    };
+    [[nodiscard]] std::optional<DehumAP2Scratch> acquire_dehum_ap2_scratch(
+        std::size_t frames,std::size_t channels,std::size_t listeningFrames,
+        Ledger::Bytes otherScratch,std::optional<Ledger::Sample> observation,
+        Ledger::Clock::time_point now)
+    {
+        if(std::this_thread::get_id()!=owner_||!ready_||frames==0||
+           channels<1||channels>2||listeningFrames==0||listeningFrames>frames)return {};
+        using B=Ledger::Bytes;
+        constexpr B max=(std::numeric_limits<B>::max)();
+        const B perFrame=2*sizeof(double)*static_cast<B>(channels);
+        if(frames>max/perFrame||listeningFrames>max/perFrame||
+           otherScratch>max-phase_extra_margin)return {};
+        const B full=static_cast<B>(frames)*perFrame;
+        const B pair=static_cast<B>(listeningFrames)*perFrame;
+        const B extra=otherScratch+phase_extra_margin;
+        if(full>max-pair||full+pair>max-extra)return {};
+        const B total=full+pair+extra;
+        auto lease=coordinator_.acquire_diagnostic_scratch({total,total},observation,now);
+        publish();
+        if(!lease)return {};
+        return DehumAP2Scratch{std::move(lease),frames,channels,listeningFrames,total};
+    }
     struct ReopenPair final {
         RpPcmLease raw,prepared;
     };

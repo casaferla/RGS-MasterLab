@@ -19,6 +19,7 @@
 #include "internal/rp_raw_allocation_coordinator.hpp"
 #include "internal/rp_product_raw_session.hpp"
 #include "internal/rp_dehum_gq_leased_study.hpp"
+#include "internal/rp_dehum_ap2_leased_pair.hpp"
 #include "internal/rp_dehum_gq_native_tap.hpp"
 #include "internal/rp_dehum_gq_native_study.hpp"
 #include "internal/rp_dehum_gq_coordinator.hpp"
@@ -2419,6 +2420,38 @@ void AuditionSourceSelectorTest::rpDehumScratchSharesExistingLedger()
     ticket.reset();
     QCOMPARE(session.collect(),std::size_t{0});
     QCOMPARE(session.charged_for_owner()->ram,charged);
+    // Private AP2 with explicit synthetic permission, not an automatic
+    // review route or inferred winner on silence.
+    fresh=sample(2048*mib);
+    auto ap2=session.acquire_dehum_ap2_scratch(n,1,n,0,fresh,now);
+    QVERIFY(ap2&&ap2->covers(n,1,n)&&!ap2->covers(n,2,n));
+    const auto ap2Bytes=ap2->bytes();
+    QCOMPARE(ap2Bytes,RpProductRawSession::phase_extra_margin+4ULL*n*sizeof(double));
+    auto listening=DehumAP2LeasedPair::build(std::move(*ap2),*search,study->result(),0,
+        pcm,44100,0,0,.5,true,true,true,n,2*n,2*n);
+    QVERIFY(listening&&listening->ordinal()==0U);
+    const auto& monitoring=listening->monitoring();
+    QVERIFY(monitoring.begin==0U&&monitoring.end==n&&monitoring.native_rate==44100U&&
+        monitoring.common_gain==.5&&monitoring.a.size()==1U&&monitoring.b.size()==1U);
+    QVERIFY(monitoring.a[0]==std::vector<double>(n,0.)&&monitoring.b[0]==monitoring.a[0]);
+    QCOMPARE(session.charged_for_owner()->ram,charged+ap2Bytes);
+    ap2.reset();
+    QCOMPARE(session.collect(),std::size_t{0});
+    listening.reset();
+    QCOMPARE(session.collect(),std::size_t{1});
+    QCOMPARE(session.charged_for_owner()->ram,charged);
+    fresh=sample(2048*mib);
+    auto insufficient=session.acquire_dehum_ap2_scratch(n,1,n-1,0,fresh,now);
+    QVERIFY(insufficient);
+    QVERIFY(!DehumAP2LeasedPair::build(std::move(*insufficient),*search,study->result(),0,
+        pcm,44100,0,0,.5,true,true,true,n,2*n,2*n));
+    QCOMPARE(session.collect(),std::size_t{1});
+    fresh=sample(2048*mib);
+    auto deniedReview=session.acquire_dehum_ap2_scratch(n,1,n,0,fresh,now);
+    QVERIFY(deniedReview);
+    QVERIFY(!DehumAP2LeasedPair::build(std::move(*deniedReview),*search,study->result(),0,
+        pcm,44100,0,0,.5,true,true,false,n,2*n,2*n));
+    QCOMPARE(session.collect(),std::size_t{1});
     study.reset();
     QCOMPARE(session.collect(),std::size_t{1});
     QCOMPARE(session.outstanding(),std::size_t{0});
