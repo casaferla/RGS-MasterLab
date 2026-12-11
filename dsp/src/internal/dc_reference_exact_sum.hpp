@@ -88,17 +88,17 @@ public:
         for(std::size_t i=magnitude.size()*64U;i>0;--i){
             const auto pos=i-1;
             const auto incoming=bit(magnitude,pos);
-            bool emit=false;
+            bool quotient_bit_set=false;
             if(remainder>=count_-remainder){
                 remainder-=count_-remainder;
                 remainder+=incoming;
-                emit=true;
+                quotient_bit_set=true;
             }else{
                 remainder+=remainder;
                 remainder+=incoming;
-                if(remainder==count_){remainder=0;emit=true;}
+                if(remainder==count_){remainder=0;quotient_bit_set=true;}
             }
-            if(emit)quotient[pos/64U]|=std::uint64_t{1}<<(pos%64U);
+            if(quotient_bit_set)quotient[pos/64U]|=std::uint64_t{1}<<(pos%64U);
         }
         std::size_t width=0;
         for(std::size_t i=quotient.size();i>0;--i)
