@@ -1782,6 +1782,138 @@ private slots:
         QVERIFY(fallback&&fallback->entry.candidate&&fallback->entry.candidate->chain.instances().size()==
             fullBase->chain.instances().size()+1U);
     }
+    void v3NativeJointKnownGainCompressor() {
+        namespace m10=a::m10_frozen;
+        const auto base=canonical_fixture(false);QVERIFY(base);
+        const auto fs=core::SampleRate::create(48000);
+        const auto frames=core::FrameCount::create(48000*12);
+        const auto block=core::FrameCount::create(4096);
+        QVERIFY(fs&&frames&&block);
+        const auto format=audio::AudioFormat::create(*fs.value(),audio::ChannelLayout::MONO_C);
+        QVERIFY(format);
+        auto source=audio::AudioBuffer::create(*format.value(),audio::FrameDomainId::SOURCE_PROCESSING_RATE,
+            core::FrameIndex{0},*frames.value());
+        QVERIFY(source);
+        const auto samples=source.value()->mutable_view().channel(0);
+        QVERIFY(samples);
+        // Broadband deterministic signal and varying envelope. Oracle is
+        // actual Gain -> RMS Compressor rendering, not the V3 model.
+        std::uint32_t rng=0x5d0c29a1U;
+        for(std::size_t i=0;i<samples.value()->size();++i){
+            rng=1664525U*rng+1013904223U;
+            const double noise=2.0*static_cast<double>(rng)/4294967295.0-1.0;
+            const double t=static_cast<double>(i)/48000.0;
+            const double env=0.55+0.44*std::sin(2.0*std::numbers::pi*0.8*t);
+            (*samples.value())[i]=env*(0.17*noise+
+                0.07*std::sin(2.0*std::numbers::pi*55.0*t)+
+                0.04*std::sin(2.0*std::numbers::pi*440.0*t));
+        }
+        const auto empty=dsp::ProcessingChain::restore(*base->registry,base->chain.context(),1U,{});
+        QVERIFY(empty);
+        const auto clean=render::RenderRequest::create(source.value()->view(),source.value()->view().absolute_range(),
+            *empty.value(),{},*block.value());QVERIFY(clean);
+        auto pcm=render::render_preview(*clean.value(),*base->registry);QVERIFY(pcm);
+        const auto prepared=std::make_shared<const render::RenderResult>(std::move(*pcm.value()));
+        const auto oracleGain=dsp::GainParameters::create(4.0);
+        const auto oracleComp=dsp::CompressorParameters::create(dsp::CompressorDetectorMode::RMS,
+            dsp::CompressorChannelLink::LINKED_MAX,-25.0,1.8,6.0,10.0,100.0,10.0,0.0,100.0,0.0);
+        QVERIFY(oracleGain&&oracleComp);
+        const std::array<canonical::SlotEdit,2> oracleEdits{{
+            {canonical::Slot::input_gain,base->bindings[0].instance_id,*oracleGain.value(),false},
+            {canonical::Slot::compressor,base->bindings[4].instance_id,*oracleComp.value(),false}}};
+        const auto oracle=canonical::draft(*base,oracleEdits);QVERIFY(oracle);
+        const auto goldRequest=render::RenderRequest::create(source.value()->view(),source.value()->view().absolute_range(),
+            oracle->chain,oracle->bindings,*block.value());QVERIFY(goldRequest);
+        const auto gold=render::render_preview(*goldRequest.value(),*base->registry);QVERIFY(gold);
+        const a::OfflineProductOwnerStamp stamp{81U,82U,83U,"v3-joint-gain-compressor","source","v3-joint-gain-compressor","reference"};
+        const auto common=a::build_current_native_common_analysis_spec(48000,48000,true);
+        QVERIFY(common);
+        const auto pair=a::measure_original_prepared_reference_native_once(prepared->buffer(),
+            a::native_product_original_identity(stamp,a::OriginalProductRole::prepared),common->prepared,
+            gold.value()->buffer(),a::native_product_original_identity(stamp,a::OriginalProductRole::reference),
+            common->reference,common->common,1e-12,true,true,true);
+        QVERIFY(pair);
+        auto spec=common->prepared;
+        QVERIFY(a::bind_product_native_fft_metadata(spec,48000U));
+        QVERIFY(a::bind_original_pair_profile_common(spec,*pair.value()));
+        m10::NativeDefinitionPolicy definitions;
+        definitions.exact_density_floor=1e-12;
+        definitions.exact_current_registry_and_phase6_policy_attested=true;
+        for(std::size_t i=0;i<definitions.records.size();++i){
+            const auto& binding=a::m07_frozen::kBindings[i];
+            definitions.records[i]={std::string(binding.binding_id),std::string(binding.source_feature_id),
+                "v3-joint-gain-compressor-"+std::to_string(i)};
+        }
+        definitions.records[9].exact_dependency=definitions.records[8].exact_dependency;
+        const m10::P2NativeProductWorkerScope owners{stamp,prepared,base->registry,
+            base->chain,base->bindings,*block.value(),true};
+        const std::string generation="v3-joint-gain-compressor-generation",fixedTicket="v3-joint-gain-compressor-fixed";
+        const auto fixed=m10::measure_current_product_fixed(owners,*pair.value(),spec,generation,
+            fixedTicket,1U,true,true,[&](const a::M10P2FullNativeEvidence& measured){
+                return m10::build_current_native_definitions(definitions,*pair.value(),measured,stamp,fixedTicket,spec);
+            });
+        QVERIFY(fixed);
+        const a::m08_frozen::AmountConfig amount{1.0,{1.0,1.0,1.0,1.0},1U};
+        namespace v3=a::engine_v3;
+        const std::array<bool,4> requested{false,true,false,true};
+        const auto assessment=a::m11_frozen::assess_native_fixed_targets(*fixed,amount,requested);
+        QVERIFY(assessment.valid_current);
+        qInfo("V3_JOINT_FIXED dynamics=%d loudness=%d all_met=%d",assessment.corrective[1]?1:0,
+            assessment.corrective[3]?1:0,assessment.all_requested_targets_met?1:0);
+        // Initial anchor is fixed independently of the oracle parameters.
+        const auto gain=dsp::GainParameters::create(1.0);
+        const auto comp=dsp::CompressorParameters::create(dsp::CompressorDetectorMode::RMS,
+            dsp::CompressorChannelLink::LINKED_MAX,-20.0,1.5,6.0,10.0,100.0,10.0,0.0,100.0,0.0);
+        QVERIFY(gain&&comp);
+        const std::array<canonical::SlotEdit,2> edits{{
+            {canonical::Slot::input_gain,base->bindings[0].instance_id,*gain.value(),false},
+            {canonical::Slot::compressor,base->bindings[4].instance_id,*comp.value(),false}}};
+        const auto center=canonical::draft(*base,edits);QVERIFY(center);
+        canonical::SeedPermissions allow;
+        allow.allow_payload_change[0]=true;allow.allow_payload_change[4]=true;
+        allow.allow_activation[4]=true;allow.allow_existing_activation=true;
+        using F=a::m09_frozen::NativeField;
+        const std::array<canonical::CoordinateRequest,2> reqs{{
+            {canonical::Slot::input_gain,edits[0].instance,F::gain_db,{},{},{}},
+            {canonical::Slot::compressor,edits[1].instance,F::threshold_dbfs,{},{},{}}}};
+        const auto inv=canonical::search_coordinates(*base,*center,reqs,48000,allow);QVERIFY(inv);
+        const std::array<double,2> displacements{-1.0,1.0};
+        canonical::SearchBudget budget;budget.total_attempts=6U;budget.seed_attempts=4U;
+        QVERIFY(canonical::valid_search_budget(budget));
+        // No oracle graph, payload, score or receipt reaches this call.
+        const auto result=v3::run_native_coordinated_gain_round(*base,*center,*inv,0U,1U,
+            displacements,{},owners,*pair.value(),*fixed,spec,generation,amount,requested,0.0,true,budget,allow);
+        if(assessment.all_requested_targets_met){QVERIFY(!result);return;}
+        QVERIFY(result);
+        QVERIFY(!result->authorizes_apply());
+        if(!assessment.corrective[1]||!assessment.corrective[3]){
+            QVERIFY(!result->measured&&result->plan.pairs.empty());
+            qInfo("V3_JOINT_NATIVE unavailable=1 reason=corrective_mask");
+        }else{
+            QVERIFY(result->plan.pairs.size()==2U&&result->measured);
+            const auto& measured=*result->measured;
+            QCOMPARE(measured.host_trial_calls,std::size_t{4});
+            QVERIFY(measured.fresh_attempts<=1U&&measured.total_attempts()<=budget.total_attempts);
+            QCOMPARE(measured.search.screen.trials.size(),std::size_t{4});
+            for(const auto& trial:measured.search.screen.trials){
+                qInfo("V3_JOINT_NATIVE index=%zu measured=%d admitted=%d Jbalanced=%.12g",
+                    trial.stream_index,trial.measured?1:0,trial.admissible?1:0,
+                    trial.balanced_target.value_or(std::numeric_limits<double>::quiet_NaN()));
+            }
+            qInfo("V3_JOINT_NATIVE_SUMMARY claims=%zu receipts=%zu fresh=%zu verified=%d",
+                measured.host_trial_calls,measured.host_receipts_retained,measured.fresh_attempts,
+                measured.host_verified_proposal_ready()?1:0);
+        }
+        // Separate oracle control after the blind scheduling arm. One
+        // independent exploratory claim, never fed back into scheduling.
+        const auto context=canonical::qualification_context(owners,*fixed,generation,amount,requested,0.0);
+        QVERIFY(context);
+        const auto control=canonical::evaluate_host_native_trial(*base,*oracle,owners,*pair.value(),*fixed,spec,
+            generation,amount,requested,0.0,true,*context);
+        QVERIFY(control);
+        qInfo("V3_JOINT_ORACLE measured=1 admitted=%d Jtarget=%.12g",control->admissible_diagnostic()?1:0,
+            control->target.j_target.value_or(std::numeric_limits<double>::quiet_NaN()));
+    }
     void multibandV2NativeFitKnownPeq() {
         namespace m10=a::m10_frozen;
         namespace mb=canonical::mbeq_v2;
