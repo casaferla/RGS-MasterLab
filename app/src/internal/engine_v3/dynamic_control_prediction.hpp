@@ -59,6 +59,22 @@ enum class DetectorLink:std::uint8_t { maximum,power_mean,dual_mono };
     const auto m=std::sqrt(p);return std::array<double,2>{m,m};
 }
 
+struct RmsDetectorStep final {
+    double power{},magnitude{};
+};
+// Local detector recurrence, prior state supplied explicitly; the native
+// floor applies to the reported magnitude, not to the stored power.
+[[nodiscard]] inline std::optional<RmsDetectorStep> compressor_rms_step(
+    double sample,double previous_power,double rms_ms,std::uint32_t rate) noexcept {
+    if(!std::isfinite(sample)||!std::isfinite(previous_power)||previous_power<0.0||
+       !in_range(rms_ms,1.0,500.0))return {};
+    const auto a=time_coefficient(rate,rms_ms);
+    if(!a)return {};
+    const double power=*a*previous_power+(1.0-*a)*(sample*sample);
+    if(!std::isfinite(power)||power<0.0)return {};
+    return RmsDetectorStep{power,std::sqrt(std::max(power,1e-30))};
+}
+
 struct CompressorCurve final {
     double threshold_dbfs{},ratio{},knee_db{};
     Ballistics ballistics;
