@@ -74,6 +74,7 @@ private slots:
     void dynamicEqControlSixRates();
     void transientControlSixRates();
     void finiteWindowChainResidualSixRates();
+    void coupledGainTransientCompressorSixRates();
 };
 
 void EngineV3NativeMomentsTest::gainSixRates() {
@@ -519,6 +520,68 @@ void EngineV3NativeMomentsTest::finiteWindowChainResidualSixRates(){
                 }
         }
     }
+}
+
+
+void EngineV3NativeMomentsTest::coupledGainTransientCompressorSixRates(){
+    const auto reg=ModuleRegistry::create_dsp_package_v1();QVERIFY(reg);
+    const auto gd=reg.value()->find_descriptor("rgsml.dsp.gain");
+    const auto td=reg.value()->find_descriptor("rgsml.dsp.transient-shaper");
+    const auto cd=reg.value()->find_descriptor("rgsml.dsp.compressor");QVERIFY(gd&&td&&cd);
+    const auto l=dynamic_signal(false),r=dynamic_signal(true);
+    for(auto rate:rates)
+        for(double gain_db:{0.0,-6.0})
+            for(bool translate:{false,true}){
+                const double threshold=-18.0+(translate?gain_db:0.0);
+                const auto gp=GainParameters::create(gain_db);QVERIFY(gp);
+                const auto tp=TransientShaperParameters::create(-5.0,2.0);QVERIFY(tp);
+                const auto cp=CompressorParameters::create(CompressorDetectorMode::PEAK,
+                    CompressorChannelLink::LINKED_MAX,threshold,4.0,6.0,0.3,25.0,1.0,0.0,100.0,0.0);
+                QVERIFY(cp);
+                auto gm=GainModule::create(gd.value()->get(),*gp.value());
+                auto tm=TransientShaperModule::create(td.value()->get(),*tp.value());
+                auto cm=CompressorModule::create(cd.value()->get(),*cp.value());
+                QVERIFY(gm&&tm&&cm);
+                const auto fmt=format(audio::ChannelLayout::STEREO_LR,rate);
+                auto in=make_buffer(fmt,0,l,r),a=make_buffer(fmt,0,l,r),
+                    b=make_buffer(fmt,0,l,r),out=make_buffer(fmt,0,l,r);
+                QVERIFY(in&&a&&b&&out);
+                const auto n=static_cast<std::int64_t>(dynamic_frames);
+                const DspProcessSpec spec{fmt,audio::FrameDomainId::SOURCE_PROCESSING_RATE,frame_count(n)};
+                const DspProcessContext ctx{frame_range(0,n),true,true};
+                QVERIFY((*gm.value())->prepare(spec));QVERIFY((*tm.value())->prepare(spec));QVERIFY((*cm.value())->prepare(spec));
+                QVERIFY((*gm.value())->process(in.value()->view(),a.value()->mutable_view(),ctx));
+                QVERIFY((*tm.value())->process(a.value()->view(),b.value()->mutable_view(),ctx));
+                auto trace=(*cm.value())->process_diagnostic_traces(b.value()->view(),out.value()->mutable_view(),ctx);
+                QVERIFY(trace);QCOMPARE(trace.value()->size(),dynamic_frames);
+                const auto ol=*out.value()->view().channel(0).value(),orr=*out.value()->view().channel(1).value();
+                v3::TransientState ts{};double reduction=0.0,max_error=0.0,max_reduction=0.0,predicted_peak=0.0,actual_peak=0.0;
+                const auto fs=static_cast<std::uint32_t>(rate);
+                const v3::CompressorCurve curve{threshold,4.0,6.0,{0.3,25.0}};
+                const double g=std::pow(10.0,gain_db/20.0);
+                for(std::size_t i=0;i<dynamic_frames;++i){
+                    const double x=l[i]*g,y=r[i]*g;
+                    const auto t=v3::transient_control_step(std::max(std::abs(x),std::abs(y)),ts,-5.0,2.0,fs);
+                    QVERIFY(t);ts=t->state;
+                    const double u=x*t->linear_gain,v=y*t->linear_gain;
+                    const auto target=v3::compressor_target(std::max(std::abs(u),std::abs(v)),curve);QVERIFY(target);
+                    const auto next=v3::held_reduction(reduction,*target,curve.ballistics,fs,1U);QVERIFY(next);
+                    reduction=*next;
+                    const auto cg=v3::compressor_mix_gain(reduction,100.0,0.0);QVERIFY(cg);
+                    const double pl=u*(*cg),pr=v*(*cg);
+                    QVERIFY(control_near(pl,ol[i])&&control_near(pr,orr[i]));
+                    QVERIFY(control_near(reduction,(*trace.value())[i].smoothed_reduction_db_ch0));
+                    max_error=std::max({max_error,std::abs(pl-ol[i]),std::abs(pr-orr[i])});
+                    max_reduction=std::max(max_reduction,reduction);
+                    predicted_peak=std::max({predicted_peak,std::abs(pl),std::abs(pr)});
+                    actual_peak=std::max({actual_peak,std::abs(ol[i]),std::abs(orr[i])});
+                }
+                QVERIFY(control_near(predicted_peak,actual_peak));
+                qInfo().nospace()<<"V3_COUPLED_CONTROL rate="<<rate<<" gain_db="<<gain_db
+                    <<" translated="<<translate<<" threshold="<<threshold
+                    <<" max_reduction_db="<<max_reduction<<" sample_peak="<<actual_peak
+                    <<" max_pcm_error="<<max_error;
+            }
 }
 
 } // namespace
