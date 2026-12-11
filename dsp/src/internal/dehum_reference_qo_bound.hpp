@@ -96,11 +96,11 @@ struct DehumQOScorePremises final {
     const auto order=compare(positive,negative);
     if(order==0)return 0.;
     const auto& large=order>0?positive:negative;
-    const auto& small=order>0?negative:positive;
+    const auto& smaller_operand=order>0?negative:positive;
     Energy magnitude{};
     std::uint64_t borrow=0;
     for(std::size_t i=0;i<magnitude.size();++i){
-        const auto sub=std::uint64_t(small[i])+borrow;
+        const auto sub=std::uint64_t(smaller_operand[i])+borrow;
         magnitude[i]=static_cast<std::uint32_t>(std::uint64_t(large[i])-sub);
         borrow=std::uint64_t(large[i])<sub?1U:0U;
     }

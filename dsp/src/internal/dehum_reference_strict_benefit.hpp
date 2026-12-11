@@ -54,11 +54,11 @@ dehum_reference_strict_benefit_planar(std::span<const std::span<const double>> x
     const std::array<std::uint32_t,1> one{1};
     if(!add_product(positive,norm,one))return {};
     const bool center_negative=compare(negative,positive)>0;
-    const auto subtract=[](const Energy& large,const Energy& small)->std::optional<Energy>{
+    const auto subtract=[](const Energy& large,const Energy& smaller_operand)->std::optional<Energy>{
         Energy difference{};
         std::uint64_t borrow=0;
         for(std::size_t i=0;i<difference.size();++i){
-            const auto sub=std::uint64_t(small[i])+borrow;
+            const auto sub=std::uint64_t(smaller_operand[i])+borrow;
             difference[i]=static_cast<std::uint32_t>(std::uint64_t(large[i])-sub);
             borrow=std::uint64_t(large[i])<sub?1U:0U;
         }
