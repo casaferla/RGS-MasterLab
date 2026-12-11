@@ -25,6 +25,10 @@ Rectangle {
         : humInsight === 2 ? "DH-01" : dcInsight === 2 ? "DC-01" : ""
     readonly property int insightState: insightKey === "DH-01" ? humInsight
         : insightKey === "DC-01" ? dcInsight : 0
+    // O1's causal ambiguity is a contextual interpretation limit,
+    // not a second executed step, a detected defect or a repair.
+    readonly property bool showDcContext: insightKey === "DC-01" && insightState === 2
+        && insightPanel.width >= 180 && insightPanel.height >= 155
     // Same editor shell, fixed header and utility slots as Mastering.
     // The top rule and dock icon use the Restore workspace accent.
     color: "#0F2236"
@@ -224,6 +228,7 @@ Rectangle {
                     Item {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
+                        Layout.minimumHeight: 18
                         Image {
                             id: insightImage
                             objectName: "autoHealMathInsightDiagram"
@@ -245,6 +250,30 @@ Rectangle {
                             font.pixelSize: 10
                             wrapMode: Text.WordWrap
                             horizontalAlignment: Text.AlignHCenter
+                        }
+                    }
+                    ColumnLayout {
+                        id: dcContext
+                        objectName: "autoHealMathInsightContext"
+                        visible: editor.showDcContext && insightImage.visible
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: Math.min(92, Math.floor(insightPanel.height * 0.36))
+                        spacing: 2
+                        Label {
+                            Layout.fillWidth: true
+                            text: "CONTEXT · INTERPRETATION LIMIT"
+                            color: editor.secondary
+                            font.pixelSize: 9
+                            elide: Text.ElideRight
+                        }
+                        Image {
+                            objectName: "autoHealMathInsightContextDiagram"
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            fillMode: Image.PreserveAspectFit
+                            source: editor.showDcContext ? "../resources/autoheal/v1.5/DC-03.svg" : ""
+                            visible: status === Image.Ready
+                            Accessible.name: "Conceptual causal ambiguity of measured DC mean"
                         }
                     }
                 }
