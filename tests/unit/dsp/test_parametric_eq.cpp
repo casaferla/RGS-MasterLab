@@ -21,6 +21,7 @@
 #include "../../../dsp/src/internal/dehum_reference_transfer.hpp"
 #include "../../../dsp/src/internal/dehum_reference_strict_benefit.hpp"
 #include "../../../dsp/src/internal/dehum_reference_qo_search.hpp"
+#include "../../../dsp/src/internal/dehum_reference_qo_bound.hpp"
 #include "../../../app/src/internal/rp_dehum_gq_reference.hpp"
 #include "../../../analysis/src/internal/dehum_he1_reference.hpp"
 #include "../../../dsp/src/internal/dehum_robust_interval.hpp"
@@ -126,6 +127,7 @@ private slots:
     void dehumReferenceGQNominalEvaluation();
     void dehumReferenceGQConditionalEvaluation();
     void dehumReferenceQORestrictedSearch();
+    void dehumReferenceQOTransferBound();
     void dcReferenceExactContributionReducer();
     void dcReferenceExactMeanProjection();
     void dcReferenceExactSupportMeasurement();
@@ -1292,6 +1294,53 @@ void ParametricEqTest::dcReferenceExactContributionReducer()
         expected[shift/64U]=std::uint64_t{1}<<(shift%64U);
         QVERIFY((single.sum_units()==DcReferenceExactSum::SignedUnits{false,expected}));
     }
+}
+
+void ParametricEqTest::dehumReferenceQOTransferBound()
+{
+    using namespace rgsml::dsp::internal;
+    using namespace dehum_impact_exact_detail;
+    const DehumQOTransferPremises all{true,true,true,true,true};
+    const auto epsilon=[&](double a,double b,double q,double norm,double factors){
+        return dehum_qo_reference_epsilon(a,b,q,norm,factors,all);
+    };
+    QVERIFY(epsilon(10.,30.,10.,2.,.5)==.5);
+    QVERIFY(epsilon(10.,10.,30.,2.,.5)==.5);
+    QVERIFY(epsilon(20.,20.,20.,2.,1.)==0.);
+    QVERIFY(epsilon(5.,100.,20.,0.,12.)==0.);
+    QVERIFY(epsilon(5.,100.,20.,1.,0.)==0.);
+    const auto tiny=std::numeric_limits<double>::denorm_min();
+    const auto huge=(std::numeric_limits<double>::max)();
+    QVERIFY(epsilon(10.,30.,10.,tiny,1.)==tiny);
+    QVERIFY(!epsilon(5.,100.,5.,huge,12.));
+    // Independently check endpoint rational inequalities and minimality
+    // using the exact represented ratio times (endpoint+pivot).
+    for(double a:{5.,10.,20.,50.,100.})
+        for(double q:{5.,10.,20.,50.,100.}){
+            const auto ratio=dehum_qo_detail::endpoint_ratio(a,q);
+            QVERIFY(ratio);
+            const auto diff=delta(a,q),den=delta(-a,q),one=delta(0.,1.);
+            QVERIFY(diff&&den&&one);
+            Energy exact{},rounded{};
+            const auto r=delta(0.,*ratio);
+            QVERIFY(r&&add_product(exact,*diff,*one)&&add_product(rounded,*r,*den));
+            QVERIFY(compare(rounded,exact)>=0);
+            if(*ratio>0.){
+                const auto prior=delta(0.,std::nextafter(*ratio,0.));Energy previous{};
+                QVERIFY(prior&&add_product(previous,*prior,*den)&&compare(previous,exact)<0);
+            }
+        }
+    for(unsigned mask=0;mask<32U;++mask){
+        const DehumQOTransferPremises p{(mask&1U)!=0,(mask&2U)!=0,
+            (mask&4U)!=0,(mask&8U)!=0,(mask&16U)!=0};
+        QCOMPARE(dehum_qo_reference_epsilon(10.,30.,20.,1.,1.,p).has_value(),mask==31U);
+    }
+    QVERIFY(!epsilon(4.,30.,20.,1.,1.));
+    QVERIFY(!epsilon(10.,101.,20.,1.,1.));
+    QVERIFY(!epsilon(30.,10.,20.,1.,1.));
+    QVERIFY(!epsilon(10.,30.,0.,1.,1.));
+    QVERIFY(!epsilon(10.,30.,20.,-1.,1.));
+    QVERIFY(!epsilon(10.,30.,20.,1.,std::numeric_limits<double>::quiet_NaN()));
 }
 
 void ParametricEqTest::dehumReferenceQORestrictedSearch()
