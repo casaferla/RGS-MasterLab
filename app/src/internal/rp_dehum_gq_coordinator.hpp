@@ -229,8 +229,10 @@ public:
         if(classify_current_review(ordinal,expectedRevision,route,premises,cancellation)
            !=ReviewState::review_required)return {};
         if(cancellation&&cancellation->load(std::memory_order_acquire))return {};
-        return capture_ap2_request(ordinal,expectedRevision,premises.exact_binding,
+        auto request=capture_ap2_request(ordinal,expectedRevision,premises.exact_binding,
             premises.private_render_verified,premises.review_authorized);
+        if(request)request->route_=route;
+        return request;
     }
     // Low-level private diagnostic scratch only: a constructed pair
     // does not establish a classified review route or transport authority.
