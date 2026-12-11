@@ -1,6 +1,11 @@
 #include "../render/render_test_support.hpp"
 #include "engine_v3/gain_moment_prediction.hpp"
 #include "engine_v3/ms_moment_prediction.hpp"
+#include "engine_v3/native_spectral_transfer.hpp"
+#include <rgsml/dsp/parametric_eq_module.hpp>
+#include <rgsml/dsp/multiband_eq_module.hpp>
+#include <numbers>
+#include <string>
 
 #include <rgsml/dsp/gain_module.hpp>
 #include <rgsml/dsp/gain_parameters.hpp>
@@ -54,6 +59,8 @@ class EngineV3NativeMomentsTest final : public QObject {
 private slots:
     void gainSixRates();
     void stereoBroadbandSixRates();
+    void eqComplexSixRates();
+    void crossoverComplexSixRates();
 };
 
 void EngineV3NativeMomentsTest::gainSixRates() {
@@ -130,6 +137,130 @@ void EngineV3NativeMomentsTest::stereoBroadbandSixRates() {
                     QVERIFY(near(p.moments->left_right_cross,o.left_right_cross));
                     if(mute) QVERIFY(o.ms.side_square==0.0);
                 }
+}
+
+
+constexpr std::size_t tone_frames=65536U;
+constexpr std::size_t tone_window=4096U;
+
+// Measure the actual native output by quadrature projection over the final
+// complete periods. Compare complex phasors, not just output magnitude.
+// Fixture tolerance is predeclared, not a production or musical threshold.
+void verify_tone(IModule& module,const audio::AudioFormat& fmt,
+                 std::size_t period,const v3::Transfer2& transfer) {
+    const double omega=2.0*std::numbers::pi_v<double>/static_cast<double>(period);
+    std::vector<double> l(tone_frames),r(tone_frames);
+    for(std::size_t i=0;i<tone_frames;++i){
+        const double a=omega*static_cast<double>(i%period);
+        l[i]=0.22*std::cos(a)+0.13*std::sin(a);
+        r[i]=-0.11*std::cos(a)+0.19*std::sin(a);
+    }
+    auto input=make_buffer(fmt,0,l,r),output=make_buffer(fmt,0,l,r);
+    QVERIFY(input);QVERIFY(output);
+    const DspProcessSpec spec{fmt,audio::FrameDomainId::SOURCE_PROCESSING_RATE,
+        frame_count(static_cast<std::int64_t>(tone_frames))};
+    const auto req=module.runtime_requirements(spec);
+    QVERIFY(req);
+    QVERIFY(req.value()->pre_context_frames.value()<=
+        static_cast<std::int64_t>(tone_frames-tone_window));
+    QVERIFY(module.prepare(spec));
+    QVERIFY(module.process(input.value()->view(),output.value()->mutable_view(),
+        DspProcessContext{frame_range(0,static_cast<std::int64_t>(tone_frames)),true,true}));
+    const auto project=[&](std::span<const double> pcm){
+        v3::Complex sum{};
+        for(std::size_t i=tone_frames-tone_window;i<tone_frames;++i)
+            sum+=pcm[i]*std::polar(1.0,-omega*static_cast<double>(i%period));
+        return sum*(2.0/static_cast<double>(tone_window));
+    };
+    const auto p=v3::apply_transfer(transfer,{project(l),project(r)});
+    QVERIFY(p.has_value());
+    const auto actual_l=project(*output.value()->view().channel(0).value());
+    const auto actual_r=project(*output.value()->view().channel(1).value());
+    QVERIFY(std::abs(p->left-actual_l)<2e-8);
+    QVERIFY(std::abs(p->right-actual_r)<2e-8);
+    const auto c=v3::propagate_spectrum(transfer,{std::norm(project(l)),std::norm(project(r)),
+                                                project(l)*std::conj(project(r))});
+    QVERIFY(c.has_value());
+    QVERIFY(std::abs(c->left_power-std::norm(actual_l))<2e-8);
+    QVERIFY(std::abs(c->right_power-std::norm(actual_r))<2e-8);
+    QVERIFY(std::abs(c->lr-actual_l*std::conj(actual_r))<2e-8);
+}
+
+void EngineV3NativeMomentsTest::eqComplexSixRates(){
+    auto registry=ModuleRegistry::create_dsp_package_v1();
+    QVERIFY(registry);
+    const auto peq_desc=registry.value()->find_descriptor("rgsml.dsp.parametric-eq");
+    QVERIFY(peq_desc);
+    const auto descriptor=ModuleDescriptor::create(ModuleDescriptorSpec{
+        .type_id="rgsml.dsp.multiband-eq",
+        .display_name_key="rgsml.dsp.multiband-eq.name",
+        .categories={ModuleCategory::FILTER_EQ},
+        .allowed_stages={ProcessingStage::MASTER},
+        .allowed_segments={ChainSegment::MANUAL},
+        .duplicable=true,
+        .bypassable=true,
+        .placement_class=PlacementClass::INLINE_CHAIN,
+        .terminal_slot=std::nullopt,
+        .must_precede={},
+        .must_follow={},
+        .recommended_before={},
+        .recommended_after={},
+        .must_be_last=false,
+        .single_active_instance=false,
+        .algorithm_version="1.0.0",
+        .parameter_schema_id="rgsml.dsp.multiband-eq.parameters/1.0.0"});
+
+    QVERIFY(descriptor);
+    constexpr std::array<EqRouting,5> routes{EqRouting::LEFT,EqRouting::SIDE,
+        EqRouting::RIGHT,EqRouting::MID,EqRouting::STEREO};
+    for(auto rate:rates){
+        const auto fmt=format(audio::ChannelLayout::STEREO_LR,rate);
+        const auto sr=fmt.sample_rate();
+        const double hz=static_cast<double>(rate)/64.0;
+        std::vector<EqBandParameters> bands;
+        constexpr char hex[]="0123456789abcdef";
+        for(std::size_t i=0;i<32U;++i){
+            std::string id="10000000-0000-0000-0000-000000000000";
+            id[id.size()-2U]=hex[(i+1U)/16U];id.back()=hex[(i+1U)%16U];
+            const auto uuid=core::Uuid::parse(id);QVERIFY(uuid);
+            const auto band=EqBandParameters::create(*uuid.value(),i!=4U,
+                EqFilterType::BELL,routes[i%routes.size()],
+                BellPayload{hz*(0.8+0.02*static_cast<double>(i)),
+                    i%2U==0U?0.7:-0.4,0.8});
+            QVERIFY(band);bands.push_back(*band.value());
+        }
+        const auto peq=ParametricEqParameters::create(
+            std::vector<EqBandParameters>(bands.begin(),bands.begin()+6));
+        QVERIFY(peq);
+        const auto h=v3::eq_transfer_at(*peq.value(),hz,sr);
+        QVERIFY(h.has_value());
+        QVERIFY(!v3::eq_transfer_at(*peq.value(),0.46*static_cast<double>(rate),sr));
+        auto pm=ParametricEqModule::create(peq_desc.value()->get(),*peq.value());
+        QVERIFY(pm);verify_tone(**pm.value(),fmt,64U,*h);
+        const auto mbeq=MultiBandEqParameters::create(bands);QVERIFY(mbeq);
+        const auto mh=v3::eq_transfer_at(*mbeq.value(),hz,sr);QVERIFY(mh.has_value());
+        auto mm=MultiBandEqModule::create(*descriptor.value(),*mbeq.value());
+        QVERIFY(mm);verify_tone(**mm.value(),fmt,64U,*mh);
+    }
+}
+
+void EngineV3NativeMomentsTest::crossoverComplexSixRates(){
+    auto registry=ModuleRegistry::create_dsp_package_v1();QVERIFY(registry);
+    const auto descriptor=registry.value()->find_descriptor("rgsml.dsp.stereo-ms");
+    QVERIFY(descriptor);
+    for(auto rate:rates){
+        const auto fmt=format(audio::ChannelLayout::STEREO_LR,rate);
+        for(auto mode:{MonoBassMode::LR12,MonoBassMode::LR24})
+            for(double beta:{0.0,50.0,100.0}){
+                const auto params=StereoMsParameters::create(-2.0,3.0,false,mode,120.0,beta);
+                QVERIFY(params);
+                const auto h=v3::stereo_ms_transfer_at(*params.value(),
+                    static_cast<double>(rate)/512.0,fmt.sample_rate());
+                QVERIFY(h.has_value());
+                auto module=StereoMsModule::create(descriptor.value()->get(),*params.value());
+                QVERIFY(module);verify_tone(**module.value(),fmt,512U,*h);
+            }
+    }
 }
 
 } // namespace
