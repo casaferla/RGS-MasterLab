@@ -16,6 +16,7 @@
 #include "../../../dsp/src/internal/dehum_reference_orchestration.hpp"
 #include "../../../dsp/src/internal/dehum_reference_impact_geometry.hpp"
 #include "../../../dsp/src/internal/dehum_reference_impact.hpp"
+#include "../../../dsp/src/internal/dehum_reference_audition.hpp"
 #include "../../../app/src/internal/rp_dehum_gq_reference.hpp"
 #include "../../../analysis/src/internal/dehum_he1_reference.hpp"
 #include "../../../dsp/src/internal/dehum_robust_interval.hpp"
@@ -125,6 +126,7 @@ private slots:
     void dcReferenceConditionalBiasInterval();
     void dehumReferenceImpactNativeGeometry();
     void dehumReferenceExactImpact();
+    void dehumReferenceCommonGainAudition();
     void dehumHE1RecoveredProjection();
     void dehumHE1BoundedMultiSupportScan();
     void dehumRobustIntervalReference();
@@ -682,6 +684,44 @@ void ParametricEqTest::dehumHE1RecoveredProjection()
 
 
 
+
+
+void ParametricEqTest::dehumReferenceCommonGainAudition()
+{
+    using namespace rgsml::dsp::internal;
+    const std::array<double,5> left{-0.,2.,-2.,.25,.5},right{.5,-.5,0.,-.25,0.};
+    const std::array<double,5> fixed{-0.,1.5,-1.5,.25,.5};
+    const std::array<std::span<const double>,2> x{left,right},y{fixed,right};
+    for(auto fs:{44100ULL,48000ULL,88200ULL,96000ULL,176400ULL,192000ULL}){
+        const auto out=dehum_reference_audition(x,y,fs,1,3,1,1,.5,true,20);
+        QVERIFY(out&&out->begin==0U&&out->end==4U&&out->native_rate==fs);
+        QCOMPARE(out->common_gain,.5);
+        QCOMPARE(out->a.size(),std::size_t{2});
+        QCOMPARE(out->b.size(),std::size_t{2});
+        for(std::size_t c=0;c<2;++c)
+            for(std::size_t i=0;i<4;++i){
+                QCOMPARE(std::bit_cast<std::uint64_t>(out->a[c][i]),std::bit_cast<std::uint64_t>(x[c][i]));
+                QCOMPARE(std::bit_cast<std::uint64_t>(out->b[c][i]),std::bit_cast<std::uint64_t>(y[c][i]));
+            }
+    }
+    QVERIFY(!dehum_reference_audition(x,y,44100,1,3,1,1,1.,true,20));
+    QVERIFY(!dehum_reference_audition(x,y,44100,1,3,1,1,.5,false,20));
+    QVERIFY(!dehum_reference_audition(x,y,44100,1,3,1,1,.5,true,19));
+    QVERIFY(!dehum_reference_audition(x,y,44100,1,3,1,1,0.,true,20));
+    QVERIFY(!dehum_reference_audition(x,y,44100,1,3,1,1,1.01,true,20));
+    const auto all=dehum_reference_audition(x,y,44100,1,3,
+        (std::numeric_limits<std::size_t>::max)(),(std::numeric_limits<std::size_t>::max)(),.5,true,20);
+    QVERIFY(all&&all->begin==0U&&all->end==5U);
+    // Exact product exceeds one but would round to one in binary64.
+    const std::array<double,1> over{std::nextafter(1.,2.)};
+    const std::array<std::span<const double>,1> z{over};
+    QVERIFY(!dehum_reference_audition(z,z,44100,0,1,0,0,std::nextafter(1.,0.),true,2));
+    auto damaged=fixed;damaged.back()=std::numeric_limits<double>::quiet_NaN();
+    const std::array<std::span<const double>,2> bad{damaged,right};
+    QVERIFY(!dehum_reference_audition(x,bad,44100,1,3,1,1,.5,true,20));
+    std::atomic<bool> cancel{true};
+    QVERIFY(!dehum_reference_audition(x,y,44100,1,3,1,1,.5,true,20,&cancel));
+}
 
 void ParametricEqTest::dehumReferenceExactImpact()
 {
