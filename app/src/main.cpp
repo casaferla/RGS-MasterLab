@@ -1919,11 +1919,30 @@ int main(int argc, char* argv[])
             QObject::connect(timer,&QTimer::timeout,&application,
                 [timer,&application,&rpH1Coordinator,&rpRawSession,&auditionSelector,&playbackTransport,
                  evidenceWindow,evidenceShotDir,&rpH1Readout,
-                 newPrepared,newRaw,baseline,verify,ticks=0,settleTicks=0]() mutable{
+                 newPrepared,newRaw,baseline,verify,ticks=0,settleTicks=0,timedOut=false,drainTicks=0]() mutable{
                     const bool stillIdle=rgsml::app::offline::transport_idle_for_concurrency(
                         playbackTransport.playback_snapshot());
                     (void)rpH1Coordinator.poll(stillIdle);
-                    if(rpH1Coordinator.busy()&&++ticks<240)return;
+                    if(rpH1Coordinator.busy()){
+                        if(!timedOut&&++ticks<240)return;
+                        if(!timedOut){
+                            timedOut=true;
+                            const auto progress=rpH1Coordinator.worker_progress();
+                            std::fprintf(stdout,"RP_H1_TIMEOUT state=%u stage=%u started=%u finished=%u idle=%u outstanding=%zu baseline=%zu\\n",
+                                static_cast<unsigned>(rpH1Coordinator.state()),progress.stage,progress.started,progress.finished,
+                                stillIdle?1U:0U,rpRawSession.outstanding(),baseline);
+                            rpH1Coordinator.discard(); // request cooperative cancellation, not completed release
+                            std::fflush(stdout);
+                            return;
+                        }
+                        if(++drainTicks<240)return;
+                    }
+                    if(timedOut){
+                        const auto progress=rpH1Coordinator.worker_progress();
+                        std::fprintf(stdout,"RP_H1_TIMEOUT_DRAIN=%s stage=%u started=%u finished=%u outstanding=%zu baseline=%zu\\n",
+                            !rpH1Coordinator.busy()&&rpRawSession.outstanding()==baseline?"PASS":"FAIL",
+                            progress.stage,progress.started,progress.finished,rpRawSession.outstanding(),baseline);
+                    }
                     if(!evidenceShotDir.isEmpty()&&rpH1Coordinator.current()&&stillIdle&&settleTicks++<3){
                         rpH1Readout.refresh();
                         return; // settle real QML/framebuffer without nested event loop
@@ -1931,7 +1950,7 @@ int main(int argc, char* argv[])
                     timer->stop();
                     const auto projection=rgsml::app::internal::RpDehumH1Projection::from_current(rpH1Coordinator);
                     const auto receipt=rpH1Coordinator.current_batch_receipt();
-                    const bool measured=projection&&receipt&&receipt->reconciled()&&receipt->jobs==2U&&
+                    const bool measured=!timedOut&&projection&&receipt&&receipt->reconciled()&&receipt->jobs==2U&&
                         projection->scope().region==newPrepared->view().absolute_range()&&
                         projection->frequency_count()==2U&&
                         auditionSelector.prepared_realization_snapshot()==newPrepared&&
@@ -1957,6 +1976,9 @@ int main(int argc, char* argv[])
                             QMetaObject::invokeMethod(panel,"verifyAmountLayout",Q_RETURN_ARG(QVariant,geometry))&&geometry.toBool();
                         std::fprintf(stdout,"RP_H1_MEASURED_GUI_LAYOUT=%s\n",guiOk?"PASS":"FAIL");
                     }
+                    std::fprintf(stdout,"RP_H1_FINAL state=%u busy=%u projection=%u receipt=%u idle=%u outstanding=%zu baseline=%zu\\n",
+                        static_cast<unsigned>(rpH1Coordinator.state()),rpH1Coordinator.busy()?1U:0U,
+                        projection?1U:0U,receipt?1U:0U,stillIdle?1U:0U,rpRawSession.outstanding(),baseline);
                     rpH1Coordinator.discard();
                     const bool released=!rpH1Coordinator.busy()&&rpRawSession.outstanding()==baseline;
                     std::fprintf(stdout,"RP_H1_ACTUAL_PREPARED=%s\n",measured?"PASS":"FAIL");

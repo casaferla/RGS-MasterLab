@@ -16,6 +16,9 @@ public:
     using Fanout=platform::windows::internal::M18OwnerMutationFanout;
     using Request=dsp::RawDcObservationRequest;
     using ChannelResult=analysis::DehumH1Observation;
+    struct WorkerTrace final {
+        std::atomic<unsigned> stage{0},started{0},finished{0};
+    };
 
     class Measurement final {
     public:
@@ -72,7 +75,8 @@ public:
     [[nodiscard]] std::optional<Measurement> measure(
         std::size_t fftSize,std::span<const double> frequencies,
         offline::OfflineBatchExecutor* executor=nullptr,
-        const offline::BatchControls& controls={},offline::BatchReceipt* receipt=nullptr)const
+        const offline::BatchControls& controls={},offline::BatchReceipt* receipt=nullptr,
+        WorkerTrace* trace=nullptr)const
     {
         if(receipt)*receipt={};
         if(controls.cancelled())return {};
@@ -89,18 +93,23 @@ public:
         for(std::size_t c=0;c<view.format().channel_count();++c){
             const auto samples=view.channel(c);
             if(!samples)return {};
-            jobs.emplace_back([pcm=*samples.value(),begin,rate,fftSize,frequencies,&controls]{
-                return analysis::observe_dehum_h1(pcm,static_cast<std::size_t>(begin),
+            jobs.emplace_back([pcm=*samples.value(),begin,rate,fftSize,frequencies,&controls,trace]{
+                if(trace)trace->started.fetch_add(1,std::memory_order_relaxed);
+                auto result=analysis::observe_dehum_h1(pcm,static_cast<std::size_t>(begin),
                     rate,fftSize,frequencies,controls.cancellation);
+                if(trace)trace->finished.fetch_add(1,std::memory_order_relaxed);
+                return result;
             });
         }
         if(jobs.empty())return {};
         std::vector<Result> results;
+        if(trace)trace->stage.store(3,std::memory_order_release);
         if(executor)results=executor->execute_with_controls(jobs,controls,receipt);
         else for(auto& task:jobs){
             if(controls.cancelled())return {};
             results.emplace_back(task());
         }
+        if(trace)trace->stage.store(4,std::memory_order_release);
         std::vector<ChannelResult> measured;
         for(auto& result:results){
             if(!result||controls.cancelled())return {};

@@ -28,6 +28,14 @@ public:
     }
     [[nodiscard]] bool busy()const noexcept{return future_.valid();}
     [[nodiscard]] State state()const noexcept{return state_;}
+    // Owner-side diagnostic snapshot; progress is descriptive, not PASS.
+    struct WorkerProgress final {unsigned stage,started,finished;};
+    [[nodiscard]] WorkerProgress worker_progress()const noexcept{
+        if(!owner()||!control_)return {};
+        const auto& t=control_->trace;
+        return {t.stage.load(std::memory_order_acquire),t.started.load(std::memory_order_relaxed),
+            t.finished.load(std::memory_order_relaxed)};
+    }
     // Lifetime-safe read-only signal for other owner-thread Product endpoints.
     [[nodiscard]] std::shared_ptr<const std::atomic<bool>> activity_signal()const noexcept{return active_;}
     [[nodiscard]] bool start(core::FrameRange scope,std::size_t fftSize,
@@ -62,13 +70,16 @@ public:
             future_=std::async(std::launch::async,
                 [copy=std::move(copy),lease=std::move(lease),control=control_,context,
                  fftSize,requested=std::move(requested),profile,companion]() mutable -> std::optional<Completed>{
+                    control->trace.stage.store(1,std::memory_order_release);
                     offline::ScopedWorkerPriority priority(profile);
                     offline::ScopedFloatingPointContext fp(*context);
                     if(!fp.active())return {};
                     offline::BatchControls controls{&control->cancelled,&control->playback,true,profile};
                     offline::BatchReceipt receipt;
                     offline::OfflineBatchExecutor executor;
-                    auto result=copy.measure(fftSize,requested,companion?&executor:nullptr,controls,&receipt);
+                    control->trace.stage.store(2,std::memory_order_release);
+                    auto result=copy.measure(fftSize,requested,companion?&executor:nullptr,controls,&receipt,&control->trace);
+                    control->trace.stage.store(5,std::memory_order_release);
                     if(!result||controls.cancelled())return {};
                     return Completed{std::move(lease),std::move(*result),receipt,companion};
                 });
@@ -130,6 +141,7 @@ private:
     struct Control final {
         std::atomic<bool> cancelled{false};
         offline::PlaybackAdmission playback;
+        Job::WorkerTrace trace;
     };
     struct Completed final {
         // Retained result buffers die before their conservative full

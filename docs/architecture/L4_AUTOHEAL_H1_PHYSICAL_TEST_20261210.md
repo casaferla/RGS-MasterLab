@@ -19,3 +19,5 @@ Alternative invocation:
 The ordinary Product default remains unchanged.
 
 Launcher mode captures the actual measured AutoHeal readout at 1184 × 688. It checks the current numerical projection, QML text and geometry against the same immutable owner. Direct invocation without RGSML_RP_H1_PHYSICAL_SHOT_DIR does not request the screenshot.
+
+Physical CI405 user report: RAW first/replacement PASS, H1 still measuring when screenshot taken, no batch receipt, all three final H1 checks FAIL. The evidence launcher now reports RP_H1_TIMEOUT with worker stage (0 queued, 1 entered, 2 before measure, 3 channel batch dispatch, 4 channel batch returned, 5 measure returned), counts of started/finished channel jobs, owner idle and resource baseline. On timeout, request cancellation and poll for up to another 240 ticks (nominal 30 s) before reporting drain/release. Timeout remains FAIL, no extension to measurement acceptance, no test waiver. RP_H1_FINAL exposes distinct final predicates. No root cause established until a physical repeat. If drain itself remains blocked, application teardown still waits for safe worker termination; do not treat failed drain as release.
