@@ -1195,6 +1195,21 @@ set_tests_properties(rgsml_stereo_ms_parameters_tests PROPERTIES
     LABELS "dsp;stereo_ms;parameters"
 )
 
+# V3 isolated native predictor witness; no Product integration or DSP changes.
+qt_add_executable(rgsml_engine_v3_native_moments_tests
+    unit/dsp/test_engine_v3_native_moments.cpp
+)
+target_include_directories(rgsml_engine_v3_native_moments_tests
+    PRIVATE "${PROJECT_SOURCE_DIR}/app/src/internal")
+target_link_libraries(rgsml_engine_v3_native_moments_tests PRIVATE rgsml_dsp Qt6::Test)
+rgsml_apply_project_warnings(rgsml_engine_v3_native_moments_tests)
+add_test(NAME rgsml_engine_v3_native_moments_tests
+    COMMAND rgsml_engine_v3_native_moments_tests)
+set_tests_properties(rgsml_engine_v3_native_moments_tests PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
+    LABELS "dsp;engine_v3;native_prediction"
+)
+
 qt_add_executable(rgsml_gain_tests
     unit/dsp/test_gain.cpp
 )
