@@ -2193,6 +2193,9 @@ void AuditionSourceSelectorTest::rpDehumH1AsyncStereoLifecycle()
         QVERIFY(gq.classify_current_review(plans->plans.size(),rev,ReviewRoute::explicit_intent,review)==ReviewState::withhold);
         std::atomic<bool> reviewCancel{true};
         QVERIFY(gq.classify_current_review(0,rev,ReviewRoute::explicit_intent,review,&reviewCancel)==ReviewState::withhold);
+        QVERIFY(!gq.capture_classified_ap2_request(0,rev,ReviewRoute::explicit_intent,review));
+        QVERIFY(!gq.capture_classified_ap2_request(0,rev,ReviewRoute::certified,review));
+        QVERIFY(!gq.capture_classified_ap2_request(0,rev,ReviewRoute::explicit_intent,review,&reviewCancel));
         QVERIFY(!gq.capture_ap2_request(0,rev,false,true,true));
         QVERIFY(!gq.capture_ap2_request(0,rev,true,false,true));
         QVERIFY(!gq.capture_ap2_request(0,rev,true,true,false));
@@ -2230,9 +2233,30 @@ void AuditionSourceSelectorTest::rpDehumH1AsyncStereoLifecycle()
         const auto newRev=gq.revision();
         QVERIFY(gq.classify_current_review(0,rev,ReviewRoute::explicit_intent,review)==ReviewState::withhold);
         QVERIFY(gq.classify_current_review(0,newRev,ReviewRoute::explicit_intent,review)==ReviewState::review_required);
+        QVERIFY(!gq.capture_classified_ap2_request(0,rev,ReviewRoute::explicit_intent,review));
+        QVERIFY(!gq.capture_classified_ap2_request(plans->plans.size(),newRev,ReviewRoute::explicit_intent,review));
+        QVERIFY(!gq.capture_classified_ap2_request(0,newRev,ReviewRoute::certified,review));
+        QVERIFY(!gq.capture_classified_ap2_request(0,newRev,ReviewRoute::explicit_intent,review,&reviewCancel));
+        auto classifiedRequest=gq.capture_classified_ap2_request(0,newRev,ReviewRoute::explicit_intent,review);
+        QVERIFY(classifiedRequest);
+        const auto classifiedSample=sample();
+        auto classifiedTicket=resources.acquire_dehum_ap2_scratch(frames,2,frames,0,classifiedSample,now);
+        QVERIFY(classifiedTicket);
+        auto classifiedPair=classifiedRequest->build(std::move(*classifiedTicket),0,0,.5,2*frames,4*frames,4*frames);
+        QVERIFY(classifiedPair&&classifiedPair->current(selector,source,fanout,newRev));
+        QCOMPARE(resources.outstanding(),existing+2U);
         review.exact_human_intent=false;
         QVERIFY(gq.classify_current_review(0,newRev,ReviewRoute::explicit_intent,review)==ReviewState::abstain);
         QVERIFY(gq.classify_current_review(0,newRev,ReviewRoute::certified,review)==ReviewState::abstain);
+        QVERIFY(!gq.capture_classified_ap2_request(0,newRev,ReviewRoute::explicit_intent,review));
+        // Changed external intent requires explicit owner invalidation,
+        // which also revokes the already retained request and pair.
+        gq.invalidate();
+        QVERIFY(!classifiedPair->current(selector,source,fanout,newRev));
+        QVERIFY(!gq.capture_classified_ap2_request(0,newRev,ReviewRoute::explicit_intent,review));
+        classifiedRequest.reset();classifiedPair.reset();
+        QCOMPARE(resources.collect(),std::size_t{2});
+        QCOMPARE(resources.outstanding(),existing);
         gq.discard();
         QVERIFY(!gq.current_search()&&!gq.current_profile()&&!gq.current_radius()&&!gq.current_plan(0));
         QCOMPARE(resources.outstanding(),existing);
