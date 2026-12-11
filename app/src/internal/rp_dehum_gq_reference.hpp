@@ -143,4 +143,95 @@ dehum_gq_reference_nominal_study(
         return out;
     }catch(...){return {};}
 }
+
+// Private GQ2 complete conditional evaluation. The gate provider is
+// explicitly supplied by the study caller and receives the actual
+// full-origin pair, never a nominal score. It cannot grant host or PO
+// authority. No fallback policy, early winner or implicit pruning.
+struct DehumGQStudyGates final {
+    std::optional<bool> technical,spectral,local;
+};
+struct DehumGQStudyPremises final {
+    bool exact_study_binding,complete,current,policy_present,independent_bound;
+};
+struct DehumGQConditionalStudy final {
+    std::vector<dsp::internal::DehumReferenceComparison> receipts;
+    dsp::internal::DehumReferenceSelection selection;
+    std::size_t evaluated_samples;
+};
+template<class GateProvider>
+[[nodiscard]] inline std::optional<DehumGQConditionalStudy>
+dehum_gq_reference_conditional_study(
+    const dsp::internal::DehumReferenceIntegratedSearch& search,
+    std::span<const std::span<const double>> input,
+    std::span<const std::span<const double>> supplied_hum,
+    std::uint64_t fs,double radius,std::size_t sample_comparison_cap,
+    const DehumGQStudyPremises& premises,GateProvider&& gates,
+    const std::atomic<bool>* cancellation=nullptr)
+{
+    using namespace dsp::internal;
+    const auto stopped=[cancellation]{return cancellation&&cancellation->load(std::memory_order_acquire);};
+    if(stopped()||!premises.exact_study_binding||!premises.complete||!premises.current||
+       !premises.policy_present||(input.size()!=1&&input.size()!=2)||
+       supplied_hum.size()!=input.size()||input.front().empty()||
+       !std::isfinite(radius)||radius<0.||sample_comparison_cap==0||
+       !dehum_reference_technical_frequency_band(fs))return {};
+    const auto frames=input.front().size();
+    if(frames>static_cast<std::uint64_t>((std::numeric_limits<std::int64_t>::max)())||
+       frames>sample_comparison_cap/input.size())return {};
+    const auto per_plan=frames*input.size();
+    if(search.plans.size()>sample_comparison_cap/per_plan)return {};
+    auto budget=search.budget;
+    if(!budget.charge({})||budget.used[5]!=search.plans.size()||
+       budget.used[6]!=search.plans.size())return {};
+    const auto n=static_cast<std::int64_t>(frames);
+    const auto layout=input.size()==1?audio::ChannelLayout::MONO_C:audio::ChannelLayout::STEREO_LR;
+    for(std::size_t i=0;i<search.plans.size();++i){
+        if(stopped())return {};
+        const auto& p=search.plans[i];
+        if(p.ordinal!=i||p.plan.sections.empty()||p.plan.region.source_frames!=n||
+           !dehum_t1_geometry_valid(p.plan.region)||
+           !dehum_p1_p3_structurally_valid(p.plan.routing,p.plan.sections,static_cast<double>(fs),layout))return {};
+    }
+    // Validate even an empty search before issuing a no-candidate result.
+    for(std::size_t ch=0;ch<input.size();++ch){
+        if(input[ch].size()!=frames||supplied_hum[ch].size()!=frames)return {};
+        for(std::size_t i=0;i<frames;++i)
+            if(stopped()||!std::isfinite(input[ch][i])||!std::isfinite(supplied_hum[ch][i]))return {};
+    }
+    try{
+        DehumGQConditionalStudy out{{},{},0};
+        out.receipts.reserve(search.plans.size());
+        for(const auto& item:search.plans){
+            if(stopped())return {};
+            const auto& plan=item.plan;
+            const auto y=dehum_reference_crop(input,static_cast<double>(fs),plan.routing,
+                plan.sections,plan.region,0,n,cancellation);
+            if(!y||stopped()||y->size()!=input.size())return {};
+            std::array<std::span<const double>,2> views{};
+            for(std::size_t ch=0;ch<input.size();++ch){
+                if((*y)[ch].size()!=frames)return {};
+                views[ch]=std::span<const double>((*y)[ch]);
+            }
+            const auto pair=std::span<const std::span<const double>>(views).first(input.size());
+            const std::optional<DehumGQStudyGates> evaluated=gates(item,input,pair);
+            if(!evaluated||stopped())return {};
+            // Verified here only in the sense of a local successful
+            // full-origin render. This is not a host binding receipt.
+            const DehumReferenceReceiptPremises p{premises.exact_study_binding,
+                premises.complete,premises.current,true,premises.independent_bound,
+                evaluated->technical,evaluated->spectral,evaluated->local};
+            const auto receipt=dehum_reference_pair_receipt(item.ordinal,input,pair,supplied_hum,
+                radius,per_plan,p,cancellation);
+            if(!receipt||stopped())return {};
+            out.receipts.push_back(*receipt);
+            out.evaluated_samples+=per_plan;
+        }
+        const auto selected=dehum_reference_reconcile_receipts(search,out.receipts,
+            premises.exact_study_binding,premises.complete,premises.policy_present,premises.current,cancellation);
+        if(!selected||stopped()||out.evaluated_samples!=search.plans.size()*per_plan)return {};
+        out.selection=*selected;
+        return out;
+    }catch(...){return {};}
+}
 }

@@ -123,6 +123,7 @@ private slots:
     void dehumReferenceGQScanComposition();
     void dehumReferenceGQ2NativeMatrix();
     void dehumReferenceGQNominalEvaluation();
+    void dehumReferenceGQConditionalEvaluation();
     void dcReferenceExactContributionReducer();
     void dcReferenceExactMeanProjection();
     void dcReferenceExactSupportMeasurement();
@@ -1289,6 +1290,81 @@ void ParametricEqTest::dcReferenceExactContributionReducer()
         expected[shift/64U]=std::uint64_t{1}<<(shift%64U);
         QVERIFY((single.sum_units()==DcReferenceExactSum::SignedUnits{false,expected}));
     }
+}
+
+void ParametricEqTest::dehumReferenceGQConditionalEvaluation()
+{
+    using namespace rgsml::dsp;
+    using namespace rgsml::dsp::internal;
+    using namespace rgsml::app::internal;
+    constexpr std::size_t n=256;
+    const std::array<double,3> f{49.,50.,51.},a{0.,2.,0.},zero{};
+    const std::array<DehumReferenceSeriesInput,1> series{{{a,zero}}};
+    const DehumReferenceSearchBudget budget{{100,4,1,1,3,3,3},{12,0,0,0,0,0,0}};
+    const auto he=dehum_reference_compose_he2(f,series,1,1,44100,1,budget);
+    QVERIFY(he);
+    const std::array<DehumReferenceBranch,1> branches{{
+        {std::nullopt,2,1,{{EqFilterType::NOTCH,20.,{}}},
+         {EqRouting::STEREO},{{n,0,n,0,0}}}}};
+    const auto search=dehum_reference_compose_gh(*he,branches,44100,audio::ChannelLayout::MONO_C,n);
+    QVERIFY(search&&search->plans.size()==3U);
+    std::array<double,n> hum{};
+    for(std::size_t i=0;i<n;++i)hum[i]=.25*std::sin(2.*std::numbers::pi_v<double>*50.*static_cast<double>(i)/44100.);
+    const std::array<std::span<const double>,1> pcm{hum};
+    const DehumGQStudyPremises admitted{true,true,true,true,true};
+    std::size_t calls=0;
+    const auto gates=[&](const DehumReferenceIntegratedPlan& item,
+        std::span<const std::span<const double>> x,
+        std::span<const std::span<const double>> y)->std::optional<DehumGQStudyGates>{
+        if(item.ordinal!=calls++||x.size()!=1||y.size()!=1||
+           x.front().size()!=n||y.front().size()!=n||x.front().data()!=hum.data())return {};
+        return DehumGQStudyGates{true,true,true};
+    };
+    const auto study=dehum_gq_reference_conditional_study(*search,pcm,pcm,44100,0.,3*n,admitted,gates);
+    QVERIFY(study&&study->receipts.size()==3U&&study->evaluated_samples==3*n&&calls==3U);
+    QVERIFY(study->selection.winner_ordinal&&!study->selection.unresolved);
+    double best=0.;std::optional<std::size_t> winner;
+    for(const auto& row:study->receipts){
+        const auto& p=search->plans[row.ordinal].plan;
+        const auto y=dehum_reference_crop(pcm,44100.,p.routing,p.sections,p.region,0,n);
+        QVERIFY(y);
+        const auto direct=dehum_reference_strict_benefit(hum,(*y)[0],hum,0.,n,true,nullptr,true);
+        QVERIFY(direct&&direct->finite_upper&&direct->finite_upper==row.certified_upper);
+        if(*row.certified_upper<best){best=*row.certified_upper;winner=row.ordinal;}
+    }
+    QVERIFY(winner&&study->selection.winner_ordinal==winner);
+    auto absent=admitted;absent.independent_bound=false;calls=0;
+    const auto unknown=dehum_gq_reference_conditional_study(*search,pcm,pcm,44100,0.,3*n,absent,gates);
+    QVERIFY(unknown&&calls==3U&&unknown->selection.unresolved&&!unknown->selection.winner_ordinal);
+    for(const auto& row:unknown->receipts)QVERIFY(!row.certified_upper);
+    const auto reject=[](const auto&,auto,auto)->std::optional<DehumGQStudyGates>{
+        return DehumGQStudyGates{true,false,true};
+    };
+    const auto failed=dehum_gq_reference_conditional_study(*search,pcm,pcm,44100,0.,3*n,admitted,reject);
+    QVERIFY(failed&&!failed->selection.winner_ordinal&&!failed->selection.unresolved);
+    calls=0;
+    QVERIFY(!dehum_gq_reference_conditional_study(*search,pcm,pcm,44100,0.,3*n-1,admitted,gates));
+    QVERIFY(calls==0U);
+    absent=admitted;absent.current=false;
+    QVERIFY(!dehum_gq_reference_conditional_study(*search,pcm,pcm,44100,0.,3*n,absent,gates));
+    QVERIFY(calls==0U);
+    auto invalid=*search;invalid.plans.back().ordinal=0;
+    QVERIFY(!dehum_gq_reference_conditional_study(invalid,pcm,pcm,44100,0.,3*n,admitted,gates));
+    QVERIFY(calls==0U);
+    std::atomic<bool> cancel{false};
+    const auto interrupt=[&](const auto&,auto,auto)->std::optional<DehumGQStudyGates>{
+        cancel.store(true,std::memory_order_release);
+        return DehumGQStudyGates{true,true,true};
+    };
+    QVERIFY(!dehum_gq_reference_conditional_study(*search,pcm,pcm,44100,0.,3*n,admitted,interrupt,&cancel));
+    const auto missing=[](const auto&,auto,auto)->std::optional<DehumGQStudyGates>{return {};};
+    QVERIFY(!dehum_gq_reference_conditional_study(*search,pcm,pcm,44100,0.,3*n,admitted,missing));
+    auto empty=*search;empty.plans.clear();empty.budget.used[5]=empty.budget.used[6]=0;
+    const auto none=dehum_gq_reference_conditional_study(empty,pcm,pcm,44100,0.,n,admitted,missing);
+    QVERIFY(none&&none->receipts.empty()&&!none->selection.winner_ordinal&&!none->selection.unresolved);
+    auto bad=hum;bad.back()=std::numeric_limits<double>::quiet_NaN();
+    const std::array<std::span<const double>,1> malformed{bad};
+    QVERIFY(!dehum_gq_reference_conditional_study(empty,pcm,malformed,44100,0.,n,admitted,missing));
 }
 
 void ParametricEqTest::dehumReferenceGQNominalEvaluation()
