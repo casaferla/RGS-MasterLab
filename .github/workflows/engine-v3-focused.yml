@@ -252,7 +252,11 @@ jobs:
           if ($code -ne 0 -or !(Test-Path $report)) { throw 'V3_HOST_RECEIPT_WITNESS_FAILED' }
           if (!(Select-String -Quiet -SimpleMatch 'PASS   : rgsml::tests::P2RealNativeProductTest::canonicalNativeIdirRunsRealGainFixture(absent-P2)' $report)) { throw 'V3_HOST_FIXTURE_NOT_EXECUTED' }
           if (!(Select-String -Quiet -SimpleMatch 'PASS   : rgsml::tests::P2RealNativeProductTest::v3TranslatedGainThresholdProposalPreservesPermissions()' $report)) { throw 'V3_COEDIT_FIXTURE_NOT_EXECUTED' }
-          if (!(Select-String -Quiet -SimpleMatch 'PASS   : rgsml::tests::P2RealNativeProductTest::v3NativeJointKnownGainCompressor()' $report)) { throw 'V3_JOINT_FIXTURE_NOT_EXECUTED' }
+          foreach ($case in @('coverage-boundary','transient-rich')) {
+            if (!(Select-String -Quiet -SimpleMatch "PASS   : rgsml::tests::P2RealNativeProductTest::v3NativeJointKnownGainCompressor($case)" $report)) { throw "V3_JOINT_FIXTURE_NOT_EXECUTED: $case" }
+          }
+          if (!(Select-String -Quiet -SimpleMatch 'V3_JOINT_COVERAGE_REFUSAL preserved=1' $report)) { throw 'V3_JOINT_COVERAGE_REFUSAL_MISSING' }
+          if (!(Select-String -Quiet -SimpleMatch 'V3_JOINT_NATIVE_SUMMARY claims=4' $report)) { throw 'V3_JOINT_POSITIVE_CLAIMS_MISSING' }
           $rescueRows=@(Select-String -SimpleMatch 'V3_RESCUE_NATIVE case=' $report)
           if ($rescueRows.Count -ne 2) { throw 'V3_RESCUE_NATIVE_ROWS_MISSING' }
           foreach ($case in @('neutral-compressor','gain-oracle')) {

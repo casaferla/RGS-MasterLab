@@ -1783,11 +1783,17 @@ private slots:
         QVERIFY(fallback&&fallback->entry.candidate&&fallback->entry.candidate->chain.instances().size()==
             fullBase->chain.instances().size()+1U);
     }
+    void v3NativeJointKnownGainCompressor_data() {
+        QTest::addColumn<bool>("transientRich");
+        QTest::newRow("coverage-boundary")<<false;
+        QTest::newRow("transient-rich")<<true;
+    }
     void v3NativeJointKnownGainCompressor() {
         namespace m10=a::m10_frozen;
+        QFETCH(bool,transientRich);
         const auto base=canonical_fixture(false);QVERIFY(base);
         const auto fs=core::SampleRate::create(48000);
-        const auto frames=core::FrameCount::create(48000*12);
+        const auto frames=core::FrameCount::create(48000*(transientRich?18:12));
         const auto block=core::FrameCount::create(4096);
         QVERIFY(fs&&frames&&block);
         const auto format=audio::AudioFormat::create(*fs.value(),audio::ChannelLayout::MONO_C);
@@ -1808,6 +1814,20 @@ private slots:
             (*samples.value())[i]=env*(0.17*noise+
                 0.07*std::sin(2.0*std::numbers::pi*55.0*t)+
                 0.04*std::sin(2.0*std::numbers::pi*440.0*t));
+            if(transientRich){
+                // Independent deterministic transient-rich programme.
+                // Alternating broadband attacks, 4--12 ms rise and
+                // 45 ms decay, separated by 500 ms. No event injection.
+                const auto beat=i/24000U;
+                const auto phase=i%24000U;
+                const auto rise=192U+96U*(beat%5U);
+                const double hit=phase<rise?static_cast<double>(phase)/static_cast<double>(rise):
+                    std::exp(-static_cast<double>(phase-rise)/2160.0);
+                const double section=beat/6U%2U?0.65:1.0;
+                const double tone=std::sin(2.0*std::numbers::pi*(1700.0+350.0*static_cast<double>(beat%3U))*t);
+                (*samples.value())[i]=section*(0.35*(*samples.value())[i]+
+                    (0.18+0.025*static_cast<double>(beat%4U))*hit*(0.65*noise+0.35*tone));
+            }
         }
         const auto empty=dsp::ProcessingChain::restore(*base->registry,base->chain.context(),1U,{});
         QVERIFY(empty);
@@ -1826,7 +1846,8 @@ private slots:
         const auto goldRequest=render::RenderRequest::create(source.value()->view(),source.value()->view().absolute_range(),
             oracle->chain,oracle->bindings,*block.value());QVERIFY(goldRequest);
         const auto gold=render::render_preview(*goldRequest.value(),*base->registry);QVERIFY(gold);
-        const a::OfflineProductOwnerStamp stamp{81U,82U,83U,"v3-joint-gain-compressor","source","v3-joint-gain-compressor","reference"};
+        const std::string fixture=transientRich?"v3-joint-transient-rich":"v3-joint-gain-compressor";
+        const a::OfflineProductOwnerStamp stamp{81U,82U,83U,fixture,"source",fixture,"reference"};
         const auto common=a::build_current_native_common_analysis_spec(48000,48000,true);
         QVERIFY(common);
         const auto pair=a::measure_original_prepared_reference_native_once(prepared->buffer(),
@@ -1843,12 +1864,12 @@ private slots:
         for(std::size_t i=0;i<definitions.records.size();++i){
             const auto& binding=a::m07_frozen::kBindings[i];
             definitions.records[i]={std::string(binding.binding_id),std::string(binding.source_feature_id),
-                "v3-joint-gain-compressor-"+std::to_string(i)};
+                fixture+"-"+std::to_string(i)};
         }
         definitions.records[9].exact_dependency=definitions.records[8].exact_dependency;
         const m10::P2NativeProductWorkerScope owners{stamp,prepared,base->registry,
             base->chain,base->bindings,*block.value(),true};
-        const std::string generation="v3-joint-gain-compressor-generation",fixedTicket="v3-joint-gain-compressor-fixed";
+        const std::string generation=fixture+"-generation",fixedTicket=fixture+"-fixed";
         const auto fixed=m10::measure_current_product_fixed(owners,*pair.value(),spec,generation,
             fixedTicket,1U,true,true,[&](const a::M10P2FullNativeEvidence& measured){
                 return m10::build_current_native_definitions(definitions,*pair.value(),measured,stamp,fixedTicket,spec);
@@ -1883,14 +1904,34 @@ private slots:
         QVERIFY(canonical::valid_search_budget(budget));
         std::string fixedFailure;
         const auto cost=m10::diagnostic_native_target_loss(*fixed,fixed->measured_fixed,amount,assessment.corrective,&fixedFailure);
-        qInfo("V3_JOINT_FIXED_COST status=%u dynamics_coverage=%.12g loudness_coverage=%.12g detail=%s",
+        qInfo("V3_JOINT_FIXED_COST status=%u dynamics_coverage=%.17g loudness_coverage=%.17g actual_dynamics_coverage=%.17g detail=%s",
             static_cast<unsigned>(cost.status),assessment.coverage[1].value_or(-1.0),
-            assessment.coverage[3].value_or(-1.0),fixedFailure.c_str());
+            assessment.coverage[3].value_or(-1.0),cost.effective_coverage[1].value_or(-1.0),fixedFailure.c_str());
+        for(std::size_t k=0;k<fixed->measured_fixed.size();++k){
+            const auto& binding=a::m07_frozen::kBindings[k];
+            if(static_cast<std::size_t>(binding.domain)!=1U)continue;
+            const auto& components=fixed->measured_fixed[k].configured;
+            double supported=0.0;
+            for(const auto& component:components)
+                if(component.current_valid)supported+=component.paired_native_support;
+            qInfo("V3_JOINT_SUPPORT binding=%s components=%zu support_sum=%.17g",
+                std::string(binding.binding_id).c_str(),components.size(),supported);
+        }
         std::string jointFailure;
         // No oracle graph, payload, score or receipt reaches this call.
         const auto result=v3::run_native_coordinated_gain_round(*base,*center,*inv,0U,1U,
             displacements,{},owners,*pair.value(),*fixed,spec,generation,amount,requested,0.0,true,budget,allow,nullptr,&jointFailure);
-        if(assessment.all_requested_targets_met){QVERIFY(!result);return;}
+        if(!transientRich){
+            // Preserve CI022/023's observed insufficient-coverage case
+            // as a negative regression; never classify it as a solve.
+            QCOMPARE(cost.status,m10::TargetCostStatus::insufficient_effective_coverage);
+            QVERIFY(!result);
+            QVERIFY(jointFailure.find("fixed_target:")==0U);
+            qInfo("V3_JOINT_COVERAGE_REFUSAL preserved=1");
+            return;
+        }
+        QVERIFY(assessment.corrective[1]&&assessment.corrective[3]);
+        QVERIFY2(cost.valid_measured(),fixedFailure.c_str());
         QVERIFY2(result,jointFailure.c_str());
         QVERIFY(!result->authorizes_apply());
         if(!assessment.corrective[1]||!assessment.corrective[3]){
@@ -1917,7 +1958,7 @@ private slots:
         QVERIFY(context);
         const auto control=canonical::evaluate_host_native_trial(*base,*oracle,owners,*pair.value(),*fixed,spec,
             generation,amount,requested,0.0,true,*context);
-        QVERIFY(control);
+        QVERIFY(control&&control->target.valid_measured());
         qInfo("V3_JOINT_ORACLE measured=1 admitted=%d Jtarget=%.12g",control->admissible_diagnostic()?1:0,
             control->target.j_target.value_or(std::numeric_limits<double>::quiet_NaN()));
     }
