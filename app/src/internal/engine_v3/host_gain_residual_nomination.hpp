@@ -5,7 +5,7 @@
 
 namespace rgsml::app::l3_automatch::engine_v3 {
 
-enum class GainNominationScope { strict_two_node, retained_intervening_peq };
+enum class GainNominationScope { strict_two_node, retained_intervening_peq, retained_terminal_mbeq };
 
 // Read-only host nomination. Do not retain or create a receipt here.
 // Restrict the initial scalar hypothesis to an active Gain -> RMS
@@ -33,15 +33,19 @@ enum class GainNominationScope { strict_two_node, retained_intervening_peq };
     const auto gp=c::coordinate_instance_position(center,g),tp=c::coordinate_instance_position(center,t);
     if(!gp||!tp||*gp>=*tp||!center.chain.instances()[*gp].active()||
        !center.chain.instances()[*tp].active())return {};
-    if(scope!=GainNominationScope::strict_two_node&&scope!=GainNominationScope::retained_intervening_peq)return {};
-    // Experimental fixed linear PEQ only. Never infer linearity from a
-    // slot alias (MBEQ has a distinct native type and separate witness).
+    if(scope!=GainNominationScope::strict_two_node&&scope!=GainNominationScope::retained_intervening_peq&&
+       scope!=GainNominationScope::retained_terminal_mbeq)return {};
+    // Separate opt-in fixed linear scopes; no slot alias or new edit authority.
     for(std::size_t i=0;i<center.chain.instances().size();++i){
         const auto& node=center.chain.instances()[i];
         if(i==*gp||i==*tp||!node.active())continue;
-        if(scope!=GainNominationScope::retained_intervening_peq||i<=*gp||i>=*tp||
-           node.module_type_id()!=c::slot_types[1]||
-           !std::holds_alternative<dsp::ParametricEqParameters>(center.bindings[i].parameters))return {};
+        const bool peq=scope==GainNominationScope::retained_intervening_peq&&i>*gp&&i<*tp&&
+            node.module_type_id()==c::slot_types[1]&&
+            std::holds_alternative<dsp::ParametricEqParameters>(center.bindings[i].parameters);
+        const bool mbeq=scope==GainNominationScope::retained_terminal_mbeq&&i>*tp&&
+            node.module_type_id()==c::multiband_eq_type&&
+            std::holds_alternative<dsp::MultiBandEqParameters>(center.bindings[i].parameters);
+        if(!peq&&!mbeq)return {};
         const auto prior=std::find_if(baseline.bindings.begin(),baseline.bindings.end(),
             [&](const auto& b){return b.instance_id==node.instance_id();});
         if(prior==baseline.bindings.end()||*prior!=center.bindings[i])return {};
