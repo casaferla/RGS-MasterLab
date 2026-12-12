@@ -2455,9 +2455,12 @@ void AuditionSourceSelectorTest::rpDehumH1AsyncStereoLifecycle()
         };
         GQ gq{selector,source,fanout,resources};
         const auto active=gq.activity_signal();
-        const auto launch=[&]{
+        const auto launch=[&](bool known=false){
             const auto fresh=sample();
-            return gq.start(plans,hum,0.,6*frames,premises,gates,true,true,true,
+            const auto gate=known?GQ::Gate{[](const auto&,auto,auto)->std::optional<DehumGQStudyGates>{
+                return DehumGQStudyGates{true,true,true};
+            }}:GQ::Gate{gates};
+            return gq.start(plans,hum,0.,6*frames,premises,gate,true,true,true,
                 Profile::balanced,3,0,4096,fresh,now);
         };
         QVERIFY(launch());
@@ -2489,6 +2492,41 @@ void AuditionSourceSelectorTest::rpDehumH1AsyncStereoLifecycle()
         QVERIFY(gq.state()==GQ::State::ready&&gq.current());
         gq.discard();
         QVERIFY(!gq.current()&&!active->load());
+        using AP2=RpDehumAP2Coordinator;
+        using Route=DehumReferenceReviewRoute;
+        DehumReferenceReviewPremises review{};
+        review.complete=review.current=review.exact_binding=review.candidate_present=true;
+        review.private_render_verified=review.review_authorized=true;
+        review.independent_risk_policy=review.risk_admissible=true;
+        review.technical=review.spectral=review.local=true;
+        review.exact_human_intent=review.independent_impact_policy=true;
+        review.impact=true;
+        // Pending and ready AP2 must independently reject same-path
+        // replacement, without waiting for GQ to poll or invalidate.
+        for(const bool ready:{false,true}){
+            QVERIFY(launch(true));
+            QTRY_VERIFY((gq.poll(true),!gq.busy()));
+            const auto prior=selector.prepared_realization_snapshot();
+            QVERIFY(prior);
+            const auto priorDigest=rp_native_pcm_sha256_v1(prior->view());
+            AP2 ap{selector,source,fanout,resources};
+            const auto observation=sample();
+            QVERIFY(ap.start(gq,0,gq.revision(),Route::explicit_intent,review,
+                0,0,.5,{2*frames,4*frames,4*frames},true,true,Profile::balanced,0,observation,now));
+            if(ready){
+                QTRY_VERIFY((ap.poll(true),!ap.busy()));
+                QVERIFY(ap.current());
+            }else{
+                QVERIFY(ap.busy()&&!ap.current());
+            }
+            source.selectSource(QUrl::fromLocalFile(path));
+            QVERIFY(!gq.current()&&!ap.current());
+            QTRY_VERIFY((ap.poll(true),!ap.busy()));
+            QVERIFY(ap.state()==AP2::State::stale&&!ap.current());
+            (void)gq.poll(true);
+            QVERIFY(gq.state()==GQ::State::stale&&!gq.current());
+            QCOMPARE(rp_native_pcm_sha256_v1(prior->view()),priorDigest);
+        }
     }
 }
 
