@@ -33,9 +33,13 @@ struct CoordinateInventory final {
             });
             if(prior!=baseline.bindings.end()){
                 if(const auto* eq=std::get_if<dsp::MultiBandEqParameters>(&prior->parameters)){
-                    if(!request.band||std::any_of(eq->bands().begin(),eq->bands().end(),[&](const auto& band){
+                    const auto i=static_cast<std::size_t>(prior-baseline.bindings.begin());
+                    const bool neutral=baseline.native_mbeq==request.instance&&
+                        valid_native_mbeq_neutral_delta(prior->parameters,center.bindings[i].parameters,
+                            baseline.chain.instances()[i].user_bypass(),center.chain.instances()[i].user_bypass());
+                    if(!request.band||(!neutral&&std::any_of(eq->bands().begin(),eq->bands().end(),[&](const auto& band){
                         return band.band_id()==*request.band;
-                    }))return {};
+                    })))return {};
                 }
             }
         }
