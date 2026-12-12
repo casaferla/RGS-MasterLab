@@ -89,11 +89,11 @@ struct IterativeTonalFeedback final {
         const auto receipt=measure(draft);
         if(!receipt||stopped())continue;
         const c::EngineFinalProposal proposal{{draft,receipt->ticket},{draft,receipt->ticket},seed.anchor};
-        const auto assessment=c::assess_host_final_proposal(proposal,base,owners,fixed,*context,allowed,receipts);
-        if(!assessment)return {};
-        out.trials.back().diagnostic_total=assessment->anchor_total.total;
-        if(!winner_total||assessment->anchor_total.balanced_target<winner_total->balanced_target){
-            winner=i;winner_trial=out.trials.size()-1U;winner_total=assessment->anchor_total;first=receipt;
+        const auto seed_assessment=c::assess_host_final_proposal(proposal,base,owners,fixed,*context,allowed,receipts);
+        if(!seed_assessment)return {};
+        out.trials.back().diagnostic_total=seed_assessment->anchor_total.total;
+        if(!winner_total||seed_assessment->anchor_total.balanced_target<winner_total->balanced_target){
+            winner=i;winner_trial=out.trials.size()-1U;winner_total=seed_assessment->anchor_total;first=receipt;
         }
     }
     out.seed_claims=budget.issued();
