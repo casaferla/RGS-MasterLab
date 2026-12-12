@@ -1930,6 +1930,20 @@ private slots:
         const std::array<canonical::CoordinateRequest,2> reqs{{
             {canonical::Slot::input_gain,edits[0].instance,F::gain_db,{},{},{}},
             {canonical::Slot::compressor,edits[1].instance,F::threshold_dbfs,{},{},{}}}};
+        if(retainedMbeq){
+            // Expanded baseline needs the existing ordinary-instance
+            // authority even for a SAME-size delta. Preserve the refusal
+            // without it; no EQ edits or activation authority is added.
+            QVERIFY(!canonical::search_coordinates(*base,*center,reqs,48000,allow));
+            QVERIFY(!canonical::delta_permitted(*base,*center,allow));
+            QVERIFY(canonical::exact_coordinate_draft_current(*base,*center));
+            allow.allow_ordinary_additions=true;
+            QVERIFY(!allow.allow_payload_change[1]&&!allow.allow_activation[1]);
+            QVERIFY(canonical::instance_delta_permitted(*base,*center,allow));
+            QVERIFY(canonical::direct_endpoint_candidate_permitted(*base,*center,allow,assessment.corrective));
+            QCOMPARE(center->chain.instances().size(),base->chain.instances().size());
+            qInfo("V3_RETAINED_MBEQ_AUTHORITY expanded=1 missing_refused=1 same_size=1 eq_edit=0");
+        }
         const auto inv=canonical::search_coordinates(*base,*center,reqs,48000,allow);QVERIFY(inv);
         const std::array<double,2> displacements{-1.0,1.0};
         canonical::SearchBudget budget;budget.total_attempts=6U;budget.seed_attempts=4U;
@@ -1957,6 +1971,10 @@ private slots:
             const auto retainedIndex=retainedMbeq?base->bindings.size()-1U:1U;
             QVERIFY(translated->translated.bindings[retainedIndex]==base->bindings[retainedIndex]);
             QVERIFY(translated->gain_only.bindings[retainedIndex]==base->bindings[retainedIndex]);
+            QCOMPARE(translated->gain_only.chain.instances().size(),base->chain.instances().size());
+            QCOMPARE(translated->translated.chain.instances().size(),base->chain.instances().size());
+            QVERIFY(translated->gain_only.chain.instances()[retainedIndex]==base->chain.instances()[retainedIndex]);
+            QVERIFY(translated->translated.chain.instances()[retainedIndex]==base->chain.instances()[retainedIndex]);
             const auto renderDraft=[&](const canonical::CandidateDraft& d){
                 const auto rq=render::RenderRequest::create(source.value()->view(),source.value()->view().absolute_range(),
                     d.chain,d.bindings,*block.value());
