@@ -976,7 +976,8 @@ ApplicationWindow {
         // Same compact three-digit field for Total and every domain;
         // label and dial retain independent layout widths.
         readonly property int amountFieldWidth: 36
-        property bool labelAbove: true
+        property bool labelAbove: !directMode || amountIndex === 0
+        readonly property bool labelBelow: directMode && amountIndex > 0
         readonly property bool live: amountControl.matching
             && !!amountControl.amountStore && amountControl.amountStore.amountsEditable
             && (!amountControl.directMode || (!!root.appAutoMatchModel && root.appAutoMatchModel.canStart))
@@ -1034,7 +1035,7 @@ ApplicationWindow {
             return report && report.available !== false && Number.isFinite(report.achieved) ? report : null
         }
         implicitWidth: boxWidth
-        implicitHeight: (labelAbove ? 12 : 0) + dialSize + (directMode ? 2 : 28)
+        implicitHeight: ((labelAbove || labelBelow) ? 12 : 0) + dialSize + (directMode ? 2 : 28)
         readonly property real numericTop: amountStack.y + numericItem.y
         readonly property real numericHeight: numericItem.height
         readonly property real knobCenterY: amountStack.y + knobItem.y + knobItem.height / 2
@@ -1044,7 +1045,12 @@ ApplicationWindow {
         function geometryValid(panel) {
             const k = knobItem.mapToItem(panel, 0, 0)
             if (directMode) {
-                return knobItem.visible && !numericItem.visible && !numericItem.enabled
+                const l = lowerDomainLabel.mapToItem(panel,0,0)
+                return (amountIndex === 0 ? !lowerDomainLabel.visible
+                    : lowerDomainLabel.visible && !labelAbove && l.y >= k.y + knobItem.height - 0.5
+                        && l.y + lowerDomainLabel.height <= panel.height + 0.5
+                        && lowerDomainLabel.text === amountLabel)
+                    && knobItem.visible && !numericItem.visible && !numericItem.enabled
                     && knobItem.directEndpoint && knobItem.selectionMode
                     && knobItem.directReliefValid()
                     && knobItem.editable === amountControl.live
@@ -1226,6 +1232,20 @@ ApplicationWindow {
                     : amountControl.amountLabel + (amountControl.buttonMode
                     ? (amountControl.endpointMixed ? " partially selected" : amountControl.endpointOn ? " selected" : " not selected")
                     : " match amount")
+            }
+            Text {
+                id: lowerDomainLabel
+                visible: amountControl.labelBelow
+                width: amountControl.boxWidth
+                height: 12
+                horizontalAlignment: Text.AlignHCenter
+                text: amountControl.amountLabel
+                color: amountControl.matching ? amountControl.primaryText : amountControl.secondaryText
+                font.family: "Segoe UI"
+                font.pixelSize: 10
+                fontSizeMode: Text.HorizontalFit
+                minimumPixelSize: 8
+                font.weight: Font.DemiBold
             }
             StudioNumericField {
                 id: numericItem
@@ -2991,7 +3011,7 @@ ApplicationWindow {
                                 if (!verifyWorkspaceShellGeometry() || !realRegionPanel.verifyRegionLayout()) return false
                                 if (!matching) {
                                     return rpWorkspaceContent.visible && !amWorkspaceContent.visible
-                                        && rpWorkspaceHeading.text === "AUTO HEAL"
+                                        && rpWorkspaceHeading.text === "AutoHeal"
                                         && rpWorkspaceContent.verifyIndicators()
                                         && (auditionSelector.rawAvailable || !rpAnalyzeDc.enabled)
                                         && verifyH1ReadoutLayout()
@@ -3472,6 +3492,9 @@ ApplicationWindow {
                                     { label: "CRACKLE", fullName: "DECRACKLE", glyph: "ah-decrackle", tint: root.autoHealModuleColors.decrackle }
                                 ]
                                 // Actual diagnostic processing only; no observation is applied.
+                                function displayLabel(key) {
+                                    return key === "DC" ? key : key.charAt(0) + key.slice(1).toLowerCase()
+                                }
                                 function activityFor(label) {
                                     if (label === "DC" && root.appRpDcModel
                                             && root.appRpDcModel.insightState === 1) return "processing"
@@ -3487,7 +3510,8 @@ ApplicationWindow {
                                     for (let i=0; i<ahRadialIndicators.count; ++i) {
                                         const cell = ahRadialIndicators.itemAt(i)
                                         if (!cell || !cell.visible || cell.activeFocusOnTab || !cell.visualValid
-                                            || cell.activity !== activityFor(cell.label) || cell.diameter <= 0
+                                            || cell.activity !== activityFor(modules[i].label) || cell.diameter <= 0
+                                            || cell.label !== displayLabel(modules[i].label)
                                             || !Qt.colorEqual(cell.moduleTint,modules[i].tint)
                                             || cell.diameter >= rpWorkspaceHeading.diameter) return false
                                         cells.push(cell)
@@ -3511,17 +3535,17 @@ ApplicationWindow {
                                     Layout.fillHeight: true
                                     // Three tiers; fixed context envelope remains identical to AM.
                                     readonly property real cellWidth: Math.min(64,width/3-6)
-                                    readonly property real cellHeight: Math.min(62,(height-76)/2)
+                                    readonly property real cellHeight: Math.min(69,(height-80)/2)
                                     AutoHealIndicator {
                                         id: rpWorkspaceHeading
                                         objectName: "autoHealStart"
-                                        property string text: "AUTO HEAL"
+                                        property string text: "AutoHeal"
                                         label: text
                                         centerText: "AH"
                                         fullName: "Auto Heal — not available yet"
                                         moduleTint: workspaceAccentTheme.rpPrimary
                                         width: Math.min(76,ahRadialPanel.width/3)
-                                        height: 76
+                                        height: 80
                                         anchors.centerIn: parent
                                         enabled: false
                                     }
@@ -3536,7 +3560,7 @@ ApplicationWindow {
                                             height: ahRadialPanel.cellHeight
                                             x: ahRadialPanel.width*xFractions[index]-width/2
                                             y: index<3 ? 0 : index<5 ? (ahRadialPanel.height-height)/2 : ahRadialPanel.height-height
-                                            label: modelData.label
+                                            label: rpWorkspaceContent.displayLabel(modelData.label)
                                             fullName: modelData.fullName
                                             glyph: modelData.glyph
                                             objectName: "autoHealIndicator_" + modelData.label
@@ -3544,13 +3568,6 @@ ApplicationWindow {
                                             moduleTint: modelData.tint
                                         }
                                     }
-                                }
-                                Label {
-                                    text: "RAW → PREPARED"
-                                    color: root.textSecondary
-                                    font.pixelSize: 10
-                                    horizontalAlignment: Qt.AlignHCenter
-                                    Layout.fillWidth: true
                                 }
                             }
                         }
