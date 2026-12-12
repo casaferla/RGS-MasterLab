@@ -141,6 +141,33 @@ Canvas {
                 ctx.fill()
             }
             ctx.restore()
+        } else if (kind === "am-tonal" || kind === "am-dynamics"
+                   || kind === "am-stereo" || kind === "am-loudness") {
+            // PO reference silhouettes on the same vector optical grid.
+            // The physical dial supplies the enclosing circle, no duplicate rim.
+            ctx.save()
+            ctx.lineWidth = 1.25
+            if (kind === "am-tonal") {
+                ctx.beginPath(); ctx.moveTo(1.7,13)
+                ctx.bezierCurveTo(5.2,13,6.3,9.5,7.3,5.6)
+                ctx.bezierCurveTo(8.1,2.4,9.9,2.4,10.7,5.6)
+                ctx.bezierCurveTo(11.7,9.5,12.8,13,16.3,13)
+                ctx.stroke()
+            } else if (kind === "am-dynamics") {
+                ctx.globalAlpha = 0.42
+                line(2.5,15.5,15.5,2.5)
+                ctx.globalAlpha = 1
+                ctx.beginPath(); ctx.moveTo(2.5,15.5)
+                ctx.lineTo(9,8.7); ctx.lineTo(15.7,5.4); ctx.stroke()
+            } else if (kind === "am-stereo") {
+                ctx.beginPath(); ctx.ellipse(1.5,3.2,9.3,11.6); ctx.stroke()
+                ctx.beginPath(); ctx.ellipse(7.2,3.2,9.3,11.6); ctx.stroke()
+            } else {
+                ctx.lineWidth = 2.15
+                for (const bar of [[3,11],[7,6.5],[11,2.8],[15,7.8]])
+                    line(bar[0],14.8,bar[0],bar[1])
+            }
+            ctx.restore()
         } else if (kind === "ah-dc-offset" || kind === "ah-dehum" || kind === "ah-declip"
                    || kind === "ah-denoise" || kind === "ah-dehiss" || kind === "ah-declick"
                    || kind === "ah-decrackle") {
