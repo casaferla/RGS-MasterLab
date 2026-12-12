@@ -148,8 +148,23 @@ int main(int argc, char* argv[])
     const bool p2PreviewOptIn = researchBundleOptIn
         || application.arguments().contains(
             QStringLiteral("--rgsml-p2-i2-preview"));
-    const bool rpRawPreview=application.arguments().contains(
+    const bool rpRawExplicit=application.arguments().contains(
         QStringLiteral("--rgsml-rp-raw-preview"));
+    const bool rpLegacyDiscard=application.arguments().contains(
+        QStringLiteral("--rgsml-rp-legacy-discard"));
+    // The ordinary Windows Product now retains RAW through the same checked
+    // M18 source/preflight/lease path previously qualified as explicit preview.
+    // No new restoration/correction authority is implied.
+#if defined(_WIN32) && defined(_M_X64)
+    const bool rpRawDefault=!p2PreviewOptIn&&!rpLegacyDiscard;
+#else
+    const bool rpRawDefault=false;
+#endif
+    const bool rpRawPreview=rpRawExplicit||rpRawDefault;
+    if(rpRawExplicit&&rpLegacyDiscard){
+        std::fprintf(stderr,"RP_RAW_STARTUP_MODE_CONFLICT\n");
+        return EXIT_FAILURE;
+    }
     const bool rpRawEvidence=application.arguments().contains(
         QStringLiteral("--rgsml-rp-raw-evidence"));
     const bool rpH1Evidence=application.arguments().contains(
@@ -158,7 +173,7 @@ int main(int argc, char* argv[])
         std::fprintf(stderr,"RP_H1_EVIDENCE_REQUIRES_RAW_EVIDENCE\n");
         return EXIT_FAILURE;
     }
-    if(rpRawEvidence&&!rpRawPreview){
+    if(rpRawEvidence&&!rpRawExplicit){
         std::fprintf(stderr,"RP_RAW_EVIDENCE_REQUIRES_PREVIEW\n");
         return EXIT_FAILURE;
     }
@@ -1488,7 +1503,7 @@ int main(int argc, char* argv[])
     auto& autoMatchViewModel=*autoMatchOwner;
     autoMatchViewModel.bind_offline_transport(playbackTransport);
     if(deploySmoke){
-        std::fprintf(stdout,"RP_RAW_PRODUCT_MODE=%s\n",rpRawPreview?"explicit-preview":"legacy-discard");
+        std::fprintf(stdout,"RP_RAW_PRODUCT_MODE=%s\n",rpRawExplicit?"explicit-preview":rpRawDefault?"guarded-default":"legacy-discard");
         const auto mode=autoMatchViewModel.endpoint_direct_mode()?"direct":
             autoMatchViewModel.endpoint_button_mode()?"toggle":"legacy-amount";
         std::fprintf(stdout,"AUTOMATCH_PRODUCT_STARTUP_MODE=%s\n",mode);
