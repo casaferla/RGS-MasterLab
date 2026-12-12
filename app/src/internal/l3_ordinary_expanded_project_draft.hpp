@@ -9,13 +9,13 @@ namespace rgsml::app::l3_automatch::canonical {
 [[nodiscard]] inline OrdinaryPrimaryIdentity ordinary_primary_identity_of(const MasteringChainState& s) {
     return {s.chain_id(),{s.gain_instance_id(),s.eq_instance_id(),s.compressor_instance_id(),
         s.dynamic_eq_instance_id(),s.transient_shaper_instance_id(),s.stereo_ms_instance_id(),
-        s.streaming_p2_preview_instance_id()}};
+        s.streaming_p2_preview_instance_id(),s.native_mbeq_instance_id()}};
 }
 [[nodiscard]] inline bool ordinary_primary_identity_equal(const OrdinaryPrimaryIdentity& a,
     const OrdinaryPrimaryIdentity& b) {
     return a.chain_id==b.chain_id&&a.ids.gain==b.ids.gain&&a.ids.eq==b.ids.eq&&
         a.ids.compressor==b.ids.compressor&&a.ids.dynamic_eq==b.ids.dynamic_eq&&
-        a.ids.transient==b.ids.transient&&a.ids.stereo==b.ids.stereo&&a.ids.p2==b.ids.p2;
+        a.ids.transient==b.ids.transient&&a.ids.stereo==b.ids.stereo&&a.ids.p2==b.ids.p2&&a.ids.native_mbeq==b.ids.native_mbeq;
 }
 // A newly materialized streaming limiter may fill the previously absent
 // primary identity. All already installed primary identities are immutable.
