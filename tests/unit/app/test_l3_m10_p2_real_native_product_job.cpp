@@ -1815,6 +1815,7 @@ private slots:
         QTest::newRow("stereo-bandlimited-anchor-recovery")<<true<<true<<false<<111;
         QTest::newRow("stereo-bandlimited-reflected-probe")<<true<<true<<false<<239;
         QTest::newRow("stereo-bandlimited-reduced-model")<<true<<true<<false<<495;
+        QTest::newRow("stereo-bandlimited-measured-control")<<true<<true<<false<<1007;
     }
     void v3NativeJointKnownGainCompressor() {
         namespace m10=a::m10_frozen;
@@ -1829,6 +1830,7 @@ private slots:
         const bool anchorRecovery=(nonlinear&64)!=0;
         const bool reflectProbe=(nonlinear&128)!=0;
         const bool reduceModel=(nonlinear&256)!=0;
+        const bool measuredControl=(nonlinear&512)!=0;
         auto base=canonical_fixture(false,retainedMbeq||(transientRich&&!retainedPeq));QVERIFY(base);
         if(retainedPeq){
             const auto band=dsp::EqBandParameters::create(uuid("be000000-0000-4000-8000-000000000794"),
@@ -1946,7 +1948,7 @@ private slots:
         const auto goldRequest=render::RenderRequest::create(source.value()->view(),source.value()->view().absolute_range(),
             oracle->chain,oracle->bindings,*block.value());QVERIFY(goldRequest);
         const auto gold=render::render_preview(*goldRequest.value(),*base->registry);QVERIFY(gold);
-        const std::string fixture=reduceModel?"v3-joint-stereo-reduced":reflectProbe?"v3-joint-stereo-reflected":anchorRecovery?"v3-joint-stereo-anchor-recovery":stereoBandLimited?"v3-joint-stereo-bandlimited":stereoContraction?"v3-joint-stereo-contraction":stereoActuator?"v3-joint-stereo-actuator":nonlinear==5?"v3-joint-stereo-ts":nonlinear==6?"v3-joint-stereo-deq":nonlinear==7?"v3-joint-stereo-peq-deq-ts":nonlinear==1?"v3-joint-retained-ts":nonlinear==2?"v3-joint-retained-deq":nonlinear==3?"v3-joint-retained-peq-deq-ts":retainedMbeq?"v3-joint-retained-mbeq":retainedPeq?"v3-joint-retained-peq":transientRich?"v3-joint-transient-rich":"v3-joint-gain-compressor";
+        const std::string fixture=measuredControl?"v3-joint-stereo-measured-control":reduceModel?"v3-joint-stereo-reduced":reflectProbe?"v3-joint-stereo-reflected":anchorRecovery?"v3-joint-stereo-anchor-recovery":stereoBandLimited?"v3-joint-stereo-bandlimited":stereoContraction?"v3-joint-stereo-contraction":stereoActuator?"v3-joint-stereo-actuator":nonlinear==5?"v3-joint-stereo-ts":nonlinear==6?"v3-joint-stereo-deq":nonlinear==7?"v3-joint-stereo-peq-deq-ts":nonlinear==1?"v3-joint-retained-ts":nonlinear==2?"v3-joint-retained-deq":nonlinear==3?"v3-joint-retained-peq-deq-ts":retainedMbeq?"v3-joint-retained-mbeq":retainedPeq?"v3-joint-retained-peq":transientRich?"v3-joint-transient-rich":"v3-joint-gain-compressor";
         const a::OfflineProductOwnerStamp stamp{81U,82U,83U,fixture,"source",fixture,"reference"};
         const auto common=a::build_current_native_common_analysis_spec(48000,48000,true);
         QVERIFY(common);
@@ -2073,13 +2075,22 @@ private slots:
                 signs[3]=0;QVERIFY(!v3::multi_secant_probes(*base,*stereoCenter,*stereoInv,radii,signs));
             }
             const auto result=v3::run_multi_secant_round(*base,*stereoCenter,*stereoInv,radii,allow,owners,*pair.value(),
-                *fixed,spec,generation,amount,requested,0.0,nullptr,alternatives,reflectProbe,reduceModel);
+                *fixed,spec,generation,amount,requested,0.0,nullptr,alternatives,reflectProbe,reduceModel,measuredControl);
             QVERIFY(result&&!result->authorizes_apply()&&result->active_retained==3U);
             const auto& rr=result->result;
             QVERIFY(rr.claims>=1U&&rr.claims<=axes+2U+alternatives.size()+(reflectProbe?1U:0U)&&rr.trials.size()==rr.claims);
             QVERIFY(rr.receipts<=rr.claims&&rr.fresh_attempts<=1U&&!rr.cancelled);
             QCOMPARE(result->trial_safety.size(),rr.trials.size());
-            if(rr.receipts>=axes+1U)QVERIFY(result->swapped_ticket_refused);
+            if(!measuredControl&&rr.receipts>=axes+1U)QVERIFY(result->swapped_ticket_refused);
+            if(measuredControl){
+                QVERIFY(!result->nomination&&!result->swapped_ticket_refused);
+                QVERIFY(result->control_axes.empty()||result->control_axes.size()==2U);
+                if(result->measured_control_attempted)QCOMPARE(rr.claims,result->anchor_attempts+axes+1U+result->reflection_attempts);
+            }else QVERIFY(!result->measured_control_attempted&&result->control_axes.empty());
+            qInfo("V3_STEREO_MATCHED_CONTROL case=%d enabled=%d attempted=%d axes=%zu first=%d second=%d",
+                nonlinear,measuredControl?1:0,result->measured_control_attempted?1:0,result->control_axes.size(),
+                result->control_axes.empty()?-1:static_cast<int>(result->control_axes[0]),
+                result->control_axes.size()<2U?-1:static_cast<int>(result->control_axes[1]));
             QVERIFY(result->modeled_axes.size()<=axes);
             for(std::size_t j=0;j<result->modeled_axes.size();++j){
                 QVERIFY(result->modeled_axes[j]<axes);
