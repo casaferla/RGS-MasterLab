@@ -193,6 +193,17 @@ void EqViewModelTest::multibandSelectedEditorOwns32BandsWithoutPrimaryMutation()
     QCOMPARE(nativeEditor.frequency(),20000.0);
     QVERIFY(nativeEditor.validation_field().isEmpty());
     QVERIFY(!nativeEditor.selected_band_response_points().empty());
+    const auto boundaryId=nativeEditor.selected_band_id();
+    nativeEditor.setEnabled(false);
+    QVERIFY(!nativeEditor.enabled());
+    QCOMPARE(nativeEditor.selected_band_id(),boundaryId);
+    QCOMPARE(nativeEditor.frequency(),20000.0);
+    QVERIFY(nativeEditor.validation_field().isEmpty());
+    QVERIFY(!nativeEditor.combined_response_points().empty());
+    nativeEditor.setEnabled(true);
+    QVERIFY(nativeEditor.enabled());
+    QVERIFY(native.value()->execution_bindings()==fixedBefore);
+    QVERIFY(nativeEditor.validation_field().isEmpty());
     nativeEditor.graphDrag(22000.0,-100.0);
     QCOMPARE(nativeEditor.frequency(),19845.0);
     QCOMPARE(nativeEditor.gain(),-18.0);
