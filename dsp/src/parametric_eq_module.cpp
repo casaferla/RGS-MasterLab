@@ -195,7 +195,7 @@ rgsml::core::Result<DspRuntimeRequirements> ParametricEqModule::runtime_requirem
 
     const double sr = static_cast<double>(spec.audio_format.sample_rate().value());
     auto coeffs = internal::compute_eq_band_coefficients(
-        impl_->bands(), sr);
+        impl_->bands(), sr, std::holds_alternative<MultiBandEqParameters>(impl_->parameters));
     if (!coeffs) {
         return rgsml::core::Result<DspRuntimeRequirements>::failure(*coeffs.error());
     }
@@ -223,7 +223,7 @@ rgsml::core::Status ParametricEqModule::prepare(const DspProcessSpec& spec)
 
     const double sr = static_cast<double>(spec.audio_format.sample_rate().value());
     auto coeffs = internal::compute_eq_band_coefficients(
-        impl_->bands(), sr);
+        impl_->bands(), sr, std::holds_alternative<MultiBandEqParameters>(impl_->parameters));
     if (!coeffs) {
         return rgsml::core::Status::failure(*coeffs.error());
     }
