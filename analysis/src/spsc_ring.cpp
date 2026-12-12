@@ -37,6 +37,25 @@ std::size_t SpscFrameRing::available_frames() const noexcept
 
 namespace {
 
+// The producer accepts arbitrary byte partitions, not aligned sample objects.
+// memcpy preserves native IEEE float representation without aliasing or alignment UB.
+inline float decode_float32(const std::uint8_t* ptr) noexcept
+{
+    static_assert(sizeof(float) == 4);
+    float value{};
+    std::memcpy(&value, ptr, sizeof(value));
+    return value;
+}
+
+inline float decode_pcm16_le(const std::uint8_t* ptr) noexcept
+{
+    const auto bits = static_cast<std::uint32_t>(ptr[0])
+        | (static_cast<std::uint32_t>(ptr[1]) << 8U);
+    const auto value = static_cast<std::int32_t>(bits)
+        - (bits >= 0x8000U ? 65536 : 0);
+    return static_cast<float>(value) / 32768.0f;
+}
+
 inline void decode_sample_pair(
     const std::uint8_t* ptr,
     std::uint8_t channelCount,
@@ -45,13 +64,11 @@ inline void decode_sample_pair(
     float& outR) noexcept
 {
     if (encoding == SampleEncoding::IEEE_FLOAT32) {
-        const float* f32 = reinterpret_cast<const float*>(ptr);
-        outL = f32[0];
-        outR = (channelCount > 1) ? f32[1] : outL;
+        outL = decode_float32(ptr);
+        outR = (channelCount == 2) ? decode_float32(ptr + 4) : outL;
     } else {
-        const std::int16_t* i16 = reinterpret_cast<const std::int16_t*>(ptr);
-        outL = static_cast<float>(i16[0]) / 32768.0f;
-        outR = (channelCount > 1) ? static_cast<float>(i16[1]) / 32768.0f : outL;
+        outL = decode_pcm16_le(ptr);
+        outR = (channelCount == 2) ? decode_pcm16_le(ptr + 2) : outL;
     }
 }
 
@@ -68,15 +85,14 @@ std::size_t SpscFrameRing::push_pcm_bytes(
     bool& outOverflowOccurred) noexcept
 {
     outOverflowOccurred = false;
-    if (byteCount == 0 && remainder_len_ == 0) {
+    if (capacity_ < 2 || sampleRateHz == 0 || (channelCount != 1 && channelCount != 2)
+        || (encoding != SampleEncoding::IEEE_FLOAT32 && encoding != SampleEncoding::PCM16_LE)
+        || (byteCount != 0 && pcmData == nullptr)) {
         return 0;
     }
 
     const std::size_t sampleBytes = (encoding == SampleEncoding::IEEE_FLOAT32) ? 4 : 2;
     const std::size_t frameBytes = channelCount * sampleBytes;
-    if (frameBytes == 0) {
-        return 0;
-    }
 
     // If stream identity or format changed, discard incomplete old producer remainder
     if (producer_rate_hz_ != sampleRateHz
@@ -90,6 +106,12 @@ std::size_t SpscFrameRing::push_pcm_bytes(
         producer_encoding_ = encoding;
         producer_generation_ = streamGeneration;
         producer_epoch_ = analysisEpoch;
+    }
+
+    // A valid empty fragment is a no-op after identity reconciliation.
+    // It must not erase a partial frame belonging to the current stream.
+    if (byteCount == 0) {
+        return 0;
     }
 
     const std::uint8_t* inPtr = static_cast<const std::uint8_t*>(pcmData);
