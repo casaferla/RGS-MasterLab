@@ -1787,15 +1787,18 @@ private slots:
     void v3NativeJointKnownGainCompressor_data() {
         QTest::addColumn<bool>("transientRich");
         QTest::addColumn<bool>("retainedPeq");
-        QTest::newRow("coverage-boundary")<<false<<false;
-        QTest::newRow("transient-rich")<<true<<false;
-        QTest::newRow("retained-peq")<<true<<true;
+        QTest::addColumn<bool>("retainedMbeq");
+        QTest::newRow("coverage-boundary")<<false<<false<<false;
+        QTest::newRow("transient-rich")<<true<<false<<false;
+        QTest::newRow("retained-peq")<<true<<true<<false;
+        QTest::newRow("retained-mbeq")<<true<<false<<true;
     }
     void v3NativeJointKnownGainCompressor() {
         namespace m10=a::m10_frozen;
         QFETCH(bool,transientRich);
         QFETCH(bool,retainedPeq);
-        auto base=canonical_fixture(false);QVERIFY(base);
+        QFETCH(bool,retainedMbeq);
+        auto base=canonical_fixture(false,retainedMbeq);QVERIFY(base);
         if(retainedPeq){
             const auto band=dsp::EqBandParameters::create(uuid("be000000-0000-4000-8000-000000000794"),
                 true,dsp::EqFilterType::BELL,dsp::EqRouting::STEREO,dsp::BellPayload{3000.0,-2.0,1.4});
@@ -1805,6 +1808,21 @@ private slots:
             const auto graph=canonical::draft(*base,std::span<const canonical::SlotEdit>{&edit,1});QVERIFY(graph);
             const auto registry=base->registry;
             base=canonical::capture(registry,graph->chain,graph->bindings);QVERIFY(base);
+        }
+        if(retainedMbeq){
+            const auto band=dsp::EqBandParameters::create(uuid("be000000-0000-4000-8000-000000000795"),
+                true,dsp::EqFilterType::BELL,dsp::EqRouting::STEREO,dsp::BellPayload{3000.0,-2.0,1.4});
+            QVERIFY(band);
+            const auto eq=dsp::MultiBandEqParameters::create({*band.value()});QVERIFY(eq);
+            const canonical::OrdinaryAddition add{base->chain.instances().size(),
+                id("be000000-0000-4000-8000-000000000796"),std::string(canonical::multiband_eq_type),*eq.value()};
+            const auto graph=canonical::stage_ordinary_additions(base->registry,base->chain,base->bindings,
+                std::span<const canonical::OrdinaryAddition>{&add,1});QVERIFY(graph);
+            std::array<std::optional<dsp::ModuleInstanceId>,7> primary{};
+            for(std::size_t k=0;k<primary.size();++k)if(base->inventory.positions[k])
+                primary[k]=base->bindings[*base->inventory.positions[k]].instance_id;
+            const auto registry=base->registry;
+            base=canonical::capture_additive_baseline(registry,graph->chain,graph->bindings,primary);QVERIFY(base);
         }
         const auto fs=core::SampleRate::create(48000);
         const auto frames=core::FrameCount::create(48000*(transientRich?18:12));
@@ -1856,11 +1874,11 @@ private slots:
         const std::array<canonical::SlotEdit,2> oracleEdits{{
             {canonical::Slot::input_gain,base->bindings[0].instance_id,*oracleGain.value(),false},
             {canonical::Slot::compressor,base->bindings[4].instance_id,*oracleComp.value(),false}}};
-        const auto oracle=canonical::draft(*base,oracleEdits);QVERIFY(oracle);
+        const auto oracle=retainedMbeq?canonical::draft_by_instance(*base,oracleEdits):canonical::draft(*base,oracleEdits);QVERIFY(oracle);
         const auto goldRequest=render::RenderRequest::create(source.value()->view(),source.value()->view().absolute_range(),
             oracle->chain,oracle->bindings,*block.value());QVERIFY(goldRequest);
         const auto gold=render::render_preview(*goldRequest.value(),*base->registry);QVERIFY(gold);
-        const std::string fixture=retainedPeq?"v3-joint-retained-peq":transientRich?"v3-joint-transient-rich":"v3-joint-gain-compressor";
+        const std::string fixture=retainedMbeq?"v3-joint-retained-mbeq":retainedPeq?"v3-joint-retained-peq":transientRich?"v3-joint-transient-rich":"v3-joint-gain-compressor";
         const a::OfflineProductOwnerStamp stamp{81U,82U,83U,fixture,"source",fixture,"reference"};
         const auto common=a::build_current_native_common_analysis_spec(48000,48000,true);
         QVERIFY(common);
@@ -1904,7 +1922,7 @@ private slots:
         const std::array<canonical::SlotEdit,2> edits{{
             {canonical::Slot::input_gain,base->bindings[0].instance_id,*gain.value(),false},
             {canonical::Slot::compressor,base->bindings[4].instance_id,*comp.value(),false}}};
-        const auto center=canonical::draft(*base,edits);QVERIFY(center);
+        const auto center=retainedMbeq?canonical::draft_by_instance(*base,edits):canonical::draft(*base,edits);QVERIFY(center);
         canonical::SeedPermissions allow;
         allow.allow_payload_change[0]=true;allow.allow_payload_change[4]=true;
         allow.allow_activation[4]=true;allow.allow_existing_activation=true;
@@ -1931,13 +1949,14 @@ private slots:
             qInfo("V3_JOINT_SUPPORT binding=%s components=%zu support_sum=%.17g",
                 std::string(binding.binding_id).c_str(),components.size(),supported);
         }
-        if(retainedPeq){
+        if(retainedPeq||retainedMbeq){
             // Independent native render of both translated graphs, not
             // model-produced PCM. The retained non-neutral PEQ is immutable.
             const auto translated=v3::matched_gain_threshold_drafts(*base,*center,*inv,0U,1U,0.75,allow);
             QVERIFY(translated);
-            QVERIFY(translated->translated.bindings[1]==base->bindings[1]);
-            QVERIFY(translated->gain_only.bindings[1]==base->bindings[1]);
+            const auto retainedIndex=retainedMbeq?base->bindings.size()-1U:1U;
+            QVERIFY(translated->translated.bindings[retainedIndex]==base->bindings[retainedIndex]);
+            QVERIFY(translated->gain_only.bindings[retainedIndex]==base->bindings[retainedIndex]);
             const auto renderDraft=[&](const canonical::CandidateDraft& d){
                 const auto rq=render::RenderRequest::create(source.value()->view(),source.value()->view().absolute_range(),
                     d.chain,d.bindings,*block.value());
@@ -1956,11 +1975,11 @@ private slots:
             }
             QVERIFY(energy>0.0&&std::isfinite(error));
             const double relative=std::sqrt(error/energy);
-            qInfo("V3_RETAINED_PEQ_PCM relative_rms=%.17g",relative);
+            qInfo("V3_RETAINED_%s_PCM relative_rms=%.17g",retainedMbeq?"MBEQ":"PEQ",relative);
             QVERIFY(relative<1e-3);
             // Do not change any native guard to manufacture admission.
             if(!cost.valid_measured()||!assessment.corrective[1]||!assessment.corrective[3]){
-                qInfo("V3_RETAINED_PEQ_HOST unavailable=fixed status=%u",static_cast<unsigned>(cost.status));
+                qInfo("V3_RETAINED_%s_HOST unavailable=fixed status=%u",retainedMbeq?"MBEQ":"PEQ",static_cast<unsigned>(cost.status));
                 return;
             }
             const auto strict=v3::run_iterative_native_gain_round(*base,*center,*inv,0U,1U,
@@ -1968,15 +1987,15 @@ private slots:
             QVERIFY(strict&&strict->result.claims==1U&&!strict->result.selected&&!strict->result.fresh);
             const auto expanded=v3::run_iterative_native_gain_round(*base,*center,*inv,0U,1U,
                 owners,*pair.value(),*fixed,spec,generation,amount,requested,0.0,true,allow,0.75,3U,nullptr,
-                v3::GainNominationScope::retained_intervening_peq);
+                retainedMbeq?v3::GainNominationScope::retained_terminal_mbeq:v3::GainNominationScope::retained_intervening_peq);
             QVERIFY(expanded&&!expanded->authorizes_apply());
             const auto& rr=expanded->result;
             QVERIFY(rr.claims<=3U&&rr.fresh_attempts<=1U&&!rr.cancelled);
             QCOMPARE(rr.claims,rr.trials.size());
             if(!rr.step)QVERIFY(rr.claims==1U&&!rr.selected&&!rr.fresh);
             else QCOMPARE(rr.claims,std::size_t{3});
-            qInfo("V3_RETAINED_PEQ_HOST claims=%zu receipts=%zu nominated=%d fresh=%zu verified=%d strict_refused=1",
-                rr.claims,rr.receipts,rr.step?1:0,rr.fresh_attempts,rr.verified()?1:0);
+            qInfo("V3_RETAINED_%s_HOST claims=%zu receipts=%zu nominated=%d fresh=%zu verified=%d strict_refused=1",
+                retainedMbeq?"MBEQ":"PEQ",rr.claims,rr.receipts,rr.step?1:0,rr.fresh_attempts,rr.verified()?1:0);
             return;
         }
         std::string jointFailure;
