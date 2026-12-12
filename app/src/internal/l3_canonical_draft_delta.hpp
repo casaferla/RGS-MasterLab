@@ -20,7 +20,8 @@ struct SlotDelta final {
         if(old_payload==new_payload&&prior.user_bypass()==next.user_bypass())continue;
         const auto role=ordinary_edit_slot(prior.module_type_id());
         if(prior.module_type_id()==multiband_eq_type&&
-           !valid_mbeq_append_delta(old_payload,new_payload,prior.user_bypass(),next.user_bypass()))return {};
+           !valid_mbeq_reuse_delta(old_payload,new_payload,prior.user_bypass(),next.user_bypass(),
+               baseline.native_mbeq==prior.instance_id()))return {};
         if(!role)return {};
         result.push_back({*role,prior.instance_id(),old_payload,new_payload,
             prior.user_bypass(),next.user_bypass()});
