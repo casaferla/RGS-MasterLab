@@ -728,7 +728,12 @@ void EqViewModel::resetToFlat()
         const auto neutral=dsp::native_mbeq_neutral(ids);
         if(!neutral||!write_eq(dsp::ModuleParameterPayload{*neutral.value()},true))return;
         push_undo_snapshot(prior);
-        refreshFromAuthority();
+        committedBands_=neutral.value()->bands();
+        selectedIndex_=0;
+        draftBand_=band_to_draft(committedBands_.front());
+        update_response_grid();
+        update_validation_state();
+        emit changed();
         request_preview();
         return;
     }
