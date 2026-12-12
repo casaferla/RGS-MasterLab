@@ -418,7 +418,7 @@ Item {
     } // movingFace
     function indicatorInputValid() {
         return indicatorMode && !inputAdmitted && !activeFocusOnTab && !knobMouse.enabled
-            && !rotaryPointerVisible && !endpointMeasured
+            && !rotaryPointerVisible && !endpointMeasured && knobMouse.cursorShape === Qt.ArrowCursor
     }
     function directReliefValid() {
         return directEndpoint && !rotaryPointerVisible && directSocket.visible && directSidewall.visible
@@ -465,11 +465,17 @@ Item {
     ToolTip.visible: knobDwell.ready
     ToolTip.delay: 0
 
+    // Noninteractive indicator faces must not advertise a click affordance.
+    HoverHandler {
+        enabled: root.indicatorMode
+        cursorShape: Qt.ArrowCursor
+    }
+
     MouseArea {
         id: knobMouse
         anchors.fill: parent
         enabled: root.inputAdmitted
-        cursorShape: root.pushControl ? Qt.PointingHandCursor : Qt.SizeVerCursor
+        cursorShape: !root.inputAdmitted ? Qt.ArrowCursor : root.pushControl ? Qt.PointingHandCursor : Qt.SizeVerCursor
         hoverEnabled: true
         property real pressY: 0
         property real pressValue: 0
