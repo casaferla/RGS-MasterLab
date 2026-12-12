@@ -2013,6 +2013,20 @@ private slots:
             owners,*pair.value(),*fixed,spec,generation,amount,requested,0.0,true,allow,0.75,5U,&v3Cancelled));
         QVERIFY(!v3::run_iterative_native_gain_round(*base,*center,*inv,0U,1U,
             owners,*pair.value(),*fixed,spec,generation,amount,requested,0.0,true,allow,0.75,4U));
+        // Admitted measured anchor, but invalid nomination roles. No
+        // new claim or final replay may be manufactured from this case.
+        const auto unavailable=v3::run_iterative_native_gain_round(*base,*center,*inv,1U,0U,
+            owners,*pair.value(),*fixed,spec,generation,amount,requested,0.0,true,allow,0.75,5U);
+        QVERIFY(unavailable&&!unavailable->authorizes_apply());
+        QVERIFY(unavailable->stop==v3::IterativeGainStop::unavailable);
+        const auto& unavailableResult=unavailable->result;
+        QCOMPARE(unavailableResult.claims,std::size_t{1});
+        QCOMPARE(unavailableResult.receipts,std::size_t{1});
+        QCOMPARE(unavailableResult.trials.size(),std::size_t{1});
+        QVERIFY(unavailable->steps.empty()&&unavailable->round_centers.empty());
+        QVERIFY(!unavailableResult.selected&&!unavailableResult.fresh&&!unavailableResult.verified());
+        QCOMPARE(unavailableResult.fresh_attempts,std::size_t{0});
+        qInfo("V3_ITERATIVE_UNAVAILABLE claims=1 fresh=0 preserved=1");
         // Matched refinement pilot: actual registered V2 dispatch, same
         // initial measured candidate, same two coordinates, serial workers,
         // cap five exploratory claims plus one fresh. Not full seed generation.
