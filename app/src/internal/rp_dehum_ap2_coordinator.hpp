@@ -7,6 +7,7 @@ namespace rgsml::app::internal {
 // Caller still owns exclusive offline admission and external policies.
 // All readback is current-owner checked. Discard drains before reuse.
 class RpDehumAP2Coordinator final {
+    struct OfferLifetime final {};
 public:
     using GQ=RpDehumGQCoordinator;
     using Selector=GQ::Selector;
@@ -17,6 +18,17 @@ public:
     using Premises=dsp::internal::DehumReferenceReviewPremises;
     enum class State {idle,running,ready,stale,refused,failed,discarding};
     struct Limits final {std::size_t render,validation,projection;};
+    // Private weak offer identity, not a PCM owner, persistent ID or
+    // transport grant. Rebuilding the same GQ revision must not revive it.
+    class Offer final {
+    public:
+        Offer(const Offer&)=default;
+        Offer& operator=(const Offer&)=default;
+    private:
+        friend class RpDehumAP2Coordinator;
+        explicit Offer(const std::shared_ptr<const OfferLifetime>& token):token_(token){}
+        std::weak_ptr<const OfferLifetime> token_;
+    };
     RpDehumAP2Coordinator(const Selector& selector,const SourceSelectionViewModel& source,
         const Fanout& fanout,RpProductRawSession& resources)
         :selector_(selector),source_(source),fanout_(fanout),resources_(resources){}
@@ -88,7 +100,10 @@ public:
                 else if(!pair){clear();state_=State::failed;}
                 else if(!pending_current()||!pair->current_monitoring_identity(selector_,source_,fanout_,revision_)){
                     clear();state_=State::stale;
-                }else{completed_=std::move(pair);request_.reset();cancel_.reset();state_=State::ready;}
+                 }else{
+                    offerLifetime_=std::make_shared<const OfferLifetime>();
+                    completed_=std::move(pair);request_.reset();cancel_.reset();state_=State::ready;
+                }
             }catch(...){
                 const auto terminal=state_;clear();
                 state_=terminal==State::discarding?State::idle:terminal==State::stale?State::stale:State::failed;
@@ -103,6 +118,16 @@ public:
            !completed_->current_monitoring_identity(selector_,source_,fanout_,revision_))return nullptr;
         return completed_.get();
     }
+    [[nodiscard]] std::optional<Offer> current_offer()const {
+        if(!current()||!offerLifetime_)return {};
+        return Offer{offerLifetime_};
+    }
+    // Owner-thread borrowed readback only, valid until the next mutation.
+    [[nodiscard]] const RpDehumAP2NativePair* current_for_offer(const Offer& offer)const {
+        const auto* pair=current();
+        if(!pair||!offerLifetime_||offer.token_.lock()!=offerLifetime_)return nullptr;
+        return pair;
+    }
 private:
     const Selector& selector_;
     const SourceSelectionViewModel& source_;
@@ -115,13 +140,14 @@ private:
     std::shared_ptr<std::atomic<bool>> cancel_;
     std::future<std::unique_ptr<RpDehumAP2NativePair>> future_;
     std::unique_ptr<RpDehumAP2NativePair> completed_;
+    std::shared_ptr<const OfferLifetime> offerLifetime_;
     [[nodiscard]] bool owner()const noexcept{
         return QThread::currentThread()==owner_&&selector_.thread()==owner_&&source_.thread()==owner_;
     }
     [[nodiscard]] bool pending_current()const {
         return request_&&request_->current_classified_binding(selector_,source_,fanout_,revision_);
     }
-    void clear()noexcept{completed_.reset();request_.reset();cancel_.reset();}
+    void clear()noexcept{offerLifetime_.reset();completed_.reset();request_.reset();cancel_.reset();}
     void stop(State terminal){
         if(!owner())return;
         if(busy()){
