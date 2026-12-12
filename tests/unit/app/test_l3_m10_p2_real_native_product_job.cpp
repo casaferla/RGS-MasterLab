@@ -1809,6 +1809,7 @@ private slots:
         QTest::newRow("stereo-retained-ts")<<true<<false<<false<<5;
         QTest::newRow("stereo-retained-deq")<<true<<false<<false<<6;
         QTest::newRow("stereo-retained-peq-deq-ts")<<true<<true<<false<<7;
+        QTest::newRow("stereo-actuator-peq-deq-ts")<<true<<true<<false<<15;
     }
     void v3NativeJointKnownGainCompressor() {
         namespace m10=a::m10_frozen;
@@ -1817,6 +1818,7 @@ private slots:
         QFETCH(bool,retainedMbeq);
         QFETCH(int,nonlinear);
         const bool stereoFixture=(nonlinear&4)!=0;
+        const bool stereoActuator=(nonlinear&8)!=0;
         auto base=canonical_fixture(false,retainedMbeq||(transientRich&&!retainedPeq));QVERIFY(base);
         if(retainedPeq){
             const auto band=dsp::EqBandParameters::create(uuid("be000000-0000-4000-8000-000000000794"),
@@ -1922,14 +1924,18 @@ private slots:
         const auto oracleComp=dsp::CompressorParameters::create(dsp::CompressorDetectorMode::RMS,
             dsp::CompressorChannelLink::LINKED_MAX,-25.0,1.8,6.0,10.0,100.0,10.0,0.0,100.0,0.0);
         QVERIFY(oracleGain&&oracleComp);
-        const std::array<canonical::SlotEdit,2> oracleEdits{{
+        std::vector<canonical::SlotEdit> oracleEdits{
             {canonical::Slot::input_gain,base->bindings[0].instance_id,*oracleGain.value(),false},
-            {canonical::Slot::compressor,base->bindings[4].instance_id,*oracleComp.value(),false}}};
+            {canonical::Slot::compressor,base->bindings[4].instance_id,*oracleComp.value(),false}};
+        if(stereoActuator){
+            const auto ms=dsp::StereoMsParameters::create(0.0,1.5);QVERIFY(ms);
+            oracleEdits.push_back({canonical::Slot::stereo,base->bindings[5].instance_id,*ms.value(),false});
+        }
         const auto oracle=retainedMbeq?canonical::draft_by_instance(*base,oracleEdits):canonical::draft(*base,oracleEdits);QVERIFY(oracle);
         const auto goldRequest=render::RenderRequest::create(source.value()->view(),source.value()->view().absolute_range(),
             oracle->chain,oracle->bindings,*block.value());QVERIFY(goldRequest);
         const auto gold=render::render_preview(*goldRequest.value(),*base->registry);QVERIFY(gold);
-        const std::string fixture=nonlinear==5?"v3-joint-stereo-ts":nonlinear==6?"v3-joint-stereo-deq":nonlinear==7?"v3-joint-stereo-peq-deq-ts":nonlinear==1?"v3-joint-retained-ts":nonlinear==2?"v3-joint-retained-deq":nonlinear==3?"v3-joint-retained-peq-deq-ts":retainedMbeq?"v3-joint-retained-mbeq":retainedPeq?"v3-joint-retained-peq":transientRich?"v3-joint-transient-rich":"v3-joint-gain-compressor";
+        const std::string fixture=stereoActuator?"v3-joint-stereo-actuator":nonlinear==5?"v3-joint-stereo-ts":nonlinear==6?"v3-joint-stereo-deq":nonlinear==7?"v3-joint-stereo-peq-deq-ts":nonlinear==1?"v3-joint-retained-ts":nonlinear==2?"v3-joint-retained-deq":nonlinear==3?"v3-joint-retained-peq-deq-ts":retainedMbeq?"v3-joint-retained-mbeq":retainedPeq?"v3-joint-retained-peq":transientRich?"v3-joint-transient-rich":"v3-joint-gain-compressor";
         const a::OfflineProductOwnerStamp stamp{81U,82U,83U,fixture,"source",fixture,"reference"};
         const auto common=a::build_current_native_common_analysis_spec(48000,48000,true);
         QVERIFY(common);
@@ -1960,7 +1966,7 @@ private slots:
         QVERIFY(fixed);
         const a::m08_frozen::AmountConfig amount{1.0,{1.0,1.0,1.0,1.0},1U};
         namespace v3=a::engine_v3;
-        const std::array<bool,4> requested{false,true,false,true};
+        const std::array<bool,4> requested{false,true,stereoActuator,true};
         const auto assessment=a::m11_frozen::assess_native_fixed_targets(*fixed,amount,requested);
         QVERIFY(assessment.valid_current);
         qInfo("V3_JOINT_FIXED dynamics=%d loudness=%d all_met=%d",assessment.corrective[1]?1:0,
@@ -1994,6 +2000,67 @@ private slots:
             QVERIFY(canonical::direct_endpoint_candidate_permitted(*base,*center,allow,assessment.corrective));
             QCOMPARE(center->chain.instances().size(),base->chain.instances().size());
             qInfo("V3_RETAINED_MBEQ_AUTHORITY expanded=1 missing_refused=1 same_size=1 eq_edit=0");
+        }
+        if(stereoActuator){
+            // New oracle has a real Stereo target; the existing 2D and 3D
+            // controls above remain unchanged on their original fixtures.
+            const auto cost=m10::diagnostic_native_target_loss(*fixed,fixed->measured_fixed,amount,assessment.corrective);
+            qInfo("V3_STEREO_ACTUATOR_GATE dynamics=%d stereo=%d loudness=%d cost_status=%u",
+                assessment.corrective[1]?1:0,assessment.corrective[2]?1:0,assessment.corrective[3]?1:0,
+                static_cast<unsigned>(cost.status));
+            if(!cost.valid_measured()||!assessment.corrective[1]||!assessment.corrective[2]||!assessment.corrective[3]){
+                qInfo("V3_STEREO_ACTUATOR unavailable=fixed");return;
+            }
+            const auto ms=dsp::StereoMsParameters::create(0.0,0.25);QVERIFY(ms);
+            const std::array<canonical::SlotEdit,3> stereoEdits{{edits[0],edits[1],
+                {canonical::Slot::stereo,base->bindings[5].instance_id,*ms.value(),false}}};
+            const auto stereoCenter=canonical::draft(*base,stereoEdits);QVERIFY(stereoCenter);
+            const std::array<canonical::CoordinateRequest,4> stereoReqs{{
+                reqs[0],reqs[1],{canonical::Slot::compressor,edits[1].instance,F::ratio,{},{},{}},
+                {canonical::Slot::stereo,stereoEdits[2].instance,F::side_gain_db,{},{},{}}}};
+            // No Stereo activation or payload permission in original allow.
+            QVERIFY(!canonical::search_coordinates(*base,*stereoCenter,stereoReqs,48000,allow));
+            allow.allow_payload_change[5]=true;allow.allow_activation[5]=true;
+            const auto stereoInv=canonical::search_coordinates(*base,*stereoCenter,stereoReqs,48000,allow);
+            QVERIFY(stereoInv);
+            const std::vector<double> radii{0.75,0.75,0.20,0.50};
+            const auto probes=v3::multi_secant_probes(*base,*stereoCenter,*stereoInv,radii);
+            QVERIFY(probes&&probes->size()==5U);
+            const auto result=v3::run_multi_secant_round(*base,*stereoCenter,*stereoInv,radii,allow,owners,*pair.value(),
+                *fixed,spec,generation,amount,requested,0.0);
+            QVERIFY(result&&!result->authorizes_apply()&&result->active_retained==3U);
+            const auto& rr=result->result;
+            QVERIFY(rr.claims>=1U&&rr.claims<=6U&&rr.trials.size()==rr.claims);
+            QVERIFY(rr.receipts<=rr.claims&&rr.fresh_attempts<=1U&&!rr.cancelled);
+            if(result->nomination){
+                QCOMPARE(rr.claims,std::size_t{6});
+                QVERIFY(result->nomination->fractions.size()==4U&&result->nomination->projections<=64U);
+                QVERIFY(result->nomination->cells[2]>0U);
+                for(std::size_t k=1U;k<=3U;++k){
+                    QVERIFY(result->nomination->draft.bindings[k]==base->bindings[k]);
+                    QVERIFY(result->nomination->draft.chain.instances()[k]==base->chain.instances()[k]);
+                }
+                qInfo("V3_STEREO_ACTUATOR_MODEL projections=%zu refused=%zu stereo_cells=%zu fractions=%.12g/%.12g/%.12g/%.12g best=%.12g predicted=%.12g",
+                    result->nomination->projections,result->nomination->guard_refused,result->nomination->cells[2],
+                    result->nomination->fractions[0],result->nomination->fractions[1],result->nomination->fractions[2],
+                    result->nomination->fractions[3],result->nomination->best_observed,result->nomination->predicted);
+            }
+            for(std::size_t k=0;k<rr.trials.size();++k){
+                const auto& row=rr.trials[k];
+                qInfo("V3_STEREO_ACTUATOR_TRIAL trial=%zu measured=%d admitted=%d Jbalanced=%.12g",
+                    k,row.measured?1:0,row.admitted?1:0,
+                    row.balanced_target.value_or(std::numeric_limits<double>::quiet_NaN()));
+            }
+            if(rr.selected){
+                QVERIFY(*rr.selected<rr.trials.size()&&rr.trials[*rr.selected].admitted);
+                QCOMPARE(rr.fresh_attempts,std::size_t{1});
+            }else QCOMPARE(rr.fresh_attempts,std::size_t{0});
+            qInfo("V3_STEREO_ACTUATOR claims=%zu receipts=%zu nominated=%d selected=%d fresh=%zu verified=%d stereo_loss=%.12g Jbalanced=%.12g",
+                rr.claims,rr.receipts,result->nomination?1:0,rr.selected?static_cast<int>(*rr.selected):-1,
+                rr.fresh_attempts,rr.verified()?1:0,
+                result->measured_domain_loss[2].value_or(std::numeric_limits<double>::quiet_NaN()),
+                rr.selected?rr.trials[*rr.selected].balanced_target.value_or(std::numeric_limits<double>::quiet_NaN()):std::numeric_limits<double>::quiet_NaN());
+            return;
         }
         const auto inv=canonical::search_coordinates(*base,*center,reqs,48000,allow);QVERIFY(inv);
         const std::array<double,2> displacements{-1.0,1.0};
