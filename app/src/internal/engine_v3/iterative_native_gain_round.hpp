@@ -4,6 +4,10 @@
 namespace rgsml::app::l3_automatch::engine_v3 {
 
 // Qualification-only iterative arm; retain the CI025 control unchanged.
+// One anchor + complete pairs; cap stays bounded for the research sweep.
+[[nodiscard]] constexpr bool valid_iterative_gain_cap(std::size_t cap) noexcept {
+    return cap>=3U&&cap<=9U&&cap%2U==1U;
+}
 enum class IterativeGainStop { unavailable, budget, no_improvement, cancelled };
 struct IterativeGainRound final {
     AdaptiveGainRound result;
@@ -24,7 +28,7 @@ struct IterativeGainRound final {
     double trust_radius_db,std::size_t exploration_cap,const std::atomic<bool>* cancellation=nullptr) {
     namespace c=canonical;
     const auto stopped=[&]{return cancellation&&cancellation->load(std::memory_order_acquire);};
-    if(stopped()||!file_based_lra_policy_attested||exploration_cap!=5U||
+    if(stopped()||!file_based_lra_policy_attested||!valid_iterative_gain_cap(exploration_cap)||
        !std::isfinite(trust_radius_db)||trust_radius_db<=0.0||trust_radius_db>6.0)return {};
     const auto context=c::qualification_context(owners,fixed,generation,amount,requested,independent_ceiling);
     const auto assessment=m11_frozen::assess_native_fixed_targets(fixed,amount,requested);
