@@ -883,6 +883,10 @@ bool AutoMatchViewModel::change_canonical_history(bool redo) {
     if(!result){
         publishing_=false;error_=QString::fromStdString(result.error()->message());refresh();return false;
     }
+    // A successful explicit history transition supersedes the last search.
+    // Retire its numerical evidence before polling, not as an external stale input.
+    // Keep canonical selection and the project's independent history authority.
+    (void)canonicalAction_->retire_after_project_open();
     // The ordinary graph is already changed. Reconciliation failure must
     // not imply that Undo/Redo was rolled back or restore obsolete evidence.
     const auto reconciled=internal::M18ProductCompleteBinding::reconcile_after_product_mutation(product_,fanout_);
