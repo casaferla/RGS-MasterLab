@@ -56,7 +56,7 @@ Item {
                 objectName: "analysisSourceHeading"
                 text: root.panelIndex === 2
                     ? "Δ = REFERENCE − CURRENT"
-                    : "CURRENT SCOPE · " + root.selectedRole
+                    : "CURRENT SCOPE · " + (root.selectedRole === "PREPARED" ? "SOURCE" : root.selectedRole === "GOLD" ? "REFERENCE" : root.selectedRole)
                 font.family: "Segoe UI"
                 font.pixelSize: 11
                 font.bold: true
