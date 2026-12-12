@@ -5,6 +5,8 @@
 
 namespace rgsml::app::l3_automatch::engine_v3 {
 
+enum class GainNominationScope { strict_two_node, retained_intervening_peq };
+
 // Read-only host nomination. Do not retain or create a receipt here.
 // Restrict the initial scalar hypothesis to an active Gain -> RMS
 // Compressor graph with no other active DSP and zero lookahead.
@@ -14,7 +16,8 @@ namespace rgsml::app::l3_automatch::engine_v3 {
     const canonical::CoordinateInventory& inventory,std::size_t gain_index,std::size_t threshold_index,
     const canonical::HostReceiptStore<canonical::NativeDraftQualification>& receipts,
     const canonical::QualificationContext& context,const m11_frozen::NativeFixedPopulation& fixed,
-    const std::string& ticket,const canonical::SeedPermissions& permissions,double trust_radius_db) {
+    const std::string& ticket,const canonical::SeedPermissions& permissions,double trust_radius_db,
+    GainNominationScope scope=GainNominationScope::strict_two_node) {
     namespace c=canonical;
     using F=m09_frozen::NativeField;
     if(gain_index>=inventory.bindings.size()||threshold_index>=inventory.bindings.size()||
@@ -30,8 +33,24 @@ namespace rgsml::app::l3_automatch::engine_v3 {
     const auto gp=c::coordinate_instance_position(center,g),tp=c::coordinate_instance_position(center,t);
     if(!gp||!tp||*gp>=*tp||!center.chain.instances()[*gp].active()||
        !center.chain.instances()[*tp].active())return {};
-    for(std::size_t i=0;i<center.chain.instances().size();++i)
-        if(i!=*gp&&i!=*tp&&center.chain.instances()[i].active())return {};
+    if(scope!=GainNominationScope::strict_two_node&&scope!=GainNominationScope::retained_intervening_peq)return {};
+    // Experimental fixed linear PEQ only. Never infer linearity from a
+    // slot alias (MBEQ has a distinct native type and separate witness).
+    for(std::size_t i=0;i<center.chain.instances().size();++i){
+        const auto& node=center.chain.instances()[i];
+        if(i==*gp||i==*tp||!node.active())continue;
+        if(scope!=GainNominationScope::retained_intervening_peq||i<=*gp||i>=*tp||
+           node.module_type_id()!=c::slot_types[1]||
+           !std::holds_alternative<dsp::ParametricEqParameters>(center.bindings[i].parameters))return {};
+        const auto prior=std::find_if(baseline.bindings.begin(),baseline.bindings.end(),
+            [&](const auto& b){return b.instance_id==node.instance_id();});
+        if(prior==baseline.bindings.end()||*prior!=center.bindings[i])return {};
+        const auto original=std::find_if(baseline.chain.instances().begin(),baseline.chain.instances().end(),
+            [&](const auto& n){return n.instance_id()==node.instance_id();});
+        if(original==baseline.chain.instances().end()||!original->active())return {};
+        if(std::any_of(inventory.bindings.begin(),inventory.bindings.end(),
+            [&](const auto& b){return b.request.instance==node.instance_id();}))return {};
+    }
     const auto* comp=std::get_if<dsp::CompressorParameters>(&center.bindings[*tp].parameters);
     if(!comp||comp->detector_mode()!=dsp::CompressorDetectorMode::RMS||
        comp->channel_link()==dsp::CompressorChannelLink::DUAL_MONO||
