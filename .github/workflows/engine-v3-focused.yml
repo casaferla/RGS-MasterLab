@@ -283,6 +283,7 @@ jobs:
             if (!(Select-String -Quiet -SimpleMatch "V3_TONAL_FEEDBACK case=$case " $report)) { throw "V3_TONAL_FEEDBACK_MISSING: $case" }
             if (!(Select-String -Quiet -SimpleMatch "V3_TONAL_ITERATIVE_NATIVE case=$case cap=5" $report)) { throw "V3_TONAL_ITERATIVE_NATIVE_MISSING: $case" }
             if (!(Select-String -Quiet -SimpleMatch "V3_TONAL_HYBRID case=$case cap=5" $report)) { throw "V3_TONAL_HYBRID_MISSING: $case" }
+            if (!(Select-String -Quiet -SimpleMatch "V3_TONAL_DIVERSITY case=$case cap=5" $report)) { throw "V3_TONAL_DIVERSITY_MISSING: $case" }
             if (!(Select-String -Quiet -SimpleMatch "V3_TONAL_V2_NATIVE case=$case cap=5" $report)) { throw "V3_TONAL_V2_NATIVE_MISSING: $case" }
             foreach ($arm in @('V3-measured','V3-model-only','V2-seed-V3-loop')) {
               if (!(Select-String -Quiet -SimpleMatch "V3_TONAL_CALIBRATION case=$case arm=$arm cap=5" $report)) { throw "V3_TONAL_CALIBRATION_MISSING: $case $arm" }
