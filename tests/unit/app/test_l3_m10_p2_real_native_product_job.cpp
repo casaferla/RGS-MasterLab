@@ -2357,8 +2357,10 @@ private slots:
         auto started=std::chrono::steady_clock::now();
         const auto v2=mb::adaptive_proposal(*fixed,amount,ids);
         const auto v2Us=std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now()-started).count();
+        std::optional<canonical::AnchoredOrdinarySeed> v2Anchor;
         if(v2){
             const auto seed=canonical::stage_v2_mbeq_seed(seedRequest,v2->parameters,instance);
+            v2Anchor=seed;
             QVERIFY(seed);
             measureSeed("V2",*seed,v2->parameters.bands().size(),v2->proxy_cost,v2Us);
         }else qInfo("V3_TONAL_FULL_MATCH case=%s arm=V2 cap=32 unavailable=1",multi?"three":"single");
@@ -2370,6 +2372,8 @@ private slots:
             qInfo("V3_TONAL_PRECISION case=%s unavailable=1",multi?"three":"single");
             qInfo("V3_TONAL_FEEDBACK case=%s unavailable=1",multi?"three":"single");
             qInfo("V3_TONAL_ITERATIVE_NATIVE case=%s cap=5 unavailable=1",multi?"three":"single");
+            for(const auto* arm:{"V3-measured","V3-model-only","V2-seed-V3-loop"})
+                qInfo("V3_TONAL_CALIBRATION case=%s arm=%s cap=5 unavailable=1",multi?"three":"single",arm);
             return;
         }
         QVERIFY(v3Fit->bands<=32U&&v3Fit->guard_excess<=1e-9);
@@ -2414,6 +2418,47 @@ private slots:
             multi?"three":"single",iteration->claims,iteration->receipts,acceptedCount,
             iteration->fresh_attempts,iteration->verified()?1:0,static_cast<int>(iteration->stop),
             acceptedJ.value_or(std::numeric_limits<double>::quiet_NaN()));
+        // Calibration ablation: same V3 initial seed and probe steps,
+        // same real host budget and stopping policy, only the offset
+        // changes. V2 initial seed in the same V3 loop is a separate
+        // factorial control, NOT a claim about V2 production IDIR.
+        const auto reportArm=[&](const char* arm,const v3::IterativeTonalFeedback& run){
+            QVERIFY(!run.authorizes_apply()&&run.claims>=1U&&run.claims<=5U);
+            QVERIFY(run.trials.size()==run.claims&&run.receipts<=run.claims&&run.fresh_attempts<=1U);
+            std::optional<double> j,total;
+            std::size_t accepted=0U;
+            for(std::size_t i=0;i<run.trials.size();++i){
+                const auto& row=run.trials[i];
+                if(row.accepted){
+                    QVERIFY(row.admitted&&row.measured&&row.balanced_target&&row.diagnostic_total);
+                    if(j)QVERIFY(*row.balanced_target<*j&&*row.diagnostic_total<*total);
+                    j=row.balanced_target;total=row.diagnostic_total;++accepted;
+                }
+                qInfo("V3_TONAL_CALIBRATION_TRIAL case=%s arm=%s trial=%zu accepted=%d Jbalanced=%.12g",
+                    multi?"three":"single",arm,i,row.accepted?1:0,
+                    row.balanced_target.value_or(std::numeric_limits<double>::quiet_NaN()));
+            }
+            if(run.selected){
+                QVERIFY(*run.selected<run.trials.size()&&run.trials[*run.selected].accepted);
+                QCOMPARE(run.fresh_attempts,std::size_t{1});
+            }else QCOMPARE(run.fresh_attempts,std::size_t{0});
+            qInfo("V3_TONAL_CALIBRATION case=%s arm=%s cap=5 claims=%zu accepted=%zu fresh=%zu verified=%d stop=%d Jbalanced=%.12g",
+                multi?"three":"single",arm,run.claims,accepted,run.fresh_attempts,run.verified()?1:0,
+                static_cast<int>(run.stop),j.value_or(std::numeric_limits<double>::quiet_NaN()));
+        };
+        reportArm("V3-measured",*iteration);
+        const auto modelOnly=v3::run_iterative_tonal_feedback(seedRequest,v3Fit->seed,*fixed,amount,owners,
+            *pair.value(),spec,generation,instance,5U,nullptr,v3::TonalFeedbackCalibration::model_only);
+        QVERIFY(modelOnly);
+        QVERIFY(modelOnly->trials.front().balanced_target==iteration->trials.front().balanced_target);
+        reportArm("V3-model-only",*modelOnly);
+        if(v2Anchor){
+            const auto v2Feedback=v3::run_iterative_tonal_feedback(seedRequest,*v2Anchor,*fixed,amount,owners,
+                *pair.value(),spec,generation,instance,5U);
+            QVERIFY(v2Feedback);
+            reportArm("V2-seed-V3-loop",*v2Feedback);
+        }else qInfo("V3_TONAL_CALIBRATION case=%s arm=V2-seed-V3-loop cap=5 unavailable=1",multi?"three":"single");
+
 
         if(feedback){
             QVERIFY(!feedback->authorizes_apply()&&feedback->cells>0U);
