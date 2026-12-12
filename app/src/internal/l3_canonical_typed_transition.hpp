@@ -19,6 +19,7 @@ public:
             live.prepare_explicit_manual_preset_state(candidate.chain,candidate.bindings);
         if(!staged||staged.value()->chain_id()!=live.chain_id()||
            staged.value()->registry_snapshot()!=candidate.registry||
+           staged.value()->native_mbeq_instance_id()!=live.native_mbeq_instance_id()||
            !graphs.after_matches(staged.value()->chain(),staged.value()->execution_bindings(),
                graphs.preview().legacy().proposed,{}))return {};
         return TypedTransition{graphs,*staged.value(),live.chain_id()};
@@ -26,11 +27,13 @@ public:
     [[nodiscard]] bool before_matches(const MasteringChainState& live,
         const dsp::ProcessingChain& linked,std::span<const dsp::ModuleExecutionBinding> bindings)const {
         return live.chain_id()==chain_id_&&live.registry_snapshot()==graphs_.preview().ordinary().registry&&
+            live.native_mbeq_instance_id()==after_.native_mbeq_instance_id()&&
             graphs_.before_matches(live.chain(),live.execution_bindings(),linked,bindings);
     }
     [[nodiscard]] bool after_matches(const MasteringChainState& live,
         const dsp::ProcessingChain& linked,std::span<const dsp::ModuleExecutionBinding> bindings)const {
         return live.chain_id()==chain_id_&&live.registry_snapshot()==graphs_.preview().ordinary().registry&&
+            live.native_mbeq_instance_id()==after_.native_mbeq_instance_id()&&
             graphs_.after_matches(live.chain(),live.execution_bindings(),linked,bindings);
     }
     [[nodiscard]] const MasteringChainState& staged_ordinary()const noexcept{return after_;}
