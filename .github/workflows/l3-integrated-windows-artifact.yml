@@ -748,7 +748,13 @@ jobs:
             Remove-Item Env:RGSML_AM_ENDPOINT_BUTTON_TEST -ErrorAction SilentlyContinue
             Remove-Item Env:RGSML_AUTOMATCH_CANONICAL_PREVIEW -ErrorAction SilentlyContinue
           }
-          if (!(Select-String -LiteralPath $out -SimpleMatch 'RP_RAW_PRODUCT_MODE=legacy-discard' -Quiet)) { throw 'RP_RAW_UNEXPECTED_DEFAULT' }
+          if (!(Select-String -LiteralPath $out -SimpleMatch 'RP_RAW_PRODUCT_MODE=guarded-default' -Quiet)) { throw 'RP_RAW_GUARDED_DEFAULT_MISSING' }
+          $rawLegacyOut=Join-Path $env:RUNNER_TEMP 'rp-legacy-discard-cold-out.log'
+          $rawLegacyErr=Join-Path $env:RUNNER_TEMP 'rp-legacy-discard-cold-err.log'
+          $p=Start-Process -FilePath $exe -ArgumentList @('--rgsml-deploy-smoke','--rgsml-rp-legacy-discard') -PassThru -Wait -RedirectStandardOutput $rawLegacyOut -RedirectStandardError $rawLegacyErr
+          if (Test-Path -LiteralPath $rawLegacyOut) { Get-Content $rawLegacyOut -Tail 40 }
+          if (Test-Path -LiteralPath $rawLegacyErr) { Get-Content $rawLegacyErr -Tail 80 }
+          if ($p.ExitCode -ne 0 -or !(Select-String -LiteralPath $rawLegacyOut -SimpleMatch 'RP_RAW_PRODUCT_MODE=legacy-discard' -Quiet)) { throw 'RP_RAW_LEGACY_RECOVERY_FAILED' }
           if ($env:RGSML_RP_OWNER_GATE -eq 'true') {
             $rpOut=Join-Path $env:RUNNER_TEMP 'rp-preview-cold-out.log'
             $rpErr=Join-Path $env:RUNNER_TEMP 'rp-preview-cold-err.log'
@@ -756,11 +762,11 @@ jobs:
             New-Item -ItemType Directory -Force $h1Shots | Out-Null
             $env:RGSML_RP_H1_LAYOUT_DIR=$h1Shots
             try {
-              $p=Start-Process -FilePath $exe -ArgumentList @('--rgsml-deploy-smoke','--rgsml-rp-raw-preview') -PassThru -Wait -RedirectStandardOutput $rpOut -RedirectStandardError $rpErr
+              $p=Start-Process -FilePath $exe -ArgumentList @('--rgsml-deploy-smoke') -PassThru -Wait -RedirectStandardOutput $rpOut -RedirectStandardError $rpErr
             } finally { Remove-Item Env:RGSML_RP_H1_LAYOUT_DIR -ErrorAction SilentlyContinue }
             if (Test-Path -LiteralPath $rpOut) { Get-Content $rpOut -Tail 40 }
             if (Test-Path -LiteralPath $rpErr) { Get-Content $rpErr -Tail 80 }
-            if ($p.ExitCode -ne 0 -or !(Select-String -LiteralPath $rpOut -SimpleMatch 'RP_RAW_PRODUCT_MODE=explicit-preview' -Quiet)) { throw 'RP_RAW_PREVIEW_STARTUP_FAILED' }
+            if ($p.ExitCode -ne 0 -or !(Select-String -LiteralPath $rpOut -SimpleMatch 'RP_RAW_PRODUCT_MODE=guarded-default' -Quiet)) { throw 'RP_RAW_DEFAULT_H1_STARTUP_FAILED' }
             if (!(Select-String -LiteralPath $rpOut -SimpleMatch 'RP_H1_IDLE_GUI_LAYOUT=PASS' -Quiet) -or !(Test-Path -LiteralPath (Join-Path $h1Shots 'minimum-autoheal-h1-idle.png'))) { throw 'RP_H1_GUI_WITNESS_MISSING' }
           }
           Write-Host 'L3_STANDALONE_COLD_SMOKE=PASS'
