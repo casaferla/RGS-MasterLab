@@ -1182,6 +1182,8 @@ ApplicationWindow {
                 stepSize: 1
                 selectionMode: amountControl.buttonMode
                 directEndpoint: amountControl.directMode
+                endpointGlyph: amountControl.amountIndex >= 1 && amountControl.amountIndex <= 4
+                    ? ["am-tonal","am-dynamics","am-stereo","am-loudness"][amountControl.amountIndex-1] : ""
                 selectionOn: amountControl.endpointOn
                 selectionMixed: amountControl.endpointMixed
                 endpointAvailable: amountControl.endpointReport !== null && amountControl.endpointReport.available
@@ -2923,7 +2925,7 @@ ApplicationWindow {
                             readonly property real commonRowSplay: (width-2*controlInset)/8
                             readonly property int commonMainWidth: 76
                             readonly property var domainNames: ["Tonal", "Dynamics", "Stereo", "Loudness"]
-                            readonly property var domainColors: ["#4E86C6", "#C4774A", "#4A9A88", "#D3AE66"]
+                            readonly property var domainColors: ["#E5BC55", "#AA76E8", "#40B9E8", "#5ACB78"]
 
                             function verifyActionUnderlightContract() {
                                 const layers = [autoMatchActionUnderlightHalo, autoMatchActionUnderlightCore]
@@ -3710,6 +3712,8 @@ ApplicationWindow {
                                         centerText: "AH"
                                         fullName: "AutoHeal — not available yet"
                                         moduleTint: workspaceAccentTheme.rpPrimary
+                                        activity: rpWorkspaceContent.activityFor("DC") === "processing"
+                                            || rpWorkspaceContent.activityFor("HUM") === "processing" ? "processing" : "inactive"
                                         requestedDiameter: adaptiveContextWorkspace.commonMainDiameter
                                         Layout.minimumWidth: adaptiveContextWorkspace.commonMainWidth
                                         Layout.preferredWidth: Layout.minimumWidth
