@@ -327,14 +327,20 @@ int EqViewModel::maximum_band_count() const noexcept
     return multiband_ ? static_cast<int>(dsp::MultiBandEqParameters::maximum_bands) : 6;
 }
 
+bool EqViewModel::fixed_band_bank() const noexcept
+{
+    const auto& native=active_chain_state().native_mbeq_instance_id();
+    return multiband_ && native && *native==instance_id();
+}
+
 bool EqViewModel::add_available() const noexcept
 {
-    return committedBands_.size() < static_cast<std::size_t>(maximum_band_count());
+    return !fixed_band_bank() && committedBands_.size() < static_cast<std::size_t>(maximum_band_count());
 }
 
 bool EqViewModel::remove_available() const noexcept
 {
-    return committedBands_.size() > 1U;
+    return !fixed_band_bank() && committedBands_.size() > 1U;
 }
 
 bool EqViewModel::route_available() const noexcept
@@ -567,7 +573,7 @@ void EqViewModel::selectBand(int index)
 
 void EqViewModel::addBand()
 {
-    if (!editor_authority_current()||committedBands_.size() >= static_cast<std::size_t>(maximum_band_count())) {
+    if (!editor_authority_current()||!add_available()) {
         return;
     }
     const auto preState = capture_current_snapshot();
@@ -595,7 +601,7 @@ void EqViewModel::addBand()
 
 void EqViewModel::removeSelectedBand()
 {
-    if (!editor_authority_current()||committedBands_.size() <= 1U) {
+    if (!editor_authority_current()||!remove_available()) {
         return;
     }
     const auto preState = capture_current_snapshot();
