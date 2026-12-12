@@ -167,7 +167,7 @@ Rectangle {
     readonly property string selectedChainIdentity: root.adapterModel && root.adapterModel.activeModule
         ? String(root.adapterModel.activeModule.instanceId) : ""
     function closeWavExportPanel() {
-        if (rateTimePopup.opened || rateTimePopup.visible) rateTimePopup.close()
+        if (rateTimePopup && (rateTimePopup.opened || rateTimePopup.visible)) rateTimePopup.close()
     }
     onIsLimiterEditorChanged: if (!isLimiterEditor) closeWavExportPanel()
     onSelectedChainIdentityChanged: closeWavExportPanel()
