@@ -1239,6 +1239,7 @@ void AuditionSourceSelectorTest::rpProductRawPreviewCheckedSourceLifecycle()
     });
     source.selectSource(QUrl::fromLocalFile(first));
     QVERIFY(source.has_source()&&selector.prepared_available());
+    QVERIFY(!selector.restored_available());
     auto old=selector.raw_source_snapshot();
     QVERIFY(old&&old->pcm);
     QCOMPARE(rp.outstanding(),std::size_t{2});
@@ -1255,6 +1256,7 @@ void AuditionSourceSelectorTest::rpProductRawPreviewCheckedSourceLifecycle()
     QVERIFY(source.error_message().isEmpty());
     const auto next=selector.raw_source_snapshot();
     QVERIFY(next&&next->pcm!=old->pcm);
+    QVERIFY(!selector.restored_available());
     QCOMPARE(next->pcm->view().channel(0).value()->front(),7.0/32768.0);
     QCOMPARE(old->pcm->view().channel(0).value()->front(),1.0/32768.0);
     QCOMPARE(rp.outstanding(),std::size_t{3});
@@ -2945,6 +2947,7 @@ void AuditionSourceSelectorTest::rpDcExclusiveCommitUsesPhysicalFanout()
     QCOMPARE(after->identity.master_generation,before->identity.master_generation+1U);
     QVERIFY(selector.raw_source_snapshot()->pcm==raw->pcm);
     QVERIFY(selector.prepared_realization_snapshot()==result.value()->prepared_candidate());
+    QVERIFY(selector.restored_available());
     QVERIFY(!h1Prior->current(selector,source,fanout,1U,*measuredPrior));
     const auto fresh=RpDehumH1SnapshotJob::capture(selector,source,fanout,2U,full);
     QVERIFY(fresh);
