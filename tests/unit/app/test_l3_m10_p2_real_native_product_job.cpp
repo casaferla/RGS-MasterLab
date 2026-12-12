@@ -7,6 +7,7 @@
 #include "internal/engine_v3/fixed_tonal_cascade_nomination.hpp"
 #include "internal/engine_v3/fixed_tonal_pair_escape.hpp"
 #include "internal/engine_v3/fixed_tonal_shape_refit.hpp"
+#include "internal/engine_v3/measured_tonal_feedback.hpp"
 #include "internal/l3_canonical_host_engine_result_shape.hpp"
 #include "internal/l3_canonical_gain_hypotheses.hpp"
 #include "internal/l3_canonical_headroom_gain.hpp"
@@ -2320,6 +2321,7 @@ private slots:
         const auto fixedCost=m10::diagnostic_native_target_loss(*fixed,fixed->measured_fixed,amount,gate.corrective);
         QVERIFY(fixedCost.valid_measured());
         const auto instance=id("be000000-0000-4000-8000-0000000007b0");
+        std::optional<v3::MeasuredTonalFeedback> feedback;
         const auto measureSeed=[&](const char* arm,const canonical::AnchoredOrdinarySeed& seed,
             std::size_t active,double proxy,long long analyticUs){
             const std::vector<canonical::SeedStreamEntry> stream{seed.entry};
@@ -2341,6 +2343,15 @@ private slots:
                 row.balanced_target.value_or(std::numeric_limits<double>::quiet_NaN()),
                 result->total?result->total->raw_target:std::numeric_limits<double>::quiet_NaN(),analyticUs);
             if(!row.admissible)QVERIFY(!result->host_verified_proposal_ready()&&result->fresh_attempts==0U);
+            if(std::string_view{arm}=="V3"){
+                const std::atomic<bool> stopped{true};
+                QVERIFY(!v3::nominate_measured_tonal_feedback(seedRequest,*fixed,amount,owners,
+                    generation,*result,instance,&stopped));
+                QVERIFY(!v3::nominate_measured_tonal_feedback(seedRequest,*fixed,amount,owners,
+                    generation+"-stale",*result,instance));
+                feedback=v3::nominate_measured_tonal_feedback(seedRequest,*fixed,amount,owners,
+                    generation,*result,instance);
+            }
         };
         auto started=std::chrono::steady_clock::now();
         const auto v2=mb::adaptive_proposal(*fixed,amount,ids);
@@ -2356,10 +2367,23 @@ private slots:
         if(!v3Fit){
             qInfo("V3_TONAL_FULL_MATCH case=%s arm=V3 cap=32 unavailable=1",multi?"three":"single");
             qInfo("V3_TONAL_PRECISION case=%s unavailable=1",multi?"three":"single");
+            qInfo("V3_TONAL_FEEDBACK case=%s unavailable=1",multi?"three":"single");
             return;
         }
         QVERIFY(v3Fit->bands<=32U&&v3Fit->guard_excess<=1e-9);
         measureSeed("V3",v3Fit->seed,v3Fit->bands,v3Fit->selected_proxy,v3Us);
+        if(feedback){
+            QVERIFY(!feedback->authorizes_apply()&&feedback->cells>0U);
+            QVERIFY(feedback->projections<=6U*v3Fit->bands&&feedback->accepted<=feedback->projections);
+            QVERIFY(feedback->selected_proxy<=feedback->anchor_proxy);
+            qInfo("V3_TONAL_FEEDBACK case=%s cells=%zu projections=%zu accepted=%zu max_model_error=%.12g anchor=%.12g selected=%.12g",
+                multi?"three":"single",feedback->cells,feedback->projections,feedback->accepted,
+                feedback->max_standardized_model_error,feedback->anchor_proxy,feedback->selected_proxy);
+            if(feedback->seed.anchor.center_identity!=v3Fit->seed.anchor.center_identity)
+                measureSeed("V3-feedback",feedback->seed,v3Fit->bands,feedback->selected_proxy,0);
+            else qInfo("V3_TONAL_FEEDBACK_NATIVE case=%s claims=0 unchanged=1",multi?"three":"single");
+        }else qInfo("V3_TONAL_FEEDBACK case=%s unavailable=1",multi?"three":"single");
+
         // Controlled manual precision ablation: round only the gains to
         // 0.1 dB, keeping band IDs, centers and Q exactly unchanged.
         // This is a separate native control, not a change to the solver.
