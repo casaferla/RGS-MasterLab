@@ -12,12 +12,13 @@ namespace rgsml::app::l3_automatch::canonical {
     const std::string& generation,const m08_frozen::AmountConfig& amount,
     const std::array<bool,4>& requested,double independent_ceiling,
     bool file_based_lra_policy_attested,const QualificationContext& context,
-    const std::atomic<bool>* cancellation=nullptr) {
+    const std::atomic<bool>* cancellation=nullptr,
+    NativeTonalRetention retention=NativeTonalRetention::none) {
     if(cancellation&&cancellation->load(std::memory_order_acquire))return {};
     const auto job=NativeDraftJob::recreate(baseline,trial,owners);
     if(!job)return {};
     auto observed=qualify_native_draft(*job,owners,originals,fixed,spec,generation,
-        amount,requested,independent_ceiling,file_based_lra_policy_attested,cancellation);
+        amount,requested,independent_ceiling,file_based_lra_policy_attested,cancellation,QualificationPass::candidate,nullptr,retention);
     const auto ticket=qualification_ticket(*job,owners,generation,fixed.exact_fixed_ticket);
     if(!observed||!ticket||observed->ticket!=*ticket||!observed->context||
        !observed->context->matches(context)||!job->still_current(owners))return {};
