@@ -55,6 +55,7 @@ class EqViewModelTest final : public QObject {
 
 private slots:
     void testInvalidTextDraftAndCommitRejection();
+    void testQFixedDisplayPreservesNativePrecision();
     void multibandSelectedEditorOwns32BandsWithoutPrimaryMutation();
     void testMonoPreparedRoutingRejection();
     void testAllSixFilterTypesAndApplicability();
@@ -91,6 +92,37 @@ private slots:
     void testAttachingToExistingAuthorityPreservesState();
     void testResetToFlatWhenBypassedClearsBypass();
 };
+
+void EqViewModelTest::testQFixedDisplayPreservesNativePrecision()
+{
+    EqViewModel vm;
+    vm.setDraftQ(4.0);
+    QCOMPARE(vm.q_text(),QStringLiteral("4.000"));
+    QVERIFY(vm.commitDraft());
+    QCOMPARE(vm.q_text(),QStringLiteral("4.000"));
+    vm.setDraftQText(QStringLiteral("0.70012345"));
+    QCOMPARE(vm.q_text(),QStringLiteral("0.70012345"));
+    QVERIFY(vm.commitDraft());
+    QCOMPARE(vm.q_text(),QStringLiteral("0.700"));
+    QCOMPARE(vm.q(),0.70012345);
+    const auto exact=vm.committed_parameters();
+    vm.setDraftGain(1.0);
+    QVERIFY(vm.commitDraft());
+    QCOMPARE(vm.q(),0.70012345);
+    vm.undo();
+    QCOMPARE(vm.committed_parameters(),exact);
+    QCOMPARE(vm.q_text(),QStringLiteral("0.700"));
+    vm.redo();
+    QCOMPARE(vm.q_text(),QStringLiteral("0.700"));
+    vm.adjustSecondaryParameter(1,false);
+    QVERIFY(vm.commitDraft());
+    QCOMPARE(vm.q_text(),QString::number(vm.q(),'f',3));
+    vm.setDraftQText(QStringLiteral("invalid"));
+    QCOMPARE(vm.q_text(),QStringLiteral("invalid"));
+    QVERIFY(!vm.commitDraft());
+    vm.cancelDraft();
+    QCOMPARE(vm.q_text(),QString::number(vm.q(),'f',3));
+}
 
 void EqViewModelTest::multibandSelectedEditorOwns32BandsWithoutPrimaryMutation()
 {
