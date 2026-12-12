@@ -6,6 +6,7 @@ namespace rgsml::app::l3_automatch::engine_v3 {
 // Qualification-only greedy cascade. Every prediction uses the SAME
 // authenticated Fixed PSD, never a proxy promoted to a measured receipt.
 // The first round is the unchanged CI032 control.
+enum class TonalCascadeResolution { coarse_control, fine };
 struct FixedTonalCascade final {
     canonical::AnchoredOrdinarySeed seed;
     std::vector<FixedTonalNomination> steps;
@@ -17,10 +18,15 @@ struct FixedTonalCascade final {
     const canonical::EngineSeedRequest& request,const m11_frozen::NativeFixedPopulation& fixed,
     const m08_frozen::AmountConfig& amount,const m10_frozen::P2NativeProductWorkerScope& owners,
     const std::string& generation,std::span<const core::Uuid> band_ids,dsp::ModuleInstanceId instance,
-    const std::atomic<bool>* cancellation=nullptr) {
+    const std::atomic<bool>* cancellation=nullptr,
+    TonalCascadeResolution resolution=TonalCascadeResolution::coarse_control) {
     namespace c=canonical;
     const auto stopped=[&]{return cancellation&&cancellation->load(std::memory_order_acquire);};
-    if(stopped()||band_ids.empty()||band_ids.size()>4U)return {};
+    if(stopped()||band_ids.empty()||band_ids.size()>4U||
+       (resolution!=TonalCascadeResolution::coarse_control&&resolution!=TonalCascadeResolution::fine))return {};
+    const std::array<double,3> coarse{0.75,1.5,3.0};
+    const std::array<double,7> fine{0.0625,0.125,0.25,0.5,0.75,1.5,3.0};
+    const auto radii=resolution==TonalCascadeResolution::fine?std::span<const double>{fine}:std::span<const double>{coarse};
     std::set<core::Uuid> unique;
     const auto protected_ids=c::seed_protected_ids(request.baseline,request.project_ids);
     if(!protected_ids)return {};
@@ -79,7 +85,7 @@ struct FixedTonalCascade final {
         std::size_t projections=0U;
         for(std::size_t j=0;j<(std::min)(directions.size(),std::size_t{8});++j){
             const auto& d=directions[j];const double hz=grid[d.component].center_hz;
-            for(double radius:{0.75,1.5,3.0}){
+            for(double radius:radii){
                 if(stopped())return {};
                 const double gain=std::copysign((std::min)(std::abs(d.residual),radius),d.residual);
                 const auto band=dsp::EqBandParameters::create(band_ids[round],true,dsp::EqFilterType::BELL,
