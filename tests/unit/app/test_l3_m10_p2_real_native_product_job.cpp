@@ -4,6 +4,7 @@
 #include "internal/engine_v3/adaptive_native_gain_round.hpp"
 #include "internal/engine_v3/iterative_native_gain_round.hpp"
 #include "internal/engine_v3/fixed_tonal_bell_nomination.hpp"
+#include "internal/engine_v3/fixed_tonal_cascade_nomination.hpp"
 #include "internal/l3_canonical_host_engine_result_shape.hpp"
 #include "internal/l3_canonical_gain_hypotheses.hpp"
 #include "internal/l3_canonical_headroom_gain.hpp"
@@ -2370,6 +2371,46 @@ private slots:
             v3Run->host_trial_calls,v3Trial.measured?1:0,v3Trial.admissible?1:0,v3Run->fresh_attempts,
             v3Run->host_verified_proposal_ready()?1:0,v3Trial.balanced_target.value_or(std::numeric_limits<double>::quiet_NaN()));
         if(!v3Trial.admissible)QVERIFY(!v3Run->host_verified_proposal_ready()&&v3Run->fresh_attempts==0U);
+        const std::array<core::Uuid,4> cascadeIds{v3Band,
+            uuid("be000000-0000-4000-8000-0000000007a3"),
+            uuid("be000000-0000-4000-8000-0000000007a4"),
+            uuid("be000000-0000-4000-8000-0000000007a5")};
+        auto duplicateCascade=cascadeIds;duplicateCascade[3]=duplicateCascade[0];
+        QVERIFY(!v3::nominate_fixed_tonal_cascade(seedRequest,*fixed,amount,owners,generation,duplicateCascade,v3Instance));
+        QVERIFY(!v3::nominate_fixed_tonal_cascade(seedRequest,*fixed,amount,owners,generation,cascadeIds,v3Instance,&cancelled));
+        const auto cascade=v3::nominate_fixed_tonal_cascade(seedRequest,*fixed,amount,owners,generation,cascadeIds,v3Instance);
+        QVERIFY(cascade&&!cascade->authorizes_apply());
+        QVERIFY(!cascade->steps.empty()&&cascade->steps.size()<=cascadeIds.size()&&cascade->projections<=96U);
+        QVERIFY(cascade->steps.front().seed.anchor.center_identity==nomination->seed.anchor.center_identity);
+        QCOMPARE(cascade->steps.front().selected_proxy,nomination->selected_proxy);
+        for(std::size_t k=0;k<cascade->steps.size();++k){
+            const auto& step=cascade->steps[k];
+            QVERIFY(step.selected_proxy<step.zero_proxy&&step.guard_excess<=1e-9);
+            QVERIFY(step.gain_db*step.signed_residual_db>0.0);
+            if(k)QCOMPARE(step.zero_proxy,cascade->steps[k-1U].selected_proxy);
+            qInfo("V3_TONAL_CASCADE_STEP round=%zu cell=%zu hz=%.12g residual=%.12g gain=%.12g proxy=%.12g",
+                k+1U,step.component,step.frequency_hz,step.signed_residual_db,step.gain_db,step.selected_proxy);
+        }
+        QVERIFY(cascade->seed.entry.candidate);
+        QCOMPARE(cascade->seed.anchor.bindings.size(),cascade->steps.size());
+        const std::vector<canonical::SeedStreamEntry> cascadeStream{cascade->seed.entry};
+        std::string cascadeRefusal;
+        const auto cascadeRun=canonical::run_native_search_experiment(*base,cascadeStream,owners,*pair.value(),*fixed,
+            spec,generation,amount,requested,0.0,true,v3Budget,allow,
+            [&](const canonical::CandidateDraft& selected)->std::optional<canonical::CoordinateInventory>{
+                if(selected.candidate_identity!=cascade->seed.anchor.center_identity)return {};
+                return cascade->seed.anchor;
+            },nullptr,nullptr,nullptr,canonical::engine_seed.selection,&cascadeRefusal);
+        QVERIFY2(cascadeRun,cascadeRefusal.c_str());
+        QVERIFY(!cascadeRun->authorizes_apply()&&!cascadeRun->search.cancelled);
+        QCOMPARE(cascadeRun->host_trial_calls,std::size_t{1});
+        QVERIFY(cascadeRun->fresh_attempts<=1U&&cascadeRun->search.screen.trials.size()==1U);
+        const auto& cascadeTrial=cascadeRun->search.screen.trials.front();
+        qInfo("V3_TONAL_CASCADE_NATIVE bands=%zu projections=%zu claims=%zu measured=%d admitted=%d fresh=%zu verified=%d proxy=%.12g Jbalanced=%.12g",
+            cascade->steps.size(),cascade->projections,cascadeRun->host_trial_calls,cascadeTrial.measured?1:0,cascadeTrial.admissible?1:0,
+            cascadeRun->fresh_attempts,cascadeRun->host_verified_proposal_ready()?1:0,cascade->steps.back().selected_proxy,
+            cascadeTrial.balanced_target.value_or(std::numeric_limits<double>::quiet_NaN()));
+        if(!cascadeTrial.admissible)QVERIFY(!cascadeRun->host_verified_proposal_ready()&&cascadeRun->fresh_attempts==0U);
         canonical::MixedOrdinarySeedStream stream;
         unsigned serial=0U;
         const auto allocator=[&]{
