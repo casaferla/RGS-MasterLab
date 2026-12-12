@@ -2027,6 +2027,37 @@ private slots:
         QVERIFY(!unavailableResult.selected&&!unavailableResult.fresh&&!unavailableResult.verified());
         QCOMPARE(unavailableResult.fresh_attempts,std::size_t{0});
         qInfo("V3_ITERATIVE_UNAVAILABLE claims=1 fresh=0 preserved=1");
+        // Same immutable input and objective, independently invoked cap sweep.
+        // Do not require the larger allowance to be spent or to improve.
+        for(std::size_t cap=0U;cap<=11U;++cap)
+            QCOMPARE(v3::valid_iterative_gain_cap(cap),cap>=3U&&cap<=9U&&cap%2U==1U);
+        for(const std::size_t cap:{3U,7U,9U}){
+            const auto sweep=v3::run_iterative_native_gain_round(*base,*center,*inv,0U,1U,
+                owners,*pair.value(),*fixed,spec,generation,amount,requested,0.0,true,allow,0.75,cap);
+            QVERIFY(sweep&&!sweep->authorizes_apply());
+            const auto& sr=sweep->result;
+            QVERIFY(!sr.cancelled&&sr.claims<=cap&&sr.fresh_attempts<=1U);
+            QCOMPARE(sr.claims,sr.trials.size());
+            QCOMPARE(sr.claims,1U+2U*sweep->steps.size());
+            QCOMPARE(sweep->steps.size(),sweep->round_centers.size());
+            QVERIFY(sr.verified()&&sr.selected&&*sr.selected<sr.trials.size());
+            const auto shared=(std::min)(sr.trials.size(),it.trials.size());
+            for(std::size_t k=0;k<shared;++k){
+                QCOMPARE(sr.trials[k].admitted,it.trials[k].admitted);
+                QCOMPARE(sr.trials[k].balanced_target.has_value(),it.trials[k].balanced_target.has_value());
+                if(sr.trials[k].balanced_target)
+                    QVERIFY(std::abs(*sr.trials[k].balanced_target-*it.trials[k].balanced_target)<1e-9);
+            }
+            const auto& winner=sr.trials[*sr.selected];
+            QVERIFY(winner.balanced_target&&winner.diagnostic_total);
+            const auto& comparator=cap==3U?it.trials[1]:it.trials[*it.selected];
+            QVERIFY(comparator.balanced_target&&comparator.diagnostic_total);
+            QVERIFY(*winner.balanced_target<=*comparator.balanced_target+1e-9);
+            QVERIFY(*winner.diagnostic_total<=*comparator.diagnostic_total+1e-9);
+            qInfo("V3_BUDGET_SWEEP cap=%zu claims=%zu receipts=%zu rounds=%zu fresh=%zu verified=%d Jbalanced=%.12g Jdiagnostic=%.12g stop=%u",
+                cap,sr.claims,sr.receipts,sweep->steps.size(),sr.fresh_attempts,sr.verified()?1:0,
+                *winner.balanced_target,*winner.diagnostic_total,static_cast<unsigned>(sweep->stop));
+        }
         // Matched refinement pilot: actual registered V2 dispatch, same
         // initial measured candidate, same two coordinates, serial workers,
         // cap five exploratory claims plus one fresh. Not full seed generation.
