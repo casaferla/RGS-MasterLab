@@ -1805,7 +1805,7 @@ private slots:
         QFETCH(bool,transientRich);
         QFETCH(bool,retainedPeq);
         QFETCH(bool,retainedMbeq);
-        auto base=canonical_fixture(false,retainedMbeq);QVERIFY(base);
+        auto base=canonical_fixture(false,retainedMbeq||(transientRich&&!retainedPeq));QVERIFY(base);
         if(retainedPeq){
             const auto band=dsp::EqBandParameters::create(uuid("be000000-0000-4000-8000-000000000794"),
                 true,dsp::EqFilterType::BELL,dsp::EqRouting::STEREO,dsp::BellPayload{3000.0,-2.0,1.4});
@@ -2103,6 +2103,7 @@ private slots:
         const auto stageCommon=stageDefs.t02_t06.exact_common;
         const auto stageFloor=stageDefs.t02_t06.exact_accepted_density_floor;
         const auto stageActual=canonical::predict_m20_tonal(stageObserved.value()->tonal,stageCommon,stageFloor,stageGrid);
+        QVERIFY(fixed->measured_fixed_tonal_spectrum);
         const auto stageWrong=v3::predict_fixed_mbeq_tonal(*fixed->measured_fixed_tonal_spectrum,
             stageCommon,stageFloor,stageGrid,*stageEq.value());
         QVERIFY(stageActual&&stageWrong);
