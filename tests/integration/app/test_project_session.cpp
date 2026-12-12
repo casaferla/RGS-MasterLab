@@ -2700,6 +2700,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         QVERIFY(!vm.can_redo());
         QVERIFY(vm.undo());
         QTRY_VERIFY_WITH_TIMEOUT(vm.can_redo(),180000);
+        QCOMPARE(vm.status_text(),QStringLiteral("READY"));
         QVERIFY(vm.achieved_match().isEmpty()&&!vm.can_copy_verification_diagnostics());
         QVERIFY(vm.verification_diagnostics_text().isEmpty());
         QVERIFY(ids()==initialIds&&session.masteringChainState->execution_bindings()==initialBindings);
@@ -2723,6 +2724,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         }
         QVERIFY(vm.redo());
         QTRY_VERIFY_WITH_TIMEOUT(vm.can_undo(),180000);
+        QCOMPARE(vm.status_text(),QStringLiteral("READY"));
         QVERIFY(ids()==initialIds&&session.masteringChainState->execution_bindings()==appliedBindings);
         const auto redone=session.selector.processed_realization_snapshot();
         QVERIFY(redone);
