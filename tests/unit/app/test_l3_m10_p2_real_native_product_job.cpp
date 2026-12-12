@@ -2373,6 +2373,7 @@ private slots:
             qInfo("V3_TONAL_FEEDBACK case=%s unavailable=1",multi?"three":"single");
             qInfo("V3_TONAL_ITERATIVE_NATIVE case=%s cap=5 unavailable=1",multi?"three":"single");
             qInfo("V3_TONAL_HYBRID case=%s cap=5 unavailable=1",multi?"three":"single");
+            qInfo("V3_TONAL_DIVERSITY case=%s cap=5 unavailable=1",multi?"three":"single");
             qInfo("V3_TONAL_V2_NATIVE case=%s cap=5 unavailable=1",multi?"three":"single");
             for(const auto* arm:{"V3-measured","V3-model-only","V2-seed-V3-loop"})
                 qInfo("V3_TONAL_CALIBRATION case=%s arm=%s cap=5 unavailable=1",multi?"three":"single",arm);
@@ -2480,6 +2481,40 @@ private slots:
                 multi?"three":"single",hybrid->seed_claims,hybrid->selected_seed?static_cast<int>(*hybrid->selected_seed):-1,
                 hybrid->claims,hybrid->fresh_attempts,hybrid->verified()?1:0,
                 hybrid->selected?hybrid->trials[*hybrid->selected].balanced_target.value_or(std::numeric_limits<double>::quiet_NaN()):std::numeric_limits<double>::quiet_NaN());
+            const auto diverse=v3::run_tonal_feedback_seed_bank(seedRequest,bank,*fixed,amount,owners,
+                *pair.value(),spec,generation,instance,5U,nullptr,v3::TonalFeedbackCalibration::measured_offset,
+                v3::TonalSeedSchedule::diversity_first);
+            QVERIFY(diverse&&!diverse->authorizes_apply()&&diverse->seed_claims==2U&&diverse->claims<=5U);
+            QVERIFY(diverse->trials.size()==diverse->claims&&diverse->receipts<=diverse->claims&&diverse->fresh_attempts<=1U);
+            QVERIFY(diverse->initial_seed==hybrid->initial_seed);
+            std::array<std::optional<double>,2> lineageJ,lineageTotal;
+            std::array<std::size_t,2> lineageClaims{};
+            for(std::size_t k=0;k<diverse->trials.size();++k){
+                const auto& row=diverse->trials[k];
+                QVERIFY(row.seed_index<2U);++lineageClaims[row.seed_index];
+                if(row.accepted){
+                    QVERIFY(row.admitted&&row.measured&&row.balanced_target&&row.diagnostic_total);
+                    const auto i=row.seed_index;
+                    if(lineageJ[i])QVERIFY(*row.balanced_target<*lineageJ[i]&&*row.diagnostic_total<*lineageTotal[i]);
+                    lineageJ[i]=row.balanced_target;lineageTotal[i]=row.diagnostic_total;
+                }
+                qInfo("V3_TONAL_DIVERSITY_TRIAL case=%s trial=%zu family=%zu accepted=%d Jbalanced=%.12g",
+                    multi?"three":"single",k,row.seed_index,row.accepted?1:0,
+                    row.balanced_target.value_or(std::numeric_limits<double>::quiet_NaN()));
+            }
+            if(diverse->selected){
+                QVERIFY(diverse->selected_seed&&*diverse->selected_seed<2U);
+                QVERIFY(*diverse->selected<diverse->trials.size());
+                const auto& row=diverse->trials[*diverse->selected];
+                QVERIFY(row.accepted&&row.seed_index==*diverse->selected_seed&&row.balanced_target);
+                for(const auto& j:lineageJ)if(j)QVERIFY(*row.balanced_target<=*j);
+                QCOMPARE(diverse->fresh_attempts,std::size_t{1});
+            }else QCOMPARE(diverse->fresh_attempts,std::size_t{0});
+            qInfo("V3_TONAL_DIVERSITY case=%s cap=5 initial=%d final=%d claims=%zu family0=%zu family1=%zu fresh=%zu verified=%d Jbalanced=%.12g",
+                multi?"three":"single",diverse->initial_seed?static_cast<int>(*diverse->initial_seed):-1,
+                diverse->selected_seed?static_cast<int>(*diverse->selected_seed):-1,diverse->claims,
+                lineageClaims[0],lineageClaims[1],diverse->fresh_attempts,diverse->verified()?1:0,
+                diverse->selected?diverse->trials[*diverse->selected].balanced_target.value_or(std::numeric_limits<double>::quiet_NaN()):std::numeric_limits<double>::quiet_NaN());
             // Matched cap using the existing canonical V2 search strategy,
             // not a hybrid loop applied to the V2 seed. Same Fixed/owners,
             // same one fresh reserve; seed family and IDIR are V2.
@@ -2508,6 +2543,7 @@ private slots:
                 v2Native->total?v2Native->total->balanced_target:std::numeric_limits<double>::quiet_NaN());
         }else{
             qInfo("V3_TONAL_HYBRID case=%s cap=5 unavailable=1",multi?"three":"single");
+            qInfo("V3_TONAL_DIVERSITY case=%s cap=5 unavailable=1",multi?"three":"single");
             qInfo("V3_TONAL_V2_NATIVE case=%s cap=5 unavailable=1",multi?"three":"single");
         }
 
