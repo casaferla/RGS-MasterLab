@@ -34,6 +34,7 @@ qt_add_qml_module(rgsml_ui
         qml/StereoMsEditor.qml
         qml/StreamingTruePeakLimiterEditor.qml
         qml/StereoMsResponseGraph.qml
+        qml/SignalPalette.qml
         qml/StudioButton.qml
         qml/StudioIcon.qml
         qml/StudioIconButton.qml
