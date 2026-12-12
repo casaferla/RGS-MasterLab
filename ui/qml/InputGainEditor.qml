@@ -27,18 +27,25 @@ Item {
     readonly property double currentGainDb: linkedModule
         ? (linkedAvailable ? linkedValues.gainDb : 0.0) : (root.viewModel ? root.viewModel.gainDb : 0.0)
     readonly property string currentGainText: linkedModule
-        ? (linkedAvailable ? currentGainDb.toFixed(3) : "—") : (root.viewModel ? root.viewModel.gainDbText : "0.0")
+        ? (linkedAvailable ? currentGainDb.toFixed(3) : "—") : (root.viewModel ? root.viewModel.gainDbText : "0.000")
     readonly property string draftGainText: linkedModule ? currentGainText
-        : (root.viewModel ? root.viewModel.draftGainDbText : "0.0")
+        : (root.viewModel ? root.viewModel.draftGainDbText : "0.000")
     readonly property bool editingNumeric: gainInput.activeFocus
 
     function commitNumericDraft() {
-        return !root.linkedModule && !!root.viewModel && root.viewModel.setGainDbText(gainInput.text)
+        if (root.linkedModule || !root.viewModel) return false
+        // Focus alone is never a numerical edit of a rounded projection.
+        if (!gainInput.userEdited) return !root.hasError
+        const accepted = root.viewModel.setGainDbText(gainInput.text)
+        gainInput.userEdited = false
+        gainInput.text = root.draftGainText
+        return accepted
     }
     function cancelNumericDraft() {
         if (root.linkedModule || !root.viewModel) return
-        // A no-op commit clears field-local validation without preview/undo.
-        root.viewModel.setGainDbText(root.currentGainText)
+        // Cancel uses the exact native value, not its rounded display.
+        gainInput.userEdited = false
+        root.viewModel.setGainDb(root.currentGainDb)
         gainInput.text = root.currentGainText
     }
     readonly property string validationErrorText: root.viewModel ? root.viewModel.validationError : ""
@@ -319,7 +326,10 @@ Item {
                             verticalAlignment: TextInput.AlignVCenter
                             horizontalAlignment: TextInput.AlignRight
 
+                            property bool userEdited: false
                             text: root.draftGainText
+                            Binding { target: gainInput; property: "text"; value: root.draftGainText; when: !gainInput.activeFocus }
+                            onTextEdited: userEdited = true
                             font.family: "Consolas"
                             font.pixelSize: 16
                             color: root.hasError ? root.error : root.textPrimary
@@ -366,8 +376,11 @@ Item {
                                 if (activeFocus && enabled && !readOnly) selectAll()
                             }
                             onActiveFocusChanged: {
-                                if (activeFocus) Qt.callLater(selectAcquiredValue)
-                                else root.commitNumericDraft()
+                                if (activeFocus) {
+                                    userEdited = false
+                                    text = root.draftGainText
+                                    Qt.callLater(selectAcquiredValue)
+                                } else root.commitNumericDraft()
                             }
 
                             Accessible.name: "Input Gain numeric text input field"
