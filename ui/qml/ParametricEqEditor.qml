@@ -129,20 +129,20 @@ Rectangle {
             }
 
             Rectangle {
-                visible: !root.viewModel || !root.viewModel.fixedBandBank
                 Layout.preferredWidth: 1; Layout.preferredHeight: 20; color: "#2C5A78"
             }
 
             StudioButton {
                 objectName: "addBandButton"
-                visible: !root.viewModel || !root.viewModel.fixedBandBank
                 text: "+ Add Band"
                 minimumControlWidth: 110
                 contentPadding: 10
                 enabled: root.viewModel !== null && root.viewModel !== undefined && root.viewModel.addAvailable
                 onClicked: if (root.viewModel) root.viewModel.addBand()
                 Accessible.name: "Add Band"
-                ToolTip.text: "Add a new EQ band"
+                ToolTip.text: root.viewModel && root.viewModel.fixedBandBank
+                    ? "Native Multi-Band EQ has a fixed 32-band layout. Use Band Enabled to enable or disable individual bands."
+                    : "Add a new EQ band"
                 ToolTip.visible: (hovered) && stationaryTooltipDwell4.ready
                 ToolTip.delay: 0
                 StudioTooltipDwell {
@@ -153,14 +153,15 @@ Rectangle {
 
             StudioButton {
                 objectName: "removeBandButton"
-                visible: !root.viewModel || !root.viewModel.fixedBandBank
                 text: "- Remove Band"
                 minimumControlWidth: 110
                 contentPadding: 10
                 enabled: root.viewModel !== null && root.viewModel !== undefined && root.viewModel.removeAvailable
                 onClicked: if (root.viewModel) root.viewModel.removeSelectedBand()
                 Accessible.name: "Remove Band"
-                ToolTip.text: "Remove the selected EQ band"
+                ToolTip.text: root.viewModel && root.viewModel.fixedBandBank
+                    ? "Native Multi-Band EQ has a fixed 32-band layout. Use Band Enabled to enable or disable individual bands."
+                    : "Remove the selected EQ band"
                 ToolTip.visible: (hovered) && stationaryTooltipDwell5.ready
                 ToolTip.delay: 0
                 StudioTooltipDwell {
