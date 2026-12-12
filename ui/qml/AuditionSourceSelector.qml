@@ -8,16 +8,17 @@ Item {
     property Item nextTabItem
     property var targetSwitchHandler: null
     property bool masteringWorkspace: true
+    property var selectorModel: auditionSelector
     SignalPalette { id: signalPalette }
 
     // Public roles are not the internal render/transport target identifiers.
-    readonly property string currentTarget: String(auditionSelector.activeTarget)
-    readonly property bool restoredAvailable: auditionSelector.restoredAvailable === true
-    readonly property string sourceTarget: !masteringWorkspace && (auditionSelector.rawAvailable || restoredAvailable)
+    readonly property string currentTarget: String(root.selectorModel.activeTarget)
+    readonly property bool restoredAvailable: root.selectorModel.restoredAvailable === true
+    readonly property string sourceTarget: !masteringWorkspace && (root.selectorModel.rawAvailable || restoredAvailable)
         ? "RAW" : "PREPARED"
-    readonly property bool sourceSelected: masteringWorkspace
+    readonly property bool sourceSelected: (sourceTarget === "RAW" ? root.selectorModel.rawAvailable : root.selectorModel.preparedAvailable) && (masteringWorkspace
         ? currentTarget === "PREPARED" || (currentTarget === "RAW" && !restoredAvailable)
-        : currentTarget === "RAW" || (currentTarget === "PREPARED" && !restoredAvailable)
+        : currentTarget === "RAW" || (currentTarget === "PREPARED" && !restoredAvailable))
     readonly property bool restoredSelected: !masteringWorkspace && restoredAvailable && currentTarget === "PREPARED"
     readonly property bool retainedOutsideWorkspace: masteringWorkspace
         ? currentTarget === "RAW" && restoredAvailable
@@ -31,17 +32,17 @@ Item {
 
     function choose(target) {
         if (targetSwitchHandler) return targetSwitchHandler(target)
-        if (target === "RAW") auditionSelector.selectRaw()
-        else if (target === "PREPARED") auditionSelector.selectPrepared()
-        else if (target === "PROCESSED") auditionSelector.selectProcessed()
-        else if (target === "GOLD") auditionSelector.selectGold()
+        if (target === "RAW") root.selectorModel.selectRaw()
+        else if (target === "PREPARED") root.selectorModel.selectPrepared()
+        else if (target === "PROCESSED") root.selectorModel.selectProcessed()
+        else if (target === "GOLD") root.selectorModel.selectGold()
     }
     function verifyWorkspaceTargets() {
         return sourceButton.visible && restoredButton.visible && processedButton.visible && goldButton.visible
-            && sourceButton.enabled === (sourceTarget === "RAW" ? auditionSelector.rawAvailable : auditionSelector.preparedAvailable)
+            && sourceButton.enabled === (sourceTarget === "RAW" ? root.selectorModel.rawAvailable : root.selectorModel.preparedAvailable)
             && restoredButton.enabled === (!masteringWorkspace && restoredAvailable)
-            && processedButton.enabled === (masteringWorkspace && auditionSelector.processedAvailable)
-            && goldButton.enabled === (masteringWorkspace && auditionSelector.goldAvailable)
+            && processedButton.enabled === (masteringWorkspace && root.selectorModel.processedAvailable)
+            && goldButton.enabled === (masteringWorkspace && root.selectorModel.goldAvailable)
             && sourceButton.width === restoredButton.width && restoredButton.width === processedButton.width
             && processedButton.width === goldButton.width
             && Math.abs(restoredButton.x-sourceButton.x-sourceButton.width-2)<0.5
@@ -62,10 +63,14 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             color: root.retainedOutsideWorkspace && root.currentTarget === "GOLD" ? signalPalette.reference : "#A3A7B6"
             font.family: "Segoe UI"
-            font.pixelSize: 11
             font.weight: Font.DemiBold
             elide: Text.ElideRight
-            text: root.retainedOutsideWorkspace ? "AUDITION: " + root.publicTarget : "AUDITION TARGET"
+            objectName: "auditionRoleHeading"
+            text: root.retainedOutsideWorkspace ? "AUDITION\n" + root.publicTarget : "AUDITION TARGET"
+            font.pixelSize: root.retainedOutsideWorkspace ? 10 : 11
+            ToolTip.text: root.retainedOutsideWorkspace ? "Retained audition: " + root.publicTarget : "Choose audition target"
+            ToolTip.visible: roleHover.hovered
+            HoverHandler { id: roleHover }
             Accessible.description: root.retainedOutsideWorkspace ? "Retained audition: " + root.publicTarget : "Choose audition target"
         }
         Row {
@@ -78,7 +83,7 @@ Item {
                 contentPadding: 8
                 emphasizeSelectedText: false
                 selectedFamilyAccent: true
-                enabled: root.sourceTarget === "RAW" ? auditionSelector.rawAvailable : auditionSelector.preparedAvailable
+                enabled: root.sourceTarget === "RAW" ? root.selectorModel.rawAvailable : root.selectorModel.preparedAvailable
                 selected: root.sourceSelected
                 accentColor: root.masteringWorkspace ? signalPalette.source : signalPalette.restored
                 onClicked: root.choose(root.sourceTarget)
@@ -111,7 +116,7 @@ Item {
                 contentPadding: 8
                 emphasizeSelectedText: false
                 selectedFamilyAccent: true
-                enabled: root.masteringWorkspace && auditionSelector.processedAvailable
+                enabled: root.masteringWorkspace && root.selectorModel.processedAvailable
                 selected: root.masteringWorkspace && root.currentTarget === "PROCESSED"
                 accentColor: signalPalette.processed
                 onClicked: root.choose("PROCESSED")
@@ -127,7 +132,7 @@ Item {
                 contentPadding: 8
                 emphasizeSelectedText: false
                 selectedFamilyAccent: true
-                enabled: root.masteringWorkspace && auditionSelector.goldAvailable
+                enabled: root.masteringWorkspace && root.selectorModel.goldAvailable
                 selected: root.masteringWorkspace && root.currentTarget === "GOLD"
                 accentColor: signalPalette.reference
                 useSignalLabelColor: true
