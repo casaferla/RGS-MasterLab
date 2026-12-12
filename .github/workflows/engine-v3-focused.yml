@@ -280,6 +280,7 @@ jobs:
               if (!(Select-String -Quiet -SimpleMatch "V3_TONAL_FULL_MATCH case=$case arm=$arm cap=32" $report)) { throw "V3_TONAL_FULL_MATCH_MISSING: $case $arm" }
             }
             if (!(Select-String -Quiet -SimpleMatch "V3_TONAL_PRECISION case=$case " $report)) { throw "V3_TONAL_PRECISION_MISSING: $case" }
+            if (!(Select-String -Quiet -SimpleMatch "V3_TONAL_FEEDBACK case=$case " $report)) { throw "V3_TONAL_FEEDBACK_MISSING: $case" }
           }
           if (!(Select-String -Quiet -SimpleMatch 'V3_TONAL_CASCADE_STEP round=1' $report)) { throw 'V3_TONAL_CASCADE_STEP_MISSING' }
           if (!(Select-String -Quiet -SimpleMatch 'V3_ITERATIVE_UNAVAILABLE claims=1 fresh=0 preserved=1' $report)) { throw 'V3_ITERATIVE_UNAVAILABLE_MISSING' }
