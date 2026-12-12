@@ -33,6 +33,7 @@ class AuditionSourceSelector final : public QObject {
     Q_OBJECT
     Q_PROPERTY(bool rawAvailable READ raw_available NOTIFY changed)
     Q_PROPERTY(bool preparedAvailable READ prepared_available NOTIFY changed)
+    Q_PROPERTY(bool restoredAvailable READ restored_available NOTIFY changed)
     Q_PROPERTY(bool processedAvailable READ processed_available NOTIFY changed)
     Q_PROPERTY(bool goldAvailable READ gold_available NOTIFY changed)
     Q_PROPERTY(QString activeTarget READ active_target_label NOTIFY changed)
@@ -54,6 +55,8 @@ public:
 
     [[nodiscard]] bool raw_available() const noexcept;
     [[nodiscard]] bool prepared_available() const noexcept;
+    // Product provenance: a retained baseline alone is not a restoration.
+    [[nodiscard]] bool restored_available() const noexcept;
     [[nodiscard]] bool processed_available() const noexcept;
     [[nodiscard]] bool gold_available() const noexcept;
     [[nodiscard]] QString active_target_label() const;
