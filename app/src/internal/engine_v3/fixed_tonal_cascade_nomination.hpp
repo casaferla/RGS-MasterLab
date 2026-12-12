@@ -1,5 +1,6 @@
 #pragma once
 #include "fixed_tonal_bell_nomination.hpp"
+#include "fixed_mbeq_tonal_projection.hpp"
 
 namespace rgsml::app::l3_automatch::engine_v3 {
 
@@ -22,7 +23,7 @@ struct FixedTonalCascade final {
     TonalCascadeResolution resolution=TonalCascadeResolution::coarse_control) {
     namespace c=canonical;
     const auto stopped=[&]{return cancellation&&cancellation->load(std::memory_order_acquire);};
-    if(stopped()||band_ids.empty()||band_ids.size()>4U||
+    if(stopped()||band_ids.empty()||band_ids.size()>(resolution==TonalCascadeResolution::fine?dsp::MultiBandEqParameters::maximum_bands:4U)||
        (resolution!=TonalCascadeResolution::coarse_control&&resolution!=TonalCascadeResolution::fine))return {};
     const std::array<double,3> coarse{0.75,1.5,3.0};
     const std::array<double,7> fine{0.0625,0.125,0.25,0.5,0.75,1.5,3.0};
@@ -52,8 +53,14 @@ struct FixedTonalCascade final {
     const auto targets=zero?c::tonal_prediction_targets(fixed,amount,*zero):std::nullopt;
     if(!targets)return {};
     const auto predict=[&](const std::vector<dsp::EqBandParameters>& curve){
-        const auto peq=dsp::ParametricEqParameters::create(curve);
-        return peq?c::predict_m20_tonal(source,common,floor,grid,&*peq.value()):std::nullopt;
+        // Preserve the qualified <=4-band controls exactly. Larger
+        // curves use the real typed MBEQ response, not PEQ's six-band cap.
+        if(curve.size()<=4U){
+            const auto peq=dsp::ParametricEqParameters::create(curve);
+            return peq?c::predict_m20_tonal(source,common,floor,grid,&*peq.value()):std::nullopt;
+        }
+        const auto mb=dsp::MultiBandEqParameters::create(curve);
+        return mb?predict_fixed_mbeq_tonal(source,common,floor,grid,*mb.value()):std::nullopt;
     };
     auto current=predict(bands);
     if(!current)return {};
