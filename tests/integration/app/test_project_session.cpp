@@ -14871,6 +14871,18 @@ void ProjectSessionTest::all_expanded_ordinary_editor_families_archive_roundtrip
     QVERIFY(restoredEditor->eq_view_model()&&restoredEditor->eq_view_model()->is_multiband());
     QCOMPARE(restoredEditor->eq_view_model()->band_count(),32);
     QVERIFY(!restoredEditor->bypass());
+    // Replacing an active project with its earlier bypassed archive must
+    // restore the owner state and editor together, not leak active state.
+    activeReopened.project.openProject(QUrl::fromLocalFile(first));
+    QVERIFY2(activeReopened.project.error_message().isEmpty(),qPrintable(activeReopened.project.error_message()));
+    QVERIFY(!activeReopened.project.degraded());
+    QVERIFY(activeReopened.masteringChainState->native_mbeq_instance_id()==native);
+    QVERIFY(!activeReopened.masteringChainState->is_removable_ordinary_addition(native));
+    QVERIFY(*activeReopened.masteringChainState->is_bypassed(native).value());
+    QVERIFY(activeReopened.masteringChainState->execution_bindings()==expected);
+    activeReopened.adapterModel->selectModuleByInstanceId(QString::fromStdString(native.to_string()));
+    auto* bypassedEditor=activeReopened.adapterModel->active_module();QVERIFY(bypassedEditor);
+    QVERIFY(bypassedEditor->bypass());
     // Without C01/C00 factories or native editor owner, refuse atomically.
     Session unavailable;
     unavailable.source.selectSource(QUrl::fromLocalFile(source));
