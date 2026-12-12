@@ -457,14 +457,30 @@ jobs:
           Get-Content -LiteralPath $report | Write-Host
           Write-Host "L3_AUDIT_FIXTURE_WALL_SECONDS=$($timer.Elapsed.TotalSeconds)"
           if ($code -ne 0) { throw "L3_AUDIT_FIXTURE_FAILURE=$code" }
-          foreach ($marker in @('missingDynamicEqBindingFailsBeforeRender','errorOrderingActiveUnsupportedModuleFailsTruthfully','authoritativeM05M06SupportMassAndCoverage','huber4LossIndependentBoundaryWitness')) {
-            if (!(Select-String -LiteralPath $report -Pattern "PASS\s+:.*::$marker\(\)" -Quiet)) { throw "L3_AUDIT_FIXTURE_WITNESS_MISSING=$marker" }
+          # Windows Qt GUI-subsystem test executables may emit no stdout to
+          # CTest even on success. Require explicit Qt text reports in addition
+          # to CTest's discovery and exit-code contract.
+          $env:RGSML_PLAYBACK_FIR_ROOT=Join-Path $env:GITHUB_WORKSPACE 'build-l3-package/generated/rgsml/fir'
+          if (!(Test-Path -LiteralPath (Join-Path $env:RGSML_PLAYBACK_FIR_ROOT 'fir_manifest.json'))) { throw 'L3_AUDIT_FIR_MANIFEST_MISSING' }
+          foreach ($name in @('rgsml_render_preview_tests','rgsml_l3_m10_frozen_coordinate_refiner_tests')) {
+            $exe=@(Get-ChildItem build-l3-package -Recurse -Filter "$name.exe")
+            if ($exe.Count -ne 1) { throw "L3_AUDIT_FIXTURE_EXE_MISSING=$name" }
+            $qtReport=Join-Path $env:RUNNER_TEMP "l3-audit-$name.txt"
+            & $exe[0].FullName -o "$qtReport,txt"
+            $qtCode=$LASTEXITCODE
+            if (Test-Path -LiteralPath $qtReport) { Get-Content -LiteralPath $qtReport | Write-Host }
+            if ($qtCode -ne 0 -or !(Test-Path -LiteralPath $qtReport) -or !(Select-String -LiteralPath $qtReport -Pattern 'Totals:.* 0 failed, 0 skipped,' -Quiet)) { throw "L3_AUDIT_FIXTURE_QT_FAILURE=$name/$qtCode" }
+            $markers=if ($name -eq 'rgsml_render_preview_tests') { @('missingDynamicEqBindingFailsBeforeRender','errorOrderingActiveUnsupportedModuleFailsTruthfully') } else { @('authoritativeM05M06SupportMassAndCoverage','huber4LossIndependentBoundaryWitness') }
+            foreach ($marker in $markers) {
+              if (!(Select-String -LiteralPath $qtReport -Pattern "PASS\s+:.*::$marker\(\)" -Quiet)) { throw "L3_AUDIT_FIXTURE_WITNESS_MISSING=$marker" }
+            }
           }
       - name: Isolate repaired audit fixture regressions
         if: contains(github.event.head_commit.message, '[audit=fixture]')
         shell: pwsh
         run: |
           $env:PATH="$env:GITHUB_WORKSPACE/6.8.3/msvc2022_64/bin;$env:PATH"
+          $env:RGSML_PLAYBACK_FIR_ROOT=Join-Path $env:GITHUB_WORKSPACE 'build-l3-package/generated/rgsml/fir'
           $cases=@(
             @('rgsml_render_preview_tests','missingDynamicEqBindingFailsBeforeRender'),
             @('rgsml_render_preview_tests','errorOrderingActiveUnsupportedModuleFailsTruthfully'),
