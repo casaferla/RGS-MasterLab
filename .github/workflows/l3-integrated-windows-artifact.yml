@@ -506,11 +506,11 @@ jobs:
           $exe=@(Get-ChildItem build-l3-package -Recurse -Filter 'rgsml_live_spectrum_stress_tests.exe')
           if ($exe.Count -ne 1) { throw 'L3_AUDIT_PCM_EXE_MISSING' }
           $report=Join-Path $env:RUNNER_TEMP 'l3-audit-pcm.txt'
-          & $exe[0].FullName pcmFragmentsAllPartitionsAndOffsets pcmEmptyIdentityAndInvalidFormat -o "$report,txt"
+          & $exe[0].FullName pcmFragmentsAllPartitionsAndOffsets pcmEmptyIdentityAndInvalidFormat snapshotEpochFreshnessAndPublicationRace -o "$report,txt"
           $code=$LASTEXITCODE
           if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report | Write-Host }
           if ($code -ne 0 -or !(Test-Path -LiteralPath $report)) { throw "L3_AUDIT_PCM_FAILURE=$code" }
-          foreach ($marker in @('pcmFragmentsAllPartitionsAndOffsets','pcmEmptyIdentityAndInvalidFormat')) {
+          foreach ($marker in @('pcmFragmentsAllPartitionsAndOffsets','pcmEmptyIdentityAndInvalidFormat','snapshotEpochFreshnessAndPublicationRace')) {
             if (!(Select-String -LiteralPath $report -Pattern "PASS\s+:.*::$marker\(\)" -Quiet)) { throw "L3_AUDIT_PCM_WITNESS_MISSING=$marker" }
           }
       - name: Verify Dehum H1 descriptive native measurement
