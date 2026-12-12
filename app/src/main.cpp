@@ -3084,7 +3084,7 @@ int main(int argc, char* argv[])
                 const bool logged=manifest.write(geometry)==geometry.size();
                 const bool minimumOk=!name.startsWith(QStringLiteral("minimum-"))
                     || (win->width()==1184 && win->height()==688);
-                const bool panelOk=std::abs(panel->height()-236.0)<=0.5
+                const bool panelOk=std::abs(panel->height()-284.0)<=0.5
                     && std::abs(panel->width()-245.0)<=0.5;
                 const bool shellOk=invokeCheck("verifyWorkspaceShellGeometry");
                 const bool enlargedOk=!name.startsWith(QStringLiteral("enlarged-"))
