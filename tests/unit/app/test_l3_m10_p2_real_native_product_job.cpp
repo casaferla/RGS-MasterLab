@@ -2372,6 +2372,8 @@ private slots:
             qInfo("V3_TONAL_PRECISION case=%s unavailable=1",multi?"three":"single");
             qInfo("V3_TONAL_FEEDBACK case=%s unavailable=1",multi?"three":"single");
             qInfo("V3_TONAL_ITERATIVE_NATIVE case=%s cap=5 unavailable=1",multi?"three":"single");
+            qInfo("V3_TONAL_HYBRID case=%s cap=5 unavailable=1",multi?"three":"single");
+            qInfo("V3_TONAL_V2_NATIVE case=%s cap=5 unavailable=1",multi?"three":"single");
             for(const auto* arm:{"V3-measured","V3-model-only","V2-seed-V3-loop"})
                 qInfo("V3_TONAL_CALIBRATION case=%s arm=%s cap=5 unavailable=1",multi?"three":"single",arm);
             return;
@@ -2458,6 +2460,57 @@ private slots:
             QVERIFY(v2Feedback);
             reportArm("V2-seed-V3-loop",*v2Feedback);
         }else qInfo("V3_TONAL_CALIBRATION case=%s arm=V2-seed-V3-loop cap=5 unavailable=1",multi?"three":"single");
+        if(v2Anchor){
+            const std::array<canonical::AnchoredOrdinarySeed,2> bank{*v2Anchor,v3Fit->seed};
+            QVERIFY(!v3::run_tonal_feedback_seed_bank(seedRequest,bank,*fixed,amount,owners,
+                *pair.value(),spec,generation,instance,1U));
+            const auto hybrid=v3::run_tonal_feedback_seed_bank(seedRequest,bank,*fixed,amount,owners,
+                *pair.value(),spec,generation,instance,5U);
+            QVERIFY(hybrid&&hybrid->seed_claims==2U&&hybrid->claims<=5U);
+            QVERIFY(hybrid->trials.size()==hybrid->claims&&hybrid->fresh_attempts<=1U);
+            if(hybrid->selected_seed){
+                QVERIFY(*hybrid->selected_seed<2U&&hybrid->trials[*hybrid->selected_seed].accepted);
+                const auto& winning=hybrid->trials[*hybrid->selected_seed];
+                for(std::size_t k=0;k<2U;++k)
+                    if(hybrid->trials[k].admitted&&hybrid->trials[k].balanced_target)
+                        QVERIFY(*winning.balanced_target<=*hybrid->trials[k].balanced_target);
+            }
+            reportArm("hybrid-bank",*hybrid);
+            qInfo("V3_TONAL_HYBRID case=%s cap=5 seeds=%zu winner=%d claims=%zu fresh=%zu verified=%d Jbalanced=%.12g",
+                multi?"three":"single",hybrid->seed_claims,hybrid->selected_seed?static_cast<int>(*hybrid->selected_seed):-1,
+                hybrid->claims,hybrid->fresh_attempts,hybrid->verified()?1:0,
+                hybrid->selected?hybrid->trials[*hybrid->selected].balanced_target.value_or(std::numeric_limits<double>::quiet_NaN()):std::numeric_limits<double>::quiet_NaN());
+            // Matched cap using the existing canonical V2 search strategy,
+            // not a hybrid loop applied to the V2 seed. Same Fixed/owners,
+            // same one fresh reserve; seed family and IDIR are V2.
+            auto v2Budget=budget;
+            v2Budget.total_attempts=6U;v2Budget.seed_attempts=1U;
+            v2Budget.refinement.max_attempts=4U;
+            v2Budget.refinement.balanced_residual_priority=true;
+            v2Budget.refinement.coordinate_pair_blocks=true;
+            v2Budget.refinement.finer_second_pass=true;
+            QVERIFY(canonical::valid_search_budget(v2Budget));
+            const auto allowed=canonical::direct_endpoint_permissions(allow,gate.corrective);
+            std::vector<canonical::CoordinateRequest> requests;
+            for(const auto& item:v2Anchor->anchor.bindings)requests.push_back(item.request);
+            const std::vector<canonical::SeedStreamEntry> v2Stream{v2Anchor->entry};
+            std::string v2Detail;
+            const auto v2Native=canonical::run_native_search_experiment(*base,v2Stream,owners,*pair.value(),*fixed,
+                spec,generation,amount,requested,0.0,true,v2Budget,allowed,
+                [&](const canonical::CandidateDraft& selected){
+                    return canonical::search_coordinates(*base,selected,requests,48000,allowed);
+                },nullptr,nullptr,nullptr,canonical::engine_v2.selection,&v2Detail);
+            QVERIFY2(v2Native,v2Detail.c_str());
+            QVERIFY(!v2Native->authorizes_apply()&&v2Native->host_trial_calls<=5U&&v2Native->fresh_attempts<=1U);
+            qInfo("V3_TONAL_V2_NATIVE case=%s cap=5 claims=%zu fresh=%zu verified=%d Jbalanced=%.12g",
+                multi?"three":"single",v2Native->host_trial_calls,v2Native->fresh_attempts,
+                v2Native->host_verified_proposal_ready()?1:0,
+                v2Native->total?v2Native->total->balanced_target:std::numeric_limits<double>::quiet_NaN());
+        }else{
+            qInfo("V3_TONAL_HYBRID case=%s cap=5 unavailable=1",multi?"three":"single");
+            qInfo("V3_TONAL_V2_NATIVE case=%s cap=5 unavailable=1",multi?"three":"single");
+        }
+
 
 
         if(feedback){
