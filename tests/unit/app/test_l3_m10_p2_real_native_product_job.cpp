@@ -1820,6 +1820,8 @@ private slots:
         QTest::newRow("stereo-holdout-measured-control")<<true<<true<<false<<2031;
         QTest::newRow("all-domain-peq-predictive")<<true<<true<<false<<4511;
         QTest::newRow("all-domain-peq-measured-control")<<true<<true<<false<<5023;
+        QTest::newRow("all-domain-seven-axis-predictive")<<true<<true<<false<<12703;
+        QTest::newRow("all-domain-seven-axis-control")<<true<<true<<false<<13215;
     }
     void v3NativeJointKnownGainCompressor() {
         namespace m10=a::m10_frozen;
@@ -1837,6 +1839,7 @@ private slots:
         const bool measuredControl=(nonlinear&512)!=0;
         const bool holdout=(nonlinear&1024)!=0;
         const bool allDomains=(nonlinear&4096)!=0;
+        const bool sevenAxes=(nonlinear&8192)!=0;
         auto base=canonical_fixture(false,retainedMbeq||(transientRich&&!retainedPeq));QVERIFY(base);
         if(retainedPeq){
             const auto band=dsp::EqBandParameters::create(uuid("be000000-0000-4000-8000-000000000794"),
@@ -1960,11 +1963,20 @@ private slots:
             const auto eq=dsp::ParametricEqParameters::create({*band.value()});QVERIFY(eq);
             oracleEdits.push_back({canonical::Slot::peq,base->bindings[1].instance_id,*eq.value(),false});
         }
+        if(sevenAxes){
+            auto bs=std::get<dsp::DynamicEqParameters>(base->bindings[2].parameters).bands().front().spec();
+            bs.control.range_db=-0.5;
+            const auto band=dsp::DynamicEqBandParameters::create(bs);QVERIFY(band);
+            const auto eq=dsp::DynamicEqParameters::create({*band.value()});QVERIFY(eq);
+            const auto ts=dsp::TransientShaperParameters::create(0.5,-1.0);QVERIFY(ts);
+            oracleEdits.push_back({canonical::Slot::dynamic_eq,base->bindings[2].instance_id,*eq.value(),false});
+            oracleEdits.push_back({canonical::Slot::transient,base->bindings[3].instance_id,*ts.value(),false});
+        }
         const auto oracle=retainedMbeq?canonical::draft_by_instance(*base,oracleEdits):canonical::draft(*base,oracleEdits);QVERIFY(oracle);
         const auto goldRequest=render::RenderRequest::create(source.value()->view(),source.value()->view().absolute_range(),
             oracle->chain,oracle->bindings,*block.value());QVERIFY(goldRequest);
         const auto gold=render::render_preview(*goldRequest.value(),*base->registry);QVERIFY(gold);
-        const std::string fixture=allDomains?(measuredControl?"v3-all-domain-control":"v3-all-domain-predictive"):holdout?(measuredControl?"v3-stereo-holdout-control":"v3-stereo-holdout-predictive"):measuredControl?"v3-joint-stereo-measured-control":reduceModel?"v3-joint-stereo-reduced":reflectProbe?"v3-joint-stereo-reflected":anchorRecovery?"v3-joint-stereo-anchor-recovery":stereoBandLimited?"v3-joint-stereo-bandlimited":stereoContraction?"v3-joint-stereo-contraction":stereoActuator?"v3-joint-stereo-actuator":nonlinear==5?"v3-joint-stereo-ts":nonlinear==6?"v3-joint-stereo-deq":nonlinear==7?"v3-joint-stereo-peq-deq-ts":nonlinear==1?"v3-joint-retained-ts":nonlinear==2?"v3-joint-retained-deq":nonlinear==3?"v3-joint-retained-peq-deq-ts":retainedMbeq?"v3-joint-retained-mbeq":retainedPeq?"v3-joint-retained-peq":transientRich?"v3-joint-transient-rich":"v3-joint-gain-compressor";
+        const std::string fixture=sevenAxes?(measuredControl?"v3-seven-axis-control":"v3-seven-axis-predictive"):allDomains?(measuredControl?"v3-all-domain-control":"v3-all-domain-predictive"):holdout?(measuredControl?"v3-stereo-holdout-control":"v3-stereo-holdout-predictive"):measuredControl?"v3-joint-stereo-measured-control":reduceModel?"v3-joint-stereo-reduced":reflectProbe?"v3-joint-stereo-reflected":anchorRecovery?"v3-joint-stereo-anchor-recovery":stereoBandLimited?"v3-joint-stereo-bandlimited":stereoContraction?"v3-joint-stereo-contraction":stereoActuator?"v3-joint-stereo-actuator":nonlinear==5?"v3-joint-stereo-ts":nonlinear==6?"v3-joint-stereo-deq":nonlinear==7?"v3-joint-stereo-peq-deq-ts":nonlinear==1?"v3-joint-retained-ts":nonlinear==2?"v3-joint-retained-deq":nonlinear==3?"v3-joint-retained-peq-deq-ts":retainedMbeq?"v3-joint-retained-mbeq":retainedPeq?"v3-joint-retained-peq":transientRich?"v3-joint-transient-rich":"v3-joint-gain-compressor";
         const a::OfflineProductOwnerStamp stamp{81U,82U,83U,fixture,"source",fixture,"reference"};
         const auto common=a::build_current_native_common_analysis_spec(48000,48000,true);
         QVERIFY(common);
@@ -2059,11 +2071,21 @@ private slots:
                 QVERIFY(!canonical::search_coordinates(*base,*stereoCenter,stereoReqs,48000,allow));
                 allow.allow_payload_change[1]=true;
             }
+            if(sevenAxes){
+                const auto& eq=std::get<dsp::DynamicEqParameters>(base->bindings[2].parameters);
+                stereoReqs.push_back({canonical::Slot::dynamic_eq,base->bindings[2].instance_id,F::range_db,eq.bands().front().spec().band_id,{},{}});
+                stereoReqs.push_back({canonical::Slot::transient,base->bindings[3].instance_id,F::attack_amount_db,{},{},{}});
+                QVERIFY(!canonical::search_coordinates(*base,*stereoCenter,stereoReqs,48000,allow));
+                allow.allow_payload_change[2]=true;
+                QVERIFY(!canonical::search_coordinates(*base,*stereoCenter,stereoReqs,48000,allow));
+                allow.allow_payload_change[3]=true;
+            }
             const auto stereoInv=canonical::search_coordinates(*base,*stereoCenter,stereoReqs,48000,allow);
             QVERIFY(stereoInv);
             std::vector<double> radii{0.75,0.75,0.20,stereoContraction?0.25:0.50};
             if(stereoBandLimited)radii.push_back(5.0);
             if(allDomains)radii.push_back(0.75);
+            if(sevenAxes){radii.push_back(0.5);radii.push_back(0.5);}
             const auto axes=radii.size();
             const auto probes=v3::multi_secant_probes(*base,*stereoCenter,*stereoInv,radii);
             QVERIFY(probes&&probes->size()==axes+1U);
@@ -2081,9 +2103,17 @@ private slots:
                 if(allDomains){
                     const auto& eq=std::get<dsp::ParametricEqParameters>(d.bindings[1].parameters);
                     const auto& bell=std::get<dsp::BellPayload>(eq.bands().front().payload());
-                    QVERIFY(std::abs(bell.gain_db-(-2.0+(k==axes?0.75:0.0)))<1e-8);
+                    QVERIFY(std::abs(bell.gain_db-(-2.0+(k==(sevenAxes?axes-2U:axes)?0.75:0.0)))<1e-8);
                     QCOMPARE(bell.frequency_hz,3000.0);
                     QCOMPARE(bell.q,1.4);
+                }
+                if(sevenAxes){
+                    const auto& eq=std::get<dsp::DynamicEqParameters>(d.bindings[2].parameters);
+                    const auto& ts=std::get<dsp::TransientShaperParameters>(d.bindings[3].parameters);
+                    QVERIFY(std::abs(eq.bands().front().spec().control.range_db-(-2.0+(k==6U?0.5:0.0)))<1e-8);
+                    QCOMPARE(eq.bands().front().spec().control.threshold_dbfs,-35.0);
+                    QVERIFY(std::abs(ts.attack_amount_db()-(2.0+(k==7U?0.5:0.0)))<1e-8);
+                    QCOMPARE(ts.sustain_amount_db(),-1.0);
                 }
                 if(stereoBandLimited){
                     QVERIFY(m.mono_bass_mode()==dsp::MonoBassMode::LR24);
@@ -2107,7 +2137,7 @@ private slots:
             }
             const auto result=v3::run_multi_secant_round(*base,*stereoCenter,*stereoInv,radii,allow,owners,*pair.value(),
                 *fixed,spec,generation,amount,requested,0.0,nullptr,alternatives,reflectProbe,reduceModel,measuredControl);
-            QVERIFY(result&&!result->authorizes_apply()&&result->active_retained==(allDomains?2U:3U));
+            QVERIFY(result&&!result->authorizes_apply()&&result->active_retained==(sevenAxes?0U:allDomains?2U:3U));
             const auto& rr=result->result;
             QVERIFY(rr.claims>=1U&&rr.claims<=axes+2U+alternatives.size()+(reflectProbe?1U:0U)&&rr.trials.size()==rr.claims);
             QVERIFY(rr.receipts<=rr.claims&&rr.fresh_attempts<=1U&&!rr.cancelled);
@@ -2179,9 +2209,16 @@ private slots:
                 if(allDomains){
                     const auto& eq=std::get<dsp::ParametricEqParameters>(result->nomination->draft.bindings[1].parameters);
                     const auto& bell=std::get<dsp::BellPayload>(eq.bands().front().payload());
-                    qInfo("V3_ALL_DOMAIN_MODEL case=%d tonal_cells=%zu peq_fraction=%.12g peq_gain=%.12g",nonlinear,result->nomination->cells[0],result->nomination->fractions.back(),bell.gain_db);
+                    qInfo("V3_ALL_DOMAIN_MODEL case=%d tonal_cells=%zu peq_fraction=%.12g peq_gain=%.12g",nonlinear,result->nomination->cells[0],result->nomination->fractions[sevenAxes?4U:axes-1U],bell.gain_db);
                 }
-                for(std::size_t k=allDomains?2U:1U;k<=3U;++k){
+                if(sevenAxes){
+                    const auto& eq=std::get<dsp::DynamicEqParameters>(result->nomination->draft.bindings[2].parameters);
+                    const auto& ts=std::get<dsp::TransientShaperParameters>(result->nomination->draft.bindings[3].parameters);
+                    qInfo("V3_SEVEN_AXIS_MODEL case=%d deq_fraction=%.12g ts_fraction=%.12g deq_range=%.12g ts_attack=%.12g",nonlinear,
+                        result->nomination->fractions[5],result->nomination->fractions[6],
+                        eq.bands().front().spec().control.range_db,ts.attack_amount_db());
+                }
+                for(std::size_t k=sevenAxes?4U:allDomains?2U:1U;k<=3U;++k){
                     QVERIFY(result->nomination->draft.bindings[k]==base->bindings[k]);
                     QVERIFY(result->nomination->draft.chain.instances()[k]==base->chain.instances()[k]);
                 }
