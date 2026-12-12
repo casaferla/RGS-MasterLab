@@ -6,7 +6,15 @@ namespace rgsml::app::l3_automatch::engine_v3 {
 
 // Single host-owned budget: anchor, N independent probes, optional
 // nomination and one terminal fresh replay. Research-only.
+struct MultiSecantTrialSafety final {
+    bool available{},peak_pass{},protected_pass{},stereo_required{},stereo_pass{};
+    int peak_reason{-1},protected_reason{-1},stereo_reason{-1},low_end_ordinal{-1};
+    std::array<std::size_t,27> protected_vetoes{};
+    std::optional<double> full_peak;
+};
 struct MultiSecantRound final {
+    std::vector<MultiSecantTrialSafety> trial_safety;
+    bool swapped_ticket_refused{};
     AdaptiveGainRound result;
     std::optional<MultiSecantNomination> nomination;
     std::array<std::optional<double>,4> measured_domain_loss{};
@@ -60,14 +68,30 @@ struct MultiSecantRound final {
         const auto evidence=c::evaluate_host_native_trial(baseline,draft,owners,originals,fixed,spec,generation,
             amount,requested,ceiling,true,*context,cancellation);
         AdaptiveGainTrial row;Receipt retained;
+        MultiSecantTrialSafety diagnostic;
         if(evidence){
+            const auto& safety=evidence->safety;
+            diagnostic.available=true;
+            diagnostic.peak_pass=safety.peak.passes();
+            diagnostic.protected_pass=safety.protected_k.is_admissible();
+            diagnostic.stereo_required=safety.stereo_required;
+            diagnostic.stereo_pass=!safety.stereo_required||(safety.stereo&&safety.stereo->passes_hard_gate());
+            diagnostic.peak_reason=static_cast<int>(safety.peak.reason);
+            diagnostic.protected_reason=static_cast<int>(safety.protected_k.reason);
+            if(safety.stereo){
+                diagnostic.stereo_reason=static_cast<int>(safety.stereo->reason);
+                if(safety.stereo->low_end_cutoff_ordinal)
+                    diagnostic.low_end_ordinal=static_cast<int>(*safety.stereo->low_end_cutoff_ordinal);
+            }
+            if(evidence->protection_shadow)diagnostic.protected_vetoes=evidence->protection_shadow->strict_vetoes;
+            diagnostic.full_peak=evidence->full_m16_peak;
             row.measured=evidence->target.valid_measured();
             row.balanced_target=m10_frozen::balanced_native_target_loss(fixedCost,evidence->target);
             if(evidence->admissible_diagnostic()){
                 retained=receipts.retain(*evidence);row.admitted=static_cast<bool>(retained);
             }
         }
-        out.trials.push_back(row);return retained;
+        out.trials.push_back(row);run.trial_safety.push_back(diagnostic);return retained;
     };
     const auto finish=[&]{
         out.claims=budget.issued();out.receipts=receipts.size();
@@ -100,6 +124,10 @@ struct MultiSecantRound final {
         if(receipt)tickets.push_back(receipt->ticket);
     }
     if(!stopped()&&tickets.size()==n+1U){
+        auto swapped=tickets;std::swap(swapped[1],swapped[2]);
+        run.swapped_ticket_refused=!nominate_multi_secant(baseline,center,inventory,radii,allowed,owners,fixed,
+            *context,receipts,swapped,cancellation);
+        if(!run.swapped_ticket_refused)return {};
         run.nomination=nominate_multi_secant(baseline,center,inventory,radii,allowed,owners,fixed,
             *context,receipts,tickets,cancellation);
         if(run.nomination&&!stopped()){
@@ -108,7 +136,7 @@ struct MultiSecantRound final {
         }
     }
     finish();
-    if(budget.denied()||out.claims!=out.trials.size())return {};
+    if(budget.denied()||out.claims!=out.trials.size()||run.trial_safety.size()!=out.trials.size())return {};
     if(out.cancelled||!(best.balanced_target<*fixedBalanced))return run;
     out.selected=bestIndex;run.measured_domain_loss=bestReceipt->target.domain_loss;
     receipts.clear();++out.fresh_attempts;
