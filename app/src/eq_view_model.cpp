@@ -1,6 +1,7 @@
 #include "eq_view_model.hpp"
 
 #include <rgsml/dsp/module_registry.hpp>
+#include <rgsml/dsp/multiband_eq_defaults.hpp>
 #include <rgsml/dsp/parametric_eq_response.hpp>
 
 #include <QUuid>
@@ -715,6 +716,22 @@ void EqViewModel::redo()
 void EqViewModel::resetToFlat()
 {
     if(!editor_authority_current())return;
+    const auto& native=active_chain_state().native_mbeq_instance_id();
+    if(multiband_&&native&&*native==instance_id()){
+        const auto* authoritative=active_chain_state().parameters_for_instance<dsp::MultiBandEqParameters>(*native);
+        if(!authoritative)return;
+        if(dsp::is_native_mbeq_neutral(*authoritative)&&bypass())return;
+        const auto prior=capture_current_snapshot();
+        std::vector<core::Uuid> ids;
+        for(const auto& band:authoritative->bands())ids.push_back(band.band_id());
+        while(ids.size()<32U)ids.push_back(idGenerator_());
+        const auto neutral=dsp::native_mbeq_neutral(ids);
+        if(!neutral||!write_eq(dsp::ModuleParameterPayload{*neutral.value()},true))return;
+        push_undo_snapshot(prior);
+        refreshFromAuthority();
+        request_preview();
+        return;
+    }
     if (is_canonical_flat(committedBands_) && !bypass()) {
         return; // Already canonical Flat AND not bypassed: true no-op
     }
@@ -744,6 +761,13 @@ void EqViewModel::resetToFlat()
 void EqViewModel::resetForNewSource()
 {
     if(!instance_current())return;
+    const auto& native=active_chain_state().native_mbeq_instance_id();
+    if(multiband_&&native&&*native==instance_id()){
+        resetToFlat();
+        undoStack_.clear();redoStack_.clear();
+        emit changed();
+        return;
+    }
     const auto defaultId = idGenerator_();
     const auto nextDraft = make_default_band(defaultId);
     const auto firstBandParam = make_band_parameters(nextDraft, max_frequency_hz());
