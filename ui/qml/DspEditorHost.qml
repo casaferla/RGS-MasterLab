@@ -72,10 +72,8 @@ Rectangle {
     // Informative click affordance; final consent remains in native M18.
     property bool masterExportAutoReturnAvailable: false
     property int masterExportFormatIndex: 0
-    // A result is retained by the native M18 transaction until explicit ACK.
-    // Track one actual active worker to reveal the inline receipt after it
-    // finishes, without opening any separate modal window.
-    property bool m18SawActiveExport: false
+    // Native receipt survives closing the panel. Never reopen it on a
+    // worker completion or selection change: only the WAV Export button.
     readonly property bool m18ReceiptReady: root.masterExportModel
         && root.masterExportModel.canAcknowledge
     readonly property bool m18ExportFailed: root.masterExportModel
@@ -84,19 +82,6 @@ Rectangle {
         && !!root.masterExportModel && root.masterExportModel.canExport
     readonly property bool m18ExportActive: root.isLimiterEditor
         && !!root.masterExportModel && root.masterExportModel.exportInProgress
-    Connections {
-        target: root.masterExportModel
-        function onChanged() {
-            const model = root.masterExportModel
-            if (!model || !root.isLimiterEditor) return
-            if (model.exportInProgress) {
-                root.m18SawActiveExport = true
-            } else if (root.m18SawActiveExport && model.canAcknowledge) {
-                root.m18SawActiveExport = false
-                rateTimePopup.open()
-            }
-        }
-    }
     readonly property bool canListenPreparedMaster: root.isLimiterEditor
         && !root.monitorExclusive && !!root.terminalMonitorViewModel
         && root.terminalMonitorViewModel.canInstall
@@ -179,6 +164,14 @@ Rectangle {
     // Dynamics Copper when truly active; do not recolor the M16 module.
     readonly property bool isLimiterEditor: root.activeModule
         ? root.activeModule.editorContentKey === "TRUE_PEAK_LIMITER" : false
+    readonly property string selectedChainIdentity: root.adapterModel && root.adapterModel.activeModule
+        ? String(root.adapterModel.activeModule.instanceId) : ""
+    function closeWavExportPanel() {
+        if (rateTimePopup.opened || rateTimePopup.visible) rateTimePopup.close()
+    }
+    onIsLimiterEditorChanged: if (!isLimiterEditor) closeWavExportPanel()
+    onSelectedChainIdentityChanged: closeWavExportPanel()
+    onVisibleChanged: if (!visible) closeWavExportPanel()
     readonly property bool isMeterEditor: root.activeModule
         ? root.activeModule.editorContentKey === "TRUE_PEAK_METER" : false
     readonly property bool isM19AnalysisEditor: root.activeModule
@@ -1220,24 +1213,13 @@ Rectangle {
     // M17 popover uses the SAME copper/teal family rule and Studio controls
     // as the parent editor, not a separate accent palette. Memory is a measured
     // per-rate PCM/FIR LOWER BOUND, not peak process RSS or DSP reserve.
-    Popup {
+    StudioEditorPopup {
         id: rateTimePopup
         objectName: "m17RateTimePopup"
         parent: root
-        modal: false
-        focus: true
-        padding: 0
-        width: Math.min(458, root.width - 16)
-        x: Math.max(8, root.width - width - 8)
-        // The popup MUST sit below the action row, not over the Rate &
-        // WAV Export button. The popup overlay must never consume its second click.
-        y: m17ControlsRow.mapToItem(root, 0, m17ControlsRow.height).y + 6
-        // Fixed fit at the 1184x688 Product minimum. No Flickable, scroll
-        // view, deferred button or increased editor minimum dimensions.
-        height: Math.max(120, Math.min(345, root.height - y - 8))
-        // Button toggles open/closed; X and Escape are the other exits.
-        // CloseOnPressOutside can consume the button click then re-open.
-        closePolicy: Popup.CloseOnEscape
+        // Preserve the actual action-row anchor at every editor size.
+        topInset: m17ControlsRow.mapToItem(root, 0, m17ControlsRow.height).y + 6
+        panelAccent: root.isLimiterEditor ? root.activeFamilyAccent : "#6CBCCF"
         onOpened: if (root.memoryAdvisor) root.memoryAdvisor.refresh()
         readonly property int selectedRateIndex: root.masterRateState
             ? [44100, 48000, 88200, 96000, 176400, 192000]
@@ -1246,36 +1228,6 @@ Rectangle {
             && selectedRateIndex >= 0
             && root.memoryAdvisor.recommendations.length === 6
             ? root.memoryAdvisor.recommendations[selectedRateIndex] : null
-        background: Rectangle {
-            radius: 7
-            color: "#101F30"
-            border.color: "#27465F"
-            border.width: 1
-            // The copper stroke follows the *rounded* outer frame,
-            // eliminating the displaced square-ended line at 150% DPI.
-            Canvas {
-                id: copperTopArc
-                anchors.fill: parent
-                onPaint: {
-                    const c = getContext("2d")
-                    c.clearRect(0, 0, width, height)
-                    c.beginPath()
-                    c.moveTo(1, 7)
-                    c.quadraticCurveTo(1, 1, 7, 1)
-                    c.lineTo(width - 7, 1)
-                    c.quadraticCurveTo(width - 1, 1, width - 1, 7)
-                    c.lineWidth = 2
-                    c.strokeStyle = root.activeFamilyAccent.toString()
-                    c.stroke()
-                }
-                Connections {
-                    target: root
-                    function onActiveFamilyAccentChanged() {
-                        copperTopArc.requestPaint()
-                    }
-                }
-            }
-        }
         contentItem: Item {
             objectName: "m17RateTimePanel"
             clip: true
@@ -1296,34 +1248,14 @@ Rectangle {
                         font.weight: Font.DemiBold
                     }
                     Item { Layout.fillWidth: true }
-                    Button {
+                    StudioEditorPopupClose {
                         objectName: "m17RatePanelClose"
-                        text: "×"
-                        implicitWidth: 25
-                        implicitHeight: 22
-                        padding: 0
                         onClicked: rateTimePopup.close()
                         Accessible.name: "Close WAV export settings"
                         ToolTip.text: "Close WAV export settings."
                         ToolTip.visible: hovered && panelCloseDwell.ready
                         ToolTip.delay: 0
-                        StudioTooltipDwell {
-                            id: panelCloseDwell
-                            anchors.fill: parent
-                        }
-                        contentItem: Text {
-                            text: "×"
-                            font.family: "Segoe UI"
-                            font.pixelSize: 14
-                            color: "#DDE6F3"
-                            horizontalAlignment: Text.AlignHCenter
-                            verticalAlignment: Text.AlignVCenter
-                        }
-                        background: Rectangle {
-                            color: "#142B3C"
-                            radius: 4
-                            border.color: "#33526B"
-                        }
+                        StudioTooltipDwell { id: panelCloseDwell; anchors.fill: parent }
                     }
                 }
                 Text {
@@ -1802,9 +1734,8 @@ Rectangle {
                             selected: true
                             text: "OK"
                             onClicked: {
-                                if (root.masterExportModel
-                                    && root.masterExportModel.acknowledgeExport())
-                                    root.m18SawActiveExport = false
+                                if (root.masterExportModel)
+                                    root.masterExportModel.acknowledgeExport()
                             }
                             Accessible.name: "Acknowledge M18 WAV delivery result"
                             ToolTip.text: "Acknowledge the current WAV result to enable another export."
