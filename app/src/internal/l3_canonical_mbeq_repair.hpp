@@ -34,8 +34,16 @@ namespace rgsml::app::l3_automatch::canonical {
         const auto& change=delta->front();
         const auto* before=std::get_if<dsp::MultiBandEqParameters>(&change.before);
         const auto* after=std::get_if<dsp::MultiBandEqParameters>(&change.after);
-        if(!before||!after||!valid_mbeq_append_delta(change.before,change.after,change.prior_bypass,change.next_bypass)||
-           !append(change.instance,*after,before->bands().size()))return {};
+        if(!before||!after||!valid_mbeq_reuse_delta(change.before,change.after,
+            change.prior_bypass,change.next_bypass,base.native_mbeq==change.instance))return {};
+        if(change.prior_bypass){
+            for(const auto& b:after->bands()){
+                const auto* bell=std::get_if<dsp::BellPayload>(&b.payload());
+                if(bell&&bell->gain_db!=0.)
+                    requests.push_back({Slot::peq,change.instance,m09_frozen::NativeField::gain_db,b.band_id(),{},{}});
+            }
+            if(requests.empty())return {};
+        }else if(!append(change.instance,*after,before->bands().size()))return {};
     }
     return search_coordinates(base,parent,requests,sample_rate,permissions);
 }
