@@ -2209,6 +2209,7 @@ void AuditionSourceSelectorTest::rpDehumH1AsyncStereoLifecycle()
         auto pair=request->build(std::move(*ap2),0,0,.5,2*frames,4*frames,4*frames);
         QVERIFY(pair&&pair->current(selector,source,fanout,rev));
         QVERIFY(!pair->current_classified_origin(selector,source,fanout,rev));
+        QVERIFY(!pair->current_monitoring_identity(selector,source,fanout,rev));
         QVERIFY(!pair->current(selector,source,fanout,rev+1));
         QCOMPARE(resources.outstanding(),existing+2U);
         gq.invalidate();
@@ -2248,6 +2249,18 @@ void AuditionSourceSelectorTest::rpDehumH1AsyncStereoLifecycle()
         const auto origin=classifiedPair->current_classified_origin(selector,source,fanout,newRev);
         QVERIFY(origin&&origin->route==ReviewRoute::explicit_intent&&origin->ordinal==0U&&origin->revision==newRev);
         QVERIFY(!classifiedPair->current_classified_origin(selector,source,fanout,rev));
+        QVERIFY(!classifiedPair->current_monitoring_identity(selector,source,fanout,rev));
+        const auto identity=classifiedPair->current_monitoring_identity(selector,source,fanout,newRev);
+        const auto* monitor=classifiedPair->current(selector,source,fanout,newRev);
+        QVERIFY(identity&&monitor);
+        QVERIFY(identity->begin==monitor->begin&&identity->end==monitor->end&&
+            identity->channels==2U&&identity->native_rate==48000U&&identity->common_gain==.5);
+        std::array<std::span<const double>,2> aa{monitor->a[0],monitor->a[1]};
+        std::array<std::span<const double>,2> bb{monitor->b[0],monitor->b[1]};
+        const auto aDigest=rp_native_planar_pcm_sha256_v1(aa);
+        const auto bDigest=rp_native_planar_pcm_sha256_v1(bb);
+        QVERIFY(aDigest&&bDigest&&identity->a_digest==*aDigest&&identity->b_digest==*bDigest);
+        QVERIFY(identity->end-identity->begin==frames);
         QCOMPARE(resources.outstanding(),existing+2U);
         review.exact_human_intent=false;
         QVERIFY(gq.classify_current_review(0,newRev,ReviewRoute::explicit_intent,review)==ReviewState::abstain);
@@ -2258,6 +2271,7 @@ void AuditionSourceSelectorTest::rpDehumH1AsyncStereoLifecycle()
         gq.invalidate();
         QVERIFY(!classifiedPair->current(selector,source,fanout,newRev));
         QVERIFY(!classifiedPair->current_classified_origin(selector,source,fanout,newRev));
+        QVERIFY(!classifiedPair->current_monitoring_identity(selector,source,fanout,newRev));
         QVERIFY(!gq.capture_classified_ap2_request(0,newRev,ReviewRoute::explicit_intent,review));
         classifiedRequest.reset();classifiedPair.reset();
         QCOMPARE(resources.collect(),std::size_t{2});
