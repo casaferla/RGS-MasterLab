@@ -10,6 +10,7 @@
 #include "internal/engine_v3/measured_tonal_feedback.hpp"
 #include "internal/engine_v3/iterative_tonal_feedback.hpp"
 #include "internal/engine_v3/terminal_tonal_receipt_projection.hpp"
+#include "internal/engine_v3/joint_secant_nomination.hpp"
 #include "internal/l3_canonical_host_engine_result_shape.hpp"
 #include "internal/l3_canonical_gain_hypotheses.hpp"
 #include "internal/l3_canonical_headroom_gain.hpp"
@@ -2151,6 +2152,64 @@ private slots:
             QVERIFY(domainCells[d]>0U);
             qInfo("V3_STAGE_TRANSLATED_DOMAIN domain=%u cells=%zu max_coordinate_error=%.12g",d,domainCells[d],domainMax[d]);
         }
+        // Three independent native observations, same original inventory
+        // and objective. At most one extra measured secant proposal.
+        const auto gainOnlyEvidence=canonical::evaluate_host_native_trial(*base,stageTranslated->gain_only,
+            owners,*pair.value(),*fixed,spec,generation,amount,requested,0.0,true,*stageContext);
+        QVERIFY(gainOnlyEvidence&&gainOnlyEvidence->admissible_diagnostic());
+        canonical::HostReceiptStore<canonical::NativeDraftQualification> secantReceipts(4U);
+        QVERIFY(secantReceipts.retain(*stageEvidence)&&secantReceipts.retain(*gainOnlyEvidence)&&
+            secantReceipts.retain(*shiftedEvidence));
+        const std::array<std::string,3> secantTickets{stageEvidence->ticket,gainOnlyEvidence->ticket,shiftedEvidence->ticket};
+        auto swappedTickets=secantTickets;std::swap(swappedTickets[1],swappedTickets[2]);
+        QVERIFY(!v3::nominate_joint_secant(*base,*center,*inv,0U,1U,0.75,allow,owners,*fixed,
+            *stageContext,secantReceipts,swappedTickets));
+        const std::atomic<bool> stopSecant{true};
+        QVERIFY(!v3::nominate_joint_secant(*base,*center,*inv,0U,1U,0.75,allow,owners,*fixed,
+            *stageContext,secantReceipts,secantTickets,&stopSecant));
+        const auto secant=v3::nominate_joint_secant(*base,*center,*inv,0U,1U,0.75,allow,owners,*fixed,
+            *stageContext,secantReceipts,secantTickets);
+        if(secant){
+            QVERIFY(!secant->authorizes_apply()&&secant->projections<=78U&&secant->predicted<secant->best_observed);
+            QVERIFY(std::abs(secant->gain_delta)<=0.75&&std::abs(secant->threshold_delta)<=0.75);
+            QVERIFY(secant->cells[0]>0U&&secant->cells[1]>0U&&secant->cells[3]>0U);
+            qInfo("V3_JOINT_SECANT projections=%zu refused=%zu gain=%.12g threshold=%.12g best_observed=%.12g predicted=%.12g cells=%zu/%zu/%zu/%zu",
+                secant->projections,secant->guard_refused,secant->gain_delta,secant->threshold_delta,
+                secant->best_observed,secant->predicted,secant->cells[0],secant->cells[1],secant->cells[2],secant->cells[3]);
+            const auto measuredSecant=canonical::evaluate_host_native_trial(*base,secant->draft,owners,*pair.value(),
+                *fixed,spec,generation,amount,requested,0.0,true,*stageContext);
+            const auto secantJ=measuredSecant?m10::balanced_native_target_loss(cost,measuredSecant->target):std::nullopt;
+            bool promoted=false,verifiedSecant=false;
+            if(measuredSecant&&measuredSecant->admissible_diagnostic()&&secantJ){
+                QVERIFY(secantReceipts.retain(*measuredSecant));
+                const auto permitted=canonical::direct_endpoint_permissions(allow,assessment.corrective);
+                const canonical::EngineFinalProposal candidateOffer{{*center,stageEvidence->ticket},
+                    {secant->draft,measuredSecant->ticket},*inv};
+                const auto assessedSecant=canonical::assess_host_final_proposal(candidateOffer,*base,owners,*fixed,
+                    *stageContext,permitted,secantReceipts);
+                QVERIFY(assessedSecant);
+                promoted=*secantJ<secant->best_observed;
+                for(const auto* control:{&stageTranslated->gain_only,&stageTranslated->translated}){
+                    const auto& ticket=control==&stageTranslated->gain_only?gainOnlyEvidence->ticket:shiftedEvidence->ticket;
+                    const canonical::EngineFinalProposal controlOffer{{*center,stageEvidence->ticket},{*control,ticket},*inv};
+                    const auto assessedControl=canonical::assess_host_final_proposal(controlOffer,*base,owners,*fixed,
+                        *stageContext,permitted,secantReceipts);
+                    QVERIFY(assessedControl);
+                    const auto choice=canonical::choose_final_diagnostic(assessedControl->candidate_total,assessedSecant->candidate_total);
+                    promoted=promoted&&choice&&*choice==canonical::SearchFinalChoice::refined;
+                }
+                const auto anchorChoice=canonical::choose_final_diagnostic(assessedSecant->anchor_total,assessedSecant->candidate_total);
+                promoted=promoted&&anchorChoice&&*anchorChoice==canonical::SearchFinalChoice::refined;
+                if(promoted){
+                    const auto replay=canonical::FreshNativeReplay::execute(*base,secant->draft,*measuredSecant,owners,
+                        *pair.value(),*fixed,spec,generation,amount,requested,0.0,true,nullptr);
+                    verifiedSecant=replay&&replay->conformance().native_numerical_evidence_passed();
+                }
+            }
+            qInfo("V3_JOINT_SECANT_NATIVE claims=4 measured=%d admitted=%d promoted=%d fresh=%d verified=%d Jbalanced=%.12g",
+                secantJ?1:0,measuredSecant&&measuredSecant->admissible_diagnostic()?1:0,promoted?1:0,
+                promoted?1:0,verifiedSecant?1:0,secantJ.value_or(std::numeric_limits<double>::quiet_NaN()));
+        }else qInfo("V3_JOINT_SECANT unavailable=1");
         QVERIFY(stageReceipts.retain(*stageEvidence));
         QVERIFY(!v3::predict_terminal_mbeq_from_receipt(*base,*center,owners,*fixed,*stageContext,
             stageReceipts,stageEvidence->ticket,*stageEq.value()));
