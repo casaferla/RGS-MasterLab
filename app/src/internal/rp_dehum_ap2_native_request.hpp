@@ -93,7 +93,7 @@ public:
         if(!first||channels<1||channels>2||view.absolute_range()!=tap_.stamp().source_range)return {};
         const auto frames=first.value()->size();
         const auto& region=search_->plans[ordinal_].plan.region;
-        if(!dsp::internal::dehum_t1_geometry_valid(region)||
+        if(!dsp::dehum_t1_geometry_valid(region)||
            static_cast<std::uint64_t>(region.source_frames)!=frames)return {};
         const auto begin=static_cast<std::size_t>(region.begin);
         const auto end=static_cast<std::size_t>(region.end);
