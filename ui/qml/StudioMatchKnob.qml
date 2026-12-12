@@ -16,6 +16,11 @@ Item {
     // independent. No drag, wheel or target/shortfall ring in this mode.
     property bool selectionMode: false
     property bool directEndpoint: false
+    // Noninteractive AutoHeal face: an activity arc, never a score.
+    property bool indicatorMode: false
+    property bool indicatorLit: false
+    property string indicatorGlyph: ""
+    property string indicatorText: ""
     readonly property bool pushControl: directEndpoint || selectionMode
     readonly property bool rotaryPointerVisible: !pushControl
     // Same state vocabulary and palette as TransportButton. The face is
@@ -57,7 +62,7 @@ Item {
     property real stepSize: 0.1
     property bool breathingEnabled: false
     property real breathingPhase: 0.72
-    readonly property bool breathingArcActive: breathingEnabled && fraction > 0
+    readonly property bool breathingArcActive: breathingEnabled && (indicatorMode ? indicatorLit : fraction > 0)
     readonly property real breathingArcOpacity: arcEnvelope.opacity * root.breathingPhase
     // Verified proximity and effective requested target share the
     // actual 0..100% reference-proximity scale. Stored Amount stays
@@ -223,7 +228,7 @@ Item {
         // unavailable or zero score can be actively evaluated.
         Rectangle {
             objectName: "autoMatchDirectActivityHalo"
-            visible: root.directEndpoint && root.breathingEnabled
+            visible: root.directEndpoint && root.breathingEnabled && !root.indicatorMode
             anchors.centerIn: parent
             width: parent.width * 0.96
             height: width
@@ -247,7 +252,7 @@ Item {
             const r = size * 0.392
             const start = Math.PI * 0.75
             const sweep = Math.PI * 1.5
-            const amount = root.fraction
+            const amount = root.indicatorMode ? (root.indicatorLit ? 1 : 0) : root.fraction
             ctx.lineCap = "round"
 
             // Continuous unlit base ring with lower 90-degree gap.
@@ -334,7 +339,7 @@ Item {
         id: arcEnvelope
         anchors.fill: parent
         opacity: root.breathingArcActive ? 1 : 0
-        visible: opacity > 0 && root.fraction > 0
+        visible: opacity > 0 && (root.indicatorMode ? root.indicatorLit : root.fraction > 0)
         Behavior on opacity { NumberAnimation { duration: 360; easing.type: Easing.InOutSine } }
         Canvas {
             id: breathingArc
@@ -347,10 +352,11 @@ Item {
                 const ctx = getContext("2d")
                 ctx.reset()
                 ctx.clearRect(0, 0, width, height)
-                if (root.fraction <= 0) return
+                const amount = root.indicatorMode ? (root.indicatorLit ? 1 : 0) : root.fraction
+                if (amount <= 0) return
                 const size = Math.min(width, height)
                 const start = Math.PI * 0.75
-                const end = start + Math.PI * 1.5 * root.fraction
+                const end = start + Math.PI * 1.5 * amount
                 const r = size * 0.414
                 ctx.lineCap = "butt"
                 ctx.strokeStyle = root.accentColor
@@ -374,7 +380,7 @@ Item {
         objectName: "autoMatchCenterReadout"
         width: parent.width * (root.directEndpoint ? 0.76 : 0.39)
         height: parent.height * (root.directEndpoint ? 0.44 : 0.36)
-        visible: root.pushControl || root.showAchieved
+        visible: !root.indicatorMode && (root.pushControl || root.showAchieved)
         horizontalAlignment: Text.AlignHCenter
         verticalAlignment: Text.AlignVCenter
         font.family: "Segoe UI"
@@ -388,6 +394,26 @@ Item {
             ? (root.endpointMeasured ? Number(root.endpointValue).toFixed(0) : (root.endpointStage.length > 0 ? "—" : (root.selectionMixed ? "·" : root.selectionOn ? "ON" : "OFF")))
             : Number(root.achievedValue).toFixed(0)
     }
+        StudioIcon {
+            anchors.centerIn: parent
+            width: parent.width * 0.43
+            height: width
+            visible: root.indicatorMode && root.indicatorGlyph.length > 0
+            kind: root.indicatorGlyph
+            strokeColor: root.indicatorLit ? root.accentColor : "#8295A1"
+            fillColor: strokeColor
+            strokeWidth: 1.1
+            glowEnabled: root.indicatorLit && root.breathingEnabled
+        }
+        Text {
+            anchors.centerIn: parent
+            visible: root.indicatorMode && root.indicatorText.length > 0
+            text: root.indicatorText
+            color: root.indicatorLit ? root.accentColor : "#8295A1"
+            font.family: "Segoe UI"
+            font.weight: Font.DemiBold
+            font.pixelSize: Math.max(10, Math.round(root.width * 0.24))
+        }
     } // movingFace
     function directReliefValid() {
         return directEndpoint && !rotaryPointerVisible && directSocket.visible && directSidewall.visible
@@ -399,6 +425,8 @@ Item {
             && directSidewall.y > directBevel.y
             && directTravel >= 2 && directTravel <= 4
     }
+    onIndicatorModeChanged: { dial.requestPaint(); breathingArc.requestPaint() }
+    onIndicatorLitChanged: { dial.requestPaint(); breathingArc.requestPaint() }
     onSelectionModeChanged: { dial.requestPaint(); breathingArc.requestPaint() }
     onBreathingEnabledChanged: dial.requestPaint()
     onSelectionOnChanged: dial.requestPaint()
