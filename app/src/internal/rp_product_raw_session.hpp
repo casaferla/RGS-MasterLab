@@ -4,8 +4,8 @@
 #include <rgsml/audio/source_resource.hpp>
 
 namespace rgsml::app::internal {
-// Explicit development Product retention mode, NOT default or global
-// allocation authority. M18 still owns actual SOURCE mutation. Fresh OS
+// Guarded native Product RAW retention, including the ordinary EXE path.
+// NOT global allocation or correction authority. M18 owns SOURCE mutation. Fresh OS
 // samples and conservative margins are not hard allocation guarantees.
 // Independent worker ledgers remain; measure actual process overhead
 // and resource coexistence before enabling by default.
