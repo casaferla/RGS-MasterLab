@@ -75,7 +75,7 @@ QString GainViewModel::gain_db_text() const
 {
     // The prominent applied gain readout is authority-only. A rejected
     // numeric field draft must NEVER replace an actual DSP parameter.
-    return QString::number(gain_db(), 'f', 1);
+    return QString::number(gain_db(), 'f', 3);
 }
 
 QString GainViewModel::draft_gain_db_text() const
