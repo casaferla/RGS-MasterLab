@@ -31,6 +31,7 @@ private slots:
     void testNoOpCommitCreatesNoHistoryOrExtraPreview();
     void testInvalidInputCreatesNoHistory();
     void testInvalidDraftCannotReplaceAppliedReadoutOrTriggerDoublePreview();
+    void fixedGainPresentationPreservesExactAuthority();
     void testNewEditAfterUndoClearsRedo();
     void testResetToDefaultIsUndoableWhenChanged();
     void testNewSourceAndRefreshClearHistory();
@@ -456,32 +457,56 @@ void GainViewModelTest::testInvalidDraftCannotReplaceAppliedReadoutOrTriggerDoub
     GainViewModel vm;
     QVERIFY(vm.setGainDbText(QStringLiteral("3.0")));
     QCOMPARE(vm.gain_db(),3.0);
-    QCOMPARE(vm.gain_db_text(),QStringLiteral("3.0"));
+    QCOMPARE(vm.gain_db_text(),QStringLiteral("3.000"));
     const quint64 beforeInvalid=vm.preview_generation();
     QVERIFY(!vm.setGainDbText(QStringLiteral("not-a-number")));
     QCOMPARE(vm.gain_db(),3.0);
-    QCOMPARE(vm.gain_db_text(),QStringLiteral("3.0"));
+    QCOMPARE(vm.gain_db_text(),QStringLiteral("3.000"));
     QCOMPARE(vm.draft_gain_db_text(),QStringLiteral("not-a-number"));
     QCOMPARE(vm.preview_generation(),beforeInvalid);
     QVERIFY(!vm.setGainDbText(QStringLiteral("")));
-    QCOMPARE(vm.gain_db_text(),QStringLiteral("3.0"));
+    QCOMPARE(vm.gain_db_text(),QStringLiteral("3.000"));
     QCOMPARE(vm.draft_gain_db_text(),QStringLiteral(""));
     QCOMPARE(vm.preview_generation(),beforeInvalid);
     // Escape: apply exact authoritative value as a NO-OP; no new preview.
-    QVERIFY(vm.setGainDbText(vm.gain_db_text()));
-    QCOMPARE(vm.gain_db_text(),QStringLiteral("3.0"));
-    QCOMPARE(vm.draft_gain_db_text(),QStringLiteral("3.0"));
+    QVERIFY(vm.setGainDb(vm.gain_db()));
+    QCOMPARE(vm.gain_db_text(),QStringLiteral("3.000"));
+    QCOMPARE(vm.draft_gain_db_text(),QStringLiteral("3.000"));
     QVERIFY(vm.validation_error().isEmpty());
     QCOMPARE(vm.preview_generation(),beforeInvalid);
     // Enter, followed by genuine blur, must not double-commit.
     QVERIFY(vm.setGainDbText(QStringLiteral("4.0")));
     const quint64 committed=vm.preview_generation();
     QCOMPARE(committed,beforeInvalid+1U);
-    QCOMPARE(vm.gain_db_text(),QStringLiteral("4.0"));
+    QCOMPARE(vm.gain_db_text(),QStringLiteral("4.000"));
     QVERIFY(vm.setGainDbText(QStringLiteral("4.0")));
     QCOMPARE(vm.preview_generation(),committed);
     vm.undo();
-    QCOMPARE(vm.gain_db_text(),QStringLiteral("3.0"));
+    QCOMPARE(vm.gain_db_text(),QStringLiteral("3.000"));
+}
+
+void GainViewModelTest::fixedGainPresentationPreservesExactAuthority()
+{
+    GainViewModel vm;
+    QCOMPARE(vm.gain_db_text(),QStringLiteral("0.000"));
+    QVERIFY(vm.setGainDbText(QStringLiteral("0.12512345")));
+    QCOMPARE(vm.gain_db(),0.12512345);
+    QCOMPARE(vm.gain_db_text(),QStringLiteral("0.125"));
+    const auto generation=vm.preview_generation();
+    QVERIFY(!vm.setGainDbText(QStringLiteral("invalid")));
+    QVERIFY(vm.setGainDb(vm.gain_db()));
+    QCOMPARE(vm.preview_generation(),generation);
+    QCOMPARE(vm.gain_db(),0.12512345);
+    QCOMPARE(vm.draft_gain_db_text(),QStringLiteral("0.125"));
+    QVERIFY(vm.setGainDb(1.0));
+    QCOMPARE(vm.gain_db_text(),QStringLiteral("1.000"));
+    vm.undo();
+    QCOMPARE(vm.gain_db(),0.12512345);
+    QCOMPARE(vm.gain_db_text(),QStringLiteral("0.125"));
+    vm.redo();
+    QCOMPARE(vm.gain_db_text(),QStringLiteral("1.000"));
+    vm.resetToDefault();
+    QCOMPARE(vm.gain_db_text(),QStringLiteral("0.000"));
 }
 
 }  // namespace
