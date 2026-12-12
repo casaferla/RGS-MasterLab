@@ -3017,6 +3017,9 @@ ApplicationWindow {
                                 }
                                 return true
                             }
+                            function statusPosForGrid() {
+                                return controlInset+profileStripHeight+stripGap+commonRowHeight+4
+                            }
                             function verifyAmountLayout() {
                                 if (!verifyWorkspaceShellGeometry() || !realRegionPanel.verifyRegionLayout()) return false
                                 if (commonControlShell) {
@@ -3031,6 +3034,15 @@ ApplicationWindow {
                                         || Math.abs(directMatchActions.width-processingProfileRow.width)>0.5
                                         || Math.abs(processingProfileRow.height-profileStripHeight)>0.5
                                         || Math.abs(directMatchActions.height-actionStripHeight)>0.5) return false
+                                    const statusPos = directMatchStatus.mapToItem(adaptiveContextWorkspace,0,0)
+                                    if (!directMatchStatus.visible || Math.abs(statusPos.x-(controlInset+commonMainWidth+8))>0.5
+                                        || Math.abs(statusPos.y-(controlInset+profileStripHeight+stripGap))>0.5
+                                        || Math.abs(directMatchStatus.width-(width-2*controlInset-commonMainWidth-8))>0.5
+                                        || Math.abs(directMatchStatus.height-commonRowHeight)>0.5) return false
+                                    for (let i=0;i<processingProfileButtons.count;++i) {
+                                        const slot=processingProfileButtons.itemAt(i)
+                                        if (!slot || slot.requestedSelected !== (!!root.appAutoMatchModel && root.appAutoMatchModel.processingProfileKey === slot.modelData.storageKey)) return false
+                                    }
                                     for (const action of [matchCancelAction,matchReviewAction,matchApplyAction]) {
                                         const pos=action.mapToItem(directMatchActions,0,0)
                                         if (!action.visible || action.width<=0 || pos.x < -0.5 || pos.y < -0.5
@@ -3070,9 +3082,20 @@ ApplicationWindow {
                                             || pos.y + control.height > height + 0.5 || control.width <= 0) return false
                                     }
                                     const actionsTop = directMatchActions.mapToItem(adaptiveContextWorkspace, 0, 0).y
+                                    const gridPos=commonDomainGrid.mapToItem(adaptiveContextWorkspace,0,0)
+                                    if (totalAmount.dialSize!==commonMainDiameter
+                                        || Math.abs(commonDomainGrid.width-2*commonRowHeight)>0.5
+                                        || Math.abs(commonDomainGrid.height-2*commonRowHeight)>0.5
+                                        || Math.abs(gridPos.x+commonDomainGrid.width/2-width/2)>0.5
+                                        || Math.abs(gridPos.y-(statusPosForGrid()))>0.5) return false
                                     for (let i = 0; i < amountDomains.count; ++i) {
                                         const control = amountDomains.itemAt(i)
                                         if (!control || !control.geometryValid(adaptiveContextWorkspace)
+                                            || control.dialSize!==commonDomainDiameter
+                                            || Math.abs(control.x-(i%2)*commonRowHeight)>0.5
+                                            || Math.abs(control.y-Math.floor(i/2)*commonRowHeight)>0.5
+                                            || Math.abs(control.width-commonRowHeight)>0.5
+                                            || Math.abs(control.height-commonRowHeight)>0.5
                                             || control.mapToItem(adaptiveContextWorkspace, 0, 0).y + control.height > actionsTop + 0.5) return false
                                     }
                                     return true
@@ -3612,8 +3635,11 @@ ApplicationWindow {
                                         || !rpWorkspaceHeading.visible || !rpWorkspaceHeading.visualValid
                                         || rpWorkspaceHeading.activeFocusOnTab) return false
                                     const cells = []
+                                    const grid=ahRadialPanel.mapToItem(adaptiveContextWorkspace,0,0)
                                     if (Math.abs(rpWorkspaceHeading.diameter-adaptiveContextWorkspace.commonMainDiameter)>0.5
-                                        || !directMatchStatus.visible || directMatchStatus.parent !== rpStatusHost) return false
+                                        || !directMatchStatus.visible || directMatchStatus.parent !== rpStatusHost
+                                        || Math.abs(grid.y-adaptiveContextWorkspace.statusPosForGrid())>0.5
+                                        || Math.abs(ahRadialPanel.height-2*adaptiveContextWorkspace.commonRowHeight)>0.5) return false
                                     for (let i=0; i<ahRadialIndicators.count; ++i) {
                                         const cell = ahRadialIndicators.itemAt(i)
                                         if (!cell || !cell.visible || cell.activeFocusOnTab || !cell.visualValid
@@ -3621,7 +3647,8 @@ ApplicationWindow {
                                             || cell.label !== displayLabel(modules[i].label)
                                             || !Qt.colorEqual(cell.moduleTint,modules[i].tint)
                                             || Math.abs(cell.diameter-adaptiveContextWorkspace.commonDomainDiameter)>0.5
-                                            || Math.abs(cell.y-(i<3?0:ahRadialPanel.cellHeight))>0.5) return false
+                                            || Math.abs(cell.y-(i<3?0:ahRadialPanel.cellHeight))>0.5
+                                            || Math.abs(cell.x-(i<3?i+0.5:i-3)*ahRadialPanel.cellWidth)>0.5) return false
                                         cells.push(cell)
                                     }
                                     for (let i=0; i<cells.length; ++i) {
