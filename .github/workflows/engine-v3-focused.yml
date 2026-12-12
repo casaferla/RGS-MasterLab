@@ -259,7 +259,7 @@ jobs:
           if (!(Select-String -Quiet -SimpleMatch 'V3_JOINT_NATIVE_SUMMARY claims=4' $report)) { throw 'V3_JOINT_POSITIVE_CLAIMS_MISSING' }
           if (!(Select-String -Quiet -SimpleMatch 'V3_STAGE_LOCAL_TONAL cells=' $report)) { throw 'V3_STAGE_LOCAL_TONAL_MISSING' }
           if (!(Select-String -Quiet -SimpleMatch 'V3_JOINT_SECANT ' $report)) { throw 'V3_JOINT_SECANT_MISSING' }
-          foreach ($case in @(1,2,3)) {
+          foreach ($case in @(1,2,3,5,6,7)) {
             if (!(Select-String -Quiet -SimpleMatch "V3_SECANT_RETAINED case=$case retained=" $report)) { throw "V3_SECANT_RETAINED_MISSING: $case" }
           }
           foreach ($domain in @(0,1,3)) {
