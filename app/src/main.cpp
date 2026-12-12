@@ -10,6 +10,7 @@
 #include "gold_selection_view_model.hpp"
 #include "live_spectrum_view_model.hpp"
 #include "mastering_chain_state.hpp"
+#include <rgsml/dsp/multiband_eq_defaults.hpp>
 #include "mastering_preview_controller.hpp"
 #include "playback_transport_view_model.hpp"
 #include <rgsml/analysis/live_spectrum_analyzer.hpp>
@@ -578,6 +579,26 @@ int main(int argc, char* argv[])
         auto staged=base.prepare_ordinary_additions_state(graph->chain,graph->bindings);
         if(!staged)return EXIT_FAILURE;
         masteringChainStateRes=std::move(staged);
+    }
+    // Historical explicit screenshot/P2 fixture paths retain their
+    // qualified topology; normal Product bootstrap uses the native bank.
+    if(mbeqShotDir.isEmpty()&&!manualMatchSmoke&&!p2GuiSmoke){
+        const auto newUuid=[](){
+            return *rgsml::core::Uuid::parse(
+                QUuid::createUuid().toString(QUuid::WithoutBraces).toStdString()).value();
+        };
+        std::array<rgsml::core::Uuid,32> ids;
+        for(auto& id:ids)id=newUuid();
+        const auto instance=rgsml::dsp::ModuleInstanceId::from_uuid(newUuid());
+        const auto payload=rgsml::dsp::native_mbeq_neutral(ids);
+        if(!instance||!payload)return EXIT_FAILURE;
+        masteringChainStateRes=rgsml::app::MasteringChainState::with_native_mbeq(
+            std::move(*masteringChainStateRes.value()),*instance.value(),*payload.value());
+        if(!masteringChainStateRes){
+            std::fprintf(stderr,"NATIVE_MBEQ_BOOTSTRAP_REFUSED=%s\n",
+                masteringChainStateRes.error()->message().c_str());
+            return EXIT_FAILURE;
+        }
     }
     auto masteringChainState = std::move(*masteringChainStateRes.value());
     // M17 has its own real MASTER/TERMINAL DSP segment, distinct from
