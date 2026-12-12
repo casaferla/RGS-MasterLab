@@ -579,6 +579,7 @@ jobs:
           if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report -Tail 80 | Write-Host }
           if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Totals:.* 0 failed,' -Quiet)) { throw 'L3_MBEQ_EDITOR_TEST_FAILURE' }
           if (!(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::multibandSelectedEditorOwns32BandsWithoutPrimaryMutation\(\)' -Quiet)) { throw 'L3_MBEQ_EDITOR_WITNESS_MISSING' }
+          if (!(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::testQFixedDisplayPreservesNativePrecision\(\)' -Quiet)) { throw 'L3_EQ_Q_FORMAT_WITNESS_MISSING' }
       - name: Checkout frozen V1 for short deterministic PE4 witness
         if: contains(github.event.head_commit.message, '[engine=fixture-parity]')
         uses: actions/checkout@v4
