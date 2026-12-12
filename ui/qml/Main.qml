@@ -76,7 +76,7 @@ ApplicationWindow {
     }
     readonly property int fixedContextColumnWidth: 245
     readonly property int fixedChainWidth: 164
-    readonly property int fixedContextHeight: 236
+    readonly property int fixedContextHeight: 284
     readonly property int fixedLeftColumnWidth: fixedContextColumnWidth + fixedChainWidth + 6
     readonly property color warning: "#F2B632"
     // The reference waveform is an independently cached WAV summary.
@@ -977,7 +977,7 @@ ApplicationWindow {
         // label and dial retain independent layout widths.
         readonly property int amountFieldWidth: 36
         property bool labelAbove: !directMode || amountIndex === 0
-        readonly property bool labelBelow: directMode && amountIndex > 0
+        readonly property bool labelBelow: directMode
         readonly property bool live: amountControl.matching
             && !!amountControl.amountStore && amountControl.amountStore.amountsEditable
             && (!amountControl.directMode || (!!root.appAutoMatchModel && root.appAutoMatchModel.canStart))
@@ -1046,8 +1046,7 @@ ApplicationWindow {
             const k = knobItem.mapToItem(panel, 0, 0)
             if (directMode) {
                 const l = lowerDomainLabel.mapToItem(panel,0,0)
-                return (amountIndex === 0 ? !lowerDomainLabel.visible
-                    : lowerDomainLabel.visible && !labelAbove && l.y >= k.y + knobItem.height - 0.5
+                return (lowerDomainLabel.visible && !labelAbove && l.y >= k.y + knobItem.height - 0.5
                         && l.y + lowerDomainLabel.height <= panel.height + 0.5
                         && lowerDomainLabel.text === amountLabel)
                     && knobItem.visible && !numericItem.visible && !numericItem.enabled
@@ -2897,6 +2896,11 @@ ApplicationWindow {
                             property string activeContextMode: "GOLD_AUTOMATCH"
                             readonly property bool matching: activeContextMode === "GOLD_AUTOMATCH"
                             readonly property bool directMatching: matching && root.endpointDirectMode
+                            readonly property bool commonControlShell: !matching || directMatching
+                            readonly property int controlInset: 7
+                            readonly property int profileStripHeight: 34
+                            readonly property int actionStripHeight: 24
+                            readonly property int stripGap: 4
                             readonly property var domainNames: ["Tonal", "Dynamics", "Stereo", "Loudness"]
                             readonly property var domainColors: ["#4E86C6", "#C4774A", "#4A9A88", "#D3AE66"]
 
@@ -3009,6 +3013,29 @@ ApplicationWindow {
                             }
                             function verifyAmountLayout() {
                                 if (!verifyWorkspaceShellGeometry() || !realRegionPanel.verifyRegionLayout()) return false
+                                if (commonControlShell) {
+                                    if (!processingProfileRow.visible || !directMatchActions.visible
+                                        || processingProfileRow.parent !== adaptiveContextWorkspace
+                                        || directMatchActions.parent !== adaptiveContextWorkspace
+                                        || Math.abs(processingProfileRow.x-controlInset)>0.5
+                                        || Math.abs(processingProfileRow.y-controlInset)>0.5
+                                        || Math.abs(directMatchActions.x-controlInset)>0.5
+                                        || Math.abs(directMatchActions.y+directMatchActions.height-(height-controlInset))>0.5
+                                        || Math.abs(processingProfileRow.width-(width-2*controlInset))>0.5
+                                        || Math.abs(directMatchActions.width-processingProfileRow.width)>0.5
+                                        || Math.abs(processingProfileRow.height-profileStripHeight)>0.5
+                                        || Math.abs(directMatchActions.height-actionStripHeight)>0.5) return false
+                                    if (!matching) {
+                                        for (let i=0;i<processingProfileButtons.count;++i) {
+                                            const slot=processingProfileButtons.itemAt(i)
+                                            if (!slot || slot.profileButton.enabled) return false
+                                        }
+                                        if (matchCancelAction.enabled || matchReviewAction.enabled || matchApplyAction.enabled) return false
+                                        const top=rpWorkspaceContent.mapToItem(adaptiveContextWorkspace,0,0).y
+                                        if (top < processingProfileRow.y+processingProfileRow.height-0.5
+                                            || top+rpWorkspaceContent.height>directMatchActions.y+0.5) return false
+                                    }
+                                }
                                 if (!matching) {
                                     return rpWorkspaceContent.visible && !amWorkspaceContent.visible
                                         && rpWorkspaceHeading.text === "AutoHeal"
@@ -3187,7 +3214,9 @@ ApplicationWindow {
                                 id: amWorkspaceContent
                                 visible: adaptiveContextWorkspace.matching
                                 anchors.fill: parent
-                                anchors.margins: 6
+                                anchors.margins: adaptiveContextWorkspace.commonControlShell ? adaptiveContextWorkspace.controlInset : 6
+                                anchors.topMargin: adaptiveContextWorkspace.directMatching ? adaptiveContextWorkspace.controlInset+adaptiveContextWorkspace.profileStripHeight+adaptiveContextWorkspace.stripGap : 6
+                                anchors.bottomMargin: adaptiveContextWorkspace.directMatching ? adaptiveContextWorkspace.controlInset+adaptiveContextWorkspace.actionStripHeight+adaptiveContextWorkspace.stripGap : 6
                                 spacing: adaptiveContextWorkspace.directMatching ? 4 : 2
                                 RowLayout {
                                     Layout.fillWidth: true
@@ -3202,7 +3231,7 @@ ApplicationWindow {
                                         hue: root.accent
                                         amountIndex: 0
                                         knobName: "totalMatchAmountKnob"
-                                        amountLabel: "Total Match"
+                                        amountLabel: adaptiveContextWorkspace.directMatching ? "Total" : "Total Match"
                                         labelAbove: false
                                         dialSize: adaptiveContextWorkspace.directMatching ? 74 : 66
                                         boxWidth: adaptiveContextWorkspace.directMatching ? 74 : 62
@@ -3210,16 +3239,17 @@ ApplicationWindow {
                                         Layout.fillHeight: true
                                     }
                                     Item {
+                                        id: matchStatusHost
                                         Layout.fillWidth: true
                                         Layout.fillHeight: true
                                         Text {
                                             id: adaptiveAmountTitle
                                             width: parent.width
-                                            y: 6
+                                            y: adaptiveContextWorkspace.directMatching ? directMatchStatus.y - height - 4 : 6
                                             text: adaptiveContextWorkspace.directMatching
-                                                ? (autoMatchAmounts.lastEndpointIndex < 0 ? "TOTAL MATCH %"
-                                                    : autoMatchAmounts.lastEndpointIndex === 0 ? "JOINT · TOTAL MATCH"
-                                                    : "SEQUENTIAL · " + adaptiveContextWorkspace.domainNames[autoMatchAmounts.lastEndpointIndex - 1].toUpperCase())
+                                                ? (autoMatchAmounts.lastEndpointIndex < 0 ? ""
+                                                    : autoMatchAmounts.lastEndpointIndex === 0 ? "Joint"
+                                                    : "Sequential · " + adaptiveContextWorkspace.domainNames[autoMatchAmounts.lastEndpointIndex - 1])
                                                 : adaptiveContextWorkspace.matching ? "TOTAL MATCH %" : "RESTORATION"
                                             color: root.textPrimary
                                             font.family: "Segoe UI"
@@ -3232,9 +3262,12 @@ ApplicationWindow {
                                         Row {
                                             id: processingProfileRow
                                             objectName: "processingProfileRow"
-                                            width: parent.width
-                                            height: 34
-                                            y: (adaptiveContextWorkspace.directMatching ? directMatchStatus.y : adaptiveStartAction.y) - height - 4
+                                            parent: adaptiveContextWorkspace.commonControlShell ? adaptiveContextWorkspace : matchStatusHost
+                                            x: adaptiveContextWorkspace.commonControlShell ? adaptiveContextWorkspace.controlInset : 0
+                                            width: parent.width - (adaptiveContextWorkspace.commonControlShell ? 2*adaptiveContextWorkspace.controlInset : 0)
+                                            height: adaptiveContextWorkspace.profileStripHeight
+                                            y: adaptiveContextWorkspace.commonControlShell ? adaptiveContextWorkspace.controlInset : adaptiveStartAction.y-height-4
+                                            z: 2
                                             spacing: 4
                                             Repeater {
                                                 id: processingProfileButtons
@@ -3258,7 +3291,7 @@ ApplicationWindow {
                                                     }
                                                     ToolTip.visible: profileDwell.ready
                                                     ToolTip.delay: 0
-                                                    ToolTip.text: modelData.title + (canSelect ? "\n" + modelData.hint + (requestedSelected ? "\nRequested. Click again for AUTO." : "\nClick to request at next safe batch.") : " — not available in this runtime")
+                                                    ToolTip.text: modelData.title + (canSelect ? "\n" + modelData.hint + (requestedSelected ? "\nRequested. Click again for AUTO." : "\nClick to request at next safe batch.") : (adaptiveContextWorkspace.matching ? " — not available in this runtime" : " — AutoHeal profile control not yet admitted"))
                                                     Button {
                                                         id: profilePlaceholder
                                                         objectName: modelData.key + "Button"
@@ -3367,8 +3400,8 @@ ApplicationWindow {
                                             visible: adaptiveContextWorkspace.directMatching
                                             width: parent.width
                                             height: 24
-                                            anchors.bottom: parent.bottom
-                                            anchors.bottomMargin: 2
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            anchors.verticalCenterOffset: 8
                                             readonly property var vm: root.appAutoMatchModel
                                             readonly property string activeDsp: vm && vm.evaluatingDspTypes ? vm.evaluatingDspTypes.join(", ") : ""
                                             readonly property string admission: vm && vm.directAdmissionText ? vm.directAdmissionText : ""
@@ -3437,41 +3470,46 @@ ApplicationWindow {
                                 RowLayout {
                                     id: directMatchActions
                                     objectName: "autoMatchDirectActions"
-                                    visible: adaptiveContextWorkspace.directMatching
-                                    Layout.fillWidth: true
-                                    Layout.minimumHeight: visible ? 24 : 0
-                                    Layout.preferredHeight: visible ? 24 : 0
-                                    Layout.maximumHeight: visible ? 24 : 0
+                                    parent: adaptiveContextWorkspace
+                                    visible: adaptiveContextWorkspace.commonControlShell
+                                    x: adaptiveContextWorkspace.controlInset
+                                    y: parent.height-adaptiveContextWorkspace.controlInset-height
+                                    width: parent.width-2*adaptiveContextWorkspace.controlInset
+                                    height: adaptiveContextWorkspace.actionStripHeight
+                                    z: 2
                                     spacing: 4
                                     StudioSegmentButton {
+                                        id: matchCancelAction
                                         objectName: "autoMatchDirectCancel"
                                         text: "Cancel"
                                         minimumControlWidth: 0
                                         Layout.fillWidth: true
                                         Layout.fillHeight: true
-                                        enabled: directMatchActions.visible && !!root.appAutoMatchModel && root.appAutoMatchModel.canCancel
-                                        onClicked: root.appAutoMatchModel.cancel()
+                                        enabled: adaptiveContextWorkspace.directMatching && !!root.appAutoMatchModel && root.appAutoMatchModel.canCancel
+                                        onClicked: if (adaptiveContextWorkspace.directMatching && enabled) root.appAutoMatchModel.cancel()
                                     }
                                     StudioSegmentButton {
+                                        id: matchReviewAction
                                         objectName: "autoMatchDirectReview"
                                         text: "Review"
                                         minimumControlWidth: 0
                                         Layout.fillWidth: true
                                         Layout.fillHeight: true
-                                        enabled: directMatchActions.visible && !!root.appAutoMatchModel && (root.appAutoMatchModel.canAdopt || autoMatchAmounts.historyAvailable)
+                                        enabled: adaptiveContextWorkspace.directMatching && !!root.appAutoMatchModel && (root.appAutoMatchModel.canAdopt || autoMatchAmounts.historyAvailable)
                                             && !root.monitorExclusive
-                                        onClicked: autoMatchAmounts.openResults()
+                                        onClicked: if (adaptiveContextWorkspace.directMatching && enabled) autoMatchAmounts.openResults()
                                     }
                                     StudioSegmentButton {
+                                        id: matchApplyAction
                                         objectName: "autoMatchDirectApply"
                                         text: "Apply"
                                         tone: "primary"
                                         minimumControlWidth: 0
                                         Layout.fillWidth: true
                                         Layout.fillHeight: true
-                                        enabled: directMatchActions.visible && !!root.appAutoMatchModel && root.appAutoMatchModel.canAdopt
+                                        enabled: adaptiveContextWorkspace.directMatching && !!root.appAutoMatchModel && root.appAutoMatchModel.canAdopt
                                             && !root.monitorExclusive
-                                        onClicked: root.appAutoMatchModel.adopt()
+                                        onClicked: if (adaptiveContextWorkspace.directMatching && enabled) root.appAutoMatchModel.adopt()
                                     }
                                 }
                             }
@@ -3480,7 +3518,9 @@ ApplicationWindow {
                                 objectName: "rpWorkspaceContent"
                                 visible: !adaptiveContextWorkspace.matching
                                 anchors.fill: parent
-                                anchors.margins: 7
+                                anchors.margins: adaptiveContextWorkspace.controlInset
+                                anchors.topMargin: adaptiveContextWorkspace.controlInset+adaptiveContextWorkspace.profileStripHeight+adaptiveContextWorkspace.stripGap
+                                anchors.bottomMargin: adaptiveContextWorkspace.controlInset+adaptiveContextWorkspace.actionStripHeight+adaptiveContextWorkspace.stripGap
                                 spacing: 4
                                 readonly property var modules: [
                                     { label: "DC", fullName: "DC OFFSET", glyph: "ah-dc-offset", tint: root.autoHealModuleColors.dc_offset },
