@@ -18,7 +18,7 @@ capture_canonical_live_registry_scope(const NativeQtSearchCapture& captured,
        !owners.current_qt_product_epoch_and_m09_m11_attested)return {};
     const auto baseline=primary?capture_additive_baseline(owners.frozen_registry,owners.frozen_manual,
         owners.frozen_manual_bindings,{primary->ids.gain,primary->ids.eq,primary->ids.dynamic_eq,
-            primary->ids.transient,primary->ids.compressor,primary->ids.stereo,primary->ids.p2}):
+            primary->ids.transient,primary->ids.compressor,primary->ids.stereo,primary->ids.p2},primary->ids.native_mbeq):
         capture(owners.frozen_registry,owners.frozen_manual,owners.frozen_manual_bindings);
     if(!baseline)return {};
     for(std::size_t i=0;i<baseline->chain.instances().size();++i)
