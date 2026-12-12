@@ -21,6 +21,9 @@ Button {
     // Selector groups may keep text metrics completely stable across state changes.
     // Selected state remains visible through border/fill/accent styling.
     property bool emphasizeSelectedText: true
+    // Opt-in signal identity text; disabled still uses neutral styling.
+    property bool useSignalLabelColor: false
+    property color signalLabelColor: accentColor
 
     implicitWidth: Math.max(minimumControlWidth, contentRow.implicitWidth + contentPadding * 2)
     implicitHeight: 32
@@ -55,6 +58,7 @@ Button {
                     && (control.selected || control.tone === "primary")
                     ? Font.DemiBold : Font.Normal
                 color: !control.enabled ? (control.showDisabledAccent ? "#99A5B2" : "#6E7E8D")
+                     : control.useSignalLabelColor ? control.signalLabelColor
                      : control.selectedFamilyAccent && control.selected ? "#F4F9FC"
                      : control.tone === "primary" ? "#F4F9FC"
                      : control.tone === "gold" && control.selected ? "#FFF4C8"
