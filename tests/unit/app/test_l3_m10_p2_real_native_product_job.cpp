@@ -6,6 +6,7 @@
 #include "internal/engine_v3/fixed_tonal_bell_nomination.hpp"
 #include "internal/engine_v3/fixed_tonal_cascade_nomination.hpp"
 #include "internal/engine_v3/fixed_tonal_pair_escape.hpp"
+#include "internal/engine_v3/fixed_tonal_shape_refit.hpp"
 #include "internal/l3_canonical_host_engine_result_shape.hpp"
 #include "internal/l3_canonical_gain_hypotheses.hpp"
 #include "internal/l3_canonical_headroom_gain.hpp"
@@ -2500,6 +2501,74 @@ private slots:
         };
         compareSeed("V3",fine->seed,fine->steps.size(),fineUs,fine->steps.back().selected_proxy);
         compareSeed("V2",*matchedSeed,v2Matched->parameters.bands().size(),v2FitUs,v2Matched->proxy_cost);
+        // Full MBEQ capacity: preserve the first four owner IDs, compare
+        // typed response to the PEQ control, and exercise a true 32-band
+        // payload even if the native search stops with fewer bands.
+        std::vector<core::Uuid> fullIds(cascadeIds.begin(),cascadeIds.end());
+        for(std::size_t k=4U;k<32U;++k)fullIds.push_back(ids[k]);
+        const auto fullCascade=v3::nominate_fixed_tonal_cascade(seedRequest,*fixed,amount,owners,generation,
+            fullIds,v3Instance,nullptr,v3::TonalCascadeResolution::fine);
+        QVERIFY(fullCascade&&fullCascade->steps.size()>=fine->steps.size()&&fullCascade->steps.size()<=32U);
+        QVERIFY(fullCascade->projections<=24U+31U*56U);
+        for(std::size_t k=0;k<fine->steps.size();++k)
+            QVERIFY(fullCascade->steps[k].seed.anchor.center_identity==fine->steps[k].seed.anchor.center_identity);
+        const auto& fixedSpectrum=*fixed->measured_fixed_tonal_spectrum;
+        const auto& defs=*fixed->original_definition_authority;
+        const auto& tonalGrid=defs.t01.authoritative_primary_grid;
+        const auto tonalCommon=defs.t02_t06.exact_common;
+        const auto tonalFloor=defs.t02_t06.exact_accepted_density_floor;
+        const auto& fineGraph=*fine->seed.entry.candidate;
+        const auto fineBinding=std::find_if(fineGraph.bindings.begin(),fineGraph.bindings.end(),
+            [&](const auto& binding){return binding.instance_id==v3Instance;});
+        QVERIFY(fineBinding!=fineGraph.bindings.end());
+        const auto* fineEq=std::get_if<dsp::MultiBandEqParameters>(&fineBinding->parameters);
+        QVERIFY(fineEq);
+        const auto asPeq=dsp::ParametricEqParameters::create(fineEq->bands());QVERIFY(asPeq);
+        const auto peqPrediction=canonical::predict_m20_tonal(fixedSpectrum,tonalCommon,tonalFloor,tonalGrid,&*asPeq.value());
+        const auto mbPrediction=v3::predict_fixed_mbeq_tonal(fixedSpectrum,tonalCommon,tonalFloor,tonalGrid,*fineEq);
+        QVERIFY(peqPrediction&&mbPrediction);
+        auto padded=fineEq->bands();
+        for(std::size_t k=padded.size();k<32U;++k){
+            const auto band=mb::payload({fullIds[k],400.0+100.0*static_cast<double>(k),0.0,1.4});
+            QVERIFY(band);padded.push_back(*band.value());
+        }
+        const auto paddedEq=dsp::MultiBandEqParameters::create(padded);QVERIFY(paddedEq);
+        const auto paddedPrediction=v3::predict_fixed_mbeq_tonal(fixedSpectrum,tonalCommon,tonalFloor,tonalGrid,*paddedEq.value());
+        QVERIFY(paddedPrediction);
+        double maxDelta=0.0;
+        for(std::size_t k=0;k<tonalGrid.size();++k){
+            const auto x=peqPrediction->t01_db[k],y=mbPrediction->t01_db[k],z=paddedPrediction->t01_db[k];
+            QVERIFY(x.has_value()==y.has_value()&&x.has_value()==z.has_value());
+            if(x)maxDelta=(std::max)({maxDelta,std::abs(*x-*y),std::abs(*x-*z)});
+        }
+        QVERIFY(maxDelta<1e-8);
+        qInfo("V3_TONAL_FULL_CAP cap=32 active=%zu projections=%zu parity_db=%.12g",
+            fullCascade->steps.size(),fullCascade->projections,maxDelta);
+        const auto refit=v3::refit_fixed_tonal_cascade(seedRequest,*fixed,amount,owners,generation,fullIds,v3Instance);
+        QVERIFY(refit&&!refit->authorizes_apply());
+        QVERIFY(refit->bands==fullCascade->steps.size()&&refit->projections<=18U*refit->bands);
+        QVERIFY(refit->selected_proxy<=refit->anchor_proxy&&refit->guard_excess<=1e-9);
+        qInfo("V3_TONAL_SHAPE_REFIT bands=%zu projections=%zu accepted=%zu anchor=%.12g selected=%.12g",
+            refit->bands,refit->projections,refit->accepted,refit->anchor_proxy,refit->selected_proxy);
+        if(refit->seed.anchor.center_identity!=fine->seed.anchor.center_identity){
+            const std::vector<canonical::SeedStreamEntry> refitStream{refit->seed.entry};
+            std::string refitDetail;
+            const auto refitRun=canonical::run_native_search_experiment(*base,refitStream,owners,*pair.value(),*fixed,
+                spec,generation,amount,requested,0.0,true,v3Budget,allow,
+                [&](const canonical::CandidateDraft& selected)->std::optional<canonical::CoordinateInventory>{
+                    if(selected.candidate_identity!=refit->seed.anchor.center_identity)return {};
+                    return refit->seed.anchor;
+                },nullptr,nullptr,nullptr,canonical::engine_seed.selection,&refitDetail);
+            QVERIFY2(refitRun,refitDetail.c_str());
+            QVERIFY(!refitRun->authorizes_apply()&&refitRun->host_trial_calls==1U&&refitRun->fresh_attempts<=1U);
+            QVERIFY(refitRun->search.screen.trials.size()==1U);
+            const auto& row=refitRun->search.screen.trials.front();
+            qInfo("V3_TONAL_SHAPE_NATIVE claims=1 measured=%d admitted=%d verified=%d Jbalanced=%.12g",
+                row.measured?1:0,row.admissible?1:0,refitRun->host_verified_proposal_ready()?1:0,
+                row.balanced_target.value_or(std::numeric_limits<double>::quiet_NaN()));
+            if(!row.admissible)QVERIFY(!refitRun->host_verified_proposal_ready()&&refitRun->fresh_attempts==0U);
+        }else qInfo("V3_TONAL_SHAPE_NATIVE claims=0 unchanged=1");
+
         canonical::MixedOrdinarySeedStream stream;
         unsigned serial=0U;
         const auto allocator=[&]{
