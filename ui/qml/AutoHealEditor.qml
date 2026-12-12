@@ -28,7 +28,20 @@ Rectangle {
     // O1's causal ambiguity is a contextual interpretation limit,
     // not a second executed step, a detected defect or a repair.
     readonly property bool showDcContext: insightKey === "DC-01" && insightState === 2
-        && insightPanel.width >= 180 && insightPanel.height >= 155
+    // Canonical wide SVGs are 780x270. Only stack when both can be
+    // rendered at sufficient scale; otherwise give each a full viewport.
+    readonly property bool compactDcInsight: showDcContext
+        && Math.min((insightPanel.width - 10) / 780,
+                    (insightPanel.height - 64) * 0.45 / 270) < 0.8
+    property bool contextPage: false
+    onInsightKeyChanged: contextPage = false
+    onInsightStateChanged: contextPage = false
+    readonly property bool compactContextPage: compactDcInsight && contextPage
+    function selectDcContextPage(context) {
+        if (!compactDcInsight) return false
+        contextPage = context
+        return true
+    }
     // Same editor shell, fixed header and utility slots as Mastering.
     // The top rule and dock icon use the Restore workspace accent.
     color: "#0F2236"
@@ -54,6 +67,8 @@ Rectangle {
             && overview.x + overview.width <= insightPanel.x + 0.5
             && (editor.insightKey.length > 0 || insightImage.source.toString().length === 0)
             && !overview.enabled && (!waveformModel || !waveformModel.ready || waveformModel.fullFit)
+            && (!editor.compactDcInsight || (insightPageTabs.visible && !dcContext.visible
+                && primaryInsight.height > 0 && insightImage.width <= insightPanel.width))
             && (!dcContext.visible || (primaryInsight.height >= dcContext.height - 1
                 && primaryInsight.y + primaryInsight.height <= dcContext.y + 0.5
                 && dcContext.y + dcContext.height <= insightPanel.height - 4))
@@ -228,8 +243,42 @@ Rectangle {
                         font.pixelSize: 10
                         elide: Text.ElideRight
                     }
+                    RowLayout {
+                        id: insightPageTabs
+                        objectName: "autoHealMathInsightPageTabs"
+                        Layout.fillWidth: true
+                        visible: editor.compactDcInsight
+                        spacing: 4
+                        StudioButton {
+                            objectName: "autoHealInsightMeasurementPage"
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: 26
+                            minimumControlWidth: 0
+                            contentPadding: 4
+                            text: "MEASUREMENT"
+                            selected: !editor.contextPage
+                            selectedFamilyAccent: true
+                            accentColor: editor.accent
+                            onClicked: editor.selectDcContextPage(false)
+                            Accessible.name: "DC measurement conceptual diagram"
+                        }
+                        StudioButton {
+                            objectName: "autoHealInsightInterpretationPage"
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: 26
+                            minimumControlWidth: 0
+                            contentPadding: 4
+                            text: "INTERPRETATION"
+                            selected: editor.contextPage
+                            selectedFamilyAccent: true
+                            accentColor: editor.accent
+                            onClicked: editor.selectDcContextPage(true)
+                            Accessible.name: "DC interpretation limit conceptual diagram"
+                        }
+                    }
                     Item {
                         id: primaryInsight
+                        objectName: "autoHealMathInsightViewport"
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                         Layout.minimumHeight: 18
@@ -238,10 +287,13 @@ Rectangle {
                             objectName: "autoHealMathInsightDiagram"
                             anchors.fill: parent
                             fillMode: Image.PreserveAspectFit
-                            source: editor.insightKey === "DH-01" ? "../resources/autoheal/v1.5/DH-01.svg"
+                            source: editor.compactContextPage ? "../resources/autoheal/v1.5/DC-03-compact.svg"
+                                : editor.insightKey === "DH-01" ? "../resources/autoheal/v1.5/DH-01.svg"
                                 : editor.insightKey === "DC-01" ? "../resources/autoheal/v1.5/DC-01.svg" : ""
                             visible: editor.insightKey.length > 0 && status === Image.Ready
-                            Accessible.name: editor.insightKey === "DH-01"
+                            Accessible.name: editor.compactContextPage
+                                ? "Conceptual causal ambiguity of measured DC mean"
+                                : editor.insightKey === "DH-01"
                                 ? "Conceptual Hann-weighted diagnostic projection"
                                 : "Conceptual arithmetic mean per channel"
                         }
@@ -259,7 +311,7 @@ Rectangle {
                     ColumnLayout {
                         id: dcContext
                         objectName: "autoHealMathInsightContext"
-                        visible: editor.showDcContext && insightImage.visible
+                        visible: editor.showDcContext && !editor.compactDcInsight && insightImage.visible
                         Layout.fillWidth: true
                         // Reserve the majority of the usable height for the
                         // actual operation; SVG implicit size must not dominate.
@@ -283,7 +335,7 @@ Rectangle {
                             Layout.minimumHeight: 0
                             Layout.preferredHeight: 0
                             fillMode: Image.PreserveAspectFit
-                            source: editor.showDcContext ? "../resources/autoheal/v1.5/DC-03.svg" : ""
+                            source: editor.showDcContext && !editor.compactDcInsight ? "../resources/autoheal/v1.5/DC-03.svg" : ""
                             visible: status === Image.Ready
                             Accessible.name: "Conceptual causal ambiguity of measured DC mean"
                         }
