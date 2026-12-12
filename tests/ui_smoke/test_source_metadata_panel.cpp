@@ -1516,6 +1516,15 @@ Window {
             QTRY_VERIFY_WITH_TIMEOUT(srcStatus->property("text")
                 .toString().contains(QStringLiteral("UNQUALIFIED")),2000);
             QVERIFY(selectedMasterRate.choose_master_rate(192000));
+            // An open WAV export overlay must close on DSP selection;
+            // returning to the limiter never implicitly reopens it.
+            model.setSelectedIndex(3);
+            QTRY_VERIFY_WITH_TIMEOUT(!popup->property("opened").toBool(),2000);
+            model.setSelectedIndex(5);
+            QTRY_VERIFY_WITH_TIMEOUT(editor->isVisible(),2000);
+            QVERIFY(!popup->property("opened").toBool());
+            QVERIFY(QMetaObject::invokeMethod(toggle,"clicked"));
+            QTRY_VERIFY_WITH_TIMEOUT(popup->property("opened").toBool(),2000);
             QVERIFY(QMetaObject::invokeMethod(popup,"close"));
         }
         if (fit.index==6) {
