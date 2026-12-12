@@ -2,7 +2,7 @@
 #include "internal/l3_native_qt_product_action.hpp"
 #include "internal/l3_manual_match_transfer_project.hpp"
 #include "internal/l3_automatch_product_route.hpp"
-#include "internal/offline_processing_profile_request.hpp"
+#include "internal/offline_processing_profile_preference.hpp"
 #include <future>
 #include <QObject>
 #include <atomic>
@@ -61,7 +61,8 @@ public:
     AutoMatchViewModel(Action::Controllers product,const Action::Fanout& fanout,
         AuditionSourceSelector& selector,const GoldSelectionViewModel& gold,
         QObject* parent=nullptr,bool direct_ordinary_product=false,bool product_parallel_default=false,
-        EngineComposition engine_composition=EngineComposition::v1);
+        EngineComposition engine_composition=EngineComposition::v1,
+        std::shared_ptr<offline::ProcessingProfilePreference> profile_preference={});
     ~AutoMatchViewModel() override;
     void bind_offline_transport(PlaybackTransportViewModel& transport);
     // Internal composition only; never supplied by QML or project data.
@@ -176,8 +177,7 @@ private:
     bool direct_transport_stopped_{};
     std::shared_ptr<offline::PlaybackAdmission> offline_playback_=
         std::make_shared<offline::PlaybackAdmission>();
-    std::shared_ptr<offline::ProcessingProfileRequest> processing_profile_=
-        std::make_shared<offline::ProcessingProfileRequest>();
+    const std::shared_ptr<offline::ProcessingProfilePreference> profile_preference_;
     void refresh_offline_playback();
     using TransferResult=core::Result<l3_automatch::ManualMatchTransferAudition>;
     std::shared_ptr<std::atomic<bool>> transfer_cancel_;
