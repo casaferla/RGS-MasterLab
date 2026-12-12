@@ -1842,7 +1842,7 @@ private slots:
             std::vector<canonical::SlotEdit> retainedEdits;
             if(nonlinear&1){
                 const auto ts=dsp::TransientShaperParameters::create(2.0,-1.0);QVERIFY(ts);
-                retainedEdits.push_back({canonical::Slot::transient_shaper,base->bindings[3].instance_id,*ts.value(),false});
+                retainedEdits.push_back({canonical::Slot::transient,base->bindings[3].instance_id,*ts.value(),false});
             }
             if(nonlinear&2){
                 auto bandSpec=std::get<dsp::DynamicEqParameters>(base->bindings[2].parameters).bands().front().spec();
