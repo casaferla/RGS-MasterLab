@@ -19,6 +19,8 @@ struct MultiSecantRound final {
     std::size_t anchor_attempts{},reflection_attempts{};
     std::vector<int> probe_signs;
     std::vector<std::size_t> modeled_axes;
+    std::vector<std::size_t> control_axes;
+    bool measured_control_attempted{};
     std::optional<std::size_t> anchor_index;
     AdaptiveGainRound result;
     std::optional<MultiSecantNomination> nomination;
@@ -36,7 +38,7 @@ struct MultiSecantRound final {
     const std::string& generation,const m08_frozen::AmountConfig& amount,
     const std::array<bool,4>& requested,double ceiling,
     const std::atomic<bool>* cancellation=nullptr,
-    const std::vector<std::vector<double>>& fallback_fractions={},bool allow_reflection=false,bool allow_reduction=false) {
+    const std::vector<std::vector<double>>& fallback_fractions={},bool allow_reflection=false,bool allow_reduction=false,bool measured_control=false) {
     namespace c=canonical;
     const auto stopped=[&]{return cancellation&&cancellation->load(std::memory_order_acquire);};
     const auto n=initial_inventory.bindings.size();
@@ -147,6 +149,7 @@ struct MultiSecantRound final {
         return true;
     };
     std::vector<std::string> tickets{anchor->ticket};
+    std::vector<std::pair<double,std::size_t>> measured_improvements;
     run.probe_signs.assign(n,1);
     for(std::size_t i=1;i<graphs->size()&&!stopped();++i){
         const auto before=out.trials.size();
@@ -168,9 +171,34 @@ struct MultiSecantRound final {
                 if(receipt)run.probe_signs[i-1U]=-1;
             }
         }
-        if(receipt){tickets.push_back(receipt->ticket);run.modeled_axes.push_back(i-1U);}
+        if(receipt){
+            tickets.push_back(receipt->ticket);run.modeled_axes.push_back(i-1U);
+            const auto value=out.trials.back().balanced_target;
+            if(value&&*value<assessed->anchor_total.balanced_target)
+                measured_improvements.emplace_back(*value,i-1U);
+        }
     }
-    if(!stopped()&&(tickets.size()==n+1U||(allow_reduction&&run.modeled_axes.size()>=2U))){
+    if(!stopped()&&measured_control){
+        // Matched-budget nonpredictive comparator: combine the two best
+        // admitted single-axis improvements, ranked by measured Jbalanced.
+        // No residual projection, no tuning against the known oracle.
+        std::sort(measured_improvements.begin(),measured_improvements.end());
+        if(measured_improvements.size()>=2U){
+            std::vector<double> fractions(n,0.0);
+            for(std::size_t k=0;k<2U;++k){
+                const auto axis=measured_improvements[k].second;
+                fractions[axis]=static_cast<double>(run.probe_signs[axis]);
+                run.control_axes.push_back(axis);
+            }
+            const auto draft=multi_secant_draft(baseline,center,inventory,radii,fractions);
+            if(draft&&c::direct_endpoint_candidate_permitted(baseline,*draft,allowed,gate.corrective)&&
+               std::find(seen.begin(),seen.end(),draft->candidate_identity)==seen.end()){
+                run.measured_control_attempted=true;
+                const auto extra=measure(*draft);
+                if(!stopped()&&!consider(*draft,extra))return {};
+            }
+        }
+    }else if(!stopped()&&(tickets.size()==n+1U||(allow_reduction&&run.modeled_axes.size()>=2U))){
         // Only authenticated measured directions enter the reduced model.
         // The host final assessment still uses the original full inventory.
         std::vector<c::CoordinateRequest> model_requests;
