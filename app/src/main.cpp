@@ -601,6 +601,28 @@ int main(int argc, char* argv[])
         }
     }
     auto masteringChainState = std::move(*masteringChainStateRes.value());
+    if(mbeqShotDir.isEmpty()&&!manualMatchSmoke&&!p2GuiSmoke){
+        const auto nativeId=masteringChainState.native_mbeq_instance_id();
+        const auto nodes=masteringChainState.instances();
+        const auto p2=masteringChainState.streaming_p2_preview_instance_id();
+        const auto* params=nativeId
+            ?masteringChainState.parameters_for_instance<rgsml::dsp::MultiBandEqParameters>(*nativeId):nullptr;
+        const auto terminalCount=p2?2U:1U;
+        const bool positionOk=nativeId&&nodes.size()>=terminalCount&&
+            nodes[nodes.size()-terminalCount].instance_id()==*nativeId&&
+            (!p2||nodes.back().instance_id()==*p2);
+        const auto bypass=nativeId?masteringChainState.is_bypassed(*nativeId):
+            rgsml::core::Result<bool>::failure(rgsml::core::Error{
+                rgsml::core::ErrorCode::InvalidState,"NATIVE_MBEQ_MISSING"});
+        const bool nativeOk=positionOk&&params&&rgsml::dsp::is_native_mbeq_neutral(*params)&&
+            bypass&&*bypass.value()&&!masteringChainState.is_removable_ordinary_addition(*nativeId);
+        if(deploySmoke||!nativeOk)
+            std::fprintf(stdout,"NATIVE_MBEQ_DEFAULT position=%d bands=%zu bypass=%d result=%s\n",
+                positionOk?1:0,params?params->bands().size():std::size_t{0},
+                bypass&&*bypass.value()?1:0,nativeOk?"PASS":"FAIL");
+        if(!nativeOk)return EXIT_FAILURE;
+    }
+
     // M17 has its own real MASTER/TERMINAL DSP segment, distinct from
     // manual Gain/EQ/Compressor/Stereo-M/S and the M16 analysis-only meter.
     // The current Product audition renderer is still SOURCE_PROCESSING_RATE.
