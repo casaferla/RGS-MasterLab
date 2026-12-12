@@ -2342,10 +2342,25 @@ void AuditionSourceSelectorTest::rpDehumH1AsyncStereoLifecycle()
         QTRY_VERIFY((gq.poll(true),!gq.busy()));
         QVERIFY(gq.state()==GQ::State::stale&&!gq.current()&&!active->load());
         QCOMPARE(resources.outstanding(),existing);
-        QVERIFY(launch(true,true));
+        QVERIFY(launch(true,true,true));
         QTRY_VERIFY((gq.poll(true),!gq.busy()));
         QVERIFY(gq.current());
-        gq.invalidate();
+        {
+            using AP2=RpDehumAP2Coordinator;
+            AP2 ap{selector,source,fanout,resources};
+            review.exact_human_intent=true;
+            const auto observation=sample();
+            QVERIFY(ap.start(gq,0,gq.revision(),ReviewRoute::explicit_intent,review,
+                0,0,.5,{2*frames,4*frames,4*frames},true,true,Profile::balanced,0,observation,now));
+            QTRY_VERIFY((ap.poll(true),!ap.busy()));
+            QVERIFY(ap.current());
+            // External GQ owner invalidation revokes already-ready AP2
+            // before AP2's next polling tick.
+            gq.invalidate();
+            QVERIFY(!ap.current());
+            QVERIFY(ap.poll(true));
+            QVERIFY(ap.state()==AP2::State::stale&&!ap.current());
+        }
         QVERIFY(gq.state()==GQ::State::stale&&!gq.current()&&!active->load());
         QCOMPARE(resources.outstanding(),existing);
         QCOMPARE(rp_native_pcm_sha256_v1(prepared->view()),digest);
