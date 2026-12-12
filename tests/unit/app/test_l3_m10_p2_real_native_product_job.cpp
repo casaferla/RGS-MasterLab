@@ -1786,13 +1786,26 @@ private slots:
     }
     void v3NativeJointKnownGainCompressor_data() {
         QTest::addColumn<bool>("transientRich");
-        QTest::newRow("coverage-boundary")<<false;
-        QTest::newRow("transient-rich")<<true;
+        QTest::addColumn<bool>("retainedPeq");
+        QTest::newRow("coverage-boundary")<<false<<false;
+        QTest::newRow("transient-rich")<<true<<false;
+        QTest::newRow("retained-peq")<<true<<true;
     }
     void v3NativeJointKnownGainCompressor() {
         namespace m10=a::m10_frozen;
         QFETCH(bool,transientRich);
-        const auto base=canonical_fixture(false);QVERIFY(base);
+        QFETCH(bool,retainedPeq);
+        auto base=canonical_fixture(false);QVERIFY(base);
+        if(retainedPeq){
+            const auto band=dsp::EqBandParameters::create(uuid("be000000-0000-4000-8000-000000000794"),
+                true,dsp::EqFilterType::BELL,dsp::EqRouting::STEREO,dsp::BellPayload{3000.0,-2.0,1.4});
+            QVERIFY(band);
+            const auto eq=dsp::ParametricEqParameters::create({*band.value()});QVERIFY(eq);
+            const canonical::SlotEdit edit{canonical::Slot::peq,base->bindings[1].instance_id,*eq.value(),false};
+            const auto graph=canonical::draft(*base,std::span<const canonical::SlotEdit>{&edit,1});QVERIFY(graph);
+            const auto registry=base->registry;
+            base=canonical::capture(registry,graph->chain,graph->bindings);QVERIFY(base);
+        }
         const auto fs=core::SampleRate::create(48000);
         const auto frames=core::FrameCount::create(48000*(transientRich?18:12));
         const auto block=core::FrameCount::create(4096);
@@ -1847,7 +1860,7 @@ private slots:
         const auto goldRequest=render::RenderRequest::create(source.value()->view(),source.value()->view().absolute_range(),
             oracle->chain,oracle->bindings,*block.value());QVERIFY(goldRequest);
         const auto gold=render::render_preview(*goldRequest.value(),*base->registry);QVERIFY(gold);
-        const std::string fixture=transientRich?"v3-joint-transient-rich":"v3-joint-gain-compressor";
+        const std::string fixture=retainedPeq?"v3-joint-retained-peq":transientRich?"v3-joint-transient-rich":"v3-joint-gain-compressor";
         const a::OfflineProductOwnerStamp stamp{81U,82U,83U,fixture,"source",fixture,"reference"};
         const auto common=a::build_current_native_common_analysis_spec(48000,48000,true);
         QVERIFY(common);
@@ -1917,6 +1930,54 @@ private slots:
                 if(component.current_valid)supported+=component.paired_native_support;
             qInfo("V3_JOINT_SUPPORT binding=%s components=%zu support_sum=%.17g",
                 std::string(binding.binding_id).c_str(),components.size(),supported);
+        }
+        if(retainedPeq){
+            // Independent native render of both translated graphs, not
+            // model-produced PCM. The retained non-neutral PEQ is immutable.
+            const auto translated=v3::matched_gain_threshold_drafts(*base,*center,*inv,0U,1U,0.75,allow);
+            QVERIFY(translated);
+            QVERIFY(translated->translated.bindings[1]==base->bindings[1]);
+            QVERIFY(translated->gain_only.bindings[1]==base->bindings[1]);
+            const auto renderDraft=[&](const canonical::CandidateDraft& d){
+                const auto rq=render::RenderRequest::create(source.value()->view(),source.value()->view().absolute_range(),
+                    d.chain,d.bindings,*block.value());
+                return rq?std::optional{render::render_preview(*rq.value(),*base->registry)}:std::nullopt;
+            };
+            const auto initial=renderDraft(*center),shifted=renderDraft(translated->translated);
+            QVERIFY(initial&&shifted&&*initial&&*shifted);
+            const auto x=initial->value()->view().channel(0),y=shifted->value()->view().channel(0);
+            QVERIFY(x&&y);QCOMPARE(x.value()->size(),y.value()->size());
+            double energy=0.0,error=0.0;
+            const double scale=std::pow(10.0,0.75/20.0);
+            for(std::size_t k=0;k<x.value()->size();++k){
+                const double predicted=scale*(*x.value())[k];
+                const double e=(*y.value())[k]-predicted;
+                energy+=predicted*predicted;error+=e*e;
+            }
+            QVERIFY(energy>0.0&&std::isfinite(error));
+            const double relative=std::sqrt(error/energy);
+            qInfo("V3_RETAINED_PEQ_PCM relative_rms=%.17g",relative);
+            QVERIFY(relative<1e-3);
+            // Do not change any native guard to manufacture admission.
+            if(!cost.valid_measured()||!assessment.corrective[1]||!assessment.corrective[3]){
+                qInfo("V3_RETAINED_PEQ_HOST unavailable=fixed status=%u",static_cast<unsigned>(cost.status));
+                return;
+            }
+            const auto strict=v3::run_iterative_native_gain_round(*base,*center,*inv,0U,1U,
+                owners,*pair.value(),*fixed,spec,generation,amount,requested,0.0,true,allow,0.75,3U);
+            QVERIFY(strict&&strict->result.claims==1U&&!strict->result.selected&&!strict->result.fresh);
+            const auto expanded=v3::run_iterative_native_gain_round(*base,*center,*inv,0U,1U,
+                owners,*pair.value(),*fixed,spec,generation,amount,requested,0.0,true,allow,0.75,3U,nullptr,
+                v3::GainNominationScope::retained_intervening_peq);
+            QVERIFY(expanded&&!expanded->authorizes_apply());
+            const auto& rr=expanded->result;
+            QVERIFY(rr.claims<=3U&&rr.fresh_attempts<=1U&&!rr.cancelled);
+            QCOMPARE(rr.claims,rr.trials.size());
+            if(!rr.step)QVERIFY(rr.claims==1U&&!rr.selected&&!rr.fresh);
+            else QCOMPARE(rr.claims,std::size_t{3});
+            qInfo("V3_RETAINED_PEQ_HOST claims=%zu receipts=%zu nominated=%d fresh=%zu verified=%d strict_refused=1",
+                rr.claims,rr.receipts,rr.step?1:0,rr.fresh_attempts,rr.verified()?1:0);
+            return;
         }
         std::string jointFailure;
         // No oracle graph, payload, score or receipt reaches this call.
