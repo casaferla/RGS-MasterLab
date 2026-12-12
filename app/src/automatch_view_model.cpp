@@ -177,7 +177,7 @@ bool AutoMatchViewModel::stopTransferListening()
 {
     if(!owner())return false;
     const auto result=selector_.end_private_transfer_audition();
-    transfer_text_=result?QStringLiteral("Candidate ready. PREPARED restored."):
+    transfer_text_=result?QStringLiteral("Candidate ready. SOURCE audition restored."):
         QString::fromStdString(result.error()->message());
     emit changed();return static_cast<bool>(result);
 }
