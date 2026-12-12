@@ -5,6 +5,7 @@
 #include <rgsml/core/checked_integer.hpp>
 #include <rgsml/core/uuid.hpp>
 #include <rgsml/dsp/compressor_parameters.hpp>
+#include <rgsml/dsp/dynamic_eq_parameters.hpp>
 #include <rgsml/dsp/dsp_runtime_checkpoint.hpp>
 #include <rgsml/dsp/gain_parameters.hpp>
 #include <rgsml/dsp/imodule.hpp>
@@ -472,7 +473,7 @@ private slots:
     void stereoMsSideLowRealBranchRmsGrid100();
     void stereoMsOutputDensityRealOccupancyGrid20();
     void stereoMsOutputDensityZeroWitnessOracle();
-    void activeUnavailableModuleFails();
+    void missingDynamicEqBindingFailsBeforeRender();
     void truePeakLimiterTerminalRendererBoundary();
     void truePeakLimiterOutputRateCandidateRendersRealPcm();
     void truePeakLimiterCheckedCandidateGenuineM16SixRateMatrix();
@@ -2446,20 +2447,25 @@ void RenderPreviewTest::truePeakLimiterOwnedManualToOutputRateMustBeCompleteAndS
              std::string_view{"M17_MANUAL_FULL_RESOURCE_REQUIRED"});
 }
 
-void RenderPreviewTest::activeUnavailableModuleFails()
+void RenderPreviewTest::missingDynamicEqBindingFailsBeforeRender()
 {
     const std::array samples{0.25};
     auto source = make_buffer(rgsml::audio::ChannelLayout::MONO_C, 0, samples);
+    QVERIFY(source);
     auto registry = rgsml::dsp::ModuleRegistry::create_dsp_package_v1();
+    QVERIFY(registry);
     auto chain = empty_chain(*registry.value());
-    QVERIFY(chain.add(
-        make_id("24000000-0000-0000-0000-000000000001"),
-        "rgsml.dsp.dynamic-eq", 0)); // Dynamic EQ still has no production factory
-    auto request = rgsml::render::RenderRequest::create(
-        source.value()->view(), frame_range(0, 1), chain, {}, frame_count(1));
-    auto result = rgsml::render::render_preview(*request.value(), *registry.value());
-    QVERIFY(!result);
-    QCOMPARE(result.error()->code(), rgsml::core::ErrorCode::UnsupportedOperation);
+    const auto id = make_id("24000000-0000-0000-0000-000000000001");
+    QVERIFY(chain.add(id, "rgsml.dsp.dynamic-eq", 0));
+    for (const bool bypass : {false, true}) {
+        QVERIFY(chain.set_user_bypass(id, bypass));
+        auto request = rgsml::render::RenderRequest::create(
+            source.value()->view(), frame_range(0, 1), chain, {}, frame_count(1));
+        QVERIFY(!request);
+        QCOMPARE(request.error()->code(), rgsml::core::ErrorCode::InvalidArgument);
+        QCOMPARE(std::string_view{request.error()->message()},
+            std::string_view{"Every supported parameterized module snapshot entry requires exactly one binding."});
+    }
 }
 
 void RenderPreviewTest::resultLifetimeIsIndependent()
@@ -2705,17 +2711,24 @@ void RenderPreviewTest::errorOrderingActiveUnsupportedModuleFailsTruthfully()
 {
     const std::array samples{0.25};
     auto source = make_buffer(rgsml::audio::ChannelLayout::MONO_C, 0, samples);
+    QVERIFY(source);
     auto registry = rgsml::dsp::ModuleRegistry::create_dsp_package_v1();
+    QVERIFY(registry);
+    // The frozen package deliberately has a descriptor without a factory.
+    // The offline extension is not installed in this fixture.
+    constexpr auto type = "rgsml.dsp.dynamic-eq";
+    QVERIFY(registry.value()->find_descriptor(type));
+    QVERIFY(!registry.value()->has_factory(type));
     auto chain = empty_chain(*registry.value());
-
-    const auto comp_id = make_id("27000000-0000-0000-0000-000000000001");
-    QVERIFY(chain.add(comp_id, "rgsml.dsp.dynamic-eq", 0)); // Dynamic EQ still has no production factory
-
+    const auto id = make_id("27000000-0000-0000-0000-000000000001");
+    QVERIFY(chain.add(id, type, 0));
+    const auto parameters = rgsml::dsp::DynamicEqParameters::create_default(
+        make_id("27000000-0000-0000-0000-000000000002"));
+    QVERIFY(parameters);
     auto req = rgsml::render::RenderRequest::create(
         source.value()->view(), frame_range(0, 1), chain,
-        {}, frame_count(64));
+        {{id, *parameters.value()}}, frame_count(64));
     QVERIFY(req);
-
     auto res = rgsml::render::render_preview(*req.value(), *registry.value());
     QVERIFY(!res);
     QCOMPARE(res.error()->code(), rgsml::core::ErrorCode::UnsupportedOperation);
