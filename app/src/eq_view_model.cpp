@@ -956,20 +956,28 @@ bool EqViewModel::commitDraft()
         return false;
     }
 
+    // Preserve exact committed values for fields not touched by this edit.
+    // Their display strings may be rounded (notably the native 32-band centres).
+    const auto priorDraft = band_to_draft(committedBands_[selectedIndex_]);
+    const auto unchanged = [](double value, const QString& text, double priorValue, const QString& priorText) {
+        return value == priorValue && text == priorText;
+    };
     bool ok = false;
 
     const double freqVal = draftBand_.frequency_text.toDouble(&ok);
     if (!ok || !std::isfinite(freqVal)) {
         return false;
     }
-    draftBand_.frequency_hz = freqVal;
+    if (!unchanged(draftBand_.frequency_hz,draftBand_.frequency_text,priorDraft.frequency_hz,priorDraft.frequency_text))
+        draftBand_.frequency_hz = freqVal;
 
     if (gain_applicable()) {
         const double g = draftBand_.gain_text.toDouble(&ok);
         if (!ok || !std::isfinite(g)) {
             return false;
         }
-        draftBand_.gain_db = g;
+        if (!unchanged(draftBand_.gain_db,draftBand_.gain_text,priorDraft.gain_db,priorDraft.gain_text))
+            draftBand_.gain_db = g;
     }
 
     if (q_applicable()) {
@@ -977,7 +985,8 @@ bool EqViewModel::commitDraft()
         if (!ok || !std::isfinite(qVal)) {
             return false;
         }
-        draftBand_.q = qVal;
+        if (!unchanged(draftBand_.q,draftBand_.q_text,priorDraft.q,priorDraft.q_text))
+            draftBand_.q = qVal;
     }
 
     if (shelf_slope_applicable()) {
@@ -985,10 +994,14 @@ bool EqViewModel::commitDraft()
         if (!ok || !std::isfinite(sVal)) {
             return false;
         }
-        draftBand_.shelf_slope = sVal;
+        if (!unchanged(draftBand_.shelf_slope,draftBand_.shelf_slope_text,priorDraft.shelf_slope,priorDraft.shelf_slope_text))
+            draftBand_.shelf_slope = sVal;
     }
 
-    auto bandParamOpt = make_band_parameters(draftBand_, max_frequency_hz());
+    const bool retainedNeutral = multiband_ && draftBand_.frequency_hz == priorDraft.frequency_hz &&
+        draftBand_.filter_type == dsp::EqFilterType::BELL &&
+        draftBand_.routing == dsp::EqRouting::STEREO && draftBand_.gain_db == 0.0;
+    auto bandParamOpt = make_band_parameters(draftBand_, retainedNeutral ? kMaxFreqCap : max_frequency_hz());
     if (!bandParamOpt) {
         return false;
     }
@@ -1208,7 +1221,8 @@ void EqViewModel::update_response_grid()
     // Retain the saved nominal centre of an untouched neutral stereo MBEQ
     // band even when a lower-rate source cannot process that frequency.
     const bool retainedNeutral = multiband_ && selectedIndex_ < committedBands_.size() &&
-        draftBand_ == band_to_draft(committedBands_[selectedIndex_]) &&
+        draftBand_.frequency_hz == band_to_draft(committedBands_[selectedIndex_]).frequency_hz &&
+        draftBand_.frequency_text == band_to_draft(committedBands_[selectedIndex_]).frequency_text &&
         draftBand_.filter_type == dsp::EqFilterType::BELL &&
         draftBand_.routing == dsp::EqRouting::STEREO && draftBand_.gain_db == 0.0;
     const auto selectedBandOpt = make_band_parameters(draftBand_, retainedNeutral ? kMaxFreqCap : max_frequency_hz());
@@ -1383,7 +1397,8 @@ void EqViewModel::update_validation_state()
     }
     const double maxF = max_frequency_hz();
     const bool retainedNeutral = multiband_ && selectedIndex_ < committedBands_.size() &&
-        draftBand_ == band_to_draft(committedBands_[selectedIndex_]) &&
+        draftBand_.frequency_hz == band_to_draft(committedBands_[selectedIndex_]).frequency_hz &&
+        draftBand_.frequency_text == band_to_draft(committedBands_[selectedIndex_]).frequency_text &&
         draftBand_.filter_type == dsp::EqFilterType::BELL &&
         draftBand_.routing == dsp::EqRouting::STEREO && draftBand_.gain_db == 0.0;
     if (freqVal < kMinFreq || (freqVal > maxF && !retainedNeutral)) {
