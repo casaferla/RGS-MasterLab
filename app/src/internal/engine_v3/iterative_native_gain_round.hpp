@@ -128,7 +128,7 @@ struct IterativeGainRound final {
     ++out.fresh_attempts;
     out.fresh=c::FreshNativeReplay::execute(baseline,best_draft,*best_receipt,owners,originals,fixed,spec,
         generation,amount,requested,independent_ceiling,file_based_lra_policy_attested,cancellation);
-    if(stopped()){out.cancelled=true;out.selected.reset();out.fresh.reset();}
-    return out;
+    if(stopped()){out.cancelled=true;run.stop=IterativeGainStop::cancelled;out.selected.reset();out.fresh.reset();}
+    return run;
 }
 } // namespace rgsml::app::l3_automatch::engine_v3
