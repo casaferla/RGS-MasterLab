@@ -5,6 +5,7 @@
 #include "internal/engine_v3/iterative_native_gain_round.hpp"
 #include "internal/engine_v3/fixed_tonal_bell_nomination.hpp"
 #include "internal/engine_v3/fixed_tonal_cascade_nomination.hpp"
+#include "internal/engine_v3/fixed_tonal_pair_escape.hpp"
 #include "internal/l3_canonical_host_engine_result_shape.hpp"
 #include "internal/l3_canonical_gain_hypotheses.hpp"
 #include "internal/l3_canonical_headroom_gain.hpp"
@@ -2411,6 +2412,42 @@ private slots:
             cascadeRun->fresh_attempts,cascadeRun->host_verified_proposal_ready()?1:0,cascade->steps.back().selected_proxy,
             cascadeTrial.balanced_target.value_or(std::numeric_limits<double>::quiet_NaN()));
         if(!cascadeTrial.admissible)QVERIFY(!cascadeRun->host_verified_proposal_ready()&&cascadeRun->fresh_attempts==0U);
+        // Coupled first-band perturbation plus new band, with final
+        // full-curve guard only. No intermediate graph can reach the host.
+        const std::array<core::Uuid,2> pairIds{cascadeIds[0],cascadeIds[1]};
+        const auto escape=v3::nominate_fixed_tonal_pair_escape(seedRequest,*fixed,amount,owners,generation,pairIds,v3Instance);
+        QVERIFY(escape&&!escape->authorizes_apply());
+        QVERIFY(escape->projections<=192U&&escape->guard_rejections+escape->loss_rejections<=escape->projections);
+        QVERIFY(escape->selected_proxy<=escape->anchor_proxy&&escape->guard_excess<=1e-9);
+        QVERIFY(!v3::nominate_fixed_tonal_pair_escape(seedRequest,*fixed,amount,owners,generation,pairIds,v3Instance,&cancelled));
+        qInfo("V3_TONAL_PAIR_ESCAPE projections=%zu guard_refused=%zu loss_refused=%zu changed=%d anchor=%.12g selected=%.12g first_gain=%.12g second_hz=%.12g second_gain=%.12g",
+            escape->projections,escape->guard_rejections,escape->loss_rejections,escape->changed?1:0,
+            escape->anchor_proxy,escape->selected_proxy,escape->first_gain_db,escape->second_hz,escape->second_gain_db);
+        if(escape->changed){
+            QVERIFY(escape->selected_proxy<escape->anchor_proxy);
+            QVERIFY(escape->second_gain_db*escape->second_residual_db>0.0);
+            QCOMPARE(escape->seed.anchor.bindings.size(),std::size_t{2});
+            const std::vector<canonical::SeedStreamEntry> escapeStream{escape->seed.entry};
+            std::string escapeRefusal;
+            const auto escapeRun=canonical::run_native_search_experiment(*base,escapeStream,owners,*pair.value(),*fixed,
+                spec,generation,amount,requested,0.0,true,v3Budget,allow,
+                [&](const canonical::CandidateDraft& selected)->std::optional<canonical::CoordinateInventory>{
+                    if(selected.candidate_identity!=escape->seed.anchor.center_identity)return {};
+                    return escape->seed.anchor;
+                },nullptr,nullptr,nullptr,canonical::engine_seed.selection,&escapeRefusal);
+            QVERIFY2(escapeRun,escapeRefusal.c_str());
+            QVERIFY(!escapeRun->authorizes_apply()&&!escapeRun->search.cancelled);
+            QCOMPARE(escapeRun->host_trial_calls,std::size_t{1});
+            QVERIFY(escapeRun->fresh_attempts<=1U&&escapeRun->search.screen.trials.size()==1U);
+            const auto& trial=escapeRun->search.screen.trials.front();
+            qInfo("V3_TONAL_PAIR_NATIVE claims=%zu measured=%d admitted=%d fresh=%zu verified=%d Jbalanced=%.12g",
+                escapeRun->host_trial_calls,trial.measured?1:0,trial.admissible?1:0,escapeRun->fresh_attempts,
+                escapeRun->host_verified_proposal_ready()?1:0,trial.balanced_target.value_or(std::numeric_limits<double>::quiet_NaN()));
+            if(!trial.admissible)QVERIFY(!escapeRun->host_verified_proposal_ready()&&escapeRun->fresh_attempts==0U);
+        }else{
+            QCOMPARE(escape->selected_proxy,escape->anchor_proxy);
+            qInfo("V3_TONAL_PAIR_NATIVE claims=0 unchanged=1");
+        }
         canonical::MixedOrdinarySeedStream stream;
         unsigned serial=0U;
         const auto allocator=[&]{
