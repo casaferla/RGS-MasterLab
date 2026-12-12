@@ -20,6 +20,13 @@ Item {
     property bool indicatorMode: false
     property bool indicatorLit: false
     readonly property bool inputAdmitted: editable && !indicatorMode
+    property string endpointGlyph: ""
+    readonly property bool endpointGlyphVisible: directEndpoint && !indicatorMode
+        && !endpointMeasured && endpointGlyph.length > 0
+    // Static identity is not a measured arc or processing state.
+    readonly property bool identityGlowVisible: indicatorMode || endpointGlyphVisible
+    readonly property real identityGlowStrength: breathingEnabled
+        ? 0.40 + 0.35 * breathingPhase : 0.24
     property string indicatorGlyph: ""
     property string indicatorText: ""
     readonly property bool pushControl: directEndpoint || selectionMode
@@ -217,12 +224,37 @@ Item {
             height: width
             radius: width / 2
             border.width: 1
-            border.color: root.directDown ? "#101C25" : "#6A7E8C"
+            border.color: root.directDown ? "#101C25" : root.identityGlowVisible
+                ? Qt.alpha(root.accentColor,0.64) : "#6A7E8C"
             gradient: Gradient {
                 GradientStop { position: 0; color: root.directDown ? "#15232D" : "#536773" }
                 GradientStop { position: 0.26; color: root.directDown ? "#233440" : "#3C505E" }
                 GradientStop { position: 0.70; color: "#1C2D39" }
                 GradientStop { position: 1; color: root.directDown ? "#344955" : "#0B141B" }
+            }
+        }
+        // Full-circle identity glow, deliberately separate from the
+        // measured 270-degree arc and the actual activity overlay.
+        Rectangle {
+            objectName: "matchIdentityGlow"
+            visible: root.directEndpoint && root.identityGlowVisible
+            anchors.centerIn: parent
+            width: parent.width * 0.87
+            height: width
+            radius: width / 2
+            color: "transparent"
+            border.width: 3
+            border.color: root.accentColor
+            opacity: root.identityGlowStrength
+            Rectangle {
+                anchors.centerIn: parent
+                width: parent.width - 4
+                height: width
+                radius: width / 2
+                color: "transparent"
+                border.width: 1
+                border.color: root.accentColor
+                opacity: 0.78
             }
         }
         // Activity indicator is distinct from the numerical arc: even an
@@ -381,7 +413,7 @@ Item {
         objectName: "autoMatchCenterReadout"
         width: parent.width * (root.directEndpoint ? 0.76 : 0.39)
         height: parent.height * (root.directEndpoint ? 0.44 : 0.36)
-        visible: !root.indicatorMode && (root.pushControl || root.showAchieved)
+        visible: !root.indicatorMode && !root.endpointGlyphVisible && (root.pushControl || root.showAchieved)
         horizontalAlignment: Text.AlignHCenter
         verticalAlignment: Text.AlignVCenter
         font.family: "Segoe UI"
@@ -396,21 +428,25 @@ Item {
             : Number(root.achievedValue).toFixed(0)
     }
         StudioIcon {
+            objectName: "matchCenterVectorGlyph"
             anchors.centerIn: parent
-            width: parent.width * 0.43
+            width: parent.width * (root.endpointGlyphVisible ? 0.53 : 0.47)
             height: width
-            visible: root.indicatorMode && root.indicatorGlyph.length > 0
-            kind: root.indicatorGlyph
-            strokeColor: root.indicatorLit ? root.accentColor : "#8295A1"
+            visible: root.endpointGlyphVisible || (root.indicatorMode && root.indicatorGlyph.length > 0)
+            kind: root.indicatorMode ? root.indicatorGlyph : root.endpointGlyph
+            strokeColor: root.accentColor
             fillColor: strokeColor
             strokeWidth: 1.1
-            glowEnabled: root.indicatorLit && root.breathingEnabled
+            glowEnabled: visible
+            opacity: root.breathingEnabled ? 0.76 + 0.24*root.breathingPhase
+                : root.inputAdmitted || root.indicatorLit ? 1.0 : 0.78
         }
         Text {
             anchors.centerIn: parent
             visible: root.indicatorMode && root.indicatorText.length > 0
             text: root.indicatorText
-            color: root.indicatorLit ? root.accentColor : "#8295A1"
+            color: root.accentColor
+            opacity: root.indicatorLit ? 1.0 : 0.78
             font.family: "Segoe UI"
             font.weight: Font.DemiBold
             font.pixelSize: Math.max(10, Math.round(root.width * 0.24))
