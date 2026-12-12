@@ -11,6 +11,7 @@
 #include "internal/engine_v3/iterative_tonal_feedback.hpp"
 #include "internal/engine_v3/terminal_tonal_receipt_projection.hpp"
 #include "internal/engine_v3/joint_secant_nomination.hpp"
+#include "internal/engine_v3/joint_secant_round.hpp"
 #include "internal/l3_canonical_host_engine_result_shape.hpp"
 #include "internal/l3_canonical_gain_hypotheses.hpp"
 #include "internal/l3_canonical_headroom_gain.hpp"
@@ -1796,16 +1797,21 @@ private slots:
         QTest::addColumn<bool>("transientRich");
         QTest::addColumn<bool>("retainedPeq");
         QTest::addColumn<bool>("retainedMbeq");
-        QTest::newRow("coverage-boundary")<<false<<false<<false;
-        QTest::newRow("transient-rich")<<true<<false<<false;
-        QTest::newRow("retained-peq")<<true<<true<<false;
-        QTest::newRow("retained-mbeq")<<true<<false<<true;
+        QTest::addColumn<int>("nonlinear");
+        QTest::newRow("coverage-boundary")<<false<<false<<false<<0;
+        QTest::newRow("transient-rich")<<true<<false<<false<<0;
+        QTest::newRow("retained-peq")<<true<<true<<false<<0;
+        QTest::newRow("retained-mbeq")<<true<<false<<true<<0;
+        QTest::newRow("retained-ts")<<true<<false<<false<<1;
+        QTest::newRow("retained-deq")<<true<<false<<false<<2;
+        QTest::newRow("retained-peq-deq-ts")<<true<<true<<false<<3;
     }
     void v3NativeJointKnownGainCompressor() {
         namespace m10=a::m10_frozen;
         QFETCH(bool,transientRich);
         QFETCH(bool,retainedPeq);
         QFETCH(bool,retainedMbeq);
+        QFETCH(int,nonlinear);
         auto base=canonical_fixture(false,retainedMbeq||(transientRich&&!retainedPeq));QVERIFY(base);
         if(retainedPeq){
             const auto band=dsp::EqBandParameters::create(uuid("be000000-0000-4000-8000-000000000794"),
@@ -1831,6 +1837,24 @@ private slots:
                 primary[k]=base->bindings[*base->inventory.positions[k]].instance_id;
             const auto registry=base->registry;
             base=canonical::capture_additive_baseline(registry,graph->chain,graph->bindings,primary);QVERIFY(base);
+        }
+        if(nonlinear){
+            std::vector<canonical::SlotEdit> retainedEdits;
+            if(nonlinear&1){
+                const auto ts=dsp::TransientShaperParameters::create(2.0,-1.0);QVERIFY(ts);
+                retainedEdits.push_back({canonical::Slot::transient_shaper,base->bindings[3].instance_id,*ts.value(),false});
+            }
+            if(nonlinear&2){
+                auto bandSpec=std::get<dsp::DynamicEqParameters>(base->bindings[2].parameters).bands().front().spec();
+                bandSpec.shape=dsp::DynamicEqBellShape{1700.0,1.1};
+                bandSpec.control.range_db=-2.0;bandSpec.control.threshold_dbfs=-35.0;
+                const auto band=dsp::DynamicEqBandParameters::create(bandSpec);QVERIFY(band);
+                const auto eq=dsp::DynamicEqParameters::create({*band.value()});QVERIFY(eq);
+                retainedEdits.push_back({canonical::Slot::dynamic_eq,base->bindings[2].instance_id,*eq.value(),false});
+            }
+            const auto graph=canonical::draft(*base,retainedEdits);QVERIFY(graph);
+            const auto registry=base->registry;
+            base=canonical::capture(registry,graph->chain,graph->bindings);QVERIFY(base);
         }
         const auto fs=core::SampleRate::create(48000);
         const auto frames=core::FrameCount::create(48000*(transientRich?18:12));
@@ -1886,7 +1910,7 @@ private slots:
         const auto goldRequest=render::RenderRequest::create(source.value()->view(),source.value()->view().absolute_range(),
             oracle->chain,oracle->bindings,*block.value());QVERIFY(goldRequest);
         const auto gold=render::render_preview(*goldRequest.value(),*base->registry);QVERIFY(gold);
-        const std::string fixture=retainedMbeq?"v3-joint-retained-mbeq":retainedPeq?"v3-joint-retained-peq":transientRich?"v3-joint-transient-rich":"v3-joint-gain-compressor";
+        const std::string fixture=nonlinear==1?"v3-joint-retained-ts":nonlinear==2?"v3-joint-retained-deq":nonlinear==3?"v3-joint-retained-peq-deq-ts":retainedMbeq?"v3-joint-retained-mbeq":retainedPeq?"v3-joint-retained-peq":transientRich?"v3-joint-transient-rich":"v3-joint-gain-compressor";
         const a::OfflineProductOwnerStamp stamp{81U,82U,83U,fixture,"source",fixture,"reference"};
         const auto common=a::build_current_native_common_analysis_spec(48000,48000,true);
         QVERIFY(common);
@@ -1970,6 +1994,51 @@ private slots:
                 if(component.current_valid)supported+=component.paired_native_support;
             qInfo("V3_JOINT_SUPPORT binding=%s components=%zu support_sum=%.17g",
                 std::string(binding.binding_id).c_str(),components.size(),supported);
+        }
+        if(nonlinear){
+            // Preserve original placement: Gain -> PEQ -> DEQ -> TS ->
+            // Compressor. Retained modules remain unchanged in every
+            // candidate. No commutation assumption for the nonlinear DSP.
+            const auto count=static_cast<std::size_t>((nonlinear&1?1:0)+(nonlinear&2?1:0)+(retainedPeq?1:0));
+            if(!cost.valid_measured()||!assessment.corrective[1]||!assessment.corrective[3]){
+                qInfo("V3_SECANT_RETAINED case=%d retained=%zu unavailable=fixed status=%u",
+                    nonlinear,count,static_cast<unsigned>(cost.status));return;
+            }
+            const std::atomic<bool> cancelledSecant{true};
+            QVERIFY(!v3::run_joint_secant_round(*base,*center,*inv,0U,1U,0.75,allow,owners,*pair.value(),
+                *fixed,spec,generation,amount,requested,0.0,&cancelledSecant));
+            QVERIFY(!v3::run_joint_secant_round(*base,*center,*inv,1U,0U,0.75,allow,owners,*pair.value(),
+                *fixed,spec,generation,amount,requested,0.0));
+            const auto tested=v3::run_joint_secant_round(*base,*center,*inv,0U,1U,0.75,allow,owners,*pair.value(),
+                *fixed,spec,generation,amount,requested,0.0);
+            QVERIFY(tested&&!tested->authorizes_apply()&&tested->active_retained==count);
+            const auto& rr=tested->result;
+            QVERIFY(rr.claims>=1U&&rr.claims<=4U&&rr.trials.size()==rr.claims);
+            QVERIFY(rr.receipts<=rr.claims&&rr.fresh_attempts<=1U&&!rr.cancelled);
+            if(tested->nomination){
+                QCOMPARE(rr.claims,std::size_t{4});
+                QVERIFY(tested->nomination->predicted<tested->nomination->best_observed);
+                for(std::size_t k=0;k<base->bindings.size();++k)if(k!=0U&&k!=4U){
+                    QVERIFY(tested->nomination->draft.bindings[k]==base->bindings[k]);
+                    QVERIFY(tested->nomination->draft.chain.instances()[k]==base->chain.instances()[k]);
+                }
+            }
+            for(std::size_t k=0;k<rr.trials.size();++k){
+                const auto& row=rr.trials[k];
+                qInfo("V3_SECANT_RETAINED_TRIAL case=%d trial=%zu measured=%d admitted=%d Jbalanced=%.12g",
+                    nonlinear,k,row.measured?1:0,row.admitted?1:0,
+                    row.balanced_target.value_or(std::numeric_limits<double>::quiet_NaN()));
+            }
+            if(rr.selected){
+                QVERIFY(*rr.selected<rr.trials.size()&&rr.trials[*rr.selected].admitted);
+                QCOMPARE(rr.fresh_attempts,std::size_t{1});
+            }else QCOMPARE(rr.fresh_attempts,std::size_t{0});
+            qInfo("V3_SECANT_RETAINED case=%d retained=%zu claims=%zu receipts=%zu nominated=%d fresh=%zu verified=%d selected=%d predicted=%.12g Jbalanced=%.12g",
+                nonlinear,count,rr.claims,rr.receipts,tested->nomination?1:0,rr.fresh_attempts,rr.verified()?1:0,
+                rr.selected?static_cast<int>(*rr.selected):-1,
+                tested->nomination?tested->nomination->predicted:std::numeric_limits<double>::quiet_NaN(),
+                rr.selected?rr.trials[*rr.selected].balanced_target.value_or(std::numeric_limits<double>::quiet_NaN()):std::numeric_limits<double>::quiet_NaN());
+            return;
         }
         if(retainedPeq||retainedMbeq){
             // Independent native render of both translated graphs, not
