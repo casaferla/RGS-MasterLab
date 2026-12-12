@@ -265,13 +265,14 @@ jobs:
           foreach ($case in @(5,6,7)) {
             if (!(Select-String -Quiet -SimpleMatch "V3_MULTI_SECANT case=$case claims=" $report)) { throw "V3_MULTI_SECANT_MISSING: $case" }
           }
-          foreach ($case in @(15,31,47,111,239,495)) {
+          foreach ($case in @(15,31,47,111,239,495,1007)) {
             if (!(Select-String -Quiet -SimpleMatch "V3_STEREO_ACTUATOR_GATE case=$case " $report)) { throw "V3_STEREO_ACTUATOR_GATE_MISSING: $case" }
             if (!(Select-String -Quiet -SimpleMatch "V3_STEREO_ACTUATOR case=$case " $report)) { throw "V3_STEREO_ACTUATOR_OUTCOME_MISSING: $case" }
             if (!(Select-String -Quiet -SimpleMatch "V3_STEREO_ACTUATOR case=$case unavailable=fixed" $report)) {
               if (!(Select-String -Quiet -SimpleMatch "V3_STEREO_ANCHOR case=$case " $report)) { throw "V3_STEREO_ANCHOR_MISSING: $case" }
               if (!(Select-String -Quiet -SimpleMatch "V3_STEREO_REFLECTION case=$case " $report)) { throw "V3_STEREO_REFLECTION_MISSING: $case" }
               if (!(Select-String -Quiet -SimpleMatch "V3_STEREO_REDUCTION case=$case " $report)) { throw "V3_STEREO_REDUCTION_MISSING: $case" }
+              if (!(Select-String -Quiet -SimpleMatch "V3_STEREO_MATCHED_CONTROL case=$case " $report)) { throw "V3_STEREO_MATCHED_CONTROL_MISSING: $case" }
             }
           }
           foreach ($domain in @(0,1,3)) {
