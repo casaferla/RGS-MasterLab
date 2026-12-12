@@ -39,6 +39,61 @@ namespace rgsml::app::l3_automatch::canonical {
     if(!decoded||decoded->candidate_identity!=draft.candidate_identity)return {};
     return AnchoredOrdinarySeed{{{},SeedDisposition::ready,draft},*anchor};
 }
+// An explicit native slot is eligible only in its exact neutral bypass
+// state. Never infer ownership from type, band count or graph position.
+[[nodiscard]] inline std::optional<std::size_t> v2_native_mbeq_neutral_position(
+    const EngineSeedRequest& request) {
+    const auto& base=request.baseline;
+    const auto allowed=direct_endpoint_permissions(request.permissions,request.corrective);
+    if(!base.native_mbeq||!request.corrective[0]||!allowed.allow_ordinary_additions||
+       !allowed.allow_existing_activation||!allowed.allow_payload_change[1]||!allowed.allow_activation[1])return {};
+    const auto nodes=base.chain.instances();
+    for(std::size_t i=0;i<nodes.size();++i){
+        const auto& node=nodes[i];
+        if(node.instance_id()!=*base.native_mbeq)continue;
+        const auto* old=std::get_if<dsp::MultiBandEqParameters>(&base.bindings[i].parameters);
+        if(node.module_type_id()!=multiband_eq_type||!node.enabled()||
+           node.controller_suspended()||node.domain_suspended()||!node.user_bypass()||
+           !old||!dsp::is_native_mbeq_neutral(*old))return {};
+        return i;
+    }
+    return {};
+}
+[[nodiscard]] inline std::optional<AnchoredOrdinarySeed> stage_v2_native_mbeq_reuse(
+    const EngineSeedRequest& request,const dsp::MultiBandEqParameters& residual) {
+    const auto position=v2_native_mbeq_neutral_position(request);
+    if(!position)return {};
+    const auto& base=request.baseline;
+    const auto allowed=direct_endpoint_permissions(request.permissions,request.corrective);
+    const auto& node=base.chain.instances()[*position];
+    auto bands=std::get<dsp::MultiBandEqParameters>(base.bindings[*position].parameters).bands();
+    if(residual.bands().empty()||residual.bands().size()>bands.size())return {};
+    std::vector<CoordinateRequest> requests;
+    for(std::size_t i=0;i<residual.bands().size();++i){
+        const auto& fitted=residual.bands()[i];
+        const auto* bell=std::get_if<dsp::BellPayload>(&fitted.payload());
+        if(!bell||!fitted.enabled()||fitted.filter_type()!=dsp::EqFilterType::BELL||
+           fitted.routing()!=dsp::EqRouting::STEREO)return {};
+        const auto id=bands[i].band_id();
+        const auto replacement=dsp::EqBandParameters::create(id,true,dsp::EqFilterType::BELL,
+            dsp::EqRouting::STEREO,*bell);
+        if(!replacement)return {};
+        bands[i]=*replacement.value();
+        requests.push_back({Slot::peq,node.instance_id(),m09_frozen::NativeField::gain_db,id,{},{}});
+    }
+    const auto payload=dsp::MultiBandEqParameters::create(std::move(bands));
+    if(!payload)return {};
+    const SlotEdit edit{Slot::peq,node.instance_id(),*payload.value(),false};
+    const auto draft=draft_by_instance(base,std::span<const SlotEdit>{&edit,1});
+    if(!draft||!direct_endpoint_candidate_permitted(base,*draft,allowed,request.corrective))return {};
+    const auto anchor=search_coordinates(base,*draft,requests,request.sample_rate,allowed);
+    if(!anchor||anchor->bindings.size()!=requests.size())return {};
+    std::vector<double> center;
+    for(const auto& c:anchor->bindings)center.push_back(c.initial_u);
+    const auto decoded=decode_coordinates(base,*draft,*anchor,center);
+    if(!decoded||decoded->candidate_identity!=draft->candidate_identity)return {};
+    return AnchoredOrdinarySeed{{{},SeedDisposition::ready,*draft},*anchor};
+}
 // Reuse a suitable active module before allocating another module.
 // The residual fit models an incremental response on Fixed, so append
 // it verbatim instead of overwriting already audible correction.
@@ -47,6 +102,8 @@ namespace rgsml::app::l3_automatch::canonical {
     const std::atomic<bool>* cancellation=nullptr) {
     const auto& base=request.baseline;
     const auto allowed=direct_endpoint_permissions(request.permissions,request.corrective);
+    if(cancellation&&cancellation->load(std::memory_order_acquire))return {};
+    if(const auto native=stage_v2_native_mbeq_reuse(request,residual))return native;
     if(!request.corrective[0]||!allowed.allow_ordinary_additions||
        !allowed.allow_payload_change[1]||!allowed.allow_existing_band_addition)return {};
     const auto protected_ids=seed_protected_ids(base,request.project_ids);
@@ -125,6 +182,7 @@ namespace rgsml::app::l3_automatch::canonical {
 // constraint, not a limit on the number of ordinary DSP instances.
 [[nodiscard]] inline std::size_t v2_mbeq_reuse_capacity(const EngineSeedRequest& request) {
     const auto& base=request.baseline;
+    if(v2_native_mbeq_neutral_position(request))return 32U;
     if(!request.corrective[0]||!request.permissions.allow_existing_band_addition||
        !request.permissions.allow_payload_change[1])return 0U;
     std::size_t capacity=0U;
