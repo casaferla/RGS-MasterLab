@@ -9,7 +9,6 @@
 #include <QGuiApplication>
 #include <QClipboard>
 #include <QScopedValueRollback>
-#include <QSettings>
 #include <cmath>
 #include <algorithm>
 #include <limits>
@@ -18,10 +17,6 @@ namespace rgsml::app {
 namespace a=l3_automatch;
 namespace can=a::canonical;
 namespace {
-constexpr auto processing_profile_setting="AutoMatch/ProcessingProfile";
-QSettings processing_profile_settings() {
-    return QSettings(QStringLiteral("RGS MasterLab"),QStringLiteral("RGS MasterLab"));
-}
 core::Uuid new_uuid() {
     const auto parsed=core::Uuid::parse(QUuid::createUuid().toString(QUuid::WithoutBraces).toStdString());
     return parsed?*parsed.value():core::Uuid{};
@@ -29,19 +24,14 @@ core::Uuid new_uuid() {
 }
 AutoMatchViewModel::AutoMatchViewModel(Action::Controllers product,const Action::Fanout& fanout,
     AuditionSourceSelector& selector,const GoldSelectionViewModel& gold,QObject* parent,bool direct_ordinary_product,bool product_parallel_default,
-    EngineComposition engine_composition)
+    EngineComposition engine_composition,std::shared_ptr<offline::ProcessingProfilePreference> profile_preference)
     :QObject(parent),product_(product),fanout_(fanout),selector_(selector),gold_(gold),
      action_(product,fanout,selector,gold),
      canonicalAction_(std::make_unique<can::CleanProductAction>(product,fanout,selector,gold)),
      direct_ordinary_product_(direct_ordinary_product),product_parallel_default_(product_parallel_default),
-     engine_composition_(engine_composition)
+     engine_composition_(engine_composition),
+     profile_preference_(profile_preference?std::move(profile_preference):std::make_shared<offline::ProcessingProfilePreference>())
 {
-    if(endpoint_direct_mode()) {
-        auto settings=processing_profile_settings();
-        const auto key=settings.value(QString::fromLatin1(processing_profile_setting),QStringLiteral("auto")).toString();
-        if(const auto profile=offline::profile_from_storage(key.toStdString()))
-            (void)processing_profile_->restore(*profile);
-    }
     timer_.setInterval(100);
     connect(&timer_,&QTimer::timeout,this,&AutoMatchViewModel::refresh);
     connect(&product_.upstream.source,&SourceSelectionViewModel::sourceChanged,
@@ -106,15 +96,11 @@ bool AutoMatchViewModel::processing_profiles_available()const noexcept {
     return endpoint_direct_mode()&&native_am_par_requested();
 }
 QString AutoMatchViewModel::processing_profile_key()const {
-    const auto key=offline::profile_storage_key(processing_profile_->requested());
-    return QString::fromLatin1(key.data(),static_cast<qsizetype>(key.size()));
+    return profile_preference_->key();
 }
 bool AutoMatchViewModel::toggleProcessingProfile(const QString& key) {
     if(!owner()||!processing_profiles_available())return false;
-    const auto pressed=offline::profile_from_storage(key.toStdString());
-    if(!pressed||!processing_profile_->toggle(*pressed))return false;
-    auto settings=processing_profile_settings();
-    settings.setValue(QString::fromLatin1(processing_profile_setting),processing_profile_key());
+    if(!profile_preference_->toggle(key))return false;
     emit changed();
     return true;
 }
@@ -781,7 +767,7 @@ bool AutoMatchViewModel::start_impl(double total,double tonal,double dynamics,do
         operation.value()->policy.qualify_independent_analyzers=true;
         operation.value()->policy.qualify_independent_candidate_pairs=true;
         if(canonical&&direct_endpoint&&processing_profiles_available())
-            operation.value()->policy.processing_profile=processing_profile_;
+            operation.value()->policy.processing_profile=profile_preference_->request();
     }
 #endif
     if(canonical){
