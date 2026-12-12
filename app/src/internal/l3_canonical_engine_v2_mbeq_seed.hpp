@@ -116,7 +116,9 @@ namespace rgsml::app::l3_automatch::canonical {
     for(std::size_t k=nodes.size();k>0U;--k){
         if(cancellation&&cancellation->load(std::memory_order_acquire))return {};
         const auto i=k-1U;const auto& node=nodes[i];
-        if(!node.active()||node.module_type_id()!=multiband_eq_type)continue;
+        // A customized native bank belongs to the manual user, even
+        // when they have removed some bands. Append only to extra banks.
+        if(base.native_mbeq==node.instance_id()||!node.active()||node.module_type_id()!=multiband_eq_type)continue;
         const auto* old=std::get_if<dsp::MultiBandEqParameters>(&base.bindings[i].parameters);
         if(!old||residual.bands().size()>32U-old->bands().size())continue;
         auto bands=old->bands();
@@ -188,7 +190,7 @@ namespace rgsml::app::l3_automatch::canonical {
     std::size_t capacity=0U;
     const auto nodes=base.chain.instances();
     for(std::size_t i=0;i<nodes.size();++i){
-        if(!nodes[i].active()||nodes[i].module_type_id()!=multiband_eq_type)continue;
+        if(base.native_mbeq==nodes[i].instance_id()||!nodes[i].active()||nodes[i].module_type_id()!=multiband_eq_type)continue;
         const auto* eq=std::get_if<dsp::MultiBandEqParameters>(&base.bindings[i].parameters);
         if(eq&&eq->bands().size()<32U)
             capacity=(std::max)(capacity,32U-eq->bands().size());
