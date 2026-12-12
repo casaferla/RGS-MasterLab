@@ -1,3 +1,4 @@
+#include <rgsml/dsp/multiband_eq_defaults.hpp>
 #include "project_session_view_model.hpp"
 #include "internal/rp_ordinary_project_commit.hpp"
 #include "internal/rp_dc_project_carrier.hpp"
@@ -14753,6 +14754,14 @@ void ProjectSessionTest::all_expanded_ordinary_editor_families_archive_roundtrip
     const auto bandId=uuid("de200000-0000-4000-8000-000000000010");
     const auto extraBand=uuid("de200000-0000-4000-8000-000000000011");
     const auto peqBand=uuid("de200000-0000-4000-8000-000000000012");
+    const auto native=id("de200000-0000-4000-8000-000000000013");
+    std::vector<core::Uuid> nativeIds;
+    for(std::size_t i=0;i<32U;++i){
+        core::Uuid::Bytes bytes{};bytes[0]=0xde;bytes[1]=0x20;bytes[6]=0x40;bytes[8]=0x80;
+        bytes[14]=1;bytes[15]=static_cast<std::uint8_t>(i+1U);
+        nativeIds.emplace_back(bytes);
+    }
+    const auto neutral=dsp::native_mbeq_neutral(nativeIds);QVERIFY(neutral);
     const auto de=dsp::DynamicEqParameters::create_default(bandId);
     const auto de2=dsp::DynamicEqParameters::create_default(extraBand);
     const auto ts=dsp::TransientShaperParameters::create(3.0,-2.0);
@@ -14767,17 +14776,28 @@ void ProjectSessionTest::all_expanded_ordinary_editor_families_archive_roundtrip
         auto base=dsp::ModuleRegistry::create_dsp_package_v1();if(!base)return false;
         auto c01=dsp::ModuleRegistry::with_dynamic_eq_offline(std::move(*base.value()));if(!c01)return false;
         auto c00=dsp::ModuleRegistry::with_transient_shaper_offline(std::move(*c01.value()));if(!c00)return false;
-        auto p=app::MasteringChainState::create_product_default(*c00.value(),s.chainId,s.gainId,s.eqId,s.compId,stereo);
+        auto mb=dsp::ModuleRegistry::with_multiband_eq(*c00.value());if(!mb)return false;
+        auto p=app::MasteringChainState::create_product_default(*mb.value(),s.chainId,s.gainId,s.eqId,s.compId,stereo);
         if(!p)return false;
         auto all=app::MasteringChainState::with_manual_match_dsps(std::move(*p.value()),dynamic,*de.value(),transient,*ts.value());
         if(!all)return false;
-        s.masteringChainState->adopt_chain_after_authorized_project_open(std::move(*all.value()));
+        auto nativeState=app::MasteringChainState::with_native_mbeq(std::move(*all.value()),native,*neutral.value());
+        if(!nativeState)return false;
+        s.masteringChainState->adopt_chain_after_authorized_project_open(std::move(*nativeState.value()));
         s.adapterModel->refreshFromAuthority();
         return true;
     };
     Session author({},true);QVERIFY(enable(author));
     author.source.selectSource(QUrl::fromLocalFile(source));QVERIFY(author.source.has_source());
     auto& state=*author.masteringChainState;
+    auto customBands=neutral.value()->bands();
+    const auto customBand=dsp::EqBandParameters::create(nativeIds[10],true,dsp::EqFilterType::BELL,
+        dsp::EqRouting::STEREO,dsp::BellPayload{500.0,2.0,1.0});QVERIFY(customBand);
+    customBands[10]=*customBand.value();
+    const auto custom=dsp::MultiBandEqParameters::create(customBands);QVERIFY(custom);
+    QVERIFY(state.set_instance_parameters(native,*custom.value()));
+    QVERIFY(state.native_mbeq_instance_id()==native);
+    QVERIFY(!state.is_removable_ordinary_addition(native));
     const auto original=state.execution_bindings();
     const std::vector<can::OrdinaryAddition> additions{
         {2U,extraEQ,"rgsml.dsp.parametric-eq",*eq.value()},
@@ -14792,7 +14812,7 @@ void ProjectSessionTest::all_expanded_ordinary_editor_families_archive_roundtrip
     QVERIFY(author.adapterModel->supports_expanded_ordinary_editors(*expanded.value(),author.previewController.get()));
     state.adopt_chain_after_authorized_project_open(std::move(*expanded.value()));
     author.adapterModel->refreshFromAuthority();
-    QCOMPARE(state.module_count(),std::size_t{12});
+    QCOMPARE(state.module_count(),std::size_t{13});
     for(const auto& add:additions)QVERIFY(state.set_user_bypass(add.instance,true));
     const auto expected=state.execution_bindings();
     const auto first=dir.filePath(QStringLiteral("expanded-all-first.rgsml"));
@@ -14803,8 +14823,15 @@ void ProjectSessionTest::all_expanded_ordinary_editor_families_archive_roundtrip
     reopened.project.openProject(QUrl::fromLocalFile(first));
     QVERIFY2(reopened.project.error_message().isEmpty(),qPrintable(reopened.project.error_message()));
     QVERIFY(!reopened.project.degraded());
-    QCOMPARE(reopened.masteringChainState->module_count(),std::size_t{12});
+    QCOMPARE(reopened.masteringChainState->module_count(),std::size_t{13});
     QVERIFY(reopened.masteringChainState->execution_bindings()==expected);
+    QVERIFY(reopened.masteringChainState->native_mbeq_instance_id()==native);
+    QVERIFY(!reopened.masteringChainState->is_removable_ordinary_addition(native));
+    QVERIFY(*reopened.masteringChainState->is_bypassed(native).value());
+    reopened.adapterModel->selectModuleByInstanceId(QString::fromStdString(native.to_string()));
+    const auto* nativeEditor=reopened.adapterModel->selected_module();
+    QVERIFY(nativeEditor&&nativeEditor->eq_view_model()&&nativeEditor->eq_view_model()->is_multiband());
+    QCOMPARE(nativeEditor->eq_view_model()->band_count(),32);
     for(const auto& add:additions){
         reopened.adapterModel->selectModuleByInstanceId(QString::fromStdString(add.instance.to_string()));
         auto* editor=reopened.adapterModel->active_module();QVERIFY(editor);
@@ -14818,7 +14845,7 @@ void ProjectSessionTest::all_expanded_ordinary_editor_families_archive_roundtrip
     QVERIFY2(QFileInfo::exists(again),qPrintable(reopened.project.error_message()));
     const auto saved=load_project(again);QVERIFY(saved);
     const auto decoded=can::stage_expanded_ordinary_project_restore(*saved.value(),reopened.masteringChainState->registry_snapshot());
-    QVERIFY(decoded&&decoded->execution_bindings()==expected);
+    QVERIFY(decoded&&decoded->execution_bindings()==expected&&decoded->native_mbeq_instance_id()==native);
     // Without C01/C00 factories or native editor owner, refuse atomically.
     Session unavailable;
     unavailable.source.selectSource(QUrl::fromLocalFile(source));
