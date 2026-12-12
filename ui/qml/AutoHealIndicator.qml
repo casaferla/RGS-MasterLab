@@ -11,10 +11,14 @@ Item {
     property string activity: "inactive"
     readonly property bool processing: activity === "processing"
     readonly property bool applied: activity === "applied"
-    readonly property real diameter: Math.max(0, Math.min(width-8,height-19))
+    property int requestedDiameter: 52
+    readonly property real diameter: Math.max(0, Math.min(requestedDiameter,width,height-14))
     readonly property bool visualValid: face.directReliefValid() && face.indicatorInputValid()
         && !face.editable && !face.endpointAvailable && face.indicatorLit === (processing || applied)
         && face.breathingArcActive === processing && Qt.colorEqual(face.accentColor,moduleTint)
+        && Math.abs(face.width-requestedDiameter)<0.5
+        && caption.y>=face.y+face.height+2-0.5 && caption.y+caption.height<=height+0.5
+        && !caption.truncated
     property real breath: 0.6
     implicitWidth: 54
     implicitHeight: 69
@@ -33,7 +37,7 @@ Item {
         height: width
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.top: parent.top
-        anchors.topMargin: 3
+        anchors.topMargin: 0
         directEndpoint: true
         indicatorMode: true
         indicatorLit: root.processing || root.applied
@@ -47,8 +51,10 @@ Item {
         breathingPhase: root.breath
     }
     Text {
+        id: caption
         anchors.top: face.bottom
-        anchors.topMargin: 5
+        anchors.topMargin: 2
+        height: 12
         anchors.horizontalCenter: parent.horizontalCenter
         width: parent.width
         text: root.label
