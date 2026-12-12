@@ -5280,8 +5280,8 @@ void SourceMetadataPanelSmokeTest::emptyReadyErrorAndWindowLifecycle()
     QCOMPARE(gainTrackColor.green(), 200);
     QCOMPARE(gainTrackColor.blue(), 255);
     QVERIFY(std::abs(gainTrackColor.alphaF() - 0.38) <= 0.006);
-    QCOMPARE(gainDbDisplay->property("text").toString(), QStringLiteral("0.0 dB"));
-    QCOMPARE(gainDbInput->property("text").toString(), QStringLiteral("0.0"));
+    QCOMPARE(gainDbDisplay->property("text").toString(), QStringLiteral("0.000 dB"));
+    QCOMPARE(gainDbInput->property("text").toString(), QStringLiteral("0.000"));
     QVERIFY(gainDbInput->property("interactionHint").toString().contains(QStringLiteral("slider")));
     auto* gainParameterLabel = inputGainEditor->findChild<QObject*>(QStringLiteral("gainParameterLabel"));
     QVERIFY2(gainParameterLabel != nullptr, "Input Gain parameter label must exist");
@@ -5351,7 +5351,7 @@ void SourceMetadataPanelSmokeTest::emptyReadyErrorAndWindowLifecycle()
     // Modify Input Gain to +3.5 dB via ViewModel
     QVERIFY(gainViewModel.setGainDb(3.5));
     QCoreApplication::processEvents();
-    QCOMPARE(gainDbDisplay->property("text").toString(), QStringLiteral("+3.5 dB"));
+    QCOMPARE(gainDbDisplay->property("text").toString(), QStringLiteral("+3.500 dB"));
     QVERIFY2(gainFillTracksKnob(),
              "Positive Input Gain track must end at the actual knob center");
     QCOMPARE(dspChainStateText0->property("text").toString(), QStringLiteral("+3.5 dB Manual"));
