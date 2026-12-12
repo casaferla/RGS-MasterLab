@@ -21,6 +21,7 @@ private slots:
     void extraDspRemovalControlKeepsStatusGeometryAndRequiresConfirmation();
     void directAutoMatchPushHasNoRotaryOrToggleMutation();
     void autoHealInsightTapeRetainsPreviousDiagram();
+    void permanentAuditionSlotsProjectSignalRoles();
 };
 
 void NumericFocusTest::sharedNumericFocusAndReplacement()
@@ -622,6 +623,104 @@ Window {
     QVERIFY(window->setProperty("diagnosticKey",QStringLiteral("DH-01")));
     QTRY_COMPARE(tape->property("currentKey").toString(),QStringLiteral("DH-01"));
     QTRY_VERIFY(primary->isVisible());
+    window->close();
+}
+
+void NumericFocusTest::permanentAuditionSlotsProjectSignalRoles()
+{
+    QQmlEngine engine;
+    engine.addImportPath(QLibraryInfo::path(QLibraryInfo::QmlImportsPath));
+    QQmlComponent component{&engine};
+    component.setData(R"qml(
+import QtQuick
+import QtQuick.Window
+import Rgsml.Ui 1.0
+Window {
+    id: fixture
+    width: 480; height: 100; visible: false
+    property alias rawAvailable: nativeModel.rawAvailable
+    property alias preparedAvailable: nativeModel.preparedAvailable
+    property alias restoredAvailable: nativeModel.restoredAvailable
+    property alias processedAvailable: nativeModel.processedAvailable
+    property alias goldAvailable: nativeModel.goldAvailable
+    property alias activeTarget: nativeModel.activeTarget
+    property bool mastering: true
+    property string requestedTarget: ""
+    QtObject {
+        id: nativeModel
+        property bool rawAvailable: false
+        property bool preparedAvailable: false
+        property bool restoredAvailable: false
+        property bool processedAvailable: false
+        property bool goldAvailable: false
+        property string activeTarget: "NONE"
+    }
+    AuditionSourceSelector {
+        objectName: "testAuditionSelector"
+        selectorModel: nativeModel
+        masteringWorkspace: fixture.mastering
+        width: implicitWidth; height: implicitHeight
+        anchors.right: parent.right
+        targetSwitchHandler: function(target) { fixture.requestedTarget = target; return true }
+    }
+}
+)qml",QUrl{QStringLiteral("qrc:/rgsml/tests/audition-roles.qml")});
+    QScopedPointer<QObject> owner{component.create()};
+    QVERIFY2(owner,qPrintable(component.errorString()));
+    auto* window=qobject_cast<QQuickWindow*>(owner.data());
+    QVERIFY(window);
+    auto* selector=window->findChild<QQuickItem*>(QStringLiteral("testAuditionSelector"));
+    auto* source=window->findChild<QQuickItem*>(QStringLiteral("auditionSourceButton"));
+    auto* restored=window->findChild<QQuickItem*>(QStringLiteral("auditionRestoredButton"));
+    auto* processed=window->findChild<QQuickItem*>(QStringLiteral("auditionProcessedButton"));
+    auto* reference=window->findChild<QQuickItem*>(QStringLiteral("auditionGoldButton"));
+    QVERIFY(selector&&source&&restored&&processed&&reference);
+    window->show();
+    QTRY_VERIFY(source->isVisible()&&restored->isVisible()&&processed->isVisible()&&reference->isVisible());
+    QTRY_VERIFY(!source->isEnabled()&&!restored->isEnabled()&&!processed->isEnabled()&&!reference->isEnabled());
+    const auto positions=[&]{
+        return QList<QPointF>{source->mapToScene(QPointF{}),restored->mapToScene(QPointF{}),
+            processed->mapToScene(QPointF{}),reference->mapToScene(QPointF{})};
+    };
+    const auto originalPositions=positions();
+    const auto click=[&](QQuickItem* item){
+        QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,
+            item->mapToScene(QPointF(item->width()/2,item->height()/2)).toPoint());
+    };
+    QVERIFY(window->setProperty("preparedAvailable",true));
+    QVERIFY(window->setProperty("rawAvailable",true));
+    QVERIFY(window->setProperty("activeTarget",QStringLiteral("PREPARED")));
+    QTRY_VERIFY(source->isEnabled()&&source->property("selected").toBool());
+    QVERIFY(!restored->isEnabled());
+    click(source);
+    QTRY_COMPARE(window->property("requestedTarget").toString(),QStringLiteral("PREPARED"));
+    QVERIFY(window->setProperty("mastering",false));
+    QTRY_COMPARE(selector->property("sourceTarget").toString(),QStringLiteral("RAW"));
+    QCOMPARE(positions(),originalPositions);
+    click(source);
+    QTRY_COMPARE(window->property("requestedTarget").toString(),QStringLiteral("RAW"));
+    QVERIFY(window->setProperty("restoredAvailable",true));
+    QTRY_VERIFY(restored->isEnabled()&&restored->property("selected").toBool());
+    QCOMPARE(selector->property("publicTarget").toString(),QStringLiteral("RESTORED"));
+    QVERIFY(!source->property("selected").toBool());
+    QVERIFY(window->setProperty("mastering",true));
+    QTRY_VERIFY(!restored->isEnabled()&&source->property("selected").toBool());
+    QCOMPARE(selector->property("publicTarget").toString(),QStringLiteral("SOURCE"));
+    QVERIFY(window->setProperty("activeTarget",QStringLiteral("RAW")));
+    QTRY_VERIFY(selector->property("retainedOutsideWorkspace").toBool());
+    QCOMPARE(selector->property("publicTarget").toString(),QStringLiteral("ORIGINAL SOURCE"));
+    QVERIFY(!source->property("selected").toBool());
+    QVERIFY(window->setProperty("goldAvailable",true));
+    QVERIFY(window->setProperty("processedAvailable",true));
+    QVERIFY(window->setProperty("activeTarget",QStringLiteral("GOLD")));
+    QTRY_VERIFY(reference->isEnabled()&&processed->isEnabled()&&reference->property("selected").toBool());
+    QCOMPARE(selector->property("publicTarget").toString(),QStringLiteral("REFERENCE"));
+    QVERIFY(window->setProperty("mastering",false));
+    QTRY_VERIFY(!reference->isEnabled()&&!processed->isEnabled()&&selector->property("retainedOutsideWorkspace").toBool());
+    QCOMPARE(window->property("activeTarget").toString(),QStringLiteral("GOLD"));
+    QCOMPARE(positions(),originalPositions);
+    QVariant check;
+    QVERIFY(QMetaObject::invokeMethod(selector,"verifyWorkspaceTargets",Q_RETURN_ARG(QVariant,check))&&check.toBool());
     window->close();
 }
 
