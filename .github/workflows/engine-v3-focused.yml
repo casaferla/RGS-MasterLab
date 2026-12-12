@@ -259,6 +259,10 @@ jobs:
           if (!(Select-String -Quiet -SimpleMatch 'V3_JOINT_NATIVE_SUMMARY claims=4' $report)) { throw 'V3_JOINT_POSITIVE_CLAIMS_MISSING' }
           if (!(Select-String -Quiet -SimpleMatch 'V3_ADAPTIVE_SUMMARY claims=3' $report)) { throw 'V3_ADAPTIVE_CLAIMS_MISSING' }
           if (!(Select-String -Quiet -SimpleMatch 'V3_ITERATIVE_SUMMARY claims=5' $report)) { throw 'V3_ITERATIVE_CLAIMS_MISSING' }
+          if (!(Select-String -Quiet -SimpleMatch 'V3_ITERATIVE_UNAVAILABLE claims=1 fresh=0 preserved=1' $report)) { throw 'V3_ITERATIVE_UNAVAILABLE_MISSING' }
+          if (!(Select-String -Quiet -SimpleMatch 'V3_BUDGET_SWEEP cap=3 ' $report)) { throw 'V3_BUDGET_SWEEP_3_MISSING' }
+          if (!(Select-String -Quiet -SimpleMatch 'V3_BUDGET_SWEEP cap=7 ' $report)) { throw 'V3_BUDGET_SWEEP_7_MISSING' }
+          if (!(Select-String -Quiet -SimpleMatch 'V3_BUDGET_SWEEP cap=9 ' $report)) { throw 'V3_BUDGET_SWEEP_9_MISSING' }
           if (!(Select-String -Quiet -SimpleMatch 'V3_MATCHED_REFINEMENT engine=V2 cap=5' $report)) { throw 'V3_MATCHED_V2_MISSING' }
           if (!(Select-String -Quiet -SimpleMatch 'V3_MATCHED_REFINEMENT engine=V3 cap=5' $report)) { throw 'V3_MATCHED_V3_MISSING' }
           $rescueRows=@(Select-String -SimpleMatch 'V3_RESCUE_NATIVE case=' $report)
