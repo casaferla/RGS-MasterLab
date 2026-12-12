@@ -2217,6 +2217,190 @@ private slots:
         qInfo("V3_JOINT_ORACLE measured=1 admitted=%d Jtarget=%.12g",control->admissible_diagnostic()?1:0,
             control->target.j_target.value_or(std::numeric_limits<double>::quiet_NaN()));
     }
+    void v3TonalFullCapacityBenchmark_data(){
+        QTest::addColumn<bool>("multi");
+        QTest::newRow("single-bell")<<false;
+        QTest::newRow("three-bell")<<true;
+    }
+    void v3TonalFullCapacityBenchmark(){
+        QFETCH(bool,multi);
+        namespace v3=a::engine_v3;
+        namespace m10=a::m10_frozen;
+        namespace mb=canonical::mbeq_v2;
+        const auto base=canonical_fixture(false,true);QVERIFY(base);
+        const auto fs=core::SampleRate::create(48000);
+        const auto frames=core::FrameCount::create(48000*12);
+        const auto block=core::FrameCount::create(4096);
+        QVERIFY(fs&&frames&&block);
+        const auto format=audio::AudioFormat::create(*fs.value(),audio::ChannelLayout::MONO_C);
+        QVERIFY(format);
+        auto source=audio::AudioBuffer::create(*format.value(),audio::FrameDomainId::SOURCE_PROCESSING_RATE,
+            core::FrameIndex{0},*frames.value());
+        QVERIFY(source);
+        const auto samples=source.value()->mutable_view().channel(0);
+        QVERIFY(samples);
+        // Broadband deterministic signal and varying envelope. Oracle is
+        // the actual PEQ renderer, not the MBEQ predictor or its target grid.
+        std::uint32_t rng=0x5d0c29a1U;
+        for(std::size_t i=0;i<samples.value()->size();++i){
+            rng=1664525U*rng+1013904223U;
+            const double noise=2.0*static_cast<double>(rng)/4294967295.0-1.0;
+            const double t=static_cast<double>(i)/48000.0;
+            const double env=0.72+0.25*std::sin(2.0*std::numbers::pi*0.8*t);
+            (*samples.value())[i]=env*(0.17*noise+
+                0.07*std::sin(2.0*std::numbers::pi*55.0*t)+
+                0.04*std::sin(2.0*std::numbers::pi*440.0*t));
+        }
+        const auto empty=dsp::ProcessingChain::restore(*base->registry,base->chain.context(),1U,{});
+        QVERIFY(empty);
+        const auto clean=render::RenderRequest::create(source.value()->view(),source.value()->view().absolute_range(),
+            *empty.value(),{},*block.value());QVERIFY(clean);
+        auto pcm=render::render_preview(*clean.value(),*base->registry);QVERIFY(pcm);
+        const auto prepared=std::make_shared<const render::RenderResult>(std::move(*pcm.value()));
+        const auto oracleBand=dsp::EqBandParameters::create(uuid("be000000-0000-4000-8000-000000000790"),
+            true,dsp::EqFilterType::BELL,dsp::EqRouting::STEREO,dsp::BellPayload{3000.0,-3.0,1.4});
+        QVERIFY(oracleBand);
+        std::vector<dsp::EqBandParameters> oracleBands{*oracleBand.value()};
+        if(multi){
+            const auto low=dsp::EqBandParameters::create(uuid("be000000-0000-4000-8000-000000000792"),
+                true,dsp::EqFilterType::BELL,dsp::EqRouting::STEREO,dsp::BellPayload{710.0,2.25,0.9});
+            const auto high=dsp::EqBandParameters::create(uuid("be000000-0000-4000-8000-000000000793"),
+                true,dsp::EqFilterType::BELL,dsp::EqRouting::STEREO,dsp::BellPayload{8100.0,1.75,2.1});
+            QVERIFY(low&&high);oracleBands.push_back(*low.value());oracleBands.push_back(*high.value());
+        }
+        const auto oracleEq=dsp::ParametricEqParameters::create(oracleBands);QVERIFY(oracleEq);
+        const canonical::SlotEdit edit{canonical::Slot::peq,base->bindings[1].instance_id,*oracleEq.value(),false};
+        const auto oracle=canonical::draft(*base,std::span<const canonical::SlotEdit>{&edit,1});QVERIFY(oracle);
+        const auto goldRequest=render::RenderRequest::create(source.value()->view(),source.value()->view().absolute_range(),
+            oracle->chain,oracle->bindings,*block.value());QVERIFY(goldRequest);
+        const auto gold=render::render_preview(*goldRequest.value(),*base->registry);QVERIFY(gold);
+        const a::OfflineProductOwnerStamp stamp{81U,82U,83U,"v3-tonal-full-cap","source","v3-tonal-full-cap","reference"};
+        const auto common=a::build_current_native_common_analysis_spec(48000,48000,true);
+        QVERIFY(common);
+        const auto pair=a::measure_original_prepared_reference_native_once(prepared->buffer(),
+            a::native_product_original_identity(stamp,a::OriginalProductRole::prepared),common->prepared,
+            gold.value()->buffer(),a::native_product_original_identity(stamp,a::OriginalProductRole::reference),
+            common->reference,common->common,1e-12,true,true,true);
+        QVERIFY(pair);
+        auto spec=common->prepared;
+        QVERIFY(a::bind_product_native_fft_metadata(spec,48000U));
+        QVERIFY(a::bind_original_pair_profile_common(spec,*pair.value()));
+        m10::NativeDefinitionPolicy definitions;
+        definitions.exact_density_floor=1e-12;
+        definitions.exact_current_registry_and_phase6_policy_attested=true;
+        for(std::size_t i=0;i<definitions.records.size();++i){
+            const auto& binding=a::m07_frozen::kBindings[i];
+            definitions.records[i]={std::string(binding.binding_id),std::string(binding.source_feature_id),
+                "v3-tonal-full-cap-"+std::to_string(i)};
+        }
+        definitions.records[9].exact_dependency=definitions.records[8].exact_dependency;
+        const m10::P2NativeProductWorkerScope owners{stamp,prepared,base->registry,
+            base->chain,base->bindings,*block.value(),true};
+        const std::string generation="v3-tonal-full-cap-generation",fixedTicket="v3-tonal-full-cap-fixed";
+        const auto fixed=m10::measure_current_product_fixed(owners,*pair.value(),spec,generation,
+            fixedTicket,1U,true,true,[&](const a::M10P2FullNativeEvidence& measured){
+                return m10::build_current_native_definitions(definitions,*pair.value(),measured,stamp,fixedTicket,spec);
+            });
+        QVERIFY(fixed);
+        QVERIFY(fixed->measured_fixed_tonal_spectrum&&fixed->measured_fixed_spectral_energy);
+        const a::m08_frozen::AmountConfig amount{1.0,{1.0,1.0,1.0,1.0},1U};
+        std::vector<core::Uuid> ids;
+        for(std::size_t i=0;i<32U;++i){
+            core::Uuid::Bytes bytes{};bytes[0]=0xfa;bytes[6]=0x40;bytes[8]=0x80;
+            bytes[15]=static_cast<std::uint8_t>(i+1U);ids.emplace_back(bytes);
+        }
+        const std::array<bool,4> requested{true,false,false,false};
+        const auto gate=a::m11_frozen::assess_native_fixed_targets(*fixed,amount,requested);
+        QVERIFY(gate.valid_current&&!gate.all_requested_targets_met&&gate.corrective[0]);
+        canonical::SearchBudget budget;budget.total_attempts=3U;budget.seed_attempts=1U;
+        budget.refinement.max_attempts=2U;
+        canonical::SeedPermissions allow;allow.allow_ordinary_additions=true;
+        allow.allow_payload_change[1]=allow.allow_activation[1]=true;
+        const canonical::EngineSeedRequest seedRequest{*base,48000,gate.corrective,0.0,budget,allow,{},{}};
+        const auto fixedCost=m10::diagnostic_native_target_loss(*fixed,fixed->measured_fixed,amount,gate.corrective);
+        QVERIFY(fixedCost.valid_measured());
+        const auto instance=id("be000000-0000-4000-8000-0000000007b0");
+        const auto measureSeed=[&](const char* arm,const canonical::AnchoredOrdinarySeed& seed,
+            std::size_t active,double proxy,long long analyticUs){
+            const std::vector<canonical::SeedStreamEntry> stream{seed.entry};
+            std::string detail;
+            const auto result=canonical::run_native_search_experiment(*base,stream,owners,*pair.value(),*fixed,
+                spec,generation,amount,requested,0.0,true,budget,allow,
+                [&](const canonical::CandidateDraft& selected)->std::optional<canonical::CoordinateInventory>{
+                    if(selected.candidate_identity!=seed.anchor.center_identity)return {};
+                    return seed.anchor;
+                },nullptr,nullptr,nullptr,canonical::engine_seed.selection,&detail);
+            QVERIFY2(result,detail.c_str());
+            QVERIFY(!result->authorizes_apply()&&!result->search.cancelled);
+            QCOMPARE(result->host_trial_calls,std::size_t{1});
+            QVERIFY(result->fresh_attempts<=1U&&result->search.screen.trials.size()==1U);
+            const auto& row=result->search.screen.trials.front();
+            qInfo("V3_TONAL_FULL_MATCH case=%s arm=%s cap=32 active=%zu claims=1 measured=%d admitted=%d fresh=%zu verified=%d proxy=%.12g Jfixed=%.12g Jbalanced=%.12g Jtarget=%.12g analytic_us=%lld",
+                multi?"three":"single",arm,active,row.measured?1:0,row.admissible?1:0,result->fresh_attempts,
+                result->host_verified_proposal_ready()?1:0,proxy,*fixedCost.j_target,
+                row.balanced_target.value_or(std::numeric_limits<double>::quiet_NaN()),
+                result->total?result->total->raw_target:std::numeric_limits<double>::quiet_NaN(),analyticUs);
+            if(!row.admissible)QVERIFY(!result->host_verified_proposal_ready()&&result->fresh_attempts==0U);
+        };
+        auto started=std::chrono::steady_clock::now();
+        const auto v2=mb::adaptive_proposal(*fixed,amount,ids);
+        const auto v2Us=std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now()-started).count();
+        if(v2){
+            const auto seed=canonical::stage_v2_mbeq_seed(seedRequest,v2->parameters,instance);
+            QVERIFY(seed);
+            measureSeed("V2",*seed,v2->parameters.bands().size(),v2->proxy_cost,v2Us);
+        }else qInfo("V3_TONAL_FULL_MATCH case=%s arm=V2 cap=32 unavailable=1",multi?"three":"single");
+        started=std::chrono::steady_clock::now();
+        const auto v3Fit=v3::refit_fixed_tonal_cascade(seedRequest,*fixed,amount,owners,generation,ids,instance);
+        const auto v3Us=std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now()-started).count();
+        if(!v3Fit){
+            qInfo("V3_TONAL_FULL_MATCH case=%s arm=V3 cap=32 unavailable=1",multi?"three":"single");
+            qInfo("V3_TONAL_PRECISION case=%s unavailable=1",multi?"three":"single");
+            return;
+        }
+        QVERIFY(v3Fit->bands<=32U&&v3Fit->guard_excess<=1e-9);
+        measureSeed("V3",v3Fit->seed,v3Fit->bands,v3Fit->selected_proxy,v3Us);
+        // Controlled manual precision ablation: round only the gains to
+        // 0.1 dB, keeping band IDs, centers and Q exactly unchanged.
+        // This is a separate native control, not a change to the solver.
+        QVERIFY(v3Fit->seed.entry.candidate);
+        const auto& graph=*v3Fit->seed.entry.candidate;
+        const auto it=std::find_if(graph.bindings.begin(),graph.bindings.end(),
+            [&](const auto& binding){return binding.instance_id==instance;});
+        QVERIFY(it!=graph.bindings.end());
+        const auto* eq=std::get_if<dsp::MultiBandEqParameters>(&it->parameters);
+        QVERIFY(eq);
+        std::vector<dsp::EqBandParameters> rounded;
+        double maxDelta=0.0;
+        for(const auto& band:eq->bands()){
+            const auto* bell=std::get_if<dsp::BellPayload>(&band.payload());QVERIFY(bell);
+            auto p=*bell;p.gain_db=std::round(p.gain_db*10.0)/10.0;
+            maxDelta=(std::max)(maxDelta,std::abs(p.gain_db-bell->gain_db));
+            qInfo("V3_TONAL_PRECISION_BAND case=%s hz=%.12g q=%.12g exact=%.12g rounded=%.12g",
+                multi?"three":"single",p.frequency_hz,p.q,bell->gain_db,p.gain_db);
+            const auto changed=dsp::EqBandParameters::create(band.band_id(),true,
+                dsp::EqFilterType::BELL,dsp::EqRouting::STEREO,p);
+            QVERIFY(changed);rounded.push_back(*changed.value());
+        }
+        qInfo("V3_TONAL_PRECISION case=%s max_delta_db=%.12g",multi?"three":"single",maxDelta);
+        if(maxDelta>1e-12){
+            const auto roundedEq=dsp::MultiBandEqParameters::create(rounded);QVERIFY(roundedEq);
+            const auto roundedSeed=canonical::stage_v2_mbeq_seed(seedRequest,*roundedEq.value(),instance);
+            if(roundedSeed){
+                const auto& defs=*fixed->original_definition_authority;
+                const auto& spectrum=*fixed->measured_fixed_tonal_spectrum;
+                const auto& grid=defs.t01.authoritative_primary_grid;
+                const auto commonBand=defs.t02_t06.exact_common;
+                const auto floor=defs.t02_t06.exact_accepted_density_floor;
+                const auto zero=canonical::predict_m20_tonal(spectrum,commonBand,floor,grid);
+                const auto pred=v3::predict_fixed_mbeq_tonal(spectrum,commonBand,floor,grid,*roundedEq.value());
+                const auto targets=zero?canonical::tonal_prediction_targets(*fixed,amount,*zero):std::nullopt;
+                const auto proxy=targets&&pred?canonical::predictive_tonal_loss(*targets,*pred):std::nullopt;
+                QVERIFY(proxy);
+                measureSeed("rounded-0.1",*roundedSeed,rounded.size(),*proxy,0);
+            }else qInfo("V3_TONAL_PRECISION_ROUNDED case=%s unavailable=1",multi?"three":"single");
+        }
+    }
     void multibandV2NativeFitKnownPeq() {
         namespace m10=a::m10_frozen;
         namespace mb=canonical::mbeq_v2;
