@@ -54,6 +54,9 @@ Rectangle {
             && overview.x + overview.width <= insightPanel.x + 0.5
             && (editor.insightKey.length > 0 || insightImage.source.toString().length === 0)
             && !overview.enabled && (!waveformModel || !waveformModel.ready || waveformModel.fullFit)
+            && (!dcContext.visible || (primaryInsight.height >= dcContext.height - 1
+                && primaryInsight.y + primaryInsight.height <= dcContext.y + 0.5
+                && dcContext.y + dcContext.height <= insightPanel.height - 4))
             && header.height === 40 && utility.width === 44 && utility.height === 40
             && dockIcon.width === 18 && dockIcon.height === 18
             && dockIcon.kind === (editor.detached ? "dock" : "undock")
@@ -226,6 +229,7 @@ Rectangle {
                         elide: Text.ElideRight
                     }
                     Item {
+                        id: primaryInsight
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                         Layout.minimumHeight: 18
@@ -257,7 +261,13 @@ Rectangle {
                         objectName: "autoHealMathInsightContext"
                         visible: editor.showDcContext && insightImage.visible
                         Layout.fillWidth: true
-                        Layout.preferredHeight: Math.min(92, Math.floor(insightPanel.height * 0.36))
+                        // Reserve the majority of the usable height for the
+                        // actual operation; SVG implicit size must not dominate.
+                        readonly property int allocatedHeight: Math.floor(insightPanel.height * 0.40)
+                        Layout.minimumHeight: allocatedHeight
+                        Layout.preferredHeight: allocatedHeight
+                        Layout.maximumHeight: allocatedHeight
+                        Layout.fillHeight: false
                         spacing: 2
                         Label {
                             Layout.fillWidth: true
@@ -270,6 +280,8 @@ Rectangle {
                             objectName: "autoHealMathInsightContextDiagram"
                             Layout.fillWidth: true
                             Layout.fillHeight: true
+                            Layout.minimumHeight: 0
+                            Layout.preferredHeight: 0
                             fillMode: Image.PreserveAspectFit
                             source: editor.showDcContext ? "../resources/autoheal/v1.5/DC-03.svg" : ""
                             visible: status === Image.Ready
