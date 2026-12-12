@@ -2258,7 +2258,7 @@ void AuditionSourceSelectorTest::rpDehumH1AsyncStereoLifecycle()
             QVERIFY(!startAP(true,true,newRev,ReviewRoute::explicit_intent,{1,1,1}));
             QCOMPARE(resources.outstanding(),existing+1U);
             QVERIFY(startAP(true,true,newRev,ReviewRoute::explicit_intent,caps));
-            QVERIFY(ap.busy()&&ap.state()==APState::running&&!ap.current());
+            QVERIFY(ap.busy()&&ap.state()==APState::running&&!ap.current()&&!ap.current_offer());
             QVERIFY(!startAP(true,true,newRev,ReviewRoute::explicit_intent,caps));
             ap.discard();
             QTRY_VERIFY((ap.poll(true),!ap.busy()));
@@ -2278,10 +2278,21 @@ void AuditionSourceSelectorTest::rpDehumH1AsyncStereoLifecycle()
             QTRY_VERIFY((ap.poll(true),!ap.busy()));
             QVERIFY(ap.state()==APState::ready&&ap.current());
             QVERIFY(ap.current()->current_monitoring_identity(selector,source,fanout,newRev));
+            const auto offer=ap.current_offer();
+            QVERIFY(offer&&ap.current_for_offer(*offer)==ap.current());
             QCOMPARE(resources.outstanding(),existing+2U);
             QVERIFY(!startAP(true,true,newRev,ReviewRoute::explicit_intent,caps));
             ap.discard();
-            QVERIFY(ap.state()==APState::idle&&!ap.current());
+            QVERIFY(ap.state()==APState::idle&&!ap.current()&&!ap.current_offer()&&!ap.current_for_offer(*offer));
+            QCOMPARE(resources.outstanding(),existing+1U);
+            // Same revision, same plan, same gain: a fresh construction
+            // still has a distinct offer lifetime, without a second PCM owner.
+            QVERIFY(startAP(true,true,newRev,ReviewRoute::explicit_intent,caps));
+            QTRY_VERIFY((ap.poll(true),!ap.busy()));
+            const auto freshOffer=ap.current_offer();
+            QVERIFY(freshOffer&&ap.current_for_offer(*freshOffer)==ap.current());
+            QVERIFY(!ap.current_for_offer(*offer));
+            ap.discard();
             QCOMPARE(resources.outstanding(),existing+1U);
         }
         auto classifiedRequest=gq.capture_classified_ap2_request(0,newRev,ReviewRoute::explicit_intent,review);
@@ -2519,8 +2530,11 @@ void AuditionSourceSelectorTest::rpDehumH1AsyncStereoLifecycle()
             }else{
                 QVERIFY(ap.busy()&&!ap.current());
             }
+            const auto offer=ap.current_offer();
+            QCOMPARE(offer.has_value(),ready);
             source.selectSource(QUrl::fromLocalFile(path));
-            QVERIFY(!gq.current()&&!ap.current());
+            QVERIFY(!gq.current()&&!ap.current()&&!ap.current_offer());
+            if(offer)QVERIFY(!ap.current_for_offer(*offer));
             QTRY_VERIFY((ap.poll(true),!ap.busy()));
             QVERIFY(ap.state()==AP2::State::stale&&!ap.current());
             (void)gq.poll(true);
