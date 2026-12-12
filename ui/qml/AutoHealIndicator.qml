@@ -15,7 +15,8 @@ Item {
     readonly property real diameter: Math.max(0, Math.min(requestedDiameter,width,height-14))
     readonly property bool visualValid: face.directReliefValid() && face.indicatorInputValid()
         && !face.editable && !face.endpointAvailable && face.indicatorLit === (processing || applied)
-        && face.breathingArcActive === processing && Qt.colorEqual(face.accentColor,moduleTint)
+        && face.breathingArcActive === processing && face.identityGlowVisible
+        && Qt.colorEqual(face.accentColor,moduleTint)
         && Math.abs(face.width-requestedDiameter)<0.5
         && caption.y>=face.y+face.height+2-0.5 && caption.y+caption.height<=height+0.5
         && !caption.truncated
@@ -58,7 +59,8 @@ Item {
         anchors.horizontalCenter: parent.horizontalCenter
         width: parent.width
         text: root.label
-        color: root.processing || root.applied ? root.moduleTint : "#9AA4B0"
+        color: root.processing || root.applied ? root.moduleTint : Qt.lighter(root.moduleTint,1.08)
+        opacity: root.processing || root.applied ? 1.0 : 0.82
         font.family: "Segoe UI"
         font.pixelSize: 10
         font.weight: Font.DemiBold
