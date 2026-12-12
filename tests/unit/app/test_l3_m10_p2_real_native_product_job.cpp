@@ -1978,8 +1978,11 @@ private slots:
             adaptive->selected?static_cast<int>(*adaptive->selected):-1);
         // Iterative arm: preserve original scoring anchor while re-nominating
         // from the latest accepted native receipt. No oracle input.
+        const auto v3Started=std::chrono::steady_clock::now();
         const auto iterative=v3::run_iterative_native_gain_round(*base,*center,*inv,0U,1U,
             owners,*pair.value(),*fixed,spec,generation,amount,requested,0.0,true,allow,0.75,5U);
+        const auto v3Elapsed=std::chrono::duration_cast<std::chrono::microseconds>(
+            std::chrono::steady_clock::now()-v3Started).count();
         QVERIFY(iterative&&!iterative->authorizes_apply());
         const auto& it=iterative->result;
         QVERIFY(!it.cancelled&&it.claims<=5U&&it.fresh_attempts<=1U);
@@ -2010,6 +2013,53 @@ private slots:
             owners,*pair.value(),*fixed,spec,generation,amount,requested,0.0,true,allow,0.75,5U,&v3Cancelled));
         QVERIFY(!v3::run_iterative_native_gain_round(*base,*center,*inv,0U,1U,
             owners,*pair.value(),*fixed,spec,generation,amount,requested,0.0,true,allow,0.75,4U));
+        // Matched refinement pilot: actual registered V2 dispatch, same
+        // initial measured candidate, same two coordinates, serial workers,
+        // cap five exploratory claims plus one fresh. Not full seed generation.
+        const auto endpointPermissions=canonical::direct_endpoint_permissions(allow,assessment.corrective);
+        const std::vector<canonical::SeedStreamEntry> matchedStream{
+            {{},canonical::SeedDisposition::ready,*center}};
+        canonical::SearchBudget matchedBudget;
+        matchedBudget.total_attempts=6U;matchedBudget.seed_attempts=1U;
+        matchedBudget.refinement.max_attempts=4U;
+        matchedBudget.refinement.balanced_residual_priority=true;
+        matchedBudget.refinement.coordinate_pair_blocks=true;
+        matchedBudget.refinement.finer_second_pass=true;
+        QVERIFY(canonical::valid_search_budget(matchedBudget));
+        const auto coordinates=[&](const canonical::CandidateDraft& d){
+            return canonical::search_coordinates(*base,d,reqs,48000,endpointPermissions);
+        };
+        std::string v2Failure;
+        const auto v2Started=std::chrono::steady_clock::now();
+        const auto matchedV2=canonical::run_native_search_experiment(*base,matchedStream,
+            owners,*pair.value(),*fixed,spec,generation,amount,requested,0.0,true,
+            matchedBudget,endpointPermissions,coordinates,nullptr,nullptr,nullptr,
+            canonical::engine_v2.selection,&v2Failure);
+        const auto v2Elapsed=std::chrono::duration_cast<std::chrono::microseconds>(
+            std::chrono::steady_clock::now()-v2Started).count();
+        QVERIFY2(matchedV2,v2Failure.c_str());
+        QVERIFY(!matchedV2->authorizes_apply()&&!matchedV2->search.cancelled);
+        QVERIFY(matchedV2->engine.id==canonical::EngineId::v2);
+        QVERIFY(matchedV2->host_trial_calls<=5U&&matchedV2->fresh_attempts<=1U);
+        QCOMPARE(matchedV2->host_trial_calls,matchedV2->search.qualification_attempts);
+        QVERIFY(!matchedV2->search.parallel_seeds_requested);
+        QVERIFY(matchedV2->search.screen.trials.size()==1U);
+        const auto& matchedAnchor=matchedV2->search.screen.trials.front();
+        QVERIFY(matchedAnchor.measured&&matchedAnchor.admissible&&matchedAnchor.balanced_target);
+        QVERIFY(it.trials[0].balanced_target);
+        QVERIFY(std::abs(*matchedAnchor.balanced_target-*it.trials[0].balanced_target)<1e-9);
+        const auto nan=std::numeric_limits<double>::quiet_NaN();
+        const auto& v3Winner=it.trials[*it.selected];
+        qInfo("V3_MATCHED_REFINEMENT engine=V2 cap=5 claims=%zu receipts=%zu fresh=%zu verified=%d Jbalanced=%.12g Jdiagnostic=%.12g elapsed_us=%lld",
+            matchedV2->host_trial_calls,matchedV2->host_receipts_retained,matchedV2->fresh_attempts,
+            matchedV2->host_verified_proposal_ready()?1:0,
+            matchedV2->total?matchedV2->total->balanced_target:nan,
+            matchedV2->total?matchedV2->total->total:nan,static_cast<long long>(v2Elapsed));
+        qInfo("V3_MATCHED_REFINEMENT engine=V3 cap=5 claims=%zu receipts=%zu fresh=%zu verified=%d Jbalanced=%.12g Jdiagnostic=%.12g elapsed_us=%lld",
+            it.claims,it.receipts,it.fresh_attempts,it.verified()?1:0,
+            v3Winner.balanced_target.value_or(nan),v3Winner.diagnostic_total.value_or(nan),
+            static_cast<long long>(v3Elapsed));
+        // No assertion of superiority: either engine may win, tie or refuse.
         // Separate oracle control after the blind scheduling arm. One
         // independent exploratory claim, never fed back into scheduling.
         const auto context=canonical::qualification_context(owners,*fixed,generation,amount,requested,0.0);
