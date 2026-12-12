@@ -1779,6 +1779,40 @@ private slots:
             id("be000000-0000-4000-8000-000000000795"));
         QVERIFY(fallback&&fallback->entry.candidate&&fallback->entry.candidate->chain.instances().size()==
             fullBase->chain.instances().size()+1U);
+        // Native neutral bank: same instance and band IDs, no new DSP.
+        std::vector<core::Uuid> nativeIds;
+        for(const auto& band:full)nativeIds.push_back(band.band_id());
+        const auto nativeEq=dsp::native_mbeq_neutral(nativeIds);QVERIFY(nativeEq);
+        const auto nativeState=app::MasteringChainState::with_native_mbeq(
+            *primaryState,instance,*nativeEq.value());QVERIFY(nativeState);
+        const auto nativeBase=canonical::capture_additive_baseline(base->registry,
+            nativeState.value()->chain(),nativeState.value()->execution_bindings(),primary,instance);
+        QVERIFY(nativeBase);
+        const canonical::EngineSeedRequest nativeRequest{*nativeBase,48000,tonal,0.0,budget,activationPermissions,{},{}};
+        QCOMPARE(canonical::v2_mbeq_reuse_capacity(nativeRequest),std::size_t{32});
+        const auto nativeReuse=canonical::stage_v2_mbeq_reuse(nativeRequest,*residual.value());
+        QVERIFY(nativeReuse&&nativeReuse->entry.candidate);
+        const auto& nativeCandidate=*nativeReuse->entry.candidate;
+        QCOMPARE(nativeCandidate.chain.instances().size(),nativeBase->chain.instances().size());
+        QVERIFY(canonical::direct_endpoint_candidate_permitted(*nativeBase,nativeCandidate,activationPermissions,tonal));
+        const auto nativeDelta=canonical::draft_delta(*nativeBase,nativeCandidate);
+        QVERIFY(nativeDelta&&nativeDelta->size()==1U&&nativeDelta->front().instance==instance);
+        const auto& nativePayload=std::get<dsp::MultiBandEqParameters>(nativeDelta->front().after);
+        QCOMPARE(nativePayload.bands().size(),std::size_t{32});
+        for(std::size_t i=0;i<32U;++i)QVERIFY(nativePayload.bands()[i].band_id()==nativeIds[i]);
+        const auto nativeStaged=nativeState.value()->prepare_explicit_manual_preset_state(
+            nativeCandidate.chain,nativeCandidate.bindings);
+        QVERIFY(nativeStaged&&nativeStaged.value()->native_mbeq_instance_id()==instance);
+        QVERIFY(!nativeStaged.value()->is_removable_ordinary_addition(instance));
+        const auto occupied=canonical::capture_additive_baseline(base->registry,nativeCandidate.chain,
+            nativeCandidate.bindings,primary,instance);QVERIFY(occupied);
+        const canonical::EngineSeedRequest occupiedRequest{*occupied,48000,tonal,0.0,budget,activationPermissions,{},{}};
+        QCOMPARE(canonical::v2_mbeq_reuse_capacity(occupiedRequest),std::size_t{0});
+        QVERIFY(!canonical::stage_v2_mbeq_reuse(occupiedRequest,*residual.value()));
+        const auto unmarked=canonical::capture_additive_baseline(base->registry,nativeBase->chain,nativeBase->bindings,primary);
+        QVERIFY(unmarked);
+        const canonical::EngineSeedRequest unmarkedRequest{*unmarked,48000,tonal,0.0,budget,activationPermissions,{},{}};
+        QVERIFY(!canonical::stage_v2_mbeq_reuse(unmarkedRequest,*residual.value()));
     }
     void multibandV2NativeFitKnownPeq() {
         namespace m10=a::m10_frozen;
