@@ -1,5 +1,6 @@
 #include "mastering_chain_state.hpp"
 #include "internal/l3_canonical_ordinary_additions.hpp"
+#include <rgsml/dsp/multiband_eq_defaults.hpp>
 
 #include <algorithm>
 
@@ -95,6 +96,29 @@ Result<MasteringChainState> MasteringChainState::create_product_default(
     return create_with_stereo_ms(
         registry, chain_id, gain_id, eq_id, compressor_id,
         stereo_ms_id, *default_ms.value(), true);
+}
+
+Result<MasteringChainState> MasteringChainState::with_native_mbeq(
+    MasteringChainState baseline,ModuleInstanceId id,const MultiBandEqParameters& parameters)
+{
+    namespace can=l3_automatch::canonical;
+    const auto fail=[](){
+        return Result<MasteringChainState>::failure(
+            Error{ErrorCode::InvalidState,"NATIVE_MBEQ_BOOTSTRAP_INVALID"});
+    };
+    if(baseline.m18_chain_admission_installed()||baseline.native_mbeq_id_||
+       !baseline.registry_||!is_native_mbeq_neutral(parameters))return fail();
+    const auto gap=baseline.instances().size()-(baseline.streaming_p2_preview_id_?1U:0U);
+    const can::OrdinaryAddition add{gap,id,kMbeqTypeId,parameters};
+    const auto graph=can::stage_ordinary_additions(baseline.registry_,baseline.chain_,
+        baseline.execution_bindings(),std::span<const can::OrdinaryAddition>{&add,1});
+    if(!graph)return fail();
+    auto staged=baseline.prepare_ordinary_additions_state(graph->chain,graph->bindings);
+    if(!staged)return staged;
+    auto& next=*staged.value();
+    if(!next.chain_.set_user_bypass(id,true))return fail();
+    next.native_mbeq_id_=id;
+    return staged;
 }
 
 Result<MasteringChainState> MasteringChainState::with_manual_match_dsps(
@@ -897,6 +921,13 @@ core::Result<MasteringChainState> MasteringChainState::restore_ordinary_instance
         std::vector<ModuleInstance>(nodes.begin(),nodes.end()));
     if(!full)return invalid();
     restored.chain_=std::move(*full.value());restored.additional_bindings_=std::move(extra);
+    if(primary.native_mbeq){
+        const auto node=restored.chain_.find_instance(*primary.native_mbeq);
+        const auto binding=restored.execution_binding(*primary.native_mbeq);
+        if(!node||node.value()->get().module_type_id()!=kMbeqTypeId||
+           !binding||!std::holds_alternative<MultiBandEqParameters>(binding->parameters))return invalid();
+        restored.native_mbeq_id_=primary.native_mbeq;
+    }
     const auto exact_before=l3_automatch::m10_frozen::exact_native_graph_content(graph,bindings,*registry);
     const auto exact_after=l3_automatch::m10_frozen::exact_native_graph_content(
         restored.chain_,restored.execution_bindings(),*registry);
@@ -954,6 +985,7 @@ core::Result<MasteringChainState> MasteringChainState::prepare_ordinary_addition
 
 bool MasteringChainState::is_removable_ordinary_addition(const dsp::ModuleInstanceId& id) const noexcept
 {
+    if(native_mbeq_id_&&id==*native_mbeq_id_)return false;
     const auto found=std::find_if(additional_bindings_.begin(),additional_bindings_.end(),
         [&](const auto& b){return b.instance_id==id;});
     if(found==additional_bindings_.end())return false;
