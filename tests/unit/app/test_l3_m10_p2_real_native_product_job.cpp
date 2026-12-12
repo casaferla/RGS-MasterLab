@@ -1816,6 +1816,8 @@ private slots:
         QTest::newRow("stereo-bandlimited-reflected-probe")<<true<<true<<false<<239;
         QTest::newRow("stereo-bandlimited-reduced-model")<<true<<true<<false<<495;
         QTest::newRow("stereo-bandlimited-measured-control")<<true<<true<<false<<1007;
+        QTest::newRow("stereo-holdout-reduced-model")<<true<<true<<false<<1519;
+        QTest::newRow("stereo-holdout-measured-control")<<true<<true<<false<<2031;
     }
     void v3NativeJointKnownGainCompressor() {
         namespace m10=a::m10_frozen;
@@ -1831,6 +1833,7 @@ private slots:
         const bool reflectProbe=(nonlinear&128)!=0;
         const bool reduceModel=(nonlinear&256)!=0;
         const bool measuredControl=(nonlinear&512)!=0;
+        const bool holdout=(nonlinear&1024)!=0;
         auto base=canonical_fixture(false,retainedMbeq||(transientRich&&!retainedPeq));QVERIFY(base);
         if(retainedPeq){
             const auto band=dsp::EqBandParameters::create(uuid("be000000-0000-4000-8000-000000000794"),
@@ -1888,21 +1891,21 @@ private slots:
         QVERIFY(samples);
         // Broadband deterministic signal and varying envelope. Oracle is
         // actual Gain -> RMS Compressor rendering, not the V3 model.
-        std::uint32_t rng=0x5d0c29a1U;
+        std::uint32_t rng=holdout?0xc471a3d5U:0x5d0c29a1U;
         for(std::size_t i=0;i<samples.value()->size();++i){
             rng=1664525U*rng+1013904223U;
             const double noise=2.0*static_cast<double>(rng)/4294967295.0-1.0;
             const double t=static_cast<double>(i)/48000.0;
-            const double env=0.55+0.44*std::sin(2.0*std::numbers::pi*0.8*t);
+            const double env=0.55+0.44*std::sin(2.0*std::numbers::pi*(holdout?1.13:0.8)*t);
             (*samples.value())[i]=env*(0.17*noise+
-                0.07*std::sin(2.0*std::numbers::pi*55.0*t)+
-                0.04*std::sin(2.0*std::numbers::pi*440.0*t));
+                0.07*std::sin(2.0*std::numbers::pi*(holdout?83.0:55.0)*t)+
+                0.04*std::sin(2.0*std::numbers::pi*(holdout?523.25:440.0)*t));
             if(transientRich){
                 // Independent deterministic transient-rich programme.
                 // Alternating broadband attacks, 4--12 ms rise and
                 // 45 ms decay, separated by 500 ms. No event injection.
-                const auto beat=i/24000U;
-                const auto phase=i%24000U;
+                const auto beat=i/(holdout?19200U:24000U);
+                const auto phase=i%(holdout?19200U:24000U);
                 const auto rise=192U+96U*(beat%5U);
                 const double hit=phase<rise?static_cast<double>(phase)/static_cast<double>(rise):
                     std::exp(-static_cast<double>(phase-rise)/2160.0);
@@ -1916,14 +1919,14 @@ private slots:
             // Non-identical channels: retain a correlated component and add
             // independent broadband/tonal content with a separate envelope.
             const auto right=source.value()->mutable_view().channel(1);QVERIFY(right);
-            std::uint32_t rightRng=0x9e3779b9U;
+            std::uint32_t rightRng=holdout?0x71bc324dU:0x9e3779b9U;
             for(std::size_t i=0;i<right.value()->size();++i){
                 rightRng=1664525U*rightRng+1013904223U;
                 const double n=2.0*static_cast<double>(rightRng)/4294967295.0-1.0;
                 const double t=static_cast<double>(i)/48000.0;
-                const double env=0.55+0.35*std::sin(2.0*std::numbers::pi*0.63*t);
-                (*right.value())[i]=0.58*(*samples.value())[i]+env*(0.065*n+
-                    0.045*std::sin(2.0*std::numbers::pi*730.0*t));
+                const double env=0.55+0.35*std::sin(2.0*std::numbers::pi*(holdout?0.91:0.63)*t);
+                (*right.value())[i]=(holdout?0.68:0.58)*(*samples.value())[i]+env*(0.065*n+
+                    0.045*std::sin(2.0*std::numbers::pi*(holdout?997.0:730.0)*t));
             }
         }
         const auto empty=dsp::ProcessingChain::restore(*base->registry,base->chain.context(),1U,{});
@@ -1932,15 +1935,15 @@ private slots:
             *empty.value(),{},*block.value());QVERIFY(clean);
         auto pcm=render::render_preview(*clean.value(),*base->registry);QVERIFY(pcm);
         const auto prepared=std::make_shared<const render::RenderResult>(std::move(*pcm.value()));
-        const auto oracleGain=dsp::GainParameters::create(4.0);
+        const auto oracleGain=dsp::GainParameters::create(holdout?3.5:4.0);
         const auto oracleComp=dsp::CompressorParameters::create(dsp::CompressorDetectorMode::RMS,
-            dsp::CompressorChannelLink::LINKED_MAX,-25.0,1.8,6.0,10.0,100.0,10.0,0.0,100.0,0.0);
+            dsp::CompressorChannelLink::LINKED_MAX,holdout?-24.0:-25.0,holdout?2.0:1.8,6.0,10.0,100.0,10.0,0.0,100.0,0.0);
         QVERIFY(oracleGain&&oracleComp);
         std::vector<canonical::SlotEdit> oracleEdits{
             {canonical::Slot::input_gain,base->bindings[0].instance_id,*oracleGain.value(),false},
             {canonical::Slot::compressor,base->bindings[4].instance_id,*oracleComp.value(),false}};
         if(stereoActuator){
-            const auto ms=stereoBandLimited?dsp::StereoMsParameters::create(0.0,1.0,false,dsp::MonoBassMode::LR24,250.0,30.0):
+            const auto ms=stereoBandLimited?dsp::StereoMsParameters::create(0.0,holdout?0.8:1.0,false,dsp::MonoBassMode::LR24,250.0,holdout?35.0:30.0):
                 dsp::StereoMsParameters::create(0.0,stereoContraction?-1.0:1.5);QVERIFY(ms);
             oracleEdits.push_back({canonical::Slot::stereo,base->bindings[5].instance_id,*ms.value(),false});
         }
@@ -1948,7 +1951,7 @@ private slots:
         const auto goldRequest=render::RenderRequest::create(source.value()->view(),source.value()->view().absolute_range(),
             oracle->chain,oracle->bindings,*block.value());QVERIFY(goldRequest);
         const auto gold=render::render_preview(*goldRequest.value(),*base->registry);QVERIFY(gold);
-        const std::string fixture=measuredControl?"v3-joint-stereo-measured-control":reduceModel?"v3-joint-stereo-reduced":reflectProbe?"v3-joint-stereo-reflected":anchorRecovery?"v3-joint-stereo-anchor-recovery":stereoBandLimited?"v3-joint-stereo-bandlimited":stereoContraction?"v3-joint-stereo-contraction":stereoActuator?"v3-joint-stereo-actuator":nonlinear==5?"v3-joint-stereo-ts":nonlinear==6?"v3-joint-stereo-deq":nonlinear==7?"v3-joint-stereo-peq-deq-ts":nonlinear==1?"v3-joint-retained-ts":nonlinear==2?"v3-joint-retained-deq":nonlinear==3?"v3-joint-retained-peq-deq-ts":retainedMbeq?"v3-joint-retained-mbeq":retainedPeq?"v3-joint-retained-peq":transientRich?"v3-joint-transient-rich":"v3-joint-gain-compressor";
+        const std::string fixture=holdout?(measuredControl?"v3-stereo-holdout-control":"v3-stereo-holdout-predictive"):measuredControl?"v3-joint-stereo-measured-control":reduceModel?"v3-joint-stereo-reduced":reflectProbe?"v3-joint-stereo-reflected":anchorRecovery?"v3-joint-stereo-anchor-recovery":stereoBandLimited?"v3-joint-stereo-bandlimited":stereoContraction?"v3-joint-stereo-contraction":stereoActuator?"v3-joint-stereo-actuator":nonlinear==5?"v3-joint-stereo-ts":nonlinear==6?"v3-joint-stereo-deq":nonlinear==7?"v3-joint-stereo-peq-deq-ts":nonlinear==1?"v3-joint-retained-ts":nonlinear==2?"v3-joint-retained-deq":nonlinear==3?"v3-joint-retained-peq-deq-ts":retainedMbeq?"v3-joint-retained-mbeq":retainedPeq?"v3-joint-retained-peq":transientRich?"v3-joint-transient-rich":"v3-joint-gain-compressor";
         const a::OfflineProductOwnerStamp stamp{81U,82U,83U,fixture,"source",fixture,"reference"};
         const auto common=a::build_current_native_common_analysis_spec(48000,48000,true);
         QVERIFY(common);
@@ -2138,7 +2141,7 @@ private slots:
                 QVERIFY(result->swapped_ticket_refused);
                 for(std::size_t j=0;j<axes;++j)if(std::find(result->modeled_axes.begin(),result->modeled_axes.end(),j)==result->modeled_axes.end())
                     QCOMPARE(result->nomination->fractions[j],0.0);
-                if(!sideModeled&&stereoBandLimited){
+                if(!sideModeled&&stereoBandLimited&&!holdout){
                     const auto& m=std::get<dsp::StereoMsParameters>(result->nomination->draft.bindings[5].parameters);
                     QCOMPARE(m.side_gain_db(),0.5);
                 }
