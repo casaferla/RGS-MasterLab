@@ -117,7 +117,7 @@ Result<EqResponsePoint> evaluate_band_point(
 static Result<std::vector<EqResponsePoint>> evaluate_eq_band_response(
     std::span<const EqBandParameters> bands,
     const std::vector<double>& frequencies_hz,
-    core::SampleRate sample_rate)
+    core::SampleRate sample_rate,bool allow_out_of_range_neutral_mbeq=false)
 {
     const double Fs = static_cast<double>(sample_rate.value());
     if (!std::isfinite(Fs) || Fs <= 0.0) {
@@ -126,7 +126,7 @@ static Result<std::vector<EqResponsePoint>> evaluate_eq_band_response(
             "Sample rate must be positive binary64."));
     }
 
-    auto coeffs_res = internal::compute_eq_band_coefficients(bands, Fs);
+    auto coeffs_res = internal::compute_eq_band_coefficients(bands, Fs, allow_out_of_range_neutral_mbeq);
     if (!coeffs_res) {
         return Result<std::vector<EqResponsePoint>>::failure(*coeffs_res.error());
     }
@@ -173,7 +173,7 @@ Result<std::vector<EqResponsePoint>> evaluate_multiband_eq_response(
     const MultiBandEqParameters& params,const std::vector<double>& frequencies_hz,
     core::SampleRate sample_rate)
 {
-    return evaluate_eq_band_response(params.bands(),frequencies_hz,sample_rate);
+    return evaluate_eq_band_response(params.bands(),frequencies_hz,sample_rate,true);
 }
 
 Result<std::vector<EqResponsePoint>> evaluate_band_response(
