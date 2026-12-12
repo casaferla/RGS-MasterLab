@@ -102,6 +102,13 @@ bool AuditionSourceSelector::prepared_available() const noexcept
     return prepared_ != nullptr;
 }
 
+bool AuditionSourceSelector::restored_available() const noexcept
+{
+    // The existing verified RP install/reopen path supplies the tagged owner.
+    // An ordinary empty RESTORE_PREP render never carries this marker.
+    return prepared_ && prepared_->runtime_restore_candidate();
+}
+
 bool AuditionSourceSelector::processed_available() const noexcept
 {
     return processed_ != nullptr;
