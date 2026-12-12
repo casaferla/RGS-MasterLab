@@ -97,6 +97,15 @@ public:
     [[nodiscard]] core::Status set_dynamic_eq_parameters(const dsp::DynamicEqParameters& parameters);
     [[nodiscard]] core::Status set_transient_shaper_parameters(const dsp::TransientShaperParameters& parameters);
 
+    // New-session bootstrap only, before live owner admission. Historical
+    // archives retain their exact graph; this is not an implicit migration.
+    [[nodiscard]] static core::Result<MasteringChainState> with_native_mbeq(
+        MasteringChainState baseline,dsp::ModuleInstanceId id,
+        const dsp::MultiBandEqParameters& parameters);
+    [[nodiscard]] const std::optional<dsp::ModuleInstanceId>& native_mbeq_instance_id() const noexcept {
+        return native_mbeq_id_;
+    }
+
     // Explicit typed construction, also used by the new product-default path.
     [[nodiscard]] static rgsml::core::Result<MasteringChainState> create_with_stereo_ms(
         const dsp::ModuleRegistry& registry,
@@ -251,7 +260,7 @@ public:
     // repeated DSP families. Never infer primary slots from a type alone.
     struct OrdinaryPrimaryIds final {
         dsp::ModuleInstanceId gain,eq,compressor;
-        std::optional<dsp::ModuleInstanceId> dynamic_eq,transient,stereo,p2;
+        std::optional<dsp::ModuleInstanceId> dynamic_eq,transient,stereo,p2,native_mbeq;
     };
     [[nodiscard]] static core::Result<MasteringChainState> restore_ordinary_instance_graph(
         std::shared_ptr<const dsp::ModuleRegistry> registry,core::Uuid chain_id,
@@ -334,6 +343,8 @@ private:
     // Additional ordinary bindings belong to this same owner. No shadow
     // REF_LINKED chain and no type-keyed overwriting of primary payloads.
     std::vector<dsp::ModuleExecutionBinding> additional_bindings_;
+    // Native identity is orthogonal to the common typed binding storage.
+    std::optional<dsp::ModuleInstanceId> native_mbeq_id_;
     struct M18RuntimeGuard final {
         std::shared_ptr<M18MutationAdmission> callback;
         std::thread::id ownerThread{};
