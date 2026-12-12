@@ -271,9 +271,9 @@ Item {
                     }
                     Repeater {
                         model: [
-                            {name:"SOURCE",tone:"#76CDE9"},
-                            {name:"PROCESSED",tone:"#7CDDC8"},
-                            {name:"REFERENCE",tone:signalPalette.reference}
+                            {name:"SOURCE",key:"prepared",tone:signalPalette.source},
+                            {name:"PROCESSED",key:"processed",tone:signalPalette.processed},
+                            {name:"REFERENCE",key:"reference",tone:signalPalette.reference}
                         ]
                         delegate: Row {
                             width: parent.width
@@ -288,7 +288,7 @@ Item {
                             Text {
                                 width: 100
                                 text: modelData.name
-                                color: root.dim
+                                color: modelData.tone
                                 font.family: "Segoe UI"
                                 font.pixelSize: 11
                             }
@@ -296,13 +296,13 @@ Item {
                                 width: Math.max(20,parent.width-125)
                                 text: root.m21Rows.length > 0
                                     && root.hasNumber(root.m21Rows[0][
-                                        modelData.name.toLowerCase()])
+                                        modelData.key])
                                     ? root.metricText(root.m21Rows[0][
-                                        modelData.name.toLowerCase()],"lufs") + " LUFS"
+                                        modelData.key],"lufs") + " LUFS"
                                     : "UNAVAILABLE"
                                 color: root.m21Rows.length > 0
                                     && root.hasNumber(root.m21Rows[0][
-                                        modelData.name.toLowerCase()])
+                                        modelData.key])
                                     ? root.ink : root.amber
                                 font.family: "Consolas"
                                 font.pixelSize: 10
