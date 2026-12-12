@@ -73,6 +73,34 @@ public:
     RpDehumAP2Request& operator=(const RpDehumAP2Request&)=delete;
     RpDehumAP2Request(RpDehumAP2Request&&)=default;
     RpDehumAP2Request& operator=(RpDehumAP2Request&&)=delete;
+    struct ScratchGeometry final {std::size_t frames,channels,listening_frames;};
+    [[nodiscard]] bool current_classified_binding(
+        const RpDehumGQNativeTap::Selector& selector,const SourceSelectionViewModel& source,
+        const RpDehumGQNativeTap::Fanout& fanout,std::uint64_t revision)const
+    {
+        return route_&&live_&&live_->load(std::memory_order_acquire)&&study_&&search_&&
+            tap_.current(selector,source,fanout,revision);
+    }
+    // Derive the scratch request from the captured plan, not GUI estimates.
+    [[nodiscard]] std::optional<ScratchGeometry> scratch_geometry(
+        std::size_t leftContext,std::size_t rightContext)const
+    {
+        if(!live_||!live_->load(std::memory_order_acquire)||!study_||!search_||
+           ordinal_>=search_->plans.size())return {};
+        const auto view=tap_.native_view();
+        const auto channels=view.format().channel_count();
+        const auto first=view.channel(0);
+        if(!first||channels<1||channels>2||view.absolute_range()!=tap_.stamp().source_range)return {};
+        const auto frames=first.value()->size();
+        const auto& region=search_->plans[ordinal_].plan.region;
+        if(!dsp::internal::dehum_t1_geometry_valid(region)||
+           static_cast<std::uint64_t>(region.source_frames)!=frames)return {};
+        const auto begin=static_cast<std::size_t>(region.begin);
+        const auto end=static_cast<std::size_t>(region.end);
+        const auto lo=leftContext>begin?std::size_t{0}:begin-leftContext;
+        const auto hi=rightContext>frames-end?frames:end+rightContext;
+        return ScratchGeometry{frames,channels,hi-lo};
+    }
     [[nodiscard]] std::optional<RpDehumAP2NativePair> build(
         RpProductRawSession::DehumAP2Scratch scratch,
         std::size_t leftContext,std::size_t rightContext,double commonGain,
