@@ -1,0 +1,120 @@
+#pragma once
+#include "multi_secant_nomination.hpp"
+#include "adaptive_native_gain_round.hpp"
+
+namespace rgsml::app::l3_automatch::engine_v3 {
+
+// Single host-owned budget: anchor, N independent probes, optional
+// nomination and one terminal fresh replay. Research-only.
+struct MultiSecantRound final {
+    AdaptiveGainRound result;
+    std::optional<MultiSecantNomination> nomination;
+    std::array<std::optional<double>,4> measured_domain_loss{};
+    std::size_t active_retained{};
+    [[nodiscard]] constexpr bool authorizes_apply()const noexcept{return false;}
+};
+
+[[nodiscard]] inline std::optional<MultiSecantRound> run_multi_secant_round(
+    const canonical::Baseline& baseline,const canonical::CandidateDraft& center,
+    const canonical::CoordinateInventory& inventory,const std::vector<double>& radii,
+    const canonical::SeedPermissions& permissions,
+    const m10_frozen::P2NativeProductWorkerScope& owners,const OriginalPreparedReferenceNativeFacts& originals,
+    const m11_frozen::NativeFixedPopulation& fixed,const ProductNativeOnePassSpec& spec,
+    const std::string& generation,const m08_frozen::AmountConfig& amount,
+    const std::array<bool,4>& requested,double ceiling,
+    const std::atomic<bool>* cancellation=nullptr) {
+    namespace c=canonical;
+    const auto stopped=[&]{return cancellation&&cancellation->load(std::memory_order_acquire);};
+    const auto n=inventory.bindings.size();
+    if(stopped()||n<2U||n>8U||radii.size()!=n||baseline.inventory.has_p2())return {};
+    const auto context=c::qualification_context(owners,fixed,generation,amount,requested,ceiling);
+    const auto gate=m11_frozen::assess_native_fixed_targets(fixed,amount,requested);
+    if(!context||!gate.valid_current)return {};
+    const auto allowed=c::direct_endpoint_permissions(permissions,gate.corrective);
+    const auto graphs=multi_secant_probes(baseline,center,inventory,radii);
+    if(!graphs||center.chain.instances().size()!=baseline.chain.instances().size())return {};
+    std::vector<std::size_t> editable;
+    for(const auto& binding:inventory.bindings){
+        const auto pos=c::coordinate_instance_position(center,binding.request);
+        if(!pos||!center.chain.instances()[*pos].active())return {};
+        editable.push_back(*pos);
+    }
+    MultiSecantRound run;
+    for(std::size_t i=0;i<center.chain.instances().size();++i){
+        if(std::find(editable.begin(),editable.end(),i)!=editable.end())continue;
+        if(center.chain.instances()[i]!=baseline.chain.instances()[i]||center.bindings[i]!=baseline.bindings[i])return {};
+        if(center.chain.instances()[i].active())++run.active_retained;
+    }
+    const auto fixedCost=m10_frozen::diagnostic_native_target_loss(fixed,fixed.measured_fixed,amount,gate.corrective);
+    const auto fixedBalanced=m10_frozen::balanced_native_target_loss(fixedCost,fixedCost);
+    if(!fixedBalanced)return {};
+    c::HostTrialBudget budget(n+2U);
+    c::HostReceiptStore<c::NativeDraftQualification> receipts(n+2U);
+    using Receipt=c::HostReceiptStore<c::NativeDraftQualification>::Receipt;
+    auto& out=run.result;
+    std::vector<m10_frozen::ExactCacheBytes> seen;
+    const auto measure=[&](const c::CandidateDraft& draft)->Receipt{
+        if(stopped()||!c::direct_endpoint_candidate_permitted(baseline,draft,allowed,gate.corrective)||
+           std::find(seen.begin(),seen.end(),draft.candidate_identity)!=seen.end()||!budget.try_claim())return {};
+        seen.push_back(draft.candidate_identity);
+        const auto evidence=c::evaluate_host_native_trial(baseline,draft,owners,originals,fixed,spec,generation,
+            amount,requested,ceiling,true,*context,cancellation);
+        AdaptiveGainTrial row;Receipt retained;
+        if(evidence){
+            row.measured=evidence->target.valid_measured();
+            row.balanced_target=m10_frozen::balanced_native_target_loss(fixedCost,evidence->target);
+            if(evidence->admissible_diagnostic()){
+                retained=receipts.retain(*evidence);row.admitted=static_cast<bool>(retained);
+            }
+        }
+        out.trials.push_back(row);return retained;
+    };
+    const auto finish=[&]{
+        out.claims=budget.issued();out.receipts=receipts.size();
+        if(stopped()){out.cancelled=true;out.selected.reset();out.fresh.reset();}
+    };
+    const auto anchor=measure(center);
+    if(!anchor||stopped()){finish();return run;}
+    const c::EngineFinalProposal initial{{center,anchor->ticket},{center,anchor->ticket},inventory};
+    const auto assessed=c::assess_host_final_proposal(initial,baseline,owners,fixed,*context,allowed,receipts);
+    if(!assessed)return {};
+    auto best=assessed->anchor_total;auto bestDraft=center;Receipt bestReceipt=anchor;
+    std::size_t bestIndex=0U;out.trials[0].diagnostic_total=best.total;
+    const auto consider=[&](const c::CandidateDraft& draft,const Receipt& receipt)->bool{
+        if(!receipt)return true;
+        const c::EngineFinalProposal offer{{center,anchor->ticket},{draft,receipt->ticket},inventory};
+        const auto comparison=c::assess_host_final_proposal(offer,baseline,owners,fixed,*context,allowed,receipts);
+        if(!comparison)return false;
+        out.trials.back().diagnostic_total=comparison->candidate_total.total;
+        const auto choice=c::choose_final_diagnostic(best,comparison->candidate_total);
+        if(!choice)return false;
+        if(*choice==c::SearchFinalChoice::refined){
+            best=comparison->candidate_total;bestDraft=draft;bestReceipt=receipt;bestIndex=out.trials.size()-1U;
+        }
+        return true;
+    };
+    std::vector<std::string> tickets{anchor->ticket};
+    for(std::size_t i=1;i<graphs->size()&&!stopped();++i){
+        const auto receipt=measure((*graphs)[i]);
+        if(!stopped()&&!consider((*graphs)[i],receipt))return {};
+        if(receipt)tickets.push_back(receipt->ticket);
+    }
+    if(!stopped()&&tickets.size()==n+1U){
+        run.nomination=nominate_multi_secant(baseline,center,inventory,radii,allowed,owners,fixed,
+            *context,receipts,tickets,cancellation);
+        if(run.nomination&&!stopped()){
+            const auto extra=measure(run.nomination->draft);
+            if(!stopped()&&!consider(run.nomination->draft,extra))return {};
+        }
+    }
+    finish();
+    if(budget.denied()||out.claims!=out.trials.size())return {};
+    if(out.cancelled||!(best.balanced_target<*fixedBalanced))return run;
+    out.selected=bestIndex;run.measured_domain_loss=bestReceipt->target.domain_loss;
+    receipts.clear();++out.fresh_attempts;
+    out.fresh=c::FreshNativeReplay::execute(baseline,bestDraft,*bestReceipt,owners,originals,fixed,spec,
+        generation,amount,requested,ceiling,true,cancellation);
+    if(stopped()){out.cancelled=true;out.selected.reset();out.fresh.reset();}
+    return run;
+}
+} // namespace rgsml::app::l3_automatch::engine_v3
