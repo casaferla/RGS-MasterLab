@@ -59,7 +59,14 @@ namespace rgsml::app::l3_automatch::canonical {
         if(change.prior_bypass&&!permissions.allow_activation[*slot_index(change.slot)])return false;
         if(std::holds_alternative<dsp::MultiBandEqParameters>(change.before)||
            std::holds_alternative<dsp::MultiBandEqParameters>(change.after)){
-            if(change.slot!=Slot::peq||!corrective[0]||!permissions.allow_existing_band_addition||
+            if(change.slot!=Slot::peq||!corrective[0])return false;
+            const bool neutral=baseline.native_mbeq==change.instance&&
+                valid_native_mbeq_neutral_delta(change.before,change.after,change.prior_bypass,change.next_bypass);
+            if(neutral){
+                if(!permissions.allow_existing_activation)return false;
+                continue;
+            }
+            if(!permissions.allow_existing_band_addition||
                !valid_mbeq_append_delta(change.before,change.after,change.prior_bypass,change.next_bypass))return false;
             const auto& before=std::get<dsp::MultiBandEqParameters>(change.before);
             const auto& after=std::get<dsp::MultiBandEqParameters>(change.after);
