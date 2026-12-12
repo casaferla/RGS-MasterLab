@@ -1,5 +1,6 @@
 #pragma once
 #include "native_binding_ledger.hpp"
+#include "../l3_canonical_qualification_context.hpp"
 #include "../l3_canonical_engine_v2_mbeq_seed.hpp"
 
 namespace rgsml::app::l3_automatch::engine_v3 {
@@ -17,7 +18,8 @@ struct FixedTonalNomination final {
 
 [[nodiscard]] inline std::optional<FixedTonalNomination> nominate_fixed_tonal_bell(
     const canonical::EngineSeedRequest& request,const m11_frozen::NativeFixedPopulation& fixed,
-    const m08_frozen::AmountConfig& amount,core::Uuid band_id,dsp::ModuleInstanceId instance,
+    const m08_frozen::AmountConfig& amount,const m10_frozen::P2NativeProductWorkerScope& owners,
+    const std::string& generation,core::Uuid band_id,dsp::ModuleInstanceId instance,
     const std::atomic<bool>* cancellation=nullptr) {
     namespace c=canonical;
     const auto stopped=[&]{return cancellation&&cancellation->load(std::memory_order_acquire);};
@@ -25,11 +27,20 @@ struct FixedTonalNomination final {
     if(stopped()||request.corrective!=tonal||band_id.is_nil()||
        !fixed.measured_fixed_tonal_spectrum||!fixed.original_definition_authority||
        fixed.exact_definition_authority_content.empty()||
-       m10_frozen::exact_original_native_definition_content(*fixed.original_definition_authority)!=fixed.exact_definition_authority_content||
-       fixed.exact_fixed_graph_content!=request.baseline.graph_identity)return {};
+       m10_frozen::exact_original_native_definition_content(*fixed.original_definition_authority)!=fixed.exact_definition_authority_content)return {};
     // The pilot intentionally excludes a terminal nonlinear processor.
     // More general stage-local carriers need their own receipt contract.
     const auto& base=request.baseline;
+    const auto context=c::qualification_context(owners,fixed,generation,amount,tonal,request.independent_ceiling);
+    if(!context||base.registry!=owners.frozen_registry||!base.matches(owners.frozen_manual,owners.frozen_manual_bindings))return {};
+    const auto empty=dsp::ProcessingChain::restore(*owners.frozen_registry,
+        {dsp::ProcessingStage::MASTER,dsp::ChainSegment::REF_LINKED},1U,{});
+    if(!empty)return {};
+    const auto fixed_job=M10P2RealNativeProductJob::create_preserving_user_terminal(
+        owners.current_owner,owners.current_prepared,owners.frozen_registry,owners.frozen_manual,
+        owners.frozen_manual_bindings,*empty.value(),{},fixed.exact_fixed_ticket,owners.maximum_block_frames,true);
+    if(!fixed_job||fixed_job.value()->exact_fixed_graph_content()!=
+       std::optional<m10_frozen::ExactCacheBytes>{fixed.exact_fixed_graph_content})return {};
     for(const auto& n:base.chain.instances())
         if(n.active()&&n.module_type_id()!=c::slot_types[0])return {};
     const auto assessment=m11_frozen::assess_native_fixed_targets(fixed,amount,tonal);
