@@ -9,6 +9,7 @@
 #include "internal/engine_v3/fixed_tonal_shape_refit.hpp"
 #include "internal/engine_v3/measured_tonal_feedback.hpp"
 #include "internal/engine_v3/iterative_tonal_feedback.hpp"
+#include "internal/engine_v3/terminal_tonal_receipt_projection.hpp"
 #include "internal/l3_canonical_host_engine_result_shape.hpp"
 #include "internal/l3_canonical_gain_hypotheses.hpp"
 #include "internal/l3_canonical_headroom_gain.hpp"
@@ -2057,6 +2058,101 @@ private slots:
                 measured.host_trial_calls,measured.host_receipts_retained,measured.fresh_attempts,
                 measured.host_verified_proposal_ready()?1:0);
         }
+        // Explicit research-only receipt retention on the true measured
+        // Gain -> Compressor output. The ordinary candidate policy stays
+        // unchanged. Local suffix witness is not a Product proposal.
+        const auto stageContext=canonical::qualification_context(owners,*fixed,generation,amount,requested,0.0);
+        QVERIFY(stageContext);
+        const auto stageEvidence=canonical::evaluate_host_native_trial(*base,*center,owners,*pair.value(),*fixed,
+            spec,generation,amount,requested,0.0,true,*stageContext,nullptr,canonical::NativeTonalRetention::mean_psd);
+        QVERIFY(stageEvidence&&stageEvidence->admissible_diagnostic()&&stageEvidence->measured_tonal_spectrum);
+        const auto plainEvidence=canonical::evaluate_host_native_trial(*base,*center,owners,*pair.value(),*fixed,
+            spec,generation,amount,requested,0.0,true,*stageContext);
+        QVERIFY(plainEvidence&&!plainEvidence->measured_tonal_spectrum);
+        QVERIFY(plainEvidence->ticket==stageEvidence->ticket&&plainEvidence->target.j_target==stageEvidence->target.j_target);
+        QVERIFY(stageEvidence->measured_tonal_spectrum->correlation_grid100.empty()&&
+                stageEvidence->measured_tonal_spectrum->width_selected_union.empty());
+        const auto stageBand=dsp::EqBandParameters::create(uuid("be000000-0000-4000-8000-0000000007c1"),
+            true,dsp::EqFilterType::BELL,dsp::EqRouting::STEREO,dsp::BellPayload{3000.0,-2.0,1.4});
+        QVERIFY(stageBand);
+        const auto stageEq=dsp::MultiBandEqParameters::create({*stageBand.value()});QVERIFY(stageEq);
+        canonical::HostReceiptStore<canonical::NativeDraftQualification> stageReceipts(2U),plainReceipts(1U);
+        QVERIFY(stageReceipts.retain(*stageEvidence)&&plainReceipts.retain(*plainEvidence));
+        QVERIFY(!v3::predict_terminal_mbeq_from_receipt(*base,*center,owners,*fixed,*stageContext,
+            plainReceipts,plainEvidence->ticket,*stageEq.value()));
+        QVERIFY(!v3::predict_terminal_mbeq_from_receipt(*base,*center,owners,*fixed,*stageContext,
+            stageReceipts,"wrong-ticket",*stageEq.value()));
+        const auto stageProjection=v3::predict_terminal_mbeq_from_receipt(*base,*center,owners,*fixed,*stageContext,
+            stageReceipts,stageEvidence->ticket,*stageEq.value());
+        QVERIFY(stageProjection&&!stageProjection->authorizes_apply());
+        const canonical::OrdinaryAddition stageAdd{center->chain.instances().size(),
+            id("be000000-0000-4000-8000-0000000007c2"),std::string(canonical::multiband_eq_type),*stageEq.value()};
+        // Independent local renderer witness. This graph is NOT offered to
+        // the search host: mixed edit+addition permission is not inferred.
+        const auto stageGraph=canonical::stage_ordinary_additions(base->registry,center->chain,center->bindings,
+            std::span<const canonical::OrdinaryAddition>{&stageAdd,1});
+        QVERIFY(stageGraph);
+        const auto stageRequest=render::RenderRequest::create(source.value()->view(),source.value()->view().absolute_range(),
+            stageGraph->chain,stageGraph->bindings,*block.value());
+        QVERIFY(stageRequest);
+        const auto stagePcm=render::render_preview(*stageRequest.value(),*base->registry);QVERIFY(stagePcm);
+        const auto stageObserved=a::measure_real_full_owned_pcm_native_once(stagePcm.value()->buffer(),spec);
+        QVERIFY(stageObserved);
+        const auto& stageDefs=*fixed->original_definition_authority;
+        const auto& stageGrid=stageDefs.t01.authoritative_primary_grid;
+        const auto stageCommon=stageDefs.t02_t06.exact_common;
+        const auto stageFloor=stageDefs.t02_t06.exact_accepted_density_floor;
+        const auto stageActual=canonical::predict_m20_tonal(stageObserved.value()->tonal,stageCommon,stageFloor,stageGrid);
+        const auto stageWrong=v3::predict_fixed_mbeq_tonal(*fixed->measured_fixed_tonal_spectrum,
+            stageCommon,stageFloor,stageGrid,*stageEq.value());
+        QVERIFY(stageActual&&stageWrong);
+        std::size_t stageCells=0U;double stageError=0.0,wrongError=0.0,stageMax=0.0;
+        for(std::size_t k=0;k<stageGrid.size();++k){
+            const auto x=stageProjection->projected.t01_db[k],y=stageActual->t01_db[k],z=stageWrong->t01_db[k];
+            if(!x||!y||!z)continue;
+            ++stageCells;
+            stageError+=std::abs(*x-*y);wrongError+=std::abs(*z-*y);
+            stageMax=(std::max)(stageMax,std::abs(*x-*y));
+        }
+        QVERIFY(stageCells>0U&&std::isfinite(stageError)&&std::isfinite(wrongError));
+        qInfo("V3_STAGE_LOCAL_TONAL cells=%zu actual_anchor_mae_db=%.12g fixed_anchor_mae_db=%.12g max_db=%.12g",
+            stageCells,stageError/static_cast<double>(stageCells),wrongError/static_cast<double>(stageCells),stageMax);
+        // Same immutable native anchor, translated Gain/Threshold arm:
+        // compare true observed transformed coordinates in each domain,
+        // never infer that gate membership remains equal under scaling.
+        const auto stageTranslated=v3::matched_gain_threshold_drafts(*base,*center,*inv,0U,1U,0.75,allow);
+        QVERIFY(stageTranslated);
+        const auto shiftedEvidence=canonical::evaluate_host_native_trial(*base,stageTranslated->translated,
+            owners,*pair.value(),*fixed,spec,generation,amount,requested,0.0,true,*stageContext);
+        QVERIFY(shiftedEvidence&&shiftedEvidence->admissible_diagnostic());
+        const auto stageLedger=v3::build_native_binding_ledger(*fixed,stageEvidence->native_population,amount,requested,assessment.corrective);
+        const auto shiftedLedger=v3::build_native_binding_ledger(*fixed,shiftedEvidence->native_population,amount,requested,assessment.corrective);
+        QVERIFY(stageLedger&&shiftedLedger&&stageLedger->rows.size()==shiftedLedger->rows.size());
+        std::array<double,4> domainMax{};std::array<std::size_t,4> domainCells{};
+        for(std::size_t k=0;k<stageLedger->rows.size();++k){
+            const auto& x=stageLedger->rows[k];const auto& y=shiftedLedger->rows[k];
+            QVERIFY(x.binding_id==y.binding_id&&x.component==y.component);
+            if(!x.candidate_z||!y.candidate_z)continue;
+            // Deliberately narrow hypotheses. Invariance of normalized
+            // tonal descriptors and global crest; additive integrated
+            // loudness and scoped TP. Gate changes can violate hypotheses.
+            const bool tonalCell=x.domain==a::m07_frozen::Domain::tonal;
+            const bool crest=x.binding_id=="rgsml.reference-match.binding.dynamics.d06";
+            const bool level=x.binding_id=="rgsml.reference-match.binding.loudness.l01"||
+                             x.binding_id=="rgsml.reference-match.binding.loudness.l03";
+            if(!tonalCell&&!crest&&!level)continue;
+            const auto d=static_cast<std::size_t>(x.domain);
+            const double error=std::abs(*y.candidate_z-*x.candidate_z-(level?0.75:0.0));
+            QVERIFY(std::isfinite(error));
+            domainMax[d]=(std::max)(domainMax[d],error);++domainCells[d];
+        }
+        for(const auto d:{0U,1U,3U}){
+            QVERIFY(domainCells[d]>0U);
+            qInfo("V3_STAGE_TRANSLATED_DOMAIN domain=%u cells=%zu max_coordinate_error=%.12g",d,domainCells[d],domainMax[d]);
+        }
+        QVERIFY(stageReceipts.retain(*stageEvidence));
+        QVERIFY(!v3::predict_terminal_mbeq_from_receipt(*base,*center,owners,*fixed,*stageContext,
+            stageReceipts,stageEvidence->ticket,*stageEq.value()));
         // Separate adaptive qualification arm: same Fixed and initial
         // anchor, no oracle supplied, three exploratory claims plus one
         // reserved fresh. This is not a full equal-budget V2 comparison.
