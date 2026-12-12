@@ -9,6 +9,7 @@
 #include "l3_native_component_residuals.hpp"
 #include "offline_pcm_digest_qt.hpp"
 namespace rgsml::app::l3_automatch::canonical {
+enum class NativeTonalRetention { none, mean_psd };
 struct NativeDraftQualification final {
     m10_frozen::ExactCacheBytes candidate_identity;
     std::string ticket;
@@ -25,6 +26,9 @@ struct NativeDraftQualification final {
     // No additional render and no hashing of every exploratory trial.
     std::string fresh_pcm_sha256{};
     std::shared_ptr<const m11_frozen::ProtectionShadow> protection_shadow{};
+    // Research opt-in: compact mean PSD of the actual measured candidate.
+    // No PCM, correlation history or per-frame spectral matrix.
+    std::shared_ptr<const analysis::TonalStereoAnalysisResult> measured_tonal_spectrum{};
     [[nodiscard]] bool admissible_diagnostic()const noexcept {
         return target.valid_measured()&&proximity.canonical_population_current&&safety.passes();
     }
@@ -40,13 +44,15 @@ struct NativeDraftQualification final {
     const std::string& generation,const m08_frozen::AmountConfig& amount,
     const std::array<bool,4>& requested,double independent_ceiling,
     bool file_based_lra_policy_attested,const std::atomic<bool>* cancellation=nullptr,
-    QualificationPass pass=QualificationPass::candidate,std::string* failure_detail=nullptr)
+    QualificationPass pass=QualificationPass::candidate,std::string* failure_detail=nullptr,
+    NativeTonalRetention retention=NativeTonalRetention::none)
 {
     if(failure_detail)failure_detail->clear();
     const auto refuse=[&](std::string reason)->std::optional<NativeDraftQualification>{
         if(failure_detail)*failure_detail=reason;
         return {};
     };
+    if(retention!=NativeTonalRetention::none&&retention!=NativeTonalRetention::mean_psd)return refuse("retention_policy");
     if(!job.still_current(owners)||!original_pair_matches_product_owner(originals,owners.current_owner)||
        (cancellation&&cancellation->load(std::memory_order_acquire)))return refuse("owner_or_original_pair");
     const auto context=qualification_context(owners,fixed,generation,amount,requested,independent_ceiling);
@@ -134,8 +140,28 @@ struct NativeDraftQualification final {
     // shadow diagnostics are unavailable or fail to reconcile.
     const auto shadow_evidence=shadow&&shadow->strict==safety.protected_k.is_admissible()?
         std::make_shared<const m11_frozen::ProtectionShadow>(*shadow):nullptr;
+    std::shared_ptr<const analysis::TonalStereoAnalysisResult> spectrum;
+    if(retention==NativeTonalRetention::mean_psd&&pass==QualificationPass::candidate){
+        const auto& actual=measured.native.actual.tonal;
+        if(actual.spectrum_state==analysis::TonalStereoMetricState::AVAILABLE&&
+           actual.selected_spectral_windows>0U&&!actual.mean_linear_psd.empty()){
+            analysis::TonalStereoAnalysisResult compact;
+            compact.scope_begin_frame=actual.scope_begin_frame;
+            compact.scope_frame_count=actual.scope_frame_count;
+            compact.sample_rate_hz=actual.sample_rate_hz;
+            compact.channel_count=actual.channel_count;
+            compact.frame_domain=actual.frame_domain;
+            compact.complete_spectral_windows=actual.complete_spectral_windows;
+            compact.selected_spectral_windows=actual.selected_spectral_windows;
+            compact.spectral_all_frames_fallback=actual.spectral_all_frames_fallback;
+            compact.spectrum_state=actual.spectrum_state;
+            compact.mean_linear_psd=actual.mean_linear_psd;
+            compact.primary_bands_1_12=actual.primary_bands_1_12;
+            spectrum=std::make_shared<const analysis::TonalStereoAnalysisResult>(std::move(compact));
+        }
+    }
     return NativeDraftQualification{job.candidate().candidate_identity,*ticket,
         std::move(target),std::move(proximity),std::move(safety),*residuals,*components,*population,
-        measured.m16_actual_p2_output.global_linear_peak(),independent_ceiling,*context,pass,std::move(freshDigest),shadow_evidence};
+        measured.m16_actual_p2_output.global_linear_peak(),independent_ceiling,*context,pass,std::move(freshDigest),shadow_evidence,std::move(spectrum)};
 }
 } // namespace rgsml::app::l3_automatch::canonical
