@@ -16,7 +16,8 @@ struct MultiSecantTrialSafety final {
 struct MultiSecantRound final {
     std::vector<MultiSecantTrialSafety> trial_safety;
     bool swapped_ticket_refused{};
-    std::size_t anchor_attempts{};
+    std::size_t anchor_attempts{},reflection_attempts{};
+    std::vector<int> probe_signs;
     std::optional<std::size_t> anchor_index;
     AdaptiveGainRound result;
     std::optional<MultiSecantNomination> nomination;
@@ -34,7 +35,7 @@ struct MultiSecantRound final {
     const std::string& generation,const m08_frozen::AmountConfig& amount,
     const std::array<bool,4>& requested,double ceiling,
     const std::atomic<bool>* cancellation=nullptr,
-    const std::vector<std::vector<double>>& fallback_fractions={}) {
+    const std::vector<std::vector<double>>& fallback_fractions={},bool allow_reflection=false) {
     namespace c=canonical;
     const auto stopped=[&]{return cancellation&&cancellation->load(std::memory_order_acquire);};
     const auto n=initial_inventory.bindings.size();
@@ -61,7 +62,7 @@ struct MultiSecantRound final {
     const auto fixedCost=m10_frozen::diagnostic_native_target_loss(fixed,fixed.measured_fixed,amount,gate.corrective);
     const auto fixedBalanced=m10_frozen::balanced_native_target_loss(fixedCost,fixedCost);
     if(!fixedBalanced)return {};
-    const auto cap=n+2U+fallback_fractions.size();
+    const auto cap=n+2U+fallback_fractions.size()+(allow_reflection?1U:0U);
     c::HostTrialBudget budget(cap);
     c::HostReceiptStore<c::NativeDraftQualification> receipts(cap);
     using Receipt=c::HostReceiptStore<c::NativeDraftQualification>::Receipt;
@@ -145,18 +146,36 @@ struct MultiSecantRound final {
         return true;
     };
     std::vector<std::string> tickets{anchor->ticket};
+    run.probe_signs.assign(n,1);
     for(std::size_t i=1;i<graphs->size()&&!stopped();++i){
-        const auto receipt=measure((*graphs)[i]);
+        const auto before=out.trials.size();
+        auto receipt=measure((*graphs)[i]);
         if(!stopped()&&!consider((*graphs)[i],receipt))return {};
+        // Only a genuinely measured, safety-refused endpoint can trigger
+        // the one reserved reflection. Never learn from rejected evidence.
+        if(!receipt&&!stopped()&&allow_reflection&&run.reflection_attempts==0U&&
+           out.trials.size()==before+1U&&out.trials.back().measured&&
+           run.trial_safety.back().available&&(!run.trial_safety.back().peak_pass||
+           !run.trial_safety.back().protected_pass||!run.trial_safety.back().stereo_pass)){
+            std::vector<double> fractions(n,0.0);fractions[i-1U]=-1.0;
+            const auto reflected=multi_secant_draft(baseline,center,inventory,radii,fractions);
+            if(reflected&&c::direct_endpoint_candidate_permitted(baseline,*reflected,allowed,gate.corrective)&&
+               std::find(seen.begin(),seen.end(),reflected->candidate_identity)==seen.end()){
+                ++run.reflection_attempts;
+                receipt=measure(*reflected);
+                if(!stopped()&&!consider(*reflected,receipt))return {};
+                if(receipt)run.probe_signs[i-1U]=-1;
+            }
+        }
         if(receipt)tickets.push_back(receipt->ticket);
     }
     if(!stopped()&&tickets.size()==n+1U){
         auto swapped=tickets;std::swap(swapped[1],swapped[2]);
         run.swapped_ticket_refused=!nominate_multi_secant(baseline,center,inventory,radii,allowed,owners,fixed,
-            *context,receipts,swapped,cancellation);
+            *context,receipts,swapped,cancellation,run.probe_signs,seen);
         if(!run.swapped_ticket_refused)return {};
         run.nomination=nominate_multi_secant(baseline,center,inventory,radii,allowed,owners,fixed,
-            *context,receipts,tickets,cancellation);
+            *context,receipts,tickets,cancellation,run.probe_signs,seen);
         if(run.nomination&&!stopped()&&std::find(seen.begin(),seen.end(),run.nomination->draft.candidate_identity)==seen.end()){
             const auto extra=measure(run.nomination->draft);
             if(!stopped()&&!consider(run.nomination->draft,extra))return {};
