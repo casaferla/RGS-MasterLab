@@ -144,7 +144,8 @@ Item {
     readonly property color ink: "#E6EEF0"
     readonly property color dim: "#92A5B2"
     readonly property color cyan: "#00C8FF"
-    readonly property color copper: "#D19562"
+    SignalPalette { id: signalPalette }
+    readonly property color referenceAccent: signalPalette.reference
     readonly property color amber: "#F2B632"
     readonly property color edge: "#2C5A78"
     readonly property color panel: "#0E1A24"
@@ -247,7 +248,7 @@ Item {
                 color: root.panel
                 border.color: root.edge
                 radius: 7
-                ToolTip.text: "Integrated LUFS for each independent PREPARED, REFERENCE or PROCESSED scope. REFERENCE is its own WAV and sample rate; displayed values are not automatically time-aligned."
+                ToolTip.text: "Integrated LUFS for each independent SOURCE, REFERENCE or PROCESSED scope. REFERENCE is its own WAV and sample rate; displayed values are not automatically time-aligned."
                 ToolTip.visible: relationDwell.ready
                 ToolTip.delay: 0
                 StudioTooltipDwell {
@@ -270,9 +271,9 @@ Item {
                     }
                     Repeater {
                         model: [
-                            {name:"PREPARED",tone:"#76CDE9"},
+                            {name:"SOURCE",tone:"#76CDE9"},
                             {name:"PROCESSED",tone:"#7CDDC8"},
-                            {name:"REFERENCE",tone:"#D19562"}
+                            {name:"REFERENCE",tone:signalPalette.reference}
                         ]
                         delegate: Row {
                             width: parent.width
@@ -623,7 +624,7 @@ Item {
         }
 
         // M21 approved nine-metric table: the six display columns are
-        // metric / PREPARED / PROCESSED / REFERENCE / two deltas.
+        // metric / SOURCE / PROCESSED / REFERENCE / two deltas.
         // M21 occupies its normal height at minimum. Rows grow continuously
         // to 36 px; any additional space goes ABOVE and BELOW the complete
         // table, keeping its vertical center fixed. Text remains unscaled.
@@ -649,15 +650,15 @@ Item {
                         anchors.fill: parent
                         spacing: root.m21ColumnGap
                         Repeater {
-                            model: ["METRIC","PREPARED","PROCESSED","REFERENCE",
-                                    "Δ PREPARED → REFERENCE",
+                            model: ["METRIC","SOURCE","PROCESSED","REFERENCE",
+                                    "Δ SOURCE → REFERENCE",
                                     "Δ PROCESSED → REFERENCE"]
                             delegate: Text {
                                 objectName: "m21Header_" + index
                                 width: root.m21ColumnWidth(index,parent.width)
                                 height: parent.height
                                 text: modelData
-                                color: index === 3 ? root.copper : root.ink
+                                color: index === 3 ? root.referenceAccent : root.ink
                                 font.family: "Segoe UI"
                                 font.pixelSize: 10
                                 font.bold: true
@@ -763,7 +764,7 @@ Item {
                                             font.family: index===0 ? "Segoe UI" : "Consolas"
                                             font.pixelSize: 10
                                             font.bold: index===0
-                                            color: index===3 ? root.copper
+                                            color: index===3 ? root.referenceAccent
                                                 : index===0 ? root.ink : root.dim
                                             horizontalAlignment: index===0
                                                 ? Text.AlignLeft : Text.AlignHCenter
@@ -852,9 +853,9 @@ Item {
                             }
                             ToolTip.text: m21MetricRow.metricName + " · "
                                 + root.metricExplanation(m21MetricRow.observed.key)
-                                + " PREPARED, independent REFERENCE and PROCESSED "
+                                + " SOURCE, independent REFERENCE and PROCESSED "
                                 + "are separate real measurements. Delta columns "
-                                + "are REFERENCE minus PREPARED or PROCESSED, "
+                                + "are REFERENCE minus SOURCE or PROCESSED, "
                                 + "calculated from unrounded operands. "
                                 + "Signed zero-centered bars use per-metric "
                                 + "visual scales, not audio-quality scores. "
