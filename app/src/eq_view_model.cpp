@@ -1031,7 +1031,7 @@ void EqViewModel::graphDrag(double frequencyVal, double gainVal)
     frequencyVal = std::clamp(frequencyVal, kMinFreq, max_frequency_hz());
     gainVal = std::clamp(gainVal, kMinGain, kMaxGain);
     draftBand_.frequency_hz = frequencyVal;
-    draftBand_.frequency_text = QString::number(frequencyVal, 'g', 17);
+    draftBand_.frequency_text = QString::number(frequencyVal, 'g', 12);
     if (gain_applicable()) {
         draftBand_.gain_db = gainVal;
         draftBand_.gain_text = (std::trunc(gainVal) == gainVal ? QString::number(gainVal, 'f', 1) : QString::number(gainVal));
@@ -1199,7 +1199,13 @@ void EqViewModel::update_response_grid()
     responseGrid_.clear();
     combinedResponseGrid_.clear();
 
-    const auto selectedBandOpt = make_band_parameters(draftBand_, max_frequency_hz());
+    // Retain the saved nominal centre of an untouched neutral stereo MBEQ
+    // band even when a lower-rate source cannot process that frequency.
+    const bool retainedNeutral = multiband_ && selectedIndex_ < committedBands_.size() &&
+        draftBand_ == band_to_draft(committedBands_[selectedIndex_]) &&
+        draftBand_.filter_type == dsp::EqFilterType::BELL &&
+        draftBand_.routing == dsp::EqRouting::STEREO && draftBand_.gain_db == 0.0;
+    const auto selectedBandOpt = make_band_parameters(draftBand_, retainedNeutral ? kMaxFreqCap : max_frequency_hz());
 
     const double minF = kMinFreq;
     const double maxF = max_frequency_hz();
@@ -1283,7 +1289,13 @@ void EqViewModel::update_response_grid()
 
     // A. Selected Band Response
     if (selectedBandOpt) {
-        auto pointsRes = dsp::evaluate_band_response(*selectedBandOpt, uniqueFreqs, current_sample_rate());
+        auto pointsRes = [&] {
+            if (multiband_) {
+                const auto single = dsp::MultiBandEqParameters::create({*selectedBandOpt});
+                if (single) return dsp::evaluate_multiband_eq_response(*single.value(), uniqueFreqs, current_sample_rate());
+            }
+            return dsp::evaluate_band_response(*selectedBandOpt, uniqueFreqs, current_sample_rate());
+        }();
         if (pointsRes) {
             for (const auto& pt : *pointsRes.value()) {
                 QVariantMap pointMap;
@@ -1364,7 +1376,11 @@ void EqViewModel::update_validation_state()
         return;
     }
     const double maxF = max_frequency_hz();
-    if (freqVal < kMinFreq || freqVal > maxF) {
+    const bool retainedNeutral = multiband_ && selectedIndex_ < committedBands_.size() &&
+        draftBand_ == band_to_draft(committedBands_[selectedIndex_]) &&
+        draftBand_.filter_type == dsp::EqFilterType::BELL &&
+        draftBand_.routing == dsp::EqRouting::STEREO && draftBand_.gain_db == 0.0;
+    if (freqVal < kMinFreq || (freqVal > maxF && !retainedNeutral)) {
         validationField_ = QStringLiteral("frequency");
         validationMessage_ = QString::asprintf("Frequency must be between %.0f Hz and %.0f Hz.", kMinFreq, maxF);
         return;
