@@ -27,7 +27,12 @@ namespace rgsml::app::l3_automatch::canonical {
         if(!payload_changed&&!bypass_changed)continue;
         const auto role=ordinary_edit_slot(after[i].module_type_id());
         if(after[i].module_type_id()==multiband_eq_type){
-            if(!permissions.allow_existing_band_addition||
+            const bool neutral=baseline.native_mbeq==before[i].instance_id()&&
+                valid_native_mbeq_neutral_delta(baseline.bindings[i].parameters,candidate.bindings[i].parameters,
+                    before[i].user_bypass(),after[i].user_bypass());
+            if(neutral){
+                if(!permissions.allow_existing_activation)return false;
+            }else if(!permissions.allow_existing_band_addition||
                !valid_mbeq_append_delta(baseline.bindings[i].parameters,candidate.bindings[i].parameters,
                    before[i].user_bypass(),after[i].user_bypass()))return false;
             if(!used)used=seed_protected_ids(baseline,{});
