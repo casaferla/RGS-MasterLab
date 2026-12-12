@@ -69,8 +69,9 @@ Item {
             text: root.retainedOutsideWorkspace ? "AUDITION\n" + root.publicTarget : "AUDITION TARGET"
             font.pixelSize: root.retainedOutsideWorkspace ? 10 : 11
             ToolTip.text: root.retainedOutsideWorkspace ? "Retained audition: " + root.publicTarget : "Choose audition target"
-            ToolTip.visible: roleHover.hovered
-            HoverHandler { id: roleHover }
+            ToolTip.visible: roleDwell.ready
+            ToolTip.delay: 0
+            StudioTooltipDwell { id: roleDwell; anchors.fill: parent }
             Accessible.description: root.retainedOutsideWorkspace ? "Retained audition: " + root.publicTarget : "Choose audition target"
         }
         Row {
