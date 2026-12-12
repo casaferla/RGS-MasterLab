@@ -355,6 +355,11 @@ bool EqViewModel::mixed_routing() const noexcept
 
 bool EqViewModel::is_default() const noexcept
 {
+    const auto& native=active_chain_state().native_mbeq_instance_id();
+    if(native&&*native==instance_id()){
+        const auto* params=active_chain_state().parameters_for_instance<dsp::MultiBandEqParameters>(instance_id());
+        return params&&dsp::is_native_mbeq_neutral(*params)&&bypass();
+    }
     return is_canonical_flat(committedBands_);
 }
 
