@@ -1489,7 +1489,7 @@ ApplicationWindow {
                                                 Layout.fillWidth: true
                                                 Layout.preferredHeight: 28
                                                 color: "#142838"; border.color: "#233A4E"; radius: 4
-                                                Text { anchors.centerIn: parent; text: "RAW SOURCE"; color: root.textSecondary; font.pixelSize: 9; font.weight: Font.Bold }
+                                                Text { anchors.centerIn: parent; text: "ORIGINAL SOURCE"; color: root.textSecondary; font.pixelSize: 9; font.weight: Font.Bold }
                                             }
 
                                             Rectangle {
@@ -3479,7 +3479,7 @@ ApplicationWindow {
                                                 : (!!dc && dc.insightState === 2) || (!!hum && hum.insightState === 2) ? "Observation ready" : "Diagnostics"
                                             readonly property string detail: isAm ? (!vm ? "" : admission.length ? admission
                                                 : (vm.elapsedTimeText || "") + (activeDsp.length ? " · " + activeDsp : ""))
-                                                : !auditionSelector.rawAvailable ? "Retained RAW required."
+                                                : !auditionSelector.rawAvailable ? "Original SOURCE unavailable."
                                                 : !!hum && hum.insightState > 0 ? hum.statusText
                                                 : dc ? dc.statusText : "Diagnostic unavailable."
                                             readonly property string modeDetail: isAm && autoMatchAmounts.lastEndpointIndex >= 0
