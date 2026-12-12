@@ -3,16 +3,18 @@
 
 namespace rgsml::app::l3_automatch::engine_v3 {
 
+enum class TonalSeedSchedule { winner_only, diversity_first };
 enum class TonalFeedbackStop { unavailable, budget, unchanged, no_improvement, cancelled };
 struct TonalFeedbackTrial final {
     bool measured{},admitted{},accepted{};
+    std::size_t seed_index{};
     std::optional<double> balanced_target,diagnostic_total;
 };
 struct IterativeTonalFeedback final {
     std::vector<TonalFeedbackTrial> trials;
     std::vector<MeasuredTonalFeedback> nominations;
     std::optional<std::size_t> selected;
-    std::optional<std::size_t> selected_seed;
+    std::optional<std::size_t> selected_seed,initial_seed;
     std::size_t seed_claims{};
     std::optional<canonical::FreshNativeReplay> fresh;
     std::size_t claims{},receipts{},fresh_attempts{};
@@ -32,11 +34,12 @@ struct IterativeTonalFeedback final {
     const m10_frozen::P2NativeProductWorkerScope& owners,const OriginalPreparedReferenceNativeFacts& originals,
     const ProductNativeOnePassSpec& spec,const std::string& generation,dsp::ModuleInstanceId instance,
     std::size_t exploration_cap,const std::atomic<bool>* cancellation=nullptr,
-    TonalFeedbackCalibration calibration=TonalFeedbackCalibration::measured_offset) {
+    TonalFeedbackCalibration calibration=TonalFeedbackCalibration::measured_offset,
+    TonalSeedSchedule schedule=TonalSeedSchedule::winner_only) {
     namespace c=canonical;
     const auto stopped=[&]{return cancellation&&cancellation->load(std::memory_order_acquire);};
     const std::array<bool,4> tonal{true,false,false,false};
-    if(stopped()||(calibration!=TonalFeedbackCalibration::measured_offset&&calibration!=TonalFeedbackCalibration::model_only)||exploration_cap<1U||exploration_cap>5U||request.corrective!=tonal||
+    if(stopped()||(schedule!=TonalSeedSchedule::winner_only&&schedule!=TonalSeedSchedule::diversity_first)||(calibration!=TonalFeedbackCalibration::measured_offset&&calibration!=TonalFeedbackCalibration::model_only)||exploration_cap<1U||exploration_cap>5U||request.corrective!=tonal||
        seeds.empty()||seeds.size()>2U||seeds.size()>exploration_cap)return {};
     for(const auto& seed:seeds)
         if(!seed.entry.candidate||seed.anchor.center_identity!=seed.entry.candidate->candidate_identity)return {};
@@ -53,13 +56,13 @@ struct IterativeTonalFeedback final {
     using Receipt=c::HostReceiptStore<c::NativeDraftQualification>::Receipt;
     IterativeTonalFeedback out;
     std::vector<m10_frozen::ExactCacheBytes> seen;
-    const auto measure=[&](const c::CandidateDraft& d)->Receipt {
+    const auto measure=[&](const c::CandidateDraft& d,std::size_t family)->Receipt {
         if(stopped()||!c::direct_endpoint_candidate_permitted(base,d,allowed,tonal)||
            std::find(seen.begin(),seen.end(),d.candidate_identity)!=seen.end()||!budget.try_claim())return {};
         seen.push_back(d.candidate_identity);
         const auto evidence=c::evaluate_host_native_trial(base,d,owners,originals,fixed,spec,generation,
             amount,tonal,request.independent_ceiling,true,*context,cancellation);
-        TonalFeedbackTrial row;
+        TonalFeedbackTrial row;row.seed_index=family;
         Receipt retained;
         if(evidence){
             row.measured=evidence->target.valid_measured();
@@ -75,71 +78,96 @@ struct IterativeTonalFeedback final {
         out.claims=budget.issued();out.receipts=receipts.size();
         if(stopped()){out.stop=TonalFeedbackStop::cancelled;out.selected.reset();out.selected_seed.reset();out.fresh.reset();}
     };
-    // Native seed screen: common balanced target across different
-    // topologies; compare diagnostic totals ONLY within the winner's
-    // original coordinate inventory. Exact ties retain bank order.
-    std::optional<std::size_t> winner,winner_trial;
-    std::optional<c::CanonicalDiagnosticTotal> winner_total;
-    Receipt first;
+    // Each family has an immutable original measured anchor and a
+    // separate diagnostic score. Across families compare ONLY the common
+    // balanced target; never compare their anchor-dependent penalties.
+    struct Family {
+        std::size_t seed_index,trial_index;
+        Receipt original,current;
+        c::CandidateDraft draft;
+        c::CanonicalDiagnosticTotal total;
+        bool closed{};
+        TonalFeedbackStop reason{TonalFeedbackStop::unavailable};
+    };
+    std::vector<Family> families;
     for(std::size_t i=0;i<seeds.size()&&!stopped();++i){
         const auto& seed=seeds[i];
         const auto& draft=*seed.entry.candidate;
         if(!c::direct_endpoint_candidate_permitted(base,draft,allowed,tonal))return {};
         if(std::find(seen.begin(),seen.end(),draft.candidate_identity)!=seen.end())continue;
-        const auto receipt=measure(draft);
+        const auto receipt=measure(draft,i);
         if(!receipt||stopped())continue;
         const c::EngineFinalProposal proposal{{draft,receipt->ticket},{draft,receipt->ticket},seed.anchor};
         const auto seed_assessment=c::assess_host_final_proposal(proposal,base,owners,fixed,*context,allowed,receipts);
         if(!seed_assessment)return {};
         out.trials.back().diagnostic_total=seed_assessment->anchor_total.total;
-        if(!winner_total||seed_assessment->anchor_total.balanced_target<winner_total->balanced_target){
-            winner=i;winner_trial=out.trials.size()-1U;winner_total=seed_assessment->anchor_total;first=receipt;
-        }
+        families.push_back(Family{i,out.trials.size()-1U,receipt,receipt,draft,seed_assessment->anchor_total});
     }
     out.seed_claims=budget.issued();
-    if(!winner||!winner_trial||!winner_total||!first||stopped()){finish();return out;}
-    const auto& anchor=seeds[*winner];
-    const auto& center=*anchor.entry.candidate;
-    out.selected_seed=*winner;
-    auto best=*winner_total;
-    out.trials[*winner_trial].accepted=true;
-    auto best_draft=center;
-    Receipt best_receipt=first;
-    std::size_t best_index=*winner_trial;
-    while(budget.issued()<exploration_cap&&!stopped()){
-        const auto next=nominate_receipt_tonal_feedback(request,fixed,amount,owners,generation,best_draft,
-            receipts,best_receipt->ticket,instance,cancellation,calibration);
-        if(!next||!next->seed.entry.candidate){out.stop=TonalFeedbackStop::unavailable;break;}
+    if(families.empty()||stopped()){finish();return out;}
+    const auto best_family=[&]()->std::size_t {
+        std::size_t winner=0U;
+        for(std::size_t i=1U;i<families.size();++i)
+            if(families[i].total.balanced_target<families[winner].total.balanced_target)winner=i;
+        return winner;
+    };
+    auto winner=best_family();
+    out.initial_seed=families[winner].seed_index;
+    out.trials[families[winner].trial_index].accepted=true;
+    const auto refine=[&](Family& family)->bool {
+        if(family.closed||budget.issued()>=exploration_cap||stopped())return true;
+        const auto& original_seed=seeds[family.seed_index];
+        const auto& center=*original_seed.entry.candidate;
+        const auto next=nominate_receipt_tonal_feedback(request,fixed,amount,owners,generation,family.draft,
+            receipts,family.current->ticket,instance,cancellation,calibration);
+        const auto close=[&](TonalFeedbackStop reason){family.closed=true;family.reason=reason;};
+        if(!next||!next->seed.entry.candidate){close(TonalFeedbackStop::unavailable);return true;}
         out.nominations.push_back(*next);
         const auto& draft=*next->seed.entry.candidate;
         if(std::find(seen.begin(),seen.end(),draft.candidate_identity)!=seen.end()){
-            out.stop=TonalFeedbackStop::unchanged;break;
+            close(TonalFeedbackStop::unchanged);return true;
         }
         const auto before=budget.issued();
-        const auto receipt=measure(draft);
-        if(stopped())break;
-        if(budget.issued()!=before+1U)return {};
-        if(!receipt){out.stop=TonalFeedbackStop::no_improvement;break;}
-        const c::EngineFinalProposal proposal{{center,first->ticket},{draft,receipt->ticket},anchor.anchor};
+        const auto receipt=measure(draft,family.seed_index);
+        if(stopped())return true;
+        if(budget.issued()!=before+1U)return false;
+        if(!receipt){close(TonalFeedbackStop::no_improvement);return true;}
+        const c::EngineFinalProposal proposal{{center,family.original->ticket},{draft,receipt->ticket},original_seed.anchor};
         const auto comparison=c::assess_host_final_proposal(proposal,base,owners,fixed,*context,allowed,receipts);
-        if(!comparison)return {};
+        if(!comparison)return false;
         out.trials.back().diagnostic_total=comparison->candidate_total.total;
-        const auto choice=c::choose_final_diagnostic(best,comparison->candidate_total);
-        if(!choice)return {};
-        if(*choice!=c::SearchFinalChoice::refined){out.stop=TonalFeedbackStop::no_improvement;break;}
-        best=comparison->candidate_total;best_draft=draft;best_receipt=receipt;
-        best_index=out.trials.size()-1U;out.trials.back().accepted=true;
+        const auto choice=c::choose_final_diagnostic(family.total,comparison->candidate_total);
+        if(!choice)return false;
+        if(*choice!=c::SearchFinalChoice::refined){close(TonalFeedbackStop::no_improvement);return true;}
+        family.total=comparison->candidate_total;family.draft=draft;family.current=receipt;
+        family.trial_index=out.trials.size()-1U;out.trials.back().accepted=true;
+        return true;
+    };
+    // Diversity control: at most one first refinement opportunity per
+    // admitted lineage before committing the remaining budget to the
+    // best measured lineage. No extra fresh replay or budget increase.
+    if(schedule==TonalSeedSchedule::diversity_first&&families.size()>1U){
+        for(auto& family:families){
+            if(budget.issued()>=exploration_cap||stopped())break;
+            out.trials[family.trial_index].accepted=true;
+            if(!refine(family))return {};
+        }
+        winner=best_family();
     }
-    if(budget.issued()==exploration_cap)out.stop=TonalFeedbackStop::budget;
+    auto& best=families[winner];
+    while(budget.issued()<exploration_cap&&!stopped()&&!best.closed)
+        if(!refine(best))return {};
+    out.stop=budget.issued()==exploration_cap?TonalFeedbackStop::budget:best.reason;
     finish();
     if(budget.denied()||out.claims!=out.trials.size())return {};
-    if(out.stop==TonalFeedbackStop::cancelled||!(best.balanced_target<*fixed_balanced))return out;
-    out.selected=best_index;
+    if(out.stop==TonalFeedbackStop::cancelled||!(best.total.balanced_target<*fixed_balanced))return out;
+    out.selected=best.trial_index;
+    out.selected_seed=best.seed_index;
     receipts.clear();
     ++out.fresh_attempts;
-    out.fresh=c::FreshNativeReplay::execute(base,best_draft,*best_receipt,owners,originals,fixed,spec,
+    out.fresh=c::FreshNativeReplay::execute(base,best.draft,*best.current,owners,originals,fixed,spec,
         generation,amount,tonal,request.independent_ceiling,true,cancellation);
-    if(stopped()){out.stop=TonalFeedbackStop::cancelled;out.selected.reset();out.fresh.reset();}
+    if(stopped()){out.stop=TonalFeedbackStop::cancelled;out.selected.reset();out.selected_seed.reset();out.fresh.reset();}
     return out;
 }
 // Single-seed control retains its original interface and policy.
@@ -151,6 +179,6 @@ struct IterativeTonalFeedback final {
     std::size_t exploration_cap,const std::atomic<bool>* cancellation=nullptr,
     TonalFeedbackCalibration calibration=TonalFeedbackCalibration::measured_offset) {
     return run_tonal_feedback_seed_bank(request,std::span<const canonical::AnchoredOrdinarySeed>{&anchor,1U},
-        fixed,amount,owners,originals,spec,generation,instance,exploration_cap,cancellation,calibration);
+        fixed,amount,owners,originals,spec,generation,instance,exploration_cap,cancellation,calibration,schedule);
 }
 } // namespace rgsml::app::l3_automatch::engine_v3
