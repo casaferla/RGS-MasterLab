@@ -1481,9 +1481,10 @@ int main(int argc, char* argv[])
 #else
     constexpr auto autoMatchEngine=AutoMatchEngine::v1;
 #endif
+    const auto offlineProfilePreference=std::make_shared<rgsml::app::offline::ProcessingProfilePreference>();
     const auto autoMatchOwner=std::make_unique<rgsml::app::AutoMatchViewModel>(
         m18Controllers,m18Fanout,auditionSelector,goldSelection,nullptr,directOrdinaryProductCandidate,
-        directOrdinaryProductCandidate,autoMatchEngine);
+        directOrdinaryProductCandidate,autoMatchEngine,offlineProfilePreference);
     auto& autoMatchViewModel=*autoMatchOwner;
     autoMatchViewModel.bind_offline_transport(playbackTransport);
     if(deploySmoke){
