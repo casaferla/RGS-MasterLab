@@ -56,7 +56,7 @@ namespace rgsml::app::l3_automatch::canonical {
 [[nodiscard]] inline bool valid_mbeq_reuse_delta(
     const dsp::ModuleParameterPayload& before,const dsp::ModuleParameterPayload& after,
     bool prior_bypass,bool next_bypass,bool native) {
-    return (native&&valid_native_mbeq_neutral_delta(before,after,prior_bypass,next_bypass))||
+    return native?valid_native_mbeq_neutral_delta(before,after,prior_bypass,next_bypass):
         valid_mbeq_append_delta(before,after,prior_bypass,next_bypass);
 }
 } // namespace rgsml::app::l3_automatch::canonical
