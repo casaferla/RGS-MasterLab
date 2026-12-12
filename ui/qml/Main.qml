@@ -3054,7 +3054,7 @@ ApplicationWindow {
                                     if (!matching) {
                                         for (let i=0;i<processingProfileButtons.count;++i) {
                                             const slot=processingProfileButtons.itemAt(i)
-                                            if (!slot || slot.profileButton.enabled) return false
+                                            if (!slot || slot.profileButton.enabled !== (!!root.appAutoMatchModel && root.appAutoMatchModel.processingProfilesAvailable)) return false
                                         }
                                         if (matchCancelAction.enabled || matchReviewAction.enabled || matchApplyAction.enabled) return false
                                         const top=rpWorkspaceContent.mapToItem(adaptiveContextWorkspace,0,0).y
@@ -3301,8 +3301,8 @@ ApplicationWindow {
                                             font.weight: Font.Bold
                                             elide: Text.ElideRight
                                         }
-                                        // Resource request controls. Enable only on a native
-                                        // AM-PAR route that consumes the live request.
+                                        // Shared requested resource preference; actual consumption remains
+                                        // separately gated by each admitted native operation.
                                         Row {
                                             id: processingProfileRow
                                             objectName: "processingProfileRow"
@@ -3325,7 +3325,7 @@ ApplicationWindow {
                                                     required property var modelData
                                                     property alias profileButton: profilePlaceholder
                                                     property alias profileGlyph: profileIcon
-                                                    readonly property bool canSelect: adaptiveContextWorkspace.directMatching && !!root.appAutoMatchModel && root.appAutoMatchModel.processingProfilesAvailable
+                                                    readonly property bool canSelect: adaptiveContextWorkspace.commonControlShell && !!root.appAutoMatchModel && root.appAutoMatchModel.processingProfilesAvailable
                                                     readonly property bool requestedSelected: adaptiveContextWorkspace.commonControlShell && !!root.appAutoMatchModel && root.appAutoMatchModel.processingProfileKey === modelData.storageKey
                                                     width: (processingProfileRow.width - 2 * processingProfileRow.spacing) / 3
                                                     height: processingProfileRow.height
@@ -3335,7 +3335,7 @@ ApplicationWindow {
                                                     }
                                                     ToolTip.visible: profileDwell.ready
                                                     ToolTip.delay: 0
-                                                    ToolTip.text: modelData.title + (canSelect ? "\n" + modelData.hint + (requestedSelected ? "\nRequested. Click again for AUTO." : "\nClick to request at next safe batch.") : (adaptiveContextWorkspace.matching ? " — not available in this runtime" : " — AutoHeal profile control not yet admitted"))
+                                                    ToolTip.text: modelData.title + (canSelect ? "\n" + modelData.hint + (requestedSelected ? "\nRequested. Click again for AUTO." : "\nClick to request at next safe batch.") : " — not available in this runtime")
                                                     Button {
                                                         id: profilePlaceholder
                                                         objectName: modelData.key + "Button"
