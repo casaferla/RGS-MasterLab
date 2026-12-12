@@ -26,8 +26,8 @@ namespace rgsml::app::l3_automatch::canonical {
             if(i>=prior.size())return false;
             primary[k]=prior[i].instance_id();
         }
-        const auto before=capture_additive_baseline(baseline.registry,baseline.chain,baseline.bindings,primary);
-        const auto next=capture_additive_baseline(baseline.registry,candidate.chain,candidate.bindings,primary);
+        const auto before=capture_additive_baseline(baseline.registry,baseline.chain,baseline.bindings,primary,baseline.native_mbeq);
+        const auto next=capture_additive_baseline(baseline.registry,candidate.chain,candidate.bindings,primary,baseline.native_mbeq);
         if(!before||!next||before->inventory.positions!=baseline.inventory.positions)return false;
         prior_inventory=before->inventory;
         after_inventory=next->inventory;
