@@ -1288,6 +1288,7 @@ ApplicationWindow {
             function onAutoMatchAmountsRestored() {
                 autoMatchAmounts.restoreProjectAmounts()
                 autoMatchAmounts.resultsRequested = false
+                autoMatchAmounts.historyRequested = false
                 autoMatchAmounts.lastEndpointIndex = -1
             }
         }
@@ -1330,6 +1331,7 @@ ApplicationWindow {
             const started = index === 0 ? match.startJoint() : match.startDomain(index - 1)
             if (started !== true) return false
             lastEndpointIndex = index
+            historyRequested = false
             resultsRequested = true
             return true
         }
@@ -1395,8 +1397,15 @@ ApplicationWindow {
         }
 
         property bool resultsRequested: false
+        property bool historyRequested: false
+        readonly property bool historyAvailable: !!root.appAutoMatchModel && (root.appAutoMatchModel.canUndo || root.appAutoMatchModel.canRedo || root.appAutoMatchModel.canResume)
+        function openResults() {
+            historyRequested = historyAvailable
+            resultsRequested = true
+        }
         property int lastEndpointIndex: -1
         function closeResults() {
+            historyRequested = false
             resultsRequested = false
             if (root.appAutoMatchModel && root.appAutoMatchModel.transferListening)
                 root.appAutoMatchModel.stopTransferListening()
@@ -1418,6 +1427,7 @@ ApplicationWindow {
                 amountValues[2]/100, amountValues[3]/100, amountValues[4]/100)
             // Start refusal is reported in the global status register.
             // Only an accepted operation requests the review surface.
+            historyRequested = false
             resultsRequested = started === true
             return started === true
         }
@@ -3428,9 +3438,9 @@ ApplicationWindow {
                                         minimumControlWidth: 0
                                         Layout.fillWidth: true
                                         Layout.fillHeight: true
-                                        enabled: directMatchActions.visible && !!root.appAutoMatchModel && root.appAutoMatchModel.canAdopt
+                                        enabled: directMatchActions.visible && !!root.appAutoMatchModel && (root.appAutoMatchModel.canAdopt || autoMatchAmounts.historyAvailable)
                                             && !root.monitorExclusive
-                                        onClicked: autoMatchAmounts.resultsRequested = true
+                                        onClicked: autoMatchAmounts.openResults()
                                     }
                                     StudioSegmentButton {
                                         objectName: "autoMatchDirectApply"
@@ -3706,7 +3716,7 @@ ApplicationWindow {
                         height: Math.min(380, parent.height - 48)
                         visible: adaptiveContextWorkspace.matching && autoMatchAmounts.resultsRequested && !!root.appAutoMatchModel
                             && (root.appAutoMatchModel.canAdopt || root.appAutoMatchModel.transferBusy
-                                || root.appAutoMatchModel.transferReady)
+                                || root.appAutoMatchModel.transferReady || (autoMatchAmounts.historyRequested && autoMatchAmounts.historyAvailable))
                         z: 3
                         radius: 6
                         color: root.surface
@@ -4170,19 +4180,19 @@ ApplicationWindow {
                 }
                 StudioButton {
                     objectName: "autoMatchReviewAccess"
-                    text: root.appAutoMatchModel && root.appAutoMatchModel.canAdopt ? "Review match"
+                    text: root.appAutoMatchModel && (root.appAutoMatchModel.canAdopt || autoMatchAmounts.historyAvailable) ? "Review match"
                         : root.appAutoMatchModel && root.appAutoMatchModel.busy ? "Cancel match" : "Transfer"
                     visible: !!root.appAutoMatchModel && (root.appAutoMatchModel.canAdopt
                         || root.appAutoMatchModel.canCancel || root.appAutoMatchModel.transferBusy
-                        || root.appAutoMatchModel.transferReady)
+                        || root.appAutoMatchModel.transferReady || autoMatchAmounts.historyAvailable)
                     enabled: visible && !root.monitorExclusive
                     minimumControlWidth: 82
                     contentPadding: 4
                     Layout.preferredHeight: 20
                     onClicked: {
                         if (root.appAutoMatchModel.canAdopt || root.appAutoMatchModel.transferBusy
-                            || root.appAutoMatchModel.transferReady) {
-                            autoMatchAmounts.resultsRequested = true
+                            || root.appAutoMatchModel.transferReady || autoMatchAmounts.historyAvailable) {
+                            autoMatchAmounts.openResults()
                         } else if (root.appAutoMatchModel.canCancel) root.appAutoMatchModel.cancel()
                     }
                 }
