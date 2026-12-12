@@ -37,7 +37,7 @@ Item {
         height: width
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.top: parent.top
-        anchors.topMargin: 0
+        anchors.topMargin: Math.max(0,(root.height-root.diameter-14)/2)
         directEndpoint: true
         indicatorMode: true
         indicatorLit: root.processing || root.applied
