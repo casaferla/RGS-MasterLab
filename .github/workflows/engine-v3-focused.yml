@@ -258,6 +258,7 @@ jobs:
           if (!(Select-String -Quiet -SimpleMatch 'V3_JOINT_COVERAGE_REFUSAL preserved=1' $report)) { throw 'V3_JOINT_COVERAGE_REFUSAL_MISSING' }
           if (!(Select-String -Quiet -SimpleMatch 'V3_JOINT_NATIVE_SUMMARY claims=4' $report)) { throw 'V3_JOINT_POSITIVE_CLAIMS_MISSING' }
           if (!(Select-String -Quiet -SimpleMatch 'V3_ADAPTIVE_SUMMARY claims=3' $report)) { throw 'V3_ADAPTIVE_CLAIMS_MISSING' }
+          if (!(Select-String -Quiet -SimpleMatch 'V3_ITERATIVE_SUMMARY claims=5' $report)) { throw 'V3_ITERATIVE_CLAIMS_MISSING' }
           $rescueRows=@(Select-String -SimpleMatch 'V3_RESCUE_NATIVE case=' $report)
           if ($rescueRows.Count -ne 2) { throw 'V3_RESCUE_NATIVE_ROWS_MISSING' }
           foreach ($case in @('neutral-compressor','gain-oracle')) {
