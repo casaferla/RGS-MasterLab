@@ -38,7 +38,7 @@ struct CandidateDraft final {
     if(singleton.usable()){
         if(singleton.positions!=baseline.inventory.positions)return {};
     }else{
-        const auto checked=capture_additive_baseline(baseline.registry,baseline.chain,baseline.bindings,primary);
+        const auto checked=capture_additive_baseline(baseline.registry,baseline.chain,baseline.bindings,primary,baseline.native_mbeq);
         if(!checked||checked->graph_identity!=baseline.graph_identity||
            checked->inventory.positions!=baseline.inventory.positions)return {};
     }
@@ -61,7 +61,8 @@ struct CandidateDraft final {
         if(!binding_matches_instance(node,next)||
            !baseline.registry->create_module(node.module_type_id(),next.parameters))return {};
         if(node.module_type_id()==multiband_eq_type&&
-           !valid_mbeq_append_delta(bindings[i].parameters,next.parameters,node.user_bypass(),edit.bypass))return {};
+           !valid_mbeq_reuse_delta(bindings[i].parameters,next.parameters,node.user_bypass(),edit.bypass,
+               baseline.native_mbeq==node.instance_id()))return {};
         if(edit.slot==Slot::p2){
             const auto& old=std::get<dsp::StreamingTruePeakLimiterParameters>(bindings[i].parameters);
             const auto& proposed=std::get<dsp::StreamingTruePeakLimiterParameters>(next.parameters);
