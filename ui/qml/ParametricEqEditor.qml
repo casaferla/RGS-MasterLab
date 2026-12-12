@@ -128,10 +128,14 @@ Rectangle {
                 }
             }
 
-            Rectangle { Layout.preferredWidth: 1; Layout.preferredHeight: 20; color: "#2C5A78" }
+            Rectangle {
+                visible: !root.viewModel || !root.viewModel.fixedBandBank
+                Layout.preferredWidth: 1; Layout.preferredHeight: 20; color: "#2C5A78"
+            }
 
             StudioButton {
                 objectName: "addBandButton"
+                visible: !root.viewModel || !root.viewModel.fixedBandBank
                 text: "+ Add Band"
                 minimumControlWidth: 110
                 contentPadding: 10
@@ -149,6 +153,7 @@ Rectangle {
 
             StudioButton {
                 objectName: "removeBandButton"
+                visible: !root.viewModel || !root.viewModel.fixedBandBank
                 text: "- Remove Band"
                 minimumControlWidth: 110
                 contentPadding: 10
