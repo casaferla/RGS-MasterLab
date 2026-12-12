@@ -2306,17 +2306,17 @@ void AuditionSourceSelectorTest::rpDehumH1AsyncStereoLifecycle()
         QVERIFY(origin&&origin->route==ReviewRoute::explicit_intent&&origin->ordinal==0U&&origin->revision==newRev);
         QVERIFY(!classifiedPair->current_classified_origin(selector,source,fanout,rev));
         QVERIFY(!classifiedPair->current_monitoring_identity(selector,source,fanout,rev));
-        const auto identity=classifiedPair->current_monitoring_identity(selector,source,fanout,newRev);
+        const auto monitoringIdentity=classifiedPair->current_monitoring_identity(selector,source,fanout,newRev);
         const auto* monitor=classifiedPair->current(selector,source,fanout,newRev);
-        QVERIFY(identity&&monitor);
-        QVERIFY(identity->begin==monitor->begin&&identity->end==monitor->end&&
-            identity->channels==2U&&identity->native_rate==48000U&&identity->common_gain==.5);
+        QVERIFY(monitoringIdentity&&monitor);
+        QVERIFY(monitoringIdentity->begin==monitor->begin&&monitoringIdentity->end==monitor->end&&
+            monitoringIdentity->channels==2U&&monitoringIdentity->native_rate==48000U&&monitoringIdentity->common_gain==.5);
         std::array<std::span<const double>,2> aa{monitor->a[0],monitor->a[1]};
         std::array<std::span<const double>,2> bb{monitor->b[0],monitor->b[1]};
         const auto aDigest=rp_native_planar_pcm_sha256_v1(aa);
         const auto bDigest=rp_native_planar_pcm_sha256_v1(bb);
-        QVERIFY(aDigest&&bDigest&&identity->a_digest==*aDigest&&identity->b_digest==*bDigest);
-        QVERIFY(identity->end-identity->begin==frames);
+        QVERIFY(aDigest&&bDigest&&monitoringIdentity->a_digest==*aDigest&&monitoringIdentity->b_digest==*bDigest);
+        QVERIFY(monitoringIdentity->end-monitoringIdentity->begin==frames);
         QCOMPARE(resources.outstanding(),existing+2U);
         review.exact_human_intent=false;
         QVERIFY(gq.classify_current_review(0,newRev,ReviewRoute::explicit_intent,review)==ReviewState::abstain);
@@ -2360,9 +2360,9 @@ void AuditionSourceSelectorTest::rpDehumH1AsyncStereoLifecycle()
             using AP2=RpDehumAP2Coordinator;
             AP2 ap{selector,source,fanout,resources};
             review.exact_human_intent=true;
-            const auto observation=sample();
+            const auto ap2Observation=sample();
             QVERIFY(ap.start(gq,0,gq.revision(),ReviewRoute::explicit_intent,review,
-                0,0,.5,{2*frames,4*frames,4*frames},true,true,Profile::balanced,0,observation,now));
+                0,0,.5,{2*frames,4*frames,4*frames},true,true,Profile::balanced,0,ap2Observation,now));
             QTRY_VERIFY((ap.poll(true),!ap.busy()));
             QVERIFY(ap.current());
             // External GQ owner invalidation revokes already-ready AP2
