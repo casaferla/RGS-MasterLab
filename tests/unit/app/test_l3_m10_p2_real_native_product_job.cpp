@@ -8,6 +8,7 @@
 #include "internal/engine_v3/fixed_tonal_pair_escape.hpp"
 #include "internal/engine_v3/fixed_tonal_shape_refit.hpp"
 #include "internal/engine_v3/measured_tonal_feedback.hpp"
+#include "internal/engine_v3/iterative_tonal_feedback.hpp"
 #include "internal/l3_canonical_host_engine_result_shape.hpp"
 #include "internal/l3_canonical_gain_hypotheses.hpp"
 #include "internal/l3_canonical_headroom_gain.hpp"
@@ -2368,10 +2369,52 @@ private slots:
             qInfo("V3_TONAL_FULL_MATCH case=%s arm=V3 cap=32 unavailable=1",multi?"three":"single");
             qInfo("V3_TONAL_PRECISION case=%s unavailable=1",multi?"three":"single");
             qInfo("V3_TONAL_FEEDBACK case=%s unavailable=1",multi?"three":"single");
+            qInfo("V3_TONAL_ITERATIVE_NATIVE case=%s cap=5 unavailable=1",multi?"three":"single");
             return;
         }
         QVERIFY(v3Fit->bands<=32U&&v3Fit->guard_excess<=1e-9);
         measureSeed("V3",v3Fit->seed,v3Fit->bands,v3Fit->selected_proxy,v3Us);
+        // One host budget for all measured incumbents and just one final
+        // fresh replay. Negative empty-store, stale and cancelled paths.
+        canonical::HostReceiptStore<canonical::NativeDraftQualification> emptyReceipts(1U);
+        QVERIFY(v3Fit->seed.entry.candidate);
+        QVERIFY(!v3::nominate_receipt_tonal_feedback(seedRequest,*fixed,amount,owners,generation,
+            *v3Fit->seed.entry.candidate,emptyReceipts,"unknown",instance));
+        const std::atomic<bool> stopIterative{true};
+        QVERIFY(!v3::run_iterative_tonal_feedback(seedRequest,v3Fit->seed,*fixed,amount,owners,
+            *pair.value(),spec,generation,instance,5U,&stopIterative));
+        QVERIFY(!v3::run_iterative_tonal_feedback(seedRequest,v3Fit->seed,*fixed,amount,owners,
+            *pair.value(),spec,generation,instance,6U));
+        QVERIFY(!v3::run_iterative_tonal_feedback(seedRequest,v3Fit->seed,*fixed,amount,owners,
+            *pair.value(),spec,generation+"-stale",instance,5U));
+        const auto iteration=v3::run_iterative_tonal_feedback(seedRequest,v3Fit->seed,*fixed,amount,owners,
+            *pair.value(),spec,generation,instance,5U);
+        QVERIFY(iteration&&!iteration->authorizes_apply());
+        QVERIFY(iteration->claims>=1U&&iteration->claims<=5U&&iteration->trials.size()==iteration->claims);
+        QVERIFY(iteration->receipts<=iteration->claims&&iteration->fresh_attempts<=1U);
+        std::optional<double> acceptedJ,acceptedTotal;
+        std::size_t acceptedCount=0U;
+        for(std::size_t i=0;i<iteration->trials.size();++i){
+            const auto& row=iteration->trials[i];
+            if(row.accepted){
+                QVERIFY(row.admitted&&row.measured&&row.balanced_target&&row.diagnostic_total);
+                if(acceptedJ)QVERIFY(*row.balanced_target<*acceptedJ&&*row.diagnostic_total<*acceptedTotal);
+                acceptedJ=row.balanced_target;acceptedTotal=row.diagnostic_total;++acceptedCount;
+            }
+            qInfo("V3_TONAL_ITERATION case=%s trial=%zu measured=%d admitted=%d accepted=%d Jbalanced=%.12g Jdiagnostic=%.12g",
+                multi?"three":"single",i,row.measured?1:0,row.admitted?1:0,row.accepted?1:0,
+                row.balanced_target.value_or(std::numeric_limits<double>::quiet_NaN()),
+                row.diagnostic_total.value_or(std::numeric_limits<double>::quiet_NaN()));
+        }
+        if(iteration->selected){
+            QVERIFY(*iteration->selected<iteration->trials.size()&&iteration->trials[*iteration->selected].accepted);
+            QCOMPARE(iteration->fresh_attempts,std::size_t{1});
+        }else QCOMPARE(iteration->fresh_attempts,std::size_t{0});
+        qInfo("V3_TONAL_ITERATIVE_NATIVE case=%s cap=5 claims=%zu receipts=%zu accepted=%zu fresh=%zu verified=%d stop=%d Jbalanced=%.12g",
+            multi?"three":"single",iteration->claims,iteration->receipts,acceptedCount,
+            iteration->fresh_attempts,iteration->verified()?1:0,static_cast<int>(iteration->stop),
+            acceptedJ.value_or(std::numeric_limits<double>::quiet_NaN()));
+
         if(feedback){
             QVERIFY(!feedback->authorizes_apply()&&feedback->cells>0U);
             QVERIFY(feedback->projections<=6U*v3Fit->bands&&feedback->accepted<=feedback->projections);
