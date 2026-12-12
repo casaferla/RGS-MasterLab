@@ -1290,6 +1290,21 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             QVERIFY(!session.transport.is_playing()&&vm.can_start());
             QVERIFY(vm.direct_admission_text().isEmpty());
             qInfo("Direct ordinary Product: all five endpoints blocked while playing; owner and PCM unchanged");
+            // PO CI445: the audible target must not govern eligibility
+            // of a stopped search over the exact ordinary DSP graph.
+            QVERIFY(session.selector.active_target()==app::AuditionTarget::PREPARED);
+            for(const auto target:{app::AuditionTarget::PROCESSED,app::AuditionTarget::GOLD,app::AuditionTarget::PREPARED}){
+                QVERIFY(session.selector.switch_to(target));
+                QVERIFY(session.selector.active_target()==target);
+                const auto transport=session.transport.playback_snapshot();
+                QVERIFY(transport&&transport.value()->state==core::PlaybackState::STOPPED);
+                QVERIFY2(vm.can_start(),qPrintable(vm.direct_admission_text()));
+                QVERIFY(!vm.busy()&&!vm.can_adopt());
+                QVERIFY(ids()==initialIds&&session.masteringChainState->execution_bindings()==initialBindings);
+                QVERIFY(session.selector.prepared_realization_snapshot()==initialPrepared);
+                QVERIFY(session.selector.processed_realization_snapshot()==initialPcm);
+            }
+            qInfo("Direct ordinary Product: stopped eligibility independent of PREPARED PROCESSED REFERENCE");
         }
         if(mbeqApplySmoke){
             QVERIFY(vm.endpoint_direct_mode()&&initialIds.size()==(mbeqJointSmoke?8U:7U));
