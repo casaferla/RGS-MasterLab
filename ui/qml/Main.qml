@@ -1048,7 +1048,8 @@ ApplicationWindow {
                 const l = lowerDomainLabel.mapToItem(panel,0,0)
                 return (lowerDomainLabel.visible && !labelAbove && l.y >= k.y + knobItem.height - 0.5
                         && l.y + lowerDomainLabel.height <= panel.height + 0.5
-                        && lowerDomainLabel.text === amountLabel)
+                        && lowerDomainLabel.text === amountLabel
+                        && Math.abs(l.x+lowerDomainLabel.width/2-k.x-knobItem.width/2)<=0.5)
                     && knobItem.visible && !numericItem.visible && !numericItem.enabled
                     && knobItem.directEndpoint && knobItem.selectionMode
                     && knobItem.directReliefValid()
@@ -2968,6 +2969,7 @@ ApplicationWindow {
                                 return Math.abs(width - root.fixedContextColumnWidth) <= 0.5
                                     && Math.abs(height - root.fixedContextHeight) <= 0.5
                                     && Math.abs(compactWaveformProxy.width - width) <= 0.5
+                                    && compactWaveformProxy.height >= 135-0.5
                                     && Math.abs(compactChainSlot.width - root.fixedChainWidth) <= 0.5
                                     && compactChainProxy.visible === matching
                                     && rpChainSurface.visible === !matching
@@ -3014,7 +3016,7 @@ ApplicationWindow {
                             function verifyAmountLayout() {
                                 if (!verifyWorkspaceShellGeometry() || !realRegionPanel.verifyRegionLayout()) return false
                                 if (commonControlShell) {
-                                    if (!processingProfileRow.visible || !directMatchActions.visible
+                                    if (processingProfileButtons.count !== 3 || !processingProfileRow.visible || !directMatchActions.visible
                                         || processingProfileRow.parent !== adaptiveContextWorkspace
                                         || directMatchActions.parent !== adaptiveContextWorkspace
                                         || Math.abs(processingProfileRow.x-controlInset)>0.5
@@ -3025,6 +3027,12 @@ ApplicationWindow {
                                         || Math.abs(directMatchActions.width-processingProfileRow.width)>0.5
                                         || Math.abs(processingProfileRow.height-profileStripHeight)>0.5
                                         || Math.abs(directMatchActions.height-actionStripHeight)>0.5) return false
+                                    for (const action of [matchCancelAction,matchReviewAction,matchApplyAction]) {
+                                        const pos=action.mapToItem(directMatchActions,0,0)
+                                        if (!action.visible || action.width<=0 || pos.x < -0.5 || pos.y < -0.5
+                                            || pos.x+action.width>directMatchActions.width+0.5
+                                            || pos.y+action.height>directMatchActions.height+0.5) return false
+                                    }
                                     if (!matching) {
                                         for (let i=0;i<processingProfileButtons.count;++i) {
                                             const slot=processingProfileButtons.itemAt(i)
@@ -3302,7 +3310,7 @@ ApplicationWindow {
                                                         padding: 0
                                                         Accessible.name: modelData.title
                                                         Accessible.description: profileSlot.requestedSelected ? "Requested resource profile; click again for AUTO" : profileSlot.canSelect ? "Request resource profile" : "Processing profile not available"
-                                                        onClicked: root.appAutoMatchModel.toggleProcessingProfile(profileSlot.modelData.storageKey)
+                                                        onClicked: if (profileSlot.canSelect && enabled) root.appAutoMatchModel.toggleProcessingProfile(profileSlot.modelData.storageKey)
                                                         background: Rectangle {
                                                             radius: 4
                                                             color: profileSlot.requestedSelected ? "#203B48" : "#101D27"
