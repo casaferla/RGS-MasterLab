@@ -12,6 +12,7 @@
 #include "internal/engine_v3/terminal_tonal_receipt_projection.hpp"
 #include "internal/engine_v3/joint_secant_nomination.hpp"
 #include "internal/engine_v3/joint_secant_round.hpp"
+#include "internal/engine_v3/multi_secant_round.hpp"
 #include "internal/l3_canonical_host_engine_result_shape.hpp"
 #include "internal/l3_canonical_gain_hypotheses.hpp"
 #include "internal/l3_canonical_headroom_gain.hpp"
@@ -2057,6 +2058,53 @@ private slots:
                 rr.selected?static_cast<int>(*rr.selected):-1,
                 tested->nomination?tested->nomination->predicted:std::numeric_limits<double>::quiet_NaN(),
                 rr.selected?rr.trials[*rr.selected].balanced_target.value_or(std::numeric_limits<double>::quiet_NaN()):std::numeric_limits<double>::quiet_NaN());
+            if(stereoFixture){
+                const std::array<canonical::CoordinateRequest,3> multiReqs{{
+                    reqs[0],reqs[1],
+                    {canonical::Slot::compressor,edits[1].instance,F::ratio,{},{},{}}}};
+                const auto multiInv=canonical::search_coordinates(*base,*center,multiReqs,48000,allow);
+                QVERIFY(multiInv);
+                const std::vector<double> radii{0.75,0.75,0.20};
+                const auto probes=v3::multi_secant_probes(*base,*center,*multiInv,radii);
+                QVERIFY(probes&&probes->size()==4U);
+                QVERIFY(!v3::multi_secant_probes(*base,*center,*multiInv,{0.75,0.0,0.20}));
+                QVERIFY(!v3::run_multi_secant_round(*base,*center,*multiInv,radii,allow,owners,*pair.value(),
+                    *fixed,spec,generation,amount,requested,0.0,&cancelledSecant));
+                const auto multi=v3::run_multi_secant_round(*base,*center,*multiInv,radii,allow,owners,*pair.value(),
+                    *fixed,spec,generation,amount,requested,0.0);
+                QVERIFY(multi&&!multi->authorizes_apply()&&multi->active_retained==count);
+                const auto& mr=multi->result;
+                QVERIFY(mr.claims>=1U&&mr.claims<=5U&&mr.trials.size()==mr.claims);
+                QVERIFY(mr.receipts<=mr.claims&&mr.fresh_attempts<=1U&&!mr.cancelled);
+                if(multi->nomination){
+                    QCOMPARE(mr.claims,std::size_t{5});
+                    QVERIFY(multi->nomination->fractions.size()==3U);
+                    QVERIFY(multi->nomination->projections<=48U);
+                    QVERIFY(multi->nomination->predicted<multi->nomination->best_observed);
+                    for(std::size_t k=0;k<base->bindings.size();++k)if(k!=0U&&k!=4U){
+                        QVERIFY(multi->nomination->draft.bindings[k]==base->bindings[k]);
+                        QVERIFY(multi->nomination->draft.chain.instances()[k]==base->chain.instances()[k]);
+                    }
+                    qInfo("V3_MULTI_SECANT_MODEL case=%d projections=%zu refused=%zu fractions=%.12g/%.12g/%.12g best=%.12g predicted=%.12g",
+                        nonlinear,multi->nomination->projections,multi->nomination->guard_refused,
+                        multi->nomination->fractions[0],multi->nomination->fractions[1],multi->nomination->fractions[2],
+                        multi->nomination->best_observed,multi->nomination->predicted);
+                }
+                for(std::size_t k=0;k<mr.trials.size();++k){
+                    const auto& row=mr.trials[k];
+                    qInfo("V3_MULTI_SECANT_TRIAL case=%d trial=%zu measured=%d admitted=%d Jbalanced=%.12g",
+                        nonlinear,k,row.measured?1:0,row.admitted?1:0,
+                        row.balanced_target.value_or(std::numeric_limits<double>::quiet_NaN()));
+                }
+                if(mr.selected){
+                    QVERIFY(*mr.selected<mr.trials.size()&&mr.trials[*mr.selected].admitted);
+                    QCOMPARE(mr.fresh_attempts,std::size_t{1});
+                }else QCOMPARE(mr.fresh_attempts,std::size_t{0});
+                qInfo("V3_MULTI_SECANT case=%d claims=%zu receipts=%zu nominated=%d selected=%d fresh=%zu verified=%d Jbalanced=%.12g",
+                    nonlinear,mr.claims,mr.receipts,multi->nomination?1:0,
+                    mr.selected?static_cast<int>(*mr.selected):-1,mr.fresh_attempts,mr.verified()?1:0,
+                    mr.selected?mr.trials[*mr.selected].balanced_target.value_or(std::numeric_limits<double>::quiet_NaN()):std::numeric_limits<double>::quiet_NaN());
+            }
             return;
         }
         if(retainedPeq||retainedMbeq){
