@@ -306,9 +306,11 @@ void TransientShaperIModuleTest::corruptStateAndBadTimelineRollback() {
         badOutput.value()->mutable_view(),
         DspProcessContext{frame_range(48,53),false,false}));
     QVERIFY(*dest->runtime_checkpoint().value()==*restored.value());
-    for(const double v:*badOutput.value()->view().channel(0).value())
+    const auto rejected_left=*badOutput.value()->view().channel(0).value();
+    const auto rejected_right=*badOutput.value()->view().channel(1).value();
+    for(const double v:rejected_left)
         QCOMPARE(v,7.0);
-    for(const double v:*badOutput.value()->view().channel(1).value())
+    for(const double v:rejected_right)
         QCOMPARE(v,8.0);
 }
 void TransientShaperIModuleTest::resetNeutralAndFinalizedCheckpointGate() {

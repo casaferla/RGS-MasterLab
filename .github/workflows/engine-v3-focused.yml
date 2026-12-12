@@ -1,0 +1,300 @@
+name: Engine V3 Focused (isolated nonrelease)
+on:
+  push:
+    branches:
+      - engine-v3/focused
+permissions:
+  contents: read
+concurrency:
+  group: rgs-engine-v3-focused-exclusive
+  cancel-in-progress: false
+jobs:
+  native:
+    name: V3 portable native contract (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify exact candidate and workflow isolation
+        run: python tools/qualification/engine_v3/verify_ci_source.py
+      - name: Build and execute existing engine contract (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          c++ -std=c++20 -pthread -Wall -Wextra -Werror -I app/src/internal tools/qualification/l3_engine_registry_contract.cpp -o "$RUNNER_TEMP/v3-engine-registry"
+          "$RUNNER_TEMP/v3-engine-registry"
+      - uses: ilammy/msvc-dev-cmd@v1
+        if: runner.os == 'Windows'
+        with:
+          arch: x64
+      - name: Build and execute existing engine contract (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          cl.exe /nologo /std:c++20 /EHsc /W4 /WX /Iapp/src/internal tools/qualification/l3_engine_registry_contract.cpp /Fe:"$env:RUNNER_TEMP/v3-engine-registry.exe"
+          if ($LASTEXITCODE -ne 0) { throw 'V3_NATIVE_BUILD_FAILED' }
+          & "$env:RUNNER_TEMP/v3-engine-registry.exe"
+          if ($LASTEXITCODE -ne 0) { throw 'V3_NATIVE_CONTRACT_FAILED' }
+      - name: Build and execute V3 prediction contract (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          c++ -std=c++20 -Wall -Wextra -Werror -I app/src/internal tools/qualification/engine_v3/test_prediction_contract.cpp -o "$RUNNER_TEMP/v3-prediction-contract"
+          "$RUNNER_TEMP/v3-prediction-contract"
+      - name: Build and execute V3 prediction contract (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          cl.exe /nologo /std:c++20 /EHsc /W4 /WX /Iapp/src/internal tools/qualification/engine_v3/test_prediction_contract.cpp /Fe:"$env:RUNNER_TEMP/v3-prediction-contract.exe"
+          if ($LASTEXITCODE -ne 0) { throw 'V3_PREDICTION_BUILD_FAILED' }
+          & "$env:RUNNER_TEMP/v3-prediction-contract.exe"
+          if ($LASTEXITCODE -ne 0) { throw 'V3_PREDICTION_CONTRACT_FAILED' }
+      - name: Build and execute V3 local moment predictions (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          c++ -std=c++20 -Wall -Wextra -Werror -I app/src/internal tools/qualification/engine_v3/test_local_moments.cpp -o "$RUNNER_TEMP/v3-local-moments"
+          "$RUNNER_TEMP/v3-local-moments"
+      - name: Build and execute V3 local moment predictions (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          cl.exe /nologo /std:c++20 /EHsc /W4 /WX /Iapp/src/internal tools/qualification/engine_v3/test_local_moments.cpp /Fe:"$env:RUNNER_TEMP/v3-local-moments.exe"
+          if ($LASTEXITCODE -ne 0) { throw 'V3_MOMENTS_BUILD_FAILED' }
+          & "$env:RUNNER_TEMP/v3-local-moments.exe"
+          if ($LASTEXITCODE -ne 0) { throw 'V3_MOMENTS_WITNESS_FAILED' }
+      - name: Build and execute V3 complex spectrum (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          c++ -std=c++20 -Wall -Wextra -Werror -I app/src/internal tools/qualification/engine_v3/test_complex_spectrum.cpp -o "$RUNNER_TEMP/v3-complex-spectrum"
+          "$RUNNER_TEMP/v3-complex-spectrum"
+      - name: Build and execute V3 complex spectrum (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          cl.exe /nologo /std:c++20 /EHsc /W4 /WX /Iapp/src/internal tools/qualification/engine_v3/test_complex_spectrum.cpp /Fe:"$env:RUNNER_TEMP/v3-complex-spectrum.exe"
+          if ($LASTEXITCODE -ne 0) { throw 'V3_SPECTRUM_BUILD_FAILED' }
+          & "$env:RUNNER_TEMP/v3-complex-spectrum.exe"
+          if ($LASTEXITCODE -ne 0) { throw 'V3_SPECTRUM_WITNESS_FAILED' }
+      - name: Build and execute V3 dynamic control (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          c++ -std=c++20 -Wall -Wextra -Werror -I app/src/internal tools/qualification/engine_v3/test_dynamic_control.cpp -o "$RUNNER_TEMP/v3-dynamic-control"
+          "$RUNNER_TEMP/v3-dynamic-control"
+      - name: Build and execute V3 dynamic control (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          cl.exe /nologo /std:c++20 /EHsc /W4 /WX /Iapp/src/internal tools/qualification/engine_v3/test_dynamic_control.cpp /Fe:"$env:RUNNER_TEMP/v3-dynamic-control.exe"
+          if ($LASTEXITCODE -ne 0) { throw 'V3_CONTROL_BUILD_FAILED' }
+          & "$env:RUNNER_TEMP/v3-dynamic-control.exe"
+          if ($LASTEXITCODE -ne 0) { throw 'V3_CONTROL_WITNESS_FAILED' }
+      - name: Build and execute V3 P2 music model (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          c++ -std=c++20 -Wall -Wextra -Werror -I app/src/internal tools/qualification/engine_v3/test_p2_music_prediction.cpp -o "$RUNNER_TEMP/v3-p2-model"
+          "$RUNNER_TEMP/v3-p2-model"
+          c++ -std=c++20 -O2 -Wall -Wextra -Werror -ffp-contract=off -fno-fast-math -frounding-math -DRESEARCH_EASED_TAIL -DRESEARCH_P2_RECOVERY -DRESEARCH_P2_CACHE -I . -I app/src/internal tools/qualification/engine_v3/test_p2_native_music.cpp -o "$RUNNER_TEMP/v3-p2-native"
+          "$RUNNER_TEMP/v3-p2-native"
+          c++ -std=c++20 -O2 -Wall -Wextra -Werror -ffp-contract=off -fno-fast-math -frounding-math -DRESEARCH_EASED_TAIL -DRESEARCH_P2_RECOVERY -DRESEARCH_P2_CACHE -I . -I app/src/internal tools/qualification/engine_v3/test_p2_coupled_callback.cpp -o "$RUNNER_TEMP/v3-p2-coupled"
+          "$RUNNER_TEMP/v3-p2-coupled"
+          c++ -std=c++20 -O2 -Wall -Wextra -Werror -ffp-contract=off -fno-fast-math -frounding-math -DRESEARCH_EASED_TAIL -DRESEARCH_P2_RECOVERY -DRESEARCH_P2_CACHE -DRESEARCH_P2_PERF_COUNTERS -I . -I app/src/internal tools/qualification/engine_v3/test_p2_stress_residual.cpp -o "$RUNNER_TEMP/v3-p2-stress"
+          "$RUNNER_TEMP/v3-p2-stress"
+      - name: Build and execute V3 P2 music model (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          cl.exe /nologo /std:c++20 /EHsc /W4 /WX /Iapp/src/internal tools/qualification/engine_v3/test_p2_music_prediction.cpp /Fe:"$env:RUNNER_TEMP/v3-p2-model.exe"
+          if ($LASTEXITCODE -ne 0) { throw 'V3_P2_MODEL_BUILD_FAILED' }
+          & "$env:RUNNER_TEMP/v3-p2-model.exe"
+          if ($LASTEXITCODE -ne 0) { throw 'V3_P2_MODEL_WITNESS_FAILED' }
+          cl.exe /nologo /std:c++20 /EHsc /W4 /WX /fp:strict /DRESEARCH_EASED_TAIL /DRESEARCH_P2_RECOVERY /DRESEARCH_P2_CACHE /I. /Iapp/src/internal tools/qualification/engine_v3/test_p2_native_music.cpp /Fe:"$env:RUNNER_TEMP/v3-p2-native.exe"
+          if ($LASTEXITCODE -ne 0) { throw 'V3_P2_NATIVE_BUILD_FAILED' }
+          & "$env:RUNNER_TEMP/v3-p2-native.exe"
+          if ($LASTEXITCODE -ne 0) { throw 'V3_P2_NATIVE_WITNESS_FAILED' }
+          cl.exe /nologo /std:c++20 /EHsc /W4 /WX /fp:strict /DRESEARCH_EASED_TAIL /DRESEARCH_P2_RECOVERY /DRESEARCH_P2_CACHE /I. /Iapp/src/internal tools/qualification/engine_v3/test_p2_coupled_callback.cpp /Fe:"$env:RUNNER_TEMP/v3-p2-coupled.exe"
+          if ($LASTEXITCODE -ne 0) { throw 'V3_P2_COUPLED_BUILD_FAILED' }
+          & "$env:RUNNER_TEMP/v3-p2-coupled.exe"
+          if ($LASTEXITCODE -ne 0) { throw 'V3_P2_COUPLED_WITNESS_FAILED' }
+          cl.exe /nologo /std:c++20 /EHsc /W4 /WX /fp:strict /DRESEARCH_EASED_TAIL /DRESEARCH_P2_RECOVERY /DRESEARCH_P2_CACHE /DRESEARCH_P2_PERF_COUNTERS /I. /Iapp/src/internal tools/qualification/engine_v3/test_p2_stress_residual.cpp /Fe:"$env:RUNNER_TEMP/v3-p2-stress.exe"
+          if ($LASTEXITCODE -ne 0) { throw 'V3_P2_STRESS_BUILD_FAILED' }
+          & "$env:RUNNER_TEMP/v3-p2-stress.exe"
+          if ($LASTEXITCODE -ne 0) { throw 'V3_P2_STRESS_WITNESS_FAILED' }
+      - name: Build and execute residual, finite-window, group calibration and host attempt contracts (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          for test in residual_observation finite_window_prediction group_calibration attempt_observation rms_translation gain_residual_step; do
+            c++ -std=c++20 -Wall -Wextra -Werror -I app/src/internal "tools/qualification/engine_v3/test_${test}.cpp" -o "$RUNNER_TEMP/v3-${test}"
+            "$RUNNER_TEMP/v3-${test}"
+          done
+      - name: Build and execute residual, finite-window, group calibration and host attempt contracts (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          foreach ($test in @('residual_observation','finite_window_prediction','group_calibration','attempt_observation','rms_translation','gain_residual_step')) {
+            cl.exe /nologo /std:c++20 /EHsc /W4 /WX /Iapp/src/internal "tools/qualification/engine_v3/test_${test}.cpp" /Fe:"$env:RUNNER_TEMP/v3-${test}.exe"
+            if ($LASTEXITCODE -ne 0) { throw "V3_BUILD_FAILED: $test" }
+            & "$env:RUNNER_TEMP/v3-${test}.exe"
+            if ($LASTEXITCODE -ne 0) { throw "V3_WITNESS_FAILED: $test" }
+          }
+      - name: Record verified source and gate scope
+        shell: bash
+        run: |
+          mkdir -p v3-evidence
+          printf 'source=%s\nrunner=%s\ngate=existing-registry-budget-receipts-v3-contract-local-moments-complex-spectrum-dynamic-control-p2-music-full-callback-stress-residual-finite-window-group-calibration-attempt-reconciliation\nstatus=PASS\nnonrelease=true\n' "$GITHUB_SHA" "$RUNNER_OS" > v3-evidence/receipt.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: v3-portable-${{ matrix.os }}-${{ github.sha }}
+          path: v3-evidence/receipt.txt
+          if-no-files-found: error
+  native-dsp:
+    name: V3 actual DSP witness (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify exact candidate and workflow isolation
+        run: python tools/qualification/engine_v3/verify_ci_source.py
+      - name: Install pinned Qt Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          python -m pip install --disable-pip-version-check "aqtinstall==3.3.0" "py7zr==1.1.0"
+          if ($LASTEXITCODE -ne 0) { throw 'V3_NATIVE_DEP_FAILED' }
+          python -m aqt install-qt windows desktop 6.8.3 win64_msvc2022_64 -m qtmultimedia
+          if ($LASTEXITCODE -ne 0) { throw 'V3_NATIVE_QT_FAILED' }
+      - name: Install pinned Qt Linux
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y ninja-build libgl1-mesa-dev libxkbcommon-dev libegl1-mesa-dev libdbus-1-dev
+          python3 -m pip install --disable-pip-version-check "aqtinstall==3.3.0" "py7zr==1.1.0"
+          python3 -m aqt install-qt linux desktop 6.8.3 linux_gcc_64 -m qtmultimedia
+      - uses: ilammy/msvc-dev-cmd@v1
+        if: runner.os == 'Windows'
+        with:
+          arch: x64
+      - name: Build actual native DSP witness and unchanged regressions (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $log=Join-Path $env:RUNNER_TEMP 'v3-native-build.log'
+          cmake -S . -B build-v3-native -G 'Visual Studio 17 2022' -A x64 -DRGSML_BUILD_TESTS=ON -DRGSML_WARNINGS_AS_ERRORS=ON "-DRGSML_QT_ROOT=$env:GITHUB_WORKSPACE/6.8.3/msvc2022_64" *> $log
+          if ($LASTEXITCODE -ne 0) { Get-Content $log -Tail 70; throw 'V3_NATIVE_CONFIGURE_FAILED' }
+          cmake --build build-v3-native --config Release --parallel 4 --target rgsml_engine_v3_native_moments_tests rgsml_gain_tests rgsml_stereo_ms_module_tests rgsml_parametric_eq_tests rgsml_parametric_eq_response_tests rgsml_compressor_tests rgsml_dsp_dynamic_eq_imodule_tests rgsml_dsp_transient_shaper_imodule_tests *> $log
+          if ($LASTEXITCODE -ne 0) { Get-Content $log -Tail 90; throw 'V3_NATIVE_BUILD_FAILED' }
+      - name: Build actual native DSP witness and unchanged regressions (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/v3-native-build.log"
+          cmake -S . -B build-v3-native -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$GITHUB_WORKSPACE/6.8.3/gcc_64" -DRGSML_BUILD_TESTS=ON -DRGSML_WARNINGS_AS_ERRORS=ON > "$log" 2>&1 || { tail -n 70 "$log"; exit 1; }
+          cmake --build build-v3-native --parallel 4 --target rgsml_engine_v3_native_moments_tests rgsml_gain_tests rgsml_stereo_ms_module_tests rgsml_parametric_eq_tests rgsml_parametric_eq_response_tests rgsml_compressor_tests rgsml_dsp_dynamic_eq_imodule_tests rgsml_dsp_transient_shaper_imodule_tests > "$log" 2>&1 || { tail -n 90 "$log"; exit 1; }
+      - name: Execute exactly eight real native targets
+        shell: bash
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          set -euo pipefail
+          pattern='^rgsml_(engine_v3_native_moments|gain|stereo_ms_module|parametric_eq|parametric_eq_response|compressor|dsp_dynamic_eq_imodule|dsp_transient_shaper_imodule)_tests$'
+          ctest --test-dir build-v3-native -C Release --show-only=json-v1 -R "$pattern" | python -c 'import json,sys; names={t["name"] for t in json.load(sys.stdin)["tests"]}; expected={"rgsml_engine_v3_native_moments_tests","rgsml_gain_tests","rgsml_stereo_ms_module_tests","rgsml_parametric_eq_tests","rgsml_parametric_eq_response_tests","rgsml_compressor_tests","rgsml_dsp_dynamic_eq_imodule_tests","rgsml_dsp_transient_shaper_imodule_tests"}; assert names==expected, names'
+          ctest --test-dir build-v3-native -C Release --verbose --output-on-failure --no-tests=error -R "$pattern"
+      - name: Build native AutoMatch receipt projection fixture (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $log=Join-Path $env:RUNNER_TEMP 'v3-host-build.log'
+          cmake --build build-v3-native --config Release --parallel 2 --target rgsml_l3_m10_p2_real_native_product_tests *> $log
+          if ($LASTEXITCODE -ne 0) { Get-Content $log -Tail 100; throw 'V3_HOST_BUILD_FAILED' }
+      - name: Execute scoped actual AutoMatch receipt projection (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          $manifest=ctest --test-dir build-v3-native -C Release --show-only=json-v1 -R '^rgsml_l3_m10_p2_real_native_product_tests$' | Out-String | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $manifest.tests.Count -ne 1 -or $manifest.tests[0].name -ne 'rgsml_l3_m10_p2_real_native_product_tests') { throw 'V3_HOST_TARGET_MISSING' }
+          $exe=$manifest.tests[0].command[0]
+          if (!(Test-Path $exe)) { throw 'V3_HOST_EXECUTABLE_MISSING' }
+          $env:PATH="$env:GITHUB_WORKSPACE/6.8.3/msvc2022_64/bin;$env:PATH"
+          $report=Join-Path $env:GITHUB_WORKSPACE 'build-v3-native/v3-host-receipt-qtest.txt'
+          & $exe 'canonicalNativeIdirRunsRealGainFixture:absent-P2' 'v3TranslatedGainThresholdProposalPreservesPermissions' 'v3NativeJointKnownGainCompressor' 'multibandV2NativeFitKnownPeq' -o "$report,txt"
+          $code=$LASTEXITCODE
+          if (Test-Path $report) { Get-Content $report }
+          if ($code -ne 0 -or !(Test-Path $report)) { throw 'V3_HOST_RECEIPT_WITNESS_FAILED' }
+          if (!(Select-String -Quiet -SimpleMatch 'PASS   : rgsml::tests::P2RealNativeProductTest::canonicalNativeIdirRunsRealGainFixture(absent-P2)' $report)) { throw 'V3_HOST_FIXTURE_NOT_EXECUTED' }
+          if (!(Select-String -Quiet -SimpleMatch 'PASS   : rgsml::tests::P2RealNativeProductTest::v3TranslatedGainThresholdProposalPreservesPermissions()' $report)) { throw 'V3_COEDIT_FIXTURE_NOT_EXECUTED' }
+          foreach ($case in @('coverage-boundary','transient-rich')) {
+            if (!(Select-String -Quiet -SimpleMatch "PASS   : rgsml::tests::P2RealNativeProductTest::v3NativeJointKnownGainCompressor($case)" $report)) { throw "V3_JOINT_FIXTURE_NOT_EXECUTED: $case" }
+          }
+          if (!(Select-String -Quiet -SimpleMatch 'V3_JOINT_COVERAGE_REFUSAL preserved=1' $report)) { throw 'V3_JOINT_COVERAGE_REFUSAL_MISSING' }
+          if (!(Select-String -Quiet -SimpleMatch 'V3_JOINT_NATIVE_SUMMARY claims=4' $report)) { throw 'V3_JOINT_POSITIVE_CLAIMS_MISSING' }
+          if (!(Select-String -Quiet -SimpleMatch 'V3_ADAPTIVE_SUMMARY claims=3' $report)) { throw 'V3_ADAPTIVE_CLAIMS_MISSING' }
+          if (!(Select-String -Quiet -SimpleMatch 'V3_ITERATIVE_SUMMARY claims=5' $report)) { throw 'V3_ITERATIVE_CLAIMS_MISSING' }
+          if (!(Select-String -Quiet -SimpleMatch 'V3_RETAINED_PEQ_PCM relative_rms=' $report)) { throw 'V3_RETAINED_PEQ_PCM_MISSING' }
+          if (!(Select-String -Quiet -SimpleMatch 'V3_RETAINED_MBEQ_PCM relative_rms=' $report)) { throw 'V3_RETAINED_MBEQ_PCM_MISSING' }
+          if (!(Select-String -Quiet -SimpleMatch 'V3_RETAINED_MBEQ_AUTHORITY expanded=1 missing_refused=1 same_size=1 eq_edit=0' $report)) { throw 'V3_RETAINED_MBEQ_AUTHORITY_MISSING' }
+          if (!(Select-String -Quiet -SimpleMatch 'V3_RETAINED_PEQ_HOST ' $report)) { throw 'V3_RETAINED_PEQ_HOST_MISSING' }
+          if (!(Select-String -Quiet -SimpleMatch 'V3_RETAINED_MBEQ_HOST ' $report)) { throw 'V3_RETAINED_MBEQ_HOST_MISSING' }
+          if (!(Select-String -Quiet -SimpleMatch 'V3_FIXED_TONAL_NOMINATION projections=' $report)) { throw 'V3_FIXED_TONAL_NOMINATION_MISSING' }
+          if (!(Select-String -Quiet -SimpleMatch 'V3_FIXED_TONAL_NATIVE claims=1' $report)) { throw 'V3_FIXED_TONAL_NATIVE_MISSING' }
+          if (!(Select-String -Quiet -SimpleMatch 'V3_TONAL_CASCADE_NATIVE bands=' $report)) { throw 'V3_TONAL_CASCADE_NATIVE_MISSING' }
+          if (!(Select-String -Quiet -SimpleMatch 'V3_TONAL_PAIR_ESCAPE projections=' $report)) { throw 'V3_TONAL_PAIR_ESCAPE_MISSING' }
+          if (!(Select-String -Quiet -SimpleMatch 'V3_TONAL_PAIR_NATIVE claims=' $report)) { throw 'V3_TONAL_PAIR_NATIVE_MISSING' }
+          if (!(Select-String -Quiet -SimpleMatch 'V3_TONAL_CASCADE_STEP round=1' $report)) { throw 'V3_TONAL_CASCADE_STEP_MISSING' }
+          if (!(Select-String -Quiet -SimpleMatch 'V3_ITERATIVE_UNAVAILABLE claims=1 fresh=0 preserved=1' $report)) { throw 'V3_ITERATIVE_UNAVAILABLE_MISSING' }
+          if (!(Select-String -Quiet -SimpleMatch 'V3_BUDGET_SWEEP cap=3 ' $report)) { throw 'V3_BUDGET_SWEEP_3_MISSING' }
+          if (!(Select-String -Quiet -SimpleMatch 'V3_BUDGET_SWEEP cap=7 ' $report)) { throw 'V3_BUDGET_SWEEP_7_MISSING' }
+          if (!(Select-String -Quiet -SimpleMatch 'V3_BUDGET_SWEEP cap=9 ' $report)) { throw 'V3_BUDGET_SWEEP_9_MISSING' }
+          if (!(Select-String -Quiet -SimpleMatch 'V3_MATCHED_REFINEMENT engine=V2 cap=5' $report)) { throw 'V3_MATCHED_V2_MISSING' }
+          if (!(Select-String -Quiet -SimpleMatch 'V3_MATCHED_REFINEMENT engine=V3 cap=5' $report)) { throw 'V3_MATCHED_V3_MISSING' }
+          $rescueRows=@(Select-String -SimpleMatch 'V3_RESCUE_NATIVE case=' $report)
+          if ($rescueRows.Count -ne 2) { throw 'V3_RESCUE_NATIVE_ROWS_MISSING' }
+          foreach ($case in @('neutral-compressor','gain-oracle')) {
+            if (!(Select-String -Quiet -SimpleMatch "V3_RESCUE_NATIVE case=$case measured=1" $report)) { throw "V3_RESCUE_NATIVE_MEASUREMENT_MISSING: $case" }
+          }
+          $pilotRows=@(Select-String -SimpleMatch 'V3_MATCHED_NATIVE case=' $report)
+          if ($pilotRows.Count -ne 3) { throw 'V3_MATCHED_NATIVE_ROWS_MISSING' }
+          foreach ($case in @('anchor','gain-only','translated')) {
+            if (!(Select-String -Quiet -SimpleMatch "V3_MATCHED_NATIVE case=$case measured=1" $report)) { throw "V3_MATCHED_NATIVE_MEASUREMENT_MISSING: $case" }
+          }
+      - uses: actions/upload-artifact@v4
+        if: always() && runner.os == 'Windows'
+        with:
+          name: v3-host-receipt-${{ github.sha }}
+          path: build-v3-native/v3-host-receipt-qtest.txt
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: v3-native-dsp-${{ matrix.os }}-${{ github.sha }}
+          path: build-v3-native/Testing/Temporary/LastTest.log
+          if-no-files-found: ignore
