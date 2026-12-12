@@ -16,17 +16,21 @@ struct MeasuredTonalFeedback final {
     [[nodiscard]] constexpr bool authorizes_apply()const noexcept{return false;}
 };
 
+enum class TonalFeedbackCalibration { measured_offset, model_only };
+
 namespace tonal_feedback_detail {
 [[nodiscard]] inline std::optional<MeasuredTonalFeedback> nominate_from_host_evidence(
     const canonical::EngineSeedRequest& request,const m11_frozen::NativeFixedPopulation& fixed,
     const m08_frozen::AmountConfig& amount,const m10_frozen::P2NativeProductWorkerScope& owners,
     const std::string& generation,const canonical::CandidateDraft& graph,
     const canonical::NativeDraftQualification& measured,
-    dsp::ModuleInstanceId instance,const std::atomic<bool>* cancellation=nullptr) {
+    dsp::ModuleInstanceId instance,const std::atomic<bool>* cancellation=nullptr,
+    TonalFeedbackCalibration calibration=TonalFeedbackCalibration::measured_offset) {
     namespace c=canonical;
     const auto stopped=[&]{return cancellation&&cancellation->load(std::memory_order_acquire);};
     const std::array<bool,4> tonal{true,false,false,false};
     if(stopped()||request.corrective!=tonal||
+       (calibration!=TonalFeedbackCalibration::measured_offset&&calibration!=TonalFeedbackCalibration::model_only)||
        !fixed.measured_fixed_tonal_spectrum||!fixed.original_definition_authority||
        fixed.exact_definition_authority_content.empty()||
        m10_frozen::exact_original_native_definition_content(*fixed.original_definition_authority)!=fixed.exact_definition_authority_content)return {};
@@ -86,7 +90,8 @@ namespace tonal_feedback_detail {
             if(!z)return {};
             // Preserve ORIGINAL Fixed guard geometry. Do not recenter
             // the permissible interval on the measured candidate.
-            const double projected=p.baseline+cell.actual_offset+(*z-cell.model_z);
+            const double projected=calibration==TonalFeedbackCalibration::measured_offset?
+                p.baseline+cell.actual_offset+(*z-cell.model_z):*z;
             const auto excess=c::predictive_tonal_guard_excess(p,projected);
             if(!excess||*excess/p.scale>1e-9)return {};
             const double residual=(projected-p.baseline-p.target)/p.scale;
@@ -146,7 +151,8 @@ namespace tonal_feedback_detail {
     const m08_frozen::AmountConfig& amount,const m10_frozen::P2NativeProductWorkerScope& owners,
     const std::string& generation,const canonical::CandidateDraft& graph,
     const canonical::HostReceiptStore<canonical::NativeDraftQualification>& receipts,
-    const std::string& ticket,dsp::ModuleInstanceId instance,const std::atomic<bool>* cancellation=nullptr) {
+    const std::string& ticket,dsp::ModuleInstanceId instance,const std::atomic<bool>* cancellation=nullptr,
+    TonalFeedbackCalibration calibration=TonalFeedbackCalibration::measured_offset) {
     const std::array<bool,4> tonal{true,false,false,false};
     const auto context=canonical::qualification_context(owners,fixed,generation,amount,tonal,request.independent_ceiling);
     if(!context||ticket.empty()||graph.candidate_identity.empty())return {};
@@ -157,6 +163,6 @@ namespace tonal_feedback_detail {
     });
     if(!receipt)return {};
     return tonal_feedback_detail::nominate_from_host_evidence(request,fixed,amount,owners,generation,
-        graph,*receipt,instance,cancellation);
+        graph,*receipt,instance,cancellation,calibration);
 }
 } // namespace rgsml::app::l3_automatch::engine_v3
