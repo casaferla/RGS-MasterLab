@@ -246,7 +246,7 @@ jobs:
           if (!(Test-Path $exe)) { throw 'V3_HOST_EXECUTABLE_MISSING' }
           $env:PATH="$env:GITHUB_WORKSPACE/6.8.3/msvc2022_64/bin;$env:PATH"
           $report=Join-Path $env:GITHUB_WORKSPACE 'build-v3-native/v3-host-receipt-qtest.txt'
-          & $exe 'canonicalNativeIdirRunsRealGainFixture:absent-P2' 'v3TranslatedGainThresholdProposalPreservesPermissions' 'v3NativeJointKnownGainCompressor' 'multibandV2NativeFitKnownPeq' -o "$report,txt"
+          & $exe 'canonicalNativeIdirRunsRealGainFixture:absent-P2' 'v3TranslatedGainThresholdProposalPreservesPermissions' 'v3NativeJointKnownGainCompressor' 'multibandV2NativeFitKnownPeq' 'v3TonalFullCapacityBenchmark' -o "$report,txt"
           $code=$LASTEXITCODE
           if (Test-Path $report) { Get-Content $report }
           if ($code -ne 0 -or !(Test-Path $report)) { throw 'V3_HOST_RECEIPT_WITNESS_FAILED' }
@@ -275,6 +275,12 @@ jobs:
           if (!(Select-String -Quiet -SimpleMatch 'V3_TONAL_FULL_CAP cap=32' $report)) { throw 'V3_TONAL_FULL_CAP_MISSING' }
           if (!(Select-String -Quiet -SimpleMatch 'V3_TONAL_SHAPE_REFIT bands=' $report)) { throw 'V3_TONAL_SHAPE_REFIT_MISSING' }
           if (!(Select-String -Quiet -SimpleMatch 'V3_TONAL_SHAPE_NATIVE claims=' $report)) { throw 'V3_TONAL_SHAPE_NATIVE_MISSING' }
+          foreach ($case in @('single','three')) {
+            foreach ($arm in @('V2','V3')) {
+              if (!(Select-String -Quiet -SimpleMatch "V3_TONAL_FULL_MATCH case=$case arm=$arm cap=32" $report)) { throw "V3_TONAL_FULL_MATCH_MISSING: $case $arm" }
+            }
+            if (!(Select-String -Quiet -SimpleMatch "V3_TONAL_PRECISION case=$case " $report)) { throw "V3_TONAL_PRECISION_MISSING: $case" }
+          }
           if (!(Select-String -Quiet -SimpleMatch 'V3_TONAL_CASCADE_STEP round=1' $report)) { throw 'V3_TONAL_CASCADE_STEP_MISSING' }
           if (!(Select-String -Quiet -SimpleMatch 'V3_ITERATIVE_UNAVAILABLE claims=1 fresh=0 preserved=1' $report)) { throw 'V3_ITERATIVE_UNAVAILABLE_MISSING' }
           if (!(Select-String -Quiet -SimpleMatch 'V3_BUDGET_SWEEP cap=3 ' $report)) { throw 'V3_BUDGET_SWEEP_3_MISSING' }
