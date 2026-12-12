@@ -53,7 +53,8 @@ struct ParametricEqCoefficients final {
     double frequency_hz,double q,double sample_rate_hz);
 
 [[nodiscard]] rgsml::core::Result<ParametricEqCoefficients> compute_eq_band_coefficients(
-    std::span<const EqBandParameters> bands,double sample_rate_hz);
+    std::span<const EqBandParameters> bands,double sample_rate_hz,
+    bool allow_out_of_range_neutral_mbeq=false);
 
 [[nodiscard]] rgsml::core::Result<ParametricEqCoefficients> compute_parametric_eq_coefficients(
     const ParametricEqParameters& params,
