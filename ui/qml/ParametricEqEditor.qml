@@ -267,8 +267,9 @@ Rectangle {
                     popup: Basic.Popup {
                         y: mbEqBandSelector.height + 2
                         width: mbEqBandSelector.width
-                        implicitHeight: Math.min(contentItem.implicitHeight + 4, 244)
+                        implicitHeight: Math.min(contentItem.implicitHeight + 4, 364)
                         padding: 2
+                        onOpened: contentItem.positionViewAtIndex(mbEqBandSelector.currentIndex, ListView.Center)
                         contentItem: ListView {
                             clip: true
                             implicitHeight: contentHeight
