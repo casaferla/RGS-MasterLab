@@ -12,6 +12,7 @@ public:
         const dsp::ProcessingChain& linked,std::span<const dsp::ModuleExecutionBinding> linked_bindings) {
         const auto& candidate=graphs.preview().ordinary();
         if(live.chain_id().is_nil()||live.registry_snapshot()!=candidate.registry||
+           live.native_mbeq_instance_id()!=graphs.preview().rollback_ordinary().native_mbeq||
            !graphs.before_matches(live.chain(),live.execution_bindings(),linked,linked_bindings))return {};
         auto staged=graphs.preview().expanded()?
             live.prepare_ordinary_additions_state(candidate.chain,candidate.bindings):
