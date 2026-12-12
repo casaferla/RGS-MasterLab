@@ -1218,7 +1218,7 @@ Rectangle {
         objectName: "m17RateTimePopup"
         parent: root
         // Preserve the actual action-row anchor at every editor size.
-        topInset: m17ControlsRow.mapToItem(root, 0, m17ControlsRow.height).y + 6
+        editorTopOffset: m17ControlsRow.mapToItem(root, 0, m17ControlsRow.height).y + 6
         panelAccent: root.isLimiterEditor ? root.activeFamilyAccent : "#6CBCCF"
         onOpened: if (root.memoryAdvisor) root.memoryAdvisor.refresh()
         readonly property int selectedRateIndex: root.masterRateState
