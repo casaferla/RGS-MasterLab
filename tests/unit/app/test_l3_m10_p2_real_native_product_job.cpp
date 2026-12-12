@@ -2,6 +2,7 @@
 #include "internal/engine_v3/host_binding_receipt_projection.hpp"
 #include "internal/engine_v3/native_coordinated_gain_round.hpp"
 #include "internal/engine_v3/adaptive_native_gain_round.hpp"
+#include "internal/engine_v3/iterative_native_gain_round.hpp"
 #include "internal/l3_canonical_host_engine_result_shape.hpp"
 #include "internal/l3_canonical_gain_hypotheses.hpp"
 #include "internal/l3_canonical_headroom_gain.hpp"
@@ -1975,6 +1976,40 @@ private slots:
         qInfo("V3_ADAPTIVE_SUMMARY claims=%zu receipts=%zu fresh=%zu verified=%d selected=%d",
             adaptive->claims,adaptive->receipts,adaptive->fresh_attempts,adaptive->verified()?1:0,
             adaptive->selected?static_cast<int>(*adaptive->selected):-1);
+        // Iterative arm: preserve original scoring anchor while re-nominating
+        // from the latest accepted native receipt. No oracle input.
+        const auto iterative=v3::run_iterative_native_gain_round(*base,*center,*inv,0U,1U,
+            owners,*pair.value(),*fixed,spec,generation,amount,requested,0.0,true,allow,0.75,5U);
+        QVERIFY(iterative&&!iterative->authorizes_apply());
+        const auto& it=iterative->result;
+        QVERIFY(!it.cancelled&&it.claims<=5U&&it.fresh_attempts<=1U);
+        QCOMPARE(it.claims,it.trials.size());
+        QCOMPARE(iterative->steps.size(),iterative->round_centers.size());
+        QCOMPARE(iterative->steps.size(),std::size_t{2});
+        QCOMPARE(it.claims,std::size_t{5});
+        QCOMPARE(iterative->round_centers[0],std::size_t{0});
+        QVERIFY(iterative->round_centers[1]>0U&&iterative->round_centers[1]<3U);
+        QVERIFY(it.selected&&it.verified());
+        for(std::size_t k=0;k<iterative->steps.size();++k){
+            const auto& step=iterative->steps[k];
+            qInfo("V3_ITERATIVE_STEP round=%zu center=%zu residual=%.17g headroom=%.17g delta=%.17g",
+                k,iterative->round_centers[k],step.signed_residual_db,step.peak_headroom_db,step.delta_db);
+        }
+        for(std::size_t k=0;k<it.trials.size();++k){
+            const auto& trial=it.trials[k];
+            qInfo("V3_ITERATIVE_NATIVE index=%zu measured=%d admitted=%d Jbalanced=%.12g Jdiagnostic=%.12g",
+                k,trial.measured?1:0,trial.admitted?1:0,
+                trial.balanced_target.value_or(std::numeric_limits<double>::quiet_NaN()),
+                trial.diagnostic_total.value_or(std::numeric_limits<double>::quiet_NaN()));
+        }
+        qInfo("V3_ITERATIVE_SUMMARY claims=%zu receipts=%zu fresh=%zu verified=%d selected=%zu stop=%u",
+            it.claims,it.receipts,it.fresh_attempts,it.verified()?1:0,*it.selected,
+            static_cast<unsigned>(iterative->stop));
+        const std::atomic<bool> v3Cancelled{true};
+        QVERIFY(!v3::run_iterative_native_gain_round(*base,*center,*inv,0U,1U,
+            owners,*pair.value(),*fixed,spec,generation,amount,requested,0.0,true,allow,0.75,5U,&v3Cancelled));
+        QVERIFY(!v3::run_iterative_native_gain_round(*base,*center,*inv,0U,1U,
+            owners,*pair.value(),*fixed,spec,generation,amount,requested,0.0,true,allow,0.75,4U));
         // Separate oracle control after the blind scheduling arm. One
         // independent exploratory claim, never fed back into scheduling.
         const auto context=canonical::qualification_context(owners,*fixed,generation,amount,requested,0.0);
