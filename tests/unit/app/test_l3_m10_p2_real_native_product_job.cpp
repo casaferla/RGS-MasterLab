@@ -3,6 +3,7 @@
 #include "internal/engine_v3/native_coordinated_gain_round.hpp"
 #include "internal/engine_v3/adaptive_native_gain_round.hpp"
 #include "internal/engine_v3/iterative_native_gain_round.hpp"
+#include "internal/engine_v3/fixed_tonal_bell_nomination.hpp"
 #include "internal/l3_canonical_host_engine_result_shape.hpp"
 #include "internal/l3_canonical_gain_hypotheses.hpp"
 #include "internal/l3_canonical_headroom_gain.hpp"
@@ -2335,6 +2336,40 @@ private slots:
         canonical::SeedPermissions allow;allow.allow_ordinary_additions=true;
         allow.allow_payload_change[1]=allow.allow_activation[1]=true;
         const canonical::EngineSeedRequest seedRequest{*base,48000,gate.corrective,0.0,budget,allow,{},{}};
+        // V3 pilot: one measured Fixed anchor, residual-directed bounded
+        // analytic bank, at most one actual candidate and one fresh replay.
+        namespace v3=a::engine_v3;
+        const auto v3Band=uuid("be000000-0000-4000-8000-0000000007a1");
+        const auto v3Instance=id("be000000-0000-4000-8000-0000000007a2");
+        QVERIFY(!v3::nominate_fixed_tonal_bell(seedRequest,forged,amount,owners,generation,v3Band,v3Instance));
+        QVERIFY(!v3::nominate_fixed_tonal_bell(seedRequest,*fixed,amount,owners,generation,v3Band,v3Instance,&cancelled));
+        QVERIFY(!v3::nominate_fixed_tonal_bell(seedRequest,*fixed,amount,owners,generation+"-stale",v3Band,v3Instance));
+        const auto nomination=v3::nominate_fixed_tonal_bell(seedRequest,*fixed,amount,owners,generation,v3Band,v3Instance);
+        QVERIFY2(nomination,"V3 authenticated signed residual bell nomination unavailable");
+        QVERIFY(!nomination->authorizes_apply()&&nomination->projections>0U&&nomination->projections<=24U);
+        QVERIFY(nomination->gain_db*nomination->signed_residual_db>0.0);
+        QVERIFY(nomination->selected_proxy<nomination->zero_proxy&&nomination->guard_excess<=1e-9);
+        qInfo("V3_FIXED_TONAL_NOMINATION projections=%zu cell=%zu hz=%.12g residual=%.12g gain=%.12g zero=%.12g predicted=%.12g guard=%.12g",
+            nomination->projections,nomination->component,nomination->frequency_hz,nomination->signed_residual_db,
+            nomination->gain_db,nomination->zero_proxy,nomination->selected_proxy,nomination->guard_excess);
+        const std::vector<canonical::SeedStreamEntry> v3Stream{nomination->seed.entry};
+        auto v3Budget=budget;v3Budget.total_attempts=3U;v3Budget.seed_attempts=1U;
+        std::string v3Refusal;
+        const auto v3Run=canonical::run_native_search_experiment(*base,v3Stream,owners,*pair.value(),*fixed,
+            spec,generation,amount,requested,0.0,true,v3Budget,allow,
+            [&](const canonical::CandidateDraft& selected)->std::optional<canonical::CoordinateInventory>{
+                if(selected.candidate_identity!=nomination->seed.anchor.center_identity)return {};
+                return nomination->seed.anchor;
+            },nullptr,nullptr,nullptr,canonical::engine_seed.selection,&v3Refusal);
+        QVERIFY2(v3Run,v3Refusal.c_str());
+        QVERIFY(!v3Run->authorizes_apply()&&!v3Run->search.cancelled);
+        QCOMPARE(v3Run->host_trial_calls,std::size_t{1});
+        QVERIFY(v3Run->fresh_attempts<=1U&&v3Run->search.screen.trials.size()==1U);
+        const auto& v3Trial=v3Run->search.screen.trials.front();
+        qInfo("V3_FIXED_TONAL_NATIVE claims=%zu measured=%d admitted=%d fresh=%zu verified=%d Jbalanced=%.12g",
+            v3Run->host_trial_calls,v3Trial.measured?1:0,v3Trial.admissible?1:0,v3Run->fresh_attempts,
+            v3Run->host_verified_proposal_ready()?1:0,v3Trial.balanced_target.value_or(std::numeric_limits<double>::quiet_NaN()));
+        if(!v3Trial.admissible)QVERIFY(!v3Run->host_verified_proposal_ready()&&v3Run->fresh_attempts==0U);
         canonical::MixedOrdinarySeedStream stream;
         unsigned serial=0U;
         const auto allocator=[&]{
