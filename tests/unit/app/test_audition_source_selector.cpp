@@ -23,6 +23,7 @@
 #include "internal/rp_dehum_gq_native_tap.hpp"
 #include "internal/rp_dehum_gq_native_study.hpp"
 #include "internal/rp_dehum_gq_coordinator.hpp"
+#include "internal/rp_dehum_ap2_coordinator.hpp"
 #include "audition_source_selector.hpp"
 #include "gold_selection_view_model.hpp"
 #include "playback_transport_view_model.hpp"
@@ -2239,6 +2240,50 @@ void AuditionSourceSelectorTest::rpDehumH1AsyncStereoLifecycle()
         QVERIFY(!gq.capture_classified_ap2_request(plans->plans.size(),newRev,ReviewRoute::explicit_intent,review));
         QVERIFY(!gq.capture_classified_ap2_request(0,newRev,ReviewRoute::certified,review));
         QVERIFY(!gq.capture_classified_ap2_request(0,newRev,ReviewRoute::explicit_intent,review,&reviewCancel));
+        {
+            using AP2=RpDehumAP2Coordinator;
+            using APState=AP2::State;
+            AP2 ap{selector,source,fanout,resources};
+            const auto startAP=[&](bool admitted,bool idle,std::uint64_t revision,
+                ReviewRoute route,AP2::Limits caps){
+                const auto observation=sample();
+                return ap.start(gq,0,revision,route,review,0,0,.5,caps,
+                    admitted,idle,Profile::balanced,0,observation,now);
+            };
+            const AP2::Limits caps{2*frames,4*frames,4*frames};
+            QVERIFY(!startAP(false,true,newRev,ReviewRoute::explicit_intent,caps));
+            QVERIFY(!startAP(true,false,newRev,ReviewRoute::explicit_intent,caps));
+            QVERIFY(!startAP(true,true,rev,ReviewRoute::explicit_intent,caps));
+            QVERIFY(!startAP(true,true,newRev,ReviewRoute::certified,caps));
+            QVERIFY(!startAP(true,true,newRev,ReviewRoute::explicit_intent,{1,1,1}));
+            QCOMPARE(resources.outstanding(),existing+1U);
+            QVERIFY(startAP(true,true,newRev,ReviewRoute::explicit_intent,caps));
+            QVERIFY(ap.busy()&&ap.state()==APState::running&&!ap.current());
+            QVERIFY(!startAP(true,true,newRev,ReviewRoute::explicit_intent,caps));
+            ap.discard();
+            QTRY_VERIFY((ap.poll(true),!ap.busy()));
+            QVERIFY(ap.state()==APState::idle&&!ap.current());
+            QCOMPARE(resources.outstanding(),existing+1U);
+            QVERIFY(startAP(true,true,newRev,ReviewRoute::explicit_intent,caps));
+            (void)ap.poll(false);
+            QTRY_VERIFY((ap.poll(false),!ap.busy()));
+            QVERIFY(ap.state()==APState::idle&&!ap.current());
+            QCOMPARE(resources.outstanding(),existing+1U);
+            QVERIFY(startAP(true,true,newRev,ReviewRoute::explicit_intent,caps));
+            ap.invalidate();
+            QTRY_VERIFY((ap.poll(true),!ap.busy()));
+            QVERIFY(ap.state()==APState::stale&&!ap.current());
+            QCOMPARE(resources.outstanding(),existing+1U);
+            QVERIFY(startAP(true,true,newRev,ReviewRoute::explicit_intent,caps));
+            QTRY_VERIFY((ap.poll(true),!ap.busy()));
+            QVERIFY(ap.state()==APState::ready&&ap.current());
+            QVERIFY(ap.current()->current_monitoring_identity(selector,source,fanout,newRev));
+            QCOMPARE(resources.outstanding(),existing+2U);
+            QVERIFY(!startAP(true,true,newRev,ReviewRoute::explicit_intent,caps));
+            ap.discard();
+            QVERIFY(ap.state()==APState::idle&&!ap.current());
+            QCOMPARE(resources.outstanding(),existing+1U);
+        }
         auto classifiedRequest=gq.capture_classified_ap2_request(0,newRev,ReviewRoute::explicit_intent,review);
         QVERIFY(classifiedRequest);
         const auto classifiedSample=sample();
