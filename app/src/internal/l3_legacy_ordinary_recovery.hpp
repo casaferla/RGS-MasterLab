@@ -15,7 +15,7 @@ namespace rgsml::app::l3_automatch::canonical {
     if(session.baseline.document().pipeline.masteringChainId!=identity.chain_id)return {};
     const auto& ids=identity.ids;
     return capture_additive_baseline(owners.frozen_registry,owners.frozen_manual,owners.frozen_manual_bindings,
-        {ids.gain,ids.eq,ids.dynamic_eq,ids.transient,ids.compressor,ids.stereo,ids.p2});
+        {ids.gain,ids.eq,ids.dynamic_eq,ids.transient,ids.compressor,ids.stereo,ids.p2},ids.native_mbeq);
 }
 [[nodiscard]] inline std::optional<m10_frozen::P2NativeProductWorkerScope> capture_legacy_ordinary_scope(
     const NativeQtProductSession& session) {
