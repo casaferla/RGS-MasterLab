@@ -39,6 +39,8 @@ ApplicationWindow {
         readonly property color dark: mastering ? amDark : rpDark
         readonly property color glow: primary
     }
+    SignalPalette { id: signalPalette }
+    readonly property color referenceAccent: signalPalette.reference
     readonly property color accent: workspaceAccentTheme.primary
     readonly property bool masteringWorkspace: workspaceAccentTheme.mastering
     // PO approved 2026-12-10: module identity palette only, not outcome.
@@ -61,7 +63,7 @@ ApplicationWindow {
     }
     // Presentation only. This never invokes an audio or project mutation.
     readonly property string retainedAuditionTarget:
-        auditionSelector.activeTarget === "GOLD" ? "REFERENCE" : String(auditionSelector.activeTarget)
+        auditionTargetSelector.publicTarget
     function workspacePresentationWitness() {
         return JSON.stringify({
             audition: auditionSelector.activeTarget,
@@ -1820,7 +1822,7 @@ ApplicationWindow {
                     Label {
                         objectName: "activeWaveformScopeLabel"
                         text: root.referenceWaveformActive ? "REFERENCE WAVEFORM" : "SOURCE WAVEFORM"
-                        color: root.referenceWaveformActive ? root.warning : root.textSecondary
+                        color: root.referenceWaveformActive ? root.referenceAccent : root.textSecondary
                         font.pixelSize: 9; font.weight: Font.DemiBold
                     }
                     Item { Layout.fillWidth: true }
@@ -1863,16 +1865,16 @@ ApplicationWindow {
                 durationFrames: root.monitorExclusive
                     ? sourceWaveform.sourceFrameCount
                     : root.displayedWaveform.sourceFrameCount
-                waveformColor: root.referenceWaveformActive ? root.warning : root.accent
+                waveformColor: root.referenceWaveformActive ? root.referenceAccent : root.accent
                 zeroLineColor: "#29414F"
-                // White cue over amber REFERENCE is discernible even in
+                // White cue over emerald REFERENCE is discernible even in
                 // dense peaks; original SOURCE and MASTER keep amber cue.
                 playheadColor: root.referenceWaveformActive ? root.textPrimary
                     : (root.monitorExclusive || auditionSelector.sourcePlayheadVisible
                         ? root.warning : "transparent")
                 overrangeColor: root.error
-                regionColor: workspaceAccentTheme.mastering || root.referenceWaveformActive
-                    ? "#2A87A95C" : Qt.alpha(workspaceAccentTheme.primary, 0.16)
+                regionColor: root.referenceWaveformActive ? Qt.alpha(root.referenceAccent,0.16)
+                    : workspaceAccentTheme.mastering ? "#2A87A95C" : Qt.alpha(workspaceAccentTheme.primary, 0.16)
                 regionHandleColor: "#E6EEF0"
                 visible: root.displayedWaveform.ready && root.displayedWaveform.sourceFrameCount > 0
                 activeFocusOnTab: visible
@@ -2522,7 +2524,7 @@ ApplicationWindow {
                         text: "RESTORE"
                         Accessible.name: "Restore workspace"
                         Layout.preferredWidth: 186
-                        subtitle: "RAW → PREPARED"
+                        subtitle: "SOURCE → RESTORED"
                         iconKind: "workspace-restore"
                         accentBright: workspaceAccentTheme.rpBright
                         accentDark: workspaceAccentTheme.rpDark
@@ -2530,7 +2532,7 @@ ApplicationWindow {
                         accentColor: workspaceAccentTheme.rpPrimary
                         KeyNavigation.backtab: waveformOverview
                         KeyNavigation.tab: masteringWorkspaceButton
-                        ToolTip.text: "RAW → PREPARED workspace. Workspace selection does not change the audition signal."
+                        ToolTip.text: "SOURCE → RESTORED workspace. Workspace selection does not change the audition signal."
                         ToolTip.visible: adaptiveModeToggle_RestorationDwell.ready
                         ToolTip.delay: 0
                         StudioTooltipDwell {
@@ -2545,7 +2547,7 @@ ApplicationWindow {
                         text: "MASTERING"
                         Accessible.name: "Mastering workspace"
                         Layout.preferredWidth: 186
-                        subtitle: "PREPARED → PROCESSED"
+                        subtitle: "SOURCE → PROCESSED"
                         iconKind: "workspace-mastering"
                         accentBright: workspaceAccentTheme.amBright
                         accentDark: workspaceAccentTheme.amDark
@@ -2553,7 +2555,7 @@ ApplicationWindow {
                         accentColor: workspaceAccentTheme.amPrimary
                         KeyNavigation.backtab: restoreWorkspaceButton
                         KeyNavigation.tab: sourceOpenButton
-                        ToolTip.text: "PREPARED + REFERENCE → PROCESSED workspace. Workspace selection does not change the audition signal."
+                        ToolTip.text: "SOURCE → PROCESSED workspace. REFERENCE is optional for manual DSP. Workspace selection does not change the audition signal."
                         ToolTip.visible: adaptiveModeToggle_GoldDwell.ready
                         ToolTip.delay: 0
                         StudioTooltipDwell {
@@ -2600,7 +2602,7 @@ ApplicationWindow {
                     }
                     ColumnLayout {
                         Layout.fillWidth: true; Layout.fillHeight: true; spacing: 3
-                        Label { id: sourceDisplayNameStandard; Layout.fillWidth: true; visible: sourceSelection.hasSource; text: sourceSelection.hasSource ? sourceSelection.displayName : "No Source selected"; color: sourceSelection.hasSource ? root.textPrimary : root.textSecondary; font.family: "Segoe UI"; font.pixelSize: 14; font.weight: Font.DemiBold; elide: Text.ElideRight }
+                        Label { id: sourceDisplayNameStandard; Layout.fillWidth: true; visible: sourceSelection.hasSource; text: sourceSelection.hasSource ? sourceSelection.displayName + (root.masteringWorkspace && auditionSelector.restoredAvailable ? " · RESTORED SOURCE" : " · ORIGINAL SOURCE") : "No Source selected"; color: sourceSelection.hasSource ? root.textPrimary : root.textSecondary; font.family: "Segoe UI"; font.pixelSize: 14; font.weight: Font.DemiBold; elide: Text.ElideRight }
                         RowLayout {
                             Layout.fillWidth: true; spacing: 16
                             Label { visible: sourceSelection.hasSource; text: "FORMAT  " + sourceSelection.sampleFormatLabel; color: root.textSecondary; font.pixelSize: 10 }
@@ -2624,7 +2626,8 @@ ApplicationWindow {
                         enabled: !root.monitorExclusive
                         text: goldSelection.hasGold ? "Replace Reference" : "Open Reference"
                         iconKind: "reference-import"
-                        iconStrokeColor: root.warning
+                        iconStrokeColor: root.referenceAccent
+                        accentColor: root.referenceAccent
                         tone: "secondary"
                         contentPadding: 8
                         Layout.preferredWidth: 154
@@ -2774,7 +2777,7 @@ ApplicationWindow {
                         }
                         ColumnLayout {
                             Layout.fillWidth: true; Layout.fillHeight: true; spacing: 1
-                            Label { id: sourceDisplayName; objectName: "sourceDisplayName"; Layout.fillWidth: true; visible: sourceSelection.hasSource; text: sourceSelection.hasSource ? sourceSelection.displayName : "No Source selected"; color: sourceSelection.hasSource ? root.textPrimary : root.textSecondary; font.family: "Segoe UI"; font.pixelSize: 12; font.weight: Font.DemiBold; elide: Text.ElideRight }
+                            Label { id: sourceDisplayName; objectName: "sourceDisplayName"; Layout.fillWidth: true; visible: sourceSelection.hasSource; text: sourceSelection.hasSource ? sourceSelection.displayName + (root.masteringWorkspace && auditionSelector.restoredAvailable ? " · RESTORED SOURCE" : " · ORIGINAL SOURCE") : "No Source selected"; color: sourceSelection.hasSource ? root.textPrimary : root.textSecondary; font.family: "Segoe UI"; font.pixelSize: 12; font.weight: Font.DemiBold; elide: Text.ElideRight }
                             RowLayout {
                                 Layout.fillWidth: true; spacing: 12
                                 Label { objectName: "sourceFormatMetadata"; visible: sourceSelection.hasSource; text: "FORMAT  " + sourceSelection.sampleFormatLabel; color: root.textSecondary; font.pixelSize: 9 }
@@ -2802,7 +2805,8 @@ ApplicationWindow {
                             enabled: root.masteringWorkspace && !root.monitorExclusive
                             text: goldSelection.hasGold ? "Replace Reference" : "Open Reference"
                             iconKind: "reference-import"
-                            iconStrokeColor: root.warning
+                            iconStrokeColor: root.referenceAccent
+                        accentColor: root.referenceAccent
                             tone: "secondary"
                             contentPadding: 8
                             Layout.preferredWidth: 154; Layout.preferredHeight: 32
