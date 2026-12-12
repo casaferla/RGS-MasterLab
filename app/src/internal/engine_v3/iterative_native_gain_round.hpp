@@ -25,7 +25,8 @@ struct IterativeGainRound final {
     const std::string& generation,const m08_frozen::AmountConfig& amount,
     const std::array<bool,4>& requested,double independent_ceiling,
     bool file_based_lra_policy_attested,const canonical::SeedPermissions& permissions,
-    double trust_radius_db,std::size_t exploration_cap,const std::atomic<bool>* cancellation=nullptr) {
+    double trust_radius_db,std::size_t exploration_cap,const std::atomic<bool>* cancellation=nullptr,
+    GainNominationScope scope=GainNominationScope::strict_two_node) {
     namespace c=canonical;
     const auto stopped=[&]{return cancellation&&cancellation->load(std::memory_order_acquire);};
     if(stopped()||!file_based_lra_policy_attested||!valid_iterative_gain_cap(exploration_cap)||
@@ -91,7 +92,7 @@ struct IterativeGainRound final {
         const auto gi=find_index(requests[gain_index]),ti=find_index(requests[threshold_index]);
         if(!gi||!ti)return {};
         const auto step=nominate_host_gain_residual_step(baseline,best_draft,*current,*gi,*ti,
-            receipts,*context,fixed,best_receipt->ticket,permissions,trust_radius_db);
+            receipts,*context,fixed,best_receipt->ticket,permissions,trust_radius_db,scope);
         if(!step){run.stop=IterativeGainStop::unavailable;break;}
         const std::array<double,1> directions{step->delta_db};
         const auto plan=plan_coordinated_gain_round(baseline,best_draft,*current,*gi,*ti,
