@@ -1,6 +1,7 @@
 #pragma once
 #include "l3_canonical_slots.hpp"
 #include <rgsml/dsp/module_parameter_payload.hpp>
+#include <rgsml/dsp/multiband_eq_defaults.hpp>
 #include <algorithm>
 #include <set>
 #include <cmath>
@@ -32,5 +33,30 @@ namespace rgsml::app::l3_automatch::canonical {
            !std::isfinite(bell->gain_db)||std::abs(bell->gain_db)>3.0)return false;
     }
     return true;
+}
+// The only exception to append-only reuse: the explicitly persisted
+// native slot is still in its exact untouched neutral template and bypass.
+// Every existing band ID survives; no user configuration is overwritten.
+[[nodiscard]] inline bool valid_native_mbeq_neutral_delta(
+    const dsp::ModuleParameterPayload& before,const dsp::ModuleParameterPayload& after,
+    bool prior_bypass,bool next_bypass) {
+    const auto* old=std::get_if<dsp::MultiBandEqParameters>(&before);
+    const auto* next=std::get_if<dsp::MultiBandEqParameters>(&after);
+    if(!old||!next||!prior_bypass||next_bypass||!dsp::is_native_mbeq_neutral(*old)||
+       next->bands().size()!=old->bands().size())return false;
+    for(std::size_t i=0;i<next->bands().size();++i){
+        const auto& b=next->bands()[i];
+        const auto* bell=std::get_if<dsp::BellPayload>(&b.payload());
+        if(b.band_id()!=old->bands()[i].band_id()||!b.enabled()||
+           b.routing()!=dsp::EqRouting::STEREO||b.filter_type()!=dsp::EqFilterType::BELL||
+           !bell||!std::isfinite(bell->gain_db)||std::abs(bell->gain_db)>3.0)return false;
+    }
+    return true;
+}
+[[nodiscard]] inline bool valid_mbeq_reuse_delta(
+    const dsp::ModuleParameterPayload& before,const dsp::ModuleParameterPayload& after,
+    bool prior_bypass,bool next_bypass,bool native) {
+    return (native&&valid_native_mbeq_neutral_delta(before,after,prior_bypass,next_bypass))||
+        valid_mbeq_append_delta(before,after,prior_bypass,next_bypass);
 }
 } // namespace rgsml::app::l3_automatch::canonical
