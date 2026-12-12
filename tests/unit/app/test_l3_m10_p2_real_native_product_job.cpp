@@ -1,7 +1,7 @@
 #include "internal/l3_canonical_host_final_assessment.hpp"
 #include "internal/engine_v3/host_binding_receipt_projection.hpp"
 #include "internal/engine_v3/native_coordinated_gain_round.hpp"
-#include "internal/engine_v3/host_gain_residual_nomination.hpp"
+#include "internal/engine_v3/adaptive_native_gain_round.hpp"
 #include "internal/l3_canonical_host_engine_result_shape.hpp"
 #include "internal/l3_canonical_gain_hypotheses.hpp"
 #include "internal/l3_canonical_headroom_gain.hpp"
@@ -1952,6 +1952,29 @@ private slots:
                 measured.host_trial_calls,measured.host_receipts_retained,measured.fresh_attempts,
                 measured.host_verified_proposal_ready()?1:0);
         }
+        // Separate adaptive qualification arm: same Fixed and initial
+        // anchor, no oracle supplied, three exploratory claims plus one
+        // reserved fresh. This is not a full equal-budget V2 comparison.
+        const auto adaptive=v3::run_adaptive_native_gain_round(*base,*center,*inv,0U,1U,
+            owners,*pair.value(),*fixed,spec,generation,amount,requested,0.0,true,allow,0.75,3U);
+        QVERIFY(adaptive);
+        QVERIFY(!adaptive->authorizes_apply());
+        QVERIFY(!adaptive->cancelled&&adaptive->claims<=3U&&adaptive->fresh_attempts<=1U);
+        QCOMPARE(adaptive->claims,adaptive->trials.size());
+        QVERIFY(adaptive->step);
+        QCOMPARE(adaptive->claims,std::size_t{3});
+        qInfo("V3_ADAPTIVE_STEP residual=%.17g headroom=%.17g delta=%.17g",
+            adaptive->step->signed_residual_db,adaptive->step->peak_headroom_db,adaptive->step->delta_db);
+        for(std::size_t k=0;k<adaptive->trials.size();++k){
+            const auto& trial=adaptive->trials[k];
+            qInfo("V3_ADAPTIVE_NATIVE index=%zu measured=%d admitted=%d Jbalanced=%.12g Jdiagnostic=%.12g",
+                k,trial.measured?1:0,trial.admitted?1:0,
+                trial.balanced_target.value_or(std::numeric_limits<double>::quiet_NaN()),
+                trial.diagnostic_total.value_or(std::numeric_limits<double>::quiet_NaN()));
+        }
+        qInfo("V3_ADAPTIVE_SUMMARY claims=%zu receipts=%zu fresh=%zu verified=%d selected=%d",
+            adaptive->claims,adaptive->receipts,adaptive->fresh_attempts,adaptive->verified()?1:0,
+            adaptive->selected?static_cast<int>(*adaptive->selected):-1);
         // Separate oracle control after the blind scheduling arm. One
         // independent exploratory claim, never fed back into scheduling.
         const auto context=canonical::qualification_context(owners,*fixed,generation,amount,requested,0.0);
