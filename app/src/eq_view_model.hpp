@@ -98,6 +98,7 @@ public:
         QString q_text{QStringLiteral("0.707")};
         QString shelf_slope_text{QStringLiteral("1")};
         dsp::SlopeDbPerOctave slope_db_per_octave{dsp::SlopeDbPerOctave::DB_12};
+        bool q_text_is_user_input{false};
         friend bool operator==(const DraftBand&,const DraftBand&)=default;
     };
 
@@ -233,6 +234,7 @@ private:
         const DraftBand& draft,
         double max_freq);
 
+    void set_draft_q_text(const QString& text, bool userInput);
     void update_response_grid();
     void update_validation_state();
     void request_preview();
