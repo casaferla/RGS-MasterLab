@@ -263,7 +263,7 @@ Rectangle {
                         Layout.fillWidth: true
                         // Reserve the majority of the usable height for the
                         // actual operation; SVG implicit size must not dominate.
-                        readonly property int allocatedHeight: Math.floor(insightPanel.height * 0.40)
+                        readonly property int allocatedHeight: Math.floor(Math.max(0, insightPanel.height - 46) * 0.45)
                         Layout.minimumHeight: allocatedHeight
                         Layout.preferredHeight: allocatedHeight
                         Layout.maximumHeight: allocatedHeight
