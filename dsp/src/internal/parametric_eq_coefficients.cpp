@@ -112,7 +112,7 @@ Result<SectionCoefficients> make_notch_section(
 
 Result<ParametricEqCoefficients> compute_eq_band_coefficients(
     std::span<const EqBandParameters> bands,
-    double sample_rate_hz)
+    double sample_rate_hz,bool allow_out_of_range_neutral_mbeq)
 {
     if (!std::isfinite(sample_rate_hz) || sample_rate_hz <= 0.0) {
         return Result<ParametricEqCoefficients>::failure(coeff_error(
@@ -142,6 +142,13 @@ Result<ParametricEqCoefficients> compute_eq_band_coefficients(
         switch (band.filter_type()) {
         case EqFilterType::BELL: {
             const auto& p = std::get<BellPayload>(band.payload());
+            // A neutral stereo MBEQ bell is exact identity even when its
+            // saved nominal centre lies outside this source's DSP guard.
+            // Never design out-of-range coefficients or waive a real edit.
+            if (allow_out_of_range_neutral_mbeq && p.gain_db == 0.0 &&
+                band.routing() == EqRouting::STEREO && p.frequency_hz > 0.45 * sample_rate_hz) {
+                break;
+            }
             if (p.frequency_hz > 0.45 * sample_rate_hz) {
                 return Result<ParametricEqCoefficients>::failure(coeff_error(
                     ErrorCode::OutOfRange,
