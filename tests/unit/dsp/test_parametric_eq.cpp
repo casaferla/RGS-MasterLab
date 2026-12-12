@@ -2908,6 +2908,42 @@ void ParametricEqTest::multibandEqCapacityAndCascadeEquivalence()
         .parameter_schema_id="rgsml.dsp.multiband-eq.parameters/1.0.0"});
     QVERIFY(descriptor);
     QVERIFY(!MultiBandEqParameters::create({}));
+    // Regression: the saved neutral 20 kHz slot is identity at 44.1 kHz.
+    // A real boost/cut beyond the guard must still fail; PEQ is unchanged.
+    {
+        const auto bandId=*core::Uuid::parse("bc000000-0000-4000-8000-000000000099").value();
+        const auto neutral=EqBandParameters::create(bandId,true,EqFilterType::BELL,
+            EqRouting::STEREO,BellPayload{20000.,0.,4.});QVERIFY(neutral);
+        const auto active=EqBandParameters::create(bandId,true,EqFilterType::BELL,
+            EqRouting::STEREO,BellPayload{20000.,-1.,4.});QVERIFY(active);
+        const auto bank=MultiBandEqParameters::create({*neutral.value()});QVERIFY(bank);
+        const auto bad=MultiBandEqParameters::create({*active.value()});QVERIFY(bad);
+        const auto fs=*core::SampleRate::create(44100).value();
+        const DspProcessSpec spec{format(audio::ChannelLayout::STEREO_LR,44100.),
+            audio::FrameDomainId::SOURCE_PROCESSING_RATE,frame_count(4)};
+        auto module=MultiBandEqModule::create(*descriptor.value(),*bank.value());QVERIFY(module);
+        auto rejected=MultiBandEqModule::create(*descriptor.value(),*bad.value());QVERIFY(rejected);
+        const auto requirements=module.value()->get()->runtime_requirements(spec);QVERIFY(requirements);
+        QCOMPARE(requirements.value()->effective_tail_frames.value(),0);
+        QVERIFY(module.value()->get()->prepare(spec));
+        QVERIFY(!rejected.value()->get()->runtime_requirements(spec));
+        QVERIFY(!rejected.value()->get()->prepare(spec));
+        const std::vector<double> left{0.25,-0.5,0.0,0.125},right{-0.125,0.0,0.5,-0.25};
+        const auto input=make_buffer(spec.audio_format,0,left,right);
+        auto output=make_buffer(spec.audio_format,0,left,right);QVERIFY(input&&output);
+        QVERIFY(module.value()->get()->process(input.value()->view(),output.value()->mutable_view(),
+            DspProcessContext{frame_range(0,4),true,true}));
+        const auto l=*output.value()->view().channel(0).value();
+        const auto r=*output.value()->view().channel(1).value();
+        QVERIFY(std::equal(l.begin(),l.end(),left.begin(),left.end()));
+        QVERIFY(std::equal(r.begin(),r.end(),right.begin(),right.end()));
+        const std::vector<double> hz{20.,1000.,19845.};
+        const auto curve=evaluate_multiband_eq_response(*bank.value(),hz,fs);QVERIFY(curve);
+        for(const auto& point:*curve.value())QVERIFY(point.transfer_function==std::complex<double>(1.,0.));
+        QVERIFY(!evaluate_multiband_eq_response(*bad.value(),hz,fs));
+        const auto peq=ParametricEqParameters::create({*neutral.value()});QVERIFY(peq);
+        QVERIFY(!evaluate_parametric_eq_response(*peq.value(),hz,fs));
+    }
     for(bool mixed:{false,true}){
         std::vector<EqBandParameters> bands;
         constexpr std::array<EqRouting,5> routings{EqRouting::STEREO,EqRouting::MID,
