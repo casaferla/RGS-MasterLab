@@ -53,8 +53,9 @@ Item {
         width: parent.width
         text: root.label
         color: root.processing || root.applied ? root.moduleTint : "#9AA4B0"
-        font.pixelSize: root.centerText.length > 0 ? 10 : 9
-        font.weight: Font.Medium
+        font.family: "Segoe UI"
+        font.pixelSize: 10
+        font.weight: Font.DemiBold
         horizontalAlignment: Text.AlignHCenter
         elide: Text.ElideRight
     }
