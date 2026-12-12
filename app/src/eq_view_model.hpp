@@ -45,6 +45,7 @@ class EqViewModel final : public QObject {
     Q_PROPERTY(bool qApplicable READ q_applicable NOTIFY changed)
     Q_PROPERTY(bool shelfSlopeApplicable READ shelf_slope_applicable NOTIFY changed)
     Q_PROPERTY(bool slopeApplicable READ slope_applicable NOTIFY changed)
+    Q_PROPERTY(bool fixedBandBank READ fixed_band_bank NOTIFY changed)
     Q_PROPERTY(bool addAvailable READ add_available NOTIFY changed)
     Q_PROPERTY(bool removeAvailable READ remove_available NOTIFY changed)
     Q_PROPERTY(bool routeAvailable READ route_available NOTIFY changed)
@@ -145,6 +146,7 @@ public:
     [[nodiscard]] bool shelf_slope_applicable() const noexcept;
     [[nodiscard]] bool slope_applicable() const noexcept;
 
+    [[nodiscard]] bool fixed_band_bank() const noexcept;
     [[nodiscard]] bool add_available() const noexcept;
     [[nodiscard]] bool remove_available() const noexcept;
     [[nodiscard]] bool route_available() const noexcept;
