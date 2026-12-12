@@ -6,13 +6,13 @@ Popup {
     id: root
     property color panelAccent: "#00C8FF"
     // 12 inset + 40 header + 2 gap + 34 action row + 6 gap.
-    property real topInset: 94
+    property real editorTopOffset: 94
     modal: false
     focus: true
     padding: 0
     width: Math.min(458, Math.max(0, (parent ? parent.width : 458) - 16))
     x: Math.max(8, (parent ? parent.width : 458) - width - 8)
-    y: topInset
+    y: editorTopOffset
     height: Math.max(120, Math.min(345, (parent ? parent.height : 447) - y - 8))
     closePolicy: Popup.CloseOnEscape
     background: Rectangle {
