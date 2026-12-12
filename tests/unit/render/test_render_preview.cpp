@@ -2722,8 +2722,9 @@ void RenderPreviewTest::errorOrderingActiveUnsupportedModuleFailsTruthfully()
     auto chain = empty_chain(*registry.value());
     const auto id = make_id("27000000-0000-0000-0000-000000000001");
     QVERIFY(chain.add(id, type, 0));
-    const auto parameters = rgsml::dsp::DynamicEqParameters::create_default(
-        make_id("27000000-0000-0000-0000-000000000002"));
+    const auto band_id = rgsml::core::Uuid::parse("27000000-0000-0000-0000-000000000002");
+    QVERIFY(band_id);
+    const auto parameters = rgsml::dsp::DynamicEqParameters::create_default(*band_id.value());
     QVERIFY(parameters);
     auto req = rgsml::render::RenderRequest::create(
         source.value()->view(), frame_range(0, 1), chain,
