@@ -19,6 +19,7 @@ Item {
     // Noninteractive AutoHeal face: an activity arc, never a score.
     property bool indicatorMode: false
     property bool indicatorLit: false
+    readonly property bool inputAdmitted: editable && !indicatorMode
     property string indicatorGlyph: ""
     property string indicatorText: ""
     readonly property bool pushControl: directEndpoint || selectionMode
@@ -26,10 +27,10 @@ Item {
     // Same state vocabulary and palette as TransportButton. The face is
     // dedicated to direct endpoints; legacy rotary/selection modes are intact.
     property int directKeyDown: 0
-    readonly property bool directDown: directEndpoint && editable
+    readonly property bool directDown: directEndpoint && inputAdmitted
         && (directKeyDown !== 0 || (knobMouse.pressed && knobMouse.containsMouse))
-    readonly property bool directHovered: directEndpoint && editable && knobMouse.containsMouse
-    readonly property string directVisualState: resolveDirectState(editable, directDown, breathingEnabled, directHovered)
+    readonly property bool directHovered: directEndpoint && inputAdmitted && knobMouse.containsMouse
+    readonly property string directVisualState: resolveDirectState(inputAdmitted, directDown, breathingEnabled, directHovered)
     function resolveDirectState(canPress, down, running, hovered) {
         if (down && canPress) return "pressed"
         if (running) return "active"
@@ -54,7 +55,7 @@ Item {
     signal selectionToggled()
     signal directActivated()
     function activatePush() {
-        if (!editable) return
+        if (!inputAdmitted) return
         if (directEndpoint) directActivated()
         else if (selectionMode) selectionToggled()
     }
@@ -79,11 +80,11 @@ Item {
 
     implicitWidth: prominent ? 38 : 30
     implicitHeight: implicitWidth
-    activeFocusOnTab: editable
+    activeFocusOnTab: inputAdmitted
     readonly property real fraction: Math.max(0, Math.min(1, (pushControl ? (endpointMeasured ? endpointValue : 0) : value) / 100.0))
 
     function submit(raw) {
-        if (!editable || directEndpoint || selectionMode || !Number.isFinite(raw)) return
+        if (!inputAdmitted || directEndpoint || selectionMode || !Number.isFinite(raw)) return
         const step = Math.max(0.01, stepSize)
         const clamped = Math.max(0, Math.min(100, raw))
         const next = Math.round(clamped / step) * step
@@ -93,7 +94,7 @@ Item {
     }
 
     Keys.onPressed: function(event) {
-        if (!root.editable) return
+        if (!root.inputAdmitted) return
         if (root.directEndpoint || root.selectionMode) {
             if (root.directEndpoint && root.isActivationKey(event.key)) {
                 if (!event.isAutoRepeat && root.directKeyDown === 0)
@@ -123,7 +124,7 @@ Item {
     }
 
     Keys.onReleased: function(event) {
-        if (!root.directEndpoint || !root.isActivationKey(event.key)) return
+        if (!root.inputAdmitted || !root.directEndpoint || !root.isActivationKey(event.key)) return
         event.accepted = true
         if (event.isAutoRepeat || root.directKeyDown !== event.key) return
         root.directKeyDown = 0
@@ -132,7 +133,7 @@ Item {
 
     Rectangle {
         objectName: "autoMatchDirectFocusHalo"
-        visible: root.directEndpoint && root.editable && root.activeFocus
+        visible: root.directEndpoint && root.inputAdmitted && root.activeFocus
         anchors.centerIn: parent
         width: parent.width + (root.prominent ? 10 : 6)
         height: width
@@ -415,6 +416,10 @@ Item {
             font.pixelSize: Math.max(10, Math.round(root.width * 0.24))
         }
     } // movingFace
+    function indicatorInputValid() {
+        return indicatorMode && !inputAdmitted && !activeFocusOnTab && !knobMouse.enabled
+            && !rotaryPointerVisible && !endpointMeasured
+    }
     function directReliefValid() {
         return directEndpoint && !rotaryPointerVisible && directSocket.visible && directSidewall.visible
             && directBevel.visible && directCap.visible
@@ -425,7 +430,7 @@ Item {
             && directSidewall.y > directBevel.y
             && directTravel >= 2 && directTravel <= 4
     }
-    onIndicatorModeChanged: { dial.requestPaint(); breathingArc.requestPaint() }
+    onIndicatorModeChanged: { directKeyDown = 0; dial.requestPaint(); breathingArc.requestPaint() }
     onIndicatorLitChanged: { dial.requestPaint(); breathingArc.requestPaint() }
     onSelectionModeChanged: { dial.requestPaint(); breathingArc.requestPaint() }
     onBreathingEnabledChanged: dial.requestPaint()
@@ -463,7 +468,7 @@ Item {
     MouseArea {
         id: knobMouse
         anchors.fill: parent
-        enabled: root.editable
+        enabled: root.inputAdmitted
         cursorShape: root.pushControl ? Qt.PointingHandCursor : Qt.SizeVerCursor
         hoverEnabled: true
         property real pressY: 0
