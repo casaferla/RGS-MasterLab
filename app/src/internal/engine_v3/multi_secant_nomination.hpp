@@ -38,12 +38,14 @@ struct MultiSecantNomination final {
 
 [[nodiscard]] inline std::optional<std::vector<canonical::CandidateDraft>> multi_secant_probes(
     const canonical::Baseline& baseline,const canonical::CandidateDraft& center,
-    const canonical::CoordinateInventory& inventory,const std::vector<double>& radii) {
+    const canonical::CoordinateInventory& inventory,const std::vector<double>& radii,
+    const std::vector<int>& signs={}) {
     const auto n=inventory.bindings.size();
-    if(n<2U||n>8U||radii.size()!=n)return {};
+    if(n<2U||n>8U||radii.size()!=n||(!signs.empty()&&signs.size()!=n))return {};
+    for(int sign:signs)if(sign!=1&&sign!=-1)return {};
     std::vector<canonical::CandidateDraft> graphs{center};
     for(std::size_t j=0;j<n;++j){
-        std::vector<double> direction(n,0.0);direction[j]=1.0;
+        std::vector<double> direction(n,0.0);direction[j]=signs.empty()?1.0:static_cast<double>(signs[j]);
         auto graph=multi_secant_draft(baseline,center,inventory,radii,direction);
         if(!graph||std::any_of(graphs.begin(),graphs.end(),[&](const auto& g){
             return g.candidate_identity==graph->candidate_identity;}))return {};
@@ -59,7 +61,8 @@ struct MultiSecantNomination final {
     const m10_frozen::P2NativeProductWorkerScope& owners,const m11_frozen::NativeFixedPopulation& fixed,
     const canonical::QualificationContext& context,
     const canonical::HostReceiptStore<canonical::NativeDraftQualification>& receipts,
-    const std::vector<std::string>& tickets,const std::atomic<bool>* cancellation=nullptr) {
+    const std::vector<std::string>& tickets,const std::atomic<bool>* cancellation=nullptr,
+    const std::vector<int>& signs={},const std::vector<m10_frozen::ExactCacheBytes>& excluded={}) {
     namespace c=canonical;
     const auto stopped=[&]{return cancellation&&cancellation->load(std::memory_order_acquire);};
     const auto n=inventory.bindings.size();
@@ -68,7 +71,7 @@ struct MultiSecantNomination final {
     const auto gate=m11_frozen::assess_native_fixed_targets(fixed,context.amount,context.requested);
     if(!current||!current->matches(context)||!gate.valid_current)return {};
     const auto allowed=c::direct_endpoint_permissions(permissions,gate.corrective);
-    const auto graphs=multi_secant_probes(baseline,center,inventory,radii);
+    const auto graphs=multi_secant_probes(baseline,center,inventory,radii,signs);
     if(!graphs)return {};
     const auto fixedCost=m10_frozen::diagnostic_native_target_loss(fixed,fixed.measured_fixed,context.amount,gate.corrective);
     if(!fixedCost.valid_measured())return {};
@@ -112,7 +115,7 @@ struct MultiSecantNomination final {
         for(std::size_t j=0;j<n;++j){
             const auto& y=ledgers[j+1U].ledger.rows[k];
             if(!y.candidate_z)return {};
-            cell.delta.push_back(*y.candidate_z-*x.candidate_z);
+            cell.delta.push_back((*y.candidate_z-*x.candidate_z)*(signs.empty()?1.0:static_cast<double>(signs[j])));
         }
         cells.push_back(std::move(cell));++counts[d];
     }
@@ -145,7 +148,7 @@ struct MultiSecantNomination final {
     };
 
     for(std::size_t i=0;i<actual.size();++i){
-        std::vector<double> location(n,0.0);if(i)location[i-1U]=1.0;
+        std::vector<double> location(n,0.0);if(i)location[i-1U]=signs.empty()?1.0:static_cast<double>(signs[i-1U]);
         const auto reconstructed=score(location);
         if(!reconstructed||std::abs(*reconstructed-actual[i])>1e-8*(1.0+actual[i]))return {};
     }
@@ -153,7 +156,7 @@ struct MultiSecantNomination final {
     const double best=*bestIt;
     std::vector<double> incumbent(n,0.0);
     const auto bestIndex=static_cast<std::size_t>(std::distance(actual.begin(),bestIt));
-    if(bestIndex)incumbent[bestIndex-1U]=1.0;
+    if(bestIndex)incumbent[bestIndex-1U]=signs.empty()?1.0:static_cast<double>(signs[bestIndex-1U]);
     std::optional<MultiSecantNomination> selected;
     std::size_t projections=0U,refused=0U;
     // Two deterministic coordinate sweeps, nine fractions per axis.
@@ -165,6 +168,9 @@ struct MultiSecantNomination final {
             for(int step=-4;step<=4;++step){
                 if(stopped())return {};
                 auto trial=incumbent;trial[j]=static_cast<double>(step)/4.0;
+                // For a reflected probe, keep the search on its measured side.
+                // The opposite full-radius endpoint failed admission.
+                if(!signs.empty()&&signs[j]<0&&trial[j]>0.0)continue;
                 if(trial==incumbent)continue;
                 ++projections;
                 const auto predicted=score(trial);
@@ -172,7 +178,8 @@ struct MultiSecantNomination final {
                 if(*predicted+1e-12>=(selected?selected->predicted:best))continue;
                 auto draft=multi_secant_draft(baseline,center,inventory,radii,trial);
                 if(!draft||!c::direct_endpoint_candidate_permitted(baseline,*draft,allowed,gate.corrective)||
-                   std::any_of(graphs->begin(),graphs->end(),[&](const auto& g){return g.candidate_identity==draft->candidate_identity;}))continue;
+                   std::any_of(graphs->begin(),graphs->end(),[&](const auto& g){return g.candidate_identity==draft->candidate_identity;})||
+                   std::find(excluded.begin(),excluded.end(),draft->candidate_identity)!=excluded.end())continue;
                 next=trial;improved=true;
                 selected=MultiSecantNomination{std::move(*draft),trial,best,*predicted,0U,0U,counts};
             }
