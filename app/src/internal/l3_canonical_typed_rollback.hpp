@@ -18,7 +18,8 @@ struct TypedRollback final {
     if(!draft)return {};
     auto staged=live.prepare_explicit_manual_preset_state(draft->ordinary,draft->ordinary_bindings);
     if(!staged||staged.value()->chain_id()!=live.chain_id()||
-       staged.value()->registry_snapshot()!=draft->registry)return {};
+       staged.value()->registry_snapshot()!=draft->registry||
+       staged.value()->native_mbeq_instance_id()!=live.native_mbeq_instance_id())return {};
     const auto expected=m10_frozen::exact_native_graph_content(draft->ordinary,draft->ordinary_bindings,*draft->registry);
     const auto actual=m10_frozen::exact_native_graph_content(staged.value()->chain(),
         staged.value()->execution_bindings(),*draft->registry);
