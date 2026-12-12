@@ -7,6 +7,21 @@
 #include <cstring>
 #include <chrono>
 #include <thread>
+#include <semaphore>
+
+namespace rgsml::analysis {
+struct LiveSpectrumAnalyzerTestAccess {
+    static void beforePublish(LiveSpectrumAnalyzer& analyzer, void (*callback)(void*), void* context)
+    {
+        analyzer.before_publish_for_test_ = callback;
+        analyzer.before_publish_context_ = context;
+    }
+    static std::size_t pending(const LiveSpectrumAnalyzer& analyzer)
+    {
+        return analyzer.ring_.available_frames();
+    }
+};
+} // namespace rgsml::analysis
 
 class LiveSpectrumStressTest : public QObject {
     Q_OBJECT
@@ -104,6 +119,73 @@ private slots:
             ring.reset(capacity);
             QCOMPARE(ring.push_pcm_bytes(bytes,8,48000,1,SampleEncoding::IEEE_FLOAT32,7,9,overflow),std::size_t{0});
             QCOMPARE(ring.available_frames(),std::size_t{0});
+        }
+    }
+
+    void snapshotEpochFreshnessAndPublicationRace()
+    {
+        using namespace rgsml::analysis;
+        using Access = LiveSpectrumAnalyzerTestAccess;
+        struct Pause {
+            std::binary_semaphore reached{0};
+            std::binary_semaphore proceed{0};
+            bool first{true}; // worker only
+        };
+        for (int mode=0;mode<3;++mode) {
+            Pause pause;
+            LiveSpectrumAnalyzer analyzer;
+            Access::beforePublish(analyzer, [](void* p) {
+                auto& state=*static_cast<Pause*>(p);
+                if (state.first) {
+                    state.first=false;
+                    state.reached.release();
+                    state.proceed.acquire();
+                }
+            }, &pause);
+            const auto cfg=SpectrumConfig::compute(48000,2);
+            std::vector<float> old(cfg.window_size*2,0.5f);
+            std::vector<float> fresh(cfg.window_size*2,0.0f);
+            const auto push=[&](const std::vector<float>& pcm) {
+                analyzer.push_audio_bytes(pcm.data(),pcm.size()*sizeof(float),48000,2,SampleEncoding::IEEE_FLOAT32);
+            };
+            analyzer.start();
+            push(old);
+            const bool arrived=pause.reached.try_acquire_for(std::chrono::seconds(5));
+            // Never assert or return while a worker could be waiting at the seam.
+            if (arrived) {
+                if (mode==0) analyzer.set_stream_generation(2);
+                if (mode==1) analyzer.invalidate_and_clear();
+                if (mode==2) push(std::vector<float>(33000*2,0.5f));
+            }
+            pause.proceed.release();
+            analyzer.stop();
+            QVERIFY(arrived);
+            QVERIFY(!analyzer.latest_snapshot().valid);
+            Access::beforePublish(analyzer,nullptr,nullptr);
+            analyzer.start();
+            QTRY_COMPARE_WITH_TIMEOUT(Access::pending(analyzer),std::size_t{0},5000);
+            push(fresh);
+            QTRY_VERIFY_WITH_TIMEOUT(analyzer.latest_snapshot().valid,5000);
+            const auto snapshot=analyzer.latest_snapshot();
+            QCOMPARE(snapshot.stream_generation,analyzer.current_generation());
+            QCOMPARE(snapshot.analysis_epoch,analyzer.current_epoch());
+            analyzer.stop();
+            // Compare first new window against an independent fresh analyzer on the same input.
+            LiveSpectrumAnalyzer clean;
+            clean.start();
+            clean.push_audio_bytes(fresh.data(),fresh.size()*sizeof(float),48000,2,SampleEncoding::IEEE_FLOAT32);
+            QTRY_VERIFY_WITH_TIMEOUT(clean.latest_snapshot().valid,5000);
+            const auto expected=clean.latest_snapshot();
+            clean.stop();
+            QCOMPARE(snapshot.dbfs_powers.size(),expected.dbfs_powers.size());
+            for (std::size_t i=0;i<expected.dbfs_powers.size();++i) {
+                QCOMPARE(snapshot.dbfs_powers[i],expected.dbfs_powers[i]);
+            }
+            // Stopped worker, already published spectrum: no stale valid read after transition.
+            if (mode==0) analyzer.set_stream_generation(3);
+            if (mode==1) analyzer.invalidate_and_clear();
+            if (mode==2) push(std::vector<float>(33000*2,0.5f));
+            QVERIFY(!analyzer.latest_snapshot().valid);
         }
     }
 
