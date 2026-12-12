@@ -1,4 +1,5 @@
 #include "eq_view_model.hpp"
+#include <rgsml/dsp/multiband_eq_defaults.hpp>
 #include "internal/l3_canonical_ordinary_additions.hpp"
 
 #include <rgsml/audio/audio_buffer.hpp>
@@ -155,6 +156,30 @@ void EqViewModelTest::multibandSelectedEditorOwns32BandsWithoutPrimaryMutation()
     editor.setBypass(true);
     QVERIFY(*owner.value()->is_bypassed(mb).value());
     QVERIFY(!*owner.value()->is_bypassed(peq).value());
+    std::vector<core::Uuid> ids;
+    for(const auto& band:bands)ids.push_back(band.band_id());
+    const auto neutral=dsp::native_mbeq_neutral(ids);QVERIFY(neutral);
+    auto native=MasteringChainState::with_native_mbeq(*live.value(),mb,*neutral.value());
+    QVERIFY(native);
+    MasteringPreviewController nativePreview(native.value());
+    EqViewModel nativeEditor(native.value(),&nativePreview,{},nullptr,mb);
+    QVERIFY(nativeEditor.bypass());
+    QCOMPARE(nativeEditor.band_count(),32);
+    nativeEditor.setBypass(false);
+    nativeEditor.selectBand(15);
+    nativeEditor.setDraftGain(-4.0);
+    QVERIFY(nativeEditor.commitDraft());
+    const auto custom=*native.value()->parameters_for_instance<dsp::MultiBandEqParameters>(mb);
+    nativeEditor.resetToFlat();
+    QVERIFY(nativeEditor.bypass());
+    QCOMPARE(nativeEditor.band_count(),32);
+    QVERIFY(*native.value()->parameters_for_instance<dsp::MultiBandEqParameters>(mb)==*neutral.value());
+    nativeEditor.undo();
+    QVERIFY(!nativeEditor.bypass());
+    QVERIFY(*native.value()->parameters_for_instance<dsp::MultiBandEqParameters>(mb)==custom);
+    nativeEditor.redo();
+    QVERIFY(nativeEditor.bypass());
+    QVERIFY(*native.value()->parameters_for_instance<dsp::MultiBandEqParameters>(mb)==*neutral.value());
 }
 
 void EqViewModelTest::testInvalidTextDraftAndCommitRejection()
