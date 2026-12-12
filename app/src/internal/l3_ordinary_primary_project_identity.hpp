@@ -28,7 +28,7 @@ using OrdinaryPrimaryPreference=std::optional<OrdinaryPrimaryIdentity>;
         ids.push_back(value);return true;
     };
     if(!remember(item.ids.gain)||!remember(item.ids.eq)||!remember(item.ids.compressor))return false;
-    for(const auto& id:{item.ids.dynamic_eq,item.ids.transient,item.ids.stereo,item.ids.p2})
+    for(const auto& id:{item.ids.dynamic_eq,item.ids.transient,item.ids.stereo,item.ids.p2,item.ids.native_mbeq})
         if(id&&!remember(*id))return false;
     return true;
 }
@@ -47,7 +47,7 @@ using OrdinaryPrimaryPreference=std::optional<OrdinaryPrimaryIdentity>;
     const auto data=entry.toObject();
     const QStringList allowed{QStringLiteral("chainId"),QStringLiteral("gain"),QStringLiteral("eq"),
         QStringLiteral("compressor"),QStringLiteral("dynamicEq"),QStringLiteral("transient"),
-        QStringLiteral("stereo"),QStringLiteral("p2")};
+        QStringLiteral("stereo"),QStringLiteral("p2"),QStringLiteral("nativeMbeq")};
     for(const auto& name:data.keys())if(!allowed.contains(name))return invalid();
     const auto uuid=[&](const char* name)->std::optional<core::Uuid>{
         const auto v=data.value(QString::fromLatin1(name));
@@ -65,12 +65,13 @@ using OrdinaryPrimaryPreference=std::optional<OrdinaryPrimaryIdentity>;
     const auto gain=instance("gain"),eq=instance("eq"),compressor=instance("compressor");
     if(!chain||!gain||!eq||!compressor)return invalid();
     const auto dynamic=instance("dynamicEq"),transient=instance("transient"),
-        stereo=instance("stereo"),p2=instance("p2");
+        stereo=instance("stereo"),p2=instance("p2"),mbeq=instance("nativeMbeq");
     if((data.contains(QStringLiteral("dynamicEq"))&&!dynamic)||
        (data.contains(QStringLiteral("transient"))&&!transient)||
        (data.contains(QStringLiteral("stereo"))&&!stereo)||
-       (data.contains(QStringLiteral("p2"))&&!p2))return invalid();
-    OrdinaryPrimaryIdentity identity{*chain,{*gain,*eq,*compressor,dynamic,transient,stereo,p2}};
+       (data.contains(QStringLiteral("p2"))&&!p2)||
+       (data.contains(QStringLiteral("nativeMbeq"))&&!mbeq))return invalid();
+    OrdinaryPrimaryIdentity identity{*chain,{*gain,*eq,*compressor,dynamic,transient,stereo,p2,mbeq}};
     if(!valid_ordinary_primary_identity(identity))return invalid();
     return R::success(OrdinaryPrimaryPreference{std::move(identity)});
 }
@@ -96,6 +97,7 @@ using OrdinaryPrimaryPreference=std::optional<OrdinaryPrimaryIdentity>;
         if(item->ids.transient)add("transient",item->ids.transient->uuid());
         if(item->ids.stereo)add("stereo",item->ids.stereo->uuid());
         if(item->ids.p2)add("p2",item->ids.p2->uuid());
+        if(item->ids.native_mbeq)add("nativeMbeq",item->ids.native_mbeq->uuid());
         data.insert(key,entry);
     }
     return project::OpaqueJsonValue::parse(QJsonDocument(data).toJson(QJsonDocument::Compact).toStdString());
