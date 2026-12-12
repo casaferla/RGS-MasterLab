@@ -29,11 +29,12 @@ struct IterativeTonalFeedback final {
     const m11_frozen::NativeFixedPopulation& fixed,const m08_frozen::AmountConfig& amount,
     const m10_frozen::P2NativeProductWorkerScope& owners,const OriginalPreparedReferenceNativeFacts& originals,
     const ProductNativeOnePassSpec& spec,const std::string& generation,dsp::ModuleInstanceId instance,
-    std::size_t exploration_cap,const std::atomic<bool>* cancellation=nullptr) {
+    std::size_t exploration_cap,const std::atomic<bool>* cancellation=nullptr,
+    TonalFeedbackCalibration calibration=TonalFeedbackCalibration::measured_offset) {
     namespace c=canonical;
     const auto stopped=[&]{return cancellation&&cancellation->load(std::memory_order_acquire);};
     const std::array<bool,4> tonal{true,false,false,false};
-    if(stopped()||exploration_cap<1U||exploration_cap>5U||request.corrective!=tonal||
+    if(stopped()||(calibration!=TonalFeedbackCalibration::measured_offset&&calibration!=TonalFeedbackCalibration::model_only)||exploration_cap<1U||exploration_cap>5U||request.corrective!=tonal||
        !anchor.entry.candidate||anchor.anchor.center_identity!=anchor.entry.candidate->candidate_identity)return {};
     const auto& base=request.baseline;
     const auto& center=*anchor.entry.candidate;
@@ -83,7 +84,7 @@ struct IterativeTonalFeedback final {
     std::size_t best_index=0U;
     while(budget.issued()<exploration_cap&&!stopped()){
         const auto next=nominate_receipt_tonal_feedback(request,fixed,amount,owners,generation,best_draft,
-            receipts,best_receipt->ticket,instance,cancellation);
+            receipts,best_receipt->ticket,instance,cancellation,calibration);
         if(!next||!next->seed.entry.candidate){out.stop=TonalFeedbackStop::unavailable;break;}
         out.nominations.push_back(*next);
         const auto& draft=*next->seed.entry.candidate;
