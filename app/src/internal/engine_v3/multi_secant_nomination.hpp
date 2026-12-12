@@ -1,0 +1,186 @@
+#pragma once
+#include "joint_secant_nomination.hpp"
+
+namespace rgsml::app::l3_automatch::engine_v3 {
+
+// Research-only bounded independent-axis model. Physical radii are
+// explicit per coordinate; no assumption of parameter commutation.
+struct MultiSecantNomination final {
+    canonical::CandidateDraft draft;
+    std::vector<double> fractions;
+    double best_observed{},predicted{};
+    std::size_t projections{},guard_refused{};
+    std::array<std::size_t,4> cells{};
+    [[nodiscard]] constexpr bool authorizes_apply()const noexcept{return false;}
+};
+
+[[nodiscard]] inline std::optional<canonical::CandidateDraft> multi_secant_draft(
+    const canonical::Baseline& baseline,const canonical::CandidateDraft& center,
+    const canonical::CoordinateInventory& inventory,const std::vector<double>& radii,
+    const std::vector<double>& fractions) {
+    namespace c=canonical;
+    const auto n=inventory.bindings.size();
+    if(n<2U||n>8U||radii.size()!=n||fractions.size()!=n||
+       inventory.center_identity!=center.candidate_identity||
+       !c::exact_coordinate_draft_current(baseline,center))return {};
+    std::vector<double> u;u.reserve(n);
+    for(std::size_t j=0;j<n;++j){
+        const auto& binding=inventory.bindings[j];
+        if(!std::isfinite(radii[j])||radii[j]<=0.0||
+           !std::isfinite(fractions[j])||std::abs(fractions[j])>1.0)return {};
+        if(fractions[j]==0.0){u.push_back(binding.initial_u);continue;}
+        const auto v=binding.transform.to_normalized(binding.initial_physical+radii[j]*fractions[j]);
+        if(!v)return {};
+        u.push_back(*v);
+    }
+    return c::decode_coordinates(baseline,center,inventory,u);
+}
+
+[[nodiscard]] inline std::optional<std::vector<canonical::CandidateDraft>> multi_secant_probes(
+    const canonical::Baseline& baseline,const canonical::CandidateDraft& center,
+    const canonical::CoordinateInventory& inventory,const std::vector<double>& radii) {
+    const auto n=inventory.bindings.size();
+    if(n<2U||n>8U||radii.size()!=n)return {};
+    std::vector<canonical::CandidateDraft> graphs{center};
+    for(std::size_t j=0;j<n;++j){
+        std::vector<double> direction(n,0.0);direction[j]=1.0;
+        auto graph=multi_secant_draft(baseline,center,inventory,radii,direction);
+        if(!graph||std::any_of(graphs.begin(),graphs.end(),[&](const auto& g){
+            return g.candidate_identity==graph->candidate_identity;}))return {};
+        graphs.push_back(std::move(*graph));
+    }
+    return graphs;
+}
+
+[[nodiscard]] inline std::optional<MultiSecantNomination> nominate_multi_secant(
+    const canonical::Baseline& baseline,const canonical::CandidateDraft& center,
+    const canonical::CoordinateInventory& inventory,const std::vector<double>& radii,
+    const canonical::SeedPermissions& permissions,
+    const m10_frozen::P2NativeProductWorkerScope& owners,const m11_frozen::NativeFixedPopulation& fixed,
+    const canonical::QualificationContext& context,
+    const canonical::HostReceiptStore<canonical::NativeDraftQualification>& receipts,
+    const std::vector<std::string>& tickets,const std::atomic<bool>* cancellation=nullptr) {
+    namespace c=canonical;
+    const auto stopped=[&]{return cancellation&&cancellation->load(std::memory_order_acquire);};
+    const auto n=inventory.bindings.size();
+    if(stopped()||n<2U||n>8U||tickets.size()!=n+1U||baseline.inventory.has_p2())return {};
+    const auto current=c::qualification_context(owners,fixed,context.generation,context.amount,context.requested,context.ceiling);
+    const auto gate=m11_frozen::assess_native_fixed_targets(fixed,context.amount,context.requested);
+    if(!current||!current->matches(context)||!gate.valid_current)return {};
+    const auto allowed=c::direct_endpoint_permissions(permissions,gate.corrective);
+    const auto graphs=multi_secant_probes(baseline,center,inventory,radii);
+    if(!graphs)return {};
+    const auto fixedCost=m10_frozen::diagnostic_native_target_loss(fixed,fixed.measured_fixed,context.amount,gate.corrective);
+    if(!fixedCost.valid_measured())return {};
+    std::vector<ReceiptBindingLedger> ledgers;
+    std::vector<double> actual;
+    for(std::size_t i=0;i<graphs->size();++i){
+        if(stopped()||!c::direct_endpoint_candidate_permitted(baseline,(*graphs)[i],allowed,gate.corrective))return {};
+        const auto job=c::NativeDraftJob::recreate(baseline,(*graphs)[i],owners);
+        const auto ticket=job?c::qualification_ticket(*job,owners,context.generation,fixed.exact_fixed_ticket):std::nullopt;
+        if(!ticket||*ticket!=tickets[i])return {};
+        auto l=project_host_binding_ledger(receipts,context,fixed,(*graphs)[i].candidate_identity,tickets[i]);
+        if(!l)return {};
+        const auto cost=m10_frozen::balanced_native_target_loss(fixedCost,l->ledger.authoritative_cost);
+        if(!cost)return {};
+        actual.push_back(*cost);ledgers.push_back(std::move(*l));
+    }
+    const auto guards=m11_frozen::bind_native_fixed_to_candidate(fixed,fixed.measured_fixed,context.amount);
+    const auto& rows=ledgers.front().ledger.rows;
+    if(!guards||guards->size()!=rows.size())return {};
+    for(const auto& l:ledgers)if(l.ledger.rows.size()!=rows.size())return {};
+    struct Cell {std::size_t domain;double z,target,scale,mass;bool active;
+        m11_frozen::ProtectedComponent guard;std::vector<double> delta;};
+    std::vector<Cell> cells;
+    std::array<std::size_t,4> counts{};
+    for(std::size_t k=0;k<rows.size();++k){
+        const auto& x=rows[k];
+        const auto same=[&](const BindingResidualRow& other){
+            return x.binding_id==other.binding_id&&x.component==other.component&&
+                x.domain==other.domain&&x.exact_feature_dependency==other.exact_feature_dependency&&
+                x.support==other.support&&x.required_in_k==other.required_in_k&&
+                x.protected_component==other.protected_component&&x.corrective==other.corrective&&
+                x.desired_z==other.desired_z&&x.scale==other.scale&&x.configured_mass==other.configured_mass;
+        };
+        for(const auto& l:ledgers)if(!same(l.ledger.rows[k]))return {};
+        if(!x.required_in_k)continue;
+        if(!x.candidate_z||!x.desired_z||x.scale<=0.0)return {};
+        const auto d=static_cast<std::size_t>(x.domain);
+        if(d>=4U)return {};
+        Cell cell{d,*x.candidate_z,*x.desired_z,x.scale,x.support*x.configured_mass,
+            x.corrective&&!x.protected_component,(*guards)[k],{}};
+        for(std::size_t j=0;j<n;++j){
+            const auto& y=ledgers[j+1U].ledger.rows[k];
+            if(!y.candidate_z)return {};
+            cell.delta.push_back(*y.candidate_z-*x.candidate_z);
+        }
+        cells.push_back(std::move(cell));++counts[d];
+    }
+    const auto score=[&](const std::vector<double>& u)->std::optional<double>{
+        std::array<double,4> loss{},mass{};
+        for(const auto& cell:cells){
+            double value=cell.z;
+            for(std::size_t j=0;j<u.size();++j)value+=u[j]*cell.delta[j];
+            if(!std::isfinite(value))return {};
+            if(cell.guard.protected_by_m11_mask){
+                auto projected=cell.guard;projected.candidate_z=value;
+                const auto excess=m11_frozen::protected_v1_excess(projected);
+                if(!excess||*excess>projected.artistic_soft_margin+1e-10)return {};
+            }
+            if(cell.active){
+                loss[cell.domain]+=cell.mass*robust_residual_loss((value-cell.target)/cell.scale);
+                mass[cell.domain]+=cell.mass;
+            }
+        }
+        double sum=0.0,scaleSum=0.0;std::size_t n=0U;
+        for(std::size_t d=0;d<4U;++d){
+            if(fixedCost.domain_loss[d].has_value()!=(mass[d]>0.0))return {};
+            if(!fixedCost.domain_loss[d])continue;
+            const double scale=(std::max)(1.0,*fixedCost.domain_loss[d]);
+            sum+=loss[d]/mass[d]/scale;scaleSum+=scale;++n;
+        }
+        if(!n||!std::isfinite(sum))return {};
+        const auto count=static_cast<double>(n);
+        return (sum/count)*(scaleSum/count);
+    };
+
+    for(std::size_t i=0;i<actual.size();++i){
+        std::vector<double> location(n,0.0);if(i)location[i-1U]=1.0;
+        const auto reconstructed=score(location);
+        if(!reconstructed||std::abs(*reconstructed-actual[i])>1e-8*(1.0+actual[i]))return {};
+    }
+    const auto bestIt=std::min_element(actual.begin(),actual.end());
+    const double best=*bestIt;
+    std::vector<double> incumbent(n,0.0);
+    const auto bestIndex=static_cast<std::size_t>(std::distance(actual.begin(),bestIt));
+    if(bestIndex)incumbent[bestIndex-1U]=1.0;
+    std::optional<MultiSecantNomination> selected;
+    std::size_t projections=0U,refused=0U;
+    // Two deterministic coordinate sweeps, nine fractions per axis.
+    // O(N) score evaluations, not a 9^N grid; no global-optimum claim.
+    for(std::size_t sweep=0;sweep<2U;++sweep){
+        bool improved=false;
+        for(std::size_t j=0;j<n;++j){
+            auto next=incumbent;
+            for(int step=-4;step<=4;++step){
+                if(stopped())return {};
+                auto trial=incumbent;trial[j]=static_cast<double>(step)/4.0;
+                if(trial==incumbent)continue;
+                ++projections;
+                const auto predicted=score(trial);
+                if(!predicted){++refused;continue;}
+                if(*predicted+1e-12>=(selected?selected->predicted:best))continue;
+                auto draft=multi_secant_draft(baseline,center,inventory,radii,trial);
+                if(!draft||!c::direct_endpoint_candidate_permitted(baseline,*draft,allowed,gate.corrective)||
+                   std::any_of(graphs->begin(),graphs->end(),[&](const auto& g){return g.candidate_identity==draft->candidate_identity;}))continue;
+                next=trial;improved=true;
+                selected=MultiSecantNomination{std::move(*draft),trial,best,*predicted,0U,0U,counts};
+            }
+            incumbent=std::move(next);
+        }
+        if(!improved)break;
+    }
+    if(selected){selected->projections=projections;selected->guard_refused=refused;}
+    return selected;
+}
+} // namespace rgsml::app::l3_automatch::engine_v3
