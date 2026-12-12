@@ -1804,6 +1804,20 @@ private slots:
             nativeCandidate.chain,nativeCandidate.bindings);
         QVERIFY(nativeStaged&&nativeStaged.value()->native_mbeq_instance_id()==instance);
         QVERIFY(!nativeStaged.value()->is_removable_ordinary_addition(instance));
+        // Restore the exact prior ordinary content at a new revision,
+        // as a typed rollback does. The native role must not disappear
+        // merely because the same payload could belong to an extra DSP.
+        const auto nativeNodes=nativeBase->chain.instances();
+        const auto restoredGraph=dsp::ProcessingChain::restore(*nativeBase->registry,
+            nativeBase->chain.context(),nativeStaged.value()->chain().revision()+1U,
+            {nativeNodes.begin(),nativeNodes.end()});
+        QVERIFY(restoredGraph);
+        const auto restoredNative=nativeStaged.value()->prepare_explicit_manual_preset_state(
+            *restoredGraph.value(),nativeBase->bindings);
+        QVERIFY(restoredNative&&restoredNative.value()->native_mbeq_instance_id()==instance);
+        QVERIFY(restoredNative.value()->execution_bindings()==nativeBase->bindings);
+        QVERIFY(*restoredNative.value()->is_bypassed(instance).value());
+        QVERIFY(!restoredNative.value()->is_removable_ordinary_addition(instance));
         const auto occupied=canonical::capture_additive_baseline(base->registry,nativeCandidate.chain,
             nativeCandidate.bindings,primary,instance);QVERIFY(occupied);
         const canonical::EngineSeedRequest occupiedRequest{*occupied,48000,tonal,0.0,budget,activationPermissions,{},{}};
