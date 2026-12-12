@@ -22,6 +22,7 @@ private slots:
     void directAutoMatchPushHasNoRotaryOrToggleMutation();
     void autoHealInsightTapeRetainsPreviousDiagram();
     void permanentAuditionSlotsProjectSignalRoles();
+    void sharedEditorPopupGeometryAndClose();
 };
 
 void NumericFocusTest::sharedNumericFocusAndReplacement()
@@ -721,6 +722,64 @@ Window {
     QCOMPARE(positions(),originalPositions);
     QVariant check;
     QVERIFY(QMetaObject::invokeMethod(selector,"verifyWorkspaceTargets",Q_RETURN_ARG(QVariant,check))&&check.toBool());
+    window->close();
+}
+
+void NumericFocusTest::sharedEditorPopupGeometryAndClose()
+{
+    QQmlEngine engine;
+    engine.addImportPath(QLibraryInfo::path(QLibraryInfo::QmlImportsPath));
+    QQmlComponent component{&engine};
+    component.setData(R"qml(
+import QtQuick
+import QtQuick.Window
+import Rgsml.Ui 1.0
+Window {
+    id: fixture
+    width: 680; height: 338; visible: false
+    StudioEditorPopup {
+        id: exportPanel
+        objectName: "testExportPanel"
+        parent: fixture.contentItem
+        panelAccent: "#6CBCCF"
+    }
+    StudioEditorPopup {
+        id: reviewPanel
+        objectName: "testReviewPanel"
+        parent: fixture.contentItem
+        panelAccent: "#00C8FF"
+        StudioEditorPopupClose {
+            objectName: "testReviewClose"
+            onClicked: reviewPanel.close()
+        }
+    }
+}
+)qml",QUrl{QStringLiteral("qrc:/rgsml/tests/shared-editor-popup.qml")});
+    QScopedPointer<QObject> owner{component.create()};
+    QVERIFY2(owner,qPrintable(component.errorString()));
+    auto* window=qobject_cast<QQuickWindow*>(owner.data());
+    QVERIFY(window);
+    auto* exportPanel=window->findChild<QObject*>(QStringLiteral("testExportPanel"));
+    auto* reviewPanel=window->findChild<QObject*>(QStringLiteral("testReviewPanel"));
+    auto* close=window->findChild<QObject*>(QStringLiteral("testReviewClose"));
+    QVERIFY(exportPanel&&reviewPanel&&close);
+    window->show();
+    for(const auto size:{QSize{680,338},QSize{1000,700}}) {
+        window->resize(size);
+        QVERIFY(QMetaObject::invokeMethod(exportPanel,"open"));
+        QTRY_VERIFY(exportPanel->property("opened").toBool());
+        QVERIFY(QMetaObject::invokeMethod(exportPanel,"close"));
+        QTRY_VERIFY(!exportPanel->property("opened").toBool());
+        QVERIFY(QMetaObject::invokeMethod(reviewPanel,"open"));
+        QTRY_VERIFY(reviewPanel->property("opened").toBool());
+        for(const auto* name:{"x","y","width","height","closePolicy"})
+            QCOMPARE(reviewPanel->property(name),exportPanel->property(name));
+        QVERIFY(!reviewPanel->property("modal").toBool());
+        QVERIFY(reviewPanel->property("height").toDouble()+reviewPanel->property("y").toDouble()<=size.height());
+        QVERIFY(QMetaObject::invokeMethod(close,"clicked"));
+        QTRY_VERIFY(!reviewPanel->property("opened").toBool());
+        QVERIFY(!exportPanel->property("opened").toBool());
+    }
     window->close();
 }
 
