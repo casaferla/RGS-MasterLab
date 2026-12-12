@@ -2,6 +2,7 @@
 #include "internal/l3_m10_frozen_coordinate_transform.hpp"
 #include "internal/l3_m10_frozen_target_objective.hpp"
 #include "internal/l3_m10_frozen_total_cost.hpp"
+#include "internal/l3_robust_residual_loss.hpp"
 #include <QtTest/QTest>
 #include <algorithm>
 #include <array>
@@ -40,6 +41,7 @@ private slots:
     void maximum48CoordinatesDeterministicOrder();
     void invalidDirectionsNeverSpendBudgetAndExactCacheIsFree();
     void authoritativeM05M06SupportMassAndCoverage();
+    void huber4LossIndependentBoundaryWitness();
     void frozenWeightedRComplexityAndTotalJ();
 };
 void FrozenM10RefinerTest::exactP01TransformsAndNoClamps() {
@@ -278,13 +280,25 @@ authoritativeM05M06SupportMassAndCoverage() {
     QVERIFY(!missing.j_target);
     domain[0].configured[0].candidate_z=100.0;
     domain[0].configured[1].candidate_z=100.0;
-    const auto saturated=compute_frozen_target_cost(domain);
-    QVERIFY(saturated.valid_measured());
-    QCOMPARE(*saturated.domain_loss[0],16.0); // robust cap16
+    const auto huber_tail=compute_frozen_target_cost(domain);
+    QVERIFY(huber_tail.valid_measured());
+    QCOMPARE(*huber_tail.domain_loss[0],784.0); // Huber4: independent expected value at |r|=100
     for(auto& d:domain)d.requested_corrective=false;
     const auto empty=compute_frozen_target_cost(domain);
     QVERIFY(empty.status==TargetCostStatus::no_correction_required);
     QVERIFY(!empty.j_target); // no synthetic J=0
+}
+void FrozenM10RefinerTest::huber4LossIndependentBoundaryWitness() {
+    using app::l3_automatch::robust_residual_loss;
+    for (const auto& [r, expected] : std::array<std::pair<double,double>,4>{{
+        {3.0,9.0},{4.0,16.0},{5.0,24.0},{100.0,784.0}}}) {
+        QCOMPARE(robust_residual_loss(r),expected);
+        QCOMPARE(robust_residual_loss(-r),expected);
+    }
+    QVERIFY(std::isinf(robust_residual_loss(std::numeric_limits<double>::quiet_NaN())));
+    QVERIFY(std::isinf(robust_residual_loss(std::numeric_limits<double>::infinity())));
+    QVERIFY(std::isinf(robust_residual_loss(-std::numeric_limits<double>::infinity())));
+    QVERIFY(std::isinf(robust_residual_loss(std::numeric_limits<double>::max())));
 }
 void FrozenM10RefinerTest::frozenWeightedRComplexityAndTotalJ() {
     const std::array<ActiveReferenceCoordinate,2> coords{{
