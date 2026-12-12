@@ -1027,8 +1027,11 @@ void EqViewModel::cancelDraft()
 
 void EqViewModel::graphDrag(double frequencyVal, double gainVal)
 {
+    if (!std::isfinite(frequencyVal) || !std::isfinite(gainVal)) return;
+    frequencyVal = std::clamp(frequencyVal, kMinFreq, max_frequency_hz());
+    gainVal = std::clamp(gainVal, kMinGain, kMaxGain);
     draftBand_.frequency_hz = frequencyVal;
-    draftBand_.frequency_text = QString::number(frequencyVal);
+    draftBand_.frequency_text = QString::number(frequencyVal, 'g', 17);
     if (gain_applicable()) {
         draftBand_.gain_db = gainVal;
         draftBand_.gain_text = (std::trunc(gainVal) == gainVal ? QString::number(gainVal, 'f', 1) : QString::number(gainVal));
@@ -1040,7 +1043,7 @@ void EqViewModel::graphDrag(double frequencyVal, double gainVal)
 
 void EqViewModel::graphRelease()
 {
-    static_cast<void>(commitDraft());
+    if (!commitDraft() && selectedIndex_ < committedBands_.size()) cancelDraft();
 }
 
 void EqViewModel::adjustSecondaryParameter(int steps, bool shiftPressed)
