@@ -3471,8 +3471,7 @@ ApplicationWindow {
                                     { label: "CLICK", fullName: "DECLICK", glyph: "ah-declick", tint: root.autoHealModuleColors.declick },
                                     { label: "CRACKLE", fullName: "DECRACKLE", glyph: "ah-decrackle", tint: root.autoHealModuleColors.decrackle }
                                 ]
-                                // Existing 4+3 indicators only. A current diagnostic
-                                // may light its module; an observation is not applied.
+                                // Actual diagnostic processing only; no observation is applied.
                                 function activityFor(label) {
                                     if (label === "DC" && root.appRpDcModel
                                             && root.appRpDcModel.insightState === 1) return "processing"
@@ -3481,87 +3480,78 @@ ApplicationWindow {
                                     return "inactive"
                                 }
                                 function verifyIndicators() {
-                                    if (ahTopIndicators.count !== 4 || ahBottomIndicators.count !== 3
-                                        || rpWorkspaceHeading.enabled || !rpWorkspaceHeading.visible) return false
-                                    const rows = [ahTopIndicators, ahBottomIndicators]
-                                    let previousBottom = rpWorkspaceHeading.mapToItem(rpWorkspaceContent, 0, 0).y + rpWorkspaceHeading.height
-                                    for (const repeater of rows) {
-                                        let right = 0
-                                        let bottom = previousBottom
-                                        for (let i=0; i<repeater.count; ++i) {
-                                            const cell = repeater.itemAt(i)
-                                            if (!cell || !cell.visible || cell.activeFocusOnTab
-                                                || cell.activity !== activityFor(cell.label) || cell.diameter <= 0) return false
-                                            const pos = cell.mapToItem(rpWorkspaceContent, 0, 0)
-                                            if (pos.x < right-0.5 || pos.y < previousBottom-0.5
-                                                || pos.x+cell.width > width+0.5 || pos.y+cell.height > height+0.5) return false
-                                            right = pos.x+cell.width
-                                            bottom = Math.max(bottom,pos.y+cell.height)
+                                    if (ahRadialIndicators.count !== 7 || rpWorkspaceHeading.enabled
+                                        || !rpWorkspaceHeading.visible || !rpWorkspaceHeading.visualValid
+                                        || rpWorkspaceHeading.activeFocusOnTab) return false
+                                    const cells = [rpWorkspaceHeading]
+                                    for (let i=0; i<ahRadialIndicators.count; ++i) {
+                                        const cell = ahRadialIndicators.itemAt(i)
+                                        if (!cell || !cell.visible || cell.activeFocusOnTab || !cell.visualValid
+                                            || cell.activity !== activityFor(cell.label) || cell.diameter <= 0
+                                            || !Qt.colorEqual(cell.moduleTint,modules[i].tint)
+                                            || cell.diameter >= rpWorkspaceHeading.diameter) return false
+                                        cells.push(cell)
+                                    }
+                                    for (let i=0; i<cells.length; ++i) {
+                                        const a = cells[i]
+                                        const p = a.mapToItem(ahRadialPanel,0,0)
+                                        if (p.x < -0.5 || p.y < -0.5 || p.x+a.width > ahRadialPanel.width+0.5
+                                            || p.y+a.height > ahRadialPanel.height+0.5) return false
+                                        for (let j=i+1; j<cells.length; ++j) {
+                                            const b=cells[j], q=b.mapToItem(ahRadialPanel,0,0)
+                                            if (p.x < q.x+b.width-0.5 && p.x+a.width > q.x+0.5
+                                                && p.y < q.y+b.height-0.5 && p.y+a.height > q.y+0.5) return false
                                         }
-                                        previousBottom = bottom
                                     }
                                     return true
                                 }
-                                StudioButton {
-                                    id: rpWorkspaceHeading
-                                    objectName: "autoHealStart"
-                                    text: "AUTO HEAL"
+                                Item {
+                                    id: ahRadialPanel
                                     Layout.fillWidth: true
-                                    Layout.preferredHeight: 34
-                                    Layout.minimumHeight: 34
-                                    accentColor: workspaceAccentTheme.rpPrimary
-                                    // No command endpoint until full engine admission is authorized.
-                                    enabled: false
-                                    Accessible.name: "Auto Heal — not available yet"
+                                    Layout.fillHeight: true
+                                    // Three tiers; fixed context envelope remains identical to AM.
+                                    readonly property real cellWidth: Math.min(64,width/3-6)
+                                    readonly property real cellHeight: Math.min(62,(height-76)/2)
+                                    AutoHealIndicator {
+                                        id: rpWorkspaceHeading
+                                        objectName: "autoHealStart"
+                                        property string text: "AUTO HEAL"
+                                        label: text
+                                        centerText: "AH"
+                                        fullName: "Auto Heal — not available yet"
+                                        moduleTint: workspaceAccentTheme.rpPrimary
+                                        width: Math.min(76,ahRadialPanel.width/3)
+                                        height: 76
+                                        anchors.centerIn: parent
+                                        enabled: false
+                                    }
+                                    Repeater {
+                                        id: ahRadialIndicators
+                                        model: rpWorkspaceContent.modules
+                                        delegate: AutoHealIndicator {
+                                            required property var modelData
+                                            required property int index
+                                            readonly property var xFractions: [1/6,1/2,5/6,1/6,5/6,1/3,2/3]
+                                            width: ahRadialPanel.cellWidth
+                                            height: ahRadialPanel.cellHeight
+                                            x: ahRadialPanel.width*xFractions[index]-width/2
+                                            y: index<3 ? 0 : index<5 ? (ahRadialPanel.height-height)/2 : ahRadialPanel.height-height
+                                            label: modelData.label
+                                            fullName: modelData.fullName
+                                            glyph: modelData.glyph
+                                            objectName: "autoHealIndicator_" + modelData.label
+                                            activity: rpWorkspaceContent.activityFor(modelData.label)
+                                            moduleTint: modelData.tint
+                                        }
+                                    }
                                 }
                                 Label {
                                     text: "RAW → PREPARED"
                                     color: root.textSecondary
                                     font.pixelSize: 10
-                                    horizontalAlignment: Text.AlignHCenter
+                                    horizontalAlignment: Qt.AlignHCenter
                                     Layout.fillWidth: true
                                 }
-                                Row {
-                                    Layout.alignment: Qt.AlignHCenter
-                                    Layout.preferredHeight: 70
-                                    spacing: 2
-                                    Repeater {
-                                        id: ahTopIndicators
-                                        model: rpWorkspaceContent.modules.slice(0,4)
-                                        delegate: AutoHealIndicator {
-                                            required property var modelData
-                                            width: Math.floor((rpWorkspaceContent.width-6)/4)
-                                            height: 70
-                                            label: modelData.label
-                                            fullName: modelData.fullName
-                                            glyph: modelData.glyph
-                                            objectName: "autoHealIndicator_" + modelData.label
-                                            activity: rpWorkspaceContent.activityFor(modelData.label)
-                                            moduleTint: activity === "processing" ? workspaceAccentTheme.rpPrimary : modelData.tint
-                                        }
-                                    }
-                                }
-                                Row {
-                                    Layout.alignment: Qt.AlignHCenter
-                                    Layout.preferredHeight: 70
-                                    spacing: 2
-                                    Repeater {
-                                        id: ahBottomIndicators
-                                        model: rpWorkspaceContent.modules.slice(4,7)
-                                        delegate: AutoHealIndicator {
-                                            required property var modelData
-                                            width: Math.floor((rpWorkspaceContent.width-6)/4)
-                                            height: 70
-                                            label: modelData.label
-                                            fullName: modelData.fullName
-                                            glyph: modelData.glyph
-                                            objectName: "autoHealIndicator_" + modelData.label
-                                            activity: rpWorkspaceContent.activityFor(modelData.label)
-                                            moduleTint: activity === "processing" ? workspaceAccentTheme.rpPrimary : modelData.tint
-                                        }
-                                    }
-                                }
-                                Item { Layout.fillHeight: true }
                             }
                         }
                     }
