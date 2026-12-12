@@ -388,6 +388,7 @@ void install_m18_checked_source_dispatch(
 class ProjectSessionTest final : public QObject {
     Q_OBJECT
 private slots:
+    void sharedOfflinePreferencePreservesLegacyAndOneLiveRequest();
     void source_save_open_existing_fail();
     void rpRuntimePreparedCannotSaveAsUnrepairedSource();
     void rpDcPrototypeArchiveRoundtrip();
@@ -515,6 +516,39 @@ m18CanonicalWavPreferenceSurvivesSaveAsAndProjectOpen()
              M18MasterWavPreferenceCodec::default_pcm24_seed());
     QVERIFY(project::MasterOutputRatePreference::only_known_fields(
         persisted.value()->document().output));
+}
+
+void ProjectSessionTest::sharedOfflinePreferencePreservesLegacyAndOneLiveRequest()
+{
+    using namespace rgsml::app::offline;
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    QSettings settings(dir.filePath(QStringLiteral("profile.ini")),QSettings::IniFormat);
+    const auto legacy=QStringLiteral("AutoMatch/ProcessingProfile");
+    const auto global=QStringLiteral("Offline/ProcessingProfile");
+    settings.setValue(legacy,QStringLiteral("balanced"));
+    ProcessingProfilePreference owner(settings);
+    QCOMPARE(owner.key(),QStringLiteral("balanced"));
+    QVERIFY(!settings.contains(global));
+    const auto am=owner.request(), ah=owner.request();
+    QVERIFY(am==ah);
+    QVERIFY(owner.toggle(QStringLiteral("high-performance"),settings));
+    QVERIFY(am->requested()==ProcessingProfile::high_performance);
+    QVERIFY(ah->requested()==ProcessingProfile::high_performance);
+    QCOMPARE(settings.value(global).toString(),QStringLiteral("high-performance"));
+    QVERIFY(!owner.toggle(QStringLiteral("invalid"),settings));
+    QVERIFY(!owner.toggle(QStringLiteral("auto"),settings));
+    QCOMPARE(owner.key(),QStringLiteral("high-performance"));
+    ProcessingProfilePreference reopened(settings);
+    QCOMPARE(reopened.key(),QStringLiteral("high-performance"));
+    QVERIFY(owner.toggle(QStringLiteral("high-performance"),settings));
+    QVERIFY(ah->requested()==ProcessingProfile::automatic);
+    ProcessingProfilePreference automatic(settings);
+    QCOMPARE(automatic.key(),QStringLiteral("auto"));
+    QCOMPARE(settings.value(legacy).toString(),QStringLiteral("balanced"));
+    settings.setValue(global,QStringLiteral("invalid"));
+    ProcessingProfilePreference invalid(settings);
+    QCOMPARE(invalid.key(),QStringLiteral("auto"));
 }
 
 void ProjectSessionTest::autoMatchProductRouteNeverCreatesNewLegacyOnOrdinaryDefault()
