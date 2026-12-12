@@ -12,9 +12,9 @@ Item {
     readonly property bool processing: activity === "processing"
     readonly property bool applied: activity === "applied"
     readonly property real diameter: Math.max(0, Math.min(width-8,height-19))
-    readonly property bool visualValid: face.directReliefValid() && face.indicatorMode
+    readonly property bool visualValid: face.directReliefValid() && face.indicatorInputValid()
         && !face.editable && !face.endpointAvailable && face.indicatorLit === (processing || applied)
-        && Qt.colorEqual(face.accentColor,moduleTint)
+        && face.breathingArcActive === processing && Qt.colorEqual(face.accentColor,moduleTint)
     property real breath: 0.6
     implicitWidth: 54
     implicitHeight: 69
