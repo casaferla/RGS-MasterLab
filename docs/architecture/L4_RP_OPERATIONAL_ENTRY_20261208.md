@@ -766,3 +766,6 @@ CI449 exact 2b5da649ee4010c941c5aec0ba5729007dbf6d85 run 49033959810 Product PAS
 
 
 CI450 exact d856b65 failed early stationary-tooltip source contract in AuditionSourceSelector.qml (immediate hover, missing delay); use existing StudioTooltipDwell and delay 0. No bypass of gate. CI449 remains last verified green; PO physical testing underway. PO asks about main consolidation: inspection only, main ad8a51d diverged 1 commit (Stereo Imager naming), CI449 ahead 5173, V3 integration ancestor 480 behind CI449 and focused 201 ahead of that ancestor. Recommend ancestry-preserving merge via qualified integration candidate, no squash/no force/no main write before explicit ratification and compatibility review. Old draft PRs remain untouched. HOLD unchanged. [music=product-only] [rp=owner] [audit=pcm] [dsp=mbeq-editor]
+
+
+CI451 exact dd08ba81445710c67b6dabaf659cdc5f82f521cb run 49037297790 Product PASS, writer and staging identical. PO ratifies deferred ancestry-preserving main consolidation; no main write yet, physical CI449 pending. Continue global numeric review: Input Gain manual/linked three-place display, preserve native value and existing slider/wheel steps; prevent focus-only commit and use exact value on Escape; update native and UI expectations, require gain VM witness. Actual QML event coverage and other fields remain open. No HOLD or V3 changes.
