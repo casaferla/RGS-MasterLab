@@ -10,10 +10,10 @@ Popup {
     modal: false
     focus: true
     padding: 0
-    width: Math.min(458, Math.max(0, parent.width - 16))
-    x: Math.max(8, parent.width - width - 8)
+    width: Math.min(458, Math.max(0, (parent ? parent.width : 458) - 16))
+    x: Math.max(8, (parent ? parent.width : 458) - width - 8)
     y: topInset
-    height: Math.max(120, Math.min(345, parent.height - y - 8))
+    height: Math.max(120, Math.min(345, (parent ? parent.height : 447) - y - 8))
     closePolicy: Popup.CloseOnEscape
     background: Rectangle {
         radius: 7
