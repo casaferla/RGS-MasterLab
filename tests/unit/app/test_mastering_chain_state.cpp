@@ -1,4 +1,5 @@
 #include "mastering_chain_state.hpp"
+#include <rgsml/dsp/multiband_eq_defaults.hpp>
 #include "internal/l3_canonical_ordinary_additions.hpp"
 #include "internal/l3_manual_match_dsp_conflict.hpp"
 #include "internal/dsp_manual_preset_bundle.hpp"
@@ -164,6 +165,24 @@ void MasteringChainStateTest::multibandEqOrdinaryOwnerAndExactIdentity()
     QVERIFY(*restored.value()->is_bypassed(mb).value());
     QVERIFY(!MasteringChainState::restore_ordinary_instance_graph(
         reg,chainId,owner.value()->chain(),owner.value()->execution_bindings(),primary,protectedIds));
+    std::vector<Uuid> ids;
+    for(const auto& band:bands)ids.push_back(band.band_id());
+    const auto neutral=native_mbeq_neutral(ids);QVERIFY(neutral);
+    auto native=MasteringChainState::with_native_mbeq(*state.value(),mb,*neutral.value());
+    QVERIFY(native&&native.value()->native_mbeq_instance_id()==mb);
+    QVERIFY(native.value()->chain().instances().back().instance_id()==mb);
+    QVERIFY(*native.value()->is_bypassed(mb).value());
+    QVERIFY(!native.value()->is_removable_ordinary_addition(mb));
+    QVERIFY(!native.value()->prepare_ordinary_removal_state(mb));
+    auto nativePrimary=primary;nativePrimary.native_mbeq=mb;
+    auto reopened=MasteringChainState::restore_ordinary_instance_graph(
+        reg,chainId,native.value()->chain(),native.value()->execution_bindings(),nativePrimary,{});
+    QVERIFY(reopened&&reopened.value()->native_mbeq_instance_id()==mb);
+    QVERIFY(reopened.value()->execution_bindings()==native.value()->execution_bindings());
+    QVERIFY(!reopened.value()->is_removable_ordinary_addition(mb));
+    nativePrimary.native_mbeq=peq;
+    QVERIFY(!MasteringChainState::restore_ordinary_instance_graph(
+        reg,chainId,native.value()->chain(),native.value()->execution_bindings(),nativePrimary,{}));
 }
 
 void MasteringChainStateTest::ordinaryAdditionalInstancesHaveIndependentPayloadsAndEdits()
