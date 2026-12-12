@@ -2019,7 +2019,8 @@ ApplicationWindow {
                 Slider {
                     id: zoomControl
                     objectName: "waveformZoomControl"
-                    Layout.preferredWidth: 160
+                    Layout.preferredWidth: root.width < 1360 ? 100 : 160
+                    Layout.minimumWidth: 80
                     from: 0.0; to: 1.0; stepSize: 0.001
                     enabled: root.displayedWaveform.canNavigate
                     activeFocusOnTab: true
@@ -3036,7 +3037,12 @@ ApplicationWindow {
                                 return controlInset+profileStripHeight+stripGap+commonRowHeight+4
                             }
                             function verifyAmountLayout() {
-                                if (!verifyWorkspaceShellGeometry() || !realRegionPanel.verifyRegionLayout()) return false
+                                if (!verifyWorkspaceShellGeometry() || !realRegionPanel.verifyRegionLayout()) {
+                                    console.warn("Workspace geometry failure: audition=" + auditionTargetSelector.geometryWitness()
+                                        + " strip=" + realControlStrip.width + " selectorX=" + auditionTargetSelector.mapToItem(realControlStrip,0,0).x
+                                        + " fitEnd=" + (fitSourceButton.mapToItem(realControlStrip,0,0).x+fitSourceButton.width))
+                                    return false
+                                }
                                 if (commonControlShell) {
                                     if (processingProfileButtons.count !== 3 || !processingProfileRow.visible || !directMatchActions.visible
                                         || processingProfileRow.parent !== adaptiveContextWorkspace
