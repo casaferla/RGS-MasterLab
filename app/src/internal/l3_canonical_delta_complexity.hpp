@@ -63,9 +63,13 @@ struct DeltaComplexity final {std::uint32_t modules{},bands{};bool mbeq{};};
         }
         if(const auto* eq=std::get_if<dsp::MultiBandEqParameters>(&item.after)){
             const auto* old=std::get_if<dsp::MultiBandEqParameters>(&item.before);
-            if(!old||!valid_mbeq_append_delta(item.before,item.after,item.prior_bypass,item.next_bypass))return {};
+            if(!old||!valid_mbeq_reuse_delta(item.before,item.after,item.prior_bypass,item.next_bypass,
+                baseline.native_mbeq==item.instance))return {};
             out.mbeq=true;
-            out.bands+=static_cast<std::uint32_t>(eq->bands().size()-old->bands().size());
+            if(item.prior_bypass){
+                for(std::size_t i=0;i<eq->bands().size();++i)
+                    if(eq->bands()[i]!=old->bands()[i])++out.bands;
+            }else out.bands+=static_cast<std::uint32_t>(eq->bands().size()-old->bands().size());
         }
         if(const auto* deq=std::get_if<dsp::DynamicEqParameters>(&item.after)) {
             const auto* old=std::get_if<dsp::DynamicEqParameters>(&item.before);
