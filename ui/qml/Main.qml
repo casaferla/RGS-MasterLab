@@ -3894,22 +3894,15 @@ ApplicationWindow {
                     Layout.preferredWidth: 0
                     Layout.minimumHeight: 300
                     Layout.preferredHeight: 300
-                    Rectangle {
+                    StudioEditorPopup {
                         id: autoMatchResultsPanel
                         objectName: "autoMatchResultsPanel"
-                        // Compact non-modal review card; never replaces DSP workspace.
-                        parent: Overlay.overlay
-                        x: Math.max(8, parent.width - width - 12)
-                        y: Math.max(8, parent.height - height - 30)
-                        width: Math.min(520, parent.width - 24)
-                        height: Math.min(380, parent.height - 48)
+                        parent: compactEditorSlot
+                        panelAccent: workspaceAccentTheme.amPrimary
                         visible: adaptiveContextWorkspace.matching && autoMatchAmounts.resultsRequested && !!root.appAutoMatchModel
                             && (root.appAutoMatchModel.canAdopt || root.appAutoMatchModel.transferBusy
                                 || root.appAutoMatchModel.transferReady || (autoMatchAmounts.historyRequested && autoMatchAmounts.historyAvailable))
-                        z: 3
-                        radius: 6
-                        color: root.surface
-                        border.color: root.border
+                        onClosed: if (autoMatchAmounts.resultsRequested) autoMatchAmounts.closeResults()
                         ColumnLayout {
                             anchors.fill: parent
                             anchors.margins: 8
@@ -3917,14 +3910,17 @@ ApplicationWindow {
                             RowLayout {
                                 Layout.fillWidth: true
                                 Text {
-                                    text: "AUTOMATCH"
-                                    color: root.textPrimary
-                                    font.bold: true
+                                    text: "AUTOMATCH · REVIEW"
+                                    color: "#F0F6FB"
+                                    font.family: "Segoe UI"
+                                    font.pixelSize: 12
+                                    font.weight: Font.DemiBold
                                     Layout.fillWidth: true
                                 }
-                                StudioButton {
-                                    text: "Close"
+                                StudioEditorPopupClose {
+                                    objectName: "autoMatchReviewClose"
                                     onClicked: autoMatchAmounts.closeResults()
+                                    Accessible.name: "Close AutoMatch review"
                                 }
                             }
                             ScrollView {
@@ -4371,7 +4367,7 @@ ApplicationWindow {
                     objectName: "autoMatchReviewAccess"
                     text: root.appAutoMatchModel && (root.appAutoMatchModel.canAdopt || autoMatchAmounts.historyAvailable) ? "Review match"
                         : root.appAutoMatchModel && root.appAutoMatchModel.busy ? "Cancel match" : "Transfer"
-                    visible: !!root.appAutoMatchModel && (root.appAutoMatchModel.canAdopt
+                    visible: !root.endpointDirectMode && !!root.appAutoMatchModel && (root.appAutoMatchModel.canAdopt
                         || root.appAutoMatchModel.canCancel || root.appAutoMatchModel.transferBusy
                         || root.appAutoMatchModel.transferReady || autoMatchAmounts.historyAvailable)
                     enabled: visible && !root.monitorExclusive
