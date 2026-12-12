@@ -269,6 +269,9 @@ jobs:
           if (!(Select-String -Quiet -SimpleMatch 'V3_TONAL_CASCADE_NATIVE bands=' $report)) { throw 'V3_TONAL_CASCADE_NATIVE_MISSING' }
           if (!(Select-String -Quiet -SimpleMatch 'V3_TONAL_PAIR_ESCAPE projections=' $report)) { throw 'V3_TONAL_PAIR_ESCAPE_MISSING' }
           if (!(Select-String -Quiet -SimpleMatch 'V3_TONAL_PAIR_NATIVE claims=' $report)) { throw 'V3_TONAL_PAIR_NATIVE_MISSING' }
+          if (!(Select-String -Quiet -SimpleMatch 'V3_TONAL_MATCHED_CAP engine=V3 cap=4' $report)) { throw 'V3_TONAL_MATCHED_V3_MISSING' }
+          if (!(Select-String -Quiet -SimpleMatch 'V3_TONAL_MATCHED_CAP engine=V2 cap=4' $report)) { throw 'V3_TONAL_MATCHED_V2_MISSING' }
+          if (!(Select-String -Quiet -SimpleMatch 'V3_TONAL_FINE_STEP round=1' $report)) { throw 'V3_TONAL_FINE_STEP_MISSING' }
           if (!(Select-String -Quiet -SimpleMatch 'V3_TONAL_CASCADE_STEP round=1' $report)) { throw 'V3_TONAL_CASCADE_STEP_MISSING' }
           if (!(Select-String -Quiet -SimpleMatch 'V3_ITERATIVE_UNAVAILABLE claims=1 fresh=0 preserved=1' $report)) { throw 'V3_ITERATIVE_UNAVAILABLE_MISSING' }
           if (!(Select-String -Quiet -SimpleMatch 'V3_BUDGET_SWEEP cap=3 ' $report)) { throw 'V3_BUDGET_SWEEP_3_MISSING' }
