@@ -2898,10 +2898,14 @@ ApplicationWindow {
                             readonly property bool matching: activeContextMode === "GOLD_AUTOMATCH"
                             readonly property bool directMatching: matching && root.endpointDirectMode
                             readonly property bool commonControlShell: !matching || directMatching
-                            readonly property int controlInset: 7
-                            readonly property int profileStripHeight: 34
-                            readonly property int actionStripHeight: 24
-                            readonly property int stripGap: 4
+                            readonly property int controlInset: 5
+                            readonly property int profileStripHeight: commonControlShell ? 28 : 34
+                            readonly property int actionStripHeight: 22
+                            readonly property int stripGap: 2
+                            readonly property int commonDomainDiameter: 52
+                            readonly property int commonMainDiameter: 58
+                            readonly property int commonRowHeight: 72
+                            readonly property int commonMainWidth: 76
                             readonly property var domainNames: ["Tonal", "Dynamics", "Stereo", "Loudness"]
                             readonly property var domainColors: ["#4E86C6", "#C4774A", "#4A9A88", "#D3AE66"]
 
@@ -3228,9 +3232,9 @@ ApplicationWindow {
                                 spacing: adaptiveContextWorkspace.directMatching ? 4 : 2
                                 RowLayout {
                                     Layout.fillWidth: true
-                                    Layout.minimumHeight: adaptiveContextWorkspace.directMatching ? 104 : 94
-                                    Layout.preferredHeight: adaptiveContextWorkspace.directMatching ? 104 : 94
-                                    Layout.maximumHeight: adaptiveContextWorkspace.directMatching ? 104 : 94
+                                    Layout.minimumHeight: adaptiveContextWorkspace.directMatching ? adaptiveContextWorkspace.commonRowHeight : 94
+                                    Layout.preferredHeight: Layout.minimumHeight
+                                    Layout.maximumHeight: Layout.minimumHeight
                                     spacing: 8
                                     AmountControl {
                                         id: totalAmount
@@ -3241,9 +3245,9 @@ ApplicationWindow {
                                         knobName: "totalMatchAmountKnob"
                                         amountLabel: adaptiveContextWorkspace.directMatching ? "Total" : "Total Match"
                                         labelAbove: false
-                                        dialSize: adaptiveContextWorkspace.directMatching ? 74 : 66
-                                        boxWidth: adaptiveContextWorkspace.directMatching ? 74 : 62
-                                        Layout.preferredWidth: adaptiveContextWorkspace.directMatching ? 76 : 68
+                                        dialSize: adaptiveContextWorkspace.directMatching ? adaptiveContextWorkspace.commonMainDiameter : 66
+                                        boxWidth: adaptiveContextWorkspace.directMatching ? adaptiveContextWorkspace.commonMainWidth : 62
+                                        Layout.preferredWidth: adaptiveContextWorkspace.directMatching ? adaptiveContextWorkspace.commonMainWidth : 68
                                         Layout.fillHeight: true
                                     }
                                     Item {
@@ -3252,6 +3256,7 @@ ApplicationWindow {
                                         Layout.fillHeight: true
                                         Text {
                                             id: adaptiveAmountTitle
+                                            visible: !adaptiveContextWorkspace.directMatching
                                             width: parent.width
                                             y: adaptiveContextWorkspace.directMatching ? directMatchStatus.y - height - 4 : 6
                                             text: adaptiveContextWorkspace.directMatching
@@ -3290,7 +3295,7 @@ ApplicationWindow {
                                                     property alias profileButton: profilePlaceholder
                                                     property alias profileGlyph: profileIcon
                                                     readonly property bool canSelect: adaptiveContextWorkspace.directMatching && !!root.appAutoMatchModel && root.appAutoMatchModel.processingProfilesAvailable
-                                                    readonly property bool requestedSelected: canSelect && root.appAutoMatchModel.processingProfileKey === modelData.storageKey
+                                                    readonly property bool requestedSelected: adaptiveContextWorkspace.commonControlShell && !!root.appAutoMatchModel && root.appAutoMatchModel.processingProfileKey === modelData.storageKey
                                                     width: (processingProfileRow.width - 2 * processingProfileRow.spacing) / 3
                                                     height: processingProfileRow.height
                                                     StudioTooltipDwell {
@@ -3402,60 +3407,109 @@ ApplicationWindow {
                                                 else prepareAdviceDialog.open()
                                             }
                                         }
-                                        Item {
+                                        Rectangle {
                                             id: directMatchStatus
                                             objectName: "autoMatchDirectStatus"
-                                            visible: adaptiveContextWorkspace.directMatching
-                                            width: parent.width
-                                            height: 24
-                                            anchors.verticalCenter: parent.verticalCenter
-                                            anchors.verticalCenterOffset: 8
+                                            parent: adaptiveContextWorkspace.matching ? matchStatusHost : rpStatusHost
+                                            visible: adaptiveContextWorkspace.commonControlShell
+                                            anchors.fill: parent
+                                            radius: 5
                                             readonly property var vm: root.appAutoMatchModel
+                                            readonly property var dc: root.appRpDcModel
+                                            readonly property var hum: root.appRpH1Readout
+                                            readonly property bool isAm: adaptiveContextWorkspace.matching
+                                            readonly property bool working: isAm ? root.autoMatchBreathing
+                                                : (!!dc && dc.insightState === 1) || (!!hum && hum.insightState === 1)
                                             readonly property string activeDsp: vm && vm.evaluatingDspTypes ? vm.evaluatingDspTypes.join(", ") : ""
                                             readonly property string admission: vm && vm.directAdmissionText ? vm.directAdmissionText : ""
-                                            Text {
-                                                anchors.left: parent.left
-                                                anchors.right: parent.right
-                                                anchors.top: parent.top
-                                                font.pixelSize: 10
-                                                font.weight: Font.DemiBold
-                                                color: root.textPrimary
-                                                elide: Text.ElideRight
-                                                text: !directMatchStatus.vm ? "UNAVAILABLE"
-                                                    : (directMatchStatus.admission.length && directMatchStatus.vm.statusText === "READY")
-                                                        ? "NOT READY" : directMatchStatus.vm.statusText
+                                            readonly property string headline: isAm ? (!vm ? "Unavailable"
+                                                : admission.length && vm.statusText === "READY" ? "Not ready" : sentence(vm.statusText))
+                                                : !auditionSelector.rawAvailable ? "Not ready"
+                                                : working ? "Analyzing"
+                                                : (!!dc && dc.insightState === 2) || (!!hum && hum.insightState === 2) ? "Observation ready" : "Diagnostics"
+                                            readonly property string detail: isAm ? (!vm ? "" : admission.length ? admission
+                                                : (vm.elapsedTimeText || "") + (activeDsp.length ? " · " + activeDsp : ""))
+                                                : !auditionSelector.rawAvailable ? "Retained RAW required."
+                                                : !!hum && hum.insightState > 0 ? hum.statusText
+                                                : dc ? dc.statusText : "Diagnostic unavailable."
+                                            readonly property string modeDetail: isAm && autoMatchAmounts.lastEndpointIndex >= 0
+                                                ? (autoMatchAmounts.lastEndpointIndex === 0 ? "Joint" : "Sequential · " + adaptiveContextWorkspace.domainNames[autoMatchAmounts.lastEndpointIndex-1]) : ""
+                                            function sentence(value) {
+                                                return value.length ? value.charAt(0) + value.slice(1).toLowerCase() : value
                                             }
-                                            Text {
-                                                anchors.left: parent.left
-                                                anchors.right: parent.right
-                                                anchors.bottom: parent.bottom
-                                                font.pixelSize: 9
-                                                color: root.textSecondary
-                                                elide: Text.ElideRight
-                                                text: !directMatchStatus.vm ? "" : directMatchStatus.admission.length
-                                                    ? directMatchStatus.admission
-                                                    : (directMatchStatus.vm.elapsedTimeText || "")
-                                                        + (directMatchStatus.activeDsp.length ? " · " + directMatchStatus.activeDsp : "")
+                                            color: "#101D27"
+                                            border.color: working ? root.accent : "#30434E"
+                                            border.width: 1
+                                            Rectangle {
+                                                anchors.fill: parent
+                                                anchors.margins: -2
+                                                radius: 7
+                                                color: "transparent"
+                                                border.color: root.accent
+                                                border.width: 2
+                                                opacity: directMatchStatus.working ? 0.18 + 0.18*root.autoMatchBreath : 0
+                                            }
+                                            Column {
+                                                anchors.centerIn: parent
+                                                width: parent.width-10
+                                                spacing: 2
+                                                Text {
+                                                    width: parent.width
+                                                    text: directMatchStatus.headline
+                                                    font.family: "Segoe UI"
+                                                    font.pixelSize: 11
+                                                    font.weight: Font.DemiBold
+                                                    color: root.textPrimary
+                                                    horizontalAlignment: Text.AlignHCenter
+                                                    elide: Text.ElideRight
+                                                }
+                                                Text {
+                                                    width: parent.width
+                                                    text: directMatchStatus.detail
+                                                    font.family: "Segoe UI"
+                                                    font.pixelSize: 9
+                                                    color: root.textSecondary
+                                                    horizontalAlignment: Text.AlignHCenter
+                                                    wrapMode: Text.WordWrap
+                                                    maximumLineCount: 2
+                                                    elide: Text.ElideRight
+                                                    visible: text.length>0
+                                                }
+                                                Text {
+                                                    width: parent.width
+                                                    text: directMatchStatus.modeDetail
+                                                    font.pixelSize: 9
+                                                    color: root.textSecondary
+                                                    horizontalAlignment: Text.AlignHCenter
+                                                    elide: Text.ElideRight
+                                                    visible: text.length>0
+                                                }
                                             }
                                             StudioTooltipDwell { id: directMatchStatusDwell; anchors.fill: parent }
                                             ToolTip.visible: directMatchStatusDwell.ready
                                             ToolTip.delay: 0
-                                            ToolTip.text: directMatchStatus.vm ? directMatchStatus.vm.statusText
-                                                + "\n" + directMatchStatus.vm.elapsedTimeText + "\n" + directMatchStatus.activeDsp
-                                                + (directMatchStatus.admission.length ? "\n" + directMatchStatus.admission : "")
-                                                + (directMatchStatus.vm.errorText ? "\n" + directMatchStatus.vm.errorText : "") : ""
+                                            ToolTip.text: headline + "\n" + detail + (modeDetail.length ? "\n" + modeDetail : "")
+                                                + (isAm && vm && vm.errorText ? "\n" + vm.errorText : "")
                                         }
 
                                     }
                                 }
 
-                                RowLayout {
+                                GridLayout {
+                                    id: commonDomainGrid
                                     objectName: "goldAutomatchView"
-                                    Layout.fillWidth: true
+                                    columns: adaptiveContextWorkspace.directMatching ? 2 : 4
+                                    columnSpacing: 0
+                                    rowSpacing: 0
+                                    Layout.fillWidth: !adaptiveContextWorkspace.directMatching
+                                    Layout.alignment: Qt.AlignHCenter
+                                    Layout.minimumWidth: adaptiveContextWorkspace.directMatching ? 2*adaptiveContextWorkspace.commonRowHeight : 0
+                                    Layout.preferredWidth: adaptiveContextWorkspace.directMatching ? Layout.minimumWidth : -1
+                                    Layout.maximumWidth: adaptiveContextWorkspace.directMatching ? Layout.minimumWidth : 16777215
                                     Layout.fillHeight: true
-                                    Layout.minimumHeight: adaptiveContextWorkspace.directMatching ? 70 : 0
-                                    Layout.preferredHeight: adaptiveContextWorkspace.directMatching ? 70 : -1
-                                    spacing: 0
+                                    Layout.minimumHeight: adaptiveContextWorkspace.directMatching ? 2*adaptiveContextWorkspace.commonRowHeight : 0
+                                    Layout.preferredHeight: adaptiveContextWorkspace.directMatching ? Layout.minimumHeight : -1
+                                    Layout.maximumHeight: adaptiveContextWorkspace.directMatching ? Layout.minimumHeight : 16777215
                                     Repeater {
                                         id: amountDomains
                                         model: adaptiveContextWorkspace.domainNames
@@ -3470,8 +3524,11 @@ ApplicationWindow {
                                             hue: adaptiveContextWorkspace.domainColors[index]
                                             Layout.fillWidth: true
                                             Layout.fillHeight: true
-                                            Layout.minimumWidth: 52
-                                            Layout.preferredWidth: 52
+                                            dialSize: adaptiveContextWorkspace.commonDomainDiameter
+                                            boxWidth: adaptiveContextWorkspace.directMatching ? adaptiveContextWorkspace.commonRowHeight : 52
+                                            Layout.minimumWidth: adaptiveContextWorkspace.directMatching ? adaptiveContextWorkspace.commonRowHeight : 52
+                                            Layout.preferredWidth: Layout.minimumWidth
+                                            Layout.minimumHeight: adaptiveContextWorkspace.directMatching ? adaptiveContextWorkspace.commonRowHeight : 0
                                         }
                                     }
                                 }
@@ -3554,14 +3611,17 @@ ApplicationWindow {
                                     if (ahRadialIndicators.count !== 7 || rpWorkspaceHeading.enabled
                                         || !rpWorkspaceHeading.visible || !rpWorkspaceHeading.visualValid
                                         || rpWorkspaceHeading.activeFocusOnTab) return false
-                                    const cells = [rpWorkspaceHeading]
+                                    const cells = []
+                                    if (Math.abs(rpWorkspaceHeading.diameter-adaptiveContextWorkspace.commonMainDiameter)>0.5
+                                        || !directMatchStatus.visible || directMatchStatus.parent !== rpStatusHost) return false
                                     for (let i=0; i<ahRadialIndicators.count; ++i) {
                                         const cell = ahRadialIndicators.itemAt(i)
                                         if (!cell || !cell.visible || cell.activeFocusOnTab || !cell.visualValid
                                             || cell.activity !== activityFor(modules[i].label) || cell.diameter <= 0
                                             || cell.label !== displayLabel(modules[i].label)
                                             || !Qt.colorEqual(cell.moduleTint,modules[i].tint)
-                                            || cell.diameter >= rpWorkspaceHeading.diameter) return false
+                                            || Math.abs(cell.diameter-adaptiveContextWorkspace.commonDomainDiameter)>0.5
+                                            || Math.abs(cell.y-(i<3?0:ahRadialPanel.cellHeight))>0.5) return false
                                         cells.push(cell)
                                     }
                                     for (let i=0; i<cells.length; ++i) {
@@ -3577,37 +3637,52 @@ ApplicationWindow {
                                     }
                                     return true
                                 }
-                                Item {
-                                    id: ahRadialPanel
+                                RowLayout {
                                     Layout.fillWidth: true
-                                    Layout.fillHeight: true
-                                    // Three tiers; fixed context envelope remains identical to AM.
-                                    readonly property real cellWidth: Math.min(64,width/3-6)
-                                    readonly property real cellHeight: Math.min(69,(height-80)/2)
+                                    Layout.minimumHeight: adaptiveContextWorkspace.commonRowHeight
+                                    Layout.preferredHeight: Layout.minimumHeight
+                                    Layout.maximumHeight: Layout.minimumHeight
+                                    spacing: 8
                                     AutoHealIndicator {
                                         id: rpWorkspaceHeading
                                         objectName: "autoHealStart"
                                         property string text: "AutoHeal"
                                         label: text
                                         centerText: "AH"
-                                        fullName: "Auto Heal — not available yet"
+                                        fullName: "AutoHeal — not available yet"
                                         moduleTint: workspaceAccentTheme.rpPrimary
-                                        width: Math.min(76,ahRadialPanel.width/3)
-                                        height: 80
-                                        anchors.centerIn: parent
+                                        requestedDiameter: adaptiveContextWorkspace.commonMainDiameter
+                                        Layout.minimumWidth: adaptiveContextWorkspace.commonMainWidth
+                                        Layout.preferredWidth: Layout.minimumWidth
+                                        Layout.maximumWidth: Layout.minimumWidth
+                                        Layout.fillHeight: true
                                         enabled: false
                                     }
+                                    Item {
+                                        id: rpStatusHost
+                                        Layout.fillWidth: true
+                                        Layout.fillHeight: true
+                                    }
+                                }
+                                Item {
+                                    id: ahRadialPanel
+                                    Layout.fillWidth: true
+                                    Layout.minimumHeight: 2*adaptiveContextWorkspace.commonRowHeight
+                                    Layout.preferredHeight: Layout.minimumHeight
+                                    Layout.maximumHeight: Layout.minimumHeight
+                                    readonly property real cellWidth: width/4
+                                    readonly property real cellHeight: adaptiveContextWorkspace.commonRowHeight
                                     Repeater {
                                         id: ahRadialIndicators
                                         model: rpWorkspaceContent.modules
                                         delegate: AutoHealIndicator {
                                             required property var modelData
                                             required property int index
-                                            readonly property var xFractions: [1/6,1/2,5/6,1/6,5/6,1/3,2/3]
+                                            requestedDiameter: adaptiveContextWorkspace.commonDomainDiameter
                                             width: ahRadialPanel.cellWidth
                                             height: ahRadialPanel.cellHeight
-                                            x: ahRadialPanel.width*xFractions[index]-width/2
-                                            y: index<3 ? 0 : index<5 ? (ahRadialPanel.height-height)/2 : ahRadialPanel.height-height
+                                            x: index<3 ? (index+0.5)*width : (index-3)*width
+                                            y: index<3 ? 0 : height
                                             label: rpWorkspaceContent.displayLabel(modelData.label)
                                             fullName: modelData.fullName
                                             glyph: modelData.glyph
