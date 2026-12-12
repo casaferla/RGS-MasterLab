@@ -1813,6 +1813,25 @@ private slots:
         QVERIFY(unmarked);
         const canonical::EngineSeedRequest unmarkedRequest{*unmarked,48000,tonal,0.0,budget,activationPermissions,{},{}};
         QVERIFY(!canonical::stage_v2_mbeq_reuse(unmarkedRequest,*residual.value()));
+        // A manually shortened active native bank is customized, not
+        // spare optimizer capacity. An ordinary additional bank may still
+        // accept append-only reuse, as the earlier witness demonstrates.
+        const auto customNative=canonical::capture_additive_baseline(
+            base->registry,almostGraph->chain,almostGraph->bindings,primary,instance);
+        QVERIFY(customNative);
+        const canonical::EngineSeedRequest customRequest{*customNative,48000,tonal,0.0,budget,activationPermissions,{},{}};
+        QCOMPARE(canonical::v2_mbeq_reuse_capacity(customRequest),std::size_t{0});
+        QVERIFY(!canonical::stage_v2_mbeq_reuse(customRequest,*residual.value()));
+        QVERIFY(!canonical::product_delta_permitted(*customNative,*lastBand->entry.candidate,activationPermissions));
+        QVERIFY(!canonical::direct_endpoint_candidate_permitted(*customNative,*lastBand->entry.candidate,activationPermissions,tonal));
+        const auto separate=canonical::stage_v2_mbeq_seed(customRequest,*residual.value(),
+            id("be000000-0000-4000-8000-000000000795"));
+        QVERIFY(separate&&separate->entry.candidate);
+        QCOMPARE(separate->entry.candidate->chain.instances().size(),customNative->chain.instances().size()+1U);
+        const auto unchanged=std::find_if(separate->entry.candidate->bindings.begin(),
+            separate->entry.candidate->bindings.end(),[&](const auto& binding){return binding.instance_id==instance;});
+        QVERIFY(unchanged!=separate->entry.candidate->bindings.end());
+        QVERIFY(unchanged->parameters==dsp::ModuleParameterPayload{*almostEq.value()});
     }
     void multibandV2NativeFitKnownPeq() {
         namespace m10=a::m10_frozen;
