@@ -49,13 +49,16 @@ Item {
             && Math.abs(goldButton.x-processedButton.x-processedButton.width-2)<0.5
     }
     implicitWidth: content.implicitWidth
+    function geometryWitness() {
+        return JSON.stringify({width:width,implicitWidth:implicitWidth,rowWidth:content.width,source:sourceButton.x,restored:restoredButton.x,processed:processedButton.x,reference:goldButton.x,buttonWidth:sourceButton.width,valid:verifyWorkspaceTargets()})
+    }
     implicitHeight: 32
     Row {
         id: content
         anchors.verticalCenter: parent.verticalCenter
         spacing: 8
         Label {
-            width: 116
+            width: 100
             anchors.verticalCenter: parent.verticalCenter
             color: root.retainedOutsideWorkspace && root.currentTarget === "GOLD" ? signalPalette.reference : "#A3A7B6"
             font.family: "Segoe UI"
@@ -71,7 +74,7 @@ Item {
                 id: sourceButton
                 objectName: "auditionSourceButton"
                 text: "SOURCE"
-                width: 112
+                width: 86
                 contentPadding: 8
                 emphasizeSelectedText: false
                 selectedFamilyAccent: true
@@ -87,7 +90,7 @@ Item {
                 id: restoredButton
                 objectName: "auditionRestoredButton"
                 text: "RESTORED"
-                width: 112
+                width: 86
                 contentPadding: 8
                 emphasizeSelectedText: false
                 selectedFamilyAccent: true
@@ -104,7 +107,7 @@ Item {
                 id: processedButton
                 objectName: "auditionProcessedButton"
                 text: "PROCESSED"
-                width: 112
+                width: 86
                 contentPadding: 8
                 emphasizeSelectedText: false
                 selectedFamilyAccent: true
@@ -120,7 +123,7 @@ Item {
                 id: goldButton
                 objectName: "auditionGoldButton"
                 text: "REFERENCE"
-                width: 112
+                width: 86
                 contentPadding: 8
                 emphasizeSelectedText: false
                 selectedFamilyAccent: true
