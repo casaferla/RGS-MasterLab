@@ -308,6 +308,7 @@ jobs:
           if (!(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::directAutoMatchPushHasNoRotaryOrToggleMutation\(' -Quiet)) { throw 'DIRECT_PUSH_INTERACTION_WITNESS_MISSING' }
           if (!(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::autoHealInsightTapeRetainsPreviousDiagram\(' -Quiet)) { throw 'AH_INSIGHT_TAPE_WITNESS_MISSING' }
           if (!(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::permanentAuditionSlotsProjectSignalRoles\(' -Quiet)) { throw 'SIGNAL_ROLE_PROJECTION_WITNESS_MISSING' }
+          if (!(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::sharedEditorPopupGeometryAndClose\(' -Quiet)) { throw 'SHARED_EDITOR_POPUP_WITNESS_MISSING' }
       - name: Verify RP actual RAW owner diagnostic seam
         if: contains(github.event.head_commit.message, '[rp=owner]')
         shell: pwsh
