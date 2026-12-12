@@ -260,7 +260,9 @@ jobs:
           if (!(Select-String -Quiet -SimpleMatch 'V3_ADAPTIVE_SUMMARY claims=3' $report)) { throw 'V3_ADAPTIVE_CLAIMS_MISSING' }
           if (!(Select-String -Quiet -SimpleMatch 'V3_ITERATIVE_SUMMARY claims=5' $report)) { throw 'V3_ITERATIVE_CLAIMS_MISSING' }
           if (!(Select-String -Quiet -SimpleMatch 'V3_RETAINED_PEQ_PCM relative_rms=' $report)) { throw 'V3_RETAINED_PEQ_PCM_MISSING' }
+          if (!(Select-String -Quiet -SimpleMatch 'V3_RETAINED_MBEQ_PCM relative_rms=' $report)) { throw 'V3_RETAINED_MBEQ_PCM_MISSING' }
           if (!(Select-String -Quiet -SimpleMatch 'V3_RETAINED_PEQ_HOST ' $report)) { throw 'V3_RETAINED_PEQ_HOST_MISSING' }
+          if (!(Select-String -Quiet -SimpleMatch 'V3_RETAINED_MBEQ_HOST ' $report)) { throw 'V3_RETAINED_MBEQ_HOST_MISSING' }
           if (!(Select-String -Quiet -SimpleMatch 'V3_ITERATIVE_UNAVAILABLE claims=1 fresh=0 preserved=1' $report)) { throw 'V3_ITERATIVE_UNAVAILABLE_MISSING' }
           if (!(Select-String -Quiet -SimpleMatch 'V3_BUDGET_SWEEP cap=3 ' $report)) { throw 'V3_BUDGET_SWEEP_3_MISSING' }
           if (!(Select-String -Quiet -SimpleMatch 'V3_BUDGET_SWEEP cap=7 ' $report)) { throw 'V3_BUDGET_SWEEP_7_MISSING' }
