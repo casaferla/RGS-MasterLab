@@ -16,22 +16,21 @@ struct MeasuredTonalFeedback final {
     [[nodiscard]] constexpr bool authorizes_apply()const noexcept{return false;}
 };
 
-[[nodiscard]] inline std::optional<MeasuredTonalFeedback> nominate_measured_tonal_feedback(
+namespace tonal_feedback_detail {
+[[nodiscard]] inline std::optional<MeasuredTonalFeedback> nominate_from_host_evidence(
     const canonical::EngineSeedRequest& request,const m11_frozen::NativeFixedPopulation& fixed,
     const m08_frozen::AmountConfig& amount,const m10_frozen::P2NativeProductWorkerScope& owners,
-    const std::string& generation,const canonical::NativeSearchExperiment& verified,
+    const std::string& generation,const canonical::CandidateDraft& graph,
+    const canonical::NativeDraftQualification& measured,
     dsp::ModuleInstanceId instance,const std::atomic<bool>* cancellation=nullptr) {
     namespace c=canonical;
     const auto stopped=[&]{return cancellation&&cancellation->load(std::memory_order_acquire);};
     const std::array<bool,4> tonal{true,false,false,false};
-    if(stopped()||request.corrective!=tonal||!verified.host_verified_proposal_ready()||
-       !verified.selected_candidate||!verified.selected_evidence||
+    if(stopped()||request.corrective!=tonal||
        !fixed.measured_fixed_tonal_spectrum||!fixed.original_definition_authority||
        fixed.exact_definition_authority_content.empty()||
        m10_frozen::exact_original_native_definition_content(*fixed.original_definition_authority)!=fixed.exact_definition_authority_content)return {};
     const auto& base=request.baseline;
-    const auto& graph=*verified.selected_candidate;
-    const auto& measured=*verified.selected_evidence;
     const auto context=c::qualification_context(owners,fixed,generation,amount,tonal,request.independent_ceiling);
     if(!context||!measured.context||!measured.context->matches(*context)||
        measured.candidate_identity!=graph.candidate_identity||measured.pass!=c::QualificationPass::candidate||
@@ -126,5 +125,38 @@ struct MeasuredTonalFeedback final {
     }
     if(stopped())return {};
     return out;
+}
+} // namespace tonal_feedback_detail
+
+// Preserve the previously qualified, independently replayed control.
+[[nodiscard]] inline std::optional<MeasuredTonalFeedback> nominate_measured_tonal_feedback(
+    const canonical::EngineSeedRequest& request,const m11_frozen::NativeFixedPopulation& fixed,
+    const m08_frozen::AmountConfig& amount,const m10_frozen::P2NativeProductWorkerScope& owners,
+    const std::string& generation,const canonical::NativeSearchExperiment& verified,
+    dsp::ModuleInstanceId instance,const std::atomic<bool>* cancellation=nullptr) {
+    if(!verified.host_verified_proposal_ready()||!verified.selected_candidate||!verified.selected_evidence)return {};
+    return tonal_feedback_detail::nominate_from_host_evidence(request,fixed,amount,owners,generation,
+        *verified.selected_candidate,*verified.selected_evidence,instance,cancellation);
+}
+
+// During a single bounded host invocation, use only a uniquely retained
+// admissible receipt. Do not require a separate fresh replay at each step.
+[[nodiscard]] inline std::optional<MeasuredTonalFeedback> nominate_receipt_tonal_feedback(
+    const canonical::EngineSeedRequest& request,const m11_frozen::NativeFixedPopulation& fixed,
+    const m08_frozen::AmountConfig& amount,const m10_frozen::P2NativeProductWorkerScope& owners,
+    const std::string& generation,const canonical::CandidateDraft& graph,
+    const canonical::HostReceiptStore<canonical::NativeDraftQualification>& receipts,
+    const std::string& ticket,dsp::ModuleInstanceId instance,const std::atomic<bool>* cancellation=nullptr) {
+    const std::array<bool,4> tonal{true,false,false,false};
+    const auto context=canonical::qualification_context(owners,fixed,generation,amount,tonal,request.independent_ceiling);
+    if(!context||ticket.empty()||graph.candidate_identity.empty())return {};
+    const auto receipt=receipts.find_unique([&](const auto& observed){
+        return observed.ticket==ticket&&observed.candidate_identity==graph.candidate_identity&&
+            observed.context&&observed.context->matches(*context)&&
+            observed.pass==canonical::QualificationPass::candidate&&observed.admissible_diagnostic();
+    });
+    if(!receipt)return {};
+    return tonal_feedback_detail::nominate_from_host_evidence(request,fixed,amount,owners,generation,
+        graph,*receipt,instance,cancellation);
 }
 } // namespace rgsml::app::l3_automatch::engine_v3
