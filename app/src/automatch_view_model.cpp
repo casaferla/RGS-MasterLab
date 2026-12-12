@@ -271,7 +271,7 @@ QString AutoMatchViewModel::direct_admission_text()const {
     if(state==S::manual_transfer)
         return QStringLiteral("Manual transfer is not verified for direct AutoMatch.");
     if(!product_.upstream.source.has_source()||!selector_.prepared_available())
-        return QStringLiteral("Load and prepare SOURCE audio.");
+        return QStringLiteral("Load SOURCE audio.");
     if(!gold_.has_gold())return QStringLiteral("Load REFERENCE audio.");
     if(project.private_m12_audition_publication()==ProjectSessionViewModel::M12AuditionPublication::pending)
         return QStringLiteral("Wait for the current processed preview.");
