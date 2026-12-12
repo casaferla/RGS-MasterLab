@@ -1805,6 +1805,9 @@ private slots:
         QTest::newRow("retained-ts")<<true<<false<<false<<1;
         QTest::newRow("retained-deq")<<true<<false<<false<<2;
         QTest::newRow("retained-peq-deq-ts")<<true<<true<<false<<3;
+        QTest::newRow("stereo-retained-ts")<<true<<false<<false<<5;
+        QTest::newRow("stereo-retained-deq")<<true<<false<<false<<6;
+        QTest::newRow("stereo-retained-peq-deq-ts")<<true<<true<<false<<7;
     }
     void v3NativeJointKnownGainCompressor() {
         namespace m10=a::m10_frozen;
@@ -1812,6 +1815,7 @@ private slots:
         QFETCH(bool,retainedPeq);
         QFETCH(bool,retainedMbeq);
         QFETCH(int,nonlinear);
+        const bool stereoFixture=(nonlinear&4)!=0;
         auto base=canonical_fixture(false,retainedMbeq||(transientRich&&!retainedPeq));QVERIFY(base);
         if(retainedPeq){
             const auto band=dsp::EqBandParameters::create(uuid("be000000-0000-4000-8000-000000000794"),
@@ -1860,7 +1864,7 @@ private slots:
         const auto frames=core::FrameCount::create(48000*(transientRich?18:12));
         const auto block=core::FrameCount::create(4096);
         QVERIFY(fs&&frames&&block);
-        const auto format=audio::AudioFormat::create(*fs.value(),audio::ChannelLayout::MONO_C);
+        const auto format=audio::AudioFormat::create(*fs.value(),stereoFixture?audio::ChannelLayout::STEREO_LR:audio::ChannelLayout::MONO_C);
         QVERIFY(format);
         auto source=audio::AudioBuffer::create(*format.value(),audio::FrameDomainId::SOURCE_PROCESSING_RATE,
             core::FrameIndex{0},*frames.value());
@@ -1893,6 +1897,20 @@ private slots:
                     (0.18+0.025*static_cast<double>(beat%4U))*hit*(0.65*noise+0.35*tone));
             }
         }
+        if(stereoFixture){
+            // Non-identical channels: retain a correlated component and add
+            // independent broadband/tonal content with a separate envelope.
+            const auto right=source.value()->mutable_view().channel(1);QVERIFY(right);
+            std::uint32_t rightRng=0x9e3779b9U;
+            for(std::size_t i=0;i<right.value()->size();++i){
+                rightRng=1664525U*rightRng+1013904223U;
+                const double n=2.0*static_cast<double>(rightRng)/4294967295.0-1.0;
+                const double t=static_cast<double>(i)/48000.0;
+                const double env=0.55+0.35*std::sin(2.0*std::numbers::pi*0.63*t);
+                (*right.value())[i]=0.58*(*samples.value())[i]+env*(0.065*n+
+                    0.045*std::sin(2.0*std::numbers::pi*730.0*t));
+            }
+        }
         const auto empty=dsp::ProcessingChain::restore(*base->registry,base->chain.context(),1U,{});
         QVERIFY(empty);
         const auto clean=render::RenderRequest::create(source.value()->view(),source.value()->view().absolute_range(),
@@ -1910,7 +1928,7 @@ private slots:
         const auto goldRequest=render::RenderRequest::create(source.value()->view(),source.value()->view().absolute_range(),
             oracle->chain,oracle->bindings,*block.value());QVERIFY(goldRequest);
         const auto gold=render::render_preview(*goldRequest.value(),*base->registry);QVERIFY(gold);
-        const std::string fixture=nonlinear==1?"v3-joint-retained-ts":nonlinear==2?"v3-joint-retained-deq":nonlinear==3?"v3-joint-retained-peq-deq-ts":retainedMbeq?"v3-joint-retained-mbeq":retainedPeq?"v3-joint-retained-peq":transientRich?"v3-joint-transient-rich":"v3-joint-gain-compressor";
+        const std::string fixture=nonlinear==5?"v3-joint-stereo-ts":nonlinear==6?"v3-joint-stereo-deq":nonlinear==7?"v3-joint-stereo-peq-deq-ts":nonlinear==1?"v3-joint-retained-ts":nonlinear==2?"v3-joint-retained-deq":nonlinear==3?"v3-joint-retained-peq-deq-ts":retainedMbeq?"v3-joint-retained-mbeq":retainedPeq?"v3-joint-retained-peq":transientRich?"v3-joint-transient-rich":"v3-joint-gain-compressor";
         const a::OfflineProductOwnerStamp stamp{81U,82U,83U,fixture,"source",fixture,"reference"};
         const auto common=a::build_current_native_common_analysis_spec(48000,48000,true);
         QVERIFY(common);
@@ -2017,6 +2035,7 @@ private slots:
             QVERIFY(rr.receipts<=rr.claims&&rr.fresh_attempts<=1U&&!rr.cancelled);
             if(tested->nomination){
                 QCOMPARE(rr.claims,std::size_t{4});
+                if(stereoFixture)qInfo("V3_SECANT_STEREO_SUPPORT case=%d cells=%zu",nonlinear,tested->nomination->cells[2]);
                 QVERIFY(tested->nomination->predicted<tested->nomination->best_observed);
                 for(std::size_t k=0;k<base->bindings.size();++k)if(k!=0U&&k!=4U){
                     QVERIFY(tested->nomination->draft.bindings[k]==base->bindings[k]);
