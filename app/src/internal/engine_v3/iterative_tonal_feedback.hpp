@@ -179,6 +179,6 @@ struct IterativeTonalFeedback final {
     std::size_t exploration_cap,const std::atomic<bool>* cancellation=nullptr,
     TonalFeedbackCalibration calibration=TonalFeedbackCalibration::measured_offset) {
     return run_tonal_feedback_seed_bank(request,std::span<const canonical::AnchoredOrdinarySeed>{&anchor,1U},
-        fixed,amount,owners,originals,spec,generation,instance,exploration_cap,cancellation,calibration,schedule);
+        fixed,amount,owners,originals,spec,generation,instance,exploration_cap,cancellation,calibration,TonalSeedSchedule::winner_only);
 }
 } // namespace rgsml::app::l3_automatch::engine_v3
