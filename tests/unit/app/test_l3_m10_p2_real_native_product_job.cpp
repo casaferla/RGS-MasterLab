@@ -1813,6 +1813,7 @@ private slots:
         QTest::newRow("stereo-contraction-peq-deq-ts")<<true<<true<<false<<31;
         QTest::newRow("stereo-bandlimited-widening-peq-deq-ts")<<true<<true<<false<<47;
         QTest::newRow("stereo-bandlimited-anchor-recovery")<<true<<true<<false<<111;
+        QTest::newRow("stereo-bandlimited-reflected-probe")<<true<<true<<false<<239;
     }
     void v3NativeJointKnownGainCompressor() {
         namespace m10=a::m10_frozen;
@@ -1825,6 +1826,7 @@ private slots:
         const bool stereoContraction=(nonlinear&16)!=0;
         const bool stereoBandLimited=(nonlinear&32)!=0;
         const bool anchorRecovery=(nonlinear&64)!=0;
+        const bool reflectProbe=(nonlinear&128)!=0;
         auto base=canonical_fixture(false,retainedMbeq||(transientRich&&!retainedPeq));QVERIFY(base);
         if(retainedPeq){
             const auto band=dsp::EqBandParameters::create(uuid("be000000-0000-4000-8000-000000000794"),
@@ -1942,7 +1944,7 @@ private slots:
         const auto goldRequest=render::RenderRequest::create(source.value()->view(),source.value()->view().absolute_range(),
             oracle->chain,oracle->bindings,*block.value());QVERIFY(goldRequest);
         const auto gold=render::render_preview(*goldRequest.value(),*base->registry);QVERIFY(gold);
-        const std::string fixture=anchorRecovery?"v3-joint-stereo-anchor-recovery":stereoBandLimited?"v3-joint-stereo-bandlimited":stereoContraction?"v3-joint-stereo-contraction":stereoActuator?"v3-joint-stereo-actuator":nonlinear==5?"v3-joint-stereo-ts":nonlinear==6?"v3-joint-stereo-deq":nonlinear==7?"v3-joint-stereo-peq-deq-ts":nonlinear==1?"v3-joint-retained-ts":nonlinear==2?"v3-joint-retained-deq":nonlinear==3?"v3-joint-retained-peq-deq-ts":retainedMbeq?"v3-joint-retained-mbeq":retainedPeq?"v3-joint-retained-peq":transientRich?"v3-joint-transient-rich":"v3-joint-gain-compressor";
+        const std::string fixture=reflectProbe?"v3-joint-stereo-reflected":anchorRecovery?"v3-joint-stereo-anchor-recovery":stereoBandLimited?"v3-joint-stereo-bandlimited":stereoContraction?"v3-joint-stereo-contraction":stereoActuator?"v3-joint-stereo-actuator":nonlinear==5?"v3-joint-stereo-ts":nonlinear==6?"v3-joint-stereo-deq":nonlinear==7?"v3-joint-stereo-peq-deq-ts":nonlinear==1?"v3-joint-retained-ts":nonlinear==2?"v3-joint-retained-deq":nonlinear==3?"v3-joint-retained-peq-deq-ts":retainedMbeq?"v3-joint-retained-mbeq":retainedPeq?"v3-joint-retained-peq":transientRich?"v3-joint-transient-rich":"v3-joint-gain-compressor";
         const a::OfflineProductOwnerStamp stamp{81U,82U,83U,fixture,"source",fixture,"reference"};
         const auto common=a::build_current_native_common_analysis_spec(48000,48000,true);
         QVERIFY(common);
@@ -2059,11 +2061,20 @@ private slots:
             const std::vector<std::vector<double>> alternatives=anchorRecovery?
                 std::vector<std::vector<double>>{{0.0,0.0,0.0,0.5,-0.5},{-0.5,0.0,0.0,-0.5,0.5}}:
                 std::vector<std::vector<double>>{};
+            if(reflectProbe){
+                std::vector<int> signs(axes,1);signs[3]=-1;
+                const auto reflected=v3::multi_secant_probes(*base,*stereoCenter,*stereoInv,radii,signs);
+                QVERIFY(reflected&&reflected->size()==axes+1U);
+                const auto& m=std::get<dsp::StereoMsParameters>((*reflected)[4].bindings[5].parameters);
+                QVERIFY(std::abs(m.side_gain_db()-(0.25-radii[3]))<1e-8);
+                QCOMPARE(m.low_band_width_percent(),45.0);
+                signs[3]=0;QVERIFY(!v3::multi_secant_probes(*base,*stereoCenter,*stereoInv,radii,signs));
+            }
             const auto result=v3::run_multi_secant_round(*base,*stereoCenter,*stereoInv,radii,allow,owners,*pair.value(),
-                *fixed,spec,generation,amount,requested,0.0,nullptr,alternatives);
+                *fixed,spec,generation,amount,requested,0.0,nullptr,alternatives,reflectProbe);
             QVERIFY(result&&!result->authorizes_apply()&&result->active_retained==3U);
             const auto& rr=result->result;
-            QVERIFY(rr.claims>=1U&&rr.claims<=axes+2U+alternatives.size()&&rr.trials.size()==rr.claims);
+            QVERIFY(rr.claims>=1U&&rr.claims<=axes+2U+alternatives.size()+(reflectProbe?1U:0U)&&rr.trials.size()==rr.claims);
             QVERIFY(rr.receipts<=rr.claims&&rr.fresh_attempts<=1U&&!rr.cancelled);
             QCOMPARE(result->trial_safety.size(),rr.trials.size());
             if(rr.receipts>=axes+1U)QVERIFY(result->swapped_ticket_refused);
@@ -2077,7 +2088,13 @@ private slots:
             }
             qInfo("V3_STEREO_ANCHOR case=%d attempts=%zu index=%d cap=%zu",
                 nonlinear,result->anchor_attempts,result->anchor_index?static_cast<int>(*result->anchor_index):-1,
-                axes+2U+alternatives.size());
+                axes+2U+alternatives.size()+(reflectProbe?1U:0U));
+            QVERIFY(result->reflection_attempts<=(reflectProbe?1U:0U));
+            std::size_t reflectedAxes=0U;
+            for(int sign:result->probe_signs){QVERIFY(sign==1||sign==-1);if(sign==-1)++reflectedAxes;}
+            QVERIFY(reflectedAxes<=result->reflection_attempts);
+            qInfo("V3_STEREO_REFLECTION case=%d attempts=%zu admitted_axes=%zu side_sign=%d",
+                nonlinear,result->reflection_attempts,reflectedAxes,result->probe_signs.size()>3U?result->probe_signs[3]:0);
             for(std::size_t k=0;k<result->trial_safety.size();++k){
                 const auto& d=result->trial_safety[k];
                 qInfo("V3_STEREO_ACTUATOR_SAFETY case=%d trial=%zu available=%d peak=%d protected=%d stereo=%d peak_reason=%d protected_reason=%d stereo_reason=%d low_end=%d linear_peak=%.12g",
@@ -2093,7 +2110,9 @@ private slots:
                         nonlinear,k,j,std::string(a::m07_frozen::kBindings[j].binding_id).c_str(),d.protected_vetoes[j]);
             }
             if(result->nomination){
-                QCOMPARE(rr.claims,result->anchor_attempts+axes+1U);
+                QCOMPARE(rr.claims,result->anchor_attempts+axes+1U+result->reflection_attempts);
+                for(std::size_t j=0;j<result->probe_signs.size();++j)if(result->probe_signs[j]<0)
+                    QVERIFY(result->nomination->fractions[j]<=0.0);
                 QVERIFY(result->nomination->fractions.size()==axes&&result->nomination->projections<=16U*axes);
                 if(stereoBandLimited)qInfo("V3_STEREO_BANDLIMITED_LOW_WIDTH fraction=%.12g",result->nomination->fractions[4]);
                 QVERIFY(result->nomination->cells[2]>0U);
