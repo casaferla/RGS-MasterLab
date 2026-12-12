@@ -32,7 +32,7 @@ namespace rgsml::app::l3_automatch::canonical {
                     before[i].user_bypass(),after[i].user_bypass());
             if(neutral){
                 if(!permissions.allow_existing_activation)return false;
-            }else if(!permissions.allow_existing_band_addition||
+            }else if(baseline.native_mbeq==before[i].instance_id()||!permissions.allow_existing_band_addition||
                !valid_mbeq_append_delta(baseline.bindings[i].parameters,candidate.bindings[i].parameters,
                    before[i].user_bypass(),after[i].user_bypass()))return false;
             if(!used)used=seed_protected_ids(baseline,{});
