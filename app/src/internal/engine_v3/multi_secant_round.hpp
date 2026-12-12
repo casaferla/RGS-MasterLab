@@ -11,10 +11,13 @@ struct MultiSecantTrialSafety final {
     int peak_reason{-1},protected_reason{-1},stereo_reason{-1},low_end_ordinal{-1};
     std::array<std::size_t,27> protected_vetoes{};
     std::optional<double> full_peak;
+    std::array<std::optional<double>,4> domain_loss{};
 };
 struct MultiSecantRound final {
     std::vector<MultiSecantTrialSafety> trial_safety;
     bool swapped_ticket_refused{};
+    std::size_t anchor_attempts{};
+    std::optional<std::size_t> anchor_index;
     AdaptiveGainRound result;
     std::optional<MultiSecantNomination> nomination;
     std::array<std::optional<double>,4> measured_domain_loss{};
@@ -23,23 +26,25 @@ struct MultiSecantRound final {
 };
 
 [[nodiscard]] inline std::optional<MultiSecantRound> run_multi_secant_round(
-    const canonical::Baseline& baseline,const canonical::CandidateDraft& center,
-    const canonical::CoordinateInventory& inventory,const std::vector<double>& radii,
+    const canonical::Baseline& baseline,const canonical::CandidateDraft& initial_center,
+    const canonical::CoordinateInventory& initial_inventory,const std::vector<double>& radii,
     const canonical::SeedPermissions& permissions,
     const m10_frozen::P2NativeProductWorkerScope& owners,const OriginalPreparedReferenceNativeFacts& originals,
     const m11_frozen::NativeFixedPopulation& fixed,const ProductNativeOnePassSpec& spec,
     const std::string& generation,const m08_frozen::AmountConfig& amount,
     const std::array<bool,4>& requested,double ceiling,
-    const std::atomic<bool>* cancellation=nullptr) {
+    const std::atomic<bool>* cancellation=nullptr,
+    const std::vector<std::vector<double>>& fallback_fractions={}) {
     namespace c=canonical;
     const auto stopped=[&]{return cancellation&&cancellation->load(std::memory_order_acquire);};
-    const auto n=inventory.bindings.size();
-    if(stopped()||n<2U||n>8U||radii.size()!=n||baseline.inventory.has_p2())return {};
+    const auto n=initial_inventory.bindings.size();
+    if(stopped()||n<2U||n>8U||radii.size()!=n||baseline.inventory.has_p2()||fallback_fractions.size()>2U)return {};
+    auto center=initial_center;auto inventory=initial_inventory;
     const auto context=c::qualification_context(owners,fixed,generation,amount,requested,ceiling);
     const auto gate=m11_frozen::assess_native_fixed_targets(fixed,amount,requested);
     if(!context||!gate.valid_current)return {};
     const auto allowed=c::direct_endpoint_permissions(permissions,gate.corrective);
-    const auto graphs=multi_secant_probes(baseline,center,inventory,radii);
+    auto graphs=multi_secant_probes(baseline,center,inventory,radii);
     if(!graphs||center.chain.instances().size()!=baseline.chain.instances().size())return {};
     std::vector<std::size_t> editable;
     for(const auto& binding:inventory.bindings){
@@ -56,8 +61,9 @@ struct MultiSecantRound final {
     const auto fixedCost=m10_frozen::diagnostic_native_target_loss(fixed,fixed.measured_fixed,amount,gate.corrective);
     const auto fixedBalanced=m10_frozen::balanced_native_target_loss(fixedCost,fixedCost);
     if(!fixedBalanced)return {};
-    c::HostTrialBudget budget(n+2U);
-    c::HostReceiptStore<c::NativeDraftQualification> receipts(n+2U);
+    const auto cap=n+2U+fallback_fractions.size();
+    c::HostTrialBudget budget(cap);
+    c::HostReceiptStore<c::NativeDraftQualification> receipts(cap);
     using Receipt=c::HostReceiptStore<c::NativeDraftQualification>::Receipt;
     auto& out=run.result;
     std::vector<m10_frozen::ExactCacheBytes> seen;
@@ -85,6 +91,7 @@ struct MultiSecantRound final {
             }
             if(evidence->protection_shadow)diagnostic.protected_vetoes=evidence->protection_shadow->strict_vetoes;
             diagnostic.full_peak=evidence->full_m16_peak;
+            diagnostic.domain_loss=evidence->target.domain_loss;
             row.measured=evidence->target.valid_measured();
             row.balanced_target=m10_frozen::balanced_native_target_loss(fixedCost,evidence->target);
             if(evidence->admissible_diagnostic()){
@@ -97,13 +104,33 @@ struct MultiSecantRound final {
         out.claims=budget.issued();out.receipts=receipts.size();
         if(stopped()){out.cancelled=true;out.selected.reset();out.fresh.reset();}
     };
-    const auto anchor=measure(center);
+    auto anchor=measure(center);
+    run.anchor_attempts=out.trials.size();
+    // Bounded opt-in fallback. Reject-only evidence never enters the model.
+    // Each new anchor must have a fresh, authorized coordinate inventory;
+    // no duplicate render and no expansion of the original permission set.
+    std::vector<c::CoordinateRequest> requests;
+    for(const auto& binding:initial_inventory.bindings)requests.push_back(binding.request);
+    for(const auto& fractions:fallback_fractions){
+        if(anchor||stopped())break;
+        auto alternative=multi_secant_draft(baseline,initial_center,initial_inventory,radii,fractions);
+        if(!alternative||!c::direct_endpoint_candidate_permitted(baseline,*alternative,allowed,gate.corrective))continue;
+        auto alternative_inventory=c::search_coordinates(baseline,*alternative,requests,initial_inventory.sample_rate,allowed);
+        if(!alternative_inventory)continue;
+        auto alternative_graphs=multi_secant_probes(baseline,*alternative,*alternative_inventory,radii);
+        if(!alternative_graphs||std::any_of(alternative_graphs->begin(),alternative_graphs->end(),[&](const auto& d){
+            return std::find(seen.begin(),seen.end(),d.candidate_identity)!=seen.end()||
+                !c::direct_endpoint_candidate_permitted(baseline,d,allowed,gate.corrective);}))continue;
+        anchor=measure(*alternative);run.anchor_attempts=out.trials.size();
+        if(anchor){center=std::move(*alternative);inventory=std::move(*alternative_inventory);graphs=std::move(alternative_graphs);}
+    }
     if(!anchor||stopped()){finish();return run;}
+    run.anchor_index=out.trials.size()-1U;
     const c::EngineFinalProposal initial{{center,anchor->ticket},{center,anchor->ticket},inventory};
     const auto assessed=c::assess_host_final_proposal(initial,baseline,owners,fixed,*context,allowed,receipts);
     if(!assessed)return {};
     auto best=assessed->anchor_total;auto bestDraft=center;Receipt bestReceipt=anchor;
-    std::size_t bestIndex=0U;out.trials[0].diagnostic_total=best.total;
+    std::size_t bestIndex=*run.anchor_index;out.trials[bestIndex].diagnostic_total=best.total;
     const auto consider=[&](const c::CandidateDraft& draft,const Receipt& receipt)->bool{
         if(!receipt)return true;
         const c::EngineFinalProposal offer{{center,anchor->ticket},{draft,receipt->ticket},inventory};
@@ -130,7 +157,7 @@ struct MultiSecantRound final {
         if(!run.swapped_ticket_refused)return {};
         run.nomination=nominate_multi_secant(baseline,center,inventory,radii,allowed,owners,fixed,
             *context,receipts,tickets,cancellation);
-        if(run.nomination&&!stopped()){
+        if(run.nomination&&!stopped()&&std::find(seen.begin(),seen.end(),run.nomination->draft.candidate_identity)==seen.end()){
             const auto extra=measure(run.nomination->draft);
             if(!stopped()&&!consider(run.nomination->draft,extra))return {};
         }
