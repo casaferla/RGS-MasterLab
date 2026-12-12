@@ -14846,6 +14846,31 @@ void ProjectSessionTest::all_expanded_ordinary_editor_families_archive_roundtrip
     const auto saved=load_project(again);QVERIFY(saved);
     const auto decoded=can::stage_expanded_ordinary_project_restore(*saved.value(),reopened.masteringChainState->registry_snapshot());
     QVERIFY(decoded&&decoded->execution_bindings()==expected&&decoded->native_mbeq_instance_id()==native);
+    // Exercise the complementary active native-bank archive path through
+    // the real editor owner, not just the default bypassed archive.
+    reopened.adapterModel->selectModuleByInstanceId(QString::fromStdString(native.to_string()));
+    auto* activeNativeEditor=reopened.adapterModel->active_module();QVERIFY(activeNativeEditor);
+    QVERIFY(activeNativeEditor->bypass_supported()&&activeNativeEditor->bypass());
+    activeNativeEditor->setBypass(false);
+    QVERIFY(!activeNativeEditor->bypass());
+    QVERIFY(!*reopened.masteringChainState->is_bypassed(native).value());
+    const auto activeExpected=reopened.masteringChainState->execution_bindings();
+    const auto activePath=dir.filePath(QStringLiteral("expanded-all-native-active.rgsml"));
+    reopened.project.saveProjectAs(QUrl::fromLocalFile(activePath));
+    QVERIFY2(QFileInfo::exists(activePath),qPrintable(reopened.project.error_message()));
+    Session activeReopened({},true);QVERIFY(enable(activeReopened));
+    activeReopened.project.openProject(QUrl::fromLocalFile(activePath));
+    QVERIFY2(activeReopened.project.error_message().isEmpty(),qPrintable(activeReopened.project.error_message()));
+    QVERIFY(!activeReopened.project.degraded());
+    QVERIFY(activeReopened.masteringChainState->native_mbeq_instance_id()==native);
+    QVERIFY(!activeReopened.masteringChainState->is_removable_ordinary_addition(native));
+    QVERIFY(!*activeReopened.masteringChainState->is_bypassed(native).value());
+    QVERIFY(activeReopened.masteringChainState->execution_bindings()==activeExpected);
+    activeReopened.adapterModel->selectModuleByInstanceId(QString::fromStdString(native.to_string()));
+    auto* restoredEditor=activeReopened.adapterModel->active_module();QVERIFY(restoredEditor);
+    QVERIFY(restoredEditor->eq_view_model()&&restoredEditor->eq_view_model()->is_multiband());
+    QCOMPARE(restoredEditor->eq_view_model()->band_count(),32);
+    QVERIFY(!restoredEditor->bypass());
     // Without C01/C00 factories or native editor owner, refuse atomically.
     Session unavailable;
     unavailable.source.selectSource(QUrl::fromLocalFile(source));
