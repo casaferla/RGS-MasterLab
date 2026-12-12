@@ -1,6 +1,7 @@
 #pragma once
 #include "rp_dehum_gq_native_study.hpp"
 #include "rp_dehum_ap2_leased_pair.hpp"
+#include "rp_native_pcm_digest.hpp"
 #include "../../../dsp/src/internal/dehum_reference_review.hpp"
 
 namespace rgsml::app::internal {
@@ -13,6 +14,12 @@ public:
         dsp::internal::DehumReferenceReviewRoute route;
         std::size_t ordinal;
         std::uint64_t revision;
+    };
+    struct MonitoringIdentity final {
+        std::size_t begin,end,channels;
+        std::uint64_t native_rate;
+        double common_gain;
+        RpNativePcmDigest a_digest,b_digest;
     };
     RpDehumAP2NativePair(const RpDehumAP2NativePair&)=delete;
     RpDehumAP2NativePair& operator=(const RpDehumAP2NativePair&)=delete;
@@ -35,15 +42,26 @@ public:
         if(!route_||!current(selector,source,fanout,revision))return {};
         return ClassifiedOrigin{*route_,pair_.ordinal(),revision};
     }
+    // Digests are of the actual common-gain monitoring crops, not the
+    // unscaled full-tap candidate. Geometry is an inseparable receipt.
+    [[nodiscard]] std::optional<MonitoringIdentity> current_monitoring_identity(
+        const RpDehumGQNativeTap::Selector& selector,const SourceSelectionViewModel& source,
+        const RpDehumGQNativeTap::Fanout& fanout,std::uint64_t revision)const
+    {
+        if(!current_classified_origin(selector,source,fanout,revision))return {};
+        return identity_;
+    }
 private:
     friend class RpDehumAP2Request;
     RpDehumAP2NativePair(RpDehumGQNativeTap tap,std::shared_ptr<const std::atomic<bool>> live,
-        DehumAP2LeasedPair pair,std::optional<dsp::internal::DehumReferenceReviewRoute> route)
-        :tap_(std::move(tap)),live_(std::move(live)),pair_(std::move(pair)),route_(route){}
+        DehumAP2LeasedPair pair,std::optional<dsp::internal::DehumReferenceReviewRoute> route,
+        std::optional<MonitoringIdentity> identity)
+        :tap_(std::move(tap)),live_(std::move(live)),pair_(std::move(pair)),route_(route),identity_(identity){}
     RpDehumGQNativeTap tap_;
     std::shared_ptr<const std::atomic<bool>> live_;
     DehumAP2LeasedPair pair_;
     std::optional<dsp::internal::DehumReferenceReviewRoute> route_;
+    std::optional<MonitoringIdentity> identity_;
 };
 // Captured on the owner thread; owns the exact already-admitted study
 // and plan bank. Build can run on a worker; no owner calls during build.
@@ -81,7 +99,27 @@ public:
             leftContext,rightContext,commonGain,true,true,true,
             renderCap,validationCap,projectionCap,cancellation);
         if(!pair||stopped())return {};
-        return RpDehumAP2NativePair{tap_,live_,std::move(*pair),route_};
+        std::optional<RpDehumAP2NativePair::MonitoringIdentity> identity;
+        if(route_){
+            const auto& monitor=pair->monitoring();
+            if(monitor.a.size()!=channels||monitor.b.size()!=channels||monitor.end<=monitor.begin)return {};
+            std::array<std::span<const double>,2> aa{},bb{};
+            for(std::size_t ch=0;ch<channels;++ch){
+                if(monitor.a[ch].size()!=monitor.end-monitor.begin||
+                   monitor.b[ch].size()!=monitor.end-monitor.begin)return {};
+                aa[ch]=monitor.a[ch];bb[ch]=monitor.b[ch];
+            }
+            const auto a=rp_native_planar_pcm_sha256_v1(
+                std::span<const std::span<const double>>(aa).first(channels),cancellation);
+            if(!a||stopped())return {};
+            const auto b=rp_native_planar_pcm_sha256_v1(
+                std::span<const std::span<const double>>(bb).first(channels),cancellation);
+            if(!b||stopped())return {};
+            identity=RpDehumAP2NativePair::MonitoringIdentity{monitor.begin,monitor.end,
+                channels,monitor.native_rate,monitor.common_gain,*a,*b};
+        }
+        if(stopped())return {};
+        return RpDehumAP2NativePair{tap_,live_,std::move(*pair),route_,identity};
     }
 private:
     friend class RpDehumGQCoordinator;
