@@ -20,6 +20,7 @@ private slots:
     void autoMatchGlowTracksRolesWithoutSelectingRows();
     void extraDspRemovalControlKeepsStatusGeometryAndRequiresConfirmation();
     void directAutoMatchPushHasNoRotaryOrToggleMutation();
+    void autoHealInsightAdaptsToCompactViewport();
 };
 
 void NumericFocusTest::sharedNumericFocusAndReplacement()
@@ -554,6 +555,73 @@ Window {
     QCOMPARE(owner->property("commands").toInt(),3);
     QCOMPARE(owner->property("toggles").toInt(),0);
     QCOMPARE(owner->property("edits").toInt(),0);
+    window->close();
+}
+
+void NumericFocusTest::autoHealInsightAdaptsToCompactViewport()
+{
+    QQmlEngine engine;
+    engine.addImportPath(QLibraryInfo::path(QLibraryInfo::QmlImportsPath));
+    QQmlComponent component{&engine};
+    component.setData(R"qml(
+import QtQuick
+import QtQuick.Window
+import Rgsml.Ui 1.0
+Window {
+    width: 740; height: 420; visible: false
+    property int observation: 2
+    QtObject {
+        id: observationModel
+        property int insightState: parentWindow.observation
+        property string statusText: "DC: measured - no correction"
+        property string measurementText: "L: 0.0001 FS"
+    }
+    id: parentWindow
+    AutoHealEditor {
+        objectName: "testAutoHealEditor"
+        anchors.fill: parent
+        dcModel: observationModel
+    }
+}
+)qml",QUrl{QStringLiteral("qrc:/rgsml/tests/autoheal-insight.qml")});
+    QScopedPointer<QObject> owner{component.create()};
+    QVERIFY2(owner,qPrintable(component.errorString()));
+    auto* window=qobject_cast<QQuickWindow*>(owner.data());
+    QVERIFY(window);
+    auto* editor=window->findChild<QQuickItem*>(QStringLiteral("testAutoHealEditor"));
+    auto* primary=window->findChild<QQuickItem*>(QStringLiteral("autoHealMathInsightDiagram"));
+    auto* context=window->findChild<QQuickItem*>(QStringLiteral("autoHealMathInsightContext"));
+    auto* tabs=window->findChild<QQuickItem*>(QStringLiteral("autoHealMathInsightPageTabs"));
+    auto* interpretation=window->findChild<QQuickItem*>(QStringLiteral("autoHealInsightInterpretationPage"));
+    auto* measurement=window->findChild<QQuickItem*>(QStringLiteral("autoHealInsightMeasurementPage"));
+    QVERIFY(editor&&primary&&context&&tabs&&interpretation&&measurement);
+    window->show();
+    QTRY_VERIFY(editor->property("compactDcInsight").toBool()&&tabs->isVisible());
+    QTRY_VERIFY(primary->isVisible()&&!context->isVisible());
+    QTRY_VERIFY(primary->property("source").toUrl().toString().endsWith(QStringLiteral("DC-01.svg")));
+    const auto click=[&](QQuickItem* item){
+        QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,
+            item->mapToScene(QPointF(item->width()/2,item->height()/2)).toPoint());
+    };
+    click(interpretation);
+    QTRY_VERIFY(editor->property("compactContextPage").toBool());
+    QTRY_VERIFY(primary->isVisible()&&primary->property("source").toUrl().toString().endsWith(QStringLiteral("DC-03-compact.svg")));
+    QTRY_VERIFY(primary->property("paintedWidth").toDouble()>=360.0);
+    QTRY_VERIFY(primary->property("paintedHeight").toDouble()>=135.0);
+    QVariant check;
+    QVERIFY(QMetaObject::invokeMethod(editor,"verifyLayout",Q_RETURN_ARG(QVariant,check))&&check.toBool());
+    click(measurement);
+    QTRY_VERIFY(!editor->property("compactContextPage").toBool());
+    window->resize(1520,1000);
+    QTRY_VERIFY(!editor->property("compactDcInsight").toBool()&&!tabs->isVisible()&&context->isVisible());
+    QVERIFY(QMetaObject::invokeMethod(editor,"verifyLayout",Q_RETURN_ARG(QVariant,check))&&check.toBool());
+    window->resize(740,420);
+    QTRY_VERIFY(tabs->isVisible());
+    click(interpretation);
+    QTRY_VERIFY(editor->property("compactContextPage").toBool());
+    QVERIFY(window->setProperty("observation",1));
+    QTRY_VERIFY(!tabs->isVisible()&&!context->isVisible()&&!editor->property("contextPage").toBool());
+    QTRY_VERIFY(primary->property("source").toUrl().toString().endsWith(QStringLiteral("DC-01.svg")));
     window->close();
 }
 
