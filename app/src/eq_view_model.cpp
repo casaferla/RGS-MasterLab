@@ -284,7 +284,9 @@ QString EqViewModel::gain_text() const
 
 QString EqViewModel::q_text() const
 {
-    return draftBand_.q_text;
+    // Keep typed raw text (including invalid syntax) while editing. All
+    // programmatic displays use fixed width without altering stored Q.
+    return draftBand_.q_text_is_user_input ? draftBand_.q_text : QString::number(draftBand_.q, 'f', 3);
 }
 
 QString EqViewModel::shelf_slope_text() const
@@ -648,10 +650,12 @@ void EqViewModel::setFilter(const QString& filterStr)
         draftBand_.gain_text = QStringLiteral("0.0");
         draftBand_.q = 0.707;
         draftBand_.q_text = QStringLiteral("0.707");
+        draftBand_.q_text_is_user_input = false;
         break;
     case dsp::EqFilterType::NOTCH:
         draftBand_.q = 0.707;
         draftBand_.q_text = QStringLiteral("0.707");
+        draftBand_.q_text_is_user_input = false;
         break;
     case dsp::EqFilterType::LOW_SHELF:
     case dsp::EqFilterType::HIGH_SHELF:
@@ -844,7 +848,7 @@ void EqViewModel::setDraftGain(double gainVal)
 
 void EqViewModel::setDraftQ(double qVal)
 {
-    setDraftQText(QString::number(qVal));
+    set_draft_q_text(QString::number(qVal), false);
 }
 
 void EqViewModel::setDraftShelfSlope(double shelfSlopeVal)
@@ -899,6 +903,12 @@ void EqViewModel::setDraftGainText(const QString& text)
 
 void EqViewModel::setDraftQText(const QString& text)
 {
+    set_draft_q_text(text, true);
+}
+
+void EqViewModel::set_draft_q_text(const QString& text, bool userInput)
+{
+    draftBand_.q_text_is_user_input = userInput;
     draftBand_.q_text = text;
     bool ok = false;
     const double val = text.toDouble(&ok);
@@ -1027,6 +1037,7 @@ bool EqViewModel::commitDraft()
     draftBand_.frequency_text = QString::number(draftBand_.frequency_hz);
     draftBand_.gain_text = (std::trunc(draftBand_.gain_db) == draftBand_.gain_db ? QString::number(draftBand_.gain_db, 'f', 1) : QString::number(draftBand_.gain_db));
     draftBand_.q_text = QString::number(draftBand_.q);
+    draftBand_.q_text_is_user_input = false;
     draftBand_.shelf_slope_text = QString::number(draftBand_.shelf_slope);
 
     update_response_grid();
@@ -1080,6 +1091,7 @@ void EqViewModel::adjustSecondaryParameter(int steps, bool shiftPressed)
         newQ = std::clamp(newQ, kMinQ, kMaxQ);
         draftBand_.q = newQ;
         draftBand_.q_text = QString::number(newQ, 'f', 3);
+        draftBand_.q_text_is_user_input = false;
         break;
     }
     case dsp::EqFilterType::LOW_SHELF:
