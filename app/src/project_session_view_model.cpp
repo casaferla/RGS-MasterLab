@@ -2430,7 +2430,7 @@ bool ProjectSessionViewModel::private_canonical_clean_route_available(bool expan
     const auto& ids=livePrimary.ids;
     return canonical::capture_additive_baseline(masteringChainState_->registry_snapshot(),
         masteringChainState_->chain(),masteringChainState_->execution_bindings(),
-        {ids.gain,ids.eq,ids.dynamic_eq,ids.transient,ids.compressor,ids.stereo,ids.p2}).has_value();
+        {ids.gain,ids.eq,ids.dynamic_eq,ids.transient,ids.compressor,ids.stereo,ids.p2},ids.native_mbeq).has_value();
 }
 
 bool ProjectSessionViewModel::can_change_private_canonical_history(bool redo,std::uint64_t physicalEpoch) const
