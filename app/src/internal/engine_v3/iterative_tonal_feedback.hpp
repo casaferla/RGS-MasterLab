@@ -12,6 +12,8 @@ struct IterativeTonalFeedback final {
     std::vector<TonalFeedbackTrial> trials;
     std::vector<MeasuredTonalFeedback> nominations;
     std::optional<std::size_t> selected;
+    std::optional<std::size_t> selected_seed;
+    std::size_t seed_claims{};
     std::optional<canonical::FreshNativeReplay> fresh;
     std::size_t claims{},receipts{},fresh_attempts{};
     TonalFeedbackStop stop{TonalFeedbackStop::unavailable};
@@ -24,8 +26,8 @@ struct IterativeTonalFeedback final {
 // Qualification-only host loop. Fixed target, owner, original inventory,
 // comparison cost and permissions never change across rounds. Fresh replay
 // is reserved once, after strict measured selection, not per incumbent.
-[[nodiscard]] inline std::optional<IterativeTonalFeedback> run_iterative_tonal_feedback(
-    const canonical::EngineSeedRequest& request,const canonical::AnchoredOrdinarySeed& anchor,
+[[nodiscard]] inline std::optional<IterativeTonalFeedback> run_tonal_feedback_seed_bank(
+    const canonical::EngineSeedRequest& request,std::span<const canonical::AnchoredOrdinarySeed> seeds,
     const m11_frozen::NativeFixedPopulation& fixed,const m08_frozen::AmountConfig& amount,
     const m10_frozen::P2NativeProductWorkerScope& owners,const OriginalPreparedReferenceNativeFacts& originals,
     const ProductNativeOnePassSpec& spec,const std::string& generation,dsp::ModuleInstanceId instance,
@@ -35,9 +37,10 @@ struct IterativeTonalFeedback final {
     const auto stopped=[&]{return cancellation&&cancellation->load(std::memory_order_acquire);};
     const std::array<bool,4> tonal{true,false,false,false};
     if(stopped()||(calibration!=TonalFeedbackCalibration::measured_offset&&calibration!=TonalFeedbackCalibration::model_only)||exploration_cap<1U||exploration_cap>5U||request.corrective!=tonal||
-       !anchor.entry.candidate||anchor.anchor.center_identity!=anchor.entry.candidate->candidate_identity)return {};
+       seeds.empty()||seeds.size()>2U||seeds.size()>exploration_cap)return {};
+    for(const auto& seed:seeds)
+        if(!seed.entry.candidate||seed.anchor.center_identity!=seed.entry.candidate->candidate_identity)return {};
     const auto& base=request.baseline;
-    const auto& center=*anchor.entry.candidate;
     const auto context=c::qualification_context(owners,fixed,generation,amount,tonal,request.independent_ceiling);
     const auto assessment=m11_frozen::assess_native_fixed_targets(fixed,amount,tonal);
     if(!context||!assessment.valid_current||assessment.corrective!=tonal||assessment.all_requested_targets_met)return {};
@@ -70,18 +73,39 @@ struct IterativeTonalFeedback final {
     };
     const auto finish=[&]{
         out.claims=budget.issued();out.receipts=receipts.size();
-        if(stopped()){out.stop=TonalFeedbackStop::cancelled;out.selected.reset();out.fresh.reset();}
+        if(stopped()){out.stop=TonalFeedbackStop::cancelled;out.selected.reset();out.selected_seed.reset();out.fresh.reset();}
     };
-    const auto first=measure(center);
-    if(!first||stopped()){finish();return out;}
-    const c::EngineFinalProposal initial{{center,first->ticket},{center,first->ticket},anchor.anchor};
-    const auto assessed=c::assess_host_final_proposal(initial,base,owners,fixed,*context,allowed,receipts);
-    if(!assessed)return {};
-    auto best=assessed->anchor_total;
-    out.trials[0].diagnostic_total=best.total;out.trials[0].accepted=true;
+    // Native seed screen: common balanced target across different
+    // topologies; compare diagnostic totals ONLY within the winner's
+    // original coordinate inventory. Exact ties retain bank order.
+    std::optional<std::size_t> winner,winner_trial;
+    std::optional<c::CanonicalDiagnosticTotal> winner_total;
+    Receipt first;
+    for(std::size_t i=0;i<seeds.size()&&!stopped();++i){
+        const auto& seed=seeds[i];
+        const auto& draft=*seed.entry.candidate;
+        if(!c::direct_endpoint_candidate_permitted(base,draft,allowed,tonal))return {};
+        if(std::find(seen.begin(),seen.end(),draft.candidate_identity)!=seen.end())continue;
+        const auto receipt=measure(draft);
+        if(!receipt||stopped())continue;
+        const c::EngineFinalProposal proposal{{draft,receipt->ticket},{draft,receipt->ticket},seed.anchor};
+        const auto assessment=c::assess_host_final_proposal(proposal,base,owners,fixed,*context,allowed,receipts);
+        if(!assessment)return {};
+        out.trials.back().diagnostic_total=assessment->anchor_total.total;
+        if(!winner_total||assessment->anchor_total.balanced_target<winner_total->balanced_target){
+            winner=i;winner_trial=out.trials.size()-1U;winner_total=assessment->anchor_total;first=receipt;
+        }
+    }
+    out.seed_claims=budget.issued();
+    if(!winner||!winner_trial||!winner_total||!first||stopped()){finish();return out;}
+    const auto& anchor=seeds[*winner];
+    const auto& center=*anchor.entry.candidate;
+    out.selected_seed=*winner;
+    auto best=*winner_total;
+    out.trials[*winner_trial].accepted=true;
     auto best_draft=center;
     Receipt best_receipt=first;
-    std::size_t best_index=0U;
+    std::size_t best_index=*winner_trial;
     while(budget.issued()<exploration_cap&&!stopped()){
         const auto next=nominate_receipt_tonal_feedback(request,fixed,amount,owners,generation,best_draft,
             receipts,best_receipt->ticket,instance,cancellation,calibration);
@@ -117,5 +141,16 @@ struct IterativeTonalFeedback final {
         generation,amount,tonal,request.independent_ceiling,true,cancellation);
     if(stopped()){out.stop=TonalFeedbackStop::cancelled;out.selected.reset();out.fresh.reset();}
     return out;
+}
+// Single-seed control retains its original interface and policy.
+[[nodiscard]] inline std::optional<IterativeTonalFeedback> run_iterative_tonal_feedback(
+    const canonical::EngineSeedRequest& request,const canonical::AnchoredOrdinarySeed& anchor,
+    const m11_frozen::NativeFixedPopulation& fixed,const m08_frozen::AmountConfig& amount,
+    const m10_frozen::P2NativeProductWorkerScope& owners,const OriginalPreparedReferenceNativeFacts& originals,
+    const ProductNativeOnePassSpec& spec,const std::string& generation,dsp::ModuleInstanceId instance,
+    std::size_t exploration_cap,const std::atomic<bool>* cancellation=nullptr,
+    TonalFeedbackCalibration calibration=TonalFeedbackCalibration::measured_offset) {
+    return run_tonal_feedback_seed_bank(request,std::span<const canonical::AnchoredOrdinarySeed>{&anchor,1U},
+        fixed,amount,owners,originals,spec,generation,instance,exploration_cap,cancellation,calibration);
 }
 } // namespace rgsml::app::l3_automatch::engine_v3
