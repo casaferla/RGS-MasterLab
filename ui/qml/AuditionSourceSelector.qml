@@ -13,7 +13,7 @@ Item {
     // Public roles are not the internal render/transport target identifiers.
     readonly property string currentTarget: String(auditionSelector.activeTarget)
     readonly property bool restoredAvailable: auditionSelector.restoredAvailable === true
-    readonly property string sourceTarget: !masteringWorkspace && auditionSelector.rawAvailable
+    readonly property string sourceTarget: !masteringWorkspace && (auditionSelector.rawAvailable || restoredAvailable)
         ? "RAW" : "PREPARED"
     readonly property bool sourceSelected: masteringWorkspace
         ? currentTarget === "PREPARED" || (currentTarget === "RAW" && !restoredAvailable)
@@ -127,6 +127,8 @@ Item {
                 enabled: root.masteringWorkspace && auditionSelector.goldAvailable
                 selected: root.masteringWorkspace && root.currentTarget === "GOLD"
                 accentColor: signalPalette.reference
+                useSignalLabelColor: true
+                signalLabelColor: selected ? signalPalette.referenceBright : signalPalette.reference
                 onClicked: root.choose("GOLD")
                 KeyNavigation.backtab: processedButton
                 KeyNavigation.tab: root.nextTabItem
