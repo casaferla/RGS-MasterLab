@@ -1822,6 +1822,11 @@ ApplicationWindow {
                     Label {
                         objectName: "activeWaveformScopeLabel"
                         text: root.referenceWaveformActive ? "REFERENCE WAVEFORM" : "SOURCE WAVEFORM"
+                        ToolTip.text: root.referenceWaveformActive ? goldSelection.displayName : sourceSelection.displayName
+                        ToolTip.visible: waveformNameHover.hovered && waveformNameDwell.ready
+                        ToolTip.delay: 0
+                        HoverHandler { id: waveformNameHover }
+                        StudioTooltipDwell { id: waveformNameDwell; anchors.fill: parent }
                         color: root.referenceWaveformActive ? root.referenceAccent : root.textSecondary
                         font.pixelSize: 9; font.weight: Font.DemiBold
                     }
@@ -2628,6 +2633,8 @@ ApplicationWindow {
                         iconKind: "reference-import"
                         iconStrokeColor: root.referenceAccent
                         accentColor: root.referenceAccent
+                        useSignalLabelColor: true
+                        signalLabelColor: root.referenceAccent
                         tone: "secondary"
                         contentPadding: 8
                         Layout.preferredWidth: 154
@@ -2807,6 +2814,8 @@ ApplicationWindow {
                             iconKind: "reference-import"
                             iconStrokeColor: root.referenceAccent
                         accentColor: root.referenceAccent
+                            useSignalLabelColor: true
+                            signalLabelColor: root.referenceAccent
                             tone: "secondary"
                             contentPadding: 8
                             Layout.preferredWidth: 154; Layout.preferredHeight: 32
