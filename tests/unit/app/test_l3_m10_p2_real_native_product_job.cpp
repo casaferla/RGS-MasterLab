@@ -2448,6 +2448,58 @@ private slots:
             QCOMPARE(escape->selected_proxy,escape->anchor_proxy);
             qInfo("V3_TONAL_PAIR_NATIVE claims=0 unchanged=1");
         }
+        // Isolate step resolution from coupled-search effects. Same
+        // first band, same directions, same Fixed, same final host cap.
+        const auto fineStarted=std::chrono::steady_clock::now();
+        const auto fine=v3::nominate_fixed_tonal_cascade(seedRequest,*fixed,amount,owners,generation,
+            cascadeIds,v3Instance,nullptr,v3::TonalCascadeResolution::fine);
+        const auto fineUs=std::chrono::duration_cast<std::chrono::microseconds>(
+            std::chrono::steady_clock::now()-fineStarted).count();
+        QVERIFY(fine&&!fine->authorizes_apply());
+        QVERIFY(!fine->steps.empty()&&fine->steps.size()<=4U&&fine->projections<=192U);
+        QVERIFY(fine->steps.front().seed.anchor.center_identity==nomination->seed.anchor.center_identity);
+        for(std::size_t k=0;k<fine->steps.size();++k){
+            const auto& step=fine->steps[k];
+            QVERIFY(step.selected_proxy<step.zero_proxy&&step.guard_excess<=1e-9);
+            if(k)QCOMPARE(step.zero_proxy,fine->steps[k-1U].selected_proxy);
+            qInfo("V3_TONAL_FINE_STEP round=%zu hz=%.12g gain=%.12g proxy=%.12g",
+                k+1U,step.frequency_hz,step.gain_db,step.selected_proxy);
+        }
+        // Matched CAP, not necessarily equal realized active bands.
+        // V2 fit and strength selection are unmodified; no measured IDIR
+        // in either arm. Both receive the same host seed/fresh budget.
+        const auto v2FitStarted=std::chrono::steady_clock::now();
+        const auto v2Matched=mb::adaptive_proposal(*fixed,amount,ids,nullptr,4U);
+        const auto v2FitUs=std::chrono::duration_cast<std::chrono::microseconds>(
+            std::chrono::steady_clock::now()-v2FitStarted).count();
+        QVERIFY(v2Matched&&v2Matched->parameters.bands().size()<=4U);
+        const auto matchedSeed=canonical::stage_v2_mbeq_seed(seedRequest,v2Matched->parameters,
+            id("be000000-0000-4000-8000-0000000007a6"));
+        QVERIFY(matchedSeed);
+        const auto compareSeed=[&](const char* engineName,const canonical::AnchoredOrdinarySeed& seed,
+            std::size_t bandCount,long long analyticUs,double proxy){
+            const std::vector<canonical::SeedStreamEntry> singleStream{seed.entry};
+            std::string detail;
+            const auto run=canonical::run_native_search_experiment(*base,singleStream,owners,*pair.value(),*fixed,
+                spec,generation,amount,requested,0.0,true,v3Budget,allow,
+                [&](const canonical::CandidateDraft& selected)->std::optional<canonical::CoordinateInventory>{
+                    if(selected.candidate_identity!=seed.anchor.center_identity)return {};
+                    return seed.anchor;
+                },nullptr,nullptr,nullptr,canonical::engine_seed.selection,&detail);
+            QVERIFY2(run,detail.c_str());
+            QVERIFY(!run->authorizes_apply()&&!run->search.cancelled);
+            QCOMPARE(run->host_trial_calls,std::size_t{1});
+            QVERIFY(run->fresh_attempts<=1U&&run->search.screen.trials.size()==1U);
+            const auto& trial=run->search.screen.trials.front();
+            qInfo("V3_TONAL_MATCHED_CAP engine=%s cap=4 bands=%zu claims=%zu measured=%d admitted=%d fresh=%zu verified=%d proxy=%.12g Jbalanced=%.12g Jtarget=%.12g analytic_us=%lld",
+                engineName,bandCount,run->host_trial_calls,trial.measured?1:0,trial.admissible?1:0,run->fresh_attempts,
+                run->host_verified_proposal_ready()?1:0,proxy,
+                trial.balanced_target.value_or(std::numeric_limits<double>::quiet_NaN()),
+                run->total?run->total->raw_target:std::numeric_limits<double>::quiet_NaN(),analyticUs);
+            if(!trial.admissible)QVERIFY(!run->host_verified_proposal_ready()&&run->fresh_attempts==0U);
+        };
+        compareSeed("V3",fine->seed,fine->steps.size(),fineUs,fine->steps.back().selected_proxy);
+        compareSeed("V2",*matchedSeed,v2Matched->parameters.bands().size(),v2FitUs,v2Matched->proxy_cost);
         canonical::MixedOrdinarySeedStream stream;
         unsigned serial=0U;
         const auto allocator=[&]{
