@@ -10,6 +10,7 @@ struct Baseline final {
     std::vector<dsp::ModuleExecutionBinding> bindings;
     m10_frozen::ExactCacheBytes graph_identity;
     Inventory inventory;
+    std::optional<dsp::ModuleInstanceId> native_mbeq{};
     [[nodiscard]] bool matches(const dsp::ProcessingChain& current,
         std::span<const dsp::ModuleExecutionBinding> current_bindings)const {
         if(!registry)return false;
@@ -40,7 +41,8 @@ struct Baseline final {
 [[nodiscard]] inline std::optional<Baseline> capture_additive_baseline(
     std::shared_ptr<const dsp::ModuleRegistry> registry,const dsp::ProcessingChain& chain,
     std::span<const dsp::ModuleExecutionBinding> bindings,
-    const std::array<std::optional<dsp::ModuleInstanceId>,7>& primary) {
+    const std::array<std::optional<dsp::ModuleInstanceId>,7>& primary,
+    std::optional<dsp::ModuleInstanceId> native_mbeq={}) {
     if(!registry||chain.context()!=dsp::ProcessingChainContext{dsp::ProcessingStage::MASTER,dsp::ChainSegment::MANUAL})return {};
     const auto nodes=chain.instances();
     if(nodes.size()!=bindings.size()||nodes.size()<6U)return {};
@@ -75,11 +77,17 @@ struct Baseline final {
             last=inventory.positions[k];
         }
     }
+    if(native_mbeq){
+        const auto node=std::find_if(nodes.begin(),nodes.end(),[&](const auto& n){
+            return n.instance_id()==*native_mbeq&&n.module_type_id()==multiband_eq_type;
+        });
+        if(node==nodes.end())return {};
+    }
     inventory.status=inventory.positions[6]?InventoryStatus::ready:InventoryStatus::missing_p2;
     const auto identity=m10_frozen::exact_native_graph_content(chain,bindings,*registry);
     if(!identity)return {};
     auto copy=dsp::ProcessingChain::restore(*registry,chain.context(),chain.revision(),{nodes.begin(),nodes.end()});
     if(!copy)return {};
-    return Baseline{std::move(registry),std::move(*copy.value()),{bindings.begin(),bindings.end()},*identity,inventory};
+    return Baseline{std::move(registry),std::move(*copy.value()),{bindings.begin(),bindings.end()},*identity,inventory,native_mbeq};
 }
 } // namespace rgsml::app::l3_automatch::canonical
