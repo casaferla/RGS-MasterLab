@@ -826,6 +826,14 @@ void EqViewModelTest::testPreparedSampleRate44100ResponseGridRegression()
     QVERIFY(firstFreq >= 20.0);
     QVERIFY(lastFreq <= 19845.0);
     QCOMPARE(lastFreq, 19845.0);
+    vm.graphDrag(22000.0,-100.0);
+    QCOMPARE(vm.frequency(),19845.0);
+    QCOMPARE(vm.gain(),-18.0);
+    QVERIFY(vm.validation_field().isEmpty());
+    vm.graphRelease();
+    QCOMPARE(vm.frequency(),19845.0);
+    QCOMPARE(vm.gain(),-18.0);
+    QVERIFY(vm.validation_field().isEmpty());
 }
 
 void EqViewModelTest::testSelectionOnlyNoCommitOrPreview()
