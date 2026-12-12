@@ -23,6 +23,7 @@ private slots:
     void autoHealInsightTapeRetainsPreviousDiagram();
     void permanentAuditionSlotsProjectSignalRoles();
     void sharedEditorPopupGeometryAndClose();
+    void vectorMatchIdentityDoesNotImplyActivity();
 };
 
 void NumericFocusTest::sharedNumericFocusAndReplacement()
@@ -780,6 +781,74 @@ Window {
         QTRY_VERIFY(!reviewPanel->property("opened").toBool());
         QVERIFY(!exportPanel->property("opened").toBool());
     }
+    window->close();
+}
+
+void NumericFocusTest::vectorMatchIdentityDoesNotImplyActivity()
+{
+    QQmlEngine engine;
+    engine.addImportPath(QLibraryInfo::path(QLibraryInfo::QmlImportsPath));
+    QQmlComponent component{&engine};
+    component.setData(R"qml(
+import QtQuick
+import QtQuick.Window
+import Rgsml.Ui 1.0
+Window {
+    id: win
+    width: 220; height: 100; visible: false
+    property bool measured: false
+    property bool running: false
+    property string glyph: "am-tonal"
+    StudioMatchKnob {
+        objectName: "vectorAM"
+        x: 8; y: 8; width: 52; height: 52
+        directEndpoint: true
+        endpointGlyph: win.glyph
+        endpointAvailable: win.measured
+        endpointValue: 0
+        breathingEnabled: win.running
+        accentColor: "#E5BC55"
+    }
+    AutoHealIndicator {
+        objectName: "vectorAH"
+        x: 90; y: 8; width: 60; height: 72
+        glyph: "ah-dc-offset"
+        activity: win.running ? "processing" : "inactive"
+        moduleTint: "#83B5DA"
+    }
+}
+)qml",QUrl{QStringLiteral("qrc:/rgsml/tests/vector-match-identity.qml")});
+    QScopedPointer<QObject> owner{component.create()};
+    QVERIFY2(owner,qPrintable(component.errorString()));
+    auto* window=qobject_cast<QQuickWindow*>(owner.data());
+    QVERIFY(window);
+    auto* am=window->findChild<QQuickItem*>(QStringLiteral("vectorAM"));
+    auto* ah=window->findChild<QQuickItem*>(QStringLiteral("vectorAH"));
+    QVERIFY(am&&ah);
+    auto* glyph=am->findChild<QQuickItem*>(QStringLiteral("matchCenterVectorGlyph"));
+    auto* readout=am->findChild<QQuickItem*>(QStringLiteral("autoMatchCenterReadout"));
+    auto* ahFace=ah->findChild<QQuickItem*>(QStringLiteral("studioMatchKnob"));
+    QVERIFY(glyph&&readout&&ahFace);
+    window->show();
+    for(const auto* name:{"am-tonal","am-dynamics","am-stereo","am-loudness"}) {
+        QVERIFY(window->setProperty("glyph",QString::fromLatin1(name)));
+        QTRY_COMPARE(glyph->property("kind").toString(),QString::fromLatin1(name));
+        QTRY_VERIFY(glyph->isVisible()&&!readout->isVisible());
+        QVERIFY(glyph->width()<am->width()*0.62);
+    }
+    QVERIFY(ahFace->property("identityGlowVisible").toBool());
+    QVERIFY(!ahFace->property("indicatorLit").toBool());
+    QVERIFY(!ahFace->property("inputAdmitted").toBool());
+    QVERIFY(!ahFace->property("breathingArcActive").toBool());
+    QVERIFY(window->setProperty("measured",true));
+    QTRY_VERIFY(!glyph->isVisible()&&readout->isVisible());
+    QCOMPARE(readout->property("text").toString(),QStringLiteral("0%"));
+    QVERIFY(window->setProperty("running",true));
+    QTRY_VERIFY(ahFace->property("breathingArcActive").toBool());
+    QVERIFY(!ahFace->property("inputAdmitted").toBool());
+    QVERIFY(window->setProperty("running",false));
+    QTRY_VERIFY(!ahFace->property("breathingArcActive").toBool());
+    QVERIFY(ahFace->property("identityGlowVisible").toBool());
     window->close();
 }
 
