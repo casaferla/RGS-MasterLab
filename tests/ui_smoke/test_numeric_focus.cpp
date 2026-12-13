@@ -766,6 +766,9 @@ Window {
     function rejectFirst() { return ribbon.expelConfirmed("9007199254740993") }
     function rejectSecond() { return ribbon.expelConfirmed("9007199254740994") }
     function rejectThird() { return ribbon.expelConfirmed("9007199254740995") }
+    function restoreFirst() { return ribbon.restoreConfirmed("9007199254740993","fixture-diagram","First",0,true) }
+    function restoreSecond() { return ribbon.restoreConfirmed("9007199254740994","fixture-diagram","Second",1,false) }
+    function invalidRestore() { return ribbon.restoreConfirmed("bad","fixture-diagram","Bad",99,true) }
     function selectLast() { ribbon.selectIndex(ribbon.pageCount-1,false); return true }
     function clearRun() { ribbon.resetEntries(); return true }
     function swipeContract() {
@@ -838,6 +841,32 @@ Window {
     QVERIFY(call("seed"));
     QTRY_COMPARE(ribbon->property("pageCount").toInt(),3);
     QCOMPARE(ribbon->property("currentId").toString(),first);
+    QVERIFY(!call("invalidRestore"));
+    QVERIFY(!call("restoreFirst")); // duplicate visible instance
+    QVERIFY(call("rejectFirst"));
+    QTRY_COMPARE(ribbon->property("pageCount").toInt(),2);
+    QVERIFY(call("restoreFirst"));
+    QTRY_COMPARE(ribbon->property("pageCount").toInt(),3);
+    QCOMPARE(ribbon->property("currentId").toString(),first);
+    QTRY_VERIFY(card(first));
+    QVERIFY(!card(first)->property("dynamicActive").toBool());
+    QTRY_VERIFY(!ribbon->property("restoring").toBool());
+    QTRY_VERIFY(qAbs(card(first)->y())<0.5&&qAbs(card(first)->opacity()-1.0)<0.001);
+    QVERIFY(call("rejectSecond"));
+    QCOMPARE(ribbon->property("pageCount").toInt(),2);
+    QVERIFY(call("restoreSecond")); // hidden page, preserve selection
+    QCOMPARE(ribbon->property("pageCount").toInt(),3);
+    QCOMPARE(ribbon->property("currentId").toString(),first);
+    QVERIFY(!ribbon->property("restoring").toBool());
+    QTRY_VERIFY(card(second)&&qAbs(card(second)->x()-viewport->width())<0.5);
+    QVERIFY(call("rejectFirst"));
+    QVERIFY(call("restoreFirst")); // acknowledged restore before exit completes
+    QCOMPARE(ribbon->property("pageCount").toInt(),3);
+    QVERIFY(!ribbon->property("expelling").toBool());
+    QVERIFY(window->setProperty("ribbonShown",false));
+    QTRY_VERIFY(!ribbon->property("restoring").toBool());
+    QVERIFY(call("clearRun"));
+    QCOMPARE(ribbon->property("pageCount").toInt(),0);
     window->close();
 }
 

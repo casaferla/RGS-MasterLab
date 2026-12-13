@@ -13,6 +13,9 @@ Item {
     readonly property string currentId: selectedId
     property string exitingId: ""
     property real exitProgress: 0
+    property string enteringId: ""
+    property real enterProgress: 1
+    readonly property bool restoring: enteringId.length > 0
     // Swipe C: independent elapsed-time fade and InCubic travel.
     function swipeTravel(t) { return t*t*t }
     function swipeOpacity(t) { return t<=0.35 ? 1 : Math.max(0,(1-t)/0.65) }
@@ -40,6 +43,35 @@ Item {
         pages.setProperty(i,"working",false)
         return true
     }
+    function finishEnter() {
+        enterAnimation.stop()
+        enteringId=""
+        enterProgress=1
+    }
+    // Native acknowledgement only. Position is the authoritative retained
+    // projection index, not the reusable diagram ID or a user-supplied rank.
+    // Reveal is an explicit presentation choice; hidden recovery is static.
+    function restoreConfirmed(instanceId, diagramId, titleText, position, reveal) {
+        if (!instanceId || !diagramId || !Number.isInteger(position)) return false
+        if (instanceId===exitingId) {
+            if (position<0 || position>=pages.count) return false
+            finishExit()
+        }
+        if (indexOf(instanceId)>=0 || position<0 || position>pages.count) return false
+        finishEnter()
+        const previous=selectedId
+        const showRestored=!!reveal || !previous
+        const animate=root.visible && showRestored && !expelling && !flick.moving && !scroll.running
+        if (animate) {
+            enteringId=instanceId
+            enterProgress=0
+        }
+        pages.insert(position,{instanceId:instanceId, diagramId:diagramId,
+                               titleText:titleText, working:false})
+        selectIndex(showRestored ? position : indexOf(previous),false)
+        if (animate && enteringId===instanceId) enterAnimation.start()
+        return true
+    }
     function selectIndex(index, animate) {
         scroll.stop()
         flick.cancelFlick()
@@ -54,6 +86,7 @@ Item {
     }
     function resetEntries() {
         resetting=true
+        finishEnter()
         exitAnimation.stop()
         scroll.stop()
         flick.cancelFlick()
@@ -76,6 +109,7 @@ Item {
         // Displace only on-screen cards. Off-screen removals reconcile
         // instantly, preserving the selected identity and viewport.
         animateDisplacement=animated && wasSelected
+        if (enteringId===instanceId) finishEnter()
         pages.remove(i)
         animateDisplacement=false
         selectedId=successor
@@ -97,6 +131,7 @@ Item {
         const i=indexOf(instanceId)
         if (i<0 || instanceId===exitingId) return false
         pages.setProperty(i,"working",false)
+        if (enteringId===instanceId) finishEnter()
         if (!root.visible || instanceId!==selectedId || expelling
                 || flick.moving || scroll.running)
             return removeInstance(instanceId,false)
@@ -105,8 +140,14 @@ Item {
         exitAnimation.start()
         return true
     }
-    onVisibleChanged: if (!visible && expelling) finishExit()
+    onVisibleChanged: {
+        if (!visible) {
+            finishEnter()
+            if (expelling) finishExit()
+        }
+    }
     onSelectedIdChanged: {
+        if (restoring && selectedId!==enteringId) finishEnter()
         if (!resetting && expelling && selectedId!==exitingId)
             Qt.callLater(function() {
                 if (root.expelling && root.selectedId!==root.exitingId) root.finishExit()
@@ -121,6 +162,15 @@ Item {
         duration: 350
         easing.type: Easing.Linear // elapsed fraction; travel itself is InCubic
         onFinished: root.finishExit()
+    }
+    NumberAnimation {
+        id: enterAnimation
+        target: root
+        property: "enterProgress"
+        from: 0; to: 1
+        duration: 350
+        easing.type: Easing.Linear
+        onFinished: root.finishEnter()
     }
     ColumnLayout {
         anchors.fill: parent
@@ -168,8 +218,11 @@ Item {
                     readonly property bool leaving: root.exitingId===instanceId
                     readonly property bool dynamicActive: working && !leaving
                         && root.visible && root.selectedId===instanceId && !flick.moving && !scroll.running
-                    y: leaving ? -(height+1)*root.swipeTravel(root.exitProgress) : 0
-                    opacity: leaving ? root.swipeOpacity(root.exitProgress) : 1
+                    readonly property bool arriving: root.enteringId===instanceId
+                    y: leaving ? -(height+1)*root.swipeTravel(root.exitProgress)
+                        : arriving ? -(height+1)*root.swipeTravel(1-root.enterProgress) : 0
+                    opacity: leaving ? root.swipeOpacity(root.exitProgress)
+                        : arriving ? root.swipeOpacity(1-root.enterProgress) : 1
                     AutoHealDiagram {
                         anchors.fill: parent
                         instanceId: parent.instanceId
