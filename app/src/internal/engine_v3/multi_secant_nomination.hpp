@@ -17,6 +17,28 @@ struct MultiSecantNomination final {
     [[nodiscard]] constexpr bool authorizes_apply()const noexcept{return false;}
 };
 
+// Explicit bounded radius expansion for an already admitted coordinate
+// inventory. No target-oracle inspection and no wider native permissions.
+// A positive probe must remain representable; negative projected fractions
+// still use the ordinary typed decoder and can be refused at a bound.
+[[nodiscard]] inline std::optional<std::vector<double>> expanded_multi_secant_radii(
+    const canonical::CoordinateInventory& inventory,const std::vector<double>& radii,double factor) {
+    if(radii.size()!=inventory.bindings.size()||radii.empty()||
+       !std::isfinite(factor)||factor<1.0||factor>2.0)return {};
+    std::vector<double> result;result.reserve(radii.size());
+    for(std::size_t j=0;j<radii.size();++j){
+        const auto& b=inventory.bindings[j];
+        const double room=b.transform.upper()-b.initial_physical;
+        if(!std::isfinite(radii[j])||radii[j]<=0.0||!std::isfinite(room)||
+           room<radii[j]-1e-12)return {};
+        const double radius=(std::min)(factor*radii[j],room);
+        if(!std::isfinite(radius)||radius<=0.0||
+           !b.transform.to_normalized(b.initial_physical+radius))return {};
+        result.push_back(radius);
+    }
+    return result;
+}
+
 [[nodiscard]] inline std::optional<canonical::CandidateDraft> multi_secant_draft(
     const canonical::Baseline& baseline,const canonical::CandidateDraft& center,
     const canonical::CoordinateInventory& inventory,const std::vector<double>& radii,
