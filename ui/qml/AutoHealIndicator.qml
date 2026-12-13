@@ -1,7 +1,8 @@
 import QtQuick
 
-// Read-only activity projection. No command, score, or progress authority.
-Item {
+// Read-only activity projection. Optional family review request only;
+// no command, score, progress or DSP authority.
+FocusScope {
     id: root
     property string glyph: ""
     property string label: ""
@@ -20,10 +21,27 @@ Item {
         && Math.abs(face.width-requestedDiameter)<0.5
         && caption.y>=face.y+face.height+2-0.5 && caption.y+caption.height<=height+0.5
         && !caption.truncated
+    // Native owner must supply all inputs. Defaults retain the current
+    // read-only indicator, including TOTAL, with no focus or trash.
+    property string reviewOwnerKey: ""
+    property string reviewFamilyKey: ""
+    property int reviewCount: 0
+    property bool reviewBusy: false
+    property bool reviewPending: false
+    readonly property bool familyReviewEligible: reviewOwnerKey.length>0 &&
+        reviewFamilyKey.length>0 && reviewCount>0 &&
+        !processing && !reviewBusy && !reviewPending
+    readonly property bool familyReviewVisible: familyTrash.visible
+    signal familyReviewRequested(string ownerKey, string familyKey, int count)
+    function requestFamilyReview() {
+        if (!visible || !familyReviewEligible || !familyTrash.visible) return false
+        familyReviewRequested(reviewOwnerKey,reviewFamilyKey,reviewCount)
+        return true
+    }
     property real breath: 0.6
     implicitWidth: 54
     implicitHeight: 69
-    activeFocusOnTab: false
+    activeFocusOnTab: familyReviewEligible
     Accessible.role: Accessible.StaticText
     Accessible.name: fullName + ": " + (processing ? "processing" : applied ? "applied" : "inactive")
     // Phase supplied by the owning workspace; no independent oscillator.
@@ -45,6 +63,25 @@ Item {
         endpointAvailable: false
         breathingEnabled: root.processing
         breathingPhase: root.breath
+    }
+    HoverHandler {
+        id: familyHover
+        enabled: root.familyReviewEligible
+    }
+    StudioRemoveButton {
+        id: familyTrash
+        objectName: "autoHealFamilyReviewTrash"
+        // Inside existing indicator bounds, above the caption; no layout
+        // change, no independent animation and no added slot at rest.
+        x: Math.max(0,root.width-width)
+        y: Math.max(0,face.y+face.height-height)
+        z: 2
+        visible: root.familyReviewEligible &&
+            (familyHover.hovered || root.activeFocus || hovered || activeFocus)
+        enabled: root.familyReviewEligible
+        Accessible.name: "Review removal of all " + root.fullName + " interventions"
+        removalHint: Accessible.name + " (" + root.reviewCount + ")"
+        onClicked: root.requestFamilyReview()
     }
     Text {
         id: caption

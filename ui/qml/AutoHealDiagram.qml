@@ -83,7 +83,7 @@ Item {
             font.pixelSize: 10
             color: "#A3B4C4"
         }
-        Button {
+        StudioRemoveButton {
             id: trash
             objectName: "autoHealDiagramReviewTrash"
             anchors.right: parent.right
@@ -93,20 +93,6 @@ Item {
             height: 24
             padding: 0
             hoverEnabled: true
-            background: Rectangle {
-                radius: 3
-                color: trash.hovered || trash.activeFocus ? "#26394A" : "transparent"
-            }
-            contentItem: Item {
-                StudioIcon {
-                    anchors.centerIn: parent
-                    anchors.horizontalCenterOffset: 1.5
-                    anchors.verticalCenterOffset: 1.5
-                    width: 15; height: 15
-                    kind: "remove-dsp"
-                    strokeColor: !trash.enabled ? "#607181" : trash.hovered ? "#F27683" : "#A6B2BF"
-                }
-            }
             visible: root.reviewEligible
             enabled: visible && !root.reviewPending && root.instanceId.length>0
             Accessible.name: "Reject this intervention instance"

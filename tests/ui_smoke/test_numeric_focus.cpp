@@ -26,6 +26,7 @@ private slots:
     void autoHealAuditionPlanUsesAuthoritativeFrames();
     void autoHealTypeGroupsAndTotalFollowRetainedInstances();
     void autoHealBulkVetoRequiresCompleteCurrentNativeReceipt();
+    void autoHealFamilyTrashSharedGeometryAndEligibility();
     void autoHealReviewTrashKeepsAuthoritativeSelection();
     void autoHealInsightTapeRetainsPreviousDiagram();
     void autoHealEventRibbonConfirmedRemoval();
@@ -695,6 +696,95 @@ Window {
     QVERIFY(call("replaceOwner"));
     QVERIFY(trash->property("selectedId").toString().isEmpty());
     QVERIFY(!call("restore"));
+    window->close();
+}
+
+void NumericFocusTest::autoHealFamilyTrashSharedGeometryAndEligibility()
+{
+    QQmlEngine engine;
+    engine.addImportPath(QLibraryInfo::path(QLibraryInfo::QmlImportsPath));
+    QQmlComponent component{&engine};
+    component.setData(R"qml(
+import QtQuick
+import QtQuick.Window
+import Rgsml.Ui 1.0
+Window {
+    id: win
+    width: 250; height: 150; visible: false
+    property alias ownerKey: indicator.reviewOwnerKey
+    property alias familyKey: indicator.reviewFamilyKey
+    property alias count: indicator.reviewCount
+    property alias busy: indicator.reviewBusy
+    property alias pending: indicator.reviewPending
+    property alias activity: indicator.activity
+    property string requestedOwner: ""
+    property string requestedFamily: ""
+    property int requestedCount: 0
+    AutoHealIndicator {
+        id: indicator
+        objectName: "familyFixture"
+        x: 10; y: 10; width: 60; height: 72
+        glyph: "ah-dc-offset"; label: "DC"; fullName: "DC offset"
+        onFamilyReviewRequested: function(ownerKey,familyKey,count) {
+            win.requestedOwner=ownerKey; win.requestedFamily=familyKey
+            win.requestedCount=count
+        }
+    }
+    function focusFamily() { indicator.forceActiveFocus() }
+    function request() { return indicator.requestFamilyReview() }
+}
+)qml",QUrl{QStringLiteral("qrc:/rgsml/tests/autoheal-family-review.qml")});
+    QScopedPointer<QObject> owner{component.create()};
+    QVERIFY2(owner,qPrintable(component.errorString()));
+    auto* window=qobject_cast<QQuickWindow*>(owner.data());
+    QVERIFY(window);
+    auto* indicator=window->findChild<QQuickItem*>(QStringLiteral("familyFixture"));
+    QVERIFY(indicator);
+    auto* trash=indicator->findChild<QQuickItem*>(QStringLiteral("autoHealFamilyReviewTrash"));
+    auto* face=indicator->findChild<QQuickItem*>(QStringLiteral("studioMatchKnob"));
+    QVERIFY(trash&&face);
+    window->show();
+    const auto request=[&] {
+        QVariant result;
+        return QMetaObject::invokeMethod(window,"request",Q_RETURN_ARG(QVariant,result))&&result.toBool();
+    };
+    QVERIFY(!indicator->property("familyReviewEligible").toBool());
+    QVERIFY(!trash->isVisible());
+    QVERIFY(!request());
+    const auto faceWidth=face->width();
+    const auto faceY=face->y();
+    QVERIFY(window->setProperty("ownerKey",QStringLiteral("owner-7")));
+    QVERIFY(window->setProperty("familyKey",QStringLiteral("dc")));
+    QVERIFY(window->setProperty("count",3));
+    QTRY_VERIFY(indicator->property("familyReviewEligible").toBool());
+    QVERIFY(QMetaObject::invokeMethod(window,"focusFamily"));
+    QTRY_VERIFY(trash->isVisible());
+    QCOMPARE(trash->width(),24.0);
+    QCOMPARE(trash->height(),24.0);
+    QVERIFY(trash->x()>=0&&trash->x()+trash->width()<=indicator->width());
+    QVERIFY(trash->y()+trash->height()<=faceY+faceWidth);
+    QCOMPARE(face->width(),faceWidth);
+    QCOMPARE(face->y(),faceY);
+    QVERIFY(request());
+    QCOMPARE(window->property("requestedOwner").toString(),QStringLiteral("owner-7"));
+    QCOMPARE(window->property("requestedFamily").toString(),QStringLiteral("dc"));
+    QCOMPARE(window->property("requestedCount").toInt(),3);
+    QCOMPARE(window->property("count").toInt(),3); // no optimistic removal
+    QVERIFY(window->setProperty("busy",true));
+    QTRY_VERIFY(!trash->isVisible());
+    QVERIFY(!request());
+    QVERIFY(window->setProperty("busy",false));
+    QVERIFY(window->setProperty("pending",true));
+    QVERIFY(!request());
+    QVERIFY(window->setProperty("pending",false));
+    QVERIFY(window->setProperty("activity",QStringLiteral("processing")));
+    QVERIFY(!request());
+    QVERIFY(window->setProperty("activity",QStringLiteral("inactive")));
+    QVERIFY(window->setProperty("familyKey",QString{}));
+    QVERIFY(!request());
+    QVERIFY(!indicator->property("familyReviewEligible").toBool());
+    QCOMPARE(face->width(),faceWidth);
+    QCOMPARE(face->y(),faceY);
     window->close();
 }
 

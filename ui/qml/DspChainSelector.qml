@@ -664,7 +664,7 @@ Rectangle {
                     }
                     // Anchor directly to the tile, not the inner text layout.
                     // Preserve the full hit area and move the glyph into the corner.
-                    Button {
+                    StudioRemoveButton {
                         id: removeModuleButton
                         objectName: "dspChainRemoveButton_" + rowItem.modelIndex
                         // Keep the 24px reservation even when the
@@ -684,32 +684,13 @@ Rectangle {
                         activeFocusOnTab: true
                         padding: 0
                         Accessible.name: "Remove DSP module"
-                        background: Rectangle {
-                            radius: 3
-                            color: removeModuleButton.hovered || removeModuleButton.activeFocus
-                                ? "#26394A" : "transparent"
-                        }
-                        contentItem: Item {
-                            StudioIcon {
-                                anchors.centerIn: parent
-                                anchors.horizontalCenterOffset: 1.5
-                                anchors.verticalCenterOffset: 1.5
-                                width: 15
-                                height: 15
-                                kind: "remove-dsp"
-                                strokeColor: !removeModuleButton.enabled ? "#607181" : removeModuleButton.hovered ? "#F27683" : "#A6B2BF"
-                            }
-                        }
                         onClicked: {
                             if (!rowItem.canRemove || !rowItem.moduleAdapter) return
                             removeModuleConfirmation.targetInstanceId = rowItem.moduleAdapter.instanceId
                             removeModuleConfirmation.targetName = rowItem.moduleAdapter.displayName
                             removeModuleConfirmation.open()
                         }
-                        ToolTip.text: removeModuleButton.enabled ? "Remove DSP module" : "Stop playback and finish the current operation before removing a DSP"
-                        ToolTip.visible: hovered && removeDwell.ready
-                        ToolTip.delay: 0
-                        StudioTooltipDwell { id: removeDwell; anchors.fill: parent }
+                        removalHint: removeModuleButton.enabled ? "Remove DSP module" : "Stop playback and finish the current operation before removing a DSP"
                     }
                 }
     }

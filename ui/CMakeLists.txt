@@ -45,6 +45,7 @@ qt_add_qml_module(rgsml_ui
         qml/StudioEditorPopupClose.qml
         qml/StudioIcon.qml
         qml/StudioIconButton.qml
+        qml/StudioRemoveButton.qml
         qml/StudioMatchKnob.qml
         qml/StudioNumericField.qml
         qml/StudioReadOnlyMeasurement.qml
