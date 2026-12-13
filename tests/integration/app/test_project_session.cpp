@@ -2,6 +2,7 @@
 #include "project_session_view_model.hpp"
 #include "internal/rp_ordinary_project_commit.hpp"
 #include "internal/rp_dc_review_candidate.hpp"
+#include "internal/rp_dc_review_coordinator.hpp"
 #include "internal/rp_dc_project_carrier.hpp"
 #include "internal/rp_dc_reopen_archive_request.hpp"
 #include "internal/rp_dc_reopen_source_dispatch.hpp"
@@ -12900,16 +12901,57 @@ void ProjectSessionTest::rpOrdinaryProjectCommitRetiresPreviewWithOneEpoch()
     QCOMPARE(projection.review_trash().size(),std::size_t(1));
     QCOMPARE(history.undo_count(),std::size_t(3));
 
+    // Exercise the new single native worker coordinator against the
+    // actual committed continuation. No speculative UI/history mutation.
+    RpDcReviewCoordinator review{session.project,session.selector,session.source,
+        fanout,resources,projection,history,continuation};
+    using ReviewState=RpDcReviewCoordinator::State;
+    const auto restoreAgain=history.undo();
+    QVERIFY(restoreAgain);
+    const auto beforeCoordinator=fanout.current_owner_snapshot()->epoch;
+    const auto beforeCoordinatorPcm=session.selector.prepared_realization_snapshot();
+    const auto startReview=[&](bool consent){
+        const auto measured=sample();
+        return review.start(*restoreAgain,nullptr,*block.value(),consent,true,true,
+            app::offline::ProcessingProfile::balanced,measured,now);
+    };
+    QVERIFY(!startReview(false));
+    QVERIFY(startReview(true));
+    QVERIFY(!startReview(true));
+    review.discard();
+    QTRY_VERIFY((review.poll(true,true),!review.busy()));
+    QVERIFY(review.state()==ReviewState::idle);
+    QCOMPARE(fanout.current_owner_snapshot()->epoch,beforeCoordinator);
+    QVERIFY(session.selector.prepared_realization_snapshot()==beforeCoordinatorPcm);
+    QCOMPARE(history.undo_count(),std::size_t(3));
+    QVERIFY(startReview(true));
+    QTRY_VERIFY((review.poll(true,true),!review.busy()));
+    QVERIFY(review.state()==ReviewState::ready);
+    QVERIFY(review.current(true,true));
+    QVERIFY(!review.commit(false,true,true));
+    QVERIFY(!review.commit(true,false,true));
+    QCOMPARE(fanout.current_owner_snapshot()->epoch,beforeCoordinator);
+    QVERIFY(review.commit(true,true,true));
+    QVERIFY(review.state()==ReviewState::applied);
+    QVERIFY(review.has_continuation());
+    QCOMPARE(fanout.current_owner_snapshot()->epoch,beforeCoordinator+1U);
+    QCOMPARE(rp_native_pcm_sha256_v1(session.selector.prepared_realization_snapshot()->view()),correctedDigest);
+    QVERIFY(projection.review_trash().empty());
+    QCOMPARE(history.redo_count(),std::size_t(1));
+
     // A non-audition epoch advance must NOT be treated as evidence
     // preservation, even if the PCM pointers happen to be unchanged.
-    const auto finalUndo=history.undo();
+    const auto finalUndo=history.redo();
     QVERIFY(finalUndo);
     const auto priorEpoch=fanout.current_owner_snapshot()->epoch;
     QVERIFY(fanout.status_admission()("gain_parameters"));
     QVERIFY(!fanout.only_audition_switches_since(priorEpoch));
     QVERIFY(!RpDcReviewCandidate::capture_next(*continuation,session.selector,
         session.source,fanout,projection,history,*finalUndo,true));
-    QCOMPARE(projection.review_trash().size(),std::size_t(1));
+    const auto lastSample=sample();
+    QVERIFY(!review.start(*finalUndo,nullptr,*block.value(),true,true,true,
+        app::offline::ProcessingProfile::balanced,lastSample,now));
+    QVERIFY(projection.review_trash().empty());
 }
 
 void ProjectSessionTest::rpRestorePhysicalEpochAdmitsOnePreparedChild()
