@@ -167,29 +167,16 @@ Item {
                         && root.visible && root.selectedId===instanceId && !flick.moving && !scroll.running
                     y: leaving ? -height*root.exitProgress : 0
                     opacity: leaving ? 1-root.exitProgress : 1
-                    // Renderer placeholder: no mathematical content or fake
-                    // intervention. v2 assets enter via a later verified registry.
-                    Label {
-                        anchors.left: parent.left
-                        anchors.top: parent.top
-                        anchors.margins: 5
-                        text: titleText
-                        font.pixelSize: 11
-                        color: "#E6EEF0"
-                    }
-                    Label {
-                        anchors.right: parent.right
-                        anchors.top: parent.top
-                        anchors.margins: 5
-                        text: diagramId
-                        font.pixelSize: 10
-                        color: root.accent
-                    }
-                    Rectangle {
-                        anchors.centerIn: parent
-                        width: 14; height: 14; radius: 7
-                        color: root.accent
-                        opacity: parent.dynamicActive ? root.breath : 0.25
+                    AutoHealDiagram {
+                        anchors.fill: parent
+                        instanceId: parent.instanceId
+                        diagramId: parent.diagramId
+                        titleText: parent.titleText
+                        accent: root.accent
+                        breath: root.breath
+                        dynamicActive: parent.dynamicActive
+                        // No production eligibility or asset mapping in this lot.
+                        reviewEligible: false
                     }
                 }
             }
