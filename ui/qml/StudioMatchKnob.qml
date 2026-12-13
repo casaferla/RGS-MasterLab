@@ -421,7 +421,9 @@ Item {
         font.pixelSize: root.directEndpoint ? (root.prominent ? 16 : 13) : (root.prominent ? 11 : 9)
         fontSizeMode: Text.Fit
         minimumPixelSize: 6
-        color: root.directEndpoint && root.directVisualState === "pressed" ? "#B8C7D9"
+        // A measured endpoint retains its domain identity in every interaction state.
+        color: root.directEndpoint && root.endpointMeasured ? root.accentColor
+            : root.directEndpoint && root.directVisualState === "pressed" ? "#B8C7D9"
             : root.directEndpoint && root.directVisualState === "disabled" ? "#8295A1" : "#E6EEF0"
         text: root.directEndpoint ? root.endpointDisplayText : root.selectionMode
             ? (root.endpointMeasured ? Number(root.endpointValue).toFixed(0) : (root.endpointStage.length > 0 ? "—" : (root.selectionMixed ? "·" : root.selectionOn ? "ON" : "OFF")))
