@@ -617,10 +617,20 @@ Window {
             fixture.lastIdentity=owner+"/"+instanceId
         }
     }
+    property string markerOwner: "12:1"
+    property bool markerReady: true
+    AutoHealOverviewHighlight {
+        objectName: "reviewHighlightFixture"
+        width: fixture.width; height: 25
+        ownerKey: fixture.markerOwner
+        fullSourceReady: fixture.markerReady
+        selection: trash.selectedHighlight
+    }
     function row(id,pending) {
         return {instanceId:id,diagramId:"fixture-diagram",titleText:"Fixture",
                 moduleText:"Fixture module",scopeText:"Local fixture",
-                restoreAllowed:true,auditionAllowed:true,pending:pending}
+                restoreAllowed:true,auditionAllowed:true,pending:pending,
+                highlight:{scope:"local",first:0.25,end:0.5}}
     }
     function seed() {
         return trash.setSnapshot("12:1",[row("9007199254740993",false),row("9007199254740994",true)])
@@ -641,7 +651,8 @@ Window {
     auto* window=qobject_cast<QQuickWindow*>(owner.data());
     QVERIFY(window);
     auto* trash=window->findChild<QQuickItem*>(QStringLiteral("reviewTrashFixture"));
-    QVERIFY(trash);
+    auto* highlight=window->findChild<QQuickItem*>(QStringLiteral("reviewHighlightFixture"));
+    QVERIFY(trash&&highlight);
     const auto call=[&](const char* method) {
         QVariant result;
         return QMetaObject::invokeMethod(window,method,Q_RETURN_ARG(QVariant,result))&&result.toBool();
@@ -652,6 +663,19 @@ Window {
     QVERIFY(!call("restore"));
     QVERIFY(call("selectFirst"));
     QCOMPARE(window->property("selections").toInt(),1);
+    QTRY_VERIFY(highlight->property("validSelection").toBool());
+    QVERIFY(qAbs(highlight->property("firstX").toDouble()-highlight->width()*0.25)<0.001);
+    QVERIFY(qAbs(highlight->property("endX").toDouble()-highlight->width()*0.5)<0.001);
+    window->resize(511,352);
+    QTRY_VERIFY(qAbs(highlight->property("firstX").toDouble()-127.75)<0.001);
+    QVERIFY(window->setProperty("markerOwner",QStringLiteral("12:2")));
+    QTRY_VERIFY(!highlight->property("validSelection").toBool());
+    QVERIFY(window->setProperty("markerOwner",QStringLiteral("12:1")));
+    QTRY_VERIFY(highlight->property("validSelection").toBool());
+    QVERIFY(window->setProperty("markerReady",false));
+    QTRY_VERIFY(!highlight->property("validSelection").toBool());
+    QVERIFY(window->setProperty("markerReady",true));
+    QTRY_VERIFY(highlight->property("validSelection").toBool());
     QCOMPARE(window->property("restores").toInt(),0);
     QCOMPARE(window->property("auditions").toInt(),0);
     QVERIFY(call("audition"));
@@ -691,6 +715,10 @@ void NumericFocusTest::autoHealAuditionPlanUsesAuthoritativeFrames()
     QCOMPARE(plan->first,Id(50));
     QCOMPARE(plan->end,Id(170));
     QVERIFY(plan->install_loop);
+    const auto mark=overview_highlight(p,run,1,AuditionScope::local,1000);
+    QVERIFY(mark.has_value());
+    QVERIFY(qAbs(mark->first-0.1)<0.000001);
+    QVERIFY(qAbs(mark->end-0.11)<0.000001);
     QVERIFY(event(3,1,Stage::review_veto_committed,local));
     plan=plan_audition(p,run,1,AuditionScope::local,120,Id(-1),Id(-1));
     QVERIFY(plan.has_value());
@@ -708,6 +736,11 @@ void NumericFocusTest::autoHealAuditionPlanUsesAuthoritativeFrames()
     QCOMPARE(plan->first,Id(0));
     QCOMPARE(plan->end,Id(1000));
     QVERIFY(!plan->install_loop);
+    const auto whole=overview_highlight(p,run,2,AuditionScope::whole_source,1000);
+    QVERIFY(whole.has_value());
+    QCOMPARE(whole->first,0.0);
+    QCOMPARE(whole->end,1.0);
+    QVERIFY(!overview_highlight(p,run,2,AuditionScope::unknown,1000));
     QVERIFY(event(6,3,Stage::candidate_started,local));
     QVERIFY(event(7,3,Stage::candidate_rejected,local));
     QVERIFY(!p.review_entry(run,3));

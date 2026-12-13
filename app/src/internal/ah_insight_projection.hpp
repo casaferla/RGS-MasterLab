@@ -181,4 +181,25 @@ struct AuditionPlan {
     return AuditionPlan{first,end,true};
 }
 
+// Exact affected interval (not the expanded listening loop). Keep frame
+// identity native; floating coordinates are solely a display projection.
+struct OverviewHighlight {
+    double first{};
+    double end{};
+    AuditionScope scope{};
+};
+[[nodiscard]] inline std::optional<OverviewHighlight> overview_highlight(
+    const Projection& projection, RunKey key, Id instance, AuditionScope scope,
+    Id source_frames)
+{
+    const auto plan=plan_audition(projection,key,instance,scope,source_frames,0,0);
+    if(!plan)return std::nullopt;
+    const auto denominator=static_cast<double>(source_frames);
+    const auto first=static_cast<double>(plan->first)/denominator;
+    const auto end=static_cast<double>(plan->end)/denominator;
+    // Do not invent a display extent if precision collapses the interval.
+    if(first>=end)return std::nullopt;
+    return OverviewHighlight{first,end,scope};
+}
+
 } // namespace rgsml::app::ah_insight

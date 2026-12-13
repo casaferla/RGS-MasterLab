@@ -11,6 +11,9 @@ Rectangle {
     }
     signal dockToggleRequested()
     property var waveformModel: null
+    // Optional future native review projection. Empty in current Product.
+    property string reviewOwnerKey: ""
+    property var reviewHighlight: null
     property var dcModel: null
     property var h1Model: null
     property color accent: "#F4A340"
@@ -181,6 +184,16 @@ Rectangle {
                 durationFrames: 0
                 enabled: false
                 activeFocusOnTab: false
+            }
+            AutoHealOverviewHighlight {
+                objectName: "autoHealOverviewHighlight"
+                anchors.fill: parent
+                anchors.margins: 5
+                accent: editor.accent
+                ownerKey: editor.reviewOwnerKey
+                selection: editor.reviewHighlight
+                fullSourceReady: !!editor.waveformModel && editor.waveformModel.ready
+                    && editor.waveformModel.fullFit && editor.waveformModel.canNavigate
             }
             Label {
                 anchors.centerIn: parent

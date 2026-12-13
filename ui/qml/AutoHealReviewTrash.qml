@@ -13,6 +13,9 @@ Item {
     readonly property int entryCount: snapshot.entries.length
     readonly property int selectedIndex: indexOf(selectedId)
     readonly property var selectedEntry: selectedIndex>=0 ? snapshot.entries[selectedIndex] : null
+    readonly property var selectedHighlight: selectedEntry && selectedEntry.highlight
+        ? ({owner:ownerKey,instanceId:selectedId,scope:selectedEntry.highlight.scope,
+            first:selectedEntry.highlight.first,end:selectedEntry.highlight.end}) : null
     signal selectionRequested(string owner, string instanceId)
     signal restoreRequested(string owner, string instanceId)
     signal auditionRequested(string owner, string instanceId)
@@ -31,13 +34,22 @@ Item {
                 || seen.has(row.instanceId) || typeof row.diagramId!=="string"
                 || !row.diagramId || typeof row.moduleText!=="string"
                 || typeof row.scopeText!=="string") return false
+            let highlight=null
+            const m=row.highlight
+            if(m && (m.scope==="local" || m.scope==="whole")
+                && typeof m.first==="number" && Number.isFinite(m.first)
+                && typeof m.end==="number" && Number.isFinite(m.end)
+                && m.first>=0 && m.first<m.end && m.end<=1
+                && (m.scope!=="whole" || (m.first===0 && m.end===1)))
+                highlight={scope:m.scope,first:m.first,end:m.end}
             seen.add(row.instanceId)
             entries.push({instanceId:row.instanceId,diagramId:row.diagramId,
                           titleText:typeof row.titleText==="string" ? row.titleText : "",
                           moduleText:row.moduleText,scopeText:row.scopeText,
                           restoreAllowed:row.restoreAllowed===true,
                           auditionAllowed:row.auditionAllowed===true,
-                          pending:row.pending===true,scene:row.scene || null})
+                          pending:row.pending===true,scene:row.scene || null,
+                          highlight:highlight})
         }
         if(owner!==ownerKey || !seen.has(selectedId)) selectedId=""
         snapshot={owner:owner,entries:entries}
