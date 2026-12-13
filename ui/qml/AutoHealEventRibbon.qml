@@ -15,6 +15,8 @@ Item {
     property real exitProgress: 0
     property bool animateDisplacement: false
     property bool resetting: false
+    property bool initialized: false
+    Component.onCompleted: initialized=true
     readonly property bool expelling: exitingId.length > 0
     // Opaque strings preserve full native 64-bit instance identities.
     function indexOf(instanceId) {
@@ -131,7 +133,7 @@ Item {
             interactive: pages.count>1
             contentWidth: Math.max(1,pages.count)*width
             contentHeight: height
-            onWidthChanged: root.selectIndex(Math.max(0,root.indexOf(root.selectedId)),false)
+            onWidthChanged: if (root.initialized) root.selectIndex(Math.max(0,root.indexOf(root.selectedId)),false)
             onDragStarted: scroll.stop()
             onMovementEnded: {
                 if (!scroll.running && width>0)
