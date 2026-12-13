@@ -12766,7 +12766,7 @@ void ProjectSessionTest::rpOrdinaryProjectCommitRetiresPreviewWithOneEpoch()
     QVERIFY(pair->with_intervention()==predecessor);
     QVERIFY(pair->without_intervention()==materialized.value()->carrier());
     QVERIFY(pair->owner()==run);
-    QCOMPARE(pair->instance(),ah_insight::Id(1));
+    QCOMPARE(pair->instance(),app::ah_insight::Id(1));
     QVERIFY(pair->scope()==*range.value());
     QVERIFY(candidate->audition_pair_current(session.selector,session.source,fanout,
         projection,history,*materialized.value(),*pair,true));
