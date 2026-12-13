@@ -19,7 +19,14 @@ Item {
     // Noninteractive AutoHeal face: an activity arc, never a score.
     property bool indicatorMode: false
     property bool indicatorLit: false
-    readonly property bool inputAdmitted: editable && !indicatorMode
+    // Opt-in AH family review uses the same direct push mechanism as AM,
+    // but remains an activity face, never a numerical endpoint or score.
+    property bool indicatorReviewEnabled: false
+    readonly property bool indicatorReviewAdmitted: indicatorMode && directEndpoint &&
+        indicatorReviewEnabled && indicatorLit && !breathingEnabled
+    readonly property bool inputAdmitted: (editable && !indicatorMode) || indicatorReviewAdmitted
+    readonly property bool indicatorReviewGlyphVisible: indicatorReviewAdmitted &&
+        (directHovered || activeFocus || directDown)
     property string endpointGlyph: ""
     readonly property bool endpointGlyphVisible: directEndpoint && !indicatorMode
         && !endpointMeasured && endpointGlyph.length > 0
@@ -434,18 +441,21 @@ Item {
             anchors.centerIn: parent
             width: parent.width * (root.endpointGlyphVisible ? 0.53 : 0.47)
             height: width
-            visible: root.endpointGlyphVisible || (root.indicatorMode && root.indicatorGlyph.length > 0)
-            kind: root.indicatorMode ? root.indicatorGlyph : root.endpointGlyph
-            strokeColor: root.accentColor
+            visible: root.indicatorReviewGlyphVisible || root.endpointGlyphVisible ||
+                (root.indicatorMode && root.indicatorGlyph.length > 0)
+            kind: root.indicatorReviewGlyphVisible ? "remove-dsp"
+                : root.indicatorMode ? root.indicatorGlyph : root.endpointGlyph
+            strokeColor: root.indicatorReviewGlyphVisible ? "#F27683" : root.accentColor
             fillColor: strokeColor
             strokeWidth: 1.1
-            glowEnabled: visible
+            glowEnabled: visible && !root.indicatorReviewGlyphVisible
             opacity: root.breathingEnabled ? 0.76 + 0.24*root.breathingPhase
                 : root.inputAdmitted || root.indicatorLit ? 1.0 : 0.78
         }
         Text {
             anchors.centerIn: parent
-            visible: root.indicatorMode && root.indicatorText.length > 0
+            objectName: "matchIndicatorCenterText"
+            visible: root.indicatorMode && !root.indicatorReviewGlyphVisible && root.indicatorText.length > 0
             text: root.indicatorText
             color: root.accentColor
             opacity: root.indicatorLit ? 1.0 : 0.78
@@ -455,8 +465,11 @@ Item {
         }
     } // movingFace
     function indicatorInputValid() {
-        return indicatorMode && !inputAdmitted && !activeFocusOnTab && !knobMouse.enabled
-            && !rotaryPointerVisible && !endpointMeasured && knobMouse.cursorShape === Qt.ArrowCursor
+        return indicatorMode && !rotaryPointerVisible && !endpointMeasured
+            && inputAdmitted === indicatorReviewAdmitted
+            && activeFocusOnTab === indicatorReviewAdmitted
+            && knobMouse.enabled === indicatorReviewAdmitted
+            && knobMouse.cursorShape === (indicatorReviewAdmitted ? Qt.PointingHandCursor : Qt.ArrowCursor)
     }
     function directReliefValid() {
         return directEndpoint && !rotaryPointerVisible && directSocket.visible && directSidewall.visible
@@ -482,6 +495,7 @@ Item {
     onValueChanged: { dial.requestPaint(); breathingArc.requestPaint() }
     onAccentColorChanged: { dial.requestPaint(); breathingArc.requestPaint() }
     onEditableChanged: { if (!editable) directKeyDown = 0; dial.requestPaint() }
+    onInputAdmittedChanged: if (!inputAdmitted) directKeyDown = 0
     onWidthChanged: { dial.requestPaint(); breathingArc.requestPaint() }
     onHeightChanged: { dial.requestPaint(); breathingArc.requestPaint() }
 
@@ -505,7 +519,7 @@ Item {
 
     // Noninteractive indicator faces must not advertise a click affordance.
     HoverHandler {
-        enabled: root.indicatorMode
+        enabled: root.indicatorMode && !root.indicatorReviewAdmitted
         cursorShape: Qt.ArrowCursor
     }
 

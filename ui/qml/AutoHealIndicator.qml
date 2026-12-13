@@ -29,21 +29,23 @@ FocusScope {
     property bool reviewBusy: false
     property bool reviewPending: false
     readonly property bool familyReviewEligible: reviewOwnerKey.length>0 &&
-        reviewFamilyKey.length>0 && reviewCount>0 &&
+        reviewFamilyKey.length>0 && reviewCount>0 && applied &&
         !processing && !reviewBusy && !reviewPending
-    readonly property bool familyReviewVisible: familyTrash.visible
+    readonly property bool familyReviewVisible: face.indicatorReviewGlyphVisible
     signal familyReviewRequested(string ownerKey, string familyKey, int count)
     function requestFamilyReview() {
-        if (!visible || !familyReviewEligible || !familyTrash.visible) return false
+        if (!visible || !familyReviewEligible || !face.inputAdmitted) return false
         familyReviewRequested(reviewOwnerKey,reviewFamilyKey,reviewCount)
         return true
     }
     property real breath: 0.6
     implicitWidth: 54
     implicitHeight: 69
-    activeFocusOnTab: familyReviewEligible
-    Accessible.role: Accessible.StaticText
+    activeFocusOnTab: false
+    Accessible.role: familyReviewEligible ? Accessible.Button : Accessible.StaticText
     Accessible.name: fullName + ": " + (processing ? "processing" : applied ? "applied" : "inactive")
+        + (familyReviewEligible ? " · Review removal of " + reviewCount + " applied interventions" : "")
+    Accessible.onPressAction: root.requestFamilyReview()
     // Phase supplied by the owning workspace; no independent oscillator.
     StudioMatchKnob {
         id: face
@@ -57,31 +59,16 @@ FocusScope {
         indicatorLit: root.processing || root.applied
         indicatorGlyph: root.glyph
         indicatorText: root.centerText
+        indicatorReviewEnabled: root.familyReviewEligible
+        interactionHint: root.familyReviewEligible
+            ? "Review removal of all " + root.fullName + " interventions (" + root.reviewCount + ")" : ""
+        onDirectActivated: root.requestFamilyReview()
         accentColor: root.moduleTint
         prominent: root.centerText.length > 0
         editable: false
         endpointAvailable: false
         breathingEnabled: root.processing
         breathingPhase: root.breath
-    }
-    HoverHandler {
-        id: familyHover
-        enabled: root.familyReviewEligible
-    }
-    StudioRemoveButton {
-        id: familyTrash
-        objectName: "autoHealFamilyReviewTrash"
-        // Inside existing indicator bounds, above the caption; no layout
-        // change, no independent animation and no added slot at rest.
-        x: Math.max(0,root.width-width)
-        y: Math.max(0,face.y+face.height-height)
-        z: 2
-        visible: root.familyReviewEligible &&
-            (familyHover.hovered || root.activeFocus || hovered || activeFocus)
-        enabled: root.familyReviewEligible
-        Accessible.name: "Review removal of all " + root.fullName + " interventions"
-        removalHint: Accessible.name + " (" + root.reviewCount + ")"
-        onClicked: root.requestFamilyReview()
     }
     Text {
         id: caption
