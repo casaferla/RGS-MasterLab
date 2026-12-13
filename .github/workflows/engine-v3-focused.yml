@@ -268,10 +268,10 @@ jobs:
           foreach ($case in @(5,6,7)) {
             if (!(Select-String -Quiet -SimpleMatch "V3_MULTI_SECANT case=$case claims=" $report)) { throw "V3_MULTI_SECANT_MISSING: $case" }
           }
-          foreach ($case in @(4511,5023,12703,13215,29599,13727,30623,46495,63391,112031,243103,274847,275871,308639,536991,553887,538015,554911,1585567,3682719,3699615,7352735,7369631,8925471,8926495,42479903,42480927)) {
+          foreach ($case in @(4511,5023,12703,13215,29599,13727,30623,46495,63391,112031,243103,274847,275871,308639,536991,553887,538015,554911,1585567,3682719,3699615,7352735,7369631,8925471,8926495,42479903,42480927,109588767,109589791)) {
             if (!(Select-String -Quiet -SimpleMatch "V3_ALL_DOMAIN_GATE case=$case " $report)) { throw "V3_ALL_DOMAIN_GATE_MISSING: $case" }
           }
-          foreach ($case in @(15,31,47,111,239,495,1007,1519,2031,4511,5023,12703,13215,29599,13727,30623,46495,63391,112031,243103,274847,275871,308639,536991,553887,538015,554911,1585567,3682719,3699615,7352735,7369631,8925471,8926495,42479903,42480927)) {
+          foreach ($case in @(15,31,47,111,239,495,1007,1519,2031,4511,5023,12703,13215,29599,13727,30623,46495,63391,112031,243103,274847,275871,308639,536991,553887,538015,554911,1585567,3682719,3699615,7352735,7369631,8925471,8926495,42479903,42480927,109588767,109589791)) {
             if (!(Select-String -Quiet -SimpleMatch "V3_STEREO_ACTUATOR_GATE case=$case " $report)) { throw "V3_STEREO_ACTUATOR_GATE_MISSING: $case" }
             if (!(Select-String -Quiet -SimpleMatch "V3_STEREO_ACTUATOR case=$case " $report)) { throw "V3_STEREO_ACTUATOR_OUTCOME_MISSING: $case" }
             if (!(Select-String -Quiet -SimpleMatch "V3_STEREO_ACTUATOR case=$case unavailable=fixed" $report)) {
@@ -311,12 +311,14 @@ jobs:
             if (!(Select-String -Quiet -SimpleMatch "V3_P2_DRIVE_STRESS case=$case " $report)) { throw "V3_DRIVE_STRESS_MISSING: $case" }
             if (!(Select-String -Quiet -SimpleMatch "V3_STEREO_ACTUATOR case=$case " $report)) { throw "V3_DRIVE_OUTCOME_MISSING: $case" }
           }
-          foreach ($case in @(8925471,8926495,42479903,42480927)) {
+          foreach ($case in @(8925471,8926495,42479903,42480927,109588767,109589791)) {
             if (!(Select-String -Quiet -SimpleMatch "V3_STEREO_ACTUATOR case=$case unavailable=fixed" $report)) {
               foreach ($engine in @('V2','V3')) {
-                if (!(Select-String -Quiet -SimpleMatch "V3_V2_MATCHED_REFINEMENT case=$case engine=$engine cap=10 " $report)) { throw "V3_V2_REFINEMENT_MISSING: $case $engine" }
+                $cap=if ($case -ge 109588767) { 8 } else { 10 }
+              if (!(Select-String -Quiet -SimpleMatch "V3_V2_MATCHED_REFINEMENT case=$case engine=$engine cap=$cap " $report)) { throw "V3_V2_REFINEMENT_MISSING: $case $engine" }
               }
               if ($case -ge 42479903 -and !(Select-String -Quiet -SimpleMatch "V3_RADIUS_EXPANSION case=$case " $report)) { throw "V3_RADIUS_EXPANSION_MISSING: $case" }
+              if ($case -ge 109588767 -and !(Select-String -Quiet -SimpleMatch "V3_SELECTIVE_PROBES case=$case planned=6 " $report)) { throw "V3_SELECTIVE_PROBES_MISSING: $case" }
             }
           }
           python tools/qualification/engine_v3/diagnose_matched_domains.py "$report"
