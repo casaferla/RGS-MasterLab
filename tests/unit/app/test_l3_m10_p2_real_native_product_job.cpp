@@ -2148,11 +2148,17 @@ private slots:
             const std::vector<std::pair<std::size_t,std::size_t>> diagnosticPairs=pairDiagnostic?
                 std::vector<std::pair<std::size_t,std::size_t>>{{0U,1U},{0U,2U},{0U,5U},{0U,6U},{1U,2U},{5U,6U}}:
                 std::vector<std::pair<std::size_t,std::size_t>>{};
+            if(pairDiagnostic){
+                // Keep the exact original third-bank options. Recovery is
+                // enabled but must not be used by a full positive pair arm.
+                QVERIFY(reflectProbe&&reduceModel&&!measuredControl&&alternatives.empty());
+            }
+            const auto pairReserve=(std::max)(diagnosticPairs.size(),reflectProbe?std::size_t{1}:std::size_t{0});
             const auto result=v3::run_multi_secant_round(*base,*stereoCenter,*stereoInv,radii,allow,owners,*pair.value(),
                 *fixed,spec,generation,amount,requested,0.0,nullptr,alternatives,reflectProbe,reduceModel,measuredControl,allImproving,diagnosticPairs);
             QVERIFY(result&&!result->authorizes_apply()&&result->active_retained==(sevenAxes?0U:allDomains?2U:3U));
             const auto& rr=result->result;
-            QVERIFY(rr.claims>=1U&&rr.claims<=axes+2U+alternatives.size()+(reflectProbe?1U:0U)+diagnosticPairs.size()&&rr.trials.size()==rr.claims);
+            QVERIFY(rr.claims>=1U&&rr.claims<=axes+2U+alternatives.size()+pairReserve&&rr.trials.size()==rr.claims);
             QVERIFY(rr.receipts<=rr.claims&&rr.fresh_attempts<=1U&&!rr.cancelled);
             QCOMPARE(result->trial_safety.size(),rr.trials.size());
             if(!measuredControl&&rr.receipts>=axes+1U)QVERIFY(result->swapped_ticket_refused);
@@ -2187,7 +2193,7 @@ private slots:
             }
             qInfo("V3_STEREO_ANCHOR case=%d attempts=%zu index=%d cap=%zu",
                 nonlinear,result->anchor_attempts,result->anchor_index?static_cast<int>(*result->anchor_index):-1,
-                axes+2U+alternatives.size()+(reflectProbe?1U:0U)+diagnosticPairs.size());
+                axes+2U+alternatives.size()+pairReserve);
             QVERIFY(result->reflection_attempts<=(reflectProbe?1U:0U));
             std::size_t reflectedAxes=0U;
             for(int sign:result->probe_signs){QVERIFY(sign==1||sign==-1);if(sign==-1)++reflectedAxes;}
@@ -2215,7 +2221,12 @@ private slots:
             for(std::size_t k=0;k<result->pair_diagnostics.size();++k){
                 const auto& d=result->pair_diagnostics[k];
                 QCOMPARE(d.first,diagnosticPairs[k].first);QCOMPARE(d.second,diagnosticPairs[k].second);
-                if(d.attempted)++pairAttempts;
+                if(d.attempted){
+                    ++pairAttempts;
+                    QCOMPARE(result->reflection_attempts,std::size_t{0});
+                    QCOMPARE(result->modeled_axes.size(),axes);
+                    QVERIFY(std::all_of(result->probe_signs.begin(),result->probe_signs.end(),[](int sign){return sign==1;}));
+                }
                 QVERIFY(!d.admitted||d.attempted);QCOMPARE(d.reconciled,d.admitted);
                 if(d.reconciled)for(std::size_t z=0;z<4U;++z){
                     QVERIFY(d.rms_standardized_interaction[z]&&d.cells[z]>0U);
