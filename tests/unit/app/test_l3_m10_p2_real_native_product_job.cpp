@@ -77,6 +77,8 @@
 #include "l3_canonical_project_archive_fixture.hpp"
 #ifdef _WIN32
 #include <QTemporaryDir>
+#include <rgsml/audio/wav_reader.hpp>
+#include <rgsml/platform/windows/windows_resource_reader.hpp>
 #endif
 #include "internal/l3_canonical_typed_replay.hpp"
 #include "internal/l3_canonical_diagnostic_total.hpp"
@@ -1842,6 +1844,10 @@ private slots:
         QTest::newRow("all-domain-eight-axis-p2-drive-predictive")<<true<<true<<false<<7352735;
         QTest::newRow("all-domain-eight-axis-p2-drive-control")<<true<<true<<false<<7369631;
         QTest::newRow("all-domain-eight-axis-matched-v2")<<true<<true<<false<<8925471;
+#ifdef _WIN32
+        if(qEnvironmentVariableIsSet("RGS_V3_MUSIC_PREPARED")||qEnvironmentVariableIsSet("RGS_V3_MUSIC_REFERENCE"))
+            QTest::newRow("all-domain-eight-axis-private-music-v2")<<true<<true<<false<<25702687;
+#endif
     }
     void v3NativeJointKnownGainCompressor() {
         namespace m10=a::m10_frozen;
@@ -1870,6 +1876,49 @@ private slots:
         const bool activeP2=(nonlinear&2097152)!=0;
         const bool driveAxis=(nonlinear&4194304)!=0;
         const bool compareV2=(nonlinear&8388608)!=0;
+        const bool privateMusic=(nonlinear&16777216)!=0;
+        std::optional<audio::AudioBuffer> musicPrepared,musicReference;
+#ifdef _WIN32
+        if(privateMusic){
+            const auto load=[](const QString& path)->std::optional<audio::AudioBuffer>{
+                if(path.isEmpty())return {};
+                const auto utf8=path.toUtf8();
+                const auto ref=platform::windows::WindowsResourceReader::make_read_reference(
+                    std::string_view(utf8.constData(),static_cast<std::size_t>(utf8.size())),"private-music");
+                if(!ref)return {};
+                auto resource=platform::windows::WindowsResourceReader::open_read_only(*ref.value());
+                if(!resource)return {};
+                auto reader=audio::WavReader::open(std::move(*resource.value()));
+                if(!reader)return {};
+                const auto info=(*reader.value())->info();
+                if(info.audio_format().sample_rate().value()!=48000||
+                   info.audio_format().channel_layout()!=audio::ChannelLayout::STEREO_LR||
+                   info.frame_count().value()<48000*3||info.frame_count().value()>48000*600)return {};
+                auto decoded=audio::AudioBuffer::create(info.audio_format(),audio::FrameDomainId::SOURCE_PROCESSING_RATE,
+                    core::FrameIndex{0},info.frame_count());
+                if(!decoded)return {};
+                std::int64_t completed=0;
+                while(completed<info.frame_count().value()){
+                    const auto n=(std::min)(std::int64_t{4096},info.frame_count().value()-completed);
+                    const auto count=core::FrameCount::create(n);
+                    if(!count)return {};
+                    auto dest=decoded.value()->mutable_view().subview(core::FrameIndex{completed},*count.value());
+                    if(!dest)return {};
+                    const auto read=(*reader.value())->read_frames(core::FrameIndex{completed},*dest.value());
+                    if(!read||read.value()->value()!=n)return {};
+                    completed+=n;
+                }
+                if(!(*reader.value())->close())return {};
+                return std::move(*decoded.value());
+            };
+            musicPrepared=load(qEnvironmentVariable("RGS_V3_MUSIC_PREPARED"));
+            musicReference=load(qEnvironmentVariable("RGS_V3_MUSIC_REFERENCE"));
+            QVERIFY2(musicPrepared&&musicReference,"Private WAV pair must be readable full 48 kHz stereo (3-600 seconds each)");
+            qInfo("V3_PRIVATE_MUSIC_INPUT case=%d prepared_frames=%lld reference_frames=%lld",nonlinear,
+                static_cast<long long>(musicPrepared->view().frame_count().value()),
+                static_cast<long long>(musicReference->view().frame_count().value()));
+        }
+#endif
         auto base=canonical_fixture(retainedP2,retainedMbeq||(transientRich&&!retainedPeq));QVERIFY(base);
         if(activeP2){
             const auto limiter=dsp::StreamingTruePeakLimiterParameters::create(-1.0,driveAxis?12.0:1.0,2);QVERIFY(limiter);
@@ -1974,7 +2023,8 @@ private slots:
         }
         const auto empty=dsp::ProcessingChain::restore(*base->registry,base->chain.context(),1U,{});
         QVERIFY(empty);
-        const auto clean=render::RenderRequest::create(source.value()->view(),source.value()->view().absolute_range(),
+        const auto input=musicPrepared?musicPrepared->view():source.value()->view();
+        const auto clean=render::RenderRequest::create(input,input.absolute_range(),
             *empty.value(),{},*block.value());QVERIFY(clean);
         auto pcm=render::render_preview(*clean.value(),*base->registry);QVERIFY(pcm);
         const auto prepared=std::make_shared<const render::RenderResult>(std::move(*pcm.value()));
@@ -2014,8 +2064,11 @@ private slots:
             oracleEdits.push_back({canonical::Slot::p2,base->bindings[6].instance_id,*p2.value(),false});
         }
         const auto oracle=retainedMbeq?canonical::draft_by_instance(*base,oracleEdits):canonical::draft(*base,oracleEdits);QVERIFY(oracle);
-        const auto goldRequest=render::RenderRequest::create(source.value()->view(),source.value()->view().absolute_range(),
-            oracle->chain,oracle->bindings,*block.value());QVERIFY(goldRequest);
+        const auto goldInput=musicReference?musicReference->view():source.value()->view();
+        const auto goldRequest=musicReference?
+            render::RenderRequest::create(goldInput,goldInput.absolute_range(),*empty.value(),{},*block.value()):
+            render::RenderRequest::create(goldInput,goldInput.absolute_range(),oracle->chain,oracle->bindings,*block.value());
+        QVERIFY(goldRequest);
         const auto gold=render::render_preview(*goldRequest.value(),*base->registry);QVERIFY(gold);
         if(driveAxis){
             // Independent native stress witness: same oracle upstream graph,
@@ -2039,7 +2092,7 @@ private slots:
             QVERIFY(postPeak<driven);
         }
         const std::string fixtureBase=sevenAxes?(holdout?(measuredControl?"v3-seven-axis-holdout-all-control":"v3-seven-axis-holdout-predictive"):allImproving?"v3-seven-axis-all-control":measuredControl?"v3-seven-axis-control":"v3-seven-axis-predictive"):allDomains?(measuredControl?"v3-all-domain-control":"v3-all-domain-predictive"):holdout?(measuredControl?"v3-stereo-holdout-control":"v3-stereo-holdout-predictive"):measuredControl?"v3-joint-stereo-measured-control":reduceModel?"v3-joint-stereo-reduced":reflectProbe?"v3-joint-stereo-reflected":anchorRecovery?"v3-joint-stereo-anchor-recovery":stereoBandLimited?"v3-joint-stereo-bandlimited":stereoContraction?"v3-joint-stereo-contraction":stereoActuator?"v3-joint-stereo-actuator":nonlinear==5?"v3-joint-stereo-ts":nonlinear==6?"v3-joint-stereo-deq":nonlinear==7?"v3-joint-stereo-peq-deq-ts":nonlinear==1?"v3-joint-retained-ts":nonlinear==2?"v3-joint-retained-deq":nonlinear==3?"v3-joint-retained-peq-deq-ts":retainedMbeq?"v3-joint-retained-mbeq":retainedPeq?"v3-joint-retained-peq":transientRich?"v3-joint-transient-rich":"v3-joint-gain-compressor";
-        const std::string fixture=fixtureBase+(thirdBank?"-third":"")+(pairDiagnostic?"-pair-diagnostic":"")+(mixedDiagnostic?"-mixed":"")+(recalibrate?"-recalibrated":"")+(eightAxes?"-attack-axis":"")+(retainedP2?(activeP2?"-active-p2":"-bypassed-p2"):"")+(driveAxis?"-drive-axis":"")+(compareV2?"-matched-v2":"");
+        const std::string fixture=fixtureBase+(thirdBank?"-third":"")+(pairDiagnostic?"-pair-diagnostic":"")+(mixedDiagnostic?"-mixed":"")+(recalibrate?"-recalibrated":"")+(eightAxes?"-attack-axis":"")+(retainedP2?(activeP2?"-active-p2":"-bypassed-p2"):"")+(driveAxis?"-drive-axis":"")+(compareV2?"-matched-v2":"")+(privateMusic?"-private-music":"");
         const a::OfflineProductOwnerStamp stamp{81U,82U,83U,fixture,"source",fixture,"reference"};
         const auto common=a::build_current_native_common_analysis_spec(48000,48000,true);
         QVERIFY(common);
