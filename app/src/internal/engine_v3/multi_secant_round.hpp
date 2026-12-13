@@ -51,12 +51,21 @@ struct MultiSecantRound final {
     const std::atomic<bool>* cancellation=nullptr,
     const std::vector<std::vector<double>>& fallback_fractions={},bool allow_reflection=false,bool allow_reduction=false,bool measured_control=false,bool all_measured_improvements=false,
     const std::vector<std::pair<std::size_t,std::size_t>>& diagnostic_pairs={},
-    std::optional<std::size_t> diagnostic_negative_axis={},bool recalibrate=false,bool retain_p2=false,bool edit_drive=false) {
+    std::optional<std::size_t> diagnostic_negative_axis={},bool recalibrate=false,bool retain_p2=false,bool edit_drive=false,
+    const std::vector<std::size_t>& probe_axes={}) {
     namespace c=canonical;
     const auto stopped=[&]{return cancellation&&cancellation->load(std::memory_order_acquire);};
     const auto n=initial_inventory.bindings.size();
     if(stopped()||n<2U||n>8U||radii.size()!=n||!multi_secant_retained_p2_allowed(baseline,initial_center,initial_inventory,permissions,retain_p2,edit_drive)||fallback_fractions.size()>2U||(all_measured_improvements&&!measured_control))return {};
     if(recalibrate&&(measured_control||!diagnostic_pairs.empty()||!fallback_fractions.empty()))return {};
+    // Opt-in lower-cost projection: preserve the entire host inventory and
+    // baseline/anchor; skip only explicitly listed unprobed directions.
+    if(!probe_axes.empty()&&(probe_axes.size()<2U||probe_axes.size()>=n||
+       !std::is_sorted(probe_axes.begin(),probe_axes.end())||
+       std::adjacent_find(probe_axes.begin(),probe_axes.end())!=probe_axes.end()||
+       probe_axes.back()>=n||allow_reflection||measured_control||recalibrate||edit_drive||
+       !diagnostic_pairs.empty()||!fallback_fractions.empty()))return {};
+    const auto probe_count=probe_axes.empty()?n:probe_axes.size();
     if(edit_drive&&(!diagnostic_pairs.empty()||!fallback_fractions.empty()||recalibrate))return {};
     // Pair diagnostics require a full positive-axis receipt prefix, not
     // disabled recovery options. Keep the original search configuration;
@@ -96,7 +105,7 @@ struct MultiSecantRound final {
     const auto fixedBalanced=m10_frozen::balanced_native_target_loss(fixedCost,fixedCost);
     if(!fixedBalanced)return {};
     const auto extra_reserve=(std::max)(diagnostic_pairs.size()+(diagnostic_negative_axis?1U:0U),allow_reflection?std::size_t{1}:std::size_t{0});
-    const auto cap=n+2U+fallback_fractions.size()+extra_reserve; // shared reserve; never add a second reflection reserve
+    const auto cap=probe_count+2U+fallback_fractions.size()+extra_reserve; // shared reserve; never add a second reflection reserve
     const auto total_cap=cap+(recalibrate&&!allow_reflection?1U:0U);
     c::HostTrialBudget budget(total_cap);
     c::HostReceiptStore<c::NativeDraftQualification> receipts(total_cap);
@@ -185,6 +194,7 @@ struct MultiSecantRound final {
     std::vector<std::pair<double,std::size_t>> measured_improvements;
     run.probe_signs.assign(n,1);
     for(std::size_t i=1;i<graphs->size()&&!stopped();++i){
+        if(!probe_axes.empty()&&!std::binary_search(probe_axes.begin(),probe_axes.end(),i-1U))continue;
         const auto before=out.trials.size();
         auto receipt=measure((*graphs)[i]);
         if(!stopped()&&!consider((*graphs)[i],receipt))return {};
@@ -233,7 +243,7 @@ struct MultiSecantRound final {
                 if(!stopped()&&!consider(*draft,extra))return {};
             }
         }
-    }else if(!stopped()&&(tickets.size()==n+1U||(allow_reduction&&run.modeled_axes.size()>=2U))){
+    }else if(!stopped()&&(tickets.size()==probe_count+1U||(allow_reduction&&run.modeled_axes.size()>=2U))){
         // Only authenticated measured directions enter the reduced model.
         // The host final assessment still uses the original full inventory.
         std::vector<c::CoordinateRequest> model_requests;
