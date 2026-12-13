@@ -1338,7 +1338,85 @@ core::Status PlaybackEngine::set_loop(std::optional<core::FrameRange> loop)
     }
     if (interventionWithout_){
         if(loop_==loop)return core::Status::success();
-        return status_failure(core::ErrorCode::InvalidState,"Intervention audition loop is fixed until clear.");
+        // An audition needs a loop. Exiting it is a separate owner action.
+        if(!loop||loop->begin()<sourceBegin_||loop->end().value()>duration_->value()||
+           loop->begin()>=loop->end()||runtimeError_||!output_)
+            return status_failure(core::ErrorCode::InvalidFrameRange,"Intervention loop must remain valid.");
+        const auto begin=source_to_output_frame(loop->begin().value());
+        const auto end=source_to_output_frame(loop->end().value());
+        if(begin<0||begin>=end)
+            return status_failure(core::ErrorCode::InvalidFrameRange,"Intervention loop collapses in device frames.");
+        const bool active=state_==core::PlaybackState::PLAYING||state_==core::PlaybackState::PAUSED;
+        if(!active){
+            if(state_!=core::PlaybackState::STOPPED)
+                return status_failure(core::ErrorCode::InvalidState,"Intervention loop owner unavailable.");
+            loop_=loop;
+            loopTraversalEligible_=true;
+            const auto mapped=source_to_output_frame(position_.value());
+            if(position_<loop_->begin()||position_>=loop_->end()||mapped<begin||mapped>=end)
+                position_=loop_->begin();
+            reset_queue_state(position_.value());
+            return core::Status::success();
+        }
+        if(!interventionPolicyCount_||c2CoverageGenerationExhausted_||c2AcceptedLedgerOverflow_||
+           processedFrameBaseline_<0||output_->state()==OutputState::ERROR||
+           output_->state()==OutputState::STOPPED)
+            return status_failure(core::ErrorCode::InvalidState,"Intervention loop clock unavailable.");
+        const auto processed=output_->processed_frames();
+        if(processed<processedFrameBaseline_)
+            return status_failure(core::ErrorCode::InvalidState,"Intervention loop clock regressed.");
+        const auto consumed=processed-processedFrameBaseline_;
+        if(consumed>generatedOutputFrames_||consumed>c2AcceptedOutputFrames_)
+            return status_failure(core::ErrorCode::InvalidState,"Intervention loop clock exceeds accepted audio.");
+        const auto& policy=interventionPolicies_[interventionPolicyCount_-1];
+        if(!policy.clock||generatedOutputFrames_<policy.firstGenerated)
+            return status_failure(core::ErrorCode::InvalidState,"Intervention loop policy unavailable.");
+        const auto next=policy.clock->block(static_cast<std::uint64_t>(generatedOutputFrames_-policy.firstGenerated),1);
+        if(!next||next->first!=static_cast<std::uint64_t>(scheduledOutputFrame_))
+            return status_failure(core::ErrorCode::InvalidState,"Intervention loop policy diverged.");
+        const auto oldEpoch=scheduledLoopEpochs_.empty()?initialLoopEpoch_:scheduledLoopEpochs_.back();
+        const auto elapsed=generatedOutputFrames_-oldEpoch.firstGeneratedFrame;
+        if(elapsed<0)
+            return status_failure(core::ErrorCode::InvalidState,"Intervention loop epoch diverged.");
+        const auto wrapsBefore=oldEpoch.wrapsBefore+wraps_in_loop_epoch(oldEpoch,elapsed);
+        const bool replaceLoop=!scheduledLoopEpochs_.empty()&&
+            scheduledLoopEpochs_.back().firstGeneratedFrame==generatedOutputFrames_;
+        const auto originalCursor=replaceLoop?oldEpoch.cursorBeforeUncommittedSwitch:scheduledOutputFrame_;
+        // Preserve the future cursor if inside the edited region. Otherwise
+        // enter its start at the first ungenerated frame. Keep the next
+        // scheduled arm, not a GUI guess or the earlier consumed arm.
+        const auto cursor=originalCursor>=begin&&originalCursor<end?originalCursor:begin;
+        const auto clock=core::AlternatingLoopClock::create(
+            static_cast<std::uint64_t>(begin),static_cast<std::uint64_t>(end),
+            static_cast<std::uint64_t>(cursor),next->arm,interventionAutomatic_);
+        if(!clock)return status_failure(core::ErrorCode::InvalidState,"Intervention loop policy invalid.");
+        std::size_t prune=0;
+        while(prune+1<interventionPolicyCount_&&
+              interventionPolicies_[prune+1].firstGenerated<consumed)++prune;
+        const bool replacePolicy=policy.firstGenerated==generatedOutputFrames_;
+        if(!replacePolicy&&interventionPolicyCount_-prune==kInterventionPolicyCapacity)
+            return status_failure(core::ErrorCode::InvalidState,"Intervention policy history is full.");
+        const LoopEpoch nextEpoch{generatedOutputFrames_,cursor,loop,true,wrapsBefore,originalCursor};
+        // Prepare the only allocating operation first. The arm and loop
+        // epochs then publish together on the serialized engine thread.
+        try{
+            if(replaceLoop)scheduledLoopEpochs_.back()=nextEpoch;
+            else scheduledLoopEpochs_.push_back(nextEpoch);
+        }catch(const std::bad_alloc&){
+            return status_failure(core::ErrorCode::IoFailure,"Unable to schedule intervention loop.");
+        }
+        if(prune){
+            for(std::size_t i=prune;i<interventionPolicyCount_;++i)
+                interventionPolicies_[i-prune]=interventionPolicies_[i];
+            interventionPolicyCount_-=prune;
+        }
+        const auto index=replacePolicy?interventionPolicyCount_-1:interventionPolicyCount_++;
+        interventionPolicies_[index]={generatedOutputFrames_,clock};
+        loop_=loop;
+        loopTraversalEligible_=true;
+        scheduledOutputFrame_=cursor;
+        eofScheduled_=false;
+        return core::Status::success();
     }
     if (loop_ == loop && (state_ == core::PlaybackState::PLAYING || state_ == core::PlaybackState::PAUSED)) {
         return core::Status::success();
