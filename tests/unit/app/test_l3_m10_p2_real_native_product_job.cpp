@@ -2224,6 +2224,20 @@ private slots:
                     qInfo("V3_ALL_DOMAIN_MODEL case=%d tonal_cells=%zu peq_fraction=%.12g peq_gain=%.12g",nonlinear,result->nomination->cells[0],result->nomination->fractions[sevenAxes?4U:axes-1U],bell.gain_db);
                 }
                 if(sevenAxes){
+                    const auto& predicted=result->nomination->projected_domain_loss;
+                    const auto& fixedLoss=result->nomination->fixed_domain_loss;
+                    double normalizedSum=0.0,scaleSum=0.0;
+                    for(std::size_t d=0;d<4U;++d){
+                        QVERIFY(predicted[d]&&fixedLoss[d]);
+                        QVERIFY(std::isfinite(*predicted[d])&&std::isfinite(*fixedLoss[d]));
+                        const double scale=(std::max)(1.0,*fixedLoss[d]);
+                        normalizedSum+=*predicted[d]/scale;scaleSum+=scale;
+                    }
+                    QVERIFY(std::abs(normalizedSum*scaleSum/16.0-result->nomination->predicted)
+                        <=1e-8*(1.0+std::abs(result->nomination->predicted)));
+                    qInfo("V3_PROJECTED_DOMAINS case=%d T=%.17g D=%.17g S=%.17g L=%.17g fixedT=%.17g fixedD=%.17g fixedS=%.17g fixedL=%.17g",
+                        nonlinear,*predicted[0],*predicted[1],*predicted[2],*predicted[3],
+                        *fixedLoss[0],*fixedLoss[1],*fixedLoss[2],*fixedLoss[3]);
                     const auto& eq=std::get<dsp::DynamicEqParameters>(result->nomination->draft.bindings[2].parameters);
                     const auto& ts=std::get<dsp::TransientShaperParameters>(result->nomination->draft.bindings[3].parameters);
                     qInfo("V3_SEVEN_AXIS_MODEL case=%d deq_fraction=%.12g ts_fraction=%.12g deq_range=%.12g ts_attack=%.12g",nonlinear,
