@@ -2232,6 +2232,24 @@ private slots:
             const std::size_t negativeAttempts=result->negative_diagnostic_attempted?1U:0U;
             if(mixedDiagnostic)qInfo("V3_NEGATIVE_DIAGNOSTIC case=%d axis=1 attempted=%d admitted=%d",nonlinear,
                 result->negative_diagnostic_attempted?1:0,result->negative_diagnostic_admitted?1:0);
+            if(!mixedDiagnostic)QVERIFY(!result->signed_diagnostic);
+            if(mixedDiagnostic&&result->negative_diagnostic_admitted&&result->nomination&&
+               result->nomination->fractions[1]<0.0&&rr.selected&&*rr.selected==8U){
+                QVERIFY(result->signed_diagnostic);
+                const auto& d=*result->signed_diagnostic;
+                QVERIFY(rr.trials[8].balanced_target);
+                QVERIFY(std::abs(d.measured_total-*rr.trials[8].balanced_target)<=1e-8*(1.0+d.measured_total));
+                qInfo("V3_SIGNED_SECANT_TOTAL case=%d linear=%.17g signed=%.17g measured=%.17g",
+                    nonlinear,d.linear_total,d.signed_total,d.measured_total);
+                for(std::size_t z=0;z<4U;++z){
+                    QVERIFY(d.negative_linear[z]&&d.negative_measured[z]&&d.curvature_rms[z]&&
+                        d.nomination_linear[z]&&d.nomination_signed[z]&&d.nomination_measured[z]);
+                    qInfo("V3_SIGNED_SECANT_DOMAIN case=%d domain=%zu negative_linear=%.17g negative_measured=%.17g curvature_rms=%.17g linear=%.17g signed=%.17g measured=%.17g",
+                        nonlinear,z,*d.negative_linear[z],*d.negative_measured[z],*d.curvature_rms[z],
+                        *d.nomination_linear[z],*d.nomination_signed[z],*d.nomination_measured[z]);
+                }
+            }
+            if(mixedDiagnostic)qInfo("V3_SIGNED_SECANT_STATUS case=%d available=%d",nonlinear,result->signed_diagnostic?1:0);
             std::size_t pairAttempts=0U;
             if(pairDiagnostic&&result->anchor_index)QCOMPARE(result->pair_diagnostics.size(),diagnosticPairs.size());
             if(!pairDiagnostic)QVERIFY(result->pair_diagnostics.empty());
