@@ -65,7 +65,8 @@ struct MultiSecantNomination final {
     const canonical::QualificationContext& context,
     const canonical::HostReceiptStore<canonical::NativeDraftQualification>& receipts,
     const std::vector<std::string>& tickets,const std::atomic<bool>* cancellation=nullptr,
-    const std::vector<int>& signs={},const std::vector<m10_frozen::ExactCacheBytes>& excluded={}) {
+    const std::vector<int>& signs={},const std::vector<m10_frozen::ExactCacheBytes>& excluded={},
+    const MultiSecantNomination* feedback=nullptr,const std::string& feedback_ticket={}) {
     namespace c=canonical;
     const auto stopped=[&]{return cancellation&&cancellation->load(std::memory_order_acquire);};
     const auto n=inventory.bindings.size();
@@ -91,12 +92,33 @@ struct MultiSecantNomination final {
         if(!cost)return {};
         actual.push_back(*cost);ledgers.push_back(std::move(*l));
     }
+    std::optional<ReceiptBindingLedger> feedback_ledger;
+    if(feedback){
+        if(feedback->fractions.size()!=n||feedback_ticket.empty())return {};
+        const auto recreated=multi_secant_draft(baseline,center,inventory,radii,feedback->fractions);
+        if(!recreated||recreated->candidate_identity!=feedback->draft.candidate_identity||
+           !c::direct_endpoint_candidate_permitted(baseline,*recreated,allowed,gate.corrective))return {};
+        feedback_ledger=project_host_binding_ledger(receipts,context,fixed,recreated->candidate_identity,feedback_ticket);
+        if(!feedback_ledger)return {};
+    }else if(!feedback_ticket.empty())return {};
+    // Minimum-norm cross-term basis: preserves the anchor and all measured
+    // single-axis endpoints. One mixed receipt identifies only one direction
+    // in the interaction space, not a full Hessian.
+    const auto interaction_basis=[](const std::vector<double>& u,const std::vector<double>& v){
+        double sum=0.0;
+        for(std::size_t i=0;i<u.size();++i)for(std::size_t j=i+1U;j<u.size();++j)
+            sum+=(u[i]*u[j])*(v[i]*v[j]);
+        return sum;
+    };
+    const double feedback_norm=feedback?interaction_basis(feedback->fractions,feedback->fractions):0.0;
+    if(feedback&&(!std::isfinite(feedback_norm)||feedback_norm<1e-12))return {};
     const auto guards=m11_frozen::bind_native_fixed_to_candidate(fixed,fixed.measured_fixed,context.amount);
     const auto& rows=ledgers.front().ledger.rows;
     if(!guards||guards->size()!=rows.size())return {};
     for(const auto& l:ledgers)if(l.ledger.rows.size()!=rows.size())return {};
+    if(feedback_ledger&&feedback_ledger->ledger.rows.size()!=rows.size())return {};
     struct Cell {std::size_t domain;double z,target,scale,mass;bool active;
-        m11_frozen::ProtectedComponent guard;std::vector<double> delta;};
+        m11_frozen::ProtectedComponent guard;std::vector<double> delta;double feedback_residual{};};
     std::vector<Cell> cells;
     std::array<std::size_t,4> counts{};
     for(std::size_t k=0;k<rows.size();++k){
@@ -109,6 +131,7 @@ struct MultiSecantNomination final {
                 x.desired_z==other.desired_z&&x.scale==other.scale&&x.configured_mass==other.configured_mass;
         };
         for(const auto& l:ledgers)if(!same(l.ledger.rows[k]))return {};
+        if(feedback_ledger&&!same(feedback_ledger->ledger.rows[k]))return {};
         if(!x.required_in_k)continue;
         if(!x.candidate_z||!x.desired_z||x.scale<=0.0)return {};
         const auto d=static_cast<std::size_t>(x.domain);
@@ -120,14 +143,25 @@ struct MultiSecantNomination final {
             if(!y.candidate_z)return {};
             cell.delta.push_back((*y.candidate_z-*x.candidate_z)*(signs.empty()?1.0:static_cast<double>(signs[j])));
         }
+        if(feedback_ledger){
+            const auto& measured=feedback_ledger->ledger.rows[k];
+            if(!measured.candidate_z)return {};
+            double linear=cell.z;
+            for(std::size_t j=0;j<n;++j)linear+=feedback->fractions[j]*cell.delta[j];
+            cell.feedback_residual=*measured.candidate_z-linear;
+            if(!std::isfinite(cell.feedback_residual))return {};
+        }
         cells.push_back(std::move(cell));++counts[d];
     }
     const auto score=[&](const std::vector<double>& u,
         std::array<std::optional<double>,4>* domains=nullptr)->std::optional<double>{
         std::array<double,4> loss{},mass{};
+        const double factor=feedback?interaction_basis(u,feedback->fractions)/feedback_norm:0.0;
+        if(!std::isfinite(factor)||(feedback&&std::abs(factor)>1.0+1e-12))return {};
         for(const auto& cell:cells){
             double value=cell.z;
             for(std::size_t j=0;j<u.size();++j)value+=u[j]*cell.delta[j];
+            if(feedback)value+=factor*cell.feedback_residual;
             if(!std::isfinite(value))return {};
             if(cell.guard.protected_by_m11_mask){
                 auto projected=cell.guard;projected.candidate_z=value;
@@ -167,10 +201,21 @@ struct MultiSecantNomination final {
         }
     }
     const auto bestIt=std::min_element(actual.begin(),actual.end());
-    const double best=*bestIt;
+    double best=*bestIt;
     std::vector<double> incumbent(n,0.0);
     const auto bestIndex=static_cast<std::size_t>(std::distance(actual.begin(),bestIt));
     if(bestIndex)incumbent[bestIndex-1U]=signs.empty()?1.0:static_cast<double>(signs[bestIndex-1U]);
+    if(feedback_ledger){
+        std::array<std::optional<double>,4> reconstructed{};
+        const auto cost=score(feedback->fractions,&reconstructed);
+        const auto actual_feedback=m10_frozen::balanced_native_target_loss(fixedCost,feedback_ledger->ledger.authoritative_cost);
+        if(!cost||!actual_feedback||std::abs(*cost-*actual_feedback)>1e-8*(1.0+std::abs(*actual_feedback)))return {};
+        for(std::size_t d=0;d<4U;++d){
+            const auto& a=reconstructed[d];const auto& b=feedback_ledger->ledger.authoritative_cost.domain_loss[d];
+            if(a.has_value()!=b.has_value()||(a&&std::abs(*a-*b)>1e-8*(1.0+std::abs(*b))))return {};
+        }
+        if(*actual_feedback<best){best=*actual_feedback;incumbent=feedback->fractions;}
+    }
     std::optional<MultiSecantNomination> selected;
     std::size_t projections=0U,refused=0U;
     // Two deterministic coordinate sweeps, nine fractions per axis.
