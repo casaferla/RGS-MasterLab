@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 PAIRS = ((12703, 29599), (13727, 30623), (46495, 63391))
+EIGHT_AXIS_PAIRS = ((536991, 553887), (538015, 554911))
 MARKERS = {
     "V3_STEREO_ACTUATOR": "outcome",
     "V3_STEREO_ACTUATOR_TRIAL": "trial",
@@ -23,7 +24,7 @@ def require(condition, message):
         raise ValueError(message)
 
 def parse(report):
-    rows = {case: {} for pair in PAIRS for case in pair}
+    rows = {case: {} for pair in PAIRS + EIGHT_AXIS_PAIRS for case in pair}
     rows[112031] = {}
     rows[243103] = {}
     for case in (274847,275871,308639):
@@ -56,7 +57,8 @@ def selected_costs(rows, trial):
 def outcome(rows):
     return rows["outcome", None]
 
-def assess(p, c, pred, control):
+def assess(p, c, pred, control, expected_claims=9):
+    final_trial = expected_claims - 1
     a, b = outcome(pred), outcome(control)
     result = {"predictive_case": p, "control_case": c}
     if "unavailable" in a or "unavailable" in b:
@@ -64,12 +66,12 @@ def assess(p, c, pred, control):
     for x in (a, b):
         for key in ("claims", "receipts", "selected", "fresh", "verified"):
             int(x[key])
-    # Only the full seven-axis matched-prefix design qualifies for this comparison.
-    if any(int(x["claims"]) != 9 or int(x["receipts"]) != 9 or
+    # Only a complete admitted anchor/axis prefix and one final trial qualify.
+    if any(int(x["claims"]) != expected_claims or int(x["receipts"]) != expected_claims or
            int(x["selected"]) < 0 or int(x["fresh"]) != 1 or int(x["verified"]) != 1
            for x in (a, b)):
         return dict(result, status="not_full_matched_budget", predictive=a, control=b)
-    for i in range(8):
+    for i in range(final_trial):
         pa, cb = pred["trial", i], control["trial", i]
         require(pa["measured"] == cb["measured"] == "1" and
                 pa["admitted"] == cb["admitted"] == "1",
@@ -82,7 +84,7 @@ def assess(p, c, pred, control):
             require(math.isclose(da[key], db[key], rel_tol=1e-10, abs_tol=1e-12),
                     f"matched prefix domain mismatch {p}/{c} {i} {key}")
     ia, ib = int(a["selected"]), int(b["selected"])
-    require(0 <= ia < 9 and 0 <= ib < 9, "selection outside budget")
+    require(0 <= ia < expected_claims and 0 <= ib < expected_claims, "selection outside budget")
     ja, jb = number(a, "Jbalanced"), number(b, "Jbalanced")
     for rows, selected, total in ((pred, ia, ja), (control, ib, jb)):
         trial = rows["trial", selected]
@@ -94,17 +96,17 @@ def assess(p, c, pred, control):
     # Loss values, not dB. Positive delta is worse; never change the objective.
     delta = {key: da[key] - db[key] for key in DOMAINS}
     relative = {key: 100.0 * delta[key] / db[key] if db[key] != 0.0 else None for key in DOMAINS}
-    loudness_probes = [selected_costs(pred, i)["L"] for i in range(8)]
+    loudness_probes = [selected_costs(pred, i)["L"] for i in range(final_trial)]
     model = pred.get(("model", None))
-    error = (100.0 * abs(number(model, "predicted") - number(pred["trial", 8], "Jbalanced")) /
-             abs(number(pred["trial", 8], "Jbalanced"))
-             if model and number(pred["trial", 8], "Jbalanced") != 0.0 else None)
+    error = (100.0 * abs(number(model, "predicted") - number(pred["trial", final_trial], "Jbalanced")) /
+             abs(number(pred["trial", final_trial], "Jbalanced"))
+             if model and number(pred["trial", final_trial], "Jbalanced") != 0.0 else None)
     projection_diagnostic = None
     if model:
         projected = pred["projection", None]
         pd = {key: number(projected, key) for key in DOMAINS}
         fixed = {key: number(projected, "fixed" + key) for key in DOMAINS}
-        actual_nomination = selected_costs(pred, 8)
+        actual_nomination = selected_costs(pred, final_trial)
         scales = {key: max(1.0, fixed[key]) for key in DOMAINS}
         mean_scale = sum(scales.values()) / 4.0
         contribution = {key: (pd[key] - actual_nomination[key]) / scales[key] * mean_scale / 4.0
@@ -113,12 +115,12 @@ def assess(p, c, pred, control):
         measured_total = sum(actual_nomination[key] / scales[key] for key in DOMAINS) * mean_scale / 4.0
         require(math.isclose(projected_total, number(model, "predicted"), rel_tol=1e-8, abs_tol=1e-10),
                 "projected domain aggregate mismatch")
-        require(math.isclose(measured_total, number(pred["trial", 8], "Jbalanced"), rel_tol=1e-8, abs_tol=1e-10),
+        require(math.isclose(measured_total, number(pred["trial", final_trial], "Jbalanced"), rel_tol=1e-8, abs_tol=1e-10),
                 "measured nomination domain aggregate mismatch")
         projection_diagnostic = dict(projected_domains=pd, measured_nomination_domains=actual_nomination,
                                      fixed_domains=fixed, signed_aggregate_error_contribution=contribution,
                                      dominant_error_domain=max(DOMAINS, key=lambda key: abs(contribution[key])))
-    return dict(result, status="matched", claims=9, fresh=1,
+    return dict(result, status="matched", claims=expected_claims, fresh=1,
                 projection_diagnostic=projection_diagnostic,
                 predictive_cost=ja, control_cost=jb,
                 improvement_percent=100.0 * (jb-ja)/jb if jb != 0.0 else None,
@@ -197,6 +199,9 @@ def main():
     for p, c in PAIRS:
         result = assess(p, c, rows[p], rows[c])
         print("V3_MATCHED_DOMAIN_DIAGNOSTIC " + json.dumps(result, sort_keys=True, allow_nan=False))
+    for p, c in EIGHT_AXIS_PAIRS:
+        result = assess(p, c, rows[p], rows[c], expected_claims=10)
+        print("V3_EIGHT_AXIS_MATCHED_DIAGNOSTIC " + json.dumps(result, sort_keys=True, allow_nan=False))
     print("V3_PAIR_ARM_ISOLATION " + json.dumps(verify_pair_arm(rows), sort_keys=True, allow_nan=False))
     print("V3_MIXED_ARM_ISOLATION " + json.dumps(verify_pair_arm(rows, 243103, 5), sort_keys=True, allow_nan=False))
     for base_case, case in ((12703,274847),(13727,275871),(46495,308639)):
