@@ -1822,6 +1822,9 @@ private slots:
         QTest::newRow("all-domain-peq-measured-control")<<true<<true<<false<<5023;
         QTest::newRow("all-domain-seven-axis-predictive")<<true<<true<<false<<12703;
         QTest::newRow("all-domain-seven-axis-control")<<true<<true<<false<<13215;
+        QTest::newRow("all-domain-seven-axis-all-improving-control")<<true<<true<<false<<29599;
+        QTest::newRow("all-domain-seven-axis-holdout-predictive")<<true<<true<<false<<13727;
+        QTest::newRow("all-domain-seven-axis-holdout-all-improving-control")<<true<<true<<false<<30623;
     }
     void v3NativeJointKnownGainCompressor() {
         namespace m10=a::m10_frozen;
@@ -1840,6 +1843,7 @@ private slots:
         const bool holdout=(nonlinear&1024)!=0;
         const bool allDomains=(nonlinear&4096)!=0;
         const bool sevenAxes=(nonlinear&8192)!=0;
+        const bool allImproving=(nonlinear&16384)!=0;
         auto base=canonical_fixture(false,retainedMbeq||(transientRich&&!retainedPeq));QVERIFY(base);
         if(retainedPeq){
             const auto band=dsp::EqBandParameters::create(uuid("be000000-0000-4000-8000-000000000794"),
@@ -1897,7 +1901,7 @@ private slots:
         QVERIFY(samples);
         // Broadband deterministic signal and varying envelope. Oracle is
         // actual Gain -> RMS Compressor rendering, not the V3 model.
-        std::uint32_t rng=holdout?0xc471a3d5U:0x5d0c29a1U;
+        std::uint32_t rng=holdout?(sevenAxes?0x4ab79d13U:0xc471a3d5U):0x5d0c29a1U;
         for(std::size_t i=0;i<samples.value()->size();++i){
             rng=1664525U*rng+1013904223U;
             const double noise=2.0*static_cast<double>(rng)/4294967295.0-1.0;
@@ -1925,7 +1929,7 @@ private slots:
             // Non-identical channels: retain a correlated component and add
             // independent broadband/tonal content with a separate envelope.
             const auto right=source.value()->mutable_view().channel(1);QVERIFY(right);
-            std::uint32_t rightRng=holdout?0x71bc324dU:0x9e3779b9U;
+            std::uint32_t rightRng=holdout?(sevenAxes?0x89ec3f21U:0x71bc324dU):0x9e3779b9U;
             for(std::size_t i=0;i<right.value()->size();++i){
                 rightRng=1664525U*rightRng+1013904223U;
                 const double n=2.0*static_cast<double>(rightRng)/4294967295.0-1.0;
@@ -1950,7 +1954,7 @@ private slots:
             {canonical::Slot::compressor,base->bindings[4].instance_id,*oracleComp.value(),false}};
         if(stereoActuator){
             const auto ms=stereoBandLimited?dsp::StereoMsParameters::create(0.0,holdout?0.8:1.0,false,dsp::MonoBassMode::LR24,250.0,holdout?35.0:30.0):
-                dsp::StereoMsParameters::create(0.0,stereoContraction?-1.0:1.5);QVERIFY(ms);
+                dsp::StereoMsParameters::create(0.0,stereoContraction?(holdout&&sevenAxes?-0.85:-1.0):1.5);QVERIFY(ms);
             oracleEdits.push_back({canonical::Slot::stereo,base->bindings[5].instance_id,*ms.value(),false});
         }
         if(allDomains){
@@ -1958,17 +1962,17 @@ private slots:
             // automatic gain bounds; anchor is independent of the oracle.
             const auto& original=std::get<dsp::ParametricEqParameters>(base->bindings[1].parameters).bands().front();
             const auto band=dsp::EqBandParameters::create(original.band_id(),true,dsp::EqFilterType::BELL,
-                dsp::EqRouting::STEREO,dsp::BellPayload{3000.0,2.5,1.4});
+                dsp::EqRouting::STEREO,dsp::BellPayload{3000.0,holdout&&sevenAxes?1.75:2.5,1.4});
             QVERIFY(band);
             const auto eq=dsp::ParametricEqParameters::create({*band.value()});QVERIFY(eq);
             oracleEdits.push_back({canonical::Slot::peq,base->bindings[1].instance_id,*eq.value(),false});
         }
         if(sevenAxes){
             auto bs=std::get<dsp::DynamicEqParameters>(base->bindings[2].parameters).bands().front().spec();
-            bs.control.range_db=-0.5;
+            bs.control.range_db=holdout?-1.0:-0.5;
             const auto band=dsp::DynamicEqBandParameters::create(bs);QVERIFY(band);
             const auto eq=dsp::DynamicEqParameters::create({*band.value()});QVERIFY(eq);
-            const auto ts=dsp::TransientShaperParameters::create(0.5,-1.0);QVERIFY(ts);
+            const auto ts=dsp::TransientShaperParameters::create(holdout?1.0:0.5,-1.0);QVERIFY(ts);
             oracleEdits.push_back({canonical::Slot::dynamic_eq,base->bindings[2].instance_id,*eq.value(),false});
             oracleEdits.push_back({canonical::Slot::transient,base->bindings[3].instance_id,*ts.value(),false});
         }
@@ -1976,7 +1980,7 @@ private slots:
         const auto goldRequest=render::RenderRequest::create(source.value()->view(),source.value()->view().absolute_range(),
             oracle->chain,oracle->bindings,*block.value());QVERIFY(goldRequest);
         const auto gold=render::render_preview(*goldRequest.value(),*base->registry);QVERIFY(gold);
-        const std::string fixture=sevenAxes?(measuredControl?"v3-seven-axis-control":"v3-seven-axis-predictive"):allDomains?(measuredControl?"v3-all-domain-control":"v3-all-domain-predictive"):holdout?(measuredControl?"v3-stereo-holdout-control":"v3-stereo-holdout-predictive"):measuredControl?"v3-joint-stereo-measured-control":reduceModel?"v3-joint-stereo-reduced":reflectProbe?"v3-joint-stereo-reflected":anchorRecovery?"v3-joint-stereo-anchor-recovery":stereoBandLimited?"v3-joint-stereo-bandlimited":stereoContraction?"v3-joint-stereo-contraction":stereoActuator?"v3-joint-stereo-actuator":nonlinear==5?"v3-joint-stereo-ts":nonlinear==6?"v3-joint-stereo-deq":nonlinear==7?"v3-joint-stereo-peq-deq-ts":nonlinear==1?"v3-joint-retained-ts":nonlinear==2?"v3-joint-retained-deq":nonlinear==3?"v3-joint-retained-peq-deq-ts":retainedMbeq?"v3-joint-retained-mbeq":retainedPeq?"v3-joint-retained-peq":transientRich?"v3-joint-transient-rich":"v3-joint-gain-compressor";
+        const std::string fixture=sevenAxes?(holdout?(measuredControl?"v3-seven-axis-holdout-all-control":"v3-seven-axis-holdout-predictive"):allImproving?"v3-seven-axis-all-control":measuredControl?"v3-seven-axis-control":"v3-seven-axis-predictive"):allDomains?(measuredControl?"v3-all-domain-control":"v3-all-domain-predictive"):holdout?(measuredControl?"v3-stereo-holdout-control":"v3-stereo-holdout-predictive"):measuredControl?"v3-joint-stereo-measured-control":reduceModel?"v3-joint-stereo-reduced":reflectProbe?"v3-joint-stereo-reflected":anchorRecovery?"v3-joint-stereo-anchor-recovery":stereoBandLimited?"v3-joint-stereo-bandlimited":stereoContraction?"v3-joint-stereo-contraction":stereoActuator?"v3-joint-stereo-actuator":nonlinear==5?"v3-joint-stereo-ts":nonlinear==6?"v3-joint-stereo-deq":nonlinear==7?"v3-joint-stereo-peq-deq-ts":nonlinear==1?"v3-joint-retained-ts":nonlinear==2?"v3-joint-retained-deq":nonlinear==3?"v3-joint-retained-peq-deq-ts":retainedMbeq?"v3-joint-retained-mbeq":retainedPeq?"v3-joint-retained-peq":transientRich?"v3-joint-transient-rich":"v3-joint-gain-compressor";
         const a::OfflineProductOwnerStamp stamp{81U,82U,83U,fixture,"source",fixture,"reference"};
         const auto common=a::build_current_native_common_analysis_spec(48000,48000,true);
         QVERIFY(common);
@@ -2136,7 +2140,7 @@ private slots:
                 signs[3]=0;QVERIFY(!v3::multi_secant_probes(*base,*stereoCenter,*stereoInv,radii,signs));
             }
             const auto result=v3::run_multi_secant_round(*base,*stereoCenter,*stereoInv,radii,allow,owners,*pair.value(),
-                *fixed,spec,generation,amount,requested,0.0,nullptr,alternatives,reflectProbe,reduceModel,measuredControl);
+                *fixed,spec,generation,amount,requested,0.0,nullptr,alternatives,reflectProbe,reduceModel,measuredControl,allImproving);
             QVERIFY(result&&!result->authorizes_apply()&&result->active_retained==(sevenAxes?0U:allDomains?2U:3U));
             const auto& rr=result->result;
             QVERIFY(rr.claims>=1U&&rr.claims<=axes+2U+alternatives.size()+(reflectProbe?1U:0U)&&rr.trials.size()==rr.claims);
@@ -2145,7 +2149,11 @@ private slots:
             if(!measuredControl&&rr.receipts>=axes+1U)QVERIFY(result->swapped_ticket_refused);
             if(measuredControl){
                 QVERIFY(!result->nomination&&!result->swapped_ticket_refused);
-                QVERIFY(result->control_axes.empty()||result->control_axes.size()==2U);
+                QVERIFY(result->control_axes.empty()||(result->control_axes.size()>=2U&&result->control_axes.size()<=(allImproving?axes:2U)));
+                if(allImproving){
+                    for(const auto axis:result->control_axes)QVERIFY(std::find(result->modeled_axes.begin(),result->modeled_axes.end(),axis)!=result->modeled_axes.end());
+                    qInfo("V3_ALL_IMPROVING_CONTROL case=%d chosen=%zu attempted=%d",nonlinear,result->control_axes.size(),result->measured_control_attempted?1:0);
+                }
                 if(result->measured_control_attempted)QCOMPARE(rr.claims,result->anchor_attempts+axes+1U+result->reflection_attempts);
             }else QVERIFY(!result->measured_control_attempted&&result->control_axes.empty());
             qInfo("V3_STEREO_MATCHED_CONTROL case=%d enabled=%d attempted=%d axes=%zu first=%d second=%d",
