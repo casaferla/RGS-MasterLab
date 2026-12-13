@@ -3228,6 +3228,16 @@ int main(int argc, char* argv[])
             QPointer<QQuickItem> unified=win->findChild<QQuickItem*>(QStringLiteral("autoHealUnifiedEditor"));
             auto* dockHost=win->findChild<QQuickItem*>(QStringLiteral("rpEditorSurface"));
             const bool initialDock=unified&&dockHost&&unified->parentItem()==dockHost&&unified->window()==win;
+            const auto logInsightViewport=[&](const QString& mode) {
+                QVariant value;
+                if(!unified || !QMetaObject::invokeMethod(unified.data(),"insightViewportMetrics",Q_RETURN_ARG(QVariant,value)))
+                    return false;
+                const auto metrics=value.toString();
+                if(metrics.isEmpty())return false;
+                const auto line=QStringLiteral("autoheal-ribbon-%1=%2\n").arg(mode,metrics).toUtf8();
+                return manifest.write(line)==line.size();
+            };
+            ok=logInsightViewport(QStringLiteral("docked"))&&ok;
             const auto beforeHeal=readWorkspace();
             const bool detachHeal=QMetaObject::invokeMethod(win,"detachAutoHealEditor");
             settleWorkspace();
@@ -3241,6 +3251,7 @@ int main(int argc, char* argv[])
                 healWindow->minimumWidth()>=static_cast<int>(win->property("autoHealDockReferenceWidth").toDouble())+20&&
                 healWindow->minimumHeight()>=static_cast<int>(win->property("autoHealDockReferenceHeight").toDouble())+20&&
                 invokeCheck("verifyAmountLayout");
+            if(floatingHeal)ok=logInsightViewport(QStringLiteral("undocked"))&&ok;
             bool healShot=false;
             if(floatingHeal){
                 const auto shot=healWindow->grabWindow();
