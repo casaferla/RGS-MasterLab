@@ -387,6 +387,51 @@ jobs:
           $env:PATH="$env:GITHUB_WORKSPACE/6.8.3/msvc2022_64/bin;$env:PATH"
           python tools/qualification/engine_v3/run_private_music_corpus.py smoke --exe "$exe" --output build-v3-native/v3-synthetic-wav-smoke --timeout 900
           if ($LASTEXITCODE -ne 0) { throw 'V3_PRIVATE_WAV_SMOKE_FAILED' }
+      - name: Package local-only private music qualification tool (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $manifest=ctest --test-dir build-v3-native -C Release --show-only=json-v1 -R '^rgsml_l3_m10_p2_real_native_product_tests$' | Out-String | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $manifest.tests.Count -ne 1 -or $manifest.tests[0].name -ne 'rgsml_l3_m10_p2_real_native_product_tests') { throw 'V3_PRIVATE_PACKAGE_TARGET_MISSING' }
+          $exe=$manifest.tests[0].command[0]
+          $qt=Join-Path $env:GITHUB_WORKSPACE '6.8.3/msvc2022_64'
+          $pkg=Join-Path $env:RUNNER_TEMP 'v3-private-corpus-windows'
+          New-Item -ItemType Directory -Path $pkg | Out-Null
+          $dest=Join-Path $pkg (Split-Path $exe -Leaf)
+          Copy-Item -LiteralPath $exe -Destination $dest
+          Get-ChildItem -LiteralPath (Split-Path $exe -Parent) -Filter '*.dll' -File | Copy-Item -Destination $pkg
+          $env:PATH="$qt/bin;$env:PATH"
+          & (Join-Path $qt 'bin/windeployqt.exe') --release --no-translations --dir "$pkg" "$dest"
+          if ($LASTEXITCODE -ne 0) { throw 'V3_PRIVATE_PACKAGE_QT_FAILED' }
+          Copy-Item -LiteralPath (Join-Path $qt 'bin/Qt6Test.dll') -Destination $pkg -Force
+          New-Item -ItemType Directory -Path (Join-Path $pkg 'platforms') -Force | Out-Null
+          Copy-Item -LiteralPath (Join-Path $qt 'plugins/platforms/qoffscreen.dll') -Destination (Join-Path $pkg 'platforms') -Force
+          Copy-Item tools/qualification/engine_v3/run_private_music_corpus.py,tools/qualification/engine_v3/PRIVATE_CORPUS_WINDOWS.md -Destination $pkg
+          Set-Content -LiteralPath (Join-Path $pkg 'SOURCE_COMMIT.txt') -Value $env:GITHUB_SHA -Encoding ascii
+          $python=(Get-Command python -CommandType Application | Select-Object -First 1).Source
+          $oldPath=$env:PATH
+          $oldQt=$env:QT_PLUGIN_PATH
+          $oldPlatform=$env:QT_QPA_PLATFORM_PLUGIN_PATH
+          try {
+            $env:PATH="$env:SystemRoot/System32;$env:SystemRoot"
+            $env:QT_PLUGIN_PATH=$pkg
+            $env:QT_QPA_PLATFORM_PLUGIN_PATH=Join-Path $pkg 'platforms'
+            $env:QT_QPA_PLATFORM='offscreen'
+            & $python (Join-Path $pkg 'run_private_music_corpus.py') smoke --exe "$dest" --output (Join-Path $env:RUNNER_TEMP 'v3-private-package-smoke') --timeout 900
+            if ($LASTEXITCODE -ne 0) { throw 'V3_PRIVATE_PACKAGE_SMOKE_FAILED' }
+          } finally {
+            $env:PATH=$oldPath
+            $env:QT_PLUGIN_PATH=$oldQt
+            $env:QT_QPA_PLATFORM_PLUGIN_PATH=$oldPlatform
+          }
+          Write-Host 'V3_PRIVATE_PACKAGE_SMOKE_OK'
+      - uses: actions/upload-artifact@v4
+        if: success() && runner.os == 'Windows'
+        with:
+          name: v3-private-corpus-windows-${{ github.sha }}
+          path: ${{ runner.temp }}/v3-private-corpus-windows/
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: always() && runner.os == 'Windows'
         with:
