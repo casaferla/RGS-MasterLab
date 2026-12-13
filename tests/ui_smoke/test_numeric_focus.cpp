@@ -25,6 +25,7 @@ private slots:
     void autoHealTypedProjectionRetainsOnlySignificantInstances();
     void autoHealInsightTapeRetainsPreviousDiagram();
     void autoHealEventRibbonConfirmedRemoval();
+    void autoHealDiagramResponsiveReviewBoundary();
     void permanentAuditionSlotsProjectSignalRoles();
     void sharedEditorPopupGeometryAndClose();
     void vectorMatchIdentityDoesNotImplyActivity();
@@ -632,6 +633,81 @@ void NumericFocusTest::autoHealTypedProjectionRetainsOnlySignificantInstances()
     QVERIFY(!ingest(14,7,observation,Stage::observation_started));
     QVERIFY(projection.visible().empty());
     QVERIFY(projection.trace().empty());
+}
+
+void NumericFocusTest::autoHealDiagramResponsiveReviewBoundary()
+{
+    QQmlEngine engine;
+    engine.addImportPath(QLibraryInfo::path(QLibraryInfo::QmlImportsPath));
+    QQmlComponent component{&engine};
+    component.setData(R"qml(
+import QtQuick
+import QtQuick.Window
+import Rgsml.Ui 1.0
+Window {
+    id: fixture
+    width: 413; height: 168; visible: false
+    property alias eligible: diagram.reviewEligible
+    property alias pending: diagram.reviewPending
+    property alias working: diagram.dynamicActive
+    property alias shown: diagram.visible
+    property string requestedId: ""
+    AutoHealDiagram {
+        id: diagram
+        objectName: "responsiveDiagram"
+        anchors.fill: parent
+        instanceId: "9007199254740993"
+        diagramId: "fixture-01"
+        interventionCode: "operation-01"
+        titleText: "Fixture mathematical observation"
+        breath: 0.83
+        onReviewRequested: function(instanceId) { fixture.requestedId=instanceId }
+        diagramScene: Component { Item {} }
+    }
+    function request() { return diagram.requestReview() }
+}
+)qml",QUrl{QStringLiteral("qrc:/rgsml/tests/autoheal-diagram.qml")});
+    QScopedPointer<QObject> owner{component.create()};
+    QVERIFY2(owner,qPrintable(component.errorString()));
+    auto* window=qobject_cast<QQuickWindow*>(owner.data());
+    QVERIFY(window);
+    auto* diagram=window->findChild<QQuickItem*>(QStringLiteral("responsiveDiagram"));
+    QVERIFY(diagram);
+    window->show();
+    const auto verify=[&] {
+        QVariant result;
+        return QMetaObject::invokeMethod(diagram,"verifyGeometry",Q_RETURN_ARG(QVariant,result))&&result.toBool();
+    };
+    const auto request=[&] {
+        QVariant result;
+        return QMetaObject::invokeMethod(window,"request",Q_RETURN_ARG(QVariant,result))&&result.toBool();
+    };
+    QTRY_VERIFY(verify());
+    QVERIFY(diagram->property("compact").toBool());
+    QVERIFY(!diagram->property("reviewVisible").toBool());
+    QVERIFY(!request());
+    const auto smallSceneHeight=diagram->property("sceneHeight").toDouble();
+    QCOMPARE(diagram->property("titlePixelSize").toInt(),11);
+    QCOMPARE(diagram->property("codePixelSize").toInt(),10);
+    QCOMPARE(diagram->property("protagonistPhase").toDouble(),0.0);
+    QVERIFY(window->setProperty("working",true));
+    QTRY_COMPARE(diagram->property("protagonistPhase").toDouble(),0.83);
+    QVERIFY(window->setProperty("eligible",true));
+    QTRY_VERIFY(diagram->property("reviewVisible").toBool()&&verify());
+    QVERIFY(request());
+    QCOMPARE(window->property("requestedId").toString(),QStringLiteral("9007199254740993"));
+    QVERIFY(window->setProperty("pending",true));
+    QVERIFY(!diagram->property("reviewEnabled").toBool());
+    QVERIFY(!request());
+    window->resize(511,326);
+    QTRY_VERIFY(!diagram->property("compact").toBool()&&verify());
+    QVERIFY(diagram->property("sceneHeight").toDouble()>smallSceneHeight);
+    QCOMPARE(diagram->property("titlePixelSize").toInt(),11);
+    QCOMPARE(diagram->property("codePixelSize").toInt(),10);
+    QVERIFY(window->setProperty("shown",false));
+    QTRY_COMPARE(diagram->property("protagonistPhase").toDouble(),0.0);
+    QVERIFY(!request());
+    window->close();
 }
 
 void NumericFocusTest::autoHealEventRibbonConfirmedRemoval()
