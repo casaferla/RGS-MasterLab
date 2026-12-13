@@ -27,6 +27,7 @@ private slots:
     void autoHealTypeGroupsAndTotalFollowRetainedInstances();
     void autoHealBulkVetoRequiresCompleteCurrentNativeReceipt();
     void autoHealFamilyTrashSharedGeometryAndEligibility();
+    void autoHealBulkConfirmationRejectsChangedSnapshot();
     void autoHealReviewTrashKeepsAuthoritativeSelection();
     void autoHealInsightTapeRetainsPreviousDiagram();
     void autoHealEventRibbonConfirmedRemoval();
@@ -696,6 +697,105 @@ Window {
     QVERIFY(call("replaceOwner"));
     QVERIFY(trash->property("selectedId").toString().isEmpty());
     QVERIFY(!call("restore"));
+    window->close();
+}
+
+void NumericFocusTest::autoHealBulkConfirmationRejectsChangedSnapshot()
+{
+    QQmlEngine engine;
+    engine.addImportPath(QLibraryInfo::path(QLibraryInfo::QmlImportsPath));
+    QQmlComponent component{&engine};
+    component.setData(R"qml(
+import QtQuick
+import QtQuick.Window
+import Rgsml.Ui 1.0
+Window {
+    id: win
+    width: 520; height: 360; visible: false
+    property alias busy: dialog.reviewBusy
+    property string revision: "9007199254740993"
+    property string receipt: "selection-1"
+    property string scope: "family"
+    property int count: 3
+    property bool eligible: true
+    property int requests: 0
+    property string resultKey: ""
+    AutoHealBulkReviewConfirmation {
+        id: dialog
+        currentSelection: ({ownerKey:"owner-5",revisionKey:win.revision,
+            receiptKey:win.receipt,scope:win.scope,targetKey:"click",targetName:"Declick",
+            count:win.count,eligible:win.eligible})
+        onRemovalConfirmed: function(ownerKey,revisionKey,receiptKey,scope,targetKey,count) {
+            win.requests+=1
+            win.resultKey=ownerKey+"/"+revisionKey+"/"+receiptKey+"/"+scope+"/"+targetKey+"/"+count
+        }
+    }
+    function begin() { return dialog.beginConfirmation() }
+    function cancel() { dialog.reject() }
+    function accept() { dialog.accept() }
+}
+)qml",QUrl{QStringLiteral("qrc:/rgsml/tests/autoheal-bulk-confirmation.qml")});
+    QScopedPointer<QObject> owner{component.create()};
+    QVERIFY2(owner,qPrintable(component.errorString()));
+    auto* window=qobject_cast<QQuickWindow*>(owner.data());
+    QVERIFY(window);
+    auto* dialog=window->findChild<QObject*>(QStringLiteral("autoHealBulkReviewConfirmation"));
+    QVERIFY(dialog);
+    window->show();
+    const auto begin=[&] {
+        QVariant result;
+        return QMetaObject::invokeMethod(window,"begin",Q_RETURN_ARG(QVariant,result))&&result.toBool();
+    };
+    const auto close=[&](const char* command) {
+        return QMetaObject::invokeMethod(window,command);
+    };
+    QVERIFY(window->setProperty("eligible",false));
+    QVERIFY(!begin());
+    QVERIFY(window->setProperty("eligible",true));
+    QVERIFY(begin());
+    QTRY_VERIFY(dialog->property("opened").toBool());
+    QVERIFY(dialog->property("canConfirm").toBool());
+    QVERIFY(!begin());
+    QCOMPARE(window->property("requests").toInt(),0);
+    // Same count, different exact receipt: invalid even within one revision.
+    QVERIFY(window->setProperty("receipt",QStringLiteral("selection-2")));
+    QTRY_VERIFY(!dialog->property("canConfirm").toBool());
+    QVERIFY(close("accept"));
+    QTRY_VERIFY(!dialog->property("opened").toBool());
+    QCOMPARE(window->property("requests").toInt(),0);
+    QVERIFY(begin());
+    QTRY_VERIFY(dialog->property("opened").toBool());
+    QVERIFY(window->setProperty("revision",QStringLiteral("9007199254740994")));
+    QTRY_VERIFY(!dialog->property("canConfirm").toBool());
+    QVERIFY(close("accept"));
+    QTRY_VERIFY(!dialog->property("opened").toBool());
+    QCOMPARE(window->property("requests").toInt(),0);
+    QVERIFY(begin());
+    QTRY_VERIFY(dialog->property("opened").toBool());
+    QVERIFY(window->setProperty("busy",true));
+    QTRY_VERIFY(!dialog->property("canConfirm").toBool());
+    QVERIFY(close("cancel"));
+    QTRY_VERIFY(!dialog->property("opened").toBool());
+    QVERIFY(!begin());
+    QVERIFY(window->setProperty("busy",false));
+    QVERIFY(window->setProperty("scope",QStringLiteral("total")));
+    QVERIFY(!begin());
+    QVERIFY(window->setProperty("scope",QStringLiteral("instance")));
+    QVERIFY(!begin());
+    QVERIFY(window->setProperty("scope",QStringLiteral("type")));
+    QVERIFY(begin());
+    QTRY_VERIFY(dialog->property("opened").toBool());
+    QVERIFY(close("cancel"));
+    QTRY_VERIFY(!dialog->property("opened").toBool());
+    QCOMPARE(window->property("requests").toInt(),0);
+    QVERIFY(begin());
+    QTRY_VERIFY(dialog->property("opened").toBool());
+    QVERIFY(close("accept"));
+    QTRY_COMPARE(window->property("requests").toInt(),1);
+    QTRY_VERIFY(!dialog->property("opened").toBool());
+    QCOMPARE(window->property("resultKey").toString(),
+        QStringLiteral("owner-5/9007199254740994/selection-2/type/click/3"));
+    QCOMPARE(window->property("count").toInt(),3);
     window->close();
 }
 
