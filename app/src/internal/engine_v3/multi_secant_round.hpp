@@ -38,11 +38,11 @@ struct MultiSecantRound final {
     const std::string& generation,const m08_frozen::AmountConfig& amount,
     const std::array<bool,4>& requested,double ceiling,
     const std::atomic<bool>* cancellation=nullptr,
-    const std::vector<std::vector<double>>& fallback_fractions={},bool allow_reflection=false,bool allow_reduction=false,bool measured_control=false) {
+    const std::vector<std::vector<double>>& fallback_fractions={},bool allow_reflection=false,bool allow_reduction=false,bool measured_control=false,bool all_measured_improvements=false) {
     namespace c=canonical;
     const auto stopped=[&]{return cancellation&&cancellation->load(std::memory_order_acquire);};
     const auto n=initial_inventory.bindings.size();
-    if(stopped()||n<2U||n>8U||radii.size()!=n||baseline.inventory.has_p2()||fallback_fractions.size()>2U)return {};
+    if(stopped()||n<2U||n>8U||radii.size()!=n||baseline.inventory.has_p2()||fallback_fractions.size()>2U||(all_measured_improvements&&!measured_control))return {};
     auto center=initial_center;auto inventory=initial_inventory;
     const auto context=c::qualification_context(owners,fixed,generation,amount,requested,ceiling);
     const auto gate=m11_frozen::assess_native_fixed_targets(fixed,amount,requested);
@@ -180,12 +180,14 @@ struct MultiSecantRound final {
     }
     if(!stopped()&&measured_control){
         // Matched-budget nonpredictive comparator: combine the two best
-        // admitted single-axis improvements, ranked by measured Jbalanced.
+        // admitted single-axis improvements, or all improving axes in the
+        // predeclared stronger control, ranked by measured Jbalanced.
         // No residual projection, no tuning against the known oracle.
         std::sort(measured_improvements.begin(),measured_improvements.end());
         if(measured_improvements.size()>=2U){
             std::vector<double> fractions(n,0.0);
-            for(std::size_t k=0;k<2U;++k){
+            const auto count=all_measured_improvements?measured_improvements.size():std::size_t{2};
+            for(std::size_t k=0;k<count;++k){
                 const auto axis=measured_improvements[k].second;
                 fractions[axis]=static_cast<double>(run.probe_signs[axis]);
                 run.control_axes.push_back(axis);
