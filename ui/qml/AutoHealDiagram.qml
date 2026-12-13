@@ -79,7 +79,7 @@ Item {
             height: 24
             minimumControlWidth: 0
             contentPadding: 2
-            iconKind: "trash"
+            iconKind: "remove-dsp"
             accentColor: root.accent
             visible: root.reviewEligible
             enabled: visible && !root.reviewPending && root.instanceId.length>0
