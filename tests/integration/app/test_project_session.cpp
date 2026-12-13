@@ -12844,6 +12844,42 @@ void ProjectSessionTest::rpOrdinaryProjectCommitRetiresPreviewWithOneEpoch()
     };
     const auto undo=history.undo();
     QVERIFY(undo);
+    // Actual RAW/PREPARED target switches and park on the existing
+    // selector. These may advance M18 but must not retire the review recipe.
+    const auto beforeAudition=fanout.current_owner_snapshot()->epoch;
+    const auto vetoPrepared=session.selector.prepared_realization_snapshot();
+    QVERIFY(session.selector.switch_to(app::AuditionTarget::RAW));
+    QVERIFY(session.selector.switch_to(app::AuditionTarget::PREPARED));
+    QVERIFY(session.selector.park_stopped_restore_audition());
+    QVERIFY(fanout.current_owner_snapshot()->epoch>beforeAudition);
+    QVERIFY(fanout.only_audition_switches_since(beforeAudition));
+    QVERIFY(session.selector.prepared_realization_snapshot()==vetoPrepared);
+    QCOMPARE(history.undo_count(),std::size_t(1));
+
+    // A worker candidate is stricter than a continuation: switching
+    // after capture invalidates that candidate even when PCM is unchanged.
+    const auto capturedBeforeSwitch=RpDcReviewCandidate::capture_next(*continuation,
+        session.selector,session.source,fanout,projection,history,*undo,true);
+    QVERIFY(capturedBeforeSwitch);
+    const auto staleSample=sample();
+    auto staleLease=resources.acquire_dc_repair(capturedBeforeSwitch->allocation_request(),
+        false,staleSample,now);
+    QVERIFY(staleLease);
+    auto staleJob=std::async(std::launch::async,[&]{
+        return capturedBeforeSwitch->materialize(staleLease,*block.value());
+    });
+    const auto staleValue=staleJob.get();
+    QVERIFY(staleValue);
+    QVERIFY(session.selector.switch_to(app::AuditionTarget::RAW));
+    QVERIFY(session.selector.park_stopped_restore_audition());
+    const auto afterSwitch=fanout.current_owner_snapshot()->epoch;
+    QVERIFY(!capturedBeforeSwitch->current(session.selector,session.source,fanout,
+        projection,*staleValue.value(),true));
+    QVERIFY(!RpOrdinaryProjectCommit::commit_dc_review(session.project,session.selector,
+        session.source,fanout,*capturedBeforeSwitch,*staleValue.value(),projection,
+        history,true,&continuation));
+    QCOMPARE(fanout.current_owner_snapshot()->epoch,afterSwitch);
+    QVERIFY(session.selector.prepared_realization_snapshot()==vetoPrepared);
     QVERIFY(perform(*undo,correctedDigest));
     QVERIFY(projection.review_trash().empty());
     QCOMPARE(history.redo_count(),std::size_t(1));
@@ -12863,6 +12899,17 @@ void ProjectSessionTest::rpOrdinaryProjectCommitRetiresPreviewWithOneEpoch()
     QVERIFY(perform(*again,rawDigest));
     QCOMPARE(projection.review_trash().size(),std::size_t(1));
     QCOMPARE(history.undo_count(),std::size_t(3));
+
+    // A non-audition epoch advance must NOT be treated as evidence
+    // preservation, even if the PCM pointers happen to be unchanged.
+    const auto finalUndo=history.undo();
+    QVERIFY(finalUndo);
+    const auto priorEpoch=fanout.current_owner_snapshot()->epoch;
+    QVERIFY(fanout.status_admission()("gain_parameters"));
+    QVERIFY(!fanout.only_audition_switches_since(priorEpoch));
+    QVERIFY(!RpDcReviewCandidate::capture_next(*continuation,session.selector,
+        session.source,fanout,projection,history,*finalUndo,true));
+    QCOMPARE(projection.review_trash().size(),std::size_t(1));
 }
 
 void ProjectSessionTest::rpRestorePhysicalEpochAdmitsOnePreparedChild()

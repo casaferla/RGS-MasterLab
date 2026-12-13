@@ -116,7 +116,10 @@ public:
         if(!raw || !raw->pcm || !predecessor || !predecessor->runtime_restore_candidate() ||
            continuation.raw_.lock()!=raw->pcm || continuation.prepared_.lock()!=predecessor ||
            raw->selector_source_epoch!=continuation.selectorEpoch_ || !stamp ||
-           stamp.value()->owner_epoch!=continuation.epoch_ ||
+           // Readback provenance may survive pure target switches only.
+           // The new candidate captures the CURRENT epoch; commit still
+           // requires exact equality to that epoch and parked transport.
+           !fanout.only_audition_switches_since(continuation.epoch_) ||
            stamp.value()->source_generation!=continuation.sourceGeneration_ ||
            !raw->resource.same_resource_identity(stamp.value()->resource) ||
            stamp.value()->native_format!=continuation.recipe_.format ||
