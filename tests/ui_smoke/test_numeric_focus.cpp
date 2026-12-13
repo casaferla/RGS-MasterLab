@@ -23,6 +23,7 @@ private slots:
     void extraDspRemovalControlKeepsStatusGeometryAndRequiresConfirmation();
     void directAutoMatchPushHasNoRotaryOrToggleMutation();
     void autoHealTypedProjectionRetainsOnlySignificantInstances();
+    void autoHealAuditionPlanUsesAuthoritativeFrames();
     void autoHealInsightTapeRetainsPreviousDiagram();
     void autoHealEventRibbonConfirmedRemoval();
     void autoHealDiagramResponsiveReviewBoundary();
@@ -580,6 +581,51 @@ Window {
     QCOMPARE(owner->property("toggles").toInt(),0);
     QCOMPARE(owner->property("edits").toInt(),0);
     window->close();
+}
+
+void NumericFocusTest::autoHealAuditionPlanUsesAuthoritativeFrames()
+{
+    using namespace rgsml::app::ah_insight;
+    const RunKey run{12,1};
+    const Mapping mapping{"fixture","fixture-operation"};
+    Projection p;
+    QVERIFY(p.begin(run,{mapping}));
+    const auto event=[&](Id seq,Id id,Stage stage,std::optional<Region> region) {
+        return p.ingest(Event{run,seq,id,mapping,stage,region});
+    };
+    const Region local{100,110,1};
+    QVERIFY(event(1,1,Stage::candidate_started,local));
+    QVERIFY(!plan_audition(p,run,1,AuditionScope::local,1000,50,60));
+    QVERIFY(event(2,1,Stage::intervention_applied,local));
+    auto plan=plan_audition(p,run,1,AuditionScope::local,1000,50,60);
+    QVERIFY(plan.has_value());
+    QCOMPARE(plan->first,Id(50));
+    QCOMPARE(plan->end,Id(170));
+    QVERIFY(plan->install_loop);
+    QVERIFY(event(3,1,Stage::review_veto_committed,local));
+    plan=plan_audition(p,run,1,AuditionScope::local,120,Id(-1),Id(-1));
+    QVERIFY(plan.has_value());
+    QCOMPARE(plan->first,Id(0));
+    QCOMPARE(plan->end,Id(120));
+    QVERIFY(!plan_audition(p,run,1,AuditionScope::local,109,0,0));
+    QVERIFY(!plan_audition(p,run,1,AuditionScope::whole_source,1000,0,0));
+    QVERIFY(!plan_audition(p,{12,2},1,AuditionScope::local,1000,0,0));
+    QVERIFY(event(4,2,Stage::candidate_started,std::nullopt));
+    QVERIFY(event(5,2,Stage::intervention_applied,std::nullopt));
+    QVERIFY(!plan_audition(p,run,2,AuditionScope::unknown,1000,0,0));
+    QVERIFY(!plan_audition(p,run,2,AuditionScope::local,1000,0,0));
+    plan=plan_audition(p,run,2,AuditionScope::whole_source,1000,100,100);
+    QVERIFY(plan.has_value());
+    QCOMPARE(plan->first,Id(0));
+    QCOMPARE(plan->end,Id(1000));
+    QVERIFY(!plan->install_loop);
+    QVERIFY(event(6,3,Stage::candidate_started,local));
+    QVERIFY(event(7,3,Stage::candidate_rejected,local));
+    QVERIFY(!p.review_entry(run,3));
+    QVERIFY(event(8,1,Stage::review_restore_committed,local));
+    QVERIFY(p.review_entry(run,1).has_value());
+    QVERIFY(p.begin({12,2},{mapping}));
+    QVERIFY(!p.review_entry(run,1));
 }
 
 void NumericFocusTest::autoHealTypedProjectionRetainsOnlySignificantInstances()

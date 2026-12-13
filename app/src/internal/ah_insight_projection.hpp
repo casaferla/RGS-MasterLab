@@ -129,6 +129,19 @@ public:
             if(e.event.stage==Stage::review_veto_committed)result.push_back(e);
         return result;
     }
+    // Shared ribbon/trash lookup: only acknowledged, reviewable instances.
+    // The full owner key is mandatory even when numeric IDs repeat.
+    [[nodiscard]] std::optional<Entry> review_entry(RunKey key, Id instance) const {
+        if(!owner_ || key!=*owner_ || instance==0)return std::nullopt;
+        const auto it=std::find_if(latest_.begin(),latest_.end(),[&](const Entry& entry){
+            return entry.event.instance==instance;
+        });
+        if(it==latest_.end())return std::nullopt;
+        const auto s=it->event.stage;
+        if(s!=Stage::intervention_applied && s!=Stage::review_veto_committed &&
+            s!=Stage::review_restore_committed)return std::nullopt;
+        return *it;
+    }
     [[nodiscard]] const std::vector<Event>& trace() const { return trace_; }
 private:
     std::optional<RunKey> owner_;
@@ -137,5 +150,35 @@ private:
     std::vector<Entry> latest_;
     std::vector<Event> trace_;
 };
+
+// Pure frame-domain audition plan. A missing interval is not evidence of
+// global scope; the native owner must explicitly attest that scope.
+// Margins are caller-supplied frame counts, pending module qualification.
+enum class AuditionScope { unknown, local, whole_source };
+struct AuditionPlan {
+    Id first{};
+    Id end{};
+    bool install_loop{};
+    bool operator==(const AuditionPlan&) const = default;
+};
+[[nodiscard]] inline std::optional<AuditionPlan> plan_audition(
+    const Projection& projection, RunKey key, Id instance, AuditionScope scope,
+    Id source_frames, Id before, Id after)
+{
+    const auto entry=projection.review_entry(key,instance);
+    if(!entry || source_frames==0)return std::nullopt;
+    const auto& region=entry->event.region;
+    if(scope==AuditionScope::whole_source) {
+        if(region && (region->first!=0 || region->end!=source_frames))
+            return std::nullopt;
+        return AuditionPlan{0,source_frames,false};
+    }
+    if(scope!=AuditionScope::local || !region || region->first>=region->end ||
+        region->end>source_frames)return std::nullopt;
+    // Saturation by subtraction avoids unsigned overflow near source bounds.
+    const Id first=region->first-std::min(before,region->first);
+    const Id end=region->end+std::min(after,source_frames-region->end);
+    return AuditionPlan{first,end,true};
+}
 
 } // namespace rgsml::app::ah_insight
