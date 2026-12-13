@@ -672,6 +672,7 @@ Window {
     property alias eligible: diagram.reviewEligible
     property alias pending: diagram.reviewPending
     property alias working: diagram.dynamicActive
+    property alias reducedMotion: diagram.reducedMotion
     property alias shown: diagram.visible
     property string requestedId: ""
     AutoHealDiagram {
@@ -709,11 +710,17 @@ Window {
     QVERIFY(!diagram->property("reviewVisible").toBool());
     QVERIFY(!request());
     const auto smallSceneHeight=diagram->property("sceneHeight").toDouble();
-    QCOMPARE(diagram->property("titlePixelSize").toInt(),11);
+    QCOMPARE(smallSceneHeight,118.0);
+    QCOMPARE(diagram->property("sceneWidth").toDouble(),393.0);
+    QCOMPARE(diagram->property("titlePixelSize").toInt(),16);
     QCOMPARE(diagram->property("codePixelSize").toInt(),10);
     QCOMPARE(diagram->property("protagonistPhase").toDouble(),0.0);
     QVERIFY(window->setProperty("working",true));
     QTRY_COMPARE(diagram->property("protagonistPhase").toDouble(),0.83);
+    QVERIFY(qAbs(diagram->property("glowOpacity").toDouble()-(0.12+0.88*0.76))<0.0001);
+    QVERIFY(window->setProperty("reducedMotion",true));
+    QCOMPARE(diagram->property("glowOpacity").toDouble(),0.12);
+    QVERIFY(window->setProperty("reducedMotion",false));
     QVERIFY(window->setProperty("eligible",true));
     QTRY_VERIFY(diagram->property("reviewVisible").toBool()&&verify());
     QVERIFY(request());
@@ -724,10 +731,11 @@ Window {
     window->resize(511,326);
     QTRY_VERIFY(!diagram->property("compact").toBool()&&verify());
     QVERIFY(diagram->property("sceneHeight").toDouble()>smallSceneHeight);
-    QCOMPARE(diagram->property("titlePixelSize").toInt(),11);
+    QCOMPARE(diagram->property("titlePixelSize").toInt(),16);
     QCOMPARE(diagram->property("codePixelSize").toInt(),10);
     QVERIFY(window->setProperty("shown",false));
     QTRY_COMPARE(diagram->property("protagonistPhase").toDouble(),0.0);
+    QCOMPARE(diagram->property("glowOpacity").toDouble(),0.0);
     QVERIFY(!request());
     window->close();
 }
@@ -760,6 +768,13 @@ Window {
     function rejectThird() { return ribbon.expelConfirmed("9007199254740995") }
     function selectLast() { ribbon.selectIndex(ribbon.pageCount-1,false); return true }
     function clearRun() { ribbon.resetEntries(); return true }
+    function swipeContract() {
+        return ribbon.swipeOpacity(0)===1 && ribbon.swipeOpacity(0.35)===1
+            && Math.abs(ribbon.swipeOpacity(0.675)-0.5)<0.00001
+            && ribbon.swipeOpacity(1)===0
+            && Math.abs(ribbon.swipeTravel(0.5)-0.125)<0.00001
+            && ribbon.swipeTravel(1)===1
+    }
 }
 )qml",QUrl{QStringLiteral("qrc:/rgsml/tests/autoheal-event-ribbon.qml")});
     QScopedPointer<QObject> owner{component.create()};
@@ -786,6 +801,7 @@ Window {
     const QString second=QStringLiteral("9007199254740994");
     const QString third=QStringLiteral("9007199254740995");
     window->show();
+    QVERIFY(call("swipeContract"));
     QVERIFY(call("seed"));
     QTRY_COMPARE(ribbon->property("pageCount").toInt(),3);
     QTRY_COMPARE(ribbon->property("currentId").toString(),first);
