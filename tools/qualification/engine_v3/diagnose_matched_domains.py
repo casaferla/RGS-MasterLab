@@ -12,6 +12,7 @@ MARKERS = {
     "V3_ALL_DOMAIN_TONAL": "tonal",
     "V3_STEREO_DOMAIN_LOSS": "domain",
     "V3_STEREO_ACTUATOR_MODEL": "model",
+    "V3_PROJECTED_DOMAINS": "projection",
 }
 PATTERN = re.compile(r"\b(" + "|".join(sorted(MARKERS, key=len, reverse=True)) + r") case=(\d+) (.*)")
 DOMAINS = ("T", "D", "S", "L")
@@ -93,7 +94,27 @@ def assess(p, c, pred, control):
     error = (100.0 * abs(number(model, "predicted") - number(pred["trial", 8], "Jbalanced")) /
              abs(number(pred["trial", 8], "Jbalanced"))
              if model and number(pred["trial", 8], "Jbalanced") != 0.0 else None)
+    projection_diagnostic = None
+    if model:
+        projected = pred["projection", None]
+        pd = {key: number(projected, key) for key in DOMAINS}
+        fixed = {key: number(projected, "fixed" + key) for key in DOMAINS}
+        actual_nomination = selected_costs(pred, 8)
+        scales = {key: max(1.0, fixed[key]) for key in DOMAINS}
+        mean_scale = sum(scales.values()) / 4.0
+        contribution = {key: (pd[key] - actual_nomination[key]) / scales[key] * mean_scale / 4.0
+                        for key in DOMAINS}
+        projected_total = sum(pd[key] / scales[key] for key in DOMAINS) * mean_scale / 4.0
+        measured_total = sum(actual_nomination[key] / scales[key] for key in DOMAINS) * mean_scale / 4.0
+        require(math.isclose(projected_total, number(model, "predicted"), rel_tol=1e-8, abs_tol=1e-10),
+                "projected domain aggregate mismatch")
+        require(math.isclose(measured_total, number(pred["trial", 8], "Jbalanced"), rel_tol=1e-8, abs_tol=1e-10),
+                "measured nomination domain aggregate mismatch")
+        projection_diagnostic = dict(projected_domains=pd, measured_nomination_domains=actual_nomination,
+                                     fixed_domains=fixed, signed_aggregate_error_contribution=contribution,
+                                     dominant_error_domain=max(DOMAINS, key=lambda key: abs(contribution[key])))
     return dict(result, status="matched", claims=9, fresh=1,
+                projection_diagnostic=projection_diagnostic,
                 predictive_cost=ja, control_cost=jb,
                 improvement_percent=100.0 * (jb-ja)/jb if jb != 0.0 else None,
                 prediction_error_percent=error, predictive_domains=da, control_domains=db,
