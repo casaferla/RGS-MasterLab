@@ -24,6 +24,7 @@ def require(condition, message):
 def parse(report):
     rows = {case: {} for pair in PAIRS for case in pair}
     rows[112031] = {}
+    rows[243103] = {}
     for line in report.splitlines():
         match = PATTERN.search(line)
         if not match:
@@ -125,14 +126,14 @@ def assess(p, c, pred, control):
                 predictive_loudness_regression=delta["L"] > 0.0,
                 predictive_pareto_dominated=all(delta[k] >= 0.0 for k in DOMAINS) and any(delta[k] > 0.0 for k in DOMAINS))
 
-def verify_pair_arm(rows):
-    baseline, diagnostic = rows[46495], rows[112031]
+def verify_pair_arm(rows, case=112031, extra_cap=6):
+    baseline, diagnostic = rows[46495], rows[case]
     a, b = outcome(baseline), outcome(diagnostic)
     if "unavailable" in a or "unavailable" in b:
         require("unavailable" in a and "unavailable" in b, "pair arm availability mismatch")
         return {"status": "fixed_unavailable"}
     base_claims, extra_claims = int(a["claims"]), int(b["claims"]) - int(a["claims"])
-    require(0 <= extra_claims <= 6, "pair arm budget mismatch")
+    require(0 <= extra_claims <= extra_cap, "pair arm budget mismatch")
     for key in ("selected", "fresh", "verified", "nominated"):
         require(a[key] == b[key], f"pair arm selection mismatch {key}")
     require(math.isclose(float(a["Jbalanced"]), float(b["Jbalanced"]), rel_tol=1e-10, abs_tol=1e-12)
@@ -157,6 +158,7 @@ def main():
         result = assess(p, c, rows[p], rows[c])
         print("V3_MATCHED_DOMAIN_DIAGNOSTIC " + json.dumps(result, sort_keys=True, allow_nan=False))
     print("V3_PAIR_ARM_ISOLATION " + json.dumps(verify_pair_arm(rows), sort_keys=True, allow_nan=False))
+    print("V3_MIXED_ARM_ISOLATION " + json.dumps(verify_pair_arm(rows, 243103, 5), sort_keys=True, allow_nan=False))
 
 if __name__ == "__main__":
     main()
