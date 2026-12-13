@@ -52,9 +52,11 @@ struct MultiSecantRound final {
     const auto stopped=[&]{return cancellation&&cancellation->load(std::memory_order_acquire);};
     const auto n=initial_inventory.bindings.size();
     if(stopped()||n<2U||n>8U||radii.size()!=n||baseline.inventory.has_p2()||fallback_fractions.size()>2U||(all_measured_improvements&&!measured_control))return {};
-    // Deliberately limited to the full independent positive-axis design.
+    // Pair diagnostics require a full positive-axis receipt prefix, not
+    // disabled recovery options. Keep the original search configuration;
+    // a used reflection or an incomplete prefix suppresses the pair arm.
     if(diagnostic_pairs.size()>6U||(!diagnostic_pairs.empty()&&
-       (allow_reflection||allow_reduction||measured_control||!fallback_fractions.empty())))return {};
+       (measured_control||!fallback_fractions.empty())))return {};
     for(std::size_t k=0;k<diagnostic_pairs.size();++k){
         const auto [i,j]=diagnostic_pairs[k];
         if(i>=j||j>=n||std::find(diagnostic_pairs.begin(),diagnostic_pairs.begin()+k,diagnostic_pairs[k])
@@ -82,7 +84,8 @@ struct MultiSecantRound final {
     const auto fixedCost=m10_frozen::diagnostic_native_target_loss(fixed,fixed.measured_fixed,amount,gate.corrective);
     const auto fixedBalanced=m10_frozen::balanced_native_target_loss(fixedCost,fixedCost);
     if(!fixedBalanced)return {};
-    const auto cap=n+2U+fallback_fractions.size()+(allow_reflection?1U:0U)+diagnostic_pairs.size();
+    const auto extra_reserve=(std::max)(diagnostic_pairs.size(),allow_reflection?std::size_t{1}:std::size_t{0});
+    const auto cap=n+2U+fallback_fractions.size()+extra_reserve;
     c::HostTrialBudget budget(cap);
     c::HostReceiptStore<c::NativeDraftQualification> receipts(cap);
     using Receipt=c::HostReceiptStore<c::NativeDraftQualification>::Receipt;
@@ -254,7 +257,8 @@ struct MultiSecantRound final {
     if(!diagnostic_pairs.empty()&&!stopped()){
         for(const auto& [i,j]:diagnostic_pairs){
             MultiSecantPairDiagnostic diagnostic;diagnostic.first=i;diagnostic.second=j;
-            if(tickets.size()==n+1U&&!stopped()){
+            if(tickets.size()==n+1U&&run.reflection_attempts==0U&&
+               std::all_of(run.probe_signs.begin(),run.probe_signs.end(),[](int sign){return sign==1;})&&!stopped()){
                 std::vector<double> fractions(n,0.0);fractions[i]=1.0;fractions[j]=1.0;
                 const auto draft=multi_secant_draft(baseline,center,inventory,radii,fractions);
                 const auto before=out.trials.size();
