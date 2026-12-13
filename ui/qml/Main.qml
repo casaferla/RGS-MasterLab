@@ -48,6 +48,17 @@ ApplicationWindow {
         dc_offset: "#83B5DA", dehum: "#C2A0E9", declip: "#E5BC72",
         denoise: "#86BFA5", dehiss: "#8FC5D0", declick: "#D9949F", decrackle: "#B7B6DC"
     })
+    // Single presentation clock for actual AutoHeal diagnostic activity.
+    readonly property bool autoHealBreathing: !masteringWorkspace && visible
+        && ((!!appRpDcModel && appRpDcModel.insightState === 1)
+            || (!!appRpH1Readout && appRpH1Readout.insightState === 1))
+    property real autoHealBreath: 0.45
+    SequentialAnimation on autoHealBreath {
+        running: root.autoHealBreathing
+        loops: Animation.Infinite
+        NumberAnimation { from: 0.45; to: 0.95; duration: 1550; easing.type: Easing.InOutSine }
+        NumberAnimation { from: 0.95; to: 0.45; duration: 1550; easing.type: Easing.InOutSine }
+    }
     property bool autoHealDetached: false
     property real autoHealDockReferenceWidth: 0
     property real autoHealDockReferenceHeight: 0
@@ -3730,6 +3741,7 @@ ApplicationWindow {
                                         centerText: "AH"
                                         fullName: "AutoHeal — not available yet"
                                         moduleTint: workspaceAccentTheme.rpPrimary
+                                        breath: root.autoHealBreath
                                         activity: rpWorkspaceContent.activityFor("DC") === "processing"
                                             || rpWorkspaceContent.activityFor("HUM") === "processing" ? "processing" : "inactive"
                                         requestedDiameter: adaptiveContextWorkspace.commonMainDiameter
@@ -3770,6 +3782,7 @@ ApplicationWindow {
                                             objectName: "autoHealIndicator_" + modelData.label
                                             activity: rpWorkspaceContent.activityFor(modelData.label)
                                             moduleTint: modelData.tint
+                                            breath: root.autoHealBreath
                                         }
                                     }
                                 }
@@ -4251,6 +4264,7 @@ ApplicationWindow {
                             else root.detachAutoHealEditor()
                         }
                         waveformModel: typeof autoHealWaveform !== "undefined" ? autoHealWaveform : null
+                        breath: root.autoHealBreath
                         dcModel: root.appRpDcModel
                         h1Model: root.appRpH1Readout
                         accent: workspaceAccentTheme.rpPrimary
