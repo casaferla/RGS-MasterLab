@@ -238,9 +238,42 @@ def compare_radius_arms(report, narrow, wide):
             "v2_narrow": result(before), "v2_wide": result(after),
             "v3_narrow": result(records[narrow, "V3"]), "v3_wide": result(records[wide, "V3"])}
 
+def compare_selective_arm(report, full, selective):
+    records, unavailable = {}, set()
+    for line in report.splitlines():
+        fixed = re.search(r"\bV3_STEREO_ACTUATOR case=(\d+) unavailable=fixed", line)
+        if fixed and int(fixed[1]) in (full, selective):
+            unavailable.add(int(fixed[1]))
+        match = re.search(r"\bV3_V2_MATCHED_REFINEMENT case=(\d+) engine=(V2|V3) (.*)", line)
+        if not match or int(match[1]) not in (full, selective):
+            continue
+        case, engine = int(match[1]), match[2]
+        row = dict(re.findall(r"(\w+)=([^\s]+)", match[3]))
+        key = (case, engine)
+        require(key not in records, "duplicate selective comparison")
+        cap = 10 if case == full else 8
+        claims, receipts, fresh, verified = (int(row[k]) for k in ("claims","receipts","fresh","verified"))
+        require(int(row["cap"]) == cap and 0 <= receipts <= claims <= cap and
+                0 <= fresh <= 1 and verified in (0,1) and int(row["elapsed_us"]) >= 0,
+                "selective arm accounting")
+        require(not verified or fresh == 1, "selective arm verified without fresh")
+        records[key] = dict(claims=claims, receipts=receipts, fresh=fresh, verified=verified,
+                            balanced=number(row,"Jbalanced") if verified else None,
+                            diagnostic=number(row,"Jdiagnostic") if verified else None,
+                            elapsed_us=int(row["elapsed_us"]))
+    if unavailable:
+        require(unavailable == {full, selective} and not records, "selective arm changed Fixed availability")
+        return {"full":full,"selective":selective,"status":"fixed_unavailable"}
+    require(len(records)==4, "incomplete selective comparison")
+    return {"full":full,"selective":selective,"status":"measured",
+            "v2_full":records[full,"V2"],"v3_full":records[full,"V3"],
+            "v2_selective":records[selective,"V2"],"v3_selective":records[selective,"V3"]}
+
 def main():
     report = Path(sys.argv[1]).read_text(encoding="utf-8-sig")
     rows = parse(report)
+    for full, selective in ((42479903,109588767),(42480927,109589791)):
+        print("V3_SELECTIVE_MATCHED_DIAGNOSTIC " + json.dumps(compare_selective_arm(report, full, selective), sort_keys=True, allow_nan=False))
     for narrow, wide in ((8925471,42479903),(8926495,42480927)):
         print("V3_RADIUS_MATCHED_DIAGNOSTIC " + json.dumps(compare_radius_arms(report, narrow, wide), sort_keys=True, allow_nan=False))
     for p, c in PAIRS:
