@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <iterator>
@@ -176,6 +177,61 @@ public:
         if(s!=Stage::intervention_applied && s!=Stage::review_veto_committed &&
             s!=Stage::review_restore_committed)return std::nullopt;
         return *it;
+    }
+    // A native owner supplies the exact admitted mapping set for one type
+    // or one family. No string-prefix classification, TOTAL or inferred
+    // user proposal semantics. This snapshot is not permission to edit PCM.
+    struct BulkReviewSelection {
+        RunKey owner;
+        Id sequence{};
+        std::vector<Mapping> types;
+        std::vector<Id> instances;
+        bool operator==(const BulkReviewSelection&) const = default;
+    };
+    [[nodiscard]] std::optional<BulkReviewSelection> bulk_review_selection(
+        RunKey key, const std::vector<Mapping>& types) const {
+        if(!owner_ || key!=*owner_ || types.empty())return std::nullopt;
+        for(std::size_t i=0;i<types.size();++i) {
+            if(types[i].intervention.empty() ||
+                std::find(admitted_.begin(),admitted_.end(),types[i])==admitted_.end() ||
+                std::find(types.begin(),types.begin()+static_cast<std::ptrdiff_t>(i),types[i])
+                    !=types.begin()+static_cast<std::ptrdiff_t>(i))return std::nullopt;
+        }
+        BulkReviewSelection selection{key,sequence_,types,{}};
+        for(const auto& e:latest_) {
+            if(std::find(types.begin(),types.end(),e.event.mapping)==types.end())continue;
+            // Do not offer a partial bulk review while a matching candidate
+            // is still running. Proposals require a separate native stage.
+            if(e.event.stage==Stage::candidate_started)return std::nullopt;
+            if(e.event.stage==Stage::intervention_applied ||
+                e.event.stage==Stage::review_restore_committed)
+                selection.instances.push_back(e.event.instance);
+        }
+        if(selection.instances.empty())return std::nullopt;
+        return selection;
+    }
+    [[nodiscard]] bool bulk_review_current(const BulkReviewSelection& selection) const {
+        const auto current=bulk_review_selection(selection.owner,selection.types);
+        return current && *current==selection;
+    }
+    // Called only for a native, already committed, complete batch receipt.
+    // Atomic presentation reconciliation: validate every event on a copy
+    // before replacing the visible projection. Never perform audio commands.
+    bool ingest_bulk_veto(const BulkReviewSelection& selection,
+                          const std::vector<Event>& acknowledged) {
+        if(!bulk_review_current(selection) ||
+            acknowledged.size()!=selection.instances.size())return false;
+        Projection trial=*this;
+        std::vector<Id> remaining=selection.instances;
+        for(const auto& event:acknowledged) {
+            if(event.stage!=Stage::review_veto_committed)return false;
+            const auto it=std::find(remaining.begin(),remaining.end(),event.instance);
+            if(it==remaining.end() || !trial.ingest(event))return false;
+            remaining.erase(it);
+        }
+        if(!remaining.empty())return false;
+        *this=std::move(trial);
+        return true;
     }
     [[nodiscard]] const std::vector<Event>& trace() const { return trace_; }
 private:

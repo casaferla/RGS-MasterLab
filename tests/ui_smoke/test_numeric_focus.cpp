@@ -25,6 +25,7 @@ private slots:
     void autoHealTypedProjectionRetainsOnlySignificantInstances();
     void autoHealAuditionPlanUsesAuthoritativeFrames();
     void autoHealTypeGroupsAndTotalFollowRetainedInstances();
+    void autoHealBulkVetoRequiresCompleteCurrentNativeReceipt();
     void autoHealReviewTrashKeepsAuthoritativeSelection();
     void autoHealInsightTapeRetainsPreviousDiagram();
     void autoHealEventRibbonConfirmedRemoval();
@@ -695,6 +696,70 @@ Window {
     QVERIFY(trash->property("selectedId").toString().isEmpty());
     QVERIFY(!call("restore"));
     window->close();
+}
+
+void NumericFocusTest::autoHealBulkVetoRequiresCompleteCurrentNativeReceipt()
+{
+    using namespace rgsml::app::ah_insight;
+    const RunKey run{21,1};
+    const Mapping a{"fixture-click-a","repair-a"};
+    const Mapping b{"fixture-click-b","repair-b"};
+    const Mapping other{"fixture-hum","repair-hum"};
+    const Mapping obs{"fixture-observation",""};
+    const Region region{10,20,1};
+    Projection p;
+    QVERIFY(p.begin(run,{a,b,other,obs}));
+    const auto event=[&](Id seq,Id id,const Mapping& m,Stage stage) {
+        return Event{run,seq,id,m,stage,region};
+    };
+    QVERIFY(p.ingest(event(1,1,a,Stage::candidate_started)));
+    QVERIFY(p.ingest(event(2,1,a,Stage::intervention_applied)));
+    QVERIFY(p.ingest(event(3,2,b,Stage::candidate_started)));
+    QVERIFY(!p.bulk_review_selection(run,{a,b}));
+    QVERIFY(p.ingest(event(4,2,b,Stage::intervention_applied)));
+    QVERIFY(p.ingest(event(5,3,other,Stage::candidate_started)));
+    QVERIFY(p.ingest(event(6,3,other,Stage::intervention_applied)));
+    QVERIFY(p.ingest(event(7,4,obs,Stage::observation_started)));
+    QVERIFY(p.ingest(event(8,4,obs,Stage::observation_significant)));
+    QVERIFY(p.ingest(event(9,5,a,Stage::candidate_started)));
+    QVERIFY(p.ingest(event(10,5,a,Stage::safety_suspended)));
+    QVERIFY(!p.bulk_review_selection(run,{}));
+    QVERIFY(!p.bulk_review_selection(run,{a,a}));
+    QVERIFY(!p.bulk_review_selection(run,{a,obs}));
+    QVERIFY(!p.bulk_review_selection(run,{a,Mapping{"missing","repair"}}));
+    QVERIFY(!p.bulk_review_selection({21,2},{a,b}));
+    const auto one=p.bulk_review_selection(run,{a});
+    QVERIFY(one.has_value());
+    QVERIFY(one->instances==std::vector<Id>{1});
+    auto family=p.bulk_review_selection(run,{a,b});
+    QVERIFY(family.has_value());
+    QVERIFY((family->instances==std::vector<Id>{1,2}));
+    QVERIFY(p.bulk_review_current(*family));
+    const auto before=p.trace();
+    const auto first=event(11,1,a,Stage::review_veto_committed);
+    const auto second=event(12,2,b,Stage::review_veto_committed);
+    QVERIFY(!p.ingest_bulk_veto(*family,{first}));
+    QVERIFY(!p.ingest_bulk_veto(*family,{first,event(12,3,other,Stage::review_veto_committed)}));
+    QVERIFY(!p.ingest_bulk_veto(*family,{first,event(12,1,a,Stage::review_veto_committed)}));
+    QVERIFY(p.trace()==before);
+    QVERIFY(p.review_trash().empty());
+    QVERIFY(p.ingest(event(11,6,other,Stage::candidate_started)));
+    QVERIFY(!p.bulk_review_current(*family));
+    QVERIFY(!p.ingest_bulk_veto(*family,{first,second}));
+    QVERIFY(p.ingest(event(12,6,other,Stage::candidate_rejected)));
+    family=p.bulk_review_selection(run,{a,b});
+    QVERIFY(family.has_value());
+    QVERIFY(p.ingest_bulk_veto(*family,{event(13,1,a,Stage::review_veto_committed),
+        event(14,2,b,Stage::review_veto_committed)}));
+    QCOMPARE(p.review_trash().size(),std::size_t(2));
+    QVERIFY(!p.bulk_review_current(*family));
+    QVERIFY(!p.bulk_review_selection(run,{a,b}));
+    QVERIFY(p.review_entry(run,3)->event.stage==Stage::intervention_applied);
+    QCOMPARE(p.filtered(run,obs)->size(),std::size_t(1));
+    QCOMPARE(p.filtered(run,a)->size(),std::size_t(1)); // safety evidence survives
+    QVERIFY(p.ingest(event(15,2,b,Stage::review_restore_committed)));
+    QCOMPARE(p.review_trash().size(),std::size_t(1));
+    QVERIFY(p.bulk_review_selection(run,{a,b})->instances==std::vector<Id>{2});
 }
 
 void NumericFocusTest::autoHealTypeGroupsAndTotalFollowRetainedInstances()
