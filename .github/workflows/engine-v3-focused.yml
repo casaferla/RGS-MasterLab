@@ -265,10 +265,10 @@ jobs:
           foreach ($case in @(5,6,7)) {
             if (!(Select-String -Quiet -SimpleMatch "V3_MULTI_SECANT case=$case claims=" $report)) { throw "V3_MULTI_SECANT_MISSING: $case" }
           }
-          foreach ($case in @(4511,5023,12703,13215,29599,13727,30623,46495,63391)) {
+          foreach ($case in @(4511,5023,12703,13215,29599,13727,30623,46495,63391,112031)) {
             if (!(Select-String -Quiet -SimpleMatch "V3_ALL_DOMAIN_GATE case=$case " $report)) { throw "V3_ALL_DOMAIN_GATE_MISSING: $case" }
           }
-          foreach ($case in @(15,31,47,111,239,495,1007,1519,2031,4511,5023,12703,13215,29599,13727,30623,46495,63391)) {
+          foreach ($case in @(15,31,47,111,239,495,1007,1519,2031,4511,5023,12703,13215,29599,13727,30623,46495,63391,112031)) {
             if (!(Select-String -Quiet -SimpleMatch "V3_STEREO_ACTUATOR_GATE case=$case " $report)) { throw "V3_STEREO_ACTUATOR_GATE_MISSING: $case" }
             if (!(Select-String -Quiet -SimpleMatch "V3_STEREO_ACTUATOR case=$case " $report)) { throw "V3_STEREO_ACTUATOR_OUTCOME_MISSING: $case" }
             if (!(Select-String -Quiet -SimpleMatch "V3_STEREO_ACTUATOR case=$case unavailable=fixed" $report)) {
@@ -280,6 +280,9 @@ jobs:
                 if (!(Select-String -Quiet -SimpleMatch "V3_ALL_IMPROVING_CONTROL case=$case " $report)) { throw "V3_ALL_IMPROVING_CONTROL_MISSING: $case" }
               }
             }
+          }
+          if (!(Select-String -Quiet -SimpleMatch 'V3_STEREO_ACTUATOR case=112031 unavailable=fixed' $report)) {
+            if (!(Select-String -Quiet -SimpleMatch 'V3_PAIR_DIAGNOSTIC_SUMMARY case=112031 ' $report)) { throw 'V3_PAIR_DIAGNOSTIC_MISSING' }
           }
           python tools/qualification/engine_v3/diagnose_matched_domains.py "$report"
           if ($LASTEXITCODE -ne 0) { throw 'V3_MATCHED_DOMAIN_DIAGNOSTIC_FAILED' }
