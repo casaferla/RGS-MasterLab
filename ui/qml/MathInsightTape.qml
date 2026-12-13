@@ -4,6 +4,16 @@ import QtQuick.Layouts
 
 Item {
     id: root
+    property real breath: 0.45
+    // Actual layout readout; projected alternative uses the same fixed
+    // navigation allocation, not an invented observation or motor event.
+    function viewportMetrics() {
+        const navBudget = navigation.Layout.preferredHeight + tapeLayout.spacing
+        const without = flick.height + (navigation.visible ? navBudget : 0)
+        return JSON.stringify({ width: flick.width, height: flick.height,
+            navigation: navigation.visible, withoutNavigationHeight: without,
+            withNavigationHeight: without-navBudget, navigationBudget: navBudget })
+    }
     property string primaryKey: ""
     property bool contextAvailable: false
     property color accent: "#F4A340"
@@ -39,6 +49,7 @@ Item {
     }
 
     ColumnLayout {
+        id: tapeLayout
         anchors.fill: parent
         spacing: 2
         Flickable {
