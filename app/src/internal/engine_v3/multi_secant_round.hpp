@@ -51,12 +51,13 @@ struct MultiSecantRound final {
     const std::atomic<bool>* cancellation=nullptr,
     const std::vector<std::vector<double>>& fallback_fractions={},bool allow_reflection=false,bool allow_reduction=false,bool measured_control=false,bool all_measured_improvements=false,
     const std::vector<std::pair<std::size_t,std::size_t>>& diagnostic_pairs={},
-    std::optional<std::size_t> diagnostic_negative_axis={},bool recalibrate=false,bool retain_p2=false) {
+    std::optional<std::size_t> diagnostic_negative_axis={},bool recalibrate=false,bool retain_p2=false,bool edit_drive=false) {
     namespace c=canonical;
     const auto stopped=[&]{return cancellation&&cancellation->load(std::memory_order_acquire);};
     const auto n=initial_inventory.bindings.size();
-    if(stopped()||n<2U||n>8U||radii.size()!=n||!multi_secant_retained_p2_allowed(baseline,initial_center,initial_inventory,permissions,retain_p2)||fallback_fractions.size()>2U||(all_measured_improvements&&!measured_control))return {};
+    if(stopped()||n<2U||n>8U||radii.size()!=n||!multi_secant_retained_p2_allowed(baseline,initial_center,initial_inventory,permissions,retain_p2,edit_drive)||fallback_fractions.size()>2U||(all_measured_improvements&&!measured_control))return {};
     if(recalibrate&&(measured_control||!diagnostic_pairs.empty()||!fallback_fractions.empty()))return {};
+    if(edit_drive&&(!diagnostic_pairs.empty()||!fallback_fractions.empty()||recalibrate))return {};
     // Pair diagnostics require a full positive-axis receipt prefix, not
     // disabled recovery options. Keep the original search configuration;
     // a used reflection or an incomplete prefix suppresses the pair arm.
@@ -73,6 +74,10 @@ struct MultiSecantRound final {
     const auto gate=m11_frozen::assess_native_fixed_targets(fixed,amount,requested);
     if(!context||!gate.valid_current)return {};
     const auto allowed=c::direct_endpoint_permissions(permissions,gate.corrective);
+    if(edit_drive&&(!gate.corrective[3]||!allowed.allow_payload_change[6]||
+       std::none_of(initial_inventory.bindings.begin(),initial_inventory.bindings.end(),[](const auto& b){
+           return b.request.slot==c::Slot::p2&&b.request.field==m09_frozen::NativeField::p2_drive_db;
+       })))return {};
     auto graphs=multi_secant_probes(baseline,center,inventory,radii);
     if(!graphs||center.chain.instances().size()!=baseline.chain.instances().size())return {};
     std::vector<std::size_t> editable;
@@ -99,7 +104,7 @@ struct MultiSecantRound final {
     auto& out=run.result;
     std::vector<m10_frozen::ExactCacheBytes> seen;
     const auto measure=[&](const c::CandidateDraft& draft)->Receipt{
-        if(stopped()||!multi_secant_retained_p2_allowed(baseline,draft,inventory,permissions,retain_p2)||
+        if(stopped()||!multi_secant_retained_p2_allowed(baseline,draft,inventory,permissions,retain_p2,edit_drive)||
            !c::direct_endpoint_candidate_permitted(baseline,draft,allowed,gate.corrective)||
            std::find(seen.begin(),seen.end(),draft.candidate_identity)!=seen.end()||!budget.try_claim())return {};
         seen.push_back(draft.candidate_identity);
@@ -243,10 +248,10 @@ struct MultiSecantRound final {
         if(!model_inventory)return {};
         auto swapped=tickets;std::swap(swapped[1],swapped[2]);
         run.swapped_ticket_refused=!nominate_multi_secant(baseline,center,*model_inventory,model_radii,allowed,owners,fixed,
-            *context,receipts,swapped,cancellation,model_signs,seen,nullptr,{},retain_p2);
+            *context,receipts,swapped,cancellation,model_signs,seen,nullptr,{},retain_p2,edit_drive);
         if(!run.swapped_ticket_refused)return {};
         run.nomination=nominate_multi_secant(baseline,center,*model_inventory,model_radii,allowed,owners,fixed,
-            *context,receipts,tickets,cancellation,model_signs,seen,nullptr,{},retain_p2);
+            *context,receipts,tickets,cancellation,model_signs,seen,nullptr,{},retain_p2,edit_drive);
         if(run.nomination){
             std::vector<double> expanded(n,0.0);
             for(std::size_t j=0;j<run.modeled_axes.size();++j)
@@ -260,7 +265,7 @@ struct MultiSecantRound final {
             if(!stopped()&&!consider(run.nomination->draft,extra))return {};
             if(recalibrate&&extra&&!stopped()&&run.reflection_attempts==0U&&run.modeled_axes.size()==n){
                 run.recalibrated_nomination=nominate_multi_secant(baseline,center,*model_inventory,model_radii,allowed,owners,fixed,
-                    *context,receipts,tickets,cancellation,model_signs,seen,&*run.nomination,extra->ticket,retain_p2);
+                    *context,receipts,tickets,cancellation,model_signs,seen,&*run.nomination,extra->ticket,retain_p2,edit_drive);
                 if(run.recalibrated_nomination){
                     const auto before=out.trials.size();
                     const auto refined=measure(run.recalibrated_nomination->draft);
