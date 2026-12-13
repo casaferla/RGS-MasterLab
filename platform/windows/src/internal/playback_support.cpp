@@ -996,7 +996,6 @@ core::Status PlaybackEngine::install_intervention_pair(
 {
     if (has_source()||output_||!output||!withLifetime||!withoutLifetime||
         withIntervention.format()!=withoutIntervention.format()||
-        withIntervention.format().sample_rate()!=actualDeviceRate||
         withIntervention.timebase().frame_domain_id()!=audio::FrameDomainId::SOURCE_PROCESSING_RATE||
         withoutIntervention.timebase().frame_domain_id()!=audio::FrameDomainId::SOURCE_PROCESSING_RATE||
         withIntervention.absolute_range()!=withoutIntervention.absolute_range()||
@@ -1005,10 +1004,26 @@ core::Status PlaybackEngine::install_intervention_pair(
         loop.end()>withIntervention.absolute_end_frame())
         return status_failure(core::ErrorCode::InvalidArgument,
             "Intervention pair requires an empty engine and exact owned native geometry.");
+    // Both arms share one immutable verified FIR and absolute frame map.
+    // No resampling of previously concatenated/alternating PCM.
+    std::optional<audio::PlaybackSampleRateAdapter> adapter;
+    auto firstOutput=loop.begin().value();
+    auto endOutput=loop.end().value();
+    if(withIntervention.format().sample_rate()!=actualDeviceRate){
+        auto created=audio::PlaybackSampleRateAdapter::create(audio::PlaybackRateSpec{
+            withIntervention.format().sample_rate(),actualDeviceRate,
+            withIntervention.format().channel_layout(),withIntervention.frame_count()});
+        if(!created)return core::Status::failure(*created.error());
+        const auto mapped=created.value()->map_input_range_to_output(loop);
+        if(!mapped)return core::Status::failure(*mapped.error());
+        firstOutput=mapped.value()->begin().value();
+        endOutput=mapped.value()->end().value();
+        adapter=std::move(*created.value());
+    }
     const auto clock=core::AlternatingLoopClock::create(
-        static_cast<std::uint64_t>(loop.begin().value()),
-        static_cast<std::uint64_t>(loop.end().value()),
-        static_cast<std::uint64_t>(loop.begin().value()),initial,automatic);
+        static_cast<std::uint64_t>(firstOutput),
+        static_cast<std::uint64_t>(endOutput),
+        static_cast<std::uint64_t>(firstOutput),initial,automatic);
     if(!clock)return status_failure(core::ErrorCode::InvalidArgument,"Invalid intervention loop.");
     std::unique_ptr<IPlaybackSource> alternate;
     try {
@@ -1017,7 +1032,7 @@ core::Status PlaybackEngine::install_intervention_pair(
         return status_failure(core::ErrorCode::IoFailure,"Unable to allocate intervention audition source.");
     }
     const auto installed=install_pcm_candidate(withIntervention,std::move(output),
-        sampleFormat,std::nullopt,std::move(withLifetime),std::nullopt);
+        sampleFormat,std::move(adapter),std::move(withLifetime),std::nullopt);
     if(!installed)return installed;
     interventionWithout_=std::move(alternate);
     interventionInitial_=initial;
@@ -1067,8 +1082,8 @@ core::Status PlaybackEngine::set_intervention_policy(
     if(!audible)return status_failure(core::ErrorCode::InvalidState,
         "Intervention policy requires an authenticated consumed arm.");
     const auto clock=core::AlternatingLoopClock::create(
-        static_cast<std::uint64_t>(loop_->begin().value()),
-        static_cast<std::uint64_t>(loop_->end().value()),
+        static_cast<std::uint64_t>(source_to_output_frame(loop_->begin().value())),
+        static_cast<std::uint64_t>(source_to_output_frame(loop_->end().value())),
         static_cast<std::uint64_t>(scheduledOutputFrame_),requested,automatic);
     if(!clock)return status_failure(core::ErrorCode::InvalidState,"Intervention policy cursor outside loop.");
     // Preserve every old policy until its last frame is consumed. The
@@ -1273,8 +1288,9 @@ core::Status PlaybackEngine::seek(core::FrameIndex position)
             core::ErrorCode::InvalidState,
             "Seek requires a prepared Source.");
     }
-    if (interventionWithout_&&(!loop_||position<loop_->begin()||position>=loop_->end()))
-        return status_failure(core::ErrorCode::InvalidFrameRange,"Intervention cue must remain inside its fixed loop.");
+    if (interventionWithout_&&(!loop_||position<loop_->begin()||position>=loop_->end()||
+        source_to_output_frame(position.value())>=source_to_output_frame(loop_->end().value())))
+        return status_failure(core::ErrorCode::InvalidFrameRange,"Intervention cue must map inside its fixed device loop.");
     if (position < sourceBegin_ || position.value() > duration_->value()) {
         return status_failure(
             core::ErrorCode::OutOfRange,
@@ -2349,8 +2365,8 @@ void PlaybackEngine::reset_queue_state(std::int64_t frame) noexcept
     interventionPolicyCount_=0;
     if(interventionWithout_&&loop_&&scheduledOutputFrame_>=0){
         auto clock=core::AlternatingLoopClock::create(
-            static_cast<std::uint64_t>(loop_->begin().value()),
-            static_cast<std::uint64_t>(loop_->end().value()),
+            static_cast<std::uint64_t>(source_to_output_frame(loop_->begin().value())),
+            static_cast<std::uint64_t>(source_to_output_frame(loop_->end().value())),
             static_cast<std::uint64_t>(scheduledOutputFrame_),interventionInitial_,interventionAutomatic_);
         if(clock){
             interventionPolicies_[0]={0,clock};

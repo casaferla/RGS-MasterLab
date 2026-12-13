@@ -351,7 +351,7 @@ public:
         DeviceSampleFormat sampleFormat,
         std::shared_ptr<const void> lifetime,
         core::SampleRate actualDeviceRate);
-    // Private paired audition, fresh empty engine, exact device rate only.
+    // Private paired audition, fresh empty engine, native or existing playback SRC.
     // Neither arm is an accepted PROCESSED/M17 owner. Clear before reuse.
     [[nodiscard]] core::Status install_intervention_pair(
         audio::AudioBufferView withIntervention,audio::AudioBufferView withoutIntervention,

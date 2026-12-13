@@ -340,11 +340,11 @@ jobs:
           $exe=@(Get-ChildItem build-l3-package -Filter 'rgsml_playback_support_tests.exe' -Recurse)
           if ($exe.Count -ne 1) { throw 'RP_PAIRED_PLAYBACK_EXE_MISSING' }
           $report=Join-Path $env:RUNNER_TEMP 'rp-paired-playback.txt'
-          & $exe[0].FullName interventionPairAlternatesActualQueuedBytes interventionPolicyPreservesQueuedBytesAndAudibleArm stateMachineAndBoundedPump partialWritesNaturalEofAndRuntimeError hotTogglePreservesQueuedPcmAndSink -o "$report,txt"
+          & $exe[0].FullName interventionPairAlternatesActualQueuedBytes interventionPolicyPreservesQueuedBytesAndAudibleArm interventionPairSrcMatchesIndependentArmPlayback stateMachineAndBoundedPump partialWritesNaturalEofAndRuntimeError hotTogglePreservesQueuedPcmAndSink -o "$report,txt"
           $code=$LASTEXITCODE
           if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report -Tail 100 | Write-Host }
           if ($code -ne 0 -or !(Test-Path -LiteralPath $report)) { throw "RP_PAIRED_PLAYBACK_FAILURE=$code" }
-          foreach ($marker in @('interventionPairAlternatesActualQueuedBytes','interventionPolicyPreservesQueuedBytesAndAudibleArm','stateMachineAndBoundedPump','partialWritesNaturalEofAndRuntimeError','hotTogglePreservesQueuedPcmAndSink')) {
+          foreach ($marker in @('interventionPairAlternatesActualQueuedBytes','interventionPolicyPreservesQueuedBytesAndAudibleArm','interventionPairSrcMatchesIndependentArmPlayback','stateMachineAndBoundedPump','partialWritesNaturalEofAndRuntimeError','hotTogglePreservesQueuedPcmAndSink')) {
             if (!(Select-String -LiteralPath $report -Pattern "PASS\s+:.*::$marker\(" -Quiet)) { throw "RP_PAIRED_PLAYBACK_WITNESS_MISSING=$marker" }
           }
       - name: Verify RP actual RAW owner diagnostic seam
