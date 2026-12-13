@@ -655,7 +655,7 @@ Window {
     function seed() {
         return ribbon.appendEntry("9007199254740993","fixture-diagram","First",true)
             && ribbon.appendEntry("9007199254740994","fixture-diagram","Second",true)
-            && ribbon.appendEntry("9007199254740995","fixture-check","Verification",false)
+            && ribbon.appendEntry("9007199254740995","fixture-candidate","Third",false)
     }
     function rejectFirst() { return ribbon.expelConfirmed("9007199254740993") }
     function rejectSecond() { return ribbon.expelConfirmed("9007199254740994") }
@@ -675,8 +675,14 @@ Window {
         QVariant result;
         return QMetaObject::invokeMethod(window,method,Q_RETURN_ARG(QVariant,result))&&result.toBool();
     };
+    const auto findCard=[](auto&& self,QQuickItem* parent,const QString& name)->QQuickItem* {
+        if(parent->objectName()==name)return parent;
+        for(auto* child:parent->childItems())
+            if(auto* found=self(self,child,name))return found;
+        return nullptr;
+    };
     const auto card=[&](const QString& id) {
-        return ribbon->findChild<QQuickItem*>(QStringLiteral("autoHealEventCard_")+id);
+        return findCard(findCard,ribbon,QStringLiteral("autoHealEventCard_")+id);
     };
     const QString first=QStringLiteral("9007199254740993");
     const QString second=QStringLiteral("9007199254740994");
@@ -692,8 +698,7 @@ Window {
     QVERIFY(ribbon->property("expelling").toBool());
     QVERIFY(!card(first)->property("dynamicActive").toBool());
     QVERIFY(!call("rejectFirst"));
-    QTRY_VERIFY(!ribbon->property("expelling").toBool() ||
-        (card(first)&&card(first)->y()<0&&card(first)->opacity()<1.0));
+    QTRY_VERIFY(card(first)&&card(first)->y()<0&&card(first)->opacity()<1.0);
     QTRY_COMPARE(ribbon->property("pageCount").toInt(),2);
     QTRY_COMPARE(ribbon->property("currentId").toString(),second);
     QTRY_VERIFY(card(second)&&qAbs(card(second)->x())<0.5);
