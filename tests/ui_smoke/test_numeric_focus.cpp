@@ -741,8 +741,13 @@ void NumericFocusTest::autoHealReviewHistoryPlansOriginalOrderAndAtomicDecisions
     forged.retained_in_original_order.clear();
     QVERIFY(!history.acknowledge(forged,{event(7,1,Stage::review_veto_committed),
         event(8,3,Stage::review_veto_committed)}));
-    QVERIFY(history.acknowledge(*veto,{event(7,1,Stage::review_veto_committed),
-        event(8,3,Stage::review_veto_committed)}));
+    auto prepared=history.prepare_acknowledgement(*veto,{event(7,1,Stage::review_veto_committed),
+        event(8,3,Stage::review_veto_committed)});
+    QVERIFY(prepared);
+    QCOMPARE(history.undo_count(),std::size_t(0));
+    QVERIFY(p.trace()==oldTrace);
+    QVERIFY(history.publish_acknowledgement(std::move(*prepared)));
+    QVERIFY(!history.publish_acknowledgement(std::move(*prepared)));
     QCOMPARE(history.undo_count(),std::size_t(1));
     QCOMPARE(p.review_trash().size(),std::size_t(2));
     QVERIFY(!history.acknowledge(*veto,{}));

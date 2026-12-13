@@ -57,21 +57,42 @@ public:
         if(!current() || cursor_>=decisions_.size())return std::nullopt;
         return make_plan(Action::redo,decisions_[cursor_]);
     }
-    // All-or-none presentation and history reconciliation. Validate the
-    // entire receipt and prepare all allocations before swapping state.
-    bool acknowledge(const Plan& plan,const std::vector<Event>& events) {
+    // Prepare all allocations and event validation BEFORE the physical
+    // owner transaction. This ticket is not a PCM publication receipt.
+    class PreparedAcknowledgement final {
+    public:
+        PreparedAcknowledgement(const PreparedAcknowledgement&)=delete;
+        PreparedAcknowledgement& operator=(const PreparedAcknowledgement&)=delete;
+        PreparedAcknowledgement(PreparedAcknowledgement&& other) noexcept
+            :history_(std::exchange(other.history_,nullptr)),base_(other.base_),
+             next_(other.next_),projection_(std::move(other.projection_)),
+             decisions_(std::move(other.decisions_)),cursor_(other.cursor_) {}
+    private:
+        friend class ReviewHistory;
+        PreparedAcknowledgement(const ReviewHistory* history,Id base,Id next,
+            Projection projection,std::vector<std::vector<Change>> decisions,std::size_t cursor)
+            :history_(history),base_(base),next_(next),projection_(std::move(projection)),
+             decisions_(std::move(decisions)),cursor_(cursor) {}
+        const ReviewHistory* history_;
+        Id base_,next_;
+        Projection projection_;
+        std::vector<std::vector<Change>> decisions_;
+        std::size_t cursor_;
+    };
+    [[nodiscard]] std::optional<PreparedAcknowledgement> prepare_acknowledgement(
+        const Plan& plan,const std::vector<Event>& events) const {
         if(!current() || plan.owner!=owner_ || plan.sequence!=*revision_ ||
-            plan.changes.size()!=events.size())return false;
+            plan.changes.size()!=events.size())return std::nullopt;
         std::optional<Plan> expected;
         if(plan.action==Action::undo)expected=undo();
         else if(plan.action==Action::redo)expected=redo();
         else if(plan.action==Action::veto || plan.action==Action::restore) {
             for(const auto& c:plan.changes)
                 if(c.retained_before!=(plan.action==Action::veto) ||
-                    c.retained_after!=(plan.action==Action::restore))return false;
+                    c.retained_after!=(plan.action==Action::restore))return std::nullopt;
             expected=make_plan(plan.action,plan.changes);
         }
-        if(!expected || *expected!=plan)return false;
+        if(!expected || *expected!=plan)return std::nullopt;
         Projection trial=projection_;
         auto remaining=plan.changes;
         for(const auto& event:events) {
@@ -80,10 +101,10 @@ public:
             });
             if(it==remaining.end() ||
                 event.stage!=(it->retained_after?Stage::review_restore_committed:Stage::review_veto_committed) ||
-                !trial.ingest(event))return false;
+                !trial.ingest(event))return std::nullopt;
             remaining.erase(it);
         }
-        if(!remaining.empty())return false;
+        if(!remaining.empty())return std::nullopt;
         auto next=decisions_;
         auto next_cursor=cursor_;
         if(plan.action==Action::undo)--next_cursor;
@@ -96,12 +117,25 @@ public:
             ++next_cursor;
         }
         const auto next_revision=trial.revision(owner_);
-        if(!next_revision)return false;
-        projection_=std::move(trial);
-        decisions_.swap(next);
-        cursor_=next_cursor;
-        revision_=next_revision;
+        if(!next_revision)return std::nullopt;
+        return PreparedAcknowledgement{this,*revision_,*next_revision,std::move(trial),
+            std::move(next),next_cursor};
+    }
+    // Called only after the actual native commit, under the same owner
+    // gate. No allocations and no event dispatch. Stale or foreign tickets
+    // cannot update history; move consumes the prepared acknowledgement.
+    bool publish_acknowledgement(PreparedAcknowledgement&& ticket) noexcept {
+        if(ticket.history_!=this || !current() || ticket.base_!=*revision_)return false;
+        ticket.history_=nullptr;
+        projection_=std::move(ticket.projection_);
+        decisions_.swap(ticket.decisions_);
+        cursor_=ticket.cursor_;
+        revision_=ticket.next_;
         return true;
+    }
+    bool acknowledge(const Plan& plan,const std::vector<Event>& events) {
+        auto prepared=prepare_acknowledgement(plan,events);
+        return prepared && publish_acknowledgement(std::move(*prepared));
     }
 private:
     [[nodiscard]] std::optional<Plan> make_plan(Action action,std::vector<Change> changes) const {

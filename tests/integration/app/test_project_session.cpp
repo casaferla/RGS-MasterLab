@@ -1,6 +1,7 @@
 #include <rgsml/dsp/multiband_eq_defaults.hpp>
 #include "project_session_view_model.hpp"
 #include "internal/rp_ordinary_project_commit.hpp"
+#include "internal/rp_dc_review_candidate.hpp"
 #include "internal/rp_dc_project_carrier.hpp"
 #include "internal/rp_dc_reopen_archive_request.hpp"
 #include "internal/rp_dc_reopen_source_dispatch.hpp"
@@ -12714,6 +12715,62 @@ void ProjectSessionTest::rpOrdinaryProjectCommitRetiresPreviewWithOneEpoch()
     QVERIFY(repair.current_applied());
     QVERIFY(!RpOrdinaryProjectCommit::commit(session.project,repair,*offer,true));
     QCOMPARE(fanout.current_owner_snapshot()->epoch,epoch->epoch+1U);
+
+    // Rehearse a real owner-bound veto against the actually applied DC
+    // receipt. This fixture supplies typed event identity explicitly; it
+    // is not a claim that the Product event mapper already exists.
+    using namespace app::ah_insight;
+    const RunKey run{raw->selector_source_epoch,1};
+    const Mapping mapping{"fixture-dc","stored-dc"};
+    const Region region{2,8,1};
+    Projection projection;
+    QVERIFY(projection.begin(run,{mapping}));
+    QVERIFY(projection.ingest(Event{run,1,1,mapping,Stage::candidate_started,region}));
+    QVERIFY(projection.ingest(Event{run,2,1,mapping,Stage::intervention_applied,region}));
+    ReviewHistory history(projection,run);
+    const auto selection=projection.instance_review_selection(run,1);
+    QVERIFY(selection);
+    const auto plan=history.veto(*selection);
+    QVERIFY(plan);
+    const auto* applied=repair.current_applied();
+    QVERIFY(applied);
+    QVERIFY(!RpDcReviewCandidate::capture(*applied,session.selector,session.source,fanout,
+        projection,*plan,false));
+    const auto candidate=RpDcReviewCandidate::capture(*applied,session.selector,session.source,
+        fanout,projection,*plan,true);
+    QVERIFY(candidate);
+    const auto predecessor=session.selector.prepared_realization_snapshot();
+    const auto reviewEpoch=fanout.current_owner_snapshot()->epoch;
+    QVERIFY(!candidate->materialize({},*block.value()));
+    const auto reviewSample=sample();
+    auto lease=resources.acquire_dc_repair(candidate->allocation_request(),false,reviewSample,now);
+    QVERIFY(lease);
+    auto job=std::async(std::launch::async,[&]{
+        return candidate->materialize(lease,*block.value());
+    });
+    const auto materialized=job.get();
+    QVERIFY(materialized);
+    lease.reset(); // the candidate carrier retains its actual lease
+    QVERIFY(candidate->current(session.selector,session.source,fanout,projection,
+        *materialized.value(),true));
+    QVERIFY(!candidate->current(session.selector,session.source,fanout,projection,
+        *materialized.value(),false));
+    QCOMPARE(rp_native_pcm_sha256_v1(materialized.value()->carrier()->view()),applied->raw_digest());
+    QVERIFY(materialized.value()->carrier()!=predecessor);
+    QVERIFY(session.selector.prepared_realization_snapshot()==predecessor);
+    QCOMPARE(fanout.current_owner_snapshot()->epoch,reviewEpoch);
+    auto prepared=history.prepare_acknowledgement(*plan,{Event{run,3,1,mapping,
+        Stage::review_veto_committed,region}});
+    QVERIFY(prepared);
+    QVERIFY(projection.review_trash().empty());
+    QCOMPARE(history.undo_count(),std::size_t(0));
+    QVERIFY(!session.project.private_rp_prepared_replacement_available(predecessor));
+    // The existing ordinary install gate deliberately refuses a runtime
+    // restoration predecessor. Do not relax it to publish this offer.
+    QVERIFY(projection.begin({run.generation,2},{mapping}));
+    QVERIFY(!candidate->current(session.selector,session.source,fanout,projection,
+        *materialized.value(),true));
+    QVERIFY(!history.publish_acknowledgement(std::move(*prepared)));
 }
 
 void ProjectSessionTest::rpRestorePhysicalEpochAdmitsOnePreparedChild()
