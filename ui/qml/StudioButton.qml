@@ -6,6 +6,16 @@ Button {
 
     property string tone: "secondary"
     property bool selected: false
+    // Opt-in illuminated, compact file-command face; not a selection/status light.
+    property bool illuminatedImport: false
+    property color importBright: Qt.lighter(accentColor, 1.35)
+    property color importDark: Qt.darker(accentColor, 3.8)
+    function verifyImportFace() {
+        return illuminatedImport && importFace.visible && importFace.width <= width
+            && importFace.height <= height && importGlow.visible === enabled
+            && Qt.colorEqual(importFace.border.color, enabled ? (hovered && !down ? importBright : accentColor) : "#294037")
+            && contentRow.implicitWidth <= width - 8 && !label.truncated
+    }
     // Opt-in M17 semantic family styling. Non-limiter buttons retain the
     // historic primary/cyan and gold identities without any visual changes.
     property bool selectedFamilyAccent: false
@@ -46,6 +56,7 @@ Button {
                 kind: control.iconKind
                 strokeColor: control.iconStrokeColor
                 fillColor: control.iconStrokeColor
+                glowEnabled: control.illuminatedImport && control.enabled
             }
             Text {
                 id: label
@@ -58,6 +69,7 @@ Button {
                     && (control.selected || control.tone === "primary")
                     ? Font.DemiBold : Font.Normal
                 color: !control.enabled ? (control.showDisabledAccent ? "#99A5B2" : "#6E7E8D")
+                     : control.illuminatedImport ? control.importBright
                      : control.useSignalLabelColor ? control.signalLabelColor
                      : control.selectedFamilyAccent && control.selected ? "#F4F9FC"
                      : control.tone === "primary" ? "#F4F9FC"
@@ -72,15 +84,50 @@ Button {
     }
 
     background: Item {
+        // Keep the entire halo inside the fixed 32px allocation.
+        Rectangle {
+            id: importGlow
+            objectName: "importCommandGlow"
+            visible: control.illuminatedImport && control.enabled
+            anchors.fill: parent
+            anchors.margins: 1
+            radius: 7
+            color: "transparent"
+            border.width: 3
+            border.color: Qt.alpha(control.accentColor, control.down ? 0.13 : control.hovered ? 0.38 : 0.23)
+        }
+        Rectangle {
+            id: importFace
+            objectName: "importCommandFace"
+            visible: control.illuminatedImport
+            anchors.fill: parent
+            anchors.margins: 3
+            radius: 6
+            border.width: 1
+            border.color: !control.enabled ? "#294037" : control.hovered && !control.down ? control.importBright : control.accentColor
+            gradient: Gradient {
+                GradientStop { position: 0; color: !control.enabled ? "#101B20" : Qt.tint(control.down ? "#0B141B" : "#182731", Qt.alpha(control.importDark, control.hovered ? 0.72 : 0.56)) }
+                GradientStop { position: 1; color: !control.enabled ? "#0B1419" : control.down ? "#15232C" : Qt.tint("#081218", Qt.alpha(control.importDark, 0.30)) }
+            }
+            Rectangle {
+                anchors.fill: parent
+                anchors.margins: 2
+                radius: 4
+                color: "transparent"
+                border.width: 1
+                border.color: Qt.alpha(control.accentColor, control.enabled ? 0.24 : 0.06)
+            }
+        }
         Rectangle {
             anchors.fill: parent
-            anchors.margins: -2
+            anchors.margins: control.illuminatedImport ? 0 : -2
             radius: 8
             color: "transparent"
             border.width: control.activeFocus ? 2 : 0
             border.color: control.accentColor
         }
         Rectangle {
+            visible: !control.illuminatedImport
             anchors.fill: parent
             radius: 6
             color: !control.enabled ? (control.showDisabledAccent
@@ -104,7 +151,7 @@ Button {
             opacity: control.enabled ? 1.0 : (control.showDisabledAccent ? 0.78 : 0.4)
         }
         Rectangle {
-            visible: control.selected
+            visible: !control.illuminatedImport && control.selected
             anchors.fill: parent
             anchors.margins: 3
             radius: 4
