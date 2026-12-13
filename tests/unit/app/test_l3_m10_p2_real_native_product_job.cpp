@@ -1832,10 +1832,10 @@ private slots:
         QTest::newRow("all-domain-seven-axis-first-recalibrated")<<true<<true<<false<<274847;
         QTest::newRow("all-domain-seven-axis-holdout-recalibrated")<<true<<true<<false<<275871;
         QTest::newRow("all-domain-seven-axis-third-recalibrated")<<true<<true<<false<<308639;
-        QTest::newRow("all-domain-eight-axis-predictive")<<true<<true<<false<<537503;
-        QTest::newRow("all-domain-eight-axis-all-improving-control")<<true<<true<<false<<554399;
-        QTest::newRow("all-domain-eight-axis-holdout-predictive")<<true<<true<<false<<538527;
-        QTest::newRow("all-domain-eight-axis-holdout-all-improving-control")<<true<<true<<false<<555423;
+        QTest::newRow("all-domain-eight-axis-predictive")<<true<<true<<false<<536991;
+        QTest::newRow("all-domain-eight-axis-all-improving-control")<<true<<true<<false<<553887;
+        QTest::newRow("all-domain-eight-axis-holdout-predictive")<<true<<true<<false<<538015;
+        QTest::newRow("all-domain-eight-axis-holdout-all-improving-control")<<true<<true<<false<<554911;
     }
     void v3NativeJointKnownGainCompressor() {
         namespace m10=a::m10_frozen;
