@@ -515,7 +515,9 @@ void PlaybackSupportTest::interventionPairSrcMatchesIndependentArmPlayback()
             const auto created=audio::PlaybackSampleRateAdapter::create(audio::PlaybackRateSpec{
                 with->view().format().sample_rate(),outputRate,audio::ChannelLayout::STEREO_LR,
                 with->view().frame_count()});
-            QVERIFY(created);
+            QVERIFY2(created,created ? "" : qPrintable(
+                QStringLiteral("SRC %1 -> %2: %3").arg(inputHz).arg(outputHz)
+                    .arg(QString::fromStdString(created.error()->message()))));
             adapter=*created.value();
             const auto mapped=adapter->map_input_range_to_output(loop);
             QVERIFY(mapped);

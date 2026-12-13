@@ -339,6 +339,9 @@ jobs:
           if ($LASTEXITCODE -ne 0) { Get-Content $log -Tail 100; throw 'RP_PAIRED_PLAYBACK_BUILD_FAILURE' }
           $exe=@(Get-ChildItem build-l3-package -Filter 'rgsml_playback_support_tests.exe' -Recurse)
           if ($exe.Count -ne 1) { throw 'RP_PAIRED_PLAYBACK_EXE_MISSING' }
+          # Direct executable invocation does not inherit CTest's FIR root.
+          $env:RGSML_PLAYBACK_FIR_ROOT=Join-Path $env:GITHUB_WORKSPACE 'build-l3-package/generated/rgsml/fir'
+          if (!(Test-Path -LiteralPath (Join-Path $env:RGSML_PLAYBACK_FIR_ROOT 'fir_manifest.json'))) { throw 'RP_PAIRED_PLAYBACK_FIR_MANIFEST_MISSING' }
           $report=Join-Path $env:RUNNER_TEMP 'rp-paired-playback.txt'
           & $exe[0].FullName interventionPairAlternatesActualQueuedBytes interventionPolicyPreservesQueuedBytesAndAudibleArm interventionPairSrcMatchesIndependentArmPlayback stateMachineAndBoundedPump partialWritesNaturalEofAndRuntimeError hotTogglePreservesQueuedPcmAndSink -o "$report,txt"
           $code=$LASTEXITCODE
