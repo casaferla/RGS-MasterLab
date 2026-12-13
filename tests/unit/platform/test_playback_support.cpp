@@ -310,6 +310,7 @@ private slots:
     void conversionFailuresAndChunkInvariance();
     void stateMachineAndBoundedPump();
     void interventionPairAlternatesActualQueuedBytes();
+    void interventionPolicyPreservesQueuedBytesAndAudibleArm();
     void playbackRestartFailureNeverReportsPhantomPlaying();
     void partialDeviceStartFailureNeverLeavesAudioActive();
     void stopRefusalNeverPublishesAudiblePlaybackState();
@@ -411,6 +412,78 @@ void PlaybackSupportTest::interventionPairAlternatesActualQueuedBytes()
         QVERIFY(engine.clear());
         QVERIFY(!engine.intervention_consumed_arm());
     }
+}
+
+void PlaybackSupportTest::interventionPolicyPreservesQueuedBytesAndAudibleArm()
+{
+    using Arm=core::AlternatingLoopClock::Arm;
+    auto with=std::make_shared<audio::AudioBuffer>(make_buffer(48000,audio::ChannelLayout::MONO_C,12));
+    auto without=std::make_shared<audio::AudioBuffer>(make_buffer(48000,audio::ChannelLayout::MONO_C,12));
+    for(std::size_t i=0;i<12;++i){
+        (*with->mutable_view().channel(0).value())[i]=static_cast<double>(100+i)/32768.0;
+        (*without->mutable_view().channel(0).value())[i]=-static_cast<double>(100+i)/32768.0;
+    }
+    const auto loop=*core::FrameRange::create(core::FrameIndex{2},core::FrameIndex{6}).value();
+    PlaybackEngine engine;
+    auto output=std::make_unique<FakeOutput>(16,2,3);
+    auto* sink=output.get();
+    QVERIFY(engine.install_intervention_pair(with->view(),without->view(),with,without,
+        std::move(output),DeviceSampleFormat::PCM_S16,with->view().format().sample_rate(),loop,
+        Arm::with_intervention));
+    QVERIFY(!engine.set_intervention_policy(false,Arm::without_intervention));
+    QVERIFY(engine.play());
+    for(int i=0;i<50&&sink->queue().size()<16;++i)engine.tick();
+    QCOMPARE(sink->queue().size(),std::size_t(16));
+    sink->set_processed_frames(1);
+    QVERIFY(engine.intervention_consumed_arm()==Arm::with_intervention);
+    const auto starts=sink->startCalls;
+    const auto stops=sink->stopCalls;
+    const auto boundary=engine.c2_processed_coverage_probe().generatedOutputFrames;
+    QVERIFY(boundary>=8);
+    const auto oldQueue=sink->queue();
+    const auto oldHistory=sink->history();
+    QVERIFY(engine.set_intervention_policy(false,Arm::with_intervention));
+    // Replace ungenerated policy, not the queued PCM or audible arm.
+    QVERIFY(engine.set_intervention_policy(false,Arm::without_intervention));
+    QVERIFY(sink->queue()==oldQueue);
+    QVERIFY(sink->history()==oldHistory);
+    QVERIFY(engine.intervention_consumed_arm()==Arm::with_intervention);
+    sink->set_processed_frames(0);
+    const auto fillThrough=[&](std::int64_t frame){
+        for(int i=0;i<100&&static_cast<std::int64_t>(sink->history().size()/2)<frame;++i){
+            if(sink->queue().size()==16)sink->consume_all();
+            engine.tick();
+        }
+        return static_cast<std::int64_t>(sink->history().size()/2)>=frame;
+    };
+    QVERIFY(fillThrough(boundary+8));
+    for(std::int64_t i=0;i<boundary+8;++i){
+        const auto code=static_cast<int>(102+i%4);
+        const auto expected=i<boundary&&((i/4)%2==0)?code:-code;
+        QCOMPARE(static_cast<int>(read_i16(sink->history(),static_cast<std::size_t>(i*2))),expected);
+    }
+    sink->set_processed_frames(boundary+1);
+    QVERIFY(engine.intervention_consumed_arm()==Arm::without_intervention);
+    const auto autoBoundary=engine.c2_processed_coverage_probe().generatedOutputFrames;
+    QVERIFY(engine.set_intervention_policy(true,Arm::without_intervention));
+    const auto initialRemaining=4-autoBoundary%4;
+    QVERIFY(fillThrough(autoBoundary+initialRemaining+8));
+    for(std::int64_t i=autoBoundary;i<autoBoundary+initialRemaining+8;++i){
+        const auto code=static_cast<int>(102+i%4);
+        const auto relative=i-autoBoundary;
+        const auto traversal=relative<initialRemaining?0:1+(relative-initialRemaining)/4;
+        QCOMPARE(static_cast<int>(read_i16(sink->history(),static_cast<std::size_t>(i*2))),
+            traversal%2==0?-code:code);
+    }
+    sink->set_processed_frames(autoBoundary+initialRemaining);
+    QVERIFY(engine.intervention_consumed_arm()==Arm::without_intervention);
+    sink->set_processed_frames(autoBoundary+initialRemaining+1);
+    QVERIFY(engine.intervention_consumed_arm()==Arm::with_intervention);
+    QCOMPARE(sink->startCalls,starts);
+    QCOMPARE(sink->stopCalls,stops);
+    QVERIFY(engine.stop());
+    QVERIFY(!engine.intervention_consumed_arm());
+    QVERIFY(engine.clear());
 }
 
 void PlaybackSupportTest::terminalFormatRejectsDeviceRateFallback()

@@ -361,6 +361,9 @@ public:
         core::AlternatingLoopClock::Arm initial,bool automatic=true);
     [[nodiscard]] std::optional<core::AlternatingLoopClock::Arm>
     intervention_consumed_arm() const noexcept;
+    // Future blocks only; immutable queued bytes keep their old arm.
+    [[nodiscard]] core::Status set_intervention_policy(
+        bool automatic,core::AlternatingLoopClock::Arm requested);
     [[nodiscard]] core::Status handoff_pcm(
         audio::AudioBufferView source,
         std::shared_ptr<const void> lifetime = nullptr,
@@ -460,7 +463,13 @@ private:
 
     std::unique_ptr<IPlaybackSource> source_;
     std::unique_ptr<IPlaybackSource> interventionWithout_;
-    std::optional<core::AlternatingLoopClock> interventionClock_;
+    struct InterventionPolicyEpoch final {
+        std::int64_t firstGenerated{};
+        std::optional<core::AlternatingLoopClock> clock;
+    };
+    static constexpr std::size_t kInterventionPolicyCapacity=64;
+    std::array<InterventionPolicyEpoch,kInterventionPolicyCapacity> interventionPolicies_{};
+    std::size_t interventionPolicyCount_{0};
     core::AlternatingLoopClock::Arm interventionInitial_{core::AlternatingLoopClock::Arm::with_intervention};
     bool interventionAutomatic_{true};
     std::unique_ptr<IPlaybackOutput> output_;

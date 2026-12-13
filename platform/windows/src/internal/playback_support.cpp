@@ -1032,7 +1032,7 @@ core::Status PlaybackEngine::install_intervention_pair(
 
 std::optional<core::AlternatingLoopClock::Arm> PlaybackEngine::intervention_consumed_arm() const noexcept
 {
-    if(!interventionWithout_||!interventionClock_||!output_||runtimeError_||
+    if(!interventionWithout_||!interventionPolicyCount_||!output_||runtimeError_||
        c2CoverageGenerationExhausted_||c2AcceptedLedgerOverflow_||
        (state_!=core::PlaybackState::PLAYING&&state_!=core::PlaybackState::PAUSED)||
        processedFrameBaseline_<0||output_->state()==OutputState::ERROR||
@@ -1040,9 +1040,58 @@ std::optional<core::AlternatingLoopClock::Arm> PlaybackEngine::intervention_cons
     const auto processed=output_->processed_frames();
     if(processed<processedFrameBaseline_)return {};
     const auto consumed=processed-processedFrameBaseline_;
-    if(consumed>c2AcceptedOutputFrames_||consumed>generatedOutputFrames_)return {};
-    return interventionClock_->last_consumed_arm(static_cast<std::uint64_t>(consumed),
-        static_cast<std::uint64_t>(generatedOutputFrames_),true);
+    if(consumed<=0||consumed>c2AcceptedOutputFrames_||consumed>generatedOutputFrames_)return {};
+    const auto last=consumed-1;
+    for(std::size_t i=interventionPolicyCount_;i>0;--i){
+        const auto& policy=interventionPolicies_[i-1];
+        if(last>=policy.firstGenerated&&policy.clock){
+            const auto block=policy.clock->block(static_cast<std::uint64_t>(last-policy.firstGenerated),1);
+            if(block)return block->arm;
+            return {};
+        }
+    }
+    return {}; // older than retained, never invent the arm
+}
+
+core::Status PlaybackEngine::set_intervention_policy(
+    bool automatic,core::AlternatingLoopClock::Arm requested)
+{
+    using Arm=core::AlternatingLoopClock::Arm;
+    if(!interventionWithout_||!interventionPolicyCount_||!loop_||!output_||
+       runtimeError_||c2CoverageGenerationExhausted_||c2AcceptedLedgerOverflow_||
+       (state_!=core::PlaybackState::PLAYING&&state_!=core::PlaybackState::PAUSED)||
+       generatedOutputFrames_<0||scheduledOutputFrame_<0||
+       (requested!=Arm::with_intervention&&requested!=Arm::without_intervention))
+        return status_failure(core::ErrorCode::InvalidState,"Intervention policy requires a current paired audition.");
+    const auto audible=intervention_consumed_arm();
+    if(!audible)return status_failure(core::ErrorCode::InvalidState,
+        "Intervention policy requires an authenticated consumed arm.");
+    const auto clock=core::AlternatingLoopClock::create(
+        static_cast<std::uint64_t>(loop_->begin().value()),
+        static_cast<std::uint64_t>(loop_->end().value()),
+        static_cast<std::uint64_t>(scheduledOutputFrame_),requested,automatic);
+    if(!clock)return status_failure(core::ErrorCode::InvalidState,"Intervention policy cursor outside loop.");
+    // Preserve every old policy until its last frame is consumed. The
+    // consumed-arm readback deliberately keeps the last consumed frame.
+    const auto consumed=output_->processed_frames()-processedFrameBaseline_;
+    std::size_t prune=0;
+    while(prune+1<interventionPolicyCount_&&
+          interventionPolicies_[prune+1].firstGenerated<consumed)++prune;
+    if(prune){
+        for(std::size_t i=prune;i<interventionPolicyCount_;++i)
+            interventionPolicies_[i-prune]=interventionPolicies_[i];
+        interventionPolicyCount_-=prune;
+    }
+    // Multiple clicks before the next generated frame replace only the
+    // uncommitted policy. No allocation, no rewrite of pending bytes.
+    const bool replace=interventionPolicies_[interventionPolicyCount_-1].firstGenerated==generatedOutputFrames_;
+    if(!replace&&interventionPolicyCount_==kInterventionPolicyCapacity)
+        return status_failure(core::ErrorCode::InvalidState,"Intervention policy history is full.");
+    const auto index=replace?interventionPolicyCount_-1:interventionPolicyCount_++;
+    interventionPolicies_[index]={generatedOutputFrames_,clock};
+    interventionInitial_=requested;
+    interventionAutomatic_=automatic;
+    return core::Status::success();
 }
 
 core::Status PlaybackEngine::clear()
@@ -1061,7 +1110,7 @@ core::Status PlaybackEngine::clear()
     }
     source_.reset();
     interventionWithout_.reset();
-    interventionClock_.reset();
+    interventionPolicyCount_=0;
     output_.reset();
     sampleFormat_.reset();
     rateAdapter_.reset();
@@ -1982,9 +2031,12 @@ core::Status PlaybackEngine::pump_once()
     }
     IPlaybackSource* selected=source_.get();
     if(interventionWithout_){
-        if(!interventionClock_||generatedOutputFrames_<0||scheduledOutputFrame_<0)
+        if(!interventionPolicyCount_||generatedOutputFrames_<0||scheduledOutputFrame_<0)
             return status_failure(core::ErrorCode::InvalidState,"Intervention clock unavailable.");
-        const auto choice=interventionClock_->block(static_cast<std::uint64_t>(generatedOutputFrames_),
+        const auto& policy=interventionPolicies_[interventionPolicyCount_-1];
+        if(!policy.clock||generatedOutputFrames_<policy.firstGenerated)
+            return status_failure(core::ErrorCode::InvalidState,"Intervention policy epoch unavailable.");
+        const auto choice=policy.clock->block(static_cast<std::uint64_t>(generatedOutputFrames_-policy.firstGenerated),
             static_cast<std::uint64_t>(frames));
         if(!choice||choice->first!=static_cast<std::uint64_t>(scheduledOutputFrame_)||
            choice->count!=static_cast<std::uint64_t>(frames))
@@ -2294,12 +2346,17 @@ void PlaybackEngine::reset_queue_state(std::int64_t frame) noexcept
     c2PendingGapReason_ = C2CoverageProbeReason::MISSING_CHRONOLOGICAL_LEDGER;
     c2PendingLoopWrapCount_ = 0;
     scheduledOutputFrame_ = source_to_output_frame(frame);
-    interventionClock_.reset();
-    if(interventionWithout_&&loop_&&scheduledOutputFrame_>=0)
-        interventionClock_=core::AlternatingLoopClock::create(
+    interventionPolicyCount_=0;
+    if(interventionWithout_&&loop_&&scheduledOutputFrame_>=0){
+        auto clock=core::AlternatingLoopClock::create(
             static_cast<std::uint64_t>(loop_->begin().value()),
             static_cast<std::uint64_t>(loop_->end().value()),
             static_cast<std::uint64_t>(scheduledOutputFrame_),interventionInitial_,interventionAutomatic_);
+        if(clock){
+            interventionPolicies_[0]={0,clock};
+            interventionPolicyCount_=1;
+        }
+    }
     playbackStartOutputFrame_ = scheduledOutputFrame_;
     generatedOutputFrames_ = 0;
     initialLoopEpoch_ = LoopEpoch{
