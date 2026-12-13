@@ -8,6 +8,7 @@ from pathlib import Path
 PAIRS = ((12703, 29599), (13727, 30623), (46495, 63391))
 EIGHT_AXIS_PAIRS = ((536991, 553887), (538015, 554911))
 RETAINED_P2_PAIRS = ((3682719, 3699615),)
+P2_DRIVE_PAIRS = ((7352735, 7369631),)
 MARKERS = {
     "V3_STEREO_ACTUATOR": "outcome",
     "V3_STEREO_ACTUATOR_TRIAL": "trial",
@@ -25,7 +26,7 @@ def require(condition, message):
         raise ValueError(message)
 
 def parse(report):
-    rows = {case: {} for pair in PAIRS + EIGHT_AXIS_PAIRS + RETAINED_P2_PAIRS for case in pair}
+    rows = {case: {} for pair in PAIRS + EIGHT_AXIS_PAIRS + RETAINED_P2_PAIRS + P2_DRIVE_PAIRS for case in pair}
     rows[1585567] = {}
     rows[112031] = {}
     rows[243103] = {}
@@ -207,6 +208,9 @@ def main():
     for p, c in RETAINED_P2_PAIRS:
         result = assess(p, c, rows[p], rows[c], expected_claims=10)
         print("V3_RETAINED_P2_MATCHED_DIAGNOSTIC " + json.dumps(result, sort_keys=True, allow_nan=False))
+    for p, c in P2_DRIVE_PAIRS:
+        result = assess(p, c, rows[p], rows[c], expected_claims=10)
+        print("V3_P2_DRIVE_MATCHED_DIAGNOSTIC " + json.dumps(result, sort_keys=True, allow_nan=False))
     print("V3_PAIR_ARM_ISOLATION " + json.dumps(verify_pair_arm(rows), sort_keys=True, allow_nan=False))
     print("V3_MIXED_ARM_ISOLATION " + json.dumps(verify_pair_arm(rows, 243103, 5), sort_keys=True, allow_nan=False))
     for base_case, case in ((12703,274847),(13727,275871),(46495,308639)):
