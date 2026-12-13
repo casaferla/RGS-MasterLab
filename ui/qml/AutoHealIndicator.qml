@@ -26,12 +26,7 @@ Item {
     activeFocusOnTab: false
     Accessible.role: Accessible.StaticText
     Accessible.name: fullName + ": " + (processing ? "processing" : applied ? "applied" : "inactive")
-    SequentialAnimation on breath {
-        running: root.processing && root.visible
-        loops: Animation.Infinite
-        NumberAnimation { from: 0.45; to: 0.95; duration: 1550; easing.type: Easing.InOutSine }
-        NumberAnimation { from: 0.95; to: 0.45; duration: 1550; easing.type: Easing.InOutSine }
-    }
+    // Phase supplied by the owning workspace; no independent oscillator.
     StudioMatchKnob {
         id: face
         width: root.diameter
