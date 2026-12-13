@@ -11,6 +11,7 @@ qt_add_qml_module(rgsml_ui
         qml/AutoHealEventRibbon.qml
         qml/AutoHealReviewTrash.qml
         qml/AutoHealBulkReviewConfirmation.qml
+        qml/AutoHealAuditionSelector.qml
         qml/AutoHealOverviewHighlight.qml
         qml/AutoHealDiagram.qml
         qml/AutoHealIndicator.qml

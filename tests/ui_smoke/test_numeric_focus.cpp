@@ -1,5 +1,6 @@
 #include "../../app/src/internal/ah_insight_projection.hpp"
 #include "../../app/src/internal/ah_review_history.hpp"
+#include "../../app/src/internal/ah_alternating_loop_clock.hpp"
 #include <QColor>
 #include <QCoreApplication>
 #include <QGuiApplication>
@@ -25,6 +26,8 @@ private slots:
     void directAutoMatchPushHasNoRotaryOrToggleMutation();
     void autoHealTypedProjectionRetainsOnlySignificantInstances();
     void autoHealAuditionPlanUsesAuthoritativeFrames();
+    void autoHealAlternatingLoopClockUsesGeneratedAndConsumedFrames();
+    void autoHealAuditionSelectorReflectsNativeArmOnly();
     void autoHealTypeGroupsAndTotalFollowRetainedInstances();
     void autoHealBulkVetoRequiresCompleteCurrentNativeReceipt();
     void autoHealFamilyTrashSharedGeometryAndEligibility();
@@ -848,6 +851,123 @@ void NumericFocusTest::autoHealNativeConfirmationReceiptIsSingleUseAndScoped()
     QVERIFY(family.has_value());
     QVERIFY(p.begin({run.generation,2},{a,b}));
     QVERIFY(!consume(*family));
+}
+
+void NumericFocusTest::autoHealAlternatingLoopClockUsesGeneratedAndConsumedFrames()
+{
+    using Clock=rgsml::app::ah_insight::AlternatingLoopClock;
+    using Arm=Clock::Arm;
+    QVERIFY(!Clock::create(10,10,10,Arm::with_intervention,true));
+    QVERIFY(!Clock::create(10,20,20,Arm::with_intervention,true));
+    const auto clock=Clock::create(10,20,10,Arm::with_intervention,true);
+    QVERIFY(clock);
+    QVERIFY(!clock->block(0,0));
+    const auto first=clock->block(0,17);
+    QVERIFY(first);
+    QCOMPARE(first->first,Clock::Frame(10));
+    QCOMPARE(first->count,Clock::Frame(10));
+    QVERIFY(first->arm==Arm::with_intervention);
+    const auto second=clock->block(10,17);
+    QVERIFY(second);
+    QCOMPARE(second->first,Clock::Frame(10));
+    QCOMPARE(second->count,Clock::Frame(10));
+    QCOMPARE(second->traversal,Clock::Frame(1));
+    QVERIFY(second->arm==Arm::without_intervention);
+    QVERIFY(clock->block(20,99)->arm==Arm::with_intervention);
+    // Producer is ahead of device. At consumed=10 the last actual
+    // frame belongs to the first arm, even if the second is queued.
+    QVERIFY(!clock->last_consumed_arm(0,30,true));
+    QVERIFY(clock->last_consumed_arm(10,30,true)==Arm::with_intervention);
+    QVERIFY(clock->last_consumed_arm(11,30,true)==Arm::without_intervention);
+    QVERIFY(clock->last_consumed_arm(21,30,true)==Arm::with_intervention);
+    QVERIFY(!clock->last_consumed_arm(31,30,true));
+    QVERIFY(!clock->last_consumed_arm(11,30,false));
+    // A partial first traversal (seek) and odd/even short loops.
+    const auto partial=Clock::create(10,20,17,Arm::without_intervention,true);
+    QVERIFY(partial);
+    QCOMPARE(partial->block(0,99)->count,Clock::Frame(3));
+    QVERIFY(partial->block(3,99)->arm==Arm::with_intervention);
+    QVERIFY(partial->block(13,99)->arm==Arm::without_intervention);
+    const auto manual=Clock::create(10,20,17,Arm::with_intervention,false);
+    QVERIFY(manual);
+    QVERIFY(manual->block(103,99)->arm==Arm::with_intervention);
+    const auto one=Clock::create(0,1,0,Arm::with_intervention,true);
+    QVERIFY(one);
+    const auto last=one->block((std::numeric_limits<Clock::Frame>::max)(),1);
+    QVERIFY(last);
+    QVERIFY(last->arm==Arm::without_intervention);
+}
+
+void NumericFocusTest::autoHealAuditionSelectorReflectsNativeArmOnly()
+{
+    QQmlEngine engine;
+    engine.addImportPath(QLibraryInfo::path(QLibraryInfo::QmlImportsPath));
+    QQmlComponent component{&engine};
+    component.setData(R"qml(
+import QtQuick
+import QtQuick.Window
+import Rgsml.Ui 1.0
+Window {
+    id: win
+    width: 300; height: 110; visible: false
+    property string arm: "unknown"
+    property bool automatic: true
+    property bool pending: false
+    property string sessionKey: "9007199254740993"
+    property int toggles: 0
+    property int modes: 0
+    property string request: ""
+    AutoHealAuditionSelector {
+        id: selector
+        objectName: "auditionSelectorFixture"
+        x: 10; y: 10; width: 260; height: 80
+        nativeSnapshot: ({ownerKey:"owner",sessionKey:win.sessionKey,arm:win.arm,
+            automatic:win.automatic,pending:win.pending,canToggle:true,canMode:true})
+        onToggleRequested: function(ownerKey,sessionKey,requestedArm) {
+            win.toggles+=1
+            win.request=ownerKey+"/"+sessionKey+"/"+requestedArm
+        }
+        onAutomaticRequested: function(ownerKey,sessionKey,automatic) {
+            win.modes+=1
+        }
+    }
+    function toggle() { return selector.requestToggle() }
+    function mode() { return selector.requestAutomatic() }
+}
+)qml",QUrl{QStringLiteral("qrc:/rgsml/tests/autoheal-audition-selector.qml")});
+    QScopedPointer<QObject> owner{component.create()};
+    QVERIFY2(owner,qPrintable(component.errorString()));
+    auto* window=qobject_cast<QQuickWindow*>(owner.data());
+    QVERIFY(window);
+    auto* selector=window->findChild<QQuickItem*>(QStringLiteral("auditionSelectorFixture"));
+    QVERIFY(selector);
+    window->show();
+    const auto invoke=[&](const char* command){
+        QVariant result;
+        return QMetaObject::invokeMethod(window,command,Q_RETURN_ARG(QVariant,result))&&result.toBool();
+    };
+    QVERIFY(!invoke("toggle"));
+    QVERIFY(window->setProperty("arm",QStringLiteral("with")));
+    QVERIFY(!invoke("toggle")); // auto mode, only native changes arm
+    QVERIFY(invoke("mode"));
+    QCOMPARE(window->property("modes").toInt(),1);
+    QVERIFY(selector->property("automatic").toBool());
+    QVERIFY(window->setProperty("automatic",false));
+    QVERIFY(invoke("toggle"));
+    QCOMPARE(window->property("request").toString(),QStringLiteral("owner/9007199254740993/without"));
+    QCOMPARE(selector->property("audibleArm").toString(),QStringLiteral("with"));
+    QVERIFY(window->setProperty("pending",true));
+    QVERIFY(!invoke("toggle"));
+    QVERIFY(!invoke("mode"));
+    QVERIFY(window->setProperty("arm",QStringLiteral("without")));
+    QCOMPARE(selector->property("audibleArm").toString(),QStringLiteral("without"));
+    QVERIFY(window->setProperty("pending",false));
+    QVERIFY(invoke("toggle"));
+    QCOMPARE(window->property("toggles").toInt(),2);
+    QVERIFY(window->setProperty("sessionKey",QString{}));
+    QVERIFY(!invoke("toggle"));
+    QCOMPARE(selector->property("audibleArm").toString(),QStringLiteral("unknown"));
+    window->close();
 }
 
 void NumericFocusTest::autoHealBulkConfirmationRejectsChangedSnapshot()
