@@ -28,6 +28,7 @@ private slots:
     void autoHealBulkVetoRequiresCompleteCurrentNativeReceipt();
     void autoHealFamilyTrashSharedGeometryAndEligibility();
     void autoHealBulkConfirmationRejectsChangedSnapshot();
+    void autoHealNativeConfirmationReceiptIsSingleUseAndScoped();
     void autoHealReviewTrashKeepsAuthoritativeSelection();
     void autoHealInsightTapeRetainsPreviousDiagram();
     void autoHealEventRibbonConfirmedRemoval();
@@ -698,6 +699,70 @@ Window {
     QVERIFY(trash->property("selectedId").toString().isEmpty());
     QVERIFY(!call("restore"));
     window->close();
+}
+
+void NumericFocusTest::autoHealNativeConfirmationReceiptIsSingleUseAndScoped()
+{
+    using namespace rgsml::app::ah_insight;
+    const RunKey run{9007199254740993ULL,1};
+    const Mapping a{"click-a","repair-a"};
+    const Mapping b{"click-b","repair-b"};
+    const Region first{10,12,1};
+    const Region second{20,23,1};
+    Projection p;
+    QVERIFY(p.begin(run,{a,b}));
+    QVERIFY(p.ingest(Event{run,1,1,a,Stage::candidate_started,first}));
+    QVERIFY(p.ingest(Event{run,2,1,a,Stage::intervention_applied,first}));
+    QVERIFY(p.ingest(Event{run,3,2,a,Stage::candidate_started,second}));
+    QVERIFY(p.ingest(Event{run,4,2,a,Stage::intervention_applied,second}));
+    QVERIFY(p.ingest(Event{run,5,3,b,Stage::candidate_started,first}));
+    QVERIFY(p.ingest(Event{run,6,3,b,Stage::intervention_applied,first}));
+    ReviewConfirmation broker(p);
+    using Scope=ReviewConfirmation::Scope;
+    const auto consume=[&](const ReviewConfirmation::View& v,bool allowed=true) {
+        return broker.consume(v.owner_key,v.revision_key,v.receipt_key,v.scope,v.target_key,v.count,allowed);
+    };
+    QVERIFY(!broker.issue_group(run,Scope::family,"click","Declick",{a,b},false));
+    QVERIFY(!broker.issue_group(run,Scope::type,"click","Declick",{a,b},true));
+    auto single=broker.issue_instance(run,2,"Single click",true);
+    QVERIFY(single.has_value());
+    QCOMPARE(single->count,std::size_t(1));
+    QCOMPARE(QString::fromStdString(single->owner_key),QStringLiteral("9007199254740993:1"));
+    auto family=broker.issue_group(run,Scope::family,"click","Declick",{a,b},true);
+    QVERIFY(family.has_value());
+    QCOMPARE(family->count,std::size_t(3));
+    QVERIFY(!consume(*single)); // old confirmation cannot consume new receipt
+    QVERIFY(broker.current(true)==family);
+    QVERIFY(!broker.current(false));
+    auto forged=*family;
+    forged.count=2;
+    QVERIFY(!consume(forged));
+    QVERIFY(!consume(*family)); // consumed rejected receipt
+    family=broker.issue_group(run,Scope::family,"click","Declick",{a,b},true);
+    QVERIFY(family.has_value());
+    QVERIFY(!consume(*family,false));
+    QVERIFY(!consume(*family));
+    single=broker.issue_instance(run,2,"Single click",true);
+    QVERIFY(single.has_value());
+    const auto selected=consume(*single);
+    QVERIFY(selected.has_value());
+    QVERIFY(selected->single_instance==Id(2));
+    QVERIFY(selected->instances==std::vector<Id>{2});
+    QVERIFY(!consume(*single));
+    QVERIFY(p.review_trash().empty()); // confirmation does not mutate projection
+    QVERIFY(p.ingest_bulk_veto(*selected,{Event{run,7,2,a,Stage::review_veto_committed,second}}));
+    QCOMPARE(p.review_trash().size(),std::size_t(1));
+    QVERIFY(!broker.issue_instance(run,2,"Single click",true));
+    family=broker.issue_group(run,Scope::family,"click","Declick",{a,b},true);
+    QVERIFY(family.has_value());
+    QCOMPARE(family->count,std::size_t(2));
+    QVERIFY(p.ingest(Event{run,8,2,a,Stage::review_restore_committed,second}));
+    QVERIFY(!broker.current(true));
+    QVERIFY(!consume(*family));
+    family=broker.issue_group(run,Scope::family,"click","Declick",{a,b},true);
+    QVERIFY(family.has_value());
+    QVERIFY(p.begin({run.generation,2},{a,b}));
+    QVERIFY(!consume(*family));
 }
 
 void NumericFocusTest::autoHealBulkConfirmationRejectsChangedSnapshot()

@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <optional>
 #include <iterator>
+#include <limits>
 #include <string>
 #include <vector>
 #include <utility>
@@ -186,6 +187,7 @@ public:
         Id sequence{};
         std::vector<Mapping> types;
         std::vector<Id> instances;
+        std::optional<Id> single_instance{};
         bool operator==(const BulkReviewSelection&) const = default;
     };
     [[nodiscard]] std::optional<BulkReviewSelection> bulk_review_selection(
@@ -210,8 +212,18 @@ public:
         if(selection.instances.empty())return std::nullopt;
         return selection;
     }
+    [[nodiscard]] std::optional<BulkReviewSelection> instance_review_selection(
+        RunKey key, Id instance) const {
+        const auto entry=review_entry(key,instance);
+        if(!entry || entry->event.mapping.intervention.empty() ||
+            (entry->event.stage!=Stage::intervention_applied &&
+             entry->event.stage!=Stage::review_restore_committed))return std::nullopt;
+        return BulkReviewSelection{key,sequence_,{entry->event.mapping},{instance},instance};
+    }
     [[nodiscard]] bool bulk_review_current(const BulkReviewSelection& selection) const {
-        const auto current=bulk_review_selection(selection.owner,selection.types);
+        const auto current=selection.single_instance
+            ? instance_review_selection(selection.owner,*selection.single_instance)
+            : bulk_review_selection(selection.owner,selection.types);
         return current && *current==selection;
     }
     // Called only for a native, already committed, complete batch receipt.
@@ -240,6 +252,86 @@ private:
     std::vector<Mapping> admitted_;
     std::vector<Entry> latest_;
     std::vector<Event> trace_;
+};
+
+// Native, owner-thread-only confirmation receipt broker. The owner supplies
+// admitted scope/targets and live permission; QML only echoes opaque strings.
+// A consumed receipt is a request snapshot, NOT authority to mutate audio.
+class ReviewConfirmation final {
+public:
+    enum class Scope { instance, type, family };
+    struct View {
+        std::string owner_key;
+        std::string revision_key;
+        std::string receipt_key;
+        std::string scope;
+        std::string target_key;
+        std::string target_name;
+        std::size_t count{};
+        bool eligible{};
+        bool operator==(const View&) const = default;
+    };
+    explicit ReviewConfirmation(const Projection& projection):projection_(projection) {}
+    ReviewConfirmation(const ReviewConfirmation&)=delete;
+    ReviewConfirmation& operator=(const ReviewConfirmation&)=delete;
+
+    [[nodiscard]] std::optional<View> issue_instance(
+        RunKey key, Id instance, const std::string& target_name, bool owner_allows) {
+        revoke();
+        if(!owner_allows)return std::nullopt;
+        return issue(projection_.instance_review_selection(key,instance),
+            Scope::instance,std::to_string(instance),target_name);
+    }
+    [[nodiscard]] std::optional<View> issue_group(
+        RunKey key, Scope scope, const std::string& target_key,
+        const std::string& target_name, const std::vector<Mapping>& owner_types,
+        bool owner_allows) {
+        revoke();
+        if(!owner_allows || (scope!=Scope::type && scope!=Scope::family) ||
+            (scope==Scope::type && owner_types.size()!=1))return std::nullopt;
+        return issue(projection_.bulk_review_selection(key,owner_types),
+            scope,target_key,target_name);
+    }
+    [[nodiscard]] std::optional<View> current(bool owner_allows) const {
+        if(!owner_allows || !pending_ || !projection_.bulk_review_current(pending_->selection))
+            return std::nullopt;
+        return pending_->view;
+    }
+    [[nodiscard]] std::optional<Projection::BulkReviewSelection> consume(
+        const std::string& owner_key, const std::string& revision_key,
+        const std::string& receipt_key, const std::string& scope,
+        const std::string& target_key, std::size_t count, bool owner_allows) {
+        // Any attempted confirmation consumes this particular outstanding
+        // receipt; a stale duplicate must never consume a newer receipt.
+        if(!pending_ || pending_->view.receipt_key!=receipt_key)return std::nullopt;
+        auto pending=std::move(*pending_);
+        revoke();
+        const auto& v=pending.view;
+        if(!owner_allows || v.owner_key!=owner_key || v.revision_key!=revision_key ||
+            v.scope!=scope || v.target_key!=target_key || v.count!=count ||
+            !projection_.bulk_review_current(pending.selection))return std::nullopt;
+        return std::move(pending.selection);
+    }
+    void revoke() { pending_.reset(); }
+private:
+    struct Pending { View view; Projection::BulkReviewSelection selection; };
+    [[nodiscard]] std::optional<View> issue(
+        std::optional<Projection::BulkReviewSelection> selection, Scope scope,
+        const std::string& target_key,const std::string& target_name) {
+        if(!selection || target_key.empty() || target_name.find_first_not_of(" \t\r\n")==std::string::npos ||
+            selection->instances.size()>2147483647ULL || serial_==std::numeric_limits<Id>::max())
+            return std::nullopt;
+        const auto owner=std::to_string(selection->owner.generation)+":"+std::to_string(selection->owner.run);
+        const auto revision=std::to_string(selection->sequence);
+        const auto name=scope==Scope::instance?"instance":scope==Scope::type?"type":"family";
+        View v{owner,revision,owner+":"+std::to_string(++serial_),name,
+            target_key,target_name,selection->instances.size(),true};
+        pending_=Pending{v,std::move(*selection)};
+        return v;
+    }
+    const Projection& projection_;
+    Id serial_{}; // single broker lifetime per owner; never reuse after revoke
+    std::optional<Pending> pending_;
 };
 
 // Pure frame-domain audition plan. A missing interval is not evidence of
