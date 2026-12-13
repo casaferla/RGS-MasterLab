@@ -1839,6 +1839,8 @@ private slots:
         QTest::newRow("all-domain-eight-axis-retained-bypassed-p2")<<true<<true<<false<<1585567;
         QTest::newRow("all-domain-eight-axis-retained-active-p2")<<true<<true<<false<<3682719;
         QTest::newRow("all-domain-eight-axis-retained-active-p2-control")<<true<<true<<false<<3699615;
+        QTest::newRow("all-domain-eight-axis-p2-drive-predictive")<<true<<true<<false<<7352735;
+        QTest::newRow("all-domain-eight-axis-p2-drive-control")<<true<<true<<false<<7369631;
     }
     void v3NativeJointKnownGainCompressor() {
         namespace m10=a::m10_frozen;
@@ -1865,9 +1867,10 @@ private slots:
         const bool eightAxes=(nonlinear&524288)!=0;
         const bool retainedP2=(nonlinear&1048576)!=0;
         const bool activeP2=(nonlinear&2097152)!=0;
+        const bool driveAxis=(nonlinear&4194304)!=0;
         auto base=canonical_fixture(retainedP2,retainedMbeq||(transientRich&&!retainedPeq));QVERIFY(base);
         if(activeP2){
-            const auto limiter=dsp::StreamingTruePeakLimiterParameters::create(-1.0,1.0,2);QVERIFY(limiter);
+            const auto limiter=dsp::StreamingTruePeakLimiterParameters::create(-1.0,driveAxis?12.0:1.0,2);QVERIFY(limiter);
             const canonical::SlotEdit edit{canonical::Slot::p2,base->bindings[6].instance_id,*limiter.value(),false};
             const auto graph=canonical::draft(*base,std::span<const canonical::SlotEdit>{&edit,1});QVERIFY(graph);
             const auto registry=base->registry;
@@ -2004,12 +2007,37 @@ private slots:
             oracleEdits.push_back({canonical::Slot::dynamic_eq,base->bindings[2].instance_id,*eq.value(),false});
             oracleEdits.push_back({canonical::Slot::transient,base->bindings[3].instance_id,*ts.value(),false});
         }
+        if(driveAxis){
+            const auto p2=dsp::StreamingTruePeakLimiterParameters::create(-1.0,16.0,2);QVERIFY(p2);
+            oracleEdits.push_back({canonical::Slot::p2,base->bindings[6].instance_id,*p2.value(),false});
+        }
         const auto oracle=retainedMbeq?canonical::draft_by_instance(*base,oracleEdits):canonical::draft(*base,oracleEdits);QVERIFY(oracle);
         const auto goldRequest=render::RenderRequest::create(source.value()->view(),source.value()->view().absolute_range(),
             oracle->chain,oracle->bindings,*block.value());QVERIFY(goldRequest);
         const auto gold=render::render_preview(*goldRequest.value(),*base->registry);QVERIFY(gold);
+        if(driveAxis){
+            // Independent native stress witness: same oracle upstream graph,
+            // bypass P2 solely in a diagnostic render, never a search offer.
+            auto bypassEdits=oracleEdits;bypassEdits.back().bypass=true;
+            const auto bypass=canonical::draft(*base,bypassEdits);QVERIFY(bypass);
+            const auto req=render::RenderRequest::create(source.value()->view(),source.value()->view().absolute_range(),
+                bypass->chain,bypass->bindings,*block.value());QVERIFY(req);
+            const auto pre=render::render_preview(*req.value(),*base->registry);QVERIFY(pre);
+            double prePeak=0.0,postPeak=0.0;
+            for(std::size_t channel=0;channel<2U;++channel){
+                const auto before=pre.value()->view().channel(channel);
+                const auto after=gold.value()->view().channel(channel);
+                QVERIFY(before&&after&&before.value()->size()==after.value()->size());
+                for(const auto x:*before.value())prePeak=(std::max)(prePeak,std::abs(static_cast<double>(x)));
+                for(const auto x:*after.value())postPeak=(std::max)(postPeak,std::abs(static_cast<double>(x)));
+            }
+            const double driven=prePeak*std::pow(10.0,16.0/20.0);
+            qInfo("V3_P2_DRIVE_STRESS case=%d pre=%.12g driven=%.12g post=%.12g",nonlinear,prePeak,driven,postPeak);
+            QVERIFY(driven>std::pow(10.0,-1.0/20.0));
+            QVERIFY(postPeak<driven);
+        }
         const std::string fixtureBase=sevenAxes?(holdout?(measuredControl?"v3-seven-axis-holdout-all-control":"v3-seven-axis-holdout-predictive"):allImproving?"v3-seven-axis-all-control":measuredControl?"v3-seven-axis-control":"v3-seven-axis-predictive"):allDomains?(measuredControl?"v3-all-domain-control":"v3-all-domain-predictive"):holdout?(measuredControl?"v3-stereo-holdout-control":"v3-stereo-holdout-predictive"):measuredControl?"v3-joint-stereo-measured-control":reduceModel?"v3-joint-stereo-reduced":reflectProbe?"v3-joint-stereo-reflected":anchorRecovery?"v3-joint-stereo-anchor-recovery":stereoBandLimited?"v3-joint-stereo-bandlimited":stereoContraction?"v3-joint-stereo-contraction":stereoActuator?"v3-joint-stereo-actuator":nonlinear==5?"v3-joint-stereo-ts":nonlinear==6?"v3-joint-stereo-deq":nonlinear==7?"v3-joint-stereo-peq-deq-ts":nonlinear==1?"v3-joint-retained-ts":nonlinear==2?"v3-joint-retained-deq":nonlinear==3?"v3-joint-retained-peq-deq-ts":retainedMbeq?"v3-joint-retained-mbeq":retainedPeq?"v3-joint-retained-peq":transientRich?"v3-joint-transient-rich":"v3-joint-gain-compressor";
-        const std::string fixture=fixtureBase+(thirdBank?"-third":"")+(pairDiagnostic?"-pair-diagnostic":"")+(mixedDiagnostic?"-mixed":"")+(recalibrate?"-recalibrated":"")+(eightAxes?"-attack-axis":"")+(retainedP2?(activeP2?"-active-p2":"-bypassed-p2"):"");
+        const std::string fixture=fixtureBase+(thirdBank?"-third":"")+(pairDiagnostic?"-pair-diagnostic":"")+(mixedDiagnostic?"-mixed":"")+(recalibrate?"-recalibrated":"")+(eightAxes?"-attack-axis":"")+(retainedP2?(activeP2?"-active-p2":"-bypassed-p2"):"")+(driveAxis?"-drive-axis":"");
         const a::OfflineProductOwnerStamp stamp{81U,82U,83U,fixture,"source",fixture,"reference"};
         const auto common=a::build_current_native_common_analysis_spec(48000,48000,true);
         QVERIFY(common);
@@ -2114,13 +2142,18 @@ private slots:
                 allow.allow_payload_change[3]=true;
             }
             if(eightAxes)stereoReqs.push_back({canonical::Slot::compressor,edits[1].instance,F::attack_ms,{},{},{}});
+            if(driveAxis){
+                stereoReqs.push_back({canonical::Slot::p2,base->bindings[6].instance_id,F::p2_drive_db,{},{},{}});
+                QVERIFY(!canonical::search_coordinates(*base,*stereoCenter,stereoReqs,48000,allow));
+                allow.allow_payload_change[6]=true;allow.allow_ordinary_additions=true;
+            }
             const auto stereoInv=canonical::search_coordinates(*base,*stereoCenter,stereoReqs,48000,allow);
             QVERIFY(stereoInv);
             std::vector<double> radii{0.75,0.75,0.20,stereoContraction?0.25:0.50};
             if(stereoBandLimited)radii.push_back(5.0);
             if(allDomains)radii.push_back(0.75);
             if(sevenAxes){radii.push_back(0.5);radii.push_back(0.5);}
-            if(eightAxes)radii.push_back(2.0);
+            if(eightAxes||driveAxis)radii.push_back(2.0);
             const auto axes=radii.size();
             const auto probes=v3::multi_secant_probes(*base,*stereoCenter,*stereoInv,radii);
             QVERIFY(probes&&probes->size()==axes+1U);
@@ -2138,7 +2171,7 @@ private slots:
                 if(allDomains){
                     const auto& eq=std::get<dsp::ParametricEqParameters>(d.bindings[1].parameters);
                     const auto& bell=std::get<dsp::BellPayload>(eq.bands().front().payload());
-                    QVERIFY(std::abs(bell.gain_db-(-2.0+(k==(eightAxes?5U:sevenAxes?axes-2U:axes)?0.75:0.0)))<1e-8);
+                    QVERIFY(std::abs(bell.gain_db-(-2.0+(k==((eightAxes||driveAxis)?5U:sevenAxes?axes-2U:axes)?0.75:0.0)))<1e-8);
                     QCOMPARE(bell.frequency_hz,3000.0);
                     QCOMPARE(bell.q,1.4);
                 }
@@ -2149,6 +2182,12 @@ private slots:
                     QCOMPARE(eq.bands().front().spec().control.threshold_dbfs,-35.0);
                     QVERIFY(std::abs(ts.attack_amount_db()-(2.0+(k==7U?0.5:0.0)))<1e-8);
                     QCOMPARE(ts.sustain_amount_db(),-1.0);
+                }
+                if(driveAxis){
+                    const auto& p2=std::get<dsp::StreamingTruePeakLimiterParameters>(d.bindings[6].parameters);
+                    QCOMPARE(p2.drive_db(),12.0+(k==8U?2.0:0.0));
+                    QCOMPARE(p2.ceiling_db_tp(),-1.0);QCOMPARE(p2.margin_percent(),2);
+                    QVERIFY(d.chain.instances()[6]==base->chain.instances()[6]);
                 }
                 if(eightAxes){
                     QVERIFY(std::abs(c.attack_ms()-(10.0+(k==8U?2.0:0.0)))<1e-8);
@@ -2193,7 +2232,7 @@ private slots:
                 QCOMPARE(c.ratio(),1.5);
             }
             const auto pairReserve=(std::max)(diagnosticPairs.size()+(negativeAxis?1U:0U),(reflectProbe||recalibrate)?std::size_t{1}:std::size_t{0});
-            if(retainedP2){
+            if(retainedP2&&!driveAxis){
                 QVERIFY(base->inventory.has_p2());
                 QCOMPARE(base->chain.instances()[6].active(),activeP2);
                 QVERIFY(v3::multi_secant_retained_p2_allowed(*base,*stereoCenter,*stereoInv,allow,true));
@@ -2205,9 +2244,17 @@ private slots:
                 for(const auto& probe:*probes)
                     QVERIFY(canonical::protected_product_p2_unchanged(*base,probe));
             }
+            if(driveAxis){
+                QVERIFY(v3::multi_secant_retained_p2_allowed(*base,*stereoCenter,*stereoInv,allow,true,true));
+                QVERIFY(!v3::multi_secant_retained_p2_allowed(*base,*stereoCenter,*stereoInv,allow,true,false));
+                auto denied=allow;denied.allow_payload_change[6]=false;
+                QVERIFY(!v3::multi_secant_retained_p2_allowed(*base,*stereoCenter,*stereoInv,denied,true,true));
+                auto bad=*stereoInv;bad.bindings.back().request.field=F::p2_ceiling_db_tp;
+                QVERIFY(!v3::multi_secant_retained_p2_allowed(*base,*stereoCenter,bad,allow,true,true));
+            }
             const auto result=v3::run_multi_secant_round(*base,*stereoCenter,*stereoInv,radii,allow,owners,*pair.value(),
-                *fixed,spec,generation,amount,requested,activeP2?-1.0:0.0,nullptr,alternatives,reflectProbe,reduceModel,measuredControl,allImproving,diagnosticPairs,negativeAxis,recalibrate,retainedP2);
-            QVERIFY(result&&!result->authorizes_apply()&&result->active_retained==((sevenAxes?0U:allDomains?2U:3U)+(activeP2?1U:0U)));
+                *fixed,spec,generation,amount,requested,activeP2?-1.0:0.0,nullptr,alternatives,reflectProbe,reduceModel,measuredControl,allImproving,diagnosticPairs,negativeAxis,recalibrate,retainedP2,driveAxis);
+            QVERIFY(result&&!result->authorizes_apply()&&result->active_retained==((sevenAxes?0U:allDomains?2U:3U)+(activeP2&&!driveAxis?1U:0U)));
             const auto& rr=result->result;
             QVERIFY(rr.claims>=1U&&rr.claims<=axes+2U+alternatives.size()+pairReserve&&rr.trials.size()==rr.claims);
             QVERIFY(rr.receipts<=rr.claims&&rr.fresh_attempts<=1U&&!rr.cancelled);
@@ -2370,7 +2417,14 @@ private slots:
                     QVERIFY(result->nomination->draft.bindings[k]==base->bindings[k]);
                     QVERIFY(result->nomination->draft.chain.instances()[k]==base->chain.instances()[k]);
                 }
-                if(retainedP2)QVERIFY(canonical::protected_product_p2_unchanged(*base,result->nomination->draft));
+                if(retainedP2&&!driveAxis)QVERIFY(canonical::protected_product_p2_unchanged(*base,result->nomination->draft));
+                if(driveAxis){
+                    const auto& p2=std::get<dsp::StreamingTruePeakLimiterParameters>(result->nomination->draft.bindings[6].parameters);
+                    QVERIFY(std::abs(p2.drive_db()-(12.0+2.0*result->nomination->fractions[7]))<1e-8);
+                    QCOMPARE(p2.ceiling_db_tp(),-1.0);QCOMPARE(p2.margin_percent(),2);
+                    QVERIFY(result->nomination->draft.chain.instances()[6]==base->chain.instances()[6]);
+                    qInfo("V3_P2_DRIVE_MODEL case=%d fraction=%.12g drive=%.12g",nonlinear,result->nomination->fractions[7],p2.drive_db());
+                }
                 if(eightAxes){
                     const auto& c=std::get<dsp::CompressorParameters>(result->nomination->draft.bindings[4].parameters);
                     QVERIFY(std::abs(c.attack_ms()-(10.0+2.0*result->nomination->fractions[7]))<1e-8);
