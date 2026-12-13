@@ -24,6 +24,7 @@ private slots:
     void directAutoMatchPushHasNoRotaryOrToggleMutation();
     void autoHealTypedProjectionRetainsOnlySignificantInstances();
     void autoHealInsightTapeRetainsPreviousDiagram();
+    void autoHealEventRibbonConfirmedRemoval();
     void permanentAuditionSlotsProjectSignalRoles();
     void sharedEditorPopupGeometryAndClose();
     void vectorMatchIdentityDoesNotImplyActivity();
@@ -631,6 +632,94 @@ void NumericFocusTest::autoHealTypedProjectionRetainsOnlySignificantInstances()
     QVERIFY(!ingest(14,7,observation,Stage::observation_started));
     QVERIFY(projection.visible().empty());
     QVERIFY(projection.trace().empty());
+}
+
+void NumericFocusTest::autoHealEventRibbonConfirmedRemoval()
+{
+    QQmlEngine engine;
+    engine.addImportPath(QLibraryInfo::path(QLibraryInfo::QmlImportsPath));
+    QQmlComponent component{&engine};
+    component.setData(R"qml(
+import QtQuick
+import QtQuick.Window
+import Rgsml.Ui 1.0
+Window {
+    id: fixture
+    width: 413; height: 194; visible: false
+    property alias ribbonShown: ribbon.visible
+    AutoHealEventRibbon {
+        id: ribbon
+        objectName: "eventRibbonFixture"
+        anchors.fill: parent
+    }
+    function seed() {
+        return ribbon.appendEntry("9007199254740993","fixture-diagram","First",true)
+            && ribbon.appendEntry("9007199254740994","fixture-diagram","Second",true)
+            && ribbon.appendEntry("9007199254740995","fixture-check","Verification",false)
+    }
+    function rejectFirst() { return ribbon.expelConfirmed("9007199254740993") }
+    function rejectSecond() { return ribbon.expelConfirmed("9007199254740994") }
+    function rejectThird() { return ribbon.expelConfirmed("9007199254740995") }
+    function selectLast() { ribbon.selectIndex(ribbon.pageCount-1,false); return true }
+    function clearRun() { ribbon.resetEntries(); return true }
+}
+)qml",QUrl{QStringLiteral("qrc:/rgsml/tests/autoheal-event-ribbon.qml")});
+    QScopedPointer<QObject> owner{component.create()};
+    QVERIFY2(owner,qPrintable(component.errorString()));
+    auto* window=qobject_cast<QQuickWindow*>(owner.data());
+    QVERIFY(window);
+    auto* ribbon=window->findChild<QQuickItem*>(QStringLiteral("eventRibbonFixture"));
+    auto* viewport=window->findChild<QQuickItem*>(QStringLiteral("autoHealEventViewport"));
+    QVERIFY(ribbon&&viewport);
+    const auto call=[&](const char* method) {
+        QVariant result;
+        return QMetaObject::invokeMethod(window,method,Q_RETURN_ARG(QVariant,result))&&result.toBool();
+    };
+    const auto card=[&](const QString& id) {
+        return ribbon->findChild<QQuickItem*>(QStringLiteral("autoHealEventCard_")+id);
+    };
+    const QString first=QStringLiteral("9007199254740993");
+    const QString second=QStringLiteral("9007199254740994");
+    const QString third=QStringLiteral("9007199254740995");
+    window->show();
+    QVERIFY(call("seed"));
+    QTRY_COMPARE(ribbon->property("pageCount").toInt(),3);
+    QTRY_COMPARE(ribbon->property("currentId").toString(),first);
+    QTRY_VERIFY(card(first)&&card(second)&&card(third));
+    QTRY_VERIFY(card(first)->property("dynamicActive").toBool());
+    QVERIFY(!card(second)->property("dynamicActive").toBool());
+    QVERIFY(call("rejectFirst"));
+    QVERIFY(ribbon->property("expelling").toBool());
+    QVERIFY(!card(first)->property("dynamicActive").toBool());
+    QVERIFY(!call("rejectFirst"));
+    QTRY_VERIFY(!ribbon->property("expelling").toBool() ||
+        (card(first)&&card(first)->y()<0&&card(first)->opacity()<1.0));
+    QTRY_COMPARE(ribbon->property("pageCount").toInt(),2);
+    QTRY_COMPARE(ribbon->property("currentId").toString(),second);
+    QTRY_VERIFY(card(second)&&qAbs(card(second)->x())<0.5);
+    QVERIFY(call("selectLast"));
+    QTRY_COMPARE(ribbon->property("currentId").toString(),third);
+    QVERIFY(call("rejectSecond")); // offscreen, no autonomous swipe
+    QCOMPARE(ribbon->property("pageCount").toInt(),1);
+    QCOMPARE(ribbon->property("currentId").toString(),third);
+    QVERIFY(!ribbon->property("expelling").toBool());
+    window->resize(511,352);
+    QTRY_VERIFY(qAbs(viewport->property("contentX").toDouble())<0.5);
+    QVERIFY(call("rejectThird"));
+    QVERIFY(ribbon->property("expelling").toBool());
+    QVERIFY(window->setProperty("ribbonShown",false));
+    QTRY_COMPARE(ribbon->property("pageCount").toInt(),0);
+    QVERIFY(!ribbon->property("expelling").toBool());
+    QVERIFY(window->setProperty("ribbonShown",true));
+    QVERIFY(call("seed"));
+    QVERIFY(call("rejectFirst"));
+    QVERIFY(call("clearRun"));
+    QTRY_COMPARE(ribbon->property("pageCount").toInt(),0);
+    QVERIFY(!ribbon->property("expelling").toBool());
+    QVERIFY(call("seed"));
+    QTRY_COMPARE(ribbon->property("pageCount").toInt(),3);
+    QCOMPARE(ribbon->property("currentId").toString(),first);
+    window->close();
 }
 
 void NumericFocusTest::autoHealInsightTapeRetainsPreviousDiagram()
