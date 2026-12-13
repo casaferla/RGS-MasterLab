@@ -1844,6 +1844,9 @@ private slots:
         QTest::newRow("all-domain-eight-axis-p2-drive-predictive")<<true<<true<<false<<7352735;
         QTest::newRow("all-domain-eight-axis-p2-drive-control")<<true<<true<<false<<7369631;
         QTest::newRow("all-domain-eight-axis-matched-v2")<<true<<true<<false<<8925471;
+        QTest::newRow("all-domain-eight-axis-holdout-matched-v2")<<true<<true<<false<<8926495;
+        QTest::newRow("all-domain-eight-axis-expanded-matched-v2")<<true<<true<<false<<42479903;
+        QTest::newRow("all-domain-eight-axis-holdout-expanded-matched-v2")<<true<<true<<false<<42480927;
 #ifdef _WIN32
         if(qEnvironmentVariableIsSet("RGS_V3_MUSIC_PREPARED")||qEnvironmentVariableIsSet("RGS_V3_MUSIC_REFERENCE"))
             QTest::newRow("all-domain-eight-axis-private-music-v2")<<true<<true<<false<<25702687;
@@ -1877,6 +1880,7 @@ private slots:
         const bool driveAxis=(nonlinear&4194304)!=0;
         const bool compareV2=(nonlinear&8388608)!=0;
         const bool privateMusic=(nonlinear&16777216)!=0;
+        const bool expandedRadius=(nonlinear&33554432)!=0;
         std::optional<audio::AudioBuffer> musicPrepared,musicReference;
 #ifdef _WIN32
         if(privateMusic){
@@ -2092,7 +2096,7 @@ private slots:
             QVERIFY(postPeak<driven);
         }
         const std::string fixtureBase=sevenAxes?(holdout?(measuredControl?"v3-seven-axis-holdout-all-control":"v3-seven-axis-holdout-predictive"):allImproving?"v3-seven-axis-all-control":measuredControl?"v3-seven-axis-control":"v3-seven-axis-predictive"):allDomains?(measuredControl?"v3-all-domain-control":"v3-all-domain-predictive"):holdout?(measuredControl?"v3-stereo-holdout-control":"v3-stereo-holdout-predictive"):measuredControl?"v3-joint-stereo-measured-control":reduceModel?"v3-joint-stereo-reduced":reflectProbe?"v3-joint-stereo-reflected":anchorRecovery?"v3-joint-stereo-anchor-recovery":stereoBandLimited?"v3-joint-stereo-bandlimited":stereoContraction?"v3-joint-stereo-contraction":stereoActuator?"v3-joint-stereo-actuator":nonlinear==5?"v3-joint-stereo-ts":nonlinear==6?"v3-joint-stereo-deq":nonlinear==7?"v3-joint-stereo-peq-deq-ts":nonlinear==1?"v3-joint-retained-ts":nonlinear==2?"v3-joint-retained-deq":nonlinear==3?"v3-joint-retained-peq-deq-ts":retainedMbeq?"v3-joint-retained-mbeq":retainedPeq?"v3-joint-retained-peq":transientRich?"v3-joint-transient-rich":"v3-joint-gain-compressor";
-        const std::string fixture=fixtureBase+(thirdBank?"-third":"")+(pairDiagnostic?"-pair-diagnostic":"")+(mixedDiagnostic?"-mixed":"")+(recalibrate?"-recalibrated":"")+(eightAxes?"-attack-axis":"")+(retainedP2?(activeP2?"-active-p2":"-bypassed-p2"):"")+(driveAxis?"-drive-axis":"")+(compareV2?"-matched-v2":"")+(privateMusic?"-private-music":"");
+        const std::string fixture=fixtureBase+(thirdBank?"-third":"")+(pairDiagnostic?"-pair-diagnostic":"")+(mixedDiagnostic?"-mixed":"")+(recalibrate?"-recalibrated":"")+(eightAxes?"-attack-axis":"")+(retainedP2?(activeP2?"-active-p2":"-bypassed-p2"):"")+(driveAxis?"-drive-axis":"")+(compareV2?"-matched-v2":"")+(privateMusic?"-private-music":"")+(expandedRadius?"-expanded-radius":"");
         const a::OfflineProductOwnerStamp stamp{81U,82U,83U,fixture,"source",fixture,"reference"};
         const auto common=a::build_current_native_common_analysis_spec(48000,48000,true);
         QVERIFY(common);
@@ -2230,6 +2234,22 @@ private slots:
             if(allDomains)radii.push_back(0.75);
             if(sevenAxes){radii.push_back(0.5);radii.push_back(0.5);}
             if(eightAxes||driveAxis)radii.push_back(2.0);
+            if(expandedRadius){
+                const auto original=radii;
+                QVERIFY(!v3::expanded_multi_secant_radii(*stereoInv,original,2.01));
+                QVERIFY(!v3::expanded_multi_secant_radii(*stereoInv,original,0.99));
+                const auto unchanged=v3::expanded_multi_secant_radii(*stereoInv,original,1.0);
+                QVERIFY(unchanged&&*unchanged==original);
+                const auto expanded=v3::expanded_multi_secant_radii(*stereoInv,original,2.0);
+                QVERIFY(expanded&&expanded->size()==original.size());
+                for(std::size_t j=0;j<original.size();++j){
+                    QVERIFY((*expanded)[j]>=original[j]&&(*expanded)[j]<=2.0*original[j]);
+                    QVERIFY(stereoInv->bindings[j].initial_physical+(*expanded)[j]<=stereoInv->bindings[j].transform.upper()+1e-12);
+                }
+                radii=*expanded;
+                qInfo("V3_RADIUS_EXPANSION case=%d radii=%.12g/%.12g/%.12g/%.12g/%.12g/%.12g/%.12g/%.12g",
+                    nonlinear,radii[0],radii[1],radii[2],radii[3],radii[4],radii[5],radii[6],radii[7]);
+            }
             const auto axes=radii.size();
             const auto probes=v3::multi_secant_probes(*base,*stereoCenter,*stereoInv,radii);
             QVERIFY(probes&&probes->size()==axes+1U);
@@ -2240,23 +2260,23 @@ private slots:
                 const auto& g=std::get<dsp::GainParameters>(d.bindings[0].parameters);
                 const auto& c=std::get<dsp::CompressorParameters>(d.bindings[4].parameters);
                 const auto& m=std::get<dsp::StereoMsParameters>(d.bindings[5].parameters);
-                QVERIFY(std::abs(g.gain_db()-(1.0+(k==1U?0.75:0.0)))<1e-8);
-                QVERIFY(std::abs(c.threshold_dbfs()-(-20.0+(k==2U?0.75:0.0)))<1e-8);
-                QVERIFY(std::abs(c.ratio()-(1.5+(k==3U?0.20:0.0)))<1e-8);
+                QVERIFY(std::abs(g.gain_db()-(1.0+(k==1U?radii[0]:0.0)))<1e-8);
+                QVERIFY(std::abs(c.threshold_dbfs()-(-20.0+(k==2U?radii[1]:0.0)))<1e-8);
+                QVERIFY(std::abs(c.ratio()-(1.5+(k==3U?radii[2]:0.0)))<1e-8);
                 QVERIFY(std::abs(m.side_gain_db()-((stereoContraction?-0.5:0.25)+(k==4U?radii[3]:0.0)))<1e-8);
                 if(allDomains){
                     const auto& eq=std::get<dsp::ParametricEqParameters>(d.bindings[1].parameters);
                     const auto& bell=std::get<dsp::BellPayload>(eq.bands().front().payload());
-                    QVERIFY(std::abs(bell.gain_db-(-2.0+(k==((eightAxes||driveAxis)?5U:sevenAxes?axes-2U:axes)?0.75:0.0)))<1e-8);
+                    QVERIFY(std::abs(bell.gain_db-(-2.0+(k==((eightAxes||driveAxis)?5U:sevenAxes?axes-2U:axes)?radii[(eightAxes||driveAxis)?4U:sevenAxes?axes-3U:axes-1U]:0.0)))<1e-8);
                     QCOMPARE(bell.frequency_hz,3000.0);
                     QCOMPARE(bell.q,1.4);
                 }
                 if(sevenAxes){
                     const auto& eq=std::get<dsp::DynamicEqParameters>(d.bindings[2].parameters);
                     const auto& ts=std::get<dsp::TransientShaperParameters>(d.bindings[3].parameters);
-                    QVERIFY(std::abs(eq.bands().front().spec().control.range_db-(-2.0+(k==6U?0.5:0.0)))<1e-8);
+                    QVERIFY(std::abs(eq.bands().front().spec().control.range_db-(-2.0+(k==6U?radii[5]:0.0)))<1e-8);
                     QCOMPARE(eq.bands().front().spec().control.threshold_dbfs,-35.0);
-                    QVERIFY(std::abs(ts.attack_amount_db()-(2.0+(k==7U?0.5:0.0)))<1e-8);
+                    QVERIFY(std::abs(ts.attack_amount_db()-(2.0+(k==7U?radii[6]:0.0)))<1e-8);
                     QCOMPARE(ts.sustain_amount_db(),-1.0);
                 }
                 if(driveAxis){
@@ -2266,7 +2286,7 @@ private slots:
                     QVERIFY(d.chain.instances()[6]==base->chain.instances()[6]);
                 }
                 if(eightAxes){
-                    QVERIFY(std::abs(c.attack_ms()-(10.0+(k==8U?2.0:0.0)))<1e-8);
+                    QVERIFY(std::abs(c.attack_ms()-(10.0+(k==8U?radii[7]:0.0)))<1e-8);
                     QCOMPARE(c.release_ms(),100.0);
                 }
                 if(stereoBandLimited){
@@ -2545,7 +2565,7 @@ private slots:
                 }
                 if(eightAxes){
                     const auto& c=std::get<dsp::CompressorParameters>(result->nomination->draft.bindings[4].parameters);
-                    QVERIFY(std::abs(c.attack_ms()-(10.0+2.0*result->nomination->fractions[7]))<1e-8);
+                    QVERIFY(std::abs(c.attack_ms()-(10.0+radii[7]*result->nomination->fractions[7]))<1e-8);
                     qInfo("V3_EIGHT_AXIS_MODEL case=%d attack_fraction=%.12g attack_ms=%.12g",nonlinear,result->nomination->fractions[7],c.attack_ms());
                 }
                 qInfo("V3_STEREO_ACTUATOR_MODEL case=%d projections=%zu refused=%zu stereo_cells=%zu fractions=%.12g/%.12g/%.12g/%.12g best=%.12g predicted=%.12g",
