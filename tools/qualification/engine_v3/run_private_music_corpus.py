@@ -59,14 +59,18 @@ def parse_report(report, profile):
     require(all(v in (0, 1) for v in corrective.values()), "invalid Fixed domain flag")
     cost_status = int(gate[0]["cost_status"])
     require(cost_status >= 0, "invalid Fixed cost status")
+    cost_valid = int(gate[0]["cost_valid"])
+    require(cost_valid in (0, 1), "invalid Fixed cost validity flag")
+    eligible = bool(cost_valid and all(corrective.values()))
     result = {"profile": profile, "cap": cap, **frames,
-              "fixed": {"corrective": corrective, "cost_status": cost_status}}
+              "fixed": {"corrective": corrective, "cost_status": cost_status,
+                        "cost_valid": bool(cost_valid)}}
     matches = rows(report, "V3_V2_MATCHED_REFINEMENT", case)
     domains = rows(report, "V3_V2_MATCHED_DOMAINS", case)
     if outcome[0].get("unavailable") == "fixed":
-        require(not matches and not domains, "inconsistent Fixed refusal")
+        require(not eligible and not matches and not domains, "inconsistent Fixed refusal")
         return {**result, "status": "fixed_unavailable"}
-    require(all(corrective.values()), "comparison without all corrective domains")
+    require(eligible, "comparison without eligible Fixed")
     require(len(matches) == 2 and {r["engine"] for r in matches} == {"V2", "V3"},
             "missing or duplicate comparison")
     engines = {}
@@ -155,6 +159,9 @@ def summarize(records, profiles, expected_pairs):
             "fixed_unavailable_noncorrective_counts": {
                 k: sum(r["status"] == "fixed_unavailable" and not r["fixed"]["corrective"][k]
                        for r in subset) for k in "TDSL"},
+            "fixed_unavailable_invalid_cost_count": sum(
+                r["status"] == "fixed_unavailable" and not r["fixed"]["cost_valid"]
+                for r in subset),
             "verified_pair_deltas": deltas}
     return result
 
@@ -166,7 +173,8 @@ def selftest_summary():
         {"profile": "wide", "track": "01", "reference": "ORIGINAL",
          "status": "verified_pair", "engines": {"V2": v2, "V3": v3}},
         {"profile": "wide", "track": "01", "reference": "BANDLAB_A",
-         "status": "fixed_unavailable", "fixed": {"corrective": {"T": 0, "D": 1, "S": 0, "L": 1}}},
+         "status": "fixed_unavailable", "fixed": {"corrective": {"T": 0, "D": 1, "S": 0, "L": 1},
+                                                    "cost_valid": True}},
         {"profile": "wide", "track": "01", "reference": "BANDLAB_B", "status": "execution_error"}]
     a = summarize(records, ("wide", "selective"), 3)
     w = a["wide"]
@@ -177,6 +185,30 @@ def selftest_summary():
             and w["verified_pair_deltas"][0]["balanced_v3_minus_v2"] == -1
             and w["verified_pair_deltas"][0]["elapsed_us_v3_minus_v2"] == 3
             and not a["selective"]["complete"], "summary selftest failed")
+    invalid = {"profile": "wide", "track": "02", "reference": "ORIGINAL",
+               "status": "fixed_unavailable",
+               "fixed": {"corrective": dict.fromkeys("TDSL", 1), "cost_valid": False}}
+    b = summarize([invalid], ("wide",), 1)["wide"]
+    require(b["fixed_unavailable_invalid_cost_count"] == 1
+            and not any(b["fixed_unavailable_noncorrective_counts"].values()),
+            "invalid-cost refusal accounting")
+    for profile, (case, selector, cap) in PROFILES.items():
+        def fake(valid, tonal):
+            return "\n".join([
+                f"PASS : v3NativeJointKnownGainCompressor({selector})",
+                f"V3_PRIVATE_MUSIC_INPUT case={case} prepared_frames=864000 reference_frames=864000",
+                f"V3_STEREO_ACTUATOR_GATE case={case} dynamics=1 stereo=1 loudness=1 cost_status=2 cost_valid={valid}",
+                f"V3_ALL_DOMAIN_GATE case={case} tonal={tonal}",
+                f"V3_STEREO_ACTUATOR case={case} unavailable=fixed"])
+        for valid, tonal in ((0, 1), (1, 0), (0, 0)):
+            require(parse_report(fake(valid, tonal), profile)["status"] == "fixed_unavailable",
+                    "valid refusal parser selftest")
+        try:
+            parse_report(fake(1, 1), profile)
+        except ValueError as exc:
+            require(str(exc) == "inconsistent Fixed refusal", "wrong refusal rejection")
+        else:
+            raise ValueError("eligible Fixed falsely refused")
     print("V3_PRIVATE_CORPUS_SUMMARY_SELFTEST_OK")
 
 
@@ -260,7 +292,8 @@ def smoke(args):
             require(row["prepared_frames"] == row["reference_frames"] == 864000,
                     "synthetic transport frame count mismatch")
             require(row["status"] == "fixed_unavailable", "identical WAV should not qualify all domains")
-            require(not all(row["fixed"]["corrective"].values()), "identical WAV corrective gate")
+            require(not row["fixed"]["cost_valid"] or not all(row["fixed"]["corrective"].values()),
+                    "identical WAV Fixed eligibility gate")
             print("V3_PRIVATE_WAV_SMOKE " + json.dumps(row, sort_keys=True, allow_nan=False))
         code, report = execute(args.exe, p, Path(directory) / "absent.wav", "wide",
                                args.timeout, args.output / "missing-reference.txt")

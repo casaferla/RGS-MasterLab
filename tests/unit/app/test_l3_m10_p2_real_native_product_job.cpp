@@ -2172,9 +2172,9 @@ private slots:
             // New oracle has a real Stereo target; the existing 2D and 3D
             // controls above remain unchanged on their original fixtures.
             const auto cost=m10::diagnostic_native_target_loss(*fixed,fixed->measured_fixed,amount,assessment.corrective);
-            qInfo("V3_STEREO_ACTUATOR_GATE case=%d dynamics=%d stereo=%d loudness=%d cost_status=%u",
+            qInfo("V3_STEREO_ACTUATOR_GATE case=%d dynamics=%d stereo=%d loudness=%d cost_status=%u cost_valid=%d",
                 nonlinear,assessment.corrective[1]?1:0,assessment.corrective[2]?1:0,assessment.corrective[3]?1:0,
-                static_cast<unsigned>(cost.status));
+                static_cast<unsigned>(cost.status),cost.valid_measured()?1:0);
             if(allDomains)qInfo("V3_ALL_DOMAIN_GATE case=%d tonal=%d",nonlinear,assessment.corrective[0]?1:0);
             if(!cost.valid_measured()||(allDomains&&!assessment.corrective[0])||!assessment.corrective[1]||!assessment.corrective[2]||!assessment.corrective[3]){
                 qInfo("V3_STEREO_ACTUATOR case=%d unavailable=fixed",nonlinear);return;
