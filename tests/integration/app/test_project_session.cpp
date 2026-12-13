@@ -12958,6 +12958,30 @@ void ProjectSessionTest::rpOrdinaryProjectCommitRetiresPreviewWithOneEpoch()
     QCOMPARE(rp_native_pcm_sha256_v1(restorePair->with_intervention()->view()),correctedDigest);
     QVERIFY(review.audition_pair_current(*restorePair,true,true));
     QVERIFY(!review.audition_pair_current(*restorePair,false,true));
+    // The real project's fake playback service cannot be mistaken for
+    // the Windows worker or acquire an audition token.
+    QVERIFY(!review.begin_audition(*range.value(),core::AlternatingLoopClock::Arm::with_intervention,
+        true,true,true));
+    QVERIFY(!review.audition_active());
+    QVERIFY(!review.audition_snapshot());
+    QVERIFY(review.end_audition());
+    const auto exactEpoch=fanout.current_owner_snapshot();
+    QVERIFY(exactEpoch);
+    {
+        auto exclusive=fanout.hold_private_audition(*exactEpoch);
+        QVERIFY(exclusive);
+        QVERIFY(!fanout.can_install_full_product_guards());
+        QVERIFY(!fanout.hold_private_audition(*exactEpoch));
+        QVERIFY(!fanout.status_admission()("gain_parameters"));
+        QVERIFY(!fanout.status_admission()("switch_target"));
+        QVERIFY(!fanout.project_save_batch()());
+        QVERIFY(!fanout.project_open_batch()());
+        QVERIFY(!review.commit(true,true,true));
+        QVERIFY(review.audition_pair_current(*restorePair,true,true));
+        QCOMPARE(fanout.current_owner_snapshot()->epoch,exactEpoch->epoch);
+    }
+    QVERIFY(fanout.can_install_full_product_guards());
+    QCOMPARE(fanout.current_owner_snapshot()->epoch,exactEpoch->epoch);
     QCOMPARE(history.undo_count(),std::size_t(3));
     QVERIFY(!review.commit(false,true,true));
     QVERIFY(!review.commit(true,false,true));

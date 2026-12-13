@@ -227,6 +227,21 @@ public:
         return held;
     }
 
+    // No change of epoch/identity and no new consent: only temporarily
+    // exclude Product mutations and export commits during private A/B.
+    [[nodiscard]] core::Result<std::unique_ptr<M18EpochCommitBarrier::MutationLease>>
+    try_hold_unconsented_audition(std::uint64_t expectedEpoch,
+        M18ProductExportIdentity expectedIdentity)const{
+        using R=core::Result<std::unique_ptr<M18EpochCommitBarrier::MutationLease>>;
+        if(std::this_thread::get_id()!=owner_thread_)
+            return R::failure(core::Error{core::ErrorCode::InvalidState,"M18_AUDITION_WRONG_OWNER"});
+        std::lock_guard guard{state_->mutex};
+        if(!state_->owner_alive||!expectedEpoch||state_->epoch!=expectedEpoch||
+           state_->identity!=expectedIdentity||!expectedIdentity.valid()||state_->explicit_consent)
+            return R::failure(core::Error{core::ErrorCode::InvalidState,"M18_AUDITION_OWNER_OR_CONSENT"});
+        return state_->barrier.try_hold_current_mutation_exclusion(expectedEpoch);
+    }
+
     // Product-owner-thread admission. Only a separately checked current
     // verified-M17 owner and explicit user choice may supply this identity.
     [[nodiscard]] core::Result<Ticket> capture(

@@ -3,6 +3,8 @@
 #include <chrono>
 #include <future>
 #include <thread>
+#include "../playback_transport_view_model.hpp"
+#include <rgsml/platform/windows/windows_audio_playback_service.hpp>
 
 namespace rgsml::app::internal {
 
@@ -26,11 +28,14 @@ public:
     RpDcReviewCoordinator(const RpDcReviewCoordinator&)=delete;
     RpDcReviewCoordinator& operator=(const RpDcReviewCoordinator&)=delete;
     ~RpDcReviewCoordinator(){
+        // If retirement fails, the worker's immutable lifetime owners
+        // still hold the physical exclusion until the sink really retires.
+        if(auditionToken_&&owner())(void)end_audition();
         if(control_)control_->store(true,std::memory_order_release);
         if(future_.valid())future_.wait();
     }
     [[nodiscard]] State state()const noexcept{return state_;}
-    [[nodiscard]] bool busy()const noexcept{return future_.valid()||committing_;}
+    [[nodiscard]] bool busy()const noexcept{return future_.valid()||committing_||auditionToken_!=0;}
     [[nodiscard]] bool has_continuation()const noexcept{return bool(continuation_);}
     [[nodiscard]] bool start(const History::Plan& plan,const Candidate::Receipt* initial,
         core::FrameCount block,bool explicitChoice,bool mayStart,bool transportIdle,
@@ -83,7 +88,7 @@ public:
         }catch(...){clear();(void)resources_.collect();state_=State::failed;return false;}
     }
     void discard(){
-        if(!owner()||committing_)return;
+        if(!owner()||committing_||auditionToken_)return;
         if(future_.valid()){
             control_->store(true,std::memory_order_release);
             state_=State::discarding;return;
@@ -91,7 +96,7 @@ public:
         clear();(void)resources_.collect();state_=State::idle;
     }
     bool poll(bool ownerAllows,bool transportIdle){
-        if(!owner()||committing_)return false;
+        if(!owner()||committing_||auditionToken_)return false;
         const auto previous=state_;
         if(future_.valid()&&(!ownerAllows||!transportIdle)){
             control_->store(true,std::memory_order_release);state_=State::discarding;
@@ -112,7 +117,7 @@ public:
         return previous!=state_;
     }
     [[nodiscard]] bool current(bool ownerAllows,bool transportIdle)const{
-        return owner()&&!committing_&&ownerAllows&&transportIdle&&
+        return owner()&&!committing_&&!auditionToken_&&ownerAllows&&transportIdle&&
             state_==State::ready&&candidate_&&completed_&&history_.current()&&
             candidate_->current(selector_,source_,fanout_,projection_,*completed_,true);
     }
@@ -126,6 +131,80 @@ public:
         bool ownerAllows,bool transportIdle)const{
         return current(ownerAllows,transportIdle)&&candidate_->audition_pair_current(
             selector_,source_,fanout_,projection_,history_,*completed_,pair,true);
+    }
+    using WindowsPlayback=platform::windows::WindowsAudioPlaybackService;
+    using AuditionRequest=platform::windows::InterventionTransportRequest;
+    using AuditionAction=platform::windows::InterventionTransportAction;
+    using AuditionSnapshot=platform::windows::InterventionTransportSnapshot;
+    [[nodiscard]] bool audition_active()const noexcept{return auditionToken_!=0;}
+    // First integration intentionally requires an already parked native
+    // route. No automatic parking, unrelated sink retirement or GUI action.
+    [[nodiscard]] core::Status begin_audition(core::FrameRange loop,
+        core::AlternatingLoopClock::Arm initial,bool explicitChoice,bool ownerAllows,bool transportIdle)
+    {
+        if(!explicitChoice||!current(ownerAllows,transportIdle)||
+           project_.source_!=&source_||project_.playback_!=selector_.playback_||
+           !selector_.playback_||selector_.active_target()||
+           selector_.private_transfer_audition_active()||
+           !project_.private_rp_replacement_preflight(selector_.prepared_realization_snapshot(),true))
+            return audition_failure("AH_PAIR_PROJECT_OR_CONSENT");
+        auto* playback=dynamic_cast<WindowsPlayback*>(selector_.playback_->service_.get());
+        if(!playback||selector_.playback_->terminalGate_)
+            return audition_failure("AH_PAIR_WINDOWS_OWNER_REQUIRED");
+        const auto pair=audition_pair(true,true,true);
+        const auto epoch=fanout_.current_owner_snapshot();
+        if(!pair||!epoch)return audition_failure("AH_PAIR_STALE");
+        const auto full=pair->with_intervention()->render_window();
+        if(loop.begin()<full.begin()||loop.end()>full.end()||loop.begin()>=loop.end())
+            return audition_failure("AH_PAIR_LOOP_RANGE");
+        auto exclusion=fanout_.hold_private_audition(*epoch);
+        if(!exclusion)return core::Status::failure(*exclusion.error());
+        try{
+            // The sink retains BOTH PCM leases plus the exclusive guard.
+            // Failed cleanup cannot make a live private sink unprotected.
+            struct Held final {
+                Candidate::AuditionPair pair;
+                std::shared_ptr<const void> exclusion;
+            };
+            auto held=std::make_shared<const Held>(Held{*pair,*exclusion.value()});
+            auto installed=playback->prepare_intervention_pair(
+                pair->with_intervention()->view(),pair->without_intervention()->view(),
+                held,held,loop,initial);
+            if(!installed)return core::Status::failure(*installed.error());
+            auditionPlayback_=playback;
+            auditionToken_=*installed.value();
+            return core::Status::success();
+        }catch(...){return audition_failure("AH_PAIR_INSTALL_FAILED");}
+    }
+    [[nodiscard]] core::Result<AuditionSnapshot> audition_snapshot()const{
+        if(!owner()||!auditionToken_||!auditionPlayback_)
+            return core::Result<AuditionSnapshot>::failure(core::Error{
+                core::ErrorCode::InvalidState,"AH_PAIR_NO_CURRENT_SESSION"});
+        return auditionPlayback_->intervention_snapshot_if_owned(auditionToken_);
+    }
+    [[nodiscard]] core::Status control_audition(AuditionRequest request,bool ownerAllows){
+        if(!owner()||!auditionToken_||!auditionPlayback_)
+            return audition_failure("AH_PAIR_NO_CURRENT_SESSION");
+        if(request.action==AuditionAction::STOP||request.action==AuditionAction::RETIRE)
+            return end_audition();
+        if(!ownerAllows||!candidate_||!completed_||!history_.current()||
+           !candidate_->current(selector_,source_,fanout_,projection_,*completed_,true)){
+            const auto closed=end_audition();
+            return closed?audition_failure("AH_PAIR_OWNER_STALE"):closed;
+        }
+        return auditionPlayback_->control_intervention_if_owned(auditionToken_,request);
+    }
+    [[nodiscard]] core::Status end_audition(){
+        if(!owner())return audition_failure("AH_PAIR_WRONG_THREAD");
+        if(!auditionToken_)return core::Status::success();
+        AuditionRequest request;
+        request.action=AuditionAction::RETIRE;
+        const auto retired=auditionPlayback_->control_intervention_if_owned(auditionToken_,request);
+        if(!retired)return retired; // preserve token and exclusion on failure
+        auditionToken_=0;
+        auditionPlayback_=nullptr;
+        (void)resources_.collect();
+        return core::Status::success();
     }
     [[nodiscard]] core::Status commit(bool explicitChoice,bool ownerAllows,bool transportIdle){
         const auto fail=[](const char* reason){return core::Status::failure(core::Error{
@@ -143,6 +222,9 @@ public:
             return fail("AH_DC_COORDINATOR_COMMIT_FAILED");}
     }
 private:
+    static core::Status audition_failure(const char* reason){
+        return core::Status::failure(core::Error{core::ErrorCode::InvalidState,reason});
+    }
     [[nodiscard]] bool owner()const noexcept{
         return QThread::currentThread()==owner_&&project_.thread()==owner_&&
             selector_.thread()==owner_&&source_.thread()==owner_;
@@ -159,6 +241,8 @@ private:
     const QThread* owner_=QThread::currentThread();
     State state_{State::idle};
     bool committing_{};
+    WindowsPlayback* auditionPlayback_{nullptr};
+    std::uint64_t auditionToken_{0};
     std::optional<Candidate> candidate_;
     std::optional<Candidate::Materialization> completed_;
     std::shared_ptr<std::atomic<bool>> control_;

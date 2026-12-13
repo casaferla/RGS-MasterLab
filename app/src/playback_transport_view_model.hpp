@@ -15,6 +15,7 @@
 #include <utility>
 
 namespace rgsml::app {
+namespace internal { class RpDcReviewCoordinator; }
 
 class PlaybackTransportViewModel final : public QObject {
     Q_OBJECT
@@ -113,6 +114,7 @@ signals:
     void linkedActivityClockChanged();
 
 private:
+    friend class internal::RpDcReviewCoordinator;
     void refresh();
     void publish_failure(const core::Error& error);
     [[nodiscard]] QString format_frames(qint64 frames) const;

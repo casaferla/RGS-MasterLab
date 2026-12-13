@@ -26,7 +26,7 @@ namespace rgsml::audio { class SourceResource; }
 namespace rgsml::dsp { class ModuleRegistry; }
 namespace rgsml::render { class RenderResult; }
 namespace rgsml::app {
-namespace internal { class RpOrdinaryProjectCommit; class RpDcReopenSourceDispatch; }
+namespace internal { class RpOrdinaryProjectCommit; class RpDcReopenSourceDispatch; class RpDcReviewCoordinator; }
 
 namespace l3_automatch {
 struct NativeAutoMatchWorkerResult;
@@ -398,6 +398,7 @@ signals:
 
 private:
     friend class internal::RpOrdinaryProjectCommit;
+    friend class internal::RpDcReviewCoordinator;
     [[nodiscard]] bool private_rp_replacement_preflight(
         const std::shared_ptr<const render::RenderResult>& predecessor,
         bool requireRuntimeRestoration) const;

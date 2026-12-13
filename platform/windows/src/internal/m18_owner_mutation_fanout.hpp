@@ -357,6 +357,25 @@ public:
         }catch(...){return reject("M18_RESTORE_COMMIT_ACTION_FAILED");}
     }
 
+    // Read-only private audition reservation; keeps the same canonical
+    // epoch while the exact sink is owned. No nested mutation exceptions.
+    [[nodiscard]] core::Result<std::shared_ptr<const void>>
+    hold_private_audition(OwnerSnapshot expected)const{
+        using R=core::Result<std::shared_ptr<const void>>;
+        const auto state=shared_;
+        if(!state||!can_install_full_product_guards()||
+           expected.epoch!=state->epoch||expected.identity!=state->identity)
+            return R::failure(core::Error{core::ErrorCode::InvalidState,"M18_AUDITION_EXCLUSION_REFUSED"});
+        auto held=state->authority->try_hold_unconsented_audition(expected.epoch,expected.identity);
+        if(!held)return R::failure(*held.error());
+        try{
+            std::shared_ptr<M18EpochCommitBarrier::MutationLease> lease{std::move(*held.value())};
+            return R::success(std::static_pointer_cast<const void>(std::move(lease)));
+        }catch(const std::bad_alloc&){
+            return R::failure(core::Error{core::ErrorCode::IoFailure,"M18_AUDITION_EXCLUSION_ALLOCATION_FAILED"});
+        }
+    }
+
     [[nodiscard]] StatusAdmission status_admission() const {
         return [weak=std::weak_ptr<Shared>{shared_}](
             const char* operation)->core::Status {
