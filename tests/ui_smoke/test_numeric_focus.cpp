@@ -846,6 +846,8 @@ Window {
     QVERIFY(call("rejectFirst"));
     QTRY_COMPARE(ribbon->property("pageCount").toInt(),2);
     QVERIFY(call("restoreFirst"));
+    QVERIFY(ribbon->property("restoring").toBool());
+    QTRY_VERIFY(card(first)&&card(first)->y()<0&&card(first)->opacity()<1.0);
     QTRY_COMPARE(ribbon->property("pageCount").toInt(),3);
     QCOMPARE(ribbon->property("currentId").toString(),first);
     QTRY_VERIFY(card(first));

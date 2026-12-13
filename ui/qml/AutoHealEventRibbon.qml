@@ -142,7 +142,7 @@ Item {
     }
     onVisibleChanged: {
         if (!visible) {
-            finishEnter()
+            if (restoring) finishEnter()
             if (expelling) finishExit()
         }
     }
