@@ -615,9 +615,16 @@ Window {
     window->show();
     QTRY_COMPARE(tape->property("pageCount").toInt(),1);
     QTRY_VERIFY(primary->isVisible()&&!context->isVisible());
+    QTRY_VERIFY(viewport->height()>0);
+    const auto fullViewportHeight=viewport->height();
     QVERIFY(window->setProperty("completed",true));
     QTRY_COMPARE(tape->property("pageCount").toInt(),2);
     QTRY_COMPARE(tape->property("currentKey").toString(),QStringLiteral("DC-03"));
+    QTRY_VERIFY(qAbs(fullViewportHeight-viewport->height()-26.0)<0.5);
+    QVariant viewportMetrics;
+    QVERIFY(QMetaObject::invokeMethod(tape,"viewportMetrics",Q_RETURN_ARG(QVariant,viewportMetrics)));
+    QVERIFY(viewportMetrics.toString().contains(QStringLiteral("\"navigation\":true")));
+    qInfo().noquote()<<"AH_RIBBON_NATIVE_NAVIGATION_WITNESS="<<viewportMetrics.toString();
     QTRY_VERIFY(diagram->isVisible()&&diagram->property("paintedWidth").toDouble()>=360.0);
     QTRY_VERIFY(qAbs(primary->x()-viewport->width())<0.5);
     const auto click=[&](QQuickItem* item){
