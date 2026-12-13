@@ -62,9 +62,28 @@ struct MultiSecantNomination final {
 [[nodiscard]] inline bool multi_secant_retained_p2_allowed(
     const canonical::Baseline& baseline,const canonical::CandidateDraft& draft,
     const canonical::CoordinateInventory& inventory,const canonical::SeedPermissions& permissions,
-    bool retain_p2) {
+    bool retain_p2,bool edit_drive=false) {
     namespace c=canonical;
-    if(!baseline.inventory.has_p2())return true;
+    if(!baseline.inventory.has_p2())return !edit_drive;
+    if(edit_drive){
+        if(!retain_p2||!permissions.allow_ordinary_additions||!permissions.allow_payload_change[6]||
+           permissions.allow_activation[6]||draft.chain.instances().size()!=baseline.chain.instances().size()||
+           draft.bindings.size()!=baseline.bindings.size())return false;
+        const auto i=*baseline.inventory.positions[6];
+        if(i>=draft.bindings.size()||!baseline.chain.instances()[i].active()||
+           baseline.chain.instances()[i]!=draft.chain.instances()[i]||
+           baseline.bindings[i].instance_id!=draft.bindings[i].instance_id)return false;
+        const auto* a=std::get_if<dsp::StreamingTruePeakLimiterParameters>(&baseline.bindings[i].parameters);
+        const auto* b=std::get_if<dsp::StreamingTruePeakLimiterParameters>(&draft.bindings[i].parameters);
+        if(!a||!b||a->ceiling_db_tp()!=b->ceiling_db_tp()||a->margin_percent()!=b->margin_percent())return false;
+        std::size_t count=0;
+        for(const auto& item:inventory.bindings)if(item.request.slot==c::Slot::p2){
+            if(item.request.instance!=baseline.bindings[i].instance_id||
+               item.request.field!=m09_frozen::NativeField::p2_drive_db)return false;
+            ++count;
+        }
+        return count==1U||(count==0U&&a->drive_db()==b->drive_db());
+    }
     return retain_p2&&!permissions.allow_ordinary_additions&&
         c::protected_product_p2_permissions(baseline.inventory,permissions)&&
         c::protected_product_p2_unchanged(baseline,draft)&&
@@ -82,12 +101,12 @@ struct MultiSecantNomination final {
     const canonical::HostReceiptStore<canonical::NativeDraftQualification>& receipts,
     const std::vector<std::string>& tickets,const std::atomic<bool>* cancellation=nullptr,
     const std::vector<int>& signs={},const std::vector<m10_frozen::ExactCacheBytes>& excluded={},
-    const MultiSecantNomination* feedback=nullptr,const std::string& feedback_ticket={},bool retain_p2=false) {
+    const MultiSecantNomination* feedback=nullptr,const std::string& feedback_ticket={},bool retain_p2=false,bool edit_drive=false) {
     namespace c=canonical;
     const auto stopped=[&]{return cancellation&&cancellation->load(std::memory_order_acquire);};
     const auto n=inventory.bindings.size();
     if(stopped()||n<2U||n>8U||tickets.size()!=n+1U||
-       !multi_secant_retained_p2_allowed(baseline,center,inventory,permissions,retain_p2))return {};
+       !multi_secant_retained_p2_allowed(baseline,center,inventory,permissions,retain_p2,edit_drive))return {};
     const auto current=c::qualification_context(owners,fixed,context.generation,context.amount,context.requested,context.ceiling);
     const auto gate=m11_frozen::assess_native_fixed_targets(fixed,context.amount,context.requested);
     if(!current||!current->matches(context)||!gate.valid_current)return {};
@@ -99,7 +118,7 @@ struct MultiSecantNomination final {
     std::vector<ReceiptBindingLedger> ledgers;
     std::vector<double> actual;
     for(std::size_t i=0;i<graphs->size();++i){
-        if(stopped()||!multi_secant_retained_p2_allowed(baseline,(*graphs)[i],inventory,permissions,retain_p2)||
+        if(stopped()||!multi_secant_retained_p2_allowed(baseline,(*graphs)[i],inventory,permissions,retain_p2,edit_drive)||
            !c::direct_endpoint_candidate_permitted(baseline,(*graphs)[i],allowed,gate.corrective))return {};
         const auto job=c::NativeDraftJob::recreate(baseline,(*graphs)[i],owners);
         const auto ticket=job?c::qualification_ticket(*job,owners,context.generation,fixed.exact_fixed_ticket):std::nullopt;
@@ -115,7 +134,7 @@ struct MultiSecantNomination final {
         if(feedback->fractions.size()!=n||feedback_ticket.empty())return {};
         const auto recreated=multi_secant_draft(baseline,center,inventory,radii,feedback->fractions);
         if(!recreated||recreated->candidate_identity!=feedback->draft.candidate_identity||
-           !multi_secant_retained_p2_allowed(baseline,*recreated,inventory,permissions,retain_p2)||
+           !multi_secant_retained_p2_allowed(baseline,*recreated,inventory,permissions,retain_p2,edit_drive)||
            !c::direct_endpoint_candidate_permitted(baseline,*recreated,allowed,gate.corrective))return {};
         feedback_ledger=project_host_binding_ledger(receipts,context,fixed,recreated->candidate_identity,feedback_ticket);
         if(!feedback_ledger)return {};
@@ -256,7 +275,7 @@ struct MultiSecantNomination final {
                 if(!predicted){++refused;continue;}
                 if(*predicted+1e-12>=(selected?selected->predicted:best))continue;
                 auto draft=multi_secant_draft(baseline,center,inventory,radii,trial);
-                if(!draft||!multi_secant_retained_p2_allowed(baseline,*draft,inventory,permissions,retain_p2)||
+                if(!draft||!multi_secant_retained_p2_allowed(baseline,*draft,inventory,permissions,retain_p2,edit_drive)||
                    !c::direct_endpoint_candidate_permitted(baseline,*draft,allowed,gate.corrective)||
                    std::any_of(graphs->begin(),graphs->end(),[&](const auto& g){return g.candidate_identity==draft->candidate_identity;})||
                    std::find(excluded.begin(),excluded.end(),draft->candidate_identity)!=excluded.end())continue;
