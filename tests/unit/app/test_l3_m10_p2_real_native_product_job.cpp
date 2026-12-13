@@ -1850,8 +1850,11 @@ private slots:
         QTest::newRow("all-domain-six-probe-expanded-matched-v2")<<true<<true<<false<<109588767;
         QTest::newRow("all-domain-six-probe-holdout-expanded-matched-v2")<<true<<true<<false<<109589791;
 #ifdef _WIN32
-        if(qEnvironmentVariableIsSet("RGS_V3_MUSIC_PREPARED")||qEnvironmentVariableIsSet("RGS_V3_MUSIC_REFERENCE"))
+        if(qEnvironmentVariableIsSet("RGS_V3_MUSIC_PREPARED")||qEnvironmentVariableIsSet("RGS_V3_MUSIC_REFERENCE")){
             QTest::newRow("all-domain-eight-axis-private-music-v2")<<true<<true<<false<<25702687;
+            QTest::newRow("all-domain-eight-axis-private-music-wide-v2")<<true<<true<<false<<59257119;
+            QTest::newRow("all-domain-six-probe-private-music-wide-v2")<<true<<true<<false<<126365983;
+        }
 #endif
     }
     void v3NativeJointKnownGainCompressor() {
