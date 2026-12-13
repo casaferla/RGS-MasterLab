@@ -1,3 +1,4 @@
+#include <QColor>
 #include <QCoreApplication>
 #include <QGuiApplication>
 #include <QLibraryInfo>
@@ -525,10 +526,26 @@ Window {
     QVERIFY(!push->property("rotaryPointerVisible").toBool());
     QVERIFY(readout->isVisible());
     QCOMPARE(readout->property("text").toString(),QStringLiteral("37%"));
+    // The shared direct endpoint follows its accent, including Total.
+    // Test all domain hues plus the fixture's original accent.
+    const auto originalAccent=push->property("accentColor").value<QColor>();
+    for(const auto& hue:{originalAccent,QColor("#E5BC55"),QColor("#AA76E8"),
+                          QColor("#40B9E8"),QColor("#5ACB78")}) {
+        QVERIFY(push->setProperty("accentColor",hue));
+        QTRY_COMPARE(readout->property("color").value<QColor>(),hue);
+        QVERIFY(push->setProperty("endpointValue",0.0));
+        QTRY_COMPARE(readout->property("text").toString(),QStringLiteral("0%"));
+        QCOMPARE(readout->property("color").value<QColor>(),hue);
+        QVERIFY(push->setProperty("endpointValue",-4.7));
+        QTRY_COMPARE(readout->property("text").toString(),QStringLiteral("-5%"));
+        QCOMPARE(readout->property("color").value<QColor>(),hue);
+        QVERIFY(push->setProperty("endpointValue",37.2));
+    }
     const QPoint centre=push->mapToScene(QPointF(33,33)).toPoint();
     QTest::mousePress(window,Qt::LeftButton,Qt::NoModifier,centre);
     QTRY_VERIFY(push->property("directDown").toBool());
     QTRY_VERIFY(face->y()>=2.0);
+    QCOMPARE(readout->property("color").value<QColor>(),push->property("accentColor").value<QColor>());
     QCOMPARE(owner->property("commands").toInt(),0);
     QTest::mouseRelease(window,Qt::LeftButton,Qt::NoModifier,centre);
     QTRY_COMPARE(owner->property("commands").toInt(),1);
@@ -843,6 +860,7 @@ Window {
     QVERIFY(window->setProperty("measured",true));
     QTRY_VERIFY(!glyph->isVisible()&&readout->isVisible());
     QCOMPARE(readout->property("text").toString(),QStringLiteral("0%"));
+    QCOMPARE(readout->property("color").value<QColor>(),am->property("accentColor").value<QColor>());
     QVERIFY(window->setProperty("running",true));
     QTRY_VERIFY(ahFace->property("breathingArcActive").toBool());
     QVERIFY(!ahFace->property("inputAdmitted").toBool());
