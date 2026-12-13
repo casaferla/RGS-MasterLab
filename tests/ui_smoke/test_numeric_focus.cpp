@@ -24,6 +24,7 @@ private slots:
     void directAutoMatchPushHasNoRotaryOrToggleMutation();
     void autoHealTypedProjectionRetainsOnlySignificantInstances();
     void autoHealAuditionPlanUsesAuthoritativeFrames();
+    void autoHealReviewTrashKeepsAuthoritativeSelection();
     void autoHealInsightTapeRetainsPreviousDiagram();
     void autoHealEventRibbonConfirmedRemoval();
     void autoHealDiagramResponsiveReviewBoundary();
@@ -580,6 +581,94 @@ Window {
     QCOMPARE(owner->property("commands").toInt(),3);
     QCOMPARE(owner->property("toggles").toInt(),0);
     QCOMPARE(owner->property("edits").toInt(),0);
+    window->close();
+}
+
+void NumericFocusTest::autoHealReviewTrashKeepsAuthoritativeSelection()
+{
+    QQmlEngine engine;
+    engine.addImportPath(QLibraryInfo::path(QLibraryInfo::QmlImportsPath));
+    QQmlComponent component{&engine};
+    component.setData(R"qml(
+import QtQuick
+import QtQuick.Window
+import Rgsml.Ui 1.0
+Window {
+    id: fixture
+    width: 413; height: 352; visible: false
+    property int selections: 0
+    property int restores: 0
+    property int auditions: 0
+    property string lastIdentity: ""
+    AutoHealReviewTrash {
+        id: trash
+        objectName: "reviewTrashFixture"
+        anchors.fill: parent
+        onSelectionRequested: (owner,instanceId) => {
+            fixture.selections++
+            fixture.lastIdentity=owner+"/"+instanceId
+        }
+        onRestoreRequested: (owner,instanceId) => {
+            fixture.restores++
+            fixture.lastIdentity=owner+"/"+instanceId
+        }
+        onAuditionRequested: (owner,instanceId) => {
+            fixture.auditions++
+            fixture.lastIdentity=owner+"/"+instanceId
+        }
+    }
+    function row(id,pending) {
+        return {instanceId:id,diagramId:"fixture-diagram",titleText:"Fixture",
+                moduleText:"Fixture module",scopeText:"Local fixture",
+                restoreAllowed:true,auditionAllowed:true,pending:pending}
+    }
+    function seed() {
+        return trash.setSnapshot("12:1",[row("9007199254740993",false),row("9007199254740994",true)])
+    }
+    function selectFirst() { return trash.selectInstance("9007199254740993") }
+    function selectSecond() { return trash.selectInstance("9007199254740994") }
+    function restore() { return trash.requestRestore() }
+    function audition() { return trash.requestAudition() }
+    function duplicate() { return trash.setSnapshot("12:1",[row("x",false),row("x",false)]) }
+    function reorder() {
+        return trash.setSnapshot("12:1",[row("9007199254740994",true),row("9007199254740993",false)])
+    }
+    function replaceOwner() { return trash.setSnapshot("12:2",[row("9007199254740993",false)]) }
+}
+)qml",QUrl{QStringLiteral("qrc:/rgsml/tests/autoheal-review-trash.qml")});
+    QScopedPointer<QObject> owner{component.create()};
+    QVERIFY2(owner,qPrintable(component.errorString()));
+    auto* window=qobject_cast<QQuickWindow*>(owner.data());
+    QVERIFY(window);
+    auto* trash=window->findChild<QQuickItem*>(QStringLiteral("reviewTrashFixture"));
+    QVERIFY(trash);
+    const auto call=[&](const char* method) {
+        QVariant result;
+        return QMetaObject::invokeMethod(window,method,Q_RETURN_ARG(QVariant,result))&&result.toBool();
+    };
+    window->show();
+    QVERIFY(call("seed"));
+    QCOMPARE(trash->property("entryCount").toInt(),2);
+    QVERIFY(!call("restore"));
+    QVERIFY(call("selectFirst"));
+    QCOMPARE(window->property("selections").toInt(),1);
+    QCOMPARE(window->property("restores").toInt(),0);
+    QCOMPARE(window->property("auditions").toInt(),0);
+    QVERIFY(call("audition"));
+    QVERIFY(call("restore"));
+    QCOMPARE(window->property("lastIdentity").toString(),QStringLiteral("12:1/9007199254740993"));
+    QCOMPARE(window->property("restores").toInt(),1);
+    QCOMPARE(window->property("auditions").toInt(),1);
+    QCOMPARE(trash->property("entryCount").toInt(),2); // no optimistic removal
+    QVERIFY(!call("duplicate"));
+    QVERIFY(call("reorder"));
+    QCOMPARE(trash->property("selectedId").toString(),QStringLiteral("9007199254740993"));
+    QVERIFY(call("selectSecond"));
+    QVERIFY(!call("restore"));
+    QVERIFY(!call("audition"));
+    QVERIFY(call("replaceOwner"));
+    QVERIFY(trash->property("selectedId").toString().isEmpty());
+    QVERIFY(!call("restore"));
     window->close();
 }
 
