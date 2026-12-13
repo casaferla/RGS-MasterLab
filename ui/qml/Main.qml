@@ -2625,7 +2625,13 @@ ApplicationWindow {
                     StudioButton {
                         text: sourceSelection.hasSource ? "Replace Source" : "Open Source"
                         iconKind: "source-import"; tone: "primary"
-                        Layout.preferredWidth: 110
+                        illuminatedImport: true
+                        accentColor: root.accent
+                        importBright: workspaceAccentTheme.bright
+                        importDark: workspaceAccentTheme.dark
+                        iconStrokeColor: enabled ? importBright : "#65717C"
+                        contentPadding: 8
+                        Layout.preferredWidth: 134
                         onClicked: sourceDialog.open()
                         Accessible.name: text
                     }
@@ -2634,13 +2640,16 @@ ApplicationWindow {
                         enabled: !root.monitorExclusive
                         text: goldSelection.hasGold ? "Replace Reference" : "Open Reference"
                         iconKind: "reference-import"
-                        iconStrokeColor: root.referenceAccent
+                        illuminatedImport: true
+                        iconStrokeColor: enabled ? importBright : "#52685F"
                         accentColor: root.referenceAccent
+                        importBright: signalPalette.referenceBright
+                        importDark: signalPalette.referenceDark
                         useSignalLabelColor: true
                         signalLabelColor: root.referenceAccent
                         tone: "secondary"
                         contentPadding: 8
-                        Layout.preferredWidth: 154
+                        Layout.preferredWidth: 157
                         onClicked: goldDialog.open()
                         Accessible.name: text
                     }
@@ -2804,7 +2813,13 @@ ApplicationWindow {
                             enabled: !root.monitorExclusive
                             text: sourceSelection.hasSource ? "Replace Source" : "Open Source"
                             iconKind: "source-import"; tone: "primary"
-                            Layout.preferredWidth: 110; Layout.preferredHeight: 32
+                            illuminatedImport: true
+                            accentColor: root.accent
+                            importBright: workspaceAccentTheme.bright
+                            importDark: workspaceAccentTheme.dark
+                            iconStrokeColor: enabled ? importBright : "#65717C"
+                            contentPadding: 8
+                            Layout.preferredWidth: 134; Layout.preferredHeight: 32
                             KeyNavigation.backtab: masteringWorkspaceButton
                             KeyNavigation.tab: referenceOpenButton
                             onClicked: sourceDialog.open()
@@ -2815,13 +2830,16 @@ ApplicationWindow {
                             enabled: root.masteringWorkspace && !root.monitorExclusive
                             text: goldSelection.hasGold ? "Replace Reference" : "Open Reference"
                             iconKind: "reference-import"
-                            iconStrokeColor: root.referenceAccent
-                        accentColor: root.referenceAccent
+                            illuminatedImport: true
+                            iconStrokeColor: enabled ? importBright : "#52685F"
+                            accentColor: root.referenceAccent
+                            importBright: signalPalette.referenceBright
+                            importDark: signalPalette.referenceDark
                             useSignalLabelColor: true
                             signalLabelColor: root.referenceAccent
                             tone: "secondary"
                             contentPadding: 8
-                            Layout.preferredWidth: 154; Layout.preferredHeight: 32
+                            Layout.preferredWidth: 157; Layout.preferredHeight: 32
                             KeyNavigation.backtab: sourceOpenButton
                             KeyNavigation.tab: playPauseButton
                             onClicked: goldDialog.open()
