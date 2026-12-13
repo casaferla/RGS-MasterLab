@@ -329,6 +329,24 @@ jobs:
           if (!(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::permanentAuditionSlotsProjectSignalRoles\(' -Quiet)) { throw 'SIGNAL_ROLE_PROJECTION_WITNESS_MISSING' }
           if (!(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::sharedEditorPopupGeometryAndClose\(' -Quiet)) { throw 'SHARED_EDITOR_POPUP_WITNESS_MISSING' }
           if (!(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::vectorMatchIdentityDoesNotImplyActivity\(' -Quiet)) { throw 'VECTOR_MATCH_IDENTITY_WITNESS_MISSING' }
+      - name: Verify native paired intervention playback
+        if: contains(github.event.head_commit.message, '[rp=owner]')
+        shell: pwsh
+        run: |
+          $env:PATH="$env:GITHUB_WORKSPACE/6.8.3/msvc2022_64/bin;$env:PATH"
+          $log=Join-Path $env:RUNNER_TEMP 'rp-paired-playback-build.log'
+          cmake --build build-l3-package --config Release --parallel 4 --target rgsml_playback_support_tests *> $log
+          if ($LASTEXITCODE -ne 0) { Get-Content $log -Tail 100; throw 'RP_PAIRED_PLAYBACK_BUILD_FAILURE' }
+          $exe=@(Get-ChildItem build-l3-package -Filter 'rgsml_playback_support_tests.exe' -Recurse)
+          if ($exe.Count -ne 1) { throw 'RP_PAIRED_PLAYBACK_EXE_MISSING' }
+          $report=Join-Path $env:RUNNER_TEMP 'rp-paired-playback.txt'
+          & $exe[0].FullName interventionPairAlternatesActualQueuedBytes stateMachineAndBoundedPump partialWritesNaturalEofAndRuntimeError hotTogglePreservesQueuedPcmAndSink -o "$report,txt"
+          $code=$LASTEXITCODE
+          if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report -Tail 100 | Write-Host }
+          if ($code -ne 0 -or !(Test-Path -LiteralPath $report)) { throw "RP_PAIRED_PLAYBACK_FAILURE=$code" }
+          foreach ($marker in @('interventionPairAlternatesActualQueuedBytes','stateMachineAndBoundedPump','partialWritesNaturalEofAndRuntimeError','hotTogglePreservesQueuedPcmAndSink')) {
+            if (!(Select-String -LiteralPath $report -Pattern "PASS\s+:.*::$marker\(" -Quiet)) { throw "RP_PAIRED_PLAYBACK_WITNESS_MISSING=$marker" }
+          }
       - name: Verify RP actual RAW owner diagnostic seam
         if: contains(github.event.head_commit.message, '[rp=owner]')
         shell: pwsh

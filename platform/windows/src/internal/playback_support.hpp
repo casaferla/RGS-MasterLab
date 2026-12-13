@@ -7,6 +7,7 @@
 #include <rgsml/audio/playback_sample_rate_adapter.hpp>
 #include <rgsml/audio/wav_reader.hpp>
 #include <rgsml/core/audio_playback_service.hpp>
+#include <rgsml/core/alternating_loop_clock.hpp>
 
 #include <array>
 #include <cstddef>
@@ -350,6 +351,16 @@ public:
         DeviceSampleFormat sampleFormat,
         std::shared_ptr<const void> lifetime,
         core::SampleRate actualDeviceRate);
+    // Private paired audition, fresh empty engine, exact device rate only.
+    // Neither arm is an accepted PROCESSED/M17 owner. Clear before reuse.
+    [[nodiscard]] core::Status install_intervention_pair(
+        audio::AudioBufferView withIntervention,audio::AudioBufferView withoutIntervention,
+        std::shared_ptr<const void> withLifetime,std::shared_ptr<const void> withoutLifetime,
+        std::unique_ptr<IPlaybackOutput> output,DeviceSampleFormat sampleFormat,
+        core::SampleRate actualDeviceRate,core::FrameRange loop,
+        core::AlternatingLoopClock::Arm initial,bool automatic=true);
+    [[nodiscard]] std::optional<core::AlternatingLoopClock::Arm>
+    intervention_consumed_arm() const noexcept;
     [[nodiscard]] core::Status handoff_pcm(
         audio::AudioBufferView source,
         std::shared_ptr<const void> lifetime = nullptr,
@@ -448,6 +459,10 @@ private:
         std::size_t newComplete) noexcept;
 
     std::unique_ptr<IPlaybackSource> source_;
+    std::unique_ptr<IPlaybackSource> interventionWithout_;
+    std::optional<core::AlternatingLoopClock> interventionClock_;
+    core::AlternatingLoopClock::Arm interventionInitial_{core::AlternatingLoopClock::Arm::with_intervention};
+    bool interventionAutomatic_{true};
     std::unique_ptr<IPlaybackOutput> output_;
     std::optional<DeviceSampleFormat> sampleFormat_;
     std::optional<audio::PlaybackSampleRateAdapter> rateAdapter_;

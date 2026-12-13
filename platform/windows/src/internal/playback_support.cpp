@@ -457,6 +457,8 @@ core::Status PlaybackEngine::install_candidate(
     DeviceSampleFormat sampleFormat,
     std::optional<audio::PlaybackSampleRateAdapter> rateAdapter)
 {
+    if (interventionWithout_) return status_failure(core::ErrorCode::InvalidState,
+        "Clear the intervention audition before installing another source.");
     if (!reader || !output) {
         return status_failure(
             core::ErrorCode::InvalidArgument,
@@ -506,6 +508,8 @@ core::Status PlaybackEngine::handoff_pcm(
     std::shared_ptr<const void> lifetime,
     std::optional<core::RealizationId> realizationId)
 {
+    if (interventionWithout_) return status_failure(core::ErrorCode::InvalidState,
+        "Intervention audition requires its separate paired transport.");
     if (terminalOutputDomain_) return status_failure(
         core::ErrorCode::InvalidState,
         "Terminal output requires a separately qualified handoff path.");
@@ -940,6 +944,8 @@ core::Status PlaybackEngine::install_pcm_candidate_accepted(
     std::optional<core::RealizationId> realizationId,
     bool terminalOutputDomain)
 {
+    if (interventionWithout_) return status_failure(core::ErrorCode::InvalidState,
+        "Clear the intervention audition before installing another source.");
     if (output_) {
         auto stopped = output_->stop();
         if (!stopped) {
@@ -981,6 +987,64 @@ core::Status PlaybackEngine::install_pcm_candidate_accepted(
     return core::Status::success();
 }
 
+core::Status PlaybackEngine::install_intervention_pair(
+    audio::AudioBufferView withIntervention,audio::AudioBufferView withoutIntervention,
+    std::shared_ptr<const void> withLifetime,std::shared_ptr<const void> withoutLifetime,
+    std::unique_ptr<IPlaybackOutput> output,DeviceSampleFormat sampleFormat,
+    core::SampleRate actualDeviceRate,core::FrameRange loop,
+    core::AlternatingLoopClock::Arm initial,bool automatic)
+{
+    if (has_source()||output_||!output||!withLifetime||!withoutLifetime||
+        withIntervention.format()!=withoutIntervention.format()||
+        withIntervention.format().sample_rate()!=actualDeviceRate||
+        withIntervention.timebase().frame_domain_id()!=audio::FrameDomainId::SOURCE_PROCESSING_RATE||
+        withoutIntervention.timebase().frame_domain_id()!=audio::FrameDomainId::SOURCE_PROCESSING_RATE||
+        withIntervention.absolute_range()!=withoutIntervention.absolute_range()||
+        withIntervention.absolute_start_frame().value()!=0||
+        loop.begin().value()<0||loop.begin()>=loop.end()||
+        loop.end()>withIntervention.absolute_end_frame())
+        return status_failure(core::ErrorCode::InvalidArgument,
+            "Intervention pair requires an empty engine and exact owned native geometry.");
+    const auto clock=core::AlternatingLoopClock::create(
+        static_cast<std::uint64_t>(loop.begin().value()),
+        static_cast<std::uint64_t>(loop.end().value()),
+        static_cast<std::uint64_t>(loop.begin().value()),initial,automatic);
+    if(!clock)return status_failure(core::ErrorCode::InvalidArgument,"Invalid intervention loop.");
+    std::unique_ptr<IPlaybackSource> alternate;
+    try {
+        alternate=std::make_unique<PcmPlaybackSource>(withoutIntervention,std::move(withoutLifetime));
+    } catch (const std::bad_alloc&) {
+        return status_failure(core::ErrorCode::IoFailure,"Unable to allocate intervention audition source.");
+    }
+    const auto installed=install_pcm_candidate(withIntervention,std::move(output),
+        sampleFormat,std::nullopt,std::move(withLifetime),std::nullopt);
+    if(!installed)return installed;
+    interventionWithout_=std::move(alternate);
+    interventionInitial_=initial;
+    interventionAutomatic_=automatic;
+    loop_=loop;
+    loopTraversalEligible_=true;
+    position_=loop.begin();
+    baseLoopWrapCount_=0;
+    reset_queue_state(position_.value());
+    return core::Status::success();
+}
+
+std::optional<core::AlternatingLoopClock::Arm> PlaybackEngine::intervention_consumed_arm() const noexcept
+{
+    if(!interventionWithout_||!interventionClock_||!output_||runtimeError_||
+       c2CoverageGenerationExhausted_||c2AcceptedLedgerOverflow_||
+       (state_!=core::PlaybackState::PLAYING&&state_!=core::PlaybackState::PAUSED)||
+       processedFrameBaseline_<0||output_->state()==OutputState::ERROR||
+       output_->state()==OutputState::STOPPED)return {};
+    const auto processed=output_->processed_frames();
+    if(processed<processedFrameBaseline_)return {};
+    const auto consumed=processed-processedFrameBaseline_;
+    if(consumed>c2AcceptedOutputFrames_||consumed>generatedOutputFrames_)return {};
+    return interventionClock_->last_consumed_arm(static_cast<std::uint64_t>(consumed),
+        static_cast<std::uint64_t>(generatedOutputFrames_),true);
+}
+
 core::Status PlaybackEngine::clear()
 {
     if (output_) {
@@ -996,6 +1060,8 @@ core::Status PlaybackEngine::clear()
         }
     }
     source_.reset();
+    interventionWithout_.reset();
+    interventionClock_.reset();
     output_.reset();
     sampleFormat_.reset();
     rateAdapter_.reset();
@@ -1143,11 +1209,11 @@ core::Status PlaybackEngine::stop()
     }
     output_->clear_queue();
     state_ = core::PlaybackState::STOPPED;
-    position_ = sourceBegin_;
+    position_ = interventionWithout_&&loop_ ? loop_->begin() : sourceBegin_;
     loopTraversalEligible_ = loop_.has_value();
     runtimeError_.reset();
     pendingHandoff_.reset();
-    reset_queue_state(sourceBegin_.value());
+    reset_queue_state(position_.value());
     return core::Status::success();
 }
 
@@ -1158,6 +1224,8 @@ core::Status PlaybackEngine::seek(core::FrameIndex position)
             core::ErrorCode::InvalidState,
             "Seek requires a prepared Source.");
     }
+    if (interventionWithout_&&(!loop_||position<loop_->begin()||position>=loop_->end()))
+        return status_failure(core::ErrorCode::InvalidFrameRange,"Intervention cue must remain inside its fixed loop.");
     if (position < sourceBegin_ || position.value() > duration_->value()) {
         return status_failure(
             core::ErrorCode::OutOfRange,
@@ -1202,6 +1270,10 @@ core::Status PlaybackEngine::set_loop(std::optional<core::FrameRange> loop)
         return status_failure(
             core::ErrorCode::InvalidState,
             "Loop configuration requires a prepared Source.");
+    }
+    if (interventionWithout_){
+        if(loop_==loop)return core::Status::success();
+        return status_failure(core::ErrorCode::InvalidState,"Intervention audition loop is fixed until clear.");
     }
     if (loop_ == loop && (state_ == core::PlaybackState::PLAYING || state_ == core::PlaybackState::PAUSED)) {
         return core::Status::success();
@@ -1908,13 +1980,26 @@ core::Status PlaybackEngine::pump_once()
     if (!block) {
         return core::Status::failure(*block.error());
     }
+    IPlaybackSource* selected=source_.get();
+    if(interventionWithout_){
+        if(!interventionClock_||generatedOutputFrames_<0||scheduledOutputFrame_<0)
+            return status_failure(core::ErrorCode::InvalidState,"Intervention clock unavailable.");
+        const auto choice=interventionClock_->block(static_cast<std::uint64_t>(generatedOutputFrames_),
+            static_cast<std::uint64_t>(frames));
+        if(!choice||choice->first!=static_cast<std::uint64_t>(scheduledOutputFrame_)||
+           choice->count!=static_cast<std::uint64_t>(frames))
+            return status_failure(core::ErrorCode::InvalidState,"Intervention loop clock divergence.");
+        if(choice->arm==core::AlternatingLoopClock::Arm::without_intervention)
+            selected=interventionWithout_.get();
+    }
     auto decoded = rateAdapter_
         ? audio::internal::read_playback_src_frames(
             *rateAdapter_,
-            *source_,
+            *selected,
             core::FrameIndex{scheduledOutputFrame_},
             block.value()->mutable_view())
-        : read_source_frames(blockAbsoluteStart, block.value()->mutable_view());
+        : selected->read_frames(core::FrameIndex{blockAbsoluteStart.value()-sourceBegin_.value()},
+            block.value()->mutable_view());
     if (!decoded) {
         return core::Status::failure(*decoded.error());
     }
@@ -2209,6 +2294,12 @@ void PlaybackEngine::reset_queue_state(std::int64_t frame) noexcept
     c2PendingGapReason_ = C2CoverageProbeReason::MISSING_CHRONOLOGICAL_LEDGER;
     c2PendingLoopWrapCount_ = 0;
     scheduledOutputFrame_ = source_to_output_frame(frame);
+    interventionClock_.reset();
+    if(interventionWithout_&&loop_&&scheduledOutputFrame_>=0)
+        interventionClock_=core::AlternatingLoopClock::create(
+            static_cast<std::uint64_t>(loop_->begin().value()),
+            static_cast<std::uint64_t>(loop_->end().value()),
+            static_cast<std::uint64_t>(scheduledOutputFrame_),interventionInitial_,interventionAutomatic_);
     playbackStartOutputFrame_ = scheduledOutputFrame_;
     generatedOutputFrames_ = 0;
     initialLoopEpoch_ = LoopEpoch{
