@@ -2411,6 +2411,19 @@ private slots:
                     nonlinear,matchedCap,rr.claims,rr.receipts,rr.fresh_attempts,rr.verified()?1:0,
                     rr.selected?rr.trials[*rr.selected].balanced_target.value_or(nan):nan,
                     rr.selected?rr.trials[*rr.selected].diagnostic_total.value_or(nan):nan,static_cast<long long>(v3Elapsed));
+                const auto reportDomains=[&](const char* engine,const std::array<std::optional<double>,4>& d){
+                    qInfo("V3_V2_MATCHED_DOMAINS case=%d engine=%s T=%.12g D=%.12g S=%.12g L=%.12g",
+                        nonlinear,engine,d[0].value_or(nan),d[1].value_or(nan),d[2].value_or(nan),d[3].value_or(nan));
+                };
+                if(v2->host_verified_proposal_ready()){
+                    QVERIFY(v2->selected_evidence);
+                    for(const auto& d:v2->selected_evidence->target.domain_loss)QVERIFY(d&&std::isfinite(*d));
+                    reportDomains("V2",v2->selected_evidence->target.domain_loss);
+                }
+                if(rr.verified()){
+                    for(const auto& d:result->measured_domain_loss)QVERIFY(d&&std::isfinite(*d));
+                    reportDomains("V3",result->measured_domain_loss);
+                }
             }
             QVERIFY(rr.receipts<=rr.claims&&rr.fresh_attempts<=1U&&!rr.cancelled);
             QCOMPARE(result->trial_safety.size(),rr.trials.size());
