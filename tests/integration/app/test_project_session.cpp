@@ -12771,10 +12771,10 @@ void ProjectSessionTest::rpOrdinaryProjectCommitRetiresPreviewWithOneEpoch()
     QVERIFY(stale.begin({run.generation,2},{mapping}));
     QVERIFY(!candidate->current(session.selector,session.source,fanout,stale,
         *materialized.value(),true));
-    QVERIFY(!RpOrdinaryProjectCommit::commit_dc_veto(session.project,session.selector,
+    QVERIFY(!RpOrdinaryProjectCommit::commit_dc_review(session.project,session.selector,
         session.source,fanout,*candidate,*materialized.value(),projection,history,false));
     ReviewHistory foreign(stale,{run.generation,2});
-    QVERIFY(!RpOrdinaryProjectCommit::commit_dc_veto(session.project,session.selector,
+    QVERIFY(!RpOrdinaryProjectCommit::commit_dc_review(session.project,session.selector,
         session.source,fanout,*candidate,*materialized.value(),projection,foreign,true));
     QCOMPARE(fanout.current_owner_snapshot()->epoch,reviewEpoch);
     QVERIFY(session.selector.prepared_realization_snapshot()==predecessor);
@@ -12789,8 +12789,10 @@ void ProjectSessionTest::rpOrdinaryProjectCommitRetiresPreviewWithOneEpoch()
             projection.review_trash().size()==1&&history.undo_count()==1&&
             !session.project.can_save_project();
     });
-    QVERIFY(RpOrdinaryProjectCommit::commit_dc_veto(session.project,session.selector,
-        session.source,fanout,*candidate,*materialized.value(),projection,history,true));
+    RpDcReviewCandidate::ContinuationPtr continuation;
+    QVERIFY(RpOrdinaryProjectCommit::commit_dc_review(session.project,session.selector,
+        session.source,fanout,*candidate,*materialized.value(),projection,history,true,&continuation));
+    QVERIFY(continuation);
     QObject::disconnect(reviewListener);
     QCOMPARE(reviewNotifications,1U);
     QVERIFY(reviewCoherent&&!session.project.degraded());
@@ -12801,11 +12803,66 @@ void ProjectSessionTest::rpOrdinaryProjectCommitRetiresPreviewWithOneEpoch()
     QCOMPARE(rp_native_pcm_sha256_v1(session.selector.prepared_realization_snapshot()->view()),
         rp_native_pcm_sha256_v1(raw->pcm->view()));
     QVERIFY(!history.publish_acknowledgement(std::move(*prepared)));
-    QVERIFY(!RpOrdinaryProjectCommit::commit_dc_veto(session.project,session.selector,
+    QVERIFY(!RpOrdinaryProjectCommit::commit_dc_review(session.project,session.selector,
         session.source,fanout,*candidate,*materialized.value(),projection,history,true));
     QCOMPARE(fanout.current_owner_snapshot()->epoch,reviewEpoch+1U);
     QVERIFY(!session.project.private_rp_prepared_replacement_available(
         session.selector.prepared_realization_snapshot()));
+
+    const auto correctedDigest=rp_native_pcm_sha256_v1(predecessor->view());
+    const auto rawDigest=rp_native_pcm_sha256_v1(raw->pcm->view());
+    const auto perform=[&](const ReviewHistory::Plan& action,const QString& expected){
+        const auto prior=continuation;
+        const auto beforeEpoch=fanout.current_owner_snapshot()->epoch;
+        const auto beforePrepared=session.selector.prepared_realization_snapshot();
+        const auto next=RpDcReviewCandidate::capture_next(*prior,session.selector,session.source,
+            fanout,projection,history,action,true);
+        if(!next)return false;
+        const auto currentSample=sample();
+        auto reserved=resources.acquire_dc_repair(next->allocation_request(),false,currentSample,now);
+        if(!reserved)return false;
+        auto work=std::async(std::launch::async,[&]{
+            return next->materialize(reserved,*block.value());
+        });
+        auto value=work.get();
+        if(!value)return false;
+        if(rp_native_pcm_sha256_v1(value.value()->carrier()->view())!=expected||
+           session.selector.prepared_realization_snapshot()!=beforePrepared)return false;
+        if(RpOrdinaryProjectCommit::commit_dc_review(session.project,session.selector,
+            session.source,fanout,*next,*value.value(),projection,history,false,&continuation)||
+           continuation!=prior||fanout.current_owner_snapshot()->epoch!=beforeEpoch)return false;
+        if(!RpOrdinaryProjectCommit::commit_dc_review(session.project,session.selector,
+            session.source,fanout,*next,*value.value(),projection,history,true,&continuation))return false;
+        return continuation && continuation!=prior &&
+            fanout.current_owner_snapshot()->epoch==beforeEpoch+1 &&
+            session.selector.prepared_realization_snapshot()==value.value()->carrier() &&
+            rp_native_pcm_sha256_v1(session.selector.prepared_realization_snapshot()->view())==expected &&
+            !RpDcReviewCandidate::capture_next(*prior,session.selector,session.source,
+                fanout,projection,history,action,true) &&
+            session.selector.raw_source_snapshot()->pcm==raw->pcm &&
+            !session.project.degraded() && !session.project.can_save_project();
+    };
+    const auto undo=history.undo();
+    QVERIFY(undo);
+    QVERIFY(perform(*undo,correctedDigest));
+    QVERIFY(projection.review_trash().empty());
+    QCOMPARE(history.redo_count(),std::size_t(1));
+    const auto redo=history.redo();
+    QVERIFY(redo);
+    QVERIFY(perform(*redo,rawDigest));
+    QCOMPARE(projection.review_trash().size(),std::size_t(1));
+    const auto restore=history.restore({1});
+    QVERIFY(restore);
+    QVERIFY(perform(*restore,correctedDigest));
+    QVERIFY(projection.review_trash().empty());
+    QCOMPARE(history.undo_count(),std::size_t(2));
+    const auto removeAgain=projection.instance_review_selection(run,1);
+    QVERIFY(removeAgain);
+    const auto again=history.veto(*removeAgain);
+    QVERIFY(again);
+    QVERIFY(perform(*again,rawDigest));
+    QCOMPARE(projection.review_trash().size(),std::size_t(1));
+    QCOMPARE(history.undo_count(),std::size_t(3));
 }
 
 void ProjectSessionTest::rpRestorePhysicalEpochAdmitsOnePreparedChild()

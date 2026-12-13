@@ -70,16 +70,17 @@ public:
         return core::Status::success();
     }
 
-    // Specialized, deliberately narrow first review commit. Only a
-    // materialization backed by a current real applied DC receipt can
-    // replace a restored predecessor. Ordinary install remains unchanged.
+    // Specialized single-DC review commit. The first veto is backed by an
+    // applied receipt; every later action by the exact prior commit receipt.
+    // Ordinary install remains unchanged.
     // The external owner must also establish explicit consent and all
     // offline/terminal admission predicates; no Product UI call site yet.
-    [[nodiscard]] static core::Status commit_dc_veto(ProjectSessionViewModel& project,
+    [[nodiscard]] static core::Status commit_dc_review(ProjectSessionViewModel& project,
         RpDcReviewCandidate::Selector& selector,const SourceSelectionViewModel& source,
         const RpDcReviewCandidate::Fanout& fanout,const RpDcReviewCandidate& candidate,
         const RpDcReviewCandidate::Materialization& value,ah_insight::Projection& projection,
-        ah_insight::ReviewHistory& history,bool explicitOwnerChoice)
+        ah_insight::ReviewHistory& history,bool explicitOwnerChoice,
+        RpDcReviewCandidate::ContinuationPtr* successor=nullptr)
     {
         const auto fail=[](const char* reason){return core::Status::failure(core::Error{
             core::ErrorCode::InvalidState,reason});};
@@ -89,7 +90,7 @@ public:
            !project.previewController_||project.previewController_->thread()!=project.thread()||
            !history.owns_projection(projection)||
            !candidate.current(selector,source,fanout,projection,value,true))
-            return fail("AH_DC_VETO_OWNER_OR_CONSENT");
+            return fail("AH_DC_REVIEW_OWNER_OR_CONSENT");
         const auto& predecessor=candidate.predecessor_;
         const auto& replacement=value.carrier();
         const auto epoch=fanout.current_owner_snapshot();
@@ -98,7 +99,7 @@ public:
            !project.m18CanonicalEpochProbe_(epoch->epoch)||
            project.signalsBlocked()||project.previewController_->signalsBlocked()||
            selector.signalsBlocked())
-            return fail("AH_DC_VETO_PROJECT_PREFLIGHT");
+            return fail("AH_DC_REVIEW_PROJECT_PREFLIGHT");
         if(const auto ready=selector.preflight_inactive_rp_prepared_candidate(
             candidate.raw_,predecessor,replacement);!ready)return ready;
 
@@ -106,13 +107,23 @@ public:
         // a caller-supplied event batch. Prepare it before taking M18.
         const auto& plan=candidate.plan_;
         const auto entry=projection.review_entry(plan.owner,candidate.recipe_.instance);
-        if(!entry||plan.sequence==(std::numeric_limits<ah_insight::Id>::max)())
-            return fail("AH_DC_VETO_EVENT_IDENTITY");
+        if(!entry||plan.sequence==(std::numeric_limits<ah_insight::Id>::max)()||
+           epoch->epoch==(std::numeric_limits<ah_insight::Id>::max)())
+            return fail("AH_DC_REVIEW_EVENT_IDENTITY");
         auto event=entry->event;
         event.sequence=plan.sequence+1;
-        event.stage=ah_insight::Stage::review_veto_committed;
+        event.stage=plan.changes.front().retained_after
+            ? ah_insight::Stage::review_restore_committed
+            : ah_insight::Stage::review_veto_committed;
         auto acknowledgement=history.prepare_acknowledgement(plan,{event});
-        if(!acknowledgement)return fail("AH_DC_VETO_HISTORY_PREFLIGHT");
+        if(!acknowledgement)return fail("AH_DC_REVIEW_HISTORY_PREFLIGHT");
+        // Allocate the successor receipt before entering the physical writer.
+        // Never issue it for a failed or degraded transaction.
+        RpDcReviewCandidate::ContinuationPtr next;
+        if(successor)next=RpDcReviewCandidate::ContinuationPtr(new RpDcReviewCandidate::Continuation(
+            candidate.recipe_,candidate.raw_,replacement,epoch->epoch+1,
+            candidate.stamp_.source_generation,candidate.stamp_.request_revision,
+            event.sequence,projection,history));
         const auto status=QStringLiteral("Restore review applied (runtime only)");
         struct Scope final {
             bool& active;
@@ -149,13 +160,14 @@ public:
             });
             if(installed&&!result)project.degraded_=true;
         }
+        if(result&&installed&&reconciled&&successor)*successor=std::move(next);
         if(installed){
             emit selector.changed();
             emit project.previewController_->changed();
             emit project.changed();
         }
         if(!result)return result;
-        if(!installed||!reconciled)return fail("AH_DC_VETO_APPLIED_CONSUMER_RECONCILIATION_FAILED");
+        if(!installed||!reconciled)return fail("AH_DC_REVIEW_APPLIED_CONSUMER_RECONCILIATION_FAILED");
         return core::Status::success();
     }
 };

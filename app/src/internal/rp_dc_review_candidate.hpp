@@ -4,9 +4,9 @@
 
 namespace rgsml::app::internal {
 
-// Narrow first veto candidate: the actual DC applied receipt is mandatory.
-// Capture on the existing Qt owner, render on an offline worker with a
-// reservation, and reauthenticate on the owner. No install or QML entry.
+// Single-DC review candidate. The first veto requires an actual applied
+// receipt; later decisions require the exact successor receipt issued by
+// the physical commit. Offline worker, existing RP lease, no QML entry.
 class RpDcReviewCandidate final {
 public:
     using Selector=AuditionSourceSelector;
@@ -14,6 +14,36 @@ public:
     using Receipt=RpDcCorrectionCandidate::AppliedReceipt;
     using Plan=ah_insight::ReviewHistory::Plan;
     using Projection=ah_insight::Projection;
+    using History=ah_insight::ReviewHistory;
+
+    // Issued only by the actual successful physical review transaction.
+    // Keep recipe and identity, never keep an old PCM reservation alive.
+    class Continuation final {
+    public:
+        Continuation(const Continuation&)=delete;
+        Continuation& operator=(const Continuation&)=delete;
+    private:
+        friend class RpOrdinaryProjectCommit;
+        friend class RpDcReviewCandidate;
+        Continuation(ah_insight::DcReviewRecipe recipe,
+            const Selector::RawSourceSnapshot& raw,
+            const std::shared_ptr<const render::RenderResult>& prepared,
+            ah_insight::Id epoch,ah_insight::Id sourceGeneration,
+            ah_insight::Id requestRevision,ah_insight::Id revision,
+            const Projection& projection,const History& history)
+            :recipe_(std::move(recipe)),raw_(raw.pcm),prepared_(prepared),
+             selectorEpoch_(raw.selector_source_epoch),epoch_(epoch),
+             sourceGeneration_(sourceGeneration),requestRevision_(requestRevision),
+             revision_(revision),projection_(&projection),history_(&history) {}
+        ah_insight::DcReviewRecipe recipe_;
+        std::weak_ptr<const audio::AudioBuffer> raw_;
+        std::weak_ptr<const render::RenderResult> prepared_;
+        ah_insight::Id selectorEpoch_,epoch_,sourceGeneration_,requestRevision_,revision_;
+        const Projection* projection_;
+        const History* history_;
+    };
+    using ContinuationPtr=std::shared_ptr<const Continuation>;
+
     [[nodiscard]] static std::optional<RpDcReviewCandidate> capture(
         const Receipt& receipt,const Selector& selector,const SourceSelectionViewModel& source,
         const Fanout& fanout,const Projection& projection,const Plan& plan,bool ownerAllows)
@@ -53,8 +83,50 @@ public:
         ah_insight::DcReviewRecipe recipe{plan.owner,e.instance,e.mapping,
             stamp.value()->native_format,stamp.value()->source_range,scope,
             receipt.parameters(),receipt.raw_digest(),receipt.prepared_digest()};
-        return RpDcReviewCandidate{receipt,*raw,predecessor,*stamp.value(),
+        return RpDcReviewCandidate{*raw,predecessor,*stamp.value(),
             std::move(recipe),projection,plan};
+    }
+
+    [[nodiscard]] static std::optional<RpDcReviewCandidate> capture_next(
+        const Continuation& continuation,const Selector& selector,const SourceSelectionViewModel& source,
+        const Fanout& fanout,const Projection& projection,const History& history,
+        const Plan& plan,bool ownerAllows)
+    {
+        if(!ownerAllows || QThread::currentThread()!=selector.thread() ||
+           QThread::currentThread()!=source.thread() ||
+           continuation.projection_!=&projection || continuation.history_!=&history ||
+           !history.owns_projection(projection) || !history.current() ||
+           plan.owner!=continuation.recipe_.owner || plan.sequence!=continuation.revision_ ||
+           plan.changes.size()!=1 ||
+           plan.changes.front().instance!=continuation.recipe_.instance ||
+           plan.changes.front().retained_before==plan.changes.front().retained_after)
+            return {};
+        const auto entries=projection.review_entries(plan.owner);
+        const auto revision=projection.revision(plan.owner);
+        if(!entries || entries->size()!=1 || !revision || *revision!=plan.sequence ||
+           projection.has_running_work(plan.owner))return {};
+        const auto& e=entries->front().event;
+        if(e.instance!=continuation.recipe_.instance || e.mapping!=continuation.recipe_.mapping ||
+           (e.stage!=ah_insight::Stage::review_veto_committed)!=plan.changes.front().retained_before)
+            return {};
+        const auto raw=selector.raw_source_snapshot();
+        const auto predecessor=selector.prepared_realization_snapshot();
+        const auto stamp=capture_raw_dc_product_request(source,fanout,
+            continuation.requestRevision_,continuation.recipe_.scope);
+        if(!raw || !raw->pcm || !predecessor || !predecessor->runtime_restore_candidate() ||
+           continuation.raw_.lock()!=raw->pcm || continuation.prepared_.lock()!=predecessor ||
+           raw->selector_source_epoch!=continuation.selectorEpoch_ || !stamp ||
+           stamp.value()->owner_epoch!=continuation.epoch_ ||
+           stamp.value()->source_generation!=continuation.sourceGeneration_ ||
+           !raw->resource.same_resource_identity(stamp.value()->resource) ||
+           stamp.value()->native_format!=continuation.recipe_.format ||
+           stamp.value()->source_range!=continuation.recipe_.full ||
+           raw->pcm->view().format()!=continuation.recipe_.format ||
+           raw->pcm->view().absolute_range()!=continuation.recipe_.full ||
+           predecessor->view().format()!=continuation.recipe_.format ||
+           predecessor->view().absolute_range()!=continuation.recipe_.full)return {};
+        return RpDcReviewCandidate{*raw,predecessor,*stamp.value(),
+            continuation.recipe_,projection,plan};
     }
     [[nodiscard]] Selector::RawAllocationRequest allocation_request() const {
         return {raw_.resource,raw_.selector_source_epoch,recipe_.format,
@@ -83,7 +155,9 @@ public:
         const auto fail=[](const char* reason){return Out::failure(core::Error{
             core::ErrorCode::InvalidState,reason});};
         if(!lease)return fail("AH_DC_REVIEW_LEASE_REQUIRED");
-        if(rp_native_pcm_sha256_v1(predecessor_->view(),cancellation)!=recipe_.applied_digest)
+        const auto& expectedBefore=plan_.changes.front().retained_before
+            ? recipe_.applied_digest : recipe_.raw_digest;
+        if(rp_native_pcm_sha256_v1(predecessor_->view(),cancellation)!=expectedBefore)
             return fail("AH_DC_REVIEW_PREDECESSOR_DIGEST");
         auto pcm=ah_insight::replay_single_dc_review(recipe_,plan_,projection_,
             raw_.pcm->view(),block,cancellation);
@@ -100,9 +174,11 @@ public:
         const Fanout& fanout,const Projection& projection,const Materialization& value,
         bool ownerAllows) const
     {
-        if(!ownerAllows || !receipt_.current(selector,source,fanout))return false;
+        if(!ownerAllows || QThread::currentThread()!=selector.thread() ||
+           QThread::currentThread()!=source.thread())return false;
         const auto raw=selector.raw_source_snapshot();
-        const auto stamp=capture_raw_dc_product_request(source,fanout,receipt_.revision(),receipt_.region());
+        const auto stamp=capture_raw_dc_product_request(source,fanout,
+            stamp_.request_revision,recipe_.scope);
         const auto rev=projection.revision(plan_.owner);
         return raw && stamp && rev && *rev==plan_.sequence &&
             !projection.has_running_work(plan_.owner) &&
@@ -118,13 +194,12 @@ public:
     }
 private:
     friend class RpOrdinaryProjectCommit;
-    RpDcReviewCandidate(Receipt receipt,Selector::RawSourceSnapshot raw,
+    RpDcReviewCandidate(Selector::RawSourceSnapshot raw,
         std::shared_ptr<const render::RenderResult> predecessor,dsp::RawDcObservationRequest stamp,
         ah_insight::DcReviewRecipe recipe,Projection projection,Plan plan)
-        :receipt_(std::move(receipt)),raw_(std::move(raw)),predecessor_(std::move(predecessor)),
+        :raw_(std::move(raw)),predecessor_(std::move(predecessor)),
          stamp_(std::move(stamp)),recipe_(std::move(recipe)),projection_(std::move(projection)),
          plan_(std::move(plan)) {}
-    Receipt receipt_;
     Selector::RawSourceSnapshot raw_;
     std::shared_ptr<const render::RenderResult> predecessor_;
     dsp::RawDcObservationRequest stamp_;
