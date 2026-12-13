@@ -262,6 +262,18 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'NATIVE_MUSIC_EVIDENCE_TEST_FAILED' }
           python ./tools/qualification/test_l3_native_music_rate_matrix.py
           if ($LASTEXITCODE -ne 0) { throw 'NATIVE_MUSIC_MATRIX_TEST_FAILED' }
+      - name: Verify AutoHeal v2 reference archive and deterministic layer staging
+        shell: pwsh
+        run: |
+          $archive='AutoHeal_Visual_Library_v2.0_COMPLETE_RETTIFICA_1(1).zip'
+          $layers=Join-Path $env:RUNNER_TEMP 'ah-v2-reference-layers'
+          python tools/qualification/import_ah_visual_v2.py "$archive"
+          if ($LASTEXITCODE -ne 0) { throw 'AH_V2_REFERENCE_INTEGRITY_FAILED' }
+          python tools/qualification/prepare_ah_v2_layers.py "$archive" "$layers"
+          if ($LASTEXITCODE -ne 0) { throw 'AH_V2_REFERENCE_LAYER_STAGING_FAILED' }
+          $count=@(Get-ChildItem -LiteralPath $layers -Filter '*.svg' -File).Count
+          if ($count -ne 640) { throw "AH_V2_REFERENCE_LAYER_COUNT=$count" }
+          Write-Host "AH_V2_REFERENCE_LAYER_COUNT=$count"
       - name: Verify stationary tooltip source contract
         shell: pwsh
         run: |
