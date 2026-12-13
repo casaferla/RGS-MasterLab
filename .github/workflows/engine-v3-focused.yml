@@ -287,6 +287,7 @@ jobs:
           if (!(Select-String -Quiet -SimpleMatch 'V3_STEREO_ACTUATOR case=243103 unavailable=fixed' $report)) {
             if (!(Select-String -Quiet -SimpleMatch 'V3_PAIR_DIAGNOSTIC_SUMMARY case=243103 ' $report)) { throw 'V3_MIXED_DIAGNOSTIC_MISSING' }
             if (!(Select-String -Quiet -SimpleMatch 'V3_NEGATIVE_DIAGNOSTIC case=243103 ' $report)) { throw 'V3_NEGATIVE_DIAGNOSTIC_MISSING' }
+            if (!(Select-String -Quiet -SimpleMatch 'V3_SIGNED_SECANT_STATUS case=243103 ' $report)) { throw 'V3_SIGNED_SECANT_STATUS_MISSING' }
           }
           python tools/qualification/engine_v3/diagnose_matched_domains.py "$report"
           if ($LASTEXITCODE -ne 0) { throw 'V3_MATCHED_DOMAIN_DIAGNOSTIC_FAILED' }
