@@ -1827,6 +1827,7 @@ private slots:
         QTest::newRow("all-domain-seven-axis-holdout-all-improving-control")<<true<<true<<false<<30623;
         QTest::newRow("all-domain-seven-axis-third-predictive")<<true<<true<<false<<46495;
         QTest::newRow("all-domain-seven-axis-third-all-improving-control")<<true<<true<<false<<63391;
+        QTest::newRow("all-domain-seven-axis-third-pair-diagnostic")<<true<<true<<false<<112031;
     }
     void v3NativeJointKnownGainCompressor() {
         namespace m10=a::m10_frozen;
@@ -1847,6 +1848,7 @@ private slots:
         const bool sevenAxes=(nonlinear&8192)!=0;
         const bool allImproving=(nonlinear&16384)!=0;
         const bool thirdBank=(nonlinear&32768)!=0;
+        const bool pairDiagnostic=(nonlinear&65536)!=0;
         auto base=canonical_fixture(false,retainedMbeq||(transientRich&&!retainedPeq));QVERIFY(base);
         if(retainedPeq){
             const auto band=dsp::EqBandParameters::create(uuid("be000000-0000-4000-8000-000000000794"),
@@ -1984,7 +1986,7 @@ private slots:
             oracle->chain,oracle->bindings,*block.value());QVERIFY(goldRequest);
         const auto gold=render::render_preview(*goldRequest.value(),*base->registry);QVERIFY(gold);
         const std::string fixtureBase=sevenAxes?(holdout?(measuredControl?"v3-seven-axis-holdout-all-control":"v3-seven-axis-holdout-predictive"):allImproving?"v3-seven-axis-all-control":measuredControl?"v3-seven-axis-control":"v3-seven-axis-predictive"):allDomains?(measuredControl?"v3-all-domain-control":"v3-all-domain-predictive"):holdout?(measuredControl?"v3-stereo-holdout-control":"v3-stereo-holdout-predictive"):measuredControl?"v3-joint-stereo-measured-control":reduceModel?"v3-joint-stereo-reduced":reflectProbe?"v3-joint-stereo-reflected":anchorRecovery?"v3-joint-stereo-anchor-recovery":stereoBandLimited?"v3-joint-stereo-bandlimited":stereoContraction?"v3-joint-stereo-contraction":stereoActuator?"v3-joint-stereo-actuator":nonlinear==5?"v3-joint-stereo-ts":nonlinear==6?"v3-joint-stereo-deq":nonlinear==7?"v3-joint-stereo-peq-deq-ts":nonlinear==1?"v3-joint-retained-ts":nonlinear==2?"v3-joint-retained-deq":nonlinear==3?"v3-joint-retained-peq-deq-ts":retainedMbeq?"v3-joint-retained-mbeq":retainedPeq?"v3-joint-retained-peq":transientRich?"v3-joint-transient-rich":"v3-joint-gain-compressor";
-        const std::string fixture=fixtureBase+(thirdBank?"-third":"");
+        const std::string fixture=fixtureBase+(thirdBank?"-third":"")+(pairDiagnostic?"-pair-diagnostic":"");
         const a::OfflineProductOwnerStamp stamp{81U,82U,83U,fixture,"source",fixture,"reference"};
         const auto common=a::build_current_native_common_analysis_spec(48000,48000,true);
         QVERIFY(common);
@@ -2143,11 +2145,14 @@ private slots:
                 if(stereoBandLimited)QCOMPARE(m.low_band_width_percent(),45.0);
                 signs[3]=0;QVERIFY(!v3::multi_secant_probes(*base,*stereoCenter,*stereoInv,radii,signs));
             }
+            const std::vector<std::pair<std::size_t,std::size_t>> diagnosticPairs=pairDiagnostic?
+                std::vector<std::pair<std::size_t,std::size_t>>{{0U,1U},{0U,2U},{0U,5U},{0U,6U},{1U,2U},{5U,6U}}:
+                std::vector<std::pair<std::size_t,std::size_t>>{};
             const auto result=v3::run_multi_secant_round(*base,*stereoCenter,*stereoInv,radii,allow,owners,*pair.value(),
-                *fixed,spec,generation,amount,requested,0.0,nullptr,alternatives,reflectProbe,reduceModel,measuredControl,allImproving);
+                *fixed,spec,generation,amount,requested,0.0,nullptr,alternatives,reflectProbe,reduceModel,measuredControl,allImproving,diagnosticPairs);
             QVERIFY(result&&!result->authorizes_apply()&&result->active_retained==(sevenAxes?0U:allDomains?2U:3U));
             const auto& rr=result->result;
-            QVERIFY(rr.claims>=1U&&rr.claims<=axes+2U+alternatives.size()+(reflectProbe?1U:0U)&&rr.trials.size()==rr.claims);
+            QVERIFY(rr.claims>=1U&&rr.claims<=axes+2U+alternatives.size()+(reflectProbe?1U:0U)+diagnosticPairs.size()&&rr.trials.size()==rr.claims);
             QVERIFY(rr.receipts<=rr.claims&&rr.fresh_attempts<=1U&&!rr.cancelled);
             QCOMPARE(result->trial_safety.size(),rr.trials.size());
             if(!measuredControl&&rr.receipts>=axes+1U)QVERIFY(result->swapped_ticket_refused);
@@ -2182,7 +2187,7 @@ private slots:
             }
             qInfo("V3_STEREO_ANCHOR case=%d attempts=%zu index=%d cap=%zu",
                 nonlinear,result->anchor_attempts,result->anchor_index?static_cast<int>(*result->anchor_index):-1,
-                axes+2U+alternatives.size()+(reflectProbe?1U:0U));
+                axes+2U+alternatives.size()+(reflectProbe?1U:0U)+diagnosticPairs.size());
             QVERIFY(result->reflection_attempts<=(reflectProbe?1U:0U));
             std::size_t reflectedAxes=0U;
             for(int sign:result->probe_signs){QVERIFY(sign==1||sign==-1);if(sign==-1)++reflectedAxes;}
@@ -2204,8 +2209,27 @@ private slots:
                     qInfo("V3_STEREO_ACTUATOR_PROTECTED case=%d trial=%zu binding=%zu id=%s vetoes=%zu",
                         nonlinear,k,j,std::string(a::m07_frozen::kBindings[j].binding_id).c_str(),d.protected_vetoes[j]);
             }
+            std::size_t pairAttempts=0U;
+            if(pairDiagnostic&&result->anchor_index)QCOMPARE(result->pair_diagnostics.size(),diagnosticPairs.size());
+            if(!pairDiagnostic)QVERIFY(result->pair_diagnostics.empty());
+            for(std::size_t k=0;k<result->pair_diagnostics.size();++k){
+                const auto& d=result->pair_diagnostics[k];
+                QCOMPARE(d.first,diagnosticPairs[k].first);QCOMPARE(d.second,diagnosticPairs[k].second);
+                if(d.attempted)++pairAttempts;
+                QVERIFY(!d.admitted||d.attempted);QCOMPARE(d.reconciled,d.admitted);
+                if(d.reconciled)for(std::size_t z=0;z<4U;++z){
+                    QVERIFY(d.rms_standardized_interaction[z]&&d.cells[z]>0U);
+                    QVERIFY(std::isfinite(*d.rms_standardized_interaction[z])&&*d.rms_standardized_interaction[z]>=0.0);
+                }
+                qInfo("V3_PAIR_INTERACTION case=%d i=%zu j=%zu attempted=%d admitted=%d reconciled=%d T=%.12g D=%.12g S=%.12g L=%.12g",
+                    nonlinear,d.first,d.second,d.attempted?1:0,d.admitted?1:0,d.reconciled?1:0,
+                    d.rms_standardized_interaction[0].value_or(-1.0),d.rms_standardized_interaction[1].value_or(-1.0),
+                    d.rms_standardized_interaction[2].value_or(-1.0),d.rms_standardized_interaction[3].value_or(-1.0));
+            }
+            if(pairDiagnostic)qInfo("V3_PAIR_DIAGNOSTIC_SUMMARY case=%d pairs=%zu attempts=%zu",nonlinear,result->pair_diagnostics.size(),pairAttempts);
+            if(rr.selected)QVERIFY(*rr.selected<rr.trials.size()-pairAttempts);
             if(result->nomination){
-                QCOMPARE(rr.claims,result->anchor_attempts+axes+1U+result->reflection_attempts);
+                QCOMPARE(rr.claims,result->anchor_attempts+axes+1U+result->reflection_attempts+pairAttempts);
                 for(std::size_t j=0;j<result->probe_signs.size();++j)if(result->probe_signs[j]<0)
                     QVERIFY(result->nomination->fractions[j]<=0.0);
                 QVERIFY(result->nomination->fractions.size()==axes&&result->nomination->projections<=16U*result->modeled_axes.size());
