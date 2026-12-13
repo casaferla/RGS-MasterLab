@@ -1,4 +1,5 @@
 #include "../../app/src/internal/ah_insight_projection.hpp"
+#include "../../app/src/internal/ah_review_history.hpp"
 #include <QColor>
 #include <QCoreApplication>
 #include <QGuiApplication>
@@ -29,6 +30,7 @@ private slots:
     void autoHealFamilyTrashSharedGeometryAndEligibility();
     void autoHealBulkConfirmationRejectsChangedSnapshot();
     void autoHealNativeConfirmationReceiptIsSingleUseAndScoped();
+    void autoHealReviewHistoryPlansOriginalOrderAndAtomicDecisions();
     void autoHealReviewTrashKeepsAuthoritativeSelection();
     void autoHealInsightTapeRetainsPreviousDiagram();
     void autoHealEventRibbonConfirmedRemoval();
@@ -699,6 +701,84 @@ Window {
     QVERIFY(trash->property("selectedId").toString().isEmpty());
     QVERIFY(!call("restore"));
     window->close();
+}
+
+void NumericFocusTest::autoHealReviewHistoryPlansOriginalOrderAndAtomicDecisions()
+{
+    using namespace rgsml::app::ah_insight;
+    const RunKey run{31,1};
+    const Mapping click{"click","repair"};
+    const Mapping hum{"hum","repair-hum"};
+    const Region first{10,20,1};
+    const Region second{15,25,1};
+    const Region third{30,40,1};
+    Projection p;
+    QVERIFY(p.begin(run,{click,hum}));
+    const auto event=[&](Id seq,Id id,Stage stage) {
+        return Event{run,seq,id,id==2?hum:click,stage,
+            id==1?first:id==2?second:third};
+    };
+    QVERIFY(p.ingest(event(1,1,Stage::candidate_started)));
+    QVERIFY(p.ingest(event(2,1,Stage::intervention_applied)));
+    QVERIFY(p.ingest(event(3,2,Stage::candidate_started)));
+    QVERIFY(p.ingest(event(4,2,Stage::intervention_applied)));
+    QVERIFY(p.ingest(event(5,3,Stage::candidate_started)));
+    QVERIFY(p.ingest(event(6,3,Stage::intervention_applied)));
+    ReviewHistory history(p,run);
+    QVERIFY(history.current());
+    QVERIFY(!history.undo());
+    QVERIFY(!history.redo());
+    const auto selection=p.bulk_review_selection(run,{click});
+    QVERIFY(selection.has_value());
+    const auto veto=history.veto(*selection);
+    QVERIFY(veto.has_value());
+    QVERIFY(veto->retained_in_original_order==std::vector<Id>{2});
+    const auto oldTrace=p.trace();
+    QVERIFY(!history.acknowledge(*veto,{event(7,1,Stage::review_veto_committed)}));
+    QVERIFY(p.trace()==oldTrace);
+    QCOMPARE(history.undo_count(),std::size_t(0));
+    auto forged=*veto;
+    forged.retained_in_original_order.clear();
+    QVERIFY(!history.acknowledge(forged,{event(7,1,Stage::review_veto_committed),
+        event(8,3,Stage::review_veto_committed)}));
+    QVERIFY(history.acknowledge(*veto,{event(7,1,Stage::review_veto_committed),
+        event(8,3,Stage::review_veto_committed)}));
+    QCOMPARE(history.undo_count(),std::size_t(1));
+    QCOMPARE(p.review_trash().size(),std::size_t(2));
+    QVERIFY(!history.acknowledge(*veto,{}));
+    const auto undo=history.undo();
+    QVERIFY(undo.has_value());
+    QVERIFY((undo->retained_in_original_order==std::vector<Id>{1,2,3}));
+    QVERIFY(history.acknowledge(*undo,{event(9,1,Stage::review_restore_committed),
+        event(10,3,Stage::review_restore_committed)}));
+    QCOMPARE(history.redo_count(),std::size_t(1));
+    QVERIFY(p.review_trash().empty());
+    const auto redo=history.redo();
+    QVERIFY(redo.has_value());
+    QVERIFY(history.acknowledge(*redo,{event(11,1,Stage::review_veto_committed),
+        event(12,3,Stage::review_veto_committed)}));
+    const auto selective=history.restore({3});
+    QVERIFY(selective.has_value());
+    QVERIFY((selective->retained_in_original_order==std::vector<Id>{2,3}));
+    QVERIFY(!history.restore({3,3}));
+    QVERIFY(!history.restore({2}));
+    QVERIFY(history.acknowledge(*selective,{event(13,3,Stage::review_restore_committed)}));
+    QCOMPARE(history.undo_count(),std::size_t(2));
+    const auto undoSelective=history.undo();
+    QVERIFY(undoSelective.has_value());
+    QVERIFY(history.acknowledge(*undoSelective,{event(14,3,Stage::review_veto_committed)}));
+    QCOMPARE(history.redo_count(),std::size_t(1));
+    const auto alternate=history.restore({1});
+    QVERIFY(alternate.has_value());
+    QVERIFY((alternate->retained_in_original_order==std::vector<Id>{1,2}));
+    QVERIFY(history.acknowledge(*alternate,{event(15,1,Stage::review_restore_committed)}));
+    QCOMPARE(history.redo_count(),std::size_t(0));
+    QCOMPARE(history.undo_count(),std::size_t(2));
+    QVERIFY(p.ingest(event(16,4,Stage::candidate_started)));
+    QVERIFY(!history.current()); // external owner change: no stale history commands
+    QVERIFY(!history.undo());
+    QVERIFY(p.begin({31,2},{click,hum}));
+    QVERIFY(!history.current());
 }
 
 void NumericFocusTest::autoHealNativeConfirmationReceiptIsSingleUseAndScoped()

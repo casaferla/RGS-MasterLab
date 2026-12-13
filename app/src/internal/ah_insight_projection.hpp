@@ -245,6 +245,28 @@ public:
         *this=std::move(trial);
         return true;
     }
+    [[nodiscard]] std::optional<Id> revision(RunKey key) const {
+        if(!owner_ || *owner_!=key)return std::nullopt;
+        return sequence_;
+    }
+    // Retained or recoverable intervention entries in original operation order.
+    // Diagnostic evidence and uncommitted candidates do not enter a replay.
+    [[nodiscard]] std::optional<std::vector<Entry>> review_entries(RunKey key) const {
+        if(!owner_ || *owner_!=key)return std::nullopt;
+        std::vector<Entry> result;
+        for(const auto& e:latest_) {
+            if(e.event.stage==Stage::intervention_applied ||
+                e.event.stage==Stage::review_restore_committed ||
+                e.event.stage==Stage::review_veto_committed)result.push_back(e);
+        }
+        return result;
+    }
+    [[nodiscard]] bool has_running_work(RunKey key) const {
+        if(!owner_ || *owner_!=key)return true;
+        return std::any_of(latest_.begin(),latest_.end(),[](const Entry& e){
+            return starts(e.event.stage);
+        });
+    }
     [[nodiscard]] const std::vector<Event>& trace() const { return trace_; }
 private:
     std::optional<RunKey> owner_;
