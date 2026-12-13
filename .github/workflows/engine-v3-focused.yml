@@ -375,6 +375,33 @@ jobs:
           foreach ($case in @('anchor','gain-only','translated')) {
             if (!(Select-String -Quiet -SimpleMatch "V3_MATCHED_NATIVE case=$case measured=1" $report)) { throw "V3_MATCHED_NATIVE_MEASUREMENT_MISSING: $case" }
           }
+      - name: Exercise local WAV intake with synthetic transport only (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          $manifest=ctest --test-dir build-v3-native -C Release --show-only=json-v1 -R '^rgsml_l3_m10_p2_real_native_product_tests${{ github.sha }}
+          path: build-v3-native/v3-host-receipt-qtest.txt
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: v3-native-dsp-${{ matrix.os }}-${{ github.sha }}
+          path: build-v3-native/Testing/Temporary/LastTest.log
+          if-no-files-found: ignore
+ | Out-String | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $manifest.tests.Count -ne 1) { throw 'V3_PRIVATE_WAV_TARGET_MISSING' }
+          $exe=$manifest.tests[0].command[0]
+          $env:PATH="$env:GITHUB_WORKSPACE/6.8.3/msvc2022_64/bin;$env:PATH"
+          python tools/qualification/engine_v3/run_private_music_corpus.py smoke --exe "$exe" --output build-v3-native/v3-synthetic-wav-smoke --timeout 900
+          if ($LASTEXITCODE -ne 0) { throw 'V3_PRIVATE_WAV_SMOKE_FAILED' }
+      - uses: actions/upload-artifact@v4
+        if: always() && runner.os == 'Windows'
+        with:
+          name: v3-synthetic-wav-smoke-${{ github.sha }}
+          path: build-v3-native/v3-synthetic-wav-smoke/*.txt
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         if: always() && runner.os == 'Windows'
         with:
