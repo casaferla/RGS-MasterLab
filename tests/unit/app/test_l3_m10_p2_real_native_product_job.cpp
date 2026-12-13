@@ -1829,6 +1829,9 @@ private slots:
         QTest::newRow("all-domain-seven-axis-third-all-improving-control")<<true<<true<<false<<63391;
         QTest::newRow("all-domain-seven-axis-third-pair-diagnostic")<<true<<true<<false<<112031;
         QTest::newRow("all-domain-seven-axis-third-mixed-diagnostic")<<true<<true<<false<<243103;
+        QTest::newRow("all-domain-seven-axis-first-recalibrated")<<true<<true<<false<<274847;
+        QTest::newRow("all-domain-seven-axis-holdout-recalibrated")<<true<<true<<false<<275871;
+        QTest::newRow("all-domain-seven-axis-third-recalibrated")<<true<<true<<false<<308639;
     }
     void v3NativeJointKnownGainCompressor() {
         namespace m10=a::m10_frozen;
@@ -1851,6 +1854,7 @@ private slots:
         const bool thirdBank=(nonlinear&32768)!=0;
         const bool pairDiagnostic=(nonlinear&65536)!=0;
         const bool mixedDiagnostic=(nonlinear&131072)!=0;
+        const bool recalibrate=(nonlinear&262144)!=0;
         auto base=canonical_fixture(false,retainedMbeq||(transientRich&&!retainedPeq));QVERIFY(base);
         if(retainedPeq){
             const auto band=dsp::EqBandParameters::create(uuid("be000000-0000-4000-8000-000000000794"),
@@ -1988,7 +1992,7 @@ private slots:
             oracle->chain,oracle->bindings,*block.value());QVERIFY(goldRequest);
         const auto gold=render::render_preview(*goldRequest.value(),*base->registry);QVERIFY(gold);
         const std::string fixtureBase=sevenAxes?(holdout?(measuredControl?"v3-seven-axis-holdout-all-control":"v3-seven-axis-holdout-predictive"):allImproving?"v3-seven-axis-all-control":measuredControl?"v3-seven-axis-control":"v3-seven-axis-predictive"):allDomains?(measuredControl?"v3-all-domain-control":"v3-all-domain-predictive"):holdout?(measuredControl?"v3-stereo-holdout-control":"v3-stereo-holdout-predictive"):measuredControl?"v3-joint-stereo-measured-control":reduceModel?"v3-joint-stereo-reduced":reflectProbe?"v3-joint-stereo-reflected":anchorRecovery?"v3-joint-stereo-anchor-recovery":stereoBandLimited?"v3-joint-stereo-bandlimited":stereoContraction?"v3-joint-stereo-contraction":stereoActuator?"v3-joint-stereo-actuator":nonlinear==5?"v3-joint-stereo-ts":nonlinear==6?"v3-joint-stereo-deq":nonlinear==7?"v3-joint-stereo-peq-deq-ts":nonlinear==1?"v3-joint-retained-ts":nonlinear==2?"v3-joint-retained-deq":nonlinear==3?"v3-joint-retained-peq-deq-ts":retainedMbeq?"v3-joint-retained-mbeq":retainedPeq?"v3-joint-retained-peq":transientRich?"v3-joint-transient-rich":"v3-joint-gain-compressor";
-        const std::string fixture=fixtureBase+(thirdBank?"-third":"")+(pairDiagnostic?"-pair-diagnostic":"")+(mixedDiagnostic?"-mixed":"");
+        const std::string fixture=fixtureBase+(thirdBank?"-third":"")+(pairDiagnostic?"-pair-diagnostic":"")+(mixedDiagnostic?"-mixed":"")+(recalibrate?"-recalibrated":"");
         const a::OfflineProductOwnerStamp stamp{81U,82U,83U,fixture,"source",fixture,"reference"};
         const auto common=a::build_current_native_common_analysis_spec(48000,48000,true);
         QVERIFY(common);
@@ -2165,9 +2169,9 @@ private slots:
                 QVERIFY(std::abs(c.threshold_dbfs()-(-20.0-radii[1]))<1e-8);
                 QCOMPARE(c.ratio(),1.5);
             }
-            const auto pairReserve=(std::max)(diagnosticPairs.size()+(negativeAxis?1U:0U),reflectProbe?std::size_t{1}:std::size_t{0});
+            const auto pairReserve=(std::max)(diagnosticPairs.size()+(negativeAxis?1U:0U),(reflectProbe||recalibrate)?std::size_t{1}:std::size_t{0});
             const auto result=v3::run_multi_secant_round(*base,*stereoCenter,*stereoInv,radii,allow,owners,*pair.value(),
-                *fixed,spec,generation,amount,requested,0.0,nullptr,alternatives,reflectProbe,reduceModel,measuredControl,allImproving,diagnosticPairs,negativeAxis);
+                *fixed,spec,generation,amount,requested,0.0,nullptr,alternatives,reflectProbe,reduceModel,measuredControl,allImproving,diagnosticPairs,negativeAxis,recalibrate);
             QVERIFY(result&&!result->authorizes_apply()&&result->active_retained==(sevenAxes?0U:allDomains?2U:3U));
             const auto& rr=result->result;
             QVERIFY(rr.claims>=1U&&rr.claims<=axes+2U+alternatives.size()+pairReserve&&rr.trials.size()==rr.claims);
@@ -2274,9 +2278,21 @@ private slots:
                     d.rms_standardized_interaction[2].value_or(-1.0),d.rms_standardized_interaction[3].value_or(-1.0));
             }
             if(pairDiagnostic)qInfo("V3_PAIR_DIAGNOSTIC_SUMMARY case=%d pairs=%zu attempts=%zu",nonlinear,result->pair_diagnostics.size(),pairAttempts);
+            if(!recalibrate)QVERIFY(!result->recalibrated_nomination&&!result->recalibration_attempted&&!result->recalibration_admitted);
+            QVERIFY(!result->recalibration_admitted||result->recalibration_attempted);
+            if(result->recalibration_attempted){
+                QVERIFY(result->recalibrated_nomination&&result->nomination);
+                QCOMPARE(result->reflection_attempts,std::size_t{0});
+                QVERIFY(result->recalibrated_nomination->projections<=16U*axes);
+                QVERIFY(result->recalibrated_nomination->predicted<result->recalibrated_nomination->best_observed);
+            }
+            if(recalibrate)qInfo("V3_RECALIBRATION case=%d nominated=%d attempted=%d admitted=%d predicted=%.17g best=%.17g",
+                nonlinear,result->recalibrated_nomination?1:0,result->recalibration_attempted?1:0,result->recalibration_admitted?1:0,
+                result->recalibrated_nomination?result->recalibrated_nomination->predicted:-1.0,
+                result->recalibrated_nomination?result->recalibrated_nomination->best_observed:-1.0);
             if(rr.selected)QVERIFY(*rr.selected<rr.trials.size()-pairAttempts-negativeAttempts);
             if(result->nomination){
-                QCOMPARE(rr.claims,result->anchor_attempts+axes+1U+result->reflection_attempts+pairAttempts+negativeAttempts);
+                QCOMPARE(rr.claims,result->anchor_attempts+axes+1U+result->reflection_attempts+pairAttempts+negativeAttempts+(result->recalibration_attempted?1U:0U));
                 for(std::size_t j=0;j<result->probe_signs.size();++j)if(result->probe_signs[j]<0)
                     QVERIFY(result->nomination->fractions[j]<=0.0);
                 QVERIFY(result->nomination->fractions.size()==axes&&result->nomination->projections<=16U*result->modeled_axes.size());
