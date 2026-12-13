@@ -692,10 +692,17 @@ void ProjectSessionViewModel::set_reference_region_view_model(
 bool ProjectSessionViewModel::private_rp_prepared_replacement_available(
     const std::shared_ptr<const render::RenderResult>& predecessor) const
 {
+    return private_rp_replacement_preflight(predecessor,false);
+}
+
+bool ProjectSessionViewModel::private_rp_replacement_preflight(
+    const std::shared_ptr<const render::RenderResult>& predecessor,
+    bool requireRuntimeRestoration) const
+{
     if(QThread::currentThread()!=thread()||m18ProjectOperationActive_||
        isCommittingProjectOpen_||degraded_||!source_||!source_->source_resource()||
        !previewController_||!masteringChainState_||!playback_||
-       !predecessor||predecessor->runtime_restore_candidate()||
+       !predecessor||predecessor->runtime_restore_candidate()!=requireRuntimeRestoration||
        !m18ProjectOpenBatchBegin_||!m18ProjectSaveBatchBegin_||
        !m18CanonicalEpochProbe_||
        manualTransferHistory_||m12RetiredReplayIdentity_||

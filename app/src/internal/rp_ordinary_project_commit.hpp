@@ -2,6 +2,7 @@
 #include "../project_session_view_model.hpp"
 #include "../mastering_preview_controller.hpp"
 #include "rp_dc_repair_coordinator.hpp"
+#include "rp_dc_review_candidate.hpp"
 #include <QSignalBlocker>
 
 namespace rgsml::app::internal {
@@ -66,6 +67,95 @@ public:
         emit project.previewController_->changed();
         emit project.changed();
         if(!reconciled)return fail("RP_PROJECT_COMMIT_APPLIED_CONSUMER_RETIREMENT_FAILED");
+        return core::Status::success();
+    }
+
+    // Specialized, deliberately narrow first review commit. Only a
+    // materialization backed by a current real applied DC receipt can
+    // replace a restored predecessor. Ordinary install remains unchanged.
+    // The external owner must also establish explicit consent and all
+    // offline/terminal admission predicates; no Product UI call site yet.
+    [[nodiscard]] static core::Status commit_dc_veto(ProjectSessionViewModel& project,
+        RpDcReviewCandidate::Selector& selector,const SourceSelectionViewModel& source,
+        const RpDcReviewCandidate::Fanout& fanout,const RpDcReviewCandidate& candidate,
+        const RpDcReviewCandidate::Materialization& value,ah_insight::Projection& projection,
+        ah_insight::ReviewHistory& history,bool explicitOwnerChoice)
+    {
+        const auto fail=[](const char* reason){return core::Status::failure(core::Error{
+            core::ErrorCode::InvalidState,reason});};
+        if(QThread::currentThread()!=project.thread()||selector.thread()!=project.thread()||
+           source.thread()!=project.thread()||project.source_!=&source||
+           project.playback_!=selector.playback_||!explicitOwnerChoice||
+           !project.previewController_||project.previewController_->thread()!=project.thread()||
+           !history.owns_projection(projection)||
+           !candidate.current(selector,source,fanout,projection,value,true))
+            return fail("AH_DC_VETO_OWNER_OR_CONSENT");
+        const auto& predecessor=candidate.predecessor_;
+        const auto& replacement=value.carrier();
+        const auto epoch=fanout.current_owner_snapshot();
+        if(!epoch||epoch->epoch!=candidate.stamp_.owner_epoch||
+           !project.private_rp_replacement_preflight(predecessor,true)||
+           !project.m18CanonicalEpochProbe_(epoch->epoch)||
+           project.signalsBlocked()||project.previewController_->signalsBlocked()||
+           selector.signalsBlocked())
+            return fail("AH_DC_VETO_PROJECT_PREFLIGHT");
+        if(const auto ready=selector.preflight_inactive_rp_prepared_candidate(
+            candidate.raw_,predecessor,replacement);!ready)return ready;
+
+        // Bind the acknowledgement to the exact candidate plan, not to
+        // a caller-supplied event batch. Prepare it before taking M18.
+        const auto& plan=candidate.plan_;
+        const auto entry=projection.review_entry(plan.owner,candidate.recipe_.instance);
+        if(!entry||plan.sequence==(std::numeric_limits<ah_insight::Id>::max)())
+            return fail("AH_DC_VETO_EVENT_IDENTITY");
+        auto event=entry->event;
+        event.sequence=plan.sequence+1;
+        event.stage=ah_insight::Stage::review_veto_committed;
+        auto acknowledgement=history.prepare_acknowledgement(plan,{event});
+        if(!acknowledgement)return fail("AH_DC_VETO_HISTORY_PREFLIGHT");
+        const auto status=QStringLiteral("Restore review applied (runtime only)");
+        struct Scope final {
+            bool& active;
+            explicit Scope(bool& flag):active(flag){active=true;}
+            ~Scope(){active=false;}
+        } scope{project.m18ProjectOperationActive_};
+        bool installed=false,reconciled=false;
+        core::Status result=core::Status::success();
+        {
+            const QSignalBlocker selectorBlock{&selector};
+            const QSignalBlocker previewBlock{project.previewController_};
+            const QSignalBlocker projectBlock{&project};
+            result=fanout.with_exclusive_restore_commit(*epoch,[&]{
+                const auto child=selector.install_inactive_rp_prepared_candidate(
+                    candidate.raw_,predecessor,replacement);
+                if(!child)return child;
+                installed=true;
+                try {
+                    const bool retired=project.previewController_->private_rp_retire_previous_prepared_preview(
+                        predecessor,replacement);
+                    // Once the actual PCM is installed, acknowledge that
+                    // truth even if another consumer fails to retire.
+                    const bool published=history.publish_acknowledgement(std::move(*acknowledgement));
+                    if(retired&&published){
+                        project.invalidate_private_canonical_history();
+                        ++project.m12ProductOwnershipEpoch_;
+                        project.m12ExactReplayReadback_.reset();
+                        project.statusText_=status;
+                        reconciled=true;
+                    }
+                }catch(...){}
+                if(!reconciled)project.degraded_=true;
+                return child;
+            });
+            if(installed&&!result)project.degraded_=true;
+        }
+        if(installed){
+            emit selector.changed();
+            emit project.previewController_->changed();
+            emit project.changed();
+        }
+        if(!result)return result;
+        if(!installed||!reconciled)return fail("AH_DC_VETO_APPLIED_CONSUMER_RECONCILIATION_FAILED");
         return core::Status::success();
     }
 };

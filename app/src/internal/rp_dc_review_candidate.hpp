@@ -117,6 +117,7 @@ public:
             value.plan_==plan_ && value.carrier_ && value.carrier_->runtime_restore_candidate();
     }
 private:
+    friend class RpOrdinaryProjectCommit;
     RpDcReviewCandidate(Receipt receipt,Selector::RawSourceSnapshot raw,
         std::shared_ptr<const render::RenderResult> predecessor,dsp::RawDcObservationRequest stamp,
         ah_insight::DcReviewRecipe recipe,Projection projection,Plan plan)

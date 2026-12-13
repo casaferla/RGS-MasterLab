@@ -33,6 +33,9 @@ public:
         return revision_ && projection_.revision(owner_)==revision_ &&
             !projection_.has_running_work(owner_);
     }
+    [[nodiscard]] bool owns_projection(const Projection& projection) const noexcept {
+        return &projection_==&projection;
+    }
     [[nodiscard]] std::size_t undo_count() const {return current()?cursor_:0;}
     [[nodiscard]] std::size_t redo_count() const {return current()?decisions_.size()-cursor_:0;}
     [[nodiscard]] std::optional<Plan> veto(const Projection::BulkReviewSelection& selected) const {

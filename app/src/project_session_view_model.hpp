@@ -398,6 +398,9 @@ signals:
 
 private:
     friend class internal::RpOrdinaryProjectCommit;
+    [[nodiscard]] bool private_rp_replacement_preflight(
+        const std::shared_ptr<const render::RenderResult>& predecessor,
+        bool requireRuntimeRestoration) const;
     // Native archive already loaded by the public entry; never reacquire
     // the Project-operation guard or reread the selected path here.
     [[nodiscard]] bool open_loaded_ordinary_project(project::ProjectSnapshot* ordinary,

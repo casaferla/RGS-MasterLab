@@ -12765,12 +12765,47 @@ void ProjectSessionTest::rpOrdinaryProjectCommitRetiresPreviewWithOneEpoch()
     QVERIFY(projection.review_trash().empty());
     QCOMPARE(history.undo_count(),std::size_t(0));
     QVERIFY(!session.project.private_rp_prepared_replacement_available(predecessor));
-    // The existing ordinary install gate deliberately refuses a runtime
-    // restoration predecessor. Do not relax it to publish this offer.
-    QVERIFY(projection.begin({run.generation,2},{mapping}));
-    QVERIFY(!candidate->current(session.selector,session.source,fanout,projection,
+    // The ordinary install gate remains closed for runtime restoration.
+    // The specialized review path alone may consume this exact offer.
+    Projection stale=projection;
+    QVERIFY(stale.begin({run.generation,2},{mapping}));
+    QVERIFY(!candidate->current(session.selector,session.source,fanout,stale,
         *materialized.value(),true));
+    QVERIFY(!RpOrdinaryProjectCommit::commit_dc_veto(session.project,session.selector,
+        session.source,fanout,*candidate,*materialized.value(),projection,history,false));
+    ReviewHistory foreign(stale,{run.generation,2});
+    QVERIFY(!RpOrdinaryProjectCommit::commit_dc_veto(session.project,session.selector,
+        session.source,fanout,*candidate,*materialized.value(),projection,foreign,true));
+    QCOMPARE(fanout.current_owner_snapshot()->epoch,reviewEpoch);
+    QVERIFY(session.selector.prepared_realization_snapshot()==predecessor);
+    unsigned reviewNotifications=0;
+    bool reviewCoherent=true;
+    const auto reviewListener=QObject::connect(&session.selector,&Selector::changed,&session.selector,[&]{
+        ++reviewNotifications;
+        reviewCoherent=reviewCoherent&&
+            session.selector.prepared_realization_snapshot()==materialized.value()->carrier()&&
+            !session.selector.processed_available()&&
+            session.previewController->preview_status()==QStringLiteral("IDLE")&&
+            projection.review_trash().size()==1&&history.undo_count()==1&&
+            !session.project.can_save_project();
+    });
+    QVERIFY(RpOrdinaryProjectCommit::commit_dc_veto(session.project,session.selector,
+        session.source,fanout,*candidate,*materialized.value(),projection,history,true));
+    QObject::disconnect(reviewListener);
+    QCOMPARE(reviewNotifications,1U);
+    QVERIFY(reviewCoherent&&!session.project.degraded());
+    QCOMPARE(fanout.current_owner_snapshot()->epoch,reviewEpoch+1U);
+    QCOMPARE(fanout.current_owner_snapshot()->identity.source_generation,epoch->identity.source_generation);
+    QCOMPARE(fanout.current_owner_snapshot()->identity.project_generation,epoch->identity.project_generation);
+    QVERIFY(session.selector.raw_source_snapshot()->pcm==raw->pcm);
+    QCOMPARE(rp_native_pcm_sha256_v1(session.selector.prepared_realization_snapshot()->view()),
+        rp_native_pcm_sha256_v1(raw->pcm->view()));
     QVERIFY(!history.publish_acknowledgement(std::move(*prepared)));
+    QVERIFY(!RpOrdinaryProjectCommit::commit_dc_veto(session.project,session.selector,
+        session.source,fanout,*candidate,*materialized.value(),projection,history,true));
+    QCOMPARE(fanout.current_owner_snapshot()->epoch,reviewEpoch+1U);
+    QVERIFY(!session.project.private_rp_prepared_replacement_available(
+        session.selector.prepared_realization_snapshot()));
 }
 
 void ProjectSessionTest::rpRestorePhysicalEpochAdmitsOnePreparedChild()

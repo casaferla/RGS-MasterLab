@@ -20,7 +20,7 @@
 namespace rgsml::app {
 
 class PlaybackTransportViewModel;
-namespace internal { enum class RpPcmPhase; class RpPcmAllocationLease; class RpDcCorrectionCandidate; class RpDcReopenArchiveRequest; }
+namespace internal { enum class RpPcmPhase; class RpPcmAllocationLease; class RpDcCorrectionCandidate; class RpDcReopenArchiveRequest; class RpOrdinaryProjectCommit; }
 
 enum class AuditionTarget {
     PREPARED,
@@ -233,6 +233,7 @@ signals:
 
 private:
     friend class internal::RpDcCorrectionCandidate;
+    friend class internal::RpOrdinaryProjectCommit;
     friend class internal::RpDcReopenArchiveRequest;
     // Restricted prospective SOURCE adoption. Caller owns the exact archive,
     // both verified leased PCM owners and the checked physical Project/SOURCE batch.
