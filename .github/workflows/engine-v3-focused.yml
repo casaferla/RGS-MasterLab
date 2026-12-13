@@ -381,16 +381,7 @@ jobs:
         env:
           QT_QPA_PLATFORM: offscreen
         run: |
-          $manifest=ctest --test-dir build-v3-native -C Release --show-only=json-v1 -R '^rgsml_l3_m10_p2_real_native_product_tests${{ github.sha }}
-          path: build-v3-native/v3-host-receipt-qtest.txt
-          if-no-files-found: ignore
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: v3-native-dsp-${{ matrix.os }}-${{ github.sha }}
-          path: build-v3-native/Testing/Temporary/LastTest.log
-          if-no-files-found: ignore
- | Out-String | ConvertFrom-Json
+          $manifest=ctest --test-dir build-v3-native -C Release --show-only=json-v1 -R '^rgsml_l3_m10_p2_real_native_product_tests$' | Out-String | ConvertFrom-Json
           if ($LASTEXITCODE -ne 0 -or $manifest.tests.Count -ne 1) { throw 'V3_PRIVATE_WAV_TARGET_MISSING' }
           $exe=$manifest.tests[0].command[0]
           $env:PATH="$env:GITHUB_WORKSPACE/6.8.3/msvc2022_64/bin;$env:PATH"
