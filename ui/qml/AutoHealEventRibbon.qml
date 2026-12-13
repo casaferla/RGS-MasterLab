@@ -13,6 +13,9 @@ Item {
     readonly property string currentId: selectedId
     property string exitingId: ""
     property real exitProgress: 0
+    // Swipe C: independent elapsed-time fade and InCubic travel.
+    function swipeTravel(t) { return t*t*t }
+    function swipeOpacity(t) { return t<=0.35 ? 1 : Math.max(0,(1-t)/0.65) }
     property bool animateDisplacement: false
     property bool resetting: false
     property bool initialized: false
@@ -116,7 +119,7 @@ Item {
         property: "exitProgress"
         from: 0; to: 1
         duration: 350
-        easing.type: Easing.InCubic
+        easing.type: Easing.Linear // elapsed fraction; travel itself is InCubic
         onFinished: root.finishExit()
     }
     ColumnLayout {
@@ -165,8 +168,8 @@ Item {
                     readonly property bool leaving: root.exitingId===instanceId
                     readonly property bool dynamicActive: working && !leaving
                         && root.visible && root.selectedId===instanceId && !flick.moving && !scroll.running
-                    y: leaving ? -height*root.exitProgress : 0
-                    opacity: leaving ? 1-root.exitProgress : 1
+                    y: leaving ? -(height+1)*root.swipeTravel(root.exitProgress) : 0
+                    opacity: leaving ? root.swipeOpacity(root.exitProgress) : 1
                     AutoHealDiagram {
                         anchors.fill: parent
                         instanceId: parent.instanceId
