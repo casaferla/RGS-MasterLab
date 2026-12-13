@@ -196,9 +196,53 @@ def verify_recalibration(rows, base_case, case):
                       extra_prediction_error_percent=100.0*abs(predicted-actual)/actual if actual else None)
     return result
 
+def compare_radius_arms(report, narrow, wide):
+    cases = (narrow, wide)
+    records, unavailable = {}, set()
+    for line in report.splitlines():
+        fixed = re.search(r"\bV3_STEREO_ACTUATOR case=(\d+) unavailable=fixed", line)
+        if fixed and int(fixed[1]) in cases:
+            unavailable.add(int(fixed[1]))
+        match = re.search(r"\bV3_V2_MATCHED_REFINEMENT case=(\d+) engine=(V2|V3) (.*)", line)
+        if not match or int(match[1]) not in cases:
+            continue
+        key = (int(match[1]), match[2])
+        require(key not in records, f"duplicate matched refinement {key}")
+        row = dict(re.findall(r"(\w+)=([^\s]+)", match[3]))
+        require(int(row["cap"]) == 10 and 0 <= int(row["receipts"]) <= int(row["claims"]) <= 10
+                and 0 <= int(row["fresh"]) <= 1 and int(row["verified"]) in (0, 1)
+                and int(row["elapsed_us"]) >= 0, "matched refinement accounting")
+        if row["verified"] == "1":
+            require(row["fresh"] == "1", "verified result without fresh replay")
+            number(row, "Jbalanced")
+            number(row, "Jdiagnostic")
+        records[key] = row
+    if unavailable:
+        require(unavailable == set(cases) and not records, "radius variant changed Fixed availability")
+        return {"narrow": narrow, "wide": wide, "status": "fixed_unavailable"}
+    require(len(records) == 4, "incomplete radius comparison")
+    before, after = records[narrow, "V2"], records[wide, "V2"]
+    for key in ("claims", "receipts", "fresh", "verified"):
+        require(before[key] == after[key], f"V2 comparator changed {key}")
+    if before["verified"] == "1":
+        for key in ("Jbalanced", "Jdiagnostic"):
+            require(math.isclose(number(before, key), number(after, key), rel_tol=1e-8, abs_tol=1e-10),
+                    f"V2 comparator changed {key}")
+    def result(row):
+        return dict(claims=int(row["claims"]), receipts=int(row["receipts"]),
+                    fresh=int(row["fresh"]), verified=int(row["verified"]),
+                    balanced=number(row, "Jbalanced") if row["verified"] == "1" else None,
+                    diagnostic=number(row, "Jdiagnostic") if row["verified"] == "1" else None,
+                    elapsed_us=int(row["elapsed_us"]))
+    return {"narrow": narrow, "wide": wide, "status": "measured",
+            "v2_narrow": result(before), "v2_wide": result(after),
+            "v3_narrow": result(records[narrow, "V3"]), "v3_wide": result(records[wide, "V3"])}
+
 def main():
     report = Path(sys.argv[1]).read_text(encoding="utf-8-sig")
     rows = parse(report)
+    for narrow, wide in ((8925471,42479903),(8926495,42480927)):
+        print("V3_RADIUS_MATCHED_DIAGNOSTIC " + json.dumps(compare_radius_arms(report, narrow, wide), sort_keys=True, allow_nan=False))
     for p, c in PAIRS:
         result = assess(p, c, rows[p], rows[c])
         print("V3_MATCHED_DOMAIN_DIAGNOSTIC " + json.dumps(result, sort_keys=True, allow_nan=False))
