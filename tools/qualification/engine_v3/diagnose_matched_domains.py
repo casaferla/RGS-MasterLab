@@ -23,6 +23,7 @@ def require(condition, message):
 
 def parse(report):
     rows = {case: {} for pair in PAIRS for case in pair}
+    rows[112031] = {}
     for line in report.splitlines():
         match = PATTERN.search(line)
         if not match:
@@ -124,12 +125,38 @@ def assess(p, c, pred, control):
                 predictive_loudness_regression=delta["L"] > 0.0,
                 predictive_pareto_dominated=all(delta[k] >= 0.0 for k in DOMAINS) and any(delta[k] > 0.0 for k in DOMAINS))
 
+def verify_pair_arm(rows):
+    baseline, diagnostic = rows[46495], rows[112031]
+    a, b = outcome(baseline), outcome(diagnostic)
+    if "unavailable" in a or "unavailable" in b:
+        require("unavailable" in a and "unavailable" in b, "pair arm availability mismatch")
+        return {"status": "fixed_unavailable"}
+    base_claims, extra_claims = int(a["claims"]), int(b["claims"]) - int(a["claims"])
+    require(0 <= extra_claims <= 6, "pair arm budget mismatch")
+    for key in ("selected", "fresh", "verified", "nominated"):
+        require(a[key] == b[key], f"pair arm selection mismatch {key}")
+    require(math.isclose(float(a["Jbalanced"]), float(b["Jbalanced"]), rel_tol=1e-10, abs_tol=1e-12)
+            or (int(a["selected"]) < 0 and int(b["selected"]) < 0), "pair arm selected cost mismatch")
+    for i in range(base_claims):
+        pa, pb = baseline["trial", i], diagnostic["trial", i]
+        for key in ("measured", "admitted"):
+            require(pa[key] == pb[key], "pair arm shared prefix mismatch")
+        if pa["measured"] == "1":
+            require(math.isclose(number(pa, "Jbalanced"), number(pb, "Jbalanced"), rel_tol=1e-10, abs_tol=1e-12),
+                    "pair arm shared score mismatch")
+        if pa["admitted"] == "1":
+            da, db = selected_costs(baseline, i), selected_costs(diagnostic, i)
+            for key in DOMAINS:
+                require(math.isclose(da[key], db[key], rel_tol=1e-10, abs_tol=1e-12), "pair arm shared domain mismatch")
+    return {"status": "selection_preserved", "base_claims": base_claims, "extra_claims": extra_claims}
+
 def main():
     report = Path(sys.argv[1]).read_text(encoding="utf-8-sig")
     rows = parse(report)
     for p, c in PAIRS:
         result = assess(p, c, rows[p], rows[c])
         print("V3_MATCHED_DOMAIN_DIAGNOSTIC " + json.dumps(result, sort_keys=True, allow_nan=False))
+    print("V3_PAIR_ARM_ISOLATION " + json.dumps(verify_pair_arm(rows), sort_keys=True, allow_nan=False))
 
 if __name__ == "__main__":
     main()
