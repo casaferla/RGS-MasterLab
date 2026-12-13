@@ -265,10 +265,10 @@ jobs:
           foreach ($case in @(5,6,7)) {
             if (!(Select-String -Quiet -SimpleMatch "V3_MULTI_SECANT case=$case claims=" $report)) { throw "V3_MULTI_SECANT_MISSING: $case" }
           }
-          foreach ($case in @(4511,5023,12703,13215,29599,13727,30623,46495,63391,112031,243103,274847,275871,308639,536991,553887,538015,554911,1585567,3682719,3699615,7352735,7369631)) {
+          foreach ($case in @(4511,5023,12703,13215,29599,13727,30623,46495,63391,112031,243103,274847,275871,308639,536991,553887,538015,554911,1585567,3682719,3699615,7352735,7369631,8925471)) {
             if (!(Select-String -Quiet -SimpleMatch "V3_ALL_DOMAIN_GATE case=$case " $report)) { throw "V3_ALL_DOMAIN_GATE_MISSING: $case" }
           }
-          foreach ($case in @(15,31,47,111,239,495,1007,1519,2031,4511,5023,12703,13215,29599,13727,30623,46495,63391,112031,243103,274847,275871,308639,536991,553887,538015,554911,1585567,3682719,3699615,7352735,7369631)) {
+          foreach ($case in @(15,31,47,111,239,495,1007,1519,2031,4511,5023,12703,13215,29599,13727,30623,46495,63391,112031,243103,274847,275871,308639,536991,553887,538015,554911,1585567,3682719,3699615,7352735,7369631,8925471)) {
             if (!(Select-String -Quiet -SimpleMatch "V3_STEREO_ACTUATOR_GATE case=$case " $report)) { throw "V3_STEREO_ACTUATOR_GATE_MISSING: $case" }
             if (!(Select-String -Quiet -SimpleMatch "V3_STEREO_ACTUATOR case=$case " $report)) { throw "V3_STEREO_ACTUATOR_OUTCOME_MISSING: $case" }
             if (!(Select-String -Quiet -SimpleMatch "V3_STEREO_ACTUATOR case=$case unavailable=fixed" $report)) {
@@ -307,6 +307,11 @@ jobs:
           foreach ($case in @(7352735,7369631)) {
             if (!(Select-String -Quiet -SimpleMatch "V3_P2_DRIVE_STRESS case=$case " $report)) { throw "V3_DRIVE_STRESS_MISSING: $case" }
             if (!(Select-String -Quiet -SimpleMatch "V3_STEREO_ACTUATOR case=$case " $report)) { throw "V3_DRIVE_OUTCOME_MISSING: $case" }
+          }
+          if (!(Select-String -Quiet -SimpleMatch 'V3_STEREO_ACTUATOR case=8925471 unavailable=fixed' $report)) {
+            foreach ($engine in @('V2','V3')) {
+              if (!(Select-String -Quiet -SimpleMatch "V3_V2_MATCHED_REFINEMENT case=8925471 engine=$engine cap=10 " $report)) { throw "V3_V2_REFINEMENT_MISSING: $engine" }
+            }
           }
           python tools/qualification/engine_v3/diagnose_matched_domains.py "$report"
           if ($LASTEXITCODE -ne 0) { throw 'V3_MATCHED_DOMAIN_DIAGNOSTIC_FAILED' }
