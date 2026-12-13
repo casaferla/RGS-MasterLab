@@ -48,3 +48,15 @@ La prova è un confronto matched-refinement con anchor comune, non una prova
 end-to-end di AutoMatch. Un costo Fixed non valido o un dominio non correttivo
 rende la coppia indisponibile per questo esperimento; non indica successo o
 fallimento qualitativo di V3.
+
+## Corpus non uniforme (manifest facoltativo)
+Se non disponi di tre master per ogni brano, non duplicare i file per riempire lo schema. Puoi usare un piano JSON locale con percorsi relativi alla cartella WAV. Esempio minimo (solo esempio di formato, non numerosità sufficiente per validazione):
+
+```json
+{"schema":"rgsml.v3.corpus-plan/1","tracks":[
+  {"id":"01","partition":"development","prepared":"mix1.wav","references":[{"id":"BANDLAB","file":"master1.wav"},{"id":"MATCHERING","file":"master2.wav"}]},
+  {"id":"02","partition":"holdout","prepared":"mix2.wav","references":[{"id":"ORIGINAL","file":"master3.wav"}]}
+]}
+```
+
+Aggiungere `--manifest "D:\PrivateCorpus\plan.json"` al comando precedente. Dichiarare tutti i brani e i riferimenti prima delle prove; non spostare versioni dello stesso mix in partizioni diverse. I riferimenti Matchering originali non servono, se il master risultante è disponibile e corrisponde al premaster. Il programma controlla percorsi e duplicati esatti prima di avviare entrambe le partizioni; non può garantire indipendenza musicale o riconoscere tutte le copie ricodificate. Il riepilogo contiene solo identificativi anonimi e risultati, non percorsi o hash dei WAV. Non condividere il manifest se contiene nomi privati.

@@ -212,6 +212,99 @@ def selftest_summary():
     print("V3_PRIVATE_CORPUS_SUMMARY_SELFTEST_OK")
 
 
+def manifest_pairs(root, manifest):
+    # Explicit, complete plan declared before either partition is analyzed.
+    root = root.resolve()
+    try:
+        plan = json.loads(manifest.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        raise ValueError("unreadable corpus manifest") from None
+    require(isinstance(plan, dict) and set(plan) == {"schema", "tracks"}
+            and plan["schema"] == "rgsml.v3.corpus-plan/1"
+            and isinstance(plan["tracks"], list), "invalid corpus manifest schema")
+    require(2 <= len(plan["tracks"]) <= 100, "manifest requires 2–100 tracks")
+    result = {"development": [], "holdout": []}
+    seen_tracks, seen_paths = set(), set()
+    def file_for(relative):
+        require(isinstance(relative, str) and relative and not Path(relative).is_absolute()
+                and not Path(relative).drive, "expected relative WAV path")
+        p = (root / relative).resolve()
+        require(p.is_relative_to(root) and p.suffix.lower() == ".wav" and p.is_file(),
+                "invalid or absent local WAV")
+        require(p not in seen_paths, "WAV path reused in corpus plan")
+        seen_paths.add(p)
+        return p
+    for track in plan["tracks"]:
+        require(isinstance(track, dict) and set(track) ==
+                {"id", "partition", "prepared", "references"}, "invalid track record")
+        tid, part, refs = track["id"], track["partition"], track["references"]
+        require(isinstance(tid, str) and re.fullmatch(r"[0-9]{2,3}", tid)
+                and tid not in seen_tracks, "invalid or repeated anonymous track ID")
+        require(isinstance(part, str) and part in result, "invalid track partition")
+        require(isinstance(refs, list) and 1 <= len(refs) <= 20, "invalid reference count")
+        seen_tracks.add(tid)
+        p = file_for(track["prepared"])
+        seen_refs = set()
+        for ref in refs:
+            require(isinstance(ref, dict) and set(ref) == {"id", "file"}, "invalid reference record")
+            rid = ref["id"]
+            require(isinstance(rid, str)
+                    and re.fullmatch(r"(?:ORIGINAL|BANDLAB|MATCHERING|OTHER)(?:_[A-Z0-9]{1,8})?", rid)
+                    and rid not in seen_refs, "invalid or repeated anonymous reference ID")
+            seen_refs.add(rid)
+            r = file_for(ref["file"])
+            require(not p.samefile(r), "prepared/reference must be distinct files")
+            result[part].append((tid, rid, p, r))
+    require(all(result.values()), "both partitions require at least one track")
+    # Reject aliases (hard links) and byte-identical assets across distinct file
+    # entries before execution. Digests and paths remain strictly local.
+    digests = set()
+    for p in sorted(seen_paths):
+        digest = sha256_file(p)
+        require(digest not in digests, "duplicate WAV bytes in corpus plan")
+        digests.add(digest)
+    return result
+
+
+def selftest_manifest():
+    with tempfile.TemporaryDirectory(prefix="rgs-v3-plan-") as directory:
+        root = Path(directory)
+        for i in range(5):
+            (root / f"{i}.wav").write_bytes(bytes([i]))
+        tracks = [
+            {"id": "01", "partition": "development", "prepared": "0.wav",
+             "references": [{"id": "BANDLAB", "file": "1.wav"},
+                            {"id": "MATCHERING", "file": "2.wav"}]},
+            {"id": "02", "partition": "holdout", "prepared": "3.wav",
+             "references": [{"id": "ORIGINAL", "file": "4.wav"}]}]
+        plan = root / "plan.json"
+        def load():
+            write_json(plan, {"schema": "rgsml.v3.corpus-plan/1", "tracks": tracks})
+            return manifest_pairs(root, plan)
+        result = load()
+        require(len(result["development"]) == 2 and len(result["holdout"]) == 1,
+                "variable corpus plan selftest failed")
+        def refuses(reason):
+            try:
+                load()
+            except ValueError as exc:
+                require(str(exc) == reason, "unexpected manifest refusal")
+            else:
+                raise ValueError("invalid manifest accepted")
+        tracks[1]["id"] = "01"
+        refuses("invalid or repeated anonymous track ID")
+        tracks[1]["id"] = "02"
+        tracks[1]["references"][0]["file"] = "1.wav"
+        refuses("WAV path reused in corpus plan")
+        tracks[1]["references"][0]["file"] = "4.wav"
+        (root / "4.wav").write_bytes(b"\x01")
+        refuses("duplicate WAV bytes in corpus plan")
+        (root / "4.wav").write_bytes(b"\x04")
+        tracks[1]["partition"] = "development"
+        refuses("both partitions require at least one track")
+    print("V3_PRIVATE_CORPUS_MANIFEST_SELFTEST_OK")
+
+
 def run_corpus(args):
     profiles = tuple(PROFILES) if args.profile == "both" else (args.profile,)
     require(args.partition != "holdout" or args.profile != "both",
@@ -220,21 +313,29 @@ def run_corpus(args):
             "holdout requires an explicit frozen policy identifier")
     require(re.fullmatch(r"[A-Za-z0-9._-]{1,80}", args.policy_id) is not None
             if args.policy_id else True, "invalid anonymous policy identifier")
-    pairs = []
-    for track in PARTITIONS[args.partition]:
-        p = args.corpus / (track + "_PREPARED.wav")
-        require(p.is_file(), "missing " + track + "_PREPARED.wav")
-        for ref in REFERENCES:
-            r = args.corpus / (track + "_REF_" + ref + ".wav")
-            require(r.is_file(), "missing " + track + "_REF_" + ref + ".wav")
-            require(not p.samefile(r), "prepared/reference must be distinct files")
-            pairs.append((track, ref, p, r))
+    if args.manifest:
+        plan = manifest_pairs(args.corpus, args.manifest)
+        pairs = plan[args.partition]
+        anonymous_plan = {part: [[track, ref] for track, ref, _, _ in rows]
+                          for part, rows in plan.items()}
+    else:
+        pairs = []
+        for track in PARTITIONS[args.partition]:
+            p = args.corpus / (track + "_PREPARED.wav")
+            require(p.is_file(), "missing " + track + "_PREPARED.wav")
+            for ref in REFERENCES:
+                r = args.corpus / (track + "_REF_" + ref + ".wav")
+                require(r.is_file(), "missing " + track + "_REF_" + ref + ".wav")
+                require(not p.samefile(r), "prepared/reference must be distinct files")
+                pairs.append((track, ref, p, r))
+        anonymous_plan = {part: [[track, ref] for track in tracks for ref in REFERENCES]
+                          for part, tracks in PARTITIONS.items()}
     args.output.mkdir(parents=True, exist_ok=False)
     summary = {"schema": "rgsml.v3.private-corpus/2", "partition": args.partition,
                "policy_id": args.policy_id, "scope": "matched_refinement_not_full_automatch",
                "provenance": {"executable_sha256": sha256_file(args.exe),
                               "runner_sha256": sha256_file(Path(__file__))},
-               "records": []}
+               "anonymous_plan": anonymous_plan, "records": []}
     failed = False
     for track, ref, p, r in pairs:
         for profile in profiles:
@@ -278,6 +379,7 @@ def write_synthetic_wav(path, rate=48000, seconds=18):
 
 def smoke(args):
     selftest_summary()
+    selftest_manifest()
     args.output.mkdir(parents=True, exist_ok=False)
     with tempfile.TemporaryDirectory(prefix="rgs-v3-synthetic-") as directory:
         p = Path(directory) / "prepared.wav"
@@ -314,6 +416,7 @@ def main():
         mode.add_argument("--timeout", type=int, default=3600)
         if name == "run":
             mode.add_argument("--corpus", required=True, type=Path)
+            mode.add_argument("--manifest", type=Path, help="optional explicit local corpus plan")
             mode.add_argument("--partition", choices=tuple(PARTITIONS), required=True)
             mode.add_argument("--profile", choices=(*PROFILES, "both"), default="both")
             mode.add_argument("--policy-id", default="")
