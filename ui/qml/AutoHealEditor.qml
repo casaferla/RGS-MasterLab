@@ -5,6 +5,10 @@ import QtQuick.Layouts
 Rectangle {
     id: editor
     property bool detached: false
+    property real breath: 0.45
+    function insightViewportMetrics() {
+        return insightTape.viewportMetrics()
+    }
     signal dockToggleRequested()
     property var waveformModel: null
     property var dcModel: null
@@ -229,6 +233,7 @@ Rectangle {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                         Layout.minimumHeight: 18
+                        breath: editor.breath
                         primaryKey: editor.insightKey
                         contextAvailable: editor.showDcContext
                         accent: editor.accent
