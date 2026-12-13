@@ -26,7 +26,7 @@ enum class Stage {
     observation_started, observation_significant, observation_discarded,
     candidate_started, candidate_rejected, intervention_applied,
     verification_started, verification_significant, verification_discarded,
-    safety_suspended, review_veto_committed
+    safety_suspended, review_veto_committed, review_restore_committed
 };
 struct Mapping {
     std::string diagram;
@@ -67,7 +67,10 @@ inline bool transition(Stage from, Stage to) {
         return to==Stage::verification_significant || to==Stage::verification_discarded ||
             to==Stage::safety_suspended;
     case Stage::intervention_applied:
+    case Stage::review_restore_committed:
         return to==Stage::review_veto_committed;
+    case Stage::review_veto_committed:
+        return to==Stage::review_restore_committed;
     default: return false;
     }
 }
@@ -115,6 +118,15 @@ public:
     [[nodiscard]] std::vector<Entry> visible() const {
         std::vector<Entry> result;
         for(const auto& e:latest_)if(!removed(e.event.stage))result.push_back(e);
+        return result;
+    }
+    // Only acknowledged user vetoes are recoverable. Automatic candidate
+    // rejection, safety suspension and discarded observations never enter.
+    // Restoration is an owner-acknowledged result, not a local audio command.
+    [[nodiscard]] std::vector<Entry> review_trash() const {
+        std::vector<Entry> result;
+        for(const auto& e:latest_)
+            if(e.event.stage==Stage::review_veto_committed)result.push_back(e);
         return result;
     }
     [[nodiscard]] const std::vector<Event>& trace() const { return trace_; }
