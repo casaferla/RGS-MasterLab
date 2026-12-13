@@ -13,6 +13,7 @@ MARKERS = {
     "V3_STEREO_DOMAIN_LOSS": "domain",
     "V3_STEREO_ACTUATOR_MODEL": "model",
     "V3_PROJECTED_DOMAINS": "projection",
+    "V3_RECALIBRATION": "recalibration",
 }
 PATTERN = re.compile(r"\b(" + "|".join(sorted(MARKERS, key=len, reverse=True)) + r") case=(\d+) (.*)")
 DOMAINS = ("T", "D", "S", "L")
@@ -25,6 +26,8 @@ def parse(report):
     rows = {case: {} for pair in PAIRS for case in pair}
     rows[112031] = {}
     rows[243103] = {}
+    for case in (274847,275871,308639):
+        rows[case] = {}
     for line in report.splitlines():
         match = PATTERN.search(line)
         if not match:
@@ -151,6 +154,43 @@ def verify_pair_arm(rows, case=112031, extra_cap=6):
                 require(math.isclose(da[key], db[key], rel_tol=1e-10, abs_tol=1e-12), "pair arm shared domain mismatch")
     return {"status": "selection_preserved", "base_claims": base_claims, "extra_claims": extra_claims}
 
+def verify_recalibration(rows, base_case, case):
+    baseline, refined = rows[base_case], rows[case]
+    a, b = outcome(baseline), outcome(refined)
+    if "unavailable" in a or "unavailable" in b:
+        require("unavailable" in a and "unavailable" in b, "recalibrated availability mismatch")
+        return {"case": case, "status": "fixed_unavailable"}
+    base_claims = int(a["claims"])
+    extra = int(b["claims"]) - base_claims
+    require(0 <= extra <= 1, "recalibration budget mismatch")
+    for i in range(base_claims):
+        pa, pb = baseline["trial", i], refined["trial", i]
+        for key in ("measured", "admitted"):
+            require(pa[key] == pb[key], "recalibration prefix mismatch")
+        if pa["measured"] == "1":
+            require(math.isclose(number(pa, "Jbalanced"), number(pb, "Jbalanced"), rel_tol=1e-10, abs_tol=1e-12),
+                    "recalibration shared score mismatch")
+        if pa["admitted"] == "1":
+            da, db = selected_costs(baseline, i), selected_costs(refined, i)
+            for key in DOMAINS:
+                require(math.isclose(da[key], db[key], rel_tol=1e-10, abs_tol=1e-12), "recalibration shared domain mismatch")
+    marker = refined["recalibration", None]
+    require(int(marker["attempted"]) == extra, "recalibration attempt accounting")
+    if int(a["selected"]) < 0:
+        return {"case": case, "status": "baseline_unselected", "extra_claims": extra}
+    require(int(b["selected"]) >= 0 and b["fresh"] == b["verified"] == "1", "recalibration lost baseline selection")
+    before, after = number(a, "Jbalanced"), number(b, "Jbalanced")
+    # Host ranks by the full existing diagnostic, not a new scalar-only rule.
+    result = {"case": case, "status": "measured", "base_claims": base_claims,
+              "extra_claims": extra, "base_cost": before, "selected_cost": after,
+              "selected_index": int(b["selected"]), "admitted": int(marker["admitted"])}
+    if extra and marker["admitted"] == "1":
+        actual = number(refined["trial", base_claims], "Jbalanced")
+        predicted = number(marker, "predicted")
+        result.update(extra_measured=actual, extra_predicted=predicted,
+                      extra_prediction_error_percent=100.0*abs(predicted-actual)/actual if actual else None)
+    return result
+
 def main():
     report = Path(sys.argv[1]).read_text(encoding="utf-8-sig")
     rows = parse(report)
@@ -159,6 +199,8 @@ def main():
         print("V3_MATCHED_DOMAIN_DIAGNOSTIC " + json.dumps(result, sort_keys=True, allow_nan=False))
     print("V3_PAIR_ARM_ISOLATION " + json.dumps(verify_pair_arm(rows), sort_keys=True, allow_nan=False))
     print("V3_MIXED_ARM_ISOLATION " + json.dumps(verify_pair_arm(rows, 243103, 5), sort_keys=True, allow_nan=False))
+    for base_case, case in ((12703,274847),(13727,275871),(46495,308639)):
+        print("V3_RECALIBRATION_DIAGNOSTIC " + json.dumps(verify_recalibration(rows, base_case, case), sort_keys=True, allow_nan=False))
 
 if __name__ == "__main__":
     main()
