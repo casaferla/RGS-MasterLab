@@ -13,7 +13,15 @@ struct MultiSecantTrialSafety final {
     std::optional<double> full_peak;
     std::array<std::optional<double>,4> domain_loss{};
 };
+// Extra native probes in an explicitly separate diagnostic arm only.
+struct MultiSecantPairDiagnostic final {
+    std::size_t first{},second{};
+    bool attempted{},admitted{},reconciled{};
+    std::array<std::optional<double>,4> rms_standardized_interaction{};
+    std::array<std::size_t,4> cells{};
+};
 struct MultiSecantRound final {
+    std::vector<MultiSecantPairDiagnostic> pair_diagnostics;
     std::vector<MultiSecantTrialSafety> trial_safety;
     bool swapped_ticket_refused{};
     std::size_t anchor_attempts{},reflection_attempts{};
@@ -38,11 +46,20 @@ struct MultiSecantRound final {
     const std::string& generation,const m08_frozen::AmountConfig& amount,
     const std::array<bool,4>& requested,double ceiling,
     const std::atomic<bool>* cancellation=nullptr,
-    const std::vector<std::vector<double>>& fallback_fractions={},bool allow_reflection=false,bool allow_reduction=false,bool measured_control=false,bool all_measured_improvements=false) {
+    const std::vector<std::vector<double>>& fallback_fractions={},bool allow_reflection=false,bool allow_reduction=false,bool measured_control=false,bool all_measured_improvements=false,
+    const std::vector<std::pair<std::size_t,std::size_t>>& diagnostic_pairs={}) {
     namespace c=canonical;
     const auto stopped=[&]{return cancellation&&cancellation->load(std::memory_order_acquire);};
     const auto n=initial_inventory.bindings.size();
     if(stopped()||n<2U||n>8U||radii.size()!=n||baseline.inventory.has_p2()||fallback_fractions.size()>2U||(all_measured_improvements&&!measured_control))return {};
+    // Deliberately limited to the full independent positive-axis design.
+    if(diagnostic_pairs.size()>6U||(!diagnostic_pairs.empty()&&
+       (allow_reflection||allow_reduction||measured_control||!fallback_fractions.empty())))return {};
+    for(std::size_t k=0;k<diagnostic_pairs.size();++k){
+        const auto [i,j]=diagnostic_pairs[k];
+        if(i>=j||j>=n||std::find(diagnostic_pairs.begin(),diagnostic_pairs.begin()+k,diagnostic_pairs[k])
+            !=diagnostic_pairs.begin()+k)return {};
+    }
     auto center=initial_center;auto inventory=initial_inventory;
     const auto context=c::qualification_context(owners,fixed,generation,amount,requested,ceiling);
     const auto gate=m11_frozen::assess_native_fixed_targets(fixed,amount,requested);
@@ -65,7 +82,7 @@ struct MultiSecantRound final {
     const auto fixedCost=m10_frozen::diagnostic_native_target_loss(fixed,fixed.measured_fixed,amount,gate.corrective);
     const auto fixedBalanced=m10_frozen::balanced_native_target_loss(fixedCost,fixedCost);
     if(!fixedBalanced)return {};
-    const auto cap=n+2U+fallback_fractions.size()+(allow_reflection?1U:0U);
+    const auto cap=n+2U+fallback_fractions.size()+(allow_reflection?1U:0U)+diagnostic_pairs.size();
     c::HostTrialBudget budget(cap);
     c::HostReceiptStore<c::NativeDraftQualification> receipts(cap);
     using Receipt=c::HostReceiptStore<c::NativeDraftQualification>::Receipt;
@@ -230,6 +247,60 @@ struct MultiSecantRound final {
         if(run.nomination&&!stopped()&&std::find(seen.begin(),seen.end(),run.nomination->draft.candidate_identity)==seen.end()){
             const auto extra=measure(run.nomination->draft);
             if(!stopped()&&!consider(run.nomination->draft,extra))return {};
+        }
+    }
+    // Do not feed pair receipts to the model or the native selection.
+    // The original nomination and best receipt have already been decided.
+    if(!diagnostic_pairs.empty()&&!stopped()){
+        for(const auto& [i,j]:diagnostic_pairs){
+            MultiSecantPairDiagnostic diagnostic;diagnostic.first=i;diagnostic.second=j;
+            if(tickets.size()==n+1U&&!stopped()){
+                std::vector<double> fractions(n,0.0);fractions[i]=1.0;fractions[j]=1.0;
+                const auto draft=multi_secant_draft(baseline,center,inventory,radii,fractions);
+                const auto before=out.trials.size();
+                if(draft){
+                    const auto combined=measure(*draft);
+                    diagnostic.attempted=out.trials.size()==before+1U;
+                    diagnostic.admitted=static_cast<bool>(combined);
+                    if(combined){
+                        const auto a=project_host_binding_ledger(receipts,*context,fixed,center.candidate_identity,tickets[0]);
+                        const auto b=project_host_binding_ledger(receipts,*context,fixed,(*graphs)[i+1U].candidate_identity,tickets[i+1U]);
+                        const auto c_=project_host_binding_ledger(receipts,*context,fixed,(*graphs)[j+1U].candidate_identity,tickets[j+1U]);
+                        const auto ab=project_host_binding_ledger(receipts,*context,fixed,draft->candidate_identity,combined->ticket);
+                        if(!a||!b||!c_||!ab)return {};
+                        const auto& rows=a->ledger.rows;
+                        if(b->ledger.rows.size()!=rows.size()||c_->ledger.rows.size()!=rows.size()||ab->ledger.rows.size()!=rows.size())return {};
+                        std::array<double,4> squared{},mass{};
+                        for(std::size_t k=0;k<rows.size();++k){
+                            const auto& x=rows[k];const auto& y=b->ledger.rows[k];
+                            const auto& z=c_->ledger.rows[k];const auto& w=ab->ledger.rows[k];
+                            const auto same=[&](const BindingResidualRow& other){
+                                return x.binding_id==other.binding_id&&x.component==other.component&&
+                                    x.domain==other.domain&&x.exact_feature_dependency==other.exact_feature_dependency&&
+                                    x.required_in_k==other.required_in_k&&x.protected_component==other.protected_component&&
+                                    x.corrective==other.corrective&&x.scale==other.scale&&x.support==other.support&&
+                                    x.configured_mass==other.configured_mass;
+                            };
+                            if(!same(y)||!same(z)||!same(w))return {};
+                            if(!x.required_in_k||!x.corrective||x.protected_component)continue;
+                            const auto d=static_cast<std::size_t>(x.domain);
+                            if(d>=4U||!x.candidate_z||!y.candidate_z||!z.candidate_z||!w.candidate_z||
+                               !std::isfinite(x.scale)||x.scale<=0.0)return {};
+                            const double weight=x.support*x.configured_mass;
+                            const double interaction=(*w.candidate_z-*y.candidate_z-*z.candidate_z+*x.candidate_z)/x.scale;
+                            if(!std::isfinite(weight)||weight<0.0||!std::isfinite(interaction))return {};
+                            squared[d]+=weight*interaction*interaction;mass[d]+=weight;++diagnostic.cells[d];
+                        }
+                        for(std::size_t d=0;d<4U;++d)if(mass[d]>0.0){
+                            const double rms=std::sqrt(squared[d]/mass[d]);
+                            if(!std::isfinite(rms))return {};
+                            diagnostic.rms_standardized_interaction[d]=rms;
+                        }
+                        diagnostic.reconciled=true;
+                    }
+                }
+            }
+            run.pair_diagnostics.push_back(diagnostic);
         }
     }
     finish();
