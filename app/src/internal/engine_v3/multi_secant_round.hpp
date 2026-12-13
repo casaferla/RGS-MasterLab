@@ -33,7 +33,8 @@ struct MultiSecantRound final {
     bool measured_control_attempted{};
     std::optional<std::size_t> anchor_index;
     AdaptiveGainRound result;
-    std::optional<MultiSecantNomination> nomination;
+    std::optional<MultiSecantNomination> nomination,recalibrated_nomination;
+    bool recalibration_attempted{},recalibration_admitted{};
     std::array<std::optional<double>,4> measured_domain_loss{};
     std::size_t active_retained{};
     [[nodiscard]] constexpr bool authorizes_apply()const noexcept{return false;}
@@ -50,11 +51,12 @@ struct MultiSecantRound final {
     const std::atomic<bool>* cancellation=nullptr,
     const std::vector<std::vector<double>>& fallback_fractions={},bool allow_reflection=false,bool allow_reduction=false,bool measured_control=false,bool all_measured_improvements=false,
     const std::vector<std::pair<std::size_t,std::size_t>>& diagnostic_pairs={},
-    std::optional<std::size_t> diagnostic_negative_axis={}) {
+    std::optional<std::size_t> diagnostic_negative_axis={},bool recalibrate=false) {
     namespace c=canonical;
     const auto stopped=[&]{return cancellation&&cancellation->load(std::memory_order_acquire);};
     const auto n=initial_inventory.bindings.size();
     if(stopped()||n<2U||n>8U||radii.size()!=n||baseline.inventory.has_p2()||fallback_fractions.size()>2U||(all_measured_improvements&&!measured_control))return {};
+    if(recalibrate&&(measured_control||!diagnostic_pairs.empty()||!fallback_fractions.empty()))return {};
     // Pair diagnostics require a full positive-axis receipt prefix, not
     // disabled recovery options. Keep the original search configuration;
     // a used reflection or an incomplete prefix suppresses the pair arm.
@@ -89,9 +91,10 @@ struct MultiSecantRound final {
     const auto fixedBalanced=m10_frozen::balanced_native_target_loss(fixedCost,fixedCost);
     if(!fixedBalanced)return {};
     const auto extra_reserve=(std::max)(diagnostic_pairs.size()+(diagnostic_negative_axis?1U:0U),allow_reflection?std::size_t{1}:std::size_t{0});
-    const auto cap=n+2U+fallback_fractions.size()+extra_reserve;
-    c::HostTrialBudget budget(cap);
-    c::HostReceiptStore<c::NativeDraftQualification> receipts(cap);
+    const auto cap=n+2U+fallback_fractions.size()+extra_reserve; // shared reserve; never add a second reflection reserve
+    const auto total_cap=cap+(recalibrate&&!allow_reflection?1U:0U);
+    c::HostTrialBudget budget(total_cap);
+    c::HostReceiptStore<c::NativeDraftQualification> receipts(total_cap);
     using Receipt=c::HostReceiptStore<c::NativeDraftQualification>::Receipt;
     auto& out=run.result;
     std::vector<m10_frozen::ExactCacheBytes> seen;
@@ -254,6 +257,17 @@ struct MultiSecantRound final {
         if(run.nomination&&!stopped()&&std::find(seen.begin(),seen.end(),run.nomination->draft.candidate_identity)==seen.end()){
             const auto extra=measure(run.nomination->draft);
             if(!stopped()&&!consider(run.nomination->draft,extra))return {};
+            if(recalibrate&&extra&&!stopped()&&run.reflection_attempts==0U&&run.modeled_axes.size()==n){
+                run.recalibrated_nomination=nominate_multi_secant(baseline,center,*model_inventory,model_radii,allowed,owners,fixed,
+                    *context,receipts,tickets,cancellation,model_signs,seen,&*run.nomination,extra->ticket);
+                if(run.recalibrated_nomination){
+                    const auto before=out.trials.size();
+                    const auto refined=measure(run.recalibrated_nomination->draft);
+                    run.recalibration_attempted=out.trials.size()==before+1U;
+                    run.recalibration_admitted=static_cast<bool>(refined);
+                    if(!stopped()&&!consider(run.recalibrated_nomination->draft,refined))return {};
+                }
+            }
         }
     }
     // Do not feed pair receipts to the model or the native selection.
