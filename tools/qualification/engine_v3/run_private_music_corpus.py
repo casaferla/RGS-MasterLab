@@ -2,6 +2,7 @@
 """Local-only V3/V2 matched refinement corpus runner; no network or publication."""
 import argparse
 import array
+import hashlib
 import json
 import math
 import os
@@ -49,12 +50,23 @@ def parse_report(report, profile):
     require(all(144000 <= n <= 28800000 for n in frames.values()), "invalid decoded frames")
     outcome = rows(report, "V3_STEREO_ACTUATOR", case)
     require(len(outcome) == 1, "missing or duplicate native outcome")
-    result = {"profile": profile, "cap": cap, **frames}
+    gate = rows(report, "V3_STEREO_ACTUATOR_GATE", case)
+    tonal_gate = rows(report, "V3_ALL_DOMAIN_GATE", case)
+    require(len(gate) == len(tonal_gate) == 1, "missing or duplicate Fixed gate")
+    corrective = {"T": int(tonal_gate[0]["tonal"]),
+                  **{k: int(gate[0][name]) for k, name in
+                     (("D", "dynamics"), ("S", "stereo"), ("L", "loudness"))}}
+    require(all(v in (0, 1) for v in corrective.values()), "invalid Fixed domain flag")
+    cost_status = int(gate[0]["cost_status"])
+    require(cost_status >= 0, "invalid Fixed cost status")
+    result = {"profile": profile, "cap": cap, **frames,
+              "fixed": {"corrective": corrective, "cost_status": cost_status}}
     matches = rows(report, "V3_V2_MATCHED_REFINEMENT", case)
     domains = rows(report, "V3_V2_MATCHED_DOMAINS", case)
     if outcome[0].get("unavailable") == "fixed":
         require(not matches and not domains, "inconsistent Fixed refusal")
         return {**result, "status": "fixed_unavailable"}
+    require(all(corrective.values()), "comparison without all corrective domains")
     require(len(matches) == 2 and {r["engine"] for r in matches} == {"V2", "V3"},
             "missing or duplicate comparison")
     engines = {}
@@ -109,6 +121,65 @@ def write_json(path, data):
     temporary.replace(path)
 
 
+def sha256_file(path):
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def summarize(records, profiles, expected_pairs):
+    result = {}
+    for profile in profiles:
+        subset = [r for r in records if r["profile"] == profile]
+        counts = {s: sum(r["status"] == s for r in subset) for s in
+                  ("verified_pair", "fixed_unavailable", "not_both_verified", "execution_error")}
+        require(sum(counts.values()) == len(subset), "unknown record status")
+        verified = [r for r in subset if r["status"] == "verified_pair"]
+        deltas = []
+        for r in verified:
+            v2, v3 = r["engines"]["V2"], r["engines"]["V3"]
+            deltas.append({"track": r["track"], "reference": r["reference"],
+                           "balanced_v3_minus_v2": v3["balanced"] - v2["balanced"],
+                           "domain_v3_minus_v2": {k: v3["domains"][k] - v2["domains"][k] for k in "TDSL"},
+                           "elapsed_us_v3_minus_v2": v3["elapsed_us"] - v2["elapsed_us"],
+                           "claims_v3_minus_v2": v3["claims"] - v2["claims"]})
+        values = [r["balanced_v3_minus_v2"] for r in deltas]
+        result[profile] = {
+            "expected_pairs": expected_pairs, "attempted_pairs": len(subset),
+            "complete": len(subset) == expected_pairs, "status_counts": counts,
+            "verified_balanced_lower_v3": sum(v < 0 for v in values),
+            "verified_balanced_equal": sum(v == 0 for v in values),
+            "verified_balanced_lower_v2": sum(v > 0 for v in values),
+            "fixed_unavailable_noncorrective_counts": {
+                k: sum(r["status"] == "fixed_unavailable" and not r["fixed"]["corrective"][k]
+                       for r in subset) for k in "TDSL"},
+            "verified_pair_deltas": deltas}
+    return result
+
+
+def selftest_summary():
+    v2 = {"balanced": 2.0, "domains": dict.fromkeys("TDSL", 1.0), "elapsed_us": 10, "claims": 7}
+    v3 = {"balanced": 1.0, "domains": dict.fromkeys("TDSL", 0.5), "elapsed_us": 13, "claims": 8}
+    records = [
+        {"profile": "wide", "track": "01", "reference": "ORIGINAL",
+         "status": "verified_pair", "engines": {"V2": v2, "V3": v3}},
+        {"profile": "wide", "track": "01", "reference": "BANDLAB_A",
+         "status": "fixed_unavailable", "fixed": {"corrective": {"T": 0, "D": 1, "S": 0, "L": 1}}},
+        {"profile": "wide", "track": "01", "reference": "BANDLAB_B", "status": "execution_error"}]
+    a = summarize(records, ("wide", "selective"), 3)
+    w = a["wide"]
+    require(w["complete"] and w["verified_balanced_lower_v3"] == 1
+            and w["status_counts"]["fixed_unavailable"] == 1
+            and w["status_counts"]["execution_error"] == 1
+            and w["fixed_unavailable_noncorrective_counts"] == {"T": 1, "D": 0, "S": 1, "L": 0}
+            and w["verified_pair_deltas"][0]["balanced_v3_minus_v2"] == -1
+            and w["verified_pair_deltas"][0]["elapsed_us_v3_minus_v2"] == 3
+            and not a["selective"]["complete"], "summary selftest failed")
+    print("V3_PRIVATE_CORPUS_SUMMARY_SELFTEST_OK")
+
+
 def run_corpus(args):
     profiles = tuple(PROFILES) if args.profile == "both" else (args.profile,)
     require(args.partition != "holdout" or args.profile != "both",
@@ -127,8 +198,10 @@ def run_corpus(args):
             require(not p.samefile(r), "prepared/reference must be distinct files")
             pairs.append((track, ref, p, r))
     args.output.mkdir(parents=True, exist_ok=False)
-    summary = {"schema": "rgsml.v3.private-corpus/1", "partition": args.partition,
+    summary = {"schema": "rgsml.v3.private-corpus/2", "partition": args.partition,
                "policy_id": args.policy_id, "scope": "matched_refinement_not_full_automatch",
+               "provenance": {"executable_sha256": sha256_file(args.exe),
+                              "runner_sha256": sha256_file(Path(__file__))},
                "records": []}
     failed = False
     for track, ref, p, r in pairs:
@@ -146,6 +219,7 @@ def run_corpus(args):
                 row = {"profile": profile, "status": "execution_error",
                        "reason": type(exc).__name__}
             summary["records"].append({"track": track, "reference": ref, **row})
+            summary["comparison"] = summarize(summary["records"], profiles, len(pairs))
             write_json(args.output / "summary.json", summary)
             print(label + " " + row["status"], flush=True)
     return 1 if failed else 0
@@ -171,6 +245,7 @@ def write_synthetic_wav(path, rate=48000, seconds=18):
 
 
 def smoke(args):
+    selftest_summary()
     args.output.mkdir(parents=True, exist_ok=False)
     with tempfile.TemporaryDirectory(prefix="rgs-v3-synthetic-") as directory:
         p = Path(directory) / "prepared.wav"
@@ -184,6 +259,8 @@ def smoke(args):
             row = parse_report(report, profile)
             require(row["prepared_frames"] == row["reference_frames"] == 864000,
                     "synthetic transport frame count mismatch")
+            require(row["status"] == "fixed_unavailable", "identical WAV should not qualify all domains")
+            require(not all(row["fixed"]["corrective"].values()), "identical WAV corrective gate")
             print("V3_PRIVATE_WAV_SMOKE " + json.dumps(row, sort_keys=True, allow_nan=False))
         code, report = execute(args.exe, p, Path(directory) / "absent.wav", "wide",
                                args.timeout, args.output / "missing-reference.txt")
