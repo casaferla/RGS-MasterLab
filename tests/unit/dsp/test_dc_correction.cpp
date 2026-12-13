@@ -1,5 +1,6 @@
 #include "../render/render_test_support.hpp"
 #include <rgsml/dsp/dc_correction.hpp>
+#include "../../../app/src/internal/ah_dc_review_replay.hpp"
 #include <QtTest/QTest>
 #include <array>
 #include <limits>
@@ -19,6 +20,7 @@ private slots:
     void fullSourcePreflight();
     void explicitWindowMatchesCompleteRealization();
     void cancellableRealizationPreservesNativeBits();
+    void reviewSingleDcRecomposesFromRawAndRestoresExactBits();
 };
 
 void DcCorrectionTest::explicitParameters() {
@@ -117,6 +119,74 @@ void DcCorrectionTest::fullSourcePreflight() {
         refusal=preflight_stored_dc(*p.value(),scope,view.as_const(),full);
         QVERIFY(!refusal);
         QCOMPARE(refusal.error()->code(),core::ErrorCode::InvalidAudioSample);
+    }
+}
+
+void DcCorrectionTest::reviewSingleDcRecomposesFromRawAndRestoresExactBits()
+{
+    using namespace rgsml::app::ah_insight;
+    const RunKey run{51,1};
+    const Mapping mapping{"fixture-dc","stored-dc"};
+    const std::array<double,2> offsets{0.125,-0.25};
+    const std::array<double,5> left{-0.0,0.5,-0.5,0.25,0.0};
+    const std::array<double,5> right{0.0,0.25,-0.75,0.5,-0.0};
+    const std::array<double,5> correctedL{-0.0,0.375,-0.625,0.125,0.0};
+    const std::array<double,5> correctedR{0.0,0.5,-0.5,0.75,-0.0};
+    const auto full=frame_range(0,5),scope=frame_range(1,4);
+    for(const std::int64_t rate:{44100,48000,88200,96000,176400,192000}){
+        for(const auto layout:{ChannelLayout::MONO_C,ChannelLayout::STEREO_LR}){
+            const auto fmt=format(layout,rate);
+            const auto channels=layout==ChannelLayout::MONO_C?1U:2U;
+            const auto parameters=DcCorrectionParameters::create(layout,
+                std::span<const double>(offsets.data(),channels));
+            QVERIFY(parameters);
+            auto raw=channels==1?make_buffer(fmt,0,left):make_buffer(fmt,0,left,right);
+            auto expected=channels==1?make_buffer(fmt,0,correctedL):make_buffer(fmt,0,correctedL,correctedR);
+            QVERIFY(raw&&expected);
+            const auto rawBits=bits(raw.value()->view());
+            const Region region{1,4,channels==1?Id{1}:Id{3}};
+            Projection projection;
+            QVERIFY(projection.begin(run,{mapping}));
+            const auto event=[&](Id seq,Stage stage) {
+                return Event{run,seq,1,mapping,stage,region};
+            };
+            QVERIFY(projection.ingest(event(1,Stage::candidate_started)));
+            QVERIFY(projection.ingest(event(2,Stage::intervention_applied)));
+            ReviewHistory history(projection,run);
+            const auto selection=projection.instance_review_selection(run,1);
+            QVERIFY(selection);
+            const auto veto=history.veto(*selection);
+            QVERIFY(veto);
+            const DcReviewRecipe recipe{run,1,mapping,fmt,full,scope,*parameters.value(),
+                rgsml::app::internal::rp_native_pcm_sha256_v1(raw.value()->view()),
+                rgsml::app::internal::rp_native_pcm_sha256_v1(expected.value()->view())};
+            auto vetoPcm=replay_single_dc_review(recipe,*veto,projection,raw.value()->view(),frame_count(2));
+            QVERIFY(vetoPcm);
+            QCOMPARE(bits(vetoPcm.value()->view()),rawBits);
+            QVERIFY(projection.review_trash().empty());
+            QVERIFY(history.acknowledge(*veto,{event(3,Stage::review_veto_committed)}));
+            const auto undo=history.undo();
+            QVERIFY(undo);
+            auto wrongRecipe=recipe;
+            wrongRecipe.applied_digest=QString(64,QLatin1Char('0'));
+            QVERIFY(!replay_single_dc_review(wrongRecipe,*undo,projection,raw.value()->view(),frame_count(2)));
+            std::atomic<bool> cancel{true};
+            QVERIFY(!replay_single_dc_review(recipe,*undo,projection,raw.value()->view(),frame_count(2),&cancel));
+            for(const auto block:{1,2,16}){
+                const auto restored=replay_single_dc_review(recipe,*undo,projection,raw.value()->view(),frame_count(block));
+                QVERIFY(restored);
+                QCOMPARE(bits(restored.value()->view()),bits(expected.value()->view()));
+            }
+            QCOMPARE(bits(raw.value()->view()),rawBits);
+            QCOMPARE(projection.review_trash().size(),std::size_t(1));
+            QVERIFY(history.acknowledge(*undo,{event(4,Stage::review_restore_committed)}));
+            QVERIFY(!replay_single_dc_review(recipe,*undo,projection,raw.value()->view(),frame_count(2)));
+            const auto redo=history.redo();
+            QVERIFY(redo);
+            auto redoPcm=replay_single_dc_review(recipe,*redo,projection,raw.value()->view(),frame_count(2));
+            QVERIFY(redoPcm);
+            QCOMPARE(bits(redoPcm.value()->view()),rawBits);
+        }
     }
 }
 

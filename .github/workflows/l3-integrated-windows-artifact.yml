@@ -565,7 +565,7 @@ jobs:
           $code=$LASTEXITCODE
           if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report -Tail 60 | Write-Host }
           if ($code -ne 0 -or !(Test-Path -LiteralPath $report)) { throw "RP_DC_TEST_FAILURE=$code" }
-          foreach ($marker in @('explicitParameters','sixRatesScopeAndChunkIdentity','monoIdentityAndInvalidInput')) {
+          foreach ($marker in @('explicitParameters','sixRatesScopeAndChunkIdentity','monoIdentityAndInvalidInput','reviewSingleDcRecomposesFromRawAndRestoresExactBits')) {
             if (!(Select-String -LiteralPath $report -Pattern "PASS\s+:.*::$marker\(" -Quiet)) { throw "RP_DC_WITNESS_MISSING=$marker" }
           }
       - name: Verify RP DC descriptive observation
