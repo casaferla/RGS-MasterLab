@@ -4,6 +4,7 @@ import math
 import re
 import sys
 from pathlib import Path
+from run_private_music_corpus import parse_v3_trace
 
 PAIRS = ((12703, 29599), (13727, 30623), (46495, 63391))
 EIGHT_AXIS_PAIRS = ((536991, 553887), (538015, 554911))
@@ -272,6 +273,10 @@ def compare_selective_arm(report, full, selective):
 def main():
     report = Path(sys.argv[1]).read_text(encoding="utf-8-sig")
     rows = parse(report)
+    for case, cap in ((42479903,10),(42480927,10),(109588767,8),(109589791,8)):
+        trace = parse_v3_trace(report, case, cap)
+        print("V3_MATCHED_TRACE_DIAGNOSTIC " + json.dumps(
+            {"case": case, **trace}, sort_keys=True, allow_nan=False))
     for full, selective in ((42479903,109588767),(42480927,109589791)):
         print("V3_SELECTIVE_MATCHED_DIAGNOSTIC " + json.dumps(compare_selective_arm(report, full, selective), sort_keys=True, allow_nan=False))
     for narrow, wide in ((8925471,42479903),(8926495,42480927)):

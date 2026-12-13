@@ -38,6 +38,96 @@ def finite(row, field):
     return n
 
 
+def parse_v3_trace(report, case, cap):
+    """Read only the existing matched no-recovery native witness, never rank it."""
+    def one(marker):
+        data = rows(report, marker, case)
+        require(len(data) == 1, "missing or duplicate trace record")
+        return data[0]
+
+    def indexed(marker, count):
+        data = rows(report, marker, case)
+        by_index = {int(r["trial"]): r for r in data}
+        require(len(data) == len(by_index) == count
+                and set(by_index) == set(range(count)), "incomplete trial trace")
+        return by_index
+
+    def flag(row, key):
+        value = int(row[key])
+        require(value in (0, 1), "invalid trace flag")
+        return bool(value)
+
+    def optional(row, key):
+        value = float(row[key])
+        return value if math.isfinite(value) else None
+
+    outcome = one("V3_STEREO_ACTUATOR")
+    if outcome.get("unavailable") == "fixed":
+        return {"status": "fixed_unavailable"}
+    claims, receipts = int(outcome["claims"]), int(outcome["receipts"])
+    require(cap in (8, 10) and 1 <= claims <= cap and 0 <= receipts <= claims,
+            "trace budget mismatch")
+    anchor = one("V3_STEREO_ANCHOR")
+    require(int(anchor["cap"]) == cap and int(anchor["attempts"]) == 1,
+            "trace outside matched single-anchor scope")
+    reflection = one("V3_STEREO_REFLECTION")
+    require(int(reflection["attempts"]) == 0, "trace outside no-recovery scope")
+    trials = indexed("V3_STEREO_ACTUATOR_TRIAL", claims)
+    safety = indexed("V3_STEREO_ACTUATOR_SAFETY", claims)
+    tonal = indexed("V3_ALL_DOMAIN_TONAL", claims)
+    domain = indexed("V3_STEREO_DOMAIN_LOSS", claims)
+    trace, best = [], None
+    for i in range(claims):
+        measured, admitted = flag(trials[i], "measured"), flag(trials[i], "admitted")
+        require(not admitted or measured, "admitted unmeasured trial")
+        cost = optional(trials[i], "Jbalanced") if measured else None
+        losses = {k: optional(tonal[i] if k == "T" else domain[i], k) for k in "TDSL"}
+        if admitted and cost is not None:
+            best = cost if best is None else min(best, cost)
+        trace.append({"trial": i, "measured": measured, "admitted": admitted,
+                      "balanced": cost, "domain_losses": losses,
+                      "best_admitted_balanced_so_far": best,
+                      "safety": {k: flag(safety[i], k) for k in
+                                 ("available", "peak", "protected", "stereo")}})
+    selected = int(outcome["selected"])
+    require(selected == -1 or (0 <= selected < claims and trace[selected]["admitted"]),
+            "invalid trace selection")
+    require(not flag(outcome, "verified") or selected >= 0, "verified without selection")
+    model = rows(report, "V3_STEREO_ACTUATOR_MODEL", case)
+    projected = rows(report, "V3_PROJECTED_DOMAINS", case)
+    nominated = flag(outcome, "nominated")
+    require(len(model) == len(projected) == int(nominated), "nomination evidence mismatch")
+    nomination = None
+    if nominated:
+        # The matched fixture explicitly asserts 1 anchor + all planned probes
+        # + 1 nomination, without reflection, recovery, or diagnostic extra trials.
+        require(claims == cap and int(anchor["index"]) == 0,
+                "nomination not in expected matched final trial")
+        m, p, actual = model[0], projected[0], trace[-1]
+        prediction = finite(m, "predicted")
+        projected_domains = {k: finite(p, k) for k in "TDSL"}
+        fixed_domains = {k: finite(p, "fixed" + k) for k in "TDSL"}
+        nomination = {"trial": claims - 1, "predicted_balanced": prediction,
+                      "best_observed_before_nomination": finite(m, "best"),
+                      "projected_domain_losses": projected_domains,
+                      "fixed_domain_losses": fixed_domains,
+                      "model_projections": int(m["projections"]),
+                      "model_refusals": int(m["refused"]),
+                      "measured_balanced": actual["balanced"],
+                      "admitted": actual["admitted"],
+                      "selected": selected == claims - 1}
+        if actual["measured"] and actual["balanced"] is not None:
+            nomination["prediction_minus_measured"] = prediction - actual["balanced"]
+            nomination["domain_prediction_minus_measured"] = {
+                k: projected_domains[k] - actual["domain_losses"][k]
+                if actual["domain_losses"][k] is not None else None for k in "TDSL"}
+    return {"status": "trace_available", "schema": "rgsml.v3.matched-trace/1",
+            "anchor_index": int(anchor["index"]), "selected_index": selected,
+            "verified": flag(outcome, "verified"), "trials": trace,
+            "nomination": nomination,
+            "envelope_scope": "diagnostic_minimum_not_host_selection"}
+
+
 def parse_report(report, profile):
     case, selector, cap = PROFILES[profile]
     require("Maximum amount of warnings exceeded" not in report, "truncated report")
@@ -97,7 +187,7 @@ def parse_report(report, profile):
         require(math.isclose(finite(outcome[0], "Jbalanced"), v3["balanced"],
                              rel_tol=1e-10, abs_tol=1e-12), "V3 selected score mismatch")
     result.update(status="verified_pair" if v2["verified"] and v3["verified"] else "not_both_verified",
-                  engines=engines)
+                  engines=engines, v3_trace=parse_v3_trace(report, case, cap))
     return result
 
 
@@ -144,9 +234,15 @@ def summarize(records, profiles, expected_pairs):
         deltas = []
         for r in verified:
             v2, v3 = r["engines"]["V2"], r["engines"]["V3"]
+            delta = {k: v3["domains"][k] - v2["domains"][k] for k in "TDSL"}
+            tds = [delta[k] for k in "TDS"]
+            relation = ("equal" if all(v == 0 for v in tds) else
+                        "v3_lower_without_regression" if all(v <= 0 for v in tds) else
+                        "v2_lower_without_regression" if all(v >= 0 for v in tds) else "mixed")
             deltas.append({"track": r["track"], "reference": r["reference"],
                            "balanced_v3_minus_v2": v3["balanced"] - v2["balanced"],
-                           "domain_v3_minus_v2": {k: v3["domains"][k] - v2["domains"][k] for k in "TDSL"},
+                           "domain_v3_minus_v2": delta,
+                           "tds_relation": relation,
                            "elapsed_us_v3_minus_v2": v3["elapsed_us"] - v2["elapsed_us"],
                            "claims_v3_minus_v2": v3["claims"] - v2["claims"]})
         values = [r["balanced_v3_minus_v2"] for r in deltas]
@@ -156,6 +252,14 @@ def summarize(records, profiles, expected_pairs):
             "verified_balanced_lower_v3": sum(v < 0 for v in values),
             "verified_balanced_equal": sum(v == 0 for v in values),
             "verified_balanced_lower_v2": sum(v > 0 for v in values),
+            "verified_domain_lower_counts": {
+                k: {"v3": sum(r["domain_v3_minus_v2"][k] < 0 for r in deltas),
+                    "equal": sum(r["domain_v3_minus_v2"][k] == 0 for r in deltas),
+                    "v2": sum(r["domain_v3_minus_v2"][k] > 0 for r in deltas)}
+                for k in "TDSL"},
+            "verified_tds_relation_counts": {
+                k: sum(r["tds_relation"] == k for r in deltas) for k in
+                ("equal", "v3_lower_without_regression", "v2_lower_without_regression", "mixed")},
             "fixed_unavailable_noncorrective_counts": {
                 k: sum(r["status"] == "fixed_unavailable" and not r["fixed"]["corrective"][k]
                        for r in subset) for k in "TDSL"},
@@ -184,6 +288,8 @@ def selftest_summary():
             and w["fixed_unavailable_noncorrective_counts"] == {"T": 1, "D": 0, "S": 1, "L": 0}
             and w["verified_pair_deltas"][0]["balanced_v3_minus_v2"] == -1
             and w["verified_pair_deltas"][0]["elapsed_us_v3_minus_v2"] == 3
+            and w["verified_tds_relation_counts"]["v3_lower_without_regression"] == 1
+            and w["verified_domain_lower_counts"]["L"]["v3"] == 1
             and not a["selective"]["complete"], "summary selftest failed")
     invalid = {"profile": "wide", "track": "02", "reference": "ORIGINAL",
                "status": "fixed_unavailable",
@@ -249,7 +355,7 @@ def manifest_pairs(root, manifest):
             require(isinstance(ref, dict) and set(ref) == {"id", "file"}, "invalid reference record")
             rid = ref["id"]
             require(isinstance(rid, str)
-                    and re.fullmatch(r"(?:ORIGINAL|BANDLAB|MATCHERING|OTHER)(?:_[A-Z0-9]{1,8})?", rid)
+                    and re.fullmatch(r"(?:ORIGINAL|BANDLAB|MATCHERING|SONGMASTR|OTHER)(?:_[A-Z0-9]{1,8})?", rid)
                     and rid not in seen_refs, "invalid or repeated anonymous reference ID")
             seen_refs.add(rid)
             r = file_for(ref["file"])
@@ -276,7 +382,7 @@ def selftest_manifest():
              "references": [{"id": "BANDLAB", "file": "1.wav"},
                             {"id": "MATCHERING", "file": "2.wav"}]},
             {"id": "02", "partition": "holdout", "prepared": "3.wav",
-             "references": [{"id": "ORIGINAL", "file": "4.wav"}]}]
+             "references": [{"id": "SONGMASTR", "file": "4.wav"}]}]
         plan = root / "plan.json"
         def load():
             write_json(plan, {"schema": "rgsml.v3.corpus-plan/1", "tracks": tracks})
