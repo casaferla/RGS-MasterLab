@@ -9,6 +9,7 @@ qt_add_qml_module(rgsml_ui
         qml/AutoHealEditor.qml
         qml/MathInsightTape.qml
         qml/AutoHealEventRibbon.qml
+        qml/AutoHealDiagram.qml
         qml/AutoHealIndicator.qml
         qml/CompressorEditor.qml
         qml/DspChainSelector.qml
