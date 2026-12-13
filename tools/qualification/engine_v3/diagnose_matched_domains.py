@@ -1,0 +1,114 @@
+"""Read native QTest receipts; diagnose matched-budget comparisons, not ranking policy."""
+import json
+import math
+import re
+import sys
+from pathlib import Path
+
+PAIRS = ((12703, 29599), (13727, 30623), (46495, 63391))
+MARKERS = {
+    "V3_STEREO_ACTUATOR": "outcome",
+    "V3_STEREO_ACTUATOR_TRIAL": "trial",
+    "V3_ALL_DOMAIN_TONAL": "tonal",
+    "V3_STEREO_DOMAIN_LOSS": "domain",
+    "V3_STEREO_ACTUATOR_MODEL": "model",
+}
+PATTERN = re.compile(r"\b(" + "|".join(sorted(MARKERS, key=len, reverse=True)) + r") case=(\d+) (.*)")
+DOMAINS = ("T", "D", "S", "L")
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+def parse(report):
+    rows = {case: {} for pair in PAIRS for case in pair}
+    for line in report.splitlines():
+        match = PATTERN.search(line)
+        if not match:
+            continue
+        marker, case, payload = match.groups()
+        case = int(case)
+        if case not in rows:
+            continue
+        fields = dict(re.findall(r"(\w+)=([^\s]+)", payload))
+        kind = MARKERS[marker]
+        key = (kind, int(fields["trial"])) if "trial" in fields else (kind, None)
+        require(key not in rows[case], f"duplicate receipt {case} {key}")
+        rows[case][key] = fields
+    return rows
+
+def number(fields, key):
+    value = float(fields[key])
+    require(math.isfinite(value), f"nonfinite admitted receipt {key}")
+    return value
+
+def selected_costs(rows, trial):
+    tonal = rows["tonal", trial]
+    domain = rows["domain", trial]
+    return {key: number(tonal if key == "T" else domain, key) for key in DOMAINS}
+
+def outcome(rows):
+    return rows["outcome", None]
+
+def assess(p, c, pred, control):
+    a, b = outcome(pred), outcome(control)
+    result = {"predictive_case": p, "control_case": c}
+    if "unavailable" in a or "unavailable" in b:
+        return dict(result, status="fixed_unavailable", predictive=a, control=b)
+    for x in (a, b):
+        for key in ("claims", "receipts", "selected", "fresh", "verified"):
+            int(x[key])
+    # Only the full seven-axis matched-prefix design qualifies for this comparison.
+    if any(int(x["claims"]) != 9 or int(x["receipts"]) != 9 or
+           int(x["selected"]) < 0 or int(x["fresh"]) != 1 or int(x["verified"]) != 1
+           for x in (a, b)):
+        return dict(result, status="not_full_matched_budget", predictive=a, control=b)
+    for i in range(8):
+        pa, cb = pred["trial", i], control["trial", i]
+        require(pa["measured"] == cb["measured"] == "1" and
+                pa["admitted"] == cb["admitted"] == "1",
+                f"matched prefix admission mismatch {p}/{c} {i}")
+        require(math.isclose(number(pa, "Jbalanced"), number(cb, "Jbalanced"),
+                             rel_tol=1e-10, abs_tol=1e-12),
+                f"matched prefix aggregate mismatch {p}/{c} {i}")
+        da, db = selected_costs(pred, i), selected_costs(control, i)
+        for key in DOMAINS:
+            require(math.isclose(da[key], db[key], rel_tol=1e-10, abs_tol=1e-12),
+                    f"matched prefix domain mismatch {p}/{c} {i} {key}")
+    ia, ib = int(a["selected"]), int(b["selected"])
+    require(0 <= ia < 9 and 0 <= ib < 9, "selection outside budget")
+    ja, jb = number(a, "Jbalanced"), number(b, "Jbalanced")
+    for rows, selected, total in ((pred, ia, ja), (control, ib, jb)):
+        trial = rows["trial", selected]
+        require(trial["admitted"] == "1" and trial["measured"] == "1", "invalid selected receipt")
+        require(math.isclose(number(trial, "Jbalanced"), total, rel_tol=1e-10, abs_tol=1e-12),
+                "selected aggregate mismatch")
+    da, db = selected_costs(pred, ia), selected_costs(control, ib)
+    anchor = selected_costs(pred, 0)
+    # Loss values, not dB. Positive delta is worse; never change the objective.
+    delta = {key: da[key] - db[key] for key in DOMAINS}
+    relative = {key: 100.0 * delta[key] / db[key] if db[key] != 0.0 else None for key in DOMAINS}
+    loudness_probes = [selected_costs(pred, i)["L"] for i in range(8)]
+    model = pred.get(("model", None))
+    error = (100.0 * abs(number(model, "predicted") - number(pred["trial", 8], "Jbalanced")) /
+             abs(number(pred["trial", 8], "Jbalanced"))
+             if model and number(pred["trial", 8], "Jbalanced") != 0.0 else None)
+    return dict(result, status="matched", claims=9, fresh=1,
+                predictive_cost=ja, control_cost=jb,
+                improvement_percent=100.0 * (jb-ja)/jb if jb != 0.0 else None,
+                prediction_error_percent=error, predictive_domains=da, control_domains=db,
+                delta_domains=delta, relative_delta_percent=relative,
+                loudness_anchor=anchor["L"], loudness_best_shared_probe=min(loudness_probes),
+                loudness_shared_probe_losses=loudness_probes,
+                predictive_loudness_regression=delta["L"] > 0.0,
+                predictive_pareto_dominated=all(delta[k] >= 0.0 for k in DOMAINS) and any(delta[k] > 0.0 for k in DOMAINS))
+
+def main():
+    report = Path(sys.argv[1]).read_text(encoding="utf-8-sig")
+    rows = parse(report)
+    for p, c in PAIRS:
+        result = assess(p, c, rows[p], rows[c])
+        print("V3_MATCHED_DOMAIN_DIAGNOSTIC " + json.dumps(result, sort_keys=True, allow_nan=False))
+
+if __name__ == "__main__":
+    main()
