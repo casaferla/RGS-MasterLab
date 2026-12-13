@@ -4623,13 +4623,21 @@ void SourceMetadataPanelSmokeTest::emptyReadyErrorAndWindowLifecycle()
     auto* sourcePanel = root->findChild<QObject*>(QStringLiteral("sourceMetadataPanel"));
     QVERIFY(sourcePanel);
     QCOMPARE(sourceOpen->property("height").toInt(), 32);
-    QCOMPARE(sourceOpen->property("width").toInt(), 110);
+    QCOMPARE(sourceOpen->property("width").toInt(), 134);
+    QCOMPARE(sourceOpen->property("text").toString(), QStringLiteral("Open Source"));
+    QVERIFY(sourceOpen->property("illuminatedImport").toBool());
     // Both independently selected WAVs have first-class adjacent load actions.
     auto* referenceOpen = root->findChild<QObject*>(
         QStringLiteral("referenceOpenButton"));
     QVERIFY2(referenceOpen, "Compact layout must expose Open/Replace Reference next to Source");
     QCOMPARE(referenceOpen->property("height").toInt(), 32);
-    QVERIFY(referenceOpen->property("width").toInt() >= 150);
+    QCOMPARE(referenceOpen->property("width").toInt(), 157);
+    QVERIFY(referenceOpen->property("illuminatedImport").toBool());
+    for (auto* command : {sourceOpen, referenceOpen}) {
+        QVariant validFace;
+        QVERIFY(QMetaObject::invokeMethod(command, "verifyImportFace", Q_RETURN_ARG(QVariant, validFace)));
+        QVERIFY(validFace.toBool());
+    }
     QCOMPARE(referenceOpen->property("text").toString(),
              QStringLiteral("Open Reference"));
     QVERIFY(root->findChild<QObject*>(QStringLiteral("sourceFileDialog")));
@@ -4994,6 +5002,13 @@ void SourceMetadataPanelSmokeTest::emptyReadyErrorAndWindowLifecycle()
              QStringLiteral("Replace Source\tCtrl+O"));
     QCOMPARE(sourceDialogAfterLoad->property("title").toString(),
              QStringLiteral("Replace Source WAV"));
+    QCOMPARE(sourceOpen->property("text").toString(), QStringLiteral("Replace Source"));
+    QCOMPARE(sourceOpen->property("width").toInt(), 134);
+    QCOMPARE(sourceOpen->property("height").toInt(), 32);
+    QCOMPARE(referenceOpen->property("text").toString(), QStringLiteral("Open Reference"));
+    QVariant loadedFace;
+    QVERIFY(QMetaObject::invokeMethod(sourceOpen, "verifyImportFace", Q_RETURN_ARG(QVariant, loadedFace)));
+    QVERIFY(loadedFace.toBool());
     QVERIFY(saveProjectItem->property("enabled").toBool());
     QVERIFY(eqMenuItem->property("enabled").toBool());
 
