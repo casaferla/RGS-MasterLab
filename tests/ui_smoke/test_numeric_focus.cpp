@@ -628,11 +628,33 @@ void NumericFocusTest::autoHealTypedProjectionRetainsOnlySignificantInstances()
     QVERIFY(visible[3].event.stage==Stage::intervention_applied);
     QCOMPARE(projection.trace().size(),std::size_t(13));
     QVERIFY(!ingest(14,3,intervention,Stage::candidate_started,second));
+    QCOMPARE(projection.review_trash().size(),std::size_t(1));
+    QCOMPARE(projection.review_trash().front().event.instance,Id(3));
+    QVERIFY(!ingest(14,2,intervention,Stage::review_restore_committed,first));
+    QVERIFY(!ingest(14,4,intervention,Stage::review_restore_committed,first));
+    QVERIFY(!ingest(14,3,intervention,Stage::review_restore_committed,first));
+    QVERIFY(ingest(14,3,intervention,Stage::review_restore_committed,second));
+    QVERIFY(projection.review_trash().empty());
+    const auto restored=projection.visible();
+    QCOMPARE(restored.size(),std::size_t(5));
+    QCOMPARE(restored[1].event.instance,Id(3));
+    QVERIFY(restored[1].event.stage==Stage::review_restore_committed);
+    QVERIFY(!ingest(15,3,intervention,Stage::review_restore_committed,second));
+    QVERIFY(ingest(15,3,intervention,Stage::review_veto_committed,second));
+    QVERIFY(ingest(16,6,intervention,Stage::review_veto_committed,first));
+    QCOMPARE(projection.review_trash().size(),std::size_t(2));
+    QVERIFY(ingest(17,3,intervention,Stage::review_restore_committed,second));
+    QCOMPARE(projection.review_trash().size(),std::size_t(1));
+    QCOMPARE(projection.review_trash().front().event.instance,Id(6));
+    QVERIFY(ingest(18,6,intervention,Stage::review_restore_committed,first));
+    QVERIFY(projection.review_trash().empty());
+    QCOMPARE(projection.trace().size(),std::size_t(18));
     QVERIFY(!projection.begin(run,{observation}));
     QVERIFY(projection.begin({9,2},{observation}));
     QVERIFY(!ingest(14,7,observation,Stage::observation_started));
     QVERIFY(projection.visible().empty());
     QVERIFY(projection.trace().empty());
+    QVERIFY(projection.review_trash().empty());
 }
 
 void NumericFocusTest::autoHealDiagramResponsiveReviewBoundary()
