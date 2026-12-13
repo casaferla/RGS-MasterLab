@@ -1,3 +1,4 @@
+#include "../../app/src/internal/ah_insight_projection.hpp"
 #include <QColor>
 #include <QCoreApplication>
 #include <QGuiApplication>
@@ -21,6 +22,7 @@ private slots:
     void autoMatchGlowTracksRolesWithoutSelectingRows();
     void extraDspRemovalControlKeepsStatusGeometryAndRequiresConfirmation();
     void directAutoMatchPushHasNoRotaryOrToggleMutation();
+    void autoHealTypedProjectionRetainsOnlySignificantInstances();
     void autoHealInsightTapeRetainsPreviousDiagram();
     void permanentAuditionSlotsProjectSignalRoles();
     void sharedEditorPopupGeometryAndClose();
@@ -576,6 +578,59 @@ Window {
     QCOMPARE(owner->property("toggles").toInt(),0);
     QCOMPARE(owner->property("edits").toInt(),0);
     window->close();
+}
+
+void NumericFocusTest::autoHealTypedProjectionRetainsOnlySignificantInstances()
+{
+    using namespace rgsml::app::ah_insight;
+    // Synthetic isolated contract test, not Product events or admitted DSP.
+    const RunKey run{9,1};
+    const Mapping observation{"fixture-observation",""};
+    const Mapping intervention{"fixture-candidate","fixture-operation"};
+    const Mapping verify{"fixture-verification",""};
+    const Region first{100,110,1};
+    const Region second{200,210,1};
+    Projection projection;
+    QVERIFY(projection.begin(run,{observation,intervention,verify}));
+    const auto ingest=[&](Id seq,Id id,const Mapping& mapping,Stage stage,
+                          std::optional<Region> region=std::nullopt) {
+        return projection.ingest(Event{run,seq,id,mapping,stage,region});
+    };
+    QVERIFY(!ingest(1,1,intervention,Stage::intervention_applied,first));
+    QVERIFY(ingest(1,1,observation,Stage::observation_started));
+    QVERIFY(!ingest(1,2,intervention,Stage::candidate_started,first));
+    QVERIFY(!ingest(2,2,Mapping{"unadmitted","fixture-operation"},Stage::candidate_started,first));
+    QVERIFY(ingest(2,1,observation,Stage::observation_significant));
+    QVERIFY(ingest(3,2,intervention,Stage::candidate_started,first));
+    QVERIFY(ingest(4,3,intervention,Stage::candidate_started,second));
+    QVERIFY(!ingest(5,2,intervention,Stage::candidate_rejected,second));
+    QVERIFY(ingest(5,2,intervention,Stage::candidate_rejected,first));
+    QVERIFY(ingest(6,3,intervention,Stage::intervention_applied,second));
+    QVERIFY(ingest(7,4,intervention,Stage::candidate_started,first));
+    QVERIFY(ingest(8,4,intervention,Stage::safety_suspended,first));
+    QVERIFY(ingest(9,5,verify,Stage::verification_started,second));
+    QVERIFY(ingest(10,5,verify,Stage::verification_significant,second));
+    QVERIFY(ingest(11,6,intervention,Stage::candidate_started,first));
+    QVERIFY(ingest(12,6,intervention,Stage::intervention_applied,first));
+    QCOMPARE(projection.visible().size(),std::size_t(5));
+    QVERIFY(!ingest(13,1,observation,Stage::review_veto_committed));
+    QVERIFY(!ingest(13,3,intervention,Stage::review_veto_committed,first));
+    QVERIFY(ingest(13,3,intervention,Stage::review_veto_committed,second));
+    const auto visible=projection.visible();
+    QCOMPARE(visible.size(),std::size_t(4));
+    QCOMPARE(visible[0].event.instance,Id(1));
+    QCOMPARE(visible[1].event.instance,Id(4));
+    QCOMPARE(visible[2].event.instance,Id(5));
+    QCOMPARE(visible[3].event.instance,Id(6));
+    QVERIFY(visible[1].event.stage==Stage::safety_suspended);
+    QVERIFY(visible[3].event.stage==Stage::intervention_applied);
+    QCOMPARE(projection.trace().size(),std::size_t(13));
+    QVERIFY(!ingest(14,3,intervention,Stage::candidate_started,second));
+    QVERIFY(!projection.begin(run,{observation}));
+    QVERIFY(projection.begin({9,2},{observation}));
+    QVERIFY(!ingest(14,7,observation,Stage::observation_started));
+    QVERIFY(projection.visible().empty());
+    QVERIFY(projection.trace().empty());
 }
 
 void NumericFocusTest::autoHealInsightTapeRetainsPreviousDiagram()
