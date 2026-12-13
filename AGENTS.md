@@ -1,5 +1,7 @@
 # AGENTS.md — Normative Guidelines
 
+**2026-12-13 PO-approved Work audit reconciliation:** [Permanent register](docs/architecture/WORK_AUDIT_RECONCILIATION_20261213.md). Read on every Product writer handoff; preserve original IDs, exact corrective SHA, CI/acceptance evidence, remaining checks and explicit deferrals. Do not equate unrelated green CI with audit closure. Coordinate residual work with current AutoHeal mandate; preserve separate Engine V3 writer, all HOLDs and PO gates.
+
 **2026-12-06 LATEST PO AUTOmATCH CONVERGENCE OVERRIDE (Chat 130):** [Binding mandate A–G](docs/architecture/L3_PO_PRODUCT_CONVERGENCE_MANDATE_20261206.md). Close the active Stereo lot rapidly; qualify or explicitly defer pending changes; no further intensive historical-bank tuning. Mission A known-solution productive-DSP V1/V2 blind comparison has absolute diagnostic priority, followed by bounded B–G audits and experiments, engine selection, functional AutoMatch closure, remaining Product, then Restore/Prepare. No arbitrary score gates; preserve all safety/owner/qualification and Single-Writer constraints. Read this mandate before any new AutoMatch work.
 
 

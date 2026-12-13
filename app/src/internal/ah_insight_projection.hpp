@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <optional>
+#include <iterator>
 #include <string>
 #include <vector>
 #include <utility>
@@ -128,6 +129,40 @@ public:
         for(const auto& e:latest_)
             if(e.event.stage==Stage::review_veto_committed)result.push_back(e);
         return result;
+    }
+    // TOTAL is a null filter, never a computational module or fake mapping.
+    [[nodiscard]] std::optional<std::vector<Entry>> filtered(
+        RunKey key, const std::optional<Mapping>& type) const {
+        if(!owner_ || key!=*owner_)return std::nullopt;
+        std::vector<Entry> result;
+        for(const auto& e:latest_)
+            if(!removed(e.event.stage) && (!type || e.event.mapping==*type))
+                result.push_back(e);
+        return result;
+    }
+    struct TypeGroup {
+        Mapping mapping;
+        std::vector<Stage> stages; // one stage per distinct retained instance
+    };
+    [[nodiscard]] std::optional<std::vector<TypeGroup>> type_groups(RunKey key) const {
+        if(!owner_ || key!=*owner_)return std::nullopt;
+        std::vector<TypeGroup> groups;
+        // Order by first actual occurrence of the type in this run, even
+        // after a veto and restoration; no rows for entirely removed types.
+        for(const auto& e:latest_) {
+            auto it=std::find_if(groups.begin(),groups.end(),[&](const TypeGroup& g){
+                return g.mapping==e.event.mapping;
+            });
+            if(it==groups.end()) {
+                groups.push_back({e.event.mapping,{}});
+                it=std::prev(groups.end());
+            }
+            if(!removed(e.event.stage))it->stages.push_back(e.event.stage);
+        }
+        groups.erase(std::remove_if(groups.begin(),groups.end(),[](const TypeGroup& g){
+            return g.stages.empty();
+        }),groups.end());
+        return groups;
     }
     // Shared ribbon/trash lookup: only acknowledged, reviewable instances.
     // The full owner key is mandatory even when numeric IDs repeat.

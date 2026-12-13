@@ -24,6 +24,7 @@ private slots:
     void directAutoMatchPushHasNoRotaryOrToggleMutation();
     void autoHealTypedProjectionRetainsOnlySignificantInstances();
     void autoHealAuditionPlanUsesAuthoritativeFrames();
+    void autoHealTypeGroupsAndTotalFollowRetainedInstances();
     void autoHealReviewTrashKeepsAuthoritativeSelection();
     void autoHealInsightTapeRetainsPreviousDiagram();
     void autoHealEventRibbonConfirmedRemoval();
@@ -694,6 +695,64 @@ Window {
     QVERIFY(trash->property("selectedId").toString().isEmpty());
     QVERIFY(!call("restore"));
     window->close();
+}
+
+void NumericFocusTest::autoHealTypeGroupsAndTotalFollowRetainedInstances()
+{
+    using namespace rgsml::app::ah_insight;
+    const RunKey run{19,1};
+    const Mapping type{"fixture-click","fixture-repair"};
+    const Mapping observation{"fixture-observation",""};
+    const Mapping rejected{"fixture-other","fixture-other-repair"};
+    const Region first{10,12,1};
+    const Region second{20,23,1};
+    Projection p;
+    QVERIFY(p.begin(run,{type,observation,rejected}));
+    QVERIFY(p.type_groups(run).has_value());
+    QVERIFY(p.type_groups(run)->empty());
+    QVERIFY(p.filtered(run,std::nullopt)->empty());
+    const auto ingest=[&](Id seq,Id id,const Mapping& mapping,Stage stage,
+                          std::optional<Region> region=std::nullopt) {
+        return p.ingest(Event{run,seq,id,mapping,stage,region});
+    };
+    QVERIFY(ingest(1,1,type,Stage::candidate_started,first));
+    QVERIFY(ingest(2,1,type,Stage::intervention_applied,first));
+    QVERIFY(ingest(3,2,observation,Stage::observation_started));
+    QVERIFY(ingest(4,2,observation,Stage::observation_significant));
+    QVERIFY(ingest(5,3,type,Stage::candidate_started,second));
+    QVERIFY(ingest(6,4,rejected,Stage::candidate_started,first));
+    QVERIFY(ingest(7,4,rejected,Stage::candidate_rejected,first));
+    auto groups=p.type_groups(run);
+    QVERIFY(groups.has_value());
+    QCOMPARE(groups->size(),std::size_t(2));
+    QVERIFY(groups->at(0).mapping==type);
+    QCOMPARE(groups->at(0).stages.size(),std::size_t(2));
+    QVERIFY(groups->at(0).stages[0]==Stage::intervention_applied);
+    QVERIFY(groups->at(0).stages[1]==Stage::candidate_started);
+    QVERIFY(groups->at(1).mapping==observation);
+    QVERIFY(groups->at(1).stages[0]==Stage::observation_significant);
+    auto total=p.filtered(run,std::nullopt);
+    QVERIFY(total.has_value());
+    QCOMPARE(total->size(),std::size_t(3));
+    auto filtered=p.filtered(run,type);
+    QVERIFY(filtered.has_value());
+    QCOMPARE(filtered->size(),std::size_t(2));
+    QCOMPARE(filtered->at(0).event.instance,Id(1));
+    QCOMPARE(filtered->at(1).event.instance,Id(3));
+    QVERIFY(ingest(8,3,type,Stage::candidate_rejected,second));
+    QVERIFY(ingest(9,1,type,Stage::review_veto_committed,first));
+    QCOMPARE(p.type_groups(run)->size(),std::size_t(1));
+    QVERIFY(p.filtered(run,type)->empty());
+    QVERIFY(ingest(10,1,type,Stage::review_restore_committed,first));
+    groups=p.type_groups(run);
+    QCOMPARE(groups->size(),std::size_t(2));
+    QVERIFY(groups->at(0).mapping==type);
+    QVERIFY(groups->at(0).stages[0]==Stage::review_restore_committed);
+    QVERIFY(!p.type_groups({19,2}));
+    QVERIFY(!p.filtered({19,2},std::nullopt));
+    QVERIFY(p.begin({19,2},{type}));
+    QVERIFY(!p.filtered(run,type));
+    QVERIFY(p.type_groups({19,2})->empty());
 }
 
 void NumericFocusTest::autoHealAuditionPlanUsesAuthoritativeFrames()
