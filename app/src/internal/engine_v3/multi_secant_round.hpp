@@ -1,5 +1,5 @@
 #pragma once
-#include "multi_secant_nomination.hpp"
+#include "multi_secant_signed_diagnostic.hpp"
 #include "adaptive_native_gain_round.hpp"
 
 namespace rgsml::app::l3_automatch::engine_v3 {
@@ -23,6 +23,7 @@ struct MultiSecantPairDiagnostic final {
 struct MultiSecantRound final {
     std::vector<MultiSecantPairDiagnostic> pair_diagnostics;
     bool negative_diagnostic_attempted{},negative_diagnostic_admitted{};
+    std::optional<SignedSecantDiagnostic> signed_diagnostic;
     std::vector<MultiSecantTrialSafety> trial_safety;
     bool swapped_ticket_refused{};
     std::size_t anchor_attempts{},reflection_attempts{};
@@ -270,6 +271,32 @@ struct MultiSecantRound final {
                 negative_receipt=measure(*negative_draft);
                 run.negative_diagnostic_attempted=out.trials.size()==before+1U;
                 run.negative_diagnostic_admitted=static_cast<bool>(negative_receipt);
+            }
+        }
+        if(negative_receipt&&run.nomination&&run.nomination->fractions[*diagnostic_negative_axis]<0.0&&!stopped()){
+            const auto nominated=receipts.find_unique([&](const auto& observed){
+                return observed.candidate_identity==run.nomination->draft.candidate_identity&&
+                    observed.context&&observed.context->matches(*context)&&
+                    observed.admissible_diagnostic();
+            });
+            if(nominated){
+                std::vector<ReceiptBindingLedger> positive;
+                for(std::size_t k=0;k<graphs->size();++k){
+                    if(stopped())break;
+                    auto ledger=project_host_binding_ledger(receipts,*context,fixed,(*graphs)[k].candidate_identity,tickets[k]);
+                    if(!ledger)return {};
+                    positive.push_back(std::move(*ledger));
+                }
+                if(!stopped()){
+                    const auto negative=project_host_binding_ledger(receipts,*context,fixed,
+                        negative_draft->candidate_identity,negative_receipt->ticket);
+                    const auto actual=project_host_binding_ledger(receipts,*context,fixed,
+                        run.nomination->draft.candidate_identity,nominated->ticket);
+                    if(!negative||!actual)return {};
+                    run.signed_diagnostic=diagnose_signed_secant(positive,*negative,*actual,
+                        *run.nomination,*diagnostic_negative_axis);
+                    if(!run.signed_diagnostic)return {};
+                }
             }
         }
         for(const auto& [i,j]:diagnostic_pairs){
