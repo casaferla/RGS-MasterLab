@@ -22,6 +22,7 @@ struct MultiSecantPairDiagnostic final {
 };
 struct MultiSecantRound final {
     std::vector<MultiSecantPairDiagnostic> pair_diagnostics;
+    bool negative_diagnostic_attempted{},negative_diagnostic_admitted{};
     std::vector<MultiSecantTrialSafety> trial_safety;
     bool swapped_ticket_refused{};
     std::size_t anchor_attempts{},reflection_attempts{};
@@ -47,7 +48,8 @@ struct MultiSecantRound final {
     const std::array<bool,4>& requested,double ceiling,
     const std::atomic<bool>* cancellation=nullptr,
     const std::vector<std::vector<double>>& fallback_fractions={},bool allow_reflection=false,bool allow_reduction=false,bool measured_control=false,bool all_measured_improvements=false,
-    const std::vector<std::pair<std::size_t,std::size_t>>& diagnostic_pairs={}) {
+    const std::vector<std::pair<std::size_t,std::size_t>>& diagnostic_pairs={},
+    std::optional<std::size_t> diagnostic_negative_axis={}) {
     namespace c=canonical;
     const auto stopped=[&]{return cancellation&&cancellation->load(std::memory_order_acquire);};
     const auto n=initial_inventory.bindings.size();
@@ -55,11 +57,12 @@ struct MultiSecantRound final {
     // Pair diagnostics require a full positive-axis receipt prefix, not
     // disabled recovery options. Keep the original search configuration;
     // a used reflection or an incomplete prefix suppresses the pair arm.
-    if(diagnostic_pairs.size()>6U||(!diagnostic_pairs.empty()&&
+    if(diagnostic_pairs.size()+(diagnostic_negative_axis?1U:0U)>6U||
+       (diagnostic_negative_axis&&(*diagnostic_negative_axis>=n||diagnostic_pairs.empty()))||(!diagnostic_pairs.empty()&&
        (measured_control||!fallback_fractions.empty())))return {};
     for(std::size_t k=0;k<diagnostic_pairs.size();++k){
         const auto [i,j]=diagnostic_pairs[k];
-        if(i>=j||j>=n||std::find(diagnostic_pairs.begin(),diagnostic_pairs.begin()+k,diagnostic_pairs[k])
+        if(i>=j||j>=n||(diagnostic_negative_axis&&i!=*diagnostic_negative_axis&&j!=*diagnostic_negative_axis)||std::find(diagnostic_pairs.begin(),diagnostic_pairs.begin()+k,diagnostic_pairs[k])
             !=diagnostic_pairs.begin()+k)return {};
     }
     auto center=initial_center;auto inventory=initial_inventory;
@@ -84,7 +87,7 @@ struct MultiSecantRound final {
     const auto fixedCost=m10_frozen::diagnostic_native_target_loss(fixed,fixed.measured_fixed,amount,gate.corrective);
     const auto fixedBalanced=m10_frozen::balanced_native_target_loss(fixedCost,fixedCost);
     if(!fixedBalanced)return {};
-    const auto extra_reserve=(std::max)(diagnostic_pairs.size(),allow_reflection?std::size_t{1}:std::size_t{0});
+    const auto extra_reserve=(std::max)(diagnostic_pairs.size()+(diagnostic_negative_axis?1U:0U),allow_reflection?std::size_t{1}:std::size_t{0});
     const auto cap=n+2U+fallback_fractions.size()+extra_reserve;
     c::HostTrialBudget budget(cap);
     c::HostReceiptStore<c::NativeDraftQualification> receipts(cap);
@@ -255,11 +258,26 @@ struct MultiSecantRound final {
     // Do not feed pair receipts to the model or the native selection.
     // The original nomination and best receipt have already been decided.
     if(!diagnostic_pairs.empty()&&!stopped()){
+        const bool full_positive=tickets.size()==n+1U&&run.reflection_attempts==0U&&
+            std::all_of(run.probe_signs.begin(),run.probe_signs.end(),[](int sign){return sign==1;});
+        std::optional<c::CandidateDraft> negative_draft;
+        Receipt negative_receipt;
+        if(full_positive&&diagnostic_negative_axis&&!stopped()){
+            std::vector<double> fractions(n,0.0);fractions[*diagnostic_negative_axis]=-1.0;
+            negative_draft=multi_secant_draft(baseline,center,inventory,radii,fractions);
+            if(negative_draft){
+                const auto before=out.trials.size();
+                negative_receipt=measure(*negative_draft);
+                run.negative_diagnostic_attempted=out.trials.size()==before+1U;
+                run.negative_diagnostic_admitted=static_cast<bool>(negative_receipt);
+            }
+        }
         for(const auto& [i,j]:diagnostic_pairs){
             MultiSecantPairDiagnostic diagnostic;diagnostic.first=i;diagnostic.second=j;
-            if(tickets.size()==n+1U&&run.reflection_attempts==0U&&
-               std::all_of(run.probe_signs.begin(),run.probe_signs.end(),[](int sign){return sign==1;})&&!stopped()){
-                std::vector<double> fractions(n,0.0);fractions[i]=1.0;fractions[j]=1.0;
+            if(full_positive&&(!diagnostic_negative_axis||negative_receipt)&&!stopped()){
+                const bool neg_i=diagnostic_negative_axis&&i==*diagnostic_negative_axis;
+                const bool neg_j=diagnostic_negative_axis&&j==*diagnostic_negative_axis;
+                std::vector<double> fractions(n,0.0);fractions[i]=neg_i?-1.0:1.0;fractions[j]=neg_j?-1.0:1.0;
                 const auto draft=multi_secant_draft(baseline,center,inventory,radii,fractions);
                 const auto before=out.trials.size();
                 if(draft){
@@ -268,8 +286,12 @@ struct MultiSecantRound final {
                     diagnostic.admitted=static_cast<bool>(combined);
                     if(combined){
                         const auto a=project_host_binding_ledger(receipts,*context,fixed,center.candidate_identity,tickets[0]);
-                        const auto b=project_host_binding_ledger(receipts,*context,fixed,(*graphs)[i+1U].candidate_identity,tickets[i+1U]);
-                        const auto c_=project_host_binding_ledger(receipts,*context,fixed,(*graphs)[j+1U].candidate_identity,tickets[j+1U]);
+                        const auto b=project_host_binding_ledger(receipts,*context,fixed,
+                            neg_i?negative_draft->candidate_identity:(*graphs)[i+1U].candidate_identity,
+                            neg_i?negative_receipt->ticket:tickets[i+1U]);
+                        const auto c_=project_host_binding_ledger(receipts,*context,fixed,
+                            neg_j?negative_draft->candidate_identity:(*graphs)[j+1U].candidate_identity,
+                            neg_j?negative_receipt->ticket:tickets[j+1U]);
                         const auto ab=project_host_binding_ledger(receipts,*context,fixed,draft->candidate_identity,combined->ticket);
                         if(!a||!b||!c_||!ab)return {};
                         const auto& rows=a->ledger.rows;
