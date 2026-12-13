@@ -265,10 +265,10 @@ jobs:
           foreach ($case in @(5,6,7)) {
             if (!(Select-String -Quiet -SimpleMatch "V3_MULTI_SECANT case=$case claims=" $report)) { throw "V3_MULTI_SECANT_MISSING: $case" }
           }
-          foreach ($case in @(4511,5023,12703,13215,29599,13727,30623,46495,63391,112031,243103,274847,275871,308639)) {
+          foreach ($case in @(4511,5023,12703,13215,29599,13727,30623,46495,63391,112031,243103,274847,275871,308639,536991,553887,538015,554911)) {
             if (!(Select-String -Quiet -SimpleMatch "V3_ALL_DOMAIN_GATE case=$case " $report)) { throw "V3_ALL_DOMAIN_GATE_MISSING: $case" }
           }
-          foreach ($case in @(15,31,47,111,239,495,1007,1519,2031,4511,5023,12703,13215,29599,13727,30623,46495,63391,112031,243103,274847,275871,308639)) {
+          foreach ($case in @(15,31,47,111,239,495,1007,1519,2031,4511,5023,12703,13215,29599,13727,30623,46495,63391,112031,243103,274847,275871,308639,536991,553887,538015,554911)) {
             if (!(Select-String -Quiet -SimpleMatch "V3_STEREO_ACTUATOR_GATE case=$case " $report)) { throw "V3_STEREO_ACTUATOR_GATE_MISSING: $case" }
             if (!(Select-String -Quiet -SimpleMatch "V3_STEREO_ACTUATOR case=$case " $report)) { throw "V3_STEREO_ACTUATOR_OUTCOME_MISSING: $case" }
             if (!(Select-String -Quiet -SimpleMatch "V3_STEREO_ACTUATOR case=$case unavailable=fixed" $report)) {
@@ -292,6 +292,11 @@ jobs:
           foreach ($case in @(274847,275871,308639)) {
             if (!(Select-String -Quiet -SimpleMatch "V3_STEREO_ACTUATOR case=$case unavailable=fixed" $report)) {
               if (!(Select-String -Quiet -SimpleMatch "V3_RECALIBRATION case=$case " $report)) { throw "V3_RECALIBRATION_MISSING: $case" }
+            }
+          }
+          foreach ($case in @(536991,553887,538015,554911)) {
+            if (!(Select-String -Quiet -SimpleMatch "V3_STEREO_ACTUATOR case=$case unavailable=fixed" $report)) {
+              if (!(Select-String -Quiet -SimpleMatch "V3_STEREO_ACTUATOR case=$case " $report)) { throw "V3_EIGHT_AXIS_OUTCOME_MISSING: $case" }
             }
           }
           python tools/qualification/engine_v3/diagnose_matched_domains.py "$report"
