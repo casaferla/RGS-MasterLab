@@ -2143,12 +2143,33 @@ private slots:
             }
             if(eightAxes)stereoReqs.push_back({canonical::Slot::compressor,edits[1].instance,F::attack_ms,{},{},{}});
             if(driveAxis){
-                stereoReqs.push_back({canonical::Slot::p2,base->bindings[6].instance_id,F::p2_drive_db,{},{},{}});
+                using T=a::m10_frozen::Transform;
+                // Explicit research policy for this stress fixture only.
+                // Native typed limits and fixed Ceiling/Margin stay authoritative.
+                const a::m09_frozen::NativeP2CoordinatePolicy policy{
+                    {T::additive_or_linear,-12.0,0.0,-1.0,1.0},
+                    {T::additive_or_linear,0.0,16.0,0.0,1.0}};
+                QVERIFY(a::m09_frozen::valid_native_p2_coordinate_policy(policy));
+                stereoReqs.push_back({canonical::Slot::p2,base->bindings[6].instance_id,F::p2_drive_db,{},{},policy});
                 QVERIFY(!canonical::search_coordinates(*base,*stereoCenter,stereoReqs,48000,allow));
                 allow.allow_payload_change[6]=true;allow.allow_ordinary_additions=true;
+                auto missingPolicy=stereoReqs;missingPolicy.back().p2_policy.reset();
+                QVERIFY(!canonical::search_coordinates(*base,*stereoCenter,missingPolicy,48000,allow));
+                auto invalidPolicy=stereoReqs;invalidPolicy.back().p2_policy->drive.upper=25.0;
+                QVERIFY(!canonical::search_coordinates(*base,*stereoCenter,invalidPolicy,48000,allow));
+                auto ceilingRequest=stereoReqs;ceilingRequest.back().field=F::p2_ceiling_db_tp;
+                QVERIFY(!canonical::search_coordinates(*base,*stereoCenter,ceilingRequest,48000,allow));
             }
             const auto stereoInv=canonical::search_coordinates(*base,*stereoCenter,stereoReqs,48000,allow);
             QVERIFY(stereoInv);
+            if(driveAxis){
+                const auto& binding=stereoInv->bindings.back();
+                QCOMPARE(binding.initial_physical,12.0);
+                QCOMPARE(binding.transform.lower(),0.0);
+                QCOMPARE(binding.transform.upper(),16.0);
+                QCOMPARE(binding.reference_u,0.0);
+                QCOMPARE(binding.weight,1.0);
+            }
             std::vector<double> radii{0.75,0.75,0.20,stereoContraction?0.25:0.50};
             if(stereoBandLimited)radii.push_back(5.0);
             if(allDomains)radii.push_back(0.75);
