@@ -350,6 +350,21 @@ jobs:
           foreach ($marker in @('interventionPairAlternatesActualQueuedBytes','interventionPolicyPreservesQueuedBytesAndAudibleArm','interventionPairSrcMatchesIndependentArmPlayback','interventionLoopEditPreservesQueuedAudio','stateMachineAndBoundedPump','partialWritesNaturalEofAndRuntimeError','hotTogglePreservesQueuedPcmAndSink')) {
             if (!(Select-String -LiteralPath $report -Pattern "PASS\s+:.*::$marker\(" -Quiet)) { throw "RP_PAIRED_PLAYBACK_WITNESS_MISSING=$marker" }
           }
+      - name: Verify paired Windows worker ownership boundary
+        if: contains(github.event.head_commit.message, '[rp=owner]')
+        shell: pwsh
+        run: |
+          $env:PATH="$env:GITHUB_WORKSPACE/6.8.3/msvc2022_64/bin;$env:PATH"
+          $log=Join-Path $env:RUNNER_TEMP 'rp-paired-worker-build.log'
+          cmake --build build-l3-package --config Release --parallel 4 --target rgsml_pcm_playback_tests *> $log
+          if ($LASTEXITCODE -ne 0) { Get-Content $log -Tail 100; throw 'RP_PAIRED_WORKER_BUILD_FAILURE' }
+          $exe=@(Get-ChildItem build-l3-package -Filter 'rgsml_pcm_playback_tests.exe' -Recurse)
+          if ($exe.Count -ne 1) { throw 'RP_PAIRED_WORKER_EXE_MISSING' }
+          $report=Join-Path $env:RUNNER_TEMP 'rp-paired-worker.txt'
+          & $exe[0].FullName interventionWorkerRejectsUnownedCommandsWithoutDevice -o "$report,txt"
+          $code=$LASTEXITCODE
+          if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report -Tail 100 | Write-Host }
+          if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::interventionWorkerRejectsUnownedCommandsWithoutDevice\(' -Quiet)) { throw "RP_PAIRED_WORKER_FAILURE=$code" }
       - name: Verify RP actual RAW owner diagnostic seam
         if: contains(github.event.head_commit.message, '[rp=owner]')
         shell: pwsh

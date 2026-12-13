@@ -120,6 +120,7 @@ class PcmPlaybackTest final : public QObject {
 
 private slots:
     void borrowedPartialTimelineAndLoopUseTheExistingEngine();
+    void interventionWorkerRejectsUnownedCommandsWithoutDevice();
     void clearBeforeOwnerDestructionLeavesNoBorrowedInput();
     void repeatedWavAndPcmReplacementUsesOneEngine();
     void wavAndPcmBackingsShareExactAndPairedRatePaths();
@@ -128,6 +129,34 @@ private slots:
     void realDeviceTenSecondRateProbe_data();
     void realDeviceTenSecondRateProbe();
 };
+
+void PcmPlaybackTest::interventionWorkerRejectsUnownedCommandsWithoutDevice()
+{
+    using namespace platform::windows;
+    WindowsAudioPlaybackService service;
+    const auto before=service.snapshot();
+    QVERIFY(before);
+    QVERIFY(before.value()->state==core::PlaybackState::NO_SOURCE);
+    for(const auto action:{InterventionTransportAction::PLAY,InterventionTransportAction::PAUSE,
+        InterventionTransportAction::STOP,InterventionTransportAction::SEEK,
+        InterventionTransportAction::SET_LOOP,InterventionTransportAction::SET_POLICY,
+        InterventionTransportAction::RETIRE}){
+        InterventionTransportRequest request;
+        request.action=action;
+        QVERIFY(!service.control_intervention_if_owned(0,request));
+        QVERIFY(!service.control_intervention_if_owned(1,request));
+    }
+    QVERIFY(!service.intervention_snapshot_if_owned(0));
+    QVERIFY(!service.intervention_snapshot_if_owned(1));
+    const auto owner=std::make_shared<audio::AudioBuffer>(partial_buffer());
+    const auto loop=*core::FrameRange::create(core::FrameIndex{100},core::FrameIndex{108}).value();
+    QVERIFY(!service.prepare_intervention_pair(owner->view(),owner->view(),owner,owner,
+        loop,core::AlternatingLoopClock::Arm::with_intervention));
+    const auto after=service.snapshot();
+    QVERIFY(after);
+    QVERIFY(*before.value()==*after.value());
+    QVERIFY(service.clear());
+}
 
 void PcmPlaybackTest::borrowedPartialTimelineAndLoopUseTheExistingEngine()
 {

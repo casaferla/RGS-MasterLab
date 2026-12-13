@@ -4,6 +4,7 @@
 #include <rgsml/audio/monitoring_frame_map.hpp>
 #include <rgsml/audio/monitoring_rate_memory_advisor.hpp>
 #include <rgsml/core/audio_playback_service.hpp>
+#include <rgsml/core/alternating_loop_clock.hpp>
 #include <rgsml/platform/windows/windows_consumed_output_prefix.hpp>
 
 #include <memory>
@@ -42,6 +43,22 @@ struct MonitoringAsyncDevicePlan final {
     std::string opaque_endpoint_id;
 };
 
+// Private paired intervention route. Token is issued by the serialized
+// service on each installation, not by QML; never a RealizationId.
+enum class InterventionTransportAction { PLAY,PAUSE,STOP,SEEK,SET_LOOP,SET_POLICY,RETIRE };
+struct InterventionTransportRequest final {
+    InterventionTransportAction action{InterventionTransportAction::STOP};
+    core::FrameIndex frame{0};
+    std::optional<core::FrameRange> loop;
+    bool automatic{true};
+    core::AlternatingLoopClock::Arm arm{core::AlternatingLoopClock::Arm::with_intervention};
+};
+struct InterventionTransportSnapshot final {
+    core::PlaybackSnapshot transport;
+    std::optional<core::AlternatingLoopClock::Arm> consumed_arm;
+    bool automatic;
+};
+
 // Windows owner-thread adapter for the frozen playback control-plane port.
 // Qt Multimedia and native device state are hidden in the implementation.
 class WindowsAudioPlaybackService final : public core::IAudioPlaybackService {
@@ -59,6 +76,16 @@ public:
     // Windows-specific borrowed canonical-PCM seam. The caller must keep the
     // backing AudioBuffer alive until clear() returns.
     [[nodiscard]] core::Status prepare_pcm(audio::AudioBufferView source);
+    // Requires an already retired ordinary transport and two owned views.
+    // Product owner must authenticate recipe, leases and consent beforehand.
+    [[nodiscard]] core::Result<std::uint64_t> prepare_intervention_pair(
+        audio::AudioBufferView withIntervention,audio::AudioBufferView withoutIntervention,
+        std::shared_ptr<const void> withLifetime,std::shared_ptr<const void> withoutLifetime,
+        core::FrameRange loop,core::AlternatingLoopClock::Arm initial);
+    [[nodiscard]] core::Status control_intervention_if_owned(
+        std::uint64_t expected,InterventionTransportRequest request);
+    [[nodiscard]] core::Result<InterventionTransportSnapshot>
+    intervention_snapshot_if_owned(std::uint64_t expected) const;
     [[nodiscard]] core::Status prepare_pcm(
         audio::AudioBufferView source,
         std::shared_ptr<const void> lifetime,

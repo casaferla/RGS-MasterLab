@@ -723,6 +723,11 @@ public:
         if (timer_ != nullptr) {
             timer_->stop();
         }
+        if(interventionOwner_){
+            auto cleared=engine_.clear();
+            if(cleared)interventionOwner_=0;
+            return cleared;
+        }
         return clear();
     }
 
@@ -765,6 +770,80 @@ public:
         preparedMonitoring_.reset();
         requestedMasterLoop_.reset();
         return core::Status::success();
+    }
+
+    [[nodiscard]] core::Result<std::uint64_t> prepare_intervention_pair(
+        audio::AudioBufferView withIntervention,audio::AudioBufferView withoutIntervention,
+        std::shared_ptr<const void> withLifetime,std::shared_ptr<const void> withoutLifetime,
+        core::FrameRange loop,core::AlternatingLoopClock::Arm initial)
+    {
+        const auto snap=engine_.snapshot();
+        if(interventionOwner_||!snap||snap.value()->state!=core::PlaybackState::NO_SOURCE||
+           !withLifetime||!withoutLifetime||
+           withIntervention.format()!=withoutIntervention.format()||
+           withIntervention.absolute_range()!=withoutIntervention.absolute_range()||
+           withIntervention.absolute_start_frame().value()!=0||
+           withIntervention.timebase().frame_domain_id()!=audio::FrameDomainId::SOURCE_PROCESSING_RATE||
+           withoutIntervention.timebase().frame_domain_id()!=audio::FrameDomainId::SOURCE_PROCESSING_RATE||
+           loop.begin().value()<0||loop.begin()>=loop.end()||
+           loop.end()>withIntervention.absolute_end_frame()||
+           (initial!=core::AlternatingLoopClock::Arm::with_intervention&&
+            initial!=core::AlternatingLoopClock::Arm::without_intervention)||
+           interventionSerial_==std::numeric_limits<std::uint64_t>::max())
+            return failure<std::uint64_t>(core::ErrorCode::InvalidState,
+                "AH_PAIR_INSTALL_REQUIRES_EMPTY_OWNER_AND_VALID_GEOMETRY");
+        auto output=make_output_candidate(withIntervention.format(),withIntervention.frame_count());
+        if(!output)return core::Result<std::uint64_t>::failure(*output.error());
+        const auto rate=output.value()->rateAdapter?output.value()->rateAdapter->output_rate():
+            withIntervention.format().sample_rate();
+        // Deliberately do not attach the canonical analyzer to a mixed-arm
+        // anonymous audition. Existing SOURCE/M17 measurements are retired.
+        const auto installed=engine_.install_intervention_pair(withIntervention,withoutIntervention,
+            std::move(withLifetime),std::move(withoutLifetime),std::move(output.value()->output),
+            output.value()->sampleFormat,rate,loop,initial,true);
+        if(!installed)return core::Result<std::uint64_t>::failure(*installed.error());
+        interventionOwner_=++interventionSerial_;
+        interventionAutomatic_=true;
+        if(analyzer_){analyzer_->set_stream_generation(nextStreamGeneration_++);analyzer_->invalidate_and_clear();}
+        return core::Result<std::uint64_t>::success(interventionOwner_);
+    }
+
+    [[nodiscard]] core::Status control_intervention_if_owned(
+        std::uint64_t expected,InterventionTransportRequest request)
+    {
+        if(!expected||expected!=interventionOwner_)
+            return status_failure(core::ErrorCode::InvalidState,"AH_PAIR_EXACT_OWNER_REQUIRED");
+        // Even a faulted pair can be retired by its exact owner.
+        if(request.action==InterventionTransportAction::RETIRE){
+            const auto cleared=engine_.clear();
+            if(cleared)interventionOwner_=0;
+            return cleared;
+        }
+        switch(request.action){
+        case InterventionTransportAction::PLAY:return engine_.play();
+        case InterventionTransportAction::PAUSE:return engine_.pause();
+        case InterventionTransportAction::STOP:return engine_.stop();
+        case InterventionTransportAction::SEEK:return engine_.seek(request.frame);
+        case InterventionTransportAction::SET_LOOP:return engine_.set_loop(request.loop);
+        case InterventionTransportAction::SET_POLICY:{
+            const auto status=engine_.set_intervention_policy(request.automatic,request.arm);
+            if(status)interventionAutomatic_=request.automatic;
+            return status;
+        }
+        case InterventionTransportAction::RETIRE:break;
+        }
+        return status_failure(core::ErrorCode::InvalidArgument,"AH_PAIR_UNKNOWN_COMMAND");
+    }
+
+    [[nodiscard]] core::Result<InterventionTransportSnapshot>
+    intervention_snapshot_if_owned(std::uint64_t expected)const
+    {
+        if(!expected||expected!=interventionOwner_)
+            return failure<InterventionTransportSnapshot>(core::ErrorCode::InvalidState,"AH_PAIR_EXACT_OWNER_REQUIRED");
+        const auto snap=engine_.snapshot();
+        if(!snap)return core::Result<InterventionTransportSnapshot>::failure(*snap.error());
+        return core::Result<InterventionTransportSnapshot>::success(
+            InterventionTransportSnapshot{*snap.value(),engine_.intervention_consumed_arm(),interventionAutomatic_});
     }
 
     [[nodiscard]] core::Status preflight_source_pcm(
@@ -993,6 +1072,7 @@ public:
 
     [[nodiscard]] core::Status clear()
     {
+        if(interventionOwner_)return status_failure(core::ErrorCode::InvalidState,"AH_PAIR_EXACT_OWNER_REQUIRED");
         auto cleared = engine_.clear();
         if (cleared) {
             preparedSource_.reset();
@@ -1008,6 +1088,7 @@ public:
 
     [[nodiscard]] core::Status play()
     {
+        if(interventionOwner_)return status_failure(core::ErrorCode::InvalidState,"AH_PAIR_EXACT_OWNER_REQUIRED");
         auto snapshot = engine_.snapshot();
         if (!snapshot) {
             return core::Status::failure(*snapshot.error());
@@ -1051,6 +1132,7 @@ public:
 
     [[nodiscard]] core::Status pause()
     {
+        if(interventionOwner_)return status_failure(core::ErrorCode::InvalidState,"AH_PAIR_EXACT_OWNER_REQUIRED");
         if (analyzer_ != nullptr) {
             analyzer_->invalidate_and_clear();
         }
@@ -1059,6 +1141,7 @@ public:
 
     [[nodiscard]] core::Status stop()
     {
+        if(interventionOwner_)return status_failure(core::ErrorCode::InvalidState,"AH_PAIR_EXACT_OWNER_REQUIRED");
         if (analyzer_ != nullptr) {
             analyzer_->invalidate_and_clear();
         }
@@ -1067,6 +1150,7 @@ public:
 
     [[nodiscard]] core::Status seek(core::FrameIndex position)
     {
+        if(interventionOwner_)return status_failure(core::ErrorCode::InvalidState,"AH_PAIR_EXACT_OWNER_REQUIRED");
         if(preparedMonitoring_)
             return status_failure(core::ErrorCode::InvalidState,
                 "MONITOR_SEEK_REQUIRES_MASTER_COORDINATES");
@@ -1079,6 +1163,7 @@ public:
     [[nodiscard]] core::Status set_loop(
         std::optional<core::FrameRange> loop)
     {
+        if(interventionOwner_)return status_failure(core::ErrorCode::InvalidState,"AH_PAIR_EXACT_OWNER_REQUIRED");
         if(preparedMonitoring_)
             return status_failure(core::ErrorCode::InvalidState,
                 "MONITOR_LOOP_REQUIRES_MASTER_COORDINATES");
@@ -1174,6 +1259,9 @@ public:
 
 private:
     internal::PlaybackEngine engine_;
+    std::uint64_t interventionSerial_{0};
+    std::uint64_t interventionOwner_{0};
+    bool interventionAutomatic_{true};
     rgsml::analysis::LiveSpectrumAnalyzer* analyzer_{nullptr};
     std::uint64_t nextStreamGeneration_{2};
     bool wasPlaying_{false};
@@ -1241,6 +1329,49 @@ public:
             });
     }
 
+
+    [[nodiscard]] core::Result<std::uint64_t> prepare_intervention_pair(
+        audio::AudioBufferView withIntervention,audio::AudioBufferView withoutIntervention,
+        std::shared_ptr<const void> withLifetime,std::shared_ptr<const void> withoutLifetime,
+        core::FrameRange loop,core::AlternatingLoopClock::Arm initial)
+    {
+        if(!ready_||!worker_)
+            return failure<std::uint64_t>(core::ErrorCode::IoFailure,"AH_PAIR_WORKER_UNAVAILABLE");
+        if(QThread::currentThread()==worker_->thread())
+            return worker_->prepare_intervention_pair(withIntervention,withoutIntervention,
+                std::move(withLifetime),std::move(withoutLifetime),loop,initial);
+        std::optional<core::Result<std::uint64_t>> result;
+        const bool invoked=QMetaObject::invokeMethod(worker_,[&]{
+            result.emplace(worker_->prepare_intervention_pair(withIntervention,withoutIntervention,
+                std::move(withLifetime),std::move(withoutLifetime),loop,initial));
+        },Qt::BlockingQueuedConnection);
+        if(!invoked||!result)return failure<std::uint64_t>(core::ErrorCode::IoFailure,"AH_PAIR_INSTALL_INVOKE_FAILED");
+        return std::move(*result);
+    }
+
+    [[nodiscard]] core::Status control_intervention_if_owned(
+        std::uint64_t expected,InterventionTransportRequest request)
+    {
+        return invoke_status([expected,request](PlaybackWorker& worker){
+            return worker.control_intervention_if_owned(expected,request);
+        });
+    }
+
+    [[nodiscard]] core::Result<InterventionTransportSnapshot>
+    intervention_snapshot_if_owned(std::uint64_t expected)const
+    {
+        if(!ready_||!worker_)
+            return failure<InterventionTransportSnapshot>(core::ErrorCode::IoFailure,"AH_PAIR_WORKER_UNAVAILABLE");
+        if(QThread::currentThread()==worker_->thread())
+            return worker_->intervention_snapshot_if_owned(expected);
+        std::optional<core::Result<InterventionTransportSnapshot>> result;
+        const bool invoked=QMetaObject::invokeMethod(worker_,[&]{
+            result.emplace(worker_->intervention_snapshot_if_owned(expected));
+        },Qt::BlockingQueuedConnection);
+        if(!invoked||!result)return failure<InterventionTransportSnapshot>(core::ErrorCode::IoFailure,
+            "AH_PAIR_SNAPSHOT_INVOKE_FAILED");
+        return std::move(*result);
+    }
 
     [[nodiscard]] core::Status preflight_source_pcm(
         audio::AudioBufferView source) const
@@ -1874,6 +2005,27 @@ core::Status WindowsAudioPlaybackService::set_research_p2_src_handoff_recovery(
     bool enabled)
 {
     return impl_->set_research_p2_src_handoff_recovery(enabled);
+}
+
+core::Result<std::uint64_t> WindowsAudioPlaybackService::prepare_intervention_pair(
+    audio::AudioBufferView withIntervention,audio::AudioBufferView withoutIntervention,
+    std::shared_ptr<const void> withLifetime,std::shared_ptr<const void> withoutLifetime,
+    core::FrameRange loop,core::AlternatingLoopClock::Arm initial)
+{
+    return impl_->prepare_intervention_pair(withIntervention,withoutIntervention,
+        std::move(withLifetime),std::move(withoutLifetime),loop,initial);
+}
+
+core::Status WindowsAudioPlaybackService::control_intervention_if_owned(
+    std::uint64_t expected,InterventionTransportRequest request)
+{
+    return impl_->control_intervention_if_owned(expected,request);
+}
+
+core::Result<InterventionTransportSnapshot>
+WindowsAudioPlaybackService::intervention_snapshot_if_owned(std::uint64_t expected)const
+{
+    return impl_->intervention_snapshot_if_owned(expected);
 }
 
 core::Status WindowsAudioPlaybackService::handoff_pcm(
