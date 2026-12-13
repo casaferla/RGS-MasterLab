@@ -88,7 +88,7 @@ public:
            source.thread()!=project.thread()||project.source_!=&source||
            project.playback_!=selector.playback_||!explicitOwnerChoice||
            !project.previewController_||project.previewController_->thread()!=project.thread()||
-           !history.owns_projection(projection)||
+           !candidate.history_current(projection,history)||
            !candidate.current(selector,source,fanout,projection,value,true))
             return fail("AH_DC_REVIEW_OWNER_OR_CONSENT");
         const auto& predecessor=candidate.predecessor_;

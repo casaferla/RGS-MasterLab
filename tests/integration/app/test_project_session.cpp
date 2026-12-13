@@ -12760,6 +12760,27 @@ void ProjectSessionTest::rpOrdinaryProjectCommitRetiresPreviewWithOneEpoch()
     QVERIFY(materialized.value()->carrier()!=predecessor);
     QVERIFY(session.selector.prepared_realization_snapshot()==predecessor);
     QCOMPARE(fanout.current_owner_snapshot()->epoch,reviewEpoch);
+    const auto pair=candidate->audition_pair(session.selector,session.source,fanout,
+        projection,history,*materialized.value(),true,true);
+    QVERIFY(pair);
+    QVERIFY(pair->with_intervention()==predecessor);
+    QVERIFY(pair->without_intervention()==materialized.value()->carrier());
+    QVERIFY(pair->owner()==run);
+    QCOMPARE(pair->instance(),ah_insight::Id(1));
+    QVERIFY(pair->scope()==*range.value());
+    QVERIFY(candidate->audition_pair_current(session.selector,session.source,fanout,
+        projection,history,*materialized.value(),*pair,true));
+    QVERIFY(!candidate->audition_pair(session.selector,session.source,fanout,
+        projection,history,*materialized.value(),false,true));
+    const auto otherCandidate=RpDcReviewCandidate::capture(*applied,session.selector,
+        session.source,fanout,projection,*plan,true);
+    QVERIFY(otherCandidate);
+    QVERIFY(!otherCandidate->current(session.selector,session.source,fanout,projection,
+        *materialized.value(),true));
+    Projection equalCopy=projection;
+    QVERIFY(!candidate->current(session.selector,session.source,fanout,equalCopy,
+        *materialized.value(),true));
+    QCOMPARE(fanout.current_owner_snapshot()->epoch,reviewEpoch);
     auto prepared=history.prepare_acknowledgement(*plan,{Event{run,3,1,mapping,
         Stage::review_veto_committed,region}});
     QVERIFY(prepared);
@@ -12794,6 +12815,8 @@ void ProjectSessionTest::rpOrdinaryProjectCommitRetiresPreviewWithOneEpoch()
     QVERIFY(RpOrdinaryProjectCommit::commit_dc_review(session.project,session.selector,
         session.source,fanout,*candidate,*materialized.value(),projection,history,true,&continuation));
     QVERIFY(continuation);
+    QVERIFY(!candidate->audition_pair_current(session.selector,session.source,fanout,
+        projection,history,*materialized.value(),*pair,true));
     QObject::disconnect(reviewListener);
     QCOMPARE(reviewNotifications,1U);
     QVERIFY(reviewCoherent&&!session.project.degraded());
@@ -12928,11 +12951,20 @@ void ProjectSessionTest::rpOrdinaryProjectCommitRetiresPreviewWithOneEpoch()
     QTRY_VERIFY((review.poll(true,true),!review.busy()));
     QVERIFY(review.state()==ReviewState::ready);
     QVERIFY(review.current(true,true));
+    QVERIFY(!review.audition_pair(false,true,true));
+    const auto restorePair=review.audition_pair(true,true,true);
+    QVERIFY(restorePair);
+    QVERIFY(restorePair->without_intervention()==beforeCoordinatorPcm);
+    QCOMPARE(rp_native_pcm_sha256_v1(restorePair->with_intervention()->view()),correctedDigest);
+    QVERIFY(review.audition_pair_current(*restorePair,true,true));
+    QVERIFY(!review.audition_pair_current(*restorePair,false,true));
+    QCOMPARE(history.undo_count(),std::size_t(3));
     QVERIFY(!review.commit(false,true,true));
     QVERIFY(!review.commit(true,false,true));
     QCOMPARE(fanout.current_owner_snapshot()->epoch,beforeCoordinator);
     QVERIFY(review.commit(true,true,true));
     QVERIFY(review.state()==ReviewState::applied);
+    QVERIFY(!review.audition_pair_current(*restorePair,true,true));
     QVERIFY(review.has_continuation());
     QCOMPARE(fanout.current_owner_snapshot()->epoch,beforeCoordinator+1U);
     QCOMPARE(rp_native_pcm_sha256_v1(session.selector.prepared_realization_snapshot()->view()),correctedDigest);

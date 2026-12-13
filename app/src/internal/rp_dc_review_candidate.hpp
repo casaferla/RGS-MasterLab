@@ -129,7 +129,7 @@ public:
            predecessor->view().format()!=continuation.recipe_.format ||
            predecessor->view().absolute_range()!=continuation.recipe_.full)return {};
         return RpDcReviewCandidate{*raw,predecessor,*stamp.value(),
-            continuation.recipe_,projection,plan};
+            continuation.recipe_,projection,plan,&history};
     }
     [[nodiscard]] Selector::RawAllocationRequest allocation_request() const {
         return {raw_.resource,raw_.selector_source_epoch,recipe_.format,
@@ -144,12 +144,36 @@ public:
         friend class RpDcReviewCandidate;
         Materialization(std::shared_ptr<const render::RenderResult> carrier,
             std::shared_ptr<const render::RenderResult> predecessor,
-            std::shared_ptr<const audio::AudioBuffer> raw,Plan plan)
+            std::shared_ptr<const audio::AudioBuffer> raw,Plan plan,
+            std::shared_ptr<const void> identity)
             :carrier_(std::move(carrier)),predecessor_(std::move(predecessor)),
-             raw_(std::move(raw)),plan_(std::move(plan)) {}
+             raw_(std::move(raw)),plan_(std::move(plan)),identity_(std::move(identity)) {}
         std::shared_ptr<const render::RenderResult> carrier_,predecessor_;
         std::shared_ptr<const audio::AudioBuffer> raw_;
         Plan plan_;
+        std::shared_ptr<const void> identity_;
+    };
+    // Read-only, leased pair. No transport authority, no history write.
+    // Revalidate the exact candidate before handing the views to a sink.
+    class AuditionPair final {
+    public:
+        [[nodiscard]] const std::shared_ptr<const render::RenderResult>& with_intervention()const noexcept{return with_;}
+        [[nodiscard]] const std::shared_ptr<const render::RenderResult>& without_intervention()const noexcept{return without_;}
+        [[nodiscard]] ah_insight::RunKey owner()const noexcept{return owner_;}
+        [[nodiscard]] ah_insight::Id instance()const noexcept{return instance_;}
+        [[nodiscard]] core::FrameRange scope()const noexcept{return scope_;}
+    private:
+        friend class RpDcReviewCandidate;
+        AuditionPair(std::shared_ptr<const render::RenderResult> with,
+            std::shared_ptr<const render::RenderResult> without,ah_insight::RunKey owner,
+            ah_insight::Id instance,core::FrameRange scope,std::shared_ptr<const void> identity)
+            :with_(std::move(with)),without_(std::move(without)),owner_(owner),
+             instance_(instance),scope_(scope),identity_(std::move(identity)){}
+        std::shared_ptr<const render::RenderResult> with_,without_;
+        ah_insight::RunKey owner_;
+        ah_insight::Id instance_;
+        core::FrameRange scope_;
+        std::shared_ptr<const void> identity_;
     };
     [[nodiscard]] core::Result<Materialization> materialize(const RpPcmLease& lease,
         core::FrameCount block,const std::atomic<bool>* cancellation=nullptr) const
@@ -171,7 +195,7 @@ public:
         auto retained=attach_rp_pcm_lease(std::move(*carrier.value()),lease);
         if(!retained || (cancellation&&cancellation->load(std::memory_order_acquire)))
             return fail("AH_DC_REVIEW_CANCELLED");
-        return Out::success(Materialization{std::move(retained),predecessor_,raw_.pcm,plan_});
+        return Out::success(Materialization{std::move(retained),predecessor_,raw_.pcm,plan_,identity_});
     }
     [[nodiscard]] bool current(const Selector& selector,const SourceSelectionViewModel& source,
         const Fanout& fanout,const Projection& projection,const Materialization& value,
@@ -183,7 +207,7 @@ public:
         const auto stamp=capture_raw_dc_product_request(source,fanout,
             stamp_.request_revision,recipe_.scope);
         const auto rev=projection.revision(plan_.owner);
-        return raw && stamp && rev && *rev==plan_.sequence &&
+        return &projection==projectionOwner_ && raw && stamp && rev && *rev==plan_.sequence &&
             !projection.has_running_work(plan_.owner) &&
             projection.trace()==projection_.trace() &&
             raw->pcm==raw_.pcm && raw->selector_source_epoch==raw_.selector_source_epoch &&
@@ -193,22 +217,55 @@ public:
             stamp.value()->resource.same_resource_identity(stamp_.resource) &&
             selector.prepared_realization_snapshot()==predecessor_ &&
             value.predecessor_==predecessor_ && value.raw_==raw_.pcm &&
-            value.plan_==plan_ && value.carrier_ && value.carrier_->runtime_restore_candidate();
+            value.plan_==plan_ && value.identity_==identity_ &&
+            value.carrier_ && value.carrier_->runtime_restore_candidate();
+    }
+    [[nodiscard]] bool history_current(const Projection& projection,const History& history)const{
+        return &projection==projectionOwner_ && (!historyOwner_||historyOwner_==&history) &&
+            history.owns_projection(projection)&&history.current();
+    }
+    [[nodiscard]] std::optional<AuditionPair> audition_pair(
+        const Selector& selector,const SourceSelectionViewModel& source,const Fanout& fanout,
+        const Projection& projection,const History& history,const Materialization& value,
+        bool explicitChoice,bool ownerAllows)const
+    {
+        if(!explicitChoice||!history_current(projection,history)||
+           !current(selector,source,fanout,projection,value,ownerAllows))return {};
+        // Materialize verified both predecessor and replayed PCM digests,
+        // under the exact candidate identity. Keep both immutable owners.
+        const bool retained=plan_.changes.front().retained_before;
+        return AuditionPair{retained?predecessor_:value.carrier_,
+            retained?value.carrier_:predecessor_,recipe_.owner,recipe_.instance,
+            recipe_.scope,identity_};
+    }
+    [[nodiscard]] bool audition_pair_current(const Selector& selector,
+        const SourceSelectionViewModel& source,const Fanout& fanout,const Projection& projection,
+        const History& history,const Materialization& value,const AuditionPair& pair,
+        bool ownerAllows)const
+    {
+        const auto expected=audition_pair(selector,source,fanout,projection,history,value,true,ownerAllows);
+        return expected&&pair.identity_==identity_&&pair.with_==expected->with_&&
+            pair.without_==expected->without_;
     }
 private:
     friend class RpOrdinaryProjectCommit;
     RpDcReviewCandidate(Selector::RawSourceSnapshot raw,
         std::shared_ptr<const render::RenderResult> predecessor,dsp::RawDcObservationRequest stamp,
-        ah_insight::DcReviewRecipe recipe,Projection projection,Plan plan)
+        ah_insight::DcReviewRecipe recipe,const Projection& projection,Plan plan,
+        const History* history=nullptr)
         :raw_(std::move(raw)),predecessor_(std::move(predecessor)),
-         stamp_(std::move(stamp)),recipe_(std::move(recipe)),projection_(std::move(projection)),
-         plan_(std::move(plan)) {}
+         stamp_(std::move(stamp)),recipe_(std::move(recipe)),projection_(projection),
+         plan_(std::move(plan)),projectionOwner_(&projection),historyOwner_(history),
+         identity_(std::make_shared<const int>(0)) {}
     Selector::RawSourceSnapshot raw_;
     std::shared_ptr<const render::RenderResult> predecessor_;
     dsp::RawDcObservationRequest stamp_;
     ah_insight::DcReviewRecipe recipe_;
     Projection projection_;
     Plan plan_;
+    const Projection* projectionOwner_;
+    const History* historyOwner_;
+    std::shared_ptr<const void> identity_;
 };
 
 } // namespace rgsml::app::internal

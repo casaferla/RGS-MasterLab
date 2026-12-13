@@ -116,6 +116,17 @@ public:
             state_==State::ready&&candidate_&&completed_&&history_.current()&&
             candidate_->current(selector_,source_,fanout_,projection_,*completed_,true);
     }
+    [[nodiscard]] std::optional<Candidate::AuditionPair> audition_pair(
+        bool explicitChoice,bool ownerAllows,bool transportIdle)const{
+        if(!explicitChoice||!current(ownerAllows,transportIdle))return {};
+        return candidate_->audition_pair(selector_,source_,fanout_,projection_,history_,
+            *completed_,true,true);
+    }
+    [[nodiscard]] bool audition_pair_current(const Candidate::AuditionPair& pair,
+        bool ownerAllows,bool transportIdle)const{
+        return current(ownerAllows,transportIdle)&&candidate_->audition_pair_current(
+            selector_,source_,fanout_,projection_,history_,*completed_,pair,true);
+    }
     [[nodiscard]] core::Status commit(bool explicitChoice,bool ownerAllows,bool transportIdle){
         const auto fail=[](const char* reason){return core::Status::failure(core::Error{
             core::ErrorCode::InvalidState,reason});};
