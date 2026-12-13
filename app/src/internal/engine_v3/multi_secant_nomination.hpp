@@ -11,6 +11,9 @@ struct MultiSecantNomination final {
     double best_observed{},predicted{};
     std::size_t projections{},guard_refused{};
     std::array<std::size_t,4> cells{};
+    // Raw domain losses and Fixed normalizers at the nominated point.
+    // Diagnostics only: never change the ranking or the host budget.
+    std::array<std::optional<double>,4> projected_domain_loss{},fixed_domain_loss{};
     [[nodiscard]] constexpr bool authorizes_apply()const noexcept{return false;}
 };
 
@@ -119,7 +122,8 @@ struct MultiSecantNomination final {
         }
         cells.push_back(std::move(cell));++counts[d];
     }
-    const auto score=[&](const std::vector<double>& u)->std::optional<double>{
+    const auto score=[&](const std::vector<double>& u,
+        std::array<std::optional<double>,4>* domains=nullptr)->std::optional<double>{
         std::array<double,4> loss{},mass{};
         for(const auto& cell:cells){
             double value=cell.z;
@@ -140,7 +144,9 @@ struct MultiSecantNomination final {
             if(fixedCost.domain_loss[d].has_value()!=(mass[d]>0.0))return {};
             if(!fixedCost.domain_loss[d])continue;
             const double scale=(std::max)(1.0,*fixedCost.domain_loss[d]);
-            sum+=loss[d]/mass[d]/scale;scaleSum+=scale;++n;
+            const double domain=loss[d]/mass[d];
+            if(domains)(*domains)[d]=domain;
+            sum+=domain/scale;scaleSum+=scale;++n;
         }
         if(!n||!std::isfinite(sum))return {};
         const auto count=static_cast<double>(n);
@@ -149,8 +155,16 @@ struct MultiSecantNomination final {
 
     for(std::size_t i=0;i<actual.size();++i){
         std::vector<double> location(n,0.0);if(i)location[i-1U]=signs.empty()?1.0:static_cast<double>(signs[i-1U]);
-        const auto reconstructed=score(location);
+        std::array<std::optional<double>,4> reconstructed_domains{};
+        const auto reconstructed=score(location,&reconstructed_domains);
         if(!reconstructed||std::abs(*reconstructed-actual[i])>1e-8*(1.0+actual[i]))return {};
+        // Record per-domain reconstruction below without adding native renders.
+        for(std::size_t d=0;d<4U;++d){
+            const auto& measured=ledgers[i].ledger.authoritative_cost.domain_loss[d];
+            const auto& predicted=reconstructed_domains[d];
+            if(measured.has_value()!=predicted.has_value()||
+               (measured&&std::abs(*measured-*predicted)>1e-8*(1.0+std::abs(*measured))))return {};
+        }
     }
     const auto bestIt=std::min_element(actual.begin(),actual.end());
     const double best=*bestIt;
@@ -173,7 +187,8 @@ struct MultiSecantNomination final {
                 if(!signs.empty()&&signs[j]<0&&trial[j]>0.0)continue;
                 if(trial==incumbent)continue;
                 ++projections;
-                const auto predicted=score(trial);
+                std::array<std::optional<double>,4> projected_domains{};
+                const auto predicted=score(trial,&projected_domains);
                 if(!predicted){++refused;continue;}
                 if(*predicted+1e-12>=(selected?selected->predicted:best))continue;
                 auto draft=multi_secant_draft(baseline,center,inventory,radii,trial);
@@ -181,7 +196,8 @@ struct MultiSecantNomination final {
                    std::any_of(graphs->begin(),graphs->end(),[&](const auto& g){return g.candidate_identity==draft->candidate_identity;})||
                    std::find(excluded.begin(),excluded.end(),draft->candidate_identity)!=excluded.end())continue;
                 next=trial;improved=true;
-                selected=MultiSecantNomination{std::move(*draft),trial,best,*predicted,0U,0U,counts};
+                selected=MultiSecantNomination{std::move(*draft),trial,best,*predicted,0U,0U,counts,
+                    projected_domains,fixedCost.domain_loss};
             }
             incumbent=std::move(next);
         }
