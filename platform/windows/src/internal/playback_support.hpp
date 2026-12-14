@@ -363,6 +363,7 @@ public:
         std::optional<core::AlternatingLoopClock::Arm> consumedArm;
         bool automatic{true}; // accepted scheduling policy, not optimistic audible state
         bool pending{false}; // latest policy has not yet reached consumed output
+        bool withConsumed{false},withoutConsumed{false}; // finite pair only
     };
     [[nodiscard]] InterventionPolicyReadback intervention_policy_readback() const noexcept;
     [[nodiscard]] std::optional<core::AlternatingLoopClock::Arm>
@@ -483,6 +484,8 @@ private:
     core::AlternatingLoopClock::Arm interventionInitial_{core::AlternatingLoopClock::Arm::with_intervention};
     bool interventionAutomatic_{true};
     double interventionCommonGain_{1.0};
+    bool interventionWithConsumed_{false},interventionWithoutConsumed_{false};
+    void retain_finite_pair_consumption() noexcept;
     std::unique_ptr<IPlaybackOutput> output_;
     std::optional<DeviceSampleFormat> sampleFormat_;
     std::optional<audio::PlaybackSampleRateAdapter> rateAdapter_;
