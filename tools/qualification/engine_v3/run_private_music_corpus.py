@@ -339,6 +339,38 @@ def parse_near_neutral_init(report, case):
             "scope": "shared_fixed_and_anchor_feasibility_not_full_automatch"}
 
 
+def domain_contributions(fixed, losses):
+    """Exact Fixed-weighted decomposition, not a new objective or admission."""
+    require(all(math.isfinite(fixed[k]) and fixed[k] >= 0 and
+                math.isfinite(losses[k]) and losses[k] >= 0 for k in "TDSL"),
+            "invalid domain contribution")
+    scale = {k: max(1.0, fixed[k]) for k in "TDSL"}
+    factor = sum(scale.values()) / 16.0
+    return {k: factor * losses[k] / scale[k] for k in "TDSL"}
+
+
+def paired_contributions(fixed, engines, level_matched):
+    out = {}
+    for scope, source in (("raw", engines), ("level_matched", level_matched)):
+        a, b = source.get("V2", {}), source.get("V3", {})
+        if scope == "raw":
+            if not (a.get("verified") and b.get("verified")):
+                continue
+        elif a.get("status") != "measured" or b.get("status") != "measured":
+            continue
+        ca, cb = (domain_contributions(fixed, x["domains"]) for x in (a, b))
+        for c, x in ((ca, a), (cb, b)):
+            require(math.isclose(sum(c.values()), x["balanced"],
+                                 rel_tol=1e-9, abs_tol=1e-9),
+                    "domain contributions do not reconcile")
+        delta = {k: cb[k] - ca[k] for k in "TDSL"}
+        out[scope] = {"V2": ca, "V3": cb, "delta": delta,
+                      "tds_delta": sum(delta[k] for k in "TDS"),
+                      "loudness_delta": delta["L"],
+                      "scope": "diagnostic_decomposition_not_ranking"}
+    return out
+
+
 def parse_report(report, profile, external_expected=False):
     case, selector, cap = PROFILES[profile]
     require("Maximum amount of warnings exceeded" not in report, "truncated report")
@@ -377,6 +409,15 @@ def parse_report(report, profile, external_expected=False):
         require(not eligible and not matches and not domains, "inconsistent Fixed refusal")
         return {**result, "status": "fixed_unavailable"}
     require(eligible, "comparison without eligible Fixed")
+    policy = rows(report, "V3_SIGNED_PROBE_POLICY", case)
+    require(len(policy) == 1 and policy[0].get("policy") == "signed_neutral_v1"
+            and finite(policy[0], "ratio_radius") == 0.05
+            and int(policy[0]["side_sign"]) == int(policy[0]["deq_sign"]) == -1
+            and int(policy[0]["selective"]) == int(profile == "selective"),
+            "missing or inconsistent signed probe policy")
+    result["probe_policy"] = {"policy": "signed_neutral_v1", "ratio_radius": 0.05,
+                              "side_sign": -1, "deq_sign": -1,
+                              "axes": [0, 2, 3, 4, 5, 6] if profile == "selective" else list(range(8))}
     result["fixed"]["balanced"] = finite(fixed_cost[0], "Jbalanced")
     result["fixed"]["domains"] = {k: finite(fixed_cost[0], k) for k in "TDSL"}
     require(len(matches) == 2 and {r["engine"] for r in matches} == {"V2", "V3"},
@@ -408,6 +449,8 @@ def parse_report(report, profile, external_expected=False):
                   engines=engines, v3_trace=parse_v3_trace(report, case, cap),
                   v2_trace=parse_v2_trace(report, case, cap))
     result["common_anchor"] = reconcile_common_anchor(report, case, result["v2_trace"], result["v3_trace"])
+    result["domain_contributions"] = paired_contributions(result["fixed"]["domains"], engines,
+                                                            result["level_matched"])
     return result
 
 
@@ -420,6 +463,9 @@ def execute(exe, prepared, reference, profile, timeout, log, external=None):
     if external is not None:
         env["RGS_V3_MUSIC_EXTERNAL"] = str(external.resolve())
     env.setdefault("QT_QPA_PLATFORM", "offscreen")
+    # Keep an explicit operator override, otherwise let the subprocess
+    # timeout govern full-length music rather than Qt's five-minute default.
+    env.setdefault("QTEST_FUNCTION_TIMEOUT", str(min(2147483647, max(1, timeout * 1000))))
     with tempfile.TemporaryDirectory(prefix="rgs-v3-local-") as work:
         cmd = [str(exe), "v3NativeJointKnownGainCompressor:" + selector,
                "-maxwarnings", "0", "-o", "report.txt,txt"]
@@ -613,6 +659,14 @@ def selftest_summary():
             require(str(exc) == "inconsistent Fixed refusal", "wrong refusal rejection")
         else:
             raise ValueError("eligible Fixed falsely refused")
+    fixed = dict(zip("TDSL", (4.0, 2.0, 1.0, 0.5)))
+    a, b = dict(zip("TDSL", (2.0, 1.0, 0.5, 0.4))), dict(zip("TDSL", (2.1, 1.1, 0.6, 0.0)))
+    def engine(loss):
+        return {"verified": 1, "domains": loss,
+                "balanced": sum(domain_contributions(fixed, loss).values())}
+    pair = paired_contributions(fixed, {"V2": engine(a), "V3": engine(b)}, {})["raw"]
+    require(pair["tds_delta"] > 0 and pair["loudness_delta"] < 0 and
+            sum(pair["delta"].values()) < 0, "Loudness trade-off selftest")
     print("V3_PRIVATE_CORPUS_SUMMARY_SELFTEST_OK")
 
 
