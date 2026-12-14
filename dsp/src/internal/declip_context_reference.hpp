@@ -228,6 +228,67 @@ struct DeclipContextEvidence final {
 // CC2 v0.41 private non-issuing prerequisite projection. Only the
 // reached gate is read; an unavailable prerequisite never authorizes
 // dependent assessment, fallback, fitting or any nonzero Amount.
+// Combined native CC1/CE2 diagnostic reference. Use the actual signed
+// observed samples and exact radii over the same original R. No rounded
+// envelope projection; denominator is explicit on the returned receipt.
+[[nodiscard]] inline DeclipContextEvidence declip_cc1_ce2_native_reference(
+    std::span<const std::span<const double>> tap,std::uint64_t fs,
+    std::span<const DeclipH10Region> records,std::size_t ordinal,std::int64_t context,
+    double left_radius,double right_radius,DeclipEvidenceInterval curvature,
+    DeclipContextPremises context_premises,std::span<const double> observed_radii,
+    DeclipEvidenceInterval rail,DeclipEvidencePremises evidence_premises,
+    std::size_t region_cap,std::size_t tap_sample_cap,std::size_t record_cap,
+    const std::atomic<bool>* cancellation=nullptr){
+    using namespace declip_context_detail;
+    using Status=DeclipEvidenceStatus;
+    auto native=declip_cc1_native_reference(tap,fs,records,ordinal,context,left_radius,right_radius,
+        curvature,context_premises,region_cap,tap_sample_cap,record_cap,cancellation);
+    if(native.status==DeclipContextStatus::invalid||stopped(cancellation))return {};
+    const auto& region=records[ordinal];
+    const auto n=static_cast<std::size_t>(region.end-region.begin);
+    if(observed_radii.size()!=n)return {};
+    const auto r=exact(rail);
+    if(!r||compare(r->lo,Units{})<=0)return {};
+    bool all_pass=true;
+    for(const auto g:{evidence_premises.mechanism,evidence_premises.latent,evidence_premises.observed,
+        evidence_premises.binding,evidence_premises.coverage}){
+        if(!valid_gate(g))return {};
+        all_pass=all_pass&&g==DeclipEvidenceGate::pass;
+    }
+    const auto observed=[&](std::size_t i)->std::optional<Interval>{
+        auto v=signed_anchor(tap[region.channel][static_cast<std::size_t>(region.begin)+i],
+            observed_radii[i],region.polarity);
+        if(!v||compare(v->lo,Units{})<=0)return {};
+        return v;
+    };
+    if(!all_pass||!native.envelope){
+        for(std::size_t i=0;i<n;++i)if(stopped(cancellation)||!observed(i))return {};
+        if(stopped(cancellation))return {};
+        DeclipEvidenceResult result;
+        result.status=Status::withheld;
+        result.native_premises=evidence_premises;
+        return {0,std::move(result)};
+    }
+    const auto& env=*native.envelope;
+    const auto scaled=[&](const Interval& v)->std::optional<Interval>{
+        auto lo=scale(v.lo,env.denominator),hi=scale(v.hi,env.denominator);
+        if(!lo||!hi)return {};
+        return Interval{*lo,*hi};
+    };
+    const auto sr=scaled(*r);
+    if(!sr)return {};
+    auto result=evaluate(n,*sr,[&](std::size_t i)->std::optional<Sample>{
+        const auto v=observed(i);
+        if(!v)return {};
+        const auto sv=scaled(*v);
+        if(!sv)return {};
+        return Sample{Interval{env.bounds[i].first,env.bounds[i].second},*sv};
+    },cancellation);
+    if(result.status==Status::invalid)return {};
+    result.native_premises=evidence_premises;
+    return {env.denominator,std::move(result)};
+}
+
 enum class DeclipPrerequisiteStage {
     source_resolution,source_global,dependency,freshness,configuration,carrier,
     authorization,duration,policy,full_strict_evidence,policy_assessment
