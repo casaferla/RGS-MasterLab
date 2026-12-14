@@ -1004,6 +1004,52 @@ Window {
     QVERIFY(revoked.value(QStringLiteral("canStop")).toBool());
     QVERIFY(project_audition_selector({},State::PLAYING,Arm::with_intervention,true,false,true).isEmpty());
     window->close();
+    // The existing dockable editor reuses its details rectangle without
+    // changing geometry at rest or during a live presentation.
+    QQmlComponent editorComponent{&engine};
+    editorComponent.setData(R"qml(
+import QtQuick
+import QtQuick.Window
+import Rgsml.Ui 1.0
+Window {
+    id: win
+    width: 680; height: 340; visible: false
+    property var snapshot: null
+    property string request: ""
+    AutoHealEditor {
+        id: editor
+        anchors.fill: parent
+        auditionSnapshot: win.snapshot
+        onAuditionToggleRequested: function(ownerKey,sessionKey,arm) {
+            win.request=ownerKey+"/"+sessionKey+"/"+arm
+        }
+    }
+}
+)qml",QUrl{QStringLiteral("qrc:/rgsml/tests/autoheal-native-editor-selector.qml")});
+    QScopedPointer<QObject> editorOwner{editorComponent.create()};
+    QVERIFY2(editorOwner,qPrintable(editorComponent.errorString()));
+    auto* editorWindow=qobject_cast<QQuickWindow*>(editorOwner.data());
+    QVERIFY(editorWindow);
+    auto* editorSelector=editorWindow->findChild<QQuickItem*>(QStringLiteral("autoHealNativeAuditionSelector"));
+    auto* details=editorWindow->findChild<QQuickItem*>(QStringLiteral("autoHealObservationDetails"));
+    QVERIFY(editorSelector&&details);
+    editorWindow->show();
+    QTRY_VERIFY(details->width()>0&&details->height()>0);
+    QVERIFY(!editorSelector->isVisible());
+    const QRectF rest(details->x(),details->y(),details->width(),details->height());
+    const auto active=project_audition_selector(identity,State::PLAYING,Arm::with_intervention,false,false,true);
+    QVERIFY(editorWindow->setProperty("snapshot",QVariant::fromValue(active)));
+    QTRY_VERIFY(editorSelector->isVisible());
+    QCOMPARE(QRectF(details->x(),details->y(),details->width(),details->height()),rest);
+    QVariant requestResult;
+    QVERIFY(QMetaObject::invokeMethod(editorSelector,"requestToggle",Q_RETURN_ARG(QVariant,requestResult)));
+    QVERIFY(requestResult.toBool());
+    QCOMPARE(editorWindow->property("request").toString(),
+        QStringLiteral("9007199254740993/5/7/11/9007199254740995/without"));
+    QVERIFY(editorWindow->setProperty("snapshot",QVariant::fromValue(QVariantMap{})));
+    QTRY_VERIFY(!editorSelector->isVisible());
+    QCOMPARE(QRectF(details->x(),details->y(),details->width(),details->height()),rest);
+    editorWindow->close();
 }
 
 void NumericFocusTest::autoHealBulkConfirmationRejectsChangedSnapshot()
