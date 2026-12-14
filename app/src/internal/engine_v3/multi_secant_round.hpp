@@ -39,6 +39,8 @@ struct MultiSecantRound final {
     std::array<std::optional<double>,4> measured_domain_loss{};
     std::size_t active_retained{};
     std::optional<double> iso_anchor_lufs{},iso_anchor_tds{},iso_selected_tds{},iso_fresh_lufs{},iso_fresh_tds{};
+    bool iso_control_attempted{};
+    std::vector<double> iso_control_fractions;
     [[nodiscard]] constexpr bool authorizes_apply()const noexcept{return false;}
 };
 
@@ -55,7 +57,8 @@ struct MultiSecantRound final {
     const std::vector<std::pair<std::size_t,std::size_t>>& diagnostic_pairs={},
     std::optional<std::size_t> diagnostic_negative_axis={},bool recalibrate=false,bool retain_p2=false,bool edit_drive=false,
     const std::vector<std::size_t>& probe_axes={},const std::vector<int>& initial_probe_signs={},
-    std::vector<canonical::CandidateDraft>* research_admitted_drafts=nullptr,bool iso_level=false) {
+    std::vector<canonical::CandidateDraft>* research_admitted_drafts=nullptr,bool iso_level=false,
+    bool iso_measured_control=false) {
     namespace c=canonical;
     const auto stopped=[&]{return cancellation&&cancellation->load(std::memory_order_acquire);};
     const auto n=initial_inventory.bindings.size();
@@ -76,6 +79,7 @@ struct MultiSecantRound final {
     if(research_admitted_drafts&&(!research_admitted_drafts->empty()||
        initial_probe_signs.empty()||measured_control||allow_reflection||recalibrate||
        !diagnostic_pairs.empty()||!fallback_fractions.empty()||edit_drive))return {};
+    if(iso_measured_control&&!iso_level)return {};
     if(iso_level&&(initial_probe_signs.empty()||research_admitted_drafts||retain_p2||edit_drive||
        !std::all_of(requested.begin(),requested.end(),[](bool v){return v;})))return {};
     const auto probe_count=probe_axes.empty()?n:probe_axes.size();
@@ -287,6 +291,46 @@ struct MultiSecantRound final {
         }
         const auto model_inventory=c::search_coordinates(baseline,center,model_requests,inventory.sample_rate,allowed);
         if(!model_inventory)return {};
+        if(iso_measured_control){
+            // Exact shared prefix and same scalar gain solver. Choose a
+            // combined edit from observed single-axis TDS improvements
+            // only; no multidimensional residual projection for control.
+            const auto model_graphs=multi_secant_probes(baseline,center,*model_inventory,model_radii,model_signs);
+            if(!model_graphs||model_graphs->size()!=tickets.size())return {};
+            std::vector<double> costs,levels;
+            std::optional<std::size_t> gain_axis;
+            for(std::size_t j=0;j<run.modeled_axes.size();++j){
+                const auto& g=(*model_graphs)[j+1U];
+                const auto receipt=receipts.find_unique([&](const auto& observed){
+                    return observed.ticket==tickets[j+1U]&&observed.candidate_identity==g.candidate_identity&&
+                        observed.context&&observed.context->matches(*context)&&observed.admissible_diagnostic();
+                });
+                if(!receipt||!receipt->integrated_lufs||!std::isfinite(*receipt->integrated_lufs))return {};
+                const auto tds=iso_tds_cost(fixedCost.domain_loss,receipt->target.domain_loss);
+                if(!tds)return {};
+                costs.push_back(*tds);levels.push_back(*receipt->integrated_lufs);
+                const auto& binding=model_inventory->bindings[j].request;
+                if(binding.slot==c::Slot::input_gain&&binding.field==m09_frozen::NativeField::gain_db){
+                    if(gain_axis)return {};
+                    gain_axis=j;
+                }
+            }
+            const auto fractions=gain_axis?iso_measured_prefix(*run.iso_anchor_tds,*run.iso_anchor_lufs,
+                costs,levels,model_signs,*gain_axis):std::nullopt;
+            if(fractions){
+                std::vector<double> expanded(n,0.0);
+                for(std::size_t j=0;j<run.modeled_axes.size();++j)expanded[run.modeled_axes[j]]=(*fractions)[j];
+                const auto draft=multi_secant_draft(baseline,center,inventory,radii,expanded);
+                if(draft&&c::direct_endpoint_candidate_permitted(baseline,*draft,allowed,gate.corrective)&&
+                   std::find(seen.begin(),seen.end(),draft->candidate_identity)==seen.end()){
+                    const auto before=out.trials.size();
+                    const auto extra=measure(*draft);
+                    run.iso_control_attempted=out.trials.size()==before+1U;
+                    if(run.iso_control_attempted)run.iso_control_fractions=std::move(expanded);
+                    if(!stopped()&&!consider(*draft,extra))return {};
+                }
+            }
+        }else{
         auto swapped=tickets;std::swap(swapped[1],swapped[2]);
         run.swapped_ticket_refused=!nominate_multi_secant(baseline,center,*model_inventory,model_radii,allowed,owners,fixed,
             *context,receipts,swapped,cancellation,model_signs,seen,nullptr,{},retain_p2,edit_drive,iso_level);
@@ -316,6 +360,7 @@ struct MultiSecantRound final {
                 }
             }
         }
+    }
     }
     // Do not feed pair receipts to the model or the native selection.
     // The original nomination and best receipt have already been decided.
