@@ -12,9 +12,43 @@ namespace rgsml::app::internal {
 class RpOrdinaryProjectCommit final {
 public:
     using Coordinator=RpDcRepairCoordinator;
+    // Issued only by a successful complete Project transaction, not by
+    // a diagnostic observation or selector-only experimental install.
+    class AppliedDcReceipt final {
+    public:
+        [[nodiscard]] const Coordinator::Candidate::AppliedReceipt& applied()const noexcept{return applied_;}
+        [[nodiscard]] std::uint64_t committed_epoch()const noexcept{return epoch_;}
+        [[nodiscard]] bool current(const ProjectSessionViewModel& project,
+            const Coordinator::Selector& selector,const SourceSelectionViewModel& source,
+            const Coordinator::Fanout& fanout)const
+        {
+            if(&project!=project_||&selector!=selector_||&source!=source_||&fanout!=fanout_||
+               QThread::currentThread()!=project.thread()||project.degraded()||
+               project.is_committing_project_open()||!applied_.current(selector,source,fanout))
+                return false;
+            const auto now=fanout.current_owner_snapshot();
+            return now&&now->epoch>=epoch_&&
+                fanout.only_audition_switches_since(epoch_);
+        }
+    private:
+        friend class RpOrdinaryProjectCommit;
+        AppliedDcReceipt(const Coordinator::Candidate::AppliedReceipt& applied,
+            const ProjectSessionViewModel& project,const Coordinator::Selector& selector,
+            const SourceSelectionViewModel& source,const Coordinator::Fanout& fanout,std::uint64_t epoch)
+            :applied_(applied),project_(&project),selector_(&selector),source_(&source),
+             fanout_(&fanout),epoch_(epoch){}
+        Coordinator::Candidate::AppliedReceipt applied_;
+        const ProjectSessionViewModel* project_;
+        const Coordinator::Selector* selector_;
+        const SourceSelectionViewModel* source_;
+        const Coordinator::Fanout* fanout_;
+        std::uint64_t epoch_;
+    };
     [[nodiscard]] static core::Status commit(ProjectSessionViewModel& project,
-        Coordinator& repair,const Coordinator::OfferIdentity& offer,bool explicitOwnerChoice)
+        Coordinator& repair,const Coordinator::OfferIdentity& offer,bool explicitOwnerChoice,
+        std::optional<AppliedDcReceipt>* appliedReceipt=nullptr)
     {
+        if(appliedReceipt)appliedReceipt->reset();
         const auto fail=[](const char* reason){return core::Status::failure(core::Error{
             core::ErrorCode::InvalidState,reason});};
         if(QThread::currentThread()!=project.thread()||!repair.owner()||
@@ -67,6 +101,19 @@ public:
         emit project.previewController_->changed();
         emit project.changed();
         if(!reconciled)return fail("RP_PROJECT_COMMIT_APPLIED_CONSUMER_RETIREMENT_FAILED");
+        // Notifications can invalidate a result; do not certify a stale
+        // intervention. Failure to issue a receipt is not a fake rollback.
+        if(appliedReceipt){
+            const auto* evidence=repair.current_applied();
+            const auto after=repair.fanout_.current_owner_snapshot();
+            if(evidence&&after&&epoch->epoch!=(std::numeric_limits<std::uint64_t>::max)()&&
+               after->epoch==epoch->epoch+1U&&!project.degraded()){
+                AppliedDcReceipt receipt{*evidence,project,repair.selector_,repair.source_,
+                    repair.fanout_,after->epoch};
+                if(receipt.current(project,repair.selector_,repair.source_,repair.fanout_))
+                    *appliedReceipt=std::move(receipt);
+            }
+        }
         return core::Status::success();
     }
 
