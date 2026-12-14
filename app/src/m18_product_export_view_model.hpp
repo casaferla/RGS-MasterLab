@@ -34,6 +34,9 @@ public:
 
     [[nodiscard]] bool can_export() const;
     // Internal composition only; never supplied by QML or project data.
+    void bind_rp_intervention_activity(std::shared_ptr<const std::atomic<bool>> activity) {
+        if(owner_thread())rpInterventionActivity_=std::move(activity);
+    }
     void bind_rp_diagnostic_activity(std::shared_ptr<const std::atomic<bool>> activity) {
         if(owner_thread())rpDiagnosticActivity_=std::move(activity);
     }
@@ -60,8 +63,10 @@ signals:
     void changed();
 private:
     std::shared_ptr<const std::atomic<bool>> rpDiagnosticActivity_;
+    std::shared_ptr<const std::atomic<bool>> rpInterventionActivity_;
     [[nodiscard]] bool rp_diagnostic_active()const noexcept {
-        return rpDiagnosticActivity_&&rpDiagnosticActivity_->load(std::memory_order_acquire);
+        return (rpDiagnosticActivity_&&rpDiagnosticActivity_->load(std::memory_order_acquire))||
+            (rpInterventionActivity_&&rpInterventionActivity_->load(std::memory_order_acquire));
     }
     void poll();
     [[nodiscard]] bool owner_thread() const noexcept;
