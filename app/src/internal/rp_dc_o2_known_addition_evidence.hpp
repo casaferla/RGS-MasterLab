@@ -125,7 +125,13 @@ inline RpDcO2KnownAdditionEvidence::Verification RpDcO2KnownAdditionEvidence::ve
             }
             bounds[c]={G::pass,lower,upper};
         }
-        if(cancelled()||authenticate(record)!=G::pass)return {};
+        if(cancelled())return {};
+        // A late explicit contradiction is still FAIL; missing/revoked
+        // availability and cancellation remain UNKNOWN. Never issue proof
+        // after cancellation inside the final issuer callback.
+        const auto finalAuth=authenticate(record);
+        if(cancelled()||finalAuth==G::unknown)return {};
+        if(finalAuth!=G::pass)return {G::fail,{}};
         return {G::pass,RpDcO2KnownAdditionEvidence{record,raw.absolute_range(),channels,bounds}};
     }catch(...){return {};}
 }
