@@ -1588,9 +1588,17 @@ int main(int argc, char* argv[])
     rpDcInterventionPollTimer.setInterval(125);
     if(rpRawPreview){
         QObject::connect(&rpDcInterventionPollTimer,&QTimer::timeout,&application,
-            [&rpDcIntervention]{
+            [&rpDcIntervention,&autoMatchViewModel,&m18ExportViewModel,&terminalMonitorViewModel,
+             rpDcActivity,lastActivity=false]() mutable{
                 if(rpDcIntervention.busy()||rpDcIntervention.review_status().state())
                     (void)rpDcIntervention.poll();
+                const bool current=rpDcActivity->load(std::memory_order_acquire);
+                if(current!=lastActivity){
+                    lastActivity=current;
+                    autoMatchViewModel.refresh_rp_intervention_admission();
+                    m18ExportViewModel.refresh();
+                    terminalMonitorViewModel.refresh_rp_intervention_admission();
+                }
             });
         rpDcInterventionPollTimer.start();
     }
@@ -2034,7 +2042,6 @@ int main(int argc, char* argv[])
                 !autoMatchViewModel.busy()&&!autoMatchViewModel.adoption_pending()&&
                 !autoMatchViewModel.transfer_ready()&&!autoMatchViewModel.transfer_listening()&&
                 !m18ExportViewModel.export_in_progress()&&
-                !previewController.native_work_outstanding()&&
                 !privateTerminalRenderer.native_work_outstanding()&&
                 privateTerminalRenderer.status()!=QStringLiteral("RENDERING")&&
                 !privateProductSession.monitoring_transaction_active()&&
