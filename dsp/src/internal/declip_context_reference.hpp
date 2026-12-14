@@ -1,6 +1,7 @@
 #pragma once
 #include "declip_evidence_reference.hpp"
 #include <algorithm>
+#include <array>
 #include <limits>
 
 namespace rgsml::dsp::internal {
@@ -223,5 +224,62 @@ struct DeclipContextEvidence final {
     },cancellation);
     if(evidence.status==DeclipEvidenceStatus::invalid)return {};
     return {outer.denominator,std::move(evidence)};
+}
+// CC2 v0.41 private non-issuing prerequisite projection. Only the
+// reached gate is read; an unavailable prerequisite never authorizes
+// dependent assessment, fallback, fitting or any nonzero Amount.
+enum class DeclipPrerequisiteStage {
+    source_resolution,source_global,dependency,freshness,configuration,carrier,
+    authorization,duration,policy,full_strict_evidence,policy_assessment
+};
+enum class DeclipPrerequisiteStatus {invalid,failed,withheld,validated_neutral,conditional_prerequisites_met};
+struct DeclipPrerequisiteInput final {
+    std::array<DeclipEvidenceGate,6> preflight;
+    bool valid_empty,amount_zero;
+    DeclipEvidenceGate authorization,duration,policy;
+    DeclipEvidenceGate independent_evidence;
+    DeclipEvidenceGate policy_assessment;
+};
+struct DeclipPrerequisiteResult final {
+    DeclipPrerequisiteStatus status{DeclipPrerequisiteStatus::invalid};
+    std::optional<DeclipPrerequisiteStage> blocked_at;
+};
+[[nodiscard]] inline DeclipPrerequisiteResult declip_cc2_prerequisites(
+    const DeclipPrerequisiteInput& input,const DeclipEvidenceResult& evidence,
+    const std::atomic<bool>* cancellation=nullptr)noexcept{
+    using Status=DeclipPrerequisiteStatus;
+    using Stage=DeclipPrerequisiteStage;
+    using Gate=DeclipEvidenceGate;
+    using namespace declip_evidence_detail;
+    const auto check=[&](Gate g,Stage stage)->std::optional<DeclipPrerequisiteResult>{
+        if(stopped(cancellation)||!valid_gate(g))return DeclipPrerequisiteResult{};
+        if(g==Gate::fail)return DeclipPrerequisiteResult{Status::failed,stage};
+        if(g==Gate::unknown)return DeclipPrerequisiteResult{Status::withheld,stage};
+        return {};
+    };
+    constexpr std::array<Stage,6> stages{Stage::source_resolution,Stage::source_global,
+        Stage::dependency,Stage::freshness,Stage::configuration,Stage::carrier};
+    for(std::size_t j=0;j<stages.size();++j)
+        if(auto blocked=check(input.preflight[j],stages[j]))return *blocked;
+    if(stopped(cancellation))return {};
+    if(input.valid_empty||input.amount_zero)return {Status::validated_neutral,{}};
+    if(auto blocked=check(input.authorization,Stage::authorization))return *blocked;
+    if(auto blocked=check(input.duration,Stage::duration))return *blocked;
+    if(auto blocked=check(input.policy,Stage::policy))return *blocked;
+    if(auto blocked=check(input.independent_evidence,Stage::full_strict_evidence))return *blocked;
+    // Symbolic premises cannot turn a CE1-only receipt into native CE2.
+    if(!evidence.native_premises||evidence.status!=DeclipEvidenceStatus::conditional||
+       !evidence.full_strict||!evidence.common_rail||evidence.samples.empty())
+        return {Status::withheld,Stage::full_strict_evidence};
+    const auto& p=*evidence.native_premises;
+    for(const auto g:{p.mechanism,p.latent,p.observed,p.binding,p.coverage})
+        if(auto blocked=check(g,Stage::full_strict_evidence))return *blocked;
+    if(*evidence.full_strict!=DeclipEvidenceStrict::forced||
+       !std::all_of(evidence.samples.begin(),evidence.samples.end(),[](auto s){
+            return s==DeclipEvidenceStrict::forced;}))
+        return {Status::withheld,Stage::full_strict_evidence};
+    if(auto blocked=check(input.policy_assessment,Stage::policy_assessment))return *blocked;
+    if(stopped(cancellation))return {};
+    return {Status::conditional_prerequisites_met,{}};
 }
 } // namespace rgsml::dsp::internal
