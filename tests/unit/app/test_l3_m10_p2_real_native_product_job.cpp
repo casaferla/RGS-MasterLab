@@ -1849,6 +1849,9 @@ private slots:
         QTest::newRow("all-domain-eight-axis-holdout-expanded-matched-v2")<<true<<true<<false<<42480927;
         QTest::newRow("all-domain-six-probe-expanded-matched-v2")<<true<<true<<false<<109588767;
         QTest::newRow("all-domain-six-probe-holdout-expanded-matched-v2")<<true<<true<<false<<109589791;
+        // New isolated qualification control; all historical synthetic
+        // arms retain their exact prior initial conditions and case IDs.
+        QTest::newRow("all-domain-eight-axis-near-neutral-matched-v2")<<true<<true<<false<<176697631;
 #ifdef _WIN32
         if(qEnvironmentVariableIsSet("RGS_V3_MUSIC_PREPARED")||qEnvironmentVariableIsSet("RGS_V3_MUSIC_REFERENCE")){
             QTest::newRow("all-domain-eight-axis-private-music-v2")<<true<<true<<false<<25702687;
@@ -1887,6 +1890,19 @@ private slots:
         const bool privateMusic=(nonlinear&16777216)!=0;
         const bool expandedRadius=(nonlinear&33554432)!=0;
         const bool selectiveProbes=(nonlinear&67108864)!=0;
+        const bool nearNeutralWitness=(nonlinear&134217728)!=0;
+        const bool nearNeutral=privateMusic||nearNeutralWitness;
+        // Conservative first feasibility experiment, not a learned seed.
+        // The native DEQ coordinate requires a nonzero signed range.
+        // Keep a very small negative range without inventing a new policy
+        // or crossing zero during the local positive probe.
+        const double initialGain=nearNeutral?0.0:1.0;
+        const double initialRatio=nearNeutral?1.0:1.5;
+        const double initialSide=nearNeutral?0.0:(stereoContraction?-0.5:0.25);
+        const double initialPeq=nearNeutral?0.0:-2.0;
+        const double initialDeq=nearNeutral?-0.01:-2.0;
+        const double initialAttack=nearNeutral?0.0:2.0;
+        const double initialSustain=nearNeutral?0.0:-1.0;
         std::optional<audio::AudioBuffer> musicPrepared,musicReference,musicExternal;
 #ifdef _WIN32
         if(privateMusic){
@@ -1944,7 +1960,7 @@ private slots:
         }
         if(retainedPeq){
             const auto band=dsp::EqBandParameters::create(uuid("be000000-0000-4000-8000-000000000794"),
-                true,dsp::EqFilterType::BELL,dsp::EqRouting::STEREO,dsp::BellPayload{3000.0,-2.0,1.4});
+                true,dsp::EqFilterType::BELL,dsp::EqRouting::STEREO,dsp::BellPayload{3000.0,initialPeq,1.4});
             QVERIFY(band);
             const auto eq=dsp::ParametricEqParameters::create({*band.value()});QVERIFY(eq);
             const canonical::SlotEdit edit{canonical::Slot::peq,base->bindings[1].instance_id,*eq.value(),false};
@@ -1970,13 +1986,13 @@ private slots:
         if(nonlinear){
             std::vector<canonical::SlotEdit> retainedEdits;
             if(nonlinear&1){
-                const auto ts=dsp::TransientShaperParameters::create(2.0,-1.0);QVERIFY(ts);
+                const auto ts=dsp::TransientShaperParameters::create(initialAttack,initialSustain);QVERIFY(ts);
                 retainedEdits.push_back({canonical::Slot::transient,base->bindings[3].instance_id,*ts.value(),false});
             }
             if(nonlinear&2){
                 auto bandSpec=std::get<dsp::DynamicEqParameters>(base->bindings[2].parameters).bands().front().spec();
                 bandSpec.shape=dsp::DynamicEqBellShape{1700.0,1.1};
-                bandSpec.control.range_db=-2.0;bandSpec.control.threshold_dbfs=-35.0;
+                bandSpec.control.range_db=initialDeq;bandSpec.control.threshold_dbfs=-35.0;
                 const auto band=dsp::DynamicEqBandParameters::create(bandSpec);QVERIFY(band);
                 const auto eq=dsp::DynamicEqParameters::create({*band.value()});QVERIFY(eq);
                 retainedEdits.push_back({canonical::Slot::dynamic_eq,base->bindings[2].instance_id,*eq.value(),false});
@@ -2107,7 +2123,7 @@ private slots:
             QVERIFY(postPeak<driven);
         }
         const std::string fixtureBase=sevenAxes?(holdout?(measuredControl?"v3-seven-axis-holdout-all-control":"v3-seven-axis-holdout-predictive"):allImproving?"v3-seven-axis-all-control":measuredControl?"v3-seven-axis-control":"v3-seven-axis-predictive"):allDomains?(measuredControl?"v3-all-domain-control":"v3-all-domain-predictive"):holdout?(measuredControl?"v3-stereo-holdout-control":"v3-stereo-holdout-predictive"):measuredControl?"v3-joint-stereo-measured-control":reduceModel?"v3-joint-stereo-reduced":reflectProbe?"v3-joint-stereo-reflected":anchorRecovery?"v3-joint-stereo-anchor-recovery":stereoBandLimited?"v3-joint-stereo-bandlimited":stereoContraction?"v3-joint-stereo-contraction":stereoActuator?"v3-joint-stereo-actuator":nonlinear==5?"v3-joint-stereo-ts":nonlinear==6?"v3-joint-stereo-deq":nonlinear==7?"v3-joint-stereo-peq-deq-ts":nonlinear==1?"v3-joint-retained-ts":nonlinear==2?"v3-joint-retained-deq":nonlinear==3?"v3-joint-retained-peq-deq-ts":retainedMbeq?"v3-joint-retained-mbeq":retainedPeq?"v3-joint-retained-peq":transientRich?"v3-joint-transient-rich":"v3-joint-gain-compressor";
-        const std::string fixture=fixtureBase+(thirdBank?"-third":"")+(pairDiagnostic?"-pair-diagnostic":"")+(mixedDiagnostic?"-mixed":"")+(recalibrate?"-recalibrated":"")+(eightAxes?"-attack-axis":"")+(retainedP2?(activeP2?"-active-p2":"-bypassed-p2"):"")+(driveAxis?"-drive-axis":"")+(compareV2?"-matched-v2":"")+(privateMusic?"-private-music":"")+(expandedRadius?"-expanded-radius":"")+(selectiveProbes?"-six-probe":"");
+        const std::string fixture=fixtureBase+(thirdBank?"-third":"")+(pairDiagnostic?"-pair-diagnostic":"")+(mixedDiagnostic?"-mixed":"")+(recalibrate?"-recalibrated":"")+(eightAxes?"-attack-axis":"")+(retainedP2?(activeP2?"-active-p2":"-bypassed-p2"):"")+(driveAxis?"-drive-axis":"")+(compareV2?"-matched-v2":"")+(privateMusic?"-private-music":"")+(expandedRadius?"-expanded-radius":"")+(selectiveProbes?"-six-probe":"")+(nearNeutral?"-near-neutral-v1":"");
         const a::OfflineProductOwnerStamp stamp{81U,82U,83U,fixture,"source",fixture,"reference"};
         const auto common=a::build_current_native_common_analysis_spec(48000,48000,true);
         QVERIFY(common);
@@ -2144,9 +2160,21 @@ private slots:
         qInfo("V3_JOINT_FIXED dynamics=%d loudness=%d all_met=%d",assessment.corrective[1]?1:0,
             assessment.corrective[3]?1:0,assessment.all_requested_targets_met?1:0);
         // Initial anchor is fixed independently of the oracle parameters.
-        const auto gain=dsp::GainParameters::create(1.0);
+        const auto gain=dsp::GainParameters::create(initialGain);
         const auto comp=dsp::CompressorParameters::create(dsp::CompressorDetectorMode::RMS,
-            dsp::CompressorChannelLink::LINKED_MAX,-20.0,1.5,6.0,10.0,100.0,10.0,0.0,100.0,0.0);
+            dsp::CompressorChannelLink::LINKED_MAX,-20.0,initialRatio,6.0,10.0,100.0,10.0,0.0,100.0,0.0);
+        if(nearNeutral){
+            QVERIFY(retainedPeq&&sevenAxes&&eightAxes&&allDomains&&compareV2&&!stereoBandLimited&&!activeP2);
+            const auto& eq=std::get<dsp::ParametricEqParameters>(base->bindings[1].parameters);
+            const auto& deq=std::get<dsp::DynamicEqParameters>(base->bindings[2].parameters);
+            const auto& ts=std::get<dsp::TransientShaperParameters>(base->bindings[3].parameters);
+            QCOMPARE(std::get<dsp::BellPayload>(eq.bands().front().payload()).gain_db,0.0);
+            QCOMPARE(deq.bands().front().spec().control.range_db,-0.01);
+            QCOMPARE(deq.bands().front().spec().control.base_gain_db,0.0);
+            QCOMPARE(ts.attack_amount_db(),0.0);QCOMPARE(ts.sustain_amount_db(),0.0);
+            qInfo("V3_NEAR_NEUTRAL_INIT case=%d policy=near_neutral_v1 gain_db=%.17g ratio=%.17g side_db=%.17g peq_db=%.17g deq_range_db=%.17g ts_attack_db=%.17g ts_sustain_db=%.17g",
+                nonlinear,initialGain,initialRatio,initialSide,initialPeq,initialDeq,initialAttack,initialSustain);
+        }
         QVERIFY(gain&&comp);
         const std::array<canonical::SlotEdit,2> edits{{
             {canonical::Slot::input_gain,base->bindings[0].instance_id,*gain.value(),false},
@@ -2183,6 +2211,12 @@ private slots:
             if(allDomains)qInfo("V3_ALL_DOMAIN_GATE case=%d tonal=%d",nonlinear,assessment.corrective[0]?1:0);
             if(!cost.valid_measured()||(allDomains&&!assessment.corrective[0])||!assessment.corrective[1]||!assessment.corrective[2]||!assessment.corrective[3]){
                 qInfo("V3_STEREO_ACTUATOR case=%d unavailable=fixed",nonlinear);return;
+            }
+            if(nearNeutral){
+                for(const auto& v:cost.domain_loss)QVERIFY(v&&std::isfinite(*v));
+                const auto b=m10::balanced_native_target_loss(cost,cost);QVERIFY(b);
+                qInfo("V3_NEAR_NEUTRAL_FIXED case=%d Jbalanced=%.17g T=%.17g D=%.17g S=%.17g L=%.17g",
+                    nonlinear,*b,*cost.domain_loss[0],*cost.domain_loss[1],*cost.domain_loss[2],*cost.domain_loss[3]);
             }
             // Test-only observational diagnostics. No host receipt or Apply
             // authority; all measurements share the actual Fixed/P/G.
@@ -2287,7 +2321,7 @@ private slots:
                 }else reportLevelMatched(external,"external");
             }
             const auto ms=stereoBandLimited?dsp::StereoMsParameters::create(0.0,0.25,false,dsp::MonoBassMode::LR24,250.0,45.0):
-                dsp::StereoMsParameters::create(0.0,stereoContraction?-0.5:0.25);QVERIFY(ms);
+                dsp::StereoMsParameters::create(0.0,initialSide);QVERIFY(ms);
             const std::array<canonical::SlotEdit,3> stereoEdits{{edits[0],edits[1],
                 {canonical::Slot::stereo,base->bindings[5].instance_id,*ms.value(),false}}};
             const auto stereoCenter=canonical::draft(*base,stereoEdits);QVERIFY(stereoCenter);
@@ -2345,7 +2379,7 @@ private slots:
             std::vector<double> radii{0.75,0.75,0.20,stereoContraction?0.25:0.50};
             if(stereoBandLimited)radii.push_back(5.0);
             if(allDomains)radii.push_back(0.75);
-            if(sevenAxes){radii.push_back(0.5);radii.push_back(0.5);}
+            if(sevenAxes){radii.push_back(nearNeutral?0.0025:0.5);radii.push_back(0.5);}
             if(eightAxes||driveAxis)radii.push_back(2.0);
             if(expandedRadius){
                 const auto original=radii;
@@ -2373,24 +2407,24 @@ private slots:
                 const auto& g=std::get<dsp::GainParameters>(d.bindings[0].parameters);
                 const auto& c=std::get<dsp::CompressorParameters>(d.bindings[4].parameters);
                 const auto& m=std::get<dsp::StereoMsParameters>(d.bindings[5].parameters);
-                QVERIFY(std::abs(g.gain_db()-(1.0+(k==1U?radii[0]:0.0)))<1e-8);
+                QVERIFY(std::abs(g.gain_db()-(initialGain+(k==1U?radii[0]:0.0)))<1e-8);
                 QVERIFY(std::abs(c.threshold_dbfs()-(-20.0+(k==2U?radii[1]:0.0)))<1e-8);
-                QVERIFY(std::abs(c.ratio()-(1.5+(k==3U?radii[2]:0.0)))<1e-8);
-                QVERIFY(std::abs(m.side_gain_db()-((stereoContraction?-0.5:0.25)+(k==4U?radii[3]:0.0)))<1e-8);
+                QVERIFY(std::abs(c.ratio()-(initialRatio+(k==3U?radii[2]:0.0)))<1e-8);
+                QVERIFY(std::abs(m.side_gain_db()-(initialSide+(k==4U?radii[3]:0.0)))<1e-8);
                 if(allDomains){
                     const auto& eq=std::get<dsp::ParametricEqParameters>(d.bindings[1].parameters);
                     const auto& bell=std::get<dsp::BellPayload>(eq.bands().front().payload());
-                    QVERIFY(std::abs(bell.gain_db-(-2.0+(k==((eightAxes||driveAxis)?5U:sevenAxes?axes-2U:axes)?radii[(eightAxes||driveAxis)?4U:sevenAxes?axes-3U:axes-1U]:0.0)))<1e-8);
+                    QVERIFY(std::abs(bell.gain_db-(initialPeq+(k==((eightAxes||driveAxis)?5U:sevenAxes?axes-2U:axes)?radii[(eightAxes||driveAxis)?4U:sevenAxes?axes-3U:axes-1U]:0.0)))<1e-8);
                     QCOMPARE(bell.frequency_hz,3000.0);
                     QCOMPARE(bell.q,1.4);
                 }
                 if(sevenAxes){
                     const auto& eq=std::get<dsp::DynamicEqParameters>(d.bindings[2].parameters);
                     const auto& ts=std::get<dsp::TransientShaperParameters>(d.bindings[3].parameters);
-                    QVERIFY(std::abs(eq.bands().front().spec().control.range_db-(-2.0+(k==6U?radii[5]:0.0)))<1e-8);
+                    QVERIFY(std::abs(eq.bands().front().spec().control.range_db-(initialDeq+(k==6U?radii[5]:0.0)))<1e-8);
                     QCOMPARE(eq.bands().front().spec().control.threshold_dbfs,-35.0);
-                    QVERIFY(std::abs(ts.attack_amount_db()-(2.0+(k==7U?radii[6]:0.0)))<1e-8);
-                    QCOMPARE(ts.sustain_amount_db(),-1.0);
+                    QVERIFY(std::abs(ts.attack_amount_db()-(initialAttack+(k==7U?radii[6]:0.0)))<1e-8);
+                    QCOMPARE(ts.sustain_amount_db(),initialSustain);
                 }
                 if(driveAxis){
                     const auto& p2=std::get<dsp::StreamingTruePeakLimiterParameters>(d.bindings[6].parameters);
