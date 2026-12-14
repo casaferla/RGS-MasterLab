@@ -1283,6 +1283,9 @@ core::Status PlaybackEngine::play_internal(bool isNewTraversal)
     if (!filled) {
         output_->clear_queue();
         reset_queue_state(position_.value());
+        // A failed finite qualification route cannot be retried under
+        // the same installation, even when failure precedes device start.
+        if(interventionWithout_&&!loop_)record_runtime_error(*filled.error());
         return filled;
     }
     if (output_->queued_bytes() == 0U && eofScheduled_) {
@@ -1306,6 +1309,7 @@ core::Status PlaybackEngine::play_internal(bool isNewTraversal)
             record_runtime_error(*retired.error());
             return retired;
         }
+        if(interventionWithout_&&!loop_)record_runtime_error(*started.error());
         return started;
     }
     playbackStartOutputFrame_ = source_to_output_frame(position_.value());
@@ -1357,7 +1361,9 @@ core::Status PlaybackEngine::stop()
     state_ = core::PlaybackState::STOPPED;
     position_ = interventionWithout_&&loop_ ? loop_->begin() : sourceBegin_;
     loopTraversalEligible_ = loop_.has_value();
-    runtimeError_.reset();
+    // STOP must still retire device output, but a finite qualification
+    // fault is sticky until the exact pair is cleared and reinstalled.
+    if(!interventionWithout_||loop_)runtimeError_.reset();
     pendingHandoff_.reset();
     reset_queue_state(position_.value());
     return core::Status::success();
@@ -1370,6 +1376,8 @@ core::Status PlaybackEngine::seek(core::FrameIndex position)
             core::ErrorCode::InvalidState,
             "Seek requires a prepared Source.");
     }
+    if(interventionWithout_&&!loop_&&runtimeError_)
+        return core::Status::failure(*runtimeError_);
     if (interventionWithout_&&loop_&&(position<loop_->begin()||position>=loop_->end()||
         source_to_output_frame(position.value())>=source_to_output_frame(loop_->end().value())))
         return status_failure(core::ErrorCode::InvalidFrameRange,"Intervention cue must map inside its fixed device loop.");
@@ -2358,6 +2366,10 @@ void PlaybackEngine::update_position() noexcept
 
 void PlaybackEngine::record_runtime_error(core::Error error) noexcept
 {
+    if(interventionWithout_&&!loop_){
+        // No compared-arm evidence survives a failed qualification route.
+        interventionWithConsumed_=interventionWithoutConsumed_=false;
+    }
     if (output_) {
         static_cast<void>(output_->stop());
         output_->clear_queue();
