@@ -1,6 +1,7 @@
 #pragma once
 #include "rp_dc_applied_review_projection.hpp"
 #include "rp_dc_review_coordinator.hpp"
+#include "offline_playback_admission.hpp"
 #include <QThread>
 
 namespace rgsml::app::internal {
@@ -283,6 +284,105 @@ private:
     PlaybackTransportViewModel& transport_;
     std::function<bool()> liveAdmission_;
     std::unique_ptr<Entry> entry_;
+};
+
+// Composition of the existing repair and receipt-backed review owners.
+// A ready offer still owns the offline lane; only exact explicit commit
+// can publish it. The shared admission excludes OTHER Product owners;
+// transport idleness is checked separately (A/B playback is not idle).
+class RpDcProductInterventionOwner final {
+public:
+    using Repair=RpDcRepairCoordinator;
+    using Review=RpDcProductReviewOwner;
+    using Receipt=Review::Receipt;
+    using Ledger=Review::Ledger;
+    using Offer=Repair::OfferIdentity;
+    RpDcProductInterventionOwner(ProjectSessionViewModel& project,Repair::Selector& selector,
+        const SourceSelectionViewModel& source,const Repair::Fanout& fanout,
+        RpProductRawSession& resources,PlaybackTransportViewModel& transport,
+        std::function<bool()> sharedAdmission)
+        :project_(project),transport_(transport),sharedAdmission_(std::move(sharedAdmission)),
+         repair_(selector,source,fanout,resources),
+         review_(project,selector,source,fanout,resources,transport,
+             [this]{return !operation_&&!repair_pending()&&admitted();}){}
+    RpDcProductInterventionOwner(const RpDcProductInterventionOwner&)=delete;
+    RpDcProductInterventionOwner& operator=(const RpDcProductInterventionOwner&)=delete;
+    [[nodiscard]] bool repair_pending()const noexcept{
+        return repair_.busy()||repair_.state()==Repair::State::ready;
+    }
+    [[nodiscard]] bool worker_busy()const noexcept{return repair_.busy();}
+    [[nodiscard]] bool busy()const noexcept{return operation_||repair_pending()||review_.busy();}
+    [[nodiscard]] const Repair& repair_status()const noexcept{return repair_;}
+    [[nodiscard]] const Review& review_status()const noexcept{return review_;}
+    [[nodiscard]] bool prepare(const dsp::DcCorrectionParameters& parameters,
+        core::FrameRange scope,core::FrameCount block,bool explicitChoice,
+        Repair::Profile profile,bool companion,std::optional<Ledger::Sample> sample,
+        Ledger::Clock::time_point now){
+        if(!owner()||busy()||!explicitChoice||!admitted()||!transport_idle())return false;
+        Scope active{operation_};
+        return repair_.start(parameters,scope,block,true,true,profile,companion,sample,now);
+    }
+    [[nodiscard]] core::Status confirm(const Offer& offer,bool explicitChoice,
+        std::optional<Receipt>* receipt=nullptr){
+        if(receipt)receipt->reset();
+        if(!owner()||operation_||review_.busy()||!explicitChoice||!admitted()||
+           !transport_idle()||!repair_.matches_offer(offer))
+            return core::Status::failure(core::Error{core::ErrorCode::InvalidState,
+                "AH_DC_PRODUCT_CONFIRM_NOT_ADMITTED"});
+        Scope active{operation_};
+        std::optional<Receipt> issued;
+        const auto result=RpOrdinaryProjectCommit::commit(project_,repair_,offer,true,&issued);
+        if(result&&issued){
+            // A successful physical commit can lose its presentation
+            // receipt during notification. Never claim a rollback.
+            if(review_.adopt(*issued)&&receipt)*receipt=std::move(issued);
+        }
+        return result;
+    }
+    [[nodiscard]] bool discard_offer(){
+        if(!owner()||operation_||review_.busy()||!repair_pending())return false;
+        Scope active{operation_};repair_.discard();return true;
+    }
+    [[nodiscard]] bool listen(const QString& ownerKey,const QString& revisionKey,
+        const QString& instanceKey,bool explicitChoice,ah_insight::Id marginBefore,
+        ah_insight::Id marginAfter,core::FrameCount block,
+        offline::ProcessingProfile profile,std::optional<Ledger::Sample> sample,
+        Ledger::Clock::time_point now){
+        if(!owner()||operation_||repair_pending())return false;
+        return review_.start(ownerKey,revisionKey,instanceKey,explicitChoice,
+            marginBefore,marginAfter,block,profile,sample,now);
+    }
+    [[nodiscard]] bool cancel_listen(const QString& ownerKey,const QString& revisionKey,
+        const QString& instanceKey){
+        return owner()&&!operation_&&review_.cancel(ownerKey,revisionKey,instanceKey);
+    }
+    bool poll(){
+        if(!owner()||operation_)return false;
+        bool changed=false;
+        if(repair_pending()&&(!admitted()||!transport_idle())){
+            repair_.discard();
+            changed=true;
+        }
+        changed=repair_.poll(transport_idle())||changed;
+        return review_.poll()||changed;
+    }
+private:
+    struct Scope final{bool& flag;explicit Scope(bool& f):flag(f){flag=true;}~Scope(){flag=false;}};
+    [[nodiscard]] bool owner()const noexcept{
+        return QThread::currentThread()==project_.thread()&&QThread::currentThread()==transport_.thread();
+    }
+    [[nodiscard]] bool admitted()const noexcept{
+        try{return sharedAdmission_&&sharedAdmission_();}catch(...){return false;}
+    }
+    [[nodiscard]] bool transport_idle()const{
+        return offline::transport_idle_for_concurrency(transport_.playback_snapshot());
+    }
+    ProjectSessionViewModel& project_;
+    PlaybackTransportViewModel& transport_;
+    std::function<bool()> sharedAdmission_;
+    bool operation_{false};
+    Repair repair_;
+    Review review_;
 };
 
 } // namespace rgsml::app::internal
