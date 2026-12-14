@@ -115,6 +115,8 @@ jobs:
           grep -F '"exact_output_sha256": "5aa0ae12566b6153fd9e5fc80093dd597d32cdb8bb08885286ace688d7e21463"' "$RUNNER_TEMP/o2-p1-native.json"
           "$RUNNER_TEMP/check_o2" aggregate | tee "$RUNNER_TEMP/o2-p1-aggregate.txt"
           grep -Fx 'AH_O2_P1_NATIVE_AGGREGATE_PASS checks=1028' "$RUNNER_TEMP/o2-p1-aggregate.txt"
+          python3 tools/qualification/rp_dc_o2_p1_offline_protocol.py selftest --native "$RUNNER_TEMP/check_o2" | tee "$RUNNER_TEMP/o2-p1-offline-protocol.txt"
+          grep -Fx 'AH_O2_P1_OFFLINE_PROTOCOL_PASS checks=132' "$RUNNER_TEMP/o2-p1-offline-protocol.txt"
           python tools/qualification/test_l3_topology_safety.py
           python tools/qualification/l3_music_replay_profile.py --routing | tee -a "$GITHUB_OUTPUT" "$GITHUB_STEP_SUMMARY"
           reuse=false
