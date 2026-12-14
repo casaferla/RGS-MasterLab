@@ -342,6 +342,24 @@ void ParametricEqTest::declipPostfitReference()
     QVERIFY(!declip_cb1_cb2_reference(x,goodY,48000,region,goodZ,latent,first,generous,3,9,1));
     QVERIFY(!declip_cb2_audition_reference(x,goodY,48000,region,goodZ,latent,first,
         generous,3,10,1,Route::certified,all,1,1,0.,10));
+    const DeclipPostfitImpactLimits equality{.0625,.00390625,.0625};
+    const auto atLimit=declip_cb1_cb2_reference(x,goodY,48000,region,goodZ,latent,first,equality,3,10,1);
+    QVERIFY(atLimit&&atLimit->impact_pass);
+    auto below=equality;below.component_ms=std::nextafter(equality.component_ms,0.);
+    const auto belowLimit=declip_cb1_cb2_reference(x,goodY,48000,region,goodZ,latent,first,below,3,10,1);
+    QVERIFY(belowLimit&&!belowLimit->impact_pass);
+    QVERIFY(declip_cb2_review_reference(*belowLimit,Route::explicit_intent,all)==Review::abstain);
+    const std::array<double,5> otherInput{-0.,2.,.25,.25,.25},otherTampered{0.,2.,.25,.25,.25};
+    const std::array<std::span<const double>,2> stereoX{input,otherInput},stereoY{goodOutput,otherInput},
+        stereoBad{goodOutput,otherTampered};
+    QVERIFY(!declip_cb1_cb2_reference(stereoX,stereoBad,48000,region,goodZ,latent,first,generous,3,20,1));
+    QVERIFY(declip_cb1_cb2_reference(stereoX,stereoY,48000,region,goodZ,latent,first,generous,3,20,1));
+    QVERIFY(!declip_cb2_audition_reference(stereoX,stereoY,48000,region,goodZ,latent,first,
+        generous,3,20,1,Route::certified,all,1,1,1.,20));
+    QVERIFY(declip_cb2_audition_reference(stereoX,stereoY,48000,region,goodZ,latent,first,
+        generous,3,20,1,Route::certified,all,1,1,.5,20));
+    QVERIFY(!declip_cb2_audition_reference(stereoX,stereoY,48000,region,goodZ,latent,first,
+        generous,3,20,1,Route::certified,all,1,1,.5,19));
     // Sign-zero changes may be bit differences but never an audible offer.
     const std::array<double,1> minus{-0.},plus{0.};
     const std::array<std::span<const double>,1> zx{minus},zy{plus};
