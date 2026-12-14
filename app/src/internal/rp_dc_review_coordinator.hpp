@@ -497,6 +497,15 @@ private:
         }
         return control_audition(request,live_admission());
     }
+    [[nodiscard]] QVariantMap selector_snapshot()const override{
+        return audition_selector_snapshot(live_admission());
+    }
+    [[nodiscard]] core::Status request_toggle(const QString& owner,const QString& session,const QString& arm)override{
+        return request_audition_toggle(owner,session,arm,live_admission());
+    }
+    [[nodiscard]] core::Status request_automatic(const QString& owner,const QString& session,bool automatic)override{
+        return request_audition_automatic(owner,session,automatic,live_admission());
+    }
     [[nodiscard]] bool audition_service_current()const noexcept{
         return auditionPlayback_&&selector_.playback_&&
             project_.playback_==selector_.playback_&&
