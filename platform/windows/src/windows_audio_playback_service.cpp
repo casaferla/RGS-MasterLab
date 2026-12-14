@@ -847,7 +847,7 @@ public:
         const auto policy=engine_.intervention_policy_readback();
         return core::Result<InterventionTransportSnapshot>::success(
             InterventionTransportSnapshot{*snap.value(),policy.consumedArm,policy.automatic,policy.pending,
-                policy.withConsumed,policy.withoutConsumed});
+                policy.withConsumed,policy.withoutConsumed,policy.selectedFiniteArm});
     }
 
     [[nodiscard]] core::Status preflight_source_pcm(
