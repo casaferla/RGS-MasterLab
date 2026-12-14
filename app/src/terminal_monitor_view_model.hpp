@@ -153,6 +153,7 @@ public:
     // Recompute the actual verified Master audition affordance after an
     // accepted target switch, even when the transport state/clock is unchanged.
     void refresh_install_availability();
+    void refresh_rp_intervention_admission();
 signals:
     void changed();
 private:
