@@ -12808,7 +12808,15 @@ void ProjectSessionTest::rpDcO2P1FullTapPrivateQualification()
     QVERIFY(proof.evidence->current(*readback,repair,authenticate,record.valid_until)==G::unknown);
     QVERIFY(readback->assess_p1(repair,true,qualification,gates,
         proof.evidence->premises(*readback,repair,refusal,at))==D::refused);
-    QVERIFY(!intervention.begin_p1(*offer,1.0,true,qualification,*proof.evidence,authenticate,[]{return false;}));
+    // Fixture playback is deliberately not a negotiated Windows owner.
+    // Even a permissive typed provider must not receive invented identity.
+    int protectionCalls=0;
+    const auto unavailableProtection=[&](const auto&,const auto&){
+        ++protectionCalls;return false;
+    };
+    QVERIFY(!intervention.begin_p1(*offer,1.0,true,qualification,*proof.evidence,authenticate,{}));
+    QVERIFY(!intervention.begin_p1(*offer,1.0,true,qualification,*proof.evidence,authenticate,unavailableProtection));
+    QCOMPARE(protectionCalls,0);
     QVERIFY(!intervention.acknowledge_p1(*offer,1.0,true));
     QVERIFY(!intervention.confirm(*offer,true));
     QVERIFY(session.selector.prepared_realization_snapshot()==before);
