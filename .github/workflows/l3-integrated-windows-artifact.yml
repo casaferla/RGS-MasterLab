@@ -764,6 +764,27 @@ jobs:
           $offline=Join-Path $env:RUNNER_TEMP 'rp-o2-native-project-protocol.txt'
           python tools/qualification/rp_dc_o2_p1_offline_protocol.py selftest-product --project $exe[0].FullName | Tee-Object -FilePath $offline
           if ($LASTEXITCODE -ne 0 -or !(Select-String -LiteralPath $offline -SimpleMatch 'AH_O2_P1_NATIVE_PROJECT_PROTOCOL_PASS cases=12' -Quiet)) { throw 'RP_O2_NATIVE_PROJECT_PROTOCOL_FAILED' }
+      - name: Qualify O2-P1 on pinned recorded music (numerical only)
+        if: contains(github.event.head_commit.message, '[rp=o2-music]')
+        shell: pwsh
+        run: |
+          $env:PATH="$env:GITHUB_WORKSPACE/6.8.3/msvc2022_64/bin;$env:PATH"
+          $env:RGSML_PLAYBACK_FIR_ROOT=Join-Path $env:GITHUB_WORKSPACE 'build-l3-package/generated/rgsml/fir'
+          python -m pip install --disable-pip-version-check --only-binary=:all: "imageio-ffmpeg==0.6.0"
+          if ($LASTEXITCODE -ne 0) { throw 'RP_O2_MUSIC_DECODER_INSTALL_FAILED' }
+          $ffmpeg=(python -c "import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())").Trim()
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $ffmpeg -PathType Leaf)) { throw 'RP_O2_MUSIC_DECODER_MISSING' }
+          $project=@(Get-ChildItem build-l3-package -Filter 'rgsml_project_session_tests.exe' -Recurse)
+          if ($project.Count -ne 1) { throw 'RP_O2_MUSIC_PROJECT_EXE_MISSING' }
+          $native=Join-Path $env:RUNNER_TEMP 'rp-o2-music-native.exe'
+          $object=Join-Path $env:RUNNER_TEMP 'rp-o2-music-native.obj'
+          & cl.exe /nologo /std:c++20 /EHsc /O2 /fp:strict /Iapp/src/internal "/Fe:$native" "/Fo:$object" tools/qualification/rp_dc_o2_p1_native.cpp
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $native)) { throw 'RP_O2_MUSIC_NATIVE_EVALUATOR_BUILD_FAILED' }
+          $report=Join-Path $env:RUNNER_TEMP 'rp-o2-recorded-music.json'
+          $log=Join-Path $env:RUNNER_TEMP 'rp-o2-recorded-music.txt'
+          python tools/qualification/rp_dc_o2_p1_recorded_music.py --project $project[0].FullName --native $native --ffmpeg $ffmpeg --report $report | Tee-Object -FilePath $log
+          if ($LASTEXITCODE -ne 0 -or !(Select-String -LiteralPath $log -SimpleMatch 'AH_O2_P1_RECORDED_MUSIC_PASS sources=2 cases=12' -Quiet)) { throw 'RP_O2_RECORDED_MUSIC_NOT_QUALIFIED' }
+          Get-Content -LiteralPath $log >> $env:GITHUB_STEP_SUMMARY
       - name: Qualify AutoMatch recovery coordinates and per-trial diagnostics
         shell: pwsh
         run: |
@@ -1374,6 +1395,8 @@ jobs:
           path: |
             ${{ runner.temp }}/l3-artifact-build.log
             ${{ runner.temp }}/l3-product-sccache.txt
+            ${{ runner.temp }}/rp-o2-recorded-music.json
+            ${{ runner.temp }}/rp-o2-recorded-music.txt
             ${{ runner.temp }}/l3-engine-fixture-baseline-build.log
             ${{ runner.temp }}/l3-engine-fixture-baseline.txt
             ${{ runner.temp }}/l3-engine-fixture-instrumentation.json
