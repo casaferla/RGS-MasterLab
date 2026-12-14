@@ -51,6 +51,9 @@ public:
         result.insert(QStringLiteral("startRefused"),startRefused_);
         if(!current){
             result.remove(QStringLiteral("first"));result.remove(QStringLiteral("end"));
+            // Cancellation identity survives; stale artwork/region does not.
+            result.remove(QStringLiteral("visualKey"));
+            result.remove(QStringLiteral("stage"));
         }
         return result;
     }
