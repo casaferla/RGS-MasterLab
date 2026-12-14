@@ -12642,10 +12642,19 @@ void ProjectSessionTest::rpDcO2P1FullTapPrivateQualification_data()
     QTest::addColumn<int>("rate");
     QTest::addColumn<int>("channels");
     QTest::addColumn<int>("frames");
+    QTest::addColumn<int>("offlineCase");
     for(const int rate:{44100,48000,88200,96000,176400,192000})
         for(const int channels:{1,2})
-            QTest::newRow(qPrintable(QStringLiteral("%1-%2").arg(rate).arg(channels)))<<rate<<channels<<4099;
-    QTest::newRow("48000-stereo-long")<<48000<<2<<441000;
+            QTest::newRow(qPrintable(QStringLiteral("%1-%2").arg(rate).arg(channels)))<<rate<<channels<<4099<<-1;
+    QTest::newRow("48000-stereo-long")<<48000<<2<<441000<<-1;
+    // Explicit isolated qualification rows. Never available through Main/QML.
+    if(!qEnvironmentVariableIsEmpty("RGSML_O2_OFFLINE_INPUT")){
+        const int rate=qEnvironmentVariableIntValue("RGSML_O2_OFFLINE_RATE");
+        const int channels=qEnvironmentVariableIntValue("RGSML_O2_OFFLINE_CHANNELS");
+        const int frames=qEnvironmentVariableIntValue("RGSML_O2_OFFLINE_FRAMES");
+        for(int i=0;i<6;++i)
+            QTest::newRow(qPrintable(QStringLiteral("offline-%1").arg(i)))<<rate<<channels<<frames<<i;
+    }
 }
 
 void ProjectSessionTest::rpDcO2P1FullTapPrivateQualification()
@@ -12658,7 +12667,10 @@ void ProjectSessionTest::rpDcO2P1FullTapPrivateQualification()
     using G=C::Gate;
     using D=C::Disposition;
     using E=RpDcO2KnownAdditionEvidence;
-    QFETCH(int,rate);QFETCH(int,channels);QFETCH(int,frames);
+    QFETCH(int,rate);QFETCH(int,channels);QFETCH(int,frames);QFETCH(int,offlineCase);
+    QVERIFY(channels==1||channels==2);
+    QVERIFY(rate==44100||rate==48000||rate==88200||rate==96000||rate==176400||rate==192000);
+    QVERIFY(frames>0&&frames<=480000);
     QTemporaryDir directory;
     QVERIFY(directory.isValid());
     const auto write=[&](const QString& name,const std::vector<std::int64_t>& samples){
@@ -12678,8 +12690,17 @@ void ProjectSessionTest::rpDcO2P1FullTapPrivateQualification()
         const auto x=static_cast<std::int64_t>((i*17+c*7)%4093-2046);
         clean.push_back(x);biased.push_back(x+(c==0?32:-32));
     }
-    const auto cleanPath=write(QStringLiteral("independent.wav"),clean);
-    const auto rawPath=write(QStringLiteral("known-addition.wav"),biased);
+    QString cleanPath,rawPath;
+    if(offlineCase>=0){
+        QVERIFY(offlineCase<6);
+        const QDir bundle(qEnvironmentVariable("RGSML_O2_OFFLINE_INPUT"));
+        cleanPath=bundle.filePath(QStringLiteral("reference.wav"));
+        rawPath=bundle.filePath(offlineCase==2?QStringLiteral("zero.wav"):QStringLiteral("biased.wav"));
+        QVERIFY(QFileInfo(cleanPath).isFile()&&QFileInfo(rawPath).isFile());
+    }else{
+        cleanPath=write(QStringLiteral("independent.wav"),clean);
+        rawPath=write(QStringLiteral("known-addition.wav"),biased);
+    }
     QVERIFY(!cleanPath.isEmpty()&&!rawPath.isEmpty());
     constexpr std::uint64_t mib=1024ULL*1024;
     const M18ProductExportIdentity identity{11U,12U,13U,0U,static_cast<std::uint32_t>(rate),2U};
@@ -12713,12 +12734,19 @@ void ProjectSessionTest::rpDcO2P1FullTapPrivateQualification()
     QVERIFY(raw&&raw->pcm&&before&&epoch);
     const auto count=core::FrameCount::create(4096);
     QVERIFY(count);
+    QCOMPARE(raw->pcm->view().frame_count().value(),static_cast<std::int64_t>(frames));
+    QCOMPARE(raw->pcm->view().format().sample_rate().value(),static_cast<std::int64_t>(rate));
+    QCOMPARE(static_cast<int>(raw->pcm->view().format().channel_count()),channels);
     const std::array<double,2> offsets{32.0/32768.0,-32.0/32768.0};
+    const std::array<int,6> caseOffsets{32,-32,32,32,0,512};
+    const double proposed=offlineCase<0?offsets[0]:caseOffsets[static_cast<std::size_t>(offlineCase)]/32768.0;
+    const std::array<double,2> proposal{proposed,-proposed};
+    const std::array<double,2> known=offlineCase==2?std::array<double,2>{}:offsets;
     const auto parameters=dsp::DcCorrectionParameters::create(raw->pcm->view().format().channel_layout(),
-        std::span<const double>(offsets.data(),static_cast<std::size_t>(channels)));
+        std::span<const double>(proposal.data(),static_cast<std::size_t>(channels)));
     QVERIFY(parameters);
     const E::Record record{QString(64,QChar('a')),rp_native_pcm_sha256_v1(reference->pcm->view()),
-        rp_native_pcm_sha256_v1(raw->pcm->view()),epoch->identity.source_generation,offsets,
+        rp_native_pcm_sha256_v1(raw->pcm->view()),epoch->identity.source_generation,known,
         E::Clock::now()+std::chrono::minutes{5}};
     bool trusted=true;
     const E::Authenticator authenticate=[&](const E::Record& r){
@@ -12732,7 +12760,7 @@ void ProjectSessionTest::rpDcO2P1FullTapPrivateQualification()
     QVERIFY(proof.gate==G::pass&&proof.evidence);
     QVERIFY(E::verify(record,reference->pcm->view(),raw->pcm->view(),record.source_generation,
         {},E::Clock::now()).gate==G::unknown);
-    auto contradictory=record;contradictory.known_addition[0]=-offsets[0];
+    auto contradictory=record;contradictory.known_addition[0]=known[0]==0.0?offsets[0]:-known[0];
     QVERIFY(E::verify(contradictory,reference->pcm->view(),raw->pcm->view(),record.source_generation,
         authenticate,E::Clock::now()).gate==G::fail);
     // Qualification-only private owner. Fake device cannot confer physical
@@ -12750,8 +12778,53 @@ void ProjectSessionTest::rpDcO2P1FullTapPrivateQualification()
     const auto& repair=intervention.repair_status();
     const auto offer=repair.current_offer();
     QVERIFY(offer);
-    const auto readback=RpDcO2ReviewReadback::capture(repair,*offer,1.0);
+    const auto readback=RpDcO2ReviewReadback::capture(repair,*offer,offlineCase>=0?0.5:1.0);
     QVERIFY(readback&&readback->p1_monitor_gain());
+    if(offlineCase>=0){
+        // No audio device, consent or publication. Extract exactly the
+        // actual private Product materialization, without quantizing it.
+        const auto* material=repair.current();
+        QVERIFY(material&&material->pcm());
+        const auto pcm=material->pcm()->view();
+        QVERIFY(pcm.absolute_range()==raw->pcm->view().absolute_range());
+        QCOMPARE(rp_native_pcm_sha256_v1(pcm),readback->candidate_digest());
+        trusted=offlineCase!=3;
+        const auto premises=proof.evidence->premises(*readback,repair,authenticate,E::Clock::now());
+        const auto expected=offlineCase==0?D::prospective_review_required:
+            offlineCase==3?D::unresolved:D::refused;
+        QVERIFY(readback->assess_p1(repair,true,qualification,gates,premises)==expected);
+        if(offlineCase==0)QCOMPARE(readback->candidate_digest(),record.reference_digest);
+        if(offlineCase==4)QVERIFY(!readback->pair().numeric_change());
+        QVERIFY(!intervention.confirm(*offer,true));
+        QVERIFY(!intervention.acknowledge_p1(*offer,0.5,true));
+        QVERIFY(session.selector.prepared_realization_snapshot()==before);
+        std::vector<std::int64_t> output;
+        output.reserve(static_cast<std::size_t>(frames)*static_cast<std::size_t>(channels));
+        for(int i=0;i<frames;++i)for(int c=0;c<channels;++c){
+            const auto plane=pcm.channel(static_cast<std::size_t>(c));
+            QVERIFY(plane);
+            const double code=(*plane.value())[static_cast<std::size_t>(i)]*32768.0;
+            QVERIFY(std::isfinite(code)&&code>=-32768.0&&code<=32767.0&&std::trunc(code)==code);
+            output.push_back(static_cast<std::int64_t>(code));
+        }
+        const std::array<QString,6> labels{QStringLiteral("correct"),QStringLiteral("wrong_sign"),
+            QStringLiteral("zero_bias"),QStringLiteral("missing_evidence"),QStringLiteral("no_op"),
+            QStringLiteral("over_impact")};
+        const QDir out(qEnvironmentVariable("RGSML_O2_OFFLINE_OUTPUT"));
+        QVERIFY(!qEnvironmentVariableIsEmpty("RGSML_O2_OFFLINE_OUTPUT")&&out.exists());
+        const auto bytes=wav_support::make_wav(1U,16U,static_cast<std::uint16_t>(channels),
+            static_cast<std::uint32_t>(rate),wav_support::pcm_payload(output,16U));
+        QFile file(out.filePath(labels[static_cast<std::size_t>(offlineCase)]+QStringLiteral(".wav")));
+        QVERIFY(file.open(QIODevice::WriteOnly|QIODevice::NewOnly));
+        QCOMPARE(file.write(reinterpret_cast<const char*>(bytes.data()),static_cast<qint64>(bytes.size())),
+            static_cast<qint64>(bytes.size()));
+        file.close();
+        QVERIFY(intervention.cancel_p1());
+        QTRY_VERIFY_WITH_TIMEOUT((intervention.poll(),!intervention.busy()),10000);
+        QVERIFY(!repair.current_offer()&&!readback->current(repair));
+        QVERIFY(session.selector.prepared_realization_snapshot()==before);
+        return;
+    }
     QCOMPARE(readback->candidate_digest(),record.reference_digest);
     const auto premises=proof.evidence->premises(*readback,repair,authenticate,E::Clock::now());
     QVERIFY(readback->assess_p1(repair,true,qualification,gates,premises)==D::prospective_review_required);
