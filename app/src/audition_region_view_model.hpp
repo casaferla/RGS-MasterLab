@@ -18,22 +18,22 @@ class ProjectSessionViewModel;
 
 class AuditionRegionViewModel final : public QObject {
     Q_OBJECT
-    Q_PROPERTY(bool hasRegion READ has_region NOTIFY changed)
-    Q_PROPERTY(bool loopEnabled READ loop_enabled NOTIFY changed)
-    Q_PROPERTY(bool controlsEnabled READ controls_enabled NOTIFY changed)
-    Q_PROPERTY(bool canLoop READ can_loop NOTIFY changed)
-    Q_PROPERTY(QString startHours READ start_hours NOTIFY changed)
-    Q_PROPERTY(QString startMinutes READ start_minutes NOTIFY changed)
-    Q_PROPERTY(QString startSeconds READ start_seconds NOTIFY changed)
-    Q_PROPERTY(QString startFraction READ start_fraction NOTIFY changed)
-    Q_PROPERTY(QString endHours READ end_hours NOTIFY changed)
-    Q_PROPERTY(QString endMinutes READ end_minutes NOTIFY changed)
-    Q_PROPERTY(QString endSeconds READ end_seconds NOTIFY changed)
-    Q_PROPERTY(QString endFraction READ end_fraction NOTIFY changed)
-    Q_PROPERTY(QString durationText READ duration_text NOTIFY changed)
-    Q_PROPERTY(QString startFrameText READ start_frame_text NOTIFY changed)
-    Q_PROPERTY(QString endFrameText READ end_frame_text NOTIFY changed)
-    Q_PROPERTY(QString errorMessage READ error_message NOTIFY changed)
+    Q_PROPERTY(bool hasRegion READ display_has_region NOTIFY presentationChanged)
+    Q_PROPERTY(bool loopEnabled READ display_loop_enabled NOTIFY presentationChanged)
+    Q_PROPERTY(bool controlsEnabled READ controls_enabled NOTIFY presentationChanged)
+    Q_PROPERTY(bool canLoop READ can_loop NOTIFY presentationChanged)
+    Q_PROPERTY(QString startHours READ start_hours NOTIFY presentationChanged)
+    Q_PROPERTY(QString startMinutes READ start_minutes NOTIFY presentationChanged)
+    Q_PROPERTY(QString startSeconds READ start_seconds NOTIFY presentationChanged)
+    Q_PROPERTY(QString startFraction READ start_fraction NOTIFY presentationChanged)
+    Q_PROPERTY(QString endHours READ end_hours NOTIFY presentationChanged)
+    Q_PROPERTY(QString endMinutes READ end_minutes NOTIFY presentationChanged)
+    Q_PROPERTY(QString endSeconds READ end_seconds NOTIFY presentationChanged)
+    Q_PROPERTY(QString endFraction READ end_fraction NOTIFY presentationChanged)
+    Q_PROPERTY(QString durationText READ duration_text NOTIFY presentationChanged)
+    Q_PROPERTY(QString startFrameText READ start_frame_text NOTIFY presentationChanged)
+    Q_PROPERTY(QString endFrameText READ end_frame_text NOTIFY presentationChanged)
+    Q_PROPERTY(QString errorMessage READ error_message NOTIFY presentationChanged)
 
 public:
     explicit AuditionRegionViewModel(
@@ -42,6 +42,12 @@ public:
         bool referenceMode = false);
 
     [[nodiscard]] bool has_region() const noexcept;
+    // Canonical getters stay unchanged for ProjectSession and DSP.
+    // QML sees the temporary paired loop only while its port is bound.
+    [[nodiscard]] bool paired_presentation()const noexcept;
+    [[nodiscard]] std::optional<core::FrameRange> display_region()const noexcept;
+    [[nodiscard]] bool display_has_region()const noexcept;
+    [[nodiscard]] bool display_loop_enabled()const noexcept;
     [[nodiscard]] std::optional<core::FrameRange> region() const noexcept;
     [[nodiscard]] bool loop_enabled() const noexcept;
     [[nodiscard]] bool controls_enabled() const noexcept;
@@ -106,7 +112,8 @@ public:
     Q_INVOKABLE void clearError();
 
 signals:
-    void changed();
+    void changed(); // canonical region / project observers
+    void presentationChanged();
 
 private:
     friend class ProjectSessionViewModel;
@@ -156,6 +163,8 @@ private:
     bool waveformReady_{false};
     bool loopEnabled_{false};
     bool lastCanLoop_{false};
+    bool lastPairedPresentation_{false};
+    QString pairedErrorMessage_;
     QString errorMessage_;
 };
 
