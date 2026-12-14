@@ -375,10 +375,19 @@ public:
             }
             const auto binding=*observed.value()->finite_device;
             precommitReadback_=readback;
-            precommitCurrent_=[&repair,readback,binding,qualified=std::move(qualifiedCurrent),
+            precommitCurrent_=[this,&repair,readback,binding,playback,qualified=std::move(qualifiedCurrent),
                 protection=std::move(deviceProtection)]{
-                return qualified()&&readback.current(repair)&&protection(binding,readback)&&
-                    readback.current(repair);
+                const auto deviceCurrent=[&]{
+                    if(!selector_.playback_||project_.playback_!=selector_.playback_||
+                       selector_.playback_->service_.get()!=playback)return false;
+                    if(auditionToken_){
+                        const auto live=audition_snapshot();
+                        return live&&live.value()->finite_device&&*live.value()->finite_device==binding;
+                    }
+                    return static_cast<bool>(playback->revalidate_retired_intervention_device(binding));
+                };
+                return deviceCurrent()&&qualified()&&readback.current(repair)&&
+                    protection(binding,readback)&&readback.current(repair)&&deviceCurrent();
             };
             const bool admitted=precommit_current();
             const auto rechecked=audition_snapshot();
@@ -517,7 +526,16 @@ public:
         // O2 Stop retires only the paired sink. Keep the parked epoch
         // until separate acceptance or explicit cancellation/return.
         if(projection_&&previousAudition_)return restore_previous_audition(true);
-        if(!projection_){precommitCompared_=compared;precommitAccepted_=false;if(!compared)invalidate_precommit();}
+        if(!projection_){
+            // The worker has retired the exact installation. Reobserve its
+            // endpoint before preserving a private comparison witness.
+            if(compared&&!precommit_current()){
+                invalidate_precommit();previousAudition_.reset();clear();
+                (void)resources_.collect();state_=State::stale;returnState_=ReturnState::refused;
+                return audition_failure("AH_O2_RETIRED_DEVICE_BINDING_REVOKED");
+            }
+            precommitCompared_=compared;precommitAccepted_=false;if(!compared)invalidate_precommit();
+        }
         returnState_=ReturnState::retired;
         return core::Status::success();
     }
@@ -570,10 +588,17 @@ private:
     }
     void invalidate_precommit()noexcept{
         precommitReadback_.reset();precommitCurrent_={};
+        precommitRevoked_=false;
         precommitCompared_=precommitAccepted_=false;
     }
     [[nodiscard]] bool precommit_current()const noexcept{
-        try{return precommitCurrent_&&precommitCurrent_();}catch(...){return false;}
+        if(precommitRevoked_||precommitChecking_||!precommitCurrent_)return false;
+        precommitChecking_=true;
+        struct Reset final {bool& flag;~Reset(){flag=false;}} reset{precommitChecking_};
+        try{if(precommitCurrent_())return true;}catch(...){}
+        // A transient observed loss cannot be healed by a later provider
+        // PASS on the same comparison witness.
+        precommitRevoked_=true;return false;
     }
     [[nodiscard]] core::Status finish_cancel_return(bool ownerAllows){
         invalidate_precommit();
@@ -771,6 +796,7 @@ private:
     std::function<bool()> precommitCurrent_;
     std::optional<RpDcO2ReviewReadback> precommitReadback_;
     bool precommitCompared_{false},precommitAccepted_{false};
+    mutable bool precommitRevoked_{false},precommitChecking_{false};
     std::optional<ah_insight::AuditionSelectorIdentity> auditionIdentity_;
     std::optional<PreviousAudition> previousAudition_;
     std::optional<Candidate> candidate_;
