@@ -174,6 +174,14 @@ public:
             returnPermission_=returnPermission_&&ownerAllows;
             return core::Status::success();
         }
+        // A repeated Stop after a completed return is idempotent; it
+        // cannot overwrite RESTORED or turn an earlier refusal into success.
+        if(!future_.valid()&&!previousAudition_&&!candidate_&&!completed_){
+            if(returnState_==ReturnState::restored||returnState_==ReturnState::retired)
+                return core::Status::success();
+            if(returnState_==ReturnState::refused)
+                return audition_failure("AH_PAIR_RETURN_ALREADY_REFUSED");
+        }
         if(future_.valid()){
             returnPermission_=ownerAllows;
             returnState_=ReturnState::draining;
