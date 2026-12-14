@@ -1895,6 +1895,10 @@ private slots:
         const bool nearNeutralWitness=(nonlinear&134217728)!=0;
         const bool nearNeutral=privateMusic||nearNeutralWitness;
         const bool signedSchedule=privateMusic||(nonlinear&268435456)!=0;
+        // The signed synthetic witnesses always exercise the new research
+        // replay. Music is explicitly opt-in: it re-renders admitted drafts.
+        const bool controlledReplay=signedSchedule&&
+            (!privateMusic||qEnvironmentVariable("RGS_V3_CONTROLLED_LEVEL")=="1");
         // Conservative first feasibility experiment, not a learned seed.
         // The native DEQ coordinate requires a nonzero signed range.
         // Keep a very small negative range without inventing a new policy
@@ -2224,9 +2228,11 @@ private slots:
             // Test-only observational diagnostics. No host receipt or Apply
             // authority; all measurements share the actual Fixed/P/G.
             const auto reportDiagnostic=[&](const audio::AudioBuffer& pcm,const char* engine,
-                bool compensated,double gainDb){
+                bool compensated,double gainDb,std::optional<double> controlledTarget={},std::size_t replayIndex=0U){
                 const auto refuse=[&](const char* reason){
-                    if(compensated)qInfo("V3_LEVEL_MATCHED case=%d engine=%s unavailable=%s",nonlinear,engine,reason);
+                    if(controlledTarget)qInfo("V3_CONTROLLED_TRIAL case=%d engine=%s index=%zu unavailable=%s",
+                        nonlinear,engine,replayIndex,reason);
+                    else if(compensated)qInfo("V3_LEVEL_MATCHED case=%d engine=%s unavailable=%s",nonlinear,engine,reason);
                     else qInfo("V3_EXTERNAL_MASTER case=%d unavailable=%s",nonlinear,reason);
                 };
                 auto extSpec=spec;
@@ -2238,10 +2244,11 @@ private slots:
                     const auto& level=observation.value()->levels.integrated_lufs;
                     const auto& ref=pair.value()->reference.full_native.levels.integrated_lufs;
                     if(!level.db||!ref.db||!std::isfinite(*level.db)||!std::isfinite(*ref.db)||
-                       std::abs(*level.db-*ref.db)>0.05){refuse("level_mismatch");return;}
+                       std::abs(*level.db-controlledTarget.value_or(*ref.db))>0.05){refuse("level_mismatch");return;}
                     actualLufs=*level.db;referenceLufs=*ref.db;
                 }
-                const auto ticket=fixture+"-diagnostic-"+engine+(compensated?"-level-matched":"-raw");
+                const auto ticket=fixture+"-diagnostic-"+engine+(controlledTarget?
+                    "-controlled-"+std::to_string(replayIndex):compensated?"-level-matched":"-raw");
                 auto definition=m10::resolve_original_definitions_from_fixed(*fixed,*pair.value(),stamp,generation,ticket);
                 if(!definition){refuse("definitions");return;}
                 const auto owner=a::native_product_candidate_identity(stamp,ticket);
@@ -2266,7 +2273,25 @@ private slots:
                    !std::all_of(target.domain_loss.begin(),target.domain_loss.end(),[](const auto& v){return v&&std::isfinite(*v);})||
                    !observation.value()->exact_full_resource_m16){refuse("cost");return;}
                 const auto peak=observation.value()->exact_full_resource_m16->global_linear_peak();
-                if(compensated){
+                if(controlledTarget){
+                    const auto safety=a::audit_native_observed_safety(*fixed,*pair.value(),pcm.view(),
+                        observation.value()->levels,observation.value()->tonal,observation.value()->s03_s06,
+                        observation.value()->selected_original_m20_ordinals,*observation.value()->exact_full_resource_m16,
+                        owner,*population,amount,0.0);
+                    double tds=0.0,scaleSum=0.0;
+                    for(std::size_t k=0;k<4U;++k){
+                        const auto scale=(std::max)(1.0,*cost.domain_loss[k]);
+                        scaleSum+=scale;
+                        if(k<3U)tds+=*target.domain_loss[k]/scale;
+                    }
+                    tds*=scaleSum/16.0;
+                    const bool stereoPass=!safety.stereo_required||(safety.stereo&&safety.stereo->passes_hard_gate());
+                    qInfo("V3_CONTROLLED_TRIAL case=%d engine=%s index=%zu status=measured gain_db=%.17g target_lufs=%.17g actual_lufs=%.17g Jtds=%.17g Jbalanced=%.17g T=%.17g D=%.17g S=%.17g L=%.17g linear_peak=%.17g peak=%d protected=%d stereo=%d eligible=%d",
+                        nonlinear,engine,replayIndex,gainDb,*controlledTarget,actualLufs,tds,*balanced,
+                        *target.domain_loss[0],*target.domain_loss[1],*target.domain_loss[2],*target.domain_loss[3],
+                        peak,safety.peak.passes()?1:0,safety.protected_k.is_admissible()?1:0,stereoPass?1:0,
+                        safety.passes()?1:0);
+                }else if(compensated){
                     qInfo("V3_LEVEL_MATCHED case=%d engine=%s status=measured frames=%lld gain_db=%.17g reference_lufs=%.17g actual_lufs=%.17g Jbalanced=%.17g T=%.17g D=%.17g S=%.17g L=%.17g linear_peak=%.17g",
                         nonlinear,engine,static_cast<long long>(pcm.view().frame_count().value()),
                         gainDb,referenceLufs,actualLufs,*balanced,*target.domain_loss[0],
@@ -2522,9 +2547,21 @@ private slots:
                 QVERIFY(!v3::run_multi_secant_round(*base,*stereoCenter,*stereoInv,radii,allow,owners,*pair.value(),
                     *fixed,spec,generation,amount,requested,0.0,nullptr,{},false,false,false,false,{}, {},false,false,false,{0U,0U}));
             }
+            std::optional<double> controlledLevel;
+            std::vector<canonical::CandidateDraft> controlledV2,controlledV3;
+            if(controlledReplay){
+                const auto& prep=pair.value()->prepared.full_native.levels.integrated_lufs;
+                const auto& ref=pair.value()->reference.full_native.levels.integrated_lufs;
+                if(prep.db&&ref.db&&std::isfinite(*prep.db)&&std::isfinite(*ref.db)){
+                    controlledLevel=(std::min)(*prep.db,*ref.db);
+                    qInfo("V3_CONTROLLED_POLICY case=%d policy=source_reference_min_v1 target_lufs=%.17g prepared_lufs=%.17g reference_lufs=%.17g ceiling_db_tp=0",
+                        nonlinear,*controlledLevel,*prep.db,*ref.db);
+                }else qInfo("V3_CONTROLLED_POLICY case=%d unavailable=loudness",nonlinear);
+            }
             const auto v3Started=std::chrono::steady_clock::now();
             const auto result=v3::run_multi_secant_round(*base,*stereoCenter,*stereoInv,radii,allow,owners,*pair.value(),
-                *fixed,spec,generation,amount,requested,activeP2?-1.0:0.0,nullptr,alternatives,reflectProbe,reduceModel,measuredControl,allImproving,diagnosticPairs,negativeAxis,recalibrate,retainedP2,driveAxis,probeAxes,initialSigns);
+                *fixed,spec,generation,amount,requested,activeP2?-1.0:0.0,nullptr,alternatives,reflectProbe,reduceModel,measuredControl,allImproving,diagnosticPairs,negativeAxis,recalibrate,retainedP2,driveAxis,probeAxes,initialSigns,
+                controlledLevel?&controlledV3:nullptr);
             QVERIFY(result&&!result->authorizes_apply()&&result->active_retained==((sevenAxes?0U:allDomains?2U:3U)+(activeP2&&!driveAxis?1U:0U)));
             const auto v3Elapsed=std::chrono::duration_cast<std::chrono::microseconds>(
                 std::chrono::steady_clock::now()-v3Started).count();
@@ -2546,7 +2583,7 @@ private slots:
                 const auto start=std::chrono::steady_clock::now();
                 const auto v2=canonical::run_native_search_experiment(*base,stream,owners,*pair.value(),
                     *fixed,spec,generation,amount,requested,0.0,true,budget,endpointPermissions,coordinates,
-                    nullptr,nullptr,nullptr,canonical::engine_v2.selection,&v2Failure);
+                    nullptr,nullptr,nullptr,canonical::engine_v2.selection,&v2Failure,controlledLevel?&controlledV2:nullptr);
                 const auto elapsed=std::chrono::duration_cast<std::chrono::microseconds>(
                     std::chrono::steady_clock::now()-start).count();
                 QVERIFY2(v2,v2Failure.c_str());
@@ -2651,6 +2688,38 @@ private slots:
                 if(rr.verified()){
                     for(const auto& d:result->measured_domain_loss)QVERIFY(d&&std::isfinite(*d));
                     reportDomains("V3",result->measured_domain_loss);
+                }
+                // Controlled-level replay is a separate observational arm:
+                // every admitted raw draft, including repeated identities,
+                // same pre-search target, no feedback into either search.
+                if(controlledLevel){
+                    QCOMPARE(controlledV2.size(),v2->host_receipts_retained);
+                    QCOMPARE(controlledV3.size(),rr.receipts);
+                    const auto replayBank=[&](const std::vector<canonical::CandidateDraft>& bank,const char* engine){
+                        qInfo("V3_CONTROLLED_BANK case=%d engine=%s count=%zu",nonlinear,engine,bank.size());
+                        for(std::size_t i=0;i<bank.size();++i){
+                            const auto refuse=[&](const char* reason){
+                                qInfo("V3_CONTROLLED_TRIAL case=%d engine=%s index=%zu unavailable=%s",nonlinear,engine,i,reason);
+                            };
+                            const auto job=canonical::NativeDraftJob::recreate(*base,bank[i],owners);
+                            if(!job){refuse("identity");continue;}
+                            const auto rendered=job->execute();
+                            if(!rendered||!job->result_has_expected_scope(*rendered.value())){refuse("render");continue;}
+                            const auto& pcm=rendered.value()->buffer();
+                            const auto level=analysis::measure_basic_level_scope(pcm.view(),core::FrameIndex{0},
+                                pcm.view().frame_count(),audio::FrameDomainId::SOURCE_PROCESSING_RATE);
+                            if(!level||!level.value()->integrated_lufs.db){refuse("loudness");continue;}
+                            const auto gainDb=*controlledLevel-*level.value()->integrated_lufs.db;
+                            const auto scaled=scaledCopy(pcm,gainDb);
+                            if(!scaled){refuse("gain");continue;}
+                            reportDiagnostic(*scaled,engine,true,gainDb,controlledLevel,i);
+                        }
+                    };
+                    const auto replayStart=std::chrono::steady_clock::now();
+                    replayBank(controlledV2,"V2");replayBank(controlledV3,"V3");
+                    qInfo("V3_CONTROLLED_END case=%d elapsed_us=%lld",nonlinear,
+                        static_cast<long long>(std::chrono::duration_cast<std::chrono::microseconds>(
+                            std::chrono::steady_clock::now()-replayStart).count()));
                 }
                 // Outside both timed searches and their evaluation budgets:
                 // rebuild only the final verified draft, check its PCM
