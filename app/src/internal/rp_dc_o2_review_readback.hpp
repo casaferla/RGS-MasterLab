@@ -73,6 +73,13 @@ public:
     [[nodiscard]] bool p1_monitor_gain()const noexcept{
         return pair_.p1_monitor_gain(commonGain_,channels_,frames_);
     }
+    [[nodiscard]] bool same_binding(const RpDcO2ReviewReadback& other)const noexcept{
+        return revision()==other.revision()&&epoch_==other.epoch_&&
+            sourceGeneration_==other.sourceGeneration_&&scope_==other.scope_&&
+            parameters_==other.parameters_&&rawDigest_==other.rawDigest_&&
+            candidateDigest_==other.candidateDigest_&&
+            std::bit_cast<std::uint64_t>(commonGain_)==std::bit_cast<std::uint64_t>(other.commonGain_);
+    }
     [[nodiscard]] std::uint64_t revision()const noexcept{return offer_.revision();}
     [[nodiscard]] std::uint64_t owner_epoch()const noexcept{return epoch_;}
     [[nodiscard]] std::uint64_t source_generation()const noexcept{return sourceGeneration_;}
