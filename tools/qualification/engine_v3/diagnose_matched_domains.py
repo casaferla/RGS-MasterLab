@@ -321,6 +321,56 @@ def verify_iso_research(report, case, cap):
             "scope":"iso_anchor_research_v3_only_v2_unconstrained"}
 
 
+def verify_iso_control(report, case, cap, predictive):
+    rows = native_rows(report, "V3_ISO_CONTROL_TRIAL", case)
+    ends = native_rows(report, "V3_ISO_CONTROL_END", case)
+    v3 = native_rows(report, "V3_ISO_TRIAL", case)
+    require(len(ends) == 1, "missing or duplicate iso control end")
+    end = ends[0]
+    prefix, claims, attempted, selected, verified = (int(end[k]) for k in
+        ("prefix", "claims", "attempted", "selected", "verified"))
+    require(prefix == cap-1 and attempted in (0,1) and verified in (0,1)
+            and claims == prefix+attempted == len(rows) and len(v3) >= prefix
+            and [int(r["trial"]) for r in rows] == list(range(claims)),
+            "iso control budget or trace")
+    target, anchor = predictive["target_lufs"], predictive["anchor_tds"]
+    eligible = []
+    for i, row in enumerate(rows):
+        if i < prefix:
+            for k in ("native_admitted","actual_lufs","tds"):
+                require(row[k] == v3[i][k], "iso control shared prefix mismatch")
+        admitted, flag = int(row["native_admitted"]), int(row["eligible"])
+        level, tds = float(row["actual_lufs"]), float(row["tds"])
+        require(admitted in (0,1) and flag in (0,1) and
+                bool(flag) == (bool(admitted) and math.isfinite(level) and abs(level-target)<=0.05),
+                "iso control eligibility")
+        if flag:
+            require(math.isfinite(tds) and tds>=0.0, "iso control cost")
+            eligible.append((tds,i))
+    require(eligible and eligible[0] == (anchor,0), "iso control anchor mismatch")
+    best, _ = min(eligible)
+    if best+1e-12 < anchor:
+        require(selected >= 0 and any(i == selected and math.isclose(t,best,rel_tol=1e-10,abs_tol=1e-10)
+                                      for t,i in eligible), "iso control selection")
+    else:
+        require(selected == -1 and not verified, "iso control nonimproving selection")
+    if verified:
+        require(abs(number(end,"fresh_lufs")-target)<=0.05 and
+                number(end,"fresh_tds")<anchor, "iso control independent replay")
+    require(math.isclose(number(end,"selected_tds"),best,rel_tol=1e-10,abs_tol=1e-10),
+            "iso control minimum TDS")
+    elapsed = {k:int(end[k]) for k in ("v3_elapsed_us","control_elapsed_us")}
+    require(min(elapsed.values())>=0, "iso control elapsed")
+    return {"case":case,"scope":"shared_prefix_measured_tds_control_not_canonical_v2",
+            "prefix":prefix,"cap":cap,"control_claims":claims,"control_attempted":bool(attempted),
+            "control_eligible":len(eligible),"control_selected":selected,"control_verified":bool(verified),
+            "control_best_measured_tds":best,"v3_best_measured_tds":predictive["best_measured_tds"],
+            "control_fresh_tds":number(end,"fresh_tds") if verified else None,
+            "v3_fresh_tds":predictive["fresh_tds"],
+            "paired_fresh_delta":predictive["fresh_tds"]-number(end,"fresh_tds")
+                if verified and predictive["verified"] else None,**elapsed}
+
+
 def main():
     report = Path(sys.argv[1]).read_text(encoding="utf-8-sig")
     rows = parse(report)
@@ -335,8 +385,11 @@ def main():
         print("V3_V2_NATIVE_TRACE_DIAGNOSTIC " + json.dumps(
             {"case": case, **v2_trace}, sort_keys=True, allow_nan=False))
     for case, cap in ((982003999,10),(1049112863,8)):
+        predictive = verify_iso_research(report, case, cap)
         print("V3_ISO_RESEARCH_DIAGNOSTIC " + json.dumps(
-            verify_iso_research(report, case, cap), sort_keys=True, allow_nan=False))
+            predictive, sort_keys=True, allow_nan=False))
+        print("V3_ISO_CONTROL_DIAGNOSTIC " + json.dumps(
+            verify_iso_control(report, case, cap, predictive), sort_keys=True, allow_nan=False))
     for case in (445133087, 512241951):
         fixed = native_rows(report, "V3_NEAR_NEUTRAL_FIXED", case)
         matches = native_rows(report, "V3_V2_MATCHED_REFINEMENT", case)
