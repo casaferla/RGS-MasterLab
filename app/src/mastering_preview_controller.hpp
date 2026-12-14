@@ -75,6 +75,9 @@ public:
     // Product publisher callback, on the Qt owner thread. No copy of PCM.
     void set_accepted_processed_provider(AcceptedProcessedProvider provider);
     void set_preview_executor(PreviewExecutor executor);
+    // Owner-thread Product admission; also covers cancelled work still draining.
+    void bind_rp_intervention_activity(std::shared_ptr<const std::atomic<bool>> activity);
+    [[nodiscard]] bool native_work_outstanding() const;
     // Opt-in Product seam only; NOT a Q_INVOKABLE and not installed
     // by default. Source/Project writer must authorize its future use.
     // Replacing it invalidates any old accepted PROCESSED generation.
@@ -200,7 +203,9 @@ private:
     std::weak_ptr<const render::RenderResult> acceptedPreviewOwner_{};
     QString acceptedLinkedPcmDigest_;
 
-    std::mutex workerMutex_;
+    std::shared_ptr<const std::atomic<bool>> rpInterventionActivity_;
+    mutable std::mutex workerMutex_;
+    bool workerActive_{false}; // workerMutex_
     std::condition_variable workerCond_;
     std::optional<PreviewJob> pendingJob_;
     std::shared_ptr<std::atomic<bool>> latestCancellation_; // workerMutex_
