@@ -362,6 +362,30 @@ def sha256_file(path):
     return digest.hexdigest()
 
 
+def summarize_level_matched(records):
+    """Report only paired measured diagnostics, never infer missing values."""
+    out = {"paired_measured": 0, "unavailable": 0, "deltas": []}
+    by_track = {}
+    for r in records:
+        level = r.get("level_matched", {})
+        a, b = level.get("V2", {}), level.get("V3", {})
+        if a.get("status") != "measured" or b.get("status") != "measured":
+            out["unavailable"] += 1
+            continue
+        out["paired_measured"] += 1
+        delta = {k: b["domains"][k]-a["domains"][k] for k in "TDSL"}
+        out["deltas"].append({"track": r["track"], "reference": r["reference"],
+                              "domain_v3_minus_v2": delta,
+                              "balanced_v3_minus_v2": b["balanced"]-a["balanced"]})
+        by_track.setdefault(r["track"], []).append(delta)
+    # Track-macro average, not 21 independent pieces of musical evidence.
+    out["measured_tracks"] = len(by_track)
+    out["track_macro_mean_domain_delta"] = {
+        k: sum(sum(row[k] for row in group)/len(group) for group in by_track.values())/len(by_track)
+        for k in "TDSL"} if by_track else None
+    return out
+
+
 def summarize(records, profiles, expected_pairs):
     result = {}
     for profile in profiles:
@@ -405,8 +429,46 @@ def summarize(records, profiles, expected_pairs):
             "fixed_unavailable_invalid_cost_count": sum(
                 r["status"] == "fixed_unavailable" and not r["fixed"]["cost_valid"]
                 for r in subset),
-            "verified_pair_deltas": deltas}
+            "verified_pair_deltas": deltas,
+            "level_matched_diagnostic": summarize_level_matched(subset)}
     return result
+
+
+def selftest_level_matched():
+    case = PROFILES["wide"][0]
+    terminal = f"V3_STEREO_ACTUATOR case={case} selected=9"
+    measured = (f"V3_LEVEL_MATCHED case={case} engine=V2 status=measured frames=864000 "
+                "gain_db=-3 reference_lufs=-15 actual_lufs=-15.01 Jbalanced=0.5 "
+                "T=1 D=2 S=3 L=0.01 linear_peak=0.9")
+    other = f"V3_LEVEL_MATCHED case={case} engine=V3 unavailable=pcm_digest"
+    report = "\n".join((terminal, measured, other))
+    parsed = parse_level_matched(report, case, False)
+    require(parsed["V2"]["gain_db"] == -3 and parsed["V3"]["reason"] == "pcm_digest",
+            "compensated parser selftest")
+    for bad in (report + "\n" + measured, report.replace("-15.01", "-14.9"),
+                report.replace("gain_db=-3", "gain_db=25"),
+                report.replace("pcm_digest", "unexpected")):
+        try:
+            parse_level_matched(bad, case, False)
+        except ValueError:
+            pass
+        else:
+            raise ValueError("invalid level match accepted")
+    fixed = f"V3_STEREO_ACTUATOR case={case} unavailable=fixed"
+    require(all(v["status"] == "fixed_unavailable"
+                for v in parse_level_matched(fixed, case, True).values()),
+            "compensated fixed refusal selftest")
+    v2, v3 = {"status": "measured", "domains": dict.fromkeys("TDSL", 2.0), "balanced": 2.0}, {
+        "status": "measured", "domains": dict.fromkeys("TDSL", 1.0), "balanced": 1.0}
+    records = [{"track": "01", "reference": "A", "level_matched": {"V2": v2, "V3": v3}},
+               {"track": "01", "reference": "B", "level_matched": {"V2": v2, "V3": v3}},
+               {"track": "02", "reference": "A", "level_matched": {"V2": v3, "V3": v2}},
+               {"track": "03", "reference": "A", "level_matched": parsed}]
+    agg = summarize_level_matched(records)
+    require(agg["paired_measured"] == 3 and agg["unavailable"] == 1
+            and agg["measured_tracks"] == 2 and not any(agg["track_macro_mean_domain_delta"].values()),
+            "track macro diagnostic selftest")
+    print("V3_LEVEL_MATCHED_SELFTEST_OK")
 
 
 def selftest_summary():
@@ -624,6 +686,7 @@ def write_synthetic_wav(path, rate=48000, seconds=18):
 
 def smoke(args):
     selftest_summary()
+    selftest_level_matched()
     selftest_manifest()
     args.output.mkdir(parents=True, exist_ok=False)
     with tempfile.TemporaryDirectory(prefix="rgs-v3-synthetic-") as directory:
@@ -648,6 +711,22 @@ def smoke(args):
                 and not rows(report, "V3_PRIVATE_MUSIC_INPUT", PROFILES["wide"][0]),
                 "missing reference was not explicitly refused")
         print("V3_PRIVATE_WAV_MISSING_REFERENCE_REFUSED")
+        code, report = execute(args.exe, p, r, "wide", args.timeout,
+                               args.output / "missing-external.txt", external=Path(directory) / "absent.wav")
+        require(code != 0 and "External diagnostic WAV must be readable full 48 kHz stereo" in report
+                and not rows(report, "V3_PRIVATE_MUSIC_INPUT", PROFILES["wide"][0]),
+                "missing external was not explicitly refused")
+        print("V3_PRIVATE_WAV_MISSING_EXTERNAL_REFUSED")
+        # A supplied third resource cannot be silently ignored even when
+        # Fixed legitimately refuses the original identical pair.
+        code, report = execute(args.exe, p, r, "wide", args.timeout,
+                               args.output / "external-fixed-refusal.txt", external=r)
+        require(code == 0, "external intake Fixed refusal transport failed")
+        parsed = parse_report(report, "wide", external_expected=True)
+        require(parsed["external_observation"]["status"] == "fixed_unavailable"
+                and all(v["status"] == "fixed_unavailable" for v in parsed["level_matched"].values()),
+                "external Fixed refusal was not preserved")
+        print("V3_PRIVATE_WAV_EXTERNAL_FIXED_REFUSAL_OK")
     return 0
 
 
