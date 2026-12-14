@@ -55,6 +55,17 @@ struct InterventionTransportRequest final {
     bool automatic{true};
     core::AlternatingLoopClock::Arm arm{core::AlternatingLoopClock::Arm::with_intervention};
 };
+// Actual negotiated, private finite A/B route identity. This is a
+// software endpoint/format observation, never physical DC protection.
+enum class InterventionDeviceEncoding : std::uint8_t { pcm_s16, ieee_f32 };
+struct InterventionDeviceBinding final {
+    std::uint64_t installation{};
+    std::string opaque_endpoint_id;
+    int preferred_rate_hz{}, device_rate_hz{}, channels{};
+    InterventionDeviceEncoding encoding{InterventionDeviceEncoding::pcm_s16};
+    double common_gain{};
+    bool operator==(const InterventionDeviceBinding&)const=default;
+};
 struct InterventionTransportSnapshot final {
     core::PlaybackSnapshot transport;
     std::optional<core::AlternatingLoopClock::Arm> consumed_arm;
@@ -62,6 +73,7 @@ struct InterventionTransportSnapshot final {
     bool policy_pending{false};
     bool with_consumed{false},without_consumed{false};
     std::optional<core::AlternatingLoopClock::Arm> selected_finite_arm;
+    std::optional<InterventionDeviceBinding> finite_device{};
 };
 
 // Windows owner-thread adapter for the frozen playback control-plane port.
