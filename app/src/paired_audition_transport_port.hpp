@@ -24,7 +24,13 @@ public:
     [[nodiscard]] virtual core::Result<core::PlaybackSnapshot> snapshot()const=0;
     [[nodiscard]] virtual bool navigation_allowed()const=0;
     [[nodiscard]] virtual core::Status command(Request)=0;
-    [[nodiscard]] virtual QVariantMap selector_snapshot()const=0;
+    struct Presentation final {
+        core::PlaybackSnapshot transport;
+        QVariantMap selector;
+        bool navigationAllowed;
+    };
+    // One serialized readback drives position, loop and consumed arm.
+    [[nodiscard]] virtual core::Result<Presentation> presentation_snapshot()const=0;
     [[nodiscard]] virtual core::Status request_toggle(const QString& owner,const QString& session,const QString& arm)=0;
     [[nodiscard]] virtual core::Status request_automatic(const QString& owner,const QString& session,bool automatic)=0;
 };
