@@ -273,12 +273,11 @@ def materialize_product(bundle, expected_sha, output, project):
         result = subprocess.run([str(project.resolve()), *rows, "-o", f"{report},txt"],
                                 env=env, timeout=600, capture_output=True, text=True)
         log = report.read_text(encoding="utf-8", errors="replace") if report.exists() else ""
-        if result.returncode or any(
-                f"rpDcO2P1FullTapPrivateQualification(offline-{i})" not in line
-                for i in range(len(CASES))
-                for line in [next((line for line in log.splitlines()
-                                   if line.startswith("PASS") and
-                                   f"rpDcO2P1FullTapPrivateQualification(offline-{i})" in line), "")]):
+        passed = {i for i in range(len(CASES)) if any(
+            line.startswith("PASS") and
+            f"rpDcO2P1FullTapPrivateQualification(offline-{i})" in line
+            for line in log.splitlines())}
+        if result.returncode or passed != set(range(len(CASES))):
             raise ValueError("native Project qualification failed:\n" + log[-12000:] +
                              result.stderr[-4000:])
         if {p.name for p in staging.iterdir()} != {label + ".wav" for label, *_ in CASES}:
