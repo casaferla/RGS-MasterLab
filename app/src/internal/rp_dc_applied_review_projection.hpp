@@ -78,6 +78,8 @@ struct RpDcAppliedReviewProjection final {
             {QStringLiteral("diagramId"),QString::fromStdString(entry->event.mapping.diagram)},
             {QStringLiteral("interventionCode"),QString::fromStdString(entry->event.mapping.intervention)},
             {QStringLiteral("first"),highlight->first},{QStringLiteral("end"),highlight->end},
+            {QStringLiteral("owner"),owner_key()},{QStringLiteral("instanceId"),instance_key()},
+            {QStringLiteral("scope"),scope==ah_insight::AuditionScope::local?QStringLiteral("local"):QStringLiteral("whole")},
             {QStringLiteral("canAudition"),allowAudition&&scope==ah_insight::AuditionScope::local}
         };
     }
