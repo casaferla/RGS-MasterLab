@@ -715,6 +715,13 @@ bool TerminalMonitorViewModel::clearMasterRegion()
     emit changed();
     return true;
 }
+void TerminalMonitorViewModel::refresh_rp_intervention_admission()
+{
+    if(QThread::currentThread()!=thread())return;
+    lastCanInstall_=can_install();
+    lastCanPrepareOffline_=can_prepare_offline();
+    emit changed();
+}
 void TerminalMonitorViewModel::refresh_install_availability()
 {
     const bool install=can_install();
