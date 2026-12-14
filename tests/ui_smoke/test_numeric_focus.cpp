@@ -1,6 +1,7 @@
 #include "../../app/src/internal/ah_insight_projection.hpp"
 #include "../../app/src/internal/ah_review_history.hpp"
 #include "../../app/src/internal/ah_alternating_loop_clock.hpp"
+#include "../../app/src/internal/ah_audition_selector_projection.hpp"
 #include <QColor>
 #include <QCoreApplication>
 #include <QGuiApplication>
@@ -914,6 +915,7 @@ Window {
     property bool automatic: true
     property bool pending: false
     property string sessionKey: "9007199254740993"
+    property var ownerProjection: null
     property int toggles: 0
     property int modes: 0
     property string request: ""
@@ -921,7 +923,7 @@ Window {
         id: selector
         objectName: "auditionSelectorFixture"
         x: 10; y: 10; width: 260; height: 80
-        nativeSnapshot: ({ownerKey:"owner",sessionKey:win.sessionKey,arm:win.arm,
+        nativeSnapshot: win.ownerProjection !== null ? win.ownerProjection : ({ownerKey:"owner",sessionKey:win.sessionKey,arm:win.arm,
             automatic:win.automatic,pending:win.pending,canToggle:true,canMode:true})
         onToggleRequested: function(ownerKey,sessionKey,requestedArm) {
             win.toggles+=1
@@ -967,6 +969,40 @@ Window {
     QVERIFY(window->setProperty("sessionKey",QString{}));
     QVERIFY(!invoke("toggle"));
     QCOMPARE(selector->property("audibleArm").toString(),QStringLiteral("unknown"));
+    // Feed the actual native projection to the same registered QML control.
+    // These are exact strings, not Javascript-safe-integer approximations.
+    using namespace rgsml::app::ah_insight;
+    using Arm=rgsml::core::AlternatingLoopClock::Arm;
+    using State=rgsml::core::PlaybackState;
+    const AuditionSelectorIdentity identity{{9007199254740993ULL,5},7,11,9007199254740995ULL};
+    QVERIFY(identity.valid());
+    QCOMPARE(identity.owner_key(),QStringLiteral("9007199254740993/5/7/11"));
+    QCOMPARE(identity.session_key(),QStringLiteral("9007199254740995"));
+    QVERIFY(identity.matches(identity.owner_key(),identity.session_key()));
+    QVERIFY(!identity.matches(identity.owner_key(),QStringLiteral("9007199254740994")));
+    const auto project=[&](State state,std::optional<Arm> arm,bool automatic,bool pending,bool permission){
+        const auto snapshot=project_audition_selector(identity,state,arm,automatic,pending,permission);
+        return window->setProperty("ownerProjection",QVariant::fromValue(snapshot));
+    };
+    QVERIFY(project(State::STOPPED,Arm::with_intervention,true,false,true));
+    QCOMPARE(selector->property("audibleArm").toString(),QStringLiteral("unknown"));
+    QVERIFY(!invoke("toggle"));
+    QVERIFY(!invoke("mode"));
+    QVERIFY(project(State::PLAYING,Arm::with_intervention,false,false,true));
+    QVERIFY(invoke("toggle"));
+    QCOMPARE(window->property("request").toString(),
+        QStringLiteral("9007199254740993/5/7/11/9007199254740995/without"));
+    QVERIFY(project(State::PLAYING,Arm::with_intervention,false,true,true));
+    QVERIFY(!invoke("toggle"));
+    QVERIFY(!invoke("mode"));
+    QVERIFY(project(State::PAUSED,Arm::without_intervention,false,false,false));
+    QCOMPARE(selector->property("audibleArm").toString(),QStringLiteral("without"));
+    QVERIFY(!invoke("toggle"));
+    QVERIFY(!invoke("mode"));
+    const auto revoked=project_audition_selector(identity,State::PAUSED,
+        Arm::without_intervention,false,false,false);
+    QVERIFY(revoked.value(QStringLiteral("canStop")).toBool());
+    QVERIFY(project_audition_selector({},State::PLAYING,Arm::with_intervention,true,false,true).isEmpty());
     window->close();
 }
 
