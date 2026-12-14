@@ -155,6 +155,14 @@ void PcmPlaybackTest::interventionWorkerRejectsUnownedCommandsWithoutDevice()
         InterventionDeviceEncoding::ieee_f32,0.5};
     QVERIFY(binding.well_formed());
     QVERIFY(binding==binding);
+    // A plausible descriptor, or a stale/empty token, cannot manufacture
+    // a retired witness on the actual serialized service.
+    QVERIFY(!service.revalidate_retired_intervention_device(binding));
+    QVERIFY(!service.revalidate_retired_intervention_device(InterventionDeviceBinding{}));
+    InterventionTransportRequest retire;
+    retire.action=InterventionTransportAction::RETIRE;
+    QVERIFY(!service.control_intervention_if_owned(binding.installation,retire));
+    QVERIFY(!service.revalidate_retired_intervention_device(binding));
     auto changed=binding;changed.installation=43;QVERIFY(changed!=binding);
     changed=binding;changed.opaque_endpoint_id="endpoint-b";QVERIFY(changed!=binding);
     changed=binding;changed.preferred_rate_hz=96000;QVERIFY(changed!=binding);
@@ -178,6 +186,7 @@ void PcmPlaybackTest::interventionWorkerRejectsUnownedCommandsWithoutDevice()
     QVERIFY(after);
     QVERIFY(*before.value()==*after.value());
     QVERIFY(service.clear());
+    QVERIFY(!service.revalidate_retired_intervention_device(binding));
 }
 
 void PcmPlaybackTest::borrowedPartialTimelineAndLoopUseTheExistingEngine()
