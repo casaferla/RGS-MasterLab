@@ -4,6 +4,7 @@
 #include "offline_batch_executor.hpp"
 #include "rp_changed_coverage.hpp"
 #include "rp_native_pcm_digest.hpp"
+#include "rp_dc_o2_pair_readback.hpp"
 #include <functional>
 #include <chrono>
 #include "../audition_source_selector.hpp"
@@ -73,6 +74,7 @@ public:
         [[nodiscard]] const QString& raw_digest()const noexcept{return rawDigest_;}
         [[nodiscard]] const QString& prepared_digest()const noexcept{return preparedDigest_;}
         [[nodiscard]] bool full_native_tap()const noexcept{return request_.analysis_range==request_.source_range;}
+        [[nodiscard]] const std::optional<RpDcO2PairReadback>& full_tap_readback()const noexcept{return fullTapReadback_;}
         [[nodiscard]] core::FrameRange scope()const noexcept{return request_.analysis_range;}
         [[nodiscard]] const dsp::DcCorrectionParameters& parameters()const noexcept{return parameters_;}
         [[nodiscard]] std::uint64_t revision()const noexcept{return request_.request_revision;}
@@ -84,12 +86,13 @@ public:
             Request request,dsp::DcCorrectionParameters parameters,std::shared_ptr<const render::RenderResult> prepared,
             std::array<std::uint64_t,2> changed,dsp::DcMeanObservation before,dsp::DcMeanObservation after,
             PhaseTimings timings,std::array<RpChangedCoverage,2> coverage,
-            QString rawDigest,QString preparedDigest)
+            QString rawDigest,QString preparedDigest,std::optional<RpDcO2PairReadback> fullTapReadback)
             :raw_(std::move(raw)),predecessor_(std::move(predecessor)),request_(std::move(request)),
              parameters_(parameters),prepared_(std::move(prepared)),
              pcm_(prepared_,&prepared_->buffer()),changed_(changed),before_(before),after_(after),
              timings_(timings),coverage_(std::move(coverage)),
-             rawDigest_(std::move(rawDigest)),preparedDigest_(std::move(preparedDigest)){}
+             rawDigest_(std::move(rawDigest)),preparedDigest_(std::move(preparedDigest)),
+             fullTapReadback_(std::move(fullTapReadback)){}
         Selector::RawSourceSnapshot raw_;
         std::shared_ptr<const render::RenderResult> predecessor_;
         Request request_;
@@ -101,6 +104,7 @@ public:
         PhaseTimings timings_;
         std::array<RpChangedCoverage,2> coverage_;
         QString rawDigest_,preparedDigest_;
+        std::optional<RpDcO2PairReadback> fullTapReadback_;
     };
     // Worker uses only captured immutable values. The caller must acquire
     // the corresponding lease from the owner coordinator BEFORE this call.
@@ -151,6 +155,8 @@ public:
         const auto view=output.value()->view();
         std::array<std::uint64_t,2> changed{};
         std::array<RpChangedCoverage,2> coverage;
+        std::optional<RpDcO2PairReadback> fullTapReadback;
+        if(request_.analysis_range==request_.source_range)fullTapReadback.emplace();
         for(std::size_t channel=0;channel<input.format().channel_count();++channel){
             const auto x=input.channel(channel),y=view.channel(channel);
             if(!x||!y||x.value()->size()!=y.value()->size())return fail("RP_DC_CANDIDATE_GEOMETRY");
@@ -165,12 +171,16 @@ public:
                     n<request_.analysis_range.end().value()?original-offset:original;
                 if(!std::isfinite(actual)||std::bit_cast<std::uint64_t>(expected)!=
                     std::bit_cast<std::uint64_t>(actual))return fail("RP_DC_CANDIDATE_NUMERICAL_VERIFY_FAILED");
+                if(fullTapReadback&&!fullTapReadback->record(channel,original,actual))
+                    return fail("RP_DC_FULL_TAP_READBACK_INVALID");
                 if(std::bit_cast<std::uint64_t>(original)!=std::bit_cast<std::uint64_t>(actual)){
                     ++changed[channel];
                     coverage[channel].append_changed(n);
                 }
             }
         }
+        if(fullTapReadback&&!fullTapReadback->complete(input.format().channel_count(),
+            static_cast<std::uint64_t>(input.frame_count().value())))return fail("RP_DC_FULL_TAP_READBACK_INCOMPLETE");
         const auto verified=Clock::now();
         timings.sample_verify=verified-decoded;
         if(controls.cancelled())return fail("RP_DC_CANDIDATE_CANCELLED");
@@ -215,7 +225,7 @@ public:
         if(controls.cancelled())return fail("RP_DC_CANDIDATE_CANCELLED");
         auto result=Out::success(Materialization{raw_,predecessor_,request_,parameters_,std::move(prepared),
             changed,*observations->first.value(),*observations->second.value(),timings,std::move(coverage),
-            std::move(rawDigest),std::move(preparedDigest)});
+            std::move(rawDigest),std::move(preparedDigest),std::move(fullTapReadback)});
         if(receipt)*receipt=observed;
         return result;
     }
