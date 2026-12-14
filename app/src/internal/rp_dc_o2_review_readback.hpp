@@ -1,5 +1,6 @@
 #pragma once
 #include "rp_dc_o2_review_contract.hpp"
+#include "rp_dc_o2_p1_policy.hpp"
 #include "rp_dc_repair_coordinator.hpp"
 
 namespace rgsml::app::internal {
@@ -11,6 +12,7 @@ public:
     using Repair=RpDcRepairCoordinator;
     using Offer=Repair::OfferIdentity;
     using Contract=RpDcO2ReviewContract;
+    using Policy=RpDcO2P1Policy;
     [[nodiscard]] static std::optional<RpDcO2ReviewReadback> capture(
         const Repair& repair,const Offer& offer,double commonGain){
         if(!repair.matches_offer(offer))return {};
@@ -42,6 +44,33 @@ public:
             pair_.numeric_change(),explicitExactIntent,
             pair_.shared_gain_within_sample_limit(commonGain_,channels_,frames_)},
             authority,gates,risk,benefit);
+    }
+    // Actual O2-P1 evaluation consumes independently authenticated premises
+    // (still a private port, no issuer). Caller-supplied symbolic hard
+    // gates cannot override the three actual numerical/evidence results.
+    [[nodiscard]] Policy::PairResult p1_result(
+        const std::array<Policy::Premise,2>& evidence)const noexcept{
+        return Policy::assess(pair_,channels_,frames_,evidence);
+    }
+    [[nodiscard]] Contract::Disposition assess_p1(const Repair& repair,bool explicitExactIntent,
+        const Contract::Authority& authority,Contract::HardGates gates,
+        const std::array<Policy::Premise,2>& evidence)const{
+        const auto result=p1_result(evidence);
+        const auto both=[](Contract::Gate x,Contract::Gate y){
+            using G=Contract::Gate;
+            if(x==G::fail||y==G::fail)return G::fail;
+            if(x==G::pass&&y==G::pass)return G::pass;
+            return G::unknown;
+        };
+        gates.independent_local_risk=both(gates.independent_local_risk,result.risk_gate);
+        gates.ds2_impact=both(gates.ds2_impact,result.impact);
+        gates.independent_evidence_admissibility=both(gates.independent_evidence_admissibility,result.evidence);
+        return Contract::classify_intent({current(repair),pair_.complete(channels_,frames_),
+            pair_.numeric_change(),explicitExactIntent,p1_monitor_gain()},
+            authority,gates,result.risk,result.benefit);
+    }
+    [[nodiscard]] bool p1_monitor_gain()const noexcept{
+        return pair_.p1_monitor_gain(commonGain_,channels_,frames_);
     }
     [[nodiscard]] std::uint64_t revision()const noexcept{return offer_.revision();}
     [[nodiscard]] std::uint64_t owner_epoch()const noexcept{return epoch_;}
