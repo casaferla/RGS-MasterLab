@@ -12977,7 +12977,11 @@ void ProjectSessionTest::rpOrdinaryProjectCommitRetiresPreviewWithOneEpoch()
         QVERIFY(!fanout.project_save_batch()());
         QVERIFY(!fanout.project_open_batch()());
         QVERIFY(!review.commit(true,true,true));
+        QVERIFY(review.state()==ReviewState::ready);
+        QVERIFY(!review.busy());
         QVERIFY(review.audition_pair_current(*restorePair,true,true));
+        QVERIFY(session.selector.prepared_realization_snapshot()==beforeCoordinatorPcm);
+        QCOMPARE(history.undo_count(),std::size_t(3));
         QCOMPARE(fanout.current_owner_snapshot()->epoch,exactEpoch->epoch);
     }
     QVERIFY(fanout.can_install_full_product_guards());
