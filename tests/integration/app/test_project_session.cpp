@@ -12795,7 +12795,20 @@ void ProjectSessionTest::rpOrdinaryProjectCommitRetiresPreviewWithOneEpoch()
         QVERIFY(entry->state()==RpDcAuditionEntry::State::returned);
         QVERIFY(session.selector.active_target()==app::AuditionTarget::RAW);
         QCOMPARE(session.transport.position_frames(),qint64(4));
-        QVERIFY(session.selector.park_stopped_restore_audition());
+        const auto revokeEpoch=fanout.current_owner_snapshot()->epoch;
+        QVERIFY(startEntry(seeded->revision_key(),true));
+        mayListen=false;
+        QTRY_VERIFY((entry->poll(),!entry->busy()));
+        QVERIFY(entry->state()==RpDcAuditionEntry::State::refused);
+        QVERIFY(!session.selector.active_target());
+        QVERIFY(session.observed->state==core::PlaybackState::NO_SOURCE);
+        QCOMPARE(fanout.current_owner_snapshot()->epoch,revokeEpoch+1U);
+        mayListen=true;
+        QVERIFY(!entry->poll()); // no automatic reattachment after permission loss
+        QVERIFY(!session.selector.active_target());
+        QVERIFY(session.selector.prepared_realization_snapshot()==startPcm);
+        QCOMPARE(session.observed->playCalls,playCalls);
+        QVERIFY(!entry->snapshot().value(QStringLiteral("canAudition")).toBool());
     }
     QVERIFY(projectReceipt->current(session.project,session.selector,session.source,fanout));
     Projection projection=std::move(seeded->projection);
