@@ -89,6 +89,8 @@ public:
     [[nodiscard]] bool can_start()const;
     [[nodiscard]] bool busy()const;
     [[nodiscard]] bool can_adopt()const;
+    // Native occupancy query does not mask an existing offer with RP activity.
+    [[nodiscard]] bool adoption_pending()const;
     [[nodiscard]] bool can_cancel()const;
     [[nodiscard]] bool can_undo()const;
     [[nodiscard]] bool can_redo()const;
