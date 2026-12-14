@@ -12749,6 +12749,11 @@ void ProjectSessionTest::rpOrdinaryProjectCommitRetiresPreviewWithOneEpoch()
     // applied receipt; this fixture's fake sink MUST refuse Windows bind.
     {
         bool mayListen=true;
+        Session unrelated;
+        QVERIFY(!RpDcAuditionEntry::create(*projectReceipt,session.project,session.selector,
+            session.source,fanout,resources,unrelated.transport,mapping,[&]{return mayListen;}));
+        QVERIFY(!RpDcAuditionEntry::create(*projectReceipt,unrelated.project,session.selector,
+            session.source,fanout,resources,unrelated.transport,mapping,[&]{return mayListen;}));
         auto entry=RpDcAuditionEntry::create(*projectReceipt,session.project,session.selector,
             session.source,fanout,resources,session.transport,mapping,[&]{return mayListen;});
         QVERIFY(entry);
