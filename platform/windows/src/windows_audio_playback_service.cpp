@@ -717,6 +717,7 @@ public:
         timer_->setInterval(10);
         timer_->setTimerType(Qt::PreciseTimer);
         QObject::connect(timer_, &QTimer::timeout, this, [this] {
+            refresh_retired_intervention_device();
             if(!check_intervention_device())return;
             static_cast<void>(engine_.tick());
             auto snap = engine_.snapshot();
@@ -776,6 +777,7 @@ public:
             analyzer_->set_stream_generation(nextStreamGeneration_++);
             analyzer_->invalidate_and_clear();
         }
+        retiredInterventionDevice_.reset();
         preparedSource_ = source;
         preparedPcm_.reset();
         preparedPcmRealizationId_.reset();
@@ -819,6 +821,7 @@ public:
             std::move(withLifetime),std::move(withoutLifetime),std::move(output.value()->output),
             output.value()->sampleFormat,rate,loop,initial,automatic,commonGain);
         if(!installed)return core::Result<std::uint64_t>::failure(*installed.error());
+        retiredInterventionDevice_.reset();
         interventionOwner_=++interventionSerial_;
         interventionDevice_=std::move(output.value()->finiteDevice);
         interventionDeviceRevoked_=false;
@@ -834,8 +837,20 @@ public:
             return status_failure(core::ErrorCode::InvalidState,"AH_PAIR_EXACT_OWNER_REQUIRED");
         // Even a faulted pair can be retired by its exact owner.
         if(request.action==InterventionTransportAction::RETIRE){
+            // Preserve only a healthy, actually compared finite binding.
+            // No PCM owner, queue, or permission to play survives clear.
+            retiredInterventionDevice_.reset();
+            const bool deviceCurrent=check_intervention_device();
+            const auto snap=engine_.snapshot();
+            const auto policy=engine_.intervention_policy_readback();
+            const bool compared=deviceCurrent&&interventionDevice_&&snap&&
+                policy.withConsumed&&policy.withoutConsumed;
             const auto cleared=engine_.clear();
-            if(cleared){interventionOwner_=0;interventionDevice_.reset();interventionDeviceRevoked_=false;}
+            if(cleared){
+                if(compared)retiredInterventionDevice_=std::move(interventionDevice_);
+                interventionOwner_=0;interventionDevice_.reset();interventionDeviceRevoked_=false;
+                refresh_retired_intervention_device();
+            }
             return cleared;
         }
         if(!check_intervention_device()){
@@ -872,6 +887,15 @@ public:
         return core::Result<InterventionTransportSnapshot>::success(
             InterventionTransportSnapshot{*snap.value(),policy.consumedArm,policy.automatic,policy.pending,
                 policy.withConsumed,policy.withoutConsumed,policy.selectedFiniteArm,interventionDevice_});
+    }
+
+    [[nodiscard]] core::Status revalidate_retired_intervention_device(
+        const InterventionDeviceBinding& expected){
+        refresh_retired_intervention_device();
+        if(!expected.well_formed()||!retiredInterventionDevice_||
+           *retiredInterventionDevice_!=expected)
+            return status_failure(core::ErrorCode::InvalidState,"AH_PAIR_RETIRED_DEVICE_BINDING_UNAVAILABLE");
+        return core::Status::success();
     }
 
     [[nodiscard]] core::Status preflight_source_pcm(
@@ -918,6 +942,7 @@ public:
             analyzer_->invalidate_and_clear();
         }
         preparedSource_.reset();
+        retiredInterventionDevice_.reset();
         preparedPcm_ = source;
         preparedPcmRealizationId_ = realizationId;
         terminalPcmPrepared_=false;
@@ -981,6 +1006,7 @@ public:
             analyzer_->invalidate_and_clear();
         }
         preparedSource_.reset();
+        retiredInterventionDevice_.reset();
         preparedPcm_=pcm;
         preparedPcmRealizationId_=identity;
         terminalPcmPrepared_=true;
@@ -1010,6 +1036,7 @@ public:
             analyzer_->invalidate_and_clear();
         }
         preparedSource_.reset();
+        retiredInterventionDevice_.reset();
         preparedPcm_=pcm;
         preparedPcmRealizationId_.reset();
         terminalPcmPrepared_=false;
@@ -1089,6 +1116,7 @@ public:
             return handedOff;
         }
         preparedSource_.reset();
+        retiredInterventionDevice_.reset();
         preparedPcm_ = source;
         preparedPcmRealizationId_ = realizationId;
         terminalPcmPrepared_=false;
@@ -1103,6 +1131,7 @@ public:
         if(interventionOwner_)return status_failure(core::ErrorCode::InvalidState,"AH_PAIR_EXACT_OWNER_REQUIRED");
         auto cleared = engine_.clear();
         if (cleared) {
+            retiredInterventionDevice_.reset();
             preparedSource_.reset();
             preparedPcm_.reset();
             preparedPcmRealizationId_.reset();
@@ -1286,12 +1315,9 @@ public:
     }
 
 private:
-    // Worker-thread only; an observed endpoint/format change remains
-    // revoked even if the old default device subsequently returns.
-    [[nodiscard]] bool check_intervention_device(){
-        if(!interventionDevice_)return true;
-        if(interventionDeviceRevoked_)return false;
-        const auto& binding=*interventionDevice_;
+    // The same exact software endpoint/format check is used while
+    // installed and after retirement. Neither observes analog DC.
+    [[nodiscard]] static bool intervention_endpoint_current(const InterventionDeviceBinding& binding){
         const auto device=QMediaDevices::defaultAudioOutput();
         QAudioFormat format;
         format.setSampleRate(binding.device_rate_hz);
@@ -1299,16 +1325,29 @@ private:
         format.setSampleFormat(binding.encoding==InterventionDeviceEncoding::ieee_f32?
             QAudioFormat::Float:QAudioFormat::Int16);
         const auto id=device.id();
-        if(binding.well_formed()&&!device.isNull()&&device.mode()==QAudioDevice::Output&&
+        return binding.well_formed()&&!device.isNull()&&device.mode()==QAudioDevice::Output&&
            internal::monitoring_endpoint_is_current(binding.opaque_endpoint_id,binding.preferred_rate_hz,
-               opaque_device_id(id),device.preferredFormat().sampleRate(),device.isFormatSupported(format)))
-            return true;
+               opaque_device_id(id),device.preferredFormat().sampleRate(),device.isFormatSupported(format));
+    }
+    void refresh_retired_intervention_device(){
+        if(!retiredInterventionDevice_)return;
+        const auto snap=engine_.snapshot();
+        if(interventionOwner_||!snap||snap.value()->state!=core::PlaybackState::NO_SOURCE||
+           !intervention_endpoint_current(*retiredInterventionDevice_))
+            retiredInterventionDevice_.reset();
+    }
+    // Observed drift is sticky until exact retirement.
+    [[nodiscard]] bool check_intervention_device(){
+        if(!interventionDevice_)return true;
+        if(interventionDeviceRevoked_)return false;
+        if(intervention_endpoint_current(*interventionDevice_))return true;
         interventionDeviceRevoked_=true;
         (void)engine_.stop(); // exact ownership retained until RETIRE succeeds
         return false;
     }
     internal::PlaybackEngine engine_;
     std::optional<InterventionDeviceBinding> interventionDevice_;
+    std::optional<InterventionDeviceBinding> retiredInterventionDevice_;
     bool interventionDeviceRevoked_{false};
     std::uint64_t interventionSerial_{0};
     std::uint64_t interventionOwner_{0};
@@ -1422,6 +1461,13 @@ public:
         if(!invoked||!result)return failure<InterventionTransportSnapshot>(core::ErrorCode::IoFailure,
             "AH_PAIR_SNAPSHOT_INVOKE_FAILED");
         return std::move(*result);
+    }
+
+    [[nodiscard]] core::Status revalidate_retired_intervention_device(
+        const InterventionDeviceBinding& expected){
+        return invoke_status([&expected](PlaybackWorker& worker){
+            return worker.revalidate_retired_intervention_device(expected);
+        });
     }
 
     [[nodiscard]] core::Status preflight_source_pcm(
@@ -2078,6 +2124,12 @@ core::Result<InterventionTransportSnapshot>
 WindowsAudioPlaybackService::intervention_snapshot_if_owned(std::uint64_t expected)const
 {
     return impl_->intervention_snapshot_if_owned(expected);
+}
+
+core::Status WindowsAudioPlaybackService::revalidate_retired_intervention_device(
+    const InterventionDeviceBinding& expected)
+{
+    return impl_->revalidate_retired_intervention_device(expected);
 }
 
 core::Status WindowsAudioPlaybackService::handoff_pcm(
