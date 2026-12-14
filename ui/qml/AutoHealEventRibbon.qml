@@ -9,6 +9,35 @@ Item {
     property color accent: "#F4A340"
     property real breath: 0.45
     property string selectedId: ""
+    // Native owner supplies this independently of the visual list.
+    // Selection never starts playback; the explicit listen/cancel action
+    // carries the exact opaque run/revision/instance keys.
+    property string auditionOwnerKey: ""
+    property var auditionSelection: null
+    signal auditionRequested(string ownerKey,string revisionKey,string instanceKey)
+    signal auditionCancelRequested(string ownerKey,string revisionKey,string instanceKey)
+    readonly property bool auditionSelectionMatches: !!auditionSelection
+        && auditionOwnerKey.length>0 && auditionSelection.ownerKey===auditionOwnerKey
+        && typeof auditionSelection.revisionKey==="string" && auditionSelection.revisionKey.length>0
+        && typeof auditionSelection.instanceKey==="string" && auditionSelection.instanceKey===selectedId
+        && indexOf(selectedId)>=0 && !resetting && !expelling && !restoring
+    readonly property bool canRequestAudition: visible && auditionSelectionMatches
+        && auditionSelection.canAudition===true && auditionSelection.busy!==true
+        && !pages.get(indexOf(selectedId)).working && !flick.moving && !scroll.running
+    readonly property bool canCancelAudition: visible && auditionSelectionMatches
+        && auditionSelection.canCancel===true && auditionSelection.busy===true
+    function requestAudition() {
+        if (!canRequestAudition) return false
+        const selected=auditionSelection
+        auditionRequested(selected.ownerKey,selected.revisionKey,selected.instanceKey)
+        return true
+    }
+    function cancelAudition() {
+        if (!canCancelAudition) return false
+        const selected=auditionSelection
+        auditionCancelRequested(selected.ownerKey,selected.revisionKey,selected.instanceKey)
+        return true
+    }
     readonly property int pageCount: pages.count
     readonly property string currentId: selectedId
     property string exitingId: ""
@@ -238,10 +267,27 @@ Item {
             }
         }
         RowLayout {
-            visible: pages.count>1
+            visible: pages.count>1 || root.canRequestAudition || root.canCancelAudition
             Layout.fillWidth: true
             Layout.preferredHeight: 24
             StudioButton {
+                objectName: "autoHealRibbonAuditionAction"
+                visible: root.canRequestAudition || root.canCancelAudition
+                enabled: visible
+                text: root.canCancelAudition ? "Stop A/B" : "Listen A/B"
+                Layout.preferredWidth: 86
+                Layout.preferredHeight: 24
+                minimumControlWidth: 0
+                contentPadding: 2
+                accentColor: root.accent
+                onClicked: {
+                    if(root.canCancelAudition) root.cancelAudition()
+                    else root.requestAudition()
+                }
+                Accessible.name: root.canCancelAudition ? "Cancel selected intervention audition" : "Listen to selected intervention with and without correction"
+            }
+            StudioButton {
+                visible: pages.count>1
                 text: "‹"
                 Layout.preferredWidth: 26
                 Layout.preferredHeight: 24
@@ -253,12 +299,14 @@ Item {
             }
             Item { Layout.fillWidth: true }
             Label {
+                visible: pages.count>1
                 text: (root.indexOf(root.selectedId)+1)+" / "+pages.count
                 color: "#8A97A3"
                 font.pixelSize: 10
             }
             Item { Layout.fillWidth: true }
             StudioButton {
+                visible: pages.count>1
                 text: "›"
                 Layout.preferredWidth: 26
                 Layout.preferredHeight: 24
