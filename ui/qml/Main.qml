@@ -305,7 +305,7 @@ ApplicationWindow {
     // PO 2026-10-27 §12: Master listening belongs to MAIN transport.
     // The historic service editor remains temporarily for PO parity/FQ,
     // not as a second DSP or a second MASTER Prepare authority.
-    readonly property bool canListenMaster: !root.monitorExclusive
+    readonly property bool canListenMaster: !root.monitorExclusive && !root.pairedAuditionActive
         && !!root.appTerminalMonitorViewModel
         && root.appTerminalMonitorViewModel.canInstall
     readonly property bool directM17ReturnAvailable: !root.monitorExclusive
@@ -317,6 +317,7 @@ ApplicationWindow {
     // REFERENCE/PREPARED, then restore that same PCM without a new render.
     property bool restorePreviewAfterComparison: false
     function requestAuditionTarget(target) {
+        if (root.pairedAuditionActive) return false
         // Workspace changes remain presentation-only: retain the exact
         // active signal until an explicit, available target is selected.
         if (!root.masteringWorkspace && target !== "PREPARED" && target !== "RAW") return false
@@ -4269,6 +4270,13 @@ ApplicationWindow {
                         breath: root.autoHealBreath
                         dcModel: root.appRpDcModel
                         h1Model: root.appRpH1Readout
+                        auditionSnapshot: root.pairedAuditionActive ? playbackTransport.pairedAuditionSelector : null
+                        onAuditionToggleRequested: function(ownerKey,sessionKey,arm) {
+                            playbackTransport.requestPairedAuditionToggle(ownerKey,sessionKey,arm)
+                        }
+                        onAuditionAutomaticRequested: function(ownerKey,sessionKey,automatic) {
+                            playbackTransport.requestPairedAuditionAutomatic(ownerKey,sessionKey,automatic)
+                        }
                         accent: workspaceAccentTheme.rpPrimary
                         foreground: root.textPrimary
                         secondary: root.textSecondary
