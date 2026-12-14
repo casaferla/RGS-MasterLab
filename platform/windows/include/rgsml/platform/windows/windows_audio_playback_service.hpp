@@ -45,7 +45,9 @@ struct MonitoringAsyncDevicePlan final {
 
 // Private paired intervention route. Token is issued by the serialized
 // service on each installation, not by QML; never a RealizationId.
-enum class InterventionTransportAction { PLAY,PAUSE,STOP,SEEK,SET_LOOP,SET_POLICY,RETIRE };
+enum class InterventionTransportAction {
+    PLAY,PAUSE,STOP,SEEK,SET_LOOP,SET_POLICY,SET_AUTOMATIC,TOGGLE_ARM,RETIRE
+};
 struct InterventionTransportRequest final {
     InterventionTransportAction action{InterventionTransportAction::STOP};
     core::FrameIndex frame{0};
@@ -57,6 +59,7 @@ struct InterventionTransportSnapshot final {
     core::PlaybackSnapshot transport;
     std::optional<core::AlternatingLoopClock::Arm> consumed_arm;
     bool automatic;
+    bool policy_pending{false};
 };
 
 // Windows owner-thread adapter for the frozen playback control-plane port.
