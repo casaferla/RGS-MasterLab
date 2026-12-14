@@ -216,7 +216,7 @@ void ParametricEqTest::declipConditionalEvidenceReference()
         }
         const auto actual=declip_ce1_reference(rows,rail,2);
         if(!feasible){
-            QVERIFY(actual.status==Status::inconsistent&&!actual.common_rail&&actual.samples.empty());
+            QVERIFY(actual.status==Status::inconsistent&&!actual.common_rail&&actual.samples.empty()&&!actual.full_strict);
         }else{
             QVERIFY(actual.status==Status::conditional&&actual.common_rail&&actual.samples.size()==2U);
             DcReferenceExactSum lower,upper;
@@ -262,10 +262,13 @@ void ParametricEqTest::declipConditionalEvidenceReference()
                     auto missing=all;missing.binding=Gate::unknown;
                     const auto withheld=declip_ce2_native_reference(tap,rate,region,latent,radii,
                         {.5,.5},missing,3,5*channels);
-                    QVERIFY(withheld.status==Status::withheld&&!withheld.common_rail&&withheld.samples.empty());
+                    QVERIFY(withheld.status==Status::withheld&&!withheld.common_rail&&withheld.samples.empty()&&!withheld.full_strict);
+                    QVERIFY(withheld.native_premises&&withheld.native_premises->binding==Gate::unknown);
                     auto contradiction=all;contradiction.mechanism=Gate::fail;
-                    QVERIFY(declip_ce2_native_reference(tap,rate,region,latent,radii,{.5,.5},
-                        contradiction,3,5*channels).status==Status::withheld);
+                    const auto refused=declip_ce2_native_reference(tap,rate,region,latent,radii,{.5,.5},
+                        contradiction,3,5*channels);
+                    QVERIFY(refused.status==Status::withheld&&!refused.full_strict&&refused.native_premises&&
+                        refused.native_premises->mechanism==Gate::fail);
                     QVERIFY(declip_ce2_native_reference(tap,rate,region,latent,radii,{.5,.5},
                         all,2,5*channels).status==Status::invalid);
                     QVERIFY(declip_ce2_native_reference(tap,rate,region,latent,radii,{.5,.5},
