@@ -328,7 +328,7 @@ public:
         if(!owner()||projection_||history_||busy()||!previousAudition_||
            !explicitChoice||!qualifiedCurrent||!previous_route_current(*previousAudition_)||
            !readback.current(repair)||!readback.pair().numeric_change()||!readback.p1_monitor_gain()||
-           !project_.private_rp_replacement_preflight(selector_.prepared_realization_snapshot(),true))
+           !project_.private_rp_replacement_preflight(selector_.prepared_realization_snapshot(),false))
             return audition_failure("AH_O2_PRECOMMIT_CONTEXT_REFUSED");
         auto* playback=dynamic_cast<WindowsPlayback*>(selector_.playback_->service_.get());
         if(!playback||selector_.playback_->terminalGate_)
@@ -353,7 +353,7 @@ public:
             const auto exactEpoch=fanout_.current_owner_snapshot();
             if(!exact||!exactRaw||!exactRaw->pcm||exactRaw->pcm!=raw->pcm||!exactEpoch||
                exactEpoch->epoch!=epoch->epoch||exactEpoch->identity!=epoch->identity||
-               !previous_route_current(*previousAudition_)||
+               !previousAudition_||!previous_route_current(*previousAudition_)||
                dynamic_cast<WindowsPlayback*>(selector_.playback_->service_.get())!=playback){
                 invalidate_precommit();return audition_failure("AH_O2_PRECOMMIT_PROVIDER_CHANGED_OWNER");
             }
@@ -376,6 +376,14 @@ public:
            !precommitReadback_->same_binding(readback)||!readback.current(repair))return false;
         precommitAccepted_=true;
         return true;
+    }
+    [[nodiscard]] bool precommit_parked_current()const{
+        return owner()&&!projection_&&!history_&&!busy()&&previousAudition_&&
+            previous_route_current(*previousAudition_)&&
+            project_.private_rp_replacement_preflight(selector_.prepared_realization_snapshot(),false);
+    }
+    [[nodiscard]] bool precommit_binding_revoked()const{
+        return owner()&&!projection_&&precommitReadback_&&!precommit_current();
     }
     [[nodiscard]] bool precommit_accepted()const{
         return owner()&&!projection_&&!busy()&&precommitAccepted_&&precommitCompared_&&
