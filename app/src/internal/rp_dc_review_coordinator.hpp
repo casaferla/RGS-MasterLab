@@ -343,11 +343,22 @@ public:
             invalidate_precommit();
             precommitReadback_=readback;
             precommitCurrent_=[&repair,readback,qualified=std::move(qualifiedCurrent)]{
-                return readback.current(repair)&&qualified();
+                return qualified()&&readback.current(repair);
             };
             if(!precommit_current()){invalidate_precommit();return audition_failure("AH_O2_PRECOMMIT_POLICY_OR_DEVICE_UNKNOWN");}
-            const auto result=install_pair(*playback,*epoch,material->prepared_candidate()->view(),
-                raw->pcm->view(),material->prepared_candidate(),raw->pcm,std::nullopt,
+            // A live provider may synchronously invalidate an owner.
+            // Reacquire the material and native route AFTER its callback.
+            const auto* exact=repair.current();
+            const auto exactRaw=selector_.raw_source_snapshot();
+            const auto exactEpoch=fanout_.current_owner_snapshot();
+            if(!exact||!exactRaw||!exactRaw->pcm||exactRaw->pcm!=raw->pcm||!exactEpoch||
+               exactEpoch->epoch!=epoch->epoch||exactEpoch->identity!=epoch->identity||
+               !previous_route_current(*previousAudition_)||
+               dynamic_cast<WindowsPlayback*>(selector_.playback_->service_.get())!=playback){
+                invalidate_precommit();return audition_failure("AH_O2_PRECOMMIT_PROVIDER_CHANGED_OWNER");
+            }
+            const auto result=install_pair(*playback,*exactEpoch,exact->prepared_candidate()->view(),
+                exactRaw->pcm->view(),exact->prepared_candidate(),exactRaw->pcm,std::nullopt,
                 core::AlternatingLoopClock::Arm::without_intervention,false,readback.common_gain(),
                 {readback.source_generation(),readback.owner_epoch()},readback.revision());
             if(!result)invalidate_precommit();
@@ -387,7 +398,7 @@ public:
         struct Reset final {bool& flag;~Reset(){flag=false;}} reset{bindingTransport_};
         try{
             liveAdmission_=std::move(liveAdmission);
-            if(!live_admission()) {liveAdmission_={};return audition_failure("AH_PAIR_TRANSPORT_ADMISSION");}
+            if(!live_admission()||(!projection_&&!precommit_current())) {liveAdmission_={};return audition_failure("AH_PAIR_TRANSPORT_ADMISSION");}
             transportLease_=std::make_shared<const int>(0);
             const auto result=selector_.playback_->bind_private_paired_controls(*this);
             if(!result){transportLease_.reset();liveAdmission_={};}
