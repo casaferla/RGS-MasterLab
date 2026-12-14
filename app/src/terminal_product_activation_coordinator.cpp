@@ -188,9 +188,18 @@ void TerminalProductActivationCoordinator::fail_closed(const QString& reason)
     transitioning_=false;
 }
 
+void TerminalProductActivationCoordinator::bind_rp_intervention_activity(std::shared_ptr<const std::atomic<bool>> activity)
+{
+    if(QThread::currentThread()==thread())rpInterventionActivity_=std::move(activity);
+}
+bool TerminalProductActivationCoordinator::rp_intervention_conflict() const noexcept
+{
+    return QThread::currentThread()!=thread()||transitioning_||deviceActive_||handoffStarted_||
+        intent_.has_value()||measuredPreparing_||measuredWorkerRunning_.load(std::memory_order_acquire);
+}
 void TerminalProductActivationCoordinator::begin_activation()
 {
-    if(transitioning_||intent_||state_->bypassed())return;
+    if(rp_intervention_active()||transitioning_||intent_||state_->bypassed())return;
     if(session_->monitoring_transaction_active()) {
         view_->setAudioStatus(session_->measured_device_active()
             ?QStringLiteral("ACTIVE · NON-CONFORMING AUDITION")
@@ -315,6 +324,7 @@ void TerminalProductActivationCoordinator::cancel_requested()
 
 void TerminalProductActivationCoordinator::preview_requested()
 {
+    if(rp_intervention_active())return;
     // Master Audition owns a different anonymous DEVICE PCM while active.
     // A late M17 Preview click must not try to replace this sink, trigger
     // fail_closed or discard the immutable MASTER already being monitored.
@@ -326,7 +336,7 @@ void TerminalProductActivationCoordinator::preview_requested()
 
 void TerminalProductActivationCoordinator::preview_nonconforming_requested()
 {
-    if(!intent_ || state_->bypassed()
+    if(rp_intervention_active()||!intent_ || state_->bypassed()
        ||session_->status()!=QStringLiteral("MEASURED_NONCONFORMING_READY"))
         return;
     // Direct-rate preview preserves the original, independent legacy
@@ -343,6 +353,7 @@ void TerminalProductActivationCoordinator::preview_nonconforming_requested()
 
 void TerminalProductActivationCoordinator::begin_measured_crossrate_audition()
 {
+    if(rp_intervention_active())return;
     const auto report=[this](const core::Error& error) {
         view_->reportAudioError(QString::fromStdString(error.message()));
     };
@@ -670,7 +681,7 @@ void TerminalProductActivationCoordinator::update_render_elapsed()
 
 void TerminalProductActivationCoordinator::commit_ready_output(bool nonconforming)
 {
-    if(transitioning_||!intent_||state_->bypassed()
+    if(rp_intervention_active()||transitioning_||!intent_||state_->bypassed()
        ||(nonconforming
           ? session_->status()!=QStringLiteral("MEASURED_NONCONFORMING_READY")
           : !readyToPreview_))return;
@@ -911,7 +922,7 @@ core::Status TerminalProductActivationCoordinator::before_independent_audition(
 
 bool TerminalProductActivationCoordinator::resumeParkedPreview()
 {
-    if(QThread::currentThread()!=thread() ||transitioning_
+    if(rp_intervention_active()||QThread::currentThread()!=thread() ||transitioning_
        ||state_->bypassed() ||session_->monitoring_transaction_active()
        ||selector_->active_target()!=AuditionTarget::PROCESSED)
         return false;
@@ -1461,7 +1472,7 @@ void TerminalProductActivationCoordinator::source_committed_successfully()
 
 void TerminalProductActivationCoordinator::maybe_rearm_parked_master()
 {
-    if(transitioning_||intent_||state_->bypassed()
+    if(rp_intervention_active()||transitioning_||intent_||state_->bypassed()
        ||session_->monitoring_transaction_active()
        ||!session_->comparison_cached())
         return;
