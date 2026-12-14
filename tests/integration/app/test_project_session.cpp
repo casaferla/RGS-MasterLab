@@ -13154,11 +13154,16 @@ void ProjectSessionTest::rpPairedTransportReusesSourceControlsWithoutCanonicalRe
             {return core::SampleRate::create(48000);}
         [[nodiscard]] core::Result<core::PlaybackSnapshot> snapshot()const override{return sink.snapshot();}
         [[nodiscard]] bool navigation_allowed()const override{return allows;}
-        [[nodiscard]] QVariantMap selector_snapshot()const override{
+        [[nodiscard]] QVariantMap selector_snapshot()const{
             return {{QStringLiteral("ownerKey"),QStringLiteral("owner")},
                 {QStringLiteral("sessionKey"),QStringLiteral("9007199254740993")},
                 {QStringLiteral("arm"),arm},{QStringLiteral("automatic"),automatic},
                 {QStringLiteral("pending"),false}};
+        }
+        [[nodiscard]] core::Result<Presentation> presentation_snapshot()const override{
+            const auto snap=sink.snapshot();
+            if(!snap)return core::Result<Presentation>::failure(*snap.error());
+            return core::Result<Presentation>::success(Presentation{*snap.value(),selector_snapshot(),allows});
         }
         [[nodiscard]] core::Status request_toggle(const QString& owner,const QString& session,const QString& next)override{
             if(owner!=QStringLiteral("owner")||session!=QStringLiteral("9007199254740993")||automatic)
