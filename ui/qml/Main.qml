@@ -93,8 +93,9 @@ ApplicationWindow {
     readonly property int fixedLeftColumnWidth: fixedContextColumnWidth + fixedChainWidth + 6
     readonly property color warning: "#F2B632"
     // The reference waveform is an independently cached WAV summary.
+    readonly property bool pairedAuditionActive: !!playbackTransport.pairedAuditionActive
     readonly property bool referenceWaveformActive:
-        !root.monitorExclusive && auditionSelector.goldActive
+        !root.monitorExclusive && !root.pairedAuditionActive && auditionSelector.goldActive
     readonly property var displayedWaveform:
         root.referenceWaveformActive ? referenceWaveform : sourceWaveform
     readonly property var activeAuditionRegion:
@@ -1878,8 +1879,8 @@ ApplicationWindow {
                         Math.floor(root.appTerminalMonitorViewModel.masterPositionFrames
                             * sourceWaveform.sourceFrameCount
                             / root.appTerminalMonitorViewModel.masterDurationFrames))
-                    : (auditionSelector.sourcePlayheadVisible || root.referenceWaveformActive)
-                        ? playbackTransport.positionFrames : 0
+                    : (root.pairedAuditionActive || auditionSelector.sourcePlayheadVisible
+                        || root.referenceWaveformActive) ? playbackTransport.positionFrames : 0
                 durationFrames: root.monitorExclusive
                     ? sourceWaveform.sourceFrameCount
                     : root.displayedWaveform.sourceFrameCount
@@ -1888,7 +1889,7 @@ ApplicationWindow {
                 // White cue over emerald REFERENCE is discernible even in
                 // dense peaks; original SOURCE and MASTER keep amber cue.
                 playheadColor: root.referenceWaveformActive ? root.textPrimary
-                    : (root.monitorExclusive || auditionSelector.sourcePlayheadVisible
+                    : (root.monitorExclusive || root.pairedAuditionActive || auditionSelector.sourcePlayheadVisible
                         ? root.warning : "transparent")
                 overrangeColor: root.error
                 regionColor: root.referenceWaveformActive ? Qt.alpha(root.referenceAccent,0.16)
@@ -1897,6 +1898,7 @@ ApplicationWindow {
                 visible: root.displayedWaveform.ready && root.displayedWaveform.sourceFrameCount > 0
                 activeFocusOnTab: visible
                 enabled: !root.monitorExclusive
+                    && (!root.pairedAuditionActive || root.activeAuditionRegion.controlsEnabled)
                 KeyNavigation.backtab: clearRegionButton
                 KeyNavigation.tab: restoreWorkspaceButton
                 Accessible.role: Accessible.Pane
@@ -2157,7 +2159,7 @@ ApplicationWindow {
                     useFamilyAccent: !workspaceAccentTheme.mastering
                     checked: !root.monitorExclusive
                         && root.activeAuditionRegion.loopEnabled
-                    enabled: !root.monitorExclusive
+                    enabled: !root.monitorExclusive && !root.pairedAuditionActive
                         && (root.activeAuditionRegion.canLoop || root.activeAuditionRegion.loopEnabled)
                     KeyNavigation.backtab: fitRegionButton
                     KeyNavigation.tab: clearRegionButton
@@ -2171,7 +2173,7 @@ ApplicationWindow {
                 StudioButton {
                     id: clearRegionButton; objectName: "auditionRegionClearButton"
                     text: "Clear Region"; accentColor: root.accent; iconKind: "clear-region"; minimumControlWidth: 80
-                    enabled: !root.monitorExclusive
+                    enabled: !root.monitorExclusive && !root.pairedAuditionActive
                         && root.activeAuditionRegion.controlsEnabled
                         && root.activeAuditionRegion.hasRegion
                     KeyNavigation.backtab: loopRegionCheckBox
