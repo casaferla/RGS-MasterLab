@@ -12,6 +12,7 @@ struct MultiSecantTrialSafety final {
     std::array<std::size_t,27> protected_vetoes{};
     std::optional<double> full_peak;
     std::array<std::optional<double>,4> domain_loss{};
+    std::optional<double> integrated_lufs{};
 };
 // Extra native probes in an explicitly separate diagnostic arm only.
 struct MultiSecantPairDiagnostic final {
@@ -37,6 +38,7 @@ struct MultiSecantRound final {
     bool recalibration_attempted{},recalibration_admitted{};
     std::array<std::optional<double>,4> measured_domain_loss{};
     std::size_t active_retained{};
+    std::optional<double> iso_anchor_lufs{},iso_anchor_tds{},iso_selected_tds{},iso_fresh_lufs{},iso_fresh_tds{};
     [[nodiscard]] constexpr bool authorizes_apply()const noexcept{return false;}
 };
 
@@ -53,7 +55,7 @@ struct MultiSecantRound final {
     const std::vector<std::pair<std::size_t,std::size_t>>& diagnostic_pairs={},
     std::optional<std::size_t> diagnostic_negative_axis={},bool recalibrate=false,bool retain_p2=false,bool edit_drive=false,
     const std::vector<std::size_t>& probe_axes={},const std::vector<int>& initial_probe_signs={},
-    std::vector<canonical::CandidateDraft>* research_admitted_drafts=nullptr) {
+    std::vector<canonical::CandidateDraft>* research_admitted_drafts=nullptr,bool iso_level=false) {
     namespace c=canonical;
     const auto stopped=[&]{return cancellation&&cancellation->load(std::memory_order_acquire);};
     const auto n=initial_inventory.bindings.size();
@@ -74,6 +76,8 @@ struct MultiSecantRound final {
     if(research_admitted_drafts&&(!research_admitted_drafts->empty()||
        initial_probe_signs.empty()||measured_control||allow_reflection||recalibrate||
        !diagnostic_pairs.empty()||!fallback_fractions.empty()||edit_drive))return {};
+    if(iso_level&&(initial_probe_signs.empty()||research_admitted_drafts||retain_p2||edit_drive||
+       !std::all_of(requested.begin(),requested.end(),[](bool v){return v;})))return {};
     const auto probe_count=probe_axes.empty()?n:probe_axes.size();
     if(edit_drive&&(!diagnostic_pairs.empty()||!fallback_fractions.empty()||recalibrate))return {};
     // Pair diagnostics require a full positive-axis receipt prefix, not
@@ -147,6 +151,7 @@ struct MultiSecantRound final {
             if(evidence->protection_shadow)diagnostic.protected_vetoes=evidence->protection_shadow->strict_vetoes;
             diagnostic.full_peak=evidence->full_m16_peak;
             diagnostic.domain_loss=evidence->target.domain_loss;
+            diagnostic.integrated_lufs=evidence->integrated_lufs;
             row.measured=evidence->target.valid_measured();
             row.balanced_target=m10_frozen::balanced_native_target_loss(fixedCost,evidence->target);
             if(evidence->admissible_diagnostic()){
@@ -187,15 +192,31 @@ struct MultiSecantRound final {
     if(!assessed)return {};
     auto best=assessed->anchor_total;auto bestDraft=center;Receipt bestReceipt=anchor;
     std::size_t bestIndex=*run.anchor_index;out.trials[bestIndex].diagnostic_total=best.total;
+    if(iso_level){
+        run.iso_anchor_lufs=anchor->integrated_lufs;
+        run.iso_anchor_tds=iso_tds_cost(fixedCost.domain_loss,anchor->target.domain_loss);
+        if(!run.iso_anchor_lufs||!std::isfinite(*run.iso_anchor_lufs)||!run.iso_anchor_tds)return {};
+        run.iso_selected_tds=run.iso_anchor_tds;
+    }
     const auto consider=[&](const c::CandidateDraft& draft,const Receipt& receipt)->bool{
         if(!receipt)return true;
         const c::EngineFinalProposal offer{{center,anchor->ticket},{draft,receipt->ticket},inventory};
         const auto comparison=c::assess_host_final_proposal(offer,baseline,owners,fixed,*context,allowed,receipts);
         if(!comparison)return false;
         out.trials.back().diagnostic_total=comparison->candidate_total.total;
-        const auto choice=c::choose_final_diagnostic(best,comparison->candidate_total);
-        if(!choice)return false;
-        if(*choice==c::SearchFinalChoice::refined){
+        bool improve=false;
+        if(iso_level){
+            const auto tds=iso_tds_cost(fixedCost.domain_loss,receipt->target.domain_loss);
+            if(!tds)return false;
+            improve=iso_level_within(receipt->integrated_lufs,*run.iso_anchor_lufs)&&
+                *tds+1e-12<*run.iso_selected_tds;
+            if(improve)run.iso_selected_tds=*tds;
+        }else{
+            const auto choice=c::choose_final_diagnostic(best,comparison->candidate_total);
+            if(!choice)return false;
+            improve=*choice==c::SearchFinalChoice::refined;
+        }
+        if(improve){
             best=comparison->candidate_total;bestDraft=draft;bestReceipt=receipt;bestIndex=out.trials.size()-1U;
         }
         return true;
@@ -268,10 +289,10 @@ struct MultiSecantRound final {
         if(!model_inventory)return {};
         auto swapped=tickets;std::swap(swapped[1],swapped[2]);
         run.swapped_ticket_refused=!nominate_multi_secant(baseline,center,*model_inventory,model_radii,allowed,owners,fixed,
-            *context,receipts,swapped,cancellation,model_signs,seen,nullptr,{},retain_p2,edit_drive);
+            *context,receipts,swapped,cancellation,model_signs,seen,nullptr,{},retain_p2,edit_drive,iso_level);
         if(!run.swapped_ticket_refused)return {};
         run.nomination=nominate_multi_secant(baseline,center,*model_inventory,model_radii,allowed,owners,fixed,
-            *context,receipts,tickets,cancellation,model_signs,seen,nullptr,{},retain_p2,edit_drive);
+            *context,receipts,tickets,cancellation,model_signs,seen,nullptr,{},retain_p2,edit_drive,iso_level);
         if(run.nomination){
             std::vector<double> expanded(n,0.0);
             for(std::size_t j=0;j<run.modeled_axes.size();++j)
@@ -398,11 +419,21 @@ struct MultiSecantRound final {
     }
     finish();
     if(budget.denied()||out.claims!=out.trials.size()||run.trial_safety.size()!=out.trials.size())return {};
-    if(out.cancelled||!(best.balanced_target<*fixedBalanced))return run;
+    if(out.cancelled)return run;
+    if(iso_level){
+        if(!run.iso_selected_tds||!run.iso_anchor_tds||
+           !(*run.iso_selected_tds+1e-12<*run.iso_anchor_tds))return run;
+    }else if(!(best.balanced_target<*fixedBalanced))return run;
     out.selected=bestIndex;run.measured_domain_loss=bestReceipt->target.domain_loss;
     receipts.clear();++out.fresh_attempts;
     out.fresh=c::FreshNativeReplay::execute(baseline,bestDraft,*bestReceipt,owners,originals,fixed,spec,
         generation,amount,requested,ceiling,true,cancellation);
+    if(iso_level&&out.fresh){
+        run.iso_fresh_lufs=out.fresh->evidence().integrated_lufs;
+        run.iso_fresh_tds=iso_tds_cost(fixedCost.domain_loss,out.fresh->evidence().target.domain_loss);
+        if(!iso_level_within(run.iso_fresh_lufs,*run.iso_anchor_lufs)||!run.iso_fresh_tds||
+           !(*run.iso_fresh_tds+1e-12<*run.iso_anchor_tds))out.fresh.reset();
+    }
     if(stopped()){out.cancelled=true;out.selected.reset();out.fresh.reset();}
     return run;
 }
