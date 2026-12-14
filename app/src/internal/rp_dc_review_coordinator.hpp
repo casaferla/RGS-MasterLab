@@ -179,7 +179,11 @@ public:
     // worker is preparing. Success while DRAINING means accepted only.
     [[nodiscard]] core::Status cancel_and_return(bool ownerAllows){
         if(!owner()||committing_||bindingTransport_)return audition_failure("AH_PAIR_CANCEL_WRONG_OR_BUSY_OWNER");
-        if(auditionToken_)return end_audition(ownerAllows);
+        if(auditionToken_){
+            const auto ended=end_audition(ownerAllows);
+            if(!ended||projection_)return ended;
+            return finish_cancel_return(ownerAllows);
+        }
         if(returnState_==ReturnState::draining){
             returnPermission_=returnPermission_&&ownerAllows;
             return core::Status::success();
@@ -307,30 +311,44 @@ public:
         const auto full=pair->with_intervention()->render_window();
         if(loop.begin()<full.begin()||loop.end()>full.end()||loop.begin()>=loop.end())
             return audition_failure("AH_PAIR_LOOP_RANGE");
-        struct Scope final{bool& flag;explicit Scope(bool& f):flag(f){flag=true;}~Scope(){flag=false;}}
-            scope{committing_};
-        auto exclusion=fanout_.hold_private_audition(*epoch);
-        if(!exclusion)return core::Status::failure(*exclusion.error());
+        return install_pair(*playback,*epoch,pair->with_intervention()->view(),
+            pair->without_intervention()->view(),pair->with_intervention(),pair->without_intervention(),
+            loop,initial,true,1.0,pair->owner(),pair->instance());
+    }
+    // Private O2-P1 transport entry. Park the ordinary route BEFORE the
+    // repair is captured; no implicit epoch rebasing or postcommit history.
+    // qualifiedCurrent must be a live policy/evidence AND device-protection
+    // admission supplied by the qualification owner; not a QML boolean.
+    [[nodiscard]] core::Status begin_precommit_audition(
+        const RpDcRepairCoordinator& repair,const RpDcO2ReviewReadback& readback,
+        bool explicitChoice,std::function<bool()> qualifiedCurrent)
+    {
+        if(!owner()||projection_||history_||busy()||!previousAudition_||
+           !explicitChoice||!qualifiedCurrent||!previous_route_current(*previousAudition_)||
+           !readback.current(repair)||!readback.pair().numeric_change()||!readback.p1_monitor_gain()||
+           !project_.private_rp_replacement_preflight(selector_.prepared_realization_snapshot(),true))
+            return audition_failure("AH_O2_PRECOMMIT_CONTEXT_REFUSED");
+        auto* playback=dynamic_cast<WindowsPlayback*>(selector_.playback_->service_.get());
+        if(!playback||selector_.playback_->terminalGate_)
+            return audition_failure("AH_O2_PRECOMMIT_WINDOWS_OWNER_REQUIRED");
+        const auto raw=selector_.raw_source_snapshot();
+        const auto* material=repair.current();
+        const auto epoch=fanout_.current_owner_snapshot();
+        if(!raw||!raw->pcm||!material||!epoch||epoch->epoch!=readback.owner_epoch()||
+           raw->pcm->view().absolute_range()!=readback.scope())
+            return audition_failure("AH_O2_PRECOMMIT_STALE");
         try{
-            // The sink retains BOTH PCM leases plus the exclusive guard.
-            // Failed cleanup cannot make a live private sink unprotected.
-            struct Held final {
-                Candidate::AuditionPair pair;
-                std::shared_ptr<const void> exclusion;
+            precommitCurrent_=[&repair,readback,qualified=std::move(qualifiedCurrent)]{
+                return readback.current(repair)&&qualified();
             };
-            auto held=std::make_shared<const Held>(Held{*pair,*exclusion.value()});
-            auto installed=playback->prepare_intervention_pair(
-                pair->with_intervention()->view(),pair->without_intervention()->view(),
-                held,held,loop,initial);
-            if(!installed)return core::Status::failure(*installed.error());
-            auditionPlayback_=playback;
-            auditionToken_=*installed.value();
-            auditionIdentity_=ah_insight::AuditionSelectorIdentity{
-                pair->owner(),pair->instance(),epoch->epoch,auditionToken_};
-            auditionPermissionLost_=false;
-            returnState_=ReturnState::none;
-            return core::Status::success();
-        }catch(...){return audition_failure("AH_PAIR_INSTALL_FAILED");}
+            if(!precommit_current()){precommitCurrent_={};return audition_failure("AH_O2_PRECOMMIT_POLICY_OR_DEVICE_UNKNOWN");}
+            const auto result=install_pair(*playback,*epoch,material->prepared_candidate()->view(),
+                raw->pcm->view(),material->prepared_candidate(),raw->pcm,std::nullopt,
+                core::AlternatingLoopClock::Arm::without_intervention,false,readback.common_gain(),
+                {readback.source_generation(),readback.owner_epoch()},readback.revision());
+            if(!result)precommitCurrent_={};
+            return result;
+        }catch(...){precommitCurrent_={};return audition_failure("AH_O2_PRECOMMIT_INSTALL_FAILED");}
     }
     [[nodiscard]] core::Result<AuditionSnapshot> audition_snapshot()const{
         if(!owner()||committing_||!auditionToken_||workerRetired_||!audition_service_current())
@@ -423,7 +441,9 @@ public:
             returnState_=ReturnState::refused;
             return audition_failure("AH_PAIR_RETIRED_WITHOUT_RETURN_OWNER_STALE");
         }
-        if(previousAudition_)return restore_previous_audition(true);
+        // O2 Stop retires only the paired sink. Keep the parked epoch
+        // until separate acceptance or explicit cancellation/return.
+        if(projection_&&previousAudition_)return restore_previous_audition(true);
         returnState_=ReturnState::retired;
         return core::Status::success();
     }
@@ -447,6 +467,36 @@ public:
             return fail("AH_DC_COORDINATOR_COMMIT_FAILED");}
     }
 private:
+    [[nodiscard]] core::Status install_pair(WindowsPlayback& playback,
+        const Candidate::Fanout::OwnerSnapshot& epoch,
+        audio::AudioBufferView with,audio::AudioBufferView without,
+        std::shared_ptr<const void> withLifetime,std::shared_ptr<const void> withoutLifetime,
+        std::optional<core::FrameRange> loop,core::AlternatingLoopClock::Arm initial,
+        bool automatic,double commonGain,ah_insight::RunKey run,ah_insight::Id instance){
+        struct Scope final{bool& flag;explicit Scope(bool& f):flag(f){flag=true;}~Scope(){flag=false;}}
+            scope{committing_};
+        auto exclusion=fanout_.hold_private_audition(epoch);
+        if(!exclusion)return core::Status::failure(*exclusion.error());
+        try{
+            struct Held final{
+                std::shared_ptr<const void> with,without,exclusion;
+            };
+            auto held=std::make_shared<const Held>(Held{std::move(withLifetime),std::move(withoutLifetime),
+                *exclusion.value()});
+            auto installed=playback.prepare_intervention_pair(with,without,held,held,loop,initial,
+                automatic,commonGain);
+            if(!installed)return core::Status::failure(*installed.error());
+            auditionPlayback_=&playback;
+            auditionToken_=*installed.value();
+            auditionIdentity_=ah_insight::AuditionSelectorIdentity{run,instance,epoch.epoch,auditionToken_};
+            auditionPermissionLost_=false;
+            returnState_=ReturnState::none;
+            return core::Status::success();
+        }catch(...){return audition_failure("AH_PAIR_INSTALL_FAILED");}
+    }
+    [[nodiscard]] bool precommit_current()const noexcept{
+        try{return precommitCurrent_&&precommitCurrent_();}catch(...){return false;}
+    }
     [[nodiscard]] core::Status finish_cancel_return(bool ownerAllows){
         clear();(void)resources_.collect();state_=State::idle;
         if(!ownerAllows){
@@ -468,7 +518,7 @@ private:
     }
     [[nodiscard]] std::weak_ptr<const void> session_liveness()const noexcept override{return transportLease_;}
     [[nodiscard]] core::Result<core::SampleRate> source_rate()const override{
-        if(!owner()||!candidate_||!completed_||!auditionToken_)
+        if(!owner()||!auditionToken_||(projection_&&(!candidate_||!completed_)))
             return core::Result<core::SampleRate>::failure(core::Error{
                 core::ErrorCode::InvalidState,"AH_PAIR_SOURCE_RATE_STALE"});
         const auto prepared=selector_.prepared_realization_snapshot();
@@ -527,9 +577,10 @@ private:
             selector_.playback_->service_.get()==auditionPlayback_;
     }
     [[nodiscard]] bool audition_context_current(bool ownerAllows)const{
-        return ownerAllows&&!auditionPermissionLost_&&audition_service_current()&&candidate_&&completed_&&
-            projection_&&history_&&history_->current()&&candidate_->current(selector_,source_,fanout_,
-                *projection_,*completed_,true);
+        if(!ownerAllows||auditionPermissionLost_||!audition_service_current())return false;
+        if(!projection_)return precommit_current();
+        return candidate_&&completed_&&history_&&history_->current()&&
+            candidate_->current(selector_,source_,fanout_,*projection_,*completed_,true);
     }
     [[nodiscard]] core::Status retire_audition_only(){
         if(!auditionToken_)return core::Status::success();
@@ -548,7 +599,7 @@ private:
             const auto detached=selector_.playback_->detach_private_paired_controls(*this);
             if(!detached)return detached; // retry detach, never issue stale worker command
         }
-        transportLease_.reset();liveAdmission_={};
+        transportLease_.reset();liveAdmission_={};precommitCurrent_={};
         workerRetired_=false;
         auditionToken_=0;
         auditionPlayback_=nullptr;
@@ -619,6 +670,7 @@ private:
     bool workerRetired_{false};
     std::shared_ptr<const void> transportLease_;
     std::function<bool()> liveAdmission_;
+    std::function<bool()> precommitCurrent_;
     std::optional<ah_insight::AuditionSelectorIdentity> auditionIdentity_;
     std::optional<PreviousAudition> previousAudition_;
     std::optional<Candidate> candidate_;
