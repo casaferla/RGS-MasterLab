@@ -1,6 +1,7 @@
 #pragma once
 #include "rp_dc_applied_review_projection.hpp"
 #include "rp_dc_review_coordinator.hpp"
+#include "rp_dc_o2_known_addition_evidence.hpp"
 #include "offline_playback_admission.hpp"
 #include <QThread>
 
@@ -297,6 +298,8 @@ public:
     using Receipt=Review::Receipt;
     using Ledger=Review::Ledger;
     using Offer=Repair::OfferIdentity;
+    using Evidence=RpDcO2KnownAdditionEvidence;
+    using O2=RpDcO2ReviewContract;
     RpDcProductInterventionOwner(ProjectSessionViewModel& project,Repair::Selector& selector,
         const SourceSelectionViewModel& source,const Repair::Fanout& fanout,
         RpProductRawSession& resources,PlaybackTransportViewModel& transport,
@@ -306,7 +309,8 @@ public:
          activity_(activity?std::move(activity):std::make_shared<std::atomic<bool>>(false)),
          repair_(selector,source,fanout,resources),
          review_(project,selector,source,fanout,resources,transport,
-             [this]{return !operation_&&!repair_pending()&&admitted();}){}
+             [this]{return !operation_&&!o2Mode_&&!repair_pending()&&admitted();}),
+         precommit_(project,selector,source,fanout,resources){}
     RpDcProductInterventionOwner(const RpDcProductInterventionOwner&)=delete;
     RpDcProductInterventionOwner& operator=(const RpDcProductInterventionOwner&)=delete;
     // Consumers retain only the read-only activity signal, never this owner.
@@ -315,7 +319,7 @@ public:
         return repair_.busy()||repair_.state()==Repair::State::ready;
     }
     [[nodiscard]] bool worker_busy()const noexcept{return repair_.busy();}
-    [[nodiscard]] bool busy()const noexcept{return dispatching_||operation_||repair_pending()||review_.busy();}
+    [[nodiscard]] bool busy()const noexcept{return dispatching_||operation_||o2Mode_||repair_pending()||review_.busy();}
     [[nodiscard]] const Repair& repair_status()const noexcept{return repair_;}
     [[nodiscard]] const Review& review_status()const noexcept{return review_;}
     [[nodiscard]] bool prepare(const dsp::DcCorrectionParameters& parameters,
@@ -330,7 +334,7 @@ public:
     [[nodiscard]] core::Status confirm(const Offer& offer,bool explicitChoice,
         std::optional<Receipt>* receipt=nullptr){
         if(receipt)receipt->reset();
-        if(!owner()||dispatching_||operation_||review_.busy()||!explicitChoice||!admitted()||
+        if(!owner()||dispatching_||operation_||o2Mode_||review_.busy()||!explicitChoice||!admitted()||
            !transport_idle()||!repair_.matches_offer(offer))
             return core::Status::failure(core::Error{core::ErrorCode::InvalidState,
                 "AH_DC_PRODUCT_CONFIRM_NOT_ADMITTED"});
@@ -346,7 +350,7 @@ public:
         return result;
     }
     [[nodiscard]] bool discard_offer(){
-        if(!owner()||dispatching_||operation_||review_.busy()||!repair_pending())return false;
+        if(!owner()||dispatching_||operation_||o2Mode_||review_.busy()||!repair_pending())return false;
         Dispatch dispatch{*this};
         Scope active{operation_};repair_.discard();return true;
     }
@@ -355,7 +359,7 @@ public:
         ah_insight::Id marginAfter,core::FrameCount block,
         offline::ProcessingProfile profile,std::optional<Ledger::Sample> sample,
         Ledger::Clock::time_point now){
-        if(!owner()||dispatching_||operation_||repair_pending()||review_.busy())return false;
+        if(!owner()||dispatching_||operation_||o2Mode_||repair_pending()||review_.busy())return false;
         Dispatch dispatch{*this};
         return review_.start(ownerKey,revisionKey,instanceKey,explicitChoice,
             marginBefore,marginAfter,block,profile,sample,now);
@@ -366,9 +370,85 @@ public:
         Dispatch dispatch{*this};
         return review_.cancel(ownerKey,revisionKey,instanceKey);
     }
+    // Qualification-only O2-P1 lifecycle. No Main/QML entry point and
+    // no confirmation/stage route: the existing legacy confirm is blocked
+    // throughout this mode, even after private acknowledgement.
+    [[nodiscard]] bool prepare_p1(const dsp::DcCorrectionParameters& parameters,
+        core::FrameCount block,bool explicitChoice,const O2::Authority& authority,
+        Repair::Profile profile,bool companion,std::optional<Ledger::Sample> sample,
+        Ledger::Clock::time_point now){
+        if(!owner()||busy()||!explicitChoice||!admitted()||!transport_idle()||
+           authority.route!=O2::Gate::pass||authority.render!=O2::Gate::pass)return false;
+        Dispatch dispatch{*this};
+        Scope active{operation_};
+        if(!precommit_.park_previous_audition(true,true))return false;
+        o2Mode_=true;o2Cancelling_=false;
+        if(!admitted()||!transport_idle()||
+           !repair_.start_full_tap(parameters,block,true,true,profile,companion,sample,now)){
+            (void)precommit_.cancel_and_return(admitted());
+            o2Mode_=false;return false;
+        }
+        return true;
+    }
+    [[nodiscard]] bool begin_p1(const Offer& offer,double commonGain,bool explicitChoice,
+        const O2::Authority& authority,const Evidence& evidence,
+        Evidence::Authenticator authenticate,std::function<bool()> deviceProtectionCurrent){
+        if(!owner()||dispatching_||operation_||!o2Mode_||o2Cancelling_||precommit_.busy()||
+           !explicitChoice||!admitted()||!transport_idle()||!authenticate||!deviceProtectionCurrent)
+            return false;
+        Dispatch dispatch{*this};
+        const auto readback=RpDcO2ReviewReadback::capture(repair_,offer,commonGain);
+        if(!readback)return false;
+        // Real policy math and independent receipt checked each time.
+        // Device proof is a distinct live qualification port (UNKNOWN
+        // refuses). It must identify exact device/gain/format/DC protection.
+        auto qualified=[this,readback=*readback,authority,evidence,authenticate=std::move(authenticate),
+            device=std::move(deviceProtectionCurrent)]{
+            if(!o2Mode_||o2Cancelling_||!admitted()||!device())return false;
+            const auto premises=evidence.premises(readback,repair_,authenticate,Evidence::Clock::now());
+            using G=O2::Gate;
+            const O2::HardGates gates{G::pass,G::pass,G::pass,G::pass,G::pass,G::pass};
+            return readback.assess_p1(repair_,true,authority,gates,premises)==
+                O2::Disposition::prospective_review_required;
+        };
+        if(!precommit_.begin_precommit_audition(repair_,*readback,true,std::move(qualified)))return false;
+        if(!precommit_.bind_existing_transport([this]{return o2Mode_&&!o2Cancelling_&&admitted();})){
+            (void)precommit_.end_audition(false);
+            return false;
+        }
+        return true; // explicitly STOPPED, no Play command
+    }
+    [[nodiscard]] bool acknowledge_p1(const Offer& offer,double commonGain,bool explicitChoice){
+        if(!owner()||dispatching_||operation_||!o2Mode_||o2Cancelling_||!admitted()||!transport_idle())
+            return false;
+        Dispatch dispatch{*this};
+        const auto readback=RpDcO2ReviewReadback::capture(repair_,offer,commonGain);
+        return readback&&precommit_.acknowledge_precommit(*readback,repair_,explicitChoice);
+    }
+    [[nodiscard]] bool p1_acknowledged()const{return o2Mode_&&!o2Cancelling_&&precommit_.precommit_accepted();}
+    [[nodiscard]] bool cancel_p1(){
+        if(!owner()||dispatching_||operation_||!o2Mode_)return false;
+        Dispatch dispatch{*this};
+        return cancel_p1_impl();
+    }
     bool poll(){
         if(!owner()||dispatching_||operation_)return false;
         Dispatch dispatch{*this};
+        if(o2Mode_){
+            if(precommit_.audition_active()){
+                const bool changed=precommit_.poll(admitted(),false);
+                if(!precommit_.audition_active()&&!precommit_.has_previous_audition()){
+                    repair_.discard();o2Mode_=false;o2Cancelling_=false;
+                }
+                return changed;
+            }
+            if(!admitted()||!transport_idle()||o2Cancelling_)return cancel_p1_impl();
+            const bool changed=repair_.poll(true);
+            if(!repair_pending()||!precommit_.has_previous_audition()){
+                (void)cancel_p1_impl();return true;
+            }
+            return changed;
+        }
         bool changed=false;
         if(repair_pending()&&(!admitted()||!transport_idle())){
             repair_.discard();
@@ -378,6 +458,22 @@ public:
         return review_.poll()||changed;
     }
 private:
+    bool cancel_p1_impl(){
+        // Drain exact paired owner BEFORE dropping its repair/evidence.
+        // Revocation may retire the pair without reattaching a stale route.
+        if(precommit_.audition_active()){
+            const auto retired=precommit_.cancel_and_return(admitted());
+            if(!retired&&precommit_.audition_active())return false;
+        }
+        repair_.discard();
+        (void)repair_.poll(transport_idle());
+        if(repair_.busy()){o2Cancelling_=true;return true;}
+        if(precommit_.has_previous_audition())
+            (void)precommit_.cancel_and_return(admitted()&&transport_idle());
+        o2Mode_=precommit_.busy()||precommit_.has_previous_audition();
+        o2Cancelling_=o2Mode_;
+        return !o2Mode_;
+    }
     // Publish before any synchronous Qt callback can reenter a competing
     // endpoint. Release only after the actual ready/worker/review state
     // has been read back. This flag is NOT the owner's own live admission.
@@ -407,8 +503,10 @@ private:
     std::shared_ptr<std::atomic<bool>> activity_;
     bool dispatching_{false};
     bool operation_{false};
+    bool o2Mode_{false},o2Cancelling_{false};
     Repair repair_;
     Review review_;
+    RpDcReviewCoordinator precommit_;
 };
 
 } // namespace rgsml::app::internal
