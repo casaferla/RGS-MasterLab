@@ -557,8 +557,20 @@ bool MasteringPreviewController::published_preview_matches_current_bindings() co
         && acceptedProcessedProvider_()==published;
 }
 
+void MasteringPreviewController::bind_rp_intervention_activity(std::shared_ptr<const std::atomic<bool>> activity)
+{
+    if(QThread::currentThread()==thread())rpInterventionActivity_=std::move(activity);
+}
+bool MasteringPreviewController::native_work_outstanding() const
+{
+    if(QThread::currentThread()!=thread())return true;
+    const std::lock_guard<std::mutex> lock(workerMutex_);
+    return workerActive_||pendingJob_.has_value()||previewStatus_==QStringLiteral("RENDERING");
+}
 void MasteringPreviewController::request_preview()
 {
+    if(QThread::currentThread()!=thread()||
+       (rpInterventionActivity_&&rpInterventionActivity_->load(std::memory_order_acquire)))return;
     if (!chainState_) {
         return;
     }
@@ -673,6 +685,11 @@ void MasteringPreviewController::worker_loop()
     // No lock or cache operations on the callback / GUI thread.
     BoundedP2PrefixLru p2Cache;
     while (true) {
+        // Construct before all job-local owners, so it retires after them.
+        struct WorkScope final {
+            std::mutex& mutex;bool& active;bool armed{false};
+            ~WorkScope(){if(armed){const std::lock_guard<std::mutex> lock(mutex);active=false;}}
+        } work{workerMutex_,workerActive_};
         std::optional<PreviewJob> jobOpt;
         PreviewExecutor executor;
         QString researchLogPath;
@@ -686,6 +703,8 @@ void MasteringPreviewController::worker_loop()
                 return;
             }
 
+            workerActive_=true;
+            work.armed=true;
             jobOpt = std::move(pendingJob_);
             pendingJob_.reset();
             executor=previewExecutor_;
