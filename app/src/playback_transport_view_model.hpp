@@ -22,6 +22,7 @@ class PlaybackTransportViewModel final : public QObject {
     Q_OBJECT
     Q_PROPERTY(bool playbackAvailable READ playback_available NOTIFY playbackChanged)
     Q_PROPERTY(bool pairedAuditionActive READ paired_audition_active NOTIFY playbackChanged)
+    Q_PROPERTY(QVariantMap pairedAuditionSelector READ paired_audition_selector NOTIFY playbackChanged)
     Q_PROPERTY(QString stateLabel READ state_label NOTIFY playbackChanged)
     Q_PROPERTY(bool isPlaying READ is_playing NOTIFY playbackChanged)
     Q_PROPERTY(bool isPaused READ is_paused NOTIFY playbackChanged)
@@ -93,6 +94,7 @@ public:
     [[nodiscard]] core::Status bind_private_paired_controls(PairedAuditionTransportPort& gate);
     [[nodiscard]] core::Status detach_private_paired_controls(const PairedAuditionTransportPort& expected);
     [[nodiscard]] bool paired_audition_active()const noexcept{return pairGate_!=nullptr;}
+    [[nodiscard]] QVariantMap paired_audition_selector()const{return pairSelector_;}
     [[nodiscard]] std::optional<core::FrameRange> paired_audition_loop()const noexcept{return pairDisplayLoop_;}
     [[nodiscard]] bool paired_navigation_available()const noexcept{return pairNavigation_;}
     [[nodiscard]] core::Status set_paired_audition_loop(core::FrameRange loop);
@@ -115,6 +117,8 @@ public:
     // Only an actual ordinary PCM transport can supply the SOURCE clock.
     [[nodiscard]] std::optional<std::uint32_t> linked_activity_source_rate() const noexcept;
 
+    Q_INVOKABLE bool requestPairedAuditionToggle(const QString& owner,const QString& session,const QString& arm);
+    Q_INVOKABLE bool requestPairedAuditionAutomatic(const QString& owner,const QString& session,bool automatic);
     Q_INVOKABLE void playOrResume();
     Q_INVOKABLE void pause();
     Q_INVOKABLE void stop();
@@ -128,6 +132,7 @@ private:
     void refresh();
     void refresh_paired();
     [[nodiscard]] core::Status paired_command(PairedAuditionTransportPort::Request request);
+    [[nodiscard]] bool paired_selector_command(const QString& owner,const QString& session,const QString& arm,std::optional<bool> automatic);
     void publish_failure(const core::Error& error);
     [[nodiscard]] QString format_frames(qint64 frames) const;
 
@@ -141,6 +146,7 @@ private:
     PairedAuditionTransportPort* pairGate_{nullptr};
     std::weak_ptr<const void> pairLease_;
     std::optional<core::FrameRange> pairDisplayLoop_;
+    QVariantMap pairSelector_;
     bool pairNavigation_{false};
     bool pairCommandActive_{false};
     bool pairRefreshActive_{false};
