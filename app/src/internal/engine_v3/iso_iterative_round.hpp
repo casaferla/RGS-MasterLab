@@ -11,11 +11,14 @@ struct IsoIterativeTrial final {
     std::size_t axis{};
     bool correction{},measured{},admitted{},eligible{},accepted{};
     std::optional<double> lufs,tds;
+    bool peak_pass{},protected_pass{},stereo_pass{};
+    std::array<std::optional<double>,4> domains{};
 };
 struct IsoIterativeRound final {
     std::vector<IsoIterativeTrial> trials;
     std::optional<double> target_lufs,anchor_tds,best_tds,fresh_tds,fresh_lufs,gain_slope;
     std::size_t claims{},receipts{},fresh_attempts{};
+    std::array<std::optional<double>,4> fresh_domains{};
     std::optional<std::size_t> selected;
     std::optional<canonical::FreshNativeReplay> fresh;
     bool cancelled{};
@@ -62,7 +65,8 @@ struct IsoIterativeRound final {
     for(const auto j:axes){
         const auto& r=inventory.bindings[j].request;
         if(r.slot==c::Slot::input_gain&&r.field==m09_frozen::NativeField::gain_db){
-            if(gain)return {};gain=j;
+            if(gain)return {};
+            gain=j;
         }
     }
     if(!gain)return {};
@@ -89,6 +93,11 @@ struct IsoIterativeRound final {
         if(evidence){
             row.measured=evidence->target.valid_measured();
             row.lufs=evidence->integrated_lufs;
+            row.domains=evidence->target.domain_loss;
+            row.peak_pass=evidence->safety.peak.passes();
+            row.protected_pass=evidence->safety.protected_k.is_admissible();
+            row.stereo_pass=!evidence->safety.stereo_required||
+                (evidence->safety.stereo&&evidence->safety.stereo->passes_hard_gate());
             row.tds=iso_tds_cost(fixedCost.domain_loss,evidence->target.domain_loss);
             if(evidence->admissible_diagnostic()){
                 receipt=receipts.retain(*evidence);row.admitted=static_cast<bool>(receipt);
@@ -170,11 +179,13 @@ struct IsoIterativeRound final {
         generation,amount,requested,ceiling,true,cancellation);
     if(out.fresh){
         out.fresh_lufs=out.fresh->evidence().integrated_lufs;
+        out.fresh_domains=out.fresh->evidence().target.domain_loss;
         out.fresh_tds=iso_tds_cost(fixedCost.domain_loss,out.fresh->evidence().target.domain_loss);
         if(!iso_level_within(out.fresh_lufs,*out.target_lufs)||!out.fresh_tds||
            !(*out.fresh_tds+1e-12<*out.anchor_tds))out.fresh.reset();
     }
     if(stopped()){out.cancelled=true;out.selected.reset();out.fresh.reset();}
+    if(!out.verified()){out.fresh_lufs.reset();out.fresh_tds.reset();out.fresh_domains={};}
     return out;
 }
 } // namespace rgsml::app::l3_automatch::engine_v3
