@@ -213,6 +213,22 @@ def selftest(native):
                               shifted(data[raw], channels, -offset))
                 report = audit(bundle, frozen, candidates, native)
                 checks += sum(len(case["native_rows"]) for case in report["cases"])
+                # Same geometry and a plausible PCM file do not suffice:
+                # alter one represented sample of the correct candidate.
+                target = candidates / "correct.wav"
+                original = target.read_bytes()
+                geo2, changed = decode_pcm(original)
+                changed[0] += 1
+                target.unlink()
+                write_pcm(target, geo2, changed)
+                try:
+                    audit(bundle, frozen, candidates, native)
+                except ValueError:
+                    checks += 1
+                else:
+                    raise AssertionError("altered candidate accepted")
+                finally:
+                    target.write_bytes(original)
                 # Tampering must be refused before native evaluation.
                 for path in (bundle / "manifest.json", bundle / "biased.wav"):
                     original = path.read_bytes()
