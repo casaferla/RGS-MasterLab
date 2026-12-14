@@ -84,3 +84,7 @@ Private profiles preserve CI087's near-neutral Fixed and common anchor, and the 
 
 ### CI089 controlled-level research replay (optional)
 Normal private runs remain CI088 signed search. To enable the extra experiment, set `RGS_V3_CONTROLLED_LEVEL=1` in CMD before starting the existing adapter. Use a new output directory. Both raw admitted candidate banks are re-rendered after their timed searches, at a common level selected before search as min(PREPARED, REFERENCE integrated LUFS). The original reference remains the analysis target. Scalar gain is limited to +/-24 dB; measured level tolerance 0.05 LU, independent M16 ceiling 0 dBTP and all M11 protection/stereo audits repeated. The parser reports raw receipt counts, measured and controlled-eligible counts, minimum eligible weighted TDS for each bank and separate replay duration. Repeated V2 identities remain counted as raw receipts. This is diagnostic only: no changed selection, no actual controlled-level DSP graph or Apply authority, no online constrained search yet. Full-length replay may substantially extend wall time. Unset the variable with `set "RGS_V3_CONTROLLED_LEVEL="` for normal runs.
+
+
+### CI090 synthetic-only iso-output research
+Private runner continues CI088 search with optional CI089 bank replay. CI090 new synthetic rows use anchor-level TDS projection with actual M19 level checking, not the retrospective common level in CI089. No change to private profiles; no additional operator runs required. A controlled V2 comparator is not yet available.
