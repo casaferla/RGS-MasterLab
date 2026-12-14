@@ -2506,20 +2506,41 @@ private slots:
                 const auto& anchor=v2->search.screen.trials.front();
                 QVERIFY(!rr.trials.empty());
                 QCOMPARE(anchor.measured,rr.trials[0].measured);QCOMPARE(anchor.admissible,rr.trials[0].admitted);
-                QCOMPARE(anchor.balanced_target.has_value(),rr.trials[0].balanced_target.has_value());
-                if(anchor.balanced_target)
+                // V2 seed selection exposes balanced_target only for an
+                // admitted seed. V3 retains the diagnostic cost even for
+                // a measured veto. Compare like semantics, not presence
+                // of a selection-only field against a diagnostic field.
+                QCOMPARE(anchor.balanced_target.has_value(),anchor.admissible);
+                if(anchor.admissible){
+                    QVERIFY(rr.trials[0].balanced_target);
                     QVERIFY(std::abs(*anchor.balanced_target-*rr.trials[0].balanced_target)<1e-8*(1.0+std::abs(*anchor.balanced_target)));
+                }else{
+                    QCOMPARE(v2->host_trial_calls,std::size_t{1});
+                    QCOMPARE(rr.claims,std::size_t{1});
+                    QVERIFY(v2->host_receipts_retained==0U&&rr.receipts==0U&&
+                        v2->fresh_attempts==0U&&rr.fresh_attempts==0U&&
+                        !v2->host_verified_proposal_ready()&&!rr.verified()&&!rr.selected);
+                }
+                QVERIFY(!result->trial_safety.empty());
+                const auto& anchorSafety=result->trial_safety.front();
+                QCOMPARE(anchor.observation.has_value(),anchorSafety.available);
+                if(anchor.observation){
+                    QCOMPARE(anchor.observation->peak_pass,anchorSafety.peak_pass);
+                    QCOMPARE(anchor.observation->protected_pass,anchorSafety.protected_pass);
+                    QCOMPARE(anchor.observation->stereo_pass,anchorSafety.stereo_pass);
+                }
                 const double nan=std::numeric_limits<double>::quiet_NaN();
                 // Report existing serial seed/IDIR observations, never render
                 // again or alter host selection. Balanced diagnostic is derived
-                // from the native Fixed scale and admitted ledger losses only.
+                // from the native Fixed scale and measured ledger losses,
+                // including a refused observation; it is not a rank key.
                 QVERIFY(!v2->search.discarded_refinement&&!v2->search.complements&&
                     !v2->search.peak_repairs&&!v2->search.tonal_gain&&!v2->search.mbeq_repairs);
                 const auto reportV2Trial=[&](std::size_t trial,int phase,int slot,int pass,
                     bool measured,bool admitted,bool accepted,std::int64_t us,
                     const std::optional<canonical::AttemptObservation>& observation){
                     double balanced=nan;
-                    if(admitted&&observation){
+                    if(measured&&observation){
                         auto target=cost;
                         target.j_target=observation->raw_target;
                         target.domain_loss=observation->domain_target;
@@ -2539,6 +2560,13 @@ private slots:
                     v2->search.screen.winner.has_value(),anchor.elapsed_us,anchor.observation);
                 if(anchor.balanced_target)QVERIFY(std::isfinite(seedBalanced)&&
                     std::abs(seedBalanced-*anchor.balanced_target)<=1e-10*(1.0+std::abs(seedBalanced)));
+                QCOMPARE(std::isfinite(seedBalanced),rr.trials[0].balanced_target.has_value());
+                if(rr.trials[0].balanced_target)
+                    QVERIFY(std::abs(seedBalanced-*rr.trials[0].balanced_target)<=1e-8*(1.0+std::abs(seedBalanced)));
+                qInfo("V3_MATCHED_COMMON_ANCHOR case=%d measured=%d admitted=%d observed=%d peak=%d protected=%d stereo=%d peak_reason=%d protected_reason=%d stereo_reason=%d Jbalanced=%.17g",
+                    nonlinear,anchor.measured?1:0,anchor.admissible?1:0,anchorSafety.available?1:0,
+                    anchorSafety.peak_pass?1:0,anchorSafety.protected_pass?1:0,anchorSafety.stereo_pass?1:0,
+                    anchorSafety.peak_reason,anchorSafety.protected_reason,anchorSafety.stereo_reason,seedBalanced);
                 if(v2->search.refinement){
                     QVERIFY(v2->search.refinement->ledger.reconciled());
                     for(const auto& item:v2->search.refinement->ledger.attempts){
