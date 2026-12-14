@@ -2184,53 +2184,107 @@ private slots:
             if(!cost.valid_measured()||(allDomains&&!assessment.corrective[0])||!assessment.corrective[1]||!assessment.corrective[2]||!assessment.corrective[3]){
                 qInfo("V3_STEREO_ACTUATOR case=%d unavailable=fixed",nonlinear);return;
             }
-            // Observational comparator only. Never enters a candidate
-            // graph, host receipt, safety admission, search or Apply.
-            // Synthetic witness uses the exact oracle PCM as a positive
-            // control, not an independent external master.
-            if(musicExternal||(!privateMusic&&nonlinear==42479903)){
-                const auto& external=musicExternal?*musicExternal:gold.value()->buffer();
-                const auto reportExternal=[&](){
-                    auto extSpec=spec;
-                    extSpec.retain_native_spectral_energy=false;
-                    auto observation=a::measure_real_full_owned_pcm_native_once(external,std::move(extSpec));
-                    if(!observation){qInfo("V3_EXTERNAL_MASTER case=%d unavailable=analysis",nonlinear);return;}
-                    const auto ticket=fixture+"-diagnostic-external";
-                    auto definition=m10::resolve_original_definitions_from_fixed(*fixed,*pair.value(),stamp,generation,ticket);
-                    if(!definition){qInfo("V3_EXTERNAL_MASTER case=%d unavailable=definitions",nonlinear);return;}
-                    const auto owner=a::native_product_candidate_identity(stamp,ticket);
-                    if(!m10::rebind_independent_original_native_pair(*definition,*pair.value(),owner)){
-                        qInfo("V3_EXTERNAL_MASTER case=%d unavailable=definitions",nonlinear);return;
-                    }
-                    const auto actual=a::m05m06_real::import_actual_full_source(
-                        observation.value()->levels,observation.value()->tonal,owner,
-                        observation.value()->selected_original_m20_ordinals);
-                    if(!actual.source){qInfo("V3_EXTERNAL_MASTER case=%d unavailable=source",nonlinear);return;}
-                    const auto bound=m10::bind_original_native_triple_from_measured_source(
-                        std::move(*definition),*actual.source,observation.value()->tonal,external.view(),
-                        observation.value()->d07_d09,observation.value()->d10_d12,observation.value()->s03_s06,
-                        owner,static_cast<std::int64_t>(observation.value()->exact_observed_active_frames),true);
-                    if(!bound.fragments){qInfo("V3_EXTERNAL_MASTER case=%d unavailable=bindings",nonlinear);return;}
-                    a::m07_frozen::ExactTwentySevenFeatureAssembler assembler{generation,true};
-                    const auto admission=a::m07_frozen::collect_existing_m05m06_native_fragments(assembler,*bound.fragments);
-                    if(admission.status!=a::m07_frozen::NativeFragmentAdmission::accepted_complete){
-                        qInfo("V3_EXTERNAL_MASTER case=%d unavailable=features",nonlinear);return;
-                    }
-                    const auto population=assembler.complete_canonical_population();
-                    if(!population){qInfo("V3_EXTERNAL_MASTER case=%d unavailable=population",nonlinear);return;}
-                    const auto target=m10::diagnostic_native_target_loss(*fixed,*population,amount,assessment.corrective);
-                    const auto balanced=m10::balanced_native_target_loss(cost,target);
-                    if(!balanced||target.effective_coverage!=cost.effective_coverage||
-                       !std::all_of(target.domain_loss.begin(),target.domain_loss.end(),[](const auto& v){return v&&std::isfinite(*v);})||
-                       !observation.value()->exact_full_resource_m16){
-                        qInfo("V3_EXTERNAL_MASTER case=%d unavailable=cost",nonlinear);return;
-                    }
-                    qInfo("V3_EXTERNAL_MASTER case=%d status=measured frames=%lld Jbalanced=%.17g T=%.17g D=%.17g S=%.17g L=%.17g linear_peak=%.17g",
-                        nonlinear,static_cast<long long>(external.view().frame_count().value()),*balanced,
-                        *target.domain_loss[0],*target.domain_loss[1],*target.domain_loss[2],*target.domain_loss[3],
-                        observation.value()->exact_full_resource_m16->global_linear_peak());
+            // Test-only observational diagnostics. No host receipt or Apply
+            // authority; all measurements share the actual Fixed/P/G.
+            const auto reportDiagnostic=[&](const audio::AudioBuffer& pcm,const char* engine,
+                bool compensated,double gainDb){
+                const auto refuse=[&](const char* reason){
+                    if(compensated)qInfo("V3_LEVEL_MATCHED case=%d engine=%s unavailable=%s",nonlinear,engine,reason);
+                    else qInfo("V3_EXTERNAL_MASTER case=%d unavailable=%s",nonlinear,reason);
                 };
-                reportExternal();
+                auto extSpec=spec;
+                extSpec.retain_native_spectral_energy=false;
+                auto observation=a::measure_real_full_owned_pcm_native_once(pcm,std::move(extSpec));
+                if(!observation){refuse("analysis");return;}
+                double actualLufs=0.0,referenceLufs=0.0;
+                if(compensated){
+                    const auto& level=observation.value()->levels.integrated_lufs;
+                    const auto& ref=pair.value()->reference.full_native.levels.integrated_lufs;
+                    if(!level.db||!ref.db||!std::isfinite(*level.db)||!std::isfinite(*ref.db)||
+                       std::abs(*level.db-*ref.db)>0.05){refuse("level_mismatch");return;}
+                    actualLufs=*level.db;referenceLufs=*ref.db;
+                }
+                const auto ticket=fixture+"-diagnostic-"+engine+(compensated?"-level-matched":"-raw");
+                auto definition=m10::resolve_original_definitions_from_fixed(*fixed,*pair.value(),stamp,generation,ticket);
+                if(!definition){refuse("definitions");return;}
+                const auto owner=a::native_product_candidate_identity(stamp,ticket);
+                if(!m10::rebind_independent_original_native_pair(*definition,*pair.value(),owner)){refuse("definitions");return;}
+                const auto actual=a::m05m06_real::import_actual_full_source(
+                    observation.value()->levels,observation.value()->tonal,owner,
+                    observation.value()->selected_original_m20_ordinals);
+                if(!actual.source){refuse("source");return;}
+                const auto bound=m10::bind_original_native_triple_from_measured_source(
+                    std::move(*definition),*actual.source,observation.value()->tonal,pcm.view(),
+                    observation.value()->d07_d09,observation.value()->d10_d12,observation.value()->s03_s06,
+                    owner,static_cast<std::int64_t>(observation.value()->exact_observed_active_frames),true);
+                if(!bound.fragments){refuse("bindings");return;}
+                a::m07_frozen::ExactTwentySevenFeatureAssembler assembler{generation,true};
+                const auto admission=a::m07_frozen::collect_existing_m05m06_native_fragments(assembler,*bound.fragments);
+                if(admission.status!=a::m07_frozen::NativeFragmentAdmission::accepted_complete){refuse("features");return;}
+                const auto population=assembler.complete_canonical_population();
+                if(!population){refuse("population");return;}
+                const auto target=m10::diagnostic_native_target_loss(*fixed,*population,amount,assessment.corrective);
+                const auto balanced=m10::balanced_native_target_loss(cost,target);
+                if(!balanced||target.effective_coverage!=cost.effective_coverage||
+                   !std::all_of(target.domain_loss.begin(),target.domain_loss.end(),[](const auto& v){return v&&std::isfinite(*v);})||
+                   !observation.value()->exact_full_resource_m16){refuse("cost");return;}
+                const auto peak=observation.value()->exact_full_resource_m16->global_linear_peak();
+                if(compensated){
+                    qInfo("V3_LEVEL_MATCHED case=%d engine=%s status=measured frames=%lld gain_db=%.17g reference_lufs=%.17g actual_lufs=%.17g Jbalanced=%.17g T=%.17g D=%.17g S=%.17g L=%.17g linear_peak=%.17g",
+                        nonlinear,engine,static_cast<long long>(pcm.view().frame_count().value()),
+                        gainDb,referenceLufs,actualLufs,*balanced,*target.domain_loss[0],
+                        *target.domain_loss[1],*target.domain_loss[2],*target.domain_loss[3],peak);
+                }else{
+                    qInfo("V3_EXTERNAL_MASTER case=%d status=measured frames=%lld Jbalanced=%.17g T=%.17g D=%.17g S=%.17g L=%.17g linear_peak=%.17g",
+                        nonlinear,static_cast<long long>(pcm.view().frame_count().value()),*balanced,
+                        *target.domain_loss[0],*target.domain_loss[1],*target.domain_loss[2],*target.domain_loss[3],peak);
+                }
+            };
+            // Uniform double-precision gain only, no limiter, clipping or
+            // change to the original resources. Re-measure native M19 after
+            // scaling; gating may move and a mismatch is explicitly refused.
+            const auto scaledCopy=[](const audio::AudioBuffer& pcm,double gainDb)->std::optional<audio::AudioBuffer>{
+                const auto input=pcm.view();
+                const auto frames=core::FrameCount::create(input.frame_count().value());
+                if(!frames||!std::isfinite(gainDb)||std::abs(gainDb)>24.0)return {};
+                auto scaled=audio::AudioBuffer::create(input.format(),audio::FrameDomainId::SOURCE_PROCESSING_RATE,
+                    core::FrameIndex{0},*frames.value());
+                if(!scaled)return {};
+                const auto factor=std::pow(10.0,gainDb/20.0);
+                for(std::size_t channel=0;channel<input.format().channel_count();++channel){
+                    const auto from=input.channel(channel);
+                    const auto to=scaled.value()->mutable_view().channel(channel);
+                    if(!from||!to||from.value()->size()!=to.value()->size())return {};
+                    for(std::size_t i=0;i<from.value()->size();++i){
+                        const auto x=(*from.value())[i]*factor;
+                        if(!std::isfinite(x))return {};
+                        (*to.value())[i]=x;
+                    }
+                }
+                return std::move(*scaled.value());
+            };
+            const auto reportLevelMatched=[&](const audio::AudioBuffer& pcm,const char* engine){
+                const auto level=analysis::measure_basic_level_scope(pcm.view(),core::FrameIndex{0},
+                    pcm.view().frame_count(),audio::FrameDomainId::SOURCE_PROCESSING_RATE);
+                const auto& ref=pair.value()->reference.full_native.levels.integrated_lufs;
+                if(!level||!level.value()->integrated_lufs.db||!ref.db){
+                    qInfo("V3_LEVEL_MATCHED case=%d engine=%s unavailable=loudness",nonlinear,engine);return;
+                }
+                const auto gainDb=*ref.db-*level.value()->integrated_lufs.db;
+                const auto scaled=scaledCopy(pcm,gainDb);
+                if(!scaled){qInfo("V3_LEVEL_MATCHED case=%d engine=%s unavailable=gain",nonlinear,engine);return;}
+                reportDiagnostic(*scaled,engine,true,gainDb);
+            };
+            // Exact oracle as positive raw control, plus a deliberately
+            // attenuated copy to exercise nonzero compensation in CI.
+            const bool diagnosticControl=!privateMusic&&nonlinear==42479903;
+            if(musicExternal||diagnosticControl){
+                const auto& external=musicExternal?*musicExternal:gold.value()->buffer();
+                reportDiagnostic(external,"external",false,0.0);
+                if(diagnosticControl){
+                    const auto attenuated=scaledCopy(external,-6.0);QVERIFY(attenuated);
+                    reportLevelMatched(*attenuated,"external");
+                }else reportLevelMatched(external,"external");
             }
             const auto ms=stereoBandLimited?dsp::StereoMsParameters::create(0.0,0.25,false,dsp::MonoBassMode::LR24,250.0,45.0):
                 dsp::StereoMsParameters::create(0.0,stereoContraction?-0.5:0.25);QVERIFY(ms);
