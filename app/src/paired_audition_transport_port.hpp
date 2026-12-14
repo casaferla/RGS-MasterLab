@@ -1,6 +1,7 @@
 #pragma once
 #include <rgsml/core/audio_playback_service.hpp>
 #include <memory>
+#include <QVariantMap>
 
 namespace rgsml::app {
 
@@ -23,6 +24,9 @@ public:
     [[nodiscard]] virtual core::Result<core::PlaybackSnapshot> snapshot()const=0;
     [[nodiscard]] virtual bool navigation_allowed()const=0;
     [[nodiscard]] virtual core::Status command(Request)=0;
+    [[nodiscard]] virtual QVariantMap selector_snapshot()const=0;
+    [[nodiscard]] virtual core::Status request_toggle(const QString& owner,const QString& session,const QString& arm)=0;
+    [[nodiscard]] virtual core::Status request_automatic(const QString& owner,const QString& session,bool automatic)=0;
 };
 
 } // namespace rgsml::app
