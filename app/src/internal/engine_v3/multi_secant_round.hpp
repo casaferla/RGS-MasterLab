@@ -52,7 +52,7 @@ struct MultiSecantRound final {
     const std::vector<std::vector<double>>& fallback_fractions={},bool allow_reflection=false,bool allow_reduction=false,bool measured_control=false,bool all_measured_improvements=false,
     const std::vector<std::pair<std::size_t,std::size_t>>& diagnostic_pairs={},
     std::optional<std::size_t> diagnostic_negative_axis={},bool recalibrate=false,bool retain_p2=false,bool edit_drive=false,
-    const std::vector<std::size_t>& probe_axes={}) {
+    const std::vector<std::size_t>& probe_axes={},const std::vector<int>& initial_probe_signs={}) {
     namespace c=canonical;
     const auto stopped=[&]{return cancellation&&cancellation->load(std::memory_order_acquire);};
     const auto n=initial_inventory.bindings.size();
@@ -65,6 +65,11 @@ struct MultiSecantRound final {
        std::adjacent_find(probe_axes.begin(),probe_axes.end())!=probe_axes.end()||
        probe_axes.back()>=n||allow_reflection||measured_control||recalibrate||edit_drive||
        !diagnostic_pairs.empty()||!fallback_fractions.empty()))return {};
+    // Explicit signed schedule is a separate, fixed-budget research arm.
+    // No implicit recovery, fallback, pair diagnostics or recalibration.
+    if(!initial_probe_signs.empty()&&(initial_probe_signs.size()!=n||
+       std::any_of(initial_probe_signs.begin(),initial_probe_signs.end(),[](int sign){return sign!=1&&sign!=-1;})||
+       allow_reflection||recalibrate||measured_control||edit_drive||!diagnostic_pairs.empty()||!fallback_fractions.empty()))return {};
     const auto probe_count=probe_axes.empty()?n:probe_axes.size();
     if(edit_drive&&(!diagnostic_pairs.empty()||!fallback_fractions.empty()||recalibrate))return {};
     // Pair diagnostics require a full positive-axis receipt prefix, not
@@ -87,7 +92,7 @@ struct MultiSecantRound final {
        std::none_of(initial_inventory.bindings.begin(),initial_inventory.bindings.end(),[](const auto& b){
            return b.request.slot==c::Slot::p2&&b.request.field==m09_frozen::NativeField::p2_drive_db;
        })))return {};
-    auto graphs=multi_secant_probes(baseline,center,inventory,radii);
+    auto graphs=multi_secant_probes(baseline,center,inventory,radii,initial_probe_signs);
     if(!graphs||center.chain.instances().size()!=baseline.chain.instances().size())return {};
     std::vector<std::size_t> editable;
     for(const auto& binding:inventory.bindings){
@@ -192,7 +197,7 @@ struct MultiSecantRound final {
     };
     std::vector<std::string> tickets{anchor->ticket};
     std::vector<std::pair<double,std::size_t>> measured_improvements;
-    run.probe_signs.assign(n,1);
+    run.probe_signs=initial_probe_signs.empty()?std::vector<int>(n,1):initial_probe_signs;
     for(std::size_t i=1;i<graphs->size()&&!stopped();++i){
         if(!probe_axes.empty()&&!std::binary_search(probe_axes.begin(),probe_axes.end(),i-1U))continue;
         const auto before=out.trials.size();
