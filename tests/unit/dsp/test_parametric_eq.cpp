@@ -32,6 +32,7 @@
 #include "../../../dsp/src/internal/impulse_reference_kernel.hpp"
 #include "../../../dsp/src/internal/declip_checked_rn.hpp"
 #include "../../../dsp/src/internal/declip_burg_reference.hpp"
+#include "../../../dsp/src/internal/declip_evidence_reference.hpp"
 #include <cfenv>
 #include <bit>
 #include <numbers>
@@ -153,6 +154,7 @@ private slots:
     void declipFusionAndAmountReference();
     void declipFullRegionScatterReference();
     void declipHermiteGuardedStageReference();
+    void declipConditionalEvidenceReference();
     void multibandEqCapacityAndCascadeEquivalence();
     void routingAndMidSideMath();
     void canonicalChunkSizesInvariance();
@@ -168,6 +170,132 @@ private slots:
 
 
 
+
+void ParametricEqTest::declipConditionalEvidenceReference()
+{
+    using namespace rgsml::dsp::internal;
+    using Strict=DeclipEvidenceStrict;
+    using Status=DeclipEvidenceStatus;
+    using Gate=DeclipEvidenceGate;
+    using Row=DeclipEvidenceSample;
+    std::vector<DeclipEvidenceInterval> intervals;
+    for(int lo=1;lo<=3;++lo)
+        for(int hi=lo;hi<=3;++hi)
+            intervals.push_back({double(lo),double(hi)});
+    std::vector<Row> records;
+    for(const auto latent:intervals)
+        for(const auto observed:intervals)records.push_back({latent,observed});
+    // Independent half-unit enumeration. Integer endpoints ensure that
+    // all weak and strict feasibility cases have a half-unit witness.
+    // Enumerate the actual min(t,r) law, not the CE1 interval formula.
+    std::size_t comparisons=0;
+    for(const auto rail:intervals)for(const auto first:records)for(const auto second:records){
+        const std::array<Row,2> rows{first,second};
+        std::array<bool,2> strict{},nonstrict{};
+        bool feasible=false,full=false;
+        int minRail=7,maxRail=0;
+        for(int rr=2;rr<=6;++rr){
+            const double rv=rr*.5;
+            if(rv<rail.lower||rv>rail.upper)continue;
+            for(int t0=2;t0<=6;++t0)for(int t1=2;t1<=6;++t1){
+                const std::array<double,2> tt{t0*.5,t1*.5};
+                bool valid=true;
+                for(std::size_t k=0;k<2;++k){
+                    const double v=std::min(tt[k],rv);
+                    valid=valid&&tt[k]>=rows[k].latent.lower&&tt[k]<=rows[k].latent.upper&&
+                        v>=rows[k].observed.lower&&v<=rows[k].observed.upper;
+                }
+                if(!valid)continue;
+                feasible=true;minRail=std::min(minRail,rr);maxRail=std::max(maxRail,rr);
+                full=full||(tt[0]>rv&&tt[1]>rv);
+                for(std::size_t k=0;k<2;++k){
+                    strict[k]=strict[k]||tt[k]>rv;
+                    nonstrict[k]=nonstrict[k]||tt[k]<=rv;
+                }
+            }
+        }
+        const auto actual=declip_ce1_reference(rows,rail,2);
+        if(!feasible){
+            QVERIFY(actual.status==Status::inconsistent&&!actual.common_rail&&actual.samples.empty());
+        }else{
+            QVERIFY(actual.status==Status::conditional&&actual.common_rail&&actual.samples.size()==2U);
+            DcReferenceExactSum lower,upper;
+            QVERIFY(lower.add(minRail*.5,1)&&upper.add(maxRail*.5,1));
+            QVERIFY(actual.common_rail->first==lower.sum_units()&&actual.common_rail->second==upper.sum_units());
+            for(std::size_t k=0;k<2;++k)
+                QVERIFY(actual.samples[k]==(!strict[k]?Strict::excluded:nonstrict[k]?Strict::possible:Strict::forced));
+            const bool allForced=!nonstrict[0]&&!nonstrict[1];
+            QVERIFY(actual.full_strict==(allForced?Strict::forced:full?Strict::possible:Strict::excluded));
+        }
+        ++comparisons;
+    }
+    QCOMPARE(comparisons,std::size_t{7776});
+    const std::array<Row,1> good{{{{.75,.875},{.5,.5}}}};
+    std::atomic<bool> cancel{true};
+    QVERIFY(declip_ce1_reference(good,{.5,.5},1,&cancel).status==Status::invalid);
+    QVERIFY(declip_ce1_reference(good,{.5,.5},0).status==Status::invalid);
+    QVERIFY(declip_ce1_reference(good,{.75,.5},1).status==Status::invalid);
+
+    const DeclipEvidencePremises all{Gate::pass,Gate::pass,Gate::pass,Gate::pass,Gate::pass};
+    const std::array<double,3> radii{};
+    for(const std::uint64_t rate:{44100U,48000U,88200U,96000U,176400U,192000U}){
+        for(const std::size_t channels:{1U,2U}){
+            for(const auto polarity:{DeclipH10Polarity::positive,DeclipH10Polarity::negative}){
+                const double observed=polarity==DeclipH10Polarity::positive?.5:-.5;
+                std::array<double,5> selected{0.,observed,observed,observed,0.};
+                std::array<double,5> other{.1,.2,.3,.4,.5};
+                const std::array<std::span<const double>,2> planes{
+                    channels==1?std::span<const double>{selected}:std::span<const double>{other},
+                    std::span<const double>{selected}};
+                const auto tap=std::span<const std::span<const double>>{planes}.first(channels);
+                const DeclipH10Region region{channels-1,1,4,polarity};
+                for(int variant=0;variant<3;++variant){
+                    std::array<DeclipEvidenceInterval,3> latent{{{.75,.875},{.75,.875},{.75,.875}}};
+                    if(variant==1)latent.fill({.5,.5});
+                    if(variant==2)latent[1]={.5,.5};
+                    const auto result=declip_ce2_native_reference(tap,rate,region,latent,radii,
+                        {.5,.5},all,3,5*channels);
+                    QVERIFY(result.status==Status::conditional&&result.samples.size()==3U);
+                    QVERIFY(result.full_strict==(variant==0?Strict::forced:Strict::excluded));
+                    QVERIFY(result.samples[0]==(variant==1?Strict::excluded:Strict::forced));
+                    QVERIFY(result.samples[1]==(variant==0?Strict::forced:Strict::excluded));
+                    auto missing=all;missing.binding=Gate::unknown;
+                    const auto withheld=declip_ce2_native_reference(tap,rate,region,latent,radii,
+                        {.5,.5},missing,3,5*channels);
+                    QVERIFY(withheld.status==Status::withheld&&!withheld.common_rail&&withheld.samples.empty());
+                    auto contradiction=all;contradiction.mechanism=Gate::fail;
+                    QVERIFY(declip_ce2_native_reference(tap,rate,region,latent,radii,{.5,.5},
+                        contradiction,3,5*channels).status==Status::withheld);
+                    QVERIFY(declip_ce2_native_reference(tap,rate,region,latent,radii,{.5,.5},
+                        all,2,5*channels).status==Status::invalid);
+                    QVERIFY(declip_ce2_native_reference(tap,rate,region,latent,radii,{.5,.5},
+                        all,3,5*channels-1).status==Status::invalid);
+                    QVERIFY(declip_ce2_native_reference(tap,rate,region,latent,radii,{.5,.5},
+                        all,3,5*channels,&cancel).status==Status::invalid);
+                }
+                // Validate also the unselected channel and frames outside R.
+                if(channels==2)other[0]=std::numeric_limits<double>::quiet_NaN();
+                else selected[0]=std::numeric_limits<double>::quiet_NaN();
+                const std::array<DeclipEvidenceInterval,3> latent{{{.75,.875},{.75,.875},{.75,.875}}};
+                QVERIFY(declip_ce2_native_reference(tap,rate,region,latent,radii,
+                    {.5,.5},all,3,5*channels).status==Status::invalid);
+            }
+        }
+    }
+    // A sub-ulp nonzero observation radius must not collapse to zero:
+    // r may be slightly below the exact observed .5 and strict loss
+    // then becomes possible even when latent is exactly .5.
+    const std::array<double,1> sample{.5},tiny{std::numeric_limits<double>::denorm_min()};
+    const std::array<std::span<const double>,1> mono{sample};
+    const std::array<DeclipEvidenceInterval,1> touch{{{.5,.5}}};
+    const DeclipH10Region singleton{0,0,1,DeclipH10Polarity::positive};
+    const auto near=declip_ce2_native_reference(mono,48000,singleton,touch,tiny,
+        {.25,.5},all,1,1);
+    QVERIFY(near.status==Status::conditional&&near.full_strict==Strict::possible&&near.common_rail);
+    DcReferenceExactSum exactLower;
+    QVERIFY(exactLower.add(.5,2)&&exactLower.add(-tiny[0],2));
+    QVERIFY(near.common_rail->first==exactLower.sum_units());
+}
 
 void ParametricEqTest::declipHermiteGuardedStageReference()
 {
