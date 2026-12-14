@@ -1852,6 +1852,8 @@ private slots:
         // New isolated qualification control; all historical synthetic
         // arms retain their exact prior initial conditions and case IDs.
         QTest::newRow("all-domain-eight-axis-near-neutral-matched-v2")<<true<<true<<false<<176697631;
+        QTest::newRow("all-domain-eight-axis-signed-near-neutral-matched-v2")<<true<<true<<false<<445133087;
+        QTest::newRow("all-domain-six-probe-signed-near-neutral-matched-v2")<<true<<true<<false<<512241951;
 #ifdef _WIN32
         if(qEnvironmentVariableIsSet("RGS_V3_MUSIC_PREPARED")||qEnvironmentVariableIsSet("RGS_V3_MUSIC_REFERENCE")){
             QTest::newRow("all-domain-eight-axis-private-music-v2")<<true<<true<<false<<25702687;
@@ -1892,6 +1894,7 @@ private slots:
         const bool selectiveProbes=(nonlinear&67108864)!=0;
         const bool nearNeutralWitness=(nonlinear&134217728)!=0;
         const bool nearNeutral=privateMusic||nearNeutralWitness;
+        const bool signedSchedule=privateMusic||(nonlinear&268435456)!=0;
         // Conservative first feasibility experiment, not a learned seed.
         // The native DEQ coordinate requires a nonzero signed range.
         // Keep a very small negative range without inventing a new policy
@@ -2376,7 +2379,7 @@ private slots:
                 QCOMPARE(binding.reference_u,0.0);
                 QCOMPARE(binding.weight,1.0);
             }
-            std::vector<double> radii{0.75,0.75,0.20,stereoContraction?0.25:0.50};
+            std::vector<double> radii{0.75,0.75,signedSchedule?0.025:0.20,stereoContraction?0.25:0.50};
             if(stereoBandLimited)radii.push_back(5.0);
             if(allDomains)radii.push_back(0.75);
             if(sevenAxes){radii.push_back(nearNeutral?0.0025:0.5);radii.push_back(0.5);}
@@ -2398,7 +2401,12 @@ private slots:
                     nonlinear,radii[0],radii[1],radii[2],radii[3],radii[4],radii[5],radii[6],radii[7]);
             }
             const auto axes=radii.size();
-            const auto probes=v3::multi_secant_probes(*base,*stereoCenter,*stereoInv,radii);
+            // CI088 development arm: negative Side and DEQ, small
+            // positive ratio. All old synthetic policies remain unchanged.
+            const std::vector<int> initialSigns=signedSchedule?
+                std::vector<int>{1,1,1,-1,1,-1,1,1}:std::vector<int>{};
+            if(signedSchedule)QVERIFY(nearNeutral&&eightAxes&&compareV2&&axes==8U);
+            const auto probes=v3::multi_secant_probes(*base,*stereoCenter,*stereoInv,radii,initialSigns);
             QVERIFY(probes&&probes->size()==axes+1U);
             // Independently inspect typed payloads: each axis must move
             // only its own field, with the expected physical sign.
@@ -2410,7 +2418,7 @@ private slots:
                 QVERIFY(std::abs(g.gain_db()-(initialGain+(k==1U?radii[0]:0.0)))<1e-8);
                 QVERIFY(std::abs(c.threshold_dbfs()-(-20.0+(k==2U?radii[1]:0.0)))<1e-8);
                 QVERIFY(std::abs(c.ratio()-(initialRatio+(k==3U?radii[2]:0.0)))<1e-8);
-                QVERIFY(std::abs(m.side_gain_db()-(initialSide+(k==4U?radii[3]:0.0)))<1e-8);
+                QVERIFY(std::abs(m.side_gain_db()-(initialSide+(k==4U?radii[3]*(signedSchedule?-1.0:1.0):0.0)))<1e-8);
                 if(allDomains){
                     const auto& eq=std::get<dsp::ParametricEqParameters>(d.bindings[1].parameters);
                     const auto& bell=std::get<dsp::BellPayload>(eq.bands().front().payload());
@@ -2421,7 +2429,7 @@ private slots:
                 if(sevenAxes){
                     const auto& eq=std::get<dsp::DynamicEqParameters>(d.bindings[2].parameters);
                     const auto& ts=std::get<dsp::TransientShaperParameters>(d.bindings[3].parameters);
-                    QVERIFY(std::abs(eq.bands().front().spec().control.range_db-(initialDeq+(k==6U?radii[5]:0.0)))<1e-8);
+                    QVERIFY(std::abs(eq.bands().front().spec().control.range_db-(initialDeq+(k==6U?radii[5]*(signedSchedule?-1.0:1.0):0.0)))<1e-8);
                     QCOMPARE(eq.bands().front().spec().control.threshold_dbfs,-35.0);
                     QVERIFY(std::abs(ts.attack_amount_db()-(initialAttack+(k==7U?radii[6]:0.0)))<1e-8);
                     QCOMPARE(ts.sustain_amount_db(),initialSustain);
@@ -2498,7 +2506,16 @@ private slots:
             // Predeclared reduced probe arm: retain all eight coordinates
             // in the host diagnostic; freeze TS attack and compressor attack.
             const std::vector<std::size_t> probeAxes=selectiveProbes?
-                std::vector<std::size_t>{0U,1U,2U,3U,4U,5U}:std::vector<std::size_t>{};
+                (signedSchedule?std::vector<std::size_t>{0U,2U,3U,4U,5U,6U}:
+                 std::vector<std::size_t>{0U,1U,2U,3U,4U,5U}):std::vector<std::size_t>{};
+            if(signedSchedule){
+                QCOMPARE(radii[2],0.05);
+                qInfo("V3_SIGNED_PROBE_POLICY case=%d policy=signed_neutral_v1 ratio_radius=%.17g side_sign=-1 deq_sign=-1 selective=%d",
+                    nonlinear,radii[2],selectiveProbes?1:0);
+                auto invalidSigns=initialSigns;invalidSigns[3]=0;
+                QVERIFY(!v3::run_multi_secant_round(*base,*stereoCenter,*stereoInv,radii,allow,owners,*pair.value(),
+                    *fixed,spec,generation,amount,requested,0.0,nullptr,{},false,true,false,false,{}, {},false,false,false,probeAxes,invalidSigns));
+            }
             const auto probeCount=probeAxes.empty()?axes:probeAxes.size();
             if(selectiveProbes){
                 QVERIFY(expandedRadius&&compareV2&&eightAxes&&axes==8U);
@@ -2507,7 +2524,7 @@ private slots:
             }
             const auto v3Started=std::chrono::steady_clock::now();
             const auto result=v3::run_multi_secant_round(*base,*stereoCenter,*stereoInv,radii,allow,owners,*pair.value(),
-                *fixed,spec,generation,amount,requested,activeP2?-1.0:0.0,nullptr,alternatives,reflectProbe,reduceModel,measuredControl,allImproving,diagnosticPairs,negativeAxis,recalibrate,retainedP2,driveAxis,probeAxes);
+                *fixed,spec,generation,amount,requested,activeP2?-1.0:0.0,nullptr,alternatives,reflectProbe,reduceModel,measuredControl,allImproving,diagnosticPairs,negativeAxis,recalibrate,retainedP2,driveAxis,probeAxes,initialSigns);
             QVERIFY(result&&!result->authorizes_apply()&&result->active_retained==((sevenAxes?0U:allDomains?2U:3U)+(activeP2&&!driveAxis?1U:0U)));
             const auto v3Elapsed=std::chrono::duration_cast<std::chrono::microseconds>(
                 std::chrono::steady_clock::now()-v3Started).count();
@@ -2661,7 +2678,7 @@ private slots:
                     // Matched arm has no fallback, reflection, recalibration,
                     // or diagnostic probes. Resolve by fresh identity, never
                     // assume the nomination was selected.
-                    const auto witnessGraphs=v3::multi_secant_probes(*base,*stereoCenter,*stereoInv,radii);
+                    const auto witnessGraphs=v3::multi_secant_probes(*base,*stereoCenter,*stereoInv,radii,initialSigns);
                     const canonical::CandidateDraft* selected=nullptr;
                     if(rr.verified()&&rr.fresh&&witnessGraphs){
                         const auto& identity=rr.fresh->evidence().candidate_identity;
@@ -2677,7 +2694,8 @@ private slots:
             QCOMPARE(result->trial_safety.size(),rr.trials.size());
             if(!measuredControl&&rr.receipts>=probeCount+1U)QVERIFY(result->swapped_ticket_refused);
             if(selectiveProbes){
-                for(const auto axis:result->modeled_axes)QVERIFY(axis<6U);
+                for(const auto axis:result->modeled_axes)
+                    QVERIFY(std::binary_search(probeAxes.begin(),probeAxes.end(),axis));
                 qInfo("V3_SELECTIVE_PROBES case=%d planned=%zu modeled=%zu claims=%zu",nonlinear,probeCount,result->modeled_axes.size(),rr.claims);
             }
             if(measuredControl){
@@ -2714,7 +2732,11 @@ private slots:
                 probeCount+2U+alternatives.size()+pairReserve);
             QVERIFY(result->reflection_attempts<=(reflectProbe?1U:0U));
             std::size_t reflectedAxes=0U;
-            for(int sign:result->probe_signs){QVERIFY(sign==1||sign==-1);if(sign==-1)++reflectedAxes;}
+            for(std::size_t j=0;j<result->probe_signs.size();++j){
+                const int sign=result->probe_signs[j];QVERIFY(sign==1||sign==-1);
+                const int planned=initialSigns.empty()?1:initialSigns[j];
+                if(sign!=planned)++reflectedAxes;
+            }
             QVERIFY(reflectedAxes<=result->reflection_attempts);
             qInfo("V3_STEREO_REFLECTION case=%d attempts=%zu admitted_axes=%zu side_sign=%d",
                 nonlinear,result->reflection_attempts,reflectedAxes,result->probe_signs.size()>3U?result->probe_signs[3]:0);
