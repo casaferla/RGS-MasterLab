@@ -355,7 +355,7 @@ core::Status PlaybackTransportViewModel::detach_private_paired_controls(const Pa
        sink.value()->audibleRealization.realizationId||
        sink.value()->audibleRealization.phase!=core::AudibleHandoffPhase::UNAVAILABLE)
         return core::Status::failure(core::Error{core::ErrorCode::InvalidState,"AH_PAIR_TRANSPORT_DEVICE_NOT_RETIRED"});
-    pairGate_=nullptr;pairLease_.reset();pairDisplayLoop_.reset();pairNavigation_=false;
+    pairGate_=nullptr;pairLease_.reset();pairDisplayLoop_.reset();pairNavigation_=false;pairSelector_.clear();
     sampleRateHz_=0;linkedPcmDomain_.reset();errorMessage_.clear();
     refresh();
     emit playbackChanged();
@@ -378,6 +378,32 @@ core::Status PlaybackTransportViewModel::paired_command(PairedAuditionTransportP
     else if(!errorMessage_.isEmpty()){errorMessage_.clear();emit playbackChanged();}
     refresh();
     return result;
+}
+
+bool PlaybackTransportViewModel::paired_selector_command(const QString& owner,const QString& session,
+    const QString& arm,std::optional<bool> automatic)
+{
+    if(QThread::currentThread()!=thread()||!pairGate_||pairLease_.expired()||
+       pairCommandActive_||pairRefreshActive_||!service_||!pairGate_->owns_playback(*service_)||
+       !pairGate_->navigation_allowed())return false;
+    pairCommandActive_=true;
+    struct Reset final {bool& flag;~Reset(){flag=false;}} reset{pairCommandActive_};
+    const auto result=automatic?pairGate_->request_automatic(owner,session,*automatic):
+        pairGate_->request_toggle(owner,session,arm);
+    if(!result)publish_failure(*result.error());
+    else if(!errorMessage_.isEmpty()){errorMessage_.clear();emit playbackChanged();}
+    refresh();
+    return bool(result);
+}
+
+bool PlaybackTransportViewModel::requestPairedAuditionToggle(const QString& owner,const QString& session,const QString& arm)
+{
+    return paired_selector_command(owner,session,arm,std::nullopt);
+}
+
+bool PlaybackTransportViewModel::requestPairedAuditionAutomatic(const QString& owner,const QString& session,bool automatic)
+{
+    return paired_selector_command(owner,session,QString{},automatic);
 }
 
 core::Status PlaybackTransportViewModel::set_paired_audition_loop(core::FrameRange loop)
@@ -647,19 +673,21 @@ void PlaybackTransportViewModel::refresh_paired()
     const auto oldAvailable=playbackAvailable_;
     const auto oldLoop=pairDisplayLoop_;
     const auto oldNavigation=pairNavigation_;
+    const auto oldSelector=pairSelector_;
     state_=live?snap.value()->state:core::PlaybackState::NO_SOURCE;
     positionFrames_=live?snap.value()->position.value():0;
     durationFrames_=live?snap.value()->duration->value():0;
     playbackAvailable_=live;
     pairDisplayLoop_=live?snap.value()->loop:std::nullopt;
     pairNavigation_=live&&!pairLease_.expired()&&pairGate_->navigation_allowed();
+    pairSelector_=live&&!pairLease_.expired()?pairGate_->selector_snapshot():QVariantMap{};
     if(lastLinkedClock_||lastLinkedRate_){
         lastLinkedClock_.reset();lastLinkedRate_.reset();
         emit linkedActivityClockChanged();
     }
     if(!snap)publish_failure(*snap.error());
     if(oldState!=state_||oldPosition!=positionFrames_||oldDuration!=durationFrames_||
-       oldAvailable!=playbackAvailable_||oldLoop!=pairDisplayLoop_||oldNavigation!=pairNavigation_)
+       oldAvailable!=playbackAvailable_||oldLoop!=pairDisplayLoop_||oldNavigation!=pairNavigation_||oldSelector!=pairSelector_)
         emit playbackChanged();
 }
 
