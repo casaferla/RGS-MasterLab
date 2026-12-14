@@ -3,6 +3,7 @@
 #include "internal/rp_ordinary_project_commit.hpp"
 #include "internal/rp_dc_review_candidate.hpp"
 #include "internal/rp_dc_review_coordinator.hpp"
+#include "internal/rp_dc_audition_entry.hpp"
 #include "internal/rp_dc_project_carrier.hpp"
 #include "internal/rp_dc_reopen_archive_request.hpp"
 #include "internal/rp_dc_reopen_source_dispatch.hpp"
@@ -12705,7 +12706,10 @@ void ProjectSessionTest::rpOrdinaryProjectCommitRetiresPreviewWithOneEpoch()
             session.previewController->preview_status()==QStringLiteral("IDLE")&&
             !session.project.can_save_project()&&repair.current_applied()!=nullptr;
     });
-    QVERIFY(RpOrdinaryProjectCommit::commit(session.project,repair,*offer,true));
+    std::optional<RpOrdinaryProjectCommit::AppliedDcReceipt> projectReceipt;
+    QVERIFY(RpOrdinaryProjectCommit::commit(session.project,repair,*offer,true,&projectReceipt));
+    QVERIFY(projectReceipt);
+    QVERIFY(projectReceipt->current(session.project,session.selector,session.source,fanout));
     QObject::disconnect(listener);
     QCOMPARE(notifications,1U);
     QVERIFY(coherent&&!session.project.degraded());
@@ -12718,17 +12722,77 @@ void ProjectSessionTest::rpOrdinaryProjectCommitRetiresPreviewWithOneEpoch()
     QVERIFY(!RpOrdinaryProjectCommit::commit(session.project,repair,*offer,true));
     QCOMPARE(fanout.current_owner_snapshot()->epoch,epoch->epoch+1U);
 
-    // Rehearse a real owner-bound veto against the actually applied DC
-    // receipt. This fixture supplies typed event identity explicitly; it
-    // is not a claim that the Product event mapper already exists.
+    // Real Project receipt seeds a native projection, with an explicit
+    // fixture-only mapping. No production visual mapping is asserted.
     using namespace app::ah_insight;
-    const RunKey run{raw->selector_source_epoch,1};
     const Mapping mapping{"fixture-dc","stored-dc"};
     const Region region{2,8,1};
-    Projection projection;
-    QVERIFY(projection.begin(run,{mapping}));
-    QVERIFY(projection.ingest(Event{run,1,1,mapping,Stage::candidate_started,region}));
-    QVERIFY(projection.ingest(Event{run,2,1,mapping,Stage::intervention_applied,region}));
+    QVERIFY(!RpDcAppliedReviewProjection::capture(*projectReceipt,session.project,
+        session.selector,session.source,fanout,Mapping{}));
+    auto seeded=RpDcAppliedReviewProjection::capture(*projectReceipt,session.project,
+        session.selector,session.source,fanout,mapping);
+    QVERIFY(seeded);
+    const auto run=seeded->run;
+    QCOMPARE(seeded->instance,Id{1});
+    QVERIFY(seeded->scope==AuditionScope::local);
+    const auto loopPlan=seeded->plan(1,2);
+    QVERIFY(loopPlan&&loopPlan->first==1&&loopPlan->end==10&&loopPlan->install_loop);
+    const auto marker=seeded->snapshot(true);
+    QVERIFY(marker.value(QStringLiteral("canAudition")).toBool());
+    QVERIFY(marker.value(QStringLiteral("first")).toDouble()>0.0);
+    QVERIFY(marker.value(QStringLiteral("end")).toDouble()<1.0);
+    QVERIFY(seeded->matches(seeded->owner_key(),seeded->revision_key(),seeded->instance_key()));
+    QVERIFY(!seeded->matches(seeded->owner_key(),QStringLiteral("1"),seeded->instance_key()));
+
+    // Exercise the new selection-to-worker lifecycle against the actual
+    // applied receipt; this fixture's fake sink MUST refuse Windows bind.
+    {
+        bool mayListen=true;
+        auto entry=RpDcAuditionEntry::create(*projectReceipt,session.project,session.selector,
+            session.source,fanout,resources,session.transport,mapping,[&]{return mayListen;});
+        QVERIFY(entry);
+        QVERIFY(!entry->snapshot().value(QStringLiteral("canAudition")).toBool());
+        session.region.source_committed(raw->pcm->view().frame_count(),raw->pcm->view().format().sample_rate());
+        session.region.set_waveform_ready(true);
+        QVERIFY(session.selector.switch_to(app::AuditionTarget::RAW));
+        QVERIFY(session.transport.seek_source_frame(core::FrameIndex{4}));
+        QVERIFY(entry->snapshot().value(QStringLiteral("canAudition")).toBool());
+        const auto startEntry=[&](const QString& revision,bool consent){
+            const auto measured=sample();
+            return entry->start(seeded->owner_key(),revision,seeded->instance_key(),consent,
+                1,2,*block.value(),app::offline::ProcessingProfile::balanced,measured,now);
+        };
+        const auto startEpoch=fanout.current_owner_snapshot()->epoch;
+        const auto startPcm=session.selector.prepared_realization_snapshot();
+        const auto playCalls=session.observed->playCalls;
+        QVERIFY(!startEntry(QStringLiteral("1"),true));
+        QVERIFY(!startEntry(seeded->revision_key(),false));
+        mayListen=false;
+        QVERIFY(!startEntry(seeded->revision_key(),true));
+        mayListen=true;
+        QCOMPARE(fanout.current_owner_snapshot()->epoch,startEpoch);
+        QVERIFY(startEntry(seeded->revision_key(),true));
+        QVERIFY(entry->busy());
+        QVERIFY(!entry->snapshot().value(QStringLiteral("canAudition")).toBool());
+        QVERIFY(entry->snapshot().value(QStringLiteral("canCancel")).toBool());
+        QVERIFY(!entry->cancel(seeded->owner_key(),QStringLiteral("1"),seeded->instance_key()));
+        QTRY_VERIFY((entry->poll(),!entry->busy()));
+        QVERIFY(entry->state()==RpDcAuditionEntry::State::returned);
+        QVERIFY(session.selector.active_target()==app::AuditionTarget::RAW);
+        QCOMPARE(session.transport.position_frames(),qint64(4));
+        QCOMPARE(session.observed->playCalls,playCalls);
+        QVERIFY(session.selector.prepared_realization_snapshot()==startPcm);
+        QCOMPARE(fanout.current_owner_snapshot()->epoch,startEpoch+2U);
+        QVERIFY(startEntry(seeded->revision_key(),true));
+        QVERIFY(entry->cancel(seeded->owner_key(),seeded->revision_key(),seeded->instance_key()));
+        QTRY_VERIFY((entry->poll(),!entry->busy()));
+        QVERIFY(entry->state()==RpDcAuditionEntry::State::returned);
+        QVERIFY(session.selector.active_target()==app::AuditionTarget::RAW);
+        QCOMPARE(session.transport.position_frames(),qint64(4));
+        QVERIFY(session.selector.park_stopped_restore_audition());
+    }
+    QVERIFY(projectReceipt->current(session.project,session.selector,session.source,fanout));
+    Projection projection=std::move(seeded->projection);
     ReviewHistory history(projection,run);
     const auto selection=projection.instance_review_selection(run,1);
     QVERIFY(selection);
@@ -12816,6 +12880,9 @@ void ProjectSessionTest::rpOrdinaryProjectCommitRetiresPreviewWithOneEpoch()
     QVERIFY(RpOrdinaryProjectCommit::commit_dc_review(session.project,session.selector,
         session.source,fanout,*candidate,*materialized.value(),projection,history,true,&continuation));
     QVERIFY(continuation);
+    QVERIFY(!projectReceipt->current(session.project,session.selector,session.source,fanout));
+    QVERIFY(!RpDcAppliedReviewProjection::capture(*projectReceipt,session.project,
+        session.selector,session.source,fanout,mapping));
     QVERIFY(!candidate->audition_pair_current(session.selector,session.source,fanout,
         projection,history,*materialized.value(),*pair,true));
     QObject::disconnect(reviewListener);
