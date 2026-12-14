@@ -39,6 +39,7 @@ private slots:
     void autoHealInsightTapeRetainsPreviousDiagram();
     void autoHealEventRibbonConfirmedRemoval();
     void autoHealDiagramResponsiveReviewBoundary();
+    void autoHealDc02NativeReceiptScene();
     void permanentAuditionSlotsProjectSignalRoles();
     void sharedEditorPopupGeometryAndClose();
     void vectorMatchIdentityDoesNotImplyActivity();
@@ -1588,6 +1589,117 @@ Window {
     QTRY_COMPARE(diagram->property("protagonistPhase").toDouble(),0.0);
     QCOMPARE(diagram->property("glowOpacity").toDouble(),0.0);
     QVERIFY(!request());
+    window->close();
+}
+
+void NumericFocusTest::autoHealDc02NativeReceiptScene()
+{
+    QQmlEngine engine;
+    engine.addImportPath(QLibraryInfo::path(QLibraryInfo::QmlImportsPath));
+    QQmlComponent component{&engine};
+    component.setData(R"qml(
+import QtQuick
+import QtQuick.Window
+import Rgsml.Ui 1.0
+Window {
+    id: win
+    width: 413; height: 194; visible: false
+    property string nativeOwner: "9007199254740997:101"
+    property var snapshot: null
+    property string request: ""
+    property int starts: 0
+    property int cancels: 0
+    AutoHealEventRibbon {
+        id: ribbon
+        objectName: "nativeDcRibbon"
+        anchors.fill: parent
+        useNativeDcSnapshot: true
+        nativeDcSnapshot: win.snapshot
+        auditionOwnerKey: win.nativeOwner
+        auditionSelection: win.snapshot
+        onAuditionRequested: function(ownerKey,revisionKey,instanceKey) {
+            win.starts++
+            win.request=ownerKey+"/"+revisionKey+"/"+instanceKey
+        }
+        onAuditionCancelRequested: function(ownerKey,revisionKey,instanceKey) {
+            win.cancels++
+            win.request=ownerKey+"/"+revisionKey+"/"+instanceKey
+        }
+    }
+    function listen() { return ribbon.requestAudition() }
+    function cancel() { return ribbon.cancelAudition() }
+}
+)qml",QUrl{QStringLiteral("qrc:/rgsml/tests/autoheal-native-dc02.qml")});
+    QScopedPointer<QObject> owner{component.create()};
+    QVERIFY2(owner,qPrintable(component.errorString()));
+    auto* window=qobject_cast<QQuickWindow*>(owner.data());
+    QVERIFY(window);
+    auto* ribbon=window->findChild<QQuickItem*>(QStringLiteral("nativeDcRibbon"));
+    QVERIFY(ribbon);
+    const auto find=[](auto&& self,QQuickItem* parent,const QString& name)->QQuickItem* {
+        if(parent->objectName()==name)return parent;
+        for(auto* child:parent->childItems())
+            if(auto* found=self(self,child,name))return found;
+        return nullptr;
+    };
+    const auto body=[&] {return find(find,ribbon,QStringLiteral("autoHealDc02Body"));};
+    const auto invoke=[&](const char* method){
+        QVariant result;
+        return QMetaObject::invokeMethod(window,method,Q_RETURN_ARG(QVariant,result))&&result.toBool();
+    };
+    window->show();
+    QCOMPARE(ribbon->property("pageCount").toInt(),0);
+    QVERIFY(!invoke("listen"));
+    QVariantMap snapshot{
+        {QStringLiteral("ownerKey"),QStringLiteral("9007199254740997:101")},
+        {QStringLiteral("revisionKey"),QStringLiteral("2")},
+        {QStringLiteral("instanceKey"),QStringLiteral("9007199254740993")},
+        {QStringLiteral("diagramId"),QStringLiteral("DC-02")},
+        {QStringLiteral("interventionCode"),QStringLiteral("stored-dc")},
+        {QStringLiteral("displayCode"),QStringLiteral("DSP")},
+        {QStringLiteral("visualKey"),QStringLiteral("dc-stored-offset-v2")},
+        {QStringLiteral("stage"),QStringLiteral("applied")},
+        {QStringLiteral("title"),QStringLiteral("Constant subtraction")},
+        {QStringLiteral("canAudition"),true},
+        {QStringLiteral("busy"),false},{QStringLiteral("canCancel"),false}};
+    const auto publish=[&]{return window->setProperty("snapshot",QVariant::fromValue(snapshot));};
+    snapshot.insert(QStringLiteral("stage"),QStringLiteral("observation"));
+    QVERIFY(publish());
+    QCOMPARE(ribbon->property("pageCount").toInt(),0);
+    snapshot.insert(QStringLiteral("stage"),QStringLiteral("applied"));
+    QVERIFY(publish());
+    QTRY_COMPARE(ribbon->property("pageCount").toInt(),1);
+    QTRY_VERIFY(body()&&body()->isVisible());
+    QCOMPARE(body()->width(),393.0);
+    QCOMPARE(body()->height(),118.0);
+    QVERIFY(invoke("listen"));
+    QCOMPARE(window->property("starts").toInt(),1);
+    QCOMPARE(window->property("request").toString(),
+        QStringLiteral("9007199254740997:101/2/9007199254740993"));
+    window->resize(511,352);
+    QTRY_VERIFY(body()&&body()->isVisible()&&body()->width()==491.0&&body()->height()==276.0);
+    window->resize(410,190);
+    QTRY_VERIFY(body()&&!body()->isVisible());
+    window->resize(511,352);
+    QTRY_VERIFY(body()&&body()->isVisible());
+    snapshot.insert(QStringLiteral("busy"),true);
+    snapshot.insert(QStringLiteral("canCancel"),true);
+    snapshot.insert(QStringLiteral("canAudition"),false);
+    QVERIFY(publish());
+    QTRY_COMPARE(ribbon->property("pageCount").toInt(),1);
+    QVERIFY(!invoke("listen"));
+    QVERIFY(invoke("cancel"));
+    QCOMPARE(window->property("cancels").toInt(),1);
+    snapshot.remove(QStringLiteral("visualKey"));
+    snapshot.remove(QStringLiteral("stage"));
+    QVERIFY(publish());
+    QTRY_VERIFY(!body());
+    QCOMPARE(ribbon->property("pageCount").toInt(),1);
+    QVERIFY(invoke("cancel"));
+    snapshot.insert(QStringLiteral("revisionKey"),QStringLiteral("3"));
+    QVERIFY(publish());
+    QTRY_COMPARE(ribbon->property("pageCount").toInt(),0);
+    QVERIFY(!invoke("cancel"));
     window->close();
 }
 
