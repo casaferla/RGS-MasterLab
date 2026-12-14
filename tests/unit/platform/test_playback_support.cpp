@@ -477,6 +477,12 @@ void PlaybackSupportTest::interventionFiniteSwitchAndMonitorRefusal()
     QVERIFY(!engine.play());
     QCOMPARE(refusedSink->startCalls,0U);
     QVERIFY(refusedSink->history().empty());
+    QVERIFY(!engine.snapshot());
+    QVERIFY(!engine.seek(core::FrameIndex{1}));
+    QVERIFY(!engine.play());
+    QVERIFY(engine.stop());
+    QVERIFY(!engine.snapshot());
+    QCOMPARE(refusedSink->startCalls,0U);
     QVERIFY(engine.clear());
 
     // A later DEVICE block may violate the cap after valid playback
@@ -499,6 +505,31 @@ void PlaybackSupportTest::interventionFiniteSwitchAndMonitorRefusal()
     QCOMPARE(lateSink->startCalls,1U);
     for(std::size_t i=0;i<firstBlock;++i)
         QCOMPARE(static_cast<int>(read_i16(lateSink->history(),2*i)),static_cast<int>(100+i));
+    const auto revoked=engine.intervention_policy_readback();
+    QVERIFY(!revoked.withConsumed&&!revoked.withoutConsumed&&!revoked.consumedArm);
+    // Seeking around a rejected block or stopping must not recover this
+    // installation or preserve previous comparative evidence.
+    QVERIFY(!engine.seek(core::FrameIndex{1025}));
+    QVERIFY(!engine.toggle_intervention_arm(Arm::without_intervention));
+    QVERIFY(engine.stop());
+    QVERIFY(!engine.snapshot());
+    QVERIFY(!engine.seek(core::FrameIndex{0}));
+    QVERIFY(!engine.play());
+    QCOMPARE(lateSink->startCalls,1U);
+    QCOMPARE(lateSink->history().size(),firstBlock*2U);
+    QVERIFY(engine.clear());
+    // Only a newly installed exact pair can recover the transport.
+    (*with->mutable_view().channel(0).value())[firstBlock]=double(200+2*firstBlock)/32768.0;
+    auto recovered=std::make_unique<FakeOutput>(queueBytes,2);
+    auto* recoveredSink=recovered.get();
+    QVERIFY(engine.install_intervention_pair(with->view(),without->view(),with,without,
+        std::move(recovered),DeviceSampleFormat::PCM_S16,with->view().format().sample_rate(),
+        std::nullopt,Arm::without_intervention,false,0.5));
+    const auto fresh=engine.intervention_policy_readback();
+    QVERIFY(!fresh.withConsumed&&!fresh.withoutConsumed&&!fresh.consumedArm);
+    QCOMPARE(recoveredSink->startCalls,0U);
+    QVERIFY(engine.play());
+    QCOMPARE(recoveredSink->startCalls,1U);
     QVERIFY(engine.clear());
 }
 
