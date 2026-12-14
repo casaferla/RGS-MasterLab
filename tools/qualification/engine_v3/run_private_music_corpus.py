@@ -478,6 +478,25 @@ def selftest_controlled_replay():
 native_rows = rows
 
 
+def iso_cost_from_row(report, case, row):
+    fixed = rows(report, "V3_NEAR_NEUTRAL_FIXED", case)
+    require(len(fixed)==1,"missing iso Fixed scale")
+    scales={k:max(1.0,finite(fixed[0],k)) for k in "TDSL"}
+    domains={k:finite(row,k) for k in "TDSL"}
+    require(min(domains.values())>=0,"negative iso domain loss")
+    return sum(domains[k]/scales[k] for k in "TDS")*sum(scales.values())/16.0
+
+
+def iso_fresh_domains(report,case,arm,verified,tds):
+    evidence=[r for r in rows(report,"V3_ISO_FRESH_DOMAINS",case) if r.get("arm")==arm]
+    require(len(evidence)==int(verified),"iso fresh domain availability")
+    if not verified:
+        return None
+    require(math.isclose(iso_cost_from_row(report,case,evidence[0]),tds,rel_tol=1e-10,abs_tol=1e-10),
+            "iso fresh TDS arithmetic")
+    return {k:finite(evidence[0],k) for k in "TDSL"}
+
+
 def verify_iso_research(report, case, cap):
     def one(marker):
         records = native_rows(report, marker, case)
@@ -498,6 +517,11 @@ def verify_iso_research(report, case, cap):
                 bool(admitted) == observation["admitted"] and
                 bool(in_level) == (math.isfinite(level) and abs(level-target) <= tolerance),
                 "iso native admission or level mismatch")
+        if admitted:
+            require(all(int(r[k])==1 and observation["safety"][k] for k in ("peak","protected","stereo")),
+                    "iso native protections")
+            require(math.isclose(iso_cost_from_row(report,case,r),tds,rel_tol=1e-10,abs_tol=1e-10),
+                    "iso predictive measured TDS arithmetic")
         if admitted and in_level:
             require(math.isfinite(tds) and tds >= 0.0, "iso candidate cost")
             eligible.append((tds, int(r["trial"])))
@@ -525,7 +549,9 @@ def verify_iso_research(report, case, cap):
             "best_measured_tds":best_tds,
             "fresh_lufs":finite(end,"fresh_lufs") if verified else None,
             "fresh_tds":finite(end,"fresh_tds") if verified else None,
-            "scope":"iso_anchor_research_v3_only_v2_unconstrained"}
+            "fresh_domains":iso_fresh_domains(report,case,"predictive",verified,
+                                               finite(end,"fresh_tds") if verified else None),
+            "scope":"iso_anchor_predictive_research_v2_baseline_unconstrained"}
 
 
 def verify_iso_control(report, case, cap, predictive):
@@ -544,13 +570,17 @@ def verify_iso_control(report, case, cap, predictive):
     eligible = []
     for i, row in enumerate(rows):
         if i < prefix:
-            for k in ("native_admitted","actual_lufs","tds"):
+            for k in ("native_admitted","actual_lufs","tds","peak","protected","stereo","T","D","S","L"):
                 require(row[k] == v3[i][k], "iso control shared prefix mismatch")
         admitted, flag = int(row["native_admitted"]), int(row["eligible"])
         level, tds = float(row["actual_lufs"]), float(row["tds"])
         require(admitted in (0,1) and flag in (0,1) and
                 bool(flag) == (bool(admitted) and math.isfinite(level) and abs(level-target)<=0.05),
                 "iso control eligibility")
+        if admitted:
+            require(all(int(row[k])==1 for k in ("peak","protected","stereo")) and
+                    math.isclose(iso_cost_from_row(report,case,row),tds,rel_tol=1e-10,abs_tol=1e-10),
+                    "iso control protections or TDS arithmetic")
         if flag:
             require(math.isfinite(tds) and tds>=0.0, "iso control cost")
             eligible.append((tds,i))
@@ -573,6 +603,9 @@ def verify_iso_control(report, case, cap, predictive):
             "control_eligible":len(eligible),"control_selected":selected,"control_verified":bool(verified),
             "control_best_measured_tds":best,"v3_best_measured_tds":predictive["best_measured_tds"],
             "control_fresh_tds":finite(end,"fresh_tds") if verified else None,
+            "control_fresh_lufs":finite(end,"fresh_lufs") if verified else None,
+            "control_fresh_domains":iso_fresh_domains(report,case,"control",verified,
+                                                        finite(end,"fresh_tds") if verified else None),
             "v3_fresh_tds":predictive["fresh_tds"],
             "paired_fresh_delta":predictive["fresh_tds"]-finite(end,"fresh_tds")
                 if verified and predictive["verified"] else None,**elapsed}
@@ -597,6 +630,8 @@ def verify_iso_iterative(report, case, cap, predictive, residual_priority=False)
             admitted_count += 1
             require(all(flags[k] for k in ("measured","peak","protected","stereo")),
                     "iterative admitted without protections")
+            require(math.isclose(iso_cost_from_row(report,case,row),tds,rel_tol=1e-10,abs_tol=1e-10),
+                    "iterative measured TDS arithmetic")
         eligible = admitted and math.isfinite(tds) and tds>=0 and math.isfinite(level) and abs(level-target)<=0.05
         require(bool(flags["eligible"])==eligible, "iterative eligibility")
         if i==0:
@@ -621,7 +656,8 @@ def verify_iso_iterative(report, case, cap, predictive, residual_priority=False)
     if verified:
         require(abs(finite(end,"fresh_lufs")-target)<=0.05 and finite(end,"fresh_tds")<anchor,
                 "iterative fresh constraint")
-        require(all(finite(end,k)>=0 for k in "TDSL"), "iterative fresh domain losses")
+        require(math.isclose(iso_cost_from_row(report,case,end),finite(end,"fresh_tds"),
+                             rel_tol=1e-10,abs_tol=1e-10), "iterative fresh TDS arithmetic")
     elapsed = int(end["elapsed_us"])
     require(elapsed>=0,"iterative elapsed")
     fresh_tds = finite(end,"fresh_tds") if verified else None
@@ -671,6 +707,7 @@ def parse_private_iso(report, case, cap, result, expected):
     guided=verify_iso_iterative(report,case,cap,predictive,residual_priority=True)
     require(predictive["verified"]==bool(result["engines"]["V3"]["verified"]),
             "private predictive terminal mismatch")
+    predictive["elapsed_us"]=control["v3_elapsed_us"]
     return {**out,"status":"measured","predictive":predictive,"shared_prefix_control":control,
             "iterative":iterative,"residual_guided":guided}
 
