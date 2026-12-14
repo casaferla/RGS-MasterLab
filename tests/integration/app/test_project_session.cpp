@@ -4,6 +4,7 @@
 #include "internal/rp_dc_review_candidate.hpp"
 #include "internal/rp_dc_review_coordinator.hpp"
 #include "internal/rp_dc_audition_entry.hpp"
+#include "internal/rp_dc_o2_review_readback.hpp"
 #include "internal/rp_dc_project_carrier.hpp"
 #include "internal/rp_dc_reopen_archive_request.hpp"
 #include "internal/rp_dc_reopen_source_dispatch.hpp"
@@ -12687,10 +12688,62 @@ void ProjectSessionTest::rpOrdinaryProjectCommitRetiresPreviewWithOneEpoch()
     const auto range=core::FrameRange::create(core::FrameIndex{2},core::FrameIndex{8});
     const auto block=core::FrameCount::create(3);
     QVERIFY(parameters&&range&&block);
+    QTRY_VERIFY(!session.previewController->native_work_outstanding());
+    // O2 preparation remains private and non-issuing. Exercise the
+    // real full-tap worker and exact result without any Project commit.
+    {
+        using C=RpDcO2ReviewContract;
+        using G=C::Gate;
+        using D=C::Disposition;
+        const auto initialEpoch=fanout.current_owner_snapshot()->epoch;
+        const auto full=raw->pcm->view().absolute_range();
+        QVERIFY(!RpDcCorrectionCandidate::capture_full_tap_explicit(session.selector,
+            session.source,fanout,1U,*parameters.value(),false));
+        QVERIFY(RpDcCorrectionCandidate::capture_full_tap_explicit(session.selector,
+            session.source,fanout,1U,*parameters.value(),true));
+        RpDcRepairCoordinator fullTap{session.selector,session.source,fanout,resources};
+        const auto measured=sample();
+        QVERIFY(fullTap.start(*parameters.value(),full,*block.value(),true,true,
+            app::offline::ProcessingProfile::balanced,true,measured,now));
+        QTRY_VERIFY((fullTap.poll(true),!fullTap.busy()));
+        const auto fullOffer=fullTap.current_offer();
+        QVERIFY(fullOffer);
+        const auto* material=fullTap.current();
+        QVERIFY(material&&material->full_native_tap()&&material->full_tap_readback());
+        QCOMPARE(material->scope(),full);
+        const auto inspect=RpDcO2ReviewReadback::capture(fullTap,*fullOffer,0.5);
+        QVERIFY(inspect&&inspect->current(fullTap));
+        QCOMPARE(inspect->revision(),fullOffer->revision());
+        QCOMPARE(inspect->owner_epoch(),initialEpoch);
+        QCOMPARE(inspect->scope(),full);
+        QCOMPARE(inspect->raw_digest(),rp_native_pcm_sha256_v1(raw->pcm->view()));
+        QCOMPARE(inspect->candidate_digest(),rp_native_pcm_sha256_v1(material->prepared_candidate()->view()));
+        QVERIFY(inspect->parameters()==*parameters.value());
+        QVERIFY(inspect->pair().numeric_change());
+        const C::Authority symbolic{G::pass,G::pass,G::pass};
+        const C::HardGates passing{G::pass,G::pass,G::pass,G::pass,G::pass,G::pass};
+        QVERIFY(inspect->assess(fullTap,true,{},{})==D::unresolved);
+        QVERIFY(inspect->assess(fullTap,false,symbolic,passing,C::Risk::low)==D::refused);
+        QVERIFY(inspect->assess(fullTap,true,symbolic,passing,C::Risk::low,
+            C::Benefit::positive_lower)==D::refused);
+        QVERIFY(inspect->assess(fullTap,true,symbolic,passing,C::Risk::bounded)==
+            D::prospective_review_required);
+        const auto wrongGain=RpDcO2ReviewReadback::capture(fullTap,*fullOffer,0.0);
+        QVERIFY(wrongGain&&wrongGain->assess(fullTap,true,symbolic,passing,C::Risk::low)==D::refused);
+        QVERIFY(session.selector.prepared_realization_snapshot()==before);
+        QVERIFY(session.selector.processed_realization_snapshot()==previousProcessed);
+        QCOMPARE(fanout.current_owner_snapshot()->epoch,initialEpoch);
+        fullTap.discard();
+        QVERIFY(!inspect->current(fullTap));
+        QVERIFY(inspect->assess(fullTap,true,symbolic,passing,C::Risk::low)==D::refused);
+        QVERIFY(!RpDcO2ReviewReadback::capture(fullTap,*fullOffer,0.5));
+        QVERIFY(session.selector.prepared_realization_snapshot()==before);
+    }
     bool mayListen=true;
     RpDcProductInterventionOwner intervention{session.project,session.selector,session.source,
         fanout,resources,session.transport,[&]{return mayListen;}};
     const auto activity=intervention.activity_signal();
+    session.previewController->bind_rp_intervention_activity(activity);
     const auto active=[&]{return activity->load(std::memory_order_acquire);};
     QVERIFY(!active());
     const auto& repair=intervention.repair_status();
@@ -12712,9 +12765,14 @@ void ProjectSessionTest::rpOrdinaryProjectCommitRetiresPreviewWithOneEpoch()
     QTRY_VERIFY((intervention.poll(),!intervention.worker_busy()));
     QVERIFY(active());
     QVERIFY(intervention.busy()); // ready offer retains exclusive admission
+    const auto previewRevision=session.previewController->preview_generation();
+    session.previewController->request_preview();
+    QCOMPARE(session.previewController->preview_generation(),previewRevision);
+    QVERIFY(!session.previewController->native_work_outstanding());
     QVERIFY(!prepare(true));
     const auto abandoned=repair.current_offer();
     QVERIFY(abandoned);
+    QVERIFY(!RpDcO2ReviewReadback::capture(repair,*abandoned,0.5)); // regional fixture excluded
     mayListen=false;
     QVERIFY(intervention.poll());
     QVERIFY(!intervention.busy());
