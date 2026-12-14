@@ -14,6 +14,7 @@ qt_add_qml_module(rgsml_ui
         qml/AutoHealAuditionSelector.qml
         qml/AutoHealOverviewHighlight.qml
         qml/AutoHealDiagram.qml
+        qml/AutoHealDc02Scene.qml
         qml/AutoHealIndicator.qml
         qml/CompressorEditor.qml
         qml/DspChainSelector.qml
