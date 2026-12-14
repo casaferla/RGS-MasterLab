@@ -13144,7 +13144,9 @@ void ProjectSessionTest::rpPairedTransportReusesSourceControlsWithoutCanonicalRe
         app::PlaybackTransportViewModel& view;
         std::shared_ptr<const int> lease=std::make_shared<const int>(0);
         bool allows{true},failStop{false};
-        unsigned commands{0},seeks{0},loopEdits{0};
+        unsigned commands{0},seeks{0},loopEdits{0},policyCommands{0};
+        bool automatic{true};
+        QString arm{QStringLiteral("with")};
         [[nodiscard]] bool owns_playback(const core::IAudioPlaybackService& service)const noexcept override
             {return &service==&sink;}
         [[nodiscard]] std::weak_ptr<const void> session_liveness()const noexcept override{return lease;}
@@ -13152,6 +13154,22 @@ void ProjectSessionTest::rpPairedTransportReusesSourceControlsWithoutCanonicalRe
             {return core::SampleRate::create(48000);}
         [[nodiscard]] core::Result<core::PlaybackSnapshot> snapshot()const override{return sink.snapshot();}
         [[nodiscard]] bool navigation_allowed()const override{return allows;}
+        [[nodiscard]] QVariantMap selector_snapshot()const override{
+            return {{QStringLiteral("ownerKey"),QStringLiteral("owner")},
+                {QStringLiteral("sessionKey"),QStringLiteral("9007199254740993")},
+                {QStringLiteral("arm"),arm},{QStringLiteral("automatic"),automatic},
+                {QStringLiteral("pending"),false}};
+        }
+        [[nodiscard]] core::Status request_toggle(const QString& owner,const QString& session,const QString& next)override{
+            if(owner!=QStringLiteral("owner")||session!=QStringLiteral("9007199254740993")||automatic)
+                return core::Status::failure(core::Error{core::ErrorCode::InvalidState,"TEST_STALE_KEY"});
+            ++policyCommands;arm=next;return core::Status::success();
+        }
+        [[nodiscard]] core::Status request_automatic(const QString& owner,const QString& session,bool next)override{
+            if(owner!=QStringLiteral("owner")||session!=QStringLiteral("9007199254740993"))
+                return core::Status::failure(core::Error{core::ErrorCode::InvalidState,"TEST_STALE_KEY"});
+            ++policyCommands;automatic=next;return core::Status::success();
+        }
         [[nodiscard]] core::Status command(Request request)override{
             ++commands;
             switch(request.action){
@@ -13214,6 +13232,14 @@ void ProjectSessionTest::rpPairedTransportReusesSourceControlsWithoutCanonicalRe
     QCOMPARE(pair.commands,0U);
     session.transport.playOrResume();
     QVERIFY(sink.state==State::PLAYING&&session.transport.is_playing());
+    const auto ownerKey=QStringLiteral("owner"),sessionKey=QStringLiteral("9007199254740993");
+    QVERIFY(!session.transport.requestPairedAuditionAutomatic(ownerKey,QStringLiteral("9007199254740994"),false));
+    QCOMPARE(pair.policyCommands,0U);
+    QVERIFY(session.transport.requestPairedAuditionAutomatic(ownerKey,sessionKey,false));
+    QVERIFY(!session.transport.paired_audition_selector().value(QStringLiteral("automatic")).toBool());
+    QVERIFY(session.transport.requestPairedAuditionToggle(ownerKey,sessionKey,QStringLiteral("without")));
+    QCOMPARE(session.transport.paired_audition_selector().value(QStringLiteral("arm")).toString(),QStringLiteral("without"));
+    QCOMPARE(pair.policyCommands,2U);
     QVERIFY(session.region.set_region(edited));
     QVERIFY(session.region.display_region()==edited);
     QCOMPARE(pair.loopEdits,1U);
@@ -13236,6 +13262,7 @@ void ProjectSessionTest::rpPairedTransportReusesSourceControlsWithoutCanonicalRe
     pair.failStop=false;
     session.transport.stop();
     QVERIFY(!session.transport.paired_audition_active());
+    QVERIFY(session.transport.paired_audition_selector().isEmpty());
     QVERIFY(sink.state==State::NO_SOURCE);
     QVERIFY(session.region.region()==saved&&session.region.display_region()==saved);
     QVERIFY(!session.region.loop_enabled()&&!session.region.display_loop_enabled());
