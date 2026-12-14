@@ -1542,6 +1542,10 @@ int main(int argc, char* argv[])
     autoMatchViewModel.bind_rp_diagnostic_activity(rpH1Coordinator.activity_signal());
     m18ExportViewModel.bind_rp_diagnostic_activity(rpH1Coordinator.activity_signal());
     privateTerminalRenderer.bind_rp_diagnostic_activity(rpH1Coordinator.activity_signal());
+    const auto rpDcActivity=std::make_shared<std::atomic<bool>>(false);
+    autoMatchViewModel.bind_rp_intervention_activity(rpDcActivity);
+    m18ExportViewModel.bind_rp_intervention_activity(rpDcActivity);
+    privateTerminalRenderer.bind_rp_intervention_activity(rpDcActivity);
     rgsml::app::internal::M21PrivateProductAnalysisCoordinator
         m21AnalysisCoordinator{
             m18Controllers,m18Fanout,auditionSelector,goldSelection,
@@ -1549,16 +1553,17 @@ int main(int argc, char* argv[])
             [&previewController] {
                 return previewController.published_preview_matches_current_bindings();
             },
-            [&autoMatchViewModel,&rpDcCoordinator,&rpH1Coordinator] {
-                return !autoMatchViewModel.busy()&&!rpDcCoordinator.busy()&&!rpH1Coordinator.busy();}};
+            [&autoMatchViewModel,&rpDcCoordinator,&rpH1Coordinator,rpDcActivity] {
+                return !rpDcActivity->load(std::memory_order_acquire)&&
+                    !autoMatchViewModel.busy()&&!rpDcCoordinator.busy()&&!rpH1Coordinator.busy();}};
     rgsml::app::RpDcAnalysisViewModel rpDcViewModel{rpDcCoordinator,
-        [&autoMatchViewModel,&m21AnalysisCoordinator,&playbackTransport,&m18ExportViewModel,&rpH1Coordinator]{
-            return !rpH1Coordinator.busy()&&!autoMatchViewModel.busy()&&!m21AnalysisCoordinator.busy()&&
+        [&autoMatchViewModel,&m21AnalysisCoordinator,&playbackTransport,&m18ExportViewModel,&rpH1Coordinator,rpDcActivity]{
+            return !rpDcActivity->load(std::memory_order_acquire)&&!rpH1Coordinator.busy()&&!autoMatchViewModel.busy()&&!m21AnalysisCoordinator.busy()&&
                 !m18ExportViewModel.export_in_progress()&&
                 rgsml::app::offline::transport_idle_for_concurrency(playbackTransport.playback_snapshot());
         }};
     // Native intervention composition only. No UI correction or consent
-    // entry until reverse exclusion against all Product owners is wired.
+    // entry until the complete Product admission boundary is qualified.
     // In particular, do not use transport-idle in this shared predicate:
     // the existing paired A/B owner must retain admission while playing.
     rgsml::app::internal::RpDcProductInterventionOwner rpDcIntervention{
@@ -1573,8 +1578,9 @@ int main(int argc, char* argv[])
                 !privateTerminalRenderer.native_work_outstanding()&&
                 privateTerminalRenderer.status()!=QStringLiteral("RENDERING")&&
                 !privateProductSession.monitoring_transaction_active()&&
-                !terminalMonitorViewModel.monitor_preparing()&&!terminalMonitorViewModel.monitor_cancelling();
-        }};
+                !terminalMonitorViewModel.monitor_preparing()&&!terminalMonitorViewModel.monitor_cancelling()&&
+                !terminalMonitorViewModel.monitor_exclusive();
+        },rpDcActivity};
     QTimer rpDcInterventionPollTimer;
     rpDcInterventionPollTimer.setInterval(125);
     if(rpRawPreview){
@@ -1900,7 +1906,7 @@ int main(int argc, char* argv[])
         QTimer::singleShot(0,&application,[&application,&sourceSelection,&auditionSelector,&rpRawSession,&rpEvidenceDirectory,
             evidenceWindow,evidenceShotDir,&rpH1Readout,
             rpH1Evidence,&rpH1Coordinator,&rpDcCoordinator,&m21AnalysisCoordinator,&m18Fanout,
-            &autoMatchViewModel,&m18ExportViewModel,&playbackTransport,&privateTerminalRenderer,&privateProductSession,&terminalMonitorViewModel]{
+            &autoMatchViewModel,&m18ExportViewModel,&playbackTransport,&privateTerminalRenderer,&privateProductSession,&terminalMonitorViewModel,rpDcActivity]{
             const auto& directory=*rpEvidenceDirectory;
             const auto createWav=[&](const QString& name,qint16 left,qint16 right){
                 const auto path=directory.filePath(name);
@@ -1993,7 +1999,7 @@ int main(int argc, char* argv[])
                  &rpH1Coordinator,&rpDcCoordinator,&m21AnalysisCoordinator,&autoMatchViewModel,
                  &m18ExportViewModel,&playbackTransport,&privateTerminalRenderer,&privateProductSession,
                  &terminalMonitorViewModel,evidenceWindow,evidenceShotDir,&rpH1Readout,
-                 newPrepared,newRaw,verify,previous=std::optional<H1Job>{},stable=0,settleAttempts=0]() mutable{
+                 newPrepared,newRaw,verify,rpDcActivity,previous=std::optional<H1Job>{},stable=0,settleAttempts=0]() mutable{
                 (void)rpRawSession.collect();
                 const auto snapshot=H1Job::capture(auditionSelector,sourceSelection,m18Fanout,1U,
                     newPrepared->view().absolute_range());
@@ -2020,7 +2026,8 @@ int main(int argc, char* argv[])
             // support below are test inputs, not Product policy/defaults.
             const bool idle=rgsml::app::offline::transport_idle_for_concurrency(
                 playbackTransport.playback_snapshot());
-            const bool admitted=!rpDcCoordinator.busy()&&!m21AnalysisCoordinator.busy()&&
+            const bool admitted=!rpDcActivity->load(std::memory_order_acquire)&&
+                !rpDcCoordinator.busy()&&!m21AnalysisCoordinator.busy()&&
                 !autoMatchViewModel.busy()&&!autoMatchViewModel.can_adopt()&&
                 !autoMatchViewModel.transfer_ready()&&!autoMatchViewModel.transfer_listening()&&
                 !m18ExportViewModel.export_in_progress()&&
