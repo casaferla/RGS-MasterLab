@@ -339,12 +339,15 @@ core::Status PlaybackTransportViewModel::bind_private_paired_controls(PairedAudi
     linkedPcmDomain_.reset();
     errorMessage_.clear();
     refresh();
+    // Attachment itself is a presentation change, even if an unusual
+    // service reports the same stopped labels as the preceding snapshot.
+    emit playbackChanged();
     return core::Status::success();
 }
 
 core::Status PlaybackTransportViewModel::detach_private_paired_controls(const PairedAuditionTransportPort& expected)
 {
-    if(QThread::currentThread()!=thread()||pairGate_!=&expected||!service_||
+    if(QThread::currentThread()!=thread()||pairRefreshActive_||pairGate_!=&expected||!service_||
        !expected.owns_playback(*service_))
         return core::Status::failure(core::Error{core::ErrorCode::InvalidState,"AH_PAIR_TRANSPORT_DETACH_OWNER"});
     const auto sink=service_->snapshot();
@@ -355,6 +358,7 @@ core::Status PlaybackTransportViewModel::detach_private_paired_controls(const Pa
     pairGate_=nullptr;pairLease_.reset();pairDisplayLoop_.reset();pairNavigation_=false;
     sampleRateHz_=0;linkedPcmDomain_.reset();errorMessage_.clear();
     refresh();
+    emit playbackChanged();
     return core::Status::success();
 }
 
@@ -371,7 +375,7 @@ core::Status PlaybackTransportViewModel::paired_command(PairedAuditionTransportP
     struct Reset final {bool& flag;~Reset(){flag=false;}} reset{pairCommandActive_};
     const auto result=pairGate_->command(request);
     if(!result)publish_failure(*result.error());
-    else errorMessage_.clear();
+    else if(!errorMessage_.isEmpty()){errorMessage_.clear();emit playbackChanged();}
     refresh();
     return result;
 }
