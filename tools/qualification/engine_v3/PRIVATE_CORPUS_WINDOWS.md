@@ -88,3 +88,7 @@ Normal private runs remain CI088 signed search. To enable the extra experiment, 
 
 ### CI090 synthetic-only iso-output research
 Private runner continues CI088 search with optional CI089 bank replay. CI090 new synthetic rows use anchor-level TDS projection with actual M19 level checking, not the retrospective common level in CI089. No change to private profiles; no additional operator runs required. A controlled V2 comparator is not yet available.
+
+
+### CI091 shared-prefix iso control
+Synthetic only. Same native probe prefix, scalar level solver, TDS objective and final hard gates, with measured-only combination replacing multidimensional TDS prediction. Not canonical V2. No new private runner option; no operator action required.
