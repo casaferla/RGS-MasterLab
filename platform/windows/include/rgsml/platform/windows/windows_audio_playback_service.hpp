@@ -109,6 +109,10 @@ public:
         std::uint64_t expected,InterventionTransportRequest request);
     [[nodiscard]] core::Result<InterventionTransportSnapshot>
     intervention_snapshot_if_owned(std::uint64_t expected) const;
+    // Read-only qualification of the last successfully retired finite
+    // installation, with no PCM or ordinary transport authority.
+    [[nodiscard]] core::Status revalidate_retired_intervention_device(
+        const InterventionDeviceBinding& expected);
     [[nodiscard]] core::Status prepare_pcm(
         audio::AudioBufferView source,
         std::shared_ptr<const void> lifetime,
