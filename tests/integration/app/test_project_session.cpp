@@ -12722,13 +12722,17 @@ void ProjectSessionTest::rpOrdinaryProjectCommitRetiresPreviewWithOneEpoch()
     QVERIFY(!RpOrdinaryProjectCommit::commit(session.project,repair,*offer,true));
     QCOMPARE(fanout.current_owner_snapshot()->epoch,epoch->epoch+1U);
 
-    // Real Project receipt seeds a native projection, with an explicit
-    // fixture-only mapping. No production visual mapping is asserted.
+    // Real Project receipt seeds only the reconciled scalar-subtraction
+    // mapping. No new correction admission is asserted.
     using namespace app::ah_insight;
-    const Mapping mapping{"fixture-dc","stored-dc"};
+    const auto mapping=RpDcAppliedReviewProjection::stored_dc_mapping();
     const Region region{2,8,1};
     QVERIFY(!RpDcAppliedReviewProjection::capture(*projectReceipt,session.project,
         session.selector,session.source,fanout,Mapping{}));
+    for(const auto& wrong:{Mapping{"DC-01","stored-dc"},Mapping{"DC-03","stored-dc"},
+        Mapping{"DC-11","stored-dc"},Mapping{"DC-02","O1"},Mapping{"DC-02","DSP"}})
+        QVERIFY(!RpDcAppliedReviewProjection::capture(*projectReceipt,session.project,
+            session.selector,session.source,fanout,wrong));
     auto seeded=RpDcAppliedReviewProjection::capture(*projectReceipt,session.project,
         session.selector,session.source,fanout,mapping);
     QVERIFY(seeded);
@@ -12740,6 +12744,11 @@ void ProjectSessionTest::rpOrdinaryProjectCommitRetiresPreviewWithOneEpoch()
     QVERIFY(loopPlan&&loopPlan->first==1&&loopPlan->end==10&&loopPlan->install_loop);
     const auto marker=seeded->snapshot(true);
     QVERIFY(marker.value(QStringLiteral("canAudition")).toBool());
+    QCOMPARE(marker.value(QStringLiteral("diagramId")).toString(),QStringLiteral("DC-02"));
+    QCOMPARE(marker.value(QStringLiteral("interventionCode")).toString(),QStringLiteral("stored-dc"));
+    QCOMPARE(marker.value(QStringLiteral("visualKey")).toString(),QStringLiteral("dc-stored-offset-v2"));
+    QCOMPARE(marker.value(QStringLiteral("displayCode")).toString(),QStringLiteral("DSP"));
+    QCOMPARE(marker.value(QStringLiteral("stage")).toString(),QStringLiteral("applied"));
     QVERIFY(marker.value(QStringLiteral("first")).toDouble()>0.0);
     QVERIFY(marker.value(QStringLiteral("end")).toDouble()<1.0);
     QVERIFY(seeded->matches(seeded->owner_key(),seeded->revision_key(),seeded->instance_key()));
