@@ -397,6 +397,7 @@ private slots:
     void rpProjectReplacementRequiresOrdinaryParkedOwner();
     void rpRestorePhysicalEpochAdmitsOnePreparedChild();
     void rpOrdinaryProjectCommitRetiresPreviewWithOneEpoch();
+    void rpPairedTransportReusesSourceControlsWithoutCanonicalRegionMutation();
     void m12LinkedTicketCannotSaveManualOnlyAndOrdinaryOpenRevokes();
     void m13FreshProtectedPopulationUsesActualNotPredictedCandidate();
     void m12RealProductAtomicMaterializationUndoRedoAndSaveAs_data();
@@ -13130,6 +13131,131 @@ void ProjectSessionTest::rpOrdinaryProjectCommitRetiresPreviewWithOneEpoch()
     QVERIFY(!review.start(*finalUndo,nullptr,*block.value(),true,true,true,
         app::offline::ProcessingProfile::balanced,lastSample,now));
     QVERIFY(projection.review_trash().empty());
+}
+
+void ProjectSessionTest::rpPairedTransportReusesSourceControlsWithoutCanonicalRegionMutation()
+{
+    using Port=app::PairedAuditionTransportPort;
+    using State=core::PlaybackState;
+    struct TestPort final:Port{
+        TestPort(FakePlaybackService& sink,app::PlaybackTransportViewModel& view)
+            :sink(sink),view(view){}
+        FakePlaybackService& sink;
+        app::PlaybackTransportViewModel& view;
+        std::shared_ptr<const int> lease=std::make_shared<const int>(0);
+        bool allows{true},failStop{false};
+        unsigned commands{0},seeks{0},loopEdits{0};
+        [[nodiscard]] bool owns_playback(const core::IAudioPlaybackService& service)const noexcept override
+            {return &service==&sink;}
+        [[nodiscard]] std::weak_ptr<const void> session_liveness()const noexcept override{return lease;}
+        [[nodiscard]] core::Result<core::SampleRate> source_rate()const override
+            {return core::SampleRate::create(48000);}
+        [[nodiscard]] core::Result<core::PlaybackSnapshot> snapshot()const override{return sink.snapshot();}
+        [[nodiscard]] bool navigation_allowed()const override{return allows;}
+        [[nodiscard]] core::Status command(Request request)override{
+            ++commands;
+            switch(request.action){
+            case Action::play:return sink.play();
+            case Action::pause:return sink.pause();
+            case Action::seek:++seeks;return sink.seek(request.frame);
+            case Action::set_loop:++loopEdits;return sink.set_loop(request.loop);
+            case Action::stop:{
+                if(failStop)return core::Status::failure(core::Error{
+                    core::ErrorCode::IoFailure,"TEST_PAIRED_STOP_REFUSED"});
+                const auto cleared=sink.clear();
+                if(!cleared)return cleared;
+                const auto detached=view.detach_private_paired_controls(*this);
+                if(detached)lease.reset();
+                return detached;
+            }}
+            return core::Status::failure(core::Error{core::ErrorCode::InvalidState,"TEST_UNKNOWN_COMMAND"});
+        }
+    };
+    Session session;
+    const auto frames=*core::FrameCount::create(256).value();
+    const auto rate=*core::SampleRate::create(48000).value();
+    const auto range=[](std::int64_t a,std::int64_t b){
+        return *core::FrameRange::create(core::FrameIndex{a},core::FrameIndex{b}).value();
+    };
+    const auto saved=range(3,10),initial=range(20,40),edited=range(30,60);
+    session.region.source_committed(frames,rate);
+    session.region.set_waveform_ready(true);
+    QVERIFY(session.region.set_region(saved));
+    QVERIFY(!session.region.loop_enabled());
+    unsigned canonicalAdmissions=0;
+    session.region.set_private_m18_region_mutation_admission([&](const char*){
+        ++canonicalAdmissions;
+        return core::Status::failure(core::Error{core::ErrorCode::InvalidState,"TEST_CANONICAL_REGION_LOCK"});
+    });
+    QSignalSpy canonical(&session.region,&app::AuditionRegionViewModel::changed);
+    QSignalSpy presentation(&session.region,&app::AuditionRegionViewModel::presentationChanged);
+    auto& sink=*session.observed;
+    sink.state=State::STOPPED;sink.duration=frames;sink.loop=initial;sink.position=initial.begin();
+    TestPort pair{sink,session.transport},alien{sink,session.transport};
+    QVERIFY(session.transport.bind_private_paired_controls(pair));
+    QVERIFY(session.transport.paired_audition_active());
+    QVERIFY(!session.transport.bind_private_paired_controls(alien));
+    QVERIFY(!session.transport.detach_private_paired_controls(alien));
+    QVERIFY(!session.transport.detach_private_paired_controls(pair));
+    QVERIFY(session.transport.can_play()&&session.transport.can_stop());
+    QVERIFY(!session.transport.linked_activity_source_rate());
+    QVERIFY(session.region.region()==saved&&!session.region.loop_enabled());
+    QVERIFY(session.region.display_region()==initial&&session.region.display_loop_enabled());
+    QCOMPARE(session.region.start_frame_text(),QStringLiteral("20"));
+    QCOMPARE(session.region.end_frame_text(),QStringLiteral("40"));
+    QVERIFY(!session.region.can_loop());
+    QVERIFY(!session.region.clear_region());
+    QVERIFY(!session.region.set_loop_enabled(false));
+    QVERIFY(session.region.set_loop_enabled(true));
+    QVERIFY(!session.transport.stop_and_clear());
+    QVERIFY(!session.transport.seek_target_frame(core::FrameIndex{5}));
+    QVERIFY(!session.transport.set_loop_source_range(saved));
+    QVERIFY(!session.transport.set_loop_reference_range(saved));
+    QCOMPARE(pair.commands,0U);
+    session.transport.playOrResume();
+    QVERIFY(sink.state==State::PLAYING&&session.transport.is_playing());
+    QVERIFY(session.region.set_region(edited));
+    QVERIFY(session.region.display_region()==edited);
+    QCOMPARE(pair.loopEdits,1U);
+    QCOMPARE(pair.seeks,0U); // hot loop edits must never cause a second seek
+    QVERIFY(session.region.seek(core::FrameIndex{35}));
+    QCOMPARE(pair.seeks,1U);
+    QCOMPARE(session.transport.position_frames(),qint64(35));
+    session.transport.pause();
+    QVERIFY(session.transport.is_paused());
+    pair.allows=false;
+    const auto commands=pair.commands;
+    session.transport.playOrResume();
+    QVERIFY(!session.region.set_region(initial));
+    QCOMPARE(pair.commands,commands);
+    QVERIFY(session.transport.can_stop());
+    pair.failStop=true;
+    session.transport.stop();
+    QVERIFY(session.transport.paired_audition_active());
+    QVERIFY(sink.state==State::PAUSED);
+    pair.failStop=false;
+    session.transport.stop();
+    QVERIFY(!session.transport.paired_audition_active());
+    QVERIFY(sink.state==State::NO_SOURCE);
+    QVERIFY(session.region.region()==saved&&session.region.display_region()==saved);
+    QVERIFY(!session.region.loop_enabled()&&!session.region.display_loop_enabled());
+    QCOMPARE(canonicalAdmissions,0U);
+    QCOMPARE(canonical.count(),0);
+    QVERIFY(presentation.count()>0);
+    // Expired liveness blocks even Stop rather than falling through to
+    // an ordinary service command or dereferencing a dead controller.
+    sink.state=State::STOPPED;sink.duration=frames;sink.loop=initial;sink.position=initial.begin();
+    TestPort expired{sink,session.transport};
+    QVERIFY(session.transport.bind_private_paired_controls(expired));
+    expired.lease.reset();
+    const auto genericStops=sink.stopCalls;
+    session.transport.stop();
+    QCOMPARE(expired.commands,0U);
+    QCOMPARE(sink.stopCalls,genericStops);
+    QVERIFY(session.transport.paired_audition_active());
+    QVERIFY(!session.transport.stop_and_clear());
+    QVERIFY(sink.clear()); // fixture's exact external owner retires
+    QVERIFY(session.transport.detach_private_paired_controls(expired));
 }
 
 void ProjectSessionTest::rpRestorePhysicalEpochAdmitsOnePreparedChild()
