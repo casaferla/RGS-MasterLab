@@ -773,11 +773,28 @@ void MasteringPreviewControllerTest::testStaleJobRejection()
         return render::render_preview(*request.value(), *reg.value());
     });
 
+    const auto activity=std::make_shared<std::atomic<bool>>(true);
+    controller.bind_rp_intervention_activity(activity);
+    const auto initial=controller.preview_generation();
+    controller.request_preview();
+    QCOMPARE(controller.preview_generation(),initial);
+    QVERIFY(!controller.native_work_outstanding());
+    activity->store(false,std::memory_order_release);
     // 1. Trigger Job 1
     controller.request_preview();
+    QVERIFY(controller.native_work_outstanding());
 
     QTRY_VERIFY_WITH_TIMEOUT(executorCalls.load()>=1,3000);
 
+    // A competing request must not cancel the actual worker or consume a
+    // generation while RP owns the admission lane.
+    activity->store(true,std::memory_order_release);
+    const auto first=controller.preview_generation();
+    controller.request_preview();
+    QCOMPARE(controller.preview_generation(),first);
+    QCOMPARE(executorCalls.load(),1);
+    QVERIFY(controller.native_work_outstanding());
+    activity->store(false,std::memory_order_release);
     // 2. Trigger Job 2 (advances generation)
     controller.request_preview();
 
@@ -793,6 +810,7 @@ void MasteringPreviewControllerTest::testStaleJobRejection()
     }
 
     QCOMPARE(controller.preview_status(), QStringLiteral("READY"));
+    QTRY_VERIFY(!controller.native_work_outstanding());
     QCOMPARE(controller.stale_results_discarded(), 1U);
     QCOMPARE(publishedGenerations.size(), std::size_t{1});
 }
