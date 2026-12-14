@@ -4,6 +4,7 @@
 #include <rgsml/core/audio_playback_service.hpp>
 #include <rgsml/core/resource_reference.hpp>
 #include "terminal_source_transport_port.hpp"
+#include "paired_audition_transport_port.hpp"
 
 #include <QObject>
 #include <QString>
@@ -20,6 +21,7 @@ namespace internal { class RpDcReviewCoordinator; }
 class PlaybackTransportViewModel final : public QObject {
     Q_OBJECT
     Q_PROPERTY(bool playbackAvailable READ playback_available NOTIFY playbackChanged)
+    Q_PROPERTY(bool pairedAuditionActive READ paired_audition_active NOTIFY playbackChanged)
     Q_PROPERTY(QString stateLabel READ state_label NOTIFY playbackChanged)
     Q_PROPERTY(bool isPlaying READ is_playing NOTIFY playbackChanged)
     Q_PROPERTY(bool isPaused READ is_paused NOTIFY playbackChanged)
@@ -86,6 +88,14 @@ public:
     // into a manual SOURCE session, or cleared by a later handoff.
     [[nodiscard]] core::Status detach_private_terminal_source_controls(
         const TerminalSourceTransportPort& expected);
+    // Private paired route: mutually exclusive with M17 and ordinary
+    // PCM; exact owner may detach only after confirmed sink retirement.
+    [[nodiscard]] core::Status bind_private_paired_controls(PairedAuditionTransportPort& gate);
+    [[nodiscard]] core::Status detach_private_paired_controls(const PairedAuditionTransportPort& expected);
+    [[nodiscard]] bool paired_audition_active()const noexcept{return pairGate_!=nullptr;}
+    [[nodiscard]] std::optional<core::FrameRange> paired_audition_loop()const noexcept{return pairDisplayLoop_;}
+    [[nodiscard]] bool paired_navigation_available()const noexcept{return pairNavigation_;}
+    [[nodiscard]] core::Status set_paired_audition_loop(core::FrameRange loop);
     using SourceDisplaySnapshot = TerminalSourceTransportPort::DisplaySnapshot;
     // UI-only: NOT an M16 sink-consumption or RealizationId certificate.
     [[nodiscard]] core::Result<SourceDisplaySnapshot>
@@ -116,6 +126,8 @@ signals:
 private:
     friend class internal::RpDcReviewCoordinator;
     void refresh();
+    void refresh_paired();
+    [[nodiscard]] core::Status paired_command(PairedAuditionTransportPort::Request request);
     void publish_failure(const core::Error& error);
     [[nodiscard]] QString format_frames(qint64 frames) const;
 
@@ -126,6 +138,12 @@ private:
     bool sourceDerivedActive_{true};
     TerminalSourceTransportPort* terminalGate_{nullptr};
     std::weak_ptr<const void> terminalLease_;
+    PairedAuditionTransportPort* pairGate_{nullptr};
+    std::weak_ptr<const void> pairLease_;
+    std::optional<core::FrameRange> pairDisplayLoop_;
+    bool pairNavigation_{false};
+    bool pairCommandActive_{false};
+    bool pairRefreshActive_{false};
     QTimer refreshTimer_;
     core::PlaybackState state_{core::PlaybackState::NO_SOURCE};
     qint64 positionFrames_{0};
