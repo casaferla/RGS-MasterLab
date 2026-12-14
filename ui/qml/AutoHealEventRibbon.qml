@@ -14,6 +14,42 @@ Item {
     // carries the exact opaque run/revision/instance keys.
     property string auditionOwnerKey: ""
     property var auditionSelection: null
+    // Optional single-DC receipt projection. Existing synthetic/general
+    // event operations remain independent; no catalog-driven seeding.
+    property bool useNativeDcSnapshot: false
+    property var nativeDcSnapshot: null
+    readonly property bool nativeDcCurrent: useNativeDcSnapshot && !!nativeDcSnapshot
+        && auditionOwnerKey.length>0 && nativeDcSnapshot.ownerKey===auditionOwnerKey
+        && typeof nativeDcSnapshot.revisionKey==="string" && nativeDcSnapshot.revisionKey.length>0
+        && typeof nativeDcSnapshot.instanceKey==="string" && nativeDcSnapshot.instanceKey.length>0
+        && nativeDcSnapshot.stage==="applied" && nativeDcSnapshot.diagramId==="DC-02"
+        && nativeDcSnapshot.interventionCode==="stored-dc"
+        && nativeDcSnapshot.visualKey==="dc-stored-offset-v2" && nativeDcSnapshot.displayCode==="DSP"
+    property string nativePresentedKey: ""
+    function reconcileNativeDc() {
+        if (!initialized || !useNativeDcSnapshot) return
+        if (!nativeDcCurrent) {
+            // Keep only the exact existing cancel target during a stale
+            // drain; the scene itself is withdrawn immediately.
+            if (nativeDcSnapshot && nativeDcSnapshot.busy===true && nativeDcSnapshot.canCancel===true
+                    && nativeDcSnapshot.ownerKey===auditionOwnerKey
+                    && nativeDcSnapshot.instanceKey===selectedId && nativePresentedKey.length>0) return
+            resetEntries()
+            nativePresentedKey=""
+            return
+        }
+        const key=nativeDcSnapshot.ownerKey+"/"+nativeDcSnapshot.revisionKey+"/"+nativeDcSnapshot.instanceKey
+        if (nativePresentedKey===key && pageCount===1 && currentId===nativeDcSnapshot.instanceKey) return
+        resetEntries()
+        if (appendEntry(nativeDcSnapshot.instanceKey,nativeDcSnapshot.diagramId,
+                        nativeDcSnapshot.title,false)) nativePresentedKey=key
+    }
+    onNativeDcSnapshotChanged: reconcileNativeDc()
+    onAuditionOwnerKeyChanged: reconcileNativeDc()
+    onUseNativeDcSnapshotChanged: {
+        if (useNativeDcSnapshot) reconcileNativeDc()
+        else if (nativePresentedKey.length>0) { resetEntries(); nativePresentedKey="" }
+    }
     signal auditionRequested(string ownerKey,string revisionKey,string instanceKey)
     signal auditionCancelRequested(string ownerKey,string revisionKey,string instanceKey)
     readonly property bool auditionSelectionMatches: !!auditionSelection
@@ -57,7 +93,7 @@ Item {
     property bool animateDisplacement: false
     property bool resetting: false
     property bool initialized: false
-    Component.onCompleted: initialized=true
+    Component.onCompleted: { initialized=true; reconcileNativeDc() }
     readonly property bool expelling: exitingId.length > 0
     // Opaque strings preserve full native 64-bit instance identities.
     function indexOf(instanceId) {
@@ -264,7 +300,13 @@ Item {
                         anchors.fill: parent
                         instanceId: parent.instanceId
                         diagramId: parent.diagramId
-                        titleText: parent.titleText
+                        titleText: root.useNativeDcSnapshot && !root.nativeDcCurrent ? "Returning to source" : parent.titleText
+                        interventionCode: root.nativeDcCurrent && root.nativeDcSnapshot.instanceKey===parent.instanceId
+                            ? root.nativeDcSnapshot.interventionCode : ""
+                        displayCode: root.nativeDcCurrent && root.nativeDcSnapshot.instanceKey===parent.instanceId
+                            ? root.nativeDcSnapshot.displayCode : ""
+                        visualKey: root.nativeDcCurrent && root.nativeDcSnapshot.instanceKey===parent.instanceId
+                            ? root.nativeDcSnapshot.visualKey : ""
                         accent: root.accent
                         breath: root.breath
                         dynamicActive: parent.dynamicActive
