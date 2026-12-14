@@ -12754,18 +12754,29 @@ void ProjectSessionTest::rpOrdinaryProjectCommitRetiresPreviewWithOneEpoch()
     QVERIFY(seeded->matches(seeded->owner_key(),seeded->revision_key(),seeded->instance_key()));
     QVERIFY(!seeded->matches(seeded->owner_key(),QStringLiteral("1"),seeded->instance_key()));
 
-    // Exercise the new selection-to-worker lifecycle against the actual
+    // Exercise the Product-facing lifetime owner against the actual
     // applied receipt; this fixture's fake sink MUST refuse Windows bind.
+    bool mayListen=true;
+    RpDcProductReviewOwner reviewOwner{session.project,session.selector,session.source,
+        fanout,resources,session.transport,[&]{return mayListen;}};
+    QVERIFY(reviewOwner.snapshot().isEmpty());
+    QVERIFY(reviewOwner.owner_key().isEmpty());
+    QVERIFY(!reviewOwner.poll());
+    QVERIFY(!reviewOwner.cancel(seeded->owner_key(),seeded->revision_key(),seeded->instance_key()));
     {
-        bool mayListen=true;
         Session unrelated;
         QVERIFY(!RpDcAuditionEntry::create(*projectReceipt,session.project,session.selector,
             session.source,fanout,resources,unrelated.transport,mapping,[&]{return mayListen;}));
         QVERIFY(!RpDcAuditionEntry::create(*projectReceipt,unrelated.project,session.selector,
             session.source,fanout,resources,unrelated.transport,mapping,[&]{return mayListen;}));
-        auto entry=RpDcAuditionEntry::create(*projectReceipt,session.project,session.selector,
-            session.source,fanout,resources,session.transport,mapping,[&]{return mayListen;});
-        QVERIFY(entry);
+        RpDcProductReviewOwner alien{session.project,session.selector,session.source,
+            fanout,resources,unrelated.transport,[&]{return mayListen;}};
+        QVERIFY(!alien.adopt(*projectReceipt));
+        QVERIFY(alien.owner_key().isEmpty());
+        QVERIFY(reviewOwner.adopt(*projectReceipt));
+        QVERIFY(!reviewOwner.adopt(*projectReceipt));
+        QCOMPARE(reviewOwner.owner_key(),seeded->owner_key());
+        auto* entry=&reviewOwner;
         QVERIFY(!entry->snapshot().value(QStringLiteral("canAudition")).toBool());
         session.region.source_committed(raw->pcm->view().frame_count(),raw->pcm->view().format().sample_rate());
         session.region.set_waveform_ready(true);
@@ -12788,6 +12799,8 @@ void ProjectSessionTest::rpOrdinaryProjectCommitRetiresPreviewWithOneEpoch()
         QCOMPARE(fanout.current_owner_snapshot()->epoch,startEpoch);
         QVERIFY(startEntry(seeded->revision_key(),true));
         QVERIFY(entry->busy());
+        QVERIFY(!entry->adopt(*projectReceipt));
+        QCOMPARE(entry->owner_key(),seeded->owner_key());
         QVERIFY(!entry->snapshot().value(QStringLiteral("canAudition")).toBool());
         QVERIFY(entry->snapshot().value(QStringLiteral("canCancel")).toBool());
         QVERIFY(!entry->cancel(seeded->owner_key(),QStringLiteral("1"),seeded->instance_key()));
@@ -12795,6 +12808,8 @@ void ProjectSessionTest::rpOrdinaryProjectCommitRetiresPreviewWithOneEpoch()
         QVERIFY(entry->state()==RpDcAuditionEntry::State::refused);
         QVERIFY(entry->snapshot().value(QStringLiteral("startRefused")).toBool());
         QVERIFY(entry->snapshot().value(QStringLiteral("returnRestored")).toBool());
+        QVERIFY(!entry->adopt(*projectReceipt));
+        QVERIFY(entry->snapshot().value(QStringLiteral("startRefused")).toBool());
         QVERIFY(session.selector.active_target()==app::AuditionTarget::RAW);
         QCOMPARE(session.transport.position_frames(),qint64(4));
         QCOMPARE(session.observed->playCalls,playCalls);
@@ -12911,6 +12926,12 @@ void ProjectSessionTest::rpOrdinaryProjectCommitRetiresPreviewWithOneEpoch()
         session.source,fanout,*candidate,*materialized.value(),projection,history,true,&continuation));
     QVERIFY(continuation);
     QVERIFY(!projectReceipt->current(session.project,session.selector,session.source,fanout));
+    QVERIFY(reviewOwner.snapshot().isEmpty());
+    QVERIFY(reviewOwner.owner_key().isEmpty());
+    QVERIFY(reviewOwner.poll());
+    QVERIFY(!reviewOwner.state());
+    QVERIFY(!reviewOwner.poll());
+    QVERIFY(!reviewOwner.adopt(*projectReceipt));
     QVERIFY(!RpDcAppliedReviewProjection::capture(*projectReceipt,session.project,
         session.selector,session.source,fanout,mapping));
     QVERIFY(!candidate->audition_pair_current(session.selector,session.source,fanout,
