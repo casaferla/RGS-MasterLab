@@ -850,6 +850,11 @@ public:
                 if(compared)retiredInterventionDevice_=std::move(interventionDevice_);
                 interventionOwner_=0;interventionDevice_.reset();interventionDeviceRevoked_=false;
                 refresh_retired_intervention_device();
+            }else if(interventionDevice_){
+                // A failed retirement is not a healthy comparison. A
+                // later successful retry may release leases but cannot
+                // reconstruct the witness for this installation.
+                interventionDeviceRevoked_=true;
             }
             return cleared;
         }
