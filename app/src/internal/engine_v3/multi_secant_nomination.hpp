@@ -1,5 +1,6 @@
 #pragma once
 #include "joint_secant_nomination.hpp"
+#include "iso_loudness_projection.hpp"
 
 namespace rgsml::app::l3_automatch::engine_v3 {
 
@@ -14,6 +15,7 @@ struct MultiSecantNomination final {
     // Raw domain losses and Fixed normalizers at the nominated point.
     // Diagnostics only: never change the ranking or the host budget.
     std::array<std::optional<double>,4> projected_domain_loss{},fixed_domain_loss{};
+    std::optional<double> iso_target_lufs{},iso_predicted_lufs{},iso_best_tds{},iso_predicted_tds{};
     [[nodiscard]] constexpr bool authorizes_apply()const noexcept{return false;}
 };
 
@@ -123,7 +125,8 @@ struct MultiSecantNomination final {
     const canonical::HostReceiptStore<canonical::NativeDraftQualification>& receipts,
     const std::vector<std::string>& tickets,const std::atomic<bool>* cancellation=nullptr,
     const std::vector<int>& signs={},const std::vector<m10_frozen::ExactCacheBytes>& excluded={},
-    const MultiSecantNomination* feedback=nullptr,const std::string& feedback_ticket={},bool retain_p2=false,bool edit_drive=false) {
+    const MultiSecantNomination* feedback=nullptr,const std::string& feedback_ticket={},bool retain_p2=false,bool edit_drive=false,
+    bool iso_level=false) {
     namespace c=canonical;
     const auto stopped=[&]{return cancellation&&cancellation->load(std::memory_order_acquire);};
     const auto n=inventory.bindings.size();
@@ -133,12 +136,13 @@ struct MultiSecantNomination final {
     const auto gate=m11_frozen::assess_native_fixed_targets(fixed,context.amount,context.requested);
     if(!current||!current->matches(context)||!gate.valid_current)return {};
     const auto allowed=c::direct_endpoint_permissions(permissions,gate.corrective);
+    if(iso_level&&(feedback||signs.size()!=n||retain_p2||edit_drive))return {};
     const auto graphs=multi_secant_probes(baseline,center,inventory,radii,signs);
     if(!graphs)return {};
     const auto fixedCost=m10_frozen::diagnostic_native_target_loss(fixed,fixed.measured_fixed,context.amount,gate.corrective);
     if(!fixedCost.valid_measured())return {};
     std::vector<ReceiptBindingLedger> ledgers;
-    std::vector<double> actual;
+    std::vector<double> actual,levels;
     for(std::size_t i=0;i<graphs->size();++i){
         if(stopped()||!multi_secant_retained_p2_allowed(baseline,(*graphs)[i],inventory,permissions,retain_p2,edit_drive)||
            !c::direct_endpoint_candidate_permitted(baseline,(*graphs)[i],allowed,gate.corrective))return {};
@@ -149,6 +153,14 @@ struct MultiSecantNomination final {
         if(!l)return {};
         const auto cost=m10_frozen::balanced_native_target_loss(fixedCost,l->ledger.authoritative_cost);
         if(!cost)return {};
+        if(iso_level){
+            const auto receipt=receipts.find_unique([&](const auto& observed){
+                return observed.ticket==tickets[i]&&observed.candidate_identity==(*graphs)[i].candidate_identity&&
+                    observed.context&&observed.context->matches(context)&&observed.admissible_diagnostic();
+            });
+            if(!receipt||!receipt->integrated_lufs||!std::isfinite(*receipt->integrated_lufs))return {};
+            levels.push_back(*receipt->integrated_lufs);
+        }
         actual.push_back(*cost);ledgers.push_back(std::move(*l));
     }
     std::optional<ReceiptBindingLedger> feedback_ledger;
@@ -263,8 +275,33 @@ struct MultiSecantNomination final {
     const auto bestIt=std::min_element(actual.begin(),actual.end());
     double best=*bestIt;
     std::vector<double> incumbent(n,0.0);
-    const auto bestIndex=static_cast<std::size_t>(std::distance(actual.begin(),bestIt));
-    if(bestIndex)incumbent[bestIndex-1U]=signs.empty()?1.0:static_cast<double>(signs[bestIndex-1U]);
+    auto bestIndex=static_cast<std::size_t>(std::distance(actual.begin(),bestIt));
+    std::vector<double> level_slopes;
+    std::optional<std::size_t> gain_axis;
+    double best_iso=0.0;
+    if(iso_level){
+        for(std::size_t j=0;j<n;++j){
+            level_slopes.push_back((levels[j+1U]-levels[0])*static_cast<double>(signs[j]));
+            if(inventory.bindings[j].request.slot==c::Slot::input_gain&&
+               inventory.bindings[j].request.field==m09_frozen::NativeField::gain_db){
+                if(gain_axis)return {};
+                gain_axis=j;
+            }
+        }
+        if(!gain_axis||std::abs(level_slopes[*gain_axis])<1e-6)return {};
+        const auto anchor_cost=iso_tds_cost(fixedCost.domain_loss,ledgers.front().ledger.authoritative_cost.domain_loss);
+        if(!anchor_cost)return {};
+        bestIndex=0U;best_iso=*anchor_cost;
+        // An observed point may be eligible within tolerance, not exactly
+        // on the linear iso-level surface. Use it as benchmark, start
+        // continuous projection from the exact anchor (zero fractions).
+        for(std::size_t i=1;i<actual.size();++i){
+            const auto value=iso_tds_cost(fixedCost.domain_loss,ledgers[i].ledger.authoritative_cost.domain_loss);
+            if(!value)return {};
+            if(iso_level_within(levels[i],levels[0])&&*value<best_iso){bestIndex=i;best_iso=*value;}
+        }
+        best=actual[bestIndex];
+    }else if(bestIndex)incumbent[bestIndex-1U]=signs.empty()?1.0:static_cast<double>(signs[bestIndex-1U]);
     if(feedback_ledger){
         std::array<std::optional<double>,4> reconstructed{};
         const auto cost=score(feedback->fractions,&reconstructed);
@@ -283,6 +320,7 @@ struct MultiSecantNomination final {
     for(std::size_t sweep=0;sweep<2U;++sweep){
         bool improved=false;
         for(std::size_t j=0;j<n;++j){
+            if(iso_level&&j==*gain_axis)continue;
             auto next=incumbent;
             for(int step=-4;step<=4;++step){
                 if(stopped())return {};
@@ -290,12 +328,20 @@ struct MultiSecantNomination final {
                 // For a reflected probe, keep the search on its measured side.
                 // The opposite full-radius endpoint failed admission.
                 if(!signs.empty()&&signs[j]<0&&trial[j]>0.0)continue;
+                if(iso_level){
+                    const auto projected=iso_project_gain(trial,level_slopes,signs,*gain_axis,levels[0],levels[0]);
+                    if(!projected)continue;
+                    trial=*projected;
+                }
                 if(trial==incumbent)continue;
                 ++projections;
                 std::array<std::optional<double>,4> projected_domains{};
                 const auto predicted=score(trial,&projected_domains);
                 if(!predicted){++refused;continue;}
-                if(*predicted+1e-12>=(selected?selected->predicted:best))continue;
+                const auto tds=iso_level?iso_tds_cost(fixedCost.domain_loss,projected_domains):std::optional<double>{};
+                if(iso_level){
+                    if(!tds||*tds+1e-12>=(selected?*selected->iso_predicted_tds:best_iso))continue;
+                }else if(*predicted+1e-12>=(selected?selected->predicted:best))continue;
                 auto draft=multi_secant_draft(baseline,center,inventory,radii,trial);
                 if(!draft||!multi_secant_retained_p2_allowed(baseline,*draft,inventory,permissions,retain_p2,edit_drive)||
                    !c::direct_endpoint_candidate_permitted(baseline,*draft,allowed,gate.corrective)||
@@ -304,6 +350,13 @@ struct MultiSecantNomination final {
                 next=trial;improved=true;
                 selected=MultiSecantNomination{std::move(*draft),trial,best,*predicted,0U,0U,counts,
                     projected_domains,fixedCost.domain_loss};
+                if(iso_level){
+                    double predicted_level=levels[0];
+                    for(std::size_t k=0;k<n;++k)predicted_level+=trial[k]*level_slopes[k];
+                    if(!iso_level_within(predicted_level,levels[0]))return {};
+                    selected->iso_target_lufs=levels[0];selected->iso_predicted_lufs=predicted_level;
+                    selected->iso_best_tds=best_iso;selected->iso_predicted_tds=*tds;
+                }
             }
             incumbent=std::move(next);
         }
