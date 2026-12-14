@@ -398,6 +398,8 @@ private slots:
     void rpDcPrototypeArchiveRoundtrip();
     void rpProjectReplacementRequiresOrdinaryParkedOwner();
     void rpRestorePhysicalEpochAdmitsOnePreparedChild();
+    void rpDcO2P1FullTapPrivateQualification_data();
+    void rpDcO2P1FullTapPrivateQualification();
     void rpOrdinaryProjectCommitRetiresPreviewWithOneEpoch();
     void rpPairedTransportReusesSourceControlsWithoutCanonicalRegionMutation();
     void m12LinkedTicketCannotSaveManualOnlyAndOrdinaryOpenRevokes();
@@ -12633,6 +12635,139 @@ m12LinkedTicketCannotSaveManualOnlyAndOrdinaryOpenRevokes()
     QCOMPARE(reopened.value()->document().chains.size(),std::size_t{1});
     QCOMPARE(reopened.value()->document().chains.front().segment,
              std::string("MANUAL"));
+}
+
+void ProjectSessionTest::rpDcO2P1FullTapPrivateQualification_data()
+{
+    QTest::addColumn<int>("rate");
+    QTest::addColumn<int>("channels");
+    QTest::addColumn<int>("frames");
+    for(const int rate:{44100,48000,88200,96000,176400,192000})
+        for(const int channels:{1,2})
+            QTest::newRow(qPrintable(QStringLiteral("%1-%2").arg(rate).arg(channels)))<<rate<<channels<<4099;
+    QTest::newRow("48000-stereo-long")<<48000<<2<<441000;
+}
+
+void ProjectSessionTest::rpDcO2P1FullTapPrivateQualification()
+{
+    using namespace app::internal;
+    using namespace platform::windows::internal;
+    using L=app::offline::ResourceLedger;
+    using Selector=app::AuditionSourceSelector;
+    using C=RpDcO2ReviewContract;
+    using G=C::Gate;
+    using D=C::Disposition;
+    using E=RpDcO2KnownAdditionEvidence;
+    QFETCH(int,rate);QFETCH(int,channels);QFETCH(int,frames);
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const auto write=[&](const QString& name,const std::vector<std::int64_t>& samples){
+        const auto bytes=wav_support::make_wav(1U,16U,static_cast<std::uint16_t>(channels),
+            static_cast<std::uint32_t>(rate),wav_support::pcm_payload(samples,16U));
+        QFile file(directory.filePath(name));
+        if(!file.open(QIODevice::WriteOnly|QIODevice::NewOnly)||
+           file.write(reinterpret_cast<const char*>(bytes.data()),static_cast<qint64>(bytes.size()))!=
+               static_cast<qint64>(bytes.size()))return QString{};
+        file.close();return file.fileName();
+    };
+    // Freeze independent clean and digitally biased files before loading
+    // either through the actual native source owner; no candidate inference.
+    std::vector<std::int64_t> clean,biased;
+    clean.reserve(static_cast<std::size_t>(frames)*channels);biased.reserve(clean.capacity());
+    for(int i=0;i<frames;++i)for(int c=0;c<channels;++c){
+        const auto x=static_cast<std::int64_t>((i*17+c*7)%4093-2046);
+        clean.push_back(x);biased.push_back(x+(c==0?32:-32));
+    }
+    const auto cleanPath=write(QStringLiteral("independent.wav"),clean);
+    const auto rawPath=write(QStringLiteral("known-addition.wav"),biased);
+    QVERIFY(!cleanPath.isEmpty()&&!rawPath.isEmpty());
+    constexpr std::uint64_t mib=1024ULL*1024;
+    const M18ProductExportIdentity identity{11U,12U,13U,0U,static_cast<std::uint32_t>(rate),2U};
+    auto authority=std::make_shared<M18ProductEpochTicketAuthority>(150U,identity);
+    M18OwnerMutationFanout fanout{authority,150U,identity};
+    RpProductRawSession resources;
+    Session session;
+    auto now=L::Clock::now();
+    const auto sample=[&]{now+=std::chrono::milliseconds{1};
+        return L::Sample{now,{8*1024*mib,6*1024*mib},{1024*mib,1024*mib},true};};
+    session.selector.set_private_m18_mutation_admission(fanout.status_admission());
+    session.source.set_private_m18_source_batch_begin(fanout.source_commit_batch());
+    session.source.set_private_m18_checked_source_committed_handler([&](const core::ResourceReference& ref){
+        const auto acquire=[&](const Selector::RawAllocationRequest& request){
+            const auto observation=sample();return resources.acquire(request,observation,now);
+        };
+        return session.selector.source_committed(ref,nullptr,Selector::RawRetention::retain_immutable,{},acquire);
+    });
+    session.project.set_private_m18_project_open_batch_begin(fanout.project_open_batch());
+    session.project.set_private_m18_project_save_batch_begin(fanout.project_save_batch());
+    session.project.set_private_m18_canonical_epoch_probe(fanout.canonical_epoch_probe());
+    session.previewController->set_snapshot_provider([&]{return session.selector.prepared_realization_snapshot();});
+    session.previewController->set_accepted_processed_provider([&]{return session.selector.processed_realization_snapshot();});
+    session.source.selectSource(QUrl::fromLocalFile(cleanPath));
+    const auto reference=session.selector.raw_source_snapshot();
+    QVERIFY(reference&&reference->pcm);
+    session.source.selectSource(QUrl::fromLocalFile(rawPath));
+    const auto raw=session.selector.raw_source_snapshot();
+    const auto before=session.selector.prepared_realization_snapshot();
+    const auto epoch=fanout.current_owner_snapshot();
+    QVERIFY(raw&&raw->pcm&&before&&epoch);
+    const auto count=core::FrameCount::create(4096);
+    QVERIFY(count);
+    const std::array<double,2> offsets{32.0/32768.0,-32.0/32768.0};
+    const auto parameters=dsp::DcCorrectionParameters::create(raw->pcm->view().format().channel_layout(),
+        std::span<const double>(offsets.data(),static_cast<std::size_t>(channels)));
+    QVERIFY(parameters);
+    const E::Record record{QString(64,QChar('a')),rp_native_pcm_sha256_v1(reference->pcm->view()),
+        rp_native_pcm_sha256_v1(raw->pcm->view()),epoch->identity.source_generation,offsets,
+        E::Clock::now()+std::chrono::minutes{5}};
+    bool trusted=true;
+    const E::Authenticator authenticate=[&](const E::Record& r){
+        if(!trusted)return G::unknown;
+        return r.provenance_digest==record.provenance_digest&&r.reference_digest==record.reference_digest&&
+            r.raw_digest==record.raw_digest&&r.source_generation==record.source_generation&&
+            r.known_addition==record.known_addition&&r.valid_until==record.valid_until?G::pass:G::fail;
+    };
+    const auto proof=E::verify(record,reference->pcm->view(),raw->pcm->view(),record.source_generation,
+        authenticate,E::Clock::now());
+    QVERIFY(proof.gate==G::pass&&proof.evidence);
+    QVERIFY(E::verify(record,reference->pcm->view(),raw->pcm->view(),record.source_generation,
+        {},E::Clock::now()).gate==G::unknown);
+    auto contradictory=record;contradictory.known_addition[0]=-offsets[0];
+    QVERIFY(E::verify(contradictory,reference->pcm->view(),raw->pcm->view(),record.source_generation,
+        authenticate,E::Clock::now()).gate==G::fail);
+    // Qualification-only private owner. Fake device cannot confer physical
+    // audition, and even explicit consent must not publish the candidate.
+    QVERIFY(session.selector.switch_to(app::AuditionTarget::RAW));
+    RpDcProductInterventionOwner intervention{session.project,session.selector,session.source,
+        fanout,resources,session.transport,[]{return true;}};
+    session.previewController->bind_rp_intervention_activity(intervention.activity_signal());
+    const C::Authority qualification{G::pass,G::pass,G::pass};
+    const C::HardGates gates{G::pass,G::pass,G::pass,G::pass,G::pass,G::pass};
+    const auto measured=sample();
+    QVERIFY(intervention.prepare_p1(*parameters.value(),*count.value(),true,qualification,
+        app::offline::ProcessingProfile::balanced,true,measured,now));
+    QTRY_VERIFY_WITH_TIMEOUT((intervention.poll(),!intervention.worker_busy()),60000);
+    const auto& repair=intervention.repair_status();
+    const auto offer=repair.current_offer();
+    QVERIFY(offer);
+    const auto readback=RpDcO2ReviewReadback::capture(repair,*offer,1.0);
+    QVERIFY(readback&&readback->p1_monitor_gain());
+    QCOMPARE(readback->candidate_digest(),record.reference_digest);
+    const auto premises=proof.evidence->premises(*readback,repair,authenticate,E::Clock::now());
+    QVERIFY(readback->assess_p1(repair,true,qualification,gates,premises)==D::prospective_review_required);
+    trusted=false;
+    const auto stale=proof.evidence->premises(*readback,repair,authenticate,E::Clock::now());
+    QVERIFY(readback->assess_p1(repair,true,qualification,gates,stale)==D::unresolved);
+    trusted=true;
+    QVERIFY(!intervention.begin_p1(*offer,1.0,true,qualification,*proof.evidence,authenticate,[]{return false;}));
+    QVERIFY(!intervention.acknowledge_p1(*offer,1.0,true));
+    QVERIFY(!intervention.confirm(*offer,true));
+    QVERIFY(session.selector.prepared_realization_snapshot()==before);
+    QVERIFY(intervention.cancel_p1());
+    QTRY_VERIFY_WITH_TIMEOUT((intervention.poll(),!intervention.busy()),10000);
+    QVERIFY(!intervention.activity_signal()->load(std::memory_order_acquire));
+    QVERIFY(session.selector.prepared_realization_snapshot()==before);
+    QVERIFY(!repair.current_offer());
 }
 
 void ProjectSessionTest::rpOrdinaryProjectCommitRetiresPreviewWithOneEpoch()
