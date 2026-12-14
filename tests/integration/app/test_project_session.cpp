@@ -12759,6 +12759,55 @@ void ProjectSessionTest::rpDcO2P1FullTapPrivateQualification()
     const auto stale=proof.evidence->premises(*readback,repair,authenticate,E::Clock::now());
     QVERIFY(readback->assess_p1(repair,true,qualification,gates,stale)==D::unresolved);
     trusted=true;
+    // Independently authenticated record verification must fail closed
+    // on every contradiction, including a change during the PCM traversal.
+    const auto verifyRecord=[&](const E::Record& value,const E::Authenticator& issuer,
+        std::uint64_t generation,E::Clock::time_point at,const std::atomic<bool>* cancel=nullptr){
+        return E::verify(value,reference->pcm->view(),raw->pcm->view(),generation,issuer,at,cancel);
+    };
+    const E::Authenticator fixturePass=[](const E::Record&){return G::pass;};
+    const auto at=E::Clock::now();
+    const auto check=[&](const E::Verification& result,G expected){
+        return result.gate==expected&&static_cast<bool>(result.evidence)==(expected==G::pass);
+    };
+    QVERIFY(check(verifyRecord(record,fixturePass,record.source_generation,at),G::pass));
+    QVERIFY(check(verifyRecord(record,fixturePass,record.source_generation,record.valid_until),G::unknown));
+    QVERIFY(check(verifyRecord(record,fixturePass,0,at),G::fail));
+    QVERIFY(check(verifyRecord(record,fixturePass,record.source_generation+1,at),G::fail));
+    auto wrong=record;wrong.known_addition[0]=-offsets[0];
+    QVERIFY(check(verifyRecord(wrong,fixturePass,record.source_generation,at),G::fail));
+    wrong=record;wrong.known_addition[0]=0.0;
+    QVERIFY(check(verifyRecord(wrong,fixturePass,record.source_generation,at),G::fail));
+    wrong=record;wrong.raw_digest=QString(64,QChar('b'));
+    QVERIFY(check(verifyRecord(wrong,fixturePass,record.source_generation,at),G::fail));
+    wrong=record;wrong.reference_digest=QString(64,QChar('c'));
+    QVERIFY(check(verifyRecord(wrong,fixturePass,record.source_generation,at),G::fail));
+    wrong=record;wrong.provenance_digest=QString(64,QChar('Z'));
+    QVERIFY(check(verifyRecord(wrong,fixturePass,record.source_generation,at),G::fail));
+    for(const auto finalGate:{G::fail,G::unknown,static_cast<G>(255)}){
+        int calls=0;
+        const E::Authenticator changing=[&](const E::Record&){
+            return ++calls==1?G::pass:finalGate;
+        };
+        QVERIFY(check(verifyRecord(record,changing,record.source_generation,at),
+            finalGate==G::unknown?G::unknown:G::fail));
+        QCOMPARE(calls,2);
+    }
+    std::atomic<bool> cancelled{true};
+    QVERIFY(check(verifyRecord(record,fixturePass,record.source_generation,at,&cancelled),G::unknown));
+    cancelled.store(false,std::memory_order_release);
+    int calls=0;
+    const E::Authenticator cancelAtFinal=[&](const E::Record&){
+        if(++calls==2)cancelled.store(true,std::memory_order_release);
+        return G::pass;
+    };
+    QVERIFY(check(verifyRecord(record,cancelAtFinal,record.source_generation,at,&cancelled),G::unknown));
+    QCOMPARE(calls,2);
+    const E::Authenticator refusal=[](const E::Record&){return G::fail;};
+    QVERIFY(proof.evidence->current(*readback,repair,refusal,at)==G::fail);
+    QVERIFY(proof.evidence->current(*readback,repair,authenticate,record.valid_until)==G::unknown);
+    QVERIFY(readback->assess_p1(repair,true,qualification,gates,
+        proof.evidence->premises(*readback,repair,refusal,at))==D::refused);
     QVERIFY(!intervention.begin_p1(*offer,1.0,true,qualification,*proof.evidence,authenticate,[]{return false;}));
     QVERIFY(!intervention.acknowledge_p1(*offer,1.0,true));
     QVERIFY(!intervention.confirm(*offer,true));
@@ -12768,6 +12817,8 @@ void ProjectSessionTest::rpDcO2P1FullTapPrivateQualification()
     QVERIFY(!intervention.activity_signal()->load(std::memory_order_acquire));
     QVERIFY(session.selector.prepared_realization_snapshot()==before);
     QVERIFY(!repair.current_offer());
+    QVERIFY(!readback->current(repair));
+    QVERIFY(proof.evidence->current(*readback,repair,authenticate,E::Clock::now())==G::unknown);
 }
 
 void ProjectSessionTest::rpOrdinaryProjectCommitRetiresPreviewWithOneEpoch()
