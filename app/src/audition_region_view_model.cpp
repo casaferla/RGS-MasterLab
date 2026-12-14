@@ -510,10 +510,10 @@ core::Status AuditionRegionViewModel::set_loop_enabled(bool enabled)
 
 core::Status AuditionRegionViewModel::restore_project_loop_preference(bool enabled)
 {
-    if(m18_foreign_owner_thread())
+    if(m18_foreign_owner_thread()||paired_presentation())
         return core::Status::failure(core::Error{
             core::ErrorCode::InvalidState,
-            "PROJECT_LOOP_RESTORE_REQUIRES_QT_OWNER"});
+            "PROJECT_LOOP_RESTORE_REQUIRES_QT_OWNER_AND_ORDINARY_ROUTE"});
     if(enabled &&!region_)
         return core::Status::failure(core::Error{
             core::ErrorCode::InvalidArgument,
@@ -570,7 +570,7 @@ void AuditionRegionViewModel::source_committed(
 {
     // Derived from the already authorized SOURCE/Project transaction.
     // It may not advance its own nested Product epoch.
-    if(m18_foreign_owner_thread())return;
+    if(m18_foreign_owner_thread()||paired_presentation())return;
     sourceFrames_ = frameCount.value();
     sampleRate_ = sampleRate.value();
     waveformReady_ = false;
@@ -602,7 +602,8 @@ void AuditionRegionViewModel::set_waveform_ready(bool ready)
     }
     waveformReady_ = ready;
     lastCanLoop_ = can_loop();
-    emit changed();
+    if(paired_presentation())emit presentationChanged();
+    else emit changed();
 }
 
 void AuditionRegionViewModel::synchronize_playback()
