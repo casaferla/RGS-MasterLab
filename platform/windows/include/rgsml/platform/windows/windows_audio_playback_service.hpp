@@ -60,6 +60,7 @@ struct InterventionTransportSnapshot final {
     std::optional<core::AlternatingLoopClock::Arm> consumed_arm;
     bool automatic;
     bool policy_pending{false};
+    bool with_consumed{false},without_consumed{false};
 };
 
 // Windows owner-thread adapter for the frozen playback control-plane port.
