@@ -1,5 +1,6 @@
 #pragma once
 #include "rp_dc_o2_dyadic.hpp"
+#include "rp_dc_o2_fp.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -72,9 +73,10 @@ public:
     }
     // Ratified O2-P1 cap; the historical 1 FS witness above remains a
     // separate preactivation contract, not authority to monitor O2-P1.
+    [[nodiscard]] bool strict_fp()const noexcept{return strictFp_;}
     [[nodiscard]] bool p1_monitor_gain(double gain,std::size_t channels,
         std::uint64_t frames)const noexcept{
-        if(!complete(channels,frames)||!std::isfinite(gain)||!(gain>0.0&&gain<=1.0))return false;
+        if(!strictFp_||!complete(channels,frames)||!std::isfinite(gain)||!(gain>0.0&&gain<=1.0))return false;
         try{
             const auto g=Exact::units(gain);
             const auto cap=Exact::shifted(1U,2147U);
@@ -87,5 +89,6 @@ public:
 private:
     std::array<Channel,2> channels_{};
     bool valid_{true};
+    bool strictFp_{rp_dc_o2_strict_binary64()};
 };
 } // namespace rgsml::app::internal
