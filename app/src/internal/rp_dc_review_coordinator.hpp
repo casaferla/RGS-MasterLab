@@ -19,6 +19,7 @@ public:
     using Projection=ah_insight::Projection;
     using Ledger=offline::ResourceLedger;
     enum class State { idle,running,ready,applied,stale,refused,failed,discarding };
+    enum class ReturnState { none,draining,restored,retired,refused };
     RpDcReviewCoordinator(ProjectSessionViewModel& project,Candidate::Selector& selector,
         const SourceSelectionViewModel& source,const Candidate::Fanout& fanout,
         RpProductRawSession& resources,Projection& projection,History& history,
@@ -37,14 +38,17 @@ public:
         if(future_.valid())future_.wait();
     }
     [[nodiscard]] State state()const noexcept{return state_;}
-    [[nodiscard]] bool busy()const noexcept{return future_.valid()||committing_||auditionToken_!=0;}
+    [[nodiscard]] bool busy()const noexcept{return future_.valid()||committing_||auditionToken_!=0||returnState_==ReturnState::draining;}
     [[nodiscard]] bool has_continuation()const noexcept{return bool(continuation_);}
+    [[nodiscard]] ReturnState return_state()const noexcept{return returnState_;}
     [[nodiscard]] bool start(const History::Plan& plan,const Candidate::Receipt* initial,
         core::FrameCount block,bool explicitChoice,bool mayStart,bool transportIdle,
         offline::ProcessingProfile profile,std::optional<Ledger::Sample> sample,
         Ledger::Clock::time_point now)
     {
         if(!owner()||busy()||state_==State::ready)return false;
+        if(previousAudition_&&!previous_route_current(*previousAudition_))return false;
+        returnState_=ReturnState::none;
         clear();
         if(!explicitChoice||!mayStart||!transportIdle||!offline::valid_profile(profile)||
            !sample||!sample->audio_healthy||!history_.owns_projection(projection_)||
@@ -101,6 +105,9 @@ public:
         if(!owner()||committing_||auditionToken_)return false;
         const auto previous=state_;
         if(future_.valid()&&(!ownerAllows||!transportIdle)){
+            // Once lost, the permission for a pending return cannot be
+            // resurrected by a later healthy poll.
+            if(returnState_==ReturnState::draining)returnPermission_=false;
             control_->store(true,std::memory_order_release);state_=State::discarding;
         }
         if(future_.valid()&&future_.wait_for(std::chrono::seconds{0})==std::future_status::ready){
@@ -116,6 +123,13 @@ public:
             clear();state_=State::stale;
         }
         (void)resources_.collect();
+        if(returnState_==ReturnState::draining&&!future_.valid()){
+            // A cancellation is not a successful return until the worker
+            // has released its candidate and the owner readback agrees.
+            returnState_=ReturnState::none;
+            (void)finish_cancel_return(returnPermission_&&ownerAllows&&transportIdle);
+            return true;
+        }
         return previous!=state_;
     }
     [[nodiscard]] bool current(bool ownerAllows,bool transportIdle)const{
@@ -140,6 +154,24 @@ public:
     using AuditionSnapshot=platform::windows::InterventionTransportSnapshot;
     [[nodiscard]] bool audition_active()const noexcept{return auditionToken_!=0;}
     [[nodiscard]] bool has_previous_audition()const noexcept{return previousAudition_.has_value();}
+    // Stop/Cancel before the paired sink is installed, or while the
+    // worker is preparing. Success while DRAINING means accepted only.
+    [[nodiscard]] core::Status cancel_and_return(bool ownerAllows){
+        if(!owner()||committing_)return audition_failure("AH_PAIR_CANCEL_WRONG_OR_BUSY_OWNER");
+        if(auditionToken_)return end_audition(ownerAllows);
+        if(returnState_==ReturnState::draining){
+            returnPermission_=returnPermission_&&ownerAllows;
+            return core::Status::success();
+        }
+        if(future_.valid()){
+            returnPermission_=ownerAllows;
+            returnState_=ReturnState::draining;
+            control_->store(true,std::memory_order_release);
+            state_=State::discarding;
+            return core::Status::success();
+        }
+        return finish_cancel_return(ownerAllows);
+    }
     // Capture the ordinary STOPPED RAW/PREPARED route before preparing a
     // review candidate. Keep the existing selector and region as owners.
     // The receipt is private, single-use, and never an export consent.
@@ -186,6 +218,7 @@ public:
         if(!previous_route_current(receipt))
             return audition_failure("AH_PAIR_ROUTE_PARK_READBACK");
         previousAudition_=std::move(receipt);
+        returnState_=ReturnState::none;
         return core::Status::success();
     }
     // Explicit return seam shared by the normal Stop and cancellation
@@ -196,12 +229,14 @@ public:
             return audition_failure("AH_PAIR_ROUTE_RESTORE_REFUSED");
         if(!previous_route_current(*previousAudition_)){
             previousAudition_.reset();
+            returnState_=ReturnState::refused;
             return audition_failure("AH_PAIR_ROUTE_RESTORE_STALE");
         }
         struct Scope final{bool& flag;explicit Scope(bool& f):flag(f){flag=true;}~Scope(){flag=false;}}
             scope{committing_};
         const auto receipt=*previousAudition_;
         previousAudition_.reset(); // no replay after any attempted handoff
+        returnState_=ReturnState::refused; // promote only on exact readback
         const auto restored=selector_.switch_to(receipt.target);
         // Any actual route switch invalidates an exact-epoch worker offer.
         if(state_==State::ready){clear();(void)resources_.collect();state_=State::stale;}
@@ -218,6 +253,7 @@ public:
            project_.region_->region()!=receipt.region||
            project_.region_->loop_enabled()!=receipt.loopEnabled)
             return audition_failure("AH_PAIR_ROUTE_RESTORE_READBACK");
+        returnState_=ReturnState::restored;
         return core::Status::success();
     }
     // First integration intentionally requires an already parked native
@@ -284,13 +320,15 @@ public:
         // live admission was revoked. Return to the ordinary device is not.
         const bool mayReturn=audition_context_current(ownerAllows);
         const auto retired=retire_audition_only();
-        if(!retired)return retired; // do not restore while the sink is owned
+        if(!retired){returnState_=ReturnState::refused;return retired;} // keep exact sink
         if(!mayReturn){
             previousAudition_.reset();
             clear();(void)resources_.collect();state_=State::stale;
+            returnState_=ReturnState::refused;
             return audition_failure("AH_PAIR_RETIRED_WITHOUT_RETURN_OWNER_STALE");
         }
         if(previousAudition_)return restore_previous_audition(true);
+        returnState_=ReturnState::retired;
         return core::Status::success();
     }
     [[nodiscard]] core::Status commit(bool explicitChoice,bool ownerAllows,bool transportIdle){
@@ -313,6 +351,17 @@ public:
             return fail("AH_DC_COORDINATOR_COMMIT_FAILED");}
     }
 private:
+    [[nodiscard]] core::Status finish_cancel_return(bool ownerAllows){
+        clear();(void)resources_.collect();state_=State::idle;
+        if(!ownerAllows){
+            previousAudition_.reset();
+            state_=State::stale;returnState_=ReturnState::refused;
+            return audition_failure("AH_PAIR_CANCEL_RETURN_OWNER_STALE");
+        }
+        if(previousAudition_)return restore_previous_audition(true);
+        returnState_=ReturnState::retired;
+        return core::Status::success();
+    }
     [[nodiscard]] bool audition_service_current()const noexcept{
         return auditionPlayback_&&selector_.playback_&&
             project_.playback_==selector_.playback_&&
@@ -392,6 +441,8 @@ private:
     const QThread* owner_=QThread::currentThread();
     State state_{State::idle};
     bool committing_{};
+    ReturnState returnState_{ReturnState::none};
+    bool returnPermission_{false};
     WindowsPlayback* auditionPlayback_{nullptr};
     std::uint64_t auditionToken_{0};
     std::optional<PreviousAudition> previousAudition_;
