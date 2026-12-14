@@ -4,6 +4,7 @@
 #include <future>
 #include <thread>
 #include "../playback_transport_view_model.hpp"
+#include "../audition_region_view_model.hpp"
 #include <rgsml/platform/windows/windows_audio_playback_service.hpp>
 
 namespace rgsml::app::internal {
@@ -137,6 +138,87 @@ public:
     using AuditionAction=platform::windows::InterventionTransportAction;
     using AuditionSnapshot=platform::windows::InterventionTransportSnapshot;
     [[nodiscard]] bool audition_active()const noexcept{return auditionToken_!=0;}
+    [[nodiscard]] bool has_previous_audition()const noexcept{return previousAudition_.has_value();}
+    // Capture the ordinary STOPPED RAW/PREPARED route before preparing a
+    // review candidate. Keep the existing selector and region as owners.
+    // The receipt is private, single-use, and never an export consent.
+    [[nodiscard]] core::Status park_previous_audition(bool explicitChoice,bool ownerAllows)
+    {
+        if(!owner()||busy()||state_!=State::idle||previousAudition_||
+           !explicitChoice||!ownerAllows||!fanout_.can_install_full_product_guards()||
+           project_.source_!=&source_||project_.playback_!=selector_.playback_||
+           !project_.region_||project_.region_->thread()!=owner_||
+           !selector_.playback_||selector_.playback_->terminalGate_||
+           selector_.private_transfer_audition_active()||!selector_.sourceLoopProvider_)
+            return audition_failure("AH_PAIR_ROUTE_CAPTURE_REFUSED");
+        const auto target=selector_.active_target();
+        const auto raw=selector_.raw_source_snapshot();
+        const auto prepared=selector_.prepared_realization_snapshot();
+        const auto before=fanout_.current_owner_snapshot();
+        const auto sink=selector_.playback_->playback_snapshot();
+        const auto region=project_.region_->region();
+        const auto loopEnabled=project_.region_->loop_enabled();
+        const auto loop=loopEnabled?region:std::nullopt;
+        if(!target||(*target!=AuditionTarget::RAW&&*target!=AuditionTarget::PREPARED)||
+           !raw||!raw->pcm||!prepared||!before||!sink||
+           before->epoch==(std::numeric_limits<std::uint64_t>::max)()||
+           sink.value()->state!=core::PlaybackState::STOPPED||
+           sink.value()->audibleRealization.realizationId||
+           !sink.value()->duration||selector_.sourceLoopProvider_()!=loop||
+           sink.value()->loop!=loop||(loopEnabled&&!region))
+            return audition_failure("AH_PAIR_ROUTE_NOT_STOPPED_NATIVE");
+        const auto extent=prepared->render_window();
+        const auto cue=sink.value()->position;
+        if(cue<extent.begin()||cue>=extent.end()||
+           (loop&&(cue<loop->begin()||cue>=loop->end())))
+            return audition_failure("AH_PAIR_ROUTE_CUE_UNRESTORABLE");
+        struct Scope final{bool& flag;explicit Scope(bool& f):flag(f){flag=true;}~Scope(){flag=false;}}
+            scope{committing_};
+        const auto parked=selector_.park_stopped_restore_audition();
+        if(!parked)return parked;
+        const auto after=fanout_.current_owner_snapshot();
+        if(!after||after->epoch!=before->epoch+1U||
+           !fanout_.only_audition_switches_since(before->epoch))
+            return audition_failure("AH_PAIR_ROUTE_PARK_EPOCH");
+        PreviousAudition receipt{*target,cue,region,loopEnabled,raw->pcm,prepared,
+            raw->selector_source_epoch,*after};
+        if(!previous_route_current(receipt))
+            return audition_failure("AH_PAIR_ROUTE_PARK_READBACK");
+        previousAudition_=std::move(receipt);
+        return core::Status::success();
+    }
+    // Explicit isolated return seam. The paired-session stop path will
+    // call this only after exact token retirement is qualified.
+    [[nodiscard]] core::Status restore_previous_audition(bool ownerAllows)
+    {
+        if(!owner()||busy()||!previousAudition_||!ownerAllows)
+            return audition_failure("AH_PAIR_ROUTE_RESTORE_REFUSED");
+        if(!previous_route_current(*previousAudition_)){
+            previousAudition_.reset();
+            return audition_failure("AH_PAIR_ROUTE_RESTORE_STALE");
+        }
+        struct Scope final{bool& flag;explicit Scope(bool& f):flag(f){flag=true;}~Scope(){flag=false;}}
+            scope{committing_};
+        const auto receipt=*previousAudition_;
+        previousAudition_.reset(); // no replay after any attempted handoff
+        const auto restored=selector_.switch_to(receipt.target);
+        // Any actual route switch invalidates an exact-epoch worker offer.
+        if(state_==State::ready){clear();(void)resources_.collect();state_=State::stale;}
+        if(!restored)return restored;
+        const auto sink=selector_.playback_->playback_snapshot();
+        const auto after=fanout_.current_owner_snapshot();
+        const auto loop=receipt.loopEnabled?receipt.region:std::nullopt;
+        if(!sink||!after||after->epoch!=receipt.owner.epoch+1U||
+           !fanout_.only_audition_switches_since(receipt.owner.epoch)||
+           selector_.active_target()!=receipt.target||
+           sink.value()->state!=core::PlaybackState::STOPPED||
+           sink.value()->position!=receipt.cue||sink.value()->loop!=loop||
+           sink.value()->audibleRealization.realizationId||
+           project_.region_->region()!=receipt.region||
+           project_.region_->loop_enabled()!=receipt.loopEnabled)
+            return audition_failure("AH_PAIR_ROUTE_RESTORE_READBACK");
+        return core::Status::success();
+    }
     // First integration intentionally requires an already parked native
     // route. No automatic parking, unrelated sink retirement or GUI action.
     [[nodiscard]] core::Status begin_audition(core::FrameRange loop,
@@ -211,7 +293,7 @@ public:
             core::ErrorCode::InvalidState,reason});};
         // Readback may remain valid during a private same-epoch audition exclusion.
         // A commit must not consume the ready candidate while mutation admission is unavailable.
-        if(!explicitChoice||!current(ownerAllows,transportIdle)||
+        if(!explicitChoice||previousAudition_||!current(ownerAllows,transportIdle)||
            !fanout_.can_install_full_product_guards())
             return fail("AH_DC_COORDINATOR_COMMIT_REFUSED");
         struct Scope final{bool& flag;explicit Scope(bool& f):flag(f){flag=true;}~Scope(){flag=false;}}
@@ -226,6 +308,41 @@ public:
             return fail("AH_DC_COORDINATOR_COMMIT_FAILED");}
     }
 private:
+    struct PreviousAudition final {
+        AuditionTarget target;
+        core::FrameIndex cue;
+        std::optional<core::FrameRange> region;
+        bool loopEnabled;
+        std::weak_ptr<const audio::AudioBuffer> raw;
+        std::weak_ptr<const render::RenderResult> prepared;
+        std::uint64_t selectorEpoch;
+        Candidate::Fanout::OwnerSnapshot owner;
+    };
+    [[nodiscard]] bool previous_route_current(const PreviousAudition& saved)const
+    {
+        if(!owner()||!fanout_.can_install_full_product_guards()||
+           project_.source_!=&source_||project_.playback_!=selector_.playback_||
+           !project_.region_||project_.region_->thread()!=owner_||
+           !selector_.playback_||selector_.playback_->terminalGate_||
+           selector_.active_target()||selector_.private_transfer_audition_active()||
+           !selector_.sourceLoopProvider_||
+           project_.region_->region()!=saved.region||
+           project_.region_->loop_enabled()!=saved.loopEnabled||
+           selector_.sourceLoopProvider_()!=(saved.loopEnabled?saved.region:std::nullopt)||
+           selector_.source_derived_cue()!=saved.cue)
+            return false;
+        const auto epoch=fanout_.current_owner_snapshot();
+        const auto raw=selector_.raw_source_snapshot();
+        const auto retainedRaw=saved.raw.lock();
+        const auto retainedPrepared=saved.prepared.lock();
+        const auto sink=selector_.playback_->playback_snapshot();
+        return epoch&&epoch->epoch==saved.owner.epoch&&epoch->identity==saved.owner.identity&&
+            raw&&retainedRaw&&raw->pcm==retainedRaw&&raw->selector_source_epoch==saved.selectorEpoch&&
+            retainedPrepared&&selector_.prepared_realization_snapshot()==retainedPrepared&&
+            sink&&sink.value()->state==core::PlaybackState::NO_SOURCE&&
+            sink.value()->audibleRealization.phase==core::AudibleHandoffPhase::UNAVAILABLE&&
+            !sink.value()->audibleRealization.realizationId;
+    }
     static core::Status audition_failure(const char* reason){
         return core::Status::failure(core::Error{core::ErrorCode::InvalidState,reason});
     }
@@ -247,6 +364,7 @@ private:
     bool committing_{};
     WindowsPlayback* auditionPlayback_{nullptr};
     std::uint64_t auditionToken_{0};
+    std::optional<PreviousAudition> previousAudition_;
     std::optional<Candidate> candidate_;
     std::optional<Candidate::Materialization> completed_;
     std::shared_ptr<std::atomic<bool>> control_;
