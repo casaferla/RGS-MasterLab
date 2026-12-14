@@ -474,7 +474,210 @@ def selftest_controlled_replay():
     print("V3_CONTROLLED_REPLAY_SELFTEST_OK")
 
 
-def parse_report(report, profile, external_expected=False):
+# Shared with the CI synthetic audit, and shipped inside the local runner.
+native_rows = rows
+
+
+def verify_iso_research(report, case, cap):
+    def one(marker):
+        records = native_rows(report, marker, case)
+        require(len(records) == 1, "missing or duplicate iso record")
+        return records[0]
+    policy, end = one("V3_ISO_POLICY"), one("V3_ISO_END")
+    target, anchor, tolerance = (finite(policy, k) for k in ("target_lufs", "anchor_tds", "tolerance_lu"))
+    require(tolerance == 0.05 and anchor >= 0.0, "iso policy")
+    native = parse_v3_trace(report, case, cap)
+    trials = native_rows(report, "V3_ISO_TRIAL", case)
+    require(len(trials) == len(native["trials"]) and
+            [int(r["trial"]) for r in trials] == list(range(len(trials))), "iso trial accounting")
+    eligible = []
+    for r, observation in zip(trials, native["trials"]):
+        admitted, in_level = (int(r[k]) for k in ("native_admitted", "in_level"))
+        level, tds = float(r["actual_lufs"]), float(r["tds"])
+        require(admitted in (0, 1) and in_level in (0, 1) and
+                bool(admitted) == observation["admitted"] and
+                bool(in_level) == (math.isfinite(level) and abs(level-target) <= tolerance),
+                "iso native admission or level mismatch")
+        if admitted and in_level:
+            require(math.isfinite(tds) and tds >= 0.0, "iso candidate cost")
+            eligible.append((tds, int(r["trial"])))
+    require(eligible and eligible[0] == (anchor, 0), "iso anchor mismatch")
+    best_tds, best_index = min(eligible)
+    selected, verified = int(end["selected"]), int(end["verified"])
+    require(selected == native["selected_index"] and bool(verified) == native["verified"]
+            and verified in (0, 1), "iso terminal mismatch")
+    if best_tds+1e-12 < anchor:
+        require(selected >= 0 and any(i == selected and math.isclose(t, best_tds, rel_tol=1e-10, abs_tol=1e-10)
+                                      for t, i in eligible), "iso selection not minimum eligible TDS")
+    else:
+        require(selected == -1 and not verified, "iso selection without TDS improvement")
+    if verified:
+        require(abs(finite(end, "fresh_lufs")-target) <= tolerance and
+                finite(end, "fresh_tds") < anchor, "iso fresh verification")
+    nomination = native_rows(report, "V3_ISO_NOMINATION", case)
+    require(len(nomination) == int(native["nomination"] is not None), "iso nomination count")
+    if nomination:
+        n = nomination[0]
+        require(abs(finite(n,"predicted_lufs")-target) <= tolerance and
+                finite(n,"predicted_tds") < finite(n,"best_tds"), "iso projected constraint")
+    return {"case":case,"target_lufs":target,"anchor_tds":anchor,"eligible":len(eligible),
+            "claims":len(trials),"selected":selected,"verified":bool(verified),
+            "best_measured_tds":best_tds,
+            "fresh_lufs":finite(end,"fresh_lufs") if verified else None,
+            "fresh_tds":finite(end,"fresh_tds") if verified else None,
+            "scope":"iso_anchor_research_v3_only_v2_unconstrained"}
+
+
+def verify_iso_control(report, case, cap, predictive):
+    rows = native_rows(report, "V3_ISO_CONTROL_TRIAL", case)
+    ends = native_rows(report, "V3_ISO_CONTROL_END", case)
+    v3 = native_rows(report, "V3_ISO_TRIAL", case)
+    require(len(ends) == 1, "missing or duplicate iso control end")
+    end = ends[0]
+    prefix, claims, attempted, selected, verified = (int(end[k]) for k in
+        ("prefix", "claims", "attempted", "selected", "verified"))
+    require(prefix == cap-1 and attempted in (0,1) and verified in (0,1)
+            and claims == prefix+attempted == len(rows) and len(v3) >= prefix
+            and [int(r["trial"]) for r in rows] == list(range(claims)),
+            "iso control budget or trace")
+    target, anchor = predictive["target_lufs"], predictive["anchor_tds"]
+    eligible = []
+    for i, row in enumerate(rows):
+        if i < prefix:
+            for k in ("native_admitted","actual_lufs","tds"):
+                require(row[k] == v3[i][k], "iso control shared prefix mismatch")
+        admitted, flag = int(row["native_admitted"]), int(row["eligible"])
+        level, tds = float(row["actual_lufs"]), float(row["tds"])
+        require(admitted in (0,1) and flag in (0,1) and
+                bool(flag) == (bool(admitted) and math.isfinite(level) and abs(level-target)<=0.05),
+                "iso control eligibility")
+        if flag:
+            require(math.isfinite(tds) and tds>=0.0, "iso control cost")
+            eligible.append((tds,i))
+    require(eligible and eligible[0] == (anchor,0), "iso control anchor mismatch")
+    best, _ = min(eligible)
+    if best+1e-12 < anchor:
+        require(selected >= 0 and any(i == selected and math.isclose(t,best,rel_tol=1e-10,abs_tol=1e-10)
+                                      for t,i in eligible), "iso control selection")
+    else:
+        require(selected == -1 and not verified, "iso control nonimproving selection")
+    if verified:
+        require(abs(finite(end,"fresh_lufs")-target)<=0.05 and
+                finite(end,"fresh_tds")<anchor, "iso control independent replay")
+    require(math.isclose(finite(end,"selected_tds"),best,rel_tol=1e-10,abs_tol=1e-10),
+            "iso control minimum TDS")
+    elapsed = {k:int(end[k]) for k in ("v3_elapsed_us","control_elapsed_us")}
+    require(min(elapsed.values())>=0, "iso control elapsed")
+    return {"case":case,"scope":"shared_prefix_measured_tds_control_not_canonical_v2",
+            "prefix":prefix,"cap":cap,"control_claims":claims,"control_attempted":bool(attempted),
+            "control_eligible":len(eligible),"control_selected":selected,"control_verified":bool(verified),
+            "control_best_measured_tds":best,"v3_best_measured_tds":predictive["best_measured_tds"],
+            "control_fresh_tds":finite(end,"fresh_tds") if verified else None,
+            "v3_fresh_tds":predictive["fresh_tds"],
+            "paired_fresh_delta":predictive["fresh_tds"]-finite(end,"fresh_tds")
+                if verified and predictive["verified"] else None,**elapsed}
+
+
+def verify_iso_iterative(report, case, cap, predictive, residual_priority=False):
+    marker = "V3_ISO_ITER_PRIORITY" if residual_priority else "V3_ISO_ITER"
+    rows = native_rows(report, marker + "_TRIAL", case)
+    ends = native_rows(report, marker + "_END", case)
+    require(len(ends)==1 and 1<=len(rows)<=cap, "iterative trace missing or over cap")
+    end = ends[0]
+    require(int(end["cap"])==cap and int(end["claims"])==len(rows) and
+            [int(r["trial"]) for r in rows]==list(range(len(rows))), "iterative claim accounting")
+    target, anchor = predictive["target_lufs"], predictive["anchor_tds"]
+    best, index, admitted_count, corrections = anchor, 0, 0, 0
+    for i, row in enumerate(rows):
+        flags = {k:int(row[k]) for k in ("correction","measured","admitted","eligible","accepted","peak","protected","stereo")}
+        require(all(v in (0,1) for v in flags.values()), "iterative invalid flags")
+        level, tds = float(row["actual_lufs"]), float(row["tds"])
+        admitted = bool(flags["admitted"])
+        if admitted:
+            admitted_count += 1
+            require(all(flags[k] for k in ("measured","peak","protected","stereo")),
+                    "iterative admitted without protections")
+        eligible = admitted and math.isfinite(tds) and tds>=0 and math.isfinite(level) and abs(level-target)<=0.05
+        require(bool(flags["eligible"])==eligible, "iterative eligibility")
+        if i==0:
+            require(eligible and level==target and tds==anchor and not flags["correction"],
+                    "iterative common anchor")
+        accepted = i>0 and eligible and tds+1e-12<best
+        require(bool(flags["accepted"])==accepted, "iterative incumbent update")
+        if accepted:
+            best, index = tds, i
+        if flags["correction"]:
+            corrections += 1
+            require(i>1 and int(rows[i-1]["correction"])==0 and int(rows[i-1]["admitted"])==1
+                    and row["axis"]==rows[i-1]["axis"]
+                    and abs(float(rows[i-1]["actual_lufs"])-target)>0.05,
+                    "iterative correction without charged precursor")
+    selected, fresh, verified = (int(end[k]) for k in ("selected","fresh","verified"))
+    require(int(end["receipts"])==admitted_count and selected==(index if index else -1)
+            and fresh==int(index!=0) and verified in (0,1) and verified<=fresh,
+            "iterative terminal accounting")
+    require(math.isclose(finite(end,"selected_tds"),best,rel_tol=1e-10,abs_tol=1e-10),
+            "iterative terminal TDS")
+    if verified:
+        require(abs(finite(end,"fresh_lufs")-target)<=0.05 and finite(end,"fresh_tds")<anchor,
+                "iterative fresh constraint")
+        require(all(finite(end,k)>=0 for k in "TDSL"), "iterative fresh domain losses")
+    elapsed = int(end["elapsed_us"])
+    require(elapsed>=0,"iterative elapsed")
+    fresh_tds = finite(end,"fresh_tds") if verified else None
+    return {"case":case,"scope":"v2_style_iterative_research_not_canonical_idir",
+            "residual_priority":residual_priority,
+            "cap":cap,"claims":len(rows),"receipts":admitted_count,"corrections":corrections,
+            "selected":selected,"verified":bool(verified),"best_tds":best,
+            "fresh_tds":fresh_tds,"fresh_lufs":finite(end,"fresh_lufs") if verified else None,
+            "fresh_domains":{k:finite(end,k) for k in "TDSL"} if verified else None,
+            "elapsed_us":elapsed,
+            "v3_minus_iterative":predictive["fresh_tds"]-fresh_tds
+                if verified and predictive["verified"] else None}
+
+
+
+def parse_private_iso(report, case, cap, result, expected):
+    mode = rows(report, "V3_PRIVATE_ISO_MODE", case)
+    require(len(mode)==int(expected), "private iso mode mismatch")
+    if not expected:
+        return None
+    require(mode[0].get("policy")=="anchor_tds_v1" and mode[0].get("development_only")=="1",
+            "unknown private iso policy")
+    out = {"policy":"anchor_tds_v1", "scope":"development_only_matched_refinement",
+           "canonical_v2":"unconstrained_baseline_not_equal_loudness"}
+    refused = rows(report,"V3_ISO_COHORT_REFUSAL",case)
+    if refused:
+        require(len(refused)==1 and refused[0]["reason"] in ("fixed","anchor"),
+                "invalid private iso refusal")
+        for marker in ("V3_ISO_POLICY","V3_ISO_END","V3_ISO_CONTROL_END",
+                       "V3_ISO_ITER_END","V3_ISO_ITER_PRIORITY_END"):
+            require(not rows(report,marker,case), "refusal cannot carry a selected iso result")
+        reason=refused[0]["reason"]
+        if reason=="fixed":
+            require(result["status"]=="fixed_unavailable", "iso Fixed refusal mismatch")
+        else:
+            require(result["status"]=="not_both_verified" and
+                    result["engines"]["V3"]["claims"]==result["engines"]["V2"]["claims"]==1 and
+                    result["engines"]["V3"]["receipts"]==result["engines"]["V2"]["receipts"]==0 and
+                    int(refused[0]["claims"])==1 and
+                    all(int(refused[0][k]) in (0,1) for k in ("measured","peak","protected","stereo")),
+                    "iso anchor refusal mismatch")
+        return {**out,"status":"unavailable_"+reason}
+    require(result["status"]!="fixed_unavailable", "missing iso Fixed refusal")
+    predictive=verify_iso_research(report,case,cap)
+    control=verify_iso_control(report,case,cap,predictive)
+    iterative=verify_iso_iterative(report,case,cap,predictive)
+    guided=verify_iso_iterative(report,case,cap,predictive,residual_priority=True)
+    require(predictive["verified"]==bool(result["engines"]["V3"]["verified"]),
+            "private predictive terminal mismatch")
+    return {**out,"status":"measured","predictive":predictive,"shared_prefix_control":control,
+            "iterative":iterative,"residual_guided":guided}
+
+
+def parse_report(report, profile, external_expected=False, iso_online=None):
+    if iso_online is None:
+        iso_online=os.environ.get("RGS_V3_ISO_ONLINE")=="1"
     case, selector, cap = PROFILES[profile]
     require("Maximum amount of warnings exceeded" not in report, "truncated report")
     require("FAIL!" not in report and "QFATAL" not in report, "native test failed")
@@ -510,7 +713,9 @@ def parse_report(report, profile, external_expected=False):
     domains = rows(report, "V3_V2_MATCHED_DOMAINS", case)
     if outcome[0].get("unavailable") == "fixed":
         require(not eligible and not matches and not domains, "inconsistent Fixed refusal")
-        return {**result, "status": "fixed_unavailable"}
+        result["status"]="fixed_unavailable"
+        result["iso_online"]=parse_private_iso(report,case,cap,result,iso_online)
+        return result
     require(eligible, "comparison without eligible Fixed")
     policy = rows(report, "V3_SIGNED_PROBE_POLICY", case)
     require(len(policy) == 1 and policy[0].get("policy") == "signed_neutral_v1"
@@ -556,12 +761,20 @@ def parse_report(report, profile, external_expected=False):
                                                             result["level_matched"])
     result["controlled_replay"] = parse_controlled_replay(report, case, result["fixed"]["domains"],
                                     {k: engines[k]["receipts"] for k in ("V2", "V3")})
+    result["iso_online"]=parse_private_iso(report,case,cap,result,iso_online)
     return result
 
 
-def execute(exe, prepared, reference, profile, timeout, log, external=None):
+def execute(exe, prepared, reference, profile, timeout, log, external=None, iso_online=None):
     _, selector, _ = PROFILES[profile]
     env = os.environ.copy()
+    if iso_online is not None:
+        env.pop("RGS_V3_ISO_ONLINE",None)
+        if iso_online:
+            env["RGS_V3_ISO_ONLINE"]="1"
+    if env.get("RGS_V3_ISO_ONLINE")=="1":
+        require(env.get("RGS_V3_CONTROLLED_LEVEL")!="1",
+                "choose online iso OR retrospective controlled replay")
     env.update(RGS_V3_MUSIC_PREPARED=str(prepared.resolve()),
                RGS_V3_MUSIC_REFERENCE=str(reference.resolve()))
     env.pop("RGS_V3_MUSIC_EXTERNAL", None)
@@ -748,18 +961,18 @@ def selftest_summary():
                 f"V3_ALL_DOMAIN_GATE case={case} tonal={tonal}",
                 f"V3_STEREO_ACTUATOR case={case} unavailable=fixed"])
         for valid, tonal in ((0, 1), (1, 0), (0, 0)):
-            require(parse_report(fake(valid, tonal), profile)["status"] == "fixed_unavailable",
+            require(parse_report(fake(valid, tonal), profile, iso_online=False)["status"] == "fixed_unavailable",
                     "valid refusal parser selftest")
         for bad in (fake(0, 1).replace("ratio=1 side_db", "ratio=1.5 side_db"),
                     fake(0, 1).replace("V3_NEAR_NEUTRAL_INIT", "OLD_INIT")):
             try:
-                parse_report(bad, profile)
+                parse_report(bad, profile, iso_online=False)
             except ValueError:
                 pass
             else:
                 raise ValueError("unattested or inconsistent initialization accepted")
         try:
-            parse_report(fake(1, 1), profile)
+            parse_report(fake(1, 1), profile, iso_online=False)
         except ValueError as exc:
             require(str(exc) == "inconsistent Fixed refusal", "wrong refusal rejection")
         else:
@@ -869,6 +1082,8 @@ def selftest_manifest():
 
 
 def run_corpus(args):
+    iso_online=os.environ.get("RGS_V3_ISO_ONLINE")=="1"
+    require(not iso_online or args.partition=="development", "online iso is development only")
     profiles = tuple(PROFILES) if args.profile == "both" else (args.profile,)
     require(args.partition != "holdout" or args.profile != "both",
             "choose one frozen profile before evaluating holdout")
@@ -895,7 +1110,8 @@ def run_corpus(args):
                           for part, tracks in PARTITIONS.items()}
     args.output.mkdir(parents=True, exist_ok=False)
     summary = {"schema": "rgsml.v3.private-corpus/2", "partition": args.partition,
-               "policy_id": args.policy_id, "scope": "matched_refinement_not_full_automatch",
+               "policy_id": args.policy_id, "scope": ("online_iso_development_not_full_automatch"
+                    if iso_online else "matched_refinement_not_full_automatch"),
                "provenance": {"executable_sha256": sha256_file(args.exe),
                               "runner_sha256": sha256_file(Path(__file__))},
                "anonymous_plan": anonymous_plan, "records": []}
@@ -985,6 +1201,13 @@ def smoke(args):
                 and all(v["status"] == "fixed_unavailable" for v in parsed["level_matched"].values()),
                 "external Fixed refusal was not preserved")
         print("V3_PRIVATE_WAV_EXTERNAL_FIXED_REFUSAL_OK")
+        code, report = execute(args.exe,p,r,"wide",args.timeout,
+                               args.output / "iso-fixed-refusal.txt",iso_online=True)
+        require(code==0,"online iso synthetic transport failed")
+        parsed=parse_report(report,"wide",iso_online=True)
+        require(parsed["iso_online"]["status"]=="unavailable_fixed",
+                "online iso Fixed refusal not preserved")
+        print("V3_PRIVATE_WAV_ISO_FIXED_REFUSAL_OK")
     return 0
 
 
