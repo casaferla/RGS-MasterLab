@@ -140,6 +140,7 @@ void PcmPlaybackTest::interventionWorkerRejectsUnownedCommandsWithoutDevice()
     for(const auto action:{InterventionTransportAction::PLAY,InterventionTransportAction::PAUSE,
         InterventionTransportAction::STOP,InterventionTransportAction::SEEK,
         InterventionTransportAction::SET_LOOP,InterventionTransportAction::SET_POLICY,
+        InterventionTransportAction::SET_AUTOMATIC,InterventionTransportAction::TOGGLE_ARM,
         InterventionTransportAction::RETIRE}){
         InterventionTransportRequest request;
         request.action=action;
