@@ -161,7 +161,7 @@ public:
         const auto loop=loopEnabled?region:std::nullopt;
         if(!target||(*target!=AuditionTarget::RAW&&*target!=AuditionTarget::PREPARED)||
            !raw||!raw->pcm||!prepared||!before||!sink||
-           before->epoch==(std::numeric_limits<std::uint64_t>::max)()||
+           before->epoch>=(std::numeric_limits<std::uint64_t>::max)()-1U||
            sink.value()->state!=core::PlaybackState::STOPPED||
            sink.value()->audibleRealization.realizationId||
            !sink.value()->duration||selector_.sourceLoopProvider_()!=loop||
@@ -225,6 +225,7 @@ public:
         core::AlternatingLoopClock::Arm initial,bool explicitChoice,bool ownerAllows,bool transportIdle)
     {
         if(!explicitChoice||!current(ownerAllows,transportIdle)||
+           (previousAudition_&&!previous_route_current(*previousAudition_))||
            project_.source_!=&source_||project_.playback_!=selector_.playback_||
            !selector_.playback_||selector_.active_target()||
            selector_.private_transfer_audition_active()||
