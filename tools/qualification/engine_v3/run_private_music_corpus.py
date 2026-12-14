@@ -224,6 +224,43 @@ def parse_external(report, case, expected):
             "scope": "diagnostic_only_no_host_admission"}
 
 
+def parse_level_matched(report, case, external_expected):
+    expected = {"V2", "V3"} | ({"external"} if external_expected else set())
+    data = rows(report, "V3_LEVEL_MATCHED", case)
+    outcomes = rows(report, "V3_STEREO_ACTUATOR", case)
+    require(len(outcomes) == 1, "missing compensated diagnostic context")
+    if outcomes[0].get("unavailable") == "fixed":
+        require(not data, "compensated diagnostic without eligible Fixed")
+        return {k: {"status": "fixed_unavailable"} for k in sorted(expected)}
+    require(len(data) == len(expected) and {r.get("engine") for r in data} == expected,
+            "incomplete or duplicate compensated diagnostics")
+    result = {}
+    for r in data:
+        engine = r["engine"]
+        if "unavailable" in r:
+            require(r["unavailable"] in ("analysis", "definitions", "source", "bindings", "features",
+                    "population", "cost", "level_mismatch", "loudness", "gain",
+                    "not_verified", "identity", "pcm_digest"),
+                    "unknown compensated refusal")
+            result[engine] = {"status": "unavailable", "reason": r["unavailable"]}
+            continue
+        require(r.get("status") == "measured", "unknown compensated status")
+        frames = int(r["frames"])
+        gain, target, measured = (finite(r, k) for k in ("gain_db", "reference_lufs", "actual_lufs"))
+        domains = {k: finite(r, k) for k in "TDSL"}
+        balanced, peak = finite(r, "Jbalanced"), finite(r, "linear_peak")
+        require(144000 <= frames <= 28800000 and abs(gain) <= 24.0
+                and abs(measured-target) <= 0.05 + 1e-10
+                and min(*domains.values(), balanced, peak) >= 0, "invalid compensated evidence")
+        result[engine] = {"status": "measured", "frames": frames, "gain_db": gain,
+                          "reference_lufs": target, "actual_lufs": measured,
+                          "domains": domains, "balanced": balanced, "linear_peak": peak,
+                          "scope": "diagnostic_gain_only_no_host_admission"}
+    levels = [v["reference_lufs"] for v in result.values() if v["status"] == "measured"]
+    require(not levels or max(levels)-min(levels) <= 1e-10, "compensated reference mismatch")
+    return result
+
+
 def parse_report(report, profile, external_expected=False):
     case, selector, cap = PROFILES[profile]
     require("Maximum amount of warnings exceeded" not in report, "truncated report")
@@ -251,7 +288,8 @@ def parse_report(report, profile, external_expected=False):
     result = {"profile": profile, "cap": cap, **frames,
               "fixed": {"corrective": corrective, "cost_status": cost_status,
                         "cost_valid": bool(cost_valid)},
-              "external_observation": parse_external(report, case, external_expected)}
+              "external_observation": parse_external(report, case, external_expected),
+              "level_matched": parse_level_matched(report, case, external_expected)}
     matches = rows(report, "V3_V2_MATCHED_REFINEMENT", case)
     domains = rows(report, "V3_V2_MATCHED_DOMAINS", case)
     if outcome[0].get("unavailable") == "fixed":

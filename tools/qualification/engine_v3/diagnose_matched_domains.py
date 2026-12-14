@@ -4,7 +4,7 @@ import math
 import re
 import sys
 from pathlib import Path
-from run_private_music_corpus import parse_v3_trace, parse_v2_trace, parse_external
+from run_private_music_corpus import parse_v3_trace, parse_v2_trace, parse_external, parse_level_matched
 
 PAIRS = ((12703, 29599), (13727, 30623), (46495, 63391))
 EIGHT_AXIS_PAIRS = ((536991, 553887), (538015, 554911))
@@ -282,7 +282,17 @@ def main():
             {"case": case, **v2_trace}, sort_keys=True, allow_nan=False))
     external = parse_external(report, 42479903, True)
     require(external["status"] == "measured", "synthetic external observation not measured")
+    require(external["balanced"] <= 1e-10 and max(external["domains"].values()) <= 1e-10,
+            "oracle self-reference should have zero loss")
     print("V3_EXTERNAL_MASTER_DIAGNOSTIC " + json.dumps(external, sort_keys=True, allow_nan=False))
+    compensated = parse_level_matched(report, 42479903, True)
+    e = compensated["external"]
+    require(e["status"] == "measured" and abs(e["gain_db"]-6.0) <= 0.05
+            and e["balanced"] <= 1e-6 and max(e["domains"].values()) <= 1e-6,
+            "synthetic gain compensation witness")
+    require(all(compensated[k]["status"] == "measured" for k in ("V2", "V3")),
+            "synthetic verified render compensation witness")
+    print("V3_LEVEL_MATCHED_DIAGNOSTIC " + json.dumps(compensated, sort_keys=True, allow_nan=False))
     for full, selective in ((42479903,109588767),(42480927,109589791)):
         print("V3_SELECTIVE_MATCHED_DIAGNOSTIC " + json.dumps(compare_selective_arm(report, full, selective), sort_keys=True, allow_nan=False))
     for narrow, wide in ((8925471,42479903),(8926495,42480927)):
