@@ -12980,16 +12980,63 @@ void ProjectSessionTest::rpOrdinaryProjectCommitRetiresPreviewWithOneEpoch()
     QVERIFY(stillSuccessor&&*stillSuccessor.value()==*successor.value());
     QCOMPARE(fanout.current_owner_snapshot()->epoch,successorEpoch);
     QVERIFY(session.region.set_loop_enabled(false));
-    QVERIFY(session.selector.park_stopped_restore_audition());
     const auto restoreAgain=history.undo();
     QVERIFY(restoreAgain);
-    const auto beforeCoordinator=fanout.current_owner_snapshot()->epoch;
-    const auto beforeCoordinatorPcm=session.selector.prepared_realization_snapshot();
     const auto startReview=[&](bool consent){
         const auto measured=sample();
         return review.start(*restoreAgain,nullptr,*block.value(),consent,true,true,
             app::offline::ProcessingProfile::balanced,measured,now);
     };
+    using ReturnState=RpDcReviewCoordinator::ReturnState;
+    // Cancel an admitted asynchronous render before any pair is installed.
+    // The disabled loop preference is preserved, not rearmed by the return.
+    QVERIFY(session.transport.seek_source_frame(core::FrameIndex{4}));
+    QVERIFY(review.park_previous_audition(true,true));
+    QVERIFY(startReview(true));
+    QVERIFY(review.cancel_and_return(true));
+    QVERIFY(review.return_state()==ReturnState::draining);
+    QVERIFY(review.busy());
+    QVERIFY(!session.selector.active_target());
+    QTRY_VERIFY((review.poll(true,true),!review.busy()));
+    QVERIFY(review.return_state()==ReturnState::restored);
+    QVERIFY(session.selector.active_target()==app::AuditionTarget::RAW);
+    QVERIFY(session.observed->state==core::PlaybackState::STOPPED);
+    QVERIFY(session.observed->position==core::FrameIndex{4});
+    QVERIFY(!session.observed->loop&&!session.region.loop_enabled());
+    QVERIFY(session.region.region()==*range.value());
+    // Revoked admission during the drain cannot be resurrected by a
+    // later healthy request; the stopped ordinary route stays parked.
+    QVERIFY(review.park_previous_audition(true,true));
+    QVERIFY(startReview(true));
+    QVERIFY(review.cancel_and_return(true));
+    QVERIFY(review.cancel_and_return(false));
+    QVERIFY(review.cancel_and_return(true));
+    QTRY_VERIFY((review.poll(true,true),!review.busy()));
+    QVERIFY(review.return_state()==ReturnState::refused);
+    QVERIFY(!review.has_previous_audition());
+    QVERIFY(!session.selector.active_target());
+    QVERIFY(session.observed->state==core::PlaybackState::NO_SOURCE);
+    review.discard();
+    // A real Windows-only admission refusal cannot consume the ready
+    // candidate or authorize a commit while an ordinary return is owed.
+    QVERIFY(session.selector.switch_to(app::AuditionTarget::PREPARED));
+    QVERIFY(review.park_previous_audition(true,true));
+    QVERIFY(startReview(true));
+    QTRY_VERIFY((review.poll(true,true),!review.busy()));
+    QVERIFY(review.state()==ReviewState::ready);
+    QVERIFY(!review.begin_audition(*range.value(),core::AlternatingLoopClock::Arm::with_intervention,
+        true,true,true));
+    QVERIFY(!review.commit(true,true,true));
+    QVERIFY(review.state()==ReviewState::ready);
+    QVERIFY(review.cancel_and_return(true));
+    QVERIFY(review.return_state()==ReturnState::restored);
+    QVERIFY(session.selector.active_target()==app::AuditionTarget::PREPARED);
+    QVERIFY(session.selector.prepared_realization_snapshot()==routePcm);
+    QCOMPARE(history.undo_count(),std::size_t(3));
+    QCOMPARE(session.observed->playCalls,playCalls);
+    QVERIFY(session.selector.park_stopped_restore_audition());
+    const auto beforeCoordinator=fanout.current_owner_snapshot()->epoch;
+    const auto beforeCoordinatorPcm=session.selector.prepared_realization_snapshot();
     QVERIFY(!startReview(false));
     QVERIFY(startReview(true));
     QVERIFY(!startReview(true));
