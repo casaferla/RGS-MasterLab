@@ -12999,6 +12999,10 @@ void ProjectSessionTest::rpOrdinaryProjectCommitRetiresPreviewWithOneEpoch()
     QVERIFY(!session.selector.active_target());
     QTRY_VERIFY((review.poll(true,true),!review.busy()));
     QVERIFY(review.return_state()==ReturnState::restored);
+    const auto restoredEpoch=fanout.current_owner_snapshot()->epoch;
+    QVERIFY(review.cancel_and_return(true));
+    QVERIFY(review.return_state()==ReturnState::restored);
+    QCOMPARE(fanout.current_owner_snapshot()->epoch,restoredEpoch);
     QVERIFY(session.selector.active_target()==app::AuditionTarget::RAW);
     QVERIFY(session.observed->state==core::PlaybackState::STOPPED);
     QVERIFY(session.observed->position==core::FrameIndex{4});
@@ -13013,6 +13017,10 @@ void ProjectSessionTest::rpOrdinaryProjectCommitRetiresPreviewWithOneEpoch()
     QVERIFY(review.cancel_and_return(true));
     QTRY_VERIFY((review.poll(true,true),!review.busy()));
     QVERIFY(review.return_state()==ReturnState::refused);
+    const auto refusedEpoch=fanout.current_owner_snapshot()->epoch;
+    QVERIFY(!review.cancel_and_return(true));
+    QVERIFY(review.return_state()==ReturnState::refused);
+    QCOMPARE(fanout.current_owner_snapshot()->epoch,refusedEpoch);
     QVERIFY(!review.has_previous_audition());
     QVERIFY(!session.selector.active_target());
     QVERIFY(session.observed->state==core::PlaybackState::NO_SOURCE);
