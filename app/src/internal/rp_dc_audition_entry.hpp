@@ -47,6 +47,8 @@ public:
         auto result=projection_.snapshot(available);
         result.insert(QStringLiteral("busy"),busy());
         result.insert(QStringLiteral("canCancel"),busy()&&!operation_);
+        result.insert(QStringLiteral("returnRestored"),review_.return_state()==RpDcReviewCoordinator::ReturnState::restored);
+        result.insert(QStringLiteral("startRefused"),startRefused_);
         if(!current){
             result.remove(QStringLiteral("first"));result.remove(QStringLiteral("end"));
         }
@@ -74,9 +76,11 @@ public:
         const auto plan=history_.veto(*selection);
         if(!plan)return false;
         Scope scope{operation_};
-        if(!review_.park_previous_audition(true,true)){state_=State::refused;return false;}
+        startRefused_=false;
+        if(!review_.park_previous_audition(true,true)){startRefused_=true;state_=State::refused;return false;}
         if(!receipt_.current(project_,selector_,source_,fanout_)||!admitted()||!parked()||
            !review_.start(*plan,&receipt_.applied(),block,true,true,true,profile,sample,now)){
+            startRefused_=true;
             (void)review_.cancel_and_return(admitted()&&receipt_.current(project_,selector_,source_,fanout_));
             finish();return false;
         }
@@ -110,6 +114,7 @@ public:
         if(review_.state()==RpDcReviewCoordinator::State::ready){
             if(!loop_||!allowed||!parked()||
                !review_.begin_audition(*loop_,Arm::with_intervention,true,true,true)){
+                startRefused_=true;
                 (void)review_.cancel_and_return(allowed&&parked());
                 finish();return true;
             }
@@ -117,6 +122,7 @@ public:
                 return admitted()&&receipt_.current(project_,selector_,source_,fanout_);
             });
             if(!bound){
+                startRefused_=true;
                 (void)review_.cancel_and_return(allowed);
                 finish();return true;
             }
@@ -125,12 +131,14 @@ public:
             RpDcReviewCoordinator::AuditionRequest command;
             command.action=RpDcReviewCoordinator::AuditionAction::PLAY;
             if(!review_.control_audition(command,allowed)){
+                startRefused_=true;
                 (void)review_.cancel_and_return(allowed);
                 finish();return true;
             }
             state_=State::listening;return true;
         }
         if(!review_.busy()){
+            startRefused_=true;
             (void)review_.cancel_and_return(allowed&&parked());
             finish();return true;
         }
@@ -175,7 +183,7 @@ private:
     void finish(){
         if(review_.audition_active()){state_=State::listening;return;}
         if(review_.busy()){state_=State::draining;return;}
-        state_=review_.return_state()==RpDcReviewCoordinator::ReturnState::restored
+        state_=!startRefused_&&review_.return_state()==RpDcReviewCoordinator::ReturnState::restored
             ?State::returned:State::refused;
         loop_.reset();
     }
@@ -191,6 +199,7 @@ private:
     RpDcReviewCoordinator review_;
     State state_{State::idle};
     bool operation_{false};
+    bool startRefused_{false};
     std::optional<core::FrameRange> loop_;
 };
 
