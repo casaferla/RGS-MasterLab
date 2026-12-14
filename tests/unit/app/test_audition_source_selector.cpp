@@ -2247,7 +2247,7 @@ void AuditionSourceSelectorTest::rpDehumH1AsyncStereoLifecycle()
             using APState=AP2::State;
             AP2 ap{selector,source,fanout,resources};
             bool authorityAvailable=true,throwAuthority=false,sawMonitoring=false,revokeInside=false;
-            const AP2::LiveAuthority authority=[&](const AP2::LiveBinding& binding){
+            const AP2::LiveAuthority ap2LiveAuthority=[&](const AP2::LiveBinding& binding){
                 if(throwAuthority)throw std::runtime_error("fixture revocation");
                 if(binding.monitoring)sawMonitoring=true;
                 if(revokeInside){ap.invalidate();revokeInside=false;}
@@ -2262,7 +2262,7 @@ void AuditionSourceSelectorTest::rpDehumH1AsyncStereoLifecycle()
                 ReviewRoute route,AP2::Limits caps){
                 const auto observation=sample();
                 return ap.start(gq,0,revision,route,review,0,0,.5,caps,
-                    admitted,idle,Profile::balanced,0,observation,now,authority);
+                    admitted,idle,Profile::balanced,0,observation,now,ap2LiveAuthority);
             };
             const AP2::Limits caps{2*frames,4*frames,4*frames};
             const auto missingObservation=sample();
