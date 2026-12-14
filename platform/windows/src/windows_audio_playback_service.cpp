@@ -1299,7 +1299,7 @@ private:
         format.setSampleFormat(binding.encoding==InterventionDeviceEncoding::ieee_f32?
             QAudioFormat::Float:QAudioFormat::Int16);
         const auto id=device.id();
-        if(!device.isNull()&&device.mode()==QAudioDevice::Output&&
+        if(binding.well_formed()&&!device.isNull()&&device.mode()==QAudioDevice::Output&&
            internal::monitoring_endpoint_is_current(binding.opaque_endpoint_id,binding.preferred_rate_hz,
                opaque_device_id(id),device.preferredFormat().sampleRate(),device.isFormatSupported(format)))
             return true;
