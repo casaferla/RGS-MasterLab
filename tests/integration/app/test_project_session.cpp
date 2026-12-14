@@ -12700,7 +12700,7 @@ void ProjectSessionTest::rpDcO2P1FullTapPrivateQualification()
     });
     session.project.set_private_m18_project_open_batch_begin(fanout.project_open_batch());
     session.project.set_private_m18_project_save_batch_begin(fanout.project_save_batch());
-    session.project.set_private_m18_canonical_epoch_probe(fanout.canonical_epoch_probe());
+    session.project.set_private_canonical_epoch_probe(fanout.canonical_epoch_probe());
     session.previewController->set_snapshot_provider([&]{return session.selector.prepared_realization_snapshot();});
     session.previewController->set_accepted_processed_provider([&]{return session.selector.processed_realization_snapshot();});
     session.source.selectSource(QUrl::fromLocalFile(cleanPath));
