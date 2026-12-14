@@ -12783,7 +12783,9 @@ void ProjectSessionTest::rpOrdinaryProjectCommitRetiresPreviewWithOneEpoch()
         QVERIFY(entry->snapshot().value(QStringLiteral("canCancel")).toBool());
         QVERIFY(!entry->cancel(seeded->owner_key(),QStringLiteral("1"),seeded->instance_key()));
         QTRY_VERIFY((entry->poll(),!entry->busy()));
-        QVERIFY(entry->state()==RpDcAuditionEntry::State::returned);
+        QVERIFY(entry->state()==RpDcAuditionEntry::State::refused);
+        QVERIFY(entry->snapshot().value(QStringLiteral("startRefused")).toBool());
+        QVERIFY(entry->snapshot().value(QStringLiteral("returnRestored")).toBool());
         QVERIFY(session.selector.active_target()==app::AuditionTarget::RAW);
         QCOMPARE(session.transport.position_frames(),qint64(4));
         QCOMPARE(session.observed->playCalls,playCalls);
