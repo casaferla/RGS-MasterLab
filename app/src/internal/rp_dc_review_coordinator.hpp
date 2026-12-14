@@ -1,6 +1,7 @@
 #pragma once
 #include "rp_ordinary_project_commit.hpp"
 #include "ah_audition_selector_projection.hpp"
+#include "rp_dc_o2_review_readback.hpp"
 #include <chrono>
 #include <future>
 #include <thread>
@@ -26,8 +27,14 @@ public:
         RpProductRawSession& resources,Projection& projection,History& history,
         Candidate::ContinuationPtr continuation={})
         :project_(project),selector_(selector),source_(source),fanout_(fanout),
-         resources_(resources),projection_(projection),history_(history),
+         resources_(resources),projection_(&projection),history_(&history),
          continuation_(std::move(continuation)) {}
+    // Private O2 qualification: no applied receipt, projection or history.
+    // Reuse the same native parking, exclusion, transport and retirement.
+    RpDcReviewCoordinator(ProjectSessionViewModel& project,Candidate::Selector& selector,
+        const SourceSelectionViewModel& source,const Candidate::Fanout& fanout,
+        RpProductRawSession& resources)
+        :project_(project),selector_(selector),source_(source),fanout_(fanout),resources_(resources){}
     RpDcReviewCoordinator(const RpDcReviewCoordinator&)=delete;
     RpDcReviewCoordinator& operator=(const RpDcReviewCoordinator&)=delete;
     ~RpDcReviewCoordinator(){
@@ -50,13 +57,13 @@ public:
         offline::ProcessingProfile profile,std::optional<Ledger::Sample> sample,
         Ledger::Clock::time_point now)
     {
-        if(!owner()||busy()||state_==State::ready)return false;
+        if(!owner()||!projection_||!history_||busy()||state_==State::ready)return false;
         if(previousAudition_&&!previous_route_current(*previousAudition_))return false;
         returnState_=ReturnState::none;
         clear();
         if(!explicitChoice||!mayStart||!transportIdle||!offline::valid_profile(profile)||
-           !sample||!sample->audio_healthy||!history_.owns_projection(projection_)||
-           !history_.current()||(continuation_&&initial)||(!continuation_&&!initial)){
+           !sample||!sample->audio_healthy||!history_->owns_projection(*projection_)||
+           !history_->current()||(continuation_&&initial)||(!continuation_&&!initial)){
             state_=State::refused;return false;
         }
         try {
@@ -66,18 +73,18 @@ public:
                plan.sequence==(std::numeric_limits<ah_insight::Id>::max)()){
                 state_=State::refused;return false;
             }
-            const auto entry=projection_.review_entry(plan.owner,plan.changes.front().instance);
+            const auto entry=projection_->review_entry(plan.owner,plan.changes.front().instance);
             if(!entry){state_=State::refused;return false;}
             auto event=entry->event;
             event.sequence=plan.sequence+1;
             event.stage=plan.changes.front().retained_after
                 ?ah_insight::Stage::review_restore_committed:ah_insight::Stage::review_veto_committed;
-            if(!history_.prepare_acknowledgement(plan,{event})){
+            if(!history_->prepare_acknowledgement(plan,{event})){
                 state_=State::refused;return false;
             }
             auto captured=continuation_
-                ?Candidate::capture_next(*continuation_,selector_,source_,fanout_,projection_,history_,plan,true)
-                :Candidate::capture(*initial,selector_,source_,fanout_,projection_,plan,true);
+                ?Candidate::capture_next(*continuation_,selector_,source_,fanout_,*projection_,*history_,plan,true)
+                :Candidate::capture(*initial,selector_,source_,fanout_,*projection_,plan,true);
             const auto context=offline::FloatingPointContext::capture();
             if(!captured||!context){state_=State::refused;return false;}
             auto lease=resources_.acquire_dc_repair(captured->allocation_request(),false,sample,now);
@@ -129,7 +136,7 @@ public:
                 auto result=future_.get();
                 if(state_==State::discarding){clear();state_=State::idle;}
                 else if(!result){clear();state_=State::failed;}
-                else if(!candidate_||!candidate_->current(selector_,source_,fanout_,projection_,*result,
+                else if(!candidate_||!candidate_->current(selector_,source_,fanout_,*projection_,*result,
                     ownerAllows&&transportIdle)){clear();state_=State::stale;}
                 else{completed_=std::move(result);state_=State::ready;}
             }catch(...){clear();state_=State::failed;}
@@ -148,19 +155,19 @@ public:
     }
     [[nodiscard]] bool current(bool ownerAllows,bool transportIdle)const{
         return owner()&&!committing_&&!auditionToken_&&ownerAllows&&transportIdle&&
-            state_==State::ready&&candidate_&&completed_&&history_.current()&&
-            candidate_->current(selector_,source_,fanout_,projection_,*completed_,true);
+            state_==State::ready&&projection_&&history_&&candidate_&&completed_&&history_->current()&&
+            candidate_->current(selector_,source_,fanout_,*projection_,*completed_,true);
     }
     [[nodiscard]] std::optional<Candidate::AuditionPair> audition_pair(
         bool explicitChoice,bool ownerAllows,bool transportIdle)const{
         if(!explicitChoice||!current(ownerAllows,transportIdle))return {};
-        return candidate_->audition_pair(selector_,source_,fanout_,projection_,history_,
+        return candidate_->audition_pair(selector_,source_,fanout_,*projection_,*history_,
             *completed_,true,true);
     }
     [[nodiscard]] bool audition_pair_current(const Candidate::AuditionPair& pair,
         bool ownerAllows,bool transportIdle)const{
         return current(ownerAllows,transportIdle)&&candidate_->audition_pair_current(
-            selector_,source_,fanout_,projection_,history_,*completed_,pair,true);
+            selector_,source_,fanout_,*projection_,*history_,*completed_,pair,true);
     }
     using WindowsPlayback=platform::windows::WindowsAudioPlaybackService;
     using AuditionRequest=platform::windows::InterventionTransportRequest;
@@ -432,7 +439,7 @@ public:
             scope{committing_};
         try{
             const auto result=RpOrdinaryProjectCommit::commit_dc_review(project_,selector_,source_,fanout_,
-                *candidate_,*completed_,projection_,history_,true,&continuation_);
+                *candidate_,*completed_,*projection_,*history_,true,&continuation_);
             clear();(void)resources_.collect();
             state_=result?State::applied:State::failed;
             return result;
@@ -521,8 +528,8 @@ private:
     }
     [[nodiscard]] bool audition_context_current(bool ownerAllows)const{
         return ownerAllows&&!auditionPermissionLost_&&audition_service_current()&&candidate_&&completed_&&
-            history_.current()&&candidate_->current(selector_,source_,fanout_,
-                projection_,*completed_,true);
+            projection_&&history_&&history_->current()&&candidate_->current(selector_,source_,fanout_,
+                *projection_,*completed_,true);
     }
     [[nodiscard]] core::Status retire_audition_only(){
         if(!auditionToken_)return core::Status::success();
@@ -597,8 +604,8 @@ private:
     const SourceSelectionViewModel& source_;
     const Candidate::Fanout& fanout_;
     RpProductRawSession& resources_;
-    Projection& projection_;
-    History& history_;
+    Projection* projection_{nullptr};
+    History* history_{nullptr};
     Candidate::ContinuationPtr continuation_;
     const QThread* owner_=QThread::currentThread();
     State state_{State::idle};
