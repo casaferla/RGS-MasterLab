@@ -18,6 +18,18 @@ public:
     using Premises=dsp::internal::DehumReferenceReviewPremises;
     enum class State {idle,running,ready,stale,refused,failed,discarding};
     struct Limits final {std::size_t render,validation,projection;};
+    // Private revalidation seam only. Caller must independently establish
+    // external authority for this exact study/route, context and gain.
+    // Once materialized, bind the actual monitoring PCM hashes as well.
+    struct LiveBinding final {
+        std::uint64_t revision;
+        std::size_t ordinal;
+        Route route;
+        std::size_t left_context,right_context;
+        double common_gain;
+        std::optional<RpDehumAP2NativePair::MonitoringIdentity> monitoring;
+    };
+    using LiveAuthority=std::function<bool(const LiveBinding&)>;
     // Private weak offer identity, not a PCM owner, persistent ID or
     // transport grant. Rebuilding the same GQ revision must not revive it.
     class Offer final {
@@ -44,11 +56,12 @@ public:
     [[nodiscard]] bool start(const GQ& gq,std::size_t ordinal,std::uint64_t revision,
         Route route,const Premises& premises,std::size_t left,std::size_t right,
         double gain,Limits caps,bool mayStart,bool transportIdle,Profile profile,
-        Ledger::Bytes otherScratch,std::optional<Ledger::Sample> sample,Ledger::Clock::time_point now)
+        Ledger::Bytes otherScratch,std::optional<Ledger::Sample> sample,Ledger::Clock::time_point now,
+        LiveAuthority liveAuthority)
     {
-        if(!owner()||busy()||state_==State::ready)return false;
+        if(!owner()||checking_||busy()||state_==State::ready)return false;
         clear();(void)resources_.collect();
-        if(!mayStart||!transportIdle||!offline::valid_profile(profile)||
+        if(!mayStart||!transportIdle||!liveAuthority||!offline::valid_profile(profile)||
            !sample||!sample->audio_healthy||!std::isfinite(gain)||gain<=0.||gain>1.){
             state_=State::refused;return false;
         }
@@ -64,11 +77,15 @@ public:
                geometry->listening_frames>caps.projection/(2*geometry->channels)){
                 state_=State::refused;return false;
             }
+            request_=std::make_shared<const RpDehumAP2Request>(std::move(*request));
+            revision_=revision;
+            liveBinding_=LiveBinding{revision,ordinal,route,left,right,gain,{}};
+            liveAuthority_=std::move(liveAuthority);
+            if(!pending_current()){clear();state_=State::refused;return false;}
             auto scratch=resources_.acquire_dehum_ap2_scratch(geometry->frames,geometry->channels,
                 geometry->listening_frames,otherScratch,sample,now);
-            if(!scratch){state_=State::refused;return false;}
-            request_=std::make_shared<const RpDehumAP2Request>(std::move(*request));
-            revision_=revision;cancel_=std::make_shared<std::atomic<bool>>(false);
+            if(!scratch){clear();state_=State::refused;return false;}
+            cancel_=std::make_shared<std::atomic<bool>>(false);
             future_=std::async(std::launch::async,
                 [request=request_,scratch=std::move(*scratch),cancel=cancel_,context,
                  profile,left,right,gain,caps]() mutable -> std::unique_ptr<RpDehumAP2NativePair>{
@@ -86,7 +103,7 @@ public:
     void discard(){stop(State::idle);}
     void invalidate(){stop(State::stale);}
     bool poll(bool transportIdle){
-        if(!owner())return false;
+        if(!owner()||checking_)return false;
         const auto previous=state_;
         if(busy()&&state_==State::running){
             if(!transportIdle)stop(State::idle);
@@ -98,7 +115,7 @@ public:
                 if(state_==State::discarding){clear();state_=State::idle;}
                 else if(state_==State::stale){clear();}
                 else if(!pair){clear();state_=State::failed;}
-                else if(!pending_current()||!pair->current_monitoring_identity(selector_,source_,fanout_,revision_)){
+                else if(!pending_current()||!pair_current(*pair)){
                     clear();state_=State::stale;
                  }else{
                     offerLifetime_=std::make_shared<const OfferLifetime>();
@@ -114,8 +131,7 @@ public:
         (void)resources_.collect();return previous!=state_;
     }
     [[nodiscard]] const RpDehumAP2NativePair* current()const {
-        if(!owner()||state_!=State::ready||!completed_||
-           !completed_->current_monitoring_identity(selector_,source_,fanout_,revision_))return nullptr;
+        if(!owner()||checking_||state_!=State::ready||!completed_||!pair_current(*completed_))return nullptr;
         return completed_.get();
     }
     [[nodiscard]] std::optional<Offer> current_offer()const {
@@ -141,15 +157,44 @@ private:
     std::future<std::unique_ptr<RpDehumAP2NativePair>> future_;
     std::unique_ptr<RpDehumAP2NativePair> completed_;
     std::shared_ptr<const OfferLifetime> offerLifetime_;
+    std::optional<LiveBinding> liveBinding_;
+    LiveAuthority liveAuthority_;
+    mutable bool checking_{false},revoked_{false};
     [[nodiscard]] bool owner()const noexcept{
         return QThread::currentThread()==owner_&&selector_.thread()==owner_&&source_.thread()==owner_;
     }
-    [[nodiscard]] bool pending_current()const {
-        return request_&&request_->current_classified_binding(selector_,source_,fanout_,revision_);
+    [[nodiscard]] bool check_authority(
+        std::optional<RpDehumAP2NativePair::MonitoringIdentity> monitoring={})const{
+        if(checking_||revoked_||!liveBinding_||!liveAuthority_)return false;
+        checking_=true;
+        struct Reset final {bool& flag;~Reset(){flag=false;}} reset{checking_};
+        try{
+            auto binding=*liveBinding_;binding.monitoring=std::move(monitoring);
+            if(liveAuthority_(binding))return true;
+        }catch(...){}
+        revoked_=true;return false;
     }
-    void clear()noexcept{offerLifetime_.reset();completed_.reset();request_.reset();cancel_.reset();}
+    [[nodiscard]] bool pending_current()const {
+        const auto nativeCurrent=[&]{
+            return request_&&request_->current_classified_binding(selector_,source_,fanout_,revision_);
+        };
+        if(nativeCurrent()&&check_authority()&&nativeCurrent())return true;
+        revoked_=true;return false;
+    }
+    [[nodiscard]] bool pair_current(const RpDehumAP2NativePair& pair)const{
+        const auto nativeCurrent=[&]{
+            return pair.current_monitoring_identity(selector_,source_,fanout_,revision_);
+        };
+        const auto identity=nativeCurrent();
+        if(identity&&check_authority(identity)&&nativeCurrent())return true;
+        revoked_=true;return false;
+    }
+    void clear()noexcept{
+        offerLifetime_.reset();completed_.reset();request_.reset();cancel_.reset();
+        liveAuthority_={};liveBinding_.reset();revoked_=false;
+    }
     void stop(State terminal){
-        if(!owner())return;
+        if(!owner()||checking_)return;
         if(busy()){
             cancel_->store(true,std::memory_order_release);
             if(state_!=State::stale)state_=terminal==State::stale?State::stale:State::discarding;
