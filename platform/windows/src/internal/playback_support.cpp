@@ -991,8 +991,8 @@ core::Status PlaybackEngine::install_intervention_pair(
     audio::AudioBufferView withIntervention,audio::AudioBufferView withoutIntervention,
     std::shared_ptr<const void> withLifetime,std::shared_ptr<const void> withoutLifetime,
     std::unique_ptr<IPlaybackOutput> output,DeviceSampleFormat sampleFormat,
-    core::SampleRate actualDeviceRate,core::FrameRange loop,
-    core::AlternatingLoopClock::Arm initial,bool automatic)
+    core::SampleRate actualDeviceRate,std::optional<core::FrameRange> loop,
+    core::AlternatingLoopClock::Arm initial,bool automatic,double commonGain)
 {
     if (has_source()||output_||!output||!withLifetime||!withoutLifetime||
         withIntervention.format()!=withoutIntervention.format()||
@@ -1000,30 +1000,34 @@ core::Status PlaybackEngine::install_intervention_pair(
         withoutIntervention.timebase().frame_domain_id()!=audio::FrameDomainId::SOURCE_PROCESSING_RATE||
         withIntervention.absolute_range()!=withoutIntervention.absolute_range()||
         withIntervention.absolute_start_frame().value()!=0||
-        loop.begin().value()<0||loop.begin()>=loop.end()||
-        loop.end()>withIntervention.absolute_end_frame())
+        !std::isfinite(commonGain)||!(commonGain>0.0&&commonGain<=1.0)||
+        (!loop&&automatic)||
+        (loop&&(loop->begin().value()<0||loop->begin()>=loop->end()||
+        loop->end()>withIntervention.absolute_end_frame())))
         return status_failure(core::ErrorCode::InvalidArgument,
             "Intervention pair requires an empty engine and exact owned native geometry.");
     // Both arms share one immutable verified FIR and absolute frame map.
     // No resampling of previously concatenated/alternating PCM.
     std::optional<audio::PlaybackSampleRateAdapter> adapter;
-    auto firstOutput=loop.begin().value();
-    auto endOutput=loop.end().value();
+    const auto extent=loop.value_or(withIntervention.absolute_range());
+    auto firstOutput=extent.begin().value();
+    auto endOutput=extent.end().value();
     if(withIntervention.format().sample_rate()!=actualDeviceRate){
         auto created=audio::PlaybackSampleRateAdapter::create(audio::PlaybackRateSpec{
             withIntervention.format().sample_rate(),actualDeviceRate,
             withIntervention.format().channel_layout(),withIntervention.frame_count()});
         if(!created)return core::Status::failure(*created.error());
-        const auto mapped=created.value()->map_input_range_to_output(loop);
+        const auto mapped=created.value()->map_input_range_to_output(extent);
         if(!mapped)return core::Status::failure(*mapped.error());
         firstOutput=mapped.value()->begin().value();
         endOutput=mapped.value()->end().value();
         adapter=std::move(*created.value());
     }
-    const auto clock=core::AlternatingLoopClock::create(
-        static_cast<std::uint64_t>(firstOutput),
-        static_cast<std::uint64_t>(endOutput),
-        static_cast<std::uint64_t>(firstOutput),initial,automatic);
+    const auto clock=loop?core::AlternatingLoopClock::create(
+        static_cast<std::uint64_t>(firstOutput),static_cast<std::uint64_t>(endOutput),
+        static_cast<std::uint64_t>(firstOutput),initial,automatic):
+        core::AlternatingLoopClock::create_linear(static_cast<std::uint64_t>(firstOutput),
+        static_cast<std::uint64_t>(endOutput),static_cast<std::uint64_t>(firstOutput),initial);
     if(!clock)return status_failure(core::ErrorCode::InvalidArgument,"Invalid intervention loop.");
     std::unique_ptr<IPlaybackSource> alternate;
     try {
@@ -1037,9 +1041,10 @@ core::Status PlaybackEngine::install_intervention_pair(
     interventionWithout_=std::move(alternate);
     interventionInitial_=initial;
     interventionAutomatic_=automatic;
+    interventionCommonGain_=commonGain;
     loop_=loop;
-    loopTraversalEligible_=true;
-    position_=loop.begin();
+    loopTraversalEligible_=loop.has_value();
+    position_=extent.begin();
     baseLoopWrapCount_=0;
     reset_queue_state(position_.value());
     return core::Status::success();
@@ -1165,6 +1170,7 @@ core::Status PlaybackEngine::clear()
     source_.reset();
     interventionWithout_.reset();
     interventionPolicyCount_=0;
+    interventionCommonGain_=1.0;
     output_.reset();
     sampleFormat_.reset();
     rateAdapter_.reset();
