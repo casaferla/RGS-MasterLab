@@ -1,5 +1,6 @@
 #pragma once
 #include "rp_dehum_gq_coordinator.hpp"
+#include <functional>
 
 namespace rgsml::app::internal {
 // Private AP2 construction only. One owner-admitted asynchronous job,
@@ -140,6 +141,8 @@ public:
     }
     // Owner-thread borrowed readback only, valid until the next mutation.
     [[nodiscard]] const RpDehumAP2NativePair* current_for_offer(const Offer& offer)const {
+        // Reject unrelated tokens before invoking external authority.
+        if(!owner()||checking_||!offerLifetime_||offer.token_.lock()!=offerLifetime_)return nullptr;
         const auto* pair=current();
         if(!pair||!offerLifetime_||offer.token_.lock()!=offerLifetime_)return nullptr;
         return pair;
@@ -170,7 +173,7 @@ private:
         struct Reset final {bool& flag;~Reset(){flag=false;}} reset{checking_};
         try{
             auto binding=*liveBinding_;binding.monitoring=std::move(monitoring);
-            if(liveAuthority_(binding))return true;
+            if(liveAuthority_(binding)&&!revoked_)return true;
         }catch(...){}
         revoked_=true;return false;
     }
@@ -194,7 +197,10 @@ private:
         liveAuthority_={};liveBinding_.reset();revoked_=false;
     }
     void stop(State terminal){
-        if(!owner()||checking_)return;
+        if(!owner())return;
+        // A callback may explicitly revoke its own offer. Defer destruction
+        // until it returns, but never let that revocation be lost.
+        if(checking_){revoked_=true;return;}
         if(busy()){
             cancel_->store(true,std::memory_order_release);
             if(state_!=State::stale)state_=terminal==State::stale?State::stale:State::discarding;
