@@ -4,6 +4,8 @@
 #include <algorithm>
 #include <optional>
 #include <vector>
+#include <utility>
+#include <cstddef>
 
 namespace rgsml::app::l3_automatch::engine_v3 {
 // Research-only iso-output policy. Same Fixed normalizers as Jbalanced;
@@ -49,5 +51,35 @@ inline constexpr double iso_loudness_tolerance_lu=0.05;
     if(!std::isfinite(gain)||std::abs(gain)>1.0||(signs[gain_axis]<0&&gain>0.0))return {};
     projected[gain_axis]=gain;
     return projected;
+}
+// Shared-prefix control: select solely from individually measured TDS
+// improvements, then use the identical scalar level correction as V3.
+// No projected TDS, mixed residual model, or search over fractions.
+// If the full ranked set is infeasible, drop the least improving axis.
+[[nodiscard]] inline std::optional<std::vector<double>> iso_measured_prefix(
+    double anchor_tds,double anchor_lufs,const std::vector<double>& measured_tds,
+    const std::vector<double>& measured_lufs,const std::vector<int>& signs,
+    std::size_t gain_axis) {
+    const auto n=signs.size();
+    if(n<2U||gain_axis>=n||measured_tds.size()!=n||measured_lufs.size()!=n||
+       !std::isfinite(anchor_tds)||anchor_tds<0.0||!std::isfinite(anchor_lufs))return {};
+    std::vector<double> slopes;
+    std::vector<std::pair<double,std::size_t>> ranked;
+    for(std::size_t j=0;j<n;++j){
+        if((signs[j]!=1&&signs[j]!=-1)||!std::isfinite(measured_tds[j])||
+           measured_tds[j]<0.0||!std::isfinite(measured_lufs[j]))return {};
+        slopes.push_back((measured_lufs[j]-anchor_lufs)*static_cast<double>(signs[j]));
+        if(j!=gain_axis&&measured_tds[j]+1e-12<anchor_tds)
+            ranked.emplace_back(measured_tds[j],j);
+    }
+    std::sort(ranked.begin(),ranked.end());
+    while(!ranked.empty()){
+        std::vector<double> fractions(n,0.0);
+        for(const auto& item:ranked)fractions[item.second]=static_cast<double>(signs[item.second]);
+        auto projected=iso_project_gain(fractions,slopes,signs,gain_axis,anchor_lufs,anchor_lufs);
+        if(projected)return projected;
+        ranked.pop_back();
+    }
+    return {};
 }
 } // namespace rgsml::app::l3_automatch::engine_v3
