@@ -1,6 +1,8 @@
 #pragma once
 #include "multi_secant_nomination.hpp"
 #include "adaptive_native_gain_round.hpp"
+#include "../l3_native_balanced_residual_attribution.hpp"
+#include "../l3_canonical_residual_routes.hpp"
 
 namespace rgsml::app::l3_automatch::engine_v3 {
 
@@ -49,7 +51,7 @@ struct IsoIterativeRound final {
     const m11_frozen::NativeFixedPopulation& fixed,const ProductNativeOnePassSpec& spec,
     const std::string& generation,const m08_frozen::AmountConfig& amount,
     const std::array<bool,4>& requested,double ceiling,std::size_t cap,
-    const std::atomic<bool>* cancellation=nullptr) {
+    const std::atomic<bool>* cancellation=nullptr,bool residual_priority=false) {
     namespace c=canonical;
     const auto stopped=[&]{return cancellation&&cancellation->load(std::memory_order_acquire);};
     const auto n=inventory.bindings.size();
@@ -148,9 +150,44 @@ struct IsoIterativeRound final {
     // a coarse pass and then a half-radius pass within the original box.
     // Every raw and corrected candidate shares the same total cap.
     for(const double step:{1.0,0.5}){
-        for(const auto axis:axes){
+        auto pending=axes;
+        pending.erase(std::remove(pending.begin(),pending.end(),*gain),pending.end());
+        while(!pending.empty()){
             if(stopped()||budget.issued()>=cap)break;
-            if(axis==*gain)continue;
+            auto chosen=pending.begin();
+            if(residual_priority){
+                // Reuse canonical balanced attribution and IDIR routing,
+                // but omit Loudness contributions from the scheduling key.
+                // Recompute after each accepted native incumbent. Split a
+                // residual across reachable slots, then their pending axes.
+                const auto attr=balanced_residual_attribution(bestReceipt->residuals,
+                    fixedCost,bestReceipt->target);
+                if(!attr)return {};
+                std::array<std::size_t,7> counts{};
+                for(const auto j:pending){
+                    const auto slot=c::slot_index(inventory.bindings[j].request.slot);
+                    if(!slot)return {};
+                    ++counts[*slot];
+                }
+                std::array<double,7> weights{};
+                for(std::size_t i=0;i<attr->contributions.size();++i){
+                    if(static_cast<std::size_t>(m07_frozen::kBindings[i].domain)>=3U)continue;
+                    const auto routes=c::residual_routes(m07_frozen::kBindings[i].binding_id);
+                    std::size_t available=0U;
+                    for(std::size_t k=0;k<counts.size();++k)if(counts[k]&&routes[k])++available;
+                    if(!available)continue;
+                    for(std::size_t k=0;k<counts.size();++k)if(counts[k]&&routes[k])
+                        weights[k]+=attr->contributions[i]/static_cast<double>(available);
+                }
+                const auto weight=[&](std::size_t j){
+                    const auto slot=*c::slot_index(inventory.bindings[j].request.slot);
+                    return weights[slot]/static_cast<double>(counts[slot]);
+                };
+                chosen=std::max_element(pending.begin(),pending.end(),
+                    [&](auto a,auto b){return weight(a)<weight(b);});
+            }
+            const auto axis=*chosen;
+            pending.erase(chosen);
             auto next=incumbent;next[axis]=step*static_cast<double>(signs[axis]);
             if(next[axis]==incumbent[axis])continue;
             const auto draft=multi_secant_draft(baseline,center,inventory,radii,next);
