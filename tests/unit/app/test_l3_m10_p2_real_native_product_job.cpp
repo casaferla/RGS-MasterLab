@@ -2403,6 +2403,48 @@ private slots:
                 if(anchor.balanced_target)
                     QVERIFY(std::abs(*anchor.balanced_target-*rr.trials[0].balanced_target)<1e-8*(1.0+std::abs(*anchor.balanced_target)));
                 const double nan=std::numeric_limits<double>::quiet_NaN();
+                // Report existing serial seed/IDIR observations, never render
+                // again or alter host selection. Balanced diagnostic is derived
+                // from the native Fixed scale and admitted ledger losses only.
+                QVERIFY(!v2->search.discarded_refinement&&!v2->search.complements&&
+                    !v2->search.peak_repairs&&!v2->search.tonal_gain&&!v2->search.mbeq_repairs);
+                const auto reportV2Trial=[&](std::size_t trial,int phase,int slot,int pass,
+                    bool measured,bool admitted,bool accepted,std::int64_t us,
+                    const std::optional<canonical::AttemptObservation>& observation){
+                    double balanced=nan;
+                    if(admitted&&observation){
+                        auto target=cost;
+                        target.j_target=observation->raw_target;
+                        target.domain_loss=observation->domain_target;
+                        balanced=m10::balanced_native_target_loss(cost,target).value_or(nan);
+                    }
+                    const auto domain=[&](std::size_t k){return observation?observation->domain_target[k].value_or(nan):nan;};
+                    qInfo("V3_V2_NATIVE_TRIAL case=%d trial=%zu phase=%d slot=%d pass=%d measured=%d admitted=%d accepted=%d elapsed_us=%lld observed=%d peak=%d protected=%d stereo=%d Jbalanced=%.17g raw=%.17g T=%.17g D=%.17g S=%.17g L=%.17g",
+                        nonlinear,trial,phase,slot,pass,measured?1:0,admitted?1:0,accepted?1:0,
+                        static_cast<long long>(us),observation?1:0,
+                        observation&&observation->peak_pass?1:0,observation&&observation->protected_pass?1:0,
+                        observation&&observation->stereo_pass?1:0,balanced,
+                        observation?observation->raw_target.value_or(nan):nan,domain(0),domain(1),domain(2),domain(3));
+                    return balanced;
+                };
+                std::size_t traceIndex=0;
+                const auto seedBalanced=reportV2Trial(traceIndex++,0,-1,-1,anchor.measured,anchor.admissible,
+                    v2->search.screen.winner.has_value(),anchor.elapsed_us,anchor.observation);
+                if(anchor.balanced_target)QVERIFY(std::isfinite(seedBalanced)&&
+                    std::abs(seedBalanced-*anchor.balanced_target)<=1e-10*(1.0+std::abs(seedBalanced)));
+                if(v2->search.refinement){
+                    QVERIFY(v2->search.refinement->ledger.reconciled());
+                    for(const auto& item:v2->search.refinement->ledger.attempts){
+                        const auto score=reportV2Trial(traceIndex++,1,static_cast<int>(item.block),
+                            static_cast<int>(item.pass_index),item.measured,item.admissible,item.accepted,
+                            item.elapsed_us,item.observation);
+                        if(item.admissible)QVERIFY(std::isfinite(score));
+                    }
+                }
+                QCOMPARE(traceIndex,v2->host_trial_calls);
+                qInfo("V3_V2_NATIVE_TRACE_END case=%d claims=%zu choice=%d fresh=%zu verified=%d",
+                    nonlinear,traceIndex,v2->choice?(*v2->choice==canonical::SearchFinalChoice::refined?1:0):-1,
+                    v2->fresh_attempts,v2->host_verified_proposal_ready()?1:0);
                 qInfo("V3_V2_MATCHED_REFINEMENT case=%d engine=V2 cap=%u claims=%zu receipts=%zu fresh=%zu verified=%d Jbalanced=%.12g Jdiagnostic=%.12g elapsed_us=%lld",
                     nonlinear,matchedCap,v2->host_trial_calls,v2->host_receipts_retained,v2->fresh_attempts,
                     v2->host_verified_proposal_ready()?1:0,v2->total?v2->total->balanced_target:nan,v2->total?v2->total->total:nan,

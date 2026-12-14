@@ -128,6 +128,74 @@ def parse_v3_trace(report, case, cap):
             "envelope_scope": "diagnostic_minimum_not_host_selection"}
 
 
+def parse_v2_trace(report, case, cap):
+    outcomes = rows(report, "V3_STEREO_ACTUATOR", case)
+    require(len(outcomes) == 1, "missing matched outcome")
+    if outcomes[0].get("unavailable") == "fixed":
+        return {"status": "fixed_unavailable"}
+    matches = [r for r in rows(report, "V3_V2_MATCHED_REFINEMENT", case)
+               if r.get("engine") == "V2"]
+    ends = rows(report, "V3_V2_NATIVE_TRACE_END", case)
+    require(len(matches) == len(ends) == 1, "missing V2 trace terminal")
+    match, end = matches[0], ends[0]
+    count = int(match["claims"])
+    require(int(match["cap"]) == cap and 1 <= count <= cap
+            and int(end["claims"]) == count, "V2 trace cap mismatch")
+    require(all(int(match[k]) == int(end[k]) for k in ("fresh", "verified")),
+            "V2 trace terminal mismatch")
+    source = rows(report, "V3_V2_NATIVE_TRIAL", case)
+    require(len(source) == count and [int(r["trial"]) for r in source] == list(range(count)),
+            "V2 trace trial order mismatch")
+    trace, best = [], None
+    def flag(row, key):
+        value = int(row[key])
+        require(value in (0, 1), "invalid V2 trace flag")
+        return bool(value)
+    def optional(row, key):
+        value = float(row[key])
+        return value if math.isfinite(value) else None
+    for i, row in enumerate(source):
+        phase, slot, pass_index = (int(row[k]) for k in ("phase", "slot", "pass"))
+        require((i == 0 and phase == 0 and slot == pass_index == -1)
+                or (i > 0 and phase == 1 and pass_index in (0, 1)),
+                "V2 trace phase mismatch")
+        measured, admitted, accepted, observed = (flag(row, k) for k in
+                                                   ("measured", "admitted", "accepted", "observed"))
+        require((not accepted or admitted) and (not admitted or measured)
+                and (not measured or observed), "V2 trace evidence mismatch")
+        balanced = finite(row, "Jbalanced") if admitted else None
+        if balanced is not None:
+            best = balanced if best is None else min(best, balanced)
+        elapsed = int(row["elapsed_us"])
+        require(elapsed >= 0, "negative V2 trace elapsed")
+        trace.append({"trial": i, "phase": "seed" if phase == 0 else "idir",
+                      "slot": slot, "pass": pass_index, "measured": measured,
+                      "admitted": admitted, "accepted": accepted,
+                      "observation_available": observed, "elapsed_us": elapsed,
+                      "balanced": balanced, "raw_target": optional(row, "raw"),
+                      "domain_losses": {k: optional(row, k) for k in "TDSL"},
+                      "best_admitted_balanced_so_far": best,
+                      "safety": {k: flag(row, k) if observed else None
+                                 for k in ("peak", "protected", "stereo")}})
+    choice = int(end["choice"])
+    require(choice in (-1, 0, 1), "invalid V2 terminal choice")
+    verified = flag(end, "verified")
+    if verified:
+        require(choice >= 0 and int(end["fresh"]) == 1, "V2 trace lacks verified choice")
+        selected = trace[0] if choice == 0 else next((r for r in reversed(trace)
+                                                      if r["phase"] == "idir" and r["accepted"]), trace[0])
+        require(selected["admitted"] and math.isclose(selected["balanced"],
+                finite(match, "Jbalanced"), rel_tol=1e-8, abs_tol=1e-10),
+                "V2 selected trace score mismatch")
+        selected_index = selected["trial"]
+    else:
+        selected_index = None
+    return {"status": "trace_available", "schema": "rgsml.v2.matched-trace/1",
+            "trials": trace, "verified": verified, "selected_index": selected_index,
+            "terminal_choice": {-1: "none", 0: "seed", 1: "refined"}[choice],
+            "envelope_scope": "diagnostic_minimum_not_host_selection"}
+
+
 def parse_report(report, profile):
     case, selector, cap = PROFILES[profile]
     require("Maximum amount of warnings exceeded" not in report, "truncated report")
@@ -187,7 +255,8 @@ def parse_report(report, profile):
         require(math.isclose(finite(outcome[0], "Jbalanced"), v3["balanced"],
                              rel_tol=1e-10, abs_tol=1e-12), "V3 selected score mismatch")
     result.update(status="verified_pair" if v2["verified"] and v3["verified"] else "not_both_verified",
-                  engines=engines, v3_trace=parse_v3_trace(report, case, cap))
+                  engines=engines, v3_trace=parse_v3_trace(report, case, cap),
+                  v2_trace=parse_v2_trace(report, case, cap))
     return result
 
 
