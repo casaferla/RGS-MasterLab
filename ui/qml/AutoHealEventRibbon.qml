@@ -46,6 +46,7 @@ Item {
                         nativeDcSnapshot.title,false)) nativePresentedKey=key
     }
     onNativeDcSnapshotChanged: reconcileNativeDc()
+    onNativeDcCurrentChanged: reconcileNativeDc()
     onAuditionOwnerKeyChanged: reconcileNativeDc()
     onUseNativeDcSnapshotChanged: {
         if (useNativeDcSnapshot) reconcileNativeDc()
@@ -82,6 +83,13 @@ Item {
         const selected=auditionSelection
         auditionCancelRequested(selected.ownerKey,selected.revisionKey,selected.instanceKey)
         return true
+    }
+    function viewportMetrics() {
+        const navBudget=navigation.Layout.preferredHeight+ribbonLayout.spacing
+        const without=flick.height+(navigation.visible ? navBudget : 0)
+        return JSON.stringify({width:flick.width,height:flick.height,
+            navigation:navigation.visible,withoutNavigationHeight:without,
+            withNavigationHeight:without-navBudget,navigationBudget:navBudget})
     }
     readonly property int pageCount: pages.count
     readonly property string currentId: selectedId
@@ -249,6 +257,7 @@ Item {
         onFinished: root.finishEnter()
     }
     ColumnLayout {
+        id: ribbonLayout
         anchors.fill: parent
         spacing: 2
         Flickable {
@@ -302,7 +311,7 @@ Item {
                     AutoHealDiagram {
                         anchors.fill: parent
                         instanceId: parent.instanceId
-                        diagramId: parent.diagramId
+                        diagramId: root.useNativeDcSnapshot && !root.nativeDcCurrent ? "" : parent.diagramId
                         titleText: root.useNativeDcSnapshot && !root.nativeDcCurrent ? "Returning to source" : parent.titleText
                         interventionCode: root.nativeDcCurrent && root.nativeDcSnapshot.instanceKey===parent.instanceId
                             ? root.nativeDcSnapshot.interventionCode : ""
@@ -320,6 +329,7 @@ Item {
             }
         }
         RowLayout {
+            id: navigation
             visible: pages.count>1 || root.canRequestAudition || root.canCancelAudition
             Layout.fillWidth: true
             Layout.preferredHeight: 24
