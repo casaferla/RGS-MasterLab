@@ -285,7 +285,9 @@ QString AutoMatchViewModel::direct_admission_text()const {
     return {};
 }
 bool AutoMatchViewModel::can_adopt()const {
-    if(rp_diagnostic_active())return false;
+    return !rp_diagnostic_active()&&adoption_pending();
+}
+bool AutoMatchViewModel::adoption_pending()const {
     return owner()&&!retirePreviousProject_&&!busy()&&(canonical_selected()?can::ProductUiProjection{*canonicalAction_}.can_adopt():action_.can_adopt());
 }
 bool AutoMatchViewModel::can_cancel()const {
