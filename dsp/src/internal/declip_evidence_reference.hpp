@@ -25,7 +25,8 @@ struct DeclipEvidenceResult final {
     DeclipEvidenceStatus status{DeclipEvidenceStatus::invalid};
     std::optional<std::pair<DeclipEvidenceUnits,DeclipEvidenceUnits>> common_rail;
     std::vector<DeclipEvidenceStrict> samples;
-    DeclipEvidenceStrict full_strict{DeclipEvidenceStrict::excluded};
+    std::optional<DeclipEvidenceStrict> full_strict;
+    std::optional<DeclipEvidencePremises> native_premises;
 };
 namespace declip_evidence_detail {
 using Units=DeclipEvidenceUnits;
@@ -147,7 +148,10 @@ template<class Read>
     if(n>region_cap||latent.size()!=n||radii.size()!=n)return {};
     for(const auto plane:tap){
         if(plane.size()!=frames)return {};
-        for(const auto v:plane)if(stopped(cancellation)||!sum(v))return {};
+        for(const auto v:plane){
+            // Exact binary64 finite check; no arithmetic or per-frame sum.
+            if(stopped(cancellation)||((std::bit_cast<std::uint64_t>(v)>>52)&0x7ffU)==0x7ffU)return {};
+        }
     }
     const auto r=exact(rail);
     if(!r||compare(r->lo,Units{})<=0)return {};
@@ -174,9 +178,13 @@ template<class Read>
         // is withheld; never compute or publish conditional strict evidence.
         for(std::size_t i=0;i<n;++i)if(stopped(cancellation)||!read(i))return {};
         DeclipEvidenceResult out;
+        if(stopped(cancellation))return {};
         out.status=DeclipEvidenceStatus::withheld;
+        out.native_premises=premises;
         return out;
     }
-    return evaluate(n,*r,read,cancellation);
+    auto out=evaluate(n,*r,read,cancellation);
+    if(out.status!=DeclipEvidenceStatus::invalid)out.native_premises=premises;
+    return out;
 }
 } // namespace rgsml::dsp::internal
