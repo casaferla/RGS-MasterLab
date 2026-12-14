@@ -1059,6 +1059,7 @@ PlaybackEngine::intervention_policy_readback() const noexcept
     result.automatic=interventionAutomatic_;
     result.withConsumed=interventionWithConsumed_;
     result.withoutConsumed=interventionWithoutConsumed_;
+    if(!loop_)result.selectedFiniteArm=interventionInitial_;
     if(!interventionPolicyCount_)return result;
     result.pending=interventionPolicyCount_>1;
     if(!output_||runtimeError_||
@@ -1125,6 +1126,14 @@ core::Status PlaybackEngine::set_intervention_automatic(bool automatic)
 core::Status PlaybackEngine::toggle_intervention_arm(core::AlternatingLoopClock::Arm requested)
 {
     using Arm=core::AlternatingLoopClock::Arm;
+    if(interventionWithout_&&!loop_&&state_==core::PlaybackState::STOPPED&&output_&&!runtimeError_){
+        if(requested==interventionInitial_||
+           (requested!=Arm::with_intervention&&requested!=Arm::without_intervention)||output_->queued_bytes()!=0U)
+            return status_failure(core::ErrorCode::InvalidState,"Finite pair selection requires opposite arm and empty queue.");
+        interventionInitial_=requested;
+        reset_queue_state(position_.value());
+        return core::Status::success();
+    }
     const auto readback=intervention_policy_readback();
     if(!readback.consumedArm||readback.pending||readback.automatic||
        requested==*readback.consumedArm||
