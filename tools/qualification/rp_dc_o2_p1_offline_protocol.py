@@ -1,0 +1,234 @@
+"""O2-P1 bounded known-addition qualification, offline only.
+
+Reference means the independent PRE-INJECTION PCM, not a certified DC-free
+recording. No product issuer, permission to monitor, or perceptual claim.
+Only caller-selected whole PCM16 taps; no crop, gain, clipping or conversion.
+"""
+import argparse
+from array import array
+import hashlib
+import json
+from pathlib import Path
+import struct
+import subprocess
+import sys
+import tempfile
+import wave
+
+RATES = (44100, 48000, 88200, 96000, 176400, 192000)
+MAX_FRAMES = 480000
+# All operations are fixed before any candidate is available, in PCM16 codes.
+# Correct direction, wrong direction, zero-compatible negative, no evidence,
+# no-op, and hard impact failure; no inferred offset from RAW.
+CASES = (
+    ("correct", "biased", 32, True, (1, 1, 1, 1, 1, -1, -1)),
+    ("wrong_sign", "biased", -32, True, (1, 1, 2, 3, 1, 1, 1)),
+    ("zero_bias", "zero", 32, True, (1, 1, 2, 3, 1, 1, 1)),
+    ("missing_evidence", "biased", 32, False, (1, 0, 0, 0, 0, 0, 0)),
+    ("no_op", "biased", 0, True, (1, 1, 1, 1, 1, 0, 0)),
+    ("over_impact", "biased", 512, True, (2, 1, 2, 3, 1, 1, 1)),
+)
+
+
+def sha(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def read_pcm(path):
+    # Bound even the input container before allocating.
+    if path.stat().st_size > MAX_FRAMES * 4 + 65536:
+        raise ValueError("input container exceeds qualification bound")
+    with wave.open(str(path), "rb") as wav:
+        channels, rate, count = wav.getnchannels(), wav.getframerate(), wav.getnframes()
+        if (channels not in (1, 2) or rate not in RATES or
+                not 0 < count <= MAX_FRAMES or wav.getsampwidth() != 2 or
+                wav.getcomptype() != "NONE"):
+            raise ValueError("requires bounded whole-tap native PCM16 mono/stereo")
+        payload = wav.readframes(count)
+        if len(payload) != count * channels * 2:
+            raise ValueError("truncated PCM")
+    samples = array("h")
+    samples.frombytes(payload)
+    if sys.byteorder != "little":
+        samples.byteswap()
+    return (rate, channels, count), samples
+
+
+def write_pcm(path, geometry, samples):
+    rate, channels, count = geometry
+    if len(samples) != channels * count:
+        raise ValueError("geometry mismatch")
+    codes = array("h", samples)
+    if sys.byteorder != "little":
+        codes.byteswap()
+    with path.open("xb") as f, wave.open(f, "wb") as wav:
+        wav.setnchannels(channels)
+        wav.setsampwidth(2)
+        wav.setframerate(rate)
+        wav.writeframes(codes.tobytes())
+
+
+def signed(value, channel):
+    return value if channel == 0 else -value
+
+
+def shifted(samples, channels, amount):
+    # array('h') rejects integer overflow; never clamp.
+    return array("h", (v + signed(amount, i % channels) for i, v in enumerate(samples)))
+
+
+def prepare(source, output, provenance):
+    if not provenance.strip():
+        raise ValueError("explicit source provenance required")
+    geometry, samples = read_pcm(source)
+    if max(abs(x) for x in samples) > 32000:
+        raise ValueError("insufficient fixed digital headroom; choose another predeclared tap")
+    # Freeze all input identities before constructing or evaluating a candidate.
+    output.mkdir(parents=True, exist_ok=False)
+    reference = output / "reference.wav"
+    with reference.open("xb") as f:
+        f.write(source.read_bytes())
+    if read_pcm(reference) != (geometry, samples):
+        raise ValueError("source changed during acquisition")
+    files = {"reference": sha(reference)}
+    for label, amount in (("biased", 32), ("zero", 0)):
+        path = output / (label + ".wav")
+        write_pcm(path, geometry, shifted(samples, geometry[1], amount))
+        files[label] = sha(path)
+    manifest = {"schema": "O2-P1-OFFLINE-DIGITAL-1", "provenance": provenance,
+                "reference_is_dc_free_certified": False,
+                "geometry": list(geometry), "files": files,
+                "case_ids": [case[0] for case in CASES]}
+    payload = (json.dumps(manifest, sort_keys=True, indent=2) + "\n").encode()
+    with (output / "manifest.json").open("xb") as f:
+        f.write(payload)
+    return hashlib.sha256(payload).hexdigest()
+
+
+def open_frozen(bundle, expected_sha):
+    path = bundle / "manifest.json"
+    if sha(path) != expected_sha:
+        raise ValueError("manifest hash differs from pre-candidate freeze")
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    if (manifest["schema"] != "O2-P1-OFFLINE-DIGITAL-1" or
+            manifest["reference_is_dc_free_certified"] is not False or
+            manifest["case_ids"] != [case[0] for case in CASES]):
+        raise ValueError("unexpected frozen protocol")
+    data = {}
+    geometry = tuple(manifest["geometry"])
+    for label in ("reference", "biased", "zero"):
+        wav = bundle / (label + ".wav")
+        if sha(wav) != manifest["files"][label]:
+            raise ValueError("frozen WAV hash mismatch: " + label)
+        actual, samples = read_pcm(wav)
+        if actual != geometry:
+            raise ValueError("frozen geometry mismatch")
+        data[label] = samples
+    if (data["biased"] != shifted(data["reference"], geometry[1], 32) or
+            data["zero"] != data["reference"]):
+        raise ValueError("frozen independent digital operation mismatch")
+    return geometry, data
+
+
+def bits(code):
+    return struct.pack(">d", code / 32768.0).hex()
+
+
+def audit(bundle, expected_sha, candidate_dir, native):
+    geometry, data = open_frozen(bundle, expected_sha)
+    _, channels, frames = geometry
+    results = []
+    for label, raw_label, offset, evidence, expected in CASES:
+        path = candidate_dir / (label + ".wav")
+        actual, candidate = read_pcm(path)
+        if actual != geometry:
+            raise ValueError("candidate geometry mismatch: " + label)
+        raw = data[raw_label]
+        rows = []
+        wanted = []
+        for c in range(channels):
+            known = signed(32 if raw_label == "biased" else 0, c)
+            proposed = signed(offset, c)
+            tag = f"{label}_{c}"
+            rows.append(f"{tag} {int(evidence)} {bits(known)} {bits(known)} "
+                        f"{bits(16384)} {bits(proposed)} {frames}")
+            rows.extend(f"{bits(raw[i])} {bits(candidate[i])}" for i in range(c, len(raw), channels))
+            wanted.append((tag, *expected, 1, 1, frames if offset else 0))
+        result = subprocess.run([str(native.resolve())], input="\n".join(rows) + "\n",
+                                text=True, capture_output=True, check=True, timeout=180)
+        observed = [tuple([fields[0]] + [int(v) for v in fields[1:]])
+                    for line in result.stdout.splitlines() if (fields := line.split())]
+        if observed != wanted:
+            raise ValueError(f"{label}: native policy or exact correction law mismatch: {observed}")
+        results.append({"case": label, "raw_sha256": sha(bundle / (raw_label + ".wav")),
+                        "candidate_sha256": sha(path), "native_rows": observed})
+    return {"scope": "NUMERICAL_ONLY", "manifest_sha256": expected_sha,
+            "channels": channels, "frames": frames, "cases": results,
+            "physical_or_perceptual_qualification": False,
+            "production_authority": False}
+
+
+def selftest(native):
+    # No actual music in this fixture: varied integer PCM, native mono/stereo.
+    checks = 0
+    with tempfile.TemporaryDirectory() as work:
+        root = Path(work)
+        for rate in RATES:
+            for channels in (1, 2):
+                run = root / f"{rate}-{channels}"
+                run.mkdir()
+                n = 4099
+                geo = rate, channels, n
+                source = run / "input.wav"
+                samples = array("h", (((i * 17 + (i // 37) * 61) % 16001) - 8000
+                                      for i in range(n * channels)))
+                write_pcm(source, geo, samples)
+                bundle, candidates = run / "frozen", run / "candidates"
+                frozen = prepare(source, bundle, "synthetic integer fixture, not music")
+                _, data = open_frozen(bundle, frozen)
+                candidates.mkdir()
+                for label, raw, offset, _, _ in CASES:
+                    write_pcm(candidates / (label + ".wav"), geo,
+                              shifted(data[raw], channels, -offset))
+                report = audit(bundle, frozen, candidates, native)
+                checks += sum(len(case["native_rows"]) for case in report["cases"])
+                # Tampering must be refused before native evaluation.
+                for path in (bundle / "manifest.json", bundle / "biased.wav"):
+                    original = path.read_bytes()
+                    path.write_bytes(original + b"x")
+                    try:
+                        open_frozen(bundle, frozen)
+                    except ValueError:
+                        checks += 1
+                    else:
+                        raise AssertionError("tampered freeze accepted")
+                    finally:
+                        path.write_bytes(original)
+    print(f"AH_O2_P1_OFFLINE_PROTOCOL_PASS checks={checks}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest="command", required=True)
+    p = sub.add_parser("prepare")
+    p.add_argument("--source", type=Path, required=True)
+    p.add_argument("--output", type=Path, required=True)
+    p.add_argument("--provenance", required=True)
+    a = sub.add_parser("audit")
+    a.add_argument("--bundle", type=Path, required=True)
+    a.add_argument("--manifest-sha256", required=True)
+    a.add_argument("--candidate-dir", type=Path, required=True)
+    a.add_argument("--native", type=Path, required=True)
+    s = sub.add_parser("selftest")
+    s.add_argument("--native", type=Path, required=True)
+    args = parser.parse_args()
+    if args.command == "prepare":
+        print(prepare(args.source, args.output, args.provenance))
+    elif args.command == "audit":
+        print(json.dumps(audit(args.bundle, args.manifest_sha256, args.candidate_dir, args.native), indent=2))
+    else:
+        selftest(args.native)
+
+
+if __name__ == "__main__":
+    main()
