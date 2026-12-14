@@ -29,6 +29,17 @@ public:
     [[nodiscard]] bool busy()const noexcept{return future_.valid();}
     [[nodiscard]] State state()const noexcept{return state_;}
     [[nodiscard]] std::uint64_t revision()const noexcept{return revision_;}
+    // Private O2-P1 input capture. Extent derives from the current source
+    // owner after ordinary transport parking, never from a GUI region.
+    [[nodiscard]] bool start_full_tap(const dsp::DcCorrectionParameters& parameters,
+        core::FrameCount block,bool explicitChoice,bool transportIdle,Profile profile,
+        bool requestCompanion,std::optional<Ledger::Sample> sample,Ledger::Clock::time_point now){
+        if(!owner()||!explicitChoice||revision_==(std::numeric_limits<std::uint64_t>::max)())return false;
+        const auto request=capture_raw_dc_product_request(source_,fanout_,revision_+1U);
+        if(!request)return false;
+        return start(parameters,request.value()->source_range,block,true,transportIdle,
+            profile,requestCompanion,sample,now);
+    }
     [[nodiscard]] bool start(const dsp::DcCorrectionParameters& parameters,
         core::FrameRange scope,core::FrameCount block,bool mayStart,bool transportIdle,
         Profile profile,bool requestCompanion,std::optional<Ledger::Sample> sample,
