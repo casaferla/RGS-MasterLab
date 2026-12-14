@@ -421,14 +421,17 @@ void PlaybackSupportTest::interventionFiniteFullTapCommonGainAndEof()
 void PlaybackSupportTest::interventionFiniteSwitchAndMonitorRefusal()
 {
     using Arm=core::AlternatingLoopClock::Arm;
-    auto with=std::make_shared<audio::AudioBuffer>(make_buffer(48000,audio::ChannelLayout::MONO_C,32));
-    auto without=std::make_shared<audio::AudioBuffer>(make_buffer(48000,audio::ChannelLayout::MONO_C,32));
-    for(std::size_t i=0;i<32;++i){
+    // Longer than one native decode block: keep a genuinely ungenerated suffix.
+    constexpr std::int64_t frames=2048;
+    constexpr std::size_t queueBytes=512;
+    auto with=std::make_shared<audio::AudioBuffer>(make_buffer(48000,audio::ChannelLayout::MONO_C,frames));
+    auto without=std::make_shared<audio::AudioBuffer>(make_buffer(48000,audio::ChannelLayout::MONO_C,frames));
+    for(std::size_t i=0;i<static_cast<std::size_t>(frames);++i){
         (*with->mutable_view().channel(0).value())[i]=double(200+2*i)/32768.0;
         (*without->mutable_view().channel(0).value())[i]=-double(200+2*i)/32768.0;
     }
     PlaybackEngine engine;
-    auto output=std::make_unique<FakeOutput>(8,2);
+    auto output=std::make_unique<FakeOutput>(queueBytes,2);
     auto* sink=output.get();
     QVERIFY(engine.install_intervention_pair(with->view(),without->view(),with,without,
         std::move(output),DeviceSampleFormat::PCM_S16,with->view().format().sample_rate(),
@@ -437,14 +440,18 @@ void PlaybackSupportTest::interventionFiniteSwitchAndMonitorRefusal()
     sink->set_processed_frames(1);
     const auto oldQueue=sink->queue(),oldHistory=sink->history();
     const auto boundary=engine.c2_processed_coverage_probe().generatedOutputFrames;
-    QVERIFY(boundary>=4&&boundary<32);
+    QCOMPARE(oldQueue.size(),queueBytes);
+    QCOMPARE(oldHistory.size(),queueBytes);
+    // The generation boundary must include pending bytes, not just accepted bytes.
+    QVERIFY(boundary>static_cast<std::int64_t>(queueBytes/2)&&boundary<frames);
     QVERIFY(engine.toggle_intervention_arm(Arm::with_intervention));
     QVERIFY(sink->queue()==oldQueue&&sink->history()==oldHistory);
     QVERIFY(engine.intervention_policy_readback().consumedArm==Arm::without_intervention);
     sink->set_processed_frames(0);
-    for(int i=0;i<30&&sink->history().size()<64;++i){sink->consume_all();engine.tick();}
-    QCOMPARE(sink->history().size(),std::size_t{64});
-    for(std::int64_t i=0;i<32;++i)
+    const auto expectedBytes=static_cast<std::size_t>(frames)*2U;
+    for(int i=0;i<30&&sink->history().size()<expectedBytes;++i){sink->consume_all();engine.tick();}
+    QCOMPARE(sink->history().size(),expectedBytes);
+    for(std::int64_t i=0;i<frames;++i)
         QCOMPARE(static_cast<int>(read_i16(sink->history(),static_cast<std::size_t>(2*i))),
             i<boundary?-static_cast<int>(100+i):static_cast<int>(100+i));
     sink->consume_all();engine.tick();
