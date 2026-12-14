@@ -1856,6 +1856,12 @@ private slots:
         QTest::newRow("all-domain-six-probe-signed-near-neutral-matched-v2")<<true<<true<<false<<512241951;
         QTest::newRow("all-domain-eight-axis-iso-level-research")<<true<<true<<false<<982003999;
         QTest::newRow("all-domain-six-probe-iso-level-research")<<true<<true<<false<<1049112863;
+        // Predeclared distinct synthetic programme/target families; both
+        // profiles use the same programme, not independent samples.
+        QTest::newRow("all-domain-eight-axis-iso-level-cohort-b")<<true<<true<<false<<982005023;
+        QTest::newRow("all-domain-six-probe-iso-level-cohort-b")<<true<<true<<false<<1049113887;
+        QTest::newRow("all-domain-eight-axis-iso-level-cohort-c")<<true<<true<<false<<982036767;
+        QTest::newRow("all-domain-six-probe-iso-level-cohort-c")<<true<<true<<false<<1049145631;
 #ifdef _WIN32
         if(qEnvironmentVariableIsSet("RGS_V3_MUSIC_PREPARED")||qEnvironmentVariableIsSet("RGS_V3_MUSIC_REFERENCE")){
             QTest::newRow("all-domain-eight-axis-private-music-v2")<<true<<true<<false<<25702687;
@@ -2220,7 +2226,10 @@ private slots:
                 static_cast<unsigned>(cost.status),cost.valid_measured()?1:0);
             if(allDomains)qInfo("V3_ALL_DOMAIN_GATE case=%d tonal=%d",nonlinear,assessment.corrective[0]?1:0);
             if(!cost.valid_measured()||(allDomains&&!assessment.corrective[0])||!assessment.corrective[1]||!assessment.corrective[2]||!assessment.corrective[3]){
-                qInfo("V3_STEREO_ACTUATOR case=%d unavailable=fixed",nonlinear);return;
+                qInfo("V3_STEREO_ACTUATOR case=%d unavailable=fixed",nonlinear);
+                if(isoLevel&&(holdout||thirdBank))
+                    qInfo("V3_ISO_COHORT_REFUSAL case=%d reason=fixed",nonlinear);
+                return;
             }
             if(nearNeutral){
                 for(const auto& v:cost.domain_loss)QVERIFY(v&&std::isfinite(*v));
@@ -2570,6 +2579,29 @@ private slots:
                 std::chrono::steady_clock::now()-v3Started).count();
             const auto& rr=result->result;
             if(isoLevel){
+                // An unavailable common anchor on a new programme is a
+                // measured feasibility result, never a successful pair.
+                if((holdout||thirdBank)&&!result->anchor_index){
+                    const auto control=v3::run_multi_secant_round(*base,*stereoCenter,*stereoInv,radii,allow,owners,*pair.value(),
+                        *fixed,spec,generation,amount,requested,0.0,nullptr,{},false,true,false,false,{}, {},false,false,false,probeAxes,initialSigns,
+                        nullptr,true,true);
+                    QVERIFY(control&&!control->authorizes_apply()&&!control->anchor_index);
+                    const auto& cr=control->result;
+                    QVERIFY(rr.claims==1U&&cr.claims==1U&&rr.trials.size()==1U&&cr.trials.size()==1U&&
+                        result->trial_safety.size()==1U&&control->trial_safety.size()==1U&&
+                        rr.receipts==0U&&cr.receipts==0U&&!rr.selected&&!cr.selected&&!rr.fresh&&!cr.fresh&&
+                        rr.fresh_attempts==0U&&cr.fresh_attempts==0U&&!rr.cancelled&&!cr.cancelled);
+                    QVERIFY(!rr.trials[0].admitted&&!cr.trials[0].admitted);
+                    QCOMPARE(rr.trials[0].measured,cr.trials[0].measured);
+                    QVERIFY(rr.trials[0].balanced_target==cr.trials[0].balanced_target);
+                    const auto& p=result->trial_safety[0];
+                    const auto& q=control->trial_safety[0];
+                    QVERIFY(p.available==q.available&&p.peak_pass==q.peak_pass&&p.protected_pass==q.protected_pass&&
+                        p.stereo_pass==q.stereo_pass&&p.domain_loss==q.domain_loss&&p.integrated_lufs==q.integrated_lufs);
+                    qInfo("V3_ISO_COHORT_REFUSAL case=%d reason=anchor claims=1 measured=%d peak=%d protected=%d stereo=%d",
+                        nonlinear,rr.trials[0].measured?1:0,p.peak_pass?1:0,p.protected_pass?1:0,p.stereo_pass?1:0);
+                    return;
+                }
                 QVERIFY(!privateMusic&&signedSchedule&&result->iso_anchor_lufs&&result->iso_anchor_tds);
                 const auto p=v3::iso_project_gain({0.0,0.5},{1.5,-0.6},{1,1},0U,-20.0,-20.0);
                 QVERIFY(p&&std::abs((*p)[0]-0.2)<1e-12);
