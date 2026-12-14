@@ -2578,6 +2578,11 @@ private slots:
                 QVERIFY(!v3::iso_project_gain({0.0,0.5},{1.5,-0.6},{1,-1},0U,-20.0,-20.0));
                 QVERIFY(!v3::iso_level_within(-19.94,-20.0));
                 QVERIFY(v3::iso_level_within(-19.96,-20.0));
+                const auto measured=v3::iso_measured_prefix(3.0,-20.0,{3.0,2.0,2.5},{-18.5,-20.6,-20.3},{1,1,-1},0U);
+                QVERIFY(measured&&std::abs((*measured)[0]-0.6)<1e-12&&(*measured)[1]==1.0&&(*measured)[2]==-1.0);
+                const auto reduced=v3::iso_measured_prefix(3.0,-20.0,{3.0,2.0,2.5},{-19.0,-20.6,-20.6},{1,1,-1},0U);
+                QVERIFY(reduced&&std::abs((*reduced)[0]-0.6)<1e-12&&(*reduced)[1]==1.0&&(*reduced)[2]==0.0);
+                QVERIFY(!v3::iso_measured_prefix(3.0,-20.0,{3.0,3.0},{-18.5,-20.6},{1,1},0U));
                 const std::array<std::optional<double>,4> scales{1.,2.,3.,4.},loss{1.,2.,3.,100.};
                 const auto tds=v3::iso_tds_cost(scales,loss);
                 QVERIFY(tds&&std::abs(*tds-1.875)<1e-12);
@@ -2612,6 +2617,52 @@ private slots:
                     nonlinear,rr.selected?static_cast<int>(*rr.selected):-1,rr.verified()?1:0,
                     result->iso_selected_tds.value_or(absent),result->iso_fresh_lufs.value_or(absent),
                     result->iso_fresh_tds.value_or(absent));
+                const auto controlStart=std::chrono::steady_clock::now();
+                const auto control=v3::run_multi_secant_round(*base,*stereoCenter,*stereoInv,radii,allow,owners,*pair.value(),
+                    *fixed,spec,generation,amount,requested,0.0,nullptr,{},false,true,false,false,{}, {},false,false,false,probeAxes,initialSigns,
+                    nullptr,true,true);
+                QVERIFY(control&&!control->authorizes_apply()&&!control->nomination&&control->iso_anchor_lufs&&control->iso_anchor_tds);
+                const auto controlElapsed=std::chrono::duration_cast<std::chrono::microseconds>(
+                    std::chrono::steady_clock::now()-controlStart).count();
+                const auto& cr=control->result;
+                QCOMPARE(*control->iso_anchor_lufs,*result->iso_anchor_lufs);
+                QCOMPARE(*control->iso_anchor_tds,*result->iso_anchor_tds);
+                QVERIFY(control->modeled_axes==result->modeled_axes);
+                const auto prefix=probeCount+1U;
+                QVERIFY(rr.claims>=prefix&&cr.claims>=prefix&&cr.claims<=prefix+1U&&cr.fresh_attempts<=1U&&!cr.cancelled);
+                QCOMPARE(cr.claims,prefix+(control->iso_control_attempted?1U:0U));
+                for(std::size_t k=0;k<prefix;++k){
+                    QCOMPARE(cr.trials[k].measured,rr.trials[k].measured);
+                    QCOMPARE(cr.trials[k].admitted,rr.trials[k].admitted);
+                    QVERIFY(cr.trials[k].balanced_target==rr.trials[k].balanced_target);
+                    QVERIFY(control->trial_safety[k].domain_loss==result->trial_safety[k].domain_loss);
+                    QVERIFY(control->trial_safety[k].integrated_lufs==result->trial_safety[k].integrated_lufs);
+                }
+                std::optional<double> minTds=control->iso_anchor_tds;
+                for(std::size_t k=0;k<cr.trials.size();++k){
+                    const auto& t=control->trial_safety[k];
+                    const auto costTds=v3::iso_tds_cost(cost.domain_loss,t.domain_loss);
+                    const bool eligible=cr.trials[k].admitted&&v3::iso_level_within(t.integrated_lufs,*control->iso_anchor_lufs);
+                    if(eligible){
+                        QVERIFY(costTds);
+                        minTds=(std::min)(*minTds,*costTds);
+                    }
+                    qInfo("V3_ISO_CONTROL_TRIAL case=%d trial=%zu native_admitted=%d actual_lufs=%.17g tds=%.17g eligible=%d",
+                        nonlinear,k,cr.trials[k].admitted?1:0,t.integrated_lufs.value_or(absent),costTds.value_or(absent),eligible?1:0);
+                }
+                if(cr.selected){
+                    QVERIFY(control->iso_selected_tds&&std::abs(*control->iso_selected_tds-*minTds)<=1e-12);
+                    QVERIFY(*control->iso_selected_tds<*control->iso_anchor_tds);
+                    QVERIFY(cr.trials[*cr.selected].admitted&&v3::iso_level_within(control->trial_safety[*cr.selected].integrated_lufs,*control->iso_anchor_lufs));
+                }else QVERIFY(!(*minTds+1e-12<*control->iso_anchor_tds));
+                if(cr.verified()){
+                    QVERIFY(control->iso_fresh_tds&&*control->iso_fresh_tds<*control->iso_anchor_tds);
+                    QVERIFY(v3::iso_level_within(control->iso_fresh_lufs,*control->iso_anchor_lufs));
+                }
+                qInfo("V3_ISO_CONTROL_END case=%d prefix=%zu claims=%zu attempted=%d selected=%d verified=%d selected_tds=%.17g fresh_lufs=%.17g fresh_tds=%.17g v3_elapsed_us=%lld control_elapsed_us=%lld",
+                    nonlinear,prefix,cr.claims,control->iso_control_attempted?1:0,cr.selected?static_cast<int>(*cr.selected):-1,cr.verified()?1:0,
+                    control->iso_selected_tds.value_or(absent),control->iso_fresh_lufs.value_or(absent),control->iso_fresh_tds.value_or(absent),
+                    static_cast<long long>(v3Elapsed),static_cast<long long>(controlElapsed));
             }
             QVERIFY(rr.claims>=1U&&rr.claims<=probeCount+2U+alternatives.size()+pairReserve&&rr.trials.size()==rr.claims);
             if(compareV2){
