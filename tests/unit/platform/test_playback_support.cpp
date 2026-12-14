@@ -312,6 +312,7 @@ private slots:
     void interventionPairAlternatesActualQueuedBytes();
     void interventionPolicyPreservesQueuedBytesAndAudibleArm();
     void interventionSemanticPolicyWaitsForConsumedBoundary();
+    void interventionRetirementFailureKeepsBothOwnersAndExclusion();
     void interventionPairSrcMatchesIndependentArmPlayback();
     void interventionLoopEditPreservesQueuedAudio();
     void playbackRestartFailureNeverReportsPhantomPlaying();
@@ -559,6 +560,44 @@ void PlaybackSupportTest::interventionSemanticPolicyWaitsForConsumedBoundary()
     QVERIFY(!engine.intervention_policy_readback().consumedArm);
     QVERIFY(!engine.intervention_policy_readback().pending);
     QVERIFY(engine.clear());
+}
+
+void PlaybackSupportTest::interventionRetirementFailureKeepsBothOwnersAndExclusion()
+{
+    using Arm=core::AlternatingLoopClock::Arm;
+    struct Held final {
+        std::shared_ptr<audio::AudioBuffer> pcm;
+        std::shared_ptr<const int> exclusion;
+    };
+    auto with=std::make_shared<audio::AudioBuffer>(make_buffer(48000,audio::ChannelLayout::MONO_C,12));
+    auto without=std::make_shared<audio::AudioBuffer>(make_buffer(48000,audio::ChannelLayout::MONO_C,12));
+    auto exclusion=std::make_shared<const int>(1);
+    std::weak_ptr<audio::AudioBuffer> withWeak=with,withoutWeak=without;
+    std::weak_ptr<const int> exclusionWeak=exclusion;
+    auto first=std::make_shared<const Held>(Held{with,exclusion});
+    auto second=std::make_shared<const Held>(Held{without,exclusion});
+    const auto loop=*core::FrameRange::create(core::FrameIndex{2},core::FrameIndex{6}).value();
+    PlaybackEngine engine;
+    auto output=std::make_unique<FakeOutput>(16,2);
+    auto* sink=output.get();
+    QVERIFY(engine.install_intervention_pair(with->view(),without->view(),first,second,
+        std::move(output),DeviceSampleFormat::PCM_S16,with->view().format().sample_rate(),loop,
+        Arm::with_intervention));
+    with.reset();without.reset();exclusion.reset();first.reset();second.reset();
+    QVERIFY(engine.play());
+    QVERIFY(!withWeak.expired()&&!withoutWeak.expired()&&!exclusionWeak.expired());
+    sink->refusedStopCalls=1;
+    const auto queue=sink->queue();
+    QVERIFY(!engine.clear());
+    QVERIFY(sink->state()==OutputState::ACTIVE);
+    QVERIFY(sink->queue()==queue);
+    QVERIFY(!withWeak.expired()&&!withoutWeak.expired()&&!exclusionWeak.expired());
+    // Exact retry can retire; release only after successful device stop.
+    QVERIFY(engine.clear());
+    QVERIFY(withWeak.expired()&&withoutWeak.expired()&&exclusionWeak.expired());
+    const auto empty=engine.snapshot();
+    QVERIFY(empty&&empty.value()->state==core::PlaybackState::NO_SOURCE);
+    QVERIFY(!engine.intervention_policy_readback().consumedArm);
 }
 
 void PlaybackSupportTest::interventionPairSrcMatchesIndependentArmPlayback()
