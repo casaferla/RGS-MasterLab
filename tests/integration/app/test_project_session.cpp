@@ -12733,7 +12733,8 @@ void ProjectSessionTest::rpOrdinaryProjectCommitRetiresPreviewWithOneEpoch()
         session.selector,session.source,fanout,mapping);
     QVERIFY(seeded);
     const auto run=seeded->run;
-    QCOMPARE(seeded->instance,Id{1});
+    QCOMPARE(seeded->instance,app::ah_insight::Id{1});
+    QCOMPARE(run.run,projectReceipt->committed_epoch());
     QVERIFY(seeded->scope==AuditionScope::local);
     const auto loopPlan=seeded->plan(1,2);
     QVERIFY(loopPlan&&loopPlan->first==1&&loopPlan->end==10&&loopPlan->install_loop);
@@ -12855,12 +12856,12 @@ void ProjectSessionTest::rpOrdinaryProjectCommitRetiresPreviewWithOneEpoch()
     // The ordinary install gate remains closed for runtime restoration.
     // The specialized review path alone may consume this exact offer.
     Projection stale=projection;
-    QVERIFY(stale.begin({run.generation,2},{mapping}));
+    QVERIFY(stale.begin({run.generation,run.run+1U},{mapping}));
     QVERIFY(!candidate->current(session.selector,session.source,fanout,stale,
         *materialized.value(),true));
     QVERIFY(!RpOrdinaryProjectCommit::commit_dc_review(session.project,session.selector,
         session.source,fanout,*candidate,*materialized.value(),projection,history,false));
-    ReviewHistory foreign(stale,{run.generation,2});
+    ReviewHistory foreign(stale,{run.generation,run.run+1U});
     QVERIFY(!RpOrdinaryProjectCommit::commit_dc_review(session.project,session.selector,
         session.source,fanout,*candidate,*materialized.value(),projection,foreign,true));
     QCOMPARE(fanout.current_owner_snapshot()->epoch,reviewEpoch);
