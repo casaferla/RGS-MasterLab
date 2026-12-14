@@ -176,4 +176,66 @@ struct DeclipPostfitResult final {
         return out;
     }catch(...){return {};}
 }
+// CB2 prospective review: the caller independently supplies actual
+// positive prefit R11/H11a authority and actual current policy. CC2
+// conditional prerequisite readiness is not a substitute. No route fallback.
+enum class DeclipPostfitRoute { certified,explicit_intent };
+enum class DeclipPostfitRisk { low,bounded,unknown,high };
+enum class DeclipPostfitReview { withhold,no_candidate,abstain,review_required };
+struct DeclipPostfitPremises final {
+    bool complete,current,exact_binding,cancelled;
+    bool actual_prefit_positive,actual_private_render_authorized,review_authorized;
+    DeclipEvidenceGate full_region_guards,scope_projection,actual_verification,local_risk,impact;
+    DeclipPostfitRisk risk;
+    DeclipEvidenceGate benefit_evidence;
+    bool contrary_evidence,exact_candidate_intent;
+};
+[[nodiscard]] inline DeclipPostfitReview declip_cb2_review_reference(
+    const DeclipPostfitResult& result,DeclipPostfitRoute route,
+    const DeclipPostfitPremises& p)noexcept{
+    using State=DeclipPostfitReview;
+    using Gate=DeclipEvidenceGate;
+    using Risk=DeclipPostfitRisk;
+    if(!p.complete||!p.current||!p.exact_binding||p.cancelled||
+       (route!=DeclipPostfitRoute::certified&&route!=DeclipPostfitRoute::explicit_intent))return State::withhold;
+    if(!p.actual_prefit_positive||!p.actual_private_render_authorized||!p.review_authorized)return State::abstain;
+    for(const auto g:{p.full_region_guards,p.scope_projection,p.actual_verification,p.local_risk,p.impact})
+        if(g!=Gate::pass)return State::abstain;
+    if(!result.impact_pass||(p.risk!=Risk::low&&p.risk!=Risk::bounded)||
+       p.contrary_evidence||!declip_evidence_detail::valid_gate(p.benefit_evidence)||
+       p.benefit_evidence==Gate::fail)return State::abstain;
+    if(!result.numerical_changes||result.components.empty())return State::no_candidate;
+    if(p.benefit_evidence==Gate::pass&&declip_postfit_detail::positive(result.actual.lower))
+        return State::abstain;
+    if(route==DeclipPostfitRoute::certified){
+        if(p.benefit_evidence!=Gate::pass||!result.actual.upper.negative||
+           dehum_impact_exact_detail::compare(result.actual.upper.magnitude,
+               dehum_impact_exact_detail::Energy{})==0)return State::abstain;
+    }else if(!p.exact_candidate_intent)return State::abstain;
+    return State::review_required;
+}
+
+// Re-evaluate the exact supplied x/y/z and scope before making a private
+// common-gain crop. Whole R available including all affected components;
+// no preview-only verification, independent gain, playback or consent.
+// The reused low-level projection is mathematical, not device safety.
+[[nodiscard]] inline std::optional<DehumReferenceAudition> declip_cb2_audition_reference(
+    std::span<const std::span<const double>> x,std::span<const std::span<const double>> y,
+    std::uint64_t fs,DeclipH10Region region,std::span<const double> z,
+    std::span<const DeclipEvidenceInterval> latent,std::span<const DeclipReferenceInterval> scope,
+    DeclipPostfitImpactLimits limits,std::size_t region_cap,std::size_t tap_pair_sample_cap,
+    std::size_t component_cap,DeclipPostfitRoute route,const DeclipPostfitPremises& premises,
+    std::size_t left_context,std::size_t right_context,double common_gain,
+    std::size_t projection_cap,const std::atomic<bool>* cancellation=nullptr){
+    const auto result=declip_cb1_cb2_reference(x,y,fs,region,z,latent,scope,limits,
+        region_cap,tap_pair_sample_cap,component_cap,cancellation);
+    if(!result||declip_cb2_review_reference(*result,route,premises)!=DeclipPostfitReview::review_required||
+       declip_evidence_detail::stopped(cancellation))return {};
+    const auto begin=static_cast<std::size_t>(region.begin),end=static_cast<std::size_t>(region.end);
+    const auto lo=left_context>begin?std::size_t{0}:begin-left_context;
+    const auto hi=right_context>x.front().size()-end?x.front().size():end+right_context;
+    if(hi-lo>projection_cap/(2*x.size()))return {};
+    return dehum_reference_audition(x,y,fs,begin,end,left_context,right_context,
+        common_gain,true,tap_pair_sample_cap,cancellation);
+}
 } // namespace rgsml::dsp::internal
