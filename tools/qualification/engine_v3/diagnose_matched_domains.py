@@ -4,7 +4,7 @@ import math
 import re
 import sys
 from pathlib import Path
-from run_private_music_corpus import parse_v3_trace, parse_v2_trace, parse_external, parse_level_matched
+from run_private_music_corpus import parse_v3_trace, parse_v2_trace, parse_external, parse_level_matched, reconcile_common_anchor
 
 PAIRS = ((12703, 29599), (13727, 30623), (46495, 63391))
 EIGHT_AXIS_PAIRS = ((536991, 553887), (538015, 554911))
@@ -278,6 +278,9 @@ def main():
         print("V3_MATCHED_TRACE_DIAGNOSTIC " + json.dumps(
             {"case": case, **trace}, sort_keys=True, allow_nan=False))
         v2_trace = parse_v2_trace(report, case, cap)
+        common = reconcile_common_anchor(report, case, v2_trace, trace)
+        print("V3_COMMON_ANCHOR_DIAGNOSTIC " + json.dumps(
+            {"case": case, **common}, sort_keys=True, allow_nan=False))
         print("V3_V2_NATIVE_TRACE_DIAGNOSTIC " + json.dumps(
             {"case": case, **v2_trace}, sort_keys=True, allow_nan=False))
     external = parse_external(report, 42479903, True)

@@ -172,7 +172,8 @@ def parse_v2_trace(report, case, cap):
                       "slot": slot, "pass": pass_index, "measured": measured,
                       "admitted": admitted, "accepted": accepted,
                       "observation_available": observed, "elapsed_us": elapsed,
-                      "balanced": balanced, "raw_target": optional(row, "raw"),
+                      "balanced": balanced, "measured_diagnostic_balanced": optional(row, "Jbalanced"),
+                      "raw_target": optional(row, "raw"),
                       "domain_losses": {k: optional(row, k) for k in "TDSL"},
                       "best_admitted_balanced_so_far": best,
                       "safety": {k: flag(row, k) if observed else None
@@ -261,6 +262,69 @@ def parse_level_matched(report, case, external_expected):
     return result
 
 
+def reconcile_common_anchor(report, case, v2_trace, v3_trace):
+    records = rows(report, "V3_MATCHED_COMMON_ANCHOR", case)
+    require(len(records) == 1, "missing or duplicate common anchor")
+    record = records[0]
+    a, b = v2_trace["trials"][0], v3_trace["trials"][0]
+    for field in ("measured", "admitted"):
+        flag = int(record[field])
+        require(flag in (0, 1) and bool(flag) == a[field] == b[field],
+                "common anchor admission mismatch")
+    observed = int(record["observed"])
+    require(observed in (0, 1) and bool(observed) == a["observation_available"]
+            == b["safety"]["available"], "common anchor observation mismatch")
+    for field in ("peak", "protected", "stereo"):
+        flag = int(record[field])
+        require(flag in (0, 1) and bool(flag) == b["safety"][field]
+                and (not observed or bool(flag) == a["safety"][field]),
+                "common anchor protection mismatch")
+    cost = float(record["Jbalanced"])
+    cost = cost if math.isfinite(cost) else None
+    for value in (a["measured_diagnostic_balanced"], b["balanced"]):
+        require((cost is None and value is None) or
+                (cost is not None and value is not None and
+                 math.isclose(cost, value, rel_tol=1e-8, abs_tol=1e-10)),
+                "common anchor measured cost mismatch")
+    if not a["admitted"]:
+        require(len(v2_trace["trials"]) == len(v3_trace["trials"]) == 1
+                and not v2_trace["verified"] and not v3_trace["verified"]
+                and v2_trace["selected_index"] is None
+                and v3_trace["selected_index"] == -1 and v3_trace["nomination"] is None,
+                "refused anchor advanced the search")
+    return {"status": "admitted" if a["admitted"] else
+            "measured_refused" if a["measured"] else "unavailable",
+            "balanced_diagnostic": cost, "observation_available": bool(observed),
+            "safety": {k: bool(int(record[k])) if observed else None
+                       for k in ("peak", "protected", "stereo")},
+            "reasons": {k: int(record[k+"_reason"]) for k in
+                        ("peak", "protected", "stereo")} if observed else None}
+
+
+def selftest_common_anchor():
+    case = PROFILES["wide"][0]
+    r = (f"V3_MATCHED_COMMON_ANCHOR case={case} measured=1 admitted=0 observed=1 "
+         "peak=1 protected=0 stereo=1 peak_reason=0 protected_reason=2 stereo_reason=0 Jbalanced=3.25")
+    a = {"trials": [{"measured": True, "admitted": False, "observation_available": True,
+                     "measured_diagnostic_balanced": 3.25, "balanced": None,
+                     "safety": {"peak": True, "protected": False, "stereo": True}}],
+         "verified": False, "selected_index": None}
+    b = {"trials": [{"measured": True, "admitted": False, "balanced": 3.25,
+                     "safety": {"available": True, "peak": True, "protected": False, "stereo": True}}],
+         "verified": False, "selected_index": -1, "nomination": None}
+    require(reconcile_common_anchor(r, case, a, b)["status"] == "measured_refused",
+            "measured veto was not preserved")
+    for bad in (r.replace("Jbalanced=3.25", "Jbalanced=4"),
+                r.replace("admitted=0", "admitted=1"), r.replace("protected=0", "protected=1")):
+        try:
+            reconcile_common_anchor(bad, case, a, b)
+        except ValueError:
+            pass
+        else:
+            raise ValueError("inconsistent anchor accepted")
+    print("V3_COMMON_ANCHOR_SELFTEST_OK")
+
+
 def parse_report(report, profile, external_expected=False):
     case, selector, cap = PROFILES[profile]
     require("Maximum amount of warnings exceeded" not in report, "truncated report")
@@ -324,6 +388,7 @@ def parse_report(report, profile, external_expected=False):
     result.update(status="verified_pair" if v2["verified"] and v3["verified"] else "not_both_verified",
                   engines=engines, v3_trace=parse_v3_trace(report, case, cap),
                   v2_trace=parse_v2_trace(report, case, cap))
+    result["common_anchor"] = reconcile_common_anchor(report, case, result["v2_trace"], result["v3_trace"])
     return result
 
 
@@ -429,6 +494,9 @@ def summarize(records, profiles, expected_pairs):
             "fixed_unavailable_invalid_cost_count": sum(
                 r["status"] == "fixed_unavailable" and not r["fixed"]["cost_valid"]
                 for r in subset),
+            "common_anchor_status_counts": {
+                k: sum(r.get("common_anchor", {}).get("status") == k for r in subset)
+                for k in ("admitted", "measured_refused", "unavailable")},
             "verified_pair_deltas": deltas,
             "level_matched_diagnostic": summarize_level_matched(subset)}
     return result
@@ -685,6 +753,7 @@ def write_synthetic_wav(path, rate=48000, seconds=18):
 
 
 def smoke(args):
+    selftest_common_anchor()
     selftest_summary()
     selftest_level_matched()
     selftest_manifest()
