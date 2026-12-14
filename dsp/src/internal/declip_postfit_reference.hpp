@@ -67,7 +67,7 @@ struct ScoreAccumulator final {
     }
     [[nodiscard]] Score finish()const noexcept{return {lower.finish(),upper.finish()};}
 };
-[[nodiscard]] inline bool finite(double x)noexcept{
+[[nodiscard]] inline bool finite_pcm(double x)noexcept{
     return ((std::bit_cast<std::uint64_t>(x)>>52)&0x7ffU)!=0x7ffU;
 }
 [[nodiscard]] inline bool nonnegative(double x)noexcept{
@@ -124,7 +124,7 @@ struct DeclipPostfitResult final {
         if(x[ch].size()!=frames||y[ch].size()!=frames)return {};
         std::size_t component=0;
         for(std::size_t i=0;i<frames;++i){
-            if(stopped(cancellation)||!finite(x[ch][i])||!finite(y[ch][i]))return {};
+            if(stopped(cancellation)||!finite_pcm(x[ch][i])||!finite_pcm(y[ch][i]))return {};
             while(component<scope.size()&&i>=scope[component].end)++component;
             const bool written=ch==region.channel&&component<scope.size()&&i>=scope[component].start;
             const double expected=written?z[i-begin]:x[ch][i];
@@ -139,7 +139,7 @@ struct DeclipPostfitResult final {
         ScoreAccumulator full,actual;
         out.components.reserve(scope.size());
         for(std::size_t i=0;i<length;++i){
-            if(stopped(cancellation)||!finite(z[i]))return {};
+            if(stopped(cancellation)||!finite_pcm(z[i]))return {};
             const auto bounds=declip_evidence_detail::exact(latent[i]);
             if(!bounds||!full.add(x[region.channel][begin+i],z[i],*bounds,region.polarity))return {};
         }
