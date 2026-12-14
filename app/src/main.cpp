@@ -1546,6 +1546,8 @@ int main(int argc, char* argv[])
     autoMatchViewModel.bind_rp_intervention_activity(rpDcActivity);
     m18ExportViewModel.bind_rp_intervention_activity(rpDcActivity);
     privateTerminalRenderer.bind_rp_intervention_activity(rpDcActivity);
+    previewController.bind_rp_intervention_activity(rpDcActivity);
+    terminalMonitorViewModel.bind_rp_intervention_activity(rpDcActivity);
     rgsml::app::internal::M21PrivateProductAnalysisCoordinator
         m21AnalysisCoordinator{
             m18Controllers,m18Fanout,auditionSelector,goldSelection,
@@ -1572,9 +1574,10 @@ int main(int argc, char* argv[])
             return rpRawPreview&&!projectSession.degraded()&&
                 !projectSession.is_committing_project_open()&&
                 !rpDcCoordinator.busy()&&!rpH1Coordinator.busy()&&!m21AnalysisCoordinator.busy()&&
-                !autoMatchViewModel.busy()&&!autoMatchViewModel.can_adopt()&&
+                !autoMatchViewModel.busy()&&!autoMatchViewModel.adoption_pending()&&
                 !autoMatchViewModel.transfer_ready()&&!autoMatchViewModel.transfer_listening()&&
                 !m18ExportViewModel.export_in_progress()&&
+                !previewController.native_work_outstanding()&&
                 !privateTerminalRenderer.native_work_outstanding()&&
                 privateTerminalRenderer.status()!=QStringLiteral("RENDERING")&&
                 !privateProductSession.monitoring_transaction_active()&&
@@ -2028,9 +2031,10 @@ int main(int argc, char* argv[])
                 playbackTransport.playback_snapshot());
             const bool admitted=!rpDcActivity->load(std::memory_order_acquire)&&
                 !rpDcCoordinator.busy()&&!m21AnalysisCoordinator.busy()&&
-                !autoMatchViewModel.busy()&&!autoMatchViewModel.can_adopt()&&
+                !autoMatchViewModel.busy()&&!autoMatchViewModel.adoption_pending()&&
                 !autoMatchViewModel.transfer_ready()&&!autoMatchViewModel.transfer_listening()&&
                 !m18ExportViewModel.export_in_progress()&&
+                !previewController.native_work_outstanding()&&
                 !privateTerminalRenderer.native_work_outstanding()&&
                 privateTerminalRenderer.status()!=QStringLiteral("RENDERING")&&
                 !privateProductSession.monitoring_transaction_active()&&
