@@ -33,6 +33,8 @@ public:
     RpDcAuditionEntry(const RpDcAuditionEntry&)=delete;
     RpDcAuditionEntry& operator=(const RpDcAuditionEntry&)=delete;
     [[nodiscard]] State state()const noexcept{return state_;}
+    // Independent native identity for the owner-facing presentation port.
+    [[nodiscard]] QString owner_key()const{return owner()?projection_.owner_key():QString{};}
     [[nodiscard]] bool busy()const noexcept{
         return operation_||review_.busy()||review_.has_previous_audition();
     }
@@ -204,6 +206,83 @@ private:
     bool operation_{false};
     bool startRefused_{false};
     std::optional<core::FrameRange> loop_;
+};
+
+/** Single receipt-backed lifetime owner for the Product bridge.
+ * No QML-provided receipt, implicit repair, or automatic audition.
+ * The composition root supplies the live shared admission and owner poll.
+ */
+class RpDcProductReviewOwner final {
+public:
+    using Entry=RpDcAuditionEntry;
+    using Receipt=Entry::Receipt;
+    using Ledger=Entry::Ledger;
+    using State=Entry::State;
+    RpDcProductReviewOwner(ProjectSessionViewModel& project,Entry::Selector& selector,
+        const SourceSelectionViewModel& source,const Entry::Fanout& fanout,
+        RpProductRawSession& resources,PlaybackTransportViewModel& transport,
+        std::function<bool()> liveAdmission)
+        :project_(project),selector_(selector),source_(source),fanout_(fanout),
+         resources_(resources),transport_(transport),liveAdmission_(std::move(liveAdmission)){}
+    RpDcProductReviewOwner(const RpDcProductReviewOwner&)=delete;
+    RpDcProductReviewOwner& operator=(const RpDcProductReviewOwner&)=delete;
+    [[nodiscard]] bool busy()const noexcept{return entry_&&entry_->busy();}
+    [[nodiscard]] bool adopt(const Receipt& receipt){
+        // Never replace a live worker, including a stale draining worker.
+        if(!owner()||busy()||!liveAdmission_)return false;
+        auto next=Entry::create(receipt,project_,selector_,source_,fanout_,resources_,transport_,
+            RpDcAppliedReviewProjection::stored_dc_mapping(),liveAdmission_);
+        if(!next)return false;
+        // The same committed epoch already has an owner; do not reset its
+        // refusal/return state merely because a notification is repeated.
+        if(entry_&&entry_->owner_key()==next->owner_key())return false;
+        entry_=std::move(next);
+        return true;
+    }
+    [[nodiscard]] QVariantMap snapshot()const{
+        return owner()&&entry_?entry_->snapshot():QVariantMap{};
+    }
+    [[nodiscard]] QString owner_key()const{
+        return owner()&&entry_&&!entry_->snapshot().isEmpty()?entry_->owner_key():QString{};
+    }
+    [[nodiscard]] std::optional<State> state()const{
+        return owner()&&entry_?std::optional<State>{entry_->state()}:std::nullopt;
+    }
+    [[nodiscard]] bool start(const QString& ownerKey,const QString& revisionKey,
+        const QString& instanceKey,bool explicitChoice,ah_insight::Id marginBefore,
+        ah_insight::Id marginAfter,core::FrameCount block,
+        offline::ProcessingProfile profile,std::optional<Ledger::Sample> sample,
+        Ledger::Clock::time_point now){
+        return owner()&&entry_&&entry_->start(ownerKey,revisionKey,instanceKey,
+            explicitChoice,marginBefore,marginAfter,block,profile,sample,now);
+    }
+    [[nodiscard]] bool cancel(const QString& ownerKey,const QString& revisionKey,
+        const QString& instanceKey){
+        return owner()&&entry_&&entry_->cancel(ownerKey,revisionKey,instanceKey);
+    }
+    bool poll(){
+        if(!owner()||!entry_)return false;
+        const bool changed=entry_->poll();
+        // Keep exact Cancel routable through retirement. Never dispose of
+        // a busy entry just because its artwork has been withdrawn.
+        if(!entry_->busy()&&entry_->snapshot().isEmpty()){
+            entry_.reset();
+            return true;
+        }
+        return changed;
+    }
+private:
+    [[nodiscard]] bool owner()const noexcept{
+        return QThread::currentThread()==project_.thread()&&QThread::currentThread()==transport_.thread();
+    }
+    ProjectSessionViewModel& project_;
+    Entry::Selector& selector_;
+    const SourceSelectionViewModel& source_;
+    const Entry::Fanout& fanout_;
+    RpProductRawSession& resources_;
+    PlaybackTransportViewModel& transport_;
+    std::function<bool()> liveAdmission_;
+    std::unique_ptr<Entry> entry_;
 };
 
 } // namespace rgsml::app::internal
