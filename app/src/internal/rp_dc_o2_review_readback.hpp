@@ -58,7 +58,8 @@ public:
         const auto result=p1_result(evidence);
         const auto both=[](Contract::Gate x,Contract::Gate y){
             using G=Contract::Gate;
-            if(x==G::fail||y==G::fail)return G::fail;
+            const auto valid=[](G g){return g==G::unknown||g==G::pass||g==G::fail;};
+            if(!valid(x)||!valid(y)||x==G::fail||y==G::fail)return G::fail;
             if(x==G::pass&&y==G::pass)return G::pass;
             return G::unknown;
         };
