@@ -354,13 +354,8 @@ public:
     }
     // Presentation adapter only. No Main/QML activation in this lot.
     [[nodiscard]] QVariantMap audition_selector_snapshot(bool ownerAllows)const{
-        if(!owner()||committing_||!auditionIdentity_||!auditionToken_)return {};
-        const auto snapshot=audition_snapshot();
-        if(!snapshot)return {};
-        const auto& value=*snapshot.value();
-        return ah_insight::project_audition_selector(*auditionIdentity_,
-            value.transport.state,value.consumed_arm,value.automatic,value.policy_pending,
-            returnState_!=ReturnState::refused&&audition_context_current(ownerAllows));
+        const auto value=make_presentation(ownerAllows);
+        return value?value.value()->selector:QVariantMap{};
     }
     [[nodiscard]] core::Status control_audition_for_keys(
         const QString& ownerKey,const QString& sessionKey,AuditionRequest request,bool ownerAllows)
@@ -497,8 +492,21 @@ private:
         }
         return control_audition(request,live_admission());
     }
-    [[nodiscard]] QVariantMap selector_snapshot()const override{
-        return audition_selector_snapshot(live_admission());
+    [[nodiscard]] core::Result<PairedAuditionTransportPort::Presentation>
+    make_presentation(bool ownerAllows)const{
+        using Result=core::Result<PairedAuditionTransportPort::Presentation>;
+        if(!owner()||committing_||!auditionIdentity_||!auditionToken_)
+            return Result::failure(core::Error{core::ErrorCode::InvalidState,"AH_PAIR_NO_PRESENTATION_OWNER"});
+        const auto snapshot=audition_snapshot();
+        if(!snapshot)return Result::failure(*snapshot.error());
+        const auto& value=*snapshot.value();
+        const bool allowed=returnState_!=ReturnState::refused&&audition_context_current(ownerAllows);
+        return Result::success(PairedAuditionTransportPort::Presentation{
+            value.transport,ah_insight::project_audition_selector(*auditionIdentity_,
+                value.transport.state,value.consumed_arm,value.automatic,value.policy_pending,allowed),allowed});
+    }
+    [[nodiscard]] core::Result<PairedAuditionTransportPort::Presentation> presentation_snapshot()const override{
+        return make_presentation(live_admission());
     }
     [[nodiscard]] core::Status request_toggle(const QString& owner,const QString& session,const QString& arm)override{
         return request_audition_toggle(owner,session,arm,live_admission());
