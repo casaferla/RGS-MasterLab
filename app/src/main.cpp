@@ -1548,6 +1548,7 @@ int main(int argc, char* argv[])
     privateTerminalRenderer.bind_rp_intervention_activity(rpDcActivity);
     previewController.bind_rp_intervention_activity(rpDcActivity);
     terminalMonitorViewModel.bind_rp_intervention_activity(rpDcActivity);
+    terminalProductActivation.bind_rp_intervention_activity(rpDcActivity);
     rgsml::app::internal::M21PrivateProductAnalysisCoordinator
         m21AnalysisCoordinator{
             m18Controllers,m18Fanout,auditionSelector,goldSelection,
@@ -1578,6 +1579,7 @@ int main(int argc, char* argv[])
                 !autoMatchViewModel.transfer_ready()&&!autoMatchViewModel.transfer_listening()&&
                 !m18ExportViewModel.export_in_progress()&&
                 !previewController.native_work_outstanding()&&
+                !terminalProductActivation.rp_intervention_conflict()&&
                 !privateTerminalRenderer.native_work_outstanding()&&
                 privateTerminalRenderer.status()!=QStringLiteral("RENDERING")&&
                 !privateProductSession.monitoring_transaction_active()&&
