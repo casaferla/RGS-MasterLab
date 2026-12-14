@@ -40,6 +40,18 @@ public:
             return R::failure(core::Error{core::ErrorCode::InvalidState,"RP_DC_CANDIDATE_CAPTURE_REFUSED"});
         return R::success(RpDcCorrectionCandidate{*raw,prepared,*request.value(),parameters});
     }
+    // Prospective O2 input: no selection/crop or measured-mean conversion.
+    // Native callers supply explicit typed offsets; this capture grants
+    // neither permission to render nor consent to install.
+    [[nodiscard]] static R capture_full_tap_explicit(const Selector& selector,
+        const SourceSelectionViewModel& source,const Fanout& fanout,std::uint64_t revision,
+        const dsp::DcCorrectionParameters& parameters,bool explicitChoice){
+        if(!explicitChoice)return R::failure(core::Error{core::ErrorCode::InvalidState,
+            "RP_DC_FULL_TAP_EXPLICIT_CHOICE_REQUIRED"});
+        const auto request=capture_raw_dc_product_request(source,fanout,revision);
+        if(!request)return R::failure(*request.error());
+        return capture(selector,source,fanout,revision,parameters,request.value()->source_range);
+    }
     [[nodiscard]] Selector::RawAllocationRequest allocation_request()const {
         return {raw_.resource,raw_.selector_source_epoch,request_.native_format,
             raw_.pcm->view().frame_count(),RpPcmPhase::before_prepared_replacement,0};
@@ -60,6 +72,12 @@ public:
         [[nodiscard]] const PhaseTimings& timings()const noexcept{return timings_;}
         [[nodiscard]] const QString& raw_digest()const noexcept{return rawDigest_;}
         [[nodiscard]] const QString& prepared_digest()const noexcept{return preparedDigest_;}
+        [[nodiscard]] bool full_native_tap()const noexcept{return request_.analysis_range==request_.source_range;}
+        [[nodiscard]] core::FrameRange scope()const noexcept{return request_.analysis_range;}
+        [[nodiscard]] const dsp::DcCorrectionParameters& parameters()const noexcept{return parameters_;}
+        [[nodiscard]] std::uint64_t revision()const noexcept{return request_.request_revision;}
+        [[nodiscard]] std::uint64_t owner_epoch()const noexcept{return request_.owner_epoch;}
+        [[nodiscard]] std::uint64_t source_generation()const noexcept{return request_.source_generation;}
     private:
         friend class RpDcCorrectionCandidate;
         Materialization(Selector::RawSourceSnapshot raw,std::shared_ptr<const render::RenderResult> predecessor,
