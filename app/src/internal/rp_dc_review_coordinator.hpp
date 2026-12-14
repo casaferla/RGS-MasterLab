@@ -209,7 +209,11 @@ public:
     [[nodiscard]] core::Status commit(bool explicitChoice,bool ownerAllows,bool transportIdle){
         const auto fail=[](const char* reason){return core::Status::failure(core::Error{
             core::ErrorCode::InvalidState,reason});};
-        if(!explicitChoice||!current(ownerAllows,transportIdle))return fail("AH_DC_COORDINATOR_COMMIT_REFUSED");
+        // Readback may remain valid during a private same-epoch audition exclusion.
+        // A commit must not consume the ready candidate while mutation admission is unavailable.
+        if(!explicitChoice||!current(ownerAllows,transportIdle)||
+           !fanout_.can_install_full_product_guards())
+            return fail("AH_DC_COORDINATOR_COMMIT_REFUSED");
         struct Scope final{bool& flag;explicit Scope(bool& f):flag(f){flag=true;}~Scope(){flag=false;}}
             scope{committing_};
         try{
