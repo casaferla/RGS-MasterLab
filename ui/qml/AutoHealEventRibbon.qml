@@ -33,8 +33,9 @@ Item {
             // drain; the scene itself is withdrawn immediately.
             if (nativeDcSnapshot && nativeDcSnapshot.busy===true && nativeDcSnapshot.canCancel===true
                     && nativeDcSnapshot.ownerKey===auditionOwnerKey
-                    && nativeDcSnapshot.instanceKey===selectedId && nativePresentedKey.length>0) return
-            resetEntries()
+                    && nativeDcSnapshot.instanceKey===selectedId
+                    && nativePresentedKey===nativeDcSnapshot.ownerKey+"/"+nativeDcSnapshot.revisionKey+"/"+nativeDcSnapshot.instanceKey) return
+            if (pageCount>0) resetEntries()
             nativePresentedKey=""
             return
         }
@@ -64,9 +65,11 @@ Item {
         return revision>=0 && index>=0 && pages.get(index).working
     }
     readonly property bool canRequestAudition: visible && auditionSelectionMatches
+        && (!useNativeDcSnapshot || (nativeDcCurrent && auditionSelection.revisionKey===nativeDcSnapshot.revisionKey))
         && auditionSelection.canAudition===true && auditionSelection.busy!==true
         && !selectedWorking && !flick.moving && !scroll.running
     readonly property bool canCancelAudition: visible && auditionSelectionMatches
+        && (!useNativeDcSnapshot || nativePresentedKey===auditionSelection.ownerKey+"/"+auditionSelection.revisionKey+"/"+auditionSelection.instanceKey)
         && auditionSelection.canCancel===true && auditionSelection.busy===true
     function requestAudition() {
         if (!canRequestAudition) return false
