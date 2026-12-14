@@ -2573,6 +2573,43 @@ private slots:
                     for(const auto& d:result->measured_domain_loss)QVERIFY(d&&std::isfinite(*d));
                     reportDomains("V3",result->measured_domain_loss);
                 }
+                // Outside both timed searches and their evaluation budgets:
+                // rebuild only the final verified draft, check its PCM
+                // digest against the independent fresh replay, then apply
+                // a diagnostic scalar gain to a separate buffer.
+                if(privateMusic||diagnosticControl){
+                    const auto reportVerified=[&](const char* engine,
+                        const canonical::CandidateDraft* draft,const canonical::FreshNativeReplay* fresh){
+                        if(!draft||!fresh||!fresh->conformance().native_numerical_evidence_passed()){
+                            qInfo("V3_LEVEL_MATCHED case=%d engine=%s unavailable=not_verified",nonlinear,engine);return;
+                        }
+                        const auto job=canonical::NativeDraftJob::recreate(*base,*draft,owners);
+                        if(!job||draft->candidate_identity!=fresh->evidence().candidate_identity){
+                            qInfo("V3_LEVEL_MATCHED case=%d engine=%s unavailable=identity",nonlinear,engine);return;
+                        }
+                        const auto rendered=job->execute();
+                        if(!rendered||!job->result_has_expected_scope(*rendered.value())||
+                           rgsml::app::internal::native_pcm_sha256(rendered.value()->view()).toStdString()!=fresh->evidence().fresh_pcm_sha256){
+                            qInfo("V3_LEVEL_MATCHED case=%d engine=%s unavailable=pcm_digest",nonlinear,engine);return;
+                        }
+                        reportLevelMatched(rendered.value()->buffer(),engine);
+                    };
+                    reportVerified("V2",v2->host_verified_proposal_ready()?&*v2->selected_candidate:nullptr,
+                        v2->fresh?&*v2->fresh:nullptr);
+                    // Matched arm has no fallback, reflection, recalibration,
+                    // or diagnostic probes. Resolve by fresh identity, never
+                    // assume the nomination was selected.
+                    const auto witnessGraphs=v3::multi_secant_probes(*base,*stereoCenter,*stereoInv,radii);
+                    const canonical::CandidateDraft* selected=nullptr;
+                    if(rr.verified()&&rr.fresh&&witnessGraphs){
+                        const auto& identity=rr.fresh->evidence().candidate_identity;
+                        for(const auto& graph:*witnessGraphs)
+                            if(graph.candidate_identity==identity)selected=&graph;
+                        if(result->nomination&&result->nomination->draft.candidate_identity==identity)
+                            selected=&result->nomination->draft;
+                    }
+                    reportVerified("V3",selected,rr.fresh?&*rr.fresh:nullptr);
+                }
             }
             QVERIFY(rr.receipts<=rr.claims&&rr.fresh_attempts<=1U&&!rr.cancelled);
             QCOMPARE(result->trial_safety.size(),rr.trials.size());
