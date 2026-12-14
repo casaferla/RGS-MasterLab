@@ -107,6 +107,14 @@ jobs:
           c++ -std=c++20 -O2 -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover=all -I app/src/internal tools/qualification/rp_dc_o2_review_contract.cpp -o "$RUNNER_TEMP/rp-dc-o2-review-contract"
           "$RUNNER_TEMP/rp-dc-o2-review-contract" | tee "$RUNNER_TEMP/rp-dc-o2-review-contract.txt"
           grep -Fx 'AH_DC_O2_PROSPECTIVE_CONTRACT_PASS checks=236235' "$RUNNER_TEMP/rp-dc-o2-review-contract.txt"
+          printf '%s  %s\n' '550ad8eafc18bb02b953885c21b97a3299ba061a57216dbc0fab380476d1dd58' tools/qualification/rp_dc_o2_p1_oracle84.py | sha256sum -c -
+          cp tools/qualification/rp_dc_o2_p1_oracle84.py "$RUNNER_TEMP/check84.py"
+          c++ -std=c++20 -O2 -Wall -Wextra -Werror -fno-fast-math -ffp-contract=off -fsanitize=undefined -fno-sanitize-recover=all -I app/src/internal tools/qualification/rp_dc_o2_p1_native.cpp -o "$RUNNER_TEMP/check_o2"
+          python3 "$RUNNER_TEMP/check84.py" | tee "$RUNNER_TEMP/o2-p1-native.json"
+          grep -F '"assertion_groups": 2721' "$RUNNER_TEMP/o2-p1-native.json"
+          grep -F '"exact_output_sha256": "5aa0ae12566b6153fd9e5fc80093dd597d32cdb8bb08885286ace688d7e21463"' "$RUNNER_TEMP/o2-p1-native.json"
+          "$RUNNER_TEMP/check_o2" aggregate | tee "$RUNNER_TEMP/o2-p1-aggregate.txt"
+          grep -Fx 'AH_O2_P1_NATIVE_AGGREGATE_PASS checks=1028' "$RUNNER_TEMP/o2-p1-aggregate.txt"
           python tools/qualification/test_l3_topology_safety.py
           python tools/qualification/l3_music_replay_profile.py --routing | tee -a "$GITHUB_OUTPUT" "$GITHUB_STEP_SUMMARY"
           reuse=false
@@ -350,11 +358,11 @@ jobs:
           $env:RGSML_PLAYBACK_FIR_ROOT=Join-Path $env:GITHUB_WORKSPACE 'build-l3-package/generated/rgsml/fir'
           if (!(Test-Path -LiteralPath (Join-Path $env:RGSML_PLAYBACK_FIR_ROOT 'fir_manifest.json'))) { throw 'RP_PAIRED_PLAYBACK_FIR_MANIFEST_MISSING' }
           $report=Join-Path $env:RUNNER_TEMP 'rp-paired-playback.txt'
-          & $exe[0].FullName interventionPairAlternatesActualQueuedBytes interventionPolicyPreservesQueuedBytesAndAudibleArm interventionSemanticPolicyWaitsForConsumedBoundary interventionRetirementFailureKeepsBothOwnersAndExclusion interventionPairSrcMatchesIndependentArmPlayback interventionLoopEditPreservesQueuedAudio stateMachineAndBoundedPump partialWritesNaturalEofAndRuntimeError hotTogglePreservesQueuedPcmAndSink -o "$report,txt"
+          & $exe[0].FullName interventionPairAlternatesActualQueuedBytes interventionPolicyPreservesQueuedBytesAndAudibleArm interventionSemanticPolicyWaitsForConsumedBoundary interventionRetirementFailureKeepsBothOwnersAndExclusion interventionPairSrcMatchesIndependentArmPlayback interventionLoopEditPreservesQueuedAudio interventionFiniteFullTapCommonGainAndEof interventionFiniteSwitchAndMonitorRefusal stateMachineAndBoundedPump partialWritesNaturalEofAndRuntimeError hotTogglePreservesQueuedPcmAndSink -o "$report,txt"
           $code=$LASTEXITCODE
           if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report -Tail 100 | Write-Host }
           if ($code -ne 0 -or !(Test-Path -LiteralPath $report)) { throw "RP_PAIRED_PLAYBACK_FAILURE=$code" }
-          foreach ($marker in @('interventionPairAlternatesActualQueuedBytes','interventionPolicyPreservesQueuedBytesAndAudibleArm','interventionSemanticPolicyWaitsForConsumedBoundary','interventionRetirementFailureKeepsBothOwnersAndExclusion','interventionPairSrcMatchesIndependentArmPlayback','interventionLoopEditPreservesQueuedAudio','stateMachineAndBoundedPump','partialWritesNaturalEofAndRuntimeError','hotTogglePreservesQueuedPcmAndSink')) {
+          foreach ($marker in @('interventionPairAlternatesActualQueuedBytes','interventionPolicyPreservesQueuedBytesAndAudibleArm','interventionSemanticPolicyWaitsForConsumedBoundary','interventionRetirementFailureKeepsBothOwnersAndExclusion','interventionPairSrcMatchesIndependentArmPlayback','interventionLoopEditPreservesQueuedAudio','interventionFiniteFullTapCommonGainAndEof','interventionFiniteSwitchAndMonitorRefusal','stateMachineAndBoundedPump','partialWritesNaturalEofAndRuntimeError','hotTogglePreservesQueuedPcmAndSink')) {
             if (!(Select-String -LiteralPath $report -Pattern "PASS\s+:.*::$marker\(" -Quiet)) { throw "RP_PAIRED_PLAYBACK_WITNESS_MISSING=$marker" }
           }
       - name: Verify paired Windows worker ownership boundary
@@ -737,11 +745,17 @@ jobs:
           $exe=@(Get-ChildItem build-l3-package -Filter 'rgsml_project_session_tests.exe' -Recurse)
           if ($exe.Count -ne 1) { throw 'RP_PROJECT_TEST_EXECUTABLE_MISSING' }
           $report=Join-Path $env:RUNNER_TEMP 'rp-project-owner.txt'
-          $cases=@('rpRuntimePreparedCannotSaveAsUnrepairedSource','rpDcPrototypeArchiveRoundtrip','rpProjectReplacementRequiresOrdinaryParkedOwner','rpRestorePhysicalEpochAdmitsOnePreparedChild','rpOrdinaryProjectCommitRetiresPreviewWithOneEpoch','rpPairedTransportReusesSourceControlsWithoutCanonicalRegionMutation')
+          $cases=@('rpRuntimePreparedCannotSaveAsUnrepairedSource','rpDcPrototypeArchiveRoundtrip','rpProjectReplacementRequiresOrdinaryParkedOwner','rpRestorePhysicalEpochAdmitsOnePreparedChild','rpDcO2P1FullTapPrivateQualification','rpOrdinaryProjectCommitRetiresPreviewWithOneEpoch','rpPairedTransportReusesSourceControlsWithoutCanonicalRegionMutation')
           & $exe[0].FullName @cases -o "$report,txt"
           $code=$LASTEXITCODE
           if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report -Tail 100 | Write-Host }
           if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Totals:.* 0 failed,' -Quiet)) { throw "RP_PROJECT_OWNER_FAILED=$code" }
+          foreach ($rate in @(44100,48000,88200,96000,176400,192000)) {
+            foreach ($channels in @(1,2)) {
+              if (!(Select-String -LiteralPath $report -SimpleMatch "rpDcO2P1FullTapPrivateQualification($rate-$channels)" -Quiet)) { throw "RP_O2_NATIVE_ROW_MISSING=$rate-$channels" }
+            }
+          }
+          if (!(Select-String -LiteralPath $report -SimpleMatch 'rpDcO2P1FullTapPrivateQualification(48000-stereo-long)' -Quiet)) { throw 'RP_O2_LONG_TAP_MISSING' }
           foreach ($marker in $cases) {
             if (!(Select-String -LiteralPath $report -Pattern "PASS\s+:.*::$marker\(" -Quiet)) { throw "RP_PROJECT_OWNER_WITNESS_MISSING=$marker" }
           }
