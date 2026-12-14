@@ -1001,7 +1001,7 @@ core::Status PlaybackEngine::install_intervention_pair(
         withIntervention.absolute_range()!=withoutIntervention.absolute_range()||
         withIntervention.absolute_start_frame().value()!=0||
         !std::isfinite(commonGain)||!(commonGain>0.0&&commonGain<=1.0)||
-        (!loop&&automatic)||
+        (!loop&&automatic)||(loop&&commonGain!=1.0)||
         (loop&&(loop->begin().value()<0||loop->begin()>=loop->end()||
         loop->end()>withIntervention.absolute_end_frame())))
         return status_failure(core::ErrorCode::InvalidArgument,
@@ -1042,6 +1042,7 @@ core::Status PlaybackEngine::install_intervention_pair(
     interventionInitial_=initial;
     interventionAutomatic_=automatic;
     interventionCommonGain_=commonGain;
+    interventionWithConsumed_=interventionWithoutConsumed_=false;
     loop_=loop;
     loopTraversalEligible_=loop.has_value();
     position_=extent.begin();
@@ -1054,8 +1055,11 @@ PlaybackEngine::InterventionPolicyReadback
 PlaybackEngine::intervention_policy_readback() const noexcept
 {
     InterventionPolicyReadback result;
-    if(!interventionWithout_||!interventionPolicyCount_)return result;
+    if(!interventionWithout_)return result;
     result.automatic=interventionAutomatic_;
+    result.withConsumed=interventionWithConsumed_;
+    result.withoutConsumed=interventionWithoutConsumed_;
+    if(!interventionPolicyCount_)return result;
     result.pending=interventionPolicyCount_>1;
     if(!output_||runtimeError_||
        c2CoverageGenerationExhausted_||c2AcceptedLedgerOverflow_||
@@ -1067,6 +1071,16 @@ PlaybackEngine::intervention_policy_readback() const noexcept
     if(processed<processedFrameBaseline_)return result;
     const auto consumed=processed-processedFrameBaseline_;
     if(consumed<=0||consumed>c2AcceptedOutputFrames_||consumed>generatedOutputFrames_)return result;
+    if(!loop_){
+        for(std::size_t i=0;i<interventionPolicyCount_;++i){
+            const auto& policy=interventionPolicies_[i];
+            const auto end=i+1<interventionPolicyCount_?interventionPolicies_[i+1].firstGenerated:consumed;
+            if(policy.firstGenerated>=consumed||end<=policy.firstGenerated||!policy.clock)continue;
+            const auto block=policy.clock->block(0,1);
+            if(block&&block->arm==core::AlternatingLoopClock::Arm::with_intervention)result.withConsumed=true;
+            if(block&&block->arm==core::AlternatingLoopClock::Arm::without_intervention)result.withoutConsumed=true;
+        }
+    }
     const auto last=consumed-1;
     for(std::size_t i=interventionPolicyCount_;i>0;--i){
         const auto& policy=interventionPolicies_[i-1];
@@ -1080,6 +1094,14 @@ PlaybackEngine::intervention_policy_readback() const noexcept
         }
     }
     return result; // older than retained, never invent the arm
+}
+
+void PlaybackEngine::retain_finite_pair_consumption() noexcept
+{
+    if(!interventionWithout_||loop_)return;
+    const auto current=intervention_policy_readback();
+    interventionWithConsumed_=current.withConsumed;
+    interventionWithoutConsumed_=current.withoutConsumed;
 }
 
 std::optional<core::AlternatingLoopClock::Arm>
@@ -1116,7 +1138,7 @@ core::Status PlaybackEngine::set_intervention_policy(
     bool automatic,core::AlternatingLoopClock::Arm requested)
 {
     using Arm=core::AlternatingLoopClock::Arm;
-    if(!interventionWithout_||!interventionPolicyCount_||(!loop_&&automatic)||!output_||
+    if(!interventionWithout_||!interventionPolicyCount_||(!loop_&&automatic)||!output_||!outputDuration_||
        runtimeError_||c2CoverageGenerationExhausted_||c2AcceptedLedgerOverflow_||
        (state_!=core::PlaybackState::PLAYING&&state_!=core::PlaybackState::PAUSED)||
        generatedOutputFrames_<0||scheduledOutputFrame_<0||
@@ -1132,6 +1154,7 @@ core::Status PlaybackEngine::set_intervention_policy(
         core::AlternatingLoopClock::create_linear(0,static_cast<std::uint64_t>(outputDuration_->value()),
             static_cast<std::uint64_t>(scheduledOutputFrame_),requested);
     if(!clock)return status_failure(core::ErrorCode::InvalidState,"Intervention policy cursor outside loop.");
+    retain_finite_pair_consumption();
     // Preserve every old policy until its last frame is consumed. The
     // consumed-arm readback deliberately keeps the last consumed frame.
     const auto consumed=output_->processed_frames()-processedFrameBaseline_;
@@ -1173,6 +1196,7 @@ core::Status PlaybackEngine::clear()
     interventionWithout_.reset();
     interventionPolicyCount_=0;
     interventionCommonGain_=1.0;
+    interventionWithConsumed_=interventionWithoutConsumed_=false;
     output_.reset();
     sampleFormat_.reset();
     rateAdapter_.reset();
@@ -1224,6 +1248,7 @@ core::Status PlaybackEngine::play_internal(bool isNewTraversal)
         return core::Status::success();
     }
 
+    retain_finite_pair_consumption();
     if (position_.value() == duration_->value()) {
         position_ = sourceBegin_;
         loopTraversalEligible_ = loop_.has_value();
@@ -1310,6 +1335,7 @@ core::Status PlaybackEngine::stop()
             core::ErrorCode::InvalidState,
             "Stop requires a prepared Source.");
     }
+    retain_finite_pair_consumption();
     auto stopped = output_->stop();
     if (!stopped) {
         // Never show an apparently playable/paused DEVICE after the Qt
@@ -1344,6 +1370,7 @@ core::Status PlaybackEngine::seek(core::FrameIndex position)
             "Playback seek position is out of range.");
     }
 
+    retain_finite_pair_consumption();
     const auto previousState = state_;
     auto stopped = output_->stop();
     if (!stopped) {
@@ -2049,6 +2076,7 @@ void PlaybackEngine::tick()
         }
     }
 
+    retain_finite_pair_consumption();
     if (eofScheduled_ && pendingBytes_.empty() && output_->queued_bytes() == 0U
         && (output_->state() == OutputState::IDLE
             || output_->state() == OutputState::STOPPED)) {
