@@ -69,6 +69,7 @@ public:
     void bind_rp_intervention_activity(std::shared_ptr<const std::atomic<bool>> activity) {
         if(owner())rpInterventionActivity_=std::move(activity);
     }
+    void refresh_rp_intervention_admission(){if(owner())emit changed();}
     void bind_rp_diagnostic_activity(std::shared_ptr<const std::atomic<bool>> activity) {
         if(owner())rpDiagnosticActivity_=std::move(activity);
     }
