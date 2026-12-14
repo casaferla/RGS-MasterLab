@@ -1,5 +1,6 @@
 #pragma once
 #include "rp_ordinary_project_commit.hpp"
+#include "ah_audition_selector_projection.hpp"
 #include <chrono>
 #include <future>
 #include <thread>
@@ -277,6 +278,8 @@ public:
         const auto full=pair->with_intervention()->render_window();
         if(loop.begin()<full.begin()||loop.end()>full.end()||loop.begin()>=loop.end())
             return audition_failure("AH_PAIR_LOOP_RANGE");
+        struct Scope final{bool& flag;explicit Scope(bool& f):flag(f){flag=true;}~Scope(){flag=false;}}
+            scope{committing_};
         auto exclusion=fanout_.hold_private_audition(*epoch);
         if(!exclusion)return core::Status::failure(*exclusion.error());
         try{
@@ -293,6 +296,9 @@ public:
             if(!installed)return core::Status::failure(*installed.error());
             auditionPlayback_=playback;
             auditionToken_=*installed.value();
+            auditionIdentity_=ah_insight::AuditionSelectorIdentity{
+                pair->owner(),pair->instance(),epoch->epoch,auditionToken_};
+            returnState_=ReturnState::none;
             return core::Status::success();
         }catch(...){return audition_failure("AH_PAIR_INSTALL_FAILED");}
     }
@@ -301,6 +307,47 @@ public:
             return core::Result<AuditionSnapshot>::failure(core::Error{
                 core::ErrorCode::InvalidState,"AH_PAIR_NO_CURRENT_SESSION"});
         return auditionPlayback_->intervention_snapshot_if_owned(auditionToken_);
+    }
+    // Presentation adapter only. No Main/QML activation in this lot.
+    [[nodiscard]] QVariantMap audition_selector_snapshot(bool ownerAllows)const{
+        if(!owner()||committing_||!auditionIdentity_||!auditionToken_)return {};
+        const auto snapshot=audition_snapshot();
+        if(!snapshot)return {};
+        const auto& value=*snapshot.value();
+        return ah_insight::project_audition_selector(*auditionIdentity_,
+            value.transport.state,value.consumed_arm,value.automatic,value.policy_pending,
+            audition_context_current(ownerAllows));
+    }
+    [[nodiscard]] core::Status control_audition_for_keys(
+        const QString& ownerKey,const QString& sessionKey,AuditionRequest request,bool ownerAllows)
+    {
+        if(!owner()||committing_||!auditionIdentity_||
+           !auditionIdentity_->matches(ownerKey,sessionKey)||!auditionToken_)
+            return audition_failure("AH_PAIR_COMMAND_STALE_SESSION");
+        // A presentation request may not bypass the worker's semantic
+        // consumed-policy checks with an arbitrary SET_POLICY command.
+        if(request.action==AuditionAction::SET_POLICY)
+            return audition_failure("AH_PAIR_COMMAND_REQUIRES_SEMANTIC_ACTION");
+        return control_audition(request,ownerAllows);
+    }
+    [[nodiscard]] core::Status request_audition_toggle(
+        const QString& ownerKey,const QString& sessionKey,const QString& arm,bool ownerAllows)
+    {
+        using Arm=core::AlternatingLoopClock::Arm;
+        AuditionRequest request;
+        request.action=AuditionAction::TOGGLE_ARM;
+        if(arm==QStringLiteral("with"))request.arm=Arm::with_intervention;
+        else if(arm==QStringLiteral("without"))request.arm=Arm::without_intervention;
+        else return audition_failure("AH_PAIR_COMMAND_INVALID_ARM");
+        return control_audition_for_keys(ownerKey,sessionKey,request,ownerAllows);
+    }
+    [[nodiscard]] core::Status request_audition_automatic(
+        const QString& ownerKey,const QString& sessionKey,bool automatic,bool ownerAllows)
+    {
+        AuditionRequest request;
+        request.action=AuditionAction::SET_AUTOMATIC;
+        request.automatic=automatic;
+        return control_audition_for_keys(ownerKey,sessionKey,request,ownerAllows);
     }
     [[nodiscard]] core::Status control_audition(AuditionRequest request,bool ownerAllows){
         if(!owner()||committing_||!auditionToken_||!audition_service_current())
@@ -384,6 +431,7 @@ private:
         if(!retired)return retired; // worker still owns both leases and exclusion
         auditionToken_=0;
         auditionPlayback_=nullptr;
+        auditionIdentity_.reset();
         (void)resources_.collect();
         return core::Status::success();
     }
@@ -445,6 +493,7 @@ private:
     bool returnPermission_{false};
     WindowsPlayback* auditionPlayback_{nullptr};
     std::uint64_t auditionToken_{0};
+    std::optional<ah_insight::AuditionSelectorIdentity> auditionIdentity_;
     std::optional<PreviousAudition> previousAudition_;
     std::optional<Candidate> candidate_;
     std::optional<Candidate::Materialization> completed_;
