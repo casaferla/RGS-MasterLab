@@ -18,6 +18,10 @@ public:
     public:
         [[nodiscard]] const Coordinator::Candidate::AppliedReceipt& applied()const noexcept{return applied_;}
         [[nodiscard]] std::uint64_t committed_epoch()const noexcept{return epoch_;}
+        [[nodiscard]] bool owns_transport(const ProjectSessionViewModel& project,
+            const PlaybackTransportViewModel& transport)const noexcept{
+            return &project==project_&&project.playback_==&transport;
+        }
         [[nodiscard]] bool current(const ProjectSessionViewModel& project,
             const Coordinator::Selector& selector,const SourceSelectionViewModel& source,
             const Coordinator::Fanout& fanout)const
