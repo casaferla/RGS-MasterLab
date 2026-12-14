@@ -364,6 +364,7 @@ public:
         bool automatic{true}; // accepted scheduling policy, not optimistic audible state
         bool pending{false}; // latest policy has not yet reached consumed output
         bool withConsumed{false},withoutConsumed{false}; // finite pair only
+        std::optional<core::AlternatingLoopClock::Arm> selectedFiniteArm;
     };
     [[nodiscard]] InterventionPolicyReadback intervention_policy_readback() const noexcept;
     [[nodiscard]] std::optional<core::AlternatingLoopClock::Arm>
