@@ -296,6 +296,8 @@ jobs:
           $productEngine='V2'
           cmake -S . -B build-l3-package -G 'Ninja Multi-Config' -DCMAKE_CONFIGURATION_TYPES=Release -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_POLICY_DEFAULT_CMP0141=NEW -DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache -DRGSML_BUILD_TESTS=ON -DRGSML_WARNINGS_AS_ERRORS=ON -DRGSML_PROVENANCE_TYPE=CI "-DRGSML_PROVENANCE_RUN_NUMBER=$env:GITHUB_RUN_NUMBER" "-DRGSML_PROVENANCE_GIT_SHA=$actual" "-DRGSML_QT_ROOT=$qt" *> $log
           if ($LASTEXITCODE -ne 0) { Get-Content $log -Tail 80; throw 'L3_ARTIFACT_CONFIGURE_FAILURE' }
+          python tools/qualification/verify_ah_dc02_product_assets.py 'AutoHeal_Visual_Library_v2.0_COMPLETE_RETTIFICA_1(1).zip' 'build-l3-package/ui/generated/ah_dc02'
+          if ($LASTEXITCODE -ne 0) { throw 'AH_DC02_PRODUCT_BODY_PROVENANCE_FAILED' }
           if (!(Select-String -LiteralPath 'build-l3-package/CMakeCache.txt' -SimpleMatch 'RGSML_PRODUCT_AUTOMATCH_ENGINE:STRING=V2' -Quiet)) { throw 'L3_V2_DEFAULT_CACHE_MISSING' }
           # Reuse the previously qualified Ninja/MSVC strict-FP witness.
           # No full-build cache or prior Product artifact is restored.
@@ -327,6 +329,7 @@ jobs:
           if (!(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::directAutoMatchPushHasNoRotaryOrToggleMutation\(' -Quiet)) { throw 'DIRECT_PUSH_INTERACTION_WITNESS_MISSING' }
           if (!(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::autoHealInsightTapeRetainsPreviousDiagram\(' -Quiet)) { throw 'AH_INSIGHT_TAPE_WITNESS_MISSING' }
           if (!(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::autoHealEventRibbonConfirmedRemoval\(' -Quiet)) { throw 'AH_RIBBON_EXACT_AUDITION_INTENT_WITNESS_MISSING' }
+          if (!(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::autoHealDc02NativeReceiptScene\(' -Quiet)) { throw 'AH_DC02_NATIVE_SCENE_WITNESS_MISSING' }
           if (!(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::permanentAuditionSlotsProjectSignalRoles\(' -Quiet)) { throw 'SIGNAL_ROLE_PROJECTION_WITNESS_MISSING' }
           if (!(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::sharedEditorPopupGeometryAndClose\(' -Quiet)) { throw 'SHARED_EDITOR_POPUP_WITNESS_MISSING' }
           if (!(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::vectorMatchIdentityDoesNotImplyActivity\(' -Quiet)) { throw 'VECTOR_MATCH_IDENTITY_WITNESS_MISSING' }
