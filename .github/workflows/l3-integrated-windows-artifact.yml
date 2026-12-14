@@ -761,6 +761,9 @@ jobs:
           foreach ($marker in $cases) {
             if (!(Select-String -LiteralPath $report -Pattern "PASS\s+:.*::$marker\(" -Quiet)) { throw "RP_PROJECT_OWNER_WITNESS_MISSING=$marker" }
           }
+          $offline=Join-Path $env:RUNNER_TEMP 'rp-o2-native-project-protocol.txt'
+          python tools/qualification/rp_dc_o2_p1_offline_protocol.py selftest-product --project $exe[0].FullName | Tee-Object -FilePath $offline
+          if ($LASTEXITCODE -ne 0 -or !(Select-String -LiteralPath $offline -SimpleMatch 'AH_O2_P1_NATIVE_PROJECT_PROTOCOL_PASS cases=12' -Quiet)) { throw 'RP_O2_NATIVE_PROJECT_PROTOCOL_FAILED' }
       - name: Qualify AutoMatch recovery coordinates and per-trial diagnostics
         shell: pwsh
         run: |
