@@ -1,0 +1,86 @@
+#pragma once
+#include "rp_ordinary_project_commit.hpp"
+#include <QString>
+#include <QVariantMap>
+
+namespace rgsml::app::internal {
+
+// The native registry owner must explicitly supply the admitted mapping.
+// A diagnostic DC observation or a guessed diagram code cannot seed this
+// projection. This single-DC path does not register any visual asset.
+struct RpDcAppliedReviewProjection final {
+    using Receipt=RpOrdinaryProjectCommit::AppliedDcReceipt;
+    ah_insight::RunKey run;
+    ah_insight::Id instance;
+    ah_insight::AuditionScope scope;
+    ah_insight::Id sourceFrames;
+    ah_insight::Projection projection;
+
+    [[nodiscard]] static std::optional<RpDcAppliedReviewProjection> capture(
+        const Receipt& receipt,const ProjectSessionViewModel& project,
+        const RpDcCorrectionCandidate::Selector& selector,const SourceSelectionViewModel& source,
+        const RpDcCorrectionCandidate::Fanout& fanout,const ah_insight::Mapping& admitted)
+    {
+        if(admitted.diagram.empty()||admitted.intervention.empty()||
+           !receipt.current(project,selector,source,fanout))return {};
+        const auto& applied=receipt.applied();
+        const auto raw=selector.raw_source_snapshot();
+        if(!raw||!raw->pcm)return {};
+        const auto native=raw->pcm->view();
+        const auto range=applied.region();
+        const auto extent=native.absolute_range();
+        if(extent.begin().value()!=0||extent.end().value()<=0||
+           range.begin()<extent.begin()||range.end()>extent.end()||range.begin()>=range.end())return {};
+        ah_insight::Id mask=0,changed=0;
+        for(std::size_t channel=0;channel<native.format().channel_count();++channel){
+            if(applied.parameters().stored_offset(channel)!=0.0)mask|=ah_insight::Id{1}<<channel;
+            if(applied.changed_samples()[channel]>0)changed|=ah_insight::Id{1}<<channel;
+        }
+        if(!mask||mask!=changed)return {};
+        const ah_insight::RunKey run{applied.source_generation(),applied.revision()};
+        const auto instance=applied.revision();
+        const ah_insight::Region region{static_cast<ah_insight::Id>(range.begin().value()),
+            static_cast<ah_insight::Id>(range.end().value()),mask};
+        // These two stages are authenticated by the completed native
+        // materialization and physical commit receipt, not by a UI scan.
+        ah_insight::Projection projection;
+        if(!projection.begin(run,{admitted})||
+           !projection.ingest({run,1,instance,admitted,ah_insight::Stage::candidate_started,region})||
+           !projection.ingest({run,2,instance,admitted,ah_insight::Stage::intervention_applied,region}))return {};
+        return RpDcAppliedReviewProjection{run,instance,
+            range==extent?ah_insight::AuditionScope::whole_source:ah_insight::AuditionScope::local,
+            static_cast<ah_insight::Id>(extent.end().value()),std::move(projection)};
+    }
+    [[nodiscard]] QString owner_key()const {
+        return QString::number(static_cast<qulonglong>(run.generation))+QStringLiteral(":")+
+            QString::number(static_cast<qulonglong>(run.run));
+    }
+    [[nodiscard]] QString instance_key()const{return QString::number(static_cast<qulonglong>(instance));}
+    [[nodiscard]] QString revision_key()const{
+        const auto revision=projection.revision(run);
+        return revision?QString::number(static_cast<qulonglong>(*revision)):QString{};
+    }
+    [[nodiscard]] bool matches(const QString& owner,const QString& revision,const QString& selected)const{
+        return !revision_key().isEmpty()&&owner==owner_key()&&revision==revision_key()&&selected==instance_key();
+    }
+    [[nodiscard]] std::optional<ah_insight::AuditionPlan> plan(ah_insight::Id before,ah_insight::Id after)const{
+        return ah_insight::plan_audition(projection,run,instance,scope,sourceFrames,before,after);
+    }
+    [[nodiscard]] QVariantMap snapshot(bool allowAudition)const{
+        const auto entry=projection.review_entry(run,instance);
+        if(!entry||entry->event.stage!=ah_insight::Stage::intervention_applied)return {};
+        const auto highlight=ah_insight::overview_highlight(projection,run,instance,scope,sourceFrames);
+        if(!highlight)return {};
+        return {
+            {QStringLiteral("ownerKey"),owner_key()},
+            {QStringLiteral("revisionKey"),revision_key()},
+            {QStringLiteral("instanceKey"),instance_key()},
+            {QStringLiteral("diagramId"),QString::fromStdString(entry->event.mapping.diagram)},
+            {QStringLiteral("interventionCode"),QString::fromStdString(entry->event.mapping.intervention)},
+            {QStringLiteral("first"),highlight->first},{QStringLiteral("end"),highlight->end},
+            {QStringLiteral("canAudition"),allowAudition&&scope==ah_insight::AuditionScope::local}
+        };
+    }
+};
+
+} // namespace rgsml::app::internal
