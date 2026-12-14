@@ -104,6 +104,9 @@ jobs:
           python tools/qualification/test_l3_engine_fixture_trace.py
           c++ -std=c++20 -pthread -Wall -Wextra -Werror -I app/src/internal tools/qualification/l3_engine_registry_contract.cpp -o "$RUNNER_TEMP/l3-engine-registry-contract"
           "$RUNNER_TEMP/l3-engine-registry-contract"
+          c++ -std=c++20 -O2 -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover=all -I app/src/internal tools/qualification/rp_dc_o2_review_contract.cpp -o "$RUNNER_TEMP/rp-dc-o2-review-contract"
+          "$RUNNER_TEMP/rp-dc-o2-review-contract" | tee "$RUNNER_TEMP/rp-dc-o2-review-contract.txt"
+          grep -Fx 'AH_DC_O2_PROSPECTIVE_CONTRACT_PASS checks=236235' "$RUNNER_TEMP/rp-dc-o2-review-contract.txt"
           python tools/qualification/test_l3_topology_safety.py
           python tools/qualification/l3_music_replay_profile.py --routing | tee -a "$GITHUB_OUTPUT" "$GITHUB_STEP_SUMMARY"
           reuse=false
