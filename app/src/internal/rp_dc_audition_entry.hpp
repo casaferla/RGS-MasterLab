@@ -22,7 +22,8 @@ public:
         RpProductRawSession& resources,PlaybackTransportViewModel& transport,
         const ah_insight::Mapping& admitted,std::function<bool()> liveAdmission)
     {
-        if(!liveAdmission)return {};
+        if(!liveAdmission||!receipt.owns_transport(project,transport)||
+           QThread::currentThread()!=transport.thread())return {};
         auto projection=RpDcAppliedReviewProjection::capture(receipt,project,selector,source,fanout,admitted);
         if(!projection)return {};
         return std::unique_ptr<RpDcAuditionEntry>(new RpDcAuditionEntry(
