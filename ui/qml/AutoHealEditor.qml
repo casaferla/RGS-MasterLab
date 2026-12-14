@@ -14,6 +14,10 @@ Rectangle {
     // Optional future native review projection. Empty in current Product.
     property string reviewOwnerKey: ""
     property var reviewHighlight: null
+    // Empty until the real native correction owner is activated.
+    property var nativeDcReviewSnapshot: null
+    signal dcReviewListenRequested(string ownerKey,string revisionKey,string instanceKey)
+    signal dcReviewCancelRequested(string ownerKey,string revisionKey,string instanceKey)
     property var auditionSnapshot: null
     signal auditionToggleRequested(string ownerKey,string sessionKey,string arm)
     signal auditionAutomaticRequested(string ownerKey,string sessionKey,bool automatic)
@@ -62,7 +66,7 @@ Rectangle {
             && insightPanel.width > 0 && insightPanel.height > 0
             && overview.x + overview.width <= insightPanel.x + 0.5
             && !overview.enabled && (!waveformModel || !waveformModel.ready || waveformModel.fullFit)
-            && insightTape.verifyLayout()
+            && (nativeRibbon.visible ? nativeRibbon.width>0 && nativeRibbon.height>0 : insightTape.verifyLayout())
             && header.height === 40 && utility.width === 44 && utility.height === 40
             && dockIcon.width === 18 && dockIcon.height === 18
             && dockIcon.kind === (editor.detached ? "dock" : "undock")
@@ -194,7 +198,7 @@ Rectangle {
                 anchors.margins: 5
                 accent: editor.accent
                 ownerKey: editor.reviewOwnerKey
-                selection: editor.reviewHighlight
+                selection: nativeRibbon.nativeDcCurrent ? editor.nativeDcReviewSnapshot : editor.reviewHighlight
                 fullSourceReady: !!editor.waveformModel && editor.waveformModel.ready
                     && editor.waveformModel.fullFit && editor.waveformModel.canNavigate
             }
@@ -227,7 +231,7 @@ Rectangle {
                     spacing: 2
                     Label {
                         Layout.fillWidth: true
-                        text: "MATH INSIGHT"
+                        text: nativeRibbon.visible ? "APPLIED INTERVENTION" : "MATH INSIGHT"
                         color: editor.secondary
                         font.pixelSize: 10
                         elide: Text.ElideRight
@@ -235,6 +239,7 @@ Rectangle {
                     Label {
                         objectName: "autoHealMathInsightStatus"
                         Layout.fillWidth: true
+                        visible: !nativeRibbon.visible
                         text: editor.insightKey === "DH-01"
                             ? (editor.insightState === 1 ? "HUM · ANALYSIS" : "HUM · OBSERVATION")
                             : editor.insightKey === "DC-01"
@@ -244,22 +249,46 @@ Rectangle {
                         font.pixelSize: 10
                         elide: Text.ElideRight
                     }
-                    MathInsightTape {
-                        id: insightTape
+                    Item {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                         Layout.minimumHeight: 18
-                        breath: editor.breath
-                        primaryKey: editor.insightKey
-                        contextAvailable: editor.showDcContext
-                        accent: editor.accent
-                        secondary: editor.secondary
+                        MathInsightTape {
+                            id: insightTape
+                            anchors.fill: parent
+                            visible: !nativeRibbon.visible
+                            breath: editor.breath
+                            primaryKey: editor.insightKey
+                            contextAvailable: editor.showDcContext
+                            accent: editor.accent
+                            secondary: editor.secondary
+                        }
+                        AutoHealEventRibbon {
+                            id: nativeRibbon
+                            objectName: "autoHealNativeDcRibbon"
+                            anchors.fill: parent
+                            visible: pageCount>0
+                            useNativeDcSnapshot: true
+                            nativeDcSnapshot: editor.nativeDcReviewSnapshot
+                            auditionOwnerKey: editor.reviewOwnerKey
+                            auditionSelection: editor.nativeDcReviewSnapshot
+                            accent: editor.accent
+                            breath: editor.breath
+                            onAuditionRequested: function(ownerKey,revisionKey,instanceKey) {
+                                editor.dcReviewListenRequested(ownerKey,revisionKey,instanceKey)
+                            }
+                            onAuditionCancelRequested: function(ownerKey,revisionKey,instanceKey) {
+                                editor.dcReviewCancelRequested(ownerKey,revisionKey,instanceKey)
+                            }
+                        }
                     }
                 }
             }
         }
         Label {
-            text: pairedSelector.valid ? "INTERVENTION A/B · MAIN TRANSPORT" : "No verified intervention regions to display"
+            text: pairedSelector.valid ? "INTERVENTION A/B · MAIN TRANSPORT"
+                : nativeRibbon.nativeDcCurrent ? "VERIFIED APPLIED INTERVENTION · DC"
+                : "No verified intervention regions to display"
             color: editor.secondary
             font.pixelSize: 10
             Layout.fillWidth: true
