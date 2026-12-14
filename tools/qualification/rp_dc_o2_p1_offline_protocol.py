@@ -7,6 +7,7 @@ Only caller-selected whole PCM16 taps; no crop, gain, clipping or conversion.
 import argparse
 from array import array
 import hashlib
+import io
 import json
 from pathlib import Path
 import struct
@@ -30,15 +31,23 @@ CASES = (
 )
 
 
-def sha(path):
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+def digest(payload):
+    return hashlib.sha256(payload).hexdigest()
 
 
-def read_pcm(path):
-    # Bound even the input container before allocating.
-    if path.stat().st_size > MAX_FRAMES * 4 + 65536:
+def bounded_bytes(path):
+    # One immutable read for both the digest and decoder; no unbounded
+    # read or hash/decode race even when a file is replaced during audit.
+    limit = MAX_FRAMES * 4 + 65536
+    with path.open("rb") as f:
+        payload = f.read(limit + 1)
+    if len(payload) > limit:
         raise ValueError("input container exceeds qualification bound")
-    with wave.open(str(path), "rb") as wav:
+    return payload
+
+
+def decode_pcm(payload):
+    with wave.open(io.BytesIO(payload), "rb") as wav:
         channels, rate, count = wav.getnchannels(), wav.getframerate(), wav.getnframes()
         if (channels not in (1, 2) or rate not in RATES or
                 not 0 < count <= MAX_FRAMES or wav.getsampwidth() != 2 or
@@ -52,6 +61,10 @@ def read_pcm(path):
     if sys.byteorder != "little":
         samples.byteswap()
     return (rate, channels, count), samples
+
+
+def read_pcm(path):
+    return decode_pcm(bounded_bytes(path))
 
 
 def write_pcm(path, geometry, samples):
@@ -80,54 +93,61 @@ def shifted(samples, channels, amount):
 def prepare(source, output, provenance):
     if not provenance.strip():
         raise ValueError("explicit source provenance required")
-    geometry, samples = read_pcm(source)
+    payload = bounded_bytes(source)
+    geometry, samples = decode_pcm(payload)
     if max(abs(x) for x in samples) > 32000:
         raise ValueError("insufficient fixed digital headroom; choose another predeclared tap")
     # Freeze all input identities before constructing or evaluating a candidate.
     output.mkdir(parents=True, exist_ok=False)
     reference = output / "reference.wav"
     with reference.open("xb") as f:
-        f.write(source.read_bytes())
-    if read_pcm(reference) != (geometry, samples):
-        raise ValueError("source changed during acquisition")
-    files = {"reference": sha(reference)}
+        f.write(payload)
+    files = {"reference": digest(payload)}
     for label, amount in (("biased", 32), ("zero", 0)):
         path = output / (label + ".wav")
         write_pcm(path, geometry, shifted(samples, geometry[1], amount))
-        files[label] = sha(path)
+        files[label] = digest(bounded_bytes(path))
     manifest = {"schema": "O2-P1-OFFLINE-DIGITAL-1", "provenance": provenance,
                 "reference_is_dc_free_certified": False,
                 "geometry": list(geometry), "files": files,
-                "case_ids": [case[0] for case in CASES]}
+                "cases": case_manifest()}
     payload = (json.dumps(manifest, sort_keys=True, indent=2) + "\n").encode()
     with (output / "manifest.json").open("xb") as f:
         f.write(payload)
     return hashlib.sha256(payload).hexdigest()
 
 
+def case_manifest():
+    return [{"case": label, "raw": raw, "left_offset_pcm16": offset,
+             "right_offset_pcm16": -offset, "evidence_available": evidence,
+             "common_gain": 0.5} for label, raw, offset, evidence, _ in CASES]
+
+
 def open_frozen(bundle, expected_sha):
     path = bundle / "manifest.json"
-    if sha(path) != expected_sha:
+    payload = bounded_bytes(path)
+    if digest(payload) != expected_sha:
         raise ValueError("manifest hash differs from pre-candidate freeze")
-    manifest = json.loads(path.read_text(encoding="utf-8"))
+    manifest = json.loads(payload)
     if (manifest["schema"] != "O2-P1-OFFLINE-DIGITAL-1" or
             manifest["reference_is_dc_free_certified"] is not False or
-            manifest["case_ids"] != [case[0] for case in CASES]):
+            manifest["cases"] != case_manifest()):
         raise ValueError("unexpected frozen protocol")
     data = {}
     geometry = tuple(manifest["geometry"])
     for label in ("reference", "biased", "zero"):
         wav = bundle / (label + ".wav")
-        if sha(wav) != manifest["files"][label]:
+        payload = bounded_bytes(wav)
+        if digest(payload) != manifest["files"][label]:
             raise ValueError("frozen WAV hash mismatch: " + label)
-        actual, samples = read_pcm(wav)
+        actual, samples = decode_pcm(payload)
         if actual != geometry:
             raise ValueError("frozen geometry mismatch")
         data[label] = samples
     if (data["biased"] != shifted(data["reference"], geometry[1], 32) or
             data["zero"] != data["reference"]):
         raise ValueError("frozen independent digital operation mismatch")
-    return geometry, data
+    return geometry, data, manifest["files"]
 
 
 def bits(code):
@@ -135,12 +155,13 @@ def bits(code):
 
 
 def audit(bundle, expected_sha, candidate_dir, native):
-    geometry, data = open_frozen(bundle, expected_sha)
+    geometry, data, frozen_digests = open_frozen(bundle, expected_sha)
     _, channels, frames = geometry
     results = []
     for label, raw_label, offset, evidence, expected in CASES:
         path = candidate_dir / (label + ".wav")
-        actual, candidate = read_pcm(path)
+        payload = bounded_bytes(path)
+        actual, candidate = decode_pcm(payload)
         if actual != geometry:
             raise ValueError("candidate geometry mismatch: " + label)
         raw = data[raw_label]
@@ -160,8 +181,8 @@ def audit(bundle, expected_sha, candidate_dir, native):
                     for line in result.stdout.splitlines() if (fields := line.split())]
         if observed != wanted:
             raise ValueError(f"{label}: native policy or exact correction law mismatch: {observed}")
-        results.append({"case": label, "raw_sha256": sha(bundle / (raw_label + ".wav")),
-                        "candidate_sha256": sha(path), "native_rows": observed})
+        results.append({"case": label, "raw_sha256": frozen_digests[raw_label],
+                        "candidate_sha256": digest(payload), "native_rows": observed})
     return {"scope": "NUMERICAL_ONLY", "manifest_sha256": expected_sha,
             "channels": channels, "frames": frames, "cases": results,
             "physical_or_perceptual_qualification": False,
@@ -185,7 +206,7 @@ def selftest(native):
                 write_pcm(source, geo, samples)
                 bundle, candidates = run / "frozen", run / "candidates"
                 frozen = prepare(source, bundle, "synthetic integer fixture, not music")
-                _, data = open_frozen(bundle, frozen)
+                _, data, _ = open_frozen(bundle, frozen)
                 candidates.mkdir()
                 for label, raw, offset, _, _ in CASES:
                     write_pcm(candidates / (label + ".wav"), geo,
