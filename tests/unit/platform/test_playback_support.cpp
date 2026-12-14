@@ -311,6 +311,7 @@ private slots:
     void stateMachineAndBoundedPump();
     void interventionPairAlternatesActualQueuedBytes();
     void interventionPolicyPreservesQueuedBytesAndAudibleArm();
+    void interventionSemanticPolicyWaitsForConsumedBoundary();
     void interventionPairSrcMatchesIndependentArmPlayback();
     void interventionLoopEditPreservesQueuedAudio();
     void playbackRestartFailureNeverReportsPhantomPlaying();
@@ -485,6 +486,78 @@ void PlaybackSupportTest::interventionPolicyPreservesQueuedBytesAndAudibleArm()
     QCOMPARE(sink->stopCalls,stops);
     QVERIFY(engine.stop());
     QVERIFY(!engine.intervention_consumed_arm());
+    QVERIFY(engine.clear());
+}
+
+void PlaybackSupportTest::interventionSemanticPolicyWaitsForConsumedBoundary()
+{
+    using Arm=core::AlternatingLoopClock::Arm;
+    auto with=std::make_shared<audio::AudioBuffer>(make_buffer(48000,audio::ChannelLayout::MONO_C,12));
+    auto without=std::make_shared<audio::AudioBuffer>(make_buffer(48000,audio::ChannelLayout::MONO_C,12));
+    for(std::size_t i=0;i<12;++i){
+        (*with->mutable_view().channel(0).value())[i]=static_cast<double>(100+i)/32768.0;
+        (*without->mutable_view().channel(0).value())[i]=-static_cast<double>(100+i)/32768.0;
+    }
+    const auto loop=*core::FrameRange::create(core::FrameIndex{2},core::FrameIndex{6}).value();
+    PlaybackEngine engine;
+    auto output=std::make_unique<FakeOutput>(16,2,3);
+    auto* sink=output.get();
+    QVERIFY(engine.install_intervention_pair(with->view(),without->view(),with,without,
+        std::move(output),DeviceSampleFormat::PCM_S16,with->view().format().sample_rate(),loop,
+        Arm::with_intervention));
+    QVERIFY(engine.intervention_policy_readback().automatic);
+    QVERIFY(!engine.intervention_policy_readback().consumedArm);
+    QVERIFY(!engine.set_intervention_automatic(false));
+    QVERIFY(engine.play());
+    for(int i=0;i<50&&sink->queue().size()<16;++i)engine.tick();
+    QCOMPARE(sink->queue().size(),std::size_t(16));
+    sink->set_processed_frames(1);
+    auto readback=engine.intervention_policy_readback();
+    QVERIFY(readback.automatic&&!readback.pending&&readback.consumedArm==Arm::with_intervention);
+    QVERIFY(!engine.toggle_intervention_arm(Arm::without_intervention));
+    const auto starts=sink->startCalls;
+    const auto stops=sink->stopCalls;
+    const auto boundary=engine.c2_processed_coverage_probe().generatedOutputFrames;
+    const auto queue=sink->queue();
+    QVERIFY(engine.set_intervention_automatic(false));
+    readback=engine.intervention_policy_readback();
+    QVERIFY(!readback.automatic&&readback.pending&&readback.consumedArm==Arm::with_intervention);
+    QVERIFY(!engine.set_intervention_automatic(true));
+    QVERIFY(!engine.toggle_intervention_arm(Arm::without_intervention));
+    QVERIFY(sink->queue()==queue);
+    const auto fillThrough=[&](std::int64_t frame){
+        for(int i=0;i<100&&static_cast<std::int64_t>(sink->history().size()/2)<frame;++i){
+            if(sink->queue().size()==16)sink->consume_all();
+            engine.tick();
+        }
+        return static_cast<std::int64_t>(sink->history().size()/2)>=frame;
+    };
+    QVERIFY(fillThrough(boundary+8));
+    sink->set_processed_frames(boundary);
+    QVERIFY(engine.intervention_policy_readback().pending);
+    sink->set_processed_frames(boundary+1);
+    readback=engine.intervention_policy_readback();
+    QVERIFY(!readback.automatic&&!readback.pending&&readback.consumedArm==Arm::with_intervention);
+    QVERIFY(!engine.toggle_intervention_arm(Arm::with_intervention));
+    const auto manualBoundary=engine.c2_processed_coverage_probe().generatedOutputFrames;
+    QVERIFY(engine.toggle_intervention_arm(Arm::without_intervention));
+    QVERIFY(!engine.toggle_intervention_arm(Arm::without_intervention));
+    QVERIFY(engine.intervention_policy_readback().pending);
+    QVERIFY(fillThrough(manualBoundary+4));
+    sink->set_processed_frames(manualBoundary);
+    QVERIFY(engine.intervention_policy_readback().pending);
+    sink->set_processed_frames(manualBoundary+1);
+    readback=engine.intervention_policy_readback();
+    QVERIFY(!readback.automatic&&!readback.pending&&readback.consumedArm==Arm::without_intervention);
+    QCOMPARE(static_cast<int>(read_i16(sink->history(),static_cast<std::size_t>(manualBoundary*2))),
+        -static_cast<int>(102+manualBoundary%4));
+    QVERIFY(engine.set_intervention_automatic(true));
+    QVERIFY(engine.intervention_policy_readback().automatic&&engine.intervention_policy_readback().pending);
+    QCOMPARE(sink->startCalls,starts);
+    QCOMPARE(sink->stopCalls,stops);
+    QVERIFY(engine.stop());
+    QVERIFY(!engine.intervention_policy_readback().consumedArm);
+    QVERIFY(!engine.intervention_policy_readback().pending);
     QVERIFY(engine.clear());
 }
 
