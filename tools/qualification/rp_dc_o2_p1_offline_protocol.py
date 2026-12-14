@@ -9,6 +9,7 @@ from array import array
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
 import struct
 import subprocess
@@ -244,6 +245,84 @@ def selftest(native):
     print(f"AH_O2_P1_OFFLINE_PROTOCOL_PASS checks={checks}")
 
 
+def materialize_product(bundle, expected_sha, output, project):
+    """Run the actual isolated ProjectSession test owner, never the app."""
+    geometry, data, frozen_digests = open_frozen(bundle, expected_sha)
+    rate, channels, frames = geometry
+    if output.exists():
+        raise ValueError("candidate output already exists")
+    # Keep the owner input private and byte-bound to the independent freeze.
+    with tempfile.TemporaryDirectory() as work:
+        root = Path(work)
+        inputs = root / "input"
+        inputs.mkdir()
+        for label in ("reference", "biased", "zero"):
+            payload = bounded_bytes(bundle / (label + ".wav"))
+            if digest(payload) != frozen_digests[label]:
+                raise ValueError("frozen input changed before native owner")
+            (inputs / (label + ".wav")).write_bytes(payload)
+        staging = root / "candidates"
+        staging.mkdir()
+        report = root / "project.txt"
+        env = dict(os.environ, RGSML_O2_OFFLINE_INPUT=str(inputs),
+                   RGSML_O2_OFFLINE_OUTPUT=str(staging),
+                   RGSML_O2_OFFLINE_RATE=str(rate),
+                   RGSML_O2_OFFLINE_CHANNELS=str(channels),
+                   RGSML_O2_OFFLINE_FRAMES=str(frames))
+        rows = [f"rpDcO2P1FullTapPrivateQualification:offline-{i}" for i in range(len(CASES))]
+        result = subprocess.run([str(project.resolve()), *rows, "-o", f"{report},txt"],
+                                env=env, timeout=600, capture_output=True, text=True)
+        log = report.read_text(encoding="utf-8", errors="replace") if report.exists() else ""
+        if result.returncode or any(
+                f"rpDcO2P1FullTapPrivateQualification(offline-{i})" not in line
+                for i in range(len(CASES))
+                for line in [next((line for line in log.splitlines()
+                                   if line.startswith("PASS") and
+                                   f"rpDcO2P1FullTapPrivateQualification(offline-{i})" in line), "")]):
+            raise ValueError("native Project qualification failed:\n" + log[-12000:] +
+                             result.stderr[-4000:])
+        if {p.name for p in staging.iterdir()} != {label + ".wav" for label, *_ in CASES}:
+            raise ValueError("missing or unexpected Product output")
+        verified = {}
+        for label, raw, offset, _, _ in CASES:
+            payload = bounded_bytes(staging / (label + ".wav"))
+            actual, samples = decode_pcm(payload)
+            if actual != geometry or samples != shifted(data[raw], channels, -offset):
+                raise ValueError("native Product candidate differs from independent integer oracle: " + label)
+            verified[label] = payload
+        # Reject mutation of inputs or freeze before making output available.
+        open_frozen(bundle, expected_sha)
+        for label in frozen_digests:
+            if digest(bounded_bytes(inputs / (label + ".wav"))) != frozen_digests[label]:
+                raise ValueError("native owner input changed")
+        output.mkdir(parents=True, exist_ok=False)
+        for label, payload in verified.items():
+            (output / (label + ".wav")).write_bytes(payload)
+        (output / "project.txt").write_text(log, encoding="utf-8")
+        return {"scope": "PRIVATE_NATIVE_PROJECT_QUALIFICATION_ONLY",
+                "manifest_sha256": expected_sha, "geometry": list(geometry),
+                "candidates": {label: digest(payload) for label, payload in verified.items()},
+                "production_authority": False}
+
+
+def selftest_product(project):
+    checks = 0
+    with tempfile.TemporaryDirectory() as work:
+        root = Path(work)
+        for rate, channels in ((44100, 1), (48000, 2)):
+            run = root / f"{rate}-{channels}"
+            run.mkdir()
+            geo = rate, channels, 4099
+            source = run / "input.wav"
+            samples = array("h", (((i * 17 + (i // 37) * 61) % 16001) - 8000
+                                  for i in range(geo[2] * channels)))
+            write_pcm(source, geo, samples)
+            frozen = prepare(source, run / "frozen", "synthetic integer fixture, not music")
+            report = materialize_product(run / "frozen", frozen, run / "candidates", project)
+            checks += len(report["candidates"])
+    print(f"AH_O2_P1_NATIVE_PROJECT_PROTOCOL_PASS cases={checks}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -258,11 +337,22 @@ def main():
     a.add_argument("--native", type=Path, required=True)
     s = sub.add_parser("selftest")
     s.add_argument("--native", type=Path, required=True)
+    m = sub.add_parser("materialize")
+    m.add_argument("--bundle", type=Path, required=True)
+    m.add_argument("--manifest-sha256", required=True)
+    m.add_argument("--output", type=Path, required=True)
+    m.add_argument("--project", type=Path, required=True)
+    t = sub.add_parser("selftest-product")
+    t.add_argument("--project", type=Path, required=True)
     args = parser.parse_args()
     if args.command == "prepare":
         print(prepare(args.source, args.output, args.provenance))
     elif args.command == "audit":
         print(json.dumps(audit(args.bundle, args.manifest_sha256, args.candidate_dir, args.native), indent=2))
+    elif args.command == "materialize":
+        print(json.dumps(materialize_product(args.bundle, args.manifest_sha256, args.output, args.project), indent=2))
+    elif args.command == "selftest-product":
+        selftest_product(args.project)
     else:
         selftest(args.native)
 
