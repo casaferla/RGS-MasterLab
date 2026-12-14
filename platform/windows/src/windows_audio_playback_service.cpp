@@ -775,7 +775,8 @@ public:
     [[nodiscard]] core::Result<std::uint64_t> prepare_intervention_pair(
         audio::AudioBufferView withIntervention,audio::AudioBufferView withoutIntervention,
         std::shared_ptr<const void> withLifetime,std::shared_ptr<const void> withoutLifetime,
-        core::FrameRange loop,core::AlternatingLoopClock::Arm initial)
+        std::optional<core::FrameRange> loop,core::AlternatingLoopClock::Arm initial,
+        bool automatic,double commonGain)
     {
         const auto snap=engine_.snapshot();
         if(interventionOwner_||!snap||snap.value()->state!=core::PlaybackState::NO_SOURCE||
@@ -785,8 +786,9 @@ public:
            withIntervention.absolute_start_frame().value()!=0||
            withIntervention.timebase().frame_domain_id()!=audio::FrameDomainId::SOURCE_PROCESSING_RATE||
            withoutIntervention.timebase().frame_domain_id()!=audio::FrameDomainId::SOURCE_PROCESSING_RATE||
-           loop.begin().value()<0||loop.begin()>=loop.end()||
-           loop.end()>withIntervention.absolute_end_frame()||
+           (!loop&&automatic)||
+           (loop&&(loop->begin().value()<0||loop->begin()>=loop->end()||
+           loop->end()>withIntervention.absolute_end_frame()))||
            (initial!=core::AlternatingLoopClock::Arm::with_intervention&&
             initial!=core::AlternatingLoopClock::Arm::without_intervention)||
            interventionSerial_==std::numeric_limits<std::uint64_t>::max())
@@ -800,7 +802,7 @@ public:
         // anonymous audition. Existing SOURCE/M17 measurements are retired.
         const auto installed=engine_.install_intervention_pair(withIntervention,withoutIntervention,
             std::move(withLifetime),std::move(withoutLifetime),std::move(output.value()->output),
-            output.value()->sampleFormat,rate,loop,initial,true);
+            output.value()->sampleFormat,rate,loop,initial,automatic,commonGain);
         if(!installed)return core::Result<std::uint64_t>::failure(*installed.error());
         interventionOwner_=++interventionSerial_;
         if(analyzer_){analyzer_->set_stream_generation(nextStreamGeneration_++);analyzer_->invalidate_and_clear();}
@@ -1333,17 +1335,18 @@ public:
     [[nodiscard]] core::Result<std::uint64_t> prepare_intervention_pair(
         audio::AudioBufferView withIntervention,audio::AudioBufferView withoutIntervention,
         std::shared_ptr<const void> withLifetime,std::shared_ptr<const void> withoutLifetime,
-        core::FrameRange loop,core::AlternatingLoopClock::Arm initial)
+        std::optional<core::FrameRange> loop,core::AlternatingLoopClock::Arm initial,
+        bool automatic,double commonGain)
     {
         if(!ready_||!worker_)
             return failure<std::uint64_t>(core::ErrorCode::IoFailure,"AH_PAIR_WORKER_UNAVAILABLE");
         if(QThread::currentThread()==worker_->thread())
             return worker_->prepare_intervention_pair(withIntervention,withoutIntervention,
-                std::move(withLifetime),std::move(withoutLifetime),loop,initial);
+                std::move(withLifetime),std::move(withoutLifetime),loop,initial,automatic,commonGain);
         std::optional<core::Result<std::uint64_t>> result;
         const bool invoked=QMetaObject::invokeMethod(worker_,[&]{
             result.emplace(worker_->prepare_intervention_pair(withIntervention,withoutIntervention,
-                std::move(withLifetime),std::move(withoutLifetime),loop,initial));
+                std::move(withLifetime),std::move(withoutLifetime),loop,initial,automatic,commonGain));
         },Qt::BlockingQueuedConnection);
         if(!invoked||!result)return failure<std::uint64_t>(core::ErrorCode::IoFailure,"AH_PAIR_INSTALL_INVOKE_FAILED");
         return std::move(*result);
@@ -2010,10 +2013,11 @@ core::Status WindowsAudioPlaybackService::set_research_p2_src_handoff_recovery(
 core::Result<std::uint64_t> WindowsAudioPlaybackService::prepare_intervention_pair(
     audio::AudioBufferView withIntervention,audio::AudioBufferView withoutIntervention,
     std::shared_ptr<const void> withLifetime,std::shared_ptr<const void> withoutLifetime,
-    core::FrameRange loop,core::AlternatingLoopClock::Arm initial)
+    std::optional<core::FrameRange> loop,core::AlternatingLoopClock::Arm initial,
+        bool automatic,double commonGain)
 {
     return impl_->prepare_intervention_pair(withIntervention,withoutIntervention,
-        std::move(withLifetime),std::move(withoutLifetime),loop,initial);
+        std::move(withLifetime),std::move(withoutLifetime),loop,initial,automatic,commonGain);
 }
 
 core::Status WindowsAudioPlaybackService::control_intervention_if_owned(
