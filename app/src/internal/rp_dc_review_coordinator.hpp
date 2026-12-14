@@ -13,7 +13,7 @@ namespace rgsml::app::internal {
 // Owner-thread coordinator for the qualified single-DC review path.
 // No QML or automatic repair authority. Product must reserve exclusive
 // offline admission and provide live transport/terminal/analysis consent.
-class RpDcReviewCoordinator final {
+class RpDcReviewCoordinator final : private PairedAuditionTransportPort {
 public:
     using Candidate=RpDcReviewCandidate;
     using History=ah_insight::ReviewHistory;
@@ -35,6 +35,9 @@ public:
         // still hold the physical exclusion until the sink really retires.
         // Teardown must not reattach a normal sink during owner destruction.
         if(auditionToken_&&owner())(void)retire_audition_only();
+        // An unsuccessful teardown leaves the transport fail-closed;
+        // never call a destroyed controller through its weak lease.
+        transportLease_.reset();
         if(control_)control_->store(true,std::memory_order_release);
         if(future_.valid())future_.wait();
     }
@@ -328,6 +331,25 @@ public:
                 core::ErrorCode::InvalidState,"AH_PAIR_NO_CURRENT_SESSION"});
         return auditionPlayback_->intervention_snapshot_if_owned(auditionToken_);
     }
+    // Explicit binding for the existing Play/Pause/Stop and SOURCE
+    // waveform. Admission must be a live predicate, never the boolean
+    // that happened to be true at installation time.
+    [[nodiscard]] core::Status bind_existing_transport(std::function<bool()> liveAdmission){
+        if(!owner()||committing_||!auditionToken_||transportLease_||
+           !liveAdmission||!audition_service_current())
+            return audition_failure("AH_PAIR_TRANSPORT_BIND_CONTEXT");
+        try{
+            liveAdmission_=std::move(liveAdmission);
+            if(!live_admission()) {liveAdmission_={};return audition_failure("AH_PAIR_TRANSPORT_ADMISSION");}
+            transportLease_=std::make_shared<const int>(0);
+            const auto result=selector_.playback_->bind_private_paired_controls(*this);
+            if(!result){transportLease_.reset();liveAdmission_={};}
+            return result;
+        }catch(...){
+            transportLease_.reset();liveAdmission_={};
+            return audition_failure("AH_PAIR_TRANSPORT_BIND_FAILED");
+        }
+    }
     // Presentation adapter only. No Main/QML activation in this lot.
     [[nodiscard]] QVariantMap audition_selector_snapshot(bool ownerAllows)const{
         if(!owner()||committing_||!auditionIdentity_||!auditionToken_)return {};
@@ -432,6 +454,47 @@ private:
         returnState_=ReturnState::retired;
         return core::Status::success();
     }
+    [[nodiscard]] bool live_admission()const noexcept{
+        try{return liveAdmission_&&liveAdmission_();}catch(...){return false;}
+    }
+    [[nodiscard]] bool owns_playback(const core::IAudioPlaybackService& service)const noexcept override{
+        // During detach the token is still retained, but the worker has
+        // already acknowledged retirement. Never accept another service.
+        return audition_service_current()&&auditionPlayback_==&service;
+    }
+    [[nodiscard]] std::weak_ptr<const void> session_liveness()const noexcept override{return transportLease_;}
+    [[nodiscard]] core::Result<core::SampleRate> source_rate()const override{
+        if(!owner()||!candidate_||!completed_||!auditionToken_)
+            return core::Result<core::SampleRate>::failure(core::Error{
+                core::ErrorCode::InvalidState,"AH_PAIR_SOURCE_RATE_STALE"});
+        const auto prepared=selector_.prepared_realization_snapshot();
+        if(!prepared)return core::Result<core::SampleRate>::failure(core::Error{
+            core::ErrorCode::InvalidState,"AH_PAIR_SOURCE_RATE_MISSING"});
+        return core::Result<core::SampleRate>::success(prepared->view().format().sample_rate());
+    }
+    [[nodiscard]] core::Result<core::PlaybackSnapshot> snapshot()const override{
+        const auto native=audition_snapshot();
+        if(!native)return core::Result<core::PlaybackSnapshot>::failure(*native.error());
+        return core::Result<core::PlaybackSnapshot>::success(native.value()->transport);
+    }
+    [[nodiscard]] bool navigation_allowed()const override{
+        return owner()&&!committing_&&auditionToken_&&returnState_!=ReturnState::refused&&
+            audition_context_current(live_admission());
+    }
+    [[nodiscard]] core::Status command(PairedAuditionTransportPort::Request command)override{
+        AuditionRequest request;
+        using Action=PairedAuditionTransportPort::Action;
+        switch(command.action){
+        case Action::play:request.action=AuditionAction::PLAY;break;
+        case Action::pause:request.action=AuditionAction::PAUSE;break;
+        case Action::stop:request.action=AuditionAction::STOP;break;
+        case Action::seek:request.action=AuditionAction::SEEK;request.frame=command.frame;break;
+        case Action::set_loop:
+            if(!command.loop)return audition_failure("AH_PAIR_LOOP_REQUIRED");
+            request.action=AuditionAction::SET_LOOP;request.loop=command.loop;break;
+        }
+        return control_audition(request,live_admission());
+    }
     [[nodiscard]] bool audition_service_current()const noexcept{
         return auditionPlayback_&&selector_.playback_&&
             project_.playback_==selector_.playback_&&
@@ -450,8 +513,17 @@ private:
             scope{committing_};
         AuditionRequest request;
         request.action=AuditionAction::RETIRE;
-        const auto retired=auditionPlayback_->control_intervention_if_owned(auditionToken_,request);
-        if(!retired)return retired; // worker still owns both leases and exclusion
+        if(!workerRetired_){
+            const auto retired=auditionPlayback_->control_intervention_if_owned(auditionToken_,request);
+            if(!retired)return retired; // worker still owns both leases and exclusion
+            workerRetired_=true;
+        }
+        if(transportLease_){
+            const auto detached=selector_.playback_->detach_private_paired_controls(*this);
+            if(!detached)return detached; // retry detach, never issue stale worker command
+        }
+        transportLease_.reset();liveAdmission_={};
+        workerRetired_=false;
         auditionToken_=0;
         auditionPlayback_=nullptr;
         auditionIdentity_.reset();
@@ -517,6 +589,9 @@ private:
     WindowsPlayback* auditionPlayback_{nullptr};
     std::uint64_t auditionToken_{0};
     bool auditionPermissionLost_{false};
+    bool workerRetired_{false};
+    std::shared_ptr<const void> transportLease_;
+    std::function<bool()> liveAdmission_;
     std::optional<ah_insight::AuditionSelectorIdentity> auditionIdentity_;
     std::optional<PreviousAudition> previousAudition_;
     std::optional<Candidate> candidate_;
