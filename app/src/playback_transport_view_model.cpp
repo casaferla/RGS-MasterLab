@@ -664,9 +664,14 @@ void PlaybackTransportViewModel::refresh_paired()
     if(pairRefreshActive_)return;
     pairRefreshActive_=true;
     struct Reset final {bool& flag;~Reset(){flag=false;}} reset{pairRefreshActive_};
-    const auto snap=playback_snapshot();
-    const bool live=snap&&snap.value()->duration&&snap.value()->loop&&
-        snap.value()->state!=core::PlaybackState::NO_SOURCE;
+    using Presentation=PairedAuditionTransportPort::Presentation;
+    const auto readback=(!pairGate_||pairLease_.expired()||!service_||
+        !pairGate_->owns_playback(*service_))
+        ? core::Result<Presentation>::failure(core::Error{
+            core::ErrorCode::InvalidState,"AH_PAIR_TRANSPORT_OWNER_STALE"})
+        : pairGate_->presentation_snapshot();
+    const auto* snap=readback?&readback.value()->transport:nullptr;
+    const bool live=snap&&snap->duration&&snap->loop&&snap->state!=core::PlaybackState::NO_SOURCE;
     const auto oldState=state_;
     const auto oldPosition=positionFrames_;
     const auto oldDuration=durationFrames_;
@@ -674,18 +679,18 @@ void PlaybackTransportViewModel::refresh_paired()
     const auto oldLoop=pairDisplayLoop_;
     const auto oldNavigation=pairNavigation_;
     const auto oldSelector=pairSelector_;
-    state_=live?snap.value()->state:core::PlaybackState::NO_SOURCE;
-    positionFrames_=live?snap.value()->position.value():0;
-    durationFrames_=live?snap.value()->duration->value():0;
+    state_=live?snap->state:core::PlaybackState::NO_SOURCE;
+    positionFrames_=live?snap->position.value():0;
+    durationFrames_=live?snap->duration->value():0;
     playbackAvailable_=live;
-    pairDisplayLoop_=live?snap.value()->loop:std::nullopt;
-    pairNavigation_=live&&!pairLease_.expired()&&pairGate_->navigation_allowed();
-    pairSelector_=live&&!pairLease_.expired()?pairGate_->selector_snapshot():QVariantMap{};
+    pairDisplayLoop_=live?snap->loop:std::nullopt;
+    pairNavigation_=live&&readback.value()->navigationAllowed;
+    pairSelector_=live?readback.value()->selector:QVariantMap{};
     if(lastLinkedClock_||lastLinkedRate_){
         lastLinkedClock_.reset();lastLinkedRate_.reset();
         emit linkedActivityClockChanged();
     }
-    if(!snap)publish_failure(*snap.error());
+    if(!readback)publish_failure(*readback.error());
     if(oldState!=state_||oldPosition!=positionFrames_||oldDuration!=durationFrames_||
        oldAvailable!=playbackAvailable_||oldLoop!=pairDisplayLoop_||oldNavigation!=pairNavigation_||oldSelector!=pairSelector_)
         emit playbackChanged();
