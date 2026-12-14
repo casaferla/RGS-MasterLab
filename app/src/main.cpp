@@ -1732,10 +1732,10 @@ int main(int argc, char* argv[])
         });
     QObject::connect(
         &auditionRegion,
-        &rgsml::app::AuditionRegionViewModel::changed,
+        &rgsml::app::AuditionRegionViewModel::presentationChanged,
         &waveformPresentation,
         [&auditionRegion, &waveformPresentation] {
-            waveformPresentation.set_displayed_region(auditionRegion.region());
+            waveformPresentation.set_displayed_region(auditionRegion.display_region());
         });
     QObject::connect(
         &waveformPresentation,
