@@ -1854,6 +1854,8 @@ private slots:
         QTest::newRow("all-domain-eight-axis-near-neutral-matched-v2")<<true<<true<<false<<176697631;
         QTest::newRow("all-domain-eight-axis-signed-near-neutral-matched-v2")<<true<<true<<false<<445133087;
         QTest::newRow("all-domain-six-probe-signed-near-neutral-matched-v2")<<true<<true<<false<<512241951;
+        QTest::newRow("all-domain-eight-axis-iso-level-research")<<true<<true<<false<<982003999;
+        QTest::newRow("all-domain-six-probe-iso-level-research")<<true<<true<<false<<1049112863;
 #ifdef _WIN32
         if(qEnvironmentVariableIsSet("RGS_V3_MUSIC_PREPARED")||qEnvironmentVariableIsSet("RGS_V3_MUSIC_REFERENCE")){
             QTest::newRow("all-domain-eight-axis-private-music-v2")<<true<<true<<false<<25702687;
@@ -1897,7 +1899,8 @@ private slots:
         const bool signedSchedule=privateMusic||(nonlinear&268435456)!=0;
         // The signed synthetic witnesses always exercise the new research
         // replay. Music is explicitly opt-in: it re-renders admitted drafts.
-        const bool controlledReplay=signedSchedule&&
+        const bool isoLevel=(nonlinear&536870912)!=0;
+        const bool controlledReplay=signedSchedule&&!isoLevel&&
             (!privateMusic||qEnvironmentVariable("RGS_V3_CONTROLLED_LEVEL")=="1");
         // Conservative first feasibility experiment, not a learned seed.
         // The native DEQ coordinate requires a nonzero signed range.
@@ -2561,11 +2564,55 @@ private slots:
             const auto v3Started=std::chrono::steady_clock::now();
             const auto result=v3::run_multi_secant_round(*base,*stereoCenter,*stereoInv,radii,allow,owners,*pair.value(),
                 *fixed,spec,generation,amount,requested,activeP2?-1.0:0.0,nullptr,alternatives,reflectProbe,reduceModel,measuredControl,allImproving,diagnosticPairs,negativeAxis,recalibrate,retainedP2,driveAxis,probeAxes,initialSigns,
-                controlledLevel?&controlledV3:nullptr);
+                controlledLevel?&controlledV3:nullptr,isoLevel);
             QVERIFY(result&&!result->authorizes_apply()&&result->active_retained==((sevenAxes?0U:allDomains?2U:3U)+(activeP2&&!driveAxis?1U:0U)));
             const auto v3Elapsed=std::chrono::duration_cast<std::chrono::microseconds>(
                 std::chrono::steady_clock::now()-v3Started).count();
             const auto& rr=result->result;
+            if(isoLevel){
+                QVERIFY(!privateMusic&&signedSchedule&&result->iso_anchor_lufs&&result->iso_anchor_tds);
+                const auto p=v3::iso_project_gain({0.0,0.5},{1.5,-0.6},{1,1},0U,-20.0,-20.0);
+                QVERIFY(p&&std::abs((*p)[0]-0.2)<1e-12);
+                QVERIFY(!v3::iso_project_gain({0.0,1.0},{0.1,2.0},{1,1},0U,-20.0,-20.0));
+                QVERIFY(!v3::iso_project_gain({0.0,0.5},{0.0,-0.6},{1,1},0U,-20.0,-20.0));
+                QVERIFY(!v3::iso_project_gain({0.0,0.5},{1.5,-0.6},{1,-1},0U,-20.0,-20.0));
+                QVERIFY(!v3::iso_level_within(-19.94,-20.0));
+                QVERIFY(v3::iso_level_within(-19.96,-20.0));
+                const std::array<std::optional<double>,4> scales{1.,2.,3.,4.},loss{1.,2.,3.,100.};
+                const auto tds=v3::iso_tds_cost(scales,loss);
+                QVERIFY(tds&&std::abs(*tds-1.875)<1e-12);
+                const auto absent=std::numeric_limits<double>::quiet_NaN();
+                qInfo("V3_ISO_POLICY case=%d target_lufs=%.17g anchor_tds=%.17g tolerance_lu=%.17g",
+                    nonlinear,*result->iso_anchor_lufs,*result->iso_anchor_tds,v3::iso_loudness_tolerance_lu);
+                for(std::size_t k=0;k<rr.trials.size();++k){
+                    const auto& t=result->trial_safety[k];
+                    const auto costTds=v3::iso_tds_cost(cost.domain_loss,t.domain_loss);
+                    qInfo("V3_ISO_TRIAL case=%d trial=%zu native_admitted=%d actual_lufs=%.17g tds=%.17g in_level=%d",
+                        nonlinear,k,rr.trials[k].admitted?1:0,t.integrated_lufs.value_or(absent),costTds.value_or(absent),
+                        v3::iso_level_within(t.integrated_lufs,*result->iso_anchor_lufs)?1:0);
+                }
+                if(result->nomination){
+                    const auto& m=*result->nomination;
+                    QVERIFY(m.iso_target_lufs&&m.iso_predicted_lufs&&m.iso_best_tds&&m.iso_predicted_tds);
+                    QCOMPARE(*m.iso_target_lufs,*result->iso_anchor_lufs);
+                    QVERIFY(v3::iso_level_within(m.iso_predicted_lufs,*m.iso_target_lufs));
+                    QVERIFY(*m.iso_predicted_tds<*m.iso_best_tds);
+                    qInfo("V3_ISO_NOMINATION case=%d predicted_lufs=%.17g predicted_tds=%.17g best_tds=%.17g",
+                        nonlinear,*m.iso_predicted_lufs,*m.iso_predicted_tds,*m.iso_best_tds);
+                }
+                if(rr.selected){
+                    QVERIFY(result->iso_selected_tds&&*result->iso_selected_tds<*result->iso_anchor_tds);
+                    QVERIFY(v3::iso_level_within(result->trial_safety[*rr.selected].integrated_lufs,*result->iso_anchor_lufs));
+                }
+                if(rr.verified()){
+                    QVERIFY(result->iso_fresh_tds&&*result->iso_fresh_tds<*result->iso_anchor_tds);
+                    QVERIFY(v3::iso_level_within(result->iso_fresh_lufs,*result->iso_anchor_lufs));
+                }
+                qInfo("V3_ISO_END case=%d selected=%d verified=%d selected_tds=%.17g fresh_lufs=%.17g fresh_tds=%.17g",
+                    nonlinear,rr.selected?static_cast<int>(*rr.selected):-1,rr.verified()?1:0,
+                    result->iso_selected_tds.value_or(absent),result->iso_fresh_lufs.value_or(absent),
+                    result->iso_fresh_tds.value_or(absent));
+            }
             QVERIFY(rr.claims>=1U&&rr.claims<=probeCount+2U+alternatives.size()+pairReserve&&rr.trials.size()==rr.claims);
             if(compareV2){
                 QVERIFY(!reflectProbe&&!recalibrate&&alternatives.empty()&&diagnosticPairs.empty()&&axes==8U);
