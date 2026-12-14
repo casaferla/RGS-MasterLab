@@ -1,13 +1,10 @@
 #pragma once
 #include "rp_dc_o2_review_readback.hpp"
 #include "rp_native_pcm_digest.hpp"
-#include <cfenv>
+#include "rp_dc_o2_fp.hpp"
 #include <chrono>
 #include <functional>
 #include <bit>
-#if defined(_M_X64)||defined(__x86_64__)
-#include <xmmintrin.h>
-#endif
 
 namespace rgsml::app::internal {
 // No statistical inference from RAW. Independent digital-addition proof
@@ -27,13 +24,7 @@ public:
         Clock::time_point valid_until{};
     };
     using Authenticator=std::function<G(const Record&)>;
-    [[nodiscard]] static bool strict_binary64()noexcept{
-        if(std::fegetround()!=FE_TONEAREST)return false;
-#if defined(_M_X64)||defined(__x86_64__)
-        if((_mm_getcsr()&0xe040U)!=0U)return false; // rounding, FTZ, DAZ
-#endif
-        return true;
-    }
+
     // Returns a typed, independent proof only after actual PCM matching.
     // UNKNOWN: no trusted issuer/current record. FAIL: contradictory data.
     // Hashes are binding, not by themselves authentication.
@@ -87,7 +78,7 @@ inline RpDcO2KnownAdditionEvidence::Verification RpDcO2KnownAdditionEvidence::ve
     std::uint64_t currentGeneration,const Authenticator& authenticate,Clock::time_point now,
     const std::atomic<bool>* cancellation){
     const auto cancelled=[&]{return cancellation&&cancellation->load(std::memory_order_acquire);};
-    if(cancelled()||!authenticate||now>=record.valid_until||!strict_binary64())return {};
+    if(cancelled()||!authenticate||now>=record.valid_until||!rp_dc_o2_strict_binary64())return {};
     try{
         const auto auth=authenticate(record);
         if(auth==G::unknown)return {};
