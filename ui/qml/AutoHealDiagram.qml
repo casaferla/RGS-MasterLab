@@ -9,6 +9,12 @@ Item {
     property string diagramId: ""
     property string interventionCode: ""
     property string titleText: ""
+    // Native presentation capability, never inferred from diagramId alone.
+    property string visualKey: ""
+    property string displayCode: ""
+    readonly property bool appliedDc02: visualKey==="dc-stored-offset-v2"
+        && diagramId==="DC-02" && interventionCode==="stored-dc" && displayCode==="DSP" && instanceId.length>0
+    readonly property bool approvedBodyReady: appliedDc02 && sceneLoader.item!==null && sceneLoader.item.ready===true
     property color accent: "#F4A340"
     property color foreground: "#E5EDF5"
     // Semantic colors are independent of module identity and authority.
@@ -77,7 +83,8 @@ Item {
             anchors.rightMargin: 36
             y: 21-baselineOffset
             width: Math.min(implicitWidth,Math.max(1,parent.width*0.40))
-            text: root.diagramId+(root.interventionCode ? " · "+root.interventionCode : "")
+            text: root.diagramId+(root.appliedDc02 ? " · "+root.displayCode
+                : root.interventionCode ? " · "+root.interventionCode : "")
             elide: Text.ElideRight
             font.family: "Segoe UI"
             font.pixelSize: 10
@@ -115,10 +122,13 @@ Item {
         Loader {
             id: sceneLoader
             anchors.fill: parent
-            sourceComponent: root.diagramScene
+            sourceComponent: root.diagramScene ? root.diagramScene : root.appliedDc02 ? dc02Scene : null
             readonly property real protagonistPhase: root.protagonistPhase
             readonly property bool compactLayout: root.compact
             readonly property real focusGlowOpacity: root.glowOpacity
         }
+        // Already applied DC is a static historical scene; do not
+        // animate a committed correction or assert an executing worker.
+        Component { id: dc02Scene; AutoHealDc02Scene {} }
     }
 }
