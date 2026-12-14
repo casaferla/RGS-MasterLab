@@ -2630,9 +2630,13 @@ private slots:
                 for(std::size_t k=0;k<rr.trials.size();++k){
                     const auto& t=result->trial_safety[k];
                     const auto costTds=v3::iso_tds_cost(cost.domain_loss,t.domain_loss);
-                    qInfo("V3_ISO_TRIAL case=%d trial=%zu native_admitted=%d actual_lufs=%.17g tds=%.17g in_level=%d",
+                    if(rr.trials[k].admitted)QVERIFY(rr.trials[k].measured&&t.peak_pass&&t.protected_pass&&t.stereo_pass);
+                    qInfo("V3_ISO_TRIAL case=%d trial=%zu native_admitted=%d actual_lufs=%.17g tds=%.17g in_level=%d peak=%d protected=%d stereo=%d T=%.17g D=%.17g S=%.17g L=%.17g",
                         nonlinear,k,rr.trials[k].admitted?1:0,t.integrated_lufs.value_or(absent),costTds.value_or(absent),
-                        v3::iso_level_within(t.integrated_lufs,*result->iso_anchor_lufs)?1:0);
+                        v3::iso_level_within(t.integrated_lufs,*result->iso_anchor_lufs)?1:0,
+                        t.peak_pass?1:0,t.protected_pass?1:0,t.stereo_pass?1:0,
+                        t.domain_loss[0].value_or(absent),t.domain_loss[1].value_or(absent),
+                        t.domain_loss[2].value_or(absent),t.domain_loss[3].value_or(absent));
                 }
                 if(result->nomination){
                     const auto& m=*result->nomination;
@@ -2685,8 +2689,12 @@ private slots:
                         QVERIFY(costTds);
                         minTds=(std::min)(*minTds,*costTds);
                     }
-                    qInfo("V3_ISO_CONTROL_TRIAL case=%d trial=%zu native_admitted=%d actual_lufs=%.17g tds=%.17g eligible=%d",
-                        nonlinear,k,cr.trials[k].admitted?1:0,t.integrated_lufs.value_or(absent),costTds.value_or(absent),eligible?1:0);
+                    if(cr.trials[k].admitted)QVERIFY(cr.trials[k].measured&&t.peak_pass&&t.protected_pass&&t.stereo_pass);
+                    qInfo("V3_ISO_CONTROL_TRIAL case=%d trial=%zu native_admitted=%d actual_lufs=%.17g tds=%.17g eligible=%d peak=%d protected=%d stereo=%d T=%.17g D=%.17g S=%.17g L=%.17g",
+                        nonlinear,k,cr.trials[k].admitted?1:0,t.integrated_lufs.value_or(absent),costTds.value_or(absent),eligible?1:0,
+                        t.peak_pass?1:0,t.protected_pass?1:0,t.stereo_pass?1:0,
+                        t.domain_loss[0].value_or(absent),t.domain_loss[1].value_or(absent),
+                        t.domain_loss[2].value_or(absent),t.domain_loss[3].value_or(absent));
                 }
                 if(cr.selected){
                     QVERIFY(control->iso_selected_tds&&std::abs(*control->iso_selected_tds-*minTds)<=1e-12);
@@ -2701,6 +2709,15 @@ private slots:
                     nonlinear,prefix,cr.claims,control->iso_control_attempted?1:0,cr.selected?static_cast<int>(*cr.selected):-1,cr.verified()?1:0,
                     control->iso_selected_tds.value_or(absent),control->iso_fresh_lufs.value_or(absent),control->iso_fresh_tds.value_or(absent),
                     static_cast<long long>(v3Elapsed),static_cast<long long>(controlElapsed));
+                const auto reportIsoFresh=[&](const char* arm,const v3::MultiSecantRound& run){
+                    if(!run.result.verified())return;
+                    const auto& d=run.result.fresh->evidence().target.domain_loss;
+                    for(const auto& item:d)QVERIFY(item&&std::isfinite(*item));
+                    qInfo("V3_ISO_FRESH_DOMAINS case=%d arm=%s T=%.17g D=%.17g S=%.17g L=%.17g",
+                        nonlinear,arm,*d[0],*d[1],*d[2],*d[3]);
+                };
+                reportIsoFresh("predictive",*result);
+                reportIsoFresh("control",*control);
                 const auto corrected=v3::iso_iterative_gain_fraction(0.0,-20.4,-20.0,2.0);
                 QVERIFY(corrected&&std::abs(*corrected-0.2)<1e-12);
                 QVERIFY(!v3::iso_iterative_gain_fraction(0.9,-20.4,-20.0,2.0));
