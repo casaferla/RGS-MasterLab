@@ -92,3 +92,15 @@ Private runner continues CI088 search with optional CI089 bank replay. CI090 new
 
 ### CI091 shared-prefix iso control
 Synthetic only. Same native probe prefix, scalar level solver, TDS objective and final hard gates, with measured-only combination replacing multidimensional TDS prediction. Not canonical V2. No new private runner option; no operator action required.
+
+### CI095 — modalità musicale online a Loudness vincolato (solo development)
+Il pacchetto aggiunge una modalità **sperimentale opt-in**, diversa dal replay retrospettivo CI089. Prima del comando dell'adattatore locale Development v0.2 (o del runner generico con `--partition development`), da CMD:
+
+```cmd
+set "RGS_V3_CONTROLLED_LEVEL="
+set "RGS_V3_ISO_ONLINE=1"
+```
+
+Usare una cartella risultati nuova, un pacchetto CI095 qualificato e un timeout adeguato alla durata dei WAV. Il runner generico rifiuta holdout in questa modalità; non utilizzare l'adattatore per partizioni riservate. Le prove sono quattro ricerche native con lo stesso anchor ammesso, target pari al suo LUFS integrato, tolleranza 0,05 LU, costo Fixed-weighted TDS, cap per strategia 10/8 e al massimo un fresh replay: V3 predittivo, controllo con prefisso condiviso, V2.1 iterativo semplice e V2.1 con priorità adattiva dei residui TDS. Ogni correzione di gain è un tentativo reale nel cap. Nessuna normalizzazione post-DSP autorizza un risultato. V2 canonico rimane il quinto braccio, con obiettivo originale non vincolato: NON confrontarlo come se fosse allo stesso Loudness. In questa modalità il campo storico V3 è il V3 vincolato, non il V3 ordinario CI088; i risultati storici non sono intercambiabili. Il campo `iso_online` contiene le quattro ricerche e le eventuali indisponibilità; per giudicare la strategia usare questo campo, non la classifica storica Jbalanced. Nessuna selezione del migliore dopo aver visto il holdout.
+
+La CI verifica l'audit numerico condiviso su tre famiglie sintetiche e il trasporto opt-in con WAV identici che devono rifiutare Fixed. Non qualifica risultati musicali reali, il percorso positivo su WAV privati richiede il pilot locale. Le prove complete saranno più onerose delle precedenti; nessun upload di musica o log. Restituire solo i riepiloghi anonimi che preservano `iso_online` e la provenienza del pacchetto. Per tornare alla modalità ordinaria: `set "RGS_V3_ISO_ONLINE="`.
