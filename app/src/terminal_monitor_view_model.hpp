@@ -82,6 +82,7 @@ public:
     }
     [[nodiscard]] bool monitor_controllable() const noexcept;
     [[nodiscard]] bool can_prepare() const noexcept;
+    void bind_rp_intervention_activity(std::shared_ptr<const std::atomic<bool>> activity);
     // Exceptional no-DEVICE fallback: ordinary audible MANUAL always
     // prepares through the single M17 Product control, not Monitor QML.
     [[nodiscard]] bool can_prepare_offline() const noexcept;
@@ -158,6 +159,10 @@ private:
     bool report(const core::Status& result);
     bool control(platform::windows::MonitoringTransportRequest request);
     void abort_async_conversion();
+    std::shared_ptr<const std::atomic<bool>> rpInterventionActivity_;
+    [[nodiscard]] bool rp_intervention_active()const noexcept{
+        return rpInterventionActivity_&&rpInterventionActivity_->load(std::memory_order_acquire);
+    }
     bool monitorRequested_{false};
     bool monitorPreparing_{false};
     std::uint64_t monitorSerial_{0};
