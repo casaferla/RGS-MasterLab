@@ -12710,12 +12710,12 @@ void ProjectSessionTest::rpOrdinaryProjectCommitRetiresPreviewWithOneEpoch()
         QVERIFY(fullOffer);
         const auto* material=fullTap.current();
         QVERIFY(material&&material->full_native_tap()&&material->full_tap_readback());
-        QCOMPARE(material->scope(),full);
+        QVERIFY(material->scope()==full);
         const auto inspect=RpDcO2ReviewReadback::capture(fullTap,*fullOffer,0.5);
         QVERIFY(inspect&&inspect->current(fullTap));
         QCOMPARE(inspect->revision(),fullOffer->revision());
         QCOMPARE(inspect->owner_epoch(),initialEpoch);
-        QCOMPARE(inspect->scope(),full);
+        QVERIFY(inspect->scope()==full);
         QCOMPARE(inspect->raw_digest(),rp_native_pcm_sha256_v1(raw->pcm->view()));
         QCOMPARE(inspect->candidate_digest(),rp_native_pcm_sha256_v1(material->prepared_candidate()->view()));
         QVERIFY(inspect->parameters()==*parameters.value());
@@ -12737,7 +12737,27 @@ void ProjectSessionTest::rpOrdinaryProjectCommitRetiresPreviewWithOneEpoch()
         QVERIFY(!inspect->current(fullTap));
         QVERIFY(inspect->assess(fullTap,true,symbolic,passing,C::Risk::low)==D::refused);
         QVERIFY(!RpDcO2ReviewReadback::capture(fullTap,*fullOffer,0.5));
+        const std::array<double,1> zero{0.0};
+        const auto neutral=dsp::DcCorrectionParameters::create(audio::ChannelLayout::MONO_C,zero);
+        QVERIFY(neutral);
+        const auto nextSample=sample();
+        QVERIFY(fullTap.start(*neutral.value(),full,*block.value(),true,true,
+            app::offline::ProcessingProfile::balanced,true,nextSample,now));
+        QTRY_VERIFY((fullTap.poll(true),!fullTap.busy()));
+        const auto neutralOffer=fullTap.current_offer();
+        QVERIFY(neutralOffer);
+        QVERIFY(neutralOffer->revision()!=fullOffer->revision());
+        QVERIFY(!inspect->current(fullTap));
+        QVERIFY(!RpDcO2ReviewReadback::capture(fullTap,*fullOffer,0.5));
+        const auto neutralReadback=RpDcO2ReviewReadback::capture(fullTap,*neutralOffer,1.0);
+        QVERIFY(neutralReadback&&!neutralReadback->pair().numeric_change());
+        QCOMPARE(neutralReadback->raw_digest(),neutralReadback->candidate_digest());
+        QVERIFY(neutralReadback->assess(fullTap,true,symbolic,passing,C::Risk::low)==D::refused);
+        fullTap.discard();
+        QVERIFY(!neutralReadback->current(fullTap));
+        QCOMPARE(fanout.current_owner_snapshot()->epoch,initialEpoch);
         QVERIFY(session.selector.prepared_realization_snapshot()==before);
+        QVERIFY(session.selector.processed_realization_snapshot()==previousProcessed);
     }
     bool mayListen=true;
     RpDcProductInterventionOwner intervention{session.project,session.selector,session.source,
