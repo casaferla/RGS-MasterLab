@@ -90,6 +90,14 @@ qt_add_qml_module(rgsml_ui
         src/waveform_presentation.hpp
 )
 
+# Register only the immutable, native-mapped DC-02 static body references.
+include("${CMAKE_CURRENT_LIST_DIR}/../cmake/RgsmlAhDc02Assets.cmake")
+rgsml_prepare_ah_dc02_assets(ah_dc02_body_files)
+qt_add_resources(rgsml_ui "rgsml_ah_dc02"
+    PREFIX "/rgsml/autoheal/v2"
+    FILES ${ah_dc02_body_files}
+)
+
 target_include_directories(rgsml_ui
     PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR}/src
