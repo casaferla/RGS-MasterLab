@@ -5,11 +5,17 @@
 
 namespace rgsml::app::internal {
 
-// The native registry owner must explicitly supply the admitted mapping.
-// A diagnostic DC observation or a guessed diagram code cannot seed this
-// projection. This single-DC path does not register any visual asset.
+// The sole native mapping reconciled here is the exact scalar subtraction
+// represented by the authenticated DC-02 plate. This is presentation of
+// an already committed receipt, not a new DSP or regional admission.
 struct RpDcAppliedReviewProjection final {
     using Receipt=RpOrdinaryProjectCommit::AppliedDcReceipt;
+    [[nodiscard]] static ah_insight::Mapping stored_dc_mapping(){
+        return {"DC-02","stored-dc"};
+    }
+    // Runtime type is not the reference-only visible code "DSP".
+    [[nodiscard]] static QString visual_key(){return QStringLiteral("dc-stored-offset-v2");}
+    [[nodiscard]] static QString display_code(){return QStringLiteral("DSP");}
     ah_insight::RunKey run;
     ah_insight::Id instance;
     ah_insight::AuditionScope scope;
@@ -21,7 +27,7 @@ struct RpDcAppliedReviewProjection final {
         const RpDcCorrectionCandidate::Selector& selector,const SourceSelectionViewModel& source,
         const RpDcCorrectionCandidate::Fanout& fanout,const ah_insight::Mapping& admitted)
     {
-        if(admitted.diagram.empty()||admitted.intervention.empty()||
+        if(admitted!=stored_dc_mapping()||
            !receipt.current(project,selector,source,fanout))return {};
         const auto& applied=receipt.applied();
         const auto raw=selector.raw_source_snapshot();
@@ -70,7 +76,8 @@ struct RpDcAppliedReviewProjection final {
     }
     [[nodiscard]] QVariantMap snapshot(bool allowAudition)const{
         const auto entry=projection.review_entry(run,instance);
-        if(!entry||entry->event.stage!=ah_insight::Stage::intervention_applied)return {};
+        if(!entry||entry->event.stage!=ah_insight::Stage::intervention_applied||
+           entry->event.mapping!=stored_dc_mapping())return {};
         const auto highlight=ah_insight::overview_highlight(projection,run,instance,scope,sourceFrames);
         if(!highlight)return {};
         return {
@@ -79,6 +86,10 @@ struct RpDcAppliedReviewProjection final {
             {QStringLiteral("instanceKey"),instance_key()},
             {QStringLiteral("diagramId"),QString::fromStdString(entry->event.mapping.diagram)},
             {QStringLiteral("interventionCode"),QString::fromStdString(entry->event.mapping.intervention)},
+            {QStringLiteral("visualKey"),visual_key()},
+            {QStringLiteral("displayCode"),display_code()},
+            {QStringLiteral("title"),QStringLiteral("Constant subtraction")},
+            {QStringLiteral("stage"),QStringLiteral("applied")},
             {QStringLiteral("first"),highlight->first},{QStringLiteral("end"),highlight->end},
             {QStringLiteral("owner"),owner_key()},{QStringLiteral("instanceId"),instance_key()},
             {QStringLiteral("scope"),scope==ah_insight::AuditionScope::local?QStringLiteral("local"):QStringLiteral("whole")},
