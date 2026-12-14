@@ -803,7 +803,6 @@ public:
             output.value()->sampleFormat,rate,loop,initial,true);
         if(!installed)return core::Result<std::uint64_t>::failure(*installed.error());
         interventionOwner_=++interventionSerial_;
-        interventionAutomatic_=true;
         if(analyzer_){analyzer_->set_stream_generation(nextStreamGeneration_++);analyzer_->invalidate_and_clear();}
         return core::Result<std::uint64_t>::success(interventionOwner_);
     }
@@ -825,11 +824,12 @@ public:
         case InterventionTransportAction::STOP:return engine_.stop();
         case InterventionTransportAction::SEEK:return engine_.seek(request.frame);
         case InterventionTransportAction::SET_LOOP:return engine_.set_loop(request.loop);
-        case InterventionTransportAction::SET_POLICY:{
-            const auto status=engine_.set_intervention_policy(request.automatic,request.arm);
-            if(status)interventionAutomatic_=request.automatic;
-            return status;
-        }
+        case InterventionTransportAction::SET_POLICY:
+            return engine_.set_intervention_policy(request.automatic,request.arm);
+        case InterventionTransportAction::SET_AUTOMATIC:
+            return engine_.set_intervention_automatic(request.automatic);
+        case InterventionTransportAction::TOGGLE_ARM:
+            return engine_.toggle_intervention_arm(request.arm);
         case InterventionTransportAction::RETIRE:break;
         }
         return status_failure(core::ErrorCode::InvalidArgument,"AH_PAIR_UNKNOWN_COMMAND");
@@ -842,8 +842,9 @@ public:
             return failure<InterventionTransportSnapshot>(core::ErrorCode::InvalidState,"AH_PAIR_EXACT_OWNER_REQUIRED");
         const auto snap=engine_.snapshot();
         if(!snap)return core::Result<InterventionTransportSnapshot>::failure(*snap.error());
+        const auto policy=engine_.intervention_policy_readback();
         return core::Result<InterventionTransportSnapshot>::success(
-            InterventionTransportSnapshot{*snap.value(),engine_.intervention_consumed_arm(),interventionAutomatic_});
+            InterventionTransportSnapshot{*snap.value(),policy.consumedArm,policy.automatic,policy.pending});
     }
 
     [[nodiscard]] core::Status preflight_source_pcm(
@@ -1261,7 +1262,6 @@ private:
     internal::PlaybackEngine engine_;
     std::uint64_t interventionSerial_{0};
     std::uint64_t interventionOwner_{0};
-    bool interventionAutomatic_{true};
     rgsml::analysis::LiveSpectrumAnalyzer* analyzer_{nullptr};
     std::uint64_t nextStreamGeneration_{2};
     bool wasPlaying_{false};
