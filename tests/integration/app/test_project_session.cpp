@@ -13054,7 +13054,7 @@ void ProjectSessionTest::rpOrdinaryProjectCommitRetiresPreviewWithOneEpoch()
     QVERIFY(redo);
     QVERIFY(perform(*redo,rawDigest));
     QCOMPARE(projection.review_trash().size(),std::size_t(1));
-    const auto restore=history.restore({1});
+    const auto restore=history.restore({seeded->instance});
     QVERIFY(restore);
     QVERIFY(perform(*restore,correctedDigest));
     QVERIFY(projection.review_trash().empty());
