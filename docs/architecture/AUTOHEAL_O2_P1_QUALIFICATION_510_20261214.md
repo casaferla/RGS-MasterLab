@@ -1,0 +1,26 @@
+# AutoHeal O2-P1 — qualification increment 510
+
+## Exact qualified baseline
+CI509 SUCCESS, SHA 5fab5b7a19149120cbfc6b1ae27b944d1df6a152, run https://github.com/casaferla/RGS-MasterLab/actions/runs/49367610805. Scope and Product succeeded. Native paired playback, worker ownership, Project owner safeguards, Product build and artifact publication PASS. Writer and Product exact baseline aligned. This qualifies the previous software negative controls, not physical hardware or a real positive protected-device path.
+
+## Increment: bounded offline known-addition campaign
+The repository playback listening WAVs are explicitly synthetic 440/660 Hz fixtures, not recorded music. Do not count them as music. Existing licensed public music acquisition is in tools/qualification/l3_public_music_corpus.py; it pins original digests and CC-BY provenance. Reuse an independently selected, lawfully available input for the actual campaign; no new public downloads or private audio uploaded in this increment.
+
+tools/qualification/rp_dc_o2_p1_offline_protocol.py is an offline qualification harness, not a production issuer. It accepts a caller-preselected complete PCM16 mono/stereo tap, six approved native rates, 1..480000 frames, sufficient fixed headroom (absolute codes <=32000). No crop, resample, gain, clipping, or inferred offsets. This bound is a test resource limit, not a product eligibility threshold. The reference is independently captured before digital injection; its pre-existing DC is NOT certified absent. A declared provenance string and digest bind content, not authority. Prepare freezes reference, biased (+32 left, -32 right codes), zero control, geometry, explicit offsets, gain and evidence availability before any candidate. The returned manifest SHA must be recorded independently before candidate creation; do not re-freeze after candidate inspection.
+
+Cases: correct (+32/-32 subtract), wrong sign, zero-bias nonzero correction, missing evidence, no-op, over-impact (512 codes). All use fixed explicit shared 0.5 gain; native per-channel arithmetic, exact subtract-law, impact, evidence, local risk, lower/upper sign, monitor cap and numeric changes are checked through existing rp_dc_o2_p1_native executable. The case oracle is predeclared, not fitted to audio. The existing native aggregate gate retains independent pair/global tests; this harness adds per-channel witnesses and does not replace the actual Product correction or pair/owner gates. Fixture-generated candidates establish numerical protocol only. Candidate WAVs for a real campaign must come from the separately observed actual native correction path (no arbitrary PASS or copy-to-candidate substituted). Manifest, input and candidate hashes refer to the same immutable bytes as decoded. No audio emitted by audit, no playback, no real provider or safety claim.
+
+## Reproduction (development)
+Compile existing tools/qualification/rp_dc_o2_p1_native.cpp with strict C++20 as in the scope workflow. Run:
+- python tools/qualification/rp_dc_o2_p1_offline_protocol.py selftest --native <existing-native-executable>
+- python tools/qualification/rp_dc_o2_p1_offline_protocol.py prepare --source <independently-selected-PCM16-WAV> --output <new-frozen-directory> --provenance <recorded-origin>
+- After independent freeze and separately generated actual candidates, python tools/qualification/rp_dc_o2_p1_offline_protocol.py audit --bundle <frozen-directory> --manifest-sha256 <pre-candidate-digest> --candidate-dir <case-WAV-directory> --native <existing-native-executable>
+Candidate filenames: correct.wav, wrong_sign.wav, zero_bias.wav, missing_evidence.wav, no_op.wav, over_impact.wav. Negative controls are deliberate offline qualification outputs, never productive corrections or monitor-authorized artifacts. No code path in this increment can generate audible negative controls. 
+Mandatory existing scope gate now runs 12 synthetic source geometry cases x 6 conditions (108 channel rows) plus 36 corruption refusals (altered candidate, manifest and RAW), expected 144 checks. CI510 pending; frozen v0.84 oracle and aggregate gate unchanged.
+
+## Remaining A–D qualification
+A: real independent issuer/provenance and uncertainty remains open. Digital known-addition qualification is relative to independent pre-injection PCM, not evidence that arbitrary real RAW DC is unwanted.
+B: native conformance and negative controls verified through 509; new offline protocol gate pending.
+C: actual independent protection authority, real hardware protected positive route and physical listening remain open. No unprotected playback.
+D: protocol implementation only. Recorded musical source-owner candidate materialization, independent freeze acquisition, actual end-to-end/paired numerical and perceptual qualification remain open; no perceptual thresholds inferred. Do not count synthetic tests as musical outcomes.
+Retain existing O2 production HOLD, O1 finding-only, O3/C1/C10/regional automatic excluded. No stage, actual Project publication, production exposure, schema/registry/ID change, release, main or Engine V3 change. Single-Writer Epoch. Pino is relay/verifier only; Luca owns decision gates. No new fragmented PO decision.
