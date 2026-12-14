@@ -1906,7 +1906,10 @@ private slots:
         const bool signedSchedule=privateMusic||(nonlinear&268435456)!=0;
         // The signed synthetic witnesses always exercise the new research
         // replay. Music is explicitly opt-in: it re-renders admitted drafts.
-        const bool isoLevel=(nonlinear&536870912)!=0;
+        const bool privateIso=privateMusic&&qEnvironmentVariable("RGS_V3_ISO_ONLINE")=="1";
+        const bool isoLevel=(nonlinear&536870912)!=0||privateIso;
+        if(privateIso)
+            qInfo("V3_PRIVATE_ISO_MODE case=%d policy=anchor_tds_v1 development_only=1",nonlinear);
         const bool controlledReplay=signedSchedule&&!isoLevel&&
             (!privateMusic||qEnvironmentVariable("RGS_V3_CONTROLLED_LEVEL")=="1");
         // Conservative first feasibility experiment, not a learned seed.
@@ -2228,7 +2231,7 @@ private slots:
             if(allDomains)qInfo("V3_ALL_DOMAIN_GATE case=%d tonal=%d",nonlinear,assessment.corrective[0]?1:0);
             if(!cost.valid_measured()||(allDomains&&!assessment.corrective[0])||!assessment.corrective[1]||!assessment.corrective[2]||!assessment.corrective[3]){
                 qInfo("V3_STEREO_ACTUATOR case=%d unavailable=fixed",nonlinear);
-                if(isoLevel&&(holdout||thirdBank))
+                if(isoLevel&&(holdout||thirdBank||privateIso))
                     qInfo("V3_ISO_COHORT_REFUSAL case=%d reason=fixed",nonlinear);
                 return;
             }
@@ -2582,7 +2585,7 @@ private slots:
             if(isoLevel){
                 // An unavailable common anchor on a new programme is a
                 // measured feasibility result, never a successful pair.
-                if((holdout||thirdBank)&&!result->anchor_index){
+                if((holdout||thirdBank||privateIso)&&!result->anchor_index){
                     const auto control=v3::run_multi_secant_round(*base,*stereoCenter,*stereoInv,radii,allow,owners,*pair.value(),
                         *fixed,spec,generation,amount,requested,0.0,nullptr,{},false,true,false,false,{}, {},false,false,false,probeAxes,initialSigns,
                         nullptr,true,true);
@@ -2601,9 +2604,11 @@ private slots:
                         p.stereo_pass==q.stereo_pass&&p.domain_loss==q.domain_loss&&p.integrated_lufs==q.integrated_lufs);
                     qInfo("V3_ISO_COHORT_REFUSAL case=%d reason=anchor claims=1 measured=%d peak=%d protected=%d stereo=%d",
                         nonlinear,rr.trials[0].measured?1:0,p.peak_pass?1:0,p.protected_pass?1:0,p.stereo_pass?1:0);
-                    return;
-                }
-                QVERIFY(!privateMusic&&signedSchedule&&result->iso_anchor_lufs&&result->iso_anchor_tds);
+                    if(!privateIso)return;
+                    // Continue the historical unconstrained V2 baseline
+                    // and ordinary trace on private anchor refusal.
+                }else{
+                QVERIFY(signedSchedule&&result->iso_anchor_lufs&&result->iso_anchor_tds);
                 const auto p=v3::iso_project_gain({0.0,0.5},{1.5,-0.6},{1,1},0U,-20.0,-20.0);
                 QVERIFY(p&&std::abs((*p)[0]-0.2)<1e-12);
                 QVERIFY(!v3::iso_project_gain({0.0,1.0},{0.1,2.0},{1,1},0U,-20.0,-20.0));
@@ -2751,6 +2756,7 @@ private slots:
                     iterative->fresh_lufs.value_or(absent),iterative->fresh_tds.value_or(absent),static_cast<long long>(iterativeElapsed),
                     iterative->fresh_domains[0].value_or(absent),iterative->fresh_domains[1].value_or(absent),
                     iterative->fresh_domains[2].value_or(absent),iterative->fresh_domains[3].value_or(absent));
+                }
                 }
             }
             QVERIFY(rr.claims>=1U&&rr.claims<=probeCount+2U+alternatives.size()+pairReserve&&rr.trials.size()==rr.claims);
