@@ -29,6 +29,8 @@ struct NativeDraftQualification final {
     // Research opt-in: compact mean PSD of the actual measured candidate.
     // No PCM, correlation history or per-frame spectral matrix.
     std::shared_ptr<const analysis::TonalStereoAnalysisResult> measured_tonal_spectrum{};
+    // Native M19 observation, not a new receipt authority or ranking key.
+    std::optional<double> integrated_lufs{};
     [[nodiscard]] bool admissible_diagnostic()const noexcept {
         return target.valid_measured()&&proximity.canonical_population_current&&safety.passes();
     }
@@ -162,6 +164,7 @@ struct NativeDraftQualification final {
     }
     return NativeDraftQualification{job.candidate().candidate_identity,*ticket,
         std::move(target),std::move(proximity),std::move(safety),*residuals,*components,*population,
-        measured.m16_actual_p2_output.global_linear_peak(),independent_ceiling,*context,pass,std::move(freshDigest),shadow_evidence,std::move(spectrum)};
+        measured.m16_actual_p2_output.global_linear_peak(),independent_ceiling,*context,pass,std::move(freshDigest),shadow_evidence,std::move(spectrum),
+        measured.native.actual.levels.integrated_lufs.db};
 }
 } // namespace rgsml::app::l3_automatch::canonical
