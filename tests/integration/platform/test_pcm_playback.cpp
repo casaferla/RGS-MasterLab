@@ -149,6 +149,27 @@ void PcmPlaybackTest::interventionWorkerRejectsUnownedCommandsWithoutDevice()
     }
     QVERIFY(!service.intervention_snapshot_if_owned(0));
     QVERIFY(!service.intervention_snapshot_if_owned(1));
+    // Identity equality is exact for every independently protected field.
+    // These synthetic descriptors never install or authorize a device.
+    const InterventionDeviceBinding binding{42,"endpoint-a",48000,44100,1,
+        InterventionDeviceEncoding::ieee_f32,0.5};
+    QVERIFY(binding.well_formed());
+    QVERIFY(binding==binding);
+    auto changed=binding;changed.installation=43;QVERIFY(changed!=binding);
+    changed=binding;changed.opaque_endpoint_id="endpoint-b";QVERIFY(changed!=binding);
+    changed=binding;changed.preferred_rate_hz=96000;QVERIFY(changed!=binding);
+    changed=binding;changed.device_rate_hz=48000;QVERIFY(changed!=binding);
+    changed=binding;changed.channels=2;QVERIFY(changed!=binding);
+    changed=binding;changed.encoding=InterventionDeviceEncoding::pcm_s16;QVERIFY(changed!=binding);
+    changed=binding;changed.common_gain=0.25;QVERIFY(changed!=binding);
+    changed=binding;changed.installation=0;QVERIFY(!changed.well_formed());
+    changed=binding;changed.opaque_endpoint_id.clear();QVERIFY(!changed.well_formed());
+    changed=binding;changed.preferred_rate_hz=0;QVERIFY(!changed.well_formed());
+    changed=binding;changed.device_rate_hz=0;QVERIFY(!changed.well_formed());
+    changed=binding;changed.channels=3;QVERIFY(!changed.well_formed());
+    changed=binding;changed.encoding=static_cast<InterventionDeviceEncoding>(255);QVERIFY(!changed.well_formed());
+    changed=binding;changed.common_gain=0.0;QVERIFY(!changed.well_formed());
+    changed=binding;changed.common_gain=1.5;QVERIFY(!changed.well_formed());
     const auto owner=std::make_shared<audio::AudioBuffer>(partial_buffer());
     const auto loop=*core::FrameRange::create(core::FrameIndex{100},core::FrameIndex{108}).value();
     QVERIFY(!service.prepare_intervention_pair(owner->view(),owner->view(),owner,owner,
