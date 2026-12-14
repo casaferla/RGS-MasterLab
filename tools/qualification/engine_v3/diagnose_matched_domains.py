@@ -384,12 +384,51 @@ def main():
             {"case": case, **common}, sort_keys=True, allow_nan=False))
         print("V3_V2_NATIVE_TRACE_DIAGNOSTIC " + json.dumps(
             {"case": case, **v2_trace}, sort_keys=True, allow_nan=False))
-    for case, cap in ((982003999,10),(1049112863,8)):
-        predictive = verify_iso_research(report, case, cap)
-        print("V3_ISO_RESEARCH_DIAGNOSTIC " + json.dumps(
-            predictive, sort_keys=True, allow_nan=False))
-        print("V3_ISO_CONTROL_DIAGNOSTIC " + json.dumps(
-            verify_iso_control(report, case, cap, predictive), sort_keys=True, allow_nan=False))
+    # Three synthetic programme families; Wide/Selective are paired
+    # profiles, never six independent programme observations.
+    for family, wide, selective in (
+        ("a", 982003999, 1049112863),
+        ("b", 982005023, 1049113887),
+        ("c", 982036767, 1049145631)):
+        profiles = {}
+        for profile, case, cap in (("wide", wide, 10), ("selective", selective, 8)):
+            refused = native_rows(report, "V3_ISO_COHORT_REFUSAL", case)
+            if refused:
+                require(family != "a" and len(refused) == 1, "unexpected iso refusal")
+                row = refused[0]
+                reason = row["reason"]
+                require(reason in ("fixed", "anchor"), "iso refusal reason")
+                for marker in ("V3_ISO_POLICY", "V3_ISO_END", "V3_ISO_CONTROL_END"):
+                    require(not native_rows(report, marker, case), "refusal cannot be a verified pair")
+                if reason == "anchor":
+                    require(int(row["claims"]) == 1 and
+                            all(int(row[k]) in (0, 1) for k in ("measured","peak","protected","stereo")),
+                            "iso anchor refusal accounting")
+                else:
+                    require(len(native_rows(report,"V3_STEREO_ACTUATOR_GATE",case)) == 1,
+                            "iso Fixed refusal provenance")
+                profiles[profile] = {"case":case,"status":"unavailable_"+reason}
+                continue
+            predictive = verify_iso_research(report, case, cap)
+            print("V3_ISO_RESEARCH_DIAGNOSTIC " + json.dumps(
+                predictive, sort_keys=True, allow_nan=False))
+            control = verify_iso_control(report, case, cap, predictive)
+            print("V3_ISO_CONTROL_DIAGNOSTIC " + json.dumps(
+                control, sort_keys=True, allow_nan=False))
+            delta = control["paired_fresh_delta"]
+            profiles[profile] = {
+                "case":case,"status":"paired_verified" if delta is not None else "not_both_verified",
+                "anchor_tds":predictive["anchor_tds"],"target_lufs":predictive["target_lufs"],
+                "v3_fresh_tds":control["v3_fresh_tds"],"control_fresh_tds":control["control_fresh_tds"],
+                "paired_fresh_delta":delta,
+                "relative_v3_advantage_percent":(-100.0*delta/control["control_fresh_tds"]
+                    if delta is not None and control["control_fresh_tds"] > 0 else None),
+                "v3_claims":predictive["claims"],"control_claims":control["control_claims"],
+                "v3_elapsed_us":control["v3_elapsed_us"],"control_elapsed_us":control["control_elapsed_us"]}
+        print("V3_ISO_COHORT_DIAGNOSTIC " + json.dumps(
+            {"family":family,"profiles":profiles,
+             "scope":"synthetic_programme_family_profiles_correlated_not_canonical_v2"},
+            sort_keys=True, allow_nan=False))
     for case in (445133087, 512241951):
         fixed = native_rows(report, "V3_NEAR_NEUTRAL_FIXED", case)
         matches = native_rows(report, "V3_V2_MATCHED_REFINEMENT", case)
