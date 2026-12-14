@@ -326,7 +326,7 @@ public:
         }catch(...){return audition_failure("AH_PAIR_INSTALL_FAILED");}
     }
     [[nodiscard]] core::Result<AuditionSnapshot> audition_snapshot()const{
-        if(!owner()||committing_||!auditionToken_||!audition_service_current())
+        if(!owner()||committing_||!auditionToken_||workerRetired_||!audition_service_current())
             return core::Result<AuditionSnapshot>::failure(core::Error{
                 core::ErrorCode::InvalidState,"AH_PAIR_NO_CURRENT_SESSION"});
         return auditionPlayback_->intervention_snapshot_if_owned(auditionToken_);
@@ -335,7 +335,7 @@ public:
     // waveform. Admission must be a live predicate, never the boolean
     // that happened to be true at installation time.
     [[nodiscard]] core::Status bind_existing_transport(std::function<bool()> liveAdmission){
-        if(!owner()||committing_||!auditionToken_||transportLease_||
+        if(!owner()||committing_||!auditionToken_||workerRetired_||transportLease_||
            !liveAdmission||!audition_service_current())
             return audition_failure("AH_PAIR_TRANSPORT_BIND_CONTEXT");
         try{
@@ -396,7 +396,7 @@ public:
             return audition_failure("AH_PAIR_NO_CURRENT_SESSION");
         if(request.action==AuditionAction::STOP||request.action==AuditionAction::RETIRE)
             return end_audition(ownerAllows);
-        if(returnState_==ReturnState::refused)
+        if(returnState_==ReturnState::refused||workerRetired_)
             return audition_failure("AH_PAIR_RETIRE_RETRY_REQUIRED");
         if(!audition_context_current(ownerAllows)){
             const auto closed=end_audition(false);
@@ -478,7 +478,7 @@ private:
         return core::Result<core::PlaybackSnapshot>::success(native.value()->transport);
     }
     [[nodiscard]] bool navigation_allowed()const override{
-        return owner()&&!committing_&&auditionToken_&&returnState_!=ReturnState::refused&&
+        return owner()&&!committing_&&auditionToken_&&!workerRetired_&&returnState_!=ReturnState::refused&&
             audition_context_current(live_admission());
     }
     [[nodiscard]] core::Status command(PairedAuditionTransportPort::Request command)override{
