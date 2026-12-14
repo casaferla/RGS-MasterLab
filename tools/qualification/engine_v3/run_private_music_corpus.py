@@ -196,7 +196,35 @@ def parse_v2_trace(report, case, cap):
             "envelope_scope": "diagnostic_minimum_not_host_selection"}
 
 
-def parse_report(report, profile):
+def parse_external(report, case, expected):
+    data = rows(report, "V3_EXTERNAL_MASTER", case)
+    if not expected:
+        require(not data, "unexpected external observation")
+        return {"status": "not_applicable"}
+    outcomes = rows(report, "V3_STEREO_ACTUATOR", case)
+    require(len(outcomes) == 1, "missing external diagnostic context")
+    if outcomes[0].get("unavailable") == "fixed":
+        require(not data, "external observation without eligible Fixed")
+        return {"status": "fixed_unavailable"}
+    require(len(data) == 1, "missing or duplicate external diagnostic")
+    r = data[0]
+    if "unavailable" in r:
+        require(r["unavailable"] in ("analysis", "definitions", "source", "bindings",
+                                     "features", "population", "cost"),
+                "unknown external refusal")
+        return {"status": "unavailable", "reason": r["unavailable"]}
+    require(r.get("status") == "measured", "unknown external diagnostic status")
+    frames = int(r["frames"])
+    require(144000 <= frames <= 28800000, "invalid external frame count")
+    losses = {k: finite(r, k) for k in "TDSL"}
+    balanced, peak = finite(r, "Jbalanced"), finite(r, "linear_peak")
+    require(min(*losses.values(), balanced, peak) >= 0, "negative external metric")
+    return {"status": "measured", "frames": frames, "balanced": balanced,
+            "domains": losses, "linear_peak": peak,
+            "scope": "diagnostic_only_no_host_admission"}
+
+
+def parse_report(report, profile, external_expected=False):
     case, selector, cap = PROFILES[profile]
     require("Maximum amount of warnings exceeded" not in report, "truncated report")
     require("FAIL!" not in report and "QFATAL" not in report, "native test failed")
@@ -222,7 +250,8 @@ def parse_report(report, profile):
     eligible = bool(cost_valid and all(corrective.values()))
     result = {"profile": profile, "cap": cap, **frames,
               "fixed": {"corrective": corrective, "cost_status": cost_status,
-                        "cost_valid": bool(cost_valid)}}
+                        "cost_valid": bool(cost_valid)},
+              "external_observation": parse_external(report, case, external_expected)}
     matches = rows(report, "V3_V2_MATCHED_REFINEMENT", case)
     domains = rows(report, "V3_V2_MATCHED_DOMAINS", case)
     if outcome[0].get("unavailable") == "fixed":
@@ -260,11 +289,14 @@ def parse_report(report, profile):
     return result
 
 
-def execute(exe, prepared, reference, profile, timeout, log):
+def execute(exe, prepared, reference, profile, timeout, log, external=None):
     _, selector, _ = PROFILES[profile]
     env = os.environ.copy()
     env.update(RGS_V3_MUSIC_PREPARED=str(prepared.resolve()),
                RGS_V3_MUSIC_REFERENCE=str(reference.resolve()))
+    env.pop("RGS_V3_MUSIC_EXTERNAL", None)
+    if external is not None:
+        env["RGS_V3_MUSIC_EXTERNAL"] = str(external.resolve())
     env.setdefault("QT_QPA_PLATFORM", "offscreen")
     with tempfile.TemporaryDirectory(prefix="rgs-v3-local-") as work:
         cmd = [str(exe), "v3NativeJointKnownGainCompressor:" + selector,

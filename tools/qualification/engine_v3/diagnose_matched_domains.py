@@ -4,7 +4,7 @@ import math
 import re
 import sys
 from pathlib import Path
-from run_private_music_corpus import parse_v3_trace, parse_v2_trace
+from run_private_music_corpus import parse_v3_trace, parse_v2_trace, parse_external
 
 PAIRS = ((12703, 29599), (13727, 30623), (46495, 63391))
 EIGHT_AXIS_PAIRS = ((536991, 553887), (538015, 554911))
@@ -280,6 +280,9 @@ def main():
         v2_trace = parse_v2_trace(report, case, cap)
         print("V3_V2_NATIVE_TRACE_DIAGNOSTIC " + json.dumps(
             {"case": case, **v2_trace}, sort_keys=True, allow_nan=False))
+    external = parse_external(report, 42479903, True)
+    require(external["status"] == "measured", "synthetic external observation not measured")
+    print("V3_EXTERNAL_MASTER_DIAGNOSTIC " + json.dumps(external, sort_keys=True, allow_nan=False))
     for full, selective in ((42479903,109588767),(42480927,109589791)):
         print("V3_SELECTIVE_MATCHED_DIAGNOSTIC " + json.dumps(compare_selective_arm(report, full, selective), sort_keys=True, allow_nan=False))
     for narrow, wide in ((8925471,42479903),(8926495,42480927)):

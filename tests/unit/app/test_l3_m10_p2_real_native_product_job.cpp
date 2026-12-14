@@ -1887,7 +1887,7 @@ private slots:
         const bool privateMusic=(nonlinear&16777216)!=0;
         const bool expandedRadius=(nonlinear&33554432)!=0;
         const bool selectiveProbes=(nonlinear&67108864)!=0;
-        std::optional<audio::AudioBuffer> musicPrepared,musicReference;
+        std::optional<audio::AudioBuffer> musicPrepared,musicReference,musicExternal;
 #ifdef _WIN32
         if(privateMusic){
             const auto load=[](const QString& path)->std::optional<audio::AudioBuffer>{
@@ -1923,6 +1923,11 @@ private slots:
             };
             musicPrepared=load(qEnvironmentVariable("RGS_V3_MUSIC_PREPARED"));
             musicReference=load(qEnvironmentVariable("RGS_V3_MUSIC_REFERENCE"));
+            const auto externalPath=qEnvironmentVariable("RGS_V3_MUSIC_EXTERNAL");
+            if(!externalPath.isEmpty()){
+                musicExternal=load(externalPath);
+                QVERIFY2(musicExternal,"External diagnostic WAV must be readable full 48 kHz stereo (3-600 seconds)");
+            }
             QVERIFY2(musicPrepared&&musicReference,"Private WAV pair must be readable full 48 kHz stereo (3-600 seconds each)");
             qInfo("V3_PRIVATE_MUSIC_INPUT case=%d prepared_frames=%lld reference_frames=%lld",nonlinear,
                 static_cast<long long>(musicPrepared->view().frame_count().value()),
@@ -2178,6 +2183,54 @@ private slots:
             if(allDomains)qInfo("V3_ALL_DOMAIN_GATE case=%d tonal=%d",nonlinear,assessment.corrective[0]?1:0);
             if(!cost.valid_measured()||(allDomains&&!assessment.corrective[0])||!assessment.corrective[1]||!assessment.corrective[2]||!assessment.corrective[3]){
                 qInfo("V3_STEREO_ACTUATOR case=%d unavailable=fixed",nonlinear);return;
+            }
+            // Observational comparator only. Never enters a candidate
+            // graph, host receipt, safety admission, search or Apply.
+            // Synthetic witness uses the exact oracle PCM as a positive
+            // control, not an independent external master.
+            if(musicExternal||(!privateMusic&&nonlinear==42479903)){
+                const auto& external=musicExternal?*musicExternal:gold.value()->buffer();
+                const auto reportExternal=[&](){
+                    auto extSpec=spec;
+                    extSpec.retain_native_spectral_energy=false;
+                    auto observation=a::measure_real_full_owned_pcm_native_once(external,std::move(extSpec));
+                    if(!observation){qInfo("V3_EXTERNAL_MASTER case=%d unavailable=analysis",nonlinear);return;}
+                    const auto ticket=fixture+"-diagnostic-external";
+                    auto definition=m10::resolve_original_definitions_from_fixed(*fixed,*pair.value(),stamp,generation,ticket);
+                    if(!definition){qInfo("V3_EXTERNAL_MASTER case=%d unavailable=definitions",nonlinear);return;}
+                    const auto owner=a::native_product_candidate_identity(stamp,ticket);
+                    if(!m10::rebind_independent_original_native_pair(*definition,*pair.value(),owner)){
+                        qInfo("V3_EXTERNAL_MASTER case=%d unavailable=definitions",nonlinear);return;
+                    }
+                    const auto actual=a::m05m06_real::import_actual_full_source(
+                        observation.value()->levels,observation.value()->tonal,owner,
+                        observation.value()->selected_original_m20_ordinals);
+                    if(!actual.source){qInfo("V3_EXTERNAL_MASTER case=%d unavailable=source",nonlinear);return;}
+                    const auto bound=m10::bind_original_native_triple_from_measured_source(
+                        std::move(*definition),*actual.source,observation.value()->tonal,external.view(),
+                        observation.value()->d07_d09,observation.value()->d10_d12,observation.value()->s03_s06,
+                        owner,static_cast<std::int64_t>(observation.value()->exact_observed_active_frames),true);
+                    if(!bound.fragments){qInfo("V3_EXTERNAL_MASTER case=%d unavailable=bindings",nonlinear);return;}
+                    a::m07_frozen::ExactTwentySevenFeatureAssembler assembler{generation,true};
+                    const auto admission=a::m07_frozen::collect_existing_m05m06_native_fragments(assembler,*bound.fragments);
+                    if(admission.status!=a::m07_frozen::NativeFragmentAdmission::accepted_complete){
+                        qInfo("V3_EXTERNAL_MASTER case=%d unavailable=features",nonlinear);return;
+                    }
+                    const auto population=assembler.complete_canonical_population();
+                    if(!population){qInfo("V3_EXTERNAL_MASTER case=%d unavailable=population",nonlinear);return;}
+                    const auto target=m10::diagnostic_native_target_loss(*fixed,*population,amount,assessment.corrective);
+                    const auto balanced=m10::balanced_native_target_loss(cost,target);
+                    if(!balanced||target.effective_coverage!=cost.effective_coverage||
+                       !std::all_of(target.domain_loss.begin(),target.domain_loss.end(),[](const auto& v){return v&&std::isfinite(*v);})||
+                       !observation.value()->exact_full_resource_m16){
+                        qInfo("V3_EXTERNAL_MASTER case=%d unavailable=cost",nonlinear);return;
+                    }
+                    qInfo("V3_EXTERNAL_MASTER case=%d status=measured frames=%lld Jbalanced=%.17g T=%.17g D=%.17g S=%.17g L=%.17g linear_peak=%.17g",
+                        nonlinear,static_cast<long long>(external.view().frame_count().value()),*balanced,
+                        *target.domain_loss[0],*target.domain_loss[1],*target.domain_loss[2],*target.domain_loss[3],
+                        observation.value()->exact_full_resource_m16->global_linear_peak());
+                };
+                reportExternal();
             }
             const auto ms=stereoBandLimited?dsp::StereoMsParameters::create(0.0,0.25,false,dsp::MonoBassMode::LR24,250.0,45.0):
                 dsp::StereoMsParameters::create(0.0,stereoContraction?-0.5:0.25);QVERIFY(ms);
