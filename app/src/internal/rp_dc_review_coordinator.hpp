@@ -31,7 +31,8 @@ public:
     ~RpDcReviewCoordinator(){
         // If retirement fails, the worker's immutable lifetime owners
         // still hold the physical exclusion until the sink really retires.
-        if(auditionToken_&&owner())(void)end_audition();
+        // Teardown must not reattach a normal sink during owner destruction.
+        if(auditionToken_&&owner())(void)retire_audition_only();
         if(control_)control_->store(true,std::memory_order_release);
         if(future_.valid())future_.wait();
     }
@@ -187,8 +188,8 @@ public:
         previousAudition_=std::move(receipt);
         return core::Status::success();
     }
-    // Explicit isolated return seam. The paired-session stop path will
-    // call this only after exact token retirement is qualified.
+    // Explicit return seam shared by the normal Stop and cancellation
+    // paths. No restoration while the private device is still owned.
     [[nodiscard]] core::Status restore_previous_audition(bool ownerAllows)
     {
         if(!owner()||busy()||!previousAudition_||!ownerAllows)
@@ -260,33 +261,36 @@ public:
         }catch(...){return audition_failure("AH_PAIR_INSTALL_FAILED");}
     }
     [[nodiscard]] core::Result<AuditionSnapshot> audition_snapshot()const{
-        if(!owner()||!auditionToken_||!auditionPlayback_)
+        if(!owner()||committing_||!auditionToken_||!audition_service_current())
             return core::Result<AuditionSnapshot>::failure(core::Error{
                 core::ErrorCode::InvalidState,"AH_PAIR_NO_CURRENT_SESSION"});
         return auditionPlayback_->intervention_snapshot_if_owned(auditionToken_);
     }
     [[nodiscard]] core::Status control_audition(AuditionRequest request,bool ownerAllows){
-        if(!owner()||!auditionToken_||!auditionPlayback_)
+        if(!owner()||committing_||!auditionToken_||!audition_service_current())
             return audition_failure("AH_PAIR_NO_CURRENT_SESSION");
         if(request.action==AuditionAction::STOP||request.action==AuditionAction::RETIRE)
-            return end_audition();
-        if(!ownerAllows||!candidate_||!completed_||!history_.current()||
-           !candidate_->current(selector_,source_,fanout_,projection_,*completed_,true)){
-            const auto closed=end_audition();
+            return end_audition(ownerAllows);
+        if(!audition_context_current(ownerAllows)){
+            const auto closed=end_audition(false);
             return closed?audition_failure("AH_PAIR_OWNER_STALE"):closed;
         }
         return auditionPlayback_->control_intervention_if_owned(auditionToken_,request);
     }
-    [[nodiscard]] core::Status end_audition(){
-        if(!owner())return audition_failure("AH_PAIR_WRONG_THREAD");
+    [[nodiscard]] core::Status end_audition(bool ownerAllows=true){
+        if(!owner()||committing_)return audition_failure("AH_PAIR_WRONG_OR_BUSY_OWNER");
         if(!auditionToken_)return core::Status::success();
-        AuditionRequest request;
-        request.action=AuditionAction::RETIRE;
-        const auto retired=auditionPlayback_->control_intervention_if_owned(auditionToken_,request);
-        if(!retired)return retired; // preserve token and exclusion on failure
-        auditionToken_=0;
-        auditionPlayback_=nullptr;
-        (void)resources_.collect();
+        // Retirement is always permitted for the exact sink, even when
+        // live admission was revoked. Return to the ordinary device is not.
+        const bool mayReturn=audition_context_current(ownerAllows);
+        const auto retired=retire_audition_only();
+        if(!retired)return retired; // do not restore while the sink is owned
+        if(!mayReturn){
+            previousAudition_.reset();
+            clear();(void)resources_.collect();state_=State::stale;
+            return audition_failure("AH_PAIR_RETIRED_WITHOUT_RETURN_OWNER_STALE");
+        }
+        if(previousAudition_)return restore_previous_audition(true);
         return core::Status::success();
     }
     [[nodiscard]] core::Status commit(bool explicitChoice,bool ownerAllows,bool transportIdle){
@@ -309,6 +313,31 @@ public:
             return fail("AH_DC_COORDINATOR_COMMIT_FAILED");}
     }
 private:
+    [[nodiscard]] bool audition_service_current()const noexcept{
+        return auditionPlayback_&&selector_.playback_&&
+            project_.playback_==selector_.playback_&&
+            selector_.playback_->service_.get()==auditionPlayback_;
+    }
+    [[nodiscard]] bool audition_context_current(bool ownerAllows)const{
+        return ownerAllows&&audition_service_current()&&candidate_&&completed_&&
+            history_.current()&&candidate_->current(selector_,source_,fanout_,
+                projection_,*completed_,true);
+    }
+    [[nodiscard]] core::Status retire_audition_only(){
+        if(!auditionToken_)return core::Status::success();
+        if(!owner()||!audition_service_current())
+            return audition_failure("AH_PAIR_RETIRE_SERVICE_OWNER_STALE");
+        struct Scope final{bool& flag;explicit Scope(bool& f):flag(f){flag=true;}~Scope(){flag=false;}}
+            scope{committing_};
+        AuditionRequest request;
+        request.action=AuditionAction::RETIRE;
+        const auto retired=auditionPlayback_->control_intervention_if_owned(auditionToken_,request);
+        if(!retired)return retired; // worker still owns both leases and exclusion
+        auditionToken_=0;
+        auditionPlayback_=nullptr;
+        (void)resources_.collect();
+        return core::Status::success();
+    }
     struct PreviousAudition final {
         AuditionTarget target;
         core::FrameIndex cue;
