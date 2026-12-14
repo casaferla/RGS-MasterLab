@@ -2246,13 +2246,30 @@ void AuditionSourceSelectorTest::rpDehumH1AsyncStereoLifecycle()
             using AP2=RpDehumAP2Coordinator;
             using APState=AP2::State;
             AP2 ap{selector,source,fanout,resources};
+            bool authorityAvailable=true,throwAuthority=false,sawMonitoring=false;
+            const AP2::LiveAuthority authority=[&](const AP2::LiveBinding& binding){
+                if(throwAuthority)throw std::runtime_error("fixture revocation");
+                if(binding.monitoring)sawMonitoring=true;
+                return authorityAvailable&&binding.revision==newRev&&binding.ordinal==0U&&
+                    binding.route==ReviewRoute::explicit_intent&&binding.left_context==0U&&
+                    binding.right_context==0U&&binding.common_gain==.5&&
+                    (!binding.monitoring||(binding.monitoring->channels==2U&&
+                        binding.monitoring->end-binding.monitoring->begin==frames&&
+                        binding.monitoring->common_gain==.5));
+            };
             const auto startAP=[&](bool admitted,bool idle,std::uint64_t revision,
                 ReviewRoute route,AP2::Limits caps){
                 const auto observation=sample();
                 return ap.start(gq,0,revision,route,review,0,0,.5,caps,
-                    admitted,idle,Profile::balanced,0,observation,now);
+                    admitted,idle,Profile::balanced,0,observation,now,authority);
             };
             const AP2::Limits caps{2*frames,4*frames,4*frames};
+            const auto missingObservation=sample();
+            QVERIFY(!ap.start(gq,0,newRev,ReviewRoute::explicit_intent,review,0,0,.5,caps,
+                true,true,Profile::balanced,0,missingObservation,now,{}));
+            authorityAvailable=false;
+            QVERIFY(!startAP(true,true,newRev,ReviewRoute::explicit_intent,caps));
+            authorityAvailable=true;
             QVERIFY(!startAP(false,true,newRev,ReviewRoute::explicit_intent,caps));
             QVERIFY(!startAP(true,false,newRev,ReviewRoute::explicit_intent,caps));
             QVERIFY(!startAP(true,true,rev,ReviewRoute::explicit_intent,caps));
@@ -2294,6 +2311,24 @@ void AuditionSourceSelectorTest::rpDehumH1AsyncStereoLifecycle()
             const auto freshOffer=ap.current_offer();
             QVERIFY(freshOffer&&ap.current_for_offer(*freshOffer)==ap.current());
             QVERIFY(!ap.current_for_offer(*offer));
+            QVERIFY(sawMonitoring);
+            authorityAvailable=false;
+            QVERIFY(!ap.current()&&!ap.current_offer()&&!ap.current_for_offer(*freshOffer));
+            authorityAvailable=true;
+            // A later PASS cannot revive an offer after observed loss.
+            QVERIFY(!ap.current_for_offer(*freshOffer));
+            QVERIFY(ap.poll(true));
+            QVERIFY(ap.state()==APState::stale&&!ap.current());
+            QCOMPARE(resources.outstanding(),existing+1U);
+            QVERIFY(startAP(true,true,newRev,ReviewRoute::explicit_intent,caps));
+            throwAuthority=true;
+            QTRY_VERIFY((ap.poll(true),!ap.busy()));
+            throwAuthority=false;
+            QVERIFY(ap.state()==APState::stale&&!ap.current());
+            QCOMPARE(resources.outstanding(),existing+1U);
+            QVERIFY(startAP(true,true,newRev,ReviewRoute::explicit_intent,caps));
+            QTRY_VERIFY((ap.poll(true),!ap.busy()));
+            QVERIFY(ap.current()&&!ap.current_for_offer(*freshOffer));
             ap.discard();
             QCOMPARE(resources.outstanding(),existing+1U);
         }
@@ -2364,7 +2399,8 @@ void AuditionSourceSelectorTest::rpDehumH1AsyncStereoLifecycle()
             review.exact_human_intent=true;
             const auto ap2Observation=sample();
             QVERIFY(ap.start(gq,0,gq.revision(),ReviewRoute::explicit_intent,review,
-                0,0,.5,{2*frames,4*frames,4*frames},true,true,Profile::balanced,0,ap2Observation,now));
+                0,0,.5,{2*frames,4*frames,4*frames},true,true,Profile::balanced,0,ap2Observation,now,
+                [](const AP2::LiveBinding&){return true;}));
             QTRY_VERIFY((ap.poll(true),!ap.busy()));
             QVERIFY(ap.current());
             // External GQ owner invalidation revokes already-ready AP2
@@ -2525,7 +2561,8 @@ void AuditionSourceSelectorTest::rpDehumH1AsyncStereoLifecycle()
             AP2 ap{selector,source,fanout,resources};
             const auto observation=sample();
             QVERIFY(ap.start(gq,0,gq.revision(),Route::explicit_intent,review,
-                0,0,.5,{2*frames,4*frames,4*frames},true,true,Profile::balanced,0,observation,now));
+                0,0,.5,{2*frames,4*frames,4*frames},true,true,Profile::balanced,0,observation,now,
+                [](const AP2::LiveBinding&){return true;}));
             if(ready){
                 QTRY_VERIFY((ap.poll(true),!ap.busy()));
                 QVERIFY(ap.current());
