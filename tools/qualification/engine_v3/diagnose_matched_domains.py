@@ -371,6 +371,62 @@ def verify_iso_control(report, case, cap, predictive):
                 if verified and predictive["verified"] else None,**elapsed}
 
 
+def verify_iso_iterative(report, case, cap, predictive):
+    rows = native_rows(report, "V3_ISO_ITER_TRIAL", case)
+    ends = native_rows(report, "V3_ISO_ITER_END", case)
+    require(len(ends)==1 and 1<=len(rows)<=cap, "iterative trace missing or over cap")
+    end = ends[0]
+    require(int(end["cap"])==cap and int(end["claims"])==len(rows) and
+            [int(r["trial"]) for r in rows]==list(range(len(rows))), "iterative claim accounting")
+    target, anchor = predictive["target_lufs"], predictive["anchor_tds"]
+    best, index, admitted_count, corrections = anchor, 0, 0, 0
+    for i, row in enumerate(rows):
+        flags = {k:int(row[k]) for k in ("correction","measured","admitted","eligible","accepted","peak","protected","stereo")}
+        require(all(v in (0,1) for v in flags.values()), "iterative invalid flags")
+        level, tds = float(row["actual_lufs"]), float(row["tds"])
+        admitted = bool(flags["admitted"])
+        if admitted:
+            admitted_count += 1
+            require(all(flags[k] for k in ("measured","peak","protected","stereo")),
+                    "iterative admitted without protections")
+        eligible = admitted and math.isfinite(tds) and tds>=0 and math.isfinite(level) and abs(level-target)<=0.05
+        require(bool(flags["eligible"])==eligible, "iterative eligibility")
+        if i==0:
+            require(eligible and level==target and tds==anchor and not flags["correction"],
+                    "iterative common anchor")
+        accepted = i>0 and eligible and tds+1e-12<best
+        require(bool(flags["accepted"])==accepted, "iterative incumbent update")
+        if accepted:
+            best, index = tds, i
+        if flags["correction"]:
+            corrections += 1
+            require(i>1 and int(rows[i-1]["correction"])==0 and int(rows[i-1]["admitted"])==1
+                    and row["axis"]==rows[i-1]["axis"]
+                    and abs(float(rows[i-1]["actual_lufs"])-target)>0.05,
+                    "iterative correction without charged precursor")
+    selected, fresh, verified = (int(end[k]) for k in ("selected","fresh","verified"))
+    require(int(end["receipts"])==admitted_count and selected==(index if index else -1)
+            and fresh==int(index!=0) and verified in (0,1) and verified<=fresh,
+            "iterative terminal accounting")
+    require(math.isclose(number(end,"selected_tds"),best,rel_tol=1e-10,abs_tol=1e-10),
+            "iterative terminal TDS")
+    if verified:
+        require(abs(number(end,"fresh_lufs")-target)<=0.05 and number(end,"fresh_tds")<anchor,
+                "iterative fresh constraint")
+        require(all(number(end,k)>=0 for k in DOMAINS), "iterative fresh domain losses")
+    elapsed = int(end["elapsed_us"])
+    require(elapsed>=0,"iterative elapsed")
+    fresh_tds = number(end,"fresh_tds") if verified else None
+    return {"case":case,"scope":"v2_style_iterative_research_not_canonical_idir",
+            "cap":cap,"claims":len(rows),"receipts":admitted_count,"corrections":corrections,
+            "selected":selected,"verified":bool(verified),"best_tds":best,
+            "fresh_tds":fresh_tds,"fresh_lufs":number(end,"fresh_lufs") if verified else None,
+            "fresh_domains":{k:number(end,k) for k in DOMAINS} if verified else None,
+            "elapsed_us":elapsed,
+            "v3_minus_iterative":predictive["fresh_tds"]-fresh_tds
+                if verified and predictive["verified"] else None}
+
+
 def main():
     report = Path(sys.argv[1]).read_text(encoding="utf-8-sig")
     rows = parse(report)
@@ -415,6 +471,9 @@ def main():
             control = verify_iso_control(report, case, cap, predictive)
             print("V3_ISO_CONTROL_DIAGNOSTIC " + json.dumps(
                 control, sort_keys=True, allow_nan=False))
+            iterative = verify_iso_iterative(report, case, cap, predictive)
+            print("V3_ISO_ITER_DIAGNOSTIC " + json.dumps(
+                iterative, sort_keys=True, allow_nan=False))
             delta = control["paired_fresh_delta"]
             profiles[profile] = {
                 "case":case,"status":"paired_verified" if delta is not None else "not_both_verified",
