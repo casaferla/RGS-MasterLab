@@ -14,6 +14,9 @@ Rectangle {
     // Optional future native review projection. Empty in current Product.
     property string reviewOwnerKey: ""
     property var reviewHighlight: null
+    property var auditionSnapshot: null
+    signal auditionToggleRequested(string ownerKey,string sessionKey,string arm)
+    signal auditionAutomaticRequested(string ownerKey,string sessionKey,bool automatic)
     property var dcModel: null
     property var h1Model: null
     property color accent: "#F4A340"
@@ -256,7 +259,7 @@ Rectangle {
             }
         }
         Label {
-            text: "No verified intervention regions to display"
+            text: pairedSelector.valid ? "INTERVENTION A/B · MAIN TRANSPORT" : "No verified intervention regions to display"
             color: editor.secondary
             font.pixelSize: 10
             Layout.fillWidth: true
@@ -269,8 +272,24 @@ Rectangle {
             color: editor.panelColor
             border.color: editor.borderColor
             radius: 4
+            AutoHealAuditionSelector {
+                id: pairedSelector
+                objectName: "autoHealNativeAuditionSelector"
+                anchors.fill: parent
+                anchors.margins: 5
+                accent: editor.accent
+                nativeSnapshot: editor.auditionSnapshot
+                visible: valid
+                onToggleRequested: function(ownerKey,sessionKey,requestedArm) {
+                    editor.auditionToggleRequested(ownerKey,sessionKey,requestedArm)
+                }
+                onAutomaticRequested: function(ownerKey,sessionKey,automatic) {
+                    editor.auditionAutomaticRequested(ownerKey,sessionKey,automatic)
+                }
+            }
             ScrollView {
                 id: observationScroll
+                visible: !pairedSelector.visible
                 anchors.fill: parent
                 anchors.margins: 5
                 contentWidth: availableWidth
