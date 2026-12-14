@@ -52,7 +52,8 @@ struct MultiSecantRound final {
     const std::vector<std::vector<double>>& fallback_fractions={},bool allow_reflection=false,bool allow_reduction=false,bool measured_control=false,bool all_measured_improvements=false,
     const std::vector<std::pair<std::size_t,std::size_t>>& diagnostic_pairs={},
     std::optional<std::size_t> diagnostic_negative_axis={},bool recalibrate=false,bool retain_p2=false,bool edit_drive=false,
-    const std::vector<std::size_t>& probe_axes={},const std::vector<int>& initial_probe_signs={}) {
+    const std::vector<std::size_t>& probe_axes={},const std::vector<int>& initial_probe_signs={},
+    std::vector<canonical::CandidateDraft>* research_admitted_drafts=nullptr) {
     namespace c=canonical;
     const auto stopped=[&]{return cancellation&&cancellation->load(std::memory_order_acquire);};
     const auto n=initial_inventory.bindings.size();
@@ -70,6 +71,9 @@ struct MultiSecantRound final {
     if(!initial_probe_signs.empty()&&(initial_probe_signs.size()!=n||
        std::any_of(initial_probe_signs.begin(),initial_probe_signs.end(),[](int sign){return sign!=1&&sign!=-1;})||
        allow_reflection||recalibrate||measured_control||edit_drive||!diagnostic_pairs.empty()||!fallback_fractions.empty()))return {};
+    if(research_admitted_drafts&&(!research_admitted_drafts->empty()||
+       initial_probe_signs.empty()||measured_control||allow_reflection||recalibrate||
+       !diagnostic_pairs.empty()||!fallback_fractions.empty()||edit_drive))return {};
     const auto probe_count=probe_axes.empty()?n:probe_axes.size();
     if(edit_drive&&(!diagnostic_pairs.empty()||!fallback_fractions.empty()||recalibrate))return {};
     // Pair diagnostics require a full positive-axis receipt prefix, not
@@ -147,6 +151,7 @@ struct MultiSecantRound final {
             row.balanced_target=m10_frozen::balanced_native_target_loss(fixedCost,evidence->target);
             if(evidence->admissible_diagnostic()){
                 retained=receipts.retain(*evidence);row.admitted=static_cast<bool>(retained);
+                if(retained&&research_admitted_drafts)research_admitted_drafts->push_back(draft);
             }
         }
         out.trials.push_back(row);run.trial_safety.push_back(diagnostic);return retained;

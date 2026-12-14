@@ -61,12 +61,17 @@ template<class Coordinates>
     const std::array<bool,4>& requested,double independent_ceiling,
     bool file_based_lra_policy_attested,const SearchBudget& budget,const SeedPermissions& permissions,
     Coordinates&& coordinates,const std::atomic<bool>* cancellation=nullptr,SeedParallelContext* parallel=nullptr,
-    IncumbentPreview* preview=nullptr,EngineSelection engine={},std::string* failure_detail=nullptr) {
+    IncumbentPreview* preview=nullptr,EngineSelection engine={},std::string* failure_detail=nullptr,
+    std::vector<CandidateDraft>* research_admitted_drafts=nullptr) {
     if(failure_detail)failure_detail->clear();
     const auto refuse=[&](const std::string& reason)->std::optional<NativeSearchExperiment>{
         if(failure_detail)*failure_detail=reason;
         return {};
     };
+    // Research-only replay bank: never participate in ranking, receipts,
+    // Apply, parallel execution or production preview. Default null.
+    if(research_admitted_drafts&&(engine.id!=EngineId::v2||parallel||preview||
+        !research_admitted_drafts->empty()))return refuse("research_replay_scope");
     if(!registered_engine(engine)||(!uses_shared_refinement(engine.id)&&parallel)||
        (budget.mbeq_repair_attempts&&engine.id!=EngineId::v2))return refuse("engine_or_policy");
     if(!file_based_lra_policy_attested||!valid_search_budget(budget))return refuse("budget_or_lra_policy");
@@ -89,6 +94,7 @@ template<class Coordinates>
             // still consumes a value copy for its legacy internal strategy.
             const auto receipt=receipts.retain(std::move(*observed));
             if(!receipt)return {};
+            if(research_admitted_drafts)research_admitted_drafts->push_back(trial);
             return *receipt;
         }
         return observed;
