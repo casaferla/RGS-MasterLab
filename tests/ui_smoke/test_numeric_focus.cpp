@@ -1701,6 +1701,59 @@ Window {
     QTRY_COMPARE(ribbon->property("pageCount").toInt(),0);
     QVERIFY(!invoke("cancel"));
     window->close();
+
+    // Same native presentation slot in the dockable editor, not a
+    // separate product surface. No applied snapshot means diagnostics.
+    QQmlComponent editorComponent{&engine};
+    editorComponent.setData(R"qml(
+import QtQuick
+import QtQuick.Window
+import Rgsml.Ui 1.0
+Window {
+    id: win
+    width: 1440; height: 620; visible: false
+    property string ownerKey: "9007199254740997:101"
+    property var snapshot: null
+    property string request: ""
+    AutoHealEditor {
+        objectName: "nativeDcEditor"
+        anchors.fill: parent
+        reviewOwnerKey: win.ownerKey
+        nativeDcReviewSnapshot: win.snapshot
+        onDcReviewListenRequested: function(ownerKey,revisionKey,instanceKey) {
+            win.request=ownerKey+"/"+revisionKey+"/"+instanceKey
+        }
+    }
+}
+)qml",QUrl{QStringLiteral("qrc:/rgsml/tests/autoheal-native-dc02-editor.qml")});
+    QScopedPointer<QObject> editorOwner{editorComponent.create()};
+    QVERIFY2(editorOwner,qPrintable(editorComponent.errorString()));
+    auto* editorWindow=qobject_cast<QQuickWindow*>(editorOwner.data());
+    QVERIFY(editorWindow);
+    auto* actualRibbon=editorWindow->findChild<QQuickItem*>(QStringLiteral("autoHealNativeDcRibbon"));
+    auto* diagnostics=editorWindow->findChild<QQuickItem*>(QStringLiteral("autoHealMathInsightStatus"));
+    QVERIFY(actualRibbon&&diagnostics);
+    editorWindow->show();
+    QTRY_VERIFY(diagnostics->isVisible()&&!actualRibbon->isVisible());
+    snapshot.insert(QStringLiteral("revisionKey"),QStringLiteral("2"));
+    snapshot.insert(QStringLiteral("stage"),QStringLiteral("applied"));
+    snapshot.insert(QStringLiteral("visualKey"),QStringLiteral("dc-stored-offset-v2"));
+    snapshot.insert(QStringLiteral("busy"),false);
+    snapshot.insert(QStringLiteral("canCancel"),false);
+    snapshot.insert(QStringLiteral("canAudition"),true);
+    QVERIFY(editorWindow->setProperty("snapshot",QVariant::fromValue(snapshot)));
+    QTRY_VERIFY(actualRibbon->isVisible()&&!diagnostics->isVisible());
+    QTRY_VERIFY(find(find,actualRibbon,QStringLiteral("autoHealDc02Body"))&&
+        find(find,actualRibbon,QStringLiteral("autoHealDc02Body"))->isVisible());
+    QVERIFY(editorWindow->property("request").toString().isEmpty()); // selection is not play
+    QVariant emitted;
+    QVERIFY(QMetaObject::invokeMethod(actualRibbon,"requestAudition",Q_RETURN_ARG(QVariant,emitted)));
+    QVERIFY(emitted.toBool());
+    QCOMPARE(editorWindow->property("request").toString(),
+        QStringLiteral("9007199254740997:101/2/9007199254740993"));
+    QVERIFY(editorWindow->setProperty("ownerKey",QStringLiteral("foreign")));
+    QTRY_VERIFY(!actualRibbon->isVisible()&&diagnostics->isVisible());
+    editorWindow->close();
 }
 
 void NumericFocusTest::autoHealEventRibbonConfirmedRemoval()
