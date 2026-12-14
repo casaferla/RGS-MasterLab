@@ -292,12 +292,12 @@ void ParametricEqTest::declipConditionalEvidenceReference()
     const std::array<std::span<const double>,1> mono{sample};
     const std::array<DeclipEvidenceInterval,1> touch{{{.5,.5}}};
     const DeclipH10Region singleton{0,0,1,DeclipH10Polarity::positive};
-    const auto near=declip_ce2_native_reference(mono,48000,singleton,touch,tiny,
+    const auto subUlpEvidence=declip_ce2_native_reference(mono,48000,singleton,touch,tiny,
         {.25,.5},all,1,1);
-    QVERIFY(near.status==Status::conditional&&near.full_strict==Strict::possible&&near.common_rail);
+    QVERIFY(subUlpEvidence.status==Status::conditional&&subUlpEvidence.full_strict==Strict::possible&&subUlpEvidence.common_rail);
     DcReferenceExactSum exactLower;
     QVERIFY(exactLower.add(.5,2)&&exactLower.add(-tiny[0],2));
-    QVERIFY(near.common_rail->first==exactLower.sum_units());
+    QVERIFY(subUlpEvidence.common_rail->first==exactLower.sum_units());
 }
 
 void ParametricEqTest::declipHermiteGuardedStageReference()
