@@ -419,6 +419,17 @@ void PlaybackSupportTest::interventionFiniteFullTapCommonGainAndEof()
     sink->consume_all();engine.tick();
     evidence=engine.intervention_policy_readback();
     QVERIFY(evidence.withoutConsumed&&evidence.withConsumed&&!evidence.consumedArm);
+    // A real backend fault must invalidate even an already completed
+    // comparison on this exact installation, not merely the current arm.
+    QVERIFY(engine.play());
+    sink->inject_error(core::Error{core::ErrorCode::IoFailure,"Qualification device lost"});
+    engine.tick();
+    QVERIFY(!engine.snapshot());
+    evidence=engine.intervention_policy_readback();
+    QVERIFY(!evidence.withoutConsumed&&!evidence.withConsumed&&!evidence.consumedArm);
+    QVERIFY(engine.stop());
+    QVERIFY(!engine.snapshot());
+    QVERIFY(!engine.play());
     QCOMPARE((*with->view().channel(0).value())[0],200.0/32768.0);
     QCOMPARE((*without->view().channel(0).value())[0],-200.0/32768.0);
     QVERIFY(engine.clear());
