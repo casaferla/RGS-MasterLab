@@ -2246,10 +2246,11 @@ void AuditionSourceSelectorTest::rpDehumH1AsyncStereoLifecycle()
             using AP2=RpDehumAP2Coordinator;
             using APState=AP2::State;
             AP2 ap{selector,source,fanout,resources};
-            bool authorityAvailable=true,throwAuthority=false,sawMonitoring=false;
+            bool authorityAvailable=true,throwAuthority=false,sawMonitoring=false,revokeInside=false;
             const AP2::LiveAuthority authority=[&](const AP2::LiveBinding& binding){
                 if(throwAuthority)throw std::runtime_error("fixture revocation");
                 if(binding.monitoring)sawMonitoring=true;
+                if(revokeInside){ap.invalidate();revokeInside=false;}
                 return authorityAvailable&&binding.revision==newRev&&binding.ordinal==0U&&
                     binding.route==ReviewRoute::explicit_intent&&binding.left_context==0U&&
                     binding.right_context==0U&&binding.common_gain==.5&&
@@ -2329,7 +2330,11 @@ void AuditionSourceSelectorTest::rpDehumH1AsyncStereoLifecycle()
             QVERIFY(startAP(true,true,newRev,ReviewRoute::explicit_intent,caps));
             QTRY_VERIFY((ap.poll(true),!ap.busy()));
             QVERIFY(ap.current()&&!ap.current_for_offer(*freshOffer));
-            ap.discard();
+            revokeInside=true;
+            QVERIFY(!ap.current()); // callback explicitly revoked, despite returning true
+            QVERIFY(!ap.current_offer());
+            QVERIFY(ap.poll(true));
+            QVERIFY(ap.state()==APState::stale);
             QCOMPARE(resources.outstanding(),existing+1U);
         }
         auto classifiedRequest=gq.capture_classified_ap2_request(0,newRev,ReviewRoute::explicit_intent,review);
