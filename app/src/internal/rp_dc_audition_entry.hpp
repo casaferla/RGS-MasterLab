@@ -383,7 +383,7 @@ public:
         Scope active{operation_};
         if(!precommit_.park_previous_audition(true,true))return false;
         o2Mode_=true;o2Cancelling_=false;
-        if(!admitted()||!transport_idle()||
+        if(!admitted()||!transport_idle()||!precommit_.precommit_parked_current()||
            !repair_.start_full_tap(parameters,block,true,true,profile,companion,sample,now)){
             (void)precommit_.cancel_and_return(admitted());
             o2Mode_=false;return false;
@@ -442,7 +442,7 @@ public:
                 }
                 return changed;
             }
-            if(!admitted()||!transport_idle()||o2Cancelling_)return cancel_p1_impl();
+            if(!admitted()||!transport_idle()||o2Cancelling_||precommit_.precommit_binding_revoked())return cancel_p1_impl();
             const bool changed=repair_.poll(true);
             if(!repair_pending()||!precommit_.has_previous_audition()){
                 (void)cancel_p1_impl();return true;
