@@ -371,9 +371,10 @@ def verify_iso_control(report, case, cap, predictive):
                 if verified and predictive["verified"] else None,**elapsed}
 
 
-def verify_iso_iterative(report, case, cap, predictive):
-    rows = native_rows(report, "V3_ISO_ITER_TRIAL", case)
-    ends = native_rows(report, "V3_ISO_ITER_END", case)
+def verify_iso_iterative(report, case, cap, predictive, residual_priority=False):
+    marker = "V3_ISO_ITER_PRIORITY" if residual_priority else "V3_ISO_ITER"
+    rows = native_rows(report, marker + "_TRIAL", case)
+    ends = native_rows(report, marker + "_END", case)
     require(len(ends)==1 and 1<=len(rows)<=cap, "iterative trace missing or over cap")
     end = ends[0]
     require(int(end["cap"])==cap and int(end["claims"])==len(rows) and
@@ -418,6 +419,7 @@ def verify_iso_iterative(report, case, cap, predictive):
     require(elapsed>=0,"iterative elapsed")
     fresh_tds = number(end,"fresh_tds") if verified else None
     return {"case":case,"scope":"v2_style_iterative_research_not_canonical_idir",
+            "residual_priority":residual_priority,
             "cap":cap,"claims":len(rows),"receipts":admitted_count,"corrections":corrections,
             "selected":selected,"verified":bool(verified),"best_tds":best,
             "fresh_tds":fresh_tds,"fresh_lufs":number(end,"fresh_lufs") if verified else None,
@@ -474,6 +476,9 @@ def main():
             iterative = verify_iso_iterative(report, case, cap, predictive)
             print("V3_ISO_ITER_DIAGNOSTIC " + json.dumps(
                 iterative, sort_keys=True, allow_nan=False))
+            guided = verify_iso_iterative(report, case, cap, predictive, residual_priority=True)
+            print("V3_ISO_ITER_PRIORITY_DIAGNOSTIC " + json.dumps(
+                guided, sort_keys=True, allow_nan=False))
             delta = control["paired_fresh_delta"]
             profiles[profile] = {
                 "case":case,"status":"paired_verified" if delta is not None else "not_both_verified",
