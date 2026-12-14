@@ -12929,6 +12929,58 @@ void ProjectSessionTest::rpOrdinaryProjectCommitRetiresPreviewWithOneEpoch()
     RpDcReviewCoordinator review{session.project,session.selector,session.source,
         fanout,resources,projection,history,continuation};
     using ReviewState=RpDcReviewCoordinator::State;
+    // Use the ordinary selector and existing SOURCE region, not a second
+    // route/loop model. This fixture has a fake sink, no physical claim.
+    session.region.source_committed(raw->pcm->view().frame_count(),
+        raw->pcm->view().format().sample_rate());
+    session.region.set_waveform_ready(true);
+    QVERIFY(session.selector.switch_to(app::AuditionTarget::RAW));
+    QVERIFY(session.region.set_region(*range.value()));
+    QVERIFY(session.region.set_loop_enabled(true));
+    const auto routePcm=session.selector.prepared_realization_snapshot();
+    const auto playCalls=session.observed->playCalls;
+    for(const auto target:{app::AuditionTarget::RAW,app::AuditionTarget::PREPARED}){
+        QVERIFY(session.selector.switch_to(target));
+        QVERIFY(session.transport.seek_source_frame(core::FrameIndex{4}));
+        const auto routeEpoch=fanout.current_owner_snapshot()->epoch;
+        QVERIFY(!review.park_previous_audition(false,true));
+        QVERIFY(!review.park_previous_audition(true,false));
+        QCOMPARE(fanout.current_owner_snapshot()->epoch,routeEpoch);
+        QVERIFY(review.park_previous_audition(true,true));
+        QVERIFY(review.has_previous_audition());
+        QVERIFY(!session.selector.active_target());
+        QVERIFY(session.observed->state==core::PlaybackState::NO_SOURCE);
+        QVERIFY(!review.park_previous_audition(true,true));
+        QVERIFY(!review.restore_previous_audition(false));
+        QVERIFY(review.has_previous_audition());
+        QVERIFY(review.restore_previous_audition(true));
+        QVERIFY(!review.has_previous_audition());
+        QVERIFY(!review.restore_previous_audition(true));
+        QVERIFY(session.selector.active_target()==target);
+        QVERIFY(session.observed->state==core::PlaybackState::STOPPED);
+        QVERIFY(session.observed->position==core::FrameIndex{4});
+        QVERIFY(session.observed->loop==*range.value());
+        QVERIFY(session.region.loop_enabled()&&session.region.region()==*range.value());
+        QCOMPARE(fanout.current_owner_snapshot()->epoch,routeEpoch+2U);
+        QVERIFY(session.selector.prepared_realization_snapshot()==routePcm);
+        QCOMPARE(history.undo_count(),std::size_t(3));
+        QCOMPARE(session.observed->playCalls,playCalls);
+    }
+    // A real subsequent selection invalidates the receipt. Refusal must
+    // leave the successor device, cue and loop untouched.
+    QVERIFY(review.park_previous_audition(true,true));
+    QVERIFY(session.selector.switch_to(app::AuditionTarget::RAW));
+    const auto successor=session.transport.playback_snapshot();
+    const auto successorEpoch=fanout.current_owner_snapshot()->epoch;
+    QVERIFY(successor);
+    QVERIFY(!review.restore_previous_audition(true));
+    QVERIFY(!review.has_previous_audition());
+    QVERIFY(session.selector.active_target()==app::AuditionTarget::RAW);
+    const auto stillSuccessor=session.transport.playback_snapshot();
+    QVERIFY(stillSuccessor&&*stillSuccessor.value()==*successor.value());
+    QCOMPARE(fanout.current_owner_snapshot()->epoch,successorEpoch);
+    QVERIFY(session.region.set_loop_enabled(false));
+    QVERIFY(session.selector.park_stopped_restore_audition());
     const auto restoreAgain=history.undo();
     QVERIFY(restoreAgain);
     const auto beforeCoordinator=fanout.current_owner_snapshot()->epoch;
