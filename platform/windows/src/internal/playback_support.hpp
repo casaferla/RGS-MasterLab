@@ -357,8 +357,8 @@ public:
         audio::AudioBufferView withIntervention,audio::AudioBufferView withoutIntervention,
         std::shared_ptr<const void> withLifetime,std::shared_ptr<const void> withoutLifetime,
         std::unique_ptr<IPlaybackOutput> output,DeviceSampleFormat sampleFormat,
-        core::SampleRate actualDeviceRate,core::FrameRange loop,
-        core::AlternatingLoopClock::Arm initial,bool automatic=true);
+        core::SampleRate actualDeviceRate,std::optional<core::FrameRange> loop,
+        core::AlternatingLoopClock::Arm initial,bool automatic=true,double commonGain=1.0);
     struct InterventionPolicyReadback final {
         std::optional<core::AlternatingLoopClock::Arm> consumedArm;
         bool automatic{true}; // accepted scheduling policy, not optimistic audible state
@@ -482,6 +482,7 @@ private:
     std::size_t interventionPolicyCount_{0};
     core::AlternatingLoopClock::Arm interventionInitial_{core::AlternatingLoopClock::Arm::with_intervention};
     bool interventionAutomatic_{true};
+    double interventionCommonGain_{1.0};
     std::unique_ptr<IPlaybackOutput> output_;
     std::optional<DeviceSampleFormat> sampleFormat_;
     std::optional<audio::PlaybackSampleRateAdapter> rateAdapter_;
