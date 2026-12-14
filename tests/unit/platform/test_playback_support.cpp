@@ -315,6 +315,8 @@ private slots:
     void interventionRetirementFailureKeepsBothOwnersAndExclusion();
     void interventionPairSrcMatchesIndependentArmPlayback();
     void interventionLoopEditPreservesQueuedAudio();
+    void interventionFiniteFullTapCommonGainAndEof();
+    void interventionFiniteSwitchAndMonitorRefusal();
     void playbackRestartFailureNeverReportsPhantomPlaying();
     void partialDeviceStartFailureNeverLeavesAudioActive();
     void stopRefusalNeverPublishesAudiblePlaybackState();
@@ -365,6 +367,103 @@ private slots:
     void c2D19ArmedLoopSeekBeforeInsideAfterRetainsConsumedProof();
 };
 
+
+void PlaybackSupportTest::interventionFiniteFullTapCommonGainAndEof()
+{
+    using Arm=core::AlternatingLoopClock::Arm;
+    auto with=std::make_shared<audio::AudioBuffer>(make_buffer(48000,audio::ChannelLayout::MONO_C,12));
+    auto without=std::make_shared<audio::AudioBuffer>(make_buffer(48000,audio::ChannelLayout::MONO_C,12));
+    for(std::size_t i=0;i<12;++i){
+        (*with->mutable_view().channel(0).value())[i]=double(200+2*i)/32768.0;
+        (*without->mutable_view().channel(0).value())[i]=-double(200+2*i)/32768.0;
+    }
+    PlaybackEngine engine;
+    auto output=std::make_unique<FakeOutput>(64,2);
+    auto* sink=output.get();
+    QVERIFY(engine.install_intervention_pair(with->view(),without->view(),with,without,
+        std::move(output),DeviceSampleFormat::PCM_S16,with->view().format().sample_rate(),
+        std::nullopt,Arm::without_intervention,false,0.5));
+    const auto stopped=engine.snapshot();
+    QVERIFY(stopped&&stopped.value()->state==core::PlaybackState::STOPPED&&!stopped.value()->loop);
+    QCOMPARE(sink->startCalls,0U);
+    QVERIFY(!engine.intervention_policy_readback().consumedArm);
+    QVERIFY(engine.intervention_policy_readback().selectedFiniteArm==Arm::without_intervention);
+    QVERIFY(!engine.set_intervention_automatic(true));
+    QVERIFY(engine.play());
+    QCOMPARE(sink->history().size(),std::size_t{24});
+    for(std::size_t i=0;i<12;++i)
+        QCOMPARE(static_cast<int>(read_i16(sink->history(),2*i)),-static_cast<int>(100+i));
+    sink->consume_all();engine.tick();
+    const auto eof=engine.snapshot();
+    QVERIFY(eof&&eof.value()->state==core::PlaybackState::STOPPED&&!eof.value()->loop);
+    QCOMPARE(eof.value()->position.value(),std::int64_t{12});
+    auto evidence=engine.intervention_policy_readback();
+    QVERIFY(evidence.withoutConsumed&&!evidence.withConsumed&&!evidence.consumedArm);
+    const auto starts=sink->startCalls;
+    QVERIFY(engine.toggle_intervention_arm(Arm::with_intervention));
+    QCOMPARE(sink->startCalls,starts);
+    QVERIFY(!engine.intervention_policy_readback().consumedArm);
+    QVERIFY(engine.intervention_policy_readback().selectedFiniteArm==Arm::with_intervention);
+    QVERIFY(engine.play());
+    QCOMPARE(sink->history().size(),std::size_t{48});
+    for(std::size_t i=0;i<12;++i)
+        QCOMPARE(static_cast<int>(read_i16(sink->history(),24+2*i)),static_cast<int>(100+i));
+    sink->consume_all();engine.tick();
+    evidence=engine.intervention_policy_readback();
+    QVERIFY(evidence.withoutConsumed&&evidence.withConsumed&&!evidence.consumedArm);
+    QCOMPARE((*with->view().channel(0).value())[0],200.0/32768.0);
+    QCOMPARE((*without->view().channel(0).value())[0],-200.0/32768.0);
+    QVERIFY(engine.clear());
+    evidence=engine.intervention_policy_readback();
+    QVERIFY(!evidence.withoutConsumed&&!evidence.withConsumed);
+}
+
+void PlaybackSupportTest::interventionFiniteSwitchAndMonitorRefusal()
+{
+    using Arm=core::AlternatingLoopClock::Arm;
+    auto with=std::make_shared<audio::AudioBuffer>(make_buffer(48000,audio::ChannelLayout::MONO_C,32));
+    auto without=std::make_shared<audio::AudioBuffer>(make_buffer(48000,audio::ChannelLayout::MONO_C,32));
+    for(std::size_t i=0;i<32;++i){
+        (*with->mutable_view().channel(0).value())[i]=double(200+2*i)/32768.0;
+        (*without->mutable_view().channel(0).value())[i]=-double(200+2*i)/32768.0;
+    }
+    PlaybackEngine engine;
+    auto output=std::make_unique<FakeOutput>(8,2);
+    auto* sink=output.get();
+    QVERIFY(engine.install_intervention_pair(with->view(),without->view(),with,without,
+        std::move(output),DeviceSampleFormat::PCM_S16,with->view().format().sample_rate(),
+        std::nullopt,Arm::without_intervention,false,0.5));
+    QVERIFY(engine.play());
+    sink->set_processed_frames(1);
+    const auto oldQueue=sink->queue(),oldHistory=sink->history();
+    const auto boundary=engine.c2_processed_coverage_probe().generatedOutputFrames;
+    QVERIFY(boundary>=4&&boundary<32);
+    QVERIFY(engine.toggle_intervention_arm(Arm::with_intervention));
+    QVERIFY(sink->queue()==oldQueue&&sink->history()==oldHistory);
+    QVERIFY(engine.intervention_policy_readback().consumedArm==Arm::without_intervention);
+    sink->set_processed_frames(0);
+    for(int i=0;i<30&&sink->history().size()<64;++i){sink->consume_all();engine.tick();}
+    QCOMPARE(sink->history().size(),std::size_t{64});
+    for(std::int64_t i=0;i<32;++i)
+        QCOMPARE(static_cast<int>(read_i16(sink->history(),static_cast<std::size_t>(2*i))),
+            i<boundary?-static_cast<int>(100+i):static_cast<int>(100+i));
+    sink->consume_all();engine.tick();
+    const auto evidence=engine.intervention_policy_readback();
+    QVERIFY(evidence.withConsumed&&evidence.withoutConsumed);
+    QVERIFY(engine.clear());
+
+    // Actual DEVICE block cap: refuse, never clip or silently attenuate.
+    (*with->mutable_view().channel(0).value())[0]=1.25;
+    auto refusing=std::make_unique<FakeOutput>(64,2);
+    auto* refusedSink=refusing.get();
+    QVERIFY(engine.install_intervention_pair(with->view(),without->view(),with,without,
+        std::move(refusing),DeviceSampleFormat::PCM_S16,with->view().format().sample_rate(),
+        std::nullopt,Arm::with_intervention,false,0.5));
+    QVERIFY(!engine.play());
+    QCOMPARE(refusedSink->startCalls,0U);
+    QVERIFY(refusedSink->history().empty());
+    QVERIFY(engine.clear());
+}
 
 void PlaybackSupportTest::interventionPairAlternatesActualQueuedBytes()
 {
