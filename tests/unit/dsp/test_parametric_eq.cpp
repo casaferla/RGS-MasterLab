@@ -34,6 +34,7 @@
 #include "../../../dsp/src/internal/declip_burg_reference.hpp"
 #include "../../../dsp/src/internal/declip_evidence_reference.hpp"
 #include "../../../dsp/src/internal/declip_context_reference.hpp"
+#include "../../../dsp/src/internal/declip_postfit_reference.hpp"
 #include <cfenv>
 #include <bit>
 #include <numbers>
@@ -157,6 +158,7 @@ private slots:
     void declipHermiteGuardedStageReference();
     void declipConditionalEvidenceReference();
     void declipContextPrerequisitesReference();
+    void declipPostfitReference();
     void multibandEqCapacityAndCascadeEquivalence();
     void routingAndMidSideMath();
     void canonicalChunkSizesInvariance();
@@ -172,6 +174,184 @@ private slots:
 
 
 
+
+void ParametricEqTest::declipPostfitReference()
+{
+    using namespace rgsml::dsp::internal;
+    using Gate=DeclipEvidenceGate;
+    using Route=DeclipPostfitRoute;
+    using Risk=DeclipPostfitRisk;
+    using Review=DeclipPostfitReview;
+    namespace impact=dehum_impact_exact_detail;
+    const DeclipPostfitPremises all{true,true,true,false,true,true,true,
+        Gate::pass,Gate::pass,Gate::pass,Gate::pass,Gate::pass,Risk::bounded,Gate::pass,false,true};
+    const DeclipPostfitImpactLimits limits{.125,.015625,.125};
+    const DeclipPostfitImpactLimits generous{1.,1.,1.};
+    const auto verifyScore=[](const declip_postfit_detail::Score& score,double lo,double hi){
+        const auto expectedLo=impact::mean_square_bound(std::abs(lo),1);
+        const auto expectedHi=impact::mean_square_bound(std::abs(hi),1);
+        QVERIFY(expectedLo&&expectedHi);
+        QVERIFY(score.lower.negative==(lo<0.)&&score.upper.negative==(hi<0.));
+        QVERIFY(score.lower.magnitude==*expectedLo&&score.upper.magnitude==*expectedHi);
+    };
+    std::size_t cases=0;
+    for(const std::uint64_t rate:{44100U,48000U,88200U,96000U,176400U,192000U}){
+        for(const std::size_t channels:{1U,2U}){
+            for(const auto polarity:{DeclipH10Polarity::positive,DeclipH10Polarity::negative}){
+                const double sign=polarity==DeclipH10Polarity::positive?1.:-1.;
+                for(int variant=0;variant<4;++variant){
+                    const std::size_t length=3+static_cast<std::size_t>(variant);
+                    const std::size_t frames=length+2;
+                    std::vector<double> original(frames,sign*.5),candidate,untargeted(frames,.25),z(length);
+                    original.front()=-0.;original.back()=.125;
+                    untargeted.front()=-0.;
+                    std::vector<DeclipEvidenceInterval> latent(length);
+                    for(std::size_t j=0;j<length;++j){
+                        const double truth=.5+double(1+j%2)/32.;
+                        latent[j]={truth-1./128.,truth+1./128.};
+                        const double multiplier=variant==0?.5:variant==1?1.:variant==2?3.:(j==0?3.:1.);
+                        z[j]=sign*(.5+multiplier*(truth-.5));
+                    }
+                    const DeclipH10Region region{channels-1,1,static_cast<std::int64_t>(length+1),polarity};
+                    const std::array<std::span<const double>,2> aa{
+                        channels==1?std::span<const double>{original}:std::span<const double>{untargeted},original};
+                    const auto x=std::span<const std::span<const double>>{aa}.first(channels);
+                    for(int scopeCase=0;scopeCase<4;++scopeCase){
+                        std::vector<DeclipReferenceInterval> scope;
+                        if(scopeCase==1)scope.push_back({1,length+1});
+                        if(scopeCase>=2)scope.push_back({1,2});
+                        if(scopeCase==3)scope.push_back({length,length+1});
+                        candidate=original;
+                        for(const auto part:scope)
+                            for(std::size_t j=part.start;j<part.end;++j)candidate[j]=z[j-1];
+                        const std::array<std::span<const double>,2> bb{
+                            channels==1?std::span<const double>{candidate}:std::span<const double>{untargeted},candidate};
+                        const auto y=std::span<const std::span<const double>>{bb}.first(channels);
+                        const auto result=declip_cb1_cb2_reference(x,y,rate,region,z,latent,scope,
+                            limits,length,2*channels*frames,2);
+                        QVERIFY(result);
+                        // Independent exhaustive box corners, using small dyadic
+                        // squared-error differences rather than d*(v+u-2t).
+                        double fullLo=std::numeric_limits<double>::infinity(),fullHi=-fullLo;
+                        double actualLo=fullLo,actualHi=-fullLo;
+                        for(std::size_t corner=0;corner<(std::size_t{1}<<length);++corner){
+                            double f=0.,s=0.;
+                            for(std::size_t j=0;j<length;++j){
+                                const double t=((corner>>j)&1U)?latent[j].upper:latent[j].lower;
+                                const double before=sign*original[j+1]-t;
+                                const double after=sign*z[j]-t;
+                                const double actualAfter=sign*candidate[j+1]-t;
+                                f+=after*after-before*before;
+                                s+=actualAfter*actualAfter-before*before;
+                            }
+                            fullLo=std::min(fullLo,f);fullHi=std::max(fullHi,f);
+                            actualLo=std::min(actualLo,s);actualHi=std::max(actualHi,s);
+                        }
+                        verifyScore(result->full,fullLo,fullHi);
+                        verifyScore(result->actual,actualLo,actualHi);
+                        std::size_t changed=0;
+                        double globalPeak=0.;
+                        bool impactPass=true;
+                        QVERIFY(result->components.size()==scope.size());
+                        for(std::size_t k=0;k<scope.size();++k){
+                            const auto part=scope[k];
+                            double peak=0.,energy=0.;
+                            for(std::size_t j=part.start;j<part.end;++j){
+                                const double delta=candidate[j]-original[j];
+                                peak=std::max(peak,std::abs(delta));energy+=delta*delta;++changed;
+                            }
+                            const bool pp=peak<=limits.component_peak;
+                            const bool mp=energy<=limits.component_ms*double(part.end-part.start);
+                            const auto exactPeak=impact::delta(0.,peak);
+                            const auto exactEnergy=impact::mean_square_bound(energy,1);
+                            QVERIFY(exactPeak&&exactEnergy);
+                            QVERIFY(result->components[k].peak==*exactPeak&&result->components[k].square_sum==*exactEnergy);
+                            QVERIFY(result->components[k].peak_pass==pp&&result->components[k].ms_pass==mp);
+                            globalPeak=std::max(globalPeak,peak);impactPass=impactPass&&pp&&mp;
+                        }
+                        impactPass=impactPass&&globalPeak<=limits.global_peak;
+                        QVERIFY(result->impact_pass==impactPass);
+                        QVERIFY(result->numerical_changes==changed&&result->bit_changes==changed);
+                        const auto gp=impact::delta(0.,globalPeak);
+                        QVERIFY(gp&&result->global_peak==*gp);
+                        if(impactPass&&changed){
+                            const auto expected=actualHi<0.?Review::review_required:Review::abstain;
+                            QVERIFY(declip_cb2_review_reference(*result,Route::certified,all)==expected);
+                            const auto expectedIntent=actualLo>0.?Review::abstain:Review::review_required;
+                            QVERIFY(declip_cb2_review_reference(*result,Route::explicit_intent,all)==expectedIntent);
+                        }
+                        auto missingPrefit=all;missingPrefit.actual_prefit_positive=false;
+                        QVERIFY(declip_cb2_review_reference(*result,Route::explicit_intent,missingPrefit)!=Review::review_required);
+                        const auto audition=declip_cb2_audition_reference(x,y,rate,region,z,latent,scope,
+                            generous,length,2*channels*frames,2,Route::certified,all,1,1,.5,2*channels*frames);
+                        QCOMPARE(audition.has_value(),changed!=0&&actualHi<0.);
+                        if(audition){
+                            QVERIFY(audition->begin==0U&&audition->end==frames&&audition->common_gain==.5);
+                            for(std::size_t ch=0;ch<channels;++ch)
+                                for(std::size_t j=0;j<frames;++j){
+                                    QVERIFY(std::bit_cast<std::uint64_t>(audition->a[ch][j])==std::bit_cast<std::uint64_t>(x[ch][j]));
+                                    QVERIFY(std::bit_cast<std::uint64_t>(audition->b[ch][j])==std::bit_cast<std::uint64_t>(y[ch][j]));
+                                }
+                        }
+                        ++cases;
+                    }
+                }
+            }
+        }
+    }
+    QCOMPARE(cases,std::size_t{384});
+    // Full-R improvement, actual first-component harm; no substitution.
+    const std::array<double,5> input{-0.,.5,.5,.5,.125},output{-0.,.6875,.5,.5,.125};
+    const std::array<double,3> z{.6875,.625,.625};
+    const std::array<DeclipEvidenceInterval,3> latent{{{.5625,.5625},{.625,.625},{.625,.625}}};
+    const std::array<std::span<const double>,1> x{input},y{output};
+    const std::array<DeclipReferenceInterval,1> first{{{1,2}}};
+    const DeclipH10Region region{0,1,4,DeclipH10Polarity::positive};
+    const auto harm=declip_cb1_cb2_reference(x,y,48000,region,z,latent,first,generous,3,10,1);
+    QVERIFY(harm&&harm->full.upper.negative&&declip_postfit_detail::positive(harm->actual.lower));
+    QVERIFY(declip_cb2_review_reference(*harm,Route::explicit_intent,all)==Review::abstain);
+    const std::array<double,5> goodOutput{-0.,.5625,.5,.5,.125};
+    const std::array<double,3> goodZ{.5625,.625,.625};
+    const std::array<std::span<const double>,1> goodY{goodOutput};
+    const auto good=declip_cb1_cb2_reference(x,goodY,48000,region,goodZ,latent,first,generous,3,10,1);
+    QVERIFY(good&&good->actual.upper.negative);
+    constexpr std::array<Gate,3> gates{Gate::pass,Gate::fail,Gate::unknown};
+    for(std::size_t code=0;code<243;++code){
+        auto p=all;auto digits=code;
+        const std::array<Gate*,5> fields{&p.full_region_guards,&p.scope_projection,&p.actual_verification,&p.local_risk,&p.impact};
+        for(auto* field:fields){*field=gates[digits%3];digits/=3;}
+        for(const auto route:{Route::certified,Route::explicit_intent})
+            QVERIFY(declip_cb2_review_reference(*good,route,p)==(code==0?Review::review_required:Review::abstain));
+    }
+    auto unknown=all;unknown.benefit_evidence=Gate::unknown;
+    QVERIFY(declip_cb2_review_reference(*good,Route::certified,unknown)==Review::abstain);
+    QVERIFY(declip_cb2_review_reference(*good,Route::explicit_intent,unknown)==Review::review_required);
+    unknown.exact_candidate_intent=false;
+    QVERIFY(declip_cb2_review_reference(*good,Route::explicit_intent,unknown)==Review::abstain);
+    auto failed=all;failed.benefit_evidence=Gate::fail;
+    QVERIFY(declip_cb2_review_reference(*good,Route::explicit_intent,failed)==Review::abstain);
+    auto contradicted=all;contradicted.contrary_evidence=true;
+    QVERIFY(declip_cb2_review_reference(*good,Route::explicit_intent,contradicted)==Review::abstain);
+    const std::array<DeclipReferenceInterval,2> adjacent{{{1,2},{2,3}}};
+    QVERIFY(!declip_cb1_cb2_reference(x,goodY,48000,region,goodZ,latent,adjacent,generous,3,10,2));
+    auto tampered=goodOutput;tampered[0]=0.;
+    const std::array<std::span<const double>,1> badY{tampered};
+    QVERIFY(!declip_cb1_cb2_reference(x,badY,48000,region,goodZ,latent,first,generous,3,10,1));
+    std::atomic<bool> cancel{true};
+    QVERIFY(!declip_cb1_cb2_reference(x,goodY,48000,region,goodZ,latent,first,generous,3,10,1,&cancel));
+    QVERIFY(!declip_cb1_cb2_reference(x,goodY,48000,region,goodZ,latent,first,generous,3,9,1));
+    QVERIFY(!declip_cb2_audition_reference(x,goodY,48000,region,goodZ,latent,first,
+        generous,3,10,1,Route::certified,all,1,1,0.,10));
+    // Sign-zero changes may be bit differences but never an audible offer.
+    const std::array<double,1> minus{-0.},plus{0.};
+    const std::array<std::span<const double>,1> zx{minus},zy{plus};
+    const std::array<DeclipEvidenceInterval,1> zeroLatent{{{0.,0.}}};
+    const std::array<DeclipReferenceInterval,1> single{{{0,1}}};
+    const auto zero=declip_cb1_cb2_reference(zx,zy,48000,{0,0,1,DeclipH10Polarity::positive},
+        plus,zeroLatent,single,generous,1,2,1);
+    QVERIFY(zero&&zero->bit_changes==1U&&zero->numerical_changes==0U);
+    QVERIFY(declip_cb2_review_reference(*zero,Route::explicit_intent,all)==Review::no_candidate);
+}
 
 void ParametricEqTest::declipContextPrerequisitesReference()
 {
