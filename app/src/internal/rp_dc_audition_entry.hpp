@@ -300,6 +300,7 @@ public:
     using Offer=Repair::OfferIdentity;
     using Evidence=RpDcO2KnownAdditionEvidence;
     using O2=RpDcO2ReviewContract;
+    using DeviceProtection=RpDcReviewCoordinator::DeviceProtection;
     RpDcProductInterventionOwner(ProjectSessionViewModel& project,Repair::Selector& selector,
         const SourceSelectionViewModel& source,const Repair::Fanout& fanout,
         RpProductRawSession& resources,PlaybackTransportViewModel& transport,
@@ -392,7 +393,7 @@ public:
     }
     [[nodiscard]] bool begin_p1(const Offer& offer,double commonGain,bool explicitChoice,
         const O2::Authority& authority,const Evidence& evidence,
-        Evidence::Authenticator authenticate,std::function<bool()> deviceProtectionCurrent){
+        Evidence::Authenticator authenticate,DeviceProtection deviceProtectionCurrent){
         if(!owner()||dispatching_||operation_||!o2Mode_||o2Cancelling_||precommit_.busy()||
            !explicitChoice||!admitted()||!transport_idle()||!authenticate||!deviceProtectionCurrent)
             return false;
@@ -400,18 +401,18 @@ public:
         const auto readback=RpDcO2ReviewReadback::capture(repair_,offer,commonGain);
         if(!readback)return false;
         // Real policy math and independent receipt checked each time.
-        // Device proof is a distinct live qualification port (UNKNOWN
-        // refuses). It must identify exact device/gain/format/DC protection.
-        auto qualified=[this,readback=*readback,authority,evidence,authenticate=std::move(authenticate),
-            device=std::move(deviceProtectionCurrent)]{
-            if(!o2Mode_||o2Cancelling_||!admitted()||!device())return false;
+        // Device protection is separately authenticated against the actual
+        // negotiated route by the coordinator before controls are bound.
+        auto qualified=[this,readback=*readback,authority,evidence,authenticate=std::move(authenticate)]{
+            if(!o2Mode_||o2Cancelling_||!admitted())return false;
             const auto premises=evidence.premises(readback,repair_,authenticate,Evidence::Clock::now());
             using G=O2::Gate;
             const O2::HardGates gates{G::pass,G::pass,G::pass,G::pass,G::pass,G::pass};
             return readback.assess_p1(repair_,true,authority,gates,premises)==
                 O2::Disposition::prospective_review_required;
         };
-        if(!precommit_.begin_precommit_audition(repair_,*readback,true,std::move(qualified)))return false;
+        if(!precommit_.begin_precommit_audition(repair_,*readback,true,std::move(qualified),
+            std::move(deviceProtectionCurrent)))return false;
         if(!precommit_.bind_existing_transport([this]{return o2Mode_&&!o2Cancelling_&&admitted();})){
             (void)precommit_.end_audition(false);
             return false;
