@@ -13210,6 +13210,11 @@ void ProjectSessionTest::rpPairedTransportReusesSourceControlsWithoutCanonicalRe
         ++canonicalAdmissions;
         return core::Status::failure(core::Error{core::ErrorCode::InvalidState,"TEST_CANONICAL_REGION_LOCK"});
     });
+    session.referenceRegion.source_committed(frames,rate);
+    session.referenceRegion.set_waveform_ready(true);
+    const auto reference=range(6,14);
+    QVERIFY(session.referenceRegion.set_region(reference));
+    QSignalSpy referenceCanonical(&session.referenceRegion,&app::AuditionRegionViewModel::changed);
     QSignalSpy canonical(&session.region,&app::AuditionRegionViewModel::changed);
     QSignalSpy presentation(&session.region,&app::AuditionRegionViewModel::presentationChanged);
     auto& sink=*session.observed;
@@ -13227,6 +13232,12 @@ void ProjectSessionTest::rpPairedTransportReusesSourceControlsWithoutCanonicalRe
     QCOMPARE(session.region.start_frame_text(),QStringLiteral("20"));
     QCOMPARE(session.region.end_frame_text(),QStringLiteral("40"));
     QVERIFY(!session.region.can_loop());
+    QVERIFY(!session.referenceRegion.can_loop());
+    QVERIFY(!session.referenceRegion.set_region(edited));
+    QVERIFY(!session.referenceRegion.clear_region());
+    QVERIFY(!session.referenceRegion.set_loop_enabled(true));
+    QVERIFY(!session.referenceRegion.seek(core::FrameIndex{7}));
+    QVERIFY(session.referenceRegion.region()==reference);
     QVERIFY(!session.region.clear_region());
     QVERIFY(!session.region.set_loop_enabled(false));
     QVERIFY(session.region.set_loop_enabled(true));
@@ -13273,6 +13284,8 @@ void ProjectSessionTest::rpPairedTransportReusesSourceControlsWithoutCanonicalRe
     QVERIFY(!session.region.loop_enabled()&&!session.region.display_loop_enabled());
     QCOMPARE(canonicalAdmissions,0U);
     QCOMPARE(canonical.count(),0);
+    QCOMPARE(referenceCanonical.count(),0);
+    QVERIFY(session.referenceRegion.region()==reference&&!session.referenceRegion.loop_enabled());
     QVERIFY(presentation.count()>0);
     // Expired liveness blocks even Stop rather than falling through to
     // an ordinary service command or dereferencing a dead controller.
