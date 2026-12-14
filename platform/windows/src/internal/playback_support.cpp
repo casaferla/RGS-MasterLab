@@ -1116,7 +1116,7 @@ core::Status PlaybackEngine::set_intervention_policy(
     bool automatic,core::AlternatingLoopClock::Arm requested)
 {
     using Arm=core::AlternatingLoopClock::Arm;
-    if(!interventionWithout_||!interventionPolicyCount_||!loop_||!output_||
+    if(!interventionWithout_||!interventionPolicyCount_||(!loop_&&automatic)||!output_||
        runtimeError_||c2CoverageGenerationExhausted_||c2AcceptedLedgerOverflow_||
        (state_!=core::PlaybackState::PLAYING&&state_!=core::PlaybackState::PAUSED)||
        generatedOutputFrames_<0||scheduledOutputFrame_<0||
@@ -1125,10 +1125,12 @@ core::Status PlaybackEngine::set_intervention_policy(
     const auto audible=intervention_consumed_arm();
     if(!audible)return status_failure(core::ErrorCode::InvalidState,
         "Intervention policy requires an authenticated consumed arm.");
-    const auto clock=core::AlternatingLoopClock::create(
+    const auto clock=loop_?core::AlternatingLoopClock::create(
         static_cast<std::uint64_t>(source_to_output_frame(loop_->begin().value())),
         static_cast<std::uint64_t>(source_to_output_frame(loop_->end().value())),
-        static_cast<std::uint64_t>(scheduledOutputFrame_),requested,automatic);
+        static_cast<std::uint64_t>(scheduledOutputFrame_),requested,automatic):
+        core::AlternatingLoopClock::create_linear(0,static_cast<std::uint64_t>(outputDuration_->value()),
+            static_cast<std::uint64_t>(scheduledOutputFrame_),requested);
     if(!clock)return status_failure(core::ErrorCode::InvalidState,"Intervention policy cursor outside loop.");
     // Preserve every old policy until its last frame is consumed. The
     // consumed-arm readback deliberately keeps the last consumed frame.
@@ -1333,7 +1335,7 @@ core::Status PlaybackEngine::seek(core::FrameIndex position)
             core::ErrorCode::InvalidState,
             "Seek requires a prepared Source.");
     }
-    if (interventionWithout_&&(!loop_||position<loop_->begin()||position>=loop_->end()||
+    if (interventionWithout_&&loop_&&(position<loop_->begin()||position>=loop_->end()||
         source_to_output_frame(position.value())>=source_to_output_frame(loop_->end().value())))
         return status_failure(core::ErrorCode::InvalidFrameRange,"Intervention cue must map inside its fixed device loop.");
     if (position < sourceBegin_ || position.value() > duration_->value()) {
@@ -1383,8 +1385,9 @@ core::Status PlaybackEngine::set_loop(std::optional<core::FrameRange> loop)
     }
     if (interventionWithout_){
         if(loop_==loop)return core::Status::success();
-        // An audition needs a loop. Exiting it is a separate owner action.
-        if(!loop||loop->begin()<sourceBegin_||loop->end().value()>duration_->value()||
+        // A finite full-tap audition stays finite. Local comparison keeps
+        // its existing explicit loop; neither route silently changes mode.
+        if(!loop_||!loop||loop->begin()<sourceBegin_||loop->end().value()>duration_->value()||
            loop->begin()>=loop->end()||runtimeError_||!output_)
             return status_failure(core::ErrorCode::InvalidFrameRange,"Intervention loop must remain valid.");
         const auto begin=source_to_output_frame(loop->begin().value());
@@ -2199,6 +2202,21 @@ core::Status PlaybackEngine::pump_once()
             core::ErrorCode::TruncatedAudioData,
             "Playback decoder returned an unexpected short block.");
     }
+    // Common monitor gain acts only on temporary DEVICE blocks, never
+    // either immutable native arm. Finite O2 playback refuses overshoot
+    // rather than clipping or silently changing the gain.
+    if(interventionWithout_&&!loop_){
+        auto mutableBlock=block.value()->mutable_view();
+        for(std::size_t channel=0;channel<blockFormat.channel_count();++channel){
+            auto samples=mutableBlock.channel(channel);
+            if(!samples)return core::Status::failure(*samples.error());
+            for(auto& value:*samples.value()){
+                if(!std::isfinite(value)||std::fma(std::abs(value),interventionCommonGain_,-0.5)>0.0)
+                    return status_failure(core::ErrorCode::InvalidArgument,"AH_PAIR_MONITOR_PEAK_REFUSED");
+                value*=interventionCommonGain_;
+            }
+        }
+    }
     auto encoded = encode_device_block(block.value()->view(), *sampleFormat_);
     if (!encoded) {
         return core::Status::failure(*encoded.error());
@@ -2486,11 +2504,13 @@ void PlaybackEngine::reset_queue_state(std::int64_t frame) noexcept
     c2PendingLoopWrapCount_ = 0;
     scheduledOutputFrame_ = source_to_output_frame(frame);
     interventionPolicyCount_=0;
-    if(interventionWithout_&&loop_&&scheduledOutputFrame_>=0){
-        auto clock=core::AlternatingLoopClock::create(
+    if(interventionWithout_&&outputDuration_&&scheduledOutputFrame_>=0){
+        auto clock=loop_?core::AlternatingLoopClock::create(
             static_cast<std::uint64_t>(source_to_output_frame(loop_->begin().value())),
             static_cast<std::uint64_t>(source_to_output_frame(loop_->end().value())),
-            static_cast<std::uint64_t>(scheduledOutputFrame_),interventionInitial_,interventionAutomatic_);
+            static_cast<std::uint64_t>(scheduledOutputFrame_),interventionInitial_,interventionAutomatic_):
+            core::AlternatingLoopClock::create_linear(0,static_cast<std::uint64_t>(outputDuration_->value()),
+                static_cast<std::uint64_t>(scheduledOutputFrame_),interventionInitial_);
         if(clock){
             interventionPolicies_[0]={0,clock};
             interventionPolicyCount_=1;
