@@ -203,7 +203,7 @@ bool AuditionRegionViewModel::controls_enabled() const noexcept
 }
 bool AuditionRegionViewModel::can_loop() const noexcept
 {
-    return !paired_presentation() && controls_enabled() && region_.has_value()
+    return !(playback_&&playback_->paired_audition_active()) && controls_enabled() && region_.has_value()
         && playback_ && playback_->playback_available();
 }
 QString AuditionRegionViewModel::start_hours() const
@@ -319,6 +319,8 @@ core::Status AuditionRegionViewModel::set_region(core::FrameRange candidate)
         return core::Status::failure(core::Error{
             core::ErrorCode::InvalidState,
             "M18_REGION_MUTATION_REQUIRES_QT_OWNER_THREAD"});
+    if(referenceMode_&&playback_&&playback_->paired_audition_active())
+        return invalid_region("REFERENCE region is locked during SOURCE A/B.");
     if(paired_presentation()){
         const auto valid=validate(candidate);
         if(!valid){publish_error(*valid.error());return valid;}
@@ -415,6 +417,8 @@ core::Status AuditionRegionViewModel::clear_region()
     if(m18_foreign_owner_thread())return core::Status::failure(
         core::Error{core::ErrorCode::InvalidState,
                     "M18_REGION_MUTATION_REQUIRES_QT_OWNER_THREAD"});
+    if(referenceMode_&&playback_&&playback_->paired_audition_active())
+        return invalid_region("REFERENCE region is locked during SOURCE A/B.");
     if(paired_presentation()){
         const auto refusal=invalid_region("Paired audition requires a loop; use Stop to leave it.");
         publish_error(*refusal.error());return refusal;
@@ -451,6 +455,8 @@ core::Status AuditionRegionViewModel::set_loop_enabled(bool enabled)
     if(m18_foreign_owner_thread())return core::Status::failure(
         core::Error{core::ErrorCode::InvalidState,
                     "M18_REGION_MUTATION_REQUIRES_QT_OWNER_THREAD"});
+    if(referenceMode_&&playback_&&playback_->paired_audition_active())
+        return invalid_region("REFERENCE region is locked during SOURCE A/B.");
     if(paired_presentation()){
         if(enabled&&display_has_region())return core::Status::success();
         const auto refusal=invalid_region("Paired audition requires a loop; use Stop to leave it.");
@@ -612,7 +618,9 @@ void AuditionRegionViewModel::synchronize_playback()
     if (!playback_) {
         return;
     }
-    const bool paired=paired_presentation();
+    // REFERENCE also receives shared transport notifications. The private
+    // SOURCE route must not publish a canonical REFERENCE change either.
+    const bool paired=playback_->paired_audition_active();
     if(paired||lastPairedPresentation_){
         lastPairedPresentation_=paired;
         if(!paired)pairedErrorMessage_.clear();
