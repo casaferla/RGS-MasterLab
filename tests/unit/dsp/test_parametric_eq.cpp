@@ -33,6 +33,7 @@
 #include "../../../dsp/src/internal/declip_checked_rn.hpp"
 #include "../../../dsp/src/internal/declip_burg_reference.hpp"
 #include "../../../dsp/src/internal/declip_evidence_reference.hpp"
+#include "../../../dsp/src/internal/declip_context_reference.hpp"
 #include <cfenv>
 #include <bit>
 #include <numbers>
@@ -155,6 +156,7 @@ private slots:
     void declipFullRegionScatterReference();
     void declipHermiteGuardedStageReference();
     void declipConditionalEvidenceReference();
+    void declipContextPrerequisitesReference();
     void multibandEqCapacityAndCascadeEquivalence();
     void routingAndMidSideMath();
     void canonicalChunkSizesInvariance();
@@ -170,6 +172,158 @@ private slots:
 
 
 
+
+void ParametricEqTest::declipContextPrerequisitesReference()
+{
+    using namespace rgsml::dsp::internal;
+    using Gate=DeclipEvidenceGate;
+    using Strict=DeclipEvidenceStrict;
+    using EStatus=DeclipEvidenceStatus;
+    using CStatus=DeclipContextStatus;
+    using PStatus=DeclipPrerequisiteStatus;
+    using Stage=DeclipPrerequisiteStage;
+    const auto exactUnits=[](double v){
+        DcReferenceExactSum total;
+        if(!total.add(v,1))return DeclipEvidenceUnits{};
+        return total.sum_units();
+    };
+    // Independent discrete recurrence, not the closed-form envelope.
+    // Small integer / 64 scenes ensure exact represented arithmetic.
+    std::size_t recurrenceCount=0;
+    for(std::size_t length=1;length<=12;++length)
+        for(int start=-3;start<=3;++start)
+            for(int slope=-2;slope<=2;++slope)
+                for(int second=-2;second<=2;++second){
+                    std::vector<double> truth(length+2);
+                    truth[0]=start/64.;truth[1]=(start+slope)/64.;
+                    for(std::size_t j=2;j<truth.size();++j)
+                        truth[j]=2*truth[j-1]-truth[j-2]+second/64.;
+                    const auto exactEnv=declip_cc1_reference(length,{truth.front(),truth.front()},
+                        {truth.back(),truth.back()},{second/64.,second/64.},length);
+                    const auto wider=declip_cc1_reference(length,{truth.front()-.125,truth.front()+.125},
+                        {truth.back()-.125,truth.back()+.125},{second/64.-.125,second/64.+.125},length);
+                    QVERIFY(exactEnv&&wider&&exactEnv->denominator==2*(length+1));
+                    QVERIFY(exactEnv->bounds.size()==length&&wider->bounds.size()==length);
+                    for(std::size_t j=0;j<length;++j){
+                        const auto expected=exactUnits(truth[j+1]*static_cast<double>(exactEnv->denominator));
+                        QVERIFY(exactEnv->bounds[j].first==expected&&exactEnv->bounds[j].second==expected);
+                        QVERIFY(declip_evidence_detail::compare(wider->bounds[j].first,expected)<=0);
+                        QVERIFY(declip_evidence_detail::compare(wider->bounds[j].second,expected)>=0);
+                    }
+                    ++recurrenceCount;
+                }
+    QCOMPARE(recurrenceCount,std::size_t{2100});
+    std::atomic<bool> cancel{true};
+    QVERIFY(!declip_cc1_reference(3,{0.,0.},{0.,0.},{0.,0.},3,&cancel));
+    QVERIFY(!declip_cc1_reference(3,{0.,0.},{0.,0.},{.1,-.1},3));
+    QVERIFY(!declip_cc1_reference(3,{0.,0.},{0.,0.},{0.,0.},2));
+    QVERIFY(!declip_cc1_reference(std::size_t{1}<<20,{0.,0.},{0.,0.},{0.,0.},std::size_t{1}<<20));
+    const auto fractional=declip_cc1_reference(2,{0.,0.},{1.,1.},{0.,0.},2);
+    QVERIFY(fractional&&fractional->denominator==6U);
+    QVERIFY(fractional->bounds[0].first==exactUnits(2.)&&fractional->bounds[1].first==exactUnits(4.));
+    const DeclipContextPremises contextPass{Gate::pass,Gate::pass,Gate::pass,Gate::pass};
+    const DeclipEvidencePremises evidencePass{Gate::pass,Gate::pass,Gate::pass,Gate::pass,Gate::pass};
+    const std::array<double,3> radii{};
+    DeclipEvidenceResult strictReceipt;
+    for(const std::uint64_t rate:{44100U,48000U,88200U,96000U,176400U,192000U}){
+        for(const std::size_t channels:{1U,2U}){
+            for(const auto polarity:{DeclipH10Polarity::positive,DeclipH10Polarity::negative}){
+                const double sign=polarity==DeclipH10Polarity::positive?1.:-1.;
+                for(int variant=0;variant<3;++variant){
+                    const double anchor=variant==0?.4375:variant==1?.5:.3125;
+                    const double curvature=variant==1?0.:-.125;
+                    std::array<double,7> selected{0.,sign*anchor,sign*.5,sign*.5,sign*.5,sign*anchor,0.};
+                    std::array<double,7> other{0.,.1,.2,.3,.4,.5,.6};
+                    const std::array<std::span<const double>,2> planes{
+                        channels==1?std::span<const double>{selected}:std::span<const double>{other},
+                        std::span<const double>{selected}};
+                    const auto tap=std::span<const std::span<const double>>{planes}.first(channels);
+                    const DeclipH10Region target{channels-1,2,5,polarity};
+                    const std::array<DeclipH10Region,1> records{target};
+                    const DeclipEvidenceInterval k{curvature,curvature};
+                    const auto result=declip_cc1_ce2_native_reference(tap,rate,records,0,1,0.,0.,k,
+                        contextPass,radii,{.5,.5},evidencePass,3,7*channels,1);
+                    QVERIFY(result.denominator==8U&&result.evidence.status==EStatus::conditional);
+                    QVERIFY(result.evidence.full_strict==(variant==0?Strict::forced:Strict::excluded));
+                    QVERIFY(result.evidence.native_premises&&result.evidence.samples.size()==3U);
+                    if(variant==0)strictReceipt=result.evidence;
+                    const auto wide=declip_cc1_ce2_native_reference(tap,rate,records,0,1,.25,.25,{-.25,.25},
+                        contextPass,radii,{.5,.5},evidencePass,3,7*channels,1);
+                    QVERIFY(wide.evidence.status==EStatus::conditional&&wide.evidence.full_strict!=Strict::forced);
+                    auto missing=contextPass;missing.anchors=Gate::unknown;
+                    const auto absent=declip_cc1_ce2_native_reference(tap,rate,records,0,1,0.,0.,k,
+                        missing,radii,{.5,.5},evidencePass,3,7*channels,1);
+                    QVERIFY(absent.evidence.status==EStatus::withheld&&!absent.evidence.full_strict);
+                    auto missingEvidence=evidencePass;missingEvidence.binding=Gate::unknown;
+                    const auto unknownResult=declip_cc1_ce2_native_reference(tap,rate,records,0,1,0.,0.,k,
+                        contextPass,radii,{.5,.5},missingEvidence,3,7*channels,1);
+                    QVERIFY(unknownResult.evidence.status==EStatus::withheld&&!unknownResult.evidence.full_strict);
+                    QVERIFY(declip_cc1_native_reference(tap,rate,records,0,0,0.,0.,k,contextPass,3,7*channels,1).status==CStatus::unavailable);
+                    const std::array<DeclipH10Region,2> blocked{{{channels-1,0,2,polarity},target}};
+                    QVERIFY(declip_cc1_native_reference(tap,rate,blocked,1,4,0.,0.,k,contextPass,3,7*channels,2).status==CStatus::unavailable);
+                    const std::array<DeclipH10Region,2> rightBlocked{{target,{channels-1,5,7,polarity}}};
+                    QVERIFY(declip_cc1_native_reference(tap,rate,rightBlocked,0,4,0.,0.,k,contextPass,3,7*channels,2).status==CStatus::unavailable);
+                    const std::array<DeclipH10Region,2> unordered{{target,{channels-1,0,2,polarity}}};
+                    QVERIFY(declip_cc1_native_reference(tap,rate,unordered,0,1,0.,0.,k,contextPass,3,7*channels,2).status==CStatus::invalid);
+                    if(channels==2){
+                        const std::array<DeclipH10Region,2> cross{{{0,0,7,polarity},target}};
+                        QVERIFY(declip_cc1_native_reference(tap,rate,cross,1,1,0.,0.,k,contextPass,3,7*channels,2).status==CStatus::conditional);
+                        other[0]=std::numeric_limits<double>::quiet_NaN();
+                    }else selected[0]=std::numeric_limits<double>::quiet_NaN();
+                    QVERIFY(declip_cc1_native_reference(tap,rate,records,0,1,0.,0.,k,contextPass,3,7*channels,1).status==CStatus::invalid);
+                }
+            }
+        }
+    }
+    const DeclipPrerequisiteInput all{{Gate::pass,Gate::pass,Gate::pass,Gate::pass,Gate::pass,Gate::pass},
+        false,false,Gate::pass,Gate::pass,Gate::pass,Gate::pass,Gate::pass};
+    constexpr std::array<Gate,3> gates{Gate::pass,Gate::fail,Gate::unknown};
+    constexpr std::array<Stage,6> firstStages{Stage::source_resolution,Stage::source_global,Stage::dependency,
+        Stage::freshness,Stage::configuration,Stage::carrier};
+    for(std::size_t code=0;code<729;++code){
+        auto input=all;
+        auto digits=code;
+        std::optional<std::size_t> first;
+        for(std::size_t j=0;j<6;++j){
+            input.preflight[j]=gates[digits%3];digits/=3;
+            if(!first&&input.preflight[j]!=Gate::pass)first=j;
+        }
+        for(const bool neutral:{false,true}){
+            input.amount_zero=neutral;
+            const auto outcome=declip_cc2_prerequisites(input,strictReceipt);
+            if(first){
+                QVERIFY(outcome.blocked_at==firstStages[*first]);
+                QVERIFY(outcome.status==(input.preflight[*first]==Gate::fail?PStatus::failed:PStatus::withheld));
+            }else QVERIFY(outcome.status==(neutral?PStatus::validated_neutral:PStatus::conditional_prerequisites_met));
+        }
+    }
+    constexpr std::array<Stage,5> laterStages{Stage::authorization,Stage::duration,Stage::policy,
+        Stage::full_strict_evidence,Stage::policy_assessment};
+    for(std::size_t code=0;code<243;++code){
+        auto input=all;auto digits=code;
+        const std::array<Gate*,5> fields{&input.authorization,&input.duration,&input.policy,
+            &input.independent_evidence,&input.policy_assessment};
+        std::optional<std::size_t> first;
+        for(std::size_t j=0;j<fields.size();++j){
+            *fields[j]=gates[digits%3];digits/=3;
+            if(!first&&*fields[j]!=Gate::pass)first=j;
+        }
+        const auto outcome=declip_cc2_prerequisites(input,strictReceipt);
+        if(first){
+            QVERIFY(outcome.blocked_at==laterStages[*first]);
+            QVERIFY(outcome.status==(*fields[*first]==Gate::fail?PStatus::failed:PStatus::withheld));
+        }else QVERIFY(outcome.status==PStatus::conditional_prerequisites_met);
+        input.valid_empty=true;
+        QVERIFY(declip_cc2_prerequisites(input,{}).status==PStatus::validated_neutral);
+    }
+    auto absentReceipt=strictReceipt;absentReceipt.native_premises.reset();
+    auto invalidAssessment=all;invalidAssessment.policy_assessment=static_cast<Gate>(99);
+    const auto withheld=declip_cc2_prerequisites(invalidAssessment,absentReceipt);
+    QVERIFY(withheld.status==PStatus::withheld&&withheld.blocked_at==Stage::full_strict_evidence);
+    auto notForced=strictReceipt;notForced.full_strict=Strict::possible;
+    QVERIFY(declip_cc2_prerequisites(all,notForced).status==PStatus::withheld);
+    QVERIFY(declip_cc2_prerequisites(all,strictReceipt,&cancel).status==PStatus::invalid);
+}
 
 void ParametricEqTest::declipConditionalEvidenceReference()
 {
