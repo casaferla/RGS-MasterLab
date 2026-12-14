@@ -366,6 +366,7 @@ public:
             // are bound and no Play occurs until exact protection passes.
             const auto observed=audition_snapshot();
             if(!observed||!observed.value()->finite_device||
+               !observed.value()->finite_device->well_formed()||
                observed.value()->finite_device->installation!=auditionToken_||
                observed.value()->finite_device->common_gain!=readback.common_gain()||
                observed.value()->transport.state!=core::PlaybackState::STOPPED){
