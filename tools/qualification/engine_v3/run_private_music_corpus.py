@@ -325,6 +325,20 @@ def selftest_common_anchor():
     print("V3_COMMON_ANCHOR_SELFTEST_OK")
 
 
+def parse_near_neutral_init(report, case):
+    data = rows(report, "V3_NEAR_NEUTRAL_INIT", case)
+    require(len(data) == 1, "missing or duplicate near-neutral initialization")
+    r = data[0]
+    expected = {"gain_db": 0.0, "ratio": 1.0, "side_db": 0.0,
+                "peq_db": 0.0, "deq_range_db": -0.01,
+                "ts_attack_db": 0.0, "ts_sustain_db": 0.0}
+    require(r.get("policy") == "near_neutral_v1" and
+            all(finite(r, k) == v for k, v in expected.items()),
+            "unexpected near-neutral initialization policy")
+    return {"policy": r["policy"], **expected,
+            "scope": "shared_fixed_and_anchor_feasibility_not_full_automatch"}
+
+
 def parse_report(report, profile, external_expected=False):
     case, selector, cap = PROFILES[profile]
     require("Maximum amount of warnings exceeded" not in report, "truncated report")
@@ -349,7 +363,10 @@ def parse_report(report, profile, external_expected=False):
     cost_valid = int(gate[0]["cost_valid"])
     require(cost_valid in (0, 1), "invalid Fixed cost validity flag")
     eligible = bool(cost_valid and all(corrective.values()))
-    result = {"profile": profile, "cap": cap, **frames,
+    init = parse_near_neutral_init(report, case)
+    fixed_cost = rows(report, "V3_NEAR_NEUTRAL_FIXED", case)
+    require(len(fixed_cost) == int(eligible), "near-neutral Fixed diagnostic count")
+    result = {"profile": profile, "cap": cap, **frames, "initialization": init,
               "fixed": {"corrective": corrective, "cost_status": cost_status,
                         "cost_valid": bool(cost_valid)},
               "external_observation": parse_external(report, case, external_expected),
@@ -360,6 +377,8 @@ def parse_report(report, profile, external_expected=False):
         require(not eligible and not matches and not domains, "inconsistent Fixed refusal")
         return {**result, "status": "fixed_unavailable"}
     require(eligible, "comparison without eligible Fixed")
+    result["fixed"]["balanced"] = finite(fixed_cost[0], "Jbalanced")
+    result["fixed"]["domains"] = {k: finite(fixed_cost[0], k) for k in "TDSL"}
     require(len(matches) == 2 and {r["engine"] for r in matches} == {"V2", "V3"},
             "missing or duplicate comparison")
     engines = {}
@@ -572,12 +591,22 @@ def selftest_summary():
             return "\n".join([
                 f"PASS : v3NativeJointKnownGainCompressor({selector})",
                 f"V3_PRIVATE_MUSIC_INPUT case={case} prepared_frames=864000 reference_frames=864000",
+                f"V3_NEAR_NEUTRAL_INIT case={case} policy=near_neutral_v1 gain_db=0 ratio=1 side_db=0 peq_db=0 deq_range_db=-0.01 ts_attack_db=0 ts_sustain_db=0",
+                *([f"V3_NEAR_NEUTRAL_FIXED case={case} Jbalanced=1 T=1 D=1 S=1 L=1"] if valid and tonal else []),
                 f"V3_STEREO_ACTUATOR_GATE case={case} dynamics=1 stereo=1 loudness=1 cost_status=2 cost_valid={valid}",
                 f"V3_ALL_DOMAIN_GATE case={case} tonal={tonal}",
                 f"V3_STEREO_ACTUATOR case={case} unavailable=fixed"])
         for valid, tonal in ((0, 1), (1, 0), (0, 0)):
             require(parse_report(fake(valid, tonal), profile)["status"] == "fixed_unavailable",
                     "valid refusal parser selftest")
+        for bad in (fake(0, 1).replace("ratio=1 side_db", "ratio=1.5 side_db"),
+                    fake(0, 1).replace("V3_NEAR_NEUTRAL_INIT", "OLD_INIT")):
+            try:
+                parse_report(bad, profile)
+            except ValueError:
+                pass
+            else:
+                raise ValueError("unattested or inconsistent initialization accepted")
         try:
             parse_report(fake(1, 1), profile)
         except ValueError as exc:
