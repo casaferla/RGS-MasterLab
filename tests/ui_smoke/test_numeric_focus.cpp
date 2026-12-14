@@ -1650,6 +1650,11 @@ Window {
     window->show();
     QCOMPARE(ribbon->property("pageCount").toInt(),0);
     QVERIFY(!invoke("listen"));
+    const auto viewport=window->findChild<QQuickItem*>(QStringLiteral("autoHealEventViewport"));
+    const auto action=window->findChild<QQuickItem*>(QStringLiteral("autoHealRibbonAuditionAction"));
+    QVERIFY(viewport&&action);
+    QTRY_COMPARE(viewport->height(),194.0);
+    QVERIFY(!action->isVisible());
     QVariantMap snapshot{
         {QStringLiteral("ownerKey"),QStringLiteral("9007199254740997:101")},
         {QStringLiteral("revisionKey"),QStringLiteral("2")},
@@ -1669,12 +1674,13 @@ Window {
     snapshot.insert(QStringLiteral("stage"),QStringLiteral("applied"));
     QVERIFY(publish());
     QTRY_COMPARE(ribbon->property("pageCount").toInt(),1);
+    // QQuickLayout applies geometry during polish, independently of Image.Ready.
+    // Require the real action and exact reserved viewport before accepting the plate.
+    QTRY_VERIFY(ribbon->property("canRequestAudition").toBool()&&action->isVisible());
+    QTRY_COMPARE(viewport->height(),168.0);
     QTRY_VERIFY(body()&&body()->isVisible());
     QCOMPARE(body()->width(),393.0);
     QCOMPARE(body()->height(),118.0);
-    const auto viewport=window->findChild<QQuickItem*>(QStringLiteral("autoHealEventViewport"));
-    QVERIFY(viewport);
-    QCOMPARE(viewport->height(),168.0);
     QVariant viewportMetrics;
     QVERIFY(QMetaObject::invokeMethod(ribbon,"viewportMetrics",Q_RETURN_ARG(QVariant,viewportMetrics)));
     QVERIFY(viewportMetrics.toString().contains(QStringLiteral("\"navigationBudget\":26")));
@@ -1683,8 +1689,8 @@ Window {
     QCOMPARE(window->property("request").toString(),
         QStringLiteral("9007199254740997:101/2/9007199254740993"));
     window->resize(511,352);
+    QTRY_COMPARE(viewport->height(),326.0);
     QTRY_VERIFY(body()&&body()->isVisible()&&body()->width()==491.0&&body()->height()==276.0);
-    QCOMPARE(viewport->height(),326.0);
     window->resize(410,190);
     QTRY_VERIFY(body()&&!body()->isVisible());
     window->resize(511,352);
@@ -1707,6 +1713,8 @@ Window {
     QVERIFY(publish());
     QTRY_COMPARE(ribbon->property("pageCount").toInt(),0);
     QVERIFY(!invoke("cancel"));
+    QTRY_VERIFY(!action->isVisible());
+    QTRY_COMPARE(viewport->height(),352.0);
     window->close();
 
     // Same native presentation slot in the dockable editor, not a
