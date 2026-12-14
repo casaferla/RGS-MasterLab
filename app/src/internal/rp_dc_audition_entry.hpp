@@ -300,18 +300,22 @@ public:
     RpDcProductInterventionOwner(ProjectSessionViewModel& project,Repair::Selector& selector,
         const SourceSelectionViewModel& source,const Repair::Fanout& fanout,
         RpProductRawSession& resources,PlaybackTransportViewModel& transport,
-        std::function<bool()> sharedAdmission)
+        std::function<bool()> sharedAdmission,
+        std::shared_ptr<std::atomic<bool>> activity=std::make_shared<std::atomic<bool>>(false))
         :project_(project),transport_(transport),sharedAdmission_(std::move(sharedAdmission)),
+         activity_(activity?std::move(activity):std::make_shared<std::atomic<bool>>(false)),
          repair_(selector,source,fanout,resources),
          review_(project,selector,source,fanout,resources,transport,
              [this]{return !operation_&&!repair_pending()&&admitted();}){}
     RpDcProductInterventionOwner(const RpDcProductInterventionOwner&)=delete;
     RpDcProductInterventionOwner& operator=(const RpDcProductInterventionOwner&)=delete;
+    // Consumers retain only the read-only activity signal, never this owner.
+    [[nodiscard]] std::shared_ptr<const std::atomic<bool>> activity_signal()const noexcept{return activity_;}
     [[nodiscard]] bool repair_pending()const noexcept{
         return repair_.busy()||repair_.state()==Repair::State::ready;
     }
     [[nodiscard]] bool worker_busy()const noexcept{return repair_.busy();}
-    [[nodiscard]] bool busy()const noexcept{return operation_||repair_pending()||review_.busy();}
+    [[nodiscard]] bool busy()const noexcept{return dispatching_||operation_||repair_pending()||review_.busy();}
     [[nodiscard]] const Repair& repair_status()const noexcept{return repair_;}
     [[nodiscard]] const Review& review_status()const noexcept{return review_;}
     [[nodiscard]] bool prepare(const dsp::DcCorrectionParameters& parameters,
@@ -319,16 +323,18 @@ public:
         Repair::Profile profile,bool companion,std::optional<Ledger::Sample> sample,
         Ledger::Clock::time_point now){
         if(!owner()||busy()||!explicitChoice||!admitted()||!transport_idle())return false;
+        Dispatch dispatch{*this};
         Scope active{operation_};
         return repair_.start(parameters,scope,block,true,true,profile,companion,sample,now);
     }
     [[nodiscard]] core::Status confirm(const Offer& offer,bool explicitChoice,
         std::optional<Receipt>* receipt=nullptr){
         if(receipt)receipt->reset();
-        if(!owner()||operation_||review_.busy()||!explicitChoice||!admitted()||
+        if(!owner()||dispatching_||operation_||review_.busy()||!explicitChoice||!admitted()||
            !transport_idle()||!repair_.matches_offer(offer))
             return core::Status::failure(core::Error{core::ErrorCode::InvalidState,
                 "AH_DC_PRODUCT_CONFIRM_NOT_ADMITTED"});
+        Dispatch dispatch{*this};
         Scope active{operation_};
         std::optional<Receipt> issued;
         const auto result=RpOrdinaryProjectCommit::commit(project_,repair_,offer,true,&issued);
@@ -340,7 +346,8 @@ public:
         return result;
     }
     [[nodiscard]] bool discard_offer(){
-        if(!owner()||operation_||review_.busy()||!repair_pending())return false;
+        if(!owner()||dispatching_||operation_||review_.busy()||!repair_pending())return false;
+        Dispatch dispatch{*this};
         Scope active{operation_};repair_.discard();return true;
     }
     [[nodiscard]] bool listen(const QString& ownerKey,const QString& revisionKey,
@@ -348,16 +355,20 @@ public:
         ah_insight::Id marginAfter,core::FrameCount block,
         offline::ProcessingProfile profile,std::optional<Ledger::Sample> sample,
         Ledger::Clock::time_point now){
-        if(!owner()||operation_||repair_pending())return false;
+        if(!owner()||dispatching_||operation_||repair_pending()||review_.busy())return false;
+        Dispatch dispatch{*this};
         return review_.start(ownerKey,revisionKey,instanceKey,explicitChoice,
             marginBefore,marginAfter,block,profile,sample,now);
     }
     [[nodiscard]] bool cancel_listen(const QString& ownerKey,const QString& revisionKey,
         const QString& instanceKey){
-        return owner()&&!operation_&&review_.cancel(ownerKey,revisionKey,instanceKey);
+        if(!owner()||dispatching_||operation_||!review_.busy())return false;
+        Dispatch dispatch{*this};
+        return review_.cancel(ownerKey,revisionKey,instanceKey);
     }
     bool poll(){
-        if(!owner()||operation_)return false;
+        if(!owner()||dispatching_||operation_)return false;
+        Dispatch dispatch{*this};
         bool changed=false;
         if(repair_pending()&&(!admitted()||!transport_idle())){
             repair_.discard();
@@ -367,6 +378,19 @@ public:
         return review_.poll()||changed;
     }
 private:
+    // Publish before any synchronous Qt callback can reenter a competing
+    // endpoint. Release only after the actual ready/worker/review state
+    // has been read back. This flag is NOT the owner's own live admission.
+    struct Dispatch final{
+        RpDcProductInterventionOwner& self;
+        explicit Dispatch(RpDcProductInterventionOwner& s):self(s){
+            self.dispatching_=true;self.activity_->store(true,std::memory_order_release);
+        }
+        ~Dispatch(){
+            self.dispatching_=false;
+            self.activity_->store(self.busy(),std::memory_order_release);
+        }
+    };
     struct Scope final{bool& flag;explicit Scope(bool& f):flag(f){flag=true;}~Scope(){flag=false;}};
     [[nodiscard]] bool owner()const noexcept{
         return QThread::currentThread()==project_.thread()&&QThread::currentThread()==transport_.thread();
@@ -380,6 +404,8 @@ private:
     ProjectSessionViewModel& project_;
     PlaybackTransportViewModel& transport_;
     std::function<bool()> sharedAdmission_;
+    std::shared_ptr<std::atomic<bool>> activity_;
+    bool dispatching_{false};
     bool operation_{false};
     Repair repair_;
     Review review_;
