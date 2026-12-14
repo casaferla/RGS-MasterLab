@@ -359,8 +359,18 @@ public:
         std::unique_ptr<IPlaybackOutput> output,DeviceSampleFormat sampleFormat,
         core::SampleRate actualDeviceRate,core::FrameRange loop,
         core::AlternatingLoopClock::Arm initial,bool automatic=true);
+    struct InterventionPolicyReadback final {
+        std::optional<core::AlternatingLoopClock::Arm> consumedArm;
+        bool automatic{true}; // accepted scheduling policy, not optimistic audible state
+        bool pending{false}; // latest policy has not yet reached consumed output
+    };
+    [[nodiscard]] InterventionPolicyReadback intervention_policy_readback() const noexcept;
     [[nodiscard]] std::optional<core::AlternatingLoopClock::Arm>
     intervention_consumed_arm() const noexcept;
+    // UI-semantic commands recheck the native consumed arm and reject
+    // pending/stale intent; no GUI-timer or speculative queue rewrite.
+    [[nodiscard]] core::Status set_intervention_automatic(bool automatic);
+    [[nodiscard]] core::Status toggle_intervention_arm(core::AlternatingLoopClock::Arm requested);
     // Future blocks only; immutable queued bytes keep their old arm.
     [[nodiscard]] core::Status set_intervention_policy(
         bool automatic,core::AlternatingLoopClock::Arm requested);
