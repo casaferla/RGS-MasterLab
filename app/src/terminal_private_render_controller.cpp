@@ -130,6 +130,11 @@ bool TerminalPrivateRenderController::remember_existing_original_q0_folder(
     set_original_q0_fir_root(candidate);
     return privateOriginalFirFamilyReady_;
 }
+void TerminalPrivateRenderController::bind_rp_intervention_activity(
+    std::shared_ptr<const std::atomic<bool>> activity)
+{
+    if(QThread::currentThread()==thread())rpInterventionActivity_=std::move(activity);
+}
 void TerminalPrivateRenderController::bind_rp_diagnostic_activity(
     std::shared_ptr<const std::atomic<bool>> activity)
 {
@@ -148,7 +153,8 @@ core::Status TerminalPrivateRenderController::request_private(core::SampleRate r
         return core::Status::failure(core::Error{
             core::ErrorCode::InvalidState,
             "M18_RENDER_PREPARE_REQUIRES_QT_OWNER_THREAD"});
-    if(rpDiagnosticActivity_&&rpDiagnosticActivity_->load(std::memory_order_acquire))
+    if((rpDiagnosticActivity_&&rpDiagnosticActivity_->load(std::memory_order_acquire))||
+       (rpInterventionActivity_&&rpInterventionActivity_->load(std::memory_order_acquire)))
         return core::Status::failure(core::Error{
             core::ErrorCode::InvalidState,"RP_DIAGNOSTIC_RENDER_BUSY"});
     // First authorization BEFORE clearing the M17 stage, advancing the
