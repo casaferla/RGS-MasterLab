@@ -85,6 +85,7 @@ public:
         return privateOriginalFirFamilyReady_;
     }
     // Internal Product composition, independent of persisted parameters.
+    void bind_rp_intervention_activity(std::shared_ptr<const std::atomic<bool>> activity);
     void bind_rp_diagnostic_activity(std::shared_ptr<const std::atomic<bool>> activity);
     // Includes a cancelled worker that has not drained, regardless of UI state.
     [[nodiscard]] bool native_work_outstanding() const;
@@ -176,6 +177,7 @@ private:
     QString error_;
     std::optional<core::Error> lastError_;
     std::shared_ptr<const std::atomic<bool>> rpDiagnosticActivity_;
+    std::shared_ptr<const std::atomic<bool>> rpInterventionActivity_;
     std::atomic<bool> workerActive_{false};
     mutable std::mutex mutex_;
     std::condition_variable cv_;
