@@ -103,7 +103,17 @@ public:
         clear();(void)resources_.collect();state_=State::idle;
     }
     bool poll(bool ownerAllows,bool transportIdle){
-        if(!owner()||committing_||auditionToken_)return false;
+        if(!owner()||committing_)return false;
+        if(auditionToken_){
+            // The paired sink is intentionally not an idle transport.
+            // Live owner revocation is sticky; make one protective
+            // retirement attempt, then require explicit Stop to retry.
+            if(audition_context_current(ownerAllows))return false;
+            auditionPermissionLost_=true;
+            if(returnState_==ReturnState::refused)return false;
+            (void)end_audition(false);
+            return true;
+        }
         const auto previous=state_;
         if(future_.valid()&&(!ownerAllows||!transportIdle)){
             // Once lost, the permission for a pending return cannot be
@@ -178,7 +188,7 @@ public:
     // The receipt is private, single-use, and never an export consent.
     [[nodiscard]] core::Status park_previous_audition(bool explicitChoice,bool ownerAllows)
     {
-        if(!owner()||busy()||state_!=State::idle||previousAudition_||
+        if(!owner()||busy()||state_==State::ready||previousAudition_||
            !explicitChoice||!ownerAllows||!fanout_.can_install_full_product_guards()||
            project_.source_!=&source_||project_.playback_!=selector_.playback_||
            !project_.region_||project_.region_->thread()!=owner_||
@@ -219,6 +229,7 @@ public:
         if(!previous_route_current(receipt))
             return audition_failure("AH_PAIR_ROUTE_PARK_READBACK");
         previousAudition_=std::move(receipt);
+        clear();(void)resources_.collect();state_=State::idle;
         returnState_=ReturnState::none;
         return core::Status::success();
     }
@@ -298,6 +309,7 @@ public:
             auditionToken_=*installed.value();
             auditionIdentity_=ah_insight::AuditionSelectorIdentity{
                 pair->owner(),pair->instance(),epoch->epoch,auditionToken_};
+            auditionPermissionLost_=false;
             returnState_=ReturnState::none;
             return core::Status::success();
         }catch(...){return audition_failure("AH_PAIR_INSTALL_FAILED");}
@@ -316,7 +328,7 @@ public:
         const auto& value=*snapshot.value();
         return ah_insight::project_audition_selector(*auditionIdentity_,
             value.transport.state,value.consumed_arm,value.automatic,value.policy_pending,
-            audition_context_current(ownerAllows));
+            returnState_!=ReturnState::refused&&audition_context_current(ownerAllows));
     }
     [[nodiscard]] core::Status control_audition_for_keys(
         const QString& ownerKey,const QString& sessionKey,AuditionRequest request,bool ownerAllows)
@@ -354,6 +366,8 @@ public:
             return audition_failure("AH_PAIR_NO_CURRENT_SESSION");
         if(request.action==AuditionAction::STOP||request.action==AuditionAction::RETIRE)
             return end_audition(ownerAllows);
+        if(returnState_==ReturnState::refused)
+            return audition_failure("AH_PAIR_RETIRE_RETRY_REQUIRED");
         if(!audition_context_current(ownerAllows)){
             const auto closed=end_audition(false);
             return closed?audition_failure("AH_PAIR_OWNER_STALE"):closed;
@@ -366,6 +380,7 @@ public:
         // Retirement is always permitted for the exact sink, even when
         // live admission was revoked. Return to the ordinary device is not.
         const bool mayReturn=audition_context_current(ownerAllows);
+        if(!mayReturn)auditionPermissionLost_=true;
         const auto retired=retire_audition_only();
         if(!retired){returnState_=ReturnState::refused;return retired;} // keep exact sink
         if(!mayReturn){
@@ -415,7 +430,7 @@ private:
             selector_.playback_->service_.get()==auditionPlayback_;
     }
     [[nodiscard]] bool audition_context_current(bool ownerAllows)const{
-        return ownerAllows&&audition_service_current()&&candidate_&&completed_&&
+        return ownerAllows&&!auditionPermissionLost_&&audition_service_current()&&candidate_&&completed_&&
             history_.current()&&candidate_->current(selector_,source_,fanout_,
                 projection_,*completed_,true);
     }
@@ -493,6 +508,7 @@ private:
     bool returnPermission_{false};
     WindowsPlayback* auditionPlayback_{nullptr};
     std::uint64_t auditionToken_{0};
+    bool auditionPermissionLost_{false};
     std::optional<ah_insight::AuditionSelectorIdentity> auditionIdentity_;
     std::optional<PreviousAudition> previousAudition_;
     std::optional<Candidate> candidate_;
