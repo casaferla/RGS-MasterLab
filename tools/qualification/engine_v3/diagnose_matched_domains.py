@@ -271,6 +271,56 @@ def compare_selective_arm(report, full, selective):
             "v2_full":records[full,"V2"],"v3_full":records[full,"V3"],
             "v2_selective":records[selective,"V2"],"v3_selective":records[selective,"V3"]}
 
+def verify_iso_research(report, case, cap):
+    def one(marker):
+        records = native_rows(report, marker, case)
+        require(len(records) == 1, "missing or duplicate iso record")
+        return records[0]
+    policy, end = one("V3_ISO_POLICY"), one("V3_ISO_END")
+    target, anchor, tolerance = (number(policy, k) for k in ("target_lufs", "anchor_tds", "tolerance_lu"))
+    require(tolerance == 0.05 and anchor >= 0.0, "iso policy")
+    native = parse_v3_trace(report, case, cap)
+    trials = native_rows(report, "V3_ISO_TRIAL", case)
+    require(len(trials) == len(native["trials"]) and
+            [int(r["trial"]) for r in trials] == list(range(len(trials))), "iso trial accounting")
+    eligible = []
+    for r, observation in zip(trials, native["trials"]):
+        admitted, in_level = (int(r[k]) for k in ("native_admitted", "in_level"))
+        level, tds = float(r["actual_lufs"]), float(r["tds"])
+        require(admitted in (0, 1) and in_level in (0, 1) and
+                bool(admitted) == observation["admitted"] and
+                bool(in_level) == (math.isfinite(level) and abs(level-target) <= tolerance),
+                "iso native admission or level mismatch")
+        if admitted and in_level:
+            require(math.isfinite(tds) and tds >= 0.0, "iso candidate cost")
+            eligible.append((tds, int(r["trial"])))
+    require(eligible and eligible[0] == (anchor, 0), "iso anchor mismatch")
+    best_tds, best_index = min(eligible)
+    selected, verified = int(end["selected"]), int(end["verified"])
+    require(selected == native["selected_index"] and bool(verified) == native["verified"]
+            and verified in (0, 1), "iso terminal mismatch")
+    if best_tds+1e-12 < anchor:
+        require(selected >= 0 and any(i == selected and math.isclose(t, best_tds, rel_tol=1e-10, abs_tol=1e-10)
+                                      for t, i in eligible), "iso selection not minimum eligible TDS")
+    else:
+        require(selected == -1 and not verified, "iso selection without TDS improvement")
+    if verified:
+        require(abs(number(end, "fresh_lufs")-target) <= tolerance and
+                number(end, "fresh_tds") < anchor, "iso fresh verification")
+    nomination = native_rows(report, "V3_ISO_NOMINATION", case)
+    require(len(nomination) == int(native["nomination"] is not None), "iso nomination count")
+    if nomination:
+        n = nomination[0]
+        require(abs(number(n,"predicted_lufs")-target) <= tolerance and
+                number(n,"predicted_tds") < number(n,"best_tds"), "iso projected constraint")
+    return {"case":case,"target_lufs":target,"anchor_tds":anchor,"eligible":len(eligible),
+            "claims":len(trials),"selected":selected,"verified":bool(verified),
+            "best_measured_tds":best_tds,
+            "fresh_lufs":number(end,"fresh_lufs") if verified else None,
+            "fresh_tds":number(end,"fresh_tds") if verified else None,
+            "scope":"iso_anchor_research_v3_only_v2_unconstrained"}
+
+
 def main():
     report = Path(sys.argv[1]).read_text(encoding="utf-8-sig")
     rows = parse(report)
@@ -284,6 +334,9 @@ def main():
             {"case": case, **common}, sort_keys=True, allow_nan=False))
         print("V3_V2_NATIVE_TRACE_DIAGNOSTIC " + json.dumps(
             {"case": case, **v2_trace}, sort_keys=True, allow_nan=False))
+    for case, cap in ((982003999,10),(1049112863,8)):
+        print("V3_ISO_RESEARCH_DIAGNOSTIC " + json.dumps(
+            verify_iso_research(report, case, cap), sort_keys=True, allow_nan=False))
     for case in (445133087, 512241951):
         fixed = native_rows(report, "V3_NEAR_NEUTRAL_FIXED", case)
         matches = native_rows(report, "V3_V2_MATCHED_REFINEMENT", case)
