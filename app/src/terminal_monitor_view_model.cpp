@@ -221,9 +221,13 @@ bool TerminalMonitorViewModel::monitor_controllable() const noexcept
         ||current==QStringLiteral("MEASURED_DEVICE_PAUSED")
         ||current==QStringLiteral("MEASURED_DEVICE_INSTALLED_STOPPED");
 }
+void TerminalMonitorViewModel::bind_rp_intervention_activity(std::shared_ptr<const std::atomic<bool>> activity)
+{
+    if(QThread::currentThread()==thread())rpInterventionActivity_=std::move(activity);
+}
 bool TerminalMonitorViewModel::can_prepare() const noexcept
 {
-    return session_->status()==QStringLiteral("IDLE") && !monitor_exclusive();
+    return !rp_intervention_active()&&session_->status()==QStringLiteral("IDLE") && !monitor_exclusive();
 }
 bool TerminalMonitorViewModel::can_prepare_offline() const noexcept
 {
@@ -262,7 +266,7 @@ bool TerminalMonitorViewModel::can_install() const noexcept
     // Cancel only invalidates the transaction; the prior FIR worker may
     // still be draining. Never show a clickable Listen command until it has
     // actually exited. The queued completion below re-notifies QML.
-    if(monitorPreparing_
+    if(rp_intervention_active()||monitorPreparing_
        ||asyncWorkerRunning_.load(std::memory_order_acquire))
         return false;
     const auto status=session_->status();
