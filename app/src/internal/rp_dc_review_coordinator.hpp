@@ -42,7 +42,7 @@ public:
         if(future_.valid())future_.wait();
     }
     [[nodiscard]] State state()const noexcept{return state_;}
-    [[nodiscard]] bool busy()const noexcept{return future_.valid()||committing_||auditionToken_!=0||returnState_==ReturnState::draining;}
+    [[nodiscard]] bool busy()const noexcept{return future_.valid()||committing_||bindingTransport_||auditionToken_!=0||returnState_==ReturnState::draining;}
     [[nodiscard]] bool has_continuation()const noexcept{return bool(continuation_);}
     [[nodiscard]] ReturnState return_state()const noexcept{return returnState_;}
     [[nodiscard]] bool start(const History::Plan& plan,const Candidate::Receipt* initial,
@@ -106,7 +106,7 @@ public:
         clear();(void)resources_.collect();state_=State::idle;
     }
     bool poll(bool ownerAllows,bool transportIdle){
-        if(!owner()||committing_)return false;
+        if(!owner()||committing_||bindingTransport_)return false;
         if(auditionToken_){
             // The paired sink is intentionally not an idle transport.
             // Live owner revocation is sticky; make one protective
@@ -171,7 +171,7 @@ public:
     // Stop/Cancel before the paired sink is installed, or while the
     // worker is preparing. Success while DRAINING means accepted only.
     [[nodiscard]] core::Status cancel_and_return(bool ownerAllows){
-        if(!owner()||committing_)return audition_failure("AH_PAIR_CANCEL_WRONG_OR_BUSY_OWNER");
+        if(!owner()||committing_||bindingTransport_)return audition_failure("AH_PAIR_CANCEL_WRONG_OR_BUSY_OWNER");
         if(auditionToken_)return end_audition(ownerAllows);
         if(returnState_==ReturnState::draining){
             returnPermission_=returnPermission_&&ownerAllows;
@@ -335,9 +335,11 @@ public:
     // waveform. Admission must be a live predicate, never the boolean
     // that happened to be true at installation time.
     [[nodiscard]] core::Status bind_existing_transport(std::function<bool()> liveAdmission){
-        if(!owner()||committing_||!auditionToken_||workerRetired_||transportLease_||
+        if(!owner()||committing_||bindingTransport_||!auditionToken_||workerRetired_||transportLease_||
            !liveAdmission||!audition_service_current())
             return audition_failure("AH_PAIR_TRANSPORT_BIND_CONTEXT");
+        bindingTransport_=true;
+        struct Reset final {bool& flag;~Reset(){flag=false;}} reset{bindingTransport_};
         try{
             liveAdmission_=std::move(liveAdmission);
             if(!live_admission()) {liveAdmission_={};return audition_failure("AH_PAIR_TRANSPORT_ADMISSION");}
@@ -392,7 +394,7 @@ public:
         return control_audition_for_keys(ownerKey,sessionKey,request,ownerAllows);
     }
     [[nodiscard]] core::Status control_audition(AuditionRequest request,bool ownerAllows){
-        if(!owner()||committing_||!auditionToken_||!audition_service_current())
+        if(!owner()||committing_||bindingTransport_||!auditionToken_||!audition_service_current())
             return audition_failure("AH_PAIR_NO_CURRENT_SESSION");
         if(request.action==AuditionAction::STOP||request.action==AuditionAction::RETIRE)
             return end_audition(ownerAllows);
@@ -405,7 +407,7 @@ public:
         return auditionPlayback_->control_intervention_if_owned(auditionToken_,request);
     }
     [[nodiscard]] core::Status end_audition(bool ownerAllows=true){
-        if(!owner()||committing_)return audition_failure("AH_PAIR_WRONG_OR_BUSY_OWNER");
+        if(!owner()||committing_||bindingTransport_)return audition_failure("AH_PAIR_WRONG_OR_BUSY_OWNER");
         if(!auditionToken_)return core::Status::success();
         // Retirement is always permitted for the exact sink, even when
         // live admission was revoked. Return to the ordinary device is not.
@@ -584,6 +586,7 @@ private:
     const QThread* owner_=QThread::currentThread();
     State state_{State::idle};
     bool committing_{};
+    bool bindingTransport_{false};
     ReturnState returnState_{ReturnState::none};
     bool returnPermission_{false};
     WindowsPlayback* auditionPlayback_{nullptr};
