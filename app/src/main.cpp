@@ -41,6 +41,7 @@
 #include "internal/m18_product_complete_binding.hpp"
 #include "internal/rp_product_raw_session.hpp"
 #include "internal/rp_dc_reopen_source_dispatch.hpp"
+#include "internal/rp_dc_audition_entry.hpp"
 #include "rp_dc_analysis_view_model.hpp"
 #include "internal/rp_dehum_h1_projection.hpp"
 #include "rp_dehum_h1_readout_view_model.hpp"
@@ -1556,6 +1557,34 @@ int main(int argc, char* argv[])
                 !m18ExportViewModel.export_in_progress()&&
                 rgsml::app::offline::transport_idle_for_concurrency(playbackTransport.playback_snapshot());
         }};
+    // Native intervention composition only. No UI correction or consent
+    // entry until reverse exclusion against all Product owners is wired.
+    // In particular, do not use transport-idle in this shared predicate:
+    // the existing paired A/B owner must retain admission while playing.
+    rgsml::app::internal::RpDcProductInterventionOwner rpDcIntervention{
+        projectSession,auditionSelector,sourceSelection,m18Fanout,rpRawSession,playbackTransport,
+        [&,rpRawPreview]{
+            return rpRawPreview&&!projectSession.degraded()&&
+                !projectSession.is_committing_project_open()&&
+                !rpDcCoordinator.busy()&&!rpH1Coordinator.busy()&&!m21AnalysisCoordinator.busy()&&
+                !autoMatchViewModel.busy()&&!autoMatchViewModel.can_adopt()&&
+                !autoMatchViewModel.transfer_ready()&&!autoMatchViewModel.transfer_listening()&&
+                !m18ExportViewModel.export_in_progress()&&
+                !privateTerminalRenderer.native_work_outstanding()&&
+                privateTerminalRenderer.status()!=QStringLiteral("RENDERING")&&
+                !privateProductSession.monitoring_transaction_active()&&
+                !terminalMonitorViewModel.monitor_preparing()&&!terminalMonitorViewModel.monitor_cancelling();
+        }};
+    QTimer rpDcInterventionPollTimer;
+    rpDcInterventionPollTimer.setInterval(125);
+    if(rpRawPreview){
+        QObject::connect(&rpDcInterventionPollTimer,&QTimer::timeout,&application,
+            [&rpDcIntervention]{
+                if(rpDcIntervention.busy()||rpDcIntervention.review_status().state())
+                    (void)rpDcIntervention.poll();
+            });
+        rpDcInterventionPollTimer.start();
+    }
     QTimer rpDcPollTimer;
     rpDcPollTimer.setInterval(125);
     QObject::connect(&rpDcPollTimer,&QTimer::timeout,&rpDcViewModel,
