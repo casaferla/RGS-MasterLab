@@ -371,6 +371,109 @@ def paired_contributions(fixed, engines, level_matched):
     return out
 
 
+def parse_controlled_replay(report, case, fixed, expected_receipts):
+    """Separate measured common-level replay bank; never host selection."""
+    policy = rows(report, "V3_CONTROLLED_POLICY", case)
+    banks = rows(report, "V3_CONTROLLED_BANK", case)
+    trials = rows(report, "V3_CONTROLLED_TRIAL", case)
+    end = rows(report, "V3_CONTROLLED_END", case)
+    if not policy:
+        require(not banks and not trials and not end, "unbound controlled replay")
+        return {"status": "not_requested"}
+    require(len(policy) == 1, "duplicate controlled policy")
+    pol = policy[0]
+    if "unavailable" in pol:
+        require(pol["unavailable"] == "loudness" and not banks and not trials and not end,
+                "invalid controlled policy refusal")
+        return {"status": "unavailable", "reason": "loudness"}
+    target, prep, ref = (finite(pol, k) for k in ("target_lufs", "prepared_lufs", "reference_lufs"))
+    require(pol.get("policy") == "source_reference_min_v1" and
+            target == min(prep, ref) and finite(pol, "ceiling_db_tp") == 0.0,
+            "invalid controlled target")
+    require(len(banks) == 2 and {r.get("engine") for r in banks} == {"V2", "V3"}
+            and len(end) == 1 and int(end[0]["elapsed_us"]) >= 0,
+            "incomplete controlled banks")
+    require(all(r.get("engine") in ("V2", "V3") for r in trials), "unknown controlled engine")
+    engines = {}
+    for bank in banks:
+        engine, count = bank["engine"], int(bank["count"])
+        require(count == expected_receipts[engine] and 0 <= count <= 10,
+                "controlled bank is not the admitted raw bank")
+        subset = [r for r in trials if r["engine"] == engine]
+        require(len(subset) == count and [int(r["index"]) for r in subset] == list(range(count)),
+                "controlled replay index mismatch")
+        parsed = []
+        for i, r in enumerate(subset):
+            if "unavailable" in r:
+                require(r["unavailable"] in ("identity", "render", "loudness", "gain",
+                        "analysis", "level_mismatch", "definitions", "source",
+                        "bindings", "features", "population", "cost"), "unknown replay refusal")
+                parsed.append({"index": i, "status": "unavailable", "reason": r["unavailable"]})
+                continue
+            require(r.get("status") == "measured", "unknown controlled status")
+            gain, wanted, measured, peak, tds, total = (finite(r, k) for k in
+                ("gain_db", "target_lufs", "actual_lufs", "linear_peak", "Jtds", "Jbalanced"))
+            domains = {k: finite(r, k) for k in "TDSL"}
+            flags = {k: int(r[k]) for k in ("peak", "protected", "stereo", "eligible")}
+            require(all(v in (0, 1) for v in flags.values()) and
+                    flags["eligible"] == int(all(flags[k] for k in ("peak", "protected", "stereo"))) and
+                    (not flags["peak"] or peak <= 1.0) and peak >= 0 and
+                    abs(gain) <= 24.0 and wanted == target and abs(measured-target) <= 0.05+1e-10,
+                    "invalid controlled level or safety evidence")
+            c = domain_contributions(fixed, domains)
+            require(math.isclose(sum(c.values()), total, rel_tol=1e-9, abs_tol=1e-9) and
+                    math.isclose(sum(c[k] for k in "TDS"), tds, rel_tol=1e-9, abs_tol=1e-9),
+                    "controlled contribution mismatch")
+            parsed.append({"index": i, "status": "measured", "gain_db": gain,
+                           "actual_lufs": measured, "linear_peak": peak, "domains": domains,
+                           "tds": tds, "balanced": total, "safety": flags})
+        eligible = [r for r in parsed if r.get("safety", {}).get("eligible")]
+        best = min(eligible, key=lambda r: (r["tds"], r["index"])) if eligible else None
+        engines[engine] = {"raw_admitted_count": count,
+                           "measured_count": sum(r["status"] == "measured" for r in parsed),
+                           "controlled_eligible_count": len(eligible), "best_tds_candidate": best,
+                           "trials": parsed}
+    a, b = (engines[k]["best_tds_candidate"] for k in ("V2", "V3"))
+    return {"status": "paired_eligible" if a is not None and b is not None else "not_both_eligible",
+            "policy": pol["policy"], "target_lufs": target, "prepared_lufs": prep,
+            "reference_lufs": ref, "elapsed_us": int(end[0]["elapsed_us"]),
+            "scope": "raw_admitted_bank_scaled_copy_safety_diagnostic_not_host_admission",
+            "tds_v3_minus_v2": b["tds"] - a["tds"] if a is not None and b is not None else None,
+            "engines": engines}
+
+
+def selftest_controlled_replay():
+    case = 123
+    fixed = dict.fromkeys("TDSL", 1.0)
+    prefix = f"V3_CONTROLLED_POLICY case={case} policy=source_reference_min_v1 target_lufs=-15 prepared_lufs=-15 reference_lufs=-12 ceiling_db_tp=0"
+    row = (f"V3_CONTROLLED_TRIAL case={case} engine=V2 index=0 status=measured gain_db=-1 "
+           "target_lufs=-15 actual_lufs=-15 Jtds=0.75 Jbalanced=1 T=1 D=1 S=1 L=1 "
+           "linear_peak=0.9 peak=1 protected=1 stereo=1 eligible=1")
+    report = "\n".join((prefix, f"V3_CONTROLLED_BANK case={case} engine=V2 count=1",
+        f"V3_CONTROLLED_BANK case={case} engine=V3 count=1", row,
+        row.replace("engine=V2", "engine=V3").replace("Jtds=0.75 Jbalanced=1 T=1",
+                    "Jtds=0.5 Jbalanced=0.75 T=0"),
+        f"V3_CONTROLLED_END case={case} elapsed_us=100"))
+    counts = {"V2": 1, "V3": 1}
+    require(parse_controlled_replay(report, case, fixed, counts)["tds_v3_minus_v2"] == -0.25,
+            "controlled replay comparison")
+    refused = report.replace("linear_peak=0.9 peak=1 protected=1 stereo=1 eligible=1",
+                             "linear_peak=1.1 peak=0 protected=1 stereo=1 eligible=0")
+    require(parse_controlled_replay(refused, case, fixed, counts)["status"] == "not_both_eligible",
+            "controlled replay peak veto")
+    for bad in (report.replace("target_lufs=-15", "target_lufs=-14", 1),
+                report.replace("linear_peak=0.9", "linear_peak=1.1"),
+                report.replace("count=1", "count=2", 1),
+                report.replace("Jtds=0.75", "Jtds=0.76")):
+        try:
+            parse_controlled_replay(bad, case, fixed, counts)
+        except ValueError:
+            pass
+        else:
+            raise ValueError("invalid controlled replay accepted")
+    print("V3_CONTROLLED_REPLAY_SELFTEST_OK")
+
+
 def parse_report(report, profile, external_expected=False):
     case, selector, cap = PROFILES[profile]
     require("Maximum amount of warnings exceeded" not in report, "truncated report")
@@ -451,6 +554,8 @@ def parse_report(report, profile, external_expected=False):
     result["common_anchor"] = reconcile_common_anchor(report, case, result["v2_trace"], result["v3_trace"])
     result["domain_contributions"] = paired_contributions(result["fixed"]["domains"], engines,
                                                             result["level_matched"])
+    result["controlled_replay"] = parse_controlled_replay(report, case, result["fixed"]["domains"],
+                                    {k: engines[k]["receipts"] for k in ("V2", "V3")})
     return result
 
 
@@ -839,6 +944,7 @@ def smoke(args):
     selftest_common_anchor()
     selftest_summary()
     selftest_level_matched()
+    selftest_controlled_replay()
     selftest_manifest()
     args.output.mkdir(parents=True, exist_ok=False)
     with tempfile.TemporaryDirectory(prefix="rgs-v3-synthetic-") as directory:

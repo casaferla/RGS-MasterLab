@@ -4,7 +4,8 @@ import math
 import re
 import sys
 from pathlib import Path
-from run_private_music_corpus import parse_v3_trace, parse_v2_trace, parse_external, parse_level_matched, reconcile_common_anchor
+from run_private_music_corpus import (parse_v3_trace, parse_v2_trace, parse_external, parse_level_matched,
+                                      reconcile_common_anchor, parse_controlled_replay, rows as native_rows)
 
 PAIRS = ((12703, 29599), (13727, 30623), (46495, 63391))
 EIGHT_AXIS_PAIRS = ((536991, 553887), (538015, 554911))
@@ -283,6 +284,18 @@ def main():
             {"case": case, **common}, sort_keys=True, allow_nan=False))
         print("V3_V2_NATIVE_TRACE_DIAGNOSTIC " + json.dumps(
             {"case": case, **v2_trace}, sort_keys=True, allow_nan=False))
+    for case in (445133087, 512241951):
+        fixed = native_rows(report, "V3_NEAR_NEUTRAL_FIXED", case)
+        matches = native_rows(report, "V3_V2_MATCHED_REFINEMENT", case)
+        require(len(fixed) == 1 and len(matches) == 2, "controlled synthetic witness missing")
+        controlled = parse_controlled_replay(report, case,
+            {k: number(fixed[0], k) for k in DOMAINS},
+            {r["engine"]: int(r["receipts"]) for r in matches})
+        require(controlled["status"] in ("paired_eligible", "not_both_eligible") and
+                all(x["measured_count"] > 0 for x in controlled["engines"].values()),
+                "controlled synthetic witness not measured")
+        print("V3_CONTROLLED_REPLAY_DIAGNOSTIC " + json.dumps(
+            {"case": case, **controlled}, sort_keys=True, allow_nan=False))
     external = parse_external(report, 42479903, True)
     require(external["status"] == "measured", "synthetic external observation not measured")
     require(external["balanced"] <= 1e-10 and max(external["domains"].values()) <= 1e-10,
