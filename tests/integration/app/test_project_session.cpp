@@ -12690,6 +12690,9 @@ void ProjectSessionTest::rpOrdinaryProjectCommitRetiresPreviewWithOneEpoch()
     bool mayListen=true;
     RpDcProductInterventionOwner intervention{session.project,session.selector,session.source,
         fanout,resources,session.transport,[&]{return mayListen;}};
+    const auto activity=intervention.activity_signal();
+    const auto active=[&]{return activity->load(std::memory_order_acquire);};
+    QVERIFY(!active());
     const auto& repair=intervention.repair_status();
     const auto& reviewOwner=intervention.review_status();
     QVERIFY(reviewOwner.snapshot().isEmpty());
@@ -12705,7 +12708,9 @@ void ProjectSessionTest::rpOrdinaryProjectCommitRetiresPreviewWithOneEpoch()
     QVERIFY(!prepare(true));
     mayListen=true;
     QVERIFY(prepare(true));
+    QVERIFY(active());
     QTRY_VERIFY((intervention.poll(),!intervention.worker_busy()));
+    QVERIFY(active());
     QVERIFY(intervention.busy()); // ready offer retains exclusive admission
     QVERIFY(!prepare(true));
     const auto abandoned=repair.current_offer();
@@ -12713,11 +12718,14 @@ void ProjectSessionTest::rpOrdinaryProjectCommitRetiresPreviewWithOneEpoch()
     mayListen=false;
     QVERIFY(intervention.poll());
     QVERIFY(!intervention.busy());
+    QVERIFY(!active());
     QVERIFY(!repair.current_offer());
     QVERIFY(!intervention.confirm(*abandoned,true));
     mayListen=true;
     QVERIFY(prepare(true));
+    QVERIFY(active());
     QTRY_VERIFY((intervention.poll(),!intervention.worker_busy()));
+    QVERIFY(active());
     const auto offer=repair.current_offer();
     const auto epoch=fanout.current_owner_snapshot();
     QVERIFY(offer&&epoch);
@@ -12730,7 +12738,8 @@ void ProjectSessionTest::rpOrdinaryProjectCommitRetiresPreviewWithOneEpoch()
     bool coherent=true;
     const auto listener=QObject::connect(&session.selector,&Selector::changed,&session.selector,[&]{
         ++notifications;
-        coherent=coherent&&session.selector.prepared_realization_snapshot()!=before&&
+        coherent=coherent&&active()&&intervention.busy()&&
+            !intervention.confirm(*offer,true)&&session.selector.prepared_realization_snapshot()!=before&&
             !session.selector.processed_available()&&
             session.previewController->preview_status()==QStringLiteral("IDLE")&&
             !session.project.can_save_project()&&repair.current_applied()!=nullptr;
@@ -12738,6 +12747,7 @@ void ProjectSessionTest::rpOrdinaryProjectCommitRetiresPreviewWithOneEpoch()
     std::optional<RpOrdinaryProjectCommit::AppliedDcReceipt> projectReceipt;
     QVERIFY(intervention.confirm(*offer,true,&projectReceipt));
     QVERIFY(!intervention.busy());
+    QVERIFY(!active());
     QVERIFY(projectReceipt);
     QVERIFY(projectReceipt->current(session.project,session.selector,session.source,fanout));
     QObject::disconnect(listener);
@@ -12823,12 +12833,14 @@ void ProjectSessionTest::rpOrdinaryProjectCommitRetiresPreviewWithOneEpoch()
         QCOMPARE(fanout.current_owner_snapshot()->epoch,startEpoch);
         QVERIFY(startEntry(seeded->revision_key(),true));
         QVERIFY(entry->busy());
+        QVERIFY(active());
         QVERIFY(!intervention.confirm(*offer,true));
         QCOMPARE(entry->owner_key(),seeded->owner_key());
         QVERIFY(!entry->snapshot().value(QStringLiteral("canAudition")).toBool());
         QVERIFY(entry->snapshot().value(QStringLiteral("canCancel")).toBool());
         QVERIFY(!intervention.cancel_listen(seeded->owner_key(),QStringLiteral("1"),seeded->instance_key()));
         QTRY_VERIFY((intervention.poll(),!entry->busy()));
+        QVERIFY(!active());
         QVERIFY(entry->state()==RpDcAuditionEntry::State::refused);
         QVERIFY(entry->snapshot().value(QStringLiteral("startRefused")).toBool());
         QVERIFY(entry->snapshot().value(QStringLiteral("returnRestored")).toBool());
@@ -12842,6 +12854,7 @@ void ProjectSessionTest::rpOrdinaryProjectCommitRetiresPreviewWithOneEpoch()
         QVERIFY(startEntry(seeded->revision_key(),true));
         QVERIFY(intervention.cancel_listen(seeded->owner_key(),seeded->revision_key(),seeded->instance_key()));
         QTRY_VERIFY((intervention.poll(),!entry->busy()));
+        QVERIFY(!active());
         QVERIFY(entry->state()==RpDcAuditionEntry::State::returned);
         QVERIFY(session.selector.active_target()==app::AuditionTarget::RAW);
         QCOMPARE(session.transport.position_frames(),qint64(4));
@@ -12849,6 +12862,7 @@ void ProjectSessionTest::rpOrdinaryProjectCommitRetiresPreviewWithOneEpoch()
         QVERIFY(startEntry(seeded->revision_key(),true));
         mayListen=false;
         QTRY_VERIFY((intervention.poll(),!entry->busy()));
+        QVERIFY(!active());
         QVERIFY(entry->state()==RpDcAuditionEntry::State::refused);
         QVERIFY(!session.selector.active_target());
         QVERIFY(session.observed->state==core::PlaybackState::NO_SOURCE);
