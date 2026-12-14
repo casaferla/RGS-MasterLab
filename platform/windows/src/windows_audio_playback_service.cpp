@@ -201,7 +201,7 @@ private:
     rgsml::analysis::SampleEncoding encoding_{rgsml::analysis::SampleEncoding::IEEE_FLOAT32};
 };
 
-// Only the experimental monitor route pins a device across prepare/play.
+// Experimental monitor and finite private A/B routes pin an endpoint across prepare/play.
 struct MonitoringEndpointLock final {
     QByteArray deviceId;
     int preferredRateHz;
@@ -467,6 +467,7 @@ struct OutputCandidate final {
     std::unique_ptr<IPlaybackOutput> output;
     DeviceSampleFormat sampleFormat;
     std::optional<audio::PlaybackSampleRateAdapter> rateAdapter;
+    std::optional<InterventionDeviceBinding> finiteDevice{};
 };
 
 [[nodiscard]] QAudioFormat make_format(
@@ -487,7 +488,7 @@ struct OutputCandidate final {
 
 [[nodiscard]] core::Result<OutputCandidate> make_output_candidate(
     const audio::AudioFormat& sourceFormat,
-    core::FrameCount sourceFrameCount)
+    core::FrameCount sourceFrameCount,std::optional<double> finiteGain=std::nullopt)
 {
     const auto defaultOutput = QMediaDevices::defaultAudioOutput();
     if (defaultOutput.isNull() || defaultOutput.mode() != QAudioDevice::Output) {
@@ -580,10 +581,22 @@ struct OutputCandidate final {
         return failure<OutputCandidate>(core::ErrorCode::InvalidState,
             "SOURCE_DEVICE_ENDPOINT_CHANGED_DURING_ADMISSION");
     try {
+        std::optional<MonitoringEndpointLock> lock;
+        std::optional<InterventionDeviceBinding> binding;
+        if(finiteGain){
+            const auto id=defaultOutput.id();
+            if(id.isEmpty()||preferred<=0)
+                return failure<OutputCandidate>(core::ErrorCode::InvalidState,"AH_PAIR_DEVICE_ID_UNAVAILABLE");
+            lock=MonitoringEndpointLock{id,preferred};
+            binding=InterventionDeviceBinding{0,std::string(opaque_device_id(id)),preferred,
+                selectedHz,qtFormat.channelCount(),
+                selected.value()->sampleFormat==DeviceSampleFormat::IEEE_F32?
+                    InterventionDeviceEncoding::ieee_f32:InterventionDeviceEncoding::pcm_s16,*finiteGain};
+        }
         return core::Result<OutputCandidate>::success(OutputCandidate{
-            std::make_unique<QtPlaybackOutput>(defaultOutput, qtFormat),
+            std::make_unique<QtPlaybackOutput>(defaultOutput, qtFormat,std::move(lock)),
             selected.value()->sampleFormat,
-            std::move(rateAdapter),
+            std::move(rateAdapter),std::move(binding)
         });
     } catch (const std::bad_alloc&) {
         return failure<OutputCandidate>(
@@ -704,6 +717,7 @@ public:
         timer_->setInterval(10);
         timer_->setTimerType(Qt::PreciseTimer);
         QObject::connect(timer_, &QTimer::timeout, this, [this] {
+            if(!check_intervention_device())return;
             static_cast<void>(engine_.tick());
             auto snap = engine_.snapshot();
             const bool isPlaying = snap && (snap.value()->state == core::PlaybackState::PLAYING);
@@ -725,7 +739,7 @@ public:
         }
         if(interventionOwner_){
             auto cleared=engine_.clear();
-            if(cleared)interventionOwner_=0;
+            if(cleared){interventionOwner_=0;interventionDevice_.reset();interventionDeviceRevoked_=false;}
             return cleared;
         }
         return clear();
@@ -794,7 +808,8 @@ public:
            interventionSerial_==std::numeric_limits<std::uint64_t>::max())
             return failure<std::uint64_t>(core::ErrorCode::InvalidState,
                 "AH_PAIR_INSTALL_REQUIRES_EMPTY_OWNER_AND_VALID_GEOMETRY");
-        auto output=make_output_candidate(withIntervention.format(),withIntervention.frame_count());
+        auto output=make_output_candidate(withIntervention.format(),withIntervention.frame_count(),
+            loop?std::nullopt:std::optional<double>{commonGain});
         if(!output)return core::Result<std::uint64_t>::failure(*output.error());
         const auto rate=output.value()->rateAdapter?output.value()->rateAdapter->output_rate():
             withIntervention.format().sample_rate();
@@ -805,6 +820,9 @@ public:
             output.value()->sampleFormat,rate,loop,initial,automatic,commonGain);
         if(!installed)return core::Result<std::uint64_t>::failure(*installed.error());
         interventionOwner_=++interventionSerial_;
+        interventionDevice_=std::move(output.value()->finiteDevice);
+        interventionDeviceRevoked_=false;
+        if(interventionDevice_)interventionDevice_->installation=interventionOwner_;
         if(analyzer_){analyzer_->set_stream_generation(nextStreamGeneration_++);analyzer_->invalidate_and_clear();}
         return core::Result<std::uint64_t>::success(interventionOwner_);
     }
@@ -817,8 +835,12 @@ public:
         // Even a faulted pair can be retired by its exact owner.
         if(request.action==InterventionTransportAction::RETIRE){
             const auto cleared=engine_.clear();
-            if(cleared)interventionOwner_=0;
+            if(cleared){interventionOwner_=0;interventionDevice_.reset();interventionDeviceRevoked_=false;}
             return cleared;
+        }
+        if(!check_intervention_device()){
+            if(request.action==InterventionTransportAction::STOP)return engine_.stop();
+            return status_failure(core::ErrorCode::InvalidState,"AH_PAIR_DEVICE_BINDING_REVOKED");
         }
         switch(request.action){
         case InterventionTransportAction::PLAY:return engine_.play();
@@ -838,16 +860,18 @@ public:
     }
 
     [[nodiscard]] core::Result<InterventionTransportSnapshot>
-    intervention_snapshot_if_owned(std::uint64_t expected)const
+    intervention_snapshot_if_owned(std::uint64_t expected)
     {
         if(!expected||expected!=interventionOwner_)
             return failure<InterventionTransportSnapshot>(core::ErrorCode::InvalidState,"AH_PAIR_EXACT_OWNER_REQUIRED");
+        if(!check_intervention_device())return failure<InterventionTransportSnapshot>(
+            core::ErrorCode::InvalidState,"AH_PAIR_DEVICE_BINDING_REVOKED");
         const auto snap=engine_.snapshot();
         if(!snap)return core::Result<InterventionTransportSnapshot>::failure(*snap.error());
         const auto policy=engine_.intervention_policy_readback();
         return core::Result<InterventionTransportSnapshot>::success(
             InterventionTransportSnapshot{*snap.value(),policy.consumedArm,policy.automatic,policy.pending,
-                policy.withConsumed,policy.withoutConsumed,policy.selectedFiniteArm});
+                policy.withConsumed,policy.withoutConsumed,policy.selectedFiniteArm,interventionDevice_});
     }
 
     [[nodiscard]] core::Status preflight_source_pcm(
@@ -1262,7 +1286,30 @@ public:
     }
 
 private:
+    // Worker-thread only; an observed endpoint/format change remains
+    // revoked even if the old default device subsequently returns.
+    [[nodiscard]] bool check_intervention_device(){
+        if(!interventionDevice_)return true;
+        if(interventionDeviceRevoked_)return false;
+        const auto& binding=*interventionDevice_;
+        const auto device=QMediaDevices::defaultAudioOutput();
+        QAudioFormat format;
+        format.setSampleRate(binding.device_rate_hz);
+        format.setChannelConfig(binding.channels==1?QAudioFormat::ChannelConfigMono:QAudioFormat::ChannelConfigStereo);
+        format.setSampleFormat(binding.encoding==InterventionDeviceEncoding::ieee_f32?
+            QAudioFormat::Float:QAudioFormat::Int16);
+        const auto id=device.id();
+        if(!device.isNull()&&device.mode()==QAudioDevice::Output&&
+           internal::monitoring_endpoint_is_current(binding.opaque_endpoint_id,binding.preferred_rate_hz,
+               opaque_device_id(id),device.preferredFormat().sampleRate(),device.isFormatSupported(format)))
+            return true;
+        interventionDeviceRevoked_=true;
+        (void)engine_.stop(); // exact ownership retained until RETIRE succeeds
+        return false;
+    }
     internal::PlaybackEngine engine_;
+    std::optional<InterventionDeviceBinding> interventionDevice_;
+    bool interventionDeviceRevoked_{false};
     std::uint64_t interventionSerial_{0};
     std::uint64_t interventionOwner_{0};
     rgsml::analysis::LiveSpectrumAnalyzer* analyzer_{nullptr};
