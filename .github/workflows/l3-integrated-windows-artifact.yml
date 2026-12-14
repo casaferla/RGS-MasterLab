@@ -1382,6 +1382,7 @@ jobs:
             ${{ runner.temp }}/rp-dc-build.log
             ${{ runner.temp }}/rp-dc-observation.txt
             ${{ runner.temp }}/rp-owner-dc.txt
+            ${{ runner.temp }}/rp-project-owner.txt
             ${{ runner.temp }}/rp-owner-build.log
             ${{ runner.temp }}/rp-source-selection.txt
             ${{ runner.temp }}/rp-source-selection-build.log
