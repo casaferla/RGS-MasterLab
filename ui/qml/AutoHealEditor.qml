@@ -7,7 +7,7 @@ Rectangle {
     property bool detached: false
     property real breath: 0.45
     function insightViewportMetrics() {
-        return insightTape.viewportMetrics()
+        return nativeRibbon.visible ? nativeRibbon.viewportMetrics() : insightTape.viewportMetrics()
     }
     signal dockToggleRequested()
     property var waveformModel: null
@@ -198,7 +198,9 @@ Rectangle {
                 anchors.margins: 5
                 accent: editor.accent
                 ownerKey: editor.reviewOwnerKey
-                selection: nativeRibbon.nativeDcCurrent ? editor.nativeDcReviewSnapshot : editor.reviewHighlight
+                selection: editor.nativeDcReviewSnapshot
+                    ? (nativeRibbon.nativeDcCurrent ? editor.nativeDcReviewSnapshot : null)
+                    : editor.reviewHighlight
                 fullSourceReady: !!editor.waveformModel && editor.waveformModel.ready
                     && editor.waveformModel.fullFit && editor.waveformModel.canNavigate
             }
