@@ -13063,6 +13063,17 @@ void ProjectSessionTest::rpOrdinaryProjectCommitRetiresPreviewWithOneEpoch()
         true,true,true));
     QVERIFY(!review.audition_active());
     QVERIFY(!review.audition_snapshot());
+    QVERIFY(review.audition_selector_snapshot(true).isEmpty());
+    RpDcReviewCoordinator::AuditionRequest staleCommand;
+    staleCommand.action=RpDcReviewCoordinator::AuditionAction::STOP;
+    QVERIFY(!review.control_audition_for_keys(QStringLiteral("old-owner"),QStringLiteral("1"),
+        staleCommand,true));
+    QVERIFY(!review.request_audition_toggle(QStringLiteral("old-owner"),QStringLiteral("1"),
+        QStringLiteral("with"),true));
+    QVERIFY(!review.request_audition_automatic(QStringLiteral("old-owner"),QStringLiteral("1"),
+        false,true));
+    QVERIFY(review.state()==ReviewState::ready);
+    QVERIFY(review.audition_pair_current(*restorePair,true,true));
     QVERIFY(review.end_audition());
     const auto exactEpoch=fanout.current_owner_snapshot();
     QVERIFY(exactEpoch);
