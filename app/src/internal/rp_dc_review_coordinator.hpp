@@ -642,7 +642,13 @@ private:
     }
     [[nodiscard]] bool audition_context_current(bool ownerAllows)const{
         if(!ownerAllows||auditionPermissionLost_||!audition_service_current())return false;
-        if(!projection_)return precommit_current();
+        if(!projection_){
+            // A live policy/protection receipt alone does not establish a
+            // healthy installed pair. A DEVICE/decoder failure revokes this
+            // qualification installation; Stop/RETIRE remains routable.
+            if(!precommit_current()||workerRetired_)return false;
+            return static_cast<bool>(audition_snapshot());
+        }
         return candidate_&&completed_&&history_&&history_->current()&&
             candidate_->current(selector_,source_,fanout_,*projection_,*completed_,true);
     }
