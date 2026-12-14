@@ -269,7 +269,7 @@ QString AuditionRegionViewModel::end_frame_text() const
     const auto display=display_region();
     return display ? QString::number(display->end().value()) : QStringLiteral("—");
 }
-QString AuditionRegionViewModel::error_message() const { return paired_presentation()?pairedErrorMessage_:errorMessage_; }
+QString AuditionRegionViewModel::error_message() const { return playback_&&playback_->paired_audition_active()?pairedErrorMessage_:errorMessage_; }
 
 core::Status AuditionRegionViewModel::validate(core::FrameRange candidate) const
 {
@@ -576,7 +576,7 @@ void AuditionRegionViewModel::source_committed(
 {
     // Derived from the already authorized SOURCE/Project transaction.
     // It may not advance its own nested Product epoch.
-    if(m18_foreign_owner_thread()||paired_presentation())return;
+    if(m18_foreign_owner_thread()||(playback_&&playback_->paired_audition_active()))return;
     sourceFrames_ = frameCount.value();
     sampleRate_ = sampleRate.value();
     waveformReady_ = false;
@@ -589,7 +589,7 @@ void AuditionRegionViewModel::source_committed(
 
 void AuditionRegionViewModel::clear_independent_reference()
 {
-    if(!referenceMode_ ||m18_foreign_owner_thread())return;
+    if(!referenceMode_ ||m18_foreign_owner_thread()||(playback_&&playback_->paired_audition_active()))return;
     sourceFrames_=0;
     sampleRate_=0;
     waveformReady_=false;
@@ -608,7 +608,7 @@ void AuditionRegionViewModel::set_waveform_ready(bool ready)
     }
     waveformReady_ = ready;
     lastCanLoop_ = can_loop();
-    if(paired_presentation())emit presentationChanged();
+    if(playback_&&playback_->paired_audition_active())emit presentationChanged();
     else emit changed();
 }
 
@@ -813,7 +813,7 @@ void AuditionRegionViewModel::publish_error(const core::Error& error, bool parti
 
 void AuditionRegionViewModel::publish_error(QString message)
 {
-    if(paired_presentation()){
+    if(playback_&&playback_->paired_audition_active()){
         if(pairedErrorMessage_!=message){pairedErrorMessage_=std::move(message);emit presentationChanged();}
         return;
     }
@@ -923,7 +923,7 @@ void AuditionRegionViewModel::nudgeEndForward()
 
 void AuditionRegionViewModel::clearError()
 {
-    if(paired_presentation()){
+    if(playback_&&playback_->paired_audition_active()){
         if(!pairedErrorMessage_.isEmpty()){pairedErrorMessage_.clear();emit presentationChanged();}
         return;
     }
