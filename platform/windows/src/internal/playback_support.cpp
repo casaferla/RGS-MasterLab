@@ -1045,27 +1045,66 @@ core::Status PlaybackEngine::install_intervention_pair(
     return core::Status::success();
 }
 
-std::optional<core::AlternatingLoopClock::Arm> PlaybackEngine::intervention_consumed_arm() const noexcept
+PlaybackEngine::InterventionPolicyReadback
+PlaybackEngine::intervention_policy_readback() const noexcept
 {
-    if(!interventionWithout_||!interventionPolicyCount_||!output_||runtimeError_||
+    InterventionPolicyReadback result;
+    if(!interventionWithout_||!interventionPolicyCount_)return result;
+    result.automatic=interventionAutomatic_;
+    result.pending=interventionPolicyCount_>1;
+    if(!output_||runtimeError_||
        c2CoverageGenerationExhausted_||c2AcceptedLedgerOverflow_||
        (state_!=core::PlaybackState::PLAYING&&state_!=core::PlaybackState::PAUSED)||
        processedFrameBaseline_<0||output_->state()==OutputState::ERROR||
-       output_->state()==OutputState::STOPPED)return {};
+       output_->state()==OutputState::STOPPED)return result;
+    // One consumed watermark for the arm and policy boundary together.
     const auto processed=output_->processed_frames();
-    if(processed<processedFrameBaseline_)return {};
+    if(processed<processedFrameBaseline_)return result;
     const auto consumed=processed-processedFrameBaseline_;
-    if(consumed<=0||consumed>c2AcceptedOutputFrames_||consumed>generatedOutputFrames_)return {};
+    if(consumed<=0||consumed>c2AcceptedOutputFrames_||consumed>generatedOutputFrames_)return result;
     const auto last=consumed-1;
     for(std::size_t i=interventionPolicyCount_;i>0;--i){
         const auto& policy=interventionPolicies_[i-1];
         if(last>=policy.firstGenerated&&policy.clock){
             const auto block=policy.clock->block(static_cast<std::uint64_t>(last-policy.firstGenerated),1);
-            if(block)return block->arm;
-            return {};
+            if(block){
+                result.consumedArm=block->arm;
+                result.pending=i!=interventionPolicyCount_;
+            }
+            return result;
         }
     }
-    return {}; // older than retained, never invent the arm
+    return result; // older than retained, never invent the arm
+}
+
+std::optional<core::AlternatingLoopClock::Arm>
+PlaybackEngine::intervention_consumed_arm() const noexcept
+{
+    return intervention_policy_readback().consumedArm;
+}
+
+core::Status PlaybackEngine::set_intervention_automatic(bool automatic)
+{
+    const auto readback=intervention_policy_readback();
+    if(!readback.consumedArm||readback.pending)
+        return status_failure(core::ErrorCode::InvalidState,
+            "Intervention mode requires a consumed current policy.");
+    if(readback.automatic==automatic)return core::Status::success();
+    // In particular, turning automatic mode off pins the arm actually
+    // consumed at this serialized command, not the next queued arm.
+    return set_intervention_policy(automatic,*readback.consumedArm);
+}
+
+core::Status PlaybackEngine::toggle_intervention_arm(core::AlternatingLoopClock::Arm requested)
+{
+    using Arm=core::AlternatingLoopClock::Arm;
+    const auto readback=intervention_policy_readback();
+    if(!readback.consumedArm||readback.pending||readback.automatic||
+       requested==*readback.consumedArm||
+       (requested!=Arm::with_intervention&&requested!=Arm::without_intervention))
+        return status_failure(core::ErrorCode::InvalidState,
+            "Manual intervention toggle requires the opposite consumed arm of a current manual policy.");
+    return set_intervention_policy(false,requested);
 }
 
 core::Status PlaybackEngine::set_intervention_policy(
