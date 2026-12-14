@@ -13,6 +13,7 @@
 #include "internal/engine_v3/joint_secant_nomination.hpp"
 #include "internal/engine_v3/joint_secant_round.hpp"
 #include "internal/engine_v3/multi_secant_round.hpp"
+#include "internal/engine_v3/iso_iterative_round.hpp"
 #include "internal/l3_canonical_host_engine_result_shape.hpp"
 #include "internal/l3_canonical_gain_hypotheses.hpp"
 #include "internal/l3_canonical_headroom_gain.hpp"
@@ -2695,6 +2696,60 @@ private slots:
                     nonlinear,prefix,cr.claims,control->iso_control_attempted?1:0,cr.selected?static_cast<int>(*cr.selected):-1,cr.verified()?1:0,
                     control->iso_selected_tds.value_or(absent),control->iso_fresh_lufs.value_or(absent),control->iso_fresh_tds.value_or(absent),
                     static_cast<long long>(v3Elapsed),static_cast<long long>(controlElapsed));
+                const auto corrected=v3::iso_iterative_gain_fraction(0.0,-20.4,-20.0,2.0);
+                QVERIFY(corrected&&std::abs(*corrected-0.2)<1e-12);
+                QVERIFY(!v3::iso_iterative_gain_fraction(0.9,-20.4,-20.0,2.0));
+                QVERIFY(!v3::iso_iterative_gain_fraction(0.0,-20.4,-20.0,0.0));
+                QVERIFY(!v3::iso_iterative_gain_fraction(0.0,absent,-20.0,2.0));
+                auto iterativeAxes=probeAxes;
+                if(iterativeAxes.empty())for(std::size_t j=0;j<axes;++j)iterativeAxes.push_back(j);
+                const auto iterativeStart=std::chrono::steady_clock::now();
+                const auto iterative=v3::run_iso_iterative_round(*base,*stereoCenter,*stereoInv,radii,
+                    iterativeAxes,initialSigns,allow,owners,*pair.value(),*fixed,spec,generation,amount,
+                    requested,0.0,probeCount+2U);
+                QVERIFY(iterative&&!iterative->authorizes_apply()&&!iterative->cancelled);
+                const auto iterativeElapsed=std::chrono::duration_cast<std::chrono::microseconds>(
+                    std::chrono::steady_clock::now()-iterativeStart).count();
+                QVERIFY(iterative->target_lufs&&iterative->anchor_tds&&iterative->best_tds);
+                QCOMPARE(*iterative->target_lufs,*result->iso_anchor_lufs);
+                QCOMPARE(*iterative->anchor_tds,*result->iso_anchor_tds);
+                QVERIFY(iterative->claims>=1U&&iterative->claims<=probeCount+2U&&
+                    iterative->claims==iterative->trials.size()&&iterative->fresh_attempts<=1U);
+                std::size_t admitted=0U;double bestTds=*iterative->anchor_tds;std::size_t bestIndex=0U;
+                for(std::size_t k=0;k<iterative->trials.size();++k){
+                    const auto& t=iterative->trials[k];
+                    if(t.admitted){++admitted;QVERIFY(t.measured&&t.peak_pass&&t.protected_pass&&t.stereo_pass);}
+                    const bool eligible=t.admitted&&t.tds&&v3::iso_level_within(t.lufs,*iterative->target_lufs);
+                    QCOMPARE(t.eligible,eligible);
+                    const bool accepted=k>0&&eligible&&*t.tds+1e-12<bestTds;
+                    QCOMPARE(t.accepted,accepted);
+                    if(accepted){bestTds=*t.tds;bestIndex=k;}
+                    if(t.correction){
+                        QVERIFY(k>1U&&!iterative->trials[k-1U].correction&&iterative->trials[k-1U].admitted);
+                        QCOMPARE(t.axis,iterative->trials[k-1U].axis);
+                        QVERIFY(!v3::iso_level_within(iterative->trials[k-1U].lufs,*iterative->target_lufs));
+                    }
+                    qInfo("V3_ISO_ITER_TRIAL case=%d trial=%zu axis=%zu correction=%d measured=%d admitted=%d eligible=%d accepted=%d peak=%d protected=%d stereo=%d actual_lufs=%.17g tds=%.17g T=%.17g D=%.17g S=%.17g L=%.17g",
+                        nonlinear,k,t.axis,t.correction?1:0,t.measured?1:0,t.admitted?1:0,t.eligible?1:0,t.accepted?1:0,
+                        t.peak_pass?1:0,t.protected_pass?1:0,t.stereo_pass?1:0,t.lufs.value_or(absent),t.tds.value_or(absent),
+                        t.domains[0].value_or(absent),t.domains[1].value_or(absent),t.domains[2].value_or(absent),t.domains[3].value_or(absent));
+                }
+                QCOMPARE(admitted,iterative->receipts);
+                QCOMPARE(bestTds,*iterative->best_tds);
+                QCOMPARE(iterative->selected.has_value(),bestIndex!=0U);
+                if(iterative->selected){QCOMPARE(*iterative->selected,bestIndex);QCOMPARE(iterative->fresh_attempts,std::size_t{1});}
+                else QCOMPARE(iterative->fresh_attempts,std::size_t{0});
+                if(iterative->verified()){
+                    QVERIFY(iterative->fresh_tds&&*iterative->fresh_tds<*iterative->anchor_tds);
+                    QVERIFY(v3::iso_level_within(iterative->fresh_lufs,*iterative->target_lufs));
+                    for(const auto& d:iterative->fresh_domains)QVERIFY(d&&std::isfinite(*d));
+                }
+                qInfo("V3_ISO_ITER_END case=%d cap=%zu claims=%zu receipts=%zu selected=%d fresh=%zu verified=%d selected_tds=%.17g fresh_lufs=%.17g fresh_tds=%.17g elapsed_us=%lld T=%.17g D=%.17g S=%.17g L=%.17g",
+                    nonlinear,probeCount+2U,iterative->claims,iterative->receipts,iterative->selected?static_cast<int>(*iterative->selected):-1,
+                    iterative->fresh_attempts,iterative->verified()?1:0,*iterative->best_tds,
+                    iterative->fresh_lufs.value_or(absent),iterative->fresh_tds.value_or(absent),static_cast<long long>(iterativeElapsed),
+                    iterative->fresh_domains[0].value_or(absent),iterative->fresh_domains[1].value_or(absent),
+                    iterative->fresh_domains[2].value_or(absent),iterative->fresh_domains[3].value_or(absent));
             }
             QVERIFY(rr.claims>=1U&&rr.claims<=probeCount+2U+alternatives.size()+pairReserve&&rr.trials.size()==rr.claims);
             if(compareV2){
