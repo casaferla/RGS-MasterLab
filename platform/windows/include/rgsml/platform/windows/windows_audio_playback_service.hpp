@@ -65,6 +65,11 @@ struct InterventionDeviceBinding final {
     InterventionDeviceEncoding encoding{InterventionDeviceEncoding::pcm_s16};
     double common_gain{};
     bool operator==(const InterventionDeviceBinding&)const=default;
+    [[nodiscard]] bool well_formed()const noexcept{
+        return installation!=0&&!opaque_endpoint_id.empty()&&preferred_rate_hz>0&&device_rate_hz>0&&
+            (channels==1||channels==2)&&common_gain>0.0&&common_gain<=1.0&&
+            (encoding==InterventionDeviceEncoding::pcm_s16||encoding==InterventionDeviceEncoding::ieee_f32);
+    }
 };
 struct InterventionTransportSnapshot final {
     core::PlaybackSnapshot transport;
