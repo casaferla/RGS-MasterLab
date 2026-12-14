@@ -1147,9 +1147,11 @@ int main(int argc, char* argv[])
         });
     // The C++ service must enforce the same exclusivity as the QML button:
     // callers can invoke calibrate() directly when the popup is not shown.
+    const auto rpDcActivity=std::make_shared<std::atomic<bool>>(false);
     prepareRateAdvisor.set_calibration_activity_guard(
-        [&privateProductSession,&privateTerminalRenderer] {
-            return !privateProductSession.monitoring_transaction_active()
+        [&privateProductSession,&privateTerminalRenderer,rpDcActivity] {
+            return !rpDcActivity->load(std::memory_order_acquire)&&
+                !privateProductSession.monitoring_transaction_active()
                 &&privateTerminalRenderer.status()!=QStringLiteral("RENDERING");
         });
     masterOutputRate.set_target_selection_guard(
@@ -1542,7 +1544,6 @@ int main(int argc, char* argv[])
     autoMatchViewModel.bind_rp_diagnostic_activity(rpH1Coordinator.activity_signal());
     m18ExportViewModel.bind_rp_diagnostic_activity(rpH1Coordinator.activity_signal());
     privateTerminalRenderer.bind_rp_diagnostic_activity(rpH1Coordinator.activity_signal());
-    const auto rpDcActivity=std::make_shared<std::atomic<bool>>(false);
     autoMatchViewModel.bind_rp_intervention_activity(rpDcActivity);
     m18ExportViewModel.bind_rp_intervention_activity(rpDcActivity);
     privateTerminalRenderer.bind_rp_intervention_activity(rpDcActivity);
@@ -1580,6 +1581,7 @@ int main(int argc, char* argv[])
                 !m18ExportViewModel.export_in_progress()&&
                 !previewController.native_work_outstanding()&&
                 !terminalProductActivation.rp_intervention_conflict()&&
+                !prepareRateAdvisor.native_calibration_work_outstanding()&&
                 !privateTerminalRenderer.native_work_outstanding()&&
                 privateTerminalRenderer.status()!=QStringLiteral("RENDERING")&&
                 !privateProductSession.monitoring_transaction_active()&&
