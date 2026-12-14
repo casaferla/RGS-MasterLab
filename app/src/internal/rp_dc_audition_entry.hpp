@@ -36,11 +36,19 @@ public:
         return operation_||review_.busy()||review_.has_previous_audition();
     }
     [[nodiscard]] QVariantMap snapshot()const{
-        if(!owner()||!receipt_.current(project_,selector_,source_,fanout_))return {};
-        const bool available=!busy()&&admitted()&&stopped()&&
+        if(!owner())return {};
+        const bool current=receipt_.current(project_,selector_,source_,fanout_);
+        // Keep exact Cancel available while a worker/device is retiring
+        // even after the underlying owner becomes stale.
+        if(!current&&!busy())return {};
+        const bool available=current&&!busy()&&admitted()&&stopped()&&
             (state_==State::idle||state_==State::returned||state_==State::refused);
         auto result=projection_.snapshot(available);
         result.insert(QStringLiteral("busy"),busy());
+        result.insert(QStringLiteral("canCancel"),busy()&&!operation_);
+        if(!current){
+            result.remove(QStringLiteral("first"));result.remove(QStringLiteral("end"));
+        }
         return result;
     }
     [[nodiscard]] bool start(const QString& ownerKey,const QString& revisionKey,
@@ -68,8 +76,8 @@ public:
         if(!review_.park_previous_audition(true,true)){state_=State::refused;return false;}
         if(!receipt_.current(project_,selector_,source_,fanout_)||!admitted()||!parked()||
            !review_.start(*plan,&receipt_.applied(),block,true,true,true,profile,sample,now)){
-            (void)review_.cancel_and_return(admitted());
-            state_=State::refused;return false;
+            (void)review_.cancel_and_return(admitted()&&receipt_.current(project_,selector_,source_,fanout_));
+            finish();return false;
         }
         loop_=*range.value();
         state_=State::preparing;
@@ -88,6 +96,9 @@ public:
             return before!=state_;
         }
         if(state_==State::listening){finish();return true;} // main Stop already retired
+        if(state_!=State::preparing&&state_!=State::draining&&review_.has_previous_audition()){
+            (void)review_.cancel_and_return(allowed&&parked());finish();return true;
+        }
         if(state_==State::preparing&&(!allowed||!parked())){
             (void)review_.cancel_and_return(allowed&&parked());
             state_=State::draining;
