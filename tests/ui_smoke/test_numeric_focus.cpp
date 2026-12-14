@@ -1604,11 +1604,29 @@ Window {
     id: fixture
     width: 413; height: 194; visible: false
     property alias ribbonShown: ribbon.visible
+    property string nativeOwner: ""
+    property var nativeSelection: null
+    property string request: ""
+    property int starts: 0
+    property int cancels: 0
     AutoHealEventRibbon {
         id: ribbon
         objectName: "eventRibbonFixture"
         anchors.fill: parent
+        auditionOwnerKey: fixture.nativeOwner
+        auditionSelection: fixture.nativeSelection
+        onAuditionRequested: function(ownerKey,revisionKey,instanceKey) {
+            fixture.starts++
+            fixture.request=ownerKey+"/"+revisionKey+"/"+instanceKey
+        }
+        onAuditionCancelRequested: function(ownerKey,revisionKey,instanceKey) {
+            fixture.cancels++
+            fixture.request=ownerKey+"/"+revisionKey+"/"+instanceKey
+        }
     }
+    function requestListen() { return ribbon.requestAudition() }
+    function requestCancel() { return ribbon.cancelAudition() }
+    function completeFirst() { return ribbon.completeEntry("9007199254740993") }
     function seed() {
         return ribbon.appendEntry("9007199254740993","fixture-diagram","First",true)
             && ribbon.appendEntry("9007199254740994","fixture-diagram","Second",true)
@@ -1662,6 +1680,36 @@ Window {
     QTRY_VERIFY(card(first)&&card(second)&&card(third));
     QTRY_VERIFY(card(first)->property("dynamicActive").toBool());
     QVERIFY(!card(second)->property("dynamicActive").toBool());
+    QVERIFY(!call("requestListen"));
+    QVERIFY(window->setProperty("nativeOwner",QStringLiteral("9007199254740997:1")));
+    const auto setSelection=[&](QString instance,bool eligible,bool busy){
+        QVariantMap selection{{QStringLiteral("ownerKey"),QStringLiteral("9007199254740997:1")},
+            {QStringLiteral("revisionKey"),QStringLiteral("9007199254740999")},
+            {QStringLiteral("instanceKey"),instance},
+            {QStringLiteral("canAudition"),eligible},
+            {QStringLiteral("busy"),busy},
+            {QStringLiteral("canCancel"),busy}};
+        return window->setProperty("nativeSelection",QVariant::fromValue(selection));
+    };
+    QVERIFY(setSelection(second,true,false));
+    QVERIFY(!call("requestListen")); // not the selected native instance
+    QVERIFY(setSelection(first,true,false));
+    QVERIFY(!call("requestListen")); // still processing
+    QVERIFY(call("completeFirst"));
+    QTRY_VERIFY(ribbon->property("canRequestAudition").toBool());
+    QVERIFY(call("requestListen"));
+    QCOMPARE(window->property("starts").toInt(),1);
+    QCOMPARE(window->property("request").toString(),
+        QStringLiteral("9007199254740997:1/9007199254740999/9007199254740993"));
+    QVERIFY(setSelection(first,false,true));
+    QVERIFY(!call("requestListen"));
+    QVERIFY(call("requestCancel"));
+    QCOMPARE(window->property("cancels").toInt(),1);
+    QVERIFY(window->setProperty("nativeOwner",QStringLiteral("different-run")));
+    QVERIFY(!call("requestCancel"));
+    QVERIFY(!call("requestListen"));
+    QCOMPARE(window->property("starts").toInt(),1);
+    QCOMPARE(window->property("cancels").toInt(),1);
     QVERIFY(call("rejectFirst"));
     QVERIFY(ribbon->property("expelling").toBool());
     QVERIFY(!card(first)->property("dynamicActive").toBool());
