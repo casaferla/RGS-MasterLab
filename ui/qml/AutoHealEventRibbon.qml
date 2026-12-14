@@ -21,9 +21,15 @@ Item {
         && typeof auditionSelection.revisionKey==="string" && auditionSelection.revisionKey.length>0
         && typeof auditionSelection.instanceKey==="string" && auditionSelection.instanceKey===selectedId
         && indexOf(selectedId)>=0 && !resetting && !expelling && !restoring
+    property int entryRevision: 0
+    readonly property bool selectedWorking: {
+        const revision=entryRevision
+        const index=indexOf(selectedId)
+        return revision>=0 && index>=0 && pages.get(index).working
+    }
     readonly property bool canRequestAudition: visible && auditionSelectionMatches
         && auditionSelection.canAudition===true && auditionSelection.busy!==true
-        && !pages.get(indexOf(selectedId)).working && !flick.moving && !scroll.running
+        && !selectedWorking && !flick.moving && !scroll.running
     readonly property bool canCancelAudition: visible && auditionSelectionMatches
         && auditionSelection.canCancel===true && auditionSelection.busy===true
     function requestAudition() {
@@ -70,6 +76,7 @@ Item {
         const i=indexOf(instanceId)
         if (i<0 || instanceId===exitingId) return false
         pages.setProperty(i,"working",false)
+        entryRevision=(entryRevision+1)%2147483647
         return true
     }
     function finishEnter() {
@@ -160,6 +167,7 @@ Item {
         const i=indexOf(instanceId)
         if (i<0 || instanceId===exitingId) return false
         pages.setProperty(i,"working",false)
+        entryRevision=(entryRevision+1)%2147483647
         if (enteringId===instanceId) finishEnter()
         if (!root.visible || instanceId!==selectedId || expelling
                 || flick.moving || scroll.running)
