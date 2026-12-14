@@ -173,6 +173,8 @@ public:
     using AuditionRequest=platform::windows::InterventionTransportRequest;
     using AuditionAction=platform::windows::InterventionTransportAction;
     using AuditionSnapshot=platform::windows::InterventionTransportSnapshot;
+    using DeviceBinding=platform::windows::InterventionDeviceBinding;
+    using DeviceProtection=std::function<bool(const DeviceBinding&,const RpDcO2ReviewReadback&)>;
     [[nodiscard]] bool audition_active()const noexcept{return auditionToken_!=0;}
     [[nodiscard]] bool has_previous_audition()const noexcept{return previousAudition_.has_value();}
     // Stop/Cancel before the paired sink is installed, or while the
@@ -319,14 +321,15 @@ public:
     }
     // Private O2-P1 transport entry. Park the ordinary route BEFORE the
     // repair is captured; no implicit epoch rebasing or postcommit history.
-    // qualifiedCurrent must be a live policy/evidence AND device-protection
-    // admission supplied by the qualification owner; not a QML boolean.
+    // Policy and protection are distinct live qualification ports. The
+    // protection provider receives the actual installed device and exact
+    // candidate binding, never an unbound QML boolean.
     [[nodiscard]] core::Status begin_precommit_audition(
         const RpDcRepairCoordinator& repair,const RpDcO2ReviewReadback& readback,
-        bool explicitChoice,std::function<bool()> qualifiedCurrent)
+        bool explicitChoice,std::function<bool()> qualifiedCurrent,DeviceProtection deviceProtection)
     {
         if(!owner()||projection_||history_||busy()||!previousAudition_||
-           !explicitChoice||!qualifiedCurrent||!previous_route_current(*previousAudition_)||
+           !explicitChoice||!qualifiedCurrent||!deviceProtection||!previous_route_current(*previousAudition_)||
            !readback.current(repair)||!readback.pair().numeric_change()||!readback.p1_monitor_gain()||
            !project_.private_rp_replacement_preflight(selector_.prepared_realization_snapshot(),false))
             return audition_failure("AH_O2_PRECOMMIT_CONTEXT_REFUSED");
@@ -341,11 +344,8 @@ public:
             return audition_failure("AH_O2_PRECOMMIT_STALE");
         try{
             invalidate_precommit();
-            precommitReadback_=readback;
-            precommitCurrent_=[&repair,readback,qualified=std::move(qualifiedCurrent)]{
-                return qualified()&&readback.current(repair);
-            };
-            if(!precommit_current()){invalidate_precommit();return audition_failure("AH_O2_PRECOMMIT_POLICY_OR_DEVICE_UNKNOWN");}
+            if(!qualifiedCurrent()||!readback.current(repair))
+                return audition_failure("AH_O2_PRECOMMIT_POLICY_UNKNOWN");
             // A live provider may synchronously invalidate an owner.
             // Reacquire the material and native route AFTER its callback.
             const auto* exact=repair.current();
@@ -361,9 +361,36 @@ public:
                 exactRaw->pcm->view(),exact->prepared_candidate(),exactRaw->pcm,std::nullopt,
                 core::AlternatingLoopClock::Arm::without_intervention,false,readback.common_gain(),
                 {readback.source_generation(),readback.owner_epoch()},readback.revision());
-            if(!result)invalidate_precommit();
+            if(!result){invalidate_precommit();return result;}
+            // Installation only prepares a STOPPED sink. No controls
+            // are bound and no Play occurs until exact protection passes.
+            const auto observed=audition_snapshot();
+            if(!observed||!observed.value()->finite_device||
+               observed.value()->finite_device->installation!=auditionToken_||
+               observed.value()->finite_device->common_gain!=readback.common_gain()||
+               observed.value()->transport.state!=core::PlaybackState::STOPPED){
+                invalidate_precommit();(void)retire_audition_only();
+                return audition_failure("AH_O2_PRECOMMIT_DEVICE_ID_UNAVAILABLE");
+            }
+            const auto binding=*observed.value()->finite_device;
+            precommitReadback_=readback;
+            precommitCurrent_=[&repair,readback,binding,qualified=std::move(qualifiedCurrent),
+                protection=std::move(deviceProtection)]{
+                return qualified()&&readback.current(repair)&&protection(binding,readback)&&
+                    readback.current(repair);
+            };
+            const bool admitted=precommit_current();
+            const auto rechecked=audition_snapshot();
+            if(!admitted||!rechecked||rechecked.value()->finite_device!=observed.value()->finite_device||
+               rechecked.value()->transport.state!=core::PlaybackState::STOPPED){
+                invalidate_precommit();(void)retire_audition_only();
+                return audition_failure("AH_O2_PRECOMMIT_DEVICE_PROTECTION_REFUSED");
+            }
             return result;
-        }catch(...){invalidate_precommit();return audition_failure("AH_O2_PRECOMMIT_INSTALL_FAILED");}
+        }catch(...){
+            invalidate_precommit();(void)retire_audition_only();
+            return audition_failure("AH_O2_PRECOMMIT_INSTALL_FAILED");
+        }
     }
     // Acknowledgement is a private witness only, not a stage permit.
     // Both arms must have actual consumed-frame evidence on this exact
