@@ -37,7 +37,9 @@ struct RpDcAppliedReviewProjection final {
             if(applied.changed_samples()[channel]>0)changed|=ah_insight::Id{1}<<channel;
         }
         if(!mask||mask!=changed)return {};
-        const ah_insight::RunKey run{applied.source_generation(),applied.revision()};
+        // The reconciled Product epoch is monotonic even if a repair
+        // coordinator is recreated and its request revision restarts.
+        const ah_insight::RunKey run{applied.source_generation(),receipt.committed_epoch()};
         const auto instance=applied.revision();
         const ah_insight::Region region{static_cast<ah_insight::Id>(range.begin().value()),
             static_cast<ah_insight::Id>(range.end().value()),mask};
