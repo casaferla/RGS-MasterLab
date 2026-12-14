@@ -262,6 +262,7 @@ public:
         if(!owner()||busy()||!previousAudition_||!ownerAllows)
             return audition_failure("AH_PAIR_ROUTE_RESTORE_REFUSED");
         if(!previous_route_current(*previousAudition_)){
+            invalidate_precommit();
             previousAudition_.reset();
             returnState_=ReturnState::refused;
             return audition_failure("AH_PAIR_ROUTE_RESTORE_STALE");
@@ -269,6 +270,7 @@ public:
         struct Scope final{bool& flag;explicit Scope(bool& f):flag(f){flag=true;}~Scope(){flag=false;}}
             scope{committing_};
         const auto receipt=*previousAudition_;
+        invalidate_precommit();
         previousAudition_.reset(); // no replay after any attempted handoff
         returnState_=ReturnState::refused; // promote only on exact readback
         const auto restored=selector_.switch_to(receipt.target);
@@ -338,17 +340,35 @@ public:
            raw->pcm->view().absolute_range()!=readback.scope())
             return audition_failure("AH_O2_PRECOMMIT_STALE");
         try{
+            invalidate_precommit();
+            precommitReadback_=readback;
             precommitCurrent_=[&repair,readback,qualified=std::move(qualifiedCurrent)]{
                 return readback.current(repair)&&qualified();
             };
-            if(!precommit_current()){precommitCurrent_={};return audition_failure("AH_O2_PRECOMMIT_POLICY_OR_DEVICE_UNKNOWN");}
+            if(!precommit_current()){invalidate_precommit();return audition_failure("AH_O2_PRECOMMIT_POLICY_OR_DEVICE_UNKNOWN");}
             const auto result=install_pair(*playback,*epoch,material->prepared_candidate()->view(),
                 raw->pcm->view(),material->prepared_candidate(),raw->pcm,std::nullopt,
                 core::AlternatingLoopClock::Arm::without_intervention,false,readback.common_gain(),
                 {readback.source_generation(),readback.owner_epoch()},readback.revision());
-            if(!result)precommitCurrent_={};
+            if(!result)invalidate_precommit();
             return result;
-        }catch(...){precommitCurrent_={};return audition_failure("AH_O2_PRECOMMIT_INSTALL_FAILED");}
+        }catch(...){invalidate_precommit();return audition_failure("AH_O2_PRECOMMIT_INSTALL_FAILED");}
+    }
+    // Acknowledgement is a private witness only, not a stage permit.
+    // Both arms must have actual consumed-frame evidence on this exact
+    // installation and the separate live policy/device binding must hold.
+    [[nodiscard]] bool acknowledge_precommit(const RpDcO2ReviewReadback& readback,
+        const RpDcRepairCoordinator& repair,bool explicitChoice){
+        if(!explicitChoice||!owner()||projection_||busy()||!precommitCompared_||
+           precommitAccepted_||!precommitReadback_||!previousAudition_||
+           !previous_route_current(*previousAudition_)||!precommit_current()||
+           !precommitReadback_->same_binding(readback)||!readback.current(repair))return false;
+        precommitAccepted_=true;
+        return true;
+    }
+    [[nodiscard]] bool precommit_accepted()const{
+        return owner()&&!projection_&&!busy()&&precommitAccepted_&&precommitCompared_&&
+            previousAudition_&&previous_route_current(*previousAudition_)&&precommit_current();
     }
     [[nodiscard]] core::Result<AuditionSnapshot> audition_snapshot()const{
         if(!owner()||committing_||!auditionToken_||workerRetired_||!audition_service_current())
@@ -433,9 +453,15 @@ public:
         // live admission was revoked. Return to the ordinary device is not.
         const bool mayReturn=audition_context_current(ownerAllows);
         if(!mayReturn)auditionPermissionLost_=true;
+        bool compared=false;
+        if(!projection_&&mayReturn){
+            const auto heard=audition_snapshot();
+            compared=heard&&heard.value()->with_consumed&&heard.value()->without_consumed;
+        }
         const auto retired=retire_audition_only();
         if(!retired){returnState_=ReturnState::refused;return retired;} // keep exact sink
         if(!mayReturn){
+            invalidate_precommit();
             previousAudition_.reset();
             clear();(void)resources_.collect();state_=State::stale;
             returnState_=ReturnState::refused;
@@ -444,6 +470,7 @@ public:
         // O2 Stop retires only the paired sink. Keep the parked epoch
         // until separate acceptance or explicit cancellation/return.
         if(projection_&&previousAudition_)return restore_previous_audition(true);
+        if(!projection_){precommitCompared_=compared;precommitAccepted_=false;if(!compared)invalidate_precommit();}
         returnState_=ReturnState::retired;
         return core::Status::success();
     }
@@ -494,10 +521,15 @@ private:
             return core::Status::success();
         }catch(...){return audition_failure("AH_PAIR_INSTALL_FAILED");}
     }
+    void invalidate_precommit()noexcept{
+        precommitReadback_.reset();precommitCurrent_={};
+        precommitCompared_=precommitAccepted_=false;
+    }
     [[nodiscard]] bool precommit_current()const noexcept{
         try{return precommitCurrent_&&precommitCurrent_();}catch(...){return false;}
     }
     [[nodiscard]] core::Status finish_cancel_return(bool ownerAllows){
+        invalidate_precommit();
         clear();(void)resources_.collect();state_=State::idle;
         if(!ownerAllows){
             previousAudition_.reset();
@@ -558,9 +590,22 @@ private:
         if(!snapshot)return Result::failure(*snapshot.error());
         const auto& value=*snapshot.value();
         const bool allowed=returnState_!=ReturnState::refused&&audition_context_current(ownerAllows);
-        return Result::success(PairedAuditionTransportPort::Presentation{
-            value.transport,ah_insight::project_audition_selector(*auditionIdentity_,
-                value.transport.state,value.consumed_arm,value.automatic,value.policy_pending,allowed),allowed});
+        auto presentation=ah_insight::project_audition_selector(*auditionIdentity_,
+            value.transport.state,value.consumed_arm,value.automatic,value.policy_pending,allowed);
+        if(!projection_){
+            using Arm=core::AlternatingLoopClock::Arm;
+            presentation.insert(QStringLiteral("finitePrecommit"),true);
+            presentation.insert(QStringLiteral("canMode"),false);
+            presentation.insert(QStringLiteral("withConsumed"),value.with_consumed);
+            presentation.insert(QStringLiteral("withoutConsumed"),value.without_consumed);
+            if(value.selected_finite_arm){
+                presentation.insert(QStringLiteral("selectedArm"),*value.selected_finite_arm==Arm::with_intervention?
+                    QStringLiteral("with"):QStringLiteral("without"));
+                if(value.transport.state==core::PlaybackState::STOPPED)
+                    presentation.insert(QStringLiteral("canToggle"),allowed);
+            }
+        }
+        return Result::success(PairedAuditionTransportPort::Presentation{value.transport,std::move(presentation),allowed});
     }
     [[nodiscard]] core::Result<PairedAuditionTransportPort::Presentation> presentation_snapshot()const override{
         return make_presentation(live_admission());
@@ -599,7 +644,7 @@ private:
             const auto detached=selector_.playback_->detach_private_paired_controls(*this);
             if(!detached)return detached; // retry detach, never issue stale worker command
         }
-        transportLease_.reset();liveAdmission_={};precommitCurrent_={};
+        transportLease_.reset();liveAdmission_={};
         workerRetired_=false;
         auditionToken_=0;
         auditionPlayback_=nullptr;
@@ -671,6 +716,8 @@ private:
     std::shared_ptr<const void> transportLease_;
     std::function<bool()> liveAdmission_;
     std::function<bool()> precommitCurrent_;
+    std::optional<RpDcO2ReviewReadback> precommitReadback_;
+    bool precommitCompared_{false},precommitAccepted_{false};
     std::optional<ah_insight::AuditionSelectorIdentity> auditionIdentity_;
     std::optional<PreviousAudition> previousAudition_;
     std::optional<Candidate> candidate_;
