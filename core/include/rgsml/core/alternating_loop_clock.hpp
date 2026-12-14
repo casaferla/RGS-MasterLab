@@ -24,7 +24,15 @@ public:
         if(begin>=end||first<begin||first>=end||
            (initial!=Arm::without_intervention&&initial!=Arm::with_intervention))
             return {};
-        return AlternatingLoopClock{begin,end,first,initial,automatic};
+        return AlternatingLoopClock{begin,end,first,initial,automatic,true};
+    }
+    // Finite manual traversal. The same consumed-watermark arithmetic
+    // is reused, but the end is EOF, not an implicit full-track loop.
+    [[nodiscard]] static std::optional<AlternatingLoopClock> create_linear(
+        Frame begin,Frame end,Frame first,Arm arm) noexcept {
+        if(begin>=end||first<begin||first>=end||
+           (arm!=Arm::without_intervention&&arm!=Arm::with_intervention))return {};
+        return AlternatingLoopClock{begin,end,first,arm,false,false};
     }
     // elapsed is the generated timeline cursor relative to this queue epoch,
     // NOT a SOURCE cursor, wall clock or GUI poll count. Never cross a wrap.
@@ -34,6 +42,7 @@ public:
         Frame position,traversal;
         if(elapsed<initialRemaining){position=first_+elapsed;traversal=0;}
         else {
+            if(!wrap_)return {};
             const auto length=end_-begin_;
             const auto after=elapsed-initialRemaining;
             position=begin_+after%length;
@@ -54,11 +63,11 @@ public:
         return value?std::optional<Arm>{value->arm}:std::nullopt;
     }
 private:
-    AlternatingLoopClock(Frame begin,Frame end,Frame first,Arm initial,bool automatic) noexcept
-        :begin_(begin),end_(end),first_(first),initial_(initial),automatic_(automatic){}
+    AlternatingLoopClock(Frame begin,Frame end,Frame first,Arm initial,bool automatic,bool wrap) noexcept
+        :begin_(begin),end_(end),first_(first),initial_(initial),automatic_(automatic),wrap_(wrap){}
     Frame begin_,end_,first_;
     Arm initial_;
-    bool automatic_;
+    bool automatic_,wrap_;
 };
 
 } // namespace rgsml::core
