@@ -1672,12 +1672,19 @@ Window {
     QTRY_VERIFY(body()&&body()->isVisible());
     QCOMPARE(body()->width(),393.0);
     QCOMPARE(body()->height(),118.0);
+    const auto viewport=window->findChild<QQuickItem*>(QStringLiteral("autoHealEventViewport"));
+    QVERIFY(viewport);
+    QCOMPARE(viewport->height(),168.0);
+    QVariant viewportMetrics;
+    QVERIFY(QMetaObject::invokeMethod(ribbon,"viewportMetrics",Q_RETURN_ARG(QVariant,viewportMetrics)));
+    QVERIFY(viewportMetrics.toString().contains(QStringLiteral("\"navigationBudget\":26")));
     QVERIFY(invoke("listen"));
     QCOMPARE(window->property("starts").toInt(),1);
     QCOMPARE(window->property("request").toString(),
         QStringLiteral("9007199254740997:101/2/9007199254740993"));
     window->resize(511,352);
     QTRY_VERIFY(body()&&body()->isVisible()&&body()->width()==491.0&&body()->height()==276.0);
+    QCOMPARE(viewport->height(),326.0);
     window->resize(410,190);
     QTRY_VERIFY(body()&&!body()->isVisible());
     window->resize(511,352);
@@ -1711,7 +1718,7 @@ import QtQuick.Window
 import Rgsml.Ui 1.0
 Window {
     id: win
-    width: 1440; height: 620; visible: false
+    width: 1184; height: 688; visible: false
     property string ownerKey: "9007199254740997:101"
     property var snapshot: null
     property string request: ""
