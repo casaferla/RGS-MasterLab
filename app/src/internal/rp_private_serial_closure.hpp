@@ -253,7 +253,7 @@ public:
         const std::atomic<bool>* cancel=nullptr)
     {
         if(!owner()||checking_||revoked_||!explicitTerminalNoop||!residualEvidence||!authority||
-           !matches_prefix(prior)||!next_intent(intent)||stopped(cancel))return false;
+           !matches_prefix(prior)||!next_intent(intent)||!impulseRequest_.expired()||stopped(cancel))return false;
         Scope guard{checking_};
         try{
             if(!validate(cancel)){revoked_=true;return false;}
