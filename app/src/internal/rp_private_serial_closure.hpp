@@ -94,13 +94,13 @@ public:
         if(!checking_){impulseReview_.reset();noiseReview_.reset();impulseRequest_.reset();impulseAuthority_={};noiseRequest_.reset();noiseAuthority_={};declipRequest_.reset();declipAuthority_={};declipReviewGeneration_.reset();entries_.clear();rootGeneration_.reset();}
     }
     [[nodiscard]] std::optional<PrefixPin> prefix(const std::atomic<bool>* cancel=nullptr){
-        if(!owner()||checking_||revoked_)return {};
+        if(!owner()||checking_||unrelated_during_transport()||revoked_)return {};
         Scope guard{checking_};
         if(!validate(cancel)){revoked_=true;retire_reviews();return {};}
         return current_prefix_unchecked();
     }
     [[nodiscard]] bool prefix_current(const PrefixPin& pin,const std::atomic<bool>* cancel=nullptr){
-        if(!owner()||checking_||revoked_||!matches_prefix(pin))return false;
+        if(!owner()||checking_||unrelated_during_transport()||revoked_||!matches_prefix(pin))return false;
         const auto now=prefix(cancel);
         return now&&matches_prefix(pin);
     }
@@ -110,7 +110,7 @@ public:
     [[nodiscard]] std::optional<DownstreamTap> capture_downstream_tap(
         const PrefixPin& pin,const Intent& intent,const std::atomic<bool>* cancel=nullptr)
     {
-        if(!owner()||checking_||revoked_||stopped(cancel)||pin.count()==0U||
+        if(!owner()||checking_||unrelated_during_transport()||revoked_||stopped(cancel)||pin.count()==0U||
            !matches_prefix(pin)||!next_intent(intent)||pin.carrier()==root_.predecessor()||
            pin.digest()==root_.digest()||!prefix_current(pin,cancel))return {};
         try{
@@ -126,7 +126,7 @@ public:
     [[nodiscard]] bool downstream_tap_current(const DownstreamTap& tap,
         const std::atomic<bool>* cancel=nullptr)
     {
-        return owner()&&!checking_&&!revoked_&&!stopped(cancel)&&
+        return owner()&&!checking_&&!unrelated_during_transport()&&!revoked_&&!stopped(cancel)&&
             root_.same_source(tap.stamp())&&next_intent(tap.intent())&&
             prefix_current(tap.prefix_,cancel);
     }
@@ -140,7 +140,7 @@ public:
         offline::ProcessingProfile profile,RpPrivateImpulseInputAuthority authority,
         const std::atomic<bool>* cancel=nullptr)
     {
-        if(!owner()||checking_||revoked_||stopped(cancel)||!study||!authority||
+        if(!owner()||checking_||unrelated_during_transport()||revoked_||stopped(cancel)||!study||!authority||
            !sample||!sample->audio_healthy||!offline::valid_profile(profile)||!impulseRequest_.expired()||!noiseRequest_.expired()||!declipRequest_.expired()||
            &resources!=stageResources_||
            !root_.same_source(tap.stamp())||!matches_prefix(tap.prefix_)||
@@ -205,7 +205,7 @@ public:
         const std::shared_ptr<const RpPrivateImpulseResult>& result,
         RpPrivateImpulseStageAuthority authority,const std::atomic<bool>* cancel=nullptr)
     {
-        if(!owner()||checking_||revoked_||stopped(cancel)||!request||!result||!authority||
+        if(!owner()||checking_||unrelated_during_transport()||revoked_||stopped(cancel)||!request||!result||!authority||
            impulseRequest_.lock()!=request||request->input_!=result->input_||
            !matches_prefix(tap.prefix_)||!next_intent(tap.intent())||
            !root_.same_source(tap.stamp()))return false;
@@ -264,7 +264,7 @@ public:
         offline::ProcessingProfile profile,RpPrivateNoiseInputAuthority authority,
         const std::atomic<bool>* cancel=nullptr)
     {
-        if(!owner()||checking_||revoked_||stopped(cancel)||!study||!authority||
+        if(!owner()||checking_||unrelated_during_transport()||revoked_||stopped(cancel)||!study||!authority||
            !sample||!sample->audio_healthy||!offline::valid_profile(profile)||!noiseRequest_.expired()||!impulseRequest_.expired()||!declipRequest_.expired()||
            &resources!=stageResources_||
            !root_.same_source(tap.stamp())||!matches_prefix(tap.prefix_)||
@@ -328,7 +328,7 @@ public:
         const std::shared_ptr<const RpPrivateNoiseResult>& result,
         RpPrivateNoiseStageAuthority authority,const std::atomic<bool>* cancel=nullptr)
     {
-        if(!owner()||checking_||revoked_||stopped(cancel)||!request||!result||!authority||
+        if(!owner()||checking_||unrelated_during_transport()||revoked_||stopped(cancel)||!request||!result||!authority||
            noiseRequest_.lock()!=request||request->input_!=result->input_||
            !matches_prefix(tap.prefix_)||!next_intent(tap.intent())||
            !root_.same_source(tap.stamp()))return false;
@@ -387,7 +387,7 @@ public:
         offline::ProcessingProfile profile,RpPrivateDeclipInputAuthority authority,
         const std::atomic<bool>* cancel=nullptr)
     {
-        if(!owner()||checking_||revoked_||stopped(cancel)||!study||!authority||
+        if(!owner()||checking_||unrelated_during_transport()||revoked_||stopped(cancel)||!study||!authority||
            !sample||!sample->audio_healthy||!offline::valid_profile(profile)||!declipRequest_.expired()||!impulseRequest_.expired()||!noiseRequest_.expired()||
            &resources!=stageResources_||
            !root_.same_source(tap.stamp())||!matches_prefix(tap.prefix_)||
@@ -434,7 +434,7 @@ public:
         const std::shared_ptr<const RpPrivateDeclipResult>& result,RpPrivateDeclipReviewSpec spec,
         RpPrivateDeclipReviewAuthority authority,const std::atomic<bool>* cancel=nullptr)
     {
-        if(!owner()||checking_||revoked_||stopped(cancel)||!request||!result||!authority||
+        if(!owner()||checking_||unrelated_during_transport()||revoked_||stopped(cancel)||!request||!result||!authority||
            declipRequest_.lock()!=request||request->input_!=result->input_||
            !matches_prefix(tap.prefix_)||!next_intent(tap.intent())||!root_.same_source(tap.stamp())||
            !std::isfinite(spec.common_gain)||spec.common_gain<=0.||spec.common_gain>1.)return {};
@@ -473,7 +473,7 @@ public:
         const std::shared_ptr<const RpPrivateDeclipReviewPair>& pair,
         const std::atomic<bool>* cancel=nullptr)
     {
-        if(!owner()||checking_||revoked_||stopped(cancel)||!pair||
+        if(!owner()||checking_||unrelated_during_transport()||revoked_||stopped(cancel)||!pair||
            !pair->structurally_live()||!declipReviewAuthority_||
            !rp_private_impulse_same_grant(pair->generation_,declipReviewGeneration_)||
            !matches_prefix(tap.prefix_)||!next_intent(tap.intent())||!root_.same_source(tap.stamp()))return false;
@@ -526,7 +526,7 @@ public:
     [[nodiscard]] bool review_pin_current(const DownstreamTap& tap,
         const std::shared_ptr<const RpPrivateReviewPin>& pin,const std::atomic<bool>* cancel=nullptr)
     {
-        if(!owner()||checking_||revoked_||stopped(cancel)||!pin||!pin->structurally_live()||
+        if(!owner()||checking_||unrelated_during_transport()||revoked_||stopped(cancel)||!pin||!pin->structurally_live()||
            pin->ordinal_!=tap.ordinal()||!Plan::same_intent(pin->intent_,tap.intent())||
            pin->predecessorDigest_!=tap.digest()||pin->source_.format()!=tap.native_view().format()||
            pin->source_.absolute_range()!=tap.native_view().absolute_range())return false;
@@ -562,7 +562,7 @@ public:
         const std::shared_ptr<const RpPrivateReviewPreflightResult>& result,
         const std::atomic<bool>* cancel=nullptr)
     {
-        if(!owner()||checking_||revoked_||stopped(cancel)||!result||
+        if(!owner()||checking_||unrelated_during_transport()||revoked_||stopped(cancel)||!result||
            !result->structurally_live()||
            !rp_private_impulse_same_grant(result->generation_,reviewPreflightGeneration_))return false;
         if(!review_pin_current(tap,result->pin_,cancel))return false;
@@ -583,7 +583,7 @@ public:
         bool explicitChoice,RpPrivateReviewTransportInput::Authority authority,
         const std::atomic<bool>* cancel=nullptr)
     {
-        if(!owner()||checking_||transportChecking_||!explicitChoice||!authority||
+        if(!owner()||checking_||transportChecking_||!reviewTransportExclusion_.expired()||!explicitChoice||!authority||
            !review_preflight_current(tap,evidence,cancel))return {};
         Scope transportGuard{transportChecking_};
         transportRetireRequested_=false;
@@ -657,8 +657,11 @@ public:
         const auto epoch=fanout_.current_owner_snapshot();
         if(!epoch||epoch->epoch!=input->binding_.source.owner_epoch||
            epoch->identity.source_generation!=input->binding_.source.source_generation)return {};
+        if(!reviewTransportExclusion_.expired())return {};
         const auto held=fanout_.hold_private_audition(*epoch);
-        if(!held||!review_transport_current(tap,input)||!selector_||selector_->active_target()||
+        if(!held)return {};
+        reviewTransportExclusion_=*held.value();
+        if(!review_transport_current(tap,input)||!selector_||selector_->active_target()||
            selector_->private_transfer_audition_active())return {};
         return *held.value();
     }
@@ -670,7 +673,7 @@ public:
         const std::shared_ptr<const RpPrivateDeclipResult>& result,
         RpPrivateDeclipStageAuthority authority,const std::atomic<bool>* cancel=nullptr)
     {
-        if(!owner()||checking_||revoked_||stopped(cancel)||!request||!result||!authority||
+        if(!owner()||checking_||unrelated_during_transport()||revoked_||stopped(cancel)||!request||!result||!authority||
            declipRequest_.lock()!=request||request->input_!=result->input_||
            !matches_prefix(tap.prefix_)||!next_intent(tap.intent())||
            !root_.same_source(tap.stamp()))return false;
@@ -726,7 +729,7 @@ public:
     [[nodiscard]] bool append_dehum(const PrefixPin& prefixPin,const Intent& intent,
         Stage& stage,StageAuthority authority,const std::atomic<bool>* cancel=nullptr)
     {
-        if(!owner()||checking_||revoked_||!authority||!entries_.empty()||
+        if(!owner()||checking_||unrelated_during_transport()||revoked_||!authority||!entries_.empty()||
            !matches_prefix(prefixPin)||!next_intent(intent)||stopped(cancel))return false;
         Scope guard{checking_};
         try{
@@ -734,9 +737,14 @@ public:
             const auto lifetime=std::weak_ptr<const void>{stage.ownerLifetime_};
             const auto pin=stage.pin_current_stage();
             if(!pin||lifetime.expired()||!stage_geometry(*pin,prefixPin,cancel))return false;
-            const auto live=[lifetime,owner=&stage,pin=*pin,intent,authority=std::move(authority)](){
-                return !lifetime.expired()&&owner->stage_pin_current(pin)&&
-                    authority(intent,pin)&&!lifetime.expired()&&owner->stage_pin_current(pin);
+            const auto live=[this,lifetime,owner=&stage,pin=*pin,intent,authority=std::move(authority)](){
+                const auto check=[&]{
+                    if(lifetime.expired())return false;
+                    const auto exclusion=transportChecking_?reviewTransportExclusion_.lock():nullptr;
+                    return exclusion?owner->stage_pin_current_for_downstream(pin,exclusion):
+                        owner->stage_pin_current(pin);
+                };
+                return check()&&authority(intent,pin)&&check();
             };
             const auto structural=[lifetime,owner=&stage,pin=*pin](){
                 return !lifetime.expired()&&owner->stage_pin_structurally_live(pin);
@@ -759,7 +767,7 @@ public:
         bool explicitTerminalNoop,const Intent& residualEvidence,UnchangedAuthority authority,
         const std::atomic<bool>* cancel=nullptr)
     {
-        if(!owner()||checking_||revoked_||!explicitTerminalNoop||!residualEvidence||!authority||
+        if(!owner()||checking_||unrelated_during_transport()||revoked_||!explicitTerminalNoop||!residualEvidence||!authority||
            !matches_prefix(prior)||!next_intent(intent)||!impulseRequest_.expired()||!noiseRequest_.expired()||!declipRequest_.expired()||stopped(cancel))return false;
         Scope guard{checking_};
         try{
@@ -776,11 +784,11 @@ public:
         }catch(...){return false;}
     }
     [[nodiscard]] std::optional<PrefixPin> complete(const std::atomic<bool>* cancel=nullptr){
-        if(!owner()||checking_||revoked_||entries_.size()!=plan_->size())return {};
+        if(!owner()||checking_||unrelated_during_transport()||revoked_||entries_.size()!=plan_->size())return {};
         return prefix(cancel);
     }
     [[nodiscard]] bool complete_current(const PrefixPin& pin,const std::atomic<bool>* cancel=nullptr){
-        return owner()&&!checking_&&!revoked_&&entries_.size()==plan_->size()&&prefix_current(pin,cancel);
+        return owner()&&!checking_&&!unrelated_during_transport()&&!revoked_&&entries_.size()==plan_->size()&&prefix_current(pin,cancel);
     }
     // A fully authorized unchanged-only plan is not a correction or a
     // native replacement. A complete prefix alone never grants publish.
@@ -816,7 +824,7 @@ public:
 private:
     friend class RpOrdinaryProjectCommit;
     [[nodiscard]] bool structural_closure_current(const PrefixPin& pin)const{
-        if(!owner()||checking_||revoked_||entries_.size()!=plan_->size()||
+        if(!owner()||checking_||unrelated_during_transport()||revoked_||entries_.size()!=plan_->size()||
            !matches_prefix(pin)||!root_current())return false;
         for(const auto& entry:entries_)if(!entry.structural())return false;
         return !revoked_&&root_current();
@@ -857,7 +865,7 @@ private:
     RpProductRawSession* stageResources_{nullptr};
     std::shared_ptr<const void> reviewPreflightGeneration_;
     std::shared_ptr<const void> reviewTransportGeneration_;
-    std::weak_ptr<const void> reviewTransportGrant_;
+    std::weak_ptr<const void> reviewTransportGrant_,reviewTransportExclusion_;
     const std::shared_ptr<const void> reviewTransportOwnerLifetime_=std::make_shared<const int>(0);
     bool transportChecking_{false},transportRetireRequested_{false};
     bool checking_{false},revoked_{false};
@@ -876,7 +884,7 @@ private:
         const std::shared_ptr<const Pair>& pair,RpPrivateReviewPin::Family family,
         const std::atomic<bool>* cancel)
     {
-        if(!owner()||checking_||revoked_||stopped(cancel)||!pair||!pair->structurally_live())return {};
+        if(!owner()||checking_||unrelated_during_transport()||revoked_||stopped(cancel)||!pair||!pair->structurally_live())return {};
         try{
             const auto& input=pair->result_->input();
             if(input.plan!=plan_||input.ordinal!=tap.ordinal()||
@@ -899,7 +907,7 @@ private:
         const std::weak_ptr<Request>& pending,const RenderAuthority& renderAuthority,
         const std::atomic<bool>* cancel)
     {
-        if(!owner()||checking_||revoked_||stopped(cancel)||!request||!result||!authority||
+        if(!owner()||checking_||unrelated_during_transport()||revoked_||stopped(cancel)||!request||!result||!authority||
            pending.lock()!=request||request->input_!=result->input_||
            !matches_prefix(tap.prefix_)||!next_intent(tap.intent())||!root_.same_source(tap.stamp())||
            !rp_private_review_scope_valid(result->input(),spec))return {};
@@ -932,7 +940,7 @@ private:
         RpPrivateReviewState<Result>& state,const std::weak_ptr<Request>& pending,
         const RenderAuthority& renderAuthority,const std::atomic<bool>* cancel)
     {
-        if(!owner()||checking_||revoked_||stopped(cancel)||!pair||
+        if(!owner()||checking_||unrelated_during_transport()||revoked_||stopped(cancel)||!pair||
            !pair->structurally_live()||!state.authority||
            !rp_private_impulse_same_grant(pair->generation_,state.generation)||
            !matches_prefix(tap.prefix_)||!next_intent(tap.intent())||!root_.same_source(tap.stamp()))return false;
@@ -960,6 +968,9 @@ private:
         noiseReview_.generation.reset();
     }
     [[nodiscard]] bool owner()const noexcept{return QThread::currentThread()==owner_;}
+    [[nodiscard]] bool unrelated_during_transport()const noexcept{
+        return !transportChecking_&&!reviewTransportExclusion_.expired();
+    }
     [[nodiscard]] static bool stopped(const std::atomic<bool>* cancel)noexcept{
         return cancel&&cancel->load(std::memory_order_acquire);
     }
