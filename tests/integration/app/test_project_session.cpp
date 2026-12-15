@@ -14113,6 +14113,20 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         QVERIFY(result->input().predecessor==intermediate->carrier()&&
             result->input().digest==intermediate->digest()&&result->digest()!=intermediate->digest());
         QVERIFY(rp_native_view_digest(result->candidate()->view())==result->digest());
+        auto duplicate=std::async(std::launch::async,[request]{return request->build();});
+        QVERIFY(!duplicate.get());
+        const auto inputPcm=result->input().predecessor->view();
+        const auto outputPcm=result->candidate()->view();
+        for(std::size_t ch=0;ch<channels;++ch){
+            const auto a=inputPcm.channel(ch),b=outputPcm.channel(ch);
+            QVERIFY(a&&b&&a.value()->size()==b.value()->size());
+            for(std::size_t i=0;i<frames;++i){
+                const bool changed=std::bit_cast<std::uint64_t>((*a.value())[i])!=
+                    std::bit_cast<std::uint64_t>((*b.value())[i]);
+                if(ch==0U&&i==frames/2U)QVERIFY(changed);
+                else QVERIFY(!changed);
+            }
+        }
         ImpulseReviewPremises impulseReview{};
         impulseReview.complete=impulseReview.current=impulseReview.exact_binding=impulseReview.policy=true;
         impulseReview.candidate_present=impulseReview.actual_private_render_verified=true;
