@@ -4118,7 +4118,7 @@ void ParametricEqTest::impulseAlternativeAdapterReference()
         const auto protection=impulse_ih2_reference(*current,{},true,5);
         QVERIFY(protection);
         std::vector<State> observations;
-        for(const auto& row:current->rows)observations.push_back(impulse_io2_reference(row,.01,true,true));
+        for(const auto& row:current->rows)observations.push_back(impulse_io2_reference(row.observation,.01,true,true));
         for(bool singleton:{false,true}){
             auto grid=joint;for(auto& p:grid)p.singleton_record=singleton;
             const auto plan=impulse_im1_reference(*current,observations,*protection,known,domains,grid,singleton,true,{2,18,32,64});
