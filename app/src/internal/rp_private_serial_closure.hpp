@@ -8,6 +8,7 @@
 #include "rp_private_declip_review.hpp"
 #include "rp_private_review_state.hpp"
 #include "rp_private_review_pin.hpp"
+#include "rp_private_review_preflight_request.hpp"
 #include <QPointer>
 #include <functional>
 #include <vector>
@@ -533,6 +534,24 @@ public:
             current=noise_review_current(tap,*noise,cancel);
         return current&&pin->structurally_live()&&pin->views().has_value()&&!stopped(cancel);
     }
+    // Private numerical evidence preparation, not transport admission.
+    // Replacing a request retires its previous evidence generation.
+    [[nodiscard]] std::shared_ptr<RpPrivateReviewPreflightRequest> prepare_review_preflight(
+        const DownstreamTap& tap,const std::shared_ptr<const RpPrivateReviewPin>& pin,
+        std::size_t sampleCap,const std::atomic<bool>* cancel=nullptr)
+    {
+        if(!review_pin_current(tap,pin,cancel))return {};
+        try{
+            const auto views=pin->views();
+            if(!views||!RpPrivateReviewPreflightGeometry::make(*views,sampleCap)||
+               !pin->structurally_live()||stopped(cancel)||revoked_)return {};
+            const auto generation=std::make_shared<const int>(0);
+            auto request=std::shared_ptr<RpPrivateReviewPreflightRequest>(
+                new RpPrivateReviewPreflightRequest(pin,sampleCap,generation));
+            reviewPreflightGeneration_=generation;
+            return request;
+        }catch(...){return {};}
+    }
     [[nodiscard]] bool append_declip(const DownstreamTap& tap,
         const std::shared_ptr<RpPrivateDeclipRequest>& request,
         const std::shared_ptr<const RpPrivateDeclipResult>& result,
@@ -721,6 +740,7 @@ private:
     RpPrivateNoiseInputAuthority noiseAuthority_;
     RpPrivateImpulseInputAuthority impulseAuthority_;
     RpProductRawSession* stageResources_{nullptr};
+    std::shared_ptr<const void> reviewPreflightGeneration_;
     bool checking_{false},revoked_{false};
     // Only the owner may bind the exact current pair and its full-tap
     // provenance. Creating a read capability cannot approve playback.
