@@ -29,6 +29,7 @@
 #include "../../../app/src/internal/rp_dehum_gq_reference.hpp"
 #include "../../../app/src/internal/rp_dehum_gq_review_receipt.hpp"
 #include "../../../app/src/internal/rp_dehum_gq_classified_pair.hpp"
+#include "../../../app/src/internal/rp_dehum_gq_impact_monitoring.hpp"
 #include "../../../analysis/src/internal/dehum_he1_reference.hpp"
 #include "../../../dsp/src/internal/dehum_robust_interval.hpp"
 #include "../../../dsp/src/internal/noise_reference_grid.hpp"
@@ -2913,11 +2914,85 @@ void ParametricEqTest::dehumReferenceClassifiedPair()
         p.independent_causal_evidence=false;p.certified_upper.reset();
         const auto explicitPair=make(*unknown,Route::explicit_intent,p,source,candidate,true,true,.5,cap);
         QVERIFY(explicitPair&&explicitPair->candidate_digest==pair->candidate_digest);
+        // Actual full-origin AP1 comparison for TR2: explicit study
+        // limits only, independent external impact policy stays required.
+        const std::array<DehumReferenceImpactScale,2> scales{{{64,32,1.,1.},{13,7,1.,1.}}};
+        const auto measure=[&](const auto& premises,bool policy,double global,std::size_t windows,
+            std::size_t work,const std::atomic<bool>* stop=nullptr){
+            return dehum_gq_reference_intent_impact_pair(*search,*unknown,ordinal,premises,
+                source,candidate,fs,true,true,policy,scales,global,windows,work,4,3,.5,cap,stop);
+        };
+        const auto measured=measure(p,true,1.,64,4096*channels);
+        const auto direct=dehum_reference_impact(source,candidate,scales,1.,64,4096*channels);
+        QVERIFY(measured&&measured->pair&&direct&&direct->all_pass&&measured->impact.all_pass);
+        QCOMPARE(measured->impact.sample_comparisons,direct->sample_comparisons);
+        QCOMPARE(measured->impact.rows.size(),direct->rows.size());
+        QVERIFY(measured->impact.global_peak_units==direct->global_peak_units);
+        for(std::size_t j=0;j<direct->rows.size();++j){
+            const auto& a=measured->impact.rows[j];const auto& b=direct->rows[j];
+            QVERIFY(a.window==b.window&&a.channel==b.channel&&a.peak_units==b.peak_units&&
+                a.square_sum_units==b.square_sum_units&&a.peak_pass==b.peak_pass&&a.mean_square_pass==b.mean_square_pass);
+        }
+        const auto failed=measure(p,true,0.,64,4096*channels);
+        QVERIFY(failed&&!failed->impact.all_pass&&!failed->pair);
+        QVERIFY(!measure(p,false,1.,64,4096*channels));
+        QVERIFY(!measure(p,true,1.,1,4096*channels));
+        QVERIFY(!measure(p,true,1.,64,1));
+        QVERIFY(!measure(p,true,1.,64,4096*channels,&cancel));
+        auto denied=p;denied.impact.reset();
+        QVERIFY(!measure(denied,true,1.,64,4096*channels));
+        denied=p;denied.independent_impact_policy=false;
+        QVERIFY(!measure(denied,true,1.,64,4096*channels));
+        // Fresh classified monitoring: separate permission, exact
+        // common gain, same native crop, no mutation or re-filtering.
+        const auto monitor=[&](const auto& bank,Route route,const auto& premises,bool monitorAllowed,
+            bool limitsBound,double global,std::size_t projection,
+            const std::atomic<bool>* stop=nullptr){
+            return dehum_gq_reference_classified_monitoring(*search,bank,ordinal,route,premises,
+                source,candidate,fs,true,true,monitorAllowed,limitsBound,scales,global,64,4096*channels,
+                4,3,.5,cap,projection,stop);
+        };
+        const auto projection=2*channels*(n-25);
+        auto certifiedPremises=p;certifiedPremises.independent_causal_evidence=true;
+        certifiedPremises.certified_upper=study->receipts[ordinal].certified_upper;
+        const auto monitorCertified=monitor(*study,Route::certified,certifiedPremises,true,false,0.,projection);
+        const auto monitorIntent=monitor(*unknown,Route::explicit_intent,p,true,true,1.,projection);
+        QVERIFY(monitorCertified&&monitorIntent);
+        for(const auto* result:{&*monitorCertified,&*monitorIntent}){
+            const auto& m=result->monitoring;
+            QVERIFY(result->source_digest==study->input_digest&&result->candidate_digest==study->candidate_digests[ordinal]);
+            QCOMPARE(m.begin,std::size_t{12});QCOMPARE(m.end,n-13);
+            QCOMPARE(m.native_rate,fs);QCOMPARE(m.common_gain,.5);
+            std::array<std::span<const double>,2> aa{},bb{};
+            for(std::size_t ch=0;ch<channels;++ch){
+                QCOMPARE(m.a[ch].size(),n-25);QCOMPARE(m.b[ch].size(),n-25);
+                aa[ch]=m.a[ch];bb[ch]=m.b[ch];
+                for(std::size_t i=m.begin;i<m.end;++i){
+                    QVERIFY(bits(m.a[ch][i-m.begin],source[ch][i]*.5));
+                    QVERIFY(bits(m.b[ch][i-m.begin],candidate[ch][i]*.5));
+                }
+            }
+            const auto ah=rp_native_planar_pcm_sha256_v1(std::span<const std::span<const double>>{aa}.first(channels));
+            const auto bh=rp_native_planar_pcm_sha256_v1(std::span<const std::span<const double>>{bb}.first(channels));
+            QVERIFY(ah&&bh&&*ah==result->monitor_a_digest&&*bh==result->monitor_b_digest);
+        }
+        QVERIFY(monitorCertified->monitor_a_digest==monitorIntent->monitor_a_digest&&
+            monitorCertified->monitor_b_digest==monitorIntent->monitor_b_digest);
+        QVERIFY(!monitor(*unknown,Route::explicit_intent,p,true,true,0.,projection));
+        QVERIFY(!monitor(*unknown,Route::explicit_intent,p,true,false,1.,projection));
+        QVERIFY(!monitor(*unknown,Route::explicit_intent,p,false,true,1.,projection));
+        QVERIFY(!monitor(*unknown,Route::explicit_intent,p,true,true,1.,projection-1));
+        QVERIFY(!monitor(*unknown,Route::explicit_intent,p,true,true,1.,projection,&cancel));
+        QVERIFY(!monitor(*unknown,Route::certified,certifiedPremises,true,true,1.,projection));
+        QVERIFY(rp_native_planar_pcm_sha256_v1(source)==std::optional<RpNativePcmDigest>{study->input_digest});
+        QVERIFY(rp_native_planar_pcm_sha256_v1(candidate)==std::optional<RpNativePcmDigest>{study->candidate_digests[ordinal]});
         p.impact.reset();
         QVERIFY(!make(*unknown,Route::explicit_intent,p,source,candidate,true,true,.5,cap));
         ++intent;++configurations;
       }
     QCOMPARE(configurations,std::size_t{12});QCOMPARE(certified,configurations);QCOMPARE(intent,configurations);
+    qInfo("DEHUM_GQ_AP1_MONITOR_NATIVE configs=%llu measured_fail_refused=%llu exact_monitor_configs=%llu",
+        static_cast<unsigned long long>(configurations),static_cast<unsigned long long>(intent),static_cast<unsigned long long>(certified));
     qInfo("DEHUM_GQ_AP2_NATIVE configs=%llu certified=%llu explicit_intent=%llu",
         static_cast<unsigned long long>(configurations),static_cast<unsigned long long>(certified),
         static_cast<unsigned long long>(intent));
