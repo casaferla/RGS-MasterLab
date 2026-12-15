@@ -14234,6 +14234,32 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
             QVERIFY(noiseResult&&noiseResult->candidate()!=two->carrier()&&noiseResult->digest()!=two->digest());
             QVERIFY(noiseResult->input().predecessor==two->carrier()&&noiseResult->input().digest==two->digest());
             QVERIFY(rp_native_view_digest(noiseResult->candidate()->view())==noiseResult->digest());
+            // Independent direct reference replay on the exact second
+            // carrier, not on physical PREPARED or the first stage.
+            const auto priorNoise=two->carrier()->view();
+            const auto actualNoise=noiseResult->candidate()->view();
+            std::array<std::span<const double>,2> noisePlanes{};
+            for(std::size_t ch=0;ch<channels;++ch){
+                const auto plane=priorNoise.channel(ch);
+                QVERIFY(plane);
+                noisePlanes[ch]=*plane.value();
+            }
+            const auto sourceNoise=std::span<const std::span<const double>>(noisePlanes).first(channels);
+            const auto directProfile=noise_reference_profile(sourceNoise,static_cast<double>(fs),
+                noiseStudy->window,noiseStudy->support_begin,noiseStudy->support_end,
+                noiseStudy->starts,noiseStudy->window_cap);
+            QVERIFY(directProfile);
+            const auto directNoise=noise_reference_crop(sourceNoise,static_cast<double>(fs),
+                noiseStudy->window,*directProfile,noiseStudy->minimum_gain,noiseStudy->band,
+                0,n,noiseStudy->window_cap);
+            QVERIFY(directNoise&&directNoise->size()==channels);
+            for(std::size_t ch=0;ch<channels;++ch){
+                const auto actual=actualNoise.channel(ch);
+                QVERIFY(actual&&actual.value()->size()==frames&&(*directNoise)[ch].size()==frames);
+                for(std::size_t i=0;i<frames;++i)
+                    QVERIFY(std::bit_cast<std::uint64_t>((*actual.value())[i])==
+                        std::bit_cast<std::uint64_t>((*directNoise)[ch][i]));
+            }
             NoiseReviewPremises nr{};
             nr.complete=nr.current=nr.exact_binding=nr.policy=true;
             nr.candidate_present=nr.private_render_authorized=nr.review_authorized=true;
