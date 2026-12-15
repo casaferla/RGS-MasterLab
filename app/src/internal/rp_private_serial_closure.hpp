@@ -175,6 +175,24 @@ public:
     }
     // Append only the worker's typed result for this exact admission,
     // with an independent stage decision bound to the returned carrier.
+    [[nodiscard]] std::shared_ptr<RpPrivateReviewRequest<RpPrivateImpulseResult>> prepare_impulse_review(
+        const DownstreamTap& tap,const std::shared_ptr<RpPrivateImpulseRequest>& request,
+        const std::shared_ptr<const RpPrivateImpulseResult>& result,RpPrivateReviewSpec spec,
+        const dsp::internal::ImpulseReviewPremises& premises,
+        RpPrivateReviewAuthority<RpPrivateImpulseResult> authority,const std::atomic<bool>* cancel=nullptr)
+    {
+        if(premises.candidate_ordinal!=0U||dsp::internal::impulse_ir2_review(
+            dsp::internal::ImpulseReviewRoute::explicit_intent,premises,cancel)!=
+            dsp::internal::ImpulseReviewState::review_required)return {};
+        return prepare_native_review(tap,request,result,spec,std::move(authority),
+            impulseReview_,impulseRequest_,impulseAuthority_,cancel);
+    }
+    [[nodiscard]] bool impulse_review_current(const DownstreamTap& tap,
+        const std::shared_ptr<const RpPrivateReviewPair<RpPrivateImpulseResult>>& pair,
+        const std::atomic<bool>* cancel=nullptr)
+    {
+        return native_review_current(tap,pair,impulseReview_,impulseRequest_,impulseAuthority_,cancel);
+    }
     [[nodiscard]] bool append_impulse(const DownstreamTap& tap,
         const std::shared_ptr<RpPrivateImpulseRequest>& request,
         const std::shared_ptr<const RpPrivateImpulseResult>& result,
