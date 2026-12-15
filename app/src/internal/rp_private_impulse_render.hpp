@@ -6,6 +6,27 @@
 #include <cmath>
 
 namespace rgsml::app::internal {
+// Check the existing canonical dependency geometry only while the
+// caller holds the charged stage scratch; never invent a component.
+[[nodiscard]] inline bool rp_private_impulse_geometry_valid(
+    const RpPrivateImpulseInput& input,const RpProductRawSession::StageScratch& scratch,
+    const std::atomic<bool>* cancel=nullptr)
+{
+    if(!input.study||!input.predecessor||(cancel&&cancel->load(std::memory_order_acquire)))return false;
+    const auto view=input.predecessor->view();
+    const auto frames=view.frame_count().value();
+    const auto channels=view.format().channel_count();
+    const auto extra=rp_private_impulse_extra_bytes(input);
+    if(frames<=0||!extra)return false;
+    const auto bytes=RpProductRawSession::stage_scratch_bytes(static_cast<std::size_t>(frames),channels,*extra);
+    if(!bytes||!scratch.covers(static_cast<std::size_t>(frames),channels)||scratch.bytes()<*bytes)return false;
+    const auto& study=*input.study;
+    const auto& p=study.parameters;
+    const auto components=dsp::internal::impulse_reference_components(frames,channels,
+        study.records,study.domains,study.selected,p.order,p.min_flank,p.max_record,
+        p.max_component,p.singleton_record);
+    return components&&!components->empty()&&!(cancel&&cancel->load(std::memory_order_acquire));
+}
 // Non-issuing render helper: no consent, publication or owner callback.
 // Only the typed request below can issue an appendable result.
 [[nodiscard]] inline std::shared_ptr<const render::RenderResult>
