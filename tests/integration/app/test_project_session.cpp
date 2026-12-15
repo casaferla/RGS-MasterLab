@@ -2,6 +2,7 @@
 #include "project_session_view_model.hpp"
 #include "internal/rp_ordinary_project_commit.hpp"
 #include "internal/rp_dehum_stage_coordinator.hpp"
+#include "rp_private_stopped_review_fixture.hpp"
 #include "internal/rp_dc_review_candidate.hpp"
 #include "internal/rp_dc_review_coordinator.hpp"
 #include "internal/rp_dc_audition_entry.hpp"
@@ -14029,6 +14030,74 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
            projectedOracle(b)!=std::optional<RpNativePcmDigest>{id.b_projected})return {};
         return result;
     };
+    using StoppedFixture=rgsml::tests::RpPrivateStoppedReviewFixture;
+    using StoppedTransport=RpPrivateStoppedReviewTransport<StoppedFixture>;
+    const auto qualifyStoppedTransport=[&](auto& serial,const auto& tap,const auto& evidence,
+        const std::shared_ptr<const void>& renderGrant,const std::shared_ptr<const void>& reviewGrant){
+        using Input=RpPrivateReviewTransportInput;
+        const auto fail=[](const char* reason){qWarning("AH_PRIVATE_STOPPED_FIXTURE: %s",reason);return false;};
+        const auto charges=resources.outstanding();
+        auto grant=std::shared_ptr<const void>(std::make_shared<const int>(71));
+        bool allowed=true;
+        const Input::Authority admit=[&](const auto& exact,const auto& b)->std::weak_ptr<const void>{
+            if(!allowed||exact!=evidence||b.ordinal!=tap.ordinal()||b.predecessor!=tap.digest()||
+               b.candidate!=evidence->pin().candidate_digest()||b.family!=evidence->pin().family()||
+               b.receipt!=evidence->receipt()||b.source.owner_epoch!=tap.stamp().owner_epoch||
+               b.source.source_generation!=tap.stamp().source_generation||
+               !b.source.resource.same_resource_identity(tap.stamp().resource))return {};
+            return grant;
+        };
+        if(serial.prepare_review_transport(tap,evidence,false,admit)||
+           serial.prepare_review_transport(tap,evidence,true,{})||
+           serial.prepare_review_transport(tap,evidence,true,[&](const auto&,const auto&){return std::weak_ptr<const void>{renderGrant};})||
+           serial.prepare_review_transport(tap,evidence,true,[&](const auto&,const auto&){return std::weak_ptr<const void>{reviewGrant};}))
+            return fail("admission alias or missing intent");
+        auto obsolete=serial.prepare_review_transport(tap,evidence,true,admit);
+        auto input=serial.prepare_review_transport(tap,evidence,true,admit);
+        if(!obsolete||!input||obsolete->structurally_live()||
+           serial.review_transport_current(tap,obsolete))return fail("supersession");
+        serial.retire_review_transport_if_current(obsolete);
+        if(!serial.review_transport_current(tap,input))return fail("unrelated retirement");
+        const auto fixture=std::make_shared<StoppedFixture>();
+        StoppedTransport transport{serial,fixture};
+        const auto protect=[&](const auto& b,const auto& d){
+            return d.installation==fixture->token&&d.opaque_endpoint_id=="isolated-fixture"&&
+                d.common_gain==b.receipt.geometry.common_gain;
+        };
+        if(transport.begin(tap,input,false,false,protect)||
+           transport.begin(tap,input,true,false,{})||fixture->installs!=0)return fail("implicit install");
+        const auto foreign=std::async(std::launch::async,[&]{
+            return !transport.begin(tap,input,true,false,protect)&&
+                !serial.review_transport_current(tap,input);
+        }).get();
+        if(!foreign||!serial.review_transport_current(tap,input))return fail("foreign owner");
+        if(!transport.begin(tap,input,true,false,protect)||!transport.active()||!transport.poll()||
+           fixture->gain!=.5||fixture->a_native!=std::optional<RpNativePcmDigest>{evidence->receipt().a_native}||
+           fixture->b_native!=std::optional<RpNativePcmDigest>{evidence->receipt().b_native}||
+           !fixture->first||fixture->first!=fixture->second||
+           fanout.status_admission()("switch_target"))return fail("finite install or exclusion");
+        if(transport.begin(tap,input,true,false,protect))return fail("duplicate installation");
+        fixture->deviceLost=true;fixture->refuseRetire=true;
+        if(transport.poll()||!transport.active()||!transport.revoked()||!fixture->first||
+           fanout.status_admission()("switch_target"))return fail("failed retirement lost ownership");
+        fixture->refuseRetire=false;
+        if(!transport.retire()||transport.active()||fixture->first||input->structurally_live()||
+           !serial.review_preflight_current(tap,evidence))return fail("retirement retry");
+        fixture->deviceLost=false;
+        auto loopInput=serial.prepare_review_transport(tap,evidence,true,admit);
+        if(!loopInput||!transport.begin(tap,loopInput,true,true,protect))return fail("protected loop install");
+        const auto loop=transport.poll();
+        if(!loop||!loop->transport.loop||*loop->transport.loop!=evidence->receipt().geometry.local||
+           !loop->protected_loop_device||loop->finite_device)return fail("protected loop readback");
+        allowed=false;
+        if(transport.poll()||transport.active()||fixture->first||loopInput->structurally_live())
+            return fail("authority revocation");
+        allowed=true;
+        if(serial.review_transport_current(tap,loopInput))return fail("revocation resurrection");
+        return fixture->installs==2&&fixture->retires==3&&fixture->otherCommands==0&&
+            fixture->ordinary.playCalls==0&&resources.outstanding()==charges&&
+            serial.review_preflight_current(tap,evidence);
+    };
 
     const std::array<double,3> f{49.,50.,51.},amplitude{0.,2.,0.},zero{};
     const std::array<DehumReferenceSeriesInput,1> series{{{amplitude,zero}}};
@@ -14404,6 +14473,7 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         QVERIFY(serial->review_pin_current(*tap,renewedClipPin));
         const auto renewedClipEvidence=buildPreflight(*serial,*tap,renewedClipPin);
         QVERIFY(renewedClipEvidence);
+        QVERIFY(qualifyStoppedTransport(*serial,*tap,renewedClipEvidence,renderGrant,clipPairGrant));
         QVERIFY(!serial->declip_review_current(*tap,clipPair)&&!serial->review_pin_current(*tap,clipPin));
         auto decision=RpPrivateDeclipDecision::accept;
         auto reviewNow=clipReview;
@@ -14435,6 +14505,7 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         QVERIFY(!clipPairRenewed->channel(true,0)&&!serial->declip_review_current(*tap,clipPairRenewed));
         QVERIFY(!renewedClipPin->views()&&!serial->review_pin_current(*tap,renewedClipPin));
         QVERIFY(!renewedClipEvidence->structurally_live()&&!serial->review_preflight_current(*tap,renewedClipEvidence));
+        qInfo("AH_NATIVE_CLIP_STOPPED_PASS rate=%d channels=%d mode=%d",nativeRate,nativeChannels,clipMode);
         qInfo("AH_NATIVE_CLIP_PREFLIGHT_PASS rate=%d channels=%d mode=%d",nativeRate,nativeChannels,clipMode);
         qInfo("AH_NATIVE_CLIP_PIN_PASS rate=%d channels=%d mode=%d",nativeRate,nativeChannels,clipMode);
         qInfo("AH_DECLIP_PRIVATE_REVIEW_PAIR_PASS rate=%d channels=%d mode=%d",nativeRate,nativeChannels,clipMode);
