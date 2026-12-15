@@ -32,7 +32,9 @@ rp_private_noise_render(const RpPrivateNoiseInput& input,
         const auto fs=static_cast<double>(view.format().sample_rate().value());
         const auto profile=dsp::internal::noise_reference_profile(source,fs,study.window,
             study.support_begin,study.support_end,study.starts,study.window_cap,cancel);
-        if(!profile)return {};
+        if(!profile||profile->size()!=static_cast<std::size_t>(study.window/2)+1U)return {};
+        for(const auto power:*profile)
+            if(!std::isfinite(power)||power<0.||(cancel&&cancel->load(std::memory_order_acquire)))return {};
         auto pcm=dsp::internal::noise_reference_crop(source,fs,study.window,*profile,
             study.minimum_gain,study.band,0,static_cast<std::int64_t>(frames),study.window_cap,cancel);
         if(!pcm||pcm->size()!=channels)return {};
