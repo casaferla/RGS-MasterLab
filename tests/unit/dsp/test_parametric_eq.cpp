@@ -159,6 +159,7 @@ private slots:
     void declipConditionalEvidenceReference();
     void declipContextPrerequisitesReference();
     void declipPostfitReference();
+    void declipCrossReferenceConsolidation();
     void multibandEqCapacityAndCascadeEquivalence();
     void routingAndMidSideMath();
     void canonicalChunkSizesInvariance();
@@ -174,6 +175,65 @@ private slots:
 
 
 
+
+void ParametricEqTest::declipCrossReferenceConsolidation()
+{
+    using namespace rgsml::dsp::internal;
+    namespace impact=dehum_impact_exact_detail;
+    using Gate=DeclipEvidenceGate;
+    using Review=DeclipPostfitReview;
+    using Route=DeclipPostfitRoute;
+    const auto env=declip_cc1_reference(2,{0.,0.},{1.,1.},{0.,0.},2);
+    QVERIFY(env&&env->denominator==6U);
+    // Exact 1/3 and 2/3 latent endpoints: independent hand derivation
+    // gives each error difference -1/48, full -1/24. Multiplication
+    // by denominator 6 yields represented -1/8 and -1/4.
+    const std::array<double,4> original{-0.,.5,.5,1.},actual{-0.,.25,.5,1.};
+    const std::array<double,2> finalAmount{.25,.75};
+    const std::array<std::span<const double>,1> x{original},y{actual};
+    const DeclipH10Region region{0,1,3,DeclipH10Polarity::positive};
+    const std::array<DeclipReferenceInterval,1> first{{{1,2}}};
+    const DeclipPostfitImpactLimits limits{.25,.0625,.25};
+    const auto result=declip_cb1_cb2_context_reference(x,y,48000,region,finalAmount,
+        *env,first,limits,2,8,1);
+    QVERIFY(result&&result->impact_pass&&result->numerical_changes==1U);
+    const auto fullExpected=impact::mean_square_bound(.25,1);
+    const auto scopedExpected=impact::mean_square_bound(.125,1);
+    QVERIFY(fullExpected&&scopedExpected);
+    QVERIFY(result->full.denominator==6U&&result->actual.denominator==6U);
+    QVERIFY(result->full.lower.negative&&result->full.upper==result->full.lower&&
+        result->full.upper.magnitude==*fullExpected);
+    QVERIFY(result->actual.lower.negative&&result->actual.upper==result->actual.lower&&
+        result->actual.upper.magnitude==*scopedExpected);
+    QVERIFY(result->components.size()==1U&&result->components[0].score.denominator==6U&&
+        result->components[0].score.upper==result->actual.upper);
+    const DeclipPostfitPremises p{true,true,true,false,false,true,true,
+        Gate::pass,Gate::pass,Gate::pass,Gate::pass,Gate::pass,
+        DeclipPostfitRisk::bounded,Gate::pass,false,true};
+    // Even exact conditional benefit does not establish actual prefit.
+    QVERIFY(declip_cb2_review_reference(*result,Route::certified,p)==Review::abstain);
+    QVERIFY(declip_cb2_review_reference(*result,Route::explicit_intent,p)==Review::abstain);
+    auto wrong=*env;wrong.denominator=1;
+    QVERIFY(!declip_cb1_cb2_context_reference(x,y,48000,region,finalAmount,wrong,first,limits,2,8,1));
+    wrong=*env;wrong.bounds.pop_back();
+    QVERIFY(!declip_cb1_cb2_context_reference(x,y,48000,region,finalAmount,wrong,first,limits,2,8,1));
+    std::atomic<bool> cancel{true};
+    QVERIFY(!declip_cb1_cb2_context_reference(x,y,48000,region,finalAmount,*env,first,limits,2,8,1,&cancel));
+    // Dyadic endpoint route and rational route must agree after scaling,
+    // with identical actual PCM, impact and change counts.
+    const auto dyadicEnv=declip_cc1_reference(2,{.625,.625},{.625,.625},{0.,0.},2);
+    const std::array<DeclipEvidenceInterval,2> dyadic{{{.625,.625},{.625,.625}}};
+    QVERIFY(dyadicEnv);
+    const auto plain=declip_cb1_cb2_reference(x,y,48000,region,finalAmount,dyadic,first,limits,2,8,1);
+    const auto rational=declip_cb1_cb2_context_reference(x,y,48000,region,finalAmount,*dyadicEnv,first,limits,2,8,1);
+    QVERIFY(plain&&rational&&plain->actual.denominator==1U&&rational->actual.denominator==6U);
+    const std::array<std::uint32_t,1> factor{6};
+    impact::Energy scaled{};
+    QVERIFY(impact::add_product(scaled,plain->actual.upper.magnitude,factor));
+    QVERIFY(rational->actual.upper.magnitude==scaled&&rational->actual.upper.negative==plain->actual.upper.negative);
+    QVERIFY(rational->impact_pass==plain->impact_pass&&rational->global_peak==plain->global_peak&&
+        rational->bit_changes==plain->bit_changes&&rational->numerical_changes==plain->numerical_changes);
+}
 
 void ParametricEqTest::declipPostfitReference()
 {
