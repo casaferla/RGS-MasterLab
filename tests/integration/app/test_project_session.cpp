@@ -15183,6 +15183,7 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                 QVERIFY(serial->review_pin_current(*crackleTap,cracklePin));
                 const auto crackleEvidence=buildPreflight(*serial,*crackleTap,cracklePin);
                 QVERIFY(crackleEvidence&&!serial->review_preflight_current(*noiseTap,crackleEvidence));
+                QVERIFY(qualifyStoppedTransport(*serial,*crackleTap,crackleEvidence,crackleRenderGrant,cracklePairGrant));
                 QVERIFY(!serial->review_pin_current(*noiseTap,cracklePin));
                 QCOMPARE(cracklePair->begin(),cracklePairSpec.begin);
                 QCOMPARE(cracklePair->end(),cracklePairSpec.end);
@@ -15227,6 +15228,7 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                 QVERIFY(!serial->impulse_review_current(*crackleTap,cracklePair));
                 QVERIFY(!cracklePin->views()&&!serial->review_pin_current(*crackleTap,cracklePin));
                 QVERIFY(!crackleEvidence->structurally_live()&&!serial->review_preflight_current(*crackleTap,crackleEvidence));
+                qInfo("AH_NATIVE_CRACKLE_STOPPED_PASS rate=%d channels=%d mode=%d",nativeRate,nativeChannels,noiseMode);
                 qInfo("AH_NATIVE_CRACKLE_PREFLIGHT_PASS rate=%d channels=%d mode=%d",nativeRate,nativeChannels,noiseMode);
                 qInfo("AH_NATIVE_CRACKLE_PIN_PASS rate=%d channels=%d mode=%d",nativeRate,nativeChannels,noiseMode);
                 qInfo("AH_NATIVE_CRACKLE_REVIEW_PASS rate=%d channels=%d mode=%d",nativeRate,nativeChannels,noiseMode);
