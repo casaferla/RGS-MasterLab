@@ -23,7 +23,14 @@ public:
     // require owner revalidation before use; no device installation.
     [[nodiscard]] std::optional<RpPrivateReviewViews> views()const{
         return std::visit([this](const auto& pair)->std::optional<RpPrivateReviewViews>{
-            return pair?rp_private_review_views(*pair,source_):std::nullopt;
+            if(!pair)return {};
+            const auto planes=rp_private_review_view_planes(*pair,source_);
+            if(!planes||!pair->structurally_live())return {};
+            const auto& g=planes->geometry;
+            return RpPrivateReviewViews{
+                audio::AudioBufferView{source_.format(),source_.timebase(),g.local,g.count,planes->a},
+                audio::AudioBufferView{source_.format(),source_.timebase(),g.local,g.count,planes->b},
+                g.source,g.crop,planes->common_gain};
         },pair_);
     }
 private:

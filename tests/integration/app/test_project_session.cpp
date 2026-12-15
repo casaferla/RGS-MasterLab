@@ -13978,7 +13978,7 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                aa.value()->size()!=x->size()||bb.value()->size()!=y->size())return false;
         }
         // A distinct candidate cannot masquerade as the predecessor.
-        return !rp_private_review_views(*pair,result->candidate()->view());
+        return !rp_private_review_view_planes(*pair,result->candidate()->view());
     };
 
     const std::array<double,3> f{49.,50.,51.},amplitude{0.,2.,0.},zero{};

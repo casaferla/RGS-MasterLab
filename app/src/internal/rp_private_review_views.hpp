@@ -13,8 +13,15 @@ struct RpPrivateReviewViews final {
     core::FrameRange source,crop;
     double common_gain;
 };
+// Validate planes separately; only the narrow owner-issued pin may
+// construct a new zero-local AudioBufferView from those borrowed spans.
+struct RpPrivateReviewViewPlanes final {
+    RpPrivateReviewViewGeometry geometry;
+    std::array<std::span<const double>,2> a,b;
+    double common_gain;
+};
 template<class Pair>
-[[nodiscard]] inline std::optional<RpPrivateReviewViews> rp_private_review_views(
+[[nodiscard]] inline std::optional<RpPrivateReviewViewPlanes> rp_private_review_view_planes(
     const Pair& pair,const audio::AudioBufferView& source)
 {
     if(!pair.structurally_live())return {};
@@ -32,9 +39,6 @@ template<class Pair>
         a[ch]=*aa;b[ch]=*bb;
     }
     if(!pair.structurally_live())return {};
-    return RpPrivateReviewViews{
-        audio::AudioBufferView{source.format(),source.timebase(),geometry->local,geometry->count,a},
-        audio::AudioBufferView{source.format(),source.timebase(),geometry->local,geometry->count,b},
-        geometry->source,geometry->crop,gain};
+    return RpPrivateReviewViewPlanes{*geometry,a,b,gain};
 }
 }
