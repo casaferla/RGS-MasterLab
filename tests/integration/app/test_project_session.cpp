@@ -14518,7 +14518,18 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         QVERIFY(!serial->append_declip(*tap,request,result,accept));
         reviewNow.local_risk=Gate::pass;
         QVERIFY(!serial->complete()&&serial->downstream_tap_current(*tap));
+        const std::shared_ptr<const void> clipTransportGrant=std::make_shared<const int>(72);
+        const auto clipTransportInput=serial->prepare_review_transport(*tap,renewedClipEvidence,true,
+            [&](const auto&,const auto&)->std::weak_ptr<const void>{return clipTransportGrant;});
+        QVERIFY(clipTransportInput&&serial->review_transport_current(*tap,clipTransportInput));
+        QVERIFY(!serial->append_declip(*tap,request,result,[&](const auto& actual)->std::optional<RpPrivateDeclipApproval>{
+            auto proposed=accept(actual);
+            if(proposed)proposed->grant=clipTransportGrant;
+            return proposed;
+        }));
+        QVERIFY(serial->review_transport_current(*tap,clipTransportInput));
         QVERIFY(serial->append_declip(*tap,request,result,accept));
+        QVERIFY(!clipTransportInput->structurally_live()&&!serial->review_transport_current(*tap,clipTransportInput));
         QVERIFY(!clipPairRenewed->channel(true,0)&&!serial->declip_review_current(*tap,clipPairRenewed));
         QVERIFY(!renewedClipPin->views()&&!serial->review_pin_current(*tap,renewedClipPin));
         QVERIFY(!renewedClipEvidence->structurally_live()&&!serial->review_preflight_current(*tap,renewedClipEvidence));
@@ -14821,7 +14832,18 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         QVERIFY(!serial->append_impulse(*tap,request,result,acceptImpulse));
         impulseReview.gates[1]=ImpulseSelectionGate::pass;
         QVERIFY(!serial->complete()&&serial->downstream_tap_current(*tap));
+        const std::shared_ptr<const void> clickTransportGrant=std::make_shared<const int>(72);
+        const auto clickTransportInput=serial->prepare_review_transport(*tap,clickEvidence,true,
+            [&](const auto&,const auto&)->std::weak_ptr<const void>{return clickTransportGrant;});
+        QVERIFY(clickTransportInput&&serial->review_transport_current(*tap,clickTransportInput));
+        QVERIFY(!serial->append_impulse(*tap,request,result,[&](const auto& actual)->std::optional<RpPrivateImpulseApproval>{
+            auto proposed=acceptImpulse(actual);
+            if(proposed)proposed->grant=clickTransportGrant;
+            return proposed;
+        }));
+        QVERIFY(serial->review_transport_current(*tap,clickTransportInput));
         QVERIFY(serial->append_impulse(*tap,request,result,acceptImpulse));
+        QVERIFY(!clickTransportInput->structurally_live()&&!serial->review_transport_current(*tap,clickTransportInput));
         QVERIFY(!clickPair->structurally_live()&&!clickPair->channel(false,0));
         QVERIFY(!serial->impulse_review_current(*tap,clickPair));
         QVERIFY(!clickPin->views()&&!serial->review_pin_current(*tap,clickPin));
@@ -15025,7 +15047,18 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
             QVERIFY(!serial->append_noise(*noiseTap,noiseRequest,noiseResult,acceptNoise));
             nr.gates[1]=NoiseSelectionGate::pass;
             QVERIFY(!serial->complete()&&serial->downstream_tap_current(*noiseTap));
+            const std::shared_ptr<const void> noiseTransportGrant=std::make_shared<const int>(72);
+            const auto noiseTransportInput=serial->prepare_review_transport(*noiseTap,noiseEvidence,true,
+                [&](const auto&,const auto&)->std::weak_ptr<const void>{return noiseTransportGrant;});
+            QVERIFY(noiseTransportInput&&serial->review_transport_current(*noiseTap,noiseTransportInput));
+            QVERIFY(!serial->append_noise(*noiseTap,noiseRequest,noiseResult,[&](const auto& actual)->std::optional<RpPrivateNoiseApproval>{
+                auto proposed=acceptNoise(actual);
+                if(proposed)proposed->grant=noiseTransportGrant;
+                return proposed;
+            }));
+            QVERIFY(serial->review_transport_current(*noiseTap,noiseTransportInput));
             QVERIFY(serial->append_noise(*noiseTap,noiseRequest,noiseResult,acceptNoise));
+            QVERIFY(!noiseTransportInput->structurally_live()&&!serial->review_transport_current(*noiseTap,noiseTransportInput));
             QVERIFY(!noisePair->structurally_live()&&!noisePair->channel(false,0));
             QVERIFY(!serial->noise_review_current(*noiseTap,noisePair));
             QVERIFY(!noisePin->views()&&!serial->review_pin_current(*noiseTap,noisePin));
@@ -15240,7 +15273,18 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                 QVERIFY(!serial->append_impulse(*crackleTap,crackleRequest,crackleResult,acceptCrackle));
                 crackleReview.gates[1]=ImpulseSelectionGate::pass;
                 QVERIFY(serial->downstream_tap_current(*crackleTap)&&!serial->complete());
+                const std::shared_ptr<const void> crackleTransportGrant=std::make_shared<const int>(72);
+                const auto crackleTransportInput=serial->prepare_review_transport(*crackleTap,crackleEvidence,true,
+                    [&](const auto&,const auto&)->std::weak_ptr<const void>{return crackleTransportGrant;});
+                QVERIFY(crackleTransportInput&&serial->review_transport_current(*crackleTap,crackleTransportInput));
+                QVERIFY(!serial->append_impulse(*crackleTap,crackleRequest,crackleResult,[&](const auto& actual)->std::optional<RpPrivateImpulseApproval>{
+                    auto proposed=acceptCrackle(actual);
+                    if(proposed)proposed->grant=crackleTransportGrant;
+                    return proposed;
+                }));
+                QVERIFY(serial->review_transport_current(*crackleTap,crackleTransportInput));
                 QVERIFY(serial->append_impulse(*crackleTap,crackleRequest,crackleResult,acceptCrackle));
+                QVERIFY(!crackleTransportInput->structurally_live()&&!serial->review_transport_current(*crackleTap,crackleTransportInput));
                 QVERIFY(!cracklePair->structurally_live()&&!cracklePair->channel(false,0));
                 QVERIFY(!serial->impulse_review_current(*crackleTap,cracklePair));
                 QVERIFY(!cracklePin->views()&&!serial->review_pin_current(*crackleTap,cracklePin));
