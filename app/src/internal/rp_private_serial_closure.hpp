@@ -153,6 +153,14 @@ public:
         if(!raw||!prior||!pin.carrier())return fail("AH_SERIAL_NATIVE_ROOT_MISSING");
         const auto ready=selector_->preflight_inactive_rp_prepared_candidate(*raw,prior,pin.carrier());
         if(!ready)return ready;
+        const auto* playback=selector_->playback_;
+        if(!playback||playback->paired_audition_active())return fail("AH_SERIAL_NATIVE_PAIRED_ROUTE");
+        const auto sink=playback->playback_snapshot();
+        if(!sink||sink.value()->state!=core::PlaybackState::NO_SOURCE||
+           sink.value()->duration||sink.value()->loop||
+           sink.value()->audibleRealization.phase!=core::AudibleHandoffPhase::UNAVAILABLE||
+           sink.value()->audibleRealization.realizationId)
+            return fail("AH_SERIAL_NATIVE_SINK_NOT_EMPTY");
         if(!structural_closure_current(pin)||(cancel&&cancel->load(std::memory_order_acquire)))
             return fail("AH_SERIAL_NATIVE_PREFLIGHT_STALE");
         return core::Status::success();
