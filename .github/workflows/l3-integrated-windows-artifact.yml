@@ -792,6 +792,9 @@ jobs:
               if (!(Select-String -LiteralPath $report -SimpleMatch "rpDcO2P1FullTapPrivateQualification($rate-$channels)" -Quiet)) { throw "RP_O2_NATIVE_ROW_MISSING=$rate-$channels" }
               if (!(Select-String -LiteralPath $report -SimpleMatch "AH_DEHUM_SERIAL_PROJECT_PASS rate=$rate channels=$channels" -Quiet)) { throw "AH_DEHUM_SERIAL_PROJECT_WITNESS_MISSING=$rate/$channels" }
               if (!(Select-String -LiteralPath $report -SimpleMatch "AH_DEHUM_IMPULSE_SERIAL_PROJECT_PASS rate=$rate channels=$channels" -Quiet)) { throw "AH_DEHUM_IMPULSE_SERIAL_PROJECT_WITNESS_MISSING=$rate/$channels" }
+              foreach ($mode in @('denoise','dehiss')) {
+                if (!(Select-String -LiteralPath $report -SimpleMatch "AH_DEHUM_IMPULSE_NOISE_SERIAL_PROJECT_PASS rate=$rate channels=$channels mode=$mode" -Quiet)) { throw "AH_DEHUM_IMPULSE_NOISE_SERIAL_PROJECT_WITNESS_MISSING=$rate/$channels/$mode" }
+              }
             }
           }
           if (!(Select-String -LiteralPath $report -SimpleMatch 'rpDcO2P1FullTapPrivateQualification(48000-stereo-long)' -Quiet)) { throw 'RP_O2_LONG_TAP_MISSING' }
