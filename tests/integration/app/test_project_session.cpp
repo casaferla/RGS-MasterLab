@@ -13876,6 +13876,9 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
     // matrix, extended to 256 frames for the native preview fixture.
     std::vector<std::int64_t> samples(256U*channels);
     for(std::size_t i=0;i<samples.size();++i)samples[i]=static_cast<std::int64_t>((i+1U)%100U);
+    // Known fixture-only impulse in the Dehum affected region. Its
+    // selected coordinate is supplied independently, not inferred.
+    samples[128U*channels]+=4096;
     const auto bytes=wav_support::make_wav(1U,16U,static_cast<std::uint16_t>(channels),
         fs,wav_support::pcm_payload(samples,16U));
     const auto path=directory.filePath(QStringLiteral("rp-dehum-project.wav"));
