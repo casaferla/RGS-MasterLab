@@ -1472,6 +1472,27 @@ public:
         });
     }
 
+    [[nodiscard]] core::Result<InterventionParkedReadback> preflight_intervention_pair(
+        audio::AudioBufferView withIntervention,audio::AudioBufferView withoutIntervention,
+        const std::shared_ptr<const void>& withLifetime,const std::shared_ptr<const void>& withoutLifetime,
+        std::optional<core::FrameRange> loop,core::AlternatingLoopClock::Arm initial,
+        bool automatic,double commonGain,bool protectLoopDevice)const
+    {
+        if(!ready_||!worker_)
+            return failure<InterventionParkedReadback>(core::ErrorCode::IoFailure,"AH_PAIR_WORKER_UNAVAILABLE");
+        if(QThread::currentThread()==worker_->thread())
+            return worker_->preflight_intervention_pair(withIntervention,withoutIntervention,
+                withLifetime,withoutLifetime,loop,initial,automatic,commonGain,protectLoopDevice);
+        std::optional<core::Result<InterventionParkedReadback>> result;
+        const bool invoked=QMetaObject::invokeMethod(worker_,[&]{
+            result.emplace(worker_->preflight_intervention_pair(withIntervention,withoutIntervention,
+                withLifetime,withoutLifetime,loop,initial,automatic,commonGain,protectLoopDevice));
+        },Qt::BlockingQueuedConnection);
+        if(!invoked||!result)return failure<InterventionParkedReadback>(
+            core::ErrorCode::IoFailure,"AH_PAIR_PREFLIGHT_INVOKE_FAILED");
+        return std::move(*result);
+    }
+
     [[nodiscard]] core::Result<InterventionTransportSnapshot>
     intervention_snapshot_if_owned(std::uint64_t expected)const
     {
@@ -2137,6 +2158,17 @@ core::Result<std::uint64_t> WindowsAudioPlaybackService::prepare_intervention_pa
 {
     return impl_->prepare_intervention_pair(withIntervention,withoutIntervention,
         std::move(withLifetime),std::move(withoutLifetime),loop,initial,automatic,commonGain,protectLoopDevice);
+}
+
+core::Result<InterventionParkedReadback>
+WindowsAudioPlaybackService::preflight_intervention_pair(
+    audio::AudioBufferView withIntervention,audio::AudioBufferView withoutIntervention,
+    std::shared_ptr<const void> withLifetime,std::shared_ptr<const void> withoutLifetime,
+    std::optional<core::FrameRange> loop,core::AlternatingLoopClock::Arm initial,
+    bool automatic,double commonGain,bool protectLoopDevice) const
+{
+    return impl_->preflight_intervention_pair(withIntervention,withoutIntervention,
+        withLifetime,withoutLifetime,loop,initial,automatic,commonGain,protectLoopDevice);
 }
 
 core::Status WindowsAudioPlaybackService::control_intervention_if_owned(
