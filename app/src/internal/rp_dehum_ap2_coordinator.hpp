@@ -4,6 +4,7 @@
 
 namespace rgsml::app::internal {
 template<class Service> class RpDehumFiniteTransport;
+class RpDehumReviewDecision;
 // Private AP2 construction only. One owner-admitted asynchronous job,
 // existing RP ledger and FP context; no second batch pool or transport.
 // Caller still owns exclusive offline admission and external policies.
@@ -203,6 +204,7 @@ public:
     }
 private:
     template<class Service> friend class RpDehumFiniteTransport;
+    friend class RpDehumReviewDecision;
     std::shared_ptr<const void> transportOwnerLifetime_=std::make_shared<const int>(0);
     const Selector& selector_;
     const SourceSelectionViewModel& source_;

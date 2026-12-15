@@ -1,0 +1,83 @@
+#pragma once
+#include "rp_dehum_ap2_coordinator.hpp"
+#include "../playback_transport_view_model.hpp"
+#include "../../../dsp/src/internal/autoheal_ca_reference.hpp"
+
+namespace rgsml::app::internal {
+// CA2 private non-issuing qualification adapter. Record only a separately
+// supplied explicit decision against the exact live AP2 offer. The callback
+// must establish module-specific review/intent/policy premises independently.
+// Playback, Stop, an AP2 pair or a GUI key never imply a decision.
+class RpDehumReviewDecision final {
+public:
+    using AP2=RpDehumAP2Coordinator;
+    using Choice=dsp::internal::ca_study::Decision;
+    using Authority=std::function<bool(const AP2::TransportBinding&,Choice)>;
+    explicit RpDehumReviewDecision(AP2& ap):ap_(&ap),apLifetime_(ap.transportOwnerLifetime_){}
+    RpDehumReviewDecision(const RpDehumReviewDecision&)=delete;
+    RpDehumReviewDecision& operator=(const RpDehumReviewDecision&)=delete;
+    // One exact review decision per instance; no implicit change of choice.
+    [[nodiscard]] bool record(const AP2::Offer& offer,Choice choice,bool explicitChoice,Authority authority){
+        if(!owner()||checking_||revoked_||choice_||!explicitChoice||!authority||
+           (choice!=Choice::accept&&choice!=Choice::reject&&choice!=Choice::defer))return false;
+        Scope scope{checking_};
+        try{
+            const auto before=pin_retired(offer);
+            if(!before||!authority(before->binding(),choice)||revoked_)return false;
+            const auto after=pin_retired(offer);
+            if(!after||after->lifetime()!=before->lifetime()||revoked_)return false;
+            offer_=offer;choice_=choice;authority_=std::move(authority);
+            return true;
+        }catch(...){return false;}
+    }
+    void invalidate()noexcept{if(owner())revoked_=true;}
+    [[nodiscard]] std::optional<Choice> current(){
+        if(!owner()||checking_||revoked_||!choice_||!offer_||!authority_)return {};
+        Scope scope{checking_};
+        try{
+            const auto before=pin_retired(*offer_);
+            if(before&&authority_(before->binding(),*choice_)&&!revoked_){
+                const auto after=pin_retired(*offer_);
+                if(after&&after->lifetime()==before->lifetime()&&!revoked_)return choice_;
+            }
+        }catch(...){}
+        revoked_=true;return {};
+    }
+    // A copy of the exact bound study metadata, not a render/commit ticket.
+    // Rejected or deferred review is not an authorized unchanged stage.
+    [[nodiscard]] std::optional<AP2::TransportBinding> accepted_binding(){
+        if(current()!=Choice::accept||!offer_)return {};
+        const auto pinned=pin_retired(*offer_);
+        if(!pinned){revoked_=true;return {};}
+        return pinned->binding();
+    }
+private:
+    struct Scope final{bool& flag;explicit Scope(bool& f):flag(f){flag=true;}~Scope(){flag=false;}};
+    AP2* ap_;
+    std::weak_ptr<const void> apLifetime_;
+    const QThread* owner_=QThread::currentThread();
+    std::optional<AP2::Offer> offer_;
+    std::optional<Choice> choice_;
+    Authority authority_;
+    bool checking_{false},revoked_{false};
+    [[nodiscard]] bool owner()const noexcept{return QThread::currentThread()==owner_;}
+    [[nodiscard]] bool retired()const{
+        if(!owner()||revoked_||apLifetime_.expired()||!ap_->owner()||
+           ap_->selector_.active_target()||ap_->selector_.private_transfer_audition_active()||
+           !ap_->fanout_.can_install_full_product_guards())return false;
+        auto* playback=ap_->selector_.playback_;
+        if(!playback||playback->thread()!=owner_||playback->paired_audition_active())return false;
+        const auto state=playback->playback_snapshot();
+        return state&&state.value()->state==core::PlaybackState::NO_SOURCE&&
+            !state.value()->duration&&!state.value()->loop&&
+            state.value()->audibleRealization.phase==core::AudibleHandoffPhase::UNAVAILABLE&&
+            !state.value()->audibleRealization.realizationId;
+    }
+    [[nodiscard]] std::optional<AP2::TransportInput> pin_retired(const AP2::Offer& offer)const{
+        if(!retired())return {};
+        const auto pin=ap_->pin_transport_input(offer);
+        if(!pin||!pin->binding().review.full||!pin->binding().review.monitoring||!retired())return {};
+        return pin;
+    }
+};
+}
