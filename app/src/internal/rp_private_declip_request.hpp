@@ -19,6 +19,7 @@ public:
     [[nodiscard]] const RpPrivateDeclipInput& input()const noexcept{return *input_;}
     [[nodiscard]] std::shared_ptr<const render::RenderResult> candidate()const noexcept{return candidate_;}
     [[nodiscard]] const RpNativePcmDigest& digest()const noexcept{return digest_;}
+    [[nodiscard]] std::span<const double> full_amount()const noexcept{return fullAmount_;}
     [[nodiscard]] const dsp::internal::DeclipPostfitResult& postfit()const noexcept{return postfit_;}
     [[nodiscard]] dsp::internal::DeclipPrivateRoute route()const noexcept{return route_;}
     [[nodiscard]] dsp::internal::DeclipBurgLocalFailure failure()const noexcept{return failure_;}
@@ -28,10 +29,11 @@ private:
     RpPrivateDeclipResult(std::shared_ptr<const RpPrivateDeclipInput> input,
         RpPrivateDeclipRendered rendered)
         :input_(std::move(input)),candidate_(std::move(rendered.carrier)),digest_(rendered.digest),
-         postfit_(std::move(rendered.postfit)),route_(rendered.route),failure_(rendered.failure){}
+         fullAmount_(std::move(rendered.full_amount)),postfit_(std::move(rendered.postfit)),route_(rendered.route),failure_(rendered.failure){}
     const std::shared_ptr<const RpPrivateDeclipInput> input_;
     const std::shared_ptr<const render::RenderResult> candidate_;
     const RpNativePcmDigest digest_;
+    const std::vector<double> fullAmount_;
     const dsp::internal::DeclipPostfitResult postfit_;
     const dsp::internal::DeclipPrivateRoute route_;
     const dsp::internal::DeclipBurgLocalFailure failure_;
