@@ -3314,6 +3314,30 @@ void AuditionSourceSelectorTest::rpDehumScratchSharesExistingLedger()
     QCOMPARE(session.collect(),std::size_t{1});
     QCOMPARE(session.outstanding(),std::size_t{0});
 
+    // Generic full-native stage reservation shares the same ledger.
+    constexpr auto stageNeed=RpProductRawSession::phase_extra_margin+4096ULL*2*3*sizeof(double);
+    QVERIFY(RpProductRawSession::stage_scratch_bytes(4096,2,0)==stageNeed);
+    QVERIFY(!RpProductRawSession::stage_scratch_bytes(0,2,0));
+    QVERIFY(!RpProductRawSession::stage_scratch_bytes(4096,3,0));
+    QVERIFY(!RpProductRawSession::stage_scratch_bytes(
+        (std::numeric_limits<std::size_t>::max)(),2,0));
+    QVERIFY(!RpProductRawSession::stage_scratch_bytes(4096,2,
+        (std::numeric_limits<L::Bytes>::max)()));
+    fresh=sample(2048*mib);
+    auto stageScratch=session.acquire_stage_scratch(4096,2,0,fresh,now);
+    QVERIFY(stageScratch&&stageScratch->covers(4096,2)&&!stageScratch->covers(4096,1));
+    QCOMPARE(stageScratch->bytes(),stageNeed);
+    QCOMPARE(session.charged_for_owner()->ram,stageNeed);
+    fresh=sample(stageNeed+mib);
+    QVERIFY(!session.acquire_stage_scratch(4096,2,0,fresh,now));
+    auto stageLease=stageScratch->lease();
+    stageScratch.reset();
+    QCOMPARE(session.collect(),std::size_t{0});
+    stageLease.reset();
+    QCOMPARE(session.collect(),std::size_t{1});
+    QCOMPARE(session.outstanding(),std::size_t{0});
+    qInfo("AH_PRIVATE_STAGE_LEDGER_PASS exact_charge=1 cap=1 lifetime=1");
+
     // Actual short full-origin GQ2 dispatch, charged on the same ledger.
     using namespace dsp::internal;
     constexpr std::size_t n=32;
