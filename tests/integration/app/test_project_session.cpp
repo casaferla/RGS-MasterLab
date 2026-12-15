@@ -14053,7 +14053,7 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
     // fixture study, not a detector, certified benefit or Product order.
     // Test both separate noise modes as third correction, as well as
     // the previously qualified two-correction closure.
-    for(const int noiseMode:{0,1,2}){
+    for(const int noiseMode:{0,1,2,3}){
         // Prior mode's immutable carriers have left scope; retire their
         // deferred ledger charges before measuring the next admission.
         const auto retired=resources.collect();
@@ -14061,7 +14061,9 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         QCOMPARE(resources.outstanding(),liveCharges);
         const Serial::Intent impulseIntent=std::make_shared<const int>(2);
         const Serial::Intent noiseIntent=std::make_shared<const int>(5);
+        const Serial::Intent crackleIntent=std::make_shared<const int>(8);
         const auto serialPlan=noiseMode==0?Serial::Plan::make({intent,impulseIntent},2):
+            noiseMode==3?Serial::Plan::make({intent,impulseIntent,noiseIntent,crackleIntent},4):
             Serial::Plan::make({intent,impulseIntent,noiseIntent},3);
         auto serial=Serial::capture(selector,source,fanout,gq.revision(),serialPlan,
             [&](const Serial::Plan& p,const Serial::Root& r){
@@ -14201,8 +14203,8 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         if(noiseMode!=0){
             const auto noiseTap=serial->capture_downstream_tap(*two,noiseIntent);
             QVERIFY(noiseTap&&noiseTap->carrier()==result->candidate()&&noiseTap->ordinal()==2U);
-            const auto mode=noiseMode==1?RpPrivateNoiseMode::denoise:RpPrivateNoiseMode::dehiss;
-            const auto band=noiseMode==1?std::optional<NoiseReferenceBand>{}:
+            const auto mode=noiseMode==2?RpPrivateNoiseMode::dehiss:RpPrivateNoiseMode::denoise;
+            const auto band=noiseMode!=2?std::optional<NoiseReferenceBand>{}:
                 std::optional<NoiseReferenceBand>{NoiseReferenceBand{static_cast<double>(fs)/32.,
                     static_cast<double>(fs)/16.}};
             const auto noiseStudy=std::make_shared<const RpPrivateNoiseStudy>(RpPrivateNoiseStudy{
@@ -14312,10 +14314,11 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
             nr.gates[1]=NoiseSelectionGate::pass;
             QVERIFY(!serial->complete()&&serial->downstream_tap_current(*noiseTap));
             QVERIFY(serial->append_noise(*noiseTap,noiseRequest,noiseResult,acceptNoise));
-            const auto three=serial->complete();
+            const auto three=serial->prefix();
             QVERIFY(three&&three->count()==3U&&three->carrier()==noiseResult->candidate()&&
                 three->digest()==noiseResult->digest()&&!serial->downstream_tap_current(*noiseTap));
-            QVERIFY(Commit::preflight_serial_project(session.project,*serial,*three));
+            if(noiseMode==3)QVERIFY(!Commit::preflight_serial_project(session.project,*serial,*three));
+            else QVERIFY(Commit::preflight_serial_project(session.project,*serial,*three));
             QVERIFY(!Commit::preflight_serial_project(session.project,*serial,*two));
             QVERIFY(selector.prepared_realization_snapshot()==prepared&&
                 selector.processed_realization_snapshot()==processed&&selector.raw_source_snapshot()->pcm==raw->pcm);
@@ -14346,7 +14349,7 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         QCOMPARE(selectorSignals.count(),0);
         QCOMPARE(previewSignals.count(),0);
     }
-    QCOMPARE(resources.collect(),std::size_t{2});
+    QCOMPARE(resources.collect(),std::size_t{3});
     QCOMPARE(resources.outstanding(),liveCharges);
     qInfo("AH_DEHUM_IMPULSE_SERIAL_PROJECT_PASS rate=%d channels=%d",nativeRate,nativeChannels);
     // The full Project preflight may not dispatch from a worker thread.
