@@ -2873,8 +2873,12 @@ void AuditionSourceSelectorTest::rpDehumPartialOwnerMatrix_data()
 {
     QTest::addColumn<int>("nativeRate");
     QTest::addColumn<int>("nativeChannels");
-    QTest::newRow("48000-stereo")<<48000<<2;
-    QTest::newRow("48000-mono")<<48000<<1;
+    for(const int rate:{44100,48000,88200,96000,176400,192000}){
+        for(const int count:{1,2}){
+            const auto name=QByteArray::number(rate)+"-"+QByteArray::number(count)+"ch";
+            QTest::newRow(name.constData())<<rate<<count;
+        }
+    }
 }
 
 void AuditionSourceSelectorTest::rpDehumPartialOwnerMatrix()
