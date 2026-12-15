@@ -14143,6 +14143,25 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
     QCOMPARE(fanout.current_owner_snapshot()->epoch,epoch->epoch);
     QCOMPARE(session.previewController->preview_generation(),previewGeneration);
     QCOMPARE(resources.outstanding(),liveCharges);
+    // The epoch callback is not allowed to smuggle a revoked stage
+    // past the native closure. This fixture leaves all PCM unmodified.
+    session.project.set_private_canonical_epoch_probe([&](std::uint64_t e){
+        stage.invalidate();
+        return realProbe(e);
+    });
+    QVERIFY(!Commit::preflight_serial_project(session.project,*chain,*closed));
+    session.project.set_private_canonical_epoch_probe(realProbe);
+    QVERIFY(!Commit::preflight_serial_project(session.project,*chain,*closed));
+    QVERIFY(!chain->complete_current(*closed)&&!stage.stage_pin_current(*staged));
+    QVERIFY(selector.prepared_realization_snapshot()==prepared&&
+        selector.processed_realization_snapshot()==processed&&selector.raw_source_snapshot()->pcm==raw->pcm);
+    QCOMPARE(rp_native_pcm_sha256_v1(prepared->view()),beforeDigest);
+    QCOMPARE(rp_native_pcm_sha256_v1(raw->pcm->view()),rawDigest);
+    QCOMPARE(fanout.current_owner_snapshot()->epoch,epoch->epoch);
+    QCOMPARE(session.previewController->preview_generation(),previewGeneration);
+    QCOMPARE(projectSignals.count(),0);
+    QCOMPARE(selectorSignals.count(),0);
+    QCOMPARE(previewSignals.count(),0);
     qInfo("AH_DEHUM_SERIAL_PROJECT_PASS rate=%d channels=%d",nativeRate,nativeChannels);
 }
 
