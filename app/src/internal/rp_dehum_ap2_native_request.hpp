@@ -2,6 +2,7 @@
 #include "rp_dehum_gq_native_study.hpp"
 #include "rp_dehum_ap2_leased_pair.hpp"
 #include "rp_native_pcm_digest.hpp"
+#include "rp_private_stage_pcm.hpp"
 #include "../../../dsp/src/internal/dehum_reference_review.hpp"
 
 namespace rgsml::app::internal {
@@ -116,6 +117,7 @@ private:
 // and plan bank. Build can run on a worker; no owner calls during build.
 // Revocation is checked before and after rendering; caller supplies the
 // worker cancellation mechanism and exclusive offline admission.
+class RpDehumStageRequest;
 class RpDehumAP2Request final {
 public:
     RpDehumAP2Request(const RpDehumAP2Request&)=delete;
@@ -213,6 +215,47 @@ public:
         return RpDehumAP2NativePair{tap_,live_,std::move(*pair),route_,identity,std::move(full)};
     }
 private:
+    friend class RpDehumStageRequest;
+    // Worker-only rematerialization of the exact reviewed whole candidate.
+    // No monitoring gain, crop substitution or independent regeneration.
+    [[nodiscard]] std::shared_ptr<const audio::AudioBuffer> rematerialize_stage(
+        const RpProductRawSession::StageScratch& scratch,
+        const RpDehumAP2NativePair::FullIdentity& expected,
+        std::size_t sampleCap,const std::atomic<bool>* cancellation)const
+    {
+        const auto stopped=[&]{return !live_||!live_->load(std::memory_order_acquire)||
+            (cancellation&&cancellation->load(std::memory_order_acquire));};
+        if(stopped()||!route_||!study_||!search_||ordinal_>=search_->plans.size())return {};
+        const auto& study=study_->study_.result();
+        if(ordinal_>=study.candidate_digests.size()||study.input_digest!=expected.source_digest||
+           study.candidate_digests[ordinal_]!=expected.candidate_digest||
+           expected.source_digest==expected.candidate_digest)return {};
+        const auto& region=search_->plans[ordinal_].plan.region;
+        if(region.begin!=expected.affected.begin().value()||
+           region.end!=expected.affected.end().value())return {};
+        const auto source=tap_.native_view();
+        const auto channels=source.format().channel_count();
+        if(source.absolute_range()!=tap_.stamp().source_range||channels<1||channels>2||
+           source.frame_count().value()<=0||
+           !scratch.covers(static_cast<std::size_t>(source.frame_count().value()),channels))return {};
+        std::array<std::span<const double>,2> input{};
+        for(std::size_t ch=0;ch<channels;++ch){
+            const auto plane=source.channel(ch);
+            if(!plane)return {};
+            input[ch]=*plane.value();
+        }
+        auto rendered=dehum_gq_reference_rematerialize(*search_,study,ordinal_,
+            std::span<const std::span<const double>>(input).first(channels),
+            static_cast<std::uint64_t>(source.format().sample_rate().value()),
+            true,true,sampleCap,cancellation);
+        if(stopped()||!rendered||rendered->size()!=channels)return {};
+        std::array<std::span<const double>,2> output{};
+        for(std::size_t ch=0;ch<channels;++ch)output[ch]=(*rendered)[ch];
+        auto pcm=rp_private_stage_pcm(scratch,source,
+            std::span<const std::span<const double>>(output).first(channels),
+            expected.candidate_digest,cancellation);
+        return stopped()?nullptr:std::move(pcm);
+    }
     friend class RpDehumGQCoordinator;
     RpDehumAP2Request(RpDehumGQNativeTap tap,std::shared_ptr<const RpDehumGQNativeStudy> study,
         std::shared_ptr<const dsp::internal::DehumReferenceIntegratedSearch> search,
