@@ -495,6 +495,16 @@ public:
         if(!declip_review_current(tap,pair,cancel))return {};
         return make_review_pin(tap,pair,RpPrivateReviewPin::Family::declip,cancel);
     }
+    [[nodiscard]] std::shared_ptr<const RpPrivateReviewPin> pin_review(const DownstreamTap& tap,
+        const std::shared_ptr<const RpPrivateReviewPair<RpPrivateImpulseResult>>& pair,
+        const std::atomic<bool>* cancel=nullptr)
+    {
+        if(!impulse_review_current(tap,pair,cancel))return {};
+        const auto mode=pair->result_->input().study->mode();
+        const auto family=mode==RpPrivateImpulseMode::declick?RpPrivateReviewPin::Family::declick:
+            RpPrivateReviewPin::Family::decrackle;
+        return make_review_pin(tap,pair,family,cancel);
+    }
     [[nodiscard]] bool append_declip(const DownstreamTap& tap,
         const std::shared_ptr<RpPrivateDeclipRequest>& request,
         const std::shared_ptr<const RpPrivateDeclipResult>& result,
