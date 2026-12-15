@@ -640,6 +640,21 @@ public:
             reviewTransportGeneration_.reset();
         }
     }
+    // Reserve the existing M18 unconsented-audition exclusion at the
+    // exact current SOURCE epoch. This is not a productive mutation.
+    [[nodiscard]] std::shared_ptr<const void> hold_review_transport_exclusion(
+        const DownstreamTap& tap,const std::shared_ptr<const RpPrivateReviewTransportInput>& input)
+    {
+        if(!review_transport_current(tap,input)||!selector_||selector_->active_target()||
+           selector_->private_transfer_audition_active())return {};
+        const auto epoch=fanout_.current_owner_snapshot();
+        if(!epoch||epoch->epoch!=input->binding_.source.owner_epoch||
+           epoch->identity.source_generation!=input->binding_.source.source_generation)return {};
+        const auto held=fanout_.hold_private_audition(*epoch);
+        if(!held||!review_transport_current(tap,input)||!selector_||selector_->active_target()||
+           selector_->private_transfer_audition_active())return {};
+        return *held.value();
+    }
     [[nodiscard]] std::weak_ptr<const void> review_transport_owner_lifetime()const noexcept{
         return reviewTransportOwnerLifetime_;
     }
