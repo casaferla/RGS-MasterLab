@@ -14767,6 +14767,7 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         QVERIFY(serial->review_pin_current(*tap,clickPin));
         const auto clickEvidence=buildPreflight(*serial,*tap,clickPin);
         QVERIFY(clickEvidence);
+        QVERIFY(qualifyStoppedTransport(*serial,*tap,clickEvidence,renderGrant,clickPairGrant));
         QCOMPARE(clickPair->begin(),clickPairSpec.begin);
         QCOMPARE(clickPair->end(),clickPairSpec.end);
         QCOMPARE(clickPair->common_gain(),.5);
@@ -14808,6 +14809,7 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         QVERIFY(!serial->impulse_review_current(*tap,clickPair));
         QVERIFY(!clickPin->views()&&!serial->review_pin_current(*tap,clickPin));
         QVERIFY(!clickEvidence->structurally_live()&&!serial->review_preflight_current(*tap,clickEvidence));
+        qInfo("AH_NATIVE_CLICK_STOPPED_PASS rate=%d channels=%d mode=%d",nativeRate,nativeChannels,noiseMode);
         qInfo("AH_NATIVE_CLICK_PREFLIGHT_PASS rate=%d channels=%d mode=%d",nativeRate,nativeChannels,noiseMode);
         qInfo("AH_NATIVE_CLICK_PIN_PASS rate=%d channels=%d mode=%d",nativeRate,nativeChannels,noiseMode);
         qInfo("AH_NATIVE_CLICK_REVIEW_PASS rate=%d channels=%d mode=%d",nativeRate,nativeChannels,noiseMode);
