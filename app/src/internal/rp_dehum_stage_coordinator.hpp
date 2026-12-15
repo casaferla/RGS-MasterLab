@@ -22,10 +22,11 @@ public:
     ~RpDehumStageCoordinator(){
         if(cancel_)cancel_->store(true,std::memory_order_release);
         if(future_.valid())future_.wait();
-        future_={};clear();(void)resources_.collect();
+        future_={};active_->store(false,std::memory_order_release);clear();(void)resources_.collect();
     }
     [[nodiscard]] State state()const noexcept{return state_;}
     [[nodiscard]] bool busy()const noexcept{return future_.valid();}
+    [[nodiscard]] std::shared_ptr<const std::atomic<bool>> activity_signal()const noexcept{return active_;}
     [[nodiscard]] bool start(bool explicitStageAdmission,bool transportIdle,Profile profile,
         std::size_t sampleCap,Ledger::Bytes otherScratch,
         std::optional<Ledger::Sample> sample,Ledger::Clock::time_point now,
@@ -64,6 +65,7 @@ public:
                 scratch.reset();clear();(void)resources_.collect();state_=State::refused;return false;
             }
             cancel_=std::make_shared<std::atomic<bool>>(false);
+            active_->store(true,std::memory_order_release);
             future_=std::async(std::launch::async,
                 [request=request_,scratch=std::move(*scratch),cancel=cancel_,fp,profile,sampleCap]() mutable
                     ->std::shared_ptr<const audio::AudioBuffer>{
@@ -73,7 +75,7 @@ public:
                     return request->build(std::move(scratch),sampleCap,cancel.get());
                 });
             state_=State::running;return true;
-        }catch(...){clear();(void)resources_.collect();state_=State::failed;return false;}
+        }catch(...){active_->store(false,std::memory_order_release);clear();(void)resources_.collect();state_=State::failed;return false;}
     }
     void discard(){stop(State::idle);}
     void invalidate(){stop(State::stale);}
@@ -102,6 +104,7 @@ public:
                 state_=terminal==State::discarding?State::idle:terminal==State::stale?State::stale:State::failed;
             }
         }
+        if(!busy())active_->store(false,std::memory_order_release);
         (void)resources_.collect();return previous!=state_;
     }
     // A strong immutable PCM pin can outlive cancellation, but is no
@@ -122,6 +125,7 @@ private:
     std::shared_ptr<const void> claim_;
     std::shared_ptr<const RpDehumStageRequest> request_;
     DehumStageAuthority authority_;
+    const std::shared_ptr<std::atomic<bool>> active_=std::make_shared<std::atomic<bool>>(false);
     std::shared_ptr<std::atomic<bool>> cancel_;
     std::future<std::shared_ptr<const audio::AudioBuffer>> future_;
     std::shared_ptr<const audio::AudioBuffer> completed_;
