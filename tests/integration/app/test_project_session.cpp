@@ -14329,6 +14329,80 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
             QCOMPARE(projectSignals.count(),0);
             QCOMPARE(selectorSignals.count(),0);
             QCOMPARE(previewSignals.count(),0);
+            if(noiseMode==3){
+                const auto crackleTap=serial->capture_downstream_tap(*three,crackleIntent);
+                QVERIFY(crackleTap&&crackleTap->ordinal()==3U&&crackleTap->carrier()==noiseResult->candidate());
+                const auto k=n/2+32;
+                const auto crackleStudy=std::make_shared<const RpPrivateImpulseStudy>(RpPrivateImpulseStudy{
+                    {{0,k,k+1},{0,k+2,k+3},{0,k+4,k+5}},
+                    {{0,k-16,k+17}},{1U,1U,0U},
+                    {2,12,2,4,8,1e-4,1e-10,128,10000,false}});
+                QVERIFY(crackleStudy->mode()==RpPrivateImpulseMode::decrackle);
+                QVERIFY(study->mode()==RpPrivateImpulseMode::declick);
+                const auto components=impulse_reference_components(n,channels,crackleStudy->records,
+                    crackleStudy->domains,crackleStudy->selected,2,2,4,8,false);
+                QVERIFY(components&&components->size()==1U);
+                QCOMPARE(components->front().first_record,std::size_t{0});
+                QCOMPARE(components->front().end_record,std::size_t{3});
+                std::shared_ptr<const void> crackleRenderGrant=std::make_shared<const int>(9);
+                std::shared_ptr<const void> crackleStageGrant=std::make_shared<const int>(10);
+                const RpPrivateImpulseInputAuthority admitCrackle=[&](const RpPrivateImpulseInput& input)
+                    ->std::weak_ptr<const void>{
+                    if(input.plan!=serialPlan||input.ordinal!=3U||
+                       !Serial::Plan::same_intent(input.intent,crackleIntent)||
+                       input.predecessor!=three->carrier()||input.digest!=three->digest()||
+                       !input.study||input.study.get()==crackleStudy.get()||
+                       input.study->mode()!=RpPrivateImpulseMode::decrackle||
+                       input.study->selected!=crackleStudy->selected||
+                       input.study->records.size()!=3U||input.study->records[0].begin!=k)return {};
+                    return crackleRenderGrant;
+                };
+                const auto prepareCrackle=[&](std::shared_ptr<const RpPrivateImpulseStudy> spec,
+                    const RpPrivateImpulseInputAuthority& admit,std::size_t sampleCap,std::size_t recordCap){
+                    const auto observation=sample();
+                    return serial->prepare_impulse(*crackleTap,std::move(spec),resources,sampleCap,recordCap,
+                        observation,now,Stage::Profile::balanced,admit);
+                };
+                const auto crackleBase=resources.outstanding();
+                auto crackleRequest=prepareCrackle(crackleStudy,admitCrackle,channels*frames,3U);
+                QVERIFY(crackleRequest);
+                QCOMPARE(resources.outstanding(),crackleBase+1U);
+                QVERIFY(!crackleRequest->build());
+                auto crackleWorker=std::async(std::launch::async,[crackleRequest]{return crackleRequest->build();});
+                const auto crackleResult=crackleWorker.get();
+                QVERIFY(crackleResult&&crackleResult->candidate()!=three->carrier()&&
+                    crackleResult->digest()!=three->digest());
+                QVERIFY(crackleResult->input().predecessor==three->carrier()&&
+                    crackleResult->input().digest==three->digest()&&
+                    rp_native_view_digest(crackleResult->candidate()->view())==crackleResult->digest());
+                auto crackleReview=impulseReview;
+                auto crackleStage=impulseStage;
+                const RpPrivateImpulseStageAuthority acceptCrackle=[&](const auto& actual)
+                    ->std::optional<RpPrivateImpulseApproval>{
+                    if(actual!=crackleResult)return {};
+                    return RpPrivateImpulseApproval{actual,crackleStageGrant,
+                        ImpulseReviewRoute::explicit_intent,crackleReview,crackleStage};
+                };
+                QVERIFY(serial->append_impulse(*crackleTap,crackleRequest,crackleResult,acceptCrackle));
+                const auto four=serial->complete();
+                QVERIFY(four&&four->count()==4U&&four->carrier()==crackleResult->candidate()&&
+                    four->digest()==crackleResult->digest()&&!serial->downstream_tap_current(*crackleTap));
+                QVERIFY(Commit::preflight_serial_project(session.project,*serial,*four));
+                QVERIFY(!Commit::preflight_serial_project(session.project,*serial,*three));
+                QVERIFY(selector.prepared_realization_snapshot()==prepared&&
+                    selector.processed_realization_snapshot()==processed&&selector.raw_source_snapshot()->pcm==raw->pcm);
+                QCOMPARE(rp_native_pcm_sha256_v1(prepared->view()),beforeDigest);
+                QCOMPARE(rp_native_pcm_sha256_v1(raw->pcm->view()),rawDigest);
+                QCOMPARE(fanout.current_owner_snapshot()->epoch,epoch->epoch);
+                QCOMPARE(session.previewController->preview_generation(),previewGeneration);
+                QCOMPARE(projectSignals.count(),0);
+                QCOMPARE(selectorSignals.count(),0);
+                QCOMPARE(previewSignals.count(),0);
+                crackleStageGrant.reset();
+                QVERIFY(!serial->complete_current(*four));
+                qInfo("AH_DEHUM_IMPULSE_NOISE_CRACKLE_SERIAL_PROJECT_PASS rate=%d channels=%d",
+                    nativeRate,nativeChannels);
+            }else{
             noiseStageGrant.reset();
             QVERIFY(!serial->complete_current(*three)&&!Commit::preflight_serial_project(session.project,*serial,*three));
             noiseStageGrant=std::make_shared<const int>(7);
@@ -14338,6 +14412,7 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
             QCOMPARE(previewSignals.count(),0);
             qInfo("AH_DEHUM_IMPULSE_NOISE_SERIAL_PROJECT_PASS rate=%d channels=%d mode=%s",
                 nativeRate,nativeChannels,noiseMode==1?"denoise":"dehiss");
+            }
         }
         if(noiseMode==0){
             reviewGrant.reset();
