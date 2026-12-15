@@ -13857,9 +13857,12 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight_data()
 {
     QTest::addColumn<int>("nativeRate");
     QTest::addColumn<int>("nativeChannels");
+    QTest::addColumn<bool>("windowsOwner");
     for(const int rate:{44100,48000,88200,96000,176400,192000})
-        for(const int count:{1,2})
-            QTest::newRow(qPrintable(QStringLiteral("%1-%2").arg(rate).arg(count)))<<rate<<count;
+        for(const int count:{1,2}){
+            QTest::newRow(qPrintable(QStringLiteral("%1-%2").arg(rate).arg(count)))<<rate<<count<<false;
+            QTest::newRow(qPrintable(QStringLiteral("%1-%2-windows-dry").arg(rate).arg(count)))<<rate<<count<<true;
+        }
 }
 
 void ProjectSessionTest::rpDehumSerialProjectPreflight()
@@ -13872,6 +13875,7 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
     using L=app::offline::ResourceLedger;
     QFETCH(int,nativeRate);
     QFETCH(int,nativeChannels);
+    QFETCH(bool,windowsOwner);
     const auto fs=static_cast<std::uint32_t>(nativeRate);
     const auto channels=static_cast<std::size_t>(nativeChannels);
     const auto layout=channels==1?audio::ChannelLayout::MONO_C:audio::ChannelLayout::STEREO_LR;
@@ -13909,7 +13913,7 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
     auto authority=std::make_shared<M18ProductEpochTicketAuthority>(150U,identity);
     M18OwnerMutationFanout fanout{authority,150U,identity};
     RpProductRawSession resources;
-    Session session;
+    Session session({},false,false,windowsOwner);
     auto& selector=session.selector;
     auto& source=session.source;
     auto now=L::Clock::now();
