@@ -14146,6 +14146,32 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         QVERIFY(!prepare(std::make_shared<const RpPrivateDeclipStudy>(denied),channels*frames,1U,admit));
         denied=*study;denied.work_cap=1;
         QVERIFY(!prepare(std::make_shared<const RpPrivateDeclipStudy>(denied),channels*frames,1U,admit));
+        // Malformed studies must be denied before a render grant is
+        // requested, rather than only failing on the worker.
+        unsigned malformedAuthorityCalls=0;
+        const RpPrivateDeclipInputAuthority malformedAdmit=[&](const auto&)->std::weak_ptr<const void>{
+            ++malformedAuthorityCalls;return renderGrant;};
+        const auto refuseMalformed=[&](const RpPrivateDeclipStudy& invalid){
+            return !prepare(std::make_shared<const RpPrivateDeclipStudy>(invalid),
+                channels*frames,2U,malformedAdmit);};
+        denied=*study;denied.records.push_back(denied.records.front());
+        QVERIFY(refuseMalformed(denied));
+        denied=*study;denied.records[0].channel=channels;
+        QVERIFY(refuseMalformed(denied));
+        denied=*study;denied.radii[0]=-1.;
+        QVERIFY(refuseMalformed(denied));
+        denied=*study;denied.latent[0].lower=std::numeric_limits<double>::quiet_NaN();
+        QVERIFY(refuseMalformed(denied));
+        denied=*study;denied.rail={0.,0.};
+        QVERIFY(refuseMalformed(denied));
+        denied=*study;denied.support_ratio=(std::numeric_limits<std::size_t>::max)();denied.order=2;
+        QVERIFY(refuseMalformed(denied));
+        denied=*study;denied.burg=DeclipPrivateBurgSpec{.25,0.,1.,nullptr};
+        QVERIFY(refuseMalformed(denied));
+        denied=*study;denied.burg=DeclipPrivateBurgSpec{.25,0.,1.,cos64};
+        denied.fallback=DeclipPrivateFallbackSpec{-1.,4.};
+        QVERIFY(refuseMalformed(denied));
+        QCOMPARE(malformedAuthorityCalls,0U);
         QCOMPARE(resources.outstanding(),baseline);
         auto request=prepare(study,channels*frames,1U,admit);
         QVERIFY(request);
