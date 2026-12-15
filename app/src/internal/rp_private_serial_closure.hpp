@@ -89,7 +89,7 @@ public:
     [[nodiscard]] std::optional<PrefixPin> prefix(const std::atomic<bool>* cancel=nullptr){
         if(!owner()||checking_||revoked_)return {};
         Scope guard{checking_};
-        if(!validate(cancel)){revoked_=true;return {};}
+        if(!validate(cancel)){revoked_=true;declipReviewGeneration_.reset();return {};}
         return current_prefix_unchecked();
     }
     [[nodiscard]] bool prefix_current(const PrefixPin& pin,const std::atomic<bool>* cancel=nullptr){
@@ -140,7 +140,7 @@ public:
            !next_intent(tap.intent()))return {};
         Scope guard{checking_};
         try{
-            if(!validate(cancel)){revoked_=true;return {};}
+            if(!validate(cancel)){revoked_=true;declipReviewGeneration_.reset();return {};}
             RpPrivateImpulseInput input{plan_,tap.intent(),tap.ordinal(),tap.carrier(),tap.digest(),
                 tap.prefix_.generation_,std::move(study)};
             if(!rp_private_impulse_input_valid(input,sampleCap,recordCap,cancel))return {};
@@ -185,7 +185,7 @@ public:
            !root_.same_source(tap.stamp()))return false;
         Scope guard{checking_};
         try{
-            if(!validate(cancel)){revoked_=true;return false;}
+            if(!validate(cancel)){revoked_=true;declipReviewGeneration_.reset();return false;}
             const auto& input=*request->input_;
             if(input.plan!=plan_||input.ordinal!=entries_.size()||
                !Plan::same_intent(input.intent,tap.intent())||input.predecessor!=tap.carrier()||
@@ -241,7 +241,7 @@ public:
            !next_intent(tap.intent()))return {};
         Scope guard{checking_};
         try{
-            if(!validate(cancel)){revoked_=true;return {};}
+            if(!validate(cancel)){revoked_=true;declipReviewGeneration_.reset();return {};}
             RpPrivateNoiseInput input{plan_,tap.intent(),tap.ordinal(),tap.carrier(),tap.digest(),
                 tap.prefix_.generation_,std::move(study)};
             if(!rp_private_noise_input_valid(input,sampleCap,recordCap,cancel))return {};
@@ -285,7 +285,7 @@ public:
            !root_.same_source(tap.stamp()))return false;
         Scope guard{checking_};
         try{
-            if(!validate(cancel)){revoked_=true;return false;}
+            if(!validate(cancel)){revoked_=true;declipReviewGeneration_.reset();return false;}
             const auto& input=*request->input_;
             if(input.plan!=plan_||input.ordinal!=entries_.size()||
                !Plan::same_intent(input.intent,tap.intent())||input.predecessor!=tap.carrier()||
@@ -341,7 +341,7 @@ public:
            !next_intent(tap.intent()))return {};
         Scope guard{checking_};
         try{
-            if(!validate(cancel)){revoked_=true;return {};}
+            if(!validate(cancel)){revoked_=true;declipReviewGeneration_.reset();return {};}
             RpPrivateDeclipInput input{plan_,tap.intent(),tap.ordinal(),tap.carrier(),tap.digest(),
                 tap.prefix_.generation_,std::move(study)};
             if(!rp_private_declip_input_valid(input,sampleCap,recordCap,cancel))return {};
@@ -367,6 +367,8 @@ public:
             if(revoked_||grant.expired())return {};
             auto request=std::shared_ptr<RpPrivateDeclipRequest>(new RpPrivateDeclipRequest(
                 immutable,std::move(*scratch),sampleCap,recordCap,grant,*fp,profile));
+            declipReviewGeneration_.reset();
+            declipReviewAuthority_={};
             declipAuthority_=std::move(authority);
             declipRequest_=request;
             return request;
@@ -450,7 +452,7 @@ public:
            !root_.same_source(tap.stamp()))return false;
         Scope guard{checking_};
         try{
-            if(!validate(cancel)){revoked_=true;return false;}
+            if(!validate(cancel)){revoked_=true;declipReviewGeneration_.reset();return false;}
             const auto& input=*request->input_;
             if(input.plan!=plan_||input.ordinal!=entries_.size()||
                !Plan::same_intent(input.intent,tap.intent())||input.predecessor!=tap.carrier()||
@@ -501,7 +503,7 @@ public:
            !matches_prefix(prefixPin)||!next_intent(intent)||stopped(cancel))return false;
         Scope guard{checking_};
         try{
-            if(!validate(cancel)){revoked_=true;return false;}
+            if(!validate(cancel)){revoked_=true;declipReviewGeneration_.reset();return false;}
             const auto lifetime=std::weak_ptr<const void>{stage.ownerLifetime_};
             const auto pin=stage.pin_current_stage();
             if(!pin||lifetime.expired()||!stage_geometry(*pin,prefixPin,cancel))return false;
@@ -534,7 +536,7 @@ public:
            !matches_prefix(prior)||!next_intent(intent)||!impulseRequest_.expired()||!noiseRequest_.expired()||!declipRequest_.expired()||stopped(cancel))return false;
         Scope guard{checking_};
         try{
-            if(!validate(cancel)){revoked_=true;return false;}
+            if(!validate(cancel)){revoked_=true;declipReviewGeneration_.reset();return false;}
             const auto live=[intent,prior,residualEvidence,authority=std::move(authority)](){
                 return authority(intent,prior,residualEvidence);
             };
