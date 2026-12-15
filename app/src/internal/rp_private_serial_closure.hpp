@@ -457,6 +457,7 @@ public:
                 result,spec,begin,end,request->sampleCap_,request->recordCap_,generation,grant,
                 request->grant_,request->fp_,request->profile_));
             declipReviewAuthority_=std::move(authority);
+            declipReviewGrant_=grant;
             declipReviewGeneration_=generation;
             return reviewRequest;
         }catch(...){return {};}
@@ -517,7 +518,8 @@ public:
             const auto approval=authority(result);
             if(!approval||!rp_private_declip_approval_valid(*approval,result,cancel))return false;
             const auto stageGrant=approval->grant;
-            if(rp_private_impulse_same_grant(stageGrant,request->grant_))return false;
+            if(rp_private_impulse_same_grant(stageGrant,request->grant_)||
+               (declipReviewGeneration_&&rp_private_impulse_same_grant(stageGrant,declipReviewGrant_)))return false;
             const auto live=[request,result,stageGrant,renderAuthority,authority=std::move(authority)](){
                 if(!request->grant_current(renderAuthority)||stageGrant.expired())return false;
                 const auto decision=authority(result);
@@ -668,6 +670,7 @@ private:
     RpPrivateDeclipInputAuthority declipAuthority_;
     std::shared_ptr<const void> declipReviewGeneration_;
     RpPrivateDeclipReviewAuthority declipReviewAuthority_;
+    std::weak_ptr<const void> declipReviewGrant_;
     RpPrivateReviewState<RpPrivateImpulseResult> impulseReview_;
     RpPrivateReviewState<RpPrivateNoiseResult> noiseReview_;
     RpPrivateNoiseInputAuthority noiseAuthority_;
