@@ -14046,9 +14046,13 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
     QCOMPARE(resources.outstanding(),liveCharges);
     // Independently admitted second actual module. This is a private
     // fixture study, not a detector, certified benefit or Product order.
-    {
+    // Test both separate noise modes as third correction, as well as
+    // the previously qualified two-correction closure.
+    for(const int noiseMode:{0,1,2}){
         const Serial::Intent impulseIntent=std::make_shared<const int>(2);
-        const auto serialPlan=Serial::Plan::make({intent,impulseIntent},2);
+        const Serial::Intent noiseIntent=std::make_shared<const int>(5);
+        const auto serialPlan=noiseMode==0?Serial::Plan::make({intent,impulseIntent},2):
+            Serial::Plan::make({intent,impulseIntent,noiseIntent},3);
         auto serial=Serial::capture(selector,source,fanout,gq.revision(),serialPlan,
             [&](const Serial::Plan& p,const Serial::Root& r){
                 return &p==serialPlan.get()&&r.predecessor()==prepared;
@@ -14159,10 +14163,11 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         impulseReview.gates[1]=ImpulseSelectionGate::pass;
         QVERIFY(!serial->complete()&&serial->downstream_tap_current(*tap));
         QVERIFY(serial->append_impulse(*tap,request,result,acceptImpulse));
-        const auto two=serial->complete();
+        const auto two=serial->prefix();
         QVERIFY(two&&two->count()==2U&&two->carrier()==result->candidate()&&
             two->digest()==result->digest()&&!serial->downstream_tap_current(*tap));
-        QVERIFY(Commit::preflight_serial_project(session.project,*serial,*two));
+        if(noiseMode==0)QVERIFY(Commit::preflight_serial_project(session.project,*serial,*two));
+        else QVERIFY(!Commit::preflight_serial_project(session.project,*serial,*two));
         QVERIFY(!Commit::preflight_serial_project(session.project,*serial,*intermediate));
         QVERIFY(selector.prepared_realization_snapshot()==prepared&&
             selector.processed_realization_snapshot()==processed&&selector.raw_source_snapshot()->pcm==raw->pcm);
@@ -14173,10 +14178,12 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         QCOMPARE(projectSignals.count(),0);
         QCOMPARE(selectorSignals.count(),0);
         QCOMPARE(previewSignals.count(),0);
+        if(noiseMode==0){
         reviewGrant.reset();
         QVERIFY(!serial->complete_current(*two)&&!Commit::preflight_serial_project(session.project,*serial,*two));
         reviewGrant=std::make_shared<const int>(4);
         QVERIFY(!serial->complete_current(*two)); // observed loss cannot resurrect
+        }
         QCOMPARE(projectSignals.count(),0);
         QCOMPARE(selectorSignals.count(),0);
         QCOMPARE(previewSignals.count(),0);
