@@ -3094,6 +3094,23 @@ void AuditionSourceSelectorTest::rpDehumPartialOwnerMatrix()
     altered.value()->front()=prior+1.;
     QVERIFY(!dehum_stage_preflight(accepted,staged->view(),staged,stageCurrent));
     altered.value()->front()=prior;
+    // Observed policy loss or reentrant invalidation cannot be healed
+    // by later true callbacks for the same decision.
+    Decision reentrant{ap};
+    QVERIFY(!reentrant.record(*offer,Choice::accept,true,
+        [&](const AP2::TransportBinding&,Choice){reentrant.invalidate();return true;}));
+    QVERIFY(!reentrant.current());
+    reviewAuthority=false;
+    QVERIFY(!accepted.current()&&!accepted.accepted_binding());
+    reviewAuthority=true;
+    QVERIFY(!accepted.current()&&!dehum_stage_preflight(accepted,staged->view(),staged,stageCurrent));
+    Decision stale{ap};
+    QVERIFY(stale.record(*offer,Choice::accept,true,reviewCurrent));
+    const auto invalidatingStage=[&](const AP2::TransportBinding&){
+        stale.invalidate();return true;
+    };
+    QVERIFY(!dehum_stage_preflight(stale,staged->view(),staged,invalidatingStage));
+    QVERIFY(!stale.current());
     QVERIFY(selector.prepared_realization_snapshot()==prepared);
     QCOMPARE(rp_native_pcm_sha256_v1(prepared->view()),beforeDigest);
     QCOMPARE(rp_native_pcm_sha256_v1(raw->pcm->view()),rawDigest);
