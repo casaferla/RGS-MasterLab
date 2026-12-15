@@ -13,7 +13,7 @@ struct DcStudyReceipt final {
 struct DcStudySelectionPremises final {bool complete,current,policy,bound;std::uint64_t denominator;};
 struct DcStudySelection final {
     DcStudySelectionStatus status{DcStudySelectionStatus::invalid};
-    std::optional<std::size_t> winner;
+    std::optional<std::size_t> winner{};
     bool unresolved{};
 };
 [[nodiscard]] inline DcStudySelection dc_ds1_select(std::size_t expected,
