@@ -411,6 +411,7 @@ jobs:
               if (!(Select-String -LiteralPath $report -SimpleMatch "AH_DEHUM_PARTIAL_OWNER_PASS rate=$rate channels=$channels" -Quiet)) { throw "RP_DEHUM_PARTIAL_OWNER_WITNESS_MISSING=$rate/$channels" }
               if (!(Select-String -LiteralPath $report -SimpleMatch "AH_DEHUM_CA2_CA3_PREFLIGHT_PASS rate=$rate channels=$channels" -Quiet)) { throw "RP_DEHUM_CA2_CA3_PREFLIGHT_WITNESS_MISSING=$rate/$channels" }
               if (!(Select-String -LiteralPath $report -SimpleMatch "AH_DEHUM_PRIVATE_STAGE_PASS rate=$rate channels=$channels" -Quiet)) { throw "RP_DEHUM_PRIVATE_STAGE_WITNESS_MISSING=$rate/$channels" }
+              if (!(Select-String -LiteralPath $report -SimpleMatch "AH_DEHUM_SERIAL_CLOSURE_PASS rate=$rate channels=$channels" -Quiet)) { throw "RP_DEHUM_SERIAL_CLOSURE_WITNESS_MISSING=$rate/$channels" }
             }
           }
       - name: Verify RP SOURCE candidate preflight and legacy selection lifecycle
