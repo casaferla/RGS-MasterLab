@@ -3152,6 +3152,26 @@ void AuditionSourceSelectorTest::rpDehumPartialOwnerMatrix()
     actualStage.reset();
     QCOMPARE(resources.collect(),std::size_t{1});
     QCOMPARE(resources.outstanding(),stageBaseline);
+    // Ready and pending owner-side cancellation must drain and release
+    // the same private worker/lease, never publish or keep an offer current.
+    QVERIFY(launchStage(stage,true,true,channels*frames,stageCurrent));
+    stage.discard();
+    QTRY_VERIFY((stage.poll(true),!stage.busy()));
+    QVERIFY(stage.state()==Stage::State::idle&&!stage.current_pcm()&&!stageActivity->load());
+    QCOMPARE(resources.outstanding(),stageBaseline);
+    QVERIFY(launchStage(stage,true,true,channels*frames,stageCurrent));
+    (void)stage.poll(false);
+    QTRY_VERIFY((stage.poll(false),!stage.busy()));
+    QVERIFY(stage.state()==Stage::State::stale&&!stage.current_pcm());
+    QCOMPARE(resources.outstanding(),stageBaseline);
+    QVERIFY(launchStage(stage,true,true,channels*frames,stageCurrent));
+    QTRY_VERIFY((stage.poll(true),!stage.busy()));
+    QVERIFY(stage.current_pcm());
+    stageAllowed=false;
+    QVERIFY(!stage.current_pcm()&&stage.state()==Stage::State::stale);
+    stageAllowed=true;
+    QVERIFY(!stage.current_pcm()); // no resurrection
+    QCOMPARE(resources.outstanding(),stageBaseline);
     // Observed policy loss or reentrant invalidation cannot be healed
     // by later true callbacks for the same decision.
     Decision reentrant{ap};
