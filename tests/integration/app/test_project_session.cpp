@@ -14385,6 +14385,16 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                 QVERIFY(!prepareCrackle(std::make_shared<const RpPrivateImpulseStudy>(malformed),
                     geometryGrant,channels*frames,3U));
                 QCOMPARE(resources.outstanding(),crackleBase);
+                malformed=*crackleStudy;malformed.records[1].begin=k;
+                QVERIFY(!prepareCrackle(std::make_shared<const RpPrivateImpulseStudy>(malformed),
+                    geometryGrant,channels*frames,3U));
+                malformed=*crackleStudy;malformed.selected={0U,0U,0U};
+                QVERIFY(!prepareCrackle(std::make_shared<const RpPrivateImpulseStudy>(malformed),
+                    geometryGrant,channels*frames,3U));
+                malformed=*crackleStudy;malformed.parameters.rcond=1.;
+                QVERIFY(!prepareCrackle(std::make_shared<const RpPrivateImpulseStudy>(malformed),
+                    geometryGrant,channels*frames,3U));
+                QCOMPARE(resources.outstanding(),crackleBase);
                 auto crackleRequest=prepareCrackle(crackleStudy,admitCrackle,channels*frames,3U);
                 QVERIFY(crackleRequest);
                 QCOMPARE(resources.outstanding(),crackleBase+1U);
