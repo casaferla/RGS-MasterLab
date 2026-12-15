@@ -81,7 +81,7 @@ public:
     void discard()noexcept{
         if(!owner())return;
         revoked_=true;
-        if(!checking_){entries_.clear();rootGeneration_.reset();}
+        if(!checking_){impulseRequest_.reset();entries_.clear();rootGeneration_.reset();}
     }
     [[nodiscard]] std::optional<PrefixPin> prefix(const std::atomic<bool>* cancel=nullptr){
         if(!owner()||checking_||revoked_)return {};
@@ -193,6 +193,7 @@ public:
             const auto approval=authority(result);
             if(!approval||!rp_private_impulse_approval_valid(*approval,result,cancel))return false;
             const auto stageGrant=approval->grant;
+            if(rp_private_impulse_same_grant(stageGrant,request->grant_))return false;
             const auto live=[request,result,stageGrant,authority=std::move(authority)](){
                 if(!request->grant_current()||stageGrant.expired())return false;
                 const auto decision=authority(result);
@@ -204,6 +205,7 @@ public:
                     !stageGrant.expired();
             };
             if(!live()||!validate(cancel)||!structural()||revoked_||stopped(cancel))return false;
+            if(!matches_prefix(tap.prefix_)||!root_current())return false;
             entries_.push_back(Entry{input.intent,input.predecessor,candidate,input.digest,result->digest(),
                 true,std::make_shared<const int>(0),live,structural});
             impulseRequest_.reset();
