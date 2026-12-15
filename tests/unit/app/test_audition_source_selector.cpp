@@ -3029,6 +3029,15 @@ void AuditionSourceSelectorTest::rpDehumPartialOwnerMatrix()
     const auto started=finite.begin_loop(*offer,true,admitted,protectedDevice);
     QVERIFY2(started,started?"":qPrintable(QString::fromStdString(started.error()->message())));
     QVERIFY(finite.bind_loop_controls());
+    using Decision=RpDehumReviewDecision;
+    using Choice=Decision::Choice;
+    Decision accepted{ap},rejected{ap},deferred{ap};
+    bool reviewAuthority=true;
+    const Decision::Authority reviewCurrent=[&](const AP2::TransportBinding& current,Choice){
+        return reviewAuthority&&current.review.full==binding.review.full&&
+            current.review.revision==binding.review.revision&&current.native_crop==crop;
+    };
+    QVERIFY(!accepted.record(*offer,Choice::accept,true,reviewCurrent)); // still installed
     QCOMPARE(transport.position_frames(),static_cast<qint64>(crop.begin().value()));
     QCOMPARE(transport.duration_frames(),static_cast<qint64>(n));
     QVERIFY(transport.paired_audition_loop()==crop);
@@ -3051,6 +3060,16 @@ void AuditionSourceSelectorTest::rpDehumPartialOwnerMatrix()
     QVERIFY(finite.active());
     transport.stop();
     QVERIFY(!finite.active()&&!transport.paired_audition_active());
+    QVERIFY(!accepted.current()); // Stop did not imply acceptance
+    QVERIFY(!accepted.record(*offer,Choice::accept,false,reviewCurrent));
+    QVERIFY(!accepted.record(*offer,Choice::accept,true,{}));
+    QVERIFY(rejected.record(*offer,Choice::reject,true,reviewCurrent));
+    QVERIFY(rejected.current()==Choice::reject&&!rejected.accepted_binding());
+    QVERIFY(deferred.record(*offer,Choice::defer,true,reviewCurrent));
+    QVERIFY(deferred.current()==Choice::defer&&!deferred.accepted_binding());
+    QVERIFY(accepted.record(*offer,Choice::accept,true,reviewCurrent));
+    QVERIFY(accepted.current()==Choice::accept&&accepted.accepted_binding());
+    QVERIFY(!accepted.record(*offer,Choice::reject,true,reviewCurrent));
     QVERIFY(selector.prepared_realization_snapshot()==prepared);
     QCOMPARE(rp_native_pcm_sha256_v1(prepared->view()),beforeDigest);
     QCOMPARE(rp_native_pcm_sha256_v1(raw->pcm->view()),rawDigest);
