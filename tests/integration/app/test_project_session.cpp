@@ -14241,6 +14241,54 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                     std::bit_cast<std::uint64_t>(expected));
             }
         }
+        // Private review pins both exact carriers without another PCM
+        // lease; common gain remains metadata, not a second render.
+        std::shared_ptr<const void> clipPairGrant=std::make_shared<const int>(24);
+        const RpPrivateDeclipReviewSpec clipPairSpec{2,3,2*channels*frames,.5};
+        const RpPrivateDeclipReviewAuthority clipPairAdmit=[&](const auto& candidate,const auto& spec)
+            ->std::weak_ptr<const void>{
+            if(candidate!=result||spec.left_context!=2||spec.right_context!=3||spec.common_gain!=.5)return {};
+            return clipPairGrant;
+        };
+        const auto clipPairBaseline=resources.outstanding();
+        QVERIFY(!serial->prepare_declip_review(*tap,request,result,clipPairSpec,{}));
+        QVERIFY(!serial->prepare_declip_review(*tap,request,result,clipPairSpec,
+            [&](const auto&,const auto&)->std::weak_ptr<const void>{return renderGrant;}));
+        auto invalidPairSpec=clipPairSpec;invalidPairSpec.projection_cap=1;
+        QVERIFY(!serial->prepare_declip_review(*tap,request,result,invalidPairSpec,clipPairAdmit));
+        invalidPairSpec=clipPairSpec;invalidPairSpec.common_gain=0.;
+        QVERIFY(!serial->prepare_declip_review(*tap,request,result,invalidPairSpec,clipPairAdmit));
+        auto clipPairRequest=serial->prepare_declip_review(*tap,request,result,clipPairSpec,clipPairAdmit);
+        QVERIFY(clipPairRequest&&!clipPairRequest->build());
+        auto clipPairWork=std::async(std::launch::async,[clipPairRequest]{return clipPairRequest->build();});
+        const auto clipPair=clipPairWork.get();
+        QVERIFY(clipPair&&serial->declip_review_current(*tap,clipPair));
+        QCOMPARE(clipPair->begin(),static_cast<std::size_t>(clipSpec.records[0].begin)-2U);
+        QCOMPARE(clipPair->end(),static_cast<std::size_t>(clipSpec.records[0].end)+3U);
+        QCOMPARE(clipPair->native_rate(),static_cast<std::uint64_t>(fs));
+        QCOMPARE(clipPair->common_gain(),.5);
+        for(std::size_t ch=0;ch<channels;++ch){
+            const auto aa=clipPair->channel(false,ch),bb=clipPair->channel(true,ch);
+            const auto xx=prior->carrier()->view().channel(ch),yy=output.channel(ch);
+            QVERIFY(aa&&bb&&xx&&yy);
+            QVERIFY(aa->data()==xx.value()->data()+clipPair->begin());
+            QVERIFY(bb->data()==yy.value()->data()+clipPair->begin());
+            QCOMPARE(aa->size(),clipPair->end()-clipPair->begin());
+            QCOMPARE(bb->size(),aa->size());
+        }
+        QVERIFY(!clipPair->channel(true,channels));
+        QCOMPARE(resources.outstanding(),clipPairBaseline);
+        auto clipPairDuplicate=std::async(std::launch::async,[clipPairRequest]{return clipPairRequest->build();});
+        QVERIFY(!clipPairDuplicate.get());
+        clipPairGrant.reset();
+        QVERIFY(!clipPair->channel(false,0)&&!serial->declip_review_current(*tap,clipPair));
+        clipPairGrant=std::make_shared<const int>(25);
+        auto clipPairRenewal=serial->prepare_declip_review(*tap,request,result,clipPairSpec,clipPairAdmit);
+        QVERIFY(clipPairRenewal);
+        auto clipPairRenewedWork=std::async(std::launch::async,[clipPairRenewal]{return clipPairRenewal->build();});
+        const auto clipPairRenewed=clipPairRenewedWork.get();
+        QVERIFY(clipPairRenewed&&serial->declip_review_current(*tap,clipPairRenewed));
+        QVERIFY(!serial->declip_review_current(*tap,clipPair));
         auto decision=RpPrivateDeclipDecision::accept;
         auto reviewNow=clipReview;
         const RpPrivateDeclipStageAuthority accept=[&](const auto& actual)
@@ -14264,6 +14312,8 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         reviewNow.local_risk=Gate::pass;
         QVERIFY(!serial->complete()&&serial->downstream_tap_current(*tap));
         QVERIFY(serial->append_declip(*tap,request,result,accept));
+        QVERIFY(!clipPairRenewed->channel(true,0)&&!serial->declip_review_current(*tap,clipPairRenewed));
+        qInfo("AH_DECLIP_PRIVATE_REVIEW_PAIR_PASS rate=%d channels=%d mode=%d",nativeRate,nativeChannels,clipMode);
         const auto final=serial->complete();
         QVERIFY(final&&final->count()==2U&&final->carrier()==result->candidate());
         QVERIFY(!serial->downstream_tap_current(*tap));
