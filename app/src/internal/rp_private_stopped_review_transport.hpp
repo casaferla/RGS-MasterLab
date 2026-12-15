@@ -1,13 +1,13 @@
 #pragma once
 #include "rp_private_serial_closure.hpp"
-#include "rp_private_review_stopped_readback.hpp"
+#include "rp_private_review_active_postcondition.hpp"
 #include <type_traits>
 
 namespace rgsml::app::internal {
 // Development-only stopped-installation protocol, qualified against an
 // isolated fixture implementing the existing paired service contract.
 // No Product registration or real Windows endpoint admission in this
-// increment. No play, seek, toggle, consent or GUI command port.
+// increment. Explicit isolated command qualification only; no GUI or consent port.
 template<class Service>
 class RpPrivateStoppedReviewTransport final {
     static_assert(!std::is_same_v<Service,platform::windows::WindowsAudioPlaybackService>,
@@ -21,6 +21,7 @@ public:
     using Request=platform::windows::InterventionTransportRequest;
     using Action=platform::windows::InterventionTransportAction;
     using Protection=std::function<bool(const Binding&,const Device&)>;
+    using CommandAuthority=std::function<bool(const Binding&,const Device&)>;
     RpPrivateStoppedReviewTransport(Chain& chain,std::shared_ptr<Service> isolatedService)
         :chain_(&chain),chainLifetime_(chain.review_transport_owner_lifetime()),service_(std::move(isolatedService)){}
     RpPrivateStoppedReviewTransport(const RpPrivateStoppedReviewTransport&)=delete;
@@ -61,6 +62,24 @@ public:
             return core::Status::success();
         }catch(...){return reject("AH_PRIVATE_STOPPED_EXCEPTION");}
     }
+    // A stopped install alone cannot issue commands. The independently
+    // supplied simulation authority is bound to the exact installation.
+    [[nodiscard]] core::Status admit_simulated_commands(bool explicitChoice,CommandAuthority authority){
+        if(!owner()||checking_||!active()||revoked_||commandAuthority_||!explicitChoice||!authority)
+            return fail("AH_PRIVATE_COMMAND_ADMISSION_REFUSED");
+        Scope guard{checking_};
+        try{
+            if(!revalidate())return reject("AH_PRIVATE_COMMAND_STALE");
+            if(!authority(input_->binding(),*device_)){
+                if(revoked_)return reject("AH_PRIVATE_COMMAND_REVOKED");
+                return fail("AH_PRIVATE_COMMAND_AUTHORITY_REFUSED");
+            }
+            if(!revalidate())return reject("AH_PRIVATE_COMMAND_STALE");
+            commandAuthority_=std::move(authority);
+            if(!revalidate())return reject("AH_PRIVATE_COMMAND_AUTHORITY_LOST");
+            return core::Status::success();
+        }catch(...){return reject("AH_PRIVATE_COMMAND_ADMISSION_EXCEPTION");}
+    }
     [[nodiscard]] std::optional<Snapshot> poll(){
         if(!owner()||checking_||!active()||revoked_)return {};
         Scope guard{checking_};
@@ -84,6 +103,7 @@ private:
     std::shared_ptr<const Held> held_;
     std::optional<Device> device_;
     Protection protection_;
+    CommandAuthority commandAuthority_;
     std::uint64_t token_{0};
     bool loopMode_{false},checking_{false},revoked_{false};
     [[nodiscard]] bool owner()const noexcept{return std::this_thread::get_id()==owner_;}
@@ -97,7 +117,9 @@ private:
     [[nodiscard]] std::optional<Snapshot> readback()const{
         if(!active()||!input_)return {};
         const auto snapshot=service_->intervention_snapshot_if_owned(token_);
-        if(!snapshot||!rp_private_review_stopped_readback(input_->binding(),token_,*snapshot.value(),loopMode_))
+        if(!snapshot||!(commandAuthority_?
+            rp_private_review_active_readback(input_->binding(),token_,*snapshot.value(),loopMode_):
+            rp_private_review_stopped_readback(input_->binding(),token_,*snapshot.value(),loopMode_)))
             return {};
         const auto& d=loopMode_?snapshot.value()->protected_loop_device:snapshot.value()->finite_device;
         if(device_&&d!=device_)return {};
@@ -105,7 +127,8 @@ private:
     }
     [[nodiscard]] std::optional<Snapshot> revalidate()const{
         if(!device_||!context_current()||!readback()||
-           !protection_(input_->binding(),*device_)||!context_current())return {};
+           !protection_(input_->binding(),*device_)||!context_current()||
+           (commandAuthority_&&!commandAuthority_(input_->binding(),*device_))||!context_current())return {};
         return readback();
     }
     [[nodiscard]] core::Status retire_locked(){
@@ -117,7 +140,7 @@ private:
                 if(!result)return result; // keep exact token, PCM and exclusion for retry
             }
             if(!chainLifetime_.expired()&&input_)chain_->retire_review_transport_if_current(input_);
-            token_=0;device_.reset();held_.reset();input_.reset();tap_.reset();protection_={};loopMode_=false;
+            token_=0;device_.reset();held_.reset();input_.reset();tap_.reset();protection_={};commandAuthority_={};loopMode_=false;
             return core::Status::success();
         }catch(...){return fail("AH_PRIVATE_STOPPED_RETIRE_EXCEPTION");}
     }
