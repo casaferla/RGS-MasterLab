@@ -3111,10 +3111,29 @@ void AuditionSourceSelectorTest::rpDehumPartialOwnerMatrix()
     };
     QVERIFY(!dehum_stage_preflight(stale,staged->view(),staged,invalidatingStage));
     QVERIFY(!stale.current());
+    // A real owner-route transition during navigation must stop the
+    // simulated paired worker, detach the gate and reject the stale seek.
+    QVERIFY(finite.begin_loop(*offer,true,admitted,protectedDevice));
+    QVERIFY(finite.bind_loop_controls());
+    transport.playOrResume();QVERIFY(transport.is_playing());
+    observed->deviceLost=true;
+    QVERIFY(!transport.seek_source_frame(core::FrameIndex{begin}));
+    QVERIFY(!finite.active()&&!transport.paired_audition_active());
+    QVERIFY(!observed->token&&!observed->first&&!observed->second);
+    observed->deviceLost=false;
     QVERIFY(selector.prepared_realization_snapshot()==prepared);
     QCOMPARE(rp_native_pcm_sha256_v1(prepared->view()),beforeDigest);
     QCOMPARE(rp_native_pcm_sha256_v1(raw->pcm->view()),rawDigest);
+    // Same-path replacement revokes all recorded exact-offer decisions,
+    // even while fixture-owned old PCM remains byte-identical.
+    Decision replaced{ap};
+    QVERIFY(replaced.record(*offer,Choice::accept,true,reviewCurrent));
+    source.selectSource(QUrl::fromLocalFile(path));
+    QVERIFY(!replaced.current()&&!ap.current_offer());
+    QVERIFY(!dehum_stage_preflight(replaced,staged->view(),staged,stageCurrent));
+    QCOMPARE(rp_native_pcm_sha256_v1(prepared->view()),beforeDigest);
     qInfo("AH_DEHUM_PARTIAL_OWNER_PASS rate=%d channels=%d",nativeRate,nativeChannels);
+    qInfo("AH_DEHUM_CA2_CA3_PREFLIGHT_PASS rate=%d channels=%d",nativeRate,nativeChannels);
 }
 
 void AuditionSourceSelectorTest::rpDehumScratchSharesExistingLedger()
