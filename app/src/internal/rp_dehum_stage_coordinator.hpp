@@ -9,6 +9,7 @@ namespace rgsml::app::internal {
 // asynchronous job, no nested worker pool and no publication interface.
 // The external authority independently binds stage permission to the
 // exact AP2 offer and must be current at every owner handoff.
+class RpPrivateSerialClosure;
 class RpDehumStageCoordinator final {
 public:
     using Ledger=RpProductRawSession::Ledger;
@@ -41,6 +42,7 @@ public:
     RpDehumStageCoordinator(const RpDehumStageCoordinator&)=delete;
     RpDehumStageCoordinator& operator=(const RpDehumStageCoordinator&)=delete;
     ~RpDehumStageCoordinator(){
+        ownerLifetime_.reset();
         if(cancel_)cancel_->store(true,std::memory_order_release);
         if(future_.valid())future_.wait();
         future_={};active_->store(false,std::memory_order_release);clear();(void)resources_.collect();
@@ -157,6 +159,8 @@ public:
             generation_&&pin.generation_.lock()==generation_;
     }
 private:
+    friend class RpPrivateSerialClosure;
+    std::shared_ptr<const void> ownerLifetime_=std::make_shared<const int>(0);
     struct Scope final{bool& flag;explicit Scope(bool& f):flag(f){flag=true;}~Scope(){flag=false;}};
     RpDehumReviewDecision* decision_;
     std::weak_ptr<const void> decisionLifetime_;
