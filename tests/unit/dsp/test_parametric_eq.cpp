@@ -185,6 +185,7 @@ private slots:
     void declipCrossReferenceConsolidation();
     void declipPrivateHermiteCandidate();
     void declipPrivateBurgCandidate();
+    void declipPrivateBurgFallbackCandidate();
     void noiseBankUncertaintyReference();
     void noiseTransferCandidateReference();
     void noiseRobustSelectionReference();
@@ -1012,6 +1013,95 @@ void ParametricEqTest::noiseBankUncertaintyReference()
     QVERIFY(!noise_nb2_profile_reference(4,bins,evidence,2));
     QVERIFY(!noise_nb2_profile_reference(8,bins,evidence,3));
     QVERIFY(!noise_nb2_profile_reference(4,bins,evidence,3,&cancel));
+}
+
+void ParametricEqTest::declipPrivateBurgFallbackCandidate()
+{
+    using namespace rgsml::dsp::internal;
+    using Gate=DeclipEvidenceGate;
+    using Polarity=DeclipH10Polarity;
+    using Failure=DeclipBurgLocalFailure;
+    using Route=DeclipPrivateRoute;
+    const auto cos64=+[](double theta) noexcept -> std::optional<double>{
+        if(theta==0x1.921fb54442d18p-1)return 0x1.6a09e667f3bcdp-1;
+        if(theta==0x1.921fb54442d18p+0)return 0x1.1a62633145c07p-54;
+        if(theta==0x1.2d97c7f3321d2p+1)return -0x1.6a09e667f3bccp-1;
+        return {};
+    };
+    const DeclipPrivateBurgSpec burg{.25,0.,1.,cos64};
+    const DeclipPrivateFallbackSpec fallback{2.,4.};
+    const std::array<double,3> radii{};
+    const std::array<DeclipEvidenceInterval,3> latent{{{.5,.5},{.5,.5},{.5,.5}}};
+    for(const std::uint64_t fs:{44100U,48000U,88200U,96000U,176400U,192000U}){
+        for(const std::size_t channels:{1U,2U}){
+            for(const auto polarity:{Polarity::positive,Polarity::negative}){
+                const double sign=polarity==Polarity::positive?1.:-1.;
+                const std::array<double,11> x{-0.,sign*.25,sign*.375,sign*.5,
+                    sign*.125,sign*.125,sign*.125,sign*.5,sign*.375,sign*.25,0.};
+                const std::array<double,11> other{0.,-.25,-0.,.125,-.125,.25,-.25,0.,-0.,.125,0.};
+                const std::array<std::span<const double>,2> planes{x,other};
+                const auto tap=std::span<const std::span<const double>>(planes).first(channels);
+                const std::array<DeclipH10Region,1> records{{{0,4,7,polarity}}};
+                DeclipPrerequisiteInput pre{};
+                pre.preflight.fill(Gate::pass);
+                pre.authorization=pre.duration=pre.policy=pre.independent_evidence=pre.policy_assessment=Gate::pass;
+                const DeclipPostfitPremises review{true,true,true,false,true,true,true,
+                    Gate::pass,Gate::pass,Gate::pass,Gate::pass,Gate::pass,
+                    DeclipPostfitRisk::bounded,Gate::pass,false,true};
+                const DeclipPrivateHermiteSpec spec{records,0,3,1,2,3,{5,6},100.,2.,4.,
+                    latent,radii,{.125,.125},
+                    {Gate::pass,Gate::pass,Gate::pass,Gate::pass,Gate::pass},
+                    pre,{1.,1.,1.},review,3,2*channels*x.size(),1};
+                const auto normal=declip_private_burg_or_hermite_candidate(tap,fs,spec,burg,fallback);
+                QVERIFY(normal&&normal->route==Route::burg_bilateral&&normal->local_failure==Failure::none);
+                auto unstable=burg;unstable.energy_floor=1.;
+                const auto fit=declip_private_burg_or_hermite_candidate(tap,fs,spec,unstable,fallback);
+                QVERIFY(fit&&fit->route==Route::hermite_local_fit&&fit->local_failure==Failure::energy_floor);
+                auto guarded=spec;guarded.peak_ratio=0.;
+                const auto guard=declip_private_burg_or_hermite_candidate(tap,fs,guarded,burg,fallback);
+                QVERIFY(guard&&guard->route==Route::hermite_lpc_guard&&guard->local_failure==Failure::none);
+                auto support=spec;support.order=4;
+                const auto shortSide=declip_private_burg_or_hermite_candidate(tap,fs,support,burg,fallback);
+                QVERIFY(shortSide&&shortSide->route==Route::hermite_support);
+                const auto direct=declip_private_hermite_candidate(tap,fs,support);
+                QVERIFY(direct);
+                for(const auto* candidate:{&*fit,&*guard,&*shortSide}){
+                    QVERIFY(candidate->full_amount==direct->full_amount);
+                    QVERIFY(candidate->postfit.impact_pass&&candidate->postfit.numerical_changes==1U);
+                    for(std::size_t ch=0;ch<channels;++ch)
+                        for(std::size_t i=0;i<x.size();++i)
+                            QCOMPARE(std::bit_cast<std::uint64_t>(candidate->pcm[ch][i]),
+                                std::bit_cast<std::uint64_t>(direct->pcm[ch][i]));
+                }
+                // Failed Hermite guard, invalid configuration, withheld
+                // authority, provider refusal and cancellation cannot repair.
+                QVERIFY(!declip_private_burg_or_hermite_candidate(tap,fs,spec,unstable,{0.,0.}));
+                auto invalid=burg;invalid.reflection_limit=0.;
+                QVERIFY(!declip_private_burg_or_hermite_candidate(tap,fs,spec,invalid,fallback));
+                invalid=burg;invalid.cos64=nullptr;
+                QVERIFY(!declip_private_burg_or_hermite_candidate(tap,fs,spec,invalid,fallback));
+                invalid=burg;invalid.cos64=+[](double) noexcept -> std::optional<double>{return {};};
+                QVERIFY(!declip_private_burg_or_hermite_candidate(tap,fs,spec,invalid,fallback));
+                auto denied=spec;denied.preflight.policy=Gate::unknown;
+                QVERIFY(!declip_private_burg_or_hermite_candidate(tap,fs,denied,unstable,fallback));
+                denied=spec;denied.review.actual_prefit_positive=false;
+                QVERIFY(!declip_private_burg_or_hermite_candidate(tap,fs,denied,unstable,fallback));
+                std::atomic<bool> cancel{true};
+                QVERIFY(!declip_private_burg_or_hermite_candidate(tap,fs,spec,unstable,fallback,&cancel));
+            }
+        }
+    }
+    const std::array<double,3> flat{0.,0.,0.},alternating{1.,-1.,1.};
+    auto reason=Failure::reflection;
+    QVERIFY(!declip_burg_centered_reference(flat,1,0.,1.,nullptr,&reason));
+    QVERIFY(reason==Failure::denominator);
+    QVERIFY(!declip_burg_centered_reference(alternating,1,0.,1.,nullptr,&reason));
+    QVERIFY(reason==Failure::reflection);
+    QVERIFY(!declip_burg_centered_reference(alternating,0,0.,1.,nullptr,&reason));
+    QVERIFY(reason==Failure::none);
+    std::atomic<bool> cancel{true};
+    QVERIFY(!declip_burg_centered_reference(alternating,1,0.,1.,&cancel,&reason));
+    QVERIFY(reason==Failure::none);
 }
 
 void ParametricEqTest::declipPrivateBurgCandidate()
