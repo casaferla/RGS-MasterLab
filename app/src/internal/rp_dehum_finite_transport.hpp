@@ -1,6 +1,7 @@
 #pragma once
 #include "rp_dehum_ap2_coordinator.hpp"
 #include "ah_audition_selector_projection.hpp"
+#include "rp_paired_source_crop.hpp"
 #include "../playback_transport_view_model.hpp"
 #include <rgsml/platform/windows/windows_audio_playback_service.hpp>
 #include <QPointer>
@@ -111,17 +112,8 @@ public:
     // The full source starts at zero; crop is half-open and immutable.
     [[nodiscard]] static std::optional<core::PlaybackSnapshot> project_source(
         core::PlaybackSnapshot local,core::FrameRange crop,core::FrameRange source){
-        const auto start=crop.begin().value(),end=crop.end().value();
-        if(source.begin().value()!=0||start<0||end<=start||crop.end()>source.end()||
-           !local.duration||local.duration->value()!=end-start||!local.loop||
-           local.loop->begin().value()!=0||local.loop->end().value()!=end-start||
-           local.position.value()<0||local.position.value()>end-start||
-           local.state==core::PlaybackState::NO_SOURCE||local.audibleRealization.realizationId)return {};
-        const auto full=core::FrameCount::create(source.end().value());
-        if(!full)return {};
-        local.position=core::FrameIndex{start+local.position.value()};
-        local.duration=*full.value();local.loop=crop;
-        return local;
+        const auto mapping=RpPairedSourceCrop::make(crop,source);
+        return mapping?mapping->project(std::move(local)):std::nullopt;
     }
     // Owner must drive this readback/poll for any future live registration.
     // No implicit replay, and no fabricated consumed-frame evidence.
@@ -300,11 +292,10 @@ private:
         case Port::Action::play:native.action=Action::PLAY;break;
         case Port::Action::pause:native.action=Action::PAUSE;break;
         case Port::Action::seek:{
-            const auto crop=input_->native_crop();
-            if(request.frame<crop.begin()||request.frame>=crop.end())
-                return fail("AH_DEHUM_GUI_SEEK_OUTSIDE_CROP");
-            native.action=Action::SEEK;
-            native.frame=core::FrameIndex{request.frame.value()-crop.begin().value()};break;
+            const auto mapping=RpPairedSourceCrop::make(input_->native_crop(),input_->binding().source.source_range);
+            const auto local=mapping?mapping->local_seek(request.frame):std::nullopt;
+            if(!local)return fail("AH_DEHUM_GUI_SEEK_OUTSIDE_CROP");
+            native.action=Action::SEEK;native.frame=*local;break;
         }
         case Port::Action::set_loop:return fail("AH_DEHUM_GUI_CROP_IMMUTABLE");
         case Port::Action::stop:return fail("AH_DEHUM_GUI_STOP_UNREACHABLE");
