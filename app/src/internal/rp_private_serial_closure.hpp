@@ -89,7 +89,7 @@ public:
         revoked_=true;
         // During an authority callback do not destroy its callable.
         if(!checking_)retire_reviews();
-        else {declipReviewGeneration_.reset();impulseReview_.generation.reset();noiseReview_.generation.reset();}
+        else {reviewPreflightGeneration_.reset();declipReviewGeneration_.reset();impulseReview_.generation.reset();noiseReview_.generation.reset();}
         if(!checking_){impulseReview_.reset();noiseReview_.reset();impulseRequest_.reset();impulseAuthority_={};noiseRequest_.reset();noiseAuthority_={};declipRequest_.reset();declipAuthority_={};declipReviewGeneration_.reset();entries_.clear();rootGeneration_.reset();}
     }
     [[nodiscard]] std::optional<PrefixPin> prefix(const std::atomic<bool>* cancel=nullptr){
@@ -844,6 +844,7 @@ private:
         }catch(...){state.reset();return false;}
     }
     void retire_reviews() noexcept{
+        reviewPreflightGeneration_.reset();
         declipReviewGeneration_.reset();
         impulseReview_.generation.reset();
         noiseReview_.generation.reset();
