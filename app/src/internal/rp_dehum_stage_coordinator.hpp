@@ -22,6 +22,7 @@ public:
     public:
         [[nodiscard]] const Binding& binding()const noexcept{return binding_;}
         [[nodiscard]] std::shared_ptr<const audio::AudioBuffer> pcm()const noexcept{
+            if(!carrier_)return {};
             return {carrier_,&carrier_->buffer()};
         }
         [[nodiscard]] std::shared_ptr<const render::RenderResult> carrier()const noexcept{return carrier_;}
