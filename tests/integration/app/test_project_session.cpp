@@ -14067,6 +14067,33 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
            serial.review_transport_current(tap,obsolete))return fail("supersession");
         serial.retire_review_transport_if_current(obsolete);
         if(!serial.review_transport_current(tap,input))return fail("unrelated retirement");
+        using WindowsProbe=RpPrivateWindowsReviewPreflight;
+        const auto parkedBefore=session.transport.playback_snapshot();
+        const auto epochBefore=fanout.current_owner_snapshot();
+        if(!parkedBefore||!epochBefore)return fail("Windows dry baseline");
+        const auto dry=WindowsProbe::inspect(serial,tap,input,WindowsProbe::Mode::finite,true);
+        if(windowsOwner){
+            if(!dry){
+                qWarning("AH_WINDOWS_DRY: %s",dry.error()->message().c_str());
+                return fail("Windows dry finite");
+            }
+            if(dry.value()->worker.transport!=*parkedBefore.value()||
+               dry.value()->worker.last_installation!=0||
+               dry.value()->mode!=WindowsProbe::Mode::finite||
+               dry.value()->binding.receipt!=evidence->receipt()||
+               dry.value()->binding.predecessor!=tap.digest()||
+               dry.value()->binding.candidate!=evidence->pin().candidate_digest()||
+               dry.value()->binding.ordinal!=tap.ordinal()||
+               dry.value()->binding.family!=evidence->pin().family())
+                return fail("Windows dry exact receipt");
+        }else if(dry)return fail("foreign playback service admitted");
+        const auto parkedAfter=session.transport.playback_snapshot();
+        const auto epochAfter=fanout.current_owner_snapshot();
+        if(!parkedAfter||*parkedAfter.value()!=*parkedBefore.value()||
+           !epochAfter||epochAfter->epoch!=epochBefore->epoch||epochAfter->identity!=epochBefore->identity||
+           !fanout.can_install_full_product_guards()||resources.outstanding()!=charges||
+           !serial.review_transport_current(tap,input))
+            return fail("Windows dry mutated owner, route or ledger");
         const auto fixture=std::make_shared<StoppedFixture>();
         StoppedTransport transport{serial,fixture};
         const auto protect=[&](const auto& b,const auto& d){
