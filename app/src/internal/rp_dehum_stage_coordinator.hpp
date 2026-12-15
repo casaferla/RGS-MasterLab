@@ -161,6 +161,16 @@ public:
     }
 private:
     friend class RpPrivateSerialClosure;
+    // Only the serial owner can verify a previously pinned, ready stage
+    // under its exact downstream audition exclusion. Never start a stage.
+    [[nodiscard]] bool stage_pin_current_for_downstream(const StagePin& pin,
+        const std::shared_ptr<const void>& exclusion){
+        if(!exclusion||!stage_pin_structurally_live(pin))return false;
+        Scope guard{checking_};
+        if(!revalidate(exclusion)){mark_stale();return false;}
+        return !revoked_&&generation_&&pin.generation_.lock()==generation_&&
+            completed_==pin.carrier_&&request_&&request_->predecessor()==pin.predecessor_;
+    }
     // Non-callback structural check for the final pass after an external
     // policy callback. It is not a replacement for live revalidation.
     [[nodiscard]] bool stage_pin_structurally_live(const StagePin& pin)const noexcept{
@@ -187,13 +197,13 @@ private:
     [[nodiscard]] bool decision_current_owner()const noexcept{
         return owner()&&!decisionLifetime_.expired()&&decision_->stage_resources()==&resources_;
     }
-    [[nodiscard]] bool revalidate(){
+    [[nodiscard]] bool revalidate(const std::shared_ptr<const void>& exclusion={}){
         if(revoked_||!decision_current_owner()||!claim_||!request_||!authority_)return false;
         try{
-            const auto before=decision_->stage_origin();
+            const auto before=decision_->stage_origin(exclusion);
             if(!before||revoked_||!request_->same_origin(before->pin,before->request)||
                !authority_(request_->binding())||revoked_||!decision_current_owner())return false;
-            const auto after=decision_->stage_origin();
+            const auto after=decision_->stage_origin(exclusion);
             return after&&!revoked_&&request_->same_origin(after->pin,after->request);
         }catch(...){return false;}
     }
