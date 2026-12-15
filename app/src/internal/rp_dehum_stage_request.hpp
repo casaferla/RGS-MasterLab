@@ -13,15 +13,21 @@ public:
         const std::shared_ptr<const RpDehumAP2Request>& request)const noexcept{
         return pin_.lifetime()==pin.lifetime()&&request_==request;
     }
-    [[nodiscard]] std::shared_ptr<const audio::AudioBuffer> build(
+    [[nodiscard]] std::shared_ptr<const render::RenderResult> predecessor()const noexcept{
+        return request_?request_->tap_.predecessor():nullptr;
+    }
+    [[nodiscard]] std::shared_ptr<const render::RenderResult> build(
         RpProductRawSession::StageScratch scratch,std::size_t sampleCap,
         const std::atomic<bool>* cancel)const
     {
         const auto& full=binding().review.full;
         if(!request_||!full||(cancel&&cancel->load(std::memory_order_acquire)))return {};
-        auto pcm=request_->rematerialize_stage(scratch,*full,sampleCap,cancel);
-        if(!pcm||!dehum_stage_pcm_matches(binding(),pcm->view(),cancel))return {};
-        return pcm;
+        auto carrier=request_->rematerialize_stage(scratch,*full,sampleCap,cancel);
+        const auto prior=predecessor();
+        if(!carrier||!prior||!carrier->runtime_restore_candidate()||
+           !carrier->signatures().empty()||carrier->chain_revision()!=prior->chain_revision()||
+           !dehum_stage_pcm_matches(binding(),carrier->view(),cancel))return {};
+        return carrier;
     }
 private:
     friend class RpDehumStageCoordinator;

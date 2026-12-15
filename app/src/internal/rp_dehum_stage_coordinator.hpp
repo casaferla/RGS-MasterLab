@@ -20,14 +20,20 @@ public:
     class StagePin final {
     public:
         [[nodiscard]] const Binding& binding()const noexcept{return binding_;}
-        [[nodiscard]] std::shared_ptr<const audio::AudioBuffer> pcm()const noexcept{return pcm_;}
+        [[nodiscard]] std::shared_ptr<const audio::AudioBuffer> pcm()const noexcept{
+            return {carrier_,&carrier_->buffer()};
+        }
+        [[nodiscard]] std::shared_ptr<const render::RenderResult> carrier()const noexcept{return carrier_;}
+        [[nodiscard]] std::shared_ptr<const render::RenderResult> predecessor()const noexcept{return predecessor_;}
     private:
         friend class RpDehumStageCoordinator;
-        StagePin(Binding binding,std::shared_ptr<const audio::AudioBuffer> pcm,
+        StagePin(Binding binding,std::shared_ptr<const render::RenderResult> carrier,
+            std::shared_ptr<const render::RenderResult> predecessor,
             const std::shared_ptr<const void>& generation)
-            :binding_(std::move(binding)),pcm_(std::move(pcm)),generation_(generation){}
+            :binding_(std::move(binding)),carrier_(std::move(carrier)),
+             predecessor_(std::move(predecessor)),generation_(generation){}
         Binding binding_;
-        std::shared_ptr<const audio::AudioBuffer> pcm_;
+        std::shared_ptr<const render::RenderResult> carrier_,predecessor_;
         std::weak_ptr<const void> generation_;
     };
     explicit RpDehumStageCoordinator(RpDehumReviewDecision& decision,RpProductRawSession& resources)
@@ -83,7 +89,7 @@ public:
             active_->store(true,std::memory_order_release);
             future_=std::async(std::launch::async,
                 [request=request_,scratch=std::move(*scratch),cancel=cancel_,fp,profile,sampleCap]() mutable
-                    ->std::shared_ptr<const audio::AudioBuffer>{
+                    ->std::shared_ptr<const render::RenderResult>{
                     offline::ScopedWorkerPriority priority(profile);
                     offline::ScopedFloatingPointContext context(*fp);
                     if(!context.active()||cancel->load(std::memory_order_acquire))return {};
@@ -125,22 +131,30 @@ public:
     }
     // A strong immutable PCM pin can outlive cancellation, but is no
     // longer a current stage. Never returns a publication ticket.
-    [[nodiscard]] std::shared_ptr<const audio::AudioBuffer> current_pcm(){
+    [[nodiscard]] std::shared_ptr<const render::RenderResult> current_carrier(){
         if(!owner()||checking_||state_!=State::ready||!completed_)return {};
         Scope guard{checking_};
         if(!revalidate()){mark_stale();return {};}
         return completed_;
     }
+    [[nodiscard]] std::shared_ptr<const audio::AudioBuffer> current_pcm(){
+        const auto carrier=current_carrier();
+        if(!carrier)return {};
+        return {carrier,&carrier->buffer()};
+    }
     [[nodiscard]] std::optional<StagePin> pin_current_stage(){
         if(!owner()||checking_||state_!=State::ready||!generation_)return {};
-        const auto pcm=current_pcm();
-        if(!pcm||!request_||!generation_)return {};
-        return StagePin{request_->binding(),pcm,generation_};
+        const auto carrier=current_carrier();
+        if(!carrier||!request_||!generation_)return {};
+        const auto predecessor=request_->predecessor();
+        if(!predecessor)return {};
+        return StagePin{request_->binding(),carrier,predecessor,generation_};
     }
     [[nodiscard]] bool stage_pin_current(const StagePin& pin){
         if(!owner()||checking_||!generation_||pin.generation_.lock()!=generation_)return false;
-        const auto pcm=current_pcm();
-        return pcm&&pcm==pin.pcm_&&generation_&&pin.generation_.lock()==generation_;
+        const auto carrier=current_carrier();
+        return carrier&&carrier==pin.carrier_&&request_&&request_->predecessor()==pin.predecessor_&&
+            generation_&&pin.generation_.lock()==generation_;
     }
 private:
     struct Scope final{bool& flag;explicit Scope(bool& f):flag(f){flag=true;}~Scope(){flag=false;}};
@@ -154,8 +168,8 @@ private:
     DehumStageAuthority authority_;
     const std::shared_ptr<std::atomic<bool>> active_=std::make_shared<std::atomic<bool>>(false);
     std::shared_ptr<std::atomic<bool>> cancel_;
-    std::future<std::shared_ptr<const audio::AudioBuffer>> future_;
-    std::shared_ptr<const audio::AudioBuffer> completed_;
+    std::future<std::shared_ptr<const render::RenderResult>> future_;
+    std::shared_ptr<const render::RenderResult> completed_;
     bool checking_{false},revoked_{false};
     [[nodiscard]] bool owner()const noexcept{return QThread::currentThread()==owner_;}
     [[nodiscard]] bool decision_current_owner()const noexcept{
