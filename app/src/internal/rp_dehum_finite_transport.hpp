@@ -136,7 +136,9 @@ public:
                     return fail("AH_DEHUM_LOOP_SEEK_OUTSIDE_CROP");
                 break;
             case Action::SET_AUTOMATIC:
-                if(!loopMode_||!before->consumed_arm||before->policy_pending)
+                if(!loopMode_||!before->consumed_arm||before->policy_pending||
+                   (before->transport.state!=core::PlaybackState::PLAYING&&
+                    before->transport.state!=core::PlaybackState::PAUSED))
                     return fail("AH_DEHUM_LOOP_MODE_REQUIRES_CONSUMED_ARM");
                 break;
             case Action::TOGGLE_ARM:
@@ -144,6 +146,8 @@ public:
                     return fail("AH_DEHUM_PAIR_INVALID_ARM");
                 if(loopMode_){
                     if(!before->consumed_arm||before->policy_pending||before->automatic||
+                       (before->transport.state!=core::PlaybackState::PLAYING&&
+                        before->transport.state!=core::PlaybackState::PAUSED)||
                        request.arm==*before->consumed_arm)
                         return fail("AH_DEHUM_LOOP_TOGGLE_REQUIRES_MANUAL_CONSUMED_ARM");
                 }else if(before->transport.state!=core::PlaybackState::STOPPED||
@@ -219,7 +223,10 @@ private:
            s.transport.state==core::PlaybackState::NO_SOURCE||
            !s.transport.duration||*s.transport.duration!=length||
            s.transport.position.value()<0||s.transport.position.value()>length.value()||
-           s.transport.audibleRealization.realizationId)return {};
+           s.transport.audibleRealization.phase!=core::AudibleHandoffPhase::UNAVAILABLE||
+           s.transport.audibleRealization.realizationId||
+           (s.consumed_arm&&*s.consumed_arm!=Arm::with_intervention&&
+            *s.consumed_arm!=Arm::without_intervention))return {};
         return s;
     }
     [[nodiscard]] std::optional<Snapshot> revalidate()const{
