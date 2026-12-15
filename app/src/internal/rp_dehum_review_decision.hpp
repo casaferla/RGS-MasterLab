@@ -8,6 +8,7 @@ namespace rgsml::app::internal {
 // supplied explicit decision against the exact live AP2 offer. The callback
 // must establish module-specific review/intent/policy premises independently.
 // Playback, Stop, an AP2 pair or a GUI key never imply a decision.
+class RpDehumStageCoordinator;
 class RpDehumReviewDecision final {
 public:
     using AP2=RpDehumAP2Coordinator;
@@ -55,6 +56,22 @@ public:
         revoked_=true;return {};
     }
 private:
+    friend class RpDehumStageCoordinator;
+    // Liveness is distinct from review authority and the AP2 offer.
+    std::shared_ptr<const void> decisionLifetime_=std::make_shared<const int>(0);
+    struct StageOrigin final {
+        AP2::TransportInput pin;
+        std::shared_ptr<const RpDehumAP2Request> request;
+    };
+    [[nodiscard]] std::optional<StageOrigin> stage_origin(){
+        if(current()!=Choice::accept||!offer_||checking_||revoked_)return {};
+        Scope scope{checking_};
+        try{
+            const auto pin=pin_retired(*offer_);
+            if(pin&&ap_->request_&&!revoked_)return StageOrigin{*pin,ap_->request_};
+        }catch(...){}
+        revoked_=true;return {};
+    }
     struct Scope final{bool& flag;explicit Scope(bool& f):flag(f){flag=true;}~Scope(){flag=false;}};
     AP2* ap_;
     std::weak_ptr<const void> apLifetime_;
