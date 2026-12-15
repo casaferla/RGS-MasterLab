@@ -18,19 +18,7 @@ public:
     [[nodiscard]] static core::Status preflight_serial_native(RpPrivateSerialClosure& closure,
         const RpPrivateSerialClosure::PrefixPin& pin,const std::atomic<bool>* cancel=nullptr)
     {
-        const auto fail=[](const char* reason){return core::Status::failure(core::Error{
-            core::ErrorCode::InvalidState,reason});};
-        if(!closure.has_complete_correction(pin,cancel)||!closure.selector_||
-           !closure.fanout_.can_install_full_product_guards())
-            return fail("AH_SERIAL_NATIVE_CLOSURE_STALE_OR_UNCHANGED");
-        const auto raw=closure.selector_->raw_source_snapshot();
-        const auto prior=closure.root_.predecessor();
-        if(!raw||!prior||!pin.carrier())return fail("AH_SERIAL_NATIVE_ROOT_MISSING");
-        const auto ready=closure.selector_->preflight_inactive_rp_prepared_candidate(*raw,prior,pin.carrier());
-        if(!ready)return ready;
-        if(!closure.structural_closure_current(pin)||(cancel&&cancel->load(std::memory_order_acquire)))
-            return fail("AH_SERIAL_NATIVE_PREFLIGHT_STALE");
-        return core::Status::success();
+        return closure.preflight_native(pin,cancel);
     }
     // Read-only complete Project envelope check. This intentionally does
     // not take the M18 lease, install a candidate, retire consumers, issue

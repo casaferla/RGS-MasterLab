@@ -141,6 +141,22 @@ public:
         return complete_current(pin,cancel)&&pin.carrier()!=root_.predecessor()&&
             pin.digest()!=root_.digest();
     }
+    [[nodiscard]] core::Status preflight_native(const PrefixPin& pin,
+        const std::atomic<bool>* cancel=nullptr){
+        const auto fail=[](const char* reason){return core::Status::failure(core::Error{
+            core::ErrorCode::InvalidState,reason});};
+        if(!has_complete_correction(pin,cancel)||!selector_||
+           !fanout_.can_install_full_product_guards())
+            return fail("AH_SERIAL_NATIVE_CLOSURE_STALE_OR_UNCHANGED");
+        const auto raw=selector_->raw_source_snapshot();
+        const auto prior=root_.predecessor();
+        if(!raw||!prior||!pin.carrier())return fail("AH_SERIAL_NATIVE_ROOT_MISSING");
+        const auto ready=selector_->preflight_inactive_rp_prepared_candidate(*raw,prior,pin.carrier());
+        if(!ready)return ready;
+        if(!structural_closure_current(pin)||(cancel&&cancel->load(std::memory_order_acquire)))
+            return fail("AH_SERIAL_NATIVE_PREFLIGHT_STALE");
+        return core::Status::success();
+    }
 private:
     friend class RpOrdinaryProjectCommit;
     [[nodiscard]] bool structural_closure_current(const PrefixPin& pin)const{
