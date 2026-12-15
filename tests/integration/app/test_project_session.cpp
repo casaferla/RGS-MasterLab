@@ -14342,6 +14342,24 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         const auto clipPin=serial->pin_review(*tap,clipPair);
         QVERIFY(checkReviewPin(clipPin,clipPair,*tap,result,RpPrivateReviewPin::Family::declip));
         QVERIFY(serial->review_pin_current(*tap,clipPin));
+        std::atomic<bool> evidenceCancel{true};
+        QVERIFY(!serial->prepare_review_preflight(*tap,clipPin,2U*channels*frames,&evidenceCancel));
+        const auto canceledEvidenceRequest=serial->prepare_review_preflight(*tap,clipPin,2U*channels*frames);
+        QVERIFY(canceledEvidenceRequest);
+        QVERIFY(!std::async(std::launch::async,[&]{return canceledEvidenceRequest->build(&evidenceCancel);}).get());
+        evidenceCancel.store(false,std::memory_order_release);
+        QVERIFY(!std::async(std::launch::async,[&]{return canceledEvidenceRequest->build(&evidenceCancel);}).get());
+        const auto retiredEvidence=buildPreflight(*serial,*tap,clipPin);
+        QVERIFY(retiredEvidence);
+        auto foreignEvidence=std::async(std::launch::async,[&]{
+            serial->retire_review_preflight();
+            return !serial->review_preflight_current(*tap,retiredEvidence)&&
+                !serial->prepare_review_preflight(*tap,clipPin,2U*channels*frames);
+        });
+        QVERIFY(foreignEvidence.get()&&serial->review_preflight_current(*tap,retiredEvidence));
+        serial->retire_review_preflight();
+        QVERIFY(!retiredEvidence->structurally_live()&&!serial->review_preflight_current(*tap,retiredEvidence));
+        QVERIFY(serial->review_pin_current(*tap,clipPin));
         const auto clipEvidence=buildPreflight(*serial,*tap,clipPin);
         QVERIFY(clipEvidence);
         const auto clipReplacement=buildPreflight(*serial,*tap,clipPin);
