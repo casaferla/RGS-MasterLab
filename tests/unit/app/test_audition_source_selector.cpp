@@ -27,6 +27,7 @@
 #include "internal/rp_dehum_finite_transport.hpp"
 #include "internal/rp_dehum_stage_preflight.hpp"
 #include "internal/rp_dehum_stage_coordinator.hpp"
+#include "internal/rp_private_serial_closure.hpp"
 #include "audition_source_selector.hpp"
 #include "gold_selection_view_model.hpp"
 #include "playback_transport_view_model.hpp"
@@ -3149,6 +3150,74 @@ void AuditionSourceSelectorTest::rpDehumPartialOwnerMatrix()
     auto stagePin=stage.pin_current_stage();
     QVERIFY(stagePin&&stage.stage_pin_current(*stagePin)&&stagePin->pcm()==actualStage);
     QVERIFY(stagePin->binding().review.full==binding.review.full);
+    QVERIFY(stagePin->predecessor()==prepared&&stagePin->carrier()->runtime_restore_candidate());
+    QVERIFY(stagePin->carrier()->signatures().empty()&&
+        stagePin->carrier()->chain_revision()==prepared->chain_revision());
+    QCOMPARE(&stagePin->carrier()->buffer(),actualStage.get());
+    // Actual native carrier, no publication. Exercise the exact ordered
+    // closure using independently supplied fixture-only plan authority.
+    {
+        using Chain=RpPrivateSerialClosure;
+        using Plan=Chain::Plan;
+        const Plan::Intent dehumIntent=std::make_shared<const int>(1);
+        const Plan::Intent noopIntent=std::make_shared<const int>(2);
+        const Plan::Intent residual=std::make_shared<const int>(3);
+        QVERIFY(!Plan::make({},2));
+        QVERIFY(!Plan::make({dehumIntent,noopIntent},1));
+        QVERIFY(!Plan::make({dehumIntent,dehumIntent},2));
+        QVERIFY(!Plan::make({dehumIntent,{}},2));
+        std::atomic<bool> stopPlan{true};
+        QVERIFY(!Plan::make({dehumIntent},2,&stopPlan));
+        const auto plan=Plan::make({dehumIntent,noopIntent},2);
+        QVERIFY(plan&&plan->size()==2U);
+        auto currentPlan=plan;
+        const Chain::RootAuthority rootAuthority=[&](const Plan& actual,const Chain::Root& root){
+            return &actual==currentPlan.get()&&root.predecessor()==prepared&&
+                root.digest()==binding.review.full->source_digest;
+        };
+        const Chain::StageAuthority intentAuthority=[&](const Plan::Intent& intent,const Stage::StagePin& receipt){
+            return Plan::same_intent(intent,dehumIntent)&&receipt.carrier()==stagePin->carrier()&&
+                receipt.binding().review.full==binding.review.full;
+        };
+        auto chain=Chain::capture(selector,source,fanout,gq.revision(),plan,rootAuthority);
+        QVERIFY(chain);
+        const auto root=chain->prefix();
+        QVERIFY(root&&root->count()==0U&&root->carrier()==prepared);
+        QVERIFY(!chain->complete()&&!chain->preflight_native(*root));
+        QVERIFY(!chain->append_dehum(*root,noopIntent,stage,intentAuthority));
+        QVERIFY(!chain->append_dehum(*root,dehumIntent,stage,{}));
+        QVERIFY(chain->append_dehum(*root,dehumIntent,stage,intentAuthority));
+        const auto changed=chain->prefix();
+        QVERIFY(changed&&changed->count()==1U&&changed->carrier()==stagePin->carrier());
+        QVERIFY(changed->digest()==binding.review.full->candidate_digest);
+        QVERIFY(!chain->prefix_current(*root)&&!chain->complete()&&!chain->preflight_native(*changed));
+        QVERIFY(!chain->append_dehum(*changed,noopIntent,stage,intentAuthority));
+        const Chain::UnchangedAuthority noopAuthority=[&](const Plan::Intent& intent,
+            const Chain::PrefixPin& input,const Plan::Intent& evidence){
+            return Plan::same_intent(intent,noopIntent)&&Plan::same_intent(evidence,residual)&&
+                input.plan()==plan&&input.count()==1U&&input.carrier()==stagePin->carrier()&&
+                input.digest()==binding.review.full->candidate_digest;
+        };
+        QVERIFY(!chain->append_authorized_noop(*changed,noopIntent,false,residual,noopAuthority));
+        QVERIFY(!chain->append_authorized_noop(*changed,noopIntent,true,{},noopAuthority));
+        QVERIFY(!chain->append_authorized_noop(*root,noopIntent,true,residual,noopAuthority));
+        QVERIFY(chain->append_authorized_noop(*changed,noopIntent,true,residual,noopAuthority));
+        const auto closed=chain->complete();
+        QVERIFY(closed&&closed->count()==2U&&closed->carrier()==changed->carrier()&&
+            closed->digest()==changed->digest());
+        QVERIFY(!chain->prefix_current(*changed)&&chain->complete_current(*closed));
+        const auto epochBefore=fanout.current_owner_snapshot();
+        QVERIFY(epochBefore);
+        QSignalSpy changes{&selector,&app::AuditionSourceSelector::changed};
+        QVERIFY(chain->preflight_native(*closed));
+        QCOMPARE(changes.count(),0);
+        QVERIFY(selector.prepared_realization_snapshot()==prepared&&selector.raw_source_snapshot()->pcm==raw->pcm);
+        QCOMPARE(fanout.current_owner_snapshot()->epoch,epochBefore->epoch);
+        currentPlan=Plan::make({dehumIntent,noopIntent},2); // same values, different exact plan
+        QVERIFY(!chain->complete_current(*closed)&&!chain->preflight_native(*closed));
+        currentPlan=plan;
+        QVERIFY(!chain->complete_current(*closed)); // observed loss is sticky
+    }
     stage.discard();
     QVERIFY(!stage.current_pcm()&&stage.state()==Stage::State::idle);
     QVERIFY(!stage.stage_pin_current(*stagePin));
