@@ -14,6 +14,7 @@
 #include "../../../dsp/src/internal/dc_reference_measure.hpp"
 #include "../../../dsp/src/internal/dc_reference_bias_interval.hpp"
 #include "../../../dsp/src/internal/dc_reference_ds_selector.hpp"
+#include "../../../dsp/src/internal/dc_reference_dr_pair.hpp"
 #include "../../../dsp/src/internal/dehum_reference_search_budget.hpp"
 #include "../../../dsp/src/internal/dehum_reference_frequency.hpp"
 #include "../../../dsp/src/internal/dehum_reference_plan.hpp"
@@ -154,6 +155,7 @@ private slots:
     void dcReferenceExactSupportMeasurement();
     void dcReferenceConditionalBiasInterval();
     void dcReferenceCandidateImpact();
+    void dcReferenceProspectiveReview();
     void dehumReferenceImpactNativeGeometry();
     void dehumReferenceExactImpact();
     void dehumReferenceCommonGainAudition();
@@ -2433,6 +2435,156 @@ void ParametricEqTest::dehumReferenceImpactNativeGeometry()
     QVERIFY((bounded->windows[1]==DehumReferenceImpactWindow{0,max-1,max}));
     std::atomic<bool> cancel{true};
     QVERIFY(!dehum_reference_impact_geometry(10,scales,.75,16,&cancel));
+}
+
+void ParametricEqTest::dcReferenceProspectiveReview()
+{
+    using namespace rgsml::dsp::internal;
+    namespace ds=dc_study_detail;
+    using Gate=DcStudyGate;
+    using Route=DcStudyReviewRoute;
+    using State=DcStudyReviewState;
+    using Risk=DcStudyRisk;
+    using Decision=DcStudyDecision;
+    using Status=DcStudySelectionStatus;
+    const auto score=[](double v){return DcStudyScore{v<0.,*ds::exact::mean_square_bound(std::abs(v),1)};};
+    const DcStudySelection winner{Status::conditional_winner,std::size_t{0},false};
+    const DcStudySelection noWinner{Status::unresolved,{},true};
+    const DcStudyComparison good{false,false,true,DcStudyInterval{score(-2.),score(-1.),1},{}};
+    const DcStudyReviewPremises base{true,true,true,true,true,true,true,true,true,true,false,true,
+        {Gate::pass,Gate::pass,Gate::pass,Gate::pass,Gate::pass,Gate::pass},Risk::bounded,0};
+    std::size_t gateCases=0;
+    for(unsigned code=0;code<729;++code){
+        auto p=base;auto digits=code;bool all=true;
+        for(auto& gate:p.gates){gate=static_cast<Gate>(digits%3);digits/=3;all=all&&gate==Gate::pass;}
+        for(auto risk:{Risk::unknown,Risk::low,Risk::bounded,Risk::high})
+            for(auto route:{Route::certified,Route::explicit_intent}){
+                p.risk=risk;
+                const auto expected=all&&(risk==Risk::low||risk==Risk::bounded)?State::review_required:State::abstain;
+                QVERIFY(dc_dr1_classify(route,p,true,&good,winner)==expected);
+                ++gateCases;
+            }
+    }
+    QCOMPARE(gateCases,std::size_t{5832});
+    for(unsigned mask=0;mask<256;++mask){
+        auto p=base;
+        p.complete=(mask&1)!=0;p.current=(mask&2)!=0;p.bound=(mask&4)!=0;p.policy=(mask&8)!=0;
+        p.route_authorized=(mask&16)!=0;p.render_authorized=(mask&32)!=0;
+        p.review_authorized=(mask&64)!=0;p.candidate_present=(mask&128)!=0;
+        const auto expected=(mask&15)!=15?State::withhold:(mask&112)!=112?State::abstain:
+            !p.candidate_present?State::no_candidate:State::review_required;
+        for(auto route:{Route::certified,Route::explicit_intent})QVERIFY(dc_dr1_classify(route,p,true,&good,winner)==expected);
+    }
+    std::atomic<bool> cancel{true};
+    for(unsigned mask=0;mask<32;++mask)for(auto decision:{Decision::accept,Decision::reject,Decision::defer})
+        for(auto route:{Route::certified,Route::explicit_intent}){
+            const DcStudyStagePremises stage{(mask&1)!=0,(mask&2)!=0,(mask&4)!=0,(mask&8)!=0,(mask&16)!=0,decision};
+            QCOMPARE(dc_dr1_stage(route,base,true,&good,winner,stage),mask==31&&decision==Decision::accept);
+            QVERIFY(!dc_dr1_stage(route,base,true,&good,winner,stage,&cancel));
+        }
+    auto p=base;p.ordinal=1;
+    QVERIFY(dc_dr1_classify(Route::certified,p,true,&good,winner)==State::abstain);
+    p=base;p.exact_intent=false;
+    QVERIFY(dc_dr1_classify(Route::explicit_intent,p,true,&good,winner)==State::abstain);
+    p=base;p.actual_verified=false;
+    QVERIFY(dc_dr1_classify(Route::certified,p,true,&good,winner)==State::abstain);
+    p=base;p.contrary_evidence=true;
+    QVERIFY(dc_dr1_classify(Route::explicit_intent,p,true,&good,winner)==State::abstain);
+    QVERIFY(dc_dr1_classify(Route::certified,base,true,&good,winner,&cancel)==State::withhold);
+    QVERIFY(dc_dr1_classify(Route::certified,base,true,nullptr,winner)==State::withhold);
+    auto malformed=good;malformed.interval=DcStudyInterval{score(2.),score(1.),1};
+    QVERIFY(dc_dr1_classify(Route::explicit_intent,base,true,&malformed,winner)==State::withhold);
+    const auto endpoint=[](double v){
+        DcReferenceExactSum sum;if(!sum.add(v,1))return std::optional<DcReferenceBiasEndpoint>{};
+        return dc_reference_bias_endpoint(sum,0.);
+    };
+    const auto bits=[](double a,double b){return std::bit_cast<std::uint64_t>(a)==std::bit_cast<std::uint64_t>(b);};
+    constexpr std::size_t n=32;
+    std::size_t geometries=0,renders=0,certified=0,unknownIntent=0,harmVeto=0;
+    for(auto fs:{44100ULL,48000ULL,88200ULL,96000ULL,176400ULL,192000ULL})
+      for(std::size_t channels:{1U,2U})for(double sign:{-1.,1.}){
+        const std::array<double,2> biasValue{sign/16.,-sign/8.};
+        std::array<std::array<double,n>,2> x{};
+        for(std::size_t ch=0;ch<channels;++ch)for(std::size_t i=0;i<n;++i)
+            x[ch][i]=biasValue[ch]+(static_cast<int>(i%7)-3)/256.;
+        const std::array<std::span<const double>,2> xp{x[0],x[1]};
+        const auto source=std::span<const std::span<const double>>(xp).first(channels);
+        const std::array<std::optional<DcStudyBias>,2> tight{
+            DcStudyBias{*endpoint(biasValue[0]),*endpoint(biasValue[0])},
+            DcStudyBias{*endpoint(biasValue[1]),*endpoint(biasValue[1])}},missing{};
+        const auto truth=std::span<const std::optional<DcStudyBias>>(tight).first(channels);
+        const auto absent=std::span<const std::optional<DcStudyBias>>(missing).first(channels);
+        const std::array<DcStudyImpactLimits,2> limits{{{.25,.0625,0.},{.25,.0625,0.}}};
+        const auto lim=std::span<const DcStudyImpactLimits>(limits).first(channels);
+        for(bool full:{false,true}){
+            const std::array<DcStudyScope,2> scope{{{full?0U:4U,full?n:n-4},{full?0U:8U,full?n:n-2}}};
+            const auto scopes=std::span<const DcStudyScope>(scope).first(channels);
+            for(double multiplier:{1.,-1.,0.}){
+                auto y=x;
+                for(std::size_t ch=0;ch<channels;++ch)
+                    for(auto i=scope[ch].begin;i<scope[ch].end;++i)
+                        if(multiplier!=0.)y[ch][i]=x[ch][i]-multiplier*biasValue[ch];
+                const std::array<std::span<const double>,2> yp{y[0],y[1]};
+                const auto candidate=std::span<const std::span<const double>>(yp).first(channels);
+                const auto actual=dc_ds_reference(source,candidate,fs,scopes,truth,lim,true,64);
+                const auto unknown=dc_ds_reference(source,candidate,fs,scopes,absent,lim,true,64);
+                QVERIFY(actual&&unknown&&actual->interval);
+                const std::array<DcStudyReceipt,1> receipts{{{0,true,true,true,actual->no_op,
+                    {Gate::pass,Gate::pass,Gate::pass,actual->impact_pass?Gate::pass:Gate::fail},actual->interval}}};
+                const auto selection=dc_ds1_select(1,receipts,{true,true,true,true,1},1);
+                const auto make=[&](Route route,const auto& premises,const auto& b,const auto& sel,
+                    bool independent,double gain,std::size_t cap,const std::atomic<bool>* stop=nullptr){
+                    return dc_dr1_pair(route,premises,source,candidate,fs,scopes,b,lim,independent,sel,gain,cap,stop);
+                };
+                const auto pair=make(Route::certified,base,truth,selection,true,.5,2*n*channels);
+                QCOMPARE(pair.has_value(),full&&multiplier==1.);
+                auto intent=base;intent.independent_benefit=false;
+                const auto hypothetical=make(Route::explicit_intent,intent,absent,noWinner,true,.5,2*n*channels);
+                QCOMPARE(hypothetical.has_value(),full&&multiplier!=0.);
+                const auto measured=make(Route::explicit_intent,intent,truth,noWinner,true,.5,2*n*channels);
+                QCOMPARE(measured.has_value(),full&&multiplier==1.);
+                if(pair){
+                    QCOMPARE(pair->begin,std::size_t{0});QCOMPARE(pair->end,n);
+                    QCOMPARE(pair->native_rate,static_cast<std::uint64_t>(fs));QCOMPARE(pair->common_gain,.5);
+                    for(std::size_t ch=0;ch<channels;++ch)for(std::size_t i=0;i<n;++i){
+                        QVERIFY(bits(pair->a[ch][i],source[ch][i]));
+                        QVERIFY(bits(pair->b[ch][i],candidate[ch][i]));
+                    }
+                    QVERIFY(!make(Route::certified,base,truth,selection,false,.5,2*n*channels));
+                    QVERIFY(!make(Route::certified,base,truth,selection,true,.5,2*n*channels-1));
+                    QVERIFY(!make(Route::certified,base,truth,selection,true,0.,2*n*channels));
+                    QVERIFY(!make(Route::certified,base,truth,selection,true,.5,2*n*channels,&cancel));
+                    ++certified;
+                }
+                if(hypothetical)++unknownIntent;
+                if(full&&multiplier==-1.){
+                    QVERIFY(ds::order(actual->interval->lower,DcStudyScore{})>0);
+                    QVERIFY(!measured&&hypothetical);
+                    ++harmVeto;
+                }
+                auto noAuthority=base;noAuthority.route_authorized=false;
+                for(auto route:{Route::certified,Route::explicit_intent})
+                    QVERIFY(!make(route,noAuthority,truth,selection,true,.5,2*n*channels));
+                ++renders;
+            }
+        }
+        ++geometries;
+    }
+    QCOMPARE(geometries,std::size_t{24});QCOMPARE(renders,std::size_t{144});
+    QCOMPARE(certified,std::size_t{24});QCOMPARE(unknownIntent,std::size_t{48});QCOMPARE(harmVeto,std::size_t{24});
+    // Exact common gain overload: no independent normalization.
+    const std::array<double,2> loud{2.,-0.},corrected{1.875,-.125};
+    const std::array<std::span<const double>,1> aa{loud},bb{corrected};
+    const std::array<DcStudyScope,1> scope{{{0,2}}};
+    const std::array<std::optional<DcStudyBias>,1> bias{DcStudyBias{*endpoint(.125),*endpoint(.125)}};
+    const std::array<DcStudyImpactLimits,1> lim{{{.25,.0625,0.}}};
+    QVERIFY(!dc_dr1_pair(Route::certified,base,aa,bb,48000,scope,bias,lim,true,winner,1.,4));
+    const auto safe=dc_dr1_pair(Route::certified,base,aa,bb,48000,scope,bias,lim,true,winner,.5,4);
+    QVERIFY(safe&&bits(safe->a[0][1],-0.));
+    qInfo("DC_DR1_NATIVE geometries=%llu renders=%llu certified=%llu unknown_intent=%llu harm_veto=%llu",
+        static_cast<unsigned long long>(geometries),static_cast<unsigned long long>(renders),
+        static_cast<unsigned long long>(certified),static_cast<unsigned long long>(unknownIntent),
+        static_cast<unsigned long long>(harmVeto));
 }
 
 void ParametricEqTest::dcReferenceCandidateImpact()
