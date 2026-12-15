@@ -29,21 +29,59 @@ public:
     {
         const auto fail=[](const char* reason){return core::Status::failure(core::Error{
             core::ErrorCode::InvalidState,reason});};
-        if(QThread::currentThread()!=project.thread()||!closure.selector_||!closure.source_||
-           project.source_!=closure.source_.data()||project.playback_!=closure.selector_->playback_||
-           !project.previewController_||project.previewController_->thread()!=project.thread()||
-           project.signalsBlocked()||project.previewController_->signalsBlocked()||
-           closure.selector_->signalsBlocked())return fail("AH_SERIAL_PROJECT_OWNER_MISMATCH");
-        const auto native=preflight_serial_native(closure,pin,cancel);
-        if(!native)return native;
-        const auto prior=closure.root_.predecessor();
-        const auto epoch=closure.fanout_.current_owner_snapshot();
-        if(!prior||!epoch||epoch->epoch!=closure.root_.stamp().owner_epoch||
-           !project.private_rp_replacement_preflight(prior,prior->runtime_restore_candidate())||
-           !project.m18CanonicalEpochProbe_(epoch->epoch)||
-           !closure.structural_closure_current(pin)||(cancel&&cancel->load(std::memory_order_acquire)))
-            return fail("AH_SERIAL_PROJECT_PREFLIGHT_REFUSED");
-        return core::Status::success();
+        const auto stopped=[cancel]{return cancel&&cancel->load(std::memory_order_acquire);};
+        const auto ownerCurrent=[&]{
+            return QThread::currentThread()==project.thread()&&closure.selector_&&closure.source_&&
+                project.source_==closure.source_.data()&&project.playback_==closure.selector_->playback_&&
+                project.previewController_&&project.previewController_->thread()==project.thread()&&
+                !project.signalsBlocked()&&!project.previewController_->signalsBlocked()&&
+                !closure.selector_->signalsBlocked()&&!project.m18ProjectMutationAdmission_&&
+                !project.rpReopenQuarantined_&&!project.rpReopenSourceDispatch_&&
+                project.rpSerialGateRevision_!=(std::numeric_limits<std::uint64_t>::max)();
+        };
+        if(!ownerCurrent()||project.rpSerialPreflightActive_||stopped())
+            return fail("AH_SERIAL_PROJECT_OWNER_MISMATCH");
+        struct Scope final{
+            bool& active;
+            explicit Scope(bool& flag):active(flag){active=true;}
+            ~Scope(){active=false;}
+        } scope{project.rpSerialPreflightActive_};
+        try{
+            const auto prior=closure.root_.predecessor();
+            if(!prior)return fail("AH_SERIAL_PROJECT_ROOT_MISSING");
+            auto* const preview=project.previewController_;
+            const auto projectEpoch=project.m12ProductOwnershipEpoch_;
+            const auto gateRevision=project.rpSerialGateRevision_;
+            const auto previewGeneration=preview->preview_generation();
+            const auto providerRevision=preview->private_rp_snapshot_provider_revision();
+            const auto epochCurrent=[&]{
+                const auto epoch=closure.fanout_.current_owner_snapshot();
+                return epoch&&epoch->epoch==closure.root_.stamp().owner_epoch&&
+                    closure.fanout_.can_install_full_product_guards();
+            };
+            const auto stateCurrent=[&]{
+                return !stopped()&&ownerCurrent()&&project.previewController_==preview&&
+                    project.m12ProductOwnershipEpoch_==projectEpoch&&
+                    project.rpSerialGateRevision_==gateRevision&&
+                    preview->preview_generation()==previewGeneration&&
+                    preview->private_rp_snapshot_provider_revision()==providerRevision&&
+                    project.private_rp_replacement_state_preflight(prior,prior->runtime_restore_candidate())&&
+                    preview->private_rp_serial_owner_state(prior)&&epochCurrent();
+            };
+            if(!stateCurrent())return fail("AH_SERIAL_PROJECT_PREFLIGHT_REFUSED");
+            const auto native=preflight_serial_native(closure,pin,cancel);
+            if(!native)return native;
+            if(!stateCurrent()||!preview->private_rp_serial_can_replace_prepared(prior)||!stateCurrent())
+                return fail("AH_SERIAL_PROJECT_PREVIEW_REFUSED");
+            // Copy callback: replacement during evaluation is a stale
+            // preflight, not a way to invoke a newly installed authority.
+            const auto probe=project.m18CanonicalEpochProbe_;
+            if(!probe||!probe(closure.root_.stamp().owner_epoch)||!stateCurrent())
+                return fail("AH_SERIAL_PROJECT_EPOCH_REFUSED");
+            if(!closure.structural_closure_current(pin)||!stateCurrent())
+                return fail("AH_SERIAL_PROJECT_PREFLIGHT_STALE");
+            return core::Status::success();
+        }catch(...){return fail("AH_SERIAL_PROJECT_PREFLIGHT_EXCEPTION");}
     }
     // Issued only by a successful complete Project transaction, not by
     // a diagnostic observation or selector-only experimental install.
