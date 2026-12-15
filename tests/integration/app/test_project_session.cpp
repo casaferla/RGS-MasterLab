@@ -3,6 +3,7 @@
 #include "internal/rp_ordinary_project_commit.hpp"
 #include "internal/rp_dehum_stage_coordinator.hpp"
 #include "rp_private_stopped_review_fixture.hpp"
+#include "internal/rp_private_windows_review_preflight.hpp"
 #include "internal/rp_dc_review_candidate.hpp"
 #include "internal/rp_dc_review_coordinator.hpp"
 #include "internal/rp_dc_audition_entry.hpp"
@@ -272,9 +273,11 @@ struct Session final {
     app::ProjectSessionViewModel project;
 
     explicit Session(app::ProjectSessionViewModel::UuidFactory uuidFactory = {}, bool nativeManualEditors = false,
-                     bool optionalMbeq = false)
-        : observed(new FakePlaybackService()),
-          transport(std::unique_ptr<core::IAudioPlaybackService>(observed)),
+                     bool optionalMbeq = false,bool windowsOwner = false)
+        : observed(windowsOwner?nullptr:new FakePlaybackService()),
+          transport(windowsOwner?std::unique_ptr<core::IAudioPlaybackService>{
+              std::make_unique<platform::windows::WindowsAudioPlaybackService>()}:
+              std::unique_ptr<core::IAudioPlaybackService>{observed}),
           source(), selector(&transport), gold(&selector), region(&transport),
           referenceRegion(&transport,nullptr,true),
           chainId(*core::Uuid::parse("10000000-0000-4000-8000-000000000001").value()),
@@ -328,6 +331,8 @@ struct Session final {
                 audio::AudioBufferView view,
                 std::shared_ptr<const void>,
                 std::optional<core::RealizationId>) {
+            if(!observed)return core::Status::failure(core::Error{
+                core::ErrorCode::InvalidState,"Windows dry qualification forbids ordinary PCM installation"});
             observed->state = core::PlaybackState::STOPPED;
             observed->position = view.absolute_start_frame();
             observed->duration = *core::FrameCount::create(
