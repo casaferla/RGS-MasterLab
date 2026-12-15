@@ -62,6 +62,12 @@ private:
     [[nodiscard]] RpProductRawSession* stage_resources()const noexcept{
         return owner()&&!apLifetime_.expired()?&ap_->resources_:nullptr;
     }
+    std::weak_ptr<const void> stageClaim_;
+    [[nodiscard]] std::shared_ptr<const void> claim_stage(){
+        if(!owner()||checking_||revoked_||choice_!=Choice::accept||!stageClaim_.expired())return {};
+        auto claim=std::make_shared<const int>(0);
+        stageClaim_=claim;return claim;
+    }
     struct StageOrigin final {
         AP2::TransportInput pin;
         std::shared_ptr<const RpDehumAP2Request> request;

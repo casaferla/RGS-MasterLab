@@ -40,7 +40,11 @@ public:
         Scope guard{checking_};
         try{
             const auto origin=decision_->stage_origin();
-            if(!origin||revoked_){clear();state_=State::refused;return false;}
+            if(!origin||revoked_||!decision_current_owner()){
+                clear();state_=State::refused;return false;
+            }
+            claim_=decision_->claim_stage();
+            if(!claim_){clear();state_=State::refused;return false;}
             request_=std::shared_ptr<const RpDehumStageRequest>(
                 new RpDehumStageRequest(origin->pin,origin->request));
             authority_=std::move(stageAuthority);
@@ -115,6 +119,7 @@ private:
     RpProductRawSession& resources_;
     const QThread* owner_=QThread::currentThread();
     State state_{State::idle};
+    std::shared_ptr<const void> claim_;
     std::shared_ptr<const RpDehumStageRequest> request_;
     DehumStageAuthority authority_;
     std::shared_ptr<std::atomic<bool>> cancel_;
@@ -126,7 +131,7 @@ private:
         return owner()&&!decisionLifetime_.expired()&&decision_->stage_resources()==&resources_;
     }
     [[nodiscard]] bool revalidate(){
-        if(revoked_||!decision_current_owner()||!request_||!authority_)return false;
+        if(revoked_||!decision_current_owner()||!claim_||!request_||!authority_)return false;
         try{
             const auto before=decision_->stage_origin();
             if(!before||revoked_||!request_->same_origin(before->pin,before->request)||
@@ -136,7 +141,7 @@ private:
         }catch(...){return false;}
     }
     void clear()noexcept{
-        completed_.reset();request_.reset();authority_={};cancel_.reset();revoked_=false;
+        completed_.reset();request_.reset();authority_={};cancel_.reset();claim_.reset();revoked_=false;
     }
     void mark_stale(){
         revoked_=true;
