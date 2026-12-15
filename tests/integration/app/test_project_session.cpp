@@ -14049,6 +14049,11 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
     // Test both separate noise modes as third correction, as well as
     // the previously qualified two-correction closure.
     for(const int noiseMode:{0,1,2}){
+        // Prior mode's immutable carriers have left scope; retire their
+        // deferred ledger charges before measuring the next admission.
+        const auto retired=resources.collect();
+        QCOMPARE(retired,static_cast<std::size_t>(noiseMode==0?0:noiseMode==1?1:2));
+        QCOMPARE(resources.outstanding(),liveCharges);
         const Serial::Intent impulseIntent=std::make_shared<const int>(2);
         const Serial::Intent noiseIntent=std::make_shared<const int>(5);
         const auto serialPlan=noiseMode==0?Serial::Plan::make({intent,impulseIntent},2):
@@ -14336,7 +14341,7 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         QCOMPARE(selectorSignals.count(),0);
         QCOMPARE(previewSignals.count(),0);
     }
-    (void)resources.collect();
+    QCOMPARE(resources.collect(),std::size_t{2});
     QCOMPARE(resources.outstanding(),liveCharges);
     qInfo("AH_DEHUM_IMPULSE_SERIAL_PROJECT_PASS rate=%d channels=%d",nativeRate,nativeChannels);
     // The full Project preflight may not dispatch from a worker thread.
