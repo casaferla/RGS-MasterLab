@@ -297,6 +297,8 @@ private slots:
     void rpDeclipH10Geometry();
     void rpDehumScratchSharesExistingLedger();
     void rpDehumH1AsyncStereoLifecycle();
+    void rpDehumPartialOwnerMatrix_data();
+    void rpDehumPartialOwnerMatrix();
     void rpDcCompanionAdmissionChargesSameLedger();
     void rpChangedCoverageBoundsFragmentedRepairs();
     void rpDcRepairWorkerLifecycle();
@@ -2865,6 +2867,156 @@ void AuditionSourceSelectorTest::rpDehumH1AsyncStereoLifecycle()
         gq.discard();
         qInfo("AH_DEHUM_FINITE_OWNER_PASS parked=1 separate_device=1 stopped=1 exclusive=1 revoked=1 retry=1");
     }
+}
+
+void AuditionSourceSelectorTest::rpDehumPartialOwnerMatrix_data()
+{
+    QTest::addColumn<int>("nativeRate");
+    QTest::addColumn<int>("nativeChannels");
+    QTest::newRow("48000-stereo")<<48000<<2;
+    QTest::newRow("48000-mono")<<48000<<1;
+}
+
+void AuditionSourceSelectorTest::rpDehumPartialOwnerMatrix()
+{
+    using namespace app::internal;
+    using namespace platform::windows::internal;
+    using namespace dsp::internal;
+    using GQ=RpDehumGQCoordinator;
+    using AP2=RpDehumAP2Coordinator;
+    using Finite=RpDehumFiniteTransport<DehumFiniteFixturePlayback>;
+    using L=app::offline::ResourceLedger;
+    QFETCH(int,nativeRate);
+    QFETCH(int,nativeChannels);
+    const auto fs=static_cast<std::uint32_t>(nativeRate);
+    const auto channels=static_cast<std::size_t>(nativeChannels);
+    const auto layout=channels==1?audio::ChannelLayout::MONO_C:audio::ChannelLayout::STEREO_LR;
+    constexpr std::uint64_t mib=1024ULL*1024;
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const auto path=write_valid_wav(directory,QStringLiteral("rp-dehum-partial.wav"),1,fs,
+        static_cast<std::uint16_t>(channels));
+    QVERIFY(!path.isEmpty());
+    auto service=std::make_unique<DehumFiniteFixturePlayback>();
+    auto* observed=service.get();
+    app::PlaybackTransportViewModel transport{std::move(service)};
+    app::AuditionSourceSelector selector{&transport};
+    app::SourceSelectionViewModel source;
+    const M18ProductExportIdentity identity{11U,12U,13U,0U,fs,static_cast<std::uint32_t>(channels)};
+    auto authority=std::make_shared<M18ProductEpochTicketAuthority>(150U,identity);
+    M18OwnerMutationFanout fanout{authority,150U,identity};
+    RpProductRawSession resources;
+    auto now=L::Clock::now();
+    const auto sample=[&]{
+        now+=std::chrono::milliseconds{1};
+        return L::Sample{now,{8*1024*mib,6*1024*mib},{1024*mib,1024*mib},true};
+    };
+    selector.set_private_m18_mutation_admission(fanout.status_admission());
+    source.set_private_m18_source_batch_begin(fanout.source_commit_batch());
+    source.set_private_m18_checked_source_committed_handler([&](const core::ResourceReference& ref){
+        const auto acquire=[&](const app::AuditionSourceSelector::RawAllocationRequest& request){
+            const auto observation=sample();
+            return resources.acquire(request,observation,now);
+        };
+        return selector.source_committed(ref,nullptr,
+            app::AuditionSourceSelector::RawRetention::retain_immutable,{},acquire);
+    });
+    source.selectSource(QUrl::fromLocalFile(path));
+    QVERIFY(source.has_source()&&selector.park_stopped_restore_audition());
+    const auto prepared=selector.prepared_realization_snapshot();
+    const auto raw=selector.raw_source_snapshot();
+    QVERIFY(prepared&&raw&&raw->pcm);
+    const auto view=prepared->view();
+    const auto frames=static_cast<std::size_t>(view.frame_count().value());
+    const auto n=static_cast<std::int64_t>(frames);
+    QVERIFY(frames>=32U&&view.format().channel_count()==channels);
+    const auto beforeDigest=rp_native_pcm_sha256_v1(view);
+    const auto rawDigest=rp_native_pcm_sha256_v1(raw->pcm->view());
+    // Actual partial T1 geometry, not an independently chosen playback crop.
+    const std::int64_t begin=n/4,end=n-n/4;
+    constexpr std::size_t left=2,right=3;
+    const auto range=[](std::int64_t lo,std::int64_t hi){
+        return *core::FrameRange::create(core::FrameIndex{lo},core::FrameIndex{hi}).value();
+    };
+    const auto crop=range(begin-static_cast<std::int64_t>(left),end+static_cast<std::int64_t>(right));
+    const std::array<double,3> f{49.,50.,51.},amplitude{0.,2.,0.},zero{};
+    const std::array<DehumReferenceSeriesInput,1> series{{{amplitude,zero}}};
+    const DehumReferenceSearchBudget budget{{100,4,1,1,3,3,3},{12,0,0,0,0,0,0}};
+    const auto he=dehum_reference_compose_he2(f,series,1,1,fs,1,budget);
+    QVERIFY(he);
+    const std::array<DehumReferenceBranch,1> branches{{
+        {std::nullopt,2,1,{{dsp::EqFilterType::NOTCH,20.,{}}},
+         {dsp::EqRouting::STEREO},{{n,begin,end,2,2}}}}};
+    const auto search=dehum_reference_compose_gh(*he,branches,fs,layout,n);
+    QVERIFY(search&&search->plans.size()==3U);
+    const auto plans=std::make_shared<const GQ::Search>(*search);
+    const auto hum=std::make_shared<const GQ::Hum>(channels,std::vector<double>(frames,0.));
+    const DehumGQStudyPremises premises{true,true,true,true,false};
+    GQ gq{selector,source,fanout,resources};
+    const auto gqSample=sample();
+    QVERIFY(gq.start(plans,hum,0.,3*channels*frames,premises,
+        [](const auto&,auto,auto)->std::optional<DehumGQStudyGates>{return DehumGQStudyGates{true,true,true};},
+        true,true,true,GQ::Profile::balanced,3,0,4096,gqSample,now));
+    QTRY_VERIFY((gq.poll(true),!gq.busy()));
+    QVERIFY(gq.current());
+    DehumReferenceReviewPremises review{};
+    review.complete=review.current=review.exact_binding=review.candidate_present=true;
+    review.private_render_verified=review.review_authorized=true;
+    review.independent_risk_policy=review.risk_admissible=true;
+    review.technical=review.spectral=review.local=true;
+    review.exact_human_intent=review.independent_impact_policy=review.impact=true;
+    const DehumAP2ImpactPolicy impactPolicy{true,{{frames,frames,1.,1.}},1.,1,2*channels*frames};
+    AP2 ap{selector,source,fanout,resources};
+    const auto apSample=sample();
+    QVERIFY(ap.start(gq,0,gq.revision(),DehumReferenceReviewRoute::explicit_intent,review,
+        left,right,.5,{channels*frames,2*channels*frames,2*channels*frames},
+        true,true,GQ::Profile::balanced,0,apSample,now,
+        [](const AP2::LiveBinding&){return true;},&impactPolicy));
+    QTRY_VERIFY((ap.poll(true),!ap.busy()));
+    const auto offer=ap.current_offer();
+    QVERIFY(offer);
+    const auto* pair=ap.current();
+    QVERIFY(pair);
+    const auto pin=ap.pin_transport_input(*offer);
+    QVERIFY(pin&&pin->native_crop()==crop&&pin->transport_gain()==1.);
+    const auto& binding=pin->binding();
+    QVERIFY(binding.review.monitoring&&binding.review.monitoring->channels==channels&&
+        binding.review.monitoring->native_rate==fs);
+    const auto aView=pin->without_intervention(),bView=pin->with_intervention();
+    QVERIFY(aView.absolute_range()==range(0,crop.end().value()-crop.begin().value())&&
+        bView.absolute_range()==aView.absolute_range());
+    for(std::size_t ch=0;ch<channels;++ch){
+        const auto sourcePlane=view.channel(ch),aPlane=aView.channel(ch),bPlane=bView.channel(ch);
+        QVERIFY(sourcePlane&&aPlane&&bPlane);
+        for(std::size_t i=0;i<aPlane.value()->size();++i)
+            QCOMPARE((*aPlane.value())[i],.5*(*sourcePlane.value())[i+static_cast<std::size_t>(crop.begin().value())]);
+    }
+    Finite finite{ap};
+    const auto admitted=[&](const AP2::TransportBinding& current){
+        return current.native_crop==crop&&current.review.monitoring&&
+            current.review.monitoring->native_rate==fs&&current.review.monitoring->channels==channels;
+    };
+    const auto protectedDevice=[&](const AP2::TransportBinding&,const Finite::Device& d){
+        return d.device_rate_hz==nativeRate&&d.channels==nativeChannels&&d.common_gain==1.;
+    };
+    const auto started=finite.begin_loop(*offer,true,admitted,protectedDevice);
+    QVERIFY2(started,started?"":qPrintable(QString::fromStdString(started.error()->message())));
+    QVERIFY(finite.bind_loop_controls());
+    QCOMPARE(transport.position_frames(),static_cast<qint64>(crop.begin().value()));
+    QCOMPARE(transport.duration_frames(),static_cast<qint64>(n));
+    QVERIFY(transport.paired_audition_loop()==crop);
+    QVERIFY(transport.seek_source_frame(core::FrameIndex{begin}));
+    QCOMPARE(observed->ordinary.position.value(),static_cast<std::int64_t>(left));
+    QCOMPARE(transport.position_frames(),static_cast<qint64>(begin));
+    QVERIFY(!transport.seek_source_frame(crop.end()));
+    QVERIFY(!transport.seek_source_frame(core::FrameIndex{crop.begin().value()-1}));
+    QCOMPARE(observed->ordinary.position.value(),static_cast<std::int64_t>(left));
+    transport.stop();
+    QVERIFY(!finite.active()&&!transport.paired_audition_active());
+    QVERIFY(selector.prepared_realization_snapshot()==prepared);
+    QCOMPARE(rp_native_pcm_sha256_v1(prepared->view()),beforeDigest);
+    QCOMPARE(rp_native_pcm_sha256_v1(raw->pcm->view()),rawDigest);
+    qInfo("AH_DEHUM_PARTIAL_OWNER_PASS rate=%d channels=%d",nativeRate,nativeChannels);
 }
 
 void AuditionSourceSelectorTest::rpDehumScratchSharesExistingLedger()
