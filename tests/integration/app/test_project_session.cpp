@@ -14084,6 +14084,20 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
     QVERIFY(!Commit::preflight_serial_project(session.project,*chain,*closed));
     session.project.set_private_canonical_epoch_probe(realProbe);
     QVERIFY(Commit::preflight_serial_project(session.project,*chain,*closed));
+    // Replacing an authority while it is being evaluated must not be
+    // mistaken for a stable successful check. Nested readback is refused.
+    bool nestedRefused=false;
+    session.project.set_private_canonical_epoch_probe([&](std::uint64_t e){
+        nestedRefused=!Commit::preflight_serial_project(session.project,*chain,*closed);
+        return realProbe(e);
+    });
+    QVERIFY(Commit::preflight_serial_project(session.project,*chain,*closed)&&nestedRefused);
+    session.project.set_private_canonical_epoch_probe([&](std::uint64_t e){
+        session.project.set_private_canonical_epoch_probe(realProbe);
+        return realProbe(e);
+    });
+    QVERIFY(!Commit::preflight_serial_project(session.project,*chain,*closed));
+    QVERIFY(Commit::preflight_serial_project(session.project,*chain,*closed));
     qInfo("AH_DEHUM_SERIAL_PROJECT_PASS rate=%d channels=%d",nativeRate,nativeChannels);
 }
 
