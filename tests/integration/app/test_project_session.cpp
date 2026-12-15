@@ -14162,6 +14162,34 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
            !transport.retire()||finiteInput->structurally_live())return fail("finite stop/retire");
         if(fixture->otherCommands!=5||fixture->ordinary.playCalls!=2)
             return fail("finite command accounting");
+        const auto activeLoop=serial.prepare_review_transport(tap,evidence,true,admit);
+        if(!activeLoop||!transport.begin(tap,activeLoop,true,true,protect)||
+           !transport.admit_simulated_commands(true,commandAdmit))return fail("active loop install");
+        command.action=Action::PLAY;
+        if(!transport.command(command))return fail("loop play");
+        command.action=Action::SET_AUTOMATIC;command.automatic=false;
+        if(transport.command(command))return fail("loop command without observed arm");
+        fixture->consumed=Arm::without_intervention; // simulation only
+        if(!transport.command(command)||!fixture->pendingMode)return fail("loop manual mode");
+        command.action=Action::TOGGLE_ARM;command.arm=Arm::with_intervention;
+        if(transport.command(command))return fail("pending loop toggle");
+        fixture->pendingMode=false;
+        if(!transport.command(command))return fail("manual loop toggle");
+        fixture->pendingMode=false;fixture->consumed=Arm::with_intervention;
+        command.action=Action::SET_AUTOMATIC;command.automatic=true;
+        if(!transport.command(command))return fail("loop automatic mode");
+        fixture->pendingMode=false;
+        command.action=Action::SEEK;command.frame=evidence->receipt().geometry.local.end();
+        if(transport.command(command))return fail("out of crop seek");
+        command.frame=evidence->receipt().geometry.local.begin();
+        if(!transport.command(command))return fail("local seek");
+        command.action=Action::SET_LOOP;
+        if(transport.command(command))return fail("mutable loop refused");
+        command.action=Action::STOP;
+        if(!transport.command(command)||!transport.retire()||activeLoop->structurally_live())
+            return fail("loop stop and retirement");
+        if(fixture->otherCommands!=11||fixture->ordinary.playCalls!=3)
+            return fail("loop command accounting");
         return resources.outstanding()==charges&&serial.review_preflight_current(tap,evidence);
     };
 
