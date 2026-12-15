@@ -81,16 +81,19 @@ public:
     }
     RpPrivateSerialClosure(const RpPrivateSerialClosure&)=delete;
     RpPrivateSerialClosure& operator=(const RpPrivateSerialClosure&)=delete;
-    void invalidate()noexcept{if(owner()){revoked_=true;declipReviewGeneration_.reset();}}
+    void invalidate()noexcept{if(owner()){revoked_=true;retire_reviews();}}
     void discard()noexcept{
         if(!owner())return;
         revoked_=true;
+        // During an authority callback do not destroy its callable.
+        if(!checking_)retire_reviews();
+        else {declipReviewGeneration_.reset();impulseReview_.generation.reset();noiseReview_.generation.reset();}
         if(!checking_){impulseRequest_.reset();impulseAuthority_={};noiseRequest_.reset();noiseAuthority_={};declipRequest_.reset();declipAuthority_={};declipReviewGeneration_.reset();entries_.clear();rootGeneration_.reset();}
     }
     [[nodiscard]] std::optional<PrefixPin> prefix(const std::atomic<bool>* cancel=nullptr){
         if(!owner()||checking_||revoked_)return {};
         Scope guard{checking_};
-        if(!validate(cancel)){revoked_=true;declipReviewGeneration_.reset();return {};}
+        if(!validate(cancel)){revoked_=true;retire_reviews();return {};}
         return current_prefix_unchecked();
     }
     [[nodiscard]] bool prefix_current(const PrefixPin& pin,const std::atomic<bool>* cancel=nullptr){
@@ -141,7 +144,7 @@ public:
            !next_intent(tap.intent()))return {};
         Scope guard{checking_};
         try{
-            if(!validate(cancel)){revoked_=true;declipReviewGeneration_.reset();return {};}
+            if(!validate(cancel)){revoked_=true;retire_reviews();return {};}
             RpPrivateImpulseInput input{plan_,tap.intent(),tap.ordinal(),tap.carrier(),tap.digest(),
                 tap.prefix_.generation_,std::move(study)};
             if(!rp_private_impulse_input_valid(input,sampleCap,recordCap,cancel))return {};
@@ -168,6 +171,7 @@ public:
             if(revoked_||grant.expired())return {};
             auto request=std::shared_ptr<RpPrivateImpulseRequest>(new RpPrivateImpulseRequest(
                 immutable,std::move(*scratch),sampleCap,recordCap,grant,*fp,profile));
+            impulseReview_.reset();
             impulseAuthority_=std::move(authority);
             impulseRequest_=request;
             return request;
@@ -204,14 +208,14 @@ public:
            !root_.same_source(tap.stamp()))return false;
         Scope guard{checking_};
         try{
-            if(!validate(cancel)){revoked_=true;declipReviewGeneration_.reset();return false;}
+            if(!validate(cancel)){revoked_=true;retire_reviews();return false;}
             const auto& input=*request->input_;
             if(input.plan!=plan_||input.ordinal!=entries_.size()||
                !Plan::same_intent(input.intent,tap.intent())||input.predecessor!=tap.carrier()||
                input.digest!=tap.digest()||!rp_private_impulse_same_grant(
                     input.prefix_generation,tap.prefix_.generation_))return false;
             const auto renderAuthority=impulseAuthority_;
-            if(!request->grant_current(renderAuthority)){impulseRequest_.reset();impulseAuthority_={};return false;}
+            if(!request->grant_current(renderAuthority)){impulseRequest_.reset();impulseAuthority_={};impulseReview_.reset();return false;}
             const auto candidate=result->candidate();
             const auto& stamp=root_.stamp();
             if(!candidate||candidate==input.predecessor||result->digest()==input.digest||
@@ -238,6 +242,7 @@ public:
             if(!matches_prefix(tap.prefix_)||!root_current())return false;
             entries_.push_back(Entry{input.intent,input.predecessor,candidate,input.digest,result->digest(),
                 true,std::make_shared<const int>(0),live,structural});
+            impulseReview_.reset();
             impulseRequest_.reset();
             impulseAuthority_={};
             return true;
@@ -260,7 +265,7 @@ public:
            !next_intent(tap.intent()))return {};
         Scope guard{checking_};
         try{
-            if(!validate(cancel)){revoked_=true;declipReviewGeneration_.reset();return {};}
+            if(!validate(cancel)){revoked_=true;retire_reviews();return {};}
             RpPrivateNoiseInput input{plan_,tap.intent(),tap.ordinal(),tap.carrier(),tap.digest(),
                 tap.prefix_.generation_,std::move(study)};
             if(!rp_private_noise_input_valid(input,sampleCap,recordCap,cancel))return {};
@@ -286,6 +291,7 @@ public:
             if(revoked_||grant.expired())return {};
             auto request=std::shared_ptr<RpPrivateNoiseRequest>(new RpPrivateNoiseRequest(
                 immutable,std::move(*scratch),sampleCap,recordCap,grant,*fp,profile));
+            noiseReview_.reset();
             noiseAuthority_=std::move(authority);
             noiseRequest_=request;
             return request;
@@ -322,14 +328,14 @@ public:
            !root_.same_source(tap.stamp()))return false;
         Scope guard{checking_};
         try{
-            if(!validate(cancel)){revoked_=true;declipReviewGeneration_.reset();return false;}
+            if(!validate(cancel)){revoked_=true;retire_reviews();return false;}
             const auto& input=*request->input_;
             if(input.plan!=plan_||input.ordinal!=entries_.size()||
                !Plan::same_intent(input.intent,tap.intent())||input.predecessor!=tap.carrier()||
                input.digest!=tap.digest()||!rp_private_impulse_same_grant(
                     input.prefix_generation,tap.prefix_.generation_))return false;
             const auto renderAuthority=noiseAuthority_;
-            if(!request->grant_current(renderAuthority)){noiseRequest_.reset();noiseAuthority_={};return false;}
+            if(!request->grant_current(renderAuthority)){noiseRequest_.reset();noiseAuthority_={};noiseReview_.reset();return false;}
             const auto candidate=result->candidate();
             const auto& stamp=root_.stamp();
             if(!candidate||candidate==input.predecessor||result->digest()==input.digest||
@@ -356,6 +362,7 @@ public:
             if(!matches_prefix(tap.prefix_)||!root_current())return false;
             entries_.push_back(Entry{input.intent,input.predecessor,candidate,input.digest,result->digest(),
                 true,std::make_shared<const int>(0),live,structural});
+            noiseReview_.reset();
             noiseRequest_.reset();
             noiseAuthority_={};
             return true;
@@ -378,7 +385,7 @@ public:
            !next_intent(tap.intent()))return {};
         Scope guard{checking_};
         try{
-            if(!validate(cancel)){revoked_=true;declipReviewGeneration_.reset();return {};}
+            if(!validate(cancel)){revoked_=true;retire_reviews();return {};}
             RpPrivateDeclipInput input{plan_,tap.intent(),tap.ordinal(),tap.carrier(),tap.digest(),
                 tap.prefix_.generation_,std::move(study)};
             if(!rp_private_declip_input_valid(input,sampleCap,recordCap,cancel))return {};
@@ -424,7 +431,7 @@ public:
            !std::isfinite(spec.common_gain)||spec.common_gain<=0.||spec.common_gain>1.)return {};
         Scope guard{checking_};
         try{
-            if(!validate(cancel)){revoked_=true;declipReviewGeneration_.reset();return {};}
+            if(!validate(cancel)){revoked_=true;retire_reviews();return {};}
             const auto& input=result->input();
             if(input.plan!=plan_||input.ordinal!=entries_.size()||input.predecessor!=tap.carrier()||
                input.digest!=tap.digest()||!Plan::same_intent(input.intent,tap.intent())||
@@ -489,7 +496,7 @@ public:
            !root_.same_source(tap.stamp()))return false;
         Scope guard{checking_};
         try{
-            if(!validate(cancel)){revoked_=true;declipReviewGeneration_.reset();return false;}
+            if(!validate(cancel)){revoked_=true;retire_reviews();return false;}
             const auto& input=*request->input_;
             if(input.plan!=plan_||input.ordinal!=entries_.size()||
                !Plan::same_intent(input.intent,tap.intent())||input.predecessor!=tap.carrier()||
@@ -540,7 +547,7 @@ public:
            !matches_prefix(prefixPin)||!next_intent(intent)||stopped(cancel))return false;
         Scope guard{checking_};
         try{
-            if(!validate(cancel)){revoked_=true;declipReviewGeneration_.reset();return false;}
+            if(!validate(cancel)){revoked_=true;retire_reviews();return false;}
             const auto lifetime=std::weak_ptr<const void>{stage.ownerLifetime_};
             const auto pin=stage.pin_current_stage();
             if(!pin||lifetime.expired()||!stage_geometry(*pin,prefixPin,cancel))return false;
@@ -573,7 +580,7 @@ public:
            !matches_prefix(prior)||!next_intent(intent)||!impulseRequest_.expired()||!noiseRequest_.expired()||!declipRequest_.expired()||stopped(cancel))return false;
         Scope guard{checking_};
         try{
-            if(!validate(cancel)){revoked_=true;declipReviewGeneration_.reset();return false;}
+            if(!validate(cancel)){revoked_=true;retire_reviews();return false;}
             const auto live=[intent,prior,residualEvidence,authority=std::move(authority)](){
                 return authority(intent,prior,residualEvidence);
             };
@@ -731,8 +738,8 @@ private:
     }
     void retire_reviews() noexcept{
         declipReviewGeneration_.reset();
-        impulseReview_.reset();
-        noiseReview_.reset();
+        impulseReview_.generation.reset();
+        noiseReview_.generation.reset();
     }
     [[nodiscard]] bool owner()const noexcept{return QThread::currentThread()==owner_;}
     [[nodiscard]] static bool stopped(const std::atomic<bool>* cancel)noexcept{
