@@ -61,6 +61,7 @@ private:
     std::shared_ptr<const std::atomic<bool>> live_;
     DehumAP2LeasedPair pair_;
     std::optional<dsp::internal::DehumReferenceReviewRoute> route_;
+    std::optional<DehumAP2ImpactPolicy> impact_policy_;
     std::optional<MonitoringIdentity> identity_;
 };
 // Captured on the owner thread; owns the exact already-admitted study
@@ -111,7 +112,8 @@ public:
             return !live_||!live_->load(std::memory_order_acquire)||
                 (cancellation&&cancellation->load(std::memory_order_acquire));
         };
-        if(stopped()||!study_||!search_)return {};
+        if(stopped()||!study_||!search_||
+           (route_==dsp::internal::DehumReferenceReviewRoute::explicit_intent&&!impact_policy_))return {};
         const auto view=tap_.native_view();
         const auto channels=view.format().channel_count();
         if(channels<1||channels>2||view.absolute_range()!=tap_.stamp().source_range)return {};
@@ -125,7 +127,8 @@ public:
             ordinal_,std::span<const std::span<const double>>(planes).first(channels),
             static_cast<std::uint64_t>(view.format().sample_rate().value()),
             leftContext,rightContext,commonGain,true,true,true,
-            renderCap,validationCap,projectionCap,cancellation);
+            renderCap,validationCap,projectionCap,cancellation,
+            impact_policy_?&*impact_policy_:nullptr);
         if(!pair||stopped())return {};
         std::optional<RpDehumAP2NativePair::MonitoringIdentity> identity;
         if(route_){
