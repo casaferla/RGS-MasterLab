@@ -14488,8 +14488,15 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                 QCOMPARE(projectSignals.count(),0);
                 QCOMPARE(selectorSignals.count(),0);
                 QCOMPARE(previewSignals.count(),0);
+                QCOMPARE(resources.outstanding(),crackleBase+1U);
                 crackleStageGrant.reset();
-                QVERIFY(!serial->complete_current(*four));
+                QVERIFY(!serial->complete_current(*four)&&
+                    !Commit::preflight_serial_project(session.project,*serial,*four));
+                crackleStageGrant=std::make_shared<const int>(10);
+                QVERIFY(!serial->complete_current(*four)); // observed loss is sticky
+                QCOMPARE(projectSignals.count(),0);
+                QCOMPARE(selectorSignals.count(),0);
+                QCOMPARE(previewSignals.count(),0);
                 qInfo("AH_DEHUM_IMPULSE_NOISE_CRACKLE_SERIAL_PROJECT_PASS rate=%d channels=%d",
                     nativeRate,nativeChannels);
             }else{
