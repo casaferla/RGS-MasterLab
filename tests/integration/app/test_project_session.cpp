@@ -14144,7 +14144,14 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
            fixture->otherCommands!=0)return fail("implicit command authority");
         if(!transport.admit_simulated_commands(true,commandAdmit)||
            transport.admit_simulated_commands(true,commandAdmit))return fail("command admission");
-        command.action=Action::TOGGLE_ARM;command.arm=Arm::with_intervention;
+        const auto foreignCommand=std::async(std::launch::async,[&]{
+            return !transport.command(command)&&!transport.poll();
+        }).get();
+        if(!foreignCommand||fixture->otherCommands!=0||!transport.poll())
+            return fail("foreign command owner");
+        command.action=Action::TOGGLE_ARM;command.arm=static_cast<Arm>(99);
+        if(transport.command(command))return fail("invalid arm");
+        command.arm=Arm::with_intervention;
         if(!transport.command(command)||fixture->selected!=Arm::with_intervention||
            transport.command(command))return fail("finite arm selection");
         command.action=Action::PLAY;
