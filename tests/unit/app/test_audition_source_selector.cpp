@@ -2190,6 +2190,9 @@ void AuditionSourceSelectorTest::rpDehumH1AsyncStereoLifecycle()
         review.technical=review.spectral=review.local=true;
         review.exact_human_intent=review.independent_impact_policy=true;
         review.impact=true;
+        const DehumAP2ImpactPolicy impactPolicy{true,{{frames,frames,1.,1.}},1.,1,4*frames};
+        const auto impactBytes=impactPolicy.scratch_bytes(frames,2);
+        QVERIFY(impactBytes&&*impactBytes>0);
         // External synthetic all-pass cannot upgrade the actual UNKNOWN gates.
         QVERIFY(gq.classify_current_review(0,rev,ReviewRoute::explicit_intent,review)==ReviewState::abstain);
         QVERIFY(gq.classify_current_review(0,rev+1,ReviewRoute::explicit_intent,review)==ReviewState::withhold);
@@ -2253,7 +2256,9 @@ void AuditionSourceSelectorTest::rpDehumH1AsyncStereoLifecycle()
                 if(revokeInside){ap.invalidate();revokeInside=false;}
                 return authorityAvailable&&binding.revision==newRev&&binding.ordinal==0U&&
                     binding.route==ReviewRoute::explicit_intent&&binding.left_context==0U&&
-                    binding.right_context==0U&&binding.common_gain==.5&&
+                    binding.right_context==0U&&binding.common_gain==.5&&binding.impact_policy&&
+                    binding.impact_policy->independently_bound&&binding.impact_policy->global_peak==1.&&
+                    binding.impact_policy->window_cap==1U&&binding.impact_policy->sample_cap==4*frames&&
                     (!binding.monitoring||(binding.monitoring->channels==2U&&
                         binding.monitoring->end-binding.monitoring->begin==frames&&
                         binding.monitoring->common_gain==.5));
@@ -2262,7 +2267,7 @@ void AuditionSourceSelectorTest::rpDehumH1AsyncStereoLifecycle()
                 ReviewRoute route,AP2::Limits caps){
                 const auto observation=sample();
                 return ap.start(gq,0,revision,route,review,0,0,.5,caps,
-                    admitted,idle,Profile::balanced,0,observation,now,ap2LiveAuthority);
+                    admitted,idle,Profile::balanced,0,observation,now,ap2LiveAuthority,&impactPolicy);
             };
             const AP2::Limits caps{2*frames,4*frames,4*frames};
             const auto missingObservation=sample();
@@ -2337,10 +2342,30 @@ void AuditionSourceSelectorTest::rpDehumH1AsyncStereoLifecycle()
             QVERIFY(ap.state()==APState::stale);
             QCOMPARE(resources.outstanding(),existing+1U);
         }
-        auto classifiedRequest=gq.capture_classified_ap2_request(0,newRev,ReviewRoute::explicit_intent,review);
+        // An external prospective PASS without bound limits cannot form
+        // a classified request. A valid but zero-impact policy must
+        // refuse this nonzero actual native candidate before monitoring.
+        QVERIFY(!gq.capture_classified_ap2_request(0,newRev,ReviewRoute::explicit_intent,review));
+        auto unbound=impactPolicy;unbound.independently_bound=false;
+        QVERIFY(!gq.capture_classified_ap2_request(0,newRev,ReviewRoute::explicit_intent,review,nullptr,&unbound));
+        auto zeroImpact=impactPolicy;zeroImpact.global_peak=0.;
+        auto deniedRequest=gq.capture_classified_ap2_request(0,newRev,ReviewRoute::explicit_intent,review,nullptr,&zeroImpact);
+        QVERIFY(deniedRequest);
+        const auto deniedSample=sample();
+        auto deniedTicket=resources.acquire_dehum_ap2_scratch(frames,2,frames,*impactBytes,deniedSample,now);
+        QVERIFY(deniedTicket);
+        QVERIFY(!deniedRequest->build(std::move(*deniedTicket),0,0,.5,2*frames,4*frames,4*frames));
+        QCOMPARE(resources.collect(),std::size_t{1});
+        deniedRequest.reset();
+        auto classifiedRequest=gq.capture_classified_ap2_request(0,newRev,ReviewRoute::explicit_intent,review,nullptr,&impactPolicy);
         QVERIFY(classifiedRequest);
+        const auto lowScratchSample=sample();
+        auto lowScratch=resources.acquire_dehum_ap2_scratch(frames,2,frames,*impactBytes-1,lowScratchSample,now);
+        QVERIFY(lowScratch);
+        QVERIFY(!classifiedRequest->build(std::move(*lowScratch),0,0,.5,2*frames,4*frames,4*frames));
+        QCOMPARE(resources.collect(),std::size_t{1});
         const auto classifiedSample=sample();
-        auto classifiedTicket=resources.acquire_dehum_ap2_scratch(frames,2,frames,0,classifiedSample,now);
+        auto classifiedTicket=resources.acquire_dehum_ap2_scratch(frames,2,frames,*impactBytes,classifiedSample,now);
         QVERIFY(classifiedTicket);
         auto classifiedPair=classifiedRequest->build(std::move(*classifiedTicket),0,0,.5,2*frames,4*frames,4*frames);
         QVERIFY(classifiedPair&&classifiedPair->current(selector,source,fanout,newRev));
@@ -2405,7 +2430,7 @@ void AuditionSourceSelectorTest::rpDehumH1AsyncStereoLifecycle()
             const auto ap2Observation=sample();
             QVERIFY(ap.start(gq,0,gq.revision(),ReviewRoute::explicit_intent,review,
                 0,0,.5,{2*frames,4*frames,4*frames},true,true,Profile::balanced,0,ap2Observation,now,
-                [](const AP2::LiveBinding&){return true;}));
+                [](const AP2::LiveBinding&){return true;},&impactPolicy));
             QTRY_VERIFY((ap.poll(true),!ap.busy()));
             QVERIFY(ap.current());
             // External GQ owner invalidation revokes already-ready AP2
@@ -2418,6 +2443,7 @@ void AuditionSourceSelectorTest::rpDehumH1AsyncStereoLifecycle()
         QVERIFY(gq.state()==GQ::State::stale&&!gq.current()&&!active->load());
         QCOMPARE(resources.outstanding(),existing);
         QCOMPARE(rp_native_pcm_sha256_v1(prepared->view()),digest);
+        qInfo("AH_DEHUM_OWNER_AP1_PASS actual_pair=1 measured_fail_refused=1 unbound_refused=1 insufficient_lease_refused=1");
     }
     const std::vector<double> frequencies{3000.0,6000.0};
     const auto start=[&](bool admitted,bool idle,bool pair){
@@ -2555,6 +2581,9 @@ void AuditionSourceSelectorTest::rpDehumH1AsyncStereoLifecycle()
         review.technical=review.spectral=review.local=true;
         review.exact_human_intent=review.independent_impact_policy=true;
         review.impact=true;
+        const DehumAP2ImpactPolicy impactPolicy{true,{{frames,frames,1.,1.}},1.,1,4*frames};
+        const auto impactBytes=impactPolicy.scratch_bytes(frames,2);
+        QVERIFY(impactBytes&&*impactBytes>0);
         // Pending and ready AP2 must independently reject same-path
         // replacement, without waiting for GQ to poll or invalidate.
         for(const bool ready:{false,true}){
@@ -2567,7 +2596,7 @@ void AuditionSourceSelectorTest::rpDehumH1AsyncStereoLifecycle()
             const auto observation=sample();
             QVERIFY(ap.start(gq,0,gq.revision(),Route::explicit_intent,review,
                 0,0,.5,{2*frames,4*frames,4*frames},true,true,Profile::balanced,0,observation,now,
-                [](const AP2::LiveBinding&){return true;}));
+                [](const AP2::LiveBinding&){return true;},&impactPolicy));
             if(ready){
                 QTRY_VERIFY((ap.poll(true),!ap.busy()));
                 QVERIFY(ap.current());
