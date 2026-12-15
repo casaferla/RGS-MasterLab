@@ -296,6 +296,19 @@ void ParametricEqTest::noiseBankUncertaintyReference()
     QVERIFY(!noise_nb2_energy_reference({0.,0.,0.},false));
     QVERIFY(!noise_nb2_energy_reference({1.,0.,0.},true));
     QVERIFY(!noise_nb2_energy_reference({0.,1.,-.125},true));
+    const std::array<NoiseNormPremise,3> bins{{{0.,0.,0.},{.125,.25,.125},{.5,.75,.125}}};
+    const std::array<std::uint8_t,3> evidence{1,1,1},missing{1,0,1},invalidEvidence{1,2,1};
+    const auto full=noise_nb2_profile_reference(4,bins,evidence,3);
+    QVERIFY(full&&full->size()==3U);
+    for(std::size_t j=0;j<bins.size();++j){
+        const auto scalar=noise_nb2_energy_reference(bins[j],true);
+        QVERIFY(scalar&&(*full)[j].lower==scalar->lower&&(*full)[j].upper==scalar->upper);
+    }
+    QVERIFY(!noise_nb2_profile_reference(4,bins,missing,3));
+    QVERIFY(!noise_nb2_profile_reference(4,bins,invalidEvidence,3));
+    QVERIFY(!noise_nb2_profile_reference(4,bins,evidence,2));
+    QVERIFY(!noise_nb2_profile_reference(8,bins,evidence,3));
+    QVERIFY(!noise_nb2_profile_reference(4,bins,evidence,3,&cancel));
 }
 
 void ParametricEqTest::declipCrossReferenceConsolidation()
