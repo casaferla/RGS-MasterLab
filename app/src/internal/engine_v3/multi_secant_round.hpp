@@ -40,13 +40,14 @@ struct MultiSecantRound final {
     std::size_t active_retained{};
     std::optional<double> iso_anchor_lufs{},iso_anchor_tds{},iso_selected_tds{},iso_fresh_lufs{},iso_fresh_tds{};
     bool iso_control_attempted{};
+    std::optional<double> iso_gain_radius;
     std::vector<double> iso_control_fractions;
     [[nodiscard]] constexpr bool authorizes_apply()const noexcept{return false;}
 };
 
 [[nodiscard]] inline std::optional<MultiSecantRound> run_multi_secant_round(
     const canonical::Baseline& baseline,const canonical::CandidateDraft& initial_center,
-    const canonical::CoordinateInventory& initial_inventory,const std::vector<double>& radii,
+    const canonical::CoordinateInventory& initial_inventory,std::vector<double> radii,
     const canonical::SeedPermissions& permissions,
     const m10_frozen::P2NativeProductWorkerScope& owners,const OriginalPreparedReferenceNativeFacts& originals,
     const m11_frozen::NativeFixedPopulation& fixed,const ProductNativeOnePassSpec& spec,
@@ -58,7 +59,7 @@ struct MultiSecantRound final {
     std::optional<std::size_t> diagnostic_negative_axis={},bool recalibrate=false,bool retain_p2=false,bool edit_drive=false,
     const std::vector<std::size_t>& probe_axes={},const std::vector<int>& initial_probe_signs={},
     std::vector<canonical::CandidateDraft>* research_admitted_drafts=nullptr,bool iso_level=false,
-    bool iso_measured_control=false) {
+    bool iso_measured_control=false,bool iso_headroom=false) {
     namespace c=canonical;
     const auto stopped=[&]{return cancellation&&cancellation->load(std::memory_order_acquire);};
     const auto n=initial_inventory.bindings.size();
@@ -79,7 +80,7 @@ struct MultiSecantRound final {
     if(research_admitted_drafts&&(!research_admitted_drafts->empty()||
        initial_probe_signs.empty()||measured_control||allow_reflection||recalibrate||
        !diagnostic_pairs.empty()||!fallback_fractions.empty()||edit_drive))return {};
-    if(iso_measured_control&&!iso_level)return {};
+    if((iso_measured_control||iso_headroom)&&!iso_level)return {};
     if(iso_level&&(initial_probe_signs.empty()||research_admitted_drafts||retain_p2||edit_drive||
        !std::all_of(requested.begin(),requested.end(),[](bool v){return v;})))return {};
     const auto probe_count=probe_axes.empty()?n:probe_axes.size();
@@ -201,6 +202,22 @@ struct MultiSecantRound final {
         run.iso_anchor_tds=iso_tds_cost(fixedCost.domain_loss,anchor->target.domain_loss);
         if(!run.iso_anchor_lufs||!std::isfinite(*run.iso_anchor_lufs)||!run.iso_anchor_tds)return {};
         run.iso_selected_tds=run.iso_anchor_tds;
+        if(iso_headroom){
+            std::optional<std::size_t> gain;
+            for(std::size_t j=0;j<n;++j){
+                const auto& request=inventory.bindings[j].request;
+                if(request.slot==c::Slot::input_gain&&request.field==m09_frozen::NativeField::gain_db){
+                    if(gain)return {};
+                    gain=j;
+                }
+            }
+            if(!gain)return {};
+            run.iso_gain_radius=iso_headroom_gain_radius(radii[*gain],anchor->full_m16_peak,ceiling);
+            if(!run.iso_gain_radius)return {};
+            radii[*gain]=*run.iso_gain_radius;
+            graphs=multi_secant_probes(baseline,center,inventory,radii,initial_probe_signs);
+            if(!graphs)return {};
+        }
     }
     const auto consider=[&](const c::CandidateDraft& draft,const Receipt& receipt)->bool{
         if(!receipt)return true;
