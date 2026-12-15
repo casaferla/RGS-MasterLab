@@ -1,0 +1,188 @@
+#pragma once
+#include "rp_private_serial_plan.hpp"
+#include "rp_private_serial_root.hpp"
+#include "rp_dehum_stage_coordinator.hpp"
+#include <QPointer>
+#include <functional>
+#include <vector>
+
+namespace rgsml::app::internal {
+// CA1/CA3 private non-issuing serial closure. No dispatch, automatic
+// order, productive policy, history event or publication. All callbacks
+// must independently authenticate their exact inputs on the owner thread.
+// A closure observation is not the eventual atomic owner transaction.
+class RpPrivateSerialClosure final {
+public:
+    using Plan=RpPrivateSerialPlan;
+    using Intent=Plan::Intent;
+    using Root=RpPrivateSerialRoot;
+    using Stage=RpDehumStageCoordinator;
+    using Carrier=std::shared_ptr<const render::RenderResult>;
+    using RootAuthority=std::function<bool(const Plan&,const Root&)>;
+    using StageAuthority=std::function<bool(const Intent&,const Stage::StagePin&)>;
+    class PrefixPin final {
+    public:
+        [[nodiscard]] std::size_t count()const noexcept{return count_;}
+        [[nodiscard]] Carrier carrier()const noexcept{return carrier_;}
+        [[nodiscard]] const RpNativePcmDigest& digest()const noexcept{return digest_;}
+        [[nodiscard]] std::shared_ptr<const Plan> plan()const noexcept{return plan_;}
+    private:
+        friend class RpPrivateSerialClosure;
+        PrefixPin(std::shared_ptr<const Plan> plan,std::size_t count,Carrier carrier,
+            RpNativePcmDigest digest,const std::shared_ptr<const void>& generation)
+            :plan_(std::move(plan)),count_(count),carrier_(std::move(carrier)),
+             digest_(digest),generation_(generation){}
+        std::shared_ptr<const Plan> plan_;
+        std::size_t count_;
+        Carrier carrier_;
+        RpNativePcmDigest digest_;
+        std::weak_ptr<const void> generation_;
+    };
+    [[nodiscard]] static std::unique_ptr<RpPrivateSerialClosure> capture(
+        Root::Tap::Selector& selector,SourceSelectionViewModel& source,
+        const Root::Tap::Fanout& fanout,std::uint64_t revision,
+        std::shared_ptr<const Plan> plan,RootAuthority authority,
+        const std::atomic<bool>* cancel=nullptr)
+    {
+        if(!plan||!authority||stopped(cancel))return {};
+        try{
+            const auto root=Root::capture(selector,source,fanout,revision,cancel);
+            if(!root)return {};
+            auto chain=std::unique_ptr<RpPrivateSerialClosure>(new RpPrivateSerialClosure(
+                selector,source,fanout,*root,std::move(plan),std::move(authority)));
+            if(!chain->prefix(cancel))return {};
+            return chain;
+        }catch(...){return {};}
+    }
+    RpPrivateSerialClosure(const RpPrivateSerialClosure&)=delete;
+    RpPrivateSerialClosure& operator=(const RpPrivateSerialClosure&)=delete;
+    void invalidate()noexcept{if(owner())revoked_=true;}
+    void discard()noexcept{
+        if(!owner())return;
+        revoked_=true;
+        if(!checking_){entries_.clear();rootGeneration_.reset();}
+    }
+    [[nodiscard]] std::optional<PrefixPin> prefix(const std::atomic<bool>* cancel=nullptr){
+        if(!owner()||checking_||revoked_)return {};
+        Scope guard{checking_};
+        if(!validate(cancel)){revoked_=true;return {};}
+        return current_prefix_unchecked();
+    }
+    [[nodiscard]] bool prefix_current(const PrefixPin& pin,const std::atomic<bool>* cancel=nullptr){
+        if(!owner()||checking_||revoked_||!matches_prefix(pin))return false;
+        const auto now=prefix(cancel);
+        return now&&matches_prefix(pin);
+    }
+    // Existing Dehum GQ/AP2 captures the physical PREPARED root, not a
+    // prior staged prefix. Until another native tap adapter is qualified,
+    // a Dehum correction can occupy only the first exact plan slot.
+    [[nodiscard]] bool append_dehum(const PrefixPin& prefixPin,const Intent& intent,
+        Stage& stage,StageAuthority authority,const std::atomic<bool>* cancel=nullptr)
+    {
+        if(!owner()||checking_||revoked_||!authority||!entries_.empty()||
+           !matches_prefix(prefixPin)||!next_intent(intent)||stopped(cancel))return false;
+        Scope guard{checking_};
+        try{
+            if(!validate(cancel)){revoked_=true;return false;}
+            const auto lifetime=std::weak_ptr<const void>{stage.ownerLifetime_};
+            const auto pin=stage.pin_current_stage();
+            if(!pin||lifetime.expired()||!stage_geometry(*pin,prefixPin,cancel))return false;
+            const auto live=[lifetime,owner=&stage,pin=*pin,intent,authority=std::move(authority)](){
+                return !lifetime.expired()&&owner->stage_pin_current(pin)&&
+                    authority(intent,pin)&&!lifetime.expired()&&owner->stage_pin_current(pin);
+            };
+            const auto structural=[lifetime,owner=&stage,pin=*pin](){
+                return !lifetime.expired()&&owner->stage_pin_structurally_live(pin);
+            };
+            if(!live()||!structural()||!validate(cancel)||!structural()||revoked_)return false;
+            const auto& full=*pin->binding().review.full;
+            entries_.push_back(Entry{intent,prefixPin.carrier(),pin->carrier(),
+                prefixPin.digest(),full.candidate_digest,true, std::make_shared<const int>(0),
+                live,structural});
+            return true;
+        }catch(...){return false;}
+    }
+    [[nodiscard]] std::optional<PrefixPin> complete(const std::atomic<bool>* cancel=nullptr){
+        if(!owner()||checking_||revoked_||entries_.size()!=plan_->size())return {};
+        return prefix(cancel);
+    }
+    [[nodiscard]] bool complete_current(const PrefixPin& pin,const std::atomic<bool>* cancel=nullptr){
+        return owner()&&!checking_&&!revoked_&&entries_.size()==plan_->size()&&prefix_current(pin,cancel);
+    }
+private:
+    struct Scope final{bool& flag;explicit Scope(bool& f):flag(f){flag=true;}~Scope(){flag=false;}};
+    struct Entry final {
+        Intent intent;
+        Carrier predecessor,output;
+        RpNativePcmDigest input_digest,output_digest;
+        bool correction;
+        std::shared_ptr<const void> generation;
+        std::function<bool()> live,structural;
+    };
+    RpPrivateSerialClosure(Root::Tap::Selector& selector,SourceSelectionViewModel& source,
+        const Root::Tap::Fanout& fanout,Root root,std::shared_ptr<const Plan> plan,RootAuthority authority)
+        :selector_(&selector),source_(&source),fanout_(fanout),root_(std::move(root)),
+         plan_(std::move(plan)),authority_(std::move(authority)){}
+    QPointer<Root::Tap::Selector> selector_;
+    QPointer<SourceSelectionViewModel> source_;
+    const Root::Tap::Fanout& fanout_;
+    const Root root_;
+    const std::shared_ptr<const Plan> plan_;
+    const RootAuthority authority_;
+    const QThread* owner_=QThread::currentThread();
+    std::shared_ptr<const void> rootGeneration_=std::make_shared<const int>(0);
+    std::vector<Entry> entries_;
+    bool checking_{false},revoked_{false};
+    [[nodiscard]] bool owner()const noexcept{return QThread::currentThread()==owner_;}
+    [[nodiscard]] static bool stopped(const std::atomic<bool>* cancel)noexcept{
+        return cancel&&cancel->load(std::memory_order_acquire);
+    }
+    [[nodiscard]] bool root_current()const{
+        return owner()&&selector_&&source_&&root_.current(*selector_,*source_,fanout_);
+    }
+    [[nodiscard]] bool next_intent(const Intent& intent)const noexcept{
+        const auto* expected=plan_->at(entries_.size());
+        return expected&&Plan::same_intent(*expected,intent);
+    }
+    [[nodiscard]] PrefixPin current_prefix_unchecked()const{
+        if(entries_.empty())return PrefixPin{plan_,0,root_.predecessor(),root_.digest(),rootGeneration_};
+        const auto& last=entries_.back();
+        return PrefixPin{plan_,entries_.size(),last.output,last.output_digest,last.generation};
+    }
+    [[nodiscard]] bool matches_prefix(const PrefixPin& pin)const noexcept{
+        const auto current=current_prefix_unchecked();
+        const auto generation=current.generation_.lock();
+        return generation&&pin.generation_.lock()==generation&&pin.plan_==plan_&&
+            pin.count_==current.count_&&pin.carrier_==current.carrier_&&pin.digest_==current.digest_;
+    }
+    [[nodiscard]] bool stage_geometry(const Stage::StagePin& pin,const PrefixPin& prior,
+        const std::atomic<bool>* cancel)const{
+        const auto candidate=pin.carrier();
+        const auto& binding=pin.binding();
+        const auto& full=binding.review.full;
+        return !stopped(cancel)&&full&&root_.same_source(binding.source)&&
+            pin.predecessor()==prior.carrier()&&candidate&&candidate!=prior.carrier()&&
+            full->source_digest==prior.digest()&&candidate->runtime_restore_candidate()&&
+            candidate->signatures().empty()&&candidate->chain_revision()==prior.carrier()->chain_revision()&&
+            dehum_stage_pcm_matches(binding,candidate->view(),cancel)&&!stopped(cancel);
+    }
+    [[nodiscard]] bool validate(const std::atomic<bool>* cancel){
+        try{
+            if(revoked_||stopped(cancel)||!rootGeneration_||!root_current()||
+               !authority_(*plan_,root_)||revoked_||!root_current()||entries_.size()>plan_->size())return false;
+            auto carrier=root_.predecessor();
+            auto digest=root_.digest();
+            for(std::size_t i=0;i<entries_.size();++i){
+                const auto& entry=entries_[i];
+                if(revoked_||stopped(cancel)||!Plan::same_intent(entry.intent,*plan_->at(i))||
+                   !entry.generation||entry.predecessor!=carrier||entry.input_digest!=digest||
+                   !entry.output||!entry.live||!entry.structural||!entry.live())return false;
+                carrier=entry.output;digest=entry.output_digest;
+            }
+            if(revoked_||stopped(cancel)||!root_current())return false;
+            for(const auto& entry:entries_)if(!entry.structural())return false;
+            return !revoked_&&!stopped(cancel)&&root_current();
+        }catch(...){return false;}
+    }
+};
+}
