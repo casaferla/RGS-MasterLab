@@ -6,9 +6,10 @@
 
 namespace rgsml::dsp::internal {
 // Bounded private engineering adapter, not production eligibility or a
-// new method selector. Only the already accepted insufficient-support
-// Hermite branch is covered. All other LPC/fallback paths remain outside
-// this slice. Independent actual prefit authority must precede fitting.
+// new production method selector. Covers insufficient-support Hermite
+// and successful bilateral Burg with independently supplied cos64.
+// Local fit failure remains withheld until a typed fallback receipt exists.
+// Independent actual prefit authority must precede fitting.
 struct DeclipPrivateHermiteSpec final {
     std::span<const DeclipH10Region> records;
     std::size_t ordinal;
@@ -25,6 +26,10 @@ struct DeclipPrivateHermiteSpec final {
     DeclipPostfitPremises review;
     std::size_t region_cap,tap_pair_sample_cap,record_cap;
 };
+struct DeclipPrivateBurgSpec final {
+    double ridge_relative,energy_floor,reflection_limit;
+    DeclipCos64Reference cos64;
+};
 struct DeclipPrivateHermiteCandidate final {
     std::vector<std::vector<double>> pcm;
     std::vector<double> full_amount;
@@ -34,9 +39,10 @@ struct DeclipPrivateHermiteCandidate final {
 // Supplied evidence/authority is not authenticated by this mathematical
 // adapter; the eventual owner must bind every premise to the actual tap.
 [[nodiscard]] inline std::optional<DeclipPrivateHermiteCandidate>
-declip_private_hermite_candidate(
+declip_private_full_region_candidate(
     std::span<const std::span<const double>> tap,std::uint64_t fs,
-    const DeclipPrivateHermiteSpec& s,const std::atomic<bool>* cancel=nullptr)
+    const DeclipPrivateHermiteSpec& s,const DeclipPrivateBurgSpec* burg,
+    const std::atomic<bool>* cancel=nullptr)
 {
     using Gate=DeclipEvidenceGate;
     using namespace declip_evidence_detail;
@@ -95,11 +101,36 @@ declip_private_hermite_candidate(
             return count>s.order&&count>=s.order*s.support_ratio;};
         // O02: insufficient support on at least one side. No forced
         // Hermite when both LPC supports qualify, no one-sided LPC.
-        if(left.empty()||right.empty()||(supported(left.size())&&supported(right.size())))return {};
-        const auto prediction=declip_hermite_stage_reference(left,right,n,s.peak_ratio,s.energy_ratio,cancel);
-        if(!prediction||!prediction->safe_prediction)return {};
+        if(left.empty()||right.empty())return {};
+        const bool bilateral=supported(left.size())&&supported(right.size());
+        std::optional<std::vector<double>> repair;
+        if(!burg){
+            if(bilateral)return {};
+            const auto prediction=declip_hermite_stage_reference(left,right,n,s.peak_ratio,s.energy_ratio,cancel);
+            if(!prediction||!prediction->safe_prediction)return {};
+            repair=prediction->safe_prediction;
+        }else{
+            // No fallback on absent or unqualified cosine provider, failed
+            // fit, cancellation or ambiguous guard. This slice accepts only
+            // the successful two-sided route, with no changed method law.
+            if(!bilateral||!burg->cos64||stopped(cancel))return {};
+            const auto f=declip_burg_side_reference(left,s.order,s.support_ratio,
+                burg->ridge_relative,burg->energy_floor,burg->reflection_limit,false,cancel);
+            const auto bmodel=declip_burg_side_reference(right,s.order,s.support_ratio,
+                burg->ridge_relative,burg->energy_floor,burg->reflection_limit,true,cancel);
+            if(!f||!bmodel||stopped(cancel))return {};
+            std::vector<double> reverse_right(right.rbegin(),right.rend());
+            const auto forward=declip_burg_predict_reference(left,*f,n,cancel);
+            const auto backward=declip_burg_predict_reference(reverse_right,*bmodel,n,cancel);
+            if(!forward||!backward)return {};
+            const auto fg=declip_lpc_raw_guard_reference(left,*forward,s.peak_ratio,s.energy_ratio,cancel);
+            const auto bg=declip_lpc_raw_guard_reference(right,*backward,s.peak_ratio,s.energy_ratio,cancel);
+            if(!fg||!bg||!fg->peak_pass||!fg->energy_pass||!bg->peak_pass||!bg->energy_pass)return {};
+            repair=declip_fusion_reference(*forward,*backward,burg->cos64,cancel);
+        }
+        if(!repair||stopped(cancel))return {};
         auto z=declip_positive_amount_reference(tap[r.channel].subspan(a,n),
-            *prediction->safe_prediction,s.amount,cancel);
+            *repair,s.amount,cancel);
         if(!z||stopped(cancel))return {};
         auto selected=declip_crop_staged_region_reference(tap[r.channel],{a,b},*z,
             s.processing_scope,{0,frames},cancel);
@@ -121,5 +152,20 @@ declip_private_hermite_candidate(
            s.review)!=DeclipPostfitReview::review_required||stopped(cancel))return {};
         return DeclipPrivateHermiteCandidate{std::move(pcm),std::move(*z),std::move(*checked)};
     }catch(...){return {};}
+}
+[[nodiscard]] inline std::optional<DeclipPrivateHermiteCandidate>
+declip_private_hermite_candidate(
+    std::span<const std::span<const double>> tap,std::uint64_t fs,
+    const DeclipPrivateHermiteSpec& s,const std::atomic<bool>* cancel=nullptr)
+{
+    return declip_private_full_region_candidate(tap,fs,s,nullptr,cancel);
+}
+[[nodiscard]] inline std::optional<DeclipPrivateHermiteCandidate>
+declip_private_burg_candidate(
+    std::span<const std::span<const double>> tap,std::uint64_t fs,
+    const DeclipPrivateHermiteSpec& s,const DeclipPrivateBurgSpec& burg,
+    const std::atomic<bool>* cancel=nullptr)
+{
+    return declip_private_full_region_candidate(tap,fs,s,&burg,cancel);
 }
 } // namespace rgsml::dsp::internal
