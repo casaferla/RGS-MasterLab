@@ -20,6 +20,10 @@ using RpPrivateImpulseStageAuthority=std::function<std::optional<RpPrivateImpuls
     const std::atomic<bool>* cancel=nullptr)
 {
     return result&&approval.result==result&&!approval.grant.expired()&&
+        // This adapter qualifies one explicit IK candidate, not an IS2
+        // bank or a certified winner. No inferred certified route.
+        approval.route==dsp::internal::ImpulseReviewRoute::explicit_intent&&
+        approval.review.candidate_ordinal==0U&&
         dsp::internal::impulse_ir2_stage(approval.route,approval.review,approval.stage,cancel);
 }
 }
