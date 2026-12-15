@@ -15,6 +15,7 @@
 #include "../../../dsp/src/internal/dc_reference_bias_interval.hpp"
 #include "../../../dsp/src/internal/dc_reference_ds_selector.hpp"
 #include "../../../dsp/src/internal/dc_reference_dr_pair.hpp"
+#include "../../../dsp/src/internal/autoheal_ca_closure_reference.hpp"
 #include "../../../dsp/src/internal/dehum_reference_search_budget.hpp"
 #include "../../../dsp/src/internal/dehum_reference_frequency.hpp"
 #include "../../../dsp/src/internal/dehum_reference_plan.hpp"
@@ -156,6 +157,7 @@ private slots:
     void dcReferenceConditionalBiasInterval();
     void dcReferenceCandidateImpact();
     void dcReferenceProspectiveReview();
+    void autohealCommonPlanReference();
     void dehumReferenceImpactNativeGeometry();
     void dehumReferenceExactImpact();
     void dehumReferenceCommonGainAudition();
@@ -2435,6 +2437,148 @@ void ParametricEqTest::dehumReferenceImpactNativeGeometry()
     QVERIFY((bounded->windows[1]==DehumReferenceImpactWindow{0,max-1,max}));
     std::atomic<bool> cancel{true};
     QVERIFY(!dehum_reference_impact_geometry(10,scales,.75,16,&cancel));
+}
+
+void ParametricEqTest::autohealCommonPlanReference()
+{
+    namespace ca=rgsml::dsp::internal::ca_study;
+    using G=ca::Gate;using R=ca::Risk;using C=ca::Classification;
+    using D=ca::Disposition;using U=ca::UnchangedReason;using A=ca::Decision;
+    std::size_t classes=0,commitCases=0,bindingCases=0;
+    for(bool candidate:{false,true})for(auto e:{G::fail,G::unknown,G::pass})
+      for(auto g:{G::fail,G::unknown,G::pass})for(auto v:{G::fail,G::unknown,G::pass})
+        for(auto risk:{R::unknown,R::low,R::bounded,R::unacceptable})
+          for(unsigned mask=0;mask<8;++mask){
+            const ca::ClassInput input{candidate,e,g,v,risk,(mask&1)!=0,(mask&2)!=0,(mask&4)!=0};
+            const bool pass=e==G::pass&&g==G::pass&&v==G::pass&&(risk==R::low||risk==R::bounded);
+            C expected=C::no_candidate;
+            if(candidate)expected=!pass?C::abstention:
+                risk==R::low&&(mask&3)==3?C::automatic_healing:(mask&4)?C::review_required:C::abstention;
+            QVERIFY(ca::classify(input)==expected);++classes;
+          }
+    QCOMPARE(classes,std::size_t{1728});
+    const ca::Root root{1,2,3,4,5,6,7,8};
+    const ca::Stage first{11,21,31,41,51,61,71},second{12,22,32,42,52,62,72},third{13,23,33,43,53,63,73};
+    const ca::Plan plan{root,{first,second,third}};
+    const ca::CommitPremises allowed{true,true,true,true,true,true,true,true};
+    const ca::ClassInput reviewClass{true,G::pass,G::pass,G::pass,R::bounded,false,false,true};
+    const ca::ClassInput abstainClass{true,G::unknown,G::pass,G::pass,R::bounded,false,false,true};
+    const ca::Binding b0{root,first,0,root.plan,root.native_pcm};
+    const ca::Binding b1{root,second,1,101,201};
+    const ca::Binding b2{root,third,2,102,201};
+    const ca::ReviewEvidence review{b0,201,true,true,true,true,true,true};
+    const ca::Consent accept{b0,201,A::accept};
+    const ca::Receipt r0{b0,201,101,201,D::correction,U::none,
+        true,true,true,true,true,true,false,false,false,reviewClass,review,accept};
+    const ca::Receipt r1{b1,201,102,0,D::authorized_unchanged,U::abstained,
+        true,true,true,true,true,true,true,true,true,abstainClass,{},{}};
+    const ca::Receipt r2{b2,201,103,0,D::authorized_unchanged,U::no_op,
+        true,true,true,true,true,true,true,true,true,abstainClass,{},{}};
+    const std::array<ca::Receipt,3> receipts{r0,r1,r2};
+    QVERIFY(ca::valid_plan(plan,3));
+    const auto closed=ca::reconcile(plan,plan,receipts,allowed,3);
+    QVERIFY(closed&&closed->final_input==201&&closed->final_derivation==103&&closed->corrections==1&&closed->unchanged==2);
+    const ca::Plan empty{root,{}};
+    for(unsigned mask=0;mask<256;++mask){
+        const ca::CommitPremises p{(mask&1)!=0,(mask&2)!=0,(mask&4)!=0,(mask&8)!=0,
+            (mask&16)!=0,(mask&32)!=0,(mask&64)!=0,(mask&128)!=0};
+        QCOMPARE(ca::reconcile(plan,plan,receipts,p,3).has_value(),(mask&127)==127);
+        QCOMPARE(ca::reconcile(empty,empty,{},p,3).has_value(),mask==255);
+        commitCases+=2;
+    }
+    for(unsigned mask=0;mask<64;++mask){
+        auto copy=receipts;
+        auto& r=copy[0];
+        r.complete=(mask&1)!=0;r.current=(mask&2)!=0;r.integrity=(mask&4)!=0;
+        r.resources=(mask&8)!=0;r.verified=(mask&16)!=0;r.stage_authorized=(mask&32)!=0;
+        QCOMPARE(ca::reconcile(plan,plan,copy,allowed,3).has_value(),mask==63);
+        for(unsigned j=0;j<8;++j){
+            auto unchanged=receipts;
+            auto& u=unchanged[1];
+            u.complete=r.complete;u.current=r.current;u.integrity=r.integrity;u.resources=r.resources;
+            u.verified=r.verified;u.stage_authorized=r.stage_authorized;
+            u.unchanged_policy=(j&1)!=0;u.explicit_terminal_disposition=(j&2)!=0;u.residual_recorded=(j&4)!=0;
+            QCOMPARE(ca::reconcile(plan,plan,unchanged,allowed,3).has_value(),mask==63&&j==7);
+            ++commitCases;
+        }
+        ++commitCases;
+    }
+    for(unsigned mask=0;mask<64;++mask)for(auto decision:{A::accept,A::reject,A::defer}){
+        auto a=review;auto consent=accept;
+        a.actual_render_verified=(mask&1)!=0;a.render_authorized=(mask&2)!=0;a.review_authorized=(mask&4)!=0;
+        a.pair_verified=(mask&8)!=0;a.same_absolute_geometry=(mask&16)!=0;a.common_gain_verified=(mask&32)!=0;
+        consent.decision=decision;
+        QCOMPARE(ca::exact_accept(b0,201,a,consent),mask==63&&decision==A::accept);
+        auto copy=receipts;copy[0].review=a;copy[0].consent=consent;
+        QCOMPARE(ca::reconcile(plan,plan,copy,allowed,3).has_value(),mask==63&&decision==A::accept);
+        ++commitCases;
+    }
+    // Same PCM is not sufficient after any common binding change.
+    const std::array<ca::Tag ca::Root::*,8> rootFields{&ca::Root::resource,&ca::Root::revision,
+        &ca::Root::native_pcm,&ca::Root::geometry,&ca::Root::owner,&ca::Root::epoch,&ca::Root::request,&ca::Root::plan};
+    for(auto field:rootFields){
+        auto changed=plan;++(changed.root.*field);
+        QVERIFY(ca::first_invalidated(plan,changed,3)==0U);
+        QVERIFY(!ca::reconcile(plan,changed,receipts,allowed,3));
+        ++bindingCases;
+    }
+    const std::array<ca::Tag ca::Stage::*,7> stageFields{&ca::Stage::instance,&ca::Stage::module,
+        &ca::Stage::parameters,&ca::Stage::scope,&ca::Stage::coverage,&ca::Stage::profile,&ca::Stage::policy};
+    for(std::size_t i=0;i<3;++i)for(auto field:stageFields){
+        auto changed=plan;changed.stages[i].*field+=1000;
+        QVERIFY(ca::first_invalidated(plan,changed,3)==i);
+        QVERIFY(!ca::reconcile(plan,changed,receipts,allowed,3));
+        auto copy=receipts;copy[i].binding.stage=changed.stages[i];
+        QVERIFY(!ca::reconcile(plan,plan,copy,allowed,3));
+        ++bindingCases;
+    }
+    auto copy=receipts;copy[1].derivation=104; // unchanged PCM, different upstream derivation
+    QVERIFY(!ca::reconcile(plan,plan,copy,allowed,3));
+    copy=receipts;copy[2].binding.predecessor=101;
+    QVERIFY(!ca::reconcile(plan,plan,copy,allowed,3));
+    copy=receipts;std::swap(copy[0],copy[1]);
+    QVERIFY(!ca::reconcile(plan,plan,copy,allowed,3));
+    auto duplicate=plan;duplicate.stages[1].instance=first.instance;
+    QVERIFY(!ca::valid_plan(duplicate,3));
+    QVERIFY(!ca::valid_plan(plan,2));
+    QVERIFY(!ca::reconcile(plan,plan,std::span<const ca::Receipt>(receipts).first(2),allowed,3));
+    for(auto disposition:{D::pending,D::unresolved,D::failure}){
+        copy=receipts;copy[1].disposition=disposition;
+        QVERIFY(!ca::reconcile(plan,plan,copy,allowed,3));
+    }
+    copy=receipts;copy[0].consent->candidate=999;
+    QVERIFY(!ca::reconcile(plan,plan,copy,allowed,3));
+    copy=receipts;copy[0].consent->binding.root.revision++;
+    QVERIFY(!ca::reconcile(plan,plan,copy,allowed,3));
+    copy=receipts;copy[0].assessment.eligibility=G::unknown;
+    QVERIFY(!ca::reconcile(plan,plan,copy,allowed,3));
+    copy=receipts;copy[0].assessment.review_authority=false;
+    QVERIFY(!ca::reconcile(plan,plan,copy,allowed,3));
+    copy=receipts;copy[0].assessment={true,G::pass,G::pass,G::pass,R::low,true,true,false};
+    copy[0].review.reset();copy[0].consent.reset();
+    QVERIFY(ca::reconcile(plan,plan,copy,allowed,3));
+    copy[0].assessment.automatic_authority=false;
+    QVERIFY(!ca::reconcile(plan,plan,copy,allowed,3));
+    // Reject is an explicit terminal decision, not a proof of health.
+    const ca::Plan single{root,{first}};
+    auto rejected=r0;rejected.disposition=D::authorized_unchanged;rejected.unchanged_reason=U::rejected;
+    rejected.output=root.native_pcm;rejected.unchanged_policy=rejected.explicit_terminal_disposition=rejected.residual_recorded=true;
+    rejected.consent->decision=A::reject;
+    const auto rejectedClosure=ca::reconcile(single,single,std::span<const ca::Receipt>(&rejected,1),allowed,3);
+    QVERIFY(rejectedClosure&&rejectedClosure->corrections==0&&rejectedClosure->unchanged==1);
+    rejected.consent->decision=A::defer;
+    QVERIFY(!ca::reconcile(single,single,std::span<const ca::Receipt>(&rejected,1),allowed,3));
+    std::atomic<bool> cancel{true};
+    QVERIFY(!ca::reconcile(plan,plan,receipts,allowed,3,&cancel));
+    // Disjoint writes do not establish independence when reads overlap.
+    const auto F=[](std::array<int,3> x){x[1]=x[0]+1;return x;};
+    const auto H=[](std::array<int,3> x){x[2]=x[1]+1;return x;};
+    const std::array<int,3> x{1,0,0};
+    QVERIFY(H(F(x))!=F(H(x)));
+    QCOMPARE(H(F(x))[2],3);QCOMPARE(F(H(x))[2],1);
+    qInfo("AH_CA_NATIVE classes=%llu closure_cases=%llu binding_cases=%llu",
+        static_cast<unsigned long long>(classes),static_cast<unsigned long long>(commitCases),
+        static_cast<unsigned long long>(bindingCases));
 }
 
 void ParametricEqTest::dcReferenceProspectiveReview()
