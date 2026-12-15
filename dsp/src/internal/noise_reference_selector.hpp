@@ -15,7 +15,7 @@ struct NoiseSelectionReceipt final {
 };
 struct NoiseSelectionResult final {
     NoiseSelectionStatus status{NoiseSelectionStatus::invalid};
-    std::optional<std::size_t> winner;
+    std::optional<std::size_t> winner{};
     std::size_t no_ops{};
     bool unresolved{};
 };
