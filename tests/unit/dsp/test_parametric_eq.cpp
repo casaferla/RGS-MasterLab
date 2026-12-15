@@ -5,6 +5,7 @@
 #include "../../../dsp/src/internal/noise_reference_gain.hpp"
 #include "../../../dsp/src/internal/impulse_reference_geometry.hpp"
 #include "../../../dsp/src/internal/impulse_reference_observation.hpp"
+#include "../../../dsp/src/internal/impulse_reference_hypotheses.hpp"
 #include "../../../dsp/src/internal/dehum_reference_selection.hpp"
 #include "../../../dsp/src/internal/dc_reference_exact_sum.hpp"
 #include "../../../dsp/src/internal/dc_reference_measure.hpp"
@@ -111,6 +112,7 @@ private slots:
     void noiseReferencePooledGainAndMask();
     void impulseReferenceDependencyComponents();
     void impulseObservationOverlappingPreflight();
+    void impulseChordHypothesesReference();
     void dehumReferenceCertifiedSubsetSelection();
     void dehumReferenceBoundedSearchCounting();
     void dehumReferenceCanonicalBankOrdinals();
@@ -4033,6 +4035,127 @@ void ParametricEqTest::dehumReferenceCertifiedSubsetSelection()
     QVERIFY(result&&!result->winner_ordinal&&!result->unresolved);
 }
 
+
+void ParametricEqTest::impulseChordHypothesesReference()
+{
+    using namespace rgsml::dsp::internal;
+    using namespace impulse_chord_detail;
+    using State=ImpulseCurvatureState;
+    const std::array<ImpulseObservationHypothesis,6> hypotheses{{{1,2},{1,3},{1,4},{2,3},{2,4},{3,4}}};
+    std::size_t cases=0;
+    for(unsigned code=0;code<243;++code){
+        auto digits=code;
+        std::array<double,5> pcm{};
+        for(auto& v:pcm){v=(static_cast<int>(digits%3)-1)*.25;digits/=3;}
+        const auto rows=impulse_io1_reference(pcm,hypotheses,6,10);
+        QVERIFY(rows&&rows->size()==6U);
+        for(std::size_t h=0;h<hypotheses.size();++h){
+            const auto& row=(*rows)[h];
+            const auto a=hypotheses[h].begin,b=hypotheses[h].end,m=b-a+1;
+            QVERIFY(row.denominator==m&&row.residuals.size()==m-1);
+            // Independent integer oracle on the quarter-FS lattice.
+            const auto l=static_cast<int>(4*pcm[a-1]),r=static_cast<int>(4*pcm[b]);
+            int peak=0,energy=0,kn=0,kd=1;
+            for(std::size_t i=1;i<m;++i){
+                const int num=static_cast<int>(m)*static_cast<int>(4*pcm[a-1+i])-
+                    static_cast<int>(m-i)*l-static_cast<int>(i)*r;
+                const auto expected=declip_evidence_detail::sum(num*.25);
+                QVERIFY(expected&&declip_evidence_detail::compare(row.residuals[i-1],*expected)==0);
+                peak=std::max(peak,std::abs(num));energy+=num*num;
+                const int cn=2*std::abs(num),cd=static_cast<int>(m*i*(m-i));
+                if(cn*kd>kn*cd){kn=cn;kd=cd;}
+            }
+            QVERIFY(row.peak_numerator==*exact::delta(0.,peak*.25));
+            QVERIFY(row.energy_numerator==*exact::mean_square_bound(energy/16.,1));
+            const auto compareK=ratio_compare(row.curvature_numerator,row.curvature_denominator,
+                *exact::delta(0.,kn*.25),static_cast<std::uint64_t>(kd));
+            QVERIFY(compareK&&*compareK==0);
+            for(int k=0;k<=4;++k){
+                const auto expected=kn>k*kd?State::incompatible:State::not_excluded;
+                QVERIFY(impulse_io2_reference(row,k*.25,true,true)==expected);
+            }
+            QVERIFY(impulse_io2_reference(row,0.,false,true)==State::unavailable);
+            QVERIFY(impulse_io2_reference(row,0.,true,false)==State::unavailable);
+            QVERIFY(impulse_io2_reference(row,-1.,true,true)==State::invalid);
+            ++cases;
+        }
+    }
+    QCOMPARE(cases,std::size_t{1458});
+    const std::array<double,5> flat{0.,.5,.5,.5,0.};
+    const std::array<ImpulseObservationHypothesis,1> plateau{{{2,3}}};
+    const auto hidden=impulse_io1_reference(flat,plateau,1,1);
+    QVERIFY(hidden&&impulse_io2_reference(hidden->front(),0.,true,true)==State::not_excluded);
+    const auto maxFinite=(std::numeric_limits<double>::max)();
+    const std::array<double,3> extreme{-maxFinite,maxFinite,-maxFinite};
+    const std::array<ImpulseObservationHypothesis,1> center{{{1,2}}};
+    const auto ext=impulse_io1_reference(extreme,center,1,1);
+    QVERIFY(ext&&impulse_io2_reference(ext->front(),maxFinite,true,true)==State::incompatible);
+    const double tiny=std::numeric_limits<double>::denorm_min();
+    const std::array<double,3> subnormal{0.,tiny,0.};
+    const auto sub=impulse_io1_reference(subnormal,center,1,1);
+    QVERIFY(sub&&impulse_io2_reference(sub->front(),tiny,true,true)==State::incompatible);
+    QVERIFY(impulse_io2_reference(sub->front(),2*tiny,true,true)==State::not_excluded);
+    QVERIFY(!impulse_io1_reference(flat,hypotheses,5,10));
+    QVERIFY(!impulse_io1_reference(flat,hypotheses,6,9));
+    const auto empty=impulse_io1_reference(flat,{},1,1);
+    QVERIFY(empty&&empty->empty());
+    std::atomic<bool> cancel{true};
+    QVERIFY(!impulse_io1_reference(flat,hypotheses,6,10,&cancel));
+    const std::array<double,8> left{0.,.25,0.,-.25,0.,.5,0.,0.};
+    const std::array<double,8> right{0.,0.,.25,0.,-.25,0.,0.,0.};
+    const std::array<std::span<const double>,2> stereo{left,right};
+    const std::array<std::size_t,3> lengths{1,2,3};
+    std::size_t geometryCases=0,flagCases=0;
+    for(std::size_t split=2;split<7;++split){
+        const std::array<ImpulseHypothesisSupport,3> supports{{{0,1,split},{0,split,7},{1,1,7}}};
+        std::vector<ImpulseHypothesisCoordinate> expected;
+        std::size_t terms=0;
+        for(std::size_t j=0;j<supports.size();++j)
+            for(std::size_t a=supports[j].begin;a<supports[j].end;++a)
+                for(std::size_t b=a+1;b<=supports[j].end;++b)
+                    if(std::find(lengths.begin(),lengths.end(),b-a)!=lengths.end()){
+                        expected.push_back({supports[j].channel,j,a,b});terms+=b-a;
+                    }
+        const auto bank=impulse_ih1_reference(stereo,supports,lengths,{expected.size(),terms});
+        QVERIFY(bank&&bank->rows.size()==expected.size()&&bank->residual_terms==terms);
+        for(std::size_t i=0;i<expected.size();++i)QVERIFY(bank->rows[i].coordinate==expected[i]);
+        QVERIFY(!impulse_ih1_reference(stereo,supports,lengths,{expected.size()-1,terms}));
+        QVERIFY(!impulse_ih1_reference(stereo,supports,lengths,{expected.size(),terms-1}));
+        for(std::size_t ch=0;ch<2;++ch)
+            for(std::size_t a=0;a<8;++a)for(std::size_t b=a+1;b<=8;++b){
+                const std::array<ImpulseHypothesisSupport,1> protect{{{ch,a,b}}};
+                const auto flags=impulse_ih2_reference(*bank,protect,true,expected.size());
+                QVERIFY(flags&&flags->size()==expected.size());
+                for(std::size_t i=0;i<expected.size();++i){
+                    const auto& h=expected[i];bool write=false,endpoint=false;
+                    if(h.channel==ch)for(std::size_t n=a;n<b;++n){
+                        for(std::size_t j=h.begin;j<h.end;++j)write=write||j==n;
+                        endpoint=endpoint||n==h.begin-1||n==h.end;
+                    }
+                    const auto& flag=(*flags)[i];
+                    QVERIFY(flag.write_overlap==write&&flag.endpoint_overlap==endpoint&&
+                        flag.eligible_for_private_projection==(!write&&!endpoint));
+                    ++flagCases;
+                }
+                QVERIFY(!impulse_ih2_reference(*bank,protect,false,expected.size()));
+            }
+        QVERIFY(!impulse_ih2_reference(*bank,{},true,expected.size()-1));
+        QVERIFY(!impulse_ih2_reference(*bank,{},true,expected.size(),&cancel));
+        ++geometryCases;
+    }
+    QCOMPARE(geometryCases,std::size_t{5});
+    QVERIFY(flagCases>9000U);
+    const std::array<ImpulseHypothesisSupport,1> support{{{0,1,2}}};
+    const std::array<std::size_t,1> longOnly{3};
+    const auto noHypotheses=impulse_ih1_reference(stereo,support,longOnly,{1,1});
+    QVERIFY(noHypotheses&&noHypotheses->rows.empty());
+    const std::array<std::size_t,2> duplicate{1,1};
+    QVERIFY(!impulse_ih1_reference(stereo,support,duplicate,{1,1}));
+    auto bad=right;bad.back()=std::numeric_limits<double>::quiet_NaN();
+    const std::array<std::span<const double>,2> invalid{left,bad};
+    QVERIFY(!impulse_ih1_reference(invalid,support,longOnly,{1,1}));
+    QVERIFY(!impulse_ih1_reference(stereo,support,lengths,{10,10},&cancel));
+}
 
 void ParametricEqTest::impulseObservationOverlappingPreflight()
 {
