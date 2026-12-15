@@ -73,6 +73,7 @@ public:
     using Device=platform::windows::InterventionDeviceBinding;
     FakePlaybackService ordinary;
     std::uint64_t serial{},token{};
+    int installedRate{},installedChannels{};
     int installs{},retires{};
     bool refuseRetire{false},deviceLost{false},automaticMode{false},pendingMode{false};
     std::optional<Arm> consumed;
@@ -95,6 +96,8 @@ public:
            with.format()!=without.format()||with.absolute_range()!=without.absolute_range())
             return R::failure(core::Error{core::ErrorCode::InvalidState,"fixture install"});
         ++installs;token=++serial;selected=arm;first=std::move(a);second=std::move(b);
+        installedRate=static_cast<int>(with.format().sample_rate().value());
+        installedChannels=static_cast<int>(with.format().channel_count());
         ordinary.state=core::PlaybackState::STOPPED;ordinary.position=core::FrameIndex{0};
         ordinary.duration=with.frame_count();ordinary.loop=loop;automaticMode=automatic;
         pendingMode=false;consumed.reset();return R::success(token);
@@ -103,7 +106,7 @@ public:
         using R=core::Result<Snapshot>;
         if(!token||expected!=token||deviceLost)
             return R::failure(core::Error{core::ErrorCode::InvalidState,"fixture snapshot"});
-        const Device device{token,"fixture-only",48000,48000,2,
+        const Device device{token,"fixture-only",installedRate,installedRate,installedChannels,
             platform::windows::InterventionDeviceEncoding::ieee_f32,1.};
         const bool loop=ordinary.loop.has_value();
         return R::success(Snapshot{*ordinary.snapshot().value(),consumed,automaticMode,pendingMode,
