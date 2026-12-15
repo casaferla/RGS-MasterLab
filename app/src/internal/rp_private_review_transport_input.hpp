@@ -30,11 +30,12 @@ public:
 private:
     friend class RpPrivateSerialClosure;
     RpPrivateReviewTransportInput(std::shared_ptr<const Evidence> evidence,Binding binding,
-        std::weak_ptr<const void> generation,std::weak_ptr<const void> grant)
+        std::weak_ptr<const void> generation,std::weak_ptr<const void> grant,Authority authority)
         :evidence_(std::move(evidence)),binding_(std::move(binding)),
-         generation_(std::move(generation)),grant_(std::move(grant)){}
+         generation_(std::move(generation)),grant_(std::move(grant)),authority_(std::move(authority)){}
     const std::shared_ptr<const Evidence> evidence_;
     const Binding binding_;
     const std::weak_ptr<const void> generation_,grant_;
+    const Authority authority_;
 };
 }
