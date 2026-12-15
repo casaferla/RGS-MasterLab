@@ -142,6 +142,13 @@ public:
             pin.digest()!=root_.digest();
     }
 private:
+    friend class RpOrdinaryProjectCommit;
+    [[nodiscard]] bool structural_closure_current(const PrefixPin& pin)const{
+        if(!owner()||checking_||revoked_||entries_.size()!=plan_->size()||
+           !matches_prefix(pin)||!root_current())return false;
+        for(const auto& entry:entries_)if(!entry.structural())return false;
+        return !revoked_&&root_current();
+    }
     struct Scope final{bool& flag;explicit Scope(bool& f):flag(f){flag=true;}~Scope(){flag=false;}};
     struct Entry final {
         Intent intent;

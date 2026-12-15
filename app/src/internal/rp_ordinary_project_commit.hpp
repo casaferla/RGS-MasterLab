@@ -3,6 +3,7 @@
 #include "../mastering_preview_controller.hpp"
 #include "rp_dc_repair_coordinator.hpp"
 #include "rp_dc_review_candidate.hpp"
+#include "rp_private_serial_closure.hpp"
 #include <QSignalBlocker>
 
 namespace rgsml::app::internal {
@@ -12,6 +13,25 @@ namespace rgsml::app::internal {
 class RpOrdinaryProjectCommit final {
 public:
     using Coordinator=RpDcRepairCoordinator;
+    // Read-only native replacement preflight, not a publication receipt.
+    // Keep the existing DC write paths completely separate.
+    [[nodiscard]] static core::Status preflight_serial_native(RpPrivateSerialClosure& closure,
+        const RpPrivateSerialClosure::PrefixPin& pin,const std::atomic<bool>* cancel=nullptr)
+    {
+        const auto fail=[](const char* reason){return core::Status::failure(core::Error{
+            core::ErrorCode::InvalidState,reason});};
+        if(!closure.has_complete_correction(pin,cancel)||!closure.selector_||
+           !closure.fanout_.can_install_full_product_guards())
+            return fail("AH_SERIAL_NATIVE_CLOSURE_STALE_OR_UNCHANGED");
+        const auto raw=closure.selector_->raw_source_snapshot();
+        const auto prior=closure.root_.predecessor();
+        if(!raw||!prior||!pin.carrier())return fail("AH_SERIAL_NATIVE_ROOT_MISSING");
+        const auto ready=closure.selector_->preflight_inactive_rp_prepared_candidate(*raw,prior,pin.carrier());
+        if(!ready)return ready;
+        if(!closure.structural_closure_current(pin)||(cancel&&cancel->load(std::memory_order_acquire)))
+            return fail("AH_SERIAL_NATIVE_PREFLIGHT_STALE");
+        return core::Status::success();
+    }
     // Issued only by a successful complete Project transaction, not by
     // a diagnostic observation or selector-only experimental install.
     class AppliedDcReceipt final {
