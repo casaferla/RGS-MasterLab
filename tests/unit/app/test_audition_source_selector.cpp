@@ -3245,6 +3245,41 @@ void AuditionSourceSelectorTest::rpDehumPartialOwnerMatrix()
         QVERIFY(unchanged&&noCorrection->complete_current(*unchanged)&&
             !noCorrection->has_complete_correction(*unchanged)&&!noCorrection->preflight_native(*unchanged));
         QCOMPARE(changes.count(),0);
+        const auto singlePlan=Plan::make({dehumIntent},1);
+        currentPlan=singlePlan;
+        auto revokedChain=Chain::capture(selector,source,fanout,gq.revision(),singlePlan,rootAuthority);
+        QVERIFY(revokedChain);
+        const auto revokedRoot=revokedChain->prefix();
+        QVERIFY(revokedRoot);
+        QVERIFY(!revokedChain->append_dehum(*revokedRoot,dehumIntent,stage,
+            [&](const Plan::Intent&,const Stage::StagePin&){
+                revokedChain->invalidate();return true;
+            }));
+        QVERIFY(!revokedChain->prefix());
+        auto exceptionChain=Chain::capture(selector,source,fanout,gq.revision(),singlePlan,rootAuthority);
+        QVERIFY(exceptionChain);
+        const auto exceptionRoot=exceptionChain->prefix();
+        QVERIFY(exceptionRoot);
+        QVERIFY(!exceptionChain->append_dehum(*exceptionRoot,dehumIntent,stage,
+            [](const Plan::Intent&,const Stage::StagePin&)->bool{
+                throw std::runtime_error("fixture plan authority");
+            }));
+        QVERIFY(!exceptionChain->complete());
+        bool stageIntentAllowed=true;
+        auto liveChain=Chain::capture(selector,source,fanout,gq.revision(),singlePlan,rootAuthority);
+        QVERIFY(liveChain);
+        const auto liveRoot=liveChain->prefix();
+        QVERIFY(liveRoot&&liveChain->append_dehum(*liveRoot,dehumIntent,stage,
+            [&](const Plan::Intent& intent,const Stage::StagePin& receipt){
+                return stageIntentAllowed&&intentAuthority(intent,receipt);
+            }));
+        const auto liveComplete=liveChain->complete();
+        QVERIFY(liveComplete&&liveChain->preflight_native(*liveComplete));
+        stageIntentAllowed=false;
+        QVERIFY(!liveChain->complete_current(*liveComplete));
+        stageIntentAllowed=true;
+        QVERIFY(!liveChain->preflight_native(*liveComplete));
+        QCOMPARE(changes.count(),0);
     }
     stage.discard();
     QVERIFY(!stage.current_pcm()&&stage.state()==Stage::State::idle);
