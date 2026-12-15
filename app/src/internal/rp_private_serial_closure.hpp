@@ -269,6 +269,58 @@ public:
             return request;
         }catch(...){return {};}
     }
+    // Append only the worker's typed result for this exact admission,
+    // with an independent stage decision bound to the returned carrier.
+    [[nodiscard]] bool append_noise(const DownstreamTap& tap,
+        const std::shared_ptr<RpPrivateNoiseRequest>& request,
+        const std::shared_ptr<const RpPrivateNoiseResult>& result,
+        RpPrivateNoiseStageAuthority authority,const std::atomic<bool>* cancel=nullptr)
+    {
+        if(!owner()||checking_||revoked_||stopped(cancel)||!request||!result||!authority||
+           noiseRequest_.lock()!=request||request->input_!=result->input_||
+           !matches_prefix(tap.prefix_)||!next_intent(tap.intent())||
+           !root_.same_source(tap.stamp()))return false;
+        Scope guard{checking_};
+        try{
+            if(!validate(cancel)){revoked_=true;return false;}
+            const auto& input=*request->input_;
+            if(input.plan!=plan_||input.ordinal!=entries_.size()||
+               !Plan::same_intent(input.intent,tap.intent())||input.predecessor!=tap.carrier()||
+               input.digest!=tap.digest()||!rp_private_impulse_same_grant(
+                    input.prefix_generation,tap.prefix_.generation_))return false;
+            const auto renderAuthority=noiseAuthority_;
+            if(!request->grant_current(renderAuthority)){noiseRequest_.reset();noiseAuthority_={};return false;}
+            const auto candidate=result->candidate();
+            const auto& stamp=root_.stamp();
+            if(!candidate||candidate==input.predecessor||result->digest()==input.digest||
+               !candidate->runtime_restore_candidate()||!candidate->signatures().empty()||
+               candidate->chain_revision()!=input.predecessor->chain_revision()||
+               candidate->view().format()!=stamp.native_format||
+               candidate->view().absolute_range()!=stamp.source_range||
+               rp_native_view_digest(candidate->view(),cancel)!=std::optional<RpNativePcmDigest>{result->digest()})return false;
+            const auto approval=authority(result);
+            if(!approval||!rp_private_noise_approval_valid(*approval,result,cancel))return false;
+            const auto stageGrant=approval->grant;
+            if(rp_private_impulse_same_grant(stageGrant,request->grant_))return false;
+            const auto live=[request,result,stageGrant,renderAuthority,authority=std::move(authority)](){
+                if(!request->grant_current(renderAuthority)||stageGrant.expired())return false;
+                const auto decision=authority(result);
+                return decision&&rp_private_impulse_same_grant(stageGrant,decision->grant)&&
+                    rp_private_noise_approval_valid(*decision,result)&&request->grant_current(renderAuthority);
+            };
+            const auto structural=[request,stageGrant](){
+                return !request->grant_.expired()&&!request->input_->prefix_generation.expired()&&
+                    !stageGrant.expired();
+            };
+            if(!live()||!validate(cancel)||!structural()||revoked_||stopped(cancel))return false;
+            if(!matches_prefix(tap.prefix_)||!root_current())return false;
+            entries_.push_back(Entry{input.intent,input.predecessor,candidate,input.digest,result->digest(),
+                true,std::make_shared<const int>(0),live,structural});
+            noiseRequest_.reset();
+            noiseAuthority_={};
+            return true;
+        }catch(...){return false;}
+    }
     // Existing Dehum GQ/AP2 captures the physical PREPARED root, not a
     // prior staged prefix. Until another native tap adapter is qualified,
     // a Dehum correction can occupy only the first exact plan slot.
