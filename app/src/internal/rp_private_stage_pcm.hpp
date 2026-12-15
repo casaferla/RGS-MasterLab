@@ -2,6 +2,8 @@
 #include "rp_product_raw_session.hpp"
 #include "rp_native_pcm_digest.hpp"
 #include <rgsml/audio/audio_buffer.hpp>
+#include <cmath>
+#include <limits>
 
 namespace rgsml::app::internal {
 // Common leased immutable full-native payload constructor. No owner
@@ -15,11 +17,14 @@ namespace rgsml::app::internal {
     const auto channels=predecessor.format().channel_count();
     const auto count=predecessor.frame_count();
     if(stopped()||count.value()<=0||
+       static_cast<std::uint64_t>(count.value())>(std::numeric_limits<std::size_t>::max)()||
        predecessor.absolute_start_frame().value()!=0||
        predecessor.timebase().frame_domain_id()!=audio::FrameDomainId::SOURCE_PROCESSING_RATE||
        !scratch.covers(static_cast<std::size_t>(count.value()),channels)||
        planes.size()!=channels)return {};
     try{
+        for(const auto plane:planes)
+            if(plane.size()!=static_cast<std::size_t>(count.value()))return {};
         const auto digest=rp_native_planar_pcm_sha256_v1(planes,cancel);
         if(!digest||*digest!=expected||stopped())return {};
         auto buffer=audio::AudioBuffer::create(predecessor.format(),
