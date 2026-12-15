@@ -1,5 +1,6 @@
 #pragma once
 #include "rp_dehum_gq_leased_study.hpp"
+#include "rp_dehum_ap2_impact_policy.hpp"
 #include "../../../dsp/src/internal/dehum_reference_audition.hpp"
 
 namespace rgsml::app::internal {
@@ -23,7 +24,8 @@ public:
         std::size_t leftContext,std::size_t rightContext,double commonGain,
         bool exactCurrentBinding,bool privateRenderAuthorized,bool privateReviewAuthorized,
         std::size_t renderCap,std::size_t validationCap,std::size_t projectionCap,
-        const std::atomic<bool>* cancellation=nullptr)
+        const std::atomic<bool>* cancellation=nullptr,
+        const DehumAP2ImpactPolicy* impactPolicy=nullptr)
     {
         using namespace dsp::internal;
         const auto stopped=[cancellation]{return cancellation&&cancellation->load(std::memory_order_acquire);};
@@ -41,11 +43,22 @@ public:
         if(!scratch.covers(frames,input.size(),hi-lo)||
            frames>renderCap/input.size()||frames>validationCap/(2*input.size())||
            hi-lo>projectionCap/(2*input.size()))return {};
+        if(impactPolicy){
+            const auto need=impactPolicy->scratch_bytes(frames,input.size());
+            if(!need||*need>scratch.other_scratch_bytes())return {};
+        }
         auto candidate=dehum_gq_reference_rematerialize(search,study,ordinal,input,fs,
             exactCurrentBinding,privateRenderAuthorized,renderCap,cancellation);
         if(!candidate||stopped()||candidate->size()!=input.size())return {};
         std::array<std::span<const double>,2> planes{};
         for(std::size_t ch=0;ch<input.size();++ch)planes[ch]=(*candidate)[ch];
+        if(impactPolicy){
+            const auto measured=dehum_reference_impact(input,
+                std::span<const std::span<const double>>(planes).first(input.size()),
+                impactPolicy->scales,impactPolicy->global_peak,impactPolicy->window_cap,
+                impactPolicy->sample_cap,cancellation);
+            if(!measured||!measured->all_pass||stopped())return {};
+        }
         auto pair=dehum_reference_monitoring_pair(input,
             std::span<const std::span<const double>>(planes).first(input.size()),fs,
             begin,end,leftContext,rightContext,commonGain,privateReviewAuthorized,
