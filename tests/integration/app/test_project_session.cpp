@@ -13879,6 +13879,11 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
     // Known fixture-only impulse in the Dehum affected region. Its
     // selected coordinate is supplied independently, not inferred.
     samples[128U*channels]+=4096;
+    // Separate joint-component fixture: two selected impulses and one
+    // adjacent known nuisance. Outside singleton Declick training support.
+    samples[160U*channels]+=4096;
+    samples[162U*channels]-=3072;
+    samples[164U*channels]+=2048;
     const auto bytes=wav_support::make_wav(1U,16U,static_cast<std::uint16_t>(channels),
         fs,wav_support::pcm_payload(samples,16U));
     const auto path=directory.filePath(QStringLiteral("rp-dehum-project.wav"));
