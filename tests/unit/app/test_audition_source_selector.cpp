@@ -117,6 +117,7 @@ public:
             case Action::RETIRE:
                 ++retires;if(refuseRetire)break;
                 (void)ordinary.clear();token=0;first.reset();second.reset();return core::Status::success();
+            case Action::SEEK:return ordinary.seek(r.frame);
             case Action::PLAY:return ordinary.play();
             case Action::PAUSE:return ordinary.pause();
             case Action::STOP:return ordinary.stop();
@@ -2745,7 +2746,7 @@ void AuditionSourceSelectorTest::rpDehumH1AsyncStereoLifecycle()
                 d.common_gain==1.&&d.opaque_endpoint_id=="fixture-only";
         };
         QVERIFY(!actualWindows.begin(*finiteOffer,true,admitFinite,protectFinite));
-        QVERIFY(!actualWindows.command({}));QVERIFY(!actualWindows.poll());QVERIFY(actualWindows.retire());
+        QVERIFY(!actualWindows.command(Finite::Request{}));QVERIFY(!actualWindows.poll());QVERIFY(actualWindows.retire());
         QVERIFY(!finite.begin(*finiteOffer,false,admitFinite,protectFinite));
         QVERIFY(!finite.begin(*finiteOffer,true,{},protectFinite));
         policy=false;QVERIFY(!finite.begin(*finiteOffer,true,admitFinite,protectFinite));
@@ -2798,15 +2799,53 @@ void AuditionSourceSelectorTest::rpDehumH1AsyncStereoLifecycle()
         finiteFixture->pendingMode=false;
         finiteCommand.action=Finite::Action::STOP;QVERIFY(finite.command(finiteCommand));
         qInfo("AH_DEHUM_PROTECTED_LOOP_PASS exact_crop=1 separate_device=1 consumed_gate=1 pending_gate=1");
+        // Exercise the nonzero-crop projection separately from the actual
+        // full-file AP2 fixture. Never change its immutable native crop.
+        const auto range=[](std::int64_t start,std::int64_t end){
+            return *core::FrameRange::create(core::FrameIndex{start},core::FrameIndex{end}).value();
+        };
+        core::PlaybackSnapshot localDisplay;
+        localDisplay.state=core::PlaybackState::STOPPED;
+        localDisplay.position=core::FrameIndex{7};
+        localDisplay.duration=*core::FrameCount::create(20).value();
+        localDisplay.loop=range(0,20);
+        const auto projected=Finite::project_source(localDisplay,range(40,60),range(0,100));
+        QVERIFY(projected&&projected->position.value()==47&&projected->duration->value()==100&&
+            projected->loop==range(40,60));
+        QVERIFY(!Finite::project_source(localDisplay,range(90,110),range(0,100)));
+        QVERIFY(finite.bind_loop_controls());
+        QVERIFY(transport.paired_audition_active()&&transport.can_play());
+        QVERIFY(!transport.stop_and_clear());
+        QVERIFY(!transport.set_loop_source_range(range(0,10)));
+        QVERIFY(!transport.set_paired_audition_loop(range(0,10)));
+        QVERIFY(transport.seek_source_frame(core::FrameIndex{7}));
+        QCOMPARE(transport.position_frames(),qint64{7});
+        QVERIFY(!transport.seek_source_frame(core::FrameIndex{static_cast<std::int64_t>(frames)}));
+        const auto keys=transport.paired_audition_selector();
+        const auto ownerKey=keys.value(QStringLiteral("ownerKey")).toString();
+        const auto sessionKey=keys.value(QStringLiteral("sessionKey")).toString();
+        QVERIFY(ownerKey.startsWith(QStringLiteral("dehum/"))&&!sessionKey.isEmpty());
+        QVERIFY(!transport.requestPairedAuditionAutomatic(ownerKey,sessionKey+QStringLiteral("0"),false));
+        transport.playOrResume();QVERIFY(transport.is_playing());
+        finiteFixture->consumed=Finite::Arm::with_intervention;
+        QVERIFY(transport.requestPairedAuditionAutomatic(ownerKey,sessionKey,false));
+        QVERIFY(!transport.requestPairedAuditionToggle(ownerKey,sessionKey,QStringLiteral("without")));
+        finiteFixture->pendingMode=false;
+        QVERIFY(transport.requestPairedAuditionToggle(ownerKey,sessionKey,QStringLiteral("without")));
+        transport.pause();QVERIFY(transport.is_paused());
         const auto finiteRetained=resources.outstanding();
         finiteFixture->refuseRetire=true;deviceAllowed=false;
         QVERIFY(!finite.poll()&&finite.active()&&finite.revoked());
-        QVERIFY(finiteFixture->first&&finiteFixture->second);
+        QVERIFY(finiteFixture->first&&finiteFixture->second&&transport.paired_audition_active());
         deviceAllowed=true;QVERIFY(!finite.poll()&&!finite.command(finiteCommand));
         ap.discard();QCOMPARE(resources.outstanding(),finiteRetained);
         QVERIFY(!finite.retire()&&finite.active());
-        finiteFixture->refuseRetire=false;QVERIFY(finite.retire()&&!finite.active());
+        finiteFixture->refuseRetire=false;
+        transport.stop(); // explicit exact-owner Stop retries retirement and detaches
+        QVERIFY(!finite.active()&&!transport.paired_audition_active());
+        QVERIFY(!transport.requestPairedAuditionAutomatic(ownerKey,sessionKey,true));
         QVERIFY(!finiteFixture->first&&!finiteFixture->second);
+        qInfo("AH_DEHUM_GUI_LOOP_PASS mapped=1 keys=1 locked_crop=1 stop_retry=1");
         QCOMPARE(resources.collect(),std::size_t{1});
         QVERIFY(!finite.begin(*finiteOffer,true,admitFinite,protectFinite));
         gq.discard();

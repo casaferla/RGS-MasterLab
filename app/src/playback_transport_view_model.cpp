@@ -327,7 +327,7 @@ core::Status PlaybackTransportViewModel::bind_private_paired_controls(PairedAudi
     auto lease=gate.session_liveness();
     if(lease.expired())return fail();
     const auto rate=gate.source_rate();
-    const auto snap=gate.snapshot();
+    const auto snap=gate.installation_snapshot();
     const auto device=service_->snapshot();
     if(!rate||!snap||!device||snap.value()->state!=core::PlaybackState::STOPPED||
        !snap.value()->duration||!snap.value()->loop||

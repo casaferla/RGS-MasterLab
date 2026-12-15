@@ -1,5 +1,6 @@
 #pragma once
 #include "rp_dehum_ap2_coordinator.hpp"
+#include "ah_audition_selector_projection.hpp"
 #include "../playback_transport_view_model.hpp"
 #include <rgsml/platform/windows/windows_audio_playback_service.hpp>
 #include <QPointer>
@@ -8,9 +9,9 @@ namespace rgsml::app::internal {
 // Private finite/protected-loop A/B transaction over the EXISTING paired service.
 // Service template permits deterministic native fixtures; the Product
 // specialization uses the actual Windows service owned by the selector.
-// No GUI registration, automatic parking, SRC admission or consent.
+// Explicit private GUI binding only; no Product registration, automatic parking, SRC admission or consent.
 template<class Service>
-class RpDehumFiniteTransport final {
+class RpDehumFiniteTransport final : private PairedAuditionTransportPort {
 public:
     using AP2=RpDehumAP2Coordinator;
     using Binding=AP2::TransportBinding;
@@ -21,6 +22,7 @@ public:
     using Arm=core::AlternatingLoopClock::Arm;
     using Admission=std::function<bool(const Binding&)>;
     using Protection=std::function<bool(const Binding&,const Device&)>;
+    using Port=PairedAuditionTransportPort;
     explicit RpDehumFiniteTransport(AP2& ap):ap_(&ap),apLifetime_(ap.transportOwnerLifetime_){}
     RpDehumFiniteTransport(const RpDehumFiniteTransport&)=delete;
     RpDehumFiniteTransport& operator=(const RpDehumFiniteTransport&)=delete;
@@ -69,6 +71,7 @@ private:
             if(!exclusion||!context_current())return reject("AH_DEHUM_FINITE_EXCLUSION_REFUSED");
             struct Held final {std::shared_ptr<const void> pcm,exclusion;};
             auto held=std::make_shared<const Held>(Held{input_->lifetime(),*exclusion.value()});
+            exclusion_=*exclusion.value();
             if(loopMode_)loop_=input_->without_intervention().absolute_range();
             const auto installed=service_->prepare_intervention_pair(
                 input_->with_intervention(),input_->without_intervention(),held,held,
@@ -88,6 +91,38 @@ private:
         }catch(...){return reject("AH_DEHUM_FINITE_EXCEPTION");}
     }
 public:
+    // Explicit attachment after an admitted stopped loop. No GUI can
+    // manufacture this session or select a PCM pair by opaque keys.
+    [[nodiscard]] core::Status bind_loop_controls(){
+        if(!owner()||checking_||binding_||sessionLease_||!loopMode_||!poll())
+            return fail("AH_DEHUM_GUI_BIND_REFUSED");
+        Scope scope{binding_};
+        try{
+            sessionLease_=std::make_shared<const int>(0);
+            const auto result=playback_->bind_private_paired_controls(*this);
+            if(!result||revoked_||workerRetired_){
+                if(playback_&&playback_->pairGate_!=this)sessionLease_.reset();
+                return reject("AH_DEHUM_GUI_BIND_FAILED");
+            }
+            return core::Status::success();
+        }catch(...){return reject("AH_DEHUM_GUI_BIND_EXCEPTION");}
+    }
+    // Pure SOURCE display projection; raw device snapshot remains local.
+    // The full source starts at zero; crop is half-open and immutable.
+    [[nodiscard]] static std::optional<core::PlaybackSnapshot> project_source(
+        core::PlaybackSnapshot local,core::FrameRange crop,core::FrameRange source){
+        const auto start=crop.begin().value(),end=crop.end().value();
+        if(source.begin().value()!=0||start<0||end<=start||crop.end()>source.end()||
+           !local.duration||local.duration->value()!=end-start||!local.loop||
+           local.loop->begin().value()!=0||local.loop->end().value()!=end-start||
+           local.position.value()<0||local.position.value()>end-start||
+           local.state==core::PlaybackState::NO_SOURCE||local.audibleRealization.realizationId)return {};
+        const auto full=core::FrameCount::create(source.end().value());
+        if(!full)return {};
+        local.position=core::FrameIndex{start+local.position.value()};
+        local.duration=*full.value();local.loop=crop;
+        return local;
+    }
     // Owner must drive this readback/poll for any future live registration.
     // No implicit replay, and no fabricated consumed-frame evidence.
     [[nodiscard]] std::optional<Snapshot> poll(){
@@ -97,13 +132,17 @@ public:
         (void)reject("AH_DEHUM_FINITE_REVOKED");return {};
     }
     [[nodiscard]] core::Status command(Request request){
-        if(!owner()||checking_||!active()||revoked_)return fail("AH_DEHUM_FINITE_COMMAND_REFUSED");
+        if(!owner()||checking_||binding_||!active()||revoked_)return fail("AH_DEHUM_FINITE_COMMAND_REFUSED");
         Scope scope{checking_};
         try{
             const auto before=revalidate();
             if(!before)return reject("AH_DEHUM_FINITE_COMMAND_STALE");
             switch(request.action){
             case Action::PLAY:case Action::PAUSE:case Action::STOP:break;
+            case Action::SEEK:
+                if(!loopMode_||!loop_||request.frame<loop_->begin()||request.frame>=loop_->end())
+                    return fail("AH_DEHUM_LOOP_SEEK_OUTSIDE_CROP");
+                break;
             case Action::SET_AUTOMATIC:
                 if(!loopMode_||!before->consumed_arm||before->policy_pending)
                     return fail("AH_DEHUM_LOOP_MODE_REQUIRES_CONSUMED_ARM");
@@ -128,7 +167,7 @@ public:
     }
     [[nodiscard]] core::Status retire(){
         if(!owner())return fail("AH_DEHUM_FINITE_WRONG_OWNER");
-        if(checking_){revoked_=true;return fail("AH_DEHUM_FINITE_REENTRANT_REVOCATION");}
+        if(checking_||binding_){revoked_=true;return fail("AH_DEHUM_FINITE_REENTRANT_REVOCATION");}
         Scope scope{checking_};
         return retire_locked();
     }
@@ -141,6 +180,8 @@ private:
     Service* service_{nullptr};
     std::optional<AP2::TransportInput> input_;
     std::optional<Device> device_;
+    std::shared_ptr<const void> exclusion_,sessionLease_;
+    bool binding_{false},workerRetired_{false};
     std::optional<core::FrameRange> loop_;
     bool loopMode_{false};
     Admission admission_;
@@ -159,7 +200,8 @@ private:
         return !revoked_&&service_current()&&!apLifetime_.expired()&&input_&&ap_->owner()&&
             ap_->selector_.playback_==playback_.data()&&!ap_->selector_.active_target()&&
             !ap_->selector_.private_transfer_audition_active()&&!playback_->terminalGate_&&
-            !playback_->pairGate_&&!playback_->sourceDerivedActive_;
+            (!playback_->pairGate_||(sessionLease_&&playback_->pairGate_==this))&&
+            !playback_->sourceDerivedActive_&&!workerRetired_;
     }
     [[nodiscard]] bool context_current()const{
         if(!route_current()||!ap_->transport_input_current(*input_)||!route_current())return false;
@@ -194,8 +236,97 @@ private:
            !protection_(input_->binding(),*device_)||!context_current())return {};
         return readback();
     }
+    // The const GUI readback is an owner-thread observation which may
+    // synchronously revoke and stop an invalid installation. No worker
+    // calls into this object; its concrete owner always has mutable storage.
+    [[nodiscard]] std::optional<Snapshot> gui_readback()const{
+        if(!owner()||!sessionLease_)return {};
+        return const_cast<RpDehumFiniteTransport*>(this)->poll();
+    }
+    [[nodiscard]] bool owns_playback(const core::IAudioPlaybackService& service)const noexcept override{
+        return active()&&service_current()&&service_==&service;
+    }
+    [[nodiscard]] std::weak_ptr<const void> session_liveness()const noexcept override{return sessionLease_;}
+    [[nodiscard]] core::Result<core::SampleRate> source_rate()const override{
+        using R=core::Result<core::SampleRate>;
+        if(!owner()||!input_||!sessionLease_||revoked_)
+            return R::failure(core::Error{core::ErrorCode::InvalidState,"AH_DEHUM_GUI_RATE_STALE"});
+        return R::success(input_->without_intervention().format().sample_rate());
+    }
+    [[nodiscard]] core::Result<core::PlaybackSnapshot> installation_snapshot()const override{
+        using R=core::Result<core::PlaybackSnapshot>;
+        const auto raw=gui_readback();
+        if(!raw)return R::failure(core::Error{core::ErrorCode::InvalidState,"AH_DEHUM_GUI_INSTALL_STALE"});
+        return R::success(raw->transport);
+    }
+    [[nodiscard]] core::Result<core::PlaybackSnapshot> snapshot()const override{
+        using R=core::Result<core::PlaybackSnapshot>;
+        const auto raw=gui_readback();
+        const auto mapped=raw&&input_?project_source(raw->transport,input_->native_crop(),
+            input_->binding().source.source_range):std::nullopt;
+        if(!mapped)return R::failure(core::Error{core::ErrorCode::InvalidState,"AH_DEHUM_GUI_SOURCE_STALE"});
+        return R::success(*mapped);
+    }
+    [[nodiscard]] bool navigation_allowed()const override{return bool(gui_readback());}
+    [[nodiscard]] ah_insight::AuditionSelectorIdentity gui_identity()const{
+        if(!input_||!token_)return {};
+        const auto& b=input_->binding();
+        return {{b.source.source_generation,b.review.revision},
+            static_cast<std::uint64_t>(b.review.ordinal)+1U,b.source.owner_epoch,token_};
+    }
+    [[nodiscard]] QString gui_owner_key()const{
+        return QStringLiteral("dehum/")+gui_identity().owner_key();
+    }
+    [[nodiscard]] bool gui_matches(const QString& ownerKey,const QString& sessionKey)const{
+        return owner()&&!binding_&&sessionLease_&&gui_identity().valid()&&
+            ownerKey==gui_owner_key()&&sessionKey==gui_identity().session_key();
+    }
+    [[nodiscard]] core::Result<Port::Presentation> presentation_snapshot()const override{
+        using R=core::Result<Port::Presentation>;
+        const auto raw=gui_readback();
+        const auto mapped=raw&&input_?project_source(raw->transport,input_->native_crop(),
+            input_->binding().source.source_range):std::nullopt;
+        if(!mapped)return R::failure(core::Error{core::ErrorCode::InvalidState,"AH_DEHUM_GUI_PRESENTATION_STALE"});
+        auto selector=ah_insight::project_audition_selector(gui_identity(),raw->transport.state,
+            raw->consumed_arm,raw->automatic,raw->policy_pending,true);
+        selector.insert(QStringLiteral("ownerKey"),gui_owner_key());
+        return R::success(Port::Presentation{*mapped,std::move(selector),true});
+    }
+    [[nodiscard]] core::Status command(Port::Request request)override{
+        if(request.action==Port::Action::stop)return retire();
+        if(!owner()||!sessionLease_||!input_)return fail("AH_DEHUM_GUI_COMMAND_STALE");
+        Request native;
+        switch(request.action){
+        case Port::Action::play:native.action=Action::PLAY;break;
+        case Port::Action::pause:native.action=Action::PAUSE;break;
+        case Port::Action::seek:{
+            const auto crop=input_->native_crop();
+            if(request.frame<crop.begin()||request.frame>=crop.end())
+                return fail("AH_DEHUM_GUI_SEEK_OUTSIDE_CROP");
+            native.action=Action::SEEK;
+            native.frame=core::FrameIndex{request.frame.value()-crop.begin().value()};break;
+        }
+        case Port::Action::set_loop:return fail("AH_DEHUM_GUI_CROP_IMMUTABLE");
+        case Port::Action::stop:return fail("AH_DEHUM_GUI_STOP_UNREACHABLE");
+        }
+        return command(native);
+    }
+    [[nodiscard]] core::Status request_toggle(const QString& ownerKey,const QString& sessionKey,const QString& arm)override{
+        if(!gui_matches(ownerKey,sessionKey))return fail("AH_DEHUM_GUI_KEYS_STALE");
+        Request native;native.action=Action::TOGGLE_ARM;
+        if(arm==QStringLiteral("with"))native.arm=Arm::with_intervention;
+        else if(arm==QStringLiteral("without"))native.arm=Arm::without_intervention;
+        else return fail("AH_DEHUM_GUI_ARM_INVALID");
+        return command(native);
+    }
+    [[nodiscard]] core::Status request_automatic(const QString& ownerKey,const QString& sessionKey,bool automatic)override{
+        if(!gui_matches(ownerKey,sessionKey))return fail("AH_DEHUM_GUI_KEYS_STALE");
+        Request native;native.action=Action::SET_AUTOMATIC;native.automatic=automatic;
+        return command(native);
+    }
     void reset()noexcept{
         input_.reset();device_.reset();loop_.reset();loopMode_=false;admission_={};protection_={};
+        exclusion_.reset();sessionLease_.reset();workerRetired_=false;
         service_=nullptr;playback_.clear();token_=0;
     }
     [[nodiscard]] core::Status retire_locked(){
@@ -203,9 +334,18 @@ private:
         if(!active()){reset();return core::Status::success();}
         if(!service_current())return fail("AH_DEHUM_FINITE_RETIRE_OWNER_LOST");
         try{
-            Request request;request.action=Action::RETIRE;
-            const auto result=service_->control_intervention_if_owned(token_,request);
-            if(!result)return result; // keep token, PCM and exclusion until real retirement
+            if(!workerRetired_){
+                Request request;request.action=Action::RETIRE;
+                const auto result=service_->control_intervention_if_owned(token_,request);
+                if(!result)return result; // retain exact worker owners until real retirement
+                workerRetired_=true;
+            }
+            // Refresh cannot detach its own port. Keep token, gate and
+            // exclusion until the explicit Stop/retry detaches the retired sink.
+            if(playback_->pairGate_==this){
+                const auto detached=playback_->detach_private_paired_controls(*this);
+                if(!detached)return detached;
+            }
             reset();return core::Status::success();
         }catch(...){return fail("AH_DEHUM_FINITE_RETIRE_EXCEPTION");}
     }

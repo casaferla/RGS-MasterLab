@@ -22,6 +22,9 @@ public:
     [[nodiscard]] virtual std::weak_ptr<const void> session_liveness()const noexcept=0;
     [[nodiscard]] virtual core::Result<core::SampleRate> source_rate()const=0;
     [[nodiscard]] virtual core::Result<core::PlaybackSnapshot> snapshot()const=0;
+    // Bind must compare the exact worker coordinates, not a crop mapped
+    // onto the canonical waveform. Existing full-source routes are identical.
+    [[nodiscard]] virtual core::Result<core::PlaybackSnapshot> installation_snapshot()const{return snapshot();}
     [[nodiscard]] virtual bool navigation_allowed()const=0;
     [[nodiscard]] virtual core::Status command(Request)=0;
     struct Presentation final {
