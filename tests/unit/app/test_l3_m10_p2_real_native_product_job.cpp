@@ -1909,7 +1909,7 @@ private slots:
         const bool privateIso=privateMusic&&qEnvironmentVariable("RGS_V3_ISO_ONLINE")=="1";
         const bool isoLevel=(nonlinear&536870912)!=0||privateIso;
         if(privateIso)
-            qInfo("V3_PRIVATE_ISO_MODE case=%d policy=anchor_tds_v1 development_only=1",nonlinear);
+            qInfo("V3_PRIVATE_ISO_MODE case=%d policy=anchor_tds_headroom_v2 development_only=1",nonlinear);
         const bool controlledReplay=signedSchedule&&!isoLevel&&
             (!privateMusic||qEnvironmentVariable("RGS_V3_CONTROLLED_LEVEL")=="1");
         // Conservative first feasibility experiment, not a learned seed.
@@ -2577,7 +2577,7 @@ private slots:
             const auto v3Started=std::chrono::steady_clock::now();
             const auto result=v3::run_multi_secant_round(*base,*stereoCenter,*stereoInv,radii,allow,owners,*pair.value(),
                 *fixed,spec,generation,amount,requested,activeP2?-1.0:0.0,nullptr,alternatives,reflectProbe,reduceModel,measuredControl,allImproving,diagnosticPairs,negativeAxis,recalibrate,retainedP2,driveAxis,probeAxes,initialSigns,
-                controlledLevel?&controlledV3:nullptr,isoLevel);
+                controlledLevel?&controlledV3:nullptr,isoLevel,false,isoLevel);
             QVERIFY(result&&!result->authorizes_apply()&&result->active_retained==((sevenAxes?0U:allDomains?2U:3U)+(activeP2&&!driveAxis?1U:0U)));
             const auto v3Elapsed=std::chrono::duration_cast<std::chrono::microseconds>(
                 std::chrono::steady_clock::now()-v3Started).count();
@@ -2588,7 +2588,7 @@ private slots:
                 if((holdout||thirdBank||privateIso)&&!result->anchor_index){
                     const auto control=v3::run_multi_secant_round(*base,*stereoCenter,*stereoInv,radii,allow,owners,*pair.value(),
                         *fixed,spec,generation,amount,requested,0.0,nullptr,{},false,true,false,false,{}, {},false,false,false,probeAxes,initialSigns,
-                        nullptr,true,true);
+                        nullptr,true,true,true);
                     QVERIFY(control&&!control->authorizes_apply()&&!control->anchor_index);
                     const auto& cr=control->result;
                     QVERIFY(rr.claims==1U&&cr.claims==1U&&rr.trials.size()==1U&&cr.trials.size()==1U&&
@@ -2609,6 +2609,15 @@ private slots:
                     // and ordinary trace on private anchor refusal.
                 }else{
                 QVERIFY(signedSchedule&&result->iso_anchor_lufs&&result->iso_anchor_tds);
+                const auto smallRadius=v3::iso_headroom_gain_radius(1.5,0.89,0.0);
+                QVERIFY(smallRadius&&*smallRadius>0.5&&*smallRadius<0.51);
+                QCOMPARE(v3::iso_headroom_gain_radius(1.5,0.6,0.0).value_or(-1),1.5);
+                QCOMPARE(v3::iso_headroom_gain_radius(1.5,1.0,0.0).value_or(-1),0.05);
+                QVERIFY(!v3::iso_headroom_gain_radius(1.5,std::nullopt,0.0));
+                QVERIFY(!v3::iso_headroom_gain_radius(1.5,0.0,0.0));
+                QVERIFY(result->iso_gain_radius&&result->trial_safety[0].full_peak);
+                QCOMPARE(*result->iso_gain_radius,v3::iso_headroom_gain_radius(
+                    radii[0],result->trial_safety[0].full_peak,0.0).value_or(-1));
                 const auto p=v3::iso_project_gain({0.0,0.5},{1.5,-0.6},{1,1},0U,-20.0,-20.0);
                 QVERIFY(p&&std::abs((*p)[0]-0.2)<1e-12);
                 QVERIFY(!v3::iso_project_gain({0.0,1.0},{0.1,2.0},{1,1},0U,-20.0,-20.0));
@@ -2662,13 +2671,14 @@ private slots:
                 const auto controlStart=std::chrono::steady_clock::now();
                 const auto control=v3::run_multi_secant_round(*base,*stereoCenter,*stereoInv,radii,allow,owners,*pair.value(),
                     *fixed,spec,generation,amount,requested,0.0,nullptr,{},false,true,false,false,{}, {},false,false,false,probeAxes,initialSigns,
-                    nullptr,true,true);
+                    nullptr,true,true,true);
                 QVERIFY(control&&!control->authorizes_apply()&&!control->nomination&&control->iso_anchor_lufs&&control->iso_anchor_tds);
                 const auto controlElapsed=std::chrono::duration_cast<std::chrono::microseconds>(
                     std::chrono::steady_clock::now()-controlStart).count();
                 const auto& cr=control->result;
                 QCOMPARE(*control->iso_anchor_lufs,*result->iso_anchor_lufs);
                 QCOMPARE(*control->iso_anchor_tds,*result->iso_anchor_tds);
+                QVERIFY(control->iso_gain_radius==result->iso_gain_radius);
                 QVERIFY(control->modeled_axes==result->modeled_axes);
                 const auto prefix=probeCount+1U;
                 QVERIFY(rr.claims>=prefix&&cr.claims>=prefix&&cr.claims<=prefix+1U&&cr.fresh_attempts<=1U&&!cr.cancelled);
@@ -2716,6 +2726,10 @@ private slots:
                     qInfo("V3_ISO_FRESH_DOMAINS case=%d arm=%s T=%.17g D=%.17g S=%.17g L=%.17g",
                         nonlinear,arm,*d[0],*d[1],*d[2],*d[3]);
                 };
+                qInfo("V3_ISO_GAIN_RADIUS case=%d arm=predictive original_db=%.17g anchor_peak=%.17g ceiling_db=0 radius_db=%.17g",
+                    nonlinear,radii[0],*result->trial_safety[0].full_peak,*result->iso_gain_radius);
+                qInfo("V3_ISO_GAIN_RADIUS case=%d arm=control original_db=%.17g anchor_peak=%.17g ceiling_db=0 radius_db=%.17g",
+                    nonlinear,radii[0],*control->trial_safety[0].full_peak,*control->iso_gain_radius);
                 reportIsoFresh("predictive",*result);
                 reportIsoFresh("control",*control);
                 const auto corrected=v3::iso_iterative_gain_fraction(0.0,-20.4,-20.0,2.0);
@@ -2729,13 +2743,16 @@ private slots:
                 const auto iterativeStart=std::chrono::steady_clock::now();
                 const auto iterative=v3::run_iso_iterative_round(*base,*stereoCenter,*stereoInv,radii,
                     iterativeAxes,initialSigns,allow,owners,*pair.value(),*fixed,spec,generation,amount,
-                    requested,0.0,probeCount+2U,nullptr,residualPriority);
+                    requested,0.0,probeCount+2U,nullptr,residualPriority,true);
                 QVERIFY(iterative&&!iterative->authorizes_apply()&&!iterative->cancelled);
                 const auto iterativeElapsed=std::chrono::duration_cast<std::chrono::microseconds>(
                     std::chrono::steady_clock::now()-iterativeStart).count();
                 QVERIFY(iterative->target_lufs&&iterative->anchor_tds&&iterative->best_tds);
                 QCOMPARE(*iterative->target_lufs,*result->iso_anchor_lufs);
                 QCOMPARE(*iterative->anchor_tds,*result->iso_anchor_tds);
+                QVERIFY(iterative->iso_gain_radius==result->iso_gain_radius);
+                qInfo("V3_ISO_GAIN_RADIUS case=%d arm=%s original_db=%.17g anchor_peak=%.17g ceiling_db=0 radius_db=%.17g",
+                    nonlinear,residualPriority?"guided":"iterative",radii[0],*result->trial_safety[0].full_peak,*iterative->iso_gain_radius);
                 QVERIFY(iterative->claims>=1U&&iterative->claims<=probeCount+2U&&
                     iterative->claims==iterative->trials.size()&&iterative->fresh_attempts<=1U);
                 std::size_t admitted=0U;double bestTds=*iterative->anchor_tds;std::size_t bestIndex=0U;
