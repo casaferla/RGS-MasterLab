@@ -14790,15 +14790,24 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
             auto revokedNoiseWork=std::async(std::launch::async,[revokedNoiseRequest]{return revokedNoiseRequest->build();});
             const auto revokedNoisePair=revokedNoiseWork.get();
             QVERIFY(revokedNoisePair&&serial->noise_review_current(*noiseTap,revokedNoisePair));
+            const auto family=mode==RpPrivateNoiseMode::denoise?RpPrivateReviewPin::Family::denoise:
+                RpPrivateReviewPin::Family::dehiss;
+            const auto revokedNoisePin=serial->pin_review(*noiseTap,revokedNoisePair);
+            QVERIFY(checkReviewPin(revokedNoisePin,revokedNoisePair,*noiseTap,noiseResult,family));
+            QVERIFY(!serial->review_pin_current(*tap,revokedNoisePin));
             noisePairGrant.reset();
             QVERIFY(!revokedNoisePair->structurally_live()&&!revokedNoisePair->channel(true,0));
             QVERIFY(!serial->noise_review_current(*noiseTap,revokedNoisePair));
+            QVERIFY(!revokedNoisePin->views()&&!serial->review_pin_current(*noiseTap,revokedNoisePin));
             noisePairGrant=std::make_shared<const int>(31);
             const auto noisePairRequest=noisePreparePair(noisePairSpec,noisePairAuth);
             QVERIFY(noisePairRequest&&!noisePairRequest->build());
             auto noisePairWork=std::async(std::launch::async,[noisePairRequest]{return noisePairRequest->build();});
             const auto noisePair=noisePairWork.get();
             QVERIFY(noisePair&&serial->noise_review_current(*noiseTap,noisePair));
+            const auto noisePin=serial->pin_review(*noiseTap,noisePair);
+            QVERIFY(checkReviewPin(noisePin,noisePair,*noiseTap,noiseResult,family));
+            QVERIFY(serial->review_pin_current(*noiseTap,noisePin)&&!serial->review_pin_current(*tap,noisePin));
             QCOMPARE(noisePair->begin(),noisePairSpec.begin);
             QCOMPARE(noisePair->end(),noisePairSpec.end);
             QCOMPARE(noisePair->common_gain(),.5);
@@ -14838,6 +14847,8 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
             QVERIFY(serial->append_noise(*noiseTap,noiseRequest,noiseResult,acceptNoise));
             QVERIFY(!noisePair->structurally_live()&&!noisePair->channel(false,0));
             QVERIFY(!serial->noise_review_current(*noiseTap,noisePair));
+            QVERIFY(!noisePin->views()&&!serial->review_pin_current(*noiseTap,noisePin));
+            qInfo("AH_NATIVE_NOISE_PIN_PASS rate=%d channels=%d mode=%d",nativeRate,nativeChannels,noiseMode);
             qInfo("AH_NATIVE_NOISE_REVIEW_PASS rate=%d channels=%d mode=%d",nativeRate,nativeChannels,noiseMode);
             const auto three=serial->prefix();
             QVERIFY(three&&three->count()==3U+offset&&three->carrier()==noiseResult->candidate()&&
