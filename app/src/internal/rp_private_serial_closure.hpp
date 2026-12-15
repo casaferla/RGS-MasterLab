@@ -88,7 +88,7 @@ public:
         // During an authority callback do not destroy its callable.
         if(!checking_)retire_reviews();
         else {declipReviewGeneration_.reset();impulseReview_.generation.reset();noiseReview_.generation.reset();}
-        if(!checking_){impulseRequest_.reset();impulseAuthority_={};noiseRequest_.reset();noiseAuthority_={};declipRequest_.reset();declipAuthority_={};declipReviewGeneration_.reset();entries_.clear();rootGeneration_.reset();}
+        if(!checking_){impulseReview_.reset();noiseReview_.reset();impulseRequest_.reset();impulseAuthority_={};noiseRequest_.reset();noiseAuthority_={};declipRequest_.reset();declipAuthority_={};declipReviewGeneration_.reset();entries_.clear();rootGeneration_.reset();}
     }
     [[nodiscard]] std::optional<PrefixPin> prefix(const std::atomic<bool>* cancel=nullptr){
         if(!owner()||checking_||revoked_)return {};
@@ -227,7 +227,8 @@ public:
             const auto approval=authority(result);
             if(!approval||!rp_private_impulse_approval_valid(*approval,result,cancel))return false;
             const auto stageGrant=approval->grant;
-            if(rp_private_impulse_same_grant(stageGrant,request->grant_))return false;
+            if(rp_private_impulse_same_grant(stageGrant,request->grant_)||
+               rp_private_impulse_same_grant(stageGrant,impulseReview_.grant))return false;
             const auto live=[request,result,stageGrant,renderAuthority,authority=std::move(authority)](){
                 if(!request->grant_current(renderAuthority)||stageGrant.expired())return false;
                 const auto decision=authority(result);
@@ -347,7 +348,8 @@ public:
             const auto approval=authority(result);
             if(!approval||!rp_private_noise_approval_valid(*approval,result,cancel))return false;
             const auto stageGrant=approval->grant;
-            if(rp_private_impulse_same_grant(stageGrant,request->grant_))return false;
+            if(rp_private_impulse_same_grant(stageGrant,request->grant_)||
+               rp_private_impulse_same_grant(stageGrant,noiseReview_.grant))return false;
             const auto live=[request,result,stageGrant,renderAuthority,authority=std::move(authority)](){
                 if(!request->grant_current(renderAuthority)||stageGrant.expired())return false;
                 const auto decision=authority(result);
