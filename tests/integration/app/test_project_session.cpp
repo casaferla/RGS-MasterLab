@@ -14141,6 +14141,23 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
             return RpPrivateImpulseApproval{actual,reviewGrant,ImpulseReviewRoute::explicit_intent,
                 impulseReview,impulseStage};
         };
+        QVERIFY(!serial->append_impulse(*tap,request,result,{},&impulseCancel));
+        QVERIFY(!serial->append_impulse(*tap,request,result,acceptImpulse,&impulseCancel));
+        QVERIFY(!serial->append_impulse(*tap,request,result,
+            [&](const auto& actual)->std::optional<RpPrivateImpulseApproval>{
+                auto denied=acceptImpulse(actual);
+                denied->grant=renderGrant; // input authority is not stage authority
+                return denied;
+            }));
+        impulseStage.decision=ImpulseReviewDecision::reject;
+        QVERIFY(!serial->append_impulse(*tap,request,result,acceptImpulse));
+        impulseStage.decision=ImpulseReviewDecision::defer;
+        QVERIFY(!serial->append_impulse(*tap,request,result,acceptImpulse));
+        impulseStage.decision=ImpulseReviewDecision::accept;
+        impulseReview.gates[1]=ImpulseSelectionGate::unknown;
+        QVERIFY(!serial->append_impulse(*tap,request,result,acceptImpulse));
+        impulseReview.gates[1]=ImpulseSelectionGate::pass;
+        QVERIFY(!serial->complete()&&serial->downstream_tap_current(*tap));
         QVERIFY(serial->append_impulse(*tap,request,result,acceptImpulse));
         const auto two=serial->complete();
         QVERIFY(two&&two->count()==2U&&two->carrier()==result->candidate()&&
