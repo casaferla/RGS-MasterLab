@@ -3217,6 +3217,34 @@ void AuditionSourceSelectorTest::rpDehumPartialOwnerMatrix()
         QVERIFY(!chain->complete_current(*closed)&&!chain->preflight_native(*closed));
         currentPlan=plan;
         QVERIFY(!chain->complete_current(*closed)); // observed loss is sticky
+        // Same PCM cannot stand in for the exact upstream derivation.
+        const auto reversed=Plan::make({noopIntent,dehumIntent},2);
+        currentPlan=reversed;
+        auto wrongOrder=Chain::capture(selector,source,fanout,gq.revision(),reversed,rootAuthority);
+        QVERIFY(wrongOrder);
+        const auto wrongRoot=wrongOrder->prefix();
+        QVERIFY(wrongRoot&&!wrongOrder->prefix_current(*root));
+        const Chain::UnchangedAuthority rootNoop=[&](const Plan::Intent& intent,
+            const Chain::PrefixPin& input,const Plan::Intent& evidence){
+            return Plan::same_intent(intent,noopIntent)&&Plan::same_intent(evidence,residual)&&
+                input.count()==0U&&input.carrier()==prepared;
+        };
+        QVERIFY(wrongOrder->append_authorized_noop(*wrongRoot,noopIntent,true,residual,rootNoop));
+        const auto unchangedPrefix=wrongOrder->prefix();
+        QVERIFY(unchangedPrefix&&unchangedPrefix->carrier()==prepared&&
+            unchangedPrefix->digest()==wrongRoot->digest()&&!wrongOrder->prefix_current(*wrongRoot));
+        QVERIFY(!wrongOrder->append_dehum(*unchangedPrefix,dehumIntent,stage,intentAuthority));
+        QVERIFY(!wrongOrder->complete());
+        const auto unchangedPlan=Plan::make({noopIntent},1);
+        currentPlan=unchangedPlan;
+        auto noCorrection=Chain::capture(selector,source,fanout,gq.revision(),unchangedPlan,rootAuthority);
+        QVERIFY(noCorrection);
+        const auto unchangedRoot=noCorrection->prefix();
+        QVERIFY(unchangedRoot&&noCorrection->append_authorized_noop(*unchangedRoot,noopIntent,true,residual,rootNoop));
+        const auto unchanged= noCorrection->complete();
+        QVERIFY(unchanged&&noCorrection->complete_current(*unchanged)&&
+            !noCorrection->has_complete_correction(*unchanged)&&!noCorrection->preflight_native(*unchanged));
+        QCOMPARE(changes.count(),0);
     }
     stage.discard();
     QVERIFY(!stage.current_pcm()&&stage.state()==Stage::State::idle);
