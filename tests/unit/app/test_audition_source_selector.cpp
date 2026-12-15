@@ -25,6 +25,7 @@
 #include "internal/rp_dehum_gq_coordinator.hpp"
 #include "internal/rp_dehum_ap2_coordinator.hpp"
 #include "internal/rp_dehum_finite_transport.hpp"
+#include "internal/rp_dehum_stage_preflight.hpp"
 #include "audition_source_selector.hpp"
 #include "gold_selection_view_model.hpp"
 #include "playback_transport_view_model.hpp"
@@ -2986,7 +2987,29 @@ void AuditionSourceSelectorTest::rpDehumPartialOwnerMatrix()
     const auto& binding=pin->binding();
     QVERIFY(binding.review.monitoring&&binding.review.monitoring->channels==channels&&
         binding.review.monitoring->native_rate==fs);
+    QVERIFY(binding.review.full&&binding.review.full->affected==range(begin,end));
+    QVERIFY(binding.review.full->source_digest==gq.current()->input_digest&&
+        binding.review.full->candidate_digest==gq.current()->candidate_digests[0]);
+    QVERIFY(binding.review.full->source_digest!=binding.review.full->candidate_digest);
+    QVERIFY(rp_native_view_digest(view)==binding.review.full->source_digest);
+    std::array<std::span<const double>,2> fullPlanes{};
+    for(std::size_t ch=0;ch<channels;++ch)fullPlanes[ch]=*view.channel(ch).value();
+    const auto rendered=dehum_gq_reference_rematerialize(*plans,*gq.current(),0,
+        std::span<const std::span<const double>>(fullPlanes).first(channels),fs,true,true,channels*frames);
+    QVERIFY(rendered&&rendered->size()==channels);
+    auto created=audio::AudioBuffer::create(view.format(),audio::FrameDomainId::SOURCE_PROCESSING_RATE,
+        core::FrameIndex{0},view.frame_count());
+    QVERIFY(created);
+    auto staged=std::make_shared<audio::AudioBuffer>(std::move(*created.value()));
+    for(std::size_t ch=0;ch<channels;++ch){
+        auto target=staged->mutable_view().channel(ch);
+        QVERIFY(target&&target.value()->size()==(*rendered)[ch].size());
+        std::copy((*rendered)[ch].begin(),(*rendered)[ch].end(),target.value()->begin());
+    }
+    QVERIFY(dehum_stage_pcm_matches(binding,staged->view()));
+    QVERIFY(!dehum_stage_pcm_matches(binding,view));
     const auto aView=pin->without_intervention(),bView=pin->with_intervention();
+    QVERIFY(!dehum_stage_pcm_matches(binding,bView)); // listening crop and gain are not the correction
     QVERIFY(aView.absolute_range()==range(0,crop.end().value()-crop.begin().value())&&
         bView.absolute_range()==aView.absolute_range());
     for(std::size_t ch=0;ch<channels;++ch){
