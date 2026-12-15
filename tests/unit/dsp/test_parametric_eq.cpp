@@ -48,6 +48,7 @@
 #include "../../../dsp/src/internal/declip_evidence_reference.hpp"
 #include "../../../dsp/src/internal/declip_context_reference.hpp"
 #include "../../../dsp/src/internal/declip_postfit_reference.hpp"
+#include "../../../dsp/src/internal/declip_private_hermite_candidate.hpp"
 #include <cfenv>
 #include <bit>
 #include <numbers>
@@ -182,6 +183,7 @@ private slots:
     void declipContextPrerequisitesReference();
     void declipPostfitReference();
     void declipCrossReferenceConsolidation();
+    void declipPrivateHermiteCandidate();
     void noiseBankUncertaintyReference();
     void noiseTransferCandidateReference();
     void noiseRobustSelectionReference();
@@ -1009,6 +1011,90 @@ void ParametricEqTest::noiseBankUncertaintyReference()
     QVERIFY(!noise_nb2_profile_reference(4,bins,evidence,2));
     QVERIFY(!noise_nb2_profile_reference(8,bins,evidence,3));
     QVERIFY(!noise_nb2_profile_reference(4,bins,evidence,3,&cancel));
+}
+
+void ParametricEqTest::declipPrivateHermiteCandidate()
+{
+    using namespace rgsml::dsp::internal;
+    using Gate=DeclipEvidenceGate;
+    using Polarity=DeclipH10Polarity;
+    const std::array<DeclipEvidenceInterval,2> latent{{{.5,.5},{.5,.5}}};
+    const std::array<double,2> radii{};
+    for(const std::uint64_t fs:{44100U,48000U,88200U,96000U,176400U,192000U}){
+        for(const std::size_t channels:{1U,2U}){
+            for(const auto polarity:{Polarity::positive,Polarity::negative}){
+                const double sign=polarity==Polarity::positive?1.:-1.;
+                const std::array<double,9> x{-0.,sign*.125,sign*.25,sign*.375,
+                    sign*.375,sign*.375,sign*.25,sign*.125,0.};
+                const std::array<double,9> other{0.,-.25,-0.,.125,-.125,.25,-.25,0.,-0.};
+                std::array<std::span<const double>,2> planes{x,other};
+                const auto tap=std::span<const std::span<const double>>(planes).first(channels);
+                const std::array<DeclipH10Region,1> records{{{0,3,5,polarity}}};
+                DeclipPrerequisiteInput pre{};
+                pre.preflight.fill(Gate::pass);
+                pre.authorization=pre.duration=pre.policy=pre.independent_evidence=pre.policy_assessment=Gate::pass;
+                const DeclipPostfitPremises review{true,true,true,false,true,true,true,
+                    Gate::pass,Gate::pass,Gate::pass,Gate::pass,Gate::pass,
+                    DeclipPostfitRisk::bounded,Gate::pass,false,true};
+                const DeclipPrivateHermiteSpec spec{records,0,3,4,2,2,{4,5},100.,2.,4.,
+                    latent,radii,{.375,.375},
+                    {Gate::pass,Gate::pass,Gate::pass,Gate::pass,Gate::pass},
+                    pre,{1.,1.,1.},review,2,2*channels*x.size(),1};
+                const auto candidate=declip_private_hermite_candidate(tap,fs,spec);
+                QVERIFY(candidate&&candidate->pcm.size()==channels);
+                QVERIFY(candidate->postfit.impact_pass&&candidate->postfit.numerical_changes==1U);
+                // Independent direct replay of the full original R, not
+                // a shortened scope-dependent Hermite interpolation.
+                const auto direct=declip_hermite_stage_reference(tap[0].subspan(0,3),
+                    tap[0].subspan(5,3),2,2.,4.);
+                QVERIFY(direct&&direct->safe_prediction);
+                const auto expected=declip_positive_amount_reference(tap[0].subspan(3,2),
+                    *direct->safe_prediction,100.);
+                QVERIFY(expected&&candidate->full_amount.size()==2U);
+                for(std::size_t i=0;i<2;++i)
+                    QCOMPARE(std::bit_cast<std::uint64_t>(candidate->full_amount[i]),
+                        std::bit_cast<std::uint64_t>((*expected)[i]));
+                for(std::size_t ch=0;ch<channels;++ch){
+                    QCOMPARE(candidate->pcm[ch].size(),x.size());
+                    for(std::size_t i=0;i<x.size();++i){
+                        const auto want=ch==0&&i==4?(*expected)[1]:tap[ch][i];
+                        QCOMPARE(std::bit_cast<std::uint64_t>(candidate->pcm[ch][i]),
+                            std::bit_cast<std::uint64_t>(want));
+                    }
+                }
+                auto denied=spec;denied.review.actual_prefit_positive=false;
+                QVERIFY(!declip_private_hermite_candidate(tap,fs,denied));
+                denied=spec;denied.preflight.independent_evidence=Gate::unknown;
+                QVERIFY(!declip_private_hermite_candidate(tap,fs,denied));
+                denied=spec;denied.evidence.coverage=Gate::unknown;
+                QVERIFY(!declip_private_hermite_candidate(tap,fs,denied));
+                denied=spec;denied.max_repair_frames=1; // full R, not scope length
+                QVERIFY(!declip_private_hermite_candidate(tap,fs,denied));
+                denied=spec;denied.order=1; // both sides sufficient: no forced fallback
+                QVERIFY(!declip_private_hermite_candidate(tap,fs,denied));
+                denied=spec;denied.impact.global_peak=0.;
+                QVERIFY(!declip_private_hermite_candidate(tap,fs,denied));
+                denied=spec;denied.tap_pair_sample_cap-=1;
+                QVERIFY(!declip_private_hermite_candidate(tap,fs,denied));
+                denied=spec;denied.amount=0.;
+                QVERIFY(!declip_private_hermite_candidate(tap,fs,denied));
+                const std::array<DeclipH10Region,2> blocked{{{0,2,3,polarity},{0,3,5,polarity}}};
+                denied=spec;denied.records=blocked;denied.record_cap=2;denied.ordinal=1;
+                QVERIFY(!declip_private_hermite_candidate(tap,fs,denied));
+                std::atomic<bool> cancel{true};
+                QVERIFY(!declip_private_hermite_candidate(tap,fs,spec,&cancel));
+                auto corrupt=x;corrupt.back()=std::numeric_limits<double>::quiet_NaN();
+                planes[0]=corrupt;
+                QVERIFY(!declip_private_hermite_candidate(tap,fs,spec));
+                planes[0]=x;
+                if(channels==2){
+                    auto foreign=other;foreign.back()=std::numeric_limits<double>::quiet_NaN();
+                    planes[1]=foreign;
+                    QVERIFY(!declip_private_hermite_candidate(tap,fs,spec));
+                }
+            }
+        }
+    }
 }
 
 void ParametricEqTest::declipCrossReferenceConsolidation()
