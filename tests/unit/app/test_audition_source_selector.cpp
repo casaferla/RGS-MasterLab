@@ -26,6 +26,7 @@
 #include "internal/rp_dehum_ap2_coordinator.hpp"
 #include "internal/rp_dehum_finite_transport.hpp"
 #include "internal/rp_dehum_stage_preflight.hpp"
+#include "internal/rp_dehum_stage_coordinator.hpp"
 #include "audition_source_selector.hpp"
 #include "gold_selection_view_model.hpp"
 #include "playback_transport_view_model.hpp"
@@ -3095,6 +3096,43 @@ void AuditionSourceSelectorTest::rpDehumPartialOwnerMatrix()
     altered.value()->front()=prior+1.;
     QVERIFY(!dehum_stage_preflight(accepted,staged->view(),staged,stageCurrent));
     altered.value()->front()=prior;
+    // Actual asynchronous stage build, not a caller-owned mock candidate.
+    using Stage=RpDehumStageCoordinator;
+    Stage stage{accepted,resources};
+    const auto stageActivity=stage.activity_signal();
+    const auto launchStage=[&](Stage& coordinator,bool admit,bool idle,std::size_t cap,
+        const DehumStageAuthority& authority){
+        const auto fresh=sample();
+        return coordinator.start(admit,idle,Stage::Profile::balanced,cap,0,fresh,now,authority);
+    };
+    const auto stageBaseline=resources.outstanding();
+    const auto stageBytes=RpProductRawSession::stage_scratch_bytes(frames,channels,0);
+    QVERIFY(stageBytes);
+    const auto chargedBefore=resources.charged_for_owner()->ram;
+    QVERIFY(launchStage(stage,true,true,channels*frames,stageCurrent));
+    QVERIFY(stage.busy()&&stageActivity->load());
+    QCOMPARE(resources.outstanding(),stageBaseline+1U);
+    QCOMPARE(resources.charged_for_owner()->ram,chargedBefore+*stageBytes);
+    QTRY_VERIFY((stage.poll(true),!stage.busy()));
+    QVERIFY(stage.state()==Stage::State::ready&&!stageActivity->load());
+    auto actualStage=stage.current_pcm();
+    QVERIFY(actualStage&&dehum_stage_pcm_matches(binding,actualStage->view()));
+    QCOMPARE(rp_native_pcm_sha256_v1(actualStage->view()),rp_native_pcm_sha256_v1(staged->view()));
+    QVERIFY(selector.prepared_realization_snapshot()==prepared);
+    for(std::size_t ch=0;ch<channels;++ch){
+        const auto orig=view.channel(ch),result=actualStage->view().channel(ch);
+        QVERIFY(orig&&result);
+        for(std::size_t i=0;i<frames;++i)
+            if(i<static_cast<std::size_t>(begin)||i>=static_cast<std::size_t>(end))
+                QCOMPARE(std::bit_cast<std::uint64_t>((*result.value())[i]),
+                    std::bit_cast<std::uint64_t>((*orig.value())[i]));
+    }
+    stage.discard();
+    QVERIFY(!stage.current_pcm()&&stage.state()==Stage::State::idle);
+    QCOMPARE(resources.outstanding(),stageBaseline+1U); // immutable external pin
+    actualStage.reset();
+    QCOMPARE(resources.collect(),std::size_t{1});
+    QCOMPARE(resources.outstanding(),stageBaseline);
     // Observed policy loss or reentrant invalidation cannot be healed
     // by later true callbacks for the same decision.
     Decision reentrant{ap};
