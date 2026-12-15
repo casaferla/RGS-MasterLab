@@ -14124,8 +14124,45 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                 fixture->first||denied->structurally_live())return fail("protection denial");
             if(fixture->installs!=6||fixture->retires!=7)return fail("unexpected fault command count");
         }
-        return fixture->otherCommands==0&&fixture->ordinary.playCalls==0&&
-            resources.outstanding()==charges&&serial.review_preflight_current(tap,evidence);
+        if(fixture->otherCommands!=0||fixture->ordinary.playCalls!=0||
+           resources.outstanding()!=charges||!serial.review_preflight_current(tap,evidence))
+            return fail("stopped-only route unexpectedly issued command");
+        using Action=StoppedTransport::Action;
+        using Request=StoppedTransport::Request;
+        using Arm=core::AlternatingLoopClock::Arm;
+        bool commandAllowed=true;
+        const StoppedTransport::CommandAuthority commandAdmit=[&](const auto& b,const auto& d){
+            return commandAllowed&&b.receipt==evidence->receipt()&&protect(b,d);
+        };
+        auto finiteInput=serial.prepare_review_transport(tap,evidence,true,admit);
+        if(!finiteInput||!transport.begin(tap,finiteInput,true,false,protect))
+            return fail("active finite install");
+        Request command;command.action=Action::PLAY;
+        if(transport.command(command)||transport.admit_simulated_commands(false,commandAdmit)||
+           transport.admit_simulated_commands(true,{})||
+           transport.admit_simulated_commands(true,[](const auto&,const auto&){return false;})||
+           fixture->otherCommands!=0)return fail("implicit command authority");
+        if(!transport.admit_simulated_commands(true,commandAdmit)||
+           transport.admit_simulated_commands(true,commandAdmit))return fail("command admission");
+        command.action=Action::TOGGLE_ARM;command.arm=Arm::with_intervention;
+        if(!transport.command(command)||fixture->selected!=Arm::with_intervention||
+           transport.command(command))return fail("finite arm selection");
+        command.action=Action::PLAY;
+        if(!transport.command(command)||transport.command(command))return fail("finite play");
+        command.action=Action::TOGGLE_ARM;command.arm=Arm::without_intervention;
+        if(transport.command(command))return fail("finite running toggle");
+        command.action=Action::SEEK;command.frame=core::FrameIndex{0};
+        if(transport.command(command))return fail("finite seek");
+        command.action=Action::PAUSE;
+        if(!transport.command(command)||transport.command(command))return fail("finite pause");
+        command.action=Action::PLAY;
+        if(!transport.command(command))return fail("finite resume");
+        command.action=Action::STOP;
+        if(!transport.command(command)||!transport.poll()||fixture->ordinary.position.value()!=0||
+           !transport.retire()||finiteInput->structurally_live())return fail("finite stop/retire");
+        if(fixture->otherCommands!=5||fixture->ordinary.playCalls!=2)
+            return fail("finite command accounting");
+        return resources.outstanding()==charges&&serial.review_preflight_current(tap,evidence);
     };
 
     const std::array<double,3> f{49.,50.,51.},amplitude{0.,2.,0.},zero{};
