@@ -3188,6 +3188,17 @@ void AuditionSourceSelectorTest::rpDehumPartialOwnerMatrix()
     stageAllowed=true;
     QVERIFY(!stage.current_pcm()); // no resurrection
     QCOMPARE(resources.outstanding(),stageBaseline);
+    // Reentrant invalidation from the stage-authority callback cannot
+    // authorize dispatch; an exception is also fail closed.
+    QVERIFY(!launchStage(stage,true,true,channels*frames,[&](const AP2::TransportBinding&){
+        stage.invalidate();return true;
+    }));
+    QVERIFY(!stage.busy()&&!stage.current_pcm());
+    QVERIFY(!launchStage(stage,true,true,channels*frames,[](const AP2::TransportBinding&)->bool{
+        throw std::runtime_error("fixture stage policy");
+    }));
+    QVERIFY(!stage.busy()&&!stage.current_pcm());
+    QCOMPARE(resources.outstanding(),stageBaseline);
     // Observed policy loss or reentrant invalidation cannot be healed
     // by later true callbacks for the same decision.
     Decision reentrant{ap};
