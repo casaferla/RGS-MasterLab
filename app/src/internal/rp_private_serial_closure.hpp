@@ -82,7 +82,7 @@ public:
     void discard()noexcept{
         if(!owner())return;
         revoked_=true;
-        if(!checking_){impulseRequest_.reset();impulseAuthority_={};entries_.clear();rootGeneration_.reset();}
+        if(!checking_){impulseRequest_.reset();impulseAuthority_={};noiseRequest_.reset();noiseAuthority_={};entries_.clear();rootGeneration_.reset();}
     }
     [[nodiscard]] std::optional<PrefixPin> prefix(const std::atomic<bool>* cancel=nullptr){
         if(!owner()||checking_||revoked_)return {};
@@ -132,7 +132,7 @@ public:
         const std::atomic<bool>* cancel=nullptr)
     {
         if(!owner()||checking_||revoked_||stopped(cancel)||!study||!authority||
-           !sample||!sample->audio_healthy||!offline::valid_profile(profile)||!impulseRequest_.expired()||
+           !sample||!sample->audio_healthy||!offline::valid_profile(profile)||!impulseRequest_.expired()||!noiseRequest_.expired()||
            &resources!=stageResources_||
            !root_.same_source(tap.stamp())||!matches_prefix(tap.prefix_)||
            !next_intent(tap.intent()))return {};
@@ -361,7 +361,7 @@ public:
         const std::atomic<bool>* cancel=nullptr)
     {
         if(!owner()||checking_||revoked_||!explicitTerminalNoop||!residualEvidence||!authority||
-           !matches_prefix(prior)||!next_intent(intent)||!impulseRequest_.expired()||stopped(cancel))return false;
+           !matches_prefix(prior)||!next_intent(intent)||!impulseRequest_.expired()||!noiseRequest_.expired()||stopped(cancel))return false;
         Scope guard{checking_};
         try{
             if(!validate(cancel)){revoked_=true;return false;}
