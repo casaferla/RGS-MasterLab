@@ -30,6 +30,7 @@
 #include "../../../dsp/src/internal/noise_reference_kernel.hpp"
 #include "../../../dsp/src/internal/noise_reference_bank.hpp"
 #include "../../../dsp/src/internal/noise_reference_transfer.hpp"
+#include "../../../dsp/src/internal/noise_reference_selector.hpp"
 #include "../../../dsp/src/internal/impulse_reference_ls.hpp"
 #include "../../../dsp/src/internal/impulse_reference_kernel.hpp"
 #include "../../../dsp/src/internal/declip_checked_rn.hpp"
@@ -164,6 +165,7 @@ private slots:
     void declipCrossReferenceConsolidation();
     void noiseBankUncertaintyReference();
     void noiseTransferCandidateReference();
+    void noiseRobustSelectionReference();
     void multibandEqCapacityAndCascadeEquivalence();
     void routingAndMidSideMath();
     void canonicalChunkSizesInvariance();
@@ -179,6 +181,173 @@ private slots:
 
 
 
+
+void ParametricEqTest::noiseRobustSelectionReference()
+{
+    using namespace rgsml::dsp::internal;
+    using namespace noise_selection_detail;
+    using Gate=NoiseSelectionGate;
+    using Status=NoiseSelectionStatus;
+    const auto exact=[](double v){
+        return NoiseScore{v<0.,*impact::mean_square_bound(std::abs(v),1)};
+    };
+    const auto equal=[](const NoiseScoreInterval& a,const NoiseScoreInterval& b){
+        return order(a.lower,b.lower)==0&&order(a.upper,b.upper)==0;
+    };
+    const auto interval=[&](double l,double u){return NoiseScoreInterval{exact(l),exact(u)};};
+    const std::array<double,2> x{0.,0.};
+    const std::array<std::span<const double>,1> xx{x};
+    std::size_t cases=0;
+    // Small exact dyadic oracle: integer enumeration of the first enclosing
+    // grid point, rather than the native restoring square-root algorithm.
+    for(int a=-2;a<=2;++a)for(int b=-2;b<=2;++b)for(int hc=-2;hc<=2;++hc)
+        for(double r:{0.,.5})for(unsigned k:{0U,1U,2U,4U,8U}){
+            const std::array<double,2> y{a/2.,b/2.},center{hc/2.,-hc/2.};
+            const std::array<std::span<const double>,1> yy{y};
+            const std::array<NoiseTemporalBlock,1> blocks{{{0,0,2,center,r,true}}};
+            const double ss=y[0]*y[0]+y[1]*y[1];
+            const double t=ss+2.*(center[0]*y[0]+center[1]*y[1]);
+            const auto scale=std::uint64_t{1}<<k;
+            std::uint64_t q=0;
+            while(static_cast<double>(q*q)<ss*static_cast<double>(scale*scale))++q;
+            const double width=2.*r*static_cast<double>(q)/static_cast<double>(scale);
+            const auto result=noise_ns1_reference(xx,yy,blocks,k,true,1,2);
+            QVERIFY(result&&result->local.size()==1U);
+            QVERIFY(equal(result->global,interval(t-width,t+width)));
+            QVERIFY(equal(result->local.front(),result->global));
+            QCOMPARE(result->no_op,ss==0.);
+            ++cases;
+        }
+    QCOMPARE(cases,std::size_t{1250});
+    const std::array<double,2> y{-1.,1.},center{2.,0.};
+    const std::array<std::span<const double>,1> yy{y};
+    const auto span=std::span<const double>{center};
+    const std::array<NoiseTemporalBlock,2> blocks{{{0,0,1,span.first(1),0.,true},
+        {0,1,2,span.last(1),0.,true}}};
+    const auto local=noise_ns1_reference(xx,yy,blocks,0,true,2,2);
+    QVERIFY(local&&equal(local->global,interval(-2.,-2.)));
+    QVERIFY(equal(local->local[0],interval(-3.,-3.))&&equal(local->local[1],interval(1.,1.)));
+    auto malformed=blocks;malformed[1].begin=0;
+    QVERIFY(!noise_ns1_reference(xx,yy,malformed,0,true,2,2));
+    malformed=blocks;malformed[1].independently_justified=false;
+    QVERIFY(!noise_ns1_reference(xx,yy,malformed,0,true,2,2));
+    malformed=blocks;malformed[1].radius=-1.;
+    QVERIFY(!noise_ns1_reference(xx,yy,malformed,0,true,2,2));
+    QVERIFY(!noise_ns1_reference(xx,yy,blocks,257,true,2,2));
+    QVERIFY(!noise_ns1_reference(xx,yy,blocks,0,false,2,2));
+    QVERIFY(!noise_ns1_reference(xx,yy,blocks,0,true,1,2));
+    QVERIFY(!noise_ns1_reference(xx,yy,blocks,0,true,2,1));
+    QVERIFY(!noise_ns1_reference(xx,yy,std::span<const NoiseTemporalBlock>{blocks}.first(1),0,true,2,2));
+    const std::array<double,2> signedZero{-0.,0.},bad{0.,std::numeric_limits<double>::quiet_NaN()};
+    const std::array<std::span<const double>,1> zz{signedZero},bb{bad};
+    const auto neutral=noise_ns1_reference(xx,zz,blocks,256,true,2,2);
+    QVERIFY(neutral&&neutral->no_op&&!neutral->bitwise_identity&&equal(neutral->global,interval(0.,0.)));
+    QVERIFY(!noise_ns1_reference(xx,bb,blocks,0,true,2,2));
+    const double tiny=std::numeric_limits<double>::denorm_min();
+    const std::array<double,1> z{0.},small{tiny},smallH{-tiny};
+    const std::array<std::span<const double>,1> z1{z},s1{small};
+    const std::array<NoiseTemporalBlock,1> smallBlock{{{0,0,1,smallH,0.,true}}};
+    const auto sub=noise_ns1_reference(z1,s1,smallBlock,256,true,1,1);
+    NoiseScoreMagnitude one{};one[0]=1;
+    QVERIFY(sub&&sub->global.lower.negative&&sub->global.lower.magnitude==one&&
+        order(sub->global.lower,sub->global.upper)==0);
+    const auto maxFinite=(std::numeric_limits<double>::max)();
+    const std::array<double,1> m{maxFinite},negM{-maxFinite};
+    const std::array<std::span<const double>,1> mp{m},mn{negM};
+    const std::array<NoiseTemporalBlock,1> extremeBlock{{{0,0,1,m,maxFinite,true}}};
+    const auto extreme=noise_ns1_reference(mp,mn,extremeBlock,256,true,1,1);
+    QVERIFY(extreme&&valid(extreme->global)&&extreme->global.lower.negative&&!extreme->global.upper.negative);
+    std::atomic<bool> cancel{true};
+    QVERIFY(!noise_ns1_reference(xx,yy,blocks,0,true,2,2,&cancel));
+
+    const NoiseSelectionPremises premises{true,true,true,true};
+    const std::array<NoiseSelectionReceipt,4> receipts{{
+        {2,true,true,false,Gate::pass,Gate::pass,Gate::pass,interval(-4.,-2.)},
+        {0,true,true,false,Gate::pass,Gate::pass,Gate::pass,interval(-5.,-2.)},
+        {3,true,true,false,Gate::pass,Gate::unknown,Gate::pass,interval(-10.,-9.)},
+        {1,true,true,true,Gate::pass,Gate::pass,Gate::pass,interval(0.,0.)}}};
+    const auto selected=noise_ns2_reference(4,receipts,premises,4);
+    QVERIFY(selected.status==Status::conditional_winner&&selected.winner==0U&&selected.unresolved&&selected.no_ops==1U);
+    auto changed=receipts;std::reverse(changed.begin(),changed.end());
+    QVERIFY(noise_ns2_reference(4,changed,premises,4).winner==0U);
+    changed=receipts;changed[0].ordinal=0;
+    QVERIFY(noise_ns2_reference(4,changed,premises,4).status==Status::invalid);
+    changed=receipts;changed[0].ordinal=4;
+    QVERIFY(noise_ns2_reference(4,changed,premises,4).status==Status::invalid);
+    changed=receipts;changed[0].interval=interval(1.,-1.);
+    QVERIFY(noise_ns2_reference(4,changed,premises,4).status==Status::invalid);
+    changed=receipts;changed[0].current=false;
+    QVERIFY(noise_ns2_reference(4,changed,premises,4).status==Status::withhold);
+    changed=receipts;changed[0].complete=false;
+    QVERIFY(noise_ns2_reference(4,changed,premises,4).status==Status::withhold);
+    QVERIFY(noise_ns2_reference(4,std::span<const NoiseSelectionReceipt>{receipts}.first(3),premises,4).status==Status::withhold);
+    QVERIFY(noise_ns2_reference(0,{},premises,4).status==Status::no_candidate);
+    QVERIFY(noise_ns2_reference(0,{}, {true,true,false,true},4).status==Status::withhold);
+    QVERIFY(noise_ns2_reference(4,receipts,premises,4,&cancel).status==Status::withhold);
+    changed=receipts;changed[0].local_risk=Gate::fail;changed[1].interval=interval(-1.,0.);
+    QVERIFY(noise_ns2_reference(4,changed,premises,4).status==Status::unresolved);
+    changed[2].local_risk=Gate::fail;
+    QVERIFY(noise_ns2_reference(4,changed,premises,4).status==Status::no_certified_benefit);
+    std::array<NoiseSelectionReceipt,1> noop{{{0,true,true,true,Gate::pass,Gate::pass,Gate::pass,interval(0.,0.)}}};
+    QVERIFY(noise_ns2_reference(1,noop,premises,1).status==Status::no_op);
+    noop[0].interval=interval(-1.,-1.);
+    QVERIFY(noise_ns2_reference(1,noop,premises,1).status==Status::invalid);
+    noop[0].interval.reset();noop[0].no_op=false;
+    QVERIFY(noise_ns2_reference(1,noop,premises,1).status==Status::unresolved);
+    noop[0].technical=Gate::fail;
+    QVERIFY(noise_ns2_reference(1,noop,premises,1).status==Status::no_certified_benefit);
+
+    // Noise-only synthetic tap, actual NT2 renders. Latent center is known
+    // by construction. Independent score oracle uses y^2 - x^2, not d.
+    const std::array<double,8> left{.125,.25,-.125,-.25,.125,.25,-.125,-.25};
+    const std::array<double,8> right{-.25,.125,.25,-.125,-.25,.125,.25,-.125};
+    const std::array<std::span<const double>,2> planes{left,right};
+    const std::array<NoiseBankSupport,1> supports{{{0,4}}};
+    const std::array<std::size_t,1> runs{1};
+    const std::array<double,3> alpha{0.,1.,2.};
+    const std::array<double,2> floors{.25,1.};
+    const std::array<NoiseReferenceBand,1> hissBands{{{1000.,2000.}}};
+    std::size_t renders=0;
+    for(double rate:{44100.,48000.,88200.,96000.,176400.,192000.})
+        for(std::size_t channels:{1U,2U}){
+            const auto tap=std::span<const std::span<const double>>{planes}.first(channels);
+            const auto bank=noise_nb1_reference(tap,rate,4,supports,runs,{1,1,3},4,16);
+            QVERIFY(bank&&bank->profiles.size()==1U);
+            std::vector<NoiseTemporalBlock> common;
+            for(std::size_t ch=0;ch<channels;++ch)common.push_back({ch,0,8,tap[ch],0.,true});
+            for(auto mode:{NoiseCandidateMode::denoise,NoiseCandidateMode::dehiss}){
+                const auto bands=mode==NoiseCandidateMode::denoise?std::span<const NoiseReferenceBand>{}:
+                    std::span<const NoiseReferenceBand>{hissBands};
+                const auto candidates=noise_nt2_reference(tap,rate,4,*bank,mode,alpha,floors,bands,{6,18,96},4,16);
+                QVERIFY(candidates&&candidates->candidates.size()==6U);
+                std::vector<NoiseSelectionReceipt> rr;
+                std::optional<NoiseScore> best;std::optional<std::size_t> winner;
+                for(const auto& candidate:candidates->candidates){
+                    std::vector<std::span<const double>> rendered;
+                    for(const auto& p:candidate.pcm)rendered.emplace_back(p);
+                    const auto score=noise_ns1_reference(tap,rendered,common,4,true,2,16);
+                    QVERIFY(score);
+                    Mag inputEnergy{},outputEnergy{};
+                    for(std::size_t ch=0;ch<channels;++ch)for(std::size_t j=0;j<8;++j){
+                        const auto a=impact::delta(0.,tap[ch][j]),b=impact::delta(0.,rendered[ch][j]);
+                        QVERIFY(a&&b&&impact::add_product(inputEnergy,*a,*a)&&impact::add_product(outputEnergy,*b,*b));
+                    }
+                    const auto oracle=signed_difference(outputEnergy,inputEnergy);
+                    QVERIFY(order(score->global.lower,oracle)==0&&order(score->global.upper,oracle)==0);
+                    QCOMPARE(score->bitwise_identity,candidate.bitwise_identity);
+                    const auto ordinal=rr.size();
+                    if(oracle.negative&&(!best||order(oracle,*best)<0)){best=oracle;winner=ordinal;}
+                    rr.push_back({ordinal,true,true,score->no_op,Gate::pass,Gate::pass,Gate::pass,score->global});
+                    ++renders;
+                }
+                const auto choice=noise_ns2_reference(rr.size(),rr,premises,rr.size());
+                QVERIFY(choice.winner==winner);
+                for(auto& r:rr)r.evidence=Gate::unknown;
+                QVERIFY(!noise_ns2_reference(rr.size(),rr,premises,rr.size()).winner);
+            }
+        }
+    QCOMPARE(renders,std::size_t{144});
+}
 
 void ParametricEqTest::noiseTransferCandidateReference()
 {
