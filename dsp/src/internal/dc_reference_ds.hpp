@@ -71,7 +71,8 @@ inline bool lcm(std::uint64_t& d,std::uint64_t v)noexcept{
         for(double a:offsets[0]){
             if(source.size()==1){if(stopped(cancel))return {};out.offsets.push_back({a,0.});}
             else for(double b:offsets[1]){
-                if(stopped(cancel))return {};out.offsets.push_back({a,b});
+                if(stopped(cancel))return {};
+                out.offsets.push_back({a,b});
             }
         }
         if(stopped(cancel)||out.offsets.size()!=plans)return {};
