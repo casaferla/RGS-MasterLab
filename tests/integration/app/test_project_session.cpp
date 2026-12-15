@@ -14204,6 +14204,33 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
             std::span<const std::span<const double>>(replayPlanes).first(channels),fs,replaySpec,
             study->burg?&*study->burg:nullptr,nullptr,study->fallback?&*study->fallback:nullptr);
         QVERIFY(replay&&replay->route==route&&replay->pcm.size()==channels);
+        // Actual carrier verification must detect both a false full-R
+        // witness (even outside the written scope) and a forged score.
+        QVERIFY(rp_private_declip_receipt_valid(result->input(),*result->candidate(),
+            result->full_amount(),result->postfit(),result->digest(),channels*frames,1U));
+        QCOMPARE(result->full_amount().size(),replay->full_amount.size());
+        for(std::size_t z=0;z<result->full_amount().size();++z)
+            QCOMPARE(std::bit_cast<std::uint64_t>(result->full_amount()[z]),
+                std::bit_cast<std::uint64_t>(replay->full_amount[z]));
+        auto falseAmount=replay->full_amount;
+        falseAmount[0]=0.;
+        QVERIFY(!rp_private_declip_receipt_valid(result->input(),*result->candidate(),
+            falseAmount,result->postfit(),result->digest(),channels*frames,1U));
+        auto falseReceipt=result->postfit();
+        ++falseReceipt.numerical_changes;
+        QVERIFY(!rp_private_declip_receipt_valid(result->input(),*result->candidate(),
+            result->full_amount(),falseReceipt,result->digest(),channels*frames,1U));
+        falseReceipt=result->postfit();
+        falseReceipt.full.denominator=2;
+        QVERIFY(!rp_private_declip_receipt_valid(result->input(),*result->candidate(),
+            result->full_amount(),falseReceipt,result->digest(),channels*frames,1U));
+        QVERIFY(!rp_private_declip_receipt_valid(result->input(),*result->candidate(),
+            result->full_amount(),result->postfit(),result->input().digest,channels*frames,1U));
+        std::atomic<bool> receiptCancel{true};
+        QVERIFY(!rp_private_declip_receipt_valid(result->input(),*result->candidate(),
+            result->full_amount(),result->postfit(),result->digest(),channels*frames,1U,&receiptCancel));
+        qInfo("AH_DECLIP_NATIVE_RECEIPT_PASS rate=%d channels=%d mode=%d",nativeRate,nativeChannels,clipMode);
+
         for(std::size_t ch=0;ch<channels;++ch){
             const auto x=prior->carrier()->view().channel(ch),y=output.channel(ch);
             QVERIFY(x&&y);
