@@ -78,6 +78,11 @@ public:
             const auto probe=project.m18CanonicalEpochProbe_;
             if(!probe||!probe(closure.root_.stamp().owner_epoch)||!stateCurrent())
                 return fail("AH_SERIAL_PROJECT_EPOCH_REFUSED");
+            // Revalidate the actual stage/plan after Project-side
+            // callbacks, then check local owner state without repeating
+            // arbitrary external policy callbacks indefinitely.
+            const auto finalNative=preflight_serial_native(closure,pin,cancel);
+            if(!finalNative)return finalNative;
             if(!closure.structural_closure_current(pin)||!stateCurrent())
                 return fail("AH_SERIAL_PROJECT_PREFLIGHT_STALE");
             return core::Status::success();
