@@ -399,6 +399,9 @@ signals:
 private:
     friend class internal::RpOrdinaryProjectCommit;
     friend class internal::RpDcReviewCoordinator;
+    [[nodiscard]] bool private_rp_replacement_state_preflight(
+        const std::shared_ptr<const render::RenderResult>& predecessor,
+        bool requireRuntimeRestoration) const;
     [[nodiscard]] bool private_rp_replacement_preflight(
         const std::shared_ptr<const render::RenderResult>& predecessor,
         bool requireRuntimeRestoration) const;

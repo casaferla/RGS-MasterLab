@@ -699,6 +699,14 @@ bool ProjectSessionViewModel::private_rp_replacement_preflight(
     const std::shared_ptr<const render::RenderResult>& predecessor,
     bool requireRuntimeRestoration) const
 {
+    return private_rp_replacement_state_preflight(predecessor,requireRuntimeRestoration)&&
+        previewController_->private_rp_can_replace_prepared(predecessor);
+}
+
+bool ProjectSessionViewModel::private_rp_replacement_state_preflight(
+    const std::shared_ptr<const render::RenderResult>& predecessor,
+    bool requireRuntimeRestoration) const
+{
     if(QThread::currentThread()!=thread()||m18ProjectOperationActive_||
        isCommittingProjectOpen_||degraded_||!source_||!source_->source_resource()||
        !previewController_||!masteringChainState_||!playback_||
@@ -719,8 +727,7 @@ bool ProjectSessionViewModel::private_rp_replacement_preflight(
     const auto transport=playback_->playback_snapshot();
     return transport&&transport.value()->state==core::PlaybackState::NO_SOURCE&&
         transport.value()->audibleRealization.phase==core::AudibleHandoffPhase::UNAVAILABLE&&
-        !transport.value()->audibleRealization.realizationId&&
-        previewController_->private_rp_can_replace_prepared(predecessor);
+        !transport.value()->audibleRealization.realizationId;
 }
 
 bool ProjectSessionViewModel::can_save_project() const
