@@ -2,16 +2,22 @@
 #include "rp_private_serial_plan.hpp"
 #include "rp_native_pcm_digest.hpp"
 #include <rgsml/render/render_result.hpp>
+#include <cmath>
 #include "../../../dsp/src/internal/impulse_reference_kernel.hpp"
 
 namespace rgsml::app::internal {
 // Private explicit IK study, not a detector, default, order or authority.
 // The owner copies the admitted study into an immutable request.
+// Mode is derived from the explicit IK parameter, not inferred from PCM.
+enum class RpPrivateImpulseMode {declick,decrackle};
 struct RpPrivateImpulseStudy final {
     std::vector<dsp::internal::ImpulseReferenceRecord> records;
     std::vector<dsp::internal::ImpulseReferenceDomain> domains;
     std::vector<std::uint8_t> selected;
     dsp::internal::ImpulseReferenceParameters parameters;
+    [[nodiscard]] RpPrivateImpulseMode mode()const noexcept{
+        return parameters.singleton_record?RpPrivateImpulseMode::declick:RpPrivateImpulseMode::decrackle;
+    }
 };
 struct RpPrivateImpulseInput final {
     std::shared_ptr<const RpPrivateSerialPlan> plan;
