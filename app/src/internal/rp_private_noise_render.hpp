@@ -46,7 +46,13 @@ rp_private_noise_render(const RpPrivateNoiseInput& input,
         const auto out=std::span<const std::span<const double>>(output).first(channels);
         const auto digest=rp_native_planar_pcm_sha256_v1(out,cancel);
         if(!digest||*digest==input.digest)return {};
-        return rp_private_stage_carrier(scratch,*input.predecessor,out,*digest,cancel);
+        auto candidate=rp_private_stage_carrier(scratch,*input.predecessor,out,*digest,cancel);
+        if(!candidate||candidate==input.predecessor||!candidate->runtime_restore_candidate()||
+           !candidate->signatures().empty()||candidate->chain_revision()!=input.predecessor->chain_revision()||
+           candidate->view().format()!=view.format()||candidate->view().absolute_range()!=view.absolute_range()||
+           rp_native_view_digest(candidate->view(),cancel)!=digest||
+           (cancel&&cancel->load(std::memory_order_acquire)))return {};
+        return candidate;
     }catch(...){return {};}
 }
 }
