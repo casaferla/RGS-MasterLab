@@ -2196,9 +2196,10 @@ Window {
     property bool measured: false
     property bool running: false
     property string glyph: "am-tonal"
+    property int dialDiameter: 58
     StudioMatchKnob {
         objectName: "vectorAM"
-        x: 8; y: 8; width: 52; height: 52
+        x: 8; y: 8; width: win.dialDiameter; height: width
         directEndpoint: true
         endpointGlyph: win.glyph
         endpointAvailable: win.measured
@@ -2211,6 +2212,7 @@ Window {
         x: 90; y: 8; width: 60; height: 72
         glyph: "adaptive-brain"
         label: "AutoHeal"
+        requestedDiameter: win.dialDiameter
         activity: win.running ? "processing" : "inactive"
         moduleTint: "#83B5DA"
     }
@@ -2245,6 +2247,28 @@ Window {
         QTRY_VERIFY(glyph->isVisible()&&!readout->isVisible());
         QVERIFY(glyph->width()<am->width()*0.62);
     }
+    // Both product diameters: common brain geometry and positive dark
+    // space from the actual identity halo borders, not just equal tint.
+    const auto verifyGap=[](QQuickItem* face) {
+        const auto size=face->property("identityDialSize").toDouble();
+        const auto radius=face->property("identityGapRadius").toDouble();
+        const auto stroke=face->property("identityGapStrokeWidth").toDouble();
+        const auto inner=face->property("identityHaloInnerRadius").toDouble();
+        return face->property("identityGapVisible").toBool()
+            && inner-radius-stroke/2>=0.99
+            && radius-stroke/2>=size*0.305+0.5
+            && radius<size*0.392
+            && face->property("identityGapEndInset").toDouble()>=0.24;
+    };
+    for(const int diameter:{52,58}) {
+        QVERIFY(window->setProperty("dialDiameter",diameter));
+        QTRY_COMPARE(am->width(),double(diameter));
+        QTRY_COMPARE(ahFace->width(),double(diameter));
+        QTRY_COMPARE(glyph->width(),ahGlyph->width());
+        QVERIFY(qAbs(glyph->width()/am->width()-0.47)<0.0001);
+        QVERIFY(verifyGap(am)&&verifyGap(ahFace));
+        QCOMPARE(am->property("identityGapRadius").toDouble(),ahFace->property("identityGapRadius").toDouble());
+    }
     QVERIFY(ahFace->property("identityGlowVisible").toBool());
     QVERIFY(!ahFace->property("indicatorLit").toBool());
     QVERIFY(!ahFace->property("inputAdmitted").toBool());
@@ -2261,6 +2285,7 @@ Window {
     QCOMPARE(am->property("identityGapColor").value<QColor>(),gap);
     QVERIFY(window->setProperty("running",true));
     QTRY_VERIFY(ahFace->property("breathingArcActive").toBool());
+    QVERIFY(verifyGap(am)&&verifyGap(ahFace));
     QVERIFY(!ahFace->property("inputAdmitted").toBool());
     QVERIFY(window->setProperty("running",false));
     QTRY_VERIFY(!ahFace->property("breathingArcActive").toBool());
