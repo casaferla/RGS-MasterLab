@@ -14527,6 +14527,46 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
             return RpPrivateImpulseApproval{actual,reviewGrant,ImpulseReviewRoute::explicit_intent,
                 impulseReview,impulseStage};
         };
+        const RpPrivateReviewSpec clickPairSpec{frames/2U-4U,frames/2U+5U,2U*channels*frames,.5};
+        std::shared_ptr<const void> clickPairGrant=std::make_shared<const int>(30);
+        const RpPrivateReviewAuthority<RpPrivateImpulseResult> clickPairAuth=[&](const auto& actual,const auto& cfg)->std::weak_ptr<const void>{
+            if(actual!=result||cfg.begin!=clickPairSpec.begin||cfg.end!=clickPairSpec.end||
+               cfg.common_gain!=clickPairSpec.common_gain||cfg.projection_cap!=clickPairSpec.projection_cap)return {};
+            return clickPairGrant;
+        };
+        const auto clickPreparePair=[&](RpPrivateReviewSpec cfg,const RpPrivateReviewAuthority<RpPrivateImpulseResult>& admitPair){
+            return serial->prepare_impulse_review(*tap,request,result,cfg,impulseReview,admitPair);
+        };
+        const auto clickPairCharges=resources.outstanding();
+        QVERIFY(!clickPreparePair({0U,1U,2U*channels*frames,.5},clickPairAuth));
+        QVERIFY(!clickPreparePair({frames/2U-4U,frames/2U+5U,1U,.5},clickPairAuth));
+        QVERIFY(!clickPreparePair({frames/2U-4U,frames/2U+5U,2U*channels*frames,0.},clickPairAuth));
+        QVERIFY(!clickPreparePair(clickPairSpec,{}));
+        QVERIFY(!clickPreparePair(clickPairSpec,[&](const auto&,const auto&)->std::weak_ptr<const void>{return renderGrant;}));
+        const auto clickPairRequest=clickPreparePair(clickPairSpec,clickPairAuth);
+        QVERIFY(clickPairRequest&&!clickPairRequest->build());
+        auto clickPairWork=std::async(std::launch::async,[clickPairRequest]{return clickPairRequest->build();});
+        const auto clickPair=clickPairWork.get();
+        QVERIFY(clickPair&&serial->impulse_review_current(*tap,clickPair));
+        QCOMPARE(clickPair->begin(),clickPairSpec.begin);
+        QCOMPARE(clickPair->end(),clickPairSpec.end);
+        QCOMPARE(clickPair->common_gain(),.5);
+        for(std::size_t channel=0;channel<channels;++channel){
+            const auto aa=clickPair->channel(false,channel),bb=clickPair->channel(true,channel);
+            const auto xx=result->input().predecessor->view().channel(channel),yy=result->candidate()->view().channel(channel);
+            QVERIFY(aa&&bb&&xx&&yy);
+            QVERIFY(aa->data()==xx.value()->data()+clickPairSpec.begin&&bb->data()==yy.value()->data()+clickPairSpec.begin);
+            QCOMPARE(aa->size(),clickPairSpec.end-clickPairSpec.begin);
+            QCOMPARE(bb->size(),aa->size());
+        }
+        auto clickPairDuplicate=std::async(std::launch::async,[clickPairRequest]{return clickPairRequest->build();});
+        QVERIFY(!clickPairDuplicate.get());
+        QCOMPARE(resources.outstanding(),clickPairCharges);
+        QVERIFY(!serial->append_impulse(*tap,request,result,[&](const auto& actual)->std::optional<RpPrivateImpulseApproval>{
+            auto proposed=acceptImpulse(actual);
+            if(proposed)proposed->grant=clickPairGrant;
+            return proposed;
+        }));
         QVERIFY(!serial->append_impulse(*tap,request,result,{},&impulseCancel));
         QVERIFY(!serial->append_impulse(*tap,request,result,acceptImpulse,&impulseCancel));
         QVERIFY(!serial->append_impulse(*tap,request,result,
@@ -14545,6 +14585,9 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         impulseReview.gates[1]=ImpulseSelectionGate::pass;
         QVERIFY(!serial->complete()&&serial->downstream_tap_current(*tap));
         QVERIFY(serial->append_impulse(*tap,request,result,acceptImpulse));
+        QVERIFY(!clickPair->structurally_live()&&!clickPair->channel(false,0));
+        QVERIFY(!serial->impulse_review_current(*tap,clickPair));
+        qInfo("AH_NATIVE_CLICK_REVIEW_PASS rate=%d channels=%d mode=%d",nativeRate,nativeChannels,noiseMode);
         const auto two=serial->prefix();
         QVERIFY(two&&two->count()==2U+offset&&two->carrier()==result->candidate()&&
             two->digest()==result->digest()&&!serial->downstream_tap_current(*tap));
