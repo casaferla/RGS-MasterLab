@@ -3015,6 +3015,17 @@ void AuditionSourceSelectorTest::rpDehumPartialOwnerMatrix()
     QVERIFY(!transport.seek_source_frame(crop.end()));
     QVERIFY(!transport.seek_source_frame(core::FrameIndex{crop.begin().value()-1}));
     QCOMPARE(observed->ordinary.position.value(),static_cast<std::int64_t>(left));
+    const auto oldKeys=transport.paired_audition_selector();
+    transport.stop();
+    QVERIFY(!finite.active()&&!transport.paired_audition_active());
+    QVERIFY(finite.begin_loop(*offer,true,admitted,protectedDevice));
+    QVERIFY(finite.bind_loop_controls());
+    const auto newKeys=transport.paired_audition_selector();
+    QVERIFY(oldKeys.value(QStringLiteral("sessionKey"))!=newKeys.value(QStringLiteral("sessionKey")));
+    QVERIFY(!transport.requestPairedAuditionAutomatic(
+        oldKeys.value(QStringLiteral("ownerKey")).toString(),
+        oldKeys.value(QStringLiteral("sessionKey")).toString(),false));
+    QVERIFY(finite.active());
     transport.stop();
     QVERIFY(!finite.active()&&!transport.paired_audition_active());
     QVERIFY(selector.prepared_realization_snapshot()==prepared);
