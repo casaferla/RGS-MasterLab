@@ -14305,7 +14305,12 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
             QCOMPARE(selectorSignals.count(),0);
             QCOMPARE(previewSignals.count(),0);
             noiseStageGrant.reset();
-            QVERIFY(!serial->complete_current(*three));
+            QVERIFY(!serial->complete_current(*three)&&!Commit::preflight_serial_project(session.project,*serial,*three));
+            noiseStageGrant=std::make_shared<const int>(7);
+            QVERIFY(!serial->complete_current(*three)); // sticky loss
+            QCOMPARE(projectSignals.count(),0);
+            QCOMPARE(selectorSignals.count(),0);
+            QCOMPARE(previewSignals.count(),0);
             qInfo("AH_DEHUM_IMPULSE_NOISE_SERIAL_PROJECT_PASS rate=%d channels=%d mode=%s",
                 nativeRate,nativeChannels,noiseMode==1?"denoise":"dehiss");
         }
