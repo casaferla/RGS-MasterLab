@@ -653,6 +653,10 @@ target_link_libraries(rgsml_audition_source_selector_tests
         Qt6::Core
         Qt6::Test
 )
+# Large private native owner fixtures exceed the standard MSVC COFF section limit.
+if(MSVC)
+    target_compile_options(rgsml_audition_source_selector_tests PRIVATE /bigobj)
+endif()
 rgsml_apply_project_warnings(rgsml_audition_source_selector_tests)
 add_test(
     NAME rgsml_audition_source_selector_tests
