@@ -2209,7 +2209,8 @@ Window {
     AutoHealIndicator {
         objectName: "vectorAH"
         x: 90; y: 8; width: 60; height: 72
-        glyph: "ah-dc-offset"
+        glyph: "adaptive-brain"
+        label: "AutoHeal"
         activity: win.running ? "processing" : "inactive"
         moduleTint: "#83B5DA"
     }
@@ -2226,8 +2227,19 @@ Window {
     auto* readout=am->findChild<QQuickItem*>(QStringLiteral("autoMatchCenterReadout"));
     auto* ahFace=ah->findChild<QQuickItem*>(QStringLiteral("studioMatchKnob"));
     QVERIFY(glyph&&readout&&ahFace);
+    auto* ahGlyph=ahFace->findChild<QQuickItem*>(QStringLiteral("matchCenterVectorGlyph"));
+    auto* ahText=ahFace->findChild<QQuickItem*>(QStringLiteral("matchIndicatorCenterText"));
+    QVERIFY(ahGlyph&&ahText);
     window->show();
-    for(const auto* name:{"am-tonal","am-dynamics","am-stereo","am-loudness"}) {
+    QTRY_VERIFY(ahGlyph->isVisible()&&!ahText->isVisible());
+    QCOMPARE(ahGlyph->property("kind").toString(),QStringLiteral("adaptive-brain"));
+    QVERIFY(ahFace->property("prominent").toBool());
+    QVERIFY(am->property("identityGapVisible").toBool());
+    QVERIFY(ahFace->property("identityGapVisible").toBool());
+    QCOMPARE(am->property("fraction").toDouble(),0.0);
+    const auto gap=am->property("identityGapColor").value<QColor>();
+    QVERIFY(gap.alphaF()>0.0&&gap.alphaF()<1.0);
+    for(const auto* name:{"am-tonal","am-dynamics","am-stereo","am-loudness","adaptive-brain"}) {
         QVERIFY(window->setProperty("glyph",QString::fromLatin1(name)));
         QTRY_COMPARE(glyph->property("kind").toString(),QString::fromLatin1(name));
         QTRY_VERIFY(glyph->isVisible()&&!readout->isVisible());
@@ -2241,6 +2253,12 @@ Window {
     QTRY_VERIFY(!glyph->isVisible()&&readout->isVisible());
     QCOMPARE(readout->property("text").toString(),QStringLiteral("0%"));
     QCOMPARE(readout->property("color").value<QColor>(),am->property("accentColor").value<QColor>());
+    QVERIFY(am->property("identityGapVisible").toBool());
+    QCOMPARE(am->property("identityGapColor").value<QColor>(),gap);
+    QVERIFY(am->setProperty("endpointValue",100));
+    QTRY_COMPARE(readout->property("text").toString(),QStringLiteral("100%"));
+    QCOMPARE(am->property("fraction").toDouble(),1.0);
+    QCOMPARE(am->property("identityGapColor").value<QColor>(),gap);
     QVERIFY(window->setProperty("running",true));
     QTRY_VERIFY(ahFace->property("breathingArcActive").toBool());
     QVERIFY(!ahFace->property("inputAdmitted").toBool());
