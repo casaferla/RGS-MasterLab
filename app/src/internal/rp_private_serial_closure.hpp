@@ -144,6 +144,10 @@ public:
             const auto view=tap.native_view();
             const auto extra=rp_private_impulse_extra_bytes(input);
             if(!extra)return {};
+            struct Collect final{
+                RpProductRawSession& resources;
+                ~Collect(){(void)resources.collect();}
+            } collect{resources};
             auto scratch=resources.acquire_stage_scratch(static_cast<std::size_t>(view.frame_count().value()),
                 view.format().channel_count(),*extra,sample,now);
             if(!scratch)return {};
