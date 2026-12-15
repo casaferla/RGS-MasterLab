@@ -83,6 +83,14 @@ struct InterventionTransportSnapshot final {
     std::optional<InterventionDeviceBinding> protected_loop_device{};
 };
 
+// Read-only software observation of the empty worker and its last issued
+// pair serial. Not a device negotiation, install token or play permit.
+struct InterventionParkedReadback final {
+    core::PlaybackSnapshot transport;
+    std::uint64_t last_installation{};
+    bool operator==(const InterventionParkedReadback&)const=default;
+};
+
 // Windows owner-thread adapter for the frozen playback control-plane port.
 // Qt Multimedia and native device state are hidden in the implementation.
 class WindowsAudioPlaybackService final : public core::IAudioPlaybackService {
@@ -100,6 +108,13 @@ public:
     // Windows-specific borrowed canonical-PCM seam. The caller must keep the
     // backing AudioBuffer alive until clear() returns.
     [[nodiscard]] core::Status prepare_pcm(audio::AudioBufferView source);
+    // Same worker-side software geometry/empty-owner checks as pair
+    // installation. No endpoint query, queue, PCM copy or state mutation.
+    [[nodiscard]] core::Result<InterventionParkedReadback> preflight_intervention_pair(
+        audio::AudioBufferView withIntervention,audio::AudioBufferView withoutIntervention,
+        std::shared_ptr<const void> withLifetime,std::shared_ptr<const void> withoutLifetime,
+        std::optional<core::FrameRange> loop,core::AlternatingLoopClock::Arm initial,
+        bool automatic,double commonGain,bool protectLoopDevice) const;
     // Requires an already retired ordinary transport and two owned views.
     // Product owner must authenticate recipe, leases and consent beforehand.
     [[nodiscard]] core::Result<std::uint64_t> prepare_intervention_pair(
