@@ -14083,8 +14083,29 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
             return serial->prepare_impulse(*tap,study,resources,sampleCap,recordCap,
                 observation,now,Stage::Profile::balanced,admit);
         };
+        const auto impulseBase=resources.outstanding();
+        QVERIFY(!prepareImpulse(channels*frames-1U,1U,inputAuthority));
+        QVERIFY(!prepareImpulse(channels*frames,0U,inputAuthority));
+        QVERIFY(!prepareImpulse(channels*frames,1U,{}));
+        QVERIFY(!prepareImpulse(channels*frames,1U,[](const auto&)->std::weak_ptr<const void>{return {};}));
+        QCOMPARE(resources.outstanding(),impulseBase);
+        {
+            RpProductRawSession foreignResources;
+            const auto observation=sample();
+            QVERIFY(!serial->prepare_impulse(*tap,study,foreignResources,channels*frames,1U,
+                observation,now,Stage::Profile::balanced,inputAuthority));
+            QCOMPARE(foreignResources.outstanding(),std::size_t{0});
+        }
+        std::atomic<bool> impulseCancel{true};
+        {
+            const auto observation=sample();
+            QVERIFY(!serial->prepare_impulse(*tap,study,resources,channels*frames,1U,
+                observation,now,Stage::Profile::balanced,inputAuthority,&impulseCancel));
+        }
         auto request=prepareImpulse(channels*frames,1U,inputAuthority);
         QVERIFY(request);
+        QCOMPARE(resources.outstanding(),impulseBase+1U);
+        QVERIFY(!prepareImpulse(channels*frames,1U,inputAuthority));
         QVERIFY(!request->build()); // owner is not a worker
         auto work=std::async(std::launch::async,[request]{return request->build();});
         const auto result=work.get();
