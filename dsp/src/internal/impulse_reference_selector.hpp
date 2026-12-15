@@ -19,7 +19,7 @@ struct ImpulseSelectionPremises final {
 };
 struct ImpulseSelectionResult final {
     ImpulseSelectionStatus status{ImpulseSelectionStatus::invalid};
-    std::optional<std::size_t> winner;
+    std::optional<std::size_t> winner{};
     std::size_t no_ops{};
     bool unresolved{};
 };
