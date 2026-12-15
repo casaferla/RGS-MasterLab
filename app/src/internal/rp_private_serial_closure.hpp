@@ -505,6 +505,34 @@ public:
             RpPrivateReviewPin::Family::decrackle;
         return make_review_pin(tap,pair,family,cancel);
     }
+    [[nodiscard]] std::shared_ptr<const RpPrivateReviewPin> pin_review(const DownstreamTap& tap,
+        const std::shared_ptr<const RpPrivateReviewPair<RpPrivateNoiseResult>>& pair,
+        const std::atomic<bool>* cancel=nullptr)
+    {
+        if(!noise_review_current(tap,pair,cancel))return {};
+        const auto mode=pair->result_->input().study->mode;
+        const auto family=mode==RpPrivateNoiseMode::denoise?RpPrivateReviewPin::Family::denoise:
+            RpPrivateReviewPin::Family::dehiss;
+        return make_review_pin(tap,pair,family,cancel);
+    }
+    // Revalidate the exact originally pinned pair against the still pending
+    // serial slot. No generic callback can replace the typed review owner.
+    [[nodiscard]] bool review_pin_current(const DownstreamTap& tap,
+        const std::shared_ptr<const RpPrivateReviewPin>& pin,const std::atomic<bool>* cancel=nullptr)
+    {
+        if(!owner()||checking_||revoked_||stopped(cancel)||!pin||!pin->structurally_live()||
+           pin->ordinal_!=tap.ordinal()||!Plan::same_intent(pin->intent_,tap.intent())||
+           pin->predecessorDigest_!=tap.digest()||pin->source_.format()!=tap.native_view().format()||
+           pin->source_.absolute_range()!=tap.native_view().absolute_range())return false;
+        bool current=false;
+        if(const auto* clip=std::get_if<RpPrivateReviewPin::ClipPair>(&pin->pair_))
+            current=declip_review_current(tap,*clip,cancel);
+        else if(const auto* impulse=std::get_if<RpPrivateReviewPin::ImpulsePair>(&pin->pair_))
+            current=impulse_review_current(tap,*impulse,cancel);
+        else if(const auto* noise=std::get_if<RpPrivateReviewPin::NoisePair>(&pin->pair_))
+            current=noise_review_current(tap,*noise,cancel);
+        return current&&pin->structurally_live()&&pin->views().has_value()&&!stopped(cancel);
+    }
     [[nodiscard]] bool append_declip(const DownstreamTap& tap,
         const std::shared_ptr<RpPrivateDeclipRequest>& request,
         const std::shared_ptr<const RpPrivateDeclipResult>& result,
