@@ -14110,6 +14110,16 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         QVERIFY(request);
         QCOMPARE(resources.outstanding(),impulseBase+1U);
         QVERIFY(!prepareImpulse(channels*frames,1U,inputAuthority));
+        // Neither another module nor an unchanged disposition may
+        // advance this exact slot while the impulse request is live.
+        const auto concurrentNoise=std::make_shared<const RpPrivateNoiseStudy>(RpPrivateNoiseStudy{
+            RpPrivateNoiseMode::denoise,16,16,0,32,{0,4,8,12,16},.5,{},1000000U});
+        const auto crossObservation=sample();
+        QVERIFY(!serial->prepare_noise(*tap,concurrentNoise,resources,channels*frames,5U,
+            crossObservation,now,Stage::Profile::balanced,
+            [&](const RpPrivateNoiseInput&)->std::weak_ptr<const void>{return renderGrant;}));
+        QVERIFY(!serial->append_authorized_noop(*intermediate,impulseIntent,true,noiseIntent,
+            [](const auto&,const auto&,const auto&){return true;}));
         QVERIFY(!request->build()); // owner is not a worker
         auto work=std::async(std::launch::async,[request]{return request->build();});
         const auto result=work.get();
@@ -14223,6 +14233,8 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
             QVERIFY(noiseRequest);
             QCOMPARE(resources.outstanding(),noiseBase+1U);
             QVERIFY(!noiseRequest->build());
+            QVERIFY(!serial->append_authorized_noop(*two,noiseIntent,true,impulseIntent,
+                [](const auto&,const auto&,const auto&){return true;}));
             QVERIFY(!prepareNoise(noiseStudy,admitNoise,channels*frames,5U));
             const auto blockedObservation=sample();
             QVERIFY(!serial->prepare_impulse(*noiseTap,study,resources,channels*frames,1U,
@@ -14315,10 +14327,10 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                 nativeRate,nativeChannels,noiseMode==1?"denoise":"dehiss");
         }
         if(noiseMode==0){
-        reviewGrant.reset();
-        QVERIFY(!serial->complete_current(*two)&&!Commit::preflight_serial_project(session.project,*serial,*two));
-        reviewGrant=std::make_shared<const int>(4);
-        QVERIFY(!serial->complete_current(*two)); // observed loss cannot resurrect
+            reviewGrant.reset();
+            QVERIFY(!serial->complete_current(*two)&&!Commit::preflight_serial_project(session.project,*serial,*two));
+            reviewGrant=std::make_shared<const int>(4);
+            QVERIFY(!serial->complete_current(*two)); // observed loss cannot resurrect
         }
         QCOMPARE(projectSignals.count(),0);
         QCOMPARE(selectorSignals.count(),0);
