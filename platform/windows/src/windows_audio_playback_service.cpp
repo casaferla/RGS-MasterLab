@@ -788,11 +788,11 @@ public:
         return core::Status::success();
     }
 
-    [[nodiscard]] core::Result<std::uint64_t> prepare_intervention_pair(
+    [[nodiscard]] core::Result<InterventionParkedReadback> preflight_intervention_pair(
         audio::AudioBufferView withIntervention,audio::AudioBufferView withoutIntervention,
-        std::shared_ptr<const void> withLifetime,std::shared_ptr<const void> withoutLifetime,
+        const std::shared_ptr<const void>& withLifetime,const std::shared_ptr<const void>& withoutLifetime,
         std::optional<core::FrameRange> loop,core::AlternatingLoopClock::Arm initial,
-        bool automatic,double commonGain,bool protectLoopDevice)
+        bool automatic,double commonGain,bool protectLoopDevice) const
     {
         const auto snap=engine_.snapshot();
         if(interventionOwner_||!snap||snap.value()->state!=core::PlaybackState::NO_SOURCE||
@@ -808,8 +808,21 @@ public:
            (initial!=core::AlternatingLoopClock::Arm::with_intervention&&
             initial!=core::AlternatingLoopClock::Arm::without_intervention)||
            interventionSerial_==std::numeric_limits<std::uint64_t>::max())
-            return failure<std::uint64_t>(core::ErrorCode::InvalidState,
+            return failure<InterventionParkedReadback>(core::ErrorCode::InvalidState,
                 "AH_PAIR_INSTALL_REQUIRES_EMPTY_OWNER_AND_VALID_GEOMETRY");
+        return core::Result<InterventionParkedReadback>::success(
+            InterventionParkedReadback{*snap.value(),interventionSerial_});
+    }
+
+    [[nodiscard]] core::Result<std::uint64_t> prepare_intervention_pair(
+        audio::AudioBufferView withIntervention,audio::AudioBufferView withoutIntervention,
+        std::shared_ptr<const void> withLifetime,std::shared_ptr<const void> withoutLifetime,
+        std::optional<core::FrameRange> loop,core::AlternatingLoopClock::Arm initial,
+        bool automatic,double commonGain,bool protectLoopDevice)
+    {
+        const auto gate=preflight_intervention_pair(withIntervention,withoutIntervention,
+            withLifetime,withoutLifetime,loop,initial,automatic,commonGain,protectLoopDevice);
+        if(!gate)return core::Result<std::uint64_t>::failure(*gate.error());
         auto output=make_output_candidate(withIntervention.format(),withIntervention.frame_count(),
             loop&&!protectLoopDevice?std::nullopt:std::optional<double>{commonGain});
         if(!output)return core::Result<std::uint64_t>::failure(*output.error());
