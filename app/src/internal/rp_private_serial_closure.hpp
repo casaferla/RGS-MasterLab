@@ -132,6 +132,7 @@ public:
     {
         if(!owner()||checking_||revoked_||stopped(cancel)||!study||!authority||
            !sample||!sample->audio_healthy||!offline::valid_profile(profile)||!impulseRequest_.expired()||
+           &resources!=stageResources_||
            !root_.same_source(tap.stamp())||!matches_prefix(tap.prefix_)||
            !next_intent(tap.intent()))return {};
         Scope guard{checking_};
@@ -238,6 +239,7 @@ public:
             entries_.push_back(Entry{intent,prefixPin.carrier(),pin->carrier(),
                 prefixPin.digest(),full.candidate_digest,true, std::make_shared<const int>(0),
                 live,structural});
+            stageResources_=&stage.resources_;
             return true;
         }catch(...){return false;}
     }
@@ -335,6 +337,7 @@ private:
     std::shared_ptr<const void> rootGeneration_=std::make_shared<const int>(0);
     std::vector<Entry> entries_;
     std::weak_ptr<RpPrivateImpulseRequest> impulseRequest_;
+    RpProductRawSession* stageResources_{nullptr};
     bool checking_{false},revoked_{false};
     [[nodiscard]] bool owner()const noexcept{return QThread::currentThread()==owner_;}
     [[nodiscard]] static bool stopped(const std::atomic<bool>* cancel)noexcept{
