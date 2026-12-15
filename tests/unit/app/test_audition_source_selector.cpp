@@ -3222,12 +3222,17 @@ void AuditionSourceSelectorTest::rpDehumPartialOwnerMatrix()
     // even while fixture-owned old PCM remains byte-identical.
     Decision replaced{ap};
     QVERIFY(replaced.record(*offer,Choice::accept,true,reviewCurrent));
+    Stage replacementStage{replaced,resources};
+    QVERIFY(launchStage(replacementStage,true,true,channels*frames,stageCurrent));
     source.selectSource(QUrl::fromLocalFile(path));
-    QVERIFY(!replaced.current()&&!ap.current_offer());
+    QVERIFY(!replaced.current()&&!ap.current_offer()&&!replacementStage.current_pcm());
+    QTRY_VERIFY((replacementStage.poll(true),!replacementStage.busy()));
+    QVERIFY(replacementStage.state()==Stage::State::stale&&!replacementStage.current_pcm());
     QVERIFY(!dehum_stage_preflight(replaced,staged->view(),staged,stageCurrent));
     QCOMPARE(rp_native_pcm_sha256_v1(prepared->view()),beforeDigest);
     qInfo("AH_DEHUM_PARTIAL_OWNER_PASS rate=%d channels=%d",nativeRate,nativeChannels);
     qInfo("AH_DEHUM_CA2_CA3_PREFLIGHT_PASS rate=%d channels=%d",nativeRate,nativeChannels);
+    qInfo("AH_DEHUM_PRIVATE_STAGE_PASS rate=%d channels=%d",nativeRate,nativeChannels);
 }
 
 void AuditionSourceSelectorTest::rpDehumScratchSharesExistingLedger()
