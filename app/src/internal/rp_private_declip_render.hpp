@@ -1,12 +1,14 @@
 #pragma once
 #include "rp_private_declip_resources.hpp"
 #include "rp_private_stage_pcm.hpp"
+#include "rp_private_declip_receipt.hpp"
 #include <array>
 
 namespace rgsml::app::internal {
 struct RpPrivateDeclipRendered final {
     std::shared_ptr<const render::RenderResult> carrier;
     RpNativePcmDigest digest;
+    std::vector<double> full_amount;
     dsp::internal::DeclipPostfitResult postfit;
     dsp::internal::DeclipPrivateRoute route;
     dsp::internal::DeclipBurgLocalFailure failure;
@@ -52,7 +54,9 @@ rp_private_declip_render(const RpPrivateDeclipInput& input,
            !carrier->signatures().empty()||carrier->chain_revision()!=input.predecessor->chain_revision()||
            carrier->view().format()!=view.format()||carrier->view().absolute_range()!=view.absolute_range()||
            rp_native_view_digest(carrier->view(),cancel)!=digest||declip_evidence_detail::stopped(cancel))return {};
-        return RpPrivateDeclipRendered{std::move(carrier),*digest,std::move(result->postfit),
+        if(!rp_private_declip_receipt_valid(input,*carrier,result->full_amount,result->postfit,
+            *digest,sampleCap,recordCap,cancel))return {};
+        return RpPrivateDeclipRendered{std::move(carrier),*digest,std::move(result->full_amount),std::move(result->postfit),
             result->route,result->local_failure};
     }catch(...){return {};}
 }
