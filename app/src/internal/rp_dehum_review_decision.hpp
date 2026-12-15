@@ -46,10 +46,13 @@ public:
     // A copy of the exact bound study metadata, not a render/commit ticket.
     // Rejected or deferred review is not an authorized unchanged stage.
     [[nodiscard]] std::optional<AP2::TransportBinding> accepted_binding(){
-        if(current()!=Choice::accept||!offer_)return {};
-        const auto pinned=pin_retired(*offer_);
-        if(!pinned){revoked_=true;return {};}
-        return pinned->binding();
+        if(current()!=Choice::accept||!offer_||checking_||revoked_)return {};
+        Scope scope{checking_};
+        try{
+            const auto pinned=pin_retired(*offer_);
+            if(pinned&&!revoked_)return pinned->binding();
+        }catch(...){}
+        revoked_=true;return {};
     }
 private:
     struct Scope final{bool& flag;explicit Scope(bool& f):flag(f){flag=true;}~Scope(){flag=false;}};
