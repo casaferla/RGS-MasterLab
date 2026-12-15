@@ -3292,6 +3292,24 @@ void AuditionSourceSelectorTest::rpDehumPartialOwnerMatrix()
     QVERIFY(!stage.stage_pin_current(*stagePin)); // same bytes, new generation
     auto freshStage=stage.pin_current_stage();
     QVERIFY(freshStage&&stage.stage_pin_current(*freshStage));
+    {
+        using Chain=RpPrivateSerialClosure;
+        const Chain::Intent intent=std::make_shared<const int>(4);
+        const auto plan=Chain::Plan::make({intent},1);
+        auto chain=Chain::capture(selector,source,fanout,gq.revision(),plan,
+            [&](const Chain::Plan& p,const Chain::Root& r){return &p==plan.get()&&r.predecessor()==prepared;});
+        QVERIFY(chain);
+        const auto prefix=chain->prefix();
+        QVERIFY(prefix&&chain->append_dehum(*prefix,intent,stage,
+            [&](const Chain::Intent& i,const Stage::StagePin& receipt){
+                return Chain::Plan::same_intent(i,intent)&&receipt.carrier()==freshStage->carrier();
+            }));
+        const auto closure=chain->complete();
+        QVERIFY(closure&&chain->preflight_native(*closure));
+        stage.invalidate();
+        QVERIFY(!chain->complete_current(*closure)&&!chain->preflight_native(*closure));
+        QVERIFY(!stage.stage_pin_current(*freshStage));
+    }
     stagePin.reset();
     QCOMPARE(resources.collect(),std::size_t{1});
     stage.discard();
