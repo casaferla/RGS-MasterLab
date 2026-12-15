@@ -14094,9 +14094,26 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
             return fail("authority revocation");
         allowed=true;
         if(serial.review_transport_current(tap,loopInput))return fail("revocation resurrection");
-        return fixture->installs==2&&fixture->retires==3&&fixture->otherCommands==0&&
-            fixture->ordinary.playCalls==0&&resources.outstanding()==charges&&
-            serial.review_preflight_current(tap,evidence);
+        if(fixture->installs!=2||fixture->retires!=3)return fail("unexpected service command count");
+        if(evidence->pin().family()==RpPrivateReviewPin::Family::declip&&fs==48000&&channels==2U){
+            // Distinct simulated malformed readbacks, never a physical endpoint.
+            for(const auto flag:{&StoppedFixture::wrongRate,&StoppedFixture::wrongGain,&StoppedFixture::injectConsumed}){
+                const auto denied=serial.prepare_review_transport(tap,evidence,true,admit);
+                if(!denied)return fail("malformed fixture admission");
+                fixture.get()->*flag=true;
+                const auto installed=transport.begin(tap,denied,true,false,protect);
+                fixture.get()->*flag=false;
+                if(installed||transport.active()||fixture->first||denied->structurally_live())
+                    return fail("malformed stopped readback admitted");
+            }
+            const auto denied=serial.prepare_review_transport(tap,evidence,true,admit);
+            if(!denied||transport.begin(tap,denied,true,true,
+                [](const auto&,const auto&){return false;})||transport.active()||
+                fixture->first||denied->structurally_live())return fail("protection denial");
+            if(fixture->installs!=6||fixture->retires!=7)return fail("unexpected fault command count");
+        }
+        return fixture->otherCommands==0&&fixture->ordinary.playCalls==0&&
+            resources.outstanding()==charges&&serial.review_preflight_current(tap,evidence);
     };
 
     const std::array<double,3> f{49.,50.,51.},amplitude{0.,2.,0.},zero{};
