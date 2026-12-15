@@ -67,12 +67,37 @@ struct RpPrivateDeclipInput final {
        !std::isfinite(s.peak_ratio)||s.peak_ratio<0.||!std::isfinite(s.energy_ratio)||s.energy_ratio<0.||
        s.preflight.valid_empty||s.preflight.amount_zero||!s.work_cap||
        (s.fallback&&!s.burg))return false;
+    // Reject malformed/noncanonical geometry before allocating a lease
+    // or asking an authority to authenticate a purported study.
+    for(std::size_t i=0;i<s.records.size();++i){
+        if(declip_evidence_detail::stopped(cancel))return false;
+        const auto& r=s.records[i];
+        if(r.channel>=channels||r.begin<0||r.begin>=r.end||r.end>frames||
+           (r.polarity!=dsp::DeclipH10Polarity::positive&&r.polarity!=dsp::DeclipH10Polarity::negative))return false;
+        if(i){
+            const auto& prev=s.records[i-1];
+            if(prev.channel>r.channel||(prev.channel==r.channel&&prev.end>r.begin))return false;
+        }
+    }
+    if(s.order>(std::numeric_limits<std::size_t>::max)()/s.support_ratio)return false;
+    const auto finite_interval=[](DeclipEvidenceInterval v){
+        return std::isfinite(v.lower)&&std::isfinite(v.upper)&&v.lower<=v.upper;};
+    if(!finite_interval(s.rail)||s.rail.lower<=0.)return false;
+    if(s.burg&&(!s.burg->cos64||!std::isfinite(s.burg->ridge_relative)||s.burg->ridge_relative<0.||
+        !std::isfinite(s.burg->energy_floor)||s.burg->energy_floor<0.||
+        !std::isfinite(s.burg->reflection_limit)||s.burg->reflection_limit<=0.||s.burg->reflection_limit>1.))return false;
+    if(s.fallback&&(!std::isfinite(s.fallback->peak_ratio)||s.fallback->peak_ratio<0.||
+        !std::isfinite(s.fallback->energy_ratio)||s.fallback->energy_ratio<0.))return false;
     const auto& region=s.records[s.ordinal];
     if(region.channel>=channels||region.begin<0||region.end<=region.begin||region.end>frames)return false;
     const auto length=static_cast<std::size_t>(region.end-region.begin);
     if(length>s.max_repair_frames||s.latent.size()!=length||s.radii.size()!=length||
        std::max(static_cast<std::size_t>(region.begin),s.scope.start)>=
        std::min(static_cast<std::size_t>(region.end),s.scope.end))return false;
+    for(std::size_t i=0;i<length;++i){
+        if(declip_evidence_detail::stopped(cancel)||!finite_interval(s.latent[i])||
+           !std::isfinite(s.radii[i])||s.radii[i]<0.)return false;
+    }
     // Bound the fit O(p*N+p^2+p*R) and exact evidence/PCM scans
     // using division before multiplication.
     const auto n=static_cast<std::size_t>(frames);
