@@ -232,7 +232,7 @@ public:
         const std::atomic<bool>* cancel=nullptr)
     {
         if(!owner()||checking_||revoked_||stopped(cancel)||!study||!authority||
-           !sample||!sample->audio_healthy||!offline::valid_profile(profile)||!noiseRequest_.expired()||
+           !sample||!sample->audio_healthy||!offline::valid_profile(profile)||!noiseRequest_.expired()||!impulseRequest_.expired()||
            &resources!=stageResources_||
            !root_.same_source(tap.stamp())||!matches_prefix(tap.prefix_)||
            !next_intent(tap.intent()))return {};
