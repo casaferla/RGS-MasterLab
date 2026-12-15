@@ -13,6 +13,7 @@
 #include "../../../dsp/src/internal/dc_reference_exact_sum.hpp"
 #include "../../../dsp/src/internal/dc_reference_measure.hpp"
 #include "../../../dsp/src/internal/dc_reference_bias_interval.hpp"
+#include "../../../dsp/src/internal/dc_reference_ds_selector.hpp"
 #include "../../../dsp/src/internal/dehum_reference_search_budget.hpp"
 #include "../../../dsp/src/internal/dehum_reference_frequency.hpp"
 #include "../../../dsp/src/internal/dehum_reference_plan.hpp"
@@ -152,6 +153,7 @@ private slots:
     void dcReferenceExactMeanProjection();
     void dcReferenceExactSupportMeasurement();
     void dcReferenceConditionalBiasInterval();
+    void dcReferenceCandidateImpact();
     void dehumReferenceImpactNativeGeometry();
     void dehumReferenceExactImpact();
     void dehumReferenceCommonGainAudition();
@@ -2431,6 +2433,154 @@ void ParametricEqTest::dehumReferenceImpactNativeGeometry()
     QVERIFY((bounded->windows[1]==DehumReferenceImpactWindow{0,max-1,max}));
     std::atomic<bool> cancel{true};
     QVERIFY(!dehum_reference_impact_geometry(10,scales,.75,16,&cancel));
+}
+
+void ParametricEqTest::dcReferenceCandidateImpact()
+{
+    using namespace rgsml::dsp::internal;
+    namespace ds=dc_study_detail;
+    using Gate=DcStudyGate;
+    using Status=DcStudySelectionStatus;
+    const auto endpoint=[](double v){
+        DcReferenceExactSum sum;
+        if(!sum.add(v,1))return std::optional<DcReferenceBiasEndpoint>{};
+        return dc_reference_bias_endpoint(sum,0.);
+    };
+    const auto bound=[&](double l,double u){return DcStudyBias{*endpoint(l),*endpoint(u)};};
+    const auto score=[](double value){return DcStudyScore{value<0.,*ds::exact::mean_square_bound(std::abs(value),1)};};
+    const auto bits=[](double a,double b){return std::bit_cast<std::uint64_t>(a)==std::bit_cast<std::uint64_t>(b);};
+    constexpr std::size_t n=32;
+    std::size_t requests=0,renders=0,fullWinners=0,partialWinners=0;
+    for(auto fs:{44100ULL,48000ULL,88200ULL,96000ULL,176400ULL,192000ULL})
+      for(std::size_t channels:{1U,2U})for(double sign:{-1.,1.})for(bool full:{false,true}){
+        const std::array<double,2> b{sign/16.,-sign/8.};
+        std::array<std::array<double,n>,2> x{};
+        for(std::size_t ch=0;ch<channels;++ch)for(std::size_t i=0;i<n;++i)
+            x[ch][i]=b[ch]+(static_cast<int>(i%7)-3)/256.;
+        x[0][0]=-0.;
+        const std::array<std::span<const double>,2> xp{x[0],x[1]};
+        const auto src=std::span<const std::span<const double>>(xp).first(channels);
+        const std::array<DcStudyScope,2> scope{{{full?0U:4U,full?n:n-4},{full?0U:8U,full?n:n-2}}};
+        const auto scopes=std::span<const DcStudyScope>(scope).first(channels);
+        std::array<std::array<double,5>,2> grids{};
+        for(std::size_t ch=0;ch<channels;++ch){
+            grids[ch]={-b[ch],0.,b[ch]/2.,b[ch],2.*b[ch]};
+            std::sort(grids[ch].begin(),grids[ch].end());
+        }
+        const std::array<std::span<const double>,2> gs{grids[0],grids[1]};
+        const auto grid=dc_ds1_grid(src,fs,scopes,std::span<const std::span<const double>>(gs).first(channels),25,1600,64);
+        QVERIFY(grid&&grid->offsets.size()==(channels==1?5U:25U));
+        QVERIFY(!dc_ds1_grid(src,fs,scopes,std::span<const std::span<const double>>(gs).first(channels),grid->offsets.size()-1,1600,64));
+        QVERIFY(!dc_ds1_grid(src,fs,scopes,std::span<const std::span<const double>>(gs).first(channels),25,grid->scope_samples*grid->offsets.size()-1,64));
+        const std::array<std::optional<DcStudyBias>,2> tight{bound(b[0]-1./256.,b[0]+1./256.),bound(b[1]-1./256.,b[1]+1./256.)};
+        const std::array<std::optional<DcStudyBias>,2> wide{bound(-.25,.25),bound(-.25,.25)},missing{};
+        const std::array<DcStudyImpactLimits,2> caps{{{.25,.0625,0.},{.25,.0625,0.}}};
+        const auto lim=std::span<const DcStudyImpactLimits>(caps).first(channels);
+        std::vector<DcStudyReceipt> receipts,wideReceipts,missingReceipts;
+        for(std::size_t ord=0;ord<grid->offsets.size();++ord){
+            const auto& offsets=grid->offsets[ord];
+            QCOMPARE(offsets[0],grids[0][channels==1?ord:ord/5]);
+            if(channels==2)QCOMPARE(offsets[1],grids[1][ord%5]);
+            auto y=x;
+            for(std::size_t ch=0;ch<channels;++ch)
+                for(auto i=scope[ch].begin;i<scope[ch].end;++i)
+                    if(offsets[ch]!=0.)y[ch][i]=x[ch][i]-offsets[ch]; // study-only scalar subtraction
+            const std::array<std::span<const double>,2> yp{y[0],y[1]};
+            const auto dst=std::span<const std::span<const double>>(yp).first(channels);
+            const auto narrow=dc_ds_reference(src,dst,fs,scopes,std::span<const std::optional<DcStudyBias>>(tight).first(channels),lim,true,64);
+            const auto broad=dc_ds_reference(src,dst,fs,scopes,std::span<const std::optional<DcStudyBias>>(wide).first(channels),lim,true,64);
+            const auto unknown=dc_ds_reference(src,dst,fs,scopes,std::span<const std::optional<DcStudyBias>>(missing).first(channels),lim,true,64);
+            QVERIFY(narrow&&broad&&unknown&&narrow->interval&&broad->interval);
+            double lower=0.,upper=0.,truth=0.;bool change=false,impact=true;
+            for(std::size_t ch=0;ch<channels;++ch){
+                double sum=0.,energy=0.,peak=0.;
+                for(auto i=scope[ch].begin;i<scope[ch].end;++i){
+                    const double d=y[ch][i]-x[ch][i];
+                    sum+=d;energy+=d*d;peak=std::max(peak,std::abs(d));change=change||d!=0.;
+                }
+                const auto a=energy+2.*(b[ch]-1./256.)*sum;
+                const auto c=energy+2.*(b[ch]+1./256.)*sum;
+                lower+=std::min(a,c);upper+=std::max(a,c);truth+=energy+2.*b[ch]*sum;
+                const auto& row=narrow->channels[ch];
+                QCOMPARE(row.count,scope[ch].end-scope[ch].begin);
+                QVERIFY(row.peak==*ds::exact::delta(0.,peak));
+                QVERIFY(row.square_sum==*ds::exact::mean_square_bound(energy,1));
+                QCOMPARE(row.entry_jump.has_value(),!full);QCOMPARE(row.exit_jump.has_value(),!full);
+                if(!full){
+                    QVERIFY(row.entry_jump->magnitude==endpoint(-offsets[ch])->numerator.magnitude);
+                    QVERIFY(row.exit_jump->magnitude==endpoint(offsets[ch])->numerator.magnitude);
+                    if(offsets[ch]!=0.)QVERIFY(row.entry_jump->negative!=row.exit_jump->negative);
+                }
+                const bool expected=peak<=.25&&energy<=.0625*row.count&&(full||offsets[ch]==0.);
+                QCOMPARE(row.pass,expected);impact=impact&&expected;
+            }
+            QVERIFY(narrow->interval->denominator==1&&ds::order(narrow->interval->lower,score(lower))==0&&
+                ds::order(narrow->interval->upper,score(upper))==0);
+            QVERIFY(lower<=truth&&truth<=upper);
+            QVERIFY(ds::order(broad->interval->lower,narrow->interval->lower)<=0&&
+                ds::order(broad->interval->upper,narrow->interval->upper)>=0);
+            QVERIFY(!broad->interval->upper.negative);
+            QCOMPARE(narrow->no_op,!change);QCOMPARE(narrow->impact_pass,impact);
+            if(narrow->interval->upper.negative)QVERIFY(truth<0.);
+            QCOMPARE(unknown->interval.has_value(),!change);
+            const std::array<DcStudyGate,4> gate{Gate::pass,Gate::pass,Gate::pass,impact?Gate::pass:Gate::fail};
+            receipts.push_back({ord,true,true,true,!change,gate,narrow->interval});
+            wideReceipts.push_back({ord,true,true,true,!change,gate,broad->interval});
+            auto ug=gate;ug[1]=Gate::unknown;
+            missingReceipts.push_back({ord,true,true,true,!change,ug,unknown->interval});
+            ++renders;
+        }
+        const DcStudySelectionPremises p{true,true,true,true,1};
+        const auto selected=dc_ds1_select(receipts.size(),receipts,p,25);
+        QCOMPARE(selected.winner.has_value(),full);
+        if(selected.winner){if(full)++fullWinners;else ++partialWinners;}
+        QVERIFY(!dc_ds1_select(receipts.size(),wideReceipts,p,25).winner);
+        QVERIFY(!dc_ds1_select(receipts.size(),missingReceipts,p,25).winner);
+        std::reverse(receipts.begin(),receipts.end());
+        QVERIFY(dc_ds1_select(receipts.size(),receipts,p,25).winner==selected.winner);
+        const auto count=receipts.size();receipts.pop_back();
+        QVERIFY(dc_ds1_select(count,receipts,p,25).status==Status::withhold);
+        ++requests;
+    }
+    QCOMPARE(requests,std::size_t{48});QCOMPARE(renders,std::size_t{720});
+    QCOMPARE(fullWinners,std::size_t{24});QCOMPARE(partialWinners,std::size_t{0});
+
+    // Non-dyadic DM2 endpoints retained exactly; score numerator is
+    // -5/16 with denominator 3, not a rounded 1/3.
+    DcReferenceExactSum third;QVERIFY(third.add(1.,3));QVERIFY(third.add(0.,3));QVERIFY(third.add(0.,3));
+    const auto t=dc_reference_bias_endpoint(third,0.);QVERIFY(t);
+    const std::array<double,1> a{.5},b{.25};
+    const std::array<std::span<const double>,1> aa{a},bb{b};
+    const std::array<DcStudyScope,1> full{{{0,1}}};
+    const std::array<std::optional<DcStudyBias>,1> thirds{DcStudyBias{*t,*t}};
+    const std::array<DcStudyImpactLimits,1> limits{{{1.,1.,1.}}};
+    const auto rational=dc_ds_reference(aa,bb,48000,full,thirds,limits,true,1);
+    QVERIFY(rational&&rational->interval&&rational->interval->denominator==3);
+    QVERIFY(ds::order(rational->interval->lower,score(-5./16.))==0&&ds::order(rational->interval->upper,score(-5./16.))==0);
+    const std::array<double,2> c{-0.,0.},d{0.,0.},e{.25,-.25};
+    const std::array<std::span<const double>,1> cc{c},dd{d},ee{e};
+    const std::array<DcStudyScope,1> empty{{{1,1}}},whole{{{0,2}}};
+    const std::array<std::optional<DcStudyBias>,1> missing{};
+    QVERIFY(!dc_ds_reference(cc,dd,48000,empty,missing,limits,true,2));
+    const auto bitOnly=dc_ds_reference(cc,dd,48000,whole,missing,limits,true,2);
+    QVERIFY(bitOnly&&bitOnly->no_op&&!bitOnly->bitwise_identity&&bitOnly->interval);
+    const auto cancels=dc_ds_reference(cc,ee,48000,whole,missing,limits,true,2);
+    QVERIFY(cancels&&cancels->interval&&!cancels->no_op&&ds::order(cancels->interval->upper,score(.125))==0);
+    const auto neutral=dc_ds_reference(cc,cc,48000,empty,missing,limits,true,2);
+    QVERIFY(neutral&&neutral->no_op&&neutral->channels[0].count==0&&!neutral->channels[0].entry_jump&&!neutral->channels[0].exit_jump);
+    std::atomic<bool> cancel{true};
+    QVERIFY(!dc_ds_reference(cc,cc,48000,whole,missing,limits,true,2,&cancel));
+    const DcStudySelectionPremises p{true,true,true,true,1};
+    for(unsigned i=0;i<81;++i){
+        auto code=i;std::array<Gate,4> gates{};bool fail=false,unknown=false;
+        for(auto& gate:gates){gate=static_cast<Gate>(code%3);code/=3;fail=fail||gate==Gate::fail;unknown=unknown||gate==Gate::unknown;}
+        const std::array<DcStudyReceipt,1> receipt{{{0,true,true,true,false,gates,DcStudyInterval{score(-2.),score(-1.),1}}}};
+        const auto selected=dc_ds1_select(1,receipt,p,1);
+        QVERIFY(selected.status==(fail?Status::no_certified_benefit:unknown?Status::unresolved:Status::conditional_winner));
+    }
+    qInfo("DC_DS_NATIVE requests=%llu renders=%llu full_winners=%llu partial_winners=%llu",
+        static_cast<unsigned long long>(requests),static_cast<unsigned long long>(renders),
+        static_cast<unsigned long long>(fullWinners),static_cast<unsigned long long>(partialWinners));
 }
 
 void ParametricEqTest::dcReferenceConditionalBiasInterval()
