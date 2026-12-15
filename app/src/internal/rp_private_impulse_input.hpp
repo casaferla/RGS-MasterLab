@@ -74,6 +74,10 @@ struct RpPrivateImpulseInput final {
         return true;
     };
     if(!ordered(study.records)||!ordered(study.domains))return false;
+    for(std::size_t i=0;i<study.records.size();++i){
+        if(cancel&&cancel->load(std::memory_order_acquire))return false;
+        if(study.selected[i]&&study.records[i].end-study.records[i].begin>p.max_record)return false;
+    }
     return !(cancel&&cancel->load(std::memory_order_acquire));
 }
 }
