@@ -799,16 +799,21 @@ jobs:
               if (!(Select-String -LiteralPath $report -SimpleMatch "AH_DEHUM_DECLIP_SERIAL_PROJECT_PASS rate=$rate channels=$channels" -Quiet)) { throw "AH_DEHUM_DECLIP_SERIAL_PROJECT_WITNESS_MISSING=$rate/$channels" }
                 if (!(Select-String -LiteralPath $report -SimpleMatch "AH_DECLIP_NATIVE_RECEIPT_PASS rate=$rate channels=$channels mode=0" -Quiet)) { throw "AH_DECLIP_NATIVE_RECEIPT_WITNESS_MISSING=$rate/$channels/0" }
                 if (!(Select-String -LiteralPath $report -SimpleMatch "AH_DECLIP_PRIVATE_REVIEW_PAIR_PASS rate=$rate channels=$channels mode=0" -Quiet)) { throw "AH_DECLIP_PRIVATE_REVIEW_PAIR_WITNESS_MISSING=$rate/$channels/0" }
+                if (!(Select-String -LiteralPath $report -SimpleMatch "AH_NATIVE_CLIP_PIN_PASS rate=$rate channels=$channels mode=0" -Quiet)) { throw "AH_NATIVE_CLIP_PIN_WITNESS_MISSING=$rate/$channels/0" }
               if (!(Select-String -LiteralPath $report -SimpleMatch "AH_DEHUM_DECLIP_IMPULSE_NOISE_CRACKLE_SERIAL_PROJECT_PASS rate=$rate channels=$channels" -Quiet)) { throw "AH_DEHUM_DECLIP_IMPULSE_NOISE_CRACKLE_SERIAL_PROJECT_WITNESS_MISSING=$rate/$channels" }
               foreach ($reviewMode in @(0,1,2,3,4)) {
                 if (!(Select-String -LiteralPath $report -SimpleMatch "AH_NATIVE_CLICK_REVIEW_PASS rate=$rate channels=$channels mode=$reviewMode" -Quiet)) { throw "AH_NATIVE_CLICK_REVIEW_WITNESS_MISSING=$rate/$channels/$reviewMode" }
+                if (!(Select-String -LiteralPath $report -SimpleMatch "AH_NATIVE_CLICK_PIN_PASS rate=$rate channels=$channels mode=$reviewMode" -Quiet)) { throw "AH_NATIVE_CLICK_PIN_WITNESS_MISSING=$rate/$channels/$reviewMode" }
                 if ($reviewMode -ge 1 -and !(Select-String -LiteralPath $report -SimpleMatch "AH_NATIVE_NOISE_REVIEW_PASS rate=$rate channels=$channels mode=$reviewMode" -Quiet)) { throw "AH_NATIVE_NOISE_REVIEW_WITNESS_MISSING=$rate/$channels/$reviewMode" }
+                if ($reviewMode -ge 1 -and !(Select-String -LiteralPath $report -SimpleMatch "AH_NATIVE_NOISE_PIN_PASS rate=$rate channels=$channels mode=$reviewMode" -Quiet)) { throw "AH_NATIVE_NOISE_PIN_WITNESS_MISSING=$rate/$channels/$reviewMode" }
                 if ($reviewMode -ge 3 -and !(Select-String -LiteralPath $report -SimpleMatch "AH_NATIVE_CRACKLE_REVIEW_PASS rate=$rate channels=$channels mode=$reviewMode" -Quiet)) { throw "AH_NATIVE_CRACKLE_REVIEW_WITNESS_MISSING=$rate/$channels/$reviewMode" }
+                if ($reviewMode -ge 3 -and !(Select-String -LiteralPath $report -SimpleMatch "AH_NATIVE_CRACKLE_PIN_PASS rate=$rate channels=$channels mode=$reviewMode" -Quiet)) { throw "AH_NATIVE_CRACKLE_PIN_WITNESS_MISSING=$rate/$channels/$reviewMode" }
               }
               foreach ($clipMode in @(1,2,3)) {
                 if (!(Select-String -LiteralPath $report -SimpleMatch "AH_DEHUM_DECLIP_ROUTE_PROJECT_PASS rate=$rate channels=$channels mode=$clipMode" -Quiet)) { throw "AH_DEHUM_DECLIP_ROUTE_PROJECT_WITNESS_MISSING=$rate/$channels/$clipMode" }
                 if (!(Select-String -LiteralPath $report -SimpleMatch "AH_DECLIP_NATIVE_RECEIPT_PASS rate=$rate channels=$channels mode=$clipMode" -Quiet)) { throw "AH_DECLIP_NATIVE_RECEIPT_WITNESS_MISSING=$rate/$channels/$clipMode" }
                 if (!(Select-String -LiteralPath $report -SimpleMatch "AH_DECLIP_PRIVATE_REVIEW_PAIR_PASS rate=$rate channels=$channels mode=$clipMode" -Quiet)) { throw "AH_DECLIP_PRIVATE_REVIEW_PAIR_WITNESS_MISSING=$rate/$channels/$clipMode" }
+                if (!(Select-String -LiteralPath $report -SimpleMatch "AH_NATIVE_CLIP_PIN_PASS rate=$rate channels=$channels mode=$clipMode" -Quiet)) { throw "AH_NATIVE_CLIP_PIN_WITNESS_MISSING=$rate/$channels/$clipMode" }
               }
               foreach ($mode in @('denoise','dehiss')) {
                 if (!(Select-String -LiteralPath $report -SimpleMatch "AH_DEHUM_IMPULSE_NOISE_SERIAL_PROJECT_PASS rate=$rate channels=$channels mode=$mode" -Quiet)) { throw "AH_DEHUM_IMPULSE_NOISE_SERIAL_PROJECT_WITNESS_MISSING=$rate/$channels/$mode" }
