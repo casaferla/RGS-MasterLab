@@ -1,0 +1,49 @@
+#pragma once
+#include "rp_private_impulse_resources.hpp"
+#include "rp_private_stage_pcm.hpp"
+#include <array>
+#include <bit>
+#include <cmath>
+
+namespace rgsml::app::internal {
+// Non-issuing render helper: no consent, publication or owner callback.
+// Only the typed request below can issue an appendable result.
+[[nodiscard]] inline std::shared_ptr<const render::RenderResult>
+rp_private_impulse_render(const RpPrivateImpulseInput& input,
+    const RpProductRawSession::StageScratch& scratch,std::size_t sampleCap,
+    std::size_t recordCap,const std::atomic<bool>* cancel=nullptr)
+{
+    if(!rp_private_impulse_input_valid(input,sampleCap,recordCap,cancel))return {};
+    try{
+        const auto view=input.predecessor->view();
+        const auto channels=view.format().channel_count();
+        const auto frames=static_cast<std::size_t>(view.frame_count().value());
+        const auto extra=rp_private_impulse_extra_bytes(input);
+        if(!extra)return {};
+        const auto bytes=RpProductRawSession::stage_scratch_bytes(frames,channels,*extra);
+        if(!bytes||!scratch.covers(frames,channels)||scratch.bytes()<*bytes||
+           rp_native_view_digest(view,cancel)!=std::optional<RpNativePcmDigest>{input.digest})return {};
+        std::array<std::span<const double>,2> planes{};
+        for(std::size_t ch=0;ch<channels;++ch){
+            const auto plane=view.channel(ch);
+            if(!plane)return {};
+            planes[ch]=*plane.value();
+        }
+        const auto& study=*input.study;
+        auto pcm=dsp::internal::impulse_reference_crop(
+            std::span<const std::span<const double>>(planes).first(channels),
+            static_cast<double>(view.format().sample_rate().value()),study.records,study.domains,
+            study.selected,study.parameters,0,static_cast<std::int64_t>(frames),cancel);
+        if(!pcm||pcm->size()!=channels)return {};
+        std::array<std::span<const double>,2> output{};
+        for(std::size_t ch=0;ch<channels;++ch){
+            if((*pcm)[ch].size()!=frames)return {};
+            output[ch]=(*pcm)[ch];
+        }
+        const auto out=std::span<const std::span<const double>>(output).first(channels);
+        const auto digest=rp_native_planar_pcm_sha256_v1(out,cancel);
+        if(!digest||*digest==input.digest)return {};
+        return rp_private_stage_carrier(scratch,*input.predecessor,out,*digest,cancel);
+    }catch(...){return {};}
+}
+}
