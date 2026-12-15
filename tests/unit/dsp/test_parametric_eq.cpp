@@ -28,6 +28,7 @@
 #include "../../../dsp/src/internal/dehum_robust_interval.hpp"
 #include "../../../dsp/src/internal/noise_reference_grid.hpp"
 #include "../../../dsp/src/internal/noise_reference_kernel.hpp"
+#include "../../../dsp/src/internal/noise_reference_bank.hpp"
 #include "../../../dsp/src/internal/impulse_reference_ls.hpp"
 #include "../../../dsp/src/internal/impulse_reference_kernel.hpp"
 #include "../../../dsp/src/internal/declip_checked_rn.hpp"
@@ -160,6 +161,7 @@ private slots:
     void declipContextPrerequisitesReference();
     void declipPostfitReference();
     void declipCrossReferenceConsolidation();
+    void noiseBankUncertaintyReference();
     void multibandEqCapacityAndCascadeEquivalence();
     void routingAndMidSideMath();
     void canonicalChunkSizesInvariance();
@@ -175,6 +177,126 @@ private slots:
 
 
 
+
+void ParametricEqTest::noiseBankUncertaintyReference()
+{
+    using namespace rgsml::dsp::internal;
+    namespace impact=dehum_impact_exact_detail;
+    const std::array<std::size_t,3> lengths{1,2,4};
+    const NoiseBankBudget generous{10000,10000,100000};
+    std::size_t geometryCases=0;
+    for(std::int64_t window:{4,8,12,16}){
+        for(std::int64_t frames=1;frames<=30;++frames){
+            for(std::int64_t split=1;split<frames;++split){
+                const std::array<NoiseBankSupport,2> supports{{{0,split},{split,frames}}};
+                std::vector<NoiseBankCoordinate> expected;
+                std::size_t contributions=0;
+                // Enumerate each native frame rather than the count formula.
+                for(std::size_t s=0;s<supports.size();++s)
+                    for(std::int64_t start=supports[s].begin;start<supports[s].end;++start){
+                        if(start%(window/4)!=0)continue;
+                        for(const auto length:lengths){
+                            bool valid=true;
+                            for(std::size_t j=0;j<length;++j)
+                                if(start+static_cast<std::int64_t>(j)*(window/4)+window>supports[s].end)valid=false;
+                            if(valid){expected.push_back({s,start,length});contributions+=length;}
+                        }
+                    }
+                const auto plan=noise_nb1_plan(frames,window,supports,lengths,generous);
+                QVERIFY(plan&&plan->coordinates==expected);
+                QCOMPARE(plan->counts.profiles,expected.size());
+                QCOMPARE(plan->counts.contributions,contributions);
+                const auto bins=expected.size()*static_cast<std::size_t>(window/2+1);
+                QCOMPARE(plan->counts.bins,bins);
+                if(expected.size()>1){
+                    auto caps=generous;caps.profiles=expected.size()-1;
+                    QVERIFY(!noise_nb1_plan(frames,window,supports,lengths,caps));
+                }
+                if(contributions>1){
+                    auto caps=generous;caps.contributions=contributions-1;
+                    QVERIFY(!noise_nb1_plan(frames,window,supports,lengths,caps));
+                }
+                if(bins>1){
+                    auto caps=generous;caps.bins=bins-1;
+                    QVERIFY(!noise_nb1_plan(frames,window,supports,lengths,caps));
+                }
+                ++geometryCases;
+            }
+        }
+    }
+    QCOMPARE(geometryCases,std::size_t{1740});
+    const std::array<NoiseBankSupport,2> supports{{{0,8},{8,16}}};
+    const std::array<std::size_t,2> runs{1,3};
+    const std::array<double,16> left{0.,.125,.25,.125,0.,-.125,-.25,-.125,
+        0.,.125,.25,.125,0.,-.125,-.25,-.125};
+    const std::array<double,16> right{.25,0.,-.25,0.,.25,0.,-.25,0.,.25,0.,-.25,0.,.25,0.,-.25,0.};
+    const std::array<std::span<const double>,2> planes{left,right};
+    std::size_t nativeCases=0;
+    for(const double rate:{44100.,48000.,88200.,96000.,176400.,192000.}){
+        for(const std::size_t channels:{1U,2U}){
+            const auto tap=std::span<const std::span<const double>>{planes}.first(channels);
+            const auto bank=noise_nb1_reference(tap,rate,4,supports,runs,generous,4,16*channels);
+            QVERIFY(bank&&bank->profiles.size()==bank->plan.coordinates.size());
+            QCOMPARE(bank->profiles.size(),std::size_t{16});
+            for(std::size_t j=0;j<bank->profiles.size();++j){
+                const auto& coord=bank->plan.coordinates[j];
+                std::vector<std::int64_t> starts;
+                for(std::size_t k=0;k<coord.run_length;++k)
+                    starts.push_back(coord.start+static_cast<std::int64_t>(k));
+                const auto support=supports[coord.support_ordinal];
+                const auto reference=noise_reference_profile(tap,rate,4,support.begin,support.end,starts,4);
+                QVERIFY(reference&&*reference==bank->profiles[j]);
+            }
+            // Denoise and Dehiss reuse the same bank; neutral identity
+            // remains the existing NK1 path, not a new DSP implementation.
+            for(const auto band:{std::optional<NoiseReferenceBand>{},std::optional<NoiseReferenceBand>{{1000.,2000.}}}){
+                const auto neutral=noise_reference_crop(tap,rate,4,bank->profiles.front(),1.,band,0,16,4);
+                QVERIFY(neutral&&neutral->size()==channels);
+                for(std::size_t ch=0;ch<channels;++ch)
+                    for(std::size_t j=0;j<16;++j)
+                        QVERIFY(std::bit_cast<std::uint64_t>((*neutral)[ch][j])==std::bit_cast<std::uint64_t>(tap[ch][j]));
+            }
+            ++nativeCases;
+        }
+    }
+    QCOMPARE(nativeCases,std::size_t{12});
+    const std::array<NoiseBankSupport,1> shortSupport{{{0,2}}};
+    const auto empty=noise_nb1_reference(planes,48000.,4,shortSupport,runs,generous,4,32);
+    QVERIFY(empty&&empty->profiles.empty()&&empty->plan.counts.profiles==0U);
+    auto bad=right;bad.back()=std::numeric_limits<double>::quiet_NaN();
+    const std::array<std::span<const double>,2> invalid{left,bad};
+    QVERIFY(!noise_nb1_reference(invalid,48000.,4,shortSupport,runs,generous,4,32));
+    const std::array<NoiseBankSupport,2> overlap{{{0,9},{8,16}}};
+    QVERIFY(!noise_nb1_plan(16,4,overlap,runs,generous));
+    const std::array<std::size_t,2> duplicate{1,1};
+    QVERIFY(!noise_nb1_plan(16,4,supports,duplicate,generous));
+    std::atomic<bool> cancel{true};
+    QVERIFY(!noise_nb1_reference(planes,48000.,4,supports,runs,generous,4,32,&cancel));
+    QVERIFY(!noise_nb1_reference(planes,48000.,4,supports,runs,generous,4,31));
+    // Independent small dyadic interval oracle and widened uncertainty.
+    std::size_t boundCases=0;
+    for(int l=0;l<=8;++l)for(int u=l;u<=8;++u)for(int b=0;b<=8;++b){
+        const auto bounds=noise_nb2_energy_reference({l/8.,u/8.,b/8.},true);
+        const double lower=std::max(0.,(l-b)/8.),upper=(u+b)/8.;
+        const auto exactLow=impact::mean_square_bound(lower*lower,1);
+        const auto exactHigh=impact::mean_square_bound(upper*upper,1);
+        QVERIFY(bounds&&exactLow&&exactHigh&&bounds->lower==*exactLow&&bounds->upper==*exactHigh);
+        const auto widened=noise_nb2_energy_reference({l/8.,u/8.,(b+1)/8.},true);
+        QVERIFY(widened&&impact::compare(widened->lower,bounds->lower)<=0&&impact::compare(widened->upper,bounds->upper)>=0);
+        ++boundCases;
+    }
+    QCOMPARE(boundCases,std::size_t{405});
+    const auto tiny=std::numeric_limits<double>::denorm_min();
+    const auto tinyBounds=noise_nb2_energy_reference({tiny,tiny,0.},true);
+    impact::Energy one{};one[0]=1;
+    QVERIFY(tinyBounds&&tinyBounds->lower==one&&tinyBounds->upper==one);
+    const auto maxFinite=(std::numeric_limits<double>::max)();
+    const auto huge=noise_nb2_energy_reference({maxFinite,maxFinite,maxFinite},true);
+    QVERIFY(huge&&huge->lower==impact::Energy{}&&impact::compare(huge->upper,impact::Energy{})>0);
+    QVERIFY(!noise_nb2_energy_reference({0.,0.,0.},false));
+    QVERIFY(!noise_nb2_energy_reference({1.,0.,0.},true));
+    QVERIFY(!noise_nb2_energy_reference({0.,1.,-.125},true));
+}
 
 void ParametricEqTest::declipCrossReferenceConsolidation()
 {
