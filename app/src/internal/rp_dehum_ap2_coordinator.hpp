@@ -160,7 +160,9 @@ public:
                     clear();state_=State::stale;
                  }else{
                     offerLifetime_=std::make_shared<const OfferLifetime>();
-                    completed_=std::move(pair);request_.reset();cancel_.reset();state_=State::ready;
+                    // Retain the exact already-leased GQ request for a future
+                    // separately admitted private stage, never regenerate a plan.
+                    completed_=std::move(pair);cancel_.reset();state_=State::ready;
                 }
             }catch(...){
                 const auto terminal=state_;clear();
