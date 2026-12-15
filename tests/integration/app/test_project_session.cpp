@@ -14428,6 +14428,24 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                         else QVERIFY(!changed);
                     }
                 }
+                std::array<std::span<const double>,2> cracklePlanes{};
+                for(std::size_t ch=0;ch<channels;++ch){
+                    const auto plane=cracklePrior.channel(ch);
+                    QVERIFY(plane);
+                    cracklePlanes[ch]=*plane.value();
+                }
+                const auto directCrackle=impulse_reference_crop(
+                    std::span<const std::span<const double>>(cracklePlanes).first(channels),
+                    static_cast<double>(fs),crackleStudy->records,crackleStudy->domains,
+                    crackleStudy->selected,crackleStudy->parameters,0,n);
+                QVERIFY(directCrackle&&directCrackle->size()==channels);
+                for(std::size_t ch=0;ch<channels;++ch){
+                    const auto actual=crackleActual.channel(ch);
+                    QVERIFY(actual&&(*directCrackle)[ch].size()==frames);
+                    for(std::size_t i=0;i<frames;++i)
+                        QVERIFY(std::bit_cast<std::uint64_t>((*actual.value())[i])==
+                            std::bit_cast<std::uint64_t>((*directCrackle)[ch][i]));
+                }
                 auto crackleReview=impulseReview;
                 auto crackleStage=impulseStage;
                 const RpPrivateImpulseStageAuthority acceptCrackle=[&](const auto& actual)
