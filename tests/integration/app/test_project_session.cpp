@@ -14044,6 +14044,86 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
     QCOMPARE(session.previewController->preview_status(),priorStatus);
     QCOMPARE(session.project.status_text(),projectStatus);
     QCOMPARE(resources.outstanding(),liveCharges);
+    // Independently admitted second actual module. This is a private
+    // fixture study, not a detector, certified benefit or Product order.
+    {
+        const Serial::Intent impulseIntent=std::make_shared<const int>(2);
+        const auto serialPlan=Serial::Plan::make({intent,impulseIntent},2);
+        auto serial=Serial::capture(selector,source,fanout,gq.revision(),serialPlan,
+            [&](const Serial::Plan& p,const Serial::Root& r){
+                return &p==serialPlan.get()&&r.predecessor()==prepared;
+            });
+        QVERIFY(serial);
+        const auto first=serial->prefix();
+        QVERIFY(first&&serial->append_dehum(*first,intent,stage,
+            [&](const Serial::Intent& i,const Stage::StagePin& receipt){
+                return Serial::Plan::same_intent(i,intent)&&receipt.carrier()==staged->carrier();
+            }));
+        const auto intermediate=serial->prefix();
+        QVERIFY(intermediate&&intermediate->count()==1U&&!serial->complete());
+        const auto tap=serial->capture_downstream_tap(*intermediate,impulseIntent);
+        QVERIFY(tap&&tap->carrier()==staged->carrier());
+        const auto study=std::make_shared<const RpPrivateImpulseStudy>(RpPrivateImpulseStudy{
+            {{0,n/2,n/2+1}},{{0,n/2-16,n/2+17}},{1U},
+            {2,12,2,4,8,1e-4,1e-10,128,10000,true}});
+        std::shared_ptr<const void> renderGrant=std::make_shared<const int>(3);
+        std::shared_ptr<const void> reviewGrant=std::make_shared<const int>(4);
+        const RpPrivateImpulseInputAuthority inputAuthority=[&](const RpPrivateImpulseInput& input)
+            ->std::weak_ptr<const void>{
+            if(input.plan!=serialPlan||input.ordinal!=1U||
+               !Serial::Plan::same_intent(input.intent,impulseIntent)||
+               input.predecessor!=intermediate->carrier()||input.digest!=intermediate->digest()||
+               !input.study||input.study.get()==study.get()||
+               input.study->records.size()!=1U||input.study->records[0].begin!=n/2)return {};
+            return renderGrant;
+        };
+        const auto prepareImpulse=[&](std::size_t sampleCap,std::size_t recordCap,
+            const RpPrivateImpulseInputAuthority& admit){
+            const auto observation=sample();
+            return serial->prepare_impulse(*tap,study,resources,sampleCap,recordCap,
+                observation,now,Stage::Profile::balanced,admit);
+        };
+        auto request=prepareImpulse(channels*frames,1U,inputAuthority);
+        QVERIFY(request);
+        QVERIFY(!request->build()); // owner is not a worker
+        auto work=std::async(std::launch::async,[request]{return request->build();});
+        const auto result=work.get();
+        QVERIFY(result&&result->candidate()&&result->candidate()!=intermediate->carrier());
+        QVERIFY(result->input().predecessor==intermediate->carrier()&&
+            result->input().digest==intermediate->digest()&&result->digest()!=intermediate->digest());
+        QVERIFY(rp_native_view_digest(result->candidate()->view())==result->digest());
+        ImpulseReviewPremises impulseReview{};
+        impulseReview.complete=impulseReview.current=impulseReview.exact_binding=impulseReview.policy=true;
+        impulseReview.candidate_present=impulseReview.actual_private_render_verified=true;
+        impulseReview.private_render_authorized=impulseReview.review_authorized=true;
+        impulseReview.gates.fill(ImpulseSelectionGate::pass);
+        impulseReview.risk=ImpulseReviewRisk::bounded;
+        impulseReview.exact_human_intent=true;
+        ImpulseReviewStagePremises impulseStage{true,true,true,true,true,ImpulseReviewDecision::accept};
+        const RpPrivateImpulseStageAuthority acceptImpulse=[&](const auto& actual)
+            ->std::optional<RpPrivateImpulseApproval>{
+            if(actual!=result)return {};
+            return RpPrivateImpulseApproval{actual,reviewGrant,ImpulseReviewRoute::explicit_intent,
+                impulseReview,impulseStage};
+        };
+        QVERIFY(serial->append_impulse(*tap,request,result,acceptImpulse));
+        const auto two=serial->complete();
+        QVERIFY(two&&two->count()==2U&&two->carrier()==result->candidate()&&
+            two->digest()==result->digest()&&!serial->downstream_tap_current(*tap));
+        QVERIFY(Commit::preflight_serial_project(session.project,*serial,*two));
+        QVERIFY(!Commit::preflight_serial_project(session.project,*serial,*intermediate));
+        QVERIFY(selector.prepared_realization_snapshot()==prepared&&
+            selector.processed_realization_snapshot()==processed&&selector.raw_source_snapshot()->pcm==raw->pcm);
+        QCOMPARE(rp_native_pcm_sha256_v1(prepared->view()),beforeDigest);
+        QCOMPARE(rp_native_pcm_sha256_v1(raw->pcm->view()),rawDigest);
+        QCOMPARE(fanout.current_owner_snapshot()->epoch,epoch->epoch);
+        QCOMPARE(session.previewController->preview_generation(),previewGeneration);
+        QCOMPARE(projectSignals.count(),0);
+        QCOMPARE(selectorSignals.count(),0);
+        QCOMPARE(previewSignals.count(),0);
+    }
+    (void)resources.collect();
+    QCOMPARE(resources.outstanding(),liveCharges);
     // The full Project preflight may not dispatch from a worker thread.
     auto foreignThread=std::async(std::launch::async,[&]{
         return static_cast<bool>(Commit::preflight_serial_project(session.project,*chain,*closed));
