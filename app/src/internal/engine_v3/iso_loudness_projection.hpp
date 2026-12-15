@@ -25,6 +25,21 @@ namespace rgsml::app::l3_automatch::engine_v3 {
     return value;
 }
 inline constexpr double iso_loudness_tolerance_lu=0.05;
+// Headroom-aware research radius, using only the admitted anchor's
+// measured linear peak. This is a probe proposal, not peak admission:
+// compressor and other nonlinearity still require actual native gates.
+// Half the measured dB margin, with a small charged exploratory floor;
+// never enlarge the original radius. A zero/negative margin uses the
+// floor and may be refused by the unchanged native protections.
+[[nodiscard]] inline std::optional<double> iso_headroom_gain_radius(
+    double original,std::optional<double> peak,double ceiling_db) {
+    if(!std::isfinite(original)||original<=0.0||!peak||
+       !std::isfinite(*peak)||*peak<=0.0||!std::isfinite(ceiling_db))return {};
+    const auto margin=ceiling_db-20.0*std::log10(*peak);
+    if(!std::isfinite(margin))return {};
+    return (std::min)(original,(std::max)(0.05,0.5*margin));
+}
+
 [[nodiscard]] inline bool iso_level_within(std::optional<double> measured,double target) {
     return measured&&std::isfinite(*measured)&&std::isfinite(target)&&
         std::abs(*measured-target)<=iso_loudness_tolerance_lu;
