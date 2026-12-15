@@ -64,7 +64,7 @@ FocusScope {
             ? "Review removal of all " + root.fullName + " interventions (" + root.reviewCount + ")" : ""
         onDirectActivated: root.requestFamilyReview()
         accentColor: root.moduleTint
-        prominent: root.centerText.length > 0
+        prominent: root.glyph === "adaptive-brain" || root.centerText.length > 0
         editable: false
         endpointAvailable: false
         breathingEnabled: root.processing

@@ -1195,7 +1195,8 @@ ApplicationWindow {
                 stepSize: 1
                 selectionMode: amountControl.buttonMode
                 directEndpoint: amountControl.directMode
-                endpointGlyph: amountControl.amountIndex >= 1 && amountControl.amountIndex <= 4
+                endpointGlyph: amountControl.amountIndex === 0 ? "adaptive-brain"
+                    : amountControl.amountIndex >= 1 && amountControl.amountIndex <= 4
                     ? ["am-tonal","am-dynamics","am-stereo","am-loudness"][amountControl.amountIndex-1] : ""
                 selectionOn: amountControl.endpointOn
                 selectionMixed: amountControl.endpointMixed
@@ -1245,7 +1246,7 @@ ApplicationWindow {
                     amountControl.amountStore.setAmountValue(amountControl.amountIndex, nextValue)
                 }
                 Accessible.name: amountControl.directMode
-                    ? amountControl.amountLabel + " AutoMatch, " + knobItem.endpointDisplayText
+                    ? (amountControl.amountIndex === 0 ? "AutoMatch" : amountControl.amountLabel + " AutoMatch") + ", " + knobItem.endpointDisplayText
                     : amountControl.amountLabel + (amountControl.buttonMode
                     ? (amountControl.endpointMixed ? " partially selected" : amountControl.endpointOn ? " selected" : " not selected")
                     : " match amount")
@@ -3327,7 +3328,7 @@ ApplicationWindow {
                                         hue: root.accent
                                         amountIndex: 0
                                         knobName: "totalMatchAmountKnob"
-                                        amountLabel: adaptiveContextWorkspace.directMatching ? "Total" : "Total Match"
+                                        amountLabel: adaptiveContextWorkspace.directMatching ? "AutoMatch" : "Total Match"
                                         labelAbove: false
                                         dialSize: adaptiveContextWorkspace.directMatching ? adaptiveContextWorkspace.commonMainDiameter : 66
                                         boxWidth: adaptiveContextWorkspace.directMatching ? adaptiveContextWorkspace.commonMainWidth : 62
@@ -3741,7 +3742,7 @@ ApplicationWindow {
                                         objectName: "autoHealStart"
                                         property string text: "AutoHeal"
                                         label: text
-                                        centerText: "AH"
+                                        glyph: "adaptive-brain"
                                         fullName: "AutoHeal — not available yet"
                                         moduleTint: workspaceAccentTheme.rpPrimary
                                         breath: root.autoHealBreath
