@@ -237,7 +237,11 @@ private:
                    !entry.live())return false;
                 carrier=entry.output;digest=entry.output_digest;
             }
-            if(revoked_||stopped(cancel)||!root_current())return false;
+            // A stage callback may have invalidated the separately
+            // admitted plan. Recheck that authority before the final
+            // non-callback structural/root pass.
+            if(revoked_||stopped(cancel)||!root_current()||
+               !authority_(*plan_,root_)||revoked_||!root_current())return false;
             for(const auto& entry:entries_)if(!entry.structural())return false;
             return !revoked_&&!stopped(cancel)&&root_current();
         }catch(...){return false;}
