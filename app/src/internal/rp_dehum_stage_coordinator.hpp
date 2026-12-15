@@ -160,6 +160,13 @@ public:
     }
 private:
     friend class RpPrivateSerialClosure;
+    // Non-callback structural check for the final pass after an external
+    // policy callback. It is not a replacement for live revalidation.
+    [[nodiscard]] bool stage_pin_structurally_live(const StagePin& pin)const noexcept{
+        return owner()&&!checking_&&!revoked_&&state_==State::ready&&generation_&&
+            pin.generation_.lock()==generation_&&completed_==pin.carrier_&&request_&&
+            request_->predecessor()==pin.predecessor_;
+    }
     std::shared_ptr<const void> ownerLifetime_=std::make_shared<const int>(0);
     struct Scope final{bool& flag;explicit Scope(bool& f):flag(f){flag=true;}~Scope(){flag=false;}};
     RpDehumReviewDecision* decision_;
