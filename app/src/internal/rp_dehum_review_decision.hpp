@@ -59,6 +59,9 @@ private:
     friend class RpDehumStageCoordinator;
     // Liveness is distinct from review authority and the AP2 offer.
     std::shared_ptr<const void> decisionLifetime_=std::make_shared<const int>(0);
+    [[nodiscard]] RpProductRawSession* stage_resources()const noexcept{
+        return owner()&&!apLifetime_.expired()?&ap_->resources_:nullptr;
+    }
     struct StageOrigin final {
         AP2::TransportInput pin;
         std::shared_ptr<const RpDehumAP2Request> request;
