@@ -14413,6 +14413,21 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                 QVERIFY(crackleResult->input().predecessor==three->carrier()&&
                     crackleResult->input().digest==three->digest()&&
                     rp_native_view_digest(crackleResult->candidate()->view())==crackleResult->digest());
+                auto crackleDuplicate=std::async(std::launch::async,[crackleRequest]{return crackleRequest->build();});
+                QVERIFY(!crackleDuplicate.get());
+                const auto cracklePrior=three->carrier()->view();
+                const auto crackleActual=crackleResult->candidate()->view();
+                for(std::size_t ch=0;ch<channels;++ch){
+                    const auto a=cracklePrior.channel(ch),b=crackleActual.channel(ch);
+                    QVERIFY(a&&b&&a.value()->size()==frames&&b.value()->size()==frames);
+                    for(std::size_t i=0;i<frames;++i){
+                        const auto changed=std::bit_cast<std::uint64_t>((*a.value())[i])!=
+                            std::bit_cast<std::uint64_t>((*b.value())[i]);
+                        if(ch==0U&&(i==static_cast<std::size_t>(k)||i==static_cast<std::size_t>(k+2)))
+                            QVERIFY(changed);
+                        else QVERIFY(!changed);
+                    }
+                }
                 auto crackleReview=impulseReview;
                 auto crackleStage=impulseStage;
                 const RpPrivateImpulseStageAuthority acceptCrackle=[&](const auto& actual)
