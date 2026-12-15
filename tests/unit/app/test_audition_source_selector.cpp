@@ -2969,7 +2969,8 @@ void AuditionSourceSelectorTest::rpDehumPartialOwnerMatrix()
     review.private_render_verified=review.review_authorized=true;
     review.independent_risk_policy=review.risk_admissible=true;
     review.technical=review.spectral=review.local=true;
-    review.exact_human_intent=review.independent_impact_policy=review.impact=true;
+    review.exact_human_intent=review.independent_impact_policy=true;
+    review.impact=true;
     const DehumAP2ImpactPolicy impactPolicy{true,{{frames,frames,1.,1.}},1.,1,2*channels*frames};
     AP2 ap{selector,source,fanout,resources};
     const auto apSample=sample();
