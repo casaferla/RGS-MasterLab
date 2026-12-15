@@ -2816,6 +2816,17 @@ void AuditionSourceSelectorTest::rpDehumH1AsyncStereoLifecycle()
         QVERIFY(projected&&projected->position.value()==47&&projected->duration->value()==100&&
             projected->loop==range(40,60));
         QVERIFY(!Finite::project_source(localDisplay,range(90,110),range(0,100)));
+        const auto cropMap=RpPairedSourceCrop::make(range(40,60),range(0,100));
+        QVERIFY(cropMap&&cropMap->local_seek(core::FrameIndex{40})==core::FrameIndex{0});
+        QVERIFY(cropMap->local_seek(core::FrameIndex{59})==core::FrameIndex{19});
+        QVERIFY(!cropMap->local_seek(core::FrameIndex{39})&&!cropMap->local_seek(core::FrameIndex{60}));
+        auto wrongDomain=localDisplay;
+        wrongDomain.audibleRealization.phase=core::AudibleHandoffPhase::NEW;
+        QVERIFY(!cropMap->project(wrongDomain));
+        wrongDomain=localDisplay;wrongDomain.loop=range(1,20);
+        QVERIFY(!cropMap->project(wrongDomain));
+        wrongDomain=localDisplay;wrongDomain.position=core::FrameIndex{21};
+        QVERIFY(!cropMap->project(wrongDomain));
         QVERIFY(finite.bind_loop_controls());
         QVERIFY(transport.paired_audition_active()&&transport.can_play());
         QVERIFY(!transport.stop_and_clear());
