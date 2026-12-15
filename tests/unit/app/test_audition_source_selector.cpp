@@ -3385,7 +3385,18 @@ void AuditionSourceSelectorTest::rpDehumPartialOwnerMatrix()
     QVERIFY(replaced.record(*offer,Choice::accept,true,reviewCurrent));
     Stage replacementStage{replaced,resources};
     QVERIFY(launchStage(replacementStage,true,true,channels*frames,stageCurrent));
+    using Serial=RpPrivateSerialClosure;
+    const Serial::Intent replacementIntent=std::make_shared<const int>(5);
+    const auto replacementPlan=Serial::Plan::make({replacementIntent},1);
+    auto replacementChain=Serial::capture(selector,source,fanout,gq.revision(),replacementPlan,
+        [&](const Serial::Plan& p,const Serial::Root& r){
+            return &p==replacementPlan.get()&&r.predecessor()==prepared;
+        });
+    QVERIFY(replacementChain);
+    const auto replacementPrefix=replacementChain->prefix();
+    QVERIFY(replacementPrefix);
     source.selectSource(QUrl::fromLocalFile(path));
+    QVERIFY(!replacementChain->prefix_current(*replacementPrefix)&&!replacementChain->prefix());
     QVERIFY(!replaced.current()&&!ap.current_offer()&&!replacementStage.current_pcm());
     QTRY_VERIFY((replacementStage.poll(true),!replacementStage.busy()));
     QVERIFY(replacementStage.state()==Stage::State::stale&&!replacementStage.current_pcm());
@@ -3394,6 +3405,7 @@ void AuditionSourceSelectorTest::rpDehumPartialOwnerMatrix()
     qInfo("AH_DEHUM_PARTIAL_OWNER_PASS rate=%d channels=%d",nativeRate,nativeChannels);
     qInfo("AH_DEHUM_CA2_CA3_PREFLIGHT_PASS rate=%d channels=%d",nativeRate,nativeChannels);
     qInfo("AH_DEHUM_PRIVATE_STAGE_PASS rate=%d channels=%d",nativeRate,nativeChannels);
+    qInfo("AH_DEHUM_SERIAL_CLOSURE_PASS rate=%d channels=%d",nativeRate,nativeChannels);
 }
 
 void AuditionSourceSelectorTest::rpDehumScratchSharesExistingLedger()
