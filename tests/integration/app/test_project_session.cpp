@@ -14113,6 +14113,21 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
     QVERIFY(!Commit::preflight_serial_project(session.project,*chain,*closed));
     session.previewController->set_snapshot_provider(realProvider);
     QVERIFY(Commit::preflight_serial_project(session.project,*chain,*closed));
+    // A replaced provider is a new binding even if it supplies the
+    // same physical PREPARED pointer; do not infer owner continuity.
+    session.previewController->set_snapshot_provider([&]{
+        session.previewController->set_snapshot_provider(realProvider);
+        return prepared;
+    });
+    QVERIFY(!Commit::preflight_serial_project(session.project,*chain,*closed));
+    QVERIFY(Commit::preflight_serial_project(session.project,*chain,*closed));
+    session.project.set_private_canonical_epoch_probe([&](std::uint64_t e){
+        session.previewController->set_snapshot_provider(realProvider);
+        return realProbe(e);
+    });
+    QVERIFY(!Commit::preflight_serial_project(session.project,*chain,*closed));
+    session.project.set_private_canonical_epoch_probe(realProbe);
+    QVERIFY(Commit::preflight_serial_project(session.project,*chain,*closed));
     qInfo("AH_DEHUM_SERIAL_PROJECT_PASS rate=%d channels=%d",nativeRate,nativeChannels);
 }
 
