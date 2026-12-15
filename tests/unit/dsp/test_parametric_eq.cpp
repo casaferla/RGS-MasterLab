@@ -28,6 +28,7 @@
 #include "../../../dsp/src/internal/dehum_reference_qo_bound.hpp"
 #include "../../../app/src/internal/rp_dehum_gq_reference.hpp"
 #include "../../../app/src/internal/rp_dehum_gq_review_receipt.hpp"
+#include "../../../app/src/internal/rp_dehum_gq_classified_pair.hpp"
 #include "../../../analysis/src/internal/dehum_he1_reference.hpp"
 #include "../../../dsp/src/internal/dehum_robust_interval.hpp"
 #include "../../../dsp/src/internal/noise_reference_grid.hpp"
@@ -143,6 +144,7 @@ private slots:
     void dehumReferenceGQ2NativeMatrix();
     void dehumReferenceGQNominalEvaluation();
     void dehumReferenceGQConditionalEvaluation();
+    void dehumReferenceClassifiedPair();
     void dehumReferenceQORestrictedSearch();
     void dehumReferenceQOTransferBound();
     void dcReferenceExactContributionReducer();
@@ -2809,6 +2811,116 @@ void ParametricEqTest::dehumReferenceQORestrictedSearch()
     QVERIFY(!dehum_qo_reference_search(5,5,all,interrupt,missing,&cancel));
     const auto empty=dehum_qo_reference_search(0,1,all,equal,missing);
     QVERIFY(empty&&!empty->winner&&empty->evaluated.empty()&&empty->pruned.empty());
+}
+
+void ParametricEqTest::dehumReferenceClassifiedPair()
+{
+    using namespace rgsml::dsp;
+    using namespace rgsml::dsp::internal;
+    using namespace rgsml::app::internal;
+    using Route=DehumReferenceReviewRoute;
+    constexpr std::size_t n=256;
+    const auto bits=[](double a,double b){return std::bit_cast<std::uint64_t>(a)==std::bit_cast<std::uint64_t>(b);};
+    const std::array<double,3> f{49.,50.,51.},amplitude{0.,2.,0.},zero{};
+    const std::array<DehumReferenceSeriesInput,1> series{{{amplitude,zero}}};
+    const DehumReferenceSearchBudget budget{{100,4,1,1,3,3,3},{12,0,0,0,0,0,0}};
+    const std::array<DehumReferenceBranch,1> branches{{
+        {std::nullopt,2,1,{{EqFilterType::NOTCH,20.,{}}},
+         {EqRouting::STEREO},{{n,16,n-16,8,8}}}}};
+    const auto pass=[](const auto&,auto,auto)->std::optional<DehumGQStudyGates>{
+        return DehumGQStudyGates{true,true,true};
+    };
+    const DehumGQStudyPremises admitted{true,true,true,true,true};
+    std::atomic<bool> cancel{true};
+    std::size_t configurations=0,certified=0,intent=0;
+    for(std::uint64_t fs:{44100ULL,48000ULL,88200ULL,96000ULL,176400ULL,192000ULL})
+      for(std::size_t channels:{1U,2U}){
+        std::array<double,n> left{},right{};
+        for(std::size_t i=0;i<n;++i){
+            left[i]=.25*std::sin(2.*std::numbers::pi_v<double>*50.*static_cast<double>(i)/static_cast<double>(fs));
+            right[i]=left[i]*.5;
+        }
+        left[0]=-0.;right[0]=-0.;
+        const std::array<std::span<const double>,2> planes{left,right};
+        const auto source=std::span<const std::span<const double>>{planes}.first(channels);
+        const auto he=dehum_reference_compose_he2(f,series,1,1,fs,1,budget);
+        QVERIFY(he);
+        const auto layout=channels==1?audio::ChannelLayout::MONO_C:audio::ChannelLayout::STEREO_LR;
+        const auto search=dehum_reference_compose_gh(*he,branches,fs,layout,n);
+        QVERIFY(search&&search->plans.size()==3U);
+        const auto study=dehum_gq_reference_conditional_study(*search,source,source,fs,0.,3*n*channels,admitted,pass);
+        QVERIFY(study&&study->selection.winner_ordinal);
+        const auto ordinal=*study->selection.winner_ordinal;
+        const auto rendered=dehum_gq_reference_rematerialize(*search,*study,ordinal,source,fs,true,true,n*channels);
+        QVERIFY(rendered);
+        std::array<std::span<const double>,2> outputs{};
+        for(std::size_t ch=0;ch<channels;++ch)outputs[ch]=(*rendered)[ch];
+        const auto candidate=std::span<const std::span<const double>>{outputs}.first(channels);
+        DehumReferenceReviewPremises p{};
+        p.complete=p.current=p.exact_binding=p.candidate_present=true;
+        p.private_render_verified=p.review_authorized=true;
+        p.independent_risk_policy=p.risk_admissible=true;
+        p.technical=p.spectral=p.local=true;
+        p.certified_selector_winner=p.independent_causal_evidence=true;
+        p.certified_upper=study->receipts[ordinal].certified_upper;
+        const auto cap=2*n*channels;
+        const auto make=[&](const auto& bank,Route route,const auto& premises,
+            std::span<const std::span<const double>> a,std::span<const std::span<const double>> b,
+            bool bound,bool authorized,double gain,std::size_t work,const std::atomic<bool>* stop=nullptr){
+            return dehum_gq_reference_classified_pair(*search,bank,ordinal,route,premises,a,b,fs,
+                bound,authorized,20,20,gain,work,stop);
+        };
+        const auto pair=make(*study,Route::certified,p,source,candidate,true,true,.5,cap);
+        QVERIFY(pair&&pair->ordinal==ordinal&&pair->route==Route::certified);
+        QVERIFY(pair->source_digest==study->input_digest&&pair->candidate_digest==study->candidate_digests[ordinal]);
+        QCOMPARE(pair->pair.begin,std::size_t{0});QCOMPARE(pair->pair.end,n);
+        QCOMPARE(pair->pair.native_rate,fs);QCOMPARE(pair->pair.common_gain,.5);
+        for(std::size_t ch=0;ch<channels;++ch)for(std::size_t i=0;i<n;++i){
+            QVERIFY(bits(pair->pair.a[ch][i],source[ch][i]));
+            QVERIFY(bits(pair->pair.b[ch][i],candidate[ch][i]));
+            if(i<16||i>=n-16)QVERIFY(bits(source[ch][i],candidate[ch][i]));
+        }
+        ++certified;
+        QVERIFY(!make(*study,Route::explicit_intent,p,source,candidate,true,true,.5,cap));
+        QVERIFY(!make(*study,Route::certified,p,source,candidate,false,true,.5,cap));
+        QVERIFY(!make(*study,Route::certified,p,source,candidate,true,false,.5,cap));
+        QVERIFY(!make(*study,Route::certified,p,source,candidate,true,true,.5,cap-1));
+        QVERIFY(!make(*study,Route::certified,p,source,candidate,true,true,0.,cap));
+        QVERIFY(!make(*study,Route::certified,p,source,candidate,true,true,.5,cap,&cancel));
+        auto stale=p;stale.current=false;
+        QVERIFY(!make(*study,Route::certified,stale,source,candidate,true,true,.5,cap));
+        stale=p;stale.private_render_verified=false;
+        QVERIFY(!make(*study,Route::certified,stale,source,candidate,true,true,.5,cap));
+        stale=p;stale.local.reset();
+        QVERIFY(!make(*study,Route::certified,stale,source,candidate,true,true,.5,cap));
+        auto wrong=*study;wrong.candidate_digests[ordinal][0]^=1U;
+        QVERIFY(!make(wrong,Route::certified,p,source,candidate,true,true,.5,cap));
+        wrong=*study;wrong.receipts.pop_back();
+        QVERIFY(!make(wrong,Route::certified,p,source,candidate,true,true,.5,cap));
+        auto altered=left;altered[0]=0.;
+        auto alteredPlanes=planes;alteredPlanes[0]=altered;
+        const auto changed=std::span<const std::span<const double>>{alteredPlanes}.first(channels);
+        QVERIFY(!make(*study,Route::certified,p,changed,candidate,true,true,.5,cap));
+        auto alteredCandidate=(*rendered)[0];alteredCandidate[32]=std::nextafter(alteredCandidate[32],1.);
+        auto wrongPlanes=outputs;wrongPlanes[0]=alteredCandidate;
+        QVERIFY(!make(*study,Route::certified,p,source,std::span<const std::span<const double>>{wrongPlanes}.first(channels),
+            true,true,.5,cap));
+        auto absent=admitted;absent.independent_bound=false;
+        const auto unknown=dehum_gq_reference_conditional_study(*search,source,source,fs,0.,3*n*channels,absent,pass);
+        QVERIFY(unknown&&unknown->selection.unresolved&&!unknown->selection.winner_ordinal);
+        QVERIFY(!make(*unknown,Route::certified,p,source,candidate,true,true,.5,cap));
+        p.exact_human_intent=p.independent_impact_policy=true;p.impact=true;
+        p.independent_causal_evidence=false;p.certified_upper.reset();
+        const auto explicitPair=make(*unknown,Route::explicit_intent,p,source,candidate,true,true,.5,cap);
+        QVERIFY(explicitPair&&explicitPair->candidate_digest==pair->candidate_digest);
+        p.impact.reset();
+        QVERIFY(!make(*unknown,Route::explicit_intent,p,source,candidate,true,true,.5,cap));
+        ++intent;++configurations;
+      }
+    QCOMPARE(configurations,std::size_t{12});QCOMPARE(certified,configurations);QCOMPARE(intent,configurations);
+    qInfo("DEHUM_GQ_AP2_NATIVE configs=%llu certified=%llu explicit_intent=%llu",
+        static_cast<unsigned long long>(configurations),static_cast<unsigned long long>(certified),
+        static_cast<unsigned long long>(intent));
 }
 
 void ParametricEqTest::dehumReferenceGQConditionalEvaluation()
