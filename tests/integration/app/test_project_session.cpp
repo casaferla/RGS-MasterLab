@@ -14041,6 +14041,12 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
     QCOMPARE(session.previewController->preview_status(),priorStatus);
     QCOMPARE(session.project.status_text(),projectStatus);
     QCOMPARE(resources.outstanding(),liveCharges);
+    // The full Project preflight may not dispatch from a worker thread.
+    auto foreignThread=std::async(std::launch::async,[&]{
+        return static_cast<bool>(Commit::preflight_serial_project(session.project,*chain,*closed));
+    });
+    QVERIFY(!foreignThread.get());
+    QVERIFY(Commit::preflight_serial_project(session.project,*chain,*closed));
     // Wrong Project identity and absent/conflicting gates cannot borrow
     // a valid native closure from another owner.
     Session foreign;
