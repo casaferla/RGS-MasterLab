@@ -14086,14 +14086,14 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         DeclipPrerequisiteInput pre{};
         pre.preflight.fill(Gate::pass);
         pre.authorization=pre.duration=pre.policy=pre.independent_evidence=pre.policy_assessment=Gate::pass;
-        const DeclipPostfitPremises review{true,true,true,false,true,true,true,
+        const DeclipPostfitPremises clipReview{true,true,true,false,true,true,true,
             Gate::pass,Gate::pass,Gate::pass,Gate::pass,Gate::pass,
             DeclipPostfitRisk::bounded,Gate::pass,false,true};
         const auto study=std::make_shared<const RpPrivateDeclipStudy>(RpPrivateDeclipStudy{
             {{0,20,21,dsp::DeclipH10Polarity::positive}},{{latent,latent}},{0.},
             0,1,2,2,1,{k,k+1},100.,2.,4.,{rail,rail},
             {Gate::pass,Gate::pass,Gate::pass,Gate::pass,Gate::pass},
-            pre,{1.,1.,1.},review,{},{},1000000U});
+            pre,{1.,1.,1.},clipReview,{},{},1000000U});
         std::shared_ptr<const void> renderGrant=std::make_shared<const int>(21);
         std::shared_ptr<const void> stageGrant=std::make_shared<const int>(22);
         const RpPrivateDeclipInputAuthority admit=[&](const RpPrivateDeclipInput& input)
@@ -14119,7 +14119,7 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         QVERIFY(!prepare(study,channels*frames,1U,[](const auto&)->std::weak_ptr<const void>{return {};}));
         auto denied=*study;denied.preflight.policy=Gate::unknown;
         QVERIFY(!prepare(std::make_shared<const RpPrivateDeclipStudy>(denied),channels*frames,1U,admit));
-        denied=*study;denied.review.actual_prefit_positive=false;
+        denied=*study;denied.clipReview.actual_prefit_positive=false;
         QVERIFY(!prepare(std::make_shared<const RpPrivateDeclipStudy>(denied),channels*frames,1U,admit));
         denied=*study;denied.work_cap=1;
         QVERIFY(!prepare(std::make_shared<const RpPrivateDeclipStudy>(denied),channels*frames,1U,admit));
@@ -14150,7 +14150,7 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
             }
         }
         auto decision=RpPrivateDeclipDecision::accept;
-        auto reviewNow=review;
+        auto reviewNow=clipReview;
         const RpPrivateDeclipStageAuthority accept=[&](const auto& actual)
             ->std::optional<RpPrivateDeclipApproval>{
             if(actual!=result)return {};
