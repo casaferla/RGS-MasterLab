@@ -640,6 +640,13 @@ public:
             reviewTransportGeneration_.reset();
         }
     }
+    // Retiring a superseded installation cannot revoke its replacement.
+    void retire_review_transport_if_current(
+        const std::shared_ptr<const RpPrivateReviewTransportInput>& input)noexcept
+    {
+        if(owner()&&input&&rp_private_impulse_same_grant(input->generation_,reviewTransportGeneration_))
+            retire_review_transport();
+    }
     // Reserve the existing M18 unconsented-audition exclusion at the
     // exact current SOURCE epoch. This is not a productive mutation.
     [[nodiscard]] std::shared_ptr<const void> hold_review_transport_exclusion(
