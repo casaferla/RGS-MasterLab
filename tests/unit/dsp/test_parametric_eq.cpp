@@ -244,8 +244,8 @@ void ParametricEqTest::noiseRobustSelectionReference()
     QVERIFY(neutral&&neutral->no_op&&!neutral->bitwise_identity&&equal(neutral->global,interval(0.,0.)));
     QVERIFY(!noise_ns1_reference(xx,bb,blocks,0,true,2,2));
     const double tiny=std::numeric_limits<double>::denorm_min();
-    const std::array<double,1> z{0.},small{tiny},smallH{-tiny};
-    const std::array<std::span<const double>,1> z1{z},s1{small};
+    const std::array<double,1> z{0.},subnormalPcm{tiny},smallH{-tiny};
+    const std::array<std::span<const double>,1> z1{z},s1{subnormalPcm};
     const std::array<NoiseTemporalBlock,1> smallBlock{{{0,0,1,smallH,0.,true}}};
     const auto sub=noise_ns1_reference(z1,s1,smallBlock,256,true,1,1);
     NoiseScoreMagnitude one{};one[0]=1;
