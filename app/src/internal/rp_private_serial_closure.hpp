@@ -2,6 +2,7 @@
 #include "rp_private_serial_plan.hpp"
 #include "rp_private_serial_root.hpp"
 #include "rp_dehum_stage_coordinator.hpp"
+#include "rp_private_impulse_approval.hpp"
 #include <QPointer>
 #include <functional>
 #include <vector>
@@ -118,6 +119,46 @@ public:
         return owner()&&!checking_&&!revoked_&&!stopped(cancel)&&
             root_.same_source(tap.stamp())&&next_intent(tap.intent())&&
             prefix_current(tap.prefix_,cancel);
+    }
+    // Private second-module input admission. The worker receives only
+    // immutable request data and its existing-ledger reservation.
+    [[nodiscard]] std::shared_ptr<RpPrivateImpulseRequest> prepare_impulse(
+        const DownstreamTap& tap,std::shared_ptr<const RpPrivateImpulseStudy> study,
+        RpProductRawSession& resources,std::size_t sampleCap,std::size_t recordCap,
+        std::optional<RpProductRawSession::Ledger::Sample> sample,
+        RpProductRawSession::Ledger::Clock::time_point now,
+        offline::ProcessingProfile profile,RpPrivateImpulseInputAuthority authority,
+        const std::atomic<bool>* cancel=nullptr)
+    {
+        if(!owner()||checking_||revoked_||stopped(cancel)||!study||!authority||
+           !sample||!sample->audio_healthy||!offline::valid_profile(profile)||
+           !root_.same_source(tap.stamp())||!matches_prefix(tap.prefix_)||
+           !next_intent(tap.intent()))return {};
+        Scope guard{checking_};
+        try{
+            if(!validate(cancel)){revoked_=true;return {};}
+            RpPrivateImpulseInput input{plan_,tap.intent(),tap.ordinal(),tap.carrier(),tap.digest(),
+                tap.prefix_.generation_,std::move(study)};
+            if(!rp_private_impulse_input_valid(input,sampleCap,recordCap,cancel))return {};
+            const auto view=tap.native_view();
+            const auto extra=rp_private_impulse_extra_bytes(input);
+            if(!extra)return {};
+            auto scratch=resources.acquire_stage_scratch(static_cast<std::size_t>(view.frame_count().value()),
+                view.format().channel_count(),*extra,sample,now);
+            if(!scratch)return {};
+            input.study=std::make_shared<const RpPrivateImpulseStudy>(*input.study);
+            const auto immutable=std::make_shared<const RpPrivateImpulseInput>(std::move(input));
+            const auto fp=offline::FloatingPointContext::capture();
+            if(!fp||!rp_private_impulse_input_valid(*immutable,sampleCap,recordCap,cancel))return {};
+            const auto grant=authority(*immutable);
+            if(grant.expired()||!validate(cancel)||revoked_||
+               !rp_private_impulse_same_grant(grant,authority(*immutable))||
+               !matches_prefix(tap.prefix_)||!root_current()||stopped(cancel))return {};
+            for(const auto& entry:entries_)if(!entry.structural())return {};
+            if(revoked_||grant.expired())return {};
+            return std::shared_ptr<RpPrivateImpulseRequest>(new RpPrivateImpulseRequest(
+                immutable,std::move(*scratch),sampleCap,recordCap,grant,std::move(authority),*fp,profile));
+        }catch(...){return {};}
     }
     // Existing Dehum GQ/AP2 captures the physical PREPARED root, not a
     // prior staged prefix. Until another native tap adapter is qualified,
