@@ -7,6 +7,7 @@
 #include "../../../dsp/src/internal/impulse_reference_observation.hpp"
 #include "../../../dsp/src/internal/impulse_reference_hypotheses.hpp"
 #include "../../../dsp/src/internal/impulse_reference_adapter.hpp"
+#include "../../../dsp/src/internal/impulse_reference_selector.hpp"
 #include "../../../dsp/src/internal/dehum_reference_selection.hpp"
 #include "../../../dsp/src/internal/dc_reference_exact_sum.hpp"
 #include "../../../dsp/src/internal/dc_reference_measure.hpp"
@@ -115,6 +116,7 @@ private slots:
     void impulseObservationOverlappingPreflight();
     void impulseChordHypothesesReference();
     void impulseAlternativeAdapterReference();
+    void impulseRobustSelectionReference();
     void dehumReferenceCertifiedSubsetSelection();
     void dehumReferenceBoundedSearchCounting();
     void dehumReferenceCanonicalBankOrdinals();
@@ -4037,6 +4039,222 @@ void ParametricEqTest::dehumReferenceCertifiedSubsetSelection()
     QVERIFY(result&&!result->winner_ordinal&&!result->unresolved);
 }
 
+
+void ParametricEqTest::impulseRobustSelectionReference()
+{
+    using namespace rgsml::dsp::internal;
+    namespace is=impulse_score_detail;
+    using Gate=ImpulseSelectionGate;
+    using Status=ImpulseSelectionStatus;
+    using Render=ImpulseHypotheticalStatus;
+    using Curvature=ImpulseCurvatureState;
+    const auto score=[](double numerator){
+        return ImpulseScore{numerator<0.,*is::exact::mean_square_bound(std::abs(numerator),1)};
+    };
+    const auto interval=[&](double l,double u,std::uint64_t denominator){
+        return ImpulseScoreInterval{score(l),score(u),denominator};
+    };
+    std::array<double,7> x{0.,0.,0.,0.,0.,0.,1.},y=x;
+    const std::array<std::span<const double>,1> xx{x},yy{y};
+    const std::array<ImpulseCleanAnchor,2> anchors{{{0,0,2,.25,true,true},{0,3,6,.25,true,true}}};
+    const auto box=impulse_is1_box(xx,anchors,true,3,7);
+    QVERIFY(box&&box->coordinates.size()==3U&&box->denominator==12U);
+    // Independent integer corner oracle: coordinates expressed in 1/24.
+    // The last two chord centers are non-dyadic (1/3 and 2/3).
+    const std::array<std::size_t,3> indices{1,4,5};
+    const std::array<int,3> lo{-3,2,10},hi{3,14,22};
+    std::size_t cornerCases=0;
+    for(unsigned a=0;a<27;++a)for(unsigned b=0;b<27;++b){
+        auto ac=a,bc=b;
+        std::array<int,3> ax{},by{};
+        for(std::size_t j=0;j<3;++j){
+            ax[j]=(static_cast<int>(ac%3)-1)*12;ac/=3;
+            by[j]=(static_cast<int>(bc%3)-1)*12;bc/=3;
+            x[indices[j]]=ax[j]/24.;y[indices[j]]=by[j]/24.;
+        }
+        int minimum=1000000,maximum=-1000000;
+        for(unsigned mask=0;mask<8;++mask){
+            int numerator=0;
+            for(std::size_t j=0;j<3;++j){
+                const auto s=(mask&(1U<<j))?hi[j]:lo[j];
+                numerator+=(by[j]-ax[j])*(by[j]+ax[j]-2*s);
+            }
+            minimum=std::min(minimum,numerator);maximum=std::max(maximum,numerator);
+        }
+        const auto actual=impulse_is1_reference(xx,yy,*box,true,3,7);
+        QVERIFY(actual&&actual->interval&&actual->interval->denominator==12U);
+        QVERIFY(minimum%12==0&&maximum%12==0);
+        QVERIFY(is::order(actual->interval->lower,score(minimum/48.))==0);
+        QVERIFY(is::order(actual->interval->upper,score(maximum/48.))==0);
+        QCOMPARE(actual->no_op,a==b);
+        QCOMPARE(actual->bitwise_identity,a==b);
+        ++cornerCases;
+    }
+    QCOMPARE(cornerCases,std::size_t{729});
+    const auto empty=impulse_is1_box(xx,{},true,1,7);
+    QVERIFY(empty&&empty->denominator==1U);
+    y=x;y[0]=-0.;
+    const auto signedZero=impulse_is1_reference(xx,yy,*empty,true,1,7);
+    QVERIFY(signedZero&&signedZero->interval&&signedZero->no_op&&!signedZero->bitwise_identity);
+    y[0]=.5;
+    const auto missing=impulse_is1_reference(xx,yy,*box,true,3,7);
+    QVERIFY(missing&&!missing->interval&&!missing->no_op);
+    y=x;
+    auto badAnchor=anchors;badAnchor[0].endpoints_justified=false;
+    QVERIFY(!impulse_is1_box(xx,badAnchor,true,3,7));
+    badAnchor=anchors;badAnchor[0].curvature_justified=false;
+    QVERIFY(!impulse_is1_box(xx,badAnchor,true,3,7));
+    badAnchor=anchors;badAnchor[1]={0,0,3,.25,true,true};
+    QVERIFY(!impulse_is1_box(xx,badAnchor,true,3,7));
+    QVERIFY(!impulse_is1_box(xx,anchors,true,2,7));
+    QVERIFY(!impulse_is1_box(xx,anchors,true,3,6));
+    QVERIFY(!impulse_is1_box(xx,anchors,false,3,7));
+    auto duplicate=*box;duplicate.coordinates[1]=duplicate.coordinates[0];
+    QVERIFY(!impulse_is1_reference(xx,yy,duplicate,true,3,7));
+    auto wrongDenominator=*box;wrongDenominator.denominator=24;
+    QVERIFY(!impulse_is1_reference(xx,yy,wrongDenominator,true,3,7));
+    std::atomic<bool> cancel{true};
+    QVERIFY(!impulse_is1_box(xx,anchors,true,3,7,&cancel));
+    QVERIFY(!impulse_is1_reference(xx,yy,*box,true,3,7,&cancel));
+    const auto maxFinite=(std::numeric_limits<double>::max)();
+    const std::array<double,3> ex{maxFinite,-maxFinite,maxFinite},ey{maxFinite,maxFinite,maxFinite};
+    const std::array<std::span<const double>,1> exx{ex},eyy{ey};
+    const std::array<ImpulseCleanAnchor,1> extremeAnchor{{{0,0,2,0.,true,true}}};
+    const auto extremeBox=impulse_is1_box(exx,extremeAnchor,true,1,3);
+    QVERIFY(extremeBox);
+    const auto extreme=impulse_is1_reference(exx,eyy,*extremeBox,true,1,3);
+    QVERIFY(extreme&&extreme->interval&&extreme->interval->upper.negative);
+
+    const ImpulseSelectionPremises premises{true,true,true,true,12};
+    const ImpulseSelectionReceipt base{0,true,true,true,false,Gate::pass,Gate::pass,Gate::pass,interval(-4.,-2.,12)};
+    std::size_t classifierCases=0;
+    for(auto a:{Gate::fail,Gate::unknown,Gate::pass})
+      for(auto b:{Gate::fail,Gate::unknown,Gate::pass})
+        for(auto c:{Gate::fail,Gate::unknown,Gate::pass})
+          for(auto aa:{Gate::fail,Gate::unknown,Gate::pass})
+            for(auto bb:{Gate::fail,Gate::unknown,Gate::pass})
+              for(auto cc:{Gate::fail,Gate::unknown,Gate::pass}){
+                std::array<ImpulseSelectionReceipt,2> rs{base,base};
+                rs[0].technical=a;rs[0].evidence=b;rs[0].local_risk=c;
+                rs[1].ordinal=1;rs[1].technical=aa;rs[1].evidence=bb;rs[1].local_risk=cc;
+                rs[1].interval=interval(-6.,-3.,12);
+                const auto passes=[](Gate t,Gate e,Gate r){return t==Gate::pass&&e==Gate::pass&&r==Gate::pass;};
+                const auto unresolved=[](Gate t,Gate e,Gate r){
+                    return t!=Gate::fail&&e!=Gate::fail&&r!=Gate::fail&&
+                        (t==Gate::unknown||e==Gate::unknown||r==Gate::unknown);
+                };
+                const auto winner=passes(aa,bb,cc)?std::optional<std::size_t>{1}:
+                    passes(a,b,c)?std::optional<std::size_t>{0}:std::nullopt;
+                const auto expected=winner?Status::conditional_winner:
+                    (unresolved(a,b,c)||unresolved(aa,bb,cc))?Status::unresolved:Status::no_certified_benefit;
+                const auto result=impulse_is2_reference(2,rs,premises,2);
+                QVERIFY(result.status==expected&&result.winner==winner);
+                std::reverse(rs.begin(),rs.end());
+                const auto reverse=impulse_is2_reference(2,rs,premises,2);
+                QVERIFY(reverse.status==expected&&reverse.winner==winner);
+                ++classifierCases;
+            }
+    QCOMPARE(classifierCases,std::size_t{729});
+    std::array<ImpulseSelectionReceipt,2> tie{base,base};tie[1].ordinal=1;
+    QVERIFY(impulse_is2_reference(2,tie,premises,2).winner==0U);
+    tie[1].current=false;
+    QVERIFY(impulse_is2_reference(2,tie,premises,2).status==Status::withhold);
+    tie[1]=base;tie[1].ordinal=1;tie[1].rendered=false;tie[1].interval.reset();
+    tie[0].interval=interval(-2.,0.,12);
+    QVERIFY(impulse_is2_reference(2,tie,premises,2).status==Status::unresolved);
+    tie[1].technical=Gate::fail;
+    QVERIFY(impulse_is2_reference(2,tie,premises,2).status==Status::no_certified_benefit);
+    tie[1].ordinal=0;
+    QVERIFY(impulse_is2_reference(2,tie,premises,2).status==Status::invalid);
+    tie[1].ordinal=1;
+    tie[0].interval=interval(-2.,-1.,6);
+    QVERIFY(impulse_is2_reference(2,tie,premises,2).status==Status::invalid);
+    QVERIFY(impulse_is2_reference(2,std::span<const ImpulseSelectionReceipt>{tie}.last(1),premises,2).status==Status::withhold);
+    QVERIFY(impulse_is2_reference(0,{},premises,1).status==Status::no_candidate);
+    auto stale=premises;stale.policy=false;
+    QVERIFY(impulse_is2_reference(0,{},stale,1).status==Status::withhold);
+    QVERIFY(impulse_is2_reference(0,{},premises,1,&cancel).status==Status::withhold);
+
+    std::array<double,64> clean{},left{},right{};
+    for(std::size_t i=0;i<64;++i){
+        const auto j=static_cast<double>(i)-32.;
+        clean[i]=.0625+j/1024.+j*j/65536.;
+    }
+    left=clean;left[16]+=.25;left[18]+=.25;left[20]-=.25;right=clean;
+    const std::array<std::span<const double>,2> planes{left,right};
+    const std::array<ImpulseHypothesisSupport,1> supports{{{0,16,19}}};
+    const std::array<std::size_t,2> lengths{1,2};
+    const std::array<ImpulseReferenceRecord,1> known{{{0,20,21}}};
+    const std::array<ImpulseReferenceDomain,1> domains{{{0,0,64}}};
+    const std::array<ImpulseCleanAnchor,1> evidence{{{0,15,19,1./32768.,true,true}}};
+    std::size_t configs=0,attempted=0,rendered=0,winners=0;
+    for(double fs:{44100.,48000.,88200.,96000.,176400.,192000.})
+      for(std::size_t channels:{1U,2U}){
+        const auto tap=std::span<const std::span<const double>>{planes}.first(channels);
+        const auto bank=impulse_ih1_reference(tap,supports,lengths,{5,7});
+        QVERIFY(bank);
+        const auto flags=impulse_ih2_reference(*bank,{},true,5);
+        QVERIFY(flags);
+        std::vector<Curvature> states;
+        for(const auto& row:bank->rows)states.push_back(impulse_io2_reference(row.observation,.01,true,true));
+        const auto common=impulse_is1_box(tap,evidence,true,3,128);
+        QVERIFY(common);
+        // Oracle clean values used only for post-score containment.
+        auto truth=*common;
+        for(auto& c:truth.coordinates){
+            const auto v=is::arithmetic::scale(*declip_evidence_detail::sum(clean[c.index]),c.denominator);
+            QVERIFY(v&&declip_evidence_detail::compare(c.lower,*v)<=0&&declip_evidence_detail::compare(*v,c.upper)<=0);
+            c.lower=*v;c.upper=*v;
+        }
+        for(bool singleton:{false,true}){
+            const std::array<ImpulseReferenceParameters,2> grid{{
+                {2,12,2,4,8,1e-4,1e-10,128,10000,singleton},
+                {4,12,4,4,8,1e-4,1e-10,128,10000,singleton}}};
+            const auto plan=impulse_im1_reference(*bank,states,*flags,known,domains,grid,singleton,true,{2,18,32,64});
+            QVERIFY(plan);
+            std::vector<ImpulseSelectionReceipt> receipts;
+            std::vector<std::optional<ImpulseScoreInterval>> actualTruth;
+            for(std::size_t a=0;a<plan->alternatives.size();++a)for(std::size_t p=0;p<grid.size();++p){
+                const auto result=impulse_im2_reference(tap,fs,*plan,a,p,true);
+                QVERIFY(result);
+                const auto ordinal=receipts.size();
+                ++attempted;
+                if(result->status!=Render::rendered){
+                    receipts.push_back({ordinal,true,true,false,false,Gate::unknown,Gate::pass,Gate::pass,{}});
+                    actualTruth.push_back({});continue;
+                }
+                std::vector<std::span<const double>> output;
+                for(const auto& plane:result->pcm)output.emplace_back(plane);
+                const auto s=impulse_is1_reference(tap,output,*common,true,3,128);
+                const auto t=impulse_is1_reference(tap,output,truth,true,3,128);
+                QVERIFY(s&&t&&s->interval&&t->interval);
+                QVERIFY(is::order(s->interval->lower,t->interval->lower)<=0&&
+                    is::order(t->interval->upper,s->interval->upper)<=0);
+                if(s->interval->upper.negative)QVERIFY(t->interval->upper.negative);
+                receipts.push_back({ordinal,true,true,true,s->no_op,Gate::pass,Gate::pass,Gate::pass,s->interval});
+                actualTruth.push_back(t->interval);
+                ++rendered;
+            }
+            const ImpulseSelectionPremises p{true,true,true,true,common->denominator};
+            const auto result=impulse_is2_reference(plan->expanded_plans,receipts,p,64);
+            QVERIFY(result.status!=Status::invalid&&result.status!=Status::withhold);
+            if(result.winner){
+                QVERIFY(actualTruth[*result.winner]&&actualTruth[*result.winner]->upper.negative);
+                ++winners;
+            }
+            std::reverse(receipts.begin(),receipts.end());
+            QVERIFY(impulse_is2_reference(plan->expanded_plans,receipts,p,64).winner==result.winner);
+            for(auto& receipt:receipts)receipt.evidence=Gate::unknown;
+            QVERIFY(!impulse_is2_reference(plan->expanded_plans,receipts,p,64).winner);
+            ++configs;
+        }
+      }
+    QCOMPARE(configs,std::size_t{24});
+    QVERIFY(attempted>rendered&&rendered>0&&winners>0);
+    qInfo("IS1_IS2_NATIVE attempted=%llu rendered=%llu conditional_winner_configs=%llu",
+        static_cast<unsigned long long>(attempted),static_cast<unsigned long long>(rendered),
+        static_cast<unsigned long long>(winners));
+}
 
 void ParametricEqTest::impulseAlternativeAdapterReference()
 {
