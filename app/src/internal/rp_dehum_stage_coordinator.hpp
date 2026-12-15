@@ -15,6 +15,21 @@ public:
     using Profile=RpDehumAP2Coordinator::Profile;
     using Binding=RpDehumStageRequest::Binding;
     enum class State {idle,running,ready,stale,refused,failed,discarding};
+    // Private exact stage observation. PCM may survive withdrawal; the
+    // weak generation is not a publication receipt or authority.
+    class StagePin final {
+    public:
+        [[nodiscard]] const Binding& binding()const noexcept{return binding_;}
+        [[nodiscard]] std::shared_ptr<const audio::AudioBuffer> pcm()const noexcept{return pcm_;}
+    private:
+        friend class RpDehumStageCoordinator;
+        StagePin(Binding binding,std::shared_ptr<const audio::AudioBuffer> pcm,
+            const std::shared_ptr<const void>& generation)
+            :binding_(std::move(binding)),pcm_(std::move(pcm)),generation_(generation){}
+        Binding binding_;
+        std::shared_ptr<const audio::AudioBuffer> pcm_;
+        std::weak_ptr<const void> generation_;
+    };
     explicit RpDehumStageCoordinator(RpDehumReviewDecision& decision,RpProductRawSession& resources)
         :decision_(&decision),decisionLifetime_(decision.decisionLifetime_),resources_(resources){}
     RpDehumStageCoordinator(const RpDehumStageCoordinator&)=delete;
@@ -97,6 +112,7 @@ public:
                     clear();state_=State::failed;
                 }else if(!revalidate()){clear();state_=State::stale;}
                 else{
+                    generation_=std::make_shared<const int>(0);
                     completed_=std::move(pcm);cancel_.reset();state_=State::ready;
                 }
             }catch(...){
@@ -115,6 +131,17 @@ public:
         if(!revalidate()){mark_stale();return {};}
         return completed_;
     }
+    [[nodiscard]] std::optional<StagePin> pin_current_stage(){
+        if(!owner()||checking_||state_!=State::ready||!generation_)return {};
+        const auto pcm=current_pcm();
+        if(!pcm||!request_||!generation_)return {};
+        return StagePin{request_->binding(),pcm,generation_};
+    }
+    [[nodiscard]] bool stage_pin_current(const StagePin& pin){
+        if(!owner()||checking_||!generation_||pin.generation_.lock()!=generation_)return false;
+        const auto pcm=current_pcm();
+        return pcm&&pcm==pin.pcm_&&generation_&&pin.generation_.lock()==generation_;
+    }
 private:
     struct Scope final{bool& flag;explicit Scope(bool& f):flag(f){flag=true;}~Scope(){flag=false;}};
     RpDehumReviewDecision* decision_;
@@ -122,7 +149,7 @@ private:
     RpProductRawSession& resources_;
     const QThread* owner_=QThread::currentThread();
     State state_{State::idle};
-    std::shared_ptr<const void> claim_;
+    std::shared_ptr<const void> claim_,generation_;
     std::shared_ptr<const RpDehumStageRequest> request_;
     DehumStageAuthority authority_;
     const std::shared_ptr<std::atomic<bool>> active_=std::make_shared<std::atomic<bool>>(false);
@@ -145,7 +172,7 @@ private:
         }catch(...){return false;}
     }
     void clear()noexcept{
-        completed_.reset();request_.reset();authority_={};cancel_.reset();claim_.reset();revoked_=false;
+        generation_.reset();completed_.reset();request_.reset();authority_={};cancel_.reset();claim_.reset();revoked_=false;
     }
     void mark_stale(){
         revoked_=true;
