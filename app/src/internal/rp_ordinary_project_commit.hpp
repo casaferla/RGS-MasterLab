@@ -32,6 +32,31 @@ public:
             return fail("AH_SERIAL_NATIVE_PREFLIGHT_STALE");
         return core::Status::success();
     }
+    // Read-only complete Project envelope check. This intentionally does
+    // not take the M18 lease, install a candidate, retire consumers, issue
+    // an applied receipt or permit a subsequent commit by itself.
+    [[nodiscard]] static core::Status preflight_serial_project(ProjectSessionViewModel& project,
+        RpPrivateSerialClosure& closure,const RpPrivateSerialClosure::PrefixPin& pin,
+        const std::atomic<bool>* cancel=nullptr)
+    {
+        const auto fail=[](const char* reason){return core::Status::failure(core::Error{
+            core::ErrorCode::InvalidState,reason});};
+        if(QThread::currentThread()!=project.thread()||!closure.selector_||!closure.source_||
+           project.source_!=closure.source_.data()||project.playback_!=closure.selector_->playback_||
+           !project.previewController_||project.previewController_->thread()!=project.thread()||
+           project.signalsBlocked()||project.previewController_->signalsBlocked()||
+           closure.selector_->signalsBlocked())return fail("AH_SERIAL_PROJECT_OWNER_MISMATCH");
+        const auto native=preflight_serial_native(closure,pin,cancel);
+        if(!native)return native;
+        const auto prior=closure.root_.predecessor();
+        const auto epoch=closure.fanout_.current_owner_snapshot();
+        if(!prior||!epoch||epoch->epoch!=closure.root_.stamp().owner_epoch||
+           !project.private_rp_replacement_preflight(prior,prior->runtime_restore_candidate())||
+           !project.m18CanonicalEpochProbe_(epoch->epoch)||
+           !closure.structural_closure_current(pin)||(cancel&&cancel->load(std::memory_order_acquire)))
+            return fail("AH_SERIAL_PROJECT_PREFLIGHT_REFUSED");
+        return core::Status::success();
+    }
     // Issued only by a successful complete Project transaction, not by
     // a diagnostic observation or selector-only experimental install.
     class AppliedDcReceipt final {
