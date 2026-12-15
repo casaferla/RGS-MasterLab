@@ -14071,11 +14071,23 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                 !serial.review_transport_current(tap,input);
         }).get();
         if(!foreign||!serial.review_transport_current(tap,input))return fail("foreign owner");
-        if(!transport.begin(tap,input,true,false,protect)||!transport.active()||!transport.poll()||
-           fixture->gain!=.5||fixture->a_native!=std::optional<RpNativePcmDigest>{evidence->receipt().a_native}||
+        const auto started=transport.begin(tap,input,true,false,protect);
+        if(!started){
+            qWarning("AH_PRIVATE_STOPPED_BEGIN: %s",started.error()->message().c_str());
+            return fail("finite begin");
+        }
+        if(!transport.active()||!transport.poll())return fail("finite poll");
+        if(fixture->gain!=.5||fixture->a_native!=std::optional<RpNativePcmDigest>{evidence->receipt().a_native}||
            fixture->b_native!=std::optional<RpNativePcmDigest>{evidence->receipt().b_native}||
-           !fixture->first||fixture->first!=fixture->second||
-           fanout.status_admission()("switch_target"))return fail("finite install or exclusion");
+           !fixture->first||fixture->first!=fixture->second)return fail("finite PCM lifetime or digest");
+        if(fanout.status_admission()("switch_target")||fanout.can_install_full_product_guards()||
+           fanout.private_audition_readback_current(grant)||
+           fanout.private_audition_readback_current(fixture->first))return fail("finite exclusion");
+        // No unrelated serial admission or ordinary currentness probe may
+        // exploit the scoped readback. The active transport remains live.
+        if(serial.prefix()||serial.review_preflight_current(tap,evidence)||
+           serial.prepare_review_transport(tap,evidence,true,admit)||
+           !transport.poll())return fail("unrelated operation during transport");
         if(transport.begin(tap,input,true,false,protect))return fail("duplicate installation");
         fixture->deviceLost=true;fixture->refuseRetire=true;
         if(transport.poll()||!transport.active()||!transport.revoked()||!fixture->first||
