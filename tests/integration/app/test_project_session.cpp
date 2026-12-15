@@ -14090,7 +14090,7 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
             Gate::pass,Gate::pass,Gate::pass,Gate::pass,Gate::pass,
             DeclipPostfitRisk::bounded,Gate::pass,false,true};
         const auto study=std::make_shared<const RpPrivateDeclipStudy>(RpPrivateDeclipStudy{
-            {{0,20,21,DeclipH10Polarity::positive}},{{latent,latent}},{0.},
+            {{0,20,21,dsp::DeclipH10Polarity::positive}},{{latent,latent}},{0.},
             0,1,2,2,1,{k,k+1},100.,2.,4.,{rail,rail},
             {Gate::pass,Gate::pass,Gate::pass,Gate::pass,Gate::pass},
             pre,{1.,1.,1.},review,{},{},1000000U});

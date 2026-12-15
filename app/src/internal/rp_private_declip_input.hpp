@@ -8,7 +8,7 @@ namespace rgsml::app::internal {
 // Owned, explicitly supplied study evidence. No detector, confidence
 // threshold, H10 production schema or eligibility provider.
 struct RpPrivateDeclipStudy final {
-    std::vector<dsp::internal::DeclipH10Region> records;
+    std::vector<dsp::DeclipH10Region> records;
     std::vector<dsp::internal::DeclipEvidenceInterval> latent;
     std::vector<double> radii;
     std::size_t ordinal;
