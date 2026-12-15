@@ -889,24 +889,35 @@ void MasteringPreviewControllerTest::testRpRetiresPreviousPreparedPreviewOnly()
             return core::Status::success();
         }};
     controller.set_accepted_processed_provider([&published]{return published;});
+    QVERIFY(controller.private_rp_serial_can_replace_prepared(original));
     controller.request_preview();
+    QVERIFY(controller.native_work_outstanding());
+    QVERIFY(!controller.private_rp_serial_can_replace_prepared(original));
     QTRY_COMPARE_WITH_TIMEOUT(controller.preview_status(),QStringLiteral("READY"),10000);
+    QTRY_VERIFY(!controller.native_work_outstanding());
+    QVERIFY(controller.private_rp_serial_can_replace_prepared(original));
     QVERIFY(controller.published_preview_matches_current_bindings());
     const auto old=published;
     const auto generation=controller.preview_generation();
     QVERIFY(!controller.private_rp_retire_previous_prepared_preview(original,replacement));
     QCOMPARE(controller.preview_generation(),generation);
     selected=replacement;
+    QVERIFY(!controller.private_rp_serial_can_replace_prepared(original));
+    QVERIFY(!controller.private_rp_serial_can_replace_prepared(replacement)); // stale accepted owner
     QVERIFY(!controller.published_preview_matches_current_bindings());
     QVERIFY(controller.private_rp_retire_previous_prepared_preview(original,replacement));
     QCOMPARE(controller.preview_generation(),generation+1U);
     QCOMPARE(controller.preview_status(),QStringLiteral("IDLE"));
     QVERIFY(!controller.published_preview_is_exact_owner(old));
+    QVERIFY(controller.private_rp_serial_can_replace_prepared(replacement));
     controller.request_preview();
     QTRY_COMPARE_WITH_TIMEOUT(controller.preview_status(),QStringLiteral("READY"),10000);
     QVERIFY(published!=old&&controller.published_preview_matches_current_bindings());
     QVERIFY(!controller.private_rp_retire_previous_prepared_preview(original,replacement));
     QVERIFY(controller.published_preview_matches_current_bindings());
+    QTRY_VERIFY(!controller.native_work_outstanding());
+    QVERIFY(controller.private_rp_serial_can_replace_prepared(replacement));
+    qInfo("AH_SERIAL_PREVIEW_OWNER_PASS idle=1 pending_refused=1 stale_refused=1");
 }
 
 void MasteringPreviewControllerTest::testStaleManualEditRejectedWithoutNewGeneration()
