@@ -786,7 +786,8 @@ jobs:
           if ($exe.Count -ne 1) { throw 'RP_PROJECT_TEST_EXECUTABLE_MISSING' }
           $report=Join-Path $env:RUNNER_TEMP 'rp-project-owner.txt'
           $cases=@('rpRuntimePreparedCannotSaveAsUnrepairedSource','rpDcPrototypeArchiveRoundtrip','rpProjectReplacementRequiresOrdinaryParkedOwner','rpRestorePhysicalEpochAdmitsOnePreparedChild','rpDcO2P1FullTapPrivateQualification','rpOrdinaryProjectCommitRetiresPreviewWithOneEpoch','rpPairedTransportReusesSourceControlsWithoutCanonicalRegionMutation','rpDehumSerialProjectPreflight')
-          & $exe[0].FullName @cases -o "$report,txt"
+          # Preserve the full native witness matrix; QtTest defaults to a bounded message count.
+          & $exe[0].FullName @cases -maxwarnings 0 -o "$report,txt"
           $code=$LASTEXITCODE
           if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report -Tail 180 | Write-Host }
           if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Totals:.* 0 failed,' -Quiet)) { throw "RP_PROJECT_OWNER_FAILED=$code" }
