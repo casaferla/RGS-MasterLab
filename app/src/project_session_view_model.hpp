@@ -111,6 +111,7 @@ public:
     {
         if(QThread::currentThread()!=thread()||m18ProjectOperationActive_)return;
         m18ProjectMutationAdmission_=std::move(gate);
+        advance_rp_serial_gate_revision();
     }
     // M18 PREPRODUCTION: optional one-shot Product batch transaction,
     // acquired BEFORE stopping the transport and kept alive until the
@@ -125,6 +126,7 @@ public:
     {
         if(QThread::currentThread()!=thread()||m18ProjectOperationActive_)return;
         m18ProjectOpenBatchBegin_=std::move(begin);
+        advance_rp_serial_gate_revision();
     }
     // A Project-open batch and a one-shot generic Project gate cannot be
     // installed together; SaveAs still needs a separate Product admission.
@@ -148,12 +150,14 @@ public:
     {
         if(QThread::currentThread()!=thread()||m18ProjectOperationActive_)return;
         m18ProjectSaveBatchBegin_=std::move(begin);
+        advance_rp_serial_gate_revision();
     }
     using M18CanonicalEpochProbe=std::function<bool(std::uint64_t)>;
     void set_private_canonical_epoch_probe(M18CanonicalEpochProbe probe)
     {
         if(QThread::currentThread()!=thread()||m18ProjectOperationActive_)return;
         m18CanonicalEpochProbe_=std::move(probe);
+        advance_rp_serial_gate_revision();
     }
     // Read-only evidence probe: pure audition switches may preserve PCM evidence.
     // Never use this probe for checkpoint, Apply, Undo or export authorization.
@@ -456,6 +460,12 @@ private:
     // synchronous signals and filesystem readback. With any M18 policy
     // installed, nested Project operations fail before another admission.
     bool m18ProjectOperationActive_{false};
+    // Private serial read-only preflight recursion fence; never a writer lease.
+    bool rpSerialPreflightActive_{false};
+    std::uint64_t rpSerialGateRevision_{1U};
+    void advance_rp_serial_gate_revision()noexcept{
+        if(rpSerialGateRevision_!=(std::numeric_limits<std::uint64_t>::max)())++rpSerialGateRevision_;
+    }
     UuidFactory uuidFactory_;
     bool isCommittingProjectOpen_{false};
     internal::RpDcReopenSourceDispatch* rpReopenSourceDispatch_{nullptr};
