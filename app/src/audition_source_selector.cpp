@@ -534,9 +534,17 @@ core::Status AuditionSourceSelector::park_stopped_restore_audition()
     if(!sink)return core::Status::failure(*sink.error());
     if(!activeTarget_){
         if(sink.value()->state==core::PlaybackState::NO_SOURCE&&
+           !sink.value()->duration&&!sink.value()->loop&&
+           !playback_->paired_audition_active()&&
            sink.value()->audibleRealization.phase==core::AudibleHandoffPhase::UNAVAILABLE&&
-           !sink.value()->audibleRealization.realizationId)
+           !sink.value()->audibleRealization.realizationId){
+            // A newly decoded, never-auditioned source can already be
+            // physically empty while the view model still has its default
+            // SOURCE-mode flag. Reconcile only the display route, not the
+            // canonical epoch, cue, PCM, or a foreign transport owner.
+            playback_->set_source_derived_active(false);
             return core::Status::success();
+        }
         return unavailable("RP_PARK_RESTORE_UNKNOWN_DEVICE");
     }
     if((*activeTarget_!=AuditionTarget::RAW&&*activeTarget_!=AuditionTarget::PREPARED)||

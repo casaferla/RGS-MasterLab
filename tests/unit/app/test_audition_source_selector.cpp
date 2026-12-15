@@ -2702,7 +2702,17 @@ void AuditionSourceSelectorTest::rpDehumH1AsyncStereoLifecycle()
             QCOMPARE(rp_native_pcm_sha256_v1(prior->view()),priorDigest);
         }
         // Park BEFORE capture: never rebase an old offer across a route mutation.
+        // This decoded source has never been auditioned. The idempotent
+        // empty-device path must reconcile SOURCE mode without a new epoch.
+        const auto beforePark=fanout.current_owner_snapshot();
+        QVERIFY(beforePark&&!selector.active_target());
+        QVERIFY(finiteFixture->ordinary.state==core::PlaybackState::NO_SOURCE);
+        const auto beforeParkClears=finiteFixture->ordinary.clearCalls;
         QVERIFY(selector.park_stopped_restore_audition());
+        QVERIFY(selector.park_stopped_restore_audition());
+        const auto afterPark=fanout.current_owner_snapshot();
+        QVERIFY(afterPark&&afterPark->epoch==beforePark->epoch&&afterPark->identity==beforePark->identity);
+        QCOMPARE(finiteFixture->ordinary.clearCalls,beforeParkClears);
         QVERIFY(!selector.active_target());
         QVERIFY(launch(true));
         QTRY_VERIFY((gq.poll(true),!gq.busy()));
@@ -2733,10 +2743,16 @@ void AuditionSourceSelectorTest::rpDehumH1AsyncStereoLifecycle()
         QVERIFY(!finite.begin(*finiteOffer,true,{},protectFinite));
         policy=false;QVERIFY(!finite.begin(*finiteOffer,true,admitFinite,protectFinite));
         policy=true;QCOMPARE(finiteFixture->installs,0);
-        deviceAllowed=false;QVERIFY(!finite.begin(*finiteOffer,true,admitFinite,protectFinite));
+        deviceAllowed=false;
+        const auto deviceDenied=finite.begin(*finiteOffer,true,admitFinite,protectFinite);
+        QVERIFY(!deviceDenied);
+        QCOMPARE(QString::fromStdString(deviceDenied.error()->message()),
+            QStringLiteral("AH_DEHUM_FINITE_DEVICE_PROTECTION_REFUSED"));
         QCOMPARE(finiteFixture->installs,1);QCOMPARE(finiteFixture->retires,1);
         QVERIFY(!finite.active()&&finiteFixture->ordinary.playCalls==0);
-        deviceAllowed=true;QVERIFY(finite.begin(*finiteOffer,true,admitFinite,protectFinite));
+        deviceAllowed=true;
+        const auto finiteStarted=finite.begin(*finiteOffer,true,admitFinite,protectFinite);
+        QVERIFY2(finiteStarted,finiteStarted?"":qPrintable(QString::fromStdString(finiteStarted.error()->message())));
         QVERIFY(finite.active()&&finite.poll()&&finiteFixture->ordinary.playCalls==0);
         QVERIFY(!fanout.status_admission()("switch_target"));
         Finite::Request finiteCommand;finiteCommand.action=Finite::Action::SET_LOOP;
