@@ -86,6 +86,23 @@ public:
         try{if(auto value=revalidate())return value;}catch(...){}
         (void)reject("AH_PRIVATE_STOPPED_REVOKED");return {};
     }
+    [[nodiscard]] core::Status command(Request request){
+        if(!owner()||checking_||!active()||revoked_||!commandAuthority_)
+            return fail("AH_PRIVATE_COMMAND_NOT_ADMITTED");
+        Scope guard{checking_};
+        try{
+            const auto before=revalidate();
+            if(!before)return reject("AH_PRIVATE_COMMAND_STALE");
+            if(!rp_private_review_command_allowed(*before,request,loopMode_))
+                return fail("AH_PRIVATE_COMMAND_OUTSIDE_POLICY");
+            const auto sent=service_->control_intervention_if_owned(token_,request);
+            if(!sent)return reject("AH_PRIVATE_COMMAND_SERVICE_REFUSED");
+            const auto after=revalidate();
+            if(!after||!rp_private_review_command_postcondition(*before,*after,request,loopMode_))
+                return reject("AH_PRIVATE_COMMAND_READBACK_REFUSED");
+            return core::Status::success();
+        }catch(...){return reject("AH_PRIVATE_COMMAND_EXCEPTION");}
+    }
     [[nodiscard]] core::Status retire(){
         if(!owner())return fail("AH_PRIVATE_STOPPED_WRONG_OWNER");
         if(checking_){revoked_=true;return fail("AH_PRIVATE_STOPPED_REENTRANT_RETIRE");}
