@@ -5,6 +5,7 @@
 #include "rp_private_impulse_approval.hpp"
 #include "rp_private_noise_approval.hpp"
 #include "rp_private_declip_approval.hpp"
+#include "rp_private_declip_review.hpp"
 #include <QPointer>
 #include <functional>
 #include <vector>
@@ -79,11 +80,11 @@ public:
     }
     RpPrivateSerialClosure(const RpPrivateSerialClosure&)=delete;
     RpPrivateSerialClosure& operator=(const RpPrivateSerialClosure&)=delete;
-    void invalidate()noexcept{if(owner())revoked_=true;}
+    void invalidate()noexcept{if(owner()){revoked_=true;declipReviewGeneration_.reset();}}
     void discard()noexcept{
         if(!owner())return;
         revoked_=true;
-        if(!checking_){impulseRequest_.reset();impulseAuthority_={};noiseRequest_.reset();noiseAuthority_={};declipRequest_.reset();declipAuthority_={};entries_.clear();rootGeneration_.reset();}
+        if(!checking_){impulseRequest_.reset();impulseAuthority_={};noiseRequest_.reset();noiseAuthority_={};declipRequest_.reset();declipAuthority_={};declipReviewGeneration_.reset();entries_.clear();rootGeneration_.reset();}
     }
     [[nodiscard]] std::optional<PrefixPin> prefix(const std::atomic<bool>* cancel=nullptr){
         if(!owner()||checking_||revoked_)return {};
@@ -371,6 +372,71 @@ public:
             return request;
         }catch(...){return {};}
     }
+    // Separate private review admission on the exact pending worker
+    // result. A review grant never substitutes for the stage grant.
+    [[nodiscard]] std::shared_ptr<RpPrivateDeclipReviewRequest> prepare_declip_review(
+        const DownstreamTap& tap,const std::shared_ptr<RpPrivateDeclipRequest>& request,
+        const std::shared_ptr<const RpPrivateDeclipResult>& result,RpPrivateDeclipReviewSpec spec,
+        RpPrivateDeclipReviewAuthority authority,const std::atomic<bool>* cancel=nullptr)
+    {
+        if(!owner()||checking_||revoked_||stopped(cancel)||!request||!result||!authority||
+           declipRequest_.lock()!=request||request->input_!=result->input_||
+           !matches_prefix(tap.prefix_)||!next_intent(tap.intent())||!root_.same_source(tap.stamp())||
+           !std::isfinite(spec.common_gain)||spec.common_gain<=0.||spec.common_gain>1.)return {};
+        Scope guard{checking_};
+        try{
+            if(!validate(cancel)){revoked_=true;declipReviewGeneration_.reset();return {};}
+            const auto& input=result->input();
+            if(input.plan!=plan_||input.ordinal!=entries_.size()||input.predecessor!=tap.carrier()||
+               input.digest!=tap.digest()||!Plan::same_intent(input.intent,tap.intent())||
+               !request->grant_current(declipAuthority_))return {};
+            const auto& r=input.study->records[input.study->ordinal];
+            const auto n=static_cast<std::size_t>(tap.native_view().frame_count().value());
+            const auto channels=tap.native_view().format().channel_count();
+            const auto a=static_cast<std::size_t>(r.begin),b=static_cast<std::size_t>(r.end);
+            const auto begin=spec.left_context>a?0U:a-spec.left_context;
+            const auto end=spec.right_context>n-b?n:b+spec.right_context;
+            if(end-begin>spec.projection_cap/(2*channels))return {};
+            const auto grant=authority(result,spec);
+            if(grant.expired()||rp_private_impulse_same_grant(grant,request->grant_)||
+               !validate(cancel)||revoked_||!request->grant_current(declipAuthority_)||
+               !rp_private_impulse_same_grant(grant,authority(result,spec))||
+               !matches_prefix(tap.prefix_)||!root_current()||stopped(cancel))return {};
+            for(const auto& entry:entries_)if(!entry.structural())return {};
+            if(revoked_||grant.expired()||request->grant_.expired())return {};
+            const auto generation=std::make_shared<const int>(0);
+            auto reviewRequest=std::shared_ptr<RpPrivateDeclipReviewRequest>(new RpPrivateDeclipReviewRequest(
+                result,spec,begin,end,request->sampleCap_,request->recordCap_,generation,grant,
+                request->grant_,request->fp_,request->profile_));
+            declipReviewAuthority_=std::move(authority);
+            declipReviewGeneration_=generation;
+            return reviewRequest;
+        }catch(...){return {};}
+    }
+    [[nodiscard]] bool declip_review_current(const DownstreamTap& tap,
+        const std::shared_ptr<const RpPrivateDeclipReviewPair>& pair,
+        const std::atomic<bool>* cancel=nullptr)
+    {
+        if(!owner()||checking_||revoked_||stopped(cancel)||!pair||
+           !pair->structurally_live()||!declipReviewAuthority_||
+           !rp_private_impulse_same_grant(pair->generation_,declipReviewGeneration_)||
+           !matches_prefix(tap.prefix_)||!next_intent(tap.intent())||!root_.same_source(tap.stamp()))return false;
+        Scope guard{checking_};
+        try{
+            const auto request=declipRequest_.lock();
+            const auto live=[&]{
+                return request&&request->input_==pair->result_->input_&&
+                    request->grant_current(declipAuthority_)&&pair->structurally_live()&&
+                    rp_private_impulse_same_grant(pair->reviewGrant_,declipReviewAuthority_(pair->result_,pair->spec_));
+            };
+            if(!validate(cancel)||!live()||!validate(cancel)||!live()||
+               revoked_||stopped(cancel)||!matches_prefix(tap.prefix_)||!root_current()){
+                declipReviewGeneration_.reset();return false;
+            }
+            for(const auto& entry:entries_)if(!entry.structural()){declipReviewGeneration_.reset();return false;}
+            return pair->structurally_live()&&!revoked_;
+        }catch(...){declipReviewGeneration_.reset();return false;}
+    }
     // Append only the worker's typed result for this exact admission,
     // with an independent stage decision bound to the returned carrier.
     [[nodiscard]] bool append_declip(const DownstreamTap& tap,
@@ -391,7 +457,7 @@ public:
                input.digest!=tap.digest()||!rp_private_impulse_same_grant(
                     input.prefix_generation,tap.prefix_.generation_))return false;
             const auto renderAuthority=declipAuthority_;
-            if(!request->grant_current(renderAuthority)){declipRequest_.reset();declipAuthority_={};return false;}
+            if(!request->grant_current(renderAuthority)){declipRequest_.reset();declipAuthority_={};declipReviewGeneration_.reset();return false;}
             const auto candidate=result->candidate();
             const auto& stamp=root_.stamp();
             if(!candidate||candidate==input.predecessor||result->digest()==input.digest||
@@ -420,6 +486,8 @@ public:
                 true,std::make_shared<const int>(0),live,structural});
             declipRequest_.reset();
             declipAuthority_={};
+            declipReviewGeneration_.reset();
+            declipReviewAuthority_={};
             return true;
         }catch(...){return false;}
     }
@@ -550,6 +618,8 @@ private:
     std::weak_ptr<RpPrivateNoiseRequest> noiseRequest_;
     std::weak_ptr<RpPrivateDeclipRequest> declipRequest_;
     RpPrivateDeclipInputAuthority declipAuthority_;
+    std::shared_ptr<const void> declipReviewGeneration_;
+    RpPrivateDeclipReviewAuthority declipReviewAuthority_;
     RpPrivateNoiseInputAuthority noiseAuthority_;
     RpPrivateImpulseInputAuthority impulseAuthority_;
     RpProductRawSession* stageResources_{nullptr};
