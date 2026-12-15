@@ -34,7 +34,8 @@ rp_private_impulse_render(const RpPrivateImpulseInput& input,
     const RpProductRawSession::StageScratch& scratch,std::size_t sampleCap,
     std::size_t recordCap,const std::atomic<bool>* cancel=nullptr)
 {
-    if(!rp_private_impulse_input_valid(input,sampleCap,recordCap,cancel))return {};
+    if(!rp_private_impulse_input_valid(input,sampleCap,recordCap,cancel)||
+       !rp_private_impulse_geometry_valid(input,scratch,cancel))return {};
     try{
         const auto view=input.predecessor->view();
         const auto channels=view.format().channel_count();
