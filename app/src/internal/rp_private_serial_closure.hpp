@@ -6,6 +6,7 @@
 #include "rp_private_noise_approval.hpp"
 #include "rp_private_declip_approval.hpp"
 #include "rp_private_declip_review.hpp"
+#include "rp_private_review_state.hpp"
 #include <QPointer>
 #include <functional>
 #include <vector>
@@ -622,10 +623,81 @@ private:
     RpPrivateDeclipInputAuthority declipAuthority_;
     std::shared_ptr<const void> declipReviewGeneration_;
     RpPrivateDeclipReviewAuthority declipReviewAuthority_;
+    RpPrivateReviewState<RpPrivateImpulseResult> impulseReview_;
+    RpPrivateReviewState<RpPrivateNoiseResult> noiseReview_;
     RpPrivateNoiseInputAuthority noiseAuthority_;
     RpPrivateImpulseInputAuthority impulseAuthority_;
     RpProductRawSession* stageResources_{nullptr};
     bool checking_{false},revoked_{false};
+    // Generic owner admission for the two typed families. No generic
+    // policy inference: the supplied callback authenticates the exact
+    // result and crop under independently established review premises.
+    template<class Request,class Result,class RenderAuthority>
+    [[nodiscard]] std::shared_ptr<RpPrivateReviewRequest<Result>> prepare_native_review(
+        const DownstreamTap& tap,const std::shared_ptr<Request>& request,
+        const std::shared_ptr<const Result>& result,RpPrivateReviewSpec spec,
+        RpPrivateReviewAuthority<Result> authority,RpPrivateReviewState<Result>& state,
+        const std::weak_ptr<Request>& pending,const RenderAuthority& renderAuthority,
+        const std::atomic<bool>* cancel)
+    {
+        if(!owner()||checking_||revoked_||stopped(cancel)||!request||!result||!authority||
+           pending.lock()!=request||request->input_!=result->input_||
+           !matches_prefix(tap.prefix_)||!next_intent(tap.intent())||!root_.same_source(tap.stamp())||
+           !rp_private_review_scope_valid(result->input(),spec))return {};
+        Scope guard{checking_};
+        try{
+            if(!validate(cancel)){revoked_=true;retire_reviews();return {};}
+            const auto& input=result->input();
+            if(input.plan!=plan_||input.ordinal!=entries_.size()||input.predecessor!=tap.carrier()||
+               input.digest!=tap.digest()||!Plan::same_intent(input.intent,tap.intent())||
+               !request->grant_current(renderAuthority))return {};
+            const auto grant=authority(result,spec);
+            if(grant.expired()||rp_private_impulse_same_grant(grant,request->grant_)||
+               !validate(cancel)||revoked_||!request->grant_current(renderAuthority)||
+               !rp_private_impulse_same_grant(grant,authority(result,spec))||
+               !matches_prefix(tap.prefix_)||!root_current()||stopped(cancel))return {};
+            for(const auto& entry:entries_)if(!entry.structural())return {};
+            if(revoked_||grant.expired()||request->grant_.expired())return {};
+            const auto generation=std::make_shared<const int>(0);
+            auto reviewRequest=std::shared_ptr<RpPrivateReviewRequest<Result>>(new RpPrivateReviewRequest<Result>(
+                result,spec,request->sampleCap_,generation,grant,request->grant_,request->fp_,request->profile_));
+            state.authority=std::move(authority);
+            state.grant=grant;
+            state.generation=generation;
+            return reviewRequest;
+        }catch(...){return {};}
+    }
+    template<class Request,class Result,class RenderAuthority>
+    [[nodiscard]] bool native_review_current(const DownstreamTap& tap,
+        const std::shared_ptr<const RpPrivateReviewPair<Result>>& pair,
+        RpPrivateReviewState<Result>& state,const std::weak_ptr<Request>& pending,
+        const RenderAuthority& renderAuthority,const std::atomic<bool>* cancel)
+    {
+        if(!owner()||checking_||revoked_||stopped(cancel)||!pair||
+           !pair->structurally_live()||!state.authority||
+           !rp_private_impulse_same_grant(pair->generation_,state.generation)||
+           !matches_prefix(tap.prefix_)||!next_intent(tap.intent())||!root_.same_source(tap.stamp()))return false;
+        Scope guard{checking_};
+        try{
+            const auto request=pending.lock();
+            const auto live=[&]{
+                return request&&request->input_==pair->result_->input_&&
+                    request->grant_current(renderAuthority)&&pair->structurally_live()&&
+                    rp_private_impulse_same_grant(pair->reviewGrant_,state.authority(pair->result_,pair->spec_));
+            };
+            if(!validate(cancel)||!live()||!validate(cancel)||!live()||
+               revoked_||stopped(cancel)||!matches_prefix(tap.prefix_)||!root_current()){
+                state.reset();return false;
+            }
+            for(const auto& entry:entries_)if(!entry.structural()){state.reset();return false;}
+            return pair->structurally_live()&&!revoked_;
+        }catch(...){state.reset();return false;}
+    }
+    void retire_reviews() noexcept{
+        declipReviewGeneration_.reset();
+        impulseReview_.reset();
+        noiseReview_.reset();
+    }
     [[nodiscard]] bool owner()const noexcept{return QThread::currentThread()==owner_;}
     [[nodiscard]] static bool stopped(const std::atomic<bool>* cancel)noexcept{
         return cancel&&cancel->load(std::memory_order_acquire);
