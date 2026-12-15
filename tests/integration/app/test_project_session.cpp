@@ -14178,6 +14178,74 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         QCOMPARE(projectSignals.count(),0);
         QCOMPARE(selectorSignals.count(),0);
         QCOMPARE(previewSignals.count(),0);
+        if(noiseMode!=0){
+            const auto noiseTap=serial->capture_downstream_tap(*two,noiseIntent);
+            QVERIFY(noiseTap&&noiseTap->carrier()==result->candidate()&&noiseTap->ordinal()==2U);
+            const auto mode=noiseMode==1?RpPrivateNoiseMode::denoise:RpPrivateNoiseMode::dehiss;
+            const auto band=noiseMode==1?std::optional<NoiseReferenceBand>{}:
+                std::optional<NoiseReferenceBand>{NoiseReferenceBand{static_cast<double>(fs)/32.,
+                    static_cast<double>(fs)/16.}};
+            const auto noiseStudy=std::make_shared<const RpPrivateNoiseStudy>(RpPrivateNoiseStudy{
+                mode,16,16,0,32,{0,4,8,12,16},.5,band,1000000U});
+            std::shared_ptr<const void> noiseRenderGrant=std::make_shared<const int>(6);
+            std::shared_ptr<const void> noiseStageGrant=std::make_shared<const int>(7);
+            const RpPrivateNoiseInputAuthority admitNoise=[&](const RpPrivateNoiseInput& input)
+                ->std::weak_ptr<const void>{
+                if(input.plan!=serialPlan||input.ordinal!=2U||
+                   !Serial::Plan::same_intent(input.intent,noiseIntent)||
+                   input.predecessor!=two->carrier()||input.digest!=two->digest()||
+                   !input.study||input.study.get()==noiseStudy.get()||input.study->mode!=mode||
+                   input.study->starts!=noiseStudy->starts||input.study->band!=band)return {};
+                return noiseRenderGrant;
+            };
+            const auto prepareNoise=[&](std::shared_ptr<const RpPrivateNoiseStudy> spec,
+                const RpPrivateNoiseInputAuthority& admit,std::size_t sampleCap,std::size_t recordCap){
+                const auto observation=sample();
+                return serial->prepare_noise(*noiseTap,std::move(spec),resources,sampleCap,recordCap,
+                    observation,now,Stage::Profile::balanced,admit);
+            };
+            const auto noiseBase=resources.outstanding();
+            auto noiseRequest=prepareNoise(noiseStudy,admitNoise,channels*frames,5U);
+            QVERIFY(noiseRequest);
+            QCOMPARE(resources.outstanding(),noiseBase+1U);
+            QVERIFY(!noiseRequest->build());
+            auto noiseWorker=std::async(std::launch::async,[noiseRequest]{return noiseRequest->build();});
+            const auto noiseResult=noiseWorker.get();
+            QVERIFY(noiseResult&&noiseResult->candidate()!=two->carrier()&&noiseResult->digest()!=two->digest());
+            QVERIFY(noiseResult->input().predecessor==two->carrier()&&noiseResult->input().digest==two->digest());
+            QVERIFY(rp_native_view_digest(noiseResult->candidate()->view())==noiseResult->digest());
+            NoiseReviewPremises nr{};
+            nr.complete=nr.current=nr.exact_binding=nr.policy=true;
+            nr.candidate_present=nr.private_render_authorized=nr.review_authorized=true;
+            nr.gates.fill(NoiseSelectionGate::pass);
+            nr.risk=NoiseReviewRisk::bounded;
+            nr.exact_human_intent=true;
+            NoiseReviewStagePremises ns{true,true,true,true,true,NoiseReviewDecision::accept};
+            const RpPrivateNoiseStageAuthority acceptNoise=[&](const auto& actual)
+                ->std::optional<RpPrivateNoiseApproval>{
+                if(actual!=noiseResult)return {};
+                return RpPrivateNoiseApproval{actual,noiseStageGrant,NoiseReviewRoute::explicit_intent,nr,ns};
+            };
+            QVERIFY(serial->append_noise(*noiseTap,noiseRequest,noiseResult,acceptNoise));
+            const auto three=serial->complete();
+            QVERIFY(three&&three->count()==3U&&three->carrier()==noiseResult->candidate()&&
+                three->digest()==noiseResult->digest()&&!serial->downstream_tap_current(*noiseTap));
+            QVERIFY(Commit::preflight_serial_project(session.project,*serial,*three));
+            QVERIFY(!Commit::preflight_serial_project(session.project,*serial,*two));
+            QVERIFY(selector.prepared_realization_snapshot()==prepared&&
+                selector.processed_realization_snapshot()==processed&&selector.raw_source_snapshot()->pcm==raw->pcm);
+            QCOMPARE(rp_native_pcm_sha256_v1(prepared->view()),beforeDigest);
+            QCOMPARE(rp_native_pcm_sha256_v1(raw->pcm->view()),rawDigest);
+            QCOMPARE(fanout.current_owner_snapshot()->epoch,epoch->epoch);
+            QCOMPARE(session.previewController->preview_generation(),previewGeneration);
+            QCOMPARE(projectSignals.count(),0);
+            QCOMPARE(selectorSignals.count(),0);
+            QCOMPARE(previewSignals.count(),0);
+            noiseStageGrant.reset();
+            QVERIFY(!serial->complete_current(*three));
+            qInfo("AH_DEHUM_IMPULSE_NOISE_SERIAL_PROJECT_PASS rate=%d channels=%d mode=%s",
+                nativeRate,nativeChannels,noiseMode==1?"denoise":"dehiss");
+        }
         if(noiseMode==0){
         reviewGrant.reset();
         QVERIFY(!serial->complete_current(*two)&&!Commit::preflight_serial_project(session.project,*serial,*two));
