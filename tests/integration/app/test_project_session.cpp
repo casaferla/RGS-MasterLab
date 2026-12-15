@@ -14900,6 +14900,46 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                     return RpPrivateImpulseApproval{actual,crackleStageGrant,
                         ImpulseReviewRoute::explicit_intent,crackleReview,crackleStage};
                 };
+                const RpPrivateReviewSpec cracklePairSpec{static_cast<std::size_t>(k)-4U,static_cast<std::size_t>(k)+7U,2U*channels*frames,.5};
+                std::shared_ptr<const void> cracklePairGrant=std::make_shared<const int>(30);
+                const RpPrivateReviewAuthority<RpPrivateImpulseResult> cracklePairAuth=[&](const auto& actual,const auto& cfg)->std::weak_ptr<const void>{
+                    if(actual!=crackleResult||cfg.begin!=cracklePairSpec.begin||cfg.end!=cracklePairSpec.end||
+                       cfg.common_gain!=cracklePairSpec.common_gain||cfg.projection_cap!=cracklePairSpec.projection_cap)return {};
+                    return cracklePairGrant;
+                };
+                const auto cracklePreparePair=[&](RpPrivateReviewSpec cfg,const RpPrivateReviewAuthority<RpPrivateImpulseResult>& admitPair){
+                    return serial->prepare_impulse_review(*crackleTap,crackleRequest,crackleResult,cfg,crackleReview,admitPair);
+                };
+                const auto cracklePairCharges=resources.outstanding();
+                QVERIFY(!cracklePreparePair({0U,1U,2U*channels*frames,.5},cracklePairAuth));
+                QVERIFY(!cracklePreparePair({static_cast<std::size_t>(k)-4U,static_cast<std::size_t>(k)+7U,1U,.5},cracklePairAuth));
+                QVERIFY(!cracklePreparePair({static_cast<std::size_t>(k)-4U,static_cast<std::size_t>(k)+7U,2U*channels*frames,0.},cracklePairAuth));
+                QVERIFY(!cracklePreparePair(cracklePairSpec,{}));
+                QVERIFY(!cracklePreparePair(cracklePairSpec,[&](const auto&,const auto&)->std::weak_ptr<const void>{return crackleRenderGrant;}));
+                const auto cracklePairRequest=cracklePreparePair(cracklePairSpec,cracklePairAuth);
+                QVERIFY(cracklePairRequest&&!cracklePairRequest->build());
+                auto cracklePairWork=std::async(std::launch::async,[cracklePairRequest]{return cracklePairRequest->build();});
+                const auto cracklePair=cracklePairWork.get();
+                QVERIFY(cracklePair&&serial->impulse_review_current(*crackleTap,cracklePair));
+                QCOMPARE(cracklePair->begin(),cracklePairSpec.begin);
+                QCOMPARE(cracklePair->end(),cracklePairSpec.end);
+                QCOMPARE(cracklePair->common_gain(),.5);
+                for(std::size_t channel=0;channel<channels;++channel){
+                    const auto aa=cracklePair->channel(false,channel),bb=cracklePair->channel(true,channel);
+                    const auto xx=crackleResult->input().predecessor->view().channel(channel),yy=crackleResult->candidate()->view().channel(channel);
+                    QVERIFY(aa&&bb&&xx&&yy);
+                    QVERIFY(aa->data()==xx.value()->data()+cracklePairSpec.begin&&bb->data()==yy.value()->data()+cracklePairSpec.begin);
+                    QCOMPARE(aa->size(),cracklePairSpec.end-cracklePairSpec.begin);
+                    QCOMPARE(bb->size(),aa->size());
+                }
+                auto cracklePairDuplicate=std::async(std::launch::async,[cracklePairRequest]{return cracklePairRequest->build();});
+                QVERIFY(!cracklePairDuplicate.get());
+                QCOMPARE(resources.outstanding(),cracklePairCharges);
+                QVERIFY(!serial->append_impulse(*crackleTap,crackleRequest,crackleResult,[&](const auto& actual)->std::optional<RpPrivateImpulseApproval>{
+                    auto proposed=acceptCrackle(actual);
+                    if(proposed)proposed->grant=cracklePairGrant;
+                    return proposed;
+                }));
                 QVERIFY(!serial->append_impulse(*crackleTap,crackleRequest,crackleResult,acceptCrackle,&impulseCancel));
                 QVERIFY(!serial->append_impulse(*crackleTap,request,result,acceptCrackle));
                 QVERIFY(!serial->append_impulse(*crackleTap,crackleRequest,result,acceptCrackle));
@@ -14920,6 +14960,9 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                 crackleReview.gates[1]=ImpulseSelectionGate::pass;
                 QVERIFY(serial->downstream_tap_current(*crackleTap)&&!serial->complete());
                 QVERIFY(serial->append_impulse(*crackleTap,crackleRequest,crackleResult,acceptCrackle));
+                QVERIFY(!cracklePair->structurally_live()&&!cracklePair->channel(false,0));
+                QVERIFY(!serial->impulse_review_current(*crackleTap,cracklePair));
+                qInfo("AH_NATIVE_CRACKLE_REVIEW_PASS rate=%d channels=%d mode=%d",nativeRate,nativeChannels,noiseMode);
                 const auto four=serial->complete();
                 QVERIFY(four&&four->count()==4U+offset&&four->carrier()==crackleResult->candidate()&&
                     four->digest()==crackleResult->digest()&&!serial->downstream_tap_current(*crackleTap));
