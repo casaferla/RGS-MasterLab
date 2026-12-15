@@ -3230,6 +3230,12 @@ void AuditionSourceSelectorTest::rpDehumPartialOwnerMatrix()
         QVERIFY(closed&&closed->count()==2U&&closed->carrier()==changed->carrier()&&
             closed->digest()==changed->digest());
         QVERIFY(!chain->prefix_current(*changed)&&chain->complete_current(*closed));
+        // Even a terminal no-op preserves PCM but retires the exact
+        // earlier prefix and its downstream readback capability.
+        QVERIFY(!chain->downstream_tap_current(*tap));
+        QVERIFY(!chain->capture_downstream_tap(*closed,noopIntent));
+        QVERIFY(tap->carrier()==closed->carrier());
+        QVERIFY(rp_native_view_digest(tap->native_view())==std::optional<RpNativePcmDigest>{tap->digest()});
         const auto epochBefore=fanout.current_owner_snapshot();
         QVERIFY(epochBefore);
         QSignalSpy changes{&selector,&app::AuditionSourceSelector::changed};
@@ -3258,6 +3264,8 @@ void AuditionSourceSelectorTest::rpDehumPartialOwnerMatrix()
         QVERIFY(unchangedPrefix&&unchangedPrefix->carrier()==prepared&&
             unchangedPrefix->digest()==wrongRoot->digest()&&!wrongOrder->prefix_current(*wrongRoot));
         QVERIFY(!wrongOrder->append_dehum(*unchangedPrefix,dehumIntent,stage,intentAuthority));
+        QVERIFY(!wrongOrder->capture_downstream_tap(*unchangedPrefix,dehumIntent));
+        QVERIFY(!wrongOrder->downstream_tap_current(*tap));
         QVERIFY(!wrongOrder->complete());
         const auto unchangedPlan=Plan::make({noopIntent},1);
         currentPlan=unchangedPlan;
@@ -3430,6 +3438,7 @@ void AuditionSourceSelectorTest::rpDehumPartialOwnerMatrix()
     qInfo("AH_DEHUM_CA2_CA3_PREFLIGHT_PASS rate=%d channels=%d",nativeRate,nativeChannels);
     qInfo("AH_DEHUM_PRIVATE_STAGE_PASS rate=%d channels=%d",nativeRate,nativeChannels);
     qInfo("AH_DEHUM_SERIAL_CLOSURE_PASS rate=%d channels=%d",nativeRate,nativeChannels);
+    qInfo("AH_SERIAL_DOWNSTREAM_TAP_PASS rate=%d channels=%d",nativeRate,nativeChannels);
 }
 
 void AuditionSourceSelectorTest::rpDehumScratchSharesExistingLedger()
