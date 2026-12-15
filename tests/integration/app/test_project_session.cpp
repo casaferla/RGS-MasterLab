@@ -14109,6 +14109,35 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
             const auto repeated=WindowsProbe::inspect(serial,tap,input,WindowsProbe::Mode::finite,true);
             if(!repeated||repeated.value()->worker!=dry.value()->worker)
                 return fail("Windows dry repeated worker readback");
+            if(fs==48000&&channels==2U&&evidence->pin().family()==RpPrivateReviewPin::Family::declip){
+                // Independent raw worker contract witness, deliberately
+                // NOT an alternate gain or receipt for this serial review.
+                platform::windows::WindowsAudioPlaybackService isolatedWorker;
+                const auto views=input->views();
+                if(!views)return fail("Windows dry worker views");
+                const auto& with=views->with_intervention;
+                const auto& without=views->without_intervention;
+                const auto local=evidence->receipt().geometry.local;
+                using WorkerArm=core::AlternatingLoopClock::Arm;
+                const auto probe=[&](std::shared_ptr<const void> owner,
+                    std::optional<core::FrameRange> loop,WorkerArm arm,bool automatic,double gain,bool protectLoop){
+                    return isolatedWorker.preflight_intervention_pair(with,without,
+                        owner,input,loop,arm,automatic,gain,protectLoop);
+                };
+                const auto rawFinite=probe(input,{},WorkerArm::without_intervention,false,.5,false);
+                const auto rawUnityLoop=probe(input,local,WorkerArm::without_intervention,true,1.,true);
+                if(!rawFinite||!rawUnityLoop||*rawFinite.value()!=*rawUnityLoop.value()||
+                   rawFinite.value()->last_installation!=0||
+                   probe({}, {},WorkerArm::without_intervention,false,.5,false)||
+                   probe(input,{},WorkerArm::without_intervention,true,.5,false)||
+                   probe(input,{},WorkerArm::without_intervention,false,1.,true)||
+                   probe(input,local,static_cast<WorkerArm>(99),true,1.,true)||
+                   probe(input,local,WorkerArm::without_intervention,true,.5,true))
+                    return fail("Windows dry raw worker contract");
+                const auto rawAfter=isolatedWorker.snapshot();
+                if(!rawAfter||*rawAfter.value()!=rawFinite.value()->transport)
+                    return fail("Windows dry raw worker changed");
+            }
         }
         const auto parkedAfter=session.transport.playback_snapshot();
         const auto epochAfter=fanout.current_owner_snapshot();
