@@ -160,15 +160,16 @@ public:
                 listeningFrames>0&&listeningFrames<=listening_;
         }
         [[nodiscard]] Ledger::Bytes bytes()const noexcept{return bytes_;}
+        [[nodiscard]] Ledger::Bytes other_scratch_bytes()const noexcept{return other_;}
     private:
         friend class RpProductRawSession;
         DehumAP2Scratch(RpPcmLease lease,std::size_t frames,std::size_t channels,
-            std::size_t listening,Ledger::Bytes bytes)
+            std::size_t listening,Ledger::Bytes bytes,Ledger::Bytes other)
             :lease_(std::move(lease)),frames_(frames),channels_(channels),
-             listening_(listening),bytes_(bytes){}
+             listening_(listening),bytes_(bytes),other_(other){}
         RpPcmLease lease_;
         std::size_t frames_,channels_,listening_;
-        Ledger::Bytes bytes_;
+        Ledger::Bytes bytes_,other_;
     };
     [[nodiscard]] std::optional<DehumAP2Scratch> acquire_dehum_ap2_scratch(
         std::size_t frames,std::size_t channels,std::size_t listeningFrames,
@@ -190,7 +191,7 @@ public:
         auto lease=coordinator_.acquire_diagnostic_scratch({total,total},observation,now);
         publish();
         if(!lease)return {};
-        return DehumAP2Scratch{std::move(lease),frames,channels,listeningFrames,total};
+        return DehumAP2Scratch{std::move(lease),frames,channels,listeningFrames,total,otherScratch};
     }
     struct ReopenPair final {
         RpPcmLease raw,prepared;
