@@ -14098,6 +14098,21 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
     });
     QVERIFY(!Commit::preflight_serial_project(session.project,*chain,*closed));
     QVERIFY(Commit::preflight_serial_project(session.project,*chain,*closed));
+    // A provider returning different PCM, or throwing, cannot bind
+    // the actual preview consumer even when the serial stage is sound.
+    const app::MasteringPreviewController::PreparedSnapshotProvider realProvider=[&]{
+        return selector.prepared_realization_snapshot();
+    };
+    session.previewController->set_snapshot_provider({});
+    QVERIFY(!Commit::preflight_serial_project(session.project,*chain,*closed));
+    session.previewController->set_snapshot_provider([&]{return staged->carrier();});
+    QVERIFY(!Commit::preflight_serial_project(session.project,*chain,*closed));
+    session.previewController->set_snapshot_provider([]()->std::shared_ptr<const render::RenderResult>{
+        throw std::runtime_error("fixture snapshot provider");
+    });
+    QVERIFY(!Commit::preflight_serial_project(session.project,*chain,*closed));
+    session.previewController->set_snapshot_provider(realProvider);
+    QVERIFY(Commit::preflight_serial_project(session.project,*chain,*closed));
     qInfo("AH_DEHUM_SERIAL_PROJECT_PASS rate=%d channels=%d",nativeRate,nativeChannels);
 }
 
