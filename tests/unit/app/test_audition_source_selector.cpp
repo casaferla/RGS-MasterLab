@@ -74,7 +74,8 @@ public:
     FakePlaybackService ordinary;
     std::uint64_t serial{},token{};
     int installs{},retires{};
-    bool refuseRetire{false},deviceLost{false};
+    bool refuseRetire{false},deviceLost{false},automaticMode{false},pendingMode{false};
+    std::optional<Arm> consumed;
     Arm selected{Arm::without_intervention};
     std::shared_ptr<const void> first,second;
     [[nodiscard]] core::Status prepare(const core::ResourceReference& r)override{return ordinary.prepare(r);}
@@ -88,22 +89,27 @@ public:
     [[nodiscard]] core::Result<std::uint64_t> prepare_intervention_pair(
         audio::AudioBufferView with,audio::AudioBufferView without,
         std::shared_ptr<const void> a,std::shared_ptr<const void> b,
-        std::optional<core::FrameRange> loop,Arm arm,bool automatic,double gain){
+        std::optional<core::FrameRange> loop,Arm arm,bool automatic,double gain,bool protectLoop=false){
         using R=core::Result<std::uint64_t>;
-        if(token||ordinary.state!=core::PlaybackState::NO_SOURCE||!a||!b||loop||automatic||gain!=1.||
+        if(token||ordinary.state!=core::PlaybackState::NO_SOURCE||!a||!b||loop.has_value()!=protectLoop||automatic!=protectLoop||gain!=1.||
            with.format()!=without.format()||with.absolute_range()!=without.absolute_range())
             return R::failure(core::Error{core::ErrorCode::InvalidState,"fixture install"});
         ++installs;token=++serial;selected=arm;first=std::move(a);second=std::move(b);
         ordinary.state=core::PlaybackState::STOPPED;ordinary.position=core::FrameIndex{0};
-        ordinary.duration=with.frame_count();ordinary.loop.reset();return R::success(token);
+        ordinary.duration=with.frame_count();ordinary.loop=loop;automaticMode=automatic;
+        pendingMode=false;consumed.reset();return R::success(token);
     }
     [[nodiscard]] core::Result<Snapshot> intervention_snapshot_if_owned(std::uint64_t expected)const{
         using R=core::Result<Snapshot>;
         if(!token||expected!=token||deviceLost)
             return R::failure(core::Error{core::ErrorCode::InvalidState,"fixture snapshot"});
-        return R::success(Snapshot{*ordinary.snapshot().value(),{},false,false,false,false,selected,
-            Device{token,"fixture-only",48000,48000,2,
-            platform::windows::InterventionDeviceEncoding::ieee_f32,1.}});
+        const Device device{token,"fixture-only",48000,48000,2,
+            platform::windows::InterventionDeviceEncoding::ieee_f32,1.};
+        const bool loop=ordinary.loop.has_value();
+        return R::success(Snapshot{*ordinary.snapshot().value(),consumed,automaticMode,pendingMode,
+            false,false,loop?std::nullopt:std::optional<Arm>{selected},
+            loop?std::nullopt:std::optional<Device>{device},
+            loop?std::optional<Device>{device}:std::nullopt});
     }
     [[nodiscard]] core::Status control_intervention_if_owned(std::uint64_t expected,Request r){
         if(token&&expected==token){
@@ -114,7 +120,8 @@ public:
             case Action::PLAY:return ordinary.play();
             case Action::PAUSE:return ordinary.pause();
             case Action::STOP:return ordinary.stop();
-            case Action::TOGGLE_ARM:selected=r.arm;return core::Status::success();
+            case Action::SET_AUTOMATIC:automaticMode=r.automatic;pendingMode=true;return core::Status::success();
+            case Action::TOGGLE_ARM:selected=r.arm;if(ordinary.loop)pendingMode=true;return core::Status::success();
             default:break;
             }
         }
@@ -2763,6 +2770,34 @@ void AuditionSourceSelectorTest::rpDehumH1AsyncStereoLifecycle()
         QCOMPARE(finiteFixture->ordinary.playCalls,1);
         finiteCommand.action=Finite::Action::TOGGLE_ARM;QVERIFY(!finite.command(finiteCommand));
         finiteCommand.action=Finite::Action::STOP;QVERIFY(finite.command(finiteCommand));
+        // Same immutable AP2 offer, independently admitted loop installation.
+        QVERIFY(finite.retire()&&!finite.active());
+        QVERIFY(!actualWindows.begin_loop(*finiteOffer,true,admitFinite,protectFinite));
+        QVERIFY(!finite.begin_loop(*finiteOffer,false,admitFinite,protectFinite));
+        const auto loopStarted=finite.begin_loop(*finiteOffer,true,admitFinite,protectFinite);
+        QVERIFY2(loopStarted,loopStarted?"":qPrintable(QString::fromStdString(loopStarted.error()->message())));
+        const auto loopInitial=finite.poll();
+        QVERIFY(loopInitial&&loopInitial->automatic&&loopInitial->protected_loop_device&&
+            !loopInitial->finite_device&&!loopInitial->selected_finite_arm&&!loopInitial->consumed_arm);
+        QVERIFY(loopInitial->transport.loop&&loopInitial->transport.loop->begin().value()==0&&
+            loopInitial->transport.loop->end().value()==static_cast<std::int64_t>(frames));
+        finiteCommand.action=Finite::Action::SET_LOOP;QVERIFY(!finite.command(finiteCommand));
+        finiteCommand.action=Finite::Action::SET_AUTOMATIC;finiteCommand.automatic=false;
+        QVERIFY(!finite.command(finiteCommand)); // no consumed evidence
+        finiteCommand.action=Finite::Action::PLAY;QVERIFY(finite.command(finiteCommand));
+        // Fixture supplies simulated service observations, not audio evidence.
+        finiteFixture->consumed=Finite::Arm::without_intervention;
+        finiteCommand.action=Finite::Action::SET_AUTOMATIC;QVERIFY(finite.command(finiteCommand));
+        finiteCommand.action=Finite::Action::TOGGLE_ARM;finiteCommand.arm=Finite::Arm::with_intervention;
+        QVERIFY(!finite.command(finiteCommand)); // pending policy
+        finiteFixture->pendingMode=false;
+        QVERIFY(finite.command(finiteCommand));
+        finiteFixture->consumed=Finite::Arm::with_intervention;finiteFixture->pendingMode=false;
+        finiteCommand.action=Finite::Action::SET_AUTOMATIC;finiteCommand.automatic=true;
+        QVERIFY(finite.command(finiteCommand));
+        finiteFixture->pendingMode=false;
+        finiteCommand.action=Finite::Action::STOP;QVERIFY(finite.command(finiteCommand));
+        qInfo("AH_DEHUM_PROTECTED_LOOP_PASS exact_crop=1 separate_device=1 consumed_gate=1 pending_gate=1");
         const auto finiteRetained=resources.outstanding();
         finiteFixture->refuseRetire=true;deviceAllowed=false;
         QVERIFY(!finite.poll()&&finite.active()&&finite.revoked());

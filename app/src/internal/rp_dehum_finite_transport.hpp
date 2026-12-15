@@ -5,10 +5,10 @@
 #include <QPointer>
 
 namespace rgsml::app::internal {
-// Private finite A/B transaction over the EXISTING paired service.
+// Private finite/protected-loop A/B transaction over the EXISTING paired service.
 // Service template permits deterministic native fixtures; the Product
 // specialization uses the actual Windows service owned by the selector.
-// No GUI registration, automatic parking, loop, SRC admission or consent.
+// No GUI registration, automatic parking, SRC admission or consent.
 template<class Service>
 class RpDehumFiniteTransport final {
 public:
@@ -31,10 +31,21 @@ public:
     [[nodiscard]] bool revoked()const noexcept{return revoked_;}
     [[nodiscard]] core::Status begin(const AP2::Offer& offer,bool explicitChoice,
         Admission admission,Protection protection){
+        return begin_mode(offer,explicitChoice,std::move(admission),std::move(protection),false);
+    }
+    // Full zero-local AP2 listening crop, starting A then alternating.
+    // The existing engine owns the consumed-frame policy and wrap clock.
+    [[nodiscard]] core::Status begin_loop(const AP2::Offer& offer,bool explicitChoice,
+        Admission admission,Protection protection){
+        return begin_mode(offer,explicitChoice,std::move(admission),std::move(protection),true);
+    }
+private:
+    [[nodiscard]] core::Status begin_mode(const AP2::Offer& offer,bool explicitChoice,
+        Admission admission,Protection protection,bool protectedLoop){
         if(!owner()||checking_||active()||!explicitChoice||!admission||!protection||apLifetime_.expired())
             return fail("AH_DEHUM_FINITE_ADMISSION_REFUSED");
         Scope scope{checking_};
-        reset();revoked_=false;
+        reset();revoked_=false;loopMode_=protectedLoop;
         try{
             const auto pinned=ap_->pin_transport_input(offer);
             if(!pinned)return fail("AH_DEHUM_FINITE_OFFER_STALE");
@@ -58,23 +69,25 @@ public:
             if(!exclusion||!context_current())return reject("AH_DEHUM_FINITE_EXCLUSION_REFUSED");
             struct Held final {std::shared_ptr<const void> pcm,exclusion;};
             auto held=std::make_shared<const Held>(Held{input_->lifetime(),*exclusion.value()});
+            if(loopMode_)loop_=input_->without_intervention().absolute_range();
             const auto installed=service_->prepare_intervention_pair(
                 input_->with_intervention(),input_->without_intervention(),held,held,
-                std::nullopt,Arm::without_intervention,false,input_->transport_gain());
+                loop_,Arm::without_intervention,loopMode_,input_->transport_gain(),loopMode_);
             if(!installed||!*installed.value())return reject("AH_DEHUM_FINITE_INSTALL_REFUSED");
             token_=*installed.value();
             const auto first=readback();
             if(!first||first->transport.state!=core::PlaybackState::STOPPED||
-               first->transport.position.value()!=0||first->selected_finite_arm!=Arm::without_intervention)
+               first->transport.position.value()!=0||first->automatic!=loopMode_||(!loopMode_&&first->selected_finite_arm!=Arm::without_intervention))
                 return reject("AH_DEHUM_FINITE_STOPPED_READBACK_REFUSED");
-            device_=first->finite_device;
+            device_=loopMode_?first->protected_loop_device:first->finite_device;
             const auto exact=revalidate();
             if(!exact||exact->transport.state!=core::PlaybackState::STOPPED||
-               exact->transport.position.value()!=0||exact->selected_finite_arm!=Arm::without_intervention)
+               exact->transport.position.value()!=0||exact->automatic!=loopMode_||(!loopMode_&&exact->selected_finite_arm!=Arm::without_intervention))
                 return reject("AH_DEHUM_FINITE_DEVICE_PROTECTION_REFUSED");
             return core::Status::success(); // installed STOPPED; not heard
         }catch(...){return reject("AH_DEHUM_FINITE_EXCEPTION");}
     }
+public:
     // Owner must drive this readback/poll for any future live registration.
     // No implicit replay, and no fabricated consumed-frame evidence.
     [[nodiscard]] std::optional<Snapshot> poll(){
@@ -91,9 +104,19 @@ public:
             if(!before)return reject("AH_DEHUM_FINITE_COMMAND_STALE");
             switch(request.action){
             case Action::PLAY:case Action::PAUSE:case Action::STOP:break;
+            case Action::SET_AUTOMATIC:
+                if(!loopMode_||!before->consumed_arm||before->policy_pending)
+                    return fail("AH_DEHUM_LOOP_MODE_REQUIRES_CONSUMED_ARM");
+                break;
             case Action::TOGGLE_ARM:
-                if(before->transport.state!=core::PlaybackState::STOPPED||
-                   (request.arm!=Arm::with_intervention&&request.arm!=Arm::without_intervention))
+                if(request.arm!=Arm::with_intervention&&request.arm!=Arm::without_intervention)
+                    return fail("AH_DEHUM_PAIR_INVALID_ARM");
+                if(loopMode_){
+                    if(!before->consumed_arm||before->policy_pending||before->automatic||
+                       request.arm==*before->consumed_arm)
+                        return fail("AH_DEHUM_LOOP_TOGGLE_REQUIRES_MANUAL_CONSUMED_ARM");
+                }else if(before->transport.state!=core::PlaybackState::STOPPED||
+                         request.arm==before->selected_finite_arm)
                     return fail("AH_DEHUM_FINITE_TOGGLE_REQUIRES_STOPPED");
                 break;
             default:return fail("AH_DEHUM_FINITE_COMMAND_NOT_ADMITTED");
@@ -118,6 +141,8 @@ private:
     Service* service_{nullptr};
     std::optional<AP2::TransportInput> input_;
     std::optional<Device> device_;
+    std::optional<core::FrameRange> loop_;
+    bool loopMode_{false};
     Admission admission_;
     Protection protection_;
     std::uint64_t token_{0};
@@ -147,14 +172,17 @@ private:
         const auto read=service_->intervention_snapshot_if_owned(token_);
         if(!read)return {};
         const auto& s=*read.value();
-        const auto& d=s.finite_device;
+        const auto& d=loopMode_?s.protected_loop_device:s.finite_device;
         const auto& id=*input_->binding().review.monitoring;
         const auto length=input_->without_intervention().frame_count();
         if(!d||!d->well_formed()||d->installation!=token_||
            d->common_gain!=input_->transport_gain()||d->channels!=static_cast<int>(id.channels)||
            d->device_rate_hz!=static_cast<int>(id.native_rate)||
-           (device_&&*device_!=*d)||s.automatic||s.transport.loop||
-           !s.selected_finite_arm||s.transport.state==core::PlaybackState::NO_SOURCE||
+           (device_&&*device_!=*d)||s.transport.loop!=loop_||
+           (loopMode_?(s.finite_device.has_value()||s.selected_finite_arm.has_value()||
+                s.with_consumed||s.without_consumed):
+                (s.protected_loop_device.has_value()||s.automatic||!s.selected_finite_arm))||
+           s.transport.state==core::PlaybackState::NO_SOURCE||
            !s.transport.duration||*s.transport.duration!=length||
            s.transport.position.value()<0||s.transport.position.value()>length.value()||
            s.transport.audibleRealization.realizationId)return {};
@@ -167,7 +195,7 @@ private:
         return readback();
     }
     void reset()noexcept{
-        input_.reset();device_.reset();admission_={};protection_={};
+        input_.reset();device_.reset();loop_.reset();loopMode_=false;admission_={};protection_={};
         service_=nullptr;playback_.clear();token_=0;
     }
     [[nodiscard]] core::Status retire_locked(){

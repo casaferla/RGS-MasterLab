@@ -792,7 +792,7 @@ public:
         audio::AudioBufferView withIntervention,audio::AudioBufferView withoutIntervention,
         std::shared_ptr<const void> withLifetime,std::shared_ptr<const void> withoutLifetime,
         std::optional<core::FrameRange> loop,core::AlternatingLoopClock::Arm initial,
-        bool automatic,double commonGain)
+        bool automatic,double commonGain,bool protectLoopDevice)
     {
         const auto snap=engine_.snapshot();
         if(interventionOwner_||!snap||snap.value()->state!=core::PlaybackState::NO_SOURCE||
@@ -802,7 +802,7 @@ public:
            withIntervention.absolute_start_frame().value()!=0||
            withIntervention.timebase().frame_domain_id()!=audio::FrameDomainId::SOURCE_PROCESSING_RATE||
            withoutIntervention.timebase().frame_domain_id()!=audio::FrameDomainId::SOURCE_PROCESSING_RATE||
-           (!loop&&automatic)||
+           (!loop&&automatic)||(protectLoopDevice&&(!loop||commonGain!=1.0))||
            (loop&&(loop->begin().value()<0||loop->begin()>=loop->end()||
            loop->end()>withIntervention.absolute_end_frame()))||
            (initial!=core::AlternatingLoopClock::Arm::with_intervention&&
@@ -811,7 +811,7 @@ public:
             return failure<std::uint64_t>(core::ErrorCode::InvalidState,
                 "AH_PAIR_INSTALL_REQUIRES_EMPTY_OWNER_AND_VALID_GEOMETRY");
         auto output=make_output_candidate(withIntervention.format(),withIntervention.frame_count(),
-            loop?std::nullopt:std::optional<double>{commonGain});
+            loop&&!protectLoopDevice?std::nullopt:std::optional<double>{commonGain});
         if(!output)return core::Result<std::uint64_t>::failure(*output.error());
         const auto rate=output.value()->rateAdapter?output.value()->rateAdapter->output_rate():
             withIntervention.format().sample_rate();
@@ -824,6 +824,7 @@ public:
         retiredInterventionDevice_.reset();
         interventionOwner_=++interventionSerial_;
         interventionDevice_=std::move(output.value()->finiteDevice);
+        interventionProtectedLoop_=protectLoopDevice;
         interventionDeviceRevoked_=false;
         if(interventionDevice_)interventionDevice_->installation=interventionOwner_;
         if(analyzer_){analyzer_->set_stream_generation(nextStreamGeneration_++);analyzer_->invalidate_and_clear();}
@@ -843,7 +844,7 @@ public:
             const bool deviceCurrent=check_intervention_device();
             const auto snap=engine_.snapshot();
             const auto policy=engine_.intervention_policy_readback();
-            const bool compared=deviceCurrent&&interventionDevice_&&snap&&
+            const bool compared=!interventionProtectedLoop_&&deviceCurrent&&interventionDevice_&&snap&&
                 policy.withConsumed&&policy.withoutConsumed;
             const auto cleared=engine_.clear();
             if(cleared){
@@ -862,6 +863,9 @@ public:
             if(request.action==InterventionTransportAction::STOP)return engine_.stop();
             return status_failure(core::ErrorCode::InvalidState,"AH_PAIR_DEVICE_BINDING_REVOKED");
         }
+        // Protected Dehum loop geometry is immutable for its device binding.
+        if(interventionProtectedLoop_&&request.action==InterventionTransportAction::SET_LOOP)
+            return status_failure(core::ErrorCode::InvalidState,"AH_PAIR_PROTECTED_LOOP_IMMUTABLE");
         switch(request.action){
         case InterventionTransportAction::PLAY:return engine_.play();
         case InterventionTransportAction::PAUSE:return engine_.pause();
@@ -891,7 +895,9 @@ public:
         const auto policy=engine_.intervention_policy_readback();
         return core::Result<InterventionTransportSnapshot>::success(
             InterventionTransportSnapshot{*snap.value(),policy.consumedArm,policy.automatic,policy.pending,
-                policy.withConsumed,policy.withoutConsumed,policy.selectedFiniteArm,interventionDevice_});
+                policy.withConsumed,policy.withoutConsumed,policy.selectedFiniteArm,
+                interventionProtectedLoop_?std::nullopt:interventionDevice_,
+                interventionProtectedLoop_?interventionDevice_:std::nullopt});
     }
 
     [[nodiscard]] core::Status revalidate_retired_intervention_device(
@@ -1354,6 +1360,7 @@ private:
     std::optional<InterventionDeviceBinding> interventionDevice_;
     std::optional<InterventionDeviceBinding> retiredInterventionDevice_;
     bool interventionDeviceRevoked_{false};
+    bool interventionProtectedLoop_{false};
     std::uint64_t interventionSerial_{0};
     std::uint64_t interventionOwner_{0};
     rgsml::analysis::LiveSpectrumAnalyzer* analyzer_{nullptr};
@@ -1428,17 +1435,17 @@ public:
         audio::AudioBufferView withIntervention,audio::AudioBufferView withoutIntervention,
         std::shared_ptr<const void> withLifetime,std::shared_ptr<const void> withoutLifetime,
         std::optional<core::FrameRange> loop,core::AlternatingLoopClock::Arm initial,
-        bool automatic,double commonGain)
+        bool automatic,double commonGain,bool protectLoopDevice)
     {
         if(!ready_||!worker_)
             return failure<std::uint64_t>(core::ErrorCode::IoFailure,"AH_PAIR_WORKER_UNAVAILABLE");
         if(QThread::currentThread()==worker_->thread())
             return worker_->prepare_intervention_pair(withIntervention,withoutIntervention,
-                std::move(withLifetime),std::move(withoutLifetime),loop,initial,automatic,commonGain);
+                std::move(withLifetime),std::move(withoutLifetime),loop,initial,automatic,commonGain,protectLoopDevice);
         std::optional<core::Result<std::uint64_t>> result;
         const bool invoked=QMetaObject::invokeMethod(worker_,[&]{
             result.emplace(worker_->prepare_intervention_pair(withIntervention,withoutIntervention,
-                std::move(withLifetime),std::move(withoutLifetime),loop,initial,automatic,commonGain));
+                std::move(withLifetime),std::move(withoutLifetime),loop,initial,automatic,commonGain,protectLoopDevice));
         },Qt::BlockingQueuedConnection);
         if(!invoked||!result)return failure<std::uint64_t>(core::ErrorCode::IoFailure,"AH_PAIR_INSTALL_INVOKE_FAILED");
         return std::move(*result);
@@ -2113,10 +2120,10 @@ core::Result<std::uint64_t> WindowsAudioPlaybackService::prepare_intervention_pa
     audio::AudioBufferView withIntervention,audio::AudioBufferView withoutIntervention,
     std::shared_ptr<const void> withLifetime,std::shared_ptr<const void> withoutLifetime,
     std::optional<core::FrameRange> loop,core::AlternatingLoopClock::Arm initial,
-        bool automatic,double commonGain)
+        bool automatic,double commonGain,bool protectLoopDevice)
 {
     return impl_->prepare_intervention_pair(withIntervention,withoutIntervention,
-        std::move(withLifetime),std::move(withoutLifetime),loop,initial,automatic,commonGain);
+        std::move(withLifetime),std::move(withoutLifetime),loop,initial,automatic,commonGain,protectLoopDevice);
 }
 
 core::Status WindowsAudioPlaybackService::control_intervention_if_owned(

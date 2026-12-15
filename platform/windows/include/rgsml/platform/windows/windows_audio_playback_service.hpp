@@ -79,6 +79,8 @@ struct InterventionTransportSnapshot final {
     bool with_consumed{false},without_consumed{false};
     std::optional<core::AlternatingLoopClock::Arm> selected_finite_arm;
     std::optional<InterventionDeviceBinding> finite_device{};
+    // Opt-in protected loop observation; never a finite/consent receipt.
+    std::optional<InterventionDeviceBinding> protected_loop_device{};
 };
 
 // Windows owner-thread adapter for the frozen playback control-plane port.
@@ -104,7 +106,7 @@ public:
         audio::AudioBufferView withIntervention,audio::AudioBufferView withoutIntervention,
         std::shared_ptr<const void> withLifetime,std::shared_ptr<const void> withoutLifetime,
         std::optional<core::FrameRange> loop,core::AlternatingLoopClock::Arm initial,
-        bool automatic=true,double commonGain=1.0);
+        bool automatic=true,double commonGain=1.0,bool protectLoopDevice=false);
     [[nodiscard]] core::Status control_intervention_if_owned(
         std::uint64_t expected,InterventionTransportRequest request);
     [[nodiscard]] core::Result<InterventionTransportSnapshot>
