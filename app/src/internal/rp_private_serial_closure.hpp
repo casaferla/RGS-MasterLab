@@ -90,7 +90,7 @@ public:
         revoked_=true;
         // During an authority callback do not destroy its callable.
         if(!checking_)retire_reviews();
-        else {reviewPreflightGeneration_.reset();declipReviewGeneration_.reset();impulseReview_.generation.reset();noiseReview_.generation.reset();}
+        else {reviewTransportGeneration_.reset();reviewPreflightGeneration_.reset();declipReviewGeneration_.reset();impulseReview_.generation.reset();noiseReview_.generation.reset();}
         if(!checking_){impulseReview_.reset();noiseReview_.reset();impulseRequest_.reset();impulseAuthority_={};noiseRequest_.reset();noiseAuthority_={};declipRequest_.reset();declipAuthority_={};declipReviewGeneration_.reset();entries_.clear();rootGeneration_.reset();}
     }
     [[nodiscard]] std::optional<PrefixPin> prefix(const std::atomic<bool>* cancel=nullptr){
@@ -569,7 +569,7 @@ public:
             rp_private_impulse_same_grant(result->generation_,reviewPreflightGeneration_);
     }
     void retire_review_preflight()noexcept{
-        if(owner())reviewPreflightGeneration_.reset();
+        if(owner()){reviewTransportGeneration_.reset();reviewPreflightGeneration_.reset();}
     }
     // Separate stopped-installation admission. Numerical evidence is
     // necessary but is never a transport or consent grant by itself.
@@ -604,6 +604,33 @@ public:
             reviewTransportGeneration_=generation;
             return input;
         }catch(...){return {};}
+    }
+    [[nodiscard]] bool review_transport_current(const DownstreamTap& tap,
+        const std::shared_ptr<const RpPrivateReviewTransportInput>& input,
+        const std::atomic<bool>* cancel=nullptr)
+    {
+        if(!owner()||checking_||transportChecking_||revoked_||stopped(cancel)||!input||
+           !input->structurally_live()||
+           !rp_private_impulse_same_grant(input->generation_,reviewTransportGeneration_))return false;
+        Scope transportGuard{transportChecking_};
+        const auto retire=[&]{reviewTransportGeneration_.reset();return false;};
+        try{
+            if(!review_preflight_current(tap,input->evidence_,cancel))return retire();
+            {
+                Scope callbackGuard{checking_};
+                if(!rp_private_impulse_same_grant(input->grant_,
+                    input->authority_(input->evidence_,input->binding_)))return retire();
+            }
+            if(!review_preflight_current(tap,input->evidence_,cancel)||!input->structurally_live()||
+               !rp_private_impulse_same_grant(input->generation_,reviewTransportGeneration_))return retire();
+            return true;
+        }catch(...){return retire();}
+    }
+    void retire_review_transport()noexcept{
+        if(owner())reviewTransportGeneration_.reset();
+    }
+    [[nodiscard]] std::weak_ptr<const void> review_transport_owner_lifetime()const noexcept{
+        return reviewTransportOwnerLifetime_;
     }
     [[nodiscard]] bool append_declip(const DownstreamTap& tap,
         const std::shared_ptr<RpPrivateDeclipRequest>& request,
@@ -891,6 +918,7 @@ private:
         }catch(...){state.reset();return false;}
     }
     void retire_reviews() noexcept{
+        reviewTransportGeneration_.reset();
         reviewPreflightGeneration_.reset();
         declipReviewGeneration_.reset();
         impulseReview_.generation.reset();
