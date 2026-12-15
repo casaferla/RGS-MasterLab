@@ -21,6 +21,13 @@ public:
         double common_gain;
         RpNativePcmDigest a_digest,b_digest;
     };
+    // Unscaled whole-tap identities authenticated by the existing GQ
+    // rematerialization. Never infer these from the monitoring crop/gain.
+    struct FullIdentity final {
+        RpNativePcmDigest source_digest,candidate_digest;
+        core::FrameRange affected;
+        bool operator==(const FullIdentity&)const=default;
+    };
     RpDehumAP2NativePair(const RpDehumAP2NativePair&)=delete;
     RpDehumAP2NativePair& operator=(const RpDehumAP2NativePair&)=delete;
     RpDehumAP2NativePair(RpDehumAP2NativePair&&)=default;
@@ -95,13 +102,15 @@ private:
     }
     RpDehumAP2NativePair(RpDehumGQNativeTap tap,std::shared_ptr<const std::atomic<bool>> live,
         DehumAP2LeasedPair pair,std::optional<dsp::internal::DehumReferenceReviewRoute> route,
-        std::optional<MonitoringIdentity> identity)
-        :tap_(std::move(tap)),live_(std::move(live)),pair_(std::move(pair)),route_(route),identity_(identity){}
+        std::optional<MonitoringIdentity> identity,std::optional<FullIdentity> full)
+        :tap_(std::move(tap)),live_(std::move(live)),pair_(std::move(pair)),route_(route),identity_(identity),
+         full_(std::move(full)){}
     RpDehumGQNativeTap tap_;
     std::shared_ptr<const std::atomic<bool>> live_;
     DehumAP2LeasedPair pair_;
     std::optional<dsp::internal::DehumReferenceReviewRoute> route_;
     std::optional<MonitoringIdentity> identity_;
+    std::optional<FullIdentity> full_;
 };
 // Captured on the owner thread; owns the exact already-admitted study
 // and plan bank. Build can run on a worker; no owner calls during build.
@@ -188,8 +197,20 @@ public:
             identity=RpDehumAP2NativePair::MonitoringIdentity{monitor.begin,monitor.end,
                 channels,monitor.native_rate,monitor.common_gain,*a,*b};
         }
+        std::optional<RpDehumAP2NativePair::FullIdentity> full;
+        if(route_){
+            const auto& study=study_->study_.result();
+            if(ordinal_>=study.candidate_digests.size()||ordinal_>=search_->plans.size())return {};
+            const auto& scope=search_->plans[ordinal_].plan.region;
+            const auto affected=core::FrameRange::create(core::FrameIndex{scope.begin},core::FrameIndex{scope.end});
+            if(!affected||!identity||scope.begin<0||scope.end<=scope.begin||
+               static_cast<std::uint64_t>(scope.begin)<identity->begin||
+               static_cast<std::uint64_t>(scope.end)>identity->end)return {};
+            full=RpDehumAP2NativePair::FullIdentity{study.input_digest,study.candidate_digests[ordinal_],
+                *affected.value()};
+        }
         if(stopped())return {};
-        return RpDehumAP2NativePair{tap_,live_,std::move(*pair),route_,identity};
+        return RpDehumAP2NativePair{tap_,live_,std::move(*pair),route_,identity,std::move(full)};
     }
 private:
     friend class RpDehumGQCoordinator;
