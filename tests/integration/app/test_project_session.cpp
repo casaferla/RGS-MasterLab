@@ -13883,6 +13883,9 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
     samples[19U*channels]=2048;
     samples[20U*channels]=1024;
     samples[21U*channels]=2048;
+    // CI561 three-frame Burg/fallback fixture, outside Dehum write scope.
+    const std::array<std::int64_t,9> clipPcm{8192,12288,16384,4096,4096,4096,16384,12288,8192};
+    for(std::size_t i=0;i<clipPcm.size();++i)samples[(37U+i)*channels]=clipPcm[i];
     // Separate joint-component fixture: two selected impulses and one
     // adjacent known nuisance. Outside singleton Declick training support.
     samples[160U*channels]+=4096;
@@ -14056,7 +14059,9 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
     // Dedicated fixture-only Declip study on the exact changed native
     // Dehum carrier. The known clip rail and latent hypothesis are supplied
     // independently below; no detection or policy inference.
-    {
+    for(const int clipMode:{0,1,2,3}){
+        if(clipMode!=0)QCOMPARE(resources.collect(),std::size_t{1});
+        QCOMPARE(resources.outstanding(),liveCharges);
         const Serial::Intent clipIntent=std::make_shared<const int>(20);
         const auto clipPlan=Serial::Plan::make({intent,clipIntent},2);
         auto serial=Serial::capture(selector,source,fanout,gq.revision(),clipPlan,
@@ -14076,9 +14081,15 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         // Frame 20 is an explicitly constructed rail sample outside
         // the Dehum affected interval. Context and latent are known
         // fixture constants from the original integer PCM construction.
-        const std::size_t k=20;
-        const double rail=1024./32768.;
-        const double latent=2048./32768.;
+        const std::size_t k=clipMode==0?20U:41U;
+        const double rail=clipMode==0?1024./32768.:.125;
+        const double latent=clipMode==0?2048./32768.:.5;
+        const auto cos64=+[](double theta) noexcept -> std::optional<double>{
+            if(theta==0x1.921fb54442d18p-1)return 0x1.6a09e667f3bcdp-1;
+            if(theta==0x1.921fb54442d18p+0)return 0x1.1a62633145c07p-54;
+            if(theta==0x1.2d97c7f3321d2p+1)return -0x1.6a09e667f3bccp-1;
+            return {};
+        };
         const auto plane=tap->native_view().channel(0);
         QVERIFY(plane);
         QCOMPARE((*plane.value())[k],rail);
@@ -14089,11 +14100,23 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         const DeclipPostfitPremises clipReview{true,true,true,false,true,true,true,
             Gate::pass,Gate::pass,Gate::pass,Gate::pass,Gate::pass,
             DeclipPostfitRisk::bounded,Gate::pass,false,true};
-        const auto study=std::make_shared<const RpPrivateDeclipStudy>(RpPrivateDeclipStudy{
+        auto clipSpec=RpPrivateDeclipStudy{
             {{0,20,21,dsp::DeclipH10Polarity::positive}},{{latent,latent}},{0.},
             0,1,2,2,1,{k,k+1},100.,2.,4.,{rail,rail},
             {Gate::pass,Gate::pass,Gate::pass,Gate::pass,Gate::pass},
-            pre,{1.,1.,1.},clipReview,{},{},1000000U});
+            pre,{1.,1.,1.},clipReview,{},{},1000000U};
+        if(clipMode!=0){
+            clipSpec.records={{0,40,43,dsp::DeclipH10Polarity::positive}};
+            clipSpec.latent.assign(3,{latent,latent});
+            clipSpec.radii.assign(3,0.);
+            clipSpec.context_cap=3;
+            clipSpec.order=1;
+            clipSpec.max_repair_frames=3;
+            clipSpec.burg=DeclipPrivateBurgSpec{.25,clipMode==2?1.:0.,1.,cos64};
+            clipSpec.fallback=DeclipPrivateFallbackSpec{2.,4.};
+            if(clipMode==3)clipSpec.peak_ratio=0.;
+        }
+        const auto study=std::make_shared<const RpPrivateDeclipStudy>(clipSpec);
         std::shared_ptr<const void> renderGrant=std::make_shared<const int>(21);
         std::shared_ptr<const void> stageGrant=std::make_shared<const int>(22);
         const RpPrivateDeclipInputAuthority admit=[&](const RpPrivateDeclipInput& input)
@@ -14102,7 +14125,7 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                 !Serial::Plan::same_intent(input.intent,clipIntent)||
                 input.predecessor!=prior->carrier()||input.digest!=prior->digest()||
                 !input.study||input.study.get()==study.get()||input.study->records.size()!=1U||
-                input.study->records[0].begin!=20||input.study->latent.size()!=1U||
+                input.study->records[0].begin!=clipSpec.records[0].begin||input.study->latent.size()!=clipSpec.latent.size()||
                 input.study->latent[0].lower!=latent)return {};
             return renderGrant;
         };
@@ -14133,18 +14156,34 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         QVERIFY(!request->build());
         auto work=std::async(std::launch::async,[request]{return request->build();});
         const auto result=work.get();
-        QVERIFY(result&&result->route()==DeclipPrivateRoute::hermite_support);
+        const auto route=clipMode==0?DeclipPrivateRoute::hermite_support:
+            clipMode==1?DeclipPrivateRoute::burg_bilateral:
+            clipMode==2?DeclipPrivateRoute::hermite_local_fit:DeclipPrivateRoute::hermite_lpc_guard;
+        QVERIFY(result&&result->route()==route);
+        QVERIFY(result->failure()==(clipMode==2?DeclipBurgLocalFailure::energy_floor:DeclipBurgLocalFailure::none));
         QVERIFY(result->postfit().impact_pass&&result->postfit().numerical_changes==1U);
         auto duplicate=std::async(std::launch::async,[request]{return request->build();});
         QVERIFY(!duplicate.get());
         QVERIFY(result->input().predecessor==prior->carrier()&&result->input().digest==prior->digest());
         const auto output=result->candidate()->view();
         QVERIFY(rp_native_view_digest(output)==result->digest()&&result->digest()!=prior->digest());
+        std::array<std::span<const double>,2> replayPlanes{};
+        for(std::size_t ch=0;ch<channels;++ch){
+            const auto sourcePlane=prior->carrier()->view().channel(ch);
+            QVERIFY(sourcePlane);
+            replayPlanes[ch]=*sourcePlane.value();
+        }
+        const auto replaySpec=rp_private_declip_spec(*study,channels*frames,1U);
+        const auto replay=declip_private_full_region_candidate(
+            std::span<const std::span<const double>>(replayPlanes).first(channels),fs,replaySpec,
+            study->burg?&*study->burg:nullptr,nullptr,study->fallback?&*study->fallback:nullptr);
+        QVERIFY(replay&&replay->route==route&&replay->pcm.size()==channels);
         for(std::size_t ch=0;ch<channels;++ch){
             const auto x=prior->carrier()->view().channel(ch),y=output.channel(ch);
             QVERIFY(x&&y);
             for(std::size_t i=0;i<frames;++i){
-                const auto expected=ch==0&&i==k?latent:(*x.value())[i];
+                const auto expected=ch==0&&i==k?replay->pcm[ch][i]:(*x.value())[i];
+                if(ch==0&&i==k&&clipMode==0)QCOMPARE(expected,latent);
                 QCOMPARE(std::bit_cast<std::uint64_t>((*y.value())[i]),
                     std::bit_cast<std::uint64_t>(expected));
             }
@@ -14189,7 +14228,8 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         QVERIFY(!serial->complete_current(*final)&&!Commit::preflight_serial_project(session.project,*serial,*final));
         stageGrant=std::make_shared<const int>(23);
         QVERIFY(!serial->complete_current(*final));
-        qInfo("AH_DEHUM_DECLIP_SERIAL_PROJECT_PASS rate=%d channels=%d",nativeRate,nativeChannels);
+        if(clipMode==0)qInfo("AH_DEHUM_DECLIP_SERIAL_PROJECT_PASS rate=%d channels=%d",nativeRate,nativeChannels);
+        else qInfo("AH_DEHUM_DECLIP_ROUTE_PROJECT_PASS rate=%d channels=%d mode=%d",nativeRate,nativeChannels,clipMode);
     }
     QCOMPARE(resources.collect(),std::size_t{1});
     QCOMPARE(resources.outstanding(),liveCharges);
