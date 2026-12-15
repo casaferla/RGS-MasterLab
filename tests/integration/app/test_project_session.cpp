@@ -14543,8 +14543,21 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         QVERIFY(!clickPreparePair({frames/2U-4U,frames/2U+5U,2U*channels*frames,0.},clickPairAuth));
         QVERIFY(!clickPreparePair(clickPairSpec,{}));
         QVERIFY(!clickPreparePair(clickPairSpec,[&](const auto&,const auto&)->std::weak_ptr<const void>{return renderGrant;}));
+        // Reject unassessed risk before any review authority is asked.
+        auto unknownClickReview=impulseReview;
+        unknownClickReview.gates[0]=ImpulseSelectionGate::unknown;
+        QVERIFY(!serial->prepare_impulse_review(*tap,request,result,clickPairSpec,unknownClickReview,clickPairAuth));
+        // Supersession invalidates an already built pair, without
+        // consuming the underlying native render or adding PCM leases.
+        const auto obsoleteClickRequest=clickPreparePair(clickPairSpec,clickPairAuth);
+        QVERIFY(obsoleteClickRequest);
+        auto obsoleteClickWork=std::async(std::launch::async,[obsoleteClickRequest]{return obsoleteClickRequest->build();});
+        const auto obsoleteClickPair=obsoleteClickWork.get();
+        QVERIFY(obsoleteClickPair&&serial->impulse_review_current(*tap,obsoleteClickPair));
         const auto clickPairRequest=clickPreparePair(clickPairSpec,clickPairAuth);
         QVERIFY(clickPairRequest&&!clickPairRequest->build());
+        QVERIFY(!obsoleteClickPair->structurally_live()&&!obsoleteClickPair->channel(false,0));
+        QVERIFY(!serial->impulse_review_current(*tap,obsoleteClickPair));
         auto clickPairWork=std::async(std::launch::async,[clickPairRequest]{return clickPairRequest->build();});
         const auto clickPair=clickPairWork.get();
         QVERIFY(clickPair&&serial->impulse_review_current(*tap,clickPair));
@@ -14715,6 +14728,18 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
             QVERIFY(!noisePreparePair({0U,frames,2U*channels*frames,0.},noisePairAuth));
             QVERIFY(!noisePreparePair(noisePairSpec,{}));
             QVERIFY(!noisePreparePair(noisePairSpec,[&](const auto&,const auto&)->std::weak_ptr<const void>{return noiseRenderGrant;}));
+            auto unknownNoiseReview=nr;
+            unknownNoiseReview.gates[0]=NoiseSelectionGate::unknown;
+            QVERIFY(!serial->prepare_noise_review(*noiseTap,noiseRequest,noiseResult,noisePairSpec,unknownNoiseReview,noisePairAuth));
+            const auto revokedNoiseRequest=noisePreparePair(noisePairSpec,noisePairAuth);
+            QVERIFY(revokedNoiseRequest);
+            auto revokedNoiseWork=std::async(std::launch::async,[revokedNoiseRequest]{return revokedNoiseRequest->build();});
+            const auto revokedNoisePair=revokedNoiseWork.get();
+            QVERIFY(revokedNoisePair&&serial->noise_review_current(*noiseTap,revokedNoisePair));
+            noisePairGrant.reset();
+            QVERIFY(!revokedNoisePair->structurally_live()&&!revokedNoisePair->channel(true,0));
+            QVERIFY(!serial->noise_review_current(*noiseTap,revokedNoisePair));
+            noisePairGrant=std::make_shared<const int>(31);
             const auto noisePairRequest=noisePreparePair(noisePairSpec,noisePairAuth);
             QVERIFY(noisePairRequest&&!noisePairRequest->build());
             auto noisePairWork=std::async(std::launch::async,[noisePairRequest]{return noisePairRequest->build();});
