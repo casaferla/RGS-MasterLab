@@ -23,14 +23,19 @@ struct Checked final {
     double mul(double a,double b) noexcept {return ok?get(declip_checked_mul(a,b)):0.0;}
     double div(double a,double b) noexcept {return ok?get(declip_checked_div(a,b)):0.0;}
 };
+void local_failure(DeclipBurgLocalFailure* out,DeclipBurgLocalFailure value,
+    const std::atomic<bool>* cancel) noexcept {
+    if(out&&!stopped(cancel)&&declip_reference_rn_environment())*out=value;
+}
 bool valid_limit(double limit) noexcept {
     return std::isfinite(limit)&&limit>0.0&&limit<=1.0;
 }
 }
 std::optional<DeclipBurgReference> declip_burg_centered_reference(
     std::span<const double> centered,std::size_t p,double lambda,
-    double limit,const std::atomic<bool>* cancel)
+    double limit,const std::atomic<bool>* cancel,DeclipBurgLocalFailure* failure)
 {
+    if(failure)*failure=DeclipBurgLocalFailure::none;
     if(stopped(cancel)||!declip_reference_rn_environment()||p==0||p>=centered.size()||
        !std::isfinite(lambda)||lambda<0.0||!valid_limit(limit)||!finite_samples(centered))return {};
     try{
@@ -51,19 +56,21 @@ std::optional<DeclipBurgReference> declip_burg_centered_reference(
                 const auto bb=rn.mul(b,b);
                 const auto pair_energy=rn.add(ff,bb);
                 energy=rn.add(energy,pair_energy);
-                if(!rn.ok)return {};
+                if(!rn.ok){local_failure(failure,DeclipBurgLocalFailure::arithmetic,cancel);return {};}
             }
             const auto numerator=rn.mul(-2.0,cross);
             const auto denominator=rn.add(energy,lambda);
-            if(!rn.ok||denominator<=0.0)return {};
+            if(!rn.ok){local_failure(failure,DeclipBurgLocalFailure::arithmetic,cancel);return {};}
+            if(denominator<=0.0){local_failure(failure,DeclipBurgLocalFailure::denominator,cancel);return {};}
             const auto k=rn.div(numerator,denominator);
-            if(!rn.ok||std::abs(k)>=limit)return {};
+            if(!rn.ok){local_failure(failure,DeclipBurgLocalFailure::arithmetic,cancel);return {};}
+            if(std::abs(k)>=limit){local_failure(failure,DeclipBurgLocalFailure::reflection,cancel);return {};}
             std::vector<double> next_f(pairs),next_b(pairs),next_a(m+1,0.0);
             next_a[0]=1.0;next_a[m]=k;
             for(std::size_t i=1;i<m;++i){
                 const auto term=rn.mul(k,result.coefficients[m-i]);
                 next_a[i]=rn.add(result.coefficients[i],term);
-                if(!rn.ok)return {};
+                if(!rn.ok){local_failure(failure,DeclipBurgLocalFailure::arithmetic,cancel);return {};}
             }
             for(std::size_t q=0;q<pairs;++q){
                 if(stopped(cancel))return {};
@@ -71,7 +78,7 @@ std::optional<DeclipBurgReference> declip_burg_centered_reference(
                 const auto kf=rn.mul(k,forward[q+1]);
                 next_f[q]=rn.add(forward[q+1],kb);
                 next_b[q]=rn.add(backward[q],kf);
-                if(!rn.ok)return {};
+                if(!rn.ok){local_failure(failure,DeclipBurgLocalFailure::arithmetic,cancel);return {};}
             }
             forward=std::move(next_f);backward=std::move(next_b);
             result.coefficients=std::move(next_a);
@@ -84,8 +91,9 @@ std::optional<DeclipBurgReference> declip_burg_centered_reference(
 std::optional<DeclipBurgReference> declip_burg_side_reference(
     std::span<const double> chronological,std::size_t p,std::size_t ratio,
     double ridge,double floor,double limit,bool reverse_for_fit,
-    const std::atomic<bool>* cancel)
+    const std::atomic<bool>* cancel,DeclipBurgLocalFailure* failure)
 {
+    if(failure)*failure=DeclipBurgLocalFailure::none;
     if(stopped(cancel)||!declip_reference_rn_environment()||
        p==0||p>=chronological.size()||ratio==0||ratio>chronological.size()/p||
        !std::isfinite(ridge)||ridge<0.0||!std::isfinite(floor)||floor<0.0||
@@ -96,7 +104,7 @@ std::optional<DeclipBurgReference> declip_burg_side_reference(
         for(const auto x:chronological){
             if(stopped(cancel))return {};
             sum=rn.add(sum,x);
-            if(!rn.ok)return {};
+            if(!rn.ok){local_failure(failure,DeclipBurgLocalFailure::arithmetic,cancel);return {};}
         }
         const auto n=static_cast<double>(chronological.size());
         const auto mean=rn.div(sum,n);
@@ -105,29 +113,31 @@ std::optional<DeclipBurgReference> declip_burg_side_reference(
         for(const auto x:chronological){
             if(stopped(cancel))return {};
             centered.push_back(rn.sub(x,mean));
-            if(!rn.ok)return {};
+            if(!rn.ok){local_failure(failure,DeclipBurgLocalFailure::arithmetic,cancel);return {};}
         }
         if(reverse_for_fit)std::reverse(centered.begin(),centered.end());
         double squares=0.0;
         for(const auto x:centered){
             const auto square=rn.mul(x,x);
             squares=rn.add(squares,square);
-            if(!rn.ok)return {};
+            if(!rn.ok){local_failure(failure,DeclipBurgLocalFailure::arithmetic,cancel);return {};}
         }
         const auto ms=rn.div(squares,n);
-        if(!rn.ok||ms<floor)return {};
+        if(!rn.ok){local_failure(failure,DeclipBurgLocalFailure::arithmetic,cancel);return {};}
+        if(ms<floor){local_failure(failure,DeclipBurgLocalFailure::energy_floor,cancel);return {};}
         const auto scaled=rn.mul(ridge,n);
         const auto lambda=rn.mul(scaled,std::max(ms,floor));
-        if(!rn.ok)return {};
-        auto result=declip_burg_centered_reference(centered,p,lambda,limit,cancel);
+        if(!rn.ok){local_failure(failure,DeclipBurgLocalFailure::arithmetic,cancel);return {};}
+        auto result=declip_burg_centered_reference(centered,p,lambda,limit,cancel,failure);
         if(result)result->mean=mean;
         return result;
     }catch(...){return {};}
 }
 std::optional<std::vector<double>> declip_burg_predict_reference(
     std::span<const double> context,const DeclipBurgReference& model,
-    std::size_t length,const std::atomic<bool>* cancel)
+    std::size_t length,const std::atomic<bool>* cancel,DeclipBurgLocalFailure* failure)
 {
+    if(failure)*failure=DeclipBurgLocalFailure::none;
     if(stopped(cancel)||!declip_reference_rn_environment()||length==0||
        model.coefficients.size()<2||model.coefficients[0]!=1.0||
        !std::isfinite(model.mean)||!finite_samples(model.coefficients)||!finite_samples(context))return {};
@@ -145,10 +155,10 @@ std::optional<std::vector<double>> declip_burg_predict_reference(
                 const auto centered=rn.sub(history[history.size()-k],model.mean);
                 const auto term=rn.mul(model.coefficients[k],centered);
                 acc=rn.add(acc,term);
-                if(!rn.ok)return {};
+                if(!rn.ok){local_failure(failure,DeclipBurgLocalFailure::arithmetic,cancel);return {};}
             }
             const auto value=rn.sub(model.mean,acc);
-            if(!rn.ok)return {};
+            if(!rn.ok){local_failure(failure,DeclipBurgLocalFailure::arithmetic,cancel);return {};}
             history.push_back(value);prediction.push_back(value);
         }
         if(stopped(cancel))return {};

@@ -8,21 +8,27 @@
 namespace rgsml::dsp::internal {
 // Isolated O01-O04 mathematical study. No detector/eligibility or
 // authority to repair. Explicit integral support ratio subset only.
+// Private diagnostic receipt, not a canonical H11b enum. Only positively
+// identified local arithmetic/energy/reflection failures permit fallback.
+// All other null results (including allocation and FP environment) withhold.
+enum class DeclipBurgLocalFailure { none, arithmetic, energy_floor, denominator, reflection };
 struct DeclipBurgReference final {
     double mean,lambda;
     std::vector<double> coefficients,reflections;
 };
 [[nodiscard]] std::optional<DeclipBurgReference> declip_burg_centered_reference(
     std::span<const double> centered,std::size_t order,double lambda,
-    double reflection_limit,const std::atomic<bool>* cancellation=nullptr);
+    double reflection_limit,const std::atomic<bool>* cancellation=nullptr,
+    DeclipBurgLocalFailure* failure=nullptr);
 [[nodiscard]] std::optional<DeclipBurgReference> declip_burg_side_reference(
     std::span<const double> chronological,std::size_t order,
     std::size_t integral_support_ratio,double ridge_relative,double energy_floor,
     double reflection_limit,bool reverse_for_fit,
-    const std::atomic<bool>* cancellation=nullptr);
+    const std::atomic<bool>* cancellation=nullptr,DeclipBurgLocalFailure* failure=nullptr);
 [[nodiscard]] std::optional<std::vector<double>> declip_burg_predict_reference(
     std::span<const double> oriented_raw_context,const DeclipBurgReference& model,
-    std::size_t length,const std::atomic<bool>* cancellation=nullptr);
+    std::size_t length,const std::atomic<bool>* cancellation=nullptr,
+    DeclipBurgLocalFailure* failure=nullptr);
 
 // O05/O06/O07/O09 raw full-region guard study. Nullopt means the
 // required scalars could not be evaluated; no issued status or policy.
