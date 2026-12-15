@@ -14072,6 +14072,18 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
     std::atomic<bool> cancelled{true};
     QVERIFY(!Commit::preflight_serial_project(session.project,*chain,*closed,&cancelled));
     QVERIFY(Commit::preflight_serial_project(session.project,*chain,*closed));
+    // Project callback failure is local to this non-issuing preflight.
+    const auto realProbe=fanout.canonical_epoch_probe();
+    session.project.set_private_canonical_epoch_probe({});
+    QVERIFY(!Commit::preflight_serial_project(session.project,*chain,*closed));
+    session.project.set_private_canonical_epoch_probe([](std::uint64_t){return false;});
+    QVERIFY(!Commit::preflight_serial_project(session.project,*chain,*closed));
+    session.project.set_private_canonical_epoch_probe([](std::uint64_t)->bool{
+        throw std::runtime_error("fixture epoch probe");
+    });
+    QVERIFY(!Commit::preflight_serial_project(session.project,*chain,*closed));
+    session.project.set_private_canonical_epoch_probe(realProbe);
+    QVERIFY(Commit::preflight_serial_project(session.project,*chain,*closed));
     qInfo("AH_DEHUM_SERIAL_PROJECT_PASS rate=%d channels=%d",nativeRate,nativeChannels);
 }
 
