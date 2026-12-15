@@ -27,4 +27,28 @@ struct RpPrivateNoiseInput final {
     std::weak_ptr<const void> prefix_generation;
     std::shared_ptr<const RpPrivateNoiseStudy> study;
 };
+[[nodiscard]] inline bool rp_private_noise_input_valid(
+    const RpPrivateNoiseInput& input,std::size_t sampleCap,std::size_t recordCap,
+    const std::atomic<bool>* cancel=nullptr)
+{
+    if((cancel&&cancel->load(std::memory_order_acquire))||!input.plan||!input.study||
+       !input.predecessor||!input.ordinal||input.prefix_generation.expired()||
+       !input.predecessor->runtime_restore_candidate()||!input.predecessor->signatures().empty())return false;
+    const auto* expected=input.plan->at(input.ordinal);
+    if(!expected||!RpPrivateSerialPlan::same_intent(*expected,input.intent))return false;
+    const auto view=input.predecessor->view();
+    const auto channels=view.format().channel_count();
+    const auto frames=view.frame_count().value();
+    if((channels!=1&&channels!=2)||frames<=0||
+       static_cast<std::uint64_t>(frames)>sampleCap/channels||
+       view.absolute_start_frame().value()!=0||
+       view.timebase().frame_domain_id()!=audio::FrameDomainId::SOURCE_PROCESSING_RATE)return false;
+    const auto& study=*input.study;
+    if(study.starts.empty()||study.starts.size()>recordCap||
+       study.window<4||study.window>study.window_cap||
+       !std::isfinite(study.minimum_gain)||study.minimum_gain<0.||study.minimum_gain>=1.)return false;
+    const auto grid=dsp::internal::NoiseReferenceGrid::create(frames,study.window);
+    if(!grid||!grid->profile_support_valid(study.support_begin,study.support_end,study.starts))return false;
+    return !(cancel&&cancel->load(std::memory_order_acquire));
+}
 }
