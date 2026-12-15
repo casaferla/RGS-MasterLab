@@ -14971,6 +14971,7 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
             QVERIFY(serial->review_pin_current(*noiseTap,noisePin)&&!serial->review_pin_current(*tap,noisePin));
             const auto noiseEvidence=buildPreflight(*serial,*noiseTap,noisePin);
             QVERIFY(noiseEvidence&&!serial->review_preflight_current(*tap,noiseEvidence));
+            QVERIFY(qualifyStoppedTransport(*serial,*noiseTap,noiseEvidence,noiseRenderGrant,noisePairGrant));
             QCOMPARE(noisePair->begin(),noisePairSpec.begin);
             QCOMPARE(noisePair->end(),noisePairSpec.end);
             QCOMPARE(noisePair->common_gain(),.5);
@@ -15012,6 +15013,7 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
             QVERIFY(!serial->noise_review_current(*noiseTap,noisePair));
             QVERIFY(!noisePin->views()&&!serial->review_pin_current(*noiseTap,noisePin));
             QVERIFY(!noiseEvidence->structurally_live()&&!serial->review_preflight_current(*noiseTap,noiseEvidence));
+            qInfo("AH_NATIVE_NOISE_STOPPED_PASS rate=%d channels=%d mode=%d",nativeRate,nativeChannels,noiseMode);
             qInfo("AH_NATIVE_NOISE_PREFLIGHT_PASS rate=%d channels=%d mode=%d",nativeRate,nativeChannels,noiseMode);
             qInfo("AH_NATIVE_NOISE_PIN_PASS rate=%d channels=%d mode=%d",nativeRate,nativeChannels,noiseMode);
             qInfo("AH_NATIVE_NOISE_REVIEW_PASS rate=%d channels=%d mode=%d",nativeRate,nativeChannels,noiseMode);
