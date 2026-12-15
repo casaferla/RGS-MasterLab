@@ -13992,6 +13992,43 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         // A distinct candidate cannot masquerade as the predecessor.
         return !rp_private_review_view_planes(*pair,result->candidate()->view());
     };
+    // Fixture-only materialization of the exact half-gain oracle; the
+    // implementation hashes bounded chunks without allocating these planes.
+    const auto projectedOracle=[](const audio::AudioBufferView& v)
+        ->std::optional<RpNativePcmDigest>{
+        std::array<std::vector<double>,2> pcm;
+        std::array<std::span<const double>,2> planes{};
+        const auto count=v.format().channel_count();
+        for(std::size_t ch=0;ch<count;++ch){
+            const auto x=v.channel(ch);
+            if(!x)return {};
+            for(const auto sample:*x.value())pcm[ch].push_back(sample*.5);
+            planes[ch]=pcm[ch];
+        }
+        return rp_native_planar_pcm_sha256_v1(std::span<const std::span<const double>>(planes).first(count));
+    };
+    const auto buildPreflight=[&](auto& serial,const auto& tap,const auto& pin)
+        ->std::shared_ptr<const RpPrivateReviewPreflightResult>{
+        const auto views=pin->views();
+        if(!views||views->common_gain!=.5)return {};
+        const auto cap=2U*channels*static_cast<std::size_t>(views->without_intervention.frame_count().value());
+        if(serial.prepare_review_preflight(tap,pin,cap-1U))return {};
+        const auto req=serial.prepare_review_preflight(tap,pin,cap);
+        if(!req||req->build())return {};
+        const auto result=std::async(std::launch::async,[req]{return req->build();}).get();
+        if(!result||!serial.review_preflight_current(tap,result)||
+           std::async(std::launch::async,[req]{return req->build();}).get())return {};
+        const auto& id=result->receipt();
+        const auto& a=views->without_intervention;
+        const auto& b=views->with_intervention;
+        const auto g=RpPrivateReviewPreflightGeometry::make(*views,cap);
+        if(!g||id.geometry!=*g||&result->pin()!=pin.get()||
+           rp_native_view_digest(a)!=std::optional<RpNativePcmDigest>{id.a_native}||
+           rp_native_view_digest(b)!=std::optional<RpNativePcmDigest>{id.b_native}||
+           projectedOracle(a)!=std::optional<RpNativePcmDigest>{id.a_projected}||
+           projectedOracle(b)!=std::optional<RpNativePcmDigest>{id.b_projected})return {};
+        return result;
+    };
 
     const std::array<double,3> f{49.,50.,51.},amplitude{0.,2.,0.},zero{};
     const std::array<DehumReferenceSeriesInput,1> series{{{amplitude,zero}}};
@@ -14305,6 +14342,12 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         const auto clipPin=serial->pin_review(*tap,clipPair);
         QVERIFY(checkReviewPin(clipPin,clipPair,*tap,result,RpPrivateReviewPin::Family::declip));
         QVERIFY(serial->review_pin_current(*tap,clipPin));
+        const auto clipEvidence=buildPreflight(*serial,*tap,clipPin);
+        QVERIFY(clipEvidence);
+        const auto clipReplacement=buildPreflight(*serial,*tap,clipPin);
+        QVERIFY(clipReplacement&&!clipEvidence->structurally_live()&&
+            !serial->review_preflight_current(*tap,clipEvidence));
+        QVERIFY(clipEvidence->receipt()==clipReplacement->receipt());
         std::atomic<bool> pinCancel{true};
         QVERIFY(!serial->pin_review(*tap,clipPair,&pinCancel)&&!serial->review_pin_current(*tap,clipPin,&pinCancel));
         auto pinForeign=std::async(std::launch::async,[&]{
@@ -14331,6 +14374,7 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         clipPairGrant.reset();
         QVERIFY(!clipPair->channel(false,0)&&!serial->declip_review_current(*tap,clipPair));
         QVERIFY(!clipPin->views()&&!serial->review_pin_current(*tap,clipPin));
+        QVERIFY(!clipReplacement->structurally_live()&&!serial->review_preflight_current(*tap,clipReplacement));
         clipPairGrant=std::make_shared<const int>(25);
         auto clipPairRenewal=serial->prepare_declip_review(*tap,request,result,clipPairSpec,clipPairAdmit);
         QVERIFY(clipPairRenewal);
@@ -14340,6 +14384,8 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         const auto renewedClipPin=serial->pin_review(*tap,clipPairRenewed);
         QVERIFY(checkReviewPin(renewedClipPin,clipPairRenewed,*tap,result,RpPrivateReviewPin::Family::declip));
         QVERIFY(serial->review_pin_current(*tap,renewedClipPin));
+        const auto renewedClipEvidence=buildPreflight(*serial,*tap,renewedClipPin);
+        QVERIFY(renewedClipEvidence);
         QVERIFY(!serial->declip_review_current(*tap,clipPair)&&!serial->review_pin_current(*tap,clipPin));
         auto decision=RpPrivateDeclipDecision::accept;
         auto reviewNow=clipReview;
@@ -14370,6 +14416,8 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         QVERIFY(serial->append_declip(*tap,request,result,accept));
         QVERIFY(!clipPairRenewed->channel(true,0)&&!serial->declip_review_current(*tap,clipPairRenewed));
         QVERIFY(!renewedClipPin->views()&&!serial->review_pin_current(*tap,renewedClipPin));
+        QVERIFY(!renewedClipEvidence->structurally_live()&&!serial->review_preflight_current(*tap,renewedClipEvidence));
+        qInfo("AH_NATIVE_CLIP_PREFLIGHT_PASS rate=%d channels=%d mode=%d",nativeRate,nativeChannels,clipMode);
         qInfo("AH_NATIVE_CLIP_PIN_PASS rate=%d channels=%d mode=%d",nativeRate,nativeChannels,clipMode);
         qInfo("AH_DECLIP_PRIVATE_REVIEW_PAIR_PASS rate=%d channels=%d mode=%d",nativeRate,nativeChannels,clipMode);
         const auto final=serial->complete();
