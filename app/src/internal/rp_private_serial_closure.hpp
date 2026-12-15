@@ -7,6 +7,7 @@
 #include "rp_private_declip_approval.hpp"
 #include "rp_private_declip_review.hpp"
 #include "rp_private_review_state.hpp"
+#include "rp_private_review_pin.hpp"
 #include <QPointer>
 #include <functional>
 #include <vector>
@@ -488,6 +489,12 @@ public:
     }
     // Append only the worker's typed result for this exact admission,
     // with an independent stage decision bound to the returned carrier.
+    [[nodiscard]] std::shared_ptr<const RpPrivateReviewPin> pin_review(const DownstreamTap& tap,
+        const std::shared_ptr<const RpPrivateDeclipReviewPair>& pair,const std::atomic<bool>* cancel=nullptr)
+    {
+        if(!declip_review_current(tap,pair,cancel))return {};
+        return make_review_pin(tap,pair,RpPrivateReviewPin::Family::declip,cancel);
+    }
     [[nodiscard]] bool append_declip(const DownstreamTap& tap,
         const std::shared_ptr<RpPrivateDeclipRequest>& request,
         const std::shared_ptr<const RpPrivateDeclipResult>& result,
@@ -677,6 +684,25 @@ private:
     RpPrivateImpulseInputAuthority impulseAuthority_;
     RpProductRawSession* stageResources_{nullptr};
     bool checking_{false},revoked_{false};
+    // Only the owner may bind the exact current pair and its full-tap
+    // provenance. Creating a read capability cannot approve playback.
+    template<class Pair>
+    [[nodiscard]] std::shared_ptr<const RpPrivateReviewPin> make_review_pin(const DownstreamTap& tap,
+        const std::shared_ptr<const Pair>& pair,RpPrivateReviewPin::Family family,
+        const std::atomic<bool>* cancel)
+    {
+        if(!owner()||checking_||revoked_||stopped(cancel)||!pair||!pair->structurally_live())return {};
+        try{
+            const auto& input=pair->result_->input();
+            if(input.plan!=plan_||input.ordinal!=tap.ordinal()||
+               !Plan::same_intent(input.intent,tap.intent())||input.predecessor!=tap.carrier()||
+               input.digest!=tap.digest()||!matches_prefix(tap.prefix_)||!root_current())return {};
+            auto pin=std::shared_ptr<const RpPrivateReviewPin>(new RpPrivateReviewPin(
+                pair,family,input.ordinal,input.intent,tap.native_view(),input.digest,pair->result_->digest()));
+            if(!pin->views()||!pin->structurally_live()||stopped(cancel))return {};
+            return pin;
+        }catch(...){return {};}
+    }
     // Generic owner admission for the two typed families. No generic
     // policy inference: the supplied callback authenticates the exact
     // result and crop under independently established review premises.
