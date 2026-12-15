@@ -119,6 +119,7 @@ private slots:
     void impulseAlternativeAdapterReference();
     void impulseRobustSelectionReference();
     void impulseUncertaintyReviewReference();
+    void impulseCrossReferenceConsolidation();
     void dehumReferenceCertifiedSubsetSelection();
     void dehumReferenceBoundedSearchCounting();
     void dehumReferenceCanonicalBankOrdinals();
@@ -4041,6 +4042,178 @@ void ParametricEqTest::dehumReferenceCertifiedSubsetSelection()
     QVERIFY(result&&!result->winner_ordinal&&!result->unresolved);
 }
 
+
+void ParametricEqTest::impulseCrossReferenceConsolidation()
+{
+    using namespace rgsml::dsp::internal;
+    namespace is=impulse_score_detail;
+    using Gate=ImpulseSelectionGate;
+    using Route=ImpulseReviewRoute;
+    using State=ImpulseReviewState;
+    using Risk=ImpulseReviewRisk;
+    using Decision=ImpulseReviewDecision;
+    using Status=ImpulseSelectionStatus;
+    using Render=ImpulseHypotheticalStatus;
+    using Curvature=ImpulseCurvatureState;
+    const auto bits=[](double a,double b){return std::bit_cast<std::uint64_t>(a)==std::bit_cast<std::uint64_t>(b);};
+    std::array<double,64> clean{},left{},right{};
+    for(std::size_t i=0;i<64;++i){
+        const auto j=static_cast<double>(i)-32.;
+        clean[i]=.0625+j/1024.+j*j/65536.;
+    }
+    left=clean;left[15]+=1./64.;left[19]-=1./64.;
+    left[16]+=.25;left[18]+=.25;left[20]-=.25;right=clean;right[0]=-0.;
+    const auto originalLeft=left,originalRight=right;
+    const std::array<std::span<const double>,2> planes{left,right};
+    const std::array<ImpulseHypothesisSupport,1> supports{{{0,16,19}}};
+    const std::array<std::size_t,2> lengths{1,2};
+    const std::array<ImpulseReferenceRecord,1> known{{{0,20,21}}};
+    const std::array<ImpulseReferenceDomain,1> domains{{{0,0,64}}};
+    const std::array<ImpulseUncertainAnchor,1> narrow{{{0,15,19,1./32768.,1./64.,1./64.,true,true}}};
+    auto broad=narrow;broad[0].left_radius=2.;broad[0].right_radius=2.;
+    const std::array<ImpulseHypothesisSupport,1> protect{{{0,16,19}}};
+    std::atomic<bool> cancel{true};
+    std::size_t configs=0,attempted=0,rendered=0,reviewable=0,harmVeto=0;
+    for(double fs:{44100.,48000.,88200.,96000.,176400.,192000.})
+      for(std::size_t channels:{1U,2U}){
+        const auto tap=std::span<const std::span<const double>>{planes}.first(channels);
+        const auto bank=impulse_ih1_reference(tap,supports,lengths,{5,7});
+        QVERIFY(bank&&bank->rows.size()==5U);
+        const auto flags=impulse_ih2_reference(*bank,{},true,5);
+        const auto protectedFlags=impulse_ih2_reference(*bank,protect,true,5);
+        QVERIFY(flags&&protectedFlags);
+        for(const auto& flag:*protectedFlags)QVERIFY(flag.write_overlap&&!flag.eligible_for_private_projection);
+        QVERIFY(!impulse_ih2_reference(*bank,protect,false,5));
+        std::vector<Curvature> states,unknown;
+        for(const auto& row:bank->rows){
+            states.push_back(impulse_io2_reference(row.observation,.01,true,true));
+            unknown.push_back(impulse_io2_reference(row.observation,.01,false,true));
+        }
+        const auto tight=impulse_ir1_box(tap,narrow,true,3,128);
+        const auto wide=impulse_ir1_box(tap,broad,true,3,128);
+        const auto absent=impulse_ir1_box(tap,{},true,3,128);
+        QVERIFY(tight&&wide&&absent&&tight->denominator==wide->denominator);
+        // Same observed PCM admits a second hypothetical latent signal:
+        // the transient is legitimate, s=x. This is not a causal provider.
+        auto legitimate=*wide;
+        for(auto& c:legitimate.coordinates){
+            const auto v=is::arithmetic::scale(*declip_evidence_detail::sum(tap[c.channel][c.index]),c.denominator);
+            QVERIFY(v&&declip_evidence_detail::compare(c.lower,*v)<=0&&declip_evidence_detail::compare(*v,c.upper)<=0);
+            c.lower=*v;c.upper=*v;
+        }
+        for(bool singleton:{false,true}){
+            const std::array<ImpulseReferenceParameters,2> grid{{
+                {2,12,2,4,8,1e-4,1e-10,128,10000,singleton},
+                {4,12,4,4,8,1e-4,1e-10,128,10000,singleton}}};
+            const auto plan=impulse_im1_reference(*bank,states,*flags,known,domains,grid,singleton,true,{2,18,32,64});
+            const auto guarded=impulse_im1_reference(*bank,states,*protectedFlags,known,domains,grid,singleton,true,{2,18,32,64});
+            const auto unjustified=impulse_im1_reference(*bank,unknown,*flags,known,domains,grid,singleton,true,{2,18,32,64});
+            QVERIFY(plan&&guarded&&unjustified&&guarded->alternatives.empty()&&unjustified->alternatives.empty());
+            QCOMPARE(guarded->reasons.size(),bank->rows.size());
+            const ImpulseSelectionPremises premises{true,true,true,true,tight->denominator};
+            QVERIFY(impulse_is2_reference(0,{},premises,64).status==Status::no_candidate);
+            // Preserve distinct alternatives even when they cover the same samples.
+            const std::vector<Curvature> all(5,Curvature::incompatible);
+            const auto geometry=impulse_im1_reference(*bank,all,*flags,known,domains,grid,singleton,true,{2,18,32,64});
+            QVERIFY(geometry);
+            std::size_t sameMask=0;
+            for(const auto& alternative:geometry->alternatives){
+                unsigned mask=0;
+                for(auto ordinal:alternative){
+                    const auto& c=geometry->coordinates[ordinal];
+                    for(auto i=c.begin;i<c.end;++i)mask|=1U<<static_cast<unsigned>(i-16);
+                }
+                if(mask==3U)++sameMask;
+            }
+            QCOMPARE(sameMask,std::size_t{2});
+            std::vector<ImpulseSelectionReceipt> receipts,uncertain;
+            const auto noop=impulse_im2_noop(tap,fs,*plan,true);
+            QVERIFY(noop);
+            std::vector<std::span<const double>> neutral;
+            for(const auto& plane:*noop)neutral.emplace_back(plane);
+            const auto zero=impulse_is1_reference(tap,neutral,*absent,true,3,128);
+            QVERIFY(zero&&zero->interval&&zero->no_op&&zero->bitwise_identity);
+            for(std::size_t a=0;a<plan->alternatives.size();++a)for(std::size_t p=0;p<grid.size();++p){
+                const auto result=impulse_im2_reference(tap,fs,*plan,a,p,true);
+                QVERIFY(result);++attempted;
+                const auto ordinal=receipts.size();
+                if(result->status!=Render::rendered){
+                    QVERIFY(result->pcm.empty());
+                    receipts.push_back({ordinal,true,true,false,false,Gate::unknown,Gate::pass,Gate::pass,{}});
+                    uncertain.push_back(receipts.back());continue;
+                }
+                ++rendered;
+                std::vector<std::span<const double>> output;
+                for(const auto& plane:result->pcm)output.emplace_back(plane);
+                const auto t=impulse_is1_reference(tap,output,*tight,true,3,128);
+                const auto w=impulse_is1_reference(tap,output,*wide,true,3,128);
+                QVERIFY(t&&w&&t->interval&&w->interval&&!w->interval->upper.negative);
+                receipts.push_back({ordinal,true,true,true,t->no_op,Gate::pass,Gate::pass,Gate::pass,t->interval});
+                uncertain.push_back(receipts.back());uncertain.back().interval=w->interval;
+            }
+            const auto selected=impulse_is2_reference(plan->expanded_plans,receipts,premises,64);
+            QVERIFY(selected.status==Status::conditional_winner&&selected.winner);
+            QVERIFY(!impulse_is2_reference(plan->expanded_plans,uncertain,premises,64).winner);
+            auto reordered=receipts;std::reverse(reordered.begin(),reordered.end());
+            QVERIFY(impulse_is2_reference(plan->expanded_plans,reordered,premises,64).winner==selected.winner);
+            reordered.front().current=false;
+            QVERIFY(impulse_is2_reference(plan->expanded_plans,reordered,premises,64).status==Status::withhold);
+            for(auto& receipt:reordered){receipt.current=true;receipt.evidence=Gate::unknown;}
+            QVERIFY(!impulse_is2_reference(plan->expanded_plans,reordered,premises,64).winner);
+            const auto a=*selected.winner/grid.size(),p=*selected.winner%grid.size();
+            const auto winner=impulse_im2_reference(tap,fs,*plan,a,p,true);
+            const auto records=impulse_im2_records(*plan,a);
+            QVERIFY(winner&&winner->status==Render::rendered&&records);
+            const auto crop=impulse_reference_crop(tap,fs,records->records,domains,records->selected,grid[p],12,24);
+            QVERIFY(crop);
+            for(std::size_t ch=0;ch<channels;++ch)for(std::size_t i=0;i<64;++i){
+                bool selectedSample=false;
+                for(auto ordinal:plan->alternatives[a]){
+                    const auto& c=plan->coordinates[ordinal];
+                    selectedSample=selectedSample||(c.channel==ch&&c.begin<=i&&i<c.end);
+                }
+                if(!selectedSample)QVERIFY(bits(winner->pcm[ch][i],tap[ch][i]));
+                if(i>=12&&i<24)QVERIFY(bits((*crop)[ch][i-12],winner->pcm[ch][i]));
+            }
+            std::vector<std::span<const double>> output;
+            for(const auto& plane:winner->pcm)output.emplace_back(plane);
+            const auto harm=impulse_is1_reference(tap,output,legitimate,true,3,128);
+            const auto missing=impulse_is1_reference(tap,output,*absent,true,3,128);
+            QVERIFY(harm&&harm->interval&&is::order(harm->interval->lower,ImpulseScore{})>0);
+            QVERIFY(missing&&!missing->interval&&!missing->no_op);
+            ImpulseReviewPremises offer{true,true,true,true,true,true,true,true,
+                {Gate::pass,Gate::pass,Gate::pass,Gate::pass,Gate::pass,Gate::pass},
+                Risk::bounded,false,receipts[*selected.winner].interval,true,*selected.winner,selected,false};
+            QVERIFY(impulse_ir2_review(Route::certified,offer)==State::review_required);
+            QVERIFY(impulse_ir2_review(Route::explicit_intent,offer)==State::abstain);
+            ++reviewable;
+            const ImpulseReviewStagePremises stage{true,true,true,true,true,Decision::accept};
+            auto deferred=stage;deferred.decision=Decision::defer;
+            QVERIFY(impulse_ir2_stage(Route::certified,offer,stage));
+            QVERIFY(!impulse_ir2_stage(Route::certified,offer,deferred));
+            QVERIFY(!impulse_ir2_stage(Route::certified,offer,stage,&cancel));
+            auto noEvidence=offer;noEvidence.benefit.reset();noEvidence.independently_justified_benefit=false;
+            noEvidence.exact_human_intent=true;noEvidence.gates[1]=Gate::unknown;
+            QVERIFY(impulse_ir2_review(Route::certified,noEvidence)==State::abstain);
+            QVERIFY(impulse_ir2_review(Route::explicit_intent,noEvidence)==State::abstain);
+            offer.benefit=harm->interval;offer.exact_human_intent=true;
+            QVERIFY(impulse_ir2_review(Route::certified,offer)==State::abstain);
+            QVERIFY(impulse_ir2_review(Route::explicit_intent,offer)==State::abstain);
+            QVERIFY(!impulse_ir2_stage(Route::explicit_intent,offer,stage));
+            ++harmVeto;
+            ++configs;
+        }
+      }
+    QCOMPARE(configs,std::size_t{24});
+    QCOMPARE(reviewable,configs);QCOMPARE(harmVeto,configs);
+    QVERIFY(attempted>rendered&&rendered>0);
+    for(std::size_t i=0;i<64;++i){
+        QVERIFY(bits(left[i],originalLeft[i])&&bits(right[i],originalRight[i]));
+    }
+    qInfo("IMPULSE_CROSS_NATIVE attempted=%llu rendered=%llu certified_review_configs=%llu causal_twin_harm_veto_configs=%llu",
+        static_cast<unsigned long long>(attempted),static_cast<unsigned long long>(rendered),
+        static_cast<unsigned long long>(reviewable),static_cast<unsigned long long>(harmVeto));
+}
 
 void ParametricEqTest::impulseUncertaintyReviewReference()
 {
