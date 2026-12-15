@@ -308,6 +308,7 @@ void MasteringPreviewController::set_chain_state(MasteringChainState* chainState
 void MasteringPreviewController::set_snapshot_provider(PreparedSnapshotProvider snapshotProvider)
 {
     snapshotProvider_ = std::move(snapshotProvider);
+    if(rpSnapshotProviderRevision_!=(std::numeric_limits<std::uint64_t>::max)())++rpSnapshotProviderRevision_;
 }
 
 void MasteringPreviewController::set_publisher(ProcessedRealizationPublisher publisher)

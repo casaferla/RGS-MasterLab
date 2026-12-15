@@ -144,6 +144,14 @@ public:
     // Restricted ordinary-RP consumer seam. Called on the Product owner
     // after an authorized exact PREPARED replacement and before requesting
     // a new preview. Never silently retire linked/transfer ticket owners.
+    // Separate read-only serial qualification; no preview retirement.
+    [[nodiscard]] bool private_rp_serial_owner_state(
+        const std::shared_ptr<const render::RenderResult>& predecessor) const;
+    [[nodiscard]] bool private_rp_serial_can_replace_prepared(
+        const std::shared_ptr<const render::RenderResult>& predecessor) const;
+    [[nodiscard]] std::uint64_t private_rp_snapshot_provider_revision()const noexcept{
+        return rpSnapshotProviderRevision_;
+    }
     [[nodiscard]] bool private_rp_can_replace_prepared(
         const std::shared_ptr<const render::RenderResult>& predecessor) const;
     [[nodiscard]] bool private_rp_retire_previous_prepared_preview(
@@ -164,6 +172,7 @@ private:
 
     MasteringChainState* chainState_{nullptr};
     PreparedSnapshotProvider snapshotProvider_;
+    std::uint64_t rpSnapshotProviderRevision_{1U};
     ProcessedRealizationPublisher publisher_;
     AcceptedProcessedProvider acceptedProcessedProvider_;
     PreviewExecutor previewExecutor_;
