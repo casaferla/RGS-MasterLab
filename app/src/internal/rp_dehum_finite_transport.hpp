@@ -95,8 +95,12 @@ public:
     // Explicit attachment after an admitted stopped loop. No GUI can
     // manufacture this session or select a PCM pair by opaque keys.
     [[nodiscard]] core::Status bind_loop_controls(){
-        if(!owner()||checking_||binding_||sessionLease_||!loopMode_||!poll())
+        if(!owner()||checking_||binding_||sessionLease_||!loopMode_)
             return fail("AH_DEHUM_GUI_BIND_REFUSED");
+        const auto initial=poll();
+        if(!initial||initial->transport.state!=core::PlaybackState::STOPPED||
+           initial->transport.position.value()!=0)
+            return fail("AH_DEHUM_GUI_BIND_REQUIRES_STOPPED_ORIGIN");
         Scope scope{binding_};
         try{
             sessionLease_=std::make_shared<const int>(0);
