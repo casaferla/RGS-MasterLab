@@ -49,6 +49,18 @@ struct RpPrivateNoiseInput final {
        !std::isfinite(study.minimum_gain)||study.minimum_gain<0.||study.minimum_gain>=1.)return false;
     const auto grid=dsp::internal::NoiseReferenceGrid::create(frames,study.window);
     if(!grid||!grid->profile_support_valid(study.support_begin,study.support_end,study.starts))return false;
+    const auto fs=static_cast<double>(view.format().sample_rate().value());
+    if(fs!=44100.&&fs!=48000.&&fs!=88200.&&fs!=96000.&&fs!=176400.&&fs!=192000.)return false;
+    switch(study.mode){
+    case RpPrivateNoiseMode::denoise:
+        if(study.band)return false;
+        break;
+    case RpPrivateNoiseMode::dehiss:
+        if(!study.band||!std::isfinite(study.band->first)||!std::isfinite(study.band->second)||
+           study.band->first<0.||study.band->first>=study.band->second||study.band->second>fs/2.)return false;
+        break;
+    default:return false;
+    }
     return !(cancel&&cancel->load(std::memory_order_acquire));
 }
 }
