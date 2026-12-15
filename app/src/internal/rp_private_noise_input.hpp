@@ -49,6 +49,19 @@ struct RpPrivateNoiseInput final {
        !std::isfinite(study.minimum_gain)||study.minimum_gain<0.||study.minimum_gain>=1.)return false;
     const auto grid=dsp::internal::NoiseReferenceGrid::create(frames,study.window);
     if(!grid||!grid->profile_support_valid(study.support_begin,study.support_end,study.starts))return false;
+    // Direct DFT reference only: bound both profile and full tap
+    // transform work, including inverse, without overflow.
+    if(!study.work_cap)return false;
+    const auto w=static_cast<std::uint64_t>(study.window);
+    const auto jobs=static_cast<std::uint64_t>(grid->last_index())+4U;
+    const auto refs=static_cast<std::uint64_t>(study.starts.size());
+    if(refs>(std::numeric_limits<std::uint64_t>::max)()-jobs)return false;
+    auto budget=study.work_cap;
+    for(const auto factor:{w,w,static_cast<std::uint64_t>(channels),std::uint64_t{2}}){
+        if(!factor||budget<factor)return false;
+        budget/=factor;
+    }
+    if(jobs+refs>budget)return false;
     const auto fs=static_cast<double>(view.format().sample_rate().value());
     if(fs!=44100.&&fs!=48000.&&fs!=88200.&&fs!=96000.&&fs!=176400.&&fs!=192000.)return false;
     switch(study.mode){
