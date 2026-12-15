@@ -14055,6 +14055,23 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
     QVERIFY(!Commit::preflight_serial_project(session.project,*chain,*closed));
     session.project.set_private_m18_project_mutation_admission({});
     QVERIFY(Commit::preflight_serial_project(session.project,*chain,*closed));
+    // Signal blockers would suppress essential future owner notifications.
+    // Refuse rather than infer that publication could be reconciled.
+    {
+        const QSignalBlocker block{&session.project};
+        QVERIFY(!Commit::preflight_serial_project(session.project,*chain,*closed));
+    }
+    {
+        const QSignalBlocker block{&selector};
+        QVERIFY(!Commit::preflight_serial_project(session.project,*chain,*closed));
+    }
+    {
+        const QSignalBlocker block{session.previewController.get()};
+        QVERIFY(!Commit::preflight_serial_project(session.project,*chain,*closed));
+    }
+    std::atomic<bool> cancelled{true};
+    QVERIFY(!Commit::preflight_serial_project(session.project,*chain,*closed,&cancelled));
+    QVERIFY(Commit::preflight_serial_project(session.project,*chain,*closed));
     qInfo("AH_DEHUM_SERIAL_PROJECT_PASS rate=%d channels=%d",nativeRate,nativeChannels);
 }
 
