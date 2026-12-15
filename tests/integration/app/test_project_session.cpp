@@ -14272,6 +14272,23 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                 if(actual!=noiseResult)return {};
                 return RpPrivateNoiseApproval{actual,noiseStageGrant,NoiseReviewRoute::explicit_intent,nr,ns};
             };
+            QVERIFY(!serial->append_noise(*noiseTap,noiseRequest,noiseResult,{},&impulseCancel));
+            QVERIFY(!serial->append_noise(*noiseTap,noiseRequest,noiseResult,acceptNoise,&impulseCancel));
+            QVERIFY(!serial->append_noise(*noiseTap,noiseRequest,noiseResult,
+                [&](const auto& actual)->std::optional<RpPrivateNoiseApproval>{
+                    auto denied=acceptNoise(actual);
+                    denied->grant=noiseRenderGrant;
+                    return denied;
+                }));
+            ns.decision=NoiseReviewDecision::reject;
+            QVERIFY(!serial->append_noise(*noiseTap,noiseRequest,noiseResult,acceptNoise));
+            ns.decision=NoiseReviewDecision::defer;
+            QVERIFY(!serial->append_noise(*noiseTap,noiseRequest,noiseResult,acceptNoise));
+            ns.decision=NoiseReviewDecision::accept;
+            nr.gates[1]=NoiseSelectionGate::unknown;
+            QVERIFY(!serial->append_noise(*noiseTap,noiseRequest,noiseResult,acceptNoise));
+            nr.gates[1]=NoiseSelectionGate::pass;
+            QVERIFY(!serial->complete()&&serial->downstream_tap_current(*noiseTap));
             QVERIFY(serial->append_noise(*noiseTap,noiseRequest,noiseResult,acceptNoise));
             const auto three=serial->complete();
             QVERIFY(three&&three->count()==3U&&three->carrier()==noiseResult->candidate()&&
