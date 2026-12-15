@@ -62,20 +62,19 @@ private:
     friend class RpPrivateSerialClosure;
     RpPrivateImpulseRequest(std::shared_ptr<const RpPrivateImpulseInput> input,
         RpProductRawSession::StageScratch scratch,std::size_t sampleCap,std::size_t recordCap,
-        std::weak_ptr<const void> grant,RpPrivateImpulseInputAuthority authority,
+        std::weak_ptr<const void> grant,
         offline::FloatingPointContext fp,offline::ProcessingProfile profile)
         :input_(std::move(input)),scratch_(std::move(scratch)),sampleCap_(sampleCap),recordCap_(recordCap),
-         grant_(std::move(grant)),authority_(std::move(authority)),fp_(fp),profile_(profile){}
-    [[nodiscard]] bool grant_current()const {
-        return std::this_thread::get_id()==owner_&&authority_&&!grant_.expired()&&
+         grant_(std::move(grant)),fp_(fp),profile_(profile){}
+    [[nodiscard]] bool grant_current(const RpPrivateImpulseInputAuthority& authority)const {
+        return std::this_thread::get_id()==owner_&&authority&&!grant_.expired()&&
             !input_->prefix_generation.expired()&&
-            rp_private_impulse_same_grant(grant_,authority_(*input_));
+            rp_private_impulse_same_grant(grant_,authority(*input_));
     }
     const std::shared_ptr<const RpPrivateImpulseInput> input_;
     std::optional<RpProductRawSession::StageScratch> scratch_;
     const std::size_t sampleCap_,recordCap_;
     const std::weak_ptr<const void> grant_;
-    const RpPrivateImpulseInputAuthority authority_;
     const offline::FloatingPointContext fp_;
     const offline::ProcessingProfile profile_;
     const std::thread::id owner_=std::this_thread::get_id();

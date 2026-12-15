@@ -81,7 +81,7 @@ public:
     void discard()noexcept{
         if(!owner())return;
         revoked_=true;
-        if(!checking_){impulseRequest_.reset();entries_.clear();rootGeneration_.reset();}
+        if(!checking_){impulseRequest_.reset();impulseAuthority_={};entries_.clear();rootGeneration_.reset();}
     }
     [[nodiscard]] std::optional<PrefixPin> prefix(const std::atomic<bool>* cancel=nullptr){
         if(!owner()||checking_||revoked_)return {};
@@ -158,7 +158,8 @@ public:
             for(const auto& entry:entries_)if(!entry.structural())return {};
             if(revoked_||grant.expired())return {};
             auto request=std::shared_ptr<RpPrivateImpulseRequest>(new RpPrivateImpulseRequest(
-                immutable,std::move(*scratch),sampleCap,recordCap,grant,std::move(authority),*fp,profile));
+                immutable,std::move(*scratch),sampleCap,recordCap,grant,*fp,profile));
+            impulseAuthority_=std::move(authority);
             impulseRequest_=request;
             return request;
         }catch(...){return {};}
@@ -182,7 +183,8 @@ public:
                !Plan::same_intent(input.intent,tap.intent())||input.predecessor!=tap.carrier()||
                input.digest!=tap.digest()||!rp_private_impulse_same_grant(
                     input.prefix_generation,tap.prefix_.generation_))return false;
-            if(!request->grant_current()){impulseRequest_.reset();return false;}
+            const auto renderAuthority=impulseAuthority_;
+            if(!request->grant_current(renderAuthority)){impulseRequest_.reset();impulseAuthority_={};return false;}
             const auto candidate=result->candidate();
             const auto& stamp=root_.stamp();
             if(!candidate||candidate==input.predecessor||result->digest()==input.digest||
@@ -195,11 +197,11 @@ public:
             if(!approval||!rp_private_impulse_approval_valid(*approval,result,cancel))return false;
             const auto stageGrant=approval->grant;
             if(rp_private_impulse_same_grant(stageGrant,request->grant_))return false;
-            const auto live=[request,result,stageGrant,authority=std::move(authority)](){
-                if(!request->grant_current()||stageGrant.expired())return false;
+            const auto live=[request,result,stageGrant,renderAuthority,authority=std::move(authority)](){
+                if(!request->grant_current(renderAuthority)||stageGrant.expired())return false;
                 const auto decision=authority(result);
                 return decision&&rp_private_impulse_same_grant(stageGrant,decision->grant)&&
-                    rp_private_impulse_approval_valid(*decision,result)&&request->grant_current();
+                    rp_private_impulse_approval_valid(*decision,result)&&request->grant_current(renderAuthority);
             };
             const auto structural=[request,stageGrant](){
                 return !request->grant_.expired()&&!request->input_->prefix_generation.expired()&&
@@ -210,6 +212,7 @@ public:
             entries_.push_back(Entry{input.intent,input.predecessor,candidate,input.digest,result->digest(),
                 true,std::make_shared<const int>(0),live,structural});
             impulseRequest_.reset();
+            impulseAuthority_={};
             return true;
         }catch(...){return false;}
     }
@@ -337,6 +340,7 @@ private:
     std::shared_ptr<const void> rootGeneration_=std::make_shared<const int>(0);
     std::vector<Entry> entries_;
     std::weak_ptr<RpPrivateImpulseRequest> impulseRequest_;
+    RpPrivateImpulseInputAuthority impulseAuthority_;
     RpProductRawSession* stageResources_{nullptr};
     bool checking_{false},revoked_{false};
     [[nodiscard]] bool owner()const noexcept{return QThread::currentThread()==owner_;}
