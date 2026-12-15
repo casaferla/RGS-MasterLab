@@ -1293,6 +1293,14 @@ target_link_libraries(rgsml_parametric_eq_tests
         Qt6::Test
 )
 rgsml_apply_project_warnings(rgsml_parametric_eq_tests)
+# AutoHeal private header-only references are instantiated in this TU.
+# Qualify them under the same explicit strict FP policy on both OS.
+# This changes test compilation only, not product kernel flags.
+if(MSVC)
+    target_compile_options(rgsml_parametric_eq_tests PRIVATE /fp:strict)
+elseif(CMAKE_CXX_COMPILER_ID MATCHES "^(GNU|Clang|AppleClang)$")
+    target_compile_options(rgsml_parametric_eq_tests PRIVATE -fno-fast-math -ffp-contract=off)
+endif()
 add_test(NAME rgsml_parametric_eq_tests COMMAND rgsml_parametric_eq_tests)
 set_tests_properties(rgsml_parametric_eq_tests PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
