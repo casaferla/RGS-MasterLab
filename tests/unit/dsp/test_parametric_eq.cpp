@@ -6,6 +6,7 @@
 #include "../../../dsp/src/internal/impulse_reference_geometry.hpp"
 #include "../../../dsp/src/internal/impulse_reference_observation.hpp"
 #include "../../../dsp/src/internal/impulse_reference_hypotheses.hpp"
+#include "../../../dsp/src/internal/impulse_reference_adapter.hpp"
 #include "../../../dsp/src/internal/dehum_reference_selection.hpp"
 #include "../../../dsp/src/internal/dc_reference_exact_sum.hpp"
 #include "../../../dsp/src/internal/dc_reference_measure.hpp"
@@ -113,6 +114,7 @@ private slots:
     void impulseReferenceDependencyComponents();
     void impulseObservationOverlappingPreflight();
     void impulseChordHypothesesReference();
+    void impulseAlternativeAdapterReference();
     void dehumReferenceCertifiedSubsetSelection();
     void dehumReferenceBoundedSearchCounting();
     void dehumReferenceCanonicalBankOrdinals();
@@ -4035,6 +4037,142 @@ void ParametricEqTest::dehumReferenceCertifiedSubsetSelection()
     QVERIFY(result&&!result->winner_ordinal&&!result->unresolved);
 }
 
+
+void ParametricEqTest::impulseAlternativeAdapterReference()
+{
+    using namespace rgsml::dsp::internal;
+    using State=ImpulseCurvatureState;
+    using Status=ImpulseHypotheticalStatus;
+    const auto bits=[](double a,double b){return std::bit_cast<std::uint64_t>(a)==std::bit_cast<std::uint64_t>(b);};
+    std::vector<double> left(64),right(64,-0.);
+    for(std::size_t i=0;i<64;++i)left[i]=.2*std::cos(.27*static_cast<double>(i));
+    left[0]=-0.;left[16]=10.;left[18]=8.;left[20]=-9.;
+    const std::array<std::span<const double>,2> planes{left,right};
+    const std::array<ImpulseHypothesisSupport,1> supports{{{0,16,19}}};
+    const std::array<std::size_t,2> lengths{1,2};
+    const std::array<ImpulseReferenceRecord,1> known{{{0,20,21}}};
+    const std::array<ImpulseReferenceDomain,1> domains{{{0,0,64}}};
+    const auto bank=impulse_ih1_reference(planes,supports,lengths,{5,7});
+    QVERIFY(bank&&bank->rows.size()==5U);
+    const auto flags=impulse_ih2_reference(*bank,{},true,5);
+    QVERIFY(flags);
+    const std::array<ImpulseReferenceParameters,2> joint{{
+        {2,12,2,4,8,1e-4,1e-10,128,10000,false},
+        {4,12,4,4,8,1e-4,1e-10,128,10000,false}}};
+    std::size_t combinatorial=0;
+    for(unsigned mask=0;mask<32;++mask){
+        std::vector<State> states(5,State::not_excluded);
+        for(std::size_t j=0;j<5;++j)if(mask&(1U<<j))states[j]=State::incompatible;
+        for(std::size_t k=1;k<=3;++k){
+            std::vector<std::vector<std::size_t>> oracle;
+            for(unsigned subset=1;subset<32;++subset){
+                if((subset&mask)!=subset)continue;
+                std::vector<std::size_t> chosen;
+                for(std::size_t j=0;j<5;++j)if(subset&(1U<<j))chosen.push_back(j);
+                if(chosen.size()>k)continue;
+                bool disjoint=true;
+                for(std::size_t a=0;a<chosen.size();++a)for(std::size_t b=a+1;b<chosen.size();++b){
+                    const auto& x=bank->rows[chosen[a]].coordinate;
+                    const auto& y=bank->rows[chosen[b]].coordinate;
+                    for(std::size_t i=x.begin;i<x.end;++i)for(std::size_t j=y.begin;j<y.end;++j)
+                        if(x.channel==y.channel&&i==j)disjoint=false;
+                }
+                if(disjoint)oracle.push_back(chosen);
+            }
+            std::sort(oracle.begin(),oracle.end(),[](const auto& a,const auto& b){
+                return a.size()!=b.size()?a.size()<b.size():a<b;
+            });
+            const auto plan=impulse_im1_reference(*bank,states,*flags,known,domains,joint,false,true,{k,24,32,64});
+            QVERIFY(plan&&plan->alternatives==oracle&&plan->expanded_plans==2*oracle.size());
+            if(oracle.size()>1){
+                QVERIFY(!impulse_im1_reference(*bank,states,*flags,known,domains,joint,false,true,{k,24,oracle.size()-1,64}));
+                QVERIFY(!impulse_im1_reference(*bank,states,*flags,known,domains,joint,false,true,{k,24,32,2*oracle.size()-1}));
+            }
+            QVERIFY(!impulse_im1_reference(*bank,states,*flags,known,domains,joint,false,true,{k,plan->dp_cells-1,32,64}));
+            ++combinatorial;
+        }
+    }
+    QCOMPARE(combinatorial,std::size_t{96});
+    std::vector<State> all(5,State::incompatible);
+    const std::array<ImpulseReferenceRecord,1> inside{{{0,17,18}}};
+    const std::array<ImpulseReferenceDomain,1> narrow{{{0,16,18}}};
+    auto protectedFlags=*flags;
+    protectedFlags[0]={false,true,false};
+    const auto filtered=impulse_im1_reference(*bank,all,protectedFlags,inside,narrow,joint,false,true,{2,18,32,64});
+    QVERIFY(filtered&&filtered->alternatives.empty());
+    QVERIFY(filtered->reasons[0].endpoint_protected&&filtered->reasons[1].known_overlap);
+    QVERIFY(filtered->reasons.back().outside_domain);
+    auto invalidGrid=joint;invalidGrid[1]=invalidGrid[0];
+    const std::vector<State> emptyStates(5,State::unavailable);
+    QVERIFY(!impulse_im1_reference(*bank,emptyStates,*flags,known,domains,invalidGrid,false,true,{2,18,32,64}));
+    QVERIFY(!impulse_im1_reference(*bank,all,*flags,known,domains,joint,false,false,{2,18,32,64}));
+    std::atomic<bool> cancel{true};
+    QVERIFY(!impulse_im1_reference(*bank,all,*flags,known,domains,joint,false,true,{2,18,32,64},&cancel));
+
+    std::size_t configurations=0,attempted=0,rendered=0,rejected=0;
+    for(double fs:{44100.,48000.,88200.,96000.,176400.,192000.})
+      for(std::size_t channels:{1U,2U}){
+        const auto tap=std::span<const std::span<const double>>{planes}.first(channels);
+        const auto current=impulse_ih1_reference(tap,supports,lengths,{5,7});
+        QVERIFY(current);
+        const auto protection=impulse_ih2_reference(*current,{},true,5);
+        QVERIFY(protection);
+        std::vector<State> observations;
+        for(const auto& row:current->rows)observations.push_back(impulse_io2_reference(row,.01,true,true));
+        for(bool singleton:{false,true}){
+            auto grid=joint;for(auto& p:grid)p.singleton_record=singleton;
+            const auto plan=impulse_im1_reference(*current,observations,*protection,known,domains,grid,singleton,true,{2,18,32,64});
+            QVERIFY(plan&&!plan->alternatives.empty());
+            const auto noop=impulse_im2_noop(tap,fs,*plan,true);
+            QVERIFY(noop&&!impulse_im2_noop(tap,fs,*plan,false));
+            for(std::size_t ch=0;ch<channels;++ch)for(std::size_t i=0;i<64;++i)
+                QVERIFY(bits((*noop)[ch][i],tap[ch][i]));
+            for(std::size_t a=0;a<plan->alternatives.size();++a){
+                const auto records=impulse_im2_records(*plan,a);
+                QVERIFY(records&&records->records.size()==plan->alternatives[a].size()+1);
+                std::size_t nuisance=0;
+                for(std::size_t j=0;j<records->records.size();++j)
+                    if(!records->selected[j]){
+                        QVERIFY(records->records[j].channel==0&&records->records[j].begin==20&&records->records[j].end==21);
+                        ++nuisance;
+                    }
+                QCOMPARE(nuisance,std::size_t{1});
+                for(std::size_t p=0;p<grid.size();++p){
+                    const auto result=impulse_im2_reference(tap,fs,*plan,a,p,true);
+                    const auto direct=impulse_reference_crop(tap,fs,records->records,domains,records->selected,grid[p],0,64);
+                    QVERIFY(result);
+                    QCOMPARE(result->status==Status::rendered,direct.has_value());
+                    ++attempted;
+                    if(!direct){QVERIFY(result->pcm.empty());++rejected;continue;}
+                    ++rendered;
+                    for(std::size_t ch=0;ch<channels;++ch)for(std::size_t i=0;i<64;++i){
+                        QVERIFY(bits(result->pcm[ch][i],(*direct)[ch][i]));
+                        bool selected=false;
+                        for(auto ordinal:plan->alternatives[a]){
+                            const auto& c=plan->coordinates[ordinal];
+                            selected=selected||(c.channel==ch&&c.begin<=i&&i<c.end);
+                        }
+                        if(!selected)QVERIFY(bits(result->pcm[ch][i],tap[ch][i]));
+                    }
+                    const auto replay=impulse_im2_reference(tap,fs,*plan,a,p,true);
+                    QVERIFY(replay&&replay->status==Status::rendered);
+                    for(std::size_t ch=0;ch<channels;++ch)for(std::size_t i=0;i<64;++i)
+                        QVERIFY(bits(replay->pcm[ch][i],result->pcm[ch][i]));
+                }
+            }
+            QVERIFY(!impulse_im2_reference(tap,fs,*plan,0,0,false));
+            QVERIFY(!impulse_im2_reference(tap,fs,*plan,0,0,true,&cancel));
+            QVERIFY(!impulse_im2_reference(tap,fs,*plan,plan->alternatives.size(),0,true));
+            ++configurations;
+        }
+      }
+    QCOMPARE(configurations,std::size_t{24});
+    QCOMPARE(attempted,rendered+rejected);
+    QVERIFY(rendered>0&&rejected>0);
+    qInfo("IM1_IM2_NATIVE attempted=%llu rendered=%llu rejected=%llu",
+        static_cast<unsigned long long>(attempted),static_cast<unsigned long long>(rendered),
+        static_cast<unsigned long long>(rejected));
+}
 
 void ParametricEqTest::impulseChordHypothesesReference()
 {
