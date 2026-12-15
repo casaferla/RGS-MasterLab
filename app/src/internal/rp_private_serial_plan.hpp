@@ -23,7 +23,7 @@ public:
         for(std::size_t i=0;i<ordered.size();++i){
             if(stopped()||!ordered[i])return {};
             for(std::size_t j=0;j<i;++j){
-                if(stopped()||same_intent(ordered[i],ordered[j])||
+                if(stopped()||ordered[i]==ordered[j]||
                    (!ordered[i].owner_before(ordered[j])&&!ordered[j].owner_before(ordered[i])))return {};
             }
         }
