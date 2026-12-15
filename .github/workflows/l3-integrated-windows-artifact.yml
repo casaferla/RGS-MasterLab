@@ -1539,6 +1539,63 @@ jobs:
             ${{ runner.temp }}/rp-focused-tests.txt
           if-no-files-found: warn
           retention-days: 14
+  rp_math_linux:
+    name: RP private math strict FP (Linux)
+    needs: route
+    if: github.event_name == 'push' && contains(github.event.head_commit.message, '[rp=math-linux]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install Qt 6.8.3
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y ninja-build libgl1-mesa-dev libxkbcommon-dev libegl1-mesa-dev libdbus-1-dev
+          python3 -m pip install --disable-pip-version-check "aqtinstall==3.3.0" "py7zr==1.1.0"
+          python3 -m aqt install-qt linux desktop 6.8.3 linux_gcc_64 -m qtmultimedia
+      - name: Verify the actual shared reference test target
+        shell: bash
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          log="$RUNNER_TEMP/rp-math-linux-build.log"
+          report="$RUNNER_TEMP/rp-math-linux-tests.txt"
+          cmake -S . -B build-rp-math -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$GITHUB_WORKSPACE/6.8.3/gcc_64" -DRGSML_BUILD_TESTS=ON -DRGSML_WARNINGS_AS_ERRORS=ON -DCMAKE_EXPORT_COMPILE_COMMANDS=ON > "$log" 2>&1 || { tail -n 100 "$log"; exit 1; }
+          cmake --build build-rp-math --parallel 4 --target rgsml_parametric_eq_tests >> "$log" 2>&1 || { tail -n 100 "$log"; exit 1; }
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          entries = json.loads(Path("build-rp-math/compile_commands.json").read_text())
+          matches = [e["command"] for e in entries if e["file"].endswith("/tests/unit/dsp/test_parametric_eq.cpp")]
+          assert len(matches) == 1, matches
+          assert "-fno-fast-math" in matches[0] and "-ffp-contract=off" in matches[0], matches
+          PY
+          mapfile -t exe < <(find build-rp-math -type f -name rgsml_parametric_eq_tests -perm -111)
+          test "${#exe[@]}" -eq 1
+          "${exe[0]}" -o "$report,txt" || { tail -n 100 "$report"; exit 1; }
+          grep -Eq '^Totals: [0-9]+ passed, 0 failed, 0 skipped,' "$report"
+          for marker in multibandEqCapacityAndCascadeEquivalence dehumReferenceExplicitBankAndCrop noiseReferencePooledGainAndMask impulseReferenceDependencyComponents impulseObservationOverlappingPreflight dehumReferenceCertifiedSubsetSelection dehumReferenceBoundedSearchCounting dehumReferenceCanonicalBankOrdinals dehumReferenceExactHarmonicIntersection dehumReferenceHarmonicAssignmentSearch dehumReferenceExactFrequencyGrid dehumReferenceTechnicalFrequencyGrids dehumReferenceCompleteHarmonicGrids dehumReferenceExactBinary64Centres dehumReferencePhysicalPlanGroup dehumReferenceCompleteHarmonicPlans dehumReferenceCompleteIndependentPlans dehumReferenceNominalSpectralPeaks dehumReferenceConditionalSpectralPeaks dehumReferenceDisjointSpectralSets dehumReferenceExactBandProjection dehumReferenceCumulativeHE2 dehumReferenceCumulativeGH dehumReferenceCompleteGQReceipts dehumReferenceGQScanComposition dehumReferenceGQ2NativeMatrix dehumReferenceGQNominalEvaluation dehumReferenceGQConditionalEvaluation dehumReferenceQORestrictedSearch dehumReferenceQOTransferBound dcReferenceExactContributionReducer dcReferenceExactMeanProjection dcReferenceExactSupportMeasurement dcReferenceConditionalBiasInterval dehumReferenceImpactNativeGeometry dehumReferenceExactImpact dehumReferenceCommonGainAudition dehumReferenceReviewRoutes dehumReferenceTransferBound dehumReferenceStrictBenefit dehumHE1RecoveredProjection dehumHE1BoundedMultiSupportScan dehumRobustIntervalReference noiseReferenceCanonicalGrid noiseReferenceFullTapAndProfile impulseReferenceLeastSquares impulseReferenceSelectedOnlyReconstruction declipCheckedRnPreventiveArithmetic declipBurgCommonWindowReference declipRawPredictionGuards declipHermiteFullRegionReference declipFusionAndAmountReference declipFullRegionScatterReference declipHermiteGuardedStageReference declipConditionalEvidenceReference declipContextPrerequisitesReference declipPostfitReference declipCrossReferenceConsolidation noiseBankUncertaintyReference noiseTransferCandidateReference noiseRobustSelectionReference noiseImpactReviewReference noiseCrossReferenceConsolidation impulseChordHypothesesReference impulseAlternativeAdapterReference impulseRobustSelectionReference impulseUncertaintyReviewReference impulseCrossReferenceConsolidation dehumReferenceClassifiedPair dcReferenceCandidateImpact dcReferenceProspectiveReview autohealCommonPlanReference; do
+            grep -Eq "^PASS[[:space:]]+:.*::${marker}\\(\\)" "$report" || { echo "RP_LINUX_WITNESS_MISSING=$marker"; exit 1; }
+          done
+          grep -Fq 'AH_CA_NATIVE classes=1728 closure_cases=1280 binding_cases=29' "$report"
+          tail -n 25 "$report"
+      - name: Retain strict FP reference diagnostic evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: RP-Math-Linux-${{ github.run_number }}-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/rp-math-linux-build.log
+            ${{ runner.temp }}/rp-math-linux-tests.txt
+            build-rp-math/compile_commands.json
+          if-no-files-found: warn
+          retention-days: 14
   music_replay:
     needs: route
     if: needs.route.outputs.run_music == 'true'
