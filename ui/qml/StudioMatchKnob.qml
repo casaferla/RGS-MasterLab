@@ -33,7 +33,22 @@ Item {
     // Static identity is not a measured arc or processing state.
     readonly property bool identityGlowVisible: indicatorMode || endpointGlyphVisible
     // Fixed lower identity segment, never part of the measured 270° sweep.
-    readonly property bool identityGapVisible: directEndpoint
+    // The full-circle halo's inner edge (including its nested border)
+    // is an explicit radial limit, not the measured arc radius.
+    readonly property real identityDialSize: Math.min(width, height)
+    readonly property real identityHaloDiameterRatio: 0.87
+    readonly property real identityHaloBorderWidth: 3
+    readonly property real identityHaloInnerRadius:
+        identityDialSize * identityHaloDiameterRatio / 2 - identityHaloBorderWidth
+    readonly property real identityGapStrokeWidth: Math.max(1.0, identityDialSize * 0.035)
+    readonly property real identityGapRadius: Math.max(0, Math.min(identityDialSize * 0.34,
+        identityHaloInnerRadius - identityGapStrokeWidth / 2 - 1.0))
+    readonly property real identityGapClearance:
+        identityHaloInnerRadius - identityGapRadius - identityGapStrokeWidth / 2
+    readonly property real identityGapEndInset: 0.24
+    // Tiny non-product fixtures must not paint over the central cap.
+    readonly property bool identityGapVisible: directEndpoint && identityGapClearance >= 0.99
+        && identityGapRadius - identityGapStrokeWidth / 2 >= identityDialSize * 0.305 + 0.5
     readonly property color identityGapColor: Qt.alpha(accentColor, 0.48)
     readonly property real identityGlowStrength: breathingEnabled
         ? 0.40 + 0.35 * breathingPhase : 0.24
@@ -249,11 +264,11 @@ Item {
             objectName: "matchIdentityGlow"
             visible: root.directEndpoint && root.identityGlowVisible
             anchors.centerIn: parent
-            width: parent.width * 0.87
+            width: parent.width * root.identityHaloDiameterRatio
             height: width
             radius: width / 2
             color: "transparent"
-            border.width: 3
+            border.width: root.identityHaloBorderWidth
             border.color: root.accentColor
             opacity: root.identityGlowStrength
             Rectangle {
@@ -309,8 +324,9 @@ Item {
             // endpoint, including measured 0/100 and inactive AH. No glow.
             if (root.identityGapVisible) {
                 ctx.beginPath()
-                ctx.arc(cx, cy, r, start + sweep + 0.12, start + 2*Math.PI - 0.12, false)
-                ctx.lineWidth = Math.max(1.0, size * 0.035)
+                ctx.arc(cx, cy, root.identityGapRadius, start + sweep + root.identityGapEndInset,
+                    start + 2*Math.PI - root.identityGapEndInset, false)
+                ctx.lineWidth = root.identityGapStrokeWidth
                 ctx.strokeStyle = root.identityGapColor
                 ctx.stroke()
             }
@@ -452,7 +468,10 @@ Item {
         StudioIcon {
             objectName: "matchCenterVectorGlyph"
             anchors.centerIn: parent
-            width: parent.width * (root.endpointGlyphVisible ? 0.53 : 0.47)
+            // Same brain footprint in AH and AM; preserve the other
+            // endpoint and family icon sizing (including review trash).
+            width: parent.width * (kind === "adaptive-brain" ? 0.47
+                : root.endpointGlyphVisible ? 0.53 : 0.47)
             height: width
             visible: root.indicatorReviewGlyphVisible || root.endpointGlyphVisible ||
                 (root.indicatorMode && root.indicatorGlyph.length > 0)
