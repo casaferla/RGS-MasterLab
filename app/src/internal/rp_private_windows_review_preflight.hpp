@@ -47,7 +47,13 @@ public:
             if(!after||*after.value()!=*worker.value()||
                !current(chain,tap,input,*route,exclusion,cancel))
                 return fail("AH_WINDOWS_REVIEW_PREFLIGHT_READBACK_CHANGED");
-            return core::Result<Receipt>::success(Receipt{input->binding(),mode,*after.value()});
+            // No authority callback after the final serialized read.
+            const auto final=probe(*route,views.value(),input,mode);
+            if(!final||*final.value()!=*after.value()||!route_identity(chain,*route)||
+               !input->structurally_live()||!chain.fanout_.private_audition_readback_current(exclusion)||
+               (cancel&&cancel->load(std::memory_order_acquire)))
+                return fail("AH_WINDOWS_REVIEW_PREFLIGHT_FINAL_READBACK_CHANGED");
+            return core::Result<Receipt>::success(Receipt{input->binding(),mode,*final.value()});
         }catch(...){return fail("AH_WINDOWS_REVIEW_PREFLIGHT_EXCEPTION");}
     }
 private:
