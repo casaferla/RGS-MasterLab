@@ -66,6 +66,11 @@ private:
         offline::FloatingPointContext fp,offline::ProcessingProfile profile)
         :input_(std::move(input)),scratch_(std::move(scratch)),sampleCap_(sampleCap),recordCap_(recordCap),
          grant_(std::move(grant)),authority_(std::move(authority)),fp_(fp),profile_(profile){}
+    [[nodiscard]] bool grant_current()const {
+        return std::this_thread::get_id()==owner_&&authority_&&!grant_.expired()&&
+            !input_->prefix_generation.expired()&&
+            rp_private_impulse_same_grant(grant_,authority_(*input_));
+    }
     const std::shared_ptr<const RpPrivateImpulseInput> input_;
     std::optional<RpProductRawSession::StageScratch> scratch_;
     const std::size_t sampleCap_,recordCap_;
