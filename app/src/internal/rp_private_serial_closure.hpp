@@ -155,7 +155,8 @@ public:
             input.study=std::make_shared<const RpPrivateImpulseStudy>(*input.study);
             const auto immutable=std::make_shared<const RpPrivateImpulseInput>(std::move(input));
             const auto fp=offline::FloatingPointContext::capture();
-            if(!fp||!rp_private_impulse_input_valid(*immutable,sampleCap,recordCap,cancel))return {};
+            if(!fp||!rp_private_impulse_input_valid(*immutable,sampleCap,recordCap,cancel)||
+               !rp_private_impulse_geometry_valid(*immutable,*scratch,cancel))return {};
             const auto grant=authority(*immutable);
             if(grant.expired()||!validate(cancel)||revoked_||
                !rp_private_impulse_same_grant(grant,authority(*immutable))||
