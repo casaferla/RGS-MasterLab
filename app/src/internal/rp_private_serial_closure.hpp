@@ -131,7 +131,7 @@ public:
         const std::atomic<bool>* cancel=nullptr)
     {
         if(!owner()||checking_||revoked_||stopped(cancel)||!study||!authority||
-           !sample||!sample->audio_healthy||!offline::valid_profile(profile)||
+           !sample||!sample->audio_healthy||!offline::valid_profile(profile)||!impulseRequest_.expired()||
            !root_.same_source(tap.stamp())||!matches_prefix(tap.prefix_)||
            !next_intent(tap.intent()))return {};
         Scope guard{checking_};
@@ -156,8 +156,10 @@ public:
                !matches_prefix(tap.prefix_)||!root_current()||stopped(cancel))return {};
             for(const auto& entry:entries_)if(!entry.structural())return {};
             if(revoked_||grant.expired())return {};
-            return std::shared_ptr<RpPrivateImpulseRequest>(new RpPrivateImpulseRequest(
+            auto request=std::shared_ptr<RpPrivateImpulseRequest>(new RpPrivateImpulseRequest(
                 immutable,std::move(*scratch),sampleCap,recordCap,grant,std::move(authority),*fp,profile));
+            impulseRequest_=request;
+            return request;
         }catch(...){return {};}
     }
     // Existing Dehum GQ/AP2 captures the physical PREPARED root, not a
@@ -282,6 +284,7 @@ private:
     const QThread* owner_=QThread::currentThread();
     std::shared_ptr<const void> rootGeneration_=std::make_shared<const int>(0);
     std::vector<Entry> entries_;
+    std::weak_ptr<RpPrivateImpulseRequest> impulseRequest_;
     bool checking_{false},revoked_{false};
     [[nodiscard]] bool owner()const noexcept{return QThread::currentThread()==owner_;}
     [[nodiscard]] static bool stopped(const std::atomic<bool>* cancel)noexcept{
