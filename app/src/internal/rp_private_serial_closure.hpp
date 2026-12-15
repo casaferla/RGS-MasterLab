@@ -293,6 +293,24 @@ public:
     }
     // Append only the worker's typed result for this exact admission,
     // with an independent stage decision bound to the returned carrier.
+    [[nodiscard]] std::shared_ptr<RpPrivateReviewRequest<RpPrivateNoiseResult>> prepare_noise_review(
+        const DownstreamTap& tap,const std::shared_ptr<RpPrivateNoiseRequest>& request,
+        const std::shared_ptr<const RpPrivateNoiseResult>& result,RpPrivateReviewSpec spec,
+        const dsp::internal::NoiseReviewPremises& premises,
+        RpPrivateReviewAuthority<RpPrivateNoiseResult> authority,const std::atomic<bool>* cancel=nullptr)
+    {
+        if(premises.candidate_ordinal!=0U||dsp::internal::noise_nr2_review(
+            dsp::internal::NoiseReviewRoute::explicit_intent,premises,cancel)!=
+            dsp::internal::NoiseReviewState::review_required)return {};
+        return prepare_native_review(tap,request,result,spec,std::move(authority),
+            noiseReview_,noiseRequest_,noiseAuthority_,cancel);
+    }
+    [[nodiscard]] bool noise_review_current(const DownstreamTap& tap,
+        const std::shared_ptr<const RpPrivateReviewPair<RpPrivateNoiseResult>>& pair,
+        const std::atomic<bool>* cancel=nullptr)
+    {
+        return native_review_current(tap,pair,noiseReview_,noiseRequest_,noiseAuthority_,cancel);
+    }
     [[nodiscard]] bool append_noise(const DownstreamTap& tap,
         const std::shared_ptr<RpPrivateNoiseRequest>& request,
         const std::shared_ptr<const RpPrivateNoiseResult>& result,
