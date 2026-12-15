@@ -14128,6 +14128,21 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
     QVERIFY(!Commit::preflight_serial_project(session.project,*chain,*closed));
     session.project.set_private_canonical_epoch_probe(realProbe);
     QVERIFY(Commit::preflight_serial_project(session.project,*chain,*closed));
+    // Another real M18 lease must exclude even read-only replacement
+    // readiness. Releasing it restores eligibility only if the physical
+    // root and canonical epoch did not change.
+    {
+        const auto lease=fanout.hold_private_audition(epoch->epoch);
+        QVERIFY(lease);
+        QVERIFY(!Commit::preflight_serial_project(session.project,*chain,*closed));
+    }
+    QVERIFY(Commit::preflight_serial_project(session.project,*chain,*closed));
+    QCOMPARE(projectSignals.count(),0);
+    QCOMPARE(selectorSignals.count(),0);
+    QCOMPARE(previewSignals.count(),0);
+    QCOMPARE(fanout.current_owner_snapshot()->epoch,epoch->epoch);
+    QCOMPARE(session.previewController->preview_generation(),previewGeneration);
+    QCOMPARE(resources.outstanding(),liveCharges);
     qInfo("AH_DEHUM_SERIAL_PROJECT_PASS rate=%d channels=%d",nativeRate,nativeChannels);
 }
 
