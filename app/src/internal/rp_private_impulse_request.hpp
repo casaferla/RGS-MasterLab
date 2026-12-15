@@ -31,4 +31,46 @@ private:
     const std::shared_ptr<const render::RenderResult> candidate_;
     const RpNativePcmDigest digest_;
 };
+class RpPrivateImpulseRequest final {
+public:
+    RpPrivateImpulseRequest(const RpPrivateImpulseRequest&)=delete;
+    RpPrivateImpulseRequest& operator=(const RpPrivateImpulseRequest&)=delete;
+    [[nodiscard]] const RpPrivateImpulseInput& input()const noexcept{return *input_;}
+    [[nodiscard]] std::shared_ptr<const RpPrivateImpulseResult> build(
+        const std::atomic<bool>* cancel=nullptr)
+    {
+        if(std::this_thread::get_id()==owner_||consumed_.exchange(true,std::memory_order_acq_rel))return {};
+        if(!scratch_)return {};
+        auto scratch=std::move(*scratch_);
+        scratch_.reset();
+        const auto stopped=[&]{return grant_.expired()||input_->prefix_generation.expired()||
+            (cancel&&cancel->load(std::memory_order_acquire));};
+        if(stopped())return {};
+        try{
+            auto candidate=rp_private_impulse_render(*input_,scratch,sampleCap_,recordCap_,cancel);
+            if(!candidate||stopped())return {};
+            const auto digest=rp_native_view_digest(candidate->view(),cancel);
+            if(!digest||*digest==input_->digest||stopped())return {};
+            return std::shared_ptr<const RpPrivateImpulseResult>(
+                new RpPrivateImpulseResult(input_,std::move(candidate),*digest));
+        }catch(...){return {};}
+    }
+private:
+    friend class RpPrivateSerialClosure;
+    RpPrivateImpulseRequest(std::shared_ptr<const RpPrivateImpulseInput> input,
+        RpProductRawSession::StageScratch scratch,std::size_t sampleCap,std::size_t recordCap,
+        std::weak_ptr<const void> grant,RpPrivateImpulseInputAuthority authority,
+        offline::FloatingPointContext fp,offline::ProcessingProfile profile)
+        :input_(std::move(input)),scratch_(std::move(scratch)),sampleCap_(sampleCap),recordCap_(recordCap),
+         grant_(std::move(grant)),authority_(std::move(authority)),fp_(fp),profile_(profile){}
+    const std::shared_ptr<const RpPrivateImpulseInput> input_;
+    std::optional<RpProductRawSession::StageScratch> scratch_;
+    const std::size_t sampleCap_,recordCap_;
+    const std::weak_ptr<const void> grant_;
+    const RpPrivateImpulseInputAuthority authority_;
+    const offline::FloatingPointContext fp_;
+    const offline::ProcessingProfile profile_;
+    const std::thread::id owner_=std::this_thread::get_id();
+    std::atomic<bool> consumed_{false};
+};
 }
