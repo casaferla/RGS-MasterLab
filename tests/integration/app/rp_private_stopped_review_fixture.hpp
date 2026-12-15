@@ -65,7 +65,19 @@ public:
                 (void)ordinary.clear();token=0;first.reset();second.reset();return core::Status::success();
             }
         }
-        return core::Status::failure(core::Error{core::ErrorCode::InvalidState,"fixture retire"});
+        if(token&&token==expected&&request.action!=Action::RETIRE&&!refuseCommand){
+            if(wrongPostcondition)return core::Status::success();
+            switch(request.action){
+            case Action::PLAY:return ordinary.play();
+            case Action::PAUSE:return ordinary.pause();
+            case Action::STOP:consumed.reset();pendingMode=false;return ordinary.stop();
+            case Action::SEEK:consumed.reset();return ordinary.seek(request.frame);
+            case Action::SET_AUTOMATIC:automaticMode=request.automatic;pendingMode=true;return core::Status::success();
+            case Action::TOGGLE_ARM:selected=request.arm;if(ordinary.loop)pendingMode=true;return core::Status::success();
+            default:break;
+            }
+        }
+        return core::Status::failure(core::Error{core::ErrorCode::InvalidState,"fixture command or retire"});
     }
 };
 }
