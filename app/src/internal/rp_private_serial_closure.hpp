@@ -9,6 +9,7 @@
 #include "rp_private_review_state.hpp"
 #include "rp_private_review_pin.hpp"
 #include "rp_private_review_preflight_request.hpp"
+#include "rp_private_review_transport_input.hpp"
 #include <QPointer>
 #include <functional>
 #include <vector>
@@ -570,6 +571,40 @@ public:
     void retire_review_preflight()noexcept{
         if(owner())reviewPreflightGeneration_.reset();
     }
+    // Separate stopped-installation admission. Numerical evidence is
+    // necessary but is never a transport or consent grant by itself.
+    [[nodiscard]] std::shared_ptr<const RpPrivateReviewTransportInput> prepare_review_transport(
+        const DownstreamTap& tap,const std::shared_ptr<const RpPrivateReviewPreflightResult>& evidence,
+        bool explicitChoice,RpPrivateReviewTransportInput::Authority authority,
+        const std::atomic<bool>* cancel=nullptr)
+    {
+        if(!owner()||checking_||transportChecking_||!explicitChoice||!authority||
+           !review_preflight_current(tap,evidence,cancel))return {};
+        Scope transportGuard{transportChecking_};
+        try{
+            const auto& pin=evidence->pin();
+            const RpPrivateReviewTransportInput::Binding binding{tap.stamp(),pin.family(),pin.ordinal(),
+                pin.predecessor_digest(),pin.candidate_digest(),evidence->receipt()};
+            std::weak_ptr<const void> grant;
+            {
+                Scope callbackGuard{checking_};
+                grant=authority(evidence,binding);
+            }
+            if(grant.expired()||!review_preflight_current(tap,evidence,cancel)||
+               !distinct_review_transport_grant(*evidence,grant))return {};
+            {
+                Scope callbackGuard{checking_};
+                if(!rp_private_impulse_same_grant(grant,authority(evidence,binding)))return {};
+            }
+            if(!review_preflight_current(tap,evidence,cancel)||grant.expired())return {};
+            const auto generation=std::make_shared<const int>(0);
+            auto input=std::shared_ptr<const RpPrivateReviewTransportInput>(new RpPrivateReviewTransportInput(
+                evidence,binding,generation,grant,std::move(authority)));
+            reviewTransportGrant_=grant;
+            reviewTransportGeneration_=generation;
+            return input;
+        }catch(...){return {};}
+    }
     [[nodiscard]] bool append_declip(const DownstreamTap& tap,
         const std::shared_ptr<RpPrivateDeclipRequest>& request,
         const std::shared_ptr<const RpPrivateDeclipResult>& result,
@@ -759,7 +794,19 @@ private:
     RpPrivateImpulseInputAuthority impulseAuthority_;
     RpProductRawSession* stageResources_{nullptr};
     std::shared_ptr<const void> reviewPreflightGeneration_;
+    std::shared_ptr<const void> reviewTransportGeneration_;
+    std::weak_ptr<const void> reviewTransportGrant_;
+    const std::shared_ptr<const void> reviewTransportOwnerLifetime_=std::make_shared<const int>(0);
+    bool transportChecking_{false};
     bool checking_{false},revoked_{false};
+    [[nodiscard]] static bool distinct_review_transport_grant(const RpPrivateReviewPreflightResult& evidence,
+        const std::weak_ptr<const void>& grant)noexcept
+    {
+        return std::visit([&](const auto& pair){
+            return pair&&!rp_private_impulse_same_grant(grant,pair->reviewGrant_)&&
+                !rp_private_impulse_same_grant(grant,pair->renderGrant_);
+        },evidence.pin_->pair_);
+    }
     // Only the owner may bind the exact current pair and its full-tap
     // provenance. Creating a read capability cannot approve playback.
     template<class Pair>
