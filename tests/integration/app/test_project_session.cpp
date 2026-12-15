@@ -14119,7 +14119,7 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         QVERIFY(!prepare(study,channels*frames,1U,[](const auto&)->std::weak_ptr<const void>{return {};}));
         auto denied=*study;denied.preflight.policy=Gate::unknown;
         QVERIFY(!prepare(std::make_shared<const RpPrivateDeclipStudy>(denied),channels*frames,1U,admit));
-        denied=*study;denied.clipReview.actual_prefit_positive=false;
+        denied=*study;denied.review.actual_prefit_positive=false;
         QVERIFY(!prepare(std::make_shared<const RpPrivateDeclipStudy>(denied),channels*frames,1U,admit));
         denied=*study;denied.work_cap=1;
         QVERIFY(!prepare(std::make_shared<const RpPrivateDeclipStudy>(denied),channels*frames,1U,admit));
