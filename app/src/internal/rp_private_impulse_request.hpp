@@ -18,6 +18,8 @@ using RpPrivateImpulseInputAuthority=std::function<std::weak_ptr<const void>(con
 }
 class RpPrivateImpulseResult final {
 public:
+    RpPrivateImpulseResult(const RpPrivateImpulseResult&)=delete;
+    RpPrivateImpulseResult& operator=(const RpPrivateImpulseResult&)=delete;
     [[nodiscard]] const RpPrivateImpulseInput& input()const noexcept{return *input_;}
     [[nodiscard]] std::shared_ptr<const render::RenderResult> candidate()const noexcept{return candidate_;}
     [[nodiscard]] const RpNativePcmDigest& digest()const noexcept{return digest_;}
