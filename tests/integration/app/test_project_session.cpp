@@ -14138,7 +14138,7 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
     // readiness. Releasing it restores eligibility only if the physical
     // root and canonical epoch did not change.
     {
-        const auto lease=fanout.hold_private_audition(epoch->epoch);
+        const auto lease=fanout.hold_private_audition(*epoch);
         QVERIFY(lease);
         QVERIFY(!Commit::preflight_serial_project(session.project,*chain,*closed));
     }
