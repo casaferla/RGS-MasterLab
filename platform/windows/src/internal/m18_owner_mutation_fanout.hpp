@@ -39,6 +39,7 @@ class M18OwnerMutationFanout final {
         // Only the synchronous, physical restore transaction below can
         // admit one selector replacement while the outer owner is held.
         bool restoreChildPending{false};
+        std::weak_ptr<const void> privateAuditionLease;
         // Owner-thread-only generation of the most recent M17 terminal
         // verification/retention event. A parameter-only MANUAL change
         // may leave chain().revision() unchanged, so the old verified
@@ -370,10 +371,28 @@ public:
         if(!held)return R::failure(*held.error());
         try{
             std::shared_ptr<M18EpochCommitBarrier::MutationLease> lease{std::move(*held.value())};
-            return R::success(std::static_pointer_cast<const void>(std::move(lease)));
+            auto opaque=std::static_pointer_cast<const void>(std::move(lease));
+            state->privateAuditionLease=opaque;
+            return R::success(std::move(opaque));
         }catch(const std::bad_alloc&){
             return R::failure(core::Error{core::ErrorCode::IoFailure,"M18_AUDITION_EXCLUSION_ALLOCATION_FAILED"});
         }
+    }
+
+    // Readback of an already accepted downstream predecessor under the
+    // exact current audition lease; not fresh guard installation or
+    // consent. Neither a different batch nor an unrelated token works.
+    [[nodiscard]] bool private_audition_readback_current(
+        const std::shared_ptr<const void>& expected)const noexcept{
+        const auto state=shared_;
+        if(!state||!expected||std::this_thread::get_id()!=state->ownerThread||
+           state->retired.load(std::memory_order_acquire)||state->admitting||
+           state->projectOpenActive.load(std::memory_order_acquire)||
+           state->sourceCommitActive.load(std::memory_order_acquire)||
+           !state->authority||!state->epoch||!state->identity.valid())return false;
+        const auto actual=state->privateAuditionLease.lock();
+        return actual&&actual.get()==expected.get()&&
+            !actual.owner_before(expected)&&!expected.owner_before(actual);
     }
 
     [[nodiscard]] StatusAdmission status_admission() const {
