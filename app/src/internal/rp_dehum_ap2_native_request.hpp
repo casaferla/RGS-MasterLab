@@ -218,7 +218,7 @@ private:
     friend class RpDehumStageRequest;
     // Worker-only rematerialization of the exact reviewed whole candidate.
     // No monitoring gain, crop substitution or independent regeneration.
-    [[nodiscard]] std::shared_ptr<const audio::AudioBuffer> rematerialize_stage(
+    [[nodiscard]] std::shared_ptr<const render::RenderResult> rematerialize_stage(
         const RpProductRawSession::StageScratch& scratch,
         const RpDehumAP2NativePair::FullIdentity& expected,
         std::size_t sampleCap,const std::atomic<bool>* cancellation)const
@@ -251,10 +251,12 @@ private:
         if(stopped()||!rendered||rendered->size()!=channels)return {};
         std::array<std::span<const double>,2> output{};
         for(std::size_t ch=0;ch<channels;++ch)output[ch]=(*rendered)[ch];
-        auto pcm=rp_private_stage_pcm(scratch,source,
+        const auto predecessor=tap_.predecessor();
+        if(!predecessor)return {};
+        auto carrier=rp_private_stage_carrier(scratch,*predecessor,
             std::span<const std::span<const double>>(output).first(channels),
             expected.candidate_digest,cancellation);
-        return stopped()?nullptr:std::move(pcm);
+        return stopped()?nullptr:std::move(carrier);
     }
     friend class RpDehumGQCoordinator;
     RpDehumAP2Request(RpDehumGQNativeTap tap,std::shared_ptr<const RpDehumGQNativeStudy> study,
