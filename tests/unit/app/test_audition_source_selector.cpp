@@ -24,6 +24,7 @@
 #include "internal/rp_dehum_gq_native_study.hpp"
 #include "internal/rp_dehum_gq_coordinator.hpp"
 #include "internal/rp_dehum_ap2_coordinator.hpp"
+#include "internal/rp_dehum_finite_transport.hpp"
 #include "audition_source_selector.hpp"
 #include "gold_selection_view_model.hpp"
 #include "playback_transport_view_model.hpp"
@@ -61,6 +62,65 @@
 
 namespace rgsml::tests {
 namespace {
+
+// Deterministic paired-service protocol fixture, NOT a device or a DAC.
+class DehumFiniteFixturePlayback final : public core::IAudioPlaybackService {
+public:
+    using Request=platform::windows::InterventionTransportRequest;
+    using Action=platform::windows::InterventionTransportAction;
+    using Arm=core::AlternatingLoopClock::Arm;
+    using Snapshot=platform::windows::InterventionTransportSnapshot;
+    using Device=platform::windows::InterventionDeviceBinding;
+    FakePlaybackService ordinary;
+    std::uint64_t serial{},token{};
+    int installs{},retires{};
+    bool refuseRetire{false},deviceLost{false};
+    Arm selected{Arm::without_intervention};
+    std::shared_ptr<const void> first,second;
+    [[nodiscard]] core::Status prepare(const core::ResourceReference& r)override{return ordinary.prepare(r);}
+    [[nodiscard]] core::Status clear()override{return ordinary.clear();}
+    [[nodiscard]] core::Status play()override{return ordinary.play();}
+    [[nodiscard]] core::Status pause()override{return ordinary.pause();}
+    [[nodiscard]] core::Status stop()override{return ordinary.stop();}
+    [[nodiscard]] core::Status seek(core::FrameIndex f)override{return ordinary.seek(f);}
+    [[nodiscard]] core::Status set_loop(std::optional<core::FrameRange> r)override{return ordinary.set_loop(r);}
+    [[nodiscard]] core::Result<core::PlaybackSnapshot> snapshot()const override{return ordinary.snapshot();}
+    [[nodiscard]] core::Result<std::uint64_t> prepare_intervention_pair(
+        audio::AudioBufferView with,audio::AudioBufferView without,
+        std::shared_ptr<const void> a,std::shared_ptr<const void> b,
+        std::optional<core::FrameRange> loop,Arm arm,bool automatic,double gain){
+        using R=core::Result<std::uint64_t>;
+        if(token||ordinary.state!=core::PlaybackState::NO_SOURCE||!a||!b||loop||automatic||gain!=1.||
+           with.format()!=without.format()||with.absolute_range()!=without.absolute_range())
+            return R::failure(core::Error{core::ErrorCode::InvalidState,"fixture install"});
+        ++installs;token=++serial;selected=arm;first=std::move(a);second=std::move(b);
+        ordinary.state=core::PlaybackState::STOPPED;ordinary.position=core::FrameIndex{0};
+        ordinary.duration=with.frame_count();ordinary.loop.reset();return R::success(token);
+    }
+    [[nodiscard]] core::Result<Snapshot> intervention_snapshot_if_owned(std::uint64_t expected)const{
+        using R=core::Result<Snapshot>;
+        if(!token||expected!=token||deviceLost)
+            return R::failure(core::Error{core::ErrorCode::InvalidState,"fixture snapshot"});
+        return R::success(Snapshot{*ordinary.snapshot().value(),{},false,false,false,false,selected,
+            Device{token,"fixture-only",48000,48000,2,
+            platform::windows::InterventionDeviceEncoding::ieee_f32,1.}});
+    }
+    [[nodiscard]] core::Status control_intervention_if_owned(std::uint64_t expected,Request r){
+        if(token&&expected==token){
+            switch(r.action){
+            case Action::RETIRE:
+                ++retires;if(refuseRetire)break;
+                (void)ordinary.clear();token=0;first.reset();second.reset();return core::Status::success();
+            case Action::PLAY:return ordinary.play();
+            case Action::PAUSE:return ordinary.pause();
+            case Action::STOP:return ordinary.stop();
+            case Action::TOGGLE_ARM:selected=r.arm;return core::Status::success();
+            default:break;
+            }
+        }
+        return core::Status::failure(core::Error{core::ErrorCode::InvalidState,"fixture command"});
+    }
+};
 
 [[nodiscard]] render::RenderResult realization(
     std::int64_t begin, std::int64_t frames,
@@ -2056,7 +2116,8 @@ void AuditionSourceSelectorTest::rpDehumH1AsyncStereoLifecycle()
     QVERIFY(directory.isValid());
     const auto path=write_valid_wav(directory,QStringLiteral("rp-dehum-h1-stereo.wav"),1,48000,2);
     QVERIFY(!path.isEmpty());
-    auto service=std::make_unique<FakePlaybackService>();
+    auto service=std::make_unique<DehumFiniteFixturePlayback>();
+    auto* finiteFixture=service.get();
     app::PlaybackTransportViewModel transport{std::move(service)};
     Selector selector{&transport};
     app::SourceSelectionViewModel source;
@@ -2640,6 +2701,65 @@ void AuditionSourceSelectorTest::rpDehumH1AsyncStereoLifecycle()
             QVERIFY(gq.state()==GQ::State::stale&&!gq.current());
             QCOMPARE(rp_native_pcm_sha256_v1(prior->view()),priorDigest);
         }
+        // Park BEFORE capture: never rebase an old offer across a route mutation.
+        QVERIFY(selector.park_stopped_restore_audition());
+        QVERIFY(!selector.active_target());
+        QVERIFY(launch(true));
+        QTRY_VERIFY((gq.poll(true),!gq.busy()));
+        AP2 ap{selector,source,fanout,resources};
+        const auto finiteObservation=sample();
+        QVERIFY(ap.start(gq,0,gq.revision(),Route::explicit_intent,review,
+            0,0,.5,{2*frames,4*frames,4*frames},true,true,Profile::balanced,0,finiteObservation,now,
+            [](const AP2::LiveBinding&){return true;},&impactPolicy));
+        QTRY_VERIFY((ap.poll(true),!ap.busy()));
+        const auto finiteOffer=ap.current_offer();
+        QVERIFY(finiteOffer);
+        using Finite=RpDehumFiniteTransport<DehumFiniteFixturePlayback>;
+        Finite finite{ap};
+        RpDehumWindowsFiniteTransport actualWindows{ap};
+        bool policy=true,deviceAllowed=true;
+        const Finite::Admission admitFinite=[&](const AP2::TransportBinding& binding){
+            return policy&&binding.review.monitoring&&binding.review.common_gain==.5&&
+                binding.review.revision==gq.revision()&&binding.review.ordinal==0U&&
+                binding.native_crop==selector.prepared_realization_snapshot()->view().absolute_range();
+        };
+        const Finite::Protection protectFinite=[&](const AP2::TransportBinding& binding,const Finite::Device& d){
+            return deviceAllowed&&binding.review.monitoring&&d.installation==finiteFixture->token&&
+                d.common_gain==1.&&d.opaque_endpoint_id=="fixture-only";
+        };
+        QVERIFY(!actualWindows.begin(*finiteOffer,true,admitFinite,protectFinite));
+        QVERIFY(!actualWindows.command({}));QVERIFY(!actualWindows.poll());QVERIFY(actualWindows.retire());
+        QVERIFY(!finite.begin(*finiteOffer,false,admitFinite,protectFinite));
+        QVERIFY(!finite.begin(*finiteOffer,true,{},protectFinite));
+        policy=false;QVERIFY(!finite.begin(*finiteOffer,true,admitFinite,protectFinite));
+        policy=true;QCOMPARE(finiteFixture->installs,0);
+        deviceAllowed=false;QVERIFY(!finite.begin(*finiteOffer,true,admitFinite,protectFinite));
+        QCOMPARE(finiteFixture->installs,1);QCOMPARE(finiteFixture->retires,1);
+        QVERIFY(!finite.active()&&finiteFixture->ordinary.playCalls==0);
+        deviceAllowed=true;QVERIFY(finite.begin(*finiteOffer,true,admitFinite,protectFinite));
+        QVERIFY(finite.active()&&finite.poll()&&finiteFixture->ordinary.playCalls==0);
+        QVERIFY(!fanout.status_admission()("switch_target"));
+        Finite::Request finiteCommand;finiteCommand.action=Finite::Action::SET_LOOP;
+        QVERIFY(!finite.command(finiteCommand));
+        finiteCommand.action=Finite::Action::TOGGLE_ARM;finiteCommand.arm=Finite::Arm::with_intervention;
+        QVERIFY(finite.command(finiteCommand));
+        finiteCommand.action=Finite::Action::PLAY;QVERIFY(finite.command(finiteCommand));
+        QCOMPARE(finiteFixture->ordinary.playCalls,1);
+        finiteCommand.action=Finite::Action::TOGGLE_ARM;QVERIFY(!finite.command(finiteCommand));
+        finiteCommand.action=Finite::Action::STOP;QVERIFY(finite.command(finiteCommand));
+        const auto finiteRetained=resources.outstanding();
+        finiteFixture->refuseRetire=true;deviceAllowed=false;
+        QVERIFY(!finite.poll()&&finite.active()&&finite.revoked());
+        QVERIFY(finiteFixture->first&&finiteFixture->second);
+        deviceAllowed=true;QVERIFY(!finite.poll()&&!finite.command(finiteCommand));
+        ap.discard();QCOMPARE(resources.outstanding(),finiteRetained);
+        QVERIFY(!finite.retire()&&finite.active());
+        finiteFixture->refuseRetire=false;QVERIFY(finite.retire()&&!finite.active());
+        QVERIFY(!finiteFixture->first&&!finiteFixture->second);
+        QCOMPARE(resources.collect(),std::size_t{1});
+        QVERIFY(!finite.begin(*finiteOffer,true,admitFinite,protectFinite));
+        gq.discard();
+        qInfo("AH_DEHUM_FINITE_OWNER_PASS parked=1 separate_device=1 stopped=1 exclusive=1 revoked=1 retry=1");
     }
 }
 

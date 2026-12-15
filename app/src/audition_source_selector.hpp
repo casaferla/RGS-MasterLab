@@ -20,7 +20,7 @@
 namespace rgsml::app {
 
 class PlaybackTransportViewModel;
-namespace internal { enum class RpPcmPhase; class RpPcmAllocationLease; class RpDcCorrectionCandidate; class RpDcReopenArchiveRequest; class RpOrdinaryProjectCommit; class RpDcReviewCoordinator; }
+namespace internal { enum class RpPcmPhase; class RpPcmAllocationLease; class RpDcCorrectionCandidate; class RpDcReopenArchiveRequest; class RpOrdinaryProjectCommit; class RpDcReviewCoordinator; template<class Service> class RpDehumFiniteTransport; }
 
 enum class AuditionTarget {
     PREPARED,
@@ -235,6 +235,7 @@ private:
     friend class internal::RpDcCorrectionCandidate;
     friend class internal::RpOrdinaryProjectCommit;
     friend class internal::RpDcReviewCoordinator;
+    template<class Service> friend class internal::RpDehumFiniteTransport;
     friend class internal::RpDcReopenArchiveRequest;
     // Restricted prospective SOURCE adoption. Caller owns the exact archive,
     // both verified leased PCM owners and the checked physical Project/SOURCE batch.

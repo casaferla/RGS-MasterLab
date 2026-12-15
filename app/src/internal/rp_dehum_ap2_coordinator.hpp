@@ -3,6 +3,7 @@
 #include <functional>
 
 namespace rgsml::app::internal {
+template<class Service> class RpDehumFiniteTransport;
 // Private AP2 construction only. One owner-admitted asynchronous job,
 // existing RP ledger and FP context; no second batch pool or transport.
 // Caller still owns exclusive offline admission and external policies.
@@ -32,6 +33,11 @@ public:
         std::optional<DehumAP2ImpactPolicy> impact_policy{};
     };
     using LiveAuthority=std::function<bool(const LiveBinding&)>;
+    struct TransportBinding final {
+        LiveBinding review;
+        dsp::RawDcObservationRequest source;
+        core::FrameRange native_crop;
+    };
     // Private weak offer identity, not a PCM owner, persistent ID or
     // transport grant. Rebuilding the same GQ revision must not revive it.
     class Offer final {
@@ -54,14 +60,16 @@ public:
         [[nodiscard]] std::shared_ptr<const void> lifetime()const noexcept{return pair_;}
         // AP2 already projected the common gain exactly once.
         [[nodiscard]] double transport_gain()const noexcept{return 1.;}
+        [[nodiscard]] const TransportBinding& binding()const noexcept{return binding_;}
     private:
         friend class RpDehumAP2Coordinator;
         TransportInput(Offer offer,std::shared_ptr<const RpDehumAP2NativePair> pair,
-            RpDehumAP2NativePair::TransportViews views)
-            :offer_(std::move(offer)),pair_(std::move(pair)),views_(std::move(views)){}
+            RpDehumAP2NativePair::TransportViews views,TransportBinding binding)
+            :offer_(std::move(offer)),pair_(std::move(pair)),views_(std::move(views)),binding_(std::move(binding)){}
         Offer offer_;
         std::shared_ptr<const RpDehumAP2NativePair> pair_;
         RpDehumAP2NativePair::TransportViews views_;
+        TransportBinding binding_;
     };
     RpDehumAP2Coordinator(const Selector& selector,const SourceSelectionViewModel& source,
         const Fanout& fanout,RpProductRawSession& resources)
@@ -69,6 +77,7 @@ public:
     RpDehumAP2Coordinator(const RpDehumAP2Coordinator&)=delete;
     RpDehumAP2Coordinator& operator=(const RpDehumAP2Coordinator&)=delete;
     ~RpDehumAP2Coordinator(){
+        transportOwnerLifetime_.reset();
         if(cancel_)cancel_->store(true,std::memory_order_release);
         if(future_.valid())future_.wait();
         future_={};clear();(void)resources_.collect();
@@ -182,14 +191,18 @@ public:
         const auto* pair=current_for_offer(offer);
         if(!pair)return {};
         const auto views=pair->transport_views();
-        if(!views)return {};
-        return TransportInput{offer,completed_,*views};
+        if(!views||!liveBinding_||!pair->identity_)return {};
+        auto review=*liveBinding_;review.monitoring=pair->identity_;
+        return TransportInput{offer,completed_,*views,
+            TransportBinding{std::move(review),pair->tap_.stamp(),views->native_crop}};
     }
     [[nodiscard]] bool transport_input_current(const TransportInput& input)const {
         const auto* pair=current_for_offer(input.offer_);
         return pair&&pair==input.pair_.get();
     }
 private:
+    template<class Service> friend class RpDehumFiniteTransport;
+    std::shared_ptr<const void> transportOwnerLifetime_=std::make_shared<const int>(0);
     const Selector& selector_;
     const SourceSelectionViewModel& source_;
     const Fanout& fanout_;

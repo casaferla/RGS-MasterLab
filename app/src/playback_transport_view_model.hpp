@@ -16,7 +16,7 @@
 #include <utility>
 
 namespace rgsml::app {
-namespace internal { class RpDcReviewCoordinator; }
+namespace internal { class RpDcReviewCoordinator; template<class Service> class RpDehumFiniteTransport; }
 
 class PlaybackTransportViewModel final : public QObject {
     Q_OBJECT
@@ -129,6 +129,7 @@ signals:
 
 private:
     friend class internal::RpDcReviewCoordinator;
+    template<class Service> friend class internal::RpDehumFiniteTransport;
     void refresh();
     void refresh_paired();
     [[nodiscard]] core::Status paired_command(PairedAuditionTransportPort::Request request);
