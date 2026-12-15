@@ -34,6 +34,7 @@ public:
     // Views are non-owning; the snapshot must outlive all readers.
     [[nodiscard]] audio::AudioBufferView native_view()const noexcept{return prepared_->view();}
     [[nodiscard]] const Request& stamp()const noexcept{return request_;}
+    [[nodiscard]] std::shared_ptr<const render::RenderResult> predecessor()const noexcept{return prepared_;}
     [[nodiscard]] bool current(const Selector& selector,const SourceSelectionViewModel& source,
         const Fanout& fanout,std::uint64_t revision)const
     {
