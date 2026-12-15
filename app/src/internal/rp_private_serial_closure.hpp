@@ -4,6 +4,7 @@
 #include "rp_dehum_stage_coordinator.hpp"
 #include "rp_private_impulse_approval.hpp"
 #include "rp_private_noise_approval.hpp"
+#include "rp_private_declip_approval.hpp"
 #include <QPointer>
 #include <functional>
 #include <vector>
@@ -82,7 +83,7 @@ public:
     void discard()noexcept{
         if(!owner())return;
         revoked_=true;
-        if(!checking_){impulseRequest_.reset();impulseAuthority_={};noiseRequest_.reset();noiseAuthority_={};entries_.clear();rootGeneration_.reset();}
+        if(!checking_){impulseRequest_.reset();impulseAuthority_={};noiseRequest_.reset();noiseAuthority_={};declipRequest_.reset();declipAuthority_={};entries_.clear();rootGeneration_.reset();}
     }
     [[nodiscard]] std::optional<PrefixPin> prefix(const std::atomic<bool>* cancel=nullptr){
         if(!owner()||checking_||revoked_)return {};
@@ -132,7 +133,7 @@ public:
         const std::atomic<bool>* cancel=nullptr)
     {
         if(!owner()||checking_||revoked_||stopped(cancel)||!study||!authority||
-           !sample||!sample->audio_healthy||!offline::valid_profile(profile)||!impulseRequest_.expired()||!noiseRequest_.expired()||
+           !sample||!sample->audio_healthy||!offline::valid_profile(profile)||!impulseRequest_.expired()||!noiseRequest_.expired()||!declipRequest_.expired()||
            &resources!=stageResources_||
            !root_.same_source(tap.stamp())||!matches_prefix(tap.prefix_)||
            !next_intent(tap.intent()))return {};
@@ -233,7 +234,7 @@ public:
         const std::atomic<bool>* cancel=nullptr)
     {
         if(!owner()||checking_||revoked_||stopped(cancel)||!study||!authority||
-           !sample||!sample->audio_healthy||!offline::valid_profile(profile)||!noiseRequest_.expired()||!impulseRequest_.expired()||
+           !sample||!sample->audio_healthy||!offline::valid_profile(profile)||!noiseRequest_.expired()||!impulseRequest_.expired()||!declipRequest_.expired()||
            &resources!=stageResources_||
            !root_.same_source(tap.stamp())||!matches_prefix(tap.prefix_)||
            !next_intent(tap.intent()))return {};
@@ -322,6 +323,106 @@ public:
             return true;
         }catch(...){return false;}
     }
+    // Private Declip downstream input admission. The worker receives only
+    // immutable request data and its existing-ledger reservation.
+    [[nodiscard]] std::shared_ptr<RpPrivateDeclipRequest> prepare_declip(
+        const DownstreamTap& tap,std::shared_ptr<const RpPrivateDeclipStudy> study,
+        RpProductRawSession& resources,std::size_t sampleCap,std::size_t recordCap,
+        std::optional<RpProductRawSession::Ledger::Sample> sample,
+        RpProductRawSession::Ledger::Clock::time_point now,
+        offline::ProcessingProfile profile,RpPrivateDeclipInputAuthority authority,
+        const std::atomic<bool>* cancel=nullptr)
+    {
+        if(!owner()||checking_||revoked_||stopped(cancel)||!study||!authority||
+           !sample||!sample->audio_healthy||!offline::valid_profile(profile)||!declipRequest_.expired()||!impulseRequest_.expired()||!noiseRequest_.expired()||
+           &resources!=stageResources_||
+           !root_.same_source(tap.stamp())||!matches_prefix(tap.prefix_)||
+           !next_intent(tap.intent()))return {};
+        Scope guard{checking_};
+        try{
+            if(!validate(cancel)){revoked_=true;return {};}
+            RpPrivateDeclipInput input{plan_,tap.intent(),tap.ordinal(),tap.carrier(),tap.digest(),
+                tap.prefix_.generation_,std::move(study)};
+            if(!rp_private_declip_input_valid(input,sampleCap,recordCap,cancel))return {};
+            const auto view=tap.native_view();
+            const auto extra=rp_private_declip_extra_bytes(input);
+            if(!extra)return {};
+            struct Collect final{
+                RpProductRawSession& resources;
+                ~Collect(){(void)resources.collect();}
+            } collect{resources};
+            auto scratch=resources.acquire_stage_scratch(static_cast<std::size_t>(view.frame_count().value()),
+                view.format().channel_count(),*extra,sample,now);
+            if(!scratch)return {};
+            input.study=std::make_shared<const RpPrivateDeclipStudy>(*input.study);
+            const auto immutable=std::make_shared<const RpPrivateDeclipInput>(std::move(input));
+            const auto fp=offline::FloatingPointContext::capture();
+            if(!fp||!rp_private_declip_input_valid(*immutable,sampleCap,recordCap,cancel))return {};
+            const auto grant=authority(*immutable);
+            if(grant.expired()||!validate(cancel)||revoked_||
+               !rp_private_impulse_same_grant(grant,authority(*immutable))||
+               !matches_prefix(tap.prefix_)||!root_current()||stopped(cancel))return {};
+            for(const auto& entry:entries_)if(!entry.structural())return {};
+            if(revoked_||grant.expired())return {};
+            auto request=std::shared_ptr<RpPrivateDeclipRequest>(new RpPrivateDeclipRequest(
+                immutable,std::move(*scratch),sampleCap,recordCap,grant,*fp,profile));
+            declipAuthority_=std::move(authority);
+            declipRequest_=request;
+            return request;
+        }catch(...){return {};}
+    }
+    // Append only the worker's typed result for this exact admission,
+    // with an independent stage decision bound to the returned carrier.
+    [[nodiscard]] bool append_declip(const DownstreamTap& tap,
+        const std::shared_ptr<RpPrivateDeclipRequest>& request,
+        const std::shared_ptr<const RpPrivateDeclipResult>& result,
+        RpPrivateDeclipStageAuthority authority,const std::atomic<bool>* cancel=nullptr)
+    {
+        if(!owner()||checking_||revoked_||stopped(cancel)||!request||!result||!authority||
+           declipRequest_.lock()!=request||request->input_!=result->input_||
+           !matches_prefix(tap.prefix_)||!next_intent(tap.intent())||
+           !root_.same_source(tap.stamp()))return false;
+        Scope guard{checking_};
+        try{
+            if(!validate(cancel)){revoked_=true;return false;}
+            const auto& input=*request->input_;
+            if(input.plan!=plan_||input.ordinal!=entries_.size()||
+               !Plan::same_intent(input.intent,tap.intent())||input.predecessor!=tap.carrier()||
+               input.digest!=tap.digest()||!rp_private_impulse_same_grant(
+                    input.prefix_generation,tap.prefix_.generation_))return false;
+            const auto renderAuthority=declipAuthority_;
+            if(!request->grant_current(renderAuthority)){declipRequest_.reset();declipAuthority_={};return false;}
+            const auto candidate=result->candidate();
+            const auto& stamp=root_.stamp();
+            if(!candidate||candidate==input.predecessor||result->digest()==input.digest||
+               !candidate->runtime_restore_candidate()||!candidate->signatures().empty()||
+               candidate->chain_revision()!=input.predecessor->chain_revision()||
+               candidate->view().format()!=stamp.native_format||
+               candidate->view().absolute_range()!=stamp.source_range||
+               rp_native_view_digest(candidate->view(),cancel)!=std::optional<RpNativePcmDigest>{result->digest()})return false;
+            const auto approval=authority(result);
+            if(!approval||!rp_private_declip_approval_valid(*approval,result,cancel))return false;
+            const auto stageGrant=approval->grant;
+            if(rp_private_impulse_same_grant(stageGrant,request->grant_))return false;
+            const auto live=[request,result,stageGrant,renderAuthority,authority=std::move(authority)](){
+                if(!request->grant_current(renderAuthority)||stageGrant.expired())return false;
+                const auto decision=authority(result);
+                return decision&&rp_private_impulse_same_grant(stageGrant,decision->grant)&&
+                    rp_private_declip_approval_valid(*decision,result)&&request->grant_current(renderAuthority);
+            };
+            const auto structural=[request,stageGrant](){
+                return !request->grant_.expired()&&!request->input_->prefix_generation.expired()&&
+                    !stageGrant.expired();
+            };
+            if(!live()||!validate(cancel)||!structural()||revoked_||stopped(cancel))return false;
+            if(!matches_prefix(tap.prefix_)||!root_current())return false;
+            entries_.push_back(Entry{input.intent,input.predecessor,candidate,input.digest,result->digest(),
+                true,std::make_shared<const int>(0),live,structural});
+            declipRequest_.reset();
+            declipAuthority_={};
+            return true;
+        }catch(...){return false;}
+    }
     // Existing Dehum GQ/AP2 captures the physical PREPARED root, not a
     // prior staged prefix. Until another native tap adapter is qualified,
     // a Dehum correction can occupy only the first exact plan slot.
@@ -362,7 +463,7 @@ public:
         const std::atomic<bool>* cancel=nullptr)
     {
         if(!owner()||checking_||revoked_||!explicitTerminalNoop||!residualEvidence||!authority||
-           !matches_prefix(prior)||!next_intent(intent)||!impulseRequest_.expired()||!noiseRequest_.expired()||stopped(cancel))return false;
+           !matches_prefix(prior)||!next_intent(intent)||!impulseRequest_.expired()||!noiseRequest_.expired()||!declipRequest_.expired()||stopped(cancel))return false;
         Scope guard{checking_};
         try{
             if(!validate(cancel)){revoked_=true;return false;}
@@ -447,6 +548,8 @@ private:
     std::vector<Entry> entries_;
     std::weak_ptr<RpPrivateImpulseRequest> impulseRequest_;
     std::weak_ptr<RpPrivateNoiseRequest> noiseRequest_;
+    std::weak_ptr<RpPrivateDeclipRequest> declipRequest_;
+    RpPrivateDeclipInputAuthority declipAuthority_;
     RpPrivateNoiseInputAuthority noiseAuthority_;
     RpPrivateImpulseInputAuthority impulseAuthority_;
     RpProductRawSession* stageResources_{nullptr};
