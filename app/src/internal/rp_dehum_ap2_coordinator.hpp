@@ -31,6 +31,7 @@ public:
         double common_gain;
         std::optional<RpDehumAP2NativePair::MonitoringIdentity> monitoring;
         std::optional<DehumAP2ImpactPolicy> impact_policy{};
+        std::optional<RpDehumAP2NativePair::FullIdentity> full{};
     };
     using LiveAuthority=std::function<bool(const LiveBinding&)>;
     struct TransportBinding final {
@@ -191,8 +192,8 @@ public:
         const auto* pair=current_for_offer(offer);
         if(!pair)return {};
         const auto views=pair->transport_views();
-        if(!views||!liveBinding_||!pair->identity_)return {};
-        auto review=*liveBinding_;review.monitoring=pair->identity_;
+        if(!views||!liveBinding_||!pair->identity_||!pair->full_)return {};
+        auto review=*liveBinding_;review.monitoring=pair->identity_;review.full=pair->full_;
         return TransportInput{offer,completed_,*views,
             TransportBinding{std::move(review),pair->tap_.stamp(),views->native_crop}};
     }
@@ -222,12 +223,13 @@ private:
         return QThread::currentThread()==owner_&&selector_.thread()==owner_&&source_.thread()==owner_;
     }
     [[nodiscard]] bool check_authority(
-        std::optional<RpDehumAP2NativePair::MonitoringIdentity> monitoring={})const{
+        std::optional<RpDehumAP2NativePair::MonitoringIdentity> monitoring={},
+        std::optional<RpDehumAP2NativePair::FullIdentity> full={})const{
         if(checking_||revoked_||!liveBinding_||!liveAuthority_)return false;
         checking_=true;
         struct Reset final {bool& flag;~Reset(){flag=false;}} reset{checking_};
         try{
-            auto binding=*liveBinding_;binding.monitoring=std::move(monitoring);
+            auto binding=*liveBinding_;binding.monitoring=std::move(monitoring);binding.full=std::move(full);
             if(liveAuthority_(binding)&&!revoked_)return true;
         }catch(...){}
         revoked_=true;return false;
@@ -244,7 +246,7 @@ private:
             return pair.current_monitoring_identity(selector_,source_,fanout_,revision_);
         };
         const auto identity=nativeCurrent();
-        if(identity&&check_authority(identity)&&nativeCurrent())return true;
+        if(identity&&pair.full_&&check_authority(identity,pair.full_)&&nativeCurrent())return true;
         revoked_=true;return false;
     }
     void clear()noexcept{
