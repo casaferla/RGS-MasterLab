@@ -14205,6 +14205,20 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                     observation,now,Stage::Profile::balanced,admit);
             };
             const auto noiseBase=resources.outstanding();
+            QVERIFY(!prepareNoise(noiseStudy,admitNoise,channels*frames-1U,5U));
+            QVERIFY(!prepareNoise(noiseStudy,admitNoise,channels*frames,4U));
+            QVERIFY(!prepareNoise(noiseStudy,{},channels*frames,5U));
+            QVERIFY(!prepareNoise(noiseStudy,[](const auto&)->std::weak_ptr<const void>{return {};},
+                channels*frames,5U));
+            auto invalid=*noiseStudy;
+            invalid.work_cap=1U;
+            QVERIFY(!prepareNoise(std::make_shared<const RpPrivateNoiseStudy>(invalid),admitNoise,channels*frames,5U));
+            invalid=*noiseStudy;invalid.starts[0]=1;
+            QVERIFY(!prepareNoise(std::make_shared<const RpPrivateNoiseStudy>(invalid),admitNoise,channels*frames,5U));
+            invalid=*noiseStudy;invalid.mode=mode==RpPrivateNoiseMode::denoise?
+                RpPrivateNoiseMode::dehiss:RpPrivateNoiseMode::denoise;
+            QVERIFY(!prepareNoise(std::make_shared<const RpPrivateNoiseStudy>(invalid),admitNoise,channels*frames,5U));
+            QCOMPARE(resources.outstanding(),noiseBase);
             auto noiseRequest=prepareNoise(noiseStudy,admitNoise,channels*frames,5U);
             QVERIFY(noiseRequest);
             QCOMPARE(resources.outstanding(),noiseBase+1U);
