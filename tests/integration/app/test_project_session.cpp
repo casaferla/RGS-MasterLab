@@ -13954,6 +13954,18 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         return *core::FrameRange::create(core::FrameIndex{lo},core::FrameIndex{hi}).value();
     };
     const auto crop=range(begin-static_cast<std::int64_t>(left),end+static_cast<std::int64_t>(right));
+    // Full native extent is legal; empty, reversed, out-of-bounds and
+    // nonzero-origin inputs cannot be silently reinterpreted as SOURCE.
+    const auto fullReviewGeometry=RpPrivateReviewViewGeometry::make(view,0U,frames);
+    QVERIFY(fullReviewGeometry&&fullReviewGeometry->source==view.absolute_range()&&
+        fullReviewGeometry->crop==view.absolute_range()&&fullReviewGeometry->local==range(0,n));
+    QVERIFY(!RpPrivateReviewViewGeometry::make(view,0U,0U));
+    QVERIFY(!RpPrivateReviewViewGeometry::make(view,2U,1U));
+    QVERIFY(!RpPrivateReviewViewGeometry::make(view,0U,frames+1U));
+    const auto shiftedCount=core::FrameCount::create(n-1);
+    QVERIFY(shiftedCount);
+    const auto shiftedView=view.subview(core::FrameIndex{1},*shiftedCount.value());
+    QVERIFY(shiftedView&&!RpPrivateReviewViewGeometry::make(*shiftedView.value(),0U,frames-1U));
     const auto checkReviewPin=[&](const auto& pin,const auto& pair,const auto& tap,
         const auto& result,RpPrivateReviewPin::Family family){
         if(!pin||!pair||!pin->structurally_live()||pin->family()!=family||
