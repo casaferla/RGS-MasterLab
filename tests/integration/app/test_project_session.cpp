@@ -14399,6 +14399,13 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                 QVERIFY(crackleRequest);
                 QCOMPARE(resources.outstanding(),crackleBase+1U);
                 QVERIFY(!crackleRequest->build());
+                QVERIFY(!prepareCrackle(crackleStudy,admitCrackle,channels*frames,3U));
+                const auto pendingObservation=sample();
+                QVERIFY(!serial->prepare_noise(*crackleTap,noiseStudy,resources,channels*frames,5U,
+                    pendingObservation,now,Stage::Profile::balanced,
+                    [&](const RpPrivateNoiseInput&)->std::weak_ptr<const void>{return noiseRenderGrant;}));
+                QVERIFY(!serial->append_authorized_noop(*three,crackleIntent,true,noiseIntent,
+                    [](const auto&,const auto&,const auto&){return true;}));
                 auto crackleWorker=std::async(std::launch::async,[crackleRequest]{return crackleRequest->build();});
                 const auto crackleResult=crackleWorker.get();
                 QVERIFY(crackleResult&&crackleResult->candidate()!=three->carrier()&&
