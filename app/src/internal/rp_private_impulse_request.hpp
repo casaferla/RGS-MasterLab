@@ -46,6 +46,9 @@ public:
         const auto stopped=[&]{return grant_.expired()||input_->prefix_generation.expired()||
             (cancel&&cancel->load(std::memory_order_acquire));};
         if(stopped())return {};
+        offline::ScopedWorkerPriority priority(profile_);
+        offline::ScopedFloatingPointContext context(fp_);
+        if(!context.active()||stopped())return {};
         try{
             auto candidate=rp_private_impulse_render(*input_,scratch,sampleCap_,recordCap_,cancel);
             if(!candidate||stopped())return {};
