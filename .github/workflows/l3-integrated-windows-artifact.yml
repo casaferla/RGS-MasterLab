@@ -401,6 +401,7 @@ jobs:
             if (!(Select-String -LiteralPath $report -Pattern "PASS\s+:.*::$marker\(" -Quiet)) { throw "RP_OWNER_WITNESS_MISSING=$marker" }
           }
           if (!(Select-String -LiteralPath $report -SimpleMatch 'AH_DEHUM_OWNER_AP1_PASS actual_pair=1 measured_fail_refused=1 unbound_refused=1 insufficient_lease_refused=1' -Quiet)) { throw 'RP_DEHUM_OWNER_AP1_WITNESS_MISSING' }
+          if (!(Select-String -LiteralPath $report -SimpleMatch 'AH_DEHUM_AP2_TRANSPORT_INPUT_PASS zero_copy=1 arms=1 unity=1 revoke=1 lifetime=1' -Quiet)) { throw 'RP_DEHUM_AP2_TRANSPORT_INPUT_WITNESS_MISSING' }
       - name: Verify RP SOURCE candidate preflight and legacy selection lifecycle
         if: contains(github.event.head_commit.message, '[rp=owner]')
         shell: pwsh

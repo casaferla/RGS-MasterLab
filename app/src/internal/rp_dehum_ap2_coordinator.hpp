@@ -43,6 +43,26 @@ public:
         explicit Offer(const std::shared_ptr<const OfferLifetime>& token):token_(token){}
         std::weak_ptr<const OfferLifetime> token_;
     };
+    // A strong pin owns the existing leased PCM, not permission to play.
+    // Revocation invalidates the offer immediately; the sink may retain
+    // this lifetime until physical retirement, without dangling views.
+    class TransportInput final {
+    public:
+        [[nodiscard]] audio::AudioBufferView without_intervention()const noexcept{return views_.without_intervention;}
+        [[nodiscard]] audio::AudioBufferView with_intervention()const noexcept{return views_.with_intervention;}
+        [[nodiscard]] core::FrameRange native_crop()const noexcept{return views_.native_crop;}
+        [[nodiscard]] std::shared_ptr<const void> lifetime()const noexcept{return pair_;}
+        // AP2 already projected the common gain exactly once.
+        [[nodiscard]] double transport_gain()const noexcept{return 1.;}
+    private:
+        friend class RpDehumAP2Coordinator;
+        TransportInput(Offer offer,std::shared_ptr<const RpDehumAP2NativePair> pair,
+            RpDehumAP2NativePair::TransportViews views)
+            :offer_(std::move(offer)),pair_(std::move(pair)),views_(std::move(views)){}
+        Offer offer_;
+        std::shared_ptr<const RpDehumAP2NativePair> pair_;
+        RpDehumAP2NativePair::TransportViews views_;
+    };
     RpDehumAP2Coordinator(const Selector& selector,const SourceSelectionViewModel& source,
         const Fanout& fanout,RpProductRawSession& resources)
         :selector_(selector),source_(source),fanout_(fanout),resources_(resources){}
@@ -156,6 +176,19 @@ public:
         if(!pair||!offerLifetime_||offer.token_.lock()!=offerLifetime_)return nullptr;
         return pair;
     }
+    // Development-only input to a future separately admitted owner
+    // installation. Neither possession nor currentness is consent.
+    [[nodiscard]] std::optional<TransportInput> pin_transport_input(const Offer& offer)const {
+        const auto* pair=current_for_offer(offer);
+        if(!pair)return {};
+        const auto views=pair->transport_views();
+        if(!views)return {};
+        return TransportInput{offer,completed_,*views};
+    }
+    [[nodiscard]] bool transport_input_current(const TransportInput& input)const {
+        const auto* pair=current_for_offer(input.offer_);
+        return pair&&pair==input.pair_.get();
+    }
 private:
     const Selector& selector_;
     const SourceSelectionViewModel& source_;
@@ -167,7 +200,7 @@ private:
     std::shared_ptr<const RpDehumAP2Request> request_;
     std::shared_ptr<std::atomic<bool>> cancel_;
     std::future<std::unique_ptr<RpDehumAP2NativePair>> future_;
-    std::unique_ptr<RpDehumAP2NativePair> completed_;
+    std::shared_ptr<const RpDehumAP2NativePair> completed_;
     std::shared_ptr<const OfferLifetime> offerLifetime_;
     std::optional<LiveBinding> liveBinding_;
     LiveAuthority liveAuthority_;

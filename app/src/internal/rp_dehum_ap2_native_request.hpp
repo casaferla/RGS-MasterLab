@@ -53,6 +53,46 @@ public:
     }
 private:
     friend class RpDehumAP2Request;
+    friend class RpDehumAP2Coordinator;
+    // The existing paired sink requires zero-based SOURCE-clock views.
+    // Keep the true native crop as a separate, inseparable mapping.
+    // A=predecessor, B=intervention; both already carry the common gain.
+    // No PCM copy, SRC, second gain, device install or transport authority.
+    struct TransportViews final {
+        audio::AudioBufferView without_intervention,with_intervention;
+        core::FrameRange native_crop;
+    };
+    [[nodiscard]] std::optional<TransportViews> transport_views()const {
+        if(!identity_||!route_)return {};
+        const auto source=tap_.native_view();
+        const auto& m=pair_.monitoring();
+        const auto& id=*identity_;
+        const auto frames=source.frame_count().value();
+        if(frames<=0||source.timebase().frame_domain_id()!=audio::FrameDomainId::SOURCE_PROCESSING_RATE||
+           m.begin>=m.end||m.end>static_cast<std::uint64_t>(frames)||
+           m.begin!=id.begin||m.end!=id.end||m.native_rate!=id.native_rate||
+           m.common_gain!=id.common_gain||id.channels!=source.format().channel_count()||
+           m.native_rate!=static_cast<std::uint64_t>(source.format().sample_rate().value())||
+           (id.channels!=1&&id.channels!=2)||m.a.size()!=id.channels||m.b.size()!=id.channels)return {};
+        const auto len=static_cast<std::int64_t>(m.end-m.begin);
+        const auto start=source.absolute_start_frame().value();
+        const auto count=core::FrameCount::create(len);
+        const auto local=core::FrameRange::create(core::FrameIndex{0},core::FrameIndex{len});
+        const auto crop=core::FrameRange::create(
+            core::FrameIndex{start+static_cast<std::int64_t>(m.begin)},
+            core::FrameIndex{start+static_cast<std::int64_t>(m.end)});
+        if(!count||!local||!crop||crop.value()->end()>source.absolute_end_frame())return {};
+        std::array<std::span<const double>,2> a{},b{};
+        for(std::size_t ch=0;ch<id.channels;++ch){
+            if(m.a[ch].size()!=static_cast<std::size_t>(len)||
+               m.b[ch].size()!=static_cast<std::size_t>(len))return {};
+            a[ch]=m.a[ch];b[ch]=m.b[ch];
+        }
+        return TransportViews{
+            audio::AudioBufferView{source.format(),source.timebase(),*local.value(),*count.value(),a},
+            audio::AudioBufferView{source.format(),source.timebase(),*local.value(),*count.value(),b},
+            *crop.value()};
+    }
     RpDehumAP2NativePair(RpDehumGQNativeTap tap,std::shared_ptr<const std::atomic<bool>> live,
         DehumAP2LeasedPair pair,std::optional<dsp::internal::DehumReferenceReviewRoute> route,
         std::optional<MonitoringIdentity> identity)

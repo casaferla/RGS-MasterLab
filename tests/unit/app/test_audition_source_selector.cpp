@@ -2306,10 +2306,36 @@ void AuditionSourceSelectorTest::rpDehumH1AsyncStereoLifecycle()
             const auto offer=ap.current_offer();
             QVERIFY(offer&&ap.current_for_offer(*offer)==ap.current());
             QCOMPARE(resources.outstanding(),existing+2U);
+            auto transport=ap.pin_transport_input(*offer);
+            QVERIFY(transport&&ap.transport_input_current(*transport));
+            const auto* exact=ap.current()->current(selector,source,fanout,newRev);
+            QVERIFY(exact);
+            const auto aView=transport->without_intervention(),bView=transport->with_intervention();
+            QVERIFY(aView.format()==bView.format()&&aView.absolute_range()==bView.absolute_range());
+            QVERIFY(aView.absolute_start_frame().value()==0&&
+                aView.frame_count().value()==static_cast<std::int64_t>(frames));
+            QVERIFY(transport->native_crop()==prepared->view().absolute_range());
+            QVERIFY(transport->transport_gain()==1.);
+            for(std::size_t ch=0;ch<2;++ch){
+                QVERIFY(aView.channel(ch).value()->data()==exact->a[ch].data());
+                QVERIFY(bView.channel(ch).value()->data()==exact->b[ch].data());
+            }
+            const auto aBefore=rp_native_pcm_sha256_v1(aView),bBefore=rp_native_pcm_sha256_v1(bView);
+            QVERIFY(!aBefore.isEmpty()&&!bBefore.isEmpty()&&aBefore!=bBefore);
+            auto sinkLifetime=transport->lifetime();
+            QVERIFY(sinkLifetime);
             QVERIFY(!startAP(true,true,newRev,ReviewRoute::explicit_intent,caps));
             ap.discard();
             QVERIFY(ap.state()==APState::idle&&!ap.current()&&!ap.current_offer()&&!ap.current_for_offer(*offer));
+            QVERIFY(!ap.transport_input_current(*transport)&&!ap.pin_transport_input(*offer));
+            transport.reset();
+            QCOMPARE(resources.outstanding(),existing+2U);
+            QCOMPARE(rp_native_pcm_sha256_v1(aView),aBefore);
+            QCOMPARE(rp_native_pcm_sha256_v1(bView),bBefore);
+            sinkLifetime.reset();
+            QCOMPARE(resources.collect(),std::size_t{1});
             QCOMPARE(resources.outstanding(),existing+1U);
+            qInfo("AH_DEHUM_AP2_TRANSPORT_INPUT_PASS zero_copy=1 arms=1 unity=1 revoke=1 lifetime=1");
             // Same revision, same plan, same gain: a fresh construction
             // still has a distinct offer lifetime, without a second PCM owner.
             QVERIFY(startAP(true,true,newRev,ReviewRoute::explicit_intent,caps));
