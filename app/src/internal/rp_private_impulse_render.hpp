@@ -38,6 +38,19 @@ rp_private_impulse_render(const RpPrivateImpulseInput& input,
         std::array<std::span<const double>,2> output{};
         for(std::size_t ch=0;ch<channels;++ch){
             if((*pcm)[ch].size()!=frames)return {};
+            // Independently verify selected-only bitcopy, including
+            // untouched channels, nuisance records and signed zero.
+            std::size_t j=0;
+            for(std::size_t i=0;i<frames;++i){
+                if((cancel&&cancel->load(std::memory_order_acquire))||!std::isfinite((*pcm)[ch][i]))return {};
+                const auto n=static_cast<std::int64_t>(i);
+                while(j<study.records.size()&&(study.records[j].channel<ch||
+                    (study.records[j].channel==ch&&study.records[j].end<=n)))++j;
+                const bool writable=j<study.records.size()&&study.records[j].channel==ch&&
+                    study.records[j].begin<=n&&study.records[j].end>n&&study.selected[j]!=0U;
+                if(!writable&&std::bit_cast<std::uint64_t>((*pcm)[ch][i])!=
+                    std::bit_cast<std::uint64_t>(planes[ch][i]))return {};
+            }
             output[ch]=(*pcm)[ch];
         }
         const auto out=std::span<const std::span<const double>>(output).first(channels);
