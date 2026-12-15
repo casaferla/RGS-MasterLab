@@ -141,6 +141,30 @@ Canvas {
                 ctx.fill()
             }
             ctx.restore()
+        } else if (kind === "adaptive-brain") {
+            // Shared AM/AH identity: identical 18-unit geometry, caller tint.
+            // One rounded path and the existing phosphor renderer.
+            ctx.save()
+            ctx.lineWidth = 1.25
+            ctx.beginPath()
+            ctx.moveTo(9,4.0)
+            ctx.bezierCurveTo(9,1.3,5.1,1.1,4.7,4.1)
+            ctx.bezierCurveTo(2.3,4.0,1.5,6.1,2.7,7.8)
+            ctx.bezierCurveTo(0.5,9.3,1.5,12.0,3.8,12.3)
+            ctx.bezierCurveTo(3.0,14.4,5.1,15.7,6.5,15.0)
+            ctx.bezierCurveTo(6.7,17.1,9,16.9,9,14.5)
+            ctx.lineTo(9,4.0)
+            ctx.bezierCurveTo(9,1.3,12.9,1.1,13.3,4.1)
+            ctx.bezierCurveTo(15.7,4.0,16.5,6.1,15.3,7.8)
+            ctx.bezierCurveTo(17.5,9.3,16.5,12.0,14.2,12.3)
+            ctx.bezierCurveTo(15.0,14.4,12.9,15.7,11.5,15.0)
+            ctx.bezierCurveTo(11.3,17.1,9,16.9,9,14.5)
+            ctx.moveTo(4.0,7.0); ctx.quadraticCurveTo(5.4,7.7,6.7,6.5)
+            ctx.moveTo(14.0,7.0); ctx.quadraticCurveTo(12.6,7.7,11.3,6.5)
+            ctx.moveTo(3.8,12.3); ctx.quadraticCurveTo(4.5,9.6,6.7,11.3)
+            ctx.moveTo(14.2,12.3); ctx.quadraticCurveTo(13.5,9.6,11.3,11.3)
+            ctx.stroke()
+            ctx.restore()
         } else if (kind === "am-tonal" || kind === "am-dynamics"
                    || kind === "am-stereo" || kind === "am-loudness") {
             // PO reference silhouettes on the same vector optical grid.
