@@ -87,6 +87,9 @@ public:
                 else if(state_==State::stale){clear();}
                 else if(!pcm){clear();state_=State::failed;}
                 else if(!revalidate()){clear();state_=State::stale;}
+                else if(!dehum_stage_pcm_matches(request_->binding(),pcm->view(),cancel_.get())){
+                    clear();state_=State::failed;
+                }else if(!revalidate()){clear();state_=State::stale;}
                 else{
                     completed_=std::move(pcm);cancel_.reset();state_=State::ready;
                 }
