@@ -58,7 +58,8 @@ struct RpPrivateImpulseInput final {
     const auto& p=study.parameters;
     if(p.order<1||p.min_training_rows<p.order||p.min_flank<p.order||
        p.max_record<1||p.max_component<p.max_record||
-       p.order>=frames||p.max_component>frames)return false;
+       p.order>=frames||p.max_component>frames||!std::isfinite(p.ridge_relative)||
+       p.ridge_relative<=0.||!std::isfinite(p.rcond)||p.rcond<=0.||p.rcond>=1.)return false;
     return !(cancel&&cancel->load(std::memory_order_acquire));
 }
 }
