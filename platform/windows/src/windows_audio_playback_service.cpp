@@ -802,7 +802,7 @@ public:
            withIntervention.absolute_start_frame().value()!=0||
            withIntervention.timebase().frame_domain_id()!=audio::FrameDomainId::SOURCE_PROCESSING_RATE||
            withoutIntervention.timebase().frame_domain_id()!=audio::FrameDomainId::SOURCE_PROCESSING_RATE||
-           (!loop&&automatic)||(protectLoopDevice&&(!loop||commonGain!=1.0))||
+           (!loop&&automatic)||(protectLoopDevice&&!loop)||
            (loop&&(loop->begin().value()<0||loop->begin()>=loop->end()||
            loop->end()>withIntervention.absolute_end_frame()))||
            (initial!=core::AlternatingLoopClock::Arm::with_intervention&&
@@ -810,6 +810,9 @@ public:
            interventionSerial_==std::numeric_limits<std::uint64_t>::max())
             return failure<InterventionParkedReadback>(core::ErrorCode::InvalidState,
                 "AH_PAIR_INSTALL_REQUIRES_EMPTY_OWNER_AND_VALID_GEOMETRY");
+        if(protectLoopDevice&&commonGain!=1.0)
+            return failure<InterventionParkedReadback>(core::ErrorCode::InvalidState,
+                "AH_PAIR_PROTECTED_LOOP_REQUIRES_UNITY_GAIN");
         return core::Result<InterventionParkedReadback>::success(
             InterventionParkedReadback{*snap.value(),interventionSerial_});
     }
