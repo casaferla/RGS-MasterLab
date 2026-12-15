@@ -3146,11 +3146,27 @@ void AuditionSourceSelectorTest::rpDehumPartialOwnerMatrix()
                 QCOMPARE(std::bit_cast<std::uint64_t>((*result.value())[i]),
                     std::bit_cast<std::uint64_t>((*orig.value())[i]));
     }
+    auto stagePin=stage.pin_current_stage();
+    QVERIFY(stagePin&&stage.stage_pin_current(*stagePin)&&stagePin->pcm()==actualStage);
+    QVERIFY(stagePin->binding().review.full==binding.review.full);
     stage.discard();
     QVERIFY(!stage.current_pcm()&&stage.state()==Stage::State::idle);
+    QVERIFY(!stage.stage_pin_current(*stagePin));
     QCOMPARE(resources.outstanding(),stageBaseline+1U); // immutable external pin
     actualStage.reset();
+    QCOMPARE(resources.collect(),std::size_t{0}); // exact old stage pin still owns PCM
+    QVERIFY(launchStage(stage,true,true,channels*frames,stageCurrent));
+    QTRY_VERIFY((stage.poll(true),!stage.busy()));
+    QVERIFY(!stage.stage_pin_current(*stagePin)); // same bytes, new generation
+    auto freshStage=stage.pin_current_stage();
+    QVERIFY(freshStage&&stage.stage_pin_current(*freshStage));
+    stagePin.reset();
     QCOMPARE(resources.collect(),std::size_t{1});
+    stage.discard();
+    QVERIFY(!stage.stage_pin_current(*freshStage));
+    freshStage.reset();
+    QCOMPARE(resources.collect(),std::size_t{1});
+
     QCOMPARE(resources.outstanding(),stageBaseline);
     // Ready and pending owner-side cancellation must drain and release
     // the same private worker/lease, never publish or keep an offer current.
