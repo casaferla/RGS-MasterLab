@@ -93,6 +93,32 @@ public:
         const auto now=prefix(cancel);
         return now&&matches_prefix(pin);
     }
+    // Bind only a changed, nonterminal, exact serial prefix and the
+    // next already-admitted intent. Neither a digest nor a same-PCM
+    // alternative prefix can substitute for the live generation.
+    [[nodiscard]] std::optional<DownstreamTap> capture_downstream_tap(
+        const PrefixPin& pin,const Intent& intent,const std::atomic<bool>* cancel=nullptr)
+    {
+        if(!owner()||checking_||revoked_||stopped(cancel)||pin.count()==0U||
+           !matches_prefix(pin)||!next_intent(intent)||pin.carrier()==root_.predecessor()||
+           pin.digest()==root_.digest()||!prefix_current(pin,cancel))return {};
+        try{
+            const auto view=pin.carrier()->view();
+            const auto& stamp=root_.stamp();
+            if(view.format()!=stamp.native_format||view.absolute_range()!=stamp.source_range||
+               !pin.carrier()->runtime_restore_candidate()||!pin.carrier()->signatures().empty())return {};
+            const auto actual=rp_native_view_digest(view,cancel);
+            if(!actual||*actual!=pin.digest()||stopped(cancel)||!prefix_current(pin,cancel))return {};
+            return DownstreamTap{pin,stamp,intent};
+        }catch(...){return {};}
+    }
+    [[nodiscard]] bool downstream_tap_current(const DownstreamTap& tap,
+        const std::atomic<bool>* cancel=nullptr)
+    {
+        return owner()&&!checking_&&!revoked_&&!stopped(cancel)&&
+            root_.same_source(tap.stamp())&&next_intent(tap.intent())&&
+            prefix_current(tap.prefix_,cancel);
+    }
     // Existing Dehum GQ/AP2 captures the physical PREPARED root, not a
     // prior staged prefix. Until another native tap adapter is qualified,
     // a Dehum correction can occupy only the first exact plan slot.
