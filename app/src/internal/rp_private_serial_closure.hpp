@@ -134,6 +134,13 @@ public:
     [[nodiscard]] bool complete_current(const PrefixPin& pin,const std::atomic<bool>* cancel=nullptr){
         return owner()&&!checking_&&!revoked_&&entries_.size()==plan_->size()&&prefix_current(pin,cancel);
     }
+    // A fully authorized unchanged-only plan is not a correction or a
+    // native replacement. A complete prefix alone never grants publish.
+    [[nodiscard]] bool has_complete_correction(const PrefixPin& pin,
+        const std::atomic<bool>* cancel=nullptr){
+        return complete_current(pin,cancel)&&pin.carrier()!=root_.predecessor()&&
+            pin.digest()!=root_.digest();
+    }
 private:
     struct Scope final{bool& flag;explicit Scope(bool& f):flag(f){flag=true;}~Scope(){flag=false;}};
     struct Entry final {
@@ -201,7 +208,10 @@ private:
                 const auto& entry=entries_[i];
                 if(revoked_||stopped(cancel)||!Plan::same_intent(entry.intent,*plan_->at(i))||
                    !entry.generation||entry.predecessor!=carrier||entry.input_digest!=digest||
-                   !entry.output||!entry.live||!entry.structural||!entry.live())return false;
+                   !entry.output||!entry.live||!entry.structural||
+                   (entry.correction?(entry.output==carrier||entry.output_digest==digest):
+                       (entry.output!=carrier||entry.output_digest!=digest))||
+                   !entry.live())return false;
                 carrier=entry.output;digest=entry.output_digest;
             }
             if(revoked_||stopped(cancel)||!root_current())return false;
