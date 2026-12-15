@@ -31,6 +31,7 @@
 #include "../../../dsp/src/internal/noise_reference_bank.hpp"
 #include "../../../dsp/src/internal/noise_reference_transfer.hpp"
 #include "../../../dsp/src/internal/noise_reference_selector.hpp"
+#include "../../../dsp/src/internal/noise_reference_review.hpp"
 #include "../../../dsp/src/internal/impulse_reference_ls.hpp"
 #include "../../../dsp/src/internal/impulse_reference_kernel.hpp"
 #include "../../../dsp/src/internal/declip_checked_rn.hpp"
@@ -166,6 +167,7 @@ private slots:
     void noiseBankUncertaintyReference();
     void noiseTransferCandidateReference();
     void noiseRobustSelectionReference();
+    void noiseImpactReviewReference();
     void multibandEqCapacityAndCascadeEquivalence();
     void routingAndMidSideMath();
     void canonicalChunkSizesInvariance();
@@ -181,6 +183,200 @@ private slots:
 
 
 
+
+void ParametricEqTest::noiseImpactReviewReference()
+{
+    using namespace rgsml::dsp::internal;
+    namespace impact=dehum_impact_exact_detail;
+    using Gate=NoiseSelectionGate;
+    using State=NoiseReviewState;
+    using Route=NoiseReviewRoute;
+    using Risk=NoiseReviewRisk;
+    const auto energy=[](double v){return *impact::mean_square_bound(v,1);};
+    const auto score=[&](double v){return NoiseScore{v<0.,energy(std::abs(v))};};
+    const auto interval=[&](double lo,double hi){return NoiseScoreInterval{score(lo),score(hi)};};
+    const std::array<double,2> zeros{0.,0.};
+    const std::array<std::span<const double>,2> xx{zeros,zeros};
+    const std::array<NoiseImpactScale,3> scales{{{1,1,.5,.25,.25,.25,.25},
+        {2,1,.5,.25,.25,.25,.25},{3,2,.5,.25,.25,.25,.25}}};
+    std::size_t cases=0;
+    for(int a=-1;a<=1;++a)for(int b=-1;b<=1;++b)
+      for(int c=-1;c<=1;++c)for(int d=-1;d<=1;++d){
+        const std::array<double,2> left{a*.5,b*.5},right{c*.5,d*.5};
+        const std::array<std::span<const double>,2> yy{left,right};
+        const auto result=noise_nr1_reference(xx,yy,scales,.5,5);
+        QVERIFY(result&&result->windows.size()==5U&&result->global_pass);
+        const auto expectedPeak=impact::delta(0.,std::max({std::abs(left[0]),std::abs(left[1]),std::abs(right[0]),std::abs(right[1])}));
+        QVERIFY(expectedPeak&&result->global_peak==*expectedPeak);
+        std::size_t index=0;
+        bool all=true;
+        for(std::size_t k=0;k<scales.size();++k)for(std::size_t begin=0;begin<2;begin+=scales[k].hop){
+            const auto end=std::min(std::size_t{2},begin+scales[k].length);
+            const auto& row=result->windows[index++];
+            QVERIFY(row.scale==k&&row.begin==begin&&row.end==end&&row.channels.size()==2U&&row.stereo);
+            std::size_t diffs=0;
+            for(std::size_t i=begin;i<end;++i)if(i)++diffs;
+            QCOMPARE(row.difference_count,diffs);
+            for(std::size_t ch=0;ch<2;++ch){
+                double peak=0.,ss=0.,fd=0.;
+                for(std::size_t i=begin;i<end;++i){
+                    const double v=yy[ch][i];
+                    peak=std::max(peak,std::abs(v));ss+=v*v;
+                    if(i){const double dv=v-yy[ch][i-1];fd+=dv*dv;}
+                }
+                const auto& r=row.channels[ch];
+                QVERIFY(r.peak==*impact::delta(0.,peak)&&r.square_sum==energy(ss));
+                QCOMPARE(r.difference_sum.has_value(),diffs!=0);
+                if(diffs)QVERIFY(*r.difference_sum==energy(fd));
+                QCOMPARE(r.peak_pass,peak<=.5);
+                QCOMPARE(r.mean_pass,ss<=.25*(end-begin));
+                QCOMPARE(r.difference_pass,!diffs||fd<=.25*diffs);
+                all=all&&r.peak_pass&&r.mean_pass&&r.difference_pass;
+            }
+            double m=0.,s=0.;
+            for(std::size_t i=begin;i<end;++i){
+                const double sum=left[i]+right[i],sub=left[i]-right[i];
+                m+=sum*sum;s+=sub*sub;
+            }
+            QVERIFY(row.stereo->mid_sum==energy(m)&&row.stereo->side_sum==energy(s));
+            QCOMPARE(row.stereo->mid_pass,m<=end-begin);
+            QCOMPARE(row.stereo->side_pass,s<=end-begin);
+            all=all&&row.stereo->mid_pass&&row.stereo->side_pass;
+        }
+        QCOMPARE(result->all_pass,all);
+        ++cases;
+    }
+    QCOMPARE(cases,std::size_t{81});
+    const std::array<double,2> edge{0.,1.},opposite{0.,-1.};
+    const std::array<std::span<const double>,2> yy{edge,opposite};
+    const std::array<NoiseImpactScale,1> monoScale{{{1,1,1.,1.,.5,{},{}}}};
+    const auto monoX=std::span<const std::span<const double>>{xx}.first(1);
+    const auto monoY=std::span<const std::span<const double>>{yy}.first(1);
+    const auto edgeImpact=noise_nr1_reference(monoX,monoY,monoScale,1.,2);
+    QVERIFY(edgeImpact&&edgeImpact->global_pass&&!edgeImpact->all_pass);
+    QVERIFY(!edgeImpact->windows[0].channels[0].difference_sum);
+    QVERIFY(edgeImpact->windows[1].channels[0].difference_sum==energy(1.));
+    const std::array<NoiseImpactScale,1> stereoScale{{{2,2,1.,1.,1.,.125,.125}}};
+    const auto stereoImpact=noise_nr1_reference(xx,yy,stereoScale,1.,1);
+    QVERIFY(stereoImpact&&stereoImpact->windows[0].stereo->mid_pass&&!stereoImpact->windows[0].stereo->side_pass);
+    const std::array<NoiseImpactScale,2> localScales{{{1,1,1.,.5,1.,{},{}},{2,2,1.,.5,1.,{},{}}}};
+    const auto localImpact=noise_nr1_reference(monoX,monoY,localScales,1.,3);
+    QVERIFY(localImpact&&!localImpact->windows[1].channels[0].mean_pass&&localImpact->windows[2].channels[0].mean_pass);
+    QVERIFY(!noise_nr1_reference(xx,yy,scales,.5,4));
+    QVERIFY(!noise_nr1_reference(xx,yy,monoScale,1.,2));
+    QVERIFY(!noise_nr1_reference(monoX,monoY,stereoScale,1.,2));
+    auto badScale=scales;badScale[1]=badScale[0];
+    QVERIFY(!noise_nr1_reference(xx,yy,badScale,1.,6));
+    badScale=scales;badScale[0].hop=0;
+    QVERIFY(!noise_nr1_reference(xx,yy,badScale,1.,6));
+    badScale=scales;badScale[0].first_difference=-1.;
+    QVERIFY(!noise_nr1_reference(xx,yy,badScale,1.,6));
+    const std::array<double,2> badPcm{0.,std::numeric_limits<double>::quiet_NaN()};
+    const std::array<std::span<const double>,2> badPair{edge,badPcm};
+    QVERIFY(!noise_nr1_reference(xx,badPair,scales,1.,5));
+    std::atomic<bool> cancel{true};
+    QVERIFY(!noise_nr1_reference(xx,yy,scales,1.,5,&cancel));
+    const double maxFinite=(std::numeric_limits<double>::max)();
+    const std::array<double,2> extremes{maxFinite,-maxFinite},reverseExtremes{-maxFinite,maxFinite};
+    const std::array<std::span<const double>,2> ex{extremes,reverseExtremes},ey{reverseExtremes,extremes};
+    const auto extreme=noise_nr1_reference(ex,ey,stereoScale,maxFinite,1);
+    QVERIFY(extreme&&!extreme->global_pass&&!extreme->all_pass);
+
+    const NoiseReviewPremises base{true,true,true,true,true,true,true,
+        {Gate::pass,Gate::pass,Gate::pass,Gate::pass,Gate::pass,Gate::pass},Risk::bounded,
+        false,interval(-2.,-1.),true,0,{NoiseSelectionStatus::conditional_winner,0,0,false},true};
+    std::size_t reviewCases=0;
+    for(unsigned mask=0;mask<729;++mask){
+        auto p=base;unsigned code=mask;bool pass=true;
+        for(auto& gate:p.gates){gate=static_cast<Gate>(code%3);code/=3;pass=pass&&gate==Gate::pass;}
+        for(auto route:{Route::certified,Route::explicit_intent})
+            for(auto risk:{Risk::unknown,Risk::low,Risk::bounded,Risk::high}){
+                p.risk=risk;
+                const bool expected=pass&&(risk==Risk::low||risk==Risk::bounded);
+                QVERIFY(noise_nr2_review(route,p)==(expected?State::review_required:State::abstain));
+                ++reviewCases;
+            }
+    }
+    QCOMPARE(reviewCases,std::size_t{5832});
+    auto p=base;p.benefit.reset();p.independently_justified_benefit=false;
+    QVERIFY(noise_nr2_review(Route::certified,p)==State::abstain);
+    QVERIFY(noise_nr2_review(Route::explicit_intent,p)==State::review_required);
+    p.gates[1]=Gate::unknown;
+    QVERIFY(noise_nr2_review(Route::explicit_intent,p)==State::abstain);
+    p=base;p.benefit=interval(.125,.25);
+    QVERIFY(noise_nr2_review(Route::explicit_intent,p)==State::abstain);
+    p=base;p.contrary_evidence=true;
+    QVERIFY(noise_nr2_review(Route::explicit_intent,p)==State::abstain);
+    p=base;p.selection.winner=1;
+    QVERIFY(noise_nr2_review(Route::certified,p)==State::abstain);
+    p=base;p.benefit=interval(-1.,0.);
+    QVERIFY(noise_nr2_review(Route::certified,p)==State::abstain);
+    p=base;p.exact_human_intent=false;
+    QVERIFY(noise_nr2_review(Route::explicit_intent,p)==State::abstain);
+    p=base;p.candidate_present=false;
+    QVERIFY(noise_nr2_review(Route::certified,p)==State::no_candidate);
+    p.policy=false;
+    QVERIFY(noise_nr2_review(Route::certified,p)==State::withhold);
+    QVERIFY(noise_nr2_review(Route::certified,base,&cancel)==State::withhold);
+    for(unsigned mask=0;mask<32;++mask)for(auto decision:{NoiseReviewDecision::accept,NoiseReviewDecision::reject,NoiseReviewDecision::defer}){
+        const NoiseReviewStagePremises stage{bool(mask&1),bool(mask&2),bool(mask&4),bool(mask&8),bool(mask&16),decision};
+        QCOMPARE(noise_nr2_stage(Route::certified,base,stage),mask==31&&decision==NoiseReviewDecision::accept);
+        QCOMPARE(noise_nr2_stage(Route::explicit_intent,base,stage),mask==31&&decision==NoiseReviewDecision::accept);
+    }
+    const std::array<double,3> loud{2.,-0.,.5},candidate{1.,0.,-.5};
+    const std::array<std::span<const double>,1> aa{loud},bb{candidate};
+    QVERIFY(!noise_nr2_audition(aa,bb,48000,0,3,1.,true,true,6));
+    const auto pair=noise_nr2_audition(aa,bb,48000,0,3,.5,true,true,6);
+    QVERIFY(pair&&pair->a[0][0]==1.&&pair->b[0][0]==.5&&pair->a[0][2]==.25&&pair->b[0][2]==-.25);
+    QVERIFY(std::bit_cast<std::uint64_t>(pair->a[0][1])==std::bit_cast<std::uint64_t>(-0.));
+    QVERIFY(!noise_nr2_audition(aa,bb,48000,0,3,.5,false,true,6));
+    QVERIFY(!noise_nr2_audition(aa,bb,48000,0,3,.5,true,false,6));
+    QVERIFY(!noise_nr2_audition(aa,bb,48000,0,3,.5,true,true,5));
+
+    const std::array<double,8> left{.125,.25,-.125,-.25,.125,.25,-.125,-.25};
+    const std::array<double,8> right{-.25,.125,.25,-.125,-.25,.125,.25,-.125};
+    const std::array<std::span<const double>,2> planes{left,right};
+    const std::array<NoiseBankSupport,1> supports{{{0,4}}};
+    const std::array<std::size_t,1> runs{1};
+    const std::array<double,3> alpha{0.,1.,2.};
+    const std::array<double,2> floors{.25,1.};
+    const std::array<NoiseReferenceBand,1> hissBands{{{1000.,2000.}}};
+    std::size_t renders=0;
+    for(double rate:{44100.,48000.,88200.,96000.,176400.,192000.})
+      for(std::size_t channels:{1U,2U}){
+        const auto tap=std::span<const std::span<const double>>{planes}.first(channels);
+        const auto bank=noise_nb1_reference(tap,rate,4,supports,runs,{1,1,3},4,16);
+        QVERIFY(bank);
+        for(auto mode:{NoiseCandidateMode::denoise,NoiseCandidateMode::dehiss}){
+            const auto bands=mode==NoiseCandidateMode::denoise?std::span<const NoiseReferenceBand>{}:std::span<const NoiseReferenceBand>{hissBands};
+            const auto bankResult=noise_nt2_reference(tap,rate,4,*bank,mode,alpha,floors,bands,{6,18,96},4,16);
+            QVERIFY(bankResult&&bankResult->candidates.size()==6U);
+            for(const auto& render:bankResult->candidates){
+                std::vector<std::span<const double>> out;
+                for(const auto& plane:render.pcm)out.emplace_back(plane);
+                const auto policy=[&](double lim){
+                    const auto ms=channels==2?std::optional<double>{lim*lim}:std::nullopt;
+                    return std::array<NoiseImpactScale,2>{{{2,1,lim,lim*lim,lim*lim,ms,ms},
+                        {8,4,lim,lim*lim,lim*lim,ms,ms}}};
+                };
+                const auto loose=noise_nr1_reference(tap,out,policy(.5),.5,10);
+                const auto tight=noise_nr1_reference(tap,out,policy(.0625),.0625,10);
+                QVERIFY(loose&&tight&&(!tight->all_pass||loose->all_pass));
+                if(render.bitwise_identity)QVERIFY(loose->all_pass&&tight->all_pass);
+                auto intent=base;intent.benefit.reset();intent.gates[5]=tight->all_pass?Gate::pass:Gate::fail;
+                QCOMPARE(noise_nr2_review(Route::explicit_intent,intent)==State::review_required,tight->all_pass);
+                const auto ab=noise_nr2_audition(tap,out,static_cast<std::uint64_t>(rate),1,7,.5,true,true,32);
+                QVERIFY(ab&&ab->begin==1U&&ab->end==7U);
+                for(std::size_t ch=0;ch<channels;++ch)for(std::size_t j=0;j<6;++j){
+                    QCOMPARE(ab->a[ch][j],tap[ch][j+1]*.5);
+                    QCOMPARE(ab->b[ch][j],out[ch][j+1]*.5);
+                }
+                ++renders;
+            }
+        }
+      }
+    QCOMPARE(renders,std::size_t{144});
+}
 
 void ParametricEqTest::noiseRobustSelectionReference()
 {
