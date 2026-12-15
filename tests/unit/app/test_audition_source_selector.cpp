@@ -3192,6 +3192,30 @@ void AuditionSourceSelectorTest::rpDehumPartialOwnerMatrix()
         QVERIFY(changed->digest()==binding.review.full->candidate_digest);
         QVERIFY(!chain->prefix_current(*root)&&!chain->complete()&&!chain->preflight_native(*changed));
         QVERIFY(!chain->append_dehum(*changed,noopIntent,stage,intentAuthority));
+        // Downstream reads retain the actual charged intermediate carrier,
+        // not physical PREPARED, and bind the next exact intent.
+        const auto tap=chain->capture_downstream_tap(*changed,noopIntent);
+        QVERIFY(tap&&tap->carrier()==stagePin->carrier()&&tap->ordinal()==1U);
+        QVERIFY(Plan::same_intent(tap->intent(),noopIntent));
+        QVERIFY(tap->digest()==changed->digest());
+        QVERIFY(rp_native_view_digest(tap->native_view())==std::optional<RpNativePcmDigest>{changed->digest()});
+        QVERIFY(tap->native_view().format()==prepared->view().format());
+        QVERIFY(tap->native_view().absolute_range()==prepared->view().absolute_range());
+        QVERIFY(chain->downstream_tap_current(*tap));
+        QVERIFY(!chain->capture_downstream_tap(*root,noopIntent));
+        QVERIFY(!chain->capture_downstream_tap(*changed,dehumIntent));
+        QVERIFY(!chain->capture_downstream_tap(*changed,{}));
+        std::atomic<bool> tapCancelled{true};
+        QVERIFY(!chain->capture_downstream_tap(*changed,noopIntent,&tapCancelled));
+        QVERIFY(!chain->downstream_tap_current(*tap,&tapCancelled));
+        auto downstreamWorker=std::async(std::launch::async,[&]{
+            const auto copy=*tap;
+            return rp_native_view_digest(copy.native_view())==std::optional<RpNativePcmDigest>{copy.digest()}&&
+                !chain->downstream_tap_current(copy)&&
+                !chain->capture_downstream_tap(*changed,noopIntent);
+        });
+        QVERIFY(downstreamWorker.get());
+        QVERIFY(chain->downstream_tap_current(*tap));
         const Chain::UnchangedAuthority noopAuthority=[&](const Plan::Intent& intent,
             const Chain::PrefixPin& input,const Plan::Intent& evidence){
             return Plan::same_intent(intent,noopIntent)&&Plan::same_intent(evidence,residual)&&
