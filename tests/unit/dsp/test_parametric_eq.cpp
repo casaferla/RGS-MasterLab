@@ -168,6 +168,7 @@ private slots:
     void noiseTransferCandidateReference();
     void noiseRobustSelectionReference();
     void noiseImpactReviewReference();
+    void noiseCrossReferenceConsolidation();
     void multibandEqCapacityAndCascadeEquivalence();
     void routingAndMidSideMath();
     void canonicalChunkSizesInvariance();
@@ -183,6 +184,161 @@ private slots:
 
 
 
+
+void ParametricEqTest::noiseCrossReferenceConsolidation()
+{
+    using namespace rgsml::dsp::internal;
+    using namespace noise_selection_detail;
+    using Gate=NoiseSelectionGate;
+    using Status=NoiseSelectionStatus;
+    using Route=NoiseReviewRoute;
+    using State=NoiseReviewState;
+    const auto bits=[](double a,double b){
+        return std::bit_cast<std::uint64_t>(a)==std::bit_cast<std::uint64_t>(b);
+    };
+    // Two causal twins have precisely the same observed native tap and
+    // candidate bank. Only external latent evidence distinguishes them.
+    const std::array<double,8> left{.25,-.25,.25,-.25,.25,-.25,.25,-.25};
+    const std::array<double,8> right{-.125,.125,-.125,.125,-.125,.125,-.125,.125};
+    const std::array<double,8> zeros{};
+    const std::array<std::span<const double>,2> planes{left,right};
+    const std::array<NoiseBankSupport,1> supports{{{0,4}}};
+    const std::array<std::size_t,1> runs{1};
+    const std::array<std::int64_t,1> starts{0};
+    const std::array<double,3> alpha{0.,1.,2.};
+    const std::array<double,2> floors{.25,1.};
+    const std::array<NoiseReferenceBand,1> hissBands{{{4500.,6500.}}};
+    const NoiseSelectionPremises complete{true,true,true,true};
+    const NoiseReviewStagePremises accepted{true,true,true,true,true,NoiseReviewDecision::accept};
+    std::size_t configurations=0,renderCount=0,certifiedCount=0,cleanHarmCount=0;
+    for(double rate:{44100.,48000.,88200.,96000.,176400.,192000.})
+      for(std::size_t channels:{1U,2U}){
+        const auto tap=std::span<const std::span<const double>>{planes}.first(channels);
+        const auto bank=noise_nb1_reference(tap,rate,4,supports,runs,{1,1,3},4,16);
+        const auto directProfile=noise_reference_profile(tap,rate,4,0,4,starts,4);
+        QVERIFY(bank&&directProfile&&bank->profiles.size()==1U&&bank->profiles[0]==*directProfile);
+        // A hypothetical broad spectral transfer envelope is not a
+        // time-domain center, and missing evidence never becomes zero.
+        const std::array<NoiseNormPremise,3> spectral{{{0.,2.,0.},{0.,2.,0.},{0.,2.,0.}}};
+        const std::array<NoiseTransferPremise,3> transfer{{{1.,1.,0.},{1.,1.,0.},{1.,1.,0.}}};
+        const std::array<std::uint8_t,3> yes{1,1,1},missing{1,0,1};
+        const NoiseTransferGeometry geometry{rate,4,channels,1,1};
+        QVERIFY(noise_nt1_profile_reference(geometry,spectral,transfer,yes,yes,3));
+        QVERIFY(!noise_nt1_profile_reference(geometry,spectral,transfer,yes,missing,3));
+        QVERIFY(!noise_nb2_profile_reference(4,spectral,missing,3));
+        std::vector<NoiseTemporalBlock> noiseBlocks,cleanBlocks,wideBlocks;
+        for(std::size_t ch=0;ch<channels;++ch)
+          for(std::size_t begin:{0U,4U}){
+            noiseBlocks.push_back({ch,begin,begin+4,tap[ch].subspan(begin,4),0.,true});
+            cleanBlocks.push_back({ch,begin,begin+4,std::span<const double>{zeros}.subspan(begin,4),0.,true});
+            wideBlocks.push_back({ch,begin,begin+4,tap[ch].subspan(begin,4),4.,true});
+          }
+        const auto stereoLimit=channels==2?std::optional<double>{4.}:std::nullopt;
+        const auto zeroLimit=channels==2?std::optional<double>{0.}:std::nullopt;
+        const std::array<NoiseImpactScale,2> generous{{{2,1,2.,4.,4.,stereoLimit,stereoLimit},
+            {8,4,2.,4.,4.,stereoLimit,stereoLimit}}};
+        const std::array<NoiseImpactScale,1> strict{{{8,8,0.,0.,0.,zeroLimit,zeroLimit}}};
+        for(auto mode:{NoiseCandidateMode::denoise,NoiseCandidateMode::dehiss}){
+            const auto bands=mode==NoiseCandidateMode::denoise?std::span<const NoiseReferenceBand>{}:
+                std::span<const NoiseReferenceBand>{hissBands};
+            const auto result=noise_nt2_reference(tap,rate,4,*bank,mode,alpha,floors,bands,
+                {6,18,96},4,16);
+            QVERIFY(result&&result->candidates.size()==6U);
+            std::vector<NoiseSelectionReceipt> noiseReceipts,cleanReceipts,wideReceipts,blockedReceipts,unknownReceipts;
+            for(std::size_t ordinal=0;ordinal<result->candidates.size();++ordinal){
+                const auto& candidate=result->candidates[ordinal];
+                QVERIFY(candidate.coordinate==result->plan.coordinates[ordinal]);
+                std::vector<std::span<const double>> y;
+                for(const auto& plane:candidate.pcm)y.emplace_back(plane);
+                const auto ns=noise_ns1_reference(tap,y,noiseBlocks,8,true,4,16);
+                const auto cs=noise_ns1_reference(tap,y,cleanBlocks,8,true,4,16);
+                const auto ws=noise_ns1_reference(tap,y,wideBlocks,8,true,4,16);
+                QVERIFY(ns&&cs&&ws);
+                QVERIFY(!noise_ns1_reference(tap,y,noiseBlocks,8,false,4,16));
+                QVERIFY(ns->no_op==cs->no_op&&ns->bitwise_identity==candidate.bitwise_identity);
+                QVERIFY(!cs->global.upper.negative&&!ws->global.upper.negative);
+                // The same actual edit has independent harm evidence in
+                // the clean twin, not a second render or a gain change.
+                if(!cs->no_op){
+                    QVERIFY(order(cs->global.lower,NoiseScore{})>0);
+                    ++cleanHarmCount;
+                }
+                const auto nr=noise_nr1_reference(tap,y,generous,2.,10);
+                const auto zeroImpact=noise_nr1_reference(tap,y,strict,0.,1);
+                QVERIFY(nr&&zeroImpact&&nr->all_pass);
+                QCOMPARE(zeroImpact->all_pass,ns->no_op);
+                const auto receipt=[&](const NoiseTemporalScore& s,Gate evidence,Gate local){
+                    return NoiseSelectionReceipt{ordinal,true,true,s.no_op,Gate::pass,evidence,local,s.global};
+                };
+                noiseReceipts.push_back(receipt(*ns,Gate::pass,Gate::pass));
+                cleanReceipts.push_back(receipt(*cs,Gate::pass,Gate::pass));
+                wideReceipts.push_back(receipt(*ws,Gate::pass,Gate::pass));
+                blockedReceipts.push_back(receipt(*ns,Gate::pass,zeroImpact->all_pass?Gate::pass:Gate::fail));
+                unknownReceipts.push_back(receipt(*ns,Gate::unknown,Gate::pass));
+                ++renderCount;
+            }
+            const auto winner=noise_ns2_reference(6,noiseReceipts,complete,6);
+            QVERIFY(winner.status==Status::conditional_winner&&winner.winner);
+            const auto ordinal=*winner.winner;
+            QVERIFY(noiseReceipts[ordinal].interval->upper.negative);
+            QVERIFY(!noise_ns2_reference(6,cleanReceipts,complete,6).winner);
+            QVERIFY(!noise_ns2_reference(6,wideReceipts,complete,6).winner);
+            QVERIFY(!noise_ns2_reference(6,blockedReceipts,complete,6).winner);
+            QVERIFY(!noise_ns2_reference(6,unknownReceipts,complete,6).winner);
+            auto reversed=noiseReceipts;std::reverse(reversed.begin(),reversed.end());
+            QVERIFY(noise_ns2_reference(6,reversed,complete,6).winner==winner.winner);
+            auto stale=noiseReceipts;stale[ordinal].current=false;
+            QVERIFY(noise_ns2_reference(6,stale,complete,6).status==Status::withhold);
+            // Compose the actual conditional winner and its actual impact.
+            // These flags remain symbolic, not authenticated owner receipts.
+            const auto& selected=result->candidates[ordinal];
+            std::vector<std::span<const double>> y;
+            for(const auto& plane:selected.pcm)y.emplace_back(plane);
+            const auto nr=noise_nr1_reference(tap,y,generous,2.,10);
+            QVERIFY(nr&&nr->all_pass);
+            const NoiseReviewPremises offer{true,true,true,true,true,true,true,
+                {Gate::pass,Gate::pass,Gate::pass,Gate::pass,Gate::pass,nr->all_pass?Gate::pass:Gate::fail},
+                NoiseReviewRisk::bounded,false,noiseReceipts[ordinal].interval,true,ordinal,winner,true};
+            QVERIFY(noise_nr2_review(Route::certified,offer)==State::review_required);
+            QVERIFY(noise_nr2_stage(Route::certified,offer,accepted));
+            auto noConsent=accepted;noConsent.decision=NoiseReviewDecision::defer;
+            QVERIFY(!noise_nr2_stage(Route::certified,offer,noConsent));
+            auto rejected=offer;rejected.benefit=cleanReceipts[ordinal].interval;
+            QVERIFY(noise_nr2_review(Route::certified,rejected)==State::abstain);
+            QVERIFY(noise_nr2_review(Route::explicit_intent,rejected)==State::abstain);
+            rejected=offer;rejected.benefit.reset();rejected.independently_justified_benefit=false;
+            rejected.gates[1]=Gate::unknown;
+            QVERIFY(noise_nr2_review(Route::explicit_intent,rejected)==State::abstain);
+            rejected=offer;rejected.gates[5]=Gate::fail;
+            QVERIFY(noise_nr2_review(Route::certified,rejected)==State::abstain);
+            QVERIFY(noise_nr2_review(Route::explicit_intent,rejected)==State::abstain);
+            // Canonical NK1 crop must equal the corresponding actual NT2
+            // full-tap candidate, before the independent monitoring gain.
+            std::vector<double> profile=bank->profiles[selected.coordinate.profile];
+            for(auto& bin:profile){
+                const auto scaled=declip_checked_mul(bin,alpha[selected.coordinate.alpha]);
+                QVERIFY(scaled);bin=*scaled;
+            }
+            const auto band=mode==NoiseCandidateMode::denoise?std::optional<NoiseReferenceBand>{}:
+                std::optional<NoiseReferenceBand>{hissBands[selected.coordinate.band]};
+            const auto crop=noise_reference_crop(tap,rate,4,profile,floors[selected.coordinate.floor],band,1,7,4);
+            const auto ab=noise_nr2_audition(tap,y,static_cast<std::uint64_t>(rate),1,7,.5,true,true,32);
+            QVERIFY(crop&&ab&&ab->begin==1U&&ab->end==7U);
+            for(std::size_t ch=0;ch<channels;++ch)
+              for(std::size_t j=0;j<6;++j){
+                QVERIFY(bits((*crop)[ch][j],y[ch][j+1]));
+                QVERIFY(bits(ab->a[ch][j],tap[ch][j+1]*.5));
+                QVERIFY(bits(ab->b[ch][j],y[ch][j+1]*.5));
+              }
+            ++certifiedCount;
+            ++configurations;
+        }
+      }
+    QCOMPARE(configurations,std::size_t{24});
+    QCOMPARE(renderCount,std::size_t{144});
+    QCOMPARE(certifiedCount,configurations);
+    QVERIFY(cleanHarmCount>=certifiedCount);
+}
 
 void ParametricEqTest::noiseImpactReviewReference()
 {
