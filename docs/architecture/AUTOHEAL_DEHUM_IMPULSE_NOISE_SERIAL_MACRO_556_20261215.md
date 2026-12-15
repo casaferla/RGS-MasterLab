@@ -1,0 +1,15 @@
+# AutoHeal — private Dehum / Impulse / Noise serial integration, CI556 candidate
+15 December 2026 | Single-Writer Epoch | O2-P1 frozen | production HOLD
+
+## Incoming verified evidence
+CI555 SUCCESS c14d7ea71a40df6c5b017375662569f5bc177eb8 https://github.com/casaferla/RGS-MasterLab/actions/runs/49586665889 . Product job 152692611869: actual 12 AH_DEHUM_IMPULSE_SERIAL_PROJECT_PASS lines, six native rates x mono/stereo; Project report 33 passed, owner 84, runtime 180; route and Product SUCCESS. Music/Linux skipped. No actual source policy, protected route, physical listening or productive evidence.
+
+## Bounded implementation
+Reuse existing NK2 explicit same-tap reference profile and NK1 direct-DFT correction on the exact changed second-stage carrier. Two disjoint explicit modes (Denoise/Dehiss), no implicit band, donor, detector, mode switching, threshold or Product order. Independent externally justified support and exact per-request grant; no claim that support is actually noise outside supplied fixture. Validate native geometry, sample/reference count, finite gain/band, window cap, conservative direct-DFT work cap and overflow-safe common RP scratch envelope. Existing full-origin carrier/lease, one-shot worker, FP context, typed immutable result, separate NR2 exact output acceptance and grant. Require changed full native digest. Cross-family admission exclusive per closure, no terminal no-op while either pending. No new mathematical kernels or production FFT backend. Actual independent profile/target validity, risk/impact, consent, performance and real music remain open.
+This lot qualifies separate three-correction routes (Dehum/Declick/Denoise and Dehum/Declick/Dehiss), not all four in one chain. Existing two-stage witness retained. No O2-P1, DC writer, main, Engine V3, production GUI, persistence or publication change.
+
+## Qualification
+Actual Project fixture runs both third-stage modes on the existing two-correction output; bitwise comparison to direct same-tap NK reference; exact third carrier/digest, no RAW/PREPARED/PROCESSED/preview/epoch/signals mutation; reject caps, malformed donor/mode, absent or invalid grants, overlapping cross-family admission, duplicate worker, stage reject/defer/unknown donor, shared render/stage grant and revocation. Common ledger retirements verified in fixture. Require 24 AH_DEHUM_IMPULSE_NOISE_SERIAL_PROJECT_PASS witnesses (six rates x two channel layouts x two modes) in addition to prior checks. Direct same-kernel replay checks wiring, not independent mathematical or musical efficacy. No local Windows C++ execution; CI pending. Single cumulative ref update.
+
+## Next
+After terminal CI verify all actual reports. Continue toward remaining module adapters (Decrackle, Declip and non-O2 DC where independently admissible), broader serial permutations, real evidence and protected review without introducing unapproved defaults. No redundant PO gate for necessary technical development; genuine alternatives and explicit HOLD remain separate. Pino relay/verifier only; production HOLD, O2-P1 frozen, no FQ/merge.
