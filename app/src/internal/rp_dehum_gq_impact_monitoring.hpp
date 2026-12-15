@@ -64,6 +64,9 @@ dehum_gq_reference_classified_monitoring(
     std::span<const std::span<const double>> candidate,std::uint64_t fs,
     bool exact_current_pair_binding,bool actual_private_render_authorized,
     bool private_monitor_projection_authorized,
+    bool independent_exact_impact_limits,
+    std::span<const dsp::internal::DehumReferenceImpactScale> scales,
+    double global_peak,std::size_t window_cap,std::size_t impact_sample_cap,
     std::size_t left_context,std::size_t right_context,double common_gain,
     std::size_t pair_sample_cap,std::size_t projection_cap,
     const std::atomic<bool>* cancel=nullptr)
@@ -71,9 +74,8 @@ dehum_gq_reference_classified_monitoring(
     using namespace dsp::internal;
     const auto stopped=[&]{return premises.cancelled||
         (cancel&&cancel->load(std::memory_order_acquire));};
-    // This adapter reuses the already ratified classified path. For
-    // INTENT the supplied impact gate remains externally bound; actual
-    // AP1 comparison is the independent function above, not inferred.
+    // CERTIFIED retains RE2. INTENT requires the measured AP1 result
+    // from this exact pair, in addition to independent external gates.
     if(stopped()||!private_monitor_projection_authorized||!projection_cap||
        (source.size()!=1&&source.size()!=2)||source.front().empty()||
        ordinal>=search.plans.size())return {};
@@ -85,9 +87,19 @@ dehum_gq_reference_classified_monitoring(
     const auto begin=left_context>b?std::size_t{0}:b-left_context;
     const auto end=right_context>n-e?n:e+right_context;
     if(end-begin>projection_cap/(2*source.size()))return {};
-    auto bound=dehum_gq_reference_classified_pair(search,study,ordinal,route,premises,
-        source,candidate,fs,exact_current_pair_binding,actual_private_render_authorized,
-        left_context,right_context,common_gain,pair_sample_cap,cancel);
+    std::optional<DehumGQReviewPair> bound;
+    if(route==DehumReferenceReviewRoute::explicit_intent){
+        auto measured=dehum_gq_reference_intent_impact_pair(search,study,ordinal,premises,
+            source,candidate,fs,exact_current_pair_binding,actual_private_render_authorized,
+            independent_exact_impact_limits,scales,global_peak,window_cap,impact_sample_cap,
+            left_context,right_context,common_gain,pair_sample_cap,cancel);
+        if(!measured||!measured->impact.all_pass||!measured->pair)return {};
+        bound=std::move(measured->pair);
+    }else if(route==DehumReferenceReviewRoute::certified){
+        bound=dehum_gq_reference_classified_pair(search,study,ordinal,route,premises,
+            source,candidate,fs,exact_current_pair_binding,actual_private_render_authorized,
+            left_context,right_context,common_gain,pair_sample_cap,cancel);
+    }else return {};
     if(!bound||stopped())return {};
     auto& crop=bound->pair;
     if(crop.begin!=begin||crop.end!=end)return {};
