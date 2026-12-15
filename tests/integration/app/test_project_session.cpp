@@ -14600,13 +14600,19 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         auto obsoleteClickWork=std::async(std::launch::async,[obsoleteClickRequest]{return obsoleteClickRequest->build();});
         const auto obsoleteClickPair=obsoleteClickWork.get();
         QVERIFY(obsoleteClickPair&&serial->impulse_review_current(*tap,obsoleteClickPair));
+        const auto obsoleteClickPin=serial->pin_review(*tap,obsoleteClickPair);
+        QVERIFY(checkReviewPin(obsoleteClickPin,obsoleteClickPair,*tap,result,RpPrivateReviewPin::Family::declick));
         const auto clickPairRequest=clickPreparePair(clickPairSpec,clickPairAuth);
         QVERIFY(clickPairRequest&&!clickPairRequest->build());
         QVERIFY(!obsoleteClickPair->structurally_live()&&!obsoleteClickPair->channel(false,0));
         QVERIFY(!serial->impulse_review_current(*tap,obsoleteClickPair));
+        QVERIFY(!obsoleteClickPin->views()&&!serial->review_pin_current(*tap,obsoleteClickPin));
         auto clickPairWork=std::async(std::launch::async,[clickPairRequest]{return clickPairRequest->build();});
         const auto clickPair=clickPairWork.get();
         QVERIFY(clickPair&&serial->impulse_review_current(*tap,clickPair));
+        const auto clickPin=serial->pin_review(*tap,clickPair);
+        QVERIFY(checkReviewPin(clickPin,clickPair,*tap,result,RpPrivateReviewPin::Family::declick));
+        QVERIFY(serial->review_pin_current(*tap,clickPin));
         QCOMPARE(clickPair->begin(),clickPairSpec.begin);
         QCOMPARE(clickPair->end(),clickPairSpec.end);
         QCOMPARE(clickPair->common_gain(),.5);
@@ -14646,6 +14652,8 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         QVERIFY(serial->append_impulse(*tap,request,result,acceptImpulse));
         QVERIFY(!clickPair->structurally_live()&&!clickPair->channel(false,0));
         QVERIFY(!serial->impulse_review_current(*tap,clickPair));
+        QVERIFY(!clickPin->views()&&!serial->review_pin_current(*tap,clickPin));
+        qInfo("AH_NATIVE_CLICK_PIN_PASS rate=%d channels=%d mode=%d",nativeRate,nativeChannels,noiseMode);
         qInfo("AH_NATIVE_CLICK_REVIEW_PASS rate=%d channels=%d mode=%d",nativeRate,nativeChannels,noiseMode);
         const auto two=serial->prefix();
         QVERIFY(two&&two->count()==2U+offset&&two->carrier()==result->candidate()&&
