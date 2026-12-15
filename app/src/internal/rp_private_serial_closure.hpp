@@ -231,7 +231,8 @@ public:
             if(!approval||!rp_private_impulse_approval_valid(*approval,result,cancel))return false;
             const auto stageGrant=approval->grant;
             if(rp_private_impulse_same_grant(stageGrant,request->grant_)||
-               rp_private_impulse_same_grant(stageGrant,impulseReview_.grant))return false;
+               rp_private_impulse_same_grant(stageGrant,impulseReview_.grant)||
+               (reviewTransportGeneration_&&rp_private_impulse_same_grant(stageGrant,reviewTransportGrant_)))return false;
             const auto live=[request,result,stageGrant,renderAuthority,authority=std::move(authority)](){
                 if(!request->grant_current(renderAuthority)||stageGrant.expired())return false;
                 const auto decision=authority(result);
@@ -247,6 +248,7 @@ public:
             entries_.push_back(Entry{input.intent,input.predecessor,candidate,input.digest,result->digest(),
                 true,std::make_shared<const int>(0),live,structural});
             impulseReview_.reset();
+            reviewTransportGeneration_.reset();
             impulseRequest_.reset();
             impulseAuthority_={};
             return true;
@@ -352,7 +354,8 @@ public:
             if(!approval||!rp_private_noise_approval_valid(*approval,result,cancel))return false;
             const auto stageGrant=approval->grant;
             if(rp_private_impulse_same_grant(stageGrant,request->grant_)||
-               rp_private_impulse_same_grant(stageGrant,noiseReview_.grant))return false;
+               rp_private_impulse_same_grant(stageGrant,noiseReview_.grant)||
+               (reviewTransportGeneration_&&rp_private_impulse_same_grant(stageGrant,reviewTransportGrant_)))return false;
             const auto live=[request,result,stageGrant,renderAuthority,authority=std::move(authority)](){
                 if(!request->grant_current(renderAuthority)||stageGrant.expired())return false;
                 const auto decision=authority(result);
@@ -368,6 +371,7 @@ public:
             entries_.push_back(Entry{input.intent,input.predecessor,candidate,input.digest,result->digest(),
                 true,std::make_shared<const int>(0),live,structural});
             noiseReview_.reset();
+            reviewTransportGeneration_.reset();
             noiseRequest_.reset();
             noiseAuthority_={};
             return true;
@@ -670,7 +674,8 @@ public:
             if(!approval||!rp_private_declip_approval_valid(*approval,result,cancel))return false;
             const auto stageGrant=approval->grant;
             if(rp_private_impulse_same_grant(stageGrant,request->grant_)||
-               (declipReviewGeneration_&&rp_private_impulse_same_grant(stageGrant,declipReviewGrant_)))return false;
+               (declipReviewGeneration_&&rp_private_impulse_same_grant(stageGrant,declipReviewGrant_))||
+               (reviewTransportGeneration_&&rp_private_impulse_same_grant(stageGrant,reviewTransportGrant_)))return false;
             const auto live=[request,result,stageGrant,renderAuthority,authority=std::move(authority)](){
                 if(!request->grant_current(renderAuthority)||stageGrant.expired())return false;
                 const auto decision=authority(result);
@@ -685,6 +690,7 @@ public:
             if(!matches_prefix(tap.prefix_)||!root_current())return false;
             entries_.push_back(Entry{input.intent,input.predecessor,candidate,input.digest,result->digest(),
                 true,std::make_shared<const int>(0),live,structural});
+            reviewTransportGeneration_.reset();
             declipRequest_.reset();
             declipAuthority_={};
             declipReviewGeneration_.reset();
