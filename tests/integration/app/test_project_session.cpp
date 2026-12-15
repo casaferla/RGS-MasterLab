@@ -14173,9 +14173,17 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         QCOMPARE(projectSignals.count(),0);
         QCOMPARE(selectorSignals.count(),0);
         QCOMPARE(previewSignals.count(),0);
+        reviewGrant.reset();
+        QVERIFY(!serial->complete_current(*two)&&!Commit::preflight_serial_project(session.project,*serial,*two));
+        reviewGrant=std::make_shared<const int>(4);
+        QVERIFY(!serial->complete_current(*two)); // observed loss cannot resurrect
+        QCOMPARE(projectSignals.count(),0);
+        QCOMPARE(selectorSignals.count(),0);
+        QCOMPARE(previewSignals.count(),0);
     }
     (void)resources.collect();
     QCOMPARE(resources.outstanding(),liveCharges);
+    qInfo("AH_DEHUM_IMPULSE_SERIAL_PROJECT_PASS rate=%d channels=%d",nativeRate,nativeChannels);
     // The full Project preflight may not dispatch from a worker thread.
     auto foreignThread=std::async(std::launch::async,[&]{
         return static_cast<bool>(Commit::preflight_serial_project(session.project,*chain,*closed));
