@@ -552,6 +552,24 @@ public:
             return request;
         }catch(...){return {};}
     }
+    [[nodiscard]] bool review_preflight_current(const DownstreamTap& tap,
+        const std::shared_ptr<const RpPrivateReviewPreflightResult>& result,
+        const std::atomic<bool>* cancel=nullptr)
+    {
+        if(!owner()||checking_||revoked_||stopped(cancel)||!result||
+           !result->structurally_live()||
+           !rp_private_impulse_same_grant(result->generation_,reviewPreflightGeneration_))return false;
+        if(!review_pin_current(tap,result->pin_,cancel))return false;
+        const auto views=result->pin_->views();
+        if(!views||!result->structurally_live()||revoked_||stopped(cancel))return false;
+        const auto geometry=RpPrivateReviewPreflightGeometry::make(*views,
+            (std::numeric_limits<std::size_t>::max)());
+        return geometry&&*geometry==result->receipt_.geometry&&
+            rp_private_impulse_same_grant(result->generation_,reviewPreflightGeneration_);
+    }
+    void retire_review_preflight()noexcept{
+        if(owner())reviewPreflightGeneration_.reset();
+    }
     [[nodiscard]] bool append_declip(const DownstreamTap& tap,
         const std::shared_ptr<RpPrivateDeclipRequest>& request,
         const std::shared_ptr<const RpPrivateDeclipResult>& result,
