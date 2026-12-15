@@ -1,0 +1,116 @@
+#pragma once
+#include "rp_private_serial_closure.hpp"
+#include "../playback_transport_view_model.hpp"
+#include <rgsml/platform/windows/windows_audio_playback_service.hpp>
+#include <QPointer>
+
+namespace rgsml::app::internal {
+// Synchronous read-only link to the actual Qt-owned Windows worker.
+// No PCM installation, endpoint negotiation, GUI binding, PLAY or consent.
+class RpPrivateWindowsReviewPreflight final {
+public:
+    using Chain=RpPrivateSerialClosure;
+    using Input=RpPrivateReviewTransportInput;
+    using WorkerReadback=platform::windows::InterventionParkedReadback;
+    enum class Mode { finite,protected_loop };
+    struct Receipt final {
+        Input::Binding binding;
+        Mode mode;
+        WorkerReadback worker;
+    };
+    [[nodiscard]] static core::Result<Receipt> inspect(Chain& chain,
+        const Chain::DownstreamTap& tap,const std::shared_ptr<const Input>& input,
+        Mode mode,bool explicitChoice,const std::atomic<bool>* cancel=nullptr)
+    {
+        if(!chain.owner()||!explicitChoice||!input||
+           (mode!=Mode::finite&&mode!=Mode::protected_loop))
+            return fail("AH_WINDOWS_REVIEW_PREFLIGHT_ADMISSION_REFUSED");
+        try{
+            const auto route=capture_route(chain);
+            if(!route)return fail("AH_WINDOWS_REVIEW_PREFLIGHT_NO_EXACT_PARKED_OWNER");
+            if(!chain.review_transport_current(tap,input,cancel)||!route_current(chain,*route))
+                return fail("AH_WINDOWS_REVIEW_PREFLIGHT_STALE_INPUT");
+            const auto views=input->views();
+            if(!views)return fail("AH_WINDOWS_REVIEW_PREFLIGHT_VIEWS_STALE");
+            const auto exclusion=chain.hold_review_transport_exclusion(tap,input);
+            if(!exclusion||!current(chain,tap,input,*route,exclusion,cancel))
+                return fail("AH_WINDOWS_REVIEW_PREFLIGHT_EXCLUSION_REFUSED");
+            const auto worker=probe(*route,views.value(),input,mode);
+            if(!current(chain,tap,input,*route,exclusion,cancel))
+                return fail("AH_WINDOWS_REVIEW_PREFLIGHT_OWNER_CHANGED");
+            if(!worker)return core::Result<Receipt>::failure(*worker.error());
+            if(worker.value()->transport!=route->parked)
+                return fail("AH_WINDOWS_REVIEW_PREFLIGHT_WORKER_ROUTE_CHANGED");
+            // Second serialized observation detects any intervening pair
+            // installation/retirement even if the worker is empty again.
+            const auto after=probe(*route,views.value(),input,mode);
+            if(!after||*after.value()!=*worker.value()||
+               !current(chain,tap,input,*route,exclusion,cancel))
+                return fail("AH_WINDOWS_REVIEW_PREFLIGHT_READBACK_CHANGED");
+            return core::Result<Receipt>::success(Receipt{input->binding(),mode,*after.value()});
+        }catch(...){return fail("AH_WINDOWS_REVIEW_PREFLIGHT_EXCEPTION");}
+    }
+private:
+    using Service=platform::windows::WindowsAudioPlaybackService;
+    struct Route final {
+        QPointer<AuditionSourceSelector> selector;
+        QPointer<PlaybackTransportViewModel> playback;
+        Service* service;
+        core::PlaybackSnapshot parked;
+    };
+    [[nodiscard]] static core::Result<Receipt> fail(const char* why){
+        return core::Result<Receipt>::failure(core::Error{core::ErrorCode::InvalidState,why});
+    }
+    [[nodiscard]] static bool parked(const core::PlaybackSnapshot& s)noexcept{
+        return s.state==core::PlaybackState::NO_SOURCE&&s.position.value()==0&&
+            !s.duration&&!s.loop&&!s.audibleRealization.realizationId&&
+            s.audibleRealization.phase==core::AudibleHandoffPhase::UNAVAILABLE;
+    }
+    [[nodiscard]] static bool route_identity(Chain& chain,const Route& route)noexcept{
+        return chain.owner()&&route.selector&&route.playback&&route.service&&
+            chain.selector_.data()==route.selector.data()&&
+            route.selector->thread()==QThread::currentThread()&&
+            route.playback->thread()==QThread::currentThread()&&
+            route.selector->playback_==route.playback.data()&&
+            !route.selector->active_target()&&!route.selector->private_transfer_audition_active()&&
+            !route.playback->sourceDerivedActive_&&!route.playback->terminalGate_&&
+            !route.playback->pairGate_&&route.playback->service_.get()==route.service;
+    }
+    [[nodiscard]] static bool route_current(Chain& chain,const Route& route){
+        if(!route_identity(chain,route))return false;
+        const auto snapshot=route.service->snapshot();
+        return snapshot&&parked(*snapshot.value())&&*snapshot.value()==route.parked&&
+            route_identity(chain,route);
+    }
+    [[nodiscard]] static std::optional<Route> capture_route(Chain& chain){
+        if(!chain.owner()||!chain.selector_)return {};
+        const auto selector=chain.selector_;
+        QPointer<PlaybackTransportViewModel> playback=selector->playback_;
+        if(!playback||playback->thread()!=QThread::currentThread())return {};
+        auto* service=dynamic_cast<Service*>(playback->service_.get());
+        if(!service)return {};
+        Route route{selector,playback,service,{}};
+        if(!route_identity(chain,route))return {};
+        const auto snapshot=service->snapshot();
+        if(!snapshot||!parked(*snapshot.value()))return {};
+        route.parked=*snapshot.value();
+        return route_identity(chain,route)?std::optional<Route>{route}:std::nullopt;
+    }
+    [[nodiscard]] static bool current(Chain& chain,const Chain::DownstreamTap& tap,
+        const std::shared_ptr<const Input>& input,const Route& route,
+        const std::shared_ptr<const void>& exclusion,const std::atomic<bool>* cancel)
+    {
+        return route_current(chain,route)&&chain.fanout_.private_audition_readback_current(exclusion)&&
+            chain.review_transport_current(tap,input,cancel)&&
+            chain.fanout_.private_audition_readback_current(exclusion)&&route_current(chain,route);
+    }
+    [[nodiscard]] static core::Result<WorkerReadback> probe(const Route& route,
+        const RpPrivateReviewViews& views,const std::shared_ptr<const Input>& input,Mode mode)
+    {
+        const bool loop=mode==Mode::protected_loop;
+        const auto crop=loop?std::optional<core::FrameRange>{input->binding().receipt.geometry.local}:std::nullopt;
+        return route.service->preflight_intervention_pair(views.with_intervention,views.without_intervention,
+            input,input,crop,core::AlternatingLoopClock::Arm::without_intervention,loop,views.common_gain,loop);
+    }
+};
+}
