@@ -223,7 +223,8 @@ public:
         std::size_t ordinal,std::uint64_t expectedRevision,
         dsp::internal::DehumReferenceReviewRoute route,
         const dsp::internal::DehumReferenceReviewPremises& premises,
-        const std::atomic<bool>* cancellation=nullptr)const
+        const std::atomic<bool>* cancellation=nullptr,
+        const DehumAP2ImpactPolicy* impactPolicy=nullptr)const
     {
         using ReviewState=dsp::internal::DehumReferenceReviewState;
         if(classify_current_review(ordinal,expectedRevision,route,premises,cancellation)
@@ -231,7 +232,13 @@ public:
         if(cancellation&&cancellation->load(std::memory_order_acquire))return {};
         auto request=capture_ap2_request(ordinal,expectedRevision,premises.exact_binding,
             premises.private_render_verified,premises.review_authorized);
-        if(request)request->route_=route;
+        if(!request)return {};
+        if(route==dsp::internal::DehumReferenceReviewRoute::explicit_intent){
+            const auto* study=current();
+            if(!impactPolicy||!study||!impactPolicy->scratch_bytes(study->frames,study->channels))return {};
+            request->impact_policy_=*impactPolicy;
+        }else if(impactPolicy)return {}; // no new CERTIFIED gate or route fallback
+        request->route_=route;
         return request;
     }
     // Low-level private diagnostic scratch only: a constructed pair
