@@ -38,6 +38,26 @@ public:
         RpNativePcmDigest digest_;
         std::weak_ptr<const void> generation_;
     };
+    // Immutable downstream read capability. It retains the charged
+    // carrier, but cannot issue a stage, lease, or publication. Worker
+    // readers must retain this value and the owner must revalidate it
+    // before consuming any result. No chain pointer crosses threads.
+    class DownstreamTap final {
+    public:
+        [[nodiscard]] Carrier carrier()const noexcept{return prefix_.carrier();}
+        [[nodiscard]] audio::AudioBufferView native_view()const noexcept{return carrier()->view();}
+        [[nodiscard]] const RpNativePcmDigest& digest()const noexcept{return prefix_.digest();}
+        [[nodiscard]] const Root::Tap::Request& stamp()const noexcept{return stamp_;}
+        [[nodiscard]] const Intent& intent()const noexcept{return intent_;}
+        [[nodiscard]] std::size_t ordinal()const noexcept{return prefix_.count();}
+    private:
+        friend class RpPrivateSerialClosure;
+        DownstreamTap(PrefixPin prefix,Root::Tap::Request stamp,Intent intent)
+            :prefix_(std::move(prefix)),stamp_(std::move(stamp)),intent_(std::move(intent)){}
+        PrefixPin prefix_;
+        Root::Tap::Request stamp_;
+        Intent intent_;
+    };
     [[nodiscard]] static std::unique_ptr<RpPrivateSerialClosure> capture(
         Root::Tap::Selector& selector,SourceSelectionViewModel& source,
         const Root::Tap::Fanout& fanout,std::uint64_t revision,
