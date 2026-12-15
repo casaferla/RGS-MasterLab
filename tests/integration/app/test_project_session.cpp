@@ -14041,6 +14041,20 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
     QCOMPARE(session.previewController->preview_status(),priorStatus);
     QCOMPARE(session.project.status_text(),projectStatus);
     QCOMPARE(resources.outstanding(),liveCharges);
+    // Wrong Project identity and absent/conflicting gates cannot borrow
+    // a valid native closure from another owner.
+    Session foreign;
+    QVERIFY(!Commit::preflight_serial_project(foreign.project,*chain,*closed));
+    session.project.set_private_m18_project_open_batch_begin({});
+    QVERIFY(!Commit::preflight_serial_project(session.project,*chain,*closed));
+    session.project.set_private_m18_project_open_batch_begin(fanout.project_open_batch());
+    session.project.set_private_m18_project_save_batch_begin({});
+    QVERIFY(!Commit::preflight_serial_project(session.project,*chain,*closed));
+    session.project.set_private_m18_project_save_batch_begin(fanout.project_save_batch());
+    session.project.set_private_m18_project_mutation_admission(fanout.status_admission());
+    QVERIFY(!Commit::preflight_serial_project(session.project,*chain,*closed));
+    session.project.set_private_m18_project_mutation_admission({});
+    QVERIFY(Commit::preflight_serial_project(session.project,*chain,*closed));
     qInfo("AH_DEHUM_SERIAL_PROJECT_PASS rate=%d channels=%d",nativeRate,nativeChannels);
 }
 
