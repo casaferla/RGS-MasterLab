@@ -14464,6 +14464,15 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                         return denied;
                     }));
                 QVERIFY(serial->downstream_tap_current(*crackleTap)&&!serial->complete());
+                crackleStage.decision=ImpulseReviewDecision::reject;
+                QVERIFY(!serial->append_impulse(*crackleTap,crackleRequest,crackleResult,acceptCrackle));
+                crackleStage.decision=ImpulseReviewDecision::defer;
+                QVERIFY(!serial->append_impulse(*crackleTap,crackleRequest,crackleResult,acceptCrackle));
+                crackleStage.decision=ImpulseReviewDecision::accept;
+                crackleReview.gates[1]=ImpulseSelectionGate::unknown;
+                QVERIFY(!serial->append_impulse(*crackleTap,crackleRequest,crackleResult,acceptCrackle));
+                crackleReview.gates[1]=ImpulseSelectionGate::pass;
+                QVERIFY(serial->downstream_tap_current(*crackleTap)&&!serial->complete());
                 QVERIFY(serial->append_impulse(*crackleTap,crackleRequest,crackleResult,acceptCrackle));
                 const auto four=serial->complete();
                 QVERIFY(four&&four->count()==4U&&four->carrier()==crackleResult->candidate()&&
