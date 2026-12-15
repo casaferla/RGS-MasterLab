@@ -29,6 +29,7 @@ public:
         std::size_t left_context,right_context;
         double common_gain;
         std::optional<RpDehumAP2NativePair::MonitoringIdentity> monitoring;
+        std::optional<DehumAP2ImpactPolicy> impact_policy{};
     };
     using LiveAuthority=std::function<bool(const LiveBinding&)>;
     // Private weak offer identity, not a PCM owner, persistent ID or
@@ -58,7 +59,7 @@ public:
         Route route,const Premises& premises,std::size_t left,std::size_t right,
         double gain,Limits caps,bool mayStart,bool transportIdle,Profile profile,
         Ledger::Bytes otherScratch,std::optional<Ledger::Sample> sample,Ledger::Clock::time_point now,
-        LiveAuthority liveAuthority)
+        LiveAuthority liveAuthority,const DehumAP2ImpactPolicy* impactPolicy=nullptr)
     {
         if(!owner()||checking_||busy()||state_==State::ready)return false;
         clear();(void)resources_.collect();
@@ -67,7 +68,7 @@ public:
             state_=State::refused;return false;
         }
         try{
-            auto request=gq.capture_classified_ap2_request(ordinal,revision,route,premises);
+            auto request=gq.capture_classified_ap2_request(ordinal,revision,route,premises,nullptr,impactPolicy);
             const auto context=offline::FloatingPointContext::capture();
             if(!request||!context||!request->current_classified_binding(selector_,source_,fanout_,revision)){
                 state_=State::refused;return false;
@@ -78,9 +79,17 @@ public:
                geometry->listening_frames>caps.projection/(2*geometry->channels)){
                 state_=State::refused;return false;
             }
+            if(impactPolicy){
+                const auto bytes=impactPolicy->scratch_bytes(geometry->frames,geometry->channels);
+                if(!bytes||otherScratch>(std::numeric_limits<Ledger::Bytes>::max)()-*bytes){
+                    state_=State::refused;return false;
+                }
+                otherScratch+=*bytes;
+            }
             request_=std::make_shared<const RpDehumAP2Request>(std::move(*request));
             revision_=revision;
-            liveBinding_=LiveBinding{revision,ordinal,route,left,right,gain,{}};
+            liveBinding_=LiveBinding{revision,ordinal,route,left,right,gain,{},
+                impactPolicy?std::optional<DehumAP2ImpactPolicy>{*impactPolicy}:std::nullopt};
             liveAuthority_=std::move(liveAuthority);
             if(!pending_current()){clear();state_=State::refused;return false;}
             auto scratch=resources_.acquire_dehum_ap2_scratch(geometry->frames,geometry->channels,
