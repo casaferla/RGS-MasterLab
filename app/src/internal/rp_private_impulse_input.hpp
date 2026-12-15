@@ -22,4 +22,32 @@ struct RpPrivateImpulseInput final {
     std::weak_ptr<const void> prefix_generation;
     std::shared_ptr<const RpPrivateImpulseStudy> study;
 };
+[[nodiscard]] inline bool rp_private_impulse_input_valid(
+    const RpPrivateImpulseInput& input,std::size_t sampleCap,std::size_t recordCap,
+    const std::atomic<bool>* cancel=nullptr)
+{
+    if((cancel&&cancel->load(std::memory_order_acquire))||!input.plan||!input.study||
+       !input.predecessor||!input.ordinal||input.prefix_generation.expired()||
+       !input.predecessor->runtime_restore_candidate()||!input.predecessor->signatures().empty())return false;
+    const auto* expected=input.plan->at(input.ordinal);
+    if(!expected||!RpPrivateSerialPlan::same_intent(*expected,input.intent))return false;
+    const auto view=input.predecessor->view();
+    const auto channels=view.format().channel_count();
+    const auto frames=view.frame_count().value();
+    if((channels!=1&&channels!=2)||frames<=0||
+       static_cast<std::uint64_t>(frames)>sampleCap/channels||
+       view.absolute_start_frame().value()!=0||
+       view.timebase().frame_domain_id()!=audio::FrameDomainId::SOURCE_PROCESSING_RATE)return false;
+    const auto& study=*input.study;
+    if(study.records.empty()||study.domains.empty()||
+       study.records.size()>recordCap||study.domains.size()>recordCap||
+       study.selected.size()!=study.records.size()||
+       !study.parameters.matrix_element_cap||!study.parameters.sweep_budget)return false;
+    bool selected=false;
+    for(const auto flag:study.selected){
+        if(flag>1U||(cancel&&cancel->load(std::memory_order_acquire)))return false;
+        selected=selected||flag!=0U;
+    }
+    return selected;
+}
 }
