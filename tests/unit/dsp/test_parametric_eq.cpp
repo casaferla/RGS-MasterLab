@@ -949,7 +949,7 @@ void ParametricEqTest::noiseBankUncertaintyReference()
             }
             // Denoise and Dehiss reuse the same bank; neutral identity
             // remains the existing NK1 path, not a new DSP implementation.
-            for(const auto band:{std::optional<NoiseReferenceBand>{},std::optional<NoiseReferenceBand>{{1000.,2000.}}}){
+            for(const auto& band:{std::optional<NoiseReferenceBand>{},std::optional<NoiseReferenceBand>{{1000.,2000.}}}){
                 const auto neutral=noise_reference_crop(tap,rate,4,bank->profiles.front(),1.,band,0,16,4);
                 QVERIFY(neutral&&neutral->size()==channels);
                 for(std::size_t ch=0;ch<channels;++ch)
@@ -1868,7 +1868,7 @@ void ParametricEqTest::noiseReferenceFullTapAndProfile()
             for(std::size_t k=0;k<profile->size();++k)
                 QVERIFY(std::abs((*profile)[k]-1.25*(*mp)[k])<1e-12);
             const std::vector<double> saturated(profile->size(),1000.0),zero(profile->size(),0.0);
-            for(const auto band:{std::optional<NoiseReferenceBand>{},std::optional<NoiseReferenceBand>{{4000.,8000.}}}){
+            for(const auto& band:{std::optional<NoiseReferenceBand>{},std::optional<NoiseReferenceBand>{{4000.,8000.}}}){
                 const auto full=noise_reference_crop(stereo,fs,window,saturated,0.5,band,0,37,20);
                 const auto crop=noise_reference_crop(stereo,fs,window,saturated,0.5,band,3,33,20);
                 const auto neutral=noise_reference_crop(stereo,fs,window,zero,0.0,band,0,37,20);
@@ -2744,7 +2744,6 @@ void ParametricEqTest::dcReferenceCandidateImpact()
     };
     const auto bound=[&](double l,double u){return DcStudyBias{*endpoint(l),*endpoint(u)};};
     const auto score=[](double value){return DcStudyScore{value<0.,*ds::exact::mean_square_bound(std::abs(value),1)};};
-    const auto bits=[](double a,double b){return std::bit_cast<std::uint64_t>(a)==std::bit_cast<std::uint64_t>(b);};
     constexpr std::size_t n=32;
     std::size_t requests=0,renders=0,fullWinners=0,partialWinners=0;
     for(auto fs:{44100ULL,48000ULL,88200ULL,96000ULL,176400ULL,192000ULL})
@@ -5173,15 +5172,18 @@ void ParametricEqTest::impulseRobustSelectionReference()
                     return t!=Gate::fail&&e!=Gate::fail&&r!=Gate::fail&&
                         (t==Gate::unknown||e==Gate::unknown||r==Gate::unknown);
                 };
-                const auto winner=passes(aa,bb,cc)?std::optional<std::size_t>{1}:
-                    passes(a,b,c)?std::optional<std::size_t>{0}:std::nullopt;
-                const auto expected=winner?Status::conditional_winner:
+                const bool hasWinner=passes(aa,bb,cc)||passes(a,b,c);
+                const std::size_t winnerOrdinal=passes(aa,bb,cc)?1U:0U;
+                const auto matchesWinner=[&](const std::optional<std::size_t>& actual){
+                    return actual.has_value()==hasWinner&&(!hasWinner||actual.value_or(2U)==winnerOrdinal);
+                };
+                const auto expected=hasWinner?Status::conditional_winner:
                     (unresolved(a,b,c)||unresolved(aa,bb,cc))?Status::unresolved:Status::no_certified_benefit;
                 const auto result=impulse_is2_reference(2,rs,premises,2);
-                QVERIFY(result.status==expected&&result.winner==winner);
+                QVERIFY(result.status==expected&&matchesWinner(result.winner));
                 std::reverse(rs.begin(),rs.end());
                 const auto reverse=impulse_is2_reference(2,rs,premises,2);
-                QVERIFY(reverse.status==expected&&reverse.winner==winner);
+                QVERIFY(reverse.status==expected&&matchesWinner(reverse.winner));
                 ++classifierCases;
             }
     QCOMPARE(classifierCases,std::size_t{729});
