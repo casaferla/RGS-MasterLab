@@ -549,6 +549,7 @@ public:
             const auto generation=std::make_shared<const int>(0);
             auto request=std::shared_ptr<RpPrivateReviewPreflightRequest>(
                 new RpPrivateReviewPreflightRequest(pin,sampleCap,generation));
+            reviewTransportGeneration_.reset();
             reviewPreflightGeneration_=generation;
             return request;
         }catch(...){return {};}
@@ -581,6 +582,7 @@ public:
         if(!owner()||checking_||transportChecking_||!explicitChoice||!authority||
            !review_preflight_current(tap,evidence,cancel))return {};
         Scope transportGuard{transportChecking_};
+        transportRetireRequested_=false;
         try{
             const auto& pin=evidence->pin();
             const RpPrivateReviewTransportInput::Binding binding{tap.stamp(),pin.family(),pin.ordinal(),
@@ -596,7 +598,7 @@ public:
                 Scope callbackGuard{checking_};
                 if(!rp_private_impulse_same_grant(grant,authority(evidence,binding)))return {};
             }
-            if(!review_preflight_current(tap,evidence,cancel)||grant.expired())return {};
+            if(!review_preflight_current(tap,evidence,cancel)||grant.expired()||transportRetireRequested_)return {};
             const auto generation=std::make_shared<const int>(0);
             auto input=std::shared_ptr<const RpPrivateReviewTransportInput>(new RpPrivateReviewTransportInput(
                 evidence,binding,generation,grant,std::move(authority)));
@@ -610,7 +612,9 @@ public:
         const std::atomic<bool>* cancel=nullptr)
     {
         if(!owner()||checking_||transportChecking_||revoked_||stopped(cancel)||!input||
-           !input->structurally_live()||
+           !input->structurally_live()||input->binding_.ordinal!=tap.ordinal()||
+           input->binding_.predecessor!=tap.digest()||!matches_prefix(tap.prefix_)||
+           !root_.same_source(tap.stamp())||
            !rp_private_impulse_same_grant(input->generation_,reviewTransportGeneration_))return false;
         Scope transportGuard{transportChecking_};
         const auto retire=[&]{reviewTransportGeneration_.reset();return false;};
@@ -627,7 +631,10 @@ public:
         }catch(...){return retire();}
     }
     void retire_review_transport()noexcept{
-        if(owner())reviewTransportGeneration_.reset();
+        if(owner()){
+            if(transportChecking_)transportRetireRequested_=true;
+            reviewTransportGeneration_.reset();
+        }
     }
     [[nodiscard]] std::weak_ptr<const void> review_transport_owner_lifetime()const noexcept{
         return reviewTransportOwnerLifetime_;
@@ -824,7 +831,7 @@ private:
     std::shared_ptr<const void> reviewTransportGeneration_;
     std::weak_ptr<const void> reviewTransportGrant_;
     const std::shared_ptr<const void> reviewTransportOwnerLifetime_=std::make_shared<const int>(0);
-    bool transportChecking_{false};
+    bool transportChecking_{false},transportRetireRequested_{false};
     bool checking_{false},revoked_{false};
     [[nodiscard]] static bool distinct_review_transport_grant(const RpPrivateReviewPreflightResult& evidence,
         const std::weak_ptr<const void>& grant)noexcept
